@@ -80,8 +80,50 @@ service cloud.firestore {
     }
 
     // Private ("Only me") records, profile details, ID numbers and step history: owner only.
-    match /users/{userId}/{document=**} {
-      allow read, write: if signedIn() && request.auth.uid == userId;
+    // A queued delete can arrive after a second device has linked this debit.
+    // Check the stored relationship, including the source hidden by a bank match.
+    function removableExpense(d) {
+      return d.get('refundOf', '') in ['', null] && d.get('refundAmount', 0) in [0, null] &&
+        d.get('pendingLoanCredit', false) != true && d.get('importedRenewal', false) != true &&
+        d.get('mergedInto', '') in ['', null] && d.get('loanEvent', '') in ['', null] &&
+        d.get('principalPaise', null) == null && d.get('loanLinkUndo', null) == null &&
+        d.get('loanLinkMergedUndo', null) == null && d.get('emiLinkUndo', null) == null &&
+        d.get('emiLinkedAt', null) == null;
+    }
+
+    // Build 368 cannot represent a lender receivable. Hold new allocations until
+    // all supported readers reconcile them. Do not rely on a client version flag.
+    function compatibleExpense(d) {
+      return d.get('excessPaise', 0) in [0, null] && d.get('pendingLoanCredit', false) != true &&
+        (d.get('reversed', false) != true || d.get('status', '') == 'VOID');
+    }
+
+    function safeExpenseUpdate() {
+      let old = resource.data;
+      let next = request.resource.data;
+      let fields = next.diff(old).affectedKeys();
+      let unlink = (old.get('loanLinkUndo', null) is map && next.get('loanLinkUndo', null) == null) ||
+        (old.get('emiLinkUndo', null) is map && next.get('emiLinkUndo', null) == null) ||
+        (old.get('loanLinkMergedUndo', null) is map && next.get('loanLinkMergedUndo', null) == null);
+      return (!fields.hasAny(['excessPaise', 'pendingLoanCredit', 'reversed', 'status']) || compatibleExpense(next)) &&
+        (old.get('isDeleted', false) == next.get('isDeleted', false) ||
+          (removableExpense(old) && removableExpense(next))) &&
+        (removableExpense(old) ||
+          (!fields.hasAny(['amountInr', 'dateMillis']) &&
+            (unlink || !fields.hasAny(['principalPaise', 'interestPaise', 'feePaise', 'penaltyPaise',
+              'foreclosureChargePaise', 'unallocatedPaise', 'type', 'loanId', 'loanEvent']))));
+    }
+
+    // Avoid an overlapping recursive allow on the expense documents. Descendant
+    // documents keep their original owner-only policy.
+    match /users/{userId}/{section}/{recordId} {
+      allow read: if signedIn() && request.auth.uid == userId;
+      allow create: if signedIn() && request.auth.uid == userId && (section != 'expenses' || compatibleExpense(request.resource.data));
+      allow update: if signedIn() && request.auth.uid == userId && (section != 'expenses' || safeExpenseUpdate());
+      allow delete: if signedIn() && request.auth.uid == userId && (section != 'expenses' || removableExpense(resource.data));
+      match /{subcollection}/{rest=**} {
+        allow read, write: if signedIn() && request.auth.uid == userId;
+      }
     }
 
     // An invite code points to its family. Anyone signed in may look up a code they were given, but codes
@@ -150,8 +192,9 @@ service cloud.firestore {
 
       match /expenses/{docId} {
         allow read: if isFamilyMember(familyId) && canSee(familyId, 'finance');
-        allow create, update: if isFamilyMember(familyId) && canEdit(familyId, 'finance');
-        allow delete: if isFamilyAdmin(familyId);
+        allow create: if isFamilyMember(familyId) && canEdit(familyId, 'finance') && compatibleExpense(request.resource.data);
+        allow update: if isFamilyMember(familyId) && canEdit(familyId, 'finance') && safeExpenseUpdate();
+        allow delete: if isFamilyAdmin(familyId) && removableExpense(resource.data);
       }
 
       match /tasks/{docId} {

@@ -129,10 +129,15 @@ export function requireFreshTransaction(opened, current) {
   }
 }
 
+export function protectedTransaction(row) {
+  return hasRefundLink(row) || !!(row.importedRenewal || row.mergedInto || row.loanEvent ||
+    row.loanLinkUndo || row.loanLinkMergedUndo || row.emiLinkUndo || row.emiLinkedAt != null || row.principalPaise != null);
+}
+
 export function transactionEditPatch(opened, current, changes, personal) {
   requireFreshTransaction(opened, current);
   if (hasRefundLink(current) || current.importedRenewal || current.mergedInto) throw new Error("Review the linked transaction first.");
-  if (current.principalPaise != null || current.loanEvent || current.loanLinkUndo) {
+  if (protectedTransaction(current)) {
     if (!!current._private !== personal || ("type" in changes && changes.type !== current.type) ||
         ("amountInr" in changes && paise(changes.amountInr) !== paise(current.amountInr)) ||
         ("dateMillis" in changes && changes.dateMillis !== current.dateMillis)) {

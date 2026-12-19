@@ -602,7 +602,7 @@ fun TransactionSheet(
                 SheetAction(Icons.Outlined.AutoAwesome, "Ask AI about this") { onAskAi() }
             }
             }
-            if (!renewal && !Ledger.hasRefundLink(rec)) {
+            if (!renewal && !com.familyhub.app.money.LoanPayments.protectedEntry(rec)) {
                 HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
                 SheetAction(Icons.Outlined.Delete, "Delete", tint = MaterialTheme.colorScheme.error) { confirmDelete = true }
             }

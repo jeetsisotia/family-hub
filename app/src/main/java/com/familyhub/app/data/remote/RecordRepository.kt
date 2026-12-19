@@ -654,6 +654,7 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
             }.await()
         } else if (collection == "expenses" && LoanPayments.isEvent(data) && !newId.isNullOrBlank()) {
             val auth = FirebaseAuth.getInstance()
+            require(Ledger.loanExcessPaise(data) == 0L) { "Refundable excess needs a compatible ledger on all devices." }
             val account = checkNotNull(auth.currentUser?.takeIf { it.uid == uid }) { "Sign in to record a payment." }
             firestore.runTransaction { tx ->
                 tx.checkFinanceScope(auth, account, familyId, private)
@@ -693,9 +694,7 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
     }
 
     suspend fun setFieldScoped(familyId: String, uid: String, collection: String, rec: Rec, key: String, value: Any?) {
-        val id = rec["id"] as? String ?: return
-        guardRefundEdit(collection, rec, setOf(key))
-        target(familyId, uid, collection, rec[PRIVATE_FLAG] == true).document(id).update(key, value).await()
+        setFieldsScoped(familyId, uid, collection, rec, mapOf(key to value))
     }
 
     /** Reverse/restore an unlinked loan payment after checking the current persisted state in its own space. */
@@ -720,6 +719,15 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
     suspend fun setFieldsScoped(familyId: String, uid: String, collection: String, rec: Rec, fields: Map<String, Any?>) {
         val id = rec["id"] as? String ?: return
         if (fields.isEmpty()) return
+        if (collection == "expenses") {
+            LoanPayments.requireMutable(rec, fields.keys)
+            // Keep the ordinary offline delete queue. The rules check the actual persisted
+            // relationship at commit, even after process death or a concurrent bank link.
+            if (fields.size != 1 || fields["isDeleted"] != true) {
+                setFieldsMany(familyId, uid, collection, listOf(rec to fields))
+                return
+            }
+        }
         guardRefundEdit(collection, rec, fields.keys)
         target(familyId, uid, collection, rec[PRIVATE_FLAG] == true).document(id).update(fields).await()
     }
@@ -1039,6 +1047,12 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
      */
     suspend fun deleteScoped(familyId: String, uid: String, collection: String, rec: Rec) {
         guardRefundEdit(collection, rec)
+        if (collection == "expenses") {
+            if (Ledger.isPersonal(rec)) purgeScoped(familyId, uid, collection, rec)
+            else setFieldsScoped(familyId, uid, collection, rec, mapOf("isDeleted" to true,
+                "deletedAt" to System.currentTimeMillis(), "deletedByUid" to uid))
+            return
+        }
         val id = rec["id"] as? String ?: return
         if (rec[PRIVATE_FLAG] == true) {
             privateCol(uid, collection).document(id).delete().await()
@@ -1050,6 +1064,10 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
 
     /** Deletes a record for good (family admins only for shared records). */
     suspend fun purgeScoped(familyId: String, uid: String, collection: String, rec: Rec) {
+        if (collection == "expenses") {
+            purgeMany(familyId, uid, collection, listOf(rec))
+            return
+        }
         val id = rec["id"] as? String ?: return
         target(familyId, uid, collection, rec[PRIVATE_FLAG] == true).document(id).delete().await()
     }
@@ -1057,48 +1075,74 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
     /** Brings a deleted record back. */
     suspend fun restoreScoped(familyId: String, uid: String, collection: String, rec: Rec) {
         val id = rec["id"] as? String ?: return
-        target(familyId, uid, collection, rec[PRIVATE_FLAG] == true).document(id)
-            .update(mapOf("isDeleted" to false, "deletedAt" to FieldValue.delete(), "deletedByUid" to FieldValue.delete(), "skipped" to FieldValue.delete())).await()
+        val fields = mapOf("isDeleted" to false, "deletedAt" to FieldValue.delete(), "deletedByUid" to FieldValue.delete(), "skipped" to FieldValue.delete())
+        if (collection == "expenses") {
+            require(!Ledger.live(rec) && rec["movedToPrivate"] != true) { "Review the original transaction before restoring." }
+            mutateExpenses(familyId, uid, listOf(rec to fields), allowDeleted = true)
+        } else target(familyId, uid, collection, rec[PRIVATE_FLAG] == true).document(id).update(fields).await()
     }
 
-    /** Writes a record with its original id (restoring from a backup). Existing fields are kept, backup values win. */
+    /** Restore by original id. Never overwrite an expense created since the backup preview. */
     suspend fun putScoped(familyId: String, uid: String, collection: String, id: String, data: Map<String, Any?>, private: Boolean) {
-        target(familyId, uid, collection, private).document(id).set(clean(data), SetOptions.merge()).await()
+        val ref = target(familyId, uid, collection, private).document(id)
+        if (collection != "expenses") ref.set(clean(data), SetOptions.merge()).await()
+        else {
+            val auth = FirebaseAuth.getInstance()
+            val account = checkNotNull(auth.currentUser?.takeIf { it.uid == uid }) { "Sign in before restoring." }
+            firestore.runTransaction { tx ->
+                tx.checkFinanceScope(auth, account, familyId, private)
+                check(!tx.get(ref).exists()) { "Transaction already exists. Refresh before restoring." }
+                check(auth.currentUser === account) { "The signed-in account changed." }
+                tx.set(ref, clean(data))
+            }.await()
+        }
     }
 
     /** The last record this phone created (collection, id, "Only me"), for Undo of AI actions. */
     data class Created(val collection: String, val id: String, val private: Boolean)
     @Volatile var lastCreated: Created? = null
 
-    /**
-     * Updates fields on many records in batches of 400 (for example moving transactions to another category).
-     * Each record keeps its id, so nothing is copied or lost. "Only me" records are written to the person's own
-     * copy. Returns how many records were updated. Firestore keeps the writes on the phone when offline and sends
-     * them later, so this only returns once the server has them; callers should not wait on it to update the screen.
-     */
-    suspend fun setFieldsMany(familyId: String, uid: String, collection: String, changes: List<Pair<Rec, Map<String, Any?>>>): Int {
-        changes.forEach { (record, fields) -> guardRefundEdit(collection, record, fields.keys) }
-        // A bank link and its undo are indivisible. Validate every source before the first write,
-        // including an ordinary debit that another phone may have just allocated.
-        if (collection == "expenses" && changes.any { (_, fields) ->
-                "loanLinkUndo" in fields || "loanLinkMergedUndo" in fields || "emiLinkUndo" in fields
-            }) {
-            val personal = Ledger.isPersonal(changes.first().first)
-            require(changes.size <= 400 && changes.all { Ledger.isPersonal(it.first) == personal } &&
-                changes.map { Ledger.id(it.first) }.distinct().size == changes.size) { "Review the payment links." }
-            val auth = FirebaseAuth.getInstance()
-            val account = checkNotNull(auth.currentUser?.takeIf { it.uid == uid }) { "Sign in to change a link." }
-            val refs = changes.map { target(familyId, uid, collection, personal).document(Ledger.id(it.first)) }
+    /** Read the entire chunk before writes. A concurrent edit causes a retry against the
+     * original snapshots. Only validated link plans may modify a loan allocation. */
+    private suspend fun mutateExpenses(
+        familyId: String, uid: String, changes: List<Pair<Rec, Map<String, Any?>>>,
+        link: Boolean = false, allowDeleted: Boolean = false, purge: Boolean = false
+    ): Int {
+        val auth = FirebaseAuth.getInstance()
+        val account = checkNotNull(auth.currentUser?.takeIf { it.uid == uid }) { "Sign in to change transactions." }
+        val keys = changes.map { Ledger.isPersonal(it.first) to Ledger.id(it.first) }
+        require(keys.all { it.second.isNotBlank() } && keys.distinct().size == keys.size) { "Review transaction ids." }
+        if (link) require(changes.size <= 400 && keys.map { it.first }.distinct().size == 1) { "Review the payment links." }
+        if (!link) changes.forEach { (row, fields) -> LoanPayments.requireMutable(row, fields.keys) }
+        for (chunk in changes.chunked(400)) {
+            val refs = chunk.map { target(familyId, uid, "expenses", Ledger.isPersonal(it.first)).document(Ledger.id(it.first)) }
             firestore.runTransaction { tx ->
-                tx.checkFinanceScope(auth, account, familyId, personal)
+                tx.checkFinanceScope(auth, account, familyId, chunk.all { Ledger.isPersonal(it.first) })
                 refs.forEachIndexed { index, ref ->
-                    val current = checkNotNull(tx.get(ref).data) { "Payment not found." }
-                    LoanPayments.requireFresh(changes[index].first, SyncMath.documentRecord(ref.id, current, personal))
+                    val (opened, fields) = chunk[index]
+                    val data = checkNotNull(tx.get(ref).data) { "Transaction not found." }
+                    val current = SyncMath.documentRecord(ref.id, data, Ledger.isPersonal(opened))
+                    if (allowDeleted) check(opened == current) { "Transaction changed. Refresh before continuing." }
+                    else LoanPayments.requireFresh(opened, current)
+                    if (!link) LoanPayments.requireMutable(current, fields.keys)
                 }
                 check(auth.currentUser === account) { "The signed-in account changed." }
-                refs.forEachIndexed { index, ref -> tx.update(ref, changes[index].second) }
+                refs.forEachIndexed { index, ref ->
+                    if (purge) tx.delete(ref) else tx.update(ref, chunk[index].second)
+                }
             }.await()
-            return changes.size
+        }
+        return changes.size
+    }
+
+    /** Finance mutations validate each transaction in the same commit. Other records retain queued batches. */
+    suspend fun setFieldsMany(familyId: String, uid: String, collection: String, changes: List<Pair<Rec, Map<String, Any?>>>): Int {
+        changes.forEach { (record, fields) -> guardRefundEdit(collection, record, fields.keys) }
+        if (collection == "expenses" && changes.isNotEmpty()) {
+            val link = changes.any { (_, fields) ->
+                "loanLinkUndo" in fields || "loanLinkMergedUndo" in fields || "emiLinkUndo" in fields
+            }
+            return mutateExpenses(familyId, uid, changes, link = link)
         }
         var done = 0
         for (chunk in changes.filter { it.first["id"] is String && it.second.isNotEmpty() }.chunked(400)) {
@@ -1114,6 +1158,9 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
 
     /** Deletes many records for good in batches of 400 (resets; admins only). Returns how many were deleted. */
     suspend fun purgeMany(familyId: String, uid: String, collection: String, recs: List<Rec>): Int {
+        if (collection == "expenses" && recs.isNotEmpty()) {
+            return mutateExpenses(familyId, uid, recs.map { it to emptyMap<String, Any?>() }, allowDeleted = true, purge = true)
+        }
         var n = 0
         for (chunk in recs.chunked(400)) {
             val batch = com.google.firebase.firestore.FirebaseFirestore.getInstance().batch()

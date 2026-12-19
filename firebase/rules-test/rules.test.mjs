@@ -1100,3 +1100,50 @@ test('approvals: active guardians cannot decide for a removed requester', async 
   });
   await assertFails(updateDoc(doc(as('member'), `families/${F}/approvals/removed-requester`), { status: 'approved', decidedByUid: 'member', decidedByName: 'M', decidedAt: 2 }));
 });
+
+for (const [label, path, actor] of [
+  ["family", `families/${F}/expenses/race`, "admin"],
+  ["private", "users/member/expenses/race", "member"]
+]) {
+  test(`${label}: a queued delete cannot erase a payment linked on a second device`, async () => {
+    const clientA = doc(as(actor), path), clientB = doc(as(actor), path);
+    const ordinary = { type: "EXPENSE", amountInr: 110, isDeleted: false };
+    for (const allocation of [
+      { type: "EMI", principalPaise: 10000, interestPaise: 1000 },
+      { mergedInto: "debit", loanLinkMergedUndo: {} },
+      { loanLinkUndo: {} }, { emiLinkUndo: {} }, { loanEvent: "PREPAY" },
+      { refundAmount: 10 }, { refundOf: "purchase" }, { pendingLoanCredit: true },
+      { importedRenewal: true }
+    ]) {
+      await env.withSecurityRulesDisabled(ctx => setDoc(doc(ctx.firestore(), path), ordinary));
+      const opened = (await getDoc(clientA)).data();
+      await assertSucceeds(updateDoc(clientB, allocation));
+      await assertFails(updateDoc(clientA, { isDeleted: true }));
+      await assertFails(setDoc(clientA, { ...opened, isDeleted: true }));
+      await assertFails(deleteDoc(clientA));
+      await assertSucceeds(updateDoc(clientA, { category: "Bank" }));
+    }
+    await env.withSecurityRulesDisabled(ctx => setDoc(doc(ctx.firestore(), path), ordinary));
+    await assertSucceeds(updateDoc(clientA, { isDeleted: true }));
+    await assertSucceeds(updateDoc(clientA, { isDeleted: false }));
+    await assertSucceeds(deleteDoc(clientA));
+  });
+}
+
+test("mixed versions: protected fields and unsupported lender allocations fail closed", async () => {
+  const db = as("member");
+  for (const path of [`families/${F}/expenses/legacy`, "users/member/expenses/legacy"]) {
+    const ref = doc(db, path);
+    const payment = { type: "EMI", loanEvent: "PREPAY", amountInr: 110, principalPaise: 10000 };
+    await assertFails(setDoc(ref, { ...payment, excessPaise: 500 }));
+    await assertFails(setDoc(ref, { type: "INCOME", pendingLoanCredit: true }));
+    await assertSucceeds(setDoc(ref, payment));
+    for (const patch of [{ amountInr: 50 }, { type: "EXPENSE" }, { principalPaise: 1 }, { excessPaise: 1 }, { reversed: true }]) {
+      await assertFails(updateDoc(ref, patch));
+    }
+    await assertSucceeds(updateDoc(ref, { reversed: true, status: "VOID" }));
+    await assertFails(updateDoc(ref, { status: "POSTED" }));
+    await assertSucceeds(updateDoc(ref, { reversed: false, status: "POSTED" }));
+    await assertSucceeds(updateDoc(ref, { category: "Loan" }));
+  }
+});

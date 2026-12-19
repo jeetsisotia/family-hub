@@ -592,7 +592,11 @@ suspend fun undoAiAction(env: AppEnv, context: Context, a: AiAction): Boolean = 
         ReminderGateway.undo(env, a)
     } else {
         val c = a.created ?: throw IllegalStateException("Nothing to undo.")
-        env.repo.deleteScoped(env.familyId, env.uid, c.collection, mapOf("id" to c.id, PRIVATE_FLAG to c.private))
+        val original = if (c.collection == "expenses") {
+            env.data["expenses"].orEmpty().singleOrNull { it["id"] == c.id && (it[PRIVATE_FLAG] == true) == c.private }
+                ?: error("Refresh your transactions before undoing.")
+        } else mapOf("id" to c.id, PRIVATE_FLAG to c.private)
+        env.repo.deleteScoped(env.familyId, env.uid, c.collection, original)
     }
     a.state = "undone"
     a.error = ""

@@ -16,7 +16,7 @@ import { buildBackupReadPlan, ITEM_TYPES_BY_SECTION, COLLECTION_SECTIONS } from 
 import { RECORD_SPECS, getRecordDefaults, resolveFieldOptions, isRecordFieldVisible, serializeRecordValues, recordDateInput, normalizeRecordTime } from "./record-catalog.mjs";
 import { mountRecordsPanel, recordShortcutMarkup, homeQuickToolsMarkup } from "./records-panel.mjs";
 import { splitParties, splitMemberFields, splitPartyName, splitBalance, splitPaymentIdentity } from "./split-settlement.mjs";
-import { requireFreshTransaction, transactionEditPatch, financePlan, withFinanceDocuments, categoryMergePlan, normCategory, orderCategories, reorderCategories, purchaseNetAmount, isPosted, canChangePostingStatus, postingStatusChange, touchesAccount, touchesCard, refundChange, loanExcessRemainingPaise, hasRefundLink, recurringSuggestions, matchImportedRenewal, generatedDueId, renewalRefundPurchase, renewalReviewOptions, subscriptionPayments, reconcileTransfer, duplicateReferenceCandidates, duplicateReviewChange, transactionNotesFields, transactionTagChange, transactionReviewGroups, merchantHistory, recordKey, instrumentHasHistory, paise, endOfDay } from "./finance-tools.mjs";
+import { protectedTransaction, requireFreshTransaction, transactionEditPatch, financePlan, withFinanceDocuments, categoryMergePlan, normCategory, orderCategories, reorderCategories, purchaseNetAmount, isPosted, canChangePostingStatus, postingStatusChange, touchesAccount, touchesCard, refundChange, loanExcessRemainingPaise, hasRefundLink, recurringSuggestions, matchImportedRenewal, generatedDueId, renewalRefundPurchase, renewalReviewOptions, subscriptionPayments, reconcileTransfer, duplicateReferenceCandidates, duplicateReviewChange, transactionNotesFields, transactionTagChange, transactionReviewGroups, merchantHistory, recordKey, instrumentHasHistory, paise, endOfDay } from "./finance-tools.mjs";
 import { loadReceipt, receiptKey, removeReceipt, saveReceipt } from "./transaction-receipt.mjs";
 import { mountFinancePanel } from "./finance-panel.mjs";
 import { healthPlan, withHealthDocuments } from "./health-tools.mjs";
@@ -2968,7 +2968,7 @@ function openTx(rec) {
     `<option value="${index}">${unlink ? "Unlink" : repair ? "Repair total" : "Link"} · ${esc(row.title || "Transaction")} · ${inr(row.amountInr)} · ${esc(fmtDate(row.dateMillis))}</option>`).join("");
   $("txRefundApply").disabled = false;
   $("txSave").disabled = linked;
-  $("txDelete").disabled = linked;
+  $("txDelete").disabled = linked || (!!rec && protectedTransaction(rec));
   $("txDialog").showModal(); $("txTitle").focus();
 }
 $("btnAddTx").addEventListener("click", () => openTx(null));
@@ -3026,8 +3026,8 @@ $("txRefundApply").addEventListener("click", async () => {
         { ...second.data(), id: credit.id, _private: !!credit._private }, unlink
       );
       if (patch) {
-        requireFreshTransaction(purchase, { ...first.data(), id: purchaseRef.id, _private: !!purchase._private });
-        requireFreshTransaction(credit, { ...second.data(), id: creditRef.id, _private: !!credit._private });
+        requireFreshTransaction(purchase, { ...first.data(), id: first.id, _private: !!purchase._private });
+        requireFreshTransaction(credit, { ...second.data(), id: second.id, _private: !!credit._private });
         transaction.update(purchaseRef, { ...patch.purchase, updatedAt: now });
         transaction.update(creditRef, { ...patch.credit, updatedAt: now });
       }
@@ -3047,6 +3047,35 @@ $("txRefundApply").addEventListener("click", async () => {
 });
 
 // Preserve the original until its copy succeeds. Every reference is bound before any network wait.
+// Null category patch means delete. Re-read every selected record before any write,
+// preserving the opened family and the distinction between same-id private/shared rows.
+async function changeExistingExpenses(rows, scope, categoryPatch) {
+  assertMutationScope(scope);
+  if (!rows.length || rows.length > 450 || rows.some(row => !row?.id)) throw new Error("Refresh the selection.");
+  const refs = rows.map(row => txRef(row, scope));
+  await runTransaction(db, async tx => {
+    assertMutationScope(scope);
+    if (rows.some(row => !row._private)) {
+      const profile = await tx.get(doc(db, "users", scope.session.uid));
+      if (!scope.familyId || profile.data()?.activeFamilyId !== scope.familyId) throw new Error("The active family changed.");
+    }
+    for (const [index, row] of rows.entries()) {
+      const snap = await tx.get(refs[index]);
+      assertMutationScope(scope);
+      if (!snap.exists()) throw new Error("Transaction not found.");
+      const current = { ...snap.data(), id: snap.id, _private: !!row._private };
+      requireFreshTransaction(row, current);
+      if (!categoryPatch && protectedTransaction(current)) throw new Error("Unlink or reverse this payment first.");
+    }
+    refs.forEach((ref, index) => {
+      if (categoryPatch) tx.update(ref, categoryPatch);
+      else if (rows[index]._private) tx.delete(ref);
+      else tx.update(ref, { isDeleted: true, deletedAt: Date.now(), deletedByUid: scope.session.uid });
+    });
+  });
+  assertMutationScope(scope);
+}
+
 // ---------- Merge categories (same rules as the phone; undo kept for this page session) ----------
 let lastCategoryMerge = null;
 function ownCategories() { return merged("items").filter((r) => r.type === "category" && !r.isDeleted && (r.title || "").trim()); }
@@ -3099,7 +3128,11 @@ $("catMergeGo").addEventListener("click", async () => {
   const removed = ownCategories().filter((r) => normCategory(r.title) === normCategory(from));
   const done = [];
   try {
-    for (const c of plan) { await updateDoc(txRef(c.row, scope), { category: c.category, updatedAt: Date.now() }); done.push(c); }
+    for (const c of plan) {
+      const patch = { category: c.category, updatedAt: Date.now() };
+      await changeExistingExpenses([c.row], scope, patch);
+      done.push({ ...c, row: { ...c.row, ...patch } });
+    }
     for (const r of removed) {
       assertMutationScope(scope);
       const ref = r._private ? doc(db, "users", scope.session.uid, "items", r.id) : doc(db, "families", scope.familyId, "items", r.id);
@@ -3117,7 +3150,11 @@ $("catMergeGo").addEventListener("click", async () => {
 $("btnCatMergeUndo").addEventListener("click", async () => {
   const m = lastCategoryMerge; if (!m) return;
   try {
-    for (const c of m.done) await updateDoc(txRef(c.row, m.scope), { category: c.undo, updatedAt: Date.now() });
+    while (m.done.length) {
+      const c = m.done.at(-1);
+      await changeExistingExpenses([c.row], m.scope, { category: c.undo, updatedAt: Date.now() });
+      m.done.pop();
+    }
     for (const r of m.removed) {
       assertMutationScope(m.scope);
       const ref = r._private ? doc(db, "users", m.scope.session.uid, "items", r.id) : doc(db, "families", m.scope.familyId, "items", r.id);
@@ -3136,10 +3173,9 @@ $("txDelete").addEventListener("click", async () => {
   if (DEMO) { toast("Demo: nothing is saved"); return; }
   try {
     // Same as the phone: "Only me" entries go at once; family entries are hidden (admins can restore them).
-    if (rec._private) await deleteDoc(txRef(rec));
-    else await updateDoc(txRef(rec), { isDeleted: true, deletedAt: Date.now(), deletedByUid: S.user.uid });
+    await changeExistingExpenses([rec], transactionScope, null);
     toast("Deleted");
-  } catch (err) { toast("Could not delete: " + err.code); }
+  } catch (err) { toast("Could not delete: " + mutationMessage(err)); }
 });
 $("txForm").addEventListener("submit", async (e) => {
   if (e.submitter && e.submitter.value === "cancel") return;
@@ -3327,14 +3363,18 @@ $("txList").addEventListener("click", (e) => {
 $("btnBulkApply").addEventListener("click", async () => {
   if (!S.sel.size) { toast("Select some transactions first"); return; }
   if (DEMO) { toast("Demo: nothing is saved"); return; }
-  const cat = $("bulkCat").value; let n = 0;
-  const b = writeBatch(db);
-  for (const k of S.sel) {
-    const [id, p] = k.split("|");
-    b.update(p === "true" ? doc(db, "users", S.user.uid, "expenses", id) : doc(db, "families", S.familyId, "expenses", id), { category: cat, categoryConfirmed: true, updatedAt: Date.now() }); n++;
-    if (n >= 450) break; // a batch holds 500 writes
-  }
-  try { await b.commit(); toast(`${n} set to ${cat}`); S.sel.clear(); S.selecting = false; updateBulk(); render(); } catch (err) { toast("Could not change: " + err.code); }
+  const scope = captureMutationScope(), cat = $("bulkCat").value;
+  const available = new Map(allExpenses().map(row => [row.id + "|" + !!row._private, row]));
+  const selected = [...S.sel].map(key => available.get(key));
+  try {
+    if (selected.some(row => !row)) throw new Error("Refresh the selection.");
+    for (let i = 0; i < selected.length; i += 450) {
+      const rows = selected.slice(i, i + 450);
+      await changeExistingExpenses(rows, scope, { category: cat, categoryConfirmed: true, updatedAt: Date.now() });
+      for (const row of rows) S.sel.delete(row.id + "|" + !!row._private);
+    }
+    toast(`${selected.length} set to ${cat}`); S.selecting = false; updateBulk(); render();
+  } catch (err) { updateBulk(); toast("Could not change: " + mutationMessage(err)); }
 });
 function download(name, text, type) {
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name;

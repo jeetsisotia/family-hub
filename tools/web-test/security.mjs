@@ -2396,3 +2396,25 @@ test("Smart Dock ranks due, pinned and time-based shortcuts without crossing fam
   assert.deepEqual(evening.map(card => card.id), ["calendar", "finance", "assistant"]);
   assert.equal(evening[0].reason, "Review today's plans");
 });
+
+test("two clients: a fresh allocation stops stale delete and bulk changes in either space", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  h.run('S.familyId = "family-a"');
+  for (const personal of [true, false]) {
+    const opened = { id: "debit", type: "EXPENSE", amountInr: 110, _private: personal };
+    for (const link of [{ type: "EMI", principalPaise: 10000 }, { refundAmount: 10 }, { mergedInto: "other" }, { pendingLoanCredit: true }]) {
+      const linked = { ...opened, ...link };
+      expenseReads(h, () => linked);
+      for (const patch of ["null", '{category:"Other"}']) {
+        await assert.rejects(h.run(`changeExistingExpenses([${JSON.stringify(opened)}],captureMutationScope(),${patch})`), /changed/);
+      }
+      await assert.rejects(h.run(`changeExistingExpenses([${JSON.stringify(linked)}],captureMutationScope(),null)`), /Unlink/);
+    }
+  }
+  assert.equal(h.updates.length + h.deletes.length + h.writes.length, 0);
+  expenseReads(h, () => ({ type: "EXPENSE" }));
+  await h.run('changeExistingExpenses([{id:"x",type:"EXPENSE"},{id:"x",type:"EXPENSE",_private:true}],captureMutationScope(),null)');
+  assert.equal(h.updates[0].path.join("/"), "families/family-a/expenses/x");
+  assert.equal(h.deletes[0].join("/"), "users/alice/expenses/x");
+});

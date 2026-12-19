@@ -62,6 +62,18 @@ fun main() {
         check("stale plan refused for ${delta.keys}", runCatching { LoanPayments.requireFresh(opened, opened + delta) }.isFailure)
     }
 
+    for (attachment in listOf(mapOf("loanLinkUndo" to emptyMap<String, Any?>()), mapOf("emiLinkUndo" to emptyMap<String, Any?>()),
+        mapOf("loanLinkMergedUndo" to emptyMap<String, Any?>()), mapOf("pendingLoanCredit" to true), mapOf("mergedInto" to "d"),
+        mapOf("principalPaise" to 100L), mapOf("refundOf" to "p"), mapOf("refundAmount" to 10.0))) {
+        val allocated = staleDebit + attachment
+        check("stale delete rejected for ${attachment.keys}", runCatching { LoanPayments.requireFresh(staleDebit, allocated) }.isFailure)
+        check("fresh delete and amount changes refused for ${attachment.keys}", listOf(emptySet(), setOf("isDeleted"), setOf("amountInr")).all {
+            runCatching { LoanPayments.requireMutable(allocated, it) }.isFailure
+        })
+        check("category metadata allowed for ${attachment.keys}", runCatching { LoanPayments.requireMutable(allocated, setOf("category", "updatedAt")) }.isSuccess)
+    }
+    check("ordinary delete allowed", runCatching { LoanPayments.requireMutable(staleDebit, setOf("isDeleted")) }.isSuccess)
+
     // validation
     check("a valid payment has no problem", LoanPayments.problem(loan, "PREPAY", 20_050_000L, s, date(2026, 12, 10), now, acct) == null)
     check("a future date is refused", LoanPayments.problem(loan, "PREPAY", 20_050_000L, s, date(2027, 1, 5), now, acct) != null)
@@ -86,6 +98,11 @@ fun main() {
         Ledger.accountBalance(acct, emptyList(), emptyList(), now).balance)
     check("reversal restores the liability before the payment", Ledger.loanStatus(loan, listOf(reversed), now).outstandingPrincipal == base.outstandingPrincipal)
     check("retrying the same reversal is a no-op", LoanPayments.reversalChange(reversed, true, now).isEmpty())
+    check("Build 368 posting predicate excludes the reversed debit", !Ledger.isPaidDue(reversed) && reversed["status"] == "VOID")
+    val withStatus = e + ("status" to "POSTED")
+    val voided = withStatus + LoanPayments.reversalChange(withStatus, true, now)
+    check("restore returns the original posting status", LoanPayments.reversalChange(voided, false, now)["status"] == "POSTED")
+    check("legacy reversed record without VOID remains restorable", LoanPayments.reversalChange(e + ("reversed" to true), false, now)["reversed"] == false)
     val restored = reversed + LoanPayments.reversalChange(reversed, false, now)
     check("restoring the reversed payment restores cash, spending and loan exactly once", Ledger.isSpend(restored) &&
         Ledger.accountBalance(acct, listOf(restored), emptyList(), now) == Ledger.accountBalance(acct, listOf(e), emptyList(), now) &&

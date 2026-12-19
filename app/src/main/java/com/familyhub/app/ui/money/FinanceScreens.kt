@@ -1053,7 +1053,7 @@ fun LoanDetailScreen(env: AppEnv, loanId: String) {
             }
             // Prepayments and a closing payment are shown on their own, never as a scheduled EMI row.
             val extraPayments = env.data["expenses"].orEmpty().filter {
-                Ledger.live(it) && Ledger.isPaidDue(it) && LoanPayments.isEvent(it) && it.str("mergedInto").isBlank() && Ledger.isPersonal(it) == Ledger.isPersonal(loan) && it.str("loanId") == recordId
+                Ledger.live(it) && (Ledger.isPaidDue(it) || Ledger.isReversedLoanPayment(it)) && LoanPayments.isEvent(it) && it.str("mergedInto").isBlank() && Ledger.isPersonal(it) == Ledger.isPersonal(loan) && it.str("loanId") == recordId
             }.sortedByDescending { (it["dateMillis"] as? Number)?.toLong() ?: 0L }
             if (extraPayments.isNotEmpty()) item {
                 val sum = LoanPayments.summary(recordId, extraPayments, Ledger.isPersonal(loan))
@@ -1241,10 +1241,14 @@ private fun PrepayCard(
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth()
                         )
                     }
+                    if (excessText.isNotBlank()) Text(
+                        "Older versions count refundable excess as spending. Payments with excess cannot be saved yet. Keep the lender statement for reconciliation.",
+                        color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall
+                    )
                     Text(if (payAccountId.isBlank()) "No account balance changes." else "The full ${inr(amt)} leaves this account once. Only the part above the principal (interest, charges) counts as spending; the principal lowers what you owe.", style = MaterialTheme.typography.labelSmall)
                 }
             },
-            confirmButton = { TextButton(onClick = { val acc = accounts.firstOrNull { it.str("id") == payAccountId }?.let { it.str("id") to it.str("title") }; confirm = null; onRecord(amt, c.substringBefore(':'), c.substringAfter(':', "TENURE"), payDate, acc, LoanPayments.Parts(interest = rupeesToPaise(interestText), fee = rupeesToPaise(feeText), penalty = rupeesToPaise(penaltyText), foreclosureCharge = rupeesToPaise(closeChargeText), excess = rupeesToPaise(excessText)), opId); amountText = ""; feeText = ""; interestText = ""; penaltyText = ""; closeChargeText = ""; excessText = ""; open = false }) { Text("Record") } },
+            confirmButton = { TextButton(enabled = excessText.isBlank(), onClick = { val acc = accounts.firstOrNull { it.str("id") == payAccountId }?.let { it.str("id") to it.str("title") }; confirm = null; onRecord(amt, c.substringBefore(':'), c.substringAfter(':', "TENURE"), payDate, acc, LoanPayments.Parts(interest = rupeesToPaise(interestText), fee = rupeesToPaise(feeText), penalty = rupeesToPaise(penaltyText), foreclosureCharge = rupeesToPaise(closeChargeText), excess = rupeesToPaise(excessText)), opId); amountText = ""; feeText = ""; interestText = ""; penaltyText = ""; closeChargeText = ""; excessText = ""; open = false }) { Text("Record") } },
             dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancel") } }
         )
     }

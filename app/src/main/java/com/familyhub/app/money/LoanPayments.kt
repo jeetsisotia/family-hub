@@ -62,6 +62,18 @@ object LoanPayments {
     private val metadata = setOf("title", "category", "categoryConfirmed", "notes", "proofPhoto",
         "updatedAt", "updatedByUid", "updatedByName")
 
+    /** General actions must not remove half of a relationship, or bypass reversal history. */
+    fun protectedEntry(row: Map<String, Any?>): Boolean =
+        Ledger.hasRefundLink(row) || row["importedRenewal"] == true || row.str("mergedInto").isNotBlank() ||
+            isEvent(row) || splitOf(row) != null || isLinkedDebit(row) || row["loanLinkMergedUndo"] is Map<*, *> ||
+            row["emiLinkUndo"] is Map<*, *> || row["emiLinkedAt"] is Number
+
+    fun requireMutable(row: Map<String, Any?>, keys: Set<String> = emptySet()) {
+        require(!protectedEntry(row) || (keys.isNotEmpty() && keys.all { it in metadata || it == "subcategory" })) {
+            "Unlink the payment or refund first. Reverse a loan payment from the loan screen."
+        }
+    }
+
     fun editPatch(opened: Map<String, Any?>, current: Map<String, Any?>, proposed: Map<String, Any?>,
                   personal: Boolean): Map<String, Any?> {
         requireFresh(opened, current)
@@ -70,7 +82,7 @@ object LoanPayments {
             "Review linked transactions and loan allocations before editing."
         }
         val changed = proposed.filter { (key, value) -> current[key] != value }
-        return if (isEvent(current) || splitOf(current) != null || isLinkedDebit(current)) {
+        return if (protectedEntry(current)) {
             require(personal == Ledger.isPersonal(current)) { "A loan payment must stay in its original space." }
             changed.filterKeys { it in metadata }
         } else changed
@@ -248,14 +260,25 @@ object LoanPayments {
     /** Only an unlinked, saved loan event may be reversed. A matched real debit must first be unlinked.
      * Use against the current stored record, not only the screen snapshot. An identical retry is a no-op. */
     fun reversalChange(record: Map<String, Any?>, reverse: Boolean, now: Long): Map<String, Any?> {
-        require(Ledger.live(record) && Ledger.type(record) == "EMI" && isEvent(record) && Ledger.isPaidDue(record) &&
+        val wasReversed = record["reversed"] == true
+        val voidedHere = wasReversed && record["status"] == "VOID" && "statusBeforeReversal" in record
+        require(Ledger.live(record) && Ledger.type(record) == "EMI" && isEvent(record) && (Ledger.isPaidDue(record) || voidedHere) &&
             record.str("mergedInto").isBlank()) { "Choose a saved loan payment." }
         if ((record["reversed"] == true) == reverse) return emptyMap()
         if (reverse) {
             require(!Ledger.hasRefundLink(record)) { "Unlink refunds before reversing this payment." }
             require(!isLinkedDebit(record) && record["loanLinkMergedUndo"] !is Map<*, *>) { "Unlink the bank debit before reversing this payment." }
         }
-        return mapOf("reversed" to reverse, "reversedAtMillis" to if (reverse) now else null, "updatedAt" to now)
+        // Build 368 understands VOID but does not exclude reversed=true from the bank ledger.
+        val patch = mutableMapOf<String, Any?>("reversed" to reverse, "reversedAtMillis" to if (reverse) now else null, "updatedAt" to now)
+        if (reverse) {
+            patch["statusBeforeReversal"] = record["status"]
+            patch["status"] = "VOID"
+        } else if (voidedHere) {
+            patch["status"] = record["statusBeforeReversal"]
+            patch["statusBeforeReversal"] = null
+        }
+        return patch
     }
 
     /** True for a bank debit that carries a prepayment or closing payment through a link made here. */
