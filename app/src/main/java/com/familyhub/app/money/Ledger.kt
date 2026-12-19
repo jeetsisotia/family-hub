@@ -70,6 +70,13 @@ object Ledger {
         return p.coerceIn(0L, paiseOf(r))
     }
 
+    /** A refundable excess the person declared on a loan payment, in paise: money paid above what was owed, due back from the lender. It is neither spending nor a lower loan balance. */
+    fun loanExcessPaise(r: Map<String, Any?>): Long {
+        if (type(r) != "EMI") return 0L
+        val x = (r["excessPaise"] as? Number)?.toLong() ?: return 0L
+        return x.coerceIn(0L, paiseOf(r) - loanPrincipalPaise(r))
+    }
+
     /** How far a recorded prepayment or closing payment lowers the loan balance: its principal, or the whole amount for records saved before the split. */
     fun loanLiabilityPaise(r: Map<String, Any?>): Long = if ((r["principalPaise"] as? Number) != null) loanPrincipalPaise(r) else paiseOf(r)
     /** Adds rupee amounts in whole paise (see [paise]); a missing or non-finite amount counts as zero. */
@@ -118,7 +125,7 @@ object Ledger {
     fun isRefund(r: Map<String, Any?>): Boolean = isPosted(r) && r.b("isRefund") && type(r) == "INCOME" && r.s("refundOf").isBlank()
 
     /** What a purchase counts for after merged refunds. */
-    fun spendAmount(r: Map<String, Any?>): Double = rupees(max(0L, paise(amount(r)) - paise(r.n("refundAmount") ?: 0.0) - loanPrincipalPaise(r)))
+    fun spendAmount(r: Map<String, Any?>): Double = rupees(max(0L, paise(amount(r)) - paise(r.n("refundAmount") ?: 0.0) - loanPrincipalPaise(r) - loanExcessPaise(r)))
 
     fun transactionDisplayAmount(r: Map<String, Any?>): Double =
         if (isSpend(r)) spendAmount(r) else amount(r)
