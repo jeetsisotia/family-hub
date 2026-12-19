@@ -468,7 +468,11 @@ fun TransactionSheet(
                 if (type != "TRANSFER" && type != "CARD_PAYMENT") AssistChip(onClick = { showCategories = true }, label = { Text(if (needsCat) "Choose category" else "Category") }, leadingIcon = { Icon(Icons.Outlined.Category, contentDescription = null) })
                 if (onPrivateNotes != null) AssistChip(onClick = onPrivateNotes, label = { Text("Notes") }, leadingIcon = { Icon(Icons.Outlined.Description, contentDescription = null) })
             }
-            if (renewal || Ledger.hasRefundLink(rec)) { if (!renewal) Text("Unlink refunds before editing or deleting this entry.", style = MaterialTheme.typography.bodySmall) }
+            if (rec.bool("pendingLoanCredit")) {
+                Text("Credit awaiting allocation. It stays in your account and is set aside in net worth. Link it to the correct payment under More actions.", style = MaterialTheme.typography.bodySmall)
+            } else if (!renewal && Ledger.hasRefundLink(rec)) {
+                Text("Unlink refunds before editing or deleting this entry.", style = MaterialTheme.typography.bodySmall)
+            }
             var showDetails by remember(rec["id"]) { mutableStateOf(false) }
             if (statementSource != null || (sourceKey.startsWith("sms-") && originalOwnerUid.isNotBlank())) {
                 TextButton(onClick = { showDetails = !showDetails }) { Text(if (showDetails) "Hide original entry" else "Original entry") }
@@ -567,7 +571,7 @@ fun TransactionSheet(
                         Ledger.live(it) && (it[PRIVATE_FLAG] == true) == (rec[PRIVATE_FLAG] == true) && it.str("id") == linked
                     } else null
                     if (linked.isBlank() && (type == "INCOME" || Ledger.isSpend(rec))) {
-                        SheetAction(Icons.Outlined.CallMerge, if (type == "INCOME") "This is a refund…" else "Merge a refund") {
+                        SheetAction(Icons.Outlined.CallMerge, if (rec.bool("pendingLoanCredit")) "Link credit to payment…" else if (type == "INCOME") "This is a refund…" else "Merge a refund") {
                             showRefunds = !showRefunds
                         }
                         if (showRefunds) {
@@ -576,7 +580,7 @@ fun TransactionSheet(
                             RefundPicker(matches, empty = "No eligible entries in this space.") { match ->
                                 val purchase = if (type == "INCOME") match else rec
                                 val credit = if (type == "INCOME") rec else match
-                                if (Ledger.loanExcessRemainingPaise(purchase) > 0) selectedLoanRefund = purchase to credit
+                                if (Ledger.loanExcessRemainingPaise(purchase) > 0 || credit.bool("pendingLoanCredit")) selectedLoanRefund = purchase to credit
                                 else onRefund(purchase, credit, false)
                             }
                         }
@@ -598,7 +602,7 @@ fun TransactionSheet(
                 SheetAction(Icons.Outlined.AutoAwesome, "Ask AI about this") { onAskAi() }
             }
             }
-            if (!renewal && !Ledger.hasRefundLink(rec)) {
+            if (!renewal && !com.familyhub.app.money.LoanPayments.protectedEntry(rec)) {
                 HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
                 SheetAction(Icons.Outlined.Delete, "Delete", tint = MaterialTheme.colorScheme.error) { confirmDelete = true }
             }

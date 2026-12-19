@@ -58,7 +58,7 @@ object EmiLink {
 
     /** Money that never moves to a loan: income, refunds, transfers between own accounts, card bills, savings. */
     private fun canBePayment(t: Map<String, Any?>): Boolean =
-        Ledger.live(t) && t.s("dueKind") != "subscription" && !Ledger.hasRefundLink(t) && Ledger.type(t) !in setOf("INCOME", "TRANSFER", "CARD_PAYMENT", "SAVING", "ADJUSTMENT") &&
+        Ledger.live(t) && !Ledger.isReversedLoanPayment(t) && !LoanPayments.isEvent(t) && t.s("dueKind") != "subscription" && !Ledger.hasRefundLink(t) && Ledger.type(t) !in setOf("INCOME", "TRANSFER", "CARD_PAYMENT", "SAVING", "ADJUSTMENT") &&
             t["isRefund"] != true && t.s("mergedInto").isBlank() && (t.n("amountInr") ?: 0.0) > 0.0
 
     /** The loan and instalment a transaction is the payment of, or null. */
@@ -84,7 +84,7 @@ object EmiLink {
     /** How much has been paid towards instalment [no] (linked and recorded payments, merged ones excluded). */
     fun paidTowards(loanId: String, no: Int, txns: List<Map<String, Any?>>): Double =
         Ledger.rupees(txns.filter { t ->
-            Ledger.live(t) && t.s("mergedInto").isBlank() && Ledger.type(t) == "EMI" && Ledger.isPaidDue(t) &&
+            Ledger.live(t) && t.s("mergedInto").isBlank() && Ledger.type(t) == "EMI" && Ledger.isPosted(t) &&
                 t.s("loanId") == loanId && t.n("installmentNo")?.toInt() == no
         }.sumOf { Ledger.paiseOf(it) })
 

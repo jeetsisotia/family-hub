@@ -681,7 +681,7 @@ object DemoStore {
         val state = androidx.compose.runtime.produceState(initialValue = start) {
             try {
                 if (repo.fetchFromServer(DemoData.FAMILY, DemoData.UID, "expenses").isEmpty()) {
-                    start.forEach { r -> repo.saveScoped(DemoData.FAMILY, DemoData.UID, "expenses", r, r, r[PRIVATE_FLAG] == true) }
+                    start.forEach { r -> repo.saveScoped(DemoData.FAMILY, DemoData.UID, "expenses", null, r, r[PRIVATE_FLAG] == true, newId = r["id"] as String) }
                 }
                 // This fixture has no signed-in account. Only its explicitly selected debug emulator feeds it.
                 // Both scopes, like the real app: Family (families/<id>/expenses) and Personal (users/<uid>/expenses).

@@ -15,7 +15,8 @@ const live = (row) => row?.isDeleted !== true;
 const type = (row) => (str(row, "type") || "EXPENSE").toUpperCase();
 const unpostedStatuses = new Set(["PENDING", "PROCESSING", "AUTHORIZED", "FAILED", "DECLINED", "VOID", "CANCELED", "CANCELLED"]);
 const paid = (row) => row?.isPaid !== false && !unpostedStatuses.has(str(row, "status").trim().toUpperCase());
-export const isPosted = row => live(row) && paid(row);
+export const isReversedLoanPayment = row => type(row) === "EMI" && row.reversed === true;
+export const isPosted = row => live(row) && paid(row) && !isReversedLoanPayment(row);
 const sameScope = (a, b) => Boolean(a?._private) === Boolean(b?._private);
 export const recordKey = (row) => `${row?._private ? "private" : "family"}:${row?.id || ""}`;
 export function instrumentHasHistory(instrument, records) {
@@ -111,7 +112,43 @@ export const refundableRemainingPaise = row => Math.max(0, paise(n(row, "amountI
 export function purchaseNetAmount(row) {
   return rupees(Math.max(0, paise(n(row, "amountInr")) - loanPrincipalPaise(row) - Math.max(loanExcessPaise(row), Math.max(0, paise(n(row, "refundAmount"))))));
 }
-export const hasRefundLink = row => !!str(row, "refundOf") || n(row, "refundAmount") > 0;
+export const hasRefundLink = row => row.pendingLoanCredit === true || !!str(row, "refundOf") || n(row, "refundAmount") > 0;
+// Firestore maps need structural equality even if their field order changed.
+function sameValue(a, b) {
+  if (Object.is(a, b)) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object" || Array.isArray(a) !== Array.isArray(b)) return false;
+  if (typeof a.isEqual === "function") return a.isEqual(b);
+  return Object.keys(a).length === Object.keys(b).length &&
+    Object.keys(a).every(key => Object.hasOwn(b, key) && sameValue(a[key], b[key]));
+}
+
+export function requireFreshTransaction(opened, current) {
+  if (!opened?.id || !current || !live(current) ||
+      !sameValue({ ...opened, _private: !!opened._private }, { ...current, _private: !!current._private })) {
+    throw new Error("This transaction changed. Reopen it and review the new details.");
+  }
+}
+
+export function protectedTransaction(row) {
+  return hasRefundLink(row) || !!(row.importedRenewal || row.mergedInto || row.loanEvent ||
+    row.loanLinkUndo || row.loanLinkMergedUndo || row.emiLinkUndo || row.emiLinkedAt != null || row.principalPaise != null);
+}
+
+export function transactionEditPatch(opened, current, changes, personal) {
+  requireFreshTransaction(opened, current);
+  if (hasRefundLink(current) || current.importedRenewal || current.mergedInto) throw new Error("Review the linked transaction first.");
+  if (protectedTransaction(current)) {
+    if (!!current._private !== personal || ("type" in changes && changes.type !== current.type) ||
+        ("amountInr" in changes && paise(changes.amountInr) !== paise(current.amountInr)) ||
+        ("dateMillis" in changes && changes.dateMillis !== current.dateMillis)) {
+      throw new Error("Reverse and re-record this loan payment in Android to change its allocation.");
+    }
+    return Object.fromEntries(Object.entries(changes).filter(([key]) =>
+      ["title", "category", "categoryConfirmed", "updatedAt"].includes(key)));
+  }
+  return changes;
+}
+
 export function canChangePostingStatus(record) {
   return Boolean(record) && live(record) && ["EXPENSE", "INCOME"].includes(type(record)) &&
     !hasRefundLink(record) && !record.importedRenewal &&
@@ -154,9 +191,11 @@ export function refundChange(purchase, credit, unlink = false) {
     throw new Error("This refund total needs reconciliation before unlinking.");
   }
   if (!unlink && amount > refundableRemainingPaise(purchase)) throw new Error("The credit exceeds the remaining refundable amount (principal corrections are separate).");
+  // An unallocated lender credit still posts to the bank but cannot offset spending.
+  const pendingLoanCredit = unlink && loanExcessPaise(purchase) > 0;
   return {
     purchase: { refundAmount: rupees(unlink ? Math.max(0, applied - amount) : applied + amount) },
-    credit: { refundOf: unlink ? "" : purchase.id, refundAppliedPaise: unlink ? null : amount, isRefund: true, notExpense: true }
+    credit: { refundOf: unlink ? "" : purchase.id, refundAppliedPaise: unlink ? null : amount, pendingLoanCredit, isRefund: !pendingLoanCredit, notExpense: true }
   };
 }
 
@@ -306,10 +345,10 @@ export function loanStatus(loan, expenses, now = Date.now()) {
   tenure = Math.max(0, Math.min(600, tenure));
   const first = n(loan, "startMillis", n(loan, "nextDueMillis", now));
   // D08 (UAT build 244): an entry merged into the bank payment it duplicates is kept but is not a payment.
-  const payments = expenses.filter((tx) => sameScope(tx, loan) && live(tx) && type(tx) === "EMI" && paid(tx) && !tx.mergedInto && !str(tx, "loanEvent") &&
+  const payments = expenses.filter((tx) => sameScope(tx, loan) && isPosted(tx) && type(tx) === "EMI" && !tx.mergedInto && !str(tx, "loanEvent") &&
     (tx.loanId === loan.id || (!tx.loanId && tx.loan === loan.title)));
   // Recorded prepayments and a closing payment (loanEvent PREPAY / FORECLOSE): applied to the balance, never counted as an instalment.
-  const events = expenses.filter((tx) => sameScope(tx, loan) && live(tx) && type(tx) === "EMI" && paid(tx) && !tx.mergedInto && tx.reversed !== true &&
+  const events = expenses.filter((tx) => sameScope(tx, loan) && isPosted(tx) && type(tx) === "EMI" && !tx.mergedInto && tx.reversed !== true &&
     ["PREPAY", "FORECLOSE"].includes(str(tx, "loanEvent")) && (tx.loanId === loan.id || (!tx.loanId && tx.loan === loan.title)))
     .sort((a, b) => (n(a, "dateMillis") - n(b, "dateMillis")) || String(a.id).localeCompare(String(b.id)));
   let nextEvent = 0, closedMillis = null, prepaidPaise = 0, lateReduce = 0;
@@ -550,7 +589,7 @@ export function transactionReviewGroups(expenses, items, now = Date.now()) {
       if (!references.has(key)) references.set(key, []);
       references.get(key).push(row);
     }
-    if (kind === "INCOME" && row.isRefund === true && !row.refundOf) groups.get("Unmatched refunds").push(row);
+    if (kind === "INCOME" && (row.isRefund === true || row.pendingLoanCredit) && !row.refundOf) groups.get("Unmatched refunds").push(row);
     const renewal = imported && matchImportedRenewal(row, sources, now);
     if (renewal && !claims.has(dueIdentity({ ...row, key: renewal.dueKey }))) {
       groups.get("Possible subscription renewals").push(row);
@@ -650,6 +689,7 @@ function scopeDues({ items = [], expenses = [] }, from, to, now, privateScope) {
   };
   for (const tx of expenses) {
     const kind = type(tx), key = str(tx, "dueKey");
+    if (isReversedLoanPayment(tx)) continue;
     // A part payment of an EMI does not settle it: the instalment stays in the calendar with the rest to pay.
     if (kind === "EMI" && live(tx) && !tx.mergedInto && paid(tx) && partPaidInstalment(tx)) continue;
     if (key) materialised.add(key);

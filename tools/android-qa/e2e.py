@@ -387,12 +387,17 @@ def finance_edit_delete(c):
     r = wait_for(lambda r: any(float(d.get("amountInr") or 0) == 200 and d.get("category") == "Transport" for d in r), "new entry not saved with ₹200 and the searched category")
     c.step(f"created: {len(r)} document(s), amountInr=200, category=Transport")
     # Edit
-    c.launch("finance"); c.expect(key); c.tap(key, exact=True, wait=2)
+    if c.rest("PATCH", f"users/{UID}", {"activeFamilyId": FAMILY}) != 200:
+        raise Fail("harness: could not seed the editing user's active family")
+    c.launch("finance", extra=AUTH); c.expect(key); c.tap(key, exact=True, wait=2)
     c.tap_scrolling("Edit details"); c.snap("edit form")
     c.fill("Amount", "250", clear=True)
     c.tap("Save", exact=True, wait=3)
-    wait_for(lambda r: len(r) == 1 and float(r[0].get("amountInr") or 0) == 250 and r[0].get("category") == "Transport", "edited amount ₹250 or unchanged category not in the database (or the edit made a duplicate)")
-    c.step("edit persisted: amountInr=250, category unchanged, still one document")
+    edited = wait_for(lambda r: len(r) == 1 and float(r[0].get("amountInr") or 0) == 250 and r[0].get("category") == "Transport",
+                      "edited amount ₹250 or unchanged category not in the database (or the edit made a duplicate)")
+    if edited[0]["_id"] != r[0]["_id"]:
+        raise Fail("edit replaced the transaction id")
+    c.step("edit persisted: amountInr=250, category unchanged, same document id")
     c.launch("finance"); c.expect("₹250"); c.step("edited amount shown after a cold restart")
     # Delete
     c.tap(key, exact=True, wait=2)
