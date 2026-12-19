@@ -123,5 +123,38 @@ Reference points: the roadmap rows (`docs/SARAH_AI_VERSION_ROADMAP.md`), Primary
 6. The matrix marks FX-3 ("Missing-rupee review clears once the amount is entered", RQ-22-04) as `tested`; QA found that the unit tests inspect the map and the stored document keeps the flag (FX-3b). It should read `developed` until verified on the emulator.
 7. RQ-22-01 (loans) and RQ-22-02 (foreign entry) are `tested` at unit level but the matrix itself says the screens are "source only, not compiled here".
 
+## Manual review pass 2 (milestones 4.0 to 10.3)
+Method: each roadmap row read against the matrix rows of its family (RQ-40..RQ-100). Source/document review only; nothing executed. "Absent" = no matrix row and no roadmap words; "inherited" = a prior milestone's row covers it; "terminology" = same idea under a different name.
+
+| Milestone | Finding |
+|---|---|
+| 4.0 to 4.5 | Matrix has 3 rows for 6 milestones. No row for 4.1 (knowledge graph, citations, projects), 4.2 (twelve specialist groups, multimodal), 4.3 (companion, scheduled briefs), 4.5 (on-device models, prediction transparency, AI evaluation). 4.5 names "AI evaluation/acceptance" but no criterion or test corpus exists. "Permission-aware graph" (4.1) = "permission boundaries" in RQ-40-01 (terminology). RQ-40-03 "verified outcomes" is 4.4 content in the roadmap, so the 4.0 row depends on 4.4. |
+| 4.1 | "Advanced editable memory" overlaps RQ-40-02 "memory correction" (inherited); deletion and export of memory are absent. A semantic index of family data needs a rule for a member leaving or revoking consent: absent. |
+| 4.3 | "Contextual suggestions" and "scheduled briefs" need a notification budget, quiet hours and per-member opt-out: absent. Depends on 2.8, which has only a conflict row. |
+| 4.4 | "Safe simulations" and "recovery" have no row; RQ-40-03 covers duplicate prevention only. Rollback of an automation that already acted: absent. |
+| 4.5 | On-device models need storage, download-size and battery criteria: absent. Needs feasibility approval (roadmap says so) but the matrix's conditional-feasibility list omits it. |
+| 5.0 to 5.5 | RQ-50-01 (fidelity, formulas, large files) and RQ-50-02 (collaboration, versions, approval, recovery, sandbox). No row for 5.2 (meetings, consented transcripts), 5.3 (tutors, exams, media), 5.4 (developer workspace), 5.5 (no-code builders). Transcript consent is in roadmap words but not a criterion (who consents, what is stored, retention). "Verified free image/audio/video" (5.3) has no definition of "verified" or licence evidence. 5.4 "isolated execution", 5.5 "sandbox" and RQ-50-02 "sandboxed execution" state one capability three times with no single owner. |
+| 5.1 | Seven formats vs RQ-50-01: only formulas and size named; no per-format fidelity corpus; no hostile-file handling (macros, zip bombs); no storage-cap criterion. |
+| 6.0 to 6.4 | RQ-60-01 (trusted contacts, emergency access, revocation) and RQ-60-02 (inheritance, succession, incapacity, simulations). No row for 6.1 vault (encryption, expiry, key recovery), the most security-sensitive milestone, or 6.2 (family tree, elder care). "Prefer reviewed password-manager integration" has no feasibility entry. Vault encryption has an unanswered key-loss versus recovery conflict (RQ-21 covers backups, not vault keys). 6.3 "no impersonation" is untestable as written; "transparent assumptions" needs a test (every output lists assumptions and input records). 6.4 emergency access/legacy duplicate RQ-60-01/02 (terminology). |
+| 7.0 to 7.4 | RQ-70-01 (device loss, re-pairing, transfer; depends on RQ-21-02, itself needing feasibility approval) and RQ-70-02 (dedup, battery, stale state, physical-action confirmation). No rows for 7.1 wearables, 7.3 ambient, 7.4 device network. 7.2 opt-in geofences has no location-privacy or retention criterion. Cameras/doorbells: no consent rule for visitors. "Future iOS ActivityKit" contradicts Android-only unless separately approved (roadmap says so; matrix silent). Physical-action confirmation is the only safety criterion for locks, appliances, vehicles; no failure-mode criterion (command sent, device offline). |
+| 8.0 to 8.3 | RQ-80-01..03. Matrix puts insurance/customer-service workflows (RQ-80-02) under the foundation row while the roadmap puts them in 8.1; 8.2 (HR, recruitment, invoices, MIS) and 8.3 (SOPs, approvals, audits, risk) are only partly covered by RQ-80-03. Employer authorisation (8.0) is not a testable row. Safe default: no employer or customer data ever enters this app or its test fixtures; legal and company-policy questions are not settled by QA tests and are flagged for the owner. |
+| 9.0 to 9.3 | RQ-90-01/02 only. No rows for 9.1 libraries, 9.2 SDK/MCP, 9.3 private marketplace. "Trusted-host MCP with per-call approval" should inherit RQ-24-03/04; it does not say so. "No public marketplace by default" has no test. Signed publishers vs zero cost: signing-key custody is an owner decision not yet listed. |
+| 10.0 to 10.3 | RQ-100-01/02 only. No row for 10.0, 10.1, 10.2; 10.3 "monitored improvement" has no metric. "Not a replacement OS" has no check. RQ-100-02 bundles five unrelated criteria (dedup, portability, explainability, provider discontinuation, recovery); one row cannot reach `accepted` without all five, which hides partial progress. |
+
+### Counts from pass 2 (from the rows read, nothing estimated)
+- Milestones reviewed: 28 (4.0 to 10.3 as listed in the roadmap). Matrix rows for them: 15 (RQ-40..RQ-100).
+- Milestones with no row of their own (covered at most by a family-level row): 4.1 to 4.5, 5.2 to 5.5, 6.1 to 6.4, 7.1 to 7.4, 8.2, 8.3, 9.1 to 9.3, 10.0 to 10.3.
+- Expected for far-future work (all 15 rows are `planned` or `designed`), but the matrix header claims to cover every requirement, so either that claim or the row granularity should change.
+
+### Cross-cutting findings for V4 to V10
+1. Consent, retention and deletion recur in 4.1, 5.2, 6.1, 7.2, 8.x and are never a row. Recommend one shared "data lifecycle" requirement (consent, retention, export, deletion, revocation) that later milestones inherit.
+2. Sandbox/isolation appears in 5.4, 5.5, 9.0 and RQ-50-02 with no single owner; recommend one prerequisite row.
+3. Human-in-loop approval is defined only in 2.4. 4.2, 4.4, 7.x physical actions, 8.3 and 9.2 rely on it; each should say it inherits RQ-24-03/04.
+4. Zero-cost conflicts to check before design: 4.5 on-device models (download size), 5.3 media generation, 7.4 self-hosted hub (hosting), 9.0 signing (key custody), 10.2 private cloud.
+5. Employer data boundary (8.x) needs an owner/legal decision before any build. QA will not use real customer or employer data in any test.
+6. No milestone after 2.9 declares which evidence kind (source / unit / CI / emulator / physical device) it needs for acceptance.
+
+None is a Build 367 blocker; these are planning-quality findings for the owner and Primary.
+
 ## Next
-Pass 2: milestones 4.0 to 10.3 (families V4 to V10) with the same method; then compare Primary's separate 44-group v2.1/v2.2 audit when pushed.
+Compare Primary's 44-group v2.1/v2.2 audit (docs/V21_V22_CLOSURE_AUDIT.md) with both passes; finance and usability audits continue.
