@@ -273,10 +273,7 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                 }
             }
             item { HealthTrends(env.uid, goal, now, activity.revision) }
-            // Everything health-related in one place.
-            item {
-                com.familyhub.app.ui.hub.HubTiles(com.familyhub.app.ui.hub.Hubs.health.items, env.navigate)
-            }
+            // Use Explore to discover health tools; this is the health dashboard.
             item {
                 GlassCard(modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -481,7 +481,7 @@ fun FinanceDashboard(env: AppEnv) {
                                 val spentR = Ledger.rupees(v.spent)
                                 val frac = (spentR / budget).toFloat().coerceIn(0f, 1f)
                                 HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
-                                Row(modifier = Modifier.fillMaxWidth().clickable { env.navigate("insights") }) {
+                                Row(modifier = Modifier.fillMaxWidth().clickable { env.navigate("budget_planner") }) {
                                     Text("Budget ${inr(budget)}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                                     Text(if (spentR <= budget) "${inr(budget - spentR)} left" else "${inr(spentR - budget)} over",
                                         style = MaterialTheme.typography.bodySmall, color = if (spentR > budget) Red else Color.Unspecified)
@@ -535,12 +535,7 @@ fun FinanceDashboard(env: AppEnv) {
                         }
                     }
                 }
-                item { MoneyShortcuts(env.navigate) }
-                item {
-                    TextButton(onClick = { env.navigate("finance_all") }, modifier = Modifier.fillMaxWidth()) {
-                        Text("All entries, bills, EMIs and transfers")
-                    }
-                }
+                // The complete Money catalogue lives in Explore. This page stays a monthly overview.
             }
         }
     }
@@ -1035,9 +1030,9 @@ fun TransactionForm(
     var showReceipt by remember { mutableStateOf(photo != null) }
     var pickDate by remember { mutableStateOf(false) }
     var pickSource by remember { mutableStateOf(false) }
+    var pickCategory by remember { mutableStateOf(false) }
     var newCategory by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    val cats = remember(items, kind) { categoriesFor(items, kind) }
     val fmt = remember { SimpleDateFormat("EEE, d MMM yyyy", Locale.getDefault()) }
     // A new entry gets its id now, so saving twice (or again while offline) updates the same record, never a copy.
     val newId = remember { UUID.randomUUID().toString().replace("-", "").take(20) }
@@ -1152,14 +1147,11 @@ fun TransactionForm(
                 Text("The rupee amount was not in the bank message. Enter what your statement shows in the box above, then save.", style = MaterialTheme.typography.bodySmall)
             }
             Text("Category", style = MaterialTheme.typography.labelMedium)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                (cats + listOfNotNull(category.takeIf { it.isNotBlank() && cats.none { c -> c.equals(it, true) } })).forEach { c ->
-                    GlassFilterChip(
-                        selected = category.equals(c, true), onClick = { category = c },
-                        leadingIcon = { CategoryBadge(c, items, 22) }, label = { Text(c) }
-                    )
-                }
-                AssistChip(onClick = { newCategory = true }, label = { Text("New") }, leadingIcon = { Icon(Icons.Outlined.Add, contentDescription = null) })
+            OutlinedButton(onClick = { pickCategory = true }, modifier = Modifier.fillMaxWidth()) {
+                CategoryBadge(category.ifBlank { "Other" }, items, 24)
+                Spacer(Modifier.width(8.dp))
+                Text(category.ifBlank { "Choose category (default: Other)" }, modifier = Modifier.weight(1f))
+                Icon(Icons.Outlined.Search, contentDescription = "Choose category")
             }
             GlassInputField(
                 value = title, onValueChange = { title = it.take(120) }, label = { Text("Description (optional)") },
@@ -1274,6 +1266,18 @@ fun TransactionForm(
             },
             dismissButton = { TextButton(onClick = { pickDate = false }) { Text("Cancel") } }
         ) { DatePicker(state = state) }
+    }
+    if (pickCategory) {
+        // Reuse the searchable picker; recent choices must not reveal transactions from the other privacy space.
+        CategoryPickerSheet(
+            items = items, kind = kind, title = "Choose category", current = category,
+            recentFrom = env.data["expenses"].orEmpty().filter { Ledger.isPersonal(it) == personal },
+            onDismiss = { pickCategory = false },
+            onNew = { pickCategory = false; newCategory = true }
+        ) { selected ->
+            category = selected
+            pickCategory = false
+        }
     }
     if (newCategory) {
         CategoryDialog(env, null, if (kind == FinanceMonth.Kind.INCOME) "Income" else "Spending", onDismiss = { newCategory = false }) { name ->

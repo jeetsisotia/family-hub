@@ -193,7 +193,7 @@ class DemoActivity : FragmentActivity() {
                 ) {
                     Box(modifier = Modifier.fillMaxSize().nestedScroll(titleCollapse.connection)) {
                         // "form:<module>" opens that module's add form (Health, Documents, Reminders…) for the screenshot check.
-                        val def = ModuleByRoute[route.removePrefix("form:")]
+                        val def = if (route == "finance_all") com.familyhub.app.ui.modules.FinanceModule.copy(title = "All ledger entries") else ModuleByRoute[route.removePrefix("form:")]
                         val financeOverview: @Composable () -> Unit = { com.familyhub.app.ui.money.FinanceOverview(env) }
                         when {
                             route == "assistant" -> AssistantScreen(
@@ -359,7 +359,8 @@ class DemoActivity : FragmentActivity() {
                                 onBack = {},
                                 onOpen = {},
                                 onAskAi = {},
-                                overview = if (def.kind == "finance") financeOverview
+                                showModuleSummary = route != "finance_all",
+                                overview = if (def.kind == "finance" && route != "finance_all") financeOverview
                                     else if (def.route in com.familyhub.app.ui.family.ModuleOverviewRoutes) ({ com.familyhub.app.ui.family.ModuleOverview(def.route, env) }) else null,
                                 preview = if (liveModules) null else env.data[def.collection],
                                 previewState = if (route.startsWith("form:")) "form" else null

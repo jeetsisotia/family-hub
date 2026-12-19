@@ -83,9 +83,9 @@ object Space {
     val FAMILY_QUICK = setOf("expense", "ask", "shopping", "pay", "sos", "trip", "reminder", "calendar", "chores")
     /** Library areas shown in the Family space. */
     val FAMILY_LIBRARY = setOf(
-        "finance", "accuracy", "due_calendar", "budget_planner", "subscriptions", "goals", "settle",
-        "calendar", "reminders", "reminders_hub", "projects",
-        "shopping", "household", "meals", "maintenance", "vehicles", "property", "pets", "travel", "memories", "places",
+        "finance", "transactions", "accounts_home", "cards", "loans_home", "accuracy", "due_calendar", "budget_planner", "subscriptions", "goals", "settle",
+        "calendar", "reminders", "reminders_hub", "alerts", "projects",
+        "shopping", "household", "meals", "maintenance", "chores", "home_vault", "vehicles", "property", "pets", "travel", "memories", "places",
         "documents", "notes", "agent_trip",
         "family", "command_centre", "family_inbox", "decisions", "safety", "birthdays", "school", "notices", "staff", "emergency", "shared_with_me", "activity")
     /** Family-only areas hidden in the Personal space (safety, emergency info and shared items stay). */

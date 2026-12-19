@@ -169,8 +169,42 @@ fun BudgetPlannerScreen(env: AppEnv) {
     val scope = rememberCoroutineScope()
     var offset by rememberSaveable { mutableStateOf(0) }
     var adding by remember { mutableStateOf(false) }
+    var editFamilyBudget by remember(env.uid, env.familyId) { mutableStateOf(false) }
     val now = System.currentTimeMillis()
     val from = BudgetPlan.monthStart(now, offset)
+    if (editFamilyBudget && env.isOwner) {
+        var amount by remember(env.familyId) { mutableStateOf(env.family.monthlyBudget.takeIf { it > 0 }?.toString().orEmpty()) }
+        var saving by remember { mutableStateOf(false) }
+        var error by remember { mutableStateOf("") }
+        val parsed = amount.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 }
+        GlassDialog(
+            onDismissRequest = { if (!saving) editFamilyBudget = false },
+            title = { Text("Monthly family budget (₹)") },
+            text = {
+                Column {
+                    GlassInputField(amount, { amount = it.asciiDigits().filter { c -> c.isDigit() || c == '.' }.take(15); error = "" },
+                        singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        enabled = !saving)
+                    if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !saving && parsed != null, onClick = {
+                    val value = parsed ?: return@TextButton
+                    saving = true
+                    scope.launch {
+                        try {
+                            env.repo.updateBudget(env.familyId, value)
+                            editFamilyBudget = false
+                        } catch (_: Exception) {
+                            error = "Could not save the family budget. Try again."
+                        } finally { saving = false }
+                    }
+                }) { Text(if (saving) "Saving…" else "Save") }
+            },
+            dismissButton = { TextButton(enabled = !saving, onClick = { editFamilyBudget = false }) { Text("Cancel") } }
+        )
+    }
     val to = if (offset == 0) now else BudgetPlan.monthStart(now, offset + 1) - 1
     val expenses = env.data["expenses"].orEmpty()
     val items = env.data["items"].orEmpty()
@@ -196,7 +230,8 @@ fun BudgetPlannerScreen(env: AppEnv) {
                         Bar((total.spentRupees / b).toFloat(), if (total.spentRupees > b) RED else if (total.spentRupees > b * 0.8) ORANGE else GREEN)
                         Text("${inr(total.spentRupees)} spent of ${inr(b)} · " + if (total.spentRupees > b) "${inr(total.spentRupees - b)} over" else "${inr(b - total.spentRupees)} left",
                             style = MaterialTheme.typography.bodySmall)
-                    } else Text("${inr(total.spentRupees)} spent. A family admin can set the monthly family budget in Finance.", style = MaterialTheme.typography.bodySmall)
+                    } else Text("${inr(total.spentRupees)} spent. The family owner can set the monthly family budget here.", style = MaterialTheme.typography.bodySmall)
+                    if (env.isOwner) TextButton(onClick = { editFamilyBudget = true }) { Text("Edit monthly budget") }
                 }
             }
             item {
