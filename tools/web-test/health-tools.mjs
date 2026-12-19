@@ -315,6 +315,7 @@ test("WEB-2b: undoing a short dose with no recorded amount gives back nothing, a
   assert.equal(undo(short).stock, 0.5, "no amount was recorded, so none is invented");
   const withAmount = med({ times: "08:00", doseQty: "2", stock: 0.5, taken: { [slot]: true }, stockUsed: { [slot]: true }, stockShort: { [slot]: true }, stockDeducted: { [slot]: 1.5 } });
   assert.equal(undo(withAmount).stock, 2, "with the amount Android recorded, the undo gives back exactly 1.5");
+});
 
 test("WEB-RECUR: repeat patterns and course dates match Android", () => {
   const d = (day) => at(2026, 12, day);   // 1 Dec 2026 is a Tuesday; 19 Dec is a Saturday
