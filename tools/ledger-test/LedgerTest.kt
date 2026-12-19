@@ -983,7 +983,23 @@ fun emiLinkChecks() {
     check("EMI source: link leaves another space's matching EMI alone",
         L.link(kia, inst25, ach, listOf(ach, privateEmi), now).changes.map { it.rec["id"] } == listOf("ach"))
     check("EMI source: unlink leaves another space's same-ID merged entry alone",
-        L.unlink(ach + f, listOf(privateEmi + ("mergedInto" to "ach")), now).changes.size == 1)
+        L.unlink(ach + L.link(kia, inst25, ach, listOf(ach), now).changes.first().fields,
+            listOf(privateEmi + ("mergedInto" to "ach")), now).changes.size == 1)
+    check("EMI unlink: another scope cannot substitute for a missing merged entry",
+        !L.unlink(ach + f, listOf(privateEmi + ("mergedInto" to "ach")), now).ok)
+    check("EMI unlink: wrong loan or unexpected merged entry refuses the whole plan",
+        !L.unlink(ach + f, after.map { if (it["id"] == "app25") it + ("loanId" to "other") else it }, now).ok &&
+        !L.unlink(ach + f, after + listOf(coffee + ("mergedInto" to "ach")), now).ok)
+    check("EMI unlink: a legacy or malformed undo never invents an expense",
+        !L.unlink(ach + (f - "emiLinkUndo"), after, now).ok &&
+        !L.unlink(ach + (f - "emiMergedOriginals"), after, now).ok &&
+        !L.unlink(ach + f + ("emiLinkUndo" to mapOf("type" to "EXPENSE", "amountInr" to 1)), after, now).ok)
+    val excluded = appEmi + ("notExpense" to true)
+    val originalPlan = L.link(kia, inst25, ach, listOf(ach, excluded), now)
+    val savedDebit = ach + originalPlan.changes.first().fields
+    val savedOther = excluded + originalPlan.changes.last().fields
+    check("EMI unlink: restore an existing spending exclusion",
+        L.unlink(savedDebit, listOf(savedDebit, savedOther), now).changes.last().fields["notExpense"] == true)
     check("EMI source: linked renewal and refund payments are never reclassified",
         !L.link(kia, inst25, ach + ("dueKind" to "subscription"), txns, now).ok &&
             !L.link(kia, inst25, ach + ("refundAmount" to 10.0), txns, now).ok)

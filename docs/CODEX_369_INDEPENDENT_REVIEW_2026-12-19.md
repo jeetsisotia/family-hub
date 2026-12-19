@@ -52,3 +52,11 @@ Hold for another independent review. The browser failure occurred before the int
 Android PREPAY and FORECLOSE matches now store the originating event ID on the debit. Both sides must be posted, same-scope and unlinked. Candidate selection and confirmation exclude bills, prior matches and renewals. A missing original ID on an older link requires review. No automatic repair. Regular instalment matching is a separate transition and remains held.
 
 Proposed rules inspect both documents before and after each transition. The loan parts must agree, the debit must keep its funding account, and both saved undo maps must describe the original values. A one-sided update, wrong ID, altered split or substitute account should fail. The emulator fixtures exercise both spaces, unlink and relink. The Firebase parser only checks syntax locally. Require emulator execution and independent review at the staged revision before integration. No rules deployment.
+
+### Regular instalment restore audit
+
+The former Android undo walked every live row with the same mergedInto ID and set notExpense to false. An incomplete snapshot could silently skip a merged record. Missing undo data invented an ordinary expense. A partial or above-schedule debit also dropped the unallocated part of its breakdown.
+
+The staged Android plan captures merged IDs and original spending exclusions, compares the exact same-space set and loan instalment before undo, and rejects an unexpected undo key. Both removal dialogs stop on an invalid plan. Old links without this evidence remain held. New matches carry all split parts. Check the scenario where ₹250 above schedule stays unallocated, then remove the link and verify each previous field and total. Repeat with a missing member of the pair and a same-ID entry in a different space.
+
+This is client-side preparation. The proposed server policy still denies regular instalment link changes. Do not roll out before reciprocal server validation, emulator, mixed-version, rendered UI and independent checks. Retain the existing production configuration.

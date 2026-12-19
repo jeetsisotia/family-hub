@@ -177,6 +177,19 @@ fun main() {
     check("undoing the link removes the split again", lp.changes.first().undo["principalPaise"] == null)
 
 
+    for (amount in listOf(inst.emi / 2, inst.emi + 250.0)) {
+        val paid = bank + ("amountInr" to amount)
+        val match = EmiLink.link(loan, inst, paid, listOf(paid), now)
+        val saved = paid + match.changes.single().fields
+        val breakdown = LoanPayments.splitOf(saved)
+        check("matched partial or excess EMI retains every unallocated paisa", breakdown != null &&
+            breakdown.total == Ledger.paise(amount) && breakdown.unallocated ==
+                (if (amount < inst.emi) Ledger.paise(amount) else 25_000L))
+        val undoMatch = EmiLink.unlink(saved, listOf(saved), now)
+        check("unlink removes the temporary allocation", undoMatch.ok &&
+            LoanPayments.PART_FIELDS.all { undoMatch.changes.single().fields.containsKey(it) && undoMatch.changes.single().fields[it] == null })
+    }
+
     // distinct parts: penalty, foreclosure charge, refundable excess, unallocated
     val parts = LoanPayments.Parts(interest = 300_000L, fee = 10_000L, penalty = 20_000L, foreclosureCharge = 50_000L, excess = 120_000L)
     val sp3 = LoanPayments.split("FORECLOSE", 80_000_000L + 500_000L, 80_000_000L - 0L, parts)!!
