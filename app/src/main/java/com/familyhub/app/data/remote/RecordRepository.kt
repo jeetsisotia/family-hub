@@ -367,7 +367,7 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
             val patch = if (purchase != null && Ledger.renewalRefundPurchase(scoped, listOf(purchase)) != null)
                 Ledger.refundChange(purchase, scoped + ("id" to expense.id), false) else null
             check(auth.currentUser === account) { "The signed-in account changed." }
-            if (purchaseRef != null && patch != null) tx.update(purchaseRef, patch.purchase + ("updatedAt" to now))
+            if (purchaseRef != null && patch != null) tx.update(purchaseRef, patch.purchase + mapOf("refundCreditId" to expense.id, "updatedAt" to now))
             if (sourceRef != null && statementSource != null) tx.set(sourceRef, clean(statementSource))
             tx.set(expense, clean(storedData + patch?.credit.orEmpty()))
             ImportResult.SAVED
@@ -1035,7 +1035,7 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
             if (patch != null) {
                 LoanPayments.requireFresh(purchase, SyncMath.documentRecord(purchaseRef.id, currentPurchase, personal))
                 LoanPayments.requireFresh(credit, SyncMath.documentRecord(creditRef.id, currentCredit, personal))
-                transaction.update(purchaseRef, patch.purchase + ("updatedAt" to now))
+                transaction.update(purchaseRef, patch.purchase + mapOf("refundCreditId" to creditRef.id, "updatedAt" to now))
                 transaction.update(creditRef, patch.credit + ("updatedAt" to now))
             }
         }.await()

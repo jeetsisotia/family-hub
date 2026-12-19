@@ -86,7 +86,9 @@ service cloud.firestore {
       return d.get('refundOf', '') in ['', null] && d.get('refundAmount', 0) in [0, null] &&
         d.get('pendingLoanCredit', false) != true && d.get('importedRenewal', false) != true &&
         d.get('mergedInto', '') in ['', null] && d.get('loanEvent', '') in ['', null] &&
-        d.get('principalPaise', null) == null && d.get('loanLinkUndo', null) == null &&
+        d.get('principalPaise', null) == null && d.get('refundAppliedPaise', null) == null &&
+        d.get('excessPaise', 0) in [0, null] && d.get('reversed', false) != true &&
+        d.get('loanLinkUndo', null) == null &&
         d.get('loanLinkMergedUndo', null) == null && d.get('emiLinkUndo', null) == null &&
         d.get('emiLinkedAt', null) == null;
     }
@@ -98,28 +100,95 @@ service cloud.firestore {
         (d.get('reversed', false) != true || d.get('status', '') == 'VOID');
     }
 
-    function safeExpenseUpdate() {
+    // A 368 move used to commit the destination before touching the source.
+    // Reject the first write while the opposite entry is still live, even if
+    // the stale destination payload looks like an ordinary purchase.
+    function sourceGone(path) {
+      return !existsAfter(path) || getAfter(path).data.get('isDeleted', false) == true;
+    }
+    function privateDestination(uid, id) {
+      let family = get(/databases/$(database)/documents/users/$(uid)).data.get('activeFamilyId', '');
+      return family is string && family.matches('^[^/]+$') && isFamilyMember(family) && canSee(family, 'finance') &&
+        sourceGone(/databases/$(database)/documents/families/$(family)/expenses/$(id));
+    }
+    function familyDestination(id) {
+      return sourceGone(/databases/$(database)/documents/users/$(request.auth.uid)/expenses/$(id));
+    }
+    function reversal(old, next, fields) {
+      return fields.hasOnly(['reversed', 'status', 'statusBeforeReversal', 'reversedAtMillis', 'updatedAt']) &&
+        old.type == 'EMI' && old.get('loanEvent', '') in ['PREPAY', 'FORECLOSE'] && old.get('isDeleted', false) != true &&
+        old.get('refundAmount', 0) == 0 && old.get('refundOf', '') == '' &&
+        old.get('loanLinkUndo', null) == null && old.get('loanLinkMergedUndo', null) == null &&
+        old.get('emiLinkUndo', null) == null && old.get('emiLinkedAt', null) == null && old.get('mergedInto', '') == '' &&
+        compatibleExpense(old) && compatibleExpense(next) &&
+        ((old.get('reversed', false) != true && next.reversed == true &&
+          old.get('status', '') != 'VOID' && next.statusBeforeReversal == old.get('status', null)) ||
+         (old.reversed == true && old.status == 'VOID' && next.reversed == false &&
+          next.status == old.statusBeforeReversal && next.statusBeforeReversal == null));
+    }
+
+    // Both documents independently check the same transition. Paths are rooted
+    // in the authorization scope, never supplied as paths by the caller.
+    function expensePath(root, id) {
+      return root[0] == 'users' ? /databases/$(database)/documents/users/$(root[1])/expenses/$(id) :
+        /databases/$(database)/documents/families/$(root[1])/expenses/$(id);
+    }
+    function pairedRefund(root, purchaseId, creditId) {
+      let purchase = expensePath(root, purchaseId);
+      let credit = expensePath(root, creditId);
+      let before = get(purchase).data;
+      let after = getAfter(purchase).data;
+      let prev = exists(credit) ? get(credit).data : {};
+      let cur = getAfter(credit).data;
+      let unlink = cur.get('refundOf', '') == '';
+      let change = math.round(after.refundAmount * 100) - math.round(before.get('refundAmount', 0) * 100);
+      let amount = math.round(cur.amountInr * 100);
+      return creditId != purchaseId && creditId.matches('^[^/]+$') && purchaseId.matches('^[^/]+$') &&
+        after.refundCreditId == creditId && before.type in ['EXPENSE', 'BILL', 'EMI'] && cur.type == 'INCOME' &&
+        before.get('isDeleted', false) != true && cur.get('isDeleted', false) != true &&
+        before.get('mergedInto', '') == '' && cur.get('mergedInto', '') == '' &&
+        before.get('reversed', false) != true && cur.get('reversed', false) != true &&
+        after.refundAmount >= 0 && math.round(after.refundAmount * 100) <=
+          math.round(before.amountInr * 100) - before.get('principalPaise', 0) &&
+        amount > 0 && cur.notExpense == true &&
+        (unlink ?
+          (prev.refundOf == purchaseId && prev.get('refundAppliedPaise', amount) == amount &&
+           change == -amount && cur.refundAppliedPaise == null &&
+           cur.pendingLoanCredit == (before.get('excessPaise', 0) > 0) && cur.isRefund == !cur.pendingLoanCredit) :
+          (prev.get('refundOf', '') == '' && cur.refundOf == purchaseId && change == amount &&
+           cur.refundAppliedPaise == amount && cur.isRefund == true && cur.pendingLoanCredit == false));
+    }
+    function safeExpenseCreate(root, id) {
+      let d = request.resource.data;
+      return compatibleExpense(d) && d.get('mergedInto', '') in ['', null] &&
+        d.get('loanLinkUndo', null) == null && d.get('loanLinkMergedUndo', null) == null &&
+        d.get('emiLinkUndo', null) == null && d.get('emiLinkedAt', null) == null && d.get('refundAmount', 0) in [0, null] &&
+        (d.get('refundOf', '') in ['', null] ? d.get('refundAppliedPaise', null) == null :
+          pairedRefund(root, d.refundOf, id));
+    }
+    function safeExpenseUpdate(root, id) {
       let old = resource.data;
       let next = request.resource.data;
       let fields = next.diff(old).affectedKeys();
-      let unlink = (old.get('loanLinkUndo', null) is map && next.get('loanLinkUndo', null) == null) ||
-        (old.get('emiLinkUndo', null) is map && next.get('emiLinkUndo', null) == null) ||
-        (old.get('loanLinkMergedUndo', null) is map && next.get('loanLinkMergedUndo', null) == null);
-      return (!fields.hasAny(['excessPaise', 'pendingLoanCredit', 'reversed', 'status']) || compatibleExpense(next)) &&
-        (old.get('isDeleted', false) == next.get('isDeleted', false) ||
-          (removableExpense(old) && removableExpense(next))) &&
-        (removableExpense(old) ||
-          (!fields.hasAny(['amountInr', 'dateMillis']) &&
-            (unlink || !fields.hasAny(['principalPaise', 'interestPaise', 'feePaise', 'penaltyPaise',
-              'foreclosureChargePaise', 'unallocatedPaise', 'type', 'loanId', 'loanEvent']))));
+      return fields.hasOnly(['title', 'category', 'subcategory', 'categoryConfirmed', 'notes', 'proofPhoto',
+          'updatedAt', 'updatedByUid', 'updatedByName']) ||
+        (fields.hasAny(['refundAmount']) && fields.hasOnly(['refundAmount','refundCreditId','updatedAt']) &&
+          pairedRefund(root, id, next.refundCreditId)) ||
+        (fields.hasAny(['refundOf']) &&
+          fields.hasOnly(['refundOf','refundAppliedPaise','pendingLoanCredit','isRefund','notExpense','updatedAt']) &&
+          pairedRefund(root, next.get('refundOf', '') == '' ? old.refundOf : next.refundOf, id)) ||
+        (fields.hasAny(['reversed']) && reversal(old, next, fields)) ||
+        (removableExpense(old) && removableExpense(next) && compatibleExpense(next));
     }
 
     // Avoid an overlapping recursive allow on the expense documents. Descendant
     // documents keep their original owner-only policy.
     match /users/{userId}/{section}/{recordId} {
       allow read: if signedIn() && request.auth.uid == userId;
-      allow create: if signedIn() && request.auth.uid == userId && (section != 'expenses' || compatibleExpense(request.resource.data));
-      allow update: if signedIn() && request.auth.uid == userId && (section != 'expenses' || safeExpenseUpdate());
+      allow create: if signedIn() && request.auth.uid == userId && (section != 'expenses' || safeExpenseCreate(['users', userId], recordId) && privateDestination(userId, recordId));
+      allow update: if signedIn() && request.auth.uid == userId && (section != 'expenses' || safeExpenseUpdate(['users', userId], recordId) &&
+        (resource.data.get('isDeleted', false) != true || request.resource.data.get('isDeleted', false) == true ||
+          privateDestination(userId, recordId)));
       allow delete: if signedIn() && request.auth.uid == userId && (section != 'expenses' || removableExpense(resource.data));
       match /{subcollection}/{rest=**} {
         allow read, write: if signedIn() && request.auth.uid == userId;
@@ -192,8 +261,10 @@ service cloud.firestore {
 
       match /expenses/{docId} {
         allow read: if isFamilyMember(familyId) && canSee(familyId, 'finance');
-        allow create: if isFamilyMember(familyId) && canEdit(familyId, 'finance') && compatibleExpense(request.resource.data);
-        allow update: if isFamilyMember(familyId) && canEdit(familyId, 'finance') && safeExpenseUpdate();
+        allow create: if isFamilyMember(familyId) && canEdit(familyId, 'finance') && safeExpenseCreate(['families', familyId], docId) && familyDestination(docId);
+        allow update: if isFamilyMember(familyId) && canEdit(familyId, 'finance') && safeExpenseUpdate(['families', familyId], docId) &&
+          (resource.data.get('isDeleted', false) != true || request.resource.data.get('isDeleted', false) == true ||
+            familyDestination(docId));
         allow delete: if isFamilyAdmin(familyId) && removableExpense(resource.data);
       }
 

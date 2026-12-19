@@ -31,7 +31,7 @@ beforeEach(async () => {
     await setDoc(doc(db, `families/${F}/members/pending`), { uid: 'pending', status: 'PENDING_APPROVAL' });
     await setDoc(doc(db, `families/${F}/expenses/e1`), { title: 'Groceries', amountInr: 500, isDeleted: false });
     await setDoc(doc(db, `invites/${CODE}`), { familyId: F, familyName: 'Test Family', createdByUid: 'owner', updatedAt: 1 });
-    await setDoc(doc(db, `users/member`), { uid: 'member', name: 'M' });
+    await setDoc(doc(db, `users/member`), { uid: 'member', name: 'M', activeFamilyId: F });
     await setDoc(doc(db, `families/other/members/stranger`), { uid: 'stranger', status: 'ACTIVE' });
     await setDoc(doc(db, `families/other`), { id: 'other', name: 'Other', ownerUid: 'stranger', inviteCode: 'FH-ZZZ999' });
     // Chats: the family group, and a direct chat between "admin" and "member" (the owner is not in it).
@@ -1117,7 +1117,15 @@ for (const [label, path, actor] of [
     ]) {
       await env.withSecurityRulesDisabled(ctx => setDoc(doc(ctx.firestore(), path), ordinary));
       const opened = (await getDoc(clientA)).data();
-      await assertSucceeds(updateDoc(clientB, allocation));
+      // Legacy records can predate these rules. Never grant an unpaired link
+      // or introduce unsupported pending credit just to prepare a fixture.
+      await assertFails(updateDoc(clientB, allocation));
+      await env.withSecurityRulesDisabled(ctx => updateDoc(doc(ctx.firestore(), path), allocation));
+      for (const patch of [
+        { accountId: "other" }, { cardId: "other" }, { isPaid: false }, { notExpense: true },
+        { status: "VOID" }, { refundOf: "other" }, { refundAmount: 8 }, { mergedInto: "other" },
+        Object.fromEntries(Object.keys(allocation).map(key => [key, deleteField()]))
+      ]) await assertFails(updateDoc(clientA, patch));
       await assertFails(updateDoc(clientA, { isDeleted: true }));
       await assertFails(setDoc(clientA, { ...opened, isDeleted: true }));
       await assertFails(deleteDoc(clientA));
@@ -1132,18 +1140,82 @@ for (const [label, path, actor] of [
 
 test("mixed versions: protected fields and unsupported lender allocations fail closed", async () => {
   const db = as("member");
-  for (const path of [`families/${F}/expenses/legacy`, "users/member/expenses/legacy"]) {
+  for (const path of [`families/${F}/expenses/legacy`, "users/member/expenses/private-legacy"]) {
     const ref = doc(db, path);
-    const payment = { type: "EMI", loanEvent: "PREPAY", amountInr: 110, principalPaise: 10000 };
+    const payment = { type: "EMI", loanEvent: "PREPAY", status: "POSTED", amountInr: 110, principalPaise: 10000 };
     await assertFails(setDoc(ref, { ...payment, excessPaise: 500 }));
     await assertFails(setDoc(ref, { type: "INCOME", pendingLoanCredit: true }));
     await assertSucceeds(setDoc(ref, payment));
     for (const patch of [{ amountInr: 50 }, { type: "EXPENSE" }, { principalPaise: 1 }, { excessPaise: 1 }, { reversed: true }]) {
       await assertFails(updateDoc(ref, patch));
     }
-    await assertSucceeds(updateDoc(ref, { reversed: true, status: "VOID" }));
+    await assertSucceeds(updateDoc(ref, { reversed: true, status: "VOID", statusBeforeReversal: "POSTED" }));
     await assertFails(updateDoc(ref, { status: "POSTED" }));
-    await assertSucceeds(updateDoc(ref, { reversed: false, status: "POSTED" }));
+    await assertSucceeds(updateDoc(ref, { reversed: false, status: "POSTED", statusBeforeReversal: null }));
     await assertSucceeds(updateDoc(ref, { category: "Loan" }));
   }
+});
+
+for (const personal of [true, false]) {
+  const mine = "users/member/expenses", shared = `families/${F}/expenses`;
+  const space = personal ? mine : shared;
+  test(`${space}: 368 destination-first move fails before exposing stale data`, async () => {
+    const db = as("member"), source = doc(db, space, "move"), dest = doc(db, personal ? shared : mine, "move");
+    const opened = { type: "EXPENSE", amountInr: 110, isDeleted: false };
+    await assertSucceeds(setDoc(source, opened));
+    await assertFails(setDoc(dest, opened));
+    await env.withSecurityRulesDisabled(ctx => updateDoc(doc(ctx.firestore(), source.path), { loanLinkUndo: {} }));
+    await assertFails(setDoc(dest, opened));
+    const bad = writeBatch(db);
+    bad.set(dest, opened);
+    bad.update(source, { isDeleted: true });
+    await assertFails(bad.commit());
+    if ((await getDoc(dest)).exists()) throw Error("stale destination leaked");
+    await env.withSecurityRulesDisabled(ctx => setDoc(doc(ctx.firestore(), source.path), opened));
+    const move = writeBatch(db);
+    move.set(dest, opened);
+    if (personal) move.delete(source);
+    else move.update(source, { isDeleted: true, movedToPrivate: true });
+    await assertSucceeds(move.commit());
+  });
+
+  test(`${space}: legacy excess may be detached only with its exact existing credit`, async () => {
+    const db = as("member"), purchase = doc(db, space, "loan"), credit = doc(db, space, "credit");
+    await env.withSecurityRulesDisabled(async ctx => {
+      await setDoc(doc(ctx.firestore(), purchase.path), {
+        type: "EMI", amountInr: 100, principalPaise: 8000, excessPaise: 1000, refundAmount: 10
+      });
+      await setDoc(doc(ctx.firestore(), credit.path), {
+        type: "INCOME", amountInr: 10, refundOf: "loan", isRefund: true, refundAppliedPaise: 1000
+      });
+    });
+    const detach = { refundOf: "", refundAppliedPaise: null, pendingLoanCredit: true, isRefund: false, notExpense: true };
+    await assertFails(updateDoc(credit, detach));
+    for (const amount of [1, 0]) {
+      const batch = writeBatch(db);
+      batch.update(purchase, { refundAmount: amount, refundCreditId: credit.id });
+      batch.update(credit, detach);
+      if (amount) await assertFails(batch.commit());
+      else await assertSucceeds(batch.commit());
+    }
+    await assertFails(deleteDoc(credit));
+  });
+
+  test(`${space}: ordinary refund requires a matching purchase delta in the same space`, async () => {
+    const db = as("member"), purchase = doc(db, space, "food"), credit = doc(db, space, "return");
+    await assertSucceeds(setDoc(purchase, { type: "EXPENSE", amountInr: 20 }));
+    await assertSucceeds(setDoc(credit, { type: "INCOME", amountInr: 4.25 }));
+    const link = { refundOf: purchase.id, refundAppliedPaise: 425, pendingLoanCredit: false, isRefund: true, notExpense: true };
+    await assertFails(updateDoc(credit, link));
+    const batch = writeBatch(db);
+    batch.update(purchase, { refundAmount: 4.25, refundCreditId: credit.id });
+    batch.update(credit, link);
+    await assertSucceeds(batch.commit());
+    await assertFails(updateDoc(purchase, { refundAmount: 0 }));
+    await assertFails(updateDoc(credit, { refundOf: "" }));
+  });
+}
+
+test("a missing active scope cannot authorize a private move", async () => {
+  await assertFails(setDoc(doc(as("admin"), "users/admin/expenses/e1"), { amountInr: 500 }));
 });

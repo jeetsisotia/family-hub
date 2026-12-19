@@ -37,6 +37,7 @@ beforeEach(async () => {
     await setDoc(doc(db, `families/${B}/members/carol`), { uid: 'carol', status: 'ACTIVE' });
     await setDoc(doc(db, `families/${A}/expenses/shared1`), { title: 'Shared groceries', amountInr: 500, isDeleted: false });
     await setDoc(doc(db, `families/${B}/expenses/sharedB`), { title: 'B only', amountInr: 70, isDeleted: false });
+    await setDoc(doc(db, 'users/alice'), { uid: 'alice', activeFamilyId: A });
     await setDoc(doc(db, `users/alice/expenses/mine1`), { title: 'Alice private', amountInr: 90, isDeleted: false });
   });
 });

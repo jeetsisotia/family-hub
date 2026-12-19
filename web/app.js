@@ -3028,7 +3028,7 @@ $("txRefundApply").addEventListener("click", async () => {
       if (patch) {
         requireFreshTransaction(purchase, { ...first.data(), id: first.id, _private: !!purchase._private });
         requireFreshTransaction(credit, { ...second.data(), id: second.id, _private: !!credit._private });
-        transaction.update(purchaseRef, { ...patch.purchase, updatedAt: now });
+        transaction.update(purchaseRef, { ...patch.purchase, refundCreditId: credit.id, updatedAt: now });
         transaction.update(creditRef, { ...patch.credit, updatedAt: now });
       }
     });
@@ -3715,7 +3715,7 @@ $("statementSave").addEventListener("click", async () => {
           ? refundChange(refund.record, decision.credit) : null;
         if (patch) {
           refund.record = { ...refund.record, ...patch.purchase };
-          refund.fields = patch.purchase;
+          refund.fields = { ...patch.purchase, refundCreditId: entries[i].id };
         }
         const row = selected[i];
         const { refNo: reference, title: narration, merchant, ...visible } = data;
