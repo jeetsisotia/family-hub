@@ -256,9 +256,9 @@ fun ModuleScreen(
         if (tv == "medicine" && existing != null) {
             // A stock count typed in the form becomes an adjustment event; a changed unit starts a new count (history is kept).
             val mm = com.familyhub.app.health.MedicineModel
-            if (mm.rows(existing) != mm.rows(data) || mm.frequency(existing) != mm.frequency(data) || mm.status(existing) != mm.status(data)) {
-                // Past days keep the schedule they were taken under: only days from today on use the new one (H11).
-                data["scheduleFrom"] = com.familyhub.app.work.ReminderRules.startOfDay(System.currentTimeMillis())
+            if (mm.scheduleChanged(existing, data)) {
+                // Past days keep the schedule they were taken under; a pause or a change only applies from today on (H11, H11b, H11c).
+                data[mm.HISTORY] = mm.historyAfterChange(existing, data, java.time.LocalDate.now())
             }
             val extra = com.familyhub.app.health.MedicineLedger.onFormSave(existing, data, System.currentTimeMillis(), "adj-" + java.util.UUID.randomUUID().toString().take(12))
             val oldLedger = (existing["ledger"] as? Map<*, *>).orEmpty().entries.associate { it.key.toString() to it.value }
@@ -928,16 +928,15 @@ private fun ModuleHeader(
             val now = System.currentTimeMillis()
             val zone = java.time.ZoneId.systemDefault()
             val plans = records.filter { it["isDeleted"] != true }.map { r ->
-                // Days before the schedule was last changed are not re-judged by the new times (H11); paused and stopped medicines add no doses.
-                val from = r.lng("scheduleFrom")
+                // Each past day is judged by the schedule in force on it (kept in the history), so a change or a pause never re-judges it.
                 com.familyhub.app.health.HealthMath.MedPlan(
                     times = emptyList(),
                     // Without a start date only today is counted, so earlier days are never shown as missed.
-                    start = listOfNotNull(r.lng("startMillis") ?: r.lng("createdAtMillis") ?: now, from).max(),
+                    start = r.lng("startMillis") ?: r.lng("createdAtMillis") ?: now,
                     end = r.lng("endMillis"),
                     taken = (r["taken"] as? Map<*, *>).orEmpty().filter { it.value == true }.keys.mapNotNull { it as? String }.toSet(),
                     skipped = (r["skipped"] as? Map<*, *>).orEmpty().filter { it.value == true }.keys.mapNotNull { it as? String }.toSet(),
-                    timesOn = { y, mo, d -> com.familyhub.app.health.MedicineModel.dueOn(r, zone, java.time.LocalDate.of(y, mo, d)).map { it.time.hour to it.time.minute } }
+                    timesOn = { y, mo, d -> com.familyhub.app.health.MedicineModel.dueOnThen(r, zone, java.time.LocalDate.of(y, mo, d)).map { it.time.hour to it.time.minute } }
                 )
             }
             val a = com.familyhub.app.health.HealthMath.adherence(plans, now)
