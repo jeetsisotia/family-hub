@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { loanStatus, accountBalance, isPosted, merchantHistory, dues, purchaseNetAmount, loanPrincipalPaise, loanExcessRemainingPaise, refundableRemainingPaise, refundChange, DAY } from "../../web/finance-tools.mjs";
+});
+
+import { hasRefundLink, canChangePostingStatus, loanStatus, accountBalance, purchaseNetAmount, loanPrincipalPaise, loanExcessRemainingPaise, refundableRemainingPaise, refundChange, DAY } from "../../web/finance-tools.mjs";
 
 // WEB-7: the web counts a loan payment the way Android does. Principal lowers what is owed; interest and charges are spending; the full
 // payment leaves the account once. Mirrors tools/ledger-test/LoanPaymentsTest.kt and LoanMaturityTest.kt (same scenario, same numbers).
@@ -118,4 +121,28 @@ test("reversing an unlinked loan event removes the debit, spending and materiali
   assert.deepEqual(accountBalance(acct, [restored], [], now), accountBalance(acct, [payment], [], now));
   assert.deepEqual(merchantHistory([restored]), [{ ...merchantHistory([payment])[0], rows: [restored] }]);
   assert.equal(loanStatus(loan, [restored], now).outstandingPrincipal, loanStatus(loan, [payment], now).outstandingPrincipal);
+});
+
+test("EXCESS-1c: unlinked lender credits stay posted and await allocation until relinked", () => {
+  const bank = { id: "b", openingBalance: 120000 };
+  const p = { id: "p", type: "EMI", accountId: "b", amountInr: 100000, principalPaise: 7000000, excessPaise: 2500000, isPaid: true };
+  for (const amountInr of [10000, 25000, 27000]) {
+    const c = { id: "c", type: "INCOME", accountId: "b", amountInr, isPaid: true };
+    const link = refundChange(p, c);
+    const paid = { ...p, ...link.purchase }, linked = { ...c, ...link.credit };
+    const undo = refundChange(paid, linked, true);
+    const restored = { ...paid, ...undo.purchase }, pending = { ...linked, ...undo.credit };
+    assert.equal(pending.pendingLoanCredit, true);
+    assert.equal(pending.isRefund, false);
+    assert.equal(pending.notExpense, true);
+    assert.equal(hasRefundLink(pending), true);
+    assert.equal(canChangePostingStatus(pending), false);
+    assert.equal(purchaseNetAmount(restored), 5000);
+    assert.equal(loanExcessRemainingPaise(restored), 2500000);
+    assert.equal(accountBalance(bank, [restored, pending]).balance, 20000 + amountInr);
+    assert.equal(refundChange(restored, pending, true), null);
+    assert.throws(() => refundChange({ ...restored, reversed: true }, pending), /active expense/);
+    assert.throws(() => refundChange(restored, { ...pending, _private: true }), /same space/);
+    assert.deepEqual(refundChange(restored, pending), link);
+  }
 });

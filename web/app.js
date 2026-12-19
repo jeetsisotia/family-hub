@@ -2922,7 +2922,10 @@ function openTx(rec) {
     refundSummary.hidden = false;
     refundSummary.textContent = "Loan payment amount and allocation are fixed. Reverse and record the payment again in the Android app to correct them.";
   }
-  if (rec && hasRefundLink(rec)) {
+  if (rec?.pendingLoanCredit) {
+    refundSummary.hidden = false;
+    refundSummary.textContent = "Credit awaiting allocation. It stays in your account without changing income or spending. Link it to the correct payment.";
+  } else if (rec && hasRefundLink(rec)) {
     refundSummary.hidden = false;
     refundSummary.textContent = [refundSummary.textContent, "Unlink refunds before editing or deleting this entry."].filter(Boolean).join(" ");
   }
@@ -2994,7 +2997,7 @@ $("txRefundApply").addEventListener("click", async () => {
   if (!edit) return;
   if (DEMO) { $("txRefundStatus").textContent = "Demo: nothing is saved."; return; }
   const { purchase, credit, unlink } = edit;
-  if (!unlink && loanExcessRemainingPaise(purchase) > 0 && !window.confirm("Link this credit? It repays declared loan excess first; only the remainder reduces spending. Principal corrections are separate.")) return;
+  if (!unlink && (credit.pendingLoanCredit || loanExcessRemainingPaise(purchase) > 0) && !window.confirm("Link this credit? It repays declared loan excess first; only the remainder reduces spending. Principal corrections are separate.")) return;
   const scope = captureMutationScope();
   const activeEdit = editing;
   const button = $("txRefundApply");

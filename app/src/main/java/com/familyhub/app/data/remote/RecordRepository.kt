@@ -268,7 +268,7 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
             it in setOf("isDeleted", "amountInr", "dateMillis", "type", "isPaid", "notExpense", "dueKey", "dueDateMillis", "dueKind", "subscriptionId", "importedRenewal")
         }) { "Unlink the subscription renewal before changing this entry." }
         if (Ledger.hasRefundLink(record)) require(keys != null && keys.none {
-            it in setOf("isDeleted", "amountInr", "type", "isPaid", "notExpense", "refundAmount", "refundOf", "refundAppliedPaise", "isRefund", "reversed", "mergedInto", "loanLinkUndo", "loanLinkMergedUndo", "principalPaise", "excessPaise")
+            it in setOf("isDeleted", "amountInr", "type", "isPaid", "notExpense", "refundAmount", "refundOf", "refundAppliedPaise", "isRefund", "pendingLoanCredit", "reversed", "mergedInto", "loanLinkUndo", "loanLinkMergedUndo", "principalPaise", "excessPaise")
         }) { "Unlink refunds before changing this transaction." }
     }
 
