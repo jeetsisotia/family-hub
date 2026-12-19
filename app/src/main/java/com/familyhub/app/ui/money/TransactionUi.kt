@@ -450,7 +450,7 @@ fun TransactionSheet(
             // Quick actions first; everything occasional sits under "More actions", and Delete is kept apart at the bottom.
             Spacer(modifier = Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                if (!renewal && !Ledger.hasRefundLink(rec)) AssistChip(onClick = { onEdit() }, label = { Text("Edit") }, leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) })
+                if (!renewal && !Ledger.hasRefundLink(rec)) AssistChip(onClick = { onEdit() }, label = { Text("Edit details") }, leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) })
                 if (type != "TRANSFER" && type != "CARD_PAYMENT") AssistChip(onClick = { showCategories = true }, label = { Text(if (needsCat) "Choose category" else "Category") }, leadingIcon = { Icon(Icons.Outlined.Category, contentDescription = null) })
                 if (onPrivateNotes != null) AssistChip(onClick = onPrivateNotes, label = { Text("Notes") }, leadingIcon = { Icon(Icons.Outlined.Description, contentDescription = null) })
             }
