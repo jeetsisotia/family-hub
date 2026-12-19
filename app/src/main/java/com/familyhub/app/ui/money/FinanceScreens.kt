@@ -1052,7 +1052,7 @@ fun LoanDetailScreen(env: AppEnv, loanId: String) {
             }
             // Prepayments and a closing payment are shown on their own, never as a scheduled EMI row.
             val extraPayments = env.data["expenses"].orEmpty().filter {
-                Ledger.isPosted(it) && LoanPayments.isEvent(it) && it.str("mergedInto").isBlank() && Ledger.isPersonal(it) == Ledger.isPersonal(loan) && it.str("loanId") == recordId && it["reversed"] != true
+                Ledger.isPosted(it) && LoanPayments.isEvent(it) && it.str("mergedInto").isBlank() && Ledger.isPersonal(it) == Ledger.isPersonal(loan) && it.str("loanId") == recordId
             }.sortedByDescending { (it["dateMillis"] as? Number)?.toLong() ?: 0L }
             if (extraPayments.isNotEmpty()) item {
                 val sum = LoanPayments.summary(recordId, extraPayments, Ledger.isPersonal(loan))
@@ -1065,6 +1065,14 @@ fun LoanDetailScreen(env: AppEnv, loanId: String) {
                                 (r.str("account").takeIf { it.isNotBlank() && it != "None" }?.let { " from $it" } ?: ""), style = MaterialTheme.typography.bodyMedium)
                             if (split != null) Text("Principal ${inr(Ledger.rupees(split.principal))} • interest ${inr(Ledger.rupees(split.interest))} • charges ${inr(Ledger.rupees(split.fee))}", style = MaterialTheme.typography.labelSmall)
                             else Text("Saved before the split was recorded: shown as the full amount.", style = MaterialTheme.typography.labelSmall)
+                            val reversed = r["reversed"] == true
+                            if (reversed) Text("Reversed: not counted anywhere (balance, loan, spending).", style = MaterialTheme.typography.labelSmall, color = Amber)
+                            TextButton(onClick = {
+                                scope.launch {
+                                    try { env.repo.setFieldsScoped(env.familyId, env.uid, "expenses", r, mapOf("reversed" to !reversed, "reversedAtMillis" to if (reversed) null else System.currentTimeMillis(), "updatedAt" to System.currentTimeMillis())) }
+                                    catch (e: Exception) { android.widget.Toast.makeText(context, "Not saved: " + (e.message ?: "try again"), android.widget.Toast.LENGTH_LONG).show() }
+                                }
+                            }) { Text(if (reversed) "Restore this payment" else "Reverse this payment") }
                             if (LoanPayments.isLinkedDebit(r)) TextButton(onClick = {
                                 val plan = LoanPayments.unlinkBankDebit(r, env.data["expenses"].orEmpty(), System.currentTimeMillis())
                                 if (plan.ok) scope.launch { try { env.repo.setFieldsMany(env.familyId, env.uid, "expenses", plan.changes.map { it.rec to it.fields }) } catch (e: Exception) { android.widget.Toast.makeText(context, "Not saved: " + (e.message ?: "try again"), android.widget.Toast.LENGTH_LONG).show() } }
