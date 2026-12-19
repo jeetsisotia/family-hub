@@ -148,7 +148,41 @@ object LoanPayments {
         val undo = LinkedHashMap<String, Any?>(); for (k in fields.keys) undo[k] = debit[k]; undo["updatedAt"] = now
         val merged = mapOf<String, Any?>("mergedInto" to did, "notExpense" to true, "accountId" to "", "account" to "", "updatedAt" to now)
         val mergedUndo = mapOf<String, Any?>("mergedInto" to event["mergedInto"], "notExpense" to event["notExpense"], "accountId" to event["accountId"], "account" to event["account"], "updatedAt" to now)
-        return EmiLink.Plan(listOf(EmiLink.Change(debit, fields, undo), EmiLink.Change(event, merged, mergedUndo)))
+        // Kept on the records themselves, so the link can be removed later (not only by an Undo straight after).
+        fields["loanLinkUndo"] = undo.filterKeys { it != "updatedAt" }
+        undo["loanLinkUndo"] = null
+        val mergedWithUndo = LinkedHashMap(merged); mergedWithUndo["loanLinkMergedUndo"] = mergedUndo.filterKeys { it != "updatedAt" }
+        val mergedUndoAll = LinkedHashMap(mergedUndo); mergedUndoAll["loanLinkMergedUndo"] = null
+        return EmiLink.Plan(listOf(EmiLink.Change(debit, fields, undo), EmiLink.Change(event, mergedWithUndo, mergedUndoAll)))
+    }
+
+    /** True for a bank debit that carries a prepayment or closing payment through a link made here. */
+    fun isLinkedDebit(r: Map<String, Any?>): Boolean = r["loanLinkUndo"] is Map<*, *>
+
+    /** Bank debits that could be this payment: the same amount to the paisa, within a week of its date, in its space, not already used. Nearest date first. */
+    fun debitCandidates(event: Map<String, Any?>, txns: List<Map<String, Any?>>, limit: Int = 6): List<Map<String, Any?>> {
+        val at = event.num("dateMillis") ?: return emptyList()
+        return txns.filter { t ->
+            Ledger.id(t) != Ledger.id(event) && Ledger.live(t) && Ledger.isPersonal(t) == Ledger.isPersonal(event) && t.str("mergedInto").isBlank() && !isEvent(t) &&
+                Ledger.type(t) !in setOf("INCOME", "TRANSFER", "CARD_PAYMENT", "SAVING", "ADJUSTMENT") && t["isRefund"] != true && Ledger.isPaidDue(t) &&
+                Ledger.paiseOf(t) == Ledger.paiseOf(event) && Math.abs((t.num("dateMillis") ?: Long.MIN_VALUE / 2) - at) <= 7 * Ledger.DAY
+        }.sortedBy { Math.abs((it.num("dateMillis") ?: 0L) - at) }.take(limit)
+    }
+
+    /** Removes a link made by [linkToBankDebit]: the debit goes back to how it was and the entry merged into it counts again. */
+    fun unlinkBankDebit(debit: Map<String, Any?>, txns: List<Map<String, Any?>>, now: Long): EmiLink.Plan {
+        val back = debit["loanLinkUndo"] as? Map<*, *> ?: return EmiLink.Plan(emptyList(), "This is not a linked payment.")
+        val did = Ledger.id(debit)
+        val changes = ArrayList<EmiLink.Change>()
+        val restore = LinkedHashMap<String, Any?>(); back.forEach { (k, v) -> restore[k.toString()] = v }
+        restore["loanLinkUndo"] = null; restore["updatedAt"] = now
+        changes += EmiLink.Change(debit, restore, emptyMap())
+        txns.filter { Ledger.isPersonal(it) == Ledger.isPersonal(debit) && it.str("mergedInto") == did && it["loanLinkMergedUndo"] is Map<*, *> }.forEach { m ->
+            val r = LinkedHashMap<String, Any?>(); (m["loanLinkMergedUndo"] as Map<*, *>).forEach { (k, v) -> r[k.toString()] = v }
+            r["loanLinkMergedUndo"] = null; r["updatedAt"] = now
+            changes += EmiLink.Change(m, r, emptyMap())
+        }
+        return EmiLink.Plan(changes)
     }
 
     /** Totals for the loan screen: what left the account, what cleared the liability, what counted as expense. */

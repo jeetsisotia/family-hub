@@ -40,6 +40,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.familyhub.app.core.theme.GlassCard
 import com.familyhub.app.data.remote.Rec
+import com.familyhub.app.money.EmiLink
 import com.familyhub.app.money.Ledger
 import com.familyhub.app.money.LoanPayments
 import com.familyhub.app.ui.common.ChoiceChips
@@ -932,6 +933,7 @@ fun LoanDetailScreen(env: AppEnv, loanId: String) {
     val l = remember(env.data) { Ledger.loanStatus(loan, env.data["expenses"].orEmpty(), now) }
     var payFor by remember { mutableStateOf<Ledger.Installment?>(null) }
     var openInst by remember { mutableStateOf<Int?>(null) }
+    var matching by remember { mutableStateOf<Rec?>(null) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     payFor?.let { inst ->
@@ -952,6 +954,38 @@ fun LoanDetailScreen(env: AppEnv, loanId: String) {
                 catch (e: Exception) { android.widget.Toast.makeText(context, "Not saved: " + (e.message ?: "try again"), android.widget.Toast.LENGTH_LONG).show() }
             }
         }
+    }
+    // A prepayment or closing payment that is also in the bank import: link them, so the money leaves the account once.
+    matching?.let { ev ->
+        val all = env.data["expenses"].orEmpty()
+        val cands = remember(ev, all) { LoanPayments.debitCandidates(ev, all) }
+        val applyPlan = { plan: EmiLink.Plan ->
+            matching = null
+            scope.launch {
+                try { env.repo.setFieldsMany(env.familyId, env.uid, "expenses", plan.changes.map { it.rec to it.fields }) }
+                catch (e: Exception) { android.widget.Toast.makeText(context, "Not saved: " + (e.message ?: "try again"), android.widget.Toast.LENGTH_LONG).show() }
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { matching = null },
+            title = { Text("Match to a bank debit") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("${inr(Ledger.amount(ev))} on ${formatDate((ev["dateMillis"] as? Number)?.toLong())}. Linking makes the bank debit the payment and keeps this entry, merged and not counted, so the money leaves the account once.", style = MaterialTheme.typography.bodySmall)
+                    if (cands.isEmpty()) Text("No imported debit of exactly this amount within a week of the date.", style = MaterialTheme.typography.bodyMedium)
+                    cands.forEach { t ->
+                        OutlinedButton(onClick = {
+                            val plan = LoanPayments.linkToBankDebit(ev, t, System.currentTimeMillis())
+                            if (plan.ok) applyPlan(plan) else android.widget.Toast.makeText(context, plan.problem ?: "Cannot link.", android.widget.Toast.LENGTH_LONG).show()
+                        }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                            Text("${t.str("title").ifBlank { "Debit" }} • ${formatDate((t["dateMillis"] as? Number)?.toLong())}" + (t.str("account").takeIf { it.isNotBlank() && it != "None" }?.let { " • $it" } ?: ""), maxLines = 2)
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { matching = null }) { Text("Close") } }
+        )
     }
     var fixing by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
@@ -1031,6 +1065,11 @@ fun LoanDetailScreen(env: AppEnv, loanId: String) {
                                 (r.str("account").takeIf { it.isNotBlank() && it != "None" }?.let { " from $it" } ?: ""), style = MaterialTheme.typography.bodyMedium)
                             if (split != null) Text("Principal ${inr(Ledger.rupees(split.principal))} • interest ${inr(Ledger.rupees(split.interest))} • charges ${inr(Ledger.rupees(split.fee))}", style = MaterialTheme.typography.labelSmall)
                             else Text("Saved before the split was recorded: shown as the full amount.", style = MaterialTheme.typography.labelSmall)
+                            if (LoanPayments.isLinkedDebit(r)) TextButton(onClick = {
+                                val plan = LoanPayments.unlinkBankDebit(r, env.data["expenses"].orEmpty(), System.currentTimeMillis())
+                                if (plan.ok) scope.launch { try { env.repo.setFieldsMany(env.familyId, env.uid, "expenses", plan.changes.map { it.rec to it.fields }) } catch (e: Exception) { android.widget.Toast.makeText(context, "Not saved: " + (e.message ?: "try again"), android.widget.Toast.LENGTH_LONG).show() } }
+                            }) { Text("Unlink bank debit") }
+                            else TextButton(onClick = { matching = r }) { Text("Match to a bank debit") }
                         }
                         if (sum.principal > 0L) Text("Together: ${inr(Ledger.rupees(sum.cashOut))} left your accounts, ${inr(Ledger.rupees(sum.principal))} lowered what you owe, ${inr(Ledger.rupees(sum.expense))} counted as spending.", style = MaterialTheme.typography.labelSmall)
                     }

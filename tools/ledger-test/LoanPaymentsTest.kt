@@ -84,6 +84,20 @@ fun main() {
     check("an income entry is refused", !LoanPayments.linkToBankDebit(e, debit + ("type" to "INCOME"), now).ok)
     check("an ordinary EMI entry is not a prepayment link", !LoanPayments.linkToBankDebit(mapOf("id" to "x", "type" to "EMI"), debit, now).ok)
 
+    // matching candidates and unlinking
+    val other = debit + mapOf("id" to "d2", "amountInr" to 200_500.0, "dateMillis" to date(2026, 12, 12), "title" to "second debit")
+    val wrongAmount = debit + mapOf("id" to "d3", "amountInr" to 200_501.0)
+    val tooFar = debit + mapOf("id" to "d4", "dateMillis" to date(2026, 11, 1))
+    val cands = LoanPayments.debitCandidates(e + ("dateMillis" to date(2026, 12, 10)), listOf(debit, other, wrongAmount, tooFar, e), 6)
+    check("candidates: the same amount within a week, nearest first; other amounts, far dates and the payment itself are left out", cands.map { it["id"] } == listOf("d1", "d2"))
+    check("a linked debit is recognised", LoanPayments.isLinkedDebit(d2) && !LoanPayments.isLinkedDebit(debit))
+    val un = LoanPayments.unlinkBankDebit(d2, both, now)
+    check("unlinking has a plan for the debit and the merged entry", un.ok && un.changes.size == 2)
+    val d3 = apply(d2, un.changes); val e3 = apply(e2, un.changes)
+    check("unlinking gives the bank debit back exactly (an ordinary expense again)", d3["loanEvent"] == null && d3["principalPaise"] == null && Ledger.type(d3) == "EXPENSE" && d3["loanLinkUndo"] == null)
+    check("unlinking gives the entry back (counts, and touches its account again)", e3["mergedInto"] == null && e3["accountId"] == "A1" && e3["loanLinkMergedUndo"] == null)
+    check("an unlinked debit that was never linked here has nothing to undo", !LoanPayments.unlinkBankDebit(debit, both, now).ok)
+
     // dues and display
     val dues = Ledger.dues(mapOf("items" to listOf(loan), "expenses" to listOf(e + ("dueDateMillis" to date(2026, 12, 10)))), date(2026, 12, 1), date(2026, 12, 31), now)
     check("a prepayment never appears as a scheduled EMI row in the calendar", dues.none { it.sourceId == "e1" || it.title.contains("prepayment") })
