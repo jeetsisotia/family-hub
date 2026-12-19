@@ -275,3 +275,7 @@ Local ProfileSaveTest covers 15 field, recipient and stale data checks. QaEmerge
 A recognized emergency contact command shows a preview with the sharing outcome. Only the first contact with explicit sharing enabled updates active cards. A changed contact, family list or sharing choice stops the transaction. Confirmation requires connectivity. A restored chat needs a new preview. Recognized incomplete contact commands also stay out of the model fallback. This does not disable normal conversation storage or sync.
 
 Local evidence includes 12 ContactOfferTest checks, 15 ProfileSaveTest checks, QaEmergencyCardTest and the assistant ID audit. Verify both assistant screens with synthetic contacts, denial and retry, attachment handling, reloaded history, concurrent consent revocation and the card visible to a second member before acceptance.
+
+## Visible Settings labels
+
+Search recognizes punctuation, conjunctions and word prefixes in the visible headings and actions, including “AI & Intelligence”, “Data & backup”, “Devices & Web” and “Send a test alert”. The mandatory unit test job now includes SettingsSearchTest, ProfileSaveTest and ContactOfferTest. All three commands passed locally. This branch still needs CI and independent Android review.
