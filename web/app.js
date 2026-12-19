@@ -2917,7 +2917,7 @@ function openTx(rec) {
   $("txPostingStatus").textContent = rec?.status || "Unposted";
   const net = rec && isSpend(rec) ? spendAmt(rec) : null;
   refundSummary.hidden = net === null || net === num(rec.amountInr);
-  refundSummary.textContent = refundSummary.hidden ? "" : `Net spending ${inr(net)}. The amount above is the original payment.`;
+  refundSummary.textContent = refundSummary.hidden ? "" : `Net spending ${inr(net)} after ${inr(num(rec.amountInr) - net)} in refunds. The amount above is the original purchase.`;
   if ($("txAmount").readOnly) {
     refundSummary.hidden = false;
     refundSummary.textContent = "Loan payment amount and allocation are fixed. Reverse and record the payment again in the Android app to correct them.";
