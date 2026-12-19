@@ -270,3 +270,20 @@ Findings (none blocks Build 368):
 - **LOAN-6 (follow-up, edge).** A closing payment dated after the loan's last scheduled due date, on a loan whose instalments are unpaid, leaves the loan open with the full outstanding principal (the event is applied only while walking the schedule). 6 of ~100 closing payments in my random set. Probably pre-existing (not introduced by this PR); needs a decision on the intended display.
 - **WEB-7 (follow-up, v3.1).** Web `isSpend`/spending in `web/app.js` has no `principalPaise` rule, so the web counts the full amount of a split loan payment as spending where Android counts only interest and fees. Android and web will disagree for those records until web parity.
 - Not verified: Compose screens (prepay dialog date picker, account chips, fee field) by running them; IME overlap in the dialog; FX report screen layout; Money overview shortcuts on device.
+
+## PR #286 exact head 75db0f2a (Build 368 candidate): owner checklist result (19 Dec 2026)
+75db0f2a differs from 2f8dfe76 by one line (the transaction-detail action label "Edit details"). Evidence: source + local unit; CI per the check runs on that head (e2e pending at time of writing). No device evidence.
+
+| Owner check | Result | Evidence |
+|---|---|---|
+| Two identical genuine payments preserved | **FAIL (LOAN-5)** | `LoanPayments.eventId` = loan + kind + amount + day + account, so two real prepayments of the same amount, same day, same account are one record; the second overwrites the first. `QaLoanPaymentsPropertyTest` prints the FINDING; `QA_STRICT_LOAN=1` fails. |
+| Retry of one payment idempotent | PASS | same id on a second save |
+| Late foreclosure | PASS when dated on or before the last due date: nothing stays overdue, loan closes, paying less than the balance still closes. **LOAN-6** when dated after the last due date with unpaid instalments: loan stays open (6 of ~100 random cases; the schedule walk that applies events is the same code as in Build 367) | same test |
+| Overdue balances | PASS: a prepayment on an overdue loan lowers the balance and does not turn overdue instalments into paid | same test |
+| Reversal | PASS (flag or delete): loan, summary and spending behave as without the payment. No screen sets `reversed`; deletion is the user path | same test |
+| Linked bank debits | PASS: the debit takes the event, the entry is merged away, money and spending count once, undo restores, a used debit is refused | same test |
+| Android/web spending consistent | **FAIL (WEB-7)** | `tools/ledger-test/qa-spend-diff`: web `purchaseNetAmount` ignores `principalPaise`; e.g. a ₹1,00,000 prepayment with ₹95,000 principal counts ₹5,000 on Android and ₹1,00,000 on web (6 of 9 corpus rows differ). |
+| FX report (source) | PASS with a disclosed limit: totals per currency are before refunds and the refunded rupees are shown beside them (FX-4b closed as a disclosure; QaForeignMoneyTest still lists the unnetted per-currency foreign total as a FINDING) | source + QaForeignMoneyTest (48 checks, 0 failures) |
+| Navigation titles | PASS: RouteTitlesTest 4/4 (one title per route; 61 routes offered from more than one place, same name) | local unit; CI tests green |
+| Transaction form / detail | PASS by source: quick actions then "More actions", Delete apart; same Edit details label (the one-line change). Tap targets: chips use Material's minimum touch size. Not run on a device. | source |
+| Keyboard usability | **NOT VERIFIED; source risk UX-LOAN-1**: the prepayment confirmation dialog stacks a date button, account chips, a fee field and a note in a non-scrolling Column; with the keyboard open on a small screen the fee field and Record button may not be reachable. Needs an emulator or device check (e2e does not cover this dialog). | source |
