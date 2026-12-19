@@ -58,6 +58,18 @@ A = applies, acceptance required before the milestone closes. C = applies only i
 
 **SR-15 Cost and provider dependency.** Zero added cost: every external provider has a free limit, a fallback and a stop condition. A feature that needs a paid tier waits for conditional feasibility approval.
 
+## Privacy, deletion, export and revocation in v2.6 to v2.8 (SR-2, SR-8, SR-9 made concrete)
+
+Each row is an acceptance criterion with the test that proves it. A criterion applies to its milestone only; "none stored" is a valid answer and is itself tested.
+
+| Milestone | Data it creates | Revocation | Deletion | Export | Test |
+|---|---|---|---|---|---|
+| 2.6 calls and journeys | Call log references, journey plans and places, trusted contacts, SMS-driven records | A trusted contact, a shared journey and each permission (phone, location, SMS) can be listed and removed; removal stops the feature at once | Deleting a journey or call note removes its places, notes and reminders; an account deletion removes all of it | Journeys and notes export with dates and places; call content is never stored beyond what the person saved | Remove a contact mid-journey: nothing is sent afterwards; delete, then search the database and the export: nothing readable is left |
+| 2.7 timers, travel, transfers | Timers, trip records, documents and tickets, transfer records between accounts | A shared trip or document link can be revoked; a transfer reminder can be cancelled | Deleting a trip removes its tickets, documents and linked reminders; transfers keep their financial records only as stated | Trip and transfer export (dates, amounts in paise, places); documents as the original files | Revoke a share and open the old link: refused; delete a trip: no orphan ticket, reminder or alarm remains |
+| 2.8 widgets, browser and agent safety | Widget data snapshots, browser tabs and sessions, agent task logs, saved sessions | Each widget, each saved session and each agent permission has an off switch; pausing or taking over stops the agent immediately | Clearing a private tab or session removes cookies, history and form data; deleting an agent task removes its log and screenshots | Agent task logs and widget settings export; passwords and tokens are never exported | Close a private tab: nothing is left on disk; revoke a permission, then ask the agent to act: refused; widget shows no private record when the phone is locked |
+
+Applies on top of SR-2 (one list of every grant), SR-8 (no secret in logs, exports or crash reports) and SR-9 (take out, then delete, then prove nothing is left).
+
 ## Evidence-based progress (today)
 
 - v2.1/v2.2: `docs/V21_V22_CLOSURE_AUDIT.md` (44 rows: 0 verified and accepted). The canonical matrix (`docs/REQUIREMENT_CLOSURE_MATRIX.md`) has 57 rows, none accepted or closed.
