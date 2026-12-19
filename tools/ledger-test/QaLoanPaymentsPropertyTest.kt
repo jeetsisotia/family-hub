@@ -36,11 +36,10 @@ fun main() {
         if (event == "PREPAY") check("part prepayment has no interest unless over the balance $tag", sp.interest == 0L || amount - fee > out)
         val on = at(2026, 1 + rnd(11), 1 + rnd(28))
         check("valid payment has no problem $tag", LoanPayments.problem(loan, event, amount, sp, on, now, acct) == null, LoanPayments.problem(loan, event, amount, sp, on, now, acct) ?: "")
-        val rec = LoanPayments.eventRecord(loan, event, "TENURE", amount, sp, on, "A1" to "QA bank", "u1", "QA", now) + mapOf("id" to LoanPayments.eventId("L1", event, amount, on, "A1"), "isPaid" to true)
+        val rec = LoanPayments.eventRecord(loan, event, "TENURE", amount, sp, on, "A1" to "QA bank", "u1", "QA", now) + mapOf("id" to LoanPayments.eventId("L1", event, "op-$iter"), "isPaid" to true)
         // stable id: same payment saved twice is the same record; a different account or amount is not
-        check("id stable $tag", LoanPayments.eventId("L1", event, amount, on, "A1") == LoanPayments.eventId("L1", event, amount, on, "A1"))
-        check("id differs by amount $tag", LoanPayments.eventId("L1", event, amount, on, "A1") != LoanPayments.eventId("L1", event, amount + 1, on, "A1"))
-        check("id differs by account $tag", LoanPayments.eventId("L1", event, amount, on, "A1") != LoanPayments.eventId("L1", event, amount, on, "A2"))
+        check("id stable for one operation (retry) $tag", LoanPayments.eventId("L1", event, "op-$iter") == LoanPayments.eventId("L1", event, "op-$iter"))
+        check("a new operation gets a new id $tag", LoanPayments.eventId("L1", event, "op-$iter") != LoanPayments.eventId("L1", event, LoanPayments.newOperationId()))
         // cash conservation: the account loses exactly the amount once
         val bal = Ledger.accountBalance(acct, listOf(rec), emptyList())
         check("account out == amount $tag", Math.round(bal.moneyOut * 100.0) == amount, "${bal.moneyOut}")
@@ -56,8 +55,7 @@ fun main() {
             check("outstanding falls by principal (within rounding) $tag", Math.abs(drop - sp.principal) <= months, "drop=$drop principal=${sp.principal}")
         }
         if (event == "FORECLOSE") { val lastDue = s0.schedule.lastOrNull()?.dueMillis ?: 0L
-            if (on <= lastDue) check("closing payment closes the loan $tag", s1.outstandingPrincipal < 0.01, "left=${s1.outstandingPrincipal}")
-            else if (s1.outstandingPrincipal >= 0.01) afterEnd++ }
+            check("closing payment closes the loan, even after the last due date (LOAN-6) $tag", s1.outstandingPrincipal < 0.01, "left=${s1.outstandingPrincipal} afterEnd=${on > lastDue}"); if (on > lastDue && s1.outstandingPrincipal >= 0.01) afterEnd++ }
         // legacy record (no split) keeps the old meaning: whole amount counts as liability and as spending
         val legacy = rec - "principalPaise" - "interestPaise" - "feePaise"
         check("legacy liability == amount $tag", Ledger.loanLiabilityPaise(legacy) == amount)
@@ -91,10 +89,6 @@ fun main() {
     val shared = mapOf<String, Any?>("id" to "A9", "type" to "account", "title" to "joint", "isDeleted" to false)
     val sp = LoanPayments.split("PREPAY", 10000_00, 90000_00, 0)!!
     check("space mismatch refused", LoanPayments.problem(pLoan, "PREPAY", 10000_00, sp, at(2026, 1, 5), now, shared) != null || Ledger.isPersonal(pLoan) == Ledger.isPersonal(shared))
-    // FINDING probe: two taps of Record in the same day with the same amount are one record (idempotent) - the id carries no time.
-    val id1 = LoanPayments.eventId("L1", "PREPAY", 5000_00, at(2026, 3, 3), "A1")
-    if (id1 == LoanPayments.eventId("L1", "PREPAY", 5000_00, at(2026, 3, 3) + 3_600_000L, "A1"))
-        finding("LOAN-5", "two genuine prepayments of the same amount on the same day from the same account share one id and overwrite each other (idempotency vs. real second payment).")
     if (afterEnd > 0 && System.getenv("QA_STRICT_LOAN") == "1") check("LOAN-6 strict", false)
     if (afterEnd > 0) finding("LOAN-6", "$afterEnd closing payments dated after the loan's last scheduled due date leave the loan open with full outstanding principal (the event is only applied while walking the schedule).")
     // ---- overdue balances, late foreclosure, reversal (retained regression for the owner's Build 368 checklist) ----
@@ -124,15 +118,25 @@ fun main() {
         check("overdue + prepayment: instalments still overdue (a prepayment is not an EMI)", s2.schedule.count { it.status == "OVERDUE" } >= 1)
         check("overdue + prepayment: outstanding is lower than without", s2.outstandingPrincipal < base.outstandingPrincipal)
     }
-    // ---- LOAN-5 retained: genuine repeat vs retry ----
-    // A retry (same confirmation sent twice) must be one record; two genuine confirmations (even same amount, day, account) must be two.
-    // Content-only ids cannot tell them apart.
+    // ---- LOAN-5 retained: genuine repeat vs retry (operation id per payment) ----
     run {
-        val d = at(2026, 3, 3)
-        val retry = LoanPayments.eventId("L1", "PREPAY", 5000_00, d, "A1") == LoanPayments.eventId("L1", "PREPAY", 5000_00, d, "A1")
-        check("LOAN-5: a retry is idempotent", retry)
-        val sameButGenuine = LoanPayments.eventId("L1", "PREPAY", 5000_00, d, "A1") != LoanPayments.eventId("L1", "PREPAY", 5000_00, d + 3_600_000L, "A1")
-        if (!sameButGenuine) { finding("LOAN-5", "two genuine prepayments of the same amount on the same day from the same account get the same id and the second overwrites the first. Fix idea: one id per confirmation (a nonce created when the dialog opens), reused on retry."); if (System.getenv("QA_STRICT_LOAN") == "1") check("LOAN-5 strict", false) }
+        val l = mapOf<String, Any?>("id" to "L1", "type" to "loan", "title" to "QA loan", "principal" to 600000.0, "interestRate" to 10.0, "tenureMonths" to 36.0, "startMillis" to at(2025, 1, 1), "isDeleted" to false)
+        val d = at(2026, 3, 3); val a = mapOf("id" to "A1", "type" to "account", "title" to "QA", "isDeleted" to false)
+        val sp = LoanPayments.split("PREPAY", 5000_00L, 400000_00L, 0)!!
+        fun rec(op: String) = LoanPayments.eventRecord(l, "PREPAY", "TENURE", 5000_00L, sp, d, "A1" to "QA", "u", "QA", now, op) + mapOf("id" to LoanPayments.eventId("L1", "PREPAY", op), "isPaid" to true)
+        val op1 = LoanPayments.newOperationId(); val op2 = LoanPayments.newOperationId()
+        val store = LinkedHashMap<String, Map<String, Any?>>()
+        fun save(r: Map<String, Any?>) { store[r["id"] as String] = r }   // saving the same id again overwrites (Firestore set)
+        save(rec(op1)); save(rec(op1)); save(rec(op1))                    // double tap, retry, offline replay of ONE payment
+        check("LOAN-5: retries and double taps of one payment are one record", store.size == 1)
+        save(rec(op2))                                                     // a second genuine payment: same amount, day, account
+        check("LOAN-5: a second genuine identical payment is kept (two records)", store.size == 2)
+        val sm = LoanPayments.summary("L1", store.values.toList(), false)
+        check("LOAN-5: the loan summary counts both payments' cash", sm.cashOut == 10000_00L, "${sm.cashOut}")
+        val bal = Ledger.accountBalance(a + mapOf("id" to "A1", "openingBalance" to 100000.0, "openingDateMillis" to at(2024, 1, 1)), store.values.toList(), emptyList())
+        check("LOAN-5: the account falls by both payments", Math.round(bal.moneyOut * 100.0) == 10000_00L, "${bal.moneyOut}")
+        check("LOAN-5: operation ids are unique", op1 != op2 && LoanPayments.eventId("L1", "PREPAY", op1) != LoanPayments.eventId("L1", "PREPAY", op2))
+        check("LOAN-5: a blank operation id is refused", runCatching { LoanPayments.eventId("L1", "PREPAY", "") }.isFailure)
     }
     println(if (fails == 0) "ALL PASSED ($n checks, $findings finding(s))" else "FAILED $fails of $n")
     if (fails != 0) kotlin.system.exitProcess(1)
