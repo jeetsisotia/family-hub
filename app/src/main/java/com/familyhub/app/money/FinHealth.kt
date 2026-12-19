@@ -27,7 +27,8 @@ object FinHealth {
         val monthlyToTarget12: Double,   // to reach the target in 12 months
         val subscriptionsMonthly: Double,
         val unusedSubscriptions: List<String>, // active, but no payment seen in two cycles
-        val tips: List<String>
+        val tips: List<String>,
+        val pendingCredits: Double
     )
 
     private const val DAY = 86_400_000L
@@ -56,8 +57,13 @@ object FinHealth {
 
         val liquid = sum.bank + sum.cash
         val goals = items.filter { it["type"] == "goal" && it["archived"] != true }.sumOf { (it["savedInr"] as? Number)?.toDouble() ?: 0.0 }
-        val assets = liquid + goals
+        // A refundable excess paid to a lender is money owed to the person: an asset, not spending and not a lower loan.
+        val assets = liquid + goals + Ledger.rupees(Ledger.loanExcessDuePaise(expenses.filter { Ledger.live(it) }))
         val debts = sum.cardOutstanding + sum.loanOutstanding
+        // Cash includes these credits. Offset them until the user identifies what they settled.
+        val pendingCredits = Ledger.rupees(expenses.filter {
+            ((it["dateMillis"] as? Number)?.toLong() ?: 0L) <= now
+        }.sumOf(Ledger::pendingLoanCreditPaise))
         val hasAccounts = sum.accounts.isNotEmpty()
 
         val parts = ArrayList<Part>()
@@ -111,8 +117,8 @@ object FinHealth {
         if (unused.isNotEmpty()) tips += "No payment seen lately for ${unused.joinToString()}. Cancel what you no longer use."
         if (sum.cards.any { it.limit != null && it.limit > 0 && it.outstanding / it.limit > 0.5 }) tips += "A card is over half its limit. Paying it down helps your credit score."
         if (incomeIn3 > 0 && savedIn3 < 0) tips += "You spent more than you earned in the last months. Money → Month-end forecast shows where this month is heading."
-        return Result(score, parts, assets - debts, assets, debts, usualSpend, usualIncome, liquid, target, emMonths,
-            max(0.0, (target - liquid) / 12), subsMonthly, unused, tips)
+        return Result(score, parts, assets - debts - pendingCredits, assets, debts, usualSpend, usualIncome, liquid, target, emMonths,
+            max(0.0, (target - liquid) / 12), subsMonthly, unused, tips, pendingCredits)
     }
 
     private fun inr(v: Double) = "₹" + java.text.NumberFormat.getIntegerInstance(java.util.Locale("en", "IN")).format(Math.round(v))

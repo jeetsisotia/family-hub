@@ -9,6 +9,13 @@
     {"id": "privacy", "emoji": "🔒", "title": "Your data stays yours", "text": "SARAH asks before it books, pays or sends anything. It uses free services only, so it won't charge you. Change permissions any time in Settings."}
   ],
   "releases": [
+    {"id": 40, "build": 369, "web": false, "date": "Dec 2026", "title": "Loans and payments", "items": [
+      {"emoji": "🏦", "text": "Loan payments now show principal, interest, fee, penalty, foreclosure charge and any refundable excess apart. Anything not stated stays unclassified and is never assumed to be interest."},
+      {"emoji": "🧾", "text": "Paying an EMI records how it divides, so only interest and charges count as spending. A part payment stays whole until you know the lender's split."},
+      {"emoji": "🔗", "text": "Match a prepayment to its bank debit, or unlink it. If several debits fit, you choose."},
+      {"emoji": "💳", "text": "Paid from now separates the account or card (searchable) from how you paid."},
+      {"emoji": "💰", "text": "A refundable excess counts as money due back in your net worth."}
+    ]},
     {"id": 39, "build": 368, "web": false, "date": "Dec 2026", "title": "Loans, medicines and Money", "items": [
       {"emoji": "🏦", "text": "A prepayment or closing payment records its date, the account it was paid from and any lender charge in one entry. Two real payments of the same amount on one day are both kept."},
       {"emoji": "📉", "text": "Paying down a loan lowers what you owe by the principal only. Only interest and charges count as spending, in the app and on the web."},

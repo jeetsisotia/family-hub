@@ -47,6 +47,7 @@ for (const [name, uid] of Object.entries(ids)) {
   records.set(`families/${familyId}`, { name: `${label} fixture family`, ownerUid: uid });
   records.set(`families/${familyId}/items/funding`, { type: "account", title: `${label} household account`, last4: "1234" });
   records.set(`users/${uid}/items/funding`, { type: "account", title: `${label} personal account`, last4: "1234" });
+  records.set(`users/${uid}/expenses/movable`, { type: "EXPENSE", title: `${label} moving entry`, amountInr: 55, dateMillis: due });
   const testExpenses = `families/${familyId}/expenses`;
   records.set(`${testExpenses}/purchase`, { type: "EXPENSE", title: `${label} refund purchase`, amountInr: 640, dateMillis: due });
   records.set(`${testExpenses}/credit`, { type: "INCOME", title: `${label} partial refund`, amountInr: 140, dateMillis: due });
@@ -142,7 +143,10 @@ export class GoogleAuthProvider { setCustomParameters() {} }
 export const signInWithPopup = () => fixture.select("alice"), signInWithRedirect = signInWithPopup, reauthenticateWithPopup = async () => { throw Object.assign(new Error("fixture"), { code: "auth/popup-closed-by-user" }); };
 export const signOut = () => fixture.select(null);
 export function onAuthStateChanged(_, callback) { authListeners.add(callback); queueMicrotask(() => callback(auth.currentUser)); return () => authListeners.delete(callback); }
-export const doc = (parent, ...parts) => ({ path: pathOf(parent, parts.length ? parts : [crypto.randomUUID()]), kind: "document" });
+export const doc = (parent, ...parts) => {
+  const path = pathOf(parent, parts.length ? parts : [crypto.randomUUID()]);
+  return { path, id: path.at(-1), kind: "document" };
+};
 export const collection = (parent, ...parts) => ({ path: pathOf(parent, parts), kind: "collection" });
 export const query = (ref) => ref, orderBy = () => ({}), limit = () => ({}), where = () => ({});
 export async function getDoc(ref) { allowed(ref); return snapshot(ref); }
@@ -177,6 +181,7 @@ export async function runTransaction(_, callback) {
   const current = () => { if (generation !== authGeneration) throw new Error("Fixture transaction account changed"); };
   const result = await callback({
     async get(ref) { current(); allowed(ref); return snapshot(ref); },
+    delete(ref) { current(); allowed(ref); pending.push({ ref, remove: true }); },
     set(ref, value) { current(); allowed(ref); pending.push({ ref, value: structuredClone(value) }); },
     update(ref, value) { current(); allowed(ref); pending.push({ ref, value: structuredClone(value), merge: true }); }
   });
@@ -186,9 +191,10 @@ export async function runTransaction(_, callback) {
   fixture.refundFailure = null;
   const unavailable = () => Object.assign(new Error("Fixture connection interrupted"), { code: "unavailable" });
   if (interrupted === "before") throw unavailable();
-  for (const { ref, value, merge } of pending) {
+  for (const { ref, value, merge, remove } of pending) {
     const path = ref.path.join("/");
-    records.set(path, merge ? { ...records.get(path), ...value } : value);
+    if (remove) records.delete(path);
+    else records.set(path, merge ? { ...records.get(path), ...value } : value);
     fixture.writes.push({ path, uid: auth.currentUser.uid });
   }
   if (pending.length) notify();

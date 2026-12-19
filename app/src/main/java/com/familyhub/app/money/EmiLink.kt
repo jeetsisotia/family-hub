@@ -58,7 +58,7 @@ object EmiLink {
 
     /** Money that never moves to a loan: income, refunds, transfers between own accounts, card bills, savings. */
     private fun canBePayment(t: Map<String, Any?>): Boolean =
-        Ledger.live(t) && t.s("dueKind") != "subscription" && !Ledger.hasRefundLink(t) && Ledger.type(t) !in setOf("INCOME", "TRANSFER", "CARD_PAYMENT", "SAVING", "ADJUSTMENT") &&
+        Ledger.live(t) && !Ledger.isReversedLoanPayment(t) && !LoanPayments.isEvent(t) && t.s("dueKind") != "subscription" && !Ledger.hasRefundLink(t) && Ledger.type(t) !in setOf("INCOME", "TRANSFER", "CARD_PAYMENT", "SAVING", "ADJUSTMENT") &&
             t["isRefund"] != true && t.s("mergedInto").isBlank() && (t.n("amountInr") ?: 0.0) > 0.0
 
     /** The loan and instalment a transaction is the payment of, or null. */
@@ -84,7 +84,7 @@ object EmiLink {
     /** How much has been paid towards instalment [no] (linked and recorded payments, merged ones excluded). */
     fun paidTowards(loanId: String, no: Int, txns: List<Map<String, Any?>>): Double =
         Ledger.rupees(txns.filter { t ->
-            Ledger.live(t) && t.s("mergedInto").isBlank() && Ledger.type(t) == "EMI" && Ledger.isPaidDue(t) &&
+            Ledger.live(t) && t.s("mergedInto").isBlank() && Ledger.type(t) == "EMI" && Ledger.isPosted(t) &&
                 t.s("loanId") == loanId && t.n("installmentNo")?.toInt() == no
         }.sumOf { Ledger.paiseOf(it) })
 
@@ -205,6 +205,10 @@ object EmiLink {
         // A bank debit counted as "Not an expense" stays out of spending only if it is not the EMI payment: as the
         // payment it now counts once, in place of the merged entry.
         if (txn["notExpense"] == true) fields["notExpense"] = false
+        // The linked bank debit is the payment of this instalment: record how it divides (principal is not spending; interest and charges are).
+        LoanPayments.instalmentSplit(inst, Ledger.paiseOf(txn))?.let { sp ->
+            fields[LoanPayments.PRINCIPAL] = sp.principal; fields[LoanPayments.INTEREST] = sp.interest; fields[LoanPayments.FEE] = sp.fee
+        }
         fields["updatedAt"] = now
         val undo = LinkedHashMap<String, Any?>()
         for (k in fields.keys) undo[k] = txn[k]

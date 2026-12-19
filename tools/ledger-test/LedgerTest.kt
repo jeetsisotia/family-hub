@@ -964,7 +964,7 @@ fun emiLinkChecks() {
     check("EMI link: the debit keeps its own category EMI", !f.containsKey("category"))
     check("EMI link: the duplicate is kept but merged", plan.changes[1].fields == mapOf("mergedInto" to "ach", "notExpense" to true, "updatedAt" to now))
     val after = txns.map { r -> plan.changes.firstOrNull { it.rec["id"] == r["id"] }?.let { r + it.fields } ?: r }
-    check("EMI link: after linking the EMI counts once", near(spent(after), 20880.0), spent(after))
+    check("EMI link: after linking the EMI counts once, as interest and charges only (its principal lowers the loan, it is not spending)", near(spent(after), 20880.0 - Ledger.rupees(plan.changes[0].fields["principalPaise"] as Long)), spent(after))
     val st2 = Ledger.loanStatus(kia, after, now)
     check("EMI link: EMI 25 still paid, by the bank debit; 59 left", st2.schedule[24].status == "PAID" && st2.remaining == 59, st2.remaining)
     check("EMI link: the merged entry is not shown as a second due", Ledger.dues(mapOf("expenses" to after, "items" to listOf(kia)), at(2026, 12, 1), at(2026, 12, 31), now)
@@ -1447,6 +1447,9 @@ fun moneyChecks12() {
     check("net worth: one id per calendar month", N.id(at(2026, 11, 1)) == "nw_202612" && N.id(at(2026, 11, 31)) == "nw_202612" && N.id(at(2027, 0, 1)) == "nw_202701")
     val dec = N.data(500_000.25, 120_000.0, at(2026, 11, 17)) + ("id" to "nw_202612")
     check("net worth: exact paise", dec["netPaise"] == 38_000_025L)
+    val held = N.data(500_000.25, 120_000.0, at(2026, 11, 17), 10_000.25)
+    check("net worth: pending credit changes snapshot and clears on relink", held["netPaise"] == 37_000_000L && N.needsWrite(dec, held) && N.needsWrite(held, dec))
+    check("net worth: legacy snapshot defaults to no pending credit", !N.needsWrite(dec - "pendingCreditPaise", dec))
     check("net worth: unchanged figures are not written again", !N.needsWrite(dec, N.data(500_000.25, 120_000.0, at(2026, 11, 18))))
     check("net worth: changed figures update the month", N.needsWrite(dec, N.data(500_100.0, 120_000.0, at(2026, 11, 18))) && N.needsWrite(null, dec))
     val nov = N.data(450_000.0, 130_000.0, at(2026, 10, 30)) + ("id" to "nw_202611")

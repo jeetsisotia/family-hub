@@ -32,7 +32,7 @@ fun main() {
     val below = Ledger.loanStatus(loan, listOf(closing(last + 60 * DAY, Math.round(out0 * 100) - 500_000L)), now)
     check("a closing payment of less than the balance still closes the loan after maturity", below.closed && below.outstandingPrincipal == 0.0)
     val over = closing(last + 60 * DAY, Math.round(out0 * 100) + 1_250_000L)
-    check("overpayment: the excess over the principal is recorded as interest, never as negative principal", over["principalPaise"] == Math.round(out0 * 100) && over["interestPaise"] == 1_250_000L)
+    check("overpayment: the excess over the principal is unallocated (not assumed to be interest), never negative principal", over["principalPaise"] == Math.round(out0 * 100) && over["interestPaise"] == 0L && over["unallocatedPaise"] == 1_250_000L)
     check("overpayment closes the loan with nothing outstanding", Ledger.loanStatus(loan, listOf(over), now).let { it.closed && it.outstandingPrincipal == 0.0 })
 
     // part payments after maturity lower the balance, do not mark overdue instalments paid, and a later closing payment finishes it

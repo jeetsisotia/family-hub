@@ -40,6 +40,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.familyhub.app.core.theme.GlassCard
 import com.familyhub.app.data.remote.Rec
+import com.familyhub.app.money.EmiLink
 import com.familyhub.app.money.Ledger
 import com.familyhub.app.money.LoanPayments
 import com.familyhub.app.ui.common.ChoiceChips
@@ -932,6 +933,7 @@ fun LoanDetailScreen(env: AppEnv, loanId: String) {
     val l = remember(env.data) { Ledger.loanStatus(loan, env.data["expenses"].orEmpty(), now) }
     var payFor by remember { mutableStateOf<Ledger.Installment?>(null) }
     var openInst by remember { mutableStateOf<Int?>(null) }
+    var matching by remember { mutableStateOf<Rec?>(null) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     payFor?.let { inst ->
@@ -952,6 +954,39 @@ fun LoanDetailScreen(env: AppEnv, loanId: String) {
                 catch (e: Exception) { android.widget.Toast.makeText(context, "Not saved: " + (e.message ?: "try again"), android.widget.Toast.LENGTH_LONG).show() }
             }
         }
+    }
+    // A prepayment or closing payment that is also in the bank import: link them, so the money leaves the account once.
+    matching?.let { ev ->
+        val all = env.data["expenses"].orEmpty()
+        val cands = remember(ev, all) { LoanPayments.debitCandidates(ev, all) }
+        val applyPlan = { plan: EmiLink.Plan ->
+            matching = null
+            scope.launch {
+                try { env.repo.setFieldsMany(env.familyId, env.uid, "expenses", plan.changes.map { it.rec to it.fields }) }
+                catch (e: Exception) { android.widget.Toast.makeText(context, "Not saved: " + (e.message ?: "try again"), android.widget.Toast.LENGTH_LONG).show() }
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { matching = null },
+            title = { Text("Match to a bank debit") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("${inr(Ledger.amount(ev))} on ${formatDate((ev["dateMillis"] as? Number)?.toLong())}. Linking makes the bank debit the payment and keeps this entry, merged and not counted, so the money leaves the account once.", style = MaterialTheme.typography.bodySmall)
+                    if (cands.isEmpty()) Text("No imported debit of exactly this amount within a week of the date.", style = MaterialTheme.typography.bodyMedium)
+                    if (LoanPayments.ambiguous(cands)) Text("${cands.size} debits fit. Nothing is linked automatically: choose the one that is this payment.", style = MaterialTheme.typography.bodyMedium, color = Amber, fontWeight = FontWeight.SemiBold)
+                    cands.forEach { t ->
+                        OutlinedButton(onClick = {
+                            val plan = LoanPayments.linkToBankDebit(ev, t, System.currentTimeMillis())
+                            if (plan.ok) applyPlan(plan) else android.widget.Toast.makeText(context, plan.problem ?: "Cannot link.", android.widget.Toast.LENGTH_LONG).show()
+                        }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                            Text("${t.str("title").ifBlank { "Debit" }} • ${formatDate((t["dateMillis"] as? Number)?.toLong())}" + (t.str("account").takeIf { it.isNotBlank() && it != "None" }?.let { " • $it" } ?: ""), maxLines = 2)
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { matching = null }) { Text("Close") } }
+        )
     }
     var fixing by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
@@ -995,19 +1030,19 @@ fun LoanDetailScreen(env: AppEnv, loanId: String) {
             // 2.2: what a part-prepayment or closing the loan now would do (calculation only; nothing is recorded).
             if (l.outstandingPrincipal > 0 && l.emi > 0) item {
                 val payAccounts = remember(env.data) { env.data["items"].orEmpty().filter { it.str("type") == "account" && Ledger.live(it) && Ledger.isPersonal(it) == Ledger.isPersonal(loan) } }
-                PrepayCard(l, payAccounts) { amountInr, event, mode, dateMillis, account, feeInr, operationId ->
+                PrepayCard(l, payAccounts) { amountInr, event, mode, dateMillis, account, parts, operationId ->
                     scope.launch {
                         try {
                             // One record carries the cash, the split (principal / interest / fee), the date and the paying account, so the account balance,
                             // the loan balance and spending change together or not at all.
                             val amountPaise = Ledger.paise(amountInr)
-                            val split = LoanPayments.split(event, amountPaise, Ledger.paise(l.outstandingPrincipal), Ledger.paise(feeInr))
+                            val split = LoanPayments.split(event, amountPaise, Ledger.paise(l.outstandingPrincipal), parts)
                             val accountRec = account?.let { a -> payAccounts.firstOrNull { it.str("id") == a.first } }
                             val problem = LoanPayments.problem(loan, event, amountPaise, split, dateMillis, System.currentTimeMillis(), accountRec)
                             if (problem != null || split == null) { android.widget.Toast.makeText(context, problem ?: "Check the amounts.", android.widget.Toast.LENGTH_LONG).show(); return@launch }
                             val data = HashMap(LoanPayments.eventRecord(loan, event, mode, amountPaise, split, dateMillis, account, env.uid, env.profile.name, System.currentTimeMillis(), operationId))
                             data["loanId"] = recordId
-                            // One id per payment operation (made when the person starts recording it): a retry, a double tap or an offline replay rewrites the same record, while a second real payment of the same amount gets its own.
+                            // Retrying the same payment never overwrites a newer allocation.
                             val stableId = LoanPayments.eventId(recordId, event, operationId)
                             env.repo.saveScoped(env.familyId, env.uid, "expenses", null, data, Ledger.isPersonal(loan), newId = stableId)
                         } catch (e: Exception) {
@@ -1018,7 +1053,7 @@ fun LoanDetailScreen(env: AppEnv, loanId: String) {
             }
             // Prepayments and a closing payment are shown on their own, never as a scheduled EMI row.
             val extraPayments = env.data["expenses"].orEmpty().filter {
-                Ledger.isPosted(it) && LoanPayments.isEvent(it) && it.str("mergedInto").isBlank() && Ledger.isPersonal(it) == Ledger.isPersonal(loan) && it.str("loanId") == recordId && it["reversed"] != true
+                Ledger.live(it) && (Ledger.isPaidDue(it) || Ledger.isReversedLoanPayment(it)) && LoanPayments.isEvent(it) && it.str("mergedInto").isBlank() && Ledger.isPersonal(it) == Ledger.isPersonal(loan) && it.str("loanId") == recordId
             }.sortedByDescending { (it["dateMillis"] as? Number)?.toLong() ?: 0L }
             if (extraPayments.isNotEmpty()) item {
                 val sum = LoanPayments.summary(recordId, extraPayments, Ledger.isPersonal(loan))
@@ -1026,13 +1061,35 @@ fun LoanDetailScreen(env: AppEnv, loanId: String) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("PREPAYMENTS AND CLOSING PAYMENT", style = MaterialTheme.typography.labelMedium)
                         extraPayments.forEach { r ->
-                            val split = (r["principalPaise"] as? Number)?.let { LoanPayments.Split(it.toLong(), (r["interestPaise"] as? Number)?.toLong() ?: 0L, (r["feePaise"] as? Number)?.toLong() ?: 0L) }
+                            val split = LoanPayments.splitOf(r)
                             Text("${formatDate((r["dateMillis"] as? Number)?.toLong())} • ${if (r.str("loanEvent") == "FORECLOSE") "Closing payment" else "Prepayment"} • ${inr(Ledger.amount(r))}" +
                                 (r.str("account").takeIf { it.isNotBlank() && it != "None" }?.let { " from $it" } ?: ""), style = MaterialTheme.typography.bodyMedium)
-                            if (split != null) Text("Principal ${inr(Ledger.rupees(split.principal))} • interest ${inr(Ledger.rupees(split.interest))} • charges ${inr(Ledger.rupees(split.fee))}", style = MaterialTheme.typography.labelSmall)
+                            if (split != null) Text(buildString {
+                                append("Principal ${inr(Ledger.rupees(split.principal))}")
+                                if (split.interest > 0) append(" • interest ${inr(Ledger.rupees(split.interest))}")
+                                if (split.fee > 0) append(" • fee ${inr(Ledger.rupees(split.fee))}")
+                                if (split.penalty > 0) append(" • penalty ${inr(Ledger.rupees(split.penalty))}")
+                                if (split.foreclosureCharge > 0) append(" • foreclosure charge ${inr(Ledger.rupees(split.foreclosureCharge))}")
+                                if (split.excess > 0) append(" • refundable excess ${inr(Ledger.rupees(split.excess))}")
+                                if (split.unallocated > 0) append(" • not classified yet ${inr(Ledger.rupees(split.unallocated))} (counts as spending until you say what it is)")
+                            }, style = MaterialTheme.typography.labelSmall)
                             else Text("Saved before the split was recorded: shown as the full amount.", style = MaterialTheme.typography.labelSmall)
+                            val reversed = r["reversed"] == true
+                            if (reversed) Text("Reversed: not counted anywhere (balance, loan, spending).", style = MaterialTheme.typography.labelSmall, color = Amber)
+                            TextButton(onClick = {
+                                scope.launch {
+                                    try { env.repo.setLoanPaymentReversed(env.familyId, env.uid, r, !reversed) }
+                                    catch (e: Exception) { android.widget.Toast.makeText(context, "Not saved: " + (e.message ?: "try again"), android.widget.Toast.LENGTH_LONG).show() }
+                                }
+                            }) { Text(if (reversed) "Restore this payment" else "Reverse this payment") }
+                            if (LoanPayments.isLinkedDebit(r)) TextButton(onClick = {
+                                val plan = LoanPayments.unlinkBankDebit(r, env.data["expenses"].orEmpty(), System.currentTimeMillis())
+                                if (!plan.ok) android.widget.Toast.makeText(context, plan.problem ?: "Cannot unlink.", android.widget.Toast.LENGTH_LONG).show()
+                                else scope.launch { try { env.repo.setFieldsMany(env.familyId, env.uid, "expenses", plan.changes.map { it.rec to it.fields }) } catch (e: Exception) { android.widget.Toast.makeText(context, "Not saved: " + (e.message ?: "try again"), android.widget.Toast.LENGTH_LONG).show() } }
+                            }) { Text("Unlink bank debit") }
+                            else if (!reversed) TextButton(onClick = { matching = r }) { Text("Match to a bank debit") }
                         }
-                        if (sum.principal > 0L) Text("Together: ${inr(Ledger.rupees(sum.cashOut))} left your accounts, ${inr(Ledger.rupees(sum.principal))} lowered what you owe, ${inr(Ledger.rupees(sum.expense))} counted as spending.", style = MaterialTheme.typography.labelSmall)
+                        if (sum.principal > 0L) Text("Together: ${inr(Ledger.rupees(sum.cashOut))} left your accounts, ${inr(Ledger.rupees(sum.principal))} lowered what you owe, ${inr(Ledger.rupees(sum.expense))} counted as spending" + (if (sum.excess > 0L) ", ${inr(Ledger.rupees(sum.excess))} is a refundable excess due back to you." else "."), style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }
@@ -1133,16 +1190,22 @@ fun TransferScreen(env: AppEnv) {
     }
 }
 
+private fun rupeesToPaise(text: String): Long = text.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0 }?.let(Ledger::paise) ?: 0L
+
 /** "What if I prepay?" on a loan: interest and months saved, from this loan's own figures; bank charges not included. */
 @Composable
 private fun PrepayCard(
     l: Ledger.LoanStatus, accounts: List<Map<String, Any?>>,
-    onRecord: (amountInr: Double, event: String, mode: String, dateMillis: Long, account: Pair<String, String>?, feeInr: Double, operationId: String) -> Unit
+    onRecord: (amountInr: Double, event: String, mode: String, dateMillis: Long, account: Pair<String, String>?, parts: LoanPayments.Parts, operationId: String) -> Unit
 ) {
     val ctx = LocalContext.current
     var payDate by rememberSaveable { mutableStateOf(Ledger.startOfDay(System.currentTimeMillis()) + 12 * 3_600_000L) }
     var payAccountId by rememberSaveable { mutableStateOf("") }
     var feeText by rememberSaveable { mutableStateOf("") }
+    var interestText by rememberSaveable { mutableStateOf("") }
+    var penaltyText by rememberSaveable { mutableStateOf("") }
+    var closeChargeText by rememberSaveable { mutableStateOf("") }
+    var excessText by rememberSaveable { mutableStateOf("") }
     var confirm by rememberSaveable { mutableStateOf<String?>(null) }
     var opId by rememberSaveable { mutableStateOf("") }
     // A new operation id each time recording starts; the dialog keeps it, so a double tap or retry of this one payment is idempotent.
@@ -1164,15 +1227,28 @@ private fun PrepayCard(
                     }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Paid on ${formatDate(payDate)}") }
                     Text("Paid from", style = MaterialTheme.typography.labelMedium)
                     ChoiceChips(listOf("Not from an account") + accounts.map { it.str("title") }, accounts.firstOrNull { it.str("id") == payAccountId }?.str("title") ?: "Not from an account", { t -> payAccountId = accounts.firstOrNull { it.str("title") == t }?.str("id").orEmpty() }, scroll = true)
-                    GlassInputField(
-                        value = feeText, onValueChange = { v -> feeText = v.asciiDigits().filter { it.isDigit() || it == '.' }.take(10) },
-                        singleLine = true, label = { Text("Lender charge included in the amount (₹, optional)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth()
+                    Text("What the lender's statement says besides principal (leave blank if unknown; it stays unclassified, never assumed to be interest):", style = MaterialTheme.typography.labelSmall)
+                    listOf(
+                        Triple("Interest (₹)", interestText, { v: String -> interestText = v }),
+                        Triple("Fee (₹)", feeText, { v: String -> feeText = v }),
+                        Triple("Penalty (₹)", penaltyText, { v: String -> penaltyText = v }),
+                        Triple("Foreclosure charge (₹)", closeChargeText, { v: String -> closeChargeText = v }),
+                        Triple("Excess to be refunded (₹)", excessText, { v: String -> excessText = v })
+                    ).forEach { (label, value, set) ->
+                        GlassInputField(
+                            value = value, onValueChange = { v -> set(v.asciiDigits().filter { it.isDigit() || it == '.' }.take(10)) },
+                            singleLine = true, label = { Text(label) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    if (excessText.isNotBlank()) Text(
+                        "Older versions count refundable excess as spending. Payments with excess cannot be saved yet. Keep the lender statement for reconciliation.",
+                        color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall
                     )
                     Text(if (payAccountId.isBlank()) "No account balance changes." else "The full ${inr(amt)} leaves this account once. Only the part above the principal (interest, charges) counts as spending; the principal lowers what you owe.", style = MaterialTheme.typography.labelSmall)
                 }
             },
-            confirmButton = { TextButton(onClick = { val acc = accounts.firstOrNull { it.str("id") == payAccountId }?.let { it.str("id") to it.str("title") }; confirm = null; onRecord(amt, c.substringBefore(':'), c.substringAfter(':', "TENURE"), payDate, acc, feeText.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0 } ?: 0.0, opId); amountText = ""; feeText = ""; open = false }) { Text("Record") } },
+            confirmButton = { TextButton(enabled = excessText.isBlank(), onClick = { val acc = accounts.firstOrNull { it.str("id") == payAccountId }?.let { it.str("id") to it.str("title") }; confirm = null; onRecord(amt, c.substringBefore(':'), c.substringAfter(':', "TENURE"), payDate, acc, LoanPayments.Parts(interest = rupeesToPaise(interestText), fee = rupeesToPaise(feeText), penalty = rupeesToPaise(penaltyText), foreclosureCharge = rupeesToPaise(closeChargeText), excess = rupeesToPaise(excessText)), opId); amountText = ""; feeText = ""; interestText = ""; penaltyText = ""; closeChargeText = ""; excessText = ""; open = false }) { Text("Record") } },
             dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancel") } }
         )
     }

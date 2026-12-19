@@ -14,12 +14,111 @@ object LoanPayments {
     const val PRINCIPAL = "principalPaise"
     const val INTEREST = "interestPaise"
     const val FEE = "feePaise"
+    const val PENALTY = "penaltyPaise"
+    const val FORECLOSURE_CHARGE = "foreclosureChargePaise"
+    const val EXCESS = "excessPaise"
+    const val UNALLOCATED = "unallocatedPaise"
+    /** Every part a payment can divide into, in the order an edit keeps them when the amount shrinks. */
+    val PART_FIELDS = listOf(PRINCIPAL, INTEREST, FEE, PENALTY, FORECLOSURE_CHARGE, EXCESS, UNALLOCATED)
 
-    /** How a payment divides, in paise. [total] is the cash that left the account. */
-    data class Split(val principal: Long, val interest: Long, val fee: Long) {
-        val total: Long get() = principal + interest + fee
-        /** What counts as spending: interest and fees, never principal. */
-        val expense: Long get() = interest + fee
+    /**
+     * How a payment divides, in paise. [total] is the cash that left the account.
+     * Principal lowers the loan. Interest, fees, penalties, foreclosure charges and any [unallocated] part count as spending.
+     * A refundable [excess] is money due back from the lender: neither spending nor a lower loan balance.
+     * [unallocated] is what has not been classified (a part payment whose lender allocation is unknown, or an amount above what is owed):
+     * it is never assumed to be interest.
+     */
+    data class Split(
+        val principal: Long, val interest: Long, val fee: Long,
+        val penalty: Long = 0L, val foreclosureCharge: Long = 0L, val excess: Long = 0L, val unallocated: Long = 0L
+    ) {
+        val total: Long get() = principal + interest + fee + penalty + foreclosureCharge + excess + unallocated
+        /** What counts as spending: everything except principal and a refundable excess. */
+        val expense: Long get() = interest + fee + penalty + foreclosureCharge + unallocated
+        fun fields(): Map<String, Any?> = mapOf(PRINCIPAL to principal, INTEREST to interest, FEE to fee, PENALTY to penalty, FORECLOSURE_CHARGE to foreclosureCharge, EXCESS to excess, UNALLOCATED to unallocated)
+    }
+
+    /** What the lender's own statement says besides principal, in paise. Anything not stated stays unallocated. */
+    data class Parts(val interest: Long = 0L, val fee: Long = 0L, val penalty: Long = 0L, val foreclosureCharge: Long = 0L, val excess: Long = 0L) {
+        val sum: Long get() = interest + fee + penalty + foreclosureCharge + excess
+        val valid: Boolean get() = interest >= 0 && fee >= 0 && penalty >= 0 && foreclosureCharge >= 0 && excess >= 0
+    }
+
+    /** The saved split of a record, or null when it was saved without one. */
+    fun splitOf(r: Map<String, Any?>): Split? {
+        if (r[PRINCIPAL] !is Number) return null
+        fun v(k: String) = (r[k] as? Number)?.toLong()?.coerceAtLeast(0L) ?: 0L
+        return Split(v(PRINCIPAL), v(INTEREST), v(FEE), v(PENALTY), v(FORECLOSURE_CHARGE), v(EXCESS), v(UNALLOCATED))
+    }
+
+    /** Compare the opened document with the transaction read, including document id and space.
+     * A debit can become a split EMI between opening an ordinary expense and pressing Save. */
+    fun requireFresh(opened: Map<String, Any?>, current: Map<String, Any?>) {
+        require(Ledger.id(opened).isNotBlank() && Ledger.live(current) && opened == current) {
+            "This transaction changed. Reopen it and review the new details."
+        }
+    }
+
+    private val metadata = setOf("title", "category", "categoryConfirmed", "notes", "proofPhoto",
+        "updatedAt", "updatedByUid", "updatedByName")
+
+    /** General actions must not remove half of a relationship, or bypass reversal history. */
+    fun protectedEntry(row: Map<String, Any?>): Boolean =
+        Ledger.hasRefundLink(row) || row["importedRenewal"] == true || row.str("mergedInto").isNotBlank() ||
+            isEvent(row) || splitOf(row) != null || isLinkedDebit(row) || row["loanLinkMergedUndo"] is Map<*, *> ||
+            row["emiLinkUndo"] is Map<*, *> || row["emiLinkedAt"] is Number
+
+    fun requireMutable(row: Map<String, Any?>, keys: Set<String> = emptySet()) {
+        require(!protectedEntry(row) || (keys.isNotEmpty() && keys.all { it in metadata || it == "subcategory" })) {
+            "Unlink the payment or refund first. Reverse a loan payment from the loan screen."
+        }
+    }
+
+    fun editPatch(opened: Map<String, Any?>, current: Map<String, Any?>, proposed: Map<String, Any?>,
+                  personal: Boolean): Map<String, Any?> {
+        requireFresh(opened, current)
+        require(!Ledger.hasRefundLink(current) && current["importedRenewal"] != true &&
+            current.str("mergedInto").isBlank() && allocationEditAllowed(current, proposed, personal)) {
+            "Review linked transactions and loan allocations before editing."
+        }
+        val changed = proposed.filter { (key, value) -> current[key] != value }
+        return if (protectedEntry(current)) {
+            require(personal == Ledger.isPersonal(current)) { "A loan payment must stay in its original space." }
+            changed.filterKeys { it in metadata }
+        } else changed
+    }
+
+    /** A retry must never rewrite a payment that has since been linked, refunded or reversed. */
+    fun sameOperation(current: Map<String, Any?>, incoming: Map<String, Any?>): Boolean =
+        incoming.str("operationId").isNotBlank() && Ledger.live(current) &&
+            (PART_FIELDS + listOf("operationId", "loanId", "loanEvent", "prepayMode", "memberUid",
+                "dateMillis", "accountId", "amountInr")).all { current[it] == incoming[it] }
+
+    /** Generic edits must not change a saved lender allocation. Correct it through the loan payment flow. */
+    fun amountEditAllowed(record: Map<String, Any?>, newAmountPaise: Long): Boolean =
+        Ledger.type(record) != "EMI" || splitOf(record) == null || newAmountPaise == Ledger.paiseOf(record)
+
+    /** A generic form may change labels/notes, but must not reclassify a lender-confirmed payment or
+     * move its accounting into another space. Absent keys are unchanged on a merge save. */
+    fun allocationEditAllowed(record: Map<String, Any?>, proposed: Map<String, Any?>, personal: Boolean): Boolean {
+        if (Ledger.type(record) != "EMI" || splitOf(record) == null) return true
+        if (personal != Ledger.isPersonal(record)) return false
+        if ("amountInr" in proposed && !amountEditAllowed(record, Ledger.paiseOf(proposed))) return false
+        if ("type" in proposed && Ledger.type(proposed) != "EMI") return false
+        val keys = PART_FIELDS + listOf("loanId", "loan", "loanEvent", "prepayMode", "installmentNo",
+            "dateMillis", "dueDateMillis", "dueKind", "dueKey", "isPaid", "notExpense",
+            "account", "accountId", "card", "cardId", "cardKind", "paymentMethod", "mergedInto",
+            "loanLinkUndo", "loanLinkMergedUndo", "reversed", "refundOf", "refundAmount", "refundAppliedPaise")
+        return keys.all { key ->
+            if (key !in proposed) true else {
+                val old = record[key]
+                val next = proposed[key]
+                when {
+                    old is Number && next is Number -> old.toDouble() == next.toDouble()
+                    else -> old == next
+                }
+            }
+        }
     }
 
     private fun Map<String, Any?>.num(k: String): Long? = (this[k] as? Number)?.toLong()
@@ -37,25 +136,40 @@ object LoanPayments {
     fun expenseOf(r: Map<String, Any?>): Long = Ledger.paiseOf(r) - principalOf(r)
 
     /**
-     * The split of a prepayment or closing payment. Principal is what clears the loan (never more than the principal left),
-     * [fee] is what the lender charged on top, and anything else paid is interest (accrued interest on a closing payment).
-     * Returns null when the numbers cannot be right (a negative part, a fee above the payment).
+     * The split of a prepayment or closing payment. [parts] is what the person says the lender charged besides principal. Principal is what is
+     * left of the amount, never more than the principal owed. Anything beyond that is NOT guessed to be interest: it stays [Split.unallocated]
+     * until the person classifies it (interest, penalty, foreclosure charge or a refundable excess).
+     * Returns null when the numbers cannot be right (a negative part, or parts that leave nothing for the loan).
      */
-    fun split(event: String, amountPaise: Long, outstandingPaise: Long, feePaise: Long): Split? {
-        if (amountPaise <= 0L || feePaise < 0L || feePaise >= amountPaise || outstandingPaise < 0L) return null
-        val afterFee = amountPaise - feePaise
-        val principal = minOf(afterFee, outstandingPaise)
-        // A part-prepayment that is entered as one number is all principal; only a closing payment can carry interest.
-        val interest = if (event == "FORECLOSE") afterFee - principal else 0L
-        val extra = if (event == "FORECLOSE") 0L else afterFee - principal
-        // Anything above the principal left on a part-prepayment is not principal: report it as interest rather than lose it.
-        return Split(principal, interest + extra, feePaise)
+    fun split(event: String, amountPaise: Long, outstandingPaise: Long, parts: Parts): Split? {
+        if (amountPaise <= 0L || !parts.valid || parts.sum >= amountPaise || outstandingPaise < 0L) return null
+        val rest = amountPaise - parts.sum
+        val principal = minOf(rest, outstandingPaise)
+        return Split(principal, parts.interest, parts.fee, parts.penalty, parts.foreclosureCharge, parts.excess, rest - principal)
     }
 
-    /** The split of one scheduled instalment paid in full: its principal part, the rest is interest. */
-    fun instalmentSplit(inst: Ledger.Installment, paidPaise: Long): Split {
+    /** As above with only a lender charge stated. */
+    fun split(event: String, amountPaise: Long, outstandingPaise: Long, feePaise: Long): Split? = split(event, amountPaise, outstandingPaise, Parts(fee = feePaise))
+
+    /**
+     * The split of one scheduled instalment. Paid in full (a rupee or 2% short still counts, as the calendar does): principal and interest as
+     * scheduled; anything paid above the EMI stays unallocated (it may be a charge, a penalty or an excess to be refunded: the person says).
+     * A part payment is entirely unallocated: how the lender splits it between principal and interest is not guessed.
+     */
+    fun instalmentSplit(inst: Ledger.Installment, paidPaise: Long): Split? {
+        val emi = Ledger.paise(inst.emi)
+        if (paidPaise <= 0L || emi <= 0L) return null
+        if (paidPaise + maxOf(100L, Math.round(emi * 0.02)) < emi) return Split(0L, 0L, 0L, unallocated = paidPaise)
         val principal = minOf(Ledger.paise(inst.principal), paidPaise).coerceAtLeast(0L)
-        return Split(principal, paidPaise - principal, 0L)
+        val extra = maxOf(0L, paidPaise - emi)
+        return Split(principal, paidPaise - principal - extra, 0L, unallocated = extra)
+    }
+
+    /** The fields to save on a payment of an instalment (empty when it is not split), so a paid EMI is not counted as consumption in full. */
+    fun instalmentFields(loan: Map<String, Any?>, expenses: List<Map<String, Any?>>, installmentNo: Int, paidPaise: Long, now: Long): Map<String, Any?> {
+        val inst = Ledger.loanStatus(loan, expenses, now).schedule.firstOrNull { it.no == installmentNo } ?: return emptyMap()
+        val sp = instalmentSplit(inst, paidPaise) ?: return emptyMap()
+        return sp.fields()
     }
 
     /**
@@ -91,7 +205,7 @@ object LoanPayments {
         data["loanEvent"] = event; data["prepayMode"] = mode
         if (operationId.isNotBlank()) data["operationId"] = operationId
         data["amountInr"] = Ledger.rupees(amountPaise)
-        data[PRINCIPAL] = split.principal; data[INTEREST] = split.interest; data[FEE] = split.fee
+        data.putAll(split.fields())
         data["category"] = "Loan"; data["dateMillis"] = dateMillis
         data["isPaid"] = true; data["isDeleted"] = false
         data["memberUid"] = uid; data["memberName"] = name
@@ -121,32 +235,122 @@ object LoanPayments {
     fun linkToBankDebit(event: Map<String, Any?>, debit: Map<String, Any?>, now: Long): EmiLink.Plan {
         val eid = Ledger.id(event); val did = Ledger.id(debit)
         if (eid.isBlank() || did.isBlank()) return EmiLink.Plan(emptyList(), "This entry is not saved yet.")
-        if (!isEvent(event)) return EmiLink.Plan(emptyList(), "Only a prepayment or closing payment can be linked this way.")
+        if (!isEvent(event) || !Ledger.isPosted(event) || event.str("mergedInto").isNotBlank() || isLinkedDebit(event))
+            return EmiLink.Plan(emptyList(), "Choose an active, unlinked prepayment or closing payment.")
+        if (Ledger.hasRefundLink(event) || Ledger.hasRefundLink(debit)) return EmiLink.Plan(emptyList(), "Unlink refunds before linking a bank debit.")
         if (eid == did) return EmiLink.Plan(emptyList(), "Choose the bank debit, not the payment itself.")
         if (Ledger.isPersonal(event) != Ledger.isPersonal(debit)) return EmiLink.Plan(emptyList(), "Choose a debit in the payment's space.")
-        if (!Ledger.live(debit) || debit.str("mergedInto").isNotBlank() || isEvent(debit)) return EmiLink.Plan(emptyList(), "That debit is already used.")
+        if (!Ledger.isPosted(debit) || debit.str("mergedInto").isNotBlank() || isEvent(debit) || Ledger.type(debit) == "EMI" || debit.str("dueKey").isNotBlank()) return EmiLink.Plan(emptyList(), "That debit is already used.")
         if (Ledger.type(debit) in setOf("INCOME", "TRANSFER", "CARD_PAYMENT", "SAVING", "ADJUSTMENT") || debit["isRefund"] == true) return EmiLink.Plan(emptyList(), "Only a payment out of an account can be linked.")
         if (Ledger.paiseOf(debit) != Ledger.paiseOf(event)) return EmiLink.Plan(emptyList(), "The amounts differ: the debit is ${Ledger.paiseOf(debit)} paise, the payment ${Ledger.paiseOf(event)}.")
         val fields = LinkedHashMap<String, Any?>()
-        for (k in listOf("type", "loanId", "loan", "loanEvent", "prepayMode", PRINCIPAL, INTEREST, FEE)) fields[k] = event[k]
+        for (k in listOf("type", "loanId", "loan", "loanEvent", "prepayMode") + PART_FIELDS) fields[k] = event[k]
         fields["isPaid"] = true; fields["notExpense"] = false; fields["updatedAt"] = now
         val undo = LinkedHashMap<String, Any?>(); for (k in fields.keys) undo[k] = debit[k]; undo["updatedAt"] = now
         val merged = mapOf<String, Any?>("mergedInto" to did, "notExpense" to true, "accountId" to "", "account" to "", "updatedAt" to now)
         val mergedUndo = mapOf<String, Any?>("mergedInto" to event["mergedInto"], "notExpense" to event["notExpense"], "accountId" to event["accountId"], "account" to event["account"], "updatedAt" to now)
-        return EmiLink.Plan(listOf(EmiLink.Change(debit, fields, undo), EmiLink.Change(event, merged, mergedUndo)))
+        // Kept on the records themselves, so the link can be removed later (not only by an Undo straight after).
+        fields["loanLinkUndo"] = undo.filterKeys { it != "updatedAt" }
+        undo["loanLinkUndo"] = null
+        val mergedWithUndo = LinkedHashMap(merged); mergedWithUndo["loanLinkMergedUndo"] = mergedUndo.filterKeys { it != "updatedAt" }
+        val mergedUndoAll = LinkedHashMap(mergedUndo); mergedUndoAll["loanLinkMergedUndo"] = null
+        return EmiLink.Plan(listOf(EmiLink.Change(debit, fields, undo), EmiLink.Change(event, mergedWithUndo, mergedUndoAll)))
     }
 
-    /** Totals for the loan screen: what left the account, what cleared the liability, what counted as expense. */
-    data class Summary(val cashOut: Long, val principal: Long, val interest: Long, val fees: Long) { val expense: Long get() = interest + fees }
+    /** Only an unlinked, saved loan event may be reversed. A matched real debit must first be unlinked.
+     * Use against the current stored record, not only the screen snapshot. An identical retry is a no-op. */
+    fun reversalChange(record: Map<String, Any?>, reverse: Boolean, now: Long): Map<String, Any?> {
+        val wasReversed = record["reversed"] == true
+        val voidedHere = wasReversed && record["status"] == "VOID" && "statusBeforeReversal" in record
+        require(Ledger.live(record) && Ledger.type(record) == "EMI" && isEvent(record) && (Ledger.isPaidDue(record) || voidedHere) &&
+            record.str("mergedInto").isBlank()) { "Choose a saved loan payment." }
+        if ((record["reversed"] == true) == reverse) return emptyMap()
+        if (reverse) {
+            require(!Ledger.hasRefundLink(record)) { "Unlink refunds before reversing this payment." }
+            require(!isLinkedDebit(record) && record["loanLinkMergedUndo"] !is Map<*, *>) { "Unlink the bank debit before reversing this payment." }
+        }
+        // Build 368 understands VOID but does not exclude reversed=true from the bank ledger.
+        val patch = mutableMapOf<String, Any?>("reversed" to reverse, "reversedAtMillis" to if (reverse) now else null, "updatedAt" to now)
+        if (reverse) {
+            patch["statusBeforeReversal"] = record["status"]
+            patch["status"] = "VOID"
+        } else if (voidedHere) {
+            patch["status"] = record["statusBeforeReversal"]
+            patch["statusBeforeReversal"] = null
+        }
+        return patch
+    }
+
+    /** True for a bank debit that carries a prepayment or closing payment through a link made here. */
+    fun isLinkedDebit(r: Map<String, Any?>): Boolean = r["loanLinkUndo"] is Map<*, *>
+
+    /** Bank debits that could be this payment: the same amount to the paisa, within a week of its date, in its space, not already used. Nearest date first. */
+    fun debitCandidates(event: Map<String, Any?>, txns: List<Map<String, Any?>>, limit: Int = 6): List<Map<String, Any?>> {
+        if (!isEvent(event) || !Ledger.isPosted(event) || event.str("mergedInto").isNotBlank() ||
+            isLinkedDebit(event) || Ledger.hasRefundLink(event)) return emptyList()
+        val at = event.num("dateMillis") ?: return emptyList()
+        return txns.filter { t ->
+            Ledger.id(t) != Ledger.id(event) && Ledger.live(t) && Ledger.isPersonal(t) == Ledger.isPersonal(event) && t.str("mergedInto").isBlank() && !isEvent(t) &&
+                t.str("dueKey").isBlank() && Ledger.type(t) !in setOf("EMI", "INCOME", "TRANSFER", "CARD_PAYMENT", "SAVING", "ADJUSTMENT") && t["isRefund"] != true && Ledger.isPosted(t) && !Ledger.hasRefundLink(t) &&
+                Ledger.paiseOf(t) == Ledger.paiseOf(event) && Math.abs((t.num("dateMillis") ?: Long.MIN_VALUE / 2) - at) <= 7 * Ledger.DAY
+        }.sortedBy { Math.abs((it.num("dateMillis") ?: 0L) - at) }.take(limit)
+    }
+
+    /** More than one debit fits: the person must choose which one it is. A link is never made automatically, and never on a guess between several. */
+    fun ambiguous(candidates: List<Map<String, Any?>>): Boolean = candidates.size > 1
+
+    /** Removes a link made by [linkToBankDebit]: the debit goes back to how it was and the entry merged into it counts again. */
+    fun unlinkBankDebit(debit: Map<String, Any?>, txns: List<Map<String, Any?>>, now: Long): EmiLink.Plan {
+        if (Ledger.hasRefundLink(debit)) return EmiLink.Plan(emptyList(), "Unlink refunds before unlinking this bank debit.")
+        val back = debit["loanLinkUndo"] as? Map<*, *> ?: return EmiLink.Plan(emptyList(), "This is not a linked payment.")
+        val did = Ledger.id(debit)
+        val changes = ArrayList<EmiLink.Change>()
+        val restore = LinkedHashMap<String, Any?>(); back.forEach { (k, v) -> restore[k.toString()] = v }
+        restore["loanLinkUndo"] = null; restore["updatedAt"] = now
+        changes += EmiLink.Change(debit, restore, emptyMap())
+        txns.filter { Ledger.isPersonal(it) == Ledger.isPersonal(debit) && it.str("mergedInto") == did && it["loanLinkMergedUndo"] is Map<*, *> }.forEach { m ->
+            val r = LinkedHashMap<String, Any?>(); (m["loanLinkMergedUndo"] as Map<*, *>).forEach { (k, v) -> r[k.toString()] = v }
+            r["loanLinkMergedUndo"] = null; r["updatedAt"] = now
+            changes += EmiLink.Change(m, r, emptyMap())
+        }
+        if (changes.size != 2) return EmiLink.Plan(emptyList(), "Reopen after the original payment has synced.")
+        return EmiLink.Plan(changes)
+    }
+
+    /** Totals for the loan screen: what left the accounts, what cleared the liability, what counted as spending, what is due back, what is unclassified. */
+    data class Summary(
+        val cashOut: Long, val principal: Long, val interest: Long, val fees: Long,
+        val penalties: Long = 0L, val foreclosureCharges: Long = 0L, val excess: Long = 0L, val unallocated: Long = 0L,
+        val netExpense: Long = interest + fees + penalties + foreclosureCharges + unallocated
+    ) { val expense: Long get() = netExpense }
 
     fun summary(loanId: String, records: List<Map<String, Any?>>, personal: Boolean): Summary {
-        var cash = 0L; var p = 0L; var i = 0L; var f = 0L
+        var cash = 0L; var p = 0L; var i = 0L; var f = 0L; var pen = 0L; var fc = 0L; var x = 0L; var u = 0L; var net = 0L
         for (r in records) {
             if (!Ledger.isPosted(r) || Ledger.type(r) != "EMI" || r.str("mergedInto").isNotBlank() || r.str("loanId") != loanId || Ledger.isPersonal(r) != personal || r["reversed"] == true) continue
-            val a = Ledger.paiseOf(r); cash += a
-            val pr = principalOf(r)
-            if (r.num(PRINCIPAL) != null) { p += pr; i += r.num(INTEREST) ?: 0L; f += r.num(FEE) ?: 0L } else { /* saved before the split: shown as cash only */ }
+            cash += Ledger.paiseOf(r)
+            if (Ledger.isSpend(r)) net += Ledger.paise(Ledger.spendAmount(r))
+            val sp = splitOf(r) ?: continue // saved before the split: shown as cash only
+            p += principalOf(r); i += sp.interest; f += sp.fee; pen += sp.penalty; fc += sp.foreclosureCharge; x += Ledger.loanExcessRemainingPaise(r); u += sp.unallocated
         }
-        return Summary(cash, p, i, f)
+        return Summary(cash, p, i, f, pen, fc, x, u, net)
+    }
+
+    /** Refundable excess still due back from lenders, in paise (declared excess on posted, live, unreversed payments, less what has been refunded to it). */
+    fun excessDue(records: List<Map<String, Any?>>): Long = Ledger.loanExcessDuePaise(records)
+
+    /**
+     * The fields to write when the amount of a split payment is edited, so the parts always add up to the cash that moved: the principal is kept
+     * (never above the new amount), then each other part in turn while it fits, and whatever is left becomes unallocated for the person to
+     * classify again. Nothing is guessed to be interest. Empty when the record has no split.
+     */
+    fun afterAmountEdit(record: Map<String, Any?>, newAmountPaise: Long): Map<String, Any?> {
+        val old = splitOf(record) ?: return emptyMap()
+        if (newAmountPaise <= 0L) return emptyMap()
+        var left = newAmountPaise
+        fun take(v: Long): Long { val t = minOf(v, left); left -= t; return t }
+        val p = take(old.principal); val i = take(old.interest); val f = take(old.fee); val pen = take(old.penalty); val fc = take(old.foreclosureCharge); val x = take(old.excess)
+        val u = take(old.unallocated) + left
+        return Split(p, i, f, pen, fc, x, u).fields()
     }
 }

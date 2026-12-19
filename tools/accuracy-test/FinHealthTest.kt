@@ -20,6 +20,18 @@ fun finHealthChecks(check: (String, Boolean) -> Unit) {
     check("health: usual month 40,000 spend, 1,00,000 income", r.usualSpend == 40000.0 && r.usualIncome == 100000.0)
     check("health: a spend not tagged to the account leaves its balance alone", r.liquid == 120000.0)
     check("health: net worth = bank + goals", r.netWorth == 150000.0)
+    val excessPay = tx("EMI", 100000.0, at(2026, 11, 5), mapOf("loanId" to "L9", "loanEvent" to "PREPAY", "principalPaise" to 9_500_000L, "excessPaise" to 400_000L, "isPaid" to true))
+    val rx = FinHealth.compute(mapOf("expenses" to withSpotify + excessPay, "items" to items), now, 50000.0)
+    check("health: a refundable excess paid to a lender is an asset (+4,000), not spending", rx.assets - r.assets == 4000.0 && rx.usualSpend == r.usualSpend)
+    val payment = excessPay + ("accountId" to "a1")
+    val credit = tx("INCOME", 2000.0, now, mapOf("accountId" to "a1"))
+    val linked = com.familyhub.app.money.Ledger.refundChange(payment, credit, false)!!
+    val unlink = com.familyhub.app.money.Ledger.refundChange(payment + linked.purchase, credit + linked.credit, true)!!
+    fun healthFor(p: Map<String, Any?>, c: Map<String, Any?>) =
+        FinHealth.compute(mapOf("expenses" to listOf(p, c), "items" to items), now)
+    val before = healthFor(payment + linked.purchase, credit + linked.credit)
+    val after = healthFor(payment + unlink.purchase, credit + unlink.credit)
+    check("health: unlink preserves cash and net worth while restoring excess", after.liquid == 22000.0 && before.netWorth == after.netWorth && after.pendingCredits == 2000.0 && after.assets == before.assets + 2000.0)
     check("health: emergency target 6 months = 2,40,000", r.emergencyTarget == 240000.0)
     check("health: about 3 months covered", r.emergencyMonths in 2.99..3.0)
     check("health: savings rate 60% gives full 30", r.parts.first { it.name == "Savings rate" }.points == 30)

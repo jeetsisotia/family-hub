@@ -413,6 +413,18 @@ async function run() {
     await until(() => !el("txDialog").open, "Unlink did not finish");
     check(purchase().refundAmount === 0 && !familyCredit().refundOf && familyCredit().isRefund &&
       !privateCredit().refundOf && privateCredit().amountInr === 120, "Unlink changed the wrong credit or did not restore the purchase");
+    const movingRow = personal => el("txList").querySelector(`[data-id="movable"][data-priv="${personal}"]`);
+    const moved = personal => fixture().expense("alice", "movable", personal);
+    for (const personal of [false, true]) {
+      await until(() => movingRow(!personal), "The move source did not sync");
+      movingRow(!personal).click();
+      el("txPrivate").checked = personal;
+      change(el("txPrivate"), "change");
+      el("txSave").click();
+      await until(() => movingRow(personal) && !movingRow(!personal), "Move did not keep exactly one visible entry");
+      check(moved(personal)?.amountInr === 55 && !moved(personal).isDeleted, "Move lost the original amount or id");
+      check(personal ? moved(false)?.isDeleted === true : !moved(true), "Move left an active copy in the original space");
+    }
     pass("Refunds commit together, survive interrupted acknowledgment, unlink safely and preserve Personal isolation");
 
     await until(() => frame.contentWindow.navigator.serviceWorker.controller, "The actual service worker did not control the app");

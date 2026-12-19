@@ -175,6 +175,12 @@ fun DataToolsScreen(env: AppEnv) {
     }
 
     fun runReset(records: Map<String, List<Rec>>) {
+        // Do not purge other sections before discovering an accounting dependency.
+        if (records["expenses"].orEmpty().any { com.familyhub.app.money.LoanPayments.protectedEntry(it) }) {
+            message = "Reset stopped before deleting anything. Linked payments and loan history need reconciliation."
+            busy = false
+            return
+        }
         busy = true
         scope.launch {
             try {

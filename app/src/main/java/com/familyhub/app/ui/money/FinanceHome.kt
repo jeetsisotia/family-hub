@@ -1043,14 +1043,18 @@ fun TransactionForm(
     val newId = remember { UUID.randomUUID().toString().replace("-", "").take(20) }
     val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
 
+    val splitPayment = existing?.let { oldType == "EMI" && com.familyhub.app.money.LoanPayments.splitOf(it) != null } == true
+
     fun save() {
         val amt = amount.replace(",", "").trim().toDoubleOrNull()
         if (amt == null || amt <= 0.0) { error = "Enter an amount above zero."; return }
+        if (existing != null && !com.familyhub.app.money.LoanPayments.amountEditAllowed(existing, Ledger.paise(amt))) { error = "Reverse and re-record the loan payment to change its amount or allocation."; return }
         val cat = category.ifBlank { "Other" }
         val data = HashMap<String, Any?>()
         if (existing != null) data.putAll(existing.filterKeys { it != "id" && it != PRIVATE_FLAG })
         data["type"] = if (simple) (if (kind == FinanceMonth.Kind.INCOME) "INCOME" else "EXPENSE") else oldType
         data["amountInr"] = amt
+        // Keep the lender-confirmed split unchanged when editing non-financial details.
         run {
             val rd = fxRateDate.trim().takeIf { it.isNotEmpty() }?.let { runCatching { fxDateFmt.parse(it)?.time }.getOrNull() ?: run { error = "Write the rate date as yyyy-mm-dd."; return } }
             val fx = com.familyhub.app.money.ForeignMoney.fields(if (fxOpen) fxCurrency else "", if (fxOpen) fxAmount else "", if (fxOpen) fxRate else "", rd, fxSource, if (fxOpen) fxFee else "")
@@ -1095,11 +1099,11 @@ fun TransactionForm(
         val savedRec = HashMap<String, Any?>(target).apply { putAll(data) }
         val offer = catChanged && com.familyhub.app.money.MerchantRecategorize.eligible(savedRec) &&
             com.familyhub.app.money.MerchantRecategorize.rows(savedRec, env.data["expenses"].orEmpty(), cat).any { !it.alreadyCorrect }
-        // Firestore keeps the change on the phone at once and sends it when online, so the sheet closes now.
+        // New entries queue offline. Existing records require a server transaction to reject stale edits.
         if (offer) merchantReview = savedRec to cat else onDismiss()
         env.scope.launch {
             try {
-                env.repo.saveScoped(env.familyId, env.uid, "expenses", target, data, personal, announce = existing == null)
+                env.repo.saveScoped(env.familyId, env.uid, "expenses", existing, data, personal, announce = existing == null, newId = newId)
             } catch (e: Exception) {
                 android.widget.Toast.makeText(appContext, "Could not save the transaction: ${e.message?.take(80)}", android.widget.Toast.LENGTH_LONG).show()
             }
@@ -1138,11 +1142,12 @@ fun TransactionForm(
             }
             GlassInputField(
                 value = amount, onValueChange = { s -> amount = s.asciiDigits().filter { it.isDigit() || it == '.' || it == ',' } },
-                label = { Text("Amount (₹)") }, singleLine = true,
+                label = { Text("Amount (₹)") }, singleLine = true, readOnly = splitPayment,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 textStyle = MaterialTheme.typography.headlineSmall,
                 shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
             )
+            if (splitPayment) Text("To correct the amount or allocation, reverse and record the loan payment again.", style = MaterialTheme.typography.bodySmall)
             if (existing?.get("rupeeAmountMissing") == true) {
                 Text("The rupee amount was not in the bank message. Enter what your statement shows in the box above, then save.", style = MaterialTheme.typography.bodySmall)
             }

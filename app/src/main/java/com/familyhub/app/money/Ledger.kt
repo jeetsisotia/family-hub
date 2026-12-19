@@ -70,6 +70,17 @@ object Ledger {
         return p.coerceIn(0L, paiseOf(r))
     }
 
+    /** A refundable excess the person declared on a loan payment, in paise: money paid above what was owed, due back from the lender. It is neither spending nor a lower loan balance. */
+    fun loanExcessPaise(r: Map<String, Any?>): Long {
+        if (type(r) != "EMI") return 0L
+        val x = (r["excessPaise"] as? Number)?.toLong() ?: return 0L
+        return x.coerceIn(0L, paiseOf(r) - loanPrincipalPaise(r))
+    }
+
+    /** Refundable excess still due back from lenders, in paise: declared on posted, live, unreversed loan payments, less any refund received against them. */
+    fun loanExcessDuePaise(records: List<Map<String, Any?>>): Long =
+        records.filter { isPosted(it) && it.s("mergedInto").isBlank() && !it.b("reversed") }.sumOf(::loanExcessRemainingPaise)
+
     /** How far a recorded prepayment or closing payment lowers the loan balance: its principal, or the whole amount for records saved before the split. */
     fun loanLiabilityPaise(r: Map<String, Any?>): Long = if ((r["principalPaise"] as? Number) != null) loanPrincipalPaise(r) else paiseOf(r)
     /** Adds rupee amounts in whole paise (see [paise]); a missing or non-finite amount counts as zero. */
@@ -84,7 +95,10 @@ object Ledger {
     fun isPaidDue(r: Map<String, Any?>): Boolean =
         r["isPaid"] != false && r.s("status").trim().uppercase(java.util.Locale.ROOT) !in unpostedStatuses
 
-    fun isPosted(r: Map<String, Any?>): Boolean = live(r) && isPaidDue(r)
+    /** Reversing a recorded loan payment corrects the bookkeeping, not the real bank statement. */
+    fun isReversedLoanPayment(r: Map<String, Any?>): Boolean = type(r) == "EMI" && r.b("reversed")
+
+    fun isPosted(r: Map<String, Any?>): Boolean = live(r) && isPaidDue(r) && !isReversedLoanPayment(r)
 
     enum class PostingStatus(val title: String) { POSTED("Posted"), PENDING("Pending"), FAILED("Failed") }
 
@@ -117,8 +131,21 @@ object Ledger {
      */
     fun isRefund(r: Map<String, Any?>): Boolean = isPosted(r) && r.b("isRefund") && type(r) == "INCOME" && r.s("refundOf").isBlank()
 
+    /** Existing linked credits use excess-first allocation: returned excess is not a second spending reduction.
+     * This uses the existing aggregate refund field so older Android/web clients retain compatible records.
+     * A lender principal correction is a separate operation, not an ordinary purchase refund.
+     */
+    fun loanExcessRemainingPaise(r: Map<String, Any?>): Long =
+        max(0L, loanExcessPaise(r) - max(0L, paise(r.n("refundAmount") ?: 0.0)))
+
+    /** Remaining linkable credit: the non-principal cash, including money due back from the lender. */
+    fun refundableRemainingPaise(r: Map<String, Any?>): Long =
+        max(0L, paiseOf(r) - loanPrincipalPaise(r) - max(0L, paise(r.n("refundAmount") ?: 0.0)))
+
     /** What a purchase counts for after merged refunds. */
-    fun spendAmount(r: Map<String, Any?>): Double = rupees(max(0L, paise(amount(r)) - paise(r.n("refundAmount") ?: 0.0) - loanPrincipalPaise(r)))
+    fun spendAmount(r: Map<String, Any?>): Double =
+        rupees(max(0L, paiseOf(r) - loanPrincipalPaise(r) -
+            max(loanExcessPaise(r), max(0L, paise(r.n("refundAmount") ?: 0.0)))))
 
     fun transactionDisplayAmount(r: Map<String, Any?>): Double =
         if (isSpend(r)) spendAmount(r) else amount(r)
@@ -131,7 +158,7 @@ object Ledger {
         require(purchaseId.isNotBlank() && id(credit).isNotBlank() && purchaseId != id(credit) &&
             sameScope(purchase, credit)) { "Choose two different entries in the same space." }
         val expense = type(purchase) in setOf("EXPENSE", "BILL", "EMI") && !purchase.b("notExpense")
-        require(live(purchase) && live(credit) && expense && (unlink || isPosted(purchase)) && type(credit) == "INCOME") {
+        require(live(purchase) && live(credit) && expense && (unlink || (isPosted(purchase) && !purchase.b("reversed") && purchase.s("mergedInto").isBlank())) && type(credit) == "INCOME") {
             "Choose an active expense and refund credit."
         }
         if (!unlink) require(isPosted(credit)) {
@@ -151,15 +178,19 @@ object Ledger {
             }
             (applied - creditAmount).coerceAtLeast(0)
         } else {
-            require(creditAmount <= gross - applied) { "The credit exceeds the remaining refundable amount." }
+            require(creditAmount <= refundableRemainingPaise(purchase)) { "The credit exceeds the remaining refundable amount (principal corrections are separate)." }
             applied + creditAmount
         }
+        // Keep the bank posting, but hold the entire credit for reconciliation. Once
+        // detached, no part can safely be attributed to either excess or charges.
+        val unresolved = unlink && loanExcessPaise(purchase) > 0
         return RefundChange(
             mapOf("refundAmount" to rupees(next)),
             mapOf(
                 "refundOf" to if (unlink) "" else purchaseId,
                 "refundAppliedPaise" to if (unlink) null else creditAmount,
-                "isRefund" to true,
+                "isRefund" to !unresolved,
+                "pendingLoanCredit" to unresolved,
                 "notExpense" to true
             )
         )
@@ -169,8 +200,13 @@ object Ledger {
         id(purchase).isNotBlank() && credit.s("refundOf") == id(purchase) && sameScope(purchase, credit) &&
             credit.l("refundAppliedPaise") == null && paise(purchase.n("refundAmount") ?: 0.0) == 0L
 
+    fun pendingLoanCreditPaise(row: Map<String, Any?>): Long =
+        if (row.b("pendingLoanCredit") && type(row) == "INCOME" && isPosted(row) &&
+            row.s("refundOf").isBlank() && !row.b("reversed") && row.s("mergedInto").isBlank())
+            paiseOf(row).coerceAtLeast(0L) else 0L
+
     fun hasRefundLink(row: Map<String, Any?>): Boolean =
-        row.s("refundOf").isNotBlank() || (row.n("refundAmount") ?: 0.0) > 0
+        row.b("pendingLoanCredit") || row.s("refundOf").isNotBlank() || (row.n("refundAmount") ?: 0.0) > 0
 
     private val renewalNoise = setOf("upi", "pos", "ecom", "payment", "autopay", "debit", "purchase", "refund", "from", "for")
     private val renewalSeparator = Regex("[^\\p{L}\\p{M}\\p{N}]+")
@@ -1052,6 +1088,7 @@ object Ledger {
         val materialised = HashSet<Pair<Boolean, String>>()
         for (t in expenses) {
             val ty = type(t)
+            if (isReversedLoanPayment(t)) continue // history stays on the loan; do not materialise a reversed due
             val dueKey = t.s("dueKey")
             // A part payment of an EMI does not settle it: the instalment stays in the calendar with the rest still to pay.
             if (ty == "EMI" && live(t) && t.s("mergedInto").isBlank() && isPaidDue(t) && isPartPaidInstalment(t, items, expenses, now)) continue
