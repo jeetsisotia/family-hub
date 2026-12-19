@@ -235,8 +235,7 @@ object LoanPayments {
     }
 
     /** Refundable excess still due back from lenders, in paise (declared excess on posted, live, unreversed payments, less what has been refunded to it). */
-    fun excessDue(records: List<Map<String, Any?>>): Long =
-        records.filter { Ledger.isPosted(it) && it.str("mergedInto").isBlank() && it["reversed"] != true }.sumOf { r -> maxOf(0L, Ledger.loanExcessPaise(r) - Ledger.paise((r["refundAmount"] as? Number)?.toDouble() ?: 0.0)) }
+    fun excessDue(records: List<Map<String, Any?>>): Long = Ledger.loanExcessDuePaise(records)
 
     /**
      * The fields to write when the amount of a split payment is edited, so the parts always add up to the cash that moved: the principal is kept

@@ -77,6 +77,10 @@ object Ledger {
         return x.coerceIn(0L, paiseOf(r) - loanPrincipalPaise(r))
     }
 
+    /** Refundable excess still due back from lenders, in paise: declared on posted, live, unreversed loan payments, less any refund received against them. */
+    fun loanExcessDuePaise(records: List<Map<String, Any?>>): Long =
+        records.filter { isPosted(it) && it.s("mergedInto").isBlank() && !it.b("reversed") }.sumOf { r -> max(0L, loanExcessPaise(r) - paise(r.n("refundAmount") ?: 0.0)) }
+
     /** How far a recorded prepayment or closing payment lowers the loan balance: its principal, or the whole amount for records saved before the split. */
     fun loanLiabilityPaise(r: Map<String, Any?>): Long = if ((r["principalPaise"] as? Number) != null) loanPrincipalPaise(r) else paiseOf(r)
     /** Adds rupee amounts in whole paise (see [paise]); a missing or non-finite amount counts as zero. */
