@@ -263,3 +263,9 @@ Settings uses a persistent search field and one set of matching sections for con
 Alert diagnostics refresh when returning from Android settings. The diagnostic links open sound, alarms, app info or channel settings as applicable. A blocked test notification must explain the failure. A successful submission does not prove audible delivery. Check a blocked category, denial, silent mode, Do Not Disturb and an unavailable settings activity on a device. Keep N-CH-3 open for default sound policy. No existing channel is forcibly changed.
 
 Local source evidence: 93 direct routes, 203 matrix routes, 12 planner self-tests and six debug guards. Standalone SettingsSearchTest and notification policy checks pass. Channel audit reports N-CH-3. No rendered, build, CI or device evidence on this branch. All twelve requested Settings sections, quiet hours, lock-screen privacy, category controls and remaining Profile flows still require acceptance.
+
+## My Profile save and sharing
+
+The editor waits for the current account, keeps drafts in memory and acknowledges a save only after the private fields and all active family cards commit together. Saving needs connectivity. Missing sharing preferences default off, so saving can remove previously shared details from active cards. Explicit preferences remain in effect. No changes are sent on open. Stopping the screen hides unlocked IDs.
+
+Local ProfileSaveTest covers 15 field, recipient and stale data checks. QaEmergencyCardTest passed. Before acceptance, verify account switch, two active families and a pending membership, revocation, denial, offline retry, edit during save, large text, TalkBack and back navigation on Android. A changed profile or family list requires reopening. Drafts do not survive process death.
