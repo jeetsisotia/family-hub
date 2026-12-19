@@ -96,3 +96,13 @@ Each phone dose marker now carries `markedBy.<slot>` (the event that wrote it) s
 Without them Android data stays correct; the web shows wrong numbers or an extra dose. Full web parity stays in v3.1.
 
 Not yet verified: unit conversion (the engine never converts units; a unit change starts a new count; QA M-3 expects L to mL conversion, an open question for QA/owner), 1,000 take/undo drift, two-phone merge on a device.
+
+
+## Corrections from QA roadmap review, pass 1 (applied)
+
+1. **RQ-24-01** now says the source already has a browser with private tabs and an agent panel (Pause, Resume, Take over); the open work is resumable sessions and the safety controls.
+2. **2.1 feature flags and typed events:** neither exists today (F21-08, F21-09 are partly implemented). 2.4 depends on both, so they are scheduled before any 2.4 agent action rather than listed as current 2.1 scope.
+3. **Browser in 2.4 and 2.8:** the browser appears in both; its safety controls (approval, takeover, private-tab clearing, revocation) are a precondition of 2.4 agent actions and are tested again in 2.8 (see the v2.6 to v2.8 privacy table in SHARED_ACCEPTANCE_REQUIREMENTS.md).
+4. **2.5 navigation:** the app already has four bar tabs and ten destinations. "Four proposed tabs" means the proposed regrouping of those destinations, evaluated after previews (five versus four tabs stays open). Explore is discovery, Dashboard is summary, List is find, Details is understand, Edit is change, Advanced is occasional, Settings is behaviour.
+5. **2.9 device matrix:** RQ-26-03 replaces the OnePlus-only assumption with a cross-manufacturer matrix; OnePlus owner evidence is kept as one row, not the standard.
+6. **RQ-22-04 (FX-3)** is `developed` until the FX-3b fix is compiled and verified.

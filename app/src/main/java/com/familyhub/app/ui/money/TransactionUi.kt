@@ -447,22 +447,20 @@ fun TransactionSheet(
             if (notes.isNotBlank()) Text(notes, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp),
                 maxLines = 3, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
             val sourceKey = rec.str("sourceKey")
-            if (onPostingStatus != null && Ledger.canChangePostingStatus(rec)) {
-                var expanded by remember(rec["id"]) { mutableStateOf(false) }
-                TextButton(onClick = { expanded = !expanded }) { Text("Change posting status") }
-                if (expanded) {
-                    Ledger.PostingStatus.entries.forEach { status ->
-                        TextButton(onClick = { onPostingStatus(status) }) { Text(status.title) }
-                    }
-                }
+            // Quick actions first; everything occasional sits under "More actions", and Delete is kept apart at the bottom.
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                if (!renewal && !Ledger.hasRefundLink(rec)) AssistChip(onClick = { onEdit() }, label = { Text("Edit") }, leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) })
+                if (type != "TRANSFER" && type != "CARD_PAYMENT") AssistChip(onClick = { showCategories = true }, label = { Text(if (needsCat) "Choose category" else "Category") }, leadingIcon = { Icon(Icons.Outlined.Category, contentDescription = null) })
+                if (onPrivateNotes != null) AssistChip(onClick = onPrivateNotes, label = { Text("Notes") }, leadingIcon = { Icon(Icons.Outlined.Description, contentDescription = null) })
             }
-            if (onPrivateNotes != null) {
-                TextButton(onClick = onPrivateNotes) { Text("Private notes and tags") }
-            }
+            if (renewal || Ledger.hasRefundLink(rec)) { if (!renewal) Text("Unlink refunds before editing or deleting this entry.", style = MaterialTheme.typography.bodySmall) }
+            var showDetails by remember(rec["id"]) { mutableStateOf(false) }
+            if (statementSource != null || (sourceKey.startsWith("sms-") && originalOwnerUid.isNotBlank())) {
+                TextButton(onClick = { showDetails = !showDetails }) { Text(if (showDetails) "Hide original entry" else "Original entry") }
+                if (showDetails) {
             if (statementSource != null) {
-                var expanded by remember(rec["id"]) { mutableStateOf(false) }
-                TextButton(onClick = { expanded = !expanded }) { Text("Original statement entry") }
-                if (expanded) {
+                if (true) {
                     Text(statementSource, style = MaterialTheme.typography.bodySmall)
                     if (statementCorrectionLabel != null && onStatementCorrection != null) {
                         TextButton(onClick = onStatementCorrection) { Text(statementCorrectionLabel) }
@@ -472,13 +470,19 @@ fun TransactionSheet(
             if (sourceKey.startsWith("sms-") && originalOwnerUid.isNotBlank()) {
                 OriginalSmsNote(originalOwnerUid, originalFamilyId, rec[PRIVATE_FLAG] == true, sourceKey)
             }
-            Spacer(modifier = Modifier.height(8.dp))
-
-            if (!renewal && !Ledger.hasRefundLink(rec)) {
-                SheetAction(Icons.Outlined.Edit, "Edit details") { onEdit() }
-            } else if (!renewal) Text("Unlink refunds before editing or deleting this entry.")
-            if (type != "TRANSFER" && type != "CARD_PAYMENT") {
-                SheetAction(Icons.Outlined.Category, "Change category", note = if (needsCat) "Needs a category" else cat) { showCategories = true }
+                }
+            }
+            var showMore by remember(rec["id"]) { mutableStateOf(false) }
+            TextButton(onClick = { showMore = !showMore }) { Text(if (showMore) "Fewer actions" else "More actions") }
+            if (showMore) {
+            if (onPostingStatus != null && Ledger.canChangePostingStatus(rec)) {
+                var expanded by remember(rec["id"]) { mutableStateOf(false) }
+                TextButton(onClick = { expanded = !expanded }) { Text("Change posting status") }
+                if (expanded) {
+                    Ledger.PostingStatus.entries.forEach { status ->
+                        TextButton(onClick = { onPostingStatus(status) }) { Text(status.title) }
+                    }
+                }
             }
             if (Ledger.canPickPaymentSource(rec)) {
                 var showPaid by remember { mutableStateOf(false) }
@@ -575,7 +579,9 @@ fun TransactionSheet(
             if (onAskAi != null) {
                 SheetAction(Icons.Outlined.AutoAwesome, "Ask AI about this") { onAskAi() }
             }
+            }
             if (!renewal && !Ledger.hasRefundLink(rec)) {
+                HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
                 SheetAction(Icons.Outlined.Delete, "Delete", tint = MaterialTheme.colorScheme.error) { confirmDelete = true }
             }
         }

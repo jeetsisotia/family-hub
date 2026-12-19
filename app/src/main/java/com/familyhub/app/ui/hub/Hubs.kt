@@ -58,7 +58,7 @@ object Hubs {
             HubItem("reminders", "Reminders", Icons.Outlined.Alarm),
             HubItem("food", "Food diary", Icons.Outlined.Restaurant),
             HubItem("vitals", "Vitals", Icons.Outlined.MonitorHeart),
-            HubItem("gym", "Gym & workout plans", Icons.Outlined.FitnessCenter),
+            HubItem("gym", "Gym", Icons.Outlined.FitnessCenter),
             HubItem("workouts", "Workouts", Icons.Outlined.DirectionsRun),
             HubItem("habits", "Habits", Icons.Outlined.SelfImprovement),
             HubItem("health", "Doctors & records", Icons.Outlined.MedicalServices),
@@ -81,16 +81,17 @@ object Hubs {
             HubItem("transfer", "Transfer", Icons.Outlined.SwapHoriz),
             HubItem("settle", "Settle up", Icons.Outlined.Groups),
             HubItem("insights", "Insights", Icons.Outlined.PieChart),
-            HubItem("money_intel", "Compare months", Icons.Outlined.Lightbulb),
+            HubItem("money_intel", "Money insights", Icons.Outlined.Lightbulb),
             HubItem("forecast", "Month-end forecast", Icons.Outlined.ShowChart),
             HubItem("fin_health", "Financial health", Icons.Outlined.MonitorHeart),
             HubItem("budget_planner", "Budgets", Icons.Outlined.AccountBalanceWallet),
-            HubItem("reports", "Reports (PDF, CSV)", Icons.Outlined.Description),
+            HubItem("reports", "Reports", Icons.Outlined.Description),
+            HubItem("fx_report", "Foreign currency", Icons.Outlined.SwapHoriz),
             HubItem("subscriptions", "Subscriptions", Icons.Outlined.Subscriptions),
             HubItem("recurring", "Recurring payments", Icons.Outlined.EventRepeat),
             HubItem("goals", "Savings goals", Icons.Outlined.Savings),
             HubItem("challenges", "Savings challenges", Icons.Outlined.EmojiEvents),
-            HubItem("policies", "Insurance", Icons.Outlined.Shield),
+            HubItem("policies", "Insurance policies", Icons.Outlined.Shield),
             HubItem("categories", "Categories", Icons.Outlined.Category),
             HubItem("import", "Import bank alerts", Icons.Outlined.MarkEmailRead),
             HubItem("accuracy", "Accuracy check", Icons.Outlined.FactCheck)
@@ -100,7 +101,7 @@ object Hubs {
     val home = Hub(
         "home_hub", "Home & Living", "Household, shopping, meals and upkeep", Icons.Outlined.HomeWork,
         listOf(
-            HubItem("shopping", "Shopping", Icons.Outlined.ShoppingCart),
+            HubItem("shopping", "Shopping list", Icons.Outlined.ShoppingCart),
             HubItem("household", "Household", Icons.Outlined.HomeWork),
             HubItem("meals", "Meal planner", Icons.Outlined.Restaurant),
             HubItem("chores", "Chores", Icons.Outlined.CleaningServices),
@@ -124,7 +125,7 @@ object Hubs {
             HubItem("notes", "Family notes", Icons.Outlined.StickyNote2),
             HubItem("command_centre", "Command centre", Icons.Outlined.SpaceDashboard),
             HubItem("family_inbox", "Family inbox", Icons.Outlined.Inbox),
-            HubItem("decisions", "Decision board", Icons.Outlined.HowToVote)
+            HubItem("decisions", "Decisions", Icons.Outlined.HowToVote)
         )
     )
 
@@ -160,15 +161,15 @@ object Hubs {
     val reminders = Hub(
         "reminders_hub", "Reminders", "Renewals, services, bills and dates", Icons.Outlined.Alarm,
         listOf(
-            HubItem("import", "Find in SMS & Gmail", Icons.Outlined.MarkEmailRead),
-            HubItem("reminders", "My reminders", Icons.Outlined.Alarm),
+            HubItem("import", "Import bank alerts", Icons.Outlined.MarkEmailRead),
+            HubItem("reminders", "Reminders", Icons.Outlined.Alarm),
             HubItem("alerts", "Due soon", Icons.Outlined.NotificationsActive),
-            HubItem("vehicles", "Vehicle service", Icons.Outlined.DirectionsCar),
-            HubItem("maintenance", "Home service", Icons.Outlined.Build),
-            HubItem("documents", "Document renewals", Icons.Outlined.FolderShared),
+            HubItem("vehicles", "Vehicles", Icons.Outlined.DirectionsCar),
+            HubItem("maintenance", "Maintenance", Icons.Outlined.Build),
+            HubItem("documents", "Documents", Icons.Outlined.FolderShared),
             HubItem("policies", "Insurance policies", Icons.Outlined.Shield),
             HubItem("subscriptions", "Subscriptions", Icons.Outlined.Subscriptions),
-            HubItem("cards", "Card bills", Icons.Outlined.CreditCard),
+            HubItem("cards", "Credit cards", Icons.Outlined.CreditCard),
             HubItem("birthdays", "Birthdays", Icons.Outlined.Cake)
         )
     )

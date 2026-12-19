@@ -63,7 +63,7 @@ Missing functionality and missing acceptance evidence are counted apart.
 
 | ID | Journey and acceptance | Class | Depends on | Implementation and evidence | State |
 |---|---|---|---|---|---|
-| RQ-24-01 | In-chat browser with private manual takeover and resumable sessions | new | Browser engine | None | planned |
+| RQ-24-01 | In-chat browser with private manual takeover and resumable sessions (source already has a browser with private tabs and an agent panel with Pause, Resume and Take over; this row covers the missing resumable sessions and safety controls) | existing-extended | Browser engine; safety controls (2.4) before any agent action | Existing browser and agent panel (source, not yet device-verified) | planned |
 | RQ-24-02 | Interactive questions from the assistant | existing-extended | Task centre | Partial | designed |
 | RQ-24-03 | Job-application deduplication; booking price reapproval | new | RQ-24-01 | None | planned |
 | RQ-24-04 | Action receipts and uncertain-outcome handling | new | Typed events (none) | None | planned |

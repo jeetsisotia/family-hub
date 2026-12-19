@@ -491,7 +491,7 @@ fun ModuleScreen(
                             }
                         }
                         if (def.kind == "finance" && onOpen != null) {
-                            com.familyhub.app.ui.hub.HubTiles(com.familyhub.app.ui.hub.Hubs.money.items, onOpen)
+                            com.familyhub.app.ui.money.MoneyShortcuts(onOpen)
                         }
                     }
                 }

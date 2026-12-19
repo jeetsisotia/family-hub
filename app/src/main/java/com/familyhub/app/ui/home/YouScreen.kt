@@ -47,16 +47,16 @@ val LIBRARY: List<LibCategory> = listOf(
         LibItem("food", "Food diary", Icons.Outlined.Restaurant), LibItem("vitals", "Vitals", Icons.Outlined.MonitorHeart)
     )),
     LibCategory("Life", Color(0xFFB8893B), listOf(
-        LibItem("calendar", "Calendar", Icons.Outlined.CalendarMonth), LibItem("planner", "My day", Icons.Outlined.Today),
+        LibItem("calendar", "Calendar", Icons.Outlined.CalendarMonth), LibItem("planner", "Daily planner", Icons.Outlined.Today),
         LibItem("reminders", "Reminders", Icons.Outlined.Alarm), LibItem("reminders_hub", "Renewals", Icons.Outlined.EventRepeat),
-        LibItem("habits", "Habits", Icons.Outlined.SelfImprovement), LibItem("notes", "Notes", Icons.Outlined.StickyNote2),
+        LibItem("habits", "Habits", Icons.Outlined.SelfImprovement), LibItem("notes", "Family notes", Icons.Outlined.StickyNote2),
         LibItem("capture_inbox", "Captured", Icons.Outlined.Inbox)
     )),
     LibCategory("Family", Color(0xFFA4673F), listOf(
-        LibItem("family", "Members", Icons.Outlined.Groups), LibItem("command_centre", "Family centre", Icons.Outlined.SpaceDashboard),
-        LibItem("family_inbox", "Inbox", Icons.Outlined.MoveToInbox), LibItem("decisions", "Decisions", Icons.Outlined.HowToVote),
+        LibItem("family", "Members", Icons.Outlined.Groups), LibItem("command_centre", "Command centre", Icons.Outlined.SpaceDashboard),
+        LibItem("family_inbox", "Family inbox", Icons.Outlined.MoveToInbox), LibItem("decisions", "Decisions", Icons.Outlined.HowToVote),
         LibItem("safety", "Safety & SOS", Icons.Outlined.Shield), LibItem("birthdays", "Birthdays", Icons.Outlined.Cake),
-        LibItem("school", "School", Icons.Outlined.Backpack), LibItem("notices", "Notices", Icons.Outlined.Campaign),
+        LibItem("school", "School", Icons.Outlined.Backpack), LibItem("notices", "Notice board", Icons.Outlined.Campaign),
         LibItem("staff", "Staff", Icons.Outlined.Badge), LibItem("emergency", "Emergency info", Icons.Outlined.LocalHospital),
         LibItem("shared_with_me", "Shared with you", Icons.Outlined.Share), LibItem("activity", "Activity", Icons.Outlined.History),
         LibItem("chats", "Chat", Icons.Outlined.ChatBubbleOutline), LibItem("calls", "Calls", Icons.Outlined.Call),
@@ -64,21 +64,21 @@ val LIBRARY: List<LibCategory> = listOf(
     )),
     LibCategory("Home & Living", Color(0xFF3E7D74), listOf(
         LibItem("shopping", "Shopping list", Icons.Outlined.ShoppingCart), LibItem("household", "Household", Icons.Outlined.HomeWork),
-        LibItem("meals", "Meals", Icons.Outlined.RamenDining), LibItem("maintenance", "Maintenance", Icons.Outlined.Build),
+        LibItem("meals", "Meal planner", Icons.Outlined.RamenDining), LibItem("maintenance", "Maintenance", Icons.Outlined.Build),
         LibItem("property", "Property", Icons.Outlined.Apartment), LibItem("pets", "Pets", Icons.Outlined.Pets),
-        LibItem("orders", "Orders", Icons.Outlined.LocalShipping), LibItem("wishlist", "Saved products", Icons.Outlined.BookmarkBorder),
+        LibItem("orders", "Orders & returns", Icons.Outlined.LocalShipping), LibItem("wishlist", "Saved products", Icons.Outlined.BookmarkBorder),
         LibItem("home_hub", "Home & living", Icons.Outlined.HomeWork)
     )),
     LibCategory("Travel & Vehicles", Color(0xFF4B3A78), listOf(
         LibItem("travel", "Travel", Icons.Outlined.FlightTakeoff), LibItem("vehicles", "Vehicles", Icons.Outlined.DirectionsCar),
-        LibItem("places", "Places", Icons.Outlined.Place), LibItem("agent_trip", "Plan a trip", Icons.Outlined.Luggage),
+        LibItem("places", "Saved places", Icons.Outlined.Place), LibItem("agent_trip", "Plan a trip", Icons.Outlined.Luggage),
         LibItem("agent_cab", "Book a cab", Icons.Outlined.LocalTaxi)
     )),
     LibCategory("Work & Learning", Color(0xFF34508C), listOf(
-        LibItem("documents", "Documents", Icons.Outlined.FolderShared), LibItem("knowledge", "Knowledge", Icons.Outlined.AutoStories),
-        LibItem("research", "Research", Icons.Outlined.TravelExplore), LibItem("flashcards", "Flashcards", Icons.Outlined.Style),
-        LibItem("study", "Learning", Icons.Outlined.School), LibItem("agent_jobs", "Career", Icons.Outlined.Work),
-        LibItem("meeting_notes", "Meetings", Icons.Outlined.Groups), LibItem("projects", "Projects", Icons.Outlined.AccountTree),
+        LibItem("documents", "Documents", Icons.Outlined.FolderShared), LibItem("knowledge", "Knowledge vault", Icons.Outlined.AutoStories),
+        LibItem("research", "Research studio", Icons.Outlined.TravelExplore), LibItem("flashcards", "Flashcards", Icons.Outlined.Style),
+        LibItem("study", "Learning", Icons.Outlined.School), LibItem("agent_jobs", "Job applications", Icons.Outlined.Work),
+        LibItem("meeting_notes", "Meeting notes", Icons.Outlined.Groups), LibItem("projects", "Projects", Icons.Outlined.AccountTree),
         LibItem("automations", "Automations", Icons.Outlined.Bolt),
         LibItem("career_profile", "Career profile", Icons.Outlined.Badge)
     )),
@@ -87,7 +87,7 @@ val LIBRARY: List<LibCategory> = listOf(
         LibItem("plugins", "Plugins", Icons.Outlined.Extension), LibItem("tools", "Utilities", Icons.Outlined.Handyman),
         LibItem("browser", "Browser", Icons.Outlined.Language), LibItem("more", "Everything A–Z", Icons.Outlined.GridView),
         LibItem("memories", "Memories", Icons.Outlined.PhotoLibrary), LibItem("agent_tasks", "Tasks for me", Icons.Outlined.SmartToy),
-        LibItem("agent", "Agents", Icons.Outlined.Hub), LibItem("ai_memory", "AI memory", Icons.Outlined.Psychology),
+        LibItem("agent", "AI tasks", Icons.Outlined.Hub), LibItem("ai_memory", "AI memory", Icons.Outlined.Psychology),
         LibItem("model_lab", "Model lab", Icons.Outlined.Science),
         LibItem("assistant", "SARAH", Icons.Outlined.AutoAwesome), LibItem("omni", "AI command center", Icons.Outlined.SpaceDashboard),
         LibItem("ai_providers", "AI providers", Icons.Outlined.Tune), LibItem("app_design", "App design", Icons.Outlined.Apps),
