@@ -96,6 +96,22 @@ fun main() {
     check("FX-4b: deleted and unrelated credits are ignored", ForeignMoney.report(listOf(buy), listOf(deletedCredit, unrelated)).lines.single().refundedEntries == 0)
     check("FX-4b: the report without credits is unchanged", ForeignMoney.report(listOf(buy)).lines.single().let { it.refundedEntries == 0 && it.netSettledPaise == it.settledPaise })
     check("FX-4b: the CSV carries the refunded columns", ForeignMoney.csv(ForeignMoney.report(listOf(buy), listOf(credit))).contains("USD,1,10.00,842.00,0,0,0.00,0.00,1,300.00"))
+    val privateBuy = buy + mapOf("_private" to true, "foreignCurrency" to "EUR")
+    val fxCredit = credit + mapOf("foreignCurrency" to "USD", "foreignAmount" to 3.5, "type" to "INCOME")
+    val mixed = ForeignMoney.report(listOf(buy, privateBuy, fxCredit), listOf(fxCredit, fxCredit))
+    check("FX-4c: only one posted credit in the purchase scope", mixed.refundedPaise == 30_000L &&
+        mixed.lines.single { it.currency == "EUR" }.refundedPaise == 0L)
+    check("FX-4c: linked foreign credit never also reduces gross", mixed.netSettledPaise == 138_400L &&
+        mixed.lines.single { it.currency == "USD" }.let { it.foreignTotal == 10.0 && it.entries == 1 })
+    check("FX-4c: identical IDs in distinct scopes are independent",
+        ForeignMoney.report(listOf(buy, privateBuy), listOf(credit, credit + ("_private" to true))).refundedPaise == 60_000L)
+    check("FX-4c: pending, merged, voided, unresolved and missing-rupee credits are excluded",
+        ForeignMoney.report(listOf(buy), listOf(credit + ("status" to "PENDING"), credit + ("mergedInto" to "x"),
+            credit + ("status" to "VOID"), credit + ("pendingLoanCredit" to true), credit + ("rupeeAmountMissing" to true))).refundedPaise == 0L)
+    check("FX-4c: unposted or merged purchases do not increase settled totals",
+        ForeignMoney.report(listOf(buy + ("status" to "FAILED"), buy + ("mergedInto" to "bank"))).lines.isEmpty())
+    check("FX-4c: two distinct partial credits both count", ForeignMoney.report(listOf(buy),
+        listOf(credit, credit + mapOf("id" to "another", "amountInr" to 5.25))).refundedPaise == 30_525L)
     val feeF = ForeignMoney.fields("USD", "10", "", null, "", "15")
     check("FX-4: bank fee is stored when entered and refused when negative", feeF.fields["fxFeeInr"] == 15.0 && ForeignMoney.fields("USD", "10", "", null, "", "-1").error != null)
 

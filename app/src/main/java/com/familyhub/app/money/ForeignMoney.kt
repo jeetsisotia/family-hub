@@ -148,20 +148,33 @@ object ForeignMoney {
         val markupPaise: Long get() = lines.sumOf { it.markupPaise }
     }
 
+    private fun reportPosting(row: Map<String, Any?>): Boolean =
+        Ledger.isPosted(row) && row["reversed"] != true && row["pendingLoanCredit"] != true &&
+            (row["mergedInto"] as? String).isNullOrBlank()
+
     /** The currency-wise and consolidated report (FX-4) for the given spending records. */
     fun report(spends: List<Map<String, Any?>>, credits: List<Map<String, Any?>> = emptyList()): Report {
         // A refund credit points at its purchase with refundOf. Count each purchase's linked credits once, so a refunded foreign purchase
         // is shown as refunded instead of silently counting in full (QA FX-4b). The purchase itself is never edited.
-        val refundsBy = HashMap<String, MutableList<Map<String, Any?>>>()
+        val refundsBy = HashMap<Pair<Boolean, String>, Long>()
+        val seenCredits = HashSet<Pair<Boolean, String>>()
         for (c in credits) {
-            if (c["isDeleted"] == true) continue
+            if (!reportPosting(c) || c["rupeeAmountMissing"] == true) continue
             val link = (c["refundOf"] as? String).orEmpty()
-            if (link.isNotBlank() && (c["amountInr"] as? Number)?.toDouble()?.let { it > 0.0 } == true) refundsBy.getOrPut(link) { ArrayList() }.add(c)
+            val id = Ledger.id(c)
+            val amount = (c["amountInr"] as? Number)?.toDouble() ?: continue
+            if (link.isBlank() || id.isBlank() || id == link || !amount.isFinite() || amount <= 0) continue
+            val personal = Ledger.isPersonal(c)
+            if (!seenCredits.add(personal to id)) continue
+            val key = personal to link
+            refundsBy[key] = (refundsBy[key] ?: 0L) + Ledger.paise(amount)
         }
         class Acc { var refundedN = 0; var refunded = 0L; var n = 0; var foreign = 0L; var settled = 0L; var settledN = 0; var missing = 0; var rated = 0; var markup = 0L; var markupN = 0; var fees = 0L }
         val acc = java.util.TreeMap<String, Acc>()
         for (t in spends) {
-            if (t["isDeleted"] == true) continue
+            // The screen passes linked credits with FX fields in both input lists.
+            // Their only effect is the scoped refund against the purchase below.
+            if (!reportPosting(t) || !(t["refundOf"] as? String).isNullOrBlank()) continue
             val cur = (t["foreignCurrency"] as? String).orEmpty()
             val fa = (t["foreignAmount"] as? Number)?.toDouble() ?: continue
             if (cur.isBlank() || !fa.isFinite()) continue
@@ -179,8 +192,8 @@ object ForeignMoney {
             }
             val fee = (t["fxFeeInr"] as? Number)?.toDouble()
             if (fee != null && fee > 0.0) a.fees += sign * Ledger.paise(fee)
-            val back = refundsBy[(t["id"] as? String).orEmpty()].orEmpty().filter { it["id"] != t["id"] }
-            if (sign == 1 && back.isNotEmpty()) { a.refundedN++; a.refunded += back.sumOf { Ledger.paise((it["amountInr"] as Number).toDouble()) } }
+            val back = refundsBy[Ledger.isPersonal(t) to Ledger.id(t)] ?: 0L
+            if (sign == 1 && back > 0) { a.refundedN++; a.refunded += back }
         }
         return Report(acc.map { (c, a) -> Line(c, a.n, a.foreign / 100.0, a.settled, a.settledN, a.missing, a.rated, a.markup, a.markupN, a.fees, a.refundedN, a.refunded) })
     }
