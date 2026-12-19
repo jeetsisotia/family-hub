@@ -30,6 +30,20 @@ fun main() {
     check("keep-months prepayment lowers the EMI and keeps the number of instalments", lower.schedule.size == base.schedule.size && lower.schedule.last().emi < base.schedule.last().emi - 1000)
     check("keep-months: principal left drops by the same 2,00,000", Math.abs((baseOut - lower.outstandingPrincipal) - 200_000.0) < 1.0)
 
+    // LOAN-4: outstanding principal is the true balance, not a sum of rounded per-instalment values
+    for ((pr, rt, months) in listOf(Triple(5_000_000.0, 8.65, 240), Triple(7_500_000.0, 9.35, 360), Triple(2_345_678.0, 11.25, 240), Triple(1_000_000.0, 9.0, 120))) {
+        val big = mapOf<String, Any?>("id" to "L9", "type" to "loan", "title" to "Long", "principal" to pr, "interestRate" to rt, "tenureMonths" to months.toDouble(), "startMillis" to date(2025, 1, 5))
+        val e = Ledger.emi(pr, rt, months)
+        for (k in listOf(1, 12, 60)) {
+            val paidK = (1..k).map { mapOf<String, Any?>("id" to "q$it", "type" to "EMI", "loanId" to "L9", "installmentNo" to it.toDouble(), "amountInr" to e, "isPaid" to true, "isDeleted" to false, "dateMillis" to date(2025, 1, 5) + it * 30 * DAY) }
+            val st = Ledger.loanStatus(big, paidK, date(2031, 1, 1))
+            var b = pr; val r = rt / 1200.0
+            val roundedE = e  // the schedule works from the exact EMI
+            repeat(k) { b -= (roundedE - b * r) }
+            check("LOAN-4: $months-month loan, $k paid: outstanding ${st.outstandingPrincipal} within 1 paisa of the true balance ${Math.round(b * 100) / 100.0}", Math.abs(st.outstandingPrincipal - b) <= 0.0051 + 0.0)
+        }
+    }
+
     // foreclosure / closing payment: loan closed, nothing outstanding, no instalments after closure
     val fc = mapOf<String, Any?>("id" to "fc", "type" to "EMI", "loanId" to "L1", "loanEvent" to "FORECLOSE", "amountInr" to 800_000.0, "isPaid" to true, "isDeleted" to false, "dateMillis" to date(2026, 3, 10))
     val closed = Ledger.loanStatus(loan, paid + fc, now)
