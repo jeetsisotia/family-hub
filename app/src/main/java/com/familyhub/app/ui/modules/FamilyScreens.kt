@@ -2,6 +2,8 @@ package com.familyhub.app.ui.modules
 
 import com.familyhub.app.core.theme.GlassDialog
 import android.content.Intent
+import com.familyhub.app.core.theme.GroupedRow
+import com.familyhub.app.core.theme.GroupedSection
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -448,9 +450,20 @@ fun SettingsScreen(
             dismissButton = { TextButton(onClick = { confirmSignOut = false }) { Text("Cancel") } }
         )
     }
+    var help by rememberSaveable { mutableStateOf(false) }
+    if (help) GlassDialog(
+        onDismissRequest = { help = false },
+        title = { Text("Troubleshooting") },
+        text = { Text("Missing records? Check the signed-in account and active family, then reconnect and wait for sync. Keep app data intact.\n\nMissed a reminder? Check Notifications & Sounds, send a test alert and review Background & Battery.") },
+        confirmButton = { TextButton(onClick = { help = false }) { Text("Close") } }
+    )
     Column(modifier = Modifier.fillMaxSize()) {
         ScreenTopBar(title = "Settings", onBack = onBack)
         val ctx = LocalContext.current
+        fun openSystem(action: String) {
+            runCatching { ctx.startActivity(Intent(action)) }
+                .onFailure { Toast.makeText(ctx, "Open Android Settings on this phone.", Toast.LENGTH_LONG).show() }
+        }
         var query by rememberSaveable(initialQuery) { mutableStateOf(initialQuery) }
         val results = remember(query, onOpen != null) {
             settingsResults(query, onOpen != null, NotificationDiagnostics.channelLabels)
@@ -498,44 +511,19 @@ fun SettingsScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            if (onOpen != null && SettingsSection.DISPLAY in results) item(key = "DISPLAY") {
-                com.familyhub.app.core.theme.GroupedSection(title = "Display") {
-                    com.familyhub.app.core.theme.GroupedRow(
-                        "Appearance", note = "System, Light or Dark", icon = Icons.Outlined.Palette, tile = 5
-                    ) { onOpen("appearance") }
-                    com.familyhub.app.core.theme.GroupedRow(
-                        "Accessibility", note = "Text size and feedback", icon = Icons.Outlined.Accessibility, tile = 4, divider = false
-                    ) { onOpen("app_design") }
+            if (SettingsSection.ACCOUNT in results) item(key = "ACCOUNT") {
+                GroupedSection(title = SettingsSection.ACCOUNT.heading) {
+                    if (onOpen != null) GroupedRow("My profile", note = user.name, icon = Icons.Outlined.Person) { onOpen("profile") }
+                    GroupedRow("Sign out / switch Google account", note = user.email, icon = Icons.Outlined.Logout,
+                        tile = 3, divider = false) { confirmSignOut = true }
+                }
+            }
+            if (onOpen != null && SettingsSection.FAMILY in results) item(key = "FAMILY") {
+                GroupedSection(title = SettingsSection.FAMILY.heading) {
+                    GroupedRow("My families", note = family.name, icon = Icons.Outlined.Group, divider = false) { onOpen("families") }
                 }
             }
             if (SettingsSection.NOTIFICATIONS in results) item(key = "NOTIFICATIONS") {
-                com.familyhub.app.core.theme.GroupedSection(
-                    title = "Notifications",
-                    footer = "Family overview and Shopping list show shared items from the active family. Private widgets show counts without names."
-                ) {
-                    com.familyhub.app.core.theme.GroupedSwitchRow(
-                        title = "Morning brief",
-                        checked = brief,
-                        onChange = { brief = it; worker.setEnabled(ctx, it) },
-                        divider = true
-                    )
-                    com.familyhub.app.core.theme.GroupedRow(
-                        "Morning brief time", icon = Icons.Outlined.Schedule, tile = 3, value = displayedTime
-                    ) {
-                        android.app.TimePickerDialog(ctx, { _, hour, minute ->
-                            briefTime = hour * 60 + minute
-                            worker.setTime(ctx, briefTime)
-                        }, briefTime / 60, briefTime % 60, android.text.format.DateFormat.is24HourFormat(ctx)).show()
-                    }
-                    com.familyhub.app.core.theme.GroupedSwitchRow(
-                        title = "Private widgets",
-                        checked = privateWidgets,
-                        onChange = { privateWidgets = it; com.familyhub.app.widget.HomeWidgets.setPrivate(ctx, it) },
-                        divider = false
-                    )
-                }
-            }
-            if (SettingsSection.ALERTS in results) item(key = "ALERTS") {
                 var diag by remember(ctx) { mutableStateOf(NotificationDiagnostics.read(ctx)) }
                 val owner = LocalLifecycleOwner.current
                 DisposableEffect(owner, ctx) {
@@ -550,88 +538,142 @@ fun SettingsScreen(
                     if (!opened) runCatching { ctx.startActivity(NotificationDiagnostics.detailsIntent(ctx)) }
                         .onFailure { Toast.makeText(ctx, "Open App info in Android Settings.", Toast.LENGTH_LONG).show() }
                 }
-                com.familyhub.app.core.theme.GroupedSection(
-                    title = "Alerts and sound",
+                GroupedSection(
+                    title = SettingsSection.NOTIFICATIONS.heading,
                     footer = "Tap a category to review it in Android Settings. Your phone controls sound, vibration and Do Not Disturb."
                 ) {
+                    com.familyhub.app.core.theme.GroupedSwitchRow(
+                        title = "Morning brief",
+                        checked = brief,
+                        onChange = { brief = it; worker.setEnabled(ctx, it) },
+                        divider = true
+                    )
+                    GroupedRow(
+                        "Morning brief time", icon = Icons.Outlined.Schedule, tile = 3, value = displayedTime
+                    ) {
+                        android.app.TimePickerDialog(ctx, { _, hour, minute ->
+                            briefTime = hour * 60 + minute
+                            worker.setTime(ctx, briefTime)
+                        }, briefTime / 60, briefTime % 60, android.text.format.DateFormat.is24HourFormat(ctx)).show()
+                    }
+                    if (onOpen != null) GroupedRow("Notification inbox", icon = Icons.Outlined.Notifications) { onOpen("notifications") }
                     diag.notices.forEach { notice ->
-                        com.familyhub.app.core.theme.GroupedRow(notice.text, icon = Icons.Outlined.WarningAmber, tile = 1) {
+                        GroupedRow(notice.text, icon = Icons.Outlined.WarningAmber, tile = 1) {
                             openSettings(notice.intent)
                         }
                     }
-                    diag.rows.forEach { r ->
-                        com.familyhub.app.core.theme.GroupedRow(
-                            r.label,
-                            note = (listOf(r.summary) + r.reasons.take(2)).joinToString(". "),
-                            icon = Icons.Outlined.Notifications, tile = 3
-                        ) {
-                            openSettings(if (r.exists) NotificationDiagnostics.channelSettingsIntent(ctx, r.channelId)
-                                else NotificationDiagnostics.appSettingsIntent(ctx))
+                    var expanded by rememberSaveable { mutableStateOf(false) }
+                    if (query.isBlank()) GroupedRow("Alert categories",
+                        note = if (expanded) "Hide category settings" else "Review sound, vibration and permissions",
+                        icon = Icons.Outlined.Notifications, tile = 3) { expanded = !expanded }
+                    if (expanded || query.isNotBlank()) {
+                        diag.rows.forEach { r ->
+                            GroupedRow(
+                                r.label,
+                                note = (listOf(r.summary) + r.reasons.take(2)).joinToString(". "),
+                                icon = Icons.Outlined.Notifications, tile = 3
+                            ) {
+                                openSettings(if (r.exists) NotificationDiagnostics.channelSettingsIntent(ctx, r.channelId)
+                                    else NotificationDiagnostics.appSettingsIntent(ctx))
+                            }
                         }
                     }
-                    com.familyhub.app.core.theme.GroupedRow("Send a test alert", note = "Posts a harmless test on the medicine category", icon = Icons.Outlined.Notifications, tile = 4) {
+                    GroupedRow("Send a test alert", note = "Posts a harmless test on the medicine category", icon = Icons.Outlined.Notifications, tile = 4) {
                         val submitted = NotificationDiagnostics.sendTest(ctx)
                         Toast.makeText(ctx, if (submitted) "Test sent. Sound depends on your phone settings."
                             else "Test not sent. Check notification permission and the medicine category.", Toast.LENGTH_LONG).show()
                         diag = NotificationDiagnostics.read(ctx)
                     }
-                    com.familyhub.app.core.theme.GroupedRow("Refresh", icon = Icons.Outlined.Schedule, tile = 3, divider = false) {
+                    GroupedRow("Refresh", icon = Icons.Outlined.Schedule, tile = 3, divider = false) {
                         diag = NotificationDiagnostics.read(ctx)
                     }
                 }
             }
-            if (onOpen != null) {
-                if (SettingsSection.AI in results) item(key = "AI") {
-                    com.familyhub.app.core.theme.GroupedSection(title = "AI & Intelligence") {
-                        com.familyhub.app.core.theme.GroupedRow("AI providers", note = "Free Gemini, OpenRouter and Groq keys", icon = Icons.Outlined.AutoAwesome, tile = 8) { onOpen("ai_providers") }
-                        com.familyhub.app.core.theme.GroupedRow("AI settings", note = "How the assistant answers and what it may use", icon = Icons.Outlined.Tune, tile = 4) { onOpen("ai_settings") }
-                        com.familyhub.app.core.theme.GroupedRow("AI memory", note = "What SARAH AI remembers for you", icon = Icons.Outlined.Psychology, tile = 2, divider = false) { onOpen("ai_memory") }
-                    }
-                }
-                if (SettingsSection.CONNECTED in results) item(key = "CONNECTED") {
-                    com.familyhub.app.core.theme.GroupedSection(title = "Connected Apps") {
-                        com.familyhub.app.core.theme.GroupedRow("Connected apps", note = "Accounts SARAH AI may read with your permission", icon = Icons.Outlined.Link, tile = 5, divider = false) { onOpen("connectors") }
-                    }
-                }
-                if (SettingsSection.DATA in results) item(key = "DATA") {
-                    com.familyhub.app.core.theme.GroupedSection(title = "Data & Storage") {
-                        com.familyhub.app.core.theme.GroupedRow("Data & backup", note = "Back up, restore, recently deleted and reset", icon = Icons.Outlined.Backup, tile = 6, divider = false) { onOpen("data_tools") }
-                    }
+            if (onOpen != null && SettingsSection.DISPLAY in results) item(key = "DISPLAY") {
+                GroupedSection(title = SettingsSection.DISPLAY.heading) {
+                    GroupedRow(
+                        "Appearance", note = "System, Light or Dark", icon = Icons.Outlined.Palette, tile = 5
+                    ) { onOpen("appearance") }
+                    GroupedRow(
+                        "Accessibility", note = "Text size and feedback", icon = Icons.Outlined.Accessibility, tile = 4, divider = false
+                    ) { onOpen("app_design") }
                 }
             }
-            if (SettingsSection.DEVICES in results) item(key = "DEVICES") {
-                com.familyhub.app.core.theme.GroupedSection(
-                    title = "Devices & Web",
-                    footer = "Open it in Chrome or Edge on Windows, Linux or a Chromebook and sign in with the same Google account. Use the install icon in the address bar to keep it as an app."
-                ) {
-                    com.familyhub.app.core.theme.GroupedRow("SARAH AI on the web", note = WEB_APP_URL.removePrefix("https://"), icon = Icons.Outlined.Computer, tile = 4, divider = true) {
-                        try { ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(WEB_APP_URL))) } catch (_: Exception) {}
+            if (SettingsSection.HOME in results) item(key = "HOME") {
+                GroupedSection(title = SettingsSection.HOME.heading,
+                    footer = "Widgets use the active family's shared items. Private widgets show counts without names.") {
+                    if (onOpen != null) {
+                        GroupedRow("Arrange home widgets", icon = Icons.Outlined.Home) { onOpen("arrange_home") }
+                        GroupedRow("Plugins", note = "Turn optional features on or off", icon = Icons.Outlined.Extension) { onOpen("plugins") }
                     }
-                    com.familyhub.app.core.theme.GroupedRow("Send the link to myself", note = "Share it to email, WhatsApp or your computer", icon = Icons.Outlined.Share, tile = 5, divider = false) {
-                        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "SARAH AI on the web: $WEB_APP_URL")
-                        try { ctx.startActivity(Intent.createChooser(send, "Send the link")) } catch (_: Exception) {}
-                    }
-                }
-            }
-            if (SettingsSection.ADVANCED in results) item(key = "ADVANCED") {
-                com.familyhub.app.core.theme.GroupedSection(
-                    title = "Advanced",
-                    footer = "Your family's data lives in your own private Firebase project and is visible only to approved family members. " +
-                        "Pictures stay on the phone that added them. Documents, health and other records store details only. " +
-                        "Chats are protected by access rules and Google's encryption in transit and at rest; they are not end-to-end encrypted."
-                ) {
-                    if (onOpen != null) com.familyhub.app.core.theme.GroupedRow("Plugins", note = "Turn optional features on or off", icon = Icons.Outlined.Extension, tile = 7, divider = true) { onOpen("plugins") }
-                    com.familyhub.app.core.theme.GroupedRow(
-                        "Sign out / switch Google account",
-                        note = user.email,
-                        icon = Icons.Outlined.Logout,
-                        tile = 3,
-                        divider = false,
-                        onClick = { confirmSignOut = true }
+                    com.familyhub.app.core.theme.GroupedSwitchRow(
+                        title = "Private widgets",
+                        checked = privateWidgets,
+                        onChange = { privateWidgets = it; com.familyhub.app.widget.HomeWidgets.setPrivate(ctx, it) },
+                        divider = false
                     )
                 }
             }
-
+            if (onOpen != null) {
+                if (SettingsSection.PRIVACY in results) item(key = "PRIVACY") {
+                    GroupedSection(title = SettingsSection.PRIVACY.heading,
+                        footer = "Chats are encrypted in transit and at rest. They do not use end-to-end encryption.") {
+                        GroupedRow("Privacy centre", icon = Icons.Outlined.Lock) { onOpen("privacy") }
+                        GroupedRow("Connected apps", note = "Accounts SARAH AI may read with your permission", icon = Icons.Outlined.Link, tile = 5, divider = false) { onOpen("connectors") }
+                    }
+                }
+                if (SettingsSection.AI in results) item(key = "AI") {
+                    GroupedSection(title = SettingsSection.AI.heading) {
+                        GroupedRow("AI providers", note = "Free Gemini, OpenRouter and Groq keys", icon = Icons.Outlined.AutoAwesome, tile = 8) { onOpen("ai_providers") }
+                        GroupedRow("AI settings", note = "How the assistant answers and what it may use", icon = Icons.Outlined.Tune, tile = 4) { onOpen("ai_settings") }
+                        GroupedRow("AI memory", note = "What SARAH AI remembers for you", icon = Icons.Outlined.Psychology, tile = 2, divider = false) { onOpen("ai_memory") }
+                    }
+                }
+            }
+            if (SettingsSection.LOCALE in results) item(key = "LOCALE") {
+                GroupedSection(title = SettingsSection.LOCALE.heading, footer = "These settings apply to your whole phone.") {
+                    GroupedRow("Device language", note = ctx.resources.configuration.locales[0].displayName,
+                        icon = Icons.Outlined.Language) { openSystem(android.provider.Settings.ACTION_LOCALE_SETTINGS) }
+                    GroupedRow("Date & time", note = java.util.TimeZone.getDefault().displayName,
+                        icon = Icons.Outlined.Schedule, divider = false) { openSystem(android.provider.Settings.ACTION_DATE_SETTINGS) }
+                }
+            }
+            if (onOpen != null) {
+                if (SettingsSection.DATA in results) item(key = "DATA") {
+                    GroupedSection(title = SettingsSection.DATA.heading) {
+                        GroupedRow("Data & backup", note = "Back up, restore, recently deleted and reset", icon = Icons.Outlined.Backup, tile = 6, divider = false) { onOpen("data_tools") }
+                    }
+                }
+            }
+            if (SettingsSection.BATTERY in results) item(key = "BATTERY") {
+                GroupedSection(title = SettingsSection.BATTERY.heading) {
+                    GroupedRow("Battery limits", note = "Review background activity in Android App info",
+                        icon = Icons.Outlined.BatteryFull, divider = false) {
+                        runCatching { ctx.startActivity(NotificationDiagnostics.detailsIntent(ctx)) }
+                            .onFailure { Toast.makeText(ctx, "Open App info in Android Settings.", Toast.LENGTH_LONG).show() }
+                    }
+                }
+            }
+            if (SettingsSection.HELP in results) item(key = "HELP") {
+                GroupedSection(title = SettingsSection.HELP.heading) {
+                    GroupedRow("Troubleshooting", note = "Sync and reminders", icon = Icons.Outlined.HelpOutline, divider = false) { help = true }
+                }
+            }
+            if (SettingsSection.ABOUT in results) item(key = "ABOUT") {
+                GroupedSection(
+                    title = SettingsSection.ABOUT.heading,
+                    footer = "Open it in Chrome or Edge on Windows, Linux or a Chromebook and sign in with the same Google account. Use the install icon in the address bar to keep it as an app."
+                ) {
+                    GroupedRow("App version", note = com.familyhub.app.BuildConfig.VERSION_NAME + " (" + com.familyhub.app.BuildConfig.VERSION_CODE + ")")
+                    GroupedRow("SARAH AI on the web", note = WEB_APP_URL.removePrefix("https://"), icon = Icons.Outlined.Computer, tile = 4, divider = true) {
+                        try { ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(WEB_APP_URL))) } catch (_: Exception) { Toast.makeText(ctx, "No compatible app available.", Toast.LENGTH_SHORT).show() }
+                    }
+                    GroupedRow("Send the link to myself", note = "Share it to email, WhatsApp or your computer", icon = Icons.Outlined.Share, tile = 5, divider = false) {
+                        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "SARAH AI on the web: $WEB_APP_URL")
+                        try { ctx.startActivity(Intent.createChooser(send, "Send the link")) } catch (_: Exception) { Toast.makeText(ctx, "No compatible app available.", Toast.LENGTH_SHORT).show() }
+                    }
+                }
+            }
         }
     }
 }
