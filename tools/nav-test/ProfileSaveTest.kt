@@ -17,5 +17,14 @@ fun main() {
     for (key in listOf("idPassport", "idAadhaar", "allergies", "conditions", "address", "notes", "role", "perms")) {
         check(!accepts(saved, card + key)) { key }
     }
-    println("ALL PASSED (15 profile save guards)")
+    val pending = mapOf("role" to "ADULT", "name" to "Name", "phone" to "old", "emergencyPhone" to "old",
+        "photoData" to "old", "heightCm" to 170, "bloodGroup" to "old", "dobMillis" to 10L)
+    fun revoked(vararg changes: Pair<String, Any?>) = ProfileSave.revokedFields(mapOf(*changes), pending)
+    check(revoked("shareContact" to false) == setOf("phone", "emergencyPhone"))
+    check(revoked("sharePhoto" to false, "shareBody" to false) == setOf("photoData", "heightCm"))
+    check(revoked("shareBlood" to false, "shareDob" to false) == setOf("bloodGroup", "dobMillis"))
+    check(revoked("shareContact" to true, "phone" to "new").isEmpty())
+    check(revoked("emergency1Phone" to "new").isEmpty())
+    check(revoked("role" to false, "name" to false).isEmpty())
+    println("ALL PASSED (21 profile save guards)")
 }

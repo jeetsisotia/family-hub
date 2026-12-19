@@ -421,7 +421,7 @@ private fun ProfileEditor(
             item {
                 GlassCard(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
-                        Text("Your name appears on active family cards. Choose which other details to share. Switching a detail off removes it from those cards when you save.",
+                        Text("Your name appears on active family cards. Choose which other details to share. When you save, details switched off are removed from your current family cards, including pending memberships.",
                             style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 8.dp))
                         ShareRow("Profile photo", "sharePhoto", share)
                         ShareRow("Phone and emergency contact", "shareContact", share)

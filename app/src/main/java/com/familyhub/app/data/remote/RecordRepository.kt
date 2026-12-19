@@ -1336,10 +1336,15 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
             val current = checkNotNull(tx.get(profileRef).data) { "Profile unavailable." }
             ProfileSave.validate(opened, current, data.keys, card.keys, families)
             val memberships = if (card.isEmpty()) emptyList() else families.map { familyRef(it).collection("members").document(uid) }
-            val active = memberships.filter { tx.get(it).getString("status") == "ACTIVE" }
+            val updates = memberships.mapNotNull { ref ->
+                val stored = tx.get(ref).data ?: return@mapNotNull null
+                val fields = if (stored["status"] == "ACTIVE") card else
+                    ProfileSave.revokedFields(data, stored).associateWith { FieldValue.delete() }
+                if (fields.isEmpty()) null else ref to fields
+            }
             check(auth.currentUser === account) { "Account changed." }
             tx.update(profileRef, data)
-            active.forEach { tx.update(it, card) }
+            updates.forEach { (ref, fields) -> tx.update(ref, fields) }
         }.await()
     }
 

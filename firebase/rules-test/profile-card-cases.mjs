@@ -22,24 +22,28 @@ export function profileCardCases(environment, as, family) {
     return as(uid);
   }
 
-  test('profile: atomic revocation across two active cards preserves access and skips pending membership', async () => {
+  test('profile: atomic revocation across two active cards preserves access and removes stale pending contact', async () => {
     const db = await seed();
     await assertSucceeds(runTransaction(db, async tx => {
       const user = (await tx.get(person(db))).data();
-      const active = [];
+      const active = [], pending = [];
       for (const group of user.familyIds) {
         const ref = card(db, group);
-        if ((await tx.get(ref)).data()?.status === 'ACTIVE') active.push(ref);
+        const data = (await tx.get(ref)).data();
+        if (data?.status === 'ACTIVE') active.push(ref);
+        else if (data?.emergencyPhone) pending.push(ref);
       }
       tx.update(person(db), { shareContact: false, emergency1Phone: 'private' });
-      for (const ref of active) tx.update(ref, { emergencyPhone: deleteField() });
+      for (const ref of active) tx.update(ref, { name: 'updated', emergencyPhone: deleteField() });
+      for (const ref of pending) tx.update(ref, { emergencyPhone: deleteField() });
     }));
     const saved = (await getDoc(person(db))).data();
     assert.equal(saved.shareContact, false);
     assert.equal(saved.emergency1Phone, 'private');
     for (const group of groups) {
       const member = (await getDoc(card(db, group))).data();
-      assert.equal(member.emergencyPhone, group === 'pending-group' ? 'old' : undefined);
+      assert.equal(member.emergencyPhone, undefined);
+      assert.equal(member.name, group === 'pending-group' ? undefined : 'updated');
       assert.equal(member.role, 'ADULT');
       assert.deepEqual(member.perms, { finance: 'view' });
     }

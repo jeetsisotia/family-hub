@@ -5,6 +5,18 @@ internal object ProfileSave {
     private val publicFields = setOf("name", "photoData", "phone", "emergencyName", "emergencyPhone",
         "dobMillis", "anniversaryMillis", "bloodGroup", "heightCm", "weightKg")
 
+    private val sharedBy = mapOf(
+        "sharePhoto" to setOf("photoData"),
+        "shareContact" to setOf("phone", "emergencyName", "emergencyPhone"),
+        "shareDob" to setOf("dobMillis", "anniversaryMillis"),
+        "shareBlood" to setOf("bloodGroup"),
+        "shareBody" to setOf("heightCm", "weightKg")
+    )
+
+    /** Inactive memberships may lose revoked fields, never receive new profile values. */
+    fun revokedFields(changes: Map<String, Any?>, stored: Map<String, Any?>): Set<String> =
+        sharedBy.filterKeys { changes[it] == false }.values.flatten().intersect(stored.keys)
+
     fun validate(
         opened: Map<String, Any?>, current: Map<String, Any?>, fields: Set<String>,
         cardFields: Set<String>, requestedFamilies: List<String>
