@@ -146,6 +146,18 @@ fun main() {
     check("only 15,000 excess remains due", Ledger.loanExcessDuePaise(listOf(afterFirst)) == 1_500_000L)
     check("the receiving account gains the credit once", Ledger.accountBalance(acct, listOf(afterFirst, linkedCredit), emptyList(), now).balance == 910000.0)
     check("refunding the same credit again is a no-op", Ledger.refundChange(afterFirst, linkedCredit, false) == null)
+    val unlink = Ledger.refundChange(afterFirst, linkedCredit, true)!!
+    val pending = linkedCredit + unlink.credit
+    val restored = afterFirst + unlink.purchase
+    val rowsPending = listOf(restored, pending)
+    check("pending credit stays in bank", Ledger.accountBalance(acct, rowsPending, emptyList(), now).balance == 910000.0)
+    check("pending credit is neither spending relief nor income", !Ledger.isIncome(pending) && !Ledger.isRefund(pending) && Ledger.totals(rowsPending, now - 1, now + 1).spent == 500_000L)
+    check("pending credit held against restored receivable", Ledger.loanExcessDuePaise(rowsPending) - Ledger.pendingLoanCreditPaise(pending) == 1_500_000L)
+    check("pending credit protected, retry safe", Ledger.hasRefundLink(pending) && !Ledger.canChangePostingStatus(pending) && Ledger.refundChange(restored, pending, true) == null)
+    check("unposted or deleted credit has no offset", listOf(mapOf("isPaid" to false), mapOf("isDeleted" to true)).all { Ledger.pendingLoanCreditPaise(pending + it) == 0L })
+    check("cannot allocate to reversed payment", runCatching { Ledger.refundChange(restored + ("reversed" to true), pending, false) }.isFailure)
+    val relink = Ledger.refundChange(restored, pending, false)!!
+    check("relink restores both records exactly", restored + relink.purchase == afterFirst && pending + relink.credit == linkedCredit)
     val secondCredit = credit1 + mapOf("id" to "credit2", "amountInr" to 17000.0)
     val secondRefund = Ledger.refundChange(afterFirst, secondCredit, false)!!
     val afterSecond = afterFirst + secondRefund.purchase

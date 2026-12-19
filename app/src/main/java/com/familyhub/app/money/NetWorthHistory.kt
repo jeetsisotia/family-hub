@@ -16,16 +16,18 @@ object NetWorthHistory {
 
     fun id(at: Long): String = ym(at).let { (y, m) -> "nw_%04d%02d".format(y, m + 1) }
 
-    fun data(assets: Double, debts: Double, at: Long): Map<String, Any?> {
+    fun data(assets: Double, debts: Double, at: Long, pendingCredits: Double = 0.0): Map<String, Any?> {
         val (y, m) = ym(at)
         val a = Ledger.paise(assets); val d = Ledger.paise(debts)
+        val pending = Ledger.paise(pendingCredits)
         return mapOf("type" to TYPE, "title" to "Net worth", "year" to y.toLong(), "month" to m.toLong(),
-            "assetsPaise" to a, "debtsPaise" to d, "netPaise" to a - d, "updatedAt" to at, "isDeleted" to false)
+            "assetsPaise" to a, "debtsPaise" to d, "pendingCreditPaise" to pending, "netPaise" to a - d - pending, "updatedAt" to at, "isDeleted" to false)
     }
 
     /** Write only when the month's snapshot is missing or its figures changed (keeps writes to about one a month). */
     fun needsWrite(existing: Map<String, Any?>?, fresh: Map<String, Any?>): Boolean =
         existing == null || existing["isDeleted"] == true ||
+            ((existing["pendingCreditPaise"] as? Number)?.toLong() ?: 0L) != ((fresh["pendingCreditPaise"] as? Number)?.toLong() ?: 0L) ||
             listOf("assetsPaise", "debtsPaise").any { (existing[it] as? Number)?.toLong() != (fresh[it] as? Number)?.toLong() }
 
     /** Snapshots oldest first, one per month. */
