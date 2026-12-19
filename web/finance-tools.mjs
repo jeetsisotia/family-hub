@@ -113,6 +113,37 @@ export function purchaseNetAmount(row) {
   return rupees(Math.max(0, paise(n(row, "amountInr")) - loanPrincipalPaise(row) - Math.max(loanExcessPaise(row), Math.max(0, paise(n(row, "refundAmount"))))));
 }
 export const hasRefundLink = row => row.pendingLoanCredit === true || !!str(row, "refundOf") || n(row, "refundAmount") > 0;
+// Firestore maps need structural equality even if their field order changed.
+function sameValue(a, b) {
+  if (Object.is(a, b)) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object" || Array.isArray(a) !== Array.isArray(b)) return false;
+  if (typeof a.isEqual === "function") return a.isEqual(b);
+  return Object.keys(a).length === Object.keys(b).length &&
+    Object.keys(a).every(key => Object.hasOwn(b, key) && sameValue(a[key], b[key]));
+}
+
+export function requireFreshTransaction(opened, current) {
+  if (!opened?.id || !current || !live(current) ||
+      !sameValue({ ...opened, _private: !!opened._private }, { ...current, _private: !!current._private })) {
+    throw new Error("This transaction changed. Reopen it and review the new details.");
+  }
+}
+
+export function transactionEditPatch(opened, current, changes, personal) {
+  requireFreshTransaction(opened, current);
+  if (hasRefundLink(current) || current.importedRenewal || current.mergedInto) throw new Error("Review the linked transaction first.");
+  if (current.principalPaise != null || current.loanEvent || current.loanLinkUndo) {
+    if (!!current._private !== personal || ("type" in changes && changes.type !== current.type) ||
+        ("amountInr" in changes && paise(changes.amountInr) !== paise(current.amountInr)) ||
+        ("dateMillis" in changes && changes.dateMillis !== current.dateMillis)) {
+      throw new Error("Reverse and re-record this loan payment in Android to change its allocation.");
+    }
+    return Object.fromEntries(Object.entries(changes).filter(([key]) =>
+      ["title", "category", "categoryConfirmed", "updatedAt"].includes(key)));
+  }
+  return changes;
+}
+
 export function canChangePostingStatus(record) {
   return Boolean(record) && live(record) && ["EXPENSE", "INCOME"].includes(type(record)) &&
     !hasRefundLink(record) && !record.importedRenewal &&

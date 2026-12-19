@@ -51,6 +51,17 @@ fun main() {
     val twoSame = listOf(r1 + ("id" to "x1"), r2 + ("id" to "x2"))
     check("two identical payments take twice the cash and lower the loan twice", Ledger.accountBalance(acct, twoSame, emptyList(), now).moneyOut == 401_000.0 && Math.abs((Ledger.loanStatus(loan, emptyList(), now).outstandingPrincipal - Ledger.loanStatus(loan, twoSame, now).outstandingPrincipal) - 400_000.0) < 1.0)
 
+    check("stable operation replay leaves a later reversal intact", LoanPayments.sameOperation(r1 + ("reversed" to true), r1))
+    check("conflicting payment id cannot change the split or operation", !LoanPayments.sameOperation(r1, r2) && !LoanPayments.sameOperation(r1, r1 + ("principalPaise" to 1L)))
+    val opened = r1 + ("id" to "payment")
+    check("split edit emits metadata only", LoanPayments.editPatch(opened, opened, opened + ("title" to "New"), false) == mapOf("title" to "New"))
+    val staleDebit = mapOf<String, Any?>("id" to "payment", "type" to "EXPENSE", "amountInr" to r1["amountInr"])
+    check("ordinary debit allocated during edit cannot overwrite split", runCatching { LoanPayments.editPatch(staleDebit, opened, staleDebit, false) }.isFailure)
+    for (delta in listOf(mapOf("id" to "other"), mapOf("_private" to true), mapOf("refundAmount" to 20.0),
+        mapOf("reversed" to true), mapOf("isDeleted" to true), mapOf("accountId" to "other"), mapOf("principalPaise" to 1L))) {
+        check("stale plan refused for ${delta.keys}", runCatching { LoanPayments.requireFresh(opened, opened + delta) }.isFailure)
+    }
+
     // validation
     check("a valid payment has no problem", LoanPayments.problem(loan, "PREPAY", 20_050_000L, s, date(2026, 12, 10), now, acct) == null)
     check("a future date is refused", LoanPayments.problem(loan, "PREPAY", 20_050_000L, s, date(2027, 1, 5), now, acct) != null)
@@ -166,16 +177,16 @@ fun main() {
     check("refunding the same credit again is a no-op", Ledger.refundChange(afterFirst, linkedCredit, false) == null)
     val unlink = Ledger.refundChange(afterFirst, linkedCredit, true)!!
     val pending = linkedCredit + unlink.credit
-    val restored = afterFirst + unlink.purchase
-    val rowsPending = listOf(restored, pending)
+    val refundRestored = afterFirst + unlink.purchase
+    val rowsPending = listOf(refundRestored, pending)
     check("pending credit stays in bank", Ledger.accountBalance(acct, rowsPending, emptyList(), now).balance == 910000.0)
     check("pending credit is neither spending relief nor income", !Ledger.isIncome(pending) && !Ledger.isRefund(pending) && Ledger.totals(rowsPending, now - 1, now + 1).spent == 500_000L)
-    check("pending credit held against restored receivable", Ledger.loanExcessDuePaise(rowsPending) - Ledger.pendingLoanCreditPaise(pending) == 1_500_000L)
-    check("pending credit protected, retry safe", Ledger.hasRefundLink(pending) && !Ledger.canChangePostingStatus(pending) && Ledger.refundChange(restored, pending, true) == null)
+    check("pending credit held against refundRestored receivable", Ledger.loanExcessDuePaise(rowsPending) - Ledger.pendingLoanCreditPaise(pending) == 1_500_000L)
+    check("pending credit protected, retry safe", Ledger.hasRefundLink(pending) && !Ledger.canChangePostingStatus(pending) && Ledger.refundChange(refundRestored, pending, true) == null)
     check("unposted or deleted credit has no offset", listOf(mapOf("isPaid" to false), mapOf("isDeleted" to true)).all { Ledger.pendingLoanCreditPaise(pending + it) == 0L })
-    check("cannot allocate to reversed payment", runCatching { Ledger.refundChange(restored + ("reversed" to true), pending, false) }.isFailure)
-    val relink = Ledger.refundChange(restored, pending, false)!!
-    check("relink restores both records exactly", restored + relink.purchase == afterFirst && pending + relink.credit == linkedCredit)
+    check("cannot allocate to reversed payment", runCatching { Ledger.refundChange(refundRestored + ("reversed" to true), pending, false) }.isFailure)
+    val relink = Ledger.refundChange(refundRestored, pending, false)!!
+    check("relink restores both records exactly", refundRestored + relink.purchase == afterFirst && pending + relink.credit == linkedCredit)
     val secondCredit = credit1 + mapOf("id" to "credit2", "amountInr" to 17000.0)
     val secondRefund = Ledger.refundChange(afterFirst, secondCredit, false)!!
     val afterSecond = afterFirst + secondRefund.purchase
@@ -225,6 +236,7 @@ fun main() {
     check("two matching debits are ambiguous: no automatic link", LoanPayments.ambiguous(amb) && amb.size == 2 && !LoanPayments.ambiguous(amb.take(1)))
     // retries and unlinking keep exact accounting: link, unlink, link again changes nothing twice
     val p1 = LoanPayments.linkToBankDebit(e, debit, now); val dd = apply(debit, p1.changes); val ee = apply(e, p1.changes)
+    check("missing other side cannot leave a half-unlinked debit", !LoanPayments.unlinkBankDebit(dd, listOf(dd), now).ok)
     val p2 = LoanPayments.unlinkBankDebit(dd, listOf(dd, ee), now); val d4 = apply(dd, p2.changes); val e4 = apply(ee, p2.changes)
     val p3 = LoanPayments.linkToBankDebit(e4, d4, now); val d5 = apply(d4, p3.changes); val e5 = apply(e4, p3.changes)
     check("link, unlink and link again leaves exactly one outflow and one liability reduction", Ledger.accountBalance(acct, listOf(d5 + ("id" to "d1"), e5), emptyList(), now).moneyOut == 200_500.0 && e5["mergedInto"] == "d1")

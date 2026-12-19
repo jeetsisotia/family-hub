@@ -2058,30 +2058,38 @@ test("attachment preview rejects active documents and cleans up media on logout"
   assert.equal(h.run("S.lastGateway"), null);
 });
 
-test("transaction move stops after an account switch while its copy is being saved", async () => {
-  const h = appHarness(), copying = deferred();
+function expenseReads(h, source) {
+  h.state.read = async ({ path }) => {
+    const id = path.at(-1);
+    if (path.length === 2) return { id, exists: () => true, data: () => ({ activeFamilyId: "family-a" }) };
+    const data = await source(path.join("/"));
+    return { id, exists: () => data != null, data: () => data };
+  };
+}
+
+test("transaction move stops before either write on account switch during fresh read", async () => {
+  const h = appHarness(), reading = deferred();
   await h.state.authCallback(user("alice"));
   h.run('S.familyId = "family-a"');
-  h.state.write = () => copying.promise;
+  expenseReads(h, () => reading.promise);
   const moving = h.run('moveTx({ id: "transaction", title: "Original", _private: false }, true)');
   const rejected = assert.rejects(moving, /Account or family changed/);
+  await tick();
   await h.state.authCallback(user("bob"));
-  copying.resolve(); await rejected;
-  assert.equal(h.writes[0].path.join("/"), "users/alice/expenses/transaction");
-  assert.equal(h.writes.length, 1);
-  assert.equal(h.deletes.length, 0, "retain the original when the session changes during the copy");
-  assert.equal(h.updates.length, 0);
+  reading.resolve({ title: "Original" }); await rejected;
+  assert.equal(h.writes.length + h.deletes.length + h.updates.length, 0);
 });
 
 test("bulk move stops on a family round-trip and preserves the new selection", async () => {
   const h = appHarness(), copying = deferred();
   await h.state.authCallback(user("alice"));
   h.run('S.familyId = "family-a"; S.families = [{ id: "family-a" }, { id: "family-b" }]; S.shared.expenses = [{ id: "one" }, { id: "two" }]; S.sel = new Set(["one|false", "two|false"]);');
-  h.state.write = () => copying.promise;
+  expenseReads(h, () => copying.promise);
   const moving = h.run("bulkMove(true)");
+  await tick();
   h.run('switchFamily("family-b", true); switchFamily("family-a", true); S.sel.add("new-selection|false");');
-  copying.resolve(); await moving;
-  assert.equal(h.writes.length, 1, "no second record may move after switching families");
+  copying.resolve({}); await moving;
+  assert.equal(h.writes.length + h.updates.length, 0, "no record may move after switching families");
   assert.equal(h.deletes.length, 0);
   assert.equal(h.run('S.sel.has("new-selection|false")'), true);
   assert.match(h.node("toast").textContent, /Account or family changed/);
@@ -2109,31 +2117,41 @@ test("record privacy change aborts atomically when the account changes during it
   assert.match(h.node("toast").textContent, /Account or family changed/);
 });
 
-test("a successful move and its tombstone fallback keep the original source identity", async () => {
+test("atomic moves preserve source identity and stable destination IDs in both directions", async () => {
   const h = appHarness();
   await h.state.authCallback(user("alice"));
   h.run('S.familyId = "family-a"');
+  expenseReads(h, path => ["families/family-a/expenses/one", "users/alice/expenses/two"].includes(path) ? {} : null);
   await h.run('moveTx({ id: "one", _private: false }, true)');
   assert.equal(h.writes[0].path.join("/"), "users/alice/expenses/one");
-  assert.equal(h.deletes[0].join("/"), "families/family-a/expenses/one");
-  h.state.remove = async () => { throw new Error("delete denied"); };
-  await h.run('moveTx({ id: "two", _private: false }, true)');
-  assert.equal(h.updates[0].path.join("/"), "families/family-a/expenses/two");
+  assert.equal(h.updates[0].path.join("/"), "families/family-a/expenses/one");
   assert.equal(h.updates[0].data.deletedByUid, "alice");
   assert.equal(h.updates[0].data.isDeleted, true);
+  await h.run('moveTx({ id: "two", _private: true }, false)');
+  assert.equal(h.writes[1].path.join("/"), "families/family-a/expenses/two");
+  assert.equal(h.deletes[0].join("/"), "users/alice/expenses/two");
 });
 
-test("failed copy retains the original; failed removal reports an incomplete move", async () => {
+test("missing source, concurrent bank allocation and destination collision abort before either write", async () => {
   const h = appHarness();
   await h.state.authCallback(user("alice"));
   h.run('S.familyId = "family-a"');
-  h.state.write = async () => { throw new Error("copy denied"); };
-  await assert.rejects(h.run('moveTx({ id: "one", _private: false }, true)'), /copy denied/);
-  assert.equal(h.deletes.length, 0);
-  h.state.write = async () => {};
-  h.state.remove = async () => { throw new Error("delete denied"); };
-  h.state.update = async () => { throw new Error("update denied"); };
-  await assert.rejects(h.run('moveTx({ id: "two", _private: false }, true)'), /copy was saved, but the original could not be removed/);
+  for (const [source, destination, error] of [[null, null, /not found/], [{ type: "EMI", principalPaise: 123 }, null, /changed/], [{}, {}, /already exists/]]) {
+    expenseReads(h, path => path.startsWith("users/") ? destination : source);
+    await assert.rejects(h.run('moveTx({ id: "one", _private: false }, true)'), error);
+  }
+  assert.equal(h.writes.length + h.deletes.length + h.updates.length, 0);
+});
+
+test("the generic transaction editor cannot overwrite a newly linked bank debit", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  h.run('S.familyId = "family-a"');
+  expenseReads(h, () => ({ type: "EMI", principalPaise: 10000, amountInr: 110 }));
+  await assert.rejects(h.run('saveExistingTx({id:"one",type:"EXPENSE",amountInr:110}, false, {amountInr:50}, captureMutationScope())'), /changed/);
+  assert.equal(h.updates.length, 0);
+  await h.run('saveExistingTx({id:"one",type:"EMI",principalPaise:10000,amountInr:110}, false, {title:"Loan", amountInr:110, accountId:"other"}, captureMutationScope())');
+  assert.deepEqual(Object.keys(h.updates[0].data), ["title"]);
 });
 
 test("CSV exports quote carriage returns in imported descriptions", () => {

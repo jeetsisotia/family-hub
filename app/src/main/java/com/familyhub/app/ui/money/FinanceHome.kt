@@ -1099,11 +1099,11 @@ fun TransactionForm(
         val savedRec = HashMap<String, Any?>(target).apply { putAll(data) }
         val offer = catChanged && com.familyhub.app.money.MerchantRecategorize.eligible(savedRec) &&
             com.familyhub.app.money.MerchantRecategorize.rows(savedRec, env.data["expenses"].orEmpty(), cat).any { !it.alreadyCorrect }
-        // Firestore keeps the change on the phone at once and sends it when online, so the sheet closes now.
+        // New entries queue offline. Existing records require a server transaction to reject stale edits.
         if (offer) merchantReview = savedRec to cat else onDismiss()
         env.scope.launch {
             try {
-                env.repo.saveScoped(env.familyId, env.uid, "expenses", target, data, personal, announce = existing == null)
+                env.repo.saveScoped(env.familyId, env.uid, "expenses", existing, data, personal, announce = existing == null, newId = newId)
             } catch (e: Exception) {
                 android.widget.Toast.makeText(appContext, "Could not save the transaction: ${e.message?.take(80)}", android.widget.Toast.LENGTH_LONG).show()
             }

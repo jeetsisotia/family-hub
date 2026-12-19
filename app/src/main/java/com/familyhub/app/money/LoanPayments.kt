@@ -51,6 +51,37 @@ object LoanPayments {
         return Split(v(PRINCIPAL), v(INTEREST), v(FEE), v(PENALTY), v(FORECLOSURE_CHARGE), v(EXCESS), v(UNALLOCATED))
     }
 
+    /** Compare the opened document with the transaction read, including document id and space.
+     * A debit can become a split EMI between opening an ordinary expense and pressing Save. */
+    fun requireFresh(opened: Map<String, Any?>, current: Map<String, Any?>) {
+        require(Ledger.id(opened).isNotBlank() && Ledger.live(current) && opened == current) {
+            "This transaction changed. Reopen it and review the new details."
+        }
+    }
+
+    private val metadata = setOf("title", "category", "categoryConfirmed", "notes", "proofPhoto",
+        "updatedAt", "updatedByUid", "updatedByName")
+
+    fun editPatch(opened: Map<String, Any?>, current: Map<String, Any?>, proposed: Map<String, Any?>,
+                  personal: Boolean): Map<String, Any?> {
+        requireFresh(opened, current)
+        require(!Ledger.hasRefundLink(current) && current["importedRenewal"] != true &&
+            current.str("mergedInto").isBlank() && allocationEditAllowed(current, proposed, personal)) {
+            "Review linked transactions and loan allocations before editing."
+        }
+        val changed = proposed.filter { (key, value) -> current[key] != value }
+        return if (isEvent(current) || splitOf(current) != null || isLinkedDebit(current)) {
+            require(personal == Ledger.isPersonal(current)) { "A loan payment must stay in its original space." }
+            changed.filterKeys { it in metadata }
+        } else changed
+    }
+
+    /** A retry must never rewrite a payment that has since been linked, refunded or reversed. */
+    fun sameOperation(current: Map<String, Any?>, incoming: Map<String, Any?>): Boolean =
+        incoming.str("operationId").isNotBlank() && Ledger.live(current) &&
+            (PART_FIELDS + listOf("operationId", "loanId", "loanEvent", "prepayMode", "memberUid",
+                "dateMillis", "accountId", "amountInr")).all { current[it] == incoming[it] }
+
     /** Generic edits must not change a saved lender allocation. Correct it through the loan payment flow. */
     fun amountEditAllowed(record: Map<String, Any?>, newAmountPaise: Long): Boolean =
         Ledger.type(record) != "EMI" || splitOf(record) == null || newAmountPaise == Ledger.paiseOf(record)
@@ -197,7 +228,7 @@ object LoanPayments {
         if (Ledger.hasRefundLink(event) || Ledger.hasRefundLink(debit)) return EmiLink.Plan(emptyList(), "Unlink refunds before linking a bank debit.")
         if (eid == did) return EmiLink.Plan(emptyList(), "Choose the bank debit, not the payment itself.")
         if (Ledger.isPersonal(event) != Ledger.isPersonal(debit)) return EmiLink.Plan(emptyList(), "Choose a debit in the payment's space.")
-        if (!Ledger.isPosted(debit) || debit.str("mergedInto").isNotBlank() || isEvent(debit)) return EmiLink.Plan(emptyList(), "That debit is already used.")
+        if (!Ledger.isPosted(debit) || debit.str("mergedInto").isNotBlank() || isEvent(debit) || Ledger.type(debit) == "EMI" || debit.str("dueKey").isNotBlank()) return EmiLink.Plan(emptyList(), "That debit is already used.")
         if (Ledger.type(debit) in setOf("INCOME", "TRANSFER", "CARD_PAYMENT", "SAVING", "ADJUSTMENT") || debit["isRefund"] == true) return EmiLink.Plan(emptyList(), "Only a payment out of an account can be linked.")
         if (Ledger.paiseOf(debit) != Ledger.paiseOf(event)) return EmiLink.Plan(emptyList(), "The amounts differ: the debit is ${Ledger.paiseOf(debit)} paise, the payment ${Ledger.paiseOf(event)}.")
         val fields = LinkedHashMap<String, Any?>()
@@ -237,7 +268,7 @@ object LoanPayments {
         val at = event.num("dateMillis") ?: return emptyList()
         return txns.filter { t ->
             Ledger.id(t) != Ledger.id(event) && Ledger.live(t) && Ledger.isPersonal(t) == Ledger.isPersonal(event) && t.str("mergedInto").isBlank() && !isEvent(t) &&
-                Ledger.type(t) !in setOf("INCOME", "TRANSFER", "CARD_PAYMENT", "SAVING", "ADJUSTMENT") && t["isRefund"] != true && Ledger.isPosted(t) && !Ledger.hasRefundLink(t) &&
+                t.str("dueKey").isBlank() && Ledger.type(t) !in setOf("EMI", "INCOME", "TRANSFER", "CARD_PAYMENT", "SAVING", "ADJUSTMENT") && t["isRefund"] != true && Ledger.isPosted(t) && !Ledger.hasRefundLink(t) &&
                 Ledger.paiseOf(t) == Ledger.paiseOf(event) && Math.abs((t.num("dateMillis") ?: Long.MIN_VALUE / 2) - at) <= 7 * Ledger.DAY
         }.sortedBy { Math.abs((it.num("dateMillis") ?: 0L) - at) }.take(limit)
     }
@@ -259,6 +290,7 @@ object LoanPayments {
             r["loanLinkMergedUndo"] = null; r["updatedAt"] = now
             changes += EmiLink.Change(m, r, emptyMap())
         }
+        if (changes.size != 2) return EmiLink.Plan(emptyList(), "Reopen after the original payment has synced.")
         return EmiLink.Plan(changes)
     }
 

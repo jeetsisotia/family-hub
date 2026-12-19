@@ -16,7 +16,7 @@ import { buildBackupReadPlan, ITEM_TYPES_BY_SECTION, COLLECTION_SECTIONS } from 
 import { RECORD_SPECS, getRecordDefaults, resolveFieldOptions, isRecordFieldVisible, serializeRecordValues, recordDateInput, normalizeRecordTime } from "./record-catalog.mjs";
 import { mountRecordsPanel, recordShortcutMarkup, homeQuickToolsMarkup } from "./records-panel.mjs";
 import { splitParties, splitMemberFields, splitPartyName, splitBalance, splitPaymentIdentity } from "./split-settlement.mjs";
-import { financePlan, withFinanceDocuments, categoryMergePlan, normCategory, orderCategories, reorderCategories, purchaseNetAmount, isPosted, canChangePostingStatus, postingStatusChange, touchesAccount, touchesCard, refundChange, loanExcessRemainingPaise, hasRefundLink, recurringSuggestions, matchImportedRenewal, generatedDueId, renewalRefundPurchase, renewalReviewOptions, subscriptionPayments, reconcileTransfer, duplicateReferenceCandidates, duplicateReviewChange, transactionNotesFields, transactionTagChange, transactionReviewGroups, merchantHistory, recordKey, instrumentHasHistory, paise, endOfDay } from "./finance-tools.mjs";
+import { requireFreshTransaction, transactionEditPatch, financePlan, withFinanceDocuments, categoryMergePlan, normCategory, orderCategories, reorderCategories, purchaseNetAmount, isPosted, canChangePostingStatus, postingStatusChange, touchesAccount, touchesCard, refundChange, loanExcessRemainingPaise, hasRefundLink, recurringSuggestions, matchImportedRenewal, generatedDueId, renewalRefundPurchase, renewalReviewOptions, subscriptionPayments, reconcileTransfer, duplicateReferenceCandidates, duplicateReviewChange, transactionNotesFields, transactionTagChange, transactionReviewGroups, merchantHistory, recordKey, instrumentHasHistory, paise, endOfDay } from "./finance-tools.mjs";
 import { loadReceipt, receiptKey, removeReceipt, saveReceipt } from "./transaction-receipt.mjs";
 import { mountFinancePanel } from "./finance-panel.mjs";
 import { healthPlan, withHealthDocuments } from "./health-tools.mjs";
@@ -2298,6 +2298,7 @@ fillCategorySelect($("txCategory"), "EXPENSE", "");
 document.querySelectorAll('input[name="kind"]').forEach((radio) => radio.addEventListener("change", () => {
   const kind = document.querySelector('input[name="kind"]:checked').value; fillCategorySelect($("txCategory"), kind, $("txCategory").value);
 }));
+let transactionScope = null;
 let editing = null; // the transaction being edited, or null when adding
 function fundingSources(privateSpace) {
   return itemsOf(FIN_TYPES).filter(row => !!row._private === privateSpace);
@@ -2898,6 +2899,7 @@ $("txTransferApply").addEventListener("click", async () => {
 let refundEdits = [];
 function openTx(rec) {
   editing = rec || null;
+  transactionScope = captureMutationScope();
   resetPostingEditor(rec);
   resetPrivateTransactionNotes(rec);
   resetReceipt(rec);
@@ -2912,6 +2914,9 @@ function openTx(rec) {
   $("txTitle").value = rec ? (rec.title || "") : "";
   $("txAmount").value = rec ? num(rec.amountInr) : "";
   $("txAmount").readOnly = !!rec && T(rec) === "EMI" && typeof rec.principalPaise === "number";
+  const lockedPayment = !!rec && (rec.principalPaise != null || !!rec.loanEvent || !!rec.loanLinkUndo);
+  $("txPrivate").disabled = lockedPayment;
+  $("txDate").disabled = lockedPayment;
   const refundSummary = $("txRefundSummary");
   $("txPostingStatus").hidden = !rec || isPosted(rec);
   $("txPostingStatus").textContent = rec?.status || "Unposted";
@@ -2998,7 +3003,7 @@ $("txRefundApply").addEventListener("click", async () => {
   if (DEMO) { $("txRefundStatus").textContent = "Demo: nothing is saved."; return; }
   const { purchase, credit, unlink } = edit;
   if (!unlink && (credit.pendingLoanCredit || loanExcessRemainingPaise(purchase) > 0) && !window.confirm("Link this credit? It repays declared loan excess first; only the remainder reduces spending. Principal corrections are separate.")) return;
-  const scope = captureMutationScope();
+  const scope = transactionScope;
   const activeEdit = editing;
   const button = $("txRefundApply");
   button.disabled = true;
@@ -3021,6 +3026,8 @@ $("txRefundApply").addEventListener("click", async () => {
         { ...second.data(), id: credit.id, _private: !!credit._private }, unlink
       );
       if (patch) {
+        requireFreshTransaction(purchase, { ...first.data(), id: purchaseRef.id, _private: !!purchase._private });
+        requireFreshTransaction(credit, { ...second.data(), id: creditRef.id, _private: !!credit._private });
         transaction.update(purchaseRef, { ...patch.purchase, updatedAt: now });
         transaction.update(creditRef, { ...patch.credit, updatedAt: now });
       }
@@ -3040,23 +3047,6 @@ $("txRefundApply").addEventListener("click", async () => {
 });
 
 // Preserve the original until its copy succeeds. Every reference is bound before any network wait.
-async function copyThenRemove(source, destination, data, scope, tombstone = {}) {
-  assertMutationScope(scope);
-  await setDoc(destination, data);
-  assertMutationScope(scope);
-  try { await deleteDoc(source); }
-  catch (error) {
-    assertMutationScope(scope);
-    try { await updateDoc(source, { isDeleted: true, deletedAt: Date.now(), deletedByUid: scope.session.uid, ...tombstone }); }
-    catch (error) {
-      assertMutationScope(scope);
-      const incomplete = new Error("The copy was saved, but the original could not be removed. Review both records before trying again.");
-      incomplete.code = "move-incomplete";
-      throw incomplete;
-    }
-  }
-  assertMutationScope(scope);
-}
 // ---------- Merge categories (same rules as the phone; undo kept for this page session) ----------
 let lastCategoryMerge = null;
 function ownCategories() { return merged("items").filter((r) => r.type === "category" && !r.isDeleted && (r.title || "").trim()); }
@@ -3193,8 +3183,9 @@ $("txForm").addEventListener("submit", async (e) => {
   try {
     if (editing) {
       const wantPriv = $("txPrivate").checked || !S.familyId;
-      if (wantPriv !== !!editing._private) { await moveTx(editing, wantPriv, data); toast(wantPriv ? "Saved · now Only me" : "Saved · now shared with the family"); return; }
-      await updateDoc(txRef(editing), data); toast("Saved"); return;
+      if (editing.principalPaise != null || editing.loanEvent || editing.loanLinkUndo) delete data.dateMillis;
+      if (wantPriv !== !!editing._private) { await moveTx(editing, wantPriv, data, transactionScope); toast(wantPriv ? "Saved · now Only me" : "Saved · now shared with the family"); return; }
+      await saveExistingTx(editing, wantPriv, data, transactionScope); toast("Saved"); return;
     }
     Object.assign(data, {
       isDeleted: false, isPaid: true, familyId: S.familyId, memberUid: S.user.uid, memberName: S.profile.name || S.user.displayName || "",
@@ -3209,19 +3200,40 @@ $("txForm").addEventListener("submit", async (e) => {
   } catch (err) { toast("Could not save: " + mutationMessage(err)); }
 });
 
-// Moves a transaction between "Only me" (users/{uid}/expenses) and the family (families/{f}/expenses), keeping its id,
-// like the phone's saveScoped: the new copy is written first, then the old one is removed (or hidden, if only an
-// admin may delete it), so nothing is lost if a step fails.
-async function moveTx(rec, toPrivate, changes = {}, scope = captureMutationScope()) {
-  if (rec.importedRenewal) throw new Error("Unlink the renewal before moving this transaction.");
-  if (hasRefundLink(rec)) throw new Error("Unlink refunds before moving this transaction.");
-  if (DEMO) { toast("Demo: nothing is saved"); return; }
+// Verify the source and any destination in the same commit. A shared record moves
+// to Recently deleted, so a member never needs admin-only hard-delete permission.
+async function saveExistingTx(rec, toPrivate, changes, scope) {
+  if (DEMO) return;
   assertMutationScope(scope);
-  const data = { ...rec, ...changes, updatedAt: Date.now() }; delete data.id; delete data._private;
-  data.familyId = scope.familyId; data.isDeleted = false;
-  const dest = toPrivate ? doc(db, "users", scope.session.uid, "expenses", rec.id) : doc(db, "families", scope.familyId, "expenses", rec.id);
-  const src = txRef(rec, scope);
-  await copyThenRemove(src, dest, data, scope, { movedToPrivate: toPrivate });
+  const source = txRef(rec, scope);
+  const moving = !!rec._private !== toPrivate;
+  await runTransaction(db, async tx => {
+    assertMutationScope(scope);
+    if (!rec._private || !toPrivate) {
+      const profile = await tx.get(doc(db, "users", scope.session.uid));
+      if (!scope.familyId || profile.data()?.activeFamilyId !== scope.familyId) throw new Error("The active family changed.");
+    }
+    const snapshot = await tx.get(source);
+    assertMutationScope(scope);
+    if (!snapshot.exists()) throw new Error("Transaction not found.");
+    const current = { ...snapshot.data(), id: snapshot.id, _private: !!rec._private };
+    const patch = transactionEditPatch(rec, current, changes, toPrivate);
+    if (!moving) { tx.update(source, patch); return; }
+    const destination = txRef({ id: rec.id, _private: toPrivate }, scope);
+    const prior = await tx.get(destination);
+    assertMutationScope(scope);
+    if (prior.exists() && prior.data().isDeleted !== true) throw new Error("A transaction with this id already exists.");
+    const data = { ...current, ...patch, familyId: scope.familyId, updatedAt: Date.now(), isDeleted: false };
+    delete data.id; delete data._private;
+    tx.set(destination, data);
+    if (rec._private) tx.delete(source);
+    else tx.update(source, { isDeleted: true, deletedAt: Date.now(), deletedByUid: scope.session.uid, movedToPrivate: true });
+  });
+  assertMutationScope(scope);
+}
+
+function moveTx(rec, toPrivate, changes = {}, scope = captureMutationScope()) {
+  return saveExistingTx(rec, toPrivate, changes, scope);
 }
 
 // ---------- what a card or account is ----------

@@ -12,6 +12,7 @@ import com.google.firebase.firestore.CollectionReference
 import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.Query
 import com.familyhub.app.family.AccessState
+import com.familyhub.app.money.LoanPayments
 import com.familyhub.app.money.Ledger
 import com.familyhub.app.money.Duplicates
 import com.familyhub.app.money.StatementImport
@@ -626,7 +627,42 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
         val ref = if (!id.isNullOrBlank()) dest.document(id) else if (existing == null && !newId.isNullOrBlank()) dest.document(newId) else dest.document()
         // Remembered so the assistant can offer Undo on a record it has just added.
         if (existing == null) lastCreated = Created(collection, ref.id, private)
-        if (existing != null && !id.isNullOrBlank() && wasPrivate != private) {
+        if (collection == "expenses" && existing != null) {
+            require(!id.isNullOrBlank()) { "Reopen this transaction before saving." }
+            val source = target(familyId, uid, collection, wasPrivate).document(id)
+            val auth = FirebaseAuth.getInstance()
+            val account = checkNotNull(auth.currentUser?.takeIf { it.uid == uid }) { "Sign in to edit a transaction." }
+            firestore.runTransaction { tx ->
+                tx.checkFinanceScope(auth, account, familyId, wasPrivate && private)
+                val snapshot = tx.get(source)
+                val current = SyncMath.documentRecord(snapshot.id, checkNotNull(snapshot.data) { "Transaction not found." }, wasPrivate)
+                val patch = LoanPayments.editPatch(existing, current, clean(data), private)
+                val (writes, removes) = com.familyhub.app.money.StoredMerge.split(patch)
+                if (wasPrivate != private) {
+                    val destination = tx.get(ref)
+                    check(!destination.exists() || destination.getBoolean("isDeleted") == true) { "A transaction with this id already exists." }
+                    val moved = clean(current).apply { putAll(writes); removes.forEach { remove(it) } }
+                    tx.set(ref, moved)
+                    if (wasPrivate) tx.delete(source)
+                    else tx.update(source, mapOf("isDeleted" to true, "deletedAt" to System.currentTimeMillis(), "deletedByUid" to uid, "movedToPrivate" to true))
+                } else if (patch.isNotEmpty()) {
+                    val fields = HashMap<String, Any?>(writes)
+                    removes.forEach { fields[it] = FieldValue.delete() }
+                    tx.update(source, fields)
+                }
+                check(auth.currentUser === account) { "The signed-in account changed." }
+            }.await()
+        } else if (collection == "expenses" && LoanPayments.isEvent(data) && !newId.isNullOrBlank()) {
+            val auth = FirebaseAuth.getInstance()
+            val account = checkNotNull(auth.currentUser?.takeIf { it.uid == uid }) { "Sign in to record a payment." }
+            firestore.runTransaction { tx ->
+                tx.checkFinanceScope(auth, account, familyId, private)
+                val saved = tx.get(ref).data
+                if (saved == null) tx.set(ref, clean(data))
+                else check(LoanPayments.sameOperation(saved, data)) { "This payment id is already in use." }
+                check(auth.currentUser === account) { "The signed-in account changed." }
+            }.await()
+        } else if (existing != null && !id.isNullOrBlank() && wasPrivate != private) {
             require((existing["renewalClaims"] as? Map<*, *>).isNullOrEmpty()) {
                 "Unlink recorded renewals before moving this subscription."
             }
@@ -673,7 +709,8 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
         firestore.runTransaction { tx ->
             tx.checkFinanceScope(auth, account, familyId, personal)
             val current = checkNotNull(tx.get(ref).data) { "Payment not found." }
-            val fields = com.familyhub.app.money.LoanPayments.reversalChange(current, reversed, System.currentTimeMillis())
+            val fields = LoanPayments.reversalChange(current, reversed, System.currentTimeMillis())
+            if (fields.isNotEmpty()) LoanPayments.requireFresh(rec, SyncMath.documentRecord(ref.id, current, personal))
             check(auth.currentUser === account) { "The signed-in account changed." }
             if (fields.isNotEmpty()) tx.update(ref, fields)
         }.await()
@@ -988,6 +1025,8 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
             )
             check(auth.currentUser === account) { "The signed-in account changed." }
             if (patch != null) {
+                LoanPayments.requireFresh(purchase, SyncMath.documentRecord(purchaseRef.id, currentPurchase, personal))
+                LoanPayments.requireFresh(credit, SyncMath.documentRecord(creditRef.id, currentCredit, personal))
                 transaction.update(purchaseRef, patch.purchase + ("updatedAt" to now))
                 transaction.update(creditRef, patch.credit + ("updatedAt" to now))
             }
@@ -1039,6 +1078,28 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
      */
     suspend fun setFieldsMany(familyId: String, uid: String, collection: String, changes: List<Pair<Rec, Map<String, Any?>>>): Int {
         changes.forEach { (record, fields) -> guardRefundEdit(collection, record, fields.keys) }
+        // A bank link and its undo are indivisible. Validate every source before the first write,
+        // including an ordinary debit that another phone may have just allocated.
+        if (collection == "expenses" && changes.any { (_, fields) ->
+                "loanLinkUndo" in fields || "loanLinkMergedUndo" in fields || "emiLinkUndo" in fields
+            }) {
+            val personal = Ledger.isPersonal(changes.first().first)
+            require(changes.size <= 400 && changes.all { Ledger.isPersonal(it.first) == personal } &&
+                changes.map { Ledger.id(it.first) }.distinct().size == changes.size) { "Review the payment links." }
+            val auth = FirebaseAuth.getInstance()
+            val account = checkNotNull(auth.currentUser?.takeIf { it.uid == uid }) { "Sign in to change a link." }
+            val refs = changes.map { target(familyId, uid, collection, personal).document(Ledger.id(it.first)) }
+            firestore.runTransaction { tx ->
+                tx.checkFinanceScope(auth, account, familyId, personal)
+                refs.forEachIndexed { index, ref ->
+                    val current = checkNotNull(tx.get(ref).data) { "Payment not found." }
+                    LoanPayments.requireFresh(changes[index].first, SyncMath.documentRecord(ref.id, current, personal))
+                }
+                check(auth.currentUser === account) { "The signed-in account changed." }
+                refs.forEachIndexed { index, ref -> tx.update(ref, changes[index].second) }
+            }.await()
+            return changes.size
+        }
         var done = 0
         for (chunk in changes.filter { it.first["id"] is String && it.second.isNotEmpty() }.chunked(400)) {
             val batch = com.google.firebase.firestore.FirebaseFirestore.getInstance().batch()

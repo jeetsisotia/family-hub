@@ -1042,7 +1042,7 @@ fun LoanDetailScreen(env: AppEnv, loanId: String) {
                             if (problem != null || split == null) { android.widget.Toast.makeText(context, problem ?: "Check the amounts.", android.widget.Toast.LENGTH_LONG).show(); return@launch }
                             val data = HashMap(LoanPayments.eventRecord(loan, event, mode, amountPaise, split, dateMillis, account, env.uid, env.profile.name, System.currentTimeMillis(), operationId))
                             data["loanId"] = recordId
-                            // One id per payment operation (made when the person starts recording it): a retry, a double tap or an offline replay rewrites the same record, while a second real payment of the same amount gets its own.
+                            // Retrying the same payment never overwrites a newer allocation.
                             val stableId = LoanPayments.eventId(recordId, event, operationId)
                             env.repo.saveScoped(env.familyId, env.uid, "expenses", null, data, Ledger.isPersonal(loan), newId = stableId)
                         } catch (e: Exception) {
@@ -1084,7 +1084,8 @@ fun LoanDetailScreen(env: AppEnv, loanId: String) {
                             }) { Text(if (reversed) "Restore this payment" else "Reverse this payment") }
                             if (LoanPayments.isLinkedDebit(r)) TextButton(onClick = {
                                 val plan = LoanPayments.unlinkBankDebit(r, env.data["expenses"].orEmpty(), System.currentTimeMillis())
-                                if (plan.ok) scope.launch { try { env.repo.setFieldsMany(env.familyId, env.uid, "expenses", plan.changes.map { it.rec to it.fields }) } catch (e: Exception) { android.widget.Toast.makeText(context, "Not saved: " + (e.message ?: "try again"), android.widget.Toast.LENGTH_LONG).show() } }
+                                if (!plan.ok) android.widget.Toast.makeText(context, plan.problem ?: "Cannot unlink.", android.widget.Toast.LENGTH_LONG).show()
+                                else scope.launch { try { env.repo.setFieldsMany(env.familyId, env.uid, "expenses", plan.changes.map { it.rec to it.fields }) } catch (e: Exception) { android.widget.Toast.makeText(context, "Not saved: " + (e.message ?: "try again"), android.widget.Toast.LENGTH_LONG).show() } }
                             }) { Text("Unlink bank debit") }
                             else if (!reversed) TextButton(onClick = { matching = r }) { Text("Match to a bank debit") }
                         }

@@ -1,9 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { loanStatus, accountBalance, isPosted, merchantHistory, dues, purchaseNetAmount, loanPrincipalPaise, loanExcessRemainingPaise, refundableRemainingPaise, refundChange, DAY } from "../../web/finance-tools.mjs";
-});
-
-import { hasRefundLink, canChangePostingStatus, loanStatus, accountBalance, purchaseNetAmount, loanPrincipalPaise, loanExcessRemainingPaise, refundableRemainingPaise, refundChange, DAY } from "../../web/finance-tools.mjs";
+import { hasRefundLink, canChangePostingStatus, loanStatus, accountBalance, isPosted, merchantHistory, dues, purchaseNetAmount, loanPrincipalPaise, loanExcessRemainingPaise, refundableRemainingPaise, refundChange, DAY } from "../../web/finance-tools.mjs";
 
 // WEB-7: the web counts a loan payment the way Android does. Principal lowers what is owed; interest and charges are spending; the full
 // payment leaves the account once. Mirrors tools/ledger-test/LoanPaymentsTest.kt and LoanMaturityTest.kt (same scenario, same numbers).
