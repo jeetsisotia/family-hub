@@ -13,6 +13,7 @@ import com.familyhub.app.money.ForeignMoney
 import com.familyhub.app.money.Ledger
 import com.familyhub.app.ui.AppEnv
 import com.familyhub.app.ui.common.ScreenTopBar
+import com.familyhub.app.ui.modules.str
 
 /**
  * Foreign-currency report (FX-4): each currency with its original total, the rupees your statements settled,
