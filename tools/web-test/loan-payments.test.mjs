@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { loanStatus, accountBalance, purchaseNetAmount, loanPrincipalPaise, loanExcessRemainingPaise, refundableRemainingPaise, refundChange, DAY } from "../../web/finance-tools.mjs";
+import { loanStatus, accountBalance, isPosted, merchantHistory, dues, purchaseNetAmount, loanPrincipalPaise, loanExcessRemainingPaise, refundableRemainingPaise, refundChange, DAY } from "../../web/finance-tools.mjs";
 
 // WEB-7: the web counts a loan payment the way Android does. Principal lowers what is owed; interest and charges are spending; the full
 // payment leaves the account once. Mirrors tools/ledger-test/LoanPaymentsTest.kt and LoanMaturityTest.kt (same scenario, same numbers).
@@ -102,4 +102,20 @@ test("EXCESS-1: loan credits repay excess first, refund capacity includes excess
   assert.equal(loanExcessRemainingPaise({ ...zeroExpense, ...refundChange(zeroExpense, { ...c, amountInr: 30000 }).purchase }), 0);
   assert.throws(() => refundChange(p, { ...c, _private: true }), /same space/);
   assert.throws(() => refundChange({ ...p, reversed: true }, c), /active expense/);
+});
+
+test("reversing an unlinked loan event removes the debit, spending and materialised due; restoring counts once", () => {
+  const acct = { id: "A1", type: "account", title: "Bank", openingBalance: 500000 };
+  const payment = event("FORECLOSE", last + 60 * DAY, 11000000, "correct", { accountId: "A1", title: "Lender" });
+  const reversed = { ...payment, reversed: true };
+  assert.equal(isPosted(reversed), false);
+  assert.equal(accountBalance(acct, [reversed], [], now).balance, accountBalance(acct, [], [], now).balance);
+  assert.equal(merchantHistory([reversed]).length, 0);
+  assert.equal(loanStatus(loan, [reversed], now).outstandingPrincipal, base.outstandingPrincipal);
+  assert.equal(dues({ items: [loan], expenses: [reversed] }, payment.dateMillis - DAY, payment.dateMillis + DAY, now)
+    .some(d => d.sourceId === reversed.id), false);
+  const restored = { ...reversed, reversed: false };
+  assert.deepEqual(accountBalance(acct, [restored], [], now), accountBalance(acct, [payment], [], now));
+  assert.deepEqual(merchantHistory([restored]), [{ ...merchantHistory([payment])[0], rows: [restored] }]);
+  assert.equal(loanStatus(loan, [restored], now).outstandingPrincipal, loanStatus(loan, [payment], now).outstandingPrincipal);
 });

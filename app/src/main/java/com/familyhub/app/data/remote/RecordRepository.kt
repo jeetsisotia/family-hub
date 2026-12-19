@@ -615,9 +615,9 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
         newId: String? = null
     ) {
         guardRefundEdit(collection, existing)
-        if (collection == "expenses" && existing != null && data.containsKey("amountInr")) {
-            require(com.familyhub.app.money.LoanPayments.amountEditAllowed(existing, Ledger.paiseOf(data))) {
-                "Reverse and re-record the loan payment to change its amount or allocation."
+        if (collection == "expenses" && existing != null) {
+            require(com.familyhub.app.money.LoanPayments.allocationEditAllowed(existing, data, private)) {
+                "Reverse and re-record the loan payment to change its amount, type, date, account or allocation."
             }
         }
         val id = existing?.get("id") as? String
@@ -660,6 +660,23 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
         val id = rec["id"] as? String ?: return
         guardRefundEdit(collection, rec, setOf(key))
         target(familyId, uid, collection, rec[PRIVATE_FLAG] == true).document(id).update(key, value).await()
+    }
+
+    /** Reverse/restore an unlinked loan payment after checking the current persisted state in its own space. */
+    suspend fun setLoanPaymentReversed(familyId: String, uid: String, rec: Rec, reversed: Boolean) {
+        val auth = FirebaseAuth.getInstance()
+        val account = checkNotNull(auth.currentUser?.takeIf { it.uid == uid }) { "Sign in to change a payment." }
+        val personal = Ledger.isPersonal(rec)
+        val id = Ledger.id(rec)
+        require(id.isNotBlank()) { "This payment is not saved." }
+        val ref = target(familyId, uid, "expenses", personal).document(id)
+        firestore.runTransaction { tx ->
+            tx.checkFinanceScope(auth, account, familyId, personal)
+            val current = checkNotNull(tx.get(ref).data) { "Payment not found." }
+            val fields = com.familyhub.app.money.LoanPayments.reversalChange(current, reversed, System.currentTimeMillis())
+            check(auth.currentUser === account) { "The signed-in account changed." }
+            if (fields.isNotEmpty()) tx.update(ref, fields)
+        }.await()
     }
 
     /** Updates several fields of one record in a single write. */

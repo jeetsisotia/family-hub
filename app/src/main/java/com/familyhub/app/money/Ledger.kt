@@ -95,7 +95,10 @@ object Ledger {
     fun isPaidDue(r: Map<String, Any?>): Boolean =
         r["isPaid"] != false && r.s("status").trim().uppercase(java.util.Locale.ROOT) !in unpostedStatuses
 
-    fun isPosted(r: Map<String, Any?>): Boolean = live(r) && isPaidDue(r)
+    /** Reversing a recorded loan payment corrects the bookkeeping, not the real bank statement. */
+    fun isReversedLoanPayment(r: Map<String, Any?>): Boolean = type(r) == "EMI" && r.b("reversed")
+
+    fun isPosted(r: Map<String, Any?>): Boolean = live(r) && isPaidDue(r) && !isReversedLoanPayment(r)
 
     enum class PostingStatus(val title: String) { POSTED("Posted"), PENDING("Pending"), FAILED("Failed") }
 
@@ -1076,6 +1079,7 @@ object Ledger {
         val materialised = HashSet<Pair<Boolean, String>>()
         for (t in expenses) {
             val ty = type(t)
+            if (isReversedLoanPayment(t)) continue // history stays on the loan; do not materialise a reversed due
             val dueKey = t.s("dueKey")
             // A part payment of an EMI does not settle it: the instalment stays in the calendar with the rest still to pay.
             if (ty == "EMI" && live(t) && t.s("mergedInto").isBlank() && isPaidDue(t) && isPartPaidInstalment(t, items, expenses, now)) continue

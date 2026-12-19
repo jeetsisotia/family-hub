@@ -15,7 +15,8 @@ const live = (row) => row?.isDeleted !== true;
 const type = (row) => (str(row, "type") || "EXPENSE").toUpperCase();
 const unpostedStatuses = new Set(["PENDING", "PROCESSING", "AUTHORIZED", "FAILED", "DECLINED", "VOID", "CANCELED", "CANCELLED"]);
 const paid = (row) => row?.isPaid !== false && !unpostedStatuses.has(str(row, "status").trim().toUpperCase());
-export const isPosted = row => live(row) && paid(row);
+export const isReversedLoanPayment = row => type(row) === "EMI" && row.reversed === true;
+export const isPosted = row => live(row) && paid(row) && !isReversedLoanPayment(row);
 const sameScope = (a, b) => Boolean(a?._private) === Boolean(b?._private);
 export const recordKey = (row) => `${row?._private ? "private" : "family"}:${row?.id || ""}`;
 export function instrumentHasHistory(instrument, records) {
@@ -306,10 +307,10 @@ export function loanStatus(loan, expenses, now = Date.now()) {
   tenure = Math.max(0, Math.min(600, tenure));
   const first = n(loan, "startMillis", n(loan, "nextDueMillis", now));
   // D08 (UAT build 244): an entry merged into the bank payment it duplicates is kept but is not a payment.
-  const payments = expenses.filter((tx) => sameScope(tx, loan) && live(tx) && type(tx) === "EMI" && paid(tx) && !tx.mergedInto && !str(tx, "loanEvent") &&
+  const payments = expenses.filter((tx) => sameScope(tx, loan) && isPosted(tx) && type(tx) === "EMI" && !tx.mergedInto && !str(tx, "loanEvent") &&
     (tx.loanId === loan.id || (!tx.loanId && tx.loan === loan.title)));
   // Recorded prepayments and a closing payment (loanEvent PREPAY / FORECLOSE): applied to the balance, never counted as an instalment.
-  const events = expenses.filter((tx) => sameScope(tx, loan) && live(tx) && type(tx) === "EMI" && paid(tx) && !tx.mergedInto && tx.reversed !== true &&
+  const events = expenses.filter((tx) => sameScope(tx, loan) && isPosted(tx) && type(tx) === "EMI" && !tx.mergedInto && tx.reversed !== true &&
     ["PREPAY", "FORECLOSE"].includes(str(tx, "loanEvent")) && (tx.loanId === loan.id || (!tx.loanId && tx.loan === loan.title)))
     .sort((a, b) => (n(a, "dateMillis") - n(b, "dateMillis")) || String(a.id).localeCompare(String(b.id)));
   let nextEvent = 0, closedMillis = null, prepaidPaise = 0, lateReduce = 0;
@@ -650,6 +651,7 @@ function scopeDues({ items = [], expenses = [] }, from, to, now, privateScope) {
   };
   for (const tx of expenses) {
     const kind = type(tx), key = str(tx, "dueKey");
+    if (isReversedLoanPayment(tx)) continue;
     // A part payment of an EMI does not settle it: the instalment stays in the calendar with the rest to pay.
     if (kind === "EMI" && live(tx) && !tx.mergedInto && paid(tx) && partPaidInstalment(tx)) continue;
     if (key) materialised.add(key);

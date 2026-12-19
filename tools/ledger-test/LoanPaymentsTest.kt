@@ -67,10 +67,28 @@ fun main() {
     val nwAfter = Ledger.accountBalance(acct, listOf(e), emptyList(), now).balance - after.outstandingPrincipal
     check("net worth falls only by the 500 charge: cash out 2,00,500 minus liability down 2,00,000", Math.abs((nwBefore - nwAfter) - 500.0) < 1.0)
 
+    // Independent review (PR #288): correcting an unlinked bookkeeping entry must reverse all ledgers, not the loan alone.
+    val reverse = LoanPayments.reversalChange(e, true, now)
+    val reversed = e + reverse
+    check("reversal removes the debit and spending, keeping a saved history row", Ledger.live(reversed) && !Ledger.isPosted(reversed) &&
+        !Ledger.isSpend(reversed) && Ledger.accountBalance(acct, listOf(reversed), emptyList(), now).balance ==
+        Ledger.accountBalance(acct, emptyList(), emptyList(), now).balance)
+    check("reversal restores the liability before the payment", Ledger.loanStatus(loan, listOf(reversed), now).outstandingPrincipal == base.outstandingPrincipal)
+    check("retrying the same reversal is a no-op", LoanPayments.reversalChange(reversed, true, now).isEmpty())
+    val restored = reversed + LoanPayments.reversalChange(reversed, false, now)
+    check("restoring the reversed payment restores cash, spending and loan exactly once", Ledger.isSpend(restored) &&
+        Ledger.accountBalance(acct, listOf(restored), emptyList(), now) == Ledger.accountBalance(acct, listOf(e), emptyList(), now) &&
+        Ledger.loanStatus(loan, listOf(restored), now).outstandingPrincipal == after.outstandingPrincipal)
+    check("reversal refuses a refund-linked payment or imported matched bank debit",
+        runCatching { LoanPayments.reversalChange(e + ("refundAmount" to 1.0), true, now) }.isFailure &&
+        runCatching { LoanPayments.reversalChange(e + ("loanLinkUndo" to emptyMap<String, Any?>()), true, now) }.isFailure)
+
     // bank debit linking: one outflow, one event
     val debit = mapOf<String, Any?>("id" to "d1", "type" to "EXPENSE", "title" to "NEFT HOME LOAN", "amountInr" to 200_500.0, "dateMillis" to date(2026, 12, 10), "isPaid" to true, "accountId" to "A1", "account" to "HDFC", "category" to "Other")
     val plan = LoanPayments.linkToBankDebit(e, debit, now)
     check("a matching bank debit can be linked", plan.ok && plan.changes.size == 2)
+    check("a reversed event cannot be linked or suggested for matching", !LoanPayments.linkToBankDebit(reversed, debit, now).ok &&
+        LoanPayments.debitCandidates(reversed, listOf(debit)).isEmpty())
     val d2 = apply(debit, plan.changes); val e2 = apply(e, plan.changes)
     check("the debit becomes the payment with the split", d2["loanEvent"] == "PREPAY" && d2["principalPaise"] == 20_000_000L && Ledger.type(d2) == "EMI")
     check("the saved entry is merged and no longer touches the account", e2["mergedInto"] == "d1" && e2["accountId"] == "")
@@ -109,7 +127,7 @@ fun main() {
     check("a scheduled instalment paid in full splits into its principal and interest", isplit.principal == Ledger.paise(inst.principal) && isplit.total == Ledger.paise(inst.emi) && isplit.interest > 0 && isplit.fee == 0L)
     check("a charge above the EMI is unallocated until classified, never principal and never assumed to be a fee or interest", LoanPayments.instalmentSplit(inst, Ledger.paise(inst.emi) + 5_000L)!!.let { it.unallocated == 5_000L && it.fee == 0L && it.principal == isplit.principal && it.total == Ledger.paise(inst.emi) + 5_000L })
     check("a part payment is wholly unallocated: the lender's allocation is not guessed", LoanPayments.instalmentSplit(inst, Ledger.paise(inst.emi) / 2)!!.let { it.principal == 0L && it.interest == 0L && it.unallocated == Ledger.paise(inst.emi) / 2 })
-    check("a rupee short still counts as paid in full", LoanPayments.instalmentSplit(inst, Ledger.paise(inst.emi) - 100L) != null)
+    check("a rupee short still counts as paid in full", LoanPayments.instalmentSplit(inst, Ledger.paise(inst.emi) - 100L)?.let { it.principal > 0L && it.unallocated == 0L && it.total == Ledger.paise(inst.emi) - 100L } == true)
     val f = LoanPayments.instalmentFields(loan, emptyList(), 1, Ledger.paise(inst.emi), now)
     val emiRec = mapOf<String, Any?>("id" to "i1", "type" to "EMI", "loanId" to "L1", "installmentNo" to 1.0, "amountInr" to inst.emi, "isPaid" to true, "dateMillis" to inst.dueMillis) + f
     check("a paid instalment counts only its interest as spending", Math.abs(Ledger.spendAmount(emiRec) - inst.interest) < 0.011)
@@ -149,6 +167,9 @@ fun main() {
     val secondCredit = credit1 + mapOf("id" to "credit2", "amountInr" to 17000.0)
     val secondRefund = Ledger.refundChange(afterFirst, secondCredit, false)!!
     val afterSecond = afterFirst + secondRefund.purchase
+    check("loan detail shows only remaining excess and actual net spending after a mixed receipt",
+        LoanPayments.summary("L1", listOf(afterFirst + ("loanId" to "L1")), false).let { it.excess == 1_500_000L && it.expense == 500_000L } &&
+        LoanPayments.summary("L1", listOf(afterSecond + ("loanId" to "L1")), false).let { it.excess == 0L && it.expense == 300_000L })
     check("mixed credit clears excess then reduces expense by 2,000", Ledger.loanExcessDuePaise(listOf(afterSecond)) == 0L && Ledger.spendAmount(afterSecond) == 3000.0)
     check("only 3,000 refundable cash remains; not principal", Ledger.refundableRemainingPaise(afterSecond) == 300_000L)
     check("excessive refund is refused", runCatching { Ledger.refundChange(afterSecond, credit1 + ("id" to "third"), false) }.isFailure)
@@ -159,6 +180,12 @@ fun main() {
     check("zero spending excess can be cleared", Ledger.loanExcessDuePaise(listOf(zeroExpense + Ledger.refundChange(zeroExpense, credit1 + ("amountInr" to 30000.0), false)!!.purchase)) == 0L)
     check("cross-space and reversed loan payment refunds rejected", runCatching { Ledger.refundChange(excessPayment, credit1 + ("_private" to true), false) }.isFailure && runCatching { Ledger.refundChange(excessPayment + ("reversed" to true), credit1, false) }.isFailure)
     check("EDIT-1: ordinary editor preserves the original amount of a split loan payment", LoanPayments.amountEditAllowed(excessPayment, 10_000_000L) && !LoanPayments.amountEditAllowed(excessPayment, 8_000_000L) && LoanPayments.amountEditAllowed(legacy, 8_000_000L))
+    check("ordinary editor cannot change the transaction type, date, lender parts, account or privacy space",
+        listOf(mapOf("type" to "EXPENSE"), mapOf("dateMillis" to now + 1L), mapOf("principalPaise" to 1L),
+            mapOf("accountId" to "A2")).all { !LoanPayments.allocationEditAllowed(excessPayment, it, false) } &&
+        !LoanPayments.allocationEditAllowed(excessPayment, emptyMap(), true))
+    check("ordinary editor may update labels while preserving the allocation", LoanPayments.allocationEditAllowed(excessPayment,
+        mapOf("type" to "EMI", "amountInr" to 100000, "principalPaise" to 7000000.0, "title" to "Updated note"), false))
     val rng = kotlin.random.Random(369)
     repeat(1000) {
         val principal = rng.nextLong(1, 1_000_000)

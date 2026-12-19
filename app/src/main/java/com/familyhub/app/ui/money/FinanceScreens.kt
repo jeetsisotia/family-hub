@@ -1053,7 +1053,7 @@ fun LoanDetailScreen(env: AppEnv, loanId: String) {
             }
             // Prepayments and a closing payment are shown on their own, never as a scheduled EMI row.
             val extraPayments = env.data["expenses"].orEmpty().filter {
-                Ledger.isPosted(it) && LoanPayments.isEvent(it) && it.str("mergedInto").isBlank() && Ledger.isPersonal(it) == Ledger.isPersonal(loan) && it.str("loanId") == recordId
+                Ledger.live(it) && Ledger.isPaidDue(it) && LoanPayments.isEvent(it) && it.str("mergedInto").isBlank() && Ledger.isPersonal(it) == Ledger.isPersonal(loan) && it.str("loanId") == recordId
             }.sortedByDescending { (it["dateMillis"] as? Number)?.toLong() ?: 0L }
             if (extraPayments.isNotEmpty()) item {
                 val sum = LoanPayments.summary(recordId, extraPayments, Ledger.isPersonal(loan))
@@ -1078,7 +1078,7 @@ fun LoanDetailScreen(env: AppEnv, loanId: String) {
                             if (reversed) Text("Reversed: not counted anywhere (balance, loan, spending).", style = MaterialTheme.typography.labelSmall, color = Amber)
                             TextButton(onClick = {
                                 scope.launch {
-                                    try { env.repo.setFieldsScoped(env.familyId, env.uid, "expenses", r, mapOf("reversed" to !reversed, "reversedAtMillis" to if (reversed) null else System.currentTimeMillis(), "updatedAt" to System.currentTimeMillis())) }
+                                    try { env.repo.setLoanPaymentReversed(env.familyId, env.uid, r, !reversed) }
                                     catch (e: Exception) { android.widget.Toast.makeText(context, "Not saved: " + (e.message ?: "try again"), android.widget.Toast.LENGTH_LONG).show() }
                                 }
                             }) { Text(if (reversed) "Restore this payment" else "Reverse this payment") }
@@ -1086,7 +1086,7 @@ fun LoanDetailScreen(env: AppEnv, loanId: String) {
                                 val plan = LoanPayments.unlinkBankDebit(r, env.data["expenses"].orEmpty(), System.currentTimeMillis())
                                 if (plan.ok) scope.launch { try { env.repo.setFieldsMany(env.familyId, env.uid, "expenses", plan.changes.map { it.rec to it.fields }) } catch (e: Exception) { android.widget.Toast.makeText(context, "Not saved: " + (e.message ?: "try again"), android.widget.Toast.LENGTH_LONG).show() } }
                             }) { Text("Unlink bank debit") }
-                            else TextButton(onClick = { matching = r }) { Text("Match to a bank debit") }
+                            else if (!reversed) TextButton(onClick = { matching = r }) { Text("Match to a bank debit") }
                         }
                         if (sum.principal > 0L) Text("Together: ${inr(Ledger.rupees(sum.cashOut))} left your accounts, ${inr(Ledger.rupees(sum.principal))} lowered what you owe, ${inr(Ledger.rupees(sum.expense))} counted as spending" + (if (sum.excess > 0L) ", ${inr(Ledger.rupees(sum.excess))} is a refundable excess due back to you." else "."), style = MaterialTheme.typography.labelSmall)
                     }

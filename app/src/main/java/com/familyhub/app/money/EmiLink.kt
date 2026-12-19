@@ -84,7 +84,7 @@ object EmiLink {
     /** How much has been paid towards instalment [no] (linked and recorded payments, merged ones excluded). */
     fun paidTowards(loanId: String, no: Int, txns: List<Map<String, Any?>>): Double =
         Ledger.rupees(txns.filter { t ->
-            Ledger.live(t) && t.s("mergedInto").isBlank() && Ledger.type(t) == "EMI" && Ledger.isPaidDue(t) &&
+            Ledger.live(t) && t.s("mergedInto").isBlank() && Ledger.type(t) == "EMI" && Ledger.isPosted(t) &&
                 t.s("loanId") == loanId && t.n("installmentNo")?.toInt() == no
         }.sumOf { Ledger.paiseOf(it) })
 
