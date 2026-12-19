@@ -1016,6 +1016,26 @@ fun LoanDetailScreen(env: AppEnv, loanId: String) {
                     }
                 }
             }
+            // Prepayments and a closing payment are shown on their own, never as a scheduled EMI row.
+            val extraPayments = env.data["expenses"].orEmpty().filter {
+                Ledger.isPosted(it) && LoanPayments.isEvent(it) && it.str("mergedInto").isBlank() && Ledger.isPersonal(it) == Ledger.isPersonal(loan) && it.str("loanId") == recordId && it["reversed"] != true
+            }.sortedByDescending { (it["dateMillis"] as? Number)?.toLong() ?: 0L }
+            if (extraPayments.isNotEmpty()) item {
+                val sum = LoanPayments.summary(recordId, extraPayments, Ledger.isPersonal(loan))
+                GlassCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("PREPAYMENTS AND CLOSING PAYMENT", style = MaterialTheme.typography.labelMedium)
+                        extraPayments.forEach { r ->
+                            val split = (r["principalPaise"] as? Number)?.let { LoanPayments.Split(it.toLong(), (r["interestPaise"] as? Number)?.toLong() ?: 0L, (r["feePaise"] as? Number)?.toLong() ?: 0L) }
+                            Text("${formatDate((r["dateMillis"] as? Number)?.toLong())} • ${if (r.str("loanEvent") == "FORECLOSE") "Closing payment" else "Prepayment"} • ${inr(Ledger.amount(r))}" +
+                                (r.str("account").takeIf { it.isNotBlank() && it != "None" }?.let { " from $it" } ?: ""), style = MaterialTheme.typography.bodyMedium)
+                            if (split != null) Text("Principal ${inr(Ledger.rupees(split.principal))} • interest ${inr(Ledger.rupees(split.interest))} • charges ${inr(Ledger.rupees(split.fee))}", style = MaterialTheme.typography.labelSmall)
+                            else Text("Saved before the split was recorded: shown as the full amount.", style = MaterialTheme.typography.labelSmall)
+                        }
+                        if (sum.principal > 0L) Text("Together: ${inr(Ledger.rupees(sum.cashOut))} left your accounts, ${inr(Ledger.rupees(sum.principal))} lowered what you owe, ${inr(Ledger.rupees(sum.expense))} counted as spending.", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+            }
             item { Text("EMI CALENDAR • tap an EMI to link its bank payment or record one", style = MaterialTheme.typography.labelMedium) }
             items(l.schedule, key = { it.no }) { s ->
                 Row(
