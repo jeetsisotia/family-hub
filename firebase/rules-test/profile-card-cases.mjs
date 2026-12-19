@@ -1,0 +1,69 @@
+// Register in the main rules suite so database resets cannot race another test process.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
+import { deleteField, doc, getDoc, runTransaction, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
+
+export function profileCardCases(environment, as, family) {
+  const uid = 'member';
+  const groups = [family, 'second', 'pending-group'];
+  const card = (db, group) => doc(db, 'families', group, 'members', uid);
+  const person = db => doc(db, 'users', uid);
+  async function seed() {
+    await environment().withSecurityRulesDisabled(async context => {
+      const db = context.firestore();
+      await updateDoc(person(db), { familyIds: groups, shareContact: true, emergency1Phone: 'old' });
+      for (const group of groups) {
+        if (group !== family) await setDoc(doc(db, 'families', group), { ownerUid: 'owner' });
+        await setDoc(card(db, group), { uid, status: group === 'pending-group' ? 'PENDING_APPROVAL' : 'ACTIVE',
+          role: 'ADULT', perms: { finance: 'view' }, emergencyPhone: 'old' });
+      }
+    });
+    return as(uid);
+  }
+
+  test('profile: atomic revocation across two active cards preserves access and skips pending membership', async () => {
+    const db = await seed();
+    await assertSucceeds(runTransaction(db, async tx => {
+      const user = (await tx.get(person(db))).data();
+      const active = [];
+      for (const group of user.familyIds) {
+        const ref = card(db, group);
+        if ((await tx.get(ref)).data()?.status === 'ACTIVE') active.push(ref);
+      }
+      tx.update(person(db), { shareContact: false, emergency1Phone: 'private' });
+      for (const ref of active) tx.update(ref, { emergencyPhone: deleteField() });
+    }));
+    const saved = (await getDoc(person(db))).data();
+    assert.equal(saved.shareContact, false);
+    assert.equal(saved.emergency1Phone, 'private');
+    for (const group of groups) {
+      const member = (await getDoc(card(db, group))).data();
+      assert.equal(member.emergencyPhone, group === 'pending-group' ? 'old' : undefined);
+      assert.equal(member.role, 'ADULT');
+      assert.deepEqual(member.perms, { finance: 'view' });
+    }
+  });
+
+  test('profile: a denied role or access edit rolls back the private record and the first family card', async () => {
+    const db = await seed();
+    for (const forbidden of [{ isAdmin: true }, { role: 'OWNER' }, { perms: { finance: 'edit' } }]) {
+      const batch = writeBatch(db);
+      batch.update(person(db), { emergency1Phone: 'change' });
+      batch.update(card(db, family), { emergencyPhone: 'change' });
+      batch.update(card(db, 'second'), { emergencyPhone: 'change', ...forbidden });
+      await assertFails(batch.commit());
+      assert.equal((await getDoc(person(db))).data().emergency1Phone, 'old');
+      assert.equal((await getDoc(card(db, family))).data().emergencyPhone, 'old');
+      assert.equal((await getDoc(card(db, 'second'))).data().emergencyPhone, 'old');
+    }
+  });
+
+  test('profile: a family administrator cannot read or change the member private record', async () => {
+    await seed();
+    const db = as('admin');
+    await assertSucceeds(getDoc(card(db, family)));
+    await assertFails(getDoc(person(db)));
+    await assertFails(updateDoc(person(db), { shareContact: true }));
+  });
+}

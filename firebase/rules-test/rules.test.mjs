@@ -1,5 +1,6 @@
 // Firestore rules tests. They run only in the local Firestore emulator with made-up data
 // ("demo-familyhub" project), never against the real database.
+import { profileCardCases } from './profile-card-cases.mjs';
 import { test, before, after, beforeEach } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
@@ -44,6 +45,9 @@ beforeEach(async () => {
 
 const as = (uid) => env.authenticatedContext(uid).firestore();
 const anon = () => env.unauthenticatedContext().firestore();
+
+// Share the serial lifecycle and synthetic identities so emulator resets cannot race.
+profileCardCases(() => env, as, F);
 
 test('assistant history: each account can sync its own conversation with the same ID', async () => {
   const memberPath = 'users/member/aiChats/shared-id';
