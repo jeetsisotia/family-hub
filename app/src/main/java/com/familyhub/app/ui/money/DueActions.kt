@@ -3,6 +3,7 @@ package com.familyhub.app.ui.money
 import com.familyhub.app.data.remote.PRIVATE_FLAG
 import com.familyhub.app.data.remote.Rec
 import com.familyhub.app.money.Ledger
+import com.familyhub.app.money.LoanPayments
 import com.familyhub.app.ui.AppEnv
 import com.familyhub.app.ui.modules.num
 import com.familyhub.app.ui.modules.str
@@ -115,12 +116,19 @@ object DueActions {
             return
         }
         if (d.sourceCollection == "expenses") {
+            // A saved EMI entry marked paid: record how the payment divides (principal is not spending), else clear any older split.
+            val emiSplit: Map<String, Any?> = if (Ledger.type(src) == "EMI" && src.str("loanId").isNotBlank()) {
+                val loanRec = Ledger.scopedRecord(env.data["items"].orEmpty(), src.str("loanId"), d.personal)
+                val no = (src["installmentNo"] as? Number)?.toInt()
+                val f = if (loanRec != null && no != null) LoanPayments.instalmentFields(loanRec, env.data["expenses"].orEmpty().filter { Ledger.id(it) != Ledger.id(src) }, no, Ledger.paise(amount), now) else emptyMap()
+                if (f.isEmpty()) mapOf(LoanPayments.PRINCIPAL to null, LoanPayments.INTEREST to null, LoanPayments.FEE to null) else f
+            } else emptyMap()
             env.repo.setFieldsScoped(
                 env.familyId, env.uid, "expenses", src,
                 mapOf(
                     "isPaid" to true, "paidOnMillis" to now, "dateMillis" to now, "amountInr" to amount,
                     "proofPhoto" to (proof ?: src["proofPhoto"]), "snoozedUntilMillis" to null
-                ) + accountFields
+                ) + accountFields + emiSplit
             )
             return
         }
@@ -146,6 +154,10 @@ object DueActions {
         // Card EMIs are paid through the card bill, so they are not counted twice.
         if (loan?.str("loanType") == "Credit card EMI") data["notExpense"] = true
         data.putAll(linkFields(d))
+        // A paid instalment records how it divides: principal lowers the loan and is not spending; interest and charges are.
+        if (d.kind == "emi" && loan != null) (data["installmentNo"] as? Number)?.toInt()?.let { no ->
+            data.putAll(LoanPayments.instalmentFields(loan, env.data["expenses"].orEmpty(), no, Ledger.paise(amount), now))
+        }
         if (d.kind == "subscription") env.repo.saveSubscriptionDue(env.familyId, env.uid, d, data)
         else env.repo.saveScoped(env.familyId, env.uid, "expenses", null, data, d.personal)
         // Move a yearly premium to next year.

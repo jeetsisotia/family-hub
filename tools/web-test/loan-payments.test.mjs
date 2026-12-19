@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { loanStatus, accountBalance, purchaseNetAmount, loanPrincipalPaise, DAY } from "../../web/finance-tools.mjs";
+import { loanStatus, accountBalance, purchaseNetAmount, loanPrincipalPaise, loanExcessRemainingPaise, refundableRemainingPaise, refundChange, DAY } from "../../web/finance-tools.mjs";
 
 // WEB-7: the web counts a loan payment the way Android does. Principal lowers what is owed; interest and charges are spending; the full
 // payment leaves the account once. Mirrors tools/ledger-test/LoanPaymentsTest.kt and LoanMaturityTest.kt (same scenario, same numbers).
@@ -23,6 +23,12 @@ test("spending: principal is not spending, interest and charges are (QA WEB-7 co
   assert.equal(purchaseNetAmount({ type: "EXPENSE", amountInr: 100, principalPaise: 5000 }), 100, "only loan payments carry a principal");
   assert.equal(purchaseNetAmount({ type: "EMI", amountInr: 1500, principalPaise: 100000, refundAmount: 250 }), 250);
   assert.equal(loanPrincipalPaise({ type: "EXPENSE", principalPaise: 5 }), 0);
+});
+
+test("a refundable excess is neither spending nor a lower balance (the same rule as Android)", () => {
+  assert.equal(purchaseNetAmount({ type: "EMI", amountInr: 805000, principalPaise: 80000000, excessPaise: 120000, isPaid: true }), 3800);
+  assert.equal(purchaseNetAmount({ type: "EMI", amountInr: 1000, principalPaise: 99999, excessPaise: 99999999 }), 0, "an excess above the payment never makes spending negative");
+  assert.equal(purchaseNetAmount({ type: "EXPENSE", amountInr: 100, excessPaise: 5000 }), 100, "only loan payments carry an excess");
 });
 
 test("a prepayment is not counted as an instalment, and it lowers the balance by its principal", () => {
@@ -70,4 +76,30 @@ test("the account loses the full cash once; net worth falls only by interest and
   const nw = (b, st) => b[key] - st.outstandingPrincipal;
   assert.ok(Math.abs((nw(before, base) - nw(after, loanStatus(loan, [ev], now))) - 12500) < 0.01);
   assert.equal(purchaseNetAmount(ev), 12500);
+});
+
+
+test("EXCESS-1: loan credits repay excess first, refund capacity includes excess, unlink is exact", () => {
+  const p = { id: "p", type: "EMI", amountInr: 100000, principalPaise: 7000000, interestPaise: 500000, excessPaise: 2500000, isPaid: true };
+  const c = { id: "c", type: "INCOME", amountInr: 10000, isPaid: true };
+  const patch = refundChange(p, c);
+  const after = { ...p, ...patch.purchase };
+  const linked = { ...c, ...patch.credit };
+  assert.equal(purchaseNetAmount(after), 5000);
+  assert.equal(loanExcessRemainingPaise(after), 1500000);
+  assert.equal(refundChange(after, linked), null);
+  const mixed = { ...after, ...refundChange(after, { ...c, id: "c2", amountInr: 17000 }).purchase };
+  assert.equal(purchaseNetAmount(mixed), 3000);
+  assert.equal(loanExcessRemainingPaise(mixed), 0);
+  assert.equal(refundableRemainingPaise(mixed), 300000);
+  assert.throws(() => refundChange(mixed, { ...c, id: "c3" }), /remaining/);
+  const undone = { ...mixed, ...refundChange(mixed, linked, true).purchase };
+  assert.equal(purchaseNetAmount(undone), 5000);
+  assert.equal(loanExcessRemainingPaise(undone), 800000);
+  const zeroExpense = { ...p, interestPaise: 0, excessPaise: 3000000 };
+  assert.equal(purchaseNetAmount(zeroExpense), 0);
+  assert.equal(refundableRemainingPaise(zeroExpense), 3000000);
+  assert.equal(loanExcessRemainingPaise({ ...zeroExpense, ...refundChange(zeroExpense, { ...c, amountInr: 30000 }).purchase }), 0);
+  assert.throws(() => refundChange(p, { ...c, _private: true }), /same space/);
+  assert.throws(() => refundChange({ ...p, reversed: true }, c), /active expense/);
 });

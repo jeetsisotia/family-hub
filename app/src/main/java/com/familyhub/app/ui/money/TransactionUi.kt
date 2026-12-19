@@ -193,13 +193,16 @@ fun TransactionRow(
 
 /** Refund candidates for a spend: credits within 60 days after it, not already merged, not larger than it. */
 fun refundCandidates(spend: Rec, all: List<Rec>): List<Rec> {
+    if (spend["reversed"] == true || spend.str("mergedInto").isNotBlank()) return emptyList()
     val t = spend.lng("dateMillis") ?: 0L
-    val remaining = Ledger.paise(Ledger.spendAmount(spend))
+    val remaining = Ledger.refundableRemainingPaise(spend)
+    val loanExcess = Ledger.loanExcessRemainingPaise(spend) > 0
     val merchant = spend.str("title").lowercase().take(6)
     return all.filter { r ->
         (r[PRIVATE_FLAG] == true) == (spend[PRIVATE_FLAG] == true) && recKey(r) != recKey(spend) && !r.bool("isDeleted") &&
-            r.str("type") == "INCOME" && r.str("refundOf").isBlank() && Ledger.paiseOf(r) in 1L..remaining &&
-            (r.lng("dateMillis") ?: 0L) in (t - 86_400_000L)..(t + 60L * 86_400_000L)
+            r.str("type") == "INCOME" && r.str("refundOf").isBlank() && Ledger.isPosted(r) && Ledger.paiseOf(r) in 1L..remaining &&
+            (r.lng("dateMillis") ?: 0L) >= t - Ledger.DAY &&
+            (loanExcess || (r.lng("dateMillis") ?: 0L) <= t + 60L * Ledger.DAY)
     }.sortedWith(
         compareByDescending<Rec> { merchant.isNotBlank() && it.str("title").lowercase().contains(merchant) }
             .thenByDescending { "refund" in it.str("title").lowercase() || "reversal" in it.str("title").lowercase() }
@@ -214,8 +217,9 @@ fun refundTargets(refund: Rec, all: List<Rec>): List<Rec> {
     val merchant = refund.str("title").lowercase().take(6)
     return all.filter { r ->
         (r[PRIVATE_FLAG] == true) == (refund[PRIVATE_FLAG] == true) && recKey(r) != recKey(refund) && Ledger.isSpend(r) &&
-            credit in 1L..Ledger.paise(Ledger.spendAmount(r)) &&
-            (r.lng("dateMillis") ?: 0L) in (t - 60L * 86_400_000L)..(t + 86_400_000L)
+            r["reversed"] != true && r.str("mergedInto").isBlank() && credit in 1L..Ledger.refundableRemainingPaise(r) &&
+            (r.lng("dateMillis") ?: 0L) <= t + Ledger.DAY &&
+            (Ledger.loanExcessRemainingPaise(r) > 0 || (r.lng("dateMillis") ?: 0L) >= t - 60L * Ledger.DAY)
     }.sortedWith(
         compareByDescending<Rec> { merchant.isNotBlank() && it.str("title").lowercase().contains(merchant) }
             .thenByDescending { it.lng("dateMillis") ?: 0L }
@@ -310,6 +314,16 @@ fun TransactionSheet(
     val displayAmount = Ledger.transactionDisplayAmount(rec)
     var showCategories by remember { mutableStateOf(false) }
     var showRefunds by remember(rec.str("id"), Ledger.isPersonal(rec)) { mutableStateOf(false) }
+    var selectedLoanRefund by remember(rec.str("id"), Ledger.isPersonal(rec)) { mutableStateOf<Pair<Rec, Rec>?>(null) }
+    selectedLoanRefund?.let { (purchase, credit) ->
+        GlassDialog(
+            onDismissRequest = { selectedLoanRefund = null },
+            title = { Text("Link lender refund?") },
+            text = { Text("This returns declared excess first. Only the rest reduces spending. If this is a principal correction or a different allocation, cancel and check the lender statement.") },
+            confirmButton = { TextButton(onClick = { selectedLoanRefund = null; onRefund?.invoke(purchase, credit, false) }) { Text("Link refund") } },
+            dismissButton = { TextButton(onClick = { selectedLoanRefund = null }) { Text("Cancel") } }
+        )
+    }
     var showReconciliation by remember(rec.str("id"), Ledger.isPersonal(rec)) { mutableStateOf(false) }
     var showRenewals by remember(rec.str("id"), Ledger.isPersonal(rec)) { mutableStateOf(false) }
     var renewalSearch by remember(rec.str("id"), Ledger.isPersonal(rec)) { mutableStateOf("") }
@@ -557,9 +571,13 @@ fun TransactionSheet(
                             showRefunds = !showRefunds
                         }
                         if (showRefunds) {
+                            Text("For loan payments, a linked credit repays any declared excess first. Only the rest reduces spending. Do not link principal corrections here.", style = MaterialTheme.typography.bodySmall)
                             val matches = if (type == "INCOME") refundTargets(rec, all) else refundCandidates(rec, all)
                             RefundPicker(matches, empty = "No eligible entries in this space.") { match ->
-                                if (type == "INCOME") onRefund(match, rec, false) else onRefund(rec, match, false)
+                                val purchase = if (type == "INCOME") match else rec
+                                val credit = if (type == "INCOME") rec else match
+                                if (Ledger.loanExcessRemainingPaise(purchase) > 0) selectedLoanRefund = purchase to credit
+                                else onRefund(purchase, credit, false)
                             }
                         }
                     }
@@ -715,7 +733,10 @@ fun BulkActionBar(
 }
 
 
-/** Chips to tag an entry with the saved card or account it was paid from, or just the payment method. */
+/**
+ * Two separate choices (owner decision): WHERE the money came from (a saved account or card, searchable once there are many) and HOW it was
+ * paid (UPI, cash, net banking...). Changing one never clears the other unless they cannot go together (cash has no account or card).
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PaidFromPicker(rec: Rec, sources: List<Rec>, indent: Int = 40, onPick: (Map<String, Any?>) -> Unit) {
@@ -724,43 +745,52 @@ internal fun PaidFromPicker(rec: Rec, sources: List<Rec>, indent: Int = 40, onPi
     val accounts = visible.filter { it.str("type") == "account" }
     val selectedSource = Ledger.savedFundingSource(rec, visible)
     fun end(record: Rec) = record.str("last4").takeIf { it.isNotBlank() }?.let { " ••$it" }.orEmpty()
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-        modifier = Modifier.padding(start = indent.dp, bottom = 8.dp)
-    ) {
-        cards.forEach { c ->
-            val credit = c.str("type") == "card"
-            GlassFilterChip(
-                selected = selectedSource == c,
-                onClick = { onPick(Ledger.fundingFields(c, visible, rec.str("paymentMethod"))) },
-                label = { Text((if (credit) "Credit card" else "Debit card") + " · " + c.str("title") + end(c)) },
-                leadingIcon = { Icon(Icons.Outlined.CreditCard, contentDescription = null, modifier = Modifier.size(16.dp)) }
-            )
+    var query by remember { mutableStateOf("") }
+    val q = query.trim().lowercase()
+    fun matches(r: Rec) = q.isBlank() || r.str("title").lowercase().contains(q) || r.str("last4").contains(q)
+    Column(Modifier.padding(start = indent.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Account or card", style = MaterialTheme.typography.labelMedium)
+        if (cards.size + accounts.size > 5) GlassInputField(
+            value = query, onValueChange = { query = it }, singleLine = true, placeholder = { Text("Search accounts and cards") },
+            modifier = Modifier.fillMaxWidth()
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            cards.filter(::matches).forEach { c ->
+                val credit = c.str("type") == "card"
+                GlassFilterChip(
+                    selected = selectedSource == c,
+                    onClick = { onPick(Ledger.fundingFields(c, visible, rec.str("paymentMethod"))) },
+                    label = { Text((if (credit) "Credit card" else "Debit card") + " · " + c.str("title") + end(c)) },
+                    leadingIcon = { Icon(Icons.Outlined.CreditCard, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                )
+            }
+            accounts.filter(::matches).forEach { a ->
+                GlassFilterChip(
+                    selected = selectedSource == a,
+                    onClick = { onPick(Ledger.fundingFields(a, visible, rec.str("paymentMethod"))) },
+                    label = { Text("Bank account · " + a.str("title") + end(a)) },
+                    leadingIcon = { Icon(Icons.Outlined.AccountBalance, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                )
+            }
         }
-        accounts.forEach { a ->
-            GlassFilterChip(
-                selected = selectedSource == a,
-                onClick = { onPick(Ledger.fundingFields(a, visible, rec.str("paymentMethod"))) },
-                label = { Text("Bank account · " + a.str("title") + end(a)) },
-                leadingIcon = { Icon(Icons.Outlined.AccountBalance, contentDescription = null, modifier = Modifier.size(16.dp)) }
-            )
+        if (q.isNotBlank() && cards.none(::matches) && accounts.none(::matches)) Text("Nothing matches \"$query\".", style = MaterialTheme.typography.bodySmall)
+        Text("How it was paid", style = MaterialTheme.typography.labelMedium)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            com.familyhub.app.ui.modules.PAYMENT_METHODS.filter { it != "Credit card" && it != "Debit card" }.forEach { m ->
+                GlassFilterChip(
+                    selected = rec.str("paymentMethod") == m,
+                    onClick = {
+                        // Cash or a wallet isn't paid from a card; UPI and net banking keep the bank account.
+                        val f = HashMap<String, Any?>(); f["paymentMethod"] = m
+                        if (m == "Cash" || m == "Wallet" || m == "Other") { f["cardId"] = ""; f["card"] = "None"; f["cardKind"] = "" }
+                        if (m == "Cash" || m == "Wallet") { f["accountId"] = ""; f["account"] = "" }
+                        if ((m == "UPI" || m == "Net banking") && rec.str("cardKind") == "credit") { f["cardId"] = ""; f["card"] = "None"; f["cardKind"] = "" }
+                        onPick(f)
+                    },
+                    label = { Text(m) }
+                )
+            }
         }
-        com.familyhub.app.ui.modules.PAYMENT_METHODS.filter { it != "Credit card" && it != "Debit card" }.forEach { m ->
-            GlassFilterChip(
-                selected = rec.str("paymentMethod") == m,
-                onClick = {
-                    // Cash or a wallet isn't paid from a card; UPI and net banking keep the bank account.
-                    val f = HashMap<String, Any?>(); f["paymentMethod"] = m
-                    if (m == "Cash" || m == "Wallet" || m == "Other") { f["cardId"] = ""; f["card"] = "None"; f["cardKind"] = "" }
-                    if (m == "Cash" || m == "Wallet") { f["accountId"] = ""; f["account"] = "" }
-                    if ((m == "UPI" || m == "Net banking") && rec.str("cardKind") == "credit") { f["cardId"] = ""; f["card"] = "None"; f["cardKind"] = "" }
-                    onPick(f)
-                },
-                label = { Text(m) }
-            )
-        }
+        if (cards.isEmpty() && accounts.isEmpty()) Text("Add your cards and accounts under Money to tag entries with them.", style = MaterialTheme.typography.bodySmall)
     }
-    if (cards.isEmpty() && accounts.isEmpty()) Text("Add your cards and accounts under Money to tag entries with them.",
-        style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = indent.dp, bottom = 8.dp))
 }

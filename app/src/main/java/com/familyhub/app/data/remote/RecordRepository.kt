@@ -268,7 +268,7 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
             it in setOf("isDeleted", "amountInr", "dateMillis", "type", "isPaid", "notExpense", "dueKey", "dueDateMillis", "dueKind", "subscriptionId", "importedRenewal")
         }) { "Unlink the subscription renewal before changing this entry." }
         if (Ledger.hasRefundLink(record)) require(keys != null && keys.none {
-            it in setOf("isDeleted", "amountInr", "type", "isPaid", "notExpense", "refundAmount", "refundOf", "refundAppliedPaise", "isRefund")
+            it in setOf("isDeleted", "amountInr", "type", "isPaid", "notExpense", "refundAmount", "refundOf", "refundAppliedPaise", "isRefund", "reversed", "mergedInto", "loanLinkUndo", "loanLinkMergedUndo", "principalPaise", "excessPaise")
         }) { "Unlink refunds before changing this transaction." }
     }
 
@@ -615,6 +615,11 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
         newId: String? = null
     ) {
         guardRefundEdit(collection, existing)
+        if (collection == "expenses" && existing != null && data.containsKey("amountInr")) {
+            require(com.familyhub.app.money.LoanPayments.amountEditAllowed(existing, Ledger.paiseOf(data))) {
+                "Reverse and re-record the loan payment to change its amount or allocation."
+            }
+        }
         val id = existing?.get("id") as? String
         val wasPrivate = existing?.get(PRIVATE_FLAG) == true
         val dest = target(familyId, uid, collection, private)

@@ -16,7 +16,7 @@ import { buildBackupReadPlan, ITEM_TYPES_BY_SECTION, COLLECTION_SECTIONS } from 
 import { RECORD_SPECS, getRecordDefaults, resolveFieldOptions, isRecordFieldVisible, serializeRecordValues, recordDateInput, normalizeRecordTime } from "./record-catalog.mjs";
 import { mountRecordsPanel, recordShortcutMarkup, homeQuickToolsMarkup } from "./records-panel.mjs";
 import { splitParties, splitMemberFields, splitPartyName, splitBalance, splitPaymentIdentity } from "./split-settlement.mjs";
-import { financePlan, withFinanceDocuments, categoryMergePlan, normCategory, orderCategories, reorderCategories, purchaseNetAmount, isPosted, canChangePostingStatus, postingStatusChange, touchesAccount, touchesCard, refundChange, hasRefundLink, recurringSuggestions, matchImportedRenewal, generatedDueId, renewalRefundPurchase, renewalReviewOptions, subscriptionPayments, reconcileTransfer, duplicateReferenceCandidates, duplicateReviewChange, transactionNotesFields, transactionTagChange, transactionReviewGroups, merchantHistory, recordKey, instrumentHasHistory, paise, endOfDay } from "./finance-tools.mjs";
+import { financePlan, withFinanceDocuments, categoryMergePlan, normCategory, orderCategories, reorderCategories, purchaseNetAmount, isPosted, canChangePostingStatus, postingStatusChange, touchesAccount, touchesCard, refundChange, loanExcessRemainingPaise, hasRefundLink, recurringSuggestions, matchImportedRenewal, generatedDueId, renewalRefundPurchase, renewalReviewOptions, subscriptionPayments, reconcileTransfer, duplicateReferenceCandidates, duplicateReviewChange, transactionNotesFields, transactionTagChange, transactionReviewGroups, merchantHistory, recordKey, instrumentHasHistory, paise, endOfDay } from "./finance-tools.mjs";
 import { loadReceipt, receiptKey, removeReceipt, saveReceipt } from "./transaction-receipt.mjs";
 import { mountFinancePanel } from "./finance-panel.mjs";
 import { healthPlan, withHealthDocuments } from "./health-tools.mjs";
@@ -2339,7 +2339,7 @@ function refundOptions(rec) {
     const purchase = T(rec) === "INCOME" ? row : rec;
     const credit = T(rec) === "INCOME" ? rec : row;
     const unlink = credit.refundOf === purchase.id;
-    if (!unlink && Math.abs(num(credit.dateMillis) - num(purchase.dateMillis)) > 60 * DAY) continue;
+    if (!unlink && loanExcessRemainingPaise(purchase) === 0 && Math.abs(num(credit.dateMillis) - num(purchase.dateMillis)) > 60 * DAY) continue;
     if (!unlink && num(credit.dateMillis) < num(purchase.dateMillis) - DAY) continue;
     try {
       if (refundChange(purchase, credit, unlink)) options.push({ row, purchase, credit, unlink });
@@ -2911,12 +2911,17 @@ function openTx(rec) {
   document.querySelector(`input[name="kind"][value="${t === "INCOME" ? "INCOME" : "EXPENSE"}"]`).checked = true;
   $("txTitle").value = rec ? (rec.title || "") : "";
   $("txAmount").value = rec ? num(rec.amountInr) : "";
+  $("txAmount").readOnly = !!rec && T(rec) === "EMI" && typeof rec.principalPaise === "number";
   const refundSummary = $("txRefundSummary");
   $("txPostingStatus").hidden = !rec || isPosted(rec);
   $("txPostingStatus").textContent = rec?.status || "Unposted";
   const net = rec && isSpend(rec) ? spendAmt(rec) : null;
   refundSummary.hidden = net === null || net === num(rec.amountInr);
   refundSummary.textContent = refundSummary.hidden ? "" : `Net spending ${inr(net)} after ${inr(num(rec.amountInr) - net)} in refunds. The amount above is the original purchase.`;
+  if ($("txAmount").readOnly) {
+    refundSummary.hidden = false;
+    refundSummary.textContent = "Loan payment amount and allocation are fixed. Reverse and record the payment again in the Android app to correct them.";
+  }
   if (rec && hasRefundLink(rec)) {
     refundSummary.hidden = false;
     refundSummary.textContent = [refundSummary.textContent, "Unlink refunds before editing or deleting this entry."].filter(Boolean).join(" ");
@@ -2989,6 +2994,7 @@ $("txRefundApply").addEventListener("click", async () => {
   if (!edit) return;
   if (DEMO) { $("txRefundStatus").textContent = "Demo: nothing is saved."; return; }
   const { purchase, credit, unlink } = edit;
+  if (!unlink && loanExcessRemainingPaise(purchase) > 0 && !window.confirm("Link this credit? It repays declared loan excess first; only the remainder reduces spending. Principal corrections are separate.")) return;
   const scope = captureMutationScope();
   const activeEdit = editing;
   const button = $("txRefundApply");
@@ -3149,6 +3155,7 @@ $("txForm").addEventListener("submit", async (e) => {
   if (editing && hasRefundLink(editing)) { toast("Unlink refunds before editing this entry."); return; }
   const amt = Number($("txAmount").value);
   if (!(amt > 0)) { toast("Enter an amount"); return; }
+  if (editing && T(editing) === "EMI" && typeof editing.principalPaise === "number" && paise(amt) !== paise(num(editing.amountInr))) { toast("Reverse and re-record the loan payment in Android to correct its amount."); return; }
   const kind = document.querySelector('input[name="kind"]:checked').value;
   const [ptype, pref] = $("txPaid").value.split("|");
   const privateSpace = $("txPrivate").checked || !S.familyId;
