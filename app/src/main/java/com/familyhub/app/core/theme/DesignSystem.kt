@@ -7,6 +7,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -327,8 +328,11 @@ fun GroupedSwitchRow(
         icon = icon,
         tile = tile,
         divider = divider,
-        onClick = { tick(); onChange(!checked) },
-        trailing = { Switch(checked = checked, onCheckedChange = { tick(); onChange(it) }) }
+        modifier = Modifier.toggleable(value = checked, role = androidx.compose.ui.semantics.Role.Switch) {
+            tick()
+            onChange(it)
+        },
+        trailing = { Switch(checked = checked, onCheckedChange = null) }
     )
 }
 
