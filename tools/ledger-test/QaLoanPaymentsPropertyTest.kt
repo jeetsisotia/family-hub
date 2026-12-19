@@ -95,7 +95,45 @@ fun main() {
     val id1 = LoanPayments.eventId("L1", "PREPAY", 5000_00, at(2026, 3, 3), "A1")
     if (id1 == LoanPayments.eventId("L1", "PREPAY", 5000_00, at(2026, 3, 3) + 3_600_000L, "A1"))
         finding("LOAN-5", "two genuine prepayments of the same amount on the same day from the same account share one id and overwrite each other (idempotency vs. real second payment).")
+    if (afterEnd > 0 && System.getenv("QA_STRICT_LOAN") == "1") check("LOAN-6 strict", false)
     if (afterEnd > 0) finding("LOAN-6", "$afterEnd closing payments dated after the loan's last scheduled due date leave the loan open with full outstanding principal (the event is only applied while walking the schedule).")
+    // ---- overdue balances, late foreclosure, reversal (retained regression for the owner's Build 368 checklist) ----
+    run {
+        val l = mapOf<String, Any?>("id" to "L1", "type" to "loan", "title" to "QA loan", "principal" to 600000.0, "interestRate" to 10.0, "tenureMonths" to 36.0, "startMillis" to at(2025, 1, 1), "isDeleted" to false)
+        val base = Ledger.loanStatus(l, emptyList(), now)
+        check("overdue setup: nothing paid, some instalments overdue", base.schedule.any { it.status == "OVERDUE" })
+        val mid = at(2026, 8, 15)
+        val outMid = Math.round(base.outstandingPrincipal * 100.0)
+        val spC = LoanPayments.split("FORECLOSE", 400000_00L, outMid, 0)!!
+        val fc = LoanPayments.eventRecord(l, "FORECLOSE", "TENURE", 400000_00L, spC, mid, null, "u", "QA", now) + mapOf("id" to "fc1", "isPaid" to true)
+        val s1 = Ledger.loanStatus(l, listOf(fc), now)
+        check("late foreclosure: nothing stays overdue", s1.schedule.none { it.status == "OVERDUE" })
+        check("late foreclosure: closes the loan", s1.outstandingPrincipal < 0.01, "${s1.outstandingPrincipal}")
+        check("late foreclosure: paying less than the balance still closes (rest is interest/charges)", spC.principal <= outMid && spC.total == 400000_00L)
+        for ((nm, mut) in listOf("reversed" to mapOf<String, Any?>("reversed" to true), "deleted" to mapOf("isDeleted" to true))) {
+            val gone = Ledger.loanStatus(l, listOf(fc + mut), now)
+            check("$nm closing payment: loan is as without it", Math.abs(gone.outstandingPrincipal - base.outstandingPrincipal) < 0.011 && gone.schedule.count { it.status == "OVERDUE" } == base.schedule.count { it.status == "OVERDUE" })
+            check("$nm payment: summary ignores it", LoanPayments.summary("L1", listOf(fc + mut), false).cashOut == 0L)
+            val sm = Ledger.summary(mapOf("expenses" to listOf(fc + mut), "items" to listOf(l)), at(2026, 1, 1), at(2026, 12, 31), now, null)
+            check("$nm payment: not counted as spending", sm.spent == 0.0, "${sm.spent}")
+        }
+        // a partial prepayment on an overdue loan lowers the balance by its principal and does not mark overdue instalments paid
+        val spP = LoanPayments.split("PREPAY", 50000_00L, outMid, 0)!!
+        val pp = LoanPayments.eventRecord(l, "PREPAY", "TENURE", 50000_00L, spP, mid, null, "u", "QA", now) + mapOf("id" to "pp1", "isPaid" to true)
+        val s2 = Ledger.loanStatus(l, listOf(pp), now)
+        check("overdue + prepayment: instalments still overdue (a prepayment is not an EMI)", s2.schedule.count { it.status == "OVERDUE" } >= 1)
+        check("overdue + prepayment: outstanding is lower than without", s2.outstandingPrincipal < base.outstandingPrincipal)
+    }
+    // ---- LOAN-5 retained: genuine repeat vs retry ----
+    // A retry (same confirmation sent twice) must be one record; two genuine confirmations (even same amount, day, account) must be two.
+    // Content-only ids cannot tell them apart.
+    run {
+        val d = at(2026, 3, 3)
+        val retry = LoanPayments.eventId("L1", "PREPAY", 5000_00, d, "A1") == LoanPayments.eventId("L1", "PREPAY", 5000_00, d, "A1")
+        check("LOAN-5: a retry is idempotent", retry)
+        val sameButGenuine = LoanPayments.eventId("L1", "PREPAY", 5000_00, d, "A1") != LoanPayments.eventId("L1", "PREPAY", 5000_00, d + 3_600_000L, "A1")
+        if (!sameButGenuine) { finding("LOAN-5", "two genuine prepayments of the same amount on the same day from the same account get the same id and the second overwrites the first. Fix idea: one id per confirmation (a nonce created when the dialog opens), reused on retry."); if (System.getenv("QA_STRICT_LOAN") == "1") check("LOAN-5 strict", false) }
+    }
     println(if (fails == 0) "ALL PASSED ($n checks, $findings finding(s))" else "FAILED $fails of $n")
     if (fails != 0) kotlin.system.exitProcess(1)
 }

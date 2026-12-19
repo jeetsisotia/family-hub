@@ -1,0 +1,10 @@
+# id|type|amountInr|principalPaise|refundAmount|notExpense|isPaid   (synthetic; paise ints; empty = absent)
+plain-expense|EXPENSE|1000.00|||||
+expense-refunded|EXPENSE|1000.00||250.00||
+emi-legacy|EMI|20000.00||||true
+emi-split-prepay|EMI|100000.00|9500000|||true
+emi-split-close|EMI|250000.00|24000000|||true
+emi-split-all-principal|EMI|50000.00|5000000|||true
+emi-principal-too-big|EMI|1000.00|999999|||true
+emi-split-refunded|EMI|10000.00|800000|500.00||true
+emi-not-expense|EMI|10000.00|800000||true|true
