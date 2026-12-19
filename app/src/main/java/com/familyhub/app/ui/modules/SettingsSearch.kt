@@ -1,17 +1,23 @@
 package com.familyhub.app.ui.modules
 
-/** Search only settings that are actually available from the current host. */
-internal enum class SettingsSection(val needsNavigation: Boolean, vararg val terms: String) {
-    DISPLAY(true, "Display appearance theme system light dark mode", "Accessibility text size feedback font vibration"),
-    NOTIFICATIONS(false, "Notifications morning brief time schedule", "Private widgets home screen"),
-    ALERTS(false, "Notifications alerts sound silent vibration ringtone volume send a test alert refresh",
+/** Headings are shared by the screen and its search index. */
+internal enum class SettingsSection(val heading: String, val needsNavigation: Boolean, vararg val terms: String) {
+    ACCOUNT("Account & Profile", false, "Advanced sign out switch Google account log out"),
+    FAMILY("Family & Sharing", true, "My families switch join create household"),
+    NOTIFICATIONS("Notifications & Sounds", false, "Morning brief time schedule",
+        "Alerts alert categories sound silent vibration ringtone volume send a test alert refresh",
         "Notification permission blocked Do Not Disturb DND", "Battery background exact alarms reminders"),
-    AI(true, "AI intelligence providers Gemini OpenRouter Groq keys", "AI settings assistant answers",
+    DISPLAY("Appearance & Display", true, "Appearance theme system light dark mode", "Accessibility text size feedback font vibration"),
+    HOME("Home & Navigation", false, "Private widgets home screen"),
+    PRIVACY("Privacy & Security", true, "Privacy centre app lock", "Connected apps Gmail Calendar connectors permissions"),
+    AI("AI Preferences", true, "AI intelligence providers Gemini OpenRouter Groq keys", "AI settings assistant answers",
         "AI memory SARAH remembers"),
-    CONNECTED(true, "Connected apps Gmail Calendar connectors permissions"),
-    DATA(true, "Data storage backup back up restore recently deleted reset"),
-    DEVICES(false, "Devices web computer Windows Chrome Edge Linux Chromebook install", "SARAH AI on the web", "Send the link to myself"),
-    ADVANCED(false, "Advanced sign out switch Google account log out")
+    LOCALE("Language & Region", false, "Device language locale", "Date time zone format"),
+    DATA("Data & Backup", true, "Data storage backup back up restore recently deleted reset"),
+    BATTERY("Background & Battery", false, "Battery app info background limits power reminders"),
+    HELP("Help & Support", false, "Troubleshooting guide sync reminders help"),
+    ABOUT("About SARAH AI", false, "App version build", "Devices web computer Windows Chrome Edge Linux Chromebook install",
+        "SARAH AI on the web", "Send the link to myself")
 }
 
 private val separators = Regex("[^\\p{L}\\p{N}]+")
@@ -24,13 +30,15 @@ internal fun settingsResults(
     val words = searchWords(query)
     return SettingsSection.values().filterTo(linkedSetOf()) { section ->
         if (section.needsNavigation && !canNavigate) return@filterTo false
-        val terms = when (section) {
-            SettingsSection.ALERTS -> section.terms.toList() + channelLabels.map { "Notifications alerts sound $it" }
-            SettingsSection.ADVANCED -> section.terms.toList() + if (canNavigate) listOf("Plugins optional features") else emptyList()
-            else -> section.terms.toList()
+        val extra = when (section) {
+            SettingsSection.ACCOUNT -> if (canNavigate) listOf("My profile contact details") else emptyList()
+            SettingsSection.NOTIFICATIONS -> channelLabels + if (canNavigate) listOf("Notification inbox") else emptyList()
+            SettingsSection.HOME -> if (canNavigate) listOf("Arrange home widgets", "Plugins optional features") else emptyList()
+            else -> emptyList()
         }
-        terms.any { term ->
-            val tokens = searchWords(term)
+        val heading = searchWords(section.heading)
+        (section.terms.toList() + extra).any { term ->
+            val tokens = heading + searchWords(term)
             words.all { word -> tokens.any { it.startsWith(word) } }
         }
     }

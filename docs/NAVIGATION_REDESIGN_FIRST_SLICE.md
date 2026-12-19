@@ -279,3 +279,9 @@ Local evidence includes 12 ContactOfferTest checks, 15 ProfileSaveTest checks, Q
 ## Visible Settings labels
 
 Search recognizes punctuation, conjunctions and word prefixes in the visible headings and actions, including “AI & Intelligence”, “Data & backup”, “Devices & Web” and “Send a test alert”. The mandatory unit test job now includes SettingsSearchTest, ProfileSaveTest and ContactOfferTest. All three commands passed locally. This branch still needs CI and independent Android review.
+
+## Twelve-section Settings pass
+
+The Android screen and search index now share all twelve headings from the 2.5.8 roadmap. Account and Family reuse Profile and Families. Notifications includes the inbox, morning brief, diagnostics, tests and expandable channel list. Search expands channels. Appearance links to the current display and accessibility screens. Home includes widget ordering, privacy and plugins. Privacy links to the existing centre and connectors. AI and Data retain their current actions. Language and Region opens phone-wide Android settings. Background and Battery opens App info. Help supplies offline troubleshooting. About shows the installed version and existing device links.
+
+Verify search by heading, every visible label, unavailable navigation callbacks and denied settings intents. Use large text and TalkBack with the keyboard open. Check that returning from Android Settings preserves the search and refreshes diagnostics. The source checks do not prove layout or delivery. N-CH-3, full category quiet hours, lock-screen privacy and device verification remain open. Do not count these links as in-app localization.
