@@ -28,10 +28,19 @@ object DoseRules {
             val deduct = stock != null && stock >= 1.0
             Change(true, deduct, if (deduct) stock!! - 1 else null, short = stock != null && !deduct)
         } else {
-            // A dose ticked before this rule existed has no marker; the old code always took one off for it.
+            // Give back exactly what this dose took. A recorded amount (written by this app or the browser, in the shown unit) wins; a dose
+            // flagged short with no recorded amount gives back nothing rather than a guessed whole unit; a dose ticked before any marker
+            // existed keeps the old one-unit rule.
+            val recorded = ((doc["stockDeducted"] as? Map<*, *>)?.get(slot) as? Number)?.toDouble()?.takeIf { it.isFinite() && it >= 0.0 }
+            val short = (doc["stockShort"] as? Map<*, *>)?.get(slot) == true
             val marker = (doc["stockUsed"] as? Map<*, *>)?.get(slot)
-            val restore = stock != null && (marker == true || marker == null)
-            Change(false, false, if (restore) stock!! + 1 else null)
+            val back = when {
+                recorded != null -> recorded
+                short -> 0.0
+                marker == true || marker == null -> 1.0
+                else -> 0.0
+            }
+            Change(false, false, if (stock != null && back > 0.0) stock + back else null)
         }
     }
 
@@ -40,6 +49,8 @@ object DoseRules {
         put("taken.$slot", c.taken)
         put("stockUsed.$slot", c.stockUsed)
         put("stockShort.$slot", c.short)
+        // What this dose took from the stock (one unit, or nothing when short), so an undo from any client gives back exactly that.
+        put("stockDeducted.$slot", if (c.taken && c.stockUsed) 1.0 else 0.0)
         c.stock?.let { put("stock", it) }
     }
 

@@ -1,0 +1,99 @@
+import com.familyhub.app.money.EmiLink
+import com.familyhub.app.money.Ledger
+import com.familyhub.app.money.LoanPayments
+
+private var fails = 0; private var n = 0
+private fun check(name: String, ok: Boolean) { n++; if (ok) println("PASS $name") else { fails++; println("FAIL $name") } }
+private fun date(y: Int, m: Int, d: Int): Long = java.util.Calendar.getInstance().apply { clear(); set(y, m - 1, d, 12, 0) }.timeInMillis
+
+/** Loan repayments: one atomic record, principal is not consumption, interest and fees are, no double deduction, no double record. */
+fun main() {
+    val now = date(2026, 12, 19)
+    val loan = mapOf<String, Any?>("id" to "L1", "type" to "loan", "title" to "Home", "principal" to 1_000_000.0, "interestRate" to 9.0, "tenureMonths" to 120.0, "startMillis" to date(2025, 1, 5))
+    val acct = mapOf<String, Any?>("id" to "A1", "type" to "account", "title" to "HDFC", "openingBalance" to 1_000_000.0, "openingDateMillis" to date(2025, 1, 1))
+    fun apply(r: Map<String, Any?>, ch: List<EmiLink.Change>): Map<String, Any?> = ch.firstOrNull { Ledger.id(it.rec) == Ledger.id(r) }?.let { r + it.fields } ?: r
+
+    // split
+    val part = LoanPayments.split("PREPAY", 20_000_000L, 80_000_000L, 0L)!!
+    check("a part-prepayment is all principal", part.principal == 20_000_000L && part.interest == 0L && part.fee == 0L && part.expense == 0L)
+    val close = LoanPayments.split("FORECLOSE", 80_500_000L, 80_000_000L, 100_000L)!!
+    check("closing: principal left cleared, the rest is interest, the lender fee is a fee (8,00,000 + 4,000 + 1,000)", close.principal == 80_000_000L && close.interest == 400_000L && close.fee == 100_000L && close.total == 80_500_000L)
+    check("a fee at or above the amount is refused", LoanPayments.split("PREPAY", 1000L, 5000L, 1000L) == null && LoanPayments.split("PREPAY", 1000L, 5000L, -1L) == null)
+    check("over-paying a part-prepayment keeps the excess visible as interest, never lost", LoanPayments.split("PREPAY", 900L, 500L, 0L)!!.let { it.principal == 500L && it.interest == 400L && it.total == 900L })
+
+    // record and spending
+    val s = LoanPayments.split("PREPAY", 20_050_000L, 80_000_000L, 50_000L)!!
+    val rec = LoanPayments.eventRecord(loan, "PREPAY", "TENURE", 20_050_000L, s, date(2026, 12, 10), "A1" to "HDFC", "u1", "Jeet", now)
+    check("the record carries the full cash, the split and the event", rec["amountInr"] == 200_500.0 && rec["principalPaise"] == 20_000_000L - 0L && rec["feePaise"] == 50_000L && rec["loanEvent"] == "PREPAY")
+    check("spending counts only interest and fees (the 500 fee), not the 2,00,000 principal", Ledger.spendAmount(rec) == 500.0 && Ledger.isSpend(rec))
+    val legacy = mapOf<String, Any?>("type" to "EMI", "amountInr" to 20_660.0, "isPaid" to true)
+    check("a record saved before the split counts in full: nothing is silently rewritten", Ledger.spendAmount(legacy) == 20_660.0)
+    check("a principal larger than the payment can never make spending negative", Ledger.spendAmount(legacy + ("principalPaise" to 99_999_999L)) == 0.0)
+    check("a non-EMI record ignores a principal field", Ledger.spendAmount(mapOf("type" to "EXPENSE", "amountInr" to 100.0, "principalPaise" to 5000L)) == 100.0)
+
+    // account balance: full cash out, once
+    val bal = Ledger.accountBalance(acct, listOf(rec + ("id" to "e1")), emptyList(), now)
+    check("the account loses the full 2,00,500 once", bal.moneyOut == 200_500.0 && bal.balance == 799_500.0)
+    check("no account chosen: the payment is saved without touching any account", LoanPayments.eventRecord(loan, "PREPAY", "TENURE", 20_050_000L, s, date(2026, 12, 10), null, "u1", "Jeet", now).let { !it.containsKey("accountId") })
+
+    // LOAN-5: one id per operation, not per amount/day/account
+    val op1 = LoanPayments.newOperationId(); val op2 = LoanPayments.newOperationId()
+    check("every new operation gets its own id", op1 != op2 && op1.isNotBlank())
+    check("a retry, double tap or offline replay of one operation keeps its id", LoanPayments.eventId("L1", "PREPAY", op1) == LoanPayments.eventId("L1", "PREPAY", op1))
+    check("two genuine payments of the same amount, day and account get different record ids", LoanPayments.eventId("L1", "PREPAY", op1) != LoanPayments.eventId("L1", "PREPAY", op2))
+    val r1 = LoanPayments.eventRecord(loan, "PREPAY", "TENURE", 20_050_000L, s, date(2026, 12, 10), "A1" to "HDFC", "u1", "Jeet", now, op1)
+    val r2 = LoanPayments.eventRecord(loan, "PREPAY", "TENURE", 20_050_000L, s, date(2026, 12, 10), "A1" to "HDFC", "u1", "Jeet", now, op2)
+    val saved = mapOf(LoanPayments.eventId("L1", "PREPAY", op1) to r1, LoanPayments.eventId("L1", "PREPAY", op2) to r2)
+    check("both same-day identical payments survive as two records", saved.size == 2 && r1["operationId"] == op1 && r2["operationId"] == op2)
+    val saved2 = HashMap(saved); saved2[LoanPayments.eventId("L1", "PREPAY", op1)] = r1
+    check("saving the first one again (retry) leaves exactly two records", saved2.size == 2)
+    check("an empty operation id is refused", runCatching { LoanPayments.eventId("L1", "PREPAY", "") }.isFailure)
+    val twoSame = listOf(r1 + ("id" to "x1"), r2 + ("id" to "x2"))
+    check("two identical payments take twice the cash and lower the loan twice", Ledger.accountBalance(acct, twoSame, emptyList(), now).moneyOut == 401_000.0 && Math.abs((Ledger.loanStatus(loan, emptyList(), now).outstandingPrincipal - Ledger.loanStatus(loan, twoSame, now).outstandingPrincipal) - 400_000.0) < 1.0)
+
+    // validation
+    check("a valid payment has no problem", LoanPayments.problem(loan, "PREPAY", 20_050_000L, s, date(2026, 12, 10), now, acct) == null)
+    check("a future date is refused", LoanPayments.problem(loan, "PREPAY", 20_050_000L, s, date(2027, 1, 5), now, acct) != null)
+    check("a date before the loan started is refused", LoanPayments.problem(loan, "PREPAY", 20_050_000L, s, date(2024, 1, 5), now, acct) != null)
+    check("an account from the other space is refused", LoanPayments.problem(loan, "PREPAY", 20_050_000L, s, date(2026, 12, 10), now, acct + ("_private" to true)) != null)
+    check("parts that do not add up are refused", LoanPayments.problem(loan, "PREPAY", 20_050_001L, s, date(2026, 12, 10), now, acct) != null)
+
+    // loan status: the payment lowers the liability once
+    val e = rec + mapOf("id" to "e1")
+    val base = Ledger.loanStatus(loan, emptyList(), now); val after = Ledger.loanStatus(loan, listOf(e), now)
+    check("the liability falls by the principal only (2,00,000), the fee does not reduce it", Math.abs((base.outstandingPrincipal - after.outstandingPrincipal) - 200_000.0) < 1.0)
+
+    val nwBefore = Ledger.accountBalance(acct, emptyList(), emptyList(), now).balance - base.outstandingPrincipal
+    val nwAfter = Ledger.accountBalance(acct, listOf(e), emptyList(), now).balance - after.outstandingPrincipal
+    check("net worth falls only by the 500 charge: cash out 2,00,500 minus liability down 2,00,000", Math.abs((nwBefore - nwAfter) - 500.0) < 1.0)
+
+    // bank debit linking: one outflow, one event
+    val debit = mapOf<String, Any?>("id" to "d1", "type" to "EXPENSE", "title" to "NEFT HOME LOAN", "amountInr" to 200_500.0, "dateMillis" to date(2026, 12, 10), "isPaid" to true, "accountId" to "A1", "account" to "HDFC", "category" to "Other")
+    val plan = LoanPayments.linkToBankDebit(e, debit, now)
+    check("a matching bank debit can be linked", plan.ok && plan.changes.size == 2)
+    val d2 = apply(debit, plan.changes); val e2 = apply(e, plan.changes)
+    check("the debit becomes the payment with the split", d2["loanEvent"] == "PREPAY" && d2["principalPaise"] == 20_000_000L && Ledger.type(d2) == "EMI")
+    check("the saved entry is merged and no longer touches the account", e2["mergedInto"] == "d1" && e2["accountId"] == "")
+    val both = listOf(d2 + ("id" to "d1"), e2)
+    check("after linking the account loses the money once, not twice", Ledger.accountBalance(acct, both, emptyList(), now).moneyOut == 200_500.0)
+    check("after linking, spending counts once and only the fee", both.filter { Ledger.isSpend(it) && it["mergedInto"] == null }.sumOf { Ledger.spendAmount(it) } == 500.0)
+    check("after linking, the loan sees one payment", Math.abs((base.outstandingPrincipal - Ledger.loanStatus(loan, both, now).outstandingPrincipal) - 200_000.0) < 1.0)
+    check("undo restores both entries exactly", plan.changes.all { c -> c.undo.filterKeys { it != "updatedAt" }.all { (k, v) -> (c.rec[k]) == v } })
+    check("a debit of another amount is refused", !LoanPayments.linkToBankDebit(e, debit + ("amountInr" to 100.0), now).ok)
+    check("a debit already used is refused", !LoanPayments.linkToBankDebit(e, debit + ("mergedInto" to "x"), now).ok)
+    check("an income entry is refused", !LoanPayments.linkToBankDebit(e, debit + ("type" to "INCOME"), now).ok)
+    check("an ordinary EMI entry is not a prepayment link", !LoanPayments.linkToBankDebit(mapOf("id" to "x", "type" to "EMI"), debit, now).ok)
+
+    // dues and display
+    val dues = Ledger.dues(mapOf("items" to listOf(loan), "expenses" to listOf(e + ("dueDateMillis" to date(2026, 12, 10)))), date(2026, 12, 1), date(2026, 12, 31), now)
+    check("a prepayment never appears as a scheduled EMI row in the calendar", dues.none { it.sourceId == "e1" || it.title.contains("prepayment") })
+    val sm = LoanPayments.summary("L1", listOf(e, rec + mapOf("id" to "e3", "loanId" to "L1")), false)
+    check("the summary shows cash out, principal, interest and fees apart", sm.cashOut == 40_100_000L)
+    check("the summary expense is interest plus fees only", sm.expense == 100_000L && sm.principal == 40_000_000L && sm.fees == 100_000L)
+    val inst = Ledger.loanStatus(loan, emptyList(), now).schedule.first()
+    val isplit = LoanPayments.instalmentSplit(inst, Ledger.paise(inst.emi))
+    check("a scheduled instalment splits into its principal and interest", isplit.principal == Ledger.paise(inst.principal) && isplit.total == Ledger.paise(inst.emi) && isplit.interest > 0)
+
+    println(if (fails == 0) "ALL PASSED ($n checks)" else "FAILURES: $fails")
+    if (fails > 0) System.exit(1)
+}

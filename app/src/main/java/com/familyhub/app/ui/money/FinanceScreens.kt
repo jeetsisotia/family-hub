@@ -41,6 +41,8 @@ import androidx.compose.ui.unit.dp
 import com.familyhub.app.core.theme.GlassCard
 import com.familyhub.app.data.remote.Rec
 import com.familyhub.app.money.Ledger
+import com.familyhub.app.money.LoanPayments
+import com.familyhub.app.ui.common.ChoiceChips
 import com.familyhub.app.ui.AppEnv
 import com.familyhub.app.ui.common.PhotoCodec
 import com.familyhub.app.ui.common.ScreenTopBar
@@ -992,19 +994,45 @@ fun LoanDetailScreen(env: AppEnv, loanId: String) {
             }
             // 2.2: what a part-prepayment or closing the loan now would do (calculation only; nothing is recorded).
             if (l.outstandingPrincipal > 0 && l.emi > 0) item {
-                PrepayCard(l) { amountInr, event, mode ->
+                val payAccounts = remember(env.data) { env.data["items"].orEmpty().filter { it.str("type") == "account" && Ledger.live(it) && Ledger.isPersonal(it) == Ledger.isPersonal(loan) } }
+                PrepayCard(l, payAccounts) { amountInr, event, mode, dateMillis, account, feeInr, operationId ->
                     scope.launch {
                         try {
-                            val data = HashMap<String, Any?>()
-                            data["type"] = "EMI"; data["title"] = loan.str("title") + if (event == "FORECLOSE") " closing payment" else " prepayment"
-                            data["loanId"] = recordId; data["loanEvent"] = event; data["prepayMode"] = mode
-                            data["amountInr"] = amountInr; data["category"] = "Loan"; data["dateMillis"] = System.currentTimeMillis()
-                            data["isPaid"] = true; data["isDeleted"] = false; data["memberUid"] = env.uid; data["memberName"] = env.profile.name
-                            data["createdAt"] = System.currentTimeMillis()
-                            env.repo.saveScoped(env.familyId, env.uid, "expenses", null, data, Ledger.isPersonal(loan))
+                            // One record carries the cash, the split (principal / interest / fee), the date and the paying account, so the account balance,
+                            // the loan balance and spending change together or not at all.
+                            val amountPaise = Ledger.paise(amountInr)
+                            val split = LoanPayments.split(event, amountPaise, Ledger.paise(l.outstandingPrincipal), Ledger.paise(feeInr))
+                            val accountRec = account?.let { a -> payAccounts.firstOrNull { it.str("id") == a.first } }
+                            val problem = LoanPayments.problem(loan, event, amountPaise, split, dateMillis, System.currentTimeMillis(), accountRec)
+                            if (problem != null || split == null) { android.widget.Toast.makeText(context, problem ?: "Check the amounts.", android.widget.Toast.LENGTH_LONG).show(); return@launch }
+                            val data = HashMap(LoanPayments.eventRecord(loan, event, mode, amountPaise, split, dateMillis, account, env.uid, env.profile.name, System.currentTimeMillis(), operationId))
+                            data["loanId"] = recordId
+                            // One id per payment operation (made when the person starts recording it): a retry, a double tap or an offline replay rewrites the same record, while a second real payment of the same amount gets its own.
+                            val stableId = LoanPayments.eventId(recordId, event, operationId)
+                            env.repo.saveScoped(env.familyId, env.uid, "expenses", null, data, Ledger.isPersonal(loan), newId = stableId)
                         } catch (e: Exception) {
                             android.widget.Toast.makeText(context, "Could not save: ${e.message}", android.widget.Toast.LENGTH_LONG).show()
                         }
+                    }
+                }
+            }
+            // Prepayments and a closing payment are shown on their own, never as a scheduled EMI row.
+            val extraPayments = env.data["expenses"].orEmpty().filter {
+                Ledger.isPosted(it) && LoanPayments.isEvent(it) && it.str("mergedInto").isBlank() && Ledger.isPersonal(it) == Ledger.isPersonal(loan) && it.str("loanId") == recordId && it["reversed"] != true
+            }.sortedByDescending { (it["dateMillis"] as? Number)?.toLong() ?: 0L }
+            if (extraPayments.isNotEmpty()) item {
+                val sum = LoanPayments.summary(recordId, extraPayments, Ledger.isPersonal(loan))
+                GlassCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("PREPAYMENTS AND CLOSING PAYMENT", style = MaterialTheme.typography.labelMedium)
+                        extraPayments.forEach { r ->
+                            val split = (r["principalPaise"] as? Number)?.let { LoanPayments.Split(it.toLong(), (r["interestPaise"] as? Number)?.toLong() ?: 0L, (r["feePaise"] as? Number)?.toLong() ?: 0L) }
+                            Text("${formatDate((r["dateMillis"] as? Number)?.toLong())} • ${if (r.str("loanEvent") == "FORECLOSE") "Closing payment" else "Prepayment"} • ${inr(Ledger.amount(r))}" +
+                                (r.str("account").takeIf { it.isNotBlank() && it != "None" }?.let { " from $it" } ?: ""), style = MaterialTheme.typography.bodyMedium)
+                            if (split != null) Text("Principal ${inr(Ledger.rupees(split.principal))} • interest ${inr(Ledger.rupees(split.interest))} • charges ${inr(Ledger.rupees(split.fee))}", style = MaterialTheme.typography.labelSmall)
+                            else Text("Saved before the split was recorded: shown as the full amount.", style = MaterialTheme.typography.labelSmall)
+                        }
+                        if (sum.principal > 0L) Text("Together: ${inr(Ledger.rupees(sum.cashOut))} left your accounts, ${inr(Ledger.rupees(sum.principal))} lowered what you owe, ${inr(Ledger.rupees(sum.expense))} counted as spending.", style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }
@@ -1107,8 +1135,18 @@ fun TransferScreen(env: AppEnv) {
 
 /** "What if I prepay?" on a loan: interest and months saved, from this loan's own figures; bank charges not included. */
 @Composable
-private fun PrepayCard(l: Ledger.LoanStatus, onRecord: (amountInr: Double, event: String, mode: String) -> Unit) {
+private fun PrepayCard(
+    l: Ledger.LoanStatus, accounts: List<Map<String, Any?>>,
+    onRecord: (amountInr: Double, event: String, mode: String, dateMillis: Long, account: Pair<String, String>?, feeInr: Double, operationId: String) -> Unit
+) {
+    val ctx = LocalContext.current
+    var payDate by rememberSaveable { mutableStateOf(Ledger.startOfDay(System.currentTimeMillis()) + 12 * 3_600_000L) }
+    var payAccountId by rememberSaveable { mutableStateOf("") }
+    var feeText by rememberSaveable { mutableStateOf("") }
     var confirm by rememberSaveable { mutableStateOf<String?>(null) }
+    var opId by rememberSaveable { mutableStateOf("") }
+    // A new operation id each time recording starts; the dialog keeps it, so a double tap or retry of this one payment is idempotent.
+    fun startRecording(kind: String) { opId = LoanPayments.newOperationId(); confirm = kind }
     var open by rememberSaveable { mutableStateOf(false) }
     var amountText by rememberSaveable { mutableStateOf("") }
     confirm?.let { c ->
@@ -1116,8 +1154,25 @@ private fun PrepayCard(l: Ledger.LoanStatus, onRecord: (amountInr: Double, event
         if (amt == null) confirm = null else AlertDialog(
             onDismissRequest = { confirm = null },
             title = { Text(if (c == "FORECLOSE") "Record closing payment?" else "Record prepayment?") },
-            text = { Text("${inr(amt)} paid towards ${l.title}" + if (c == "FORECLOSE") ", closing the loan." else if (c.endsWith("EMI")) ", keeping the months and lowering the EMI." else ", keeping the EMI so the loan ends sooner.") },
-            confirmButton = { TextButton(onClick = { confirm = null; onRecord(amt, c.substringBefore(':'), c.substringAfter(':', "TENURE")); amountText = ""; open = false }) { Text("Record") } },
+            text = {
+                // Scrolls, so the charge field and Record stay reachable with the keyboard open on a small screen (UX-LOAN-1).
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("${inr(amt)} paid towards ${l.title}" + if (c == "FORECLOSE") ", closing the loan." else if (c.endsWith("EMI")) ", keeping the months and lowering the EMI." else ", keeping the EMI so the loan ends sooner.")
+                    OutlinedButton(onClick = {
+                        val cal = Calendar.getInstance().apply { timeInMillis = payDate }
+                        DatePickerDialog(ctx, { _, y, m, d -> payDate = Calendar.getInstance().apply { clear(); set(y, m, d, 12, 0, 0) }.timeInMillis }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).show()
+                    }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Paid on ${formatDate(payDate)}") }
+                    Text("Paid from", style = MaterialTheme.typography.labelMedium)
+                    ChoiceChips(listOf("Not from an account") + accounts.map { it.str("title") }, accounts.firstOrNull { it.str("id") == payAccountId }?.str("title") ?: "Not from an account", { t -> payAccountId = accounts.firstOrNull { it.str("title") == t }?.str("id").orEmpty() }, scroll = true)
+                    GlassInputField(
+                        value = feeText, onValueChange = { v -> feeText = v.asciiDigits().filter { it.isDigit() || it == '.' }.take(10) },
+                        singleLine = true, label = { Text("Lender charge included in the amount (₹, optional)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(if (payAccountId.isBlank()) "No account balance changes." else "The full ${inr(amt)} leaves this account once. Only the part above the principal (interest, charges) counts as spending; the principal lowers what you owe.", style = MaterialTheme.typography.labelSmall)
+                }
+            },
+            confirmButton = { TextButton(onClick = { val acc = accounts.firstOrNull { it.str("id") == payAccountId }?.let { it.str("id") to it.str("title") }; confirm = null; onRecord(amt, c.substringBefore(':'), c.substringAfter(':', "TENURE"), payDate, acc, feeText.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0 } ?: 0.0, opId); amountText = ""; feeText = ""; open = false }) { Text("Record") } },
             dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancel") } }
         )
     }
@@ -1157,10 +1212,10 @@ private fun PrepayCard(l: Ledger.LoanStatus, onRecord: (amountInr: Double, event
                 if (prepay != null) {
                     val closing = prepay >= balance
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (closing) TextButton(onClick = { confirm = "FORECLOSE" }) { Text("Record closing payment") }
+                        if (closing) TextButton(onClick = { startRecording("FORECLOSE") }) { Text("Record closing payment") }
                         else {
-                            TextButton(onClick = { confirm = "PREPAY:TENURE" }) { Text("Record: keep EMI") }
-                            TextButton(onClick = { confirm = "PREPAY:EMI" }) { Text("Record: lower EMI") }
+                            TextButton(onClick = { startRecording("PREPAY:TENURE") }) { Text("Record: keep EMI") }
+                            TextButton(onClick = { startRecording("PREPAY:EMI") }) { Text("Record: lower EMI") }
                         }
                     }
                 }

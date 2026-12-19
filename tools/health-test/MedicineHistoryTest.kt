@@ -1,0 +1,74 @@
+import com.familyhub.app.health.HealthMath
+import com.familyhub.app.health.MedicineModel
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.Calendar
+
+private var fails = 0; private var n = 0
+private fun check(name: String, ok: Boolean) { n++; if (ok) println("PASS $name") else { fails++; println("FAIL $name") } }
+
+/** H11b/H11c: past adherence is judged by the schedule in force on each day, through edits and pauses. */
+fun main() {
+    val zone = ZoneId.systemDefault()
+    val today = LocalDate.of(2026, 12, 18)
+    val cal = Calendar.getInstance().apply { set(2026, Calendar.DECEMBER, 18, 22, 0, 0); set(Calendar.MILLISECOND, 0) }
+    val now = cal.timeInMillis
+    fun slot(daysAgo: Int, h: Int, m: Int): String { val c = Calendar.getInstance().apply { timeInMillis = now; add(Calendar.DAY_OF_MONTH, -daysAgo) }; return HealthMath.slot(c.timeInMillis, h, m) }
+    fun startMs(daysAgo: Int): Long = Calendar.getInstance().apply { timeInMillis = now; add(Calendar.DAY_OF_MONTH, -daysAgo); set(Calendar.HOUR_OF_DAY, 12) }.timeInMillis
+
+    fun plan(doc: Map<String, Any?>, taken: Set<String>) = HealthMath.MedPlan(
+        times = emptyList(), start = startMs(10), end = null, taken = taken, skipped = emptySet(),
+        timesOn = { y, mo, d -> MedicineModel.dueOnThen(doc, zone, LocalDate.of(y, mo, d)).map { it.time.hour to it.time.minute } })
+    fun adherence(doc: Map<String, Any?>, taken: Set<String>) = HealthMath.adherence(listOf(plan(doc, taken)), now, 4)
+
+    val takenAt8 = (1..3).map { slot(it, 8, 0) }.toSet()
+    val original = mapOf<String, Any?>("title" to "Syrup", "unit" to "mL", "times" to "08:00", "doseQty" to "5", "status" to "Active", "frequency" to "Every day")
+    val before = adherence(original, takenAt8)
+    check("baseline: 3 past days taken at 08:00, today's 08:00 not marked", before.taken == 3 && before.scheduled == 4)
+
+    // H11b: move 08:00 to 09:00 today
+    val moved = HashMap(original).apply { put("times", "09:00") }
+    check("a time change is a schedule change", MedicineModel.scheduleChanged(original, moved))
+    moved[MedicineModel.HISTORY] = MedicineModel.historyAfterChange(original, moved, today)
+    val after = adherence(moved, takenAt8)
+    check("H11b: after moving 08:00 to 09:00 the earlier 3 of 3 doses are still counted (not excluded, not re-judged)", after.taken == 3 && after.scheduled == before.scheduled)
+    check("H11b: today is judged by the new time (09:00 has passed and is not marked)", MedicineModel.dueOnThen(moved, zone, today).map { it.time.hour } == listOf(9))
+    check("H11b: yesterday is still judged by 08:00", MedicineModel.dueOnThen(moved, zone, today.minusDays(1)).map { it.time.hour } == listOf(8))
+
+    // H11c: pause today, resume two days later
+    val paused = HashMap(original).apply { put("status", "Paused") }
+    paused[MedicineModel.HISTORY] = MedicineModel.historyAfterChange(original, paused, today.minusDays(0))
+    val pausedAdh = adherence(paused, takenAt8)
+    check("H11c: pausing keeps the earlier 3 of 3 taken doses; no dose is due while paused", pausedAdh.taken == 3 && pausedAdh.scheduled == 3 && MedicineModel.dueOnThen(paused, zone, today).isEmpty())
+    val resumed = HashMap(paused).apply { put("status", "Active") }
+    resumed[MedicineModel.HISTORY] = MedicineModel.historyAfterChange(paused, resumed, today.plusDays(2))
+    check("H11c: after resuming, the paused days stay empty and the earlier days stay counted",
+        MedicineModel.dueOnThen(resumed, zone, today.plusDays(1)).isEmpty() && MedicineModel.dueOnThen(resumed, zone, today.plusDays(2)).size == 1 && adherence(resumed, takenAt8).taken == 3)
+
+    // several edits keep every era
+    val third = HashMap(moved).apply { put("times", "08:00, 20:00"); put("doseQty", "5, 5") }
+    third[MedicineModel.HISTORY] = MedicineModel.historyAfterChange(moved, third, today.plusDays(1))
+    check("three eras: 08:00 then 09:00 then 08:00 and 20:00", MedicineModel.dueOnThen(third, zone, today.minusDays(2)).map { it.time.hour } == listOf(8)
+        && MedicineModel.dueOnThen(third, zone, today).map { it.time.hour } == listOf(9) && MedicineModel.dueOnThen(third, zone, today.plusDays(1)).map { it.time.hour } == listOf(8, 20))
+    check("the history keeps one snapshot per change plus the starting schedule", (third[MedicineModel.HISTORY] as Map<*, *>).size == 3)
+
+    // a quantity or food change that changes nothing in the rows is not a schedule change; a note edit is not
+    check("editing only the title is not a schedule change", !MedicineModel.scheduleChanged(original, HashMap(original).apply { put("title", "Syrup B") }))
+
+    // older records
+    check("a record with no history behaves as before", MedicineModel.dueOnThen(original, zone, today.minusDays(5)).size == 1)
+    val legacyCut = HashMap(original).apply { put("scheduleFrom", startMs(1)) }
+    check("an older record with only the old cut-off still excludes the days before it (unknown, never guessed)", MedicineModel.dueOnThen(legacyCut, zone, today.minusDays(3)).isEmpty() && MedicineModel.dueOnThen(legacyCut, zone, today).size == 1)
+    val legacyChanged = HashMap(legacyCut).apply { put("times", "10:00") }
+    legacyChanged[MedicineModel.HISTORY] = MedicineModel.historyAfterChange(legacyCut, legacyChanged, today)
+    check("an older record's first tracked change does not invent a base schedule", (legacyChanged[MedicineModel.HISTORY] as Map<*, *>).size == 1 && MedicineModel.dueOnThen(legacyChanged, zone, today.minusDays(2)).isEmpty())
+
+    // a start date inside the snapshot, every other day anchored
+    val alt = mapOf<String, Any?>("unit" to "tablet", "times" to "08:00", "frequency" to "Every other day", "status" to "Active", "startMillis" to startMs(10))
+    val altNew = HashMap(alt).apply { put("times", "09:00") }
+    altNew[MedicineModel.HISTORY] = MedicineModel.historyAfterChange(alt, altNew, today)
+    check("every-other-day keeps its anchor in the old era", MedicineModel.dueOnThen(altNew, zone, today.minusDays(2)).size == MedicineModel.dueOnThen(alt, zone, today.minusDays(2)).size)
+
+    println(if (fails == 0) "ALL PASSED ($n checks)" else "FAILURES: $fails")
+    if (fails > 0) System.exit(1)
+}

@@ -89,8 +89,14 @@ jobs:
           run "Money engine (ledger-test)" $W/ledger.jar
           (cd tools/ledger-test && kotlinc $W/Ledger.kt LoanLedgerTest.kt -include-runtime -d $W/loan-ledger.jar 2>&1 | grep -v warning || true)
           run "Loan accounting: prepayment, closure, reversal (LoanLedgerTest)" $W/loan-ledger.jar
+          (cd tools/ledger-test && kotlinc $W/Ledger.kt $A/money/EmiLink.kt $A/money/LoanPayments.kt LoanPaymentsTest.kt -include-runtime -d $W/loan-payments.jar 2>&1 | grep -v warning || true)
+          run "Loan repayments: principal is not spending, one atomic record, no double deduction (LoanPaymentsTest)" $W/loan-payments.jar
+          (cd tools/ledger-test && kotlinc $W/Ledger.kt $A/money/EmiLink.kt $A/money/LoanPayments.kt LoanMaturityTest.kt -include-runtime -d $W/loan-maturity.jar 2>&1 | grep -v warning || true)
+          run "Loan closing after maturity: before, on and 1/30/60/365 days after; partial, overpayment, reversal, net worth (LoanMaturityTest, LOAN-6)" $W/loan-maturity.jar
           (cd tools/ledger-test && kotlinc $W/Ledger.kt $A/money/ForeignMoney.kt ForeignMoneyTest.kt -include-runtime -d $W/foreign-money.jar 2>&1 | grep -v warning || true)
           run "Foreign currency: fields, rate, rupee review, per-currency totals (ForeignMoneyTest)" $W/foreign-money.jar
+          (cd tools/nav-test && kotlinc RouteTitlesTest.kt -include-runtime -d $W/route-titles.jar 2>&1 | grep -v warning || true)
+          run "Navigation: one name for every route (RouteTitlesTest)" $W/route-titles.jar
 
           (cd tools/import-test && \
             kotlinc $A/money/TxnParser.kt $A/money/AlertParser.kt $A/money/SmsText.kt $A/money/StatementImport.kt $A/money/StatementParser.kt $A/money/Ledger.kt TxnTest.kt -include-runtime -d $W/txn.jar 2>&1 | grep -v warning || true; \
@@ -186,6 +192,8 @@ jobs:
           run "QA medicine quantity reference model (QaMedicineQuantitySpec)" $W/qa-medspec.jar
           (cd tools/health-test && kotlinc $A/health/inventory/InventoryEngine.kt $A/health/schedule/MedicineSchedule.kt $A/health/schedule/LegacyMigration.kt $A/health/TimeText.kt $A/health/DoseRules.kt $A/health/MedicineModel.kt $A/health/MedicineLedger.kt MedicineLedgerTest.kt -include-runtime -d $W/medledger.jar 2>&1 | grep -v warning || true)
           run "Medicine ledger and model: per-time amounts, stock events, two phones, undo, repeat patterns (MedicineLedgerTest)" $W/medledger.jar
+          (cd tools/health-test && kotlinc $A/health/inventory/InventoryEngine.kt $A/health/schedule/MedicineSchedule.kt $A/health/schedule/LegacyMigration.kt $A/health/TimeText.kt $A/health/DoseRules.kt $A/health/MedicineModel.kt $A/health/MedicineLedger.kt MedicineHistoryTest.kt $A/health/HealthMath.kt -include-runtime -d $W/medhist.jar 2>&1 | grep -v warning || true)
+          run "Medicine schedule history: past adherence survives edits and pauses (MedicineHistoryTest)" $W/medhist.jar
           (cd tools/health-test && kotlinc $A/health/WorkoutRecords.kt $A/health/WaterSync.kt QaWorkoutWaterProbeTest.kt -include-runtime -d $W/qa-wkwt.jar 2>&1 | grep -v warning || true)
           QA_STRICT_WORKOUT=1 run "QA workout records and water sync, strict (QaWorkoutWaterProbeTest)" $W/qa-wkwt.jar
           (cd tools/health-test && kotlinc $A/health/inventory/InventoryEngine.kt QaInventoryEngineTest.kt -include-runtime -d $W/qa-inv.jar 2>&1 | grep -v warning || true)

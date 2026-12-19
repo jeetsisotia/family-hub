@@ -133,6 +133,58 @@ object MedicineModel {
         return rows(doc).map { RowVersion(it.rowId, LocalDate.of(1970, 1, 1), it.time, it.effectiveQty, unit, it.food, rec, start, end) }
     }
 
+    // ---- schedule history (H11b/H11c): earlier days are judged by the schedule that was in force on them ----
+
+    /** Map of "yyyy-MM-dd" (effective from that day) to a full snapshot of the schedule fields; "0000-00-00" holds the schedule before the first recorded change. */
+    const val HISTORY = "scheduleHistory"
+    private const val BASE_KEY = "0000-00-00"
+
+    /** The fields that make up a schedule, always all present (so a later snapshot can never inherit a stale key through a merge save). */
+    fun snapshot(doc: Map<String, Any?>): Map<String, Any?> = mapOf(
+        "times" to ((doc["times"] as? String).orEmpty()),
+        "doseQty" to ((doc["doseQty"] as? String).orEmpty()),
+        "doseFood" to ((doc["doseFood"] as? String).orEmpty()),
+        "food" to ((doc["food"] as? String).orEmpty()),
+        "frequency" to frequency(doc),
+        "status" to status(doc),
+        "startMillis" to ((doc["startMillis"] as? Number)?.toLong() ?: -1L)
+    )
+
+    fun scheduleChanged(old: Map<String, Any?>, new: Map<String, Any?>): Boolean =
+        rows(old) != rows(new) || frequency(old) != frequency(new) || status(old) != status(new)
+
+    /**
+     * The history to save when a schedule changes on [today]: everything already recorded, the schedule as it was (once, when nothing
+     * is recorded yet and no older cut-off exists), and the new schedule effective from today. Earlier days keep their own entry.
+     */
+    fun historyAfterChange(old: Map<String, Any?>, new: Map<String, Any?>, today: LocalDate): Map<String, Any?> {
+        val out = LinkedHashMap<String, Any?>()
+        (old[HISTORY] as? Map<*, *>)?.forEach { (k, v) -> if (k is String && v is Map<*, *>) out[k] = v }
+        if (out.isEmpty() && old["scheduleFrom"] == null) out[BASE_KEY] = snapshot(old)
+        out[today.toString()] = snapshot(new)
+        return out
+    }
+
+    /**
+     * The medicine as it was scheduled on [date]: the latest history entry on or before it. No history at all = the saved schedule
+     * (older records, unchanged behaviour, except days before an old "scheduleFrom" cut-off). Null = the schedule on that day is unknown
+     * (before the first recorded change of an older record), so no dose is counted for it: never guessed.
+     */
+    fun scheduleOn(doc: Map<String, Any?>, date: LocalDate, zone: ZoneId): Map<String, Any?>? {
+        val h = (doc[HISTORY] as? Map<*, *>)?.entries?.mapNotNull { (k, v) -> if (k is String && v is Map<*, *>) k to v else null }.orEmpty()
+        if (h.isEmpty()) {
+            val from = (doc["scheduleFrom"] as? Number)?.toLong()?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }
+            return if (from != null && date.isBefore(from)) null else doc
+        }
+        val pick = h.filter { it.first <= date.toString() }.maxByOrNull { it.first }?.second ?: return null
+        val out = HashMap<String, Any?>(doc)
+        for ((k, v) in pick) if (k is String) out[k] = if (k == "startMillis" && (v as? Number)?.toLong() == -1L) null else v
+        return out
+    }
+
+    /** The rows due on [date] by the schedule that was in force then. */
+    fun dueOnThen(doc: Map<String, Any?>, zone: ZoneId, date: LocalDate): List<Row> = scheduleOn(doc, date, zone)?.let { dueOn(it, zone, date) }.orEmpty()
+
     /** Is this row due on [date]? (Reminders, today's list and adherence all use this one answer.) */
     fun dueOn(doc: Map<String, Any?>, zone: ZoneId, date: LocalDate): List<Row> {
         val v = versions(doc, zone)

@@ -89,8 +89,17 @@ export function touchesAccount(tx, account, debitCards = []) {
   if (str(tx, "cardId")) return false;
   return matchesAccount(tx, account, "accountId", "account");
 }
+// WEB-7: the principal part of a split loan payment is not consumption (the same rule as Android Ledger.loanPrincipalPaise).
+export function loanPrincipalPaise(row) {
+  if (type(row) !== "EMI") return 0;
+  const p = number(row?.principalPaise);
+  if (p === null) return 0;
+  return Math.min(Math.max(0, Math.trunc(p)), paise(n(row, "amountInr")));
+}
+// How far a recorded prepayment or closing payment lowers the loan: its principal, or the whole amount when it was saved without a split.
+export const loanLiabilityPaise = row => number(row?.principalPaise) !== null ? loanPrincipalPaise(row) : paise(n(row, "amountInr"));
 export function purchaseNetAmount(row) {
-  return rupees(Math.max(0, paise(n(row, "amountInr")) - paise(n(row, "refundAmount"))));
+  return rupees(Math.max(0, paise(n(row, "amountInr")) - paise(n(row, "refundAmount")) - loanPrincipalPaise(row)));
 }
 export const hasRefundLink = row => !!str(row, "refundOf") || n(row, "refundAmount") > 0;
 export function canChangePostingStatus(record) {
@@ -287,20 +296,35 @@ export function loanStatus(loan, expenses, now = Date.now()) {
   tenure = Math.max(0, Math.min(600, tenure));
   const first = n(loan, "startMillis", n(loan, "nextDueMillis", now));
   // D08 (UAT build 244): an entry merged into the bank payment it duplicates is kept but is not a payment.
-  const payments = expenses.filter((tx) => sameScope(tx, loan) && live(tx) && type(tx) === "EMI" && paid(tx) && !tx.mergedInto &&
+  const payments = expenses.filter((tx) => sameScope(tx, loan) && live(tx) && type(tx) === "EMI" && paid(tx) && !tx.mergedInto && !str(tx, "loanEvent") &&
     (tx.loanId === loan.id || (!tx.loanId && tx.loan === loan.title)));
+  // Recorded prepayments and a closing payment (loanEvent PREPAY / FORECLOSE): applied to the balance, never counted as an instalment.
+  const events = expenses.filter((tx) => sameScope(tx, loan) && live(tx) && type(tx) === "EMI" && paid(tx) && !tx.mergedInto && tx.reversed !== true &&
+    ["PREPAY", "FORECLOSE"].includes(str(tx, "loanEvent")) && (tx.loanId === loan.id || (!tx.loanId && tx.loan === loan.title)))
+    .sort((a, b) => (n(a, "dateMillis") - n(b, "dateMillis")) || String(a.id).localeCompare(String(b.id)));
+  let nextEvent = 0, closedMillis = null, prepaidPaise = 0, lateReduce = 0;
   // Money paid towards each numbered instalment, in paise (part payments add up).
   const paidByNumber = new Map();
   for (const tx of payments) { const no = number(tx.installmentNo); if (no !== null) { const k = Math.trunc(no); paidByNumber.set(k, (paidByNumber.get(k) || 0) + paise(n(tx, "amountInr"))); } }
   let unnumbered = payments.filter((tx) => number(tx.installmentNo) === null).length;
   let balance = principal;
+  // The unrounded principal of each instalment: the outstanding principal is summed from these and rounded once (LOAN-4), as on Android.
+  const exact = [];
   const today = startOfDay(now), schedule = [];
   const anchor = new Date(first).getDate();
   let dueSoFar = 0; for (let no = 1; no <= tenure; no++) if (dayOfMonth(first, anchor, no - 1) < today + DAY) dueSoFar++;
   const history = declaredHistory(loan.paidInstallments, tenure, dueSoFar, payment);
   let declared = history.count;
   for (let no = 1; no <= tenure; no++) {
-    const dueMillis = dayOfMonth(first, new Date(first).getDate(), no - 1), interest = balance * monthlyRate;
+    const dueMillis = dayOfMonth(first, new Date(first).getDate(), no - 1);
+    // A prepayment dated on or before this due date lowers the principal before this instalment's interest is worked out.
+    while (nextEvent < events.length && n(events[nextEvent], "dateMillis") <= dueMillis && closedMillis === null) {
+      const ev = events[nextEvent++], amt = loanLiabilityPaise(ev);
+      if (str(ev, "loanEvent") === "FORECLOSE" || amt >= paise(balance)) { prepaidPaise += paise(balance); balance = 0; closedMillis = n(ev, "dateMillis", dueMillis); }
+      else { balance = rupees(paise(balance) - amt); prepaidPaise += amt; if (str(ev, "prepayMode") === "EMI") payment = emi(balance, rate, tenure - no + 1); }
+    }
+    if (balance <= 0.004 && (closedMillis !== null || prepaidPaise > 0)) break;
+    const interest = balance * monthlyRate;
     let principalPart = payment - interest;
     if (no === tenure || principalPart > balance) principalPart = balance;
     balance = Math.max(0, balance - principalPart);
@@ -309,11 +333,25 @@ export function loanStatus(loan, expenses, now = Date.now()) {
     if (paidHere === undefined && declared > 0 && dueMillis < today + DAY) { declared--; isPaid = true; }
     else if (paidHere === undefined && !isPaid && unnumbered > 0) { unnumbered--; isPaid = true; }
     const status = isPaid ? "PAID" : paidHere > 0 ? "PARTIAL" : dueMillis < today ? "OVERDUE" : dueMillis <= today + 7 * DAY ? "DUE" : "UPCOMING";
+    exact.push(principalPart);
     schedule.push({ no, dueMillis, emi: round2(principalPart + interest), principal: round2(principalPart), interest: round2(interest), balanceAfter: round2(balance), status, paid: round2((paidHere || 0) / 100) });
   }
-  const unpaid = schedule.filter((row) => row.status !== "PAID"), paidCount = tenure - unpaid.length;
+  // A payment dated after the last due date (LOAN-6) applies to what is still unpaid: a closing payment settles the loan, a part payment lowers the principal left.
+  if (closedMillis === null) {
+    while (nextEvent < events.length) {
+      const ev = events[nextEvent++], remaining = Math.max(0, Math.round(schedule.reduce((t, row, i) => row.status !== "PAID" ? t + exact[i] : t, 0) * 100) - lateReduce);
+      if (remaining <= 0) continue;
+      const amt = loanLiabilityPaise(ev);
+      if (str(ev, "loanEvent") === "FORECLOSE" || amt >= remaining) { prepaidPaise += remaining; lateReduce += remaining; closedMillis = n(ev, "dateMillis", today); break; }
+      prepaidPaise += amt; lateReduce += amt;
+    }
+  }
+  // A closing payment settles every instalment up to it, paid on time or not.
+  if (closedMillis !== null) for (const row of schedule) row.status = "PAID";
+  const unpaid = schedule.filter((row) => row.status !== "PAID"), paidCount = schedule.length - unpaid.length;
   return { id: loan.id, title: loan.title || "Loan", _private: !!loan._private, principal, rate, tenure, emi: round2(payment), paidCount,
-    remaining: tenure - paidCount, outstandingPrincipal: schedule.length ? sum(unpaid, (row) => row.principal) : principal,
+    remaining: schedule.length - paidCount, closed: closedMillis !== null, closedMillis, prepaid: round2(prepaidPaise / 100),
+    outstandingPrincipal: schedule.length ? Math.max(0, round2(schedule.reduce((t, row, i) => row.status !== "PAID" ? t + exact[i] : t, 0) - lateReduce / 100)) : closedMillis !== null ? 0 : principal,
     interestPayable: sum(unpaid, (row) => row.interest), totalInterest: sum(schedule, (row) => row.interest), nextDue: unpaid[0] || null,
     overdue: schedule.filter((row) => row.status === "OVERDUE" || (row.status === "PARTIAL" && row.dueMillis < today)).length, schedule,
     scheduledLeft: sum(unpaid, (row) => row.emi), historyProblem: history.problem, suggestedPaidCount: history.suggestion,

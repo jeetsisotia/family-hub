@@ -59,7 +59,7 @@ fun Rec.stringList(key: String): List<String> = (this[key] as? List<*>)?.mapNotN
 val ExtraRouteIds: Set<String> = setOf(
     "profile", "families", "arrange", "assistant", "assistant_voice", "health_hub", "periods", "insights", "cards", "import", "sos",
     "home_hub", "life_hub", "reminders_hub", "arrange_home",
-    "accounts_home", "loans_home", "investments_home", "money_plans", "merchant_rules", "due_calendar", "transfer", "statement_import", "data_tools", "calls", "safety",
+    "accounts_home", "loans_home", "investments_home", "money_features", "fx_report", "money_plans", "merchant_rules", "due_calendar", "transfer", "statement_import", "data_tools", "calls", "safety",
     "transactions", "transactions_untagged", "transactions_uncategorised", "transactions_other", "transactions_emi_doubles", "categories", "assistant_family", "ai_settings", "duplicates", "activity", "recurring", "shopping", "budget_planner", "money_intel", "reports", "weekly_brief", "search",
     "browser", "services", "agent", "agent_cab", "agent_jobs", "career_profile", "gym", "tools", "planner", "apps_hub",
     "spaces", "profile_hub", "automations", "privacy", "approvals", "ai_providers", "connectors", "space_sharing", "shared_with_me", "children",
@@ -196,6 +196,7 @@ fun ExtraRoute(route: String, env: AppEnv) {
         "cards" -> CreditCardsScreen(env)
         "accounts_home" -> AccountsScreen(env)
         "loans_home" -> LoansScreen(env)
+        "fx_report" -> com.familyhub.app.ui.money.FxReportScreen(env)
         "investments_home" -> InvestmentsScreen(env)
         "money_plans" -> com.familyhub.app.ui.money.MoneyPlansScreen(env)
         "merchant_rules" -> com.familyhub.app.ui.money.MerchantRulesScreen(env)
@@ -244,6 +245,8 @@ fun ExtraRoute(route: String, env: AppEnv) {
         "agent_hub" -> com.familyhub.app.ui.agent.AgentHubScreen(env)
         "ai_home" -> com.familyhub.app.ui.agent.AiHomeScreen(env)
         "agent_trip" -> com.familyhub.app.ui.agent.TripAgentScreen(env)
+        // The one full list of money features (Explore > Money). The Money overview links here instead of repeating it.
+        "money_features" -> HubScreen(Hubs.money, env)
         else -> Hubs.screens[route]?.let { HubScreen(it, env) }
     }
 }

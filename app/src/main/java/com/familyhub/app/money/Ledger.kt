@@ -62,6 +62,16 @@ object Ledger {
     fun paise(v: Double): Long = Math.round(v * 100.0)
     fun rupees(p: Long): Double = p / 100.0
     fun paiseOf(r: Map<String, Any?>): Long = paise(amount(r))
+
+    /** The principal part of a saved loan payment, in paise (0 when saved without a split; never more than the payment). It is not consumption. */
+    fun loanPrincipalPaise(r: Map<String, Any?>): Long {
+        if (type(r) != "EMI") return 0L
+        val p = (r["principalPaise"] as? Number)?.toLong() ?: return 0L
+        return p.coerceIn(0L, paiseOf(r))
+    }
+
+    /** How far a recorded prepayment or closing payment lowers the loan balance: its principal, or the whole amount for records saved before the split. */
+    fun loanLiabilityPaise(r: Map<String, Any?>): Long = if ((r["principalPaise"] as? Number) != null) loanPrincipalPaise(r) else paiseOf(r)
     /** Adds rupee amounts in whole paise (see [paise]); a missing or non-finite amount counts as zero. */
     inline fun <T> sumRupees(items: Iterable<T>, amount: (T) -> Double?): Double =
         rupees(items.sumOf { t -> amount(t)?.takeIf { it.isFinite() }?.let(::paise) ?: 0L })
@@ -108,7 +118,7 @@ object Ledger {
     fun isRefund(r: Map<String, Any?>): Boolean = isPosted(r) && r.b("isRefund") && type(r) == "INCOME" && r.s("refundOf").isBlank()
 
     /** What a purchase counts for after merged refunds. */
-    fun spendAmount(r: Map<String, Any?>): Double = rupees(max(0L, paise(amount(r)) - paise(r.n("refundAmount") ?: 0.0)))
+    fun spendAmount(r: Map<String, Any?>): Double = rupees(max(0L, paise(amount(r)) - paise(r.n("refundAmount") ?: 0.0) - loanPrincipalPaise(r)))
 
     fun transactionDisplayAmount(r: Map<String, Any?>): Double =
         if (isSpend(r)) spendAmount(r) else amount(r)
@@ -860,7 +870,7 @@ object Ledger {
         }
         // Recorded prepayments and a closing payment (loanEvent = PREPAY / FORECLOSE). A loan with none behaves exactly as before.
         val events = txns.filter {
-            live(it) && isPersonal(it) == isPersonal(loan) && isPaidDue(it) && !it.b("reversed") && it.s("loanEvent") in LOAN_EVENTS &&
+            live(it) && isPersonal(it) == isPersonal(loan) && isPaidDue(it) && !it.b("reversed") && it.s("loanEvent") in LOAN_EVENTS && it.s("mergedInto").isBlank() &&
                 (it.s("loanId") == id(loan) || (it.s("loanId").isBlank() && it.s("loan") == loan.s("title")))
         }.sortedWith(compareBy({ it.l("dateMillis") ?: 0L }, { id(it) }))
         var nextEvent = 0
@@ -878,12 +888,15 @@ object Ledger {
         // Declared history covers the earliest EMIs that have already fallen due, never a future one.
         var declared = history.count
         val list = ArrayList<Installment>(n)
+        // The unrounded principal of each instalment: the outstanding principal is summed from these and rounded once, so it never
+        // drifts from the true balance by the accumulated per-row rounding (LOAN-4: up to about Rs 1 on a 240-month loan).
+        val exactPrincipal = ArrayList<Double>(n)
         for (i in 1..n) {
             val due = dayOfMonth(first, Calendar.getInstance().apply { timeInMillis = first }.get(Calendar.DAY_OF_MONTH), i - 1)
             // A prepayment recorded on or before this due date lowers the principal before this instalment's interest is worked out.
             while (nextEvent < events.size && (events[nextEvent].l("dateMillis") ?: 0L) <= due && closedMillis == null) {
                 val ev = events[nextEvent++]
-                val amt = paiseOf(ev)
+                val amt = loanLiabilityPaise(ev)
                 if (ev.s("loanEvent") == "FORECLOSE" || amt >= paise(bal)) { prepaidPaise += paise(bal); bal = 0.0; closedMillis = ev.l("dateMillis") ?: due }
                 else {
                     bal = rupees(paise(bal) - amt); prepaidPaise += amt
@@ -915,13 +928,31 @@ object Ledger {
                 due <= today + 7 * DAY -> "DUE"
                 else -> "UPCOMING"
             }
+            exactPrincipal.add(principalPart)
             list.add(Installment(i, due, round2(principalPart + interest), round2(principalPart), round2(interest), round2(bal), status, paid = rupees(paidHere ?: 0L)))
+        }
+        // LOAN-6: a payment dated after the last scheduled due date is never reached by the walk above. It applies to what is still unpaid:
+        // a closing payment (or one that covers it all) settles the loan, a part payment lowers the principal left. No interest is invented for
+        // the days after maturity: the lender's own figure is what the person pays, and anything above the principal is recorded as interest.
+        var lateReducePaise = 0L
+        if (closedMillis == null) {
+            while (nextEvent < events.size) {
+                val ev = events[nextEvent++]
+                val unpaid = list.indices.filter { list[it].status != "PAID" }.sumOf { exactPrincipal[it] }
+                val remaining = max(0L, paise(unpaid) - lateReducePaise)
+                if (remaining <= 0L) continue
+                val amt = loanLiabilityPaise(ev)
+                if (ev.s("loanEvent") == "FORECLOSE" || amt >= remaining) {
+                    prepaidPaise += remaining; lateReducePaise += remaining; closedMillis = ev.l("dateMillis") ?: today; break
+                }
+                prepaidPaise += amt; lateReducePaise += amt
+            }
         }
         // A closing payment settles every instalment up to it, paid on time or not: nothing stays overdue on a closed loan.
         if (closedMillis != null) list.replaceAll { if (it.status != "PAID") it.copy(status = "PAID") else it }
         val paidCount = list.count { it.status == "PAID" }
         val lastPaid = list.lastOrNull { it.status == "PAID" }
-        val outstanding = if (list.isEmpty()) (if (closedMillis != null) 0.0 else p) else (list.filter { it.status != "PAID" }.sumOf { it.principal })
+        val outstanding = if (list.isEmpty()) (if (closedMillis != null) 0.0 else p) else max(0.0, list.indices.filter { list[it].status != "PAID" }.sumOf { exactPrincipal[it] } - rupees(lateReducePaise))
         return LoanStatus(
             id(loan), loan.s("title"), p, rate, n, round2(e), paidCount, list.size - paidCount, round2(outstanding),
             round2(list.filter { it.status != "PAID" }.sumOf { it.interest }), round2(list.sumOf { it.interest }),
@@ -1028,6 +1059,8 @@ object Ledger {
             if (!live(t)) continue
             // Merged into the bank payment it duplicates (EmiLink): that payment shows the due instead.
             if (t.s("mergedInto").isNotBlank()) continue
+            // A prepayment or closing payment is a payment of its own, not a due: it never appears as a scheduled EMI row.
+            if (t.s("loanEvent") in LOAN_EVENTS) continue
             if (ty != "BILL" && ty != "EMI" && dueKey.isBlank()) continue
             val due = t.l("dueDateMillis") ?: t.l("dateMillis") ?: continue
             if (due < from || due > to) continue
