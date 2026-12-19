@@ -52,10 +52,25 @@ object LoanPayments {
         return Split(principal, interest + extra, feePaise)
     }
 
-    /** The split of one scheduled instalment paid in full: its principal part, the rest is interest. */
-    fun instalmentSplit(inst: Ledger.Installment, paidPaise: Long): Split {
+    /**
+     * The split of one scheduled instalment, or null when it cannot be told honestly. Paid in full (a rupee or 2% short still counts, as the
+     * calendar does): principal and interest as scheduled, and anything paid above the EMI is a lender charge. A part payment is not split:
+     * which part of it is principal is the lender's rule, so it stays whole (counted as before) rather than guessed.
+     */
+    fun instalmentSplit(inst: Ledger.Installment, paidPaise: Long): Split? {
+        val emi = Ledger.paise(inst.emi)
+        if (paidPaise <= 0L || emi <= 0L) return null
+        if (paidPaise + maxOf(100L, Math.round(emi * 0.02)) < emi) return null
         val principal = minOf(Ledger.paise(inst.principal), paidPaise).coerceAtLeast(0L)
-        return Split(principal, paidPaise - principal, 0L)
+        val fee = maxOf(0L, paidPaise - emi)
+        return Split(principal, paidPaise - principal - fee, fee)
+    }
+
+    /** The fields to save on a payment of an instalment (empty when it is not split), so a paid EMI is not counted as consumption in full. */
+    fun instalmentFields(loan: Map<String, Any?>, expenses: List<Map<String, Any?>>, installmentNo: Int, paidPaise: Long, now: Long): Map<String, Any?> {
+        val inst = Ledger.loanStatus(loan, expenses, now).schedule.firstOrNull { it.no == installmentNo } ?: return emptyMap()
+        val sp = instalmentSplit(inst, paidPaise) ?: return emptyMap()
+        return mapOf(PRINCIPAL to sp.principal, INTEREST to sp.interest, FEE to sp.fee)
     }
 
     /**

@@ -91,8 +91,20 @@ fun main() {
     check("the summary shows cash out, principal, interest and fees apart", sm.cashOut == 40_100_000L)
     check("the summary expense is interest plus fees only", sm.expense == 100_000L && sm.principal == 40_000_000L && sm.fees == 100_000L)
     val inst = Ledger.loanStatus(loan, emptyList(), now).schedule.first()
-    val isplit = LoanPayments.instalmentSplit(inst, Ledger.paise(inst.emi))
-    check("a scheduled instalment splits into its principal and interest", isplit.principal == Ledger.paise(inst.principal) && isplit.total == Ledger.paise(inst.emi) && isplit.interest > 0)
+    val isplit = LoanPayments.instalmentSplit(inst, Ledger.paise(inst.emi))!!
+    check("a scheduled instalment paid in full splits into its principal and interest", isplit.principal == Ledger.paise(inst.principal) && isplit.total == Ledger.paise(inst.emi) && isplit.interest > 0 && isplit.fee == 0L)
+    check("a charge above the EMI is a fee, never principal", LoanPayments.instalmentSplit(inst, Ledger.paise(inst.emi) + 5_000L)!!.let { it.fee == 5_000L && it.principal == isplit.principal && it.total == Ledger.paise(inst.emi) + 5_000L })
+    check("a part payment is not split (which part is principal is the lender's rule): it stays whole", LoanPayments.instalmentSplit(inst, Ledger.paise(inst.emi) / 2) == null)
+    check("a rupee short still counts as paid in full", LoanPayments.instalmentSplit(inst, Ledger.paise(inst.emi) - 100L) != null)
+    val f = LoanPayments.instalmentFields(loan, emptyList(), 1, Ledger.paise(inst.emi), now)
+    val emiRec = mapOf<String, Any?>("id" to "i1", "type" to "EMI", "loanId" to "L1", "installmentNo" to 1.0, "amountInr" to inst.emi, "isPaid" to true, "dateMillis" to inst.dueMillis) + f
+    check("a paid instalment counts only its interest as spending", Math.abs(Ledger.spendAmount(emiRec) - inst.interest) < 0.011)
+    check("a paid instalment without a split counts in full, as before", Ledger.spendAmount(emiRec - "principalPaise") == inst.emi)
+    check("the instalment is still paid on the schedule and the account loses the full EMI", Ledger.loanStatus(loan, listOf(emiRec), now).schedule.first().status == "PAID" && Ledger.accountBalance(acct, listOf(emiRec + ("accountId" to "A1")), emptyList(), now).moneyOut == inst.emi)
+    val bank = mapOf<String, Any?>("id" to "b1", "type" to "EXPENSE", "title" to "ACH EMI", "amountInr" to inst.emi, "dateMillis" to inst.dueMillis, "isPaid" to true, "accountId" to "A1", "category" to "Other")
+    val lp = EmiLink.link(loan, inst, bank, listOf(bank), now)
+    check("linking a bank debit to an instalment records the split on the debit", lp.ok && lp.changes.first().fields["principalPaise"] == Ledger.paise(inst.principal))
+    check("undoing the link removes the split again", lp.changes.first().undo["principalPaise"] == null)
 
     println(if (fails == 0) "ALL PASSED ($n checks)" else "FAILURES: $fails")
     if (fails > 0) System.exit(1)
