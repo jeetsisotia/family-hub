@@ -54,6 +54,10 @@ fun main() {
     val base = Ledger.loanStatus(loan, emptyList(), now); val after = Ledger.loanStatus(loan, listOf(e), now)
     check("the liability falls by the principal only (2,00,000), the fee does not reduce it", Math.abs((base.outstandingPrincipal - after.outstandingPrincipal) - 200_000.0) < 1.0)
 
+    val nwBefore = Ledger.accountBalance(acct, emptyList(), emptyList(), now).balance - base.outstandingPrincipal
+    val nwAfter = Ledger.accountBalance(acct, listOf(e), emptyList(), now).balance - after.outstandingPrincipal
+    check("net worth falls only by the 500 charge: cash out 2,00,500 minus liability down 2,00,000", Math.abs((nwBefore - nwAfter) - 500.0) < 1.0)
+
     // bank debit linking: one outflow, one event
     val debit = mapOf<String, Any?>("id" to "d1", "type" to "EXPENSE", "title" to "NEFT HOME LOAN", "amountInr" to 200_500.0, "dateMillis" to date(2026, 12, 10), "isPaid" to true, "accountId" to "A1", "account" to "HDFC", "category" to "Other")
     val plan = LoanPayments.linkToBankDebit(e, debit, now)
