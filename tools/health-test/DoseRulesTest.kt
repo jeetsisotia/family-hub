@@ -52,6 +52,17 @@ fun main() {
     check("a normal dose is counted and not marked short", plain.stock == 4.0 && plain.stockUsed && !plain.short)
     check("a medicine without a stock count is never marked short", DoseRules.change(mapOf("title" to "x"), slotH, true)!!.short.not())
     check("undoing a short dose does not invent a unit", DoseRules.change(mapOf("stock" to 0.0, "taken" to mapOf(slotH to true), "stockUsed" to mapOf(slotH to false)), slotH, false)!!.stock == null)
+    // Legacy record (no ledger): undo gives back exactly what the dose took (QA follow-up 1)
+    val shortWeb = mapOf("stock" to 0.0, "taken" to mapOf(slotH to true), "stockUsed" to mapOf(slotH to true), "stockShort" to mapOf(slotH to true), "stockDeducted" to mapOf(slotH to 0.5))
+    check("undo of a short dose that took 0.5 gives back 0.5, not 1.0", DoseRules.change(shortWeb, slotH, false)!!.stock == 0.5)
+    val shortNoAmount = mapOf("stock" to 0.0, "taken" to mapOf(slotH to true), "stockUsed" to mapOf(slotH to true), "stockShort" to mapOf(slotH to true))
+    check("undo of a short dose with no recorded amount gives back nothing (no guess)", DoseRules.change(shortNoAmount, slotH, false)!!.stock == null)
+    val full = DoseRules.change(mapOf("stock" to 5.0), slotH, true)!!
+    check("a whole-unit take records that it took 1", DoseRules.updates(slotH, full)["stockDeducted.$slotH"] == 1.0)
+    val shortTake = DoseRules.change(mapOf("stock" to 0.5), slotH, true)!!
+    check("a short take records that it took nothing", DoseRules.updates(slotH, shortTake)["stockDeducted.$slotH"] == 0.0 && shortTake.short)
+    check("an old dose with a stock-used flag and no amount still gives back one unit", DoseRules.change(mapOf("stock" to 3.0, "taken" to mapOf(slotH to true), "stockUsed" to mapOf(slotH to true)), slotH, false)!!.stock == 4.0)
+    check("an undo clears the recorded amount", DoseRules.updates(slotH, DoseRules.change(shortWeb, slotH, false)!!)["stockDeducted.$slotH"] == 0.0)
     if (failed > 0) { println("FAILED $failed"); System.exit(1) }
     println("ALL PASSED (medicine doses)")
 }
