@@ -11,6 +11,10 @@ Base: PR #287, d05e2a1b. Latest confirmed published build: 368. Claude QA's exac
 - Evidence: source inspection and local JVM/Node checks; no Android compile, Firestore runtime, physical-device or independent approval from this author. New regression assertions are in the existing mandatory suites.
 - Remaining acceptance: real refund and edit UI, bank reconciliation, independent review, all release gates, signing/upgrade and physical-device checklist.
 
+### CI gate audit (19 December)
+
+The apparently green PR #288 head `83824fc6` concealed two failing selection self-tests (run 50506444551, plan job 155841045756) and five failing production-rules tests (job 155841300549, 33/38 passed). The `tee` pipelines did not propagate the failing command's exit code. This is a release hold, not a confirmed production permission breach. The selection reports `FinanceHome.kt` as shared (42 direct users, over the existing 40-file threshold); the old self-test still expected a narrow screen. Retain that conservative widening, and test a dedicated Insights screen separately. All three production-rules suites clear and reseed the same emulator project; run them serially to prevent cross-suite fixture deletion and transaction-lock races. Make the matrix, fixture security, selection, scope and production-rules pipeline failures fail closed with explicit Bash. No authorization assertions or production rules were changed. The revised selection and fixture self-tests pass locally; the serial Firestore suite still needs exact-head CI. Do not merge or publish until the corrected gates actually pass and independent review is recorded.
+
 ## Work sequence
 
 1. Resolve the candidate's outstanding accounting and security checks; record exact-head evidence in #118 and #172. Reconcile any Claude branches that advanced concurrently. Release only through the established workflow.
