@@ -157,7 +157,7 @@ fun EmiLinkSheet(
     val options = remember(base, loans, allBase) { EmiLink.loansFor(base, loans, allBase, now) }
     LaunchedEffect(options) { if (loan == null && options.size == 1) loan = options.first().first }
 
-    if (confirmRemove && unlinkPlan != null) {
+    if (confirmRemove && unlinkPlan != null && unlinkPlan.ok) {
         GlassDialog(
             onDismissRequest = { confirmRemove = false },
             title = { Text("Remove the EMI link?") },
@@ -193,6 +193,10 @@ fun EmiLinkSheet(
                 if (merged.isNotEmpty()) {
                     SectionLabel("MERGED INTO IT (KEPT, NOT COUNTED)")
                     merged.forEach { PaymentLine(it) }
+                }
+                if (unlinkPlan?.ok != true) {
+                    Text(unlinkPlan?.problem ?: "Refresh this payment.", color = MaterialTheme.colorScheme.error)
+                    return@Column
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 10.dp)) {
                     OutlinedButton(onClick = { changing = true }) { Text("Change EMI") }
@@ -293,11 +297,13 @@ fun InstalmentSheet(
         }
     }
     unlinking?.let { t ->
-        GlassDialog(
+        val removal = EmiLink.unlink(t, all, now)
+        if (!removal.ok) CannotLink(removal.problem) { unlinking = null }
+        else GlassDialog(
             onDismissRequest = { unlinking = null },
             title = { Text("Remove this payment from EMI ${inst.no}?") },
             text = { Text("The bank entry goes back to how it was, and any entry merged into it counts again.") },
-            confirmButton = { TextButton(onClick = { unlinking = null; onApply(combine(EmiLink.unlink(t, all, now))) }) { Text("Remove link", fontWeight = FontWeight.Bold) } },
+            confirmButton = { TextButton(onClick = { unlinking = null; onApply(combine(removal)) }) { Text("Remove link", fontWeight = FontWeight.Bold) } },
             dismissButton = { TextButton(onClick = { unlinking = null }) { Text("Cancel") } }
         )
     }

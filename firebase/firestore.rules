@@ -88,9 +88,9 @@ service cloud.firestore {
         d.get('mergedInto', '') in ['', null] && d.get('loanEvent', '') in ['', null] &&
         d.get('principalPaise', null) == null && d.get('refundAppliedPaise', null) == null &&
         d.get('excessPaise', 0) in [0, null] && d.get('reversed', false) != true &&
-        d.get('loanLinkUndo', null) == null &&
+        d.get('loanLinkSourceId', null) == null && d.get('loanLinkUndo', null) == null &&
         d.get('loanLinkMergedUndo', null) == null && d.get('emiLinkUndo', null) == null &&
-        d.get('emiLinkedAt', null) == null;
+        d.get('emiMergedOriginals', null) == null && d.get('emiLinkedAt', null) == null;
     }
 
     // Build 368 cannot represent a lender receivable. Hold new allocations until
@@ -158,11 +158,132 @@ service cloud.firestore {
           (prev.get('refundOf', '') == '' && cur.refundOf == purchaseId && change == amount &&
            cur.refundAppliedPaise == amount && cur.isRefund == true && cur.pendingLoanCredit == false));
     }
+    // Both halves validate the same two states. Undo must reproduce the
+    // previously saved values, including nulls for originally absent fields.
+    function loanParts(d) {
+      return {
+        'type': d.get('type', null), 'loanId': d.get('loanId', null), 'loan': d.get('loan', null),
+        'loanEvent': d.get('loanEvent', null), 'prepayMode': d.get('prepayMode', null),
+        'principalPaise': d.get('principalPaise', null), 'interestPaise': d.get('interestPaise', null),
+        'feePaise': d.get('feePaise', null), 'penaltyPaise': d.get('penaltyPaise', null),
+        'foreclosureChargePaise': d.get('foreclosureChargePaise', null),
+        'excessPaise': d.get('excessPaise', null), 'unallocatedPaise': d.get('unallocatedPaise', null)
+      };
+    }
+    function availableForMatch(d) {
+      return d.get('isDeleted', false) != true && d.get('isPaid', true) != false &&
+        d.get('status', '') in ['', null, 'POSTED'] && d.get('reversed', false) != true &&
+        d.get('mergedInto', '') in [null, ''] &&
+        d.get('loanLinkSourceId', null) == null && d.get('loanLinkUndo', null) == null && d.get('loanLinkMergedUndo', null) == null &&
+        d.get('emiLinkUndo', null) == null && d.get('emiLinkedAt', null) == null &&
+        d.get('refundOf', '') in ['', null] && d.get('refundAmount', 0) in [0, null] &&
+        d.get('isRefund', false) != true && d.get('importedRenewal', false) != true && compatibleExpense(d);
+    }
+    function checkedBankPair(eventId, debitId, event, debit, hidden, linked) {
+      let undo = linked.loanLinkUndo;
+      return eventId != debitId && eventId.matches('^[^/]+$') && debitId.matches('^[^/]+$') &&
+        availableForMatch(event) && availableForMatch(debit) && removableExpense(debit) &&
+        event.type == 'EMI' && event.loanEvent in ['PREPAY', 'FORECLOSE'] &&
+        debit.type == 'EXPENSE' && debit.get('dueKey', '') in ['', null] &&
+        event.amountInr > 0 && event.amountInr == debit.amountInr &&
+        linked.loanLinkSourceId == eventId && hidden.mergedInto == debitId &&
+        hidden.diff(event).affectedKeys().hasOnly(['mergedInto','notExpense','accountId','account','updatedAt','loanLinkMergedUndo']) &&
+        hidden.notExpense == true && hidden.accountId == '' && hidden.account == '' &&
+        hidden.loanLinkMergedUndo == {
+          'mergedInto': event.get('mergedInto', null), 'notExpense': event.get('notExpense', null),
+          'accountId': event.get('accountId', null), 'account': event.get('account', null)
+        } &&
+        linked.diff(debit).affectedKeys().hasOnly(['type','loanId','loan','loanEvent','prepayMode','principalPaise',
+          'interestPaise','feePaise','penaltyPaise','foreclosureChargePaise','excessPaise','unallocatedPaise',
+          'isPaid','notExpense','updatedAt','loanLinkSourceId','loanLinkUndo']) &&
+        linked.isPaid == true && linked.notExpense == false && loanParts(linked) == loanParts(event) &&
+        undo.keys().hasAll(['isPaid','notExpense']) && undo.size() == 14 &&
+        undo.diff(loanParts(debit)).affectedKeys().hasOnly(['isPaid','notExpense']) &&
+        undo.isPaid == debit.get('isPaid', null) && undo.notExpense == debit.get('notExpense', null);
+    }
+    function bankTransition(root, id, from, to) {
+      let isDebit = to.get('loanLinkSourceId', null) != null;
+      let eventId = isDebit ? to.loanLinkSourceId : id;
+      let debitId = isDebit ? id : to.mergedInto;
+      let other = expensePath(root, isDebit ? eventId : debitId);
+      let linking = from == resource.data;
+      let plain = linking ? get(other).data : getAfter(other).data;
+      let matched = linking ? getAfter(other).data : get(other).data;
+      return isDebit ? checkedBankPair(eventId, debitId, plain, from, matched, to) :
+        checkedBankPair(eventId, debitId, from, plain, to, matched);
+    }
+    // Scheduled instalments are separate from PREPAY and FORECLOSE. Keep
+    // ambiguous multi-entry matches closed until each side can be verified.
+    function emiUndoMatches(before, payment) {
+      let undo = payment.emiLinkUndo;
+      let core = ['type','loanId','loan','installmentNo','isPaid','dueDateMillis','dueKey','dueKind',
+        'principalPaise','interestPaise','feePaise','penaltyPaise','foreclosureChargePaise','excessPaise','unallocatedPaise'];
+      let optional = ['notExpense','category','categoryConfirmed'];
+      return undo is map && undo.keys().hasAll(core) && undo.keys().hasOnly(core.concat(optional)) &&
+        undo.diff(before).changedKeys().size() == 0 &&
+        undo.type == 'EXPENSE' && undo.loanId == null && undo.loan == null && undo.installmentNo == null &&
+        undo.dueDateMillis == null && undo.dueKey == null && undo.dueKind == null &&
+        undo.isPaid == before.get('isPaid', null) && undo.principalPaise == null && undo.interestPaise == null &&
+        undo.feePaise == null && undo.penaltyPaise == null && undo.foreclosureChargePaise == null &&
+        undo.excessPaise == null && undo.unallocatedPaise == null &&
+        undo.get('category', null) == ('category' in undo ? before.get('category', null) : null) &&
+        undo.get('categoryConfirmed', null) == ('categoryConfirmed' in undo ? before.get('categoryConfirmed', null) : null) &&
+        undo.get('notExpense', null) == ('notExpense' in undo ? before.get('notExpense', null) : null) &&
+        payment.diff(before).affectedKeys().hasOnly(undo.keys().concat(
+          ['emiLinkedAt','emiLinkedBy','emiMergedOriginals','emiLinkUndo','updatedAt']));
+    }
+    function validInstalment(root, payment) {
+      let id = payment.loanId;
+      let loanPath = root[0] == 'users' ? /databases/$(database)/documents/users/$(root[1])/items/$(id) :
+        /databases/$(database)/documents/families/$(root[1])/items/$(id);
+      let loan = getAfter(loanPath).data;
+      return id.matches('^[^/]+$') && loan.type == 'loan' && loan.get('isDeleted', false) != true &&
+        payment.loan == loan.title && payment.installmentNo > 0 && int(payment.installmentNo) == payment.installmentNo &&
+        payment.installmentNo <= loan.tenureMonths && payment.dueKind == 'emi' &&
+        payment.dueKey == 'loan:' + id + ':' + string(int(payment.installmentNo)) &&
+        payment.dueDateMillis is int && payment.emiLinkedAt is int &&
+        payment.principalPaise is int && payment.interestPaise is int && payment.unallocatedPaise is int &&
+        payment.principalPaise >= 0 && payment.interestPaise >= 0 && payment.unallocatedPaise >= 0 &&
+        payment.feePaise == 0 && payment.penaltyPaise == 0 && payment.foreclosureChargePaise == 0 &&
+        payment.excessPaise == 0 && payment.principalPaise + payment.interestPaise + payment.unallocatedPaise ==
+          math.round(payment.amountInr * 100);
+    }
+    function emiCompanion(root, id, payment, otherId, linking) {
+      let path = expensePath(root, otherId);
+      let original = linking ? get(path).data : getAfter(path).data;
+      let merged = linking ? getAfter(path).data : get(path).data;
+      return otherId != id && otherId.matches('^[^/]+$') && original.type == 'EMI' &&
+        original.loanId == payment.loanId && original.installmentNo == payment.installmentNo &&
+        original.get('isDeleted', false) != true && original.get('mergedInto', '') in [null, ''] &&
+        original.get('loanEvent', '') in [null, ''] && original.get('emiLinkedAt', null) == null &&
+        original.get('loanLinkUndo', null) == null && original.get('reversed', false) != true &&
+        original.get('refundAmount', 0) in [0, null] && original.get('refundOf', '') in [null, ''] &&
+        merged.mergedInto == id && merged.notExpense == true &&
+        original.get('notExpense', false) == payment.emiMergedOriginals[otherId] &&
+        merged.diff(original).affectedKeys().hasOnly(['mergedInto','notExpense','updatedAt']);
+    }
+    function emiPayment(root, id, before, payment, linking) {
+      let mates = payment.emiMergedOriginals;
+      return removableExpense(before) && availableForMatch(before) && before.type == 'EXPENSE' &&
+        before.amountInr > 0 && payment.type == 'EMI' && payment.isPaid == true &&
+        payment.get('notExpense', false) != true && emiUndoMatches(before, payment) &&
+        validInstalment(root, payment) && mates is map && (mates.size() == 0 ||
+          (mates.size() == 1 && emiCompanion(root, id, payment, mates.keys()[0], linking)));
+    }
+    function emiOther(root, id, debitId, linking) {
+      let path = expensePath(root, debitId);
+      let payment = linking ? getAfter(path).data : get(path).data;
+      let plain = linking ? get(path).data : getAfter(path).data;
+      return debitId != id && payment.emiLinkedAt is int && payment.emiMergedOriginals is map &&
+        payment.emiMergedOriginals.keys().hasOnly([id]) && id in payment.emiMergedOriginals &&
+        plain.get('emiLinkedAt', null) == null && plain.get('emiMergedOriginals', null) == null &&
+        emiCompanion(root, debitId, payment, id, linking);
+    }
     function safeExpenseCreate(root, id) {
       let d = request.resource.data;
       return compatibleExpense(d) && d.get('mergedInto', '') in ['', null] &&
-        d.get('loanLinkUndo', null) == null && d.get('loanLinkMergedUndo', null) == null &&
-        d.get('emiLinkUndo', null) == null && d.get('emiLinkedAt', null) == null && d.get('refundAmount', 0) in [0, null] &&
+        d.get('loanLinkSourceId', null) == null && d.get('loanLinkUndo', null) == null && d.get('loanLinkMergedUndo', null) == null &&
+        d.get('emiLinkUndo', null) == null && d.get('emiLinkedAt', null) == null && d.get('emiMergedOriginals', null) == null && d.get('refundAmount', 0) in [0, null] &&
         (d.get('refundOf', '') in ['', null] ? d.get('refundAppliedPaise', null) == null :
           pairedRefund(root, d.refundOf, id));
     }
@@ -177,6 +298,14 @@ service cloud.firestore {
         (fields.hasAny(['refundOf']) &&
           fields.hasOnly(['refundOf','refundAppliedPaise','pendingLoanCredit','isRefund','notExpense','updatedAt']) &&
           pairedRefund(root, next.get('refundOf', '') == '' ? old.refundOf : next.refundOf, id)) ||
+        (fields.hasAny(['emiLinkedAt']) && (next.get('emiLinkedAt', null) != null ?
+          emiPayment(root, id, old, next, true) : emiPayment(root, id, next, old, false))) ||
+        (fields.hasAny(['mergedInto']) && !fields.hasAny(['loanLinkMergedUndo']) &&
+          (next.get('mergedInto', '') in ['', null] ? emiOther(root, id, old.mergedInto, false) :
+            emiOther(root, id, next.mergedInto, true))) ||
+        (fields.hasAny(['loanLinkSourceId','loanLinkMergedUndo']) &&
+          (next.get('loanLinkSourceId', null) != null || next.get('loanLinkMergedUndo', null) != null ?
+            bankTransition(root, id, old, next) : bankTransition(root, id, next, old))) ||
         (fields.hasAny(['reversed']) && reversal(old, next, fields)) ||
         (removableExpense(old) && removableExpense(next) && compatibleExpense(next));
     }

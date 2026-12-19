@@ -46,3 +46,23 @@ Hold for another independent review. The browser failure occurred before the int
 * Each refund changes the purchase total and records the credit ID in the same commit. Both paths check the same scoped IDs, paise delta and net principal boundary. Only detaching an existing linked credit from an existing excess payment may create pending credit. Unsupported new excess and unpaired pending writes remain denied. Multi-credit same-purchase batches, legacy missing allocations and repairs need separate coverage before rollout.
 * Same-ID destination creates and restores check the opposite scope after commit. Synthetic 368 destination-first copies are denied for both directions in an active family. The Android QA fixture supplies Alice's active family without removing any assertion. Missing or unreadable active scope blocks private creation. Review multiple-family switches, access-call budgets for imports, private-only users, and read cost before any deployment. These rules cannot establish the originating family of a historical copy from a different active family.
 * Legacy reversed without VOID still differs by ₹100 on the reviewers' ₹500 fixture. A ₹100 payment with ₹80 principal and ₹10 excess still reports ₹20 versus ₹10 spending across versions. No existing records were examined or rewritten. Require explicit compatible recovery and independent upgrade evidence.
+
+### Staged bank-pair follow-up to 2af1bc9
+
+Android PREPAY and FORECLOSE matches now store the originating event ID on the debit. Both sides must be posted, same-scope and unlinked. Candidate selection and confirmation exclude bills, prior matches and renewals. A missing original ID on an older link requires review. No automatic repair. Regular instalment matching is a separate transition and remains held.
+
+Proposed rules inspect both documents before and after each transition. The loan parts must agree, the debit must keep its funding account, and both saved undo maps must describe the original values. A one-sided update, wrong ID, altered split or substitute account should fail. The emulator fixtures exercise both spaces, unlink and relink. The Firebase parser only checks syntax locally. Require emulator execution and independent review at the staged revision before integration. No rules deployment.
+
+### Regular instalment restore audit
+
+The former Android undo walked every live row with the same mergedInto ID and set notExpense to false. An incomplete snapshot could silently skip a merged record. Missing undo data invented an ordinary expense. A partial or above-schedule debit also dropped the unallocated part of its breakdown.
+
+The staged Android plan captures merged IDs and original spending exclusions, compares the exact same-space set and loan instalment before undo, and rejects an unexpected undo key. Both removal dialogs stop on an invalid plan. Old links without this evidence remain held. New matches carry all split parts. Check the scenario where ₹250 above schedule stays unallocated, then remove the link and verify each previous field and total. Repeat with a missing member of the pair and a same-ID entry in a different space.
+
+This is client-side preparation. The proposed server policy still denies regular instalment link changes. Do not roll out before reciprocal server validation, emulator, mixed-version, rendered UI and independent checks. Retain the existing production configuration.
+
+### Proposed regular instalment rules, pending emulator validation
+
+The separate server follow-up checks a plain posted expense against an existing same-space loan, instalment number, due key, positive amount, nonnegative parts and exact sum. For a single manual record the rules read the companion before and after commit in both directions. Undo has to restore the excluded-spending flag. A partial payment with no companion can remain completely unallocated.
+
+Hold multiple companions, legacy undo formats, changes between two matches without an intermediate undo, and transactions with existing due fields. Test restore if loan details change or access is revoked. The server bounds the allocation and checks identity. It does not recompute the lender-specific amortisation schedule. Review access counts, loan eligibility, recovery and grant boundaries independently. The additional tests in firebase/rules-test/rules.test.mjs require a fresh mandatory run. No rollout is authorized by source checks.

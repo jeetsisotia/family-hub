@@ -58,7 +58,7 @@ object EmiLink {
 
     /** Money that never moves to a loan: income, refunds, transfers between own accounts, card bills, savings. */
     private fun canBePayment(t: Map<String, Any?>): Boolean =
-        Ledger.live(t) && !Ledger.isReversedLoanPayment(t) && !LoanPayments.isEvent(t) && t.s("dueKind") != "subscription" && !Ledger.hasRefundLink(t) && Ledger.type(t) !in setOf("INCOME", "TRANSFER", "CARD_PAYMENT", "SAVING", "ADJUSTMENT") &&
+        Ledger.isPosted(t) && !LoanPayments.isEvent(t) && t["importedRenewal"] != true && t["reversed"] != true && t.s("dueKind") != "subscription" && !Ledger.hasRefundLink(t) && Ledger.type(t) !in setOf("INCOME", "TRANSFER", "CARD_PAYMENT", "SAVING", "ADJUSTMENT") &&
             t["isRefund"] != true && t.s("mergedInto").isBlank() && (t.n("amountInr") ?: 0.0) > 0.0
 
     /** The loan and instalment a transaction is the payment of, or null. */
@@ -181,7 +181,7 @@ object EmiLink {
     ): Plan {
         val loanId = Ledger.id(loan)
         val tid = Ledger.id(txn)
-        if (tid.isBlank()) return Plan(emptyList(), "This entry is not saved yet.")
+        if (loanId.isBlank() || tid.isBlank()) return Plan(emptyList(), "This entry is not saved yet.")
         if (Ledger.isPersonal(txn) != Ledger.isPersonal(loan)) return Plan(emptyList(), "Choose a loan in the transaction's space.")
         if (!canBePayment(txn)) return Plan(emptyList(), "Only a payment out of an account or card can be an EMI payment.")
         linkOf(txn)?.let { (l, n) ->
@@ -207,7 +207,7 @@ object EmiLink {
         if (txn["notExpense"] == true) fields["notExpense"] = false
         // The linked bank debit is the payment of this instalment: record how it divides (principal is not spending; interest and charges are).
         LoanPayments.instalmentSplit(inst, Ledger.paiseOf(txn))?.let { sp ->
-            fields[LoanPayments.PRINCIPAL] = sp.principal; fields[LoanPayments.INTEREST] = sp.interest; fields[LoanPayments.FEE] = sp.fee
+            fields.putAll(sp.fields())
         }
         fields["updatedAt"] = now
         val undo = LinkedHashMap<String, Any?>()
@@ -216,9 +216,16 @@ object EmiLink {
         fields["emiLinkUndo"] = undo.filterKeys { it != "updatedAt" && it != "emiLinkedAt" && it != "emiLinkedBy" }
         undo["emiLinkUndo"] = null
         undo["updatedAt"] = now
+        val others = sameInstalment(loanId, inst.no, txns.filter { Ledger.isPersonal(it) == Ledger.isPersonal(txn) }, tid)
+        if (others.any { Ledger.id(it).isBlank() || Ledger.hasRefundLink(it) || LoanPayments.isEvent(it) ||
+                it["reversed"] == true || it["importedRenewal"] == true || it["loanLinkUndo"] != null } ||
+            others.distinctBy(Ledger::id).size != others.size)
+            return Plan(emptyList(), "Review the existing instalment records before matching.")
+        fields["emiMergedOriginals"] = others.associate { Ledger.id(it) to (it["notExpense"] == true) }
+        undo["emiMergedOriginals"] = null
         val changes = ArrayList<Change>()
         changes += Change(txn, fields, undo)
-        for (other in sameInstalment(loanId, inst.no, txns.filter { Ledger.isPersonal(it) == Ledger.isPersonal(txn) }, tid)) {
+        for (other in others) {
             changes += Change(
                 other,
                 mapOf("mergedInto" to tid, "notExpense" to true, "updatedAt" to now),
@@ -236,22 +243,31 @@ object EmiLink {
     fun unlink(txn: Map<String, Any?>, txns: List<Map<String, Any?>>, now: Long): Plan {
         val tid = Ledger.id(txn)
         if (!isBankLinked(txn)) return Plan(emptyList(), "This entry was not linked to an EMI here.")
-        val prev = txn["emiLinkUndo"] as? Map<*, *>
+        val blocked = Plan(emptyList(), "Cannot verify this match. Refresh the loan and review the original entries.")
+        val (loanId, number) = linkOf(txn) ?: return blocked
+        if (tid.isBlank() || !Ledger.isPosted(txn) || Ledger.hasRefundLink(txn) || LoanPayments.isEvent(txn)) return blocked
+        val prev = txn["emiLinkUndo"] as? Map<*, *> ?: return blocked
+        val originals = txn["emiMergedOriginals"] as? Map<*, *> ?: return blocked
+        val merged = txns.filter { Ledger.live(it) && Ledger.isPersonal(it) == Ledger.isPersonal(txn) && it.s("mergedInto") == tid }
+        if (originals.size != merged.size || originals.keys != merged.map(Ledger::id).toSet() ||
+            originals.values.any { it !is Boolean } || merged.any {
+                Ledger.type(it) != "EMI" || it.s("loanId") != loanId || it.n("installmentNo")?.toDouble() != number.toDouble() ||
+                    it["notExpense"] != true || isBankLinked(it) || Ledger.hasRefundLink(it) || LoanPayments.isEvent(it)
+            }) return blocked
+        val allowed = setOf("type", "loanId", "loan", "installmentNo", "isPaid", "dueDateMillis", "dueKey", "dueKind",
+            "category", "categoryConfirmed", "notExpense") + LoanPayments.PART_FIELDS
+        if ("type" !in prev || prev.keys.any { it !in allowed }) return blocked
         val fields = LinkedHashMap<String, Any?>()
-        if (prev != null) {
-            prev.forEach { (k, v) -> if (k is String && k != "updatedAt") fields[k] = v }
-        } else {
-            fields["type"] = "EXPENSE"; fields["loanId"] = null; fields["loan"] = null; fields["installmentNo"] = null
-            fields["dueDateMillis"] = null; fields["dueKey"] = null; fields["dueKind"] = null
-        }
+        prev.forEach { (key, value) -> fields[key as String] = value }
+        fields["emiMergedOriginals"] = null
         fields["emiLinkedAt"] = null
         fields["emiLinkedBy"] = null
         fields["emiLinkUndo"] = null
         fields["updatedAt"] = now
         val changes = ArrayList<Change>()
         changes += Change(txn, fields, emptyMap())
-        txns.filter { Ledger.live(it) && Ledger.isPersonal(it) == Ledger.isPersonal(txn) && it.s("mergedInto") == tid }.forEach { m ->
-            changes += Change(m, mapOf("mergedInto" to null, "notExpense" to false, "updatedAt" to now), emptyMap())
+        merged.forEach { m ->
+            changes += Change(m, mapOf("mergedInto" to null, "notExpense" to originals[Ledger.id(m)], "updatedAt" to now), emptyMap())
         }
         return Plan(changes)
     }
