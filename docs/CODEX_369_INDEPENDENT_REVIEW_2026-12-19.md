@@ -60,3 +60,9 @@ The former Android undo walked every live row with the same mergedInto ID and se
 The staged Android plan captures merged IDs and original spending exclusions, compares the exact same-space set and loan instalment before undo, and rejects an unexpected undo key. Both removal dialogs stop on an invalid plan. Old links without this evidence remain held. New matches carry all split parts. Check the scenario where ₹250 above schedule stays unallocated, then remove the link and verify each previous field and total. Repeat with a missing member of the pair and a same-ID entry in a different space.
 
 This is client-side preparation. The proposed server policy still denies regular instalment link changes. Do not roll out before reciprocal server validation, emulator, mixed-version, rendered UI and independent checks. Retain the existing production configuration.
+
+### Proposed regular instalment rules, pending emulator validation
+
+The separate server follow-up checks a plain posted expense against an existing same-space loan, instalment number, due key, positive amount, nonnegative parts and exact sum. For a single manual record the rules read the companion before and after commit in both directions. Undo has to restore the excluded-spending flag. A partial payment with no companion can remain completely unallocated.
+
+Hold multiple companions, legacy undo formats, changes between two matches without an intermediate undo, and transactions with existing due fields. Test restore if loan details change or access is revoked. The server bounds the allocation and checks identity. It does not recompute the lender-specific amortisation schedule. Review access counts, loan eligibility, recovery and grant boundaries independently. The additional tests in firebase/rules-test/rules.test.mjs require a fresh mandatory run. No rollout is authorized by source checks.
