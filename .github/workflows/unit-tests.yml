@@ -208,6 +208,8 @@ jobs:
           run "QA health input checks (QaHealthChecksTest)" $W/qa-hc.jar
           (cd tools/notify-test && kotlinc $A/notify/policy/NotificationPolicy.kt QaNotificationPolicyTest.kt -include-runtime -d $W/qa-npol.jar 2>&1 | grep -v warning || true)
           run "QA notification alert and lock-screen policy (QaNotificationPolicyTest)" $W/qa-npol.jar
+          kotlinc tools/notify-test/QaNotificationChannelTest.kt -include-runtime -d "$W/qa-channels.jar"
+          QA_STRICT_NOTIF=1 run "Notification channel source audit (strict)" "$W/qa-channels.jar"
           (cd tools/call-test && kotlinc $A/calling/GroupCallMath.kt GroupCallTest.kt -include-runtime -d $W/call.jar 2>&1 | grep -v warning || true)
           run "Group calls (call-test)" $W/call.jar
           if bash tools/call-test/run-session-isolation.sh; then

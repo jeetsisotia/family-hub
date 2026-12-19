@@ -1,5 +1,7 @@
 package com.familyhub.app.money
 
+import com.familyhub.app.notify.registerIfAbsent
+import com.familyhub.app.notify.policy.Category as AlertCategory
 import android.Manifest
 import android.app.NotificationManager
 import android.content.BroadcastReceiver
@@ -96,7 +98,7 @@ object SmsAuto {
         val ch = android.app.NotificationChannel(CHANNEL, "Bank transactions", NotificationManager.IMPORTANCE_DEFAULT)
         ch.description = "Payments, salary, refunds, EMIs and card bills found in your bank SMS."
         ch.lockscreenVisibility = android.app.Notification.VISIBILITY_PRIVATE
-        (c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(ch)
+        (c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).registerIfAbsent(ch, AlertCategory.BANK_SMS)
     }
 
     internal fun notify(c: Context, uid: String, id: Int, text: AutoSmsLogic.Text, route: String) {

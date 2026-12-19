@@ -1,5 +1,7 @@
 package com.familyhub.app.work
 
+import com.familyhub.app.notify.registerIfAbsent
+import com.familyhub.app.notify.policy.Category as AlertCategory
 import android.Manifest
 import android.app.AlarmManager
 import android.app.NotificationChannel
@@ -49,32 +51,41 @@ object Notifier {
     fun ensureChannels(ctx: Context) {
         if (Build.VERSION.SDK_INT < 26) return
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.createNotificationChannel(
-            NotificationChannel(CH_TIMED, "Medicines and timed reminders", NotificationManager.IMPORTANCE_HIGH)
+        nm.registerIfAbsent(
+            NotificationChannel(CH_TIMED, "Medicines and timed reminders", NotificationManager.IMPORTANCE_HIGH),
+            AlertCategory.MEDICINE
         )
-        nm.createNotificationChannel(
-            NotificationChannel(CH_GENERAL, "Family reminders", NotificationManager.IMPORTANCE_DEFAULT)
+        nm.registerIfAbsent(
+            NotificationChannel(CH_GENERAL, "Family reminders", NotificationManager.IMPORTANCE_DEFAULT),
+            AlertCategory.REMINDER
         )
-        nm.createNotificationChannel(
-            NotificationChannel(CH_STEPS, "Step counter", NotificationManager.IMPORTANCE_MIN)
+        nm.registerIfAbsent(
+            NotificationChannel(CH_STEPS, "Step counter", NotificationManager.IMPORTANCE_MIN),
+            AlertCategory.STEP_PROGRESS
         )
-        nm.createNotificationChannel(
-            NotificationChannel(CH_CALLS, "Calls", NotificationManager.IMPORTANCE_LOW)
+        nm.registerIfAbsent(
+            NotificationChannel(CH_CALLS, "Calls", NotificationManager.IMPORTANCE_LOW),
+            null
         )
-        nm.createNotificationChannel(
-            NotificationChannel(CH_SAFETY, "Safety alerts", NotificationManager.IMPORTANCE_HIGH)
+        nm.registerIfAbsent(
+            NotificationChannel(CH_SAFETY, "Safety alerts", NotificationManager.IMPORTANCE_HIGH),
+            AlertCategory.SAFETY_ALERT
         )
-        nm.createNotificationChannel(
-            NotificationChannel(CH_LOCATION, "Location sharing", NotificationManager.IMPORTANCE_LOW)
+        nm.registerIfAbsent(
+            NotificationChannel(CH_LOCATION, "Location sharing", NotificationManager.IMPORTANCE_LOW),
+            AlertCategory.LOCATION_SHARING
         )
-        nm.createNotificationChannel(
-            NotificationChannel(CH_RING, "Incoming calls", NotificationManager.IMPORTANCE_HIGH)
+        nm.registerIfAbsent(
+            NotificationChannel(CH_RING, "Incoming calls", NotificationManager.IMPORTANCE_HIGH),
+            AlertCategory.INCOMING_CALL
         )
-        nm.createNotificationChannel(
-            NotificationChannel(CH_MISSED, "Missed calls", NotificationManager.IMPORTANCE_DEFAULT)
+        nm.registerIfAbsent(
+            NotificationChannel(CH_MISSED, "Missed calls", NotificationManager.IMPORTANCE_DEFAULT),
+            AlertCategory.MISSED_CALL
         )
-        nm.createNotificationChannel(
-            NotificationChannel(CH_ACTIVITY, "Family expenses and approvals", NotificationManager.IMPORTANCE_DEFAULT)
+        nm.registerIfAbsent(
+            NotificationChannel(CH_ACTIVITY, "Family expenses and approvals", NotificationManager.IMPORTANCE_DEFAULT),
+            AlertCategory.EXPENSE_APPROVAL
         )
     }
 
