@@ -113,6 +113,11 @@ fun main() {
 
     // bank debit linking: one outflow, one event
     val debit = mapOf<String, Any?>("id" to "d1", "type" to "EXPENSE", "title" to "NEFT HOME LOAN", "amountInr" to 200_500.0, "dateMillis" to date(2026, 12, 10), "isPaid" to true, "accountId" to "A1", "account" to "HDFC", "category" to "Other")
+    for (used in listOf(debit + ("emiLinkUndo" to emptyMap<String, Any?>()), debit + ("importedRenewal" to true),
+        debit + ("loanLinkSourceId" to "other"), debit + ("type" to "BILL"))) {
+        check("ineligible debit hidden and refused", LoanPayments.debitCandidates(e, listOf(used)).isEmpty() &&
+            !LoanPayments.linkToBankDebit(e, used, now).ok)
+    }
     val plan = LoanPayments.linkToBankDebit(e, debit, now)
     check("a matching bank debit can be linked", plan.ok && plan.changes.size == 2)
     check("a reversed event cannot be linked or suggested for matching", !LoanPayments.linkToBankDebit(reversed, debit, now).ok &&
@@ -137,6 +142,11 @@ fun main() {
     val cands = LoanPayments.debitCandidates(e + ("dateMillis" to date(2026, 12, 10)), listOf(debit, other, wrongAmount, tooFar, e), 6)
     check("candidates: the same amount within a week, nearest first; other amounts, far dates and the payment itself are left out", cands.map { it["id"] } == listOf("d1", "d2"))
     check("a linked debit is recognised", LoanPayments.isLinkedDebit(d2) && !LoanPayments.isLinkedDebit(debit))
+    check("linked debit points back to the saved payment", d2["loanLinkSourceId"] == "e1")
+    check("an unrelated merged payment cannot stand in for the source",
+        !LoanPayments.unlinkBankDebit(d2, listOf(d2, e2 + ("id" to "another")), now).ok)
+    check("legacy links without a reciprocal id require review",
+        !LoanPayments.unlinkBankDebit(d2 - "loanLinkSourceId", both, now).ok)
     val un = LoanPayments.unlinkBankDebit(d2, both, now)
     check("unlinking has a plan for the debit and the merged entry", un.ok && un.changes.size == 2)
     val d3 = apply(d2, un.changes); val e3 = apply(e2, un.changes)

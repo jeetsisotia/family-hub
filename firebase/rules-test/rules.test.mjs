@@ -1219,3 +1219,43 @@ for (const personal of [true, false]) {
 test("a missing active scope cannot authorize a private move", async () => {
   await assertFails(setDoc(doc(as("admin"), "users/admin/expenses/e1"), { amountInr: 500 }));
 });
+
+for (const scope of ["users/member/expenses", `families/${F}/expenses`]) {
+  test(`${scope}: bank match and undo require reciprocal IDs, exact amounts and original fields`, async () => {
+    const db = as("member");
+    const event = doc(db, scope, "event"), debit = doc(db, scope, "debit");
+    const parts = { type: "EMI", loanId: "loan", loan: "Home", loanEvent: "PREPAY", prepayMode: "TERM",
+      principalPaise: 9500, interestPaise: 500, feePaise: 0, penaltyPaise: 0, foreclosureChargePaise: 0,
+      excessPaise: 0, unallocatedPaise: 0 };
+    const original = { type: "EXPENSE", amountInr: 100, accountId: "bank", isPaid: true };
+    await assertSucceeds(setDoc(event, { ...parts, amountInr: 100, accountId: "loan-account", isPaid: true }));
+    await assertSucceeds(setDoc(debit, original));
+    const debitUndo = { ...Object.fromEntries(Object.keys(parts).map(k => [k, original[k] ?? null])),
+      isPaid: true, notExpense: null };
+    const eventUndo = { mergedInto: null, notExpense: null, accountId: "loan-account", account: null };
+    const linked = { ...parts, isPaid: true, notExpense: false, loanLinkSourceId: event.id, loanLinkUndo: debitUndo };
+    const hidden = { mergedInto: debit.id, notExpense: true, accountId: "", account: "", loanLinkMergedUndo: eventUndo };
+    function pair(left, right) {
+      const batch = writeBatch(db);
+      batch.update(event, left);
+      batch.update(debit, right);
+      return batch.commit();
+    }
+    await assertFails(updateDoc(event, hidden));
+    await assertFails(updateDoc(debit, linked));
+    await assertFails(pair(hidden, { ...linked, loanLinkSourceId: "other" }));
+    await assertFails(pair(hidden, { ...linked, amountInr: 99 }));
+    await assertFails(pair(hidden, { ...linked, principalPaise: 9999 }));
+    await assertFails(pair(hidden, { ...linked, loanLinkUndo: { ...debitUndo, type: "INCOME" } }));
+    await assertFails(pair({ ...hidden, loanLinkMergedUndo: { ...eventUndo, accountId: "other" } }, linked));
+    await assertSucceeds(pair(hidden, linked));
+    const restoreEvent = { ...eventUndo, loanLinkMergedUndo: null };
+    const restoreDebit = { ...debitUndo, loanLinkSourceId: null, loanLinkUndo: null };
+    await assertFails(updateDoc(debit, restoreDebit));
+    await assertFails(updateDoc(event, restoreEvent));
+    await assertFails(pair(restoreEvent, { ...restoreDebit, isPaid: false }));
+    await assertFails(pair({ ...restoreEvent, accountId: "other" }, restoreDebit));
+    await assertSucceeds(pair(restoreEvent, restoreDebit));
+    await assertSucceeds(pair(hidden, linked));
+  });
+}
