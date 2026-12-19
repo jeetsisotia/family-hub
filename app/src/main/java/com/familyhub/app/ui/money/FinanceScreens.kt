@@ -1001,7 +1001,10 @@ fun LoanDetailScreen(env: AppEnv, loanId: String) {
                             data["amountInr"] = amountInr; data["category"] = "Loan"; data["dateMillis"] = System.currentTimeMillis()
                             data["isPaid"] = true; data["isDeleted"] = false; data["memberUid"] = env.uid; data["memberName"] = env.profile.name
                             data["createdAt"] = System.currentTimeMillis()
-                            env.repo.saveScoped(env.familyId, env.uid, "expenses", null, data, Ledger.isPersonal(loan))
+                            // One id per loan, kind, amount and day: a second quick tap or a retry rewrites the same record instead of recording the event twice.
+                            val day = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(java.util.Date(data["dateMillis"] as Long))
+                            val stableId = "loanev-$recordId-$event-${Ledger.paise(amountInr)}-$day"
+                            env.repo.saveScoped(env.familyId, env.uid, "expenses", null, data, Ledger.isPersonal(loan), newId = stableId)
                         } catch (e: Exception) {
                             android.widget.Toast.makeText(context, "Could not save: ${e.message}", android.widget.Toast.LENGTH_LONG).show()
                         }
