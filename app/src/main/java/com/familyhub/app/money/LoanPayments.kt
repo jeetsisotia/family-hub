@@ -58,7 +58,21 @@ object LoanPayments {
         return Split(principal, paidPaise - principal, 0L)
     }
 
-    /** One id per loan, kind, amount, day and account: saving the same payment again overwrites it instead of adding a second. */
+    /**
+     * LOAN-5: one new random id per genuinely new payment, made once when the person starts recording it (not from its amount, day or account),
+     * so two real payments of the same amount on the same day from the same account both survive. The same id is reused by a retry, a double
+     * tap and an offline replay of that one operation, so those still write one record.
+     */
+    fun newOperationId(): String = java.util.UUID.randomUUID().toString()
+
+    /** The record id of one payment operation. */
+    fun eventId(loanId: String, event: String, operationId: String): String {
+        require(operationId.isNotBlank()) { "A payment needs its operation id." }
+        return "loanev-$loanId-$event-$operationId"
+    }
+
+    /** Kept only for the older id rule (loan, kind, amount, day, account) that records saved by Build 367 and 368-candidates used; new payments never use it. */
+    @Deprecated("Same-day payments of the same amount collide (LOAN-5). Use newOperationId and eventId(loanId, event, operationId).")
     fun eventId(loanId: String, event: String, amountPaise: Long, dateMillis: Long, accountId: String): String {
         val day = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(java.util.Date(dateMillis))
         return "loanev-$loanId-$event-$amountPaise-$day-" + accountId.ifBlank { "none" }
@@ -67,7 +81,7 @@ object LoanPayments {
     /** The record to save for a prepayment or closing payment. [account] is the explicit paying account (id to title) or null for none. */
     fun eventRecord(
         loan: Map<String, Any?>, event: String, mode: String, amountPaise: Long, split: Split, dateMillis: Long,
-        account: Pair<String, String>?, uid: String, name: String, now: Long
+        account: Pair<String, String>?, uid: String, name: String, now: Long, operationId: String = ""
     ): Map<String, Any?> {
         require(split.total == amountPaise) { "The parts must add up to the amount paid." }
         val data = LinkedHashMap<String, Any?>()
@@ -75,6 +89,7 @@ object LoanPayments {
         data["title"] = Ledger.run { loan.s("title") } + if (event == "FORECLOSE") " closing payment" else " prepayment"
         data["loanId"] = Ledger.id(loan); data["loan"] = Ledger.run { loan.s("title") }
         data["loanEvent"] = event; data["prepayMode"] = mode
+        if (operationId.isNotBlank()) data["operationId"] = operationId
         data["amountInr"] = Ledger.rupees(amountPaise)
         data[PRINCIPAL] = split.principal; data[INTEREST] = split.interest; data[FEE] = split.fee
         data["category"] = "Loan"; data["dateMillis"] = dateMillis

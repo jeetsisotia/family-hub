@@ -36,11 +36,20 @@ fun main() {
     check("the account loses the full 2,00,500 once", bal.moneyOut == 200_500.0 && bal.balance == 799_500.0)
     check("no account chosen: the payment is saved without touching any account", LoanPayments.eventRecord(loan, "PREPAY", "TENURE", 20_050_000L, s, date(2026, 12, 10), null, "u1", "Jeet", now).let { !it.containsKey("accountId") })
 
-    // stable id
-    val id1 = LoanPayments.eventId("L1", "PREPAY", 20_050_000L, date(2026, 12, 10), "A1")
-    check("the id is stable for the same payment (a retry or double tap overwrites)", id1 == LoanPayments.eventId("L1", "PREPAY", 20_050_000L, date(2026, 12, 10) + 3_600_000L, "A1"))
-    check("another day, amount, kind or account gives another id", listOf(LoanPayments.eventId("L1", "PREPAY", 20_050_000L, date(2026, 12, 11), "A1"), LoanPayments.eventId("L1", "PREPAY", 20_050_100L, date(2026, 12, 10), "A1"),
-        LoanPayments.eventId("L1", "FORECLOSE", 20_050_000L, date(2026, 12, 10), "A1"), LoanPayments.eventId("L1", "PREPAY", 20_050_000L, date(2026, 12, 10), "A2")).none { it == id1 })
+    // LOAN-5: one id per operation, not per amount/day/account
+    val op1 = LoanPayments.newOperationId(); val op2 = LoanPayments.newOperationId()
+    check("every new operation gets its own id", op1 != op2 && op1.isNotBlank())
+    check("a retry, double tap or offline replay of one operation keeps its id", LoanPayments.eventId("L1", "PREPAY", op1) == LoanPayments.eventId("L1", "PREPAY", op1))
+    check("two genuine payments of the same amount, day and account get different record ids", LoanPayments.eventId("L1", "PREPAY", op1) != LoanPayments.eventId("L1", "PREPAY", op2))
+    val r1 = LoanPayments.eventRecord(loan, "PREPAY", "TENURE", 20_050_000L, s, date(2026, 12, 10), "A1" to "HDFC", "u1", "Jeet", now, op1)
+    val r2 = LoanPayments.eventRecord(loan, "PREPAY", "TENURE", 20_050_000L, s, date(2026, 12, 10), "A1" to "HDFC", "u1", "Jeet", now, op2)
+    val saved = mapOf(LoanPayments.eventId("L1", "PREPAY", op1) to r1, LoanPayments.eventId("L1", "PREPAY", op2) to r2)
+    check("both same-day identical payments survive as two records", saved.size == 2 && r1["operationId"] == op1 && r2["operationId"] == op2)
+    val saved2 = HashMap(saved); saved2[LoanPayments.eventId("L1", "PREPAY", op1)] = r1
+    check("saving the first one again (retry) leaves exactly two records", saved2.size == 2)
+    check("an empty operation id is refused", runCatching { LoanPayments.eventId("L1", "PREPAY", "") }.isFailure)
+    val twoSame = listOf(r1 + ("id" to "x1"), r2 + ("id" to "x2"))
+    check("two identical payments take twice the cash and lower the loan twice", Ledger.accountBalance(acct, twoSame, emptyList(), now).moneyOut == 401_000.0 && Math.abs((Ledger.loanStatus(loan, emptyList(), now).outstandingPrincipal - Ledger.loanStatus(loan, twoSame, now).outstandingPrincipal) - 400_000.0) < 1.0)
 
     // validation
     check("a valid payment has no problem", LoanPayments.problem(loan, "PREPAY", 20_050_000L, s, date(2026, 12, 10), now, acct) == null)

@@ -91,6 +91,8 @@ jobs:
           run "Loan accounting: prepayment, closure, reversal (LoanLedgerTest)" $W/loan-ledger.jar
           (cd tools/ledger-test && kotlinc $W/Ledger.kt $A/money/EmiLink.kt $A/money/LoanPayments.kt LoanPaymentsTest.kt -include-runtime -d $W/loan-payments.jar 2>&1 | grep -v warning || true)
           run "Loan repayments: principal is not spending, one atomic record, no double deduction (LoanPaymentsTest)" $W/loan-payments.jar
+          (cd tools/ledger-test && kotlinc $W/Ledger.kt $A/money/EmiLink.kt $A/money/LoanPayments.kt LoanMaturityTest.kt -include-runtime -d $W/loan-maturity.jar 2>&1 | grep -v warning || true)
+          run "Loan closing after maturity: before, on and 1/30/60/365 days after; partial, overpayment, reversal, net worth (LoanMaturityTest, LOAN-6)" $W/loan-maturity.jar
           (cd tools/ledger-test && kotlinc $W/Ledger.kt $A/money/ForeignMoney.kt ForeignMoneyTest.kt -include-runtime -d $W/foreign-money.jar 2>&1 | grep -v warning || true)
           run "Foreign currency: fields, rate, rupee review, per-currency totals (ForeignMoneyTest)" $W/foreign-money.jar
           (cd tools/nav-test && kotlinc RouteTitlesTest.kt -include-runtime -d $W/route-titles.jar 2>&1 | grep -v warning || true)

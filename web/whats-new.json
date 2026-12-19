@@ -10,12 +10,11 @@
   ],
   "releases": [
     {"id": 39, "build": 368, "web": false, "date": "Dec 2026", "title": "Loans, medicines and Money", "items": [
-      {"emoji": "🏦", "text": "A prepayment or closing payment now records its date, the account it was paid from and any lender charge in one entry. Only interest and charges count as spending."},
-      {"emoji": "📉", "text": "Paying down a loan lowers what you owe by the principal only. Prepayments show apart from the EMI calendar."},
-      {"emoji": "💊", "text": "Undoing a medicine dose gives back exactly the amount it took, including part doses."},
-      {"emoji": "🗓️", "text": "Changing a medicine schedule keeps the old schedule for past days, so adherence history stays right."},
-      {"emoji": "🧮", "text": "Loan outstanding principal no longer drifts by a rupee on long loans."},
-      {"emoji": "🧭", "text": "Money has one name for each screen, a Money features directory, and a foreign-currency report."}
+      {"emoji": "🏦", "text": "A prepayment or closing payment records its date, the account it was paid from and any lender charge in one entry. Two real payments of the same amount on one day are both kept."},
+      {"emoji": "📉", "text": "Paying down a loan lowers what you owe by the principal only. Only interest and charges count as spending, in the app and on the web."},
+      {"emoji": "🗓️", "text": "A closing payment made after the loan's last due date now closes the loan; a part payment lowers what is left."},
+      {"emoji": "💊", "text": "Undoing a medicine dose gives back exactly the amount it took, including part doses. Schedule changes keep the old schedule for past days."},
+      {"emoji": "🧭", "text": "Money has one name for each screen, a Money features directory and a foreign-currency report."}
     ]},
     {"id": 38, "build": 367, "web": false, "date": "Dec 2026", "title": "Medicines: amounts, units and schedules that match your day", "items": [
       {"emoji": "💊", "text": "Each time of day can have its own amount and a before or after food note, for example 10 ml in the morning and 5 ml in the afternoon."},

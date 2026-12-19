@@ -931,11 +931,28 @@ object Ledger {
             exactPrincipal.add(principalPart)
             list.add(Installment(i, due, round2(principalPart + interest), round2(principalPart), round2(interest), round2(bal), status, paid = rupees(paidHere ?: 0L)))
         }
+        // LOAN-6: a payment dated after the last scheduled due date is never reached by the walk above. It applies to what is still unpaid:
+        // a closing payment (or one that covers it all) settles the loan, a part payment lowers the principal left. No interest is invented for
+        // the days after maturity: the lender's own figure is what the person pays, and anything above the principal is recorded as interest.
+        var lateReducePaise = 0L
+        if (closedMillis == null) {
+            while (nextEvent < events.size) {
+                val ev = events[nextEvent++]
+                val unpaid = list.indices.filter { list[it].status != "PAID" }.sumOf { exactPrincipal[it] }
+                val remaining = max(0L, paise(unpaid) - lateReducePaise)
+                if (remaining <= 0L) continue
+                val amt = loanLiabilityPaise(ev)
+                if (ev.s("loanEvent") == "FORECLOSE" || amt >= remaining) {
+                    prepaidPaise += remaining; lateReducePaise += remaining; closedMillis = ev.l("dateMillis") ?: today; break
+                }
+                prepaidPaise += amt; lateReducePaise += amt
+            }
+        }
         // A closing payment settles every instalment up to it, paid on time or not: nothing stays overdue on a closed loan.
         if (closedMillis != null) list.replaceAll { if (it.status != "PAID") it.copy(status = "PAID") else it }
         val paidCount = list.count { it.status == "PAID" }
         val lastPaid = list.lastOrNull { it.status == "PAID" }
-        val outstanding = if (list.isEmpty()) (if (closedMillis != null) 0.0 else p) else (list.indices.filter { list[it].status != "PAID" }.sumOf { exactPrincipal[it] })
+        val outstanding = if (list.isEmpty()) (if (closedMillis != null) 0.0 else p) else max(0.0, list.indices.filter { list[it].status != "PAID" }.sumOf { exactPrincipal[it] } - rupees(lateReducePaise))
         return LoanStatus(
             id(loan), loan.s("title"), p, rate, n, round2(e), paidCount, list.size - paidCount, round2(outstanding),
             round2(list.filter { it.status != "PAID" }.sumOf { it.interest }), round2(list.sumOf { it.interest }),
