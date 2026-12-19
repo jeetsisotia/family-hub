@@ -1405,6 +1405,24 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
             }
     }
 
+    /** A profile save succeeds only when the private edit and every active card change commit together. */
+    suspend fun saveProfile(uid: String, opened: Rec, data: Rec, familyIds: List<String>, card: Rec) {
+        val auth = FirebaseAuth.getInstance()
+        val account = checkNotNull(auth.currentUser?.takeIf { it.uid == uid }) { "Sign in to update your profile." }
+        val families = familyIds.filter { it.isNotBlank() }.distinct()
+        val profileRef = userRef(uid)
+        firestore.runTransaction { tx ->
+            check(auth.currentUser === account) { "Account changed." }
+            val current = checkNotNull(tx.get(profileRef).data) { "Profile unavailable." }
+            ProfileSave.validate(opened, current, data.keys, card.keys, families)
+            val memberships = families.map { familyRef(it).collection("members").document(uid) }
+            val active = memberships.filter { tx.get(it).getString("status") == "ACTIVE" }
+            check(auth.currentUser === account) { "Account changed." }
+            tx.update(profileRef, data)
+            active.forEach { tx.update(it, card) }
+        }.await()
+    }
+
     /** Copies what the person chose to share into their member card in every family they belong to. */
     fun updateMemberCards(uid: String, familyIds: List<String>, data: Map<String, Any?>) {
         for (f in familyIds.distinct()) {

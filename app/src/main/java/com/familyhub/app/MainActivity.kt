@@ -291,7 +291,7 @@ class MainActivity : FragmentActivity() {
                     val tasksRaw = remember(activeFamilyId, uid, recordsReady) { if (recordsReady) recordRepository.observeMerged(activeFamilyId, uid, "tasks") else kotlinx.coroutines.flow.flowOf(emptyList()) }
                     val tripsRaw = remember(activeFamilyId, uid, recordsReady) { if (recordsReady) recordRepository.observeMerged(activeFamilyId, uid, "trips") else kotlinx.coroutines.flow.flowOf(emptyList()) }
                     val userDocFlow = remember(uid) { recordRepository.observeUserDoc(uid) }
-                    val userDoc by userDocFlow.collectAsState(initial = emptyMap<String, Any?>())
+                    val userDoc by key(uid) { userDocFlow.collectAsState(initial = emptyMap<String, Any?>()) }
                     val itemRecsLoaded by key(activeFamilyId, recordsReady) { itemsRaw.collectAsState(initial = null as List<Rec>?) }
                     val itemRecs = itemRecsLoaded ?: emptyList()
                     val eventRecsLoaded by key(activeFamilyId, recordsReady) { eventsRaw.collectAsState(initial = null as List<Rec>?) }
