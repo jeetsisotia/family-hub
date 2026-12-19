@@ -9,6 +9,7 @@ fun main(a: Array<String>) {
         if (f[4].isNotEmpty()) m["refundAmount"] = f[4].toDouble()
         if (f[5] == "true") m["notExpense"] = true
         m["isPaid"] = f.getOrNull(6) != "false"
+        if ((f.getOrNull(7) ?: "").isNotEmpty()) m["excessPaise"] = f[7].toLong()
         println("${f[0]}\\t${Ledger.isSpend(m)}\\t${Math.round(Ledger.spendAmount(m) * 100)}")
     }
 }

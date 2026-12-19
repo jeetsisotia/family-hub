@@ -1,4 +1,4 @@
-# id|type|amountInr|principalPaise|refundAmount|notExpense|isPaid   (synthetic; paise ints; empty = absent)
+# id|type|amountInr|principalPaise|refundAmount|notExpense|isPaid|excessPaise   (synthetic; paise ints; empty = absent)
 plain-expense|EXPENSE|1000.00|||||
 expense-refunded|EXPENSE|1000.00||250.00||
 emi-legacy|EMI|20000.00||||true
@@ -8,3 +8,8 @@ emi-split-all-principal|EMI|50000.00|5000000|||true
 emi-principal-too-big|EMI|1000.00|999999|||true
 emi-split-refunded|EMI|10000.00|800000|500.00||true
 emi-not-expense|EMI|10000.00|800000||true|true
+emi-excess|EMI|100000.00|7000000|||true|3000000
+emi-excess-and-penalty-unallocated|EMI|100000.00|6000000|||true|1000000
+emi-excess-too-big|EMI|1000.00|50000|||true|999999
+emi-excess-no-principal|EMI|5000.00||||true|500000
+emi-excess-refunded|EMI|100000.00|7000000|100.00||true|3000000
