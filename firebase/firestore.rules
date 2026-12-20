@@ -106,10 +106,17 @@ service cloud.firestore {
     function sourceGone(path) {
       return !existsAfter(path) || getAfter(path).data.get('isDeleted', false) == true;
     }
+    // Personal Money belongs to its account owner; family Finance permissions must
+    // not gate it. The opposite-path check still prevents a destination-first copy
+    // in the currently active family. Exact provenance across a different/stale
+    // family needs a later version marker and is deliberately not inferred here.
     function privateDestination(uid, id) {
-      let family = get(/databases/$(database)/documents/users/$(uid)).data.get('activeFamilyId', '');
-      return family is string && family.matches('^[^/]+$') && isFamilyMember(family) && canSee(family, 'finance') &&
-        sourceGone(/databases/$(database)/documents/families/$(family)/expenses/$(id));
+      let profile = get(/databases/$(database)/documents/users/$(uid)).data;
+      let family = profile.get('activeFamilyId', '');
+      let families = profile.get('familyIds', []);
+      return (family == '' && families is list && families.size() == 0) ||
+        (family is string && family.matches('^[^/]+$') &&
+          sourceGone(/databases/$(database)/documents/families/$(family)/expenses/$(id)));
     }
     function familyDestination(id) {
       return sourceGone(/databases/$(database)/documents/users/$(request.auth.uid)/expenses/$(id));
