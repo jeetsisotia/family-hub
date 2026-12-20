@@ -128,6 +128,10 @@ def verify():
     assert '"more" -> selectPrimary(PrimaryTab.EXPLORE)' in main
     assert "PrimaryTab.MORE -> MoreHubGrid(" not in main
     assert "PrimaryTab.MORE -> com.familyhub.app.ui.home.AppHubScreen" in main
+    assert "import com.familyhub.app.ui.navigation.MoreHubGrid" not in main
+    demo = (SRC / "DemoActivity.kt").read_text()
+    assert 'route == "more" -> com.familyhub.app.ui.home.AppHubScreen(env)' in demo
+    assert "MoreHubGrid(" not in demo, "Demo preview still renders the obsolete duplicate catalogue"
     you = (UI / "home/YouScreen.kt").read_text()
     # Searching narrows results; it must never bypass the selected Personal/Family space.
     assert "words.isNotEmpty() || if (fam)" not in you
