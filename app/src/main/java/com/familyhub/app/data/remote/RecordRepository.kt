@@ -1339,7 +1339,7 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
             val updates = memberships.mapNotNull { ref ->
                 val stored = tx.get(ref).data ?: return@mapNotNull null
                 val fields = if (stored["status"] == "ACTIVE") card else
-                    ProfileSave.revokedFields(data, stored).associateWith { FieldValue.delete() }
+                    ProfileSave.inactiveFields(stored).associateWith { FieldValue.delete() }
                 if (fields.isEmpty()) null else ref to fields
             }
             check(auth.currentUser === account) { "Account changed." }

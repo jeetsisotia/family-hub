@@ -16,7 +16,8 @@ export function profileCardCases(environment, as, family) {
       for (const group of groups) {
         if (group !== family) await setDoc(doc(db, 'families', group), { ownerUid: 'owner' });
         await setDoc(card(db, group), { uid, status: group === 'pending-group' ? 'PENDING_APPROVAL' : 'ACTIVE',
-          role: 'ADULT', perms: { finance: 'view' }, emergencyPhone: 'old' });
+          role: 'ADULT', perms: { finance: 'view' }, emergencyPhone: 'old', phone: 'old', photoData: 'old',
+          dobMillis: 10, anniversaryMillis: 11, bloodGroup: 'O+', heightCm: 170, weightKg: 70 });
       }
     });
     return as(uid);
@@ -35,7 +36,8 @@ export function profileCardCases(environment, as, family) {
       }
       tx.update(person(db), { shareContact: false, emergency1Phone: 'private' });
       for (const ref of active) tx.update(ref, { name: 'updated', emergencyPhone: deleteField() });
-      for (const ref of pending) tx.update(ref, { emergencyPhone: deleteField() });
+      for (const ref of pending) tx.update(ref, { emergencyPhone: deleteField(), phone: deleteField(), photoData: deleteField(),
+        dobMillis: deleteField(), anniversaryMillis: deleteField(), bloodGroup: deleteField(), heightCm: deleteField(), weightKg: deleteField() });
     }));
     const saved = (await getDoc(person(db))).data();
     assert.equal(saved.shareContact, false);
@@ -43,6 +45,11 @@ export function profileCardCases(environment, as, family) {
     for (const group of groups) {
       const member = (await getDoc(card(db, group))).data();
       assert.equal(member.emergencyPhone, undefined);
+      if (group === 'pending-group') {
+        for (const key of ['phone', 'photoData', 'dobMillis', 'anniversaryMillis', 'bloodGroup', 'heightCm', 'weightKg']) {
+          assert.equal(member[key], undefined, key);
+        }
+      }
       assert.equal(member.name, group === 'pending-group' ? undefined : 'updated');
       assert.equal(member.role, 'ADULT');
       assert.deepEqual(member.perms, { finance: 'view' });

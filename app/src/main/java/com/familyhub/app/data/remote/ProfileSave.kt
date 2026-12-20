@@ -13,9 +13,14 @@ internal object ProfileSave {
         "shareBody" to setOf("heightCm", "weightKg")
     )
 
-    /** Inactive memberships may lose revoked fields, never receive new profile values. */
-    fun revokedFields(changes: Map<String, Any?>, stored: Map<String, Any?>): Set<String> =
-        sharedBy.filterKeys { changes[it] == false }.values.flatten().intersect(stored.keys)
+    /**
+     * A non-active membership is not a sharing destination. Remove every previously shared detail
+     * regardless of today's toggle values; retain only the display name needed to identify the card.
+     */
+    private val inactiveCardFields = publicFields - "name"
+
+    fun inactiveFields(stored: Map<String, Any?>): Set<String> =
+        inactiveCardFields.intersect(stored.keys)
 
     fun validate(
         opened: Map<String, Any?>, current: Map<String, Any?>, fields: Set<String>,
