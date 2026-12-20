@@ -135,13 +135,16 @@ fun ExtraRoute(route: String, env: AppEnv) {
             onBack = env.onBack
         )
         "arrange" -> ArrangeScreen(
-            order = env.userDoc.stringList("moduleOrder"),
-            hidden = env.userDoc.stringList("hiddenModules").toSet(),
+            order = com.familyhub.app.ui.home.expandExploreOrder(env.userDoc.stringList("moduleOrder")),
+            hidden = com.familyhub.app.ui.home.expandExploreHiddenRoutes(env.userDoc.stringList("hiddenModules").toSet()),
             onSave = { order, hidden ->
                 env.repo.updateUserDoc(env.uid, mapOf("moduleOrder" to order, "hiddenModules" to hidden))
                 env.onBack()
             },
-            onBack = env.onBack
+            onBack = env.onBack,
+            all = com.familyhub.app.ui.home.ExploreDestinations,
+            title = "Customize Explore",
+            help = "Use the arrows to arrange Explore. Turn an item off to hide it from the library."
         )
         "arrange_home" -> {
             val ids = com.familyhub.app.ui.home.HomeWidgets.map { it.route }.toSet()
@@ -246,7 +249,8 @@ fun ExtraRoute(route: String, env: AppEnv) {
         "ai_home" -> com.familyhub.app.ui.agent.AiHomeScreen(env)
         "agent_trip" -> com.familyhub.app.ui.agent.TripAgentScreen(env)
         "money_features" -> com.familyhub.app.ui.home.AppHubScreen(env, categoryFocus = "Money", showBack = true)
-        "home_hub" -> com.familyhub.app.ui.home.AppHubScreen(env, categoryFocus = "Home & Living", showBack = true)
+        // Home historically included staff and vehicles, which now belong to other canonical categories.
+        "home_hub" -> com.familyhub.app.ui.home.AppHubScreen(env, showBack = true)
         // These historical hubs span several canonical categories, so they open the full filtered library.
         "life_hub", "reminders_hub" -> com.familyhub.app.ui.home.AppHubScreen(env, showBack = true)
         else -> Unit
