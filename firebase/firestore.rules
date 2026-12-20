@@ -225,6 +225,14 @@ service cloud.firestore {
       allow delete: if isFamilyOwner(familyId);
 
       match /members/{memberUid} {
+        // Pending, removed and other non-active cards are identity stubs, not sharing destinations.
+        // Keeping only name/role/access fields also protects against old clients re-publishing private details.
+        function inactiveCardSafe(d) {
+          return d.get('status', '') == 'ACTIVE' || !d.keys().hasAny([
+            'photoData', 'phone', 'emergencyName', 'emergencyPhone', 'dobMillis', 'anniversaryMillis',
+            'bloodGroup', 'heightCm', 'weightKg'
+          ]);
+        }
         allow read: if isFamilyMember(familyId) || (signedIn() && request.auth.uid == memberUid);
         // A person may only create their own non-admin record as PENDING_APPROVAL, unless they own
         // the family. Approval changes status only, so privilege fields must be safe at creation.
@@ -233,11 +241,12 @@ service cloud.firestore {
             request.resource.data.get('isAdmin', false) == false &&
             request.resource.data.get('role', 'ADULT') in ['ADULT', 'CHILD', 'CUSTOM']) ||
           getAfter(/databases/$(database)/documents/families/$(familyId)).data.ownerUid == request.auth.uid
-        );
+        ) && inactiveCardSafe(request.resource.data);
         // The Super Admin may change anyone. A Family Admin may approve or update other members (not the
         // Super Admin) but cannot make or remove admins. Members may edit their own card, not their status,
         // role or admin flag.
-        allow update: if isFamilyOwner(familyId) ||
+        allow update: if inactiveCardSafe(request.resource.data) && (
+          isFamilyOwner(familyId) ||
           (isFamilyAdmin(familyId) && memberUid != familyOwnerUid(familyId) && keepsRole()) ||
           (signedIn() && request.auth.uid == memberUid && keepsRole() &&
             request.resource.data.status == resource.data.status &&
@@ -246,7 +255,8 @@ service cloud.firestore {
             request.resource.data.get('guardians', []) == resource.data.get('guardians', []) &&
             // Nobody changes their own access.
             request.resource.data.get('perms', {}) == resource.data.get('perms', {}) &&
-            request.resource.data.get('canEditFinance', true) == resource.data.get('canEditFinance', true));
+            request.resource.data.get('canEditFinance', true) == resource.data.get('canEditFinance', true))
+        );
         // Leaving is always allowed. A Family Admin may remove members who are not admins.
         allow delete: if isFamilyOwner(familyId) || (signedIn() && request.auth.uid == memberUid) ||
           (isFamilyAdmin(familyId) && memberUid != familyOwnerUid(familyId) && resource.data.get('isAdmin', false) == false);

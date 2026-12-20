@@ -56,6 +56,27 @@ export function profileCardCases(environment, as, family) {
     }
   });
 
+  test('profile: non-active cards cannot retain or regain shared private details', async () => {
+    await seed();
+    const memberDb = as(uid);
+    await assertFails(updateDoc(card(memberDb, 'pending-group'), { phone: 'leak' }));
+
+    const ownerDb = as('owner');
+    await assertFails(updateDoc(card(ownerDb, family), { status: 'PENDING_APPROVAL' }));
+    await assertSucceeds(updateDoc(card(ownerDb, family), {
+      status: 'PENDING_APPROVAL', emergencyPhone: deleteField(), phone: deleteField(), photoData: deleteField(),
+      dobMillis: deleteField(), anniversaryMillis: deleteField(), bloodGroup: deleteField(),
+      heightCm: deleteField(), weightKg: deleteField()
+    }));
+    const inactive = (await getDoc(card(ownerDb, family))).data();
+    assert.equal(inactive.status, 'PENDING_APPROVAL');
+    for (const key of ['phone', 'emergencyPhone', 'photoData', 'dobMillis', 'anniversaryMillis', 'bloodGroup', 'heightCm', 'weightKg']) {
+      assert.equal(inactive[key], undefined, key);
+    }
+    assert.equal(inactive.role, 'ADULT');
+    assert.deepEqual(inactive.perms, { finance: 'view' });
+  });
+
   test('profile: a denied role or access edit rolls back the private record and the first family card', async () => {
     const db = await seed();
     for (const forbidden of [{ isAdmin: true }, { role: 'OWNER' }, { perms: { finance: 'edit' } }]) {

@@ -1378,25 +1378,27 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
             ) throw kotlinx.coroutines.CancellationException("The family selection changed.")
             pending?.requireCurrent()
         }
-        var membershipRemoved = false
+        val memberRef = familyRef(familyId).collection("members").document(uid)
+        val profileRef = userRef(uid)
+        var leaveCommitted = false
         try {
             checkSelection()
-            try {
-                familyRef(familyId).collection("members").document(uid).delete().await()
-                membershipRemoved = true
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w("RecordRepository", "could not remove member card", e)
-            }
-            kotlinx.coroutines.currentCoroutineContext().ensureActive()
-            checkSelection()
-            userRef(uid).set(mapOf("familyIds" to remaining, "activeFamilyId" to newActive), SetOptions.merge()).await()
+            firestore.runTransaction { tx ->
+                checkSelection()
+                val current = checkNotNull(tx.get(profileRef).data) { "Profile unavailable." }
+                val storedFamilies = (current["familyIds"] as? List<*>)?.filterIsInstance<String>().orEmpty()
+                check(familyId in storedFamilies) { "Family membership changed." }
+                check(remaining.toSet() == storedFamilies.filterNot { it == familyId }.toSet()) { "Family membership changed." }
+                check(newActive.isBlank() || newActive in remaining) { "Active family changed." }
+                tx.delete(memberRef)
+                tx.set(profileRef, mapOf("familyIds" to remaining, "activeFamilyId" to newActive), SetOptions.merge())
+            }.await()
+            leaveCommitted = true
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
             if (!CallSessions.isCurrentAccount(account)) throw kotlinx.coroutines.CancellationException("The family selection account changed.")
         } catch (error: Throwable) {
-            // A deleted membership must never be revived just because updating the profile then failed.
-            if (!membershipRemoved && pending != null) CallSessions.restoreFamily(pending)
+            // The transaction commits both the member removal and profile change, or neither.
+            if (!leaveCommitted && pending != null) CallSessions.restoreFamily(pending)
             throw error
         }
     }
