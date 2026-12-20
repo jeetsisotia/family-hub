@@ -15,12 +15,13 @@ def quoted_set(source: str, name: str) -> set[str]:
     match = re.search(rf"val\s+{name}:\s*Set<String>\s*=\s*setOf\((.*?)\n\s*\)", source, re.S)
     if not match:
         raise AssertionError(f"RouteScopeRegistry.{name} is missing or not an explicit set")
-    return set(re.findall(r'"([^"]+)"', match.group(1)))
+    routes = re.findall(r'"([^"]+)"', match.group(1))
+    if len(routes) != len(set(routes)):
+        raise AssertionError(f"Duplicate route inside RouteScopeRegistry.{name}")
+    return set(routes)
 
 
-def main() -> int:
-    library_source = YOU.read_text(encoding="utf-8")
-    registry_source = REGISTRY.read_text(encoding="utf-8")
+def verify_sources(library_source: str, registry_source: str) -> tuple[int, dict[str, set[str]]]:
     direct = re.findall(r'LibItem\("([^"]+)"', library_source)
     if len(direct) != len(set(direct)):
         raise AssertionError("Explore contains a duplicate direct destination")
@@ -42,12 +43,45 @@ def main() -> int:
     if missing or extra:
         raise AssertionError(f"Scope registry mismatch; missing={sorted(missing)}, extra={sorted(extra)}")
 
-    home_source = (ROOT / "app/src/main/java/com/familyhub/app/ui/home/HomeScreen.kt").read_text(encoding="utf-8")
-    if "RouteScopeRegistry.familyVisible" not in home_source or "RouteScopeRegistry.familyOnly" not in home_source:
-        raise AssertionError("Explore discovery is not using the central route scope registry")
+    expected = "} && com.familyhub.app.ui.navigation.RouteScopeRegistry.visibleIn(item.route, fam)"
+    if expected not in library_source or "item.route !in hiddenRoutes && routeVisible(item.route, access) && words.all" not in library_source:
+        raise AssertionError("Explore discovery must apply scope, permissions, hidden state and search together")
+    if "null -> false" not in registry_source:
+        raise AssertionError("Unclassified direct destinations must be denied")
+    return len(direct), groups
 
+
+def selftest(library: str, registry: str) -> None:
+    # Mutate known routes/filters in the real source, and require rejection.
+    cases = [
+        ("duplicate library", library.replace('LibItem("finance",', 'LibItem("transactions",', 1), registry),
+        ("duplicate within class", library, registry.replace('"family",', '"family",\n        "family",', 1)),
+        ("overlapping classes", library, registry.replace('"transfer",', '"family",\n        "transfer",', 1)),
+        ("missing classification", library, registry.replace('"transfer",', '', 1)),
+        ("unknown extra classification", library, registry.replace('"transfer",', '"transfer",\n        "unknown-test-route",', 1)),
+        ("scope bypass", library.replace("} && com.familyhub.app.ui.navigation.RouteScopeRegistry.visibleIn", "} || com.familyhub.app.ui.navigation.RouteScopeRegistry.visibleIn", 1), registry),
+        ("permission bypass", library.replace("routeVisible(item.route, access) && words.all", "words.all", 1), registry),
+        ("unknown allowed", library, registry.replace("null -> false", "null -> true", 1)),
+    ]
+    for name, edited_library, edited_registry in cases:
+        if (edited_library, edited_registry) == (library, registry):
+            raise AssertionError(f"Negative control did not change source: {name}")
+        try:
+            verify_sources(edited_library, edited_registry)
+        except AssertionError:
+            continue
+        raise AssertionError(f"Negative control accepted: {name}")
+    print(f"ALL PASSED: {len(cases)} scope audit negative controls")
+
+
+def main() -> int:
+    library = YOU.read_text(encoding="utf-8")
+    registry = REGISTRY.read_text(encoding="utf-8")
+    count, groups = verify_sources(library, registry)
+    if "--selftest" in sys.argv:
+        selftest(library, registry)
     print(
-        f"ALL PASSED: {len(direct)} direct routes; "
+        f"ALL PASSED: {count} direct routes; "
         f"{len(groups['familyOnly'])} family-only, {len(groups['both'])} both, "
         f"{len(groups['personalOnly'])} personal-only"
     )
