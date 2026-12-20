@@ -130,6 +130,8 @@ fun main() {
     )
     ok(success is BackupIntegrity.Checked.Success && success.value == payloadText, "verified action receives exact payload")
 
+    val auditedRefs = BackupIntegrity.localPhotoRefs(records())
+    ok(auditedRefs == setOf("local:one", "local:two"), "public export scanner finds nested local refs")
     val attachmentIds = inventory.attachments.map { it.kind to it.id }.toSet()
     ok(BackupIntegrity.AttachmentKind.LOCAL_PHOTO to "local:one" in attachmentIds, "nested map local ref found")
     ok(BackupIntegrity.AttachmentKind.LOCAL_PHOTO to "local:two" in attachmentIds, "nested list local ref found")
