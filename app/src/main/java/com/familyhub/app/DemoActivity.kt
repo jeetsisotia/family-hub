@@ -35,7 +35,6 @@ import com.familyhub.app.ui.modules.DAY_MS
 import com.familyhub.app.ui.modules.ModuleByRoute
 import com.familyhub.app.ui.modules.ModuleScreen
 import com.familyhub.app.ui.modules.noonToday
-import com.familyhub.app.ui.navigation.MoreHubGrid
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 
@@ -215,7 +214,7 @@ class DemoActivity : FragmentActivity() {
                                 com.familyhub.app.ui.money.ImportScreen(env)
                             }
                             route == "home" || route == "home_scrolled" -> com.familyhub.app.ui.home.HomeScreen(env, chatBadge = 2)
-                            route == "more" -> MoreHubGrid(onNavigate = {}, onEdit = {})
+                            route == "more" -> com.familyhub.app.ui.home.AppHubScreen(env)
                             // Settings → App updates with a newer release found (made-up release, no network).
                             route == "update_available" || route == "update_current" -> {
                                 androidx.compose.runtime.LaunchedEffect(route) {
