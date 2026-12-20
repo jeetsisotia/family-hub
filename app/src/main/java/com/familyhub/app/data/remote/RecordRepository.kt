@@ -1000,9 +1000,44 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
             .update(mapOf("isDeleted" to false, "deletedAt" to FieldValue.delete(), "deletedByUid" to FieldValue.delete(), "skipped" to FieldValue.delete())).await()
     }
 
-    /** Writes a record with its original id (restoring from a backup). Existing fields are kept, backup values win. */
+    /** Writes a record with its original id (legacy restore path). Existing fields are kept, backup values win. */
     suspend fun putScoped(familyId: String, uid: String, collection: String, id: String, data: Map<String, Any?>, private: Boolean) {
         target(familyId, uid, collection, private).document(id).set(clean(data), SetOptions.merge()).await()
+    }
+
+    /**
+     * Creates one restored record only if the id is still absent from both Personal and Family.
+     *
+     * A restore plan is only a preview. Another device may create or move the id before confirmation, so
+     * the final decision and write must share one Firestore transaction. Existing and deleted documents
+     * are conflicts: backup data never merges into them and never falls back to the other scope.
+     */
+    suspend fun putScopedIfMissing(
+        familyId: String,
+        uid: String,
+        collection: String,
+        id: String,
+        data: Map<String, Any?>,
+        private: Boolean
+    ): RestorePlan.WriteDecision {
+        require(familyId.isNotBlank()) { "Reopen the backup after choosing a family." }
+        require(uid.isNotBlank()) { "Sign in before restoring a backup." }
+        require(collection.isNotBlank() && id.isNotBlank()) { "Backup record identity is missing." }
+        val auth = FirebaseAuth.getInstance()
+        val account = checkNotNull(auth.currentUser?.takeIf { it.uid == uid }) { "The signed-in account changed." }
+        val destination = target(familyId, uid, collection, private).document(id)
+        val otherScope = target(familyId, uid, collection, !private).document(id)
+        return firestore.runTransaction { tx ->
+            // Even a Personal destination is paired with this exact family scope, so recheck the active
+            // family before reading the opposite path or creating anything.
+            tx.checkFinanceScope(auth, account, familyId, personal = false)
+            val decision = RestorePlan.writeDecision(
+                destinationExists = tx.get(destination).exists(),
+                otherScopeExists = tx.get(otherScope).exists()
+            )
+            if (decision == RestorePlan.WriteDecision.CREATE) tx.set(destination, clean(data))
+            decision
+        }.await()
     }
 
     /** The last record this phone created (collection, id, "Only me"), for Undo of AI actions. */
