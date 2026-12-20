@@ -59,8 +59,8 @@ object BackupIntegrity {
     data class MediaInput(
         val localPhotos: Map<String, ByteArray> = emptyMap(),
         val memoryPhotos: Map<String, List<ByteArray>> = emptyMap(),
-        /** Exact ids derived from memory records by the integration layer. */
-        val expectedMemoryPhotoIds: Set<String> = memoryPhotos.keys
+        /** Exact photo ids and part counts derived from memory record metadata. Never inferred from fetched parts. */
+        val expectedMemoryPartCounts: Map<String, Int>
     )
 
     data class AttachmentDigest(
@@ -258,7 +258,11 @@ object BackupIntegrity {
         val extraLocal = localKeys - localRefs
         if (extraLocal.isNotEmpty()) throw InvalidBackup("Backup contains unreferenced local photo ${extraLocal.first()}.")
 
-        val expectedMemory = media.expectedMemoryPhotoIds.toSortedSet()
+        media.expectedMemoryPartCounts.forEach { (id, count) ->
+            validateSegment(id, "memory photo id")
+            if (count <= 0) throw InvalidBackup("Invalid expected part count for memory photo $id.")
+        }
+        val expectedMemory = media.expectedMemoryPartCounts.keys.toSortedSet()
         val actualMemory = media.memoryPhotos.keys.toSortedSet()
         val missingMemory = expectedMemory - actualMemory
         if (missingMemory.isNotEmpty()) throw InvalidBackup("Backup is incomplete: missing memory photo ${missingMemory.first()}.")
@@ -268,11 +272,16 @@ object BackupIntegrity {
         val attachments = ArrayList<AttachmentDigest>()
         localKeys.forEach { id ->
             val bytes = media.localPhotos.getValue(id)
+            if (bytes.isEmpty()) throw InvalidBackup("Backup is incomplete: local photo $id is empty.")
             attachments += AttachmentDigest(AttachmentKind.LOCAL_PHOTO, id, bytes.size.toLong(), sha256Hex(bytes))
         }
         actualMemory.forEach { id ->
             val parts = media.memoryPhotos.getValue(id)
-            if (parts.isEmpty()) throw InvalidBackup("Backup is incomplete: memory photo $id has no parts.")
+            val expectedParts = media.expectedMemoryPartCounts.getValue(id)
+            if (parts.size != expectedParts) {
+                throw InvalidBackup("Backup is incomplete: memory photo $id has ${parts.size} of $expectedParts parts.")
+            }
+            if (parts.any { it.isEmpty() }) throw InvalidBackup("Backup is incomplete: memory photo $id has an empty part.")
             val summary = ByteArrayOutputStream()
             parts.forEachIndexed { index, bytes ->
                 val digest = MessageDigest.getInstance(ALGORITHM).digest(bytes)
@@ -354,29 +363,30 @@ object BackupIntegrity {
             tokens++
             if (tokens > limits.maxJsonTokens) throw InvalidBackup("Backup JSON has too many tokens.")
         }
+        fun decodedStringChar() {
+            stringChars++
+            if (stringChars > limits.maxStringChars) throw InvalidBackup("Backup JSON string is too large.")
+        }
         text.forEach { ch ->
             if (inString) {
                 when {
                     unicodeRemaining > 0 -> {
                         if (!ch.isHexDigit()) throw InvalidBackup("Invalid Unicode escape in backup JSON.")
                         unicodeRemaining--
+                        if (unicodeRemaining == 0) decodedStringChar()
                     }
                     escaping -> {
                         escaping = false
                         when (ch) {
                             'u' -> unicodeRemaining = 4
-                            '"', '\\', '/', 'b', 'f', 'n', 'r', 't' -> Unit
+                            '"', '\\', '/', 'b', 'f', 'n', 'r', 't' -> decodedStringChar()
                             else -> throw InvalidBackup("Invalid escape in backup JSON.")
                         }
-                        stringChars++
                     }
                     ch == '\\' -> escaping = true
                     ch == '"' -> { inString = false; token() }
                     ch.code < 0x20 -> throw InvalidBackup("Control character in backup JSON string.")
-                    else -> {
-                        stringChars++
-                        if (stringChars > limits.maxStringChars) throw InvalidBackup("Backup JSON string is too large.")
-                    }
+                    else -> decodedStringChar()
                 }
             } else {
                 when (ch) {
