@@ -19,6 +19,20 @@ package com.familyhub.app.data.remote
 object RestorePlan {
     enum class Kind { NEW, IDENTICAL, CONFLICT, OTHER_SCOPE, REFUSED }
 
+    /**
+     * The final, transaction-time decision for one restore write.
+     *
+     * Planning is only a preview: another device may create the same scoped id before the write.
+     * The repository must read both exact scopes in one transaction and call this before writing.
+     */
+    enum class WriteDecision { CREATE, CONFLICT, OTHER_SCOPE }
+
+    fun writeDecision(destinationExists: Boolean, otherScopeExists: Boolean): WriteDecision = when {
+        destinationExists -> WriteDecision.CONFLICT
+        otherScopeExists -> WriteDecision.OTHER_SCOPE
+        else -> WriteDecision.CREATE
+    }
+
     data class Source(val familyId: String?, val familyName: String?, val byUid: String?)
     data class Entry(val collection: String, val rec: Map<String, Any?>, val key: String, val kind: Kind)
 
