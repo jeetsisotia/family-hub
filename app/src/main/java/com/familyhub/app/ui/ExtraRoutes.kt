@@ -225,8 +225,8 @@ fun ExtraRoute(route: String, env: AppEnv) {
         "shared_with_me" -> com.familyhub.app.ui.platform.SharedWithFamilyScreen(env)
         "children" -> com.familyhub.app.ui.platform.ChildrenScreen(env)
         "you" -> com.familyhub.app.ui.home.YouScreen(env)
-        // App Hub is the one complete, searchable library (owner recording, 4 Dec 2026).
-        com.familyhub.app.ui.hub.Hubs.apps.route -> com.familyhub.app.ui.home.AppHubScreen(env)
+        // Compatibility aliases render the one canonical Explore library; route IDs and deep links stay valid.
+        "apps_hub" -> com.familyhub.app.ui.home.AppHubScreen(env, showBack = true)
         "notifications" -> com.familyhub.app.ui.home.NotificationCentreScreen(env)
         "omni" -> com.familyhub.app.ui.platform.OmniScreen(env)
         "agent_tasks" -> com.familyhub.app.ui.platform.AgentTasksScreen(env)
@@ -245,8 +245,10 @@ fun ExtraRoute(route: String, env: AppEnv) {
         "agent_hub" -> com.familyhub.app.ui.agent.AgentHubScreen(env)
         "ai_home" -> com.familyhub.app.ui.agent.AiHomeScreen(env)
         "agent_trip" -> com.familyhub.app.ui.agent.TripAgentScreen(env)
-        // The one full list of money features (Explore > Money). The Money overview links here instead of repeating it.
-        "money_features" -> HubScreen(Hubs.money, env)
-        else -> Hubs.screens[route]?.let { HubScreen(it, env) }
+        "money_features" -> com.familyhub.app.ui.home.AppHubScreen(env, categoryFocus = "Money", showBack = true)
+        "home_hub" -> com.familyhub.app.ui.home.AppHubScreen(env, categoryFocus = "Home & Living", showBack = true)
+        // These historical hubs span several canonical categories, so they open the full filtered library.
+        "life_hub", "reminders_hub" -> com.familyhub.app.ui.home.AppHubScreen(env, showBack = true)
+        else -> Unit
     }
 }
