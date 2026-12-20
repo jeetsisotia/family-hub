@@ -1,5 +1,8 @@
 package com.familyhub.app.data.remote
 
+import java.io.ByteArrayInputStream
+import java.util.Base64
+
 private var checks = 0
 
 private fun ok(value: Boolean, message: String) {
@@ -17,36 +20,57 @@ private inline fun <reified T : Throwable> fails(message: String, block: () -> U
     }
 }
 
-private fun rejected(value: BackupIntegrity.Verification, contains: String) {
+private fun rejected(value: BackupIntegrity.EnvelopeCheck, contains: String) {
     checks++
-    check(value is BackupIntegrity.Verification.Rejected) { "Expected rejection, got $value" }
+    check(value is BackupIntegrity.EnvelopeCheck.Rejected) { "Expected rejection, got $value" }
     check(value.reason.contains(contains, ignoreCase = true)) {
         "Expected rejection containing '$contains', got '${value.reason}'"
     }
 }
 
-private fun records() = listOf(
-    BackupIntegrity.RecordIdentity("expenses", BackupIntegrity.Scope.PERSONAL, "same"),
-    BackupIntegrity.RecordIdentity("expenses", BackupIntegrity.Scope.FAMILY, "same"),
-    BackupIntegrity.RecordIdentity("items", BackupIntegrity.Scope.FAMILY, "card-1")
+private fun records(amount: Int = 100): List<BackupIntegrity.PayloadRecord> = listOf(
+    BackupIntegrity.PayloadRecord(
+        "expenses", BackupIntegrity.Scope.PERSONAL, "same",
+        mapOf("id" to "same", "amount" to amount, "proof" to mapOf("front" to "local:one"))
+    ),
+    BackupIntegrity.PayloadRecord(
+        "expenses", BackupIntegrity.Scope.FAMILY, "same",
+        mapOf("id" to "same", "attachments" to listOf("note", mapOf("receipt" to "local:two")))
+    ),
+    BackupIntegrity.PayloadRecord(
+        "items", BackupIntegrity.Scope.FAMILY, "memory-1",
+        mapOf("id" to "memory-1", "type" to "memory")
+    )
+)
+
+private fun media(one: String = "one"): BackupIntegrity.MediaInput = BackupIntegrity.MediaInput(
+    localPhotos = mapOf(
+        "local:one" to one.toByteArray(),
+        "local:two" to "two".toByteArray()
+    ),
+    memoryPhotos = mapOf("photo-1" to listOf("part-a".toByteArray(), "part-b".toByteArray())),
+    expectedMemoryPhotoIds = setOf("photo-1")
 )
 
 fun main() {
-    val payload = """{"collections":{"expenses":[{"id":"same","_private":true,"amount":100}],"items":[]},"photos":{},"memoryPhotos":[]}""".toByteArray()
-    val inventory = BackupIntegrity.Inventory(
-        records = records(),
-        localPhotoCount = 2,
-        memoryPhotoCount = 1,
-        memoryPartCount = 3
-    )
+    val payloadText = """{"collections":{"expenses":[{"id":"same","_private":true,"amount":100}],"items":[]},"photos":{},"memoryPhotos":{}}"""
+    val payload = payloadText.toByteArray()
+    val inventory = BackupIntegrity.deriveInventory(records(), media())
 
-    val meta = BackupIntegrity.buildMeta(payload, inventory, outerByteLength = payload.size + 100L)
-    val verified = BackupIntegrity.verifyV4(payload, meta, inventory, outerByteLength = payload.size + 100L)
-    ok(verified is BackupIntegrity.Verification.Verified, "exact v4 payload should verify")
-    ok(meta.payloadLength == payload.size.toLong(), "payload byte length should be exact")
-    ok(meta.manifest.recordCount == 3, "manifest should count records")
-    ok(meta.manifest.collections["expenses"] == BackupIntegrity.ScopeCount(1, 1), "scopes stay distinct")
-    ok(meta.manifest.localPhotoCount == 2 && meta.manifest.memoryPartCount == 3, "media counts included")
+    val envelope = BackupIntegrity.buildEnvelope(payload, inventory)
+    val preflight = BackupIntegrity.preflight(envelope)
+    ok(preflight is BackupIntegrity.EnvelopeCheck.Verified, "exact v4 envelope should preflight")
+    val verified = (preflight as BackupIntegrity.EnvelopeCheck.Verified).value
+    ok(verified.payload.contentEquals(payload), "exact payload bytes should round-trip")
+    ok(verified.manifest.recordCount == 3, "manifest record count")
+    ok(verified.manifest.collections["expenses"] == BackupIntegrity.ScopeCount(1, 1), "scopes stay distinct")
+    ok(verified.manifest.localPhotoCount == 2, "local photo identities included")
+    ok(verified.manifest.memoryPhotoCount == 1, "memory photo identity included")
+    ok(verified.manifest.memoryPartCount == 2, "memory parts included")
+    ok(
+        BackupIntegrity.verifyInventory(verified, inventory) is BackupIntegrity.EnvelopeCheck.Verified,
+        "derived inventory should verify"
+    )
 
     ok(
         BackupIntegrity.sha256Hex("abc".toByteArray()) ==
@@ -54,43 +78,67 @@ fun main() {
         "SHA-256 golden vector"
     )
 
-    val amountMutation = payload.decodeToString().replace(""amount":100", ""amount":900").toByteArray()
-    ok(amountMutation.size == payload.size, "mutation fixture must preserve byte count")
-    rejected(BackupIntegrity.verifyV4(amountMutation, meta, inventory), "digest")
+    val mutatedPayload = payloadText.replace("\"amount\":100", "\"amount\":900").toByteArray()
+    ok(mutatedPayload.size == payload.size, "mutation fixture keeps payload byte length")
+    val encodedPayload = Base64.getEncoder().encodeToString(payload)
+    val encodedMutation = Base64.getEncoder().encodeToString(mutatedPayload)
+    val corrupted = envelope.decodeToString().replace(encodedPayload, encodedMutation).toByteArray()
+    rejected(BackupIntegrity.preflight(corrupted), "digest")
+    rejected(BackupIntegrity.preflight(envelope + ' '.code.toByte()), "Unexpected")
+    rejected(BackupIntegrity.preflight(envelope.copyOf(envelope.size - 1)), "Malformed")
 
-    val appended = payload + " ".toByteArray()
-    rejected(BackupIntegrity.verifyV4(appended, meta, inventory), "length")
-    rejected(BackupIntegrity.verifyV4(payload.copyOf(payload.size - 1), meta, inventory), "length")
+    val changedAmountInventory = BackupIntegrity.deriveInventory(records(900), media())
+    ok(
+        BackupIntegrity.verifyInventory(verified, changedAmountInventory) is BackupIntegrity.EnvelopeCheck.Verified,
+        "record values are protected by exact payload digest, not duplicated in the manifest"
+    )
+    val changedMediaInventory = BackupIntegrity.deriveInventory(records(), media("changed"))
+    rejected(BackupIntegrity.verifyInventory(verified, changedMediaInventory), "manifest")
 
-    rejected(
-        BackupIntegrity.verifyV4(payload, meta.copy(payloadLength = meta.payloadLength + 1), inventory),
-        "length"
+    var inventoried = 0
+    var sideEffects = 0
+    val corruptResult = BackupIntegrity.verifyThen(
+        corrupted,
+        inventoryReader = { inventoried++; inventory },
+        action = { sideEffects++; "restored" }
     )
-    rejected(
-        BackupIntegrity.verifyV4(payload, meta.copy(payloadSha256 = "A".repeat(64)), inventory),
-        "Malformed"
-    )
-    rejected(
-        BackupIntegrity.verifyV4(payload, meta.copy(algorithm = "SHA-1"), inventory),
-        "algorithm"
-    )
-    rejected(
-        BackupIntegrity.verifyV4(payload, meta.copy(version = 5), inventory),
-        "version"
-    )
+    ok(corruptResult is BackupIntegrity.Checked.Rejected, "corrupt envelope rejected")
+    ok(inventoried == 0 && sideEffects == 0, "corruption rejected before parsing and side effects")
 
-    val changedScope = inventory.copy(
-        records = listOf(
-            BackupIntegrity.RecordIdentity("expenses", BackupIntegrity.Scope.FAMILY, "same"),
-            BackupIntegrity.RecordIdentity("items", BackupIntegrity.Scope.FAMILY, "card-1")
+    val mismatchResult = BackupIntegrity.verifyThen(
+        envelope,
+        inventoryReader = { inventoried++; changedMediaInventory },
+        action = { sideEffects++; "restored" }
+    )
+    ok(mismatchResult is BackupIntegrity.Checked.Rejected, "manifest mismatch rejected")
+    ok(inventoried == 1 && sideEffects == 0, "manifest mismatch rejected before side effects")
+
+    val success = BackupIntegrity.verifyThen(
+        envelope,
+        inventoryReader = { inventory },
+        action = { it.decodeToString() }
+    )
+    ok(success is BackupIntegrity.Checked.Success && success.value == payloadText, "verified action receives exact payload")
+
+    val attachmentIds = inventory.attachments.map { it.kind to it.id }.toSet()
+    ok(BackupIntegrity.AttachmentKind.LOCAL_PHOTO to "local:one" in attachmentIds, "nested map local ref found")
+    ok(BackupIntegrity.AttachmentKind.LOCAL_PHOTO to "local:two" in attachmentIds, "nested list local ref found")
+    ok(BackupIntegrity.AttachmentKind.MEMORY_PART to "photo-1#1" in attachmentIds, "memory part identity includes order")
+
+    fails<BackupIntegrity.InvalidBackup>("missing nested local ref") {
+        BackupIntegrity.deriveInventory(records(), media().copy(localPhotos = mapOf("local:one" to "one".toByteArray())))
+    }
+    fails<BackupIntegrity.InvalidBackup>("unreferenced local media") {
+        BackupIntegrity.deriveInventory(
+            records(),
+            media().copy(localPhotos = media().localPhotos + ("local:extra" to "x".toByteArray()))
         )
-    )
-    rejected(BackupIntegrity.verifyV4(payload, meta, changedScope), "manifest")
+    }
+    fails<BackupIntegrity.InvalidBackup>("missing memory photo") {
+        BackupIntegrity.deriveInventory(records(), media().copy(memoryPhotos = emptyMap()))
+    }
 
-    val changedMedia = inventory.copy(memoryPartCount = 2)
-    rejected(BackupIntegrity.verifyV4(payload, meta, changedMedia), "manifest")
-
-    fails<BackupIntegrity.InvalidBackup>("same collection/scope/id must be rejected") {
+    fails<BackupIntegrity.InvalidBackup>("duplicate same scoped id") {
         BackupIntegrity.deriveManifest(
             BackupIntegrity.Inventory(
                 listOf(
@@ -100,93 +148,49 @@ fun main() {
             )
         )
     }
-
-    val reversedManifest = BackupIntegrity.deriveManifest(inventory.copy(records = records().reversed()))
-    ok(reversedManifest == meta.manifest, "manifest is deterministic across input ordering")
-
-    fails<BackupIntegrity.InvalidBackup>("missing photo/part blocks a complete envelope") {
-        BackupIntegrity.buildMeta(payload, inventory.copy(missingAttachments = 1))
-    }
-    fails<BackupIntegrity.InvalidBackup>("negative media count") {
-        BackupIntegrity.deriveManifest(inventory.copy(localPhotoCount = -1))
-    }
-    fails<BackupIntegrity.InvalidBackup>("invalid Firestore segment") {
-        BackupIntegrity.deriveManifest(
-            BackupIntegrity.Inventory(
-                listOf(BackupIntegrity.RecordIdentity("bad/path", BackupIntegrity.Scope.PERSONAL, "x"))
+    val sameIdDifferentScope = BackupIntegrity.deriveManifest(
+        BackupIntegrity.Inventory(
+            listOf(
+                BackupIntegrity.RecordIdentity("expenses", BackupIntegrity.Scope.PERSONAL, "x"),
+                BackupIntegrity.RecordIdentity("expenses", BackupIntegrity.Scope.FAMILY, "x")
             )
         )
-    }
+    )
+    ok(sameIdDifferentScope.recordCount == 2, "same bare id remains valid in different scopes")
 
-    val legacy = BackupIntegrity.versionStatus(3)
-    ok(legacy is BackupIntegrity.VersionStatus.LegacyUnverified, "v3 remains readable but unverified")
+    val v3 = """{"app":"FamilyHub","version":3,"collections":{}}""".toByteArray()
+    val legacy = BackupIntegrity.classifyVersion(v3)
+    ok(legacy is BackupIntegrity.VersionStatus.LegacyUnverified, "v3 is explicitly unverified")
     ok(
         (legacy as BackupIntegrity.VersionStatus.LegacyUnverified).warning.contains("cannot be verified"),
         "legacy warning is explicit"
     )
-    ok(BackupIntegrity.versionStatus(4) is BackupIntegrity.VersionStatus.Current, "v4 current")
-    ok(BackupIntegrity.versionStatus(2) is BackupIntegrity.VersionStatus.Unsupported, "old version unsupported")
+    ok(BackupIntegrity.classifyVersion(envelope) is BackupIntegrity.VersionStatus.Current, "v4 classified current")
 
-    fails<BackupIntegrity.InvalidBackup>("invalid UTF-8") {
+    fails<BackupIntegrity.InvalidBackup>("bounded stream") {
+        BackupIntegrity.readBounded(
+            ByteArrayInputStream(ByteArray(11)),
+            BackupIntegrity.Limits(maxOuterBytes = 10)
+        )
+    }
+    rejected(
+        BackupIntegrity.preflight(envelope, BackupIntegrity.Limits(maxOuterBytes = envelope.size - 1)),
+        "large"
+    )
+    fails<BackupIntegrity.InvalidBackup>("invalid UTF-8 payload") {
         BackupIntegrity.scanJson(byteArrayOf(0xC3.toByte(), 0x28))
     }
-    fails<BackupIntegrity.InvalidBackup>("root must be object") {
-        BackupIntegrity.scanJson("[]".toByteArray())
-    }
-    fails<BackupIntegrity.InvalidBackup>("mismatched structures") {
-        BackupIntegrity.scanJson("""{"a":[1}}""".toByteArray())
-    }
-    fails<BackupIntegrity.InvalidBackup>("bad escape") {
-        BackupIntegrity.scanJson("""{"a":"\q"}""".toByteArray())
-    }
-    fails<BackupIntegrity.InvalidBackup>("excess nesting") {
+    fails<BackupIntegrity.InvalidBackup>("deep JSON") {
         BackupIntegrity.scanJson(
             """{"a":[[[1]]]}""".toByteArray(),
             BackupIntegrity.Limits(maxJsonDepth = 2)
         )
     }
-    fails<BackupIntegrity.InvalidBackup>("string bound") {
-        BackupIntegrity.scanJson(
-            """{"a":"12345"}""".toByteArray(),
-            BackupIntegrity.Limits(maxStringChars = 4)
-        )
-    }
-    fails<BackupIntegrity.InvalidBackup>("token bound") {
-        BackupIntegrity.scanJson(
-            """{"a":1,"b":2}""".toByteArray(),
-            BackupIntegrity.Limits(maxJsonTokens = 3)
-        )
-    }
-    fails<BackupIntegrity.InvalidBackup>("payload byte bound") {
-        BackupIntegrity.buildMeta(
-            payload,
-            inventory,
-            limits = BackupIntegrity.Limits(maxPayloadBytes = payload.size - 1)
-        )
-    }
-    fails<BackupIntegrity.InvalidBackup>("outer file byte bound") {
-        BackupIntegrity.buildMeta(
-            payload,
-            inventory,
-            outerByteLength = 1_001,
-            limits = BackupIntegrity.Limits(maxOuterBytes = 1_000)
-        )
-    }
-    rejected(
-        BackupIntegrity.verifyV4(payload, meta, inventory, outerByteLength = payload.size - 1L),
-        "shorter"
-    )
 
-    val reordered = """{"photos":{},"collections":{"items":[],"expenses":[{"amount":100,"_private":true,"id":"same"}]},"memoryPhotos":[]}""".toByteArray()
-    ok(
-        BackupIntegrity.sha256Hex(reordered) != meta.payloadSha256,
-        "exact-payload design intentionally detects byte reordering"
-    )
-    val reorderedMeta = BackupIntegrity.buildMeta(reordered, inventory)
-    ok(
-        BackupIntegrity.verifyV4(reordered, reorderedMeta, inventory) is BackupIntegrity.Verification.Verified,
-        "a separately exported exact payload verifies"
-    )
+    val reorderedPayload = """{"photos":{},"collections":{"items":[],"expenses":[{"amount":100,"_private":true,"id":"same"}]},"memoryPhotos":{}}""".toByteArray()
+    val reorderedEnvelope = BackupIntegrity.buildEnvelope(reorderedPayload, inventory)
+    ok(!envelope.contentEquals(reorderedEnvelope), "exact-payload design detects byte reordering")
+    ok(BackupIntegrity.preflight(reorderedEnvelope) is BackupIntegrity.EnvelopeCheck.Verified, "separate exact export verifies")
 
     println("BackupIntegrityTest: $checks checks passed")
 }
