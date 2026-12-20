@@ -1386,21 +1386,12 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
             firestore.runTransaction { tx ->
                 checkSelection()
                 val current = checkNotNull(tx.get(profileRef).data) { "Profile unavailable." }
-                val member = tx.get(memberRef)
                 val storedFamilies = (current["familyIds"] as? List<*>)?.filterIsInstance<String>().orEmpty()
-                val storedActive = current["activeFamilyId"] as? String ?: ""
+                check(familyId in storedFamilies) { "Family membership changed." }
+                check(remaining.toSet() == storedFamilies.filterNot { it == familyId }.toSet()) { "Family membership changed." }
                 check(newActive.isBlank() || newActive in remaining) { "Active family changed." }
-                if (familyId in storedFamilies) {
-                    check(remaining.toSet() == storedFamilies.filterNot { it == familyId }.toSet()) { "Family membership changed." }
-                    tx.delete(memberRef)
-                    tx.set(profileRef, mapOf("familyIds" to remaining, "activeFamilyId" to newActive), SetOptions.merge())
-                } else {
-                    // A retry after the transaction committed is a safe no-op. Never delete a
-                    // newly-created invitation/card that appeared after the completed leave.
-                    check(remaining.toSet() == storedFamilies.toSet()) { "Family membership changed." }
-                    check(storedActive == newActive) { "Active family changed." }
-                    check(!member.exists()) { "Family membership card changed." }
-                }
+                tx.delete(memberRef)
+                tx.set(profileRef, mapOf("familyIds" to remaining, "activeFamilyId" to newActive), SetOptions.merge())
             }.await()
             leaveCommitted = true
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
