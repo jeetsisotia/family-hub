@@ -131,7 +131,7 @@ fun AppHubScreen(env: AppEnv) {
         val items = category.items.filter { item ->
             routeVisible(item.route, access) && words.all { word ->
                 item.label.contains(word, ignoreCase = true) || category.title.contains(word, ignoreCase = true)
-            } && (words.isNotEmpty() || if (fam) item.route in Space.FAMILY_LIBRARY else item.route !in Space.FAMILY_ONLY_LIBRARY)
+            } && (if (fam) item.route in Space.FAMILY_LIBRARY else item.route !in Space.FAMILY_ONLY_LIBRARY)
         }
         category.copy(items = items).takeIf { items.isNotEmpty() }
     }

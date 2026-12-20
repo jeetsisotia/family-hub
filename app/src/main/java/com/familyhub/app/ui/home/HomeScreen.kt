@@ -109,7 +109,7 @@ val QUICK_ACTIONS: List<QuickAction> = listOf(
     QuickAction("sos", "SOS", Icons.Outlined.Warning, "sos", familyOnly = true),
     QuickAction("shopping", "Shopping", Icons.Outlined.ShoppingCart, "shopping", familyOnly = true),
     QuickAction("calendar", "Calendar", Icons.Outlined.CalendarMonth, "calendar"),
-    QuickAction("chores", "Chores", Icons.Outlined.CleaningServices, "household", familyOnly = true),
+    QuickAction("chores", "Chores", Icons.Outlined.CleaningServices, "chores", familyOnly = true),
     QuickAction("calc", "Calculator", Icons.Outlined.Calculate, "tool:calculator"),
     QuickAction("qr", "QR", Icons.Outlined.QrCodeScanner, "tool:qr")
 )

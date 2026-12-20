@@ -109,6 +109,13 @@ def verify():
     assert 'FinanceModule.copy(title = "All ledger entries")' in main
     assert 'showModuleSummary = route != "finance_all"' in main
     assert "updateBudget(env.familyId, value)" in (UI / "family/Phase3Screens.kt").read_text()
+    you = (UI / "home/YouScreen.kt").read_text()
+    # Searching narrows results; it must never bypass the selected Personal/Family space.
+    assert "words.isNotEmpty() || if (fam)" not in you
+    assert "} && (if (fam) item.route in Space.FAMILY_LIBRARY else item.route !in Space.FAMILY_ONLY_LIBRARY)" in you
+    home = (UI / "home/HomeScreen.kt").read_text()
+    # The visible Chores shortcut must open the Chores destination, not the Household page.
+    assert 'QuickAction("chores", "Chores", Icons.Outlined.CleaningServices, "chores", familyOnly = true)' in home
     counts = collections.Counter(v[0] for v in route_plan().values())
     return len(flat), counts
 
