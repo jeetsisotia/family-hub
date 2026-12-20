@@ -113,12 +113,18 @@ def verify():
     alias_targets = {
         '"apps_hub" -> com.familyhub.app.ui.home.AppHubScreen(env, showBack = true)',
         '"money_features" -> com.familyhub.app.ui.home.AppHubScreen(env, categoryFocus = "Money", showBack = true)',
-        '"home_hub" -> com.familyhub.app.ui.home.AppHubScreen(env, categoryFocus = "Home & Living", showBack = true)',
+        '"home_hub" -> com.familyhub.app.ui.home.AppHubScreen(env, showBack = true)',
         '"life_hub", "reminders_hub" -> com.familyhub.app.ui.home.AppHubScreen(env, showBack = true)',
     }
     assert all(target in extra for target in alias_targets), "Legacy hubs must resolve to canonical Explore"
     assert "HubScreen(Hubs.money, env)" not in extra, "Money alias still renders a duplicate catalogue"
     assert "Hubs.screens[route]" not in extra, "Legacy hub fallback still renders duplicate catalogues"
+    assert '"home_hub" -> com.familyhub.app.ui.home.AppHubScreen(env, categoryFocus' not in extra, \
+        "Home alias would lose legacy staff and vehicles outside Home & Living"
+    assert "expandExploreOrder(env.userDoc.stringList(\"moduleOrder\"))" in extra
+    assert "expandExploreHiddenRoutes(env.userDoc.stringList(\"hiddenModules\").toSet())" in extra
+    assert "all = com.familyhub.app.ui.home.ExploreDestinations" in extra
+    assert 'title = "Customize Explore"' in extra
     assert '"more" -> selectPrimary(PrimaryTab.EXPLORE)' in main
     assert "PrimaryTab.MORE -> MoreHubGrid(" not in main
     assert "PrimaryTab.MORE -> com.familyhub.app.ui.home.AppHubScreen" in main
@@ -127,6 +133,10 @@ def verify():
     assert "words.isNotEmpty() || if (fam)" not in you
     assert "} && (if (fam) item.route in Space.FAMILY_LIBRARY else item.route !in Space.FAMILY_ONLY_LIBRARY)" in you
     assert "categoryFocus == null || category.title == categoryFocus" in you
+    assert 'val savedOrder = env.userDoc.stringList("moduleOrder")' in you
+    assert 'val savedHidden = env.userDoc.stringList("hiddenModules").toSet()' in you
+    assert "item.route !in hiddenRoutes && routeVisible(item.route, access)" in you
+    assert "fun expandExploreOrder" in you and "fun expandExploreHiddenRoutes" in you
     assert "if (showBack)" in you and "Icon(Icons.Outlined.ArrowBack, contentDescription = \"Back\")" in you
     home = (UI / "home/HomeScreen.kt").read_text()
     # The visible Chores shortcut must open the Chores destination, not the Household page.
