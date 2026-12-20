@@ -25,6 +25,7 @@ import com.familyhub.app.core.theme.BrandColors
 import com.familyhub.app.core.theme.GlassCard
 import com.familyhub.app.ui.AppEnv
 import com.familyhub.app.ui.hub.routeVisible
+import com.familyhub.app.ui.navigation.SecondaryDestination
 
 data class LibItem(val route: String, val label: String, val icon: ImageVector)
 data class LibCategory(val title: String, val color: Color, val items: List<LibItem>)
@@ -115,6 +116,31 @@ val LIBRARY: List<LibCategory> = listOf(
     )),
 )
 
+/** Direct destinations used by Customize Explore. Legacy saved aliases are expanded below until the person saves again. */
+val ExploreDestinations: List<SecondaryDestination> = LIBRARY.flatMap { category ->
+    category.items.map { item -> SecondaryDestination(item.route, item.label, item.icon, category.title) }
+}
+
+private fun legacyCatalogueRoutes(savedRoute: String): Set<String> = when (savedRoute) {
+    "money_features" -> LIBRARY.firstOrNull { it.title == "Money" }?.items.orEmpty().mapTo(linkedSetOf()) { it.route }
+    "home_hub" -> com.familyhub.app.ui.hub.Hubs.home.items.mapTo(linkedSetOf()) { it.route }
+    "life_hub" -> com.familyhub.app.ui.hub.Hubs.life.items.mapTo(linkedSetOf()) { it.route }
+    "reminders_hub" -> com.familyhub.app.ui.hub.Hubs.reminders.items.mapTo(linkedSetOf()) { it.route }
+    "apps_hub", "more" -> LIBRARY.flatMapTo(linkedSetOf()) { category -> category.items.map { it.route } }
+    else -> setOf(savedRoute)
+}
+
+private fun expandedHiddenRoutes(saved: Set<String>): Set<String> =
+    saved.flatMapTo(linkedSetOf()) { legacyCatalogueRoutes(it) }
+
+private fun savedRouteRanks(saved: List<String>): Map<String, Int> {
+    val ranks = linkedMapOf<String, Int>()
+    saved.forEachIndexed { index, route ->
+        legacyCatalogueRoutes(route).forEach { expanded -> ranks.putIfAbsent(expanded, index) }
+    }
+    return ranks
+}
+
 /**
  * App Hub: every tool in one place, searchable, grouped, with the Personal | Family filter.
  * (Owner recording, 4 Dec 2026: You and App Hub both listed tools; now App Hub is the one library.)
@@ -127,16 +153,27 @@ fun AppHubScreen(env: AppEnv, categoryFocus: String? = null, showBack: Boolean =
     val fam = Space.family.value
     val access by com.familyhub.app.family.AccessState.flow.collectAsState()
     val words = q.trim().split(Regex("\\s+")).filter(String::isNotBlank)
-    val cats = LIBRARY.asSequence()
-        .filter { category -> categoryFocus == null || category.title == categoryFocus }
-        .mapNotNull { category ->
+    val savedOrder = env.userDoc.stringList("moduleOrder")
+    val savedHidden = env.userDoc.stringList("hiddenModules").toSet()
+    val hiddenRoutes = remember(savedHidden) { expandedHiddenRoutes(savedHidden) }
+    val routeRanks = remember(savedOrder) { savedRouteRanks(savedOrder) }
+    val cats = LIBRARY.withIndex().asSequence()
+        .filter { (_, category) -> categoryFocus == null || category.title == categoryFocus }
+        .mapNotNull { (categoryIndex, category) ->
             val items = category.items.filter { item ->
-                routeVisible(item.route, access) && words.all { word ->
+                item.route !in hiddenRoutes && routeVisible(item.route, access) && words.all { word ->
                     item.label.contains(word, ignoreCase = true) || category.title.contains(word, ignoreCase = true)
                 } && (if (fam) item.route in Space.FAMILY_LIBRARY else item.route !in Space.FAMILY_ONLY_LIBRARY)
+            }.withIndex().sortedWith(
+                compareBy<IndexedValue<LibItem>> { routeRanks[it.value.route] ?: Int.MAX_VALUE }
+                    .thenBy { it.index }
+            ).map { it.value }
+            category.copy(items = items).takeIf { items.isNotEmpty() }?.let {
+                Triple(categoryIndex, items.minOf { item -> routeRanks[item.route] ?: Int.MAX_VALUE }, it)
             }
-            category.copy(items = items).takeIf { items.isNotEmpty() }
         }
+        .sortedWith(compareBy<Triple<Int, Int, LibCategory>> { it.second }.thenBy { it.first })
+        .map { it.third }
         .toList()
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 120.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
