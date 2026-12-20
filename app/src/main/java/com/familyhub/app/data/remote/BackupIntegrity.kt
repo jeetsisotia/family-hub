@@ -120,7 +120,8 @@ object BackupIntegrity {
         inventory: Inventory,
         outerByteLength: Long = payload.size.toLong(),
         limits: Limits = Limits()
-    ): Verification = try {
+    ): Verification {
+        return try {
         if (meta.version != VERSION) {
             return Verification.Rejected("Expected backup version $VERSION, found ${meta.version}.")
         }
@@ -148,6 +149,7 @@ object BackupIntegrity {
         Verification.Rejected(e.message ?: "Invalid backup.")
     } catch (e: IllegalArgumentException) {
         Verification.Rejected(e.message ?: "Invalid backup.")
+    }
     }
 
     fun deriveManifest(inventory: Inventory, limits: Limits = Limits()): Manifest {
