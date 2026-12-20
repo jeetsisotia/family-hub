@@ -1216,8 +1216,59 @@ for (const personal of [true, false]) {
   });
 }
 
-test("a missing active scope cannot authorize a private move", async () => {
-  await assertFails(setDoc(doc(as("admin"), "users/admin/expenses/e1"), { amountInr: 500 }));
+test("a missing profile cannot authorize a private expense", async () => {
+  await assertFails(setDoc(doc(as("admin"), "users/admin/expenses/e1"), { type: "EXPENSE", amountInr: 500 }));
+});
+
+test("a solo account can create, read, edit and restore owner-only Money", async () => {
+  await env.withSecurityRulesDisabled(async ctx => {
+    await setDoc(doc(ctx.firestore(), "users/solo"), { uid: "solo", activeFamilyId: "", familyIds: [] });
+  });
+  const mine = doc(as("solo"), "users/solo/expenses/solo-money");
+  await assertSucceeds(setDoc(mine, { type: "EXPENSE", amountInr: 20, isDeleted: false }));
+  await assertSucceeds(getDoc(mine));
+  await assertSucceeds(updateDoc(mine, { category: "Food" }));
+  await assertSucceeds(updateDoc(mine, { isDeleted: true }));
+  await assertSucceeds(updateDoc(mine, { isDeleted: false }));
+  await assertFails(getDoc(doc(as("stranger"), mine.path)));
+  await assertFails(setDoc(doc(as("stranger"), "users/solo/expenses/planted"), { type: "EXPENSE", amountInr: 1 }));
+  await assertFails(getDoc(doc(anon(), mine.path)));
+});
+
+test("personal Money does not inherit the active family's Finance=None permission", async () => {
+  await restrict("member", { finance: "none" });
+  const db = as("member");
+  const mine = doc(db, "users/member/expenses/private-without-finance");
+  await assertSucceeds(setDoc(mine, { type: "EXPENSE", amountInr: 20, isDeleted: false }));
+  await assertSucceeds(updateDoc(mine, { category: "Food" }));
+  await assertFails(setDoc(doc(db, `families/${F}/expenses/hidden-family`), { type: "EXPENSE", amountInr: 20 }));
+});
+
+test("a live same-ID expense in the active family still blocks a personal destination and restore", async () => {
+  await restrict("member", { finance: "none" });
+  const db = as("member");
+  const mine = doc(db, "users/member/expenses/same-id");
+  await env.withSecurityRulesDisabled(async ctx => {
+    await setDoc(doc(ctx.firestore(), `families/${F}/expenses/same-id`), { type: "EXPENSE", amountInr: 20, isDeleted: false });
+  });
+  await assertFails(setDoc(mine, { type: "EXPENSE", amountInr: 20, isDeleted: false }));
+  await env.withSecurityRulesDisabled(async ctx => {
+    await setDoc(doc(ctx.firestore(), mine.path), { type: "EXPENSE", amountInr: 20, isDeleted: true });
+  });
+  await assertFails(updateDoc(mine, { isDeleted: false }));
+});
+
+test("blank active family fails closed when memberships or familyIds shape are ambiguous", async () => {
+  for (const [uid, familyIds] of [
+    ["between-families", [F]],
+    ["bad-family-string", F],
+    ["bad-family-map", { [F]: true }]
+  ]) {
+    await env.withSecurityRulesDisabled(async ctx => {
+      await setDoc(doc(ctx.firestore(), `users/${uid}`), { uid, activeFamilyId: "", familyIds });
+    });
+    await assertFails(setDoc(doc(as(uid), `users/${uid}/expenses/new`), { type: "EXPENSE", amountInr: 1 }));
+  }
 });
 
 for (const scope of ["users/member/expenses", `families/${F}/expenses`]) {
