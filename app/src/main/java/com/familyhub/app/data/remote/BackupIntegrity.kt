@@ -176,7 +176,7 @@ object BackupIntegrity {
         inventory.records.forEach { record ->
             validateSegment(record.collection, "collection")
             validateSegment(record.id, "record id")
-            val key = "${record.collection}\\u0000${record.scope.name}\\u0000${record.id}"
+            val key = "${record.collection}\u0000${record.scope.name}\u0000${record.id}"
             if (!seen.add(key)) {
                 throw InvalidBackup(
                     "Duplicate scoped record: ${record.collection}/${record.scope.name.lowercase()}/${record.id}"
@@ -329,7 +329,7 @@ object BackupIntegrity {
     }
 
     private fun validateSegment(value: String, label: String) {
-        if (value.isBlank() || value.length > 1_500 || '/' in value || '\\u0000' in value) {
+        if (value.isBlank() || value.length > 1_500 || '/' in value || '\u0000' in value) {
             throw InvalidBackup("Invalid $label.")
         }
     }
