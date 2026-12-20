@@ -12,7 +12,7 @@ export function profileCardCases(environment, as, family) {
   async function seed() {
     await environment().withSecurityRulesDisabled(async context => {
       const db = context.firestore();
-      await updateDoc(person(db), { familyIds: groups, shareContact: true, emergency1Phone: 'old' });
+      await updateDoc(person(db), { familyIds: groups, activeFamilyId: family, shareContact: true, emergency1Phone: 'old' });
       for (const group of groups) {
         if (group !== family) await setDoc(doc(db, 'families', group), { ownerUid: 'owner' });
         await setDoc(card(db, group), { uid, status: group === 'pending-group' ? 'PENDING_APPROVAL' : 'ACTIVE',
@@ -89,6 +89,63 @@ export function profileCardCases(environment, as, family) {
       assert.equal((await getDoc(card(db, family))).data().emergencyPhone, 'old');
       assert.equal((await getDoc(card(db, 'second'))).data().emergencyPhone, 'old');
     }
+  });
+
+  async function leave(db, group, remaining, newActive) {
+    return runTransaction(db, async tx => {
+      const current = (await tx.get(person(db))).data();
+      const member = await tx.get(card(db, group));
+      const storedFamilies = Array.isArray(current?.familyIds) ? current.familyIds : [];
+      const storedActive = current?.activeFamilyId ?? '';
+      assert.ok(!newActive || remaining.includes(newActive));
+      if (storedFamilies.includes(group)) {
+        assert.deepEqual(new Set(remaining), new Set(storedFamilies.filter(id => id !== group)));
+        tx.delete(card(db, group));
+        tx.update(person(db), { familyIds: remaining, activeFamilyId: newActive });
+      } else {
+        assert.deepEqual(new Set(remaining), new Set(storedFamilies));
+        assert.equal(storedActive, newActive);
+        assert.equal(member.exists(), false);
+      }
+    });
+  }
+
+  test('profile: family leave is atomic, retry-safe and isolated from the retained family', async () => {
+    const db = await seed();
+    const remaining = groups.filter(group => group !== family);
+    const retainedBefore = (await getDoc(card(db, 'second'))).data();
+
+    await assertSucceeds(leave(db, family, remaining, 'second'));
+    assert.equal((await getDoc(card(db, family))).exists(), false);
+    const saved = (await getDoc(person(db))).data();
+    assert.deepEqual(saved.familyIds, remaining);
+    assert.equal(saved.activeFamilyId, 'second');
+    assert.deepEqual((await getDoc(card(db, 'second'))).data(), retainedBefore);
+
+    // A replay after the first transaction committed performs no writes.
+    await assertSucceeds(leave(db, family, remaining, 'second'));
+    assert.deepEqual((await getDoc(person(db))).data().familyIds, remaining);
+    assert.deepEqual((await getDoc(card(db, 'second'))).data(), retainedBefore);
+  });
+
+  test('profile: failed leave rolls back both documents and a later invitation is never deleted by retry', async () => {
+    const db = await seed();
+    const remaining = groups.filter(group => group !== family);
+    const batch = writeBatch(db);
+    batch.delete(card(db, family));
+    batch.update(person(db), { familyIds: remaining, activeFamilyId: 'second' });
+    batch.update(card(db, 'second'), { role: 'OWNER' });
+    await assertFails(batch.commit());
+    assert.equal((await getDoc(card(db, family))).exists(), true);
+    assert.deepEqual((await getDoc(person(db))).data().familyIds, groups);
+    assert.equal((await getDoc(person(db))).data().activeFamilyId, family);
+
+    await assertSucceeds(leave(db, family, remaining, 'second'));
+    await environment().withSecurityRulesDisabled(async context => {
+      await setDoc(card(context.firestore(), family), { uid, status: 'PENDING_APPROVAL', role: 'ADULT' });
+    });
+    await assert.rejects(leave(db, family, remaining, 'second'));
+    assert.equal((await getDoc(card(db, family))).exists(), true);
   });
 
   test('profile: a family administrator cannot read or change the member private record', async () => {
