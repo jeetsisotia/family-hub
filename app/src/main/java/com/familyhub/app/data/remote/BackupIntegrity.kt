@@ -310,7 +310,7 @@ object BackupIntegrity {
     fun deriveManifest(inventory: Inventory, limits: Limits = Limits()): Manifest {
         if (inventory.records.size > limits.maxRecords) throw InvalidBackup("Backup contains too many records.")
         if (inventory.attachments.size > limits.maxAttachments) throw InvalidBackup("Backup contains too many attachments.")
-        val seenRecords = HashSet<String>(inventory.records.size * 2)
+        val seenRecords = HashSet<String>()
         val personal = HashMap<String, Int>()
         val family = HashMap<String, Int>()
         inventory.records.forEach { record ->
@@ -323,7 +323,7 @@ object BackupIntegrity {
             val counts = if (record.scope == Scope.PERSONAL) personal else family
             counts[record.collection] = (counts[record.collection] ?: 0) + 1
         }
-        val seenAttachments = HashSet<String>(inventory.attachments.size * 2)
+        val seenAttachments = HashSet<String>()
         inventory.attachments.forEach { attachment ->
             validateSegment(attachment.id, "attachment id")
             if (attachment.byteLength < 0) throw InvalidBackup("Attachment length cannot be negative.")
@@ -495,6 +495,7 @@ object BackupIntegrity {
         val recordCount = exactCount(line(), "records", limits.maxRecords)
         val collectionCount = exactCount(line(), "collections", limits.maxRecords)
         val collections = linkedMapOf<String, ScopeCount>()
+        var cumulativeRecords = 0L
         repeat(collectionCount) {
             val p = line().split('\t')
             if (p.size != 4 || p[0] != "c") throw InvalidBackup("Malformed backup collection manifest.")
@@ -502,31 +503,32 @@ object BackupIntegrity {
             validateSegment(name, "collection")
             val personal = parseNonNegativeInt(p[2], "personal count")
             val family = parseNonNegativeInt(p[3], "family count")
+            if (personal > limits.maxRecords || family > limits.maxRecords) {
+                throw InvalidBackup("Backup contains too many records.")
+            }
+            cumulativeRecords += personal.toLong() + family.toLong()
+            if (cumulativeRecords > limits.maxRecords.toLong()) throw InvalidBackup("Backup contains too many records.")
             if (collections.put(name, ScopeCount(personal, family)) != null) throw InvalidBackup("Duplicate collection manifest.")
         }
         val attachmentCount = exactCount(line(), "attachments", limits.maxAttachments)
         val attachments = ArrayList<AttachmentDigest>(attachmentCount)
+        val seenAttachments = HashSet<String>()
         repeat(attachmentCount) {
             val p = line().split('\t')
             if (p.size != 5 || p[0] != "a") throw InvalidBackup("Malformed backup attachment manifest.")
             val kind = try { AttachmentKind.valueOf(p[1]) } catch (_: Exception) { throw InvalidBackup("Unknown attachment kind.") }
             val id = decodeBase64Url(p[2], "attachment id")
+            validateSegment(id, "attachment id")
             val length = p[3].toLongOrNull()?.takeIf { it >= 0 } ?: throw InvalidBackup("Invalid attachment length.")
             if (!isLowerHexSha256(p[4])) throw InvalidBackup("Malformed attachment digest.")
+            if (!seenAttachments.add("${kind.name}\u0000$id")) throw InvalidBackup("Duplicate attachment manifest.")
             attachments += AttachmentDigest(kind, id, length, p[4])
         }
         if (index != lines.size - 1) throw InvalidBackup("Unexpected backup manifest data.")
         val manifest = Manifest(recordCount, collections, attachments)
-        if (collections.values.sumOf { it.total } != recordCount) throw InvalidBackup("Backup manifest record count does not add up.")
+        if (cumulativeRecords != recordCount.toLong()) throw InvalidBackup("Backup manifest record count does not add up.")
         val canonical = encodeManifest(manifest)
         if (!bytes.contentEquals(canonical)) throw InvalidBackup("Backup manifest is not canonical.")
-        deriveManifest(Inventory(
-            collections.flatMap { (name, count) ->
-                List(count.personal) { RecordIdentity(name, Scope.PERSONAL, "p-$it") } +
-                    List(count.family) { RecordIdentity(name, Scope.FAMILY, "f-$it") }
-            },
-            attachments
-        ), limits)
         return manifest
     }
 
