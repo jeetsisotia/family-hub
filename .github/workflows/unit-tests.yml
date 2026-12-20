@@ -141,6 +141,8 @@ jobs:
           run "Universal search (search-test)" $W/search.jar
           (cd tools/restore-test && kotlinc $A/data/remote/RestorePlan.kt RestorePlanTest.kt -include-runtime -d $W/restore.jar 2>&1 | grep -v warning || true)
           run "Backup restore: scoped identities, family and owner checks (restore-test)" $W/restore.jar
+          (cd tools/restore-test && kotlinc $A/data/remote/BackupIntegrity.kt BackupIntegrityTest.kt -include-runtime -d $W/backup-integrity.jar 2>&1 | grep -v warning || true)
+          run "Backup v4 integrity: exact bytes, manifest, bounds and legacy status (restore-test)" $W/backup-integrity.jar
           # Independent QA suites by the QA agent (Claude Code), files unchanged from its branch.
           (cd tools/ledger-test && kotlinc $A/money/Ledger.kt $A/money/MerchantRules.kt $A/money/Recategorize.kt $A/money/FinanceMonth.kt $A/money/MerchantRecategorize.kt $A/money/Reconciliation.kt QaIntegrityTest.kt -include-runtime -d $W/qa-integrity.jar 2>&1 | grep -v warning || true)
           run "QA integrity: money engines (QaIntegrityTest)" $W/qa-integrity.jar
