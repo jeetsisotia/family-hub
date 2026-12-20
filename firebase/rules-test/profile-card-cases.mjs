@@ -16,7 +16,7 @@ export function profileCardCases(environment, as, family) {
       for (const group of groups) {
         if (group !== family) await setDoc(doc(db, 'families', group), { ownerUid: 'owner' });
         await setDoc(card(db, group), { uid, status: group === 'pending-group' ? 'PENDING_APPROVAL' : 'ACTIVE',
-          role: 'ADULT', perms: { finance: 'view' }, emergencyPhone: 'old', phone: 'old', photoData: 'old',
+          role: 'ADULT', perms: { finance: 'view' }, emergencyName: 'old', emergencyPhone: 'old', phone: 'old', photoData: 'old',
           dobMillis: 10, anniversaryMillis: 11, bloodGroup: 'O+', heightCm: 170, weightKg: 70 });
       }
     });
@@ -36,7 +36,7 @@ export function profileCardCases(environment, as, family) {
       }
       tx.update(person(db), { shareContact: false, emergency1Phone: 'private' });
       for (const ref of active) tx.update(ref, { name: 'updated', emergencyPhone: deleteField() });
-      for (const ref of pending) tx.update(ref, { emergencyPhone: deleteField(), phone: deleteField(), photoData: deleteField(),
+      for (const ref of pending) tx.update(ref, { emergencyName: deleteField(), emergencyPhone: deleteField(), phone: deleteField(), photoData: deleteField(),
         dobMillis: deleteField(), anniversaryMillis: deleteField(), bloodGroup: deleteField(), heightCm: deleteField(), weightKg: deleteField() });
     }));
     const saved = (await getDoc(person(db))).data();
@@ -46,7 +46,7 @@ export function profileCardCases(environment, as, family) {
       const member = (await getDoc(card(db, group))).data();
       assert.equal(member.emergencyPhone, undefined);
       if (group === 'pending-group') {
-        for (const key of ['phone', 'photoData', 'dobMillis', 'anniversaryMillis', 'bloodGroup', 'heightCm', 'weightKg']) {
+        for (const key of ['emergencyName', 'phone', 'photoData', 'dobMillis', 'anniversaryMillis', 'bloodGroup', 'heightCm', 'weightKg']) {
           assert.equal(member[key], undefined, key);
         }
       }
@@ -64,13 +64,13 @@ export function profileCardCases(environment, as, family) {
     const ownerDb = as('owner');
     await assertFails(updateDoc(card(ownerDb, family), { status: 'PENDING_APPROVAL' }));
     await assertSucceeds(updateDoc(card(ownerDb, family), {
-      status: 'PENDING_APPROVAL', emergencyPhone: deleteField(), phone: deleteField(), photoData: deleteField(),
+      status: 'PENDING_APPROVAL', emergencyName: deleteField(), emergencyPhone: deleteField(), phone: deleteField(), photoData: deleteField(),
       dobMillis: deleteField(), anniversaryMillis: deleteField(), bloodGroup: deleteField(),
       heightCm: deleteField(), weightKg: deleteField()
     }));
     const inactive = (await getDoc(card(ownerDb, family))).data();
     assert.equal(inactive.status, 'PENDING_APPROVAL');
-    for (const key of ['phone', 'emergencyPhone', 'photoData', 'dobMillis', 'anniversaryMillis', 'bloodGroup', 'heightCm', 'weightKg']) {
+    for (const key of ['emergencyName', 'phone', 'emergencyPhone', 'photoData', 'dobMillis', 'anniversaryMillis', 'bloodGroup', 'heightCm', 'weightKg']) {
       assert.equal(inactive[key], undefined, key);
     }
     assert.equal(inactive.role, 'ADULT');
