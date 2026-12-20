@@ -244,14 +244,29 @@ object BackupIntegrity {
      * Derives exact attachment identities/digests and finds local: references recursively in maps/lists.
      * Extra media is rejected so a backup cannot silently carry unrelated private files.
      */
+    /**
+     * Returns the exact set of phone-local photo references used by payload records.
+     *
+     * Export callers must use this audited recursive walk before reading any local files. That keeps
+     * export and manifest derivation on the same depth/cycle rules instead of maintaining a second,
+     * shallower reference scanner in UI code.
+     */
+    fun localPhotoRefs(
+        records: List<PayloadRecord>,
+        limits: Limits = Limits()
+    ): Set<String> {
+        if (records.size > limits.maxRecords) throw InvalidBackup("Backup contains too many records.")
+        val refs = sortedSetOf<String>()
+        records.forEach { record -> collectLocalRefs(record.fields, refs, limits.maxJsonDepth) }
+        return refs
+    }
+
     fun deriveInventory(
         records: List<PayloadRecord>,
         media: MediaInput,
         limits: Limits = Limits()
     ): Inventory {
-        if (records.size > limits.maxRecords) throw InvalidBackup("Backup contains too many records.")
-        val localRefs = sortedSetOf<String>()
-        records.forEach { record -> collectLocalRefs(record.fields, localRefs, limits.maxJsonDepth) }
+        val localRefs = localPhotoRefs(records, limits)
         val localKeys = media.localPhotos.keys.toSortedSet()
         val missingLocal = localRefs - localKeys
         if (missingLocal.isNotEmpty()) throw InvalidBackup("Backup is incomplete: missing local photo ${missingLocal.first()}.")
