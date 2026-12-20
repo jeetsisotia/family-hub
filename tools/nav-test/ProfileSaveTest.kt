@@ -17,10 +17,12 @@ fun main() {
     for (key in listOf("idPassport", "idAadhaar", "allergies", "conditions", "address", "notes", "role", "perms")) {
         check(!accepts(saved, card + key)) { key }
     }
-    val pending = mapOf("role" to "ADULT", "name" to "Name", "phone" to "old", "emergencyPhone" to "old",
-        "photoData" to "old", "heightCm" to 170, "bloodGroup" to "old", "dobMillis" to 10L)
+    val pending = mapOf("role" to "ADULT", "name" to "Name", "phone" to "old", "emergencyName" to "old",
+        "emergencyPhone" to "old", "photoData" to "old", "heightCm" to 170, "weightKg" to 70,
+        "bloodGroup" to "old", "dobMillis" to 10L, "anniversaryMillis" to 11L)
     val inactive = ProfileSave.inactiveFields(pending)
-    check(inactive == setOf("phone", "emergencyPhone", "photoData", "heightCm", "bloodGroup", "dobMillis"))
+    check(inactive == setOf("phone", "emergencyName", "emergencyPhone", "photoData", "heightCm", "weightKg",
+        "bloodGroup", "dobMillis", "anniversaryMillis"))
     check("name" !in inactive)
     check("role" !in inactive)
     check("perms" !in inactive)

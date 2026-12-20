@@ -5,14 +5,6 @@ internal object ProfileSave {
     private val publicFields = setOf("name", "photoData", "phone", "emergencyName", "emergencyPhone",
         "dobMillis", "anniversaryMillis", "bloodGroup", "heightCm", "weightKg")
 
-    private val sharedBy = mapOf(
-        "sharePhoto" to setOf("photoData"),
-        "shareContact" to setOf("phone", "emergencyName", "emergencyPhone"),
-        "shareDob" to setOf("dobMillis", "anniversaryMillis"),
-        "shareBlood" to setOf("bloodGroup"),
-        "shareBody" to setOf("heightCm", "weightKg")
-    )
-
     /**
      * A non-active membership is not a sharing destination. Remove every previously shared detail
      * regardless of today's toggle values; retain only the display name needed to identify the card.
