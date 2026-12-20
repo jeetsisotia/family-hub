@@ -78,6 +78,7 @@ New schema records store:
 - `scopeKind: personal|family`;
 - `scopeFamilyId`: exact family id or empty for personal;
 - `scopeRevision`: non-negative integer;
+- `scopeLineageId`: immutable random UUID created by the trusted repository at schema-1 create/upgrade;
 - `scopeMoveId`: operation id for the most recent move, absent before any move;
 - `scopeMovedFromKind` and `scopeMovedFromFamilyId` on the destination;
 - reciprocal `scopeMovedToKind`, `scopeMovedToFamilyId` and the same `scopeMoveId` on the source
@@ -100,12 +101,15 @@ Rules and repository tests implement these transitions and no broad fallback:
 
 ### Ordinary in-place update
 
-- Path, `scopeSchema`, `scopeKind`, `scopeFamilyId`, prior move identity and tombstone status are
-  immutable.
+- Path, `scopeSchema`, `scopeLineageId`, `scopeKind`, `scopeFamilyId`, prior move identity and
+  tombstone status are immutable.
 - A schema-aware client changes only allowed business fields and sets
   `scopeRevision == old.scopeRevision + 1`.
-- The update executes in a transaction after comparing the exact server snapshot fingerprint and protected
-  loan/refund/link fields.
+- Every schema-aware Money edit is online-confirmed. It executes in a transaction after comparing the exact
+  server snapshot fingerprint and protected loan/refund/link fields.
+- When offline, Android may retain an account-bound local edit operation and show it as “Waiting to sync”,
+  but it must replay it as a fresh transaction after reconnect. It must not issue a raw offline Firestore
+  `set`/`update`, show the server record as committed or advance the visible authoritative revision.
 - A tombstone cannot be edited through the ordinary update path.
 - The rules replace the current broad `safeExpenseUpdate` fallback for schema-1 documents with explicit
   affected-key and value checks.
@@ -119,17 +123,37 @@ Rules and repository tests implement these transitions and no broad fallback:
   equality except a documented allowed patch, and reciprocal move metadata.
 - Source becomes a tombstone with the same revision, move id, destination and server move timestamp.
 - Both personal and family sources are tombstoned; neither is hard-deleted by a move.
+- The transaction also creates an immutable private
+  `users/{uid}/scopeMoveEvents/{scopeMoveId}` audit event containing the lineage id, exact paths,
+  before/after revisions, actor uid and server timestamp, but no business payload.
 - A destination never authorizes source tombstoning by itself.
+
+### Reverse move
+
+A live record may move back onto its paired tombstone only through a new transaction:
+
+- read the live source, paired destination tombstone and last immutable move event;
+- require the same `scopeLineageId`, reciprocal paths and current live revision;
+- issue a new canonical move id and immutable move event;
+- restore the destination as live at `currentLiveRevision + 1` with the intended business payload;
+- turn the current live source into the new reciprocal tombstone at that same revision;
+- replace only the current reciprocal fields; immutable move events preserve every earlier leg;
+- apply the same authorization, connected-graph and online-confirmation rules as a first move.
+
+Concurrent reverse/forward attempts serialize on the live revision. An exact retry is a no-op; a different
+payload or direction conflicts. This transition supports Personal↔Family round trips without reusing a
+tombstone as an unrelated new record.
 
 ### Tombstone, restore and delete
 
-- A move tombstone is immutable except through a separately reviewed reversal transaction that validates
-  the live paired destination and restores the prior path at a higher revision.
-- Reusing a tombstoned id for a new record is forbidden.
-- Permanent purge is a separate retention/export action, never part of edit/move/retry, and must preserve
-  the audit/export record required by the deletion policy.
-- Rules validate source/destination reciprocal equality with `getAfter` and reject tombstone recreation,
-  one-sided transitions and forged family paths.
+- A move tombstone is immutable except through the defined reverse-move transaction.
+- Reusing a tombstoned id for an unrelated new record is forbidden.
+- Phase A rules unconditionally deny permanent purge of move tombstones and move audit events. Purge stays
+  disabled until a separately reviewed retention/export implementation proves that required audit history
+  survives.
+- Permanent purge is never part of edit/move/retry.
+- Rules validate source/destination reciprocal equality with `getAfter` and reject unrelated tombstone
+  recreation, one-sided transitions and forged family paths.
 
 Rules define exact allowed and affected keys for each transition. Tests prove that provenance, revisions,
 move identity and source/destination paths cannot be rewritten through an authorized business-field edit.
@@ -138,23 +162,45 @@ move identity and source/destination paths cannot be rewritten through an author
 
 A move id must survive process death and an unknown commit. Before the transaction, Android persists a
 pending operation containing uid, exact source path, source schema/revision/fingerprint, destination path
-and intended payload fingerprint. The id is deterministic:
+and intended payload fingerprint.
 
-`SHA-256(uid | sourcePath | sourceRevisionOrFingerprint | destinationPath | payloadFingerprint | schemaVersion)`.
+The operation id is SHA-256 over domain-separated canonical bytes. Every component is type-tagged and
+32-bit length-prefixed; no delimiter concatenation is used:
 
-The pending operation is cleared only after a fresh read proves the reciprocal pair committed. An exact
-retry is a no-op. The same id with any different path, revision, fingerprint or payload is a conflict.
-If the destination committed but acknowledgement was lost, recovery verifies both records rather than
-creating another destination.
+- fixed ASCII domain `SARAH_SCOPE_MOVE_V1`;
+- UTF-8 Firebase uid and exact UTF-8 source/destination document paths;
+- tagged `revision` integer or tagged `legacyFingerprint` bytes, never an untagged union;
+- canonical payload fingerprint;
+- integer schema version and direction.
 
-Pending operations are account-bound, encrypted by the existing local-storage boundary where available,
-excluded from analytics/logs, and removed on sign-out only after they are safely marked unresolved for the
-next same-account session. No production record content is logged.
+The payload fingerprint uses one shared test-vectored encoder: maps sorted by UTF-8 key bytes; lists retain
+order; null, boolean, signed integer, decimal string, UTF-8 string, timestamp seconds/nanos and bytes have
+distinct tags; decimal values use normalized plain notation. Transient `_scope*` fields are excluded.
+`Removed`, unresolved server timestamps and platform-specific number objects are forbidden inputs rather
+than normalized ambiguously. Android and every essential adapter must pass identical golden vectors.
+
+The pending operation is cleared only after a fresh read proves the reciprocal pair and immutable move
+event committed. An exact retry is a no-op. The same id with any different path, revision, fingerprint or
+payload is a conflict. If the destination committed but acknowledgement was lost, recovery verifies all
+three records rather than creating another destination.
+
+The journal uses Keystore-backed encrypted local storage and contains only uid, paths, revisions and
+fingerprints—not record payloads. It is partitioned by Firebase uid. Sign-out/account switch locks but does
+not delete unresolved entries; the same uid resumes verification on the next sign-in. A user-requested
+discard is permitted only after an online read proves that no partial/committed move needs reconciliation.
+App-data loss may erase the local journal, so server reciprocal fields, immutable move events and the
+reconciliation scan remain the recovery authority. Journal metadata is excluded from analytics/logs.
 
 ## Connected financial graph policy
 
-The first safe implementation **rejects a scope move** when the record participates in any connected
-financial graph, including:
+The first safe implementation applies two conservative rules:
+
+1. **Every Money item scope move is disabled in Phase A.** Current data has no complete, bounded,
+   rules-verifiable back-reference index, and Firestore rules cannot query all expenses/items for inbound
+   account/card/loan/subscription/policy/category links. A future item-move design requires an atomically
+   maintained dependency index, migration and independent rules review.
+2. An expense scope move is **rejected** when the record participates in any connected financial graph,
+   including:
 
 - refund/original pairs and lender excess credits;
 - scheduled EMI, prepayment, reversal and loan-event rows;
@@ -164,10 +210,11 @@ financial graph, including:
 - an item with any live linked expense or dependent item.
 
 The rejection names the blocking relationship and leaves every document unchanged. Client-only blocking
-is insufficient; rules verify the relevant exact paired reads for supported relationships. Moving a whole
-connected graph is future work and may be enabled only as one bounded, independently reviewed transaction
-with source/destination equality for every node. If the graph exceeds Firestore transaction or rules
-document-access limits, the move remains unavailable; it is never split into destination-first writes.
+is insufficient; rules verify the relevant exact paired reads for supported expense relationships. Moving
+an item or a whole connected graph is future work and may be enabled only with an atomically maintained
+bounded dependency index and one independently reviewed transaction with source/destination equality for
+every node. If the graph exceeds Firestore transaction or rules document-access limits, the move remains
+unavailable; it is never split into destination-first writes.
 
 ## Phase-A Build 368 compatibility
 
@@ -187,6 +234,16 @@ a clear update-required message; rules must not weaken provenance to make the ed
 Build 368 markerless creates and schema-0 in-place edits may remain during Phase A. Old clients may not
 perform scope moves on schema-1 records. Explicit mixed-version tests cover old-client create, edit,
 delete, link/unlink and attempted moves. Version flags supplied by the client are never trusted.
+
+Authorization is directional and rules-enforced:
+
+- Personal→Family requires ownership of the personal source plus current Family Finance Edit permission.
+- Family→Personal removes a shared record from every family viewer, so Phase A restricts it to the Family
+  Owner or Admin plus ownership of the personal destination. Creator uid or ordinary Finance Edit alone
+  is insufficient; legacy records without creator metadata use the same Owner/Admin rule.
+- Finance View/None, pending/removed members and ordinary Edit members cannot perform Family→Personal.
+- A later product decision may broaden this only with explicit owner approval, audit UX and fresh security
+  review.
 
 ## Legacy records and reconciliation
 
@@ -212,18 +269,21 @@ Scope moves are online-confirmed operations. Firestore transaction unavailabilit
 writes, never updates the UI as committed before a fresh reciprocal read, and never announces/publishes
 the move before commit.
 
-Ordinary same-path edits keep their existing offline policy only when it cannot mutate provenance,
-protected links or scope. An offline family/account change invalidates an opened form on reconnect and
-requires reopening from the authoritative path.
+Schema-aware ordinary edits use the local pending-edit UX defined above and replay only as an online
+transaction. They never use raw Firestore offline writes. Released Build 368 retains its existing
+schema-0 offline behavior during Phase A only. An offline family/account change invalidates any pending
+edit or opened form on reconnect and requires reopening from the authoritative path.
 
 ## Required two-phase release
 
 ### Phase A — compatibility build
 
 - Android writes schema 1 for new expenses and Money items.
-- Schema-aware same-path edits advance revisions; proven-safe Build 368 same-path edits may preserve them.
-- All scope moves use exact path provenance, the pending-operation journal and reciprocal transactions.
-- Connected financial graphs and unsupported item types cannot move.
+- Schema-aware same-path edits advance revisions online; proven-safe Build 368 same-path edits may preserve
+  them.
+- Expense scope moves and reverse moves use exact path provenance, the encrypted pending-operation journal,
+  immutable move events and reciprocal transactions.
+- Every Money item scope move is disabled; connected expense graphs cannot move.
 - Existing schema-0 entries remain usable and upgrade lazily.
 - Reconciliation reports accessible duplicates and never silently merges/deletes.
 - Rules enforce the schema-1 state machine while temporarily retaining markerless legacy creates and
@@ -268,10 +328,15 @@ fixture.
 
 - family A form → switch to B → save/edit/move;
 - personal form → switch active family twice → move;
-- expense and every Money item type in both directions;
-- two devices perform the same move, opposite moves and different edits;
-- unknown commit, process death and exact retry;
-- Build 368 create/edit/delete/link/unlink and attempted move during Phase A;
+- expense moves and reverse moves in both directions;
+- every Money item type proves that Phase-A scope-move UI and repository writes are disabled and unchanged;
+- Family→Personal Owner/Admin authorization and denial for creator/Edit/View/None/pending/removed roles;
+- two devices perform the same move, opposite moves, reverse moves and different edits;
+- unknown commit, process death, account switch, sign-out/sign-in, app-data loss reconciliation and exact
+  retry;
+- canonical operation-id golden vectors across Android and essential adapters, including hostile delimiter,
+  number, timestamp, map/list and forbidden-value cases;
+- Build 368 create/edit/delete/link/unlink, offline edit and attempted move during Phase A;
 - schema-0 upgrade, schema-1 update and retry;
 - same id in Personal, A and B;
 - removed/pending member, rejoin and Finance view/none/edit roles;
