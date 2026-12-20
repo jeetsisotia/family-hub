@@ -127,7 +127,9 @@ private fun legacyCatalogueRoutes(savedRoute: String): Set<String> = when (saved
     "home_hub" -> com.familyhub.app.ui.hub.Hubs.home.items.mapTo(linkedSetOf()) { it.route }
     "life_hub" -> com.familyhub.app.ui.hub.Hubs.life.items.mapTo(linkedSetOf()) { it.route }
     "reminders_hub" -> com.familyhub.app.ui.hub.Hubs.reminders.items.mapTo(linkedSetOf()) { it.route }
-    "apps_hub", "more" -> LIBRARY.flatMapTo(linkedSetOf()) { category -> category.items.map { it.route } }
+    "apps_hub" -> com.familyhub.app.ui.hub.Hubs.apps.items.mapTo(linkedSetOf()) { it.route }
+    // "more" named the container itself, not every item in it. It has no direct Explore destination.
+    "more" -> setOf("more")
     else -> setOf(savedRoute)
 }
 
