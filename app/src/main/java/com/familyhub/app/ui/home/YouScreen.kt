@@ -26,6 +26,7 @@ import com.familyhub.app.core.theme.GlassCard
 import com.familyhub.app.ui.AppEnv
 import com.familyhub.app.ui.hub.routeVisible
 import com.familyhub.app.ui.navigation.SecondaryDestination
+import com.familyhub.app.ui.stringList
 
 data class LibItem(val route: String, val label: String, val icon: ImageVector)
 data class LibCategory(val title: String, val color: Color, val items: List<LibItem>)
@@ -130,7 +131,7 @@ private fun legacyCatalogueRoutes(savedRoute: String): Set<String> = when (saved
     else -> setOf(savedRoute)
 }
 
-private fun expandedHiddenRoutes(saved: Set<String>): Set<String> =
+fun expandExploreHiddenRoutes(saved: Set<String>): Set<String> =
     saved.flatMapTo(linkedSetOf()) { legacyCatalogueRoutes(it) }
 
 private fun savedRouteRanks(saved: List<String>): Map<String, Int> {
@@ -139,6 +140,13 @@ private fun savedRouteRanks(saved: List<String>): Map<String, Int> {
         legacyCatalogueRoutes(route).forEach { expanded -> ranks.putIfAbsent(expanded, index) }
     }
     return ranks
+}
+
+fun expandExploreOrder(saved: List<String>): List<String> {
+    val ranks = savedRouteRanks(saved)
+    return ExploreDestinations.withIndex()
+        .sortedWith(compareBy<IndexedValue<SecondaryDestination>> { ranks[it.value.route] ?: Int.MAX_VALUE }.thenBy { it.index })
+        .map { it.value.route }
 }
 
 /**
@@ -155,7 +163,7 @@ fun AppHubScreen(env: AppEnv, categoryFocus: String? = null, showBack: Boolean =
     val words = q.trim().split(Regex("\\s+")).filter(String::isNotBlank)
     val savedOrder = env.userDoc.stringList("moduleOrder")
     val savedHidden = env.userDoc.stringList("hiddenModules").toSet()
-    val hiddenRoutes = remember(savedHidden) { expandedHiddenRoutes(savedHidden) }
+    val hiddenRoutes = remember(savedHidden) { expandExploreHiddenRoutes(savedHidden) }
     val routeRanks = remember(savedOrder) { savedRouteRanks(savedOrder) }
     val cats = LIBRARY.withIndex().asSequence()
         .filter { (_, category) -> categoryFocus == null || category.title == categoryFocus }
