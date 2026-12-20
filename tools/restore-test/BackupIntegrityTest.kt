@@ -11,9 +11,9 @@ private inline fun <reified T : Throwable> fails(message: String, block: () -> U
     checks++
     try {
         block()
-        error("Expected ${T::class.simpleName}: $message")
+        error("Expected ${T::class.java.simpleName}: $message")
     } catch (e: Throwable) {
-        check(e is T) { "Expected ${T::class.simpleName}, got ${e::class.simpleName}: $message" }
+        check(e is T) { "Expected ${T::class.java.simpleName}, got ${e.javaClass.simpleName}: $message" }
     }
 }
 
