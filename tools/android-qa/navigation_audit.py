@@ -135,7 +135,7 @@ def verify():
     you = (UI / "home/YouScreen.kt").read_text()
     # Searching narrows results; it must never bypass the selected Personal/Family space.
     assert "words.isNotEmpty() || if (fam)" not in you
-    assert "} && (if (fam) item.route in Space.FAMILY_LIBRARY else item.route !in Space.FAMILY_ONLY_LIBRARY)" in you
+    assert "} && com.familyhub.app.ui.navigation.RouteScopeRegistry.visibleIn(item.route, fam)" in you
     assert "categoryFocus == null || category.title == categoryFocus" in you
     assert 'val savedOrder = env.userDoc.stringList("moduleOrder")' in you
     assert 'val savedHidden = env.userDoc.stringList("hiddenModules").toSet()' in you
@@ -145,6 +145,8 @@ def verify():
     home = (UI / "home/HomeScreen.kt").read_text()
     # The visible Chores shortcut must open the Chores destination, not the Household page.
     assert 'QuickAction("chores", "Chores", Icons.Outlined.CleaningServices, "chores", familyOnly = true)' in home
+    from route_scope_audit import verify_sources, REGISTRY
+    verify_sources(you, REGISTRY.read_text(encoding="utf-8"))
     counts = collections.Counter(v[0] for v in route_plan().values())
     return len(flat), counts
 
