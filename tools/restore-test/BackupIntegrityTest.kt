@@ -52,6 +52,16 @@ private fun media(one: String = "one"): BackupIntegrity.MediaInput = BackupInteg
     expectedMemoryPartCounts = mapOf("photo-1" to 2)
 )
 
+private fun rawEnvelope(payload: ByteArray, manifest: ByteArray): ByteArray = buildString {
+    append("{\"app\":\"FamilyHub\",\"version\":4,\"algorithm\":\"SHA-256\",\"payloadEncoding\":\"base64\"")
+    append(",\"payloadLength\":").append(payload.size)
+    append(",\"payloadSha256\":\"").append(BackupIntegrity.sha256Hex(payload))
+    append("\",\"manifestLength\":").append(manifest.size)
+    append(",\"manifestSha256\":\"").append(BackupIntegrity.sha256Hex(manifest))
+    append("\",\"manifest\":\"").append(Base64.getEncoder().encodeToString(manifest))
+    append("\",\"payload\":\"").append(Base64.getEncoder().encodeToString(payload)).append("\"}")
+}.toByteArray()
+
 fun main() {
     val payloadText = """{"collections":{"expenses":[{"id":"same","_private":true,"amount":100}],"items":[]},"photos":{},"memoryPhotos":{}}"""
     val payload = payloadText.toByteArray()
@@ -195,6 +205,12 @@ fun main() {
         BackupIntegrity.preflight(envelope, BackupIntegrity.Limits(maxOuterBytes = envelope.size - 1)),
         "large"
     )
+    val hugeCountManifest = buildString {
+        append("manifest-v1\nrecords\t1\ncollections\t1\n")
+        append("c\t").append(Base64.getUrlEncoder().withoutPadding().encodeToString("expenses".toByteArray()))
+        append("\t2147483647\t1\nattachments\t0\n")
+    }.toByteArray()
+    rejected(BackupIntegrity.preflight(rawEnvelope(payload, hugeCountManifest)), "many records")
     fails<BackupIntegrity.InvalidBackup>("invalid UTF-8 payload") {
         BackupIntegrity.scanJson(byteArrayOf(0xC3.toByte(), 0x28))
     }
