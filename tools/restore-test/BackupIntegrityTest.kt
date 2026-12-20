@@ -49,7 +49,7 @@ private fun media(one: String = "one"): BackupIntegrity.MediaInput = BackupInteg
         "local:two" to "two".toByteArray()
     ),
     memoryPhotos = mapOf("photo-1" to listOf("part-a".toByteArray(), "part-b".toByteArray())),
-    expectedMemoryPhotoIds = setOf("photo-1")
+    expectedMemoryPartCounts = mapOf("photo-1" to 2)
 )
 
 fun main() {
@@ -137,6 +137,24 @@ fun main() {
     fails<BackupIntegrity.InvalidBackup>("missing memory photo") {
         BackupIntegrity.deriveInventory(records(), media().copy(memoryPhotos = emptyMap()))
     }
+    fails<BackupIntegrity.InvalidBackup>("shortened memory photo") {
+        BackupIntegrity.deriveInventory(
+            records(),
+            media().copy(memoryPhotos = mapOf("photo-1" to listOf("part-a".toByteArray())))
+        )
+    }
+    fails<BackupIntegrity.InvalidBackup>("empty memory part") {
+        BackupIntegrity.deriveInventory(
+            records(),
+            media().copy(memoryPhotos = mapOf("photo-1" to listOf("part-a".toByteArray(), byteArrayOf())))
+        )
+    }
+    fails<BackupIntegrity.InvalidBackup>("empty local photo") {
+        BackupIntegrity.deriveInventory(
+            records(),
+            media().copy(localPhotos = media().localPhotos + ("local:one" to byteArrayOf()))
+        )
+    }
 
     fails<BackupIntegrity.InvalidBackup>("duplicate same scoped id") {
         BackupIntegrity.deriveManifest(
@@ -184,6 +202,12 @@ fun main() {
         BackupIntegrity.scanJson(
             """{"a":[[[1]]]}""".toByteArray(),
             BackupIntegrity.Limits(maxJsonDepth = 2)
+        )
+    }
+    fails<BackupIntegrity.InvalidBackup>("escaped-string bound") {
+        BackupIntegrity.scanJson(
+            """{"a":"\n\n"}""".toByteArray(),
+            BackupIntegrity.Limits(maxStringChars = 1)
         )
     }
 
