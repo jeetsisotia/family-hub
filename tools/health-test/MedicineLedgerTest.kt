@@ -75,6 +75,65 @@ fun main() {
     val lu = MedicineLedger.undo(ticked, "20261218_2000", 200L, "lu").let { it!!.updates }
     check("legacy-ticked dose undone: stock restored by the old rule", MedicineLedger.stockOf(applyUpdates(ticked, lu)) == 4.0)
 
+    // H11e: a historical short take pre-dating ledger creation must restore its actual recorded deduction.
+    // The no-ledger fix already shipped; this covers the adjacent ledger-backed migration path.
+    val historicSlot = "20261217_0800"
+    val historic = mapOf<String, Any?>("type" to "medicine", "unit" to "tablet", "times" to "08:00",
+        "stock" to 2.0, "taken" to mapOf(historicSlot to true), "stockUsed" to mapOf(historicSlot to true),
+        "stockShort" to mapOf(historicSlot to true), "stockDeducted" to mapOf(historicSlot to 0.5))
+    val historicLedger = historic + mapOf("ledgerBase" to 2.0, "ledgerUnit" to "tablet", "ledgerSince" to Instant1, "ledgerMirror" to 2.0)
+    val legacyOnly = MedicineLedger.undo(historic, historicSlot, Instant2, "old-no-ledger")!!
+    check("H11e no-ledger legacy restore remains 0.5", legacyOnly.updates["stock"] == 2.5 && !legacyOnly.requiresOnline)
+    for ((name, original) in listOf("with mirror" to historicLedger, "missing raw stock" to historicLedger.minus("stock"))) {
+        val restore = MedicineLedger.undo(original, historicSlot, Instant2, "historic-undo")!!
+        val result = applyUpdates(original, restore.updates)
+        check("H11e $name restores exactly 0.5 and clears marker", MedicineLedger.stockOf(result) == 2.5 &&
+            result["stock"] == 2.5 && (result["taken"] as Map<*, *>)[historicSlot] == false &&
+            (result["stockDeducted"] as Map<*, *>)[historicSlot] == 0.0)
+        check("H11e $name historical positive restore requires fresh online transaction", restore.requiresOnline)
+        check("H11e $name repeating online undo does nothing", MedicineLedger.undo(result, historicSlot, Instant3, "retry") == null)
+    }
+    val externallyAdjusted = historicLedger + ("stock" to 4.0)
+    val adjustedRestore = MedicineLedger.undo(externallyAdjusted, historicSlot, Instant2, "historic-adjusted")!!
+    check("H11e external physical count supersedes historical deduction",
+        MedicineLedger.stockOf(applyUpdates(externallyAdjusted, adjustedRestore.updates)) == 4.0)
+    val lateCount = historicLedger + mapOf("stock" to 4.0, "ledgerMirror" to 4.0,
+        "ledger" to mapOf("future-count" to com.familyhub.app.health.inventory.InvEvent.Adjust("future-count", Instant3, "tablet", BigDecimal("4")).toMap()))
+    val countUndo = MedicineLedger.undo(lateCount, historicSlot, Instant2, "historic-count")!!
+    check("H11e future-dated physical count supersedes legacy deduction despite clock skew",
+        MedicineLedger.stockOf(applyUpdates(lateCount, countUndo.updates)) == 4.0)
+    val lateTake = historicLedger + mapOf("stock" to 0.0, "ledgerMirror" to 0.0,
+        "ledger" to mapOf("future-take" to com.familyhub.app.health.inventory.InvEvent.Take("future-take", Instant3, "20261220/t0800", "tablet", BigDecimal("3"), null).toMap()))
+    val lateRestore = MedicineLedger.undo(lateTake, historicSlot, Instant2, "historic-clock-skew")!!
+    val lateResult = applyUpdates(lateTake, lateRestore.updates)
+    check("H11e fresh historic restoration follows later-timestamped take despite clock skew",
+        lateResult["stock"] == 0.5 && MedicineLedger.stockOf(lateResult) == 0.5)
+    val zeroHistory = historicLedger + ("stockDeducted" to mapOf(historicSlot to 0.0))
+    val zeroRestore = MedicineLedger.undo(zeroHistory, historicSlot, Instant2, "historic-zero")!!
+    check("H11e zero deduction is not turned into stock", MedicineLedger.stockOf(applyUpdates(zeroHistory, zeroRestore.updates)) == 2.0 &&
+        zeroRestore.requiresOnline)
+    val unknownShort = historicLedger.minus("stockDeducted")
+    val unknownRestore = MedicineLedger.undo(unknownShort, historicSlot, Instant2, "historic-unknown")!!
+    check("H11e unknown short deduction never guessed", MedicineLedger.stockOf(applyUpdates(unknownShort, unknownRestore.updates)) == 2.0)
+    val badAmount = historicLedger + mapOf("stockShort" to mapOf(historicSlot to false), "stockDeducted" to mapOf(historicSlot to -0.5))
+    val badUndo = MedicineLedger.undo(badAmount, historicSlot, Instant2, "historic-invalid")!!
+    check("H11e corrupt explicit quantity is not guessed as one", MedicineLedger.stockOf(applyUpdates(badAmount, badUndo.updates)) == 2.0)
+    val alreadyUndone = applyUpdates(t1, un)
+    val staleMarker = applyUpdates(alreadyUndone, mapOf("taken.$s1" to true, "stockUsed.$s1" to true,
+        "markedBy.$s1" to "tk1", "stockDeducted.$s1" to 1.0))
+    val staleUndo = MedicineLedger.undo(staleMarker, s1, 9300L, "stale-historic")!!
+    check("H11e stale marker for an already reversed take cannot credit stock twice",
+        MedicineLedger.stockOf(applyUpdates(staleMarker, staleUndo.updates)) == 10.0)
+    val untrackedHistory = historicLedger.minus("stock").minus("ledgerMirror") + mapOf("ledgerBase" to null,
+        "ledger" to mapOf("skip" to com.familyhub.app.health.inventory.InvEvent.Skip("skip", Instant1, "20261219/t0800").toMap()))
+    val untrackedUndo = MedicineLedger.undo(untrackedHistory, historicSlot, Instant2, "historic-untracked")!!
+    check("H11e untracked historical undo keeps unknown count", MedicineLedger.stockOf(applyUpdates(untrackedHistory, untrackedUndo.updates)) == null)
+    check("H11e unknown original stock unit after reset refuses before writing",
+        runCatching { MedicineLedger.undo(historicLedger + ("ledgerEpoch" to Instant1), historicSlot, Instant2, "reset-undo") }.isFailure)
+    check("H11e changed display unit without historic unit provenance refuses before writing",
+        runCatching { MedicineLedger.undo(historicLedger + ("unit" to "mL"), historicSlot, Instant2, "changed-unit-undo") }.isFailure)
+    check("H11e active ledger undo still supports offline", !MedicineLedger.undo(t1, s1, 9100L, "normal-undo")!!.requiresOnline)
+
     // shortage: less than the dose left deducts what exists, shown as short, never negative
     val low = mapOf<String, Any?>("type" to "medicine", "unit" to "mL", "times" to "08:00", "doseQty" to "10", "stock" to 4.0)
     val sp = MedicineLedger.take(low, s1, 10L, "sh")!!
