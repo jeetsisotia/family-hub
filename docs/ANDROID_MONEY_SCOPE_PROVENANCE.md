@@ -79,6 +79,7 @@ New schema records store:
 - `scopeFamilyId`: exact family id or empty for personal;
 - `scopeRevision`: non-negative integer;
 - `scopeLineageId`: immutable random UUID created by the trusted repository at schema-1 create/upgrade;
+- `scopePersonalUid`: immutable uid that owns the personal side and private move-event namespace;
 - `scopeMoveId`: operation id for the most recent move, absent before any move;
 - `scopeMovedFromKind` and `scopeMovedFromFamilyId` on the destination;
 - reciprocal `scopeMovedToKind`, `scopeMovedToFamilyId` and the same `scopeMoveId` on the source
@@ -86,7 +87,10 @@ New schema records store:
 - `scopeMovedAt` from the server timestamp on both sides.
 
 The serializer must not accept these fields from an untrusted form/import/AI map. Repository code derives
-identity from the actual path and derives transition fields inside the transaction.
+identity from the actual path and authenticated session and derives transition fields inside the
+transaction. On schema-1 create/upgrade, `scopePersonalUid == request.auth.uid`; a personal document path
+must always be `users/{scopePersonalUid}/...`. A family document retains that same uid for its entire
+lineage.
 
 ## Explicit schema-1 state machine
 
@@ -101,8 +105,8 @@ Rules and repository tests implement these transitions and no broad fallback:
 
 ### Ordinary in-place update
 
-- Path, `scopeSchema`, `scopeLineageId`, `scopeKind`, `scopeFamilyId`, prior move identity and
-  tombstone status are immutable.
+- Path, `scopeSchema`, `scopeLineageId`, `scopePersonalUid`, `scopeKind`, `scopeFamilyId`,
+  prior move identity and tombstone status are immutable.
 - A schema-aware client changes only allowed business fields and sets
   `scopeRevision == old.scopeRevision + 1`.
 - Every schema-aware Money edit is online-confirmed. It executes in a transaction after comparing the exact
@@ -124,8 +128,9 @@ Rules and repository tests implement these transitions and no broad fallback:
 - Source becomes a tombstone with the same revision, move id, destination and server move timestamp.
 - Both personal and family sources are tombstoned; neither is hard-deleted by a move.
 - The transaction also creates an immutable private
-  `users/{uid}/scopeMoveEvents/{scopeMoveId}` audit event containing the lineage id, exact paths,
-  before/after revisions, actor uid and server timestamp, but no business payload.
+  `users/{scopePersonalUid}/scopeMoveEvents/{scopeMoveId}` audit event containing the lineage id,
+  personal uid, exact paths, before/after revisions, actor uid and server timestamp, but no business
+  payload. Rules bind the private path, both documents and event to the same immutable personal uid.
 - A destination never authorizes source tombstoning by itself.
 
 ### Reverse move
@@ -235,15 +240,19 @@ Build 368 markerless creates and schema-0 in-place edits may remain during Phase
 perform scope moves on schema-1 records. Explicit mixed-version tests cover old-client create, edit,
 delete, link/unlink and attempted moves. Version flags supplied by the client are never trusted.
 
-Authorization is directional and rules-enforced:
+Authorization is deliberately conservative and rules-enforced in Phase A:
 
-- Personal→Family requires ownership of the personal source plus current Family Finance Edit permission.
-- Family→Personal removes a shared record from every family viewer, so Phase A restricts it to the Family
-  Owner or Admin plus ownership of the personal destination. Creator uid or ordinary Finance Edit alone
-  is insufficient; legacy records without creator metadata use the same Owner/Admin rule.
-- Finance View/None, pending/removed members and ordinary Edit members cannot perform Family→Personal.
-- A later product decision may broaden this only with explicit owner approval, audit UX and fresh security
-  review.
+- For **both** Personal→Family and Family→Personal, `request.auth.uid == scopePersonalUid`; that same
+  person owns the private source/destination and private move-event namespace.
+- The requester must also be the current Family Owner or Admin with Finance Edit permission.
+- An owner/admin different from `scopePersonalUid` cannot read/write the private side and cannot reverse
+  or complete the move on the lineage owner's behalf.
+- Creator uid, ordinary Finance Edit, Finance View/None, pending/removed membership and legacy creator
+  metadata never substitute for this intersection.
+- Ordinary members may continue permitted same-scope edits, but scope-move controls are disabled with
+  “Only a family owner or admin can move their own record between Personal and Family.”
+- A later product decision may add a two-party owner-approval flow, but may not let an admin access another
+  member's private path. It needs explicit owner approval, audit UX and fresh privacy/security review.
 
 ## Legacy records and reconciliation
 
@@ -330,7 +339,11 @@ fixture.
 - personal form → switch active family twice → move;
 - expense moves and reverse moves in both directions;
 - every Money item type proves that Phase-A scope-move UI and repository writes are disabled and unchanged;
-- Family→Personal Owner/Admin authorization and denial for creator/Edit/View/None/pending/removed roles;
+- both directions require the same `scopePersonalUid` requester plus Owner/Admin and Finance Edit;
+- an ordinary Edit member's Personal→Family attempt is denied without writes; later promotion permits only
+  that member's own lineage, demotion disables it again;
+- member removal/rejoin preserves private isolation and does not let another admin reverse the lineage;
+- an Owner/Admin whose uid differs from `scopePersonalUid` is denied every private-side read/write;
 - two devices perform the same move, opposite moves, reverse moves and different edits;
 - unknown commit, process death, account switch, sign-out/sign-in, app-data loss reconciliation and exact
   retry;
