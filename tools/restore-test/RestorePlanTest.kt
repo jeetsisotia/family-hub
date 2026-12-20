@@ -1,6 +1,7 @@
 import com.familyhub.app.data.remote.RestorePlan
 import com.familyhub.app.data.remote.RestorePlan.Kind
 import com.familyhub.app.data.remote.RestorePlan.Source
+import com.familyhub.app.data.remote.RestorePlan.WriteDecision
 
 private var failures = 0
 private fun check(name: String, ok: Boolean, detail: Any? = null) { if (ok) println("PASS $name") else { failures++; println("FAIL $name ${detail ?: ""}") } }
@@ -41,6 +42,16 @@ fun main() {
     val written = plan.filter { it.kind == Kind.NEW }
     check("verification uses scoped identities", RestorePlan.missingAfter(written, mapOf("items" to listOf(rec("n1"), rec("p2", false)))) == listOf("items/private:p2"))
     check("retry after success writes nothing new", RestorePlan.plan(backup, mapOf("items" to existing["items"]!! + listOf(rec("n1"), rec("p2", true))), src, "fam1", me, false).none { it.kind == Kind.NEW })
+
+    check("transaction creates only when both exact scopes are absent",
+        RestorePlan.writeDecision(destinationExists = false, otherScopeExists = false) == WriteDecision.CREATE)
+    check("same-scope record created after planning is a conflict, never overwritten",
+        RestorePlan.writeDecision(destinationExists = true, otherScopeExists = false) == WriteDecision.CONFLICT)
+    check("other-scope record created after planning blocks fallback and duplication",
+        RestorePlan.writeDecision(destinationExists = false, otherScopeExists = true) == WriteDecision.OTHER_SCOPE)
+    check("when both scopes now exist the exact destination conflict takes precedence",
+        RestorePlan.writeDecision(destinationExists = true, otherScopeExists = true) == WriteDecision.CONFLICT)
+
     println(if (failures == 0) "ALL PASSED" else "FAILED: $failures")
     if (failures > 0) kotlin.system.exitProcess(1)
 }
