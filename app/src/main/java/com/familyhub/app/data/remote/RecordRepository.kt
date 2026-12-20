@@ -1035,7 +1035,12 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
                 destinationExists = tx.get(destination).exists(),
                 otherScopeExists = tx.get(otherScope).exists()
             )
-            if (decision == RestorePlan.WriteDecision.CREATE) tx.set(destination, clean(data))
+            if (decision == RestorePlan.WriteDecision.CREATE) {
+                // FirebaseAuth may change while transaction reads are retrying. Recheck at the write
+                // boundary so the captured account can never authorize another signed-in session.
+                check(auth.currentUser === account) { "The signed-in account changed." }
+                tx.set(destination, clean(data))
+            }
             decision
         }.await()
     }
