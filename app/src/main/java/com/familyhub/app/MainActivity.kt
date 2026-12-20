@@ -451,7 +451,7 @@ class MainActivity : FragmentActivity() {
                             "finance" -> openDestination(PrimaryTab.FINANCE)
                             "family" -> openDestination(PrimaryTab.FAMILY)
                             "chats" -> openDestination(PrimaryTab.CHATS)
-                            "more" -> openDestination(PrimaryTab.MORE)
+                            "more" -> selectPrimary(PrimaryTab.EXPLORE)
                             "browse_tab" -> openDestination(PrimaryTab.BROWSE)
                             "ai_tab" -> selectPrimary(PrimaryTab.AI)
                             "apps_tab" -> selectPrimary(PrimaryTab.EXPLORE)
@@ -704,12 +704,8 @@ class MainActivity : FragmentActivity() {
                                     PrimaryTab.AI -> ExtraRoute(route = "ai_home", env = envFor(currentFamily))
                                     PrimaryTab.BROWSE -> ExtraRoute(route = "browser", env = envFor(currentFamily))
                                     PrimaryTab.YOU -> ExtraRoute(route = "you", env = envFor(currentFamily))
-                                    PrimaryTab.MORE -> MoreHubGrid(
-                                        onNavigate = navigate,
-                                        order = userDoc.stringList("moduleOrder"),
-                                        hidden = userDoc.stringList("hiddenModules").toSet(),
-                                        onEdit = { navigate("arrange") }
-                                    )
+                                    // Keep the legacy enum for saved state compatibility, but render the canonical library.
+                                    PrimaryTab.MORE -> com.familyhub.app.ui.home.AppHubScreen(envFor(currentFamily))
                                 }
                             }
                             }
