@@ -1,0 +1,46 @@
+#!/usr/bin/env python3
+"""Static ordering guard for Android v4 backup/restore integration."""
+
+from pathlib import Path
+
+repo = Path(__file__).resolve().parents[2]
+source = (repo / "app/src/main/java/com/familyhub/app/ui/settings/DataToolsScreen.kt").read_text()
+
+def require(message: str, condition: bool) -> None:
+    if not condition:
+        raise AssertionError(message)
+
+def ordered(body: str, *needles: str) -> None:
+    positions = [body.index(item) for item in needles]
+    require("expected order: " + " -> ".join(needles), positions == sorted(positions))
+
+require("Timestamp must preserve seconds", '.put("seconds", v.seconds)' in source)
+require("Timestamp must preserve nanoseconds", '.put("nanoseconds", v.nanoseconds)' in source)
+require("unsupported values must fail closed", "unsupported record value type" in source and "else -> v.toString()" not in source)
+require("backup input reads must be bounded", "BI.readBounded(it)" in source and "readBytes()" not in source)
+
+backup = source[source.index("    fun backupJson"):source.index("    /** Entries of one kind", source.index("    fun backupJson"))]
+ordered(backup, "BI.localPhotoRefs", "LocalPhotos.export")
+require("export payload is v4", '.put("version", BI.VERSION)' in backup)
+
+save = source[source.index("    val saveBackup"):source.index("    val openBackup")]
+ordered(save, "fetchParts", "backupJson", "BI.buildEnvelope", "openOutputStream", "readBackup(BI.readBounded(it))", "runReset")
+require("unreadable local media blocks export/reset", "if (unreadable != 0)" in save)
+require("reset requires verified v4 readback", "!readBack.integrityVerified" in save and "readBack.version != BI.VERSION" in save)
+
+read = source[source.index("private fun readBackup"):source.index("/**\n * Backup, restore")]
+ordered(read, "BI.classifyVersion", "BI.verifyThen", "parseBackup(payload.decodeToString())", "backupInventory")
+require("legacy path remains explicit", "LegacyUnverified" in read and "integrityVerified = false" in read)
+
+restore = source[source.index("    restoreFile?.let"):source.index("    var askReset")]
+require("legacy acknowledgement required", "confirmedLegacy" in restore and "(b.integrityVerified || confirmedLegacy)" in restore)
+ordered(restore, "backupInventory(b)", "fetchFromServer", "putScopedIfMissing", "LocalPhotos.import")
+require("legacy UI says integrity is unavailable", "Legacy v3 backup — integrity cannot be verified" in restore)
+require("legacy restore never claims verified", "Legacy v3 restore remains unverified" in restore)
+require("old merge restore is absent", ".putScoped(" not in restore)
+require("record conflicts are counted", "WriteDecision.CONFLICT" in restore and "WriteDecision.OTHER_SCOPE" in restore)
+require("memory media gets exact final readback", restore.count("MemoryRepository.fetchParts") >= 2)
+require("post-media record verification exists", "val finalRecords" in restore and "val finalWrittenExact" in restore)
+require("success requires current session and no pending work", "sessionOk && totalPending == 0" in restore)
+
+print("PASS Android backup DataTools integration source guard")
