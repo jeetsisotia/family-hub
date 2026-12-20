@@ -53,11 +53,11 @@ CONTEXT = {
     "form_expense": "Money / expense form", "form_edit_expense": "Money / expense edit form",
 }
 LEGACY = {
-    "money_features": "Explore / Money (legacy catalogue; redirect in later slice)",
-    "home_hub": "Explore / Home & Living (legacy catalogue)",
-    "life_hub": "Explore / Family (legacy life catalogue)",
-    "reminders_hub": "Explore / Life (legacy renewal catalogue)",
-    "apps_hub": "Explore (alternate route)", "more": "Explore (legacy More layout)",
+    "money_features": "Explore / Money (compatibility alias)",
+    "home_hub": "Explore / Home & Living (compatibility alias)",
+    "life_hub": "Explore (cross-category compatibility alias)",
+    "reminders_hub": "Explore (cross-category compatibility alias)",
+    "apps_hub": "Explore (alternate route)", "more": "Explore (legacy tab alias)",
 }
 
 
@@ -109,10 +109,25 @@ def verify():
     assert 'FinanceModule.copy(title = "All ledger entries")' in main
     assert 'showModuleSummary = route != "finance_all"' in main
     assert "updateBudget(env.familyId, value)" in (UI / "family/Phase3Screens.kt").read_text()
+    extra = (UI / "ExtraRoutes.kt").read_text()
+    alias_targets = {
+        '"apps_hub" -> com.familyhub.app.ui.home.AppHubScreen(env, showBack = true)',
+        '"money_features" -> com.familyhub.app.ui.home.AppHubScreen(env, categoryFocus = "Money", showBack = true)',
+        '"home_hub" -> com.familyhub.app.ui.home.AppHubScreen(env, categoryFocus = "Home & Living", showBack = true)',
+        '"life_hub", "reminders_hub" -> com.familyhub.app.ui.home.AppHubScreen(env, showBack = true)',
+    }
+    assert all(target in extra for target in alias_targets), "Legacy hubs must resolve to canonical Explore"
+    assert "HubScreen(Hubs.money, env)" not in extra, "Money alias still renders a duplicate catalogue"
+    assert "Hubs.screens[route]" not in extra, "Legacy hub fallback still renders duplicate catalogues"
+    assert '"more" -> selectPrimary(PrimaryTab.EXPLORE)' in main
+    assert "PrimaryTab.MORE -> MoreHubGrid(" not in main
+    assert "PrimaryTab.MORE -> com.familyhub.app.ui.home.AppHubScreen" in main
     you = (UI / "home/YouScreen.kt").read_text()
     # Searching narrows results; it must never bypass the selected Personal/Family space.
     assert "words.isNotEmpty() || if (fam)" not in you
     assert "} && (if (fam) item.route in Space.FAMILY_LIBRARY else item.route !in Space.FAMILY_ONLY_LIBRARY)" in you
+    assert "categoryFocus == null || category.title == categoryFocus" in you
+    assert "if (showBack)" in you and "Icon(Icons.Outlined.ArrowBack, contentDescription = \"Back\")" in you
     home = (UI / "home/HomeScreen.kt").read_text()
     # The visible Chores shortcut must open the Chores destination, not the Household page.
     assert 'QuickAction("chores", "Chores", Icons.Outlined.CleaningServices, "chores", familyOnly = true)' in home
