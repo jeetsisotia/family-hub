@@ -173,7 +173,7 @@ fun AppHubScreen(env: AppEnv, categoryFocus: String? = null, showBack: Boolean =
             val items = category.items.filter { item ->
                 item.route !in hiddenRoutes && routeVisible(item.route, access) && words.all { word ->
                     item.label.contains(word, ignoreCase = true) || category.title.contains(word, ignoreCase = true)
-                } && (if (fam) item.route in Space.FAMILY_LIBRARY else item.route !in Space.FAMILY_ONLY_LIBRARY)
+                } && com.familyhub.app.ui.navigation.RouteScopeRegistry.visibleIn(item.route, fam)
             }.withIndex().sortedWith(
                 compareBy<IndexedValue<LibItem>> { routeRanks[it.value.route] ?: Int.MAX_VALUE }
                     .thenBy { it.index }
