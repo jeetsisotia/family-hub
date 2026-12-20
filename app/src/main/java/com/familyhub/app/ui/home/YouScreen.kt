@@ -120,24 +120,35 @@ val LIBRARY: List<LibCategory> = listOf(
  * (Owner recording, 4 Dec 2026: You and App Hub both listed tools; now App Hub is the one library.)
  */
 @Composable
-fun AppHubScreen(env: AppEnv) {
-    var q by remember(env.uid, env.familyId) { mutableStateOf("") }
+fun AppHubScreen(env: AppEnv, categoryFocus: String? = null, showBack: Boolean = false) {
+    var q by remember(env.uid, env.familyId, categoryFocus) { mutableStateOf("") }
     val ctxY = androidx.compose.ui.platform.LocalContext.current
     remember { Space.load(ctxY); 0 }
     val fam = Space.family.value
     val access by com.familyhub.app.family.AccessState.flow.collectAsState()
     val words = q.trim().split(Regex("\\s+")).filter(String::isNotBlank)
-    val cats = LIBRARY.mapNotNull { category ->
-        val items = category.items.filter { item ->
-            routeVisible(item.route, access) && words.all { word ->
-                item.label.contains(word, ignoreCase = true) || category.title.contains(word, ignoreCase = true)
-            } && (if (fam) item.route in Space.FAMILY_LIBRARY else item.route !in Space.FAMILY_ONLY_LIBRARY)
+    val cats = LIBRARY.asSequence()
+        .filter { category -> categoryFocus == null || category.title == categoryFocus }
+        .mapNotNull { category ->
+            val items = category.items.filter { item ->
+                routeVisible(item.route, access) && words.all { word ->
+                    item.label.contains(word, ignoreCase = true) || category.title.contains(word, ignoreCase = true)
+                } && (if (fam) item.route in Space.FAMILY_LIBRARY else item.route !in Space.FAMILY_ONLY_LIBRARY)
+            }
+            category.copy(items = items).takeIf { items.isNotEmpty() }
         }
-        category.copy(items = items).takeIf { items.isNotEmpty() }
-    }
+        .toList()
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 120.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
+            if (showBack) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = env.onBack) {
+                        Icon(Icons.Outlined.ArrowBack, contentDescription = "Back")
+                    }
+                    Text(categoryFocus ?: "Explore", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                }
+            }
             OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Search workspaces") },
                 leadingIcon = { Icon(Icons.Outlined.Search, null) }, shape = RoundedCornerShape(14.dp))
             Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
