@@ -40,6 +40,7 @@ object MedicineDoses {
         val doc = try { ref.get(Source.CACHE).await().data.orEmpty() }
         catch (e: Exception) { throw IllegalStateException("This medicine is not on the phone yet. Try again when online.") }
         val p = plan(doc, slot, take, id) ?: return Outcome.ALREADY
+        check(!p.requiresOnline) { "Connect to the internet to undo this historical dose safely." }
         // Not awaited: an offline write completes when it reaches the server. The phone's copy changes at once, so a
         // second tap reads the new state and changes nothing. Plain values only (no increments): the stock is derived.
         ref.update(p.updates).addOnFailureListener { Log.w("MedicineDoses", "queued dose update refused: ${it.message}") }
