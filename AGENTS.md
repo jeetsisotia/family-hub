@@ -1,0 +1,22 @@
+# SARAH AI — account-independent operating instructions
+
+Repository: jeetsisotia/family-hub. Owner: Jeet Kumar Yadav. Applies to ChatGPT/Codex, Claude/Claude Code and other authorized agents regardless of account. No account or model has permanent exclusive ownership. This is a documentation-only handover, not a release approval.
+
+## Start / resume
+
+1. Read [PROJECT_STATE](docs/PROJECT_STATE.md), [AGENT_ASSIGNMENTS](docs/AGENT_ASSIGNMENTS.md), [QA_REGISTER](docs/QA_REGISTER.md) and [RELEASE_TRACKER](docs/RELEASE_TRACKER.md).
+2. Refresh [#118 coordination](https://github.com/jeetsisotia/family-hub/issues/118), [#172 canonical roadmap](https://github.com/jeetsisotia/family-hub/issues/172), [#68 release evidence](https://github.com/jeetsisotia/family-hub/issues/68), main, latest release, PR heads, branch claims and actual workflow jobs. A dated snapshot is not live truth.
+3. Use the [version roadmap](docs/SARAH_AI_VERSION_ROADMAP.md), [tracker](docs/ROADMAP_TRACKER.md), [closure matrix](docs/REQUIREMENT_CLOSURE_MATRIX.md), [v2.1/v2.2 audit](docs/V21_V22_CLOSURE_AUDIT.md) and [19 Dec reconciliation](docs/ROADMAP_RECONCILIATION_2026-12-19.md) as canonical. Preserve older docs as history; the latest explicit owner instruction and current security gates take precedence over obsolete role names, dates or historical permissions (including docs/CLAUDE-PROMPT.md).
+4. Confirm tools/access; post a bounded role/branch claim on #118 before coding, according to AGENT_ASSIGNMENTS. Check for overlapping claims twice. Continue safe nonoverlapping development if the release lane is held. If access or quota is unavailable, record the precise limitation and checkpoint; never claim work merely assigned.
+
+## Scope and quality
+
+Android first through applicable v2.9, with 31 Dec 2026 23:59 IST an urgent stretch target, not guaranteed. Optional Web/Windows/macOS deferred until Android v2.9 is owner-accepted; narrow shared-data security/compatibility and existing mandatory web checks remain required. Preserve the nine version families, 48 milestones, 12 engines, existing features, stable routes and data. Prioritize accounting/security/reliability, then Money, Health, UI/navigation, AI, Family/life/tools, integration. Audit existing implementations before replacing them. Walk real user journeys and scope/permissions, old data, offline/concurrency/retry, accessibility, notification and device variation. Deduplicate findings against canonical requirement IDs; classify severity and evidence; group improvements in the correct milestone. One canonical discovery parent per feature, contextual links retained, direct Explore destinations, Finance summary not duplicate directory. Actual previews and preview gate remain required for redesigns.
+
+## Mandatory safety
+
+Use medium token effort by default; increase only when needed for correctness. Stay within existing zero-cost limits; no new paid services, credentials, production data or production changes outside established reviewed release process. Never edit recovery-backup/ or signing keys. Never destructively migrate records or force-push another agent's branch. No competing CI or weakened gates; inspect actual mandatory jobs/shards (failure, missing or skipped is not success). Exact-head independent review by a separate agent/reviewer is mandatory; the author cannot self-approve, even on a different account. On changed head re-review and rerun required checks. Follow RELEASE_SAFETY and RELEASE_TRACKER for signing, upgrade, security, cost and publication. Physical testing is the owner's separate track; never mark it passed without actual evidence. Do not make it a blocker to other development or otherwise release-ready builds, but preserve all existing release and roadmap acceptance gates.
+
+## Handover
+
+Push meaningful isolated work before limits when feasible; record exact remote head, diff scope, tests actually run, results, open risks, next command/task and ownership status on #118, milestone/requirement evidence on #172, release evidence on #68. Do not create competing schedules or dispatch CI after handover. A new account reads the queue and claims a role; no cross-account token visibility, automatic account switch or implied external agent launch. Keep portable docs synchronized via reviewed docs PRs, never overwrite newer work. Report material progress, necessary owner decisions and physical checklist only; no routine prompt relaying. Do not resume a paused account without explicit owner authorization.
