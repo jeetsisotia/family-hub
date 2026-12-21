@@ -159,6 +159,14 @@ fun main() {
     check("a part payment of an EMI carries an unallocated breakdown and counts in full until the lender's allocation is known", LoanPayments.splitOf(partRec)!!.unallocated == halfPaid && Math.abs(Ledger.spendAmount(partRec) - Ledger.rupees(halfPaid)) < 0.001)
     check("a part payment leaves the instalment part-paid, not paid", Ledger.loanStatus(loan, listOf(partRec), now).schedule.first().status == "PARTIAL")
 
+    // EXCESS-1: a lender refund of a declared excess lowers the excess due, not spending as well.
+    val xr = mapOf<String, Any?>("id" to "xr", "type" to "EMI", "amountInr" to 100_000.0, "principalPaise" to 7_000_000L, "interestPaise" to 0L, "excessPaise" to 3_000_000L, "dateMillis" to 1L)
+    check("EXCESS-1: a refund of the whole excess clears it and spending stays 0", Ledger.loanExcessDuePaise(listOf(xr + ("refundAmount" to 30_000.0))) == 0L && Ledger.spendAmount(xr + ("refundAmount" to 30_000.0)) == 0.0)
+    check("EXCESS-1: a part refund leaves the rest due and spending unchanged", Ledger.loanExcessDuePaise(listOf(xr + ("refundAmount" to 10_000.0))) == 2_000_000L && Ledger.spendAmount(xr + ("refundAmount" to 10_000.0)) == 0.0)
+    val xi = xr + ("interestPaise" to 2_000_000L) + ("excessPaise" to 1_000_000L) + ("amountInr" to 100_000.0)
+    check("EXCESS-1: only the refund above the excess lowers spending (spend 20,000 - 5,000)", Ledger.spendAmount(xi + ("refundAmount" to 15_000.0)) == 15_000.0 && Ledger.loanExcessDuePaise(listOf(xi + ("refundAmount" to 15_000.0))) == 0L)
+    check("EXCESS-1: a refund on an ordinary expense still lowers spending as before", Ledger.spendAmount(mapOf("type" to "EXPENSE", "amountInr" to 100.0, "refundAmount" to 30.0)) == 70.0)
+
     println(if (fails == 0) "ALL PASSED ($n checks)" else "FAILURES: $fails")
     if (fails > 0) System.exit(1)
 }

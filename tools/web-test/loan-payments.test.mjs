@@ -77,3 +77,12 @@ test("the account loses the full cash once; net worth falls only by interest and
   assert.ok(Math.abs((nw(before, base) - nw(after, loanStatus(loan, [ev], now))) - 12500) < 0.01);
   assert.equal(purchaseNetAmount(ev), 12500);
 });
+
+// EXCESS-1: a lender refund of a declared excess lowers the excess due first; only the part above it lowers spending (same as Android).
+test("refund of a declared excess is not subtracted from spending as well", () => {
+  const p = { type: "EMI", amountInr: 100000, principalPaise: 7000000, excessPaise: 3000000 };
+  assert.equal(purchaseNetAmount({ ...p, refundAmount: 30000 }), 0);
+  const q = { type: "EMI", amountInr: 100000, principalPaise: 7000000, excessPaise: 1000000 };
+  assert.equal(purchaseNetAmount({ ...q, refundAmount: 15000 }), 15000);
+  assert.equal(purchaseNetAmount({ type: "EXPENSE", amountInr: 100, refundAmount: 30 }), 70);
+});

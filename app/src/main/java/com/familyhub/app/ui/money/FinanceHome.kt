@@ -1052,7 +1052,7 @@ fun TransactionForm(
         data["type"] = if (simple) (if (kind == FinanceMonth.Kind.INCOME) "INCOME" else "EXPENSE") else oldType
         data["amountInr"] = amt
         // A loan payment edited to another amount keeps its parts adding up to the cash that moved; what no longer fits becomes unclassified, never interest.
-        if (existing != null && oldType == "EMI") data.putAll(com.familyhub.app.money.LoanPayments.afterAmountEdit(existing, Ledger.paise(amt)))
+        if (existing != null) data.putAll(com.familyhub.app.money.LoanPayments.afterAmountEdit(existing, Ledger.paise(amt)))
         run {
             val rd = fxRateDate.trim().takeIf { it.isNotEmpty() }?.let { runCatching { fxDateFmt.parse(it)?.time }.getOrNull() ?: run { error = "Write the rate date as yyyy-mm-dd."; return } }
             val fx = com.familyhub.app.money.ForeignMoney.fields(if (fxOpen) fxCurrency else "", if (fxOpen) fxAmount else "", if (fxOpen) fxRate else "", rd, fxSource, if (fxOpen) fxFee else "")

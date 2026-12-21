@@ -129,7 +129,12 @@ object Ledger {
     fun isRefund(r: Map<String, Any?>): Boolean = isPosted(r) && r.b("isRefund") && type(r) == "INCOME" && r.s("refundOf").isBlank()
 
     /** What a purchase counts for after merged refunds. */
-    fun spendAmount(r: Map<String, Any?>): Double = rupees(max(0L, paise(amount(r)) - paise(r.n("refundAmount") ?: 0.0) - loanPrincipalPaise(r) - loanExcessPaise(r)))
+    /** A lender refund of a declared excess lowers the excess due first; only the part above it lowers spending (never both for the same rupee). */
+    fun spendAmount(r: Map<String, Any?>): Double {
+        val excess = loanExcessPaise(r)
+        val onExpense = max(0L, paise(r.n("refundAmount") ?: 0.0) - excess)
+        return rupees(max(0L, paise(amount(r)) - loanPrincipalPaise(r) - excess - onExpense))
+    }
 
     fun transactionDisplayAmount(r: Map<String, Any?>): Double =
         if (isSpend(r)) spendAmount(r) else amount(r)

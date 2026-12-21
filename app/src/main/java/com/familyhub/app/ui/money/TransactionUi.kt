@@ -214,7 +214,7 @@ fun refundTargets(refund: Rec, all: List<Rec>): List<Rec> {
     val merchant = refund.str("title").lowercase().take(6)
     return all.filter { r ->
         (r[PRIVATE_FLAG] == true) == (refund[PRIVATE_FLAG] == true) && recKey(r) != recKey(refund) && Ledger.isSpend(r) &&
-            credit in 1L..Ledger.paise(Ledger.spendAmount(r)) &&
+            credit in 1L..(Ledger.paise(Ledger.spendAmount(r)) + Ledger.loanExcessDuePaise(listOf(r))) &&
             (r.lng("dateMillis") ?: 0L) in (t - 60L * 86_400_000L)..(t + 86_400_000L)
     }.sortedWith(
         compareByDescending<Rec> { merchant.isNotBlank() && it.str("title").lowercase().contains(merchant) }
