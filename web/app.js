@@ -98,8 +98,8 @@ function vibrate() { try { navigator.vibrate && navigator.vibrate(8); } catch (e
 // transfers, card payments, adjustments and savings never count; a refund lowers spending and is not income.
 const T = (r) => String(r.type || "EXPENSE").toUpperCase();
 const isSpend = (r) => isPosted(r) && r.notExpense !== true && ["EXPENSE", "BILL", "EMI"].includes(T(r));
-const isIncome = (r) => isPosted(r) && r.notExpense !== true && r.isRefund !== true && T(r) === "INCOME";
-const isRefund = (r) => isPosted(r) && r.isRefund === true && T(r) === "INCOME" && !r.refundOf;
+const isIncome = (r) => isPosted(r) && r.pendingLoanCredit !== true && r.notExpense !== true && r.isRefund !== true && T(r) === "INCOME";
+const isRefund = (r) => isPosted(r) && r.pendingLoanCredit !== true && r.isRefund === true && T(r) === "INCOME" && !r.refundOf;
 const spendAmt = purchaseNetAmount;
 const spentOf = (rows) => Math.max(0, rows.filter(isSpend).reduce((s, r) => s + spendAmt(r), 0) - rows.filter(isRefund).reduce((s, r) => s + num(r.amountInr), 0));
 const incomeOf = (rows) => rows.filter(isIncome).reduce((s, r) => s + num(r.amountInr), 0);
@@ -2339,8 +2339,8 @@ function refundOptions(rec) {
     const purchase = T(rec) === "INCOME" ? row : rec;
     const credit = T(rec) === "INCOME" ? rec : row;
     const unlink = credit.refundOf === purchase.id;
-    if (!unlink && Math.abs(num(credit.dateMillis) - num(purchase.dateMillis)) > 60 * DAY) continue;
-    if (!unlink && num(credit.dateMillis) < num(purchase.dateMillis) - DAY) continue;
+    if (!unlink && credit.pendingLoanCredit !== true && Math.abs(num(credit.dateMillis) - num(purchase.dateMillis)) > 60 * DAY) continue;
+    if (!unlink && credit.pendingLoanCredit !== true && num(credit.dateMillis) < num(purchase.dateMillis) - DAY) continue;
     try {
       if (refundChange(purchase, credit, unlink)) options.push({ row, purchase, credit, unlink });
       if (unlink && refundChange(purchase, credit, false)) options.push({ row, purchase, credit, unlink: false, repair: true });
@@ -2917,7 +2917,10 @@ function openTx(rec) {
   const net = rec && isSpend(rec) ? spendAmt(rec) : null;
   refundSummary.hidden = net === null || net === num(rec.amountInr);
   refundSummary.textContent = refundSummary.hidden ? "" : `Net spending ${inr(net)} after ${inr(num(rec.amountInr) - net)} in refunds. The amount above is the original purchase.`;
-  if (rec && hasRefundLink(rec)) {
+  if (rec?.pendingLoanCredit === true) {
+    refundSummary.hidden = false;
+    refundSummary.textContent = "Credit awaiting allocation. Any recorded account posting is retained without counting as income or a spending refund. Link it to the correct payment.";
+  } else if (rec && hasRefundLink(rec)) {
     refundSummary.hidden = false;
     refundSummary.textContent = [refundSummary.textContent, "Unlink refunds before editing or deleting this entry."].filter(Boolean).join(" ");
   }
@@ -2989,6 +2992,7 @@ $("txRefundApply").addEventListener("click", async () => {
   if (!edit) return;
   if (DEMO) { $("txRefundStatus").textContent = "Demo: nothing is saved."; return; }
   const { purchase, credit, unlink } = edit;
+  if (!unlink && (credit.pendingLoanCredit === true || Number(purchase.excessPaise) > 0) && !window.confirm("Link this credit? Declared loan excess is repaid first; only the remainder reduces spending. Principal corrections are separate.")) return;
   const scope = captureMutationScope();
   const activeEdit = editing;
   const button = $("txRefundApply");

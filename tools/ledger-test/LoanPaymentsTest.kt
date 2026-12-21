@@ -208,6 +208,20 @@ fun main() {
     val legacyHistory = historyPayment.filterKeys { it !in LoanPayments.PART_FIELDS } + ("id" to "legacy-history")
     check("EXCESS-1b: pre-split history has no invented parts; its spending matches Ledger", LoanPayments.summary("L1", LoanPayments.history("L1", listOf(legacyHistory), false), false).let { it.excess == 0L && it.principal == 0L && it.netSpend == Ledger.paise(Ledger.spendAmount(legacyHistory)) })
 
+    // EXCESS-1c: detached lender credits retain the cash posting and require explicit allocation.
+    val lenderPayment = historyPayment + mapOf("accountId" to "A1", "refundAmount" to 0.0)
+    for (refund in listOf(1000.0, 1200.0, 2000.0)) {
+        val credit = mapOf<String, Any?>("id" to "credit", "type" to "INCOME", "amountInr" to refund, "isPaid" to true, "accountId" to "A1", "dateMillis" to now)
+        val link = Ledger.refundChange(lenderPayment, credit, false)!!
+        val paid = lenderPayment + link.purchase; val linked = credit + link.credit
+        val undo = Ledger.refundChange(paid, linked, true)!!
+        val restored = paid + undo.purchase; val pending = linked + undo.credit
+        check("EXCESS-1c: $refund retained as bank cash, not income/spending refund", pending["pendingLoanCredit"] == true && !Ledger.isIncome(pending) && !Ledger.isRefund(pending) && Ledger.pendingLoanCreditPaise(pending) == Ledger.paise(refund) && Ledger.accountBalance(acct, listOf(restored, pending), emptyList(), now).balance == Ledger.accountBalance(acct, listOf(paid, linked), emptyList(), now).balance)
+        check("EXCESS-1c: $refund relinks exactly once and refuses reversed/foreign payment", Ledger.hasRefundLink(pending) && !Ledger.canChangePostingStatus(pending) && Ledger.refundChange(restored, pending, true) == null && runCatching { Ledger.refundChange(restored + ("reversed" to true), pending, false) }.isFailure && runCatching { Ledger.refundChange(restored, pending + ("_private" to true), false) }.isFailure && Ledger.refundChange(restored, pending, false) == link)
+        check("EXCESS-1c: malformed old flags cannot misclassify held credit", !Ledger.isIncome(pending + ("notExpense" to false)) && !Ledger.isRefund(pending + ("isRefund" to true)))
+    }
+    check("principal correction is not inferred from lender credit", runCatching { Ledger.refundChange(lenderPayment, mapOf("id" to "too-large", "type" to "INCOME", "amountInr" to 5001.0), false) }.isFailure)
+
     println(if (fails == 0) "ALL PASSED ($n checks)" else "FAILURES: $fails")
     if (fails > 0) System.exit(1)
 }

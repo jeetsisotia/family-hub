@@ -110,7 +110,7 @@ export function purchaseNetAmount(row) {
   const excess = loanExcessPaise(row), onExpense = Math.max(0, paise(n(row, "refundAmount")) - excess);
   return rupees(Math.max(0, paise(n(row, "amountInr")) - loanPrincipalPaise(row) - excess - onExpense));
 }
-export const hasRefundLink = row => !!str(row, "refundOf") || n(row, "refundAmount") > 0;
+export const hasRefundLink = row => row.pendingLoanCredit === true || !!str(row, "refundOf") || n(row, "refundAmount") > 0;
 export function canChangePostingStatus(record) {
   return Boolean(record) && live(record) && ["EXPENSE", "INCOME"].includes(type(record)) &&
     !hasRefundLink(record) && !record.importedRenewal &&
@@ -152,10 +152,11 @@ export function refundChange(purchase, credit, unlink = false) {
   if (unlink && applied < amount && !(applied === 0 && saved === null)) {
     throw new Error("This refund total needs reconciliation before unlinking.");
   }
-  if (!unlink && amount > gross - applied) throw new Error("The credit exceeds the remaining refundable amount.");
+  if (!unlink && amount > Math.max(0, gross - loanPrincipalPaise(purchase) - applied)) throw new Error("The credit exceeds the remaining refundable amount (principal corrections are separate).");
+  const pendingLoanCredit = unlink && loanExcessPaise(purchase) > 0;
   return {
     purchase: { refundAmount: rupees(unlink ? Math.max(0, applied - amount) : applied + amount) },
-    credit: { refundOf: unlink ? "" : purchase.id, refundAppliedPaise: unlink ? null : amount, isRefund: true, notExpense: true }
+    credit: { refundOf: unlink ? "" : purchase.id, refundAppliedPaise: unlink ? null : amount, pendingLoanCredit, isRefund: !pendingLoanCredit, notExpense: true }
   };
 }
 
@@ -549,7 +550,7 @@ export function transactionReviewGroups(expenses, items, now = Date.now()) {
       if (!references.has(key)) references.set(key, []);
       references.get(key).push(row);
     }
-    if (kind === "INCOME" && row.isRefund === true && !row.refundOf) groups.get("Unmatched refunds").push(row);
+    if (kind === "INCOME" && (row.isRefund === true || row.pendingLoanCredit) && !row.refundOf) groups.get("Unmatched refunds").push(row);
     const renewal = imported && matchImportedRenewal(row, sources, now);
     if (renewal && !claims.has(dueIdentity({ ...row, key: renewal.dueKey }))) {
       groups.get("Possible subscription renewals").push(row);
