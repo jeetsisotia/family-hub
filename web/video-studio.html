@@ -37,6 +37,19 @@
     <label>Saturation <output id="saturationValue">0</output><input id="saturation" type="range" min="-100" max="100" value="0"></label>
     <button id="neutral">Reset colour</button>
   </fieldset>
+  <fieldset id="tone" disabled>
+    <legend>Manual tone · SDR preview</legend>
+    <p>Reduced-resolution preview only. Export with these adjustments is not yet available.</p>
+    <label>Exposure <output id="exposureValue">0</output><input id="exposure" type="range" min="-100" max="100" value="0"></label>
+    <label>Highlights <output id="highlightsValue">0</output><input id="highlights" type="range" min="-100" max="100" value="0"></label>
+    <label>Shadows <output id="shadowsValue">0</output><input id="shadows" type="range" min="-100" max="100" value="0"></label>
+    <label>Whites <output id="whitesValue">0</output><input id="whites" type="range" min="-100" max="100" value="0"></label>
+    <label>Blacks <output id="blacksValue">0</output><input id="blacks" type="range" min="-100" max="100" value="0"></label>
+    <label>Temperature / warmth <output id="warmthValue">0</output><input id="warmth" type="range" min="-100" max="100" value="0"></label>
+    <label>Tint <output id="tintValue">0</output><input id="tint" type="range" min="-100" max="100" value="0"></label>
+    <label>Vibrance <output id="vibranceValue">0</output><input id="vibrance" type="range" min="-100" max="100" value="0"></label>
+    <button id="neutralTone">Reset manual tone</button>
+  </fieldset>
   <p id="limits">Drafts are temporary on this page. Export is limited to one clip from 1 to 60 seconds, at up to 1280 px on the longest side. Multi-clip export and advanced tools are not available yet.</p>
   <button id="clear">Discard project</button>
 </section>

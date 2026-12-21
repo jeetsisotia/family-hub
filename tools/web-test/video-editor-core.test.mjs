@@ -5,7 +5,7 @@ const src = {id:'s1',name:'clip.mp4',duration:10,width:1920,height:1080,size:100
 test('import creates immutable full clip with safe neutral adjustments', () => {
  const clean = m.newProject(); const p = m.addClip(clean, src, 'c1');
  assert.deepEqual(clean.clips, []); assert.equal(p.clips[0].end,10);
- assert.deepEqual(p.clips[0].grade, {brightness:0,contrast:0,saturation:0});
+ assert.deepEqual(p.clips[0].grade, m.NEUTRAL);
  assert.equal(p.clips[0].volume,1); assert.equal(p.clips[0].title,'');
 });
 test('trim and split keep source boundaries and preserve grade', () => {
@@ -41,6 +41,7 @@ test('export size limits landscape portrait and never upscales', () => {
 test('bounded export plan refuses split/merged sequence until supported', () => {
  const p=m.addClip(m.newProject(),src,'c1');
  assert.equal(m.exportPlan(p).duration,10);
+ assert.throws(()=>m.exportPlan(m.editClip(p,'c1',{grade:{exposure:20}})),/Manual tone export is held/);
  assert.throws(()=>m.exportPlan(m.splitClip(p,'c1',5,'c2')));
  assert.throws(()=>m.exportPlan(m.addClip(m.newProject(),{...src,duration:61},'c1')));
  assert.throws(()=>m.exportPlan(m.editClip(p,'c1',{end:.5})));
@@ -49,4 +50,39 @@ test('MIME selection is ordered and returns null when browser cannot encode', ()
  assert.equal(m.pickMime(t=>t==='video/mp4'),'video/mp4');
  assert.equal(m.pickMime(t=>t==='video/webm;codecs=vp8,opus'),'video/webm;codecs=vp8,opus');
  assert.equal(m.pickMime(()=>false),null);
+});
+
+test('manual controls persist through split, edit and neutral reset without mutating original',()=>{
+ const p=m.addClip(m.newProject(),src,'c1');
+ const q=m.editClip(p,'c1',{grade:{exposure:35,shadows:20,warmth:-15,vibrance:12}});
+ const r=m.splitClip(q,'c1',5,'c2');
+ assert.deepEqual(r.clips[0].grade,r.clips[1].grade);
+ assert.equal(r.clips[1].grade.exposure,35);assert.equal(p.clips[0].grade.exposure,0);
+ assert.throws(()=>m.editClip(q,'c1',{grade:{tint:NaN}}));
+ assert.throws(()=>m.editClip(q,'c1',{grade:{whites:101}}));
+ assert.deepEqual(m.editClip(q,'c1',{grade:m.NEUTRAL}).clips[0].grade,m.NEUTRAL);
+});
+const pixel=(rgb,g)=>Array.from(m.applyTone(new Uint8ClampedArray([...rgb,255]),g)).slice(0,3);
+test('neutral tone is byte-exact, alpha preserved and invalid input rejected',()=>{
+ const original=new Uint8ClampedArray([255,18,0,255,8,160,230,0,2,5,8,128]);
+ const data=original.slice();assert.equal(m.applyTone(data,m.NEUTRAL),data);
+ assert.deepEqual(data,original);
+ m.applyTone(data,{exposure:50,tint:35});assert.deepEqual([...data.slice(4,8)],[8,160,230,0]);assert.equal(data[11],128);
+ assert.throws(()=>m.applyTone(new Uint8ClampedArray(3),{}));assert.throws(()=>m.applyTone(data,{exposure:Infinity}));
+});
+test('exposure adjusts light; white/black and highlight/shadow controls target their tonal regions',()=>{
+ const gray=n=>[n,n,n];
+ assert.ok(pixel(gray(100),{exposure:50})[0]>100);
+ assert.ok(pixel(gray(100),{exposure:-50})[0]<100);
+ assert.ok(pixel(gray(64),{shadows:100})[0]-64>pixel(gray(192),{shadows:100})[0]-192);
+ assert.ok(pixel(gray(192),{highlights:100})[0]-192>pixel(gray(64),{highlights:100})[0]-64);
+ assert.ok(pixel(gray(16),{blacks:100})[0]-16>pixel(gray(220),{blacks:100})[0]-220);
+ assert.ok(pixel(gray(220),{whites:-100})[0]<220);
+});
+test('warmth, tint and vibrance move expected channels; grayscale stays grayscale',()=>{
+ let p=pixel([120,120,120],{warmth:50});assert.ok(p[0]>p[2]);
+ p=pixel([120,120,120],{tint:50});assert.ok(p[0]>p[1]&&p[2]>p[1]);
+ p=pixel([120,100,90],{vibrance:60});assert.ok(Math.max(...p)-Math.min(...p)>30);
+ p=pixel([120,100,90],{vibrance:-100});assert.equal(p[0],p[1]);assert.equal(p[1],p[2]);
+ assert.deepEqual(pixel([100,100,100],{vibrance:100}),[100,100,100]);
 });

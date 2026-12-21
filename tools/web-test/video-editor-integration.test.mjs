@@ -27,3 +27,16 @@ test('editor keeps original data out of persistent storage and network calls',()
  assert.match(source,/URL\.revokeObjectURL\(s.url\)/);
  assert.match(source,/exportAbort\?\.abort\(\)/);
 });
+
+test('manual grade controls have unique labels and use one renderer for preview/export',()=>{
+ const html=file('video-studio.html'),script=file('video-studio.mjs');
+ for(const key of ['exposure','highlights','shadows','whites','blacks','warmth','tint','vibrance']){
+  assert.match(html,new RegExp('id="'+key+'" type="range" min="-100" max="100"'));
+  assert.match(html,new RegExp('id="'+key+'Value"'));
+ }
+ assert.match(script,/applyTone\(image.data,clip.grade\)/);assert.match(script,/drawFrame\(player,canvas,c\)/);
+ assert.match(script,/drawFrame\(video,out,plan.clip\)/);assert.match(script,/TONE_KEYS.some\(k=>clip.grade\[k\]\)/);
+ assert.match(script,/\$\('tone'\).disabled=.*!canTone/);
+ assert.match(script,/TONE_KEYS.some\(k=>c.grade\[k\]\)\?480:960/);
+ assert.match(html,/Export with these adjustments is not yet available/);
+});

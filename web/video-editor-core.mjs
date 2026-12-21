@@ -2,7 +2,9 @@
 export const LIMITS = Object.freeze({files:6, clips:20, bytes:200*1024*1024, fileBytes:100*1024*1024,
   seconds:600, exportSeconds:60, maxEdge:4096, minClip:0.1});
 const ALLOWED = new Set(['video/mp4','video/quicktime','video/webm','video/x-m4v','video/m4v']);
-const NEUTRAL = Object.freeze({brightness:0,contrast:0,saturation:0});
+export const TONE_KEYS = Object.freeze(['exposure','highlights','shadows','whites','blacks','warmth','tint','vibrance']);
+export const BASIC_KEYS = Object.freeze(['brightness','contrast','saturation']);
+export const NEUTRAL = Object.freeze(Object.fromEntries([...BASIC_KEYS,...TONE_KEYS].map(key=>[key,0])));
 function finite(v,min,max,label) {
   if (typeof v !== 'number' || !Number.isFinite(v) || v < min || v > max) throw new Error('Invalid '+label+'.');
   return v;
@@ -23,7 +25,7 @@ export function validateSource(s) {
 }
 export const newProject = () => ({clips:[]});
 function grade(g) {
-  return Object.fromEntries(Object.keys(NEUTRAL).map(key=>[key,finite(g[key],-100,100,key)]));
+  return Object.fromEntries(Object.keys(NEUTRAL).map(key=>[key,finite(g[key] === undefined ? 0 : g[key],-100,100,key)]));
 }
 export function addClip(p,s,id) {
   const source=validateSource(s); identifier(id);
@@ -65,6 +67,46 @@ export function gradeFilter(g) {
   const x=grade(g),f=v=>String(Math.round((1+v/100)*100)/100);
   return 'brightness('+f(x.brightness)+') contrast('+f(x.contrast)+') saturate('+f(x.saturation)+')';
 }
+// Deterministic SDR 8-bit tone correction. All values are bounded and zero is
+// byte-identical. No spatial smoothing, geometry changes, or face detection.
+export function applyTone(pixels, g) {
+  if (!(pixels instanceof Uint8ClampedArray) || pixels.length % 4) throw new Error('Invalid RGBA buffer.');
+  const x=grade(g);
+  if(!TONE_KEYS.some(k=>x[k]!==0))return pixels;
+  const clamp=v=>Math.min(255,Math.max(0,v));
+  const exposure=2**(x.exposure/50);
+  const toLinear=v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4;
+  const toSrgb=v=>v<=.0031308?12.92*v:1.055*v**(1/2.4)-.055;
+  const lut=Array.from({length:256},(_,i)=>255*toSrgb(Math.min(1,toLinear(i/255)*exposure)));
+  const shadows=x.shadows*.45,highlights=x.highlights*.45,whites=x.whites*.4,blacks=x.blacks*.4;
+  const warm=x.warmth*.35,tint=x.tint*.25,vibrance=x.vibrance/100;
+  // Precompute smooth tonal weights (linear interpolation below avoids a
+  // banded 8-bit mask). The per-pixel path has no exponentiation.
+  const tone=new Float64Array(257),chromaWeights=new Float64Array(257);
+  for(let n=0;n<=256;n++){
+    const y=n/256,z=1-y,y2=y*y,z2=z*z;
+    tone[n]=shadows*4*y*z*z2+highlights*4*y*y2*z+whites*y2*y2+blacks*z2*z2;
+    chromaWeights[n]=4*y*z;
+  }
+  for(let i=0;i<pixels.length;i+=4){
+    if(!pixels[i+3])continue;
+    let r=lut[pixels[i]],green=lut[pixels[i+1]],b=lut[pixels[i+2]];
+    const y=(.2126*r+.7152*green+.0722*b)*256/255,bin=Math.min(255,Math.floor(y)),fraction=Math.max(0,Math.min(1,y-bin));
+    const delta=tone[bin]+(tone[bin+1]-tone[bin])*fraction;
+    // Midtone-biased temperature/tint avoids tinting neutral end points.
+    const chroma=chromaWeights[bin]+(chromaWeights[bin+1]-chromaWeights[bin])*fraction;
+    r=clamp(r+delta+chroma*(warm+tint*.5));
+    green=clamp(green+delta-chroma*tint);
+    b=clamp(b+delta+chroma*(-warm+tint*.5));
+    const luma=.2126*r+.7152*green+.0722*b,hi=Math.max(r,green,b),lo=Math.min(r,green,b);
+    const sat=hi?(hi-lo)/hi:0;
+    const strength=1+vibrance*(vibrance>0?1-sat:1);
+    pixels[i]=clamp(luma+(r-luma)*strength);
+    pixels[i+1]=clamp(luma+(green-luma)*strength);
+    pixels[i+2]=clamp(luma+(b-luma)*strength);
+  }
+  return pixels;
+}
 export function renderSize(w,h,max) {
   finite(w,2,LIMITS.maxEdge,'width');finite(h,2,LIMITS.maxEdge,'height');finite(max,2,LIMITS.maxEdge,'output size');
   const scale=Math.min(1,max/Math.max(w,h)),even=v=>Math.max(2,2*Math.floor(v*scale/2));
@@ -73,6 +115,7 @@ export function renderSize(w,h,max) {
 export function exportPlan(p) {
   if(p.clips.length!==1) throw new Error('This build exports one clip. Multi-clip export is not ready.');
   const c=p.clips[0],duration=c.end-c.start;
+  if(TONE_KEYS.some(k=>c.grade[k]))throw new Error('Manual tone export is held until frame-rate and colour quality are verified.');
   finite(duration,1,LIMITS.exportSeconds,'export duration (1–60s)');
   return {clip:c,duration,...renderSize(c.source.width,c.source.height,1280)};
 }

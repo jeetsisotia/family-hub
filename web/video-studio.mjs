@@ -1,5 +1,5 @@
 import { LIMITS, newProject, validateSource, addClip, editClip, splitClip, moveClip, removeClip,
-  totalDuration, gradeFilter, renderSize, exportPlan, pickMime } from './video-editor-core.mjs';
+  totalDuration, gradeFilter, renderSize, exportPlan, pickMime, BASIC_KEYS, TONE_KEYS, NEUTRAL, applyTone } from './video-editor-core.mjs';
 
 const $ = id => document.getElementById(id), player=$('player'), canvas=$('preview');
 const sources=new Map();
@@ -49,18 +49,33 @@ function colourSupported(){
   }catch{return false;}
 }
 const canColour=colourSupported();
+function toneSupported(){
+  try{
+    const probe=document.createElement('canvas');probe.width=probe.height=1;
+    const ctx=probe.getContext('2d',{willReadFrequently:true});if(!ctx)return false;
+    ctx.fillStyle='#808080';ctx.fillRect(0,0,1,1);
+    const image=ctx.getImageData(0,0,1,1);applyTone(image.data,{exposure:50});ctx.putImageData(image,0,0);
+    return ctx.getImageData(0,0,1,1).data[0]>128;
+  }catch{return false;}
+}
+const canTone=toneSupported();
 function drawFrame(video,dest,clip) {
   if(video.readyState<2)return;
-  const ctx=dest.getContext('2d'); if(!ctx)throw new Error('Canvas rendering unavailable.');
+  const ctx=dest===canvas?dest.getContext('2d',{willReadFrequently:true}):dest.getContext('2d'); if(!ctx)throw new Error('Canvas rendering unavailable.');
   ctx.save();
   try{
     ctx.fillStyle='#000';ctx.fillRect(0,0,dest.width,dest.height);
     if(canColour)ctx.filter=gradeFilter(clip.grade);
-    else if(Object.values(clip.grade).some(Boolean))throw new Error('Colour filters are unavailable in this browser.');
+    else if(BASIC_KEYS.some(k=>clip.grade[k]))throw new Error('Basic colour filters are unavailable in this browser.');
     const ratio=Math.min(dest.width/video.videoWidth,dest.height/video.videoHeight);
-    const w=video.videoWidth*ratio,h=video.videoHeight*ratio;
-    ctx.drawImage(video,(dest.width-w)/2,(dest.height-h)/2,w,h);
+    const w=Math.max(1,Math.round(video.videoWidth*ratio)),h=Math.max(1,Math.round(video.videoHeight*ratio));
+    const left=Math.floor((dest.width-w)/2),top=Math.floor((dest.height-h)/2);
+    ctx.drawImage(video,left,top,w,h);
     if(canColour)ctx.filter='none';
+    if(TONE_KEYS.some(k=>clip.grade[k])){
+      if(!canTone)throw new Error('Manual tone processing is unavailable in this browser.');
+      const image=ctx.getImageData(left,top,w,h);applyTone(image.data,clip.grade);ctx.putImageData(image,left,top);
+    }
     if(clip.title){
       const px=Math.max(14,Math.round(dest.width/28));ctx.font='600 '+px+'px system-ui,sans-serif';
       ctx.textAlign='center';ctx.textBaseline='middle';
@@ -83,7 +98,11 @@ function updateClock(){
   $('seek').value=String(Math.max(c.start,Math.min(c.end,player.currentTime)));
   $('time').textContent=stamp(Math.max(0,player.currentTime-c.start))+' / '+stamp(c.end-c.start);
 }
-function paint(){const c=current();if(!c||loading||!previewReady)return;try{drawFrame(player,canvas,c);updateClock();}catch(e){previewStop();status(errorText(e));}}
+function resizePreview(c){
+  const size=renderSize(c.source.width,c.source.height,TONE_KEYS.some(k=>c.grade[k])?480:960);
+  if(canvas.width!==size.width||canvas.height!==size.height){canvas.width=size.width;canvas.height=size.height;}
+}
+function paint(){const c=current();if(!c||loading||!previewReady)return;try{resizePreview(c);drawFrame(player,canvas,c);updateClock();}catch(e){previewStop();status(errorText(e));}}
 function tick(){
   const c=current();if(!c||player.paused)return;
   if(player.currentTime>=c.end){previewStop();updateClock();return;}
@@ -114,7 +133,7 @@ function sync(){
   $('earlier').disabled=block||i<=0;$('later').disabled=block||i<0||i===p.clips.length-1;
   for(const id of ['split','play','seek'])$(id).disabled=block||!c||!previewReady;
   $('remove').disabled=busy()||!c;
-  $('editor').disabled=block||!c||!previewReady;$('grades').disabled=block||!c||!previewReady||!canColour;
+  $('editor').disabled=block||!c||!previewReady;$('grades').disabled=block||!c||!previewReady||!canColour;$('tone').disabled=block||!c||!previewReady||!canTone;
   $('files').disabled=busy();$('export').disabled=!canExport();$('clear').disabled=false;
   $('empty').hidden=!!c&&previewReady;
   $('empty').textContent=c?(loading?'Opening video…':'No decoded preview. Try another clip.'):'Select a local video to start.';
@@ -124,11 +143,11 @@ function sync(){
     $('seek').min=String(c.start);$('seek').max=String(c.end);
     $('volume').value=String(Math.round(c.volume*100));$('volumeValue').textContent=$('volume').value+'%';
     $('title').value=c.title;
-    for(const key of ['brightness','contrast','saturation']){$(key).value=String(c.grade[key]);$(key+'Value').textContent=String(c.grade[key]);}
+    for(const key of [...BASIC_KEYS,...TONE_KEYS]){$(key).value=String(c.grade[key]);$(key+'Value').textContent=String(c.grade[key]);}
   }
-  $('limits').textContent='Temporary draft; clear or leave this page to remove local media. '+(!canColour?'Basic colour rendering is unsupported here. ':'')+
+  $('limits').textContent='Temporary draft; clear or leave this page to remove local media. '+(!canColour?'Basic colour rendering is unsupported here. ':'')+(!canTone?'Manual tone rendering is unsupported here. ':'')+
     (!exportSupport()?'This browser cannot record the edited canvas with audio. ': 'Single-clip export: 1–60 sec, up to 1280 px, 30 fps target; real-time re-encoding. Preview volume control may vary by browser. ')+
-    'Multi-clip export and advanced tools are not available yet.';
+    'Manual tone uses a reduced-resolution preview; export with manual tone is disabled pending frame-rate and colour-quality verification. Multi-clip export is not available yet.';
 }
 async function choose(id){
   if(busy())return;
@@ -140,7 +159,7 @@ async function choose(id){
   try{
     await loadVideo(player,src.url,controller.signal);await seekVideo(player,c.start,controller.signal);
     if(previewAbort!==controller)return;
-    const size=renderSize(c.source.width,c.source.height,960);canvas.width=size.width;canvas.height=size.height;
+    resizePreview(c);
     player.volume=c.volume;player.muted=c.volume===0;
     loading=false;previewReady=true;paint();status('Selected: '+c.source.name+' · '+c.source.width+' × '+c.source.height);
   }catch(e){if(!controller.signal.aborted){loading=false;status(errorText(e));}}
@@ -201,8 +220,9 @@ player.addEventListener('seeked',paint);player.addEventListener('ended',previewS
 $('trim').onclick=()=>{if($('start').value===''||$('end').value===''){status('Enter start and end times.');return;}previewStop();edit({start:Number($('start').value),end:Number($('end').value)});};
 $('volume').onchange=()=>edit({volume:Number($('volume').value)/100});
 $('title').onchange=()=>edit({title:$('title').value});
-for(const key of ['brightness','contrast','saturation'])$(key).onchange=()=>edit({grade:{[key]:Number($(key).value)}});
-$('neutral').onclick=()=>edit({grade:{brightness:0,contrast:0,saturation:0}});
+for(const key of [...BASIC_KEYS,...TONE_KEYS])$(key).onchange=()=>edit({grade:{[key]:Number($(key).value)}});
+$('neutral').onclick=()=>edit({grade:Object.fromEntries(BASIC_KEYS.map(k=>[k,0]))});
+$('neutralTone').onclick=()=>edit({grade:Object.fromEntries(TONE_KEYS.map(k=>[k,NEUTRAL[k]]))});
 $('split').onclick=()=>{if(!current()||busy()||loading||!previewReady)return;try{previewStop();commit(splitClip(project(),selected,player.currentTime,uuid()),selected,true);}catch(e){status(errorText(e));}};
 for(const [id,delta] of [['earlier',-1],['later',1]])$(id).onclick=()=>{if(!busy()&&current())commit(moveClip(project(),selected,delta));};
 $('remove').onclick=()=>{if(current()&&!busy())commit(removeClip(project(),selected),null,true);};
