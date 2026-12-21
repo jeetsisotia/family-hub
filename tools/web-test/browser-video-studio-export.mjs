@@ -87,6 +87,25 @@ try{
       }
       const copy=await downloadTo(name+'-original');
       assert.equal(sha(await readFile(copy)),originalHash,'original bytes must match');
+      // Portrait output must fit the landscape source without cropping, not
+      // silently choose unchanged copy, and undo must restore original.
+      await page.locator('#projectAspect').selectOption('9:16');
+      await page.waitForFunction(()=>document.querySelector('#preview').width===180&&document.querySelector('#preview').height===320);
+      await page.getByRole('button',{name:'Export clip',exact:true}).click();
+      await page.locator('#result').waitFor({state:'visible',timeout:30000});
+      const portrait=await downloadTo(name+'-portrait');
+      const meta=JSON.parse(run('ffprobe',['-v','error','-show_streams','-show_format','-of','json',portrait]).stdout.toString());
+      const pv=meta.streams.find(s=>s.codec_type==='video');
+      assert.equal(pv.width,180);assert.equal(pv.height,320);
+      assert.ok(meta.streams.some(s=>s.codec_type==='audio'));
+      assert.ok(Math.abs(Number(meta.format.duration)-3)<=.25);
+      const sample=(x,y,t)=>ff(['-v','error','-ss',String(t),'-i',portrait,'-frames:v','1','-vf','crop=8:8:'+x+':'+y+',scale=1:1','-pix_fmt','rgb24','-f','rawvideo','pipe:1']).stdout;
+      const padding=sample(80,8,.5),red=sample(80,150,.5),blue=sample(80,150,2.5);
+      assert.ok(padding.every(v=>v<25),'black letterbox required');
+      assert.ok(red[0]>red[2]+80&&blue[2]>blue[0]+80,'source colours preserved in fitted image');
+      await page.locator('#undo').click();
+      await page.getByRole('button',{name:'Save original',exact:true}).waitFor({state:'visible'});
+      assert.equal(await page.locator('#projectAspect').inputValue(),'source');
       // Split the source, scrub across the project boundary, then preview
       // all clips. This is distinct from the edited export acceptance below.
       await page.locator('#seek').evaluate(el=>{el.value='1.5';el.dispatchEvent(new Event('input',{bubbles:true}));});

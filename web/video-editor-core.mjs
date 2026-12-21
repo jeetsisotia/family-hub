@@ -176,6 +176,36 @@ export function renderSize(w,h,max) {
   const scale=Math.min(1,max/Math.max(w,h)),even=v=>Math.max(2,2*Math.floor(v*scale/2));
   return {width:even(w),height:even(h)};
 }
+// Keep source framing as the default (no added state, so exact-copy remains
+// possible). Presets apply to the entire timeline and are reversible in history.
+const FRAME_ASPECTS=Object.freeze({'16:9':[16,9],'9:16':[9,16],'1:1':[1,1],'4:5':[4,5]});
+export function setProjectAspect(p,aspect){
+  if(typeof aspect!=='string'||(aspect!=='source'&&!Object.hasOwn(FRAME_ASPECTS,aspect)))throw new Error('Invalid project aspect.');
+  if(aspect==='source'){if(!Object.hasOwn(p,'aspect'))return p;const {aspect:_,...rest}=p;return rest;}
+  if(p.aspect===aspect)return p;
+  return {...p,aspect};
+}
+export function projectFrameSize(p,clip,max){
+  if(!Object.hasOwn(p,'aspect')||p.aspect==='source')return renderSize(clip.source.width,clip.source.height,max);
+  if(typeof p.aspect!=='string'||!Object.hasOwn(FRAME_ASPECTS,p.aspect))throw new Error('Invalid project aspect.');
+  const [w,h]=FRAME_ASPECTS[p.aspect],anchor=p.clips[0]?.source;
+  if(!anchor)throw new Error('Choose a clip first.');
+  finite(max,2,LIMITS.maxEdge,'output size');
+  const unit=2*Math.max(w,h);
+  if(max<unit)throw new Error('Output too small for selected aspect.');
+  const scale=Math.max(1,Math.floor(Math.min(max,Math.max(anchor.width,anchor.height))/unit));
+  return {width:2*w*scale,height:2*h*scale};
+}
+// Fit the decoded image without crop, distortion or upscaling. Round only to
+// integer pixel placement; any unused output area remains black.
+export function fitFrame(width,height,outWidth,outHeight){
+  for(const value of [width,height,outWidth,outHeight]){finite(value,2,LIMITS.maxEdge,'frame dimension');if(!Number.isInteger(value))throw new Error('Invalid frame dimension.');}
+  const ratio=Math.min(1,outWidth/width,outHeight/height);
+  const w=Math.min(outWidth,Math.max(1,Math.round(width*ratio)));
+  const h=Math.min(outHeight,Math.max(1,Math.round(height*ratio)));
+  return {width:w,height:h,left:Math.floor((outWidth-w)/2),top:Math.floor((outHeight-h)/2)};
+}
+
 // Exact equality is intentional: never silently save the original when a trim,
 // title, audio, colour, tone or sequence edit is present.
 export function originalCopyPlan(p) {
@@ -205,7 +235,7 @@ export function exportPlan(p) {
   const c=p.clips[0],duration=c.end-c.start;
   if(TONE_KEYS.some(k=>c.grade[k]))throw new Error('Manual tone export is held until frame-rate and colour quality are verified.');
   finite(duration,1,LIMITS.exportSeconds,'export duration (1–60s)');
-  return {clip:c,duration,...renderSize(c.source.width,c.source.height,1280)};
+  return {clip:c,duration,...projectFrameSize(p,c,1280)};
 }
 export function pickMime(supported) {
   for(const mime of ['video/mp4','video/mp4;codecs=avc1.42001F,mp4a.40.2','video/webm;codecs=vp8,opus','video/webm'])

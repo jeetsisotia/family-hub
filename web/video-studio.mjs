@@ -1,5 +1,5 @@
 import { LIMITS, newProject, validateSource, validateFileSize, advanceRecordingBytes, addClip, editClip, splitClip, moveClip, removeClip,
-  totalDuration, buildTimeline, locateTimelineTime, timelineTimeForClip, appendHistory, unreferencedSourceIds, gradeFilter, renderSize, exportPlan, originalCopyPlan, originalCopyFile, mediaFileType, pickMime, BASIC_KEYS, TONE_KEYS, NEUTRAL, applyTone } from './video-editor-core.mjs';
+  totalDuration, buildTimeline, locateTimelineTime, timelineTimeForClip, appendHistory, unreferencedSourceIds, gradeFilter, setProjectAspect, projectFrameSize, fitFrame, exportPlan, originalCopyPlan, originalCopyFile, mediaFileType, pickMime, BASIC_KEYS, TONE_KEYS, NEUTRAL, applyTone } from './video-editor-core.mjs';
 
 const $ = id => document.getElementById(id), player=$('player'), canvas=$('preview');
 const sources=new Map();
@@ -79,9 +79,7 @@ function drawFrame(video,dest,clip) {
     ctx.fillStyle='#000';ctx.fillRect(0,0,dest.width,dest.height);
     if(canColour)ctx.filter=gradeFilter(clip.grade);
     else if(BASIC_KEYS.some(k=>clip.grade[k]))throw new Error('Basic colour filters are unavailable in this browser.');
-    const ratio=Math.min(dest.width/video.videoWidth,dest.height/video.videoHeight);
-    const w=Math.max(1,Math.round(video.videoWidth*ratio)),h=Math.max(1,Math.round(video.videoHeight*ratio));
-    const left=Math.floor((dest.width-w)/2),top=Math.floor((dest.height-h)/2);
+    const {width:w,height:h,left,top}=fitFrame(video.videoWidth,video.videoHeight,dest.width,dest.height);
     ctx.drawImage(video,left,top,w,h);
     if(canColour)ctx.filter='none';
     if(TONE_KEYS.some(k=>clip.grade[k])){
@@ -129,7 +127,7 @@ function updateClock(){
   syncProjectTransport();
 }
 function resizePreview(c){
-  const size=renderSize(c.source.width,c.source.height,TONE_KEYS.some(k=>c.grade[k])?480:960);
+  const size=projectFrameSize(project(),c,TONE_KEYS.some(k=>c.grade[k])?480:960);
   if(canvas.width!==size.width||canvas.height!==size.height){canvas.width=size.width;canvas.height=size.height;}
 }
 function paint(){
@@ -180,6 +178,7 @@ function sync(){
   }));
   $('duration').textContent=stamp(totalDuration(p))+' total';
   syncProjectTransport();
+  const aspect=$('projectAspect');if(aspect){aspect.value=p.aspect??'source';aspect.disabled=block||!p.clips.length;}
   $('undo').disabled=busy()||cursor===0;$('redo').disabled=busy()||cursor===history.length-1;
   const i=p.clips.findIndex(x=>x.id===selected);
   $('earlier').disabled=block||i<=0;$('later').disabled=block||i<0||i===p.clips.length-1;
@@ -323,6 +322,11 @@ $('projectSeek')?.addEventListener('change',()=>{
 });
 $('seek').oninput=()=>{if(!current()||busy()||loading||!previewReady)return;previewStop();player.currentTime=Number($('seek').value);};
 player.addEventListener('seeked',paint);player.addEventListener('ended',finishClip);
+$('projectAspect')?.addEventListener('change',()=>{
+  if(busy()||loading||!project().clips.length)return;
+  try{const next=setProjectAspect(project(),$('projectAspect').value);if(next!==project()){previewStop();commit(next);}}
+  catch(e){status(errorText(e));sync();}
+});
 $('trim').onclick=()=>{if($('start').value===''||$('end').value===''){status('Enter start and end times.');return;}previewStop();edit({start:Number($('start').value),end:Number($('end').value)});};
 $('volume').onchange=()=>edit({volume:Number($('volume').value)/100});
 $('title').onchange=()=>edit({title:$('title').value});

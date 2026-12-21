@@ -242,3 +242,24 @@ test('project transport displays exact completed offset even when media ends sli
  ctx.syncProjectTransport();assert.equal(elements.projectSeek.value,'3.003');assert.equal(elements.projectTime.textContent,'3 / 3');
  ctx.previewStop();assert.equal(ctx.sequenceCompleted,false);assert.equal(elements.projectSeek.value,'2.999');
 });
+
+test('project ratio controls use the same validated project state and frame fit for preview and export',async()=>{
+ const {runInNewContext}=await import('node:vm'),m=await import('../../web/video-editor-core.mjs');
+ const html=file('video-studio.html'),script=file('video-studio.mjs'),css=file('video-studio.css');
+ assert.match(html,/id="projectAspect" aria-describedby="frameHint" disabled/);
+ for(const v of ['source','16:9','9:16','1:1','4:5'])assert.ok(html.includes('value="'+v+'"'));
+ assert.match(css,/\.frame-control select\s*\{[^}]*min-height:44px/);
+ assert.match(script,/projectFrameSize\(project\(\),c,/);
+ assert.match(script,/fitFrame\(video.videoWidth,video.videoHeight,dest.width,dest.height\)/);
+ const c={id:'c1',source:{id:'s1',type:'video/mp4',name:'sample',size:100,duration:2,width:320,height:180}};
+ let p={clips:[c]},busy=false,committed=0,stopped=0,synced=0;
+ const control={value:'9:16',addEventListener(event,handler){this[event]=handler;}};
+ const content=script.slice(script.indexOf("$('projectAspect')?.addEventListener"),script.indexOf("$('trim').onclick"));
+ const ctx={$:()=>control,project:()=>p,busy:()=>busy,loading:false,setProjectAspect:m.setProjectAspect,
+   previewStop(){stopped++;},commit(next){p=next;committed++;},sync(){synced++;},status(){},errorText:e=>e.message};
+ runInNewContext(content,ctx);control.change();assert.equal(p.aspect,'9:16');assert.equal(committed,1);assert.equal(stopped,1);
+ control.change();assert.equal(committed,1);busy=true;control.value='1:1';control.change();assert.equal(committed,1);
+ busy=false;control.value='bad';control.change();assert.equal(synced,1);assert.equal(p.aspect,'9:16');
+ control.value='source';control.change();assert.equal(p.aspect,undefined);assert.equal(committed,2);
+ runInNewContext(content,{...ctx,$:()=>null}); // older cached markup
+});

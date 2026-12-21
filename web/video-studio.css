@@ -18,7 +18,7 @@ h1 { font-size:18px; font-weight:680; text-align:center; overflow-wrap:anywhere;
 button,a.primary,.add { font:inherit; font-size:14px; font-weight:600; color:var(--text); background:#252532; border:1px solid #434353; border-radius:11px; min-height:44px; padding:9px 13px; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; text-decoration:none; touch-action:manipulation; }
 button:disabled { opacity:.45; cursor:not-allowed; }
 .primary,a.primary { background:var(--accent); color:var(--accent-ink); border-color:var(--accent); font-weight:760; white-space:nowrap; }
-button:focus-visible,a:focus-visible,input:focus-visible,.add:focus-within { outline:3px solid #e1d0ff; outline-offset:3px; }
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,.add:focus-within { outline:3px solid #e1d0ff; outline-offset:3px; }
 .danger { color:var(--danger); }
 .workspace { padding-block:16px 24px; display:grid; gap:var(--layout-gap); grid-template-columns:minmax(0,1fr) minmax(310px,360px); align-items:start; }
 /* Keep the preview and timeline in one independent column; a tall inspector must never stretch the gap between them. */
@@ -106,3 +106,6 @@ progress { accent-color:var(--accent); flex:1; min-width:60px; }
   .screen { height:clamp(120px,52vh,280px); }
 }
 @media(prefers-reduced-motion:reduce) { * { scroll-behavior:auto!important; } }
+
+.frame-control { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; color:var(--muted); font-size:13px; }
+.frame-control select { max-width:100%; min-height:44px; background:var(--input); color:var(--text); border:1px solid #555566; border-radius:8px; padding:8px; font:16px system-ui; }

@@ -205,3 +205,32 @@ test('large timeline uses accurate bidirectional project-time mapping and reject
  assert.throws(()=>m.buildTimeline({clips:[p.clips[0],p.clips[0]]}),/duplicate/);
  assert.throws(()=>m.buildTimeline({clips:[{...p.clips[0],end:0}]}),/Invalid/);
 });
+
+test('project aspect is reversible, immutable and cannot bypass edited export',()=>{
+ const p=m.addClip(m.newProject(),src,'c1');
+ assert.equal(m.setProjectAspect(p,'source'),p);
+ for(const aspect of ['16:9','9:16','1:1','4:5']){
+   const q=m.setProjectAspect(p,aspect);
+   assert.equal(q.aspect,aspect);assert.equal(p.aspect,undefined);assert.equal(m.originalCopyPlan(q),null);
+   const plan=m.exportPlan(q),[w,h]=aspect.split(':').map(Number);
+   assert.equal(plan.width*h,plan.height*w);assert.ok(Math.max(plan.width,plan.height)<=1280);
+   assert.equal(plan.width%2,0);assert.equal(plan.height%2,0);
+   assert.equal(m.setProjectAspect(q,aspect),q);assert.deepEqual(m.setProjectAspect(q,'source'),p);
+   assert.ok(m.originalCopyPlan(m.setProjectAspect(q,'source')));
+   const split=m.splitClip(q,'c1',5,'c2');assert.equal(split.aspect,aspect);assert.throws(()=>m.exportPlan(split),/Multi-clip/);
+ }
+ for(const invalid of ['__proto__','constructor','',null,undefined,'3:2',['9:16'],{toString:()=> '9:16'}])assert.throws(()=>m.setProjectAspect(p,invalid),/Invalid project aspect/);
+ for(const bad of ['',null,['9:16'],{toString:()=> '9:16'}])assert.throws(()=>m.exportPlan({...p,aspect:bad}),/Invalid project aspect/);
+ assert.deepEqual(m.setProjectAspect({...p,aspect:'source'},'source'),p);assert.deepEqual(m.setProjectAspect({...p,aspect:null},'source'),p);
+});
+test('project framing preserves stable mixed-source rectangle and never upscales or crops decoded content',()=>{
+ const p=m.setProjectAspect(m.addClip(m.addClip(m.newProject(),src,'c1'),{...src,id:'s2',width:1080,height:1920},'c2'),'9:16');
+ assert.deepEqual(m.projectFrameSize(p,p.clips[0],960),{width:540,height:960});
+ assert.deepEqual(m.projectFrameSize(p,p.clips[1],960),{width:540,height:960});
+ assert.deepEqual(m.fitFrame(1920,1080,540,960),{width:540,height:304,left:0,top:328});
+ assert.deepEqual(m.fitFrame(1080,1920,540,960),{width:540,height:960,left:0,top:0});
+ assert.deepEqual(m.fitFrame(3,5,18,32),{width:3,height:5,left:7,top:13});
+ const tiny=m.setProjectAspect(m.addClip(m.newProject(),{...src,width:3,height:5},'c1'),'9:16');
+ assert.deepEqual(m.projectFrameSize(tiny,tiny.clips[0],960),{width:18,height:32});
+ for(const dims of [[0,5,18,32],[3.5,5,18,32],[Infinity,5,18,32],[3,5,4097,32]])assert.throws(()=>m.fitFrame(...dims));
+});
