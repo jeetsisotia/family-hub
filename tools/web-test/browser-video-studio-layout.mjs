@@ -12,7 +12,10 @@ const assets=new Map([
   ['/video-studio.html','text/html; charset=utf-8'],
   ['/video-studio.css','text/css; charset=utf-8'],
   ['/video-studio.mjs','text/javascript; charset=utf-8'],
-  ['/video-editor-core.mjs','text/javascript; charset=utf-8']
+  ['/video-editor-core.mjs','text/javascript; charset=utf-8'],
+  ['/video-auto-edit.mjs','text/javascript; charset=utf-8'],
+  ['/video-auto-edit-apply.mjs','text/javascript; charset=utf-8'],
+  ['/video-auto-edit-sampler.mjs','text/javascript; charset=utf-8']
 ]);
 const server=createServer(async(req,res)=>{
   if(req.method!=='GET'||!assets.has(req.url)){res.writeHead(404).end();return;}
@@ -43,7 +46,7 @@ async function geometry(page){
       viewer:bounds('.viewer'),timeline:bounds('.timeline'),controls:bounds('.controls'),
       screen:bounds('.screen'),canvas:bounds('#preview'),seek:bounds('#seek'),
       clips:bounds('#clips'),clipScroll:clips.scrollWidth,clipWidth:clips.clientWidth,
-      toolButtons:[...document.querySelectorAll('.tool-group button,.panel-picker button,#play,#export,#projectAspect,#playProject')].filter(el=>el.getClientRects().length).map(el=>{
+      toolButtons:[...document.querySelectorAll('.tool-group button,.panel-picker button,#play,#export,#projectAspect,#playProject,#autoEditMode,#autoEditAnalyze')].filter(el=>el.getClientRects().length).map(el=>{
         const r=el.getBoundingClientRect();return {label:el.textContent,left:r.left,right:r.right,height:r.height};
       }),
       objectFit:getComputedStyle(preview).objectFit

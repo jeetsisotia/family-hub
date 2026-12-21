@@ -36,6 +36,23 @@
     <div class="tool-group" role="group" aria-label="Clip order"><button id="earlier" disabled>← Move</button><button id="later" disabled>Move →</button></div>
     <div class="tool-group" role="group" aria-label="Clip editing"><button id="split" disabled>Split at playhead</button><button id="remove" class="danger" disabled>Remove clip</button></div>
   </div>
+  <section id="autoEditPanel" class="auto-edit" aria-labelledby="autoEditHeading" hidden>
+    <div class="panel-heading"><h2 id="autoEditHeading">Auto Edit</h2><span class="local-indicator">On-device draft suggestions</span></div>
+    <p class="auto-edit-note">Suggest cuts from visual detail, lighting and frame changes. No uploads, face changes or semantic recognition. Original videos remain untouched.</p>
+    <div class="auto-edit-inputs">
+      <label>Video format <select id="autoEditMode" disabled><option value="reels">Reels · 9:16</option><option value="story">Stories · 9:16</option><option value="post">Posts · 4:5</option><option value="vlog">Vlog · 16:9</option><option value="cinematic">Cinematic · 16:9</option><option value="travel">Travel · 16:9</option><option value="custom">Custom · original framing</option></select></label>
+      <label id="autoEditTargetLabel" hidden>Target duration (sec)<input id="autoEditTarget" type="number" inputmode="decimal" min=".1" max="3600" step=".1" value="30" disabled></label>
+      <button id="autoEditAnalyze" type="button" class="primary" disabled>Analyze videos</button>
+    </div>
+    <div id="autoEditProgressRow" class="auto-edit-progress" hidden>
+      <progress id="autoEditProgress" max="1" value="0" aria-label="Local video analysis progress"></progress><output id="autoEditProgressText" aria-hidden="true">0 / 0</output>
+      <button id="autoEditCancel" type="button" disabled>Cancel analysis</button>
+    </div>
+    <p id="autoEditStatus" role="status" aria-live="polite">Choose videos to create draft suggestions.</p>
+    <div id="autoEditResults" class="auto-edit-results" aria-label="Editable draft suggestions" hidden></div>
+    <button id="autoEditDiscard" type="button" hidden disabled>Discard suggestions</button>
+    <p class="auto-edit-note">Analysis samples up to 64 clips and 240 small frames, not every frame. Suggestions may be shorter than requested. Apply one draft, then adjust it or Undo. No automatic speed changes, effects or audio edits. Existing export limitations still apply.</p>
+  </section>
 </section>
 </div>
 <section class="controls" aria-label="Clip settings">

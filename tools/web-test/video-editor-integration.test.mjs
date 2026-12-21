@@ -14,7 +14,7 @@ test('standalone page has unique controls, local assets and direct separate dest
 });
 test('static service worker recognizes standalone page without caching selected media',()=>{
  const sw=file('sw.js');
- for(const asset of ['video-studio.html','video-studio.css','video-editor-core.mjs','video-studio.mjs'])
+ for(const asset of ['video-studio.html','video-studio.css','video-editor-core.mjs','video-studio.mjs','video-auto-edit.mjs','video-auto-edit-sampler.mjs','video-auto-edit-apply.mjs'])
   assert.match(sw,new RegExp('"'+asset.replaceAll('.','\\.')+'"'));
  assert.match(sw,/studioNavigation \? studioUrl.href/);
  assert.match(sw,/!navigation && !studioNavigation && !shellUrls\.has\(url.href\)/);
@@ -453,4 +453,144 @@ test('speed inspector rejects unsupported native playback without committing, an
  blocked=true;control.value='2';control.change();assert.equal(commits,1);assert.equal(p.clips[0].speed,.5);assert.match(messages.at(-1),/cannot preview/);
  control.value='1';control.change();assert.equal(commits,2);assert.equal(p.clips[0].speed,undefined);assert.equal(rate,1);assert.ok(m.originalCopyPlan(p));
  runInNewContext(body,{...ctx,$:()=>null});
+});
+
+test('Auto Edit markup is opt-in on stale HTML, seven modes, local limits, accessible progress and responsive draft cards',()=>{
+ const html=file('video-studio.html'),script=file('video-studio.mjs'),css=file('video-studio.css');
+ assert.match(html,/id="autoEditPanel"[^>]*hidden/);
+ for(const mode of ['reels','story','post','vlog','cinematic','travel','custom'])assert.match(html,new RegExp('<option value="'+mode+'"'));
+ assert.match(html,/id="autoEditTarget"[^>]*min="\.1" max="3600"/);
+ assert.match(html,/id="autoEditStatus" role="status" aria-live="polite"/);
+ assert.match(html,/id="autoEditProgress"[^>]*aria-label="Local video analysis progress"/);
+ assert.match(html,/No uploads, face changes or semantic recognition/);
+ assert.match(html,/No automatic speed changes, effects or audio edits\. Existing export limitations still apply/);
+ assert.match(css,/\.auto-edit-results\s*\{[^}]*minmax\(min\(100%,146px\),1fr\)/);
+ assert.match(script,/const busy=\(\)=>!!importAbort\|\|!!exportAbort\|\|!!analysisAbort/);
+ for(const module of ['video-auto-edit.mjs','video-auto-edit-sampler.mjs','video-auto-edit-apply.mjs'])
+  assert.match(script,new RegExp("import\\('\\./"+module.replaceAll('.','\\.')+"'\\)"));
+ assert.match(script,/interruptAutoEdit\('Project discarded\.'\)/);
+ assert.match(script,/visibilitychange[^\n]+interruptAutoEdit/);
+});
+
+async function autoEditHarness({missingMarkup=false}={}){
+ const {runInNewContext}=await import('node:vm'),m=await import('../../web/video-editor-core.mjs');
+ const planner=await import('../../web/video-auto-edit.mjs'),apply=await import('../../web/video-auto-edit-apply.mjs');
+ const script=file('video-studio.mjs'),src={id:'s1',name:'local.mp4',size:31,type:'video/mp4',duration:10,width:640,height:360};
+ const initial=m.addClip(m.newProject(),src,'c1'),fileRef=new File([new Uint8Array(31)],src.name,{type:src.type});
+ const ids=['autoEditPanel','autoEditMode','autoEditTarget','autoEditTargetLabel','autoEditAnalyze','autoEditCancel','autoEditProgress','autoEditProgressText','autoEditProgressRow','autoEditStatus','autoEditResults','autoEditDiscard','undo','redo','clear','export-panel','files','time'];
+ const make=(tag='div')=>({
+   tag,dataset:{},children:[],events:{},hidden:true,disabled:false,value:'',textContent:'',
+   addEventListener(name,fn){this.events[name]=fn;},setAttribute(){},focus(){this.focused=true;},
+   append(...children){this.children.push(...children);},replaceChildren(...children){this.children=children;},
+   querySelectorAll(){return this.children.flatMap(c=>c.children.filter(x=>Object.hasOwn(x.dataset,'autoEditApply')));}
+ });
+ const elements=Object.fromEntries(ids.map(id=>[id,make()]));
+ elements.autoEditMode.value='custom';elements.autoEditTarget.value='4';
+ if(missingMarkup)delete elements.autoEditCancel;
+ let generated=0,sampleCalls=0,commitCalls=0;
+ const messages=[],document={hidden:false,createElement:make,events:{},addEventListener(name,fn){this.events[name]=fn;}};
+ let sample=async(captured,map,{signal,onProgress})=>{
+   sampleCalls++;assert.equal(map.size,1);assert.equal(map.get('s1'),fileRef);assert.equal(signal.aborted,false);
+   onProgress({completed:0,total:2});onProgress({completed:2,total:2});
+   const rgba=new Uint8ClampedArray([100,100,100,255,120,120,120,255,140,140,140,255,150,150,150,255]);
+   return [planner.analyzeClipFrames(captured.clips[0],[{time:2,width:2,height:2,pixels:rgba},{time:8,width:2,height:2,pixels:rgba}])];
+ };
+ const ctx={
+   $:id=>elements[id],document,window:{events:{},addEventListener(name,fn){this.events[name]=fn;}},
+   sources:new Map([['s1',{file:fileRef,url:'blob:old'}]]),
+   history:[initial],cursor:0,selected:'c1',generation:0,loading:false,previewReady:true,
+   analysisAbort:null,autoEditRevision:0,autoEditResult:null,autoEditModules:null,importAbort:null,exportAbort:null,previewAbort:null,
+   sequenceRun:null,sequenceCompleted:false,previewFrameOwner:null,previewFrameSize:null,
+   player:{},canvas:{},AbortController,DOMException,URL:{revokeObjectURL(){}},
+   project:()=>ctx.history[ctx.cursor],current:()=>ctx.project().clips.find(c=>c.id===ctx.selected),
+   busy:()=>!!ctx.importAbort||!!ctx.exportAbort||!!ctx.analysisAbort,
+   previewStop(){},discardResult(){},pruneSources(){},unload(){},paint(){},sync(){ctx.syncAutoEdit();},
+   choose(id){ctx.selected=id;ctx.sync();},status:text=>messages.push(text),errorText:error=>error.message,
+   appendHistory(...args){commitCalls++;return m.appendHistory(...args);},newProject:m.newProject,confirm:()=>true,
+   uuid:()=> 'generated-'+(++generated)
+ };
+ const code=script.slice(script.indexOf('function autoEditUI(){'),script.indexOf('function sync(){'))+
+   script.slice(script.indexOf('function commit(next'),script.indexOf('function edit(patch)'))+
+   script.slice(script.indexOf('function browseHistory(delta)'),script.indexOf("$('undo').onclick"))+
+   script.slice(script.indexOf('function clear(){'),script.indexOf('// Real-time recording'));
+ runInNewContext(code,ctx);
+ ctx.loadAutoEditModules=async()=>({planner,apply,sampler:{sampleAutoEditProject:(...args)=>sample(...args)}});
+ ctx.initAutoEdit();ctx.sync();
+ return {ctx,initial,elements,fileRef,document,planner,
+   setSample:fn=>{sample=fn;},sampleCalls:()=>sampleCalls,commitCalls:()=>commitCalls,
+   resultButtons:()=>elements.autoEditResults.querySelectorAll()};
+}
+
+test('Auto Edit analyzes without mutation, applies exactly one history step, preserves files and Undo rejects detached stale controls',async()=>{
+ const h=await autoEditHarness(),{ctx,elements,initial}=h;
+ assert.equal(elements.autoEditPanel.hidden,false);assert.equal(elements.autoEditAnalyze.disabled,false);
+ await ctx.analyzeAutoEdit();
+ assert.equal(ctx.project(),initial);assert.equal(h.commitCalls(),0);assert.equal(ctx.analysisAbort,null);
+ assert.equal(elements.autoEditProgress.value,2);assert.equal(elements.autoEditProgressRow.hidden,true);
+ assert.match(elements.autoEditStatus.textContent,/editable draft\(s\)/);
+ assert.ok(h.resultButtons().length);const old=h.resultButtons()[0];
+ old.events.click();
+ assert.equal(h.commitCalls(),1);assert.notEqual(ctx.project(),initial);assert.equal(ctx.cursor,1);
+ assert.equal(ctx.sources.get('s1').file,h.fileRef);assert.equal(elements.autoEditResults.hidden,true);
+ assert.match(elements.autoEditStatus.textContent,/Draft applied.*Undo/);
+ ctx.browseHistory(-1);assert.equal(ctx.project(),initial);assert.equal(ctx.cursor,0);
+ old.events.click();assert.equal(h.commitCalls(),1);assert.equal(ctx.project(),initial);
+ await ctx.analyzeAutoEdit();assert.ok(h.resultButtons().length);
+ old.events.click();assert.equal(h.commitCalls(),1,'detached result must not apply current suggestions');
+ h.resultButtons()[0].events.click();assert.equal(h.commitCalls(),2);
+});
+
+test('Auto Edit busy state, explicit cancellation, late progress and success cannot apply or resurrect results',async()=>{
+ const h=await autoEditHarness(),{ctx,elements,initial}=h;
+ let entered,release,progress;
+ const ready=new Promise(resolve=>entered=resolve);
+ h.setSample(async(_,map,options)=>{progress=options.onProgress;entered();return new Promise(resolve=>release=resolve);});
+ const job=ctx.analyzeAutoEdit();await ready;
+ assert.equal(ctx.busy(),true);assert.equal(elements.autoEditAnalyze.disabled,true);
+ assert.equal(elements.autoEditMode.disabled,true);assert.equal(elements.autoEditTarget.disabled,true);
+ assert.equal(elements.autoEditCancel.disabled,false);assert.equal(elements.autoEditProgressRow.hidden,false);
+ progress({completed:1,total:3});assert.equal(elements.autoEditProgress.value,1);
+ await ctx.analyzeAutoEdit();ctx.browseHistory(-1);assert.equal(h.commitCalls(),0);
+ elements.autoEditCancel.events.click();assert.equal(ctx.analysisAbort.signal.aborted,true);assert.equal(elements.autoEditCancel.disabled,true);
+ progress({completed:2,total:3});assert.equal(elements.autoEditProgress.value,1);
+ release([]);await job;
+ assert.equal(ctx.busy(),false);assert.equal(ctx.project(),initial);assert.equal(ctx.autoEditResult,null);
+ assert.match(elements.autoEditStatus.textContent,/Analysis cancelled\. Project unchanged/);
+});
+
+test('Auto Edit options, edit/undo cycles, source replacement, visibility and page clear invalidate stale drafts',async()=>{
+ const h=await autoEditHarness(),{ctx,elements,initial,document}=h;
+ await ctx.analyzeAutoEdit();const originalButton=h.resultButtons()[0];
+ elements.autoEditMode.value='reels';elements.autoEditMode.events.change();
+ assert.equal(elements.autoEditTargetLabel.hidden,true);assert.equal(elements.autoEditResults.hidden,true);assert.equal(ctx.autoEditResult,null);
+ originalButton.events.click();assert.equal(h.commitCalls(),0);
+ await ctx.analyzeAutoEdit();const staleButton=h.resultButtons()[0];
+ ctx.commit({...initial,aspect:'1:1'},'c1',true);ctx.browseHistory(-1);
+ assert.equal(ctx.project(),initial);staleButton.events.click();assert.equal(h.commitCalls(),1);
+ await ctx.analyzeAutoEdit();ctx.sources.get('s1').file=new File([new Uint8Array(31)],'local.mp4',{type:'video/mp4'});
+ h.resultButtons()[0].events.click();assert.equal(h.commitCalls(),1);assert.match(elements.autoEditStatus.textContent,/stale/);
+ ctx.sources.get('s1').file=h.fileRef;
+ await ctx.analyzeAutoEdit();document.hidden=true;document.events.visibilitychange();
+ assert.equal(ctx.autoEditResult,null);assert.equal(elements.autoEditResults.hidden,true);document.hidden=false;document.events.visibilitychange();
+ let entered,release;const ready=new Promise(resolve=>entered=resolve);
+ h.setSample(async()=>{entered();return new Promise(resolve=>release=resolve);});
+ const job=ctx.analyzeAutoEdit();await ready;ctx.window.events.pagehide();
+ assert.equal(ctx.project().clips.length,0);assert.equal(ctx.sources.size,0);
+ assert.equal(ctx.analysisAbort.signal.aborted,true);assert.equal(ctx.busy(),true);
+ release([]);await job;assert.equal(ctx.busy(),false);assert.equal(ctx.autoEditResult,null);assert.equal(ctx.project().clips.length,0);
+});
+
+test('Auto Edit discard, invalid duration, missing modules or markup, and analysis errors leave normal project intact',async()=>{
+ const h=await autoEditHarness(),{ctx,elements,initial}=h;
+ elements.autoEditTarget.value='0';await ctx.analyzeAutoEdit();assert.match(elements.autoEditStatus.textContent,/Enter a target duration/);assert.equal(h.sampleCalls(),0);
+ elements.autoEditTarget.value='4';await ctx.analyzeAutoEdit();elements.autoEditDiscard.events.click();
+ assert.equal(ctx.autoEditResult,null);assert.equal(elements.autoEditResults.hidden,true);
+ assert.match(elements.autoEditStatus.textContent,/discarded/);assert.equal(ctx.project(),initial);
+ const loader=ctx.loadAutoEditModules;ctx.loadAutoEditModules=async()=>{throw new Error('Modules unavailable.');};
+ await ctx.analyzeAutoEdit();assert.match(elements.autoEditStatus.textContent,/Modules unavailable.*Project unchanged/);assert.equal(ctx.busy(),false);
+ ctx.loadAutoEditModules=loader;h.setSample(async()=>{throw new Error('Decoder failed.');});
+ await ctx.analyzeAutoEdit();assert.match(elements.autoEditStatus.textContent,/Decoder failed.*Project unchanged/);assert.equal(ctx.project(),initial);
+ const old=await autoEditHarness({missingMarkup:true});
+ assert.equal(old.elements.autoEditPanel.hidden,true);await old.ctx.analyzeAutoEdit();assert.equal(old.sampleCalls(),0);
+ assert.equal(old.ctx.busy(),false);assert.equal(old.ctx.project(),old.initial);
 });

@@ -5,6 +5,7 @@ const $ = id => document.getElementById(id), player=$('player'), canvas=$('previ
 const sources=new Map();
 let history=[newProject()], cursor=0, selected=null, previewAbort=null, importAbort=null, exportAbort=null;
 let generation=0, frame=0, resultUrl=null, resultFile=null, loading=false, previewReady=false, playNonce=0;
+let analysisAbort=null,autoEditResult=null,autoEditRevision=0,autoEditModules=null;
 let sequenceRun=null,sequenceCompleted=false,timelineOwner=null,timelineCache=null,previewFrameOwner=null,previewFrameSize=null;
 const project=()=>history[cursor], current=()=>project().clips.find(c=>c.id===selected);
 function timeline(){
@@ -13,7 +14,7 @@ function timeline(){
   return timelineCache;
 }
 const uuid=()=>crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');
-const busy=()=>!!importAbort||!!exportAbort;
+const busy=()=>!!importAbort||!!exportAbort||!!analysisAbort;
 const status=s=>{$('status').textContent=s;};
 function pruneSources(){
   for(const id of unreferencedSourceIds(history,sources.keys())){
@@ -183,6 +184,150 @@ function exportChoice(){
   const mime=exportSupport();if(!mime)return null;
   try{return {mode:'record',plan:exportPlan(p),mime};}catch{return null;}
 }
+// New Auto Edit controls are optional: a previously cached page or missing
+// module must not prevent the existing editor from opening.
+function autoEditUI(){
+  const ui={panel:$('autoEditPanel'),mode:$('autoEditMode'),target:$('autoEditTarget'),targetLabel:$('autoEditTargetLabel'),
+    analyze:$('autoEditAnalyze'),cancel:$('autoEditCancel'),progress:$('autoEditProgress'),progressText:$('autoEditProgressText'),
+    progressRow:$('autoEditProgressRow'),status:$('autoEditStatus'),results:$('autoEditResults'),discard:$('autoEditDiscard')};
+  return Object.values(ui).every(Boolean)?ui:null;
+}
+function invalidateAutoEdit(message=''){
+  autoEditRevision++;autoEditResult=null;
+  const ui=autoEditUI();if(!ui)return;
+  ui.results.replaceChildren();ui.results.hidden=true;ui.discard.hidden=true;ui.discard.disabled=true;
+  if(message)ui.status.textContent=message;
+}
+function interruptAutoEdit(message){
+  analysisAbort?.abort();invalidateAutoEdit(message);syncAutoEdit();
+}
+function syncAutoEdit(){
+  const ui=autoEditUI();if(!ui)return;
+  const running=!!analysisAbort,block=busy()||loading||document.hidden;
+  ui.mode.disabled=block;ui.targetLabel.hidden=ui.mode.value!=='custom';ui.target.disabled=block||ui.targetLabel.hidden;
+  ui.analyze.disabled=block||!project().clips.length;
+  ui.progressRow.hidden=!running;ui.cancel.disabled=!running||analysisAbort.signal.aborted;
+  ui.discard.disabled=block||!autoEditResult;
+  for(const button of ui.results.querySelectorAll('button[data-auto-edit-apply]'))button.disabled=block||!autoEditResult;
+}
+function loadAutoEditModules(signal){
+  // Load only own editor modules; a cache mismatch/offline file failure is
+  // isolated to this feature, not the existing editing tools.
+  const ready=autoEditModules?Promise.resolve(autoEditModules):Promise.all([
+    import('./video-auto-edit.mjs'),import('./video-auto-edit-sampler.mjs'),import('./video-auto-edit-apply.mjs')
+  ]).then(([planner,sampler,apply])=>{
+    if(typeof planner.suggestAutoEdits!=='function'||typeof sampler.sampleAutoEditProject!=='function'||
+       typeof apply.applyAutoEditSuggestion!=='function')throw new Error('Auto Edit module mismatch.');
+    return autoEditModules={planner,sampler,apply};
+  });
+  return new Promise((resolve,reject)=>{
+    let done=false,timer;const finish=(error,value)=>{
+      if(done)return;done=true;clearTimeout(timer);signal.removeEventListener('abort',cancel);
+      if(error)reject(error);else resolve(value);
+    },cancel=()=>finish(aborted());
+    signal.addEventListener('abort',cancel,{once:true});
+    timer=setTimeout(()=>finish(new Error('Auto Edit files did not load. Refresh the editor when online.')),12000);
+    ready.then(value=>finish(null,value),()=>finish(new Error('Auto Edit files are unavailable. Refresh the editor when online.')));
+    if(signal.aborted)cancel();
+  });
+}
+function matchingAutoEditFiles(files){
+  return Array.from(files).every(([id,file])=>sources.get(id)?.file===file);
+}
+function renderAutoEdit(result){
+  const ui=autoEditUI();if(!ui)return;
+  const {suggestions}=result,styles={balanced:'Balanced',energetic:'Energetic',detail:'Detail-focused'};
+  const cards=suggestions.variants.map((variant,index)=>{
+    const card=document.createElement('article');card.className='auto-edit-card';
+    const heading=document.createElement('h3');heading.textContent=styles[variant.style]??'Draft';
+    const description=document.createElement('p');description.textContent=variant.segments.length+' clip(s) · '+variant.duration.toFixed(2)+' s';
+    const target=document.createElement('p');target.textContent=variant.targetReached?'Target duration reached':'Shorter than requested target';
+    const button=document.createElement('button');button.type='button';button.className='primary';
+    button.dataset.autoEditApply=String(index);button.textContent='Apply draft';
+    button.setAttribute('aria-label','Apply '+heading.textContent+' draft');button.disabled=busy()||loading;
+    button.addEventListener('click',()=>applyAutoEdit(result,index));
+    card.append(heading,description,target,button);return card;
+  });
+  ui.results.replaceChildren(...cards);ui.results.hidden=false;ui.discard.hidden=false;
+  ui.status.textContent=cards.length+' editable draft(s) · '+suggestions.aspect+' · '+suggestions.analyzedFrames+' sampled frames. Choose a draft to apply; project unchanged.';
+}
+async function analyzeAutoEdit(){
+  const ui=autoEditUI();if(!ui||busy()||loading||document.hidden||!project().clips.length)return;
+  const options={mode:ui.mode.value};
+  if(options.mode==='custom'){
+    const value=ui.target.value.trim(),targetSeconds=Number(value);
+    if(!value||!Number.isFinite(targetSeconds)||targetSeconds<.1||targetSeconds>3600){
+      ui.status.textContent='Enter a target duration from 0.1 to 3600 seconds.';return;
+    }
+    options.targetSeconds=targetSeconds;
+  }
+  invalidateAutoEdit();
+  const captured=project(),revision=autoEditRevision,files=new Map();
+  for(const clip of captured.clips){
+    const source=sources.get(clip.source.id);
+    if(!source?.file){ui.status.textContent='Source missing. Re-import the video.';return;}
+    files.set(clip.source.id,source.file);
+  }
+  const controller=new AbortController();analysisAbort=controller;
+  const relevant=()=>analysisAbort===controller&&autoEditRevision===revision&&project()===captured&&!document.hidden;
+  const active=()=>relevant()&&!controller.signal.aborted;
+  ui.progress.max=1;ui.progress.value=0;ui.progressText.textContent='0 / 0';
+  ui.status.textContent='Analyzing local footage…';
+  try{
+    previewStop();sync();
+    const modules=await loadAutoEditModules(controller.signal);if(!active())return;
+    if(!Object.hasOwn(modules.planner.AUTO_EDIT_PRESETS??{},options.mode))throw new Error('Choose an Auto Edit format.');
+    const analyses=await modules.sampler.sampleAutoEditProject(captured,files,{signal:controller.signal,onProgress:({completed,total})=>{
+      if(active()){ui.progress.max=Math.max(1,total);ui.progress.value=completed;ui.progressText.textContent=completed+' / '+total;}
+    }});
+    if(!active())return;
+    if(!matchingAutoEditFiles(files))throw new Error('Source files changed. Analyze again.');
+    const suggestions=modules.planner.suggestAutoEdits(captured,analyses,options);
+    if(!active())return;
+    if(!suggestions.variants.length){ui.status.textContent='No valid draft suggestions. Try a different target or video.';return;}
+    autoEditResult={captured,revision,suggestions,files,apply:modules.apply.applyAutoEditSuggestion};
+    renderAutoEdit(autoEditResult);
+  }catch(error){
+    if(relevant()&&!controller.signal.aborted){
+      invalidateAutoEdit();ui.status.textContent=errorText(error)+' Project unchanged.';
+    }
+  }finally{
+    if(analysisAbort===controller){
+      const cancelled=relevant()&&controller.signal.aborted;
+      analysisAbort=null;
+      if(cancelled)ui.status.textContent='Analysis cancelled. Project unchanged.';
+      sync();
+    }
+  }
+}
+function applyAutoEdit(expected,index){
+  const ui=autoEditUI();if(!ui||busy()||loading||document.hidden||!autoEditResult||autoEditResult!==expected)return;
+  if(expected.revision!==autoEditRevision||expected.captured!==project()||!matchingAutoEditFiles(expected.files)){
+    invalidateAutoEdit('Draft suggestions are stale. Analyze again.');syncAutoEdit();return;
+  }
+  try{
+    const next=expected.apply(project(),expected.captured,expected.suggestions,index,uuid);
+    // A single normal history commit preserves original File references and
+    // makes the entire suggested timeline reversible in one Undo step.
+    commit(next,next.clips[0].id,true);
+    ui.status.textContent='Draft applied. Use Undo to restore the previous project, or continue editing.';
+    $('undo')?.focus?.();
+  }catch(error){ui.status.textContent=errorText(error);syncAutoEdit();}
+}
+function initAutoEdit(){
+  const ui=autoEditUI();if(!ui)return;
+  ui.panel.hidden=false;
+  const changed=()=>{interruptAutoEdit('Draft options changed. Analyze again.');};
+  ui.mode.addEventListener('change',changed);ui.target.addEventListener('input',changed);
+  ui.analyze.addEventListener('click',()=>void analyzeAutoEdit());
+  ui.cancel.addEventListener('click',()=>{
+    if(!analysisAbort)return;
+    ui.status.textContent='Cancelling analysis…';analysisAbort.abort();syncAutoEdit();
+  });
+  ui.discard.addEventListener('click',()=>{
+    if(busy())return;invalidateAutoEdit('Draft suggestions discarded. Project unchanged.');syncAutoEdit();ui.analyze.focus?.();
+  });
+}
 function sync(){
   const p=project(),c=current(),block=busy()||loading;
   $('clips').replaceChildren(...p.clips.map(clip=>{
@@ -193,7 +338,7 @@ function sync(){
     b.append(name,range);b.onclick=()=>choose(clip.id);li.append(b);return li;
   }));
   $('duration').textContent=stamp(totalDuration(p))+' total';
-  syncProjectTransport();
+  syncProjectTransport();syncAutoEdit();
   const aspect=$('projectAspect');if(aspect){aspect.value=p.aspect??'source';aspect.disabled=block||!p.clips.length;}
   $('undo').disabled=busy()||cursor===0;$('redo').disabled=busy()||cursor===history.length-1;
   const i=p.clips.findIndex(x=>x.id===selected);
@@ -238,6 +383,7 @@ async function choose(id,{time=null,run=null}={}){
 }
 function commit(next,id=selected,reload=false){
   if(next===project())return;
+  invalidateAutoEdit('Project changed. Analyze for new suggestions.');
   if(sequenceRun)previewStop();
   discardResult();sequenceCompleted=false;({history,cursor}=appendHistory(history,cursor,next));pruneSources();
   const previous=selected;selected=next.clips.some(x=>x.id===id)?id:(next.clips[0]?.id??null);
@@ -364,24 +510,24 @@ for(const [id,delta] of [['earlier',-1],['later',1]])$(id).onclick=()=>{if(!busy
 $('remove').onclick=()=>{if(current()&&!busy())commit(removeClip(project(),selected),null,true);};
 function browseHistory(delta){
   if(busy()||cursor+delta<0||cursor+delta>=history.length)return;
-  cursor+=delta;void choose(project().clips.some(c=>c.id===selected)?selected:project().clips[0]?.id??null);
+  invalidateAutoEdit('Project history changed. Analyze again.');cursor+=delta;void choose(project().clips.some(c=>c.id===selected)?selected:project().clips[0]?.id??null);
 }
 $('undo').onclick=()=>browseHistory(-1);$('redo').onclick=()=>browseHistory(1);
 $('clearHistory')?.addEventListener('click',()=>{
   if(busy()||loading||history.length<=1)return;
   if(!confirm('Clear undo and redo history? The current project and original files will remain unchanged.'))return;
-  history=[project()];cursor=0;pruneSources();sync();
+  invalidateAutoEdit('Edit history cleared. Analyze again.');history=[project()];cursor=0;pruneSources();sync();
   status('Undo and redo history cleared. Current project preserved.');
 });
 function clear(){
-  generation++;previewAbort?.abort();importAbort?.abort();exportAbort?.abort();previewAbort=importAbort=exportAbort=null;
+  interruptAutoEdit('Project discarded.');generation++;previewAbort?.abort();importAbort?.abort();exportAbort?.abort();previewAbort=importAbort=exportAbort=null;
   previewStop();unload(player);for(const s of sources.values())URL.revokeObjectURL(s.url);sources.clear();
   history=[newProject()];cursor=0;selected=null;loading=false;previewReady=false;previewFrameOwner=previewFrameSize=null;discardResult();canvas.width=640;canvas.height=360;
   $('export-panel').hidden=true;$('files').value='';$('time').textContent='0:00 / 0:00';sync();status('Project discarded. Original files are untouched.');
 }
 $('clear').onclick=()=>{if(!sources.size||confirm('Discard the temporary project? Original files will not be changed.'))clear();};
 window.addEventListener('pagehide',clear);
-document.addEventListener('visibilitychange',()=>{if(document.hidden){previewStop();exportAbort?.abort();}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){previewStop();exportAbort?.abort();if(analysisAbort||autoEditResult)interruptAutoEdit('Auto Edit cleared when page was hidden. Analyze again.');}syncAutoEdit();});
 
 // Real-time recording is not an offline renderer: fail closed on material
 // gaps or decoder interruptions instead of exporting a stretched/frozen frame.
@@ -640,4 +786,5 @@ function initInspector(){
   select(0);picker.hidden=false;
 }
 initInspector();
+initAutoEdit();
 sync();
