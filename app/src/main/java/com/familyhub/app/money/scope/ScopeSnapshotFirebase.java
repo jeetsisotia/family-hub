@@ -28,6 +28,11 @@ public final class ScopeSnapshotFirebase {
         throw new IllegalArgumentException("Unsupported snapshot value");
     }
 
+    /** Share the same typed Android canonicalizer for moved-live repository edits. */
+    public static ScopeMovePlan.CanonicalSpecial canonicalAdapter() {
+        return ScopeSnapshotFirebase::special;
+    }
+
     /**
      * Capture this immediately before starting the async read. Both tokens and selected
      * family come from the repository, never from the request/form. Rotate the session

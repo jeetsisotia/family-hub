@@ -14,7 +14,8 @@ import java.util.Set;
  * destination, private event, profile and permissions, revalidate the live auth/selection,
  * durably prepare the journal before writes, and atomically set all three full documents.
  * Never accept these arguments from a form, AI, import or cache. Rules remain authoritative.
- * Reverse supports an unchanged reciprocal pair; moved-live edits/linked and item moves are held.
+ * Reverse supports an eligible moved-live record advanced by ordinary same-path edits;
+ * linked and item moves are held.
  */
 public final class ScopeMovePlan {
     private static final Set<String> BASE = keys("scopeSchema", "scopeKind", "scopeFamilyId",
@@ -66,7 +67,7 @@ public final class ScopeMovePlan {
     private static boolean unlinkedLabel(Object value) { return empty(value) || "None".equals(value); }
 
     /** Unknown fields are not presumed harmless. Only the reviewed plain expense subset is movable. */
-    private static Map<String, Object> business(Map<String, Object> data, String verifiedFamily, String verifiedUid, CanonicalSpecial special) {
+    static Map<String, Object> business(Map<String, Object> data, String verifiedFamily, String verifiedUid, CanonicalSpecial special) {
         Map<String, Object> result = new LinkedHashMap<>();
         for (Map.Entry<String, Object> entry : data.entrySet()) {
             String key = entry.getKey();
@@ -247,8 +248,9 @@ public final class ScopeMovePlan {
     /**
      * Reverse a previously committed ordinary move. Both old documents and the
      * last event must be read in the same online transaction. No prior event
-     * or direction is accepted from a form. This slice holds edited/deleted
-     * moved-live records: old revisions and typed payload must still match.
+     * or direction is accepted from a form. A live record may have advanced
+     * beyond the previous event's revision by allowed same-path changes only.
+     * The paired tombstone and historical event retain their original revision.
      */
     public static ScopeMovePlan reverseMove(ScopeSnapshot.Read opened, ScopeSnapshot.Read fresh,
                     ScopeSnapshot.Read pairedTombstone, String previousEventPath, Map<String, Object> previousEvent,
@@ -260,20 +262,27 @@ public final class ScopeMovePlan {
         String family = exactPaths(fresh, pairedTombstone), owner = fresh.readUid();
         Map<String, Object> old = fresh.storageSnapshot(), paired = pairedTombstone.storageSnapshot();
         Long before = fresh.revision();
-        require(before != null && before.equals(pairedTombstone.revision()), "The moved pair revision changed.");
+        Long historical = pairedTombstone.revision();
+        require(before != null && historical != null && before >= historical, "The moved pair revision changed.");
         String lineageId = old.get("scopeLineageId") instanceof String ? (String)old.get("scopeLineageId") : null;
         require(lineage(lineageId), "Invalid move lineage.");
         String previousId = old.get("scopeMoveId") instanceof String ? (String)old.get("scopeMoveId") : null;
         Map<String, Object> payload = business(old, family, owner, special),
                 pairedPayload = business(paired, family, owner, special);
         byte[] payloadFingerprint = fingerprint(fresh.path(), current, payload, special);
-        require(sameBytes(payloadFingerprint, fingerprint(pairedTombstone.path(), current, pairedPayload, special)),
-                "The moved pair payload changed.");
-        Object previousTime = previousLeg(owner, previousId, lineageId, pairedTombstone, fresh, before,
+        if (before.equals(historical)) {
+            require(sameBytes(payloadFingerprint, fingerprint(pairedTombstone.path(), current, pairedPayload, special)),
+                    "The moved pair payload changed without a revision.");
+        } else {
+            require(sameBytes(fingerprint(fresh.path(), current, ScopeMovedLiveLifecycle.immutablePayload(payload), special),
+                    fingerprint(pairedTombstone.path(), current, ScopeMovedLiveLifecycle.immutablePayload(pairedPayload), special)),
+                    "The moved pair immutable payload changed.");
+        }
+        Object previousTime = previousLeg(owner, previousId, lineageId, pairedTombstone, fresh, historical,
                 previousEventPath, previousEvent, previousEventFresh, special);
         // Exact old shape, no stale move direction or ordinary delete metadata.
         Map<String, Object> expectedLive = formerLive(payload, fresh, pairedTombstone, owner, lineageId, before, previousId, previousTime);
-        Map<String, Object> expectedTombstone = scoped(pairedPayload, pairedTombstone, owner, lineageId, before);
+        Map<String, Object> expectedTombstone = scoped(pairedPayload, pairedTombstone, owner, lineageId, historical);
         expectedTombstone.put("isDeleted", true);
         expectedTombstone.put("scopeMoveId", previousId);
         expectedTombstone.put("scopeMovedToKind", fresh.kind());
@@ -385,7 +394,7 @@ public final class ScopeMovePlan {
 
     private static boolean sameBytes(byte[] x, byte[] y) { return MessageDigest.isEqual(x, y); }
 
-    private static byte[] timestamp(Object value, CanonicalSpecial special) {
+    static byte[] timestamp(Object value, CanonicalSpecial special) {
         require(value != null && special != null, "Move timestamp is unresolved.");
         Object canonical = special.canonical(value);
         require(canonical instanceof ScopeIdentity.Time, "Invalid move timestamp.");
@@ -440,8 +449,11 @@ public final class ScopeMovePlan {
         Committed moved = committedTriplet(op, source, destination, eventDocumentPath, eventDocument,
                 eventServerFresh, current, special);
         long before = op.getSourceRevision();
+        Object historical = previousEvent == null ? null : previousEvent.get("afterRevision");
+        require(historical instanceof Long && (Long)historical >= 0 && (Long)historical <= before,
+                "Previous event revision cannot follow the pending live revision.");
         Object time = previousLeg(op.getUid(), op.getPriorMoveId(), moved.lineageId,
-                destination, source, before, previousEventPath, previousEvent, previousEventFresh, special);
+                destination, source, (Long)historical, previousEventPath, previousEvent, previousEventFresh, special);
         Map<String, Object> prior = formerLive(moved.payload, source, destination, op.getUid(), moved.lineageId,
                 before, op.getPriorMoveId(), time);
         require(sameBytes(op.getSourceFingerprint(), fingerprint(source.path(), current, prior, special)),

@@ -119,7 +119,8 @@ fun DataToolsScreen(env: AppEnv) {
         }
     }
     val deleted = remember(raw) {
-        raw.flatMap { (c, l) -> l.filter { it["isDeleted"] == true && it["skipped"] != true && it["movedToPrivate"] != true }.map { c to it } }
+        raw.flatMap { (c, l) -> l.filter { it["isDeleted"] == true && it["skipped"] != true && it["movedToPrivate"] != true &&
+            !it.containsKey("scopeMovedToKind") && !it.containsKey("scopeMovedToFamilyId") }.map { c to it } }
             .sortedByDescending { (_, r) -> (r["deletedAt"] as? Number)?.toLong() ?: 0L }
     }
 
@@ -538,7 +539,13 @@ fun DataToolsScreen(env: AppEnv) {
                                 style = MaterialTheme.typography.labelSmall
                             )
                         }
-                        if (!r.containsKey("scopeMoveId") && !r.containsKey("scopeMovedToKind") && !(c == "items" && protectedDeletion(r))) TextButton(onClick = {
+                        val ordinaryMovedDeletion = c == "expenses" && r.containsKey("scopeMoveId") &&
+                            r.containsKey("scopeMovedFromKind") && !r.containsKey("scopeMovedToKind") &&
+                            !r.containsKey("scopeMovedToFamilyId") && (r["deletedAt"] as? Long)?.let { it > 0L } == true &&
+                            (r["deletedByUid"] as? String)?.isNotBlank() == true
+                        if ((!r.containsKey("scopeMoveId") || ordinaryMovedDeletion) &&
+                            !r.containsKey("scopeMovedToKind") && !r.containsKey("scopeMovedToFamilyId") &&
+                            !(c == "items" && protectedDeletion(r))) TextButton(onClick = {
                             scope.launch {
                                 try { env.repo.restoreScoped(env.familyId, env.uid, c, r); reload++; Toast.makeText(context, "Restored", Toast.LENGTH_SHORT).show() }
                                 catch (e: Exception) { message = "Could not restore: ${e.message}" }

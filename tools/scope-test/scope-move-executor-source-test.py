@@ -13,6 +13,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 APP = ROOT / "app/src/main/java/com/familyhub/app"
 EXECUTOR = (APP / "money/scope/ScopeMoveExecutor.kt").read_text()
 REPOSITORY = (APP / "data/remote/RecordRepository.kt").read_text()
+DATA_TOOLS = (APP / "ui/settings/DataToolsScreen.kt").read_text()
 
 
 def part(source, start, end):
@@ -99,6 +100,27 @@ class ScopeMoveExecutorSourceTest(unittest.TestCase):
         for name in ["moveMoneyExpense(", "reconcileMoneyExpenseMove("]:
             call_sites = sum(path.read_text().count(name) for path in APP.rglob("*.kt"))
             self.assertEqual(call_sites, 1)
+
+    def test_moved_live_same_path_lifecycle(self):
+        verify = part(REPOSITORY, "fun verify(opened:", "fun assertOpened(")
+        for guard in ["allowMovedLive: Boolean = false", "captured.requireSameFreshRead(fresh, current())",
+                      'stored.containsKey("scopeMovedFromKind")', '!stored.containsKey("scopeMovedToKind")',
+                      '!stored.containsKey("scopeMovedToFamilyId")', 'data["status"] == "ACTIVE"',
+                      'perms["finance"]', '!member.metadata.hasPendingWrites()', '!member.metadata.isFromCache']:
+            self.assertIn(guard, verify)
+        save = part(REPOSITORY, "private suspend fun saveMoney(", "private fun listen(")
+        self.assert_order(save, "session.checkProfile(tx)", "session.verify(existing, snapshot, allowMovedLive",
+                          "LoanPayments.editPatch(", 'fresh.storageSnapshot().containsKey("scopeMoveId")',
+                          "session.checkMovedLivePermission(tx)", "ScopeMovedLiveLifecycle.edit(",
+                          "session.current()", "tx.set(ref, next)")
+        mutation = part(REPOSITORY, "private suspend fun mutateMoney(", "suspend fun setFieldsMany(")
+        self.assert_order(mutation, "session.checkProfile(tx)", "session.verify(opened, tx.get(ref), allowMovedLive",
+                          "session.checkMovedLivePermission(tx)", "refs.forEachIndexed", "ScopeMovedLiveLifecycle.deletion(",
+                          "ScopeMovedLiveLifecycle.edit(", "session.current()", "tx.set(ref, next)")
+        self.assertIn("!link && !purge", mutation)
+        self.assertIn('!it.containsKey("scopeMovedToKind") && !it.containsKey("scopeMovedToFamilyId")', DATA_TOOLS)
+        self.assertIn("ordinaryMovedDeletion", DATA_TOOLS)
+        self.assertIn("env.isAdmin && !protectedDeletion(r)", DATA_TOOLS)
 
 
 if __name__ == "__main__":

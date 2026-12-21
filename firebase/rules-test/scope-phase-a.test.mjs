@@ -533,7 +533,7 @@ test('malformed lender markers cannot be introduced through either schema genera
 
 // Isolated reciprocal move rules slice. The actual emulator (not a mock) is required
 // for the positive transition, access-call limits and scalar type preservation.
-// Ordinary moved-live edits and lifecycle deliberately remain held.
+// The bounded moved-live edit/lifecycle path now preserves the prior event.
 function firstMove(uid, familyId, id, from, old, moveId = 'c'.repeat(64)) {
   const to = from === 'personal' ? 'family' : 'personal';
   const sourcePath = from === 'personal' ? personal(uid, id) : family(familyId, id);
@@ -612,10 +612,9 @@ test('first reciprocal moves in both directions upgrade legacy or advance schema
         await assertFails(updateDoc(ref(uid,m.eventPath), { actorUid: member }));
         await assertFails(deleteDoc(ref(uid,m.eventPath)));
         await assertFails(deleteDoc(ref(uid,m.sourcePath)));
-        // First-move checkpoint intentionally does not allow moved-live edits
-        // or lifecycle until that state machine has been independently reviewed.
-        await assertFails(updateDoc(ref(uid,m.destinationPath), { title: 'Edited', scopeRevision: event.afterRevision + 1 }));
-        await assertFails(updateDoc(ref(uid,m.destinationPath), softDelete(uid,event.afterRevision + 1)));
+        // A stale markerless writer cannot edit or delete a moved-live copy.
+        await assertFails(updateDoc(ref(uid,m.destinationPath), { title: 'Edited', scopeRevision: event.afterRevision }));
+        await assertFails(updateDoc(ref(uid,m.destinationPath), softDelete(uid,event.afterRevision)));
       }
     }
   }
@@ -717,7 +716,7 @@ test('reciprocal round trips reuse only paired tombstones and preserve every imm
     assert.deepEqual(await raw(forward.eventPath), prior);
     // Exact replay is not a second write, event overwrite or stale reversal.
     await deniedMove(reverse,reversedGone,reversedLive,secondEvent);
-    await assertFails(updateDoc(ref(uid,reverse.destinationPath), { title:'Held edit',scopeRevision: secondEvent.afterRevision + 1 }));
+    await assertFails(updateDoc(ref(uid,reverse.destinationPath), { title:'Stale edit',scopeRevision: secondEvent.afterRevision }));
     await assertFails(deleteDoc(ref(uid,reverse.sourcePath)));
     const next = reverseMove(uid,B,id,from,reversedLive,hexId(3));
     await assertSucceeds(moveBatch(next));
@@ -770,7 +769,7 @@ test('reverse requires the existing exact immutable previous event, not a suppli
   assert.deepEqual(await raw(forward.eventPath),prior);
 });
 
-test('reverse rejects mismatched paired tombstone, previous revision, and edited business copies', async () => {
+test('reverse rejects mismatched paired tombstone, previous revision, and unapproved business edits', async () => {
   const { forward, reverse, live, gone, prior } = await movedPair('reverse-mismatch','family');
   for (const patch of [
     { isDeleted:false }, { scopeRevision:gone.scopeRevision+1 }, { scopeLineageId:otherLineage },
@@ -782,7 +781,7 @@ test('reverse rejects mismatched paired tombstone, previous revision, and edited
     await deniedMove(reverse,live,await raw(reverse.destinationPath));
   }
   await seed(reverse.destinationPath,gone);
-  await seed(reverse.sourcePath,{ ...live, scopeRevision:live.scopeRevision+1 });
+  await seed(reverse.sourcePath,{ ...live, scopeRevision:live.scopeRevision+1, createdByUid:admin });
   const advanced = await raw(reverse.sourcePath);
   await deniedMove(reverseMove(actor,B,'reverse-mismatch','personal',advanced),advanced,gone);
   await seed(reverse.sourcePath,{ ...live, accountId:'bank' });
@@ -795,6 +794,154 @@ test('reverse rejects mismatched paired tombstone, previous revision, and edited
   await deniedMove({ ...reverse,event:{...reverse.event,beforeRevision:live.scopeRevision-1,afterRevision:live.scopeRevision} },live,gone);
   assert.deepEqual(await raw(forward.eventPath),prior);
   await assertSucceeds(moveBatch(reverse));
+});
+
+test('moved-live edits and ordinary delete/restore advance only live revision; reverse copies the current payload', async () => {
+  let n = 0;
+  for (const [from, modern] of [['personal',true],['family',false]]) {
+    const id = 'advanced-' + (++n);
+    const hexId = leg => (n*10+leg).toString(16).padStart(64,'0');
+    const { forward, reverse, live, gone, prior } = await movedPair(id,from,actor,modern,hexId(1),hexId(2));
+    const editingUid = from === 'personal' ? member : actor;
+    const d = ref(editingUid,forward.destinationPath);
+    if (from === 'personal') {
+      await assertFails(getDoc(ref(editingUid,forward.eventPath)));
+      await assertFails(getDoc(ref(editingUid,forward.sourcePath)));
+    }
+    const edit = { title:'Edited expense', type:'EXPENSE', amountInr:75.5, dateMillis:deletedAt+1000,
+      notes:'changed', category:'Groceries', updatedAt:deletedAt, updatedByUid:editingUid,
+      scopeRevision:live.scopeRevision+1 };
+    await assertSucceeds(updateDoc(d,edit));
+    const edited = await raw(forward.destinationPath);
+    assert.deepEqual(edited,{...live,...edit});
+    // An event constructed against the old live revision must not overwrite a current edit.
+    await deniedMove(reverse,edited,gone);
+    await assertSucceeds(updateDoc(d,softDelete(editingUid,edited.scopeRevision+1)));
+    const deleted = await raw(forward.destinationPath);
+    assert.deepEqual(deleted,{...edited,...softDelete(editingUid,edited.scopeRevision+1)});
+    const invalidReverse = reverseMove(actor,B,id,forward.event.destinationKind,deleted,hexId(2));
+    await deniedMove(invalidReverse,deleted,gone);
+    await assertSucceeds(updateDoc(d,restore(deleted.scopeRevision+1)));
+    const restored = await raw(forward.destinationPath);
+    assert.deepEqual(restored,{...edited,scopeRevision:deleted.scopeRevision+1});
+    assert.deepEqual(await raw(forward.sourcePath),gone);
+    assert.deepEqual(await raw(forward.eventPath),prior);
+    const currentReverse = reverseMove(actor,B,id,forward.event.destinationKind,restored,hexId(2));
+    await assertSucceeds(moveBatch(currentReverse));
+    const newLive = await raw(currentReverse.destinationPath);
+    assert.equal(newLive.title,edit.title);
+    assert.equal(newLive.amountInr,edit.amountInr);
+    assert.equal(newLive.notes,edit.notes);
+    assert.equal(newLive.scopeRevision,restored.scopeRevision+1);
+    assert.equal((await raw(currentReverse.eventPath)).beforeRevision,restored.scopeRevision);
+    assert.deepEqual(await raw(forward.eventPath),prior);
+  }
+});
+
+test('moved-live transition rejects stale, linked, metadata, attribution, combined lifecycle and tombstone writes', async () => {
+  const { forward, live, gone, prior } = await movedPair('strict-moved-live');
+  const d = ref(actor,forward.destinationPath);
+  const next = live.scopeRevision+1;
+  for (const patch of [
+    { title:'skip',scopeRevision:next+1 }, { title:'old',scopeRevision:live.scopeRevision },
+    { scopeMoveId:'b'.repeat(64) }, { scopeMovedAt:serverTimestamp() }, { scopeMovedFromKind:'family' },
+    { scopeMovedFromFamilyId:B }, { scopeMovedToKind:'personal' }, { scopeSchema:deleteField() },
+    { scopeKind:'personal' }, { scopeFamilyId:A }, { scopePersonalUid:admin }, { scopeLineageId:otherLineage },
+    { type:'EMI' }, { amountInr:'10' }, { dateMillis:0.25 }, { accountId:'bank' }, { cardId:'card' },
+    { loanId:'loan' }, { refundOf:'credit' }, { proofPhoto:'attachment' }, { unknown:'nested' },
+    { memberUid:member }, { familyId:A }, { createdByUid:admin }, { createdAt:deletedAt },
+    { ...softDelete(actor,next), title:'combined' }, { ...softDelete(member,next) },
+    { isDeleted:true }, { deletedAt }, { movedToPrivate:true },
+  ]) {
+    await assertFails(updateDoc(d,{scopeRevision:next,...patch}));
+    assert.deepEqual(await raw(forward.destinationPath),live);
+  }
+  await assertFails(updateDoc(d,{title:'markerless stale'}));
+  await assertFails(deleteDoc(d));
+  await assertFails(setDoc(d,{...business}));
+  await assertFails(updateDoc(ref(actor,forward.sourcePath),{title:'tombstone',scopeRevision:gone.scopeRevision+1}));
+  await assertFails(updateDoc(ref(actor,forward.sourcePath),restore(gone.scopeRevision+1)));
+  await assertFails(updateDoc(ref(actor,forward.sourcePath),softDelete(actor,gone.scopeRevision+1)));
+  await assertFails(deleteDoc(ref(actor,forward.sourcePath)));
+  await assertSucceeds(updateDoc(d,softDelete(actor,next)));
+  const deleted = await raw(forward.destinationPath);
+  for (const patch of [{title:'while deleted'}, { deletedAt:deletedAt+1 },
+    {...restore(next+1),amountInr:5}, {isDeleted:false}, { ...softDelete(actor,next+1) }]) {
+    await assertFails(updateDoc(d,{scopeRevision:next+1,...patch}));
+    assert.deepEqual(await raw(forward.destinationPath),deleted);
+  }
+  await assertSucceeds(updateDoc(d,restore(next+1)));
+  assert.deepEqual(await raw(forward.destinationPath),{...live,scopeRevision:next+1});
+  assert.deepEqual(await raw(forward.sourcePath),gone);
+  assert.deepEqual(await raw(forward.eventPath),prior);
+});
+
+test('moved-live family edit requires active Finance Edit before and after; personal remains usable without former-family access', async () => {
+  const { forward, live, gone, prior } = await movedPair('moved-live-family-auth');
+  const d = ref(actor,forward.destinationPath);
+  const next = live.scopeRevision+1;
+  const profile = `users/${actor}`, actorMember = `families/${B}/members/${actor}`;
+  const oldProfile = await raw(profile), oldMember = await raw(actorMember);
+  for (const uid of [restricted,'stranger']) {
+    await assertFails(updateDoc(ref(uid,forward.destinationPath),{title:'unauthorized',scopeRevision:next}));
+    await assertFails(updateDoc(ref(uid,forward.destinationPath),softDelete(uid,next)));
+  }
+  for (const patch of [{status:'PENDING_APPROVAL'},{perms:{finance:'view'}},{perms:{finance:'none'}}]) {
+    await seed(actorMember,{...oldMember,...patch});
+    await assertFails(updateDoc(d,{title:'owner shortcut forbidden',scopeRevision:next}));
+    assert.deepEqual(await raw(forward.destinationPath),live);
+  }
+  await seed(actorMember,oldMember);
+  await seed(profile,{...oldProfile,activeFamilyId:A});
+  await assertFails(updateDoc(d,{title:'inactive family',scopeRevision:next}));
+  await seed(profile,oldProfile);
+  for (const [path,patch] of [[profile,{activeFamilyId:A}],[actorMember,{perms:{finance:'none'}}]]) {
+    const db = dbAs(actor), batch = writeBatch(db);
+    batch.update(doc(db,forward.destinationPath),{title:'permission changed',scopeRevision:next});
+    batch.update(doc(db,path),patch);
+    await assertFails(batch.commit());
+  }
+  assert.deepEqual(await raw(forward.destinationPath),live);
+  assert.deepEqual(await raw(forward.sourcePath),gone);
+  assert.deepEqual(await raw(forward.eventPath),prior);
+  const own = await movedPair('moved-live-personal-auth','family',actor,true,'a'.repeat(64),'b'.repeat(64));
+  // Personal lifecycle must not read the previous family record/event: removing
+  // access and selecting a different family cannot block the current live copy.
+  await seed(profile,{...oldProfile,activeFamilyId:A});
+  await env.withSecurityRulesDisabled(c => deleteDoc(doc(c.firestore(),actorMember)));
+  const p = ref(actor,own.forward.destinationPath);
+  const r = own.live.scopeRevision;
+  await assertSucceeds(updateDoc(p,{title:'private edit',scopeRevision:r+1}));
+  await assertSucceeds(updateDoc(p,softDelete(actor,r+2)));
+  await assertSucceeds(updateDoc(p,restore(r+3)));
+  await assertFails(updateDoc(ref(admin,own.forward.destinationPath),{title:'foreign',scopeRevision:r+4}));
+  assert.deepEqual(await raw(own.forward.destinationPath),{...own.live,title:'private edit',scopeRevision:r+3});
+  assert.deepEqual(await raw(own.forward.sourcePath),own.gone);
+  assert.deepEqual(await raw(own.forward.eventPath),own.prior);
+});
+
+test('advanced reverse still proves prior tombstone revision and immutable business fields', async () => {
+  const { forward, live, gone, prior } = await movedPair('advanced-mismatch','family');
+  await assertSucceeds(updateDoc(ref(actor,forward.destinationPath),{title:'new title',amountInr:3.5,scopeRevision:live.scopeRevision+1}));
+  const advanced = await raw(forward.destinationPath);
+  const move = reverseMove(actor,B,'advanced-mismatch','personal',advanced);
+  for (const patch of [{scopeRevision:gone.scopeRevision-1},{scopeRevision:advanced.scopeRevision},
+    {scopeLineageId:otherLineage},{scopeMoveId:'b'.repeat(64)},{scopeMovedAt:new Date(0)},
+    {memberName:'different attribution'},{createdByUid:admin},{familyId:A},{accountId:'old link'},
+    {deletedAt},{amountInr:'bad amount'},{unknown:'not allowed'}]) {
+    await seed(forward.sourcePath,{...gone,...patch});
+    await deniedMove(move,advanced,await raw(forward.sourcePath));
+  }
+  await seed(forward.sourcePath,gone);
+  await seed(forward.eventPath,{...prior,afterRevision:gone.scopeRevision-1,beforeRevision:gone.scopeRevision-2});
+  await deniedMove(move,advanced,gone);
+  await seed(forward.eventPath,prior);
+  await deniedMove({...move,destination:{...move.destination,amountInr:gone.amountInr}},advanced,gone);
+  await deniedMove({...move,tombstone:{...move.tombstone,title:gone.title}},advanced,gone);
+  await deniedMove(move,advanced,gone,undefined,[true,true,false]);
+  await assertSucceeds(moveBatch(move));
+  assert.equal((await raw(move.destinationPath)).amountInr,3.5);
+  assert.deepEqual(await raw(forward.eventPath),prior);
 });
 
 test('reverse rechecks exact current membership, owner/admin, Finance Edit and family before and after', async () => {
@@ -857,7 +1004,21 @@ test('reverse rejects numeric type drift in the paired tombstone or newly writte
   await putDouble(forward.sourcePath,'amountInr',100);
   await putDouble(forward.destinationPath,'amountInr',100);
   const live = await raw(forward.destinationPath);
-  await deniedMove(reverseMove(actor,B,id,'family',live),live,await raw(forward.sourcePath));
+  const liveRef = ref(actor,forward.destinationPath);
+  // A lifecycle update cannot silently normalize a stored double to int,
+  // even when Firestore's map diff considers the numeric values equal.
+  await assertFails(updateDoc(liveRef,{...softDelete(actor,live.scopeRevision+1),amountInr:100}));
+  assert.deepEqual(await raw(forward.destinationPath),live);
+  await assertSucceeds(updateDoc(liveRef,softDelete(actor,live.scopeRevision+1)));
+  const deleted = await raw(forward.destinationPath);
+  await assertFails(updateDoc(liveRef,{...restore(deleted.scopeRevision+1),amountInr:100}));
+  assert.deepEqual(await raw(forward.destinationPath),deleted);
+  await assertSucceeds(updateDoc(liveRef,restore(deleted.scopeRevision+1)));
+  const restored = await raw(forward.destinationPath);
+  const stored = await fetch(endpoint(forward.destinationPath),{headers:auth});
+  assert.equal(stored.ok,true);
+  assert.deepEqual((await stored.json()).fields.amountInr,{doubleValue:100});
+  await deniedMove(reverseMove(actor,B,id,'family',restored),restored,await raw(forward.sourcePath));
   assert.deepEqual(await raw(forward.eventPath),prior);
 });
 

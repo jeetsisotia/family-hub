@@ -6,6 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /** Pure planner contract assertions; not Firebase/rules, Android or authorization tests. */
 public final class ScopeMovePlanTest {
@@ -387,8 +388,60 @@ public final class ScopeMovePlanTest {
         reverseProof(third, thirdWrites, reverse, after.event()); checks++;
     }
 
+    private static void movedLiveLifecycle(String src, String dst) {
+        ScopeMovePlan first = move(src, dst, schema(src, "u", 4L), null);
+        ScopeMovePlan.WriteSet pair = first.writes(first.eventPath(), false, true, STAMP);
+        ScopeSnapshot.Read live = read(dst, pair.destination(), true);
+        Map<String, Object> edit = ScopeMovedLiveLifecycle.edit(live,
+                Map.of("title", "Edited ordinary expense", "amountInr", 23.75d, "updatedAt", 200L), Set.of("notes"), CURRENT, SPECIAL);
+        check(edit.get("scopeRevision").equals(6L) && edit.get("title").equals("Edited ordinary expense") && edit.get("amountInr").equals(23.75d) && !edit.containsKey("notes"), "moved-live edit increments once, changes intended fields");
+        for (String key : List.of("scopeMoveId", "scopeMovedAt", "scopeLineageId", "scopePersonalUid", "scopeMovedFromKind", "scopeMovedFromFamilyId", "scopeKind", "scopeFamilyId"))
+            check(edit.get(key).equals(pair.destination().get(key)), "edit preserves " + key);
+        check(ScopeMovedLiveLifecycle.edit(live, Collections.emptyMap(), Collections.emptySet(), CURRENT, SPECIAL).equals(pair.destination()), "no-op does not advance revision");
+        for (String key : List.of("scopeMoveId", "scopeRevision", "scopeMovedFromFamilyId", "isDeleted", "deletedAt", "memberUid", "accountId", "refundOf", "proofPhoto", "familyId", "createdAt"))
+            rejects(() -> ScopeMovedLiveLifecycle.edit(live, Map.of(key, "changed"), Collections.emptySet(), CURRENT, SPECIAL), "held edit field " + key);
+        rejects(() -> ScopeMovedLiveLifecycle.edit(live, Map.of("amountInr", "23"), Collections.emptySet(), CURRENT, SPECIAL), "amount type checked");
+        rejects(() -> ScopeMovedLiveLifecycle.edit(live, Map.of("type", "EMI"), Collections.emptySet(), CURRENT, SPECIAL), "specialized type held");
+        rejects(() -> ScopeMovedLiveLifecycle.edit(live, Map.of(), Set.of("amountInr"), CURRENT, SPECIAL), "required amount cannot be removed");
+        rejects(() -> ScopeMovedLiveLifecycle.edit(live, Map.of("title", "t"), Set.of("title"), CURRENT, SPECIAL), "ambiguous removal/addition");
+        Map<String, Object> deleted = ScopeMovedLiveLifecycle.deletion(read(dst, edit, true), true, 700L, CURRENT, SPECIAL);
+        check(deleted.get("scopeRevision").equals(7L) && deleted.get("isDeleted").equals(true) && deleted.get("deletedAt").equals(700L) && deleted.get("deletedByUid").equals("u"), "ordinary delete markers separate from move tombstone");
+        check(deleted.get("scopeMovedFromKind").equals(edit.get("scopeMovedFromKind")) && !deleted.containsKey("scopeMovedToKind"), "deleted moved-live still moved-from");
+        rejects(() -> ScopeMovedLiveLifecycle.edit(read(dst, deleted, true), Map.of("title", "illegal"), Set.of(), CURRENT, SPECIAL), "deleted record cannot edit");
+        rejects(() -> ScopeMovedLiveLifecycle.deletion(read(src, pair.source(), true), false, 701L, CURRENT, SPECIAL), "original move tombstone not restorable");
+        rejects(() -> ScopeMovedLiveLifecycle.deletion(read(dst, removed(deleted, "deletedAt"), true), false, 701L, CURRENT, SPECIAL), "unverified deletion marker");
+        rejects(() -> ScopeMovedLiveLifecycle.deletion(read(dst, deleted, false), false, 701L, CURRENT, SPECIAL), "cached deletion not authoritative");
+        rejects(() -> ScopeMovedLiveLifecycle.deletion(read(dst, deleted, true), false, 701L, selection("u", USER, SESSION, new Object(), "A"), SPECIAL), "stale selection denied");
+        Map<String, Object> restored = ScopeMovedLiveLifecycle.deletion(read(dst, deleted, true), false, 701L, CURRENT, SPECIAL);
+        check(restored.get("scopeRevision").equals(8L) && restored.get("isDeleted").equals(false) && !restored.containsKey("deletedAt") && !restored.containsKey("deletedByUid"), "restored to same live lineage");
+        check(restored.get("amountInr").equals(edit.get("amountInr")) && restored.get("scopeMoveId").equals(edit.get("scopeMoveId")), "restore keeps edits and move ID");
+        ScopeMovePlan reversed = ScopeMovePlan.reverseMove(read(dst, restored, false), read(dst, restored, true),
+                read(src, pair.source(), true), first.eventPath(), pair.event(), true, CURRENT, SPECIAL);
+        ScopeMovePlan.WriteSet result = reversed.writes(reversed.eventPath(), false, true, REVERSE_STAMP);
+        check(reversed.operation().getSourceRevision().equals(8L) && result.destination().get("scopeRevision").equals(9L) && pair.source().get("scopeRevision").equals(5L), "reverse advances current live revision, historical tombstone kept until atomic move");
+        check(result.destination().get("amountInr").equals(23.75d) && result.source().get("title").equals("Edited ordinary expense") && !result.destination().containsKey("notes"), "reverse copies edited live payload, not stale tombstone");
+        reverseProof(reversed, result, first, pair.event()); checks++;
+        rejects(() -> ScopeMovePlan.reverseMove(read(dst, restored, false), read(dst, restored, true), read(src, changed(pair.source(), "scopeRevision", 6L), true), first.eventPath(), pair.event(), true, CURRENT, SPECIAL), "old tombstone revision must equal event, not live");
+        Map<String, Object> forged = changed(restored, "memberName", "wrong attribution");
+        rejects(() -> ScopeMovePlan.reverseMove(read(dst, forged, false), read(dst, forged, true), read(src, pair.source(), true), first.eventPath(), pair.event(), true, CURRENT, SPECIAL), "advanced revision cannot change immutable attribution");
+        rejects(() -> ScopeMovePlan.reverseMove(read(dst, deleted, false), read(dst, deleted, true), read(src, pair.source(), true), first.eventPath(), pair.event(), true, CURRENT, SPECIAL), "deleted moved-live must be restored before reverse");
+        Map<String, Object> futureEvent = changed(changed(pair.event(), "afterRevision", 9L), "beforeRevision", 8L);
+        rejects(() -> reverseProof(reversed, result, first, futureEvent), "prior event cannot postdate pending revision");
+        if (dst.equals(PERSONAL)) {
+            ScopeSnapshot.SelectionContext switched = selection("u", USER, SESSION, new Object(), "B");
+            Map<String, Object> afterSwitch = ScopeMovedLiveLifecycle.edit(read(dst, restored, true, switched), Map.of("title", "Personal after switch"), Set.of(), switched, SPECIAL);
+            check(afterSwitch.get("scopeRevision").equals(9L), "personal can be edited after family selection changes without old family read");
+        } else {
+            ScopeSnapshot.SelectionContext editor = selection("v", new Object(), new Object(), new Object(), "A");
+            Map<String, Object> shared = ScopeMovedLiveLifecycle.edit(read(dst, restored, true, editor), Map.of("title", "Shared editor"), Set.of(), editor, SPECIAL);
+            check(shared.get("scopePersonalUid").equals("u") && shared.get("memberUid").equals("u"), "shared authorized editor retains lineage owner, no private lookup");
+        }
+    }
+
     public static void main(String[] args) {
         completion();
+        movedLiveLifecycle(PERSONAL, FAMILY);
+        movedLiveLifecycle(FAMILY, PERSONAL);
         reverseRoundTrip(PERSONAL, FAMILY, schema(PERSONAL, "u", 4L), null);
         reverseRoundTrip(FAMILY, PERSONAL, schema(FAMILY, "u", 0L), null);
         reverseRoundTrip(PERSONAL, FAMILY, business(), LINEAGE);

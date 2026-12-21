@@ -68,7 +68,7 @@ jobs:
           mkdir -p "$D"
           javac --release 17 -d "$D" \
             "$S/ScopeIdentity.java" "$S/ScopePendingOperation.java" \
-            "$S/ScopeMoveJournalCore.java" "$S/ScopeSnapshot.java" "$S/ScopeMovePlan.java" \
+            "$S/ScopeMoveJournalCore.java" "$S/ScopeSnapshot.java" "$S/ScopeMovePlan.java" "$S/ScopeMovedLiveLifecycle.java" \
             "$T/ScopeIdentityTest.java" "$T/ScopeMoveJournalTest.java" "$T/ScopeSnapshotTest.java" "$T/ScopeMovePlanTest.java"
           for test in ScopeIdentityTest ScopeMoveJournalTest ScopeSnapshotTest ScopeMovePlanTest; do
             java -cp "$D" "com.familyhub.app.money.scope.$test"

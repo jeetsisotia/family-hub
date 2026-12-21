@@ -126,7 +126,7 @@ service cloud.firestore {
 
     // Phase-A provenance. Ordinary writes never authorize move transitions;
     // reciprocal move gates below are the only exception. Permanent deletion
-    // and moved-live edits remain held.
+    // remains held; moved-live edits have a separate narrow transition.
     function scopeBaseKeys() { return ['scopeSchema','scopeKind','scopeFamilyId','scopeRevision','scopeLineageId','scopePersonalUid']; }
     function scopeMoveKeys() { return ['scopeMoveId','scopeMovedFromKind','scopeMovedFromFamilyId',
       'scopeMovedToKind','scopeMovedToFamilyId','scopeMovedAt']; }
@@ -313,7 +313,7 @@ service cloud.firestore {
     // expense documents and current/post-batch authorization. Expense rules
     // require that same event to be absent before and present after the write.
     // Reverse can reuse only the exact paired tombstone and prior immutable
-    // event; ordinary edits of moved live records remain held.
+    // event; separately validated same-path edits may advance the live revision.
     function scopeMoveIdOk(id) {
       return id is string && id.matches('^[0-9a-f]{64}$');
     }
@@ -435,8 +435,32 @@ service cloud.firestore {
         (old.get('createdAt', null) is int) == (next.get('createdAt', null) is int) &&
         (old.get('updatedAt', null) is int) == (next.get('updatedAt', null) is int);
     }
+    function scopeMovedLiveEditKeys() {
+      return ['title','type','amountInr','dateMillis','category','subcategory','categoryConfirmed',
+        'merchant','paymentMethod','notes','isPaid','status','updatedAt','updatedByUid','updatedByName'];
+    }
+    // On an advanced live copy only the bounded same-path edit keys can differ
+    // from the historical tombstone. All other business keys and numeric types
+    // stay immutable. Actual old/new scalar eligibility is checked separately.
+    function scopeMoveAdvancedPayload(old, paired) {
+      return old.diff(paired).affectedKeys().hasOnly(scopeBaseKeys().concat(scopeMoveKeys())
+        .concat(['isDeleted']).concat(scopeMovedLiveEditKeys())) &&
+        (old.get('dueDateMillis', null) is int) == (paired.get('dueDateMillis', null) is int) &&
+        (old.get('createdAt', null) is int) == (paired.get('createdAt', null) is int);
+    }
     function scopeMoveEligiblePayload(e, old) {
-      return ordinaryExpenseLifecycle(old) && scopeMoveScalarPayload(old) &&
+      // The strict keyset is a stronger prerequisite than removableExpense's
+      // many default-valued link checks: none of those link fields can exist.
+      // Explicitly check every ordinary-lifecycle constraint whose field is
+      // in this keyset, so validating two scalar copies cannot blow the
+      // expression budget by retesting dozens of structurally absent fields.
+      return old.keys().hasOnly(scopeMovePayloadKeys().concat(scopeBaseKeys()).concat(scopeMoveKeys())
+        .concat(['deletedAt','deletedByUid'])) &&
+        old.get('type','') in ['EXPENSE','INCOME'] && scopeMoveScalarPayload(old) &&
+        old.get('accountId', null) in [null,''] && old.get('cardId', null) in [null,''] &&
+        old.get('toAccountId', null) in [null,''] && old.get('account', null) in [null,'','None'] &&
+        old.get('card', null) in [null,'','None'] && old.get('toAccount', null) in [null,'','None'] &&
+        old.get('dueDateMillis', null) == null && old.get('notExpense', null) in [null,false] &&
         // Legacy business familyId is retained exactly; never used as a path.
         old.get('familyId', null) in [null,'',e.familyId] &&
         // Ordinary form attribution may name the actor's own UID; no other
@@ -471,32 +495,92 @@ service cloud.firestore {
         d.scopeMovedFromFamilyId == (e.sourceKind == 'family' ? e.familyId : '') &&
         !d.keys().hasAny(['scopeMovedToKind','scopeMovedToFamilyId']);
     }
+    // Historical event revision is not the current live revision: same-path
+    // lifecycle and editing can advance it without rewriting move metadata.
+    function scopeMoveAdvancedDestinationDoc(e, root, d) {
+      return root == scopeMoveRoot(e, e.destinationKind) && scopePath(d, root) &&
+        d.scopePersonalUid == e.scopePersonalUid && d.scopeLineageId == e.scopeLineageId &&
+        d.scopeRevision >= e.afterRevision && d.scopeMoveId == e.scopeMoveId &&
+        d.scopeMovedAt == e.scopeMovedAt && d.isDeleted == false &&
+        d.scopeMovedFromKind == e.sourceKind &&
+        d.scopeMovedFromFamilyId == (e.sourceKind == 'family' ? e.familyId : '') &&
+        !d.keys().hasAny(scopeTransientKeys().concat(['deletedAt','deletedByUid','movedToPrivate',
+          'scopeMovedToKind','scopeMovedToFamilyId']));
+    }
+    // Same-path ordinary/protected lifecycle never reads the historical event or
+    // opposite record. In particular an editor of the shared live copy has no
+    // visibility into the personal pair, and a personal live edit is independent
+    // of current access to its former family.
+    function scopeMovedLiveFamily(root, d) {
+      return root[0] == 'families' ? root[1] : d.scopeMovedFromFamilyId;
+    }
+    function scopeMovedLiveShape(root, d) {
+      return scopePath(d, root) && scopeMoveIdOk(d.get('scopeMoveId', '')) &&
+        d.scopeMovedAt is timestamp && d.isDeleted is bool &&
+        (root[0] == 'families' ?
+          (d.scopeMovedFromKind == 'personal' && d.scopeMovedFromFamilyId == '') :
+          (d.scopeMovedFromKind == 'family' && scopeMoveSegment(d.scopeMovedFromFamilyId))) &&
+        !d.keys().hasAny(['scopeMovedToKind','scopeMovedToFamilyId']) &&
+        d.keys().hasOnly(scopeMovePayloadKeys().concat(scopeBaseKeys()).concat(scopeMoveKeys())
+          .concat(['deletedAt','deletedByUid'])) &&
+        (d.isDeleted ? ordinaryDeleteMarkers(d) : !d.keys().hasAny(['deletedAt','deletedByUid']));
+    }
+    function scopeMovedLiveMember(member) {
+      return member.get('status', '') == 'ACTIVE' && member.get('perms', {}).get('finance', 'edit') == 'edit';
+    }
+    function scopeMovedLiveFamilyEdit(familyId) {
+      let member = /databases/$(database)/documents/families/$(familyId)/members/$(request.auth.uid);
+      return scopeActive(['families', familyId]) &&
+        scopeMovedLiveMember(get(member).data) && scopeMovedLiveMember(getAfter(member).data);
+    }
+    function scopeMovedLiveUpdate(root, old, next) {
+      return signedIn() && scopeMovedLiveShape(root, old) && scopeMovedLiveShape(root, next) &&
+        scopeMovedLiveTransition(root, old, next);
+    }
+    function scopeMovedLiveTransition(root, old, next) {
+      let changed = next.diff(old).affectedKeys();
+      let e = {'scopePersonalUid': old.scopePersonalUid, 'familyId': scopeMovedLiveFamily(root, old)};
+      return next.scopeRevision == old.scopeRevision + 1 &&
+        scopeMoveEligiblePayload(e, old) &&
+        (!changed.hasAny(['scopeSchema','scopeKind','scopeFamilyId','scopeLineageId','scopePersonalUid']
+          .concat(scopeMoveKeys()))) &&
+        (root[0] == 'users' ? request.auth.uid == root[1] : scopeMovedLiveFamilyEdit(root[1])) &&
+        ((old.isDeleted == false && next.isDeleted == false &&
+          changed.hasOnly(scopeMovedLiveEditKeys().concat(['scopeRevision'])) &&
+          scopeMoveEligiblePayload(e, next)) ||
+         (old.isDeleted != next.isDeleted && changed.hasOnly(['scopeRevision','isDeleted','deletedAt','deletedByUid']) &&
+          (old.amountInr is int) == (next.amountInr is int) &&
+          (old.get('dateMillis', null) is int) == (next.get('dateMillis', null) is int) &&
+          (old.get('dueDateMillis', null) is int) == (next.get('dueDateMillis', null) is int) &&
+          (old.get('createdAt', null) is int) == (next.get('createdAt', null) is int) &&
+          (old.get('updatedAt', null) is int) == (next.get('updatedAt', null) is int) &&
+          (next.isDeleted == false || next.deletedByUid == request.auth.uid)));
+    }
     function scopeMoveTriple(e, old, tombstone, destination) {
       return scopeMoveOldSource(e, old) &&
         scopeMoveSourceDoc(e, scopeMoveRoot(e, e.sourceKind), tombstone) &&
         scopeMoveDestinationDoc(e, scopeMoveRoot(e, e.destinationKind), destination) &&
         scopeMoveSameScalarPayload(old, tombstone) && scopeMoveSameScalarPayload(old, destination);
     }
-    // In this held slice moved-live edits are not yet supported, so the old
-    // pair must still have the same move revision and exactly the same scalar
-    // payload. The old live record supplies the business payload for both
-    // writes. Construct the reciprocal metadata expected from the prior move
-    // for pair validation; the actual previous event is independently required
-    // by the source UPDATE rule (scopeMovePreviousEvent).
+    // The historical tombstone retains the move revision; the live copy may
+    // advance it through same-path edits/lifecycle. At equal revision require
+    // exact typed payload equality; otherwise only permitted edit keys may
+    // differ. The source UPDATE proves the old event and historical tombstone.
     function scopeMovePriorPair(e, old, paired) {
       let prior = {
         'scopeMoveId': old.scopeMoveId, 'scopePersonalUid': e.scopePersonalUid,
-        'scopeLineageId': e.scopeLineageId, 'afterRevision': e.beforeRevision,
+        'scopeLineageId': e.scopeLineageId, 'afterRevision': paired.scopeRevision,
         'scopeMovedAt': old.scopeMovedAt, 'familyId': e.familyId,
         'sourceKind': e.destinationKind, 'destinationKind': e.sourceKind
       };
       return scopeMoveIdOk(old.scopeMoveId) && old.scopeMoveId != e.scopeMoveId &&
-        e.beforeRevision is int && old.scopeMovedAt is timestamp &&
+        e.beforeRevision is int && old.scopeRevision == e.beforeRevision && old.scopeMovedAt is timestamp &&
         old.keys().hasOnly(scopeMovePayloadKeys().concat(scopeBaseKeys()).concat(scopeMoveKeys())) &&
         scopeMoveEligiblePayload(e, old) &&
-        scopeMoveDestinationDoc(prior, scopeMoveRoot(e, e.sourceKind), old) &&
+        scopeMoveAdvancedDestinationDoc(prior, scopeMoveRoot(e, e.sourceKind), old) &&
         scopeMoveSourceDoc(prior, scopeMoveRoot(e, e.destinationKind), paired) &&
-        scopeMoveSameReviewedPayload(old, paired);
+        (old.scopeRevision == paired.scopeRevision ? scopeMoveSameReviewedPayload(old, paired) :
+          scopeMoveAdvancedPayload(old, paired));
     }
     function scopeMoveReverseTriple(e, old, paired, tombstone, destination) {
       return scopeMovePriorPair(e, old, paired) &&
@@ -515,17 +599,25 @@ service cloud.firestore {
     // The new event's create independently proves old pair and both writes;
     // its changed move ID requires this source update in the same batch. This
     // check is intentionally here rather than an eleventh event-create read.
+    function scopeMovePreviousTombstone(prior, id) {
+      let root = scopeMoveRoot(prior, prior.sourceKind);
+      let paired = get(expensePath(root, id)).data;
+      return scopeMoveSourceDoc(prior, root, paired) &&
+        paired.keys().hasOnly(scopeMovePayloadKeys().concat(scopeBaseKeys()).concat(scopeMoveKeys())) &&
+        scopeMoveEligiblePayload(prior, paired);
+    }
     function scopeMovePreviousEvent(root, id, old, next) {
       let prior = get(scopeMoveEventPath(request.auth.uid, old.scopeMoveId)).data;
       return scopeMoveEventShapeAt(prior, request.auth.uid, old.scopeMoveId, old.scopeMovedAt) &&
         prior.documentId == id && prior.destinationPath == scopeMovePathText(root, id) &&
         prior.sourceKind == next.scopeMovedToKind &&
         next.scopeMovedToFamilyId == (prior.sourceKind == 'family' ? prior.familyId : '') &&
-        scopeMoveDestinationDoc(prior, root, old);
+        scopeMoveAdvancedDestinationDoc(prior, root, old) && scopeMovePreviousTombstone(prior, id);
     }
     function scopeMoveSourceWrite(root, id, old, d) {
       return signedIn() && d.get('isDeleted', false) == true &&
-        scopeMoveIdOk(d.get('scopeMoveId', '')) && scopeMoveFreshEvent(root, id, d, true) &&
+        scopeMoveIdOk(d.get('scopeMoveId', '')) && old.get('scopeMoveId', '') != d.scopeMoveId &&
+        scopeMoveFreshEvent(root, id, d, true) &&
         (scopeNoMove(old) || (old.get('isDeleted', true) == false &&
           scopeMoveIdOk(old.get('scopeMoveId', '')) && old.scopeMoveId != d.scopeMoveId &&
           scopeMovePreviousEvent(root, id, old, d)));
@@ -545,8 +637,8 @@ service cloud.firestore {
     // selected inaccessible expense ID. At most 6 profile/member/family reads
     // plus source before/after and either destination existence/after (first)
     // or destination before/after (reverse) = 10 for this write. The source
-    // UPDATE needs new event before/after + prior event (reverse) = 3, and the
-    // destination needs new event before/after = 2. Batch bound is 15 reads.
+    // UPDATE needs new event before/after + prior event/tombstone (reverse) = 4,
+    // and the destination needs new event before/after = 2. Batch bound 16 reads.
     // This is a static call-count bound; production emulator still required.
     function scopeMoveEventCreate(uid, moveId, e) {
       return signedIn() && request.auth.uid == uid &&
@@ -761,6 +853,7 @@ service cloud.firestore {
         (section != 'items' || scopedItemUpdate(['users', userId], resource.data, request.resource.data)) &&
         (section != 'expenses' || scopeMoveSourceWrite(['users', userId], recordId, resource.data, request.resource.data) ||
           scopeMoveDestinationUpdate(['users', userId], recordId, resource.data, request.resource.data) ||
+          scopeMovedLiveUpdate(['users', userId], resource.data, request.resource.data) ||
           (((scopeUpdate(['users', userId], resource.data, request.resource.data) &&
             safeExpenseUpdate(['users', userId], recordId)) ||
             scopeExpenseLifecycle(['users', userId], resource.data, request.resource.data)) &&
@@ -853,6 +946,7 @@ service cloud.firestore {
            (!scopeLegacy(request.resource.data) || familyDestination(docId)));
         allow update: if scopeMoveSourceWrite(['families', familyId], docId, resource.data, request.resource.data) ||
           scopeMoveDestinationUpdate(['families', familyId], docId, resource.data, request.resource.data) ||
+          scopeMovedLiveUpdate(['families', familyId], resource.data, request.resource.data) ||
           (isFamilyMember(familyId) && canEdit(familyId, 'finance') &&
            ((scopeUpdate(['families', familyId], resource.data, request.resource.data) &&
              safeExpenseUpdate(['families', familyId], docId)) ||

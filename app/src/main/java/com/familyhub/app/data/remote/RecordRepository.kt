@@ -18,6 +18,7 @@ import com.familyhub.app.money.Ledger
 import com.familyhub.app.money.Duplicates
 import com.familyhub.app.money.StatementImport
 import com.familyhub.app.money.scope.ScopeMoveExecutor
+import com.familyhub.app.money.scope.ScopeMovedLiveLifecycle
 import com.familyhub.app.money.scope.ScopeMoneyRecord
 import com.familyhub.app.money.scope.ScopeRepositorySelection
 import com.familyhub.app.money.scope.ScopeSnapshot
@@ -89,15 +90,33 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
             check(profile.exists() && savedFamily == familyId) { "The active family changed. Reopen this record." }
             current()
         }
-        fun verify(opened: Rec, snapshot: DocumentSnapshot): ScopeSnapshot.Read {
+        fun verify(opened: Rec, snapshot: DocumentSnapshot, allowMovedLive: Boolean = false): ScopeSnapshot.Read {
             val captured = (opened as? ScopeMoneyRecord)?.provenance
                 ?: error("Reopen this Money record while online before saving.")
             val fresh = ScopeSnapshotFirebase.fresh(auth, account, started, live, snapshot)
             captured.requireSameFreshRead(fresh, current())
-            check(fresh.storageSnapshot()["isDeleted"] != true || !fresh.storageSnapshot().containsKey("scopeMoveId")) {
-                "Moved records cannot be edited or restored from this copy."
+            val stored = fresh.storageSnapshot()
+            if (stored.keys.any { it == "scopeMoveId" || it.startsWith("scopeMoved") }) {
+                check(allowMovedLive && stored.containsKey("scopeMoveId") && stored.containsKey("scopeMovedFromKind") &&
+                    !stored.containsKey("scopeMovedToKind") && !stored.containsKey("scopeMovedToFamilyId")) {
+                    "Review the live transaction; moved tombstones and specialized changes are protected."
+                }
             }
             return fresh
+        }
+        // Explicit Finance Edit even for an admin. No private/opposite-scope
+        // document is needed to authorize an ordinary same-path edit.
+        fun checkMovedLivePermission(tx: Transaction) {
+            current()
+            val member = tx.get(familyRef(familyId).collection("members").document(account.uid))
+            val data = checkNotNull(member.data) { "Active membership unavailable." }
+            val perms = if (data.containsKey("perms")) data["perms"] as? Map<*, *> ?: error("Finance permission unavailable.")
+                else emptyMap<String, Any?>()
+            check(member.exists() && !member.metadata.isFromCache && !member.metadata.hasPendingWrites() &&
+                data["status"] == "ACTIVE" && (if (perms.containsKey("finance")) perms["finance"] else "edit") == "edit") {
+                "Editing this transaction requires active Finance Edit access."
+            }
+            current()
         }
         fun assertOpened(ref: DocumentReference, opened: Rec) {
             val captured = (opened as? ScopeMoneyRecord)?.provenance
@@ -180,7 +199,7 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
                     tx.set(ref, HashMap<String, Any?>(writes).apply { putAll(moneySchema(uid, familyId, personal, lineage)) })
                 }
             } else {
-                val fresh = session.verify(existing, snapshot)
+                val fresh = session.verify(existing, snapshot, allowMovedLive = collection == "expenses")
                 val current = decorateMoney(fresh)
                 require(Ledger.live(current)) { "Restore this record before editing." }
                 val patch = if (collection == "expenses") LoanPayments.editPatch(existing, current, payload, personal)
@@ -190,11 +209,18 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
                 }
                 if (patch.isNotEmpty()) {
                     val (writes, removes) = com.familyhub.app.money.StoredMerge.split(patch)
-                    val fields = HashMap<String, Any?>(writes)
-                    removes.forEach { fields[it] = FieldValue.delete() }
-                    fields.putAll(revisionFields(uid, familyId, personal, fresh, lineage))
-                    session.current()
-                    tx.update(ref, fields)
+                    if (fresh.storageSnapshot().containsKey("scopeMoveId")) {
+                        if (!personal) session.checkMovedLivePermission(tx)
+                        val next = ScopeMovedLiveLifecycle.edit(fresh, writes, removes.toSet(), session.current(), ScopeSnapshotFirebase.canonicalAdapter())
+                        session.current()
+                        if (next != fresh.storageSnapshot()) tx.set(ref, next)
+                    } else {
+                        val fields = HashMap<String, Any?>(writes)
+                        removes.forEach { fields[it] = FieldValue.delete() }
+                        fields.putAll(revisionFields(uid, familyId, personal, fresh, lineage))
+                        session.current()
+                        tx.update(ref, fields)
+                    }
                 }
             }
             session.current()
@@ -1296,7 +1322,7 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
                 session.checkProfile(tx)
                 val fresh = refs.mapIndexed { index, ref ->
                     val (opened, fields) = chunk[index]
-                    val read = session.verify(opened, tx.get(ref))
+                    val read = session.verify(opened, tx.get(ref), allowMovedLive = collection == "expenses" && !link && !purge)
                     val current = decorateMoney(read)
                     if (!allowDeleted) {
                         require(Ledger.live(current)) { "Reopen the live record before editing." }
@@ -1304,6 +1330,9 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
                     }
                     if (collection == "expenses" && !link) LoanPayments.requireMutable(current, fields.keys)
                     read
+                }
+                if (fresh.any { it.kind() == "family" && it.storageSnapshot().containsKey("scopeMoveId") }) {
+                    session.checkMovedLivePermission(tx)
                 }
                 session.current()
                 refs.forEachIndexed { index, ref ->
@@ -1316,6 +1345,22 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
                         val business = chunk[index].second
                         val deletionChange = business.keys.any {
                             it.substringBefore('.') in setOf("isDeleted", "deletedAt", "deletedByUid", "movedToPrivate")
+                        }
+                        if (fresh[index].storageSnapshot().containsKey("scopeMoveId")) {
+                            require(!link && !purge && collection == "expenses") { "Review the moved transaction before changing links." }
+                            val next = if (deletionChange) {
+                                require(business.keys == setOf("isDeleted") && business["isDeleted"] is Boolean) {
+                                    "Delete or restore this transaction separately."
+                                }
+                                ScopeMovedLiveLifecycle.deletion(fresh[index], business["isDeleted"] as Boolean, now,
+                                    session.current(), ScopeSnapshotFirebase.canonicalAdapter())
+                            } else {
+                                val (writes, removes) = com.familyhub.app.money.StoredMerge.split(business)
+                                ScopeMovedLiveLifecycle.edit(fresh[index], writes, removes.toSet(), session.current(), ScopeSnapshotFirebase.canonicalAdapter())
+                            }
+                            session.current()
+                            if (next != fresh[index].storageSnapshot()) tx.set(ref, next)
+                            return@forEachIndexed
                         }
                         val patch = when {
                             deletionChange && fresh[index].revision() != null ->
