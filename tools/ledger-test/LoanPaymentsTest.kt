@@ -222,6 +222,25 @@ fun main() {
     }
     check("principal correction is not inferred from lender credit", runCatching { Ledger.refundChange(lenderPayment, mapOf("id" to "too-large", "type" to "INCOME", "amountInr" to 5001.0), false) }.isFailure)
 
+    // EDIT-1b persisted-state guard: stale forms must never overwrite a new link or resurrect a deleted expense.
+    val opened = mapOf<String, Any?>("id" to "fresh", "type" to "EXPENSE", "amountInr" to 1000.0, "dateMillis" to now, "updatedAt" to 1L)
+    check("same current expense passes the fresh guard", runCatching { LoanPayments.requireFreshExpense(opened, opened.toMap()) }.isSuccess)
+    check("family marker absence vs false is equivalent", runCatching { LoanPayments.requireFreshExpense(opened + ("_private" to false), opened) }.isSuccess)
+    check("private record has its own identity", runCatching { LoanPayments.requireFreshExpense(opened + ("_private" to true), opened) }.isFailure)
+    for (changed in listOf(
+        mapOf("id" to "other"), mapOf("isDeleted" to true), mapOf("amountInr" to 500.0), mapOf("updatedAt" to 2L),
+        mapOf("refundAmount" to 100.0), mapOf("refundOf" to "ref"), mapOf("pendingLoanCredit" to true),
+        mapOf("type" to "EMI", "loanId" to "L1", "principalPaise" to 100_000L), mapOf("importedRenewal" to true),
+        mapOf("reversed" to true), mapOf("title" to "Changed while open"), mapOf("unknownFutureField" to 1L)
+    )) {
+        check("fresh guard refuses stale ${changed.keys.joinToString()}", runCatching { LoanPayments.requireFreshExpense(opened, opened + changed) }.isFailure)
+    }
+    check("path-only input is not a fresh opened expense", runCatching { LoanPayments.requireFreshExpense(mapOf("id" to "fresh"), opened) }.isFailure)
+    check("unlinked deletion is allowed", runCatching { LoanPayments.requireUnlinkedDelete(opened) }.isSuccess)
+    for (linked in listOf(mapOf("refundAmount" to 100.0), mapOf("pendingLoanCredit" to true), mapOf("refundOf" to "p"), mapOf("refundAppliedPaise" to 100L), mapOf("importedRenewal" to true), mapOf("mergedInto" to "debit"), mapOf("loanLinkUndo" to emptyMap<String, Any?>()), mapOf("loanLinkMergedUndo" to emptyMap<String, Any?>()), mapOf("emiLinkUndo" to emptyMap<String, Any?>()), mapOf("emiLinkedAt" to now))) {
+        check("generic delete holds linked ${linked.keys.joinToString()}", runCatching { LoanPayments.requireUnlinkedDelete(opened + linked) }.isFailure)
+    }
+
     println(if (fails == 0) "ALL PASSED ($n checks)" else "FAILURES: $fails")
     if (fails > 0) System.exit(1)
 }
