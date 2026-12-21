@@ -92,8 +92,9 @@ object Ledger {
 
     private val unpostedStatuses = setOf("PENDING", "PROCESSING", "AUTHORIZED", "FAILED", "DECLINED", "VOID", "CANCELED", "CANCELLED")
 
+    /** A reversed payment (see the loan screen) is not posted anywhere: not in balances, spending, cash flow or the loan. */
     fun isPaidDue(r: Map<String, Any?>): Boolean =
-        r["isPaid"] != false && r.s("status").trim().uppercase(java.util.Locale.ROOT) !in unpostedStatuses
+        r["reversed"] != true && r["isPaid"] != false && r.s("status").trim().uppercase(java.util.Locale.ROOT) !in unpostedStatuses
 
     fun isPosted(r: Map<String, Any?>): Boolean = live(r) && isPaidDue(r)
 

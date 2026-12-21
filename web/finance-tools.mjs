@@ -14,7 +14,7 @@ const str = (row, key) => typeof row?.[key] === "string" ? row[key] : "";
 const live = (row) => row?.isDeleted !== true;
 const type = (row) => (str(row, "type") || "EXPENSE").toUpperCase();
 const unpostedStatuses = new Set(["PENDING", "PROCESSING", "AUTHORIZED", "FAILED", "DECLINED", "VOID", "CANCELED", "CANCELLED"]);
-const paid = (row) => row?.isPaid !== false && !unpostedStatuses.has(str(row, "status").trim().toUpperCase());
+const paid = (row) => row?.reversed !== true && row?.isPaid !== false && !unpostedStatuses.has(str(row, "status").trim().toUpperCase());
 export const isPosted = row => live(row) && paid(row);
 const sameScope = (a, b) => Boolean(a?._private) === Boolean(b?._private);
 export const recordKey = (row) => `${row?._private ? "private" : "family"}:${row?.id || ""}`;

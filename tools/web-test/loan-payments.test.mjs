@@ -86,3 +86,10 @@ test("refund of a declared excess is not subtracted from spending as well", () =
   assert.equal(purchaseNetAmount({ ...q, refundAmount: 15000 }), 15000);
   assert.equal(purchaseNetAmount({ type: "EXPENSE", amountInr: 100, refundAmount: 30 }), 70);
 });
+
+// REV-1: a reversed payment is not posted on the web either (same as Android).
+import { isPosted } from "../../web/finance-tools.mjs";
+test("a reversed loan payment is not posted", () => {
+  assert.equal(isPosted({ type: "EMI", amountInr: 100, reversed: true }), false);
+  assert.equal(isPosted({ type: "EMI", amountInr: 100, reversed: false }), true);
+});

@@ -167,6 +167,10 @@ fun main() {
     check("EXCESS-1: only the refund above the excess lowers spending (spend 20,000 - 5,000)", Ledger.spendAmount(xi + ("refundAmount" to 15_000.0)) == 15_000.0 && Ledger.loanExcessDuePaise(listOf(xi + ("refundAmount" to 15_000.0))) == 0L)
     check("EXCESS-1: a refund on an ordinary expense still lowers spending as before", Ledger.spendAmount(mapOf("type" to "EXPENSE", "amountInr" to 100.0, "refundAmount" to 30.0)) == 70.0)
 
+    // REV-1: a reversed payment is not posted: not spending, not in the account, and the loan reopens.
+    check("REV-1: a reversed loan payment is not posted and not spending", !Ledger.isPosted(xi + ("reversed" to true)) && !Ledger.isSpend(xi + ("reversed" to true)) && Ledger.isPosted(xi + ("reversed" to false)))
+    check("REV-1: restoring a reversed payment counts it again", Ledger.isSpend(xi + ("reversed" to false)))
+
     println(if (fails == 0) "ALL PASSED ($n checks)" else "FAILURES: $fails")
     if (fails > 0) System.exit(1)
 }
