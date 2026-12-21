@@ -1,5 +1,5 @@
 import { LIMITS, newProject, validateSource, validateFileSize, advanceRecordingBytes, addClip, editClip, splitClip, moveClip, removeClip,
-  totalDuration, buildTimeline, locateTimelineTime, timelineTimeForClip, appendHistory, unreferencedSourceIds, gradeFilter, setProjectAspect, projectFrameSize, fitFrame, exportPlan, originalCopyPlan, originalCopyFile, mediaFileType, pickMime, BASIC_KEYS, TONE_KEYS, NEUTRAL, applyTone } from './video-editor-core.mjs';
+  clipSpeed, clipDuration, totalDuration, buildTimeline, locateTimelineTime, timelineTimeForClip, appendHistory, unreferencedSourceIds, gradeFilter, setProjectAspect, projectFrameSize, fitFrame, exportPlan, originalCopyPlan, originalCopyFile, mediaFileType, pickMime, BASIC_KEYS, TONE_KEYS, NEUTRAL, applyTone } from './video-editor-core.mjs';
 
 const $ = id => document.getElementById(id), player=$('player'), canvas=$('preview');
 const sources=new Map();
@@ -124,7 +124,7 @@ function previewStop(keepSequence=false){
 function updateClock(){
   const c=current();if(!c)return;
   $('seek').value=String(Math.max(c.start,Math.min(c.end,player.currentTime)));
-  $('time').textContent=stamp(Math.max(0,Math.min(c.end,player.currentTime)-c.start))+' / '+stamp(c.end-c.start);
+  $('time').textContent=stamp(Math.max(0,Math.min(c.end,player.currentTime)-c.start)/clipSpeed(c))+' / '+stamp(clipDuration(c));
   syncProjectTransport();
 }
 function resizePreview(c){
@@ -141,10 +141,19 @@ function paint(){
   try{resizePreview(c);drawFrame(player,canvas,c);updateClock();return true;}
   catch(e){previewStop();status(errorText(e));return false;}
 }
+function applyPreviewRate(rate){
+  // Native pitch preservation where supported; not a guarantee of audio
+  // quality or generated slow-motion frames.
+  try{if('preservesPitch' in player)player.preservesPitch=true;
+  else if('webkitPreservesPitch' in player)player.webkitPreservesPitch=true;}catch{}
+  if(player.playbackRate!==rate)player.playbackRate=rate;
+  if(player.playbackRate!==rate)throw new Error('This browser cannot preview the selected speed.');
+}
 function finishClip(){
   const c=current();if(!c||loading||!previewReady||(!player.ended&&player.currentTime<c.end))return;
   const run=sequenceRun;
   if(run?.transitioning)return;
+  if(run&&player.playbackRate!==clipSpeed(c)){previewStop();status('Selected preview speed was interrupted.');return;}
   if(player.ended&&player.currentTime<c.end-.05){
     previewStop();status('Preview ended before the selected trim range.');return;
   }
@@ -156,6 +165,7 @@ function finishClip(){
 }
 function tick(){
   const c=current();if(!c||loading||!previewReady)return;
+  if(player.playbackRate!==clipSpeed(c)){previewStop();status('Selected preview speed was interrupted.');return;}
   if(player.currentTime>=c.end||player.ended){finishClip();return;}
   if(player.paused)return;
   if(paint())frame=requestAnimationFrame(tick);
@@ -179,7 +189,7 @@ function sync(){
     const li=document.createElement('li');li.className='clip';const b=document.createElement('button');
     b.type='button';b.disabled=busy();b.setAttribute('aria-pressed',String(clip.id===selected));
     const name=document.createElement('span');name.className='clip-name';name.textContent=clip.source.name;
-    const range=document.createElement('span');range.className='clip-range';range.textContent=clip.start.toFixed(2)+'–'+clip.end.toFixed(2)+'s';
+    const range=document.createElement('span');range.className='clip-range';range.textContent=clip.start.toFixed(2)+'–'+clip.end.toFixed(2)+'s'+(clipSpeed(clip)===1?'':' · '+clipSpeed(clip)+'× · '+clipDuration(clip).toFixed(2)+'s');
     b.append(name,range);b.onclick=()=>choose(clip.id);li.append(b);return li;
   }));
   $('duration').textContent=stamp(totalDuration(p))+' total';
@@ -202,11 +212,12 @@ function sync(){
     $('seek').min=String(c.start);$('seek').max=String(c.end);
     $('volume').value=String(Math.round(c.volume*100));$('volumeValue').textContent=$('volume').value+'%';
     $('title').value=c.title;
+    if($('clipSpeed'))$('clipSpeed').value=String(clipSpeed(c));
     for(const key of [...BASIC_KEYS,...TONE_KEYS]){$(key).value=String(c.grade[key]);$(key+'Value').textContent=String(c.grade[key]);}
   }
   $('limits').textContent='Temporary draft; clear or leave this page to remove local media. '+(!canColour?'Basic colour rendering is unsupported here. ':'')+(!canTone?'Manual tone rendering is unsupported here. ':'')+
     'No fixed import byte, duration, source-count or clip-count quota; device resources and decoding still apply (4096 px source edge). Undo/redo retains 30 edit steps; clear edit history to release removed media. An unchanged single clip can be saved without re-encoding or a fixed byte quota; original metadata is retained. '+(!exportSupport()?'This browser cannot record the edited canvas with audio. ': 'Edited single-clip export: 1–60 sec, up to 1280 px, 30 fps target; temporary 100 MiB recording buffer for memory safety. Preview volume control may vary by browser. ')+
-    'Manual tone uses a reduced-resolution preview; export with manual tone is disabled pending frame-rate and colour-quality verification. Multi-clip export is not available yet.';
+    'Manual tone uses a reduced-resolution preview; export with manual tone is disabled pending frame-rate and colour-quality verification. Speed changes are preview-only until timing and audio quality are verified. Multi-clip export is not available yet.';
 }
 async function choose(id,{time=null,run=null}={}){
   if(busy()||(run&&sequenceRun!==run))return false;
@@ -287,8 +298,9 @@ async function playCurrent(run=null){
   const active=()=>nonce===playNonce&&controller===previewAbort&&!controller?.signal.aborted&&c.id===selected&&!busy()&&!document.hidden&&(!run||sequenceRun===run);
   try{
     if(player.currentTime<c.start||player.currentTime>=c.end-.01)await seekVideo(player,c.start,controller?.signal);
-    if(!active())return false;await player.play();
+    if(!active())return false;applyPreviewRate(clipSpeed(c));await player.play();
     if(!active()){if(nonce===playNonce||document.hidden||!previewReady)player.pause();return false;}
+    if(player.playbackRate!==clipSpeed(c))throw new Error('This browser cannot preview the selected speed.');
     $('play').textContent='Pause';frame=requestAnimationFrame(tick);return true;
   }catch(e){if(active()){previewStop();status(errorText(e));}return false;}
 }
@@ -332,6 +344,14 @@ $('projectAspect')?.addEventListener('change',()=>{
   if(busy()||loading||!project().clips.length)return;
   try{const next=setProjectAspect(project(),$('projectAspect').value);if(next!==project()){previewStop();commit(next);}}
   catch(e){status(errorText(e));sync();}
+});
+$('clipSpeed')?.addEventListener('change',()=>{
+  const c=current();if(!c||busy()||loading||!previewReady)return;
+  previewStop();
+  try{
+    const speed=Number($('clipSpeed').value),next=editClip(project(),selected,{speed});
+    applyPreviewRate(speed);commit(next);
+  }catch(e){try{applyPreviewRate(clipSpeed(c));}catch{}status(errorText(e));sync();}
 });
 $('trim').onclick=()=>{if($('start').value===''||$('end').value===''){status('Enter start and end times.');return;}previewStop();edit({start:Number($('start').value),end:Number($('end').value)});};
 $('volume').onchange=()=>edit({volume:Number($('volume').value)/100});

@@ -256,11 +256,37 @@ test('sequence render plan rejects unsafe/unsupported states while retaining spl
  assert.equal(m.sequenceExportPlan(q).segments.length,2);
  assert.throws(()=>m.sequenceExportPlan({...q,clips:[q.clips[0],{...q.clips[1],id:'a'}]}),/duplicate clip/);
  assert.throws(()=>m.sequenceExportPlan({...q,clips:[q.clips[0],{...q.clips[1],source:{...src,width:640}}]}),/Conflicting source/);
- assert.throws(()=>m.sequenceExportPlan({...q,clips:[q.clips[0],{...q.clips[1],speed:2}]}),/Unsupported clip/);
+ assert.throws(()=>m.sequenceExportPlan({...q,clips:[q.clips[0],{...q.clips[1],speed:2}]}),/Speed-adjusted export/);
  assert.throws(()=>m.sequenceExportPlan({...q,clips:[q.clips[0],{...q.clips[1],grade:{...q.clips[1].grade,contrast:undefined}}]}),/Invalid contrast/);
  assert.throws(()=>m.sequenceExportPlan(m.editClip(q,'b',{grade:{exposure:10}})),/Manual tone/);
  assert.throws(()=>m.sequenceExportPlan({...q,clips:[q.clips[0],{...q.clips[1],end:11}]}),/clip end/);
  assert.throws(()=>m.sequenceExportPlan({...q,extra:true}),/Invalid project/);
  assert.throws(()=>m.sequenceExportPlan(m.addClip(m.newProject(),{...src,duration:61},'a')),/export duration/);
  assert.throws(()=>m.sequenceExportPlan(m.newProject()),/Invalid project/);
+});
+
+test('constant clip speeds are non-destructive and mapped between project and source time',()=>{
+ let p=m.addClip(m.addClip(m.newProject(),src,'a'),{...src,id:'s2'},'b');
+ const normal=p;
+ p=m.editClip(p,'a',{start:1,end:5,speed:.5});p=m.editClip(p,'b',{start:2,end:8,speed:2});
+ assert.equal(m.clipSpeed(normal.clips[0]),1);assert.equal(normal.clips[0].speed,undefined);
+ assert.equal(m.clipDuration(p.clips[0]),8);assert.equal(m.clipDuration(p.clips[1]),3);assert.equal(m.totalDuration(p),11);
+ const t=m.buildTimeline(p);assert.equal(t.duration,11);
+ assert.equal(m.locateTimelineTime(t,4).sourceTime,3);assert.equal(m.locateTimelineTime(t,8).segment.clipId,'b');
+ assert.equal(m.locateTimelineTime(t,9.5).sourceTime,5);assert.equal(m.locateTimelineTime(t,11).sourceTime,8);
+ assert.equal(m.timelineTimeForClip(t,'b',5),9.5);assert.equal(m.timelineTimeForClip(t,'a',3),4);
+ const split=m.splitClip(p,'b',5,'c');assert.equal(split.clips[2].speed,2);assert.equal(m.totalDuration(split),11);
+ const reversed=m.moveClip(p,'b',-1);assert.equal(m.locateTimelineTime(m.buildTimeline(reversed),1).sourceTime,4);
+ assert.throws(()=>m.sequenceExportPlan(p),/Speed-adjusted export/);
+ const single=m.editClip(m.addClip(m.newProject(),src,'a'), 'a',{speed:2});
+ assert.equal(m.originalCopyPlan(single),null);assert.throws(()=>m.exportPlan(single),/Speed-adjusted export/);
+ const reset=m.editClip(single,'a',{speed:1});assert.ok(m.originalCopyPlan(reset));assert.equal(m.exportPlan(reset).duration,10);
+ for(const bad of [0,-1,3,Infinity,NaN,null,undefined,'2'])assert.throws(()=>m.editClip(single,'a',{speed:bad}),/Invalid clip speed/);
+ assert.throws(()=>m.editClip(single,'a',{end:.15}),/0.1 seconds/);
+ assert.throws(()=>m.splitClip(single,'a',.15,'tiny'),/split point/);
+ assert.throws(()=>m.buildTimeline({clips:[{...single.clips[0],end:.15}]}),/Invalid timeline/);
+ for(const speed of m.CLIP_SPEEDS){
+   const q=m.editClip(reset,'a',{speed});const timeline=m.buildTimeline(q);
+   for(let i=0;i<=100;i++){const t=i===100?timeline.duration:timeline.duration*(i/100);const x=m.locateTimelineTime(timeline,t).sourceTime;assert.ok(Math.abs(m.timelineTimeForClip(timeline,'a',x)-t)<1e-10);}
+ }
 });

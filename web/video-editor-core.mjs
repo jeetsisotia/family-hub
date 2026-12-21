@@ -43,6 +43,14 @@ export function validateSource(s) {
   return {id:s.id,name:s.name.slice(0,200),type:s.type,size:s.size,duration:s.duration,width:s.width,height:s.height};
 }
 export const newProject = () => ({clips:[]});
+export const CLIP_SPEEDS=Object.freeze([.5,.75,1,1.25,1.5,2]);
+export function clipSpeed(c){
+  const value=Object.hasOwn(c,'speed')?c.speed:1;
+  if(!CLIP_SPEEDS.includes(value))throw new Error('Invalid clip speed.');
+  return value;
+}
+export function clipDuration(c){return (c.end-c.start)/clipSpeed(c);}
+function minimumSourceSpan(speed){return LIMITS.minClip*Math.max(1,speed);}
 function grade(g) {
   return Object.fromEntries(Object.keys(NEUTRAL).map(key=>[key,finite(g[key] === undefined ? 0 : g[key],-100,100,key)]));
 }
@@ -60,17 +68,20 @@ export function editClip(p,id,patch) {
   const i=locate(p,id), c=p.clips[i];
   const start=finite(patch.start??c.start,0,c.source.duration,'start');
   const end=finite(patch.end??c.end,0,c.source.duration,'end');
-  if(end-start<LIMITS.minClip-1e-9) throw new Error('Keep at least 0.1 seconds.');
+  const speed=Object.hasOwn(patch,'speed')?clipSpeed({speed:patch.speed}):clipSpeed(c);
+  if(end-start<minimumSourceSpan(speed)-1e-9) throw new Error('Keep at least 0.1 seconds of source and playback time.');
   const volume=finite(patch.volume??c.volume,0,1,'volume');
   const title=patch.title??c.title;
   if(typeof title!=='string'||title.length>120) throw new Error('Title is limited to 120 characters.');
   const next={...c,start,end,grade:grade({...c.grade,...patch.grade}),volume,title};
+  if(speed===1)delete next.speed;else next.speed=speed;
   return {...p,clips:p.clips.map((x,n)=>n===i?next:x)};
 }
 export function splitClip(p,id,t,newId) {
   const i=locate(p,id),c=p.clips[i]; identifier(newId);
   if(p.clips.some(x=>x.id===newId)) throw new Error('Duplicate clip ID.');
-  finite(t,c.start+LIMITS.minClip,c.end-LIMITS.minClip,'split point');
+  const minimum=minimumSourceSpan(clipSpeed(c));
+  finite(t,c.start+minimum,c.end-minimum,'split point');
   const a={...c,end:t},b={...c,id:newId,start:t,grade:{...c.grade}};
   return {...p,clips:[...p.clips.slice(0,i),a,b,...p.clips.slice(i+1)]};
 }
@@ -81,7 +92,7 @@ export function moveClip(p,id,delta) {
   return {...p,clips};
 }
 export function removeClip(p,id) {locate(p,id);return {...p,clips:p.clips.filter(c=>c.id!==id)};}
-export function totalDuration(p) {return p.clips.reduce((sum,c)=>sum+(c.end-c.start),0);}
+export function totalDuration(p) {return p.clips.reduce((sum,c)=>sum+clipDuration(c),0);}
 // Project coordinates are distinct from the underlying source time.
 // Build once per immutable project snapshot; binary search avoids a per-frame
 // scan when a large timeline is scrubbed.
@@ -90,9 +101,9 @@ export function buildTimeline(p){
   for(const c of p.clips){
     const sourceStart=finite(c.start,0,c.source.duration,'clip start');
     const sourceEnd=finite(c.end,sourceStart,c.source.duration,'clip end');
-    const span=sourceEnd-sourceStart,end=duration+span;
-    if(span<LIMITS.minClip-1e-9||!Number.isSafeInteger(Math.floor(end))||end<=duration||byId.has(c.id))throw new Error('Invalid timeline interval or duplicate clip.');
-    const segment={clipId:c.id,index:segments.length,sourceStart,sourceEnd,projectStart:duration,projectEnd:end};
+    const speed=clipSpeed(c),sourceSpan=sourceEnd-sourceStart,span=sourceSpan/speed,end=duration+span;
+    if(sourceSpan<minimumSourceSpan(speed)-1e-9||!Number.isSafeInteger(Math.floor(end))||end<=duration||byId.has(c.id))throw new Error('Invalid timeline interval or duplicate clip.');
+    const segment={clipId:c.id,index:segments.length,sourceStart,sourceEnd,speed,projectStart:duration,projectEnd:end};
     segments.push(segment);byId.set(c.id,segment);duration=end;
   }
   return {segments,byId,duration};
@@ -104,14 +115,14 @@ export function locateTimelineTime(timeline,time){
   let lo=0,hi=segments.length-1;
   while(lo<hi){const mid=Math.floor((lo+hi)/2);if(time<segments[mid].projectEnd)hi=mid;else lo=mid+1;}
   const segment=segments[lo];
-  return {segment,sourceTime:Math.min(segment.sourceEnd,segment.sourceStart+Math.max(0,time-segment.projectStart))};
+  return {segment,sourceTime:Math.min(segment.sourceEnd,segment.sourceStart+Math.max(0,time-segment.projectStart)*segment.speed)};
 }
 export function timelineTimeForClip(timeline,clipId,sourceTime){
   const segment=timeline.byId.get(clipId);if(!segment)throw new Error('Clip is not on the timeline.');
   if(!Number.isFinite(sourceTime))throw new Error('Invalid source time.');
   if(sourceTime<=segment.sourceStart)return segment.projectStart;
   if(sourceTime>=segment.sourceEnd)return segment.projectEnd;
-  return Math.min(segment.projectEnd,segment.projectStart+(sourceTime-segment.sourceStart));
+  return Math.min(segment.projectEnd,segment.projectStart+(sourceTime-segment.sourceStart)/segment.speed);
 }
 
 // The history bound limits retained project metadata, not active clips or
@@ -238,6 +249,7 @@ export function sequenceExportPlan(p) {
   const knownClipKeys=['id','source','start','end','grade','volume','title'];
   const sourceMetadata=new Map();
   const clips=p.clips.map(c=>{
+    if(c&&Object.hasOwn(c,'speed'))throw new Error('Speed-adjusted export is held until playback and audio quality are verified.');
     if(!c||Object.keys(c).length!==knownClipKeys.length||!knownClipKeys.every(k=>Object.hasOwn(c,k)))
       throw new Error('Unsupported clip edits.');
     identifier(c.id);const source=validateSource(c.source);

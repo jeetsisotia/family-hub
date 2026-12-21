@@ -66,7 +66,7 @@ fieldset:disabled { opacity:.55; }
 fieldset label { display:block; min-width:0; font-size:14px; font-weight:550; margin:12px 0 6px; overflow-wrap:anywhere; }
 fieldset label output { float:right; }
 input[type=range] { width:100%; min-height:44px; accent-color:var(--accent); margin:0; touch-action:pan-y; }
-input[type=text],input[type=number] { width:100%; display:block; margin:5px 0 0; padding:10px 11px; min-height:44px; border:1px solid #555566; background:var(--input); color:var(--text); border-radius:8px; font:16px system-ui; }
+input[type=text],input[type=number],fieldset select { width:100%; display:block; margin:5px 0 0; padding:10px 11px; min-height:44px; border:1px solid #555566; background:var(--input); color:var(--text); border-radius:8px; font:16px system-ui; }
 .pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
 .pair>label { min-width:0; }
 .notice { color:#e1cfa8; background:#2d271d; border:1px solid #56472d; padding:9px 11px; border-radius:9px; font-size:13px; margin:8px 0; }

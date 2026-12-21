@@ -170,23 +170,23 @@ test('source lifecycle is tied to retained history and manual clear retains curr
 test('project preview advances only in current run, stops at end or stale transition, and scrubs source offsets',async()=>{
  const {runInNewContext}=await import('node:vm');
  const m=await import('../../web/video-editor-core.mjs'),script=file('video-studio.mjs');
- const preview=script.slice(script.indexOf('function finishClip(){'),script.indexOf('function exportSupport(){'));
+ const preview=script.slice(script.indexOf('function applyPreviewRate(rate){'),script.indexOf('function exportSupport(){'));
  const playback=script.slice(script.indexOf('async function playCurrent(run=null){'),script.indexOf("$('seek').oninput="));
  const p={clips:[
-   {id:'a',source:{duration:10},start:2,end:5},
-   {id:'b',source:{duration:8},start:1,end:4}
+   {id:'a',source:{duration:10},start:2,end:5,speed:.5},
+   {id:'b',source:{duration:8},start:1,end:4,speed:2}
  ]},timeline=m.buildTimeline(p);
  const calls=[],messages=[],elements={play:{},playProject:{},projectSeek:{value:'0'},projectTime:{}};
  for(const id of ['playProject','projectSeek'])elements[id].addEventListener=function(event,fn){this[event]=fn;};
  let deferred=null;
  const ctx={
    $:id=>elements[id], project:()=>p, timeline:()=>timeline,
-   locateTimelineTime:m.locateTimelineTime,current:()=>p.clips.find(c=>c.id===ctx.selected),
+   locateTimelineTime:m.locateTimelineTime,clipSpeed:m.clipSpeed,current:()=>p.clips.find(c=>c.id===ctx.selected),
    selected:'a',busy:()=>false,loading:false,previewReady:true,document:{hidden:false},
    sequenceRun:null,sequenceCompleted:false,playNonce:0,previewAbort:new AbortController(),frame:0,
-   player:{currentTime:2,paused:true,ended:false,pause(){this.paused=true;},async play(){this.paused=false;calls.push('play:'+ctx.selected);}},
+   player:{currentTime:2,playbackRate:1,preservesPitch:false,paused:true,ended:false,pause(){this.paused=true;},async play(){this.paused=false;calls.push('play:'+ctx.selected);}},
    previewStop(keep=false){if(keep!==true)ctx.sequenceRun=null;ctx.sequenceCompleted=false;ctx.playNonce++;ctx.player.pause();},
-   syncProjectTransport(){},updateClock(){},status(s){messages.push(s);},paint:()=>true,
+   syncProjectTransport(){},updateClock(){},status(s){messages.push(s);},errorText:e=>e.message,paint:()=>true,
    requestAnimationFrame:()=>1,seekVideo:async(_,t)=>{ctx.player.currentTime=t;},
    choose:async(id,{time,run}={})=>{
      if(!run)ctx.previewStop();
@@ -199,15 +199,15 @@ test('project preview advances only in current run, stops at end or stale transi
  runInNewContext(preview+'\n'+playback,ctx);
  const settle=()=>new Promise(resolve=>setImmediate(resolve));
  elements.playProject.click();await settle();
- assert.deepEqual(calls,['choose:a:2','play:a']);
+ assert.deepEqual(calls,['choose:a:2','play:a']);assert.equal(ctx.player.playbackRate,.5);assert.equal(ctx.player.preservesPitch,true);
  assert.ok(ctx.sequenceRun);
  ctx.player.currentTime=5;ctx.finishClip();await settle();
- assert.deepEqual(calls,['choose:a:2','play:a','choose:b:1','play:b']);
+ assert.deepEqual(calls,['choose:a:2','play:a','choose:b:1','play:b']);assert.equal(ctx.player.playbackRate,2);
  ctx.player.currentTime=3.999;ctx.player.ended=true;ctx.finishClip();await settle();
  assert.equal(ctx.sequenceRun,null);assert.equal(ctx.sequenceCompleted,true);assert.equal(messages.at(-1),'Project preview finished.');
  // A queued native ended event after the animation-frame completion must not reset the project clock.
  ctx.finishClip();assert.equal(ctx.sequenceCompleted,true);
- elements.projectSeek.value='4';elements.projectSeek.change();await settle();
+ elements.projectSeek.value='6.5';elements.projectSeek.change();await settle();
  assert.equal(ctx.selected,'b');assert.equal(ctx.player.currentTime,2);assert.equal(ctx.sequenceCompleted,false);
  // Stop while a new clip is opening: a late decode must not start playback.
  let release;deferred=new Promise(resolve=>release=resolve);
@@ -254,7 +254,7 @@ test('project ratio controls use the same validated project state and frame fit 
  const c={id:'c1',source:{id:'s1',type:'video/mp4',name:'sample',size:100,duration:2,width:320,height:180}};
  let p={clips:[c]},busy=false,committed=0,stopped=0,synced=0;
  const control={value:'9:16',addEventListener(event,handler){this[event]=handler;}};
- const content=script.slice(script.indexOf("$('projectAspect')?.addEventListener"),script.indexOf("$('trim').onclick"));
+ const content=script.slice(script.indexOf("$('projectAspect')?.addEventListener"),script.indexOf("$('clipSpeed')?.addEventListener"));
  const ctx={$:()=>control,project:()=>p,busy:()=>busy,loading:false,setProjectAspect:m.setProjectAspect,
    previewStop(){stopped++;},commit(next){p=next;committed++;},sync(){synced++;},status(){},errorText:e=>e.message};
  runInNewContext(content,ctx);control.change();assert.equal(p.aspect,'9:16');assert.equal(committed,1);assert.equal(stopped,1);
@@ -405,4 +405,18 @@ test('preview caches a fixed canvas per immutable project, including mixed tone 
  p=m.editClip(p,'b',{grade:{exposure:10}});ctx.resizePreview(p.clips[0]);assert.deepEqual(canvas,{width:480,height:270});
  ctx.resizePreview(p.clips[1]);assert.deepEqual(canvas,{width:480,height:270});
  p=m.moveClip(p,'b',-1);ctx.resizePreview(p.clips[1]);assert.deepEqual(canvas,{width:270,height:480});
+});
+
+test('speed inspector rejects unsupported native playback without committing, and normal reset removes speed',async()=>{
+ const {runInNewContext}=await import('node:vm'),m=await import('../../web/video-editor-core.mjs'),script=file('video-studio.mjs');
+ let p=m.addClip(m.newProject(),{id:'s',name:'clip',type:'video/mp4',size:100,duration:4,width:320,height:180},'c'),commits=0,blocked=false,rate=1;
+ const control={value:'0.5',addEventListener(event,fn){this[event]=fn;}};
+ const player={preservesPitch:false,get playbackRate(){return rate;},set playbackRate(v){if(!blocked||v===1)rate=v;}};
+ const body=script.slice(script.indexOf('function applyPreviewRate(rate){'),script.indexOf('function finishClip(){'))+script.slice(script.indexOf("$('clipSpeed')?.addEventListener"),script.indexOf("$('trim').onclick"));
+ const messages=[],ctx={$:()=>control,current:()=>p.clips[0],project:()=>p,selected:'c',busy:()=>false,loading:false,previewReady:true,player,
+   clipSpeed:m.clipSpeed,editClip:m.editClip,previewStop(){},commit(next){p=next;commits++;},sync(){},status(s){messages.push(s);},errorText:e=>e.message};
+ runInNewContext(body,ctx);control.change();assert.equal(p.clips[0].speed,.5);assert.equal(commits,1);assert.equal(rate,.5);
+ blocked=true;control.value='2';control.change();assert.equal(commits,1);assert.equal(p.clips[0].speed,.5);assert.match(messages.at(-1),/cannot preview/);
+ control.value='1';control.change();assert.equal(commits,2);assert.equal(p.clips[0].speed,undefined);assert.equal(rate,1);assert.ok(m.originalCopyPlan(p));
+ runInNewContext(body,{...ctx,$:()=>null});
 });

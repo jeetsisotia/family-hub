@@ -87,6 +87,21 @@ try{
       }
       const copy=await downloadTo(name+'-original');
       assert.equal(sha(await readFile(copy)),originalHash,'original bytes must match');
+      // Reversible preview-only slow/fast speed. Exact project-time seek still
+      // maps to original source coordinates, and edited export stays disabled.
+      await page.locator('#clipSpeed').selectOption('0.5');
+      assert.equal(await page.locator('#export').isDisabled(),true);
+      assert.equal(Number(await page.locator('#projectSeek').getAttribute('max')),6);
+      await page.locator('#play').click();
+      await page.waitForFunction(()=>{const v=document.querySelector('#player');return !v.paused&&v.playbackRate===.5&&v.currentTime>.15;});
+      await page.locator('#play').click();
+      await page.locator('#clipSpeed').selectOption('2');
+      assert.equal(Number(await page.locator('#projectSeek').getAttribute('max')),1.5);
+      await page.locator('#projectSeek').evaluate(el=>{el.value='.75';el.dispatchEvent(new Event('change',{bubbles:true}));});
+      await page.waitForFunction(()=>{const v=document.querySelector('#player');return !v.seeking&&Math.abs(v.currentTime-1.5)<.05&&!document.querySelector('#editor').disabled;});
+      await page.locator('#clipSpeed').selectOption('1');
+      await page.getByRole('button',{name:'Save original',exact:true}).waitFor({state:'visible'});
+      assert.equal(await page.locator('#export').isEnabled(),true);
       // Portrait output must fit the landscape source without cropping, not
       // silently choose unchanged copy, and undo must restore original.
       await page.locator('#projectAspect').selectOption('9:16');
