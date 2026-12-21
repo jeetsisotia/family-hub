@@ -124,4 +124,13 @@ progress { accent-color:var(--accent); flex:1; min-width:60px; }
 .auto-edit-card { display:grid; align-content:start; gap:6px; min-width:0; border:1px solid var(--border); background:var(--input); padding:10px; border-radius:10px; overflow-wrap:anywhere; }
 .auto-edit-card h3 { margin:0; font-size:14px; }
 .auto-edit-card p { color:var(--muted); font-size:12px; margin:0; font-variant-numeric:tabular-nums; }
+.auto-edit-review { min-width:0; border-block:1px solid var(--border); padding-block:3px; }
+.auto-edit-review summary { min-height:44px; padding:10px 4px; cursor:pointer; color:var(--accent); font-size:13px; font-weight:650; overflow-wrap:anywhere; touch-action:manipulation; }
+.auto-edit-review summary:focus-visible { outline:3px solid #e1d0ff; outline-offset:2px; border-radius:6px; }
+.auto-edit-review .auto-edit-coverage { margin:4px 0; }
+.auto-edit-cuts { margin:4px 0 8px; padding-inline-start:22px; min-width:0; font-variant-numeric:tabular-nums; }
+.auto-edit-cuts li { padding-block:8px; border-bottom:1px solid var(--border); overflow-wrap:anywhere; }
+.auto-edit-cuts li:last-child { border-bottom:0; }
+.auto-edit-cuts strong { display:block; font-weight:650; font-size:12px; }
+.auto-edit-cuts li p { margin-block:3px 0; }
 #autoEditDiscard { width:100%; }

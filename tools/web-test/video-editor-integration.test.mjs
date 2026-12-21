@@ -463,8 +463,12 @@ test('Auto Edit markup is opt-in on stale HTML, seven modes, local limits, acces
  assert.match(html,/id="autoEditStatus" role="status" aria-live="polite"/);
  assert.match(html,/id="autoEditProgress"[^>]*aria-label="Local video analysis progress"/);
  assert.match(html,/No uploads, face changes or semantic recognition/);
+ assert.match(html,/Review proposed cut ranges and timing before applying a draft; this inspection is not video playback/);
  assert.match(html,/No automatic speed changes, effects or audio edits\. Existing export limitations still apply/);
  assert.match(css,/\.auto-edit-results\s*\{[^}]*minmax\(min\(100%,146px\),1fr\)/);
+ assert.match(css,/\.auto-edit-review summary\s*\{[^}]*min-height:44px/);
+ assert.match(css,/\.auto-edit-review summary:focus-visible\s*\{[^}]*outline:3px/);
+ assert.match(css,/\.auto-edit-cuts li\s*\{[^}]*overflow-wrap:anywhere/);
  assert.match(script,/const busy=\(\)=>!!importAbort\|\|!!exportAbort\|\|!!analysisAbort/);
  for(const module of ['video-auto-edit.mjs','video-auto-edit-sampler.mjs','video-auto-edit-apply.mjs'])
   assert.match(script,new RegExp("import\\('\\./"+module.replaceAll('.','\\.')+"'\\)"));
@@ -472,11 +476,14 @@ test('Auto Edit markup is opt-in on stale HTML, seven modes, local limits, acces
  assert.match(script,/visibilitychange[^\n]+interruptAutoEdit/);
 });
 
-async function autoEditHarness({missingMarkup=false}={}){
+async function autoEditHarness({missingMarkup=false,seedProject}={}){
  const {runInNewContext}=await import('node:vm'),m=await import('../../web/video-editor-core.mjs');
  const planner=await import('../../web/video-auto-edit.mjs'),apply=await import('../../web/video-auto-edit-apply.mjs');
  const script=file('video-studio.mjs'),src={id:'s1',name:'local.mp4',size:31,type:'video/mp4',duration:10,width:640,height:360};
- const initial=m.addClip(m.newProject(),src,'c1'),fileRef=new File([new Uint8Array(31)],src.name,{type:src.type});
+ const initial=seedProject??m.addClip(m.newProject(),src,'c1'),fileRefs=new Map();
+ for(const clip of initial.clips)if(!fileRefs.has(clip.source.id))
+   fileRefs.set(clip.source.id,new File([new Uint8Array(clip.source.size)],clip.source.name,{type:clip.source.type}));
+ const fileRef=fileRefs.get('s1');
  const ids=['autoEditPanel','autoEditMode','autoEditTarget','autoEditTargetLabel','autoEditAnalyze','autoEditCancel','autoEditProgress','autoEditProgressText','autoEditProgressRow','autoEditStatus','autoEditResults','autoEditDiscard','undo','redo','clear','export-panel','files','time'];
  const make=(tag='div')=>({
    tag,dataset:{},children:[],events:{},hidden:true,disabled:false,value:'',textContent:'',
@@ -490,15 +497,19 @@ async function autoEditHarness({missingMarkup=false}={}){
  let generated=0,sampleCalls=0,commitCalls=0;
  const messages=[],document={hidden:false,createElement:make,events:{},addEventListener(name,fn){this.events[name]=fn;}};
  let sample=async(captured,map,{signal,onProgress})=>{
-   sampleCalls++;assert.equal(map.size,1);assert.equal(map.get('s1'),fileRef);assert.equal(signal.aborted,false);
-   onProgress({completed:0,total:2});onProgress({completed:2,total:2});
+   sampleCalls++;assert.equal(map.size,fileRefs.size);
+   for(const [id,file] of fileRefs)assert.equal(map.get(id),file);
+   assert.equal(signal.aborted,false);
+   const total=captured.clips.length*2;onProgress({completed:0,total});onProgress({completed:total,total});
    const rgba=new Uint8ClampedArray([100,100,100,255,120,120,120,255,140,140,140,255,150,150,150,255]);
-   return [planner.analyzeClipFrames(captured.clips[0],[{time:2,width:2,height:2,pixels:rgba},{time:8,width:2,height:2,pixels:rgba}])];
+   return captured.clips.map(clip=>planner.analyzeClipFrames(clip,[.2,.8].map(fraction=>({
+     time:clip.start+(clip.end-clip.start)*fraction,width:2,height:2,pixels:rgba
+   }))));
  };
  const ctx={
    $:id=>elements[id],document,window:{events:{},addEventListener(name,fn){this.events[name]=fn;}},
-   sources:new Map([['s1',{file:fileRef,url:'blob:old'}]]),
-   history:[initial],cursor:0,selected:'c1',generation:0,loading:false,previewReady:true,
+   sources:new Map(Array.from(fileRefs,([id,file])=>[id,{file,url:'blob:'+id}])),
+   history:[initial],cursor:0,selected:initial.clips[0]?.id??null,generation:0,loading:false,previewReady:true,
    analysisAbort:null,autoEditRevision:0,autoEditResult:null,autoEditModules:null,importAbort:null,exportAbort:null,previewAbort:null,
    sequenceRun:null,sequenceCompleted:false,previewFrameOwner:null,previewFrameSize:null,
    player:{},canvas:{},AbortController,DOMException,URL:{revokeObjectURL(){}},
@@ -506,7 +517,7 @@ async function autoEditHarness({missingMarkup=false}={}){
    busy:()=>!!ctx.importAbort||!!ctx.exportAbort||!!ctx.analysisAbort,
    previewStop(){},discardResult(){},pruneSources(){},unload(){},paint(){},sync(){ctx.syncAutoEdit();},
    choose(id){ctx.selected=id;ctx.sync();},status:text=>messages.push(text),errorText:error=>error.message,
-   appendHistory(...args){commitCalls++;return m.appendHistory(...args);},newProject:m.newProject,confirm:()=>true,
+   appendHistory(...args){commitCalls++;return m.appendHistory(...args);},newProject:m.newProject,totalDuration:m.totalDuration,confirm:()=>true,
    uuid:()=> 'generated-'+(++generated)
  };
  const code=script.slice(script.indexOf('function autoEditUI(){'),script.indexOf('function sync(){'))+
@@ -516,10 +527,71 @@ async function autoEditHarness({missingMarkup=false}={}){
  runInNewContext(code,ctx);
  ctx.loadAutoEditModules=async()=>({planner,apply,sampler:{sampleAutoEditProject:(...args)=>sample(...args)}});
  ctx.initAutoEdit();ctx.sync();
- return {ctx,initial,elements,fileRef,document,planner,
+ return {ctx,initial,elements,fileRef,fileRefs,document,planner,
    setSample:fn=>{sample=fn;},sampleCalls:()=>sampleCalls,commitCalls:()=>commitCalls,
    resultButtons:()=>elements.autoEditResults.querySelectorAll()};
 }
+
+test('Auto Edit cut review lists actual ordered source ranges, draft offsets, retained duration and existing speed without applying',async()=>{
+ const m=await import('../../web/video-editor-core.mjs');
+ const source=(id,name)=>({id,name,size:31,type:'video/mp4',duration:10,width:640,height:360});
+ const name='<img src=x onerror=bad> long '.repeat(8)+'.mp4';
+ let seed=m.addClip(m.newProject(),source('s1',name),'c1');
+ seed=m.addClip(seed,source('s2','second.mp4'),'c2');
+ seed=m.editClip(seed,'c1',{start:1.5,end:8.5,speed:.5});
+ seed=m.editClip(seed,'c2',{start:.4,end:7.4,speed:2});
+ const h=await autoEditHarness({seedProject:seed}),{ctx,elements,initial}=h;
+ elements.autoEditTarget.value='20';await ctx.analyzeAutoEdit();
+ const {variants}=ctx.autoEditResult.suggestions,cards=elements.autoEditResults.children;
+ assert.equal(cards.length,variants.length);assert.ok(cards.length);
+ const seconds=n=>n.toFixed(3)+' s',range=(a,b)=>a.toFixed(3)+'–'+seconds(b);
+ for(const [i,card] of cards.entries()){
+   const draft=variants[i],review=card.children.find(el=>el.tag==='details');
+   assert.ok(review);assert.equal(review.className,'auto-edit-review');assert.equal(review.open,undefined,'native details starts closed');
+   const [summary,coverage,list]=review.children;
+   assert.equal(summary.tag,'summary');assert.equal(summary.textContent,'Review '+card.children[0].textContent+' cuts');
+   assert.equal(coverage.textContent,'Keeps '+seconds(draft.duration)+' of '+seconds(m.totalDuration(seed))+' on the current timeline.');
+   assert.equal(list.tag,'ol');assert.equal(list.children.length,draft.segments.length);
+   assert.deepEqual([...new Set(draft.segments.map(s=>s.sourceId))],['s1','s2']);
+   draft.segments.forEach((segment,index)=>{
+     const row=list.children[index],clipIndex=seed.clips.findIndex(c=>c.id===segment.clipId),clip=seed.clips[clipIndex];
+     assert.equal(row.tag,'li');
+     const [title,sourceRange,draftRange,timing]=row.children;
+     assert.equal(title.textContent,'Original clip '+(clipIndex+1)+' · ');
+     assert.equal(title.children[0].tag,'bdi');assert.equal(title.children[0].textContent,clip.source.name);
+     assert.equal(title.children[0].children.length,0,'source names are text, not markup');
+     assert.equal(sourceRange.textContent,'Source: '+range(segment.start,segment.end));
+     assert.equal(draftRange.textContent,'Draft timeline: '+range(segment.projectStart,segment.projectEnd));
+     assert.equal(timing.textContent,'Duration: '+seconds(segment.duration)+' · Existing speed: '+segment.speed+'×');
+   });
+   review.open=true;review.open=false;
+ }
+ assert.equal(ctx.project(),initial);assert.equal(h.commitCalls(),0);assert.equal(ctx.analysisAbort,null);
+ assert.equal(ctx.sources.get('s1').file,h.fileRefs.get('s1'));assert.equal(ctx.sources.get('s2').file,h.fileRefs.get('s2'));
+ const priorReview=cards[0].children.find(el=>el.tag==='details');
+ const plan=variants[0];h.resultButtons()[0].events.click();
+ assert.equal(h.commitCalls(),1);assert.equal(ctx.project().clips.length,plan.segments.length);
+ ctx.project().clips.forEach((clip,index)=>{
+   const segment=plan.segments[index];assert.equal(clip.source.id,segment.sourceId);assert.equal(clip.start,segment.start);
+   assert.equal(clip.end,segment.end);assert.equal(m.clipSpeed(clip),segment.speed);
+ });
+ assert.equal(elements.autoEditResults.children.length,0);ctx.browseHistory(-1);assert.equal(ctx.project(),initial);
+ priorReview.open=true;assert.equal(ctx.project(),initial);assert.equal(h.commitCalls(),1);
+});
+
+test('Auto Edit cut review fails closed if a proposed segment has no captured source match',async()=>{
+ const h=await autoEditHarness(),{ctx,elements,initial}=h,load=ctx.loadAutoEditModules;
+ ctx.loadAutoEditModules=async()=>{
+   const modules=await load();return {...modules,planner:{...modules.planner,suggestAutoEdits(...args){
+     const suggestions=modules.planner.suggestAutoEdits(...args);
+     suggestions.variants[0].segments[0].sourceId='unknown-source';return suggestions;
+   }}};
+ };
+ await ctx.analyzeAutoEdit();assert.equal(ctx.project(),initial);assert.equal(ctx.autoEditResult,null);
+ assert.equal(elements.autoEditResults.hidden,true);assert.equal(elements.autoEditResults.children.length,0);
+ assert.match(elements.autoEditStatus.textContent,/Draft source no longer matches the clip\. Project unchanged/);
+ assert.equal(h.commitCalls(),0);
+});
 
 test('Auto Edit analyzes without mutation, applies exactly one history step, preserves files and Undo rejects detached stale controls',async()=>{
  const h=await autoEditHarness(),{ctx,elements,initial}=h;

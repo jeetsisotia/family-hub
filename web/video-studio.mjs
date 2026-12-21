@@ -234,9 +234,33 @@ function loadAutoEditModules(signal){
 function matchingAutoEditFiles(files){
   return Array.from(files).every(([id,file])=>sources.get(id)?.file===file);
 }
+// Show the proposed cut plan, not a rendered video preview. All values refer
+// to the exact captured project; never open another decoder or edit a clip.
+function autoEditCutReview(variant,label,clips,projectDuration){
+  const seconds=n=>n.toFixed(3)+' s';
+  const range=(start,end)=>start.toFixed(3)+'–'+seconds(end);
+  const review=document.createElement('details');review.className='auto-edit-review';
+  const summary=document.createElement('summary');summary.textContent='Review '+label+' cuts';
+  const coverage=document.createElement('p');coverage.className='auto-edit-coverage';
+  coverage.textContent='Keeps '+seconds(variant.duration)+' of '+seconds(projectDuration)+' on the current timeline.';
+  const list=document.createElement('ol');list.className='auto-edit-cuts';
+  for(const segment of variant.segments){
+    const entry=clips.get(segment.clipId);
+    if(!entry||entry.clip.source.id!==segment.sourceId)throw new Error('Draft source no longer matches the clip.');
+    const row=document.createElement('li');
+    const name=document.createElement('strong'),file=document.createElement('bdi');
+    name.textContent='Original clip '+(entry.index+1)+' · ';file.textContent=entry.clip.source.name||'Unnamed source';name.append(file);
+    const source=document.createElement('p');source.textContent='Source: '+range(segment.start,segment.end);
+    const timeline=document.createElement('p');timeline.textContent='Draft timeline: '+range(segment.projectStart,segment.projectEnd);
+    const timing=document.createElement('p');timing.textContent='Duration: '+seconds(segment.duration)+' · Existing speed: '+segment.speed+'×';
+    row.append(name,source,timeline,timing);list.append(row);
+  }
+  review.append(summary,coverage,list);return review;
+}
 function renderAutoEdit(result){
   const ui=autoEditUI();if(!ui)return;
-  const {suggestions}=result,styles={balanced:'Balanced',energetic:'Energetic',detail:'Detail-focused'};
+  const {suggestions,captured}=result,styles={balanced:'Balanced',energetic:'Energetic',detail:'Detail-focused'};
+  const clips=new Map(captured.clips.map((clip,index)=>[clip.id,{clip,index}])),projectDuration=totalDuration(captured);
   const cards=suggestions.variants.map((variant,index)=>{
     const card=document.createElement('article');card.className='auto-edit-card';
     const heading=document.createElement('h3');heading.textContent=styles[variant.style]??'Draft';
@@ -246,10 +270,10 @@ function renderAutoEdit(result){
     button.dataset.autoEditApply=String(index);button.textContent='Apply draft';
     button.setAttribute('aria-label','Apply '+heading.textContent+' draft');button.disabled=busy()||loading;
     button.addEventListener('click',()=>applyAutoEdit(result,index));
-    card.append(heading,description,target,button);return card;
+    card.append(heading,description,target,autoEditCutReview(variant,heading.textContent,clips,projectDuration),button);return card;
   });
   ui.results.replaceChildren(...cards);ui.results.hidden=false;ui.discard.hidden=false;
-  ui.status.textContent=cards.length+' editable draft(s) · '+suggestions.aspect+' · '+suggestions.analyzedFrames+' sampled frames. Choose a draft to apply; project unchanged.';
+  ui.status.textContent=cards.length+' editable draft(s) · '+suggestions.aspect+' · '+suggestions.analyzedFrames+' sampled frames. Review proposed cuts or choose a draft to apply; project unchanged.';
 }
 async function analyzeAutoEdit(){
   const ui=autoEditUI();if(!ui||busy()||loading||document.hidden||!project().clips.length)return;
