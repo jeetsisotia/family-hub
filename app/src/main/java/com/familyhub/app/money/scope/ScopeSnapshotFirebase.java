@@ -27,31 +27,68 @@ public final class ScopeSnapshotFirebase {
     }
 
     /**
-     * Call with the actual Firebase user captured when starting the read, never a UID
-     * supplied by a form. Committed cache may establish an opened fingerprint; a fresh
-     * online transaction must still compare the authoritative server read before writes.
+     * Capture this immediately before starting the async read. Both tokens and selected
+     * family come from the repository, never from the request/form. Rotate the session
+     * token after every auth transition (even a new session for the same uid) and rotate
+     * selectionEpoch after every family selection transition, including A -> B -> A.
+     * Use the same objects for snapshots within one stable session/selection.
      */
-    public static ScopeSnapshot.Read opened(FirebaseAuth auth, FirebaseUser captured, DocumentSnapshot snapshot) {
-        return adapt(auth, captured, snapshot, false);
+    public static ScopeSnapshot.SelectionContext captureSelection(
+            FirebaseAuth auth, FirebaseUser captured, Object sessionToken,
+            Object selectionEpoch, String selectedFamilyId) {
+        requireAuth(auth, captured);
+        ScopeSnapshot.SelectionContext result = new ScopeSnapshot.SelectionContext(
+                captured.getUid(), captured, sessionToken, selectionEpoch, selectedFamilyId);
+        requireAuth(auth, captured);
+        return result;
+    }
+
+    /** A live repository state provider. Must not return a saved/form context or
+     * manufacture a token when read; return the current auth/selection state. */
+    public interface CurrentSelection { ScopeSnapshot.SelectionContext current(); }
+
+    /** Committed cache may establish a form fingerprint; compare a fresh online
+     * transaction snapshot before writes. Both selection arguments are required. */
+    public static ScopeSnapshot.Read opened(FirebaseAuth auth, FirebaseUser captured,
+            ScopeSnapshot.SelectionContext started, CurrentSelection live, DocumentSnapshot snapshot) {
+        return adapt(auth, captured, started, live, snapshot, false);
     }
 
     /** For transaction/server reads that are about to authorize an edit or move. */
-    public static ScopeSnapshot.Read fresh(FirebaseAuth auth, FirebaseUser captured, DocumentSnapshot snapshot) {
-        return adapt(auth, captured, snapshot, true);
+    public static ScopeSnapshot.Read fresh(FirebaseAuth auth, FirebaseUser captured,
+            ScopeSnapshot.SelectionContext started, CurrentSelection live, DocumentSnapshot snapshot) {
+        return adapt(auth, captured, started, live, snapshot, true);
+    }
+
+    private static void requireAuth(FirebaseAuth auth, FirebaseUser captured) {
+        if (auth == null || captured == null || auth.getCurrentUser() != captured)
+            throw new IllegalArgumentException("Your account changed. Reopen this record.");
+    }
+
+    /** Recheck both actual FirebaseUser and live session/selection tokens.
+     * Call again before a write after any suspension; server rules are still required. */
+    public static ScopeSnapshot.SelectionContext requireCurrentSelection(FirebaseAuth auth,
+            FirebaseUser captured, ScopeSnapshot.SelectionContext started, CurrentSelection live) {
+        requireAuth(auth, captured);
+        if (started == null || live == null || !started.belongsTo(captured))
+            throw new IllegalArgumentException("Missing authenticated selection context");
+        ScopeSnapshot.SelectionContext current = live.current();
+        started.requireSame(current);
+        requireAuth(auth, captured);
+        return current;
     }
 
     private static ScopeSnapshot.Read adapt(FirebaseAuth auth, FirebaseUser captured,
-                                            DocumentSnapshot snapshot, boolean requireServer) {
-        if (auth == null || captured == null || auth.getCurrentUser() != captured)
-            throw new IllegalArgumentException("Your account changed. Reopen this record.");
+            ScopeSnapshot.SelectionContext started, CurrentSelection live, DocumentSnapshot snapshot,
+            boolean requireServer) {
+        requireCurrentSelection(auth, captured, started, live);
         if (snapshot == null || !snapshot.exists() || snapshot.getMetadata().hasPendingWrites()
                 || (requireServer && snapshot.getMetadata().isFromCache()))
             throw new IllegalArgumentException("Connect and refresh this record.");
         ScopeSnapshot.Read result = ScopeSnapshot.fromCommittedSnapshot(snapshot.getReference().getPath(),
-                captured.getUid(), snapshot.getData(DocumentSnapshot.ServerTimestampBehavior.NONE),
+                started, snapshot.getData(DocumentSnapshot.ServerTimestampBehavior.NONE),
                 ScopeSnapshotFirebase::special, requireServer);
-        if (auth.getCurrentUser() != captured)
-            throw new IllegalArgumentException("Your account changed. Reopen this record.");
+        result.requireCurrent(requireCurrentSelection(auth, captured, started, live));
         return result;
     }
 }

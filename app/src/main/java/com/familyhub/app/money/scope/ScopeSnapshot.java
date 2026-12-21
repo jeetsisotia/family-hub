@@ -201,26 +201,61 @@ public final class ScopeSnapshot {
     }
 
     /**
+     * Immutable repository-owned auth/selection snapshot. Tokens compare by identity,
+     * not by equals/hash/string: the repository rotates the session token on every
+     * sign-in/out and the selection epoch on every family selection transition,
+     * even A -> B -> A or personal -> family -> personal. A blank family is allowed
+     * only for an explicitly known solo selection; null/unknown is rejected.
+     * Never derive these tokens or intended family from form data.
+     */
+    public static final class SelectionContext {
+        private final String uid, activeFamilyId;
+        private final Object authenticatedUser, sessionToken, selectionEpoch;
+
+        SelectionContext(String uid, Object authenticatedUser, Object sessionToken,
+                         Object selectionEpoch, String activeFamilyId) {
+            requireUid(uid);
+            if (authenticatedUser == null || sessionToken == null || selectionEpoch == null)
+                throw bad("Missing authenticated selection context");
+            if (activeFamilyId == null) throw bad("Missing active family context");
+            if (!activeFamilyId.isEmpty()) requireSegment(activeFamilyId);
+            this.uid = uid; this.authenticatedUser = authenticatedUser;
+            this.sessionToken = sessionToken; this.selectionEpoch = selectionEpoch;
+            this.activeFamilyId = activeFamilyId;
+        }
+
+        boolean belongsTo(Object user) { return authenticatedUser == user; }
+
+        void requireSame(SelectionContext current) {
+            if (current == null || !uid.equals(current.uid)
+                    || authenticatedUser != current.authenticatedUser || sessionToken != current.sessionToken)
+                throw bad("Your account changed. Reopen this record.");
+            if (!activeFamilyId.equals(current.activeFamilyId) || selectionEpoch != current.selectionEpoch)
+                throw bad("Your family changed. Reopen this record.");
+        }
+    }
+
+    /**
      * Immutable trusted read handle. raw storage excludes only adapter-added transients,
      * and is never built from an untrusted form. record() is the read/UI representation.
      */
     public static final class Read {
         private final Path path;
-        private final String uid;
+        private final SelectionContext openedContext;
         private final Long revision;
         private final boolean serverFresh;
         private final byte[] fingerprint;
         private final Map<String, Object> storage, record;
 
-        private Read(Path path, String uid, Long revision, boolean serverFresh, byte[] fingerprint, Map<String, Object> storage) {
-            this.path = path; this.uid = uid; this.revision = revision; this.serverFresh = serverFresh;
+        private Read(Path path, SelectionContext openedContext, Long revision, boolean serverFresh, byte[] fingerprint, Map<String, Object> storage) {
+            this.path = path; this.openedContext = openedContext; this.revision = revision; this.serverFresh = serverFresh;
             this.fingerprint = fingerprint.clone();
             this.storage = storage;
             if (!Collections.disjoint(storage.keySet(), TRANSIENT)) throw bad("Unexpected transient metadata");
             Map<String, Object> decorated = new LinkedHashMap<>(storage);
             decorated.put("_scopeKind", path.kind);
             decorated.put("_scopeFamilyId", path.family);
-            decorated.put("_scopeReadUid", uid);
+            decorated.put("_scopeReadUid", openedContext.uid);
             decorated.put("_scopeReadRevision", revision);
             decorated.put("_scopeReadFingerprint", ScopeIdentity.hex(this.fingerprint));
             this.record = Collections.unmodifiableMap(decorated);
@@ -230,7 +265,7 @@ public final class ScopeSnapshot {
         public String familyId() { return path.family; }
         public String collection() { return path.collection; }
         public String documentId() { return path.id; }
-        public String readUid() { return uid; }
+        public String readUid() { return openedContext.uid; }
         public Long revision() { return revision; }
         public boolean isServerFresh() { return serverFresh; }
         public byte[] fingerprint() { return fingerprint.clone(); }
@@ -238,20 +273,21 @@ public final class ScopeSnapshot {
         /** Serializer boundary for a trusted snapshot; do not pass untrusted form data here. */
         public Map<String, Object> storageSnapshot() { return storage; }
 
-        /** Evaluate against the current authenticated session/profile, not the UI selector. */
-        public void requireCurrent(String activeUid, String activeFamilyId) {
-            if (!uid.equals(activeUid)) throw bad("Your account changed. Reopen this record.");
-            if ("family".equals(path.kind) && !path.family.equals(activeFamilyId))
+        /** Evaluate against the live repository-owned selection context, not caller/form strings.
+         * This applies to personal records too: their intended family/selection must not drift. */
+        public void requireCurrent(SelectionContext current) {
+            openedContext.requireSame(current);
+            if ("family".equals(path.kind) && !path.family.equals(current.activeFamilyId))
                 throw bad("Your family changed. Reopen this record.");
         }
 
         /** Caller must obtain fresh by an online transaction read and recheck auth/rules.
          * Phase-A schema-unaware edits may retain revision, so compare the full typed
          * persisted snapshot digest, not revision alone. */
-        public void requireSameFreshRead(Read fresh, String activeUid, String activeFamilyId) {
-            requireCurrent(activeUid, activeFamilyId);
+        public void requireSameFreshRead(Read fresh, SelectionContext current) {
+            requireCurrent(current);
             if (fresh == null) throw bad("Record no longer exists. Reopen this record.");
-            fresh.requireCurrent(activeUid, activeFamilyId);
+            fresh.requireCurrent(current);
             if (!fresh.serverFresh) throw bad("Connect and refresh this record.");
             if (!path.exact.equals(fresh.path.exact) || !java.util.Objects.equals(revision, fresh.revision)
                     || !MessageDigest.isEqual(fingerprint, fresh.fingerprint))
@@ -260,13 +296,16 @@ public final class ScopeSnapshot {
     }
 
     @SuppressWarnings("unchecked")
-    static Read fromCommittedSnapshot(String exactPath, String uid, Map<String, ?> data, SpecialValue special, boolean serverFresh) {
-        if (data == null || special == null) throw bad("No committed snapshot");
-        Path path = new Path(exactPath, uid);
+    static Read fromCommittedSnapshot(String exactPath, SelectionContext selection, Map<String, ?> data,
+                                      SpecialValue special, boolean serverFresh) {
+        if (data == null || special == null || selection == null) throw bad("No committed snapshot or selection");
+        Path path = new Path(exactPath, selection.uid);
+        if ("family".equals(path.kind) && !path.family.equals(selection.activeFamilyId))
+            throw bad("Your family changed. Reopen this record.");
         Adapted adapted = adapt(data, special, new Budget(), 0);
         Map<String, Object> storage = (Map<String, Object>)adapted.raw;
         Long revision = revision(storage, path);
         byte[] fingerprint = ScopeIdentity.fingerprint((Map<String, Object>)adapted.canonical);
-        return new Read(path, uid, revision, serverFresh, fingerprint, storage);
+        return new Read(path, selection, revision, serverFresh, fingerprint, storage);
     }
 }

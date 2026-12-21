@@ -12,6 +12,11 @@ public final class ScopeSnapshotTest {
     private static int checks;
     private static final String FAMILY = "families/A/expenses/id", PERSONAL = "users/u/expenses/id";
     private static final String LINEAGE = "bff448d9-ebc1-43af-9fcb-130098404778";
+    private static final Object FIREBASE_USER = new Object(), SESSION = new Object(), SELECTION = new Object();
+    private static ScopeSnapshot.SelectionContext selection(String uid, Object user, Object session, Object epoch, String family) {
+        return new ScopeSnapshot.SelectionContext(uid, user, session, epoch, family);
+    }
+    private static final ScopeSnapshot.SelectionContext A = selection("u", FIREBASE_USER, SESSION, SELECTION, "A");
 
     private static void check(boolean condition, String name) {
         if (!condition) throw new AssertionError(name);
@@ -27,7 +32,10 @@ public final class ScopeSnapshotTest {
     }
     private static Map<String, Object> one(Object value) { return Collections.singletonMap("v", value); }
     private static ScopeSnapshot.Read read(String path, String uid, Map<String, ?> map, boolean server) {
-        return ScopeSnapshot.fromCommittedSnapshot(path, uid, map, v -> {
+        return read(path, selection(uid, FIREBASE_USER, SESSION, SELECTION, "A"), map, server);
+    }
+    private static ScopeSnapshot.Read read(String path, ScopeSnapshot.SelectionContext context, Map<String, ?> map, boolean server) {
+        return ScopeSnapshot.fromCommittedSnapshot(path, context, map, v -> {
             if (v instanceof TestTime) return new ScopeIdentity.Time(((TestTime)v).seconds, ((TestTime)v).nanos);
             if (v instanceof TestBlob) return ((TestBlob)v).bytes.clone();
             throw new IllegalArgumentException("Unsupported");
@@ -75,15 +83,46 @@ public final class ScopeSnapshotTest {
         rejects(() -> read("families/../expenses/id", "u", one(42L), true), "invalid family segment");
         rejects(() -> read("families/A/expenses/__reserved__", "u", one(42L), true), "reserved id");
         rejects(() -> read(FAMILY, "", one(42L), true), "missing auth");
-        rejects(() -> opened.requireCurrent("other", "A"), "account switched");
-        rejects(() -> opened.requireCurrent("u", "B"), "family switched");
-        opened.requireCurrent("u", "A"); checks++;
-        personal.requireCurrent("u", "B"); checks++;
-        rejects(() -> opened.requireSameFreshRead(opened, "u", "A"), "cache/opened cannot prove fresh");
-        opened.requireSameFreshRead(read(FAMILY, "u", one(42L), true), "u", "A"); checks++;
-        rejects(() -> opened.requireSameFreshRead(read(FAMILY, "u", one(43L), true), "u", "A"), "legacy stale edit");
-        rejects(() -> opened.requireSameFreshRead(read(PERSONAL, "u", one(42L), true), "u", "A"), "same id different path");
-        rejects(() -> opened.requireSameFreshRead(null, "u", "A"), "missing source");
+        ScopeSnapshot.SelectionContext otherUid = selection("other", new Object(), new Object(), new Object(), "A");
+        ScopeSnapshot.SelectionContext newUserSameUid = selection("u", new Object(), SESSION, SELECTION, "A");
+        ScopeSnapshot.SelectionContext newSessionSameUid = selection("u", FIREBASE_USER, new Object(), SELECTION, "A");
+        ScopeSnapshot.SelectionContext B = selection("u", FIREBASE_USER, SESSION, new Object(), "B");
+        ScopeSnapshot.SelectionContext backToA = selection("u", FIREBASE_USER, SESSION, new Object(), "A");
+        ScopeSnapshot.SelectionContext solo = selection("u", FIREBASE_USER, SESSION, new Object(), "");
+        rejects(() -> opened.requireCurrent(otherUid), "account switched");
+        rejects(() -> opened.requireCurrent(newUserSameUid), "same uid new FirebaseUser");
+        rejects(() -> personal.requireCurrent(newSessionSameUid), "same uid reused FirebaseUser new session");
+        rejects(() -> opened.requireCurrent(B), "family switched");
+        rejects(() -> personal.requireCurrent(B), "personal form family changed");
+        rejects(() -> personal.requireCurrent(backToA), "personal A to B to A invalidates form");
+        rejects(() -> opened.requireCurrent(backToA), "family A to B to A invalidates form");
+        rejects(() -> personal.requireCurrent(solo), "personal form selection changed to solo");
+        rejects(() -> read(FAMILY, B, one(42L), true), "family path cannot use another active family context");
+        rejects(() -> read(FAMILY, solo, one(42L), true), "family path cannot use solo context");
+        rejects(() -> selection("u", FIREBASE_USER, SESSION, SELECTION, null), "missing family context");
+        rejects(() -> selection("u", FIREBASE_USER, null, SELECTION, "A"), "missing session token");
+        rejects(() -> selection("u", FIREBASE_USER, SESSION, null, "A"), "missing selection epoch");
+        rejects(() -> opened.requireCurrent(null), "missing live context");
+        opened.requireCurrent(A); checks++;
+        personal.requireCurrent(A); checks++;
+        read(PERSONAL, solo, one(42L), false).requireCurrent(solo); checks++;
+        // Same text/equal token values do not authorize a distinct object epoch.
+        ScopeSnapshot.SelectionContext equalTokenA = selection("u", FIREBASE_USER, SESSION, new String("epoch"), "A");
+        ScopeSnapshot.SelectionContext equalTokenB = selection("u", FIREBASE_USER, SESSION, new String("epoch"), "A");
+        rejects(() -> read(PERSONAL, equalTokenA, one(42L), false).requireCurrent(equalTokenB), "epoch identity not equals");
+        rejects(() -> opened.requireSameFreshRead(read(FAMILY, newUserSameUid, one(42L), true), A), "stale current vs new auth user");
+        rejects(() -> personal.requireSameFreshRead(read(PERSONAL, newSessionSameUid, one(42L), true), A), "stale current vs new same-uid session");
+        rejects(() -> personal.requireSameFreshRead(read(PERSONAL, B, one(42L), true), A), "stale current vs new selection");
+        rejects(() -> opened.requireSameFreshRead(read(FAMILY, A, one(42L), true), backToA), "new current vs stale opened and fresh");
+        rejects(() -> personal.requireSameFreshRead(read(PERSONAL, backToA, one(42L), true), backToA), "personal round trip");
+        // Independent capture with same user and tokens is valid.
+        ScopeSnapshot.SelectionContext stable = selection("u", FIREBASE_USER, SESSION, SELECTION, "A");
+        opened.requireSameFreshRead(read(FAMILY, stable, one(42L), true), stable); checks++;
+        rejects(() -> opened.requireSameFreshRead(opened, A), "cache/opened cannot prove fresh");
+        opened.requireSameFreshRead(read(FAMILY, "u", one(42L), true), A); checks++;
+        rejects(() -> opened.requireSameFreshRead(read(FAMILY, "u", one(43L), true), A), "legacy stale edit");
+        rejects(() -> opened.requireSameFreshRead(read(PERSONAL, "u", one(42L), true), A), "same id different path");
+        rejects(() -> opened.requireSameFreshRead(null, A), "missing source");
         check(!fingerprint(read(FAMILY, "u", one(42.0), true)).equals(fingerprint(opened)), "integer and double distinct");
         check(fingerprint(read(FAMILY, "u", one(12.34), true)).equals(canonical(one(new ScopeIdentity.Decimal(new BigDecimal(12.34).toPlainString())))), "explicit exact finite binary64 conversion");
         check(!fingerprint(read(FAMILY, "u", one(12.34), true)).equals(canonical(one(new ScopeIdentity.Decimal("12.34")))), "no shortest-decimal ambiguity");
@@ -103,9 +142,9 @@ public final class ScopeSnapshotTest {
         ScopeSnapshot.Read opened1 = read(FAMILY, "u", familySchema, false);
         check(opened1.revision() == 0L, "schema 1 family reader may differ lineage owner");
         Map<String, Object> changed = new LinkedHashMap<>(familySchema); changed.put("amount", 11L);
-        rejects(() -> opened1.requireSameFreshRead(read(FAMILY, "u", changed, true), "u", "A"), "schema unaware changed amount same revision");
+        rejects(() -> opened1.requireSameFreshRead(read(FAMILY, "u", changed, true), A), "schema unaware changed amount same revision");
         changed.put("scopeRevision", 1L);
-        rejects(() -> opened1.requireSameFreshRead(read(FAMILY, "u", changed, true), "u", "A"), "revision changed");
+        rejects(() -> opened1.requireSameFreshRead(read(FAMILY, "u", changed, true), A), "revision changed");
         rejects(() -> read(FAMILY, "u", schema("family", "B", "other", 0), true), "stored wrong family");
         rejects(() -> read(FAMILY, "u", schema("personal", "", "other", 0), true), "stored wrong kind");
         rejects(() -> read(PERSONAL, "u", schema("personal", "", "other", 0), true), "stored wrong personal lineage owner");
