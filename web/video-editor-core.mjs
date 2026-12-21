@@ -2,7 +2,7 @@
 // Source files remain local File references: there is no application byte or
 // ten-minute duration quota. The recorder still buffers encoded chunks until
 // a device-safe streaming export is implemented and verified.
-export const LIMITS = Object.freeze({files:6, clips:20, recordingBytes:100*1024*1024,
+export const LIMITS = Object.freeze({historyStates:31, recordingBytes:100*1024*1024,
   exportSeconds:60, maxEdge:4096, minClip:0.1});
 const EXTENSIONS = Object.freeze({'video/mp4':'mp4','video/quicktime':'mov','video/webm':'webm','video/x-m4v':'m4v','video/m4v':'m4v'});
 const ALLOWED = new Set(Object.keys(EXTENSIONS));
@@ -48,7 +48,7 @@ function grade(g) {
 }
 export function addClip(p,s,id) {
   const source=validateSource(s); identifier(id);
-  if(p.clips.length>=LIMITS.clips || p.clips.some(c=>c.id===id)) throw new Error('Too many clips or duplicate clip.');
+  if(p.clips.some(c=>c.id===id)) throw new Error('Duplicate clip ID.');
   return {...p,clips:[...p.clips,{id,source,start:0,end:source.duration,grade:{...NEUTRAL},volume:1,title:''}]};
 }
 function locate(p,id) {
@@ -69,7 +69,7 @@ export function editClip(p,id,patch) {
 }
 export function splitClip(p,id,t,newId) {
   const i=locate(p,id),c=p.clips[i]; identifier(newId);
-  if(p.clips.length>=LIMITS.clips||p.clips.some(x=>x.id===newId)) throw new Error('Too many clips or duplicate clip.');
+  if(p.clips.some(x=>x.id===newId)) throw new Error('Duplicate clip ID.');
   finite(t,c.start+LIMITS.minClip,c.end-LIMITS.minClip,'split point');
   const a={...c,end:t},b={...c,id:newId,start:t,grade:{...c.grade}};
   return {...p,clips:[...p.clips.slice(0,i),a,b,...p.clips.slice(i+1)]};
@@ -82,6 +82,19 @@ export function moveClip(p,id,delta) {
 }
 export function removeClip(p,id) {locate(p,id);return {...p,clips:p.clips.filter(c=>c.id!==id)};}
 export function totalDuration(p) {return p.clips.reduce((sum,c)=>sum+(c.end-c.start),0);}
+// The history bound limits retained project metadata, not active clips or
+// sources. All undo/redo states keep their source references until discarded.
+export function appendHistory(history,cursor,next){
+  if(!Array.isArray(history)||!Number.isInteger(cursor)||cursor<0||cursor>=history.length)
+    throw new Error('Invalid edit history.');
+  const states=[...history.slice(0,cursor+1),next].slice(-LIMITS.historyStates);
+  return {history:states,cursor:states.length-1};
+}
+export function unreferencedSourceIds(history,sourceIds){
+  const retained=new Set();
+  for(const p of history)for(const c of p.clips)retained.add(c.source.id);
+  return [...sourceIds].filter(id=>!retained.has(id));
+}
 export function gradeFilter(g) {
   const x=grade(g),f=v=>String(Math.round((1+v/100)*100)/100);
   return 'brightness('+f(x.brightness)+') contrast('+f(x.contrast)+') saturate('+f(x.saturation)+')';

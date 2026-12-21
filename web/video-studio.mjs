@@ -1,5 +1,5 @@
 import { LIMITS, newProject, validateSource, validateFileSize, advanceRecordingBytes, addClip, editClip, splitClip, moveClip, removeClip,
-  totalDuration, gradeFilter, renderSize, exportPlan, originalCopyPlan, originalCopyFile, mediaFileType, pickMime, BASIC_KEYS, TONE_KEYS, NEUTRAL, applyTone } from './video-editor-core.mjs';
+  totalDuration, appendHistory, unreferencedSourceIds, gradeFilter, renderSize, exportPlan, originalCopyPlan, originalCopyFile, mediaFileType, pickMime, BASIC_KEYS, TONE_KEYS, NEUTRAL, applyTone } from './video-editor-core.mjs';
 
 const $ = id => document.getElementById(id), player=$('player'), canvas=$('preview');
 const sources=new Map();
@@ -9,6 +9,12 @@ const project=()=>history[cursor], current=()=>project().clips.find(c=>c.id===se
 const uuid=()=>crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');
 const busy=()=>!!importAbort||!!exportAbort;
 const status=s=>{$('status').textContent=s;};
+function pruneSources(){
+  for(const id of unreferencedSourceIds(history,sources.keys())){
+    const src=sources.get(id);if(src)URL.revokeObjectURL(src.url);
+    sources.delete(id);
+  }
+}
 const stamp=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
 const errorText=e=>e instanceof Error?e.message:'The operation could not be completed.';
 const aborted=()=>new DOMException('Operation cancelled.','AbortError');
@@ -21,13 +27,13 @@ function waitFor(el,event,signal,timeout=12000) {
     const clean=()=>{clearTimeout(timer);el.removeEventListener(event,ok);el.removeEventListener('error',fail);signal?.removeEventListener('abort',cancel);};
     const ok=()=>{clean();resolve();},fail=()=>{clean();reject(new Error('The browser could not decode this video.'));},cancel=()=>{clean();reject(aborted());};
     el.addEventListener(event,ok,{once:true});el.addEventListener('error',fail,{once:true});signal?.addEventListener('abort',cancel,{once:true});
-    timer=setTimeout(()=>{clean();reject(new Error('Video did not become ready.'));},timeout);
+    if(timeout!==null)timer=setTimeout(()=>{clean();reject(new Error('Video did not become ready.'));},timeout);
   });
 }
 function unload(video){video.pause();video.removeAttribute('src');video.load();}
-async function loadVideo(video,url,signal) {
+async function loadVideo(video,url,signal,timeout=12000) {
   signalCheck(signal);
-  const ready=waitFor(video,'loadedmetadata',signal);
+  const ready=waitFor(video,'loadedmetadata',signal,timeout);
   video.src=url;video.load();await ready;signalCheck(signal);
   if(!Number.isFinite(video.duration)||video.videoWidth<2||video.videoHeight<2)throw new Error('Unsupported video metadata.');
 }
@@ -137,7 +143,9 @@ function sync(){
   for(const id of ['split','play','seek'])$(id).disabled=block||!c||!previewReady;
   $('remove').disabled=busy()||!c;
   $('editor').disabled=block||!c||!previewReady;$('grades').disabled=block||!c||!previewReady||!canColour;$('tone').disabled=block||!c||!previewReady||!canTone;
-  $('files').disabled=busy();const choice=exportChoice();$('export').disabled=!choice;$('export').textContent=choice?.mode==='original'?'Save original':'Export clip';$('clear').disabled=false;
+  $('files').disabled=busy();if($('import-panel'))$('import-panel').hidden=!importAbort;
+  if($('clearHistory'))$('clearHistory').disabled=block||history.length<=1;
+  const choice=exportChoice();$('export').disabled=!choice;$('export').textContent=choice?.mode==='original'?'Save original':'Export clip';$('clear').disabled=false;
   $('empty').hidden=!!c&&previewReady;
   $('empty').textContent=c?(loading?'Opening video…':'No decoded preview. Try another clip.'):'Select a local video to start.';
   if(c){
@@ -149,7 +157,7 @@ function sync(){
     for(const key of [...BASIC_KEYS,...TONE_KEYS]){$(key).value=String(c.grade[key]);$(key+'Value').textContent=String(c.grade[key]);}
   }
   $('limits').textContent='Temporary draft; clear or leave this page to remove local media. '+(!canColour?'Basic colour rendering is unsupported here. ':'')+(!canTone?'Manual tone rendering is unsupported here. ':'')+
-    'No fixed import file-size or duration quota; device decoding and storage still apply (up to six files, 4096 px source edge). An unchanged single clip can be saved without re-encoding or a fixed byte quota; original metadata is retained. '+(!exportSupport()?'This browser cannot record the edited canvas with audio. ': 'Edited single-clip export: 1–60 sec, up to 1280 px, 30 fps target; temporary 100 MiB recording buffer for memory safety. Preview volume control may vary by browser. ')+
+    'No fixed import byte, duration, source-count or clip-count quota; device resources and decoding still apply (4096 px source edge). Undo/redo retains 30 edit steps; clear edit history to release removed media. An unchanged single clip can be saved without re-encoding or a fixed byte quota; original metadata is retained. '+(!exportSupport()?'This browser cannot record the edited canvas with audio. ': 'Edited single-clip export: 1–60 sec, up to 1280 px, 30 fps target; temporary 100 MiB recording buffer for memory safety. Preview volume control may vary by browser. ')+
     'Manual tone uses a reduced-resolution preview; export with manual tone is disabled pending frame-rate and colour-quality verification. Multi-clip export is not available yet.';
 }
 async function choose(id){
@@ -170,10 +178,9 @@ async function choose(id){
 }
 function commit(next,id=selected,reload=false){
   if(next===project())return;
-  discardResult();history=history.slice(0,cursor+1);history.push(next);
-  if(history.length>31)history.shift();cursor=history.length-1;
+  discardResult();({history,cursor}=appendHistory(history,cursor,next));pruneSources();
   const previous=selected;selected=next.clips.some(x=>x.id===id)?id:(next.clips[0]?.id??null);
-  if(reload||selected!==previous){void choose(selected);return;}
+  if(reload||selected!==previous)return choose(selected);
   const c=current();if(c){player.volume=c.volume;player.muted=c.volume===0;if(player.currentTime<c.start||player.currentTime>c.end){player.pause();player.currentTime=c.start;}paint();}
   sync();
 }
@@ -183,27 +190,46 @@ $('files').onchange=async()=>{
   if(!files.length||busy())return;
   previewStop();previewAbort?.abort();loading=false;previewReady=false;
   const controller=new AbortController();importAbort=controller;const token=generation;
-  sync();let next=project(),last=null,ok=0,failures=[];
+  sync();let next=project(),last=null,ok=0,attempted=0,failures=[];
+  if($('importProgress')){$('importProgress').max=files.length;$('importProgress').value=0;}
+  if($('cancelImport'))$('cancelImport').disabled=false;
+  status('Importing '+files.length+' local video(s)…');
   for(const file of files){
     if(controller.signal.aborted)break;
-    const id=uuid(),clipId=uuid(),probe=document.createElement('video');probe.playsInline=true;probe.preload='metadata';
+    const probe=document.createElement('video');probe.playsInline=true;probe.preload='metadata';
     let url=null;
     try{
-      if(sources.size>=LIMITS.files)throw new Error('Local limit: six source files.');
+      const id=uuid(),clipId=uuid();
+      if(sources.has(id))throw new Error('Source ID collision. Please retry this file.');
       validateFileSize(file.size);
       const type=mediaFileType(file);if(!['video/mp4','video/quicktime','video/webm','video/x-m4v','video/m4v'].includes(type))throw new Error('Unsupported video type.');
-      url=URL.createObjectURL(file);await loadVideo(probe,url,controller.signal);
+      // Import metadata can be slow for huge local files; the cancel control
+      // is the escape hatch instead of an arbitrary deadline. Stale HTML
+      // without the cancel control retains the original timeout.
+      url=URL.createObjectURL(file);await loadVideo(probe,url,controller.signal,$('cancelImport')?null:12000);
       const meta=validateSource({id,name:file.name,type,size:file.size,duration:probe.duration,width:probe.videoWidth,height:probe.videoHeight});
       const updated=addClip(next,meta,clipId);signalCheck(controller.signal);
       sources.set(id,{file,url});url=null;next=updated;last=clipId;ok++;
     }catch(e){if(!controller.signal.aborted)failures.push(errorText(e));}
-    finally{unload(probe);if(url)URL.revokeObjectURL(url);}
+    finally{
+      unload(probe);if(url)URL.revokeObjectURL(url);attempted++;
+      if(token===generation&&$('importProgress'))$('importProgress').value=attempted;
+    }
   }
-  if(token!==generation||controller.signal.aborted)return;
+  // Clearing the project takes precedence over cancellation; never revive
+  // old provisional imports into a new generation.
+  if(token!==generation||importAbort!==controller)return;
   importAbort=null;
-  if(ok){commit(next,last,true);status(ok+' clip(s) opened locally.'+(failures.length?' Other files rejected: '+failures[0]:''));}
-  else{await choose(selected);if(token===generation&&!busy())status(failures[0]||'No video opened.');}
+  const cancelled=controller.signal.aborted;
+  const message=(cancelled?'Import cancelled. ':'')+ok+' clip(s) opened locally.'+
+    (failures.length?' '+failures.length+' rejected: '+failures[0]:'');
+  if(ok){await commit(next,last,true);if(token===generation&&!busy()&&selected===last)status(message);}
+  else{await choose(selected);if(token===generation&&!busy())status(cancelled?'Import cancelled. Existing project unchanged.':failures[0]||'No video opened.');}
 };
+$('cancelImport')?.addEventListener('click',()=>{
+  if(!importAbort)return;
+  $('cancelImport').disabled=true;status('Cancelling remaining imports…');importAbort.abort();
+});
 $('play').onclick=async()=>{
   if(busy()||loading||!previewReady||!current()||document.hidden)return;
   if(!player.paused){previewStop();return;}
@@ -232,6 +258,12 @@ function browseHistory(delta){
   cursor+=delta;void choose(project().clips.some(c=>c.id===selected)?selected:project().clips[0]?.id??null);
 }
 $('undo').onclick=()=>browseHistory(-1);$('redo').onclick=()=>browseHistory(1);
+$('clearHistory')?.addEventListener('click',()=>{
+  if(busy()||loading||history.length<=1)return;
+  if(!confirm('Clear undo and redo history? The current project and original files will remain unchanged.'))return;
+  history=[project()];cursor=0;pruneSources();sync();
+  status('Undo and redo history cleared. Current project preserved.');
+});
 function clear(){
   generation++;previewAbort?.abort();importAbort?.abort();exportAbort?.abort();previewAbort=importAbort=exportAbort=null;
   previewStop();unload(player);for(const s of sources.values())URL.revokeObjectURL(s.url);sources.clear();

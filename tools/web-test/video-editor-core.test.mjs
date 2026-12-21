@@ -144,3 +144,37 @@ test('encoded recording guard remains separate and rejects oversized chunks befo
  assert.equal(m.advanceRecordingBytes(cap,0),cap);
  for(const [current,chunk] of [[cap,1],[0,cap+1],[cap+1,0],[-1,1],[0,-1],[NaN,1],[1,Infinity],[1,1.5]])assert.throws(()=>m.advanceRecordingBytes(current,chunk),/recording buffer/);
 });
+test('large projects exceed old source/clip quotas while retaining unique clip IDs and split integrity',()=>{
+ let p=m.newProject();
+ for(let i=0;i<100;i++)p=m.addClip(p,{...src,id:'src'+i},'clip'+i);
+ assert.equal(p.clips.length,100);
+ assert.equal(new Set(p.clips.map(c=>c.source.id)).size,100);
+ assert.throws(()=>m.addClip(p,src,'clip0'),/Duplicate/);
+ p=m.splitClip(p,'clip0',5,'splitPart');
+ assert.equal(p.clips.length,101);
+ assert.equal(p.clips[0].source.id,p.clips[1].source.id);
+ assert.throws(()=>m.splitClip(p,'clip1',5,'splitPart'),/Duplicate/);
+ assert.equal(m.LIMITS.files,undefined);assert.equal(m.LIMITS.clips,undefined);
+});
+test('history-aware reclamation preserves active/undo/redo/shared split sources and releases abandoned branches',()=>{
+ const empty=m.newProject(),a=m.addClip(empty,{...src,id:'a'},'ca'),ab=m.addClip(a,{...src,id:'b'},'cb');
+ const ac=m.addClip(a,{...src,id:'c'},'cc');
+ const h=[empty,a,ab];
+ assert.deepEqual(m.unreferencedSourceIds(h,['a','b','unused']),['unused']);
+ const branch=m.appendHistory(h,1,ac);
+ assert.equal(branch.cursor,2);
+ assert.deepEqual(m.unreferencedSourceIds(branch.history,['a','b','c']),['b']);
+ const split=m.splitClip(ac,'ca',5,'a2'),removed=m.removeClip(split,'ca');
+ assert.deepEqual(m.unreferencedSourceIds([removed],['a','c']),[]);
+ const onlyC=m.removeClip(removed,'a2');
+ assert.deepEqual(m.unreferencedSourceIds([removed,onlyC],['a','c']),[]);
+ assert.deepEqual(m.unreferencedSourceIds([onlyC],['a','c']),['a']);
+});
+test('history eviction bounds snapshots, allowing old unreachable sources to be reclaimed',()=>{
+ let state={history:[m.addClip(m.newProject(),{...src,id:'old'},'oldclip')],cursor:0};
+ for(let i=0;i<m.LIMITS.historyStates;i++){
+   state=m.appendHistory(state.history,state.cursor,m.addClip(m.newProject(),{...src,id:'new'},'newclip'));
+ }
+ assert.equal(state.history.length,31);assert.equal(state.cursor,30);
+ assert.deepEqual(m.unreferencedSourceIds(state.history,['old','new']),['old']);
+});

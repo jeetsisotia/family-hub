@@ -102,7 +102,7 @@ test('unchanged copy chooses before encoder capability, edited export still gate
 
 test('source import uses File references, no byte quota or read-all, and recorder rejects oversized chunks including final chunk',()=>{
  const html=file('video-studio.html'),script=file('video-studio.mjs');
- assert.match(html,/No fixed import byte or duration quota/);
+ assert.match(html,/No fixed import byte, duration, source-count or clip-count quota/);
  assert.match(html,/temporary 100 MiB recording buffer/);
  assert.match(script,/validateFileSize\(file.size\)/);
  assert.match(script,/URL.createObjectURL\(file\)/);
@@ -112,4 +112,58 @@ test('source import uses File references, no byte quota or read-all, and recorde
  assert.match(recorder,/recordingError=e;chunks.length=0;finishPlayback/);
  assert.match(script,/signalCheck\(signal\);if\(recordingError\)throw recordingError;\s*const type=recorder.mimeType/);
  assert.match(script,/acceptingChunks=false;chunks.length=0/);
+});
+test('import cancellation preserves completed clips and prior project, clear-race never resurrects discarded media',async()=>{
+ const {runInNewContext}=await import('node:vm');
+ const m=await import('../../web/video-editor-core.mjs');
+ const script=file('video-studio.mjs');
+ const source=script.slice(script.indexOf("$('files').onchange=async()=>{"),script.indexOf("$('play').onclick="));
+ const prior=m.addClip(m.newProject(),{id:'old',name:'old.mp4',type:'video/mp4',size:1000,duration:10,width:320,height:180},'oldclip');
+ async function simulate(clear,collision=false){
+   let p=prior,sequence=0;const revoked=[],messages=[],sources=new Map([['old',{url:'url:old',file:{}}]]);
+   let entered;const secondEntered=new Promise(resolve=>entered=resolve);
+   const files=[{name:'first.mp4',size:1000,type:'video/mp4'},{name:'second.mp4',size:1000,type:'video/mp4'},{name:'third.mp4',size:1000,type:'video/mp4'}];
+   const elements={files:{files,value:'chosen'},importProgress:{},cancelImport:{addEventListener(_,fn){this.click=fn;}}};
+   const ctx={
+     $:id=>elements[id],sources,project:()=>p,busy:()=>!!ctx.importAbort,previewStop(){},previewAbort:null,
+     loading:false,previewReady:false,AbortController,generation:0,importAbort:null,selected:'oldclip',
+     sync(){},status(s){messages.push(s);},uuid:()=>++sequence===1&&collision?'old':String(sequence),
+     document:{createElement:()=>({duration:10,videoWidth:320,videoHeight:180})},
+     URL:{createObjectURL:f=>'url:'+f.name,revokeObjectURL:u=>revoked.push(u)},
+     loadVideo:async(_,url,signal)=>{
+       if(url==='url:second.mp4'){entered();await new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(new Error('cancel')),{once:true}));}
+     },
+     unload(){},validateFileSize:m.validateFileSize,mediaFileType:m.mediaFileType,validateSource:m.validateSource,addClip:m.addClip,
+     signalCheck:s=>{if(s.aborted)throw new Error('cancel');},errorText:e=>e.message,
+     commit:async(next,id)=>{p=next;ctx.selected=id;},choose:async()=>{}
+   };
+   runInNewContext(source,ctx);const job=elements.files.onchange();await secondEntered;
+   if(clear){ctx.generation++;ctx.importAbort.abort();ctx.importAbort=null;for(const item of sources.values())revoked.push(item.url);sources.clear();p=m.newProject();}
+   else elements.cancelImport.click();
+   await job;
+   assert.equal(ctx.importAbort,null);
+   if(clear){assert.equal(p.clips.length,0);assert.equal(sources.size,0);}
+   else if(collision){
+     assert.equal(p.clips.length,1);assert.equal(p.clips[0].id,'oldclip');assert.equal(sources.size,1);
+     assert.equal(sources.get('old').url,'url:old');assert.match(messages.at(-1),/Existing project unchanged/);
+     assert.equal(revoked.includes('url:first.mp4'),false);
+   }else{
+     assert.equal(p.clips.length,2);assert.equal(p.clips[0].id,'oldclip');assert.equal(p.clips[1].source.name,'first.mp4');
+     assert.equal(sources.size,2);assert.match(messages.at(-1),/Import cancelled. 1 clip/);
+   }
+   assert.ok(revoked.includes('url:second.mp4'));
+   assert.equal(revoked.includes('url:third.mp4'),false);
+ }
+ await simulate(false);await simulate(true);await simulate(false,true);
+});
+test('source lifecycle is tied to retained history and manual clear retains current project',()=>{
+ const html=file('video-studio.html'),script=file('video-studio.mjs');
+ assert.match(script,/appendHistory\(history,cursor,next\)\);pruneSources\(\)/);
+ assert.match(script,/unreferencedSourceIds\(history,sources.keys\(\)\)/);
+ assert.match(script,/history=\[project\(\)\];cursor=0;pruneSources\(\);sync\(\)/);
+ assert.match(html,/id="clearHistory"[^>]*disabled/);
+ assert.match(html,/id="import-panel" hidden/);
+ assert.doesNotMatch(script,/LIMITS\.(files|clips)/);
+ assert.match(script,/if\(sources.has\(id\)\)throw new Error\('Source ID collision/);
+ assert.match(script,/loadVideo\(probe,url,controller.signal,\$\('cancelImport'\)\?null:12000\)/);
 });

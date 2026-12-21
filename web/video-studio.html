@@ -26,6 +26,7 @@
 </section>
 <section class="timeline" aria-label="Edit timeline">
   <div class="bar"><div class="timeline-title"><h2>Timeline</h2><span id="duration">0:00 total</span></div><label class="add">＋ Add video<input id="files" type="file" accept="video/*,.mov,.mp4,.m4v,.webm" multiple></label></div>
+  <div id="import-panel" hidden><progress id="importProgress" max="1" value="0" aria-label="Import progress"></progress><button id="cancelImport" type="button">Cancel remaining imports</button></div>
   <ol id="clips" aria-label="Ordered clips"></ol>
   <div class="actions" aria-label="Timeline tools">
     <div class="tool-group" role="group" aria-label="History"><button id="undo" disabled>↶ Undo</button><button id="redo" disabled>↷ Redo</button></div>
@@ -68,8 +69,8 @@
     <label>Vibrance <output id="vibranceValue">0</output><input id="vibrance" type="range" min="-100" max="100" value="0"></label>
     <button id="neutralTone">Reset manual tone</button>
   </fieldset>
-  <div class="project-footer"><p id="limits">Drafts are temporary on this page. No fixed import byte or duration quota; device resources and decoding apply (six files, up to 4096 px source edge). An unchanged single clip can be saved as the original file with its metadata, without a fixed byte quota. Edited export is limited to one clip from 1 to 60 seconds, up to 1280 px on the longest side, with a temporary 100 MiB recording buffer for memory safety. Multi-clip export and advanced tools are not available yet.</p>
-  <button id="clear" class="danger">Discard project</button></div>
+  <div class="project-footer"><p id="limits">Drafts are temporary on this page. No fixed import byte, duration, source-count or clip-count quota; device resources and decoding apply (up to 4096 px source edge). Undo/redo retains 30 edit steps; clear history to release removed media. An unchanged single clip can be saved as the original file with its metadata, without a fixed byte quota. Edited export is limited to one clip from 1 to 60 seconds, up to 1280 px on the longest side, with a temporary 100 MiB recording buffer for memory safety. Multi-clip export and advanced tools are not available yet.</p>
+  <button id="clearHistory" type="button" disabled>Clear edit history</button><button id="clear" class="danger">Discard project</button></div>
 </section>
 </main>
 <script type="module" src="./video-studio.mjs"></script>
