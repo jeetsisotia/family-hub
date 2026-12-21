@@ -964,7 +964,7 @@ fun emiLinkChecks() {
     check("EMI link: the debit keeps its own category EMI", !f.containsKey("category"))
     check("EMI link: the duplicate is kept but merged", plan.changes[1].fields == mapOf("mergedInto" to "ach", "notExpense" to true, "updatedAt" to now))
     val after = txns.map { r -> plan.changes.firstOrNull { it.rec["id"] == r["id"] }?.let { r + it.fields } ?: r }
-    check("EMI link: after linking the EMI counts once", near(spent(after), 20880.0), spent(after))
+    check("EMI link: after linking the EMI counts once, as interest and charges only (its principal lowers the loan, it is not spending)", near(spent(after), 20880.0 - Ledger.rupees(plan.changes[0].fields["principalPaise"] as Long)), spent(after))
     val st2 = Ledger.loanStatus(kia, after, now)
     check("EMI link: EMI 25 still paid, by the bank debit; 59 left", st2.schedule[24].status == "PAID" && st2.remaining == 59, st2.remaining)
     check("EMI link: the merged entry is not shown as a second due", Ledger.dues(mapOf("expenses" to after, "items" to listOf(kia)), at(2026, 12, 1), at(2026, 12, 31), now)

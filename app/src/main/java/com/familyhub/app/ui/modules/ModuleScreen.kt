@@ -239,6 +239,12 @@ fun ModuleScreen(
         }
         val tv = def.typeValue
         if (tv != null) data["type"] = tv
+        // A loan payment edited here (All Entries) keeps its split exact: it cannot change type, and a new amount re-fits its parts (EDIT-1b).
+        if (existing != null && def.collection == "expenses" && existing.str("type") == "EMI" && (existing["principalPaise"] != null || existing.str("loanEvent").isNotBlank())) {
+            if ((data["type"] as? String) != "EMI") { error = "A loan payment can't change type. Reverse it from the loan screen instead."; return }
+            val amt = (data["amountInr"] as? Number)?.toDouble()
+            if (amt != null && amt > 0.0) data.putAll(com.familyhub.app.money.LoanPayments.afterAmountEdit(existing, com.familyhub.app.money.Ledger.paise(amt)))
+        }
         // A new family entry can go to any family the person belongs to.
         val chosen = (data.remove("targetFamilyId") as? String).orEmpty()
         val destFamily = if (existing == null && chosen.isNotBlank()) chosen else familyId

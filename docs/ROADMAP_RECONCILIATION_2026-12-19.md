@@ -106,3 +106,11 @@ Not yet verified: unit conversion (the engine never converts units; a unit chang
 4. **2.5 navigation:** the app already has four bar tabs and ten destinations. "Four proposed tabs" means the proposed regrouping of those destinations, evaluated after previews (five versus four tabs stays open). Explore is discovery, Dashboard is summary, List is find, Details is understand, Edit is change, Advanced is occasional, Settings is behaviour.
 5. **2.9 device matrix:** RQ-26-03 replaces the OnePlus-only assumption with a cross-manufacturer matrix; OnePlus owner evidence is kept as one row, not the standard.
 6. **RQ-22-04 (FX-3)** is `developed` until the FX-3b fix is compiled and verified.
+
+## Update after Build 368 (19 Dec 2026, evening)
+
+Implemented, tested and released in Build 368 (unit, source, CI and cloud emulator; **not physically verified**): loan prepayment and closing payments as one atomic record (principal, interest, charge split; date; paying account; per-operation id), closing and part payments after maturity, web loan accounting aligned with Android (WEB-7), LOAN-4 exact principal, H11b/c effective-dated medicine schedules, exact legacy medicine undo, Money features directory, FX report, one title per route.
+
+Implemented and tested on branch `emi-split`, not yet released (Build 369 candidate): scheduled EMI breakdown, distinct principal / interest / fee / penalty / foreclosure charge / refundable excess / unallocated parts, partial EMI payments left unallocated, edits that keep the parts exact, bank-debit matching and unlinking with a choice when several debits fit, reverse and restore, refundable excess as money due back in net worth, account or card choice (searchable) apart from payment method.
+
+Still open (owner list, in order): searchable category selector; remaining Money Overview and transaction-detail redesign with screen previews for owner acceptance; credit-card rewards, insurance claims and tax record screens (engines exist and are tested); v2.1/v2.2 closure (undo, drafts, feature flags, typed events); Health v2.3; shared premium UI foundations; QA pass 2 for 4.0-10.3. Roadmap checkboxes stay unticked until acceptance evidence exists.

@@ -14,7 +14,7 @@ const str = (row, key) => typeof row?.[key] === "string" ? row[key] : "";
 const live = (row) => row?.isDeleted !== true;
 const type = (row) => (str(row, "type") || "EXPENSE").toUpperCase();
 const unpostedStatuses = new Set(["PENDING", "PROCESSING", "AUTHORIZED", "FAILED", "DECLINED", "VOID", "CANCELED", "CANCELLED"]);
-const paid = (row) => row?.isPaid !== false && !unpostedStatuses.has(str(row, "status").trim().toUpperCase());
+const paid = (row) => row?.reversed !== true && row?.isPaid !== false && !unpostedStatuses.has(str(row, "status").trim().toUpperCase());
 export const isPosted = row => live(row) && paid(row);
 const sameScope = (a, b) => Boolean(a?._private) === Boolean(b?._private);
 export const recordKey = (row) => `${row?._private ? "private" : "family"}:${row?.id || ""}`;
@@ -96,10 +96,19 @@ export function loanPrincipalPaise(row) {
   if (p === null) return 0;
   return Math.min(Math.max(0, Math.trunc(p)), paise(n(row, "amountInr")));
 }
+// A refundable excess declared on a loan payment (money paid above what was owed, due back from the lender): neither spending nor a lower loan balance.
+export function loanExcessPaise(row) {
+  if (type(row) !== "EMI") return 0;
+  const x = number(row?.excessPaise);
+  if (x === null) return 0;
+  return Math.min(Math.max(0, Math.trunc(x)), paise(n(row, "amountInr")) - loanPrincipalPaise(row));
+}
 // How far a recorded prepayment or closing payment lowers the loan: its principal, or the whole amount when it was saved without a split.
 export const loanLiabilityPaise = row => number(row?.principalPaise) !== null ? loanPrincipalPaise(row) : paise(n(row, "amountInr"));
 export function purchaseNetAmount(row) {
-  return rupees(Math.max(0, paise(n(row, "amountInr")) - paise(n(row, "refundAmount")) - loanPrincipalPaise(row)));
+  // A refund of a declared excess lowers the excess due first; only the part above it lowers spending.
+  const excess = loanExcessPaise(row), onExpense = Math.max(0, paise(n(row, "refundAmount")) - excess);
+  return rupees(Math.max(0, paise(n(row, "amountInr")) - loanPrincipalPaise(row) - excess - onExpense));
 }
 export const hasRefundLink = row => !!str(row, "refundOf") || n(row, "refundAmount") > 0;
 export function canChangePostingStatus(record) {

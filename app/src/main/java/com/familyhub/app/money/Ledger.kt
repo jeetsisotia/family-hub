@@ -70,6 +70,17 @@ object Ledger {
         return p.coerceIn(0L, paiseOf(r))
     }
 
+    /** A refundable excess the person declared on a loan payment, in paise: money paid above what was owed, due back from the lender. It is neither spending nor a lower loan balance. */
+    fun loanExcessPaise(r: Map<String, Any?>): Long {
+        if (type(r) != "EMI") return 0L
+        val x = (r["excessPaise"] as? Number)?.toLong() ?: return 0L
+        return x.coerceIn(0L, paiseOf(r) - loanPrincipalPaise(r))
+    }
+
+    /** Refundable excess still due back from lenders, in paise: declared on posted, live, unreversed loan payments, less any refund received against them. */
+    fun loanExcessDuePaise(records: List<Map<String, Any?>>): Long =
+        records.filter { isPosted(it) && it.s("mergedInto").isBlank() && !it.b("reversed") }.sumOf { r -> max(0L, loanExcessPaise(r) - paise(r.n("refundAmount") ?: 0.0)) }
+
     /** How far a recorded prepayment or closing payment lowers the loan balance: its principal, or the whole amount for records saved before the split. */
     fun loanLiabilityPaise(r: Map<String, Any?>): Long = if ((r["principalPaise"] as? Number) != null) loanPrincipalPaise(r) else paiseOf(r)
     /** Adds rupee amounts in whole paise (see [paise]); a missing or non-finite amount counts as zero. */
@@ -81,8 +92,9 @@ object Ledger {
 
     private val unpostedStatuses = setOf("PENDING", "PROCESSING", "AUTHORIZED", "FAILED", "DECLINED", "VOID", "CANCELED", "CANCELLED")
 
+    /** A reversed payment (see the loan screen) is not posted anywhere: not in balances, spending, cash flow or the loan. */
     fun isPaidDue(r: Map<String, Any?>): Boolean =
-        r["isPaid"] != false && r.s("status").trim().uppercase(java.util.Locale.ROOT) !in unpostedStatuses
+        r["reversed"] != true && r["isPaid"] != false && r.s("status").trim().uppercase(java.util.Locale.ROOT) !in unpostedStatuses
 
     fun isPosted(r: Map<String, Any?>): Boolean = live(r) && isPaidDue(r)
 
@@ -118,7 +130,12 @@ object Ledger {
     fun isRefund(r: Map<String, Any?>): Boolean = isPosted(r) && r.b("isRefund") && type(r) == "INCOME" && r.s("refundOf").isBlank()
 
     /** What a purchase counts for after merged refunds. */
-    fun spendAmount(r: Map<String, Any?>): Double = rupees(max(0L, paise(amount(r)) - paise(r.n("refundAmount") ?: 0.0) - loanPrincipalPaise(r)))
+    /** A lender refund of a declared excess lowers the excess due first; only the part above it lowers spending (never both for the same rupee). */
+    fun spendAmount(r: Map<String, Any?>): Double {
+        val excess = loanExcessPaise(r)
+        val onExpense = max(0L, paise(r.n("refundAmount") ?: 0.0) - excess)
+        return rupees(max(0L, paise(amount(r)) - loanPrincipalPaise(r) - excess - onExpense))
+    }
 
     fun transactionDisplayAmount(r: Map<String, Any?>): Double =
         if (isSpend(r)) spendAmount(r) else amount(r)

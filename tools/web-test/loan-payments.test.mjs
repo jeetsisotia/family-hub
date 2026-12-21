@@ -25,6 +25,12 @@ test("spending: principal is not spending, interest and charges are (QA WEB-7 co
   assert.equal(loanPrincipalPaise({ type: "EXPENSE", principalPaise: 5 }), 0);
 });
 
+test("a refundable excess is neither spending nor a lower balance (the same rule as Android)", () => {
+  assert.equal(purchaseNetAmount({ type: "EMI", amountInr: 805000, principalPaise: 80000000, excessPaise: 120000, isPaid: true }), 3800);
+  assert.equal(purchaseNetAmount({ type: "EMI", amountInr: 1000, principalPaise: 99999, excessPaise: 99999999 }), 0, "an excess above the payment never makes spending negative");
+  assert.equal(purchaseNetAmount({ type: "EXPENSE", amountInr: 100, excessPaise: 5000 }), 100, "only loan payments carry an excess");
+});
+
 test("a prepayment is not counted as an instalment, and it lowers the balance by its principal", () => {
   const ev = event("PREPAY", at(2025, 6, 10), 2000000, "p1");
   const s = loanStatus(loan, [ev], now);
@@ -70,4 +76,20 @@ test("the account loses the full cash once; net worth falls only by interest and
   const nw = (b, st) => b[key] - st.outstandingPrincipal;
   assert.ok(Math.abs((nw(before, base) - nw(after, loanStatus(loan, [ev], now))) - 12500) < 0.01);
   assert.equal(purchaseNetAmount(ev), 12500);
+});
+
+// EXCESS-1: a lender refund of a declared excess lowers the excess due first; only the part above it lowers spending (same as Android).
+test("refund of a declared excess is not subtracted from spending as well", () => {
+  const p = { type: "EMI", amountInr: 100000, principalPaise: 7000000, excessPaise: 3000000 };
+  assert.equal(purchaseNetAmount({ ...p, refundAmount: 30000 }), 0);
+  const q = { type: "EMI", amountInr: 100000, principalPaise: 7000000, excessPaise: 1000000 };
+  assert.equal(purchaseNetAmount({ ...q, refundAmount: 15000 }), 15000);
+  assert.equal(purchaseNetAmount({ type: "EXPENSE", amountInr: 100, refundAmount: 30 }), 70);
+});
+
+// REV-1: a reversed payment is not posted on the web either (same as Android).
+import { isPosted } from "../../web/finance-tools.mjs";
+test("a reversed loan payment is not posted", () => {
+  assert.equal(isPosted({ type: "EMI", amountInr: 100, reversed: true }), false);
+  assert.equal(isPosted({ type: "EMI", amountInr: 100, reversed: false }), true);
 });
