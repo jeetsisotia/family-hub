@@ -1,0 +1,141 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as core from '../../web/video-editor-core.mjs';
+import {VIDEO_DRAFT_SCHEMA,VIDEO_DRAFT_VERSION,VIDEO_DRAFT_LIMITS,serializeVideoDraft,parseVideoDraft,checkVideoDraftRelinkCandidate} from '../../web/video-draft.mjs';
+
+const source=(id='s1',patch={})=>({id,name:'holiday.mp4',type:'video/mp4',size:5,duration:12,width:1920,height:1080,...patch});
+const one=()=>core.addClip(core.newProject(),source(),'c1');
+const manifest=p=>JSON.parse(serializeVideoDraft(p??one()));
+const rejectDocument=value=>assert.throws(()=>parseVideoDraft(JSON.stringify(value)));
+const decoded=src=>({duration:src.duration,width:src.width,height:src.height});
+
+test('versioned metadata-only roundtrip preserves mixed source cuts, split source, grade, audio, title, speed and aspect',()=>{
+  let p=core.addClip(core.newProject(),source('s1',{name:'लंबा \'<img>\' {"x":[]}.mp4'}),'c1');
+  p=core.editClip(p,'c1',{start:.25,end:10.75,speed:.75,volume:.3,grade:{brightness:23,contrast:-40,saturation:8,exposure:-22,shadows:13,tint:6},title:'Trip 🌴 \\"day 1"'});
+  p=core.splitClip(p,'c1',5,'c2');
+  p=core.addClip(p,source('s2',{name:'iPhone.MOV',type:'video/quicktime',width:1080,height:1920,duration:20}),'c3');
+  p=core.editClip(p,'c3',{start:1.234,end:16.5555,speed:2,volume:0,grade:{warmth:33},title:'Portrait'});
+  p=core.moveClip(p,'c3',-1);p=core.setProjectAspect(p,'9:16');
+  const before=structuredClone(p),text=serializeVideoDraft(p),doc=JSON.parse(text),restored=parseVideoDraft(text);
+  assert.deepEqual(p,before);assert.equal(doc.schema,VIDEO_DRAFT_SCHEMA);assert.equal(doc.version,VIDEO_DRAFT_VERSION);
+  assert.deepEqual(Object.keys(doc),['schema','version','sources','clips','aspect']);
+  assert.deepEqual(doc.sources.map(s=>s.id),['s1','s2']);assert.deepEqual(doc.clips.map(c=>c.sourceId),['s1','s2','s1']);
+  assert.ok(doc.clips.every(c=>!Object.hasOwn(c,'source')));assert.deepEqual(restored.project,p);
+  assert.deepEqual(restored.sources,doc.sources);assert.equal(serializeVideoDraft(restored.project),text);
+  assert.deepEqual(core.buildTimeline(restored.project),core.buildTimeline(p));
+  assert.throws(()=>core.exportPlan(restored.project),/Multi-clip export is not ready/);
+  restored.sources[0].name='Changed source list';restored.project.clips[0].grade.brightness=99;
+  restored.project.clips[0].source.name='Changed separate clip';
+  assert.deepEqual(p,before);assert.equal(restored.project.clips[2].source.name,p.clips[2].source.name);
+});
+
+test('serialization is deterministic over property order, preserves signed zero and never strips explicit export-gating state',()=>{
+  const p=one(),reverse=o=>Object.fromEntries(Object.entries(o).reverse());
+  const reordered={clips:[reverse({...p.clips[0],source:reverse(p.clips[0].source),grade:reverse(p.clips[0].grade)})]};
+  assert.equal(serializeVideoDraft(reordered),serializeVideoDraft(p));
+  assert.deepEqual(parseVideoDraft(serializeVideoDraft(core.newProject())),{project:core.newProject(),sources:[]});
+  assert.ok(core.originalCopyPlan(parseVideoDraft(serializeVideoDraft(p)).project));
+  const explicit={...p,aspect:'source',clips:[{...p.clips[0],speed:1,start:-0,volume:-0,grade:{...p.clips[0].grade,brightness:-0}}]};
+  const result=parseVideoDraft(serializeVideoDraft(explicit)).project;
+  assert.deepEqual(result,explicit);assert.equal(core.originalCopyPlan(result),null);
+  const speedOnly={clips:[{...p.clips[0],speed:1}]};
+  const speedRestored=parseVideoDraft(serializeVideoDraft(speedOnly)).project;
+  assert.deepEqual(speedRestored,speedOnly);assert.equal(core.originalCopyPlan(speedRestored),null);
+  assert.throws(()=>core.exportPlan(speedRestored),/Speed-adjusted export is held/);
+  const manual=core.editClip(p,'c1',{grade:{exposure:12}});
+  assert.throws(()=>core.exportPlan(parseVideoDraft(serializeVideoDraft(manual)).project),/Manual tone export is held/);
+});
+
+test('document bounds are checked separately from media sizes and durations',()=>{
+  const long=core.addClip(core.newProject(),source('s1',{size:Number.MAX_SAFE_INTEGER,duration:36000}),'c1');
+  assert.deepEqual(parseVideoDraft(serializeVideoDraft(long)).project,long);
+  assert.throws(()=>parseVideoDraft('x'.repeat(VIDEO_DRAFT_LIMITS.bytes+1)),/document size/);
+  assert.throws(()=>parseVideoDraft('é'.repeat(VIDEO_DRAFT_LIMITS.bytes/2+1)),/document size/);
+  const c=one().clips[0];
+  const max={clips:Array.from({length:VIDEO_DRAFT_LIMITS.clips},(_,i)=>({...c,id:'c'+i}))};
+  assert.equal(parseVideoDraft(serializeVideoDraft(max)).project.clips.length,VIDEO_DRAFT_LIMITS.clips);
+  const excess={clips:[...max.clips,{...c,id:'overflow'}]};
+  assert.throws(()=>serializeVideoDraft(excess),/clip list/);
+  const excessDoc=manifest(max);excessDoc.clips.push({...excessDoc.clips[0],id:'extra'});rejectDocument(excessDoc);
+  const excessSources={clips:Array.from({length:VIDEO_DRAFT_LIMITS.sources+1},(_,i)=>({...c,id:'c'+i,source:source('s'+i)}))};
+  assert.throws(()=>serializeVideoDraft(excessSources),/source count/);
+  const sourceDoc=manifest();sourceDoc.sources=excessSources.clips.map(c=>c.source);rejectDocument(sourceDoc);
+  assert.throws(()=>parseVideoDraft('['.repeat(VIDEO_DRAFT_LIMITS.depth+1)+'0'+']'.repeat(VIDEO_DRAFT_LIMITS.depth+1)),/document structure/);
+  assert.throws(()=>parseVideoDraft('['+'{},'.repeat(VIDEO_DRAFT_LIMITS.containers)+'{}]'),/document structure/);
+});
+
+test('parse rejects unsupported schema/version, fields, malformed data, unused/missing sources and duplicate IDs',()=>{
+  const edits=[
+    d=>{d.schema='unrelated-draft';},d=>{d.version=2;},d=>{d.version='1';},d=>{d.aspect='2:1';},
+    d=>{d.mediaUrl='https://example.test/video';},d=>{d.clips[0].advancedGrade={hsl:12};},
+    d=>{d.clips[0].grade.texture=40;},d=>{delete d.clips[0].grade.whites;},d=>{d.clips[0].grade.tint='10';},
+    d=>{d.clips[0].speed=.2;},d=>{d.clips[0].start=-1;},d=>{d.clips[0].end=20;},d=>{d.clips[0].end=.12;d.clips[0].speed=2;},
+    d=>{d.clips[0].volume=1.1;},d=>{d.clips[0].title='x'.repeat(121);},d=>{d.clips[0].id='bad id';},
+    d=>{d.clips.push({...d.clips[0]});},d=>{d.clips[0].sourceId='unknown';},d=>{d.sources=[];},
+    d=>{d.sources.push({...d.sources[0]});},d=>{d.sources.push({...d.sources[0],id:'unused'});},
+    d=>{d.sources[0].name='x'.repeat(201);},d=>{d.sources[0].type='text/html';},d=>{d.sources[0].size=.5;},
+    d=>{d.sources[0].duration=null;},d=>{d.sources[0].width=2.5;},d=>{d.sources[0].height=4097;},d=>{d.sources[0].url='blob:private';},
+    d=>{delete d.clips[0].title;},d=>{d.clips=[null];},d=>{d.sources={0:d.sources[0]};}
+  ];
+  for(const edit of edits){const d=manifest();edit(d);rejectDocument(d);}
+  for(const value of [null,[],{},'bad',3,true])rejectDocument(value);
+  for(const text of ['{','[1,]','"unterminated','[]{}','{"x":1e999,}','{"x":1} trailing'])assert.throws(()=>parseVideoDraft(text));
+  const overflow=manifest();overflow.sources[0].duration=Number.MAX_SAFE_INTEGER;overflow.clips[0].end=Number.MAX_SAFE_INTEGER;
+  overflow.clips[0].speed=.5;rejectDocument(overflow);
+});
+
+test('JSON preflight rejects duplicate members even with escapes and no prototype-pollution keys are admitted',()=>{
+  const text=serializeVideoDraft(one());
+  assert.throws(()=>parseVideoDraft(text.replace('"version":1','"version":2,"version":1')),/duplicate JSON member/);
+  assert.throws(()=>parseVideoDraft(text.replace('"version":1','"vers\\u0069on":2,"version":1')),/duplicate JSON member/);
+  assert.throws(()=>parseVideoDraft(text.replace('"brightness":0','"brightness":1,"brightness":0')),/duplicate JSON member/);
+  assert.throws(()=>parseVideoDraft(text.replace('"clips":[','"__proto__":{"polluted":true},"clips":[')));
+  assert.throws(()=>parseVideoDraft(text.replace('"brightness":0','"constructor":{"prototype":{"polluted":true}},"brightness":0')));
+  assert.equal(Object.prototype.polluted,undefined);
+});
+
+test('serialize fails closed on conflicting split-source metadata and hostile object/array descriptors',()=>{
+  const p=one(),c=p.clips[0];
+  const unknown=[{...p,unknown:true},{...p,aspect:undefined},{clips:[{...c,advancedGrade:{}}]},
+    {clips:[{...c,grade:{...c.grade,unknown:99}}]},{clips:[{...c,source:{...c.source,url:'blob:x'}}]},
+    {clips:[c,{...c,id:'c2',source:{...c.source,width:2000}}]},{clips:[c,{...c}]},
+    {clips:[{...c,source:source('s1',{name:'x'.repeat(201)})}]},{clips:[{...c,grade:{...c.grade,tint:Infinity}}]}];
+  for(const candidate of unknown)assert.throws(()=>serializeVideoDraft(candidate));
+  let reads=0;const getter={...c};Object.defineProperty(getter,'source',{get(){reads++;return c.source;},enumerable:true});
+  assert.throws(()=>serializeVideoDraft({clips:[getter]}));assert.equal(reads,0);
+  const grade={...c.grade};Object.defineProperty(grade,'brightness',{get(){reads++;return 0;},enumerable:true});
+  assert.throws(()=>serializeVideoDraft({clips:[{...c,grade}]}));assert.equal(reads,0);
+  class EvilArray extends Array{map(){reads++;return [c];}}
+  assert.throws(()=>serializeVideoDraft({clips:new EvilArray(c)}));assert.equal(reads,0);
+  const sparse=new Array(1);assert.throws(()=>serializeVideoDraft({clips:sparse}));
+  const array=[c];array[Symbol('extra')]=true;assert.throws(()=>serializeVideoDraft({clips:array}));
+  const custom=Object.create({hidden:'unsupported'});Object.assign(custom,p);assert.throws(()=>serializeVideoDraft(custom));
+  const wrong={...c};Object.defineProperty(wrong,'title',{value:'Hidden',enumerable:false});assert.throws(()=>serializeVideoDraft({clips:[wrong]}));
+  const proxy=new Proxy(c,{get(){reads++;throw Error('do not execute a get trap');}});
+  assert.deepEqual(parseVideoDraft(serializeVideoDraft({clips:[proxy]})).project,p);assert.equal(reads,0);
+});
+
+test('explicit local File relink checks name, type, size and decoded metadata but never establishes content identity',()=>{
+  const src=source(),metadata=decoded(src),file=new File(['abcde'],src.name,{type:src.type});
+  const another=new File(['xxxxx'],src.name,{type:src.type});
+  Object.defineProperty(another,'arrayBuffer',{value(){throw Error('No file bytes may be read for metadata matching');}});
+  const expected={sourceId:src.id,file,match:'metadata-only',identityVerified:false,requiresConfirmation:true};
+  assert.deepEqual(checkVideoDraftRelinkCandidate(src,file,metadata),expected);
+  assert.deepEqual(checkVideoDraftRelinkCandidate(src,another,metadata),{...expected,file:another});
+  assert.deepEqual(checkVideoDraftRelinkCandidate({...src,id:'s2'},file,metadata),{...expected,sourceId:'s2'});
+  const guessedType=new File(['abcde'],src.name);
+  assert.deepEqual(checkVideoDraftRelinkCandidate(src,guessedType,metadata),{...expected,file:guessedType});
+  const name='x'.repeat(200)+'.MOV',longSource=source('s3',{name:name.slice(0,200),type:'video/quicktime'}),longFile=new File(['abcde'],name);
+  assert.equal(checkVideoDraftRelinkCandidate(longSource,longFile,decoded(longSource)).identityVerified,false);
+  class FakeFile extends File{}
+  for(const candidate of [new Blob(['abcde'],{type:src.type}),new File(['abcd'],src.name,{type:src.type}),new File(['abcde'],'other.mp4',{type:src.type}),
+    new File(['abcde'],src.name,{type:'video/webm'}),{...src},Object.create(File.prototype),new FakeFile(['abcde'],src.name,{type:src.type}),'blob:src']){
+    assert.throws(()=>checkVideoDraftRelinkCandidate(src,candidate,metadata));
+  }
+  const spoofed=new File(['abcde'],'wrong.mp4',{type:src.type});Object.defineProperty(spoofed,'name',{value:src.name});
+  assert.throws(()=>checkVideoDraftRelinkCandidate(src,spoofed,metadata));
+  for(const wrong of [{...metadata,duration:12.001},{...metadata,width:1080},{...metadata,height:1920},{...metadata,url:'blob:x'},null])
+    assert.throws(()=>checkVideoDraftRelinkCandidate(src,file,wrong));
+  let reads=0;const withGetter={...metadata};Object.defineProperty(withGetter,'duration',{get(){reads++;return 12;},enumerable:true});
+  assert.throws(()=>checkVideoDraftRelinkCandidate(src,file,withGetter));assert.equal(reads,0);
+});

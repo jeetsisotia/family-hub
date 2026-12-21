@@ -1,0 +1,201 @@
+// User-controlled, metadata-only Video Studio draft files. These contain
+// source names, titles and editing parameters, not media bytes, media URLs,
+// credentials or a history. They are not encrypted; a future download UI
+// must explain that the metadata can be personal. No storage or network I/O.
+import {NEUTRAL,validateSource,clipSpeed,buildTimeline,setProjectAspect,mediaFileType} from './video-editor-core.mjs';
+
+export const VIDEO_DRAFT_SCHEMA='sarah-video-draft';
+export const VIDEO_DRAFT_VERSION=1;
+// Draft-document limits only, NOT file import, playback or export limits.
+export const VIDEO_DRAFT_LIMITS=Object.freeze({bytes:1024*1024,clips:512,sources:256,depth:8,containers:1600,keysPerObject:24});
+const SOURCE_KEYS=['id','name','type','size','duration','width','height'];
+const PROJECT_KEYS=['clips'];
+const CLIP_KEYS=['id','source','start','end','grade','volume','title'];
+const DRAFT_KEYS=['schema','version','sources','clips'];
+const DRAFT_CLIP_KEYS=['id','sourceId','start','end','grade','volume','title'];
+const GRADE_KEYS=Object.keys(NEUTRAL);
+const own=(value,key)=>Object.hasOwn(value,key);
+function fail(label){throw new Error('Invalid Video Studio draft '+label+'.');}
+// Never execute application-provided getters, custom array iteration or
+// toJSON. Detach only checked own data descriptors into canonical key order.
+function record(value,required,optional,label){
+  if(value===null||typeof value!=='object'||Array.isArray(value)||
+     ![Object.prototype,null].includes(Object.getPrototypeOf(value)))fail(label);
+  const keys=Reflect.ownKeys(value),allowed=[...required,...optional];
+  if(!required.every(key=>keys.includes(key))||keys.some(key=>!allowed.includes(key)))fail(label);
+  const copy={};
+  for(const key of allowed){
+    if(!keys.includes(key))continue;
+    const property=Object.getOwnPropertyDescriptor(value,key);
+    if(!property||!property.enumerable||!own(property,'value'))fail(label);
+    copy[key]=property.value;
+  }
+  return copy;
+}
+function array(value,max,label){
+  if(!Array.isArray(value)||Object.getPrototypeOf(value)!==Array.prototype)fail(label);
+  const length=Object.getOwnPropertyDescriptor(value,'length')?.value;
+  if(!Number.isInteger(length)||length<0||length>max||Reflect.ownKeys(value).length!==length+1)fail(label);
+  const copy=[];
+  for(let i=0;i<length;i++){
+    const property=Object.getOwnPropertyDescriptor(value,String(i));
+    if(!property||!property.enumerable||!own(property,'value'))fail(label);
+    copy.push(property.value);
+  }
+  return copy;
+}
+function id(value){
+  if(typeof value!=='string'||!/^[a-zA-Z0-9_-]{1,80}$/.test(value))fail('ID');
+  return value;
+}
+function number(value,min,max,label){
+  if(typeof value!=='number'||!Number.isFinite(value)||value<min||value>max)fail(label);
+  return value;
+}
+function checkedSource(value){
+  const source=record(value,SOURCE_KEYS,[],'source metadata');
+  const checked=validateSource(source);
+  // Core import truncates display names to 200 characters. A saved document
+  // must already be canonical; do not silently change the restored metadata.
+  if(SOURCE_KEYS.some(key=>!Object.is(source[key],checked[key])))fail('source metadata');
+  return checked;
+}
+function checkedGrade(value){
+  const grade=record(value,GRADE_KEYS,[],'grade');
+  for(const key of GRADE_KEYS)number(grade[key],-100,100,'grade');
+  return grade;
+}
+function checkAspect(project){
+  if(own(project,'aspect'))setProjectAspect({clips:[]},project.aspect);
+  // Do not normalize explicitly present 'source' or speed=1 state away.
+  // A roundtrip must not accidentally open the exact-original export gate.
+  return own(project,'aspect')?{aspect:project.aspect}:{};
+}
+function checkedClip(value,source){
+  const clip={id:id(value.id),source:{...source},
+    start:number(value.start,0,source.duration,'clip start'),end:number(value.end,0,source.duration,'clip end'),
+    grade:checkedGrade(value.grade),volume:number(value.volume,0,1,'volume'),title:value.title};
+  if(typeof clip.title!=='string'||clip.title.length>120)fail('title');
+  if(own(value,'speed'))clip.speed=value.speed;
+  clipSpeed(clip);return clip;
+}
+function countBytes(text){
+  if(typeof text!=='string'||text.length>VIDEO_DRAFT_LIMITS.bytes||
+     new TextEncoder().encode(text).byteLength>VIDEO_DRAFT_LIMITS.bytes)fail('document size');
+}
+// A bounded lexical preflight rejects excessive nesting/containers and
+// repeated JSON object member names (including equivalent escaped names)
+// before JSON.parse. JSON.parse remains responsible for full JSON grammar.
+function preflight(text){
+  const stack=[];let containers=0;
+  const whitespace=c=>c===' '||c==='\t'||c==='\n'||c==='\r';
+  for(let i=0;i<text.length;i++){
+    const c=text[i];
+    if(c==='"'){
+      const begin=i;let closed=false;
+      while(++i<text.length){
+        if(text[i]==='\\'){i++;continue;}
+        if(text[i]==='"'){closed=true;break;}
+      }
+      if(!closed)fail('JSON');
+      const top=stack.at(-1);let after=i+1;
+      while(after<text.length&&whitespace(text[after]))after++;
+      if(top?.kind==='{'&&text[after]===':'){
+        let key;
+        try{key=JSON.parse(text.slice(begin,i+1));}catch{fail('JSON');}
+        if(top.keys.has(key))fail('duplicate JSON member');
+        if(top.keys.size>=VIDEO_DRAFT_LIMITS.keysPerObject)fail('object size');
+        top.keys.add(key);
+      }
+    }else if(c==='{'||c==='['){
+      if(++containers>VIDEO_DRAFT_LIMITS.containers||stack.length>=VIDEO_DRAFT_LIMITS.depth)fail('document structure');
+      stack.push({kind:c,keys:c==='{'?new Set():null});
+    }else if(c==='}'||c===']'){
+      if(stack.pop()?.kind!==(c==='}'?'{':'['))fail('JSON');
+    }
+  }
+  if(stack.length)fail('JSON');
+}
+// JSON.stringify(-0) writes 0. Preserve the signed numeric zero accepted by
+// the core model too, while escaping all strings using native JSON rules.
+function encode(value){
+  if(typeof value==='number'&&Object.is(value,-0))return '-0';
+  if(Array.isArray(value))return '['+value.map(encode).join(',')+']';
+  if(typeof value==='object'&&value!==null)return '{'+Object.keys(value).map(key=>JSON.stringify(key)+':'+encode(value[key])).join(',')+'}';
+  return JSON.stringify(value);
+}
+// Deterministic first-use source order; split clips refer to one source
+// record. All existing edits survive; unrecognized future edits fail closed.
+export function serializeVideoDraft(project){
+  const input=record(project,PROJECT_KEYS,['aspect'],'project');
+  const values=array(input.clips,VIDEO_DRAFT_LIMITS.clips,'clip list'),aspect=checkAspect(input);
+  const sources=new Map(),ids=new Set(),clips=[];
+  for(const value of values){
+    const clipRecord=record(value,CLIP_KEYS,['speed'],'clip');
+    const source=checkedSource(clipRecord.source),clip=checkedClip(clipRecord,source);
+    if(ids.has(clip.id))fail('duplicate clip ID');ids.add(clip.id);
+    const previous=sources.get(source.id);
+    if(previous){
+      if(SOURCE_KEYS.some(key=>!Object.is(previous[key],source[key])))fail('conflicting source metadata');
+    }else{
+      if(sources.size>=VIDEO_DRAFT_LIMITS.sources)fail('source count');sources.set(source.id,source);
+    }
+    clips.push(clip);
+  }
+  buildTimeline({clips,...aspect});
+  const document={schema:VIDEO_DRAFT_SCHEMA,version:VIDEO_DRAFT_VERSION,sources:Array.from(sources.values()),
+    clips:clips.map(({id,source,...rest})=>({id,sourceId:source.id,...rest})),...aspect};
+  const text=encode(document);countBytes(text);return text;
+}
+
+// No media is linked on parse. The detached source list identifies slots for
+// explicit file selections; each project clip receives independent metadata.
+export function parseVideoDraft(text){
+  countBytes(text);preflight(text);let raw;
+  try{raw=JSON.parse(text);}catch{fail('JSON');}
+  const input=record(raw,DRAFT_KEYS,['aspect'],'manifest');
+  if(input.schema!==VIDEO_DRAFT_SCHEMA||input.version!==VIDEO_DRAFT_VERSION)fail('schema/version');
+  const aspect=checkAspect(input),sourceRecords=array(input.sources,VIDEO_DRAFT_LIMITS.sources,'source list');
+  const clipRecords=array(input.clips,VIDEO_DRAFT_LIMITS.clips,'clip list'),bySource=new Map();
+  for(const value of sourceRecords){
+    const src=checkedSource(value);
+    if(bySource.has(src.id))fail('duplicate source ID');bySource.set(src.id,src);
+  }
+  const used=new Set(),ids=new Set(),clips=[];
+  for(const value of clipRecords){
+    const info=record(value,DRAFT_CLIP_KEYS,['speed'],'clip');
+    const sourceId=id(info.sourceId),source=bySource.get(sourceId);
+    if(!source)fail('missing source reference');
+    const clip=checkedClip(info,source);
+    if(ids.has(clip.id))fail('duplicate clip ID');ids.add(clip.id);
+    used.add(sourceId);clips.push(clip);
+  }
+  if(used.size!==bySource.size)fail('unused source reference');
+  const project={clips,...aspect};buildTimeline(project);
+  return {project,sources:Array.from(used,id=>({...bySource.get(id)}))};
+}
+
+// A future UI must ask the user to select the actual local File for the
+// specified source slot and decode its metadata from THAT candidate, not
+// from the manifest or another File. Exact metadata is only a consistency
+// check. Different footage can have the same metadata; even a matching name
+// may be truncated by the core importer. No automatic name-based matching,
+// content-identity claim, byte read, URL creation or media decode occurs here.
+export function checkVideoDraftRelinkCandidate(expectedSource,file,decoded){
+  const source=checkedSource(expectedSource);
+  if(typeof File!=='function'||typeof Blob!=='function'||!file||Object.getPrototypeOf(file)!==File.prototype||
+     ['name','type','size'].some(key=>own(file,key)))fail('local File candidate');
+  let name,type,size;
+  try{
+    // Native brand-checking getters reject forged prototype objects in the
+    // browser. The caller still must supply the actual file-picker result;
+    // non-browser File implementations may handle wrappers differently.
+    name=Reflect.apply(Object.getOwnPropertyDescriptor(File.prototype,'name').get,file,[]);
+    type=Reflect.apply(Object.getOwnPropertyDescriptor(Blob.prototype,'type').get,file,[]);
+    size=Reflect.apply(Object.getOwnPropertyDescriptor(Blob.prototype,'size').get,file,[]);
+  }catch{fail('local File candidate');}
+  if(name.slice(0,200)!==source.name||size!==source.size||mediaFileType({name,type})!==source.type)fail('File metadata mismatch');
+  const metadata=record(decoded,['duration','width','height'],[],'decoded metadata');
+  if(!['duration','width','height'].every(key=>Object.is(source[key],metadata[key])))fail('decoded metadata mismatch');
+  return {sourceId:source.id,file,match:'metadata-only',identityVerified:false,requiresConfirmation:true};
+}
