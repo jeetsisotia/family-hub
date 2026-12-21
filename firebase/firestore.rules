@@ -124,10 +124,9 @@ service cloud.firestore {
             sourceGone(/databases/$(database)/documents/families/$(family)/expenses/$(id)))));
     }
 
-    // Phase-A staged provenance subset. No schema-1 moves, move tombstones,
-    // event creation or permanent deletion are authorized by this slice.
-    // Only later independently reviewed reciprocal transaction rules may open
-    // those transitions; a markerless legacy create is not proof of a move.
+    // Phase-A provenance. Ordinary writes never authorize move transitions;
+    // the isolated first-move gate below is the only exception. Permanent
+    // deletion, reverse moves and moved-live edits remain held.
     function scopeBaseKeys() { return ['scopeSchema','scopeKind','scopeFamilyId','scopeRevision','scopeLineageId','scopePersonalUid']; }
     function scopeMoveKeys() { return ['scopeMoveId','scopeMovedFromKind','scopeMovedFromFamilyId',
       'scopeMovedToKind','scopeMovedToFamilyId','scopeMovedAt']; }
@@ -308,6 +307,184 @@ service cloud.firestore {
     function expensePath(root, id) {
       return root[0] == 'users' ? /databases/$(database)/documents/users/$(root[1])/expenses/$(id) :
         /databases/$(database)/documents/families/$(root[1])/expenses/$(id);
+    }
+    // First reciprocal expense move only (isolated Phase-A checkpoint). A fresh
+    // event is the atomic authorization gate: its create rule validates both
+    // expense documents and current/post-batch authorization. Expense rules
+    // require that same event to be absent before and present after the write.
+    // No reverse or ordinary edit of a moved live record is enabled here.
+    function scopeMoveIdOk(id) {
+      return id is string && id.matches('^[0-9a-f]{64}$');
+    }
+    function scopeMoveSegment(s) {
+      return s is string && s.size() > 0 && s.size() <= 128 && s.matches('^[^/]+$') &&
+        s != '.' && s != '..';
+    }
+    function scopeMoveEventPath(uid, moveId) {
+      return /databases/$(database)/documents/users/$(uid)/scopeMoveEvents/$(moveId);
+    }
+    function scopeMoveRoot(e, kind) {
+      return kind == 'personal' ? ['users', e.scopePersonalUid] : ['families', e.familyId];
+    }
+    function scopeMovePathText(root, id) {
+      return root[0] + '/' + root[1] + '/expenses/' + id;
+    }
+    function scopeMoveEventShape(e, uid, moveId) {
+      return e.keys().hasAll(['scopeMoveId','scopeSchema','scopeLineageId','scopePersonalUid',
+          'sourcePath','destinationPath','sourceKind','destinationKind','familyId','documentId',
+          'beforeRevision','afterRevision','actorUid','scopeMovedAt']) &&
+        e.keys().hasOnly(['scopeMoveId','scopeSchema','scopeLineageId','scopePersonalUid',
+          'sourcePath','destinationPath','sourceKind','destinationKind','familyId','documentId',
+          'beforeRevision','afterRevision','actorUid','scopeMovedAt']) &&
+        scopeMoveIdOk(moveId) && e.scopeMoveId == moveId &&
+        e.scopeSchema is int && e.scopeSchema == 1 && e.actorUid == uid &&
+        e.scopePersonalUid == uid && scopeMoveSegment(uid) && scopeMoveSegment(e.familyId) &&
+        scopeMoveSegment(e.documentId) &&
+        e.scopeLineageId is string &&
+        e.scopeLineageId.matches('^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$') &&
+        ((e.sourceKind == 'personal' && e.destinationKind == 'family') ||
+          (e.sourceKind == 'family' && e.destinationKind == 'personal')) &&
+        e.sourcePath == scopeMovePathText(scopeMoveRoot(e, e.sourceKind), e.documentId) &&
+        e.destinationPath == scopeMovePathText(scopeMoveRoot(e, e.destinationKind), e.documentId) &&
+        e.afterRevision is int && e.afterRevision >= 0 &&
+        ((e.beforeRevision == null && e.afterRevision == 0) ||
+          (e.beforeRevision is int && e.beforeRevision >= 0 && e.afterRevision == e.beforeRevision + 1)) &&
+        e.scopeMovedAt == request.time;
+    }
+    // Explicit intersection required even for administrators: ACTIVE, actual
+    // owner/admin, Finance Edit, and the same selected family before and after.
+    // Do not substitute the older broad isFamilyAdmin/canEdit shortcut.
+    function scopeMoveMemberAllowed(member, ownerUid) {
+      return member.get('status', '') == 'ACTIVE' &&
+        member.get('perms', {}).get('finance', 'edit') == 'edit' &&
+        (ownerUid == request.auth.uid || member.get('isAdmin', false) == true);
+    }
+    function scopeMoveContext(familyId) {
+      let member = /databases/$(database)/documents/families/$(familyId)/members/$(request.auth.uid);
+      let family = /databases/$(database)/documents/families/$(familyId);
+      let profile = /databases/$(database)/documents/users/$(request.auth.uid);
+      return get(profile).data.get('activeFamilyId', '') == familyId &&
+        getAfter(profile).data.get('activeFamilyId', '') == familyId &&
+        scopeMoveMemberAllowed(get(member).data, get(family).data.ownerUid) &&
+        scopeMoveMemberAllowed(getAfter(member).data, getAfter(family).data.ownerUid);
+    }
+    // Narrow ordinary scalar payload. Opaque nested business values are not
+    // eligible: rules cannot prove canonical typed equality of arbitrary maps
+    // or calculate the adapter's canonical SHA-256 operation identity.
+    function scopeMovePayloadKeys() {
+      return ['title','type','amountInr','dateMillis','dueDateMillis','category','subcategory',
+        'categoryConfirmed','merchant','paymentMethod','account','accountId','toAccount','toAccountId',
+        'card','cardId','cardKind','memberName','memberUid','proofPhoto','notes','isPaid','notExpense',
+        'status','createdAt','createdByUid','createdByName','updatedAt','updatedByUid','updatedByName',
+        'isDeleted','familyId'];
+    }
+    function scopeMoveOptionalString(d, key) {
+      return d.get(key, null) == null || d[key] is string;
+    }
+    function scopeMoveOptionalBool(d, key) {
+      return d.get(key, null) == null || d[key] is bool;
+    }
+    function scopeMoveOptionalMillis(d, key) {
+      return d.get(key, null) == null || d[key] is int;
+    }
+    function scopeMoveOptionalAuditTime(d, key) {
+      return d.get(key, null) == null || d[key] is int || d[key] is timestamp;
+    }
+    function scopeMoveScalarPayload(d) {
+      return (d.get('amountInr', null) is int || d.get('amountInr', null) is float) &&
+        d.amountInr - d.amountInr == 0 &&
+        scopeMoveOptionalMillis(d, 'dateMillis') && scopeMoveOptionalMillis(d, 'dueDateMillis') &&
+        scopeMoveOptionalAuditTime(d, 'createdAt') && scopeMoveOptionalAuditTime(d, 'updatedAt') &&
+        scopeMoveOptionalBool(d, 'categoryConfirmed') && scopeMoveOptionalBool(d, 'isPaid') &&
+        scopeMoveOptionalBool(d, 'notExpense') &&
+        scopeMoveOptionalString(d, 'title') && scopeMoveOptionalString(d, 'category') &&
+        scopeMoveOptionalString(d, 'subcategory') && scopeMoveOptionalString(d, 'merchant') &&
+        scopeMoveOptionalString(d, 'paymentMethod') && scopeMoveOptionalString(d, 'account') &&
+        scopeMoveOptionalString(d, 'accountId') && scopeMoveOptionalString(d, 'toAccount') &&
+        scopeMoveOptionalString(d, 'toAccountId') && scopeMoveOptionalString(d, 'card') &&
+        scopeMoveOptionalString(d, 'cardId') && scopeMoveOptionalString(d, 'cardKind') &&
+        scopeMoveOptionalString(d, 'memberName') && scopeMoveOptionalString(d, 'memberUid') &&
+        d.get('proofPhoto', null) in [null,''] && scopeMoveOptionalString(d, 'notes') &&
+        scopeMoveOptionalString(d, 'status') && scopeMoveOptionalString(d, 'createdByUid') &&
+        scopeMoveOptionalString(d, 'createdByName') && scopeMoveOptionalString(d, 'updatedByUid') &&
+        scopeMoveOptionalString(d, 'updatedByName') && scopeMoveOptionalString(d, 'familyId');
+    }
+    function scopeMoveSameScalarPayload(old, next) {
+      return scopeMoveScalarPayload(next) &&
+        (old.amountInr is int) == (next.amountInr is int) &&
+        (old.get('createdAt', null) is int) == (next.get('createdAt', null) is int) &&
+        (old.get('updatedAt', null) is int) == (next.get('updatedAt', null) is int) &&
+        next.diff(old).affectedKeys().hasOnly(scopeBaseKeys().concat(scopeMoveKeys()).concat(['isDeleted']));
+    }
+    function scopeMoveOldSource(e, old) {
+      return scopeNoMove(old) &&
+        old.keys().hasOnly(scopeMovePayloadKeys().concat(scopeBaseKeys())) &&
+        ordinaryExpenseLifecycle(old) && scopeMoveScalarPayload(old) &&
+        // Legacy business familyId is retained exactly; never used as a path.
+        old.get('familyId', null) in [null,'',e.familyId] &&
+        // Ordinary form attribution may name the actor's own UID; no other
+        // member or unattributed nonblank name may cross scope.
+        ((old.get('memberUid', null) in [null,''] && old.get('memberName', null) in [null,'']) ||
+          old.get('memberUid', null) == e.scopePersonalUid) &&
+        ((scopeLegacy(old) && e.beforeRevision == null) ||
+          (scopePath(old, scopeMoveRoot(e, e.sourceKind)) &&
+            old.scopePersonalUid == e.scopePersonalUid && old.scopeLineageId == e.scopeLineageId &&
+            old.scopeRevision == e.beforeRevision));
+    }
+    function scopeMoveCommonDoc(e, root, d) {
+      return scopePath(d, root) && d.scopePersonalUid == e.scopePersonalUid &&
+        d.scopeLineageId == e.scopeLineageId && d.scopeRevision == e.afterRevision &&
+        d.scopeMoveId == e.scopeMoveId && d.scopeMovedAt == request.time &&
+        !d.keys().hasAny(scopeTransientKeys().concat(['deletedAt','deletedByUid','movedToPrivate']));
+    }
+    function scopeMoveSourceDoc(e, root, d) {
+      return root == scopeMoveRoot(e, e.sourceKind) && scopeMoveCommonDoc(e, root, d) &&
+        d.isDeleted == true && d.scopeMovedToKind == e.destinationKind &&
+        d.scopeMovedToFamilyId == (e.destinationKind == 'family' ? e.familyId : '') &&
+        !d.keys().hasAny(['scopeMovedFromKind','scopeMovedFromFamilyId']);
+    }
+    function scopeMoveDestinationDoc(e, root, d) {
+      return root == scopeMoveRoot(e, e.destinationKind) && scopeMoveCommonDoc(e, root, d) &&
+        d.isDeleted == false && d.scopeMovedFromKind == e.sourceKind &&
+        d.scopeMovedFromFamilyId == (e.sourceKind == 'family' ? e.familyId : '') &&
+        !d.keys().hasAny(['scopeMovedToKind','scopeMovedToFamilyId']);
+    }
+    function scopeMoveTriple(e, old, tombstone, destination) {
+      return scopeMoveOldSource(e, old) &&
+        scopeMoveSourceDoc(e, scopeMoveRoot(e, e.sourceKind), tombstone) &&
+        scopeMoveDestinationDoc(e, scopeMoveRoot(e, e.destinationKind), destination) &&
+        scopeMoveSameScalarPayload(old, tombstone) && scopeMoveSameScalarPayload(old, destination);
+    }
+    function scopeMoveFreshEvent(root, id, d, source) {
+      let path = scopeMoveEventPath(request.auth.uid, d.scopeMoveId);
+      let e = getAfter(path).data;
+      return !exists(path) && scopeMoveEventShape(e, request.auth.uid, d.scopeMoveId) &&
+        e.documentId == id &&
+        (source ? scopeMoveSourceDoc(e, root, d) : scopeMoveDestinationDoc(e, root, d));
+    }
+    function scopeMoveSourceWrite(root, id, d) {
+      return signedIn() && d.get('isDeleted', false) == true &&
+        scopeMoveIdOk(d.get('scopeMoveId', '')) && scopeMoveFreshEvent(root, id, d, true);
+    }
+    function scopeMoveDestinationWrite(root, id, d) {
+      return signedIn() && d.get('isDeleted', false) == false &&
+        scopeMoveIdOk(d.get('scopeMoveId', '')) && scopeMoveFreshEvent(root, id, d, false);
+    }
+    // Evaluates only after validating event shape and access; no reads of a
+    // selected inaccessible expense ID. At most 6 profile/member/family reads
+    // plus source before/after and destination existence/after = 10 for this
+    // write; the two expense writes each need event before/after only.
+    // This is a static call-count bound; production emulator still required.
+    function scopeMoveFirstEvent(uid, moveId, e) {
+      return signedIn() && request.auth.uid == uid &&
+        scopeMoveEventShape(e, uid, moveId) && scopeMoveContext(e.familyId) &&
+        scopeMoveEventPair(e);
+    }
+    function scopeMoveEventPair(e) {
+      let source = expensePath(scopeMoveRoot(e, e.sourceKind), e.documentId);
+      let destination = expensePath(scopeMoveRoot(e, e.destinationKind), e.documentId);
+      return !exists(destination) &&
+        scopeMoveTriple(e, get(source).data, getAfter(source).data, getAfter(destination).data);
     }
     function pairedRefund(root, purchaseId, creditId) {
       let purchase = expensePath(root, purchaseId);
@@ -499,22 +676,30 @@ service cloud.firestore {
       allow read: if signedIn() && request.auth.uid == userId;
       allow create: if signedIn() && request.auth.uid == userId && section != 'scopeMoveEvents' &&
         (section != 'items' || scopedItemCreate(['users', userId], request.resource.data)) &&
-        (section != 'expenses' || (scopeCreate(['users', userId], request.resource.data) &&
-          safeExpenseCreate(['users', userId], recordId) &&
-          (!scopeLegacy(request.resource.data) || privateDestination(userId, recordId))));
+        (section != 'expenses' || scopeMoveDestinationWrite(['users', userId], recordId, request.resource.data) ||
+          (scopeCreate(['users', userId], request.resource.data) &&
+           safeExpenseCreate(['users', userId], recordId) &&
+           (!scopeLegacy(request.resource.data) || privateDestination(userId, recordId))));
       allow update: if signedIn() && request.auth.uid == userId && section != 'scopeMoveEvents' &&
         (section != 'items' || scopedItemUpdate(['users', userId], resource.data, request.resource.data)) &&
-        (section != 'expenses' || (((scopeUpdate(['users', userId], resource.data, request.resource.data) &&
-          safeExpenseUpdate(['users', userId], recordId)) ||
-          scopeExpenseLifecycle(['users', userId], resource.data, request.resource.data)) &&
-          (resource.data.get('isDeleted', false) != true || request.resource.data.get('isDeleted', false) == true ||
-            privateDestination(userId, recordId))));
+        (section != 'expenses' || scopeMoveSourceWrite(['users', userId], recordId, request.resource.data) ||
+          (((scopeUpdate(['users', userId], resource.data, request.resource.data) &&
+            safeExpenseUpdate(['users', userId], recordId)) ||
+            scopeExpenseLifecycle(['users', userId], resource.data, request.resource.data)) &&
+            (resource.data.get('isDeleted', false) != true || request.resource.data.get('isDeleted', false) == true ||
+              privateDestination(userId, recordId))));
       allow delete: if signedIn() && request.auth.uid == userId && section != 'scopeMoveEvents' &&
         (section != 'items' || scopeLegacy(resource.data)) &&
         (section != 'expenses' || (scopeLegacy(resource.data) && removableExpense(resource.data)));
       match /{subcollection}/{rest=**} {
         allow read, write: if signedIn() && request.auth.uid == userId && section != 'scopeMoveEvents';
       }
+    }
+
+    // Owner-only read already comes from the private collection match above.
+    // There is no update/delete event grant or recursive event write grant.
+    match /users/{userId}/scopeMoveEvents/{moveId} {
+      allow create: if scopeMoveFirstEvent(userId, moveId, request.resource.data);
     }
 
     // An invite code points to its family. Anyone signed in may look up a code they were given, but codes
@@ -583,16 +768,18 @@ service cloud.firestore {
 
       match /expenses/{docId} {
         allow read: if isFamilyMember(familyId) && canSee(familyId, 'finance');
-        allow create: if isFamilyMember(familyId) && canEdit(familyId, 'finance') &&
-          scopeCreate(['families', familyId], request.resource.data) &&
-          safeExpenseCreate(['families', familyId], docId) &&
-          (!scopeLegacy(request.resource.data) || familyDestination(docId));
-        allow update: if isFamilyMember(familyId) && canEdit(familyId, 'finance') &&
-          ((scopeUpdate(['families', familyId], resource.data, request.resource.data) &&
-            safeExpenseUpdate(['families', familyId], docId)) ||
-            scopeExpenseLifecycle(['families', familyId], resource.data, request.resource.data)) &&
-          (resource.data.get('isDeleted', false) != true || request.resource.data.get('isDeleted', false) == true ||
-            familyDestination(docId));
+        allow create: if scopeMoveDestinationWrite(['families', familyId], docId, request.resource.data) ||
+          (isFamilyMember(familyId) && canEdit(familyId, 'finance') &&
+           scopeCreate(['families', familyId], request.resource.data) &&
+           safeExpenseCreate(['families', familyId], docId) &&
+           (!scopeLegacy(request.resource.data) || familyDestination(docId)));
+        allow update: if scopeMoveSourceWrite(['families', familyId], docId, request.resource.data) ||
+          (isFamilyMember(familyId) && canEdit(familyId, 'finance') &&
+           ((scopeUpdate(['families', familyId], resource.data, request.resource.data) &&
+             safeExpenseUpdate(['families', familyId], docId)) ||
+             scopeExpenseLifecycle(['families', familyId], resource.data, request.resource.data)) &&
+           (resource.data.get('isDeleted', false) != true || request.resource.data.get('isDeleted', false) == true ||
+             familyDestination(docId)));
         allow delete: if isFamilyAdmin(familyId) && scopeLegacy(resource.data) && removableExpense(resource.data);
       }
 

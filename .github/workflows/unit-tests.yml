@@ -59,7 +59,7 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Run Money scope identity, journal and snapshot JVM regressions
+      - name: Run Money scope identity, journal, snapshot and move-plan JVM regressions
         run: |
           set -euo pipefail
           S=app/src/main/java/com/familyhub/app/money/scope
@@ -68,9 +68,9 @@ jobs:
           mkdir -p "$D"
           javac --release 17 -d "$D" \
             "$S/ScopeIdentity.java" "$S/ScopePendingOperation.java" \
-            "$S/ScopeMoveJournalCore.java" "$S/ScopeSnapshot.java" \
-            "$T/ScopeIdentityTest.java" "$T/ScopeMoveJournalTest.java" "$T/ScopeSnapshotTest.java"
-          for test in ScopeIdentityTest ScopeMoveJournalTest ScopeSnapshotTest; do
+            "$S/ScopeMoveJournalCore.java" "$S/ScopeSnapshot.java" "$S/ScopeMovePlan.java" \
+            "$T/ScopeIdentityTest.java" "$T/ScopeMoveJournalTest.java" "$T/ScopeSnapshotTest.java" "$T/ScopeMovePlanTest.java"
+          for test in ScopeIdentityTest ScopeMoveJournalTest ScopeSnapshotTest ScopeMovePlanTest; do
             java -cp "$D" "com.familyhub.app.money.scope.$test"
           done
 

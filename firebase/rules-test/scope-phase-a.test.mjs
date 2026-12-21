@@ -530,3 +530,253 @@ test('malformed lender markers cannot be introduced through either schema genera
     }
   }
 });
+
+// Isolated first-move rules slice. The actual emulator (not a mock) is required
+// for the positive transition, access-call limits and scalar type preservation.
+// Reverse and ordinary moved-live operations deliberately remain held.
+function firstMove(uid, familyId, id, from, old, moveId = 'c'.repeat(64)) {
+  const to = from === 'personal' ? 'family' : 'personal';
+  const sourcePath = from === 'personal' ? personal(uid, id) : family(familyId, id);
+  const destinationPath = to === 'personal' ? personal(uid, id) : family(familyId, id);
+  const beforeRevision = old.scopeRevision ?? null;
+  const afterRevision = beforeRevision == null ? 0 : beforeRevision + 1;
+  const lineageId = old.scopeLineageId ?? lineage;
+  const tombstone = {
+    ...old, ...scope(uid, from, from === 'family' ? familyId : '', afterRevision, lineageId),
+    isDeleted: true, scopeMoveId: moveId, scopeMovedToKind: to,
+    scopeMovedToFamilyId: to === 'family' ? familyId : '', scopeMovedAt: serverTimestamp(),
+  };
+  const destination = {
+    ...old, ...scope(uid, to, to === 'family' ? familyId : '', afterRevision, lineageId),
+    isDeleted: false, scopeMoveId: moveId, scopeMovedFromKind: from,
+    scopeMovedFromFamilyId: from === 'family' ? familyId : '', scopeMovedAt: serverTimestamp(),
+  };
+  const event = {
+    scopeMoveId: moveId, scopeSchema: 1, scopeLineageId: lineageId, scopePersonalUid: uid,
+    sourcePath, destinationPath, sourceKind: from, destinationKind: to, familyId, documentId: id,
+    beforeRevision, afterRevision, actorUid: uid, scopeMovedAt: serverTimestamp(),
+  };
+  return { uid, sourcePath, destinationPath, eventPath: personal(uid, moveId, 'scopeMoveEvents'),
+    tombstone, destination, event };
+}
+function moveBatch(m, parts = [true, true, true], extra = () => {}) {
+  const db = dbAs(m.uid);
+  const batch = writeBatch(db);
+  if (parts[0]) batch.set(doc(db, m.sourcePath), m.tombstone);
+  if (parts[1]) batch.set(doc(db, m.destinationPath), m.destination);
+  if (parts[2]) batch.set(doc(db, m.eventPath), m.event);
+  extra(batch, db);
+  return batch.commit();
+}
+async function deniedMove(m, old, expectedDestination = undefined, expectedEvent = undefined, parts, extra) {
+  await assertFails(moveBatch(m, parts, extra));
+  assert.deepEqual(await raw(m.sourcePath), old);
+  assert.deepEqual(await raw(m.destinationPath), expectedDestination);
+  assert.deepEqual(await raw(m.eventPath), expectedEvent);
+}
+
+test('first reciprocal moves in both directions upgrade legacy or advance schema1, with private immutable event', async () => {
+  let i = 0;
+  for (const uid of [actor, admin]) {
+    for (const kind of ['personal','family']) {
+      for (const modern of [false,true]) {
+        // Different IDs and event IDs prove each operation independently.
+        const moveId = (++i).toString(16).padStart(64,'0');
+        const form = { ...business, type: i % 2 ? 'EXPENSE' : 'INCOME', amountInr: 100.25,
+          accountId: '', account: 'None', cardId: '', card: 'None', toAccountId: '', toAccount: 'None',
+          dateMillis: 1700000000000, createdAt: 1700000000000, isPaid: true, notes: 'preserve', familyId: B,
+          memberUid:uid, memberName:'Self attribution',
+        };
+        const original = modern ? { ...form, ...scope(uid, kind, kind === 'family' ? B : '', 4) } : form;
+        const m = firstMove(uid, B, 'first-' + i, kind, original, moveId);
+        await seed(m.sourcePath, original);
+        await assertSucceeds(moveBatch(m));
+        const tombstone = await raw(m.sourcePath);
+        const destination = await raw(m.destinationPath);
+        const event = await raw(m.eventPath);
+        assert.deepEqual(tombstone, { ...m.tombstone, scopeMovedAt: tombstone.scopeMovedAt });
+        assert.deepEqual(destination, { ...m.destination, scopeMovedAt: tombstone.scopeMovedAt });
+        assert.deepEqual(event, { ...m.event, scopeMovedAt: tombstone.scopeMovedAt });
+        assert.equal(event.beforeRevision, modern ? 4 : null);
+        assert.equal(event.afterRevision, modern ? 5 : 0);
+        await assertSucceeds(getDoc(ref(uid, m.eventPath)));
+        await assertFails(getDoc(ref(uid === actor ? admin : actor, m.eventPath)));
+        await assertFails(updateDoc(ref(uid,m.eventPath), { actorUid: member }));
+        await assertFails(deleteDoc(ref(uid,m.eventPath)));
+        await assertFails(deleteDoc(ref(uid,m.sourcePath)));
+        // First-move checkpoint intentionally does not allow moved-live edits
+        // or lifecycle until that state machine has been independently reviewed.
+        await assertFails(updateDoc(ref(uid,m.destinationPath), { title: 'Edited', scopeRevision: event.afterRevision + 1 }));
+        await assertFails(updateDoc(ref(uid,m.destinationPath), softDelete(uid,event.afterRevision + 1)));
+      }
+    }
+  }
+});
+
+test('exact event alone or any missing companion fails; no first-move partial writes', async () => {
+  const original = expense(actor, 'personal', '', 5);
+  const m = firstMove(actor, B, 'missing-companion', 'personal', original);
+  await seed(m.sourcePath, original);
+  for (const parts of [[true,false,false],[false,true,false],[false,false,true],
+    [true,true,false],[true,false,true],[false,true,true]]) {
+    await deniedMove(m, original, undefined, undefined, parts);
+  }
+});
+
+test('first-move event and reciprocal metadata/path/payload forgery fail atomically', async () => {
+  const original = { ...expense(actor, 'personal', '', 5), notes: 'unchanged', amountInr: 10.75 };
+  const base = firstMove(actor, B, 'forged-first', 'personal', original);
+  await seed(base.sourcePath, original);
+  const eventPatches = [
+    { scopeSchema: 0 }, { scopePersonalUid: admin }, { actorUid: admin }, { scopeLineageId: otherLineage },
+    { scopeMoveId: 'd'.repeat(64) }, { scopeMoveId: 'bogus' }, { beforeRevision: null },
+    { beforeRevision: 3 }, { afterRevision: 5 }, { afterRevision: 7 },
+    { sourcePath: family(B,'forged-first') }, { destinationPath: family(A,'forged-first') },
+    { sourceKind: 'family' }, { familyId: 'bad/id' }, { documentId: 'wrong-id' }, { documentId: 'bad/id' },
+    { scopeMovedAt: new Date(0) }, { amountInr: 10.75 },
+  ];
+  for (const patch of eventPatches) {
+    await deniedMove({ ...base, event: { ...base.event, ...patch } }, original);
+  }
+  await deniedMove({ ...base, eventPath: personal(actor,'d'.repeat(64),'scopeMoveEvents') }, original);
+  const sourcePatches = [
+    { isDeleted: false }, { scopeRevision: 5 }, { scopeLineageId: otherLineage }, { scopePersonalUid: admin },
+    { scopeMovedToFamilyId: A }, { scopeMovedToKind: 'personal' }, { scopeMovedFromKind: 'family' },
+    { scopeMovedAt: new Date(0) }, { deletedAt }, { movedToPrivate: true }, { amountInr: 11.75 },
+    { notes: null }, { _scopeReadUid: actor },
+  ];
+  const destPatches = [
+    { isDeleted: true }, { scopeRevision: 7 }, { scopeKind: 'personal' }, { scopePersonalUid: admin },
+    { scopeMovedFromFamilyId: A }, { scopeMovedFromKind: 'family' }, { scopeMovedToKind: 'personal' },
+    { scopeMoveId: 'd'.repeat(64) }, { scopeMovedAt: new Date(0) }, { amountInr: 10 },
+    { notes: 'changed' }, { familyId:B }, { memberUid:actor }, { memberName:'new attribution' },
+    { unknownRelationship: 'hidden' }, { _scopeReadFingerprint: 'fake' },
+  ];
+  for (const patch of sourcePatches) await deniedMove({ ...base, tombstone: { ...base.tombstone, ...patch } }, original);
+  for (const patch of destPatches) await deniedMove({ ...base, destination: { ...base.destination, ...patch } }, original);
+});
+
+test('existing destination (live or deleted), occupied event ID and reverse remain held', async () => {
+  const original = expense(actor, 'personal', '', 2);
+  const m = firstMove(actor, B, 'occupied', 'personal', original);
+  await seed(m.sourcePath, original);
+  for (const d of [expense(actor,'family',B,1), { ...expense(actor,'family',B,3), ...softDelete(actor,4) }]) {
+    await seed(m.destinationPath,d);
+    await deniedMove(m, original, d);
+  }
+  const clean = firstMove(actor, B, 'event-reuse', 'personal', original);
+  await seed(clean.sourcePath,original);
+  const existingEvent = { ...clean.event, scopeMovedAt: new Date(0) };
+  await seed(clean.eventPath, existingEvent);
+  await deniedMove(clean, original, undefined, await raw(clean.eventPath));
+  const forward = firstMove(actor, B, 'reverse-held', 'personal', original, 'd'.repeat(64));
+  await seed(forward.sourcePath,original);
+  await assertSucceeds(moveBatch(forward));
+  const live = await raw(forward.destinationPath);
+  const gone = await raw(forward.sourcePath);
+  const reverse = firstMove(actor,B,'reverse-held','family',live,'e'.repeat(64));
+  // Even removing stale reciprocal markers would not justify overwriting the
+  // paired tombstone until the prior event and reverse state machine are wired.
+  delete reverse.tombstone.scopeMovedFromKind;
+  delete reverse.tombstone.scopeMovedFromFamilyId;
+  delete reverse.destination.scopeMovedFromKind;
+  delete reverse.destination.scopeMovedFromFamilyId;
+  reverse.destination.scopeMovedFromKind = 'family';
+  reverse.destination.scopeMovedFromFamilyId = B;
+  await deniedMove(reverse,live,gone);
+  assert.deepEqual(await raw(forward.eventPath), {
+    ...forward.event, scopeMovedAt: gone.scopeMovedAt,
+  });
+});
+
+test('only an active owner/admin with Finance Edit and matching lineage may move', async () => {
+  const viewAdmin = 'view-admin';
+  await seed('users/' + viewAdmin, { uid: viewAdmin, familyIds: [A,B], activeFamilyId:B });
+  await seed('families/' + B + '/members/' + viewAdmin, { uid:viewAdmin,status:'ACTIVE',isAdmin:true,perms:{finance:'view'} });
+  const pending = 'pending-admin';
+  await seed('users/' + pending, {uid:pending,familyIds:[A,B],activeFamilyId:B});
+  await seed('families/' + B + '/members/' + pending, {uid:pending,status:'PENDING_APPROVAL',isAdmin:true});
+  const removed = 'removed-admin';
+  await seed('users/' + removed, {uid:removed,familyIds:[A,B],activeFamilyId:B});
+  for (const uid of [member,restricted,viewAdmin,pending,removed]) {
+    const old = expense(uid,'personal','',2);
+    const m = firstMove(uid,B,'role-' + uid,'personal',old);
+    await seed(m.sourcePath,old);
+    await deniedMove(m,old);
+  }
+  const foreign = expense(actor,'family',B,2);
+  const m = firstMove(admin,B,'other-lineage','family',foreign);
+  await seed(m.sourcePath,foreign);
+  await deniedMove(m,foreign);
+  const inactive = expense(actor,'family',A,2);
+  const stale = firstMove(actor,A,'stale-first','family',inactive);
+  await seed(stale.sourcePath,inactive);
+  await deniedMove(stale,inactive);
+});
+
+test('first move cannot use a simultaneous profile change, owner handoff, member removal or Finance change', async () => {
+  const old = expense(actor,'personal','',2);
+  const m = firstMove(actor,B,'context-switch','personal',old);
+  await seed(m.sourcePath,old);
+  const memberPath = 'families/' + B + '/members/' + actor;
+  await deniedMove(m,old,undefined,undefined,undefined,(batch,db) => batch.update(doc(db,'users/' + actor), {activeFamilyId:A}));
+  await deniedMove(m,old,undefined,undefined,undefined,(batch,db) => batch.update(doc(db,'families/' + B), {ownerUid:admin}));
+  await deniedMove(m,old,undefined,undefined,undefined,(batch,db) => batch.delete(doc(db,memberPath)));
+  await deniedMove(m,old,undefined,undefined,undefined,(batch,db) => batch.update(doc(db,memberPath), {perms:{finance:'none'}}));
+  await seed(memberPath, {uid:actor,status:'ACTIVE',role:'OWNER',perms:{finance:'none'}});
+  await deniedMove(m,old,undefined,undefined,undefined,(batch,db) => batch.update(doc(db,memberPath), {perms:{finance:'edit'}}));
+});
+
+test('restricted callers cannot infer an inaccessible family expense ID by requesting a first move', async () => {
+  for (const id of ['hidden-first','hidden-no-first']) {
+    const old = expense(restricted,'family',B,2);
+    if (id === 'hidden-first') await seed(family(B,id),old);
+    const m = firstMove(restricted,B,id,'family',old);
+    await assertFails(getDoc(ref(restricted,m.sourcePath)));
+    await deniedMove(m,id === 'hidden-first' ? old : undefined);
+  }
+});
+
+test('linked, unknown or non-scalar payloads, move metadata and malformed sources fail closed', async () => {
+  const shapes = [
+    { type:'EMI' }, { type:'TRANSFER' }, { accountId:'account' }, { cardId:'card' }, { account:'Bank' },
+    { refundOf:'purchase' }, { refundAmount:1 }, { loanEvent:'PREPAY' }, { mergedInto:'debit' },
+    { pendingLoanCredit:true }, { sourceKey:'import' }, { foreignCurrency:'USD' }, { splitSharesPaise:{} },
+    { unknownRelationship:'not-allowlisted' }, { notes:{} }, { proofPhoto:[] }, { proofPhoto:'private-attachment' },
+    { memberUid:'another-member' }, { memberName:'member attribution' }, { memberUid:actor, memberName:{} },
+    { amountInr:'100' }, { familyId:A },
+    { isDeleted:true }, { isDeleted:null }, { deletedAt }, { movedToPrivate:false }, { scopeRevision:-1 },
+    { scopeMoveId:'d'.repeat(64) },
+  ];
+  for (const [i,patch] of shapes.entries()) {
+    const old = { ...expense(actor,'personal','',2), ...patch };
+    const m = firstMove(actor,B,'linked-first-' + i,'personal',old);
+    await seed(m.sourcePath,old);
+    await deniedMove(m,old);
+  }
+});
+
+test('first move rejects integer re-encoding of a Firestore double even with equal numeric value', async () => {
+  // JS writes safe integral Numbers as int. Seed a typed double via the emulator's
+  // admin REST interface (localhost/demo project only), then prove the SDK batch
+  // cannot move it by silently converting that value to an int.
+  const id = 'typed-first';
+  const original = expense(actor,'personal','',2);
+  const path = personal(actor,id);
+  await seed(path,original);
+  const endpoint = 'http://127.0.0.1:8080/v1/projects/demo-familyhub/databases/(default)/documents/' + path;
+  const auth = { Authorization: 'Bearer owner' };
+  const patch = await fetch(endpoint + '?updateMask.fieldPaths=amountInr', {
+    method:'PATCH', headers:{ ...auth, 'Content-Type':'application/json' },
+    body: JSON.stringify({fields:{amountInr:{doubleValue:100}}}),
+  });
+  assert.equal(patch.ok,true,await patch.text());
+  const read = await fetch(endpoint,{headers:auth});
+  assert.equal(read.ok,true);
+  assert.deepEqual((await read.json()).fields.amountInr,{doubleValue:100});
+  const m = firstMove(actor,B,id,'personal',original);
+  await deniedMove(m,original);
+  const reread = await fetch(endpoint,{headers:auth});
+  assert.equal(reread.ok,true);
+  assert.deepEqual((await reread.json()).fields.amountInr,{doubleValue:100});
+});
