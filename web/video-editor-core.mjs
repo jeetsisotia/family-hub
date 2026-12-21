@@ -1,7 +1,13 @@
-// Local, non-destructive Video Studio project model. No account, network or media bytes.
+// Local, non-destructive Video Studio project model. No account or network access.
 export const LIMITS = Object.freeze({files:6, clips:20, bytes:200*1024*1024, fileBytes:100*1024*1024,
   seconds:600, exportSeconds:60, maxEdge:4096, minClip:0.1});
-const ALLOWED = new Set(['video/mp4','video/quicktime','video/webm','video/x-m4v','video/m4v']);
+const EXTENSIONS = Object.freeze({'video/mp4':'mp4','video/quicktime':'mov','video/webm':'webm','video/x-m4v':'m4v','video/m4v':'m4v'});
+const ALLOWED = new Set(Object.keys(EXTENSIONS));
+export function mediaFileType(file){
+  if(file.type)return file.type;
+  const ext=file.name.split('.').pop()?.toLowerCase();
+  return ({mp4:'video/mp4',mov:'video/quicktime',m4v:'video/x-m4v',webm:'video/webm'})[ext]||'';
+}
 export const TONE_KEYS = Object.freeze(['exposure','highlights','shadows','whites','blacks','warmth','tint','vibrance']);
 export const BASIC_KEYS = Object.freeze(['brightness','contrast','saturation']);
 export const NEUTRAL = Object.freeze(Object.fromEntries([...BASIC_KEYS,...TONE_KEYS].map(key=>[key,0])));
@@ -111,6 +117,30 @@ export function renderSize(w,h,max) {
   finite(w,2,LIMITS.maxEdge,'width');finite(h,2,LIMITS.maxEdge,'height');finite(max,2,LIMITS.maxEdge,'output size');
   const scale=Math.min(1,max/Math.max(w,h)),even=v=>Math.max(2,2*Math.floor(v*scale/2));
   return {width:even(w),height:even(h)};
+}
+// Exact equality is intentional: never silently save the original when a trim,
+// title, audio, colour, tone or sequence edit is present.
+export function originalCopyPlan(p) {
+  if(!Array.isArray(p?.clips)||p.clips.length!==1||Object.keys(p).length!==1||
+     !Object.prototype.hasOwnProperty.call(p,'clips'))return null;
+  try{
+    const c=p.clips[0],source=validateSource(c.source);
+    const clipKeys=['id','source','start','end','grade','volume','title'];
+    if(Object.keys(c).length!==clipKeys.length||!clipKeys.every(k=>Object.prototype.hasOwnProperty.call(c,k))||
+       c.start!==0||c.end!==source.duration||c.volume!==1||c.title!==''||
+       !c.grade||Object.keys(c.grade).length!==Object.keys(NEUTRAL).length||
+       !Object.keys(NEUTRAL).every(k=>Object.prototype.hasOwnProperty.call(c.grade,k)&&c.grade[k]===0))return null;
+    identifier(c.id);
+    return {source,filename:'sarah-video-original.'+EXTENSIONS[source.type]};
+  }catch{return null;}
+}
+// Blob composition copies the original byte stream, without decoding,
+// resizing, re-encoding or removing metadata.
+export function originalCopyFile(p,file){
+  const plan=originalCopyPlan(p);
+  if(!plan||!(file instanceof File)||file.size!==plan.source.size||
+     mediaFileType(file)!==plan.source.type)throw new Error('The unchanged source could not be verified.');
+  return new File([file],plan.filename,{type:plan.source.type,lastModified:file.lastModified});
 }
 export function exportPlan(p) {
   if(p.clips.length!==1) throw new Error('This build exports one clip. Multi-clip export is not ready.');

@@ -1,0 +1,113 @@
+// Opt-in actual browser export acceptance, using synthetic local media only.
+// Requires installed Playwright Chromium/WebKit plus ffmpeg/ffprobe.
+// Failure or missing prerequisites is NOT a release pass.
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {createServer} from 'node:http';
+import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {spawnSync} from 'node:child_process';
+import {createRequire} from 'node:module';
+
+const require=createRequire(import.meta.url);
+const {chromium,webkit}=require('playwright');
+const temp=await mkdtemp(join(tmpdir(),'sarah-export-fixture-'));
+const input=join(temp,'fixture.mp4');
+const assets=new Map([
+  ['/video-studio.html','text/html; charset=utf-8'],
+  ['/video-studio.css','text/css; charset=utf-8'],
+  ['/video-studio.mjs','text/javascript; charset=utf-8'],
+  ['/video-editor-core.mjs','text/javascript; charset=utf-8']
+]);
+const server=createServer(async(req,res)=>{
+  if(req.method!=='GET'||!assets.has(req.url)){res.writeHead(404).end();return;}
+  try{
+    const body=await readFile(new URL('../../web'+req.url,import.meta.url));
+    res.writeHead(200,{'Content-Type':assets.get(req.url),'Cache-Control':'no-store'}).end(body);
+  }catch{res.writeHead(500).end();}
+});
+function run(cmd,args){
+  const r=spawnSync(cmd,args,{maxBuffer:8*1024*1024,timeout:30000});
+  if(r.error||r.status!==0)throw new Error(cmd+' failed: '+(r.error?.message||r.stderr?.toString().slice(-1500)));
+  return r;
+}
+const ff=(args)=>run('ffmpeg',['-nostdin','-hide_banner','-threads','1',...args]);
+const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
+function verifyDecoded(path,duration,startColorTime,endColorTime,muted=false){
+  const meta=JSON.parse(run('ffprobe',['-v','error','-show_streams','-show_format','-of','json',path]).stdout.toString());
+  const video=meta.streams.find(s=>s.codec_type==='video'),audio=meta.streams.find(s=>s.codec_type==='audio');
+  assert.ok(video&&audio,'decoded video and audio streams required');
+  assert.equal(video.width,320);assert.equal(video.height,180);
+  assert.ok(Math.abs(Number(meta.format.duration)-duration)<=.25,'output duration tolerance');
+  const color=t=>ff(['-v','error','-ss',String(t),'-i',path,'-frames:v','1','-vf','scale=1:1','-pix_fmt','rgb24','-f','rawvideo','pipe:1']).stdout;
+  const red=color(startColorTime),blue=color(endColorTime);
+  assert.equal(red.length,3);assert.equal(blue.length,3);
+  assert.ok(red[0]>red[2]+80&&red[0]>red[1]+80,'first sample must be red');
+  assert.ok(blue[2]>blue[0]+80&&blue[2]>blue[1]+80,'last sample must be blue');
+  const volume=ff(['-i',path,'-vn','-af','volumedetect','-f','null','-']).stderr.toString();
+  const peak=Number(volume.match(/max_volume:\s*(-?[\d.]+) dB/)?.[1]);
+  assert.ok(Number.isFinite(peak),'decoded audio peak required');
+  assert.ok(muted?peak<=-60:peak>-35&&peak<=0,'audio level '+peak+' dB');
+}
+let failed=0;
+try{
+  ff(['-loglevel','error','-filter_complex_threads','1',
+    '-f','lavfi','-i','color=c=red:s=320x180:r=30:d=1.5',
+    '-f','lavfi','-i','color=c=blue:s=320x180:r=30:d=1.5',
+    '-f','lavfi','-i','sine=frequency=440:sample_rate=48000:duration=3',
+    '-filter_complex','[0:v][1:v]concat=n=2:v=1:a=0[v]',
+    '-map','[v]','-map','2:a','-c:v','libx264','-threads','1','-pix_fmt','yuv420p','-c:a','aac','-movflags','+faststart','-y',input]);
+  verifyDecoded(input,3,.25,2.75);
+  const originalHash=sha(await readFile(input));
+  console.log('PASS synthetic source fixture (video colours, duration, audio)');
+  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
+  const origin='http://127.0.0.1:'+server.address().port;
+  for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]]){
+    let browser,page;
+    try{
+      browser=await engine.launch({headless:true});
+      page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,acceptDownloads:true});
+      page.setDefaultTimeout(20000);
+      const errors=[];page.on('pageerror',e=>errors.push(e.message));
+      await page.route('**/*',route=>(route.request().url().startsWith(origin+'/')||route.request().url().startsWith('blob:'+origin+'/'))?route.continue():route.abort());
+      await page.goto(origin+'/video-studio.html',{waitUntil:'load'});
+      await page.locator('#files').setInputFiles(input);
+      await page.getByRole('button',{name:'Save original',exact:true}).click();
+      await page.locator('#result').waitFor({state:'visible'});
+      assert.match(await page.locator('#result-details').innerText(),/metadata retained/);
+      async function downloadTo(stem){
+        const event=page.waitForEvent('download');
+        await page.locator('#download').click();
+        const download=await event;
+        const filename=download.suggestedFilename();
+        assert.match(filename,/^sarah-video-(original|edited)\.(mp4|webm)$/,'expected generated filename');
+        const path=join(temp,stem+'-'+filename);
+        await download.saveAs(path);return path;
+      }
+      const copy=await downloadTo(name+'-original');
+      assert.equal(sha(await readFile(copy)),originalHash,'original bytes must match');
+      await page.locator('#start').fill('0.5');await page.locator('#end').fill('2.5');
+      await page.locator('#trim').click();
+      await page.locator('#result').waitFor({state:'hidden'});
+      await page.getByRole('button',{name:'Export clip',exact:true}).click();
+      await page.locator('#result').waitFor({state:'visible',timeout:30000});
+      const edited=await downloadTo(name+'-edited');
+      verifyDecoded(edited,2,.75,1.25);
+      await page.locator('#volume').evaluate(el=>{el.value='0';el.dispatchEvent(new Event('change',{bubbles:true}));});
+      await page.locator('#result').waitFor({state:'hidden'});
+      await page.getByRole('button',{name:'Export clip',exact:true}).click();
+      await page.locator('#result').waitFor({state:'visible',timeout:30000});
+      const muted=await downloadTo(name+'-muted');
+      verifyDecoded(muted,2,.75,1.25,true);
+      assert.equal(sha(await readFile(input)),originalHash,'source file must remain unchanged');
+      assert.deepEqual(errors,[]);
+      console.log('PASS',name,'original byte copy, trim, video color samples, audio and mute');
+    }catch(e){failed++;console.error('FAIL',name,e.message);}
+    finally{await page?.close();await browser?.close();}
+  }
+}finally{
+  if(server.listening)await new Promise(resolve=>server.close(resolve));
+  await rm(temp,{recursive:true,force:true});
+}
+if(failed)process.exitCode=1;

@@ -86,3 +86,41 @@ test('warmth, tint and vibrance move expected channels; grayscale stays grayscal
  p=pixel([120,100,90],{vibrance:-100});assert.equal(p[0],p[1]);assert.equal(p[1],p[2]);
  assert.deepEqual(pixel([100,100,100],{vibrance:100}),[100,100,100]);
 });
+test('unchanged original copy preserves every byte, verified type, metadata and source dimensions without re-encoding',async()=>{
+ const {File:NodeFile}=await import('node:buffer');
+ const FileCtor=globalThis.File??NodeFile;
+ const bytes=Uint8Array.from({length:1000},(_,i)=>(i*113)%256);
+ const file=new FileCtor([bytes],'private-name.mp4',{type:'video/mp4',lastModified:12345});
+ const p=m.addClip(m.newProject(),{...src,duration:120,width:3840,height:2160},'c1');
+ const plan=m.originalCopyPlan(p);assert.equal(plan.filename,'sarah-video-original.mp4');assert.equal(plan.source.width,3840);
+ const copy=m.originalCopyFile(p,file);
+ assert.equal(copy.name,'sarah-video-original.mp4');assert.equal(copy.type,file.type);assert.equal(copy.lastModified,file.lastModified);
+ assert.deepEqual(new Uint8Array(await copy.arrayBuffer()),bytes);
+ assert.deepEqual(new Uint8Array(await file.arrayBuffer()),bytes);
+ assert.equal(file.name,'private-name.mp4');assert.throws(()=>m.exportPlan(p));
+});
+test('original copy eligibility is exact and never bypasses any present edit or unknown transform',()=>{
+ const p=m.addClip(m.newProject(),src,'c1');
+ assert.ok(m.originalCopyPlan(p));
+ for(const patch of [{start:.0001},{end:9.9999},{volume:.99999},{title:' '},...Object.keys(m.NEUTRAL).map(k=>({grade:{[k]:.001}}))]){
+  const q=m.editClip(p,'c1',patch);assert.equal(m.originalCopyPlan(q),null,JSON.stringify(patch));
+ }
+ assert.equal(m.originalCopyPlan(m.splitClip(p,'c1',5,'c2')),null);
+ assert.equal(m.originalCopyPlan({clips:[]}),null);
+ assert.equal(m.originalCopyPlan({...p,speed:2}),null);
+ assert.equal(m.originalCopyPlan({clips:[{...p.clips[0],speed:2}]}),null);
+ assert.equal(m.originalCopyPlan({clips:[{...p.clips[0],grade:{...m.NEUTRAL,unknown:0}}]}),null);
+ assert.ok(m.originalCopyPlan(m.editClip(m.editClip(p,'c1',{grade:{exposure:30}}),'c1',{grade:m.NEUTRAL})));
+ assert.throws(()=>m.originalCopyFile(p,new File([new Uint8Array(999)],'test.mp4',{type:'video/mp4'})));
+ assert.throws(()=>m.originalCopyFile(p,new File([new Uint8Array(1000)],'test.mov',{type:'video/quicktime'})));
+ assert.throws(()=>m.originalCopyFile(m.editClip(p,'c1',{title:'Changed'}),new File([new Uint8Array(1000)],'test.mp4',{type:'video/mp4'})));
+});
+test('MIME fallback retains the correct MOV, WebM and M4V extensions',()=>{
+ for(const [type,ext] of [['video/mp4','mp4'],['video/quicktime','mov'],['video/webm','webm'],['video/x-m4v','m4v']]){
+  const p=m.addClip(m.newProject(),{...src,type},'c1');
+  const file=new File([new Uint8Array(1000)],'original.'+ext);
+  assert.equal(m.mediaFileType(file),type);
+  const result=m.originalCopyFile(p,file);
+  assert.equal(result.name,'sarah-video-original.'+ext);assert.equal(result.type,type);
+ }
+});

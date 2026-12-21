@@ -89,3 +89,13 @@ test('header and independent editing column share responsive gutters and inspect
  assert.match(css,/#preview\s*\{[^}]*width:100%;\s*height:100%;\s*object-fit:contain/);
  assert.match(css,/\.tool-group\s*\{[^}]*grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
 });
+test('unchanged copy chooses before encoder capability, edited export still gated, and share warns about metadata',()=>{
+ const script=file('video-studio.mjs');
+ const choose=script.slice(script.indexOf('function exportChoice(){'),script.indexOf('function sync(){'));
+ assert.ok(choose.indexOf("mode:'original'")<choose.indexOf('exportSupport()'));
+ assert.match(choose,/exportPlan\(p\)/);
+ assert.match(script,/originalCopyFile\(project\(\),src\?\.file\)/);
+ assert.match(script,/Original bytes and metadata retained, including location if present/);
+ assert.match(script,/discardResult\(\);status\(errorText\(e\)\)/);
+ assert.match(script,/navigator\.canShare/);
+});

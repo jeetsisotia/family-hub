@@ -1,5 +1,5 @@
 import { LIMITS, newProject, validateSource, addClip, editClip, splitClip, moveClip, removeClip,
-  totalDuration, gradeFilter, renderSize, exportPlan, pickMime, BASIC_KEYS, TONE_KEYS, NEUTRAL, applyTone } from './video-editor-core.mjs';
+  totalDuration, gradeFilter, renderSize, exportPlan, originalCopyPlan, originalCopyFile, mediaFileType, pickMime, BASIC_KEYS, TONE_KEYS, NEUTRAL, applyTone } from './video-editor-core.mjs';
 
 const $ = id => document.getElementById(id), player=$('player'), canvas=$('preview');
 const sources=new Map();
@@ -114,9 +114,12 @@ function exportSupport(){
      typeof canvas.captureStream!=='function')return null;
   return pickMime(t=>MediaRecorder.isTypeSupported(t));
 }
-function canExport(){
-  if(busy()||loading||!previewReady||!exportSupport())return false;
-  try{exportPlan(project());return true;}catch{return false;}
+function exportChoice(){
+  if(busy()||loading||!previewReady)return null;
+  const p=project(),original=originalCopyPlan(p);
+  if(original&&typeof File==='function'&&sources.has(original.source.id))return {mode:'original',original};
+  const mime=exportSupport();if(!mime)return null;
+  try{return {mode:'record',plan:exportPlan(p),mime};}catch{return null;}
 }
 function sync(){
   const p=project(),c=current(),block=busy()||loading;
@@ -134,7 +137,7 @@ function sync(){
   for(const id of ['split','play','seek'])$(id).disabled=block||!c||!previewReady;
   $('remove').disabled=busy()||!c;
   $('editor').disabled=block||!c||!previewReady;$('grades').disabled=block||!c||!previewReady||!canColour;$('tone').disabled=block||!c||!previewReady||!canTone;
-  $('files').disabled=busy();$('export').disabled=!canExport();$('clear').disabled=false;
+  $('files').disabled=busy();const choice=exportChoice();$('export').disabled=!choice;$('export').textContent=choice?.mode==='original'?'Save original':'Export clip';$('clear').disabled=false;
   $('empty').hidden=!!c&&previewReady;
   $('empty').textContent=c?(loading?'Opening video…':'No decoded preview. Try another clip.'):'Select a local video to start.';
   if(c){
@@ -146,7 +149,7 @@ function sync(){
     for(const key of [...BASIC_KEYS,...TONE_KEYS]){$(key).value=String(c.grade[key]);$(key+'Value').textContent=String(c.grade[key]);}
   }
   $('limits').textContent='Temporary draft; clear or leave this page to remove local media. '+(!canColour?'Basic colour rendering is unsupported here. ':'')+(!canTone?'Manual tone rendering is unsupported here. ':'')+
-    (!exportSupport()?'This browser cannot record the edited canvas with audio. ': 'Single-clip export: 1–60 sec, up to 1280 px, 30 fps target; real-time re-encoding. Preview volume control may vary by browser. ')+
+    'An unchanged single clip can be saved without re-encoding; original metadata is retained. '+(!exportSupport()?'This browser cannot record the edited canvas with audio. ': 'Single-clip export: 1–60 sec, up to 1280 px, 30 fps target; real-time re-encoding. Preview volume control may vary by browser. ')+
     'Manual tone uses a reduced-resolution preview; export with manual tone is disabled pending frame-rate and colour-quality verification. Multi-clip export is not available yet.';
 }
 async function choose(id){
@@ -175,7 +178,6 @@ function commit(next,id=selected,reload=false){
   sync();
 }
 function edit(patch){if(!current()||busy()||loading||!previewReady)return;try{commit(editClip(project(),selected,patch));}catch(e){status(errorText(e));sync();}}
-function guessType(file){if(file.type)return file.type;const ext=file.name.split('.').pop()?.toLowerCase();return ({mp4:'video/mp4',mov:'video/quicktime',m4v:'video/x-m4v',webm:'video/webm'})[ext]||'';}
 $('files').onchange=async()=>{
   const files=Array.from($('files').files||[]);$('files').value='';
   if(!files.length||busy())return;
@@ -190,7 +192,7 @@ $('files').onchange=async()=>{
       if(sources.size>=LIMITS.files||file.size<1||file.size>LIMITS.fileBytes||
         [...sources.values()].reduce((n,s)=>n+s.file.size,0)+file.size>LIMITS.bytes)
         throw new Error('Local limit: six files, 100 MB each, 200 MB total.');
-      const type=guessType(file);if(!['video/mp4','video/quicktime','video/webm','video/x-m4v','video/m4v'].includes(type))throw new Error('Unsupported video type.');
+      const type=mediaFileType(file);if(!['video/mp4','video/quicktime','video/webm','video/x-m4v','video/m4v'].includes(type))throw new Error('Unsupported video type.');
       url=URL.createObjectURL(file);await loadVideo(probe,url,controller.signal);
       const meta=validateSource({id,name:file.name,type,size:file.size,duration:probe.duration,width:probe.videoWidth,height:probe.videoHeight});
       const updated=addClip(next,meta,clipId);signalCheck(controller.signal);
@@ -304,19 +306,34 @@ async function recordClip(plan,mime,signal,onProgress){
     await audio.close().catch(()=>{});
   }
 }
+function showResult(file,details){
+  resultFile=file;resultUrl=URL.createObjectURL(file);
+  $('download').href=resultUrl;$('download').download=file.name;$('result').hidden=false;
+  $('result-details').textContent=details;
+  $('share').hidden=true;
+  try{$('share').hidden=!(navigator.canShare?.({files:[file]}));}catch{}
+}
 $('export').onclick=async()=>{
-  if(!canExport())return;previewStop();discardResult();
+  const choice=exportChoice();if(!choice)return;previewStop();discardResult();
+  if(choice.mode==='original'){
+    try{
+      const src=sources.get(choice.original.source.id);
+      const file=originalCopyFile(project(),src?.file);
+      showResult(file,choice.original.source.width+' × '+choice.original.source.height+' · '+choice.original.source.duration.toFixed(2)+' s · '+(file.size/1048576).toFixed(1)+' MB. Original bytes and metadata retained, including location if present. Share only if you intend to disclose that metadata.');
+      status('Unchanged original ready to save. No re-encoding or quality loss from copying.');
+    }catch(e){discardResult();status(errorText(e));}
+    return;
+  }
   const controller=new AbortController();exportAbort=controller;const token=generation;
-  const plan=exportPlan(project()),mime=exportSupport();
+  const {plan,mime}=choice;
   $('export-panel').hidden=false;$('progress').value=0;sync();status('Recording the selected clip locally. Keep this page open.');
   try{
     const r=await recordClip(plan,mime,controller.signal,p=>{$('progress').value=p;});
     if(token!==generation||controller.signal.aborted)return;
-    resultUrl=URL.createObjectURL(r.blob);resultFile=new File([r.blob],'sarah-video-edited.'+r.ext,{type:r.blob.type});
-    $('download').href=resultUrl;$('download').download=resultFile.name;$('result').hidden=false;
-    $('result-details').textContent=plan.width+' × '+plan.height+' · '+r.duration.toFixed(2)+' s · '+(r.blob.size/1048576).toFixed(1)+' MB · '+r.ext.toUpperCase()+'. Audio and colour quality must be reviewed after saving.';
-    $('share').hidden=!(navigator.canShare?.({files:[resultFile]}));status('Local recording ready to save. Source video unchanged.');
-  }catch(e){if(token===generation)status(controller.signal.aborted?'Export cancelled. No partial file saved.':errorText(e));}
+    const file=new File([r.blob],'sarah-video-edited.'+r.ext,{type:r.blob.type});
+    showResult(file,plan.width+' × '+plan.height+' · '+r.duration.toFixed(2)+' s · '+(r.blob.size/1048576).toFixed(1)+' MB · '+r.ext.toUpperCase()+'. Audio and colour quality must be reviewed after saving.');
+    status('Local recording ready to save. Source video unchanged.');
+  }catch(e){if(token===generation){discardResult();status(controller.signal.aborted?'Export cancelled. No partial file saved.':errorText(e));}}
   finally{if(exportAbort===controller){exportAbort=null;$('export-panel').hidden=true;sync();}}
 };
 $('cancel').onclick=()=>exportAbort?.abort();
