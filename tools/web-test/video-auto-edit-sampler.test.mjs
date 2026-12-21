@@ -1,0 +1,263 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {autoEditSamplePlan,sampleAutoEditProject,AUTO_EDIT_SAMPLER_LIMITS} from '../../web/video-auto-edit-sampler.mjs';
+import {AUTO_EDIT_LIMITS,suggestAutoEdits} from '../../web/video-auto-edit.mjs';
+import {addClip,editClip,newProject} from '../../web/video-editor-core.mjs';
+
+const file1=new File([new Uint8Array(17)],'landscape.mp4',{type:'video/mp4'});
+const file2=new File([new Uint8Array(19)],'portrait.mov',{type:'video/quicktime'});
+const meta=(file,id,duration=4,width=1920,height=1080)=>({id,name:file.name.slice(0,200),size:file.size,type:file.type,duration,width,height});
+const source1=meta(file1,'s1'),source2=meta(file2,'s2',3,1080,1920);
+const p1=addClip(newProject(),source1,'c1');
+const mixed=editClip(addClip(p1,source2,'c2'),'c2',{start:.4,end:2.4,speed:2});
+const files=new Map([['s1',file1],['s2',file2]]);
+const metadata=new Map([[file1,source1],[file2,source2]]);
+const microtask=()=>new Promise(resolve=>queueMicrotask(resolve));
+
+function fakeBrowser(t,config={}){
+  const originalDocument=globalThis.document,originalCreate=URL.createObjectURL,originalRevoke=URL.revokeObjectURL;
+  const state={videos:[],canvases:[],created:[],revoked:[],urls:new Map(),draws:[],seeks:[],live:0,maxLive:0};
+  class Video extends EventTarget{
+    constructor(){
+      super();this.readyState=0;this.duration=NaN;this.videoWidth=0;this.videoHeight=0;this.seeking=false;
+      this.paused=true;this.muted=false;this._currentTime=0;this.src='';this.error=null;this.released=false;
+      state.videos.push(this);state.live++;state.maxLive=Math.max(state.live,state.maxLive);
+    }
+    pause(){this.paused=true;}
+    removeAttribute(name){assert.equal(name,'src');this.src='';}
+    load(){
+      if(!this.src){
+        this.readyState=0;this.seeking=false;
+        if(!this.released){this.released=true;state.live--;}
+        return;
+      }
+      if(config.metadataHold)return;
+      queueMicrotask(()=>{
+        if(this.released)return;
+        if(config.metadataError){this.error={code:4};this.dispatchEvent(new Event('error'));return;}
+        const source=metadata.get(state.urls.get(this.src));
+        assert.ok(source,'only mapped local files should be loaded');
+        this.duration=source.duration+(config.metadataMismatch??0);
+        this.videoWidth=source.width;this.videoHeight=source.height;this.readyState=1;
+        this.dispatchEvent(new Event('loadedmetadata'));
+      });
+    }
+    get currentTime(){return this._currentTime;}
+    set currentTime(value){
+      state.seeks.push(value);assert.ok(value>=0&&value<this.duration,'must not seek terminal duration');
+      this._currentTime=value;this.seeking=true;this.readyState=1;
+      if(config.seekHold)return;
+      queueMicrotask(()=>{
+        if(this.released)return;
+        if(config.seekError){this.error={code:3};this.dispatchEvent(new Event('error'));return;}
+        if(config.staleSeeked)this.dispatchEvent(new Event('seeked'));
+        this._currentTime=value+(config.seekMismatch??0);
+        if(config.dimensionsChange)this.videoWidth++;
+        this.seeking=false;
+        if(!config.noSeeked)this.dispatchEvent(new Event('seeked'));
+        this.readyState=2;this.dispatchEvent(new Event('loadeddata'));
+      });
+    }
+  }
+  globalThis.document={createElement(tag){
+    if(tag==='video')return new Video();
+    assert.equal(tag,'canvas');
+    const canvas={width:0,height:0,getContext(type,options){
+      assert.equal(type,'2d');assert.equal(options.alpha,false);
+      if(config.canvasUnavailable)return null;
+      return {
+        fillStyle:'',fillRect(){},
+        drawImage(video,x,y,w,h){
+          assert.equal(video.readyState,2);assert.equal(video.seeking,false);assert.equal(video.paused,true);
+          assert.equal(video.muted,true);assert.equal(x,0);assert.equal(y,0);
+          if(config.drawError)throw new Error('Synthetic draw failure');
+          state.draws.push({w,h,time:video.currentTime,video});
+        },
+        getImageData(x,y,w,h){
+          const data=new Uint8ClampedArray(w*h*4);
+          for(let i=0;i<data.length;i+=4){data[i]=70;data[i+1]=100;data[i+2]=160;data[i+3]=config.transparent?0:255;}
+          return {data};
+        }
+      };
+    }};
+    state.canvases.push(canvas);return canvas;
+  }};
+  URL.createObjectURL=file=>{
+    assert.ok(file instanceof File);const url='blob:synthetic/'+state.created.length;
+    state.created.push(file);state.urls.set(url,file);return url;
+  };
+  URL.revokeObjectURL=url=>{state.revoked.push(url);assert.ok(state.urls.delete(url));};
+  t.after(()=>{
+    if(originalDocument===undefined)delete globalThis.document;else globalThis.document=originalDocument;
+    URL.createObjectURL=originalCreate;URL.revokeObjectURL=originalRevoke;
+  });
+  return state;
+}
+function released(state){
+  assert.equal(state.live,0);assert.equal(state.urls.size,0);
+  assert.equal(state.revoked.length,state.created.length);
+  assert.ok(state.videos.every(v=>v.released&&v.paused&&v.src===''));
+  assert.ok(state.canvases.every(c=>c.width===0&&c.height===0));
+}
+
+test('sample planning is deterministic, balanced, bounded, trim-aware and never seeks terminal duration',()=>{
+  const clips=Array.from({length:64},(_,i)=>({
+    ...p1.clips[0],id:'clip'+i,source:{...source1,duration:10000},start:100,end:10000
+  }));
+  const plan=autoEditSamplePlan({clips});
+  assert.deepEqual(plan,autoEditSamplePlan({clips}));
+  assert.equal(plan.length,64);assert.equal(plan.reduce((sum,c)=>sum+c.times.length,0),AUTO_EDIT_LIMITS.frames);
+  for(const c of plan){
+    assert.ok(c.times.length>=3&&c.times.length<=4);
+    assert.ok(c.times[0]>100&&c.times.at(-1)<10000);
+    assert.ok(c.times[1]-c.times[0]<=AUTO_EDIT_LIMITS.maxComparisonGap);
+    assert.ok(c.times.every((v,i)=>!i||v>c.times[i-1]));
+  }
+  const short={...p1.clips[0],end:.1};
+  assert.deepEqual(autoEditSamplePlan({clips:[short]})[0].times,[.05]);
+  assert.deepEqual(autoEditSamplePlan({clips:[]}),[]);
+  const max=Number.MAX_SAFE_INTEGER,unrepresentable={...p1.clips[0],source:{...source1,duration:max},start:max-1,end:max};
+  assert.throws(()=>autoEditSamplePlan({clips:[unrepresentable]}),/interior sample times/);
+});
+
+test('actual adapter contract with fake media collects local canvas samples, preserves aspect, metrics only and serial decoders',async t=>{
+  const state=fakeBrowser(t),progress=[];
+  const analyses=await sampleAutoEditProject(mixed,files,{onProgress:p=>progress.push(p)});
+  const total=autoEditSamplePlan(mixed).reduce((sum,c)=>sum+c.times.length,0);
+  assert.equal(state.maxLive,1);assert.deepEqual(state.created,[file1,file2]);released(state);
+  assert.deepEqual(progress[0],{completed:0,total,clipId:null});
+  assert.equal(progress.length,total+1);
+  assert.equal(progress.at(-1).completed,total);assert.equal(progress.at(-1).clipId,'c2');
+  assert.ok(progress.every((p,i)=>p.completed===i&&p.total===total));
+  assert.deepEqual(state.seeks,autoEditSamplePlan(mixed).flatMap(c=>c.times));
+  assert.ok(state.draws.some(d=>d.w===96&&d.h===54));assert.ok(state.draws.some(d=>d.w===54&&d.h===96));
+  assert.equal(analyses.length,2);assert.equal(analyses.flatMap(a=>a.frames).length,total);
+  assert.equal(JSON.stringify(analyses).includes('pixels'),false);
+  assert.ok(analyses.flatMap(a=>a.frames).every(f=>f.exposure>0&&f.meanLuma>0));
+  const out=suggestAutoEdits(mixed,analyses,{mode:'reels',targetSeconds:3});
+  assert.ok(out.variants.length);
+});
+
+test('snapshotting source IDs and trims prevents mutation during callbacks from changing analysis coordinates',async t=>{
+  const state=fakeBrowser(t),p=structuredClone(mixed),map=new Map(files);
+  const result=await sampleAutoEditProject(p,map,{onProgress({completed}){
+    if(completed===0){p.clips[0].end=.1;map.clear();}
+  }});
+  assert.equal(result[0].end,mixed.clips[0].end);assert.equal(result.length,2);released(state);
+});
+
+test('invalid projects/options/local file metadata rejected before decoding or creating a URL',async t=>{
+  const state=fakeBrowser(t),c=p1.clips[0];
+  for(const project of [{clips:[c,c]},{clips:[{...c,id:'bad/ID'}]},{clips:[{...c,end:Infinity}]},{clips:[{...c,start:-1}]},
+    {clips:[{...c,speed:0}]},{clips:[{...c,source:{...c.source,duration:NaN}}]},
+    {clips:[c,{...c,id:'other',source:{...c.source,duration:99}}]},{clips:Array(65).fill(c)},{clips:Array(1)}])
+    await assert.rejects(sampleAutoEditProject(project,files));
+  for(const map of [null,new Map(),new Map([['s1','https://example.com/video.mp4']]),
+    new Map([['s1',{file:file1,url:'https://example.com/video.mp4'}]]),
+    new Map([['s1',new File([new Uint8Array(18)],file1.name,{type:file1.type})]]),
+    new Map([['s1',new File([new Uint8Array(17)],'different.mp4',{type:file1.type})]]),
+    new Map([['s1',new File([new Uint8Array(17)],file1.name,{type:'video/webm'})]])])
+    await assert.rejects(sampleAutoEditProject(p1,map));
+  for(const options of [null,[],{signal:{}},{onProgress:'not a callback'},{url:'https://example.com'}])
+    await assert.rejects(sampleAutoEditProject(p1,files,options));
+  assert.equal(state.created.length,0);assert.equal(state.videos.length,0);
+});
+
+test('pre-abort, cancellation on progress and immediate retry never leak resources or partial analyses',async t=>{
+  const state=fakeBrowser(t),pre=new AbortController();pre.abort();
+  await assert.rejects(sampleAutoEditProject(p1,files,{signal:pre.signal}),{name:'AbortError'});
+  assert.equal(state.created.length,0);
+  const controller=new AbortController();
+  await assert.rejects(sampleAutoEditProject(mixed,files,{signal:controller.signal,onProgress:p=>{
+    if(p.completed===1)controller.abort();
+  }}),{name:'AbortError'});
+  assert.equal(state.created.length,1);released(state);
+  const result=await sampleAutoEditProject(p1,files);
+  assert.equal(result.length,1);released(state);
+});
+
+test('single active detached decoder job and cancellation while metadata is pending',async t=>{
+  const state=fakeBrowser(t,{metadataHold:true}),controller=new AbortController();
+  const pending=sampleAutoEditProject(p1,files,{signal:controller.signal});
+  const rejected=assert.rejects(pending,{name:'AbortError'});
+  await assert.rejects(sampleAutoEditProject(p1,files),/already running/);
+  assert.equal(state.maxLive,1);controller.abort();await rejected;
+  released(state);
+});
+
+test('cancellation during pending seek rejects without drawing or keeping the source',async t=>{
+  const state=fakeBrowser(t,{seekHold:true}),controller=new AbortController(),pending=sampleAutoEditProject(p1,files,{signal:controller.signal});
+  const rejected=assert.rejects(pending,{name:'AbortError'});
+  await microtask();await microtask();
+  assert.equal(state.seeks.length,1);controller.abort();await rejected;
+  assert.equal(state.draws.length,0);released(state);
+});
+
+test('metadata, seek, canvas and draw failures reject instead of returning partial metrics',async t=>{
+  const configs=[
+    [{metadataError:true},/decode/],[{metadataMismatch:.001},/metadata/],
+    [{seekError:true},/decode/],[{seekMismatch:.2},/seek/],[{dimensionsChange:true},/seek/],
+    [{canvasUnavailable:true},/unavailable/],[{drawError:true},/draw failure/],[{transparent:true},/opaque/]
+  ];
+  for(const [config,error] of configs)await t.test(JSON.stringify(config),async child=>{
+    const state=fakeBrowser(child,config);
+    await assert.rejects(sampleAutoEditProject(mixed,files),error);
+    released(state);assert.ok(state.created.length<=1);
+  });
+});
+
+test('stale seeked event during pending seek is not mistaken for a ready frame',async t=>{
+  const state=fakeBrowser(t,{staleSeeked:true});
+  const result=await sampleAutoEditProject(p1,files);
+  assert.equal(result.length,1);assert.equal(state.draws.length,state.seeks.length);released(state);
+});
+
+test('a loadeddata event without seeked fails closed on bounded operation timeout',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const state=fakeBrowser(t,{noSeeked:true,staleSeeked:true});
+  const pending=sampleAutoEditProject(p1,files);
+  const rejected=assert.rejects(pending,/frame seek timed out/);
+  for(let i=0;i<6;i++)await microtask();
+  assert.equal(state.seeks.length,1);assert.equal(state.draws.length,0);
+  t.mock.timers.tick(AUTO_EDIT_SAMPLER_LIMITS.operationTimeoutMs);
+  await rejected;released(state);
+});
+
+test('metadata wait has a bounded timeout, releases local URL and decoder',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const state=fakeBrowser(t,{metadataHold:true});
+  const pending=sampleAutoEditProject(p1,files);
+  const rejected=assert.rejects(pending,/metadata timed out/);
+  t.mock.timers.tick(AUTO_EDIT_SAMPLER_LIMITS.operationTimeoutMs);
+  await rejected;released(state);
+});
+
+test('progress callback failure releases resources and a subsequent empty job has no decoder',async t=>{
+  const state=fakeBrowser(t);
+  await assert.rejects(sampleAutoEditProject(p1,files,{onProgress({completed}){
+    if(completed===2)throw new Error('Progress handler failed.');
+  }}),/Progress handler failed/);
+  released(state);
+  const progress=[];
+  assert.deepEqual(await sampleAutoEditProject({clips:[]},new Map(),{onProgress:p=>progress.push(p)}),[]);
+  assert.deepEqual(progress,[{completed:0,total:0,clipId:null}]);released(state);
+});
+
+test('total job deadline still rejects when individual seeks succeed',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const state=fakeBrowser(t);
+  await assert.rejects(sampleAutoEditProject(p1,files,{onProgress({completed}){
+    if(completed)t.mock.timers.tick(30000);
+  }}),/analysis timed out/);
+  assert.ok(state.draws.length>0&&state.draws.length<autoEditSamplePlan(p1)[0].times.length);
+  released(state);
+});
+
+test('source name truncation and empty MIME extension fallback match importer metadata',async t=>{
+  const state=fakeBrowser(t);
+  const file=new File([new Uint8Array(5)],'a'.repeat(205)+'.mp4');
+  const source={...meta(file,'fallback',.3),type:'video/mp4'};
+  metadata.set(file,source);t.after(()=>metadata.delete(file));
+  const result=await sampleAutoEditProject(addClip(newProject(),source,'fallback-clip'),new Map([[source.id,file]]));
+  assert.equal(result.length,1);assert.deepEqual(state.created,[file]);released(state);
+});
