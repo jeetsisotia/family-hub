@@ -113,6 +113,11 @@ export function purchaseNetAmount(row) {
   return rupees(Math.max(0, paise(n(row, "amountInr")) - loanPrincipalPaise(row) - Math.max(loanExcessPaise(row), Math.max(0, paise(n(row, "refundAmount"))))));
 }
 export const hasRefundLink = row => row.pendingLoanCredit === true || !!str(row, "refundOf") || n(row, "refundAmount") > 0;
+// Released Build 368 has no excess receivable/pending-offset representation.
+// Preserve historic accounting on reads, and don't normalize malformed markers on writes.
+export const hasUnsupportedLenderCredit = row =>
+  (row?.excessPaise != null && !(typeof row.excessPaise === "number" && row.excessPaise === 0)) ||
+  (row?.pendingLoanCredit != null && row.pendingLoanCredit !== false);
 // Firestore maps need structural equality even if their field order changed.
 function sameValue(a, b) {
   if (Object.is(a, b)) return true;
@@ -130,7 +135,7 @@ export function requireFreshTransaction(opened, current) {
 }
 
 export function protectedTransaction(row) {
-  return hasRefundLink(row) || !!(row.importedRenewal || row.mergedInto || row.loanEvent ||
+  return hasRefundLink(row) || hasUnsupportedLenderCredit(row) || !!(row.importedRenewal || row.mergedInto || row.loanEvent ||
     row.loanLinkUndo || row.loanLinkMergedUndo || row.emiLinkUndo || row.emiLinkedAt != null || row.principalPaise != null);
 }
 
@@ -151,7 +156,7 @@ export function transactionEditPatch(opened, current, changes, personal) {
 
 export function canChangePostingStatus(record) {
   return Boolean(record) && live(record) && ["EXPENSE", "INCOME"].includes(type(record)) &&
-    !hasRefundLink(record) && !record.importedRenewal &&
+    !hasRefundLink(record) && !hasUnsupportedLenderCredit(record) && !record.importedRenewal &&
     ["dueKey", "loanId", "mergedInto", "duplicateOf", "subscriptionId"].every(field => !str(record, field));
 }
 
@@ -181,6 +186,9 @@ export function refundChange(purchase, credit, unlink = false) {
   const repair = canRepairRefund(purchase, credit);
   if (unlink ? !linked : linked === purchase.id && !repair) return null;
   if (unlink ? linked !== purchase.id : !!linked && !repair) throw new Error("This credit is linked to another purchase.");
+  if (hasUnsupportedLenderCredit(purchase) || hasUnsupportedLenderCredit(credit)) {
+    throw new Error("This lender credit needs reconciliation with a compatible app before linking or unlinking.");
+  }
   const gross = paise(n(purchase, "amountInr")), applied = paise(n(purchase, "refundAmount"));
   const saved = number(credit.refundAppliedPaise);
   const amount = (unlink ? saved : null) ?? paise(n(credit, "amountInr"));
@@ -191,11 +199,11 @@ export function refundChange(purchase, credit, unlink = false) {
     throw new Error("This refund total needs reconciliation before unlinking.");
   }
   if (!unlink && amount > refundableRemainingPaise(purchase)) throw new Error("The credit exceeds the remaining refundable amount (principal corrections are separate).");
-  // An unallocated lender credit still posts to the bank but cannot offset spending.
-  const pendingLoanCredit = unlink && loanExcessPaise(purchase) > 0;
+  // Only ordinary compatible refunds may mutate. Do not create a new pending
+  // lender credit that a released reader cannot reconcile.
   return {
     purchase: { refundAmount: rupees(unlink ? Math.max(0, applied - amount) : applied + amount) },
-    credit: { refundOf: unlink ? "" : purchase.id, refundAppliedPaise: unlink ? null : amount, pendingLoanCredit, isRefund: !pendingLoanCredit, notExpense: true }
+    credit: { refundOf: unlink ? "" : purchase.id, refundAppliedPaise: unlink ? null : amount, pendingLoanCredit: false, isRefund: true, notExpense: true }
   };
 }
 

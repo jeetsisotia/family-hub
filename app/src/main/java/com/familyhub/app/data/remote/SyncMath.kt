@@ -12,6 +12,10 @@ object SyncMath {
     /** Fields that change on every save and say nothing about what the person edited. */
     private val META = setOf("id", PRIVATE_FLAG, "updatedAt", "updatedByUid", "updatedByName", "createdAt", "createdByUid", "createdByName")
 
+    private val SCOPE_META = setOf("scopeSchema", "scopeKind", "scopeFamilyId", "scopeRevision", "scopeLineageId", "scopePersonalUid",
+        "scopeMoveId", "scopeMovedFromKind", "scopeMovedFromFamilyId", "scopeMovedToKind", "scopeMovedToFamilyId", "scopeMovedAt")
+    private fun isScopeMeta(key: String): Boolean = key.startsWith("_scope") || key.substringBefore('.') in SCOPE_META
+
     private fun ms(v: Any?): Long = when (v) {
         is Number -> v.toLong()
         is java.util.Date -> v.time
@@ -25,7 +29,7 @@ object SyncMath {
 
     /** Field names whose values differ between two versions of a record (metadata ignored). */
     fun changedFields(a: Map<String, Any?>, b: Map<String, Any?>): List<String> =
-        (a.keys + b.keys).filter { it !in META && !same(a[it], b[it]) }.distinct().sorted()
+        (a.keys + b.keys).filter { it !in META && !isScopeMeta(it) && !same(a[it], b[it]) }.distinct().sorted()
 
     /**
      * While a form was open, did someone else save this record? Then saving would overwrite their change.
@@ -41,10 +45,10 @@ object SyncMath {
 
     /** The other person's change kept, then the fields this person edited in the form put on top. */
     fun merge(opened: Map<String, Any?>, mine: Map<String, Any?>, live: Map<String, Any?>): Map<String, Any?> {
-        val out = HashMap(live)
-        for (k in mine.keys) if (!same(opened[k], mine[k])) out[k] = mine[k]
+        val out = HashMap(live.filterKeys { !isScopeMeta(it) })
+        for (k in mine.keys) if (!isScopeMeta(k) && !same(opened[k], mine[k])) out[k] = mine[k]
         // A field I cleared stays cleared, unless the other person changed it meanwhile (then theirs is kept).
-        for (k in opened.keys) if (k !in mine && k !in META && same(live[k], opened[k])) out.remove(k)
+        for (k in opened.keys) if (k !in mine && k !in META && !isScopeMeta(k) && same(live[k], opened[k])) out.remove(k)
         return out
     }
 
@@ -142,3 +146,4 @@ object ChatSyncMath {
         return 0
     }
 }
+

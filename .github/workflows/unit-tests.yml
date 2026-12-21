@@ -59,6 +59,21 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Run Money scope identity, journal and snapshot JVM regressions
+        run: |
+          set -euo pipefail
+          S=app/src/main/java/com/familyhub/app/money/scope
+          T=tools/scope-test
+          D="$RUNNER_TEMP/scope-tests"
+          mkdir -p "$D"
+          javac --release 17 -d "$D" \
+            "$S/ScopeIdentity.java" "$S/ScopePendingOperation.java" \
+            "$S/ScopeMoveJournalCore.java" "$S/ScopeSnapshot.java" \
+            "$T/ScopeIdentityTest.java" "$T/ScopeMoveJournalTest.java" "$T/ScopeSnapshotTest.java"
+          for test in ScopeIdentityTest ScopeMoveJournalTest ScopeSnapshotTest; do
+            java -cp "$D" "com.familyhub.app.money.scope.$test"
+          done
+
       - name: Install the Kotlin compiler
         run: |
           curl --fail --silent --show-error --location -o kc.zip https://github.com/JetBrains/kotlin/releases/download/v1.9.24/kotlin-compiler-1.9.24.zip

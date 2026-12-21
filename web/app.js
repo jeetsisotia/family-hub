@@ -3253,6 +3253,7 @@ async function saveExistingTx(rec, toPrivate, changes, scope) {
     assertMutationScope(scope);
     if (!snapshot.exists()) throw new Error("Transaction not found.");
     const current = { ...snapshot.data(), id: snapshot.id, _private: !!rec._private };
+    if (moving && Object.hasOwn(current, "scopeSchema")) throw new Error("This transaction uses protected Money scope and cannot be moved here.");
     const patch = transactionEditPatch(rec, current, changes, toPrivate);
     if (!moving) { tx.update(source, patch); return; }
     const destination = txRef({ id: rec.id, _private: toPrivate }, scope);
@@ -5678,7 +5679,9 @@ async function checkTransactionAccess(transaction, scope, sections) {
 function recordAudit(scope) { return { updatedAt: Date.now(), updatedByUid: scope.session.uid, updatedByName: S.profile?.name || S.user?.displayName || "" }; }
 function assertUnchangedRecord(type, before, current) {
   if (!current || current.isDeleted || current.type !== type) throw new Error("This record was removed or changed. Close this form and reopen it.");
-  const changed = num(current.updatedAt) !== num(before.updatedAt) || SPECS[type].fields.some(([key]) => JSON.stringify(current[key] ?? null) !== JSON.stringify(before[key] ?? null));
+  const scopeChanged = ["scopeSchema", "scopeKind", "scopeFamilyId", "scopeRevision", "scopeLineageId", "scopePersonalUid", "scopeMoveId", "scopeMovedFromKind", "scopeMovedFromFamilyId", "scopeMovedToKind", "scopeMovedToFamilyId", "scopeMovedAt"].some(key =>
+    Object.hasOwn(current, key) !== Object.hasOwn(before, key) || JSON.stringify(current[key]) !== JSON.stringify(before[key]));
+  const changed = scopeChanged || num(current.updatedAt) !== num(before.updatedAt) || SPECS[type].fields.some(([key]) => JSON.stringify(current[key] ?? null) !== JSON.stringify(before[key] ?? null));
   if (changed) throw new Error("This record changed on another device while you were editing. Your draft is still here; reopen the record to use its latest version.");
 }
 async function saveCatalogRecord(editor, values, privateScope) {
@@ -5703,6 +5706,7 @@ async function saveCatalogRecord(editor, values, privateScope) {
       const fresh = sourceSnap.exists() ? sourceSnap.data() : null;
       assertUnchangedRecord(type, rec, fresh);
       if (privateScope !== !!rec._private) {
+        if (Object.hasOwn(fresh, "scopeSchema")) throw new Error("This record uses protected Money scope and cannot be moved here.");
         if (Object.keys(fresh.renewalClaims || {}).length) throw new Error("Unlink recorded renewals before moving this subscription.");
         const targetSnap = await transaction.get(destination); assertMutationScope(scope);
         if (targetSnap.exists()) throw new Error("A record with this ID already exists in the destination. No data was overwritten.");

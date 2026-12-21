@@ -103,6 +103,45 @@ fun main() {
     val voided = withStatus + LoanPayments.reversalChange(withStatus, true, now)
     check("restore returns the original posting status", LoanPayments.reversalChange(voided, false, now)["status"] == "POSTED")
     check("legacy reversed record without VOID remains restorable", LoanPayments.reversalChange(e + ("reversed" to true), false, now)["reversed"] == false)
+    for (originalStatus in listOf(null, "", "POSTED")) {
+        val oldReversed = e + mapOf("reversed" to true, "status" to originalStatus, "reversedAtMillis" to now - 100L)
+        val repair = LoanPayments.reversalChange(oldReversed, true, now)
+        check("known legacy reversal normalizes exactly (prior=$originalStatus)",
+            repair == mapOf("status" to "VOID", "statusBeforeReversal" to originalStatus, "updatedAt" to now))
+        val normalized = oldReversed + repair
+        check("both readers now exclude cash, and history timestamp survives", Ledger.isPaidDue(oldReversed) &&
+            !Ledger.isPosted(oldReversed) && !Ledger.isPaidDue(normalized) && !Ledger.isPosted(normalized) &&
+            normalized["reversedAtMillis"] == now - 100L &&
+            Ledger.accountBalance(acct, listOf(oldReversed), emptyList(), now) == Ledger.accountBalance(acct, listOf(normalized), emptyList(), now) &&
+            LoanPayments.reversalChange(normalized, true, now).isEmpty())
+        val repairedRestore = normalized + LoanPayments.reversalChange(normalized, false, now)
+        val directRestore = oldReversed + LoanPayments.reversalChange(oldReversed, false, now)
+        check("restoration retains proven original status and counts once in both readers", listOf(repairedRestore, directRestore).all {
+            it["status"] == originalStatus && Ledger.isPaidDue(it) && Ledger.isPosted(it) &&
+                Ledger.accountBalance(acct, listOf(it), emptyList(), now) == Ledger.accountBalance(acct, listOf(e), emptyList(), now)
+        })
+    }
+    val legacyReversed = e + mapOf("reversed" to true, "status" to "POSTED")
+    for (unsafe in listOf(mapOf("status" to "VOID"), mapOf("status" to "UNKNOWN"), mapOf("isPaid" to false),
+        mapOf("isPaid" to "true"), mapOf("statusBeforeReversal" to "POSTED"),
+        mapOf("excessPaise" to 1L), mapOf("excessPaise" to "0"), mapOf("excessPaise" to 0.0), mapOf("pendingLoanCredit" to true),
+        mapOf("pendingLoanCredit" to "false"), mapOf("refundOf" to "other"), mapOf("refundAppliedPaise" to 1L),
+        mapOf("refundCreditId" to "c"), mapOf("refundCreditId" to " "), mapOf("refundCreditId" to 0),
+        mapOf("refundAmount" to 1.0), mapOf("isRefund" to true), mapOf("loanLinkUndo" to emptyMap<String, Any?>()),
+        mapOf("emiLinkUndo" to emptyMap<String, Any?>()), mapOf("mergedInto" to "other"))) {
+        check("legacy repair and restore refuse unsafe state $unsafe", listOf(true, false).all {
+            runCatching { LoanPayments.reversalChange(legacyReversed + unsafe, it, now) }.isFailure
+        })
+    }
+    for (clearCreditId in listOf(null, "")) {
+        val clearRefund = legacyReversed + ("refundCreditId" to clearCreditId)
+        check("legacy repair accepts exactly empty or null refund credit id",
+            LoanPayments.reversalChange(clearRefund, true, now)["status"] == "VOID" &&
+            LoanPayments.reversalChange(clearRefund, false, now)["reversed"] == false)
+    }
+    check("new reversal and canonical restore refuse nonempty credit id",
+        runCatching { LoanPayments.reversalChange(e + ("refundCreditId" to "c"), true, now) }.isFailure &&
+        runCatching { LoanPayments.reversalChange(reversed + ("refundCreditId" to "c"), false, now) }.isFailure)
     val restored = reversed + LoanPayments.reversalChange(reversed, false, now)
     check("restoring the reversed payment restores cash, spending and loan exactly once", Ledger.isSpend(restored) &&
         Ledger.accountBalance(acct, listOf(restored), emptyList(), now) == Ledger.accountBalance(acct, listOf(e), emptyList(), now) &&
@@ -208,16 +247,23 @@ fun main() {
         "principalPaise" to 7_000_000L, "interestPaise" to 500_000L, "excessPaise" to 2_500_000L,
         "isPaid" to true, "accountId" to "A1", "dateMillis" to now)
     val credit1 = mapOf<String, Any?>("id" to "credit1", "type" to "INCOME", "amountInr" to 10000.0, "accountId" to "A1", "isPaid" to true, "dateMillis" to now)
-    val firstRefund = Ledger.refundChange(excessPayment, credit1, false)!!
-    val afterFirst = excessPayment + firstRefund.purchase
-    val linkedCredit = credit1 + firstRefund.credit
+    // Previously persisted fixtures remain readable, but don't create new
+    // incompatible allocations while Build 368 readers are still active.
+    val afterFirst = excessPayment + ("refundAmount" to 10000.0)
+    val linkedCredit = credit1 + mapOf("refundOf" to "excess", "refundAppliedPaise" to 1_000_000L,
+        "isRefund" to true, "pendingLoanCredit" to false, "notExpense" to true)
+    check("released reader overstates spending for declared excess", maxOf(0L,
+        Ledger.paiseOf(afterFirst) - Ledger.loanPrincipalPaise(afterFirst) - 1_000_000L) == 2_000_000L &&
+        Ledger.paise(Ledger.spendAmount(afterFirst)) == 500_000L)
+    check("new excess allocation held", runCatching { Ledger.refundChange(excessPayment, credit1, false) }.isFailure)
     check("returning 10,000 excess leaves spending at 5,000", Ledger.spendAmount(afterFirst) == 5000.0)
     check("only 15,000 excess remains due", Ledger.loanExcessDuePaise(listOf(afterFirst)) == 1_500_000L)
     check("the receiving account gains the credit once", Ledger.accountBalance(acct, listOf(afterFirst, linkedCredit), emptyList(), now).balance == 910000.0)
     check("refunding the same credit again is a no-op", Ledger.refundChange(afterFirst, linkedCredit, false) == null)
-    val unlink = Ledger.refundChange(afterFirst, linkedCredit, true)!!
-    val pending = linkedCredit + unlink.credit
-    val refundRestored = afterFirst + unlink.purchase
+    check("unlink cannot create an incompatible pending refund", runCatching { Ledger.refundChange(afterFirst, linkedCredit, true) }.isFailure)
+    val pending = linkedCredit + mapOf("refundOf" to "", "refundAppliedPaise" to null,
+        "isRefund" to false, "pendingLoanCredit" to true, "notExpense" to true)
+    val refundRestored = afterFirst + ("refundAmount" to 0.0)
     val rowsPending = listOf(refundRestored, pending)
     check("pending credit stays in bank", Ledger.accountBalance(acct, rowsPending, emptyList(), now).balance == 910000.0)
     check("pending credit is neither spending relief nor income", !Ledger.isIncome(pending) && !Ledger.isRefund(pending) && Ledger.totals(rowsPending, now - 1, now + 1).spent == 500_000L)
@@ -225,22 +271,28 @@ fun main() {
     check("pending credit protected, retry safe", Ledger.hasRefundLink(pending) && !Ledger.canChangePostingStatus(pending) && Ledger.refundChange(refundRestored, pending, true) == null)
     check("unposted or deleted credit has no offset", listOf(mapOf("isPaid" to false), mapOf("isDeleted" to true)).all { Ledger.pendingLoanCreditPaise(pending + it) == 0L })
     check("cannot allocate to reversed payment", runCatching { Ledger.refundChange(refundRestored + ("reversed" to true), pending, false) }.isFailure)
-    val relink = Ledger.refundChange(refundRestored, pending, false)!!
-    check("relink restores both records exactly", refundRestored + relink.purchase == afterFirst && pending + relink.credit == linkedCredit)
-    val secondCredit = credit1 + mapOf("id" to "credit2", "amountInr" to 17000.0)
-    val secondRefund = Ledger.refundChange(afterFirst, secondCredit, false)!!
-    val afterSecond = afterFirst + secondRefund.purchase
+    check("relink and mixed refund held without rewriting prior allocations",
+        runCatching { Ledger.refundChange(refundRestored, pending, false) }.isFailure &&
+        runCatching { Ledger.refundChange(afterFirst, credit1 + mapOf("id" to "credit2", "amountInr" to 17000.0), false) }.isFailure)
+    val afterSecond = afterFirst + ("refundAmount" to 27000.0)
     check("loan detail shows only remaining excess and actual net spending after a mixed receipt",
         LoanPayments.summary("L1", listOf(afterFirst + ("loanId" to "L1")), false).let { it.excess == 1_500_000L && it.expense == 500_000L } &&
         LoanPayments.summary("L1", listOf(afterSecond + ("loanId" to "L1")), false).let { it.excess == 0L && it.expense == 300_000L })
     check("mixed credit clears excess then reduces expense by 2,000", Ledger.loanExcessDuePaise(listOf(afterSecond)) == 0L && Ledger.spendAmount(afterSecond) == 3000.0)
     check("only 3,000 refundable cash remains; not principal", Ledger.refundableRemainingPaise(afterSecond) == 300_000L)
     check("excessive refund is refused", runCatching { Ledger.refundChange(afterSecond, credit1 + ("id" to "third"), false) }.isFailure)
-    val undone = afterSecond + Ledger.refundChange(afterSecond, linkedCredit, true)!!.purchase
+    val undone = afterSecond + ("refundAmount" to 17000.0)
     check("unlinking one credit recomputes excess and spending without drift", Ledger.loanExcessDuePaise(listOf(undone)) == 800_000L && Ledger.spendAmount(undone) == 5000.0)
     val zeroExpense = excessPayment + mapOf("interestPaise" to 0L, "excessPaise" to 3_000_000L)
     check("zero spending still has 30,000 available to refund", Ledger.spendAmount(zeroExpense) == 0.0 && Ledger.refundableRemainingPaise(zeroExpense) == 3_000_000L)
-    check("zero spending excess can be cleared", Ledger.loanExcessDuePaise(listOf(zeroExpense + Ledger.refundChange(zeroExpense, credit1 + ("amountInr" to 30000.0), false)!!.purchase)) == 0L)
+    check("already cleared zero-spending excess still reads correctly", Ledger.loanExcessDuePaise(listOf(zeroExpense + ("refundAmount" to 30000.0))) == 0L)
+    val ordinary = excessPayment + mapOf("excessPaise" to 0L, "refundAmount" to 0.0)
+    check("ordinary zero-excess lender refund still works", Ledger.refundChange(ordinary, credit1, false)?.purchase == mapOf("refundAmount" to 10000.0))
+    for (unsafe in listOf(mapOf("excessPaise" to "0"), mapOf("excessPaise" to 0.0), mapOf("excessPaise" to -1L), mapOf("pendingLoanCredit" to "false"), mapOf("pendingLoanCredit" to true))) {
+        check("malformed or unsupported excess/pending marker on either side held $unsafe",
+            runCatching { Ledger.refundChange(ordinary + unsafe, credit1, false) }.isFailure &&
+            runCatching { Ledger.refundChange(ordinary, credit1 + unsafe, false) }.isFailure)
+    }
     check("cross-space and reversed loan payment refunds rejected", runCatching { Ledger.refundChange(excessPayment, credit1 + ("_private" to true), false) }.isFailure && runCatching { Ledger.refundChange(excessPayment + ("reversed" to true), credit1, false) }.isFailure)
     check("EDIT-1: ordinary editor preserves the original amount of a split loan payment", LoanPayments.amountEditAllowed(excessPayment, 10_000_000L) && !LoanPayments.amountEditAllowed(excessPayment, 8_000_000L) && LoanPayments.amountEditAllowed(legacy, 8_000_000L))
     check("ordinary editor cannot change the transaction type, date, lender parts, account or privacy space",

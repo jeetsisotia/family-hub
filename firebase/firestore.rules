@@ -84,7 +84,7 @@ service cloud.firestore {
     // Check the stored relationship, including the source hidden by a bank match.
     function removableExpense(d) {
       return d.get('refundOf', '') in ['', null] && d.get('refundAmount', 0) in [0, null] &&
-        d.get('pendingLoanCredit', false) != true && d.get('importedRenewal', false) != true &&
+        noUnsupportedCredit(d) && d.get('importedRenewal', false) != true &&
         d.get('mergedInto', '') in ['', null] && d.get('loanEvent', '') in ['', null] &&
         d.get('principalPaise', null) == null && d.get('refundAppliedPaise', null) == null &&
         d.get('excessPaise', 0) in [0, null] && d.get('reversed', false) != true &&
@@ -96,7 +96,7 @@ service cloud.firestore {
     // Build 368 cannot represent a lender receivable. Hold new allocations until
     // all supported readers reconcile them. Do not rely on a client version flag.
     function compatibleExpense(d) {
-      return d.get('excessPaise', 0) in [0, null] && d.get('pendingLoanCredit', false) != true &&
+      return noUnsupportedCredit(d) &&
         (d.get('reversed', false) != true || d.get('status', '') == 'VOID');
     }
 
@@ -106,32 +106,141 @@ service cloud.firestore {
     function sourceGone(path) {
       return !existsAfter(path) || getAfter(path).data.get('isDeleted', false) == true;
     }
-    // Personal Money belongs to its account owner; family Finance permissions must
-    // not gate it. The opposite-path check still prevents a destination-first copy
-    // in the currently active family. Exact provenance across a different/stale
-    // family needs a later version marker and is deliberately not inferred here.
+    // Markerless compatibility: only inspect a chosen opposite ID when the user is
+    // already authorized to read that exact family Finance collection. Personal
+    // creates for Finance=None, former members or unrelated references must not
+    // reveal existence/deleted status of an otherwise unreadable family document.
+    // Schema-0 ambiguity across families remains until the Phase-B cutover.
     function privateDestination(uid, id) {
       let profile = get(/databases/$(database)/documents/users/$(uid)).data;
       let family = profile.get('activeFamilyId', '');
       let families = profile.get('familyIds', []);
-      return (family == '' && families is list && families.size() == 0) ||
+      return families is list && ((family == '' && families.size() == 0) ||
         (family is string && family.matches('^[^/]+$') &&
-          sourceGone(/databases/$(database)/documents/families/$(family)/expenses/$(id)));
+          (!isFamilyMember(family) || !canSee(family, 'finance') ||
+            sourceGone(/databases/$(database)/documents/families/$(family)/expenses/$(id)))));
     }
+
+    // Phase-A staged provenance subset. No schema-1 moves, move tombstones,
+    // event creation or permanent deletion are authorized by this slice.
+    // Only later independently reviewed reciprocal transaction rules may open
+    // those transitions; a markerless legacy create is not proof of a move.
+    function scopeBaseKeys() { return ['scopeSchema','scopeKind','scopeFamilyId','scopeRevision','scopeLineageId','scopePersonalUid']; }
+    function scopeMoveKeys() { return ['scopeMoveId','scopeMovedFromKind','scopeMovedFromFamilyId',
+      'scopeMovedToKind','scopeMovedToFamilyId','scopeMovedAt']; }
+    function scopeTransientKeys() { return ['_scopeKind','_scopeFamilyId','_scopeReadUid','_scopeReadRevision','_scopeReadFingerprint']; }
+    function scopeLegacy(d) {
+      return !d.keys().hasAny(scopeBaseKeys().concat(scopeMoveKeys()).concat(scopeTransientKeys()));
+    }
+    function scopeNoMove(d) {
+      return !d.keys().hasAny(scopeMoveKeys().concat(scopeTransientKeys())) &&
+        d.get('isDeleted', false) == false && d.get('movedToPrivate', false) == false;
+    }
+    function scopePath(d, root) {
+      return d.keys().hasAll(scopeBaseKeys()) && d.scopeSchema is int && d.scopeSchema == 1 &&
+        d.scopeKind == (root[0] == 'users' ? 'personal' : 'family') &&
+        d.scopeFamilyId == (root[0] == 'users' ? '' : root[1]) &&
+        d.scopeRevision is int && d.scopeRevision >= 0 &&
+        d.scopeLineageId is string &&
+        d.scopeLineageId.matches('^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$') &&
+        d.scopePersonalUid is string && d.scopePersonalUid.size() > 0 && d.scopePersonalUid.size() <= 128 &&
+        d.scopePersonalUid.matches('^[^/]+$') &&
+        (root[0] != 'users' || d.scopePersonalUid == root[1]);
+    }
+    function scopeActive(root) {
+      return root[0] == 'users' || (
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('activeFamilyId', '') == root[1] &&
+        getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('activeFamilyId', '') == root[1]);
+    }
+    function scopeCreate(root, d) {
+      return scopeLegacy(d) || (scopePath(d, root) && scopeNoMove(d) &&
+        !d.keys().hasAny(['deletedAt','deletedByUid','movedToPrivate']) &&
+        d.scopeRevision == 0 && d.scopePersonalUid == request.auth.uid && scopeActive(root));
+    }
+    function scopeUpdate(root, old, next) {
+      let changed = next.diff(old).affectedKeys();
+      let transition = ['isDeleted','deletedAt','deletedByUid','movedToPrivate'];
+      return (scopeLegacy(old) && scopeLegacy(next)) ||
+        (scopeLegacy(old) && scopeNoMove(old) && scopePath(next, root) && scopeNoMove(next) &&
+          !changed.hasAny(transition) && next.scopeRevision == 0 &&
+          next.scopePersonalUid == request.auth.uid && scopeActive(root)) ||
+        (scopePath(old, root) && scopePath(next, root) && scopeNoMove(old) && scopeNoMove(next) &&
+          !changed.hasAny(transition.concat(['scopeSchema','scopeKind','scopeFamilyId','scopeLineageId','scopePersonalUid'])) &&
+          (next.scopeRevision == old.scopeRevision ||
+            (next.scopeRevision == old.scopeRevision + 1 && scopeActive(root))));
+    }
+    // Scope metadata is checked independently on every written document before
+    // its business transition. Paired bank/EMI/refund helpers must compare the
+    // business patch, not mistake an authoritative revision for a ledger field.
+    function businessChanges(old, next) {
+      return next.diff(old).affectedKeys().difference(scopeBaseKeys().toSet());
+    }
+    function moneyItem(d) { return d.get('type', '') in finTypes(); }
+    function scopedItemCreate(root, d) {
+      return scopeLegacy(d) || (moneyItem(d) && scopeCreate(root, d));
+    }
+    function scopedItemUpdate(root, old, next) {
+      return (scopeLegacy(old) && scopeLegacy(next)) ||
+        (moneyItem(old) && moneyItem(next) && old.get('type','') == next.get('type','') &&
+          scopeUpdate(root, old, next) &&
+          businessChanges(old, next).hasOnly(['title','provider','status','category','paymentMethod','amountInr',
+            'cycle','renewalMillis','notes','loanType','lender','principal','interestRate','tenureMonths',
+            'startMillis','emiAmount','paidInstallments','nextDueMillis','account','paidBy','splitWith','splitMode',
+            'splitDetail','trip','savedInr','targetMillis','archived','kind','stepInr','length','bank','last4',
+            'statementDay','dueDay','limitInr','openingOutstanding','openingDateMillis','rewardPoints','insurer',
+            'premiumCycle','premiumDueMillis','expiryMillis','openingBalance','parent','budgetInr',
+            'accountId','card','cardId','memberName','memberUid','createdAt','createdByUid','createdByName',
+            'updatedAt','updatedByUid','updatedByName']));
+    }
+
     function familyDestination(id) {
       return sourceGone(/databases/$(database)/documents/users/$(request.auth.uid)/expenses/$(id));
     }
     function reversal(old, next, fields) {
       return fields.hasOnly(['reversed', 'status', 'statusBeforeReversal', 'reversedAtMillis', 'updatedAt']) &&
-        old.type == 'EMI' && old.get('loanEvent', '') in ['PREPAY', 'FORECLOSE'] && old.get('isDeleted', false) != true &&
-        old.get('refundAmount', 0) == 0 && old.get('refundOf', '') == '' &&
-        old.get('loanLinkUndo', null) == null && old.get('loanLinkMergedUndo', null) == null &&
-        old.get('emiLinkUndo', null) == null && old.get('emiLinkedAt', null) == null && old.get('mergedInto', '') == '' &&
+        compatibleReversalShape(old) && compatibleReversalShape(next) &&
         compatibleExpense(old) && compatibleExpense(next) &&
-        ((old.get('reversed', false) != true && next.reversed == true &&
-          old.get('status', '') != 'VOID' && next.statusBeforeReversal == old.get('status', null)) ||
-         (old.reversed == true && old.status == 'VOID' && next.reversed == false &&
-          next.status == old.statusBeforeReversal && next.statusBeforeReversal == null));
+        ((old.get('reversed', null) in [null,false] && next.reversed == true &&
+          old.get('status', null) in [null,'','POSTED'] && old.get('statusBeforeReversal',null) == null &&
+          next.statusBeforeReversal == old.get('status', null)) ||
+         (old.reversed == true && old.status == 'VOID' && old.keys().hasAll(['statusBeforeReversal']) &&
+          old.get('statusBeforeReversal',null) in [null,'','POSTED'] &&
+          next.reversed == false && next.status == old.get('statusBeforeReversal',null) &&
+          next.statusBeforeReversal == null));
+    }
+
+    // Do not detach historical lender credits or introduce pending credits that
+    // Build 368 cannot represent. A malformed non-integer excess is not a zero.
+    function noUnsupportedCredit(d) {
+      let excess = d.get('excessPaise', null);
+      return (excess == null || (excess is int && excess == 0)) &&
+        d.get('pendingLoanCredit', null) in [null, false];
+    }
+    // One narrow repair for released old reversals that still have a posting
+    // status: normalize status to VOID, retain the exact former status, and
+    // never alter reversal timestamp, amount, links, or reversed itself.
+    function compatibleReversalShape(old) {
+      return old.get('type','') == 'EMI' && old.get('loanEvent','') in ['PREPAY','FORECLOSE'] &&
+        old.get('isDeleted',null) in [null,false] && old.get('isPaid',null) in [null,true] &&
+        old.get('refundAmount',0) in [0,null] && old.get('refundOf','') in ['',null] &&
+        old.get('refundAppliedPaise',null) == null && old.get('refundCreditId','') in ['',null] &&
+        old.get('isRefund',null) in [null,false] &&
+        old.get('loanLinkSourceId',null) == null && old.get('loanLinkUndo',null) == null &&
+        old.get('loanLinkMergedUndo',null) == null && old.get('emiLinkUndo',null) == null &&
+        old.get('emiMergedOriginals',null) == null && old.get('emiLinkedAt',null) == null &&
+        old.get('mergedInto','') in ['',null] && old.get('importedRenewal',null) in [null,false] &&
+        noUnsupportedCredit(old);
+    }
+    function legacyReversalRepair(old, next, fields) {
+      return compatibleReversalShape(old) && compatibleReversalShape(next) && compatibleExpense(next) &&
+        old.get('reversed',false) == true && old.get('status',null) in [null,'','POSTED'] &&
+        old.get('statusBeforeReversal',null) == null && (
+        (fields.hasAny(['status']) && fields.hasOnly(['status','statusBeforeReversal','updatedAt']) &&
+          next.status == 'VOID' && next.keys().hasAll(['statusBeforeReversal']) &&
+          next.statusBeforeReversal == old.get('status',null)) ||
+        (fields.hasAny(['reversed']) && fields.hasOnly(['reversed','reversedAtMillis','updatedAt']) &&
+          next.reversed == false && next.keys().hasAll(['reversedAtMillis']) && next.reversedAtMillis == null)
+      );
     }
 
     // Both documents independently check the same transition. Paths are rooted
@@ -150,7 +259,8 @@ service cloud.firestore {
       let unlink = cur.get('refundOf', '') == '';
       let change = math.round(after.refundAmount * 100) - math.round(before.get('refundAmount', 0) * 100);
       let amount = math.round(cur.amountInr * 100);
-      return creditId != purchaseId && creditId.matches('^[^/]+$') && purchaseId.matches('^[^/]+$') &&
+      return noUnsupportedCredit(before) && noUnsupportedCredit(after) && noUnsupportedCredit(prev) && noUnsupportedCredit(cur) &&
+        creditId != purchaseId && creditId.matches('^[^/]+$') && purchaseId.matches('^[^/]+$') &&
         after.refundCreditId == creditId && before.type in ['EXPENSE', 'BILL', 'EMI'] && cur.type == 'INCOME' &&
         before.get('isDeleted', false) != true && cur.get('isDeleted', false) != true &&
         before.get('mergedInto', '') == '' && cur.get('mergedInto', '') == '' &&
@@ -161,7 +271,7 @@ service cloud.firestore {
         (unlink ?
           (prev.refundOf == purchaseId && prev.get('refundAppliedPaise', amount) == amount &&
            change == -amount && cur.refundAppliedPaise == null &&
-           cur.pendingLoanCredit == (before.get('excessPaise', 0) > 0) && cur.isRefund == !cur.pendingLoanCredit) :
+           cur.pendingLoanCredit == false && cur.isRefund == true) :
           (prev.get('refundOf', '') == '' && cur.refundOf == purchaseId && change == amount &&
            cur.refundAppliedPaise == amount && cur.isRefund == true && cur.pendingLoanCredit == false));
     }
@@ -194,13 +304,13 @@ service cloud.firestore {
         debit.type == 'EXPENSE' && debit.get('dueKey', '') in ['', null] &&
         event.amountInr > 0 && event.amountInr == debit.amountInr &&
         linked.loanLinkSourceId == eventId && hidden.mergedInto == debitId &&
-        hidden.diff(event).affectedKeys().hasOnly(['mergedInto','notExpense','accountId','account','updatedAt','loanLinkMergedUndo']) &&
+        businessChanges(event, hidden).hasOnly(['mergedInto','notExpense','accountId','account','updatedAt','loanLinkMergedUndo']) &&
         hidden.notExpense == true && hidden.accountId == '' && hidden.account == '' &&
         hidden.loanLinkMergedUndo == {
           'mergedInto': event.get('mergedInto', null), 'notExpense': event.get('notExpense', null),
           'accountId': event.get('accountId', null), 'account': event.get('account', null)
         } &&
-        linked.diff(debit).affectedKeys().hasOnly(['type','loanId','loan','loanEvent','prepayMode','principalPaise',
+        businessChanges(debit, linked).hasOnly(['type','loanId','loan','loanEvent','prepayMode','principalPaise',
           'interestPaise','feePaise','penaltyPaise','foreclosureChargePaise','excessPaise','unallocatedPaise',
           'isPaid','notExpense','updatedAt','loanLinkSourceId','loanLinkUndo']) &&
         linked.isPaid == true && linked.notExpense == false && loanParts(linked) == loanParts(event) &&
@@ -236,7 +346,7 @@ service cloud.firestore {
         undo.get('category', null) == ('category' in undo ? before.get('category', null) : null) &&
         undo.get('categoryConfirmed', null) == ('categoryConfirmed' in undo ? before.get('categoryConfirmed', null) : null) &&
         undo.get('notExpense', null) == ('notExpense' in undo ? before.get('notExpense', null) : null) &&
-        payment.diff(before).affectedKeys().hasOnly(undo.keys().concat(
+        businessChanges(before, payment).hasOnly(undo.keys().concat(
           ['emiLinkedAt','emiLinkedBy','emiMergedOriginals','emiLinkUndo','updatedAt']));
     }
     function validInstalment(root, payment) {
@@ -267,7 +377,7 @@ service cloud.firestore {
         original.get('refundAmount', 0) in [0, null] && original.get('refundOf', '') in [null, ''] &&
         merged.mergedInto == id && merged.notExpense == true &&
         original.get('notExpense', false) == payment.emiMergedOriginals[otherId] &&
-        merged.diff(original).affectedKeys().hasOnly(['mergedInto','notExpense','updatedAt']);
+        businessChanges(original, merged).hasOnly(['mergedInto','notExpense','updatedAt']);
     }
     function emiPayment(root, id, before, payment, linking) {
       let mates = payment.emiMergedOriginals;
@@ -297,7 +407,7 @@ service cloud.firestore {
     function safeExpenseUpdate(root, id) {
       let old = resource.data;
       let next = request.resource.data;
-      let fields = next.diff(old).affectedKeys();
+      let fields = businessChanges(old, next);
       return fields.hasOnly(['title', 'category', 'subcategory', 'categoryConfirmed', 'notes', 'proofPhoto',
           'updatedAt', 'updatedByUid', 'updatedByName']) ||
         (fields.hasAny(['refundAmount']) && fields.hasOnly(['refundAmount','refundCreditId','updatedAt']) &&
@@ -314,20 +424,35 @@ service cloud.firestore {
           (next.get('loanLinkSourceId', null) != null || next.get('loanLinkMergedUndo', null) != null ?
             bankTransition(root, id, old, next) : bankTransition(root, id, next, old))) ||
         (fields.hasAny(['reversed']) && reversal(old, next, fields)) ||
-        (removableExpense(old) && removableExpense(next) && compatibleExpense(next));
+        legacyReversalRepair(old, next, fields) ||
+        (removableExpense(old) && removableExpense(next) && compatibleExpense(next) &&
+          ((scopeLegacy(old) && scopeLegacy(next)) ||
+            fields.hasOnly(['title','type','amountInr','dateMillis','dueDateMillis','category','subcategory',
+              'categoryConfirmed','merchant','paymentMethod','account','accountId','toAccount','toAccountId',
+              'card','cardId','cardKind','memberName','memberUid','proofPhoto','notes','isPaid','notExpense','status',
+              'createdAt','createdByUid','createdByName','updatedAt','updatedByUid','updatedByName'])));
     }
 
     // Avoid an overlapping recursive allow on the expense documents. Descendant
     // documents keep their original owner-only policy.
     match /users/{userId}/{section}/{recordId} {
       allow read: if signedIn() && request.auth.uid == userId;
-      allow create: if signedIn() && request.auth.uid == userId && (section != 'expenses' || safeExpenseCreate(['users', userId], recordId) && privateDestination(userId, recordId));
-      allow update: if signedIn() && request.auth.uid == userId && (section != 'expenses' || safeExpenseUpdate(['users', userId], recordId) &&
-        (resource.data.get('isDeleted', false) != true || request.resource.data.get('isDeleted', false) == true ||
-          privateDestination(userId, recordId)));
-      allow delete: if signedIn() && request.auth.uid == userId && (section != 'expenses' || removableExpense(resource.data));
+      allow create: if signedIn() && request.auth.uid == userId && section != 'scopeMoveEvents' &&
+        (section != 'items' || scopedItemCreate(['users', userId], request.resource.data)) &&
+        (section != 'expenses' || (scopeCreate(['users', userId], request.resource.data) &&
+          safeExpenseCreate(['users', userId], recordId) &&
+          (!scopeLegacy(request.resource.data) || privateDestination(userId, recordId))));
+      allow update: if signedIn() && request.auth.uid == userId && section != 'scopeMoveEvents' &&
+        (section != 'items' || scopedItemUpdate(['users', userId], resource.data, request.resource.data)) &&
+        (section != 'expenses' || (scopeUpdate(['users', userId], resource.data, request.resource.data) &&
+          safeExpenseUpdate(['users', userId], recordId) &&
+          (resource.data.get('isDeleted', false) != true || request.resource.data.get('isDeleted', false) == true ||
+            privateDestination(userId, recordId))));
+      allow delete: if signedIn() && request.auth.uid == userId && section != 'scopeMoveEvents' &&
+        (section != 'items' || scopeLegacy(resource.data)) &&
+        (section != 'expenses' || (scopeLegacy(resource.data) && removableExpense(resource.data)));
       match /{subcollection}/{rest=**} {
-        allow read, write: if signedIn() && request.auth.uid == userId;
+        allow read, write: if signedIn() && request.auth.uid == userId && section != 'scopeMoveEvents';
       }
     }
 
@@ -397,11 +522,16 @@ service cloud.firestore {
 
       match /expenses/{docId} {
         allow read: if isFamilyMember(familyId) && canSee(familyId, 'finance');
-        allow create: if isFamilyMember(familyId) && canEdit(familyId, 'finance') && safeExpenseCreate(['families', familyId], docId) && familyDestination(docId);
-        allow update: if isFamilyMember(familyId) && canEdit(familyId, 'finance') && safeExpenseUpdate(['families', familyId], docId) &&
+        allow create: if isFamilyMember(familyId) && canEdit(familyId, 'finance') &&
+          scopeCreate(['families', familyId], request.resource.data) &&
+          safeExpenseCreate(['families', familyId], docId) &&
+          (!scopeLegacy(request.resource.data) || familyDestination(docId));
+        allow update: if isFamilyMember(familyId) && canEdit(familyId, 'finance') &&
+          scopeUpdate(['families', familyId], resource.data, request.resource.data) &&
+          safeExpenseUpdate(['families', familyId], docId) &&
           (resource.data.get('isDeleted', false) != true || request.resource.data.get('isDeleted', false) == true ||
             familyDestination(docId));
-        allow delete: if isFamilyAdmin(familyId) && removableExpense(resource.data);
+        allow delete: if isFamilyAdmin(familyId) && scopeLegacy(resource.data) && removableExpense(resource.data);
       }
 
       match /tasks/{docId} {
@@ -509,10 +639,12 @@ service cloud.firestore {
           (resource == null ||
             isFamilyAdmin(familyId) || itemReadP(myPerms(familyId), resource.data.get('type', '')));
         allow list: if isFamilyMember(familyId) && (isFamilyAdmin(familyId) || itemReadP(myPerms(familyId), resource.data.get('type', '')));
-        allow create: if isFamilyMember(familyId) && itemOk(familyId, request.resource.data.get('type', ''), true);
+        allow create: if isFamilyMember(familyId) && itemOk(familyId, request.resource.data.get('type', ''), true) &&
+          scopedItemCreate(['families', familyId], request.resource.data);
         allow update: if isFamilyMember(familyId) && itemOk(familyId, resource.data.get('type', ''), true) &&
-          itemOk(familyId, request.resource.data.get('type', ''), true);
-        allow delete: if isFamilyAdmin(familyId);
+          itemOk(familyId, request.resource.data.get('type', ''), true) &&
+          scopedItemUpdate(['families', familyId], resource.data, request.resource.data);
+        allow delete: if isFamilyAdmin(familyId) && scopeLegacy(resource.data);
       }
 
       // Family chat. The "family" chat is for every approved member; a direct chat ("dm_<uidA>_<uidB>",

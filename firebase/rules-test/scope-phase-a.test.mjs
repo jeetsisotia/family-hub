@@ -219,3 +219,87 @@ test('move tombstone cannot be overwritten, edited, restored without reciprocal 
   await assertFails(deleteDoc(d));
   assert.deepEqual(await raw(path), before);
 });
+
+test('active family required on schema-aware create and revision increment, legacy same-path merge remains compatible', async () => {
+  const oldPath = family(A, 'inactive');
+  const activePath = family(B, 'active');
+  await seed(oldPath, expense(actor, 'family', A, 2));
+  await assertFails(setDoc(ref(actor, family(A, 'new')), expense(actor, 'family', A)));
+  await assertFails(updateDoc(ref(actor, oldPath), { title: 'New inactive edit', scopeRevision: 3 }));
+  await assertSucceeds(updateDoc(ref(actor, oldPath), { title: 'Old same-path edit' }));
+  assert.equal((await raw(oldPath)).scopeRevision, 2);
+  await assertSucceeds(setDoc(ref(actor, activePath), expense(actor, 'family', B)));
+  await assertSucceeds(updateDoc(ref(actor, activePath), { title: 'Active edit', scopeRevision: 1 }));
+});
+
+test('ordinary existing legacy document can acquire provenance exactly once at revision zero', async () => {
+  const path = personal(actor, 'legacy-upgrade');
+  await seed(path, business);
+  const d = ref(actor, path);
+  await assertFails(updateDoc(d, { ...scope(actor, 'personal', '', 1), title: 'wrong revision' }));
+  await assertFails(updateDoc(d, { ...scope(admin, 'personal'), title: 'wrong owner' }));
+  await assertSucceeds(updateDoc(d, { ...scope(actor, 'personal'), title: 'upgraded' }));
+  assert.equal((await raw(path)).scopeRevision, 0);
+  await assertSucceeds(updateDoc(d, { title: 'edited', scopeRevision: 1 }));
+  await assertFails(updateDoc(d, { scopeLineageId: otherLineage }));
+  await assertFails(deleteDoc(d));
+});
+
+test('schema-1 Money item create and ordinary update do not authorize a type or path rewrite', async () => {
+  const path = personal(actor, 'item-edit', 'items');
+  const d = ref(actor, path);
+  await assertSucceeds(setDoc(d, { type: 'account', title: 'Synthetic account', ...scope(actor, 'personal') }));
+  await assertSucceeds(updateDoc(d, { title: 'Updated', scopeRevision: 1 }));
+  await assertFails(updateDoc(d, { type: 'note', scopeRevision: 2 }));
+  await assertFails(updateDoc(d, { scopeKind: 'family', scopeFamilyId: B, scopeRevision: 2 }));
+  await assertFails(updateDoc(d, { scopeMoveId: 'f'.repeat(64), scopeRevision: 2 }));
+  assert.equal((await raw(path)).title, 'Updated');
+  assert.equal((await raw(path)).scopeRevision, 1);
+});
+
+test('legacy EMI reversal normalization retains exact prior status and timestamp; linked or malformed rows stay blocked', async () => {
+  for (const [kind, parent] of [['personal', actor], ['family', B]]) {
+    for (const [index, prior] of [undefined, null, '', 'POSTED'].entries()) {
+      const path = kind === 'personal' ? personal(parent, 'repair-' + index) : family(parent, 'repair-' + index);
+      const original = { type: 'EMI', loanEvent: 'PREPAY', amountInr: 100, principalPaise: 10000,
+        reversed: true, reversedAtMillis: 12345, ...(prior === undefined ? {} : { status: prior }) };
+      await seed(path, original);
+      const d = ref(actor, path);
+      await assertFails(updateDoc(d, { status: 'VOID', statusBeforeReversal: 'OTHER' }));
+      await assertFails(updateDoc(d, { status: 'VOID', statusBeforeReversal: prior ?? null, reversedAtMillis: 5 }));
+      await assertSucceeds(updateDoc(d, { status: 'VOID', statusBeforeReversal: prior ?? null }));
+      assert.deepEqual(await raw(path), { ...original, status: 'VOID', statusBeforeReversal: prior ?? null });
+      await seed(path, original);
+      await assertFails(updateDoc(d, { reversed: false, reversedAtMillis: 45678 }));
+      await assertFails(updateDoc(d, { reversed: false, reversedAtMillis: null, amountInr: 10 }));
+      await assertFails(updateDoc(d, { reversed: false, reversedAtMillis: null, status: 'VOID' }));
+      await assertSucceeds(updateDoc(d, { reversed: false, reversedAtMillis: null }));
+      assert.deepEqual(await raw(path), { ...original, reversed: false, reversedAtMillis: null });
+    }
+    for (const [i, patch] of [{ excessPaise: 1 }, { excessPaise: '0' }, { pendingLoanCredit: true },
+      { loanLinkUndo: {} }, { refundCreditId: 'credit' }, { isPaid: false }, { statusBeforeReversal: 'POSTED' }, { status: 'OTHER' }, { isDeleted: true }].entries()) {
+      const path = kind === 'personal' ? personal(parent, 'blocked-' + i) : family(parent, 'blocked-' + i);
+      const original = { type: 'EMI', loanEvent: 'FORECLOSE', amountInr: 100, principalPaise: 10000,
+        reversed: true, reversedAtMillis: 12345, status: 'POSTED', ...patch };
+      await seed(path, original);
+      await assertFails(updateDoc(ref(actor, path), { status: 'VOID', statusBeforeReversal: 'POSTED' }));
+      await assertFails(updateDoc(ref(actor, path), { reversed: false, reversedAtMillis: null }));
+      assert.deepEqual(await raw(path), original);
+    }
+  }
+});
+
+test('malformed lender markers cannot be introduced through either schema generation', async () => {
+  for (const schema of [false, true]) {
+    const base = schema ? expense(actor, 'personal') : business;
+    for (const [i, patch] of [{ excessPaise: '0' }, { excessPaise: 1 }, { pendingLoanCredit: 'false' },
+      { pendingLoanCredit: true }, { pendingLoanCredit: 0 }].entries()) {
+      const p = personal(actor, `unsupported-${schema}-${i}`);
+      await assertFails(setDoc(ref(actor, p), { ...base, ...patch }));
+      assert.equal(await raw(p), undefined);
+      await seed(p, base);
+      await assertFails(updateDoc(ref(actor, p), patch));
+      assert.deepEqual(await raw(p), base);
+    }
+  }
+});

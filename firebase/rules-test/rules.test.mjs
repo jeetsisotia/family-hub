@@ -1179,7 +1179,7 @@ for (const personal of [true, false]) {
     await assertSucceeds(move.commit());
   });
 
-  test(`${space}: legacy excess may be detached only with its exact existing credit`, async () => {
+  test(`${space}: legacy excess and its linked credit cannot be detached before compatibility cutover`, async () => {
     const db = as("member"), purchase = doc(db, space, "loan"), credit = doc(db, space, "credit");
     await env.withSecurityRulesDisabled(async ctx => {
       await setDoc(doc(ctx.firestore(), purchase.path), {
@@ -1195,10 +1195,16 @@ for (const personal of [true, false]) {
       const batch = writeBatch(db);
       batch.update(purchase, { refundAmount: amount, refundCreditId: credit.id });
       batch.update(credit, detach);
-      if (amount) await assertFails(batch.commit());
-      else await assertSucceeds(batch.commit());
+      await assertFails(batch.commit());
     }
     await assertFails(deleteDoc(credit));
+    const unchangedPurchase = (await getDoc(purchase)).data();
+    const unchangedCredit = (await getDoc(credit)).data();
+    if (unchangedPurchase.refundAmount !== 10 || unchangedPurchase.excessPaise !== 1000 ||
+        unchangedCredit.refundOf !== "loan" || unchangedCredit.isRefund !== true ||
+        unchangedCredit.refundAppliedPaise !== 1000 || "pendingLoanCredit" in unchangedCredit) {
+      throw Error("legacy unsupported credit changed despite denied detach");
+    }
   });
 
   test(`${space}: ordinary refund requires a matching purchase delta in the same space`, async () => {
@@ -1244,18 +1250,26 @@ test("personal Money does not inherit the active family's Finance=None permissio
   await assertFails(setDoc(doc(db, `families/${F}/expenses/hidden-family`), { type: "EXPENSE", amountInr: 20 }));
 });
 
-test("a live same-ID expense in the active family still blocks a personal destination and restore", async () => {
+test("Finance=None personal creation and restore cannot reveal a hidden same-ID family expense", async () => {
   await restrict("member", { finance: "none" });
   const db = as("member");
-  const mine = doc(db, "users/member/expenses/same-id");
+  const hiddenPath = `families/${F}/expenses/same-id`;
+  const hidden = { type: "EXPENSE", amountInr: 20, isDeleted: false };
+  await env.withSecurityRulesDisabled(ctx => setDoc(doc(ctx.firestore(), hiddenPath), hidden));
+  await assertFails(getDoc(doc(db, hiddenPath)));
+  for (const id of ["same-id", "absent-id"]) {
+    const mine = doc(db, "users/member/expenses", id);
+    await assertSucceeds(setDoc(mine, { type: "EXPENSE", amountInr: 21, isDeleted: false }));
+    await assertSucceeds(updateDoc(mine, { isDeleted: true }));
+    await assertSucceeds(updateDoc(mine, { isDeleted: false }));
+    if ((await getDoc(mine)).data().isDeleted !== false) throw Error("owner restore failed");
+  }
   await env.withSecurityRulesDisabled(async ctx => {
-    await setDoc(doc(ctx.firestore(), `families/${F}/expenses/same-id`), { type: "EXPENSE", amountInr: 20, isDeleted: false });
+    const family = (await getDoc(doc(ctx.firestore(), hiddenPath))).data();
+    if (JSON.stringify(family) !== JSON.stringify(hidden) &&
+        (family.type !== hidden.type || family.amountInr !== hidden.amountInr || family.isDeleted !== false ||
+          Object.keys(family).length !== Object.keys(hidden).length)) throw Error("hidden family changed");
   });
-  await assertFails(setDoc(mine, { type: "EXPENSE", amountInr: 20, isDeleted: false }));
-  await env.withSecurityRulesDisabled(async ctx => {
-    await setDoc(doc(ctx.firestore(), mine.path), { type: "EXPENSE", amountInr: 20, isDeleted: true });
-  });
-  await assertFails(updateDoc(mine, { isDeleted: false }));
 });
 
 test("blank active family fails closed when memberships or familyIds shape are ambiguous", async () => {

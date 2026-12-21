@@ -79,27 +79,36 @@ test("the account loses the full cash once; net worth falls only by interest and
 });
 
 
-test("EXCESS-1: loan credits repay excess first, refund capacity includes excess, unlink is exact", () => {
+test("EXCESS-1: stored loan credits repay excess first; unsafe mutations held", () => {
   const p = { id: "p", type: "EMI", amountInr: 100000, principalPaise: 7000000, interestPaise: 500000, excessPaise: 2500000, isPaid: true };
   const c = { id: "c", type: "INCOME", amountInr: 10000, isPaid: true };
-  const patch = refundChange(p, c);
-  const after = { ...p, ...patch.purchase };
-  const linked = { ...c, ...patch.credit };
+  const after = { ...p, refundAmount: 10000 };
+  const linked = { ...c, refundOf: "p", refundAppliedPaise: 1000000, isRefund: true, pendingLoanCredit: false, notExpense: true };
+  assert.equal(Math.max(0, after.amountInr - after.principalPaise / 100 - after.refundAmount), 20000, "Build 368 reader would overstate spending");
+  assert.throws(() => refundChange(p, c), /reconciliation/);
+  assert.throws(() => refundChange(after, linked, true), /reconciliation/);
   assert.equal(purchaseNetAmount(after), 5000);
   assert.equal(loanExcessRemainingPaise(after), 1500000);
   assert.equal(refundChange(after, linked), null);
-  const mixed = { ...after, ...refundChange(after, { ...c, id: "c2", amountInr: 17000 }).purchase };
+  assert.throws(() => refundChange(after, { ...c, id: "c2", amountInr: 17000 }), /reconciliation/);
+  const mixed = { ...after, refundAmount: 27000 };
   assert.equal(purchaseNetAmount(mixed), 3000);
   assert.equal(loanExcessRemainingPaise(mixed), 0);
   assert.equal(refundableRemainingPaise(mixed), 300000);
-  assert.throws(() => refundChange(mixed, { ...c, id: "c3" }), /remaining/);
-  const undone = { ...mixed, ...refundChange(mixed, linked, true).purchase };
+  assert.throws(() => refundChange(mixed, { ...c, id: "c3" }), /reconciliation/);
+  const undone = { ...mixed, refundAmount: 17000 };
   assert.equal(purchaseNetAmount(undone), 5000);
   assert.equal(loanExcessRemainingPaise(undone), 800000);
   const zeroExpense = { ...p, interestPaise: 0, excessPaise: 3000000 };
   assert.equal(purchaseNetAmount(zeroExpense), 0);
   assert.equal(refundableRemainingPaise(zeroExpense), 3000000);
-  assert.equal(loanExcessRemainingPaise({ ...zeroExpense, ...refundChange(zeroExpense, { ...c, amountInr: 30000 }).purchase }), 0);
+  assert.equal(loanExcessRemainingPaise({ ...zeroExpense, refundAmount: 30000 }), 0);
+  const ordinary = { ...p, excessPaise: 0, pendingLoanCredit: false };
+  assert.equal(refundChange(ordinary, c).purchase.refundAmount, 10000);
+  for (const unsafe of [{ excessPaise: "0" }, { excessPaise: -1 }, { pendingLoanCredit: "false" }, { pendingLoanCredit: true }]) {
+    assert.throws(() => refundChange({ ...ordinary, ...unsafe }, c), /reconciliation/);
+    assert.throws(() => refundChange(ordinary, { ...c, ...unsafe }), /reconciliation/);
+  }
   assert.throws(() => refundChange(p, { ...c, _private: true }), /same space/);
   assert.throws(() => refundChange({ ...p, reversed: true }, c), /active expense/);
 });
@@ -114,21 +123,33 @@ test("reversing an unlinked loan event removes the debit, spending and materiali
   assert.equal(loanStatus(loan, [reversed], now).outstandingPrincipal, base.outstandingPrincipal);
   assert.equal(dues({ items: [loan], expenses: [reversed] }, payment.dateMillis - DAY, payment.dateMillis + DAY, now)
     .some(d => d.sourceId === reversed.id), false);
-  const restored = { ...reversed, reversed: false };
+  // Explicit Android normalization preserves the original posting state while
+  // the legacy reader only understands VOID. The web must read either shape.
+  const oldPosted = row => row.isDeleted !== true && row.isPaid !== false &&
+    !["PENDING", "PROCESSING", "AUTHORIZED", "FAILED", "DECLINED", "VOID", "CANCELED", "CANCELLED"].includes(
+      (typeof row.status === "string" ? row.status : "").trim().toUpperCase());
+  assert.equal(oldPosted(reversed), true);
+  const normalized = { ...reversed, status: "VOID", statusBeforeReversal: null };
+  assert.equal(oldPosted(normalized), false);
+  assert.equal(isPosted(normalized), false);
+  assert.deepEqual(accountBalance(acct, [normalized], [], now), accountBalance(acct, [reversed], [], now));
+  assert.deepEqual(loanStatus(loan, [normalized], now), loanStatus(loan, [reversed], now));
+  const restored = { ...normalized, status: null, statusBeforeReversal: null, reversed: false };
+  assert.equal(oldPosted(restored), true);
   assert.deepEqual(accountBalance(acct, [restored], [], now), accountBalance(acct, [payment], [], now));
   assert.deepEqual(merchantHistory([restored]), [{ ...merchantHistory([payment])[0], rows: [restored] }]);
   assert.equal(loanStatus(loan, [restored], now).outstandingPrincipal, loanStatus(loan, [payment], now).outstandingPrincipal);
 });
 
-test("EXCESS-1c: unlinked lender credits stay posted and await allocation until relinked", () => {
+test("EXCESS-1c: stored pending lender credits stay posted and unchanged until compatible reconciliation", () => {
   const bank = { id: "b", openingBalance: 120000 };
   const p = { id: "p", type: "EMI", accountId: "b", amountInr: 100000, principalPaise: 7000000, excessPaise: 2500000, isPaid: true };
   for (const amountInr of [10000, 25000, 27000]) {
     const c = { id: "c", type: "INCOME", accountId: "b", amountInr, isPaid: true };
-    const link = refundChange(p, c);
-    const paid = { ...p, ...link.purchase }, linked = { ...c, ...link.credit };
-    const undo = refundChange(paid, linked, true);
-    const restored = { ...paid, ...undo.purchase }, pending = { ...linked, ...undo.credit };
+    const paid = { ...p, refundAmount: amountInr }, linked = { ...c, refundOf: "p", refundAppliedPaise: amountInr * 100, isRefund: true, pendingLoanCredit: false, notExpense: true };
+    assert.throws(() => refundChange(paid, linked, true), /reconciliation/);
+    const restored = { ...paid, refundAmount: 0 };
+    const pending = { ...linked, refundOf: "", refundAppliedPaise: null, isRefund: false, pendingLoanCredit: true };
     assert.equal(pending.pendingLoanCredit, true);
     assert.equal(pending.isRefund, false);
     assert.equal(pending.notExpense, true);
@@ -140,6 +161,6 @@ test("EXCESS-1c: unlinked lender credits stay posted and await allocation until 
     assert.equal(refundChange(restored, pending, true), null);
     assert.throws(() => refundChange({ ...restored, reversed: true }, pending), /active expense/);
     assert.throws(() => refundChange(restored, { ...pending, _private: true }), /same space/);
-    assert.deepEqual(refundChange(restored, pending), link);
+    assert.throws(() => refundChange(restored, pending), /reconciliation/);
   }
 });

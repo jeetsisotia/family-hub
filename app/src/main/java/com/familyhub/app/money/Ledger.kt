@@ -104,7 +104,8 @@ object Ledger {
 
     fun canChangePostingStatus(record: Map<String, Any?>): Boolean =
         live(record) && type(record) in setOf("EXPENSE", "INCOME") && !hasRefundLink(record) &&
-            !record.b("importedRenewal") && listOf("dueKey", "loanId", "mergedInto", "duplicateOf", "subscriptionId")
+            !hasUnsupportedLenderCredit(record) && !record.b("importedRenewal") &&
+            listOf("dueKey", "loanId", "mergedInto", "duplicateOf", "subscriptionId")
                 .all { record.s(it).isBlank() }
 
     fun postingStatusChange(record: Map<String, Any?>, status: PostingStatus): Map<String, Any?> {
@@ -152,6 +153,21 @@ object Ledger {
 
     data class RefundChange(val purchase: Map<String, Any?>, val credit: Map<String, Any?>)
 
+    /**
+     * Older released readers cannot account for declared lender excess or a pending
+     * lender credit. Existing amounts remain readable, not rewritten. A malformed
+     * marker is not treated as zero/false at a write boundary.
+     */
+    fun hasUnsupportedLenderCredit(row: Map<String, Any?>): Boolean {
+        val excess = row["excessPaise"]
+        val zero = when (excess) {
+            null -> true
+            is Byte, is Short, is Int, is Long -> (excess as Number).toLong() == 0L
+            else -> false
+        }
+        return !zero || row["pendingLoanCredit"] !in listOf(null, false)
+    }
+
     /** Plan against records read in the same transaction that will persist both updates. */
     fun refundChange(purchase: Map<String, Any?>, credit: Map<String, Any?>, unlink: Boolean): RefundChange? {
         val purchaseId = id(purchase)
@@ -170,6 +186,9 @@ object Ledger {
         val repair = canRepairRefund(purchase, credit)
         if (unlink && linked.isBlank() || !unlink && linked == purchaseId && !repair) return null
         require(if (unlink) linked == purchaseId else linked.isBlank() || repair) { "This credit is linked to another purchase." }
+        require(!hasUnsupportedLenderCredit(purchase) && !hasUnsupportedLenderCredit(credit)) {
+            "This lender credit needs reconciliation with a compatible app before linking or unlinking."
+        }
         val creditAmount = if (unlink) credit.l("refundAppliedPaise") ?: paiseOf(credit) else paiseOf(credit)
         require(creditAmount > 0 && gross > 0 && applied in 0L..gross) { "Review the saved refund amounts first." }
         val next = if (unlink) {
@@ -181,16 +200,16 @@ object Ledger {
             require(creditAmount <= refundableRemainingPaise(purchase)) { "The credit exceeds the remaining refundable amount (principal corrections are separate)." }
             applied + creditAmount
         }
-        // Keep the bank posting, but hold the entire credit for reconciliation. Once
-        // detached, no part can safely be attributed to either excess or charges.
-        val unresolved = unlink && loanExcessPaise(purchase) > 0
+        // Only ordinary, backwards-compatible refunds may change. Existing pending
+        // lender credit and excess allocations were rejected above; do not create
+        // a new pending state or reinterpret legacy principal/charges.
         return RefundChange(
             mapOf("refundAmount" to rupees(next)),
             mapOf(
                 "refundOf" to if (unlink) "" else purchaseId,
                 "refundAppliedPaise" to if (unlink) null else creditAmount,
-                "isRefund" to !unresolved,
-                "pendingLoanCredit" to unresolved,
+                "isRefund" to true,
+                "pendingLoanCredit" to false,
                 "notExpense" to true
             )
         )

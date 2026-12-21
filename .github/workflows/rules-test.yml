@@ -41,4 +41,4 @@ jobs:
         run: npm audit --audit-level=high
       - name: Run the rules tests in the emulator
         working-directory: firebase/rules-test
-        run: npx firebase emulators:exec --only firestore --project demo-familyhub "node --test"
+        run: npx firebase emulators:exec --only firestore --project demo-familyhub "node --test --test-concurrency=1"

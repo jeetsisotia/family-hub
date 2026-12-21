@@ -16,6 +16,12 @@ import com.familyhub.app.money.LoanPayments
 import com.familyhub.app.money.Ledger
 import com.familyhub.app.money.Duplicates
 import com.familyhub.app.money.StatementImport
+import com.familyhub.app.money.scope.ScopeMoneyRecord
+import com.familyhub.app.money.scope.ScopeRepositorySelection
+import com.familyhub.app.money.scope.ScopeSnapshot
+import com.familyhub.app.money.scope.ScopeSnapshotFirebase
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.Transaction
 import java.security.MessageDigest
 import com.familyhub.app.family.Permissions
 import com.google.firebase.firestore.FieldValue
@@ -61,12 +67,130 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
     private fun userRef(uid: String) = firestore.collection("users").document(uid)
     private fun privateCol(uid: String, collection: String) = userRef(uid).collection(collection)
 
+    private val moneySelection by lazy { ScopeRepositorySelection(firestore) }
+    private val moneyTypes = setOf("subscription", "loan", "account", "card", "debit_card", "policy",
+        "goal", "challenge", "category", "settle", "budget_limit", "merchant_rule")
+    private fun isMoney(collection: String, row: Rec?): Boolean = collection == "expenses" ||
+        (collection == "items" && row != null && (row is ScopeMoneyRecord || (row["type"] as? String) in moneyTypes || row.containsKey("scopeSchema")))
+
+    private inner class MoneySession(uid: String, private val familyId: String) {
+        private val auth = FirebaseAuth.getInstance()
+        private val account = checkNotNull(auth.currentUser?.takeIf { it.uid == uid }) { "Sign in to save Money records." }
+        private val live = ScopeSnapshotFirebase.CurrentSelection { moneySelection.current(account, familyId) }
+        private val started = checkNotNull(live.current()) { "Wait for your active family to sync, then reopen this record." }
+        fun current(): ScopeSnapshot.SelectionContext = ScopeSnapshotFirebase.requireCurrentSelection(auth, account, started, live)
+        fun checkProfile(tx: Transaction) {
+            current()
+            val profile = tx.get(userRef(account.uid))
+            val savedFamily = if (profile.contains("activeFamilyId")) profile.get("activeFamilyId") else ""
+            check(profile.exists() && savedFamily == familyId) { "The active family changed. Reopen this record." }
+            current()
+        }
+        fun verify(opened: Rec, snapshot: DocumentSnapshot): ScopeSnapshot.Read {
+            val captured = (opened as? ScopeMoneyRecord)?.provenance
+                ?: error("Reopen this Money record while online before saving.")
+            val fresh = ScopeSnapshotFirebase.fresh(auth, account, started, live, snapshot)
+            captured.requireSameFreshRead(fresh, current())
+            check(fresh.storageSnapshot()["isDeleted"] != true || !fresh.storageSnapshot().containsKey("scopeMoveId")) {
+                "Moved records cannot be edited or restored from this copy."
+            }
+            return fresh
+        }
+        fun assertOpened(ref: DocumentReference, opened: Rec) {
+            val captured = (opened as? ScopeMoneyRecord)?.provenance
+                ?: error("Reopen this Money record while online before saving.")
+            captured.requireCurrent(current())
+            check(captured.path() == ref.path) { "Record space changed. Reopen this record." }
+        }
+    }
+
+    private fun moneyRecord(snapshot: DocumentSnapshot, collection: String, personal: Boolean,
+                            owner: FirebaseUser?, familyId: String?): Rec {
+        val ordinary = SyncMath.documentRecord(snapshot.id, snapshot.data, personal)
+        if (!isMoney(collection, ordinary) || owner == null || familyId == null) return ordinary
+        val auth = FirebaseAuth.getInstance()
+        val live = ScopeSnapshotFirebase.CurrentSelection { moneySelection.current(owner, familyId) }
+        val started = live.current() ?: return ordinary
+        // An unsupported or pending document remains readable, but cannot authorize a write.
+        val read = runCatching { ScopeSnapshotFirebase.opened(auth, owner, started, live, snapshot) }.getOrNull()
+            ?: return ordinary
+        return decorateMoney(read)
+    }
+
+    private fun decorateMoney(read: ScopeSnapshot.Read): Rec = ScopeMoneyRecord(read,
+        SyncMath.documentRecord(read.documentId(), read.record(), read.kind() == "personal"))
+
+    private fun moneySchema(uid: String, familyId: String, personal: Boolean, lineage: String): Map<String, Any?> =
+        mapOf("scopeSchema" to 1L, "scopeKind" to if (personal) "personal" else "family",
+            "scopeFamilyId" to if (personal) "" else familyId, "scopePersonalUid" to uid,
+            "scopeLineageId" to lineage, "scopeRevision" to 0L)
+
+    private fun revisionFields(uid: String, familyId: String, personal: Boolean,
+                               fresh: ScopeSnapshot.Read, lineage: String): Map<String, Any?> =
+        fresh.revision()?.let { mapOf("scopeRevision" to Math.addExact(it, 1L)) }
+            ?: moneySchema(uid, familyId, personal, lineage)
+
+    private fun writeFields(data: Map<String, Any?>): HashMap<String, Any?> {
+        // Reject transient and persisted scope metadata from all untrusted form, AI and import payloads.
+        ScopeSnapshot.rejectUntrustedScopeFields(data)
+        return clean(data)
+    }
+
+    private suspend fun saveMoney(familyId: String, uid: String, collection: String, existing: Rec?,
+                                  data: Rec, personal: Boolean, ref: DocumentReference) {
+        require(personal || familyId.isNotBlank()) { "Select a family before saving." }
+        require(existing == null || (existing[PRIVATE_FLAG] == true) == personal) {
+            "Money scope moves are temporarily unavailable; the original record has not changed."
+        }
+        val session = MoneySession(uid, familyId)
+        val payload = writeFields(data)
+        val lineage = java.util.UUID.randomUUID().toString()
+        if (existing != null) session.assertOpened(ref, existing)
+        firestore.runTransaction { tx ->
+            session.checkProfile(tx)
+            val snapshot = tx.get(ref)
+            if (existing == null) {
+                if (snapshot.exists()) {
+                    // Stable event retries may recognize the same already-saved payment without rewriting it.
+                    check(collection == "expenses" && LoanPayments.isEvent(payload) &&
+                        LoanPayments.sameOperation(checkNotNull(snapshot.data), payload)) { "Record already exists. Refresh before saving." }
+                } else {
+                    if (collection == "expenses") require(!Ledger.hasUnsupportedLenderCredit(payload)) {
+                        "Refundable excess or pending lender credit needs a compatible ledger on all devices."
+                    }
+                    val (writes, _) = com.familyhub.app.money.StoredMerge.split(payload)
+                    session.current()
+                    tx.set(ref, HashMap<String, Any?>(writes).apply { putAll(moneySchema(uid, familyId, personal, lineage)) })
+                }
+            } else {
+                val fresh = session.verify(existing, snapshot)
+                val current = decorateMoney(fresh)
+                require(Ledger.live(current)) { "Restore this record before editing." }
+                val patch = if (collection == "expenses") LoanPayments.editPatch(existing, current, payload, personal)
+                    else payload.filter { (key, value) -> current[key] != value }
+                if (collection == "items" && payload.containsKey("type")) require((payload["type"] as? String) in moneyTypes) {
+                    "Money records must stay in a Money item type."
+                }
+                if (patch.isNotEmpty()) {
+                    val (writes, removes) = com.familyhub.app.money.StoredMerge.split(patch)
+                    val fields = HashMap<String, Any?>(writes)
+                    removes.forEach { fields[it] = FieldValue.delete() }
+                    fields.putAll(revisionFields(uid, familyId, personal, fresh, lineage))
+                    session.current()
+                    tx.update(ref, fields)
+                }
+            }
+            session.current()
+        }.await()
+    }
+
     private fun listen(
         ref: Query,
         private: Boolean,
         tag: String,
         owner: FirebaseUser? = null,
-        keepVerifiedCache: Boolean = false
+        keepVerifiedCache: Boolean = false,
+        expectedFamily: String? = null, collection: String = ""
     ): Flow<List<Rec>> = callbackFlow {
         var sent = false
         val active = AtomicBoolean(true)
@@ -105,8 +229,8 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
                 }
             }
             // A change only in sync state (not in the data) does not need to redraw the screens.
-            if (verified == null && sent && snap != null && snap.documentChanges.isEmpty()) return@addSnapshotListener
-            val list = snap?.documents.orEmpty().map { SyncMath.documentRecord(it.id, it.data, private) }
+            if (verified == null && sent && snap != null && snap.documentChanges.isEmpty() && collection !in setOf("items", "expenses")) return@addSnapshotListener
+            val list = snap?.documents.orEmpty().map { moneyRecord(it, collection, private, owner, expectedFamily) }
             if (BuildConfig.DEBUG) Log.d("RecordRepository", "$tag: ${list.size} (cache=${snap?.metadata?.isFromCache})")  // counts only
             sent = true
             trySend(list)
@@ -171,7 +295,7 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
      */
     private fun observeRecords(familyId: String, collection: String, owner: FirebaseUser): Flow<List<Rec>> {
         if (familyId.isBlank()) return flowOf(emptyList())
-        fun read(query: Query, tag: String) = listen(query, false, tag, owner, keepVerifiedCache = true)
+        fun read(query: Query, tag: String) = listen(query, false, tag, owner, keepVerifiedCache = true, expectedFamily = familyId, collection = collection)
         // Restart only when what is read changes. The access record is replaced when permissions arrive even for an
         // administrator, and a restart then re-reads the same collection for nothing (seen twice per cold start).
         val scopes = AccessState.flow.map<AccessState.Access, Pair<List<List<String>>?, Boolean>> { access ->
@@ -235,17 +359,18 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
         val private = rec[PRIVATE_FLAG] == true
         val d = target(familyId, uid, collection, private).document(id).get(com.google.firebase.firestore.Source.SERVER).await()
         if (!d.exists()) return null
-        return SyncMath.documentRecord(d.id, d.data, private)
+        return moneyRecord(d, collection, private, FirebaseAuth.getInstance().currentUser, familyId)
     }
 
     /** Family records plus this person's own "Only me" records of the same kind. */
     fun observeMerged(familyId: String, uid: String, collection: String): Flow<List<Rec>> =
         if (uid.isBlank()) flowOf(emptyList())
-        else accountUser(uid).switchRecordScope { owner ->
+        else (if (collection in setOf("items", "expenses")) combine(accountUser(uid), moneySelection.flow, CallSessions.leases) { owner, _, _ -> owner }
+            else accountUser(uid)).switchRecordScope { owner ->
             if (owner == null) flowOf(emptyList())
             else combine(
                 observeRecords(familyId, collection, owner).onStart { emit(emptyList()) },
-                listen(privateCol(uid, collection), true, "private $collection", owner)
+                listen(privateCol(uid, collection), true, "private $collection", owner, expectedFamily = familyId, collection = collection)
             ) { family, personal -> family + personal }
         }
 
@@ -257,6 +382,7 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
         if (private) privateCol(uid, collection) else col(familyId, collection)
 
     private fun clean(data: Map<String, Any?>): HashMap<String, Any?> {
+        ScopeSnapshot.rejectUntrustedScopeFields(data)
         val m = HashMap<String, Any?>(data)
         m.remove("id")
         m.remove(PRIVATE_FLAG)
@@ -615,6 +741,7 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
          */
         newId: String? = null
     ) {
+        ScopeSnapshot.rejectUntrustedScopeFields(data)
         guardRefundEdit(collection, existing)
         if (collection == "expenses" && existing != null) {
             require(com.familyhub.app.money.LoanPayments.allocationEditAllowed(existing, data, private)) {
@@ -625,44 +752,8 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
         val wasPrivate = existing?.get(PRIVATE_FLAG) == true
         val dest = target(familyId, uid, collection, private)
         val ref = if (!id.isNullOrBlank()) dest.document(id) else if (existing == null && !newId.isNullOrBlank()) dest.document(newId) else dest.document()
-        // Remembered so the assistant can offer Undo on a record it has just added.
-        if (existing == null) lastCreated = Created(collection, ref.id, private)
-        if (collection == "expenses" && existing != null) {
-            require(!id.isNullOrBlank()) { "Reopen this transaction before saving." }
-            val source = target(familyId, uid, collection, wasPrivate).document(id)
-            val auth = FirebaseAuth.getInstance()
-            val account = checkNotNull(auth.currentUser?.takeIf { it.uid == uid }) { "Sign in to edit a transaction." }
-            firestore.runTransaction { tx ->
-                tx.checkFinanceScope(auth, account, familyId, wasPrivate && private)
-                val snapshot = tx.get(source)
-                val current = SyncMath.documentRecord(snapshot.id, checkNotNull(snapshot.data) { "Transaction not found." }, wasPrivate)
-                val patch = LoanPayments.editPatch(existing, current, clean(data), private)
-                val (writes, removes) = com.familyhub.app.money.StoredMerge.split(patch)
-                if (wasPrivate != private) {
-                    val destination = tx.get(ref)
-                    check(!destination.exists() || destination.getBoolean("isDeleted") == true) { "A transaction with this id already exists." }
-                    val moved = clean(current).apply { putAll(writes); removes.forEach { remove(it) } }
-                    tx.set(ref, moved)
-                    if (wasPrivate) tx.delete(source)
-                    else tx.update(source, mapOf("isDeleted" to true, "deletedAt" to System.currentTimeMillis(), "deletedByUid" to uid, "movedToPrivate" to true))
-                } else if (patch.isNotEmpty()) {
-                    val fields = HashMap<String, Any?>(writes)
-                    removes.forEach { fields[it] = FieldValue.delete() }
-                    tx.update(source, fields)
-                }
-                check(auth.currentUser === account) { "The signed-in account changed." }
-            }.await()
-        } else if (collection == "expenses" && LoanPayments.isEvent(data) && !newId.isNullOrBlank()) {
-            val auth = FirebaseAuth.getInstance()
-            require(Ledger.loanExcessPaise(data) == 0L) { "Refundable excess needs a compatible ledger on all devices." }
-            val account = checkNotNull(auth.currentUser?.takeIf { it.uid == uid }) { "Sign in to record a payment." }
-            firestore.runTransaction { tx ->
-                tx.checkFinanceScope(auth, account, familyId, private)
-                val saved = tx.get(ref).data
-                if (saved == null) tx.set(ref, clean(data))
-                else check(LoanPayments.sameOperation(saved, data)) { "This payment id is already in use." }
-                check(auth.currentUser === account) { "The signed-in account changed." }
-            }.await()
+        if (isMoney(collection, existing) || isMoney(collection, data)) {
+            saveMoney(familyId, uid, collection, existing, data, private, ref)
         } else if (existing != null && !id.isNullOrBlank() && wasPrivate != private) {
             require((existing["renewalClaims"] as? Map<*, *>).isNullOrEmpty()) {
                 "Unlink recorded renewals before moving this subscription."
@@ -686,6 +777,7 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
             removes.forEach { payload[it] = FieldValue.delete() }
             ref.set(payload, SetOptions.merge()).await()
         }
+        if (existing == null) lastCreated = Created(collection, ref.id, private)
         // Automations and the activity list hear about every successful save.
         com.familyhub.app.core.platform.EventBus.publish(com.familyhub.app.core.platform.AppEvent(
             if (existing == null) "created" else "changed", collection, data["type"]?.toString().orEmpty(), ref.id,
@@ -699,19 +791,23 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
 
     /** Reverse/restore an unlinked loan payment after checking the current persisted state in its own space. */
     suspend fun setLoanPaymentReversed(familyId: String, uid: String, rec: Rec, reversed: Boolean) {
-        val auth = FirebaseAuth.getInstance()
-        val account = checkNotNull(auth.currentUser?.takeIf { it.uid == uid }) { "Sign in to change a payment." }
         val personal = Ledger.isPersonal(rec)
         val id = Ledger.id(rec)
         require(id.isNotBlank()) { "This payment is not saved." }
         val ref = target(familyId, uid, "expenses", personal).document(id)
+        val session = MoneySession(uid, familyId)
+        session.assertOpened(ref, rec)
+        val lineage = java.util.UUID.randomUUID().toString()
         firestore.runTransaction { tx ->
-            tx.checkFinanceScope(auth, account, familyId, personal)
-            val current = checkNotNull(tx.get(ref).data) { "Payment not found." }
+            session.checkProfile(tx)
+            val fresh = session.verify(rec, tx.get(ref))
+            val current = decorateMoney(fresh)
             val fields = LoanPayments.reversalChange(current, reversed, System.currentTimeMillis())
-            if (fields.isNotEmpty()) LoanPayments.requireFresh(rec, SyncMath.documentRecord(ref.id, current, personal))
-            check(auth.currentUser === account) { "The signed-in account changed." }
-            if (fields.isNotEmpty()) tx.update(ref, fields)
+            if (fields.isNotEmpty()) {
+                LoanPayments.requireFresh(rec, current)
+                session.current()
+                tx.update(ref, fields + revisionFields(uid, familyId, personal, fresh, lineage))
+            }
         }.await()
     }
 
@@ -719,14 +815,10 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
     suspend fun setFieldsScoped(familyId: String, uid: String, collection: String, rec: Rec, fields: Map<String, Any?>) {
         val id = rec["id"] as? String ?: return
         if (fields.isEmpty()) return
-        if (collection == "expenses") {
-            LoanPayments.requireMutable(rec, fields.keys)
-            // Keep the ordinary offline delete queue. The rules check the actual persisted
-            // relationship at commit, even after process death or a concurrent bank link.
-            if (fields.size != 1 || fields["isDeleted"] != true) {
-                setFieldsMany(familyId, uid, collection, listOf(rec to fields))
-                return
-            }
+        ScopeSnapshot.rejectUntrustedScopeFields(fields)
+        if (isMoney(collection, rec)) {
+            setFieldsMany(familyId, uid, collection, listOf(rec to fields))
+            return
         }
         guardRefundEdit(collection, rec, fields.keys)
         target(familyId, uid, collection, rec[PRIVATE_FLAG] == true).document(id).update(fields).await()
@@ -738,30 +830,38 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
      */
     suspend fun contributeToGoal(familyId: String, uid: String, rec: Rec, c: com.familyhub.app.money.Goals.Contribution): Map<String, Any?> {
         val id = rec["id"] as? String ?: error("Goal has no id.")
-        val ref = target(familyId, uid, "items", rec[PRIVATE_FLAG] == true).document(id)
+        val personal = rec[PRIVATE_FLAG] == true
+        val ref = target(familyId, uid, "items", personal).document(id)
+        val session = MoneySession(uid, familyId)
+        session.assertOpened(ref, rec)
+        val lineage = java.util.UUID.randomUUID().toString()
         return firestore.runTransaction { tx ->
-            val current = checkNotNull(tx.get(ref).data) { "Goal not found." }
+            session.checkProfile(tx)
+            val fresh = session.verify(rec, tx.get(ref))
+            val current = fresh.storageSnapshot()
+            require(Ledger.live(current) && current["type"] == "goal") { "Goal not found." }
             val fields = com.familyhub.app.money.Goals.contributionFields(current, c)
-            tx.update(ref, fields)
+            session.current()
+            tx.update(ref, fields + revisionFields(uid, familyId, personal, fresh, lineage))
             fields
         }.await()
     }
 
     suspend fun setPostingStatus(familyId: String, uid: String, entry: Rec, status: Ledger.PostingStatus) {
-        val auth = FirebaseAuth.getInstance()
-        val account = checkNotNull(auth.currentUser?.takeIf { it.uid == uid }) { "Sign in to change posting status." }
         val personal = Ledger.isPersonal(entry)
         val ref = target(familyId, uid, "expenses", personal).document(Ledger.id(entry))
+        val session = MoneySession(uid, familyId)
+        session.assertOpened(ref, entry)
+        val lineage = java.util.UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
         firestore.runTransaction { tx ->
-            tx.checkFinanceScope(auth, account, familyId, personal)
-            val current = checkNotNull(tx.get(ref).data) { "Transaction not found." }
-            check(listOf("status", "isPaid", "amountInr", "dateMillis", "type").all { entry[it] == current[it] }) {
-                "This transaction changed. Reopen it to check its posting status."
-            }
+            session.checkProfile(tx)
+            val fresh = session.verify(entry, tx.get(ref))
+            val current = fresh.storageSnapshot()
+            require(Ledger.live(current)) { "Transaction not found." }
             val patch = Ledger.postingStatusChange(current, status)
-            check(auth.currentUser === account) { "The signed-in account changed." }
-            tx.update(ref, patch + ("updatedAt" to now))
+            session.current()
+            tx.update(ref, patch + ("updatedAt" to now) + revisionFields(uid, familyId, personal, fresh, lineage))
         }.await()
     }
 
@@ -790,21 +890,20 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
 
     suspend fun correctInstrumentType(familyId: String, uid: String, instrument: Rec, type: String) {
         require(type == "account" || type == "debit_card")
-        val auth = FirebaseAuth.getInstance()
-        val account = checkNotNull(auth.currentUser?.takeIf { it.uid == uid }) { "Sign in to change this payment source." }
         val personal = Ledger.isPersonal(instrument)
         val ref = target(familyId, uid, "items", personal).document(Ledger.id(instrument))
+        val session = MoneySession(uid, familyId)
+        session.assertOpened(ref, instrument)
+        val lineage = java.util.UUID.randomUUID().toString()
         firestore.runTransaction { tx ->
-            tx.checkFinanceScope(auth, account, familyId, personal)
-            val current = tx.get(ref).data
-            check(current != null && Ledger.live(current) && current["type"] == "card" &&
-                listOf("bank", "last4", "title").all { current[it] == instrument[it] }) {
-                "The payment source changed. Reopen it to review its details."
-            }
+            session.checkProfile(tx)
+            val fresh = session.verify(instrument, tx.get(ref))
+            val current = fresh.storageSnapshot()
+            check(Ledger.live(current) && current["type"] == "card") { "The payment source changed." }
             val fields = mutableMapOf<String, Any?>("type" to type, "updatedAt" to System.currentTimeMillis())
             if (type == "account" && (current["category"] as? String).isNullOrBlank()) fields["category"] = "Savings"
-            check(auth.currentUser === account) { "The signed-in account changed." }
-            tx.update(ref, fields)
+            session.current()
+            tx.update(ref, fields + revisionFields(uid, familyId, personal, fresh, lineage))
         }.await()
     }
 
@@ -1047,7 +1146,7 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
      */
     suspend fun deleteScoped(familyId: String, uid: String, collection: String, rec: Rec) {
         guardRefundEdit(collection, rec)
-        if (collection == "expenses") {
+        if (isMoney(collection, rec)) {
             if (Ledger.isPersonal(rec)) purgeScoped(familyId, uid, collection, rec)
             else setFieldsScoped(familyId, uid, collection, rec, mapOf("isDeleted" to true,
                 "deletedAt" to System.currentTimeMillis(), "deletedByUid" to uid))
@@ -1064,7 +1163,7 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
 
     /** Deletes a record for good (family admins only for shared records). */
     suspend fun purgeScoped(familyId: String, uid: String, collection: String, rec: Rec) {
-        if (collection == "expenses") {
+        if (isMoney(collection, rec)) {
             purgeMany(familyId, uid, collection, listOf(rec))
             return
         }
@@ -1076,26 +1175,18 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
     suspend fun restoreScoped(familyId: String, uid: String, collection: String, rec: Rec) {
         val id = rec["id"] as? String ?: return
         val fields = mapOf("isDeleted" to false, "deletedAt" to FieldValue.delete(), "deletedByUid" to FieldValue.delete(), "skipped" to FieldValue.delete())
-        if (collection == "expenses") {
+        if (isMoney(collection, rec)) {
             require(!Ledger.live(rec) && rec["movedToPrivate"] != true) { "Review the original transaction before restoring." }
-            mutateExpenses(familyId, uid, listOf(rec to fields), allowDeleted = true)
+            mutateMoney(familyId, uid, collection, listOf(rec to fields), allowDeleted = true)
         } else target(familyId, uid, collection, rec[PRIVATE_FLAG] == true).document(id).update(fields).await()
     }
 
     /** Restore by original id. Never overwrite an expense created since the backup preview. */
     suspend fun putScoped(familyId: String, uid: String, collection: String, id: String, data: Map<String, Any?>, private: Boolean) {
         val ref = target(familyId, uid, collection, private).document(id)
-        if (collection != "expenses") ref.set(clean(data), SetOptions.merge()).await()
-        else {
-            val auth = FirebaseAuth.getInstance()
-            val account = checkNotNull(auth.currentUser?.takeIf { it.uid == uid }) { "Sign in before restoring." }
-            firestore.runTransaction { tx ->
-                tx.checkFinanceScope(auth, account, familyId, private)
-                check(!tx.get(ref).exists()) { "Transaction already exists. Refresh before restoring." }
-                check(auth.currentUser === account) { "The signed-in account changed." }
-                tx.set(ref, clean(data))
-            }.await()
-        }
+        ScopeSnapshot.rejectUntrustedScopeFields(data)
+        if (isMoney(collection, data)) saveMoney(familyId, uid, collection, null, data, private, ref)
+        else ref.set(clean(data), SetOptions.merge()).await()
     }
 
     /** The last record this phone created (collection, id, "Only me"), for Undo of AI actions. */
@@ -1104,32 +1195,55 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
 
     /** Read the entire chunk before writes. A concurrent edit causes a retry against the
      * original snapshots. Only validated link plans may modify a loan allocation. */
-    private suspend fun mutateExpenses(
-        familyId: String, uid: String, changes: List<Pair<Rec, Map<String, Any?>>>,
+    private suspend fun mutateMoney(
+        familyId: String, uid: String, collection: String, changes: List<Pair<Rec, Map<String, Any?>>>,
         link: Boolean = false, allowDeleted: Boolean = false, purge: Boolean = false
     ): Int {
-        val auth = FirebaseAuth.getInstance()
-        val account = checkNotNull(auth.currentUser?.takeIf { it.uid == uid }) { "Sign in to change transactions." }
+        val session = MoneySession(uid, familyId)
         val keys = changes.map { Ledger.isPersonal(it.first) to Ledger.id(it.first) }
-        require(keys.all { it.second.isNotBlank() } && keys.distinct().size == keys.size) { "Review transaction ids." }
+        require(keys.all { it.second.isNotBlank() } && keys.distinct().size == keys.size) { "Review Money record ids." }
         if (link) require(changes.size <= 400 && keys.map { it.first }.distinct().size == 1) { "Review the payment links." }
-        if (!link) changes.forEach { (row, fields) -> LoanPayments.requireMutable(row, fields.keys) }
+        changes.forEach { (row, fields) ->
+            ScopeSnapshot.rejectUntrustedScopeFields(fields)
+            if (collection == "expenses" && !link) LoanPayments.requireMutable(row, fields.keys)
+            if (collection == "items" && fields.containsKey("type")) require((fields["type"] as? String) in moneyTypes) {
+                "Money records must stay in a Money item type."
+            }
+        }
+        val lineage = keys.associateWith { java.util.UUID.randomUUID().toString() }
         for (chunk in changes.chunked(400)) {
-            val refs = chunk.map { target(familyId, uid, "expenses", Ledger.isPersonal(it.first)).document(Ledger.id(it.first)) }
+            val refs = chunk.map { target(familyId, uid, collection, Ledger.isPersonal(it.first)).document(Ledger.id(it.first)) }
+            refs.forEachIndexed { index, ref -> session.assertOpened(ref, chunk[index].first) }
             firestore.runTransaction { tx ->
-                tx.checkFinanceScope(auth, account, familyId, chunk.all { Ledger.isPersonal(it.first) })
-                refs.forEachIndexed { index, ref ->
+                session.checkProfile(tx)
+                val fresh = refs.mapIndexed { index, ref ->
                     val (opened, fields) = chunk[index]
-                    val data = checkNotNull(tx.get(ref).data) { "Transaction not found." }
-                    val current = SyncMath.documentRecord(ref.id, data, Ledger.isPersonal(opened))
-                    if (allowDeleted) check(opened == current) { "Transaction changed. Refresh before continuing." }
-                    else LoanPayments.requireFresh(opened, current)
-                    if (!link) LoanPayments.requireMutable(current, fields.keys)
+                    val read = session.verify(opened, tx.get(ref))
+                    val current = decorateMoney(read)
+                    if (!allowDeleted) {
+                        require(Ledger.live(current)) { "Reopen the live record before editing." }
+                        if (collection == "expenses") LoanPayments.requireFresh(opened, current)
+                    }
+                    if (collection == "expenses" && !link) LoanPayments.requireMutable(current, fields.keys)
+                    read
                 }
-                check(auth.currentUser === account) { "The signed-in account changed." }
+                session.current()
                 refs.forEachIndexed { index, ref ->
-                    if (purge) tx.delete(ref) else tx.update(ref, chunk[index].second)
+                    val opened = chunk[index].first
+                    if (purge) {
+                        require(fresh[index].revision() == null && !fresh[index].storageSnapshot().containsKey("scopeMoveId")) { "Protected Money records cannot yet be purged." }
+                        tx.delete(ref)
+                    } else if (chunk[index].second.isNotEmpty()) {
+                        val personal = Ledger.isPersonal(opened)
+                        val business = chunk[index].second
+                        val deletionChange = business.keys.any { it in setOf("isDeleted", "deletedAt", "deletedByUid", "movedToPrivate") }
+                        require(!deletionChange || fresh[index].revision() == null) { "Protected Money deletion/restore is temporarily unavailable." }
+                        val patch = if (deletionChange) business else business + revisionFields(uid, familyId, personal, fresh[index],
+                            checkNotNull(lineage[personal to Ledger.id(opened)]))
+                        tx.update(ref, patch)
+                    }
                 }
+                session.current()
             }.await()
         }
         return changes.size
@@ -1138,11 +1252,13 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
     /** Finance mutations validate each transaction in the same commit. Other records retain queued batches. */
     suspend fun setFieldsMany(familyId: String, uid: String, collection: String, changes: List<Pair<Rec, Map<String, Any?>>>): Int {
         changes.forEach { (record, fields) -> guardRefundEdit(collection, record, fields.keys) }
-        if (collection == "expenses" && changes.isNotEmpty()) {
+        changes.forEach { ScopeSnapshot.rejectUntrustedScopeFields(it.second) }
+        if (changes.any { isMoney(collection, it.first) }) {
+            require(changes.all { isMoney(collection, it.first) }) { "Update Money and non-Money records separately." }
             val link = changes.any { (_, fields) ->
                 "loanLinkUndo" in fields || "loanLinkMergedUndo" in fields || "emiLinkUndo" in fields
             }
-            return mutateExpenses(familyId, uid, changes, link = link)
+            return mutateMoney(familyId, uid, collection, changes, link = link)
         }
         var done = 0
         for (chunk in changes.filter { it.first["id"] is String && it.second.isNotEmpty() }.chunked(400)) {
@@ -1158,8 +1274,9 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
 
     /** Deletes many records for good in batches of 400 (resets; admins only). Returns how many were deleted. */
     suspend fun purgeMany(familyId: String, uid: String, collection: String, recs: List<Rec>): Int {
-        if (collection == "expenses" && recs.isNotEmpty()) {
-            return mutateExpenses(familyId, uid, recs.map { it to emptyMap<String, Any?>() }, allowDeleted = true, purge = true)
+        if (recs.any { isMoney(collection, it) }) {
+            require(recs.all { isMoney(collection, it) }) { "Purge Money and non-Money records separately." }
+            return mutateMoney(familyId, uid, collection, recs.map { it to emptyMap<String, Any?>() }, allowDeleted = true, purge = true)
         }
         var n = 0
         for (chunk in recs.chunked(400)) {
@@ -1268,6 +1385,8 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
     /** Writes a private record with a fixed id (for example one step-count record per day). */
     fun putPrivate(uid: String, collection: String, id: String, data: Map<String, Any?>) {
         if (uid.isBlank()) return
+        ScopeSnapshot.rejectUntrustedScopeFields(data)
+        require(!isMoney(collection, data)) { "Use the verified Money save path." }
         privateCol(uid, collection).document(id).set(data, SetOptions.merge())
             .addOnFailureListener { Log.w("RecordRepository", "private write failed", it) }
     }
@@ -1275,6 +1394,8 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
     /** Adds a private record without waiting for the server (works offline). */
     fun addPrivate(uid: String, collection: String, data: Map<String, Any?>) {
         if (uid.isBlank()) return
+        ScopeSnapshot.rejectUntrustedScopeFields(data)
+        require(!isMoney(collection, data)) { "Use the verified Money save path." }
         privateCol(uid, collection).document().set(data)
             .addOnFailureListener { Log.w("RecordRepository", "private add failed", it) }
     }
@@ -1282,16 +1403,20 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
     // ---------- older family-only helpers, still used by a few screens ----------
 
     suspend fun save(familyId: String, collection: String, id: String?, data: Map<String, Any?>) {
+        require(!isMoney(collection, data)) { "Use the verified Money save path." }
         val ref = if (id.isNullOrBlank()) col(familyId, collection).document()
         else col(familyId, collection).document(id)
         ref.set(clean(data), SetOptions.merge()).await()
     }
 
     suspend fun setField(familyId: String, collection: String, id: String, key: String, value: Any?) {
+        ScopeSnapshot.rejectUntrustedScopeFields(mapOf(key to value))
+        require(collection != "expenses") { "Use the verified Money edit path." }
         col(familyId, collection).document(id).update(key, value).await()
     }
 
     suspend fun delete(familyId: String, collection: String, id: String) {
+        require(collection != "expenses") { "Use the verified Money deletion path." }
         col(familyId, collection).document(id).delete().await()
     }
 
@@ -1422,3 +1547,4 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
         familyRef(familyId).update(mapOf("monthlyBudget" to monthly, "yearlyBudget" to monthly * 12)).await()
     }
 }
+

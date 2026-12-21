@@ -2132,6 +2132,18 @@ test("atomic moves preserve source identity and stable destination IDs in both d
   assert.equal(h.deletes[0].join("/"), "users/alice/expenses/two");
 });
 
+test("legacy Web cannot move a protected Money transaction or ignore a changed scope revision", async () => {
+  const h = appHarness();
+  await h.state.authCallback(user("alice"));
+  h.run('S.familyId = "family-a"');
+  for (const fromPrivate of [true, false]) {
+    expenseReads(h, path => path === (fromPrivate ? "users/alice/expenses/one" : "families/family-a/expenses/one") ? { scopeSchema: 1, scopeRevision: 2 } : null);
+    await assert.rejects(h.run(`moveTx({id:"one", _private:${fromPrivate}}, ${!fromPrivate})`), /protected Money scope/);
+  }
+  assert.equal(h.writes.length + h.deletes.length + h.updates.length, 0);
+  assert.throws(() => h.run('assertUnchangedRecord("document", {type:"document", scopeSchema:1, scopeRevision:1}, {type:"document", scopeSchema:1, scopeRevision:2})'), /changed on another device/);
+});
+
 test("missing source, concurrent bank allocation and destination collision abort before either write", async () => {
   const h = appHarness();
   await h.state.authCallback(user("alice"));
