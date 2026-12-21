@@ -263,3 +263,106 @@ test('project ratio controls use the same validated project state and frame fit 
  control.value='source';control.change();assert.equal(p.aspect,undefined);assert.equal(committed,2);
  runInNewContext(content,{...ctx,$:()=>null}); // older cached markup
 });
+
+test('recorder accepts verified advancing frames and rejects incomplete or interrupted output without exposing partial bytes',async()=>{
+ const {runInNewContext}=await import('node:vm');
+ const m=await import('../../web/video-editor-core.mjs'),script=file('video-studio.mjs');
+ const code=script.slice(script.indexOf('const RECORD_END_EPSILON='),script.indexOf('function showResult('));
+ const source={id:'src',width:320,height:180,duration:4};
+ const plan={clip:{source,start:1,end:3,volume:1},width:320,height:180,duration:2};
+ async function simulate(mode){
+   const events=[],progress=[],urls=[],controller=new AbortController();
+   class Video extends EventTarget{
+     constructor(){super();this.currentTime=0;this.duration=4;this.videoWidth=320;this.videoHeight=180;this.readyState=4;this.paused=true;this.ended=false;this.seeking=false;}
+     pause(){this.paused=true;}
+     async play(){this.paused=false;}
+   }
+   const input=new Video(),probe=new Video();let videoCount=0,draws=0,frames=0,recorder;
+   const track=kind=>({kind,readyState:'live',stop(){this.readyState='ended';events.push('stop:'+kind);}});
+   const vt=track('video'),at=track('audio'),all=[vt];
+   const stream={getVideoTracks:()=>[vt],getTracks:()=>all,addTrack(t){all.push(t);}};
+   const dest={stream:{getAudioTracks:()=>[at],getTracks:()=>[at]}};
+   const node=()=>({connect(){},disconnect(){events.push('disconnect');}});
+   class Audio{
+     constructor(){this.state='suspended';}
+     async resume(){this.state='running';}
+     async close(){this.state='closed';events.push('audio closed');}
+     createMediaElementSource(){return node();}
+     createGain(){return {...node(),gain:{value:1}};}
+     createMediaStreamDestination(){return dest;}
+   }
+   let audio;
+   class Recorder{
+     constructor(){recorder=this;this.state='inactive';this.mimeType='video/mp4';}
+     start(){this.state='recording';events.push('started');}
+     stop(){
+       if(this.state==='inactive')return;
+       this.state='inactive';events.push('recorder stopped');
+       queueMicrotask(()=>{this.ondataavailable?.({data:mode==='oversize'?{size:m.LIMITS.recordingBytes+1}:new Blob(['video'],{type:this.mimeType})});this.onstop?.();});
+     }
+   }
+   const ctx={
+     document:{createElement(tag){if(tag==='video')return videoCount++?probe:input;return {captureStream:()=>stream};}},
+     window:{AudioContext:class extends Audio{constructor(){super();audio=this;}}},
+     MediaRecorder:Recorder,sources:new Map([['src',{url:'input'}]]),Blob,
+     LIMITS:m.LIMITS,advanceRecordingBytes:m.advanceRecordingBytes,
+     URL:{createObjectURL(){urls.push('blob:probe');return 'blob:probe';},revokeObjectURL(url){events.push('revoked:'+url);}},
+     async loadVideo(v){
+       if(v===input){if(mode==='short metadata')v.duration=2.8;if(mode==='dimensions')v.videoWidth=180;}
+       else{v.duration=mode==='bad output duration'?1:2;}
+     },
+     async seekVideo(v,time){
+       v.currentTime=mode==='wrong seek'&&v===input?time+.04:time;
+       if(mode==='preflight missing data'&&v===input)v.readyState=2;
+       if(mode==='undecoded output'&&v===probe)v.readyState=1;
+     },
+     async waitFor(v){if(mode==='preflight missing data')throw new Error('Video did not become ready.');v.readyState=4;},
+     drawFrame(){draws++;return !(mode==='no initial draw'&&draws===1)&&!(mode==='no later draw'&&draws===3);},
+     unload(v){events.push(v===input?'unload input':'unload probe');v.pause();},
+     signalCheck(s){if(s.aborted)throw new Error('cancelled');},aborted:()=>new Error('cancelled'),
+     setTimeout,clearTimeout,cancelAnimationFrame:clearImmediate,
+     requestAnimationFrame(fn){return setImmediate(()=>{
+       frames++;
+       input.currentTime=Math.min(3,1+frames*.1);
+       if(frames===4){
+         if(mode==='early end'){input.ended=true;input.dispatchEvent(new Event('ended'));}
+         if(mode==='gap')input.currentTime+=.4;
+         if(mode==='backwards')input.currentTime=1.1;
+         if(mode==='waiting')input.dispatchEvent(new Event('waiting'));
+         if(mode==='not decoded')input.readyState=1;
+         if(mode==='seek during playback')input.seeking=true;
+         if(mode==='audio suspended')audio.state='suspended';
+         if(mode==='track ended')vt.readyState='ended';
+         if(mode==='early recorder stop')recorder.stop();
+         if(mode==='cancel')controller.abort();
+       }
+       if(frames===20){
+         if(mode==='near-end')input.currentTime=2.997;
+         if(mode==='near-end'||mode==='ended event'){input.ended=true;input.paused=true;input.dispatchEvent(new Event('ended'));}
+       }
+       fn();
+     });}
+   };
+   runInNewContext(code,ctx);
+   let result,error;try{result=await ctx.recordClip(plan,'video/mp4',controller.signal,p=>progress.push(p));}catch(e){error=e;}
+   assert.ok(events.includes('audio closed'),mode+' closes audio');
+   assert.ok(events.includes('unload input'),mode+' unloads video');
+   if(events.includes('started'))assert.equal(vt.readyState,'ended',mode+' stops track');
+   if(urls.length)assert.ok(events.includes('revoked:blob:probe'),mode+' revokes temporary URL');
+   return {result,error,events,progress};
+ }
+ for(const mode of ['valid','near-end','ended event']){
+   const {result,error,progress}=await simulate(mode);assert.ifError(error);assert.equal(result.blob.size,5);assert.equal(progress.at(-1),1);
+ }
+ for(const [mode,expected] of [
+   ['short metadata',/metadata changed/],['dimensions',/metadata changed/],['wrong seek',/first trimmed frame/],
+   ['preflight missing data',/did not become ready/],['no initial draw',/first trimmed frame/],
+   ['no later draw',/could not be rendered/],['early end',/ended before/],['gap',/time jumped/],
+   ['backwards',/time jumped/],['waiting',/interrupted/],['not decoded',/interrupted/],
+   ['seek during playback',/time jumped/],['audio suspended',/recording was interrupted/],
+   ['track ended',/recording was interrupted/],['early recorder stop',/interrupted|stopped before/],['cancel',/cancelled/],
+   ['oversize',/temporary recording buffer/],['bad output duration',/duration or dimensions/],['undecoded output',/could not be decoded/]
+ ]){
+   const {result,error}=await simulate(mode);assert.equal(result,undefined,mode);assert.match(String(error?.message),expected,mode);
+ }
+});

@@ -72,7 +72,7 @@ function toneSupported(){
 }
 const canTone=toneSupported();
 function drawFrame(video,dest,clip) {
-  if(video.readyState<2)return;
+  if(video.readyState<2||video.seeking)return false;
   const ctx=dest===canvas?dest.getContext('2d',{willReadFrequently:true}):dest.getContext('2d'); if(!ctx)throw new Error('Canvas rendering unavailable.');
   ctx.save();
   try{
@@ -97,6 +97,7 @@ function drawFrame(video,dest,clip) {
       ctx.fillStyle='#fff';lines.forEach((s,i)=>ctx.fillText(s,dest.width/2,y+i*px*1.25,dest.width*.86));
     }
   }finally{ctx.restore();}
+  return true;
 }
 function discardResult(){
   if(resultUrl)URL.revokeObjectURL(resultUrl);resultUrl=null;resultFile=null;
@@ -357,6 +358,30 @@ $('clear').onclick=()=>{if(!sources.size||confirm('Discard the temporary project
 window.addEventListener('pagehide',clear);
 document.addEventListener('visibilitychange',()=>{if(document.hidden){previewStop();exportAbort?.abort();}});
 
+// Real-time recording is not an offline renderer: fail closed on material
+// gaps or decoder interruptions instead of exporting a stretched/frozen frame.
+const RECORD_END_EPSILON=.005, RECORD_MAX_FRAME_GAP=.25;
+function verifyRecordingStart(video,plan){
+  const c=plan.clip,source=c.source;
+  if(!Number.isFinite(video.duration)||video.duration+RECORD_END_EPSILON<c.end||
+     video.videoWidth!==source.width||video.videoHeight!==source.height)
+    throw new Error('Source metadata changed or the trim is unavailable. No file was saved.');
+  if(!Number.isFinite(video.currentTime)||Math.abs(video.currentTime-c.start)>RECORD_END_EPSILON||
+     video.ended||video.seeking||video.readyState<3)
+    throw new Error('The first trimmed frame could not be decoded. No file was saved.');
+}
+function recordingPosition(video,plan,lastTime){
+  const time=video.currentTime,end=plan.clip.end;
+  if(!Number.isFinite(time)||video.seeking||time<lastTime-RECORD_END_EPSILON||
+     time<plan.clip.start-RECORD_END_EPSILON||time-lastTime>RECORD_MAX_FRAME_GAP)
+    throw new Error('Playback time jumped during export. No file was saved.');
+  if(video.ended&&time<end-RECORD_END_EPSILON)
+    throw new Error('Source ended before the selected trim. No file was saved.');
+  const complete=time>=end||(video.ended&&time>=end-RECORD_END_EPSILON);
+  if(!complete&&(video.paused||video.readyState<2))
+    throw new Error('Decoded playback was interrupted. No file was saved.');
+  return {time,complete};
+}
 async function recordClip(plan,mime,signal,onProgress){
   const video=document.createElement('video');video.playsInline=true;video.preload='auto';
   const out=document.createElement('canvas');out.width=plan.width;out.height=plan.height;
@@ -368,11 +393,15 @@ async function recordClip(plan,mime,signal,onProgress){
     if(audio.state!=='running')throw new Error('Audio processing is unavailable.');
     const src=sources.get(plan.clip.source.id);if(!src)throw new Error('Source missing.');
     await loadVideo(video,src.url,signal);await seekVideo(video,plan.clip.start,signal);
-    drawFrame(video,out,plan.clip);
+    if(video.readyState<3)await waitFor(video,'canplay',signal);
+    signalCheck(signal);verifyRecordingStart(video,plan);
+    if(!drawFrame(video,out,plan.clip))throw new Error('The first trimmed frame could not be rendered. No file was saved.');
     stream=out.captureStream(30);mediaNode=audio.createMediaElementSource(video);gain=audio.createGain();gain.gain.value=plan.clip.volume;
     dest=audio.createMediaStreamDestination();mediaNode.connect(gain);gain.connect(dest);
-    const audioTracks=dest.stream.getAudioTracks();if(!audioTracks.length||!stream.getVideoTracks().length)throw new Error('Audio/video recording unavailable.');
-    audioTracks.forEach(t=>stream.addTrack(t));
+    const audioTracks=dest.stream.getAudioTracks(),videoTracks=stream.getVideoTracks();
+    if(audioTracks.length!==1||videoTracks.length!==1||[...audioTracks,...videoTracks].some(t=>t.readyState!=='live'))
+      throw new Error('Audio/video recording unavailable.');
+    const tracks=[...audioTracks,...videoTracks];audioTracks.forEach(t=>stream.addTrack(t));
     recorder=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:8_000_000,audioBitsPerSecond:128_000});
     let recordedBytes=0;
     recorder.ondataavailable=e=>{
@@ -389,20 +418,36 @@ async function recordClip(plan,mime,signal,onProgress){
     });
     stopped.catch(()=>{});
     const ended=new Promise((resolve,reject)=>{
-      let done=false;
-      const finish=e=>{if(done)return;done=true;cancelAnimationFrame(animation);clearTimeout(timeout);signal.removeEventListener('abort',cancel);video.removeEventListener('error',fail);video.pause();e?reject(e):resolve();};
+      let done=false,lastTime=video.currentTime,progressFrame=false,playing=false;
+      const finish=e=>{
+        if(done)return;done=true;cancelAnimationFrame(animation);clearTimeout(timeout);
+        signal.removeEventListener('abort',cancel);video.removeEventListener('error',fail);
+        video.removeEventListener('waiting',interrupt);video.removeEventListener('ended',onEnded);
+        video.pause();e?reject(e):resolve();
+      };
       finishPlayback=finish;
       const cancel=()=>finish(aborted()),fail=()=>finish(new Error('Playback failed during export.'));
-      const draw=()=>{try{
-        signalCheck(signal);
-        if(recordingError)throw recordingError;
-        if(video.currentTime>=plan.clip.end||video.ended){finish();return;}
-        drawFrame(video,out,plan.clip);onProgress(Math.min(1,Math.max(0,(video.currentTime-plan.clip.start)/plan.duration)));
-        animation=requestAnimationFrame(draw);
-      }catch(e){finish(e);}};
+      const interrupt=()=>finish(new Error('Decoded playback was interrupted. No file was saved.'));
+      const sample=()=>{
+        signalCheck(signal);if(recordingError)throw recordingError;
+        if(recorder.state!=='recording'||audio.state!=='running'||tracks.some(t=>t.readyState!=='live'))
+          throw new Error('Audio/video recording was interrupted. No file was saved.');
+        const {time,complete}=recordingPosition(video,plan,lastTime);
+        if(complete){
+          if(!playing||!progressFrame)throw new Error('No advancing video frames were rendered. No file was saved.');
+          onProgress(1);finish();return;
+        }
+        if(!drawFrame(video,out,plan.clip))throw new Error('A video frame could not be rendered. No file was saved.');
+        if(time>plan.clip.start+RECORD_END_EPSILON)progressFrame=true;
+        lastTime=Math.max(lastTime,time);
+        onProgress(Math.min(1,Math.max(0,(time-plan.clip.start)/plan.duration)));
+      };
+      const draw=()=>{if(done)return;try{sample();if(!done)animation=requestAnimationFrame(draw);}catch(e){finish(e);}};
+      const onEnded=()=>{if(done)return;try{sample();if(!done)interrupt();}catch(e){finish(e);}};
       signal.addEventListener('abort',cancel,{once:true});video.addEventListener('error',fail,{once:true});
+      video.addEventListener('waiting',interrupt,{once:true});video.addEventListener('ended',onEnded,{once:true});
       timeout=setTimeout(()=>finish(new Error('Export timed out; no file was saved.')),Math.ceil((plan.duration+15)*1000));
-      try{signalCheck(signal);recorder.start(250);video.play().then(()=>{if(!done)animation=requestAnimationFrame(draw);},finish);}
+      try{signalCheck(signal);recorder.start(250);video.play().then(()=>{if(!done){playing=true;animation=requestAnimationFrame(draw);}},finish);}
       catch(e){finish(e);}
     });
     await Promise.race([ended,stopped.then(()=>{throw new Error('Recorder stopped before the clip ended.');})]);
@@ -418,6 +463,8 @@ async function recordClip(plan,mime,signal,onProgress){
       if(probe.videoWidth!==plan.width||probe.videoHeight!==plan.height||Math.abs(probe.duration-plan.duration)>Math.min(.35,Math.max(.10,plan.duration*.10)))
         throw new Error('Export duration or dimensions could not be verified. No file was saved.');
       await seekVideo(probe,0,signal);
+      if(probe.readyState<2||probe.seeking||probe.ended||!Number.isFinite(probe.currentTime)||Math.abs(probe.currentTime)>RECORD_END_EPSILON)
+        throw new Error('The recorded video could not be decoded. No file was saved.');
       return {blob,ext:type.startsWith('video/mp4')?'mp4':'webm',duration:probe.duration};
     }finally{unload(probe);URL.revokeObjectURL(url);}
   }finally{
