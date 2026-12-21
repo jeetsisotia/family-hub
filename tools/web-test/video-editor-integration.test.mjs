@@ -40,3 +40,42 @@ test('manual grade controls have unique labels and use one renderer for preview/
  assert.match(script,/TONE_KEYS.some\(k=>c.grade\[k\]\)\?480:960/);
  assert.match(html,/Export with these adjustments is not yet available/);
 });
+
+test('inspector options control exactly one existing fieldset, preserve disabled states and handle stale HTML', async()=>{
+ const html=file('video-studio.html'),script=file('video-studio.mjs');
+ const keys=['editor','grades','tone'];
+ for(const key of keys)assert.match(html,new RegExp('data-panel="'+key+'" aria-controls="'+key+'"'));
+ assert.match(html,/id="quick-panels"[^>]*hidden/);
+ const init=script.slice(script.indexOf('function initInspector(){'),script.indexOf('\ninitInspector();'));
+ assert.ok(init.startsWith('function initInspector(){'));
+ const {runInNewContext}=await import('node:vm');
+ const panels=keys.map((id,i)=>({id,hidden:false,disabled:i!==1}));
+ const buttons=keys.map(panel=>({
+   dataset:{panel},pressed:null,click:null,
+   setAttribute(name,value){assert.equal(name,'aria-pressed');this.pressed=value;},
+   addEventListener(name,fn){assert.equal(name,'click');this.click=fn;}
+ }));
+ const picker={hidden:true,querySelectorAll(){return buttons;}};
+ const map=new Map([['quick-panels',picker],...panels.map(p=>[p.id,p])]);
+ runInNewContext(init+'\ninitInspector();',{$:id=>map.get(id)});
+ assert.equal(picker.hidden,false);
+ assert.deepEqual(panels.map(p=>p.hidden),[false,true,true]);
+ assert.deepEqual(buttons.map(b=>b.pressed),['true','false','false']);
+ for(let i=1;i<3;i++){
+   buttons[i].click();
+   assert.deepEqual(panels.map(p=>p.hidden),keys.map((_,j)=>i!==j));
+   assert.deepEqual(buttons.map(b=>b.pressed),keys.map((_,j)=>String(i===j)));
+ }
+ assert.deepEqual(panels.map(p=>p.disabled),[true,false,true]);
+ assert.doesNotThrow(()=>runInNewContext(init+'\ninitInspector();',{$:()=>null}));
+});
+test('responsive source preserves safe areas, touch targets, landscape layout and explicit hidden state',()=>{
+ const css=file('video-studio.css');
+ assert.match(css,/safe-area-inset-top/);
+ assert.match(css,/min-height:44px/);
+ assert.match(css,/@media\(max-width:820px\)/);
+ assert.match(css,/@media\(orientation:landscape\)/);
+ assert.match(css,/\[hidden\]\s*\{\s*display:none!important/);
+ assert.match(css,/#clips\s*\{[^}]*overflow-x:auto/);
+ assert.match(css,/prefers-reduced-motion/);
+});

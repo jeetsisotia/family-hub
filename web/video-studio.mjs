@@ -321,4 +321,18 @@ $('export').onclick=async()=>{
 };
 $('cancel').onclick=()=>exportAbort?.abort();
 $('share').onclick=async()=>{if(!resultFile)return;try{await navigator.share({files:[resultFile],title:'SARAH AI video'});}catch(e){if(e.name!=='AbortError')status('Sharing unavailable. Use Save video.');}};
+function initInspector(){
+  const picker=$('quick-panels');
+  if(!picker)return; // Older cached HTML still exposes all fieldsets.
+  const buttons=[...picker.querySelectorAll('button[data-panel]')];
+  const panels=buttons.map(button=>$(button.dataset.panel));
+  if(buttons.length!==3||panels.some(panel=>!panel))return;
+  const select=index=>{
+    buttons.forEach((button,i)=>button.setAttribute('aria-pressed',String(i===index)));
+    panels.forEach((panel,i)=>{panel.hidden=i!==index;});
+  };
+  buttons.forEach((button,i)=>button.addEventListener('click',()=>select(i)));
+  select(0);picker.hidden=false;
+}
+initInspector();
 sync();

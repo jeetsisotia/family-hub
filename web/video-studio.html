@@ -2,13 +2,18 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#121722"><title>Video Studio · SARAH AI</title>
+<meta name="theme-color" content="#14131c"><title>Video Studio · SARAH AI</title>
 <link rel="stylesheet" href="./video-studio.css">
 </head>
 <body>
-<header class="top"><a href="./#studio" class="back" aria-label="Return to SARAH AI Studio">‹ SARAH AI</a><h1>Video Studio</h1><button id="export" class="primary" disabled>Export clip</button></header>
+<header class="top">
+  <a href="./#studio" class="back" aria-label="Return to SARAH AI Studio"><span aria-hidden="true">‹</span> SARAH AI</a>
+  <h1>Video Studio</h1>
+  <button id="export" class="primary" disabled>Export clip</button>
+</header>
 <main class="workspace">
 <section class="viewer" aria-label="Clip preview">
+  <div class="panel-heading"><h2>Preview</h2><span class="local-indicator">Local media</span></div>
   <div class="screen"><canvas id="preview" width="640" height="360" aria-label="Selected video frame"></canvas><div id="empty" class="empty">Select a local video to start.</div></div>
   <video id="player" playsinline preload="metadata" aria-hidden="true"></video>
   <div class="transport"><button id="play" disabled>Play</button><input id="seek" aria-label="Seek within selected clip" type="range" min="0" max="1" step=".01" value="0" disabled><output id="time">0:00 / 0:00</output></div>
@@ -17,12 +22,21 @@
   <div id="result" hidden><p id="result-details"></p><a id="download" class="primary" download>Save video</a><button id="share" hidden>Share</button></div>
 </section>
 <section class="timeline" aria-label="Edit timeline">
-  <div class="bar"><h2>Clips</h2><span id="duration">0:00 total</span><label class="add">＋ Add video<input id="files" type="file" accept="video/*,.mov,.mp4,.m4v,.webm" multiple></label></div>
+  <div class="bar"><div class="timeline-title"><h2>Timeline</h2><span id="duration">0:00 total</span></div><label class="add">＋ Add video<input id="files" type="file" accept="video/*,.mov,.mp4,.m4v,.webm" multiple></label></div>
   <ol id="clips" aria-label="Ordered clips"></ol>
-  <div class="actions"><button id="undo" disabled>Undo</button><button id="redo" disabled>Redo</button><button id="earlier" disabled>← Move</button><button id="later" disabled>Move →</button><button id="split" disabled>Split at playhead</button><button id="remove" disabled>Remove clip</button></div>
+  <div class="actions" aria-label="Timeline tools">
+    <div class="tool-group" role="group" aria-label="History"><button id="undo" disabled>↶ Undo</button><button id="redo" disabled>↷ Redo</button></div>
+    <div class="tool-group" role="group" aria-label="Clip order"><button id="earlier" disabled>← Move</button><button id="later" disabled>Move →</button></div>
+    <div class="tool-group" role="group" aria-label="Clip editing"><button id="split" disabled>Split at playhead</button><button id="remove" class="danger" disabled>Remove clip</button></div>
+  </div>
 </section>
 <section class="controls" aria-label="Clip settings">
-  <h2>Selected clip</h2>
+  <div class="panel-heading"><h2>Clip inspector</h2></div>
+  <div id="quick-panels" class="panel-picker" role="group" aria-label="Inspector sections" hidden>
+    <button type="button" data-panel="editor" aria-controls="editor" aria-pressed="true">Edit</button>
+    <button type="button" data-panel="grades" aria-controls="grades" aria-pressed="false">Colour</button>
+    <button type="button" data-panel="tone" aria-controls="tone" aria-pressed="false">Tone</button>
+  </div>
   <fieldset id="editor" disabled>
     <legend>Trim &amp; audio</legend>
     <div class="pair"><label>Start (sec)<input id="start" type="number" inputmode="decimal" min="0" step=".01"></label><label>End (sec)<input id="end" type="number" inputmode="decimal" min="0" step=".01"></label></div>
@@ -39,7 +53,7 @@
   </fieldset>
   <fieldset id="tone" disabled>
     <legend>Manual tone · SDR preview</legend>
-    <p>Reduced-resolution preview only. Export with these adjustments is not yet available.</p>
+    <p class="notice">Reduced-resolution preview only. Export with these adjustments is not yet available.</p>
     <label>Exposure <output id="exposureValue">0</output><input id="exposure" type="range" min="-100" max="100" value="0"></label>
     <label>Highlights <output id="highlightsValue">0</output><input id="highlights" type="range" min="-100" max="100" value="0"></label>
     <label>Shadows <output id="shadowsValue">0</output><input id="shadows" type="range" min="-100" max="100" value="0"></label>
@@ -50,8 +64,8 @@
     <label>Vibrance <output id="vibranceValue">0</output><input id="vibrance" type="range" min="-100" max="100" value="0"></label>
     <button id="neutralTone">Reset manual tone</button>
   </fieldset>
-  <p id="limits">Drafts are temporary on this page. Export is limited to one clip from 1 to 60 seconds, at up to 1280 px on the longest side. Multi-clip export and advanced tools are not available yet.</p>
-  <button id="clear">Discard project</button>
+  <div class="project-footer"><p id="limits">Drafts are temporary on this page. Export is limited to one clip from 1 to 60 seconds, at up to 1280 px on the longest side. Multi-clip export and advanced tools are not available yet.</p>
+  <button id="clear" class="danger">Discard project</button></div>
 </section>
 </main>
 <script type="module" src="./video-studio.mjs"></script>
