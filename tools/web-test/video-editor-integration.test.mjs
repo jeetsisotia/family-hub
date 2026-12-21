@@ -99,3 +99,17 @@ test('unchanged copy chooses before encoder capability, edited export still gate
  assert.match(script,/discardResult\(\);status\(errorText\(e\)\)/);
  assert.match(script,/navigator\.canShare/);
 });
+
+test('source import uses File references, no byte quota or read-all, and recorder rejects oversized chunks including final chunk',()=>{
+ const html=file('video-studio.html'),script=file('video-studio.mjs');
+ assert.match(html,/No fixed import byte or duration quota/);
+ assert.match(html,/temporary 100 MiB recording buffer/);
+ assert.match(script,/validateFileSize\(file.size\)/);
+ assert.match(script,/URL.createObjectURL\(file\)/);
+ assert.doesNotMatch(script,/LIMITS\.(fileBytes|bytes)|file\.arrayBuffer\(/);
+ const recorder=script.slice(script.indexOf('recorder.ondataavailable='),script.indexOf("const stopped=new Promise"));
+ assert.ok(recorder.indexOf('advanceRecordingBytes')<recorder.indexOf('chunks.push'));
+ assert.match(recorder,/recordingError=e;chunks.length=0;finishPlayback/);
+ assert.match(script,/signalCheck\(signal\);if\(recordingError\)throw recordingError;\s*const type=recorder.mimeType/);
+ assert.match(script,/acceptingChunks=false;chunks.length=0/);
+});

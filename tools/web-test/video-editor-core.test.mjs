@@ -24,7 +24,7 @@ test('reorder/delete do not modify original or accept unknown/duplicate IDs', ()
  assert.throws(()=>m.addClip(p,src,'c1')); assert.throws(()=>m.removeClip(p,'unknown'));
 });
 test('unsupported media, malformed intervals and overlarge inputs are rejected', () => {
- for(const patch of [{duration:NaN},{duration:Infinity},{duration:0},{width:0},{size:0},{size:400*1024*1024},{type:'text/html'}]) assert.throws(()=>m.validateSource({...src,...patch}));
+ for(const patch of [{duration:NaN},{duration:Infinity},{duration:0},{width:0},{size:0},{size:NaN},{size:Infinity},{size:1.5},{size:Number.MAX_SAFE_INTEGER+1},{type:'text/html'}]) assert.throws(()=>m.validateSource({...src,...patch}));
  const p=m.addClip(m.newProject(),src,'c1');
  for(const patch of [{start:-1},{end:11},{start:7,end:7},{end:NaN},{grade:{brightness:Infinity}},{volume:-1},{title:'x'.repeat(121)}]) assert.throws(()=>m.editClip(p,'c1',patch));
 });
@@ -123,4 +123,24 @@ test('MIME fallback retains the correct MOV, WebM and M4V extensions',()=>{
   const result=m.originalCopyFile(p,file);
   assert.equal(result.name,'sarah-video-original.'+ext);assert.equal(result.type,type);
  }
+});
+
+test('large file and long source metadata have no artificial byte or ten-minute quota',()=>{
+ for(const size of [100*1024*1024+1,400*1024*1024,5*1024**3,100*1024**3]){
+   const source={...src,size,duration:2*3600,width:3840,height:2160};
+   assert.equal(m.validateSource(source).size,size);
+   const p=m.addClip(m.newProject(),source,'c1');assert.equal(m.originalCopyPlan(p).source.size,size);
+   assert.equal(m.originalCopyPlan(p).source.duration,7200);
+   assert.throws(()=>m.exportPlan(p),/export duration/);
+   assert.equal(m.exportPlan(m.editClip(p,'c1',{start:4000,end:4050})).duration,50);
+ }
+ for(const bad of [0,-1,NaN,Infinity,1.5,Number.MAX_SAFE_INTEGER+1,'1024'])assert.throws(()=>m.validateFileSize(bad));
+ assert.equal(m.validateFileSize(Number.MAX_SAFE_INTEGER),Number.MAX_SAFE_INTEGER);
+ assert.equal(m.LIMITS.fileBytes,undefined);assert.equal(m.LIMITS.bytes,undefined);
+});
+test('encoded recording guard remains separate and rejects oversized chunks before accumulation',()=>{
+ const cap=m.LIMITS.recordingBytes;
+ assert.equal(m.advanceRecordingBytes(0,cap),cap);
+ assert.equal(m.advanceRecordingBytes(cap,0),cap);
+ for(const [current,chunk] of [[cap,1],[0,cap+1],[cap+1,0],[-1,1],[0,-1],[NaN,1],[1,Infinity],[1,1.5]])assert.throws(()=>m.advanceRecordingBytes(current,chunk),/recording buffer/);
 });

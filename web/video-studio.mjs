@@ -1,4 +1,4 @@
-import { LIMITS, newProject, validateSource, addClip, editClip, splitClip, moveClip, removeClip,
+import { LIMITS, newProject, validateSource, validateFileSize, advanceRecordingBytes, addClip, editClip, splitClip, moveClip, removeClip,
   totalDuration, gradeFilter, renderSize, exportPlan, originalCopyPlan, originalCopyFile, mediaFileType, pickMime, BASIC_KEYS, TONE_KEYS, NEUTRAL, applyTone } from './video-editor-core.mjs';
 
 const $ = id => document.getElementById(id), player=$('player'), canvas=$('preview');
@@ -149,7 +149,7 @@ function sync(){
     for(const key of [...BASIC_KEYS,...TONE_KEYS]){$(key).value=String(c.grade[key]);$(key+'Value').textContent=String(c.grade[key]);}
   }
   $('limits').textContent='Temporary draft; clear or leave this page to remove local media. '+(!canColour?'Basic colour rendering is unsupported here. ':'')+(!canTone?'Manual tone rendering is unsupported here. ':'')+
-    'An unchanged single clip can be saved without re-encoding; original metadata is retained. '+(!exportSupport()?'This browser cannot record the edited canvas with audio. ': 'Single-clip export: 1–60 sec, up to 1280 px, 30 fps target; real-time re-encoding. Preview volume control may vary by browser. ')+
+    'No fixed import file-size or duration quota; device decoding and storage still apply (up to six files, 4096 px source edge). An unchanged single clip can be saved without re-encoding or a fixed byte quota; original metadata is retained. '+(!exportSupport()?'This browser cannot record the edited canvas with audio. ': 'Edited single-clip export: 1–60 sec, up to 1280 px, 30 fps target; temporary 100 MiB recording buffer for memory safety. Preview volume control may vary by browser. ')+
     'Manual tone uses a reduced-resolution preview; export with manual tone is disabled pending frame-rate and colour-quality verification. Multi-clip export is not available yet.';
 }
 async function choose(id){
@@ -189,9 +189,8 @@ $('files').onchange=async()=>{
     const id=uuid(),clipId=uuid(),probe=document.createElement('video');probe.playsInline=true;probe.preload='metadata';
     let url=null;
     try{
-      if(sources.size>=LIMITS.files||file.size<1||file.size>LIMITS.fileBytes||
-        [...sources.values()].reduce((n,s)=>n+s.file.size,0)+file.size>LIMITS.bytes)
-        throw new Error('Local limit: six files, 100 MB each, 200 MB total.');
+      if(sources.size>=LIMITS.files)throw new Error('Local limit: six source files.');
+      validateFileSize(file.size);
       const type=mediaFileType(file);if(!['video/mp4','video/quicktime','video/webm','video/x-m4v','video/m4v'].includes(type))throw new Error('Unsupported video type.');
       url=URL.createObjectURL(file);await loadVideo(probe,url,controller.signal);
       const meta=validateSource({id,name:file.name,type,size:file.size,duration:probe.duration,width:probe.videoWidth,height:probe.videoHeight});
@@ -248,7 +247,7 @@ async function recordClip(plan,mime,signal,onProgress){
   const out=document.createElement('canvas');out.width=plan.width;out.height=plan.height;
   const Audio=window.AudioContext||window.webkitAudioContext;const audio=new Audio();
   let stream=null,recorder=null,mediaNode=null,gain=null,dest=null,animation=0;
-  const chunks=[];let timeout,finishPlayback=null;
+  const chunks=[];let timeout,finishPlayback=null,recordingError=null,acceptingChunks=true;
   try{
     await Promise.race([audio.resume(),new Promise((_,reject)=>{timeout=setTimeout(()=>reject(new Error('Audio processing did not start.')),5000);})]);clearTimeout(timeout);signalCheck(signal);
     if(audio.state!=='running')throw new Error('Audio processing is unavailable.');
@@ -261,7 +260,15 @@ async function recordClip(plan,mime,signal,onProgress){
     audioTracks.forEach(t=>stream.addTrack(t));
     recorder=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:8_000_000,audioBitsPerSecond:128_000});
     let recordedBytes=0;
-    recorder.ondataavailable=e=>{if(e.data.size){recordedBytes+=e.data.size;chunks.push(e.data);}};
+    recorder.ondataavailable=e=>{
+      if(!acceptingChunks||recordingError||!e.data.size)return;
+      try{
+        recordedBytes=advanceRecordingBytes(recordedBytes,e.data.size);
+        chunks.push(e.data);
+      }catch(e){
+        recordingError=e;chunks.length=0;finishPlayback?.(e);
+      }
+    };
     const stopped=new Promise((resolve,reject)=>{
       recorder.onstop=resolve;recorder.onerror=()=>reject(new Error('Encoding failed.'));
     });
@@ -273,7 +280,7 @@ async function recordClip(plan,mime,signal,onProgress){
       const cancel=()=>finish(aborted()),fail=()=>finish(new Error('Playback failed during export.'));
       const draw=()=>{try{
         signalCheck(signal);
-        if(recordedBytes>LIMITS.fileBytes)throw new Error('Export exceeded the local memory limit.');
+        if(recordingError)throw recordingError;
         if(video.currentTime>=plan.clip.end||video.ended){finish();return;}
         drawFrame(video,out,plan.clip);onProgress(Math.min(1,Math.max(0,(video.currentTime-plan.clip.start)/plan.duration)));
         animation=requestAnimationFrame(draw);
@@ -286,10 +293,10 @@ async function recordClip(plan,mime,signal,onProgress){
     await Promise.race([ended,stopped.then(()=>{throw new Error('Recorder stopped before the clip ended.');})]);
     signalCheck(signal);if(recorder.state!=='inactive')recorder.stop();
     await Promise.race([stopped,new Promise((_,reject)=>{timeout=setTimeout(()=>reject(new Error('Encoder did not finish.')),10000);})]);
-    signalCheck(signal);
+    signalCheck(signal);if(recordingError)throw recordingError;
     const type=recorder.mimeType||chunks[0]?.type||'';
     if(!/^video\/(mp4|webm)(;|$)/i.test(type))throw new Error('Unexpected recording format.');
-    const blob=new Blob(chunks,{type});if(!blob.size||blob.size>LIMITS.fileBytes)throw new Error('Empty or oversized recording.');
+    const blob=new Blob(chunks,{type});if(!blob.size||blob.size>LIMITS.recordingBytes)throw new Error('Empty or oversized recording.');
     const url=URL.createObjectURL(blob);const probe=document.createElement('video');probe.preload='metadata';probe.playsInline=true;
     try{
       await loadVideo(probe,url,signal);
@@ -299,7 +306,7 @@ async function recordClip(plan,mime,signal,onProgress){
       return {blob,ext:type.startsWith('video/mp4')?'mp4':'webm',duration:probe.duration};
     }finally{unload(probe);URL.revokeObjectURL(url);}
   }finally{
-    finishPlayback?.(aborted());cancelAnimationFrame(animation);clearTimeout(timeout);video.pause();
+    acceptingChunks=false;chunks.length=0;finishPlayback?.(aborted());cancelAnimationFrame(animation);clearTimeout(timeout);video.pause();
     if(recorder&&recorder.state!=='inactive')try{recorder.stop();}catch{}
     stream?.getTracks().forEach(t=>t.stop());dest?.stream.getTracks().forEach(t=>t.stop());
     mediaNode?.disconnect();gain?.disconnect();unload(video);out.width=out.height=1;

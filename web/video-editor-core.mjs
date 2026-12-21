@@ -1,6 +1,9 @@
 // Local, non-destructive Video Studio project model. No account or network access.
-export const LIMITS = Object.freeze({files:6, clips:20, bytes:200*1024*1024, fileBytes:100*1024*1024,
-  seconds:600, exportSeconds:60, maxEdge:4096, minClip:0.1});
+// Source files remain local File references: there is no application byte or
+// ten-minute duration quota. The recorder still buffers encoded chunks until
+// a device-safe streaming export is implemented and verified.
+export const LIMITS = Object.freeze({files:6, clips:20, recordingBytes:100*1024*1024,
+  exportSeconds:60, maxEdge:4096, minClip:0.1});
 const EXTENSIONS = Object.freeze({'video/mp4':'mp4','video/quicktime':'mov','video/webm':'webm','video/x-m4v':'m4v','video/m4v':'m4v'});
 const ALLOWED = new Set(Object.keys(EXTENSIONS));
 export function mediaFileType(file){
@@ -19,10 +22,20 @@ function identifier(v) {
   if (typeof v !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(v)) throw new Error('Invalid project ID.');
   return v;
 }
+export function validateFileSize(size){
+  if(!Number.isSafeInteger(size)||size<1)throw new Error('Invalid file size.');
+  return size;
+}
+export function advanceRecordingBytes(current,chunk){
+  if(!Number.isSafeInteger(current)||current<0||!Number.isSafeInteger(chunk)||chunk<0||
+     current>LIMITS.recordingBytes||chunk>LIMITS.recordingBytes-current)
+    throw new Error('Edited export exceeded the temporary recording buffer. No file was saved.');
+  return current+chunk;
+}
 export function validateSource(s) {
   if (!s || !ALLOWED.has(s.type)) throw new Error('Choose a supported MP4, MOV or WebM video.');
-  identifier(s.id); finite(s.size,1,LIMITS.fileBytes,'file size');
-  finite(s.duration,LIMITS.minClip,LIMITS.seconds,'duration');
+  identifier(s.id); validateFileSize(s.size);
+  finite(s.duration,LIMITS.minClip,Number.MAX_SAFE_INTEGER,'duration');
   for (const k of ['width','height']) {
     finite(s[k],2,LIMITS.maxEdge,k); if (!Number.isInteger(s[k])) throw new Error('Invalid dimensions.');
   }
