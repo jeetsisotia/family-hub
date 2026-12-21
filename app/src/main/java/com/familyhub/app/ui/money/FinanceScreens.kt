@@ -1052,9 +1052,7 @@ fun LoanDetailScreen(env: AppEnv, loanId: String) {
                 }
             }
             // Prepayments and a closing payment are shown on their own, never as a scheduled EMI row.
-            val extraPayments = env.data["expenses"].orEmpty().filter {
-                Ledger.isPosted(it) && LoanPayments.isEvent(it) && it.str("mergedInto").isBlank() && Ledger.isPersonal(it) == Ledger.isPersonal(loan) && it.str("loanId") == recordId
-            }.sortedByDescending { (it["dateMillis"] as? Number)?.toLong() ?: 0L }
+            val extraPayments = LoanPayments.history(recordId, env.data["expenses"].orEmpty(), Ledger.isPersonal(loan))
             if (extraPayments.isNotEmpty()) item {
                 val sum = LoanPayments.summary(recordId, extraPayments, Ledger.isPersonal(loan))
                 GlassCard(Modifier.fillMaxWidth()) {
@@ -1062,6 +1060,7 @@ fun LoanDetailScreen(env: AppEnv, loanId: String) {
                         Text("PREPAYMENTS AND CLOSING PAYMENT", style = MaterialTheme.typography.labelMedium)
                         extraPayments.forEach { r ->
                             val split = LoanPayments.splitOf(r)
+                            val reversed = r["reversed"] == true
                             Text("${formatDate((r["dateMillis"] as? Number)?.toLong())} • ${if (r.str("loanEvent") == "FORECLOSE") "Closing payment" else "Prepayment"} • ${inr(Ledger.amount(r))}" +
                                 (r.str("account").takeIf { it.isNotBlank() && it != "None" }?.let { " from $it" } ?: ""), style = MaterialTheme.typography.bodyMedium)
                             if (split != null) Text(buildString {
@@ -1070,11 +1069,14 @@ fun LoanDetailScreen(env: AppEnv, loanId: String) {
                                 if (split.fee > 0) append(" • fee ${inr(Ledger.rupees(split.fee))}")
                                 if (split.penalty > 0) append(" • penalty ${inr(Ledger.rupees(split.penalty))}")
                                 if (split.foreclosureCharge > 0) append(" • foreclosure charge ${inr(Ledger.rupees(split.foreclosureCharge))}")
-                                if (split.excess > 0) append(" • refundable excess ${inr(Ledger.rupees(split.excess))}")
-                                if (split.unallocated > 0) append(" • not classified yet ${inr(Ledger.rupees(split.unallocated))} (counts as spending until you say what it is)")
+                                if (split.excess > 0) append(" • original refundable excess ${inr(Ledger.rupees(split.excess))}")
+                                if (split.unallocated > 0) append(" • not classified yet ${inr(Ledger.rupees(split.unallocated))}")
                             }, style = MaterialTheme.typography.labelSmall)
                             else Text("Saved before the split was recorded: shown as the full amount.", style = MaterialTheme.typography.labelSmall)
-                            val reversed = r["reversed"] == true
+                            if (!reversed && split != null && split.excess > 0L) {
+                                val due = LoanPayments.excessDue(listOf(r))
+                                Text(if (due == 0L) "No refundable excess remaining" else "Refundable excess still due: ${inr(Ledger.rupees(due))}", style = MaterialTheme.typography.labelSmall)
+                            }
                             if (reversed) Text("Reversed: not counted anywhere (balance, loan, spending).", style = MaterialTheme.typography.labelSmall, color = Amber)
                             TextButton(onClick = {
                                 scope.launch {
@@ -1082,13 +1084,13 @@ fun LoanDetailScreen(env: AppEnv, loanId: String) {
                                     catch (e: Exception) { android.widget.Toast.makeText(context, "Not saved: " + (e.message ?: "try again"), android.widget.Toast.LENGTH_LONG).show() }
                                 }
                             }) { Text(if (reversed) "Restore this payment" else "Reverse this payment") }
-                            if (LoanPayments.isLinkedDebit(r)) TextButton(onClick = {
+                            if (!reversed && LoanPayments.isLinkedDebit(r)) TextButton(onClick = {
                                 val plan = LoanPayments.unlinkBankDebit(r, env.data["expenses"].orEmpty(), System.currentTimeMillis())
                                 if (plan.ok) scope.launch { try { env.repo.setFieldsMany(env.familyId, env.uid, "expenses", plan.changes.map { it.rec to it.fields }) } catch (e: Exception) { android.widget.Toast.makeText(context, "Not saved: " + (e.message ?: "try again"), android.widget.Toast.LENGTH_LONG).show() } }
                             }) { Text("Unlink bank debit") }
-                            else TextButton(onClick = { matching = r }) { Text("Match to a bank debit") }
+                            else if (!reversed) TextButton(onClick = { matching = r }) { Text("Match to a bank debit") }
                         }
-                        if (sum.principal > 0L) Text("Together: ${inr(Ledger.rupees(sum.cashOut))} left your accounts, ${inr(Ledger.rupees(sum.principal))} lowered what you owe, ${inr(Ledger.rupees(sum.expense))} counted as spending" + (if (sum.excess > 0L) ", ${inr(Ledger.rupees(sum.excess))} is a refundable excess due back to you." else "."), style = MaterialTheme.typography.labelSmall)
+                        if (sum.cashOut > 0L) Text("Posted payments: ${inr(Ledger.rupees(sum.cashOut))} originally paid, ${inr(Ledger.rupees(sum.principal))} recorded as principal, ${inr(Ledger.rupees(sum.netSpend))} counts as spending after linked refunds. Refundable excess still due: ${inr(Ledger.rupees(sum.excess))}.", style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }

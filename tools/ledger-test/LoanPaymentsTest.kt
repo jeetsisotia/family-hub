@@ -171,6 +171,43 @@ fun main() {
     check("REV-1: a reversed loan payment is not posted and not spending", !Ledger.isPosted(xi + ("reversed" to true)) && !Ledger.isSpend(xi + ("reversed" to true)) && Ledger.isPosted(xi + ("reversed" to false)))
     check("REV-1: restoring a reversed payment counts it again", Ledger.isSpend(xi + ("reversed" to false)))
 
+    // EXCESS-1b: the actual loan-detail history and summary use the same excess-first arithmetic as net worth.
+    val historyPayment = rec3 + ("id" to "history-payment")
+    for ((refund, expectedDue, expectedSpend) in listOf(
+        Triple(0.0, 120_000L, 380_000L), Triple(1_000.0, 20_000L, 380_000L),
+        Triple(1_200.0, 0L, 380_000L), Triple(2_000.0, 0L, 300_000L)
+    )) {
+        val row = historyPayment + ("refundAmount" to refund)
+        val rows = LoanPayments.history("L1", listOf(row), false)
+        val totals = LoanPayments.summary("L1", rows, false)
+        check("EXCESS-1b: refund $refund shows only remaining excess and net spending in detail", rows.size == 1 &&
+            totals.excess == expectedDue && totals.netSpend == expectedSpend && totals.cashOut == 80_500_000L &&
+            totals.principal == 80_000_000L && totals.expense == 380_000L &&
+            totals.excess == Ledger.loanExcessDuePaise(rows) && totals.netSpend == Ledger.paise(Ledger.spendAmount(row)))
+    }
+    val reversedHistory = historyPayment + mapOf("reversed" to true, "refundAmount" to 1_000.0)
+    val restoredHistory = reversedHistory + ("reversed" to false)
+    val invalidHistory = listOf(
+        historyPayment + ("id" to "merged") + ("mergedInto" to "bank"),
+        historyPayment + ("id" to "deleted") + ("isDeleted" to true),
+        historyPayment + ("id" to "wrong-space") + ("_private" to true),
+        historyPayment + ("id" to "wrong-loan") + ("loanId" to "L2"),
+        historyPayment + ("id" to "pending") + ("status" to "PENDING"),
+        reversedHistory + ("id" to "failed-reversed") + ("status" to "FAILED"),
+        reversedHistory + ("id" to "unpaid-reversed") + ("isPaid" to false),
+        historyPayment + ("id" to "not-emi") + ("type" to "EXPENSE"),
+        historyPayment + ("id" to "not-event") + ("loanEvent" to ""),
+        historyPayment + ("id" to "")
+    )
+    val historyOnly = LoanPayments.history("L1", invalidHistory + reversedHistory, false)
+    check("REV-1 detail: reversed formerly posted payment stays reachable; merged, deleted, foreign-scope, pending and malformed rows stay out", historyOnly == listOf(reversedHistory))
+    check("REV-1 detail: visible reversed payment contributes nothing to the posted summary", LoanPayments.summary("L1", historyOnly, false).let { it.cashOut == 0L && it.principal == 0L && it.excess == 0L && it.netSpend == 0L })
+    check("REV-1 detail: restoring resumes the same pending excess and spending", LoanPayments.summary("L1", LoanPayments.history("L1", listOf(restoredHistory), false), false).let { it.cashOut == 80_500_000L && it.excess == 20_000L && it.netSpend == 380_000L })
+    check("REV-1 detail: private history stays private", LoanPayments.history("L1", listOf(historyPayment, historyPayment + ("_private" to true)), true).single()["_private"] == true)
+    check("REV-1 detail: a blank loan route opens no history", LoanPayments.history("", listOf(historyPayment + ("loanId" to "")), false).isEmpty())
+    val legacyHistory = historyPayment.filterKeys { it !in LoanPayments.PART_FIELDS } + ("id" to "legacy-history")
+    check("EXCESS-1b: pre-split history has no invented parts; its spending matches Ledger", LoanPayments.summary("L1", LoanPayments.history("L1", listOf(legacyHistory), false), false).let { it.excess == 0L && it.principal == 0L && it.netSpend == Ledger.paise(Ledger.spendAmount(legacyHistory)) })
+
     println(if (fails == 0) "ALL PASSED ($n checks)" else "FAILURES: $fails")
     if (fails > 0) System.exit(1)
 }
