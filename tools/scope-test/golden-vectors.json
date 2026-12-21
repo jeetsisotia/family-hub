@@ -1,0 +1,63 @@
+{
+  "format": "scope-identity-v1",
+  "notes": "JSON values below are typed descriptors, not generic input; UTF-8 unsigned key order, exact nanoseconds, normalized decimal. Computed independently with Python struct/hashlib.",
+  "vectors": [
+    {
+      "name": "empty",
+      "payload": {},
+      "canonicalHex": "080000000400000000",
+      "sha256": "c87d13de80a97d6dfb9611b41f6cefdb729dfc33bb101e5a0795ffcc09327916"
+    },
+    {
+      "name": "mixed",
+      "payload": {
+        "a": {
+          "decimal": "12.3400"
+        },
+        "z": [
+          null,
+          true,
+          false,
+          -1,
+          "a|b",
+          {
+            "bytesHex": "00ff"
+          },
+          {
+            "timestamp": {
+              "seconds": -1,
+              "nanos": 123456789
+            }
+          }
+        ],
+        "\ue000": 7,
+        "\ud800\udc00": 8,
+        "nested": {
+          "_scopeReadUid": "business"
+        }
+      },
+      "canonicalHex": "08000000bd00000005050000000161040000000531322e333405000000066e6573746564080000002300000001050000000d5f73636f7065526561645569640500000008627573696e65737305000000017a0900000040000000070000000000020000000001000000000300000008ffffffffffffffff0500000003617c62070000000200ff060000000cffffffffffffffff075bcd150500000003ee8080030000000800000000000000070500000004f090808003000000080000000000000008",
+      "sha256": "25db5460e7ce4f5b19e175f2dcbb96b1b2ecc6f4d051f404142868dae3110c9c"
+    }
+  ],
+  "operations": [
+    {
+      "name": "forward",
+      "uid": "u",
+      "source": "users/u/expenses/id|x",
+      "destination": "families/f/expenses/id|x",
+      "revision": 7,
+      "payloadSha256": "25db5460e7ce4f5b19e175f2dcbb96b1b2ecc6f4d051f404142868dae3110c9c",
+      "operationId": "256489a0d4910401853fa34e90268f339566af720b7a9c52551e331e81269270"
+    },
+    {
+      "name": "reverse-legacy",
+      "uid": "u",
+      "source": "families/f/expenses/id|x",
+      "destination": "users/u/expenses/id|x",
+      "legacySha256": "c87d13de80a97d6dfb9611b41f6cefdb729dfc33bb101e5a0795ffcc09327916",
+      "payloadSha256": "25db5460e7ce4f5b19e175f2dcbb96b1b2ecc6f4d051f404142868dae3110c9c",
+      "operationId": "68ad144959c41a6f576ea6e542130f4399e767f1c5c2e7588e129f1fb4fbdd23"
+    }
+  ]
+}
