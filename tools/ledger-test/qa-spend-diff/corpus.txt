@@ -13,3 +13,7 @@ emi-excess-and-penalty-unallocated|EMI|100000.00|6000000|||true|1000000
 emi-excess-too-big|EMI|1000.00|50000|||true|999999
 emi-excess-no-principal|EMI|5000.00||||true|500000
 emi-excess-refunded|EMI|100000.00|7000000|100.00||true|3000000
+
+emi-reversed|EMI|20000.00||||true||reversed
+emi-split-reversed|EMI|100000.00|7000000|||true|3000000|reversed
+expense-reversed|EXPENSE|1000.00||||true||reversed
