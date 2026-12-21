@@ -35,7 +35,7 @@ test('manual grade controls have unique labels and use one renderer for preview/
   assert.match(html,new RegExp('id="'+key+'Value"'));
  }
  assert.match(script,/applyTone\(image.data,clip.grade\)/);assert.match(script,/drawFrame\(player,canvas,c\)/);
- assert.match(script,/drawFrame\(video,out,plan.clip\)/);assert.match(script,/TONE_KEYS.some\(k=>clip.grade\[k\]\)/);
+ assert.match(script,/drawFrame\(video,out,clip\)/);assert.match(script,/drawFrame\(activeVideo,out,clip\)/);assert.match(script,/TONE_KEYS.some\(k=>clip.grade\[k\]\)/);
  assert.match(script,/\$\('tone'\).disabled=.*!canTone/);
  assert.match(script,/TONE_KEYS.some\(k=>clip.grade\[k\]\)\)\?480:960/);
  assert.match(html,/Export with these adjustments is not yet available/);
@@ -271,13 +271,14 @@ test('recorder accepts verified advancing frames and rejects incomplete or inter
  const source={id:'src',width:320,height:180,duration:4};
  const plan={clip:{source,start:1,end:3,volume:1},width:320,height:180,duration:2};
  async function simulate(mode){
-   const events=[],progress=[],urls=[],controller=new AbortController();
+   const multi=mode.startsWith('sequence ');
+   const events=[],progress=[],urls=[],controller=new AbortController(),gains=[];
    class Video extends EventTarget{
      constructor(){super();this.currentTime=0;this.duration=4;this.videoWidth=320;this.videoHeight=180;this.readyState=4;this.paused=true;this.ended=false;this.seeking=false;}
      pause(){this.paused=true;}
-     async play(){this.paused=false;}
+     async play(){this.paused=false;active=this;frames=0;events.push(this===input?'play first':'play second');}
    }
-   const input=new Video(),probe=new Video();let videoCount=0,draws=0,frames=0,recorder;
+   const input=new Video(),second=new Video(),probe=new Video();let videoCount=0,draws=0,frames=0,recorder,active=input;
    const track=kind=>({kind,readyState:'live',stop(){this.readyState='ended';events.push('stop:'+kind);}});
    const vt=track('video'),at=track('audio'),all=[vt];
    const stream={getVideoTracks:()=>[vt],getTracks:()=>all,addTrack(t){all.push(t);}};
@@ -288,28 +289,36 @@ test('recorder accepts verified advancing frames and rejects incomplete or inter
      async resume(){this.state='running';}
      async close(){this.state='closed';events.push('audio closed');}
      createMediaElementSource(){return node();}
-     createGain(){return {...node(),gain:{value:1}};}
+     createGain(){const gain={...node(),gain:{value:1}};gains.push(gain);return gain;}
      createMediaStreamDestination(){return dest;}
    }
    let audio;
-   class Recorder{
-     constructor(){recorder=this;this.state='inactive';this.mimeType='video/mp4';}
+   class Recorder extends EventTarget{
+     constructor(){super();recorder=this;this.state='inactive';this.mimeType='video/mp4';}
      start(){this.state='recording';events.push('started');}
+     pause(){this.state='paused';events.push('pause encoder');queueMicrotask(()=>{
+       if(mode==='sequence cancel pause'){controller.abort();return;}
+       if(mode==='sequence stop pause'){this.stop();return;}
+       if(mode==='sequence buffer pause')this.ondataavailable?.({data:{size:m.LIMITS.recordingBytes+1}});
+       this.dispatchEvent(new Event('pause'));
+     });}
+     resume(){if(mode==='sequence resume failed')throw new Error('Resume failed');this.state='recording';events.push('resume encoder');queueMicrotask(()=>this.dispatchEvent(new Event('resume')));}
      stop(){
        if(this.state==='inactive')return;
        this.state='inactive';events.push('recorder stopped');
-       queueMicrotask(()=>{this.ondataavailable?.({data:mode==='oversize'?{size:m.LIMITS.recordingBytes+1}:new Blob(['video'],{type:this.mimeType})});this.onstop?.();});
+       queueMicrotask(()=>{this.ondataavailable?.({data:mode==='oversize'?{size:m.LIMITS.recordingBytes+1}:new Blob(['video'],{type:this.mimeType})});this.onstop?.();this.dispatchEvent(new Event('stop'));});
      }
    }
    const ctx={
-     document:{createElement(tag){if(tag==='video')return videoCount++?probe:input;return {captureStream:()=>stream};}},
+     document:{createElement(tag){if(tag==='video'){const n=videoCount++;return n===0?input:multi&&n===1?second:probe;}return {captureStream:()=>stream};}},
      window:{AudioContext:class extends Audio{constructor(){super();audio=this;}}},
-     MediaRecorder:Recorder,sources:new Map([['src',{url:'input'}]]),Blob,
+     MediaRecorder:Recorder,sources:new Map([['src',{url:'input'}],...(mode==='sequence missing second'?[]:[['src2',{url:'second'}]])]),Blob,
      LIMITS:m.LIMITS,advanceRecordingBytes:m.advanceRecordingBytes,
      URL:{createObjectURL(){urls.push('blob:probe');return 'blob:probe';},revokeObjectURL(url){events.push('revoked:'+url);}},
      async loadVideo(v){
        if(v===input){if(mode==='short metadata')v.duration=2.8;if(mode==='dimensions')v.videoWidth=180;}
-       else{v.duration=mode==='bad output duration'?1:2;}
+       else if(v===second){events.push('load second');assert.equal(recorder.state,'paused');assert.ok(events.includes('unload input'));v.videoWidth=180;v.videoHeight=320;if(mode==='sequence short second')v.duration=2.8;if(mode==='sequence cancel load')controller.abort();}
+       else{v.duration=mode==='bad output duration'?1:multi?4:2;}
      },
      async seekVideo(v,time){
        v.currentTime=mode==='wrong seek'&&v===input?time+.04:time;
@@ -318,13 +327,14 @@ test('recorder accepts verified advancing frames and rejects incomplete or inter
      },
      async waitFor(v){if(mode==='preflight missing data')throw new Error('Video did not become ready.');v.readyState=4;},
      drawFrame(){draws++;return !(mode==='no initial draw'&&draws===1)&&!(mode==='no later draw'&&draws===3);},
-     unload(v){events.push(v===input?'unload input':'unload probe');v.pause();},
+     unload(v){events.push(v===input?'unload input':v===second?'unload second':'unload probe');v.pause();},
      signalCheck(s){if(s.aborted)throw new Error('cancelled');},aborted:()=>new Error('cancelled'),
      setTimeout,clearTimeout,cancelAnimationFrame:clearImmediate,
      requestAnimationFrame(fn){return setImmediate(()=>{
        frames++;
-       input.currentTime=Math.min(3,1+frames*.1);
+       active.currentTime=Math.min(3,1+frames*.1);
        if(frames===4){
+         if(mode==='sequence early second'&&active===second){active.ended=true;active.dispatchEvent(new Event('ended'));}
          if(mode==='early end'){input.ended=true;input.dispatchEvent(new Event('ended'));}
          if(mode==='gap')input.currentTime+=.4;
          if(mode==='backwards')input.currentTime=1.1;
@@ -344,12 +354,17 @@ test('recorder accepts verified advancing frames and rejects incomplete or inter
      });}
    };
    runInNewContext(code,ctx);
-   let result,error;try{result=await ctx.recordClip(plan,'video/mp4',controller.signal,p=>progress.push(p));}catch(e){error=e;}
+   let result,error;try{
+     const sink=p=>progress.push(p);
+     if(multi){const next={...plan.clip,source:{...source,id:'src2',width:180,height:320},volume:.25};
+       result=await ctx.recordSequence({...plan,duration:4,segments:[{clip:plan.clip,projectStart:0,projectEnd:2},{clip:next,projectStart:2,projectEnd:4}]},'video/mp4',controller.signal,sink);
+     }else result=await ctx.recordClip(plan,'video/mp4',controller.signal,sink);
+   }catch(e){error=e;}
    assert.ok(events.includes('audio closed'),mode+' closes audio');
    assert.ok(events.includes('unload input'),mode+' unloads video');
    if(events.includes('started'))assert.equal(vt.readyState,'ended',mode+' stops track');
    if(urls.length)assert.ok(events.includes('revoked:blob:probe'),mode+' revokes temporary URL');
-   return {result,error,events,progress};
+   return {result,error,events,progress,gains:gains.map(g=>g.gain.value)};
  }
  for(const mode of ['valid','near-end','ended event']){
    const {result,error,progress}=await simulate(mode);assert.ifError(error);assert.equal(result.blob.size,5);assert.equal(progress.at(-1),1);
@@ -365,6 +380,19 @@ test('recorder accepts verified advancing frames and rejects incomplete or inter
  ]){
    const {result,error}=await simulate(mode);assert.equal(result,undefined,mode);assert.match(String(error?.message),expected,mode);
  }
+ const success=await simulate('sequence valid');assert.ifError(success.error);assert.equal(success.result.duration,4);
+ assert.deepEqual(success.gains,[1,.25]);assert.equal(success.events.filter(e=>e==='started').length,1);
+ assert.equal(success.events.filter(e=>e==='recorder stopped').length,1);
+ const order=['play first','pause encoder','unload input','load second','resume encoder','play second','recorder stopped','unload second'];
+ assert.ok(order.every((e,i)=>i===0||success.events.indexOf(e)>success.events.indexOf(order[i-1])),JSON.stringify(success.events));
+ assert.equal(success.progress.at(-1),1);assert.ok(success.progress.every((v,i)=>i===0||v>=success.progress[i-1]));
+ for(const [mode,re] of [['sequence missing second',/Source missing/],['sequence short second',/metadata changed/],
+   ['sequence early second',/ended before/],['sequence cancel pause',/cancelled/],['sequence cancel load',/cancelled/],
+   ['sequence stop pause',/stopped during/],['sequence buffer pause',/temporary recording buffer/],['sequence resume failed',/Resume failed/]]){
+   const r=await simulate(mode);assert.equal(r.result,undefined,mode);assert.match(String(r.error?.message),re,mode);
+   if(r.events.includes('load second'))assert.ok(r.events.includes('unload second'),mode);
+ }
+
 });
 
 test('preview caches a fixed canvas per immutable project, including mixed tone clips',async()=>{
