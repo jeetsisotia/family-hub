@@ -5,7 +5,7 @@ const $ = id => document.getElementById(id), player=$('player'), canvas=$('previ
 const sources=new Map();
 let history=[newProject()], cursor=0, selected=null, previewAbort=null, importAbort=null, exportAbort=null;
 let generation=0, frame=0, resultUrl=null, resultFile=null, loading=false, previewReady=false, playNonce=0;
-let sequenceRun=null,sequenceCompleted=false,timelineOwner=null,timelineCache=null;
+let sequenceRun=null,sequenceCompleted=false,timelineOwner=null,timelineCache=null,previewFrameOwner=null,previewFrameSize=null;
 const project=()=>history[cursor], current=()=>project().clips.find(c=>c.id===selected);
 function timeline(){
   const p=project();
@@ -128,7 +128,12 @@ function updateClock(){
   syncProjectTransport();
 }
 function resizePreview(c){
-  const size=projectFrameSize(project(),c,TONE_KEYS.some(k=>c.grade[k])?480:960);
+  const p=project();
+  if(p!==previewFrameOwner){
+    previewFrameSize=projectFrameSize(p,c,p.clips.some(clip=>TONE_KEYS.some(k=>clip.grade[k]))?480:960);
+    previewFrameOwner=p;
+  }
+  const size=previewFrameSize;
   if(canvas.width!==size.width||canvas.height!==size.height){canvas.width=size.width;canvas.height=size.height;}
 }
 function paint(){
@@ -351,7 +356,7 @@ $('clearHistory')?.addEventListener('click',()=>{
 function clear(){
   generation++;previewAbort?.abort();importAbort?.abort();exportAbort?.abort();previewAbort=importAbort=exportAbort=null;
   previewStop();unload(player);for(const s of sources.values())URL.revokeObjectURL(s.url);sources.clear();
-  history=[newProject()];cursor=0;selected=null;loading=false;previewReady=false;discardResult();canvas.width=640;canvas.height=360;
+  history=[newProject()];cursor=0;selected=null;loading=false;previewReady=false;previewFrameOwner=previewFrameSize=null;discardResult();canvas.width=640;canvas.height=360;
   $('export-panel').hidden=true;$('files').value='';$('time').textContent='0:00 / 0:00';sync();status('Project discarded. Original files are untouched.');
 }
 $('clear').onclick=()=>{if(!sources.size||confirm('Discard the temporary project? Original files will not be changed.'))clear();};

@@ -37,7 +37,7 @@ test('manual grade controls have unique labels and use one renderer for preview/
  assert.match(script,/applyTone\(image.data,clip.grade\)/);assert.match(script,/drawFrame\(player,canvas,c\)/);
  assert.match(script,/drawFrame\(video,out,plan.clip\)/);assert.match(script,/TONE_KEYS.some\(k=>clip.grade\[k\]\)/);
  assert.match(script,/\$\('tone'\).disabled=.*!canTone/);
- assert.match(script,/TONE_KEYS.some\(k=>c.grade\[k\]\)\?480:960/);
+ assert.match(script,/TONE_KEYS.some\(k=>clip.grade\[k\]\)\)\?480:960/);
  assert.match(html,/Export with these adjustments is not yet available/);
 });
 
@@ -249,7 +249,7 @@ test('project ratio controls use the same validated project state and frame fit 
  assert.match(html,/id="projectAspect" aria-describedby="frameHint" disabled/);
  for(const v of ['source','16:9','9:16','1:1','4:5'])assert.ok(html.includes('value="'+v+'"'));
  assert.match(css,/\.frame-control select\s*\{[^}]*min-height:44px/);
- assert.match(script,/projectFrameSize\(project\(\),c,/);
+ assert.match(script,/projectFrameSize\(p,c,/);
  assert.match(script,/fitFrame\(video.videoWidth,video.videoHeight,dest.width,dest.height\)/);
  const c={id:'c1',source:{id:'s1',type:'video/mp4',name:'sample',size:100,duration:2,width:320,height:180}};
  let p={clips:[c]},busy=false,committed=0,stopped=0,synced=0;
@@ -365,4 +365,16 @@ test('recorder accepts verified advancing frames and rejects incomplete or inter
  ]){
    const {result,error}=await simulate(mode);assert.equal(result,undefined,mode);assert.match(String(error?.message),expected,mode);
  }
+});
+
+test('preview caches a fixed canvas per immutable project, including mixed tone clips',async()=>{
+ const {runInNewContext}=await import('node:vm'),m=await import('../../web/video-editor-core.mjs'),script=file('video-studio.mjs');
+ let p=m.addClip(m.addClip(m.newProject(),{id:'a',name:'landscape',type:'video/mp4',size:100,duration:2,width:1920,height:1080},'a'),{id:'b',name:'portrait',type:'video/mp4',size:100,duration:2,width:1080,height:1920},'b');
+ const canvas={width:0,height:0},ctx={project:()=>p,canvas,TONE_KEYS:m.TONE_KEYS,projectFrameSize:m.projectFrameSize,previewFrameOwner:null,previewFrameSize:null};
+ runInNewContext(script.slice(script.indexOf('function resizePreview(c){'),script.indexOf('function paint(){')),ctx);
+ ctx.resizePreview(p.clips[0]);assert.deepEqual(canvas,{width:960,height:540});
+ ctx.resizePreview(p.clips[1]);assert.deepEqual(canvas,{width:960,height:540});
+ p=m.editClip(p,'b',{grade:{exposure:10}});ctx.resizePreview(p.clips[0]);assert.deepEqual(canvas,{width:480,height:270});
+ ctx.resizePreview(p.clips[1]);assert.deepEqual(canvas,{width:480,height:270});
+ p=m.moveClip(p,'b',-1);ctx.resizePreview(p.clips[1]);assert.deepEqual(canvas,{width:270,height:480});
 });

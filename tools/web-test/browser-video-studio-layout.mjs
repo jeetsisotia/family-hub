@@ -24,8 +24,8 @@ const server=createServer(async(req,res)=>{
 await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
 const origin='http://127.0.0.1:'+server.address().port;
 const viewports=[
-  [320,568],[375,667],[390,844],[430,932],[768,1024],[820,1180],
-  [821,1000],[667,375],[760,390],[844,390],[1024,768],[1440,900],[1920,1080]
+  [320,568],[360,800],[375,667],[390,844],[412,915],[430,932],[768,1024],[820,1180],
+  [821,1000],[667,375],[760,390],[844,390],[915,412],[1024,768],[1440,900],[1920,1080]
 ];
 const close=(a,b,why)=>assert.ok(Math.abs(a-b)<=2,why+' ('+a+' vs '+b+')');
 async function geometry(page){
@@ -43,7 +43,7 @@ async function geometry(page){
       viewer:bounds('.viewer'),timeline:bounds('.timeline'),controls:bounds('.controls'),
       screen:bounds('.screen'),canvas:bounds('#preview'),seek:bounds('#seek'),
       clips:bounds('#clips'),clipScroll:clips.scrollWidth,clipWidth:clips.clientWidth,
-      toolButtons:[...document.querySelectorAll('.tool-group button,.panel-picker button,#play,#export')].map(el=>{
+      toolButtons:[...document.querySelectorAll('.tool-group button,.panel-picker button,#play,#export,#projectAspect,#playProject')].filter(el=>el.getClientRects().length).map(el=>{
         const r=el.getBoundingClientRect();return {label:el.textContent,left:r.left,right:r.right,height:r.height};
       }),
       objectFit:getComputedStyle(preview).objectFit
@@ -85,14 +85,15 @@ try{
     try{
       browser=await engine.launch({headless:true});
       for(const [width,height] of viewports){
-        const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1,hasTouch:width<=820});
+        const mobile=width<=820||height<=520;
+        const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:mobile?2:1,hasTouch:mobile,isMobile:mobile});
         try{
           const errors=[];
           page.on('pageerror',e=>errors.push(e.message));
           await page.route('**/*',route=>route.request().url().startsWith(origin+'/')?route.continue():route.abort());
           await page.goto(origin+'/video-studio.html',{waitUntil:'load'});
           await page.locator('#quick-panels').waitFor({state:'visible'});
-          const label=name+' '+width+'×'+height;
+          const label=name+' '+(mobile?'touch/mobile emulation':'desktop')+' '+width+'×'+height;
           const empty=await geometry(page);
           verify(empty,width,height,label+' empty');
           // Synthetic clips exercise scrolling and long names without needing
@@ -109,6 +110,9 @@ try{
             const canvas=document.querySelector('#preview');
             canvas.width=480;canvas.height=960;
             document.querySelector('#empty').hidden=true;
+            document.querySelector('#projectTransport').hidden=false;
+            document.querySelector('#projectSeek').disabled=false;
+            document.querySelector('#playProject').disabled=false;
             document.querySelector('#status').textContent='Long local filename: '+'x'.repeat(200);
           });
           const edit=await geometry(page);

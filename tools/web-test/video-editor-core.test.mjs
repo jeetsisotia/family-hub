@@ -234,3 +234,33 @@ test('project framing preserves stable mixed-source rectangle and never upscales
  assert.deepEqual(m.projectFrameSize(tiny,tiny.clips[0],960),{width:18,height:32});
  for(const dims of [[0,5,18,32],[3.5,5,18,32],[Infinity,5,18,32],[3,5,4097,32]])assert.throws(()=>m.fitFrame(...dims));
 });
+
+test('bounded sequence plan preserves ordered trims, volume and fixed canvas across mixed orientation; single export remains gated',()=>{
+ let p=m.addClip(m.addClip(m.newProject(),src,'a'),{...src,id:'s2',width:1080,height:1920},'b');
+ p=m.editClip(p,'a',{start:1,end:3,volume:.5,title:'intro'});
+ p=m.editClip(p,'b',{start:4,end:7,volume:0,grade:{contrast:12}});
+ const plan=m.sequenceExportPlan(p);
+ assert.deepEqual([plan.width,plan.height,plan.duration],[1280,720,5]);
+ assert.deepEqual(plan.segments.map(s=>[s.clipId,s.sourceStart,s.sourceEnd,s.projectStart,s.projectEnd,s.clip.volume]),[['a',1,3,0,2,.5],['b',4,7,2,5,0]]);
+ assert.equal(plan.segments[0].clip.title,'intro');assert.equal(plan.segments[1].clip.grade.contrast,12);
+ assert.deepEqual(plan.segments[1].fit,{width:405,height:720,left:437,top:0});
+ assert.deepEqual(m.projectFrameSize(p,p.clips[0],960),m.projectFrameSize(p,p.clips[1],960));
+ const reordered=m.moveClip(p,'b',-1);assert.deepEqual([m.sequenceExportPlan(reordered).width,m.sequenceExportPlan(reordered).height],[720,1280]);
+ const portrait=m.sequenceExportPlan(m.setProjectAspect(p,'9:16'));assert.deepEqual([portrait.width,portrait.height],[720,1280]);
+ plan.segments[0].clip.source.width=2;plan.segments[0].clip.grade.contrast=99;
+ assert.equal(p.clips[0].source.width,1920);assert.equal(p.clips[0].grade.contrast,0);
+ assert.throws(()=>m.exportPlan(p),/Multi-clip/);
+});
+test('sequence render plan rejects unsafe/unsupported states while retaining split-source references',()=>{
+ const p=m.addClip(m.newProject(),src,'a'),q=m.splitClip(p,'a',5,'b');
+ assert.equal(m.sequenceExportPlan(q).segments.length,2);
+ assert.throws(()=>m.sequenceExportPlan({...q,clips:[q.clips[0],{...q.clips[1],id:'a'}]}),/duplicate clip/);
+ assert.throws(()=>m.sequenceExportPlan({...q,clips:[q.clips[0],{...q.clips[1],source:{...src,width:640}}]}),/Conflicting source/);
+ assert.throws(()=>m.sequenceExportPlan({...q,clips:[q.clips[0],{...q.clips[1],speed:2}]}),/Unsupported clip/);
+ assert.throws(()=>m.sequenceExportPlan({...q,clips:[q.clips[0],{...q.clips[1],grade:{...q.clips[1].grade,contrast:undefined}}]}),/Invalid contrast/);
+ assert.throws(()=>m.sequenceExportPlan(m.editClip(q,'b',{grade:{exposure:10}})),/Manual tone/);
+ assert.throws(()=>m.sequenceExportPlan({...q,clips:[q.clips[0],{...q.clips[1],end:11}]}),/clip end/);
+ assert.throws(()=>m.sequenceExportPlan({...q,extra:true}),/Invalid project/);
+ assert.throws(()=>m.sequenceExportPlan(m.addClip(m.newProject(),{...src,duration:61},'a')),/export duration/);
+ assert.throws(()=>m.sequenceExportPlan(m.newProject()),/Invalid project/);
+});

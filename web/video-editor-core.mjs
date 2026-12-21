@@ -186,10 +186,10 @@ export function setProjectAspect(p,aspect){
   return {...p,aspect};
 }
 export function projectFrameSize(p,clip,max){
-  if(!Object.hasOwn(p,'aspect')||p.aspect==='source')return renderSize(clip.source.width,clip.source.height,max);
+  const anchor=p.clips[0]?.source;if(!anchor)throw new Error('Choose a clip first.');
+  if(!Object.hasOwn(p,'aspect')||p.aspect==='source')return renderSize(anchor.width,anchor.height,max);
   if(typeof p.aspect!=='string'||!Object.hasOwn(FRAME_ASPECTS,p.aspect))throw new Error('Invalid project aspect.');
-  const [w,h]=FRAME_ASPECTS[p.aspect],anchor=p.clips[0]?.source;
-  if(!anchor)throw new Error('Choose a clip first.');
+  const [w,h]=FRAME_ASPECTS[p.aspect];
   finite(max,2,LIMITS.maxEdge,'output size');
   const unit=2*Math.max(w,h);
   if(max<unit)throw new Error('Output too small for selected aspect.');
@@ -230,12 +230,40 @@ export function originalCopyFile(p,file){
      mediaFileType(file)!==plan.source.type)throw new Error('The unchanged source could not be verified.');
   return new File([file],plan.filename,{type:plan.source.type,lastModified:file.lastModified});
 }
+// Validated, detached sequence render contract for a future continuous A/V
+// recorder. This does not enable multi-clip export: that remains runtime-gated.
+export function sequenceExportPlan(p) {
+  if(!Array.isArray(p?.clips)||!p.clips.length||Object.keys(p).some(k=>k!=='clips'&&k!=='aspect'))
+    throw new Error('Invalid project for export.');
+  const knownClipKeys=['id','source','start','end','grade','volume','title'];
+  const sourceMetadata=new Map();
+  const clips=p.clips.map(c=>{
+    if(!c||Object.keys(c).length!==knownClipKeys.length||!knownClipKeys.every(k=>Object.hasOwn(c,k)))
+      throw new Error('Unsupported clip edits.');
+    identifier(c.id);const source=validateSource(c.source);
+    const signature=JSON.stringify(source);
+    if(sourceMetadata.has(source.id)&&sourceMetadata.get(source.id)!==signature)
+      throw new Error('Conflicting source metadata.');
+    sourceMetadata.set(source.id,signature);
+    if(!c.grade||Object.keys(c.grade).length!==Object.keys(NEUTRAL).length||
+       !Object.keys(NEUTRAL).every(k=>Object.hasOwn(c.grade,k)))throw new Error('Unsupported clip grade.');
+    const adjustments=Object.fromEntries(Object.keys(NEUTRAL).map(k=>[k,finite(c.grade[k],-100,100,k)]));
+    if(TONE_KEYS.some(k=>adjustments[k]))throw new Error('Manual tone export is held until frame-rate and colour quality are verified.');
+    const volume=finite(c.volume,0,1,'volume');
+    if(typeof c.title!=='string'||c.title.length>120)throw new Error('Invalid title.');
+    return {id:c.id,source,start:c.start,end:c.end,grade:adjustments,volume,title:c.title};
+  });
+  const snapshot={...p,clips},timeline=buildTimeline(snapshot);
+  const duration=finite(timeline.duration,1,LIMITS.exportSeconds,'export duration (1–60s)');
+  const {width,height}=projectFrameSize(snapshot,clips[0],1280);
+  return {duration,width,height,segments:timeline.segments.map((segment,i)=>({
+    ...segment,clip:clips[i],fit:fitFrame(clips[i].source.width,clips[i].source.height,width,height)
+  }))};
+}
 export function exportPlan(p) {
   if(p.clips.length!==1) throw new Error('This build exports one clip. Multi-clip export is not ready.');
-  const c=p.clips[0],duration=c.end-c.start;
-  if(TONE_KEYS.some(k=>c.grade[k]))throw new Error('Manual tone export is held until frame-rate and colour quality are verified.');
-  finite(duration,1,LIMITS.exportSeconds,'export duration (1–60s)');
-  return {clip:c,duration,...projectFrameSize(p,c,1280)};
+  const {duration,width,height,segments}=sequenceExportPlan(p);
+  return {clip:segments[0].clip,duration,width,height};
 }
 export function pickMime(supported) {
   for(const mime of ['video/mp4','video/mp4;codecs=avc1.42001F,mp4a.40.2','video/webm;codecs=vp8,opus','video/webm'])

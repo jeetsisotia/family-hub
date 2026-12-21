@@ -17,8 +17,8 @@
 <div class="editing-column">
 <section class="viewer" aria-label="Clip preview">
   <div class="panel-heading"><h2>Preview</h2><span class="local-indicator">Local media</span></div>
-  <label class="frame-control">Project aspect ratio <select id="projectAspect" aria-describedby="frameHint" disabled><option value="source">Original</option><option value="16:9">Landscape · 16:9</option><option value="9:16">Portrait · 9:16</option><option value="1:1">Square · 1:1</option><option value="4:5">Portrait · 4:5</option></select></label>
-  <p id="frameHint" class="notice">Fit entire video; black padding if needed.</p>
+  <label class="frame-control">Project aspect ratio <select id="projectAspect" aria-describedby="frameHint" disabled><option value="source">Original (first clip)</option><option value="16:9">Landscape · 16:9</option><option value="9:16">Portrait · 9:16</option><option value="1:1">Square · 1:1</option><option value="4:5">Portrait · 4:5</option></select></label>
+  <p id="frameHint" class="notice">Fit entire video; black padding if needed. First clip sets Original framing.</p>
   <div class="screen"><canvas id="preview" width="640" height="360" aria-label="Selected video frame"></canvas><div id="empty" class="empty">Select a local video to start.</div></div>
   <video id="player" playsinline preload="metadata" aria-hidden="true"></video>
   <div class="transport"><button id="play" disabled>Play</button><input id="seek" aria-label="Seek within selected clip" type="range" min="0" max="1" step=".01" value="0" disabled><output id="time">0:00 / 0:00</output></div>
