@@ -102,9 +102,12 @@ service cloud.firestore {
 
     // A 368 move used to commit the destination before touching the source.
     // Reject the first write while the opposite entry is still live, even if
-    // the stale destination payload looks like an ordinary purchase.
+    // the stale destination payload looks like an ordinary purchase. An ordinary
+    // deleted schema-1 source still exists in that lineage and is not evidence
+    // of a move; do not let a markerless destination follow its soft deletion.
     function sourceGone(path) {
-      return !existsAfter(path) || getAfter(path).data.get('isDeleted', false) == true;
+      return !existsAfter(path) || (scopeLegacy(getAfter(path).data) &&
+        getAfter(path).data.get('isDeleted', false) == true);
     }
     // Markerless compatibility: only inspect a chosen opposite ID when the user is
     // already authorized to read that exact family Finance collection. Personal
@@ -132,9 +135,12 @@ service cloud.firestore {
     function scopeLegacy(d) {
       return !d.keys().hasAny(scopeBaseKeys().concat(scopeMoveKeys()).concat(scopeTransientKeys()));
     }
-    function scopeNoMove(d) {
+    function scopeNoMoveIdentity(d) {
       return !d.keys().hasAny(scopeMoveKeys().concat(scopeTransientKeys())) &&
-        d.get('isDeleted', false) == false && d.get('movedToPrivate', false) == false;
+        d.get('movedToPrivate', false) == false;
+    }
+    function scopeNoMove(d) {
+      return scopeNoMoveIdentity(d) && d.get('isDeleted', false) == false;
     }
     function scopePath(d, root) {
       return d.keys().hasAll(scopeBaseKeys()) && d.scopeSchema is int && d.scopeSchema == 1 &&
@@ -168,6 +174,60 @@ service cloud.firestore {
           !changed.hasAny(transition.concat(['scopeSchema','scopeKind','scopeFamilyId','scopeLineageId','scopePersonalUid'])) &&
           (next.scopeRevision == old.scopeRevision ||
             (next.scopeRevision == old.scopeRevision + 1 && scopeActive(root))));
+    }
+    // An ordinary deleted expense is not a move tombstone. Limit the lifecycle
+    // operation to simple, unlinked expense/income rows; the payload is never
+    // edited as part of this operation. Do not open item lifecycle here: a
+    // Money item's inbound references are not rules-verifiable today.
+    function ordinaryExpenseLifecycle(d) {
+      return d.get('type', '') in ['EXPENSE','INCOME'] && removableExpense(d) &&
+        d.get('refundCreditId', null) in [null,''] &&
+        d.get('dueKey', null) in [null,''] && d.get('dueKind', null) in [null,''] &&
+        d.get('loanId', null) in [null,''] && d.get('loan', null) in [null,''] &&
+        d.get('subscriptionId', null) in [null,''] && d.get('operationId', null) in [null,''] &&
+        d.get('sourceKey', null) in [null,''] && d.get('statementReferenceKey', null) in [null,''] &&
+        d.get('transactionId', null) in [null,''] && d.get('duplicateOf', null) in [null,''] &&
+        d.get('refNo', null) in [null,''] &&
+        d.get('accountId', null) in [null,''] && d.get('account', null) in [null,'','None'] &&
+        d.get('cardId', null) in [null,''] && d.get('card', null) in [null,'','None'] &&
+        d.get('toAccountId', null) in [null,''] && d.get('toAccount', null) in [null,'','None'] &&
+        d.get('paidByUid', null) in [null,''] && d.get('splitMode', null) in [null,''] &&
+        d.get('splitSharesPaise', null) == null &&
+        d.get('foreignCurrency', null) in [null,''] && d.get('fxRateSource', null) in [null,''] &&
+        d.get('fxRefSource', null) in [null,''] && d.get('foreignAmount', null) == null &&
+        d.get('fxRate', null) == null && d.get('fxRateDateMillis', null) == null &&
+        d.get('fxFeeInr', null) == null && d.get('fxRefRate', null) == null &&
+        d.get('fxRefRateDateMillis', null) == null &&
+        d.get('dueDateMillis', null) == null && d.get('installmentNo', null) == null &&
+        d.get('interestPaise', null) == null && d.get('feePaise', null) == null &&
+        d.get('penaltyPaise', null) == null && d.get('foreclosureChargePaise', null) == null &&
+        d.get('unallocatedPaise', null) == null &&
+        d.get('statusBeforeReversal', null) == null && d.get('reversedAtMillis', null) == null &&
+        d.get('importedRenewal', null) in [null,false] && d.get('reversed', null) in [null,false] &&
+        d.get('isRefund', null) in [null,false] && d.get('notExpense', null) in [null,false] &&
+        d.get('settled', null) in [null,false] && d.get('skipped', null) in [null,false] &&
+        d.get('statementSettlementCorrected', null) in [null,false] &&
+        d.get('rupeeAmountMissing', null) in [null,false] && d.get('rupeeAmountConfirmed', null) in [null,false] &&
+        d.get('sourceReviewRequired', null) in [null,false];
+    }
+    function ordinaryDeleteMarkers(d) {
+      return d.get('deletedAt', null) is int && d.deletedAt > 0 &&
+        d.get('deletedByUid', null) is string && d.deletedByUid.size() > 0 &&
+        d.deletedByUid.size() <= 128 && d.deletedByUid.matches('^[^/]+$');
+    }
+    function scopeExpenseLifecycle(root, old, next) {
+      let changed = next.diff(old).affectedKeys();
+      return scopePath(old, root) && scopePath(next, root) &&
+        scopeNoMoveIdentity(old) && scopeNoMoveIdentity(next) &&
+        scopeActive(root) && next.scopeRevision == old.scopeRevision + 1 &&
+        changed.hasOnly(['scopeRevision','isDeleted','deletedAt','deletedByUid']) &&
+        ordinaryExpenseLifecycle(old) &&
+        ((old.get('isDeleted', false) == false &&
+          !old.keys().hasAny(['deletedAt','deletedByUid']) &&
+          next.isDeleted == true && ordinaryDeleteMarkers(next) &&
+          next.deletedByUid == request.auth.uid) ||
+         (old.get('isDeleted', false) == true && ordinaryDeleteMarkers(old) &&
+          next.isDeleted == false && !next.keys().hasAny(['deletedAt','deletedByUid'])));
     }
     // Scope metadata is checked independently on every written document before
     // its business transition. Paired bank/EMI/refund helpers must compare the
@@ -444,8 +504,9 @@ service cloud.firestore {
           (!scopeLegacy(request.resource.data) || privateDestination(userId, recordId))));
       allow update: if signedIn() && request.auth.uid == userId && section != 'scopeMoveEvents' &&
         (section != 'items' || scopedItemUpdate(['users', userId], resource.data, request.resource.data)) &&
-        (section != 'expenses' || (scopeUpdate(['users', userId], resource.data, request.resource.data) &&
-          safeExpenseUpdate(['users', userId], recordId) &&
+        (section != 'expenses' || (((scopeUpdate(['users', userId], resource.data, request.resource.data) &&
+          safeExpenseUpdate(['users', userId], recordId)) ||
+          scopeExpenseLifecycle(['users', userId], resource.data, request.resource.data)) &&
           (resource.data.get('isDeleted', false) != true || request.resource.data.get('isDeleted', false) == true ||
             privateDestination(userId, recordId))));
       allow delete: if signedIn() && request.auth.uid == userId && section != 'scopeMoveEvents' &&
@@ -527,8 +588,9 @@ service cloud.firestore {
           safeExpenseCreate(['families', familyId], docId) &&
           (!scopeLegacy(request.resource.data) || familyDestination(docId));
         allow update: if isFamilyMember(familyId) && canEdit(familyId, 'finance') &&
-          scopeUpdate(['families', familyId], resource.data, request.resource.data) &&
-          safeExpenseUpdate(['families', familyId], docId) &&
+          ((scopeUpdate(['families', familyId], resource.data, request.resource.data) &&
+            safeExpenseUpdate(['families', familyId], docId)) ||
+            scopeExpenseLifecycle(['families', familyId], resource.data, request.resource.data)) &&
           (resource.data.get('isDeleted', false) != true || request.resource.data.get('isDeleted', false) == true ||
             familyDestination(docId));
         allow delete: if isFamilyAdmin(familyId) && scopeLegacy(resource.data) && removableExpense(resource.data);

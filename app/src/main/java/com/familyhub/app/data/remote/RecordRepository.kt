@@ -1141,13 +1141,16 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
     }
 
     /**
-     * Deletes a record. Your own "Only me" records are removed; shared family records go to Recently deleted
-     * (marked deleted), where a family admin can restore them or delete them for good.
+     * For schema-1 Money, ordinary unconnected expenses are soft-deleted in either space.
+     * They retain their original path/lineage and remain available in Recently deleted.
+     * The legacy private-record purge and non-Money behavior are unchanged.
      */
     suspend fun deleteScoped(familyId: String, uid: String, collection: String, rec: Rec) {
         guardRefundEdit(collection, rec)
         if (isMoney(collection, rec)) {
-            if (Ledger.isPersonal(rec)) purgeScoped(familyId, uid, collection, rec)
+            if (rec.containsKey("scopeSchema") || (rec as? ScopeMoneyRecord)?.provenance?.revision() != null)
+                setFieldsScoped(familyId, uid, collection, rec, mapOf("isDeleted" to true))
+            else if (Ledger.isPersonal(rec)) purgeScoped(familyId, uid, collection, rec)
             else setFieldsScoped(familyId, uid, collection, rec, mapOf("isDeleted" to true,
                 "deletedAt" to System.currentTimeMillis(), "deletedByUid" to uid))
             return
@@ -1177,7 +1180,9 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
         val fields = mapOf("isDeleted" to false, "deletedAt" to FieldValue.delete(), "deletedByUid" to FieldValue.delete(), "skipped" to FieldValue.delete())
         if (isMoney(collection, rec)) {
             require(!Ledger.live(rec) && rec["movedToPrivate"] != true) { "Review the original transaction before restoring." }
-            mutateMoney(familyId, uid, collection, listOf(rec to fields), allowDeleted = true)
+            val restore = if (rec.containsKey("scopeSchema") ||
+                (rec as? ScopeMoneyRecord)?.provenance?.revision() != null) mapOf("isDeleted" to false) else fields
+            mutateMoney(familyId, uid, collection, listOf(rec to restore), allowDeleted = true)
         } else target(familyId, uid, collection, rec[PRIVATE_FLAG] == true).document(id).update(fields).await()
     }
 
@@ -1192,6 +1197,61 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
     /** The last record this phone created (collection, id, "Only me"), for Undo of AI actions. */
     data class Created(val collection: String, val id: String, val private: Boolean)
     @Volatile var lastCreated: Created? = null
+
+    /**
+     * The existing Money item graph has no complete back-reference index. For now only
+     * ordinary, unconnected expense/income rows can enter or leave Recently deleted.
+     * Check the transaction's trusted persisted row, not a caller-supplied field map.
+     * This mirrors the narrow schema-1 ordinary lifecycle rule; it is deliberately
+     * not a generic field-edit, move, permanent deletion or link/reversal operation.
+     */
+    private fun ordinaryMoneyLifecycle(
+        collection: String, uid: String, fresh: ScopeSnapshot.Read, requested: Map<String, Any?>, now: Long
+    ): Map<String, Any?> {
+        val row = fresh.storageSnapshot()
+        require(collection == "expenses") { "Protected Money items cannot be deleted or restored yet." }
+        require(requested.keys == setOf("isDeleted") && requested["isDeleted"] is Boolean) {
+            "Delete or restore this transaction separately from other changes."
+        }
+        require(row.keys.none { it == "scopeMoveId" || it.startsWith("scopeMoved") } &&
+            (!row.containsKey("movedToPrivate") || row["movedToPrivate"] == false)) {
+            "Moved records cannot be deleted or restored from this copy."
+        }
+        require(row["type"] in listOf("EXPENSE", "INCOME") &&
+            !LoanPayments.protectedEntry(row) &&
+            listOf("refundOf", "refundCreditId", "dueKey", "dueKind", "loanId", "loan", "loanEvent", "subscriptionId",
+                "operationId", "sourceKey", "statementReferenceKey", "transactionId", "accountId",
+                "cardId", "toAccountId", "mergedInto", "duplicateOf", "refNo", "paidByUid", "splitMode",
+                "foreignCurrency", "fxRateSource", "fxRefSource").all { row[it] == null || row[it] == "" } &&
+            listOf("account", "card", "toAccount").all { row[it] in listOf(null, "", "None") } &&
+            listOf("dueDateMillis", "installmentNo", "principalPaise", "interestPaise", "feePaise", "penaltyPaise",
+                "foreclosureChargePaise", "unallocatedPaise", "statusBeforeReversal", "reversedAtMillis",
+                "refundAppliedPaise", "loanLinkSourceId", "loanLinkUndo", "loanLinkMergedUndo", "emiLinkUndo",
+                "emiMergedOriginals", "emiLinkedAt", "splitSharesPaise", "foreignAmount", "fxRate", "fxRateDateMillis",
+                "fxFeeInr", "fxRefRate", "fxRefRateDateMillis").all { row[it] == null } &&
+            listOf("importedRenewal", "reversed", "isRefund", "pendingLoanCredit", "notExpense", "settled",
+                "skipped", "statementSettlementCorrected", "rupeeAmountMissing", "rupeeAmountConfirmed",
+                "sourceReviewRequired").all { row[it] in listOf(null, false) } &&
+            (row["refundAmount"] == null || (row["refundAmount"] as? Number)?.toDouble() == 0.0)) {
+            "Only unconnected ordinary expenses or income can be deleted or restored. Review links first."
+        }
+        val revision = checkNotNull(fresh.revision()) { "Reopen this Money record." }
+        val nextRevision = Math.addExact(revision, 1L)
+        return if (requested["isDeleted"] == true) {
+            require((!row.containsKey("isDeleted") || row["isDeleted"] == false) &&
+                !row.containsKey("deletedAt") && !row.containsKey("deletedByUid") && now > 0L) {
+                "Reopen the live transaction before deleting."
+            }
+            mapOf("isDeleted" to true, "deletedAt" to now, "deletedByUid" to uid, "scopeRevision" to nextRevision)
+        } else {
+            require(row["isDeleted"] == true && (row["deletedAt"] as? Long)?.let { it > 0L } == true &&
+                (row["deletedByUid"] as? String)?.let { it.isNotBlank() && it.length <= 128 && '/' !in it } == true) {
+                "This deletion cannot be verified. Reopen the deleted transaction."
+            }
+            mapOf("isDeleted" to false, "deletedAt" to FieldValue.delete(), "deletedByUid" to FieldValue.delete(),
+                "scopeRevision" to nextRevision)
+        }
+    }
 
     /** Read the entire chunk before writes. A concurrent edit causes a retry against the
      * original snapshots. Only validated link plans may modify a loan allocation. */
@@ -1211,6 +1271,7 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
             }
         }
         val lineage = keys.associateWith { java.util.UUID.randomUUID().toString() }
+        val now = System.currentTimeMillis()
         for (chunk in changes.chunked(400)) {
             val refs = chunk.map { target(familyId, uid, collection, Ledger.isPersonal(it.first)).document(Ledger.id(it.first)) }
             refs.forEachIndexed { index, ref -> session.assertOpened(ref, chunk[index].first) }
@@ -1236,10 +1297,16 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
                     } else if (chunk[index].second.isNotEmpty()) {
                         val personal = Ledger.isPersonal(opened)
                         val business = chunk[index].second
-                        val deletionChange = business.keys.any { it in setOf("isDeleted", "deletedAt", "deletedByUid", "movedToPrivate") }
-                        require(!deletionChange || fresh[index].revision() == null) { "Protected Money deletion/restore is temporarily unavailable." }
-                        val patch = if (deletionChange) business else business + revisionFields(uid, familyId, personal, fresh[index],
-                            checkNotNull(lineage[personal to Ledger.id(opened)]))
+                        val deletionChange = business.keys.any {
+                            it.substringBefore('.') in setOf("isDeleted", "deletedAt", "deletedByUid", "movedToPrivate")
+                        }
+                        val patch = when {
+                            deletionChange && fresh[index].revision() != null ->
+                                ordinaryMoneyLifecycle(collection, uid, fresh[index], business, now)
+                            deletionChange -> business // preserve schema-0 lifecycle compatibility
+                            else -> business + revisionFields(uid, familyId, personal, fresh[index],
+                                checkNotNull(lineage[personal to Ledger.id(opened)]))
+                        }
                         tx.update(ref, patch)
                     }
                 }

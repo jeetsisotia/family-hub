@@ -110,7 +110,7 @@ fun DataToolsScreen(env: AppEnv) {
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     // Everything you can see, deleted entries included (they are not in env.data).
-    var raw by remember { mutableStateOf<Map<String, List<Rec>>>(emptyMap()) }
+    var raw by remember(env.uid, env.familyId) { mutableStateOf<Map<String, List<Rec>>>(emptyMap()) }
     var reload by remember { mutableStateOf(0) }
     LaunchedEffect(env.familyId, env.uid, reload) {
         val streams = COLLECTIONS.map { collection -> env.repo.observeMerged(env.familyId, env.uid, collection) }
@@ -122,6 +122,10 @@ fun DataToolsScreen(env: AppEnv) {
         raw.flatMap { (c, l) -> l.filter { it["isDeleted"] == true && it["skipped"] != true && it["movedToPrivate"] != true }.map { c to it } }
             .sortedByDescending { (_, r) -> (r["deletedAt"] as? Number)?.toLong() ?: 0L }
     }
+
+    // Protected Money records retain their history; do not offer unsupported hard deletion.
+    fun protectedDeletion(r: Rec): Boolean = r.containsKey("scopeSchema") || r.containsKey("scopeMoveId")
+    val hasProtectedDeleted = deleted.any { (_, r) -> protectedDeletion(r) }
 
     var pendingReset by remember { mutableStateOf<String?>(null) }
     var askSettings by remember { mutableStateOf(false) }
@@ -137,8 +141,8 @@ fun DataToolsScreen(env: AppEnv) {
         dismissButton = { TextButton(onClick = { askSettings = false }) { Text("Cancel") } })
     var typed by remember { mutableStateOf("") }
     var restoreFile by remember { mutableStateOf<Backup?>(null) }
-    var confirmPurge by remember { mutableStateOf<Pair<String, Rec>?>(null) }
-    var confirmEmpty by remember { mutableStateOf(false) }
+    var confirmPurge by remember(env.uid, env.familyId) { mutableStateOf<Pair<String, Rec>?>(null) }
+    var confirmEmpty by remember(env.uid, env.familyId) { mutableStateOf(false) }
 
     /** The backup text and how many pictures the entries refer to that could not be read from this phone. */
     fun backupJson(records: Map<String, List<Rec>>, memoryPhotos: JSONObject): Pair<String, Int> {
@@ -429,20 +433,22 @@ fun DataToolsScreen(env: AppEnv) {
         GlassDialog(
             onDismissRequest = { confirmEmpty = false },
             title = { Text("Empty Recently deleted?") },
-            text = { Text("${plural(deleted.size, "entry", "entries")} will be removed for everyone and cannot be brought back. Back up first if you might need them.") },
+            text = { Text(if (hasProtectedDeleted) "Protected Money entries cannot be permanently removed. Restore them individually if needed."
+                else "${plural(deleted.size, "entry", "entries")} will be removed for everyone and cannot be brought back. Back up first if you might need them.") },
             confirmButton = {
                 TextButton(onClick = {
                     confirmEmpty = false
                     busy = true
                     scope.launch {
                         try {
+                            check(!hasProtectedDeleted) { "Protected Money entries cannot be permanently removed." }
                             deleted.groupBy({ it.first }, { it.second }).forEach { (c, l) -> env.repo.purgeMany(env.familyId, env.uid, c, l) }
                             message = "Recently deleted is empty."
                         } catch (e: Exception) { message = "Could not empty it: ${e.message}" }
                         busy = false
                         reload++
                     }
-                }) { Text("Delete all for good", color = MaterialTheme.colorScheme.error) }
+                }, enabled = !hasProtectedDeleted) { Text("Delete all for good", color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = { TextButton(onClick = { confirmEmpty = false }) { Text("Cancel") } }
         )
@@ -513,10 +519,11 @@ fun DataToolsScreen(env: AppEnv) {
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("RECENTLY DELETED (${deleted.size})", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
-                    if (env.isAdmin && deleted.isNotEmpty()) TextButton(onClick = { confirmEmpty = true }) { Text("Empty", color = MaterialTheme.colorScheme.error) }
+                    if (env.isAdmin && deleted.isNotEmpty()) TextButton(onClick = { confirmEmpty = true }, enabled = !hasProtectedDeleted) { Text("Empty", color = MaterialTheme.colorScheme.error) }
                 }
             }
-            if (deleted.isEmpty()) item { Text("Nothing here. Shared entries anyone deletes wait here until an admin removes them for good.", style = MaterialTheme.typography.bodySmall) }
+            if (deleted.isEmpty()) item { Text("Nothing here. Recoverable personal and shared entries appear here after deletion.", style = MaterialTheme.typography.bodySmall) }
+            if (hasProtectedDeleted) item { Text("Protected Money entries can be restored when eligible, but cannot be permanently deleted.", style = MaterialTheme.typography.bodySmall) }
             items(deleted.take(300)) { (c, r) ->
                 GlassCard(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
                     Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -531,13 +538,13 @@ fun DataToolsScreen(env: AppEnv) {
                                 style = MaterialTheme.typography.labelSmall
                             )
                         }
-                        TextButton(onClick = {
+                        if (!r.containsKey("scopeMoveId") && !r.containsKey("scopeMovedToKind") && !(c == "items" && protectedDeletion(r))) TextButton(onClick = {
                             scope.launch {
                                 try { env.repo.restoreScoped(env.familyId, env.uid, c, r); reload++; Toast.makeText(context, "Restored", Toast.LENGTH_SHORT).show() }
                                 catch (e: Exception) { message = "Could not restore: ${e.message}" }
                             }
                         }) { Text("Restore") }
-                        if (env.isAdmin) IconButton(onClick = { confirmPurge = c to r }) { Icon(Icons.Outlined.DeleteForever, "Delete for good", tint = Color(0xFFD93025)) }
+                        if (env.isAdmin && !protectedDeletion(r)) IconButton(onClick = { confirmPurge = c to r }) { Icon(Icons.Outlined.DeleteForever, "Delete for good", tint = Color(0xFFD93025)) }
                     }
                 }
             }

@@ -23,11 +23,9 @@ import org.json.JSONObject
 /**
  * Deletes the server has not answered yet, remembered on the phone so the outcome survives the app being closed or killed.
  *
- * A delete is written to the local cache at once and sent to the server later. If the app dies in between, Firestore
- * re-sends the write on the next start, but when the server then REFUSES it the SDK just drops it and the entry quietly
- * comes back: nobody is told. This marker closes that gap. It is written when the user confirms a delete, removed when
- * the server accepts it, and checked the next time Finance opens: if the server still has the entry, the user gets a
- * dialog (not a toast, not tied to the screen that started the delete) that must be acknowledged.
+ * This is a status marker, not a queued operation or a replay journal. Older writes may be queued by Firestore,
+ * while Money lifecycle transactions require an online acknowledgement. After interruption, read the server to
+ * report whether the record is still present; do not replay or infer a refusal from an unknown result.
  *
  * Only ids and the title are kept (no amounts, no personal data beyond what the list already shows on this phone).
  */
@@ -62,18 +60,23 @@ object PendingDeletes {
         else db.collection("families").document(i.familyId).collection("expenses").document(i.docId)
 
     /**
-     * Settles every remembered delete for this user. Returns the entries the server did NOT delete (refused), after
-     * dropping the markers that are resolved. Markers stay when the server cannot be reached yet.
+     * Checks remembered deletions for this account. Reports entries still live when checked.
+     * Markers stay when the server cannot be reached or queued SDK writes are not settled.
      */
-    suspend fun reconcile(c: Context, uid: String): List<Item> = withContext(Dispatchers.IO) {
-        val mine = all(c).filter { it.uid == uid }
+    suspend fun reconcile(c: Context, uid: String, familyId: String): List<Item> = withContext(Dispatchers.IO) {
+        val mine = all(c).filter { it.uid == uid && (it.private || it.familyId == familyId) }
         if (mine.isEmpty()) return@withContext emptyList()
+        val account = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser
+        if (account?.uid != uid) return@withContext emptyList()
         val db = FirebaseFirestore.getInstance()
-        // Let the SDK finish sending what it still holds; a refused write is dropped, an accepted one acknowledged.
-        withTimeoutOrNull(15_000) { runCatching { db.waitForPendingWrites().await() } }
+        // A timed-out queue or an account replacement is not evidence that a request failed.
+        val settled = withTimeoutOrNull(15_000) { runCatching { db.waitForPendingWrites().await() }.isSuccess } == true
+        if (!settled) return@withContext emptyList()
         val refused = mutableListOf<Item>()
         for (i in mine) {
+            if (com.google.firebase.auth.FirebaseAuth.getInstance().currentUser !== account) return@withContext emptyList()
             val snap = withTimeoutOrNull(10_000) { runCatching { ref(db, i).get(Source.SERVER).await() }.getOrNull() } ?: continue
+            if (com.google.firebase.auth.FirebaseAuth.getInstance().currentUser !== account) return@withContext emptyList()
             val deleted = !snap.exists() || snap.getBoolean("isDeleted") == true
             if (deleted) remove(c, i) else { refused += i; remove(c, i) }
         }
@@ -81,18 +84,18 @@ object PendingDeletes {
     }
 }
 
-/** Shows, once per refused delete, that the entry was NOT deleted. Place once on the Finance home. */
+/** Reports entries still present during a server check. Place once on the Finance home. */
 @Composable
-fun PendingDeleteNotices(uid: String) {
+fun PendingDeleteNotices(uid: String, familyId: String) {
     val ctx = LocalContext.current
-    var refused by remember { mutableStateOf<List<PendingDeletes.Item>>(emptyList()) }
-    LaunchedEffect(uid) { refused = PendingDeletes.reconcile(ctx, uid) }
+    var refused by remember(uid, familyId) { mutableStateOf<List<PendingDeletes.Item>>(emptyList()) }
+    LaunchedEffect(uid, familyId) { refused = PendingDeletes.reconcile(ctx, uid, familyId) }
     if (refused.isNotEmpty()) {
         AlertDialog(
             onDismissRequest = {},
             title = { Text("Delete not completed") },
             text = {
-                Text(refused.joinToString("\n") { "“${it.title.ifBlank { "An entry" }}” was not deleted: the server refused the change, so the entry is back in your list." })
+                Text(refused.joinToString("\n") { "“${it.title.ifBlank { "An entry" }}” was still present when the server was checked. Review the entry before attempting another delete." })
             },
             confirmButton = { TextButton(onClick = { refused = emptyList() }) { Text("OK") } },
         )

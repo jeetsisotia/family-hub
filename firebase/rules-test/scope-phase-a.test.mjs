@@ -7,7 +7,7 @@ import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc, updateDoc, deleteDoc, deleteField, serverTimestamp } from 'firebase/firestore';
+import { doc, getDoc, setDoc, updateDoc, deleteDoc, deleteField, serverTimestamp, writeBatch } from 'firebase/firestore';
 
 let env;
 const A = 'fam-a';
@@ -255,6 +255,233 @@ test('schema-1 Money item create and ordinary update do not authorize a type or 
   await assertFails(updateDoc(d, { scopeMoveId: 'f'.repeat(64), scopeRevision: 2 }));
   assert.equal((await raw(path)).title, 'Updated');
   assert.equal((await raw(path)).scopeRevision, 1);
+});
+
+const deletedAt = 1700000000000;
+const softDelete = (uid, revision) => ({ isDeleted: true, deletedAt, deletedByUid: uid, scopeRevision: revision });
+const restore = revision => ({
+  isDeleted: false, deletedAt: deleteField(), deletedByUid: deleteField(), scopeRevision: revision,
+});
+
+test('ordinary schema-1 personal and current-family expense lifecycle preserves exact payload and increments revision', async () => {
+  for (const [path, uid, original] of [
+    [personal('solo', 'ordinary-lifecycle'), 'solo', {
+      ...expense('solo', 'personal', '', 2), accountId: '', account: 'None', cardId: '', card: 'None',
+      toAccountId: '', toAccount: 'None',
+    }],
+    [family(B, 'ordinary-lifecycle'), member, { ...expense(actor, 'family', B, 2), type: 'INCOME' }],
+  ]) {
+    await seed(path, original);
+    const d = ref(uid, path);
+    await assertSucceeds(updateDoc(d, softDelete(uid, 3)));
+    assert.deepEqual(await raw(path), { ...original, ...softDelete(uid, 3) });
+    await assertSucceeds(updateDoc(d, restore(4)));
+    assert.deepEqual(await raw(path), { ...original, scopeRevision: 4 });
+    await assertFails(deleteDoc(d)); // hard deletion stays held, even after restore
+  }
+});
+
+test('schema-1 lifecycle requires exact revision, actor, marker shape and no business or provenance patch', async () => {
+  const path = personal(actor, 'ordinary-lifecycle-forgery');
+  const original = expense(actor, 'personal', '', 2);
+  await seed(path, original);
+  const d = ref(actor, path);
+  const deletion = softDelete(actor, 3);
+  for (const patch of [
+    { isDeleted: true }, softDelete(actor, 2), softDelete(actor, 4),
+    { ...deletion, deletedAt: 0 }, { ...deletion, deletedAt: '1700000000000' },
+    { ...deletion, deletedAt: 0.25 }, { ...deletion, deletedAt: deleteField() },
+    { ...deletion, deletedByUid: admin }, { ...deletion, deletedByUid: deleteField() },
+    { ...deletion, amountInr: 10 }, { ...deletion, title: 'Other payload' },
+    { ...deletion, scopePersonalUid: admin }, { ...deletion, scopeLineageId: otherLineage },
+    { ...deletion, movedToPrivate: true }, { ...deletion, scopeMoveId: 'a'.repeat(64) },
+    { ...deletion, _scopeReadUid: actor },
+  ]) {
+    await assertFails(updateDoc(d, patch));
+    assert.deepEqual(await raw(path), original);
+  }
+  await assertFails(updateDoc(ref(admin, path), deletion));
+  await assertSucceeds(updateDoc(d, deletion));
+  const removed = { ...original, ...deletion };
+  for (const patch of [
+    restore(3), restore(5), { isDeleted: false, scopeRevision: 4 },
+    { ...restore(4), deletedAt: null, deletedByUid: null }, { ...restore(4), deletedByUid: actor },
+    { ...restore(4), title: 'Different on restore' }, { ...restore(4), scopeLineageId: otherLineage },
+    { ...restore(4), movedToPrivate: true }, { ...restore(4), scopeMovedToKind: 'family' },
+    { title: 'Edit deleted payload', scopeRevision: 4 }, softDelete(actor, 4),
+  ]) {
+    await assertFails(updateDoc(d, patch));
+    assert.deepEqual(await raw(path), removed);
+  }
+  await assertFails(deleteDoc(d));
+  await assertSucceeds(updateDoc(d, restore(4)));
+  assert.deepEqual(await raw(path), { ...original, scopeRevision: 4 });
+});
+
+test('schema-1 ordinary lifecycle rejects both deletion and restoration of linked, malformed or non-ordinary rows', async () => {
+  const protectedShapes = [
+    { type: 'EMI' }, { type: 'TRANSFER' }, { refundOf: 'purchase' }, { refundAmount: 1 },
+    { refundCreditId: 'credit' }, { refundAppliedPaise: 0 }, { isRefund: true },
+    { pendingLoanCredit: true }, { pendingLoanCredit: 'false' }, { excessPaise: '0' },
+    { importedRenewal: true }, { importedRenewal: 'false' }, { mergedInto: 'debit' },
+    { loanId: 'loan' }, { loanEvent: 'PREPAY' }, { loanLinkSourceId: 'debit' },
+    { loanLinkUndo: {} }, { loanLinkMergedUndo: {} }, { emiLinkUndo: {} },
+    { emiMergedOriginals: {} }, { emiLinkedAt: 0 }, { principalPaise: 0 },
+    { interestPaise: 0 }, { feePaise: 0 }, { unallocatedPaise: 0 },
+    { reversed: true }, { reversed: 'false' }, { reversedAtMillis: 1 },
+    { statusBeforeReversal: 'POSTED' }, { subscriptionId: 'sub' }, { dueKey: 'due' },
+    { dueKind: 'loan' }, { dueDateMillis: 1 }, { installmentNo: 1 },
+    { accountId: 'account' }, { cardId: 'card' }, { account: 'Bank' }, { card: 'Bank' },
+    { accountId: 'None' }, { cardId: 'None' },
+    { toAccountId: 'account' }, { toAccount: 'Bank' }, { statementReferenceKey: 'statement' },
+    { sourceKey: 'source' }, { transactionId: 'related' }, { operationId: 'operation' },
+    { duplicateOf: 'duplicate' }, { refNo: 'ref' }, { statementSettlementCorrected: true },
+    { paidByUid: 'payer' }, { splitMode: 'equal' }, { splitSharesPaise: {} },
+    { foreignCurrency: 'USD' }, { foreignAmount: 1 }, { fxRate: 80 }, { fxRateDateMillis: 1 },
+    { fxRateSource: 'source' }, { fxFeeInr: 1 }, { fxRefRate: 80 }, { fxRefRateDateMillis: 1 },
+    { fxRefSource: 'source' }, { rupeeAmountMissing: true }, { rupeeAmountConfirmed: true },
+    { sourceReviewRequired: true },
+    { settled: true }, { skipped: true }, { notExpense: true }, { movedToPrivate: true },
+    { scopeMoveId: 'a'.repeat(64) },
+  ];
+  for (const [i, patch] of protectedShapes.entries()) {
+    const p = personal(actor, 'ordinary-lifecycle-protected-' + i);
+    const original = { ...expense(actor, 'personal', '', 2), ...patch };
+    await seed(p, original);
+    await assertFails(updateDoc(ref(actor, p), softDelete(actor, 3)));
+    assert.deepEqual(await raw(p), original);
+    const removed = { ...original, ...softDelete(actor, 3) };
+    await seed(p, removed);
+    await assertFails(updateDoc(ref(actor, p), restore(4)));
+    assert.deepEqual(await raw(p), removed);
+  }
+});
+
+test('malformed deletion markers and schema-1 Money item lifecycle stay held', async () => {
+  for (const [i, patch] of [
+    { isDeleted: true }, { ...softDelete(actor, 3), deletedAt: null },
+    { ...softDelete(actor, 3), deletedByUid: '' }, { ...softDelete(actor, 3), deletedByUid: 'not/a/uid' },
+  ].entries()) {
+    const path = personal(actor, 'bad-delete-marker-' + i);
+    const original = { ...expense(actor, 'personal', '', 3), ...patch };
+    await seed(path, original);
+    await assertFails(updateDoc(ref(actor, path), restore(4)));
+    assert.deepEqual(await raw(path), original);
+  }
+  for (const [path, uid, original] of [
+    [personal(actor, 'ordinary-item', 'items'), actor, { type: 'account', title: 'Synthetic account', ...scope(actor, 'personal', '', 2) }],
+    [family(B, 'ordinary-item', 'items'), member, { type: 'subscription', title: 'Synthetic subscription', ...scope(actor, 'family', B, 2) }],
+  ]) {
+    await seed(path, original);
+    await assertFails(updateDoc(ref(uid, path), softDelete(uid, 3)));
+    assert.deepEqual(await raw(path), original);
+    const removed = { ...original, ...softDelete(uid, 3) };
+    await seed(path, removed);
+    await assertFails(updateDoc(ref(uid, path), restore(4)));
+    await assertFails(deleteDoc(ref(uid, path)));
+    assert.deepEqual(await raw(path), removed);
+  }
+});
+
+test('family lifecycle requires active path and Finance Edit in both directions, including profile-switch batch', async () => {
+  const active = family(B, 'lifecycle-auth-active');
+  const inactive = family(A, 'lifecycle-auth-inactive');
+  const current = expense(actor, 'family', B, 2);
+  const stale = expense(actor, 'family', A, 2);
+  await seed(active, current);
+  await seed(inactive, stale);
+  const viewOnly = 'view-only';
+  await seed(`families/${B}/members/${viewOnly}`, { uid: viewOnly, status: 'ACTIVE', perms: { finance: 'view' } });
+  await seed(`users/${viewOnly}`, { uid: viewOnly, familyIds: [A, B], activeFamilyId: B });
+  for (const uid of [viewOnly, restricted, 'stranger']) {
+    await assertFails(updateDoc(ref(uid, active), softDelete(uid, 3)));
+  }
+  await assertFails(updateDoc(ref(member, inactive), softDelete(member, 3)));
+  const db = dbAs(member);
+  const batch = writeBatch(db);
+  batch.update(doc(db, `users/${member}`), { activeFamilyId: A });
+  batch.update(doc(db, active), softDelete(member, 3));
+  await assertFails(batch.commit());
+  assert.equal((await raw(`users/${member}`)).activeFamilyId, B);
+  assert.deepEqual(await raw(active), current);
+  assert.deepEqual(await raw(inactive), stale);
+  await seed(active, { ...current, ...softDelete(actor, 3) });
+  await seed(inactive, { ...stale, ...softDelete(actor, 3) });
+  for (const uid of [viewOnly, restricted, 'stranger']) {
+    await assertFails(updateDoc(ref(uid, active), restore(4)));
+  }
+  await assertFails(updateDoc(ref(member, inactive), restore(4)));
+  await assertSucceeds(updateDoc(ref(member, active), restore(4)));
+  assert.deepEqual(await raw(active), { ...current, scopeRevision: 4 });
+});
+
+test('ordinary schema-1 restore retains visible collision safety without a Finance-none chosen-ID oracle', async () => {
+  await seed(family(B, 'lifecycle-collision'), expense(actor, 'family', B));
+  // Both hidden-family existence cases must have the same outcome for restricted member.
+  for (const id of ['lifecycle-collision', 'lifecycle-no-collision']) {
+    const path = personal(restricted, id);
+    const original = expense(restricted, 'personal', '', 2);
+    await seed(path, { ...original, ...softDelete(restricted, 3) });
+    await assertSucceeds(updateDoc(ref(restricted, path), restore(4)));
+    assert.deepEqual(await raw(path), { ...original, scopeRevision: 4 });
+  }
+  // The owner can read the active family opposite record; collision stays held for review.
+  const own = personal(actor, 'lifecycle-collision');
+  const removed = { ...expense(actor, 'personal', '', 2), ...softDelete(actor, 3) };
+  await seed(own, removed);
+  await assertFails(updateDoc(ref(actor, own), restore(4)));
+  assert.deepEqual(await raw(own), removed);
+  // Family restoration may inspect the requester's own readable personal counterpart.
+  const opposite = family(B, 'lifecycle-family-collision');
+  await seed(opposite, { ...expense(actor, 'family', B, 2), ...softDelete(actor, 3) });
+  await seed(personal(member, 'lifecycle-family-collision'), expense(member, 'personal'));
+  await assertFails(updateDoc(ref(member, opposite), restore(4)));
+  assert.equal((await raw(opposite)).isDeleted, true);
+});
+
+test('ordinary schema-1 deletion is never proof of a move for a readable markerless opposite record', async () => {
+  for (const [src, dst, sourceData] of [
+    [personal(actor, 'personal-deleted-copy'), family(B, 'personal-deleted-copy'), expense(actor, 'personal', '', 2)],
+    [family(B, 'family-deleted-copy'), personal(actor, 'family-deleted-copy'), expense(actor, 'family', B, 2)],
+  ]) {
+    await seed(src, sourceData);
+    const db = dbAs(actor);
+    const batch = writeBatch(db);
+    batch.update(doc(db, src), softDelete(actor, 3));
+    batch.set(doc(db, dst), business); // markerless destination does not inherit provenance
+    await assertFails(batch.commit());
+    assert.deepEqual(await raw(src), sourceData);
+    assert.equal(await raw(dst), undefined);
+    await assertSucceeds(updateDoc(ref(actor, src), softDelete(actor, 3)));
+    await assertFails(setDoc(ref(actor, dst), business));
+    assert.equal(await raw(dst), undefined);
+    const legacyRemoved = { ...business, isDeleted: true, deletedAt, deletedByUid: actor };
+    await seed(dst, legacyRemoved);
+    await assertFails(updateDoc(ref(actor, dst), {
+      isDeleted: false, deletedAt: deleteField(), deletedByUid: deleteField(),
+    }));
+    assert.deepEqual(await raw(dst), legacyRemoved);
+    assert.deepEqual(await raw(src), { ...sourceData, ...softDelete(actor, 3) });
+  }
+});
+
+test('Phase A schema-0 opposite deleted compatibility remains, and inaccessible-family case stays no-oracle', async () => {
+  for (const [src, dst] of [
+    [personal(actor, 'legacy-personal-delete'), family(B, 'legacy-personal-delete')],
+    [family(B, 'legacy-family-delete'), personal(actor, 'legacy-family-delete')],
+  ]) {
+    await seed(src, { ...business, isDeleted: true });
+    await assertSucceeds(setDoc(ref(actor, dst), business));
+    assert.deepEqual(await raw(dst), business);
+  }
+  // Unknown hidden-family source identity cannot be used to produce an oracle.
+  // This is a residual legacy markerless ambiguity, not Phase-B closure.
+  const hidden = family(B, 'hidden-deleted-schema-one');
+  await seed(hidden, { ...expense(actor, 'family', B, 2), ...softDelete(actor, 3) });
+  await assertFails(getDoc(ref(restricted, hidden)));
+  for (const id of ['hidden-deleted-schema-one', 'hidden-absent']) {
+    await assertSucceeds(setDoc(ref(restricted, personal(restricted, id)), business));
+  }
 });
 
 test('legacy EMI reversal normalization retains exact prior status and timestamp; linked or malformed rows stay blocked', async () => {

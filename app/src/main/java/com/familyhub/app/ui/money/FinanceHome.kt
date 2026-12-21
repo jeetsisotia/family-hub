@@ -180,17 +180,17 @@ internal fun TransactionDetails(env: AppEnv, rec: Rec, all: List<Rec>, onDismiss
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var confirmDelete by remember { mutableStateOf(false) }
     // Three outcomes are never confused (W2): ACCEPTED (the server confirmed: the sheet closes), PENDING (the change is
-    // saved on this phone but the server has not answered yet: said so, no success claimed, no second delete offered),
-    // and REFUSED (the server said no: reason shown with Retry, or a notice if the sheet was already closed).
+    // awaiting server acknowledgement: no success claimed, no second delete offered),
+    // and UNCONFIRMED (an error or unknown outcome: check the refreshed list before retrying).
     var deleting by remember { mutableStateOf(false) }
     var deletePending by remember { mutableStateOf(false) }
     var deleteError by remember { mutableStateOf<String?>(null) }
     var sheetGone by remember { mutableStateOf(false) }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { sheetGone = true } }
     fun refused(e: Exception) {
-        val msg = "Could not delete: " + (e.message?.takeIf { it.isNotBlank() } ?: "the server refused the change.") + " Nothing was removed."
+        val msg = "Delete not confirmed: " + (e.message?.takeIf { it.isNotBlank() } ?: "No server confirmation.") + " Reopen the list and check Recently deleted before retrying."
         deleting = false; deletePending = false
-        if (sheetGone) android.widget.Toast.makeText(ctx, "Delete was not accepted: " + msg.removePrefix("Could not delete: "), android.widget.Toast.LENGTH_LONG).show()
+        if (sheetGone) android.widget.Toast.makeText(ctx, msg, android.widget.Toast.LENGTH_LONG).show()
         else deleteError = msg
     }
     fun runDelete() {
@@ -203,7 +203,7 @@ internal fun TransactionDetails(env: AppEnv, rec: Rec, all: List<Rec>, onDismiss
         val write = env.scope.async { runCatching { env.repo.setFieldScoped(env.familyId, env.uid, "expenses", rec, "isDeleted", true) } }
         env.scope.launch {
             try {
-                // The write reaches the local cache at once; only the server's answer counts as "deleted".
+                // Money lifecycle transactions are online-confirmed; only the server's answer counts as "deleted".
                 val answered = kotlinx.coroutines.withTimeoutOrNull(8_000) { write.await().getOrThrow(); true }
                 if (answered == true) { PendingDeletes.remove(ctx, marker); deleting = false; confirmDelete = false; onDismiss(); return@launch }
                 // No answer yet (offline or slow): keep waiting in the background, tell the user the truth meanwhile.
@@ -215,7 +215,7 @@ internal fun TransactionDetails(env: AppEnv, rec: Rec, all: List<Rec>, onDismiss
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                PendingDeletes.remove(ctx, marker)   // answered (refused): reported below, nothing left to reconcile
+                // A failed response may not prove the final persisted state; keep the status marker.
                 refused(e)
             }
         }
@@ -223,14 +223,14 @@ internal fun TransactionDetails(env: AppEnv, rec: Rec, all: List<Rec>, onDismiss
     if (confirmDelete) {
         GlassDialog(
             onDismissRequest = { if (!deleting) { confirmDelete = false; deleteError = null } },
-            title = { Text(when { deleteError != null -> "Delete failed"; deleting -> "Deleting…"; deletePending -> "Waiting to sync"; else -> "Delete this entry?" }) },
+            title = { Text(when { deleteError != null -> "Delete not confirmed"; deleting -> "Deleting…"; deletePending -> "Waiting to sync"; else -> "Delete this entry?" }) },
             text = {
                 Text(
                     when {
                         deleteError != null -> deleteError!!
                         deleting -> "Deleting…"
-                        deletePending -> "The delete is saved on this phone but the server has not confirmed it yet (you may be offline). " +
-                            "It finishes when you are back online. If the server refuses it, the entry comes back and you are told."
+                        deletePending -> "The server has not confirmed this delete. A connection is required; it may fail if you are offline. " +
+                            "Please do not retry while the request is pending. Check Recently deleted after reconnecting."
                         else -> "It moves to Recently deleted (Settings → Data & backup), where it can be restored."
                     },
                     color = if (deleteError != null) Red else Color.Unspecified
@@ -238,7 +238,8 @@ internal fun TransactionDetails(env: AppEnv, rec: Rec, all: List<Rec>, onDismiss
             },
             confirmButton = {
                 if (deletePending) TextButton(onClick = { confirmDelete = false; onDismiss() }) { Text("Close") }
-                else TextButton(enabled = !deleting, onClick = { runDelete() }) { Text(if (deleteError != null) "Retry" else "Delete", color = Red) }
+                else if (deleteError != null) TextButton(onClick = { confirmDelete = false; onDismiss() }) { Text("Check list") }
+                else TextButton(enabled = !deleting, onClick = { runDelete() }) { Text("Delete", color = Red) }
             },
             dismissButton = {
                 if (!deletePending) TextButton(enabled = !deleting, onClick = { confirmDelete = false; deleteError = null }) { Text("Cancel") }
@@ -409,7 +410,7 @@ internal fun TransactionDetails(env: AppEnv, rec: Rec, all: List<Rec>, onDismiss
 @Composable
 fun FinanceDashboard(env: AppEnv) {
     val context = LocalContext.current
-    PendingDeleteNotices(env.uid)
+    PendingDeleteNotices(env.uid, env.familyId)
     val familyView by Space.family
     var offset by rememberSaveable { mutableIntStateOf(0) }
     var adding by remember { mutableStateOf(false) }
