@@ -7,11 +7,14 @@
 </head>
 <body>
 <header class="top">
+  <div class="top-inner">
   <a href="./#studio" class="back" aria-label="Return to SARAH AI Studio"><span aria-hidden="true">‹</span> SARAH AI</a>
   <h1>Video Studio</h1>
   <button id="export" class="primary" disabled>Export clip</button>
+  </div>
 </header>
 <main class="workspace">
+<div class="editing-column">
 <section class="viewer" aria-label="Clip preview">
   <div class="panel-heading"><h2>Preview</h2><span class="local-indicator">Local media</span></div>
   <div class="screen"><canvas id="preview" width="640" height="360" aria-label="Selected video frame"></canvas><div id="empty" class="empty">Select a local video to start.</div></div>
@@ -30,6 +33,7 @@
     <div class="tool-group" role="group" aria-label="Clip editing"><button id="split" disabled>Split at playhead</button><button id="remove" class="danger" disabled>Remove clip</button></div>
   </div>
 </section>
+</div>
 <section class="controls" aria-label="Clip settings">
   <div class="panel-heading"><h2>Clip inspector</h2></div>
   <div id="quick-panels" class="panel-picker" role="group" aria-label="Inspector sections" hidden>

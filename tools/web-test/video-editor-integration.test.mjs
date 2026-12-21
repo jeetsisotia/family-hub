@@ -79,3 +79,13 @@ test('responsive source preserves safe areas, touch targets, landscape layout an
  assert.match(css,/#clips\s*\{[^}]*overflow-x:auto/);
  assert.match(css,/prefers-reduced-motion/);
 });
+test('header and independent editing column share responsive gutters and inspector cannot stretch timeline rows',()=>{
+ const html=file('video-studio.html'),css=file('video-studio.css');
+ assert.match(html,/<header class="top">\s*<div class="top-inner">/);
+ assert.match(html,/<main class="workspace">\s*<div class="editing-column">[\s\S]*?<section class="viewer"[\s\S]*?<section class="timeline"[\s\S]*?<\/section>\s*<\/div>\s*<section class="controls"/);
+ assert.match(css,/\.top-inner,\.workspace\s*\{[^}]*max-width:var\(--workspace-max\)[^}]*padding-inline:var\(--gutter\)/);
+ assert.match(css,/\.editing-column\s*\{[^}]*grid-template-columns:minmax\(0,1fr\)[^}]*gap:var\(--layout-gap\)/);
+ assert.doesNotMatch(css,/grid-row:1\/span 2/);
+ assert.match(css,/#preview\s*\{[^}]*width:100%;\s*height:100%;\s*object-fit:contain/);
+ assert.match(css,/\.tool-group\s*\{[^}]*grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
+});
