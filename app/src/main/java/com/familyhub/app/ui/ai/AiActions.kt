@@ -23,6 +23,8 @@ import com.familyhub.app.ui.modules.startOfDay
 import com.familyhub.app.ui.modules.str
 import com.familyhub.app.ui.money.inr
 import com.google.firebase.firestore.FieldValue
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
@@ -73,8 +75,15 @@ data class AiAction(
 ) {
     /** The record id this card saves under. */
     fun recordId(): String = AiRecordId.forAttempt(attemptId)
+
+    // Failed/cancelled cards may retry in this session, but never rebuild the original
+    // expense with a new date, account or scope. Unexecuted cards expire on restart.
+    internal data class ExpenseDraft(val uid: String, val familyId: String, val personal: Boolean, val data: Rec)
+    internal var expenseDraft: ExpenseDraft? = null
+    internal val expenseLock = Mutex()
 }
 
+internal fun AiAction.isExpenseCreation() = kind in setOf("expense", "income", "bill")
 
 private val DONE_CLAIM = Regex(
     "\\b(i've|i have|i'?ve now|has been|have been|is now|are now|done|booked|added|applied|logged|saved|set up|searched|ordered|sent)\\b",
@@ -418,7 +427,11 @@ suspend fun applyAction(env: AppEnv, context: Context, a: AiAction) {
                 "createdAt" to now
             )
             if (a.kind == "bill") data["dueDateMillis"] = day
-            repo.saveScoped(env.familyId, env.uid, "expenses", null, data, a.private, announce = true, newId = a.recordId())
+            val draft = a.expenseDraft ?: AiAction.ExpenseDraft(env.uid, env.familyId, a.private, data.toMap())
+                .also { a.expenseDraft = it }
+            check(draft.uid == env.uid && draft.personal == a.private &&
+                (draft.personal || draft.familyId == env.familyId)) { "The account or family changed. Ask again." }
+            a.created = repo.createAiExpense(draft.familyId, draft.uid, draft.personal, a.attemptId, a.recordId(), draft.data)
         }
         "note" -> repo.saveScoped(env.familyId, env.uid, "items", null,
             mapOf("type" to "note", "title" to a.title, "category" to a.category.ifBlank { "General" },
@@ -540,11 +553,20 @@ suspend fun applyAction(env: AppEnv, context: Context, a: AiAction) {
  * Runs a confirmed action for either AI screen and records the real result. The card only shows done after
  * [applyAction] returned, that is after the save succeeded (for a category change, after the server confirmed it).
  */
-suspend fun runAiAction(env: AppEnv, context: Context, a: AiAction): Boolean = try {
-    env.repo.lastCreated = null
+suspend fun runAiAction(env: AppEnv, context: Context, a: AiAction): Boolean =
+    if (a.isExpenseCreation()) a.expenseLock.withLock {
+        when (a.state) {
+            "added" -> true
+            "undone", "expired", "dismissed" -> false
+            else -> executeAiAction(env, context, a)
+        }
+    } else executeAiAction(env, context, a)
+
+private suspend fun executeAiAction(env: AppEnv, context: Context, a: AiAction): Boolean = try {
+    if (!a.isExpenseCreation()) env.repo.lastCreated = null
     a.error = ""
     applyAction(env, context, a)
-    a.created = if (a.kind == FinanceActions.KIND) null else env.repo.lastCreated
+    if (!a.isExpenseCreation()) a.created = if (a.kind == FinanceActions.KIND) null else env.repo.lastCreated
     a.state = "added"
     AiAudit.record(context, env.uid, a, true)
     true
@@ -565,7 +587,12 @@ object AiActionStore {
         put("c", a.category); put("me", a.method); put("ac", a.account); put("p", a.payee); put("mb", a.member); put("r", a.repeat)
         put("pv", a.private); put("sv", a.service); put("q", a.query); put("pl", a.place); put("col", a.collection)
         put("s", if (a.state in setOf("added", "undone")) a.state else "expired"); put("e", a.error)
-        a.created?.let { put("cc", it.collection); put("ci", it.id); put("cp", it.private) }
+        if (a.isExpenseCreation()) put("ea", a.attemptId)
+        a.created?.let {
+            put("cc", it.collection); put("ci", it.id); put("cp", it.private)
+            it.expenseProof?.let { proof -> put("cep", proof) }
+            it.expenseAttempt?.let { attempt -> put("cea", attempt) }
+        }
         a.undoAt?.let { put("u", it) }
     }
 
@@ -576,8 +603,12 @@ object AiActionStore {
         account = o.optString("ac"), payee = o.optString("p"), member = o.optString("mb"), repeat = o.optString("r"),
         private = o.optBoolean("pv"), service = o.optString("sv"), query = o.optString("q"), place = o.optString("pl"),
         collection = o.optString("col"), state = o.optString("s", "expired"), error = o.optString("e"),
-        created = if (o.has("ci")) com.familyhub.app.data.remote.RecordRepository.Created(o.optString("cc"), o.optString("ci"), o.optBoolean("cp")) else null,
-        undoAt = if (o.has("u")) o.optLong("u") else null
+        created = if (o.has("ci")) com.familyhub.app.data.remote.RecordRepository.Created(
+            o.optString("cc"), o.optString("ci"), o.optBoolean("cp"),
+            o.optString("cep").takeIf { it.isNotBlank() }, o.optString("cea").takeIf { it.isNotBlank() }) else null,
+        undoAt = if (o.has("u")) o.optLong("u") else null,
+        attemptId = o.optString("ea").takeIf { it.matches(Regex("[a-f0-9]{32}")) }
+            ?: java.util.UUID.randomUUID().toString().replace("-", "")
     )
 }
 
@@ -585,14 +616,20 @@ object AiActionStore {
 fun canUndo(a: AiAction) = a.created != null || a.undoAt != null
 
 /** Undo from a card: a category change goes back through the change log; an added record is deleted the normal way. */
-suspend fun undoAiAction(env: AppEnv, context: Context, a: AiAction): Boolean = try {
+suspend fun undoAiAction(env: AppEnv, context: Context, a: AiAction): Boolean =
+    if (a.isExpenseCreation() || a.created?.collection == "expenses") a.expenseLock.withLock {
+        if (a.state == "undone") true else if (a.state != "added") false else executeAiUndo(env, context, a)
+    } else executeAiUndo(env, context, a)
+
+private suspend fun executeAiUndo(env: AppEnv, context: Context, a: AiAction): Boolean = try {
     if (a.kind == FinanceActions.KIND) {
         FinanceActions.undo(env, context, a)
     } else if (a.kind in ReminderGateway.KINDS) {
         ReminderGateway.undo(env, a)
     } else {
         val c = a.created ?: throw IllegalStateException("Nothing to undo.")
-        env.repo.deleteScoped(env.familyId, env.uid, c.collection, mapOf("id" to c.id, PRIVATE_FLAG to c.private))
+        if (c.collection == "expenses") env.repo.undoAiExpense(env.familyId, env.uid, c)
+        else env.repo.deleteScoped(env.familyId, env.uid, c.collection, mapOf("id" to c.id, PRIVATE_FLAG to c.private))
     }
     a.state = "undone"
     a.error = ""

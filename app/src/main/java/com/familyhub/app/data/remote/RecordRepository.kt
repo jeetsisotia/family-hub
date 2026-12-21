@@ -15,6 +15,7 @@ import com.familyhub.app.family.AccessState
 import com.familyhub.app.money.Ledger
 import com.familyhub.app.money.Duplicates
 import com.familyhub.app.money.StatementImport
+import com.familyhub.app.money.scope.AiExpenseProof
 import java.security.MessageDigest
 import com.familyhub.app.family.Permissions
 import com.google.firebase.firestore.FieldValue
@@ -620,6 +621,76 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
         }.await()
     }
 
+    /**
+     * An AI card can create exactly once. The private receipt and expense are committed together,
+     * including on a retry after a lost acknowledgement. Never overwrite an existing expense.
+     */
+    suspend fun createAiExpense(familyId: String, uid: String, personal: Boolean, attempt: String,
+                                id: String, original: Rec): Created {
+        AiExpenseProof.requireAttempt(attempt, id)
+        val auth = FirebaseAuth.getInstance()
+        val account = checkNotNull(auth.currentUser?.takeIf { it.uid == uid }) { "Sign in to add a transaction." }
+        val ref = target(familyId, uid, "expenses", personal).document(id)
+        val receipt = privateCol(uid, AiExpenseProof.RECEIPTS).document(attempt)
+        val payload = clean(original).apply { put(AiExpenseProof.NONCE, attempt) }
+        val proof = AiExpenseProof.proof(uid, ref.path, attempt, payload)
+        val created = firestore.runTransaction { tx ->
+            tx.checkFinanceScope(auth, account, familyId, personal)
+            val prior = tx.get(receipt).data
+            val current = tx.get(ref).data
+            val write = AiExpenseProof.shouldCreate(prior, current, uid, ref.path, attempt, proof)
+            check(auth.currentUser === account) { "The signed-in account changed." }
+            if (write) {
+                tx.set(ref, payload)
+                tx.set(receipt, AiExpenseProof.receipt(proof))
+            }
+            check(auth.currentUser === account) { "The signed-in account changed." }
+            write
+        }.await()
+        // Side effects only on the actual creation, not on an exact replay.
+        if (created && auth.currentUser === account) {
+            com.familyhub.app.core.platform.EventBus.publish(com.familyhub.app.core.platform.AppEvent(
+                "created", "expenses", payload["type"]?.toString().orEmpty(), id,
+                payload["title"]?.toString().orEmpty(), payload["source"]?.toString().orEmpty()))
+            if (!personal) PushHooks.announce(familyId, "expense", id)
+        }
+        return Created("expenses", id, personal, proof, attempt)
+    }
+
+    /** Reverse only this card's unchanged persisted creation, never an ID-only legacy action. */
+    suspend fun undoAiExpense(familyId: String, uid: String, created: Created) {
+        require(created.collection == "expenses")
+        val attempt = requireNotNull(created.expenseAttempt) { "This older card has no verified creation. Review it in Money." }
+        val proof = requireNotNull(created.expenseProof) { "This older card has no verified creation. Review it in Money." }
+        AiExpenseProof.requireAttempt(attempt, created.id)
+        val auth = FirebaseAuth.getInstance()
+        val account = checkNotNull(auth.currentUser?.takeIf { it.uid == uid }) { "Sign in to undo this transaction." }
+        val ref = target(familyId, uid, "expenses", created.private).document(created.id)
+        val receipt = privateCol(uid, AiExpenseProof.RECEIPTS).document(attempt)
+        val now = System.currentTimeMillis()
+        firestore.runTransaction { tx ->
+            tx.checkFinanceScope(auth, account, familyId, created.private)
+            val prior = tx.get(receipt).data
+            val snapshot = tx.get(ref)
+            val persisted = snapshot.data
+            val write = AiExpenseProof.shouldUndo(prior, persisted, uid, ref.path, attempt, proof)
+            check(auth.currentUser === account) { "The signed-in account changed." }
+            if (write) {
+                val original = checkNotNull(persisted)
+                val current = SyncMath.documentRecord(snapshot.id, original, created.private)
+                guardRefundEdit("expenses", current)
+                com.familyhub.app.money.LoanPayments.requireUnlinkedDelete(current)
+                val deletion = mapOf("isDeleted" to true, "deletedAt" to now, "deletedByUid" to uid)
+                if (created.private) tx.delete(ref)
+                else tx.update(ref, deletion)
+                // Only opaque proof/state: block delayed recreation and allow an exact acknowledgement retry.
+                tx.set(receipt, AiExpenseProof.reversedReceipt(proof, uid, ref.path, attempt,
+                    if (created.private) null else original + deletion))
+            }
+            check(auth.currentUser === account) { "The signed-in account changed." }
+        }.await()
+    }
+
     /** Saves a record for the family or privately. Moving it between the two keeps the same id. */
     suspend fun saveScoped(
         familyId: String,
@@ -1049,7 +1120,8 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
     }
 
     /** The last record this phone created (collection, id, "Only me"), for Undo of AI actions. */
-    data class Created(val collection: String, val id: String, val private: Boolean)
+    data class Created(val collection: String, val id: String, val private: Boolean,
+                       val expenseProof: String? = null, val expenseAttempt: String? = null)
     @Volatile var lastCreated: Created? = null
 
     /**
