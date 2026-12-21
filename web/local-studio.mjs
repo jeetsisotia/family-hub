@@ -1,6 +1,7 @@
 import { normalEdit, outputSize, validatePhoto, trackPoint, acceptTrackPoint, trackDistance, trackGeoJSON, TRACK_MAX_POINTS } from "./local-tools.mjs";
 
 const photoMarkup = [
+  '<div class="card local-studio"><div class="row wrap"><div class="grow"><h3>Video Studio</h3><p class="small muted">Open the separate local video editor.</p></div><a class="btn" href="./video-studio.html">Open Video Studio</a></div></div>',
   '<div class="card local-studio"><div class="row wrap"><div class="grow"><h3>Private photo studio</h3><p class="small muted">Crop, rotate and adjust a photo on this device. The original stays untouched. Nothing is uploaded.</p></div></div>',
   '<label>Choose a JPEG, PNG or WebP image (max 15 MB)<input id="studioFile" type="file" accept="image/jpeg,image/png,image/webp"></label>',
   '<div class="local-preview"><canvas id="studioCanvas" aria-label="Photo preview"></canvas></div>',

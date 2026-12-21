@@ -1,0 +1,83 @@
+// Local, non-destructive Video Studio project model. No account, network or media bytes.
+export const LIMITS = Object.freeze({files:6, clips:20, bytes:200*1024*1024, fileBytes:100*1024*1024,
+  seconds:600, exportSeconds:60, maxEdge:4096, minClip:0.1});
+const ALLOWED = new Set(['video/mp4','video/quicktime','video/webm','video/x-m4v','video/m4v']);
+const NEUTRAL = Object.freeze({brightness:0,contrast:0,saturation:0});
+function finite(v,min,max,label) {
+  if (typeof v !== 'number' || !Number.isFinite(v) || v < min || v > max) throw new Error('Invalid '+label+'.');
+  return v;
+}
+function identifier(v) {
+  if (typeof v !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(v)) throw new Error('Invalid project ID.');
+  return v;
+}
+export function validateSource(s) {
+  if (!s || !ALLOWED.has(s.type)) throw new Error('Choose a supported MP4, MOV or WebM video.');
+  identifier(s.id); finite(s.size,1,LIMITS.fileBytes,'file size');
+  finite(s.duration,LIMITS.minClip,LIMITS.seconds,'duration');
+  for (const k of ['width','height']) {
+    finite(s[k],2,LIMITS.maxEdge,k); if (!Number.isInteger(s[k])) throw new Error('Invalid dimensions.');
+  }
+  if (typeof s.name !== 'string') throw new Error('Invalid file name.');
+  return {id:s.id,name:s.name.slice(0,200),type:s.type,size:s.size,duration:s.duration,width:s.width,height:s.height};
+}
+export const newProject = () => ({clips:[]});
+function grade(g) {
+  return Object.fromEntries(Object.keys(NEUTRAL).map(key=>[key,finite(g[key],-100,100,key)]));
+}
+export function addClip(p,s,id) {
+  const source=validateSource(s); identifier(id);
+  if(p.clips.length>=LIMITS.clips || p.clips.some(c=>c.id===id)) throw new Error('Too many clips or duplicate clip.');
+  return {...p,clips:[...p.clips,{id,source,start:0,end:source.duration,grade:{...NEUTRAL},volume:1,title:''}]};
+}
+function locate(p,id) {
+  const i=p.clips.findIndex(c=>c.id===id);
+  if(i<0) throw new Error('Choose a clip first.');
+  return i;
+}
+export function editClip(p,id,patch) {
+  const i=locate(p,id), c=p.clips[i];
+  const start=finite(patch.start??c.start,0,c.source.duration,'start');
+  const end=finite(patch.end??c.end,0,c.source.duration,'end');
+  if(end-start<LIMITS.minClip-1e-9) throw new Error('Keep at least 0.1 seconds.');
+  const volume=finite(patch.volume??c.volume,0,1,'volume');
+  const title=patch.title??c.title;
+  if(typeof title!=='string'||title.length>120) throw new Error('Title is limited to 120 characters.');
+  const next={...c,start,end,grade:grade({...c.grade,...patch.grade}),volume,title};
+  return {...p,clips:p.clips.map((x,n)=>n===i?next:x)};
+}
+export function splitClip(p,id,t,newId) {
+  const i=locate(p,id),c=p.clips[i]; identifier(newId);
+  if(p.clips.length>=LIMITS.clips||p.clips.some(x=>x.id===newId)) throw new Error('Too many clips or duplicate clip.');
+  finite(t,c.start+LIMITS.minClip,c.end-LIMITS.minClip,'split point');
+  const a={...c,end:t},b={...c,id:newId,start:t,grade:{...c.grade}};
+  return {...p,clips:[...p.clips.slice(0,i),a,b,...p.clips.slice(i+1)]};
+}
+export function moveClip(p,id,delta) {
+  const i=locate(p,id); if(delta!==-1&&delta!==1) throw new Error('Invalid direction.');
+  const j=i+delta; if(j<0||j>=p.clips.length) return p;
+  const clips=p.clips.slice(); [clips[i],clips[j]]=[clips[j],clips[i]];
+  return {...p,clips};
+}
+export function removeClip(p,id) {locate(p,id);return {...p,clips:p.clips.filter(c=>c.id!==id)};}
+export function totalDuration(p) {return p.clips.reduce((sum,c)=>sum+(c.end-c.start),0);}
+export function gradeFilter(g) {
+  const x=grade(g),f=v=>String(Math.round((1+v/100)*100)/100);
+  return 'brightness('+f(x.brightness)+') contrast('+f(x.contrast)+') saturate('+f(x.saturation)+')';
+}
+export function renderSize(w,h,max) {
+  finite(w,2,LIMITS.maxEdge,'width');finite(h,2,LIMITS.maxEdge,'height');finite(max,2,LIMITS.maxEdge,'output size');
+  const scale=Math.min(1,max/Math.max(w,h)),even=v=>Math.max(2,2*Math.floor(v*scale/2));
+  return {width:even(w),height:even(h)};
+}
+export function exportPlan(p) {
+  if(p.clips.length!==1) throw new Error('This build exports one clip. Multi-clip export is not ready.');
+  const c=p.clips[0],duration=c.end-c.start;
+  finite(duration,1,LIMITS.exportSeconds,'export duration (1–60s)');
+  return {clip:c,duration,...renderSize(c.source.width,c.source.height,1280)};
+}
+export function pickMime(supported) {
+  for(const mime of ['video/mp4','video/mp4;codecs=avc1.42001F,mp4a.40.2','video/webm;codecs=vp8,opus','video/webm'])
+    try{if(supported(mime))return mime;}catch{}
+  return null;
+}
