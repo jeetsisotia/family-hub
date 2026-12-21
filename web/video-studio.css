@@ -34,6 +34,9 @@ button:focus-visible,a:focus-visible,input:focus-visible,.add:focus-within { out
 .transport,.bar,.pair,#import-panel,#export-panel,#result { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
 .transport { margin-top:10px; display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:8px; }
 .transport input { min-width:0; }
+.project-transport { border-top:1px solid var(--border); padding-top:8px; }
+#playProject { min-width:84px; }
+#projectTime { white-space:nowrap; text-align:end; }
 #play { min-width:68px; }
 output { font-variant-numeric:tabular-nums; font-size:13px; color:var(--muted); }
 #time { white-space:nowrap; text-align:end; }
@@ -95,7 +98,8 @@ progress { accent-color:var(--accent); flex:1; min-width:60px; }
   .top .primary { font-size:11px; padding-inline:7px; }
   .transport { gap:5px; }
   #play { min-width:56px; padding-inline:8px; }
-  #time { font-size:11px; }
+  #time,#projectTime { font-size:11px; }
+  #playProject { min-width:68px; padding-inline:7px; font-size:12px; }
 }
 @media(orientation:landscape) and (max-height:520px) and (min-width:760px) {
   .workspace { grid-template-columns:minmax(0,1fr) minmax(260px,42%); align-items:start; }

@@ -82,6 +82,38 @@ export function moveClip(p,id,delta) {
 }
 export function removeClip(p,id) {locate(p,id);return {...p,clips:p.clips.filter(c=>c.id!==id)};}
 export function totalDuration(p) {return p.clips.reduce((sum,c)=>sum+(c.end-c.start),0);}
+// Project coordinates are distinct from the underlying source time.
+// Build once per immutable project snapshot; binary search avoids a per-frame
+// scan when a large timeline is scrubbed.
+export function buildTimeline(p){
+  const segments=[],byId=new Map();let duration=0;
+  for(const c of p.clips){
+    const sourceStart=finite(c.start,0,c.source.duration,'clip start');
+    const sourceEnd=finite(c.end,sourceStart,c.source.duration,'clip end');
+    const span=sourceEnd-sourceStart,end=duration+span;
+    if(span<LIMITS.minClip-1e-9||!Number.isSafeInteger(Math.floor(end))||end<=duration||byId.has(c.id))throw new Error('Invalid timeline interval or duplicate clip.');
+    const segment={clipId:c.id,index:segments.length,sourceStart,sourceEnd,projectStart:duration,projectEnd:end};
+    segments.push(segment);byId.set(c.id,segment);duration=end;
+  }
+  return {segments,byId,duration};
+}
+export function locateTimelineTime(timeline,time){
+  finite(time,0,timeline.duration,'project time');
+  const {segments,duration}=timeline;if(!segments.length)return null;
+  if(time===duration){const last=segments.at(-1);return {segment:last,sourceTime:last.sourceEnd};}
+  let lo=0,hi=segments.length-1;
+  while(lo<hi){const mid=Math.floor((lo+hi)/2);if(time<segments[mid].projectEnd)hi=mid;else lo=mid+1;}
+  const segment=segments[lo];
+  return {segment,sourceTime:Math.min(segment.sourceEnd,segment.sourceStart+Math.max(0,time-segment.projectStart))};
+}
+export function timelineTimeForClip(timeline,clipId,sourceTime){
+  const segment=timeline.byId.get(clipId);if(!segment)throw new Error('Clip is not on the timeline.');
+  if(!Number.isFinite(sourceTime))throw new Error('Invalid source time.');
+  if(sourceTime<=segment.sourceStart)return segment.projectStart;
+  if(sourceTime>=segment.sourceEnd)return segment.projectEnd;
+  return Math.min(segment.projectEnd,segment.projectStart+(sourceTime-segment.sourceStart));
+}
+
 // The history bound limits retained project metadata, not active clips or
 // sources. All undo/redo states keep their source references until discarded.
 export function appendHistory(history,cursor,next){

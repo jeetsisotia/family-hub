@@ -167,3 +167,78 @@ test('source lifecycle is tied to retained history and manual clear retains curr
  assert.match(script,/if\(sources.has\(id\)\)throw new Error\('Source ID collision/);
  assert.match(script,/loadVideo\(probe,url,controller.signal,\$\('cancelImport'\)\?null:12000\)/);
 });
+test('project preview advances only in current run, stops at end or stale transition, and scrubs source offsets',async()=>{
+ const {runInNewContext}=await import('node:vm');
+ const m=await import('../../web/video-editor-core.mjs'),script=file('video-studio.mjs');
+ const preview=script.slice(script.indexOf('function finishClip(){'),script.indexOf('function exportSupport(){'));
+ const playback=script.slice(script.indexOf('async function playCurrent(run=null){'),script.indexOf("$('seek').oninput="));
+ const p={clips:[
+   {id:'a',source:{duration:10},start:2,end:5},
+   {id:'b',source:{duration:8},start:1,end:4}
+ ]},timeline=m.buildTimeline(p);
+ const calls=[],messages=[],elements={play:{},playProject:{},projectSeek:{value:'0'},projectTime:{}};
+ for(const id of ['playProject','projectSeek'])elements[id].addEventListener=function(event,fn){this[event]=fn;};
+ let deferred=null;
+ const ctx={
+   $:id=>elements[id], project:()=>p, timeline:()=>timeline,
+   locateTimelineTime:m.locateTimelineTime,current:()=>p.clips.find(c=>c.id===ctx.selected),
+   selected:'a',busy:()=>false,loading:false,previewReady:true,document:{hidden:false},
+   sequenceRun:null,sequenceCompleted:false,playNonce:0,previewAbort:new AbortController(),frame:0,
+   player:{currentTime:2,paused:true,ended:false,pause(){this.paused=true;},async play(){this.paused=false;calls.push('play:'+ctx.selected);}},
+   previewStop(keep=false){if(keep!==true)ctx.sequenceRun=null;ctx.sequenceCompleted=false;ctx.playNonce++;ctx.player.pause();},
+   syncProjectTransport(){},updateClock(){},status(s){messages.push(s);},paint:()=>true,
+   requestAnimationFrame:()=>1,seekVideo:async(_,t)=>{ctx.player.currentTime=t;},
+   choose:async(id,{time,run}={})=>{
+     if(!run)ctx.previewStop();
+     ctx.selected=id;ctx.player.currentTime=time;ctx.player.ended=false;
+     ctx.previewAbort=new AbortController();calls.push('choose:'+id+':'+time);
+     if(deferred)await deferred;
+     return true;
+   },stamp:String
+ };
+ runInNewContext(preview+'\n'+playback,ctx);
+ const settle=()=>new Promise(resolve=>setImmediate(resolve));
+ elements.playProject.click();await settle();
+ assert.deepEqual(calls,['choose:a:2','play:a']);
+ assert.ok(ctx.sequenceRun);
+ ctx.player.currentTime=5;ctx.finishClip();await settle();
+ assert.deepEqual(calls,['choose:a:2','play:a','choose:b:1','play:b']);
+ ctx.player.currentTime=3.999;ctx.player.ended=true;ctx.finishClip();await settle();
+ assert.equal(ctx.sequenceRun,null);assert.equal(ctx.sequenceCompleted,true);assert.equal(messages.at(-1),'Project preview finished.');
+ // A queued native ended event after the animation-frame completion must not reset the project clock.
+ ctx.finishClip();assert.equal(ctx.sequenceCompleted,true);
+ elements.projectSeek.value='4';elements.projectSeek.change();await settle();
+ assert.equal(ctx.selected,'b');assert.equal(ctx.player.currentTime,2);assert.equal(ctx.sequenceCompleted,false);
+ // Stop while a new clip is opening: a late decode must not start playback.
+ let release;deferred=new Promise(resolve=>release=resolve);
+ elements.playProject.click();await settle();
+ const count=calls.filter(x=>x.startsWith('play:')).length;
+ elements.playProject.click();release();await settle();
+ assert.equal(ctx.sequenceRun,null);assert.equal(calls.filter(x=>x.startsWith('play:')).length,count);
+ // Early truncated source must stop, never skip to next clip.
+ deferred=null;elements.playProject.click();await settle();
+ ctx.player.currentTime=3;ctx.player.ended=true;ctx.finishClip();await settle();
+ assert.equal(ctx.sequenceRun,null);assert.match(messages.at(-1),/ended before/);
+});
+test('project transport remains separate from clip inspector and edited export gate',()=>{
+ const html=file('video-studio.html'),script=file('video-studio.mjs');
+ assert.match(html,/id="projectTransport"[^>]*hidden/);
+ assert.match(html,/id="projectSeek" aria-label="Seek through entire project"[^>]*step="any"/);
+ assert.match(script,/if\(sequenceRun\)previewStop\(\);\s*discardResult/);
+ assert.match(script,/if\(sequenceRun!==run\)return;/);
+ assert.match(script,/if\(p!==timelineOwner\)\{timelineCache=buildTimeline\(p\)/);
+ assert.match(script,/plan:exportPlan\(p\)/);
+});
+
+test('project transport displays exact completed offset even when media ends slightly early, and resets on stop',async()=>{
+ const {runInNewContext}=await import('node:vm');
+ const m=await import('../../web/video-editor-core.mjs'),script=file('video-studio.mjs');
+ const t=m.buildTimeline({clips:[{id:'a',source:{duration:3.003},start:0,end:3.003}]});
+ const elements={projectTransport:{},projectSeek:{},playProject:{},projectTime:{},play:{}};
+ const ctx={$:id=>elements[id],timeline:()=>t,timelineTimeForClip:m.timelineTimeForClip,selected:'a',
+   player:{currentTime:2.999,pause(){}},sequenceCompleted:true,sequenceRun:null,playNonce:0,
+   frame:0,cancelAnimationFrame(){},busy:()=>false,loading:false,stamp:s=>String(Math.floor(s))};
+ runInNewContext(script.slice(script.indexOf('function syncProjectTransport(){'),script.indexOf('function updateClock(){')),ctx);
+ ctx.syncProjectTransport();assert.equal(elements.projectSeek.value,'3.003');assert.equal(elements.projectTime.textContent,'3 / 3');
+ ctx.previewStop();assert.equal(ctx.sequenceCompleted,false);assert.equal(elements.projectSeek.value,'2.999');
+});

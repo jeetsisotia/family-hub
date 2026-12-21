@@ -178,3 +178,30 @@ test('history eviction bounds snapshots, allowing old unreachable sources to be 
  assert.equal(state.history.length,31);assert.equal(state.cursor,30);
  assert.deepEqual(m.unreferencedSourceIds(state.history,['old','new']),['old']);
 });
+
+test('project time uses ordered trim boundaries, split/reorder and exact terminal frame',()=>{
+ let p=m.addClip(m.addClip(m.newProject(),src,'c1'),{...src,id:'s2',duration:20},'c2');
+ p=m.editClip(m.editClip(p,'c1',{start:2,end:5}),'c2',{start:7,end:11});
+ let t=m.buildTimeline(p);assert.equal(t.duration,7);
+ assert.deepEqual(m.locateTimelineTime(t,0),{segment:t.segments[0],sourceTime:2});
+ assert.equal(m.locateTimelineTime(t,2.5).sourceTime,4.5);
+ assert.equal(m.locateTimelineTime(t,3).segment.clipId,'c2');assert.equal(m.locateTimelineTime(t,3).sourceTime,7);
+ assert.equal(m.locateTimelineTime(t,7).sourceTime,11);
+ assert.equal(m.timelineTimeForClip(t,'c2',8.5),4.5);
+ assert.equal(m.timelineTimeForClip(t,'c1',99),3);assert.equal(m.timelineTimeForClip(t,'c2',0),3);
+ assert.throws(()=>m.locateTimelineTime(t,7.01));assert.throws(()=>m.locateTimelineTime(t,NaN));
+ assert.throws(()=>m.timelineTimeForClip(t,'missing',1));assert.equal(m.locateTimelineTime(m.buildTimeline(m.newProject()),0),null);
+ p=m.splitClip(p,'c1',3,'c3');t=m.buildTimeline(p);assert.equal(t.duration,7);
+ assert.equal(m.locateTimelineTime(t,1).segment.clipId,'c3');
+ t=m.buildTimeline(m.moveClip(p,'c2',-1));assert.equal(m.locateTimelineTime(t,1).segment.clipId,'c2');assert.equal(t.duration,7);
+});
+test('large timeline uses accurate bidirectional project-time mapping and rejects duplicate/invalid intervals',()=>{
+ let p=m.newProject();for(let i=0;i<1000;i++)p=m.addClip(p,{...src,id:'s'+i},'c'+i);
+ const t=m.buildTimeline(p);assert.equal(t.duration,10000);
+ for(const i of [0,1,19,503,999]){
+   assert.equal(m.locateTimelineTime(t,i*10+2.5).segment.clipId,'c'+i);
+   assert.equal(m.timelineTimeForClip(t,'c'+i,2.5),i*10+2.5);
+ }
+ assert.throws(()=>m.buildTimeline({clips:[p.clips[0],p.clips[0]]}),/duplicate/);
+ assert.throws(()=>m.buildTimeline({clips:[{...p.clips[0],end:0}]}),/Invalid/);
+});

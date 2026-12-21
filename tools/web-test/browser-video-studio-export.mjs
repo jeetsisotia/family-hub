@@ -87,6 +87,19 @@ try{
       }
       const copy=await downloadTo(name+'-original');
       assert.equal(sha(await readFile(copy)),originalHash,'original bytes must match');
+      // Split the source, scrub across the project boundary, then preview
+      // all clips. This is distinct from the edited export acceptance below.
+      await page.locator('#seek').evaluate(el=>{el.value='1.5';el.dispatchEvent(new Event('input',{bubbles:true}));});
+      await page.waitForFunction(()=>{const v=document.querySelector('#player');return !v.seeking&&Math.abs(v.currentTime-1.5)<.05;});
+      await page.locator('#split').click();
+      await page.waitForFunction(()=>document.querySelectorAll('#clips li').length===2&&!document.querySelector('#projectSeek').disabled);
+      await page.locator('#projectSeek').evaluate(el=>{el.value='2';el.dispatchEvent(new Event('change',{bubbles:true}));});
+      await page.waitForFunction(()=>{const v=document.querySelector('#player');return !v.seeking&&Math.abs(v.currentTime-2)<.05&&document.querySelectorAll('#clips button')[1]?.getAttribute('aria-pressed')==='true';});
+      await page.getByRole('button',{name:'Play all',exact:true}).click();
+      await page.waitForFunction(()=>document.querySelector('#status').textContent==='Project preview finished.',{},{timeout:20000});
+      assert.equal(await page.locator('#projectTime').innerText(),'0:03 / 0:03');
+      await page.locator('#undo').click();
+      await page.waitForFunction(()=>document.querySelectorAll('#clips li').length===1&&!document.querySelector('#export').disabled);
       await page.locator('#start').fill('0.5');await page.locator('#end').fill('2.5');
       await page.locator('#trim').click();
       await page.locator('#result').waitFor({state:'hidden'});
