@@ -9,12 +9,12 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Pure, bounded first-move planner and post-commit proof for MNY-SCOPE-2.
+ * Pure, bounded first/reverse-move planner and post-commit proof for MNY-SCOPE-2.
  * Not a repository write path. The transaction adapter must read the exact source,
  * destination, private event, profile and permissions, revalidate the live auth/selection,
  * durably prepare the journal before writes, and atomically set all three full documents.
  * Never accept these arguments from a form, AI, import or cache. Rules remain authoritative.
- * Reverse moves and Money item moves are deliberately unavailable in this slice.
+ * Reverse supports an unchanged reciprocal pair; moved-live edits/linked and item moves are held.
  */
 public final class ScopeMovePlan {
     private static final Set<String> BASE = keys("scopeSchema", "scopeKind", "scopeFamilyId",
@@ -241,6 +241,93 @@ public final class ScopeMovePlan {
         byte[] payloadFingerprint = fingerprint(fresh.path(), current, payload, special);
         ScopePendingOperation operation = new ScopePendingOperation(owner, fresh.path(), target.path(),
                 before == null ? 0 : 1, before, fresh.fingerprint(), payloadFingerprint);
+        return plan(operation, fresh, target, payload, lineageId, after);
+    }
+
+    /**
+     * Reverse a previously committed ordinary move. Both old documents and the
+     * last event must be read in the same online transaction. No prior event
+     * or direction is accepted from a form. This slice holds edited/deleted
+     * moved-live records: old revisions and typed payload must still match.
+     */
+    public static ScopeMovePlan reverseMove(ScopeSnapshot.Read opened, ScopeSnapshot.Read fresh,
+                    ScopeSnapshot.Read pairedTombstone, String previousEventPath, Map<String, Object> previousEvent,
+                    boolean previousEventFresh, ScopeSnapshot.SelectionContext current, CanonicalSpecial special) {
+        require(opened != null && fresh != null && pairedTombstone != null && pairedTombstone.isServerFresh(),
+                "Connect to verify the previously moved pair.");
+        opened.requireSameFreshRead(fresh, current);
+        pairedTombstone.requireCurrent(current);
+        String family = exactPaths(fresh, pairedTombstone), owner = fresh.readUid();
+        Map<String, Object> old = fresh.storageSnapshot(), paired = pairedTombstone.storageSnapshot();
+        Long before = fresh.revision();
+        require(before != null && before.equals(pairedTombstone.revision()), "The moved pair revision changed.");
+        String lineageId = old.get("scopeLineageId") instanceof String ? (String)old.get("scopeLineageId") : null;
+        require(lineage(lineageId), "Invalid move lineage.");
+        String previousId = old.get("scopeMoveId") instanceof String ? (String)old.get("scopeMoveId") : null;
+        Map<String, Object> payload = business(old, family, owner, special),
+                pairedPayload = business(paired, family, owner, special);
+        byte[] payloadFingerprint = fingerprint(fresh.path(), current, payload, special);
+        require(sameBytes(payloadFingerprint, fingerprint(pairedTombstone.path(), current, pairedPayload, special)),
+                "The moved pair payload changed.");
+        Object previousTime = previousLeg(owner, previousId, lineageId, pairedTombstone, fresh, before,
+                previousEventPath, previousEvent, previousEventFresh, special);
+        // Exact old shape, no stale move direction or ordinary delete metadata.
+        Map<String, Object> expectedLive = formerLive(payload, fresh, pairedTombstone, owner, lineageId, before, previousId, previousTime);
+        Map<String, Object> expectedTombstone = scoped(pairedPayload, pairedTombstone, owner, lineageId, before);
+        expectedTombstone.put("isDeleted", true);
+        expectedTombstone.put("scopeMoveId", previousId);
+        expectedTombstone.put("scopeMovedToKind", fresh.kind());
+        expectedTombstone.put("scopeMovedToFamilyId", fresh.familyId());
+        expectedTombstone.put("scopeMovedAt", previousTime);
+        exactMap(old, expectedLive, true);
+        exactMap(paired, expectedTombstone, true);
+        require(sameBytes(timestamp(previousTime, special), timestamp(old.get("scopeMovedAt"), special)) &&
+                sameBytes(timestamp(previousTime, special), timestamp(paired.get("scopeMovedAt"), special)),
+                "The previous move timestamps do not match.");
+        ScopePendingOperation operation = new ScopePendingOperation(owner, fresh.path(), pairedTombstone.path(),
+                1, before, fresh.fingerprint(), payloadFingerprint, previousId);
+        return plan(operation, fresh, pairedTombstone, payload, lineageId, nextRevision(before));
+    }
+
+    private static Map<String, Object> formerLive(Map<String, Object> payload, ScopeSnapshot.Read live,
+                    ScopeSnapshot.Read oldSource, String owner, String lineageId, long revision,
+                    String previousId, Object previousTime) {
+        Map<String, Object> result = scoped(payload, live, owner, lineageId, revision);
+        result.put("isDeleted", false);
+        result.put("scopeMoveId", previousId);
+        result.put("scopeMovedFromKind", oldSource.kind());
+        result.put("scopeMovedFromFamilyId", oldSource.familyId());
+        result.put("scopeMovedAt", previousTime);
+        return result;
+    }
+
+    /** Verify exact private event reference and previous leg, not a caller-selected prior ID. */
+    private static Object previousLeg(String owner, String previousId, String lineageId,
+                    ScopeSnapshot.Read oldSource, ScopeSnapshot.Read oldDestination, long oldRevision,
+                    String path, Map<String, Object> document, boolean fresh, CanonicalSpecial special) {
+        require(previousId != null && previousId.matches("^[0-9a-f]{64}$") && fresh && document != null &&
+                ("users/" + owner + "/scopeMoveEvents/" + previousId).equals(path), "Previous event not verified online.");
+        Object before = document.get("beforeRevision");
+        require((oldRevision == 0 && before == null) || (oldRevision > 0 && before instanceof Long &&
+                ((Long)before) == oldRevision - 1), "Previous move revision does not match.");
+        Map<String, Object> expected = new LinkedHashMap<>();
+        expected.put("scopeMoveId", previousId); expected.put("scopeSchema", 1L);
+        expected.put("scopeLineageId", lineageId); expected.put("scopePersonalUid", owner);
+        expected.put("sourcePath", oldSource.path()); expected.put("destinationPath", oldDestination.path());
+        expected.put("sourceKind", oldSource.kind()); expected.put("destinationKind", oldDestination.kind());
+        expected.put("familyId", oldSource.kind().equals("family") ? oldSource.familyId() : oldDestination.familyId());
+        expected.put("documentId", oldSource.documentId()); expected.put("beforeRevision", before);
+        expected.put("afterRevision", oldRevision); expected.put("actorUid", owner);
+        expected.put("scopeMovedAt", null);
+        exactMap(document, expected, false);
+        Object time = document.get("scopeMovedAt");
+        timestamp(time, special);
+        return time;
+    }
+
+    private static ScopeMovePlan plan(ScopePendingOperation operation, ScopeSnapshot.Read fresh,
+                    ScopeSnapshot.Read target, Map<String, Object> payload, String lineageId, long after) {
+        String owner = operation.getUid();
         Map<String, Object> source = scoped(payload, fresh, owner, lineageId, after);
         source.put("isDeleted", true);
         source.put("scopeMoveId", operation.getOperationId());
@@ -326,6 +413,51 @@ public final class ScopeMovePlan {
     public static VerifiedCommit requireCommittedFirstMove(ScopePendingOperation op, ScopeSnapshot.Read source,
                     ScopeSnapshot.Read destination, String eventDocumentPath, Map<String, Object> eventDocument,
                     boolean eventServerFresh, ScopeSnapshot.SelectionContext current, CanonicalSpecial special) {
+        require(op != null && op.getPriorMoveId() == null, "Reverse recovery requires the previous immutable event.");
+        Committed moved = committedTriplet(op, source, destination, eventDocumentPath, eventDocument,
+                eventServerFresh, current, special);
+        // Reconstruct the exact pre-first-move typed source. Only deletion state
+        // (absent or false) and repository transition metadata could have changed.
+        Map<String, Object> prior = op.getSourceSchema() == 0 ? new LinkedHashMap<>(moved.payload)
+                : scoped(moved.payload, source, op.getUid(), moved.lineageId, op.getSourceRevision());
+        boolean original = sameBytes(op.getSourceFingerprint(), fingerprint(source.path(), current, prior, special));
+        prior.put("isDeleted", false);
+        require(original || sameBytes(op.getSourceFingerprint(), fingerprint(source.path(), current, prior, special)),
+                "The pending source fingerprint does not match.");
+        return new VerifiedCommit(op, current);
+    }
+
+    /** Exact reverse recovery requires the two committed records AND both events.
+     * The persisted prior event ID gives a bounded exact-path read after restart.
+     * Rebuild the original moved-live source from the immutable previous event,
+     * compare its full typed fingerprint, then mint the same single-use proof. */
+    public static VerifiedCommit requireCommittedReverse(ScopePendingOperation op, ScopeSnapshot.Read source,
+                    ScopeSnapshot.Read destination, String eventDocumentPath, Map<String, Object> eventDocument,
+                    boolean eventServerFresh, String previousEventPath, Map<String, Object> previousEvent,
+                    boolean previousEventFresh, ScopeSnapshot.SelectionContext current, CanonicalSpecial special) {
+        require(op != null && op.getPriorMoveId() != null && op.getSourceSchema() == 1,
+                "Missing pending reverse identity.");
+        Committed moved = committedTriplet(op, source, destination, eventDocumentPath, eventDocument,
+                eventServerFresh, current, special);
+        long before = op.getSourceRevision();
+        Object time = previousLeg(op.getUid(), op.getPriorMoveId(), moved.lineageId,
+                destination, source, before, previousEventPath, previousEvent, previousEventFresh, special);
+        Map<String, Object> prior = formerLive(moved.payload, source, destination, op.getUid(), moved.lineageId,
+                before, op.getPriorMoveId(), time);
+        require(sameBytes(op.getSourceFingerprint(), fingerprint(source.path(), current, prior, special)),
+                "The pending reverse source fingerprint does not match.");
+        return new VerifiedCommit(op, current);
+    }
+
+    private static final class Committed {
+        final String lineageId;
+        final Map<String, Object> payload;
+        Committed(String lineageId, Map<String, Object> payload) { this.lineageId = lineageId; this.payload = payload; }
+    }
+
+    private static Committed committedTriplet(ScopePendingOperation op, ScopeSnapshot.Read source,
+                    ScopeSnapshot.Read destination, String eventDocumentPath, Map<String, Object> eventDocument,
+                    boolean eventServerFresh, ScopeSnapshot.SelectionContext current, CanonicalSpecial special) {
         require(op != null && source != null && destination != null && eventDocument != null
                 && eventServerFresh && source.isServerFresh() && destination.isServerFresh(),
                 "Connect to verify the pending move.");
@@ -361,15 +493,7 @@ public final class ScopeMovePlan {
         require(sameBytes(time, timestamp(b.get("scopeMovedAt"), special))
                 && sameBytes(time, timestamp(eventDocument.get("scopeMovedAt"), special)), "Move timestamps do not match.");
 
-        // Reconstruct the exact pre-first-move typed source. Only deletion state
-        // (absent or false) and repository transition metadata could have changed.
-        Map<String, Object> prior = op.getSourceSchema() == 0 ? new LinkedHashMap<>(sourcePayload)
-                : scoped(sourcePayload, source, op.getUid(), lineageId, op.getSourceRevision());
-        boolean original = sameBytes(op.getSourceFingerprint(), fingerprint(source.path(), current, prior, special));
-        prior.put("isDeleted", false);
-        require(original || sameBytes(op.getSourceFingerprint(), fingerprint(source.path(), current, prior, special)),
-                "The pending source fingerprint does not match.");
-        return new VerifiedCommit(op, current);
+        return new Committed(lineageId, sourcePayload);
     }
 
     @Override public String toString() { return "ScopeMovePlan"; }

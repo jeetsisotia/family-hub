@@ -125,11 +125,11 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
 
     // Phase-A integration-only entrypoints; no public UI, import, AI or ordinary
     // save path calls these until the remaining move/recovery and release gates pass.
-    internal suspend fun moveMoneyExpenseFirst(context: Context, familyId: String, uid: String,
+    internal suspend fun moveMoneyExpense(context: Context, familyId: String, uid: String,
                                               opened: Rec, toPersonal: Boolean) {
         val captured = (opened as? ScopeMoneyRecord)?.provenance
             ?: error("Reopen this Money record while online before moving.")
-        scopeMoves.firstMove(context, uid, familyId, captured, toPersonal)
+        scopeMoves.move(context, uid, familyId, captured, toPersonal)
     }
 
     internal suspend fun reconcileMoneyExpenseMove(context: Context, familyId: String, uid: String,

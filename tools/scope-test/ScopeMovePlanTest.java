@@ -17,6 +17,7 @@ public final class ScopeMovePlanTest {
     private static final Object USER = new Object(), SESSION = new Object(), EPOCH = new Object();
     private static final ScopeSnapshot.SelectionContext CURRENT = selection("u", USER, SESSION, EPOCH, "A");
     private static final ScopeIdentity.Time STAMP = new ScopeIdentity.Time(100L, 123456789);
+    private static final ScopeIdentity.Time REVERSE_STAMP = new ScopeIdentity.Time(101L, 123456789);
     private static final ScopeMovePlan.CanonicalSpecial SPECIAL = value -> {
         if (value instanceof ScopeIdentity.Time) return value;
         if (value instanceof byte[]) return ((byte[])value).clone();
@@ -305,8 +306,93 @@ public final class ScopeMovePlanTest {
                 CURRENT, source, read(source, writes.source(), true), true, null, SPECIAL), "reverse unavailable");
     }
 
+    private static ScopeMovePlan reverse(ScopeMovePlan old, ScopeMovePlan.WriteSet prior, Map<String, Object> live,
+                    Map<String, Object> tombstone, Map<String, Object> event) {
+        String src = old.operation().getDestinationPath(), dst = old.operation().getSourcePath();
+        return ScopeMovePlan.reverseMove(read(src, prior.destination(), false), read(src, live, true),
+                read(dst, tombstone, true), old.eventPath(), event, true, CURRENT, SPECIAL);
+    }
+
+    private static ScopeMovePlan.VerifiedCommit reverseProof(ScopeMovePlan reverse, ScopeMovePlan.WriteSet writes,
+                    ScopeMovePlan old, Map<String, Object> previousEvent) {
+        ScopePendingOperation op = reverse.operation();
+        return ScopeMovePlan.requireCommittedReverse(op, read(op.getSourcePath(), writes.source(), true),
+                read(op.getDestinationPath(), writes.destination(), true), reverse.eventPath(), writes.event(), true,
+                old.eventPath(), previousEvent, true, CURRENT, SPECIAL);
+    }
+
+    private static void reverseRoundTrip(String src, String dst, Map<String, Object> business, String lineage) {
+        ScopeMovePlan first = move(src, dst, business, lineage);
+        ScopeMovePlan.WriteSet old = first.writes(first.eventPath(), false, true, STAMP);
+        ScopeMovePlan reverse = reverse(first, old, old.destination(), old.source(), old.event());
+        ScopePendingOperation op = reverse.operation();
+        check(op.getSourcePath().equals(dst) && op.getDestinationPath().equals(src), "reverse exact swapped paths");
+        check(op.getPriorMoveId().equals(first.operation().getOperationId()), "journal binds previous immutable event");
+        check(!op.getOperationId().equals(first.operation().getOperationId()), "fresh reverse event ID");
+        long revision = (Long) old.destination().get("scopeRevision");
+        check(op.getSourceRevision() == revision && op.getSourceSchema() == 1, "reverse current live revision");
+        check(Arrays.equals(op.getSourceFingerprint(), read(dst, old.destination(), true).fingerprint()), "exact pre-reverse fingerprint");
+        ScopeMovePlan.WriteSet after = reverse.writes(reverse.eventPath(), false, true, REVERSE_STAMP);
+        check(Boolean.TRUE.equals(after.source().get("isDeleted")) && Boolean.FALSE.equals(after.destination().get("isDeleted")), "reverse changes exactly which copy is live");
+        check(Long.valueOf(revision + 1).equals(after.source().get("scopeRevision")) && Long.valueOf(revision + 1).equals(after.destination().get("scopeRevision")), "paired revision increment");
+        check(after.event().get("beforeRevision").equals(revision) && after.event().get("afterRevision").equals(revision + 1), "new event revision");
+        check(after.source().get("scopeLineageId").equals(old.source().get("scopeLineageId")) && after.destination().get("scopeLineageId").equals(old.destination().get("scopeLineageId")), "immutable lineage");
+        check(!after.source().containsKey("scopeMovedFromKind") && !after.destination().containsKey("scopeMovedToKind"), "only current direction fields");
+        check(after.source().get("scopeMovedToKind").equals(after.destination().get("scopeKind")) && after.destination().get("scopeMovedFromKind").equals(after.source().get("scopeKind")), "reciprocal reversal markers");
+        check(after.event().size() == 14 && !after.event().containsKey("priorMoveId") && !after.event().containsKey("title"), "unchanged private event format");
+        check(after.source().get("amountInr").equals(old.destination().get("amountInr")) && after.destination().containsKey("notes"), "same typed business payload");
+        reverseProof(reverse, after, first, old.event()); checks++;
+        rejects(() -> verify(reverse, after.source(), after.destination(), after.event()), "first-move proof must never clear reverse");
+        rejects(() -> reverseProof(reverse, after, first, changed(old.event(), "actorUid", "v")), "foreign previous actor");
+        rejects(() -> reverseProof(reverse, after, first, changed(old.event(), "scopeMovedAt", new ScopeIdentity.Time(99L, 0))), "prior timestamp must match source fingerprint");
+        rejects(() -> reverseProof(reverse, after, first, changed(old.event(), "sourcePath", dst)), "wrong historical path");
+        rejects(() -> reverseProof(reverse, after, first, changed(old.event(), "afterRevision", revision + 1)), "wrong previous revision");
+        rejects(() -> reverseProof(reverse, after, first, changed(old.event(), "scopeMoveId", op.getOperationId())), "new event cannot replace previous");
+        rejects(() -> reverseProof(reverse, after, first, changed(old.event(), "unexpected", null)), "prior event fields exact");
+        rejects(() -> ScopeMovePlan.requireCommittedReverse(op, read(dst, after.source(), true), read(src, after.destination(), true), reverse.eventPath(), after.event(), true, first.eventPath(), old.event(), false, CURRENT, SPECIAL), "cached previous event cannot clear");
+        rejects(() -> ScopeMovePlan.requireCommittedReverse(op, read(dst, after.source(), true), read(src, after.destination(), true), reverse.eventPath(), after.event(), true, first.eventPath() + "x", old.event(), true, CURRENT, SPECIAL), "wrong event reference cannot clear");
+        rejects(() -> ScopeMovePlan.requireCommittedReverse(op, read(dst, after.source(), true), read(src, changed(after.destination(), "amountInr", 19L), true), reverse.eventPath(), after.event(), true, first.eventPath(), old.event(), true, CURRENT, SPECIAL), "changed committed reverse payload");
+        rejects(() -> reverse(first, old, old.destination(), changed(old.source(), "scopeLineageId", OTHER_LINEAGE), old.event()), "different lineage cannot reverse");
+        rejects(() -> reverse(first, old, old.destination(), changed(old.source(), "scopePersonalUid", "v"), old.event()), "different owner cannot reverse");
+        rejects(() -> reverse(first, old, old.destination(), changed(old.source(), "scopeRevision", revision + 1), old.event()), "different old revisions held");
+        rejects(() -> reverse(first, old, old.destination(), changed(old.source(), "isDeleted", false), old.event()), "live collision not a tombstone");
+        rejects(() -> reverse(first, old, old.destination(), changed(old.source(), "amountInr", 7L), old.event()), "differing old payload held");
+        rejects(() -> reverse(first, old, old.destination(), changed(old.source(), "scopeMoveId", "e".repeat(64)), old.event()), "unrelated tombstone ID");
+        rejects(() -> reverse(first, old, old.destination(), changed(old.source(), "scopeMovedToFamilyId", "B"), old.event()), "wrong previous direction");
+        rejects(() -> reverse(first, old, changed(old.destination(), "title", "stale"), old.source(), old.event()), "stale opened record");
+        rejects(() -> reverse(first, old, old.destination(), old.source(), changed(old.event(), "beforeRevision", 99L)), "malformed prior revision pair");
+        rejects(() -> ScopeMovePlan.reverseMove(read(dst, old.destination(), false), read(dst, old.destination(), true), read(src, old.source(), false), first.eventPath(), old.event(), true, CURRENT, SPECIAL), "cached paired tombstone held");
+        rejects(() -> ScopeMovePlan.reverseMove(read(dst, old.destination(), false), read(dst, old.destination(), true), read(src, old.source(), true), first.eventPath(), old.event(), false, CURRENT, SPECIAL), "cached previous event held");
+        rejects(() -> ScopeMovePlan.reverseMove(read(dst, old.destination(), false), read(dst, old.destination(), true), read(src, old.source(), true), first.eventPath(), old.event(), true, selection("u", USER, SESSION, new Object(), "A"), SPECIAL), "selection epoch changed");
+        // Journal clear accepts only the exact reverse identity, from a fresh proof.
+        JournalFixture journal = new JournalFixture();
+        journal.core.prepare(journal.user, op);
+        ScopePendingOperation other = move("users/u/expenses/other", "families/A/expenses/other", business(), LINEAGE).operation();
+        journal.core.prepare(journal.user, other);
+        String originalJournal = journal.disk;
+        journal.failedWrites = 1;
+        journalRejects(() -> journal.core.completeVerified(journal.user, reverseProof(reverse, after, first, old.event()), () -> journal.selection),
+                "failed reverse completion restores full v2 journal");
+        check(originalJournal.equals(journal.disk) && journal.core.pending(journal.user).equals(List.of(op, other)),
+                "failed clear retains exact prior event metadata and other entry");
+        journal.core.completeVerified(journal.user, reverseProof(reverse, after, first, old.event()), () -> journal.selection);
+        check(journal.core.pending(journal.user).equals(List.of(other)), "exact reverse proof clears only pending reverse operation");
+        check(java.nio.ByteBuffer.wrap(java.util.Base64.getDecoder().decode(journal.disk)).getInt() == 1,
+                "successful removal of last reverse retains first-only v1 format");
+        // Two reversals reuse the ID pair, not prior event IDs.
+        ScopeMovePlan third = reverse(reverse, after, after.destination(), after.source(), after.event());
+        ScopeMovePlan.WriteSet thirdWrites = third.writes(third.eventPath(), false, true, new ScopeIdentity.Time(102L, 0));
+        check(!third.operation().getOperationId().equals(first.operation().getOperationId()) && !third.operation().getOperationId().equals(op.getOperationId()), "third event unique");
+        check(third.operation().getSourceRevision() == revision + 1L, "third move uses current revision");
+        reverseProof(third, thirdWrites, reverse, after.event()); checks++;
+    }
+
     public static void main(String[] args) {
         completion();
+        reverseRoundTrip(PERSONAL, FAMILY, schema(PERSONAL, "u", 4L), null);
+        reverseRoundTrip(FAMILY, PERSONAL, schema(FAMILY, "u", 0L), null);
+        reverseRoundTrip(PERSONAL, FAMILY, business(), LINEAGE);
+        reverseRoundTrip(FAMILY, PERSONAL, business(), LINEAGE);
         happy(PERSONAL, FAMILY, schema(PERSONAL, "u", 4L), 4L, null);
         happy(FAMILY, PERSONAL, changed(schema(FAMILY, "u", 0L), "isDeleted", false), 0L, null);
         happy(PERSONAL, FAMILY, business(), null, LINEAGE);

@@ -32,7 +32,8 @@ public final class ScopeMoveJournalCore {
     private static final int MAX_PACKED = ((MAX_BYTES + 2) / 3) * 4;
     private static final int MAX_PATH_BYTES = 6100;
     private static final int MAX_UID_BYTES = 512;
-    private static final int WIRE_VERSION = 1;
+    private static final int FIRST_MOVE_WIRE_VERSION = 1;
+    private static final int REVERSE_WIRE_VERSION = 2;
     private final Auth auth;
     private final Storage storage;
     private final CompletionRecovery recovery;
@@ -172,7 +173,7 @@ public final class ScopeMoveJournalCore {
     }
 
     /**
-     * Complete exactly one durably prepared first move after full, online verification.
+     * Complete exactly one durably prepared first or reverse move after full, online verification.
      * The proof is bound to both the exact immutable operation and the captured actual
      * auth-user instance, and cannot be claimed twice. Not an ID-based delete API.
      */
@@ -256,7 +257,11 @@ public final class ScopeMoveJournalCore {
         try {
             ByteArrayOutputStream buffer = new ByteArrayOutputStream();
             DataOutputStream out = new DataOutputStream(buffer);
-            out.writeInt(WIRE_VERSION);
+            // Keep the existing encoding for first-move-only journals. A newer
+            // journal includes just a prior event ID, never a business record.
+            boolean reverse = false;
+            for (ScopePendingOperation op : entries) reverse |= op.getPriorMoveId() != null;
+            out.writeInt(reverse ? REVERSE_WIRE_VERSION : FIRST_MOVE_WIRE_VERSION);
             out.writeInt(entries.size());
             List<ScopePendingOperation> previous = new ArrayList<>();
             for (ScopePendingOperation op : entries) {
@@ -269,6 +274,10 @@ public final class ScopeMoveJournalCore {
                 if (op.getSourceRevision() != null) out.writeLong(op.getSourceRevision());
                 out.write(op.getSourceFingerprint());
                 out.write(op.getPayloadFingerprint());
+                if (reverse) {
+                    out.writeByte(op.getPriorMoveId() == null ? 0 : 1);
+                    if (op.getPriorMoveId() != null) text(out, op.getPriorMoveId(), 64);
+                }
                 text(out, op.getOperationId(), 64);
                 if (buffer.size() > MAX_BYTES)
                     throw new IllegalArgumentException("Pending journal too large");
@@ -288,10 +297,13 @@ public final class ScopeMoveJournalCore {
             if (bytes.length > MAX_BYTES || !Base64.getEncoder().encodeToString(bytes).equals(packed))
                 throw new IllegalArgumentException("Invalid pending journal");
             DataInputStream in = new DataInputStream(new ByteArrayInputStream(bytes));
-            if (in.readInt() != WIRE_VERSION) throw new IllegalArgumentException("Unknown journal version");
+            int version = in.readInt();
+            if (version != FIRST_MOVE_WIRE_VERSION && version != REVERSE_WIRE_VERSION)
+                throw new IllegalArgumentException("Unknown journal version");
             int count = in.readInt();
             if (count < 0 || count > MAX_PENDING) throw new IllegalArgumentException("Invalid journal count");
             List<ScopePendingOperation> entries = new ArrayList<>(count);
+            boolean hasReverse = false;
             for (int i = 0; i < count; i++) {
                 String uid = text(in, MAX_UID_BYTES);
                 String source = text(in, MAX_PATH_BYTES);
@@ -300,15 +312,24 @@ public final class ScopeMoveJournalCore {
                 if (schema != 0 && schema != 1)
                     throw new IllegalArgumentException("Unsupported source schema");
                 Long revision = schema == 1 ? in.readLong() : null;
+                byte[] sourceDigest = digest(in), payloadDigest = digest(in);
+                String prior = null;
+                if (version == REVERSE_WIRE_VERSION) {
+                    int marker = in.readUnsignedByte();
+                    if (marker != 0 && marker != 1) throw new IllegalArgumentException("Invalid previous move marker");
+                    if (marker == 1) prior = text(in, 64);
+                    hasReverse |= prior != null;
+                }
                 ScopePendingOperation op = new ScopePendingOperation(uid, source, destination, schema, revision,
-                        digest(in), digest(in));
+                        sourceDigest, payloadDigest, prior);
                 String id = text(in, 64);
                 if (!op.getOperationId().equals(id))
                     throw new IllegalArgumentException("Invalid pending operation identity");
                 validateEntry(expectedUid, entries, op);
                 entries.add(op);
             }
-            if (in.available() != 0) throw new IllegalArgumentException("Trailing journal data");
+            if (in.available() != 0 || (version == REVERSE_WIRE_VERSION && !hasReverse))
+                throw new IllegalArgumentException("Invalid journal format");
             return entries;
         } catch (IOException | IllegalArgumentException e) {
             // Invalid data is never treated as an absent/empty journal or overwritten.

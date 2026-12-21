@@ -106,7 +106,7 @@ public final class ScopeMoveJournalTest {
         rejects(() -> ScopeMoveJournalCore.decode(UID, "A".repeat(ScopeMoveJournalCore.MAX_BYTES * 2)), "oversize input");
         rejects(() -> ScopeMoveJournalCore.decode(UID, encoded.substring(0, encoded.length() - 1)), "truncated encoding");
         byte[] original = unpack(encoded);
-        byte[] altered = original.clone(); altered[3] = 2;
+        byte[] altered = original.clone(); altered[3] = 3;
         rejects(() -> ScopeMoveJournalCore.decode(UID, pack(altered)), "unknown journal version");
         byte[] huge = original.clone(); ByteBuffer.wrap(huge).putInt(4, Integer.MAX_VALUE);
         rejects(() -> ScopeMoveJournalCore.decode(UID, pack(huge)), "oversized count");
@@ -125,6 +125,31 @@ public final class ScopeMoveJournalTest {
         ByteBuffer.wrap(duplicate).putInt(4, 2);
         rejects(() -> ScopeMoveJournalCore.decode(UID, pack(duplicate)), "duplicate metadata in decoded journal");
         rejects(() -> ScopeMoveJournalCore.encode(UID, Arrays.asList(operation, operation)), "duplicate on encode");
+
+        // First-move-only format is still v1. A mixed reverse journal explicitly
+        // preserves the historical event ID across restart, without business data.
+        check(ByteBuffer.wrap(original).getInt() == 1, "existing first move wire format retained");
+        String priorId = "b".repeat(64);
+        ScopePendingOperation reverse = new ScopePendingOperation(UID, "families/f/expenses/reverse", "users/u/expenses/reverse",
+                1, 8L, SOURCE_HASH, PAYLOAD, priorId);
+        ScopePendingOperation noPrior = new ScopePendingOperation(UID, reverse.getSourcePath(), reverse.getDestinationPath(),
+                1, 8L, SOURCE_HASH, PAYLOAD);
+        check(reverse.getOperationId().equals(noPrior.getOperationId()) && !reverse.equals(noPrior), "prior metadata is exact equality, not canonical identity change");
+        check(priorId.equals(reverse.getPriorMoveId()) && operation.getPriorMoveId() == null, "optional prior metadata");
+        String mixed = ScopeMoveJournalCore.encode(UID, Arrays.asList(operation, reverse));
+        check(ByteBuffer.wrap(unpack(mixed)).getInt() == 2, "reverse wire format");
+        check(ScopeMoveJournalCore.decode(UID, mixed).equals(Arrays.asList(operation, reverse)), "mixed v2 exact roundtrip");
+        check(ScopeMoveJournalCore.encode(UID, ScopeMoveJournalCore.decode(UID, mixed)).equals(mixed), "stable v2 encoding");
+        rejects(() -> new ScopePendingOperation(UID, SOURCE, DEST, 0, null, SOURCE_HASH, PAYLOAD, priorId), "legacy cannot reverse");
+        rejects(() -> new ScopePendingOperation(UID, SOURCE, DEST, 1, 7L, SOURCE_HASH, PAYLOAD, "bad"), "malformed prior ID");
+        rejects(() -> new ScopePendingOperation(UID, SOURCE, DEST, 1, 7L, SOURCE_HASH, PAYLOAD, operation.getOperationId()), "new event cannot be prior");
+        byte[] invalidMarker = unpack(mixed);
+        // Header + first v1 entry minus its length-prefixed 64-byte operation ID;
+        // the new v2 marker appears immediately before that field.
+        invalidMarker[original.length - 68] = 2;
+        rejects(() -> ScopeMoveJournalCore.decode(UID, pack(invalidMarker)), "malformed v2 previous marker");
+        byte[] v2Truncated = unpack(mixed);
+        rejects(() -> ScopeMoveJournalCore.decode(UID, pack(Arrays.copyOf(v2Truncated, v2Truncated.length - 69))), "truncated reverse event identity");
 
         FakeAuth auth = new FakeAuth();
         FakeStorage storage = new FakeStorage();
@@ -152,6 +177,17 @@ public final class ScopeMoveJournalTest {
         check(storage.saves == 2, "conflicts did not rewrite");
         core.prepare(u, op("other"));
         check(core.pending(u).size() == 2, "disjoint operations retained");
+
+        FakeStorage reverseStorage = new FakeStorage();
+        ScopeMoveJournalCore reverseCore = new ScopeMoveJournalCore(auth, reverseStorage);
+        reverseCore.prepare(u, operation);
+        reverseCore.prepare(u, reverse);
+        reverseStorage.restart();
+        check(reverseCore.pending(u).equals(Arrays.asList(operation, reverse)), "v2 reverse survives process restart");
+        rejects(() -> reverseCore.prepare(u, noPrior), "missing prior cannot reuse reverse operation ID");
+        ScopePendingOperation wrongPrior = new ScopePendingOperation(UID, reverse.getSourcePath(), reverse.getDestinationPath(),
+                1, 8L, SOURCE_HASH, PAYLOAD, "c".repeat(64));
+        rejects(() -> reverseCore.prepare(u, wrongPrior), "different prior event cannot reuse reverse ID");
 
         auth.user = null;
         int readsBefore = storage.reads;

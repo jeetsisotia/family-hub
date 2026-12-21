@@ -19,7 +19,7 @@ import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 
 /**
- * Internal Phase-A first expense move only. No UI, import, AI or offline fallback
+ * Internal Phase-A first/reverse ordinary expense move. No UI, import, AI or offline fallback
  * calls this adapter. The caller retains the original SDK-backed opened record;
  * neither form data nor a user-supplied Firestore path can authorize a move.
  * Rules, independent end-to-end QA and release gates remain separately required.
@@ -125,11 +125,23 @@ internal class ScopeMoveExecutor(
         session.authorization(tx)
         val source = session.fresh(paths.source, session.read(tx, paths.source))
         val destination = session.read(tx, paths.destination)
-        // Reject even a previously deleted or malformed destination. Only
-        // authoritative absence is accepted for this first-move slice.
-        check(!destination.exists()) { "Destination already exists. Reconcile the records first." }
-        val plan = ScopeMovePlan.firstMove(opened, source, session.current(), paths.destination,
-            null, !destination.metadata.isFromCache && !destination.metadata.hasPendingWrites(), lineage, canonical)
+        // Direction and prior event come only from exact current storage, never
+        // a form. First move still requires absence; reverse requires the exact
+        // historical reciprocal tombstone and its private immutable event.
+        val sourceData = source.storageSnapshot()
+        val plan = if (!sourceData.containsKey("scopeMoveId")) {
+            check(!destination.exists()) { "Destination already exists. Reconcile the records first." }
+            ScopeMovePlan.firstMove(opened, source, session.current(), paths.destination,
+                null, !destination.metadata.isFromCache && !destination.metadata.hasPendingWrites(), lineage, canonical)
+        } else {
+            val priorId = sourceData["scopeMoveId"] as? String ?: error("Previous move identity unavailable.")
+            check(lineage == null && destination.exists()) { "Previous moved pair unavailable." }
+            val paired = session.fresh(paths.destination, destination)
+            val prior = session.read(tx, previousEventPath(session.uid, priorId))
+            check(prior.exists()) { "Previous move event unavailable." }
+            ScopeMovePlan.reverseMove(opened, source, paired, prior.reference.path, checkNotNull(prior.data),
+                !prior.metadata.isFromCache && !prior.metadata.hasPendingWrites(), session.current(), canonical)
+        }
         val event = session.read(tx, plan.eventPath())
         val writes = plan.writes(event.reference.path, event.exists(),
             !event.metadata.isFromCache && !event.metadata.hasPendingWrites(), timestamp)
@@ -139,6 +151,11 @@ internal class ScopeMoveExecutor(
 
     private fun eventPath(op: ScopePendingOperation): String =
         "users/${op.uid}/scopeMoveEvents/${op.operationId}"
+
+    private fun previousEventPath(uid: String, id: String): String {
+        check(id.matches(Regex("^[0-9a-f]{64}$"))) { "Invalid previous move identity." }
+        return "users/$uid/scopeMoveEvents/$id"
+    }
 
     // SDK failures may contain document paths or service details. Keep these
     // out of caller-visible errors and never attach/log the raw exception.
@@ -153,7 +170,7 @@ internal class ScopeMoveExecutor(
      * cancellation, network failure, changed account/family or failed proof)
      * retain the pending operation, never queue another move or discard it.
      */
-    suspend fun firstMove(
+    suspend fun move(
         context: Context, uid: String, familyId: String, opened: ScopeSnapshot.Read, toPersonal: Boolean
     ): Unit = withContext(Dispatchers.IO) {
         operationLock.withLock {
@@ -247,7 +264,8 @@ internal class ScopeMoveExecutor(
         session.current()
         // Fresh reciprocal source/destination/event proof from one consistent
         // server transaction. Never clear in its retryable callback; the
-        // read-only transaction itself must complete successfully first.
+        // read-only transaction itself must complete successfully first. A
+        // reverse also reads the prior event at the durably stored exact ID.
         val proof = awaitOnline(firestore.runTransaction { tx ->
             caller.ensureActive()
             session.authorization(tx)
@@ -255,9 +273,20 @@ internal class ScopeMoveExecutor(
             val destination = session.fresh(paths.destination, session.read(tx, paths.destination))
             val event = session.read(tx, eventPath(operation))
             check(event.exists()) { "Move outcome is not yet verified." }
-            ScopeMovePlan.requireCommittedFirstMove(operation, source, destination,
-                event.reference.path, checkNotNull(event.data),
-                !event.metadata.isFromCache && !event.metadata.hasPendingWrites(), session.current(), canonical)
+            val priorId = operation.priorMoveId
+            if (priorId == null) {
+                ScopeMovePlan.requireCommittedFirstMove(operation, source, destination,
+                    event.reference.path, checkNotNull(event.data),
+                    !event.metadata.isFromCache && !event.metadata.hasPendingWrites(), session.current(), canonical)
+            } else {
+                val prior = session.read(tx, previousEventPath(session.uid, priorId))
+                check(prior.exists()) { "Previous move event unavailable." }
+                ScopeMovePlan.requireCommittedReverse(operation, source, destination,
+                    event.reference.path, checkNotNull(event.data),
+                    !event.metadata.isFromCache && !event.metadata.hasPendingWrites(),
+                    prior.reference.path, checkNotNull(prior.data),
+                    !prior.metadata.isFromCache && !prior.metadata.hasPendingWrites(), session.current(), canonical)
+            }
         })
         caller.ensureActive()
         proof.requireSelection(session.current())

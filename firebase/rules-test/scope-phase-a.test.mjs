@@ -531,9 +531,9 @@ test('malformed lender markers cannot be introduced through either schema genera
   }
 });
 
-// Isolated first-move rules slice. The actual emulator (not a mock) is required
+// Isolated reciprocal move rules slice. The actual emulator (not a mock) is required
 // for the positive transition, access-call limits and scalar type preservation.
-// Reverse and ordinary moved-live operations deliberately remain held.
+// Ordinary moved-live edits and lifecycle deliberately remain held.
 function firstMove(uid, familyId, id, from, old, moveId = 'c'.repeat(64)) {
   const to = from === 'personal' ? 'family' : 'personal';
   const sourcePath = from === 'personal' ? personal(uid, id) : family(familyId, id);
@@ -558,6 +558,14 @@ function firstMove(uid, familyId, id, from, old, moveId = 'c'.repeat(64)) {
   };
   return { uid, sourcePath, destinationPath, eventPath: personal(uid, moveId, 'scopeMoveEvents'),
     tombstone, destination, event };
+}
+// Build a reverse from the live copy; never retain either leg's old direction
+// markers. Scope/revision and the new move event are exactly those of a new leg.
+function reverseMove(uid, familyId, id, from, live, moveId = 'e'.repeat(64)) {
+  const payload = { ...live };
+  for (const key of ['scopeMoveId','scopeMovedAt','scopeMovedFromKind','scopeMovedFromFamilyId',
+    'scopeMovedToKind','scopeMovedToFamilyId']) delete payload[key];
+  return firstMove(uid,familyId,id,from,payload,moveId);
 }
 function moveBatch(m, parts = [true, true, true], extra = () => {}) {
   const db = dbAs(m.uid);
@@ -656,7 +664,7 @@ test('first-move event and reciprocal metadata/path/payload forgery fail atomica
   for (const patch of destPatches) await deniedMove({ ...base, destination: { ...base.destination, ...patch } }, original);
 });
 
-test('existing destination (live or deleted), occupied event ID and reverse remain held', async () => {
+test('first move cannot overwrite existing destination (live or deleted) or reuse an event ID', async () => {
   const original = expense(actor, 'personal', '', 2);
   const m = firstMove(actor, B, 'occupied', 'personal', original);
   await seed(m.sourcePath, original);
@@ -669,24 +677,208 @@ test('existing destination (live or deleted), occupied event ID and reverse rema
   const existingEvent = { ...clean.event, scopeMovedAt: new Date(0) };
   await seed(clean.eventPath, existingEvent);
   await deniedMove(clean, original, undefined, await raw(clean.eventPath));
-  const forward = firstMove(actor, B, 'reverse-held', 'personal', original, 'd'.repeat(64));
+});
+
+async function movedPair(id, from = 'personal', uid = actor, modern = true,
+  firstId = 'd'.repeat(64), reverseId = 'e'.repeat(64)) {
+  const payload = { ...business, amountInr: 100.25, notes: null, type: 'INCOME', familyId: B,
+    memberUid: uid, memberName:'Self attribution', dateMillis:1700000000000 };
+  const original = modern ? { ...payload, ...scope(uid, from, from === 'family' ? B : '', 4) } : payload;
+  const forward = firstMove(uid, B, id, from, original, firstId);
+  await seed(forward.sourcePath, original);
+  await assertSucceeds(moveBatch(forward));
+  const gone = await raw(forward.sourcePath);
+  const live = await raw(forward.destinationPath);
+  const prior = await raw(forward.eventPath);
+  const reverse = reverseMove(uid,B,id,forward.event.destinationKind,live,reverseId);
+  return { forward, reverse, live, gone, prior };
+}
+
+test('reciprocal round trips reuse only paired tombstones and preserve every immutable event', async () => {
+  let n = 0;
+  // Independently exercise both original directions and legacy/schema-1 first
+  // moves; owner/admin path authority is unchanged throughout the trip.
+  for (const [from,uid,modern] of [['personal',actor,true],['family',actor,false],
+    ['personal',admin,false],['family',admin,true]]) {
+    // Unique synthetic events across fixtures; no prior event is removed.
+    const id = 'roundtrip-' + (++n);
+    const hexId = leg => (n*10+leg).toString(16).padStart(64,'0');
+    const { forward, reverse, live, gone, prior } = await movedPair(id,from,uid,modern,hexId(1),hexId(2));
+    await assertSucceeds(moveBatch(reverse));
+    const reversedGone = await raw(reverse.sourcePath);
+    const reversedLive = await raw(reverse.destinationPath);
+    const secondEvent = await raw(reverse.eventPath);
+    assert.deepEqual(reversedGone, { ...reverse.tombstone, scopeMovedAt: reversedGone.scopeMovedAt });
+    assert.deepEqual(reversedLive, { ...reverse.destination, scopeMovedAt: reversedGone.scopeMovedAt });
+    assert.deepEqual(secondEvent, { ...reverse.event, scopeMovedAt: reversedGone.scopeMovedAt });
+    assert.equal(secondEvent.beforeRevision, live.scopeRevision);
+    assert.equal(secondEvent.afterRevision, live.scopeRevision + 1);
+    assert.equal(reversedLive.scopeLineageId, gone.scopeLineageId);
+    assert.deepEqual(await raw(forward.eventPath), prior);
+    // Exact replay is not a second write, event overwrite or stale reversal.
+    await deniedMove(reverse,reversedGone,reversedLive,secondEvent);
+    await assertFails(updateDoc(ref(uid,reverse.destinationPath), { title:'Held edit',scopeRevision: secondEvent.afterRevision + 1 }));
+    await assertFails(deleteDoc(ref(uid,reverse.sourcePath)));
+    const next = reverseMove(uid,B,id,from,reversedLive,hexId(3));
+    await assertSucceeds(moveBatch(next));
+    assert.equal((await raw(next.destinationPath)).scopeRevision,secondEvent.afterRevision+1);
+    assert.deepEqual(await raw(forward.eventPath),prior);
+    assert.deepEqual(await raw(reverse.eventPath),secondEvent);
+    await assertFails(deleteDoc(ref(uid,forward.eventPath)));
+    await assertFails(updateDoc(ref(uid,reverse.eventPath), { actorUid:member }));
+  }
+});
+
+test('reverse rejects missing companions, stale replay and moved-to/moved-from role confusion', async () => {
+  const { forward, reverse, live, gone, prior } = await movedPair('reverse-partials');
+  for (const parts of [[true,false,false],[false,true,false],[false,false,true],
+    [true,true,false],[true,false,true],[false,true,true]]) {
+    await deniedMove(reverse,live,gone,undefined,parts);
+  }
+  // Old client's destination-first set/full overwrite and hard deletion stay denied.
+  await assertFails(setDoc(ref(actor,reverse.destinationPath),live));
+  await assertFails(setDoc(ref(actor,reverse.destinationPath),business));
+  await assertFails(deleteDoc(ref(actor,reverse.sourcePath)));
+  await assertFails(updateDoc(ref(actor,reverse.destinationPath), { isDeleted:false }));
+  // A same-side source/destination role cannot be swapped in the document writes.
+  await deniedMove({ ...reverse, tombstone:reverse.destination,destination:reverse.tombstone },live,gone);
+  await deniedMove({ ...reverse, tombstone:{...reverse.tombstone,scopeMovedFromKind:'personal'} },live,gone);
+  await deniedMove({ ...reverse, destination:{...reverse.destination,scopeMovedToKind:'family'} },live,gone);
+  assert.deepEqual(await raw(forward.eventPath),prior);
+});
+
+test('reverse requires the existing exact immutable previous event, not a supplied or repaired event', async () => {
+  const { forward, reverse, live, gone, prior } = await movedPair('reverse-prior');
+  await env.withSecurityRulesDisabled(c => deleteDoc(doc(c.firestore(),forward.eventPath)));
+  await deniedMove(reverse,live,gone);
+  await deniedMove(reverse,live,gone,undefined,undefined,(batch,db) => batch.set(doc(db,forward.eventPath),prior));
+  const invalidPrior = [
+    { scopeMoveId:'b'.repeat(64) }, { scopeSchema:0 }, { actorUid:admin }, { scopePersonalUid:admin },
+    { documentId:'other' }, { sourceKind:'family' }, { destinationPath:family(A,'reverse-prior') },
+    { familyId:A }, { scopeLineageId:otherLineage }, { afterRevision:live.scopeRevision-1,beforeRevision:live.scopeRevision-2 },
+    { beforeRevision:live.scopeRevision }, { scopeMovedAt:new Date(0) }, { unexpected:'not an event field' },
+  ];
+  for (const patch of invalidPrior) {
+    const corrupt = { ...prior,...patch };
+    await seed(forward.eventPath,corrupt);
+    const stored = await raw(forward.eventPath);
+    await deniedMove(reverse,live,gone);
+    assert.deepEqual(await raw(forward.eventPath),stored);
+  }
+  await seed(forward.eventPath,prior);
+  await assertSucceeds(moveBatch(reverse));
+  assert.deepEqual(await raw(forward.eventPath),prior);
+});
+
+test('reverse rejects mismatched paired tombstone, previous revision, and edited business copies', async () => {
+  const { forward, reverse, live, gone, prior } = await movedPair('reverse-mismatch','family');
+  for (const patch of [
+    { isDeleted:false }, { scopeRevision:gone.scopeRevision+1 }, { scopeLineageId:otherLineage },
+    { scopePersonalUid:admin }, { scopeKind:'personal' }, { scopeFamilyId:A }, { scopeMoveId:'b'.repeat(64) },
+    { scopeMovedToKind:'family' }, { scopeMovedToFamilyId:A }, { scopeMovedFromKind:'family' },
+    { scopeMovedAt:new Date(0) }, { deletedAt }, { amountInr:10 }, { notes:'not equal' }, { unknown:'link' },
+  ]) {
+    await seed(reverse.destinationPath,{...gone,...patch});
+    await deniedMove(reverse,live,await raw(reverse.destinationPath));
+  }
+  await seed(reverse.destinationPath,gone);
+  await seed(reverse.sourcePath,{ ...live, scopeRevision:live.scopeRevision+1 });
+  const advanced = await raw(reverse.sourcePath);
+  await deniedMove(reverseMove(actor,B,'reverse-mismatch','personal',advanced),advanced,gone);
+  await seed(reverse.sourcePath,{ ...live, accountId:'bank' });
+  const linked = await raw(reverse.sourcePath);
+  await deniedMove(reverseMove(actor,B,'reverse-mismatch','personal',linked),linked,gone);
+  await seed(reverse.sourcePath,live);
+  // Reject wrong after-payload even when new event looks well formed.
+  await deniedMove({ ...reverse,tombstone:{...reverse.tombstone,amountInr:5} },live,gone);
+  await deniedMove({ ...reverse,destination:{...reverse.destination,title:'new payload'} },live,gone);
+  await deniedMove({ ...reverse,event:{...reverse.event,beforeRevision:live.scopeRevision-1,afterRevision:live.scopeRevision} },live,gone);
+  assert.deepEqual(await raw(forward.eventPath),prior);
+  await assertSucceeds(moveBatch(reverse));
+});
+
+test('reverse rechecks exact current membership, owner/admin, Finance Edit and family before and after', async () => {
+  const { forward, reverse, live, gone, prior } = await movedPair('reverse-auth','personal');
+  const profile = 'users/' + actor;
+  const memberPath = 'families/' + B + '/members/' + actor;
+  const originalProfile = await raw(profile);
+  const originalMember = await raw(memberPath);
+  await deniedMove(reverse,live,gone,undefined,undefined,(batch,db) => batch.update(doc(db,profile),{activeFamilyId:A}));
+  await deniedMove(reverse,live,gone,undefined,undefined,(batch,db) => batch.update(doc(db,'families/' + B),{ownerUid:admin}));
+  await deniedMove(reverse,live,gone,undefined,undefined,(batch,db) => batch.update(doc(db,memberPath),{perms:{finance:'none'}}));
+  await seed(profile,{...originalProfile,activeFamilyId:A});
+  await deniedMove(reverse,live,gone);
+  await seed(profile,originalProfile);
+  for (const patch of [{ status:'PENDING_APPROVAL' },{ perms:{finance:'view'} },{ perms:{finance:'none'} }]) {
+    await seed(memberPath,{ ...originalMember,...patch });
+    await deniedMove(reverse,live,gone);
+  }
+  await env.withSecurityRulesDisabled(c => deleteDoc(doc(c.firestore(),memberPath)));
+  await deniedMove(reverse,live,gone);
+  await seed(memberPath,originalMember);
+  // Another authorized family admin cannot take over a different personal lineage.
+  const foreign = reverseMove(admin,B,'reverse-auth','family',live,'a'.repeat(64));
+  await deniedMove(foreign,live,undefined);
+  assert.deepEqual(await raw(reverse.destinationPath),gone);
+  assert.deepEqual(await raw(forward.eventPath),prior);
+  await assertSucceeds(moveBatch(reverse));
+});
+
+test('reverse rejects numeric type drift in the paired tombstone or newly written copies', async () => {
+  const id = 'typed-reverse';
+  const original = { ...expense(actor,'personal','',3), dateMillis:1700000000000 };
+  const forward = firstMove(actor,B,id,'personal',original);
   await seed(forward.sourcePath,original);
   await assertSucceeds(moveBatch(forward));
+  const prior = await raw(forward.eventPath);
+  const clean = await raw(forward.sourcePath);
+  const auth = { Authorization:'Bearer owner' };
+  const endpoint = path => 'http://127.0.0.1:8080/v1/projects/demo-familyhub/databases/(default)/documents/' + path;
+  const putDouble = async (path,key,value) => {
+    const result = await fetch(endpoint(path)+'?updateMask.fieldPaths='+key, {
+      method:'PATCH', headers:{ ...auth,'Content-Type':'application/json' },
+      body:JSON.stringify({ fields:{ [key]:{ doubleValue:value } } }),
+    });
+    assert.equal(result.ok,true,await result.text());
+    const read = await fetch(endpoint(path), { headers:auth });
+    assert.equal(read.ok,true);
+    assert.deepEqual((await read.json()).fields[key], { doubleValue:value });
+  };
+  // JS presents both int and double as the same Number. Rule-side typed
+  // equality must reject a different type on a stored old paired copy.
+  for (const [key,value] of [['amountInr',100],['dateMillis',1700000000000]]) {
+    await putDouble(forward.sourcePath,key,value);
+    const live = await raw(forward.destinationPath);
+    await deniedMove(reverseMove(actor,B,id,'family',live),live,await raw(forward.sourcePath));
+    await seed(forward.sourcePath,clean);
+  }
+  // If an exact old pair stored a double-valued integral amount, the JS SDK's
+  // integer encoding cannot be used for either new copy even if numbers compare equal.
+  await putDouble(forward.sourcePath,'amountInr',100);
+  await putDouble(forward.destinationPath,'amountInr',100);
   const live = await raw(forward.destinationPath);
-  const gone = await raw(forward.sourcePath);
-  const reverse = firstMove(actor,B,'reverse-held','family',live,'e'.repeat(64));
-  // Even removing stale reciprocal markers would not justify overwriting the
-  // paired tombstone until the prior event and reverse state machine are wired.
-  delete reverse.tombstone.scopeMovedFromKind;
-  delete reverse.tombstone.scopeMovedFromFamilyId;
-  delete reverse.destination.scopeMovedFromKind;
-  delete reverse.destination.scopeMovedFromFamilyId;
-  reverse.destination.scopeMovedFromKind = 'family';
-  reverse.destination.scopeMovedFromFamilyId = B;
-  await deniedMove(reverse,live,gone);
-  assert.deepEqual(await raw(forward.eventPath), {
-    ...forward.event, scopeMovedAt: gone.scopeMovedAt,
-  });
+  await deniedMove(reverseMove(actor,B,id,'family',live),live,await raw(forward.sourcePath));
+  assert.deepEqual(await raw(forward.eventPath),prior);
+});
+
+test('reverse denies inaccessible family live or tombstone IDs identically whether present or absent', async () => {
+  const memberPath = 'families/' + B + '/members/' + restricted;
+  const deniedMember = await raw(memberPath);
+  // First genuinely move while authorized, then downgrade; neither a stale
+  // opened copy nor a private prior event may expose denied family IDs.
+  for (const [from,firstId,reverseId] of [['personal','a','b'],['family','c','d']]) {
+    await seed(memberPath,{...deniedMember,isAdmin:true,perms:{finance:'edit'}});
+    const { forward, reverse, live, gone, prior } = await movedPair('hidden-reverse-'+from,
+      from,restricted,true,firstId.repeat(64),reverseId.repeat(64));
+    await seed(memberPath,deniedMember);
+    const hiddenPath = from === 'personal' ? reverse.sourcePath : reverse.destinationPath;
+    await assertFails(getDoc(ref(restricted,hiddenPath)));
+    await deniedMove(reverse,live,gone);
+    await env.withSecurityRulesDisabled(c => deleteDoc(doc(c.firestore(),hiddenPath)));
+    await assertFails(getDoc(ref(restricted,hiddenPath)));
+    await deniedMove(reverse,from === 'personal' ? undefined : live,from === 'family' ? undefined : gone);
+    assert.deepEqual(await raw(forward.eventPath),prior);
+  }
 });
 
 test('only an active owner/admin with Finance Edit and matching lineage may move', async () => {

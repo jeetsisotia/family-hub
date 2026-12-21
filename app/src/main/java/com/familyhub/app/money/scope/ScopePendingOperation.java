@@ -17,10 +17,19 @@ public final class ScopePendingOperation {
     private final byte[] sourceFingerprint;
     private final byte[] payloadFingerprint;
     private final String operationId;
+    private final String priorMoveId;
 
     public ScopePendingOperation(String uid, String sourcePath, String destinationPath,
                                  int sourceSchema, Long sourceRevision,
                                  byte[] sourceFingerprint, byte[] payloadFingerprint) {
+        this(uid, sourcePath, destinationPath, sourceSchema, sourceRevision, sourceFingerprint, payloadFingerprint, null);
+    }
+
+    /** A reverse retains only the prior private event's ID for exact-path recovery.
+     * It is bound by the original source fingerprint, not a new identity format. */
+    public ScopePendingOperation(String uid, String sourcePath, String destinationPath,
+                                 int sourceSchema, Long sourceRevision,
+                                 byte[] sourceFingerprint, byte[] payloadFingerprint, String priorMoveId) {
         if (sourceSchema != 0 && sourceSchema != 1)
             throw new IllegalArgumentException("Unsupported source schema");
         if ((sourceSchema == 0) != (sourceRevision == null))
@@ -32,6 +41,9 @@ public final class ScopePendingOperation {
         this.payloadFingerprint = digestCopy(payloadFingerprint);
         this.operationId = ScopeIdentity.operationId(uid, sourcePath, destinationPath, sourceRevision,
                 sourceSchema == 0 ? this.sourceFingerprint : null, this.payloadFingerprint);
+        if (priorMoveId != null && (sourceSchema != 1 || !priorMoveId.matches("^[0-9a-f]{64}$") || priorMoveId.equals(operationId)))
+            throw new IllegalArgumentException("Invalid previous move identity");
+        this.priorMoveId = priorMoveId;
         this.uid = uid;
         this.sourcePath = sourcePath;
         this.destinationPath = destinationPath;
@@ -53,6 +65,7 @@ public final class ScopePendingOperation {
     public byte[] getSourceFingerprint() { return sourceFingerprint.clone(); }
     public byte[] getPayloadFingerprint() { return payloadFingerprint.clone(); }
     public String getOperationId() { return operationId; }
+    public String getPriorMoveId() { return priorMoveId; }
 
     boolean overlaps(ScopePendingOperation other) {
         return sourcePath.equals(other.sourcePath) || sourcePath.equals(other.destinationPath) ||
@@ -65,6 +78,7 @@ public final class ScopePendingOperation {
         return uid.equals(other.uid) && sourcePath.equals(other.sourcePath) &&
                 destinationPath.equals(other.destinationPath) && sourceSchema == other.sourceSchema &&
                 Objects.equals(sourceRevision, other.sourceRevision) && operationId.equals(other.operationId) &&
+                Objects.equals(priorMoveId, other.priorMoveId) &&
                 Arrays.equals(sourceFingerprint, other.sourceFingerprint) &&
                 Arrays.equals(payloadFingerprint, other.payloadFingerprint);
     }

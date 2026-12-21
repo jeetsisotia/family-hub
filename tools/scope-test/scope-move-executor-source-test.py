@@ -44,8 +44,10 @@ class ScopeMoveExecutorSourceTest(unittest.TestCase):
         preflight = part(EXECUTOR, "private fun prepareRead(", "private fun eventPath")
         self.assert_order(preflight, "session.authorization(tx)", "session.read(tx, paths.source)",
                           "session.read(tx, paths.destination)", "check(!destination.exists())",
-                          "ScopeMovePlan.firstMove(", "session.read(tx, plan.eventPath())", "plan.writes(")
-        first = part(EXECUTOR, "suspend fun firstMove(", "suspend fun reconcile(")
+                          "ScopeMovePlan.firstMove(", "sourceData[\"scopeMoveId\"]", "destination.exists()",
+                          "session.fresh(paths.destination, destination)", "session.read(tx, previousEventPath(session.uid, priorId))",
+                          "ScopeMovePlan.reverseMove(", "session.read(tx, plan.eventPath())", "plan.writes(")
+        first = part(EXECUTOR, "suspend fun move(", "suspend fun reconcile(")
         self.assert_order(first, "operationLock.withLock", "opened.requireCurrent(session.current())",
                           "ScopeMoveJournal.pending(", "check(local.none", "UUID.randomUUID()",
                           "val prepared = awaitOnline(firestore.runTransaction", "prepareRead(tx,",
@@ -74,7 +76,9 @@ class ScopeMoveExecutorSourceTest(unittest.TestCase):
                           "val proof = awaitOnline(firestore.runTransaction", "session.authorization(tx)",
                           "session.read(tx, paths.source)", "session.read(tx, paths.destination)",
                           "session.read(tx, eventPath(operation))", "check(event.exists())",
-                          "ScopeMovePlan.requireCommittedFirstMove(", "caller.ensureActive()",
+                          "val priorId = operation.priorMoveId", "ScopeMovePlan.requireCommittedFirstMove(",
+                          "session.read(tx, previousEventPath(session.uid, priorId))", "check(prior.exists())",
+                          "ScopeMovePlan.requireCommittedReverse(", "caller.ensureActive()",
                           "proof.requireSelection(session.current())", "ScopeMoveJournal.completeVerified(",
                           "caller.ensureActive()", "session.current()")
         self.assertNotIn("ScopeMoveJournal.prepare", recovery)
@@ -84,15 +88,15 @@ class ScopeMoveExecutorSourceTest(unittest.TestCase):
         self.assertIn("expected.source == op.sourcePath && expected.destination == op.destinationPath", EXECUTOR)
 
     def test_repository_retains_move_hold(self):
-        self.assertIn("internal suspend fun moveMoneyExpenseFirst(", REPOSITORY)
+        self.assertIn("internal suspend fun moveMoneyExpense(", REPOSITORY)
         self.assertIn("internal suspend fun reconcileMoneyExpenseMove(", REPOSITORY)
         self.assertIn("(opened as? ScopeMoneyRecord)?.provenance", REPOSITORY)
-        self.assertIn("scopeMoves.firstMove(context, uid, familyId, captured, toPersonal)", REPOSITORY)
+        self.assertIn("scopeMoves.move(context, uid, familyId, captured, toPersonal)", REPOSITORY)
         self.assertIn('require(existing == null || (existing[PRIVATE_FLAG] == true) == personal)', REPOSITORY)
         self.assertIn("Money scope moves are temporarily unavailable; the original record has not changed.", REPOSITORY)
         # The internal entrypoints are declarations only in the local source
         # checkpoint, not invoked by ordinary saves or public UI callers.
-        for name in ["moveMoneyExpenseFirst(", "reconcileMoneyExpenseMove("]:
+        for name in ["moveMoneyExpense(", "reconcileMoneyExpenseMove("]:
             call_sites = sum(path.read_text().count(name) for path in APP.rglob("*.kt"))
             self.assertEqual(call_sites, 1)
 
