@@ -12,15 +12,17 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /**
  * Injectable journal logic. Storage must be account-partitioned, authenticated encryption
  * and a synchronous durable commit. Android supplies these via KeyVault.
  *
- * There is deliberately no clear/discard method in this slice: future repository code must
- * first prove the committed reciprocal documents and immutable server move event.
+ * There is no arbitrary clear/discard method. Completion requires evidence of the
+ * committed reciprocal documents and immutable server move event.
  * A successful prepare does not authorize a Firestore write; callers still check the
  * authenticated account, family, membership and exact server snapshot in the transaction.
  */
@@ -33,10 +35,25 @@ public final class ScopeMoveJournalCore {
     private static final int WIRE_VERSION = 1;
     private final Auth auth;
     private final Storage storage;
+    private final CompletionRecovery recovery;
+
+    /**
+     * Process-local, account-partitioned recovery of the prior metadata if a completion
+     * write fails after mutating the preference cache. Android shares this across its
+     * core instances under its process-wide lock. No metadata is exposed to the UI.
+     */
+    static final class CompletionRecovery {
+        private final Map<String, String> original = new HashMap<>();
+    }
 
     public interface Auth {
         /** Null when signed out. Identity token must be the actual current auth-user instance. */
         Session current();
+    }
+
+    public interface CurrentSelection {
+        /** Trusted live account/family context, not the proof's captured selection. */
+        ScopeSnapshot.SelectionContext current();
     }
 
     public interface Storage {
@@ -58,8 +75,13 @@ public final class ScopeMoveJournalCore {
     }
 
     public ScopeMoveJournalCore(Auth auth, Storage storage) {
+        this(auth, storage, new CompletionRecovery());
+    }
+
+    ScopeMoveJournalCore(Auth auth, Storage storage, CompletionRecovery recovery) {
         this.auth = Objects.requireNonNull(auth);
         this.storage = Objects.requireNonNull(storage);
+        this.recovery = Objects.requireNonNull(recovery);
     }
 
     private void requireCurrent(Session expected) {
@@ -71,6 +93,7 @@ public final class ScopeMoveJournalCore {
 
     private List<ScopePendingOperation> load(Session expected) {
         requireCurrent(expected);
+        restoreFailedCompletion(expected);
         String packed;
         try {
             packed = storage.load(expected.uid);
@@ -80,6 +103,25 @@ public final class ScopeMoveJournalCore {
         }
         requireCurrent(expected);
         return packed == null ? Collections.emptyList() : decode(expected.uid, packed);
+    }
+
+    private void restoreFailedCompletion(Session expected) {
+        String original = recovery.original.get(expected.uid);
+        if (original == null) return;
+        // A failed commit may still have modified the preferences' in-memory state.
+        // Do not accept any further reads/prepares/completions for this account until
+        // the last full pre-completion journal is durably restored.
+        requireCurrent(expected);
+        boolean restored;
+        try {
+            restored = storage.saveDurable(expected.uid, original);
+        } catch (RuntimeException e) {
+            throw new IllegalStateException("Pending journal recovery unavailable");
+        }
+        if (!restored)
+            throw new IllegalStateException("Pending journal recovery unavailable");
+        recovery.original.remove(expected.uid);
+        requireCurrent(expected);
     }
 
     /** Account-bound metadata for online reconciliation only; never returns business payload. */
@@ -127,6 +169,47 @@ public final class ScopeMoveJournalCore {
             throw new IllegalStateException("Pending journal could not be saved");
         requireCurrent(expected);
         return operation.getOperationId();
+    }
+
+    /**
+     * Complete exactly one durably prepared first move after full, online verification.
+     * The proof is bound to both the exact immutable operation and the captured actual
+     * auth-user instance, and cannot be claimed twice. Not an ID-based delete API.
+     */
+    public synchronized void completeVerified(Session expected, ScopeMovePlan.VerifiedCommit proof,
+                                               CurrentSelection selection) {
+        requireCurrent(expected);
+        if (proof == null || selection == null)
+            throw new IllegalArgumentException("Verified move proof and live selection required");
+        proof.requireSelection(selection.current());
+        ScopePendingOperation operation = proof.claimForCompletion(expected.uid, expected.token);
+        List<ScopePendingOperation> entries = new ArrayList<>(load(expected));
+        int matched = entries.indexOf(operation);
+        if (matched < 0) throw new IllegalStateException("Verified move is not pending");
+        String original = encode(expected.uid, entries);
+        entries.remove(matched);
+        String completed = encode(expected.uid, entries);
+        proof.requireSelection(selection.current());
+        requireCurrent(expected);
+        recovery.original.put(expected.uid, original);
+        boolean committed;
+        try {
+            committed = storage.saveDurable(expected.uid, completed);
+        } catch (RuntimeException e) {
+            committed = false;
+        }
+        if (!committed) {
+            // Best effort immediately; if it fails (including an auth change),
+            // keep recovery blocked for a later, authenticated durable restoration.
+            try {
+                restoreFailedCompletion(expected);
+            } catch (RuntimeException ignored) { }
+            throw new IllegalStateException("Pending journal completion could not be saved");
+        }
+        recovery.original.remove(expected.uid);
+        requireCurrent(expected);
+        proof.requireSelection(selection.current());
+        requireCurrent(expected);
     }
 
     private static void text(DataOutputStream out, String value, int cap) throws IOException {

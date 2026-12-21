@@ -74,6 +74,9 @@ jobs:
             java -cp "$D" "com.familyhub.app.money.scope.$test"
           done
 
+      - name: Check first-move Android adapter source guards (not runtime validation)
+        run: python3 tools/scope-test/scope-move-executor-source-test.py
+
       - name: Install the Kotlin compiler
         run: |
           curl --fail --silent --show-error --location -o kc.zip https://github.com/JetBrains/kotlin/releases/download/v1.9.24/kotlin-compiler-1.9.24.zip

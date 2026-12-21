@@ -177,6 +177,35 @@ public final class ScopeMovePlan {
     }
 
     /**
+     * Ephemeral, single-use evidence. Only the full three-document verification below
+     * can mint it. It is neither serialized nor a capability to write Firestore.
+     */
+    public static final class VerifiedCommit {
+        private final ScopePendingOperation operation;
+        private final ScopeSnapshot.SelectionContext selection;
+        private boolean claimed;
+
+        private VerifiedCommit(ScopePendingOperation operation, ScopeSnapshot.SelectionContext selection) {
+            this.operation = operation;
+            this.selection = selection;
+        }
+
+        void requireSelection(ScopeSnapshot.SelectionContext current) {
+            selection.requireSame(current);
+        }
+
+        synchronized ScopePendingOperation claimForCompletion(String uid, Object authenticatedUser) {
+            require(!claimed && operation.getUid().equals(uid) && selection.belongsTo(authenticatedUser),
+                    "Move proof account or completion state changed.");
+            // Even a failed clear requires new, fresh verification before another attempt.
+            claimed = true;
+            return operation;
+        }
+
+        @Override public String toString() { return "ScopeMoveVerifiedCommit"; }
+    }
+
+    /**
      * Prepare a first move. opened is the original trusted Read, fresh is the transaction
      * read. existingDestination is null ONLY after a trusted online exact-path read proved
      * absence; a live/deleted existing destination always conflicts. The transaction adapter
@@ -294,7 +323,7 @@ public final class ScopeMovePlan {
      * The journal is NOT cleared here. Missing, edited, partial, wrong-session or
      * ambiguous reads fail closed and must remain pending for explicit reconciliation.
      */
-    public static void requireCommittedFirstMove(ScopePendingOperation op, ScopeSnapshot.Read source,
+    public static VerifiedCommit requireCommittedFirstMove(ScopePendingOperation op, ScopeSnapshot.Read source,
                     ScopeSnapshot.Read destination, String eventDocumentPath, Map<String, Object> eventDocument,
                     boolean eventServerFresh, ScopeSnapshot.SelectionContext current, CanonicalSpecial special) {
         require(op != null && source != null && destination != null && eventDocument != null
@@ -340,6 +369,7 @@ public final class ScopeMovePlan {
         prior.put("isDeleted", false);
         require(original || sameBytes(op.getSourceFingerprint(), fingerprint(source.path(), current, prior, special)),
                 "The pending source fingerprint does not match.");
+        return new VerifiedCommit(op, current);
     }
 
     @Override public String toString() { return "ScopeMovePlan"; }

@@ -96,11 +96,142 @@ public final class ScopeMovePlanTest {
                 null, true, newLineage, SPECIAL);
     }
 
-    private static void verify(ScopeMovePlan plan, Map<String, Object> src, Map<String, Object> dst,
+    private static ScopeMovePlan.VerifiedCommit verify(ScopeMovePlan plan, Map<String, Object> src, Map<String, Object> dst,
                                Map<String, Object> event) {
         ScopePendingOperation op = plan.operation();
-        ScopeMovePlan.requireCommittedFirstMove(op, read(op.getSourcePath(), src, true),
+        return ScopeMovePlan.requireCommittedFirstMove(op, read(op.getSourcePath(), src, true),
                 read(op.getDestinationPath(), dst, true), plan.eventPath(), event, true, CURRENT, SPECIAL);
+    }
+
+    private static ScopeMovePlan.VerifiedCommit proof(ScopeMovePlan plan) {
+        ScopeMovePlan.WriteSet writes = plan.writes(plan.eventPath(), false, true, STAMP);
+        return verify(plan, writes.source(), writes.destination(), writes.event());
+    }
+
+    private static void journalRejects(Runnable action, String label) {
+        try { action.run(); } catch (IllegalStateException | IllegalArgumentException expected) { checks++; return; }
+        throw new AssertionError(label);
+    }
+
+    private static final class JournalFixture implements ScopeMoveJournalCore.Auth,
+            ScopeMoveJournalCore.Storage {
+        final ScopeMoveJournalCore.Session user = new ScopeMoveJournalCore.Session("u", USER);
+        final ScopeMoveJournalCore.Session otherSession = new ScopeMoveJournalCore.Session("u", new Object());
+        ScopeMoveJournalCore.Session active = user;
+        ScopeSnapshot.SelectionContext selection = CURRENT;
+        final ScopeMoveJournalCore.CompletionRecovery recovery = new ScopeMoveJournalCore.CompletionRecovery();
+        final ScopeMoveJournalCore core = new ScopeMoveJournalCore(this, this, recovery);
+        String memory, disk;
+        int saves, failedWrites;
+        boolean throwAfterMemoryUpdate;
+        Runnable afterRead = () -> {}, afterWrite = () -> {};
+        @Override public ScopeMoveJournalCore.Session current() { return active; }
+        @Override public String load(String uid) {
+            String result = memory;
+            afterRead.run();
+            return result;
+        }
+        @Override public boolean saveDurable(String uid, String value) {
+            saves++;
+            memory = value;
+            boolean failed = failedWrites > 0;
+            if (failed) failedWrites--;
+            else disk = value;
+            afterWrite.run();
+            if (failed && throwAfterMemoryUpdate) throw new IllegalStateException("Synthetic commit error");
+            return !failed;
+        }
+    }
+
+    private static void completion() {
+        ScopeMovePlan first = move(PERSONAL, FAMILY, schema(PERSONAL, "u", 4L), null);
+        ScopeMovePlan unrelated = move("users/u/expenses/other", "families/A/expenses/other",
+                business(), LINEAGE);
+        ScopePendingOperation operation = first.operation(), other = unrelated.operation();
+        JournalFixture j = new JournalFixture();
+        ScopeMoveJournalCore.CurrentSelection live = () -> j.selection;
+        j.core.prepare(j.user, operation);
+        j.core.prepare(j.user, other);
+        ScopeMovePlan.VerifiedCommit verified = proof(first);
+        check("ScopeMoveVerifiedCommit".equals(verified.toString()), "proof diagnostic redacted");
+        int originalSaves = j.saves;
+        journalRejects(() -> j.core.completeVerified(j.user, null, live), "no proof no clear");
+        journalRejects(() -> j.core.completeVerified(j.user, verified, null), "no live selection no clear");
+        j.active = j.otherSession;
+        journalRejects(() -> j.core.completeVerified(j.otherSession, verified, live), "same uid changed auth instance cannot clear");
+        j.active = j.user;
+        j.selection = selection("u", USER, SESSION, new Object(), "A");
+        journalRejects(() -> j.core.completeVerified(j.user, verified, live), "family ABA epoch cannot clear");
+        j.selection = CURRENT;
+        j.afterRead = () -> j.selection = selection("u", USER, SESSION, new Object(), "A");
+        journalRejects(() -> j.core.completeVerified(j.user, verified, live), "selection changed during storage read cannot clear");
+        j.selection = CURRENT;
+        j.afterRead = () -> j.active = j.otherSession;
+        journalRejects(() -> j.core.completeVerified(j.user, proof(first), live), "auth changed during storage read cannot clear");
+        j.active = j.user;
+        j.afterRead = () -> {};
+        check(j.saves == originalSaves && j.core.pending(j.user).equals(List.of(operation, other)),
+                "rejected clears never save");
+        journalRejects(() -> j.core.completeVerified(j.user, verified, live), "used proof cannot replay");
+        ScopeMovePlan.VerifiedCommit success = proof(first);
+        j.core.completeVerified(j.user, success, live);
+        check(j.saves == originalSaves + 1 && j.core.pending(j.user).equals(List.of(other)),
+                "durably removes exact operation, preserves unrelated");
+        j.memory = j.disk;
+        check(j.core.pending(j.user).equals(List.of(other)), "durable completed journal");
+        journalRejects(() -> j.core.completeVerified(j.user, proof(first), live), "absent matching entry no clear");
+        j.core.prepare(j.user, operation);
+        journalRejects(() -> j.core.completeVerified(j.user, success, live), "completed proof cannot clear re-prepared entry");
+        check(j.core.pending(j.user).equals(List.of(other, operation)), "replay preserved entries");
+
+        // Schema-1 operation identity does not include the source fingerprint; exact
+        // pending operation comparison must still reject a different fingerprint.
+        JournalFixture conflict = new JournalFixture();
+        byte[] wrong = operation.getSourceFingerprint(); wrong[0] ^= 1;
+        ScopePendingOperation mismatched = new ScopePendingOperation(operation.getUid(),
+                operation.getSourcePath(), operation.getDestinationPath(), operation.getSourceSchema(),
+                operation.getSourceRevision(), wrong, operation.getPayloadFingerprint());
+        check(mismatched.getOperationId().equals(operation.getOperationId()) && !mismatched.equals(operation),
+                "synthetic same-id journal conflict");
+        conflict.core.prepare(conflict.user, mismatched);
+        journalRejects(() -> conflict.core.completeVerified(conflict.user, proof(first), () -> conflict.selection),
+                "different full operation must not match");
+        check(conflict.core.pending(conflict.user).equals(List.of(mismatched)), "conflicting entry unchanged");
+
+        for (boolean throwing : new boolean[] { false, true }) {
+            JournalFixture failing = new JournalFixture();
+            failing.core.prepare(failing.user, operation);
+            failing.core.prepare(failing.user, other);
+            String old = failing.disk;
+            failing.failedWrites = 1;
+            failing.throwAfterMemoryUpdate = throwing;
+            ScopeMovePlan.VerifiedCommit attempt = proof(first);
+            journalRejects(() -> failing.core.completeVerified(failing.user, attempt, () -> failing.selection),
+                    "commit false/exception after memory mutation must report failure");
+            check(old.equals(failing.disk) && old.equals(failing.memory), "durable pre-clear journal restored");
+            check(failing.core.pending(failing.user).equals(List.of(operation, other)), "both entries remain pending");
+            journalRejects(() -> failing.core.completeVerified(failing.user, attempt, () -> failing.selection),
+                    "failed clear requires new proof");
+            failing.failedWrites = 3;
+            journalRejects(() -> failing.core.completeVerified(failing.user, proof(first), () -> failing.selection),
+                    "failed rollback remains blocked");
+            ScopeMoveJournalCore recreated = new ScopeMoveJournalCore(failing, failing, failing.recovery);
+            journalRejects(() -> recreated.pending(failing.user), "cannot read until durable restoration");
+            check(recreated.pending(failing.user).equals(List.of(operation, other)) && old.equals(failing.disk),
+                    "shared recovery restores entire journal before later access");
+            recreated.completeVerified(failing.user, proof(first), () -> failing.selection);
+            check(recreated.pending(failing.user).equals(List.of(other)), "later fresh proof can durably reconcile");
+        }
+
+        JournalFixture switched = new JournalFixture();
+        switched.core.prepare(switched.user, operation);
+        switched.core.prepare(switched.user, other);
+        switched.afterWrite = () -> switched.active = switched.otherSession;
+        journalRejects(() -> switched.core.completeVerified(switched.user, proof(first), () -> switched.selection),
+                "auth changed during durable completion cannot report success");
+        switched.afterWrite = () -> {};
+        check(switched.core.pending(switched.otherSession).equals(List.of(other)),
+                "genuinely verified completion may already be durable, unrelated entry retained");
     }
 
     private static void happy(String source, String destination, Map<String, Object> row, Long before, String newLineage) {
@@ -175,6 +306,7 @@ public final class ScopeMovePlanTest {
     }
 
     public static void main(String[] args) {
+        completion();
         happy(PERSONAL, FAMILY, schema(PERSONAL, "u", 4L), 4L, null);
         happy(FAMILY, PERSONAL, changed(schema(FAMILY, "u", 0L), "isDeleted", false), 0L, null);
         happy(PERSONAL, FAMILY, business(), null, LINEAGE);

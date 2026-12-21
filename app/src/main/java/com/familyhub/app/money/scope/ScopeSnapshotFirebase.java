@@ -15,7 +15,9 @@ import com.google.firebase.firestore.DocumentSnapshot;
 public final class ScopeSnapshotFirebase {
     private ScopeSnapshotFirebase() {}
 
-    private static Object special(Object value) {
+    // Package-local: the first-move planner/proof must use exactly the same
+    // SDK typed canonicalization as the original read and fresh transaction.
+    static Object special(Object value) {
         if (value instanceof Timestamp) {
             Timestamp time = (Timestamp)value;
             return new ScopeIdentity.Time(time.getSeconds(), time.getNanoseconds());

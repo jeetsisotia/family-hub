@@ -1,5 +1,6 @@
 package com.familyhub.app.data.remote
 
+import android.content.Context
 import android.util.Log
 import com.familyhub.app.BuildConfig
 import com.familyhub.app.calling.CallSessions
@@ -16,6 +17,7 @@ import com.familyhub.app.money.LoanPayments
 import com.familyhub.app.money.Ledger
 import com.familyhub.app.money.Duplicates
 import com.familyhub.app.money.StatementImport
+import com.familyhub.app.money.scope.ScopeMoveExecutor
 import com.familyhub.app.money.scope.ScopeMoneyRecord
 import com.familyhub.app.money.scope.ScopeRepositorySelection
 import com.familyhub.app.money.scope.ScopeSnapshot
@@ -68,6 +70,7 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
     private fun privateCol(uid: String, collection: String) = userRef(uid).collection(collection)
 
     private val moneySelection by lazy { ScopeRepositorySelection(firestore) }
+    private val scopeMoves by lazy { ScopeMoveExecutor(firestore, moneySelection) }
     private val moneyTypes = setOf("subscription", "loan", "account", "card", "debit_card", "policy",
         "goal", "challenge", "category", "settle", "budget_limit", "merchant_rule")
     private fun isMoney(collection: String, row: Rec?): Boolean = collection == "expenses" ||
@@ -119,6 +122,20 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
 
     private fun decorateMoney(read: ScopeSnapshot.Read): Rec = ScopeMoneyRecord(read,
         SyncMath.documentRecord(read.documentId(), read.record(), read.kind() == "personal"))
+
+    // Phase-A integration-only entrypoints; no public UI, import, AI or ordinary
+    // save path calls these until the remaining move/recovery and release gates pass.
+    internal suspend fun moveMoneyExpenseFirst(context: Context, familyId: String, uid: String,
+                                              opened: Rec, toPersonal: Boolean) {
+        val captured = (opened as? ScopeMoneyRecord)?.provenance
+            ?: error("Reopen this Money record while online before moving.")
+        scopeMoves.firstMove(context, uid, familyId, captured, toPersonal)
+    }
+
+    internal suspend fun reconcileMoneyExpenseMove(context: Context, familyId: String, uid: String,
+                                                  operationId: String) {
+        scopeMoves.reconcile(context, uid, familyId, operationId)
+    }
 
     private fun moneySchema(uid: String, familyId: String, personal: Boolean, lineage: String): Map<String, Any?> =
         mapOf("scopeSchema" to 1L, "scopeKind" to if (personal) "personal" else "family",
