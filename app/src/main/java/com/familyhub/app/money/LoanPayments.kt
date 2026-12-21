@@ -56,6 +56,24 @@ object LoanPayments {
 
     fun isEvent(r: Map<String, Any?>): Boolean = r.str("loanEvent") in Ledger.LOAN_EVENTS
 
+    /** The opened record is not authority for a mutation. Compare it with the current transaction read. */
+    fun requireFreshExpense(opened: Map<String, Any?>, current: Map<String, Any?>) {
+        require(Ledger.id(opened).isNotBlank() && Ledger.id(opened) == Ledger.id(current) &&
+            Ledger.isPersonal(opened) == Ledger.isPersonal(current) && Ledger.live(current) &&
+            opened.filterKeys { it != "id" && it != "_private" } == current.filterKeys { it != "id" && it != "_private" }) {
+            "This transaction changed. Reopen it and review the current details."
+        }
+    }
+
+    /** A generic delete cannot discard one side of a bank/loan/EMI relationship. */
+    fun requireUnlinkedDelete(record: Map<String, Any?>) {
+        require(!Ledger.hasRefundLink(record) && record["importedRenewal"] != true && record["refundAppliedPaise"] == null &&
+            record.str("mergedInto").isBlank() && record["loanLinkUndo"] == null &&
+            record["loanLinkMergedUndo"] == null && record["emiLinkUndo"] == null && record["emiLinkedAt"] == null) {
+            "Unlink the payment or refund before deleting this transaction."
+        }
+    }
+
     /** History includes a reversed, formerly posted payment so Restore remains reachable. Accounting never uses this filter. */
     fun history(loanId: String, records: List<Map<String, Any?>>, personal: Boolean): List<Map<String, Any?>> =
         if (loanId.isBlank()) emptyList() else records.filter { r ->
