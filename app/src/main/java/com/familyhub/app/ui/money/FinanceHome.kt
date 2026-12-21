@@ -195,10 +195,18 @@ internal fun TransactionDetails(env: AppEnv, rec: Rec, all: List<Rec>, onDismiss
     }
     fun runDelete() {
         if (deleting || deletePending) return   // one delete at a time: no duplicate retry while one is in flight
+        val provenance = (rec as? com.familyhub.app.money.scope.ScopeMoneyRecord)?.provenance
+        val personal = rec[com.familyhub.app.data.remote.PRIVATE_FLAG] == true
+        if (provenance == null || provenance.readUid() != env.uid || provenance.collection() != "expenses" ||
+            provenance.documentId() != rec["id"] || provenance.kind() != (if (personal) "personal" else "family") ||
+            (!personal && provenance.familyId() != env.familyId)) {
+            deleteError = "The account or scope changed. Reopen the transaction before deleting."
+            return
+        }
         deleting = true; deleteError = null
-        // Remembered on the phone until the server answers, so a refusal that arrives after the app was killed is still reported.
-        val marker = PendingDeletes.Item(env.familyId, env.uid, rec["id"] as? String ?: "", rec[com.familyhub.app.data.remote.PRIVATE_FLAG] == true, rec.str("title"))
-        if (marker.docId.isNotEmpty()) PendingDeletes.add(ctx, marker)
+        // Account/path-checked status marker only; no replay payload or record title is persisted.
+        val marker = PendingDeletes.Item(env.familyId, env.uid, provenance.documentId(), personal, "")
+        PendingDeletes.add(ctx, marker)
         // runCatching keeps a refusal inside the result: a failed async would otherwise cancel the whole screen scope.
         val write = env.scope.async { runCatching { env.repo.setFieldScoped(env.familyId, env.uid, "expenses", rec, "isDeleted", true) } }
         env.scope.launch {
@@ -414,8 +422,8 @@ fun FinanceDashboard(env: AppEnv) {
     val familyView by Space.family
     var offset by rememberSaveable { mutableIntStateOf(0) }
     var adding by remember { mutableStateOf(false) }
-    var editing by remember { mutableStateOf<Rec?>(null) }
-    var open by remember { mutableStateOf<Rec?>(null) }
+    var editing by remember(env.uid, env.familyId) { mutableStateOf<Rec?>(null) }
+    var open by remember(env.uid, env.familyId) { mutableStateOf<Rec?>(null) }
     val range = FinanceMonth.month(System.currentTimeMillis(), offset)
     val inSpace = remember(familyView, env.uid, env.profile.name, env.members) { env.spaceFilter(familyView) }
     val expenseRecords = env.data["expenses"].orEmpty()
@@ -602,17 +610,17 @@ fun TransactionsScreen(
     // 2.2 drill-down: only the money back not yet linked to a purchase (it lowers "Total spent"), to open and link.
     var onlyBack by rememberSaveable { mutableStateOf(false) }
     var showBreakdown by rememberSaveable { mutableStateOf(true) }
-    var open by remember { mutableStateOf<Rec?>(null) }
-    var editing by remember { mutableStateOf<Rec?>(null) }
+    var open by remember(env.uid, env.familyId) { mutableStateOf<Rec?>(null) }
+    var editing by remember(env.uid, env.familyId) { mutableStateOf<Rec?>(null) }
     // Opened from a notification: show that exact record once it has synced, only if this account can see it.
-    var opened by rememberSaveable(openId) { mutableStateOf(false) }
+    var opened by rememberSaveable(env.uid, env.familyId, openId) { mutableStateOf(false) }
     val target = if (openId.isBlank() || opened) null else env.data["expenses"].orEmpty().firstOrNull { it["id"] == openId && it["isDeleted"] != true }
     // The list behind follows the opened record's space, so it still shows the record once the sheet is closed
     // (an "Only me" SMS import opens Personal even when Family was the last space used).
-    LaunchedEffect(target) { if (target != null) { open = target; opened = true; familyView = LiveRecords.familyViewFor(target) } }
+    LaunchedEffect(env.uid, env.familyId, target) { if (target != null) { open = target; opened = true; familyView = LiveRecords.familyViewFor(target) } }
     // If the record has not reached the on-screen list yet, read just that record (this account's own "Only me"
     // first, then the family's) so the notification still opens it. Nothing outside this account's access is read.
-    LaunchedEffect(openId) {
+    LaunchedEffect(env.uid, env.familyId, openId) {
         if (openId.isBlank()) return@LaunchedEffect
         kotlinx.coroutines.delay(4_000)
         if (opened) return@LaunchedEffect
