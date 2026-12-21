@@ -271,12 +271,18 @@ test('recorder accepts verified advancing frames and rejects incomplete or inter
  const source={id:'src',width:320,height:180,duration:4};
  const plan={clip:{source,start:1,end:3,volume:1},width:320,height:180,duration:2};
  async function simulate(mode){
-   const multi=mode.startsWith('sequence ');
+   const multi=mode.startsWith('sequence '),speedTest=mode.startsWith('speed '),mixed=mode==='sequence speed';
+   const speed=(mode==='speed slow'||mixed||mode==='speed slow gap') ? .5 : speedTest ? 2 : 1;
+   const first={...plan.clip,...(speed===1?{}:{speed})},firstDuration=2/speed;
+   const secondSpeed=mixed?2:1,secondDuration=2/secondSpeed;
+   const renderDuration=firstDuration+(multi?secondDuration:0);
    const events=[],progress=[],urls=[],controller=new AbortController(),gains=[];
    class Video extends EventTarget{
-     constructor(){super();this.currentTime=0;this.duration=4;this.videoWidth=320;this.videoHeight=180;this.readyState=4;this.paused=true;this.ended=false;this.seeking=false;}
+     constructor(){super();this.currentTime=0;this.duration=4;this.videoWidth=320;this.videoHeight=180;this.readyState=4;this.paused=true;this.ended=false;this.seeking=false;this.rate=1;if(mode!=='speed no pitch'&&mode!=='speed prefixed pitch')Object.defineProperty(this,'preservesPitch',{get:()=>this.pitch??false,set:v=>{if(mode!=='speed ignored pitch')this.pitch=v;}});if(mode==='speed prefixed pitch')this.webkitPreservesPitch=false;}
+     get playbackRate(){return this.rate;}
+     set playbackRate(v){if(mode!=='speed wrong rate')this.rate=v;}
      pause(){this.paused=true;}
-     async play(){this.paused=false;active=this;frames=0;events.push(this===input?'play first':'play second');}
+     async play(){this.paused=false;active=this;frames=0;events.push(this===input?'play first':'play second');if(mode==='speed play reset')this.rate=1;}
    }
    const input=new Video(),second=new Video(),probe=new Video();let videoCount=0,draws=0,frames=0,recorder,active=input;
    const track=kind=>({kind,readyState:'live',stop(){this.readyState='ended';events.push('stop:'+kind);}});
@@ -313,12 +319,12 @@ test('recorder accepts verified advancing frames and rejects incomplete or inter
      document:{createElement(tag){if(tag==='video'){const n=videoCount++;return n===0?input:multi&&n===1?second:probe;}return {captureStream:()=>stream};}},
      window:{AudioContext:class extends Audio{constructor(){super();audio=this;}}},
      MediaRecorder:Recorder,sources:new Map([['src',{url:'input'}],...(mode==='sequence missing second'?[]:[['src2',{url:'second'}]])]),Blob,
-     LIMITS:m.LIMITS,advanceRecordingBytes:m.advanceRecordingBytes,
+     LIMITS:m.LIMITS,advanceRecordingBytes:m.advanceRecordingBytes,clipSpeed:m.clipSpeed,
      URL:{createObjectURL(){urls.push('blob:probe');return 'blob:probe';},revokeObjectURL(url){events.push('revoked:'+url);}},
      async loadVideo(v){
        if(v===input){if(mode==='short metadata')v.duration=2.8;if(mode==='dimensions')v.videoWidth=180;}
        else if(v===second){events.push('load second');assert.equal(recorder.state,'paused');assert.ok(events.includes('unload input'));v.videoWidth=180;v.videoHeight=320;if(mode==='sequence short second')v.duration=2.8;if(mode==='sequence cancel load')controller.abort();}
-       else{v.duration=mode==='bad output duration'?1:multi?4:2;}
+       else{v.duration=mode==='bad output duration'?1:mode==='speed output wrong duration'?2:renderDuration;}
      },
      async seekVideo(v,time){
        v.currentTime=mode==='wrong seek'&&v===input?time+.04:time;
@@ -332,11 +338,17 @@ test('recorder accepts verified advancing frames and rejects incomplete or inter
      setTimeout,clearTimeout,cancelAnimationFrame:clearImmediate,
      requestAnimationFrame(fn){return setImmediate(()=>{
        frames++;
-       active.currentTime=Math.min(3,1+frames*.1);
+       active.currentTime=Math.min(3,active.currentTime+.1*active.playbackRate);
        if(frames===4){
          if(mode==='sequence early second'&&active===second){active.ended=true;active.dispatchEvent(new Event('ended'));}
          if(mode==='early end'){input.ended=true;input.dispatchEvent(new Event('ended'));}
          if(mode==='gap')input.currentTime+=.4;
+         if(mode==='speed slow gap')input.currentTime+=.1;
+         if(mode==='speed fast valid gap')input.currentTime+=.2;
+         if(mode==='speed fast gap')input.currentTime+=.4;
+         if(mode==='speed rate change'){input.rate=1;input.dispatchEvent(new Event('ratechange'));}
+         if(mode==='speed rate drift')input.rate=1;
+         if(mode==='speed pitch drift')input.pitch=false;
          if(mode==='backwards')input.currentTime=1.1;
          if(mode==='waiting')input.dispatchEvent(new Event('waiting'));
          if(mode==='not decoded')input.readyState=1;
@@ -356,15 +368,22 @@ test('recorder accepts verified advancing frames and rejects incomplete or inter
    runInNewContext(code,ctx);
    let result,error;try{
      const sink=p=>progress.push(p);
-     if(multi){const next={...plan.clip,source:{...source,id:'src2',width:180,height:320},volume:.25};
-       result=await ctx.recordSequence({...plan,duration:4,segments:[{clip:plan.clip,projectStart:0,projectEnd:2},{clip:next,projectStart:2,projectEnd:4}]},'video/mp4',controller.signal,sink);
+     if(multi||speedTest){
+       const seg=(clip,rate,start,end)=>({clip,speed:rate,sourceStart:clip.start,sourceEnd:clip.end,projectStart:start,projectEnd:end});
+       const segments=[seg(first,speed,0,firstDuration)];
+       if(multi){const next={...plan.clip,source:{...source,id:'src2',width:180,height:320},volume:.25,...(mixed?{speed:secondSpeed}:{})};
+         segments.push(seg(next,secondSpeed,firstDuration,renderDuration));}
+       if(mode==='speed wrong span')segments[0].projectEnd=2;
+       if(mode==='speed wrong segment rate')segments[0].speed=1;
+       if(mode==='speed wrong source span')segments[0].sourceEnd=2.5;
+       result=await ctx.recordSequence({...plan,duration:renderDuration,segments},'video/mp4',controller.signal,sink);
      }else result=await ctx.recordClip(plan,'video/mp4',controller.signal,sink);
    }catch(e){error=e;}
    assert.ok(events.includes('audio closed'),mode+' closes audio');
-   assert.ok(events.includes('unload input'),mode+' unloads video');
+   if(!['speed wrong span','speed wrong segment rate','speed wrong source span'].includes(mode))assert.ok(events.includes('unload input'),mode+' unloads video');
    if(events.includes('started'))assert.equal(vt.readyState,'ended',mode+' stops track');
    if(urls.length)assert.ok(events.includes('revoked:blob:probe'),mode+' revokes temporary URL');
-   return {result,error,events,progress,gains:gains.map(g=>g.gain.value)};
+   return {result,error,events,progress,gains:gains.map(g=>g.gain.value),rates:[input.playbackRate,second.playbackRate]};
  }
  for(const mode of ['valid','near-end','ended event']){
    const {result,error,progress}=await simulate(mode);assert.ifError(error);assert.equal(result.blob.size,5);assert.equal(progress.at(-1),1);
@@ -386,6 +405,21 @@ test('recorder accepts verified advancing frames and rejects incomplete or inter
  const order=['play first','pause encoder','unload input','load second','resume encoder','play second','recorder stopped','unload second'];
  assert.ok(order.every((e,i)=>i===0||success.events.indexOf(e)>success.events.indexOf(order[i-1])),JSON.stringify(success.events));
  assert.equal(success.progress.at(-1),1);assert.ok(success.progress.every((v,i)=>i===0||v>=success.progress[i-1]));
+ for(const [mode,duration,rate] of [['speed slow',4,.5],['speed fast',1,2],['speed fast valid gap',1,2],['speed prefixed pitch',1,2],['sequence speed',5,.5]]){
+   const r=await simulate(mode);assert.ifError(r.error);assert.equal(r.result.duration,duration);
+   assert.equal(r.rates[0],rate);assert.equal(r.progress.at(-1),1);
+   assert.ok(r.progress.every((v,i)=>v<=1&&(i===0||v>=r.progress[i-1])));
+   assert.ok(Math.abs(r.progress[0]-.1/duration)<1e-8,mode+' advances by project time');
+   if(mode==='sequence speed'){assert.equal(r.rates[1],2);assert.ok(r.progress.includes(.8));assert.deepEqual(r.gains,[1,.25]);}
+ }
+ for(const [mode,re] of [['speed wrong rate',/Playback speed changed/],['speed play reset',/Playback speed changed/],
+   ['speed rate change',/Playback speed changed/],['speed rate drift',/Playback speed changed/],
+   ['speed no pitch',/Pitch preservation/],['speed ignored pitch',/Pitch preservation/],['speed pitch drift',/Pitch preservation/],
+   ['speed slow gap',/time jumped/],['speed fast gap',/time jumped/],['speed wrong span',/Invalid render segment/],
+   ['speed wrong segment rate',/Invalid render segment/],['speed wrong source span',/Invalid render segment/],
+   ['speed output wrong duration',/duration or dimensions/]]){
+   const r=await simulate(mode);assert.equal(r.result,undefined,mode);assert.match(String(r.error?.message),re,mode);
+ }
  for(const [mode,re] of [['sequence missing second',/Source missing/],['sequence short second',/metadata changed/],
    ['sequence early second',/ended before/],['sequence cancel pause',/cancelled/],['sequence cancel load',/cancelled/],
    ['sequence stop pause',/stopped during/],['sequence buffer pause',/temporary recording buffer/],['sequence resume failed',/Resume failed/]]){

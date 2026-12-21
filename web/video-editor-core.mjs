@@ -244,13 +244,22 @@ export function originalCopyFile(p,file){
 // Validated, detached sequence render contract for a future continuous A/V
 // recorder. This does not enable multi-clip export: that remains runtime-gated.
 export function sequenceExportPlan(p) {
+  return validatedSequencePlan(p,false);
+}
+// Internal speed-aware render contract, never selected by public exportPlan.
+// Rate and audio fidelity still require actual browser/device acceptance.
+export function sequenceRenderPlan(p) {
+  return validatedSequencePlan(p,true);
+}
+function validatedSequencePlan(p,allowSpeed) {
   if(!Array.isArray(p?.clips)||!p.clips.length||Object.keys(p).some(k=>k!=='clips'&&k!=='aspect'))
     throw new Error('Invalid project for export.');
   const knownClipKeys=['id','source','start','end','grade','volume','title'];
   const sourceMetadata=new Map();
   const clips=p.clips.map(c=>{
-    if(c&&Object.hasOwn(c,'speed'))throw new Error('Speed-adjusted export is held until playback and audio quality are verified.');
-    if(!c||Object.keys(c).length!==knownClipKeys.length||!knownClipKeys.every(k=>Object.hasOwn(c,k)))
+    const hasSpeed=c&&Object.hasOwn(c,'speed');
+    if(hasSpeed&&!allowSpeed)throw new Error('Speed-adjusted export is held until playback and audio quality are verified.');
+    if(!c||Object.keys(c).length!==knownClipKeys.length+(hasSpeed?1:0)||!knownClipKeys.every(k=>Object.hasOwn(c,k)))
       throw new Error('Unsupported clip edits.');
     identifier(c.id);const source=validateSource(c.source);
     const signature=JSON.stringify(source);
@@ -263,7 +272,8 @@ export function sequenceExportPlan(p) {
     if(TONE_KEYS.some(k=>adjustments[k]))throw new Error('Manual tone export is held until frame-rate and colour quality are verified.');
     const volume=finite(c.volume,0,1,'volume');
     if(typeof c.title!=='string'||c.title.length>120)throw new Error('Invalid title.');
-    return {id:c.id,source,start:c.start,end:c.end,grade:adjustments,volume,title:c.title};
+    const speed=clipSpeed(c);
+    return {id:c.id,source,start:c.start,end:c.end,grade:adjustments,volume,title:c.title,...(speed===1?{}:{speed})};
   });
   const snapshot={...p,clips},timeline=buildTimeline(snapshot);
   const duration=finite(timeline.duration,1,LIMITS.exportSeconds,'export duration (1–60s)');

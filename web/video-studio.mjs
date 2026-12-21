@@ -386,23 +386,44 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden){previewSto
 // Real-time recording is not an offline renderer: fail closed on material
 // gaps or decoder interruptions instead of exporting a stretched/frozen frame.
 const RECORD_END_EPSILON=.005, RECORD_MAX_FRAME_GAP=.25;
+// Native playback is the clock for the real-time recorder. For changed
+// rates require a readable, enabled pitch-preservation capability as well.
+// This is a capability check, not evidence of output pitch or fidelity.
+function recordingPitchProperty(video){
+  return 'preservesPitch' in video?'preservesPitch':('webkitPreservesPitch' in video?'webkitPreservesPitch':null);
+}
+function verifyRecordingRate(video,speed){
+  if(video.playbackRate!==speed)throw new Error('Playback speed changed during export. No file was saved.');
+  if(speed!==1){const property=recordingPitchProperty(video);
+    if(!property||video[property]!==true)throw new Error('Pitch preservation is unavailable during export. No file was saved.');
+  }
+}
+function applyRecordingRate(video,speed){
+  if(speed!==1){const property=recordingPitchProperty(video);
+    if(!property)throw new Error('Pitch preservation is unavailable during export. No file was saved.');
+    video[property]=true;
+  }
+  video.playbackRate=speed;verifyRecordingRate(video,speed);
+}
 function verifyRecordingStart(video,plan){
   const c=plan.clip,source=c.source;
   if(!Number.isFinite(video.duration)||video.duration+RECORD_END_EPSILON<c.end||
      video.videoWidth!==source.width||video.videoHeight!==source.height)
     throw new Error('Source metadata changed or the trim is unavailable. No file was saved.');
-  if(!Number.isFinite(video.currentTime)||Math.abs(video.currentTime-c.start)>RECORD_END_EPSILON||
+  if(!Number.isFinite(video.currentTime)||Math.abs(video.currentTime-c.start)>RECORD_END_EPSILON*Math.min(1,plan.speed)||
      video.ended||video.seeking||video.readyState<3)
     throw new Error('The first trimmed frame could not be decoded. No file was saved.');
 }
 function recordingPosition(video,plan,lastTime){
-  const time=video.currentTime,end=plan.clip.end;
-  if(!Number.isFinite(time)||video.seeking||time<lastTime-RECORD_END_EPSILON||
-     time<plan.clip.start-RECORD_END_EPSILON||time-lastTime>RECORD_MAX_FRAME_GAP)
+  const time=video.currentTime,end=plan.clip.end,speed=plan.speed;
+  const epsilon=RECORD_END_EPSILON*Math.min(1,speed);
+  verifyRecordingRate(video,speed);
+  if(!Number.isFinite(time)||video.seeking||time<lastTime-epsilon||
+     time<plan.clip.start-epsilon||(time-lastTime)/speed>RECORD_MAX_FRAME_GAP+1e-9)
     throw new Error('Playback time jumped during export. No file was saved.');
-  if(video.ended&&time<end-RECORD_END_EPSILON)
+  if(video.ended&&time<end-epsilon)
     throw new Error('Source ended before the selected trim. No file was saved.');
-  const complete=time>=end||(video.ended&&time>=end-RECORD_END_EPSILON);
+  const complete=time>=end||(video.ended&&time>=end-epsilon);
   if(!complete&&(video.paused||video.readyState<2))
     throw new Error('Decoded playback was interrupted. No file was saved.');
   return {time,complete};
@@ -430,7 +451,7 @@ function recorderTransition(recorder,event,state,signal){
   });
 }
 async function recordClip(plan,mime,signal,onProgress){
-  return recordSequence({...plan,segments:[{clip:plan.clip,projectStart:0,projectEnd:plan.duration}]},mime,signal,onProgress);
+  return recordSequence({...plan,segments:[{clip:plan.clip,speed:1,sourceStart:plan.clip.start,sourceEnd:plan.clip.end,projectStart:0,projectEnd:plan.duration}]},mime,signal,onProgress);
 }
 // Internal sequence renderer. exportChoice still uses the one-clip exportPlan
 // gate; actual multi-clip A/V compatibility must be verified before enabling it.
@@ -450,7 +471,7 @@ async function recordSequence(plan,mime,signal,onProgress){
     video=document.createElement('video');video.playsInline=true;video.preload='auto';
     await loadVideo(video,src.url,signal);await seekVideo(video,clip.start,signal);
     if(video.readyState<3)await waitFor(video,'canplay',signal);
-    signalCheck(signal);verifyRecordingStart(video,segment);
+    signalCheck(signal);applyRecordingRate(video,segment.speed);verifyRecordingStart(video,segment);
     if(!drawFrame(video,out,clip))throw new Error('The first trimmed frame could not be rendered. No file was saved.');
     mediaNode=audio.createMediaElementSource(video);gain=audio.createGain();gain.gain.value=clip.volume;
     mediaNode.connect(gain);gain.connect(dest);
@@ -462,12 +483,14 @@ async function recordSequence(plan,mime,signal,onProgress){
       throw new Error('Invalid bounded render sequence.');
     let boundary=0;
     for(const segment of plan.segments){
-      const c=segment.clip,span=c?.end-c?.start;
+      const c=segment.clip,span=c?.end-c?.start,speed=c?clipSpeed(c):NaN;
       if(!Number.isFinite(span)||span<LIMITS.minClip-1e-9||!Number.isFinite(c.start)||!Number.isFinite(c.end)||c.start<0||
          !Number.isFinite(c.source?.duration)||c.end>c.source.duration||
+         segment.speed!==speed||segment.sourceStart!==c.start||segment.sourceEnd!==c.end||
+         span/speed<LIMITS.minClip-1e-9||
          !Number.isFinite(c.volume)||c.volume<0||c.volume>1||
          !Number.isFinite(segment.projectStart)||!Number.isFinite(segment.projectEnd)||
-         Math.abs(segment.projectStart-boundary)>1e-9||Math.abs(segment.projectEnd-boundary-span)>1e-9)
+         Math.abs(segment.projectStart-boundary)>1e-9||Math.abs(segment.projectEnd-boundary-span/speed)>1e-9)
         throw new Error('Invalid render segment.');
       boundary=segment.projectEnd;
     }
@@ -515,11 +538,13 @@ async function recordSequence(plan,mime,signal,onProgress){
           if(done)return;done=true;cancelAnimationFrame(animation);clearTimeout(timeout);
           signal.removeEventListener('abort',cancel);activeVideo.removeEventListener('error',fail);
           activeVideo.removeEventListener('waiting',interrupt);activeVideo.removeEventListener('ended',onEnded);
+          activeVideo.removeEventListener('ratechange',rateChange);
           activeVideo.pause();e?reject(e):resolve();
         };
         finishPlayback=finish;
         const cancel=()=>finish(aborted()),fail=()=>finish(new Error('Playback failed during export.'));
         const interrupt=()=>finish(new Error('Decoded playback was interrupted. No file was saved.'));
+        const rateChange=()=>{if(!done)try{verifyRecordingRate(activeVideo,segment.speed);}catch(e){finish(e);}};
         const sample=()=>{
           checkLive('recording');
           const {time,complete}=recordingPosition(activeVideo,segment,lastTime);
@@ -528,18 +553,19 @@ async function recordSequence(plan,mime,signal,onProgress){
             onProgress(Math.min(1,segment.projectEnd/plan.duration));finish();return;
           }
           if(!drawFrame(activeVideo,out,clip))throw new Error('A video frame could not be rendered. No file was saved.');
-          if(time>clip.start+RECORD_END_EPSILON)progressFrame=true;
+          if((time-clip.start)/segment.speed>RECORD_END_EPSILON)progressFrame=true;
           lastTime=Math.max(lastTime,time);
-          onProgress(Math.min(1,Math.max(0,(segment.projectStart+Math.max(0,lastTime-clip.start))/plan.duration)));
+          onProgress(Math.min(1,Math.max(0,(segment.projectStart+Math.max(0,lastTime-clip.start)/segment.speed)/plan.duration)));
         };
         const draw=()=>{if(done)return;try{sample();if(!done)animation=requestAnimationFrame(draw);}catch(e){finish(e);}};
         const onEnded=()=>{if(done)return;try{sample();if(!done)interrupt();}catch(e){finish(e);}};
         signal.addEventListener('abort',cancel,{once:true});activeVideo.addEventListener('error',fail,{once:true});
         activeVideo.addEventListener('waiting',interrupt,{once:true});activeVideo.addEventListener('ended',onEnded,{once:true});
+        activeVideo.addEventListener('ratechange',rateChange);
         timeout=setTimeout(()=>finish(new Error('Export timed out; no file was saved.')),Math.ceil((segmentDuration+15)*1000));
         try{
           signalCheck(signal);if(index===0)recorder.start(250);checkLive('recording');
-          activeVideo.play().then(()=>{if(!done){playing=true;animation=requestAnimationFrame(draw);}},finish);
+          activeVideo.play().then(()=>{if(!done)try{verifyRecordingRate(activeVideo,segment.speed);playing=true;animation=requestAnimationFrame(draw);}catch(e){finish(e);}},finish);
         }catch(e){finish(e);}
       });
       await Promise.race([ended,stopped.then(()=>{throw new Error('Recorder stopped before the clip ended.');})]);finishPlayback=null;

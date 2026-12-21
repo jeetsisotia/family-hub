@@ -15,7 +15,8 @@ const temp=await mkdtemp(join(tmpdir(),'sarah-sequence-'));
 const landscape=join(temp,'red-landscape.mp4'),portrait=join(temp,'blue-portrait.mp4');
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const sourceRoot=new URL('../../web/',import.meta.url);
-const args=process.argv.slice(2),oracleOnly=args.length===1&&args[0]==='--oracle-only';
+const args=process.argv.slice(2),oracleOnly=args.includes('--oracle-only'),speedCase=args.includes('--speed');
+const ranges=speedCase?[[.25,1,.5],[.25,3.25,2]]:[[.25,1.75,1],[.25,1.75,1]];
 function run(cmd,args){
   const r=spawnSync(cmd,args,{maxBuffer:12*1024*1024,timeout:30000});
   if(r.error||r.status!==0)throw new Error(cmd+' failed: '+(r.error?.message||r.stderr?.toString().slice(-1500)));
@@ -49,6 +50,23 @@ function verifySequence(path){
   }
   assert.ok(cut!==null&&Math.abs(cut-1.5)<=.2,'cut expected near 1.5 seconds, got '+cut);
   assert.ok(times.at(-1)-first>=2.7,'video reaches final segment');
+  // Each speed fixture contains a white visual cue at a different SOURCE
+  // time. Verify the cues arrive at their mapped PROJECT times rather than
+  // merely accepting two solid-color clips of the right total duration.
+  let cues=[];
+  if(speedCase){
+    const marks=ff(['-v','error','-i',path,'-map','0:v:0','-vf','crop=6:6:157:42,scale=1:1','-fps_mode','passthrough','-pix_fmt','rgb24','-f','rawvideo','pipe:1']);
+    assert.equal(marks.length,times.length*3,'marker frame count');
+    for(const [lo,hi,expected] of [[0,cut,.8],[cut,3,2.25]]){
+      const indexes=times.map((v,i)=>({t:v-first,i})).filter(x=>x.t>=lo&&x.t<hi);
+      const white=i=>marks.subarray(i*3,i*3+3).every(v=>v>180);
+      assert.ok(indexes.length&&!white(indexes[0].i),'marker initially absent');
+      const mark=indexes.find(x=>white(x.i));
+      assert.ok(mark&&Math.abs(mark.t-expected)<=.2,'speed marker timing expected '+expected+', got '+mark?.t);
+      assert.ok(indexes.filter(x=>x.t>mark.t+.15).every(x=>white(x.i)),'marker stays visible through clip');
+      cues.push(mark.t);
+    }
+  }
   const pad=ff(['-v','error','-ss','2.2','-i',path,'-frames:v','1','-vf','crop=8:8:8:86,scale=1:1','-pix_fmt','rgb24','-f','rawvideo','pipe:1']);
   assert.equal(pad.length,3);assert.ok(pad.every(v=>v<25),'portrait fit has black side padding');
   // Decode audio; compare calibrated gain and distinct frequencies in interior
@@ -67,13 +85,22 @@ function verifySequence(path){
   assert.ok(a.db-b.db>=8&&a.db-b.db<=16,'second clip attenuated by gain, got '+(a.db-b.db));
   assert.ok(Math.abs(a.hz-440)<40&&Math.abs(b.hz-880)<40,'audio frequency/order');
   for(const t of [1.3,1.4,1.5,1.6,1.7])assert.ok(window(t,t+.1).db>-48,'no silent transition window at '+t);
-  return {frames:frames.length,cut,firstDb:a.db,secondDb:b.db};
+  return {frames:frames.length,cut,firstDb:a.db,secondDb:b.db,firstHz:a.hz,secondHz:b.hz,...(speedCase?{cues}:{})};
 }
 
-function generate(path,colour,size,hz){
-  ff(['-loglevel','error','-f','lavfi','-i','color=c='+colour+':s='+size+':r=30:d=2',
-    '-f','lavfi','-i','sine=frequency='+hz+':sample_rate=48000:duration=2',
+function generate(path,colour,size,hz,duration=2,cue){
+  ff(['-loglevel','error','-f','lavfi','-i','color=c='+colour+':s='+size+':r=30:d='+duration,
+    '-f','lavfi','-i','sine=frequency='+hz+':sample_rate=48000:duration='+duration,
+    ...(cue===undefined?[]:['-vf',`drawbox=x=iw/2-12:y=ih/4-12:w=24:h=24:color=white:t=fill:enable='gte(t,${cue})'`]),
     '-c:v','libx264','-threads','1','-pix_fmt','yuv420p','-c:a','aac','-movflags','+faststart','-y',path]);
+}
+function speedCalibration(path,{badPitch=false,badMarker=false}={}){
+  const v0='[0:v]trim=start=0.25:end=1,setpts=(PTS-STARTPTS)/0.5,fps=30'+(badMarker?',drawbox=x=iw/2-12:y=ih/4-12:w=24:h=24:color=white:t=fill':'')+'[a]';
+  const v1='[1:v]trim=start=0.25:end=3.25,setpts=(PTS-STARTPTS)/2,fps=30,scale=102:180,pad=320:180:109:0,setsar=1[b]';
+  const a0='[0:a]atrim=start=0.25:end=1,asetpts=PTS-STARTPTS,'+(badPitch?'asetrate=24000,aresample=48000':'atempo=0.5')+'[x]';
+  const a1='[1:a]atrim=start=0.25:end=3.25,asetpts=PTS-STARTPTS,atempo=2,volume=0.25[y]';
+  ff(['-loglevel','error','-filter_complex_threads','1','-i',landscape,'-i',portrait,
+    '-filter_complex',[v0,v1,a0,a1,'[a][x][b][y]concat=n=2:v=1:a=1[v][o]'].join(';'),'-map','[v]','-map','[o]','-c:v','libx264','-threads','1','-pix_fmt','yuv420p','-c:a','aac','-y',path]);
 }
 function calibration(path,{gain=.25,reverse=false,wrongCut=false}={}){
   const aEnd=wrongCut?1.25:1.75,bEnd=wrongCut?2.25:1.75;
@@ -92,7 +119,7 @@ function calibration(path,{gain=.25,reverse=false,wrongCut=false}={}){
 // The bridge is appended ONLY to the loopback server's copy of the module;
 // it does not modify the shipping module or expose an app setting.
 const bridge=String.raw`
-import {sequenceExportPlan as fixturePlan} from './video-editor-core.mjs';
+import {${speedCase?'sequenceRenderPlan':'sequenceExportPlan'} as fixturePlan} from './video-editor-core.mjs';
 const fixtureButton=document.createElement('button');
 fixtureButton.id='fixtureSequence';fixtureButton.type='button';fixtureButton.textContent='Fixture only: render sequence';
 document.body.append(fixtureButton);
@@ -144,8 +171,14 @@ async function browserCheck(name,engine,origin){
     for(let i=0;i<2;i++){
       await page.locator('#clips button').nth(i).click();
       await page.waitForFunction(i=>document.querySelectorAll('#clips button')[i]?.getAttribute('aria-pressed')==='true'&&!document.querySelector('#editor').disabled,i);
-      await page.locator('#start').fill('0.25');await page.locator('#end').fill('1.75');await page.locator('#trim').click();
-      await page.waitForFunction(i=>document.querySelectorAll('.clip-range')[i]?.textContent==='0.25–1.75s',i);
+      const [start,end,speed]=ranges[i];
+      await page.locator('#start').fill(String(start));await page.locator('#end').fill(String(end));await page.locator('#trim').click();
+      const label=start.toFixed(2)+'–'+end.toFixed(2)+'s';
+      await page.waitForFunction(({i,label})=>document.querySelectorAll('.clip-range')[i]?.textContent===label,{i,label});
+      if(speedCase){
+        await page.locator('#clipSpeed').selectOption(String(speed));
+        await page.waitForFunction(({i,label,speed})=>document.querySelectorAll('.clip-range')[i]?.textContent===label+' · '+speed+'× · 1.50s',{i,label,speed});
+      }
       await page.locator('#volume').evaluate((el,value)=>{el.value=String(value);el.dispatchEvent(new Event('change',{bubbles:true}));},i?25:100);
     }
     assert.equal(await page.locator('#export').isDisabled(),true,'production multi-clip export remains gated');
@@ -171,17 +204,20 @@ async function browserCheck(name,engine,origin){
 
 let failed=0;
 try{
-  assert.ok(args.length===0||oracleOnly,'unknown arguments');
-  generate(landscape,'red','320x180',440);generate(portrait,'blue','180x320',880);
+  assert.ok(new Set(args).size===args.length&&args.every(a=>a==='--oracle-only'||a==='--speed'),'unknown or duplicate arguments');
+  if(speedCase){generate(landscape,'red','320x180',440,2,.65);generate(portrait,'blue','180x320',880,4,1.75);}
+  else{generate(landscape,'red','320x180',440);generate(portrait,'blue','180x320',880);}
   const originals=[sha(await readFile(landscape)),sha(await readFile(portrait))];
-  const good=join(temp,'calibration-good.mp4');calibration(good);
+  const good=join(temp,'calibration-good.mp4');(speedCase?speedCalibration:calibration)(good);
   console.log('PASS offline decoded sequence oracle',JSON.stringify(verifySequence(good)));
-  for(const [label,options,expected] of [
+  for(const [label,options,expected] of speedCase?[
+    ['wrong-pitch',{badPitch:true},/frequency\/order/],['wrong-marker',{badMarker:true},/marker initially absent/]
+  ]:[
     ['wrong-order',{reverse:true},/red frame after transition|cut expected/],
     ['wrong-gain',{gain:1},/attenuated/],
     ['wrong-cut',{wrongCut:true},/cut expected|output duration/]
   ]){
-    const bad=join(temp,label+'.mp4');calibration(bad,options);
+    const bad=join(temp,label+'.mp4');(speedCase?speedCalibration:calibration)(bad,options);
     assert.throws(()=>verifySequence(bad),expected,label+' must be rejected');
     console.log('PASS oracle rejects',label);
   }

@@ -290,3 +290,26 @@ test('constant clip speeds are non-destructive and mapped between project and so
    for(let i=0;i<=100;i++){const t=i===100?timeline.duration:timeline.duration*(i/100);const x=m.locateTimelineTime(timeline,t).sourceTime;assert.ok(Math.abs(m.timelineTimeForClip(timeline,'a',x)-t)<1e-10);}
  }
 });
+
+test('internal sequence render plan supports bounded mixed speeds without enabling public exports',()=>{
+ let p=m.addClip(m.addClip(m.newProject(),src,'a'),{...src,id:'s2'},'b');
+ p=m.editClip(p,'a',{start:1,end:3,speed:.5,volume:.5});p=m.editClip(p,'b',{start:2,end:4,speed:2});
+ const render=m.sequenceRenderPlan(p);
+ assert.equal(render.duration,5);
+ assert.deepEqual(render.segments.map(s=>[s.sourceStart,s.sourceEnd,s.speed,s.projectStart,s.projectEnd,s.clip.speed]),[[1,3,.5,0,4,.5],[2,4,2,4,5,2]]);
+ render.segments[0].clip.speed=1;assert.equal(p.clips[0].speed,.5);
+ assert.throws(()=>m.sequenceExportPlan(p),/Speed-adjusted export/);
+ assert.throws(()=>m.exportPlan(p),/Multi-clip/);
+ const single={clips:[p.clips[0]]};assert.throws(()=>m.exportPlan(single),/Speed-adjusted export/);assert.equal(m.originalCopyPlan(single),null);
+ const normal=m.editClip(single,'a',{speed:1});
+ assert.deepEqual(m.sequenceRenderPlan(normal),m.sequenceExportPlan(normal));
+ for(const bad of [0,3,NaN,Infinity,'2',null,undefined]){
+   assert.throws(()=>m.sequenceRenderPlan({clips:[{...p.clips[0],speed:bad}]}),/Invalid clip speed/);
+ }
+ assert.throws(()=>m.sequenceRenderPlan({clips:[{...p.clips[1],end:2.15}]}),/Invalid timeline/);
+ assert.throws(()=>m.sequenceRenderPlan(m.editClip(single,'a',{grade:{exposure:1}})),/Manual tone/);
+ const long=m.addClip(m.newProject(),{...src,duration:45},'long');
+ assert.throws(()=>m.sequenceRenderPlan(m.editClip(long,'long',{speed:.5})),/export duration/);
+ const longer=m.addClip(m.newProject(),{...src,duration:80},'long');
+ assert.equal(m.sequenceRenderPlan(m.editClip(longer,'long',{speed:2})).duration,40);
+});
