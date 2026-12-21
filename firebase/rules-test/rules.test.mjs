@@ -1356,3 +1356,31 @@ for (const scope of ["users/member", `families/${F}`]) {
     await assertSucceeds(updateDoc(debit, reset));
   });
 }
+
+
+// The active-family reference is used only for collision detection, never to
+// inherit Finance permissions. A malformed or unauthorized selection must not
+// turn an arbitrary family into a private-destination collision oracle.
+test("private destination: existing legacy profile remains supported with active membership", async () => {
+  await assertSucceeds(setDoc(doc(as("member"), "users/member/expenses/legacy-active"), { type: "EXPENSE", amountInr: 1 }));
+});
+test("private destination: active reference requires coherent list and ACTIVE membership", async () => {
+  for (const [activeFamilyId, familyIds] of [
+    [F, F], [F, { [F]: true }], [F, ["other"]],
+    ["other", ["other"]], ["other", [F, "other"]]
+  ]) {
+    await env.withSecurityRulesDisabled(async ctx => {
+      await updateDoc(doc(ctx.firestore(), "users/member"), { activeFamilyId, familyIds });
+    });
+    await assertFails(setDoc(doc(as("member"), "users/member/expenses/invalid-reference"), { type: "EXPENSE", amountInr: 1 }));
+  }
+  await env.withSecurityRulesDisabled(async ctx => {
+    await updateDoc(doc(ctx.firestore(), "users/member"), { activeFamilyId: F, familyIds: [F] });
+    await updateDoc(doc(ctx.firestore(), `families/${F}/members/member`), { status: "PENDING_APPROVAL" });
+  });
+  await assertFails(setDoc(doc(as("member"), "users/member/expenses/pending-reference"), { type: "EXPENSE", amountInr: 1 }));
+  await env.withSecurityRulesDisabled(async ctx => {
+    await updateDoc(doc(ctx.firestore(), `families/${F}/members/member`), { status: "ACTIVE", perms: { finance: "none" } });
+  });
+  await assertSucceeds(setDoc(doc(as("member"), "users/member/expenses/valid-reference"), { type: "EXPENSE", amountInr: 1 }));
+});
