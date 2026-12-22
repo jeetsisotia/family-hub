@@ -55,20 +55,29 @@ function waitFor(el,event,signal,timeout=12000) {
     if(timeout!==null)timer=setTimeout(()=>{clean();reject(new Error('Video did not become ready.'));},timeout);
   });
 }
-function unload(video){video.pause();video.removeAttribute('src');video.load();}
+const freshVideoDecoders73=new WeakSet();
+function unload(video){freshVideoDecoders73.delete(video);video.pause();video.removeAttribute('src');video.load();}
 async function loadVideo(video,url,signal,timeout=12000) {
   signalCheck(signal);
   const ready=waitFor(video,'loadedmetadata',signal,timeout);
-  video.src=url;video.load();await ready;signalCheck(signal);
+  freshVideoDecoders73.delete(video);video.src=url;video.load();await ready;signalCheck(signal);
   if(!Number.isFinite(video.duration)||video.videoWidth<2||video.videoHeight<2)throw new Error('Unsupported video metadata.');
+  freshVideoDecoders73.add(video);
 }
-async function seekVideo(video,time,signal) {
+async function seekVideo(video,time,signal,tolerance=.005) {
   signalCheck(signal);
-  if(Math.abs(video.currentTime-time)>0.005||video.seeking) {
-    const ready=waitFor(video,'seeked',signal);video.currentTime=time;await ready;
+  const seek=async target=>{const ready=waitFor(video,'seeked',signal);video.currentTime=target;await ready;signalCheck(signal);};
+  // A just-opened paused decoder can report HAVE_ENOUGH_DATA at zero
+  // without having a drawable frame. Force a real decode then return to
+  // the exact requested boundary, without playback or a fake black frame.
+  if(freshVideoDecoders73.has(video)&&video.paused&&!video.seeking&&time===0&&video.currentTime===0&&video.duration>.02){
+    await seek(Math.min(.05,video.duration/4));
+    await seek(0);
+  }else if(Math.abs(video.currentTime-time)>tolerance||video.seeking){
+    await seek(time);
   }
   if(video.readyState<2)await waitFor(video,'loadeddata',signal);
-  signalCheck(signal);
+  signalCheck(signal);freshVideoDecoders73.delete(video);
 }
 
 function colourSupported(){
@@ -3698,8 +3707,7 @@ async function recordOffline52(plan,mime,signal,onProgress){
     const r=await mod.encodeOffline52(plan,{format:mime.slice(6),hardware:plan.hardware52,signal,audio,onProgress:plan.offlineAudio53?x=>onProgress?.(.15+.85*x):onProgress,draw:async f=>{
       signalCheck(signal);const clip=plan.segments[f.index].clip;
       if(index!==f.index){close();const src=sources.get(clip.source.id);if(!src)throw new Error('Source missing.');video=document.createElement('video');video.preload='auto';video.muted=true;video.playsInline=true;await loadVideo(video,src.url,signal);if(video.videoWidth!==clip.source.width||video.videoHeight!==clip.source.height||video.duration+.005<clip.end)throw new Error('Source metadata changed.');index=f.index;}
-      if(Math.abs(video.currentTime-f.sourceTime)>.0005||video.seeking){const ready=waitFor(video,'seeked',signal);video.currentTime=f.sourceTime;await ready;}
-      if(video.readyState<2)await waitFor(video,'loadeddata',signal);
+      await seekVideo(video,f.sourceTime,signal,.0005);
       signalCheck(signal);if(video.seeking||Math.abs(video.currentTime-f.sourceTime)>.05||!drawFrame(video,out,clip))throw new Error('Offline frame could not be decoded.');
       return out;
     }});

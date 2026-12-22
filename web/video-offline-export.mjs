@@ -47,7 +47,7 @@ export function validateAudio53(plan,audio,format){
     total+=p.data.length;
   });
   const padding=packets.length*step-priming-samples;
-  if(padding<0||padding>=step)throw new Error('Encoded audio does not cover the video duration exactly.');
+  if(padding<0||padding>=step)throw new Error('Encoded audio does not cover the video duration exactly ('+format+', samples '+samples+', packets '+packets.length+', priming '+priming+', padding '+padding+').');
   return {...audio,samples,step,priming,padding,total};
 }
 function descriptor(tag,...parts){
@@ -173,9 +173,12 @@ export async function encodeAudio53(plan,pcm,{format,signal,onProgress=()=>{},En
     encoder.configure(config);
     for(let i=0;i<samples;i+=step){
       check(signal);if(failure)throw failure;
-      const n=Math.min(step,samples-i),data=new Float32Array(n*2);
-      data.set(left.subarray(i,i+n));data.set(right.subarray(i,i+n),n);
-      const frame=new Data({format:'f32-planar',sampleRate:48000,numberOfFrames:n,numberOfChannels:2,timestamp:Math.round(i*1e6/48000),data});
+      // AAC encoders may discard a partial final frame on flush. Supply a
+      // complete zero-padded access unit; the MP4 edit list still limits
+      // playback to the exact project sample count. Keep Opus unchanged.
+      const n=Math.min(step,samples-i),frames=format==='mp4'?step:n,data=new Float32Array(frames*2);
+      data.set(left.subarray(i,i+n));data.set(right.subarray(i,i+n),frames);
+      const frame=new Data({format:'f32-planar',sampleRate:48000,numberOfFrames:frames,numberOfChannels:2,timestamp:Math.round(i*1e6/48000),data});
       try{encoder.encode(frame);}finally{frame.close();}
       // Never flush between PCM chunks: that can insert encoder padding
       // or reset delay. Wait for backpressure to subside instead.

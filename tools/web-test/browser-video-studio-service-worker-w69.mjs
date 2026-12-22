@@ -40,7 +40,12 @@ try{
  for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]]){
   let browser,context,page,stage='launch';
   try{
-   deployed=false;networkUnavailable=false;browser=await engine.launch({headless:true,...(engine===chromium?{channel:'chromium'}:{})});context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,acceptDownloads:true,serviceWorkers:'allow'});
+   deployed=false;networkUnavailable=false;
+   const options={viewport:{width:390,height:844},isMobile:true,hasTouch:true,acceptDownloads:true,serviceWorkers:'allow'};
+   // Use an isolated on-disk profile for Chromium's durable registration
+   // test rather than its ephemeral incognito browser context.
+   if(engine===chromium)context=await engine.launchPersistentContext(join(temp,'chromium-profile'),{...options,headless:true,channel:'chromium'});
+   else{browser=await engine.launch({headless:true});context=await browser.newContext(options);}
    // Keep a non-SARAH document alive while closing every controlled editor
    // document. This represents an ordinary browser with unrelated tabs open,
    // and prevents a headless runner from tearing down the last window.
@@ -88,7 +93,7 @@ try{
    stage='updated offline reopen';await newPage.close();networkUnavailable=true;page=await open();assert.equal(await marker(page),'second');
    assert.deepEqual(errors,[]);console.log('PASS',name,'offline import / exact copy / lazy draft / waiting update / offline new release',requests,'static server requests',offlineRequests,'blocked network requests');
   }catch(error){failed++;console.error('FAIL',name,stage,error.stack??error.message);
-   if(page&&!page.isClosed())try{console.error('OFFLINE STATUS',await page.locator('#offlineStatus69').textContent({timeout:1500}));console.error('WORKER STATE',await page.evaluate(async()=>{const r=await navigator.serviceWorker.getRegistration();return {controller:navigator.serviceWorker.controller?.state??null,active:r?.active?.state??null,waiting:r?.waiting?.state??null,scope:r?.scope??null};}));}catch{}}
+   if(page&&!page.isClosed())try{console.error('OFFLINE STATUS',await page.locator('#offlineStatus69').textContent({timeout:1500}));console.error('WORKER STATE',await page.evaluate(async()=>{const r=await navigator.serviceWorker.getRegistration();return {controller:navigator.serviceWorker.controller?.state??null,active:r?.active?.state??null,waiting:r?.waiting?.state??null,installing:r?.installing?.state??null,scope:r?.scope??null,caches:await caches.keys()};}));}catch{}}
   finally{await context?.close();await browser?.close();}
  }
  if(failed)process.exitCode=1;

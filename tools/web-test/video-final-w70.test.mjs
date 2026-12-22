@@ -76,3 +76,20 @@ test('release browser follow-up preserves a synchronous render failure rather th
  ctx.applyEffectsPatch({},'Effect saved');assert.deepEqual(messages,[]);
  ctx.commit=()=>true;ctx.applyEffectsPatch({},'Effect saved');assert.deepEqual(messages,['Effect saved']);
 });
+
+test('W73 fresh paused decoder warms up once and returns to exact boundary; cancellation stops recovery',async()=>{
+ const {readFile}=await import('node:fs/promises'),{runInNewContext}=await import('node:vm');
+ const source=await readFile(new URL('../../web/video-studio.mjs',import.meta.url),'utf8');
+ const context={freshVideoDecoders73:new WeakSet(),signalCheck:s=>{if(s?.aborted)throw new DOMException('Cancelled','AbortError');},waitFor:async()=>{}};
+ runInNewContext(source.slice(source.indexOf('async function seekVideo('),source.indexOf('function colourSupported(')),context);
+ const seeks=[];let time=0;
+ const video={paused:true,seeking:false,readyState:4,duration:5,get currentTime(){return time;},set currentTime(t){time=t;seeks.push(t);}};
+ context.freshVideoDecoders73.add(video);
+ await context.seekVideo(video,0);assert.deepEqual(seeks,[.05,0]);assert.equal(time,0);
+ await context.seekVideo(video,0);assert.deepEqual(seeks,[.05,0]);
+ await context.seekVideo(video,.001,undefined,.0005);assert.equal(time,.001);
+ time=0;context.freshVideoDecoders73.add(video);
+ const ac=new AbortController();context.waitFor=async()=>{ac.abort();};
+ await assert.rejects(context.seekVideo(video,0,ac.signal),/Cancelled/);assert.equal(time,.05);
+ assert.ok(context.freshVideoDecoders73.has(video));
+});

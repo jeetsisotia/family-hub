@@ -70,3 +70,23 @@ test('offline audio planning includes native clips, preserves detached edits and
   assert.throws(()=>core.offlineAudioPlan53(large),/12 MiB/);
   assert.throws(()=>core.offlineAudioPlan53(core.editClip(base,'a',{speed:.75})),/Speed-adjusted/);
 });
+
+test('W73 AAC tail is zero-padded per channel even when the encoder discards partial frames',async()=>{
+  const desc=Uint8Array.of(0x11,0x90),samples=48000,step=1024;
+  let final,closed=0;
+  class Data{constructor(opts){Object.assign(this,opts);}close(){closed++;}}
+  class Encoder{
+    static async isConfigSupported(){return {supported:true};}
+    constructor(cb){this.cb=cb;this.encodeQueueSize=0;}
+    configure(c){assert.equal(c.codec,'mp4a.40.2');}
+    encode(d){if(d.numberOfFrames!==step)return;final=d;this.cb.output({byteLength:1,timestamp:d.timestamp,copyTo(a){a[0]=1;}},{decoderConfig:{description:desc}});}
+    async flush(){}
+    close(){}
+  }
+  const pcm={sampleRate:48000,numberOfChannels:2,length:samples,getChannelData:i=>new Float32Array(samples).fill(i?-.25:.25)};
+  const result=await encodeAudio53(plan,pcm,{format:'mp4',Encoder,Data});
+  const n=samples%step;
+  assert.equal(closed,Math.ceil(samples/step));assert.equal(result.samples,samples);
+  assert.equal(result.padding,step-n);assert.equal(final.data[n-1],.25);assert.equal(final.data[n],0);
+  assert.equal(final.data[step+n-1],-.25);assert.equal(final.data[step+n],0);
+});
