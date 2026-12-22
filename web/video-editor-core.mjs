@@ -322,6 +322,40 @@ export function locateTimelineTime(timeline,time){
   const segment=segments[lo];
   return {segment,sourceTime:Math.min(segment.sourceEnd,segment.sourceStart+Math.max(0,time-segment.projectStart)*segment.speed)};
 }
+// Snap to the nearest actual project cut, including the start/end. Binary
+// search keeps this cheap during a pointer drag even for large projects.
+export function snapTimelineTime(t,time,tolerance,exclude=null){
+  finite(time,-Number.MAX_SAFE_INTEGER,Number.MAX_SAFE_INTEGER,'snap time');
+  finite(tolerance,0,Number.MAX_SAFE_INTEGER,'snap tolerance');
+  const n=t.segments.length;if(!n)return time;
+  const boundary=i=>i===n?t.duration:t.segments[i].projectStart;
+  let lo=0,hi=n;
+  while(lo<hi){const mid=Math.floor((lo+hi)/2);if(boundary(mid)<time)lo=mid+1;else hi=mid;}
+  let best=time,distance=tolerance;
+  for(let i=Math.max(0,lo-2);i<=Math.min(n,lo+1);i++){
+    const candidate=boundary(i),gap=Math.abs(candidate-time);
+    if(candidate===exclude||gap>tolerance)continue;
+    if(best===time||gap<distance||(gap===distance&&candidate<best)){best=candidate;distance=gap;}
+    if(gap===0)return candidate;
+  }
+  return best;
+}
+export const TIMELINE_THUMB_LIMIT=24;
+// Sample one representative source frame per visible clip, not a filmstrip.
+// Evenly sample dense views; prioritize the selected clip if it is visible.
+export function timelineThumbnailPlan(t,from,to,selectedId=null){
+  finite(from,0,t.duration,'visible start');finite(to,from,t.duration,'visible end');
+  if(!t.segments.length)return [];
+  const first=locateTimelineTime(t,from).segment.index,last=locateTimelineTime(t,to).segment.index;
+  const count=last-first+1,limit=Math.min(count,TIMELINE_THUMB_LIMIT),selected=t.byId.get(selectedId);
+  const indexes=new Set();
+  if(selected&&selected.index>=first&&selected.index<=last)indexes.add(selected.index);
+  for(let j=0;j<limit&&indexes.size<limit;j++)
+    indexes.add(first+Math.round(j*(count-1)/Math.max(1,limit-1)));
+  // A selected index can overlap an evenly sampled index; fill any gap.
+  for(let i=first;indexes.size<limit;i++)indexes.add(i);
+  return [...indexes].map(i=>{const s=t.segments[i];return {clipId:s.clipId,time:s.sourceStart+(s.sourceEnd-s.sourceStart)/2};});
+}
 export function timelineTimeForClip(timeline,clipId,sourceTime){
   const segment=timeline.byId.get(clipId);if(!segment)throw new Error('Clip is not on the timeline.');
   if(!Number.isFinite(sourceTime))throw new Error('Invalid source time.');

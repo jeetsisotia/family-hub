@@ -1,4 +1,4 @@
-// Local-only browser acceptance for roll, slide and visual timeline editing. Default: Chromium + WebKit.
+// Local-only browser acceptance for roll, slide, visual timeline, zoom, snapping and thumbnails. Default: Chromium + WebKit.
 // --system-chromium allows a targeted run with an installed Chromium binary.
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -101,9 +101,29 @@ try{
     await scrub.press('Home');
     await page.waitForFunction(()=>document.querySelector('#visualTrack .visual-clip:first-child').getAttribute('aria-pressed')==='true'&&!document.querySelector('#trim').matches(':disabled'));
     assert.equal(await page.locator('#visualPlayhead').evaluate(el=>el.style.getPropertyValue('--playhead-pos')),'0%');
+    await page.waitForFunction(()=>document.querySelectorAll('#visualTrack [data-thumbnail="true"]').length===3,{},{timeout:30000});
+    const zoom=page.locator('#visualZoom'),viewport=page.locator('#visualViewport');
+    await zoom.selectOption('4');
+    assert.ok(await viewport.evaluate(el=>el.scrollWidth>=el.clientWidth*3.9),'zoom creates an internal scroll rail');
+    await scrub.press('End');
+    await page.waitForFunction(()=>document.querySelector('#visualTrack .visual-clip:last-child').getAttribute('aria-pressed')==='true'&&!document.querySelector('#trim').matches(':disabled'));
+    assert.ok(await viewport.evaluate(el=>el.scrollLeft>0),'zoom follows selected playhead');
+    await zoom.selectOption('1');
+    assert.equal(await viewport.evaluate(el=>el.scrollLeft),0);
+    assert.ok(await page.locator('#visualSnap').isChecked());
+    const inGrip=page.locator('#visualTrimStart');await inGrip.scrollIntoViewIfNeeded();
+    const inRect=await inGrip.boundingBox(),trackRect=await page.locator('#visualTrack').boundingBox();
+    const total=Number(await page.locator('#projectSeek').getAttribute('max'));
+    const sx=inRect.x+inRect.width/2,sy=inRect.y+inRect.height/2;
+    await page.mouse.move(sx,sy);await page.mouse.down();await page.mouse.move(sx-1.45*trackRect.width/total,sy,{steps:5});
+    assert.equal(await page.locator('#visualGhost').getAttribute('data-snapped'),'true');
+    await page.mouse.up();
+    await page.waitForFunction(()=>!document.querySelector('#trim').matches(':disabled')&&Number(document.querySelector('#start').value)===0);
+    await page.locator('#undo').click();await page.waitForFunction(()=>!document.querySelector('#trim').matches(':disabled'));
+    assert.equal(await start.inputValue(),'1.50');
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'no viewport overflow');
     assert.deepEqual(errors,[]);
-    console.log('PASS',name,width,'roll, slide, visual drag and scrub, undo/redo, export hold');
+    console.log('PASS',name,width,'roll, slide, drag, scrub, zoom, thumbnails, snapping and export hold');
     await page.close();
    }
   }finally{await browser.close();}

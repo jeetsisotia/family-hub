@@ -1214,7 +1214,7 @@ test('slide rejects invalid offsets, stale state and missing source or cached ma
  assert.equal(partial.elements.slideControls.hidden,true);assert.equal(partial.elements.applySlide.events.click,undefined);
 });
 
-async function visualTimelineHarness({oldCore=false,missing=[]}={}){
+async function visualTimelineHarness({oldCore=false,missing=[],extras=false,deferDecode=false}={}){
  const {runInNewContext}=await import('node:vm'),m=await import('../../web/video-editor-core.mjs');
  const source={id:'s1',name:'First.mp4',size:32,type:'video/mp4',duration:12,width:640,height:360};
  let initial=m.addClip(m.newProject(),source,'a');initial=m.editClip(initial,'a',{start:2,end:6,speed:.5,grade:{contrast:10}});
@@ -1226,10 +1226,32 @@ async function visualTimelineHarness({oldCore=false,missing=[]}={}){
    setPointerCapture(id){this.captures.add(id);},hasPointerCapture(id){return this.captures.has(id);},releasePointerCapture(id){this.captures.delete(id);},focus(){}};
  }
  const ids=['visualTimeline','visualTrack','visualSeek','visualTime','visualPlayhead','visualTrimStart','visualTrimEnd','visualGhost','visualTrimHint','projectSeek','projectTime'];
+ if(extras)ids.push('visualViewport','visualRail','visualZoom','visualSnap');
  const e=Object.fromEntries(ids.filter(id=>!missing.includes(id)).map(id=>[id,element()]));
- const calls={commits:[],choices:[],stops:0},sources=new Map([['s1',{}],['s2',{}]]);
+ if(extras){
+  e.visualViewport.clientWidth=240;e.visualViewport.scrollLeft=0;e.visualSnap.checked=true;
+  e.visualTrack.getBoundingClientRect=()=>({width:240*parseFloat(e.visualRail.style.width||'100%')/100});
+ }
+ const calls={commits:[],choices:[],stops:0},sources=new Map([['s1',{url:'blob:first'}],['s2',{url:'blob:second'}]]);
+ const timers=new Map(),decode={created:0,seeks:[],loads:[],unloads:0,active:0,peak:0,release:null};
+ let timerId=0;
+ function createElement(tag){
+  if(tag==='video'){decode.created++;return {videoWidth:640,videoHeight:360};}
+  if(tag==='canvas')return {getContext:()=>({fillRect(){},drawImage(){}}),toDataURL:()=> 'data:image/jpeg;base64,TEST'};
+  return element();
+ }
+ async function loadVideo(video,url,signal){
+  decode.loads.push(url);video.active=true;decode.active++;decode.peak=Math.max(decode.peak,decode.active);
+  if(!deferDecode)return;
+  await new Promise((resolve,reject)=>{
+    decode.release=resolve;signal.addEventListener('abort',()=>reject(new Error('aborted')),{once:true});
+  });
+ }
+ const unload=v=>{if(v.active){v.active=false;decode.active--;decode.unloads++;}};
  const ctx={$:id=>e[id],editorCore:oldCore?{...m,trimRangeAtOffset:undefined,trimTimelineClip:undefined}:m,
-   owner:initial,selected:'a',loading:false,previewReady:true,blocked:false,document:{hidden:false,createElement:element},sources,
+   owner:initial,selected:'a',loading:false,previewReady:true,blocked:false,document:{hidden:false,createElement},sources,
+   setTimeout(fn){const id=++timerId;timers.set(id,fn);return id;},clearTimeout(id){timers.delete(id);},AbortController,
+   loadVideo,seekVideo:async(v,time)=>{decode.seeks.push(time);},unload,fitFrame:m.fitFrame,
    player:{paused:true},sequenceRun:null,sequenceCompleted:false,time:2,clipSpeed:m.clipSpeed,locateTimelineTime:m.locateTimelineTime,
    project:()=>ctx.owner,current:()=>ctx.owner.clips.find(c=>c.id===ctx.selected),timeline:()=>m.buildTimeline(ctx.owner),
    busy:()=>ctx.blocked,stamp:t=>String(t),errorText:e=>e.message,status(){},
@@ -1243,7 +1265,8 @@ async function visualTimelineHarness({oldCore=false,missing=[]}={}){
  runInNewContext(script.slice(script.indexOf('let visualOwner='),script.indexOf('async function choose(id')),ctx);
  ctx.initVisualTimeline();ctx.syncProjectTransport();
  const pointer=(handle,name,x,id=1)=>handle.events[name]({button:0,isPrimary:true,pointerId:id,clientX:x,preventDefault(){}});
- return {ctx,m,initial,e,calls,sources,pointer};
+ const flush=async()=>{for(const [id,fn] of [...timers]){timers.delete(id);fn();}await new Promise(resolve=>setImmediate(resolve));};
+ return {ctx,m,initial,e,calls,sources,pointer,decode,flush,timers};
 }
 test('visual timeline proportions and playhead track the project without rebuilding during playback',async()=>{
  const {ctx,e,calls}=await visualTimelineHarness();
@@ -1302,4 +1325,68 @@ test('visual scrub maps project time across clip speeds, updates both cursors an
  e.visualSeek.events.change();assert.equal(calls.choices.length,1);
  e.visualSeek.value='3';e.visualSeek.events.input();e.visualSeek.events.pointercancel();e.visualSeek.events.change();assert.equal(calls.choices.length,1);
  e.visualSeek.value='11';e.visualSeek.events.input();ctx.document.hidden=true;e.visualSeek.events.change();assert.equal(calls.choices.length,1);
+});
+
+test('zoom scales the rail without editing project, centers playhead and invalidates geometry during trim',async()=>{
+ const {ctx,initial,e,calls,pointer}=await visualTimelineHarness({extras:true});
+ assert.equal(e.visualRail.style.width,'100%');
+ ctx.time=6;ctx.syncProjectTransport();
+ e.visualZoom.value='4';e.visualZoom.events.change();
+ assert.equal(e.visualRail.style.width,'400%');assert.equal(e.visualViewport.scrollLeft,360);
+ assert.equal(ctx.owner,initial);assert.equal(calls.commits.length,0);
+ e.visualZoom.value='99';e.visualZoom.events.change();assert.equal(e.visualZoom.value,'4');
+ const h=e.visualTrimEnd;pointer(h,'pointerdown',90);pointer(h,'pointermove',120);
+ e.visualViewport.scrollLeft+=30;e.visualViewport.events.scroll();pointer(h,'pointerup',120);
+ assert.equal(calls.commits.length,0);assert.equal(e.visualGhost.hidden,true);
+ e.visualZoom.value='1';e.visualZoom.events.change();assert.equal(e.visualViewport.scrollLeft,0);
+ ctx.owner=ctx.editorCore.newProject();ctx.selected=null;ctx.syncProjectTransport();
+ assert.equal(e.visualZoom.value,'1');assert.equal(e.visualTimeline.hidden,true);
+});
+test('trim drag snaps only to legal nearby cuts, respects toggle and scales tolerance with zoom',async()=>{
+ for(const [enabled,zoom,delta,expected,snapped] of [[true,1,3.9,8,true],[false,1,3.9,7.95,false],[true,4,3.8,7.9,false]]){
+  const {ctx,e,calls,pointer}=await visualTimelineHarness({extras:true});
+  e.visualSnap.checked=enabled;e.visualZoom.value=String(zoom);e.visualZoom.events.change();
+  const h=e.visualTrimEnd,w=e.visualTrack.getBoundingClientRect().width;
+  pointer(h,'pointerdown',50);pointer(h,'pointermove',50+delta*w/12);
+  assert.equal(e.visualGhost.attrs['data-snapped']==='true',snapped);
+  pointer(h,'pointerup',50+delta*w/12);
+  assert.equal(calls.commits.length,1);assert.ok(Math.abs(ctx.owner.clips[0].end-expected)<1e-9);
+ }
+ const {ctx,e,calls,pointer}=await visualTimelineHarness({extras:true});const h=e.visualTrimStart;
+ // Snapping to its opposite edge would violate minimum duration; do not mark as snapped.
+ pointer(h,'pointerdown',10);pointer(h,'pointermove',170);
+ assert.notEqual(e.visualGhost.attrs['data-snapped'],'true');
+ pointer(h,'pointerup',170);assert.equal(calls.commits.length,1);
+ assert.ok(ctx.owner.clips[0].end-ctx.owner.clips[0].start>=.1-1e-9);
+});
+test('pointer scrubbing snaps to cut while keyboard precision remains unsnapped',async()=>{
+ const {e,calls}=await visualTimelineHarness({extras:true});
+ e.visualSeek.events.pointerdown();e.visualSeek.value='7.8';e.visualSeek.events.input();
+ assert.equal(e.projectSeek.value,'8');e.visualSeek.events.pointerup();e.visualSeek.events.change();
+ assert.deepEqual(calls.choices[0],{id:'b',time:0});
+ e.visualSeek.value='7.8';e.visualSeek.events.input();e.visualSeek.events.change();
+ assert.deepEqual(calls.choices[1],{id:'a',time:5.9});
+});
+test('local thumbnails use one bounded decoder, source midpoint, cached frames and hide cleanup',async()=>{
+ const {ctx,e,decode,flush}=await visualTimelineHarness({extras:true});
+ await flush();assert.equal(decode.created,1);assert.equal(decode.peak,1);
+ assert.deepEqual(decode.loads,['blob:first','blob:second']);assert.deepEqual(decode.seeks,[4,2]);
+ assert.ok(e.visualTrack.children.every(b=>b.attrs['data-thumbnail']==='true'));
+ ctx.selected='b';ctx.syncProjectTransport();await flush();assert.equal(decode.created,1);
+ ctx.document.hidden=true;ctx.syncProjectTransport();
+ assert.ok(e.visualTrack.children.every(b=>!b.attrs['data-thumbnail']&&!b.style.backgroundImage));
+ ctx.document.hidden=false;ctx.syncProjectTransport();await flush();assert.equal(decode.created,2);assert.equal(decode.active,0);
+ ctx.owner=ctx.editorCore.newProject();ctx.selected=null;ctx.syncProjectTransport();
+ assert.equal(e.visualTrack.children.length,0);assert.equal(e.visualTimeline.hidden,true);
+});
+test('thumbnail decode is cancelled on stale project or playback, never paints old scope',async()=>{
+ const {ctx,e,decode,flush}=await visualTimelineHarness({extras:true,deferDecode:true});
+ await flush();assert.equal(decode.active,1);
+ ctx.owner=ctx.editorCore.editClip(ctx.owner,'a',{start:3});ctx.syncProjectTransport();
+ await flush();assert.equal(decode.peak,1);assert.ok(e.visualTrack.children.every(b=>!b.attrs['data-thumbnail']));
+ ctx.player.paused=false;ctx.syncProjectTransport();await flush();
+ assert.equal(decode.active,0);assert.ok(e.visualTrack.children.every(b=>!b.attrs['data-thumbnail']));
+ ctx.player.paused=true;ctx.syncProjectTransport();await flush();
+ ctx.document.hidden=true;ctx.syncProjectTransport();await flush();assert.equal(decode.active,0);
+ assert.ok(e.visualTrack.children.every(b=>!b.attrs['data-thumbnail']));
 });

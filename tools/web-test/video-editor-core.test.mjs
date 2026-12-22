@@ -540,3 +540,31 @@ test('timeline trim clamps both handles, enforces minimum source/playback durati
  const huge=m.addClip(m.newProject(),{...src,id:'huge',duration:1e15},'huge');
  assert.throws(()=>m.trimTimelineClip({clips:[...huge.clips,...p.clips]},'a','end',.001),/timeline/i);
 });
+
+test('timeline snapping finds nearest cut in mixed-speed project coordinates and excludes originating edge',()=>{
+ let p=m.newProject();for(const id of ['a','b','c'])p=m.addClip(p,{...src,id:'s-'+id},id);
+ p=m.editClip(p,'a',{start:1,end:5,speed:2});p=m.editClip(p,'b',{start:2,end:5,speed:.5});
+ p=m.editClip(p,'c',{start:3,end:5});
+ const t=m.buildTimeline(p); // 0, 2, 8, 10
+ for(const [time,tolerance,expected] of [[1.8,.3,2],[8.2,.3,8],[9.95,.1,10],[-.05,.1,0],[4,.3,4],[5,3,2],[2,0,2]])
+  assert.equal(m.snapTimelineTime(t,time,tolerance),expected);
+ assert.equal(m.snapTimelineTime(t,2.05,.2,2),2.05);
+ assert.equal(m.snapTimelineTime(t,2,6,2),0);
+ assert.throws(()=>m.snapTimelineTime(t,NaN,.2));assert.throws(()=>m.snapTimelineTime(t,5,-1));
+ assert.equal(m.snapTimelineTime(m.buildTimeline(m.newProject()),1,.1),1);
+});
+test('thumbnail plan is bounded, visible, source-time aware and prioritizes selected clip',()=>{
+ let p=m.newProject();for(let i=0;i<80;i++)p=m.addClip(p,{...src,id:'s-'+i},'c'+i);
+ p=m.editClip(p,'c10',{start:2,end:6,speed:2});
+ const t=m.buildTimeline(p),seg=t.byId.get('c10');
+ const small=m.timelineThumbnailPlan(t,seg.projectStart+.1,seg.projectEnd-.1,'c10');
+ assert.deepEqual(small,[{clipId:'c10',time:4}]);
+ const dense=m.timelineThumbnailPlan(t,0,t.duration,'c33');
+ assert.equal(dense.length,m.TIMELINE_THUMB_LIMIT);assert.equal(dense[0].clipId,'c33');
+ assert.equal(new Set(dense.map(x=>x.clipId)).size,dense.length);
+ assert.ok(dense.every(x=>x.time>=0&&x.time<=10));
+ const view=m.timelineThumbnailPlan(t,t.byId.get('c40').projectStart,t.byId.get('c43').projectEnd-.1,'c0');
+ assert.deepEqual(view.map(x=>x.clipId),['c40','c41','c42','c43']);
+ assert.deepEqual(m.timelineThumbnailPlan(m.buildTimeline(m.newProject()),0,0),[]);
+ assert.throws(()=>m.timelineThumbnailPlan(t,-1,10));assert.throws(()=>m.timelineThumbnailPlan(t,10,9));
+});
