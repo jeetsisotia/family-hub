@@ -37,7 +37,7 @@ try{
      for(const width of [390,1280]){
        const page=await browser.newPage({viewport:{width,height:844},isMobile:width===390,hasTouch:width===390,acceptDownloads:true});
        const errors=[];page.on('pageerror',e=>errors.push(e.message));
-       await page.route('**/*',r=>r.request().url().startsWith(origin+'/')?r.continue():r.abort());
+       await page.route('**/*',r=>(r.request().url().startsWith(origin+'/')||r.request().url().startsWith('blob:'+origin+'/'))?r.continue():r.abort());
        await page.goto(origin+'/video-studio.html');await page.locator('#files').setInputFiles(video);
        await page.waitForFunction(()=>!document.querySelector('#visualLayerFile').disabled);
        await page.locator('#visualLayerFile').setInputFiles(image);
@@ -45,9 +45,13 @@ try{
        for(const [id,value] of [['visualLayerX','50'],['visualLayerY','50'],['visualLayerScale','60'],['visualLayerStart','0'],['visualLayerEnd','1.5']])await page.locator('#'+id).fill(value);
        await page.locator('#visualLayerApply').click();
        const pixel=()=>page.locator('#preview').evaluate(el=>Array.from(el.getContext('2d').getImageData(Math.floor(el.width/2),Math.floor(el.height/2),1,1).data));
-       assert.ok(red(await pixel()),'center overlay red');
-       await page.locator('#visualLayerVisible').uncheck();await page.locator('#visualLayerApply').click();assert.ok(blue(await pixel()),'hidden overlay leaves base video');
-       await page.locator('#undo').click();await page.waitForFunction(()=>document.querySelector('#visualLayerVisible').checked);assert.ok(red(await pixel()));
+       const awaitPixel=async(code,label)=>{
+         try{await page.waitForFunction(code=>{const el=document.querySelector('#preview'),p=el.getContext('2d').getImageData(Math.floor(el.width/2),Math.floor(el.height/2),1,1).data;return p[code]>p[(code+1)%3]+80&&p[code]>p[(code+2)%3]+80;},code,{timeout:12000});}
+         catch(error){throw Error(label+'; pixel '+JSON.stringify(await pixel())+'; status '+await page.locator('#status').innerText(),{cause:error});}
+       };
+       await awaitPixel(0,'center overlay red');
+       await page.locator('#visualLayerVisible').uncheck();await page.locator('#visualLayerApply').click();await awaitPixel(2,'hidden overlay leaves base video');
+       await page.locator('#undo').click();await page.waitForFunction(()=>document.querySelector('#visualLayerVisible').checked);await awaitPixel(0,'undo restores red overlay');
        await page.locator('#draftSave').click();await page.locator('#draftDownload').waitFor();
        const [draft]=await Promise.all([page.waitForEvent('download'),page.locator('#draftDownload').click()]);
        const draftPath=join(temp,'draft-'+name+'-'+width+'.json');await draft.saveAs(draftPath);
@@ -55,7 +59,7 @@ try{
        await page.locator('#draftOpen').setInputFiles(draftPath);await page.locator('#draftRelink').waitFor();await page.locator('#draftRelink').setInputFiles(video);
        await page.waitForFunction(()=>document.querySelector('#draftRelink').accept.startsWith('image/'));await page.locator('#draftRelink').setInputFiles(image);
        await page.locator('#draftConfirm').check();await page.locator('#draftRestore').click();
-       await page.waitForFunction(()=>!document.querySelector('#visualLayerFile').disabled);assert.ok(red(await pixel()),'relinked overlay');
+       await page.waitForFunction(()=>!document.querySelector('#visualLayerFile').disabled);await awaitPixel(0,'relinked overlay');
        if(await page.locator('#export').isEnabled()){
          await page.locator('#export').click();await page.locator('#download').waitFor({timeout:45000});
          const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#download').click()]);

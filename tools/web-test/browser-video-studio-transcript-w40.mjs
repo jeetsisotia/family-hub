@@ -31,7 +31,7 @@ try{
        // Mock only the browser-local translation model; the PCM analysis, cuts,
        // subtitle edit, undo and export exercise the real browser media path.
        await page.addInitScript(()=>{Object.defineProperty(window,'Translator',{configurable:true,value:{availability:async()=> 'available',create:async()=>({translate:async text=>'Translated '+text,destroy(){}})}});});
-       page.on('pageerror',e=>errors.push(e.message));await page.route('**/*',r=>r.request().url().startsWith(origin+'/')?r.continue():r.abort());
+       page.on('pageerror',e=>errors.push(e.message));await page.route('**/*',r=>(r.request().url().startsWith(origin+'/')||r.request().url().startsWith('blob:'+origin+'/'))?r.continue():r.abort());
        await page.goto(origin+'/video-studio.html');
        await page.locator('#files').setInputFiles(red);await page.waitForFunction(()=>!document.querySelector('#editor').disabled);
        await page.locator('#subtitleFile').setInputFiles({name:'speech.srt',mimeType:'text/plain',buffer:Buffer.from('1\n00:00:00,500 --> 00:00:05,500\nHello um world\n')});

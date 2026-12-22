@@ -31,7 +31,7 @@ try{
    try{
      for(const width of [390,1280]){
        const page=await browser.newPage({viewport:{width,height:844},isMobile:width===390,hasTouch:width===390,acceptDownloads:true}),errors=[];
-       page.on('pageerror',e=>errors.push(e.message));await page.route('**/*',r=>r.request().url().startsWith(origin+'/')?r.continue():r.abort());
+       page.on('pageerror',e=>errors.push(e.message));await page.route('**/*',r=>(r.request().url().startsWith(origin+'/')||r.request().url().startsWith('blob:'+origin+'/'))?r.continue():r.abort());
        await page.goto(origin+'/video-studio.html');
        await page.locator('#files').setInputFiles(red);await page.waitForFunction(()=>!document.querySelector('#editor').disabled);
        await page.locator('#textCueText').fill('HELLO WORLD');await page.locator('#textCueStart').fill('0.25');await page.locator('#textCueEnd').fill('2.75');

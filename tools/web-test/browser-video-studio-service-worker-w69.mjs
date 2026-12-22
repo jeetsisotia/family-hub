@@ -45,7 +45,16 @@ try{
    stage='install';page=await open();await page.locator('#offlinePanel69 > summary').click();await page.locator('#offlinePrepare69').click();
    await page.waitForFunction(async()=>{const reg=await navigator.serviceWorker.getRegistration();return reg?.active?.state==='activated';},null,{timeout:45000});
    assert.equal(await page.evaluate(()=>!!navigator.serviceWorker.controller),false,'first open must not be forcibly claimed');
-   stage='controlled reopen';await page.close();page=await open();await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
+   stage='controlled reopen';await page.close();page=await open();
+   // Some Chromium automation navigations open an uncontrolled document
+   // even with an activated registration. A single explicit reload of this
+   // empty editor is safe; the app must never automatically reload edits.
+   if(!await page.evaluate(()=>!!navigator.serviceWorker.controller)){
+     console.log('INFO',name,'reopened without control; checking active registration and reloading empty editor once');
+     assert.equal(await page.evaluate(async()=>{const r=await navigator.serviceWorker.getRegistration();return r?.active?.state;}),'activated');
+     await page.reload();
+   }
+   await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
    stage='readiness check';await page.locator('#offlinePanel69 > summary').click();await page.locator('#offlineCheck69').click();
    await page.waitForFunction(()=>document.querySelector('#offlineStatus69').textContent.includes('prepared for offline use'));
    stage='offline import';await page.close();networkUnavailable=true;page=await open();
@@ -75,7 +84,7 @@ try{
    stage='updated offline reopen';await newPage.close();networkUnavailable=true;page=await open();assert.equal(await marker(page),'second');
    assert.deepEqual(errors,[]);console.log('PASS',name,'offline import / exact copy / lazy draft / waiting update / offline new release',requests,'static server requests',offlineRequests,'blocked network requests');
   }catch(error){failed++;console.error('FAIL',name,stage,error.stack??error.message);
-   if(page&&!page.isClosed())try{console.error('OFFLINE STATUS',await page.locator('#offlineStatus69').textContent({timeout:1500}));}catch{}}
+   if(page&&!page.isClosed())try{console.error('OFFLINE STATUS',await page.locator('#offlineStatus69').textContent({timeout:1500}));console.error('WORKER STATE',await page.evaluate(async()=>{const r=await navigator.serviceWorker.getRegistration();return {controller:navigator.serviceWorker.controller?.state??null,active:r?.active?.state??null,waiting:r?.waiting?.state??null,scope:r?.scope??null};}));}catch{}}
   finally{await context?.close();await browser?.close();}
  }
  if(failed)process.exitCode=1;

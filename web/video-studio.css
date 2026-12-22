@@ -368,3 +368,7 @@ summary{min-height:44px;cursor:pointer;padding-block:8px;}
 .workspace .notice,.workspace output,.workspace label,.export-queue-row>span{min-width:0;max-width:100%;overflow-wrap:anywhere}
 #export51Controls .pair>*{min-width:0;max-width:100%}
 #export51Controls input[type=number],#export51Controls select{max-width:100%}
+/* Native file input intrinsic sizes differ across engines; keep the control
+   usable without widening a populated inspector. */
+.workspace input[type=file],.workspace textarea{display:block;min-inline-size:0;max-inline-size:100%;width:100%}
+.workspace input[type=file]::file-selector-button{max-width:100%;white-space:normal}

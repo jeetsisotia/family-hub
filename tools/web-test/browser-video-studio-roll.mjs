@@ -36,7 +36,7 @@ try{
    for(const width of [390,1280]){
     const page=await browser.newPage({viewport:{width,height:844},isMobile:width===390,hasTouch:width===390}),errors=[];
     page.on('pageerror',e=>errors.push(e.message));
-    await page.route('**/*',r=>r.request().url().startsWith(origin+'/')?r.continue():r.abort());
+    await page.route('**/*',r=>(r.request().url().startsWith(origin+'/')||r.request().url().startsWith('blob:'+origin+'/'))?r.continue():r.abort());
     await page.goto(origin+'/video-studio.html');
     await page.locator('#files').setInputFiles(paths);
     const clips=page.locator('#clips button'),start=page.locator('#start'),end=page.locator('#end');

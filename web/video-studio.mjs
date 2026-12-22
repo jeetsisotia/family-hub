@@ -3187,8 +3187,9 @@ function commit(next,id=selected,reload=false){
   if(c?.visualEffects?.dissolve)return choose(selected,{time:player.currentTime});
   if(typeof previewDissolveError!=='undefined')previewDissolveError=null;
   if(typeof previewDissolve!=='undefined'&&previewDissolve){previewDissolve.frames.forEach(f=>f.close());previewDissolve=null;}
-  if(c){if(typeof applyClipAudioOutput==='function')applyClipAudioOutput(c);else{player.volume=c.volume;player.muted=c.volume===0;}if(player.currentTime<c.start||player.currentTime>c.end){player.pause();player.currentTime=c.start;}paint();}
-  sync();
+  let painted=true;
+  if(c){if(typeof applyClipAudioOutput==='function')applyClipAudioOutput(c);else{player.volume=c.volume;player.muted=c.volume===0;}if(player.currentTime<c.start||player.currentTime>c.end){player.pause();player.currentTime=c.start;}painted=paint();}
+  sync();return painted;
 }
 function edit(patch){if(!current()||busy()||loading||!previewReady)return;try{commit(editClip(project(),selected,patch));}catch(e){status(errorText(e));sync();}}
 $('files').onchange=async()=>{
@@ -4563,7 +4564,7 @@ async function buildCleanPlate(){
 }
 function applyEffectsPatch(patch,message){
   if(busy()||loading||!current())return;
-  try{const next=editorCore.setClipTools(project(),current().id,patch);previewStop();commit(next);status(message);}
+  try{const next=editorCore.setClipTools(project(),current().id,patch);previewStop();if(commit(next)!==false)status(message);}
   catch(e){status(errorText(e));sync();}
 }
 function initEffectsUI(){

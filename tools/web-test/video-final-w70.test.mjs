@@ -68,3 +68,11 @@ test('W70 queued export retains all source types independently of subsequent pro
  assert.equal(job.project,null);assert.equal(job.state,'cancelled');
  assert.equal(queue.bytes(),0);
 });
+test('release browser follow-up preserves a synchronous render failure rather than reporting effect success',async()=>{
+ const {readFile}=await import('node:fs/promises'),{runInNewContext}=await import('node:vm');
+ const script=await readFile(new URL('../../web/video-studio.mjs',import.meta.url),'utf8');
+ const messages=[],ctx={busy:()=>false,loading:false,current:()=>({id:'a'}),project:()=>({}),editorCore:{setClipTools:()=>({})},previewStop(){},commit:()=>false,status:m=>messages.push(m),sync(){},errorText:e=>e.message};
+ runInNewContext(script.slice(script.indexOf('function applyEffectsPatch('),script.indexOf('function initEffectsUI(')),ctx);
+ ctx.applyEffectsPatch({},'Effect saved');assert.deepEqual(messages,[]);
+ ctx.commit=()=>true;ctx.applyEffectsPatch({},'Effect saved');assert.deepEqual(messages,['Effect saved']);
+});

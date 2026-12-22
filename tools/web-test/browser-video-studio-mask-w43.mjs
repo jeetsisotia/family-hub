@@ -20,7 +20,7 @@ function cmd(c,args){
 }
 const ff=args=>cmd('ffmpeg',['-nostdin','-loglevel','error','-y',...args]);
 try{
- ff(['-f','lavfi','-i','color=c=0x00ff00:s=640x360:r=30:d=4','-vf','drawbox=x=200:y=90:w=240:h=180:color=red:t=fill','-c:v','libx264','-pix_fmt','yuv420p',input]);
+ ff(['-f','lavfi','-i','color=c=0x00ff00:s=640x360:r=30:d=4','-f','lavfi','-i','anullsrc=r=48000:cl=mono','-vf','drawbox=x=200:y=90:w=240:h=180:color=red:t=fill','-c:v','libx264','-c:a','aac','-shortest','-movflags','+faststart','-pix_fmt','yuv420p',input]);
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
  const origin='http://127.0.0.1:'+server.address().port,system=process.argv.includes('--system-chromium');
  for(const [name,engine] of system?[['Chromium',chromium]]:process.argv.includes('--webkit-only')?[['WebKit',webkit]]:[['Chromium',chromium],['WebKit',webkit]]){
@@ -28,11 +28,12 @@ try{
    try{
      for(const width of [390,1280]){
        const page=await browser.newPage({viewport:{width,height:844},isMobile:width===390,hasTouch:width===390,acceptDownloads:true}),errors=[];
-       page.on('pageerror',e=>errors.push(e.message));await page.route('**/*',r=>r.request().url().startsWith(origin+'/')?r.continue():r.abort());
+       page.on('pageerror',e=>errors.push(e.message));await page.route('**/*',r=>(r.request().url().startsWith(origin+'/')||r.request().url().startsWith('blob:'+origin+'/'))?r.continue():r.abort());
        await page.goto(origin+'/video-studio.html');await page.locator('#files').setInputFiles(input);
        await page.waitForFunction(()=>!document.querySelector('#fxApply').disabled&&!document.querySelector('#effects42Panel').hidden);
        await page.locator('#fxMask').selectOption('chroma');await page.locator('#fxBackground').selectOption('color');await page.locator('#fxBgColor').fill('#0000ff');await page.locator('#fxApply').click();
-       await page.waitForFunction(()=>{const c=document.querySelector('#preview'),ctx=c.getContext('2d'),p=ctx.getImageData(6,6,1,1).data,q=ctx.getImageData(c.width/2,c.height/2,1,1).data;return p[2]>180&&p[1]<80&&q[0]>180&&q[2]<80;});
+       try{await page.waitForFunction(()=>{const c=document.querySelector('#preview'),ctx=c.getContext('2d'),p=ctx.getImageData(6,6,1,1).data,q=ctx.getImageData(c.width/2,c.height/2,1,1).data;return p[2]>180&&p[1]<80&&q[0]>180&&q[2]<80;});}
+       catch(error){const info=await page.evaluate(()=>{const c=document.querySelector('#preview'),ctx=c.getContext('2d');return {corner:[...ctx.getImageData(6,6,1,1).data],center:[...ctx.getImageData(c.width/2,c.height/2,1,1).data],dimensions:[c.width,c.height],status:document.querySelector('#status').textContent,mask:document.querySelector('#fxMask').value,background:document.querySelector('#fxBackground').value,gpu:document.querySelector('#fxGpu').textContent};});throw Error('Chroma pixel assertion: '+JSON.stringify(info),{cause:error});}
        const w=32,h=18,alpha=Array.from({length:w*h},(_,i)=>i%w>=10&&i%w<22&&Math.floor(i/w)>=5&&Math.floor(i/w)<13?'ff':'00').join('');
        const mime={name:'subject.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({schema:'sarah-subject-matte-v1',width:w,height:h,frames:[{time:0,alpha},{time:3.9,alpha}]}))};
        await page.locator('#fxMatteFile').setInputFiles(mime);await page.waitForFunction(()=>document.querySelector('#fxMask').value==='cutout'&&!document.querySelector('#fxMattePreview').hidden);

@@ -20,7 +20,7 @@ function cmd(c,args){
 }
 const ff=args=>cmd('ffmpeg',['-nostdin','-loglevel','error','-y',...args]);
 try{
- ff(['-f','lavfi','-i','color=c=0x00ff00:s=640x360:r=30:d=4','-vf','drawbox=x=200:y=90:w=240:h=180:color=red:t=fill','-c:v','libx264','-pix_fmt','yuv420p',input]);
+ ff(['-f','lavfi','-i','color=c=0x00ff00:s=640x360:r=30:d=4','-f','lavfi','-i','anullsrc=r=48000:cl=mono','-vf','drawbox=x=200:y=90:w=240:h=180:color=red:t=fill','-c:v','libx264','-c:a','aac','-shortest','-movflags','+faststart','-pix_fmt','yuv420p',input]);
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
  const origin='http://127.0.0.1:'+server.address().port,system=process.argv.includes('--system-chromium');
  for(const [name,engine] of system?[['Chromium',chromium]]:process.argv.includes('--webkit-only')?[['WebKit',webkit]]:[['Chromium',chromium],['WebKit',webkit]]){
@@ -28,12 +28,12 @@ try{
    try{
      for(const width of [390,1280]){
        const page=await browser.newPage({viewport:{width,height:844},isMobile:width===390,hasTouch:width===390,acceptDownloads:true}),errors=[];
-       page.on('pageerror',e=>errors.push(e.message));await page.route('**/*',r=>r.request().url().startsWith(origin+'/')?r.continue():r.abort());
+       page.on('pageerror',e=>errors.push(e.message));await page.route('**/*',r=>(r.request().url().startsWith(origin+'/')||r.request().url().startsWith('blob:'+origin+'/'))?r.continue():r.abort());
        await page.goto(origin+'/video-studio.html');await page.locator('#files').setInputFiles(input);
        await page.waitForFunction(()=>!document.querySelector('#fxApply').disabled&&!document.querySelector('#effects42Panel').hidden);
        await page.locator('#fx50Controls summary').click();
        await page.locator('#fx50Look').selectOption('mono');await page.locator('#fx50Frame').click();
-       await page.waitForFunction(()=>{const c=document.querySelector('#preview'),q=c.getContext('2d').getImageData(c.width/2,c.height/2,1,1).data;return Math.max(q[0],q[1],q[2])-Math.min(q[0],q[1],q[2])<=2;});
+       try{await page.waitForFunction(()=>{const c=document.querySelector('#preview'),q=c.getContext('2d').getImageData(c.width/2,c.height/2,1,1).data;return Math.max(q[0],q[1],q[2])-Math.min(q[0],q[1],q[2])<=2;});}catch(error){const info=await page.evaluate(()=>{const c=document.querySelector('#preview'),g=c.getContext('2d');return {sample:[...g.getImageData(c.width/2,c.height/2,1,1).data],corner:[...g.getImageData(6,6,1,1).data],size:[c.width,c.height],status:document.querySelector('#status').textContent};});throw Error('Color pixel assertion: '+JSON.stringify(info),{cause:error});}
        await page.locator('#fx50Analyze').click();
        await page.waitForFunction(()=>!document.querySelector('#fx50Analyze').disabled&&document.querySelector('#fx50Info').textContent.includes('correction region'),{},{timeout:65000});
        await page.locator('#fx49Controls summary').click();await page.locator('#fx49Add').click();

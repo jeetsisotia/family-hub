@@ -38,7 +38,7 @@ try{
    for(const width of [390,1280]){
     const page=await browser.newPage({viewport:{width,height:844},isMobile:width===390,hasTouch:width===390,deviceScaleFactor:width===390?2:1,acceptDownloads:true}),errors=[];
     page.on('pageerror',e=>errors.push(e.message));
-    await page.route('**/*',r=>r.request().url().startsWith(origin+'/')?r.continue():r.abort());
+    await page.route('**/*',r=>(r.request().url().startsWith(origin+'/')||r.request().url().startsWith('blob:'+origin+'/'))?r.continue():r.abort());
     await page.goto(origin+'/video-studio.html');await page.locator('#files').setInputFiles(video);
     await page.waitForFunction(()=>!document.querySelector('#clipApplyAudio').matches(':disabled'));
     if(w59){
@@ -151,7 +151,7 @@ try{
       await page.locator('#export').click();await page.locator('#download').waitFor({timeout:45000});
       const [soundtrack]=await Promise.all([page.waitForEvent('download'),page.locator('#download').click()]);
       const path=join(temp,'silent-with-audio-'+name+'-'+width+'.'+soundtrack.suggestedFilename().split('.').pop());await soundtrack.saveAs(path);
-      const pcm=spawnSync('ffmpeg',['-nostdin','-loglevel','error','-ss','.5','-i',path,'-t','1','-vn','-ac','1','-ar','8000','-f','f32le','pipe:1'],{maxBuffer:1024*1024});
+      const pcm=spawnSync('ffmpeg',['-nostdin','-loglevel','error','-ss','0.5','-i',path,'-t','1','-vn','-ac','1','-ar','8000','-f','f32le','pipe:1'],{maxBuffer:1024*1024});
       assert.equal(pcm.status,0,pcm.stderr.toString());assert.ok(pcm.stdout.length>=16000);
       let sum=0;for(let i=0;i<pcm.stdout.length;i+=4)sum+=pcm.stdout.readFloatLE(i)**2;
       assert.ok(Math.sqrt(sum/(pcm.stdout.length/4))>.005,'independent soundtrack in Music bin audible despite silent native video');

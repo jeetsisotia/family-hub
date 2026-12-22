@@ -120,8 +120,11 @@ async function selectedHash(page,index){
   return page.evaluate(async()=>{
     const url=document.querySelector('#player').currentSrc;
     if(!url.startsWith('blob:'+location.origin+'/'))throw new Error('Expected locally decoded File URL.');
-    // Test-only read of the same-origin local File bytes, not an upload.
-    const bytes=await (await fetch(url)).arrayBuffer();
+    // Test-only capture of the exact File passed to createObjectURL. Reading
+    // the File directly preserves the production connect-src 'none' policy.
+    const file=window.__autoEditFixture.localFiles.get(url);
+    if(!(file instanceof File))throw new Error('Expected selected local File in test fixture.');
+    const bytes=await file.arrayBuffer();
     const digest=await crypto.subtle.digest('SHA-256',bytes);
     return Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join('');
   });
@@ -143,7 +146,10 @@ async function browserCheck(browser,origin,context,hashes){
   // decoder only, delay a seek completion notification until Cancel. This
   // fixture hook does not change shipping code or the ordinary analysis run.
   await page.addInitScript(()=>{
-    window.__autoEditFixture={hold:false,blocked:0};
+    window.__autoEditFixture={hold:false,blocked:0,localFiles:new Map()};
+    const makeURL=URL.createObjectURL.bind(URL),revokeURL=URL.revokeObjectURL.bind(URL);
+    URL.createObjectURL=blob=>{const url=makeURL(blob);if(blob instanceof File)window.__autoEditFixture.localFiles.set(url,blob);return url;};
+    URL.revokeObjectURL=url=>{window.__autoEditFixture.localFiles.delete(url);return revokeURL(url);};
     const create=document.createElement.bind(document);
     document.createElement=function(tag,...args){
       const element=create(tag,...args);
