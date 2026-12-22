@@ -1,0 +1,92 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {ChunkSpool54,openDiskExport54,waitForStorage54,EXPORT54_STORAGE} from '../../web/video-export-storage.mjs';
+import * as core from '../../web/video-editor-core.mjs';
+const defer=()=>{let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});return {promise,resolve,reject};};
+const blob=s=>new Blob([s]);
+function mockDisk(){
+  let held=false,stored=null,activeWrites=0,maxWrites=0,aborted=0,removed=0,closed=0,gate=null,error=null,shrink=false;
+  const handle={
+    async createWritable(){let data=[];return {
+      async write(chunk){activeWrites++;maxWrites=Math.max(maxWrites,activeWrites);try{if(gate)await gate.promise;if(error)throw error;data.push(chunk);}finally{activeWrites--;}},
+      async close(){closed++;stored=new Blob(data);data=[];},
+      async abort(){aborted++;data=[];gate?.resolve();}
+    };},
+    async getFile(){return shrink?stored.slice(0,1):stored}
+  };
+  const dir={async removeEntry(){removed++;if(stored===null)throw new DOMException('missing','NotFoundError');stored=null;},async getFileHandle(){stored=new Blob();return handle;}};
+  const nav={storage:{async getDirectory(){return {async getDirectoryHandle(){return dir}};}},locks:{async request(_name,_opts,cb){if(held)return cb(null);held=true;try{return await cb({});}finally{held=false;}}}};
+  return {nav,stats:()=>({held,stored,maxWrites,aborted,removed,closed}),delay:()=>gate=defer(),fail:()=>error=Error('Quota exceeded'),incomplete:()=>shrink=true,orphan:()=>stored=blob('orphan')};
+}
+const flush=()=>new Promise(r=>setImmediate(r));
+test('disk spool serializes chunks, keeps result alive under its lock, and recovers an orphan',async()=>{
+  const fs=mockDisk();fs.orphan();
+  const spool=await openDiskExport54({nav:fs.nav,limit:40});
+  spool.append(blob('abc'));spool.append(blob('def'));spool.append(blob('ghi'));
+  const file=await spool.finish('video/webm');
+  assert.equal(await file.text(),'abcdefghi');assert.equal(file.type,'video/webm');assert.equal(fs.stats().maxWrites,1);
+  assert.equal(fs.stats().held,true);assert.equal(fs.stats().stored.size,9);assert.equal(spool.pendingBytes,0);
+  await assert.rejects(openDiskExport54({nav:fs.nav,limit:40}),/Another tab/);
+  await spool.dispose();await spool.dispose();await flush();assert.equal(fs.stats().held,false);assert.equal(fs.stats().stored,null);
+  const second=await openDiskExport54({nav:fs.nav,limit:40});await second.dispose();
+});
+test('cancel during blocked writes releases spool and permits retry without publishing incomplete data',async()=>{
+  const fs=mockDisk(),gate=fs.delay(),ac=new AbortController();
+  const spool=await openDiskExport54({nav:fs.nav,limit:40});
+  spool.append(blob('a'));spool.append(blob('b'));const finishing=spool.finish('video/mp4',ac.signal);await flush();ac.abort();
+  await assert.rejects(finishing,{name:'AbortError'});await spool.dispose();gate.resolve();await flush();
+  assert.equal(fs.stats().aborted,1);assert.equal(fs.stats().closed,0);assert.equal(fs.stats().held,false);assert.equal(fs.stats().stored,null);
+  const next=await openDiskExport54({nav:fs.nav,limit:40});next.append(blob('retry'));assert.equal(await (await next.finish('video/mp4')).text(),'retry');await next.dispose();
+});
+test('backpressure, per-result cap, quota error and incomplete output fail closed',async()=>{
+  const fs=mockDisk(),gate=fs.delay();
+  const spool=await openDiskExport54({nav:fs.nav,limit:EXPORT54_STORAGE.bytes});
+  const chunk=new Blob([new Uint8Array(EXPORT54_STORAGE.pendingBytes)]);
+  spool.append(chunk);assert.throws(()=>spool.append(blob('x')),/could not keep up/);await spool.dispose();gate.resolve();await flush();
+  const capped=await openDiskExport54({nav:fs.nav,limit:2});assert.throws(()=>capped.append(blob('abc')),/limit/);await capped.dispose();await flush();
+  let notified=0;const failed=await openDiskExport54({nav:fs.nav,limit:40,onError:()=>notified++});fs.fail();failed.append(blob('a'));
+  await assert.rejects(failed.finish('video/webm'),/write failed/);assert.equal(notified,1);await failed.dispose();
+  const other=mockDisk();other.incomplete();const partial=await openDiskExport54({nav:other.nav,limit:40});partial.append(blob('abc'));
+  await assert.rejects(partial.finish('video/mp4'),/Incomplete/);await partial.dispose();assert.equal(other.stats().stored,null);
+});
+test('startup abort and storage timeout cannot strand a writer',async()=>{
+  const fs=mockDisk(),pending=defer(),ac=new AbortController(),getDirectory=fs.nav.storage.getDirectory;
+  fs.nav.storage.getDirectory=async()=>{await pending.promise;return getDirectory();};
+  const request=openDiskExport54({nav:fs.nav,limit:40,signal:ac.signal});ac.abort();
+  await assert.rejects(request,{name:'AbortError'});pending.resolve();await flush();await flush();assert.equal(fs.stats().held,false);
+  await assert.rejects(waitForStorage54(new Promise(()=>{}),undefined,5),/timed out/);
+});
+test('long mode admits 180-second native sequences while legacy, edited audio, speed and bitrate gates stay intact',()=>{
+  const source={id:'src',name:'long.mp4',duration:181,size:42,width:1920,height:1080,type:'video/mp4'};
+  const p=core.editClip(core.addClip(core.newProject(),source,'clip'),'clip',{end:180});
+  assert.throws(()=>core.sequenceExportPlan(p),/60s/);
+  const plan=core.longSequenceExportPlan54(p);assert.equal(plan.duration,180);assert.equal(plan.stream54,true);
+  assert.throws(()=>core.longSequenceExportPlan54(core.editClip(p,'clip',{end:181})),/180s/);
+  assert.throws(()=>core.longSequenceExportPlan54(core.editClipAudio(p,'clip',{fadeIn:1})),/audio edits/);
+  assert.throws(()=>core.longSequenceExportPlan54(core.editClip(p,'clip',{speed:.75})),/Speed-adjusted/);
+  const settings={profile:'standard',format:'webm',fps:30,bitrate:8e6,audioBitrate:128000,mode:'encode',encoder:'auto'};
+  assert.equal(core.advancedExportPlan51(p,plan,settings).stream54,true);
+  assert.throws(()=>core.advancedExportPlan51(p,plan,{...settings,bitrate:24e6}),/256 MiB/);
+  assert.throws(()=>new core.ExportQueue51().add('disk',p,{mode:'disk',plan,mime:'video/webm'}),/in-memory/);
+});
+
+test('disk spool preserves a genuine 75-second audio/video container across arbitrary byte chunks',async t=>{
+  const {spawnSync}=await import('node:child_process');
+  if(spawnSync('ffmpeg',['-version']).status!==0||spawnSync('ffprobe',['-version']).status!==0){t.skip('FFmpeg unavailable');return;}
+  const {mkdtemp,readFile,writeFile,rm}=await import('node:fs/promises');
+  const {tmpdir}=await import('node:os'),{join}=await import('node:path');
+  const dir=await mkdtemp(join(tmpdir(),'sarah-long-'));
+  const cmd=(c,args)=>{const r=spawnSync(c,args,{timeout:30000,maxBuffer:1024*1024});assert.equal(r.status,0,r.stderr?.toString());return r.stdout;};
+  try{
+    const input=join(dir,'input.mp4'),output=join(dir,'output.mp4');
+    cmd('ffmpeg',['-v','error','-f','lavfi','-i','color=c=green:s=64x48:r=30:d=75','-f','lavfi','-i','sine=frequency=440:sample_rate=48000:duration=75','-c:v','libx264','-c:a','aac','-b:a','48k','-pix_fmt','yuv420p','-y',input]);
+    const fs=mockDisk(),bytes=await readFile(input),spool=await openDiskExport54({nav:fs.nav,limit:bytes.length+1});
+    for(let offset=0;offset<bytes.length;offset+=8191){spool.append(new Blob([bytes.subarray(offset,offset+8191)]));if(spool.pendingChunks>=16)await spool.tail;}
+    const result=await spool.finish('video/mp4');await writeFile(output,new Uint8Array(await result.arrayBuffer()));
+    assert.deepEqual(await readFile(output),bytes);
+    const info=JSON.parse(cmd('ffprobe',['-v','error','-show_streams','-show_format','-of','json',output]).toString());
+    assert.equal(info.streams.length,2);assert.ok(Math.abs(Number(info.format.duration)-75)<.05);
+    cmd('ffmpeg',['-v','error','-ss','74','-i',output,'-t','0.5','-f','null','-']);
+    await spool.dispose();assert.equal(fs.stats().stored,null);
+  }finally{await rm(dir,{recursive:true,force:true});}
+});

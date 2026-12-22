@@ -1,7 +1,7 @@
 // Local, non-destructive Video Studio project model. No account or network access.
 // Source files remain local File references: there is no application byte or
-// ten-minute duration quota. The recorder still buffers encoded chunks until
-// a device-safe streaming export is implemented and verified.
+// ten-minute duration quota. Default recording is bounded in memory;
+// W54 adds an optional disk-backed real-time path.
 import {ADVANCED_GRADE_KEYS,ADVANCED_GRADE_NEUTRAL,normalizeAdvancedGrade} from './video-grade-advanced.mjs';
 export {ADVANCED_GRADE_KEYS,ADVANCED_GRADE_NEUTRAL};
 export const LIMITS = Object.freeze({historyStates:31, recordingBytes:100*1024*1024,
@@ -996,7 +996,7 @@ export function sequenceExportPlan(p) {
 export function sequenceRenderPlan(p) {
   return validatedSequencePlan(p,true);
 }
-function validatedSequencePlan(p,allowSpeed) {
+function validatedSequencePlan(p,allowSpeed,maxSeconds=LIMITS.exportSeconds) {
   if(!Array.isArray(p?.clips)||!p.clips.length||Reflect.ownKeys(p).some(k=>k!=='clips'&&k!=='aspect'))
     throw new Error('Invalid project for export.');
   const knownClipKeys=['id','source','start','end','grade','volume','title'];
@@ -1025,7 +1025,7 @@ function validatedSequencePlan(p,allowSpeed) {
     return {id:c.id,source,start:c.start,end:c.end,grade:adjustments,volume,title:c.title,...(speed===1?{}:{speed}),...(Object.hasOwn(c,'visualLayers')?{visualLayers:validateVisualLayers(c)}:{}),...(c.textCues?{textCues:validateTextCues(c)}:{}),...(Object.hasOwn(c,'visualEffects')?{visualEffects:clipVisualEffects(c)}:{}),...(Object.hasOwn(c,'motionKeys')?{motionKeys:validateMotionKeys(c)}:{}),...(Object.hasOwn(c,'reframeKeys')?{reframeKeys:validateReframeKeys(c)}:{}),...(Object.hasOwn(c,'effects42')?{effects42:validateClipTools(c)}:{}),...(c.rampStep?{rampStep:true}:{})};
   });
   const snapshot={...p,clips},timeline=buildTimeline(snapshot);
-  const duration=finite(timeline.duration,1,LIMITS.exportSeconds,'export duration (1–60s)');
+  const duration=finite(timeline.duration,1,maxSeconds,'export duration (1–'+maxSeconds+'s)');
   const {width,height}=projectFrameSize(snapshot,clips[0],1280);
   return {duration,width,height,segments:timeline.segments.map((segment,i)=>({
     ...segment,clip:clips[i],fit:clips[i].reframeKeys?{width,height,left:0,top:0}:clips[i].effects42?.enhance?.upscale?fitFrameUpscale(clips[i].source.width,clips[i].source.height,width,height):fitFrame(clips[i].source.width,clips[i].source.height,width,height)
@@ -2414,13 +2414,24 @@ export function pickExportMime51(supported,format='auto',fps=30){
 export function exportFrameLimit51(clips){
   return clips.some(c=>c.effects42||c.visualEffects?.dissolve||c.advancedGrade||TONE_KEYS.some(k=>c.grade?.[k]))?1280:EXPORT51_LIMITS.maxEdge;
 }
+// W54 is intentionally distinct from the in-memory and offline encoding
+// paths. Native clip audio is streamed by MediaRecorder; edited audio requiring
+// a whole timeline PCM mix keeps the original 60-second guard.
+export const EXPORT54_LIMITS=Object.freeze({seconds:180,bytes:256*1024*1024});
+export function longSequenceExportPlan54(p){
+  if(hasAudioEdits(p)||p.clips.some(c=>c.rampStep))throw new Error('Disk-backed export supports native clip audio without independent audio edits or speed ramps.');
+  const plan=validatedSequencePlan(p,false,EXPORT54_LIMITS.seconds);
+  if(plan.segments.length>AUDIO_EXPORT_LIMITS.segments)throw new Error('Export supports up to 32 video clips.');
+  return {...plan,stream54:true};
+}
 export function advancedExportPlan51(p,plan,settings){
   const v=exportSettings51(settings),profile=EXPORT51_PROFILES[v.profile];
   let {width,height}=projectFrameSize(p,p.clips[0],profile.edge);
   if(width*height>EXPORT51_LIMITS.maxPixels){const edge=Math.floor(Math.max(width,height)*Math.sqrt(EXPORT51_LIMITS.maxPixels/(width*height)));({width,height}=projectFrameSize(p,p.clips[0],edge));}
   if(Math.max(width,height)>exportFrameLimit51(p.clips))throw new Error('This project uses effects that require a 1280 px export cap. Choose Standard or lower.');
   const bitrate=v.bitrate||Math.round(profile.bitrate*(v.fps===60?1.35:1));
-  if((bitrate+v.audioBitrate)*plan.duration/8>LIMITS.recordingBytes*.95)throw new Error('Estimated export exceeds the 100 MiB buffer. Reduce bitrate or duration.');
+  const budget=plan.stream54?EXPORT54_LIMITS.bytes:LIMITS.recordingBytes;
+  if((bitrate+v.audioBitrate)*plan.duration/8>budget*.95)throw new Error('Estimated export exceeds the '+(budget/1048576)+' MiB '+(plan.stream54?'disk':'buffer')+' limit. Reduce bitrate or duration.');
   return {...plan,width,height,fps:v.fps,videoBitrate:bitrate,audioBitrate:v.audioBitrate,requirePowerEfficient:v.encoder==='efficient',export51:true,
     ...(plan.segments?{segments:plan.segments.map(s=>({...s,fit:s.clip.reframeKeys?{width,height,left:0,top:0}:s.clip.effects42?.enhance?.upscale?fitFrameUpscale(s.clip.source.width,s.clip.source.height,width,height):fitFrame(s.clip.source.width,s.clip.source.height,width,height)}))}:{})};
 }
@@ -2443,7 +2454,7 @@ export class ExportQueue51{
   constructor(){this.jobs=[];}
   add(id,project,choice){
     identifier(id);if(this.jobs.length>=EXPORT51_LIMITS.jobs||this.jobs.some(j=>j.id===id))throw new Error('Export queue is full. Remove a job first.');
-    if(!choice?.plan||!choice.mime||choice.mode==='original')throw new Error('Choose an encoded export to queue.');
+    if(!choice?.plan||!choice.mime||choice.mode==='original'||choice.plan.stream54)throw new Error('Choose an in-memory encoded export to queue.');
     const j={id,project:structuredClone(project),choice:structuredClone(choice),state:'queued',progress:0,result:null,error:''};this.jobs.push(j);return j;
   }
   next(){if(this.jobs.some(j=>j.state==='running'))return null;const j=this.jobs.find(j=>j.state==='queued');if(j)j.state='running';return j??null;}
