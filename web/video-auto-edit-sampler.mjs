@@ -1,6 +1,6 @@
 // Local bounded sample collection for Auto Edit. Analysis-only; does not alter
 // a project, apply edits, render a video or transmit any media.
-import {AUTO_EDIT_LIMITS,analyzeClipFrames,analyzeSmartClipFrames} from './video-auto-edit.mjs';
+import {AUTO_EDIT_LIMITS,analyzeClipFrames,analyzeSmartClipFrames,analyzeEffectsSamples} from './video-auto-edit.mjs';
 import {validateSource,mediaFileType,clipSpeed} from './video-editor-core.mjs';
 
 export const AUTO_EDIT_SAMPLER_LIMITS=Object.freeze({
@@ -151,8 +151,19 @@ function clearResources(video,canvas,url){
   if(canvas){attempt(()=>{canvas.width=0;});attempt(()=>{canvas.height=0;});}
   if(failure)throw new Error('Auto Edit could not release a local analysis resource.');
 }
+let facePending=false;
+async function detectSampleFaces(detector,canvas,signal){
+  if(facePending)throw new Error('A previous face detection is still finishing. Try again.');
+  checkSignal(signal);facePending=true;let timer,cancel;
+  const work=Promise.resolve().then(()=>detector.detect(canvas));
+  work.then(()=>facePending=false,()=>facePending=false);
+  try{
+    const faces=await Promise.race([work,new Promise((_,reject)=>{cancel=()=>reject(abortError());signal.addEventListener('abort',cancel,{once:true});timer=setTimeout(()=>reject(new Error('Face detection timed out.')),5000);if(signal.aborted)cancel();})]);
+    checkSignal(signal);return Array.isArray(faces)?faces.slice(0,4).flatMap(f=>{const b=f.boundingBox,x=(b?.x+b?.width/2)/canvas.width,y=(b?.y+b?.height/2)/canvas.height;return Number.isFinite(x)&&Number.isFinite(y)&&x>=0&&x<=1&&y>=0&&y<=1?[{x,y}]:[];}):[];
+  }finally{clearTimeout(timer);signal.removeEventListener('abort',cancel);}
+}
 async function sampleClip(clip,times,file,signal,onSample,smart=false){
-  let video=null,canvas=null,url=null;
+  let video=null,canvas=null,url=null,faceCanvas=null,detector=null;
   const samples=[];
   try{
     checkSignal(signal);
@@ -167,6 +178,10 @@ async function sampleClip(clip,times,file,signal,onSample,smart=false){
     url=URL.createObjectURL(file);
     if(typeof url!=='string'||!url.startsWith('blob:'))throw new Error('Auto Edit requires a local object URL.');
     await loadLocal(video,url,clip.source,signal);
+    if(typeof smart==='object'&&smart.mode==='face'){
+      if(typeof globalThis.FaceDetector!=='function')throw new Error('Local face detection is unavailable in this browser.');
+      detector=new globalThis.FaceDetector({fastMode:true,maxDetectedFaces:4});faceCanvas=document.createElement('canvas');const scale=Math.min(1,320/Math.max(clip.source.width,clip.source.height));faceCanvas.width=Math.max(2,Math.round(clip.source.width*scale));faceCanvas.height=Math.max(2,Math.round(clip.source.height*scale));
+    }
     let previous=-1;
     for(const target of times){
       const time=await seekLocal(video,target,clip,previous,signal);previous=time;
@@ -175,15 +190,17 @@ async function sampleClip(clip,times,file,signal,onSample,smart=false){
       ctx.drawImage(video,0,0,canvas.width,canvas.height);
       const {data}=ctx.getImageData(0,0,canvas.width,canvas.height);
       checkSignal(signal);
-      samples.push({time,width:canvas.width,height:canvas.height,pixels:data});
+      let faces;
+      if(detector){const fc=faceCanvas.getContext('2d',{alpha:false});if(!fc)throw new Error('Face sample canvas unavailable.');fc.drawImage(video,0,0,faceCanvas.width,faceCanvas.height);faces=await detectSampleFaces(detector,faceCanvas,signal);}
+      samples.push({time,width:canvas.width,height:canvas.height,pixels:data,...(faces?{faces}:{})});
       onSample();
       checkSignal(signal);
     }
-    const analysis=(smart?analyzeSmartClipFrames:analyzeClipFrames)(clip,samples);
+    const analysis=typeof smart==='object'?analyzeEffectsSamples(clip,samples,smart):(smart?analyzeSmartClipFrames:analyzeClipFrames)(clip,samples);
     checkSignal(signal);
     return analysis;
   }finally{
-    samples.length=0;clearResources(video,canvas,url);
+    samples.length=0;if(faceCanvas)faceCanvas.width=faceCanvas.height=0;clearResources(video,canvas,url);
   }
 }
 // filesBySourceId is a snapshot of imported File references, never URL strings.
@@ -193,6 +210,10 @@ async function sampleClip(clip,times,file,signal,onSample,smart=false){
 // array exist; pixel buffers are discarded after metric calculation.
 export async function sampleAutoEditProject(project,filesBySourceId,options={}){return sampleProject(project,filesBySourceId,options,false);}
 export async function sampleSmartEditProject(project,filesBySourceId,options={}){return sampleProject(project,filesBySourceId,options,true);}
+export async function sampleEffectsProject(project,filesBySourceId,settings,options={}){
+  if(project?.clips?.length!==1||!settings||!['saliency','object','face'].includes(settings.mode))throw new Error('Choose one clip and a valid tracking mode.');
+  return sampleProject(project,filesBySourceId,options,{mode:settings.mode,seed:{...settings.seed}});
+}
 async function sampleProject(project,filesBySourceId,options,smart){
   if(active)throw new Error('An Auto Edit analysis is already running.');
   if(!options||typeof options!=='object'||Array.isArray(options)||Reflect.ownKeys(options).some(key=>!OPTION_KEYS.has(key)))

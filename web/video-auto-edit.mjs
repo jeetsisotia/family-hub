@@ -301,3 +301,73 @@ export function suggestSmartHighlights(project,analyses,{targetSeconds=30,thresh
   }
   return {duration,targetSeconds,scenes,segments:picked.sort((a,b)=>a.index-b.index||a.start-b.start),frames:analyses.reduce((n,a)=>n+a.frames.length,0)};
 }
+
+// W42 sampled template matching and global translational stabilization.
+// All returned points are normalized source coordinates, never identities.
+function graySample(s){const out=new Float32Array(s.width*s.height);for(let i=0;i<out.length;i++){const p=i*4;out[i]=(.2126*s.pixels[p]+.7152*s.pixels[p+1]+.0722*s.pixels[p+2])/255;}return out;}
+function normalizedPatch(gray,w,h,cx,cy,rx,ry){
+  const values=[];let sum=0;
+  for(let y=-ry;y<=ry;y+=2)for(let x=-rx;x<=rx;x+=2){const v=gray[(cy+y)*w+cx+x];values.push(v);sum+=v;}
+  const mean=sum/values.length;let variance=0;for(let i=0;i<values.length;i++){values[i]-=mean;variance+=values[i]*values[i];}
+  const sd=Math.sqrt(variance/values.length);if(sd>.01)for(let i=0;i<values.length;i++)values[i]/=sd;
+  return {values,sd};
+}
+function matchPatch(gray,w,h,template,cx,cy,rx,ry){
+  let best=null;const loX=Math.max(rx,cx-12),hiX=Math.min(w-rx-1,cx+12),loY=Math.max(ry,cy-12),hiY=Math.min(h-ry-1,cy+12);
+  for(let y=loY;y<=hiY;y++)for(let x=loX;x<=hiX;x++){
+    const q=normalizedPatch(gray,w,h,x,y,rx,ry);if(q.sd<.025)continue;
+    let error=0;for(let i=0;i<q.values.length;i++)error+=(q.values[i]-template.values[i])**2;
+    error/=q.values.length;error+=.002*Math.hypot(x-cx,y-cy);
+    if(!best||error<best.error)best={x,y,error};
+  }return best&&best.error<1.1?best:null;
+}
+function registration(a,b,w,h){
+  // Compare the same central region at every displacement, minimizing
+  // brightness-offset-sensitive absolute error with a slight zero bias.
+  const r=4;let best={dx:0,dy:0,error:Infinity},zero=Infinity;
+  for(let dy=-r;dy<=r;dy++)for(let dx=-r;dx<=r;dx++){
+    let error=0,n=0;for(let y=r;y<h-r;y+=3)for(let x=r;x<w-r;x+=3){error+=Math.abs(a[y*w+x]-b[(y+dy)*w+x+dx]);n++;}
+    const score=n?error/n+.0008*Math.hypot(dx,dy):Infinity;if(!dx&&!dy)zero=score;
+    if(score<best.error)best={dx,dy,error:score};
+  }
+  return zero-best.error>.006?best:{dx:0,dy:0,error:zero};
+}
+function boundedPoints(points,start,end,keys){
+  if(!points.length)return [];
+  const pick=Math.min(62,points.length),result=[];
+  for(let i=0;i<pick;i++){const q=points[Math.floor(i*points.length/pick)];if(q.time>start&&q.time<end)result.push(q);}
+  const copy=(time,q)=>({time,...Object.fromEntries(keys.map(k=>[k,q[k]]))});
+  return [copy(start,points[0]),...result,copy(end,points.at(-1))];
+}
+export function analyzeEffectsSamples(clip,samples,{mode='saliency',seed={x:.5,y:.5,width:.25,height:.25}}={}){
+  if(!['saliency','object','face'].includes(mode)||!seed||![seed.x,seed.y,seed.width,seed.height].every(Number.isFinite)||seed.x<0||seed.x>1||seed.y<0||seed.y>1||seed.width<.08||seed.width>.8||seed.height<.08||seed.height>.8)throw new Error('Invalid tracking region.');
+  const a=analyzeSmartClipFrames(clip,samples),{width:w,height:h}=samples[0],tracks=[],paths=[];
+  let previous=null,cx=0,cy=0,template=null,last=null,px=0,py=0,group=0,observed=0;
+  const rx=Math.min(Math.floor((w-1)/2),Math.max(1,Math.floor(w*seed.width/2))),ry=Math.min(Math.floor((h-1)/2),Math.max(1,Math.floor(h*seed.height/2)));
+  if(mode==='object'&&(w<8||h<8))throw new Error('Source samples are too small for template tracking.');
+  cx=Math.max(rx,Math.min(w-rx-1,Math.round(seed.x*w-.5)));cy=Math.max(ry,Math.min(h-ry-1,Math.round(seed.y*h-.5)));
+  for(const [i,s] of samples.entries()){
+    const gray=graySample(s),metric=a.frames[i],cut=i===0||metric.comparisonSeconds===null||metric.sceneChange>=.32;
+    if(cut){px=py=0;group++;}
+    else if(previous&&metric.comparisonSeconds<=1&&w>=12&&h>=12){const q=registration(previous,gray,w,h);px+=q.dx/w;py+=q.dy/h;}
+    paths.push({time:s.time,x:px,y:py,group});
+    let p=null;
+    if(mode==='saliency'){p=metric.focus;if(p.confidence>.08)observed++;}
+    else if(mode==='face'){
+      const faces=Array.isArray(s.faces)?s.faces.filter(f=>Number.isFinite(f.x)&&Number.isFinite(f.y)&&f.x>=0&&f.x<=1&&f.y>=0&&f.y<=1):[];
+      if(faces.length){const origin=cut?seed:last??seed;p=faces.reduce((best,f)=>Math.hypot(f.x-origin.x,f.y-origin.y)<Math.hypot(best.x-origin.x,best.y-origin.y)?f:best);observed++;}
+    }else{
+      if(!template){template=normalizedPatch(gray,w,h,cx,cy,rx,ry);if(template.sd<.025)throw new Error('Choose a region with visible texture for object tracking.');p={x:(cx+.5)/w,y:(cy+.5)/h};observed++;}
+      else if(!cut){const hit=matchPatch(gray,w,h,template,cx,cy,rx,ry);if(hit){cx=hit.x;cy=hit.y;p={x:(cx+.5)/w,y:(cy+.5)/h};observed++;}}
+      // Hold the last matched location across missed samples, never claim a
+      // new match at an unrelated scene cut.
+    }
+    const point=p??last??{x:seed.x,y:seed.y};last={x:clamp01(point.x),y:clamp01(point.y)};tracks.push({time:s.time,...last});previous=gray;
+  }
+  const stabilization=paths.map((p,i)=>{
+    const nearby=paths.slice(Math.max(0,i-2),i+3).filter(q=>q.group===p.group),x=nearby.reduce((n,q)=>n+q.x,0)/nearby.length,y=nearby.reduce((n,q)=>n+q.y,0)/nearby.length;
+    const clamp=v=>Math.max(-.05,Math.min(.05,v));return {time:p.time,dx:clamp(p.x-x),dy:clamp(p.y-y)};
+  });
+  // Face and object modes with no reliable matches do not fabricate tracking.
+  return {clipId:clip.id,start:clip.start,end:clip.end,observed,total:samples.length,points:observed?boundedPoints(tracks,clip.start,clip.end,['x','y']):[],stabilize:boundedPoints(stabilization,clip.start,clip.end,['dx','dy'])};
+}

@@ -281,3 +281,5 @@ progress { accent-color:var(--accent); flex:1; min-width:60px; }
 #smartPanel .pair>*{min-width:0;}#smartPanel input[type=number],#smartPanel select{width:100%;min-width:0;}
 .export-profile{display:flex;align-items:center;gap:5px;flex-wrap:wrap;font-size:12px;} .export-profile select{max-width:100%;min-width:0;}
 #smartScenes:empty,#smartHighlights:empty{display:none;}
+
+#effects42Panel .pair>*{min-width:0;}#effects42Panel input[type=number],#effects42Panel input[type=color],#effects42Panel select{width:100%;min-width:0;}#effects42Panel input[type=color]{min-height:40px;}

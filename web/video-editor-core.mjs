@@ -129,7 +129,9 @@ export function editVisualLayer(p,clipId,id,patch){
 }
 export function removeVisualLayer(p,clipId,id){
   const layers=validateVisualLayers(p.clips[locate(p,clipId)]);if(!layers.some(l=>l.id===id))throw new Error('Choose an image layer.');
-  return setLayers(p,clipId,layers.filter(l=>l.id!==id));
+  let next=p;const e=p.clips[locate(p,clipId)].effects42;
+  if(e?.background?.layerId===id)next=setClipTools(next,clipId,{background:null});
+  return setLayers(next,clipId,layers.filter(l=>l.id!==id));
 }
 export function moveVisualLayer(p,clipId,id,delta){
   if(delta!==1&&delta!==-1)throw new Error('Invalid layer move.');
@@ -318,7 +320,7 @@ function editedAdvancedGrade(clip,patch){
   return Object.freeze(next);
 }
 function setAdvancedState(clip,values){
-  if(ADVANCED_GRADE_KEYS.some(key=>values[key]!==0))clip.advancedGrade=values;
+  if(ADVANCED_GRADE_KEYS.some(key=>values[key]!==0)){if(clip.effects42)throw new Error('Remove W42 effects before applying advanced grading.');clip.advancedGrade=values;}
   else delete clip.advancedGrade;
   return clip;
 }
@@ -566,7 +568,7 @@ function validateTimelineEditClip(c){
     if(!d?.enumerable||!Object.hasOwn(d,'value'))throw new Error('Invalid clip grade.');
     finite(d.value,-100,100,key);
   }
-  clipAudioState(c);validateTextCues(c);validateVisualLayers(c);clipVisualEffects(c);validateMotionKeys(c);validateReframeKeys(c);if(Object.hasOwn(c,'rampStep')&&c.rampStep!==true)throw new Error('Invalid speed ramp marker.');return clipAdvancedGrade(c);
+  clipAudioState(c);validateTextCues(c);validateVisualLayers(c);clipVisualEffects(c);validateMotionKeys(c);validateReframeKeys(c);validateClipTools(c);if(Object.hasOwn(c,'rampStep')&&c.rampStep!==true)throw new Error('Invalid speed ramp marker.');return clipAdvancedGrade(c);
 }
 // Copy the edit, not the media. The retained source ID is shared with the
 // original and every history state; the new clip ID is independently edited.
@@ -1003,7 +1005,7 @@ function validatedSequencePlan(p,allowSpeed) {
       clipAdvancedGrade(c);
       throw new Error('Advanced grade export is held until frame-rate and colour quality are verified.');
     }
-    if(!c||Reflect.ownKeys(c).length!==knownClipKeys.length+(hasSpeed?1:0)+['visualLayers','visualEffects','motionKeys','rampStep','textCues','reframeKeys'].filter(k=>Object.hasOwn(c,k)).length||!knownClipKeys.every(k=>Object.hasOwn(c,k)))
+    if(!c||Reflect.ownKeys(c).length!==knownClipKeys.length+(hasSpeed?1:0)+['visualLayers','visualEffects','motionKeys','rampStep','textCues','reframeKeys','effects42'].filter(k=>Object.hasOwn(c,k)).length||!knownClipKeys.every(k=>Object.hasOwn(c,k)))
       throw new Error('Unsupported clip edits.');
     identifier(c.id);const source=validateSource(c.source);
     const signature=JSON.stringify(source);
@@ -1017,7 +1019,7 @@ function validatedSequencePlan(p,allowSpeed) {
     const volume=finite(c.volume,0,1,'volume');
     if(typeof c.title!=='string'||c.title.length>120)throw new Error('Invalid title.');
     const speed=clipSpeed(c);if(Object.hasOwn(c,'rampStep')&&c.rampStep!==true)throw new Error('Invalid speed ramp marker.');
-    return {id:c.id,source,start:c.start,end:c.end,grade:adjustments,volume,title:c.title,...(speed===1?{}:{speed}),...(Object.hasOwn(c,'visualLayers')?{visualLayers:validateVisualLayers(c)}:{}),...(c.textCues?{textCues:validateTextCues(c)}:{}),...(Object.hasOwn(c,'visualEffects')?{visualEffects:clipVisualEffects(c)}:{}),...(Object.hasOwn(c,'motionKeys')?{motionKeys:validateMotionKeys(c)}:{}),...(Object.hasOwn(c,'reframeKeys')?{reframeKeys:validateReframeKeys(c)}:{}),...(c.rampStep?{rampStep:true}:{})};
+    return {id:c.id,source,start:c.start,end:c.end,grade:adjustments,volume,title:c.title,...(speed===1?{}:{speed}),...(Object.hasOwn(c,'visualLayers')?{visualLayers:validateVisualLayers(c)}:{}),...(c.textCues?{textCues:validateTextCues(c)}:{}),...(Object.hasOwn(c,'visualEffects')?{visualEffects:clipVisualEffects(c)}:{}),...(Object.hasOwn(c,'motionKeys')?{motionKeys:validateMotionKeys(c)}:{}),...(Object.hasOwn(c,'reframeKeys')?{reframeKeys:validateReframeKeys(c)}:{}),...(Object.hasOwn(c,'effects42')?{effects42:validateClipTools(c)}:{}),...(c.rampStep?{rampStep:true}:{})};
   });
   const snapshot={...p,clips},timeline=buildTimeline(snapshot);
   const duration=finite(timeline.duration,1,LIMITS.exportSeconds,'export duration (1–60s)');
@@ -1620,4 +1622,98 @@ export function optimizeExportPlan(p,plan,profile='standard'){
   if(profile==='standard')return plan;
   const {edge,bitrate}=EXPORT_PROFILES[profile],{width,height}=projectFrameSize(p,p.clips[0],edge);
   return {...plan,width,height,videoBitrate:bitrate,...(plan.segments?{segments:plan.segments.map(s=>({...s,fit:s.clip.reframeKeys?{width,height,left:0,top:0}:fitFrame(s.clip.source.width,s.clip.source.height,width,height)}))}:{})};
+}
+
+// W42: immutable per-clip compositing, sampled tracking and stabilization.
+export const EFFECTS42_DEFAULT_MASK=Object.freeze({mode:'none',x:.5,y:.5,width:.5,height:.7,color:'#00ff00',tolerance:.24,softness:.12});
+export const EFFECTS42_DEFAULT_BACKGROUND=Object.freeze({mode:'none',color:'#101820',blur:18,layerId:null});
+export const EFFECTS42_LIMIT=64;
+function checkedEffectPoints(c,points,kind){
+  let last=-1;return Object.freeze(textArray(points,EFFECTS42_LIMIT).map(q=>{
+    textRecord(q,kind==='track'?['time','x','y']:['time','dx','dy']);
+    const time=finite(q.time,0,c.source.duration,'effect time');if(time<=last)throw new Error('Effect times must increase.');last=time;
+    return Object.freeze(kind==='track'?{time,x:finite(q.x,0,1,'track X'),y:finite(q.y,0,1,'track Y')}:{time,dx:finite(q.dx,-.05,.05,'stabilization X'),dy:finite(q.dy,-.05,.05,'stabilization Y')});
+  }));
+}
+export function validateClipTools(c){
+  if(!Object.hasOwn(c,'effects42'))return null;
+  const d=Object.getOwnPropertyDescriptor(c,'effects42');if(!d?.enumerable||!Object.hasOwn(d,'value'))throw new Error('Invalid clip effects.');
+  const e=d.value;textRecord(e,[],['mask','background','track','stabilize']);const next={};
+  if(!Reflect.ownKeys(e).length)throw new Error('Empty clip effects.');
+  if(c.advancedGrade)throw new Error('Reset advanced grading before using W42 effects.');
+  if(Object.hasOwn(e,'mask')){
+    const m=e.mask;textRecord(m,Object.keys(EFFECTS42_DEFAULT_MASK));
+    if(!['rect','ellipse','chroma'].includes(m.mode)||typeof m.color!=='string'||!/^#[0-9a-f]{6}$/i.test(m.color))throw new Error('Invalid object mask.');
+    for(const key of ['x','y'])finite(m[key],0,1,'mask center');for(const key of ['width','height'])finite(m[key],.05,1,'mask size');
+    finite(m.tolerance,0,1,'chroma tolerance');finite(m.softness,0,.5,'chroma softness');next.mask=Object.freeze({...m});
+  }
+  if(Object.hasOwn(e,'background')){
+    const b=e.background;textRecord(b,Object.keys(EFFECTS42_DEFAULT_BACKGROUND));
+    if(!['color','blur','image'].includes(b.mode)||typeof b.color!=='string'||!/^#[0-9a-f]{6}$/i.test(b.color))throw new Error('Invalid background.');
+    finite(b.blur,2,40,'background blur');
+    if(b.mode==='image'){identifier(b.layerId);if(!c.visualLayers?.some(l=>l.id===b.layerId&&!isMovingVisualLayer(l)))throw new Error('Choose an imported still-image layer for background replacement.');}
+    else if(b.layerId!==null)throw new Error('Invalid background layer.');
+    next.background=Object.freeze({...b});
+  }
+  if(Object.hasOwn(e,'track')){
+    const t=e.track;textRecord(t,['points','textId','layerId','mask']);
+    for(const id of [t.textId,t.layerId])if(id!==null)identifier(id);
+    if(t.layerId!==null&&e.background?.layerId===t.layerId)throw new Error('Background image cannot also be a tracked overlay.');
+    if(typeof t.mask!=='boolean'||t.mask&&!['rect','ellipse'].includes(e.mask?.mode)||t.textId===null&&t.layerId===null&&!t.mask)throw new Error('Choose at least one tracking target.');
+    next.track=Object.freeze({...t,points:checkedEffectPoints(c,t.points,'track')});
+  }
+  if(Object.hasOwn(e,'stabilize'))next.stabilize=checkedEffectPoints(c,e.stabilize,'stabilize');
+  return Object.freeze(next);
+}
+export function setClipTools(p,id,patch){
+  const i=locate(p,id),c=p.clips[i];textRecord(patch,[],['mask','background','track','stabilize']);
+  const next={...c},e={...(c.effects42??{})};
+  for(const k of Object.keys(patch)){if(patch[k]===null)delete e[k];else e[k]=patch[k];}
+  if(Object.hasOwn(patch,'mask')&&e.track?.mask&&!['rect','ellipse'].includes(e.mask?.mode)){if(e.track.textId||e.track.layerId)e.track={...e.track,mask:false};else delete e.track;}
+  if(Object.hasOwn(patch,'background')&&e.track?.layerId&&e.background?.layerId===e.track.layerId){if(e.track.textId||e.track.mask)e.track={...e.track,layerId:null};else delete e.track;}
+  if(Object.keys(e).length){next.effects42=e;next.effects42=validateClipTools(next);}else delete next.effects42;
+  return {...p,clips:p.clips.map((q,j)=>j===i?next:q)};
+}
+function interpolateEffect(points,time,keys){
+  if(!points?.length)return null;if(time<=points[0].time)return points[0];
+  for(let i=1;i<points.length;i++)if(time<=points[i].time){const a=points[i-1],b=points[i],t=(time-a.time)/(b.time-a.time);return Object.fromEntries(keys.map(k=>[k,a[k]+(b[k]-a[k])*t]));}
+  return points.at(-1);
+}
+export function effectFrameGeometry(c,time,w,h,outW,outH){
+  const fit=c.reframeKeys?{left:0,top:0,width:outW,height:outH}:fitFrame(w,h,outW,outH);
+  let crop=c.reframeKeys?smartCropRect(c,time,w,h,outW,outH):c.motionKeys?motionCrop(c,time,w,h):{x:0,y:0,width:w,height:h};
+  const correction=interpolateEffect(c.effects42?.stabilize,time,['dx','dy']);
+  if(correction){
+    const width=crop.width/1.12,height=crop.height/1.12;
+    crop={x:Math.max(0,Math.min(w-width,crop.x+(crop.width-width)/2+correction.dx*w)),y:Math.max(0,Math.min(h-height,crop.y+(crop.height-height)/2+correction.dy*h)),width,height};
+  }
+  return {fit,crop};
+}
+export function effectTrackPoint(c,time,w,h,outW,outH){
+  const point=interpolateEffect(c.effects42?.track?.points,time,['x','y']);if(!point)return null;
+  const {crop,fit}=effectFrameGeometry(c,time,w,h,outW,outH);
+  return {x:Math.max(0,Math.min(1,(fit.left+(point.x*w-crop.x)/crop.width*fit.width)/outW)),y:Math.max(0,Math.min(1,(fit.top+(point.y*h-crop.y)/crop.height*fit.height)/outH))};
+}
+export function trackedEffectsClip(c,time,w,h,outW,outH){
+  const e=c.effects42,t=e?.track,point=effectTrackPoint(c,time,w,h,outW,outH);if(!e)return c;
+  const layers=c.visualLayers?.filter(l=>e.background?.mode!=='image'||l.id!==e.background.layerId);
+  const next={...c,...(layers?{visualLayers:layers}:{}),...(point&&t.textId&&c.textCues?{textCues:c.textCues.map(q=>q.id===t.textId?{...q,placement:point}:q)}:{})};
+  if(point&&t.layerId&&layers)next.visualLayers=layers.map(l=>l.id===t.layerId?{...l,...point}:l);
+  return next;
+}
+export function effectMaskRect(c,time,w,h,outW,outH){
+  const mask=c.effects42?.mask;if(!mask)return null;
+  const point=c.effects42?.track?.mask?effectTrackPoint(c,time,w,h,outW,outH):null;
+  return {...mask,x:point?.x??mask.x,y:point?.y??mask.y};
+}
+export function chromaKeyPixels(pixels,color,tolerance,softness){
+  if(!(pixels instanceof Uint8ClampedArray)||pixels.length%4||pixels.length>1280*1280*4||typeof color!=='string'||!/^#[0-9a-f]{6}$/i.test(color))throw new Error('Invalid chroma pixels.');
+  finite(tolerance,0,1,'chroma tolerance');finite(softness,0,.5,'chroma softness');
+  const r=parseInt(color.slice(1,3),16),g=parseInt(color.slice(3,5),16),b=parseInt(color.slice(5,7),16);
+  for(let i=0;i<pixels.length;i+=4){
+    if(!pixels[i+3])continue;
+    const distance=Math.hypot(pixels[i]-r,pixels[i+1]-g,pixels[i+2]-b)/(255*Math.sqrt(3));
+    const v=softness===0?(distance>=tolerance?1:0):Math.max(0,Math.min(1,(distance-tolerance)/softness));
+    pixels[i+3]=Math.round(pixels[i+3]*v*v*(3-2*v));
+  }return pixels;
 }

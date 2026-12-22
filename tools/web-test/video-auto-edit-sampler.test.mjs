@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {autoEditSamplePlan,sampleAutoEditProject,sampleSmartEditProject,AUTO_EDIT_SAMPLER_LIMITS} from '../../web/video-auto-edit-sampler.mjs';
+import {autoEditSamplePlan,sampleAutoEditProject,sampleSmartEditProject,sampleEffectsProject,AUTO_EDIT_SAMPLER_LIMITS} from '../../web/video-auto-edit-sampler.mjs';
 import {AUTO_EDIT_LIMITS,suggestAutoEdits} from '../../web/video-auto-edit.mjs';
 import {addClip,editClip,newProject} from '../../web/video-editor-core.mjs';
 
@@ -266,4 +266,13 @@ test('W41 smart sampling uses the same bounded decoder and releases all pixel re
  const state=fakeBrowser(t),result=await sampleSmartEditProject(mixed,files);
  assert.equal(state.maxLive,1);released(state);assert.ok(result.flatMap(a=>a.frames).every(f=>f.focus&&f.focus.x>=0&&f.focus.x<=1&&f.focus.confidence>=0&&f.focus.confidence<=1));
  assert.equal(JSON.stringify(result).includes('pixels'),false);
+});
+
+test('W42 optional native face detector samples local frames and releases resources',async t=>{
+  const state=fakeBrowser(t),original=globalThis.FaceDetector;
+  t.after(()=>{if(original===undefined)delete globalThis.FaceDetector;else globalThis.FaceDetector=original;});
+  globalThis.FaceDetector=class {async detect(canvas){return [{boundingBox:{x:canvas.width*.2,y:canvas.height*.3,width:canvas.width*.2,height:canvas.height*.2}}];}};
+  const [result]=await sampleEffectsProject(p1,files,{mode:'face',seed:{x:.3,y:.4,width:.25,height:.25}});
+  assert.ok(result.observed>0);assert.ok(result.points.every(p=>Math.abs(p.x-.3)<1e-6&&Math.abs(p.y-.4)<1e-6));
+  released(state);
 });
