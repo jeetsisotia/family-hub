@@ -1106,6 +1106,21 @@ export function audioExportPlan(p){
   if(unique.size>AUDIO_EXPORT_LIMITS.sources||audible.length>AUDIO_EXPORT_LIMITS.entries||audioMixHeadroom(audible,plan.duration,false)>AUDIO_EXPORT_LIMITS.voices||bytes>AUDIO_EXPORT_LIMITS.bytes||seconds>AUDIO_EXPORT_LIMITS.totalSeconds)throw new Error('Audio export exceeds the bounded mix budget.');
   return {...plan,segments,...(segments.length===1?{clip:segments[0].clip}:{}),audioMix:audible,headroom};
 }
+// W53: offline decoding includes native footage as well as detached tracks.
+// Keep the same mix and envelope rules, but count all decoded sources.
+export function offlineAudioPlan53(p){
+  const plan=audioExportPlan(hasAudioEdits(p)?p:{...p,audioTracks:[]});
+  const unique=new Map(plan.audioMix.map(t=>[t.source.id,t.source]));
+  let bytes=0,seconds=0;
+  for(const source of unique.values()){
+    bytes+=source.size;seconds+=source.duration;
+    if(source.size>AUDIO_EXPORT_LIMITS.sourceBytes||source.duration>AUDIO_EXPORT_LIMITS.sourceSeconds)
+      throw new Error('Offline audio source exceeds 12 MiB or 60 seconds.');
+  }
+  if(unique.size>AUDIO_EXPORT_LIMITS.sources||bytes>AUDIO_EXPORT_LIMITS.bytes||seconds>AUDIO_EXPORT_LIMITS.totalSeconds)
+    throw new Error('Offline audio exceeds the bounded decode budget.');
+  return plan;
+}
 // Piecewise-linear envelope, including the crossing when fades overlap.
 export function audioExportEnvelope(track,projectDuration){
   const duration=audioTrackDuration(track),length=Math.min(duration,projectDuration-track.offset);

@@ -1,6 +1,6 @@
-// W52 bounded video-only WebCodecs export. No dependencies or remote media.
+// W52/W53 bounded WebCodecs export. No dependencies or remote media.
 // MP4 uses AVC length-prefixed samples without reordered timestamps; WebM
-// uses VP8/VP9 blocks and keyframe cues. Audio muxing is deliberately absent.
+// uses VP8/VP9 blocks and keyframe cues. W53 adds AAC and Opus.
 const bytes=(...v)=>Uint8Array.from(v);
 const ascii=s=>Uint8Array.from(s,c=>c.charCodeAt(0));
 const concat=(...parts)=>{const a=new Uint8Array(parts.reduce((n,p)=>n+p.length,0));let pos=0;for(const p of parts){a.set(p,pos);pos+=p.length;}return a;};
@@ -23,12 +23,55 @@ function checkPackets(plan,packets,limit){
   const count=Math.round(plan.duration*plan.fps);if(!Number.isSafeInteger(limit)||limit<1||limit>MAX||packets.length!==count||!packets[0]?.key)throw new Error('Incomplete offline video.');
   let total=0;for(const [i,p] of packets.entries()){if(!(p.data instanceof Uint8Array)||!p.data.length||p.timestamp!==Math.round(i*1e6/plan.fps))throw new Error('Reordered or missing encoded frames.');total+=p.data.length;if(total>limit)throw new Error('Offline export exceeded its buffer.');}return total;
 }
-function mp4(plan,packets,description,total){
+// A fixed 48 kHz stereo mix has exact sample boundaries at 30/60 FPS.
+export function validateAudio53(plan,audio,format){
+  const samples=Math.round(plan.duration*plan.fps)*48000/plan.fps;
+  const step=format==='mp4'?1024:960,desc=audio.description,packets=audio.packets;
+  if(!['mp4','webm'].includes(format)||![30,60].includes(plan.fps)||!Number.isInteger(samples)||samples<48000||samples>2880000||!Array.isArray(packets)||!packets.length||packets.length>Math.ceil(samples/step)+8||
+     !(desc instanceof Uint8Array))throw new Error('Invalid offline audio configuration.');
+  let priming=0;
+  const first=packets[0].timestamp;
+  if(!Number.isFinite(first)||first>0||first< -120000)throw new Error('Invalid audio encoder start timestamp.');
+  if(format==='mp4'){
+    if(desc.length<2||desc.length>64||desc[0]!==0x11||(desc[1]&0xf8)!==0x90)throw new Error('Expected AAC-LC 48 kHz stereo decoder configuration.');
+    priming=Math.round(-first*48000/1e6);
+  }else{
+    if(desc.length!==19||String.fromCharCode(...desc.slice(0,8))!=='OpusHead'||desc[8]!==1||desc[9]!==2||desc[18]!==0)throw new Error('Expected stereo OpusHead decoder configuration.');
+    priming=desc[10]+desc[11]*256;
+    if(priming>5760||first<0&&Math.abs(priming+first*48000/1e6)>1)throw new Error('Inconsistent Opus encoder delay.');
+  }
+  let total=0;
+  packets.forEach((p,i)=>{
+    if(!(p.data instanceof Uint8Array)||!p.data.length||p.data.length>65536||
+       !Number.isSafeInteger(p.timestamp)||Math.abs(p.timestamp-first-i*step*1e6/48000)>2)throw new Error('Missing or reordered audio packets.');
+    total+=p.data.length;
+  });
+  const padding=packets.length*step-priming-samples;
+  if(padding<0||padding>=step)throw new Error('Encoded audio does not cover the video duration exactly.');
+  return {...audio,samples,step,priming,padding,total};
+}
+function descriptor(tag,...parts){
+  const data=concat(...parts);if(data.length>=128)throw new Error('Oversized AAC descriptor.');return concat(bytes(tag,data.length),data);
+}
+function audioMp4(plan,a,offset,duration){
+  const n=a.packets.length,desc=a.description;
+  const esds=full('esds',0,0,descriptor(3,u16(2),bytes(0),descriptor(4,bytes(0x40,0x15),zero(3),u32(plan.audioBitrate??128000),u32(plan.audioBitrate??128000),descriptor(5,desc)),descriptor(6,bytes(2))));
+  const mp4a=box('mp4a',zero(6),u16(1),zero(8),u16(2),u16(16),zero(4),u32(48000*65536),esds);
+  const tkhd=full('tkhd',0,7,zero(8),u32(2),zero(4),u32(duration),zero(8),zero(4),u16(256),zero(2),matrix9(),zero(8));
+  const edts=box('edts',full('elst',0,0,u32(1),u32(duration),u32(a.priming),u16(1),u16(0)));
+  const mdhd=full('mdhd',0,0,zero(8),u32(48000),u32(n*a.step),u16(0x55c4),zero(2));
+  const hdlr=full('hdlr',0,0,zero(4),ascii('soun'),zero(12),ascii('SoundHandler'),bytes(0));
+  const dinf=box('dinf',full('dref',0,0,u32(1),full('url ',0,1)));
+  const stbl=box('stbl',full('stsd',0,0,u32(1),mp4a),full('stts',0,0,u32(1),u32(n),u32(a.step)),
+    full('stsc',0,0,u32(1),u32(1),u32(n),u32(1)),full('stsz',0,0,u32(0),u32(n),...a.packets.map(p=>u32(p.data.length))),full('stco',0,0,u32(1),u32(offset)));
+  return box('trak',tkhd,edts,box('mdia',mdhd,hdlr,box('minf',full('smhd',0,0,zero(4)),dinf,stbl)));
+}
+function mp4(plan,packets,description,total,audio){
   if(!(description instanceof Uint8Array)||description.length<7||description[0]!==1||description.length>65536)throw new Error('Missing AVC decoder configuration.');
   const {width:w,height:h,fps}=plan,n=packets.length;
   const ftyp=box('ftyp',ascii('isom'),u32(512),ascii('isomiso2avc1mp41'));
-  const mdatHeader=concat(u32(8+total),ascii('mdat'));
-  const mvhd=full('mvhd',0,0,zero(8),u32(fps),u32(n),u32(65536),u16(256),zero(10),matrix9(),zero(24),u32(2));
+  const mdatHeader=concat(u32(8+total+(audio?.total??0)),ascii('mdat'));
+  const mvhd=full('mvhd',0,0,zero(8),u32(fps),u32(n),u32(65536),u16(256),zero(10),matrix9(),zero(24),u32(audio?3:2));
   const tkhd=full('tkhd',0,7,zero(8),u32(1),zero(4),u32(n),zero(8),zero(8),matrix9(),u32(w*65536),u32(h*65536));
   const mdhd=full('mdhd',0,0,zero(8),u32(fps),u32(n),u16(0x55c4),zero(2));
   const hdlr=full('hdlr',0,0,zero(4),ascii('vide'),zero(12),ascii('VideoHandler'),bytes(0));
@@ -38,8 +81,8 @@ function mp4(plan,packets,description,total){
   const stsd=full('stsd',0,0,u32(1),avc1),stts=full('stts',0,0,u32(1),u32(n),u32(1)),stsc=full('stsc',0,0,u32(1),u32(1),u32(n),u32(1));
   const stsz=full('stsz',0,0,u32(0),u32(n),...packets.map(p=>u32(p.data.length))),stco=full('stco',0,0,u32(1),u32(ftyp.length+8));
   const keys=packets.flatMap((p,i)=>p.key?[u32(i+1)]:[]),stss=full('stss',0,0,u32(keys.length),...keys);
-  const moov=box('moov',mvhd,box('trak',tkhd,box('mdia',mdhd,hdlr,box('minf',vmhd,dinf,box('stbl',stsd,stts,stsc,stsz,stco,stss)))));
-  return new Blob([ftyp,mdatHeader,...packets.map(p=>p.data),moov],{type:'video/mp4'});
+  const moov=box('moov',mvhd,box('trak',tkhd,box('mdia',mdhd,hdlr,box('minf',vmhd,dinf,box('stbl',stsd,stts,stsc,stsz,stco,stss)))),...(audio?[audioMp4(plan,audio,ftyp.length+8+total,n)]:[]));
+  return new Blob([ftyp,mdatHeader,...packets.map(p=>p.data),...(audio?.packets.map(p=>p.data)??[]),moov],{type:'video/mp4'});
 }
 const id=s=>Uint8Array.from(s.match(/../g),x=>parseInt(x,16));
 function vint(n){for(let len=1;len<=4;len++)if(n<2**(7*len)-1){const a=uint(n,len);a[0]|=1<<(8-len);return a;}throw new Error('EBML element too large.');}
@@ -48,23 +91,29 @@ const eb=(name,...p)=>concat(id(name),vint(p.reduce((n,a)=>n+a.length,0)),...p);
 const ei=(name,n)=>eb(name,integer(n)),es=(name,s)=>eb(name,ascii(s));
 const float=n=>{const b=new Uint8Array(8);new DataView(b.buffer).setFloat64(0,n);return b;};
 const ebHead=(name,size)=>concat(id(name),vint(size));
-function webm(plan,packets,codec){
+function webm(plan,packets,codec,audio){
   if(!['vp8','vp9'].includes(codec))throw new Error('Unsupported WebM codec.');
   const header=eb('1a45dfa3',ei('4286',1),ei('42f7',1),ei('42f2',4),ei('42f3',8),es('4282','webm'),ei('4287',4),ei('4285',2));
   const info=eb('1549a966',ei('2ad7b1',1000000),eb('4489',float(packets.length*1000/plan.fps)),es('4d80','SARAH'),es('5741','SARAH'));
-  const tracks=eb('1654ae6b',eb('ae',ei('d7',1),ei('73c5',1),ei('83',1),ei('9c',0),es('86',codec==='vp8'?'V_VP8':'V_VP9'),ei('23e383',Math.round(1e9/plan.fps)),eb('e0',ei('b0',plan.width),ei('ba',plan.height))));
+  const tracks=eb('1654ae6b',eb('ae',ei('d7',1),ei('73c5',1),ei('83',1),ei('9c',0),es('86',codec==='vp8'?'V_VP8':'V_VP9'),ei('23e383',Math.round(1e9/plan.fps)),eb('e0',ei('b0',plan.width),ei('ba',plan.height))),...(audio?[eb('ae',ei('d7',2),ei('73c5',2),ei('83',2),ei('9c',0),es('86','A_OPUS'),eb('63a2',audio.description),
+    ei('56aa',Math.round(audio.priming*1e9/48000)),ei('56bb',80000000),eb('e1',eb('b5',float(48000)),ei('9f',2)))]:[]));
   const clusters=[],cues=[];let pos=info.length+tracks.length,group=[];
   const flush=()=>{if(!group.length)return;const t=Math.round(group[0].timestamp/1000),parts=[ei('e7',t)];
-    for(const p of group){const delta=Math.round(p.timestamp/1000)-t;if(delta<0||delta>32767)throw new Error('Invalid cluster timestamp.');const block=concat(bytes(0x81),u16(delta),bytes(p.key?0x80:0));parts.push(ebHead('a3',block.length+p.data.length),block,p.data);}
+    for(const p of group){const delta=Math.round(p.timestamp/1000)-t;if(delta<0||delta>32767)throw new Error('Invalid cluster timestamp.');const block=concat(bytes(p.audio?0x82:0x81),u16(delta),bytes(p.audio||p.key?0x80:0));
+      if(p.padding){block[3]=0;parts.push(eb('a0',eb('a1',block,p.data),eb('75a2',u32(Math.round(p.padding*1e9/48000)))));}
+      else parts.push(ebHead('a3',block.length+p.data.length),block,p.data);}
     const head=ebHead('1f43b675',parts.reduce((n,p)=>n+p.length,0));if(group[0].key)cues.push(eb('bb',ei('b3',t),eb('b7',ei('f7',1),ei('f1',pos))));clusters.push(head,...parts);pos+=head.length+parts.reduce((n,p)=>n+p.length,0);group=[];
   };
-  for(const p of packets){if(group.length&&(p.key||p.timestamp-group[0].timestamp>30e6))flush();group.push(p);}flush();
+  const interleaved=audio?[...packets,...audio.packets.map((p,i)=>({...p,audio:true,timestamp:i*20000,padding:i===audio.packets.length-1?audio.padding:0}))].sort((a,b)=>a.timestamp-b.timestamp||Number(!!a.audio)-Number(!!b.audio)):packets;
+  for(const p of interleaved){if(group.length&&(!p.audio&&p.key||p.timestamp-group[0].timestamp>30e6))flush();group.push(p);}flush();
   const cue=eb('1c53bb6b',...cues),segment=ebHead('18538067',pos+cue.length);
   return new Blob([header,segment,info,tracks,...clusters,cue],{type:'video/webm'});
 }
-export function muxVideo52(plan,packets,{format,codec,description,limit=MAX}){
+export function muxVideo52(plan,packets,{format,codec,description,limit=MAX,audio=null}){
   if(![30,60].includes(plan.fps)||![plan.width,plan.height].every(x=>Number.isInteger(x)&&x>=2&&x<=3840&&x%2===0)||plan.duration<1||plan.duration>60)throw new Error('Invalid offline container plan.');
-  const total=checkPackets(plan,packets,limit),blob=format==='mp4'?mp4(plan,packets,description,total):format==='webm'?webm(plan,packets,codec):null;
+  const total=checkPackets(plan,packets,limit),a=audio?validateAudio53(plan,audio,format):null;
+  if(total+(a?.total??0)>limit)throw new Error('Combined audio/video exceeds export buffer.');
+  const blob=format==='mp4'?mp4(plan,packets,description,total,a):format==='webm'?webm(plan,packets,codec,a):null;
   if(!blob||blob.size>limit)throw new Error('Container exceeded the export buffer.');return blob;
 }
 export function encoderCandidates52(plan,format,hardware='no-preference'){
@@ -78,12 +127,12 @@ export async function supportedEncoder52(plan,format,hardware,Encoder=globalThis
 }
 function check(signal){if(signal?.aborted)throw new DOMException('Offline export cancelled.','AbortError');}
 function bounded(work,signal,ms=12000){return new Promise((resolve,reject)=>{let done=false,timer;const cancel=()=>finish(new DOMException('Offline export cancelled.','AbortError'));const finish=(err,v)=>{if(done)return;done=true;clearTimeout(timer);signal?.removeEventListener('abort',cancel);err?reject(err):resolve(v);};timer=setTimeout(()=>finish(new Error('Offline encoder timed out.')),ms);signal?.addEventListener('abort',cancel,{once:true});Promise.resolve(work).then(v=>finish(null,v),finish);if(signal?.aborted)cancel();});}
-export async function encodeOffline52(plan,{format,hardware,signal,draw,onProgress=()=>{},Encoder=globalThis.VideoEncoder,Frame=globalThis.VideoFrame}){
-  const frames=frameSchedule52(plan),limit=plan.recordingByteLimit??MAX;check(signal);
+export async function encodeOffline52(plan,{format,hardware,signal,draw,onProgress=()=>{},Encoder=globalThis.VideoEncoder,Frame=globalThis.VideoFrame,audio=null}){
+  const frames=frameSchedule52(plan),limit=plan.recordingByteLimit??MAX,audioBytes=audio?validateAudio53(plan,audio,format).total:0;check(signal);
   const config=await bounded(supportedEncoder52(plan,format,hardware,Encoder),signal);if(!config||typeof Frame!=='function')throw new Error('No compatible WebCodecs video encoder for these settings.');
   let failure=null,description=null,total=0;const packets=[];
   const encoder=new Encoder({error:e=>{failure=e;},output:(chunk,meta)=>{try{if(failure)return;const desc=meta?.decoderConfig?.description;if(desc&&format==='mp4'){const a=new Uint8Array(desc instanceof ArrayBuffer?desc:desc.buffer,desc.byteOffset??0,desc.byteLength);if(description&&(a.length!==description.length||a.some((v,i)=>v!==description[i])))throw new Error('Encoder changed AVC configuration.');description=a.slice();}
-    total+=chunk.byteLength;if(total>limit)throw new Error('Offline export exceeded its buffer.');const data=new Uint8Array(chunk.byteLength);chunk.copyTo(data);packets.push({timestamp:chunk.timestamp,key:chunk.type==='key',data});
+    total+=chunk.byteLength;if(total+audioBytes>limit)throw new Error('Offline export exceeded its buffer.');const data=new Uint8Array(chunk.byteLength);chunk.copyTo(data);packets.push({timestamp:chunk.timestamp,key:chunk.type==='key',data});
   }catch(e){failure=e;}}});
   try{
     encoder.configure(config);
@@ -94,7 +143,47 @@ export async function encodeOffline52(plan,{format,hardware,signal,draw,onProgre
       if(encoder.encodeQueueSize>=8)await bounded(encoder.flush(),signal);if(failure)throw failure;onProgress((i+1)/frames.length*.95);
     }
     await bounded(encoder.flush(),signal);check(signal);if(failure)throw failure;
-    const blob=muxVideo52(plan,packets,{format,codec:config.codec==='vp8'?'vp8':'vp9',description,limit});onProgress(1);
+    const blob=muxVideo52(plan,packets,{format,codec:config.codec==='vp8'?'vp8':'vp9',description,limit,audio});onProgress(1);
     return {blob,ext:format,duration:frames.length/plan.fps};
   }finally{try{encoder.close();}catch{}packets.length=0;}
+}
+
+// W53: PCM is already mixed by the editor. Encode bounded stereo chunks
+// without retaining AudioData or relying on wall-clock playback.
+export async function supportedAudioEncoder53(plan,format,Encoder=globalThis.AudioEncoder){
+  if(typeof Encoder?.isConfigSupported!=='function'||!['mp4','webm'].includes(format))return null;
+  const config={codec:format==='mp4'?'mp4a.40.2':'opus',sampleRate:48000,numberOfChannels:2,bitrate:plan.audioBitrate??128000};
+  try{return (await bounded(Encoder.isConfigSupported(config)))?.supported?config:null;}catch{return null;}
+}
+export async function encodeAudio53(plan,pcm,{format,signal,onProgress=()=>{},Encoder=globalThis.AudioEncoder,Data=globalThis.AudioData}={}){
+  const samples=Math.round(plan.duration*plan.fps)*48000/plan.fps,step=format==='mp4'?1024:960,limit=plan.recordingByteLimit??MAX;
+  if(!Number.isInteger(samples)||samples<48000||samples>2880000||pcm?.sampleRate!==48000||pcm.numberOfChannels!==2||
+     Math.abs(pcm.length-samples)>800||!Number.isSafeInteger(limit)||limit<1||limit>MAX)throw new Error('Invalid bounded offline PCM.');
+  check(signal);const config=await bounded(supportedAudioEncoder53(plan,format,Encoder),signal);
+  if(!config||typeof Data!=='function')throw new Error('No compatible WebCodecs audio encoder for these settings.');
+  const left=pcm.getChannelData(0),right=pcm.getChannelData(1),packets=[];let description=null,failure=null,total=0;
+  const encoder=new Encoder({error:e=>{failure=e;},output:(chunk,meta)=>{try{
+    if(failure)return;const desc=meta?.decoderConfig?.description;
+    if(desc){const a=new Uint8Array(desc instanceof ArrayBuffer?desc:desc.buffer,desc.byteOffset??0,desc.byteLength);
+      if(a.length>64||description&&(a.length!==description.length||a.some((v,i)=>v!==description[i])))throw new Error('Encoder changed audio configuration.');description=a.slice();}
+    total+=chunk.byteLength;if(total>limit||packets.length>=Math.ceil(samples/step)+8)throw new Error('Offline audio exceeded its buffer.');
+    const data=new Uint8Array(chunk.byteLength);chunk.copyTo(data);packets.push({timestamp:chunk.timestamp,data});
+  }catch(e){failure=e;}}});
+  try{
+    encoder.configure(config);
+    for(let i=0;i<samples;i+=step){
+      check(signal);if(failure)throw failure;
+      const n=Math.min(step,samples-i),data=new Float32Array(n*2);
+      data.set(left.subarray(i,i+n));data.set(right.subarray(i,i+n),n);
+      const frame=new Data({format:'f32-planar',sampleRate:48000,numberOfFrames:n,numberOfChannels:2,timestamp:Math.round(i*1e6/48000),data});
+      try{encoder.encode(frame);}finally{frame.close();}
+      // Never flush between PCM chunks: that can insert encoder padding
+      // or reset delay. Wait for backpressure to subside instead.
+      const deadline=Date.now()+12000;
+      while(encoder.encodeQueueSize>=8){check(signal);if(failure)throw failure;if(Date.now()>deadline)throw new Error('Offline audio encoder timed out.');await new Promise(resolve=>setTimeout(resolve,8));}
+      onProgress(Math.min(1,(i+n)/samples));
+    }
+    await bounded(encoder.flush(),signal);check(signal);if(failure)throw failure;
+    return validateAudio53(plan,{description,packets},format);
+  }finally{try{encoder.close();}catch{}}
 }
