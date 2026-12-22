@@ -331,6 +331,23 @@
       <div class="pair"><button id="fxRestoreApply" type="button">Apply restoration</button><button id="fxRestoreClear" type="button">Clear restoration</button></div>
       <p id="fxRestoreInfo" class="notice"></p>
       <p class="notice">For generated intermediate frames and smooth slow motion, use the local frame-interpolation tool with a compatible ONNX model or FFmpeg motion compensation, then import the resulting video. The browser's ordinary speed controls do not generate new frames.</p>
+      <h3>Color grading &amp; scopes</h3>
+      <div class="pair"><label>Cinematic look<select id="fxColorLook"><option value="none">None</option><option value="warm-film">Warm film</option><option value="cool-teal">Cool teal</option><option value="soft-film">Soft film</option><option value="monochrome">Monochrome</option></select></label><label>Look / LUT mix (%)<input id="fxColorMix" type="range" min="0" max="100" value="100"></label></div>
+      <div class="pair"><label>Import 3D .cube LUT<input id="fxLutFile" type="file" accept=".cube,text/plain"></label><button id="fxLutClear" type="button">Remove LUT</button></div>
+      <p id="fxLutInfo" class="notice"></p>
+      <div class="pair"><button id="fxAutoColor" type="button">Auto color correction</button><button id="fxReferenceColor" type="button">Capture shot reference</button></div>
+      <div class="pair"><button id="fxMatchColor" type="button">Match reference shot</button><button id="fxLutExport" type="button">Export color look LUT</button></div>
+      <p id="fxReferenceInfo" class="notice"></p>
+      <details><summary>Manual RGB balance</summary>
+        <div class="pair"><label>Red gain<input id="fxColorGain0" type="number" min=".5" max="2" step=".01" value="1"></label><label>Red offset<input id="fxColorOffset0" type="number" min="-.25" max=".25" step=".01" value="0"></label></div>
+        <div class="pair"><label>Green gain<input id="fxColorGain1" type="number" min=".5" max="2" step=".01" value="1"></label><label>Green offset<input id="fxColorOffset1" type="number" min="-.25" max=".25" step=".01" value="0"></label></div>
+        <div class="pair"><label>Blue gain<input id="fxColorGain2" type="number" min=".5" max="2" step=".01" value="1"></label><label>Blue offset<input id="fxColorOffset2" type="number" min="-.25" max=".25" step=".01" value="0"></label></div>
+      </details>
+      <div class="pair"><button id="fxColorApply" type="button">Apply color</button><button id="fxColorClear" type="button">Clear color</button></div>
+      <div class="pair"><label><input id="fxScopeEnabled" type="checkbox"> Monitor final preview</label><label>Scope<select id="fxScopeMode"><option value="wave">Luma waveform</option><option value="parade">RGB parade</option><option value="vector">Vectorscope</option><option value="hist">RGB histogram</option></select></label></div>
+      <canvas id="fxScopeCanvas" width="320" height="160" hidden aria-label="Sampled SDR color scope"></canvas>
+      <p class="notice">SDR monitoring from the composed preview; not a calibrated HDR monitor. Auto and match use source-frame statistics. Exported LUT represents W47 color controls only, not other edits. Chroma key sees the graded foreground.</p>
+      <p class="notice">For PQ/HLG sources, use the local HDR-to-SDR tool before editing. Browser canvas export is SDR, not native HDR.</p>
       <h3>Tracking &amp; stabilization</h3>
       <label>Track mode<select id="fxMode"><option value="saliency">Salient region</option><option value="object">Selected texture region</option><option value="flow">Optical block flow (sampled)</option><option value="face">Face region (experimental)</option></select></label>
       <div class="pair"><label>Source seed X (%)<input id="fxSeedX" type="number" min="0" max="100" value="50"></label><label>Source seed Y (%)<input id="fxSeedY" type="number" min="0" max="100" value="50"></label></div>

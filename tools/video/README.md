@@ -60,3 +60,17 @@ python tools/video/frame-interpolation.py input.mp4 smooth.mp4 --motion-compensa
 ```
 
 `--denoise` optionally applies FFmpeg's spatial/temporal HQDN3D filter before interpolation. Input is sampled at 8–30 fps, input duration is at most 30 seconds, output duration at most 60 seconds, processing edge ≤960 px. Pitch-preserving audio stretching uses FFmpeg atempo, and output is CFR H.264/AAC MP4. Import the processed result at **normal speed** to avoid slowing it twice. Edited browser recording is still capped at 30 fps, so export the processed source directly if a higher cadence is essential. The model workflow has mock-model tests and synthetic FFmpeg pipeline tests; actual model quality depends on the supplied compatible weights. No remote model downloads or uploads occur.
+
+## W47 cinematic color and HDR input conversion
+
+The editor supports four SDR cinematic looks, manual RGB gain/offset, local statistical auto correction, and matching a sampled source frame to a reference shot. Reference statistics exist only in the current session; the computed correction is saved in the draft. Color monitoring samples the final composed SDR preview with luma waveform, RGB parade, vectorscope and histogram. Scopes are not calibrated instruments and are unavailable for the older advanced-grade worker preview.
+
+Import a standard red-fastest 3D `.cube` file (2–33 cells per edge, optional TITLE/DOMAIN_MIN/DOMAIN_MAX, SDR output values 0–1); 1D and combined cubes are rejected. LUTs are stored as bounded 16-bit quantized data in draft JSON, not executable files or remote resources. Export Color Look LUT bakes W47 RGB correction, look, LUT and mix into a 17³ cube; it does not encode W46 restoration, older grading controls, masks, or other edits. Multiple large LUTs may exceed the existing 1 MiB draft budget. The preview resolution is reduced while W47 grading is active; edited export retains its chosen resolution.
+
+The browser Canvas/MediaRecorder pipeline remains SDR, so do not assume it preserves native HDR. For explicitly tagged Rec.2020 PQ (SMPTE ST 2084) or HLG (ARIB STD-B67) sources, use local FFmpeg HDR-to-SDR conversion and import the resulting file:
+
+```sh
+python tools/video/hdr-to-sdr.py hdr.mp4 sdr.mp4 --peak-nits 1000 --operator hable --edge 1280
+```
+
+Use mastering information for the estimated peak where available. Tone mapping supports hable, mobius, and reinhard, requires FFmpeg with zscale and tonemap, rejects missing or unsupported color metadata, and outputs limited-range Rec.709 H.264/AAC video. The HLG conversion is an approximate SDR rendering, not a mastering-grade calibrated HDR transform. No upload, model or remote service is needed. Synthetic tagged PQ/HLG tests verify FFmpeg conversion and output tags/audio; real HDR footage and displays require further quality testing.

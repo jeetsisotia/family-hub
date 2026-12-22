@@ -1641,7 +1641,7 @@ function checkedEffectPoints(c,points,kind){
 export function validateClipTools(c){
   if(!Object.hasOwn(c,'effects42'))return null;
   const d=Object.getOwnPropertyDescriptor(c,'effects42');if(!d?.enumerable||!Object.hasOwn(d,'value'))throw new Error('Invalid clip effects.');
-  const e=d.value;textRecord(e,[],['mask','background','track','stabilize','refine','cutout','temporal','repair','enhance','motionRestore']);const next={};
+  const e=d.value;textRecord(e,[],['mask','background','track','stabilize','refine','cutout','temporal','repair','enhance','motionRestore','color47']);const next={};
   if(!Reflect.ownKeys(e).length)throw new Error('Empty clip effects.');
   if(c.advancedGrade)throw new Error('Reset advanced grading before using W42 effects.');
   if(Object.hasOwn(e,'mask')){
@@ -1679,6 +1679,7 @@ export function validateClipTools(c){
     if(typeof v.followTrack!=='boolean')throw new Error('Invalid motion blur mode.');
     next.motionRestore=Object.freeze({blur:finite(v.blur,0,1,'motion blur'),angle:finite(v.angle,-180,180,'blur angle'),followTrack:v.followTrack,rolling:finite(v.rolling,-.12,.12,'rolling correction'),denoise:finite(v.denoise,0,1,'luma denoise'),chroma:finite(v.chroma,0,1,'chroma denoise')});
   }
+  if(Object.hasOwn(e,'color47'))next.color47=validateColor47(e.color47);
   if(Object.hasOwn(e,'background')){
     const b=e.background;textRecord(b,Object.keys(EFFECTS42_DEFAULT_BACKGROUND));
     if(!['color','blur','image'].includes(b.mode)||typeof b.color!=='string'||!/^#[0-9a-f]{6}$/i.test(b.color))throw new Error('Invalid background.');
@@ -1698,7 +1699,7 @@ export function validateClipTools(c){
   return Object.freeze(next);
 }
 export function setClipTools(p,id,patch){
-  const i=locate(p,id),c=p.clips[i];textRecord(patch,[],['mask','background','track','stabilize','refine','cutout','temporal','repair','enhance','motionRestore']);
+  const i=locate(p,id),c=p.clips[i];textRecord(patch,[],['mask','background','track','stabilize','refine','cutout','temporal','repair','enhance','motionRestore','color47']);
   const next={...c},e={...(c.effects42??{})};
   for(const k of Object.keys(patch)){if(patch[k]===null)delete e[k];else e[k]=patch[k];}
   if(Object.hasOwn(patch,'mask')){if(e.mask?.mode!=='cutout'){delete e.cutout;delete e.temporal;delete e.repair;}if(!['rect','ellipse','cutout'].includes(e.mask?.mode))delete e.refine;}
@@ -1759,6 +1760,7 @@ export const MASK_REFINE_DEFAULT=Object.freeze({feather:0,expand:0,invert:false}
 export function hasW43Effects(c){return !!(c.effects42?.cutout||c.effects42?.refine);}
 export function hasW45Effects(c){return !!(c.effects42?.enhance||c.effects42?.repair?.plateId);}
 export function hasW46Effects(c){return !!c.effects42?.motionRestore;}
+export function hasW47Effects(c){return !!c.effects42?.color47;}
 export function hasW44Effects(c){const e=c.effects42,m=e?.cutout;return !!(e?.temporal||e?.repair||m&&(m.width>64||m.height>64||m.method==='neural'));}
 export function validateCutout(c,m){
   textRecord(m,['width','height','method','frames']);
@@ -2016,7 +2018,112 @@ export function restoreMotionPixels(pixels,w,h,v,vector={x:0,y:0}){
 }
 export function restorationPreviewEdge(p){
   // Pixel-heavy preview uses a smaller canvas; export retains its chosen cap.
+  if(p.clips.some(c=>c.effects42?.color47))return 480;
   if(p.clips.some(c=>{const v=c.effects42?.motionRestore;return v&&(v.blur||v.denoise||v.chroma);}))return 480;
   if(p.clips.some(c=>c.effects42?.enhance?.denoise||c.effects42?.enhance?.sharpen))return 720;
   return 960;
+}
+
+// W47 SDR color pipeline. LUTs store a bounded 16-bit quantized cube, red
+// fastest, in draft-safe hex. No code, source pixels, or remote URLs.
+export const COLOR47_LOOKS=Object.freeze(['none','warm-film','cool-teal','soft-film','monochrome']);
+export const COLOR47_DEFAULT=Object.freeze({look:'none',mix:1,gain:Object.freeze([1,1,1]),offset:Object.freeze([0,0,0])});
+export const LUT47_LIMITS=Object.freeze({size:33,textBytes:4*1024*1024});
+const clampColor47=v=>Math.max(0,Math.min(1,v));
+function colorTriple(v,lo,hi,label){const a=textArray(v,3);if(a.length!==3)throw new Error('Invalid '+label);return Object.freeze(a.map(n=>finite(n,lo,hi,label)));}
+export function validateLut47(lut){
+  textRecord(lut,['title','size','min','max','data']);
+  if(typeof lut.title!=='string'||lut.title.length>100||/[\x00-\x1f\x7f"]/u.test(lut.title)||!Number.isInteger(lut.size)||lut.size<2||lut.size>LUT47_LIMITS.size)throw new Error('Invalid 3D LUT.');
+  const min=colorTriple(lut.min,-16,16,'LUT domain'),max=colorTriple(lut.max,-16,16,'LUT domain');
+  if(min.some((v,i)=>max[i]-v<.000001)||typeof lut.data!=='string'||lut.data.length!==lut.size**3*12||!/^[0-9a-f]+$/.test(lut.data))throw new Error('Invalid LUT data or domain.');
+  return Object.freeze({title:lut.title,size:lut.size,min,max,data:lut.data});
+}
+export function parseCube47(text){
+  if(typeof text!=='string'||text.length>LUT47_LIMITS.textBytes)throw new Error('LUT file is too large.');
+  let title='Imported LUT',size=0,min=[0,0,0],max=[1,1,1],titleSeen=false,minSeen=false,maxSeen=false,rows=[];
+  for(const raw of text.replace(/^\uFEFF/,'').split(/\r?\n/)){
+    const line=raw.trim();if(!line||line.startsWith('#'))continue;
+    if(/^TITLE\s/.test(line)){if(titleSeen||rows.length)throw new Error('Unexpected LUT title.');const m=line.match(/^TITLE\s+"([^"]{0,100})"\s*(?:#.*)?$/);if(!m)throw new Error('Invalid LUT title.');title=m[1];titleSeen=true;continue;}
+    const parts=line.split('#')[0].trim().split(/\s+/),key=parts[0];
+    if(key==='LUT_3D_SIZE'){if(size||rows.length||parts.length!==2||!/^\d+$/.test(parts[1]))throw new Error('Invalid 3D LUT size.');size=Number(parts[1]);if(size<2||size>LUT47_LIMITS.size)throw new Error('Choose a 2–33 edge 3D LUT.');continue;}
+    if(key==='DOMAIN_MIN'||key==='DOMAIN_MAX'){if(rows.length||parts.length!==4||(key==='DOMAIN_MIN'?minSeen:maxSeen))throw new Error('Invalid LUT domain.');const q=parts.slice(1).map(Number);if(key==='DOMAIN_MIN'){min=q;minSeen=true;}else{max=q;maxSeen=true;}continue;}
+    if(!size||parts.length!==3||parts.some(s=>!/^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?$/i.test(s))||rows.length>=size**3)throw new Error('Unsupported or malformed 3D LUT.');
+    const rgb=parts.map(Number);if(rgb.some(v=>!Number.isFinite(v)||v<0||v>1))throw new Error('SDR LUT values must be in [0,1].');
+    rows.push(rgb.map(v=>Math.round(v*65535).toString(16).padStart(4,'0')).join(''));
+  }
+  if(!size||rows.length!==size**3)throw new Error('Incomplete 3D LUT.');
+  return validateLut47({title,size,min,max,data:rows.join('')});
+}
+export function exportCube47(lut){
+  const v=validateLut47(lut),lines=['TITLE "'+v.title+'"','LUT_3D_SIZE '+v.size,'DOMAIN_MIN '+v.min.join(' '),'DOMAIN_MAX '+v.max.join(' ')];
+  for(let i=0;i<v.data.length;i+=12)lines.push([0,4,8].map(k=>(parseInt(v.data.slice(i+k,i+k+4),16)/65535).toFixed(8)).join(' '));return lines.join('\n')+'\n';
+}
+export function validateColor47(v){
+  textRecord(v,['look','mix','gain','offset'],['lut']);if(!COLOR47_LOOKS.includes(v.look))throw new Error('Unknown cinematic look.');
+  return Object.freeze({look:v.look,mix:finite(v.mix,0,1,'color mix'),gain:colorTriple(v.gain,.5,2,'color gain'),offset:colorTriple(v.offset,-.25,.25,'color offset'),...(Object.hasOwn(v,'lut')?{lut:validateLut47(v.lut)}:{})});
+}
+const cubeCache47=new WeakMap();
+function decodedCube47(lut){let a=cubeCache47.get(lut);if(!a){a=new Uint16Array(lut.data.length/4);for(let i=0;i<a.length;i++)a[i]=parseInt(lut.data.slice(i*4,i*4+4),16);if(Object.isFrozen(lut))cubeCache47.set(lut,a);}return a;}
+export function sampleCube47(lut,r,g,b,decoded=decodedCube47(lut),out=[0,0,0]){
+  const n=lut.size,m=n-1,x=clampColor47((r-lut.min[0])/(lut.max[0]-lut.min[0]))*m,y=clampColor47((g-lut.min[1])/(lut.max[1]-lut.min[1]))*m,z=clampColor47((b-lut.min[2])/(lut.max[2]-lut.min[2]))*m;
+  const x0=Math.floor(x),y0=Math.floor(y),z0=Math.floor(z),x1=Math.min(m,x0+1),y1=Math.min(m,y0+1),z1=Math.min(m,z0+1),u=x-x0,v=y-y0,w=z-z0;
+  const a=3*(x0+n*(y0+n*z0)),c=3*(x1+n*(y0+n*z0)),d=3*(x0+n*(y1+n*z0)),e=3*(x1+n*(y1+n*z0)),f=3*(x0+n*(y0+n*z1)),h=3*(x1+n*(y0+n*z1)),i=3*(x0+n*(y1+n*z1)),j=3*(x1+n*(y1+n*z1));
+  for(let k=0;k<3;k++)out[k]=((1-w)*((1-v)*(decoded[a+k]*(1-u)+decoded[c+k]*u)+v*(decoded[d+k]*(1-u)+decoded[e+k]*u))+w*((1-v)*(decoded[f+k]*(1-u)+decoded[h+k]*u)+v*(decoded[i+k]*(1-u)+decoded[j+k]*u)))/65535;
+  return out;
+}
+function transformColor47(r0,g0,b0,v,table,out){
+  const {gain,offset,mix,look}=v;
+  const r=clampColor47(r0*gain[0]+offset[0]),g=clampColor47(g0*gain[1]+offset[1]),b=clampColor47(b0*gain[2]+offset[2]),l=.2126*r+.7152*g+.0722*b;
+  let x=r,y=g,z=b;
+  if(look==='warm-film'){x=clampColor47((r-.5)*1.08+.53+.045*l);y=clampColor47((g-.5)*1.04+.5);z=clampColor47((b-.5)*.94+.48-.025*l);}
+  else if(look==='cool-teal'){x=clampColor47(r-.055*(1-l)+.035*l);y=clampColor47(g+.025*(1-l));z=clampColor47(b+.055*(1-l)-.025*l);}
+  else if(look==='soft-film'){x=.06+.87*(l+.8*(r-l));y=.06+.87*(l+.8*(g-l));z=.06+.87*(l+.8*(b-l));}
+  else if(look==='monochrome')x=y=z=l;
+  if(table){sampleCube47(v.lut,x,y,z,table,out);x=out[0];y=out[1];z=out[2];}
+  out[0]=r+(x-r)*mix;out[1]=g+(y-g)*mix;out[2]=b+(z-b)*mix;return out;
+}
+export function applyColor47Pixels(data,v){
+  if(!(data instanceof Uint8ClampedArray)||data.length%4||data.length>1280*1280*4)throw new Error('Invalid color frame.');
+  const table=v.lut?decodedCube47(v.lut):null,out=[0,0,0];
+  for(let i=0;i<data.length;i+=4){transformColor47(data[i]/255,data[i+1]/255,data[i+2]/255,v,table,out);data[i]=out[0]*255;data[i+1]=out[1]*255;data[i+2]=out[2]*255;}
+  return data;
+}
+export function bakeColor47(settings,size=17){
+  const v=validateColor47(settings);if(!Number.isInteger(size)||size<2||size>33)throw new Error('Invalid LUT size.');
+  const table=v.lut?decodedCube47(v.lut):null,out=[0,0,0],rows=[];
+  for(let b=0;b<size;b++)for(let g=0;g<size;g++)for(let r=0;r<size;r++){transformColor47(r/(size-1),g/(size-1),b/(size-1),v,table,out);rows.push(out.map(q=>Math.round(clampColor47(q)*65535).toString(16).padStart(4,'0')).join(''));}
+  return validateLut47({title:'SARAH W47 color look',size,min:[0,0,0],max:[1,1,1],data:rows.join('')});
+}
+// Local source-frame statistics, no media is retained or transmitted.
+export function colorStats47(data){
+  if(!(data instanceof Uint8ClampedArray)||data.length%4||data.length>256*256*4)throw new Error('Invalid color sample.');
+  const sums=[0,0,0],sq=[0,0,0],hist=new Uint32Array(256);let n=0;
+  for(let i=0;i<data.length;i+=4){if(data[i+3]<128)continue;n++;for(let k=0;k<3;k++){const v=data[i+k]/255;sums[k]+=v;sq[k]+=v*v;}hist[Math.round(.2126*data[i]+.7152*data[i+1]+.0722*data[i+2])]++;}
+  if(!n)throw new Error('No visible pixels for color analysis.');
+  const mean=sums.map(v=>v/n),sd=sq.map((v,k)=>Math.sqrt(Math.max(0,v/n-mean[k]**2)));
+  const q=p=>{let count=0;for(let i=0;i<256;i++){count+=hist[i];if(count>=n*p)return i/255;}return 1;};
+  return {mean,sd,low:q(.05),high:q(.95)};
+}
+function correction47(gain,offset){return {gain:gain.map(v=>Math.max(.5,Math.min(2,v))),offset:offset.map(v=>Math.max(-.25,Math.min(.25,v)))};}
+export function autoColor47(stats){
+  const mean=(stats.mean[0]+stats.mean[1]+stats.mean[2])/3,span=stats.high-stats.low;
+  const contrast=span>.08?Math.max(.75,Math.min(1.45,.82/span)):1;
+  const gain=stats.mean.map(v=>Math.max(.85,Math.min(1.18,mean/Math.max(.04,v)))*contrast);
+  const off=Math.max(-.15,Math.min(.15,.09-stats.low*contrast));
+  return correction47(gain,[off,off,off]);
+}
+export function matchColor47(stats,reference){
+  const gain=stats.sd.map((s,i)=>s>.015?Math.max(.7,Math.min(1.5,reference.sd[i]/s)):1);
+  return correction47(gain,stats.mean.map((v,i)=>reference.mean[i]-v*gain[i]));
+}
+// Final composed preview scopes, sampled to a bounded grid.
+export function videoScopes47(data,w,h,bins=64){
+  if(!(data instanceof Uint8ClampedArray)||!Number.isInteger(w)||!Number.isInteger(h)||w<1||h<1||w*h>256*256||data.length!==w*h*4||bins!==64)throw new Error('Invalid scope sample.');
+  const hist=[new Uint32Array(bins),new Uint32Array(bins),new Uint32Array(bins)],wave=new Uint32Array(bins*bins),parade=hist.map(()=>new Uint32Array(bins*bins)),vector=new Uint32Array(bins*bins);
+  const bucket=v=>Math.max(0,Math.min(bins-1,Math.floor(v*bins)));
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=(y*w+x)*4;if(data[i+3]<128)continue;const r=data[i]/255,g=data[i+1]/255,b=data[i+2]/255,l=.2126*r+.7152*g+.0722*b,col=bucket(x/w);
+    wave[(bins-1-bucket(l))*bins+col]++;
+    for(const [k,v] of [r,g,b].entries()){hist[k][bucket(v)]++;parade[k][(bins-1-bucket(v))*bins+col]++;}
+    vector[(bins-1-bucket(.5+(r-l)/1.5748))*bins+bucket(.5+(b-l)/1.8556)]++;
+  }return {bins,hist,wave,parade,vector};
 }
