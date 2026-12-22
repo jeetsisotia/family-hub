@@ -1,0 +1,42 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {verifyContainer55,compatibilityPreset55,verificationLabel55} from '../../web/video-export-verify.mjs';
+const available=spawnSync('ffmpeg',['-version']).status===0;
+function ff(args){const r=spawnSync('ffmpeg',['-v','error',...args],{timeout:30000,maxBuffer:2*1024*1024});assert.equal(r.status,0,r.stderr?.toString());return r.stdout;}
+for(const [format,audio,fragmented] of [['mp4',true,false],['mp4',true,true],['mp4',false,false],['webm',true,false],['webm',true,true],['webm',false,false]])
+test('W55 actual '+format+' '+(audio?'audio':'silent')+(fragmented?' streaming':' file')+' metadata verification',{skip:!available},async()=>{
+  const dir=await mkdtemp(join(tmpdir(),'sarah-verify-'));
+  try{
+    const path=join(dir,'clip.'+format),args=['-f','lavfi','-i','testsrc2=s=64x48:r=30:d=1',...(audio?['-f','lavfi','-i','sine=frequency=440:sample_rate=48000:duration=1','-c:a',format==='mp4'?'aac':'libopus']:['-an']),'-c:v',format==='mp4'?'libx264':'libvpx','-pix_fmt','yuv420p'];
+    let source;
+    if(fragmented)source=ff([...args,...(format==='mp4'?['-movflags','frag_keyframe+empty_moov']:[]),'-f',format,'pipe:1']);
+    else{ff([...args,'-y',path]);source=await readFile(path);}
+    const blob=new Blob([source]),report=await verifyContainer55(blob,{format,audio});
+    assert.equal(report.videoCodec,format==='mp4'?'avc1':'V_VP8');assert.equal(report.audioCodec,audio?(format==='mp4'?'mp4a':'A_OPUS'):null);
+    assert.ok(report.readBytes<blob.size);assert.match(verificationLabel55(report),/Verified container/);
+    await assert.rejects(verifyContainer55(blob,{format,audio:!audio}),/stream count/);
+    await assert.rejects(verifyContainer55(blob,{format:format==='mp4'?'webm':'mp4',audio}),/verification/);
+    await assert.rejects(verifyContainer55(blob.slice(0,8),{format,audio}),/verification/);
+    if(format==='mp4'){
+      const large=new Uint8Array(5*1024*1024);new DataView(large.buffer).setUint32(0,large.length);large.set([102,114,101,101],4);
+      const padded=new Blob([large,blob]);const checked=await verifyContainer55(padded,{format,audio});assert.ok(checked.readBytes<1024*1024);
+    }
+  }finally{await rm(dir,{recursive:true,force:true});}
+});
+test('malformed boxes, missing media, oversized headers and cancellation fail closed',async()=>{
+  const bad=new Blob([Uint8Array.of(0,0,0,64,102,116,121,112,0,0,0,0)]);
+  await assert.rejects(verifyContainer55(bad,{format:'mp4',audio:true}),/box length/);
+  const big=new Uint8Array(5*1024*1024);new DataView(big.buffer).setUint32(0,big.length);big.set([109,111,111,118],4);
+  await assert.rejects(verifyContainer55(new Blob([big]),{format:'mp4',audio:true}),/budget/);
+  const ac=new AbortController(),pending={size:100,slice(){return {arrayBuffer:()=>new Promise(()=>{})}}};
+  const work=verifyContainer55(pending,{format:'mp4',audio:true,signal:ac.signal});ac.abort();await assert.rejects(work,{name:'AbortError'});
+});
+test('explicit compatibility preset keeps audio, caps FPS and respects long storage support',()=>{
+  assert.deepEqual(compatibilityPreset55({duration:45,recording:true,disk:false}),{engine:'realtime',profile:'compact',format:'auto',fps:30,bitrate:0,audioBitrate:128000,encoder:'auto',mode:'encode'});
+  assert.equal(compatibilityPreset55({duration:75,recording:true,disk:true}).engine,'disk');
+  for(const opts of [{duration:75,recording:true,disk:false},{duration:181,recording:true,disk:true},{duration:45,recording:false,disk:true},{duration:NaN,recording:true,disk:true}])assert.equal(compatibilityPreset55(opts),null);
+});

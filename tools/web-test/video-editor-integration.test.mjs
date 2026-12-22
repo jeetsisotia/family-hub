@@ -333,11 +333,12 @@ test('recorder accepts verified advancing frames and rejects incomplete or inter
      window:{AudioContext:class extends Audio{constructor(){super();audio=this;}}},
      MediaRecorder:Recorder,sources:new Map([['src',{url:'input'}],...(mode==='sequence missing second'?[]:[['src2',{url:'second'}]])]),Blob,
      LIMITS:m.LIMITS,advanceRecordingBytes:m.advanceRecordingBytes,clipSpeed:m.clipSpeed,editorCore:m,
+     verifyContainer55:async()=>{if(mode==='invalid container')throw Error('Export verification: invalid container.');return {format:'webm',videoCodec:'V_VP8',audioCodec:'A_OPUS'};},
      URL:{createObjectURL(){urls.push('blob:probe');return 'blob:probe';},revokeObjectURL(url){events.push('revoked:'+url);}},
      async loadVideo(v){
        if(v===input){if(mode==='short metadata')v.duration=2.8;if(mode==='dimensions')v.videoWidth=180;}
        else if(v===second){events.push('load second');assert.equal(recorder.state,'paused');assert.ok(events.includes('unload input'));v.videoWidth=180;v.videoHeight=320;if(mode==='sequence short second')v.duration=2.8;if(mode==='sequence cancel load')controller.abort();}
-       else{v.duration=mode==='bad output duration'?1:mode==='speed output wrong duration'?2:renderDuration;}
+       else{v.duration=mode==='nonfinite output duration'?NaN:mode==='bad output duration'?1:mode==='speed output wrong duration'?2:renderDuration;}
      },
      async seekVideo(v,time){
        v.currentTime=mode==='wrong seek'&&v===input?time+.04:time;
@@ -420,7 +421,7 @@ test('recorder accepts verified advancing frames and rejects incomplete or inter
    ['backwards',/time jumped/],['waiting',/interrupted/],['not decoded',/interrupted/],
    ['seek during playback',/time jumped/],['audio suspended',/recording was interrupted/],
    ['track ended',/recording was interrupted/],['early recorder stop',/interrupted|stopped before/],['cancel',/cancelled/],
-   ['format mismatch',/Unexpected recording format/],['60 target too slow',/could not sustain/],['60 track capped',/does not support the 60 FPS/],['queue byte cap',/available queue recording buffer/],['oversize',/temporary recording buffer/],['bad output duration',/duration or dimensions/],['undecoded output',/could not be decoded/],['undecoded ending',/ending could not be decoded/],['missing output audio',/audio stream could not be verified/]
+   ['format mismatch',/Unexpected recording format/],['invalid container',/Export verification/],['60 target too slow',/could not sustain/],['60 track capped',/does not support the 60 FPS/],['queue byte cap',/available queue recording buffer/],['oversize',/temporary recording buffer/],['bad output duration',/duration or dimensions/],['nonfinite output duration',/duration or dimensions/],['undecoded output',/could not be decoded/],['undecoded ending',/ending could not be decoded/],['missing output audio',/audio stream could not be verified/]
  ]){
    const {result,error}=await simulate(mode);assert.equal(result,undefined,mode);assert.match(String(error?.message),expected,mode);
  }

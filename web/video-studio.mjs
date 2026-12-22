@@ -1,6 +1,7 @@
 import { LIMITS, newProject, validateSource, validateFileSize, advanceRecordingBytes, addClip, editClip, splitClip, moveClip, removeClip,
   clipSpeed, clipDuration, totalDuration, buildTimeline, locateTimelineTime, timelineTimeForClip, appendHistory, unreferencedSourceIds, gradeFilter, setProjectAspect, projectFrameSize, fitFrame, exportPlan, originalCopyPlan, originalCopyFile, mediaFileType, pickMime, BASIC_KEYS, TONE_KEYS, NEUTRAL, applyTone } from './video-editor-core.mjs';
 import * as editorCore from './video-editor-core.mjs';
+import {verifyContainer55,compatibilityPreset55,verificationLabel55} from './video-export-verify.mjs';
 
 const $ = id => document.getElementById(id), player=$('player'), canvas=$('preview');
 const sources=new Map();
@@ -3273,10 +3274,11 @@ async function recordSequence(plan,mime,signal,onProgress){
     const type=recorder.mimeType||recordedType||chunks[0]?.type||'';
     if(!/^video\/(mp4|webm)(;|$)/i.test(type)||type.split(';')[0].toLowerCase()!==mime.split(';')[0].toLowerCase())throw new Error('Unexpected recording format.');
     const blob=disk?await disk.finish(type,signal):new Blob(chunks,{type});if(!blob.size||blob.size>byteLimit)throw new Error('Empty or oversized recording.');
+    const verification=await verifyContainer55(blob,{format:type.toLowerCase().startsWith('video/mp4')?'mp4':'webm',audio:true,signal});
     const url=URL.createObjectURL(blob);const probe=document.createElement('video');probe.preload='metadata';probe.playsInline=true;
     try{
       await loadVideo(probe,url,signal);
-      if(probe.videoWidth!==plan.width||probe.videoHeight!==plan.height||Math.abs(probe.duration-plan.duration)>Math.min(.35,Math.max(.10,plan.duration*.10)))
+      if(probe.videoWidth!==plan.width||probe.videoHeight!==plan.height||!Number.isFinite(probe.duration)||Math.abs(probe.duration-plan.duration)>Math.min(.35,Math.max(.10,plan.duration*.10)))
         throw new Error('Export duration or dimensions could not be verified. No file was saved.');
       await seekVideo(probe,0,signal);
       if(probe.readyState<2||probe.seeking||probe.ended||!Number.isFinite(probe.currentTime)||Math.abs(probe.currentTime)>RECORD_END_EPSILON)
@@ -3287,7 +3289,7 @@ async function recordSequence(plan,mime,signal,onProgress){
       await seekVideo(probe,endCheck,signal);
       if(probe.readyState<2||probe.seeking||probe.ended||!Number.isFinite(probe.currentTime)||Math.abs(probe.currentTime-endCheck)>.05)
         throw new Error('The recorded ending could not be decoded. No file was saved.');
-      signalCheck(signal);diskTransferred=!!disk;return {blob,ext:type.toLowerCase().startsWith('video/mp4')?'mp4':'webm',duration:probe.duration,...(disk?{release:()=>disk.dispose()}: {})};
+      signalCheck(signal);diskTransferred=!!disk;return {blob,ext:type.toLowerCase().startsWith('video/mp4')?'mp4':'webm',duration:probe.duration,verification,...(disk?{release:()=>disk.dispose()}: {})};
     }finally{unload(probe);URL.revokeObjectURL(url);}
   }finally{
     acceptingChunks=false;chunks.length=0;if(disk&&!diskTransferred)resultCleanup54=disk.dispose().catch(()=>{});finishPlayback?.(aborted());cancelAnimationFrame(animation);clearTimeout(timeout);
@@ -3317,8 +3319,9 @@ async function recordOffline52(plan,mime,signal,onProgress){
       signalCheck(signal);if(video.seeking||Math.abs(video.currentTime-f.sourceTime)>.05||!drawFrame(video,out,clip))throw new Error('Offline frame could not be decoded.');
       return out;
     }});
-    signalCheck(signal);const url=URL.createObjectURL(r.blob),probe=document.createElement('video');probe.preload='metadata';probe.muted=true;
-    try{await loadVideo(probe,url,signal);if(probe.videoWidth!==plan.width||probe.videoHeight!==plan.height||Math.abs(probe.duration-r.duration)>.08)throw new Error('Offline output dimensions or duration could not be verified.');await seekVideo(probe,0,signal);await seekVideo(probe,Math.max(0,r.duration-.1),signal);if(probe.readyState<2||probe.seeking)throw new Error('Offline output ending could not be decoded.');return r;}finally{unload(probe);URL.revokeObjectURL(url);}
+    signalCheck(signal);const verification=await verifyContainer55(r.blob,{format:mime.slice(6),audio:!!plan.offlineAudio53,signal});
+    const url=URL.createObjectURL(r.blob),probe=document.createElement('video');probe.preload='metadata';probe.muted=true;
+    try{await loadVideo(probe,url,signal);if(probe.videoWidth!==plan.width||probe.videoHeight!==plan.height||!Number.isFinite(probe.duration)||Math.abs(probe.duration-r.duration)>.08)throw new Error('Offline output dimensions or duration could not be verified.');await seekVideo(probe,0,signal);if(probe.readyState<2||probe.seeking||probe.ended||!Number.isFinite(probe.currentTime)||Math.abs(probe.currentTime)>.05)throw new Error('Offline output start could not be decoded.');const end=Math.max(0,r.duration-.1);await seekVideo(probe,end,signal);if(probe.readyState<2||probe.seeking||probe.ended||!Number.isFinite(probe.currentTime)||Math.abs(probe.currentTime-end)>.05)throw new Error('Offline output ending could not be decoded.');signalCheck(signal);return {...r,verification};}finally{unload(probe);URL.revokeObjectURL(url);}
   }finally{close();out.width=out.height=1;}
 }
 
@@ -3349,6 +3352,7 @@ function syncExport51(choice,blocked){
   if($('exportEngine52')){$('exportEngine52').disabled=blocked;$('exportHardware52').disabled=blocked||!['offline','offline-audio'].includes($('exportEngine52').value);}
   for(const id of ['exportMode51','exportFormat51','exportFPS51','exportBitrate51','exportAudio51','exportEncoder51','exportProfile'])$(id).disabled=blocked;
   $('exportProbe51').disabled=blocked||!hasPlan;
+  if($('exportFallback55'))$('exportFallback55').disabled=blocked||!previewReady||!project().clips.length;
   $('exportEnqueue51').disabled=blocked||!hasPlan||plan.stream54||q.jobs.length>=editorCore.EXPORT51_LIMITS.jobs;
   $('exportRun51').disabled=blocked||document.hidden||!q.jobs.some(j=>j.state==='queued');
   $('exportSpec51').textContent=hasPlan?plan.width+' × '+plan.height+' · '+(plan.fps??30)+(plan.offline52?(plan.offlineAudio53?' FPS fixed timestamps · mixed audio · ':' FPS fixed timestamps · no audio · '):' FPS target · ')+(plan.videoBitrate/1e6).toFixed(1)+' Mbps · '+(choice.mime.split(';')[0].slice(6).toUpperCase())+' · est. '+((plan.videoBitrate+plan.audioBitrate)*plan.duration/8/1048576).toFixed(1)+' MiB'+(plan.stream54?' · local disk (direct export only)':''):choice?.mode==='original'?'Unchanged original; select Always encode or change output settings to render.':exportIssue51||'Choose a compatible project.';
@@ -3361,6 +3365,7 @@ function syncExport51(choice,blocked){
     const b=document.createElement('button');b.type='button';b.textContent=j.state==='running'?'Cancel':'Remove';b.disabled=blocked&&j.state!=='running';b.onclick=()=>j.state==='running'?exportAbort?.abort():removeExportJob51(j.id);
     row.append(label,progress);
     if(j.result){let url=queueUrls51.get(j.id);if(!url){url=URL.createObjectURL(j.result);queueUrls51.set(j.id,url);}const a=document.createElement('a');a.href=url;a.download=j.result.name;a.textContent='Save video';a.className='primary';row.append(a);}
+    if(j.verification){const report=document.createElement('span');report.className='notice';report.textContent=verificationLabel55(j.verification);row.append(report);}
     if(j.error){const error=document.createElement('span');error.className='notice';error.textContent=j.error;row.append(error);}
     row.append(b);return row;
   }));
@@ -3379,7 +3384,7 @@ async function runExportQueue51(){
         const render=plan.offline52?recordOffline52:plan.segments?recordSequence:recordClip;
         const r=await render({...plan,recordingByteLimit:available},mime,controller.signal,p=>{if(token===generation){j.progress=p;$('progress').value=p;const el=$('queueProgress51_'+j.id);if(el)el.value=p;}});
         if(token!==generation)return;signalCheck(controller.signal);
-        q.complete(j,new File([r.blob],'sarah-queued-'+j.id.slice(0,8)+'.'+r.ext,{type:r.blob.type}));status('Queued video ready to save.');
+        q.complete(j,new File([r.blob],'sarah-queued-'+j.id.slice(0,8)+'.'+r.ext,{type:r.blob.type}));j.verification=r.verification??null;status('Queued video ready to save.');
       }catch(e){if(token!==generation)return;q.fail(j,controller.signal.aborted?'Export cancelled. No partial file saved.':errorText(e),controller.signal.aborted);status(j.error+' Queue paused.');break;}
       finally{if(exportAbort===controller)exportAbort=null;if(token===generation){pruneSources();sync();}}
       if(document.hidden)break;
@@ -3395,6 +3400,20 @@ function initExport51(){
     $('exportCapability51').textContent=v?'Candidate codec: '+(v.supported?'supported':'not reported supported')+' · '+(v.smooth?'smooth estimate':'smoothness not confirmed')+' · '+(v.powerEfficient?'power-efficient estimate':'power efficiency not confirmed')+'. Not proof of hardware use.':'No reliable encoder capability report. Browser-managed recording may still work.';
   };
   $('exportEnqueue51').onclick=()=>{const choice=exportChoice();if(!choice?.plan||choice.plan.stream54)return;try{queue51().add(uuid(),project(),choice);sync();status('Export snapshot queued.');}catch(e){status(errorText(e));}};
+  if($('exportFallback55'))$('exportFallback55').onclick=()=>{
+    if(busy()||loading||!previewReady)return;
+    const p=project();try{
+      const Audio=window.AudioContext||window.webkitAudioContext;
+      const recording=!!Audio&&typeof canvas.captureStream==='function'&&typeof window.MediaRecorder?.isTypeSupported==='function'&&!!editorCore.pickExportMime51(t=>MediaRecorder.isTypeSupported(t),'auto',30);
+      const disk=typeof window.navigator?.storage?.getDirectory==='function'&&typeof window.navigator?.locks?.request==='function';
+      const preset=compatibilityPreset55({duration:timeline().duration,recording,disk});
+      if(!preset)throw new Error('No compatible local recording preset. Try a shorter project or a browser with canvas recording and audio support.');
+      if(preset.engine==='disk')editorCore.longSequenceExportPlan54(p);
+      discardResult();$('exportEngine52').value=preset.engine;$('exportProfile').value=preset.profile;$('exportFormat51').value=preset.format;$('exportFPS51').value=String(preset.fps);
+      $('exportBitrate51').value=String(preset.bitrate);$('exportAudio51').value=String(preset.audioBitrate);$('exportEncoder51').value=preset.encoder;$('exportMode51').value=preset.mode;
+      invalidateCapability51();sync();status(exportChoice()?.plan?'Compatibility preset applied: compact, 30 FPS, browser-selected format, with audio.':'Preset selected; this project still has unsupported edits. Check export details.');
+    }catch(e){status(errorText(e));}
+  };
   $('exportRun51').onclick=runExportQueue51;
 }
 
@@ -3429,7 +3448,7 @@ $('export').onclick=async()=>{
     if(token!==generation||controller.signal.aborted){if(r.release)resultCleanup54=r.release().catch(()=>{});return;}
     resultRelease54=r.release??null;
     const file=new File([r.blob],'sarah-video-edited.'+r.ext,{type:r.blob.type});
-    showResult(file,plan.width+' × '+plan.height+' · '+r.duration.toFixed(2)+' s · '+(r.blob.size/1048576).toFixed(1)+' MB · '+r.ext.toUpperCase()+' · '+(plan.fps??30)+(plan.offline52?(plan.offlineAudio53?' FPS fixed timestamps · mixed audio. Review after saving.':' FPS fixed timestamps · video only. Review after saving.'):' FPS target. Audio and colour quality must be reviewed after saving.'));
+    showResult(file,plan.width+' × '+plan.height+' · '+r.duration.toFixed(2)+' s · '+(r.blob.size/1048576).toFixed(1)+' MB · '+r.ext.toUpperCase()+' · '+(plan.fps??30)+(plan.offline52?(plan.offlineAudio53?' FPS fixed timestamps · mixed audio. Review after saving.':' FPS fixed timestamps · video only. Review after saving.'):' FPS target. Audio and colour quality must be reviewed after saving.')+(r.verification?' '+verificationLabel55(r.verification)+'.':''));
     status(plan.stream54?'Disk recording ready. Save the video before editing, clearing or closing this page.':'Local recording ready to save. Source video unchanged.');
   }catch(e){if(token===generation){discardResult();status(controller.signal.aborted?'Export cancelled. No partial file saved.':errorText(e));}}
   finally{if(exportAbort===controller){exportAbort=null;$('export-panel').hidden=true;sync();}}

@@ -1,3 +1,4 @@
+import {verifyContainer55} from '../../web/video-export-verify.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,writeFile,rm} from 'node:fs/promises';
@@ -21,7 +22,7 @@ for(const format of ['mp4','webm'])test('W53 '+format+' A/V mux decodes with cor
     const audio={description:desc,packets:a.packets.map((p,i)=>({data:parseHex(p.data),timestamp:first+Math.round(i*(format==='mp4'?1024:960)*1e6/48000)}))};
     assert.ok(audio.packets.every((p,i)=>p.data.length===Number(a.packets[i].size)));
     const blob=muxVideo52(plan,video,{format,codec:'vp8',description:format==='mp4'?parseHex(v.streams[0].extradata):null,audio});
-    await writeFile(output,new Uint8Array(await blob.arrayBuffer()));
+    assert.equal((await verifyContainer55(blob,{format,audio:true})).format,format);await writeFile(output,new Uint8Array(await blob.arrayBuffer()));
     const info=JSON.parse(cmd('ffprobe',['-v','error','-count_frames','-show_streams','-show_format','-of','json',output]).toString());
     assert.equal(info.streams.length,2);assert.equal(info.streams[0].nb_read_frames,'30');assert.equal(info.streams[1].codec_name,format==='mp4'?'aac':'opus');
     assert.ok(Math.abs(Number(info.format.duration)-1)<.025);
