@@ -50,6 +50,7 @@
     <div class="visual-tools" aria-label="Timeline display controls">
       <label>Zoom <select id="visualZoom"><option value="1">Fit · 1×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option></select></label>
       <label class="visual-snap-label"><input id="visualSnap" type="checkbox" checked> Snap to cuts</label>
+      <label>Handle mode <select id="visualMode62" disabled><option value="ripple">Ripple trim</option><option value="roll">Roll cut</option><option value="slip">Slip source</option></select></label>
       <button id="visualMulti" type="button" aria-pressed="false">Select clips</button>
       <button id="visualReorder" type="button" aria-pressed="false">Reorder</button>
     </div>
@@ -60,8 +61,10 @@
       <button id="visualBatchDuplicate" type="button" disabled>Duplicate selected</button>
       <button id="visualBatchDelete" type="button" class="danger" disabled>Delete selected</button>
     </div>
+    <div class="visual-tools"><button id="rippleIn62" type="button" disabled>Trim in to playhead</button><button id="rippleOut62" type="button" disabled>Trim out to playhead</button></div>
+    <details id="timelineKeys62" class="timeline-keys62"><summary>Timeline keyboard shortcuts</summary><p class="notice">Focus the scrollable timeline (Tab) for Space: play/pause; S: split; Q/W: ripple trim to playhead; Left/Right: previous/next cut; Home/End: project start/end; Ctrl/⌘+A: select all; Ctrl/⌘+D: duplicate; Delete: remove; Ctrl/⌘+Z: undo; Ctrl/⌘+Shift+Z: redo; Esc: cancel/exit selection. Shift-click (or Shift+Left/Right on a focused clip) selects a range; Ctrl/⌘+click toggles clips. Hold Alt when dragging to bypass snapping. Independent audio offsets stay fixed during video edits.</p></details>
     <p id="visualReorderHint" class="visual-trim-hint" hidden>Drag a clip to a cut, or use Alt + arrow keys. Select multiple clips to move them together.</p>
-    <div class="visual-viewport" id="visualViewport" tabindex="0" aria-label="Scrollable visual timeline">
+    <div class="visual-viewport" id="visualViewport" tabindex="0" aria-label="Scrollable visual timeline" aria-describedby="timelineKeys62" aria-keyshortcuts="Space S Q W ArrowLeft ArrowRight Home End Control+A Meta+A Control+D Meta+D Delete Control+Z Meta+Z Escape">
       <div class="visual-timeline-rail" id="visualRail">
         <div id="visualRuler" class="visual-ruler" aria-hidden="true" hidden></div>
         <div class="visual-handle-row"><button type="button" id="visualTrimStart" class="visual-handle" role="slider" aria-label="Trim start" aria-describedby="visualTrimHint" disabled>In</button></div>

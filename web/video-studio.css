@@ -314,3 +314,6 @@ progress { accent-color:var(--accent); flex:1; min-width:60px; }
 #mediaPanel61 select[size] { height:9rem; }
 #mediaPanel61 button { white-space:normal; overflow-wrap:anywhere; min-width:0; }
 #draftMissing61,#mediaDetail61,#mediaHashInfo61 { overflow-wrap:anywhere; }
+
+.timeline-keys62 { margin:4px 0 8px; min-width:0; }
+.timeline-keys62 summary { min-height:32px; cursor:pointer; color:var(--muted); font-size:13px; }

@@ -8,7 +8,7 @@ import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url),{chromium,webkit}=require('playwright');
-const system=process.argv.includes('--system-chromium');
+const system=process.argv.includes('--system-chromium'),w62=process.argv.includes('--w62');
 const temp=await mkdtemp(join(tmpdir(),'sarah-roll-'));
 const assets=new Set(['video-studio.html','video-studio.css','video-studio.mjs','video-export-verify.mjs','video-editor-core.mjs',
  'video-draft.mjs','video-draft-fingerprint.mjs','video-grade-advanced.mjs','video-grade-preview.mjs',
@@ -45,6 +45,22 @@ try{
     await clips.first().click();await page.waitForFunction(()=>!document.querySelector('#trim').matches(':disabled'));
     await start.fill('1');await end.fill('3');await page.locator('#trim').click();
     await page.locator('#clipSpeed').selectOption('0.5');
+    if(w62){
+     await page.locator('#visualMode62').selectOption('roll');
+     assert.equal(await page.locator('#visualTrimStart').isDisabled(),true);
+     await page.locator('#visualTrimEnd').press('ArrowRight');
+     await page.waitForFunction(()=>document.querySelector('#end').value==='3.05'&&!document.querySelector('#trim').matches(':disabled'));
+     assert.match(await clips.nth(1).innerText(),/1\.10–3\.00s/);
+     await page.locator('#undo').click();await page.waitForFunction(()=>document.querySelector('#end').value==='3.00'&&!document.querySelector('#trim').matches(':disabled'));
+     await page.locator('#visualMode62').selectOption('slip');await page.locator('#visualTrimStart').press('ArrowRight');
+     await page.waitForFunction(()=>document.querySelector('#start').value==='1.05'&&!document.querySelector('#trim').matches(':disabled'));
+     assert.equal(await page.locator('#projectSeek').getAttribute('max'),'6');
+     await page.locator('#undo').click();await page.waitForFunction(()=>document.querySelector('#start').value==='1.00'&&!document.querySelector('#trim').matches(':disabled'));
+     await page.locator('#visualMode62').selectOption('ripple');
+     await page.locator('#visualTrack .visual-clip').last().click({modifiers:['Shift']});
+     assert.equal(await page.locator('#visualBatchCount').innerText(),'2 selected');
+     await page.locator('#visualViewport').press('Escape');assert.equal(await page.locator('#visualBatchActions').isVisible(),false);
+    }
     await page.locator('#rollOffset').fill('0.5');await page.locator('#applyRoll').click();
     await page.waitForFunction(()=>document.querySelector('#end').value==='3.25'&&!document.querySelector('#trim').matches(':disabled'));
     assert.match(await clips.nth(1).innerText(),/1\.50–3\.00s/);

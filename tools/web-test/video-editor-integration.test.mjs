@@ -1238,7 +1238,7 @@ test('slide rejects invalid offsets, stale state and missing source or cached ma
  assert.equal(partial.elements.slideControls.hidden,true);assert.equal(partial.elements.applySlide.events.click,undefined);
 });
 
-async function visualTimelineHarness({oldCore=false,missing=[],extras=false,deferDecode=false,batch=false}={}){
+async function visualTimelineHarness({oldCore=false,missing=[],extras=false,deferDecode=false,batch=false,workflow=false}={}){
  const {runInNewContext}=await import('node:vm'),m=await import('../../web/video-editor-core.mjs');
  const source={id:'s1',name:'First.mp4',size:32,type:'video/mp4',duration:12,width:640,height:360};
  let initial=m.addClip(m.newProject(),source,'a');initial=m.editClip(initial,'a',{start:2,end:6,speed:.5,grade:{contrast:10}});
@@ -1254,10 +1254,12 @@ async function visualTimelineHarness({oldCore=false,missing=[],extras=false,defe
    setPointerCapture(id){this.captures.add(id);},hasPointerCapture(id){return this.captures.has(id);},releasePointerCapture(id){this.captures.delete(id);},focus(){}};
  }
  const ids=['visualTimeline','visualTrack','visualSeek','visualTime','visualPlayhead','visualTrimStart','visualTrimEnd','visualGhost','visualTrimHint','projectSeek','projectTime'];
- if(batch)extras=true;
+ if(batch||workflow)extras=true;
  if(extras)ids.push('visualViewport','visualRail','visualZoom','visualSnap');
  if(batch)ids.push('visualMulti','visualReorder','visualBatchActions','visualBatchCount','visualSelectAll','visualClearSelected','visualBatchDuplicate','visualBatchDelete','visualReorderHint','visualDropLine','visualRuler');
+ if(workflow)ids.push('visualMode62','rippleIn62','rippleOut62');
  const e=Object.fromEntries(ids.filter(id=>!missing.includes(id)).map(id=>[id,element()]));
+ if(workflow)e.projectSeek.value='2';
  if(extras){
   e.visualViewport.clientWidth=240;e.visualViewport.scrollLeft=0;e.visualSnap.checked=true;
   e.visualTrack.getBoundingClientRect=()=>({width:240*parseFloat(e.visualRail.style.width||'100%')/100,left:-e.visualViewport.scrollLeft,top:50,bottom:98});
@@ -1434,7 +1436,7 @@ test('multi-selection toggles independently of preview; batch duplicate/delete e
  e.visualBatchDuplicate.events.click();
  assert.deepEqual(ctx.owner.clips.map(c=>c.id),['a','b','c','copy-1','copy-2','d']);
  assert.equal(ctx.owner.clips[3].source,initial.clips[0].source);
- assert.equal(calls.commits.length,1);assert.equal(e.visualBatchCount.textContent,'0 selected');
+ assert.equal(calls.commits.length,1);assert.equal(e.visualBatchCount.textContent,'2 selected');assert.equal(e.visualTrack.children[3].attrs['aria-pressed'],'true');assert.equal(e.visualTrack.children[4].attrs['aria-pressed'],'true');
  e.visualSelectAll.events.click();assert.equal(e.visualBatchCount.textContent,'6 selected');
  e.visualClearSelected.events.click();assert.equal(e.visualBatchDelete.disabled,true);
  e.visualSelectAll.events.click();e.visualBatchDelete.events.click();
@@ -1958,4 +1960,55 @@ test('W61 abort during batch decoding releases staged URLs and never publishes a
  await ctx.relinkDraftBatch61([files[0]]);
  assert.equal(ctx.draftJob,null);assert.equal(ctx.project(),prior);assert.equal(ctx.history.length,1);assert.equal(ctx.sources.size,1);assert.equal(urls.size,0);
  assert.equal(elements.draftRestore.hidden,true);
+});
+
+
+test('W62 direct roll and slip modes respect source speed, legal bounds and cancel when mode changes',async()=>{
+ const h=await visualTimelineHarness({workflow:true}),{ctx,initial,e,calls,pointer,m}=h;
+ e.visualMode62.value='roll';e.visualMode62.events.change();
+ assert.equal(e.visualTrimStart.disabled,true);assert.equal(e.visualTrimEnd.disabled,false);assert.equal(e.visualTrimEnd.attrs['aria-label'],'Roll outgoing cut');
+ pointer(e.visualTrimEnd,'pointerdown',160);pointer(e.visualTrimEnd,'pointermove',180);
+ assert.match(e.visualTrimHint.textContent,/Roll/);assert.equal(ctx.owner,initial);
+ pointer(e.visualTrimEnd,'pointerup',180);
+ assert.equal(calls.commits.length,1);assert.equal(ctx.owner.clips[0].end,6.5);assert.equal(ctx.owner.clips[1].start,1);assert.equal(m.totalDuration(ctx.owner),12);
+ e.visualMode62.value='slip';e.visualMode62.events.change();const rolled=ctx.owner;
+ pointer(e.visualTrimStart,'pointerdown',0);pointer(e.visualTrimStart,'pointermove',40);
+ assert.equal(e.visualGhost.style['--ghost-pos'],'0%');assert.match(e.visualTrimHint.textContent,/Slip/);pointer(e.visualTrimStart,'pointerup',40);
+ assert.equal(ctx.owner.clips[0].start,3);assert.equal(ctx.owner.clips[0].end,7.5);assert.equal(m.totalDuration(ctx.owner),m.totalDuration(rolled));
+ const slipped=ctx.owner;pointer(e.visualTrimStart,'pointerdown',0);pointer(e.visualTrimStart,'pointermove',20);
+ e.visualMode62.value='ripple';e.visualMode62.events.change();pointer(e.visualTrimStart,'pointerup',20);assert.equal(ctx.owner,slipped);assert.equal(calls.commits.length,2);
+});
+
+test('W62 modifier range selection, retained selection and viewport-only keyboard shortcuts',async()=>{
+ const h=await visualTimelineHarness({batch:true,workflow:true}),{ctx,e,calls}=h;
+ const send=(key,options={})=>{let prevented=false;e.visualViewport.events.keydown({key,target:e.visualViewport,preventDefault(){prevented=true;},...options});return prevented;};
+ e.visualTrack.children[2].onclick({shiftKey:true});assert.equal(e.visualBatchCount.textContent,'3 selected');assert.equal(calls.choices.length,0);
+ e.visualTrack.children[1].onclick({ctrlKey:true});assert.equal(e.visualBatchCount.textContent,'2 selected');
+ assert.equal(send('d',{ctrlKey:true,target:e.visualTrack.children[0]}),false);assert.equal(calls.commits.length,0);
+ assert.equal(send('d',{ctrlKey:true}),true);assert.equal(calls.commits.length,1);assert.equal(e.visualBatchCount.textContent,'2 selected');
+ assert.equal(send('Delete',{repeat:true}),false);assert.equal(calls.commits.length,1);
+ assert.equal(send('Escape'),true);assert.equal(e.visualBatchActions.hidden,true);
+ assert.equal(send('a',{metaKey:true}),true);assert.equal(e.visualBatchCount.textContent,'6 selected');
+ assert.equal(send('Escape'),true);assert.equal(send('Home'),true);assert.equal(calls.choices.at(-1).id,'a');
+ e.projectSeek.value='2';assert.equal(send('q'),true);assert.equal(ctx.owner.clips[0].start,3);
+});
+
+test('W62 holding Alt bypasses pointer snap at release and preserves precise ripple trim',async()=>{
+ const {ctx,e,calls,pointer}=await visualTimelineHarness({extras:true,workflow:true});
+ // At fit width 240 / 12 seconds, a 3.9s move is within snap tolerance of cut at 12.
+ pointer(e.visualTrimEnd,'pointerdown',160);
+ e.visualTrimEnd.events.pointermove({pointerId:1,clientX:238,altKey:true,preventDefault(){}});
+ assert.notEqual(e.visualGhost.attrs['data-snapped'],'true');
+ e.visualTrimEnd.events.pointerup({pointerId:1,clientX:238,altKey:true,preventDefault(){}});
+ assert.equal(calls.commits.length,1);assert.ok(Math.abs(ctx.owner.clips[0].end-7.95)<1e-9);
+});
+
+test('W62 focused clip Shift+arrow extends selection without moving preview; unrelated edits clear it',async()=>{
+ const {ctx,e,m,calls}=await visualTimelineHarness({batch:true,workflow:true});
+ let handled=false;
+ const press=(i,key)=>e.visualTrack.children[i].events.keydown({key,shiftKey:true,preventDefault(){handled=true;}});
+ press(1,'ArrowRight');assert.equal(handled,true);assert.equal(e.visualBatchCount.textContent,'2 selected');
+ assert.equal(e.visualTrack.children[1].attrs['aria-pressed'],'true');assert.equal(e.visualTrack.children[2].attrs['aria-pressed'],'true');
+ press(2,'ArrowRight');assert.equal(e.visualBatchCount.textContent,'3 selected');assert.equal(ctx.selected,'a');assert.equal(calls.choices.length,0);
+ ctx.owner=m.editClip(ctx.owner,'a',{title:'Other edit'});ctx.syncProjectTransport();assert.equal(e.visualBatchCount.textContent,'0 selected');
 });

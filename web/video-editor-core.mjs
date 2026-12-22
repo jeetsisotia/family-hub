@@ -859,21 +859,28 @@ export function locateTimelineTime(timeline,time){
 }
 // Snap to the nearest actual project cut, including the start/end. Binary
 // search keeps this cheap during a pointer drag even for large projects.
-export function snapTimelineTime(t,time,tolerance,exclude=null){
+// A null result distinctly means no eligible cut. Search only the bounded
+// legal interval (and skip the active cut), not an O(n) list per pointer move.
+export function snapTimelineBoundary62(t,time,tolerance,{exclude=null,min=-Number.MAX_SAFE_INTEGER,max=Number.MAX_SAFE_INTEGER}={}){
   finite(time,-Number.MAX_SAFE_INTEGER,Number.MAX_SAFE_INTEGER,'snap time');
   finite(tolerance,0,Number.MAX_SAFE_INTEGER,'snap tolerance');
-  const n=t.segments.length;if(!n)return time;
+  finite(min,-Number.MAX_SAFE_INTEGER,Number.MAX_SAFE_INTEGER,'snap minimum');
+  finite(max,-Number.MAX_SAFE_INTEGER,Number.MAX_SAFE_INTEGER,'snap maximum');
+  const n=t.segments.length;if(!n||min>max)return null;
   const boundary=i=>i===n?t.duration:t.segments[i].projectStart;
-  let lo=0,hi=n;
-  while(lo<hi){const mid=Math.floor((lo+hi)/2);if(boundary(mid)<time)lo=mid+1;else hi=mid;}
-  let best=time,distance=tolerance;
-  for(let i=Math.max(0,lo-2);i<=Math.min(n,lo+1);i++){
-    const candidate=boundary(i),gap=Math.abs(candidate-time);
-    if(candidate===exclude||gap>tolerance)continue;
-    if(best===time||gap<distance||(gap===distance&&candidate<best)){best=candidate;distance=gap;}
-    if(gap===0)return candidate;
+  const lower=x=>{let lo=0,hi=n+1;while(lo<hi){const mid=Math.floor((lo+hi)/2);if(boundary(mid)<x)lo=mid+1;else hi=mid;}return lo;};
+  const first=lower(min),at=lower(Math.max(min,Math.min(max,time)));
+  let best=null,distance=tolerance;
+  // Only adjacent candidates are needed; the extra neighbor covers exclusion.
+  for(let i=Math.max(first,at-2);i<=Math.min(n,at+1);i++){
+    const cut=boundary(i),gap=Math.abs(cut-time);
+    if(cut<min||cut>max||cut===exclude||gap>tolerance)continue;
+    if(best===null||gap<distance||gap===distance&&cut<best){best=cut;distance=gap;}
   }
   return best;
+}
+export function snapTimelineTime(t,time,tolerance,exclude=null){
+  return snapTimelineBoundary62(t,time,tolerance,{exclude})??time;
 }
 // Convert a project coordinate to the closest original insertion slot.
 export function timelineDropIndex(t,time){
@@ -1231,9 +1238,9 @@ export function audioDragOffset(timeline,track,raw,tolerance){
   finite(tolerance,0,Number.MAX_SAFE_INTEGER,'snap tolerance');
   const max=Math.max(0,timeline.duration-LIMITS.minClip),start=Math.max(0,Math.min(max,raw)),span=audioTrackDuration(track);
   if(!tolerance)return start;
-  const a=snapTimelineTime(timeline,start,tolerance),edge=snapTimelineTime(timeline,start+span,tolerance),b=edge-span;
-  const cuts=new Set(timeline.segments.map(s=>s.projectStart).concat(timeline.duration));
-  const candidates=[...(cuts.has(a)?[a]:[]),...(cuts.has(edge)?[b]:[])].filter(x=>x>=0&&x<=max&&Math.abs(x-start)<=tolerance);
+  const a=snapTimelineBoundary62(timeline,start,tolerance,{min:0,max});
+  const edge=span<=timeline.duration&&start+span<=Number.MAX_SAFE_INTEGER?snapTimelineBoundary62(timeline,start+span,tolerance,{min:span,max:Math.min(timeline.duration,span+max)}):null;
+  const candidates=[...(a===null?[]:[a]),...(edge===null?[]:[edge-span])].filter(x=>x>=0&&x<=max&&Math.abs(x-start)<=tolerance);
   return candidates.sort((x,y)=>Math.abs(x-start)-Math.abs(y-start)||x-y)[0]??start;
 }
 
@@ -1259,8 +1266,8 @@ export function audioTrimPatch(timeline,track,edge,delta,tolerance=0){
   const clamp=x=>Math.max(low,Math.min(high,x));
   let change=clamp(delta);
   if(tolerance){
-    const target=snapTimelineTime(timeline,boundary+change,tolerance)-boundary;
-    if(target>=low-1e-9&&target<=high+1e-9)change=clamp(target);
+    const target=snapTimelineBoundary62(timeline,boundary+change,tolerance,{min:Math.max(0,boundary+low),max:Math.min(timeline.duration,boundary+high)});
+    if(target!==null)change=clamp(target-boundary);
   }
   if(Math.abs(change)<1e-12)return edge==='start'?{start:track.start,offset:track.offset}:{end:track.end};
   if(edge==='start'){
@@ -2725,4 +2732,43 @@ export function duplicateMediaCandidates61(rows){
   const bySize=new Map();
   for(const r of rows){if(r.missing)continue;const size=r.source.size;if(!bySize.has(size))bySize.set(size,[]);bySize.get(size).push(r.source.id);}
   return Array.from(bySize.values()).filter(ids=>ids.length>1).flat();
+}
+
+
+// W62 handle modes use project-clock offsets, including mixed clip speeds.
+// Slip moves only the source window; roll moves the shared cut.
+export function timelineHandleBounds62(p,id,edge,mode='ripple'){
+  if(!['start','end'].includes(edge)||!['ripple','roll','slip'].includes(mode))throw new Error('Invalid timeline handle mode.');
+  const i=locate(p,id),c=p.clips[i],speed=clipSpeed(c);
+  validateTimelineEditClip(c);buildTimeline(p);
+  if(mode==='roll'){
+    const left=edge==='start'?p.clips[i-1]:c;if(!left)return null;
+    const bounds=rollBounds(p,left.id);return bounds?{min:bounds.min,max:bounds.max,leftId:left.id,nextId:bounds.nextId}:null;
+  }
+  if(mode==='slip')return {min:-c.start/speed,max:(c.source.duration-c.end)/speed};
+  return {min:(trimRangeAtOffset(c,edge,-Number.MAX_SAFE_INTEGER)[edge]-c[edge])/speed,max:(trimRangeAtOffset(c,edge,Number.MAX_SAFE_INTEGER)[edge]-c[edge])/speed};
+}
+export function timelineHandleEdit62(p,id,edge,mode,delta){
+  finite(delta,-Number.MAX_SAFE_INTEGER,Number.MAX_SAFE_INTEGER,'handle offset');
+  const bounds=timelineHandleBounds62(p,id,edge,mode);if(!bounds)throw new Error('No adjacent cut to roll.');
+  const c=p.clips[locate(p,id)],change=Math.max(bounds.min,Math.min(bounds.max,delta));
+  if(change===0)return p;
+  if(mode==='roll')return rollClip(p,bounds.leftId,change);
+  if(mode==='slip'){
+    const span=c.end-c.start,start=Math.max(0,Math.min(c.source.duration-span,c.start+change*clipSpeed(c)));
+    return slipClip(p,id,start);
+  }
+  return trimTimelineClip(p,id,edge,change);
+}
+export function rippleToPlayhead62(p,id,edge,time){
+  if(!['start','end'].includes(edge))throw new Error('Invalid trim edge.');
+  const t=buildTimeline(p),s=t.byId.get(id);
+  if(!s)throw new Error('Choose a clip.');
+  finite(time,s.projectStart,s.projectEnd,'playhead');
+  return trimTimelineClip(p,id,edge,time-(edge==='start'?s.projectStart:s.projectEnd));
+}
+// Selection range in timeline order. Do not persist selection in drafts.
+export function clipSelectionRange62(p,anchor,target){
+  const a=locate(p,anchor),b=locate(p,target);
+  return p.clips.slice(Math.min(a,b),Math.max(a,b)+1).map(c=>c.id);
 }
