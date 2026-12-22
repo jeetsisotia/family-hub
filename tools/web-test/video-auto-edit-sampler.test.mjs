@@ -75,7 +75,7 @@ function fakeBrowser(t,config={}){
         },
         getImageData(x,y,w,h){
           const data=new Uint8ClampedArray(w*h*4);
-          for(let i=0;i<data.length;i+=4){data[i]=70;data[i+1]=100;data[i+2]=160;data[i+3]=config.transparent?0:255;}
+          for(let i=0;i<data.length;i+=4){const x=(i/4)%w,y=Math.floor(i/4/w),fg=config.subject&&x>w*.3&&x<w*.7&&y>h*.25&&y<h*.75;data[i]=config.subject?(fg?255:0):70;data[i+1]=config.subject?(fg?0:255):100;data[i+2]=config.subject?0:160;data[i+3]=config.transparent?0:255;}
           return {data};
         }
       };
@@ -274,5 +274,12 @@ test('W42 optional native face detector samples local frames and releases resour
   globalThis.FaceDetector=class {async detect(canvas){return [{boundingBox:{x:canvas.width*.2,y:canvas.height*.3,width:canvas.width*.2,height:canvas.height*.2}}];}};
   const [result]=await sampleEffectsProject(p1,files,{mode:'face',seed:{x:.3,y:.4,width:.25,height:.25}});
   assert.ok(result.observed>0);assert.ok(result.points.every(p=>Math.abs(p.x-.3)<1e-6&&Math.abs(p.y-.4)<1e-6));
+  released(state);
+});
+
+test('W43 local foreground sampler creates bounded source-space mattes and releases all media',async t=>{
+  const state=fakeBrowser(t,{subject:true});
+  const [r]=await sampleEffectsProject(p1,files,{mode:'cutout',seed:{x:.5,y:.5,width:.25,height:.25}});
+  assert.ok(r.cutout.frames.length>0&&r.cutout.frames.length<=32);assert.equal(r.observed,r.total);assert.equal(r.cutout.method,'seeded');
   released(state);
 });

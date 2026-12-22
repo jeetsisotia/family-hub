@@ -283,3 +283,5 @@ progress { accent-color:var(--accent); flex:1; min-width:60px; }
 #smartScenes:empty,#smartHighlights:empty{display:none;}
 
 #effects42Panel .pair>*{min-width:0;}#effects42Panel input[type=number],#effects42Panel input[type=color],#effects42Panel select{width:100%;min-width:0;}#effects42Panel input[type=color]{min-height:40px;}
+
+#fxMattePreview{display:block;width:min(100%,240px);height:auto;image-rendering:pixelated;border:1px solid var(--line,#555);cursor:crosshair;background:#000;}#fxMattePreview[hidden]{display:none;}

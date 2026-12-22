@@ -1,7 +1,7 @@
 // Local bounded sample collection for Auto Edit. Analysis-only; does not alter
 // a project, apply edits, render a video or transmit any media.
 import {AUTO_EDIT_LIMITS,analyzeClipFrames,analyzeSmartClipFrames,analyzeEffectsSamples} from './video-auto-edit.mjs';
-import {validateSource,mediaFileType,clipSpeed} from './video-editor-core.mjs';
+import {validateSource,mediaFileType,clipSpeed,sampleSubjectCutout} from './video-editor-core.mjs';
 
 export const AUTO_EDIT_SAMPLER_LIMITS=Object.freeze({
   operationTimeoutMs:12000,jobTimeoutMs:180000,seekTolerance:.05,sampleInterval:.5
@@ -196,7 +196,7 @@ async function sampleClip(clip,times,file,signal,onSample,smart=false){
       onSample();
       checkSignal(signal);
     }
-    const analysis=typeof smart==='object'?analyzeEffectsSamples(clip,samples,smart):(smart?analyzeSmartClipFrames:analyzeClipFrames)(clip,samples);
+    const analysis=typeof smart==='object'?(smart.mode==='cutout'?sampleSubjectCutout(clip,samples,smart.seed):analyzeEffectsSamples(clip,samples,smart)):(smart?analyzeSmartClipFrames:analyzeClipFrames)(clip,samples);
     checkSignal(signal);
     return analysis;
   }finally{
@@ -211,7 +211,7 @@ async function sampleClip(clip,times,file,signal,onSample,smart=false){
 export async function sampleAutoEditProject(project,filesBySourceId,options={}){return sampleProject(project,filesBySourceId,options,false);}
 export async function sampleSmartEditProject(project,filesBySourceId,options={}){return sampleProject(project,filesBySourceId,options,true);}
 export async function sampleEffectsProject(project,filesBySourceId,settings,options={}){
-  if(project?.clips?.length!==1||!settings||!['saliency','object','face'].includes(settings.mode))throw new Error('Choose one clip and a valid tracking mode.');
+  if(project?.clips?.length!==1||!settings||!['saliency','object','face','cutout'].includes(settings.mode))throw new Error('Choose one clip and a valid tracking mode.');
   return sampleProject(project,filesBySourceId,options,{mode:settings.mode,seed:{...settings.seed}});
 }
 async function sampleProject(project,filesBySourceId,options,smart){

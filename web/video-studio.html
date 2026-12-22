@@ -281,7 +281,7 @@
 
     <section id="effects42Panel" class="slip-controls" hidden>
       <h3>Background &amp; object mask</h3>
-      <div class="pair"><label>Mask<select id="fxMask"><option value="none">None</option><option value="rect">Rectangle</option><option value="ellipse">Ellipse</option><option value="chroma">Chroma key</option></select></label><label>Background<select id="fxBackground"><option value="none">Black / removed</option><option value="color">Solid color</option><option value="blur">Blur original</option><option value="image">Imported still layer</option></select></label></div>
+      <div class="pair"><label>Mask<select id="fxMask"><option value="none">None</option><option value="rect">Rectangle</option><option value="ellipse">Ellipse</option><option value="chroma">Chroma key</option><option value="cutout">Subject matte</option></select></label><label>Background<select id="fxBackground"><option value="none">Black / removed</option><option value="color">Solid color</option><option value="blur">Blur original</option><option value="image">Imported still layer</option></select></label></div>
       <div class="pair"><label>Mask center X (%)<input id="fxX" type="number" min="0" max="100" step=".1" value="50"></label><label>Mask center Y (%)<input id="fxY" type="number" min="0" max="100" step=".1" value="50"></label></div>
       <div class="pair"><label>Mask width (%)<input id="fxWidth" type="number" min="5" max="100" step=".1" value="50"></label><label>Mask height (%)<input id="fxHeight" type="number" min="5" max="100" step=".1" value="70"></label></div>
       <div class="pair"><label>Key color<input id="fxKeyColor" type="color" value="#00ff00"></label><label>Background color<input id="fxBgColor" type="color" value="#101820"></label></div>
@@ -289,6 +289,19 @@
       <div class="pair"><label>Blur strength<input id="fxBlur" type="range" min="2" max="40" value="18"></label><label>Background image layer<select id="fxImage"></select></label></div>
       <button id="fxApply" type="button">Apply mask &amp; background</button>
       <p class="notice">Geometric masks and chroma key remove selected backgrounds. Output is opaque video. Still layers used as backgrounds fill the frame throughout the clip; import one using the visual layer controls.</p>
+      <h3>Subject cutout &amp; mask refinement</h3>
+      <p class="notice">Use a contrasting foreground seed for local automatic cutout, or import model-generated source-space alpha mattes. Local cutout is color-based, not semantic recognition. Review sampled edges and paint corrections.</p>
+      <div class="pair"><button id="fxAutoCutout" type="button">Generate subject cutout</button><label>Import AI matte JSON<input id="fxMatteFile" type="file" accept=".json,application/json"></label></div>
+      <div class="pair"><label>Feather (%)<input id="fxFeather" type="number" min="0" max="15" step=".5" value="0"></label><label>Expand / shrink (%)<input id="fxExpand" type="number" min="-15" max="15" step=".5" value="0"></label></div>
+      <label><input id="fxInvert" type="checkbox"> Invert mask</label>
+      <button id="fxRefine" type="button">Apply edge refinement</button>
+      <p id="fxMatteInfo" class="notice"></p>
+      <canvas id="fxMattePreview" width="64" height="36" hidden aria-label="Source-space alpha matte; click to position brush"></canvas>
+      <p class="notice">White is kept, black is removed. Tap the matte or enter source brush coordinates.</p>
+      <div class="pair"><label>Brush X (%)<input id="fxBrushX" type="number" min="0" max="100" value="50"></label><label>Brush Y (%)<input id="fxBrushY" type="number" min="0" max="100" value="50"></label></div>
+      <label>Brush radius (%)<input id="fxBrushRadius" type="number" min="1" max="50" value="10"></label>
+      <div class="pair"><button id="fxPaintKeep" type="button">Restore at playhead</button><button id="fxPaintRemove" type="button">Erase at playhead</button></div>
+      <details><summary>AI matte import format</summary><p>JSON with schema "sarah-subject-matte-v1", width and height (4–64), and up to 32 frames. Each frame contains time in source seconds and alpha, a lowercase hex string of one byte per row-major cell (00 transparent, ff opaque). No original image pixels or model code are imported.</p></details>
       <h3>Tracking &amp; stabilization</h3>
       <label>Track mode<select id="fxMode"><option value="saliency">Salient region</option><option value="object">Selected texture region</option><option value="face">Face region (experimental)</option></select></label>
       <div class="pair"><label>Source seed X (%)<input id="fxSeedX" type="number" min="0" max="100" value="50"></label><label>Source seed Y (%)<input id="fxSeedY" type="number" min="0" max="100" value="50"></label></div>
@@ -297,9 +310,13 @@
       <div class="pair"><label>Follow with text<select id="fxTrackText"></select></label><label>Follow with overlay<select id="fxTrackLayer"></select></label></div>
       <label class="audio-check"><input id="fxTrackMask" type="checkbox"> Follow with geometric mask</label>
       <div class="audio-actions"><button id="fxApplyTrack" type="button">Apply motion tracking</button><button id="fxClearTrack" type="button">Remove tracking</button><button id="fxStabilize" type="button">Apply stabilization</button><button id="fxClearStabilize" type="button">Remove stabilization</button></div>
+      <h3>Tracking correction</h3>
+      <div class="pair"><label>Source X (%)<input id="fxCorrectX" type="number" min="0" max="100" step=".1" value="50"></label><label>Source Y (%)<input id="fxCorrectY" type="number" min="0" max="100" step=".1" value="50"></label></div>
+      <div class="pair"><button id="fxCorrect" type="button">Set point at playhead</button><button id="fxDeletePoint" type="button">Remove selected point</button></div>
+      <div class="pair"><label>Tracking keyframe<select id="fxPoints"></select></label><button id="fxSeekPoint" type="button">Seek to keyframe</button></div>
       <p id="fxStatus" class="notice" role="status"></p><p id="fxGpu" class="notice"></p>
       <p class="notice">Sampled tracking can drift or lose a target. Stabilization estimates translation and crops slightly; it is not frame-by-frame optical stabilization. Review results before export.</p>
-      <button id="fxReset" type="button">Remove all W42 effects</button>
+      <button id="fxReset" type="button">Remove all mask and tracking effects</button>
     </section>
     <section id="motionPanel" class="slip-controls" hidden>
       <h3>Transitions &amp; motion</h3>

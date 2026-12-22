@@ -131,6 +131,7 @@ export function removeVisualLayer(p,clipId,id){
   const layers=validateVisualLayers(p.clips[locate(p,clipId)]);if(!layers.some(l=>l.id===id))throw new Error('Choose an image layer.');
   let next=p;const e=p.clips[locate(p,clipId)].effects42;
   if(e?.background?.layerId===id)next=setClipTools(next,clipId,{background:null});
+  if(e?.track?.layerId===id)next=setClipTools(next,clipId,{track:e.track.textId||e.track.mask?{...e.track,layerId:null}:null});
   return setLayers(next,clipId,layers.filter(l=>l.id!==id));
 }
 export function moveVisualLayer(p,clipId,id,delta){
@@ -1266,7 +1267,7 @@ export function setTextCue(p,id,q){
   return validateTextProject({...p,clips:p.clips.map((x,j)=>j===i?next:x)});
 }
 export function removeTextCue(p,id,qid){
-  const i=locate(p,id),c=p.clips[i];return {...p,clips:p.clips.map((x,j)=>j===i?withText(c,(c.textCues??[]).filter(q=>q.id!==qid)):x)};
+  let next=p;const i=locate(p,id),t=p.clips[i].effects42?.track;if(t?.textId===qid)next=setClipTools(p,id,{track:t.layerId||t.mask?{...t,textId:null}:null});const c=next.clips[i];return {...next,clips:next.clips.map((x,j)=>j===i?withText(c,(c.textCues??[]).filter(q=>q.id!==qid)):x)};
 }
 export function activeTextCues(c,t,kind){return (c.textCues??[]).filter(q=>q.kind===kind&&q.start<=t&&t<q.end);}
 export function textCueAnimation(q,t,speed=1){
@@ -1629,7 +1630,7 @@ export const EFFECTS42_DEFAULT_MASK=Object.freeze({mode:'none',x:.5,y:.5,width:.
 export const EFFECTS42_DEFAULT_BACKGROUND=Object.freeze({mode:'none',color:'#101820',blur:18,layerId:null});
 export const EFFECTS42_LIMIT=64;
 function checkedEffectPoints(c,points,kind){
-  let last=-1;return Object.freeze(textArray(points,EFFECTS42_LIMIT).map(q=>{
+  let last=-1;if(!points?.length)throw new Error('Choose at least one effect point.');return Object.freeze(textArray(points,EFFECTS42_LIMIT).map(q=>{
     textRecord(q,kind==='track'?['time','x','y']:['time','dx','dy']);
     const time=finite(q.time,0,c.source.duration,'effect time');if(time<=last)throw new Error('Effect times must increase.');last=time;
     return Object.freeze(kind==='track'?{time,x:finite(q.x,0,1,'track X'),y:finite(q.y,0,1,'track Y')}:{time,dx:finite(q.dx,-.05,.05,'stabilization X'),dy:finite(q.dy,-.05,.05,'stabilization Y')});
@@ -1638,14 +1639,24 @@ function checkedEffectPoints(c,points,kind){
 export function validateClipTools(c){
   if(!Object.hasOwn(c,'effects42'))return null;
   const d=Object.getOwnPropertyDescriptor(c,'effects42');if(!d?.enumerable||!Object.hasOwn(d,'value'))throw new Error('Invalid clip effects.');
-  const e=d.value;textRecord(e,[],['mask','background','track','stabilize']);const next={};
+  const e=d.value;textRecord(e,[],['mask','background','track','stabilize','refine','cutout']);const next={};
   if(!Reflect.ownKeys(e).length)throw new Error('Empty clip effects.');
   if(c.advancedGrade)throw new Error('Reset advanced grading before using W42 effects.');
   if(Object.hasOwn(e,'mask')){
     const m=e.mask;textRecord(m,Object.keys(EFFECTS42_DEFAULT_MASK));
-    if(!['rect','ellipse','chroma'].includes(m.mode)||typeof m.color!=='string'||!/^#[0-9a-f]{6}$/i.test(m.color))throw new Error('Invalid object mask.');
+    if(!['rect','ellipse','chroma','cutout'].includes(m.mode)||typeof m.color!=='string'||!/^#[0-9a-f]{6}$/i.test(m.color))throw new Error('Invalid object mask.');
     for(const key of ['x','y'])finite(m[key],0,1,'mask center');for(const key of ['width','height'])finite(m[key],.05,1,'mask size');
     finite(m.tolerance,0,1,'chroma tolerance');finite(m.softness,0,.5,'chroma softness');next.mask=Object.freeze({...m});
+  }
+  if(Object.hasOwn(e,'cutout')){
+    if(e.mask?.mode!=='cutout')throw new Error('Choose the subject cutout mask.');
+    next.cutout=validateCutout(c,e.cutout);
+  }else if(e.mask?.mode==='cutout')throw new Error('Import or generate a subject matte first.');
+  if(Object.hasOwn(e,'refine')){
+    if(!['rect','ellipse','cutout'].includes(e.mask?.mode))throw new Error('Refinement requires a shape or subject matte.');
+    const r=e.refine;textRecord(r,['feather','expand','invert']);
+    if(typeof r.invert!=='boolean')throw new Error('Invalid mask inversion.');
+    next.refine=Object.freeze({feather:finite(r.feather,0,.15,'mask feather'),expand:finite(r.expand,-.15,.15,'mask expansion'),invert:r.invert});
   }
   if(Object.hasOwn(e,'background')){
     const b=e.background;textRecord(b,Object.keys(EFFECTS42_DEFAULT_BACKGROUND));
@@ -1666,9 +1677,10 @@ export function validateClipTools(c){
   return Object.freeze(next);
 }
 export function setClipTools(p,id,patch){
-  const i=locate(p,id),c=p.clips[i];textRecord(patch,[],['mask','background','track','stabilize']);
+  const i=locate(p,id),c=p.clips[i];textRecord(patch,[],['mask','background','track','stabilize','refine','cutout']);
   const next={...c},e={...(c.effects42??{})};
   for(const k of Object.keys(patch)){if(patch[k]===null)delete e[k];else e[k]=patch[k];}
+  if(Object.hasOwn(patch,'mask')){if(e.mask?.mode!=='cutout')delete e.cutout;if(!['rect','ellipse','cutout'].includes(e.mask?.mode))delete e.refine;}
   if(Object.hasOwn(patch,'mask')&&e.track?.mask&&!['rect','ellipse'].includes(e.mask?.mode)){if(e.track.textId||e.track.layerId)e.track={...e.track,mask:false};else delete e.track;}
   if(Object.hasOwn(patch,'background')&&e.track?.layerId&&e.background?.layerId===e.track.layerId){if(e.track.textId||e.track.mask)e.track={...e.track,layerId:null};else delete e.track;}
   if(Object.keys(e).length){next.effects42=e;next.effects42=validateClipTools(next);}else delete next.effects42;
@@ -1716,4 +1728,99 @@ export function chromaKeyPixels(pixels,color,tolerance,softness){
     const v=softness===0?(distance>=tolerance?1:0):Math.max(0,Math.min(1,(distance-tolerance)/softness));
     pixels[i+3]=Math.round(pixels[i+3]*v*v*(3-2*v));
   }return pixels;
+}
+
+// W43: portable, bounded source-space mattes. Hex encodes one alpha byte per
+// cell, never source RGB or model code. Source-time coordinates survive trims.
+export const CUTOUT_LIMITS=Object.freeze({edge:64,frames:32,importBytes:300000});
+export const MASK_REFINE_DEFAULT=Object.freeze({feather:0,expand:0,invert:false});
+export function hasW43Effects(c){return !!(c.effects42?.cutout||c.effects42?.refine);}
+export function validateCutout(c,m){
+  textRecord(m,['width','height','method','frames']);
+  const {width:w,height:h}=m;
+  if(!Number.isInteger(w)||!Number.isInteger(h)||w<4||h<4||w>CUTOUT_LIMITS.edge||h>CUTOUT_LIMITS.edge||!['seeded','imported'].includes(m.method))throw new Error('Invalid subject matte dimensions or method.');
+  let last=-1;const frames=textArray(m.frames,CUTOUT_LIMITS.frames).map(f=>{
+    textRecord(f,['time','alpha']);const time=finite(f.time,0,c.source.duration,'matte time');
+    if(time<=last||typeof f.alpha!=='string'||f.alpha.length!==w*h*2||!/^[0-9a-f]+$/.test(f.alpha))throw new Error('Invalid subject matte frame.');
+    last=time;return Object.freeze({time,alpha:f.alpha});
+  });
+  if(!frames.length)throw new Error('Choose at least one subject matte.');
+  return Object.freeze({width:w,height:h,method:m.method,frames:Object.freeze(frames)});
+}
+export function importSubjectMatte(c,text){
+  if(typeof text!=='string'||text.length>CUTOUT_LIMITS.importBytes)throw new Error('Matte file is too large.');
+  let v;try{v=JSON.parse(text);}catch{throw new Error('Invalid matte JSON.');}
+  textRecord(v,['schema','width','height','frames']);if(v.schema!=='sarah-subject-matte-v1')throw new Error('Unsupported matte format.');
+  return validateCutout(c,{width:v.width,height:v.height,frames:v.frames,method:'imported'});
+}
+const encodeAlpha=a=>Array.from(a,v=>v.toString(16).padStart(2,'0')).join('');
+const decodeAlpha=s=>Uint8ClampedArray.from({length:s.length/2},(_,i)=>parseInt(s.slice(i*2,i*2+2),16));
+export function matteAt(m,t){
+  const frames=m.frames;let a=frames[0],b=a;
+  for(const f of frames){if(f.time<=t)a=f;if(f.time>=t){b=f;break;}b=f;}
+  const alpha=decodeAlpha(a.alpha);if(a===b)return alpha;
+  const other=decodeAlpha(b.alpha),p=Math.max(0,Math.min(1,(t-a.time)/(b.time-a.time)));
+  for(let i=0;i<alpha.length;i++)alpha[i]=Math.round(alpha[i]+(other[i]-alpha[i])*p);return alpha;
+}
+// Bounded separable morphology then box feather, including zero padding.
+export function refineMatte(alpha,w,h,ref=MASK_REFINE_DEFAULT){
+  let a=alpha;const dim=Math.min(w,h),expand=Math.round(Math.abs(ref.expand)*dim),blur=Math.round(ref.feather*dim);
+  function pass(input,r,axis,kind){
+    if(!r)return input;const out=new Uint8ClampedArray(w*h);
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+      let v=kind==='min'?255:0;
+      for(let k=-r;k<=r;k++){const xx=x+(axis===0?k:0),yy=y+(axis===1?k:0),q=xx<0||xx>=w||yy<0||yy>=h?0:input[yy*w+xx];v=kind==='max'?Math.max(v,q):kind==='min'?Math.min(v,q):v+q;}
+      out[y*w+x]=kind==='mean'?v/(2*r+1):v;
+    }return out;
+  }
+  if(expand){const mode=ref.expand>0?'max':'min';a=pass(pass(a,expand,0,mode),expand,1,mode);}
+  if(blur)a=pass(pass(a,blur,0,'mean'),blur,1,'mean');
+  if(ref.invert)a=Uint8ClampedArray.from(a,v=>255-v);return a;
+}
+export function paintSubjectMatte(p,id,{time,x,y,radius,keep}){
+  const c=p.clips[locate(p,id)],m=c.effects42?.cutout;if(!m)throw new Error('Choose a subject matte.');
+  finite(time,c.start,c.end,'brush time');finite(x,0,1,'brush X');finite(y,0,1,'brush Y');finite(radius,.01,.5,'brush radius');if(typeof keep!=='boolean')throw new Error('Invalid brush mode.');
+  const a=matteAt(m,time);
+  for(let j=0;j<m.height;j++)for(let i=0;i<m.width;i++)if(Math.hypot((i+.5)/m.width-x,(j+.5)/m.height-y)<=radius)a[j*m.width+i]=keep?255:0;
+  const frames=m.frames.filter(f=>Math.abs(f.time-time)>.001);frames.push({time,alpha:encodeAlpha(a)});frames.sort((a,b)=>a.time-b.time);
+  return setClipTools(p,id,{cutout:{...m,frames}});
+}
+export function correctEffectTrack(p,id,{time,x,y,remove=false}){
+  const c=p.clips[locate(p,id)],t=c.effects42?.track;if(!t)throw new Error('Apply tracking first.');
+  finite(time,c.start,c.end,'correction time');const points=t.points.filter(q=>Math.abs(q.time-time)>.001);
+  if(remove&&points.length===t.points.length)throw new Error('No tracking point at the playhead. Seek to its source time.');
+  if(!remove){points.push({time,x:finite(x,0,1,'track X'),y:finite(y,0,1,'track Y')});points.sort((a,b)=>a.time-b.time);}
+  return setClipTools(p,id,{track:points.length?{...t,points}:null});
+}
+// Shape matte at a small output-space grid; shared by WebGL and CPU.
+export function shapeMatte(w,h,m,ref=MASK_REFINE_DEFAULT){
+  const a=new Uint8ClampedArray(w*h),rx=Math.max(.001,m.width/2+ref.expand),ry=Math.max(.001,m.height/2+ref.expand);
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const dx=Math.abs((x+.5)/w-m.x)/rx,dy=Math.abs((y+.5)/h-m.y)/ry,d=m.mode==='ellipse'?Math.hypot(dx,dy):Math.max(dx,dy);
+    const dist=(1-d)*Math.min(rx,ry),v=ref.feather?Math.max(0,Math.min(1,.5+dist/ref.feather)):Number(dist>=0);
+    a[y*w+x]=255*(ref.invert?1-v:v);
+  }return a;
+}
+// Class-agnostic seeded foreground extraction, not semantic AI. Compare
+// colors to central foreground and border backgrounds, then retain only a
+// component connected to the seed. Reject ambiguous/empty results.
+export function sampleSubjectCutout(c,samples,seed){
+  if(!samples.length||!seed||![seed.x,seed.y].every(v=>Number.isFinite(v)&&v>=0&&v<=1))throw new Error('Choose a valid foreground seed.');
+  const w=48,h=Math.max(8,Math.min(48,Math.round(48*samples[0].height/samples[0].width))),frames=[];
+  let cx=seed.x,cy=seed.y,observed=0;
+  const selected=samples.filter((_,i)=>i===0||i===samples.length-1||i%Math.ceil(samples.length/(CUTOUT_LIMITS.frames-2))===0);
+  for(const s of selected){
+    const colors=Array.from({length:w*h},(_,i)=>{const x=Math.min(s.width-1,Math.floor((i%w+.5)/w*s.width)),y=Math.min(s.height-1,Math.floor((Math.floor(i/w)+.5)/h*s.height)),j=4*(y*s.width+x);return [s.pixels[j],s.pixels[j+1],s.pixels[j+2]];});
+    const sx=Math.min(w-1,Math.floor(cx*w)),sy=Math.min(h-1,Math.floor(cy*h)),fg=colors[sy*w+sx],bg=colors.filter((_,i)=>i%w===0||i%w===w-1||i<w||i>=w*(h-1));
+    const dist=(a,b)=>(a[0]-b[0])**2+(a[1]-b[1])**2+(a[2]-b[2])**2;
+    const nearBg=a=>Math.min(...bg.map(b=>dist(a,b))), contrast=nearBg(fg);
+    if(contrast<900){frames.push({time:s.time,alpha:'00'.repeat(w*h)});continue;}
+    const eligible=colors.map(a=>dist(a,fg)<Math.min(30000,nearBg(a)*.8)),a=new Uint8ClampedArray(w*h),queue=[sy*w+sx];a[queue[0]]=255;
+    for(let k=0;k<queue.length;k++){const i=queue[k],x=i%w,y=Math.floor(i/w);for(const j of [x>0?i-1:-1,x<w-1?i+1:-1,y>0?i-w:-1,y<h-1?i+w:-1])if(j>=0&&eligible[j]&&!a[j]){a[j]=255;queue.push(j);}}
+    if(queue.length<4||queue.length>w*h*.9){frames.push({time:s.time,alpha:'00'.repeat(w*h)});continue;}
+    cx=queue.reduce((sum,i)=>sum+(i%w+.5)/w,0)/queue.length;cy=queue.reduce((sum,i)=>sum+(Math.floor(i/w)+.5)/h,0)/queue.length;observed++;
+    frames.push({time:s.time,alpha:encodeAlpha(a)});
+  }
+  if(!observed)throw new Error('No distinct foreground matched. Try a contrasting seed or import a semantic matte.');
+  return {clipId:c.id,observed,total:selected.length,cutout:validateCutout(c,{width:w,height:h,method:'seeded',frames})};
 }
