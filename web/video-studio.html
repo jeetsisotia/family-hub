@@ -11,7 +11,7 @@
   <a href="./#studio" class="back" aria-label="Return to SARAH AI Studio"><span aria-hidden="true">‹</span> SARAH AI</a>
   <h1>Video Studio</h1>
   <button id="export" class="primary" disabled>Export clip</button>
-  <label class="export-profile">Edited export<select id="exportProfile"><option value="standard">Standard · up to 1280 px</option><option value="balanced">Balanced · up to 960 px</option><option value="compact">Compact · up to 640 px</option></select></label>
+  <label class="export-profile">Edited export<select id="exportProfile"><option value="standard">Standard · up to 1280 px</option><option value="balanced">Balanced · up to 960 px</option><option value="compact">Compact · up to 640 px</option><option value="fullhd">Full HD · up to 1920 px</option><option value="uhd">4K · up to 3840 px</option></select></label>
   </div>
 </header>
 <main class="workspace">
@@ -26,6 +26,16 @@
   <div id="projectTransport" class="transport project-transport" hidden><button id="playProject" type="button" disabled>Play all</button><input id="projectSeek" aria-label="Seek through entire project" type="range" min="0" max="1" step="any" value="0" disabled><output id="projectTime" aria-label="Project time">0:00 / 0:00</output></div>
   <p id="status" role="status" aria-live="polite">Choose videos. Files stay on this device.</p>
   <p id="exportHint" class="notice" role="status" hidden></p>
+  <details id="export51Controls">
+    <summary>Advanced export &amp; queue</summary>
+    <div class="pair"><label>Output mode<select id="exportMode51"><option value="auto">Copy unchanged when possible</option><option value="encode">Always encode</option></select></label><label>Format<select id="exportFormat51"><option value="auto">Browser default</option><option value="mp4">MP4</option><option value="webm">WebM</option></select></label></div>
+    <div class="pair"><label>Frame rate target<select id="exportFPS51"><option value="30">30 FPS</option><option value="60">60 FPS</option></select></label><label>Video bitrate (Mbps, 0 = auto)<input id="exportBitrate51" type="number" min="0" max="50" step=".5" value="0"></label></div>
+    <div class="pair"><label>Audio bitrate<select id="exportAudio51"><option value="128000">128 kbps</option><option value="192000">192 kbps</option><option value="256000">256 kbps</option></select></label><label>Encoder<select id="exportEncoder51"><option value="auto">Browser-managed</option><option value="efficient">Require power-efficient report</option></select></label></div>
+    <p id="exportSpec51" class="notice"></p><button id="exportProbe51" type="button">Check encoder capability</button><p id="exportCapability51" class="notice">Hardware acceleration depends on the browser and device.</p>
+    <div class="pair"><button id="exportEnqueue51" type="button">Add to export queue</button><button id="exportRun51" type="button">Run queue</button></div>
+    <p id="exportQueueInfo51" class="notice"></p><div id="exportQueue51"></div>
+    <p class="notice">4K is source-capped; effects and dissolves remain capped at 1280 px. FPS and bitrates are encoder targets. Queue jobs are local snapshots; save results before clearing or closing the page.</p>
+  </details>
   <div id="export-panel" hidden><progress id="progress" max="1" value="0" aria-label="Export progress"></progress><button id="cancel">Cancel export</button></div>
   <div id="result" hidden><p id="result-details"></p><a id="download" class="primary" download>Save video</a><button id="share" hidden>Share</button></div>
 </section>
@@ -539,7 +549,7 @@
     <div class="advanced-actions"><button type="button" id="resetAdvanced">Reset advanced grade</button><button type="button" id="retryAdvanced">Retry preview</button></div>
     <p id="advancedStatus" role="status" aria-live="polite">Select a clip and adjust a colour range.</p>
   </fieldset>
-  <div class="project-footer"><p id="limits">Active projects are temporary on this page. No fixed import byte, duration, source-count or clip-count quota; device resources and decoding apply (up to 4096 px source edge). Undo/redo retains 30 edit steps; clear history to release removed media. An unchanged single clip can be saved as the original file with its metadata, without a fixed byte quota. Experimental edited export supports up to 32 clips totaling 1 to 60 seconds, up to 1280 px on the longest side, with a temporary 100 MiB recording buffer for memory safety. Unsupported speed and advanced colour edits remain preview-only.</p>
+  <div class="project-footer"><p id="limits">Active projects are temporary on this page. No fixed import byte, duration, source-count or clip-count quota; device resources and decoding apply (up to 4096 px source edge). Undo/redo retains 30 edit steps; clear history to release removed media. An unchanged single clip can be saved as the original file with its metadata, without a fixed byte quota. Experimental edited export supports up to 32 clips totaling 1 to 60 seconds, up to 3840 px for compatible projects (1280 px for effects/dissolves), with a temporary 100 MiB recording buffer for memory safety. Unsupported speed and advanced colour edits remain preview-only.</p>
   <button id="clearHistory" type="button" disabled>Clear edit history</button><button id="clear" class="danger">Discard project</button></div>
 </section>
 </main>

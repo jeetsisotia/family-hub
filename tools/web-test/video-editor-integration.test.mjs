@@ -165,7 +165,7 @@ test('import cancellation preserves completed clips and prior project, clear-rac
 test('source lifecycle is tied to retained history and manual clear retains current project',()=>{
  const html=file('video-studio.html'),script=file('video-studio.mjs');
  assert.match(script,/appendHistory\(history,cursor,next\)\);pruneSources\(\)/);
- assert.match(script,/unreferencedSourceIds\(history,sources.keys\(\)\)/);
+ assert.match(script,/exportQueue51\.pins\(\)/);
  assert.match(script,/history=\[project\(\)\];cursor=0;pruneSources\(\);sync\(\)/);
  assert.match(html,/id="clearHistory"[^>]*disabled/);
  assert.match(html,/id="import-panel" hidden/);
@@ -297,7 +297,7 @@ test('recorder accepts verified advancing frames and rejects incomplete or inter
    }
    const input=new Video(),second=new Video(),probe=new Video();if(mode==='missing output audio')probe.audioTracks=[];let videoCount=0,draws=0,frames=0,recorder,active=input;
    const track=kind=>({kind,readyState:'live',stop(){this.readyState='ended';events.push('stop:'+kind);}});
-   const vt=track('video'),at=track('audio'),all=[vt];
+   const vt=track('video'),at=track('audio'),all=[vt];if(mode==='60 track capped')vt.getSettings=()=>({frameRate:30});
    const stream={getVideoTracks:()=>[vt],getTracks:()=>all,addTrack(t){all.push(t);}};
    const dest={stream:{getAudioTracks:()=>[at],getTracks:()=>[at]}};
    const node=()=>({connect(){},disconnect(){events.push('disconnect');}});
@@ -313,7 +313,7 @@ test('recorder accepts verified advancing frames and rejects incomplete or inter
    }
    let audio;
    class Recorder extends EventTarget{
-     constructor(){super();recorder=this;this.state='inactive';this.mimeType='video/mp4';}
+     constructor(){super();recorder=this;this.state='inactive';this.mimeType=mode==='format mismatch'?'video/webm':'video/mp4';}
      start(){this.state='recording';events.push('started');}
      pause(){this.state='paused';events.push('pause encoder');queueMicrotask(()=>{
        if(mode==='sequence cancel pause'){controller.abort();return;}
@@ -394,7 +394,7 @@ test('recorder accepts verified advancing frames and rejects incomplete or inter
        if(mode==='speed wrong segment rate')segments[0].speed=1;
        if(mode==='speed wrong source span')segments[0].sourceEnd=2.5;
        result=await ctx.recordSequence({...plan,duration:renderDuration,segments,...(nativeAudio?{audioMix:[{id:'first',nativeClip:true,start:1,end:3,offset:0,speed:1,volume:.8,audio:{muted:false,fadeIn:1,fadeOut:0,keyframes:[{time:1,gain:.2},{time:3,gain:1}],...(mode==='sequence mixed processing'?{normalization:2,compress:true}:{})}}],headroom:2}:mixedAudio?{audioMix:[{id:'independent'}]}:{})},'video/mp4',controller.signal,sink);
-     }else result=await ctx.recordClip(plan,'video/mp4',controller.signal,sink);
+     }else result=await ctx.recordClip({...plan,...(mode.startsWith('60 ')?{export51:true,fps:60}:{}),...(mode==='queue byte cap'?{recordingByteLimit:4}:{})},'video/mp4',controller.signal,sink);
    }catch(e){error=e;}
    assert.ok(events.includes('audio closed'),mode+' closes audio');
    if(!['speed wrong span','speed wrong segment rate','speed wrong source span'].includes(mode))assert.ok(events.includes('unload input'),mode+' unloads video');
@@ -420,7 +420,7 @@ test('recorder accepts verified advancing frames and rejects incomplete or inter
    ['backwards',/time jumped/],['waiting',/interrupted/],['not decoded',/interrupted/],
    ['seek during playback',/time jumped/],['audio suspended',/recording was interrupted/],
    ['track ended',/recording was interrupted/],['early recorder stop',/interrupted|stopped before/],['cancel',/cancelled/],
-   ['oversize',/temporary recording buffer/],['bad output duration',/duration or dimensions/],['undecoded output',/could not be decoded/],['undecoded ending',/ending could not be decoded/],['missing output audio',/audio stream could not be verified/]
+   ['format mismatch',/Unexpected recording format/],['60 target too slow',/could not sustain/],['60 track capped',/does not support the 60 FPS/],['queue byte cap',/available queue recording buffer/],['oversize',/temporary recording buffer/],['bad output duration',/duration or dimensions/],['undecoded output',/could not be decoded/],['undecoded ending',/ending could not be decoded/],['missing output audio',/audio stream could not be verified/]
  ]){
    const {result,error}=await simulate(mode);assert.equal(result,undefined,mode);assert.match(String(error?.message),expected,mode);
  }

@@ -1,0 +1,63 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import * as m from '../../web/video-editor-core.mjs';
+const source=(w=3840,h=2160,duration=2)=>({id:'s',name:'clip.mp4',type:'video/mp4',size:100,duration,width:w,height:h});
+const p=(src=source())=>m.addClip(m.newProject(),src,'c');
+const settings=(v={})=>({profile:'standard',format:'auto',fps:30,bitrate:0,audioBitrate:128000,mode:'auto',encoder:'auto',...v});
+const plan=(project,opts={})=>m.advancedExportPlan51(project,m.exportPlan(project),settings(opts));
+test('W51 4K and 60 target are source-capped with bounded dimensions, bitrate and audio',()=>{
+ const project=p(),out=plan(project,{profile:'uhd',fps:60,bitrate:20e6,audioBitrate:192000});
+ assert.equal(out.width,3840);assert.equal(out.height,2160);assert.equal(out.fps,60);assert.equal(out.videoBitrate,20e6);assert.equal(out.audioBitrate,192000);assert.equal(out.export51,true);
+ m.validateRecordingSize51({...out,segments:[{clip:out.clip}]});assert.throws(()=>m.validateRecordingSize51({...out,export51:false,segments:[{clip:out.clip}]}));
+ const smaller=plan(p(source(640,360)),{profile:'uhd'});assert.equal(smaller.width,640);assert.equal(smaller.height,360);
+ const square=plan(p(source(4096,4096)),{profile:'uhd'});assert.ok(square.width*square.height<=3840*2160);assert.equal(square.width,square.height);
+ const vertical=plan(m.setProjectAspect(project,'9:16'),{profile:'uhd'});assert.deepEqual([vertical.width,vertical.height],[2160,3840]);
+});
+test('4K effect safety gate and estimated recording memory reject unsafe requests',()=>{
+ const project=m.setClipTools(p(),'c',{color50:{mix:1,autoExposure:false,autoWhiteBalance:false,look:'natural',scenes:[{time:0,exposure:0,gain:[1,1,1],confidence:0}]}});
+ assert.throws(()=>plan(project,{profile:'uhd'}),/1280 px/);assert.ok(plan(project).width<=1280);
+ assert.throws(()=>plan(p(source(3840,2160,60)),{profile:'uhd',fps:60}),/100 MiB/);
+ assert.throws(()=>plan(p(),{bitrate:50_000_001}));assert.throws(()=>plan(p(),{fps:59}));assert.throws(()=>plan(p(),{bitrate:10000}));
+});
+test('explicit containers never silently substitute; default exact-copy remains intact',()=>{
+ const onlyWebm=x=>x.startsWith('video/webm');
+ assert.equal(m.pickExportMime51(onlyWebm,'mp4'),null);
+ assert.match(m.pickExportMime51(onlyWebm,'webm'),/^video\/webm/);assert.match(m.pickExportMime51(onlyWebm,'auto'),/^video\/webm/);
+ assert.equal(m.forceEncoding51(settings()),false);for(const v of [{mode:'encode'},{format:'webm'},{fps:60},{profile:'uhd'},{encoder:'efficient'},{bitrate:8e6}])assert.equal(m.forceEncoding51(settings(v)),true);
+ assert.ok(m.originalCopyPlan(p()));
+});
+test('power-efficient candidate probe configuration and 60 fps cadence gate',()=>{
+ const out=plan(p(),{profile:'uhd',fps:60,encoder:'efficient'}),cfg=m.encodingConfig51(out,'video/mp4;codecs=avc1.640034,mp4a.40.2');
+ assert.equal(out.requirePowerEfficient,true);assert.equal(cfg.type,'record');assert.equal(cfg.video.width,3840);assert.equal(cfg.video.framerate,60);assert.match(cfg.video.contentType,/avc1.640034/);assert.match(cfg.audio.contentType,/mp4a.40.2/);
+ assert.throws(()=>m.verifyFrameCadence51(out,99),/60 FPS/);m.verifyFrameCadence51(out,100);m.verifyFrameCadence51({...out,fps:30},1);
+});
+test('queue retains detached project snapshots, serial order, memory and media pins',()=>{
+ const q=new m.ExportQueue51(),project=p(source(640,360)),choice={mode:'record',plan:plan(project),mime:'video/webm'};
+ const a=q.add('a',project,choice),b=q.add('b',project,choice);project.clips[0].title='new';choice.plan.width=2;
+ assert.equal(a.project.clips[0].title,'');assert.equal(a.choice.plan.width,640);
+ assert.deepEqual(m.unreferencedSourceIds(q.pins(),['s','other']),['other']);
+ assert.equal(q.next(),a);assert.equal(q.next(),null);assert.equal(q.remove('a'),null);
+ q.complete(a,{size:m.EXPORT51_LIMITS.queueBytes-10});assert.equal(a.state,'done');assert.equal(q.pins().length,1);
+ assert.equal(q.next(),b);assert.throws(()=>q.complete(b,{size:11}),/buffer/);q.fail(b,'cancelled',true);assert.equal(b.state,'cancelled');assert.equal(q.pins().length,0);
+ q.remove('a');assert.equal(q.bytes(),0);q.clear();assert.equal(q.jobs.length,0);
+});
+test('queue rejects over-capacity and encoded snapshot requirement',()=>{
+ const q=new m.ExportQueue51(),project=p(source(640,360)),choice={mode:'record',plan:plan(project),mime:'video/webm'};
+ for(let i=0;i<4;i++)q.add('j'+i,project,choice);assert.throws(()=>q.add('j4',project,choice),/full/);q.clear();assert.throws(()=>q.add('o',project,{mode:'original'}),/encoded/);
+});
+test('recorder honors captured FPS, bitrate, container and queue buffer; queue URLs are released',async()=>{
+ const s=await readFile(new URL('../../web/video-studio.mjs',import.meta.url),'utf8');
+ assert.match(s,/captureStream\(plan.fps\?\?30\)/);assert.match(s,/audioBitsPerSecond:plan.audioBitrate/);assert.match(s,/verifyFrameCadence51\(plan,drawCount\)/);assert.match(s,/type.split\(';\'\)\[0\].toLowerCase\(\)!==mime.split/);assert.match(s,/recordedBytes>byteLimit/);assert.match(s,/exportQueue51.pins\(\)/);assert.match(s,/for\(const url of queueUrls51.values\(\)\)URL.revokeObjectURL\(url\)/);
+});
+test('queue runner processes serial snapshots, stops on cancellation, and retains completed downloads',async()=>{
+ const {runInNewContext}=await import('node:vm'),s=await readFile(new URL('../../web/video-studio.mjs',import.meta.url),'utf8');
+ const code=s.slice(s.indexOf('async function runExportQueue51(){'),s.indexOf('function initExport51(){'));
+ const q=new m.ExportQueue51(),project=p(source(640,360)),choice={mode:'record',plan:plan(project),mime:'video/webm'};
+ q.add('first',project,choice);q.add('second',project,choice);q.add('third',project,choice);
+ const events=[],elements=new Map(),ctx={queue51:()=>q,queueRunning51:false,generation:1,document:{hidden:false},loading:false,exportAbort:null,busy:()=>false,previewStop(){},discardResult(){},pruneSources(){},sync(){},status:v=>events.push(v),
+   $:id=>{if(!elements.has(id))elements.set(id,{});return elements.get(id);},LIMITS:m.LIMITS,AbortController,File,signalCheck:s=>{if(s.aborted)throw Error('cancelled');},errorText:e=>e.message,
+   recordClip:async(_plan,_mime,signal,onProgress)=>{events.push('render');onProgress(.5);if(events.filter(e=>e==='render').length===2){ctx.exportAbort.abort();throw Error('cancelled');}return {blob:new Blob(['result'],{type:'video/webm'}),ext:'webm'};}};
+ runInNewContext(code,ctx);await ctx.runExportQueue51();
+ assert.deepEqual(q.jobs.map(j=>j.state),['done','cancelled','queued']);assert.equal(q.jobs[0].result.size,6);assert.equal(q.jobs[1].result,null);assert.equal(q.pins().length,1);assert.equal(ctx.queueRunning51,false);assert.equal(ctx.exportAbort,null);assert.equal(elements.get('export-panel').hidden,true);
+});

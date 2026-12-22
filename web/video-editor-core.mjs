@@ -2379,3 +2379,66 @@ export function parseColorPreset50(text,id){
   if(v.keys.length||v.mask.points.length)throw new Error('Color presets cannot contain source-time data.');
   identifier(id);return {...v,id};
 }
+
+// W51: capability-gated real-time encoding. Higher output sizes are allowed
+// only for the bounded simple-render path; existing pixel effects stay capped.
+export const EXPORT51_LIMITS=Object.freeze({jobs:4,queueBytes:100*1024*1024,maxEdge:3840,maxPixels:3840*2160,maxBitrate:50_000_000});
+export const EXPORT51_PROFILES=Object.freeze({compact:{edge:640,bitrate:2_500_000},balanced:{edge:960,bitrate:5_000_000},standard:{edge:1280,bitrate:8_000_000},fullhd:{edge:1920,bitrate:12_000_000},uhd:{edge:3840,bitrate:24_000_000}});
+export function exportSettings51(v){
+  textRecord(v,['profile','format','fps','bitrate','audioBitrate','mode','encoder']);
+  if(!Object.hasOwn(EXPORT51_PROFILES,v.profile)||!['auto','mp4','webm'].includes(v.format)||![30,60].includes(v.fps)||!['auto','encode'].includes(v.mode)||!['auto','efficient'].includes(v.encoder)||![128000,192000,256000].includes(v.audioBitrate))throw new Error('Invalid export settings.');
+  const bitrate=finite(v.bitrate,0,EXPORT51_LIMITS.maxBitrate,'video bitrate');if(bitrate!==0&&bitrate<500000)throw new Error('Video bitrate must be at least 0.5 Mbps.');
+  return Object.freeze({...v,bitrate});
+}
+export function forceEncoding51(v){return v.mode==='encode'||v.profile!=='standard'||v.format!=='auto'||v.fps!==30||v.bitrate!==0||v.audioBitrate!==128000||v.encoder!=='auto';}
+export function pickExportMime51(supported,format='auto',fps=30){
+  if(format==='auto')return pickMime(supported);
+  const candidates=format==='mp4'?(fps===60?['video/mp4;codecs=avc1.640034,mp4a.40.2','video/mp4']:['video/mp4','video/mp4;codecs=avc1.42001F,mp4a.40.2']):format==='webm'?['video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm']:[];
+  for(const mime of candidates)try{if(supported(mime))return mime;}catch{}return null;
+}
+export function exportFrameLimit51(clips){
+  return clips.some(c=>c.effects42||c.visualEffects?.dissolve||c.advancedGrade||TONE_KEYS.some(k=>c.grade?.[k]))?1280:EXPORT51_LIMITS.maxEdge;
+}
+export function advancedExportPlan51(p,plan,settings){
+  const v=exportSettings51(settings),profile=EXPORT51_PROFILES[v.profile];
+  let {width,height}=projectFrameSize(p,p.clips[0],profile.edge);
+  if(width*height>EXPORT51_LIMITS.maxPixels){const edge=Math.floor(Math.max(width,height)*Math.sqrt(EXPORT51_LIMITS.maxPixels/(width*height)));({width,height}=projectFrameSize(p,p.clips[0],edge));}
+  if(Math.max(width,height)>exportFrameLimit51(p.clips))throw new Error('This project uses effects that require a 1280 px export cap. Choose Standard or lower.');
+  const bitrate=v.bitrate||Math.round(profile.bitrate*(v.fps===60?1.35:1));
+  if((bitrate+v.audioBitrate)*plan.duration/8>LIMITS.recordingBytes*.95)throw new Error('Estimated export exceeds the 100 MiB buffer. Reduce bitrate or duration.');
+  return {...plan,width,height,fps:v.fps,videoBitrate:bitrate,audioBitrate:v.audioBitrate,requirePowerEfficient:v.encoder==='efficient',export51:true,
+    ...(plan.segments?{segments:plan.segments.map(s=>({...s,fit:s.clip.reframeKeys?{width,height,left:0,top:0}:s.clip.effects42?.enhance?.upscale?fitFrameUpscale(s.clip.source.width,s.clip.source.height,width,height):fitFrame(s.clip.source.width,s.clip.source.height,width,height)}))}:{})};
+}
+export function validateRecordingSize51(plan){
+  const clips=plan.segments?.map(s=>s.clip)??[];
+  const cap=plan.export51===true?exportFrameLimit51(clips):1280;
+  if([plan.width,plan.height].some(n=>!Number.isInteger(n)||n<2||n>cap||n%2)||plan.width*plan.height>EXPORT51_LIMITS.maxPixels||![30,60].includes(plan.fps??30)||(!plan.export51&&plan.fps===60))throw new Error('Invalid bounded render sequence.');
+}
+export function encodingConfig51(plan,mime){
+  const mp4=mime.toLowerCase().startsWith('video/mp4'),codecs=mime.match(/codecs\s*=\s*"?([^";]+)/i)?.[1]?.split(',').map(x=>x.trim())??[];
+  const video=codecs[0]||(mp4?(plan.fps===60?'avc1.640034':'avc1.640033'):'vp8'),audio=codecs[1]||(mp4?'mp4a.40.2':'opus');
+  return {type:'record',video:{contentType:'video/'+(mp4?'mp4':'webm')+';codecs="'+video+'"',width:plan.width,height:plan.height,bitrate:plan.videoBitrate,framerate:plan.fps??30},audio:{contentType:'audio/'+(mp4?'mp4':'webm')+';codecs="'+audio+'"',channels:'2',bitrate:plan.audioBitrate??128000,samplerate:48000}};
+}
+export function verifyFrameCadence51(plan,draws){
+  if(plan.fps===60&&draws<Math.max(1,Math.floor(plan.duration*50)))throw new Error('The device could not sustain the 60 FPS render target. Retry at 30 FPS. No file was saved.');
+}
+// Queue holds at most four immutable render snapshots and a shared result
+// budget. Media references are pinned by the studio until the job finishes.
+export class ExportQueue51{
+  constructor(){this.jobs=[];}
+  add(id,project,choice){
+    identifier(id);if(this.jobs.length>=EXPORT51_LIMITS.jobs||this.jobs.some(j=>j.id===id))throw new Error('Export queue is full. Remove a job first.');
+    if(!choice?.plan||!choice.mime||choice.mode==='original')throw new Error('Choose an encoded export to queue.');
+    const j={id,project:structuredClone(project),choice:structuredClone(choice),state:'queued',progress:0,result:null,error:''};this.jobs.push(j);return j;
+  }
+  next(){if(this.jobs.some(j=>j.state==='running'))return null;const j=this.jobs.find(j=>j.state==='queued');if(j)j.state='running';return j??null;}
+  bytes(){return this.jobs.reduce((n,j)=>n+(j.result?.size??0),0);}
+  complete(j,file){if(!this.jobs.includes(j)||j.state!=='running')throw new Error('Export job is no longer active.');
+    if(!Number.isSafeInteger(file?.size)||file.size<1||file.size>EXPORT51_LIMITS.queueBytes-this.bytes())throw new Error('Export queue result buffer is full. Remove saved results and retry.');
+    j.result=file;j.progress=1;j.state='done';j.project=null;return j;
+  }
+  fail(j,message,cancelled=false){if(!this.jobs.includes(j)||j.state!=='running')return;j.error=String(message);j.state=cancelled?'cancelled':'failed';j.project=null;}
+  remove(id){const i=this.jobs.findIndex(j=>j.id===id);if(i<0||this.jobs[i].state==='running')return null;return this.jobs.splice(i,1)[0];}
+  pins(){return this.jobs.filter(j=>j.state==='queued'||j.state==='running').map(j=>j.project);}
+  clear(){this.jobs.length=0;}
+}
