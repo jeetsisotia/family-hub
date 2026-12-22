@@ -1,5 +1,6 @@
 import { LIMITS, newProject, validateSource, validateFileSize, advanceRecordingBytes, addClip, editClip, splitClip, moveClip, removeClip,
   clipSpeed, clipDuration, totalDuration, buildTimeline, locateTimelineTime, timelineTimeForClip, appendHistory, unreferencedSourceIds, gradeFilter, setProjectAspect, projectFrameSize, fitFrame, exportPlan, originalCopyPlan, originalCopyFile, mediaFileType, pickMime, BASIC_KEYS, TONE_KEYS, NEUTRAL, applyTone } from './video-editor-core.mjs';
+import * as editorCore from './video-editor-core.mjs';
 
 const $ = id => document.getElementById(id), player=$('player'), canvas=$('preview');
 const sources=new Map();
@@ -7,6 +8,7 @@ let history=[newProject()], cursor=0, selected=null, previewAbort=null, importAb
 let generation=0, frame=0, resultUrl=null, resultFile=null, loading=false, previewReady=false, playNonce=0;
 let analysisAbort=null,autoEditResult=null,autoEditRevision=0,autoEditModules=null;
 let draftJob=null,draftDownloadUrl=null;
+let advancedTask=null,advancedState='idle',advancedRendered=null;
 let sequenceRun=null,sequenceCompleted=false,timelineOwner=null,timelineCache=null,previewFrameOwner=null,previewFrameSize=null;
 const project=()=>history[cursor], current=()=>project().clips.find(c=>c.id===selected);
 function timeline(){
@@ -88,18 +90,21 @@ function drawFrame(video,dest,clip) {
       if(!canTone)throw new Error('Manual tone processing is unavailable in this browser.');
       const image=ctx.getImageData(left,top,w,h);applyTone(image.data,clip.grade);ctx.putImageData(image,left,top);
     }
-    if(clip.title){
-      const px=Math.max(14,Math.round(dest.width/28));ctx.font='600 '+px+'px system-ui,sans-serif';
-      ctx.textAlign='center';ctx.textBaseline='middle';
-      const words=clip.title.trim().split(/\s+/),lines=[];let line='';
-      for(const word of words){const next=line?line+' '+word:word;if(ctx.measureText(next).width>dest.width*.86&&line){lines.push(line);line=word;}else line=next;}
-      if(line)lines.push(line);
-      const y=dest.height*.84-(lines.length-1)*px*.62;
-      ctx.fillStyle='rgba(0,0,0,.64)';ctx.fillRect(dest.width*.04,y-px*.75,dest.width*.92,lines.length*px*1.25);
-      ctx.fillStyle='#fff';lines.forEach((s,i)=>ctx.fillText(s,dest.width/2,y+i*px*1.25,dest.width*.86));
-    }
+    drawTitle(ctx,dest.width,dest.height,clip);
   }finally{ctx.restore();}
   return true;
+}
+function drawTitle(ctx,width,height,clip){
+  if(clip.title){
+      const px=Math.max(14,Math.round(width/28));ctx.font='600 '+px+'px system-ui,sans-serif';
+      ctx.textAlign='center';ctx.textBaseline='middle';
+      const words=clip.title.trim().split(/\s+/),lines=[];let line='';
+      for(const word of words){const next=line?line+' '+word:word;if(ctx.measureText(next).width>width*.86&&line){lines.push(line);line=word;}else line=next;}
+      if(line)lines.push(line);
+      const y=height*.84-(lines.length-1)*px*.62;
+      ctx.fillStyle='rgba(0,0,0,.64)';ctx.fillRect(width*.04,y-px*.75,width*.92,lines.length*px*1.25);
+      ctx.fillStyle='#fff';lines.forEach((s,i)=>ctx.fillText(s,width/2,y+i*px*1.25,width*.86));
+    }
 }
 function discardResult(){
   if(resultUrl)URL.revokeObjectURL(resultUrl);resultUrl=null;resultFile=null;
@@ -115,7 +120,7 @@ function syncProjectTransport(){
   bar.hidden=false;seek.max=String(t.duration||1);seek.value=String(time);
   seek.disabled=busy()||loading||!t.segments.length;
   clock.textContent=stamp(time)+' / '+stamp(t.duration);
-  button.disabled=!sequenceRun&&(busy()||loading||!t.segments.length);
+  button.disabled=!sequenceRun&&(busy()||loading||!t.segments.length||project().clips.some(clip=>Object.hasOwn(clip,'advancedGrade')));
   button.textContent=sequenceRun?'Stop project':'Play all';
 }
 function previewStop(keepSequence=false){
@@ -140,7 +145,9 @@ function resizePreview(c){
 }
 function paint(){
   const c=current();if(!c||loading||!previewReady)return false;
-  try{resizePreview(c);drawFrame(player,canvas,c);updateClock();return true;}
+  if(Object.hasOwn(c,'advancedGrade')){scheduleAdvancedPreview(c);updateClock();return true;}
+  cancelAdvancedPreview();
+  try{if(canvas.hidden)canvas.width=canvas.width;resizePreview(c);if(!drawFrame(player,canvas,c))return true;canvas.hidden=false;updateClock();return true;}
   catch(e){previewStop();status(errorText(e));return false;}
 }
 function applyPreviewRate(rate){
@@ -167,6 +174,7 @@ function finishClip(){
 }
 function tick(){
   const c=current();if(!c||loading||!previewReady)return;
+  if(Object.hasOwn(c,'advancedGrade')){previewStop();paint();return;}
   if(player.playbackRate!==clipSpeed(c)){previewStop();status('Selected preview speed was interrupted.');return;}
   if(player.currentTime>=c.end||player.ended){finishClip();return;}
   if(player.paused)return;
@@ -299,7 +307,7 @@ async function analyzeAutoEdit(){
   ui.progress.max=1;ui.progress.value=0;ui.progressText.textContent='0 / 0';
   ui.status.textContent='Analyzing local footage…';
   try{
-    previewStop();sync();
+    pauseAdvancedWork();previewStop();sync();
     const modules=await loadAutoEditModules(controller.signal);if(!active())return;
     if(!Object.hasOwn(modules.planner.AUTO_EDIT_PRESETS??{},options.mode))throw new Error('Choose an Auto Edit format.');
     const analyses=await modules.sampler.sampleAutoEditProject(captured,files,{signal:controller.signal,onProgress:({completed,total})=>{
@@ -394,7 +402,7 @@ function beginDraft(mode){
   if(busy()||loading)return null;
   const ui=draftUI();if(!ui)return null;
   discardDraftDownload();ui.confirm.checked=false;
-  previewStop();
+  pauseAdvancedWork();previewStop();
   const job={mode,captured:project(),token:generation,controller:new AbortController(),parsed:null,staged:new Map(),working:true};
   draftJob=job;sync();return job;
 }
@@ -443,8 +451,10 @@ async function openDraftFile(file){
     const text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);
     const parsed=module.parseVideoDraft(text);
     if(!parsed.project.clips.length)throw new Error('This draft contains no video clips.');
-    if(parsed.project.clips.some(clip=>Object.hasOwn(clip,'advancedGrade')))
-      throw new Error('Advanced-grade draft preview is not available in this editor version.');
+    if(parsed.project.clips.some(clip=>Object.hasOwn(clip,'advancedGrade'))){
+      if(!advancedUIAvailable())throw new Error('Advanced-grade draft preview is not available in this editor or browser.');
+      await verifyAdvancedPreviewSupport(job.controller.signal);if(!activeDraft(job))return;
+    }
     if(parsed.project.clips.some(clip=>(!canColour&&BASIC_KEYS.some(key=>clip.grade[key]))||(!canTone&&TONE_KEYS.some(key=>clip.grade[key]))))
       throw new Error('This browser cannot preview the saved colour adjustments.');
     job.parsed=parsed;job.module=module;job.working=false;
@@ -520,6 +530,169 @@ function initDraft(){
   ui.restore.addEventListener('click',restoreDraft);
   ui.cancel.addEventListener('click',()=>cancelDraft());
 }
+// Advanced adjustments deliberately render only one paused SDR frame. The
+// visible canvas is blanked/hidden before starting any new grade, seek or
+// selection. Only the exact still-current worker result may reveal it.
+const advancedBands=['red','orange','yellow','green','cyan','blue','purple','magenta'];
+const advancedChannels=['Hue','Saturation','Lightness'];
+const advancedOther=['texture','clarity','noiseReduction','skinHue','skinSaturation','skinLightness','skinGlow'];
+const advancedKeys=[...advancedBands.flatMap(band=>advancedChannels.map(ch=>band+ch)),...advancedOther];
+function advancedUI(){
+  const panel=$('advanced'),tab=$('advancedTab'),band=$('advancedBand'),reset=$('resetAdvanced'),retry=$('retryAdvanced'),message=$('advancedStatus');
+  const inputs=[...advancedChannels.map(ch=>'advanced'+ch),...advancedOther].map(id=>({id,input:$(id),value:$(id+'Value')}));
+  return panel&&tab&&band&&reset&&retry&&message&&inputs.every(x=>x.input&&x.value)?{panel,tab,band,reset,retry,message,inputs}:null;
+}
+function advancedUIAvailable(){
+  return !!advancedUI()&&typeof Worker==='function'&&typeof editorCore.clipAdvancedGrade==='function'&&
+    Array.isArray(editorCore.ADVANCED_GRADE_KEYS)&&editorCore.ADVANCED_GRADE_KEYS.length===advancedKeys.length&&
+    advancedKeys.every(k=>editorCore.ADVANCED_GRADE_KEYS.includes(k));
+}
+function syncAdvancedPreviewDisplay(){
+  const clip=current(),graded=!!clip&&Object.hasOwn(clip,'advancedGrade');
+  const ui=advancedUI();
+  if(!graded){
+    if(canvas.hidden){canvas.width=canvas.width;canvas.hidden=false;}
+    if(ui)ui.message.textContent=advancedUIAvailable()?'Adjust a colour range, detail or warm colour.':'Advanced grading is unavailable in this browser or cached editor.';
+    return;
+  }
+  const ready=advancedState==='ready'&&advancedRendered?.snapshot===project()&&advancedRendered.clip===clip&&
+    advancedRendered.token===generation&&Math.abs(advancedRendered.time-player.currentTime)<=.001&&!player.seeking&&player.paused&&!loading&&previewReady&&!document.hidden;
+  canvas.hidden=!ready;
+  $('empty').hidden=ready;
+  $('empty').textContent=loading?'Opening video…':advancedState==='failed'
+    ?'Advanced preview unavailable. Retry or reset the advanced grade.'
+    :!previewReady?'No decoded preview. Try another clip.':advancedState==='waiting'?'Advanced preview paused. Retry when ready.':'Preparing paused advanced preview…';
+  if(ui)ui.retry.disabled=busy()||loading||!previewReady||document.hidden||!advancedUIAvailable()||!!advancedTask;
+  if(ui)ui.message.textContent=ready?'Paused preview ready, reduced-resolution SDR. Playback and export with advanced grades are disabled.'
+    :advancedState==='failed'?'Advanced preview unavailable. Your settings are retained. Retry or reset.'
+    :advancedState==='waiting'?'Waiting for a decoded paused frame. Retry when ready.':'Preparing a single paused frame…';
+}
+function cancelAdvancedPreview(){
+  if(advancedTask){
+    const task=advancedTask;advancedTask=null;
+    clearTimeout(task.timer);task.controller.abort();task.processor?.dispose();task.processor=null;
+  }
+  advancedState='idle';advancedRendered=null;
+}
+function pauseAdvancedWork(){
+  if(!advancedTask)return;
+  cancelAdvancedPreview();advancedState='waiting';syncAdvancedPreviewDisplay();
+}
+function invalidateAdvancedPreview(){
+  cancelAdvancedPreview();
+  if(current()&&Object.hasOwn(current(),'advancedGrade'))syncAdvancedPreviewDisplay();
+}
+async function loadAdvancedPreviewModule(signal){
+  return new Promise((resolve,reject)=>{
+    let done=false,timer;
+    const finish=(error,value)=>{if(done)return;done=true;clearTimeout(timer);signal.removeEventListener('abort',cancel);error?reject(error):resolve(value);};
+    const cancel=()=>finish(aborted());
+    signal.addEventListener('abort',cancel,{once:true});
+    timer=setTimeout(()=>finish(new Error('Advanced preview module unavailable.')),12000);
+    import('./video-grade-preview.mjs').then(m=>{
+      if(typeof m.createAdvancedGradePreview!=='function'||m.ADVANCED_GRADE_PREVIEW_LIMITS?.maxPixels!==57600||m.ADVANCED_GRADE_PREVIEW_LIMITS?.maxEdge!==320)
+        finish(new Error('Advanced preview module mismatch.'));
+      else finish(null,m);
+    },()=>finish(new Error('Advanced preview module unavailable.')));
+    if(signal.aborted)cancel();
+  });
+}
+async function verifyAdvancedPreviewSupport(signal){
+  // Exercise the actual local module-worker path with one synthetic neutral
+  // pixel before accepting an advanced draft. A cached adapter alone cannot
+  // prove its worker script is available. No source video is read here.
+  const module=await loadAdvancedPreviewModule(signal);signalCheck(signal);
+  const processor=module.createAdvancedGradePreview();
+  try{
+    const input=new Uint8ClampedArray([123,90,70,255]);
+    const result=await processor.process(input,1,1,{}, {signal});signalCheck(signal);
+    if(result.length!==input.length||input.some((value,index)=>result[index]!==value))throw new Error('Advanced preview worker could not be verified.');
+  }finally{processor.dispose();}
+}
+function scheduleAdvancedPreview(clip){
+  cancelAdvancedPreview();advancedState='pending';syncAdvancedPreviewDisplay();
+  if(busy()||document.hidden||loading||!previewReady||player.seeking||player.readyState<2){advancedState='waiting';syncAdvancedPreviewDisplay();return;}
+  if(!advancedUIAvailable()||!player.paused){advancedState='failed';syncAdvancedPreviewDisplay();return;}
+  const task={controller:new AbortController(),timer:null,processor:null,snapshot:project(),clip,time:player.currentTime,token:generation};
+  advancedTask=task;syncAdvancedPreviewDisplay();
+  // Debounce touch scrubs and changes instead of building a frame queue.
+  task.timer=setTimeout(()=>void renderAdvancedPreview(task),100);
+}
+async function renderAdvancedPreview(task){
+  const {controller,snapshot,clip,time,token}=task;
+  const active=()=>advancedTask===task&&!controller.signal.aborted&&generation===token&&snapshot===project()&&clip===current()&&
+    !busy()&&!loading&&previewReady&&!document.hidden&&player.paused&&!player.seeking&&player.readyState>=2&&Number.isFinite(time)&&Math.abs(player.currentTime-time)<=.001;
+  let scratch=null;
+  try{
+    if(!active())return;
+    const module=await loadAdvancedPreviewModule(controller.signal);if(!active())return;
+    const grade=editorCore.clipAdvancedGrade(clip);
+    let size=projectFrameSize(snapshot,clip,320);
+    if(size.width*size.height>57600)size=projectFrameSize(snapshot,clip,240);
+    if(size.width>320||size.height>320||size.width*size.height>57600)throw new Error('Invalid advanced preview dimensions.');
+    scratch=document.createElement('canvas');scratch.width=size.width;scratch.height=size.height;
+    const ctx=scratch.getContext('2d');if(!ctx||!drawFrame(player,scratch,{...clip,title:''}))throw new Error('Frame unavailable.');
+    // Grade the video pixels, not the letterbox or overlay. The same basic
+    // colour/tone renderer runs first; titles are composited after grading.
+    const {left,top,width,height}=fitFrame(player.videoWidth,player.videoHeight,size.width,size.height);
+    const image=ctx.getImageData(left,top,width,height);
+    task.processor=module.createAdvancedGradePreview();
+    const pixels=await task.processor.process(image.data,width,height,grade,{signal:controller.signal});
+    if(!active())return;
+    image.data.set(pixels);ctx.putImageData(image,left,top);
+    ctx.save();try{drawTitle(ctx,size.width,size.height,clip);}finally{ctx.restore();}
+    canvas.width=size.width;canvas.height=size.height;
+    const visible=canvas.getContext('2d');if(!visible)throw new Error('Canvas unavailable.');
+    visible.drawImage(scratch,0,0);
+    advancedRendered={snapshot,clip,time,token};advancedState='ready';syncAdvancedPreviewDisplay();
+  }catch{
+    if(active()){advancedState='failed';syncAdvancedPreviewDisplay();}
+  }finally{
+    task.processor?.dispose();task.processor=null;
+    if(scratch)scratch.width=scratch.height=1;
+    if(advancedTask===task){
+      advancedTask=null;
+      // A silent decoder/time change is never displayed as the requested grade.
+      if(advancedState==='pending')advancedState='failed';
+      syncAdvancedPreviewDisplay();
+    }
+  }
+}
+function syncAdvancedUI(){
+  const ui=advancedUI();if(!ui)return;
+  const c=current(),graded=!!c&&Object.hasOwn(c,'advancedGrade'),available=advancedUIAvailable();
+  const blocked=busy()||loading||!c||!previewReady||document.hidden;
+  ui.panel.disabled=blocked||(!available&&!graded);
+  ui.band.disabled=blocked||!available;
+  const band=advancedBands.includes(ui.band.value)?ui.band.value:'red';ui.band.value=band;
+  for(const item of ui.inputs){
+    const key=item.id.startsWith('advanced')?band+item.id.slice('advanced'.length):item.id;
+    const value=c?.advancedGrade?.[key]??0;
+    item.input.disabled=blocked||!available;item.input.value=String(value);item.value.textContent=String(value);
+  }
+  ui.reset.disabled=blocked||!graded;
+  ui.retry.disabled=blocked||!graded||!available||!!advancedTask;
+  syncAdvancedPreviewDisplay();
+}
+function initAdvancedUI(){
+  const ui=advancedUI();if(!ui)return;
+  ui.tab.hidden=false;ui.band.addEventListener('change',syncAdvancedUI);
+  for(const item of ui.inputs)item.input.addEventListener('change',()=>{
+    const c=current();if(!c||busy()||loading||!previewReady||document.hidden||!advancedUIAvailable())return;
+    const band=ui.band.value,key=item.id.startsWith('advanced')?band+item.id.slice('advanced'.length):item.id;
+    if(!advancedKeys.includes(key))return;
+    const value=Number(item.input.value);
+    if(value===(c.advancedGrade?.[key]??0))return;
+    previewStop();edit({advancedGrade:{[key]:value}});
+  });
+  ui.reset.addEventListener('click',()=>{
+    if(!current()||busy()||loading||!previewReady||document.hidden||!Object.hasOwn(current(),'advancedGrade'))return;
+    previewStop();edit({advancedGrade:Object.fromEntries(advancedKeys.map(k=>[k,0]))});
+  });
+  ui.retry.addEventListener('click',()=>{
+    const c=current();if(c&&!busy()&&!loading&&previewReady&&!document.hidden&&advancedUIAvailable()&&Object.hasOwn(c,'advancedGrade'))scheduleAdvancedPreview(c);
+  });
+}
 function sync(){
   const p=project(),c=current(),block=busy()||loading;
   $('clips').replaceChildren(...p.clips.map(clip=>{
@@ -536,6 +709,7 @@ function sync(){
   const i=p.clips.findIndex(x=>x.id===selected);
   $('earlier').disabled=block||i<=0;$('later').disabled=block||i<0||i===p.clips.length-1;
   for(const id of ['split','play','seek'])$(id).disabled=block||!c||!previewReady;
+  if(c&&Object.hasOwn(c,'advancedGrade'))$('play').disabled=true;
   $('remove').disabled=busy()||!c;
   $('editor').disabled=block||!c||!previewReady;$('grades').disabled=block||!c||!previewReady||!canColour;$('tone').disabled=block||!c||!previewReady||!canTone;
   $('files').disabled=busy();if($('import-panel'))$('import-panel').hidden=!importAbort;
@@ -552,13 +726,14 @@ function sync(){
     if($('clipSpeed'))$('clipSpeed').value=String(clipSpeed(c));
     for(const key of [...BASIC_KEYS,...TONE_KEYS]){$(key).value=String(c.grade[key]);$(key+'Value').textContent=String(c.grade[key]);}
   }
+  syncAdvancedUI();syncAdvancedPreviewDisplay();
   $('limits').textContent='The active project is temporary; save a separate metadata draft to resume later. Clear or leave this page to remove local media. '+(!canColour?'Basic colour rendering is unsupported here. ':'')+(!canTone?'Manual tone rendering is unsupported here. ':'')+
     'No fixed import byte, duration, source-count or clip-count quota; device resources and decoding still apply (4096 px source edge). Undo/redo retains 30 edit steps; clear edit history to release removed media. An unchanged single clip can be saved without re-encoding or a fixed byte quota; original metadata is retained. '+(!exportSupport()?'This browser cannot record the edited canvas with audio. ': 'Edited single-clip export: 1–60 sec, up to 1280 px, 30 fps target; temporary 100 MiB recording buffer for memory safety. Preview volume control may vary by browser. ')+
-    'Manual tone uses a reduced-resolution preview; export with manual tone is disabled pending frame-rate and colour-quality verification. Speed changes are preview-only until timing and audio quality are verified. Multi-clip export is not available yet.';
+    'Manual tone uses a reduced-resolution preview; export with manual tone is disabled pending frame-rate and colour-quality verification. Advanced grading offers paused-frame SDR preview only; playback and export with advanced grades are disabled. Speed changes are preview-only until timing and audio quality are verified. Multi-clip export is not available yet.';
 }
 async function choose(id,{time=null,run=null}={}){
   if(busy()||(run&&sequenceRun!==run))return false;
-  previewStop(!!run);previewAbort?.abort();const controller=new AbortController();previewAbort=controller;
+  invalidateAdvancedPreview();previewStop(!!run);previewAbort?.abort();const controller=new AbortController();previewAbort=controller;
   selected=id;loading=!!current();previewReady=false;unload(player);canvas.width=640;canvas.height=360;discardResult();sync();
   const c=current();
   if(!c){unload(player);canvas.width=640;canvas.height=360;loading=false;sync();return false;}
@@ -575,6 +750,7 @@ async function choose(id,{time=null,run=null}={}){
 }
 function commit(next,id=selected,reload=false){
   if(next===project())return;
+  invalidateAdvancedPreview();
   discardDraftDownload();invalidateAutoEdit('Project changed. Analyze for new suggestions.');
   if(sequenceRun)previewStop();
   discardResult();sequenceCompleted=false;({history,cursor}=appendHistory(history,cursor,next));pruneSources();
@@ -587,7 +763,7 @@ function edit(patch){if(!current()||busy()||loading||!previewReady)return;try{co
 $('files').onchange=async()=>{
   const files=Array.from($('files').files||[]);$('files').value='';
   if(!files.length||busy())return;
-  previewStop();previewAbort?.abort();loading=false;previewReady=false;
+  invalidateAdvancedPreview();previewStop();previewAbort?.abort();loading=false;previewReady=false;
   const controller=new AbortController();importAbort=controller;const token=generation;
   sync();let next=project(),last=null,ok=0,attempted=0,failures=[];
   if($('importProgress')){$('importProgress').max=files.length;$('importProgress').value=0;}
@@ -631,13 +807,14 @@ $('cancelImport')?.addEventListener('click',()=>{
 });
 async function playCurrent(run=null){
   if(busy()||loading||!previewReady||!current()||document.hidden||(run&&sequenceRun!==run))return false;
+  if(Object.hasOwn(current(),'advancedGrade')){status('Advanced grade is paused-frame preview only. Reset it to play.');return false;}
   sequenceCompleted=false;syncProjectTransport();
   const c=current(),controller=previewAbort,nonce=++playNonce;
   const active=()=>nonce===playNonce&&controller===previewAbort&&!controller?.signal.aborted&&c.id===selected&&!busy()&&!document.hidden&&(!run||sequenceRun===run);
   try{
     if(player.currentTime<c.start||player.currentTime>=c.end-.01)await seekVideo(player,c.start,controller?.signal);
     if(!active())return false;applyPreviewRate(clipSpeed(c));await player.play();
-    if(!active()){if(nonce===playNonce||document.hidden||!previewReady)player.pause();return false;}
+    if(!active()){if(nonce===playNonce||document.hidden||!previewReady||Object.hasOwn(current()||{},'advancedGrade'))player.pause();return false;}
     if(player.playbackRate!==clipSpeed(c))throw new Error('This browser cannot preview the selected speed.');
     $('play').textContent='Pause';frame=requestAnimationFrame(tick);return true;
   }catch(e){if(active()){previewStop();status(errorText(e));}return false;}
@@ -658,6 +835,7 @@ $('play').onclick=()=>{
 $('playProject')?.addEventListener('click',()=>{
   if(sequenceRun){previewStop();return;}
   if(busy()||loading||document.hidden)return;
+  if(project().clips.some(clip=>Object.hasOwn(clip,'advancedGrade'))){status('Project playback is unavailable with advanced grades.');return;}
   const first=timeline().segments[0];if(!first)return;
   previewStop();const run={project:project(),transitioning:true};sequenceRun=run;syncProjectTransport();
   void playSequencePart(run,first);
@@ -676,8 +854,12 @@ $('projectSeek')?.addEventListener('change',()=>{
     if(position)void choose(position.segment.clipId,{time:position.sourceTime});
   }catch(e){status(errorText(e));syncProjectTransport();}
 });
-$('seek').oninput=()=>{if(!current()||busy()||loading||!previewReady)return;previewStop();player.currentTime=Number($('seek').value);};
+$('seek').oninput=()=>{if(!current()||busy()||loading||!previewReady)return;invalidateAdvancedPreview();previewStop();player.currentTime=Number($('seek').value);if(!player.seeking&&Object.hasOwn(current(),'advancedGrade'))paint();};
+player.addEventListener('seeking',()=>{if(current()&&Object.hasOwn(current(),'advancedGrade'))invalidateAdvancedPreview();});
 player.addEventListener('seeked',paint);player.addEventListener('ended',finishClip);
+player.addEventListener('loadeddata',()=>{if(!loading&&previewReady&&current()&&Object.hasOwn(current(),'advancedGrade'))paint();});
+player.addEventListener('timeupdate',()=>{if(current()&&Object.hasOwn(current(),'advancedGrade'))syncAdvancedPreviewDisplay();});
+player.addEventListener('play',()=>{if(current()&&Object.hasOwn(current(),'advancedGrade')){previewStop();paint();}});
 $('projectAspect')?.addEventListener('change',()=>{
   if(busy()||loading||!project().clips.length)return;
   try{const next=setProjectAspect(project(),$('projectAspect').value);if(next!==project()){previewStop();commit(next);}}
@@ -712,14 +894,14 @@ $('clearHistory')?.addEventListener('click',()=>{
   status('Undo and redo history cleared. Current project preserved.');
 });
 function clear(){
-  cancelDraft('Draft operation discarded.');discardDraftDownload();interruptAutoEdit('Project discarded.');generation++;previewAbort?.abort();importAbort?.abort();exportAbort?.abort();previewAbort=importAbort=exportAbort=null;
+  invalidateAdvancedPreview();cancelDraft('Draft operation discarded.');discardDraftDownload();interruptAutoEdit('Project discarded.');generation++;previewAbort?.abort();importAbort?.abort();exportAbort?.abort();previewAbort=importAbort=exportAbort=null;
   previewStop();unload(player);for(const s of sources.values())URL.revokeObjectURL(s.url);sources.clear();
   history=[newProject()];cursor=0;selected=null;loading=false;previewReady=false;previewFrameOwner=previewFrameSize=null;discardResult();canvas.width=640;canvas.height=360;
   $('export-panel').hidden=true;$('files').value='';$('time').textContent='0:00 / 0:00';sync();status('Project discarded. Original files are untouched.');
 }
 $('clear').onclick=()=>{if((!sources.size&&!draftJob)||confirm('Discard the temporary project? Original files will not be changed.'))clear();};
 window.addEventListener('pagehide',clear);
-document.addEventListener('visibilitychange',()=>{if(document.hidden){previewStop();exportAbort?.abort();if(analysisAbort||autoEditResult)interruptAutoEdit('Auto Edit cleared when page was hidden. Analyze again.');}syncAutoEdit();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){invalidateAdvancedPreview();previewStop();exportAbort?.abort();if(analysisAbort||autoEditResult)interruptAutoEdit('Auto Edit cleared when page was hidden. Analyze again.');}else if(current()&&Object.hasOwn(current(),'advancedGrade'))paint();syncAutoEdit();syncAdvancedUI();});
 
 // Real-time recording is not an offline renderer: fail closed on material
 // gaps or decoder interruptions instead of exporting a stretched/frozen frame.
@@ -969,7 +1151,8 @@ function initInspector(){
   if(!picker)return; // Older cached HTML still exposes all fieldsets.
   const buttons=[...picker.querySelectorAll('button[data-panel]')];
   const panels=buttons.map(button=>$(button.dataset.panel));
-  if(buttons.length!==3||panels.some(panel=>!panel))return;
+  if(![3,4].includes(buttons.length)||panels.some(panel=>!panel))return;
+  if(buttons.length===4&&!advancedUI()){buttons.pop();panels.pop();}
   const select=index=>{
     buttons.forEach((button,i)=>button.setAttribute('aria-pressed',String(i===index)));
     panels.forEach((panel,i)=>{panel.hidden=i!==index;});
@@ -978,6 +1161,7 @@ function initInspector(){
   select(0);picker.hidden=false;
 }
 initInspector();
+initAdvancedUI();
 initAutoEdit();
 initDraft();
 sync();

@@ -57,8 +57,8 @@ output { font-variant-numeric:tabular-nums; font-size:13px; color:var(--muted); 
 .actions { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,192px),1fr)); gap:6px; }
 .tool-group { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; min-width:0; }
 .tool-group button { min-width:0; padding-inline:8px; font-size:13px; overflow-wrap:anywhere; text-align:center; }
-.panel-picker { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); padding:4px; gap:4px; background:var(--input); border:1px solid var(--border); border-radius:13px; margin:4px 0 14px; }
-.panel-picker button { min-width:0; padding:6px; border-color:transparent; background:transparent; color:var(--muted); }
+.panel-picker { display:grid; grid-template-columns:repeat(auto-fit,minmax(58px,1fr)); padding:4px; gap:4px; background:var(--input); border:1px solid var(--border); border-radius:13px; margin:4px 0 14px; }
+.panel-picker button { min-width:0; white-space:normal; overflow-wrap:anywhere; text-align:center; padding:6px; border-color:transparent; background:transparent; color:var(--muted); }
 .panel-picker button[aria-pressed=true] { border-color:#69508e; background:var(--selection); color:var(--accent); }
 fieldset { border:0; padding:4px 0 10px; margin:8px 0; min-width:0; }
 legend { font-size:14px; font-weight:700; color:var(--text); padding:0; }
@@ -143,3 +143,10 @@ progress { accent-color:var(--accent); flex:1; min-width:60px; }
 #draftRestorePanel { border:1px solid var(--border); border-radius:10px; background:var(--input); padding:10px; }
 .draft-confirm { display:flex; align-items:center; gap:8px; min-height:44px; font-size:13px; margin:8px 0; overflow-wrap:anywhere; }
 .draft-confirm input { width:22px; height:22px; flex-shrink:0; accent-color:var(--accent); }
+
+.advanced-group { border-block-start:1px solid var(--border); padding-block:6px; min-width:0; }
+.advanced-group summary { min-height:44px; padding:11px 4px; color:var(--accent); font-weight:650; cursor:pointer; overflow-wrap:anywhere; touch-action:manipulation; }
+.advanced-group summary:focus-visible { outline:3px solid #e1d0ff; outline-offset:2px; border-radius:6px; }
+.advanced-actions { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr)); gap:8px; margin-top:12px; }
+.advanced-actions button { min-width:0; white-space:normal; overflow-wrap:anywhere; text-align:center; }
+#advancedStatus { color:var(--muted); font-size:13px; overflow-wrap:anywhere; }

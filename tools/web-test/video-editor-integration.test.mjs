@@ -126,7 +126,7 @@ test('import cancellation preserves completed clips and prior project, clear-rac
    const elements={files:{files,value:'chosen'},importProgress:{},cancelImport:{addEventListener(_,fn){this.click=fn;}}};
    const ctx={
      $:id=>elements[id],sources,project:()=>p,busy:()=>!!ctx.importAbort,previewStop(){},previewAbort:null,
-     loading:false,previewReady:false,AbortController,generation:0,importAbort:null,selected:'oldclip',
+     loading:false,previewReady:false,AbortController,generation:0,importAbort:null,selected:'oldclip',invalidateAdvancedPreview(){},
      sync(){},status(s){messages.push(s);},uuid:()=>++sequence===1&&collision?'old':String(sequence),
      document:{createElement:()=>({duration:10,videoWidth:320,videoHeight:180})},
      URL:{createObjectURL:f=>'url:'+f.name,revokeObjectURL:u=>revoked.push(u)},
@@ -219,6 +219,11 @@ test('project preview advances only in current run, stops at end or stale transi
  deferred=null;elements.playProject.click();await settle();
  ctx.player.currentTime=3;ctx.player.ended=true;ctx.finishClip();await settle();
  assert.equal(ctx.sequenceRun,null);assert.match(messages.at(-1),/ended before/);
+ // Paused-frame advanced grades cannot enter native clip playback or sequence playback.
+ p.clips[0].advancedGrade={texture:20};ctx.selected='a';ctx.player.paused=true;
+ const before=calls.length;assert.equal(await ctx.playCurrent(),false);
+ elements.playProject.click();await settle();
+ assert.equal(calls.length,before);assert.match(messages.at(-1),/Project playback is unavailable with advanced grades/);
 });
 test('project transport remains separate from clip inspector and edited export gate',()=>{
  const html=file('video-studio.html'),script=file('video-studio.mjs');
@@ -235,7 +240,7 @@ test('project transport displays exact completed offset even when media ends sli
  const m=await import('../../web/video-editor-core.mjs'),script=file('video-studio.mjs');
  const t=m.buildTimeline({clips:[{id:'a',source:{duration:3.003},start:0,end:3.003}]});
  const elements={projectTransport:{},projectSeek:{},playProject:{},projectTime:{},play:{}};
- const ctx={$:id=>elements[id],timeline:()=>t,timelineTimeForClip:m.timelineTimeForClip,selected:'a',
+ const ctx={$:id=>elements[id],project:()=>({clips:[]}),timeline:()=>t,timelineTimeForClip:m.timelineTimeForClip,selected:'a',
    player:{currentTime:2.999,pause(){}},sequenceCompleted:true,sequenceRun:null,playNonce:0,
    frame:0,cancelAnimationFrame(){},busy:()=>false,loading:false,stamp:s=>String(Math.floor(s))};
  runInNewContext(script.slice(script.indexOf('function syncProjectTransport(){'),script.indexOf('function updateClock(){')),ctx);
@@ -511,7 +516,7 @@ async function autoEditHarness({missingMarkup=false,seedProject}={}){
    sources:new Map(Array.from(fileRefs,([id,file])=>[id,{file,url:'blob:'+id}])),
    history:[initial],cursor:0,selected:initial.clips[0]?.id??null,generation:0,loading:false,previewReady:true,
    analysisAbort:null,autoEditRevision:0,autoEditResult:null,autoEditModules:null,importAbort:null,exportAbort:null,previewAbort:null,draftJob:null,draftDownloadUrl:null,
-   sequenceRun:null,sequenceCompleted:false,previewFrameOwner:null,previewFrameSize:null,
+   sequenceRun:null,sequenceCompleted:false,previewFrameOwner:null,previewFrameSize:null,advancedTask:null,advancedState:'idle',advancedRendered:null,
    player:{},canvas:{},AbortController,DOMException,URL:{revokeObjectURL(){}},
    project:()=>ctx.history[ctx.cursor],current:()=>ctx.project().clips.find(c=>c.id===ctx.selected),
    busy:()=>!!ctx.importAbort||!!ctx.exportAbort||!!ctx.analysisAbort,
@@ -702,11 +707,11 @@ async function draftHarness({missingMarkup=false}={}){
  const revoked=[],urls=new Map(),probes=[],seeks=[];let serial=0,decoder,seekFailure=false,uuidCount=0;
  const ctx={
    $:id=>elements[id],history:[prior],cursor:0,selected:'p1',draftJob:null,draftDownloadUrl:null,generation:0,loading:false,
-   sequenceCompleted:false,project:()=>ctx.history[ctx.cursor],busy:()=>!!ctx.draftJob,
+   sequenceCompleted:false,advancedTask:null,project:()=>ctx.history[ctx.cursor],busy:()=>!!ctx.draftJob,
    sources:new Map([['same',initialItem]]),AbortController,DOMException,File,Blob,TextDecoder,
    URL:{createObjectURL(file){const token='blob:'+ ++serial;urls.set(token,file);return token;},revokeObjectURL(url){revoked.push(url);urls.delete(url);}},
    previewStop(){},sync(){ctx.syncDraft();},errorText:e=>e.message,aborted:()=>new DOMException('Cancelled','AbortError'),
-   canColour:true,canTone:true,BASIC_KEYS:m.BASIC_KEYS,TONE_KEYS:m.TONE_KEYS,
+   canColour:true,canTone:true,BASIC_KEYS:m.BASIC_KEYS,TONE_KEYS:m.TONE_KEYS,advancedUIAvailable:()=>false,signalCheck:s=>{if(s.aborted)throw new Error('Cancelled');},
    document:{createElement(){const probe={duration:10,videoWidth:640,videoHeight:360,currentTime:0,readyState:2,seeking:false};probes.push(probe);return probe;}},
    loadVideo:async(probe,url,signal)=>{if(decoder)await decoder(probe,url,signal);},
    seekVideo:async(probe,time)=>{if(seekFailure)throw new Error('Missing trim frame.');probe.currentTime=time;seeks.push(time);},
@@ -781,4 +786,144 @@ test('draft cancel or generation clear during decode never publishes late source
    release();await work;assert.equal(ctx.draftJob,null);assert.equal(urls.size,0);assert.ok(probes.every(probe=>probe.unloaded));
    assert.equal(ctx.history.length,1);assert.equal(ctx.sources.size,clear?0:1);assert.equal(ctx.project().clips.length,clear?0:1);if(!clear)assert.equal(ctx.project(),prior);
  }
+});
+
+test('advanced inspector provides all eight HSL ranges, manual detail/warm-colour controls and honest paused-only copy',()=>{
+ const html=file('video-studio.html'),script=file('video-studio.mjs'),sw=file('sw.js'),css=file('video-studio.css');
+ assert.match(html,/id="advancedTab"[^>]*data-panel="advanced"[^>]*hidden/);
+ assert.match(html,/id="advanced" hidden disabled/);
+ for(const band of ['red','orange','yellow','green','cyan','blue','purple','magenta'])assert.match(html,new RegExp('option value="'+band+'"'));
+ for(const key of ['advancedHue','advancedSaturation','advancedLightness','texture','clarity','noiseReduction','skinHue','skinSaturation','skinLightness','skinGlow'])
+   assert.match(html,new RegExp('id="'+key+'" type="range"'));
+ assert.match(html,/not AI face or skin detection/);assert.match(html,/export remains unavailable/);
+ assert.match(css,/\.advanced-group summary\s*\{[^}]*min-height:44px/);
+ assert.match(script,/import\('\.\/video-grade-preview.mjs'\)/);
+ for(const asset of ['video-grade-preview.mjs','video-grade-worker.mjs']){
+   assert.ok(sw.includes('"'+asset+'"'));
+   for(const name of ['sequence','layout','export','auto-edit'])assert.ok(readFileSync(new URL('./browser-video-studio-'+name+'.mjs',import.meta.url),'utf8').includes("['/"+asset+"'"));
+ }
+});
+
+async function advancedHarness({neutral=false,missingWorker=false,missingMarkup=false}={}){
+ const {runInNewContext}=await import('node:vm'),m=await import('../../web/video-editor-core.mjs');
+ const grade=await import('../../web/video-grade-advanced.mjs');
+ let snapshot=m.addClip(m.newProject(),{id:'src',name:'fixture.mp4',type:'video/mp4',size:1000,duration:12,width:640,height:360},'c');
+ snapshot=m.setProjectAspect(snapshot,'1:1');
+ if(!neutral)snapshot=m.editClip(snapshot,'c',{grade:{brightness:12,exposure:10},title:'Title',advancedGrade:{texture:25,orangeSaturation:30}});
+ const make=()=>({hidden:false,disabled:false,value:'0',textContent:'',events:{},addEventListener(name,fn){this.events[name]=fn;}});
+ const ids=['advanced','advancedTab','advancedBand','resetAdvanced','retryAdvanced','advancedStatus','empty',
+   ...['advancedHue','advancedSaturation','advancedLightness','texture','clarity','noiseReduction','skinHue','skinSaturation','skinLightness','skinGlow'].flatMap(k=>[k,k+'Value'])];
+ const elements=Object.fromEntries(ids.map(id=>[id,make()]));elements.advancedBand.value='red';
+ if(missingMarkup)delete elements.skinGlow;
+ const frames=[],logs=[],timers=new Map(),processors=[],scratch=[];
+ let serial=0,pending;
+ const canvas={hidden:false,width:640,height:360,getContext(){return {drawImage(src){frames.push({width:src.width,height:src.height,pixels:src.image.data.slice(0,4),title:src.title});logs.push('visible');}};}};
+ const ctx={
+   $:id=>elements[id],editorCore:m,Worker:missingWorker?undefined:function(){},
+   project:()=>snapshot,current:()=>snapshot.clips[0],generation:0,loading:false,previewReady:true,
+   busy:()=>false,canvas,advancedTask:null,advancedState:'idle',advancedRendered:null,
+   player:{paused:true,seeking:false,currentTime:1,readyState:2,videoWidth:640,videoHeight:360},
+   document:{hidden:false,createElement(){
+     const c={width:0,height:0,image:null,title:'',getContext(){return {
+       save(){},restore(){},
+       getImageData(left,top,width,height){logs.push('capture');const data=new Uint8ClampedArray(width*height*4);for(let i=0;i<data.length;i+=4)data.set([170,100,80,255],i);return {data};},
+       putImageData(image,left,top){logs.push('put');c.image=image;c.offset=[left,top];}
+     };}};scratch.push(c);return c;
+   }},
+   setTimeout(fn){const id=++serial;timers.set(id,fn);return id;},clearTimeout(id){timers.delete(id);},AbortController,
+   projectFrameSize:m.projectFrameSize,fitFrame:m.fitFrame,drawFrame(player,c,clip){logs.push('base');assert.equal(clip.title,'');assert.equal(clip.grade.brightness,12);assert.equal(clip.grade.exposure,10);return true;},
+   drawTitle(context,width,height,clip){logs.push('title');scratch.at(-1).title=clip.title;},
+   previewStop(){ctx.player.paused=true;},edit(patch){snapshot=m.editClip(snapshot,'c',JSON.parse(JSON.stringify(patch)));ctx.syncAdvancedUI();}
+ };
+ runInNewContext(file('video-studio.mjs').slice(file('video-studio.mjs').indexOf('const advancedBands='),file('video-studio.mjs').indexOf('function sync(){')),ctx);
+ ctx.loadAdvancedPreviewModule=async()=>({createAdvancedGradePreview(){
+   const p={disposed:0,process(pixels,width,height,settings,{signal}){
+     assert.ok(width*height<=57600&&width<=320&&height<=320);
+     logs.push('worker');return pending?pending(pixels,width,height,settings,signal):Promise.resolve(grade.applyAdvancedGrade(pixels.slice(),width,height,settings));
+   },dispose(){this.disposed++;}};processors.push(p);return p;
+ }});
+ ctx.initAdvancedUI();ctx.syncAdvancedUI();
+ const run=()=>{const task=ctx.advancedTask;assert.ok(task);timers.delete(task.timer);return ctx.renderAdvancedPreview(task);};
+ return {ctx,elements,frames,logs,processors,scratch,run,m,snapshot:()=>snapshot,
+   changeProject:next=>{snapshot=next;},setProcess:fn=>{pending=fn;}};
+}
+
+test('advanced HSL range controls edit all 31 settings independently and reset without losing base controls',async()=>{
+ const h=await advancedHarness({neutral:true}),{ctx,elements}=h;
+ ctx.player.paused=false;
+ let n=1;
+ for(const band of ['red','orange','yellow','green','cyan','blue','purple','magenta']){
+   elements.advancedBand.value=band;elements.advancedBand.events.change();
+   for(const channel of ['Hue','Saturation','Lightness']){
+     const input=elements['advanced'+channel];input.value=String(n++);input.events.change();
+     assert.equal(h.snapshot().clips[0].advancedGrade[band+channel],n-1);
+   }
+ }
+ for(const key of ['texture','clarity','noiseReduction','skinHue','skinSaturation','skinLightness','skinGlow']){
+   elements[key].value=String(n++);elements[key].events.change();
+   assert.equal(h.snapshot().clips[0].advancedGrade[key],n-1);
+ }
+ const clip=h.snapshot().clips[0];assert.equal(Object.keys(clip.advancedGrade).length,31);
+ assert.ok(Object.values(clip.advancedGrade).every(v=>v!==0));assert.equal(ctx.player.paused,true);
+ elements.resetAdvanced.events.click();assert.equal(Object.hasOwn(h.snapshot().clips[0],'advancedGrade'),false);
+ assert.deepEqual(h.snapshot().clips[0].grade,clip.grade);
+});
+
+test('paused preview bounds the fitted frame, composites base/tone then worker then title, never reveals pending pixels',async()=>{
+ const h=await advancedHarness(),{ctx,elements,frames,logs,processors,scratch}=h;
+ ctx.scheduleAdvancedPreview(ctx.current());
+ assert.equal(ctx.canvas.hidden,true);assert.equal(frames.length,0);
+ await h.run();
+ assert.deepEqual(logs,['base','capture','worker','put','title','visible']);
+ assert.equal(ctx.canvas.hidden,false);assert.equal(ctx.advancedState,'ready');
+ assert.equal(frames[0].width*frames[0].height,57600);assert.equal(frames[0].title,'Title');
+ assert.notDeepEqual([...frames[0].pixels],[170,100,80,255]);
+ assert.deepEqual(scratch[0].offset,[0,52]);assert.equal(scratch[0].width,1);
+ assert.equal(processors[0].disposed,1);
+ assert.match(elements.advancedStatus.textContent,/Paused preview ready/);
+ assert.equal(elements.retryAdvanced.disabled,false);
+});
+
+test('advanced worker cancellation, stale selection/time, hidden page and failure never expose ungraded or obsolete frames',async()=>{
+ for(const change of ['cancel','selection','seek','hidden','failure']){
+   const h=await advancedHarness(),{ctx,frames,processors,elements}=h;
+   let release,enter;
+   const entered=new Promise(resolve=>enter=resolve);
+   h.setProcess(()=>new Promise((resolve,reject)=>{release=change==='failure'?()=>reject(new Error('Worker error.')):()=>resolve(new Uint8ClampedArray(240*136*4));enter();}));
+   ctx.scheduleAdvancedPreview(ctx.current());const job=h.run();await entered;
+   if(change==='cancel'){ctx.invalidateAdvancedPreview();ctx.generation++;}
+   if(change==='selection')h.changeProject(h.m.editClip(h.snapshot(),'c',{title:'Replacement'}));
+   if(change==='seek')ctx.player.currentTime=2;
+   if(change==='hidden'){ctx.document.hidden=true;ctx.invalidateAdvancedPreview();}
+   release();await job;
+   assert.equal(frames.length,0,change);assert.equal(ctx.canvas.hidden,true,change);
+   assert.equal(processors[0].disposed,1,change);assert.equal(h.snapshot().clips[0].advancedGrade.texture,25);
+   if(change==='failure'){assert.match(elements.advancedStatus.textContent,/settings are retained/);assert.equal(elements.retryAdvanced.disabled,false);}
+ }
+ const unavailable=await advancedHarness({missingWorker:true});
+ unavailable.ctx.scheduleAdvancedPreview(unavailable.ctx.current());
+ assert.equal(unavailable.ctx.canvas.hidden,true);assert.equal(unavailable.ctx.advancedState,'failed');assert.equal(unavailable.processors.length,0);
+ assert.equal(unavailable.elements.resetAdvanced.disabled,false);unavailable.elements.resetAdvanced.events.click();
+ assert.equal(Object.hasOwn(unavailable.snapshot().clips[0],'advancedGrade'),false);
+ const stale=await advancedHarness({missingMarkup:true});
+ stale.ctx.scheduleAdvancedPreview(stale.ctx.current());assert.equal(stale.ctx.canvas.hidden,true);assert.equal(stale.processors.length,0);
+});
+
+test('advanced draft relink is gated without controller/module and otherwise retains every grade control',async()=>{
+ const h=await draftHarness(),{ctx,m,draft,prior,files}=h;
+ const advanced=m.editClip(h.saved,'c1',{advancedGrade:{texture:20,skinGlow:15,cyanHue:-13}});
+ const manifest=new File([draft.serializeVideoDraft(advanced)],'advanced.json');
+ await ctx.openDraftFile(manifest);assert.equal(ctx.project(),prior);assert.equal(ctx.draftJob,null);
+ ctx.advancedUIAvailable=()=>true;ctx.loadAdvancedPreviewModule=async()=>{throw new Error('Worker module unavailable.');};
+ await ctx.openDraftFile(manifest);assert.equal(ctx.project(),prior);assert.equal(ctx.draftJob,null);
+ let disposed=0;
+ ctx.loadAdvancedPreviewModule=async()=>({createAdvancedGradePreview:()=>({process:async()=>new Uint8ClampedArray(4),dispose(){disposed++;}})});
+ await ctx.openDraftFile(manifest);assert.equal(ctx.project(),prior);assert.equal(ctx.draftJob,null);assert.equal(disposed,1);
+ ctx.loadAdvancedPreviewModule=async()=>({createAdvancedGradePreview:()=>({
+   process:async(pixels,w,h,grade,{signal})=>{assert.equal(w,1);assert.equal(h,1);assert.equal(signal.aborted,false);return pixels.slice();},
+   dispose(){disposed++;}
+ })});
+ await ctx.openDraftFile(manifest);assert.ok(ctx.draftJob);assert.equal(disposed,2);
+ await ctx.relinkDraftFile(files[0]);await ctx.relinkDraftFile(files[1]);h.elements.draftConfirm.checked=true;ctx.restoreDraft();
+ assert.deepEqual(JSON.parse(JSON.stringify(ctx.project().clips[0].advancedGrade)),advanced.clips[0].advancedGrade);
 });

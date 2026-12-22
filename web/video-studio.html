@@ -75,6 +75,7 @@
     <button type="button" data-panel="editor" aria-controls="editor" aria-pressed="true">Edit</button>
     <button type="button" data-panel="grades" aria-controls="grades" aria-pressed="false">Colour</button>
     <button type="button" data-panel="tone" aria-controls="tone" aria-pressed="false">Tone</button>
+    <button id="advancedTab" type="button" data-panel="advanced" aria-controls="advanced" aria-pressed="false" hidden>Advanced</button>
   </div>
   <fieldset id="editor" disabled>
     <legend>Trim, speed &amp; audio</legend>
@@ -104,6 +105,30 @@
     <label>Tint <output id="tintValue">0</output><input id="tint" type="range" min="-100" max="100" value="0"></label>
     <label>Vibrance <output id="vibranceValue">0</output><input id="vibrance" type="range" min="-100" max="100" value="0"></label>
     <button id="neutralTone">Reset manual tone</button>
+  </fieldset>
+  <fieldset id="advanced" hidden disabled>
+    <legend>Advanced colour · paused frame</legend>
+    <p class="notice">Reduced resolution SDR preview, one paused frame at a time. Advanced grades disable clip playback and project playback; export remains unavailable for these edits.</p>
+    <label>Colour range<select id="advancedBand"><option value="red">Red</option><option value="orange">Orange</option><option value="yellow">Yellow</option><option value="green">Green</option><option value="cyan">Cyan</option><option value="blue">Blue</option><option value="purple">Purple</option><option value="magenta">Magenta</option></select></label>
+    <label>Hue <output id="advancedHueValue">0</output><input id="advancedHue" type="range" min="-100" max="100" value="0"></label>
+    <label>Saturation <output id="advancedSaturationValue">0</output><input id="advancedSaturation" type="range" min="-100" max="100" value="0"></label>
+    <label>Luminance / lightness <output id="advancedLightnessValue">0</output><input id="advancedLightness" type="range" min="-100" max="100" value="0"></label>
+    <details class="advanced-group">
+      <summary>Detail &amp; noise</summary>
+      <label>Texture <output id="textureValue">0</output><input id="texture" type="range" min="-100" max="100" value="0"></label>
+      <label>Clarity <output id="clarityValue">0</output><input id="clarity" type="range" min="-100" max="100" value="0"></label>
+      <label>Noise reduction <output id="noiseReductionValue">0</output><input id="noiseReduction" type="range" min="0" max="100" value="0"></label>
+    </details>
+    <details class="advanced-group">
+      <summary>Warm-colour correction / glow</summary>
+      <p class="notice">Manual warm-colour selection only, not AI face or skin detection. Similar hues in clothing and backgrounds may also change. No face reshaping.</p>
+      <label>Warm hue <output id="skinHueValue">0</output><input id="skinHue" type="range" min="-100" max="100" value="0"></label>
+      <label>Warm saturation <output id="skinSaturationValue">0</output><input id="skinSaturation" type="range" min="-100" max="100" value="0"></label>
+      <label>Warm lightness <output id="skinLightnessValue">0</output><input id="skinLightness" type="range" min="-100" max="100" value="0"></label>
+      <label>Warm midtone glow <output id="skinGlowValue">0</output><input id="skinGlow" type="range" min="0" max="100" value="0"></label>
+    </details>
+    <div class="advanced-actions"><button type="button" id="resetAdvanced">Reset advanced grade</button><button type="button" id="retryAdvanced">Retry preview</button></div>
+    <p id="advancedStatus" role="status" aria-live="polite">Select a clip and adjust a colour range.</p>
   </fieldset>
   <div class="project-footer"><p id="limits">Active projects are temporary on this page. No fixed import byte, duration, source-count or clip-count quota; device resources and decoding apply (up to 4096 px source edge). Undo/redo retains 30 edit steps; clear history to release removed media. An unchanged single clip can be saved as the original file with its metadata, without a fixed byte quota. Edited export is limited to one clip from 1 to 60 seconds, up to 1280 px on the longest side, with a temporary 100 MiB recording buffer for memory safety. Multi-clip export and advanced tools are not available yet.</p>
   <button id="clearHistory" type="button" disabled>Clear edit history</button><button id="clear" class="danger">Discard project</button></div>

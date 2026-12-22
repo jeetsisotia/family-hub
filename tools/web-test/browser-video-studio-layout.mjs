@@ -15,6 +15,8 @@ const assets=new Map([
   ['/video-editor-core.mjs','text/javascript; charset=utf-8'],
   ['/video-draft.mjs','text/javascript; charset=utf-8'],
   ['/video-grade-advanced.mjs','text/javascript; charset=utf-8'],
+  ['/video-grade-preview.mjs','text/javascript; charset=utf-8'],
+  ['/video-grade-worker.mjs','text/javascript; charset=utf-8'],
   ['/video-auto-edit.mjs','text/javascript; charset=utf-8'],
   ['/video-auto-edit-apply.mjs','text/javascript; charset=utf-8'],
   ['/video-auto-edit-sampler.mjs','text/javascript; charset=utf-8']
@@ -129,6 +131,14 @@ try{
           verify(tone,width,height,label+' tone');
           close(edit.timeline.top,tone.timeline.top,label+' inspector does not shift timeline');
           close(edit.viewer.top,tone.viewer.top,label+' inspector does not shift viewer');
+          await page.locator('[data-panel="advanced"]').click();
+          assert.equal(await page.locator('#advanced').isVisible(),true);
+          await page.locator('.advanced-group').evaluateAll(groups=>groups.forEach(group=>group.open=true));
+          const advanced=await geometry(page);
+          verify(advanced,width,height,label+' advanced');
+          close(edit.timeline.top,advanced.timeline.top,label+' advanced inspector does not shift timeline');
+          close(edit.viewer.top,advanced.viewer.top,label+' advanced inspector does not shift viewer');
+          assert.ok(await page.locator('#advancedBand').evaluate(el=>el.getBoundingClientRect().height>=44),label+' advanced colour range touch target');
           assert.deepEqual(errors,[],label+' page errors');
           console.log('PASS',label);
         }finally{await page.close();}

@@ -21,6 +21,8 @@ const assets=new Map([
   ['/video-editor-core.mjs','text/javascript; charset=utf-8'],
   ['/video-draft.mjs','text/javascript; charset=utf-8'],
   ['/video-grade-advanced.mjs','text/javascript; charset=utf-8'],
+  ['/video-grade-preview.mjs','text/javascript; charset=utf-8'],
+  ['/video-grade-worker.mjs','text/javascript; charset=utf-8'],
   ['/video-auto-edit.mjs','text/javascript; charset=utf-8'],
   ['/video-auto-edit-apply.mjs','text/javascript; charset=utf-8'],
   ['/video-auto-edit-sampler.mjs','text/javascript; charset=utf-8']
@@ -92,6 +94,38 @@ try{
       }
       const copy=await downloadTo(name+'-original');
       assert.equal(sha(await readFile(copy)),originalHash,'original bytes must match');
+      // Actual editor advanced-grade paused frame: selectively neutralize red,
+      // keep blue at the next seek, then reset without enabling graded export.
+      const centre=()=>page.locator('#preview').evaluate(el=>{
+        const ctx=el.getContext('2d');return Array.from(ctx.getImageData(Math.floor(el.width/2),Math.floor(el.height/2),1,1).data);
+      });
+      const originalRed=await centre();
+      assert.ok(originalRed[0]>originalRed[1]+80&&originalRed[0]>originalRed[2]+80,'source preview should be red initially');
+      await page.locator('#advancedTab').click();
+      await page.locator('#advancedBand').selectOption('red');
+      const pending=await page.locator('#advancedSaturation').evaluate(el=>{
+        el.value='-100';el.dispatchEvent(new Event('change',{bubbles:true}));
+        return document.querySelector('#preview').hidden;
+      });
+      assert.equal(pending,true,'old ungraded frame must be hidden before worker completion');
+      const ready=()=>page.waitForFunction(()=>!document.querySelector('#preview').hidden&&document.querySelector('#advancedStatus').textContent.startsWith('Paused preview ready'));
+      await ready();
+      const neutralRed=await centre();
+      assert.ok(Math.max(...neutralRed.slice(0,3))-Math.min(...neutralRed.slice(0,3))<35,'red band saturation affects decoded red pixels');
+      assert.ok(await page.locator('#preview').evaluate(el=>el.width<=320&&el.height<=320&&el.width*el.height<=57600));
+      assert.equal(await page.locator('#play').isDisabled(),true,'advanced clip playback gated');
+      assert.equal(await page.locator('#playProject').isDisabled(),true,'advanced sequence playback gated');
+      assert.equal(await page.locator('#export').isDisabled(),true,'advanced export gated');
+      await page.locator('#seek').evaluate(el=>{el.value='2';el.dispatchEvent(new Event('input',{bubbles:true}));});
+      await page.waitForFunction(()=>{const v=document.querySelector('#player');return v.paused&&!v.seeking&&Math.abs(v.currentTime-2)<.05;});
+      await ready();
+      const gradedBlue=await centre();assert.ok(gradedBlue[2]>gradedBlue[0]+80&&gradedBlue[2]>gradedBlue[1]+80,'red-band grade leaves blue decoded pixels saturated');
+      await page.locator('#resetAdvanced').click();
+      await page.waitForFunction(()=>!document.querySelector('#preview').hidden&&!document.querySelector('#play').disabled&&!document.querySelector('#export').disabled);
+      await page.locator('[data-panel="editor"]').click();
+      await page.locator('#seek').evaluate(el=>{el.value='0';el.dispatchEvent(new Event('input',{bubbles:true}));});
+      await page.waitForFunction(()=>{const v=document.querySelector('#player');return v.paused&&!v.seeking&&v.currentTime<.05;});
+
       // Reversible preview-only slow/fast speed. Exact project-time seek still
       // maps to original source coordinates, and edited export stays disabled.
       await page.locator('#clipSpeed').selectOption('0.5');
