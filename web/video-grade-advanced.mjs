@@ -53,7 +53,10 @@ function checkPixels(pixels,width,height){
 }
 // Smooth interpolation over neighbouring hue centres, including 315°–360°–0°.
 // Adjacent band weights sum to one, avoiding double strength at boundaries.
-function lowColourBand(h){let lo=0;while(lo<centers.length-1&&h>=centers[lo+1])lo++;return lo;}
+function lowColourBand(h){
+  if(h<180)return h<60?(h<30?0:1):(h<120?2:3);
+  return h<275?(h<240?4:5):(h<315?6:7);
+}
 function colourHue(r,g,b,high,delta){
   const h=high===r?(g-b)/delta:high===g?(b-r)/delta+2:(r-g)/delta+4;
   return hueWrap(h*60);
@@ -67,29 +70,37 @@ function skinMask(h,s,l){
   const hueWeight=rise(h,4,20)*(1-rise(h,43,68));
   return hueWeight*rise(s,.07,.20)*(1-rise(s,.72,.96))*rise(l,.04,.17)*(1-rise(l,.83,.97));
 }
-function adjustColour(pixels,i,r,g,b,tables,skin){
+function adjustColour(pixels,i,r,g,b,tables,activeNeighbours,skin){
   const high=Math.max(r,g,b),low=Math.min(r,g,b),delta=high-low;
   if(delta===0){pixels[i]=r;pixels[i+1]=g;pixels[i+2]=b;return;}
   let l=(high+low)/510,s=delta/255/(1-Math.abs(2*l-1)),h=colourHue(r,g,b,high,delta);
-  const w=skinMask(h,s,l);
-  let hue=skin[0]*w,saturation=skin[1]*w,lightness=skin[2]*w;
+  // A global HSL-only edit does not need the warm-colour selection math.
+  const w=skin?skinMask(h,s,l):0;
+  let hue=skin?skin[0]*w:0,saturation=skin?skin[1]*w:0,lightness=skin?skin[2]*w:0;
+  const glow=skin?skin[3]*w:0;
   if(tables){
-    const lo=lowColourBand(h),hi=(lo+1)%centers.length,
-      t=smooth((h-centers[lo])/((hi===0?360:centers[hi])-centers[lo])),a=tables[lo],z=tables[hi];
-    // Near-neutral noise is not a reliably selective colour.
-    const confidence=rise(s,.02,.16);
-    hue+=(a[0]+(z[0]-a[0])*t)*confidence;
-    saturation+=(a[1]+(z[1]-a[1])*t)*confidence;
-    lightness+=(a[2]+(z[2]-a[2])*t)*confidence;
+    const lo=lowColourBand(h);
+    // Two entirely neutral neighbours contribute exactly zero: no need to
+    // interpolate that part of the circle. The active path keeps the original
+    // smooth interpolation and arithmetic/rounding order unchanged.
+    if(activeNeighbours[lo]){
+      const hi=(lo+1)%centers.length,
+        t=smooth((h-centers[lo])/((hi===0?360:centers[hi])-centers[lo])),a=tables[lo],z=tables[hi];
+      // Near-neutral noise is not a reliably selective colour.
+      const confidence=rise(s,.02,.16);
+      hue+=(a[0]+(z[0]-a[0])*t)*confidence;
+      saturation+=(a[1]+(z[1]-a[1])*t)*confidence;
+      lightness+=(a[2]+(z[2]-a[2])*t)*confidence;
+    }
   }
-  if(hue===0&&saturation===0&&lightness===0&&skin[3]*w===0){pixels[i]=r;pixels[i+1]=g;pixels[i+2]=b;return;}
+  if(hue===0&&saturation===0&&lightness===0&&glow===0){pixels[i]=r;pixels[i+1]=g;pixels[i+2]=b;return;}
   h=hueWrap(h+hue);
   // Multiplicative saturation preserves neutrality and fades towards gamut edge.
   s=unit(s*(1+saturation));
   // Lightness changes fade towards endpoints; glow is a small midtone lift of
   // existing colour only (no spatial blur). It affects similarly hued objects.
   const mid=4*l*(1-l);
-  l=unit(l+(lightness+skin[3]*w)*mid);
+  l=unit(l+(lightness+glow)*mid);
   const chroma=(1-Math.abs(2*l-1))*s,zone=h/60,x=chroma*(1-Math.abs(zone%2-1)),m=l-chroma/2;
   const segment=Math.floor(zone);
   const rr=segment===0||segment===5?chroma:segment===1||segment===4?x:0;
@@ -122,13 +133,16 @@ function neighbourMean(src,x,y,width,height,radius,r,g,b,alpha,center){
 export function applyAdvancedGrade(pixels,width,height,grade={}){
   const values=normalizeAdvancedGrade(grade);checkPixels(pixels,width,height);
   const hasHsl=hslKeys.some(k=>values[k]!==0),hasSkin=skinKeys.some(k=>values[k]!==0);
-  const hasSpatial=spatialKeys.some(k=>values[k]!==0);
+  // Texture and denoise use one fine-detail coefficient. Exactly cancelling
+  // edits do not require a full-frame snapshot or a luma pass.
+  const fine=(values.texture*.0075)-(values.noiseReduction*.0065),coarse=values.clarity*.005;
+  const hasSpatial=fine!==0||coarse!==0;
   if(!hasHsl&&!hasSkin&&!hasSpatial)return pixels;
   const tables=hasHsl?bands.map(band=>[values[band+'Hue']*.30,values[band+'Saturation']/100,values[band+'Lightness']*.002]):null;
+  const activeNeighbours=tables?tables.map((a,i)=>a.some(v=>v!==0)||tables[(i+1)%centers.length].some(v=>v!==0)):null;
   // Hue correction within +/-8 degrees; modest saturation/lightness changes.
-  const skin=[values.skinHue*.08,values.skinSaturation*.0025,values.skinLightness*.0006,values.skinGlow*.00035];
+  const skin=hasSkin?[values.skinHue*.08,values.skinSaturation*.0025,values.skinLightness*.0006,values.skinGlow*.00035]:null;
   const src=hasSpatial?new Uint8ClampedArray(pixels):pixels;
-  const fine=(values.texture*.0075)-(values.noiseReduction*.0065),coarse=values.clarity*.005;
   for(let y=0;y<height;y++)for(let x=0;x<width;x++){
     const i=(y*width+x)*4,alpha=src[i+3];if(!alpha)continue;
     let r=src[i],g=src[i+1],b=src[i+2];
@@ -142,7 +156,7 @@ export function applyAdvancedGrade(pixels,width,height,grade={}){
       delta=clamp(delta,-Math.min(r,g,b),255-Math.max(r,g,b));
       r+=delta;g+=delta;b+=delta;
     }
-    if(hasHsl||hasSkin)adjustColour(pixels,i,r,g,b,tables,skin);
+    if(hasHsl||hasSkin)adjustColour(pixels,i,r,g,b,tables,activeNeighbours,skin);
     else{pixels[i]=r;pixels[i+1]=g;pixels[i+2]=b;}
   }
   return pixels;

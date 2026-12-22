@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {ADVANCED_GRADE_KEYS,ADVANCED_GRADE_NEUTRAL,ADVANCED_GRADE_LIMITS,normalizeAdvancedGrade,hasAdvancedGrade,applyAdvancedGrade} from '../../web/video-grade-advanced.mjs';
 
 const rgba=(...pixels)=>new Uint8ClampedArray(pixels.flat());
@@ -146,4 +147,53 @@ test('strict image shape, resource bounds, typed-array and shared-buffer validat
   const exact=new Uint8ClampedArray(ADVANCED_GRADE_LIMITS.maxPixels*4);
   assert.equal(applyAdvancedGrade(exact,1280,720,{}),exact);
   assert.throws(()=>applyAdvancedGrade(exact,1280,721,{}),/Invalid bounded/);
+});
+
+// Freeze byte-for-byte reference behaviour from W22, commit ee5ad3668b7d7ee10197663ce86adfd62831c651
+// (original module blob 4412a0132dfb79f492937a620d9b984bf51fcc20). This covers sparse
+// and adjacent HSL sectors, fractional/seam controls, warm selection, mixed
+// spatial adjustments and cancelling coefficients. Golden hashes avoid
+// maintaining a second production implementation in the test suite.
+test('optimized paths retain exact W22 decoded pixels, alpha and subview boundaries',()=>{
+  let seed=0x36bc9a42;
+  const byte=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed>>>24;};
+  const grades=[
+    {redHue:100},{redHue:-1e-15},{orangeSaturation:-100},{yellowHue:25.125,greenLightness:-66.25},
+    {blueLightness:100,cyanHue:75},{purpleSaturation:1e-13,magentaLightness:-1e-13},
+    Object.fromEntries(ADVANCED_GRADE_KEYS.slice(0,24).map((k,i)=>[k,(i*29%201)-100])),
+    {skinHue:50,skinGlow:80},{skinSaturation:-15.125,skinLightness:-47.75},
+    {texture:100,clarity:-100,noiseReduction:45},
+    {redSaturation:-100,skinGlow:75,texture:40,clarity:-10,noiseReduction:13},
+    {texture:65,noiseReduction:75},
+    {texture:65,noiseReduction:75,orangeHue:-23.125,skinGlow:60},
+    {texture:Number.MIN_VALUE,clarity:-Number.MIN_VALUE},
+    {redHue:55,orangeSaturation:-25,greenLightness:75,magentaHue:-100}
+  ];
+  const digest=createHash('sha256');
+  for(const [width,height] of [[1,1],[1,17],[17,1],[7,7],[8,4],[13,9],[64,37],[320,180]]){
+    const frame=new Uint8ClampedArray(width*height*4);
+    for(let i=0;i<width*height;i++){
+      const x=i%width,y=Math.floor(i/width),c=(x*11+y*7)%128,j=i*4;
+      // Alternate noisy and smooth regions, with partial/zero alpha.
+      frame[j]=x%3===0?byte():c+70;
+      frame[j+1]=x%3===0?byte():c+32;
+      frame[j+2]=x%3===0?byte():c;
+      frame[j+3]=i%7===0?0:i%11===0?byte():255;
+    }
+    // For each dimension use one subview (with sentinel bytes before/after)
+    // and check that the transform returns exactly that view, not its backing.
+    for(const grade of grades){
+      const backing=new Uint8ClampedArray(frame.length+8).fill(253);
+      const view=backing.subarray(4,4+frame.length);view.set(frame);
+      assert.equal(applyAdvancedGrade(view,width,height,grade),view);
+      assert.deepEqual(backing.subarray(0,4),new Uint8ClampedArray(4).fill(253));
+      assert.deepEqual(backing.subarray(-4),new Uint8ClampedArray(4).fill(253));
+      for(let i=3;i<frame.length;i+=4){
+        assert.equal(view[i],frame[i]);
+        if(frame[i]===0)for(let channel=1;channel<=3;channel++)assert.equal(view[i-channel],frame[i-channel]);
+      }
+      digest.update(view);
+    }
+  }
+  assert.equal(digest.digest('hex'),'ed75c9a59f7013fa8b9242c3c57b1ef48249bacbdc46d9e0a256e96185115345');
 });
