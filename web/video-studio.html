@@ -81,7 +81,7 @@
       <label>Volume (%)<input id="audioVolume" type="number" min="0" max="100" step="any"></label>
       <div class="pair"><label>Fade in (sec)<input id="audioTrackFadeIn" type="number" min="0" step="any"></label><label>Fade out (sec)<input id="audioTrackFadeOut" type="number" min="0" step="any"></label></div>
       <label class="audio-check"><input id="audioTrackMute" type="checkbox"> Mute track</label>
-      <div class="audio-actions"><button id="audioApplyTrack" type="button">Apply track edit</button><button id="audioRemoveTrack" type="button" class="danger">Remove track</button></div>
+      <div class="audio-actions"><button id="audioApplyTrack" type="button">Apply track edit</button><button id="audioDuplicateTrack" type="button">Duplicate after track</button><button id="audioRemoveTrack" type="button" class="danger">Remove track</button></div>
     </fieldset>
     <fieldset id="audioAutomation" hidden>
       <legend>Volume keyframes</legend>
@@ -89,14 +89,23 @@
       <p class="notice">Source seconds · relative to base volume. Linear interpolation between points; points outside the trim are retained.</p>
       <div class="pair"><label>Source time (sec)<input id="audioKeyTime" type="number" min="0" step="any" value="0"></label><label>Gain (%)<input id="audioKeyGain" type="number" min="0" max="100" step="any" value="100"></label></div>
       <button id="audioKeySet" type="button">Add / update keyframe</button>
+      <canvas id="audioKeyGraph" class="audio-key-graph" width="640" height="180" aria-label="Volume keyframe graph. Tap to add a point; drag points to edit. Numeric inputs provide keyboard editing."></canvas>
+      <p id="audioKeyGraphHint" class="notice">Tap to add a point; drag a point to change time and gain. Numeric controls remain available.</p>
       <ul id="audioKeyList" class="audio-key-list" aria-label="Volume keyframes"></ul>
+      <div id="audioMixControls" hidden>
+        <h3>Mix settings</h3>
+        <label>Stereo pan <output id="audioPanValue">Center</output><input id="audioPan" type="range" min="-100" max="100" value="0"></label>
+        <div class="pair"><label>Fade in curve<select id="audioFadeInCurve"><option value="linear">Linear</option><option value="equal-power">Equal power</option></select></label><label>Fade out curve<select id="audioFadeOutCurve"><option value="linear">Linear</option><option value="equal-power">Equal power</option></select></label></div>
+        <button id="audioApplyMix" type="button">Apply mix settings</button>
+      </div>
     </fieldset>
     <fieldset id="audioCrossfade" hidden>
       <legend>Crossfade tracks</legend>
       <label>Fade into<select id="audioCrossfadeTarget"></select></label>
+      <label>Curve<select id="audioCrossfadeCurve"><option value="equal-power">Equal power</option><option value="linear">Linear</option></select></label>
       <label>Overlap (sec)<input id="audioCrossfadeSeconds" type="number" min=".1" step="any" value="1"></label>
       <button id="audioCrossfadeApply" type="button">Apply crossfade</button>
-      <p class="notice">Selected track fades out; the other track moves to overlap and fades in. Video cuts stay unchanged.</p>
+      <p class="notice">Selected track fades out; the other track moves to overlap and fades in. Equal-power curves help prevent a dip in the middle; mix headroom still applies. Video cuts stay unchanged.</p>
     </fieldset>
     <div class="waveform-panel">
       <div class="panel-heading"><h3>Waveform</h3><button id="audioShowWave" type="button" disabled>Show waveform</button></div>

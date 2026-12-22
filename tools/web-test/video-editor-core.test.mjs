@@ -794,3 +794,44 @@ test('audit: mixed export keeps native video audio out of offline decode budgets
  assert.equal(plan.headroom,2);
  assert.throws(()=>m.audioExportPlan(m.detachClipAudio(p,'long','detached')),/12 MiB/);
 });
+
+test('W34 equal-power crossfade uses complementary curves and output envelope matches preview',()=>{
+ let p=m.addClip(m.newProject(),src,'a');
+ const sound={id:'music',name:'music.wav',type:'audio/wav',duration:4,size:100};
+ p=m.addImportedAudio(m.addImportedAudio(p,sound,'x',0),sound,'y',0);
+ p=m.crossfadeAudioTracks(p,'x','y',2,'equal-power');
+ const [a,b]=p.audioTracks;
+ assert.equal(a.audio.fadeOutCurve,'equal-power');assert.equal(b.audio.fadeInCurve,'equal-power');assert.equal(b.offset,2);
+ const active=m.audioTracksAtTime(p,3);assert.equal(active.length,2);
+ assert.ok(Math.abs(active[0].gain**2+active[1].gain**2-1)<1e-12);
+ const env=m.audioExportEnvelope(a,10);assert.ok(env.length>32&&env.length<140);
+ assert.ok(Math.abs(env.find(x=>x.time===3).gain-active[0].gain)<1e-12);
+ const linear=m.crossfadeAudioTracks(p,'x','y',2,'linear');assert.equal(linear.audioTracks[0].audio.fadeOutCurve,undefined);
+ assert.equal(m.audioTracksAtTime(linear,3)[0].gain,.5);
+ assert.throws(()=>m.crossfadeAudioTracks(p,'x','y',2,'unknown'));
+});
+
+test('W34 stereo pan is canonical, preserves source time and reserves additional stereo headroom without reducing voice allowance',()=>{
+ let p=m.addClip(m.newProject(),src,'a');
+ p=m.editClipAudio(p,'a',{pan:-1,fadeInCurve:'equal-power',fadeIn:2});
+ assert.equal(m.audioPan(m.clipAudioState(p.clips[0])),-1);
+ assert.ok(Math.abs(m.clipAudioGain(p.clips[0],1)-Math.SQRT1_2)<1e-12);
+ assert.equal(m.audioExportPlan(p).headroom,2);
+ const sound={id:'music',name:'music.wav',type:'audio/wav',duration:4,size:100};
+ for(let i=0;i<7;i++){p=m.addImportedAudio(p,sound,'t'+i,0);p=m.editIndependentAudio(p,'t'+i,{audio:{pan:1}});}
+ const plan=m.audioExportPlan(p);assert.equal(plan.audioMix.length,8);assert.equal(plan.headroom,16);
+ assert.throws(()=>m.editClipAudio(p,'a',{pan:2}));
+ const reset=m.editClipAudio(p,'a',{pan:0,fadeIn:0,fadeInCurve:'linear'});assert.equal(reset.clips[0].audio,undefined);
+});
+
+test('W34 graph keyframe edits preserve out-of-trim points and duplicate audio after its source without ripple',()=>{
+ let p=m.addClip(m.newProject(),src,'a');
+ const sound={id:'music',name:'music.wav',type:'audio/wav',duration:4,size:100};
+ p=m.addImportedAudio(p,sound,'x',0);p=m.editIndependentAudio(p,'x',{start:1,end:3,audio:{keyframes:[{time:0,gain:.2},{time:2,gain:.5},{time:4,gain:.9}]}});
+ const track=p.audioTracks[0],points=m.moveAudioKeyframe(track,2,2.5,.75);
+ assert.deepEqual(points,[{time:0,gain:.2},{time:2.5,gain:.75},{time:4,gain:.9}]);
+ assert.throws(()=>m.moveAudioKeyframe(track,2,4,.5));
+ const next=m.duplicateIndependentAudio(p,'x','copy');assert.equal(next.clips,p.clips);assert.equal(next.audioTracks[1].offset,2);
+ assert.equal(next.audioTracks[1].source.id,track.source.id);assert.deepEqual(next.audioTracks[1].audio,track.audio);
+ assert.throws(()=>m.duplicateIndependentAudio(p,'x','copy',10),/No room/);
+});

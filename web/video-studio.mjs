@@ -499,6 +499,7 @@ async function prepareDraftDownload(verified=false){
     const module=await loadDraftModule(job.controller.signal);if(!activeDraft(job))return;
     if((job.captured.audioTracks||job.captured.clips.some(c=>Object.hasOwn(c,'audio')))&&module.VIDEO_DRAFT_AUDIO_VERSION!==4)throw new Error('Audio draft tools need a refresh.');
     if([...job.captured.clips,...(job.captured.audioTracks??[])].some(t=>t.audio?.keyframes?.length)&&module.VIDEO_DRAFT_KEYFRAME_VERSION!==6)throw new Error('Keyframe draft tools need a refresh.');
+    if([...job.captured.clips,...(job.captured.audioTracks??[])].some(t=>t.audio?.pan||t.audio?.fadeInCurve||t.audio?.fadeOutCurve)&&module.VIDEO_DRAFT_MIX_VERSION!==8)throw new Error('Audio mix draft tools need a refresh.');
     let text=module.serializeVideoDraft(job.captured);
     if(verified){
       requireVerifiedDraftTools(module,ui);
@@ -567,6 +568,7 @@ async function openDraftFile(file){
         if(job.fingerprints.size!==parsed.sources.length)throw new Error('Duplicate draft source fingerprints.');
       }else if(parsed.fingerprints.length)throw new Error('Draft verification mode does not match its fingerprints.');
     }
+    if([...parsed.project.clips,...(parsed.project.audioTracks??[])].some(t=>t.audio?.pan||t.audio?.fadeInCurve||t.audio?.fadeOutCurve)&&typeof editorCore.audioPan!=='function')throw new Error('Audio mix draft tools need a refresh.');
     if([...parsed.project.clips,...(parsed.project.audioTracks??[])].some(t=>t.audio?.keyframes?.length)&&typeof editorCore.keyframeGainAt!=='function')throw new Error('Keyframe draft tools need a refresh.');
     if((parsed.project.audioTracks||parsed.project.clips.some(c=>Object.hasOwn(c,'audio')))&&!audioAvailable())throw new Error('Audio draft tools need a refresh.');
     if(!parsed.project.clips.length)throw new Error('This draft contains no video clips.');
@@ -1720,6 +1722,7 @@ function syncAudioUI(){
   const p=project(),c=current(),blocked=busy()||loading||document.hidden;
   if(audioOwner!==p){audioOwner=p;if(waveJob&&waveJob.owner!==p)resetWaveform(u);if(!selectedTrack())audioSelected=null;}
   const track=selectedTrack(),target=waveformTarget();
+  const duplicate=$('audioDuplicateTrack');if(duplicate){duplicate.hidden=typeof editorCore.duplicateIndependentAudio!=='function';duplicate.disabled=blocked||!track; }
   if(target!==audioTarget||document.hidden){audioTarget=target;resetWaveform(u);}
   const ready=!!c&&!blocked&&previewReady;
   u.files.disabled=blocked||!p.clips.length;
@@ -1751,6 +1754,93 @@ function audioAutomationUI(){
   const u={panel:$('audioAutomation'),target:$('audioAutomationTarget'),time:$('audioKeyTime'),gain:$('audioKeyGain'),set:$('audioKeySet'),list:$('audioKeyList'),cross:$('audioCrossfade'),incoming:$('audioCrossfadeTarget'),seconds:$('audioCrossfadeSeconds'),apply:$('audioCrossfadeApply')};
   return Object.values(u).every(Boolean)&&typeof editorCore.keyframeGainAt==='function'&&typeof editorCore.crossfadeAudioTracks==='function'?u:null;
 }
+// Graph coordinates are source-time and bounded to the visible trim. All
+// pointer changes stay transient until release (one Undo).
+let keyGraphDrag=null,mixControlTarget=null;
+function drawKeyGraph(target,keys=target?.audio?.keyframes??[]){
+  const graph=$('audioKeyGraph');if(!graph)return;
+  const ctx=graph.getContext?.('2d');if(!ctx)return;
+  const w=graph.width,h=graph.height,pad=12,span=target?target.end-target.start:0;
+  ctx.clearRect(0,0,w,h);ctx.fillStyle='#18232c';ctx.fillRect(0,0,w,h);
+  if(!target||span<=0)return;
+  ctx.strokeStyle='#40515e';ctx.lineWidth=1;
+  for(const fraction of [0,.25,.5,.75,1]){
+    const x=pad+(w-2*pad)*fraction,y=pad+(h-2*pad)*fraction;
+    ctx.beginPath();ctx.moveTo(x,pad);ctx.lineTo(x,h-pad);ctx.stroke();
+    ctx.beginPath();ctx.moveTo(pad,y);ctx.lineTo(w-pad,y);ctx.stroke();
+  }
+  const x=time=>pad+(time-target.start)/span*(w-2*pad),y=gain=>pad+(1-gain)*(h-2*pad);
+  const visible=keys.filter(k=>k.time>=target.start&&k.time<=target.end);
+  const points=[{time:target.start,gain:editorCore.keyframeGainAt(keys,target.start)},...visible,{time:target.end,gain:editorCore.keyframeGainAt(keys,target.end)}];
+  ctx.strokeStyle='#ffe09a';ctx.lineWidth=2;ctx.beginPath();points.forEach((point,i)=>i?ctx.lineTo(x(point.time),y(point.gain)):ctx.moveTo(x(point.time),y(point.gain)));ctx.stroke();
+  ctx.fillStyle='#ffe09a';for(const point of visible){ctx.beginPath();ctx.arc(x(point.time),y(point.gain),5,0,Math.PI*2);ctx.fill();}
+}
+function syncAudioMixControls(target,blocked){
+  const box=$('audioMixControls'),pan=$('audioPan'),value=$('audioPanValue'),fadeIn=$('audioFadeInCurve'),fadeOut=$('audioFadeOutCurve'),apply=$('audioApplyMix');
+  if(!box||!pan||!value||!fadeIn||!fadeOut||!apply)return;
+  box.hidden=typeof editorCore.audioPan!=='function';
+  if(box.hidden)return;
+  for(const button of [pan,fadeIn,fadeOut,apply])button.disabled=blocked||!target;
+  // Do not overwrite unfinished controls because of unrelated UI syncs.
+  if(mixControlTarget!==target){mixControlTarget=target;pan.value=String((target?.audio?.pan??0)*100);fadeIn.value=target?.audio?.fadeInCurve??'linear';fadeOut.value=target?.audio?.fadeOutCurve??'linear';}
+  value.textContent=Number(pan.value)===0?'Center':Math.abs(Number(pan.value))+'% '+(Number(pan.value)<0?'Left':'Right');
+}
+function applyAudioPatch(target,patch){
+  if(!target||target!==waveformTarget()||busy()||loading||document.hidden)return false;
+  try{
+    const p=project(),track=selectedTrack();
+    const next=track?editorCore.editIndependentAudio(p,track.id,{audio:patch}):editorCore.editClipAudio(p,target.id,patch);
+    if(next!==p){previewStop();commit(next);}return true;
+  }catch(e){status(errorText(e));return false;}
+}
+function initKeyGraph(){
+  const graph=$('audioKeyGraph'),hint=$('audioKeyGraphHint');
+  if(!graph||typeof editorCore.moveAudioKeyframe!=='function'){if(graph)graph.hidden=true;if(hint)hint.hidden=true;return;}
+  const valid=d=>!busy()&&!loading&&!document.hidden&&project()===d.owner&&waveformTarget()===d.target;
+  const coordinate=(target,e)=>{
+    const r=graph.getBoundingClientRect(),padX=12/graph.width*r.width,padY=12/graph.height*r.height;
+    if(r.width<=2*padX||r.height<=2*padY)return null;
+    const unit=v=>Math.max(0,Math.min(1,v));
+    const time=target.start+unit((e.clientX-r.left-padX)/(r.width-2*padX))*(target.end-target.start);
+    return {time:Math.max(target.start,Math.min(target.end,Math.round(time*1000)/1000)),gain:Math.round(unit(1-(e.clientY-r.top-padY)/(r.height-2*padY))*100)/100,r,padX,padY};
+  };
+  const update=(d,e)=>{
+    const c=coordinate(d.target,e);if(!c)return;
+    try{d.keys=editorCore.moveAudioKeyframe(d.target,d.oldTime,c.time,c.gain);drawKeyGraph(d.target,d.keys);if(hint)hint.textContent=c.time.toFixed(3)+'s · '+Math.round(c.gain*100)+'%';}
+    catch(error){d.keys=null;if(hint)hint.textContent=errorText(error);}
+  };
+  const cancel=()=>{if(!keyGraphDrag)return;keyGraphDrag=null;drawKeyGraph(waveformTarget());if(hint)hint.textContent='Tap to add a point; drag a point to change time and gain.';};
+  graph.addEventListener('pointerdown',e=>{
+    const target=waveformTarget(),owner=project();if(!target||keyGraphDrag||e.button!==0||!valid({target,owner}))return;
+    const c=coordinate(target,e);if(!c)return;
+    let oldTime=null,dist=18;
+    for(const point of target.audio?.keyframes??[]){
+      if(point.time<target.start||point.time>target.end)continue;
+      const px=c.r.left+c.padX+(point.time-target.start)/(target.end-target.start)*(c.r.width-2*c.padX),py=c.r.top+c.padY+(1-point.gain)*(c.r.height-2*c.padY);
+      const d=Math.hypot(px-e.clientX,py-e.clientY);if(d<dist){dist=d;oldTime=point.time;}
+    }
+    const drag={owner,target,oldTime,id:e.pointerId,keys:null,x:e.clientX,y:e.clientY,width:c.r.width,height:c.r.height,moved:false};keyGraphDrag=drag;
+    e.preventDefault();try{graph.setPointerCapture(e.pointerId);}catch{keyGraphDrag=null;return;}if(oldTime===null)update(drag,e);
+  });
+  graph.addEventListener('pointermove',e=>{
+    const d=keyGraphDrag;if(d?.id!==e.pointerId)return;const r=graph.getBoundingClientRect();
+    if(!valid(d)||Math.abs(r.width-d.width)>1||Math.abs(r.height-d.height)>1){cancel();return;}
+    if(d.oldTime!==null&&!d.moved&&Math.hypot(e.clientX-d.x,e.clientY-d.y)<3)return;
+    d.moved=true;update(d,e);
+  });
+  graph.addEventListener('pointerup',e=>{
+    const d=keyGraphDrag;if(d?.id!==e.pointerId)return;keyGraphDrag=null;
+    const r=graph.getBoundingClientRect(),sameSize=Math.abs(r.width-d.width)<=1&&Math.abs(r.height-d.height)<=1;
+    if(valid(d)&&sameSize&&d.keys)applyAudioPatch(d.target,{keyframes:d.keys});
+    else if(valid(d)&&sameSize&&d.oldTime!==null&&!d.moved){
+      const point=d.target.audio?.keyframes?.find(k=>k.time===d.oldTime),u=audioAutomationUI();
+      if(point&&u){u.time.value=String(point.time);u.gain.value=String(point.gain*100);}
+    }
+    drawKeyGraph(waveformTarget());
+    if(hint)hint.textContent='Tap to add a point; drag a point to change time and gain.';
+  });
+  graph.addEventListener('pointercancel',cancel);graph.addEventListener('lostpointercapture',cancel);
+}
 function syncAudioAutomation(blocked){
   const u=audioAutomationUI();if(!u)return;
   const p=project(),track=selectedTrack(),target=waveformTarget(),others=(p.audioTracks??[]).filter(t=>t.id!==track?.id);
@@ -1761,6 +1851,8 @@ function syncAudioAutomation(blocked){
   u.target.textContent=target?(track?'Track: ':'Clip: ')+target.source.name:'Select a clip or audio track.';
   u.time.max=String(target?.source.duration??0);
   const keys=target?.audio?.keyframes??[];
+  if(keyGraphDrag&&(keyGraphDrag.owner!==p||keyGraphDrag.target!==target||blocked))keyGraphDrag=null;
+  drawKeyGraph(target,keyGraphDrag?.keys??keys);syncAudioMixControls(target,blocked);
   u.list.replaceChildren(...keys.map(point=>{
     const li=document.createElement('li'),label=document.createElement('button'),remove=document.createElement('button');
     label.type=remove.type='button';label.disabled=remove.disabled=blocked;label.textContent=point.time.toFixed(3)+'s · '+(point.gain*100).toFixed(1)+'%';
@@ -1770,15 +1862,19 @@ function syncAudioAutomation(blocked){
     li.append(label,remove);return li;
   }));
 }
-function applyAudioKeys(target,keys){
-  try{
-    const p=project(),track=selectedTrack();
-    const next=track?editorCore.editIndependentAudio(p,track.id,{audio:{keyframes:keys}}):editorCore.editClipAudio(p,target.id,{keyframes:keys});
-    if(next!==p){previewStop();commit(next);}
-  }catch(e){status(errorText(e));}
-}
+function applyAudioKeys(target,keys){applyAudioPatch(target,{keyframes:keys});}
 function initAudioAutomation(){
   const u=audioAutomationUI();if(!u)return;
+  initKeyGraph();
+  const pan=$('audioPan'),value=$('audioPanValue'),fadeIn=$('audioFadeInCurve'),fadeOut=$('audioFadeOutCurve'),apply=$('audioApplyMix');
+  if(pan&&value&&fadeIn&&fadeOut&&apply&&typeof editorCore.audioPan==='function'){
+    pan.addEventListener('input',()=>{value.textContent=Number(pan.value)===0?'Center':Math.abs(Number(pan.value))+'% '+(Number(pan.value)<0?'Left':'Right');});
+    apply.addEventListener('click',()=>{
+      const target=waveformTarget();if(!target)return;
+      try{applyAudioPatch(target,{pan:audioNumber(pan,'pan')/100,fadeInCurve:fadeIn.value,fadeOutCurve:fadeOut.value});}
+      catch(e){status(errorText(e));}
+    });
+  }
   u.set.addEventListener('click',()=>{
     const target=waveformTarget();if(!target||busy()||loading||document.hidden)return;
     try{
@@ -1789,7 +1885,7 @@ function initAudioAutomation(){
   });
   u.apply.addEventListener('click',()=>{
     const t=selectedTrack();if(!t||busy()||loading||document.hidden)return;
-    try{const next=editorCore.crossfadeAudioTracks(project(),t.id,u.incoming.value,audioNumber(u.seconds,'overlap'));previewStop();commit(next);}
+    try{const next=editorCore.crossfadeAudioTracks(project(),t.id,u.incoming.value,audioNumber(u.seconds,'overlap'),$('audioCrossfadeCurve')?.value||'linear');previewStop();commit(next);}
     catch(e){status(errorText(e));}
   });
 }
@@ -1882,6 +1978,10 @@ function initAudioUI(){
     try{const next=editorCore.editIndependentAudio(project(),t.id,{offset:audioNumber(u.offset,'offset'),start:audioNumber(u.start,'source start'),end:audioNumber(u.end,'source end'),
       volume:audioNumber(u.volume,'volume')/100,audio:{muted:u.mute.checked,fadeIn:audioNumber(u.fadeIn,'fade in'),fadeOut:audioNumber(u.fadeOut,'fade out')}});
       if(next!==project()){previewStop();commit(next);}}catch(e){status(errorText(e));syncAudioUI();}});
+  $('audioDuplicateTrack')?.addEventListener('click',()=>{
+    const t=selectedTrack();if(!t||busy()||loading||document.hidden||typeof editorCore.duplicateIndependentAudio!=='function')return;
+    try{const id=uuid(),next=editorCore.duplicateIndependentAudio(project(),t.id,id);previewStop();audioSelected=id;commit(next);}catch(e){status(errorText(e));}
+  });
   u.remove.addEventListener('click',()=>{const t=selectedTrack();if(!t||busy()||loading||document.hidden)return;
     try{const next=editorCore.removeIndependentAudio(project(),t.id);previewStop();audioSelected=null;commit(next);}catch(e){status(errorText(e));syncAudioUI();}});
 }
@@ -1889,6 +1989,15 @@ function applyClipAudioOutput(c){
   if(!c)return;
   if(audioMixer){
     player.muted=false;try{player.volume=1;}catch{}
+    if(audioMixer.clipPan){
+      const value=c.audio?.pan??0,enabled=value!==0,m=audioMixer;
+      if(enabled!==!!m.clipPanConnected){
+        // Neutral clips preserve the original direct route (especially mono).
+        try{m.clipGain.disconnect(m.clipPanConnected?m.clipPan:m.master);m.clipGain.connect(enabled?m.clipPan:m.master);m.clipPanConnected=enabled;}
+        catch{try{m.clipGain.disconnect();m.clipGain.connect(m.master);if(m.clipMeter)m.clipGain.connect(m.clipMeter);}catch{}m.clipPan=null;m.clipPanConnected=false;}
+      }
+      if(m.clipPan)m.clipPan.pan.value=value;
+    }
     audioMixer.clipGain.gain.value=editorCore.clipAudioGain(c,Math.max(c.start,Math.min(c.end-.000001,player.currentTime)));
   }else{
     player.volume=c.volume;player.muted=c.volume===0||(audioAvailable()&&editorCore.clipAudioState(c).muted);
@@ -1899,23 +2008,31 @@ function primeAudioPreview(){
   try{
     if(!audioMixer){
       const Audio=window.AudioContext||window.webkitAudioContext;if(!Audio)return Promise.resolve(false);
-      const context=new Audio(),master=context.createGain(),clipGain=context.createGain();master.connect(context.destination);clipGain.connect(master);
+      const context=new Audio(),master=context.createGain(),clipGain=context.createGain();master.connect(context.destination);
+      let clipPan=null;
+      if(typeof context.createStereoPanner==='function')try{clipPan=context.createStereoPanner();clipPan.connect(master);}catch{try{clipPan?.disconnect();}catch{}clipPan=null;}
+      clipGain.connect(master);
       const node=context.createMediaElementSource(player);
       try{node.connect(clipGain);}catch(e){try{node.connect(context.destination);}catch{}throw e;}
-      audioMixer={context,master,clipGain,node};clipGain.gain.value=0;
+      audioMixer={context,master,clipGain,node,clipPan};clipGain.gain.value=0;
       if(typeof context.createAnalyser==='function')try{
         const clipMeter=context.createAnalyser(),mixMeter=context.createAnalyser();clipMeter.fftSize=mixMeter.fftSize=256;
         clipGain.connect(clipMeter);master.connect(mixMeter);Object.assign(audioMixer,{clipMeter,mixMeter});
       }catch{}
     }
     const context=audioMixer.context;
-    return Promise.resolve(context.state==='running'?undefined:context.resume()).then(()=>context.state==='running',()=>false);
+    if(context.state==='running')return Promise.resolve(true);
+    return new Promise(resolve=>{
+      let done=false;const finish=value=>{if(done)return;done=true;clearTimeout(timer);resolve(value);};
+      const timer=setTimeout(()=>finish(false),5000);
+      Promise.resolve(context.resume()).then(()=>finish(context.state==='running'),()=>finish(false));
+    });
   }catch{return Promise.resolve(false);}
 }
 function stopAudioNode(id){
   const entry=independentNodes.get(id);if(!entry)return;
   independentNodes.delete(id);entry.controller.abort();
-  try{unload(entry.media);}catch{}try{entry.node.disconnect();entry.gain.disconnect();}catch{}
+  try{unload(entry.media);}catch{}try{entry.node.disconnect();entry.gain.disconnect();entry.pan?.disconnect();}catch{}
 }
 function stopIndependentAudio(){
   for(const id of independentNodes.keys())stopAudioNode(id);
@@ -1932,8 +2049,15 @@ function currentAudioPosition(){
 function startIndependentNode(item,p){
   const t=item.track,src=sources.get(t.source.id);if(!src)throw new Error('An audio source is missing.');
   const {context,master}=audioMixer,media=document.createElement('audio'),gain=context.createGain(),node=context.createMediaElementSource(media);
-  media.preload='auto';media.playsInline=true;gain.gain.value=0;node.connect(gain);gain.connect(master);
-  const controller=new AbortController(),entry={media,gain,node,controller,owner:p,track:t,loaded:false,starting:false,ready:false};independentNodes.set(t.id,entry);
+  media.preload='auto';media.playsInline=true;gain.gain.value=0;
+  const panValue=t.audio.pan??0;
+  let pan=null;
+  if(panValue){
+    if(typeof context.createStereoPanner!=='function')throw new Error('Stereo panning is unavailable in this browser.');
+    pan=context.createStereoPanner();pan.pan.value=panValue;gain.connect(pan);pan.connect(master);
+  }else gain.connect(master);
+  node.connect(gain);
+  const controller=new AbortController(),entry={media,gain,node,pan,controller,owner:p,track:t,loaded:false,starting:false,ready:false};independentNodes.set(t.id,entry);
   entry.live=()=>independentNodes.get(t.id)===entry&&project()===p&&!controller.signal.aborted&&!document.hidden&&!player.paused&&sources.get(t.source.id)===src;
   entry.fail=()=>{
     if(!entry.live())return;
@@ -1978,6 +2102,7 @@ function syncAudioPreview(){
     if(audioMixer.context.state!=='running')throw new Error('Audio preview was interrupted. Tap Play to resume.');
     const p=project(),c=current();if(!c)return false;
     applyClipAudioOutput(c);
+    if(c.audio?.pan&&c.volume>0&&!c.audio.muted&&!audioMixer.clipPan)throw new Error('Stereo panning is unavailable in this browser.');
     const position=currentAudioPosition(),active=editorCore.audioTracksAtTime(p,position);
     if(active.length>8)throw new Error('Preview supports up to eight simultaneous independent audio tracks.');
     const ids=new Set(active.map(x=>x.track.id));
@@ -2271,10 +2396,16 @@ async function renderExportAudio(plan,signal){
     if(length<=0)continue;
     if(buffer.duration+.05<t.start+length)throw new Error('Audio source is shorter than the saved range.');
     const node=offline.createBufferSource(),gain=offline.createGain();node.buffer=buffer;node.connect(gain);
+    let tail=gain;
     if(t.audio.keyframes?.length){
-      const automation=offline.createGain();gain.connect(automation);automation.connect(offline.destination);
+      const automation=offline.createGain();gain.connect(automation);tail=automation;
       editorCore.audioKeyframeEnvelope(t,plan.duration).forEach((point,i)=>{if(i===0)automation.gain.setValueAtTime(point.gain,point.time);else automation.gain.linearRampToValueAtTime(point.gain,point.time);});
-    }else gain.connect(offline.destination);
+    }
+    if(t.audio.pan){
+      if(typeof offline.createStereoPanner!=='function')throw new Error('Stereo panning is unavailable for local audio export.');
+      const pan=offline.createStereoPanner();pan.pan.value=t.audio.pan;tail.connect(pan);tail=pan;
+    }
+    tail.connect(offline.destination);
     const envelope=editorCore.audioExportEnvelope(t,plan.duration),headroom=plan.headroom??Math.max(1,plan.audioMix.length);
     envelope.forEach((point,i)=>{if(i===0)gain.gain.setValueAtTime(point.gain/headroom,point.time);else gain.gain.linearRampToValueAtTime(point.gain/headroom,point.time);});
     node.start(t.offset,t.start,length);
@@ -2289,15 +2420,15 @@ async function recordClip(plan,mime,signal,onProgress){
 async function recordSequence(plan,mime,signal,onProgress){
   const out=document.createElement('canvas');out.width=plan.width;out.height=plan.height;
   const Audio=window.AudioContext||window.webkitAudioContext;const audio=new Audio();
-  let video=null,stream=null,recorder=null,mediaNode=null,gain=null,automation=null,dest=null,animation=0,mixedNode=null,mixClock=null,mixedBuffer=null,nativeMix=null;
+  let video=null,stream=null,recorder=null,mediaNode=null,gain=null,automation=null,nativePan=null,dest=null,animation=0,mixedNode=null,mixClock=null,mixedBuffer=null,nativeMix=null;
   const chunks=[];let timeout,finishPlayback=null,recordingError=null,acceptingChunks=true;
   const stopMixed=()=>{
     if(mixedNode){try{mixedNode.stop();}catch{}try{mixedNode.disconnect();}catch{}mixedNode=null;}
   };
   const closeSegment=()=>{
-    video?.pause();mediaNode?.disconnect();gain?.disconnect();automation?.disconnect();
+    video?.pause();mediaNode?.disconnect();gain?.disconnect();automation?.disconnect();nativePan?.disconnect();
     if(video)unload(video);
-    video=mediaNode=gain=automation=nativeMix=null;
+    video=mediaNode=gain=automation=nativePan=nativeMix=null;
   };
   const openSegment=async(segment)=>{
     signalCheck(signal);
@@ -2310,8 +2441,13 @@ async function recordSequence(plan,mime,signal,onProgress){
     mediaNode=audio.createMediaElementSource(video);gain=audio.createGain();gain.gain.value=plan.audioMix?0:clip.volume;
     nativeMix=plan.audioMix?.find(t=>t.nativeClip&&t.id===clip.id)??null;
     mediaNode.connect(gain);
-    if(nativeMix?.audio.keyframes?.length){automation=audio.createGain();gain.connect(automation);automation.connect(dest);}
-    else gain.connect(dest);
+    let tail=gain;
+    if(nativeMix?.audio.keyframes?.length){automation=audio.createGain();gain.connect(automation);tail=automation;}
+    if(nativeMix?.audio.pan){
+      if(typeof audio.createStereoPanner!=='function')throw new Error('Stereo panning is unavailable for video export.');
+      nativePan=audio.createStereoPanner();nativePan.pan.value=nativeMix.audio.pan;tail.connect(nativePan);tail=nativePan;
+    }
+    tail.connect(dest);
   };
   try{
     if(!Array.isArray(plan.segments)||!plan.segments.length||!Number.isFinite(plan.duration)||

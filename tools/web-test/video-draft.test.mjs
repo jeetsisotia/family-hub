@@ -344,3 +344,19 @@ test('W33 keyframe drafts v6/v7 retain automation and crossfade while old schema
    const bad=structuredClone(doc);edit(bad);assert.throws(()=>parseVideoDraft(JSON.stringify(bad)));
  }
 });
+
+test('W34 mix drafts v8/v9 preserve stereo pan and fade curves; older draft schemas reject them',()=>{
+ let p=core.editClipAudio(one(),'c1',{pan:-.3,fadeIn:2,fadeInCurve:'equal-power'});
+ const audio={id:'music',name:'music.wav',type:'audio/wav',size:20,duration:5};
+ p=core.addImportedAudio(core.addImportedAudio(p,audio,'a',1),audio,'b',0);
+ p=core.crossfadeAudioTracks(p,'a','b',1,'equal-power');
+ p=core.editIndependentAudio(p,'b',{audio:{pan:.75,keyframes:[{time:0,gain:0},{time:2,gain:.8}]}});
+ const text=serializeVideoDraft(p),doc=JSON.parse(text);
+ assert.equal(doc.version,8);assert.deepEqual(parseVideoDraft(text).project,p);
+ const binds=doc.sources.map((s,i)=>({sourceId:s.id,fingerprint:'sarah-video-draft-sha256-chain-v1:'+String(i).repeat(64)}));
+ const verified=serializeVerifiedVideoDraft(p,binds);assert.equal(JSON.parse(verified).version,9);
+ assert.throws(()=>parseVideoDraft(verified));assert.deepEqual(parsePortableVideoDraft(verified).project,p);
+ for(const edit of [d=>d.version=6,d=>d.clips[0].audio.pan=2,d=>d.audioTracks[1].audio.fadeInCurve='custom',d=>d.clips[0].audio.url='blob:x']){
+   const bad=structuredClone(doc);edit(bad);assert.throws(()=>parseVideoDraft(JSON.stringify(bad)));
+ }
+});

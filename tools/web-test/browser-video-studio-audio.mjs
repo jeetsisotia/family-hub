@@ -88,7 +88,7 @@ try{
     await page.locator('#draftSave').click();await page.locator('#draftDownload').waitFor();
     const [draftDownload]=await Promise.all([page.waitForEvent('download'),page.locator('#draftDownload').click()]);
     const draftPath=join(temp,'draft-'+name+'-'+width+'.json');await draftDownload.saveAs(draftPath);
-    assert.equal(JSON.parse(await readFile(draftPath,'utf8')).version,6);
+    assert.equal(JSON.parse(await readFile(draftPath,'utf8')).version,8);
     await page.locator('#draftOpen').setInputFiles(draftPath);
     await page.locator('#draftRelink').waitFor();await page.locator('#draftRelink').setInputFiles(video);
     await page.waitForFunction(()=>document.querySelector('#draftRelink').accept.startsWith('audio/'));
