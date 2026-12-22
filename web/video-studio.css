@@ -242,3 +242,6 @@ progress { accent-color:var(--accent); flex:1; min-width:60px; }
 .audio-key-graph { display:block; width:100%; height:auto; aspect-ratio:32/9; border:1px solid var(--border); border-radius:6px; touch-action:none; cursor:crosshair; }
 #audioMixControls { display:grid; gap:8px; border-top:1px solid var(--border); margin-top:8px; padding-top:8px; }
 #audioMixControls h3 { font-size:14px; margin:0; }
+
+#audioProcessing:not([hidden]) { display:grid; gap:8px; border-top:1px solid var(--border); padding-top:8px; }
+#audioProcessing p { margin:0; }

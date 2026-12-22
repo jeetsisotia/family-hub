@@ -500,6 +500,7 @@ async function prepareDraftDownload(verified=false){
     if((job.captured.audioTracks||job.captured.clips.some(c=>Object.hasOwn(c,'audio')))&&module.VIDEO_DRAFT_AUDIO_VERSION!==4)throw new Error('Audio draft tools need a refresh.');
     if([...job.captured.clips,...(job.captured.audioTracks??[])].some(t=>t.audio?.keyframes?.length)&&module.VIDEO_DRAFT_KEYFRAME_VERSION!==6)throw new Error('Keyframe draft tools need a refresh.');
     if([...job.captured.clips,...(job.captured.audioTracks??[])].some(t=>t.audio?.pan||t.audio?.fadeInCurve||t.audio?.fadeOutCurve)&&module.VIDEO_DRAFT_MIX_VERSION!==8)throw new Error('Audio mix draft tools need a refresh.');
+    if([...job.captured.clips,...(job.captured.audioTracks??[])].some(t=>t.audio?.normalization||t.audio?.eq||t.audio?.compress)&&module.VIDEO_DRAFT_PROCESS_VERSION!==10)throw new Error('Audio processing draft tools need a refresh.');
     let text=module.serializeVideoDraft(job.captured);
     if(verified){
       requireVerifiedDraftTools(module,ui);
@@ -569,6 +570,7 @@ async function openDraftFile(file){
       }else if(parsed.fingerprints.length)throw new Error('Draft verification mode does not match its fingerprints.');
     }
     if([...parsed.project.clips,...(parsed.project.audioTracks??[])].some(t=>t.audio?.pan||t.audio?.fadeInCurve||t.audio?.fadeOutCurve)&&typeof editorCore.audioPan!=='function')throw new Error('Audio mix draft tools need a refresh.');
+    if([...parsed.project.clips,...(parsed.project.audioTracks??[])].some(t=>t.audio?.normalization||t.audio?.eq||t.audio?.compress)&&typeof editorCore.audioProcessing!=='function')throw new Error('Audio processing tools need a refresh.');
     if([...parsed.project.clips,...(parsed.project.audioTracks??[])].some(t=>t.audio?.keyframes?.length)&&typeof editorCore.keyframeGainAt!=='function')throw new Error('Keyframe draft tools need a refresh.');
     if((parsed.project.audioTracks||parsed.project.clips.some(c=>Object.hasOwn(c,'audio')))&&!audioAvailable())throw new Error('Audio draft tools need a refresh.');
     if(!parsed.project.clips.length)throw new Error('This draft contains no video clips.');
@@ -1569,6 +1571,63 @@ function localAudioWork(operation,signal,timeout=30000){
   });
 }
 
+// Same ordered processing graph in live clip, independent track and both
+// export routes. Keep legacy neutral audio directly connected.
+function trackProcessingNodes(context,audio){
+  const settings=editorCore.audioProcessing(audio),nodes=[];
+  try{
+    if(settings.normalization!==1){
+      const node=context.createGain();node.gain.value=settings.normalization;nodes.push(node);
+    }
+    const filter=(type,frequency,gain=0)=>{
+      if(typeof context.createBiquadFilter!=='function')throw new Error('Audio EQ is unavailable in this browser.');
+      const node=context.createBiquadFilter();nodes.push(node);node.type=type;node.frequency.value=Math.min(frequency,(context.sampleRate||44100)*.4);node.Q.value=.707;node.gain.value=gain;
+    };
+    if(settings.eq==='low-cut'||settings.eq==='voice')filter('highpass',90);
+    if(settings.eq==='voice'){filter('peaking',2500,3);filter('lowpass',10000);}
+    if(settings.eq==='warm')filter('highshelf',3500,-4);
+    if(settings.compress){
+      if(typeof context.createDynamicsCompressor!=='function')throw new Error('Audio compression is unavailable in this browser.');
+      const node=context.createDynamicsCompressor();nodes.push(node);
+      node.threshold.value=-12;node.knee.value=6;node.ratio.value=8;node.attack.value=.005;node.release.value=.15;
+    }
+    for(let i=1;i<nodes.length;i++)nodes[i-1].connect(nodes[i]);
+    return nodes;
+  }catch(e){disconnectProcessing(nodes);throw e;}
+}
+function disconnectProcessing(nodes){for(const node of nodes??[])try{node.disconnect();}catch{}}
+function connectProcessed(context,input,output,audio){
+  const nodes=trackProcessingNodes(context,audio);
+  try{if(nodes.length){nodes.at(-1).connect(output);input.connect(nodes[0]);}else input.connect(output);return nodes;}
+  catch(e){disconnectProcessing(nodes);throw e;}
+}
+function needsPeakControl(entries){return entries.some(t=>t.volume>0&&!t.audio?.muted&&(t.audio?.normalization||t.audio?.eq||t.audio?.compress));}
+// A high-ratio compressor on the final mix reduces overs after EQ/boost.
+// This is sample-domain peak protection, not a certified true-peak limiter.
+function peakControlNode(context){
+  if(typeof context.createDynamicsCompressor!=='function')throw new Error('Audio peak protection is unavailable in this browser.');
+  const n=context.createDynamicsCompressor();n.threshold.value=-2;n.knee.value=0;n.ratio.value=20;n.attack.value=.003;n.release.value=.1;return n;
+}
+function previewPeakControl(p,t){
+  const m=audioMixer,enabled=needsPeakControl([...p.clips,...(p.audioTracks??[]).filter(a=>a.offset<t.duration)]);
+  if(enabled===!!m.peakControl)return;
+  const limiter=enabled?peakControlNode(m.context):null;
+  m.master.disconnect();m.peakControl?.disconnect();m.peakControl=limiter;
+  if(limiter)m.master.connect(limiter);
+  const tail=limiter??m.master;tail.connect(m.context.destination);if(m.mixMeter)tail.connect(m.mixMeter);
+}
+function clipProcessing(c){
+  const m=audioMixer,a=c.volume===0||c.audio?.muted?{}:(c.audio??{}),signature=JSON.stringify([a.normalization??1,a.eq??'flat',a.compress??false]);
+  if(m.processingSignature===signature)return;
+  m.processingSignature=signature;m.processingError=null;
+  // Initial neutral path was established during mixer creation.
+  if(!m.processing&&signature==='[1,"flat",false]'){m.processing=[];return;}
+  try{
+    m.node.disconnect();disconnectProcessing(m.processing);m.processing=[];
+    m.processing=connectProcessed(m.context,m.node,m.clipGain,a);
+  }catch(e){m.processingError=e; m.clipGain.gain.value=0;}
+}
+
 let audioStripState=null,audioStripDrag=null,audioWaveRevision=0;
 function drawAudioStrip(canvas,track,visibleEnd=track.end){
   const src=sources.get(track.source.id),cached=audioWaveCache.get(src);if(!cached)return;
@@ -1852,7 +1911,7 @@ function syncAudioAutomation(blocked){
   u.time.max=String(target?.source.duration??0);
   const keys=target?.audio?.keyframes??[];
   if(keyGraphDrag&&(keyGraphDrag.owner!==p||keyGraphDrag.target!==target||blocked))keyGraphDrag=null;
-  drawKeyGraph(target,keyGraphDrag?.keys??keys);syncAudioMixControls(target,blocked);
+  drawKeyGraph(target,keyGraphDrag?.keys??keys);syncAudioMixControls(target,blocked);syncProcessingControls(target,blocked);
   u.list.replaceChildren(...keys.map(point=>{
     const li=document.createElement('li'),label=document.createElement('button'),remove=document.createElement('button');
     label.type=remove.type='button';label.disabled=remove.disabled=blocked;label.textContent=point.time.toFixed(3)+'s · '+(point.gain*100).toFixed(1)+'%';
@@ -1863,9 +1922,44 @@ function syncAudioAutomation(blocked){
   }));
 }
 function applyAudioKeys(target,keys){applyAudioPatch(target,{keyframes:keys});}
+let processingTarget=null;
+function syncProcessingControls(target,blocked){
+  const panel=$('audioProcessing'),eq=$('audioEQ'),compress=$('audioCompress'),normalize=$('audioNormalize'),reset=$('audioNormalizeReset'),apply=$('audioProcessApply'),value=$('audioNormalizationValue');
+  if(!panel||!eq||!compress||!normalize||!reset||!apply||!value)return;
+  panel.hidden=typeof editorCore.audioProcessing!=='function';if(panel.hidden)return;
+  const settings=editorCore.audioProcessing(target?.audio);
+  if(processingTarget!==target){processingTarget=target;eq.value=settings.eq;compress.checked=settings.compress;}
+  for(const el of [eq,compress,apply,reset,normalize])el.disabled=blocked||!target||!!waveJob;
+  reset.disabled=reset.disabled||settings.normalization===1;
+  normalize.disabled=normalize.disabled||!player.paused||!sources.has(target?.source.id);
+  value.textContent=settings.normalization===1?'Off':(20*Math.log10(settings.normalization)).toFixed(1)+' dB';
+}
+async function normalizeSelectedAudio(){
+  const target=waveformTarget(),p=project(),src=target&&sources.get(target.source.id),u=audioUI();
+  const Offline=window.OfflineAudioContext||window.webkitOfflineAudioContext,limits=editorCore.AUDIO_WAVEFORM_LIMITS;
+  if(!target||!src||!u||busy()||loading||document.hidden||!player.paused||waveJob)return;
+  if(!Offline||!limits||typeof editorCore.peakNormalization!=='function'){status('Local audio analysis is unavailable.');return;}
+  if(src.file.size>limits.bytes||target.source.duration>limits.seconds){status('Normalization supports sources up to 12 MiB and 60 seconds.');return;}
+  const job={owner:p,target,src,epoch:waveEpoch,controller:new AbortController()};waveJob=job;syncAudioUI();
+  const live=()=>waveJob===job&&waveEpoch===job.epoch&&project()===p&&waveformTarget()===target&&sources.get(target.source.id)===src&&!document.hidden&&player.paused&&!busy()&&!loading;
+  status('Analyzing source audio locally…');
+  try{
+    const result=await localAudioWork(async signal=>{
+      const bytes=await src.file.arrayBuffer();signalCheck(signal);
+      const decoder=new Offline(2,1,44100),buffer=await decoder.decodeAudioData(bytes);signalCheck(signal);
+      return editorCore.peakNormalization(buffer);
+    },job.controller.signal);
+    if(!live())return;waveJob=null;
+    if(applyAudioPatch(target,{normalization:result.gain}))status('Peak normalization applied: '+(20*Math.log10(result.gain)).toFixed(1)+' dB (whole source).');
+  }catch(e){if(live())status(errorText(e));}
+  finally{if(waveJob===job)waveJob=null;syncAudioUI();}
+}
 function initAudioAutomation(){
   const u=audioAutomationUI();if(!u)return;
   initKeyGraph();
+  $('audioNormalize')?.addEventListener('click',normalizeSelectedAudio);
+  $('audioNormalizeReset')?.addEventListener('click',()=>applyAudioPatch(waveformTarget(),{normalization:1}));
+  $('audioProcessApply')?.addEventListener('click',()=>applyAudioPatch(waveformTarget(),{eq:$('audioEQ').value,compress:$('audioCompress').checked}));
   const pan=$('audioPan'),value=$('audioPanValue'),fadeIn=$('audioFadeInCurve'),fadeOut=$('audioFadeOutCurve'),apply=$('audioApplyMix');
   if(pan&&value&&fadeIn&&fadeOut&&apply&&typeof editorCore.audioPan==='function'){
     pan.addEventListener('input',()=>{value.textContent=Number(pan.value)===0?'Center':Math.abs(Number(pan.value))+'% '+(Number(pan.value)<0?'Left':'Right');});
@@ -1989,6 +2083,7 @@ function applyClipAudioOutput(c){
   if(!c)return;
   if(audioMixer){
     player.muted=false;try{player.volume=1;}catch{}
+    if(typeof editorCore.audioProcessing==='function'){clipProcessing(c);if(audioMixer.processingError){audioMixer.clipGain.gain.value=0;return;}}
     if(audioMixer.clipPan){
       const value=c.audio?.pan??0,enabled=value!==0,m=audioMixer;
       if(enabled!==!!m.clipPanConnected){
@@ -2032,7 +2127,7 @@ function primeAudioPreview(){
 function stopAudioNode(id){
   const entry=independentNodes.get(id);if(!entry)return;
   independentNodes.delete(id);entry.controller.abort();
-  try{unload(entry.media);}catch{}try{entry.node.disconnect();entry.gain.disconnect();entry.pan?.disconnect();}catch{}
+  try{unload(entry.media);}catch{}try{entry.node.disconnect();entry.gain.disconnect();entry.pan?.disconnect();}catch{}disconnectProcessing(entry.processing);
 }
 function stopIndependentAudio(){
   for(const id of independentNodes.keys())stopAudioNode(id);
@@ -2056,8 +2151,10 @@ function startIndependentNode(item,p){
     if(typeof context.createStereoPanner!=='function')throw new Error('Stereo panning is unavailable in this browser.');
     pan=context.createStereoPanner();pan.pan.value=panValue;gain.connect(pan);pan.connect(master);
   }else gain.connect(master);
-  node.connect(gain);
-  const controller=new AbortController(),entry={media,gain,node,pan,controller,owner:p,track:t,loaded:false,starting:false,ready:false};independentNodes.set(t.id,entry);
+  let processing;
+  try{processing=(t.audio.normalization||t.audio.eq||t.audio.compress)?connectProcessed(context,node,gain,t.audio):(node.connect(gain),[]);}
+  catch(e){try{node.disconnect();gain.disconnect();pan?.disconnect();}catch{}throw e;}
+  const controller=new AbortController(),entry={media,gain,node,pan,processing,controller,owner:p,track:t,loaded:false,starting:false,ready:false};independentNodes.set(t.id,entry);
   entry.live=()=>independentNodes.get(t.id)===entry&&project()===p&&!controller.signal.aborted&&!document.hidden&&!player.paused&&sources.get(t.source.id)===src;
   entry.fail=()=>{
     if(!entry.live())return;
@@ -2102,7 +2199,9 @@ function syncAudioPreview(){
     if(audioMixer.context.state!=='running')throw new Error('Audio preview was interrupted. Tap Play to resume.');
     const p=project(),c=current();if(!c)return false;
     applyClipAudioOutput(c);
+    if(audioMixer.processingError)throw audioMixer.processingError;
     if(c.audio?.pan&&c.volume>0&&!c.audio.muted&&!audioMixer.clipPan)throw new Error('Stereo panning is unavailable in this browser.');
+    previewPeakControl(p,timeline());
     const position=currentAudioPosition(),active=editorCore.audioTracksAtTime(p,position);
     if(active.length>8)throw new Error('Preview supports up to eight simultaneous independent audio tracks.');
     const ids=new Set(active.map(x=>x.track.id));
@@ -2395,7 +2494,8 @@ async function renderExportAudio(plan,signal){
     const length=Math.min(t.end-t.start,plan.duration-t.offset);
     if(length<=0)continue;
     if(buffer.duration+.05<t.start+length)throw new Error('Audio source is shorter than the saved range.');
-    const node=offline.createBufferSource(),gain=offline.createGain();node.buffer=buffer;node.connect(gain);
+    const node=offline.createBufferSource(),gain=offline.createGain();node.buffer=buffer;
+    if(t.audio.normalization||t.audio.eq||t.audio.compress)connectProcessed(offline,node,gain,t.audio);else node.connect(gain);
     let tail=gain;
     if(t.audio.keyframes?.length){
       const automation=offline.createGain();gain.connect(automation);tail=automation;
@@ -2420,13 +2520,13 @@ async function recordClip(plan,mime,signal,onProgress){
 async function recordSequence(plan,mime,signal,onProgress){
   const out=document.createElement('canvas');out.width=plan.width;out.height=plan.height;
   const Audio=window.AudioContext||window.webkitAudioContext;const audio=new Audio();
-  let video=null,stream=null,recorder=null,mediaNode=null,gain=null,automation=null,nativePan=null,dest=null,animation=0,mixedNode=null,mixClock=null,mixedBuffer=null,nativeMix=null;
+  let video=null,stream=null,recorder=null,mediaNode=null,gain=null,automation=null,nativePan=null,nativeProcessing=null,dest=null,mixOutput=null,animation=0,mixedNode=null,mixClock=null,mixedBuffer=null,nativeMix=null;
   const chunks=[];let timeout,finishPlayback=null,recordingError=null,acceptingChunks=true;
   const stopMixed=()=>{
     if(mixedNode){try{mixedNode.stop();}catch{}try{mixedNode.disconnect();}catch{}mixedNode=null;}
   };
   const closeSegment=()=>{
-    video?.pause();mediaNode?.disconnect();gain?.disconnect();automation?.disconnect();nativePan?.disconnect();
+    video?.pause();mediaNode?.disconnect();gain?.disconnect();automation?.disconnect();nativePan?.disconnect();if(nativeProcessing)disconnectProcessing(nativeProcessing);nativeProcessing=null;
     if(video)unload(video);
     video=mediaNode=gain=automation=nativePan=nativeMix=null;
   };
@@ -2440,14 +2540,14 @@ async function recordSequence(plan,mime,signal,onProgress){
     if(!drawFrame(video,out,clip))throw new Error('The first trimmed frame could not be rendered. No file was saved.');
     mediaNode=audio.createMediaElementSource(video);gain=audio.createGain();gain.gain.value=plan.audioMix?0:clip.volume;
     nativeMix=plan.audioMix?.find(t=>t.nativeClip&&t.id===clip.id)??null;
-    mediaNode.connect(gain);
+    if(nativeMix?.audio.normalization||nativeMix?.audio.eq||nativeMix?.audio.compress)nativeProcessing=connectProcessed(audio,mediaNode,gain,nativeMix.audio);else mediaNode.connect(gain);
     let tail=gain;
     if(nativeMix?.audio.keyframes?.length){automation=audio.createGain();gain.connect(automation);tail=automation;}
     if(nativeMix?.audio.pan){
       if(typeof audio.createStereoPanner!=='function')throw new Error('Stereo panning is unavailable for video export.');
       nativePan=audio.createStereoPanner();nativePan.pan.value=nativeMix.audio.pan;tail.connect(nativePan);tail=nativePan;
     }
-    tail.connect(dest);
+    tail.connect(mixOutput??dest);
   };
   try{
     if(!Array.isArray(plan.segments)||!plan.segments.length||!Number.isFinite(plan.duration)||
@@ -2471,6 +2571,9 @@ async function recordSequence(plan,mime,signal,onProgress){
     await Promise.race([audio.resume(),new Promise((_,reject)=>{timeout=setTimeout(()=>reject(new Error('Audio processing did not start.')),5000);})]);clearTimeout(timeout);signalCheck(signal);
     if(audio.state!=='running')throw new Error('Audio processing is unavailable.');
     dest=audio.createMediaStreamDestination();
+    if(plan.audioMix?.some(t=>t.audio?.normalization||t.audio?.eq||t.audio?.compress)){
+      mixOutput=peakControlNode(audio);mixOutput.connect(dest);
+    }
     if(plan.audioMix?.some(t=>!t.nativeClip)){
       mixedBuffer=await prepareExportAudio(plan,signal);signalCheck(signal);
     }
@@ -2554,7 +2657,7 @@ async function recordSequence(plan,mime,signal,onProgress){
               if(automation)schedule(automation.gain,editorCore.audioKeyframeEnvelope(nativeMix,plan.duration),1);
             }
             if(mixedBuffer){
-              mixedNode=audio.createBufferSource();mixedNode.buffer=mixedBuffer;mixedNode.connect(dest);
+              mixedNode=audio.createBufferSource();mixedNode.buffer=mixedBuffer;mixedNode.connect(mixOutput??dest);
               mixedNode.start(mixClock,segment.projectStart,segmentDuration);
             }
           }
@@ -2590,7 +2693,7 @@ async function recordSequence(plan,mime,signal,onProgress){
     acceptingChunks=false;chunks.length=0;finishPlayback?.(aborted());cancelAnimationFrame(animation);clearTimeout(timeout);
     if(recorder&&recorder.state!=='inactive')try{recorder.stop();}catch{}
     stopMixed();mixedBuffer=null;
-    closeSegment();stream?.getTracks().forEach(t=>t.stop());dest?.stream.getTracks().forEach(t=>t.stop());
+    closeSegment();try{mixOutput?.disconnect();}catch{}stream?.getTracks().forEach(t=>t.stop());dest?.stream.getTracks().forEach(t=>t.stop());
     out.width=out.height=1;await audio.close().catch(()=>{});
   }
 }

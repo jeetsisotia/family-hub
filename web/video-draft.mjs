@@ -3,7 +3,7 @@
 // fingerprints, not media bytes, media URLs, credentials or a history.
 // They are not encrypted; all metadata (including fingerprints) may be
 // personal. No storage, file reading, hashing or network I/O here.
-import {NEUTRAL,ADVANCED_GRADE_KEYS,validateClipAdvancedGrade,validateSource,clipSpeed,buildTimeline,setProjectAspect,mediaFileType,audioFileType,validateAudioSource,validateAudioTrack,clipAudioState,AUDIO_KEYFRAME_LIMIT,AUDIO_MIX_KEYS} from './video-editor-core.mjs';
+import {NEUTRAL,ADVANCED_GRADE_KEYS,validateClipAdvancedGrade,validateSource,clipSpeed,buildTimeline,setProjectAspect,mediaFileType,audioFileType,validateAudioSource,validateAudioTrack,clipAudioState,AUDIO_KEYFRAME_LIMIT,AUDIO_MIX_KEYS,AUDIO_PROCESS_KEYS} from './video-editor-core.mjs';
 import {isVideoDraftFingerprint} from './video-draft-fingerprint.mjs';
 
 export const VIDEO_DRAFT_SCHEMA='sarah-video-draft';
@@ -21,6 +21,8 @@ export const VIDEO_DRAFT_KEYFRAME_VERSION=6;
 export const VIDEO_DRAFT_VERIFIED_KEYFRAME_VERSION=7;
 export const VIDEO_DRAFT_MIX_VERSION=8;
 export const VIDEO_DRAFT_VERIFIED_MIX_VERSION=9;
+export const VIDEO_DRAFT_PROCESS_VERSION=10;
+export const VIDEO_DRAFT_VERIFIED_PROCESS_VERSION=11;
 // Draft-document limits only, NOT file import, playback or export limits.
 // Full advanced records have 31 controls; at 512 clips and 256 sources the
 // maximum legitimate container count is 1+2+256+512*3=1795.
@@ -92,19 +94,19 @@ function checkAspect(project){
   // A roundtrip must not accidentally open the exact-original export gate.
   return own(project,'aspect')?{aspect:project.aspect}:{};
 }
-function checkedAudioRecord(value,allowKeys,allowMix){
-  const audio=record(value,AUDIO_KEYS,[...(allowKeys?['keyframes']:[]),...(allowMix?AUDIO_MIX_KEYS:[])],'audio settings');
+function checkedAudioRecord(value,allowKeys,allowMix,allowProcess){
+  const audio=record(value,AUDIO_KEYS,[...(allowKeys?['keyframes']:[]),...(allowMix?AUDIO_MIX_KEYS:[]),...(allowProcess?AUDIO_PROCESS_KEYS:[])],'audio settings');
   if(own(audio,'keyframes'))audio.keyframes=array(audio.keyframes,AUDIO_KEYFRAME_LIMIT,'keyframe list').map(point=>record(point,['time','gain'],[],'volume keyframe'));
   return audio;
 }
-function checkedClip(value,source,allowKeys=true,allowMix=true){
+function checkedClip(value,source,allowKeys=true,allowMix=true,allowProcess=true){
   const clip={id:id(value.id),source:{...source},
     start:number(value.start,0,source.duration,'clip start'),end:number(value.end,0,source.duration,'clip end'),
     grade:checkedGrade(value.grade),volume:number(value.volume,0,1,'volume'),title:value.title};
   if(typeof clip.title!=='string'||clip.title.length>120)fail('title');
   if(own(value,'speed'))clip.speed=value.speed;
   if(own(value,'advancedGrade'))clip.advancedGrade=validateClipAdvancedGrade(value.advancedGrade);
-  if(own(value,'audio'))clip.audio=clipAudioState({source,audio:checkedAudioRecord(value.audio,allowKeys,allowMix)});
+  if(own(value,'audio'))clip.audio=clipAudioState({source,audio:checkedAudioRecord(value.audio,allowKeys,allowMix,allowProcess)});
   clipSpeed(clip);return clip;
 }
 function countBytes(text){
@@ -189,14 +191,15 @@ function draftDocument(project){
   const audio=own(input,'audioTracks')||clips.some(c=>own(c,'audio'));
   const keys=[...clips,...tracks].some(t=>t.audio?.keyframes?.length);
   const mix=[...clips,...tracks].some(t=>t.audio&&AUDIO_MIX_KEYS.some(k=>own(t.audio,k)));
-  const version=mix?VIDEO_DRAFT_MIX_VERSION:keys?VIDEO_DRAFT_KEYFRAME_VERSION:audio?VIDEO_DRAFT_AUDIO_VERSION:clips.some(c=>own(c,'advancedGrade'))?VIDEO_DRAFT_ADVANCED_VERSION:VIDEO_DRAFT_VERSION;
+  const processing=[...clips,...tracks].some(t=>t.audio&&AUDIO_PROCESS_KEYS.some(k=>own(t.audio,k)));
+  const version=processing?VIDEO_DRAFT_PROCESS_VERSION:mix?VIDEO_DRAFT_MIX_VERSION:keys?VIDEO_DRAFT_KEYFRAME_VERSION:audio?VIDEO_DRAFT_AUDIO_VERSION:clips.some(c=>own(c,'advancedGrade'))?VIDEO_DRAFT_ADVANCED_VERSION:VIDEO_DRAFT_VERSION;
   return {schema:VIDEO_DRAFT_SCHEMA,version,sources:Array.from(sources.values()),
     clips:clips.map(({id,source,...rest})=>({id,sourceId:source.id,...rest})),...aspect,
     ...(own(input,'audioTracks')?{audioTracks:tracks.map(({source,...rest})=>({...rest,sourceId:source.id}))}:{})};
 }
-function checkedTrack(info,source,ids,allowKeys=true,allowMix=true){
+function checkedTrack(info,source,ids,allowKeys=true,allowMix=true,allowProcess=true){
   if((info.kind==='audio')!==!own(source,'width')|| (info.kind==='detached')!==own(info,'originClipId'))fail('audio source kind');
-  const track=validateAudioTrack({...info,source,audio:checkedAudioRecord(info.audio,allowKeys,allowMix)});
+  const track=validateAudioTrack({...info,source,audio:checkedAudioRecord(info.audio,allowKeys,allowMix,allowProcess)});
   if(ids.has(track.id))fail('duplicate track ID');ids.add(track.id);
   return track;
 }
@@ -216,7 +219,7 @@ export function serializeVerifiedVideoDraft(project,fingerprints){
     bySource.set(sourceId,entry.fingerprint);
   }
   if(!document.sources.length||bySource.size!==document.sources.length)fail('fingerprint source count');
-  document.version=document.version===VIDEO_DRAFT_MIX_VERSION?VIDEO_DRAFT_VERIFIED_MIX_VERSION:document.version===VIDEO_DRAFT_KEYFRAME_VERSION?VIDEO_DRAFT_VERIFIED_KEYFRAME_VERSION:document.version===VIDEO_DRAFT_AUDIO_VERSION?VIDEO_DRAFT_VERIFIED_AUDIO_VERSION:VIDEO_DRAFT_VERIFIED_VERSION;
+  document.version=document.version===VIDEO_DRAFT_PROCESS_VERSION?VIDEO_DRAFT_VERIFIED_PROCESS_VERSION:document.version===VIDEO_DRAFT_MIX_VERSION?VIDEO_DRAFT_VERIFIED_MIX_VERSION:document.version===VIDEO_DRAFT_KEYFRAME_VERSION?VIDEO_DRAFT_VERIFIED_KEYFRAME_VERSION:document.version===VIDEO_DRAFT_AUDIO_VERSION?VIDEO_DRAFT_VERIFIED_AUDIO_VERSION:VIDEO_DRAFT_VERIFIED_VERSION;
   document.sources=document.sources.map(source=>{
     if(!bySource.has(source.id))fail('missing source fingerprint');
     return {...source,fingerprint:bySource.get(source.id)};
@@ -230,13 +233,14 @@ function parseDraft(text,portable){
   countBytes(text);preflight(text);let raw;
   try{raw=JSON.parse(text);}catch{fail('JSON');}
   const input=record(raw,DRAFT_KEYS,['aspect','audioTracks'],'manifest');
-  const mix=[VIDEO_DRAFT_MIX_VERSION,VIDEO_DRAFT_VERIFIED_MIX_VERSION].includes(input.version);
+  const processing=[VIDEO_DRAFT_PROCESS_VERSION,VIDEO_DRAFT_VERIFIED_PROCESS_VERSION].includes(input.version);
+  const mix=processing||[VIDEO_DRAFT_MIX_VERSION,VIDEO_DRAFT_VERIFIED_MIX_VERSION].includes(input.version);
   const keys=mix||[VIDEO_DRAFT_KEYFRAME_VERSION,VIDEO_DRAFT_VERIFIED_KEYFRAME_VERSION].includes(input.version);
   const audio=keys||[VIDEO_DRAFT_AUDIO_VERSION,VIDEO_DRAFT_VERIFIED_AUDIO_VERSION].includes(input.version);
-  const verified=[VIDEO_DRAFT_VERIFIED_VERSION,VIDEO_DRAFT_VERIFIED_AUDIO_VERSION,VIDEO_DRAFT_VERIFIED_KEYFRAME_VERSION,VIDEO_DRAFT_VERIFIED_MIX_VERSION].includes(input.version);
+  const verified=[VIDEO_DRAFT_VERIFIED_VERSION,VIDEO_DRAFT_VERIFIED_AUDIO_VERSION,VIDEO_DRAFT_VERIFIED_KEYFRAME_VERSION,VIDEO_DRAFT_VERIFIED_MIX_VERSION,VIDEO_DRAFT_VERIFIED_PROCESS_VERSION].includes(input.version);
   if(!audio&&own(input,'audioTracks'))fail('schema/version');
   if(input.schema!==VIDEO_DRAFT_SCHEMA||
-     (![VIDEO_DRAFT_VERSION,VIDEO_DRAFT_ADVANCED_VERSION,VIDEO_DRAFT_AUDIO_VERSION,VIDEO_DRAFT_KEYFRAME_VERSION,VIDEO_DRAFT_MIX_VERSION].includes(input.version)&&!(portable&&verified)))fail('schema/version');
+     (![VIDEO_DRAFT_VERSION,VIDEO_DRAFT_ADVANCED_VERSION,VIDEO_DRAFT_AUDIO_VERSION,VIDEO_DRAFT_KEYFRAME_VERSION,VIDEO_DRAFT_MIX_VERSION,VIDEO_DRAFT_PROCESS_VERSION].includes(input.version)&&!(portable&&verified)))fail('schema/version');
   const aspect=checkAspect(input),sourceRecords=array(input.sources,VIDEO_DRAFT_LIMITS.sources,'source list');
   const clipRecords=array(input.clips,VIDEO_DRAFT_LIMITS.clips,'clip list'),bySource=new Map(),fingerprints=new Map();
   if(verified&&!sourceRecords.length)fail('fingerprint source count');
@@ -256,7 +260,7 @@ function parseDraft(text,portable){
     const info=record(value,DRAFT_CLIP_KEYS,input.version===VIDEO_DRAFT_VERSION?['speed']:audio?['speed','advancedGrade','audio']:['speed','advancedGrade'],'clip');
     const sourceId=id(info.sourceId),source=bySource.get(sourceId);
     if(!source||!own(source,'width'))fail('missing source reference');
-    const clip=checkedClip(info,source,keys,mix);
+    const clip=checkedClip(info,source,keys,mix,processing);
     if(ids.has(clip.id))fail('duplicate clip ID');ids.add(clip.id);
     used.add(sourceId);clips.push(clip);
   }
@@ -266,11 +270,12 @@ function parseDraft(text,portable){
     for(const value of array(input.audioTracks,VIDEO_DRAFT_LIMITS.audioTracks,'audio track list')){
       const {sourceId,...info}=record(value,TRACK_KEYS.filter(k=>k!=='source').concat('sourceId'),['originClipId'],'audio track');
       const source=bySource.get(id(sourceId));if(!source)fail('missing audio source reference');
-      tracks.push(checkedTrack(info,source,ids,keys,mix));used.add(sourceId);
+      tracks.push(checkedTrack(info,source,ids,keys,mix,processing));used.add(sourceId);
     }
   }
   if(keys&&!mix&&![...clips,...tracks].some(t=>t.audio?.keyframes?.length))fail('schema/version');
-  if(mix&&![...clips,...tracks].some(t=>t.audio&&AUDIO_MIX_KEYS.some(k=>own(t.audio,k))))fail('schema/version');
+  if(mix&&!processing&&![...clips,...tracks].some(t=>t.audio&&AUDIO_MIX_KEYS.some(k=>own(t.audio,k))))fail('schema/version');
+  if(processing&&![...clips,...tracks].some(t=>t.audio&&AUDIO_PROCESS_KEYS.some(k=>own(t.audio,k))))fail('schema/version');
   if(audio&&!own(input,'audioTracks')&&!clips.some(c=>own(c,'audio')))fail('schema/version');
   if(used.size!==bySource.size)fail('unused source reference');
   const project={clips,...aspect,...(own(input,'audioTracks')?{audioTracks:tracks}:{})};buildTimeline(project);

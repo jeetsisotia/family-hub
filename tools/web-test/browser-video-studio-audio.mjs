@@ -1,4 +1,4 @@
-// W33 real-browser acceptance fixture. Synthetic local audio/video only.
+// W35 real-browser acceptance fixture. Synthetic local audio/video only.
 // Test phone-sized touch emulation, waveform, meters, draft restore and
 // downloaded mixed audio. Emulation is not physical iPhone verification.
 import assert from 'node:assert/strict';
@@ -85,16 +85,22 @@ try{
     await page.locator('#undo').click();await page.waitForFunction(()=>document.querySelectorAll('#audioTracks button').length===2);
     await page.locator('#audioTracks button').nth(0).click();await page.locator('#audioCrossfadeSeconds').fill('2');await page.locator('#audioCrossfadeApply').click();
     await page.locator('#audioTracks button').nth(1).click();assert.equal(Number(await page.locator('#audioOffset').inputValue()),4);
+    // Whole-source normalization and EQ are saved and used in the exported mix.
+    await page.locator('#audioNormalize').click();
+    await page.waitForFunction(()=>document.querySelector('#audioNormalizationValue').textContent!=='Off'&&!document.querySelector('#audioNormalize').disabled,{},{timeout:20000});
+    await page.locator('#audioEQ').selectOption('low-cut');await page.locator('#audioCompress').check();await page.locator('#audioProcessApply').click();
     await page.locator('#draftSave').click();await page.locator('#draftDownload').waitFor();
     const [draftDownload]=await Promise.all([page.waitForEvent('download'),page.locator('#draftDownload').click()]);
     const draftPath=join(temp,'draft-'+name+'-'+width+'.json');await draftDownload.saveAs(draftPath);
-    assert.equal(JSON.parse(await readFile(draftPath,'utf8')).version,8);
+    const saved=JSON.parse(await readFile(draftPath,'utf8'));assert.equal(saved.version,10);
+    assert.equal(saved.audioTracks[1].audio.eq,'low-cut');assert.equal(saved.audioTracks[1].audio.compress,true);assert.ok(saved.audioTracks[1].audio.normalization>1);
     await page.locator('#draftOpen').setInputFiles(draftPath);
     await page.locator('#draftRelink').waitFor();await page.locator('#draftRelink').setInputFiles(video);
     await page.waitForFunction(()=>document.querySelector('#draftRelink').accept.startsWith('audio/'));
     await page.locator('#draftRelink').setInputFiles(audio);
     await page.locator('#draftConfirm').check();await page.locator('#draftRestore').click();
     await page.waitForFunction(()=>document.querySelectorAll('#audioTracks button').length===2&&!document.querySelector('#clipApplyAudio').matches(':disabled'));
+    await page.locator('#audioTracks button').nth(1).click();assert.equal(await page.locator('#audioEQ').inputValue(),'low-cut');assert.equal(await page.locator('#audioCompress').isChecked(),true);
     await page.locator('#files').setInputFiles(second);await page.waitForFunction(()=>document.querySelectorAll('#clips li').length===2&&!document.querySelector('#editor').disabled);
     if(await page.locator('#export').isEnabled()){
       await page.locator('#export').click();

@@ -835,3 +835,18 @@ test('W34 graph keyframe edits preserve out-of-trim points and duplicate audio a
  assert.equal(next.audioTracks[1].source.id,track.source.id);assert.deepEqual(next.audioTracks[1].audio,track.audio);
  assert.throws(()=>m.duplicateIndependentAudio(p,'x','copy',10),/No room/);
 });
+
+test('W35 whole-source sample peak analysis is stereo-aware, bounded and rejects silence',()=>{
+ const buf=channels=>({numberOfChannels:channels.length,sampleRate:4,length:channels[0].length,getChannelData:i=>Float32Array.from(channels[i])});
+ const r=m.peakNormalization(buf([[.1,.2],[-.5,.25]]));
+ assert.equal(r.peak,.5);assert.ok(Math.abs(r.gain*.5-Math.pow(10,-3/20))<1e-9);
+ assert.equal(m.peakNormalization(buf([[.02,.01]])).gain,4);
+ assert.ok(m.peakNormalization(buf([[1,.5]])).gain<1);
+ for(const invalid of [buf([[0,0]]),buf([[NaN,.2]]),buf([[.1],[.2],[.3]]),{...buf([[.2]]),length:9999}])assert.throws(()=>m.peakNormalization(invalid));
+ let p=m.addClip(m.newProject(),src,'c1');
+ p=m.editClipAudio(p,'c1',{normalization:2,eq:'voice',compress:true});
+ assert.deepEqual(m.audioProcessing(p.clips[0].audio),{normalization:2,eq:'voice',compress:true});
+ assert.equal(m.clipAudioGain(p.clips[0],2),1,'normalization is a separate DSP stage');
+ for(const patch of [{normalization:5},{normalization:0},{eq:'custom'},{compress:1}])assert.throws(()=>m.editClipAudio(p,'c1',patch));
+ assert.deepEqual(m.editClipAudio(p,'c1',{normalization:1,eq:'flat',compress:false}).clips[0].audio,undefined);
+});

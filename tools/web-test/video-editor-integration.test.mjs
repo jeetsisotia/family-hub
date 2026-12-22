@@ -282,7 +282,7 @@ test('recorder accepts verified advancing frames and rejects incomplete or inter
  const source={id:'src',width:320,height:180,duration:4};
  const plan={clip:{source,start:1,end:3,volume:1},width:320,height:180,duration:2};
  async function simulate(mode){
-   const multi=mode.startsWith('sequence '),speedTest=mode.startsWith('speed '),mixed=mode==='sequence speed',mixedAudio=mode.startsWith('sequence mixed'),nativeAudio=mode==='sequence mixed native';
+   const multi=mode.startsWith('sequence '),speedTest=mode.startsWith('speed '),mixed=mode==='sequence speed',mixedAudio=mode.startsWith('sequence mixed'),nativeAudio=mode==='sequence mixed native'||mode==='sequence mixed processing';
    const speed=(mode==='speed slow'||mixed||mode==='speed slow gap') ? .5 : speedTest ? 2 : 1;
    const first={...plan.clip,id:'first',...(speed===1?{}:{speed})},firstDuration=2/speed;
    const secondSpeed=mixed?2:1,secondDuration=2/secondSpeed;
@@ -307,6 +307,7 @@ test('recorder accepts verified advancing frames and rejects incomplete or inter
      async close(){this.state='closed';events.push('audio closed');}
      createMediaElementSource(){return node();}
      createGain(){const gain={...node(),gain:{value:1,setValueAtTime(value,time){events.push(['native set',value,time]);},linearRampToValueAtTime(value,time){events.push(['native ramp',value,time]);}}};gains.push(gain);return gain;}
+     createDynamicsCompressor(){events.push('compressor');return {...node(),threshold:{value:0},knee:{value:0},ratio:{value:0},attack:{value:0},release:{value:0}};}
      createMediaStreamDestination(){return dest;}
      createBufferSource(){return {...node(),start(_time,offset,duration){events.push('mixed start '+offset+' '+duration);},stop(){events.push('mixed stop');}};}
    }
@@ -378,6 +379,7 @@ test('recorder accepts verified advancing frames and rejects incomplete or inter
        fn();
      });}
    };
+   runInNewContext(script.slice(script.indexOf('function trackProcessingNodes('),script.indexOf('let audioStripState=')),ctx);
    runInNewContext(code,ctx);
    if(mixedAudio)ctx.prepareExportAudio=async()=>{if(nativeAudio)throw Error('Native clips should not enter the offline decoder');return {duration:renderDuration};};
    let result,error;try{
@@ -390,7 +392,7 @@ test('recorder accepts verified advancing frames and rejects incomplete or inter
        if(mode==='speed wrong span')segments[0].projectEnd=2;
        if(mode==='speed wrong segment rate')segments[0].speed=1;
        if(mode==='speed wrong source span')segments[0].sourceEnd=2.5;
-       result=await ctx.recordSequence({...plan,duration:renderDuration,segments,...(nativeAudio?{audioMix:[{id:'first',nativeClip:true,start:1,end:3,offset:0,speed:1,volume:.8,audio:{muted:false,fadeIn:1,fadeOut:0,keyframes:[{time:1,gain:.2},{time:3,gain:1}]}}],headroom:2}:mixedAudio?{audioMix:[{id:'independent'}]}:{})},'video/mp4',controller.signal,sink);
+       result=await ctx.recordSequence({...plan,duration:renderDuration,segments,...(nativeAudio?{audioMix:[{id:'first',nativeClip:true,start:1,end:3,offset:0,speed:1,volume:.8,audio:{muted:false,fadeIn:1,fadeOut:0,keyframes:[{time:1,gain:.2},{time:3,gain:1}],...(mode==='sequence mixed processing'?{normalization:2,compress:true}:{})}}],headroom:2}:mixedAudio?{audioMix:[{id:'independent'}]}:{})},'video/mp4',controller.signal,sink);
      }else result=await ctx.recordClip(plan,'video/mp4',controller.signal,sink);
    }catch(e){error=e;}
    assert.ok(events.includes('audio closed'),mode+' closes audio');
@@ -402,6 +404,7 @@ test('recorder accepts verified advancing frames and rejects incomplete or inter
  const mixedResult=await simulate('sequence mixed valid');assert.ifError(mixedResult.error);assert.equal(mixedResult.result.blob.size,5);
  assert.deepEqual(mixedResult.events.filter(e=>e.startsWith('mixed ')),['mixed start 0 2','mixed stop','mixed start 2 2','mixed stop']);
  assert.deepEqual(mixedResult.gains,[0,0]);
+ const processed=await simulate('sequence mixed processing');assert.ifError(processed.error);assert.equal(processed.events.filter(x=>x==='compressor').length,2);assert.ok(processed.gains.includes(2));
  const native=await simulate('sequence mixed native');assert.ifError(native.error);assert.equal(native.result.blob.size,5);
  assert.ok(native.events.some(e=>Array.isArray(e)&&e[0]==='native ramp'&&e[1]===.4));assert.ok(native.events.some(e=>Array.isArray(e)&&e[0]==='native set'&&e[1]===.2));
  assert.match((await simulate('sequence mixed drift')).error.message,/clocks diverged/);
@@ -1487,12 +1490,12 @@ test('batch actions reject stale selection, unavailable source and old core; rul
  old.e.visualMulti.events.click();old.e.visualBatchDelete.events.click();assert.equal(old.calls.commits.length,0);
 });
 
-async function audioHarness({deferDecode=false,panSupport=false}={}){
+async function audioHarness({deferDecode=false,panSupport=false,processingSupport=false}={}){
  const {runInNewContext}=await import('node:vm'),m=await import('../../web/video-editor-core.mjs');
  const source={id:'s1',name:'Local.mp4',size:32,type:'video/mp4',duration:10,width:640,height:360};
  let initial=m.addClip(m.newProject(),source,'a');initial=m.editClip(initial,'a',{start:2,end:8,volume:.8});
  const ids=['audioPanel','audioFiles','audioTracks','audioClipWave','audioTrackEditor','audioOffset','audioStart','audioEnd','audioVolume','audioTrackFadeIn','audioTrackFadeOut',
-  'audioTrackMute','audioApplyTrack','audioRemoveTrack','audioShowWave','audioWave','audioWaveStatus','clipAudioControls','clipMute','clipFadeIn','clipFadeOut','clipApplyAudio','clipDetachAudio','audioAutomation','audioAutomationTarget','audioKeyTime','audioKeyGain','audioKeySet','audioKeyList','audioCrossfade','audioCrossfadeTarget','audioCrossfadeSeconds','audioCrossfadeApply','cancelImport','importProgress','audioKeyGraph','audioKeyGraphHint','audioMixControls','audioPan','audioPanValue','audioFadeInCurve','audioFadeOutCurve','audioApplyMix','audioCrossfadeCurve','audioDuplicateTrack'];
+  'audioTrackMute','audioApplyTrack','audioRemoveTrack','audioShowWave','audioWave','audioWaveStatus','clipAudioControls','clipMute','clipFadeIn','clipFadeOut','clipApplyAudio','clipDetachAudio','audioAutomation','audioAutomationTarget','audioKeyTime','audioKeyGain','audioKeySet','audioKeyList','audioCrossfade','audioCrossfadeTarget','audioCrossfadeSeconds','audioCrossfadeApply','cancelImport','importProgress','audioKeyGraph','audioKeyGraphHint','audioMixControls','audioPan','audioPanValue','audioFadeInCurve','audioFadeOutCurve','audioApplyMix','audioCrossfadeCurve','audioDuplicateTrack','audioProcessing','audioEQ','audioCompress','audioNormalize','audioNormalizeReset','audioProcessApply','audioNormalizationValue'];
  const calls={commits:0,stops:0,reads:0,draws:0,nodes:0,disconnects:0,resumes:0,media:[],revoked:[],status:[]};
  function element(){return {events:{},attrs:{},style:{},children:[],value:'',checked:false,hidden:true,disabled:false,
   addEventListener(k,f){this.events[k]=f;},setAttribute(k,v){this.attrs[k]=v;},append(...x){this.children.push(...x);},replaceChildren(...x){this.children=x;}};}
@@ -1510,6 +1513,10 @@ async function audioHarness({deferDecode=false,panSupport=false}={}){
   createGain(){const gain={gain:{value:1},connect(){},disconnect(){calls.disconnects++;}};this.gains.push(gain);return gain;}
   createMediaElementSource(){calls.nodes++;return {connect(){},disconnect(){calls.disconnects++;}};}
   resume(){calls.resumes++;this.state='running';return Promise.resolve();}
+ }
+ if(processingSupport){
+  AudioContext.prototype.createBiquadFilter=function(){return {frequency:{value:0},Q:{value:0},gain:{value:0},connect(){},disconnect(){}};};
+  AudioContext.prototype.createDynamicsCompressor=function(){return {threshold:{value:0},knee:{value:0},ratio:{value:0},attack:{value:0},release:{value:0},connect(){},disconnect(){}};};
  }
  if(panSupport)AudioContext.prototype.createStereoPanner=function(){return {pan:{value:0},connect(){},disconnect(){calls.disconnects++;}};};
  class OfflineAudioContext{
@@ -1607,6 +1614,7 @@ test('W32 offline audio render decodes each unique source once, schedules source
    createBufferSource(){return {connect(){},start(...x){events.push(['start',...x]);}};}
    createGain(){return {connect(){},gain:{setValueAtTime(...x){events.push(['set',...x]);},linearRampToValueAtTime(...x){events.push(['ramp',...x]);}}};}
    createStereoPanner(){const p={pan:{value:0},connect(){}};pans.push(p);return p;}
+   createBiquadFilter(){const n={frequency:{value:0},Q:{value:0},gain:{value:0},connect(){}};events.push(n);return n;}
    async startRendering(){events.push('render');return {duration:4};}
  }
  const audio={muted:false,fadeIn:1,fadeOut:1},track={id:'one',source:src,start:1,end:4,offset:0,speed:1,volume:.8,audio};
@@ -1614,8 +1622,8 @@ test('W32 offline audio render decodes each unique source once, schedules source
  const ctx={editorCore:core,window:{OfflineAudioContext},sources,AbortController,setTimeout,clearTimeout,aborted:()=>Error('cancelled'),signalCheck:s=>{if(s.aborted)throw Error('cancelled');}};
  runInNewContext(script.slice(script.indexOf('let localAudioPending='),script.indexOf('let audioStripState=')),ctx);
  runInNewContext(script.slice(script.indexOf('async function prepareExportAudio'),script.indexOf('async function recordClip')),ctx);
- assert.equal((await ctx.prepareExportAudio({duration:4,headroom:2,audioMix:[{nativeClip:true,source:{id:'not-a-decoder-source'}},track,{...track,id:'two',offset:2,audio:{...audio,pan:.5,keyframes:[{time:1,gain:.2},{time:3,gain:.8}]}}]},controller.signal)).duration,4);
- assert.equal(reads,1);assert.deepEqual(created,{channels:2,length:176400,rate:44100});assert.equal(pans[0].pan.value,.5);
+ assert.equal((await ctx.prepareExportAudio({duration:4,headroom:2,audioMix:[{nativeClip:true,source:{id:'not-a-decoder-source'}},track,{...track,id:'two',offset:2,audio:{...audio,pan:.5,eq:'low-cut',keyframes:[{time:1,gain:.2},{time:3,gain:.8}]}}]},controller.signal)).duration,4);
+ assert.equal(reads,1);assert.deepEqual(created,{channels:2,length:176400,rate:44100});assert.equal(pans[0].pan.value,.5);assert.ok(events.some(e=>e.type==='highpass'&&e.frequency.value===90));
  assert.deepEqual(events.filter(e=>Array.isArray(e)&&e[0]==='start'),[['start',0,1,3],['start',2,1,2]]);
  assert.ok(events.some(e=>Array.isArray(e)&&e[0]==='ramp'&&e[1]===.4));
  assert.ok(events.some(e=>Array.isArray(e)&&e[0]==='set'&&e[1]===.2&&e[2]===2),'keyframe gain is separate from fade and base volume');
@@ -1715,4 +1723,29 @@ test('W34 graph pointer editing, mix controls and soundtrack duplication commit 
  assert.equal(ctx.owner.audioTracks.length,2);assert.equal(ctx.owner.audioTracks[1].offset,2);
  assert.equal(ctx.owner.audioTracks[1].source.id,ctx.owner.audioTracks[0].source.id);
  assert.equal(calls.commits,4);
+});
+
+test('W35 audio quality applies in separate undoable operations, routes preview and rejects stale analysis',async()=>{
+ const {ctx,e,calls,player}=await audioHarness({processingSupport:true});
+ await e.audioNormalize.events.click();
+ const gain=ctx.owner.clips[0].audio.normalization;
+ assert.ok(Math.abs(gain-Math.pow(10,-3/20)/.5)<1e-9);assert.equal(calls.commits,1);
+ e.audioEQ.value='voice';e.audioCompress.checked=true;e.audioProcessApply.events.click();
+ assert.equal(calls.commits,2);assert.equal(ctx.owner.clips[0].audio.eq,'voice');
+ await ctx.primeAudioPreview();player.paused=false;assert.equal(ctx.syncAudioPreview(),true);
+ const mixer=ctx.audioState().mixer;
+ assert.equal(mixer.processing.length,5);assert.equal(mixer.processing[0].gain.value,gain);
+ assert.deepEqual(Array.from(mixer.processing.slice(1,4),n=>n.type),['highpass','peaking','lowpass']);
+ assert.equal(mixer.processing[4].ratio.value,8);assert.equal(mixer.peakControl.ratio.value,20);
+ player.paused=true;e.audioNormalizeReset.events.click();assert.equal(ctx.owner.clips[0].audio.normalization,undefined);assert.equal(calls.commits,3);
+ const pending=await audioHarness({deferDecode:true,processingSupport:true});
+ const job=pending.e.audioNormalize.events.click();await new Promise(resolve=>setImmediate(resolve));
+ pending.ctx.owner=pending.m.editClip(pending.ctx.owner,'a',{end:7});pending.ctx.syncAudioUI();pending.releaseDecode();await job;
+ assert.equal(pending.calls.commits,0);assert.equal(pending.ctx.owner.clips[0].audio,undefined);
+});
+test('W35 unsupported processing fails preview closed rather than silently playing original',async()=>{
+ const {ctx,e,player,calls}=await audioHarness();
+ e.audioEQ.value='voice';e.audioProcessApply.events.click();await ctx.primeAudioPreview();
+ player.paused=false;assert.equal(ctx.syncAudioPreview(),false);assert.equal(player.paused,true);
+ assert.ok(calls.status.some(x=>x.includes('EQ is unavailable')));
 });

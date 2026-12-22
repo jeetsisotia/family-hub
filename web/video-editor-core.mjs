@@ -127,7 +127,29 @@ export function validateAudioSource(s){
 const NEUTRAL_AUDIO=Object.freeze({muted:false,fadeIn:0,fadeOut:0});
 export const AUDIO_KEYFRAME_LIMIT=32;
 export const AUDIO_MIX_KEYS=Object.freeze(['pan','fadeInCurve','fadeOutCurve']);
-const validAudioKey=k=>Object.hasOwn(NEUTRAL_AUDIO,k)||k==='keyframes'||AUDIO_MIX_KEYS.includes(k);
+export const AUDIO_PROCESS_KEYS=Object.freeze(['normalization','eq','compress']);
+export const AUDIO_EQ_PROFILES=Object.freeze(['flat','low-cut','voice','warm']);
+const validAudioKey=k=>Object.hasOwn(NEUTRAL_AUDIO,k)||k==='keyframes'||AUDIO_MIX_KEYS.includes(k)||AUDIO_PROCESS_KEYS.includes(k);
+export function audioProcessing(audio={}){
+  return {normalization:audio.normalization??1,eq:audio.eq??'flat',compress:audio.compress??false};
+}
+// Whole-source, sample-peak (not LUFS/true-peak) normalization. A bounded
+// boost avoids amplifying silence/noise without limit; the trim can change.
+export function peakNormalization(buffer){
+  if(!buffer||!Number.isInteger(buffer.numberOfChannels)||buffer.numberOfChannels<1||buffer.numberOfChannels>2||
+     !Number.isFinite(buffer.sampleRate)||buffer.sampleRate<1||buffer.sampleRate>192000||
+     !Number.isInteger(buffer.length)||buffer.length<1||buffer.length>buffer.sampleRate*61)throw new Error('Unsupported audio analysis range.');
+  let peak=0;
+  for(let ch=0;ch<buffer.numberOfChannels;ch++){
+    const samples=buffer.getChannelData(ch);if(samples.length!==buffer.length)throw new Error('Invalid audio samples.');
+    for(let i=0;i<samples.length;i++){
+      const v=Math.abs(samples[i]);if(!Number.isFinite(v))throw new Error('Invalid audio samples.');
+      peak=Math.max(peak,v);
+    }
+  }
+  if(peak<.001)throw new Error('Audio is silent or too quiet to normalize safely.');
+  return {peak,gain:Math.max(.01,Math.min(4,Math.pow(10,-3/20)/peak))};
+}
 function fadeCurve(value){
   if(!['linear','equal-power'].includes(value))throw new Error('Invalid audio fade curve.');
   return value;
@@ -141,6 +163,17 @@ function checkedAudioState(value,sourceDuration=Number.MAX_SAFE_INTEGER){
   }
   for(const key of ['fadeInCurve','fadeOutCurve']){
     if(Object.hasOwn(value,key)&&fadeCurve(value[key])!=='linear')next[key]=value[key];
+  }
+  if(Object.hasOwn(value,'normalization')){
+    const gain=finite(value.normalization,.01,4,'normalization gain');if(gain!==1)next.normalization=gain;
+  }
+  if(Object.hasOwn(value,'eq')){
+    if(!AUDIO_EQ_PROFILES.includes(value.eq))throw new Error('Invalid audio EQ profile.');
+    if(value.eq!=='flat')next.eq=value.eq;
+  }
+  if(Object.hasOwn(value,'compress')){
+    if(typeof value.compress!=='boolean')throw new Error('Invalid audio compressor setting.');
+    if(value.compress)next.compress=true;
   }
   if(Object.hasOwn(value,'keyframes')){
     const keys=value.keyframes;
@@ -162,7 +195,7 @@ function checkedAudioState(value,sourceDuration=Number.MAX_SAFE_INTEGER){
 export function clipAudioState(c){return Object.hasOwn(c,'audio')?checkedAudioState(c.audio,c.source?.duration):NEUTRAL_AUDIO;}
 function setClipAudio(c,audio){
   const next={...c};
-  if(audio.muted||audio.fadeIn||audio.fadeOut||audio.keyframes?.length||AUDIO_MIX_KEYS.some(k=>Object.hasOwn(audio,k)))next.audio=audio;else delete next.audio;
+  if(audio.muted||audio.fadeIn||audio.fadeOut||audio.keyframes?.length||[...AUDIO_MIX_KEYS,...AUDIO_PROCESS_KEYS].some(k=>Object.hasOwn(audio,k)))next.audio=audio;else delete next.audio;
   return next;
 }
 export function hasAudioEdits(p){return Object.hasOwn(p,'audioTracks')||p.clips.some(c=>Object.hasOwn(c,'audio'));}

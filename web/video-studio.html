@@ -97,6 +97,15 @@
         <label>Stereo pan <output id="audioPanValue">Center</output><input id="audioPan" type="range" min="-100" max="100" value="0"></label>
         <div class="pair"><label>Fade in curve<select id="audioFadeInCurve"><option value="linear">Linear</option><option value="equal-power">Equal power</option></select></label><label>Fade out curve<select id="audioFadeOutCurve"><option value="linear">Linear</option><option value="equal-power">Equal power</option></select></label></div>
         <button id="audioApplyMix" type="button">Apply mix settings</button>
+        <div id="audioProcessing" hidden>
+          <h3>Audio quality</h3>
+          <label>EQ preset<select id="audioEQ"><option value="flat">Original</option><option value="low-cut">Remove low rumble</option><option value="voice">Voice clarity</option><option value="warm">Soften harsh highs</option></select></label>
+          <label><input type="checkbox" id="audioCompress"> Reduce loud peaks (compressor)</label>
+          <button id="audioProcessApply" type="button">Apply audio quality</button>
+          <p>Peak normalization: <output id="audioNormalizationValue">Off</output></p>
+          <div class="pair"><button id="audioNormalize" type="button">Normalize source</button><button id="audioNormalizeReset" type="button">Reset normalization</button></div>
+          <p class="notice">Targets −3 dB sample peak before effects, with up to 12 dB boost. Whole-source analysis runs locally; silent sources and files over 12 MiB or 60 seconds are excluded. Processed mixes use high-ratio peak protection, not true-peak limiting.</p>
+        </div>
       </div>
     </fieldset>
     <fieldset id="audioCrossfade" hidden>

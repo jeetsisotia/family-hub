@@ -360,3 +360,17 @@ test('W34 mix drafts v8/v9 preserve stereo pan and fade curves; older draft sche
    const bad=structuredClone(doc);edit(bad);assert.throws(()=>parseVideoDraft(JSON.stringify(bad)));
  }
 });
+
+test('W35 processing metadata v10/v11 roundtrips without widening older schemas',()=>{
+ let p=core.editClipAudio(one(),'c1',{normalization:2,eq:'voice',compress:true});
+ p=core.addImportedAudio(p,{id:'music',name:'music.wav',type:'audio/wav',size:20,duration:5},'a',0);
+ p=core.editIndependentAudio(p,'a',{audio:{normalization:.8,eq:'low-cut',compress:true}});
+ const text=serializeVideoDraft(p),doc=JSON.parse(text);
+ assert.equal(doc.version,10);assert.deepEqual(parseVideoDraft(text).project,p);
+ const binds=doc.sources.map((s,i)=>({sourceId:s.id,fingerprint:'sarah-video-draft-sha256-chain-v1:'+String(i).repeat(64)}));
+ const verified=serializeVerifiedVideoDraft(p,binds);assert.equal(JSON.parse(verified).version,11);
+ assert.deepEqual(parsePortableVideoDraft(verified).project,p);assert.throws(()=>parseVideoDraft(verified));
+ for(const edit of [d=>d.version=8,d=>d.version=4,d=>d.clips[0].audio.normalization=6,d=>d.audioTracks[0].audio.eq='fake',d=>d.audioTracks[0].audio.compress=1]){
+   const bad=structuredClone(doc);edit(bad);assert.throws(()=>parseVideoDraft(JSON.stringify(bad)));
+ }
+});
