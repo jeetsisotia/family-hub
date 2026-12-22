@@ -1097,7 +1097,7 @@ function sync(){
     if($('clipSpeed'))$('clipSpeed').value=String(clipSpeed(c));
     for(const key of [...BASIC_KEYS,...TONE_KEYS]){$(key).value=String(c.grade[key]);$(key+'Value').textContent=String(c.grade[key]);}
   }
-  syncAdvancedUI();syncAdvancedPreviewDisplay();syncTimelineEdits();if(typeof syncAudioUI==='function')syncAudioUI();if(typeof syncVisualLayerUI==='function')syncVisualLayerUI();if(typeof syncMotionUI==='function')syncMotionUI();if(typeof syncTextUI==='function')syncTextUI();
+  syncAdvancedUI();syncAdvancedPreviewDisplay();syncTimelineEdits();if(typeof syncAudioUI==='function')syncAudioUI();if(typeof syncVisualLayerUI==='function')syncVisualLayerUI();if(typeof syncMotionUI==='function')syncMotionUI();if(typeof syncTextUI==='function')syncTextUI();if(typeof syncTranscriptUI==='function')syncTranscriptUI();
   $('limits').textContent='The active project is temporary; save a separate metadata draft to resume later. Clear or leave this page to remove local media. '+(!canColour?'Basic colour rendering is unsupported here. ':'')+(!canTone?'Manual tone rendering is unsupported here. ':'')+
     'No fixed video import byte, duration, source-count or clip-count quota; image layers have separate limits. Device resources and decoding still apply (4096 px source edge). Undo/redo retains 30 edit steps; clear edit history to release removed media. An unchanged single clip can be saved without re-encoding or a fixed byte quota; original metadata is retained. '+(!exportSupport()?'This browser cannot record the edited canvas with audio. ': 'Experimental edited export: 1–60 sec, up to 32 clips, up to 1280 px, 30 fps target; temporary 100 MiB recording buffer for memory safety. Preview volume control may vary by browser. ')+
     'Manual tone uses a reduced-resolution preview; export with manual tone is disabled pending frame-rate and colour-quality verification. Advanced grading offers paused-frame SDR preview only; playback and export with advanced grades are disabled. Ordinary speed edits remain preview-only; stepped ramps have a separate experimental export without audio edits. Multi-clip and mixed-audio exports are experimental; review the saved file.';
@@ -2686,6 +2686,7 @@ $('clearHistory')?.addEventListener('click',()=>{
   status('Undo and redo history cleared. Current project preserved.');
 });
 function clear(){
+  if(typeof translationCheck!=='undefined'){translationCheck?.abort();translationCheck=null;}
   if(typeof previewDissolve!=='undefined'){previewDissolve?.frames.forEach(f=>f.close());previewDissolve=null;previewDissolveError=null;}
   invalidateAdvancedPreview();cancelDraft('Draft operation discarded.');discardDraftDownload();interruptAutoEdit('Project discarded.');generation++;previewAbort?.abort();importAbort?.abort();exportAbort?.abort();previewAbort=importAbort=exportAbort=null;
   previewStop();if(typeof resetWaveform==='function')resetWaveform(audioUI());unload(player);for(const s of sources.values()){URL.revokeObjectURL(s.url);s.bitmap?.close();s.frames?.forEach(f=>f.close());}sources.clear();
@@ -2695,7 +2696,7 @@ function clear(){
 }
 $('clear').onclick=()=>{if((!sources.size&&!draftJob)||confirm('Discard the temporary project? Original files will not be changed.'))clear();};
 window.addEventListener('pagehide',clear);
-document.addEventListener('visibilitychange',()=>{if(document.hidden){if(typeof captionRecognitionJob!=='undefined')captionRecognitionJob?.abort();if(typeof cancelSubtitleTrim==='function')cancelSubtitleTrim();invalidateAdvancedPreview();previewStop();exportAbort?.abort();if(analysisAbort||autoEditResult)interruptAutoEdit('Auto Edit cleared when page was hidden. Analyze again.');}else if(current()&&Object.hasOwn(current(),'advancedGrade'))paint();syncAutoEdit();syncAdvancedUI();syncTimelineEdits();if(typeof syncProjectTransport==='function')syncProjectTransport();if(typeof syncAudioUI==='function')syncAudioUI();if(typeof syncVisualLayerUI==='function')syncVisualLayerUI();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){if(typeof transcriptJob!=='undefined')transcriptJob?.abort();if(typeof translationCheck!=='undefined'){translationCheck?.abort();translationCheck=null;}if(typeof captionRecognitionJob!=='undefined')captionRecognitionJob?.abort();if(typeof cancelSubtitleTrim==='function')cancelSubtitleTrim();invalidateAdvancedPreview();previewStop();exportAbort?.abort();if(analysisAbort||autoEditResult)interruptAutoEdit('Auto Edit cleared when page was hidden. Analyze again.');}else if(current()&&Object.hasOwn(current(),'advancedGrade'))paint();syncAutoEdit();syncAdvancedUI();syncTimelineEdits();if(typeof syncProjectTransport==='function')syncProjectTransport();if(typeof syncAudioUI==='function')syncAudioUI();if(typeof syncVisualLayerUI==='function')syncVisualLayerUI();if(typeof syncTranscriptUI==='function')syncTranscriptUI();});
 
 // Real-time recording is not an offline renderer: fail closed on material
 // gaps or decoder interruptions instead of exporting a stretched/frozen frame.
@@ -3120,7 +3121,7 @@ function syncTextUI(force=false){
   $('textCueRemove').disabled=blocked||!textSelection;
   syncedWordInputs(selectedTextCue());if($('subtitleTimeline'))syncSubtitleTimeline(timeline(),Number($('projectSeek').value));
   $('captionAuto').disabled=blocked||!localCaptionRecognizer();
-  $('captionHint').textContent=localCaptionRecognizer()?'Device-only experimental recognition: installed language pack required. Select up to 20 seconds; timing uses 4-second windows and estimated word intervals. Review against the audio.':'Device-only recognition is unavailable in this browser. Import subtitles or type captions instead.';
+  $('captionHint').textContent=localCaptionRecognizer()?'Device-only experimental recognition: installed language pack required. Select up to 20 seconds; timing uses 4-second windows and audio-energy-assisted word intervals. Review against the audio.':'Device-only recognition is unavailable in this browser. Import subtitles or type captions instead.';
   const has=projectCaptionPresent(p);$('subtitleSrt').disabled=$('subtitleVtt').disabled=blocked||!has;
 }
 let subtitleState=null,captionRecognitionJob=null,wordSelection=0,customTextTemplate=null;
@@ -3271,6 +3272,179 @@ function initTextW39(){
   }catch(e){status(errorText(e));}};
 }
 
+// W40 transient analysis and translation state. No waveform, transcript
+// candidates or model handles are persisted outside the existing draft.
+let transcriptState=null,transcriptJob=null,translationPair=null,translationCheck=null;
+const transcriptPageSize=200;
+function transcriptNumber(id){const v=$(id).value;return v===''?NaN:Number(v);}
+function transcriptOptions(){return {threshold:transcriptNumber('transcriptThreshold'),min:transcriptNumber('transcriptSilence'),padding:transcriptNumber('transcriptPadding')};}
+function transcriptCurrent(){
+  const p=project(),c=current();if(!c)return null;
+  if(transcriptState?.owner!==p||transcriptState.clip!==c){transcriptState={owner:p,clip:c,frames:null,suggestions:[],page:0,words:[],language:null,wordKey:null,rendered:null};if($('transcriptStart')){$('transcriptStart').value='';$('transcriptEnd').value='';}}
+  return transcriptState;
+}
+function transcriptWordList(s,force=false){
+  let lang;try{lang=captionLanguage();}catch{lang='en';}
+  if(s.language===lang&&!force)return;
+  s.language=lang;s.page=0;s.suggestions=s.suggestions.filter(q=>q.kind!=='filler');s.words=editorCore.transcriptWords(s.clip,lang);s.wordError=null;s.wordKey=null;
+}
+function renderTranscriptWords(s){
+  const page=s.words.slice(s.page*transcriptPageSize,(s.page+1)*transcriptPageSize),list=$('transcriptWords'),nodes=page.map((w,i)=>{
+    const o=document.createElement('option');o.value=String(s.page*transcriptPageSize+i);o.textContent=(w.filler?'[Filler?] ':'')+w.text+' · '+w.start.toFixed(2)+'–'+w.end.toFixed(2)+'s'+(w.estimated?' · estimated':'');return o;
+  });
+  list.replaceChildren(...nodes);if(nodes.length)list.value=String(s.page*transcriptPageSize);
+}
+function currentTranscriptWord(s){const value=$('transcriptWords').value;return value===''?null:s?.words[Number(value)]??null;}
+function syncTranscriptUI(){
+  if(!$('transcriptPanel')||typeof editorCore.transcriptWords!=='function')return;
+  const s=transcriptCurrent(),blocked=busy()||loading||!previewReady||document.hidden;
+  if(!s){transcriptState=null;$('transcriptSuggestions').replaceChildren();$('transcriptWords').replaceChildren();return;}
+  try{transcriptWordList(s);}catch(e){s.words=[];s.wordError=errorText(e);}
+  const key=s.language+'|'+s.page;if(s.wordKey!==key){s.wordKey=key;renderTranscriptWords(s);}
+  const reason=editorCore.transcriptEditBlock(s.owner,s.clip.id),canEdit=!blocked&&!reason,hasWords=!!s.words.length;
+  $('transcriptAnalyze').disabled=blocked;$('transcriptFillers').disabled=!canEdit||!hasWords;$('transcriptSegments').disabled=!canEdit;
+  $('transcriptAlign').disabled=blocked||!s.frames||!hasWords;
+  $('transcriptPrev').disabled=blocked||s.page===0;$('transcriptNext').disabled=blocked||(s.page+1)*transcriptPageSize>=s.words.length;
+  for(const id of ['transcriptWords','transcriptSeek','transcriptMarkStart','transcriptMarkEnd'])$(id).disabled=blocked||!hasWords;
+  $('transcriptAddCut').disabled=!canEdit;
+  $('transcriptSelectAll').disabled=!canEdit||!s.suggestions.length;$('transcriptClear').disabled=blocked||!s.suggestions.length;
+  $('transcriptApply').disabled=!canEdit||!s.suggestions.some(x=>x.selected);
+  $('transcriptBlock').textContent=reason??'Selected edits ripple subsequent clips. Original media remains unchanged; one undo restores the previous project.';
+  $('transcriptInfo').textContent=(s.frames?'Local audio analyzed. ':'Analyze audio to find quiet gaps or refine timing. ')+s.words.length+' transcript words; '+s.suggestions.length+' proposals. Word timestamps may be estimates.'+(s.wordError?' '+s.wordError:'');
+  if(s.rendered!==s.suggestions||s.renderBlocked!==blocked){
+    s.rendered=s.suggestions;s.renderBlocked=blocked;
+    $('transcriptSuggestions').replaceChildren(...s.suggestions.map((q,i)=>{
+      const row=document.createElement('div');row.className='transcript-suggestion';
+      const label=document.createElement('label'),check=document.createElement('input'),name=document.createElement('span'),seek=document.createElement('button');
+      check.type='checkbox';check.checked=q.selected;check.disabled=!canEdit;name.textContent=q.label+' · '+q.start.toFixed(2)+(q.kind==='segment'?'s':'–'+q.end.toFixed(2)+'s');
+      check.onchange=()=>{if(transcriptState!==s||!canEdit)return;q.selected=check.checked;$('transcriptApply').disabled=!s.suggestions.some(q=>q.selected);};label.append(check,name);
+      seek.type='button';seek.textContent='Seek';seek.disabled=blocked;seek.onclick=()=>{if(transcriptState===s&&!busy())void choose(s.clip.id,{time:Math.min(s.clip.end-.001,Math.max(s.clip.start,q.start))});};row.append(label,seek);return row;
+    }));
+  }
+  syncTranslationUI();
+}
+function addTranscriptSuggestions(s,kind,items){
+  // Replace one analysis type; retain explicit selections of other types.
+  const old=s.suggestions.filter(q=>q.kind!==kind),available=editorCore.TRANSCRIPT_LIMITS.suggestions-old.length;
+  s.suggestions=[...old,...items.slice(0,Math.max(0,available)).map(q=>({...q,selected:false}))].sort((a,b)=>a.start-b.start||a.end-b.end);
+  syncTranscriptUI();
+}
+function profileFromBuffer(buffer,c){
+  if(!buffer||buffer.numberOfChannels<1||buffer.numberOfChannels>2||buffer.duration<c.end-.001||buffer.duration>editorCore.TRANSCRIPT_LIMITS.sourceSeconds+.01)throw new Error('Audio is absent, unsupported or exceeds the local analysis budget.');
+  const channels=Array.from({length:buffer.numberOfChannels},(_,i)=>buffer.getChannelData(i));
+  return editorCore.audioActivityProfile(channels,buffer.sampleRate,c.start,Math.min(c.end,buffer.duration));
+}
+async function analyzeTranscriptAudio(){
+  const s=transcriptCurrent(),file=s&&sources.get(s.clip.source.id)?.file,Offline=window.OfflineAudioContext||window.webkitOfflineAudioContext;
+  if(!s||!file||busy()||loading||!previewReady)return;
+  if(!Offline||file.size>editorCore.TRANSCRIPT_LIMITS.sourceBytes||s.clip.source.duration>editorCore.TRANSCRIPT_LIMITS.sourceSeconds){status('Local analysis requires decodable audio and a source up to 60 seconds / 12 MiB.');return;}
+  let options;try{options=transcriptOptions();editorCore.silenceSuggestions([{start:0,end:1,db:0}],options.threshold,options.min,options.padding);}catch(e){status(errorText(e));return;}
+  previewStop();const controller=new AbortController(),signal=controller.signal;importAbort=transcriptJob=controller;
+  $('cancelImport').disabled=false;$('importProgress').max=1;$('importProgress').value=0;sync();status('Analyzing original clip audio locally…');
+  try{
+    const frames=await localAudioWork(async inner=>{const bytes=await file.arrayBuffer();signalCheck(inner);const ctx=new Offline(2,1,16000),buffer=await ctx.decodeAudioData(bytes);signalCheck(inner);return profileFromBuffer(buffer,s.clip);},signal);
+    if(signal.aborted||transcriptState!==s||project()!==s.owner||document.hidden)return;
+    s.frames=frames;importAbort=null;$('importProgress').value=1;addTranscriptSuggestions(s,'silence',editorCore.silenceSuggestions(frames,options.threshold,options.min,options.padding));sync();
+    status(s.suggestions.some(q=>q.kind==='silence')?'Quiet ranges found. Select only ranges you want to remove.':'No removable quiet gaps found; fully quiet clips are not automatically removed.');
+  }catch(e){if(importAbort===controller)status(signal.aborted?'Audio analysis cancelled.':errorText(e));}
+  finally{if(transcriptJob===controller)transcriptJob=null;if(importAbort===controller){importAbort=null;sync();}}
+}
+function refineTranscriptTiming(){
+  const s=transcriptCurrent();if(!s?.frames||busy()||loading)return;
+  try{
+    const lang=captionLanguage(),threshold=transcriptOptions().threshold;let next=s.owner,count=0;
+    for(const q of s.clip.textCues??[]){if(q.kind!=='caption'||q.start<s.clip.start||q.end>s.clip.end)continue;
+      const words=editorCore.activityAlignedWords(q,s.frames,lang,threshold);if(!words)continue;
+      next=editorCore.setTextCue(next,s.clip.id,{...q,words});count++;
+    }
+    if(!count){status('Insufficient audio activity or no fully visible captions to refine.');return;}
+    if(!confirm('Replace word timing for '+count+' captions with audio-energy estimates? Review the result; this is not phoneme alignment.'))return;
+    previewStop();commit(next);status('Refined '+count+' caption timings using active audio windows. Review against the speech.');
+  }catch(e){status(errorText(e));}
+}
+function applyTranscriptSuggestions(){
+  const s=transcriptCurrent();if(!s||busy()||loading)return;
+  try{
+    const selected=s.suggestions.filter(q=>q.selected),cuts=selected.filter(q=>q.kind!=='segment'),points=selected.filter(q=>q.kind==='segment').map(q=>q.start);
+    if(!selected.length)return;
+    const next=editorCore.applyTranscriptEdit(s.owner,s.clip.id,{cuts,points,language:captionLanguage()},uuid);
+    const removed=Math.max(0,totalDuration(s.owner)-totalDuration(next));
+    if(!confirm('Apply '+selected.length+' selected suggestions? '+removed.toFixed(2)+' seconds removed; '+(next.clips.length-s.owner.clips.length+1)+' retained clip segments. Caption text will be mapped by word timing.'))return;
+    previewStop();textSelection=null;commit(next,s.clip.id,true);status('Transcript edits applied as one undoable operation. Original media unchanged.');
+  }catch(e){status(errorText(e));}
+}
+function translationAPI(){const T=window.Translator;return T&&typeof T.availability==='function'&&typeof T.create==='function'?T:null;}
+function translationLanguages(){
+  const read=id=>{const v=$(id).value.trim();if(!v||v.length>40)throw new Error('Enter a valid language tag.');try{return new Intl.Locale(v).toString();}catch{throw new Error('Enter a valid BCP 47 language tag (e.g. en, hi).');}};
+  const sourceLanguage=read('translateFrom'),targetLanguage=read('translateTo');if(sourceLanguage===targetLanguage)throw new Error('Choose two different languages.');
+  return {sourceLanguage,targetLanguage};
+}
+function translationCandidates(p,c,scope){
+  return (scope==='project'?p.clips:c?[c]:[]).flatMap(clip=>(clip.textCues??[]).filter(q=>q.kind==='caption'&&q.end>clip.start&&q.start<clip.end).map(q=>({clipId:clip.id,cueId:q.id,text:q.text})));
+}
+function syncTranslationUI(){
+  if(!$('translateCheck'))return;
+  const T=translationAPI(),blocked=busy()||loading||!previewReady||document.hidden;
+  $('translateCheck').disabled=!T||blocked||!!translationCheck;
+  let pair=null;try{pair=translationLanguages();}catch{}
+  const same=pair&&translationPair&&pair.sourceLanguage===translationPair.sourceLanguage&&pair.targetLanguage===translationPair.targetLanguage;
+  const count=translationCandidates(project(),current(),$('translateScope').value).length,ready=same&&['available','downloadable','downloading'].includes(translationPair.state);
+  $('translateRun').disabled=!T||blocked||!ready||count===0||count>editorCore.TRANSCRIPT_LIMITS.translationCues;
+  $('translateRun').textContent=ready&&translationPair.state!=='available'?'Download model & translate':'Translate captions';
+  $('translateHint').textContent=!T?'On-device translation is unavailable in this browser. Import translated SRT/WebVTT or edit the captions manually.':!same?'Check the local model for the selected language pair. No caption data is sent to a cloud service.':translationPair.state==='available'?'Local model ready · '+count+' visible captions. Translation replaces text, keeps cue timing and styling, and re-estimates word intervals.':ready?'A browser language-model download may be required. Choose Download model & translate to authorize it.':translationPair.state==='unavailable'?'This language pair or device is unsupported. No cloud fallback.':'Model check failed. Try again.';
+  if(count>editorCore.TRANSCRIPT_LIMITS.translationCues)$('translateHint').textContent+=' Limit: 100 captions per operation; choose a clip.';
+}
+async function checkTranslation(){
+  const T=translationAPI();if(!T||busy()||translationCheck)return;
+  let pair;try{pair=translationLanguages();}catch(e){status(errorText(e));return;}
+  const controller=new AbortController();translationCheck=controller;translationPair=null;syncTranslationUI();status('Checking local translation model…');
+  try{const state=await captionAwait(T.availability(pair),controller.signal,10000);if(translationCheck!==controller)return;translationPair={...pair,state:['available','downloadable','downloading','unavailable'].includes(state)?state:'error'};status('Local translation model: '+translationPair.state+'.');}
+  catch(e){if(translationCheck===controller&&!controller.signal.aborted){translationPair={...pair,state:'error'};status(errorText(e));}}
+  finally{if(translationCheck===controller){translationCheck=null;syncTranslationUI();}}
+}
+async function translateTranscript(){
+  const T=translationAPI(),p=project(),c=current();if(!T||busy()||loading||!translationPair)return;
+  let pair,candidates;try{pair=translationLanguages();if(pair.sourceLanguage!==translationPair.sourceLanguage||pair.targetLanguage!==translationPair.targetLanguage||!['available','downloadable','downloading'].includes(translationPair.state))throw new Error('Check the local language model first.');candidates=translationCandidates(p,c,$('translateScope').value);if(!candidates.length||candidates.length>editorCore.TRANSCRIPT_LIMITS.translationCues)throw new Error('Choose 1–100 captions.');}catch(e){status(errorText(e));return;}
+  if(!confirm('Translate '+candidates.length+' captions and replace their text? Original text is available via undo. The browser may download a language model; there is no cloud translation fallback.'))return;
+  const controller=new AbortController(),signal=controller.signal;let translator,created;previewStop();importAbort=transcriptJob=controller;
+  try{
+    // Invoke create in the original user-activation turn for model downloads.
+    created=Promise.resolve(T.create({...pair,signal,monitor(m){m.addEventListener('downloadprogress',e=>{if(!signal.aborted&&importAbort===controller)status('Preparing local translation model '+Math.round(e.loaded*100)+'%…');});}}));
+    created.then(value=>{if(signal.aborted||importAbort!==controller){try{value.destroy();}catch{}}},()=>{});
+    $('cancelImport').disabled=false;$('importProgress').max=candidates.length;$('importProgress').value=0;sync();
+    translator=await captionAwait(created,signal,180000);let next=p;
+    for(const item of candidates){
+      signalCheck(signal);status('Translating captions locally…');
+      const result=await captionAwait(translator.translate(item.text,{signal}),signal,30000);
+      if(typeof result!=='string'||!result.trim())throw new Error('Translation returned no text.');
+      next=editorCore.replaceTranslatedCaption(next,item.clipId,item.cueId,result.trim(),pair.targetLanguage);$('importProgress').value++;
+    }
+    if(signal.aborted||importAbort!==controller||project()!==p||document.hidden)return;
+    importAbort=null;translationPair={...pair,state:'available'};commit(next);status('Translated '+candidates.length+' captions locally. Review wording and estimated word timing.');
+  }catch(e){if(importAbort===controller)status(signal.aborted?'Translation cancelled. Original captions unchanged.':errorText(e)+' Original captions unchanged.');}
+  finally{try{translator?.destroy();}catch{}if(transcriptJob===controller)transcriptJob=null;if(importAbort===controller){importAbort=null;sync();}}
+}
+function initTranscriptUI(){
+  if(!$('transcriptPanel')||typeof editorCore.transcriptWords!=='function')return;
+  $('transcriptAnalyze').onclick=analyzeTranscriptAudio;
+  for(const id of ['transcriptThreshold','transcriptSilence','transcriptPadding'])$(id).onchange=()=>{const s=transcriptCurrent();if(!s?.frames||busy())return;try{const o=transcriptOptions();addTranscriptSuggestions(s,'silence',editorCore.silenceSuggestions(s.frames,o.threshold,o.min,o.padding));}catch(e){status(errorText(e));}};
+  $('transcriptFillers').onclick=()=>{const s=transcriptCurrent();if(!s||busy())return;try{transcriptWordList(s);addTranscriptSuggestions(s,'filler',s.words.filter(w=>w.filler).map(w=>({kind:'filler',start:w.start,end:w.end,label:'Possible filler: '+w.text})));status('Filler candidates are text matches, not confirmed speech. Review each one before cutting.');}catch(e){status(errorText(e));}};
+  $('transcriptSegments').onclick=()=>{const s=transcriptCurrent();if(!s||busy())return;try{const o=transcriptOptions(),quiet=s.frames?editorCore.silenceSuggestions(s.frames,o.threshold,o.min,o.padding):[];addTranscriptSuggestions(s,'segment',editorCore.segmentSuggestions(s.clip,quiet));}catch(e){status(errorText(e));}};
+  $('transcriptAlign').onclick=refineTranscriptTiming;
+  for(const [id,delta] of [['transcriptPrev',-1],['transcriptNext',1]])$(id).onclick=()=>{const s=transcriptCurrent();if(s){s.page=Math.max(0,Math.min(Math.floor(Math.max(0,s.words.length-1)/transcriptPageSize),s.page+delta));syncTranscriptUI();}};
+  $('transcriptSeek').onclick=()=>{const s=transcriptCurrent(),w=currentTranscriptWord(s);if(w&&!busy())void choose(s.clip.id,{time:Math.min(s.clip.end-.001,w.start)});};
+  $('transcriptMarkStart').onclick=()=>{const w=currentTranscriptWord(transcriptCurrent());if(w)$('transcriptStart').value=String(w.start);};
+  $('transcriptMarkEnd').onclick=()=>{const w=currentTranscriptWord(transcriptCurrent());if(w)$('transcriptEnd').value=String(w.end);};
+  $('transcriptAddCut').onclick=()=>{const s=transcriptCurrent();if(!s||busy())return;try{const start=transcriptNumber('transcriptStart'),end=transcriptNumber('transcriptEnd');if(!Number.isFinite(start)||!Number.isFinite(end)||start<s.clip.start||end>s.clip.end||end<=start)throw new Error('Choose a valid source range inside the clip.');if(s.suggestions.length>=editorCore.TRANSCRIPT_LIMITS.suggestions)throw new Error('Suggestion limit reached. Clear earlier suggestions.');s.suggestions=[...s.suggestions,{kind:'manual',start,end,label:'Transcript range',selected:true}];syncTranscriptUI();}catch(e){status(errorText(e));}};
+  $('transcriptSelectAll').onclick=()=>{const s=transcriptCurrent();if(s){s.suggestions=s.suggestions.map(q=>({...q,selected:true}));syncTranscriptUI();}};
+  $('transcriptClear').onclick=()=>{const s=transcriptCurrent();if(s){s.suggestions=[];syncTranscriptUI();}};
+  $('transcriptApply').onclick=applyTranscriptSuggestions;
+  for(const id of ['translateFrom','translateTo'])$(id).oninput=()=>{translationPair=null;translationCheck?.abort();translationCheck=null;syncTranslationUI();};
+  $('translateScope').onchange=syncTranslationUI;$('translateCheck').onclick=checkTranslation;$('translateRun').onclick=translateTranscript;
+  $('captionLanguage').addEventListener('change',()=>{if(transcriptState){transcriptState.language=null;syncTranscriptUI();}});
+  $('captionCustomLanguage')?.addEventListener('change',()=>{if(transcriptState){transcriptState.language=null;syncTranscriptUI();}});
+}
+
 function projectCaptionPresent(p){return p.clips.some(c=>c.textCues?.some(q=>q.kind==='caption'&&q.end>c.start&&q.start<c.end));}
 function captionAwait(promise,signal,ms){return new Promise((resolve,reject)=>{let timer;const done=(err,value)=>{clearTimeout(timer);signal.removeEventListener('abort',cancel);err?reject(err):resolve(value);},cancel=()=>done(aborted());signal.addEventListener('abort',cancel,{once:true});timer=setTimeout(()=>done(new Error('Recognition timed out.')),ms);Promise.resolve(promise).then(v=>done(null,v),e=>done(e));if(signal.aborted)cancel();});}
 function recognizeCaptionWindow(R,ctx,buffer,start,duration,lang,signal){
@@ -3303,10 +3477,11 @@ async function generateLocalCaptions(){
     if(await captionAwait(R.available({langs:[lang],processLocally:true}),signal,8000)!=='available')throw new Error('Install the selected browser speech language pack first. No audio was sent.');
     status('Decoding local clip audio…');const buffer=await localAudioWork(async inner=>{const bytes=await file.arrayBuffer();signalCheck(inner);return ctx.decodeAudioData(bytes);},signal);
     if(buffer.duration<c.end||buffer.numberOfChannels>2)throw new Error('Clip audio could not be decoded for local recognition.');
+    let activity=null;try{if(typeof editorCore.audioActivityProfile==='function')activity=profileFromBuffer(buffer,c);}catch{}
     let next=p;for(const q of c.textCues??[])if(q.kind==='caption')next=editorCore.removeTextCue(next,c.id,q.id);
-    let count=0;for(let t=c.start;t<c.end-1e-6;t+=4){signalCheck(signal);const end=Math.min(c.end,t+4,buffer.duration);status('Recognizing speech locally…');const text=await recognizeCaptionWindow(R,ctx,buffer,t,end-t,lang,signal);if(text){const q={id:uuid(),kind:'caption',start:t,end,text,style:{...editorCore.TEXT_DEFAULT_STYLE,animation:karaoke?'karaoke':'none'}};q.words=editorCore.estimateCaptionWords(q,lang);next=editorCore.setTextCue(next,c.id,q);count++;}$('importProgress').value++;}
+    let count=0;for(let t=c.start;t<c.end-1e-6;t+=4){signalCheck(signal);const end=Math.min(c.end,t+4,buffer.duration);status('Recognizing speech locally…');const text=await recognizeCaptionWindow(R,ctx,buffer,t,end-t,lang,signal);if(text){const q={id:uuid(),kind:'caption',start:t,end,text,style:{...editorCore.TEXT_DEFAULT_STYLE,animation:karaoke?'karaoke':'none'}};q.words=(activity&&editorCore.activityAlignedWords(q,activity,lang))??editorCore.estimateCaptionWords(q,lang);next=editorCore.setTextCue(next,c.id,q);count++;}$('importProgress').value++;}
     if(signal.aborted||importAbort!==controller||project()!==p||document.hidden)return;
-    importAbort=null;if(count){textSelection=null;commit(next);status('Generated '+count+' draft captions with estimated word timing. Review and edit each cue.');}else{sync();status('No speech recognized. Existing captions unchanged.');}
+    importAbort=null;if(count){textSelection=null;commit(next);status('Generated '+count+' draft captions with '+(activity?'audio-energy-assisted':'evenly spaced')+' timing estimates. Review and edit each cue.');}else{sync();status('No speech recognized. Existing captions unchanged.');}
   }catch(e){if(importAbort===controller)status(signal.aborted?'Caption generation cancelled. Existing project unchanged.':errorText(e)+' Existing project unchanged.');}
   finally{if(captionRecognitionJob===controller)captionRecognitionJob=null;if(ctx)void ctx.close().catch(()=>{});if(importAbort===controller){importAbort=null;sync();}}
 }
@@ -3332,7 +3507,7 @@ function initTextUI(){
     const result=editorCore.importProjectCaptions(p,cues,uuid);if(!result.added)throw new Error('No subtitles overlap this project.');previewStop();textSelection=null;commit(result.project);status('Imported '+result.added+' caption segments; '+result.skipped+' outside project; '+result.clipped+' split or trimmed.');
   }catch(e){status(errorText(e));}};
   for(const [id,format] of [['subtitleSrt','srt'],['subtitleVtt','vtt']])$(id).onclick=()=>{if(busy())return;try{const text=editorCore.serializeSubtitles(editorCore.projectCaptionCues(project()),format);releaseSubtitleDownload();subtitleDownloadOwner=project();subtitleDownloadUrl=URL.createObjectURL(new Blob([text],{type:format==='vtt'?'text/vtt;charset=utf-8':'text/plain;charset=utf-8'}));const a=$('subtitleDownload');a.href=subtitleDownloadUrl;a.download='sarah-captions.'+format;a.textContent='Save '+format.toUpperCase()+' captions';a.hidden=false;}catch(e){status(errorText(e));}};
-  initTextW39();$('captionAuto').onclick=generateLocalCaptions;window.addEventListener('pagehide',releaseSubtitleDownload);
+  initTextW39();initTranscriptUI();$('captionAuto').onclick=generateLocalCaptions;window.addEventListener('pagehide',releaseSubtitleDownload);
 }
 
 initInspector();

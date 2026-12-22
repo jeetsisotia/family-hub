@@ -235,6 +235,28 @@
       <label class="audio-check"><input id="captionKaraoke" type="checkbox"> Generate karaoke captions</label>
       <button id="captionAuto" type="button">Generate device-only captions</button>
       <p class="notice" id="captionHint"></p>
+
+      <section id="transcriptPanel" class="slip-controls">
+        <h3>Transcript editing</h3>
+        <p class="notice">Analyze the selected clip's original audio locally. Silence and filler suggestions are estimates; review the source timing before applying cuts.</p>
+        <div class="pair"><label>Quiet threshold (dB)<input id="transcriptThreshold" type="number" min="-80" max="-10" step="1" value="-42"></label><label>Minimum silence (s)<input id="transcriptSilence" type="number" min=".15" max="5" step=".05" value=".45"></label></div>
+        <label>Speech padding (s)<input id="transcriptPadding" type="number" min="0" max=".5" step=".01" value=".08"></label>
+        <div class="audio-actions"><button id="transcriptAnalyze" type="button">Analyze quiet audio</button><button id="transcriptFillers" type="button">Find filler words</button><button id="transcriptSegments" type="button">Suggest segments</button><button id="transcriptAlign" type="button">Refine word timing from audio</button></div>
+        <p class="notice" id="transcriptInfo" role="status"></p>
+        <label>Transcript words<select id="transcriptWords" size="5" aria-label="Transcript words and source times"></select></label>
+        <div class="audio-actions"><button id="transcriptPrev" type="button">Previous words</button><button id="transcriptNext" type="button">Next words</button><button id="transcriptSeek" type="button">Seek word</button><button id="transcriptMarkStart" type="button">Mark cut start</button><button id="transcriptMarkEnd" type="button">Mark cut end</button></div>
+        <div class="pair"><label>Cut start (source s)<input id="transcriptStart" type="number" min="0" step="any"></label><label>Cut end (source s)<input id="transcriptEnd" type="number" min="0" step="any"></label></div>
+        <button id="transcriptAddCut" type="button">Add transcript cut</button>
+        <h3>Review proposed cuts and segments</h3>
+        <div id="transcriptSuggestions" class="transcript-suggestions"></div>
+        <div class="audio-actions"><button id="transcriptSelectAll" type="button">Select all suggestions</button><button id="transcriptClear" type="button">Clear suggestions</button><button id="transcriptApply" type="button">Apply selected edits</button></div>
+        <p id="transcriptBlock" class="notice"></p>
+        <h3>Subtitle translation</h3>
+        <div class="pair"><label>Source language (BCP 47)<input id="translateFrom" type="text" maxlength="40" value="en"></label><label>Target language (BCP 47)<input id="translateTo" type="text" maxlength="40" value="hi"></label></div>
+        <label>Translate<select id="translateScope"><option value="clip">Selected clip captions</option><option value="project">All project captions</option></select></label>
+        <div class="audio-actions"><button id="translateCheck" type="button">Check local model</button><button id="translateRun" type="button" disabled>Translate captions</button></div>
+        <p id="translateHint" class="notice" role="status"></p>
+      </section>
       <h3>Subtitle files</h3>
       <label>Import SRT / WebVTT (replaces project captions)<input id="subtitleFile" type="file" accept=".srt,.vtt,text/vtt"></label>
       <div class="audio-actions"><button id="subtitleSrt" type="button">Prepare SRT</button><button id="subtitleVtt" type="button">Prepare WebVTT</button></div>

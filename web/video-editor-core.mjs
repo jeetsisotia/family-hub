@@ -1376,3 +1376,141 @@ export function trimTextCue(p,clipId,cueId,edge,sourceTime){
   }
   return setTextCue(p,clipId,next);
 }
+
+// W40: bounded source-audio analysis and reviewable, non-destructive transcript edits.
+export const TRANSCRIPT_LIMITS=Object.freeze({sourceSeconds:60,sourceBytes:12*1024*1024,windows:3001,suggestions:64,parts:32,translationCues:100});
+export function audioActivityProfile(channels,sampleRate,start,end){
+  if(!Array.isArray(channels)||!channels.length||channels.length>2||!Number.isInteger(sampleRate)||sampleRate<8000||sampleRate>192000||!Number.isFinite(start)||!Number.isFinite(end)||start<0||end<=start||end>TRANSCRIPT_LIMITS.sourceSeconds+.001)throw new Error('Invalid local audio range.');
+  const length=channels[0]?.length;
+  if(!channels.every(c=>c instanceof Float32Array&&c.length===length)||length>sampleRate*(TRANSCRIPT_LIMITS.sourceSeconds+.01)||end>length/sampleRate+.001)throw new Error('Invalid or oversized local audio buffer.');
+  const step=Math.max(1,Math.round(sampleRate*.02)),from=Math.round(start*sampleRate),to=Math.min(length,Math.round(end*sampleRate)),frames=[];
+  for(let i=from;i<to;i+=step){
+    const stop=Math.min(to,i+step);let peakEnergy=0;
+    for(const channel of channels){let sum=0;for(let j=i;j<stop;j++){const x=channel[j];if(!Number.isFinite(x))throw new Error('Invalid PCM sample.');sum+=x*x;}peakEnergy=Math.max(peakEnergy,sum/(stop-i));}
+    if(frames.length>=TRANSCRIPT_LIMITS.windows)throw new Error('Audio analysis exceeds window limit.');
+    frames.push(Object.freeze({start:Math.max(start,i/sampleRate),end:Math.min(end,stop/sampleRate),db:10*Math.log10(Math.max(peakEnergy,1e-12))}));
+  }
+  if(!frames.length)throw new Error('No decodable audio in this range.');
+  return Object.freeze(frames);
+}
+function checkedActivityFrames(frames){
+  if(!Array.isArray(frames)||!frames.length||frames.length>TRANSCRIPT_LIMITS.windows)throw new Error('Invalid audio activity profile.');
+  let previous=0;for(const f of frames){if(!f||!Number.isFinite(f.start)||!Number.isFinite(f.end)||!Number.isFinite(f.db)||f.start<0||f.end<=f.start||f.start<previous-1e-6||f.end>TRANSCRIPT_LIMITS.sourceSeconds+.001)throw new Error('Invalid audio activity frame.');previous=f.end;}return frames;
+}
+export function silenceSuggestions(frames,threshold=-42,minDuration=.45,padding=.08){
+  finite(threshold,-80,-10,'silence threshold');finite(minDuration,.15,5,'minimum silence');finite(padding,0,.5,'speech padding');
+  checkedActivityFrames(frames);
+  const suggestions=[];let begin=null;
+  // A completely quiet clip may have no speech, not necessarily unwanted media.
+  if(frames.every(f=>f.db<=threshold))return [];
+  for(let i=0;i<=frames.length;i++){
+    if(i<frames.length&&frames[i].db<=threshold){if(begin===null)begin=i;continue;}
+    if(begin===null)continue;
+    const rawStart=frames[begin].start,rawEnd=frames[i-1].end;
+    if(rawEnd-rawStart>=minDuration-1e-6){
+      const start=rawStart+(begin===0?0:padding),end=rawEnd-(i===frames.length?0:padding);
+      if(end-start>=.05)suggestions.push({kind:'silence',start,end,label:'Quiet audio'});
+    }begin=null;
+  }
+  return suggestions.slice(0,TRANSCRIPT_LIMITS.suggestions);
+}
+export function activityAlignedWords(q,frames,language,threshold=-42){
+  const ranges=captionWordRanges(q.text,language),active=[];
+  checkedActivityFrames(frames);
+  finite(threshold,-80,-10,'alignment threshold');let duration=0;
+  for(const f of frames){const start=Math.max(q.start,f.start),end=Math.min(q.end,f.end);if(f.db>threshold&&end>start){active.push({start,end,offset:duration});duration+=end-start;}}
+  // Insufficient acoustic evidence: preserve the user's existing timing.
+  if(duration<Math.max(.04,ranges.length*.025))return null;
+  const weights=ranges.map(r=>Math.max(1,Math.sqrt(Array.from(q.text.slice(r.from,r.to)).length))),total=weights.reduce((n,x)=>n+x,0);
+  const at=(position,ending)=>{
+    for(const f of active){const limit=f.offset+f.end-f.start;if(position<limit-1e-9||(ending&&position<=limit+1e-9))return Math.max(f.start,Math.min(f.end,f.start+position-f.offset));}
+    return active.at(-1).end;
+  };
+  let offset=0;const words=ranges.map((r,i)=>{const start=at(duration*offset/total,false);offset+=weights[i];const end=at(i===ranges.length-1?duration:duration*offset/total,true);return {...r,start,end};});
+  const ordered=words.map((w,i)=>({...w,start:i?Math.max(w.start,words[i-1].end):w.start}));return ordered.every((w,i)=>w.end>w.start&&(!i||w.start>=ordered[i-1].end))?ordered:null;
+}
+const FILLER_WORDS=Object.freeze({
+  en:['um','uh','erm','er','umm','uhh','hmm','ah'],hi:['अं','अम्','उम्','हम्म','हूँ','उह'],es:['eh','em','mmm'],fr:['euh','heu'],de:['äh','ähm','hm'],ja:['えー','あの','ええと'],ko:['음','어'],zh:['嗯','呃'],ta:['அம்','ம்'],bn:['উম','হুম']
+});
+export function transcriptWords(c,language='en'){
+  validateTextCues(c);const lang=language.split('-')[0].toLowerCase(),fillers=new Set(FILLER_WORDS[lang]??[]);
+  return (c.textCues??[]).filter(q=>q.kind==='caption'&&q.end>c.start&&q.start<c.end).flatMap(q=>{
+    const supplied=!!q.words,words=q.words??estimateCaptionWords(q,language);
+    return words.flatMap((w,index)=>{const start=Math.max(c.start,w.start),end=Math.min(c.end,w.end),text=q.text.slice(w.from,w.to);
+      if(end<=start)return [];const normalized=text.normalize('NFKC').toLocaleLowerCase(language).replace(/^[\p{P}\s]+|[\p{P}\s]+$/gu,'');
+      return [{cueId:q.id,index,text,start,end,estimated:!supplied,filler:fillers.has(normalized)}];
+    });
+  }).sort((a,b)=>a.start-b.start||a.end-b.end);
+}
+export function segmentSuggestions(c,silences=[],minLength=1.2){
+  finite(minLength,.5,10,'minimum segment length');const gap=minLength*clipSpeed(c),points=[];
+  for(const r of silences)if(Number.isFinite(r.start)&&Number.isFinite(r.end)&&r.end>r.start)points.push({time:(r.start+r.end)/2,priority:2,label:'Quiet gap'});
+  const captions=(c.textCues??[]).filter(q=>q.kind==='caption'&&q.end>c.start&&q.start<c.end).sort((a,b)=>a.start-b.start);
+  for(let i=0;i<captions.length;i++){
+    const q=captions[i],next=captions[i+1],time=next&&next.start>=q.end?(q.end+next.start)/2:q.end;
+    points.push({time,priority:1,label:'Caption boundary'});
+  }
+  const accepted=[];
+  for(const q of points.sort((a,b)=>b.priority-a.priority||a.time-b.time)){
+    if(q.time<c.start+gap||q.time>c.end-gap||accepted.some(p=>Math.abs(p.time-q.time)<gap))continue;
+    accepted.push(q);if(accepted.length>=TRANSCRIPT_LIMITS.parts-1)break;
+  }
+  return accepted.sort((a,b)=>a.time-b.time).map(({time,label})=>({kind:'segment',start:time,end:time,label}));
+}
+export function transcriptEditBlock(p,clipId){
+  const c=p.clips.find(c=>c.id===clipId);if(!c)return 'Choose a clip.';
+  if(p.audioTracks?.length)return 'Transcript cuts and segmentation are held while independent or detached audio is present. Remove those tracks or edit a separate project first.';
+  const i=p.clips.indexOf(c),next=p.clips[i+1];
+  if(c.audio||c.visualEffects||next?.visualEffects?.dissolve)return 'Remove clip audio effects or transitions at this cut before transcript edits, to avoid changing their timing.';
+  return null;
+}
+function retainedRanges(c,cuts,points){
+  const min=minimumSourceSpan(clipSpeed(c)),sorted=cuts.map(r=>{
+    if(!r||!Number.isFinite(r.start)||!Number.isFinite(r.end)||r.end<=r.start||r.start<c.start||r.end>c.end)throw new Error('Invalid transcript cut range.');return {start:r.start,end:r.end};
+  }).sort((a,b)=>a.start-b.start),merged=[];
+  for(const r of sorted){const last=merged.at(-1);if(last&&r.start<=last.end+1e-9)last.end=Math.max(last.end,r.end);else merged.push({...r});}
+  const ranges=[];let cursor=c.start;
+  for(const r of merged){if(r.start>cursor+1e-9)ranges.push({start:cursor,end:r.start});cursor=r.end;}if(c.end>cursor+1e-9)ranges.push({start:cursor,end:c.end});
+  if(!ranges.length||ranges.some(r=>r.end-r.start<min-1e-9))throw new Error('The cuts would remove the entire clip or leave a segment shorter than 0.1 seconds. Adjust the selection.');
+  const result=[];
+  for(const r of ranges){const inside=points.filter(t=>t>r.start+1e-9&&t<r.end-1e-9).sort((a,b)=>a-b);let at=r.start;
+    for(const t of [...inside,r.end]){if(t-at<min-1e-9)throw new Error('Segment boundaries are too close.');result.push({start:at,end:t});at=t;}}
+  if(result.length>TRANSCRIPT_LIMITS.parts)throw new Error('Up to 32 retained segments per operation.');
+  return result;
+}
+function slicedTranscriptCue(q,range,rangeIndex,ranges,language){
+  if(q.end<=range.start||q.start>=range.end)return null;
+  if(q.kind!=='caption'||q.start>=range.start&&q.end<=range.end)return q;
+  const words=q.words??estimateCaptionWords(q,language);
+  // A word spanning a new boundary belongs to the retained fragment with the
+  // largest overlap, preventing duplicated filler/caption words across cuts.
+  const selected=words.filter(w=>{let best=-1,overlap=0;for(let i=0;i<ranges.length;i++){const n=Math.min(w.end,ranges[i].end)-Math.max(w.start,ranges[i].start);if(n>overlap+1e-9){best=i;overlap=n;}}return best===rangeIndex;});
+  if(!selected.length)return null;
+  const first=words.indexOf(selected[0]),last=words.indexOf(selected.at(-1)),from=first===0?0:selected[0].from,to=last===words.length-1?q.text.length:words[last+1].from;
+  const text=q.text.slice(from,to).trimEnd(),start=Math.max(q.start,range.start),end=Math.min(q.end,range.end);
+  const mapped=selected.map(w=>({...w,from:w.from-from,to:w.to-from,start:Math.max(w.start,start),end:Math.min(w.end,end)})).filter(w=>w.end>w.start);
+  if(!text.trim()||!mapped.length)return null;
+  // Only introduce word metadata when it existed before, or for an explicit
+  // karaoke cue. Untimed captions are cropped using estimates and remain plain.
+  const next={...q,start,end,text};if(q.words)next.words=mapped;else delete next.words;return next;
+}
+export function applyTranscriptEdit(p,clipId,{cuts=[],points=[],language='en'}={},makeId){
+  const reason=transcriptEditBlock(p,clipId);if(reason)throw new Error(reason);
+  if(!Array.isArray(cuts)||!Array.isArray(points)||cuts.length+points.length>TRANSCRIPT_LIMITS.suggestions||!points.every(t=>Number.isFinite(t))||typeof makeId!=='function')throw new Error('Invalid transcript edit.');
+  if(!cuts.length&&!points.length)return p;
+  const i=locate(p,clipId),c=p.clips[i];validateTimelineEditClip(c);
+  if(points.some(t=>t<=c.start||t>=c.end))throw new Error('Segment boundary outside clip.');
+  const ranges=retainedRanges(c,cuts,[...new Set(points)]),ids=new Set(p.clips.map(c=>c.id));
+  if(p.clips.length-1+ranges.length>512)throw new Error('Project clip limit exceeded.');
+  const parts=ranges.map((r,j)=>{
+    const id=j?makeId():c.id;identifier(id);if(j&&ids.has(id))throw new Error('Duplicate segment ID.');ids.add(id);
+    let part={...c,id,...r,grade:{...c.grade}};
+    if(c.textCues)part=withText(part,c.textCues.map(q=>slicedTranscriptCue(q,r,j,ranges,language)).filter(Boolean));return part;
+  });
+  const next={...p,clips:[...p.clips.slice(0,i),...parts,...p.clips.slice(i+1)]};buildTimeline(next);return validateTextProject(next);
+}
+export function replaceTranslatedCaption(p,clipId,cueId,text,language){
+  const c=p.clips[locate(p,clipId)],q=c.textCues?.find(q=>q.id===cueId&&q.kind==='caption');if(!q)throw new Error('Caption no longer exists.');
+  cueText(text);const next={...q,text};if(q.words||q.style.animation==='karaoke')next.words=estimateCaptionWords(next,language);
+  return setTextCue(p,clipId,next);
+}

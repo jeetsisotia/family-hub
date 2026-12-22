@@ -268,3 +268,11 @@ progress { accent-color:var(--accent); flex:1; min-width:60px; }
 #textPanel input[type=number]{min-width:0;width:100%;} #textPanel .pair>*{min-width:0;}
 
 #preview.text-draggable{touch-action:none;cursor:grab;}
+
+/* W40: bounded, reviewable transcript suggestions. */
+#transcriptWords{width:100%;max-width:100%;min-width:0;font:inherit;}
+.transcript-suggestions{display:grid;gap:5px;max-height:320px;overflow:auto;}
+.transcript-suggestion{display:flex;align-items:center;gap:8px;background:var(--panel,#202431);border:1px solid var(--border,#585563);border-radius:7px;padding:6px;min-width:0;}
+.transcript-suggestion label{display:flex;align-items:center;gap:8px;flex:1;min-width:0;overflow-wrap:anywhere;}
+.transcript-suggestion input[type=checkbox]{width:20px;height:20px;flex:none;}.transcript-suggestion button{flex:none;}
+#translateFrom,#translateTo{width:100%;min-width:0;}
