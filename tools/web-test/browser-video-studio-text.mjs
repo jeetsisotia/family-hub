@@ -1,4 +1,5 @@
-// W37 opt-in real-browser acceptance using synthetic clips only.
+// W38/W57 opt-in real-browser acceptance using synthetic clips only.
+// --w57 adds animated title/overlay and draft checks.
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
@@ -8,7 +9,8 @@ import {spawnSync} from 'node:child_process';
 import {createRequire} from 'node:module';
 const {chromium,webkit}=createRequire(import.meta.url)('playwright');
 const temp=await mkdtemp(join(tmpdir(),'sarah-motion-'));
-const red=join(temp,'red.mp4'),blue=join(temp,'blue.mp4'),stripe=join(temp,'stripe.mp4');
+const red=join(temp,'red.mp4'),blue=join(temp,'blue.mp4'),stripe=join(temp,'stripe.mp4'),green=join(temp,'green.png');
+const w57=process.argv.includes('--w57');
 const assets=new Set(['video-studio.html','video-studio.css','video-studio.mjs','video-export-verify.mjs','video-editor-core.mjs','video-draft.mjs','video-draft-fingerprint.mjs','video-grade-advanced.mjs','video-grade-preview.mjs','video-grade-worker.mjs','video-auto-edit.mjs','video-auto-edit-apply.mjs','video-auto-edit-sampler.mjs']);
 const server=createServer(async(req,res)=>{
  const name=req.url.slice(1);if(req.method!=='GET'||!assets.has(name)){res.writeHead(404).end();return;}
@@ -23,6 +25,7 @@ try{
  for(const [path,c,filter] of [[red,'red',null],[blue,'blue',null],[stripe,'blue','drawbox=x=0:y=0:w=iw/2:h=ih:color=red:t=fill']]){
    ff(['-f','lavfi','-i','color=c='+c+':s=320x180:r=30:d=3','-f','lavfi','-i','sine=frequency=440:duration=3',...(filter?['-vf',filter]:[]),'-c:v','libx264','-pix_fmt','yuv420p','-c:a','aac','-threads','1','-shortest','-movflags','+faststart',path]);
  }
+ if(w57)ff(['-f','lavfi','-i','color=c=lime:s=64x32','-frames:v','1','-threads','1',green]);
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
  const origin='http://127.0.0.1:'+server.address().port,system=process.argv.includes('--system-chromium');
  for(const [name,engine] of system?[['Chromium',chromium]]:process.argv.includes('--webkit-only')?[['WebKit',webkit]]:[['Chromium',chromium],['WebKit',webkit]]){
@@ -40,7 +43,26 @@ try{
        await page.locator('#textCuePosition').selectOption('center');
        await page.locator('#textCueSize').fill('12');
        await page.locator('#textCueAnimation').selectOption('fade');
+       if(w57){
+         await page.locator('#textTemplate').selectOption('motionHeadline');
+         await page.locator('#applyTextTemplate').click();
+         await page.locator('#textCueColor').fill('#ffffff');
+         await page.locator('#textCueMotionDuration').fill('0.5');
+       }
        await page.locator('#textCueApply').click();
+       if(w57){
+         await page.locator('#visualLayerFile').setInputFiles(green);
+         await page.waitForFunction(()=>!document.querySelector('#visualLayerEditor').hidden&&!document.querySelector('#visualLayerEditor').disabled);
+         await page.locator('#visualLayerStart').fill('0.25');await page.locator('#visualLayerEnd').fill('2.5');
+         await page.locator('#visualLayerMotion').selectOption('rise');await page.locator('#visualLayerMotionDuration').fill('0.5');
+         await page.locator('#visualLayerApply').click();
+         await page.locator('#draftSave').click();
+         await page.locator('#draftDownload').waitFor({timeout:15000});
+         const [draft]=await Promise.all([page.waitForEvent('download'),page.locator('#draftDownload').click()]);
+         const manifest=join(temp,'motion-'+name+'-'+width+'.json');await draft.saveAs(manifest);
+         const saved=JSON.parse(await readFile(manifest,'utf8'));assert.equal(saved.version,42);
+         assert.equal(saved.clips[0].textCues[0].motion.preset,'pop');assert.equal(saved.clips[0].visualLayers[0].motion.preset,'rise');
+       }
        await page.locator('#subtitleFile').setInputFiles({name:'captions.srt',mimeType:'text/plain',buffer:Buffer.from('1\n00:00:01,000 --> 00:00:02,000\nCaption test\n')});
        await page.waitForFunction(()=>document.querySelectorAll('#textCueList option').length===3);
        const seek=async(t,white)=>{await page.locator('#seek').evaluate((el,t)=>{el.value=String(t);el.dispatchEvent(new Event('input',{bubbles:true}));},t);
@@ -55,6 +77,7 @@ try{
          const [d]=await Promise.all([page.waitForEvent('download'),page.locator('#download').click()]);
          const path=join(temp,'text-'+width+'-'+name+'.'+d.suggestedFilename().split('.').pop());await d.saveAs(path);
          const rgb=ff(['-ss','1.5','-i',path,'-frames:v','1','-pix_fmt','rgb24','-f','rawvideo','pipe:1']);let white=0;for(let i=0;i<rgb.length;i+=3)if(rgb[i]>200&&rgb[i+1]>200&&rgb[i+2]>200)white++;assert.ok(white>20,'burned-in export text');
+         if(w57){let greenPixels=0;for(let i=0;i<rgb.length;i+=3)if(rgb[i]<70&&rgb[i+1]>180&&rgb[i+2]<70)greenPixels++;assert.ok(greenPixels>20,'burned-in motion overlay');}
        }else throw new Error('Edited recording unavailable');
        assert.deepEqual(errors,[]);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));await page.close();console.log('PASS',name,width,'text preview, subtitle roundtrip, video export');
      }

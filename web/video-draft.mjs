@@ -3,9 +3,11 @@
 // fingerprints, not media bytes, media URLs, credentials or a history.
 // They are not encrypted; all metadata (including fingerprints) may be
 // personal. No storage, file reading, hashing or network I/O here.
-import {NEUTRAL,ADVANCED_GRADE_KEYS,validateClipAdvancedGrade,validateSource,clipSpeed,buildTimeline,setProjectAspect,mediaFileType,audioFileType,validateAudioSource,validateAudioTrack,clipAudioState,AUDIO_KEYFRAME_LIMIT,AUDIO_MIX_KEYS,AUDIO_PROCESS_KEYS,VISUAL_LAYER_LIMITS,VISUAL_LAYER_KEYS,validateVisualLayers,validateOverlaySource,visualLayerSources,isOverlayImageType,overlayImageType,MOVING_LAYER_KEYS,isMovingVisualLayer,clipVisualEffects,validateMotionKeys,MOTION_KEY_LIMIT,VISUAL_EFFECT_KEYS,validateTextCues,validateTextProject,hasWordTextEdits,validateReframeKeys,validateClipTools,hasW43Effects,hasW44Effects,hasW45Effects,hasW46Effects,hasW47Effects,hasW48Effects,hasW49Effects,hasW50Effects} from './video-editor-core.mjs';
+import {NEUTRAL,ADVANCED_GRADE_KEYS,validateClipAdvancedGrade,validateSource,clipSpeed,buildTimeline,setProjectAspect,mediaFileType,audioFileType,validateAudioSource,validateAudioTrack,clipAudioState,AUDIO_KEYFRAME_LIMIT,AUDIO_MIX_KEYS,AUDIO_PROCESS_KEYS,VISUAL_LAYER_LIMITS,VISUAL_LAYER_KEYS,validateVisualLayers,validateOverlaySource,visualLayerSources,isOverlayImageType,overlayImageType,MOVING_LAYER_KEYS,isMovingVisualLayer,clipVisualEffects,validateMotionKeys,MOTION_KEY_LIMIT,VISUAL_EFFECT_KEYS,validateTextCues,validateTextProject,hasWordTextEdits,validateReframeKeys,validateClipTools,hasW43Effects,hasW44Effects,hasW45Effects,hasW46Effects,hasW47Effects,hasW48Effects,hasW49Effects,hasW50Effects,hasGraphicMotion} from './video-editor-core.mjs';
 import {isVideoDraftFingerprint} from './video-draft-fingerprint.mjs';
 
+export const VIDEO_DRAFT_GRAPHICS_VERSION=42;
+export const VIDEO_DRAFT_VERIFIED_GRAPHICS_VERSION=43;
 export const VIDEO_DRAFT_SCHEMA='sarah-video-draft';
 // Continue emitting v1 if no advanced edit is present. Older readers reject
 // v2 outright instead of accidentally dropping unsupported advanced edits.
@@ -142,16 +144,16 @@ function checkedClip(value,source,allowKeys=true,allowMix=true,allowProcess=true
   if(own(value,'rampStep')){if(value.rampStep!==true)fail('speed ramp step');clip.rampStep=true;}
   clipSpeed(clip);return clip;
 }
-function checkedLayers(raw,clip,resolve=null,allowMoving=true){
+function checkedLayers(raw,clip,resolve=null,allowMoving=true,allowGraphics=true){
   const values=array(raw,VISUAL_LAYER_LIMITS.perClip,'image layer list');
   if(!values.length)fail('image layer list');
   const visualLayers=values.map(value=>{
     if(resolve){
-      const {sourceId,...info}=record(value,VISUAL_LAYER_KEYS.filter(k=>k!=='source').concat('sourceId'),allowMoving?MOVING_LAYER_KEYS:[],'visual layer');
+      const {sourceId,...info}=record(value,VISUAL_LAYER_KEYS.filter(k=>k!=='source').concat('sourceId'),[...(allowMoving?MOVING_LAYER_KEYS:[]),...(allowGraphics?['motion']:[])],'visual layer');
       const source=resolve(id(sourceId));if(!source||(!isOverlayImageType(source.type)&&(!allowMoving||!isMovingVisualLayer({source}))))fail('visual source reference');
       return {...info,source};
     }
-    const info=record(value,VISUAL_LAYER_KEYS,MOVING_LAYER_KEYS,'visual layer');
+    const info=record(value,VISUAL_LAYER_KEYS,[...MOVING_LAYER_KEYS,'motion'],'visual layer');
     return {...info,source:checkedSource(info.source,false,true)};
   });
   return validateVisualLayers({...clip,visualLayers});
@@ -254,7 +256,7 @@ function draftDocument(project){
   const moving=clips.some(c=>c.visualLayers?.some(isMovingVisualLayer));
   const motion=clips.some(c=>own(c,'visualEffects')||own(c,'motionKeys')||own(c,'rampStep'));
   validateTextProject({clips});
-  const version=clips.some(hasW50Effects)?VIDEO_DRAFT_ADAPTIVE_COLOR_VERSION:clips.some(hasW49Effects)?VIDEO_DRAFT_STACK_VERSION:clips.some(hasW48Effects)?VIDEO_DRAFT_SECONDARY_VERSION:clips.some(hasW47Effects)?VIDEO_DRAFT_COLOR_VERSION:clips.some(hasW46Effects)?VIDEO_DRAFT_MOTION_RESTORE_VERSION:clips.some(hasW45Effects)?VIDEO_DRAFT_ENHANCE_VERSION:clips.some(hasW44Effects)?VIDEO_DRAFT_REPAIR_VERSION:clips.some(hasW43Effects)?VIDEO_DRAFT_MASK_VERSION:clips.some(c=>c.effects42)?VIDEO_DRAFT_EFFECTS_VERSION:clips.some(c=>c.reframeKeys)?VIDEO_DRAFT_REFRAME_VERSION:clips.some(hasWordTextEdits)?VIDEO_DRAFT_WORD_TEXT_VERSION:clips.some(c=>c.textCues)?VIDEO_DRAFT_TEXT_VERSION:motion?VIDEO_DRAFT_MOTION_VERSION:moving?VIDEO_DRAFT_MOVING_LAYER_VERSION:layers?VIDEO_DRAFT_LAYER_VERSION:processing?VIDEO_DRAFT_PROCESS_VERSION:mix?VIDEO_DRAFT_MIX_VERSION:keys?VIDEO_DRAFT_KEYFRAME_VERSION:audio?VIDEO_DRAFT_AUDIO_VERSION:clips.some(c=>own(c,'advancedGrade'))?VIDEO_DRAFT_ADVANCED_VERSION:VIDEO_DRAFT_VERSION;
+  const version=clips.some(hasGraphicMotion)?VIDEO_DRAFT_GRAPHICS_VERSION:clips.some(hasW50Effects)?VIDEO_DRAFT_ADAPTIVE_COLOR_VERSION:clips.some(hasW49Effects)?VIDEO_DRAFT_STACK_VERSION:clips.some(hasW48Effects)?VIDEO_DRAFT_SECONDARY_VERSION:clips.some(hasW47Effects)?VIDEO_DRAFT_COLOR_VERSION:clips.some(hasW46Effects)?VIDEO_DRAFT_MOTION_RESTORE_VERSION:clips.some(hasW45Effects)?VIDEO_DRAFT_ENHANCE_VERSION:clips.some(hasW44Effects)?VIDEO_DRAFT_REPAIR_VERSION:clips.some(hasW43Effects)?VIDEO_DRAFT_MASK_VERSION:clips.some(c=>c.effects42)?VIDEO_DRAFT_EFFECTS_VERSION:clips.some(c=>c.reframeKeys)?VIDEO_DRAFT_REFRAME_VERSION:clips.some(hasWordTextEdits)?VIDEO_DRAFT_WORD_TEXT_VERSION:clips.some(c=>c.textCues)?VIDEO_DRAFT_TEXT_VERSION:motion?VIDEO_DRAFT_MOTION_VERSION:moving?VIDEO_DRAFT_MOVING_LAYER_VERSION:layers?VIDEO_DRAFT_LAYER_VERSION:processing?VIDEO_DRAFT_PROCESS_VERSION:mix?VIDEO_DRAFT_MIX_VERSION:keys?VIDEO_DRAFT_KEYFRAME_VERSION:audio?VIDEO_DRAFT_AUDIO_VERSION:clips.some(c=>own(c,'advancedGrade'))?VIDEO_DRAFT_ADVANCED_VERSION:VIDEO_DRAFT_VERSION;
   return {schema:VIDEO_DRAFT_SCHEMA,version,sources:Array.from(sources.values()),
     clips:clips.map(({id,source,visualLayers,...rest})=>({id,sourceId:source.id,...rest,...(visualLayers?{visualLayers:visualLayers.map(({source,...layer})=>({...layer,sourceId:source.id}))}:{})})),...aspect,
     ...(own(input,'audioTracks')?{audioTracks:tracks.map(({source,...rest})=>({...rest,sourceId:source.id}))}:{})};
@@ -281,7 +283,7 @@ export function serializeVerifiedVideoDraft(project,fingerprints){
     bySource.set(sourceId,entry.fingerprint);
   }
   if(!document.sources.length||bySource.size!==document.sources.length)fail('fingerprint source count');
-  document.version=document.version===VIDEO_DRAFT_ADAPTIVE_COLOR_VERSION?VIDEO_DRAFT_VERIFIED_ADAPTIVE_COLOR_VERSION:document.version===VIDEO_DRAFT_STACK_VERSION?VIDEO_DRAFT_VERIFIED_STACK_VERSION:document.version===VIDEO_DRAFT_SECONDARY_VERSION?VIDEO_DRAFT_VERIFIED_SECONDARY_VERSION:document.version===VIDEO_DRAFT_COLOR_VERSION?VIDEO_DRAFT_VERIFIED_COLOR_VERSION:document.version===VIDEO_DRAFT_MOTION_RESTORE_VERSION?VIDEO_DRAFT_VERIFIED_MOTION_RESTORE_VERSION:document.version===VIDEO_DRAFT_ENHANCE_VERSION?VIDEO_DRAFT_VERIFIED_ENHANCE_VERSION:document.version===VIDEO_DRAFT_REPAIR_VERSION?VIDEO_DRAFT_VERIFIED_REPAIR_VERSION:document.version===VIDEO_DRAFT_MASK_VERSION?VIDEO_DRAFT_VERIFIED_MASK_VERSION:document.version===VIDEO_DRAFT_EFFECTS_VERSION?VIDEO_DRAFT_VERIFIED_EFFECTS_VERSION:document.version===VIDEO_DRAFT_REFRAME_VERSION?VIDEO_DRAFT_VERIFIED_REFRAME_VERSION:document.version===VIDEO_DRAFT_WORD_TEXT_VERSION?VIDEO_DRAFT_VERIFIED_WORD_TEXT_VERSION:document.version===VIDEO_DRAFT_TEXT_VERSION?VIDEO_DRAFT_VERIFIED_TEXT_VERSION:document.version===VIDEO_DRAFT_MOTION_VERSION?VIDEO_DRAFT_VERIFIED_MOTION_VERSION:document.version===VIDEO_DRAFT_MOVING_LAYER_VERSION?VIDEO_DRAFT_VERIFIED_MOVING_LAYER_VERSION:document.version===VIDEO_DRAFT_LAYER_VERSION?VIDEO_DRAFT_VERIFIED_LAYER_VERSION:document.version===VIDEO_DRAFT_PROCESS_VERSION?VIDEO_DRAFT_VERIFIED_PROCESS_VERSION:document.version===VIDEO_DRAFT_MIX_VERSION?VIDEO_DRAFT_VERIFIED_MIX_VERSION:document.version===VIDEO_DRAFT_KEYFRAME_VERSION?VIDEO_DRAFT_VERIFIED_KEYFRAME_VERSION:document.version===VIDEO_DRAFT_AUDIO_VERSION?VIDEO_DRAFT_VERIFIED_AUDIO_VERSION:VIDEO_DRAFT_VERIFIED_VERSION;
+  document.version=document.version===VIDEO_DRAFT_GRAPHICS_VERSION?VIDEO_DRAFT_VERIFIED_GRAPHICS_VERSION:document.version===VIDEO_DRAFT_ADAPTIVE_COLOR_VERSION?VIDEO_DRAFT_VERIFIED_ADAPTIVE_COLOR_VERSION:document.version===VIDEO_DRAFT_STACK_VERSION?VIDEO_DRAFT_VERIFIED_STACK_VERSION:document.version===VIDEO_DRAFT_SECONDARY_VERSION?VIDEO_DRAFT_VERIFIED_SECONDARY_VERSION:document.version===VIDEO_DRAFT_COLOR_VERSION?VIDEO_DRAFT_VERIFIED_COLOR_VERSION:document.version===VIDEO_DRAFT_MOTION_RESTORE_VERSION?VIDEO_DRAFT_VERIFIED_MOTION_RESTORE_VERSION:document.version===VIDEO_DRAFT_ENHANCE_VERSION?VIDEO_DRAFT_VERIFIED_ENHANCE_VERSION:document.version===VIDEO_DRAFT_REPAIR_VERSION?VIDEO_DRAFT_VERIFIED_REPAIR_VERSION:document.version===VIDEO_DRAFT_MASK_VERSION?VIDEO_DRAFT_VERIFIED_MASK_VERSION:document.version===VIDEO_DRAFT_EFFECTS_VERSION?VIDEO_DRAFT_VERIFIED_EFFECTS_VERSION:document.version===VIDEO_DRAFT_REFRAME_VERSION?VIDEO_DRAFT_VERIFIED_REFRAME_VERSION:document.version===VIDEO_DRAFT_WORD_TEXT_VERSION?VIDEO_DRAFT_VERIFIED_WORD_TEXT_VERSION:document.version===VIDEO_DRAFT_TEXT_VERSION?VIDEO_DRAFT_VERIFIED_TEXT_VERSION:document.version===VIDEO_DRAFT_MOTION_VERSION?VIDEO_DRAFT_VERIFIED_MOTION_VERSION:document.version===VIDEO_DRAFT_MOVING_LAYER_VERSION?VIDEO_DRAFT_VERIFIED_MOVING_LAYER_VERSION:document.version===VIDEO_DRAFT_LAYER_VERSION?VIDEO_DRAFT_VERIFIED_LAYER_VERSION:document.version===VIDEO_DRAFT_PROCESS_VERSION?VIDEO_DRAFT_VERIFIED_PROCESS_VERSION:document.version===VIDEO_DRAFT_MIX_VERSION?VIDEO_DRAFT_VERIFIED_MIX_VERSION:document.version===VIDEO_DRAFT_KEYFRAME_VERSION?VIDEO_DRAFT_VERIFIED_KEYFRAME_VERSION:document.version===VIDEO_DRAFT_AUDIO_VERSION?VIDEO_DRAFT_VERIFIED_AUDIO_VERSION:VIDEO_DRAFT_VERIFIED_VERSION;
   document.sources=document.sources.map(source=>{
     if(!bySource.has(source.id))fail('missing source fingerprint');
     return {...source,fingerprint:bySource.get(source.id)};
@@ -295,7 +297,8 @@ function parseDraft(text,portable){
   countBytes(text);preflight(text);let raw;
   try{raw=JSON.parse(text);}catch{fail('JSON');}
   const input=record(raw,DRAFT_KEYS,['aspect','audioTracks'],'manifest');
-  const adaptiveColor=[VIDEO_DRAFT_ADAPTIVE_COLOR_VERSION,VIDEO_DRAFT_VERIFIED_ADAPTIVE_COLOR_VERSION].includes(input.version);
+  const graphics=[VIDEO_DRAFT_GRAPHICS_VERSION,VIDEO_DRAFT_VERIFIED_GRAPHICS_VERSION].includes(input.version);
+  const adaptiveColor=graphics||[VIDEO_DRAFT_ADAPTIVE_COLOR_VERSION,VIDEO_DRAFT_VERIFIED_ADAPTIVE_COLOR_VERSION].includes(input.version);
   const stack=adaptiveColor||[VIDEO_DRAFT_STACK_VERSION,VIDEO_DRAFT_VERIFIED_STACK_VERSION].includes(input.version);
   const secondary=stack||[VIDEO_DRAFT_SECONDARY_VERSION,VIDEO_DRAFT_VERIFIED_SECONDARY_VERSION].includes(input.version);
   const color=secondary||[VIDEO_DRAFT_COLOR_VERSION,VIDEO_DRAFT_VERIFIED_COLOR_VERSION].includes(input.version);
@@ -314,10 +317,10 @@ function parseDraft(text,portable){
   const mix=processing||[VIDEO_DRAFT_MIX_VERSION,VIDEO_DRAFT_VERIFIED_MIX_VERSION].includes(input.version);
   const keys=mix||[VIDEO_DRAFT_KEYFRAME_VERSION,VIDEO_DRAFT_VERIFIED_KEYFRAME_VERSION].includes(input.version);
   const audio=keys||[VIDEO_DRAFT_AUDIO_VERSION,VIDEO_DRAFT_VERIFIED_AUDIO_VERSION].includes(input.version);
-  const verified=[VIDEO_DRAFT_VERIFIED_VERSION,VIDEO_DRAFT_VERIFIED_AUDIO_VERSION,VIDEO_DRAFT_VERIFIED_KEYFRAME_VERSION,VIDEO_DRAFT_VERIFIED_MIX_VERSION,VIDEO_DRAFT_VERIFIED_PROCESS_VERSION,VIDEO_DRAFT_VERIFIED_LAYER_VERSION,VIDEO_DRAFT_VERIFIED_MOVING_LAYER_VERSION,VIDEO_DRAFT_VERIFIED_MOTION_VERSION,VIDEO_DRAFT_VERIFIED_TEXT_VERSION,VIDEO_DRAFT_VERIFIED_WORD_TEXT_VERSION,VIDEO_DRAFT_VERIFIED_REFRAME_VERSION,VIDEO_DRAFT_VERIFIED_EFFECTS_VERSION,VIDEO_DRAFT_VERIFIED_MASK_VERSION,VIDEO_DRAFT_VERIFIED_REPAIR_VERSION,VIDEO_DRAFT_VERIFIED_ENHANCE_VERSION,VIDEO_DRAFT_VERIFIED_MOTION_RESTORE_VERSION,VIDEO_DRAFT_VERIFIED_COLOR_VERSION,VIDEO_DRAFT_VERIFIED_SECONDARY_VERSION,VIDEO_DRAFT_VERIFIED_STACK_VERSION,VIDEO_DRAFT_VERIFIED_ADAPTIVE_COLOR_VERSION].includes(input.version);
+  const verified=[VIDEO_DRAFT_VERIFIED_VERSION,VIDEO_DRAFT_VERIFIED_AUDIO_VERSION,VIDEO_DRAFT_VERIFIED_KEYFRAME_VERSION,VIDEO_DRAFT_VERIFIED_MIX_VERSION,VIDEO_DRAFT_VERIFIED_PROCESS_VERSION,VIDEO_DRAFT_VERIFIED_LAYER_VERSION,VIDEO_DRAFT_VERIFIED_MOVING_LAYER_VERSION,VIDEO_DRAFT_VERIFIED_MOTION_VERSION,VIDEO_DRAFT_VERIFIED_TEXT_VERSION,VIDEO_DRAFT_VERIFIED_WORD_TEXT_VERSION,VIDEO_DRAFT_VERIFIED_REFRAME_VERSION,VIDEO_DRAFT_VERIFIED_EFFECTS_VERSION,VIDEO_DRAFT_VERIFIED_MASK_VERSION,VIDEO_DRAFT_VERIFIED_REPAIR_VERSION,VIDEO_DRAFT_VERIFIED_ENHANCE_VERSION,VIDEO_DRAFT_VERIFIED_MOTION_RESTORE_VERSION,VIDEO_DRAFT_VERIFIED_COLOR_VERSION,VIDEO_DRAFT_VERIFIED_SECONDARY_VERSION,VIDEO_DRAFT_VERIFIED_STACK_VERSION,VIDEO_DRAFT_VERIFIED_ADAPTIVE_COLOR_VERSION,VIDEO_DRAFT_VERIFIED_GRAPHICS_VERSION].includes(input.version);
   if(!audio&&own(input,'audioTracks'))fail('schema/version');
   if(input.schema!==VIDEO_DRAFT_SCHEMA||
-     (![VIDEO_DRAFT_VERSION,VIDEO_DRAFT_ADVANCED_VERSION,VIDEO_DRAFT_AUDIO_VERSION,VIDEO_DRAFT_KEYFRAME_VERSION,VIDEO_DRAFT_MIX_VERSION,VIDEO_DRAFT_PROCESS_VERSION,VIDEO_DRAFT_LAYER_VERSION,VIDEO_DRAFT_MOVING_LAYER_VERSION,VIDEO_DRAFT_MOTION_VERSION,VIDEO_DRAFT_TEXT_VERSION,VIDEO_DRAFT_WORD_TEXT_VERSION,VIDEO_DRAFT_REFRAME_VERSION,VIDEO_DRAFT_EFFECTS_VERSION,VIDEO_DRAFT_MASK_VERSION,VIDEO_DRAFT_REPAIR_VERSION,VIDEO_DRAFT_ENHANCE_VERSION,VIDEO_DRAFT_MOTION_RESTORE_VERSION,VIDEO_DRAFT_COLOR_VERSION,VIDEO_DRAFT_SECONDARY_VERSION,VIDEO_DRAFT_STACK_VERSION,VIDEO_DRAFT_ADAPTIVE_COLOR_VERSION].includes(input.version)&&!(portable&&verified)))fail('schema/version');
+     (![VIDEO_DRAFT_VERSION,VIDEO_DRAFT_ADVANCED_VERSION,VIDEO_DRAFT_AUDIO_VERSION,VIDEO_DRAFT_KEYFRAME_VERSION,VIDEO_DRAFT_MIX_VERSION,VIDEO_DRAFT_PROCESS_VERSION,VIDEO_DRAFT_LAYER_VERSION,VIDEO_DRAFT_MOVING_LAYER_VERSION,VIDEO_DRAFT_MOTION_VERSION,VIDEO_DRAFT_TEXT_VERSION,VIDEO_DRAFT_WORD_TEXT_VERSION,VIDEO_DRAFT_REFRAME_VERSION,VIDEO_DRAFT_EFFECTS_VERSION,VIDEO_DRAFT_MASK_VERSION,VIDEO_DRAFT_REPAIR_VERSION,VIDEO_DRAFT_ENHANCE_VERSION,VIDEO_DRAFT_MOTION_RESTORE_VERSION,VIDEO_DRAFT_COLOR_VERSION,VIDEO_DRAFT_SECONDARY_VERSION,VIDEO_DRAFT_STACK_VERSION,VIDEO_DRAFT_ADAPTIVE_COLOR_VERSION,VIDEO_DRAFT_GRAPHICS_VERSION].includes(input.version)&&!(portable&&verified)))fail('schema/version');
   const aspect=checkAspect(input),sourceRecords=array(input.sources,VIDEO_DRAFT_LIMITS.sources,'source list');
   const clipRecords=array(input.clips,VIDEO_DRAFT_LIMITS.clips,'clip list'),bySource=new Map(),fingerprints=new Map();
   if(verified&&!sourceRecords.length)fail('fingerprint source count');
@@ -340,13 +343,13 @@ function parseDraft(text,portable){
     const clip=checkedClip(info,source,keys,mix,processing);
     if(ids.has(clip.id))fail('duplicate clip ID');ids.add(clip.id);
     used.add(sourceId);
-    if(own(info,'visualLayers'))clip.visualLayers=checkedLayers(info.visualLayers,clip,sourceId=>{const src=bySource.get(sourceId);if(src)used.add(sourceId);return src;},moving);
+    if(own(info,'visualLayers'))clip.visualLayers=checkedLayers(info.visualLayers,clip,sourceId=>{const src=bySource.get(sourceId);if(src)used.add(sourceId);return src;},moving,graphics);
     if(own(info,'textCues'))clip.textCues=validateTextCues({...clip,textCues:info.textCues});
     if(own(info,'reframeKeys'))clip.reframeKeys=validateReframeKeys({...clip,reframeKeys:info.reframeKeys});
     if(own(info,'effects42'))clip.effects42=validateClipTools({...clip,effects42:info.effects42});
     clips.push(clip);
   }
-  validateTextProject({clips});if(adaptiveColor!==clips.some(hasW50Effects)||!adaptiveColor&&stack!==clips.some(hasW49Effects)||!stack&&secondary!==clips.some(hasW48Effects)||!secondary&&(color!==clips.some(hasW47Effects)||!color&&(restore!==clips.some(hasW46Effects)||!restore&&(enhance!==clips.some(hasW45Effects)||!enhance&&(repair!==clips.some(hasW44Effects)||masks!==clips.some(hasW43Effects)))))||effects!==clips.some(c=>Boolean(c.effects42))||!effects&&(reframe!==clips.some(c=>Boolean(c.reframeKeys))||!reframe&&(timed&&!clips.some(c=>c.textCues)||wordText!==clips.some(hasWordTextEdits))))fail('schema/version');
+  validateTextProject({clips});if(graphics!==clips.some(hasGraphicMotion))fail('schema/version');if(!graphics&&(adaptiveColor!==clips.some(hasW50Effects)||!adaptiveColor&&stack!==clips.some(hasW49Effects)||!stack&&secondary!==clips.some(hasW48Effects)||!secondary&&(color!==clips.some(hasW47Effects)||!color&&(restore!==clips.some(hasW46Effects)||!restore&&(enhance!==clips.some(hasW45Effects)||!enhance&&(repair!==clips.some(hasW44Effects)||masks!==clips.some(hasW43Effects)))))||effects!==clips.some(c=>Boolean(c.effects42))||!effects&&(reframe!==clips.some(c=>Boolean(c.reframeKeys))||!reframe&&(timed&&!clips.some(c=>c.textCues)||wordText!==clips.some(hasWordTextEdits)))))fail('schema/version');
   if(input.version===VIDEO_DRAFT_ADVANCED_VERSION&&!clips.some(c=>own(c,'advancedGrade')))fail('schema/version');
   const tracks=[];
   if(own(input,'audioTracks')){

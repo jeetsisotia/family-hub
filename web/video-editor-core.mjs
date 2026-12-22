@@ -77,6 +77,38 @@ export function movingLayerFrameSize(source){
 }
 export const MOVING_LAYER_KEYS=Object.freeze(['mediaStart','loop']);
 export const VISUAL_LAYER_KEYS=Object.freeze(['id','source','start','end','x','y','scale','rotation','opacity','visible']);
+// W57: deterministic, source-clock motion graphics shared by title and overlay
+// rendering. Reusable presets are data, never user-supplied executable code.
+export const GRAPHIC_MOTION_TEMPLATES=Object.freeze({
+  dissolve:Object.freeze({preset:'dissolve',duration:.4}),
+  rise:Object.freeze({preset:'rise',duration:.45}),
+  slide:Object.freeze({preset:'slide',duration:.45}),
+  pop:Object.freeze({preset:'pop',duration:.35}),
+  drift:Object.freeze({preset:'drift',duration:1})
+});
+export function validateGraphicMotion(value){
+  textRecord(value,['preset','duration']);
+  if(typeof value.preset!=='string'||!Object.hasOwn(GRAPHIC_MOTION_TEMPLATES,value.preset))throw new Error('Choose a motion graphics preset.');
+  return Object.freeze({preset:value.preset,duration:finite(value.duration,.05,5,'motion duration')});
+}
+export function hasGraphicMotion(c){return !!(c.visualLayers?.some(l=>Object.hasOwn(l,'motion'))||c.textCues?.some(q=>Object.hasOwn(q,'motion')));}
+export function graphicMotionAt(item,time,speed=1){
+  const motion=item.motion;
+  if(!motion)return {alpha:1,x:0,y:0,scale:1};
+  const span=(item.end-item.start)/speed,edge=Math.min(motion.duration,span/2);
+  const clamp=x=>Math.max(0,Math.min(1,x)),smooth=x=>x*x*(3-2*x);
+  const enter=smooth(clamp((time-item.start)/speed/edge)),exit=smooth(clamp((item.end-time)/speed/edge)),alpha=Math.min(enter,exit);
+  const state={alpha,x:0,y:0,scale:1};
+  if(motion.preset==='rise')state.y=.12*(1-enter)-.08*(1-exit);
+  if(motion.preset==='slide')state.x=-.18*(1-enter)+.18*(1-exit);
+  if(motion.preset==='pop')state.scale=.65+.35*alpha;
+  if(motion.preset==='drift'){const progress=clamp((time-item.start)/(item.end-item.start));state.x=.08*(progress-.5);state.scale=1+.08*progress;}
+  return state;
+}
+export function animatedVisualLayer(layer,time,speed=1){
+  if(!layer.motion)return layer;
+  const a=graphicMotionAt(layer,time,speed);return {...layer,x:layer.x+a.x,y:layer.y+a.y,scale:layer.scale*a.scale,opacity:layer.opacity*a.alpha};
+}
 export function validateVisualLayers(clip){
   if(!Object.hasOwn(clip,'visualLayers'))return [];
   const list=clip.visualLayers;
@@ -86,7 +118,7 @@ export function validateVisualLayers(clip){
     const d=Object.getOwnPropertyDescriptor(list,String(i)),raw=d?.value;
     if(!d?.enumerable||!raw||typeof raw!=='object')throw new Error('Invalid visual layer.');
     const sourceDescriptor=Object.getOwnPropertyDescriptor(raw,'source');if(!sourceDescriptor?.enumerable||!Object.hasOwn(sourceDescriptor,'value'))throw new Error('Invalid visual layer source.');
-    const moving=isMovingVisualLayer(raw),keys=moving?[...VISUAL_LAYER_KEYS,...MOVING_LAYER_KEYS]:VISUAL_LAYER_KEYS;
+    const moving=isMovingVisualLayer(raw),keys=[...VISUAL_LAYER_KEYS,...(moving?MOVING_LAYER_KEYS:[]),...(Object.hasOwn(raw,'motion')?['motion']:[])];
     if(Reflect.ownKeys(raw).length!==keys.length||keys.some(k=>!Object.getOwnPropertyDescriptor(raw,k)?.enumerable||!Object.hasOwn(Object.getOwnPropertyDescriptor(raw,k),'value')))throw new Error('Invalid visual layer.');
     const id=identifier(raw.id);if(ids.has(id))throw new Error('Duplicate layer ID.');ids.add(id);
     const source=moving?validateMovingLayerSource(raw.source):validateOverlaySource(raw.source),start=finite(raw.start,0,clip.source.duration,'layer start'),end=finite(raw.end,start,clip.source.duration,'layer end');
@@ -98,7 +130,7 @@ export function validateVisualLayers(clip){
       movingState={mediaStart,loop:raw.loop};
     }
     return Object.freeze({id,source:Object.freeze(source),start,end,x:finite(raw.x,0,1,'layer X'),y:finite(raw.y,0,1,'layer Y'),
-      scale:finite(raw.scale,.05,1,'layer scale'),rotation:finite(raw.rotation,-180,180,'layer rotation'),opacity:finite(raw.opacity,0,1,'layer opacity'),visible:raw.visible,...movingState});
+      scale:finite(raw.scale,.05,1,'layer scale'),rotation:finite(raw.rotation,-180,180,'layer rotation'),opacity:finite(raw.opacity,0,1,'layer opacity'),visible:raw.visible,...movingState,...(Object.hasOwn(raw,'motion')?{motion:validateGraphicMotion(raw.motion)}:{})});
   });
 }
 export function visualLayerSources(p){
@@ -123,8 +155,8 @@ export function addVisualLayer(p,clipId,source,id){
 }
 export function editVisualLayer(p,clipId,id,patch){
   const c=p.clips[locate(p,clipId)],layers=validateVisualLayers(c),i=layers.findIndex(l=>l.id===id);
-  if(i<0||!patch||Reflect.ownKeys(patch).some(k=>![...VISUAL_LAYER_KEYS.slice(2),...(isMovingVisualLayer(layers[i])?MOVING_LAYER_KEYS:[])].includes(k)))throw new Error('Invalid layer edit.');
-  const next={...layers[i],...patch};if(JSON.stringify(next)===JSON.stringify(layers[i]))return p;
+  if(i<0||!patch||Reflect.ownKeys(patch).some(k=>![...VISUAL_LAYER_KEYS.slice(2),'motion',...(isMovingVisualLayer(layers[i])?MOVING_LAYER_KEYS:[])].includes(k)))throw new Error('Invalid layer edit.');
+  const next={...layers[i],...patch};if(next.motion===null)delete next.motion;if(JSON.stringify(next)===JSON.stringify(layers[i]))return p;
   return setLayers(p,clipId,layers.map((l,j)=>i===j?next:l));
 }
 export function removeVisualLayer(p,clipId,id){
@@ -166,7 +198,8 @@ export function visualCanvasPoint(rect,width,height,x,y){
 export function hitVisualLayer(clip,time,width,height,point){
   if(!point||point.x<0||point.x>1||point.y<0||point.y>1)return null;
   for(const layer of activeVisualLayers(clip,time).reverse()){
-    const g=visualLayerGeometry(layer,width,height),dx=point.x*width-g.x,dy=point.y*height-g.y;
+    const animated=animatedVisualLayer(layer,time,clipSpeed(clip));if(animated.opacity<=0)continue;
+    const g=visualLayerGeometry(animated,width,height),dx=point.x*width-g.x,dy=point.y*height-g.y;
     const x=dx*Math.cos(g.radians)+dy*Math.sin(g.radians),y=-dx*Math.sin(g.radians)+dy*Math.cos(g.radians);
     if(Math.abs(x)<=g.width/2&&Math.abs(y)<=g.height/2)return layer;
   }
@@ -1255,7 +1288,7 @@ export function validateTextCues(c){
   if(!Array.isArray(list)||!list.length||list.length>TEXT_LIMITS.perClip)throw new Error('Invalid text cue count.');
   const ids=new Set(),edges=[];
   const cues=textArray(list,TEXT_LIMITS.perClip).map(q=>{
-    textRecord(q,['id','kind','start','end','text','style'],['placement','words','highlight']);identifier(q.id);
+    textRecord(q,['id','kind','start','end','text','style'],['placement','words','highlight','motion']);identifier(q.id);
     if(ids.has(q.id)||!['title','caption'].includes(q.kind))throw new Error('Invalid or duplicate text cue.');ids.add(q.id);
     finite(q.start,0,c.source.duration,'text start');finite(q.end,0,c.source.duration,'text end');
     if(q.end<=q.start)throw new Error('Text end must follow start.');
@@ -1263,6 +1296,7 @@ export function validateTextCues(c){
     finite(s.size,3,12,'text size');finite(s.backgroundOpacity,0,1,'text background opacity');
     if(!['sans','serif','mono'].includes(s.font)||!['left','center','right'].includes(s.align)||!['top','center','bottom'].includes(s.position)||!['none','fade','slide','typewriter','karaoke'].includes(s.animation)||typeof s.bold!=='boolean'||![s.color,s.background].every(x=>typeof x==='string'&&/^#[0-9a-f]{6}$/i.test(x)))throw new Error('Invalid text style.');
     const extra={};
+    if(Object.hasOwn(q,'motion'))extra.motion=validateGraphicMotion(q.motion);
     if(Object.hasOwn(q,'placement')){textRecord(q.placement,['x','y']);finite(q.placement.x,0,1,'text x');finite(q.placement.y,0,1,'text y');extra.placement=Object.freeze({...q.placement});}
     if(Object.hasOwn(q,'highlight')){if(typeof q.highlight!=='string'||!/^#[0-9a-f]{6}$/i.test(q.highlight))throw new Error('Invalid highlight color.');extra.highlight=q.highlight;}
     if(Object.hasOwn(q,'words'))extra.words=Object.freeze(validateCaptionWords(q));
@@ -1279,7 +1313,7 @@ export function validateTextProject(p){
 }
 function withText(c,cues){const next={...c};if(cues.length){next.textCues=cues;next.textCues=Object.freeze(validateTextCues(next));}else delete next.textCues;return next;}
 export function setTextCue(p,id,q){
-  textRecord(q,['id','kind','start','end','text','style'],['placement','words','highlight']);
+  textRecord(q,['id','kind','start','end','text','style'],['placement','words','highlight','motion']);
   const i=locate(p,id),c=p.clips[i],next=withText(c,[...(c.textCues??[]).filter(x=>x.id!==q.id),q]);
   return validateTextProject({...p,clips:p.clips.map((x,j)=>j===i?next:x)});
 }
@@ -1348,6 +1382,11 @@ export const TEXT_TEMPLATES=Object.freeze({
   cinematic:Object.freeze({...TEXT_DEFAULT_STYLE,font:'serif',size:9,position:'center',backgroundOpacity:0,animation:'fade'}),
   punch:Object.freeze({...TEXT_DEFAULT_STYLE,size:9,color:'#fff0a0',background:'#202020',animation:'typewriter'}),
   karaoke:Object.freeze({...TEXT_DEFAULT_STYLE,size:7,animation:'karaoke'})
+});
+export const GRAPHIC_TITLE_TEMPLATES=Object.freeze({
+  motionLowerThird:Object.freeze({style:Object.freeze({...TEXT_TEMPLATES.lowerThird,animation:'none'}),motion:GRAPHIC_MOTION_TEMPLATES.rise}),
+  motionHeadline:Object.freeze({style:Object.freeze({...TEXT_DEFAULT_STYLE,size:10,position:'center',color:'#fff0a0',background:'#202020',backgroundOpacity:.75}),motion:GRAPHIC_MOTION_TEMPLATES.pop}),
+  motionCredits:Object.freeze({style:Object.freeze({...TEXT_TEMPLATES.cinematic,size:7,animation:'none'}),motion:GRAPHIC_MOTION_TEMPLATES.drift})
 });
 export function captionWordRanges(text,language){
   cueText(text);let ranges=[];
