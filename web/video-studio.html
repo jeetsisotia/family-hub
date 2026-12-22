@@ -34,7 +34,7 @@
   <div class="actions" aria-label="Timeline tools">
     <div class="tool-group" role="group" aria-label="History"><button id="undo" disabled>↶ Undo</button><button id="redo" disabled>↷ Redo</button></div>
     <div class="tool-group" role="group" aria-label="Clip order"><button id="earlier" disabled>← Move</button><button id="later" disabled>Move →</button></div>
-    <div class="tool-group" role="group" aria-label="Clip editing"><button id="split" disabled>Split at playhead</button><button id="remove" class="danger" disabled>Remove clip</button></div>
+    <div class="tool-group" role="group" aria-label="Clip editing"><button id="split" disabled>Split at playhead</button><button id="remove" class="danger" disabled>Remove clip</button><button id="duplicateClip" type="button" hidden disabled>Duplicate clip</button></div>
   </div>
   <section id="draftPanel" class="draft-panel" aria-labelledby="draftHeading" hidden>
     <div class="panel-heading"><h2 id="draftHeading">Project drafts</h2><span class="local-indicator">Manual local recovery</span></div>
@@ -83,6 +83,13 @@
     <legend>Trim, speed &amp; audio</legend>
     <div class="pair"><label>Start (sec)<input id="start" type="number" inputmode="decimal" min="0" step=".01"></label><label>End (sec)<input id="end" type="number" inputmode="decimal" min="0" step=".01"></label></div>
     <button id="trim" type="button">Apply trim</button>
+    <div class="slip-controls" id="slipControls" role="group" aria-label="Slip source range" hidden>
+      <p class="slip-heading">Slip source range</p>
+      <label>New source start (sec)<input id="slipStart" type="number" inputmode="decimal" min="0" max="0" step="any" aria-describedby="slipRange slipHint" disabled></label>
+      <p class="slip-range" id="slipRange">Trim a clip to shift its source range.</p>
+      <p class="slip-hint" id="slipHint">Move the in and out points together without changing timeline duration or other edits.</p>
+      <button id="applySlip" type="button" disabled>Apply slip</button>
+    </div>
     <label>Playback speed<select id="clipSpeed" aria-describedby="speedHint"><option value="0.5">0.5× · Slow</option><option value="0.75">0.75×</option><option value="1" selected>1× · Normal</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2× · Fast</option></select></label>
     <p id="speedHint" class="notice">Preview only. Speed-adjusted export is not yet available.</p>
     <label>Volume <output id="volumeValue">100%</output><input id="volume" type="range" min="0" max="100" value="100"></label>

@@ -174,6 +174,36 @@ try{
       assert.equal(await page.locator('#projectTime').innerText(),'0:03 / 0:03');
       await page.locator('#undo').click();
       await page.waitForFunction(()=>document.querySelectorAll('#clips li').length===1&&!document.querySelector('#export').disabled);
+      // Slip a trimmed red source window to the blue section, without
+      // extending its timeline duration. Duplicate the edit, not the file.
+      // Verify decoded preview, independent timeline entries and Undo.
+      await page.locator('#start').fill('0.25');await page.locator('#end').fill('1.25');
+      await page.locator('#trim').click();
+      await page.locator('#seek').evaluate(el=>{el.value='.75';el.dispatchEvent(new Event('input',{bubbles:true}));});
+      await page.waitForFunction(()=>{const v=document.querySelector('#player');return v.paused&&!v.seeking&&Math.abs(v.currentTime-.75)<.05;});
+      const slippedRange='Source range: 1.750–2.750 sec · timeline duration 1.000 sec';
+      assert.equal(Number(await page.locator('#projectSeek').getAttribute('max')),1);
+      const trimmedRed=await centre();assert.ok(trimmedRed[0]>trimmedRed[1]+80&&trimmedRed[0]>trimmedRed[2]+80,'trimmed source preview is red');
+      await page.locator('#slipStart').fill('1.75');await page.locator('#applySlip').click();
+      await page.waitForFunction(()=>{const v=document.querySelector('#player');return !document.querySelector('#editor').disabled&&v.paused&&!v.seeking&&Math.abs(v.currentTime-1.75)<.05;});
+      assert.equal(await page.locator('#slipRange').innerText(),slippedRange);
+      assert.equal(Number(await page.locator('#projectSeek').getAttribute('max')),1);
+      const slippedBlue=await centre();assert.ok(slippedBlue[2]>slippedBlue[0]+80&&slippedBlue[2]>slippedBlue[1]+80,'slipped source preview is blue');
+      await page.locator('#duplicateClip').click();
+      await page.waitForFunction(()=>document.querySelectorAll('#clips li').length===2&&!document.querySelector('#editor').disabled&&document.querySelectorAll('#clips button')[1]?.getAttribute('aria-pressed')==='true');
+      assert.equal(Number(await page.locator('#projectSeek').getAttribute('max')),2);
+      assert.equal(await page.locator('#slipRange').innerText(),slippedRange);
+      assert.equal(await page.locator('#export').isDisabled(),true,'multi-clip export remains gated after duplication');
+      await page.locator('#undo').click();
+      await page.waitForFunction(()=>document.querySelectorAll('#clips li').length===1&&!document.querySelector('#editor').disabled);
+      assert.equal(await page.locator('#slipRange').innerText(),slippedRange);
+      await page.locator('#undo').click();
+      await page.waitForFunction(()=>!document.querySelector('#editor').disabled);
+      assert.equal(await page.locator('#slipStart').inputValue(),'0.25');
+      assert.equal(Number(await page.locator('#projectSeek').getAttribute('max')),1);
+      await page.locator('#undo').click();
+      await page.waitForFunction(()=>!document.querySelector('#editor').disabled&&!document.querySelector('#export').disabled);
+      assert.equal(await page.locator('#slipStart').isDisabled(),true,'full source cannot slip');
       await page.locator('#start').fill('0.5');await page.locator('#end').fill('2.5');
       await page.locator('#trim').click();
       await page.locator('#result').waitFor({state:'hidden'});

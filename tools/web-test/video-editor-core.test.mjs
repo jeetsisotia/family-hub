@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 const m = await import('../../web/video-editor-core.mjs').catch(() => ({}));
 const src = {id:'s1',name:'clip.mp4',duration:10,width:1920,height:1080,size:1000,type:'video/mp4'};
 test('import creates immutable full clip with safe neutral adjustments', () => {
@@ -378,4 +379,53 @@ test('every advanced control holds original-copy, public edited and internal ren
    const clean=m.editClip(q,'a',{advancedGrade:{[key]:0}});
    assert.ok(m.originalCopyPlan(clean));assert.deepEqual(clean,p);
  }
+});
+
+test('duplicate and slip retain an independently editable source window and one-step history',()=>{
+ const p=m.setProjectAspect(m.addClip(m.addClip(m.newProject(),src,'a'),{...src,id:'s2'},'b'),'9:16');
+ const q=m.editClip(p,'a',{start:1,end:5,speed:.5,grade:{exposure:20},advancedGrade:{skinGlow:9},volume:.7,title:'Original'});
+ const d=m.duplicateClip(q,'a','copy');
+ assert.deepEqual(d.clips.map(c=>c.id),['a','copy','b']);
+ const [a,copy]=d.clips;assert.deepEqual({...copy,id:'a'},a);assert.equal(copy.source,a.source);assert.notEqual(copy.grade,a.grade);
+ assert.equal(m.totalDuration(d),m.totalDuration(q)+8);assert.equal(d.aspect,'9:16');
+ const slipped=m.slipClip(d,'copy',6);
+ assert.deepEqual(slipped.clips.map(c=>[c.id,c.start,c.end]),[['a',1,5],['copy',6,10],['b',0,10]]);
+ assert.deepEqual({...slipped.clips[1],start:1,end:5},copy);
+ assert.equal(m.totalDuration(slipped),m.totalDuration(d));assert.equal(m.buildTimeline(slipped).byId.get('b').projectStart,16);
+ assert.equal(m.slipClip(slipped,'copy',6),slipped);
+ const h=m.appendHistory([q,d],1,slipped);assert.equal(h.history[h.cursor-1],d);assert.equal(h.history[0],q);
+ assert.deepEqual(m.unreferencedSourceIds(h.history,['s1','s2','unused']),['unused']);
+ const change=m.editClip(slipped,'copy',{grade:{exposure:-20},advancedGrade:{skinGlow:0},volume:.1});
+ assert.equal(change.clips[0].grade.exposure,20);assert.equal(change.clips[0].advancedGrade.skinGlow,9);
+ assert.equal(m.originalCopyPlan(d),null);assert.throws(()=>m.exportPlan(d));
+});
+test('duplicate and slip preserve explicitly present speed=1 and reject invalid input or unrepresentable span',()=>{
+ const p=m.addClip(m.newProject(),src,'a'),base=p.clips[0];
+ const explicit={clips:[{...base,start:.1,end:10,speed:1}],aspect:'source'};
+ assert.equal(m.slipClip(explicit,'a',.1),explicit);
+ const duplicate=m.duplicateClip(explicit,'a','b');assert.equal(duplicate.clips[1].speed,1);assert.equal(duplicate.aspect,'source');
+ assert.equal(m.originalCopyPlan(duplicate),null);
+ for(const id of ['a','',null,'$ bad'])assert.throws(()=>m.duplicateClip(p,'a',id));
+ assert.throws(()=>m.duplicateClip(p,'unknown','b'));assert.throws(()=>m.slipClip(p,'unknown',0));
+ for(const start of [-1,1,NaN,Infinity,'0',undefined])assert.throws(()=>m.slipClip(p,'a',start));
+ const huge=m.addClip(m.newProject(),{...src,duration:Number.MAX_SAFE_INTEGER},'a');
+ assert.throws(()=>m.duplicateClip(huge,'a','b'));
+ const tiny=m.editClip(huge,'a',{end:.2});assert.throws(()=>m.slipClip(tiny,'a',1e15),/preserve/);
+ const longTimeline=m.editClip(m.addClip(m.addClip(m.newProject(),{...src,duration:1e15},'a'),src,'b'),'b',{end:.1875});
+ assert.throws(()=>m.slipClip(longTimeline,'b',.1),/preserve the project timeline/);
+ let reads=0;const getterGrade={...base.grade};Object.defineProperty(getterGrade,'exposure',{enumerable:true,get(){reads++;return 0;}});
+ for(const patch of [{speed:3},{volume:NaN},{title:4},{grade:getterGrade},{grade:{...base.grade,exposure:Infinity}},{source:{...base.source,size:0}},{advancedGrade:{skinGlow:3}}]){
+   const bad={clips:[{...base,...patch}]};assert.throws(()=>m.duplicateClip(bad,'a','b'));assert.throws(()=>m.slipClip(bad,'a',0));
+ }
+ assert.equal(reads,0);
+ assert.throws(()=>m.duplicateClip({clips:[base,base]},'a','b'));assert.throws(()=>m.slipClip({clips:[base,base]},'a',0));
+});
+test('exposure/vibrance-only fast path preserves W24 exact SDR bytes over fractional controls and alpha grid',()=>{
+ // Golden digest from the exact prior W24 core at 698d9f9, not from the optimized implementation.
+ const grid=new Uint8ClampedArray(256*256*4);for(let r=0;r<256;r++)for(let g=0;g<256;g++){
+   const i=(r*256+g)*4;grid[i]=r;grid[i+1]=g;grid[i+2]=(r*71+g*113)&255;grid[i+3]=(r+g)%7?255:0;
+ }
+ const digest=createHash('sha256');
+ for(const exposure of [-100,-95.125,-40,-.01,0,.01,39.5,99.99,100])for(const vibrance of [-100,-54,-.005,0,.005,55.9,100])digest.update(m.applyTone(grid.slice(),{exposure,vibrance}));
+ assert.equal(digest.digest('hex'),'11417892a557c0865b47f722f067ecc5ed6d6c01230387760d48768c00a27a7b');
 });

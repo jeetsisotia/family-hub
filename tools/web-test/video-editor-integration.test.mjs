@@ -1010,3 +1010,108 @@ test('mixed cache or missing local crypto cannot silently downgrade content veri
   assert.equal(h.draft.parsePortableVideoDraft(await h.urls.get(elements.draftDownload.href).text()).verification,'metadata');
  }
 });
+
+async function timelineEditHarness({missingMarkup=[],oldCore=false,fullSource=false}={}){
+ const {runInNewContext}=await import('node:vm'),m=await import('../../web/video-editor-core.mjs');
+ const src={id:'s1',name:'local.mp4',size:31,type:'video/mp4',duration:12,width:640,height:360};
+ let initial=m.addClip(m.newProject(),src,'c1');
+ if(!fullSource)initial=m.editClip(initial,'c1',{start:.25,end:4.25,speed:.5,volume:.35,title:'Local edit',grade:{contrast:20},advancedGrade:{texture:12,skinGlow:8}});
+ initial=m.addClip(initial,{...src,id:'s2',name:'other.mp4'},'c2');
+ const ids=['duplicateClip','slipControls','slipStart','slipRange','slipHint','applySlip'];
+ const elements=Object.fromEntries(ids.filter(id=>!missingMarkup.includes(id)).map(id=>[id,{
+   events:{},hidden:true,disabled:true,value:'',textContent:'',addEventListener(name,fn){this.events[name]=fn;}
+ }]));
+ const fileRef={},otherRef={},sources=new Map([['s1',{file:fileRef,url:'blob:local'}],['s2',{file:otherRef,url:'blob:other'}]]);
+ const calls={preview:0,history:0,choose:[],prune:0,invalidated:0,draft:0,auto:0,result:0},messages=[];
+ const ctx={$:id=>elements[id],editorCore:oldCore?{...m,duplicateClip:undefined,slipClip:undefined}:m,clipDuration:m.clipDuration,history:[initial],
+   cursor:0,selected:'c1',loading:false,previewReady:true,document:{hidden:false},blocked:false,sources,sequenceRun:null,sequenceCompleted:true,
+   busy:()=>ctx.blocked,project:()=>ctx.history[ctx.cursor],current:()=>ctx.project().clips.find(c=>c.id===ctx.selected),
+   uuid:()=> 'copy-1',errorText:e=>e.message,status:message=>messages.push(message),
+   previewStop(){calls.preview++;},invalidateAdvancedPreview(){calls.invalidated++;},discardDraftDownload(){calls.draft++;},
+   invalidateAutoEdit(){calls.auto++;},discardResult(){calls.result++;},pruneSources(){calls.prune++;},
+   appendHistory(...args){calls.history++;return m.appendHistory(...args);},choose(id){ctx.selected=id;calls.choose.push(id);ctx.syncTimelineEdits();}
+ };
+ const script=file('video-studio.mjs');
+ runInNewContext(script.slice(script.indexOf('let timelineEditOwner='),script.indexOf('function sync(){'))+
+   script.slice(script.indexOf('function commit(next'),script.indexOf('function edit(patch)'))+
+   script.slice(script.indexOf('function browseHistory(delta)'),script.indexOf("$('undo').onclick")),ctx);
+ ctx.initTimelineEdits();ctx.syncTimelineEdits();
+ return {ctx,m,initial,elements,calls,messages,sources,fileRef};
+}
+
+test('duplicate and slip use one history commit each, preserve source identity and edits, reload and undo safely',async()=>{
+ const {ctx,m,initial,elements:e,calls,sources,fileRef}=await timelineEditHarness(),base=initial.clips[0];
+ assert.equal(e.duplicateClip.disabled,false);assert.equal(e.slipStart.value,'0.25');assert.equal(e.slipStart.max,'8');
+ assert.equal(e.applySlip.disabled,true);
+ e.duplicateClip.events.click();
+ const duplicated=ctx.project(),copy=duplicated.clips[1];
+ assert.deepEqual(duplicated.clips.map(c=>c.id),['c1','copy-1','c2']);
+ assert.deepEqual(copy,{...base,id:'copy-1'});
+ assert.notEqual(copy.grade,base.grade);assert.equal(copy.source.id,base.source.id);
+ assert.equal(ctx.selected,'copy-1');assert.equal(ctx.history.length,2);assert.equal(calls.history,1);
+ assert.equal(m.totalDuration(duplicated),m.totalDuration(initial)+m.clipDuration(base));
+ assert.equal(sources.size,2);assert.equal(sources.get('s1').file,fileRef);
+ e.slipStart.value='6.5';e.slipStart.events.input();
+ assert.equal(e.applySlip.disabled,false);assert.match(e.slipRange.textContent,/6\.500–10\.500 sec · timeline duration 8\.000 sec/);
+ e.applySlip.events.click();
+ const slipped=ctx.project();
+ assert.deepEqual(slipped.clips[1],{...copy,start:6.5,end:10.5});
+ assert.equal(slipped.clips[0],base);assert.equal(m.totalDuration(slipped),m.totalDuration(duplicated));
+ assert.equal(ctx.selected,'copy-1');assert.equal(e.applySlip.disabled,true);
+ assert.equal(ctx.history.length,3);
+ assert.deepEqual(calls,{preview:2,history:2,choose:['copy-1','copy-1'],prune:2,invalidated:2,draft:2,auto:2,result:2});
+ assert.throws(()=>m.exportPlan(slipped),/Multi-clip export is not ready/);
+ const draft=await import('../../web/video-draft.mjs');
+ assert.deepEqual(draft.parseVideoDraft(draft.serializeVideoDraft(slipped)).project,slipped);
+ ctx.browseHistory(-1);assert.equal(ctx.project(),duplicated);assert.equal(e.slipStart.value,'0.25');
+ ctx.browseHistory(-1);assert.equal(ctx.project(),initial);assert.equal(ctx.selected,'c1');assert.equal(sources.size,2);
+ ctx.browseHistory(1);ctx.browseHistory(1);assert.equal(ctx.project(),slipped);
+});
+
+test('slip rejects invalid and unchanged ranges, and duplicate ID collision never mutates history',async()=>{
+ const {ctx,initial,elements:e,calls,messages}=await timelineEditHarness();
+ for(const value of ['',' ','NaN','Infinity','-1','8.1','0.25']){
+   e.slipStart.value=value;e.slipStart.events.input();assert.equal(e.applySlip.disabled,true,value);
+   e.applySlip.events.click();assert.equal(ctx.project(),initial,value);
+ }
+ ctx.uuid=()=> 'c2';e.duplicateClip.events.click();
+ assert.equal(ctx.project(),initial);assert.match(messages.at(-1),/Duplicate clip ID/);
+ assert.equal(calls.preview,0);assert.equal(calls.history,0);assert.deepEqual(calls.choose,[]);
+});
+
+test('timeline editing fails closed while busy, loading, hidden, source missing or stale project/selection',async()=>{
+ for(const blocker of ['busy','loading','hidden','unready','source','project','selection']){
+   const {ctx,m,elements:e,calls}=await timelineEditHarness();
+   e.slipStart.value='2';e.slipStart.events.input();assert.equal(e.applySlip.disabled,false);
+   if(blocker==='busy')ctx.blocked=true;
+   if(blocker==='loading')ctx.loading=true;
+   if(blocker==='hidden')ctx.document.hidden=true;
+   if(blocker==='unready')ctx.previewReady=false;
+   if(blocker==='source')ctx.sources.delete('s1');
+   if(blocker==='project')ctx.history[0]=m.editClip(ctx.project(),'c2',{title:'Another edit'});
+   if(blocker==='selection')ctx.selected='c2';
+   const before=ctx.project();
+   // Dispatch directly even if UI has not yet synchronized.
+   e.duplicateClip.events.click();e.applySlip.events.click();assert.equal(ctx.project(),before,blocker);
+   assert.equal(calls.preview,0,blocker);assert.equal(calls.history,0,blocker);
+   ctx.syncTimelineEdits();
+   if(['project','selection'].includes(blocker)){
+     assert.equal(e.slipStart.value,String(ctx.current().start));assert.equal(e.applySlip.disabled,true);
+   }else{assert.equal(e.duplicateClip.disabled,true,blocker);assert.equal(e.applySlip.disabled,true,blocker);}
+ }
+});
+
+test('full-length source cannot slip; missing markup or old core methods keep controls safe',async()=>{
+ const full=await timelineEditHarness({fullSource:true});
+ assert.equal(full.elements.slipStart.disabled,true);assert.equal(full.elements.applySlip.disabled,true);
+ assert.match(full.elements.slipHint.textContent,/Trim this clip first/);
+ full.elements.slipStart.value='1';full.elements.applySlip.events.click();assert.equal(full.calls.history,0);
+ const old=await timelineEditHarness({oldCore:true});
+ assert.equal(old.elements.duplicateClip.hidden,true);assert.equal(old.elements.slipControls.hidden,true);
+ old.elements.duplicateClip.events.click();old.elements.slipStart.value='1';old.elements.applySlip.events.click();assert.equal(old.calls.history,0);
+ const partial=await timelineEditHarness({missingMarkup:['slipRange']});
+ assert.equal(partial.elements.slipControls.hidden,true);assert.equal(partial.elements.applySlip.events.click,undefined);
+ assert.equal(partial.elements.duplicateClip.disabled,false);
+ const absent=await timelineEditHarness({missingMarkup:['duplicateClip','slipControls','slipStart','slipRange','slipHint','applySlip']});
+ assert.equal(absent.ctx.project(),absent.initial);
+});

@@ -812,6 +812,75 @@ function initAdvancedUI(){
     const c=current();if(c&&!busy()&&!loading&&previewReady&&!document.hidden&&advancedUIAvailable()&&Object.hasOwn(c,'advancedGrade'))scheduleAdvancedPreview(c);
   });
 }
+// Timeline editing controls are optional across cached HTML/core versions.
+// Bind the pending slip input to the immutable project and selected clip; a
+// selection, edit, draft restore, undo or reload discards that pending value.
+let timelineEditOwner=null,timelineEditClip=null;
+function slipEditUI(){
+  const ui={panel:$('slipControls'),start:$('slipStart'),range:$('slipRange'),hint:$('slipHint'),apply:$('applySlip')};
+  return Object.values(ui).every(Boolean)?ui:null;
+}
+function timelineEditReady(c){
+  return !!c&&!busy()&&!loading&&previewReady&&!document.hidden&&sources.has(c.source.id)&&
+    timelineEditOwner===project()&&timelineEditClip===c;
+}
+function slipInput(ui,c){
+  if(!c||typeof ui.start.value!=='string'||!ui.start.value.trim())return null;
+  const span=c.end-c.start,max=c.source.duration-span,start=Number(ui.start.value);
+  if(!Number.isFinite(span)||span<=0||!Number.isFinite(max)||max<=0||!Number.isFinite(start)||start<0||start>max)return null;
+  return {start,end:start+span};
+}
+function syncSlipInput(ui,c){
+  const candidate=slipInput(ui,c),ready=timelineEditReady(c)&&typeof editorCore.slipClip==='function';
+  const format=t=>Number.isFinite(t)?t.toFixed(3):'—';
+  ui.apply.disabled=!ready||!candidate||candidate.start===c.start;
+  ui.range.textContent=c?('Source range: '+format(candidate?.start??c.start)+'–'+format(candidate?.end??c.end)+
+    ' sec · timeline duration '+format(clipDuration(c))+' sec'):'Trim a clip to shift its source range.';
+}
+function syncTimelineEdits(reset=false){
+  const duplicate=$('duplicateClip'),slip=slipEditUI();
+  if(!slip&&$('slipControls'))$('slipControls').hidden=true;
+  if(!duplicate&&!slip)return;
+  const p=project(),c=current(),changed=timelineEditOwner!==p||timelineEditClip!==c;
+  timelineEditOwner=p;timelineEditClip=c;
+  const ready=timelineEditReady(c);
+  if(duplicate){
+    duplicate.hidden=typeof editorCore.duplicateClip!=='function';
+    duplicate.disabled=duplicate.hidden||!ready;
+  }
+  if(!slip)return;
+  slip.panel.hidden=typeof editorCore.slipClip!=='function';
+  const max=c?Math.max(0,c.source.duration-(c.end-c.start)):0;
+  slip.start.max=String(max);
+  if(changed||reset||!ready)slip.start.value=c?String(c.start):'';
+  slip.start.disabled=slip.panel.hidden||!ready||!Number.isFinite(max)||max<=0;
+  slip.hint.textContent=c&&max<=0?'Trim this clip first to leave space for another source range.':
+    'Move the in and out points together without changing timeline duration or other edits.';
+  syncSlipInput(slip,c);
+}
+function initTimelineEdits(){
+  const duplicate=$('duplicateClip'),slip=slipEditUI();
+  duplicate?.addEventListener('click',()=>{
+    const c=current();if(!timelineEditReady(c)||typeof editorCore.duplicateClip!=='function')return;
+    try{
+      const id=uuid(),next=editorCore.duplicateClip(project(),c.id,id);
+      if(next===project())return;
+      previewStop();commit(next,id,true);
+    }catch(e){status(errorText(e));syncTimelineEdits(true);}
+  });
+  if(slip){
+    slip.start.addEventListener('input',()=>syncSlipInput(slip,current()));
+    slip.apply.addEventListener('click',()=>{
+      const c=current();if(!timelineEditReady(c)||typeof editorCore.slipClip!=='function')return;
+      const candidate=slipInput(slip,c);if(!candidate||candidate.start===c.start)return;
+      try{
+        const next=editorCore.slipClip(project(),c.id,candidate.start);
+        if(next===project())return;
+        previewStop();commit(next,c.id,true);
+      }catch(e){status(errorText(e));syncTimelineEdits(true);}
+    });
+  }
+}
 function sync(){
   const p=project(),c=current(),block=busy()||loading;
   $('clips').replaceChildren(...p.clips.map(clip=>{
@@ -845,7 +914,7 @@ function sync(){
     if($('clipSpeed'))$('clipSpeed').value=String(clipSpeed(c));
     for(const key of [...BASIC_KEYS,...TONE_KEYS]){$(key).value=String(c.grade[key]);$(key+'Value').textContent=String(c.grade[key]);}
   }
-  syncAdvancedUI();syncAdvancedPreviewDisplay();
+  syncAdvancedUI();syncAdvancedPreviewDisplay();syncTimelineEdits();
   $('limits').textContent='The active project is temporary; save a separate metadata draft to resume later. Clear or leave this page to remove local media. '+(!canColour?'Basic colour rendering is unsupported here. ':'')+(!canTone?'Manual tone rendering is unsupported here. ':'')+
     'No fixed import byte, duration, source-count or clip-count quota; device resources and decoding still apply (4096 px source edge). Undo/redo retains 30 edit steps; clear edit history to release removed media. An unchanged single clip can be saved without re-encoding or a fixed byte quota; original metadata is retained. '+(!exportSupport()?'This browser cannot record the edited canvas with audio. ': 'Edited single-clip export: 1–60 sec, up to 1280 px, 30 fps target; temporary 100 MiB recording buffer for memory safety. Preview volume control may vary by browser. ')+
     'Manual tone uses a reduced-resolution preview; export with manual tone is disabled pending frame-rate and colour-quality verification. Advanced grading offers paused-frame SDR preview only; playback and export with advanced grades are disabled. Speed changes are preview-only until timing and audio quality are verified. Multi-clip export is not available yet.';
@@ -1020,7 +1089,7 @@ function clear(){
 }
 $('clear').onclick=()=>{if((!sources.size&&!draftJob)||confirm('Discard the temporary project? Original files will not be changed.'))clear();};
 window.addEventListener('pagehide',clear);
-document.addEventListener('visibilitychange',()=>{if(document.hidden){invalidateAdvancedPreview();previewStop();exportAbort?.abort();if(analysisAbort||autoEditResult)interruptAutoEdit('Auto Edit cleared when page was hidden. Analyze again.');}else if(current()&&Object.hasOwn(current(),'advancedGrade'))paint();syncAutoEdit();syncAdvancedUI();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){invalidateAdvancedPreview();previewStop();exportAbort?.abort();if(analysisAbort||autoEditResult)interruptAutoEdit('Auto Edit cleared when page was hidden. Analyze again.');}else if(current()&&Object.hasOwn(current(),'advancedGrade'))paint();syncAutoEdit();syncAdvancedUI();syncTimelineEdits();});
 
 // Real-time recording is not an offline renderer: fail closed on material
 // gaps or decoder interruptions instead of exporting a stretched/frozen frame.
@@ -1283,4 +1352,5 @@ initInspector();
 initAdvancedUI();
 initAutoEdit();
 initDraft();
+initTimelineEdits();
 sync();

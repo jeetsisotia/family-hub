@@ -142,6 +142,51 @@ export function splitClip(p,id,t,newId) {
   const a=setAdvancedState({...c,end:t},advanced),b=setAdvancedState({...c,id:newId,start:t,grade:{...c.grade}},advanced);
   return {...p,clips:[...p.clips.slice(0,i),a,b,...p.clips.slice(i+1)]};
 }
+function validateTimelineEditClip(c){
+  identifier(c.id);validateSource(c.source);
+  finite(c.volume,0,1,'volume');
+  if(typeof c.title!=='string'||c.title.length>120)throw new Error('Invalid title.');
+  if(!c.grade||typeof c.grade!=='object'||![Object.prototype,null].includes(Object.getPrototypeOf(c.grade))||Reflect.ownKeys(c.grade).length!==Object.keys(NEUTRAL).length)
+    throw new Error('Invalid clip grade.');
+  for(const key of Object.keys(NEUTRAL)){
+    const d=Object.getOwnPropertyDescriptor(c.grade,key);
+    if(!d?.enumerable||!Object.hasOwn(d,'value'))throw new Error('Invalid clip grade.');
+    finite(d.value,-100,100,key);
+  }
+  return clipAdvancedGrade(c);
+}
+// Copy the edit, not the media. The retained source ID is shared with the
+// original and every history state; the new clip ID is independently edited.
+export function duplicateClip(p,id,newId){
+  const i=locate(p,id),c=p.clips[i];identifier(newId);
+  if(p.clips.some(x=>x.id===newId))throw new Error('Duplicate clip ID.');
+  buildTimeline(p);
+  const advanced=validateTimelineEditClip(c);
+  const copy=setAdvancedState({...c,id:newId,grade:{...c.grade}},advanced);
+  const next={...p,clips:[...p.clips.slice(0,i+1),copy,...p.clips.slice(i+1)]};
+  buildTimeline(next);return next;
+}
+// Slip the underlying source window without adding a new edit type or
+// changing its timeline duration, speed, grade, volume, title or placement.
+export function slipClip(p,id,newStart){
+  const i=locate(p,id),c=p.clips[i],before=buildTimeline(p);validateTimelineEditClip(c);
+  const span=c.end-c.start,maxStart=c.source.duration-span;
+  const start=finite(newStart,0,c.source.duration,'slip start');
+  if(start===c.start)return p;
+  if(start>maxStart)throw new Error('Invalid slip start.');
+  const end=start===maxStart?c.source.duration:start+span;
+  // At very large source times the requested interval may be unrepresentable.
+  // Never silently shorten the edit or change the project timeline.
+  if(end>c.source.duration||Math.abs((end-start)-span)>1e-9)
+    throw new Error('The source range cannot preserve the clip duration.');
+  const next={...p,clips:p.clips.map((x,n)=>n===i?{...c,start,end}:x)};
+  const after=buildTimeline(next);
+  // Even a tiny source-time roundoff can cross a large cumulative timeline
+  // representability boundary. Reject rather than move any later edit.
+  if(after.segments.some((s,n)=>Math.abs(s.projectStart-before.segments[n].projectStart)>1e-9||Math.abs(s.projectEnd-before.segments[n].projectEnd)>1e-9))
+    throw new Error('The source range cannot preserve the project timeline.');
+  return next;
+}
 export function moveClip(p,id,delta) {
   const i=locate(p,id); if(delta!==-1&&delta!==1) throw new Error('Invalid direction.');
   const j=i+delta; if(j<0||j>=p.clips.length) return p;
@@ -212,6 +257,21 @@ export function applyTone(pixels, g) {
   const lut=Array.from({length:256},(_,i)=>255*toSrgb(Math.min(1,toLinear(i/255)*exposure)));
   const shadows=x.shadows*.45,highlights=x.highlights*.45,whites=x.whites*.4,blacks=x.blacks*.4;
   const warm=x.warmth*.35,tint=x.tint*.25,vibrance=x.vibrance/100;
+  // Exposure/vibrance-only edits have no tonal or chroma displacement. Keep
+  // the exact prior luma/strength/channel arithmetic (including rounding) but
+  // skip two lookup tables, per-pixel mask interpolation and zero additions.
+  if(!shadows&&!highlights&&!whites&&!blacks&&!warm&&!tint){
+    for(let i=0;i<pixels.length;i+=4){
+      if(!pixels[i+3])continue;
+      const r=clamp(lut[pixels[i]]),green=clamp(lut[pixels[i+1]]),b=clamp(lut[pixels[i+2]]);
+      const luma=.2126*r+.7152*green+.0722*b,hi=Math.max(r,green,b),lo=Math.min(r,green,b);
+      const sat=hi?(hi-lo)/hi:0,strength=1+vibrance*(vibrance>0?1-sat:1);
+      pixels[i]=clamp(luma+(r-luma)*strength);
+      pixels[i+1]=clamp(luma+(green-luma)*strength);
+      pixels[i+2]=clamp(luma+(b-luma)*strength);
+    }
+    return pixels;
+  }
   // Precompute smooth tonal weights (linear interpolation below avoids a
   // banded 8-bit mask). The per-pixel path has no exponentiation.
   const tone=new Float64Array(257),chromaWeights=new Float64Array(257);
