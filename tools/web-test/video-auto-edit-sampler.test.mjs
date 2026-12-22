@@ -283,3 +283,13 @@ test('W43 local foreground sampler creates bounded source-space mattes and relea
   assert.ok(r.cutout.frames.length>0&&r.cutout.frames.length<=32);assert.equal(r.observed,r.total);assert.equal(r.cutout.method,'seeded');
   released(state);
 });
+
+test('W44 neural sampler executes local weights, falls back when WebGPU is unavailable and releases media',async t=>{
+  const state=fakeBrowser(t,{subject:true}),old=Object.getOwnPropertyDescriptor(globalThis,'navigator');
+  Object.defineProperty(globalThis,'navigator',{configurable:true,value:{gpu:undefined}});t.after(()=>{if(old)Object.defineProperty(globalThis,'navigator',old);else delete globalThis.navigator;});
+  const model={schema:'sarah-matte-network-v1',layers:[{channels:1,kernel:1,weights:[10,-10,0],bias:[0]}]};
+  const [r]=await sampleEffectsProject(p1,files,{mode:'neural',model,gpu:true});
+  assert.equal(r.backend,'CPU');assert.equal(r.cutout.method,'neural');assert.equal(r.cutout.width,128);assert.ok(r.cutout.frames.length<=16);
+  const f=r.cutout.frames[0],i=Math.floor(r.cutout.height/2)*128+64;assert.equal(f.alpha.slice(i*2,i*2+2),'ff');assert.equal(f.alpha.slice(0,2),'00');
+  released(state);
+});

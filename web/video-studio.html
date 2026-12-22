@@ -301,7 +301,18 @@
       <div class="pair"><label>Brush X (%)<input id="fxBrushX" type="number" min="0" max="100" value="50"></label><label>Brush Y (%)<input id="fxBrushY" type="number" min="0" max="100" value="50"></label></div>
       <label>Brush radius (%)<input id="fxBrushRadius" type="number" min="1" max="50" value="10"></label>
       <div class="pair"><button id="fxPaintKeep" type="button">Restore at playhead</button><button id="fxPaintRemove" type="button">Erase at playhead</button></div>
-      <details><summary>AI matte import format</summary><p>JSON with schema "sarah-subject-matte-v1", width and height (4–64), and up to 32 frames. Each frame contains time in source seconds and alpha, a lowercase hex string of one byte per row-major cell (00 transparent, ff opaque). No original image pixels or model code are imported.</p></details>
+      <div class="pair"><label>Matte keyframe<select id="fxMattePoints"></select></label><button id="fxMatteSeek" type="button">Seek to matte</button></div><button id="fxMatteDelete" type="button">Delete selected matte frame</button>
+      <details><summary>AI matte import format</summary><p>JSON with schema "sarah-subject-matte-v1", width and height (4–64 for v1; 4–128 for v2), and up to 32 frames (v1). For v2, up to 128×128 and 16 frames. Each frame contains time in source seconds and alpha, a lowercase hex string of one byte per row-major cell (00 transparent, ff opaque). No original image pixels or model code are imported.</p></details>
+      <h3>Local neural segmentation</h3>
+      <p class="notice">Load a compatible, locally trained SARAH neural model JSON (numeric weights only). No model is bundled. The original media stays on this device.</p>
+      <div class="pair"><label>Segmentation model<input id="fxModelFile" type="file" accept=".json,application/json"></label><label><input id="fxModelGpu" type="checkbox" checked> Prefer WebGPU inference</label></div>
+      <h3>Temporal mask consistency</h3>
+      <div class="pair"><label>Matte interpolation<select id="fxTemporal"><option value="linear">Linear</option><option value="motion">Motion-aligned</option><option value="nearest">Nearest frame (no crossfade)</option></select></label><button id="fxTemporalApply" type="button">Apply interpolation</button></div>
+      <h3>Object removal</h3>
+      <p class="notice">Approximate surrounding-pixel fill, not generative AI. Paint the object in white on the matte; use a small region for best results.</p>
+      <label>Repair strength (%)<input type="range" id="fxRepairStrength" min="0" max="100" value="100"></label>
+      <div class="pair"><button id="fxRepair" type="button">Enable object repair</button><button id="fxRepairClear" type="button">Disable object repair</button></div>
+      <p class="notice" id="fxRepairInfo"></p>
       <h3>Tracking &amp; stabilization</h3>
       <label>Track mode<select id="fxMode"><option value="saliency">Salient region</option><option value="object">Selected texture region</option><option value="face">Face region (experimental)</option></select></label>
       <div class="pair"><label>Source seed X (%)<input id="fxSeedX" type="number" min="0" max="100" value="50"></label><label>Source seed Y (%)<input id="fxSeedY" type="number" min="0" max="100" value="50"></label></div>

@@ -33,6 +33,9 @@ class MatteTests(unittest.TestCase):
         result = m.generate(Session(), lambda t, w, h: np.zeros((h,w,3), np.uint8), [.25, .75], 4, 4, [1], "imagenet", True, 256)
         self.assertEqual(result["schema"], "sarah-subject-matte-v1")
         self.assertEqual(result["frames"], [{"time": .25, "alpha": "ff" * 16}, {"time": .75, "alpha": "ff" * 16}])
+        result = m.generate(Session(), lambda t, w, h: np.zeros((h,w,3), np.uint8), [.25], 128, 72, [1], "unit", True, 256)
+        self.assertEqual(result["schema"], "sarah-subject-matte-v2")
+        self.assertEqual(len(result["frames"][0]["alpha"]), 128 * 72 * 2)
 
 
 if __name__ == "__main__":

@@ -1639,7 +1639,7 @@ function checkedEffectPoints(c,points,kind){
 export function validateClipTools(c){
   if(!Object.hasOwn(c,'effects42'))return null;
   const d=Object.getOwnPropertyDescriptor(c,'effects42');if(!d?.enumerable||!Object.hasOwn(d,'value'))throw new Error('Invalid clip effects.');
-  const e=d.value;textRecord(e,[],['mask','background','track','stabilize','refine','cutout']);const next={};
+  const e=d.value;textRecord(e,[],['mask','background','track','stabilize','refine','cutout','temporal','repair']);const next={};
   if(!Reflect.ownKeys(e).length)throw new Error('Empty clip effects.');
   if(c.advancedGrade)throw new Error('Reset advanced grading before using W42 effects.');
   if(Object.hasOwn(e,'mask')){
@@ -1657,6 +1657,14 @@ export function validateClipTools(c){
     const r=e.refine;textRecord(r,['feather','expand','invert']);
     if(typeof r.invert!=='boolean')throw new Error('Invalid mask inversion.');
     next.refine=Object.freeze({feather:finite(r.feather,0,.15,'mask feather'),expand:finite(r.expand,-.15,.15,'mask expansion'),invert:r.invert});
+  }
+  if(Object.hasOwn(e,'temporal')){
+    if(!e.cutout)throw new Error('Temporal consistency requires a subject matte.');
+    const a=e.temporal;textRecord(a,['mode']);if(!['motion','nearest'].includes(a.mode))throw new Error('Invalid matte interpolation.');next.temporal=Object.freeze({...a});
+  }
+  if(Object.hasOwn(e,'repair')){
+    if(!e.cutout||e.background)throw new Error('Object removal requires a subject matte and no replacement background.');
+    const r=e.repair;textRecord(r,['strength']);next.repair=Object.freeze({strength:finite(r.strength,0,1,'repair strength')});
   }
   if(Object.hasOwn(e,'background')){
     const b=e.background;textRecord(b,Object.keys(EFFECTS42_DEFAULT_BACKGROUND));
@@ -1677,10 +1685,10 @@ export function validateClipTools(c){
   return Object.freeze(next);
 }
 export function setClipTools(p,id,patch){
-  const i=locate(p,id),c=p.clips[i];textRecord(patch,[],['mask','background','track','stabilize','refine','cutout']);
+  const i=locate(p,id),c=p.clips[i];textRecord(patch,[],['mask','background','track','stabilize','refine','cutout','temporal','repair']);
   const next={...c},e={...(c.effects42??{})};
   for(const k of Object.keys(patch)){if(patch[k]===null)delete e[k];else e[k]=patch[k];}
-  if(Object.hasOwn(patch,'mask')){if(e.mask?.mode!=='cutout')delete e.cutout;if(!['rect','ellipse','cutout'].includes(e.mask?.mode))delete e.refine;}
+  if(Object.hasOwn(patch,'mask')){if(e.mask?.mode!=='cutout'){delete e.cutout;delete e.temporal;delete e.repair;}if(!['rect','ellipse','cutout'].includes(e.mask?.mode))delete e.refine;}
   if(Object.hasOwn(patch,'mask')&&e.track?.mask&&!['rect','ellipse'].includes(e.mask?.mode)){if(e.track.textId||e.track.layerId)e.track={...e.track,mask:false};else delete e.track;}
   if(Object.hasOwn(patch,'background')&&e.track?.layerId&&e.background?.layerId===e.track.layerId){if(e.track.textId||e.track.mask)e.track={...e.track,layerId:null};else delete e.track;}
   if(Object.keys(e).length){next.effects42=e;next.effects42=validateClipTools(next);}else delete next.effects42;
@@ -1732,14 +1740,15 @@ export function chromaKeyPixels(pixels,color,tolerance,softness){
 
 // W43: portable, bounded source-space mattes. Hex encodes one alpha byte per
 // cell, never source RGB or model code. Source-time coordinates survive trims.
-export const CUTOUT_LIMITS=Object.freeze({edge:64,frames:32,importBytes:300000});
+export const CUTOUT_LIMITS=Object.freeze({edge:128,frames:32,highFrames:16,importBytes:600000,cells:262144});
 export const MASK_REFINE_DEFAULT=Object.freeze({feather:0,expand:0,invert:false});
 export function hasW43Effects(c){return !!(c.effects42?.cutout||c.effects42?.refine);}
+export function hasW44Effects(c){const e=c.effects42,m=e?.cutout;return !!(e?.temporal||e?.repair||m&&(m.width>64||m.height>64||m.method==='neural'));}
 export function validateCutout(c,m){
   textRecord(m,['width','height','method','frames']);
   const {width:w,height:h}=m;
-  if(!Number.isInteger(w)||!Number.isInteger(h)||w<4||h<4||w>CUTOUT_LIMITS.edge||h>CUTOUT_LIMITS.edge||!['seeded','imported'].includes(m.method))throw new Error('Invalid subject matte dimensions or method.');
-  let last=-1;const frames=textArray(m.frames,CUTOUT_LIMITS.frames).map(f=>{
+  if(!Number.isInteger(w)||!Number.isInteger(h)||w<4||h<4||w>CUTOUT_LIMITS.edge||h>CUTOUT_LIMITS.edge||!['seeded','imported','neural'].includes(m.method))throw new Error('Invalid subject matte dimensions or method.');
+  let last=-1;const frames=textArray(m.frames,Math.min(w>64||h>64?CUTOUT_LIMITS.highFrames:CUTOUT_LIMITS.frames,Math.floor(CUTOUT_LIMITS.cells/(w*h)))).map(f=>{
     textRecord(f,['time','alpha']);const time=finite(f.time,0,c.source.duration,'matte time');
     if(time<=last||typeof f.alpha!=='string'||f.alpha.length!==w*h*2||!/^[0-9a-f]+$/.test(f.alpha))throw new Error('Invalid subject matte frame.');
     last=time;return Object.freeze({time,alpha:f.alpha});
@@ -1750,16 +1759,28 @@ export function validateCutout(c,m){
 export function importSubjectMatte(c,text){
   if(typeof text!=='string'||text.length>CUTOUT_LIMITS.importBytes)throw new Error('Matte file is too large.');
   let v;try{v=JSON.parse(text);}catch{throw new Error('Invalid matte JSON.');}
-  textRecord(v,['schema','width','height','frames']);if(v.schema!=='sarah-subject-matte-v1')throw new Error('Unsupported matte format.');
+  textRecord(v,['schema','width','height','frames']);if(!['sarah-subject-matte-v1','sarah-subject-matte-v2'].includes(v.schema)||v.schema==='sarah-subject-matte-v1'&&(v.width>64||v.height>64))throw new Error('Unsupported matte format.');
   return validateCutout(c,{width:v.width,height:v.height,frames:v.frames,method:'imported'});
 }
 const encodeAlpha=a=>Array.from(a,v=>v.toString(16).padStart(2,'0')).join('');
 const decodeAlpha=s=>Uint8ClampedArray.from({length:s.length/2},(_,i)=>parseInt(s.slice(i*2,i*2+2),16));
-export function matteAt(m,t){
+const matteBytes=new WeakMap();
+function decodedMatteFrame(f){if(!Object.isFrozen(f))return decodeAlpha(f.alpha);let a=matteBytes.get(f);if(!a){a=decodeAlpha(f.alpha);matteBytes.set(f,a);}return a.slice();}
+export function matteAt(m,t,temporal=null){
   const frames=m.frames;let a=frames[0],b=a;
   for(const f of frames){if(f.time<=t)a=f;if(f.time>=t){b=f;break;}b=f;}
-  const alpha=decodeAlpha(a.alpha);if(a===b)return alpha;
-  const other=decodeAlpha(b.alpha),p=Math.max(0,Math.min(1,(t-a.time)/(b.time-a.time)));
+  const alpha=decodedMatteFrame(a);if(a===b)return alpha;
+  const other=decodedMatteFrame(b),p=Math.max(0,Math.min(1,(t-a.time)/(b.time-a.time)));
+  if(temporal?.mode==='nearest')return p<.5?alpha:other;
+  if(temporal?.mode==='motion'){
+    const w=m.width,h=m.height,centroid=data=>{let x=0,y=0,n=0;for(let i=0;i<data.length;i++){const v=data[i];x+=(i%w)*v;y+=Math.floor(i/w)*v;n+=v;}return n?{x:x/n,y:y/n,n}:null;};
+    const c=centroid(alpha),d=centroid(other);
+    if(!c||!d||Math.max(c.n,d.n)>Math.min(c.n,d.n)*2.5||Math.hypot((d.x-c.x)/w,(d.y-c.y)/h)>.35)return p<.5?alpha:other;
+    const dx=d.x-c.x,dy=d.y-c.y,out=new Uint8ClampedArray(alpha.length);
+    const sample=(data,x,y)=>{const i=Math.floor(x),j=Math.floor(y),u=x-i,v=y-j,get=(xx,yy)=>xx<0||yy<0||xx>=w||yy>=h?0:data[yy*w+xx];return (1-v)*((1-u)*get(i,j)+u*get(i+1,j))+v*((1-u)*get(i,j+1)+u*get(i+1,j+1));};
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++)out[y*w+x]=sample(alpha,x-dx*p,y-dy*p)*(1-p)+sample(other,x+dx*(1-p),y+dy*(1-p))*p;
+    return out;
+  }
   for(let i=0;i<alpha.length;i++)alpha[i]=Math.round(alpha[i]+(other[i]-alpha[i])*p);return alpha;
 }
 // Bounded separable morphology then box feather, including zero padding.
@@ -1780,9 +1801,16 @@ export function refineMatte(alpha,w,h,ref=MASK_REFINE_DEFAULT){
 export function paintSubjectMatte(p,id,{time,x,y,radius,keep}){
   const c=p.clips[locate(p,id)],m=c.effects42?.cutout;if(!m)throw new Error('Choose a subject matte.');
   finite(time,c.start,c.end,'brush time');finite(x,0,1,'brush X');finite(y,0,1,'brush Y');finite(radius,.01,.5,'brush radius');if(typeof keep!=='boolean')throw new Error('Invalid brush mode.');
-  const a=matteAt(m,time);
+  const a=matteAt(m,time,c.effects42.temporal);
   for(let j=0;j<m.height;j++)for(let i=0;i<m.width;i++)if(Math.hypot((i+.5)/m.width-x,(j+.5)/m.height-y)<=radius)a[j*m.width+i]=keep?255:0;
   const frames=m.frames.filter(f=>Math.abs(f.time-time)>.001);frames.push({time,alpha:encodeAlpha(a)});frames.sort((a,b)=>a.time-b.time);
+  return setClipTools(p,id,{cutout:{...m,frames}});
+}
+export function removeSubjectMatteFrame(p,id,time){
+  const c=p.clips[locate(p,id)],m=c.effects42?.cutout;if(!m)throw new Error('Choose a subject matte.');
+  finite(time,0,c.source.duration,'matte time');const frames=m.frames.filter(f=>f.time!==time);
+  if(frames.length===m.frames.length)throw new Error('Choose an existing matte frame.');
+  if(!frames.length)throw new Error('Keep at least one matte frame, or remove the subject matte.');
   return setClipTools(p,id,{cutout:{...m,frames}});
 }
 export function correctEffectTrack(p,id,{time,x,y,remove=false}){
@@ -1823,4 +1851,64 @@ export function sampleSubjectCutout(c,samples,seed){
   }
   if(!observed)throw new Error('No distinct foreground matched. Try a contrasting seed or import a semantic matte.');
   return {clipId:c.id,observed,total:selected.length,cutout:validateCutout(c,{width:w,height:h,method:'seeded',frames})};
+}
+
+// W44: bounded non-generative object repair. Fill masked cells from the nearest
+// known surroundings, then diffuse inside the hole. Never modify known cells.
+export function inpaintMaskedPixels(pixels,alpha,w,h,strength=1){
+  if(!(pixels instanceof Uint8ClampedArray)||!(alpha instanceof Uint8ClampedArray)||!Number.isInteger(w)||!Number.isInteger(h)||w<2||h<2||w>256||h>256||pixels.length!==w*h*4||alpha.length!==w*h)throw new Error('Invalid inpaint frame.');
+  finite(strength,0,1,'repair strength');const n=w*h,filled=new Uint8ClampedArray(pixels),dist=new Int32Array(n).fill(-1),queue=new Int32Array(n);let head=0,tail=0;
+  for(let i=0;i<n;i++)if(alpha[i]<32){dist[i]=0;queue[tail++]=i;}
+  if(!tail||tail===n)return filled;
+  const neighbors=i=>{const x=i%w,y=Math.floor(i/w);return [x?i-1:-1,x<w-1?i+1:-1,y?i-w:-1,y<h-1?i+w:-1];};
+  while(head<tail){const i=queue[head++];for(const j of neighbors(i))if(j>=0&&dist[j]<0){dist[j]=dist[i]+1;queue[tail++]=j;for(let k=0;k<3;k++)filled[4*j+k]=filled[4*i+k];}}
+  let a=filled;for(let pass=0;pass<4;pass++){const b=new Uint8ClampedArray(a);for(let i=0;i<n;i++)if(dist[i]>0){const ns=neighbors(i).filter(j=>j>=0);for(let k=0;k<3;k++){let sum=a[4*i+k];for(const j of ns)sum+=a[4*j+k];b[4*i+k]=sum/(ns.length+1);}}a=b;}
+  for(let i=0;i<n;i++)for(let k=0;k<3;k++)filled[4*i+k]=pixels[4*i+k]+(a[4*i+k]-pixels[4*i+k])*alpha[i]/255*strength;
+  return filled;
+}
+
+// Compact, data-only local segmentation network. No arbitrary model code,
+// URLs, credentials, or model weights are persisted in a draft. NCHW kernels
+// use [out,in,y,x] ordering; inference uses RGB [0,1], zero-padded convolution.
+export const MATTE_MODEL_LIMITS=Object.freeze({bytes:250000,layers:4,channels:8});
+export function parseMatteModel(text){
+  if(typeof text!=='string'||text.length>MATTE_MODEL_LIMITS.bytes)throw new Error('Segmentation model file is too large.');
+  let model;try{model=JSON.parse(text);}catch{throw new Error('Invalid segmentation model JSON.');}
+  return validateMatteModel(model);
+}
+export function validateMatteModel(model){
+  textRecord(model,['schema','layers']);if(model.schema!=='sarah-matte-network-v1')throw new Error('Unsupported segmentation model format.');
+  let inc=3;const layers=textArray(model.layers,MATTE_MODEL_LIMITS.layers).map((l,i,all)=>{
+    textRecord(l,['channels','kernel','weights','bias']);
+    const k=l.kernel,o=l.channels;if(![1,3].includes(k)||!Number.isInteger(o)||o<1||o>MATTE_MODEL_LIMITS.channels||i===all.length-1&&o!==1)throw new Error('Invalid segmentation layer.');
+    const weights=Object.freeze(textArray(l.weights,o*inc*k*k).map(v=>finite(v,-32,32,'model weight'))),bias=Object.freeze(textArray(l.bias,o).map(v=>finite(v,-32,32,'model bias')));
+    if(weights.length!==o*inc*k*k||bias.length!==o)throw new Error('Invalid segmentation tensor length.');
+    const a=Object.freeze({channels:o,kernel:k,weights,bias});inc=o;return a;
+  });return Object.freeze({schema:model.schema,layers:Object.freeze(layers)});
+}
+export function matteNetworkInput(sample,w,h){
+  const rgb=new Float32Array(w*h*3);for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=(Math.min(sample.height-1,Math.floor((y+.5)*sample.height/h))*sample.width+Math.min(sample.width-1,Math.floor((x+.5)*sample.width/w)))*4,j=(y*w+x)*3;for(let k=0;k<3;k++)rgb[j+k]=sample.pixels[i+k]/255;}
+  return rgb;
+}
+export const matteLogitAlpha=v=>Math.round(255/(1+Math.exp(-Math.max(-80,Math.min(80,v)))));
+export function inferMatteNetwork(input,w,h,model){
+  if(!(input instanceof Float32Array)||input.length!==w*h*3||!Number.isInteger(w)||!Number.isInteger(h)||w<4||h<4||w>128||h>128)throw new Error('Invalid segmentation input.');
+  let a=input,inc=3;
+  for(const [i,l] of model.layers.entries()){
+    const out=new Float32Array(w*h*l.channels),r=(l.kernel-1)/2,last=i===model.layers.length-1;
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++)for(let o=0;o<l.channels;o++){
+      let z=l.bias[o];
+      for(let c=0;c<inc;c++)for(let ky=0;ky<l.kernel;ky++)for(let kx=0;kx<l.kernel;kx++){
+        const xx=x+kx-r,yy=y+ky-r;if(xx>=0&&xx<w&&yy>=0&&yy<h)z+=a[(yy*w+xx)*inc+c]*l.weights[((o*inc+c)*l.kernel+ky)*l.kernel+kx];
+      }
+      out[(y*w+x)*l.channels+o]=last?z:Math.max(0,z);
+    }
+    a=out;inc=l.channels;
+  }return Uint8ClampedArray.from(a,matteLogitAlpha);
+}
+export async function sampleNeuralMattes(c,samples,model,infer,signal){
+  const w=Math.max(4,Math.round(128*c.source.width/Math.max(c.source.width,c.source.height))),h=Math.max(4,Math.round(128*c.source.height/Math.max(c.source.width,c.source.height))),max=Math.min(CUTOUT_LIMITS.highFrames,Math.floor(CUTOUT_LIMITS.cells/(w*h)));
+  const chosen=samples.filter((_,i)=>i===0||i===samples.length-1||i%Math.max(1,Math.ceil(samples.length/(max-2)))===0),frames=[];
+  for(const s of chosen){if(signal?.aborted)throw new DOMException('Segmentation cancelled.','AbortError');const alpha=await infer(matteNetworkInput(s,w,h),w,h,model);if(signal?.aborted)throw new DOMException('Segmentation cancelled.','AbortError');if(!(alpha instanceof Uint8ClampedArray)||alpha.length!==w*h)throw new Error('Invalid neural matte output.');frames.push({time:s.time,alpha:encodeAlpha(alpha)});await new Promise(resolve=>setTimeout(resolve,0));}
+  return validateCutout(c,{width:w,height:h,method:'neural',frames});
 }

@@ -1,7 +1,7 @@
 // Local bounded sample collection for Auto Edit. Analysis-only; does not alter
 // a project, apply edits, render a video or transmit any media.
 import {AUTO_EDIT_LIMITS,analyzeClipFrames,analyzeSmartClipFrames,analyzeEffectsSamples} from './video-auto-edit.mjs';
-import {validateSource,mediaFileType,clipSpeed,sampleSubjectCutout} from './video-editor-core.mjs';
+import {validateSource,mediaFileType,clipSpeed,sampleSubjectCutout,validateMatteModel,inferMatteNetwork,sampleNeuralMattes,matteLogitAlpha} from './video-editor-core.mjs';
 
 export const AUTO_EDIT_SAMPLER_LIMITS=Object.freeze({
   operationTimeoutMs:12000,jobTimeoutMs:180000,seekTolerance:.05,sampleInterval:.5
@@ -170,7 +170,7 @@ async function sampleClip(clip,times,file,signal,onSample,smart=false){
     video=document.createElement('video');
     video.muted=true;video.defaultMuted=true;video.playsInline=true;video.preload='auto';
     canvas=document.createElement('canvas');
-    const scale=AUTO_EDIT_LIMITS.sampleEdge/Math.max(clip.source.width,clip.source.height);
+    const scale=(smart?.mode==='neural'?128:AUTO_EDIT_LIMITS.sampleEdge)/Math.max(clip.source.width,clip.source.height);
     canvas.width=Math.max(2,Math.round(clip.source.width*Math.min(1,scale)));
     canvas.height=Math.max(2,Math.round(clip.source.height*Math.min(1,scale)));
     const ctx=canvas.getContext('2d',{alpha:false,willReadFrequently:true});
@@ -196,7 +196,7 @@ async function sampleClip(clip,times,file,signal,onSample,smart=false){
       onSample();
       checkSignal(signal);
     }
-    const analysis=typeof smart==='object'?(smart.mode==='cutout'?sampleSubjectCutout(clip,samples,smart.seed):analyzeEffectsSamples(clip,samples,smart)):(smart?analyzeSmartClipFrames:analyzeClipFrames)(clip,samples);
+    const analysis=typeof smart==='object'?(smart.mode==='neural'?await analyzeNeuralMattes(clip,samples,smart,signal):smart.mode==='cutout'?sampleSubjectCutout(clip,samples,smart.seed):analyzeEffectsSamples(clip,samples,smart)):(smart?analyzeSmartClipFrames:analyzeClipFrames)(clip,samples);
     checkSignal(signal);
     return analysis;
   }finally{
@@ -211,8 +211,8 @@ async function sampleClip(clip,times,file,signal,onSample,smart=false){
 export async function sampleAutoEditProject(project,filesBySourceId,options={}){return sampleProject(project,filesBySourceId,options,false);}
 export async function sampleSmartEditProject(project,filesBySourceId,options={}){return sampleProject(project,filesBySourceId,options,true);}
 export async function sampleEffectsProject(project,filesBySourceId,settings,options={}){
-  if(project?.clips?.length!==1||!settings||!['saliency','object','face','cutout'].includes(settings.mode))throw new Error('Choose one clip and a valid tracking mode.');
-  return sampleProject(project,filesBySourceId,options,{mode:settings.mode,seed:{...settings.seed}});
+  if(project?.clips?.length!==1||!settings||!['saliency','object','face','cutout','neural'].includes(settings.mode))throw new Error('Choose one clip and a valid tracking mode.');
+  return sampleProject(project,filesBySourceId,options,settings.mode==='neural'?{mode:'neural',model:validateMatteModel(settings.model),gpu:settings.gpu===true}:{mode:settings.mode,seed:{...settings.seed}});
 }
 async function sampleProject(project,filesBySourceId,options,smart){
   if(active)throw new Error('An Auto Edit analysis is already running.');
@@ -249,4 +249,79 @@ async function sampleProject(project,filesBySourceId,options,smart){
   }finally{
     clearTimeout(deadline);signal?.removeEventListener('abort',cancel);active=false;
   }
+}
+
+// WebGPU runs the same bounded convolution as the CPU. All shader code is
+// fixed; model files supply numeric tensors only. Failed or unavailable GPU
+// inference falls back to the CPU without changing the project.
+const MATTE_SHADER=`
+struct Params { w:u32,h:u32,inc:u32,outc:u32,k:u32,relu:u32,pad0:u32,pad1:u32 };
+@group(0) @binding(0) var<storage,read> src:array<f32>;
+@group(0) @binding(1) var<storage,read> weights:array<f32>;
+@group(0) @binding(2) var<storage,read_write> dst:array<f32>;
+@group(0) @binding(3) var<uniform> p:Params;
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) gid:vec3<u32>){
+  let i=gid.x; if(i>=p.w*p.h*p.outc){return;}
+  let o=i%p.outc; let x=(i/p.outc)%p.w; let y=i/p.outc/p.w;
+  var z=weights[o]; let r=i32(p.k/2u);
+  for(var c=0u;c<p.inc;c++){
+    for(var ky=0u;ky<p.k;ky++){
+      for(var kx=0u;kx<p.k;kx++){
+        let xx=i32(x)+i32(kx)-r; let yy=i32(y)+i32(ky)-r;
+        if(xx>=0 && yy>=0 && xx<i32(p.w) && yy<i32(p.h)){
+          let a=(u32(yy)*p.w+u32(xx))*p.inc+c;
+          let b=p.outc+((o*p.inc+c)*p.k+ky)*p.k+kx;
+          z+=src[a]*weights[b];
+        }
+      }
+    }
+  }
+  dst[i]=select(z,max(z,0.0),p.relu==1u);
+}`;
+function gpuWait(work,signal,onLate=()=>{}){
+  let done=false,timer,cancel;
+  return new Promise((resolve,reject)=>{
+    const finish=(err,v)=>{if(done){if(!err)onLate(v);return;}done=true;clearTimeout(timer);signal?.removeEventListener('abort',cancel);err?reject(err):resolve(v);};
+    cancel=()=>finish(abortError());signal?.addEventListener('abort',cancel,{once:true});
+    timer=setTimeout(()=>finish(new Error('WebGPU operation timed out.')),10000);
+    Promise.resolve(work).then(v=>finish(null,v),e=>finish(e));if(signal?.aborted)cancel();
+  });
+}
+async function createMatteGpu(signal){
+  const gpu=globalThis.navigator?.gpu;if(!gpu||typeof GPUBufferUsage==='undefined'||typeof GPUMapMode==='undefined')return null;
+  const adapter=await gpuWait(gpu.requestAdapter(),signal);if(!adapter)return null;
+  const device=await gpuWait(adapter.requestDevice(),signal,d=>d?.destroy());
+  let pipeline;
+  try{pipeline=await gpuWait(device.createComputePipelineAsync({layout:'auto',compute:{module:device.createShaderModule({code:MATTE_SHADER}),entryPoint:'main'}}),signal);}
+  catch(e){device.destroy();throw e;}
+  return {destroy:()=>device.destroy(),async infer(input,w,h,model){
+    const buffers=[],make=(size,usage,data)=>{const b=device.createBuffer({size,usage});buffers.push(b);if(data)device.queue.writeBuffer(b,0,data);return b;};
+    device.pushErrorScope('validation');
+    let scoped=true;
+    try{
+      const U=GPUBufferUsage,encoder=device.createCommandEncoder(),storage=U.STORAGE|U.COPY_DST;
+      let src=make(input.byteLength,storage,input),inc=3;
+      for(const [i,l] of model.layers.entries()){
+        const dst=make(w*h*l.channels*4,U.STORAGE|U.COPY_SRC),weights=make((l.bias.length+l.weights.length)*4,storage,new Float32Array([...l.bias,...l.weights])),params=make(32,U.UNIFORM|U.COPY_DST,new Uint32Array([w,h,inc,l.channels,l.kernel,i===model.layers.length-1?0:1,0,0]));
+        const bind=device.createBindGroup({layout:pipeline.getBindGroupLayout(0),entries:[src,weights,dst,params].map((buffer,binding)=>({binding,resource:{buffer}}))});
+        const pass=encoder.beginComputePass();pass.setPipeline(pipeline);pass.setBindGroup(0,bind);pass.dispatchWorkgroups(Math.ceil(w*h*l.channels/64));pass.end();src=dst;inc=l.channels;
+      }
+      const read=make(w*h*4,U.MAP_READ|U.COPY_DST);encoder.copyBufferToBuffer(src,0,read,0,w*h*4);device.queue.submit([encoder.finish()]);
+      scoped=false;const error=await gpuWait(device.popErrorScope(),signal);if(error)throw new Error('WebGPU validation failed.');
+      await gpuWait(read.mapAsync(GPUMapMode.READ),signal);const f=new Float32Array(read.getMappedRange());if(!f.every(Number.isFinite))throw new Error('Invalid GPU output.');
+      const alpha=Uint8ClampedArray.from(f,matteLogitAlpha);read.unmap();return alpha;
+    }finally{if(scoped)device.popErrorScope().catch(()=>{});for(const b of buffers)b.destroy();}
+  }};
+}
+async function analyzeNeuralMattes(clip,samples,settings,signal){
+  let gpu=null,backend='CPU';
+  try{
+    if(settings.gpu){try{gpu=await createMatteGpu(signal);}catch{checkSignal(signal);}}
+    const cutout=await sampleNeuralMattes(clip,samples,settings.model,async(input,w,h,model)=>{
+      if(gpu){try{const a=await gpu.infer(input,w,h,model);backend='WebGPU';return a;}catch{gpu.destroy();gpu=null;backend='CPU fallback';checkSignal(signal);}}
+      return inferMatteNetwork(input,w,h,model);
+    },signal);
+    return {cutout,backend,observed:cutout.frames.length,total:cutout.frames.length};
+  }finally{gpu?.destroy();}
 }

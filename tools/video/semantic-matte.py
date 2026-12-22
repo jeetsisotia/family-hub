@@ -71,7 +71,7 @@ def generate(session, read_frame, times, width, height, classes, normalization, 
         out = session.run([output_name], {inputs[0].name: tensor[None]})[0]
         alpha = np.rint(resize(alpha_from_output(out, classes, probabilities), width, height) * 255).astype(np.uint8)
         frames.append({"time": round(float(time), 6), "alpha": alpha.tobytes().hex()})
-    return {"schema": "sarah-subject-matte-v1", "width": width, "height": height, "frames": frames}
+    return {"schema": "sarah-subject-matte-v2" if max(width, height) > 64 else "sarah-subject-matte-v1", "width": width, "height": height, "frames": frames}
 
 
 def main():
@@ -85,14 +85,15 @@ def main():
     p.add_argument("--size", type=int, default=256, help="Dynamic model input size")
     p.add_argument("--output-name", help="Segmentation output tensor name")
     p.add_argument("--frames", type=int, default=24)
+    p.add_argument("--matte-edge", type=int, choices=[64, 128], default=64, help="Output matte resolution; 128-edge requires at most 16 frames")
     p.add_argument("--start", type=float, default=0)
     p.add_argument("--end", type=float)
     args = p.parse_args()
     try:
         if not args.video.is_file() or not args.model.is_file() or args.output.exists():
             raise ValueError("Choose existing local video/model files and a new output file.")
-        if not 1 <= args.frames <= 32 or not 16 <= args.size <= 1024:
-            raise ValueError("Choose 1–32 frames and model size 16–1024.")
+        if not 1 <= args.frames <= (16 if args.matte_edge == 128 else 32) or not 16 <= args.size <= 1024:
+            raise ValueError("Choose 1–32 frames (1–16 at 128 edge) and model size 16–1024.")
         import onnxruntime as ort
         meta = json.loads(subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_streams", "-show_format", "-of", "json", str(args.video)], timeout=30))
         stream = meta["streams"][0]
@@ -106,7 +107,7 @@ def main():
         sw, sh = stream["width"], stream["height"]
         if abs(rotation) % 180 == 90:
             sw, sh = sh, sw
-        mw, mh = max(4, round(64 * sw / max(sw, sh))), max(4, round(64 * sh / max(sw, sh)))
+        mw, mh = max(4, round(args.matte_edge * sw / max(sw, sh))), max(4, round(args.matte_edge * sh / max(sw, sh)))
         def read_frame(time, w, h):
             raw = subprocess.check_output(["ffmpeg", "-nostdin", "-v", "error", "-ss", str(time), "-i", str(args.video), "-map", "0:v:0", "-frames:v", "1", "-vf", f"scale={w}:{h}", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], timeout=30)
             if len(raw) != w * h * 3:
