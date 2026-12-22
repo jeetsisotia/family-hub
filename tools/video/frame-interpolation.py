@@ -8,6 +8,7 @@ The model accepts two float32 NCHW RGB inputs and emits one NCHW RGB frame.
 import argparse
 import json
 import math
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -94,6 +95,66 @@ def audio_tempo(slow):
     return "atempo=0.5" if slow==2 else "atempo=0.5,atempo=0.5" if slow==4 else "anull"
 
 
+# Restrict demuxers to ordinary self-contained video containers. Playlist,
+# concat and image-sequence inputs can open additional files or URLs.
+LOCAL_INPUT = ["-protocol_whitelist", "file", "-format_whitelist",
+               "mov,matroska,webm,avi,mpegts,mpeg,flv,ogg,asf,mxf,nut"]
+
+
+def probe_video(path, count_frames=False):
+    args = ["ffprobe", "-v", "error", *LOCAL_INPUT,
+            "-show_streams", "-show_format", "-of", "json"]
+    if count_frames:
+        args.append("-count_frames")
+    result = subprocess.run([*args, str(path)], check=True, timeout=60 if count_frames else 30,
+                            capture_output=True)
+    if result.stderr.strip():
+        raise ValueError("Media probe reported a decoding or container error.")
+    return json.loads(result.stdout)
+
+
+def positive_number(value):
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return number if math.isfinite(number) and number > 0 else None
+
+
+def verify_output(path, width, height, fps, duration, input_fps, slow, has_audio):
+    """Check the actual decoded candidate before exposing a successful file."""
+    meta = probe_video(path, count_frames=True)
+    streams = meta.get("streams", [])
+    videos = [s for s in streams if s.get("codec_type") == "video"]
+    audios = [s for s in streams if s.get("codec_type") == "audio"]
+    if len(videos) != 1 or len(audios) != int(has_audio) or len(streams) != 1 + int(has_audio):
+        raise ValueError("Output is missing an expected media stream or has an unexpected stream.")
+    video = videos[0]
+    actual_duration = positive_number(video.get("duration"))
+    frames = positive_number(video.get("nb_read_frames"))
+    try:
+        actual_rate = Fraction(video.get("avg_frame_rate", "0/1"))
+    except (ValueError, TypeError, ZeroDivisionError):
+        actual_rate = 0
+    # Source sampling and the final encoder frame each round to a frame
+    # boundary. Do not mistake that bounded rounding for a truncated output.
+    rate = Fraction(fps)
+    tolerance = slow / input_fps + 1 / float(rate) + .02
+    if (video.get("codec_name") != "h264"
+            or (video.get("width"), video.get("height")) != (width, height)
+            or video.get("disposition", {}).get("attached_pic")
+            or actual_rate != rate or frames is None or actual_duration is None
+            or abs(actual_duration - duration) > tolerance
+            or abs(frames - actual_duration * float(rate)) > 1.01):
+        raise ValueError("Output video has invalid frames, resolution, cadence or duration.")
+    if has_audio:
+        audio = audios[0]
+        if (audio.get("codec_name") != "aac"
+                or positive_number(audio.get("nb_read_frames")) is None
+                or positive_number(audio.get("duration")) is None):
+            raise ValueError("Output audio is empty or invalid.")
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("video",type=Path)
@@ -111,13 +172,23 @@ def main():
     p.add_argument("--denoise",action="store_true",help="Apply FFmpeg spatial/temporal hqdn3d to source frames")
     a=p.parse_args();dec=enc=None
     try:
-        if not a.video.is_file() or a.output.exists() or a.output.suffix.lower()!=".mp4" or (a.model and not a.model.is_file()):
+        if not a.video.is_file() or (a.output.exists() or a.output.is_symlink()) or a.output.suffix.lower()!=".mp4" or (a.model and not a.model.is_file()):
             raise ValueError("Choose an existing local video/model and a new MP4 path.")
         if not 8<=a.fps<=30 or not 16<=a.edge<=960 or a.factor<a.slow:
             raise ValueError("Choose 8–30 input fps, edge 16–960 and interpolation factor ≥ slowdown.")
-        meta=json.loads(subprocess.check_output(["ffprobe","-v","error","-select_streams","v:0","-show_streams","-show_format","-of","json",str(a.video)],timeout=30))
-        v=meta["streams"][0];duration=float(v.get("duration") or meta["format"]["duration"])
-        if not math.isfinite(duration) or not 0<duration<=30 or duration*a.slow>60:
+        # A relative local name such as "http:/host/video.mp4" can otherwise
+        # be interpreted as a URL by FFmpeg despite Path.is_file() succeeding.
+        a.video=a.video.resolve(strict=True)
+        a.output=a.output.parent.resolve(strict=True)/a.output.name
+        if a.model:
+            a.model=a.model.resolve(strict=True)
+        meta=probe_video(a.video)
+        videos=[s for s in meta.get("streams", []) if s.get("codec_type")=="video"]
+        if not videos or videos[0].get("disposition",{}).get("attached_pic"):
+            raise ValueError("Choose a video with a playable video stream.")
+        v=videos[0];duration=positive_number(v.get("duration")) or positive_number(meta.get("format",{}).get("duration"))
+        has_audio=any(s.get("codec_type")=="audio" for s in meta.get("streams", []))
+        if duration is None or duration>30 or duration*a.slow>60:
             raise ValueError("Input must be ≤30 seconds and output ≤60 seconds.")
         sw,sh=v["width"],v["height"]
         rotation=int(next((x["rotation"] for x in v.get("side_data_list",[]) if "rotation" in x),v.get("tags",{}).get("rotate",0)))
@@ -135,14 +206,14 @@ def main():
                 if min(fw,fh)<32:
                     raise ValueError("Motion compensation needs both output edges at least 32 pixels.")
                 filters += [f"scale={fw}:{fh}","tpad=stop_mode=clone:stop_duration=1",f"minterpolate=fps={a.fps*a.factor}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:scd=fdiff",f"trim=duration={duration}",f"setpts={a.slow}*PTS",f"fps={fps}"]
-                subprocess.run(["ffmpeg","-nostdin","-v","error","-i",str(a.video),"-map","0:v:0","-map","0:a:0?","-vf",",".join(filters),*codec],check=True,timeout=1800)
+                subprocess.run(["ffmpeg","-nostdin","-v","error",*LOCAL_INPUT,"-i",str(a.video),"-map","0:v:0","-map","0:a:0?","-vf",",".join(filters),*codec],check=True,timeout=1800)
             else:
                 import onnxruntime as ort
                 session=ort.InferenceSession(str(a.model),providers=["CPUExecutionProvider"])
                 iw,ih,fw,fh,x,y=interpolation_input_size(session,sw,sh,a.edge)
                 filters += [f"scale={fw}:{fh}","format=rgb24",f"pad={iw}:{ih}:{x}:{y}"]
-                dec=subprocess.Popen(["ffmpeg","-nostdin","-v","error","-i",str(a.video),"-map","0:v:0","-vf",",".join(filters),"-pix_fmt","rgb24","-f","rawvideo","-"],stdout=subprocess.PIPE)
-                enc=subprocess.Popen(["ffmpeg","-nostdin","-v","error","-f","rawvideo","-pixel_format","rgb24","-video_size",f"{fw}x{fh}","-framerate",fps,"-i","-","-i",str(a.video),"-map","0:v:0","-map","1:a:0?",*codec],stdin=subprocess.PIPE)
+                dec=subprocess.Popen(["ffmpeg","-nostdin","-v","error",*LOCAL_INPUT,"-i",str(a.video),"-map","0:v:0","-vf",",".join(filters),"-pix_fmt","rgb24","-f","rawvideo","-"],stdout=subprocess.PIPE)
+                enc=subprocess.Popen(["ffmpeg","-nostdin","-v","error","-f","rawvideo","-pixel_format","rgb24","-video_size",f"{fw}x{fh}","-framerate",fps,"-protocol_whitelist","pipe","-i","pipe:0",*LOCAL_INPUT,"-i",str(a.video),"-map","0:v:0","-map","1:a:0?",*codec],stdin=subprocess.PIPE)
                 previous=None;count=0
                 def emit(frame):
                     enc.stdin.write(np.ascontiguousarray(frame[y:y+fh,x:x+fw]).tobytes())
@@ -167,9 +238,10 @@ def main():
                     raise ValueError("Decode or encode failed.")
             if not Path(output).is_file() or not Path(output).stat().st_size:
                 raise ValueError("No output was produced.")
-            with a.output.open("xb"):
-                pass
-            Path(output).replace(a.output)
+            verify_output(Path(output),fw,fh,fps,duration*a.slow,a.fps,a.slow,has_audio)
+            # Both paths are on the same filesystem. Link the fully verified
+            # file exclusively, without a zero-byte placeholder or overwrite race.
+            os.link(output,a.output)
             print(f"Created {a.factor}× {'model' if a.model else 'motion-compensated'} interpolation at {fps} fps, {a.slow}× slow motion. Import the MP4 in Video Studio.")
     except (ImportError,ValueError,OSError,KeyError,IndexError,subprocess.SubprocessError) as e:
         p.exit(1,f"Frame interpolation failed: {e}\n")
