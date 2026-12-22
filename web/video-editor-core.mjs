@@ -2657,3 +2657,72 @@ export class ExportQueue51{
   pins(){return this.jobs.filter(j=>j.state==='queued'||j.state==='running').map(j=>j.project);}
   clear(){this.jobs.length=0;}
 }
+
+// W61: inventory is derived from active timeline references, never from
+// paths on disk. A split or duplicate shares one source/bin entry.
+export function mediaInventory61(p,available=null){
+  const rows=new Map(),bins=new Map((p.mediaBins??[]).map(b=>[b.sourceId,b.bin]));
+  const add=(source,clipId)=>{
+    let row=rows.get(source.id);
+    if(!row){row={source,bin:bins.get(source.id)??'',kind:isOverlayImageType(source.type)?'image':Object.hasOwn(source,'width')?'video':'audio',uses:0,clipIds:new Set(),missing:available!==null&&!available.has(source.id)};rows.set(source.id,row);}
+    row.uses++;if(clipId)row.clipIds.add(clipId);
+  };
+  for(const c of p.clips){add(c.source,c.id);for(const l of c.visualLayers??[])add(l.source,c.id);}
+  for(const t of p.audioTracks??[])add(t.source,null);
+  const signatures=new Map();
+  for(const r of rows.values()){
+    const s=r.source,key=JSON.stringify([s.name,s.type,s.size,s.duration,s.width,s.height]);
+    signatures.set(key,(signatures.get(key)??0)+1);r.signature=key;
+  }
+  return [...rows.values()].map(({signature,...r})=>({...r,clipIds:[...r.clipIds],possibleDuplicate:signatures.get(signature)>1}));
+}
+export function filterMedia61(rows,{query='',kind='all',bin=null,issues='all'}={}){
+  const q=query.trim().normalize('NFC').toLowerCase();
+  return rows.filter(r=>(kind==='all'||r.kind===kind)&&(bin===null||r.bin===bin)&&
+    (issues==='all'||issues==='missing'&&r.missing||issues==='duplicates'&&r.possibleDuplicate)&&
+    (!q||[r.source.name,r.bin].some(v=>v.normalize('NFC').toLowerCase().includes(q))));
+}
+export function mediaBinName61(value){
+  if(typeof value!=='string'||value.length>80||/[\p{Cc}\p{Cf}]/u.test(value))throw new Error('Bin name must be plain text, at most 80 characters.');
+  return value.trim().normalize('NFC');
+}
+export function assignMediaBin61(p,sourceId,value){
+  if(!mediaInventory61(p).some(r=>r.source.id===sourceId))throw new Error('Choose a project source.');
+  const bin=mediaBinName61(value);if(((p.mediaBins??[]).find(r=>r.sourceId===sourceId)?.bin??'')===bin)return p;
+  const rows=(p.mediaBins??[]).filter(r=>r.sourceId!==sourceId);
+  if(bin)rows.push({sourceId,bin});
+  if(rows.length>256)throw new Error('Up to 256 named media assignments per project.');
+  const next={...p};if(rows.length)next.mediaBins=rows;else delete next.mediaBins;
+  return next;
+}
+export function pruneMediaBins61(p){
+  if(!p.mediaBins)return p;
+  const ids=new Set(mediaInventory61(p).map(r=>r.source.id)),rows=p.mediaBins.filter(b=>ids.has(b.sourceId));
+  if(rows.length===p.mediaBins.length)return p;
+  const next={...p};if(rows.length)next.mediaBins=rows;else delete next.mediaBins;return next;
+}
+// File picker metadata is only a prefilter. Never claim identity or stage a
+// candidate here; both slot and file must be unambiguous across the batch.
+export function matchMediaBatch61(slots,files){
+  const key=s=>JSON.stringify([s.name,s.size,s.type]);
+  const groups=new Map(),candidates=new Map();
+  for(const slot of slots){const k=key(slot);if(!groups.has(k))groups.set(k,[]);groups.get(k).push(slot);}
+  for(const file of files){
+    const name=file.name.slice(0,200);
+    for(const type of new Set([mediaFileType(file),audioFileType(file),overlayImageType(file)])){
+      const k=key({name,size:file.size,type});if(!groups.has(k))continue;
+      if(!candidates.has(k))candidates.set(k,[]);candidates.get(k).push(file);
+    }
+  }
+  const pairs=[],used=new Map();
+  for(const [k,group] of groups){const matches=candidates.get(k)??[];if(group.length===1&&matches.length===1){pairs.push({sourceId:group[0].id,file:matches[0]});used.set(matches[0],(used.get(matches[0])??0)+1);}}
+  return pairs.filter(p=>used.get(p.file)===1);
+}
+
+// Equal file size is necessary for identical bytes; hash all such groups on
+// explicit request, including renamed files, with no automatic deduplication.
+export function duplicateMediaCandidates61(rows){
+  const bySize=new Map();
+  for(const r of rows){if(r.missing)continue;const size=r.source.size;if(!bySize.has(size))bySize.set(size,[]);bySize.get(size).push(r.source.id);}
+  return Array.from(bySize.values()).filter(ids=>ids.length>1).flat();
+}

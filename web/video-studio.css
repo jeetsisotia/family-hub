@@ -307,3 +307,10 @@ progress { accent-color:var(--accent); flex:1; min-width:60px; }
 .fx58-panel summary { min-height:44px; cursor:pointer; }
 #fx58MaskCanvas { display:block; width:100%; max-width:256px; height:auto; background:#000; }
 #fx58MaskCanvas[hidden] { display:none; }
+
+/* W61: bounded, touch-friendly source review controls. */
+#mediaPanel61 label { display:block; min-width:0; margin:8px 0; color:var(--muted); font-size:13px; }
+#mediaPanel61 input,#mediaPanel61 select { display:block; width:100%; min-width:0; max-width:100%; margin-top:4px; min-height:44px; padding:8px; border:1px solid #555566; border-radius:8px; background:var(--input); color:var(--text); font:16px system-ui; }
+#mediaPanel61 select[size] { height:9rem; }
+#mediaPanel61 button { white-space:normal; overflow-wrap:anywhere; min-width:0; }
+#draftMissing61,#mediaDetail61,#mediaHashInfo61 { overflow-wrap:anywhere; }

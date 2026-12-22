@@ -3,7 +3,7 @@
 // a more recent edit, even if its values happen to be equal. No rendering,
 // storage, upload, hidden effects or changes to source files occur here.
 import {AUTO_EDIT_LIMITS,AUTO_EDIT_PRESETS} from './video-auto-edit.mjs';
-import {NEUTRAL,validateSource,clipSpeed,clipAdvancedGrade,editClip,buildTimeline,setProjectAspect} from './video-editor-core.mjs';
+import {NEUTRAL,validateSource,clipSpeed,clipAdvancedGrade,editClip,buildTimeline,setProjectAspect,mediaBinName61,pruneMediaBins61} from './video-editor-core.mjs';
 
 const EPS=1e-9;
 const PROJECT_KEYS=['clips'],CLIP_KEYS=['id','source','start','end','grade','volume','title'];
@@ -53,7 +53,7 @@ function identifier(id){
 }
 function near(a,b){return Math.abs(a-b)<=EPS;}
 function captureClips(project){
-  project=exactObject(project,PROJECT_KEYS,['aspect'],'project');
+  project=exactObject(project,PROJECT_KEYS,['aspect','mediaBins'],'project');
   project.clips=array(project.clips,1,AUTO_EDIT_LIMITS.clips,'project clips');
   if(Object.hasOwn(project,'aspect'))setProjectAspect(project,project.aspect);
   const clips=new Map(),sources=new Map();
@@ -77,6 +77,13 @@ function captureClips(project){
     // Core timeline validates source bounds, finite coordinates and both
     // minimum source and playback durations. Keep original clip metadata.
     clips.set(id,{index,clip,speed});
+  }
+  if(Object.hasOwn(project,'mediaBins')){
+    const seen=new Set();project.mediaBins=array(project.mediaBins,1,256,'media bins').map(value=>{
+      const r=exactObject(value,['sourceId','bin'],[],'media bin');
+      if(!sources.has(r.sourceId)||seen.has(r.sourceId)||!r.bin||mediaBinName61(r.bin)!==r.bin)fail('media bin');
+      seen.add(r.sourceId);return r;
+    });
   }
   buildTimeline(project);
   return {clips,project};
@@ -167,7 +174,7 @@ export function applyAutoEditSuggestion(currentProject,capturedProject,suggestio
   const timeline=buildTimeline(next);
   if(!near(timeline.duration,expectedDuration)||timeline.segments.some((segment,i)=>
     !near(segment.projectStart,expectedTimes[i][0])||!near(segment.projectEnd,expectedTimes[i][1])))fail('result timeline');
-  return next;
+  return pruneMediaBins61(next);
 }
 
 // W56: review a subset of a previously validated draft. Do not mutate either

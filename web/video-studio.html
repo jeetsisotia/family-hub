@@ -149,6 +149,22 @@
       <p id="audioWaveStatus" class="notice" role="status">Select audio to inspect its waveform.</p>
     </div>
   </section>
+  <details id="mediaPanel61" class="draft-panel" hidden>
+    <summary>Project media bins</summary>
+    <p class="notice">Organize sources used by the timeline. Bins are labels, not folders on disk.</p>
+    <label>Find media<input id="mediaSearch61" type="search" maxlength="200" placeholder="Filename or bin"></label>
+    <div class="pair"><label>Media type<select id="mediaKind61"><option value="all">All media</option><option value="video">Video</option><option value="audio">Audio</option><option value="image">Image</option></select></label><label>Bin<select id="mediaBinFilter61"><option value="all">All bins</option></select></label></div>
+    <label>Review<select id="mediaIssues61"><option value="all">All sources</option><option value="missing">Missing files</option><option value="duplicates">Possible duplicates</option></select></label>
+    <p id="mediaSummary61" class="notice" aria-live="polite"></p>
+    <label>Project source<select id="mediaList61" size="5"></select></label>
+    <p id="mediaDetail61" class="notice"></p>
+    <label>Assign to bin (empty = unassigned)<input id="mediaBinName61" maxlength="80"></label>
+    <button id="mediaBinApply61" type="button">Apply bin</button>
+    <div class="pair"><button id="mediaGo61" type="button">Locate first clip</button><button id="mediaReuse61" type="button">Add full source to timeline</button></div>
+    <p class="notice">Possible duplicates share filename and decoded metadata. Compare complete local file fingerprints to check same-size files, including renamed copies. No files are merged or deleted.</p>
+    <div class="pair"><button id="mediaHash61" type="button">Check duplicate content</button><button id="mediaHashCancel61" type="button" hidden>Cancel duplicate check</button></div>
+    <p id="mediaHashInfo61" class="notice" role="status"></p>
+  </details>
   <section id="draftPanel" class="draft-panel" aria-labelledby="draftHeading" hidden>
     <div class="panel-heading"><h2 id="draftHeading">Project drafts</h2><span class="local-indicator">Manual local recovery</span></div>
     <p class="draft-note">Save your editing instructions to resume later. Drafts contain potentially personal filenames and titles in unencrypted JSON, not original media. No automatic saving or uploading. Keep your media and draft file together.</p>
@@ -160,6 +176,8 @@
     <div id="draftRestorePanel" hidden>
       <p id="draftSource" class="draft-source" hidden></p>
       <label id="draftRelinkLabel" class="add" hidden>Choose original media<input id="draftRelink" type="file" aria-describedby="draftSource" accept="video/*,.mov,.mp4,.m4v,.webm" disabled></label>
+      <p id="draftMissing61" class="notice" hidden></p>
+      <label id="draftBatchLabel61" class="add" hidden>Choose multiple originals<input id="draftBatch61" type="file" multiple disabled aria-describedby="draftMissing61" accept="video/*,audio/*,image/png,image/jpeg,image/webp,.mov,.mp4,.m4v,.webm,.m4a,.mp3,.wav,.aac,.ogg,.opus,.flac"></label>
       <label id="draftConfirmLabel" class="draft-confirm" hidden><input id="draftConfirm" type="checkbox" disabled> <span id="draftConfirmText">I selected the original media files. Matching metadata cannot prove the content is identical.</span></label>
       <div class="draft-actions"><button id="draftRestore" class="primary" type="button" hidden disabled>Restore draft</button><button id="draftCancel" type="button" disabled>Cancel</button></div>
     </div>

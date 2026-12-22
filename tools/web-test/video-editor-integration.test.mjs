@@ -729,7 +729,7 @@ async function draftHarness({missingMarkup=false,missingVerifiedMarkup=false,old
  const initialItem={file:priorFile,url:'blob:prior'};
  const make=()=>({events:{},hidden:true,disabled:false,value:'',textContent:'',checked:false,files:[],
    addEventListener(name,fn){this.events[name]=fn;},removeAttribute(name){delete this[name];},focus(){this.focused=true;}});
- const ids=['draftPanel','draftSave','draftDownload','draftOpen','draftStatus','draftRestorePanel','draftSource','draftRelink','draftRelinkLabel','draftConfirm','draftConfirmLabel','draftRestore','draftCancel','draftVerifiedSave','draftVerifiedNote','draftHashProgress','draftConfirmText','undo'];
+ const ids=['draftPanel','draftSave','draftDownload','draftOpen','draftStatus','draftRestorePanel','draftSource','draftRelink','draftRelinkLabel','draftConfirm','draftConfirmLabel','draftRestore','draftCancel','draftVerifiedSave','draftVerifiedNote','draftHashProgress','draftConfirmText','draftBatch61','draftBatchLabel61','draftMissing61','undo'];
  const elements=Object.fromEntries(ids.map(id=>[id,make()]));if(missingMarkup)delete elements.draftCancel;if(missingVerifiedMarkup)delete elements.draftVerifiedSave;
  const revoked=[],urls=new Map(),probes=[],seeks=[];let serial=0,decoder,seekFailure=false,uuidCount=0;
  const ctx={
@@ -1930,4 +1930,32 @@ test('W56 cut review disables empty drafts, recalculates times and applies only 
  const cut=ctx.autoEditResult.suggestions.variants[0].segments.at(-1);button.events.click();
  assert.equal(h.commitCalls(),1);assert.equal(ctx.project().clips.length,1);assert.equal(ctx.project().clips[0].start,cut.start);
  assert.equal(ctx.project().aspect??'source',initial.aspect??'source');ctx.browseHistory(-1);assert.equal(ctx.project(),initial);
+});
+
+
+test('W61 verified batch relink accepts out-of-order sources, rejects same-metadata changed bytes, remaps bin IDs and commits atomically',async()=>{
+ const h=await draftHarness(),{ctx,elements,prior,files,saved,draft,m,fingerprints}=h;
+ const p=m.assignMediaBin61(m.assignMediaBin61(saved,'same','Camera A'),'other','B-roll');
+ const entries=[];for(const [i,f] of files.entries())entries.push({sourceId:i?'other':'same',fingerprint:await fingerprints.fingerprintVideoDraftSource(f)});
+ const manifest=new File([draft.serializeVerifiedVideoDraft(p,entries)],'draft.json',{type:'application/json'});
+ await ctx.openDraftFile(manifest);assert.equal(elements.draftBatch61.disabled,false);
+ const wrong=new File(['xyz'],files[0].name,{type:files[0].type});
+ await ctx.relinkDraftBatch61([files[1],wrong]);
+ assert.equal(ctx.project(),prior);assert.deepEqual([...ctx.draftJob.staged.keys()],['other']);
+ assert.match(elements.draftMissing61.textContent,/1 of 2.*same.mp4/);assert.equal(elements.draftRestore.hidden,true);
+ await ctx.relinkDraftBatch61([files[0]]);assert.equal(ctx.draftJob.staged.size,2);assert.equal(elements.draftRestore.disabled,true);
+ elements.draftConfirm.checked=true;ctx.restoreDraft();
+ assert.equal(ctx.history.length,2);assert.equal(ctx.history[0],prior);
+ const result=ctx.project();assert.equal(result.clips[0].source.id,'replacement-1');
+ assert.deepEqual(JSON.parse(JSON.stringify(result.mediaBins)),[{sourceId:'replacement-1',bin:'Camera A'},{sourceId:'other',bin:'B-roll'}]);
+ assert.equal(ctx.sources.get('same').file,h.initialItem.file);assert.equal(ctx.sources.get('replacement-1').file,files[0]);
+});
+
+test('W61 abort during batch decoding releases staged URLs and never publishes a partial project',async()=>{
+ const h=await draftHarness(),{ctx,prior,files,manifest,urls,elements}=h;
+ await ctx.openDraftFile(manifest());await ctx.relinkDraftBatch61([files[1]]);assert.equal(ctx.draftJob.staged.size,1);
+ h.setDecoder(async()=>ctx.cancelDraft());
+ await ctx.relinkDraftBatch61([files[0]]);
+ assert.equal(ctx.draftJob,null);assert.equal(ctx.project(),prior);assert.equal(ctx.history.length,1);assert.equal(ctx.sources.size,1);assert.equal(urls.size,0);
+ assert.equal(elements.draftRestore.hidden,true);
 });

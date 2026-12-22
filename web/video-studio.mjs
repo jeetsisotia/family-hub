@@ -748,9 +748,10 @@ function discardDraftDownload(){
   if(draftDownloadUrl)URL.revokeObjectURL(draftDownloadUrl);draftDownloadUrl=null;
   const ui=draftUI();if(ui){ui.download.hidden=true;ui.download.removeAttribute('href');}
 }
+const pendingDraftSources61=job=>job?.parsed?.sources.filter(slot=>!job.staged.has(slot.id))??[];
 function syncDraft(){
   const ui=draftUI();if(!ui)return;
-  const job=draftJob,restoring=job?.mode==='restore',slot=restoring?job.parsed?.sources[job.staged.size]:null;
+  const job=draftJob,restoring=job?.mode==='restore',pending=restoring?pendingDraftSources61(job):[],slot=pending[0];
   const blocked=busy()||loading;
   ui.save.disabled=blocked||!project().clips.length;ui.open.disabled=blocked;
   if(ui.verified){
@@ -761,13 +762,15 @@ function syncDraft(){
       'I selected the original media files. Matching metadata cannot prove the content is identical.';
   }
   ui.restorePanel.hidden=!job;ui.cancel.disabled=!job;
-  ui.source.hidden=!slot;ui.relinkLabel.hidden=!slot;ui.relink.disabled=!slot||job.working;
+  ui.source.hidden=!slot;ui.relinkLabel.hidden=!slot;ui.relink.disabled=!slot||job.working||job.batch;
+  const batch=$('draftBatch61'),batchLabel=$('draftBatchLabel61'),remaining=$('draftMissing61');
+  if(batch&&batchLabel&&remaining){batchLabel.hidden=!slot;batch.disabled=!slot||job.working||job.batch||!editorCore.matchMediaBatch61;remaining.hidden=!restoring||!job.parsed;remaining.textContent=restoring&&job.parsed?pending.length+' of '+job.parsed.sources.length+' media files still needed'+(pending.length?': '+pending.map(s=>s.name).join(' · '):'.'):'';}
   if(slot){
     const image=editorCore.isOverlayImageType?.(slot.type);
     ui.source.textContent='Source '+(job.staged.size+1)+' of '+job.parsed.sources.length+': '+slot.name+' · '+(Object.hasOwn(slot,'width')?slot.width+' × '+slot.height:'Audio')+(image?' · Still image':' · '+slot.duration+' s')+' · '+slot.size+' bytes';
     ui.relink.accept=image?'image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp':Object.hasOwn(slot,'width')?'video/*,.mov,.mp4,.m4v,.webm':'audio/*,.wav,.mp3,.m4a,.aac,.ogg,.flac,.opus';
   }
-  const ready=restoring&&!!job.parsed&&!job.working&&!slot;
+  const ready=restoring&&!!job.parsed&&!job.working&&!job.batch&&!slot;
   ui.confirmLabel.hidden=!ready;ui.confirm.disabled=!ready;ui.restore.hidden=!ready;ui.restore.disabled=!ready||!ui.confirm.checked;
 }
 function finishDraft(job,message){
@@ -850,6 +853,7 @@ async function prepareDraftDownload(verified=false){
   ui.status.textContent='Preparing a local draft…';
   try{
     const module=await loadDraftModule(job.controller.signal);if(!activeDraft(job))return;
+    if(job.captured.mediaBins&&module.VIDEO_DRAFT_MEDIA_BINS_VERSION!==50)throw new Error('Media bin draft tools need a refresh.');
     if((job.captured.audioTracks||job.captured.clips.some(c=>Object.hasOwn(c,'audio')))&&module.VIDEO_DRAFT_AUDIO_VERSION!==4)throw new Error('Audio draft tools need a refresh.');
     if([...job.captured.clips,...(job.captured.audioTracks??[])].some(t=>t.audio?.keyframes?.length)&&module.VIDEO_DRAFT_KEYFRAME_VERSION!==6)throw new Error('Keyframe draft tools need a refresh.');
     if([...job.captured.clips,...(job.captured.audioTracks??[])].some(t=>t.audio?.pan||t.audio?.fadeInCurve||t.audio?.fadeOutCurve)&&module.VIDEO_DRAFT_MIX_VERSION!==8)throw new Error('Audio mix draft tools need a refresh.');
@@ -941,6 +945,7 @@ async function openDraftFile(file){
         if(job.fingerprints.size!==parsed.sources.length)throw new Error('Duplicate draft source fingerprints.');
       }else if(parsed.fingerprints.length)throw new Error('Draft verification mode does not match its fingerprints.');
     }
+    if(parsed.project.mediaBins&&(!editorCore.mediaInventory61||module.VIDEO_DRAFT_MEDIA_BINS_VERSION!==50))throw new Error('Media bin draft tools need a refresh.');
     if([...parsed.project.clips,...(parsed.project.audioTracks??[])].some(t=>t.audio?.pan||t.audio?.fadeInCurve||t.audio?.fadeOutCurve)&&typeof editorCore.audioPan!=='function')throw new Error('Audio mix draft tools need a refresh.');
     if([...parsed.project.clips,...(parsed.project.audioTracks??[])].some(t=>t.audio?.normalization||t.audio?.eq||t.audio?.compress)&&typeof editorCore.audioProcessing!=='function')throw new Error('Audio processing tools need a refresh.');
     if([...parsed.project.clips,...(parsed.project.audioTracks??[])].some(t=>t.audio?.keyframes?.length)&&typeof editorCore.keyframeGainAt!=='function')throw new Error('Keyframe draft tools need a refresh.');
@@ -969,10 +974,10 @@ async function openDraftFile(file){
       'Choose the original file for each source. Names and decoded metadata must match; matching metadata alone does not verify identity.';sync();
   }catch(error){if(activeDraft(job))finishDraft(job,errorText(error)+' Existing project unchanged.');}
 }
-async function relinkDraftFile(file){
+async function relinkDraftFile(file,sourceId=null,batch=false){
   const ui=draftUI(),job=draftJob;
-  if(!ui||!file||!job?.parsed||job.working||!activeDraft(job))return;
-  const expected=job.parsed.sources[job.staged.size];if(!expected)return;
+  if(!ui||!file||!job?.parsed||job.working||!!job.batch!==batch||!activeDraft(job))return false;
+  const expected=pendingDraftSources61(job).find(slot=>sourceId===null||slot.id===sourceId);if(!expected)return false;
   const isAudio=!Object.hasOwn(expected,'width'),isImage=editorCore.isOverlayImageType?.(expected.type);
   const isMoving=job.parsed.project.clips.some(c=>c.visualLayers?.some(l=>l.source.id===expected.id&&editorCore.isMovingVisualLayer?.(l)));
   job.working=true;ui.status.textContent='Checking the selected local media…';sync();
@@ -1009,15 +1014,29 @@ async function relinkDraftFile(file){
     ui.status.textContent=job.staged.size===job.parsed.sources.length?
       (job.fingerprints?'All sources match their metadata and content fingerprints. Confirm, then restore.':'All sources match their metadata. Confirm they are the original media files, then restore.'):
       'Source matched. Choose the next original media file.';
+    return true;
   }catch(error){if(activeDraft(job))ui.status.textContent=errorText(error)+' Try the original file again, or cancel. Existing project unchanged.';}
   finally{
     try{if(probe)unload(probe);}finally{if(url)URL.revokeObjectURL(url);bitmap?.close();frames?.forEach(f=>f.close());}
     if(activeDraft(job)){job.working=false;sync();}
   }
 }
+async function relinkDraftBatch61(files){
+  const job=draftJob,ui=draftUI();
+  if(!ui||!job?.parsed||job.working||job.batch||!activeDraft(job)||!files.length)return;
+  const pairs=editorCore.matchMediaBatch61(pendingDraftSources61(job),files);
+  job.batch=true;sync();let matched=0,failed=0;
+  try{
+    for(const pair of pairs){
+      if(!activeDraft(job))return;
+      if(await relinkDraftFile(pair.file,pair.sourceId,true))matched++;else failed++;
+    }
+    if(activeDraft(job))ui.status.textContent='Batch: '+matched+' validated, '+failed+' failed checks, '+pendingDraftSources61(job).length+' still needed. Unmatched or ambiguous files must be selected individually.'+(pendingDraftSources61(job).length?'':' Confirm the original media, then restore.');
+  }finally{if(activeDraft(job)){job.batch=false;sync();}}
+}
 function restoreDraft(){
   const ui=draftUI(),job=draftJob;
-  if(!ui||!job?.parsed||job.working||!activeDraft(job)||!ui.confirm.checked||job.staged.size!==job.parsed.sources.length)return;
+  if(!ui||!job?.parsed||job.working||job.batch||!activeDraft(job)||!ui.confirm.checked||job.staged.size!==job.parsed.sources.length)return;
   try{
     // Source IDs in portable documents are not identity proofs. Never replace
     // an existing ID/file used by Undo/Redo. Remap collisions to fresh IDs.
@@ -1035,6 +1054,7 @@ function restoreDraft(){
       ids.set(meta.id,id);additions.set(id,{file:staged.file,url:staged.url,...(staged.bitmap?{bitmap:staged.bitmap}:{}),...(staged.frames?{frames:staged.frames}:{})});
     }
     const next={...job.parsed.project,clips:job.parsed.project.clips.map(clip=>({...clip,source:{...clip.source,id:ids.get(clip.source.id)},...(clip.visualLayers?{visualLayers:clip.visualLayers.map(l=>({...l,source:{...l.source,id:ids.get(l.source.id)}}))}:{})}))};
+    if(next.mediaBins)next.mediaBins=next.mediaBins.map(b=>({...b,sourceId:ids.get(b.sourceId)}));
     if(next.audioTracks)next.audioTracks=next.audioTracks.map(t=>({...t,source:{...t.source,id:ids.get(t.source.id)}}));
     buildTimeline(next);
     const nextHistory=appendHistory(history,cursor,next);
@@ -1060,6 +1080,7 @@ function initDraft(){
   }
   ui.open.addEventListener('change',()=>{const file=ui.open.files?.[0];ui.open.value='';void openDraftFile(file);});
   ui.relink.addEventListener('change',()=>{const file=ui.relink.files?.[0];ui.relink.value='';void relinkDraftFile(file);});
+  $('draftBatch61')?.addEventListener('change',e=>{const files=Array.from(e.target.files??[]);e.target.value='';void relinkDraftBatch61(files);});
   ui.confirm.addEventListener('change',syncDraft);
   ui.restore.addEventListener('click',restoreDraft);
   ui.cancel.addEventListener('click',()=>cancelDraft());
@@ -1390,7 +1411,7 @@ function sync(){
     b.append(name,range);b.onclick=()=>typeof visualClipAction==='function'?visualClipAction(clip.id,true):choose(clip.id);li.append(b);return li;
   }));
   $('duration').textContent=stamp(totalDuration(p))+' total';
-  syncProjectTransport();syncAutoEdit();syncDraft();
+  syncProjectTransport();syncAutoEdit();syncDraft();if(typeof syncMedia61==='function')syncMedia61();
   const aspect=$('projectAspect');if(aspect){aspect.value=p.aspect??'source';aspect.disabled=block||!p.clips.length;}
   $('undo').disabled=busy()||cursor===0;$('redo').disabled=busy()||cursor===history.length-1;
   const i=p.clips.findIndex(x=>x.id===selected);
@@ -2938,6 +2959,8 @@ function initMotionUI(){
 }
 function commit(next,id=selected,reload=false){
   if(next===project())return;
+  if(typeof editorCore!=='undefined'&&editorCore.pruneMediaBins61)next=editorCore.pruneMediaBins61(next);
+  if(typeof duplicateReview61!=='undefined')duplicateReview61=null;
   invalidateAdvancedPreview();
   discardDraftDownload();invalidateAutoEdit('Project changed. Analyze for new suggestions.');
   if(!sequenceRun&&typeof stopIndependentAudio==='function')stopIndependentAudio();
@@ -3096,6 +3119,7 @@ $('clearHistory')?.addEventListener('click',()=>{
   status('Undo and redo history cleared. Current project preserved.');
 });
 function clear(){
+  if(typeof duplicateReview61!=='undefined')duplicateReview61=null;
   if(typeof clearExportQueue51==='function')clearExportQueue51();
   if(typeof autoColorOwner50!=='undefined')autoColorOwner50=null;
   if(typeof reference49!=='undefined'){reference49=null;colorOwner49=null;selectedColor49=null;}
@@ -4691,12 +4715,71 @@ function initTextUI(){
   initTextW39();initTranscriptUI();initCaptionReview60();$('captionAuto').onclick=generateLocalCaptions;window.addEventListener('pagehide',releaseSubtitleDownload);
 }
 
+// W61 media review never opens a media decoder or reads file bytes for search.
+let duplicateReview61=null;
+function syncMedia61(){
+  const panel=$('mediaPanel61');if(!panel||!editorCore.mediaInventory61||!editorCore.duplicateMediaCandidates61)return;
+  panel.hidden=false;if(!panel.open)return;
+  const rows=editorCore.mediaInventory61(project(),sources),list=$('mediaList61'),bin=$('mediaBinFilter61'),previous=bin.value;
+  const bins=[...new Set(rows.map(r=>r.bin).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
+  const options=[['all','All bins'],['none','Unassigned'],...bins.map(v=>['bin:'+v,v])];
+  if(JSON.stringify(options.map(o=>o[0]))!==JSON.stringify([...bin.options].map(o=>o.value))){
+    bin.replaceChildren(...options.map(([value,label])=>{const o=document.createElement('option');o.value=value;o.textContent=label;return o;}));if(options.some(o=>o[0]===previous))bin.value=previous;
+  }
+  if(duplicateReview61&&duplicateReview61.owner!==project())duplicateReview61=null;
+  const verified=duplicateReview61?.ids??new Set();
+  const filtered=editorCore.filterMedia61(rows.map(r=>({...r,possibleDuplicate:r.possibleDuplicate||verified.has(r.source.id)})),{query:$('mediaSearch61').value,kind:$('mediaKind61').value,issues:$('mediaIssues61').value,bin:bin.value==='all'?null:bin.value==='none'?'':bin.value.slice(4)});
+  const selectedId=list.value,blocked=busy()||loading;
+  list.replaceChildren(...filtered.map(r=>{const o=document.createElement('option');o.value=r.source.id;o.textContent=r.source.name+' · '+r.kind+' · '+r.uses+' use(s)'+(r.bin?' · '+r.bin:'')+(r.missing?' · Missing':'')+(verified.has(r.source.id)?' · Matching fingerprint':r.possibleDuplicate?' · Possible duplicate':'');return o;}));
+  if(filtered.some(r=>r.source.id===selectedId))list.value=selectedId;else if(filtered.length)list.selectedIndex=0;
+  const row=filtered.find(r=>r.source.id===list.value);
+  $('mediaSummary61').textContent=filtered.length+' of '+rows.length+' sources · '+rows.filter(r=>r.missing).length+' missing · '+rows.filter(r=>r.possibleDuplicate).length+' possible duplicates · '+verified.size+' fingerprint matches'+(rows.some(r=>r.missing)?' · Recover using a saved draft and original files.':'');
+  $('mediaDetail61').textContent=row?row.source.size.toLocaleString()+' bytes · '+(row.kind==='image'?'Still image':row.source.duration.toFixed(2)+' s')+(row.source.width?' · '+row.source.width+' × '+row.source.height:'')+(row.bin?' · Bin: '+row.bin:''):'No matching media.';
+  $('mediaBinName61').value=row?.bin??'';
+  for(const id of ['mediaBinName61','mediaBinApply61','mediaList61'])$(id).disabled=blocked||!row;
+  $('mediaGo61').disabled=blocked||!row?.clipIds.length||row.missing;
+  const candidates=editorCore.duplicateMediaCandidates61(rows);
+  $('mediaHash61').disabled=blocked||!candidates.length||candidates.length>256||!draftUI()?.verified;
+  $('mediaHashCancel61').hidden=draftJob?.mode!=='duplicates';
+  $('mediaHashInfo61').textContent=draftJob?.mode==='duplicates'?'Reading full local files…':duplicateReview61?verified.size+' sources share matching full-content fingerprints. No media changed.':candidates.length+' same-size sources eligible for full-content duplicate review.';
+  $('mediaReuse61').disabled=blocked||!row||row.kind!=='video'||row.missing||!sources.get(row.source.id)?.file||(!project().clips.some(c=>c.source.id===row.source.id));
+}
+async function reviewMediaDuplicates61(){
+  if(busy()||loading)return;
+  const rows=editorCore.mediaInventory61(project(),sources),ids=editorCore.duplicateMediaCandidates61(rows);
+  if(!ids.length||ids.length>256||!draftUI()?.verified)return;
+  const job=beginDraft('duplicates');if(!job)return;duplicateReview61=null;syncMedia61();
+  try{
+    job.hashModule=await loadDraftFingerprintModule(job.controller.signal);if(!activeDraft(job))return;
+    const byHash=new Map();
+    for(const [index,id] of ids.entries()){
+      const item=sources.get(id),file=item?.file;
+      if(!file||!activeDraft(job))throw aborted();
+      const value=await hashDraftFile(job,file,index+1,ids.length);
+      if(!activeDraft(job)||sources.get(id)!==item)throw aborted();
+      if(!byHash.has(value))byHash.set(value,[]);byHash.get(value).push(id);
+    }
+    duplicateReview61={owner:job.captured,ids:new Set([...byHash.values()].filter(group=>group.length>1).flat())};
+    finishDraft(job,'Duplicate media review complete. Original files unchanged.');
+  }catch(e){if(activeDraft(job))finishDraft(job,errorText(e)+' Original files unchanged.');}
+}
+function initMedia61(){
+  if(!$('mediaPanel61')||!editorCore.mediaInventory61)return;
+  $('mediaPanel61').addEventListener('toggle',syncMedia61);
+  $('mediaHash61').onclick=()=>void reviewMediaDuplicates61();$('mediaHashCancel61').onclick=()=>cancelDraft('Duplicate review cancelled. Original files unchanged.');
+  for(const id of ['mediaSearch61','mediaKind61','mediaIssues61','mediaBinFilter61','mediaList61'])$(id).addEventListener(id==='mediaSearch61'?'input':'change',syncMedia61);
+  $('mediaBinApply61').onclick=()=>{if(busy()||loading)return;try{const id=$('mediaList61').value;commit(editorCore.assignMediaBin61(project(),id,$('mediaBinName61').value));status('Media bin updated.');}catch(e){status(errorText(e));}};
+  $('mediaGo61').onclick=()=>{if(busy()||loading)return;const row=editorCore.mediaInventory61(project(),sources).find(r=>r.source.id===$('mediaList61').value);if(row?.clipIds.length&&!row.missing)void choose(row.clipIds[0]);};
+  $('mediaReuse61').onclick=()=>{if(busy()||loading)return;const source=project().clips.find(c=>c.source.id===$('mediaList61').value)?.source;if(!source||!sources.get(source.id)?.file)return;try{const id=uuid();previewStop();commit(addClip(project(),source,id),id,true);status('Added another full-length clip using existing media.');}catch(e){status(errorText(e));}};
+}
+
 initInspector();
 initAdvancedUI();
 initAutoEdit();
 initSmartUI();
 initEffectsUI();
 initDraft();
+initMedia61();
 initTimelineEdits();
 initVisualTimeline();
 initAudioUI();
