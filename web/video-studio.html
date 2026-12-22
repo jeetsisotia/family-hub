@@ -140,7 +140,7 @@
   </section>
   <section id="autoEditPanel" class="auto-edit" aria-labelledby="autoEditHeading" hidden>
     <div class="panel-heading"><h2 id="autoEditHeading">Auto Edit</h2><span class="local-indicator">On-device draft suggestions</span></div>
-    <p class="auto-edit-note">Suggest cuts from visual detail, lighting and frame changes. No uploads, face changes or semantic recognition. Original videos remain untouched.</p>
+    <p class="auto-edit-note">Suggest cuts from visual detail, lighting and frame changes. No uploads, face changes or semantic recognition. Original videos remain untouched. Auto Edit is unavailable after audio or image-layer edits.</p>
     <div class="auto-edit-inputs">
       <label>Video format <select id="autoEditMode" disabled><option value="reels">Reels · 9:16</option><option value="story">Stories · 9:16</option><option value="post">Posts · 4:5</option><option value="vlog">Vlog · 16:9</option><option value="cinematic">Cinematic · 16:9</option><option value="travel">Travel · 16:9</option><option value="custom">Custom · original framing</option></select></label>
       <label id="autoEditTargetLabel" hidden>Target duration (sec)<input id="autoEditTarget" type="number" inputmode="decimal" min=".1" max="3600" step=".1" value="30" disabled></label>
@@ -198,6 +198,23 @@
       <div class="audio-actions"><button id="clipApplyAudio" type="button">Apply audio</button><button id="clipDetachAudio" type="button">Detach audio</button></div>
     </div>
     <label>Title (optional)<input id="title" type="text" maxlength="120" autocomplete="off" placeholder="Add a title"></label>
+    <section id="visualLayerPanel" class="slip-controls" hidden>
+      <h3>Image layers</h3>
+      <label>Add local image<input type="file" id="visualLayerFile" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp"></label>
+      <p id="visualLayerHint" class="notice"></p>
+      <label>Layer<select id="visualLayerList"></select></label>
+      <fieldset id="visualLayerEditor" hidden>
+        <legend>Placement</legend>
+        <div class="pair"><label>Source start (s)<input type="number" min="0" step="any" id="visualLayerStart"></label><label>Source end (s)<input type="number" min="0" step="any" id="visualLayerEnd"></label></div>
+        <div class="pair"><label>Center X (%)<input type="number" min="0" max="100" step="any" id="visualLayerX"></label><label>Center Y (%)<input type="number" min="0" max="100" step="any" id="visualLayerY"></label></div>
+        <div class="pair"><label>Scale (%)<input type="number" min="5" max="100" step="any" id="visualLayerScale"></label><label>Rotation (°)<input type="number" min="-180" max="180" step="any" id="visualLayerRotation"></label></div>
+        <label>Opacity (%)<input type="number" min="0" max="100" step="any" id="visualLayerOpacity"></label>
+        <label class="audio-check"><input type="checkbox" id="visualLayerVisible"> Visible</label>
+        <button type="button" id="visualLayerApply">Apply layer</button>
+        <div class="pair"><button type="button" id="visualLayerBack">Move backward</button><button type="button" id="visualLayerFront">Move forward</button></div>
+        <button type="button" id="visualLayerRemove">Remove layer</button>
+      </fieldset>
+    </section>
   </fieldset>
   <fieldset id="grades" disabled>
     <legend>Basic colour correction</legend>

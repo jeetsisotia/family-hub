@@ -3,7 +3,7 @@
 // fingerprints, not media bytes, media URLs, credentials or a history.
 // They are not encrypted; all metadata (including fingerprints) may be
 // personal. No storage, file reading, hashing or network I/O here.
-import {NEUTRAL,ADVANCED_GRADE_KEYS,validateClipAdvancedGrade,validateSource,clipSpeed,buildTimeline,setProjectAspect,mediaFileType,audioFileType,validateAudioSource,validateAudioTrack,clipAudioState,AUDIO_KEYFRAME_LIMIT,AUDIO_MIX_KEYS,AUDIO_PROCESS_KEYS} from './video-editor-core.mjs';
+import {NEUTRAL,ADVANCED_GRADE_KEYS,validateClipAdvancedGrade,validateSource,clipSpeed,buildTimeline,setProjectAspect,mediaFileType,audioFileType,validateAudioSource,validateAudioTrack,clipAudioState,AUDIO_KEYFRAME_LIMIT,AUDIO_MIX_KEYS,AUDIO_PROCESS_KEYS,VISUAL_LAYER_LIMITS,VISUAL_LAYER_KEYS,validateVisualLayers,validateOverlaySource,visualLayerSources,isOverlayImageType,overlayImageType} from './video-editor-core.mjs';
 import {isVideoDraftFingerprint} from './video-draft-fingerprint.mjs';
 
 export const VIDEO_DRAFT_SCHEMA='sarah-video-draft';
@@ -23,6 +23,8 @@ export const VIDEO_DRAFT_MIX_VERSION=8;
 export const VIDEO_DRAFT_VERIFIED_MIX_VERSION=9;
 export const VIDEO_DRAFT_PROCESS_VERSION=10;
 export const VIDEO_DRAFT_VERIFIED_PROCESS_VERSION=11;
+export const VIDEO_DRAFT_LAYER_VERSION=12;
+export const VIDEO_DRAFT_VERIFIED_LAYER_VERSION=13;
 // Draft-document limits only, NOT file import, playback or export limits.
 // Full advanced records have 31 controls; at 512 clips and 256 sources the
 // maximum legitimate container count is 1+2+256+512*3=1795.
@@ -74,10 +76,10 @@ function number(value,min,max,label){
   if(typeof value!=='number'||!Number.isFinite(value)||value<min||value>max)fail(label);
   return value;
 }
-function checkedSource(value,allowAudio=false){
+function checkedSource(value,allowAudio=false,allowImage=false){
   const keys=allowAudio&&value&&!own(value,'width')?AUDIO_SOURCE_KEYS:SOURCE_KEYS;
   const source=record(value,keys,[],'source metadata');
-  const checked=keys===AUDIO_SOURCE_KEYS?validateAudioSource(source):validateSource(source);
+  const checked=keys===AUDIO_SOURCE_KEYS?validateAudioSource(source):allowImage&&isOverlayImageType(source.type)?validateOverlaySource(source):validateSource(source);
   // Core import truncates display names to 200 characters. A saved document
   // must already be canonical; do not silently change the restored metadata.
   if(keys.some(key=>!Object.is(source[key],checked[key])))fail('source metadata');
@@ -108,6 +110,20 @@ function checkedClip(value,source,allowKeys=true,allowMix=true,allowProcess=true
   if(own(value,'advancedGrade'))clip.advancedGrade=validateClipAdvancedGrade(value.advancedGrade);
   if(own(value,'audio'))clip.audio=clipAudioState({source,audio:checkedAudioRecord(value.audio,allowKeys,allowMix,allowProcess)});
   clipSpeed(clip);return clip;
+}
+function checkedLayers(raw,clip,resolve=null){
+  const values=array(raw,VISUAL_LAYER_LIMITS.perClip,'image layer list');
+  if(!values.length)fail('image layer list');
+  const visualLayers=values.map(value=>{
+    if(resolve){
+      const {sourceId,...info}=record(value,VISUAL_LAYER_KEYS.filter(k=>k!=='source').concat('sourceId'),[],'image layer');
+      const source=resolve(id(sourceId));if(!source||!isOverlayImageType(source.type))fail('image source reference');
+      return {...info,source};
+    }
+    const info=record(value,VISUAL_LAYER_KEYS,[],'image layer');
+    return {...info,source:checkedSource(info.source,false,true)};
+  });
+  return validateVisualLayers({...clip,visualLayers});
 }
 function countBytes(text){
   if(typeof text!=='string'||text.length>VIDEO_DRAFT_LIMITS.bytes||
@@ -161,7 +177,7 @@ function draftDocument(project){
   const values=array(input.clips,VIDEO_DRAFT_LIMITS.clips,'clip list'),aspect=checkAspect(input);
   const sources=new Map(),ids=new Set(),clips=[];
   for(const value of values){
-    const clipRecord=record(value,CLIP_KEYS,['speed','advancedGrade','audio'],'clip');
+    const clipRecord=record(value,CLIP_KEYS,['speed','advancedGrade','audio','visualLayers'],'clip');
     const source=checkedSource(clipRecord.source),clip=checkedClip(clipRecord,source);
     if(ids.has(clip.id))fail('duplicate clip ID');ids.add(clip.id);
     const previous=sources.get(source.id);
@@ -169,6 +185,14 @@ function draftDocument(project){
       if(SOURCE_KEYS.some(key=>!Object.is(previous[key],source[key])))fail('conflicting source metadata');
     }else{
       if(sources.size>=VIDEO_DRAFT_LIMITS.sources)fail('source count');sources.set(source.id,source);
+    }
+    if(own(clipRecord,'visualLayers')){
+      clip.visualLayers=checkedLayers(clipRecord.visualLayers,clip);
+      for(const layer of clip.visualLayers){
+        const src=layer.source,previous=sources.get(src.id);
+        if(previous){if(SOURCE_KEYS.some(k=>!Object.is(previous[k],src[k])))fail('conflicting source metadata');}
+        else{if(sources.size>=VIDEO_DRAFT_LIMITS.sources)fail('source count');sources.set(src.id,src);}
+      }
     }
     clips.push(clip);
   }
@@ -192,9 +216,10 @@ function draftDocument(project){
   const keys=[...clips,...tracks].some(t=>t.audio?.keyframes?.length);
   const mix=[...clips,...tracks].some(t=>t.audio&&AUDIO_MIX_KEYS.some(k=>own(t.audio,k)));
   const processing=[...clips,...tracks].some(t=>t.audio&&AUDIO_PROCESS_KEYS.some(k=>own(t.audio,k)));
-  const version=processing?VIDEO_DRAFT_PROCESS_VERSION:mix?VIDEO_DRAFT_MIX_VERSION:keys?VIDEO_DRAFT_KEYFRAME_VERSION:audio?VIDEO_DRAFT_AUDIO_VERSION:clips.some(c=>own(c,'advancedGrade'))?VIDEO_DRAFT_ADVANCED_VERSION:VIDEO_DRAFT_VERSION;
+  const layers=clips.some(c=>own(c,'visualLayers'));if(layers)visualLayerSources({clips,audioTracks:tracks});
+  const version=layers?VIDEO_DRAFT_LAYER_VERSION:processing?VIDEO_DRAFT_PROCESS_VERSION:mix?VIDEO_DRAFT_MIX_VERSION:keys?VIDEO_DRAFT_KEYFRAME_VERSION:audio?VIDEO_DRAFT_AUDIO_VERSION:clips.some(c=>own(c,'advancedGrade'))?VIDEO_DRAFT_ADVANCED_VERSION:VIDEO_DRAFT_VERSION;
   return {schema:VIDEO_DRAFT_SCHEMA,version,sources:Array.from(sources.values()),
-    clips:clips.map(({id,source,...rest})=>({id,sourceId:source.id,...rest})),...aspect,
+    clips:clips.map(({id,source,visualLayers,...rest})=>({id,sourceId:source.id,...rest,...(visualLayers?{visualLayers:visualLayers.map(({source,...layer})=>({...layer,sourceId:source.id}))}:{})})),...aspect,
     ...(own(input,'audioTracks')?{audioTracks:tracks.map(({source,...rest})=>({...rest,sourceId:source.id}))}:{})};
 }
 function checkedTrack(info,source,ids,allowKeys=true,allowMix=true,allowProcess=true){
@@ -219,7 +244,7 @@ export function serializeVerifiedVideoDraft(project,fingerprints){
     bySource.set(sourceId,entry.fingerprint);
   }
   if(!document.sources.length||bySource.size!==document.sources.length)fail('fingerprint source count');
-  document.version=document.version===VIDEO_DRAFT_PROCESS_VERSION?VIDEO_DRAFT_VERIFIED_PROCESS_VERSION:document.version===VIDEO_DRAFT_MIX_VERSION?VIDEO_DRAFT_VERIFIED_MIX_VERSION:document.version===VIDEO_DRAFT_KEYFRAME_VERSION?VIDEO_DRAFT_VERIFIED_KEYFRAME_VERSION:document.version===VIDEO_DRAFT_AUDIO_VERSION?VIDEO_DRAFT_VERIFIED_AUDIO_VERSION:VIDEO_DRAFT_VERIFIED_VERSION;
+  document.version=document.version===VIDEO_DRAFT_LAYER_VERSION?VIDEO_DRAFT_VERIFIED_LAYER_VERSION:document.version===VIDEO_DRAFT_PROCESS_VERSION?VIDEO_DRAFT_VERIFIED_PROCESS_VERSION:document.version===VIDEO_DRAFT_MIX_VERSION?VIDEO_DRAFT_VERIFIED_MIX_VERSION:document.version===VIDEO_DRAFT_KEYFRAME_VERSION?VIDEO_DRAFT_VERIFIED_KEYFRAME_VERSION:document.version===VIDEO_DRAFT_AUDIO_VERSION?VIDEO_DRAFT_VERIFIED_AUDIO_VERSION:VIDEO_DRAFT_VERIFIED_VERSION;
   document.sources=document.sources.map(source=>{
     if(!bySource.has(source.id))fail('missing source fingerprint');
     return {...source,fingerprint:bySource.get(source.id)};
@@ -233,14 +258,15 @@ function parseDraft(text,portable){
   countBytes(text);preflight(text);let raw;
   try{raw=JSON.parse(text);}catch{fail('JSON');}
   const input=record(raw,DRAFT_KEYS,['aspect','audioTracks'],'manifest');
-  const processing=[VIDEO_DRAFT_PROCESS_VERSION,VIDEO_DRAFT_VERIFIED_PROCESS_VERSION].includes(input.version);
+  const layers=[VIDEO_DRAFT_LAYER_VERSION,VIDEO_DRAFT_VERIFIED_LAYER_VERSION].includes(input.version);
+  const processing=layers||[VIDEO_DRAFT_PROCESS_VERSION,VIDEO_DRAFT_VERIFIED_PROCESS_VERSION].includes(input.version);
   const mix=processing||[VIDEO_DRAFT_MIX_VERSION,VIDEO_DRAFT_VERIFIED_MIX_VERSION].includes(input.version);
   const keys=mix||[VIDEO_DRAFT_KEYFRAME_VERSION,VIDEO_DRAFT_VERIFIED_KEYFRAME_VERSION].includes(input.version);
   const audio=keys||[VIDEO_DRAFT_AUDIO_VERSION,VIDEO_DRAFT_VERIFIED_AUDIO_VERSION].includes(input.version);
-  const verified=[VIDEO_DRAFT_VERIFIED_VERSION,VIDEO_DRAFT_VERIFIED_AUDIO_VERSION,VIDEO_DRAFT_VERIFIED_KEYFRAME_VERSION,VIDEO_DRAFT_VERIFIED_MIX_VERSION,VIDEO_DRAFT_VERIFIED_PROCESS_VERSION].includes(input.version);
+  const verified=[VIDEO_DRAFT_VERIFIED_VERSION,VIDEO_DRAFT_VERIFIED_AUDIO_VERSION,VIDEO_DRAFT_VERIFIED_KEYFRAME_VERSION,VIDEO_DRAFT_VERIFIED_MIX_VERSION,VIDEO_DRAFT_VERIFIED_PROCESS_VERSION,VIDEO_DRAFT_VERIFIED_LAYER_VERSION].includes(input.version);
   if(!audio&&own(input,'audioTracks'))fail('schema/version');
   if(input.schema!==VIDEO_DRAFT_SCHEMA||
-     (![VIDEO_DRAFT_VERSION,VIDEO_DRAFT_ADVANCED_VERSION,VIDEO_DRAFT_AUDIO_VERSION,VIDEO_DRAFT_KEYFRAME_VERSION,VIDEO_DRAFT_MIX_VERSION,VIDEO_DRAFT_PROCESS_VERSION].includes(input.version)&&!(portable&&verified)))fail('schema/version');
+     (![VIDEO_DRAFT_VERSION,VIDEO_DRAFT_ADVANCED_VERSION,VIDEO_DRAFT_AUDIO_VERSION,VIDEO_DRAFT_KEYFRAME_VERSION,VIDEO_DRAFT_MIX_VERSION,VIDEO_DRAFT_PROCESS_VERSION,VIDEO_DRAFT_LAYER_VERSION].includes(input.version)&&!(portable&&verified)))fail('schema/version');
   const aspect=checkAspect(input),sourceRecords=array(input.sources,VIDEO_DRAFT_LIMITS.sources,'source list');
   const clipRecords=array(input.clips,VIDEO_DRAFT_LIMITS.clips,'clip list'),bySource=new Map(),fingerprints=new Map();
   if(verified&&!sourceRecords.length)fail('fingerprint source count');
@@ -250,19 +276,21 @@ function parseDraft(text,portable){
       const keys=audio&&value&&!own(value,'width')?AUDIO_SOURCE_KEYS:SOURCE_KEYS;
       const {fingerprint,...metadata}=record(value,[...keys,'fingerprint'],[],'source metadata');
       if(!isVideoDraftFingerprint(fingerprint))fail('source fingerprint');
-      src=checkedSource(metadata,audio);
+      src=checkedSource(metadata,audio,layers);
       fingerprints.set(src.id,fingerprint);
-    }else src=checkedSource(value,audio);
+    }else src=checkedSource(value,audio,layers);
     if(bySource.has(src.id))fail('duplicate source ID');bySource.set(src.id,src);
   }
   const used=new Set(),ids=new Set(),clips=[];
   for(const value of clipRecords){
-    const info=record(value,DRAFT_CLIP_KEYS,input.version===VIDEO_DRAFT_VERSION?['speed']:audio?['speed','advancedGrade','audio']:['speed','advancedGrade'],'clip');
+    const info=record(value,DRAFT_CLIP_KEYS,input.version===VIDEO_DRAFT_VERSION?['speed']:layers?['speed','advancedGrade','audio','visualLayers']:audio?['speed','advancedGrade','audio']:['speed','advancedGrade'],'clip');
     const sourceId=id(info.sourceId),source=bySource.get(sourceId);
-    if(!source||!own(source,'width'))fail('missing source reference');
+    if(!source||!own(source,'width')||isOverlayImageType(source.type))fail('missing source reference');
     const clip=checkedClip(info,source,keys,mix,processing);
     if(ids.has(clip.id))fail('duplicate clip ID');ids.add(clip.id);
-    used.add(sourceId);clips.push(clip);
+    used.add(sourceId);
+    if(own(info,'visualLayers'))clip.visualLayers=checkedLayers(info.visualLayers,clip,sourceId=>{const src=bySource.get(sourceId);if(src)used.add(sourceId);return src;});
+    clips.push(clip);
   }
   if(input.version===VIDEO_DRAFT_ADVANCED_VERSION&&!clips.some(c=>own(c,'advancedGrade')))fail('schema/version');
   const tracks=[];
@@ -275,10 +303,11 @@ function parseDraft(text,portable){
   }
   if(keys&&!mix&&![...clips,...tracks].some(t=>t.audio?.keyframes?.length))fail('schema/version');
   if(mix&&!processing&&![...clips,...tracks].some(t=>t.audio&&AUDIO_MIX_KEYS.some(k=>own(t.audio,k))))fail('schema/version');
-  if(processing&&![...clips,...tracks].some(t=>t.audio&&AUDIO_PROCESS_KEYS.some(k=>own(t.audio,k))))fail('schema/version');
-  if(audio&&!own(input,'audioTracks')&&!clips.some(c=>own(c,'audio')))fail('schema/version');
+  if(processing&&!layers&&![...clips,...tracks].some(t=>t.audio&&AUDIO_PROCESS_KEYS.some(k=>own(t.audio,k))))fail('schema/version');
+  if(audio&&!layers&&!own(input,'audioTracks')&&!clips.some(c=>own(c,'audio')))fail('schema/version');
   if(used.size!==bySource.size)fail('unused source reference');
   const project={clips,...aspect,...(own(input,'audioTracks')?{audioTracks:tracks}:{})};buildTimeline(project);
+  if(layers){if(!clips.some(c=>own(c,'visualLayers')))fail('schema/version');visualLayerSources(project);}
   const result={project,sources:Array.from(used,id=>({...bySource.get(id)}))};
   if(portable){
     result.verification=verified?'content':'metadata';
@@ -304,7 +333,7 @@ export function parsePortableVideoDraft(text){
 // may be truncated by the core importer. No automatic name-based matching,
 // content-identity claim, byte read, URL creation or media decode occurs here.
 export function checkVideoDraftRelinkCandidate(expectedSource,file,decoded){
-  const source=checkedSource(expectedSource,true),audio=!own(source,'width');
+  const source=checkedSource(expectedSource,true,true),audio=!own(source,'width'),image=isOverlayImageType(source.type);
   if(typeof File!=='function'||typeof Blob!=='function'||!file||Object.getPrototypeOf(file)!==File.prototype||
      ['name','type','size'].some(key=>own(file,key)))fail('local File candidate');
   let name,type,size;
@@ -316,7 +345,7 @@ export function checkVideoDraftRelinkCandidate(expectedSource,file,decoded){
     type=Reflect.apply(Object.getOwnPropertyDescriptor(Blob.prototype,'type').get,file,[]);
     size=Reflect.apply(Object.getOwnPropertyDescriptor(Blob.prototype,'size').get,file,[]);
   }catch{fail('local File candidate');}
-  if(name.slice(0,200)!==source.name||size!==source.size||(audio?audioFileType({name,type}):mediaFileType({name,type}))!==source.type)fail('File metadata mismatch');
+  if(name.slice(0,200)!==source.name||size!==source.size||(image?overlayImageType({name,type}):audio?audioFileType({name,type}):mediaFileType({name,type}))!==source.type)fail('File metadata mismatch');
   const keys=audio?['duration']:['duration','width','height'];
   const metadata=record(decoded,keys,[],'decoded metadata');
   if(!keys.every(key=>Object.is(source[key],metadata[key])))fail('decoded metadata mismatch');

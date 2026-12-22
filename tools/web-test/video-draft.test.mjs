@@ -374,3 +374,21 @@ test('W35 processing metadata v10/v11 roundtrips without widening older schemas'
    const bad=structuredClone(doc);edit(bad);assert.throws(()=>parseVideoDraft(JSON.stringify(bad)));
  }
 });
+
+test('W36 image layers use v12/v13 source references, preserve audio edits and reject forged references',()=>{
+ const f=new File(['image'],'logo.png',{type:'image/png'}),img={id:'logo',name:f.name,type:f.type,size:f.size,duration:0,width:12,height:8};
+ let p=core.addVisualLayer(one(),'c1',img,'layer');p=core.editVisualLayer(p,'c1','layer',{start:2,end:5,rotation:45,opacity:.7});
+ p=core.editClipAudio(p,'c1',{eq:'voice'});p=core.splitClip(p,'c1',6,'c2');
+ const text=serializeVideoDraft(p),doc=JSON.parse(text);
+ assert.equal(doc.version,12);assert.deepEqual(doc.sources.map(s=>s.id),['s1','logo']);
+ assert.equal(doc.clips[0].visualLayers[0].sourceId,'logo');assert.ok(!('source' in doc.clips[0].visualLayers[0]));
+ assert.deepEqual(parseVideoDraft(text).project,p);
+ const binds=doc.sources.map((s,i)=>({sourceId:s.id,fingerprint:'sarah-video-draft-sha256-chain-v1:'+String(i).repeat(64)}));
+ const verified=serializeVerifiedVideoDraft(p,binds);assert.equal(JSON.parse(verified).version,13);
+ assert.deepEqual(parsePortableVideoDraft(verified).project,p);assert.throws(()=>parseVideoDraft(verified));
+ const candidate=checkVideoDraftRelinkCandidate(img,f,{duration:0,width:12,height:8});assert.equal(candidate.file,f);
+ assert.throws(()=>checkVideoDraftRelinkCandidate(img,f,{duration:0,width:13,height:8}));
+ for(const edit of [d=>d.version=10,d=>d.clips[0].visualLayers[0].sourceId='s1',d=>d.clips[0].visualLayers[0].opacity=2,d=>d.sources[1].duration=1,d=>d.clips[0].visualLayers[0].url='blob:bad']){
+   const bad=structuredClone(doc);edit(bad);assert.throws(()=>parseVideoDraft(JSON.stringify(bad)));
+ }
+});

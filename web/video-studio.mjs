@@ -21,7 +21,7 @@ const busy=()=>!!importAbort||!!exportAbort||!!analysisAbort||!!draftJob;
 const status=s=>{$('status').textContent=s;};
 function pruneSources(){
   for(const id of unreferencedSourceIds(history,sources.keys())){
-    const src=sources.get(id);if(src)URL.revokeObjectURL(src.url);
+    const src=sources.get(id);if(src){URL.revokeObjectURL(src.url);src.bitmap?.close();}
     sources.delete(id);
     if(typeof audioWaveCache!=='undefined'&&audioWaveCache.delete(src))audioWaveRevision++;
   }
@@ -91,9 +91,20 @@ function drawFrame(video,dest,clip) {
       if(!canTone)throw new Error('Manual tone processing is unavailable in this browser.');
       const image=ctx.getImageData(left,top,w,h);applyTone(image.data,clip.grade);ctx.putImageData(image,left,top);
     }
+    if(clip.visualLayers)drawVisualLayers(ctx,dest.width,dest.height,clip,video.currentTime);
     drawTitle(ctx,dest.width,dest.height,clip);
   }finally{ctx.restore();}
   return true;
+}
+function drawVisualLayers(ctx,width,height,clip,time){
+  for(const layer of editorCore.activeVisualLayers(clip,Math.min(time,clip.end-1e-6))){
+    const bitmap=sources.get(layer.source.id)?.bitmap;
+    if(!bitmap||bitmap.width!==layer.source.width||bitmap.height!==layer.source.height)throw new Error('An image overlay source is missing. Relink the original image.');
+    const g=editorCore.visualLayerGeometry(layer,width,height);
+    ctx.save();
+    try{ctx.globalAlpha=layer.opacity;ctx.translate(g.x,g.y);ctx.rotate(g.radians);ctx.drawImage(bitmap,-g.width/2,-g.height/2,g.width,g.height);}
+    finally{ctx.restore();}
+  }
 }
 function drawTitle(ctx,width,height,clip){
   if(clip.title){
@@ -192,6 +203,7 @@ function exportSupport(){
 function exportChoice(){
   if(busy()||loading||!previewReady)return null;
   const p=project(),original=originalCopyPlan(p);
+  if(p.clips.some(c=>c.visualLayers?.some(l=>!sources.get(l.source.id)?.bitmap)))return null;
   if(original&&typeof File==='function'&&sources.has(original.source.id))return {mode:'original',original};
   const mime=exportSupport();if(!mime)return null;
   try{
@@ -230,7 +242,7 @@ function syncAutoEdit(){
   const ui=autoEditUI();if(!ui)return;
   const running=!!analysisAbort,block=busy()||loading||document.hidden;
   ui.mode.disabled=block;ui.targetLabel.hidden=ui.mode.value!=='custom';ui.target.disabled=block||ui.targetLabel.hidden;
-  ui.analyze.disabled=block||!project().clips.length||!!project().audioTracks||project().clips.some(c=>Object.hasOwn(c,'audio'));
+  ui.analyze.disabled=block||!project().clips.length||!!project().audioTracks||project().clips.some(c=>Object.hasOwn(c,'audio')||Object.hasOwn(c,'visualLayers'));
   ui.progressRow.hidden=!running;ui.cancel.disabled=!running||analysisAbort.signal.aborted;
   ui.discard.disabled=block||!autoEditResult;
   for(const button of ui.results.querySelectorAll('button[data-auto-edit-apply]'))button.disabled=block||!autoEditResult;
@@ -301,7 +313,7 @@ function renderAutoEdit(result){
   ui.status.textContent=cards.length+' editable draft(s) · '+suggestions.aspect+' · '+suggestions.analyzedFrames+' sampled frames. Review proposed cuts or choose a draft to apply; project unchanged.';
 }
 async function analyzeAutoEdit(){
-  if(project().audioTracks||project().clips.some(c=>Object.hasOwn(c,'audio')))return;
+  if(project().audioTracks||project().clips.some(c=>Object.hasOwn(c,'audio')||Object.hasOwn(c,'visualLayers')))return;
   const ui=autoEditUI();if(!ui||busy()||loading||document.hidden||!project().clips.length)return;
   const options={mode:ui.mode.value};
   if(options.mode==='custom'){
@@ -411,8 +423,9 @@ function syncDraft(){
   ui.restorePanel.hidden=!job;ui.cancel.disabled=!job;
   ui.source.hidden=!slot;ui.relinkLabel.hidden=!slot;ui.relink.disabled=!slot||job.working;
   if(slot){
-    ui.source.textContent='Source '+(job.staged.size+1)+' of '+job.parsed.sources.length+': '+slot.name+' · '+(Object.hasOwn(slot,'width')?slot.width+' × '+slot.height:'Audio')+' · '+slot.duration+' s · '+slot.size+' bytes';
-    ui.relink.accept=Object.hasOwn(slot,'width')?'video/*,.mov,.mp4,.m4v,.webm':'audio/*,.wav,.mp3,.m4a,.aac,.ogg,.flac,.opus';
+    const image=editorCore.isOverlayImageType?.(slot.type);
+    ui.source.textContent='Source '+(job.staged.size+1)+' of '+job.parsed.sources.length+': '+slot.name+' · '+(Object.hasOwn(slot,'width')?slot.width+' × '+slot.height:'Audio')+(image?' · Still image':' · '+slot.duration+' s')+' · '+slot.size+' bytes';
+    ui.relink.accept=image?'image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp':Object.hasOwn(slot,'width')?'video/*,.mov,.mp4,.m4v,.webm':'audio/*,.wav,.mp3,.m4a,.aac,.ogg,.flac,.opus';
   }
   const ready=restoring&&!!job.parsed&&!job.working&&!slot;
   ui.confirmLabel.hidden=!ready;ui.confirm.disabled=!ready;ui.restore.hidden=!ready;ui.restore.disabled=!ready||!ui.confirm.checked;
@@ -420,7 +433,7 @@ function syncDraft(){
 function finishDraft(job,message){
   if(draftJob!==job)return;
   draftJob=null;job.controller.abort();
-  for(const item of job.staged.values())URL.revokeObjectURL(item.url);
+  for(const item of job.staged.values()){URL.revokeObjectURL(item.url);item.bitmap?.close();}
   job.staged.clear();
   const ui=draftUI();if(ui){ui.confirm.checked=false;ui.relink.value='';ui.open.value='';ui.status.textContent=message;}
   sync();
@@ -501,6 +514,7 @@ async function prepareDraftDownload(verified=false){
     if([...job.captured.clips,...(job.captured.audioTracks??[])].some(t=>t.audio?.keyframes?.length)&&module.VIDEO_DRAFT_KEYFRAME_VERSION!==6)throw new Error('Keyframe draft tools need a refresh.');
     if([...job.captured.clips,...(job.captured.audioTracks??[])].some(t=>t.audio?.pan||t.audio?.fadeInCurve||t.audio?.fadeOutCurve)&&module.VIDEO_DRAFT_MIX_VERSION!==8)throw new Error('Audio mix draft tools need a refresh.');
     if([...job.captured.clips,...(job.captured.audioTracks??[])].some(t=>t.audio?.normalization||t.audio?.eq||t.audio?.compress)&&module.VIDEO_DRAFT_PROCESS_VERSION!==10)throw new Error('Audio processing draft tools need a refresh.');
+    if(job.captured.clips.some(c=>c.visualLayers)&&module.VIDEO_DRAFT_LAYER_VERSION!==12)throw new Error('Image layer draft tools need a refresh.');
     let text=module.serializeVideoDraft(job.captured);
     if(verified){
       requireVerifiedDraftTools(module,ui);
@@ -515,7 +529,7 @@ async function prepareDraftDownload(verified=false){
       const references=slots.map(slot=>{
         const item=sources.get(slot.id),file=item?.file;
         if(typeof File!=='function'||!(file instanceof File)||file.name.slice(0,200)!==slot.name||
-           file.size!==slot.size||(Object.hasOwn(slot,'width')?mediaFileType(file):editorCore.audioFileType(file))!==slot.type)
+           file.size!==slot.size||(editorCore.isOverlayImageType?.(slot.type)?editorCore.overlayImageType(file):Object.hasOwn(slot,'width')?mediaFileType(file):editorCore.audioFileType(file))!==slot.type)
           throw new Error('An original project video is unavailable. Relink before creating a verified draft.');
         return {slot,item,file};
       });
@@ -573,6 +587,11 @@ async function openDraftFile(file){
     if([...parsed.project.clips,...(parsed.project.audioTracks??[])].some(t=>t.audio?.normalization||t.audio?.eq||t.audio?.compress)&&typeof editorCore.audioProcessing!=='function')throw new Error('Audio processing tools need a refresh.');
     if([...parsed.project.clips,...(parsed.project.audioTracks??[])].some(t=>t.audio?.keyframes?.length)&&typeof editorCore.keyframeGainAt!=='function')throw new Error('Keyframe draft tools need a refresh.');
     if((parsed.project.audioTracks||parsed.project.clips.some(c=>Object.hasOwn(c,'audio')))&&!audioAvailable())throw new Error('Audio draft tools need a refresh.');
+    if(parsed.project.clips.some(c=>c.visualLayers)){
+      if(typeof editorCore.validateVisualLayers!=='function'||typeof window.createImageBitmap!=='function')throw new Error('Image layer tools are unavailable in this browser. Refresh or use a supported browser.');
+      const count=parsed.sources.filter(s=>editorCore.isOverlayImageType(s.type)).length;
+      if([...sources.values()].filter(s=>s.bitmap).length+count>editorCore.VISUAL_LAYER_LIMITS.sources)throw new Error('Image memory limit: clear unused edit history or the temporary project before restoring this draft.');
+    }
     if(!parsed.project.clips.length)throw new Error('This draft contains no video clips.');
     if(parsed.project.clips.some(clip=>Object.hasOwn(clip,'advancedGrade'))){
       if(!advancedUIAvailable())throw new Error('Advanced-grade draft preview is not available in this editor or browser.');
@@ -590,41 +609,43 @@ async function relinkDraftFile(file){
   const ui=draftUI(),job=draftJob;
   if(!ui||!file||!job?.parsed||job.working||!activeDraft(job))return;
   const expected=job.parsed.sources[job.staged.size];if(!expected)return;
-  const isAudio=!Object.hasOwn(expected,'width');
+  const isAudio=!Object.hasOwn(expected,'width'),isImage=editorCore.isOverlayImageType?.(expected.type);
   job.working=true;ui.status.textContent='Checking the selected local media…';sync();
-  let probe=null,url=null;
+  let probe=null,url=null,bitmap=null;
   try{
-    if(typeof File!=='function'||!(file instanceof File)||file.name.slice(0,200)!==expected.name||file.size!==expected.size||(isAudio?editorCore.audioFileType(file):mediaFileType(file))!==expected.type)
+    if(typeof File!=='function'||!(file instanceof File)||file.name.slice(0,200)!==expected.name||file.size!==expected.size||(isImage?editorCore.overlayImageType(file):isAudio?editorCore.audioFileType(file):mediaFileType(file))!==expected.type)
       throw new Error('File metadata does not match this source.');
-    probe=document.createElement(isAudio?'audio':'video');probe.playsInline=true;probe.muted=true;probe.preload='auto';
-    url=URL.createObjectURL(file);if(isAudio)await loadAudioMedia(probe,url,job.controller.signal);else await loadVideo(probe,url,job.controller.signal,null);
+    url=URL.createObjectURL(file);
+    if(isImage)bitmap=await decodeOverlayImage(file,job.controller.signal);
+    else{probe=document.createElement(isAudio?'audio':'video');probe.playsInline=true;probe.muted=true;probe.preload='auto';
+      if(isAudio)await loadAudioMedia(probe,url,job.controller.signal);else await loadVideo(probe,url,job.controller.signal,null);}
     if(!activeDraft(job))return;
-    const candidate=job.module.checkVideoDraftRelinkCandidate(expected,file,isAudio?{duration:probe.duration}:{duration:probe.duration,width:probe.videoWidth,height:probe.videoHeight});
+    const candidate=job.module.checkVideoDraftRelinkCandidate(expected,file,isImage?{duration:0,width:bitmap.width,height:bitmap.height}:isAudio?{duration:probe.duration}:{duration:probe.duration,width:probe.videoWidth,height:probe.videoHeight});
     if(candidate.sourceId!==expected.id||candidate.file!==file||candidate.identityVerified!==false||candidate.requiresConfirmation!==true)
       throw new Error('Draft relink module mismatch.');
     // Verify a decoded frame at a used trim position, not just a header.
     const clip=job.parsed.project.clips.find(value=>value.source.id===expected.id)??job.parsed.project.audioTracks?.find(value=>value.source.id===expected.id);
-    if(isAudio){await seekAudioMedia(probe,clip.start,job.controller.signal);if(probe.readyState<2)await waitFor(probe,'loadeddata',job.controller.signal);}else await seekVideo(probe,clip.start,job.controller.signal);
+    if(!isImage){if(isAudio){await seekAudioMedia(probe,clip.start,job.controller.signal);if(probe.readyState<2)await waitFor(probe,'loadeddata',job.controller.signal);}else await seekVideo(probe,clip.start,job.controller.signal);}
     if(!activeDraft(job))return;
-    if(probe.readyState<2||probe.seeking||!Number.isFinite(probe.currentTime)||Math.abs(probe.currentTime-clip.start)>.05)
+    if(!isImage&&(probe.readyState<2||probe.seeking||!Number.isFinite(probe.currentTime)||Math.abs(probe.currentTime-clip.start)>.05))
       throw new Error('Could not decode the selected video at the saved trim.');
     if(job.fingerprints){
       // Release the decoder before potentially lengthy full-file hashing.
-      unload(probe);probe=null;
+      if(probe)unload(probe);probe=null;
       const required=job.fingerprints.get(expected.id);
       if(!job.hashModule?.isVideoDraftFingerprint(required))throw new Error('Draft source fingerprint is missing.');
       const fingerprint=await hashDraftFile(job,file,job.staged.size+1,job.parsed.sources.length);
       if(!activeDraft(job))return;
       if(fingerprint!==required)throw new Error('File content does not match the saved fingerprint.');
-      job.staged.set(expected.id,{file,url,fingerprint});
-    }else job.staged.set(expected.id,{file,url});
-    url=null;
+      job.staged.set(expected.id,{file,url,fingerprint,...(bitmap?{bitmap}:{})});
+    }else job.staged.set(expected.id,{file,url,...(bitmap?{bitmap}:{})});
+    url=null;bitmap=null;
     ui.status.textContent=job.staged.size===job.parsed.sources.length?
       (job.fingerprints?'All sources match their metadata and content fingerprints. Confirm, then restore.':'All sources match their metadata. Confirm they are the original media files, then restore.'):
       'Source matched. Choose the next original media file.';
   }catch(error){if(activeDraft(job))ui.status.textContent=errorText(error)+' Try the original file again, or cancel. Existing project unchanged.';}
   finally{
-    try{if(probe)unload(probe);}finally{if(url)URL.revokeObjectURL(url);}
+    try{if(probe)unload(probe);}finally{if(url)URL.revokeObjectURL(url);bitmap?.close();}
     if(activeDraft(job)){job.working=false;sync();}
   }
 }
@@ -645,9 +666,9 @@ function restoreDraft(){
         throw new Error('Draft source verification is incomplete.');
       // Keep the original source in memory; fingerprint evidence belongs
       // only to the draft relink job and the explicitly saved manifest.
-      ids.set(meta.id,id);additions.set(id,{file:staged.file,url:staged.url});
+      ids.set(meta.id,id);additions.set(id,{file:staged.file,url:staged.url,...(staged.bitmap?{bitmap:staged.bitmap}:{})});
     }
-    const next={...job.parsed.project,clips:job.parsed.project.clips.map(clip=>({...clip,source:{...clip.source,id:ids.get(clip.source.id)}}))};
+    const next={...job.parsed.project,clips:job.parsed.project.clips.map(clip=>({...clip,source:{...clip.source,id:ids.get(clip.source.id)},...(clip.visualLayers?{visualLayers:clip.visualLayers.map(l=>({...l,source:{...l.source,id:ids.get(l.source.id)}}))}:{})}))};
     if(next.audioTracks)next.audioTracks=next.audioTracks.map(t=>({...t,source:{...t.source,id:ids.get(t.source.id)}}));
     buildTimeline(next);
     const nextHistory=appendHistory(history,cursor,next);
@@ -778,7 +799,8 @@ async function renderAdvancedPreview(task){
     if(size.width*size.height>57600)size=projectFrameSize(snapshot,clip,240);
     if(size.width>320||size.height>320||size.width*size.height>57600)throw new Error('Invalid advanced preview dimensions.');
     scratch=document.createElement('canvas');scratch.width=size.width;scratch.height=size.height;
-    const ctx=scratch.getContext('2d');if(!ctx||!drawFrame(player,scratch,{...clip,title:''}))throw new Error('Frame unavailable.');
+    const {visualLayers:overlayLayers,...baseClip}=clip;
+    const ctx=scratch.getContext('2d');if(!ctx||!drawFrame(player,scratch,{...baseClip,title:''}))throw new Error('Frame unavailable.');
     // Grade the video pixels, not the letterbox or overlay. The same basic
     // colour/tone renderer runs first; titles are composited after grading.
     const {left,top,width,height}=fitFrame(player.videoWidth,player.videoHeight,size.width,size.height);
@@ -787,7 +809,7 @@ async function renderAdvancedPreview(task){
     const pixels=await task.processor.process(image.data,width,height,grade,{signal:controller.signal});
     if(!active())return;
     image.data.set(pixels);ctx.putImageData(image,left,top);
-    ctx.save();try{drawTitle(ctx,size.width,size.height,clip);}finally{ctx.restore();}
+    ctx.save();try{if(overlayLayers)drawVisualLayers(ctx,size.width,size.height,clip,time);drawTitle(ctx,size.width,size.height,clip);}finally{ctx.restore();}
     canvas.width=size.width;canvas.height=size.height;
     const visible=canvas.getContext('2d');if(!visible)throw new Error('Canvas unavailable.');
     visible.drawImage(scratch,0,0);
@@ -1034,9 +1056,9 @@ function sync(){
     if($('clipSpeed'))$('clipSpeed').value=String(clipSpeed(c));
     for(const key of [...BASIC_KEYS,...TONE_KEYS]){$(key).value=String(c.grade[key]);$(key+'Value').textContent=String(c.grade[key]);}
   }
-  syncAdvancedUI();syncAdvancedPreviewDisplay();syncTimelineEdits();if(typeof syncAudioUI==='function')syncAudioUI();
+  syncAdvancedUI();syncAdvancedPreviewDisplay();syncTimelineEdits();if(typeof syncAudioUI==='function')syncAudioUI();if(typeof syncVisualLayerUI==='function')syncVisualLayerUI();
   $('limits').textContent='The active project is temporary; save a separate metadata draft to resume later. Clear or leave this page to remove local media. '+(!canColour?'Basic colour rendering is unsupported here. ':'')+(!canTone?'Manual tone rendering is unsupported here. ':'')+
-    'No fixed import byte, duration, source-count or clip-count quota; device resources and decoding still apply (4096 px source edge). Undo/redo retains 30 edit steps; clear edit history to release removed media. An unchanged single clip can be saved without re-encoding or a fixed byte quota; original metadata is retained. '+(!exportSupport()?'This browser cannot record the edited canvas with audio. ': 'Experimental edited export: 1–60 sec, up to 32 clips, up to 1280 px, 30 fps target; temporary 100 MiB recording buffer for memory safety. Preview volume control may vary by browser. ')+
+    'No fixed video import byte, duration, source-count or clip-count quota; image layers have separate limits. Device resources and decoding still apply (4096 px source edge). Undo/redo retains 30 edit steps; clear edit history to release removed media. An unchanged single clip can be saved without re-encoding or a fixed byte quota; original metadata is retained. '+(!exportSupport()?'This browser cannot record the edited canvas with audio. ': 'Experimental edited export: 1–60 sec, up to 32 clips, up to 1280 px, 30 fps target; temporary 100 MiB recording buffer for memory safety. Preview volume control may vary by browser. ')+
     'Manual tone uses a reduced-resolution preview; export with manual tone is disabled pending frame-rate and colour-quality verification. Advanced grading offers paused-frame SDR preview only; playback and export with advanced grades are disabled. Speed changes are preview-only until timing and audio quality are verified. Multi-clip and mixed-audio exports are experimental; review the saved file.';
 }
 // Visual timeline state is transient and tied to the exact project and selection.
@@ -2239,6 +2261,79 @@ async function choose(id,{time=null,run=null}={}){
   }catch(e){if(!controller.signal.aborted){loading=false;status(errorText(e));}return false;}
   finally{if(previewAbort===controller){loading=false;sync();}}
 }
+// Local still images are decoded once into an immutable bitmap. Abort and
+// timeout release the UI; a decoder that resolves late closes its bitmap.
+let overlayDecodePending=false;
+function decodeOverlayImage(file,signal){
+  signalCheck(signal);
+  if(typeof window.createImageBitmap!=='function')return Promise.reject(new Error('Still-image decoding is unavailable in this browser.'));
+  if(overlayDecodePending)return Promise.reject(new Error('A previous image decode is still finishing. Try again shortly.'));
+  overlayDecodePending=true;
+  return new Promise((resolve,reject)=>{
+    let done=false,timer;
+    const finish=(error,bitmap)=>{if(done){bitmap?.close();return;}done=true;clearTimeout(timer);signal?.removeEventListener('abort',cancel);error?reject(error):resolve(bitmap);};
+    const cancel=()=>finish(aborted());signal?.addEventListener('abort',cancel,{once:true});
+    timer=setTimeout(()=>finish(new Error('Image decoding timed out.')),12000);
+    Promise.resolve().then(()=>{signalCheck(signal);return window.createImageBitmap(file);}).then(bitmap=>{overlayDecodePending=false;finish(null,bitmap);},()=>{overlayDecodePending=false;finish(new Error('Image could not be decoded.'));});
+    if(signal?.aborted)cancel();
+  });
+}
+let layerSelection=null,layerOwner=null;
+const layerUI=()=>{
+  const u={box:$('visualLayerPanel'),file:$('visualLayerFile'),list:$('visualLayerList'),editor:$('visualLayerEditor'),
+    start:$('visualLayerStart'),end:$('visualLayerEnd'),x:$('visualLayerX'),y:$('visualLayerY'),scale:$('visualLayerScale'),rotation:$('visualLayerRotation'),
+    opacity:$('visualLayerOpacity'),visible:$('visualLayerVisible'),apply:$('visualLayerApply'),remove:$('visualLayerRemove'),back:$('visualLayerBack'),front:$('visualLayerFront'),hint:$('visualLayerHint')};
+  return Object.values(u).every(Boolean)?u:null;
+};
+function selectedVisualLayer(){return current()?.visualLayers?.find(l=>l.id===layerSelection);}
+function syncVisualLayerUI(){
+  const u=layerUI();if(!u)return;
+  u.box.hidden=typeof editorCore.addVisualLayer!=='function';if(u.box.hidden)return;
+  const c=current(),layers=c?.visualLayers??[],blocked=busy()||loading||!previewReady||document.hidden;
+  if(layerOwner?.id!==c?.id||!selectedVisualLayer())layerSelection=layers.at(-1)?.id??null;
+  const layer=selectedVisualLayer(),changed=layerOwner!==c||u.list.value!==layerSelection;
+  if(changed){u.list.replaceChildren(...layers.map((l,i)=>{const option=document.createElement('option');option.value=l.id;option.textContent=(i+1)+'. '+l.source.name+(l.visible?'':' · Hidden')+(l.end<=c.start||l.start>=c.end?' · Outside trim':'');return option;}));u.list.value=layerSelection??'';}
+  layerOwner=c;
+  u.file.disabled=blocked||!c||typeof window.createImageBitmap!=='function'||layers.length>=editorCore.VISUAL_LAYER_LIMITS.perClip||[...sources.values()].filter(s=>s.bitmap).length>=editorCore.VISUAL_LAYER_LIMITS.sources;
+  u.list.disabled=blocked||!layers.length;u.editor.hidden=!layer;u.editor.disabled=blocked||!layer;
+  u.hint.textContent=typeof window.createImageBitmap!=='function'?'Still-image decoding is unavailable in this browser.':'Up to 4 layers per clip and 8 retained image sources. PNG, JPEG or WebP · 8 MiB · 2 megapixels. Clear unused edit history to release removed images.';
+  if(!layer)return;
+  if(changed){u.start.value=String(layer.start);u.end.value=String(layer.end);u.x.value=String(layer.x*100);u.y.value=String(layer.y*100);u.scale.value=String(layer.scale*100);u.rotation.value=String(layer.rotation);u.opacity.value=String(layer.opacity*100);u.visible.checked=layer.visible;}
+  u.start.max=u.end.max=String(c.source.duration);u.back.disabled=blocked||layers[0]===layer;u.front.disabled=blocked||layers.at(-1)===layer;
+}
+async function importVisualLayer(file){
+  const u=layerUI(),c=current(),owner=project();
+  if(!u||!file||!c||busy()||loading||!previewReady||document.hidden)return;
+  if((c.visualLayers??[]).length>=editorCore.VISUAL_LAYER_LIMITS.perClip||[...sources.values()].filter(s=>s.bitmap).length>=editorCore.VISUAL_LAYER_LIMITS.sources){status('Image layer limit reached. Remove a layer or clear unused history.');return;}
+  const type=editorCore.overlayImageType(file);
+  if(!type||file.size<1||file.size>editorCore.VISUAL_LAYER_LIMITS.bytes){status('Choose a PNG, JPEG or WebP image up to 8 MiB.');return;}
+  previewStop();const controller=new AbortController(),token=generation;importAbort=controller;
+  if($('cancelImport'))$('cancelImport').disabled=false;
+  if($('importProgress')){$('importProgress').max=1;$('importProgress').value=0;}
+  sync();status('Decoding local image…');let bitmap=null,url=null;
+  try{
+    bitmap=await decodeOverlayImage(file,controller.signal);signalCheck(controller.signal);
+    if(importAbort!==controller||generation!==token||project()!==owner||current()!==c)return;
+    const id=uuid(),layerId=uuid();if(sources.has(id))throw new Error('Image source ID collision. Retry importing.');
+    const source=editorCore.validateOverlaySource({id,name:file.name,type,size:file.size,duration:0,width:bitmap.width,height:bitmap.height});
+    const next=editorCore.addVisualLayer(owner,c.id,source,layerId);
+    url=URL.createObjectURL(file);sources.set(id,{file,url,bitmap});bitmap=null;url=null;
+    importAbort=null;layerSelection=layerId;commit(next);status('Image layer added. Edit its placement and source-time range.');
+  }catch(e){if(importAbort===controller&&!controller.signal.aborted)status(errorText(e));}
+  finally{bitmap?.close();if(url)URL.revokeObjectURL(url);if(importAbort===controller){importAbort=null;sync();}}
+}
+function initVisualLayers(){
+  const u=layerUI();if(!u||typeof editorCore.addVisualLayer!=='function')return;
+  const apply=fn=>{const c=current(),l=selectedVisualLayer();if(!c||!l||busy()||loading||document.hidden||!previewReady)return;
+    try{const next=fn(project(),c.id,l.id);if(next!==project()){previewStop();commit(next);}}catch(e){status(errorText(e));}};
+  const number=el=>{if(!el.value.trim())throw new Error('Enter a layer value.');return Number(el.value);};
+  u.file.addEventListener('change',()=>{const file=u.file.files?.[0];u.file.value='';void importVisualLayer(file);});
+  u.list.addEventListener('change',()=>{layerSelection=u.list.value;layerOwner={id:current()?.id};syncVisualLayerUI();});
+  u.apply.addEventListener('click',()=>apply((p,c,id)=>editorCore.editVisualLayer(p,c,id,{start:number(u.start),end:number(u.end),x:number(u.x)/100,y:number(u.y)/100,scale:number(u.scale)/100,rotation:number(u.rotation),opacity:number(u.opacity)/100,visible:u.visible.checked})));
+  u.remove.addEventListener('click',()=>apply(editorCore.removeVisualLayer));
+  u.back.addEventListener('click',()=>apply((p,c,id)=>editorCore.moveVisualLayer(p,c,id,-1)));
+  u.front.addEventListener('click',()=>apply((p,c,id)=>editorCore.moveVisualLayer(p,c,id,1)));
+}
 function commit(next,id=selected,reload=false){
   if(next===project())return;
   invalidateAdvancedPreview();
@@ -2395,14 +2490,14 @@ $('clearHistory')?.addEventListener('click',()=>{
 });
 function clear(){
   invalidateAdvancedPreview();cancelDraft('Draft operation discarded.');discardDraftDownload();interruptAutoEdit('Project discarded.');generation++;previewAbort?.abort();importAbort?.abort();exportAbort?.abort();previewAbort=importAbort=exportAbort=null;
-  previewStop();if(typeof resetWaveform==='function')resetWaveform(audioUI());unload(player);for(const s of sources.values())URL.revokeObjectURL(s.url);sources.clear();
+  previewStop();if(typeof resetWaveform==='function')resetWaveform(audioUI());unload(player);for(const s of sources.values()){URL.revokeObjectURL(s.url);s.bitmap?.close();}sources.clear();
   if(typeof audioWaveCache!=='undefined'){audioWaveCache.clear();audioWaveRevision++;}
   history=[newProject()];cursor=0;selected=null;loading=false;previewReady=false;previewFrameOwner=previewFrameSize=null;discardResult();canvas.width=640;canvas.height=360;
   $('export-panel').hidden=true;$('files').value='';$('time').textContent='0:00 / 0:00';sync();status('Project discarded. Original files are untouched.');
 }
 $('clear').onclick=()=>{if((!sources.size&&!draftJob)||confirm('Discard the temporary project? Original files will not be changed.'))clear();};
 window.addEventListener('pagehide',clear);
-document.addEventListener('visibilitychange',()=>{if(document.hidden){invalidateAdvancedPreview();previewStop();exportAbort?.abort();if(analysisAbort||autoEditResult)interruptAutoEdit('Auto Edit cleared when page was hidden. Analyze again.');}else if(current()&&Object.hasOwn(current(),'advancedGrade'))paint();syncAutoEdit();syncAdvancedUI();syncTimelineEdits();if(typeof syncProjectTransport==='function')syncProjectTransport();if(typeof syncAudioUI==='function')syncAudioUI();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){invalidateAdvancedPreview();previewStop();exportAbort?.abort();if(analysisAbort||autoEditResult)interruptAutoEdit('Auto Edit cleared when page was hidden. Analyze again.');}else if(current()&&Object.hasOwn(current(),'advancedGrade'))paint();syncAutoEdit();syncAdvancedUI();syncTimelineEdits();if(typeof syncProjectTransport==='function')syncProjectTransport();if(typeof syncAudioUI==='function')syncAudioUI();if(typeof syncVisualLayerUI==='function')syncVisualLayerUI();});
 
 // Real-time recording is not an offline renderer: fail closed on material
 // gaps or decoder interruptions instead of exporting a stretched/frozen frame.
@@ -2752,4 +2847,5 @@ initDraft();
 initTimelineEdits();
 initVisualTimeline();
 initAudioUI();
+initVisualLayers();
 sync();

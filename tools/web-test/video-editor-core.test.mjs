@@ -850,3 +850,27 @@ test('W35 whole-source sample peak analysis is stereo-aware, bounded and rejects
  for(const patch of [{normalization:5},{normalization:0},{eq:'custom'},{compress:1}])assert.throws(()=>m.editClipAudio(p,'c1',patch));
  assert.deepEqual(m.editClipAudio(p,'c1',{normalization:1,eq:'flat',compress:false}).clips[0].audio,undefined);
 });
+
+test('W36 image layers stay immutable, source-anchored and ordered through trim/split/duplicate/export',()=>{
+ const image={id:'img',name:'logo.png',type:'image/png',size:30,duration:0,width:300,height:150};
+ let p=m.addClip(m.newProject(),src,'c1');p=m.addVisualLayer(p,'c1',image,'a');p=m.addVisualLayer(p,'c1',image,'b');
+ const before=p;p=m.editVisualLayer(p,'c1','a',{start:2,end:6,x:.5,y:.5,scale:.5,rotation:90,opacity:.4});
+ assert.equal(before.clips[0].visualLayers[0].start,0);
+ assert.deepEqual(m.visualLayerGeometry(p.clips[0].visualLayers[0],800,600),{x:400,y:300,width:400,height:200,radians:Math.PI/2});
+ assert.deepEqual(m.activeVisualLayers(p.clips[0],1).map(l=>l.id),['b']);
+ assert.deepEqual(m.activeVisualLayers(p.clips[0],3).map(l=>l.id),['a','b']);
+ p=m.moveVisualLayer(p,'c1','a',1);assert.deepEqual(p.clips[0].visualLayers.map(l=>l.id),['b','a']);
+ assert.equal(m.originalCopyPlan(p),null);assert.deepEqual(m.exportPlan(p).clip.visualLayers,p.clips[0].visualLayers);
+ const split=m.splitClip(p,'c1',4,'c2'),dup=m.duplicateClip(split,'c2','c3');
+ assert.deepEqual(dup.clips[2].visualLayers,split.clips[1].visualLayers);
+ assert.deepEqual(m.activeVisualLayers(dup.clips[2],7).map(l=>l.id),['b']);
+ assert.deepEqual(m.unreferencedSourceIds([p,m.removeClip(p,'c1')],['s1','img']),[]);
+ assert.deepEqual(m.unreferencedSourceIds([m.removeClip(p,'c1')],['s1','img']),['s1','img']);
+ const mixed=m.editClipAudio(p,'c1',{fadeIn:1});assert.deepEqual(m.audioExportPlan(mixed).segments[0].clip.visualLayers,p.clips[0].visualLayers);
+ assert.throws(()=>m.editVisualLayer(p,'c1','b',{scale:2}));assert.throws(()=>m.editVisualLayer(p,'c1','b',{source:image}));
+ assert.throws(()=>m.addVisualLayer(p,'c1',{...image,id:'s1'},'c'));
+ assert.throws(()=>m.validateOverlaySource({...image,width:2048,height:2048}));
+ const hidden=m.editVisualLayer(p,'c1','a',{visible:false});assert.deepEqual(m.activeVisualLayers(hidden.clips[0],3).map(l=>l.id),['b']);
+ let empty=m.removeVisualLayer(m.removeVisualLayer(p,'c1','a'),'c1','b');assert.equal(empty.clips[0].visualLayers,undefined);
+ assert.ok(m.originalCopyPlan(empty));
+});

@@ -245,3 +245,7 @@ progress { accent-color:var(--accent); flex:1; min-width:60px; }
 
 #audioProcessing:not([hidden]) { display:grid; gap:8px; border-top:1px solid var(--border); padding-top:8px; }
 #audioProcessing p { margin:0; }
+
+#visualLayerPanel:not([hidden]),#visualLayerEditor:not([hidden]) { display:grid; gap:8px; min-width:0; }
+#visualLayerPanel h3 { margin:0; font-size:15px; }
+#visualLayerFile,#visualLayerList { min-width:0; max-width:100%; }

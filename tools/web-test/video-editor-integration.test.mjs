@@ -1749,3 +1749,62 @@ test('W35 unsupported processing fails preview closed rather than silently playi
  player.paused=false;assert.equal(ctx.syncAudioPreview(),false);assert.equal(player.paused,true);
  assert.ok(calls.status.some(x=>x.includes('EQ is unavailable')));
 });
+
+test('W36 composites timed layers in order and restores transform/opacity even on missing image',async()=>{
+ const {runInNewContext}=await import('node:vm'),m=await import('../../web/video-editor-core.mjs'),script=file('video-studio.mjs');
+ const image={id:'img',name:'logo.png',type:'image/png',size:1,duration:0,width:100,height:50};
+ let p=m.addClip(m.newProject(),{id:'vid',name:'v.mp4',type:'video/mp4',size:10,duration:4,width:640,height:360},'c');
+ p=m.addVisualLayer(p,'c',image,'a');p=m.editVisualLayer(p,'c','a',{start:1,end:3,x:.5,y:.5,scale:.5,opacity:.4});
+ const bitmap={width:100,height:50},sources=new Map([['img',{bitmap}]]),ctx={editorCore:m,sources};
+ runInNewContext(script.slice(script.indexOf('function drawVisualLayers('),script.indexOf('function drawTitle(')),ctx);
+ const events=[],canvas={save(){events.push('save');},restore(){events.push('restore');},translate(...v){events.push(v);},rotate(v){events.push(v);},drawImage(...v){events.push([this.globalAlpha,...v]);}};
+ ctx.drawVisualLayers(canvas,640,360,p.clips[0],.5);assert.deepEqual(events,[]);
+ ctx.drawVisualLayers(canvas,640,360,p.clips[0],2);
+ assert.deepEqual(events,['save',[320,180],0,[.4,bitmap,-160,-80,320,160],'restore']);
+ sources.clear();assert.throws(()=>ctx.drawVisualLayers(canvas,640,360,p.clips[0],2),/missing/);
+});
+test('W36 draft restore relinks image picker and remaps image IDs without replacing history assets',async()=>{
+ const h=await draftHarness(),{ctx,elements,draft,m,files}=h;
+ const image=new File(['image'],'logo.png',{type:'image/png'}),metadata={id:'logo',name:image.name,type:image.type,size:image.size,duration:0,width:12,height:8};
+ const p=m.addVisualLayer(h.saved,'c1',metadata,'layer');
+ const existing={file:image,url:'blob:old-image',bitmap:{width:12,height:8,close(){}}};ctx.sources.set('logo',existing);
+ let closes=0;ctx.window={createImageBitmap(){}};ctx.decodeOverlayImage=async()=>({width:12,height:8,close(){closes++;}});
+ await ctx.openDraftFile(new File([draft.serializeVideoDraft(p)],'layers.json',{type:'application/json'}));
+ await ctx.relinkDraftFile(files[0]);assert.match(elements.draftRelink.accept,/image\/png/);
+ await ctx.relinkDraftFile(image);assert.equal(ctx.draftJob.staged.get('logo').bitmap.width,12);
+ await ctx.relinkDraftFile(files[1]);elements.draftConfirm.checked=true;ctx.restoreDraft();
+ const restored=ctx.project(),id=restored.clips[0].visualLayers[0].source.id;
+ assert.notEqual(id,'logo');assert.equal(ctx.sources.get(id).file,image);assert.ok(ctx.sources.get(id).bitmap);
+ assert.equal(closes,0);assert.equal(restored.clips[0].visualLayers[0].start,p.clips[0].start);
+});
+test('W36 bitmap decode cancellation closes late results and prevents overlapping decode jobs',async()=>{
+ const {runInNewContext}=await import('node:vm'),script=file('video-studio.mjs');let release,closes=0;
+ const ctx={window:{createImageBitmap:()=>new Promise(resolve=>{release=resolve;})},setTimeout,clearTimeout,AbortController,aborted:()=>Error('cancelled'),signalCheck:s=>{if(s?.aborted)throw Error('cancelled');}};
+ runInNewContext(script.slice(script.indexOf('let overlayDecodePending='),script.indexOf('let layerSelection=')),ctx);
+ const controller=new AbortController(),job=ctx.decodeOverlayImage({},controller.signal);await new Promise(resolve=>setImmediate(resolve));controller.abort();await assert.rejects(job,/cancelled/);
+ await assert.rejects(ctx.decodeOverlayImage({},new AbortController().signal),/still finishing/);
+ release({close(){closes++;}});await new Promise(resolve=>setImmediate(resolve));assert.equal(closes,1);
+});
+test('W36 image import inspector, edit, order and removal commit only checked changes',async()=>{
+ const {runInNewContext}=await import('node:vm'),m=await import('../../web/video-editor-core.mjs'),script=file('video-studio.mjs');
+ const ids=['visualLayerPanel','visualLayerFile','visualLayerList','visualLayerEditor','visualLayerStart','visualLayerEnd','visualLayerX','visualLayerY','visualLayerScale','visualLayerRotation','visualLayerOpacity','visualLayerVisible','visualLayerApply','visualLayerRemove','visualLayerBack','visualLayerFront','visualLayerHint'];
+ const make=()=>({events:{},value:'',checked:false,children:[],addEventListener(k,f){this.events[k]=f;},replaceChildren(...children){this.children=children;}});
+ const e=Object.fromEntries(ids.map(id=>[id,make()])),sources=new Map(),events=[];let serial=0,closes=0;
+ const owner=m.addClip(m.newProject(),{id:'vid',name:'base.mp4',type:'video/mp4',size:10,duration:4,width:640,height:360},'c');
+ const ctx={$:id=>e[id],owner,editorCore:m,sources,project:()=>ctx.owner,current:()=>ctx.owner.clips[0],
+   busy:()=>!!ctx.importAbort,loading:false,previewReady:true,generation:0,importAbort:null,
+   document:{hidden:false,createElement:()=>make()},window:{createImageBitmap:async()=>({width:10,height:10,close(){closes++;}})},
+   status:msg=>events.push(msg),errorText:e=>e.message,previewStop(){},sync(){ctx.syncVisualLayerUI();},commit(next){events.push('commit');ctx.owner=next;ctx.sync();},
+   uuid:()=> 'new-'+(++serial),URL:{createObjectURL:()=> 'blob:image',revokeObjectURL(){}},
+   AbortController,setTimeout,clearTimeout,signalCheck:s=>{if(s?.aborted)throw Error('cancelled');},aborted:()=>Error('cancelled')};
+ runInNewContext(script.slice(script.indexOf('let overlayDecodePending='),script.indexOf('function commit(next,')),ctx);
+ ctx.initVisualLayers();ctx.sync();
+ await ctx.importVisualLayer({name:'logo.png',type:'image/png',size:20});
+ assert.equal(ctx.owner.clips[0].visualLayers.length,1);assert.equal(sources.size,1);assert.equal(e.visualLayerList.children.length,1);
+ e.visualLayerX.value='20';e.visualLayerOpacity.value='40';e.visualLayerApply.events.click();assert.equal(ctx.owner.clips[0].visualLayers[0].x,.2);
+ e.visualLayerScale.value='0';e.visualLayerApply.events.click();assert.equal(ctx.owner.clips[0].visualLayers[0].scale,.3);
+ await ctx.importVisualLayer({name:'second.png',type:'image/png',size:20});assert.equal(ctx.owner.clips[0].visualLayers.length,2);
+ const second=ctx.owner.clips[0].visualLayers[1].id;e.visualLayerBack.events.click();assert.equal(ctx.owner.clips[0].visualLayers[0].id,second);
+ e.visualLayerRemove.events.click();assert.equal(ctx.owner.clips[0].visualLayers.length,1);assert.equal(closes,0,'history retains removed image');
+ assert.equal(events.filter(x=>x==='commit').length,5);
+});

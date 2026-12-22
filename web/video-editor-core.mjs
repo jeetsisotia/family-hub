@@ -44,6 +44,80 @@ export function validateSource(s) {
   if (typeof s.name !== 'string') throw new Error('Invalid file name.');
   return {id:s.id,name:s.name.slice(0,200),type:s.type,size:s.size,duration:s.duration,width:s.width,height:s.height};
 }
+// W36: bounded still-image layers, anchored to the clip's source time.
+export const VISUAL_LAYER_LIMITS=Object.freeze({perClip:4,sources:8,bytes:8*1024*1024,maxEdge:2048,pixels:2*1024*1024});
+const IMAGE_TYPES=Object.freeze({'image/png':'png','image/jpeg':'jpg','image/webp':'webp'});
+export function isOverlayImageType(type){return Object.hasOwn(IMAGE_TYPES,type);}
+export function overlayImageType(file){
+  if(file.type)return isOverlayImageType(file.type)?file.type:'';
+  return ({png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',webp:'image/webp'})[file.name.split('.').pop()?.toLowerCase()]||'';
+}
+export function validateOverlaySource(s){
+  if(!s||!isOverlayImageType(s.type)||s.duration!==0)throw new Error('Choose a PNG, JPEG or WebP still image.');
+  identifier(s.id);validateFileSize(s.size);
+  if(s.size>VISUAL_LAYER_LIMITS.bytes)throw new Error('Overlay images must be at most 8 MiB.');
+  for(const k of ['width','height'])if(!Number.isInteger(s[k])||s[k]<1||s[k]>VISUAL_LAYER_LIMITS.maxEdge)throw new Error('Overlay image dimensions exceed 2048 px.');
+  if(s.width*s.height>VISUAL_LAYER_LIMITS.pixels)throw new Error('Overlay images must be at most 2 megapixels.');
+  if(typeof s.name!=='string')throw new Error('Invalid overlay name.');
+  return {id:s.id,name:s.name.slice(0,200),type:s.type,size:s.size,duration:0,width:s.width,height:s.height};
+}
+export const VISUAL_LAYER_KEYS=Object.freeze(['id','source','start','end','x','y','scale','rotation','opacity','visible']);
+export function validateVisualLayers(clip){
+  if(!Object.hasOwn(clip,'visualLayers'))return [];
+  const list=clip.visualLayers;
+  if(!Array.isArray(list)||!list.length||list.length>VISUAL_LAYER_LIMITS.perClip||Reflect.ownKeys(list).length!==list.length+1)throw new Error('Invalid image layer list.');
+  const ids=new Set();
+  return Array.from({length:list.length},(_,i)=>{
+    const d=Object.getOwnPropertyDescriptor(list,String(i)),raw=d?.value;
+    if(!d?.enumerable||!raw||Reflect.ownKeys(raw).length!==VISUAL_LAYER_KEYS.length||VISUAL_LAYER_KEYS.some(k=>!Object.getOwnPropertyDescriptor(raw,k)?.enumerable||!Object.hasOwn(Object.getOwnPropertyDescriptor(raw,k),'value')))throw new Error('Invalid image layer.');
+    const id=identifier(raw.id);if(ids.has(id))throw new Error('Duplicate layer ID.');ids.add(id);
+    const source=validateOverlaySource(raw.source),start=finite(raw.start,0,clip.source.duration,'layer start'),end=finite(raw.end,start,clip.source.duration,'layer end');
+    if(end-start<LIMITS.minClip-1e-9||typeof raw.visible!=='boolean')throw new Error('Invalid image layer range or visibility.');
+    return Object.freeze({id,source:Object.freeze(source),start,end,x:finite(raw.x,0,1,'layer X'),y:finite(raw.y,0,1,'layer Y'),
+      scale:finite(raw.scale,.05,1,'layer scale'),rotation:finite(raw.rotation,-180,180,'layer rotation'),opacity:finite(raw.opacity,0,1,'layer opacity'),visible:raw.visible});
+  });
+}
+export function visualLayerSources(p){
+  const metadata=new Map(),images=new Map();
+  const add=s=>{const sig=JSON.stringify(s);if(metadata.has(s.id)&&metadata.get(s.id)!==sig)throw new Error('Conflicting layer source ID.');metadata.set(s.id,sig);};
+  for(const c of p.clips){add(validateSource(c.source));for(const layer of validateVisualLayers(c)){add(layer.source);images.set(layer.source.id,layer.source);}}
+  for(const t of p.audioTracks??[])add(t.kind==='audio'?validateAudioSource(t.source):validateSource(t.source));
+  if(images.size>VISUAL_LAYER_LIMITS.sources)throw new Error('Up to eight image sources per project.');
+  return [...images.values()];
+}
+function setLayers(p,clipId,layers){
+  const i=locate(p,clipId),clip={...p.clips[i]};
+  if(layers.length){clip.visualLayers=layers;clip.visualLayers=Object.freeze(validateVisualLayers(clip));}
+  else delete clip.visualLayers;
+  const next={...p,clips:p.clips.map((c,j)=>i===j?clip:c)};visualLayerSources(next);return next;
+}
+export function addVisualLayer(p,clipId,source,id){
+  const c=p.clips[locate(p,clipId)],layers=validateVisualLayers(c);
+  return setLayers(p,clipId,[...layers,{id,source,start:c.start,end:c.end,x:.75,y:.25,scale:.3,rotation:0,opacity:1,visible:true}]);
+}
+export function editVisualLayer(p,clipId,id,patch){
+  const c=p.clips[locate(p,clipId)],layers=validateVisualLayers(c),i=layers.findIndex(l=>l.id===id);
+  if(i<0||!patch||Reflect.ownKeys(patch).some(k=>!VISUAL_LAYER_KEYS.slice(2).includes(k)))throw new Error('Invalid layer edit.');
+  const next={...layers[i],...patch};if(JSON.stringify(next)===JSON.stringify(layers[i]))return p;
+  return setLayers(p,clipId,layers.map((l,j)=>i===j?next:l));
+}
+export function removeVisualLayer(p,clipId,id){
+  const layers=validateVisualLayers(p.clips[locate(p,clipId)]);if(!layers.some(l=>l.id===id))throw new Error('Choose an image layer.');
+  return setLayers(p,clipId,layers.filter(l=>l.id!==id));
+}
+export function moveVisualLayer(p,clipId,id,delta){
+  if(delta!==1&&delta!==-1)throw new Error('Invalid layer move.');
+  const layers=validateVisualLayers(p.clips[locate(p,clipId)]),i=layers.findIndex(l=>l.id===id);
+  if(i<0)throw new Error('Choose an image layer.');if(i+delta<0||i+delta>=layers.length)return p;
+  [layers[i],layers[i+delta]]=[layers[i+delta],layers[i]];return setLayers(p,clipId,layers);
+}
+export function activeVisualLayers(clip,time){
+  return (clip.visualLayers??[]).filter(l=>l.visible&&l.opacity>0&&time>=l.start&&time<l.end);
+}
+export function visualLayerGeometry(layer,width,height){
+  const fit=Math.min(width/layer.source.width,height/layer.source.height)*layer.scale;
+  return {x:layer.x*width,y:layer.y*height,width:layer.source.width*fit,height:layer.source.height*fit,radians:layer.rotation*Math.PI/180};
+}
 export const newProject = () => ({clips:[]});
 export const CLIP_SPEEDS=Object.freeze([.5,.75,1,1.25,1.5,2]);
 export function clipSpeed(c){
@@ -351,7 +425,7 @@ function validateTimelineEditClip(c){
     if(!d?.enumerable||!Object.hasOwn(d,'value'))throw new Error('Invalid clip grade.');
     finite(d.value,-100,100,key);
   }
-  clipAudioState(c);return clipAdvancedGrade(c);
+  clipAudioState(c);validateVisualLayers(c);return clipAdvancedGrade(c);
 }
 // Copy the edit, not the media. The retained source ID is shared with the
 // original and every history state; the new clip ID is independently edited.
@@ -644,7 +718,7 @@ export function appendHistory(history,cursor,next){
 }
 export function unreferencedSourceIds(history,sourceIds){
   const retained=new Set();
-  for(const p of history){for(const c of p.clips)retained.add(c.source.id);for(const t of p.audioTracks??[])retained.add(t.source.id);}
+  for(const p of history){for(const c of p.clips){retained.add(c.source.id);for(const l of c.visualLayers??[])retained.add(l.source.id);}for(const t of p.audioTracks??[])retained.add(t.source.id);}
   return [...sourceIds].filter(id=>!retained.has(id));
 }
 export function gradeFilter(g) {
@@ -780,7 +854,7 @@ function validatedSequencePlan(p,allowSpeed) {
   if(!Array.isArray(p?.clips)||!p.clips.length||Reflect.ownKeys(p).some(k=>k!=='clips'&&k!=='aspect'))
     throw new Error('Invalid project for export.');
   const knownClipKeys=['id','source','start','end','grade','volume','title'];
-  const sourceMetadata=new Map();
+  const sourceMetadata=new Map();if(p.clips.some(c=>c?.visualLayers))visualLayerSources(p);
   const clips=p.clips.map(c=>{
     const hasSpeed=c&&Object.hasOwn(c,'speed');
     if(hasSpeed&&!allowSpeed)throw new Error('Speed-adjusted export is held until playback and audio quality are verified.');
@@ -788,7 +862,7 @@ function validatedSequencePlan(p,allowSpeed) {
       clipAdvancedGrade(c);
       throw new Error('Advanced grade export is held until frame-rate and colour quality are verified.');
     }
-    if(!c||Reflect.ownKeys(c).length!==knownClipKeys.length+(hasSpeed?1:0)||!knownClipKeys.every(k=>Object.hasOwn(c,k)))
+    if(!c||Reflect.ownKeys(c).length!==knownClipKeys.length+(hasSpeed?1:0)+(Object.hasOwn(c,'visualLayers')?1:0)||!knownClipKeys.every(k=>Object.hasOwn(c,k)))
       throw new Error('Unsupported clip edits.');
     identifier(c.id);const source=validateSource(c.source);
     const signature=JSON.stringify(source);
@@ -802,7 +876,7 @@ function validatedSequencePlan(p,allowSpeed) {
     const volume=finite(c.volume,0,1,'volume');
     if(typeof c.title!=='string'||c.title.length>120)throw new Error('Invalid title.');
     const speed=clipSpeed(c);
-    return {id:c.id,source,start:c.start,end:c.end,grade:adjustments,volume,title:c.title,...(speed===1?{}:{speed})};
+    return {id:c.id,source,start:c.start,end:c.end,grade:adjustments,volume,title:c.title,...(speed===1?{}:{speed}),...(Object.hasOwn(c,'visualLayers')?{visualLayers:validateVisualLayers(c)}:{})};
   });
   const snapshot={...p,clips},timeline=buildTimeline(snapshot);
   const duration=finite(timeline.duration,1,LIMITS.exportSeconds,'export duration (1–60s)');
@@ -852,6 +926,7 @@ export function experimentalSequenceExportPlan(p){
 export function audioExportPlan(p){
   if(!hasAudioEdits(p)||!p.clips.length)throw new Error('Choose a video project with audio edits.');
   if(Reflect.ownKeys(p).some(k=>!['clips','aspect','audioTracks'].includes(k)))throw new Error('Unsupported project edits.');
+  if(p.clips.some(c=>c.visualLayers))visualLayerSources(p);
   const clean=p.clips.map(({audio,...clip})=>clip);
   const plan=experimentalSequenceExportPlan({clips:clean,...(Object.hasOwn(p,'aspect')?{aspect:p.aspect}:{})});
   const segments=plan.segments.map((s,i)=>({...s,clip:{...s.clip,...(Object.hasOwn(p.clips[i],'audio')?{audio:clipAudioState(p.clips[i])}:{})}}));
