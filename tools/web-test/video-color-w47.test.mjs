@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {runInNewContext} from 'node:vm';
 import * as m from '../../web/video-editor-core.mjs';
@@ -42,7 +43,7 @@ test('scope distributions count visible pixels and position luma, RGB and chroma
 });
 test('W47 LUT draft v34/v35 persists while older readers reject fields',()=>{
  const p=m.setClipTools(p1(),'c',{color47:{...m.COLOR47_DEFAULT,look:'cool-teal',lut:m.parseCube47(cube())}}),c=p.clips[0];
- assert.ok(Object.isFrozen(c.effects42.color47.lut));assert.deepEqual(m.exportPlan(p).clip.effects42,c.effects42);assert.equal(m.originalCopyPlan(p),null);
+ assert.ok(Object.isFrozen(c.effects42.color47.lut));assert.throws(()=>m.exportPlan(p),/Cinematic\/selective grade export is held/);assert.equal(m.originalCopyPlan(p),null);
  const raw=draft.serializeVideoDraft(p);assert.equal(JSON.parse(raw).version,34);assert.deepEqual(draft.parseVideoDraft(raw).project,p);assert.throws(()=>draft.parseVideoDraft(JSON.stringify({...JSON.parse(raw),version:32})));
  const verified=draft.serializeVerifiedVideoDraft(p,[{sourceId:'s',fingerprint:alg+':'+ 'a'.repeat(64)}]);assert.equal(JSON.parse(verified).version,35);assert.deepEqual(draft.parsePortableVideoDraft(verified).project,p);
  assert.equal(m.restorationPreviewEdge(p),480);assert.equal(m.setClipTools(p,'c',{color47:null}).clips[0].effects42,undefined);
@@ -53,4 +54,32 @@ test('shared foreground renderer applies color with one readback',async()=>{
  const ctx={drawImage(){},getImageData(){reads++;return {data};},putImageData(){writes++;}};
  const c=m.setClipTools(p1(),'c',{color47:{...m.COLOR47_DEFAULT,look:'monochrome'}}).clips[0],fn=runInNewContext(code+';drawEffectForeground',{editorCore:m,canColour:true,canTone:true,BASIC_KEYS:m.BASIC_KEYS,TONE_KEYS:m.TONE_KEYS,gradeFilter:m.gradeFilter,applyTone:m.applyTone});
  fn(ctx,{currentTime:1,videoWidth:640,videoHeight:360},c,64,36);assert.equal(reads,1);assert.equal(writes,1);assert.equal(data[0],data[1]);assert.equal(data[1],data[2]);
+});
+
+// Exact W48-parent RGBA SHA-256 oracles, including alpha, on deterministic
+// pixels with boundary colours. This guards operation order, not a visual
+// or browser acceptance claim.
+test('bulk W47 colour preserves exact legacy bytes for looks, LUT sizes and non-unit domains',()=>{
+ const pixels=new Uint8ClampedArray(4096*4);let state=123456789;
+ for(let i=0;i<pixels.length;i++){state=(Math.imul(state,1664525)+1013904223)|0;pixels[i]=state>>>24;}
+ pixels.set([0,0,0,1,255,255,255,0,255,0,0,127,0,255,0,64,0,0,255,255]);
+ const cubeSettings={...m.COLOR47_DEFAULT,look:'cool-teal',gain:[1.17,.83,1.4],offset:[-.09,.04,.12],mix:.74};
+ const luts=[2,17,33].map(n=>m.bakeColor47(cubeSettings,n));
+ const configs=m.COLOR47_LOOKS.flatMap((look,index)=>[
+   m.validateColor47({...m.COLOR47_DEFAULT,look,gain:[.51+index*.31,1.33,.97],offset:[-.13,.125,.06],mix:index*.25}),
+   m.validateColor47({...m.COLOR47_DEFAULT,look,mix:.6,gain:[1.1,.5,1.7],offset:[.04,.25,-.19],lut:{...luts[index%3],min:[-.25,.1,-.75],max:[.8,1.7,.65]}})
+ ]);
+ const expected=[
+  'f8ebc57d111b425504c451418cbe9d2664fc4a696c2449f7fcb90ca443b4527c',
+  '3d5dc5b85e8085afa2ebf3ca8f4c9c36f8afa7e64ec008b160940279baf08a5b',
+  'f61b595b09fc1fbe0eb004117970c75838ff4fcf3994b1cc9bb1954c530fd893',
+  '7e4829266f3c18d160eb3d5e1e74649d5465aa4fb9e3abb87eecd0839b02b312',
+  'f06c0c5de2e3f1d56a0d700a3039e182461cd4e05eaa7e4651bce887b238405b',
+  'a4c11f46bda4da9dfc39dbf859030170e29908b08e0bda502f7955cd751cb7ad',
+  '8f4942dc14a9848d674f8a636fd2bcf7ba04d3dabed4453476658753f23bda71',
+  '65d6aa83849164d1442521a9959f21a21f58be1c6abee97e6b455de4d37c5cc4',
+  '0b79c70a1cafc162ef25789ed3fccbf156d466b3b2f44aa919cf9f6f7418c828',
+  '4ba7ca4ca15451b834fd9376329c55b2b760fd0d706fb4de10c4fdbcb7c7baf6'
+ ];
+ assert.deepEqual(configs.map(v=>createHash('sha256').update(m.applyColor47Pixels(pixels.slice(),v)).digest('hex')),expected);
 });

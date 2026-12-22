@@ -100,6 +100,63 @@ test('unchanged copy chooses before encoder capability, edited export still gate
  assert.match(script,/navigator\.canShare/);
 });
 
+test('new UI independently holds cinematic/selective grade video export with stale core, but permits unchanged source copy',async()=>{
+ const script=file('video-studio.mjs'),html=file('video-studio.html'),{runInNewContext}=await import('node:vm');
+ const gradeHelpers=script.slice(script.indexOf('function heldCinematicGrade('),script.indexOf('function autoEditUI(){'));
+ const clip={source:{id:'src'}},sources=new Map([['src',{}]]),seen=[];
+ let p={clips:[clip]};
+ const ctx={sources,project:()=>p,busy:()=>false,loading:false,previewReady:true,File:class {},
+   originalCopyPlan(){seen.push('original');return {source:{id:'src'}};},
+   exportSupport(){seen.push('encoder');return 'video/mp4';},editorCore:{}};
+ runInNewContext(gradeHelpers,ctx);
+ assert.equal(ctx.exportChoice().mode,'original');assert.deepEqual(seen,['original']);
+ for(const key of ['color47','color48']){
+   for(const extras of [{},{rampStep:true},{speed:2}]){
+     p={clips:[clip,{...clip,...extras,effects42:{[key]:{}}}]};seen.length=0;
+     assert.equal(ctx.exportChoice(),null);assert.deepEqual(seen,[]);
+   }
+   p={clips:[{...clip,effects42:{[key]:null}}]};assert.equal(ctx.exportChoice(),null);
+ }
+ p={clips:[{...clip,effects42:{restore:{}}}]};assert.equal(ctx.exportChoice().mode,'original');
+ const recorderGuard=script.slice(script.indexOf('async function recordSequence('),script.indexOf('function showResult('));
+ runInNewContext(recorderGuard,ctx);
+ for(const key of ['color47','color48'])await assert.rejects(ctx.recordSequence({segments:[{clip:{...clip,effects42:{[key]:{}}}}]}),/Cinematic\/selective grade export is held/);
+ assert.match(script,/heldCinematicGrade\(p.clips\)\)\$\('export'\).title=cinematicGradeHoldMessage\(\)/);
+ assert.match(html,/Cinematic grade video export is held until frame-rate and colour quality are verified/);
+ assert.match(html,/video export with these edits is held until frame-rate and colour quality are verified/);
+});
+
+test('render cadence counts only successful distinct project-time draws; catches sparse spans, cross-cut gaps and wall stalls',async()=>{
+ const script=file('video-studio.mjs'),{runInNewContext}=await import('node:vm'),ctx={};
+ const helper=script.slice(script.indexOf('const RECORD_END_EPSILON='),script.indexOf('function recordingPitchProperty('));
+ runInNewContext(helper,ctx);
+ const make=ctx.createRenderCadence,fail=/Render cadence was too slow or interrupted/;
+ // Several 0.1-second cuts still produce enough draws when the timeline clock
+ // reaches each draw at normal cadence. Time spent encoder-paused is excluded.
+ const c=make(1);
+ for(let i=0;i<10;i++){const start=i/10,end=(i+1)/10,wall=i*500;
+   c.begin(start,end,wall);c.drawn(start+.02,wall+20);c.drawn(start+.06,wall+60);c.end(wall+100);}
+ assert.doesNotThrow(()=>c.finish());
+ // Per-segment rounding slack must not be spent on every cut at project scale.
+ const few=make(1);
+ for(let i=0;i<10;i++){const start=i/10,end=(i+1)/10,wall=i*500;
+   few.begin(start,end,wall);few.drawn(start+.05,wall+50);few.end(wall+100);}
+ assert.throws(()=>few.finish(),fail);
+ const sparse=make(1);sparse.begin(0,1,0);
+ for(let i=1;i<=9;i++)sparse.drawn(i/10,i*100);
+ assert.throws(()=>sparse.end(1000),fail);
+ const across=make(.2);across.begin(0,.1,0);across.drawn(.01,10);across.end(100);
+ across.begin(.1,.2,1000);assert.throws(()=>across.drawn(.19,1090),fail);
+ const stalled=make(1);stalled.begin(0,1,0);stalled.drawn(.04,40);
+ assert.throws(()=>stalled.check(.04,191),fail);
+ const repeat=make(1);repeat.begin(0,1,0);repeat.drawn(.04,40);
+ assert.throws(()=>repeat.drawn(.04,41),fail);
+ const startup=make(1);startup.begin(0,1,0);assert.throws(()=>startup.check(.16,40),fail);
+ const tail=make(1);tail.begin(0,1,0);
+ for(let i=1;i<=20;i++)tail.drawn(i*.04,i*40);
+ assert.throws(()=>tail.end(1000),fail);
+});
+
 test('source import uses File references, no byte quota or read-all, and recorder rejects oversized chunks including final chunk',()=>{
  const html=file('video-studio.html'),script=file('video-studio.mjs');
  assert.match(html,/No fixed import byte, duration, source-count or clip-count quota/);
@@ -278,13 +335,13 @@ test('project ratio controls use the same validated project state and frame fit 
 test('recorder accepts verified advancing frames and rejects incomplete or interrupted output without exposing partial bytes',async()=>{
  const {runInNewContext}=await import('node:vm');
  const m=await import('../../web/video-editor-core.mjs'),script=file('video-studio.mjs');
- const code=script.slice(script.indexOf('const RECORD_END_EPSILON='),script.indexOf('function showResult('));
+ const code=script.slice(script.indexOf('function heldCinematicGrade('),script.indexOf('function exportChoice(){'))+script.slice(script.indexOf('const RECORD_END_EPSILON='),script.indexOf('function showResult('));
  const source={id:'src',width:320,height:180,duration:4};
  const plan={clip:{source,start:1,end:3,volume:1},width:320,height:180,duration:2};
  async function simulate(mode){
    const multi=mode.startsWith('sequence '),speedTest=mode.startsWith('speed '),mixed=mode==='sequence speed',mixedAudio=mode.startsWith('sequence mixed'),nativeAudio=mode==='sequence mixed native'||mode==='sequence mixed processing';
    const speed=(mode==='speed slow'||mixed||mode==='speed slow gap') ? .5 : speedTest ? 2 : 1;
-   const first={...plan.clip,id:'first',...(speed===1?{}:{speed})},firstDuration=2/speed;
+   const shortFirst=mode==='sequence short valid',first={...plan.clip,id:'first',...(shortFirst?{end:1.1}:{}),...(speed===1?{}:{speed})},firstDuration=(first.end-first.start)/speed;
    const secondSpeed=mixed?2:1,secondDuration=2/secondSpeed;
    const renderDuration=firstDuration+(multi?secondDuration:0);
    const events=[],progress=[],urls=[],controller=new AbortController(),gains=[];
@@ -295,7 +352,7 @@ test('recorder accepts verified advancing frames and rejects incomplete or inter
      pause(){this.paused=true;}
      async play(){this.paused=false;active=this;frames=0;events.push(this===input?'play first':'play second');if(mode==='speed play reset')this.rate=1;}
    }
-   const input=new Video(),second=new Video(),probe=new Video();if(mode==='missing output audio')probe.audioTracks=[];let videoCount=0,draws=0,frames=0,recorder,active=input;
+   const input=new Video(),second=new Video(),probe=new Video();if(mode==='missing output audio')probe.audioTracks=[];let videoCount=0,draws=0,frames=0,recorder,active=input,wall=0;
    const track=kind=>({kind,readyState:'live',stop(){this.readyState='ended';events.push('stop:'+kind);}});
    const vt=track('video'),at=track('audio'),all=[vt];
    const stream={getVideoTracks:()=>[vt],getTracks:()=>all,addTrack(t){all.push(t);}};
@@ -321,7 +378,7 @@ test('recorder accepts verified advancing frames and rejects incomplete or inter
        if(mode==='sequence buffer pause')this.ondataavailable?.({data:{size:m.LIMITS.recordingBytes+1}});
        this.dispatchEvent(new Event('pause'));
      });}
-     resume(){if(mode==='sequence resume failed')throw new Error('Resume failed');this.state='recording';events.push('resume encoder');queueMicrotask(()=>this.dispatchEvent(new Event('resume')));}
+     resume(){if(mode==='sequence resume failed')throw new Error('Resume failed');this.state='recording';events.push('resume encoder');if(mode==='sequence slow resume')wall+=200;queueMicrotask(()=>this.dispatchEvent(new Event('resume')));}
      stop(){
        if(this.state==='inactive')return;
        this.state='inactive';events.push('recorder stopped');
@@ -345,15 +402,16 @@ test('recorder accepts verified advancing frames and rejects incomplete or inter
        if((mode==='undecoded output'||mode==='undecoded ending'&&time>0)&&v===probe)v.readyState=1;
      },
      async waitFor(v){if(mode==='preflight missing data')throw new Error('Video did not become ready.');v.readyState=4;},
-     drawFrame(_video,_out,_clip,transition){draws++;if(transition)events.push('transition drawn');return !(mode==='no initial draw'&&draws===1)&&!(mode==='no later draw'&&draws===3);},
+     drawFrame(_video,_out,_clip,transition){draws++;if(mode==='slow draw'&&draws===3)wall+=200;if(transition)events.push('transition drawn');return !(mode==='no initial draw'&&draws===1)&&!(mode==='no later draw'&&draws===3);},
      prepareDissolveFrames:async(previous,incoming)=>{assert.equal(previous.id,'first');assert.equal(incoming.visualEffects.dissolve,1);events.push('transition prepared');return {duration:1,frames:[{close(){events.push('transition closed');}}]};},
      unload(v){events.push(v===input?'unload input':v===second?'unload second':'unload probe');v.pause();},
      signalCheck(s){if(s.aborted)throw new Error('cancelled');},aborted:()=>new Error('cancelled'),
-     setTimeout,clearTimeout,cancelAnimationFrame:clearImmediate,
+     setTimeout,clearTimeout,cancelAnimationFrame:clearImmediate,performance:{now:()=>wall},
      requestAnimationFrame(fn){return setImmediate(()=>{
        frames++;
-       active.currentTime=Math.min(3,active.currentTime+.1*active.playbackRate);
-       if(mixedAudio)audio.currentTime+=mode==='sequence mixed drift'?.5:.1;
+       const step=mode==='sparse draws'?.1:.04;wall+=step*1000;
+       if(mode!=='frozen clock'||frames<4)active.currentTime=Math.min(3,active.currentTime+step*active.playbackRate);
+       if(mixedAudio)audio.currentTime+=mode==='sequence mixed drift'?.5:step;
        if(frames===4){
          if(mode==='sequence early second'&&active===second){active.ended=true;active.dispatchEvent(new Event('ended'));}
          if(mode==='early end'){input.ended=true;input.dispatchEvent(new Event('ended'));}
@@ -373,7 +431,7 @@ test('recorder accepts verified advancing frames and rejects incomplete or inter
          if(mode==='early recorder stop')recorder.stop();
          if(mode==='cancel')controller.abort();
        }
-       if(frames===20){
+       if(frames===50){
          if(mode==='near-end')input.currentTime=2.997;
          if(mode==='near-end'||mode==='ended event'){input.ended=true;input.paused=true;input.dispatchEvent(new Event('ended'));}
        }
@@ -417,6 +475,7 @@ test('recorder accepts verified advancing frames and rejects incomplete or inter
    ['short metadata',/metadata changed/],['dimensions',/metadata changed/],['wrong seek',/first trimmed frame/],
    ['preflight missing data',/did not become ready/],['no initial draw',/first trimmed frame/],
    ['no later draw',/could not be rendered/],['early end',/ended before/],['gap',/time jumped/],
+   ['sparse draws',/Render cadence/],['frozen clock',/Render cadence/],['slow draw',/Render cadence/],
    ['backwards',/time jumped/],['waiting',/interrupted/],['not decoded',/interrupted/],
    ['seek during playback',/time jumped/],['audio suspended',/recording was interrupted/],
    ['track ended',/recording was interrupted/],['early recorder stop',/interrupted|stopped before/],['cancel',/cancelled/],
@@ -430,24 +489,25 @@ test('recorder accepts verified advancing frames and rejects incomplete or inter
  const order=['play first','pause encoder','unload input','load second','resume encoder','play second','recorder stopped','unload second'];
  assert.ok(order.every((e,i)=>i===0||success.events.indexOf(e)>success.events.indexOf(order[i-1])),JSON.stringify(success.events));
  assert.equal(success.progress.at(-1),1);assert.ok(success.progress.every((v,i)=>i===0||v>=success.progress[i-1]));
+ const short=await simulate('sequence short valid');assert.ifError(short.error);assert.equal(short.result.duration,2.1);
  for(const [mode,duration,rate] of [['speed slow',4,.5],['speed fast',1,2],['speed fast valid gap',1,2],['speed prefixed pitch',1,2],['sequence speed',5,.5]]){
    const r=await simulate(mode);assert.ifError(r.error);assert.equal(r.result.duration,duration);
    assert.equal(r.rates[0],rate);assert.equal(r.progress.at(-1),1);
    assert.ok(r.progress.every((v,i)=>v<=1&&(i===0||v>=r.progress[i-1])));
-   assert.ok(Math.abs(r.progress[0]-.1/duration)<1e-8,mode+' advances by project time');
+   assert.ok(Math.abs(r.progress[0]-.04/duration)<1e-8,mode+' advances by project time');
    if(mode==='sequence speed'){assert.equal(r.rates[1],2);assert.ok(r.progress.includes(.8));assert.deepEqual(r.gains,[1,.25]);}
  }
  for(const [mode,re] of [['speed wrong rate',/Playback speed changed/],['speed play reset',/Playback speed changed/],
    ['speed rate change',/Playback speed changed/],['speed rate drift',/Playback speed changed/],
    ['speed no pitch',/Pitch preservation/],['speed ignored pitch',/Pitch preservation/],['speed pitch drift',/Pitch preservation/],
-   ['speed slow gap',/time jumped/],['speed fast gap',/time jumped/],['speed wrong span',/Invalid render segment/],
+   ['speed slow gap',/time jumped|Render cadence/],['speed fast gap',/time jumped|Render cadence/],['speed wrong span',/Invalid render segment/],
    ['speed wrong segment rate',/Invalid render segment/],['speed wrong source span',/Invalid render segment/],
    ['speed output wrong duration',/duration or dimensions/]]){
    const r=await simulate(mode);assert.equal(r.result,undefined,mode);assert.match(String(r.error?.message),re,mode);
  }
  for(const [mode,re] of [['sequence missing second',/Source missing/],['sequence short second',/metadata changed/],
    ['sequence early second',/ended before/],['sequence cancel pause',/cancelled/],['sequence cancel load',/cancelled/],
-   ['sequence stop pause',/stopped during/],['sequence buffer pause',/temporary recording buffer/],['sequence resume failed',/Resume failed/]]){
+   ['sequence stop pause',/stopped during/],['sequence buffer pause',/temporary recording buffer/],['sequence resume failed',/Resume failed/],['sequence slow resume',/Render cadence/]]){
    const r=await simulate(mode);assert.equal(r.result,undefined,mode);assert.match(String(r.error?.message),re,mode);
    if(r.events.includes('load second'))assert.ok(r.events.includes('unload second'),mode);
  }

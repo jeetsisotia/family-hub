@@ -346,7 +346,7 @@
       <div class="pair"><button id="fxColorApply" type="button">Apply color</button><button id="fxColorClear" type="button">Clear color</button></div>
       <div class="pair"><label><input id="fxScopeEnabled" type="checkbox"> Monitor final preview</label><label>Scope<select id="fxScopeMode"><option value="wave">Luma waveform</option><option value="parade">RGB parade</option><option value="vector">Vectorscope</option><option value="hist">RGB histogram</option></select></label></div>
       <canvas id="fxScopeCanvas" width="320" height="160" hidden aria-label="Sampled SDR color scope"></canvas>
-      <p class="notice">SDR monitoring from the composed preview; not a calibrated HDR monitor. Auto and match use source-frame statistics. Exported LUT represents W47 color controls only, not other edits. Chroma key sees the graded foreground.</p>
+      <p class="notice">SDR monitoring from the composed preview; not a calibrated HDR monitor. Auto and match use source-frame statistics. Cinematic grade video export is held until frame-rate and colour quality are verified; preview, draft saving and color look LUT export remain available. Exported LUT represents W47 color controls only, not other edits. Chroma key sees the graded foreground.</p>
       <p class="notice">For PQ/HLG sources, use the local HDR-to-SDR tool before editing. Browser canvas export is SDR, not native HDR.</p>
       <details id="fx48Controls">
       <summary>Secondary grading &amp; finishing</summary>
@@ -379,7 +379,7 @@
       <div class="pair"><button id="fx48Apply" type="button">Apply secondary &amp; finish</button><button id="fx48Clear" type="button">Clear secondary &amp; finish</button></div>
       <div class="pair"><label><input id="fx48MaskPreview" type="checkbox"> Inspect applied color mask</label><label>Mask<select id="fx48MaskMode"><option value="secondary">HSL selection</option><option value="skin">Warm-hue selection</option></select></label></div>
       <canvas id="fx48MaskCanvas" width="128" height="72" hidden aria-label="Selected color mask, white is selected"></canvas>
-      <p class="notice">Mask inspection is preview-only. Curve and wheel edits take effect on Apply. Grain and vignette affect the composed video before titles and overlays.</p>
+      <p class="notice">Mask inspection and secondary grading/finishing are for preview; video export with these edits is held until frame-rate and colour quality are verified. Curve and wheel edits take effect on Apply. Grain and vignette affect the composed preview before titles and overlays.</p>
       </details>
       <h3>Tracking &amp; stabilization</h3>
       <label>Track mode<select id="fxMode"><option value="saliency">Salient region</option><option value="object">Selected texture region</option><option value="flow">Optical block flow (sampled)</option><option value="face">Face region (experimental)</option></select></label>

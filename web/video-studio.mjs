@@ -385,9 +385,18 @@ function exportSupport(){
      typeof canvas.captureStream!=='function')return null;
   return pickMime(t=>MediaRecorder.isTypeSupported(t));
 }
+// Keep the hold even if this module is paired with an older cached core.
+function heldCinematicGrade(clips){
+  return clips.some(c=>{const e=c?.effects42;return !!e&&(typeof e!=='object'||'color47' in e||'color48' in e);});
+}
+function cinematicGradeHoldMessage(){
+  return 'Cinematic/selective grade export is held until frame-rate and colour quality are verified.';
+}
 function exportChoice(){
   if(busy()||loading||!previewReady)return null;
-  const p=project(),original=originalCopyPlan(p);
+  const p=project();
+  if(heldCinematicGrade(p.clips))return null;
+  const original=originalCopyPlan(p);
   if(p.clips.some(c=>c.visualLayers?.some(l=>editorCore.isMovingVisualLayer?.(l)?sources.get(l.source.id)?.frames?.length!==editorCore.movingLayerFrameCount(l.source):!sources.get(l.source.id)?.bitmap)))return null;
   if(original&&typeof File==='function'&&sources.has(original.source.id))return {mode:'original',original};
   const mime=exportSupport();if(!mime)return null;
@@ -1246,7 +1255,8 @@ function sync(){
   $('files').disabled=busy();if($('import-panel'))$('import-panel').hidden=!importAbort;
   if($('clearHistory'))$('clearHistory').disabled=block||history.length<=1;
   const choice=exportChoice();$('export').disabled=!choice;
-  if(typeof editorCore.audioExportPlan==='function'&&editorCore.hasAudioEdits(p)&&!choice&&!block&&previewReady){
+  if(!choice&&!block&&previewReady&&heldCinematicGrade(p.clips))$('export').title=cinematicGradeHoldMessage();
+  else if(typeof editorCore.audioExportPlan==='function'&&editorCore.hasAudioEdits(p)&&!choice&&!block&&previewReady){
     try{editorCore.audioExportPlan(p);$('export').title='This browser cannot export the audio mix, or a local source is unavailable.';}catch(e){$('export').title=errorText(e);}
   }else $('export').title='';
   const exportHint=$('exportHint');if(exportHint){exportHint.hidden=!!choice||block||!previewReady||!p.clips.length;exportHint.textContent='';if(!exportHint.hidden){
@@ -1269,7 +1279,7 @@ function sync(){
   syncAdvancedUI();syncAdvancedPreviewDisplay();syncTimelineEdits();if(typeof syncAudioUI==='function')syncAudioUI();if(typeof syncVisualLayerUI==='function')syncVisualLayerUI();if(typeof syncMotionUI==='function')syncMotionUI();if(typeof syncTextUI==='function')syncTextUI();if(typeof syncTranscriptUI==='function')syncTranscriptUI();if(typeof syncSmartUI==='function')syncSmartUI();if(typeof syncEffectsUI==='function')syncEffectsUI();
   $('limits').textContent='The active project is temporary; save a separate metadata draft to resume later. Clear or leave this page to remove local media. '+(!canColour?'Basic colour rendering is unsupported here. ':'')+(!canTone?'Manual tone rendering is unsupported here. ':'')+
     'No fixed video import byte, duration, source-count or clip-count quota; image layers have separate limits. Device resources and decoding still apply (4096 px source edge). Undo/redo retains 30 edit steps; clear edit history to release removed media. An unchanged single clip can be saved without re-encoding or a fixed byte quota; original metadata is retained. '+(!exportSupport()?'This browser cannot record the edited canvas with audio. ': 'Experimental edited export: 1–60 sec, up to 32 clips, up to 1280 px, 30 fps target; temporary 100 MiB recording buffer for memory safety. Preview volume control may vary by browser. ')+
-    'Manual tone uses a reduced-resolution preview; export with manual tone is disabled pending frame-rate and colour-quality verification. Advanced grading offers paused-frame SDR preview only; playback and export with advanced grades are disabled. Ordinary speed edits remain preview-only; stepped ramps have a separate experimental export without audio edits. Multi-clip and mixed-audio exports are experimental; review the saved file.';
+    'Manual tone uses a reduced-resolution preview; export with manual tone is disabled pending frame-rate and colour-quality verification. Advanced grading offers paused-frame SDR preview only; playback and export with advanced grades are disabled. Cinematic and selective grades are for preview; edited video export is held until frame-rate and colour quality are verified. Save the project draft or color look LUT to retain these adjustments. Ordinary speed edits remain preview-only; stepped ramps have a separate experimental export without audio edits. Multi-clip and mixed-audio exports are experimental; review the saved file.';
 }
 // Visual timeline state is transient and tied to the exact project and selection.
 let visualOwner=null,visualSelected=null,visualBlocked=null,visualDrag=null,visualScrub=null,visualHandleState=null;
@@ -2874,6 +2884,46 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden){if(typeof 
 // Real-time recording is not an offline renderer: fail closed on material
 // gaps or decoder interruptions instead of exporting a stretched/frozen frame.
 const RECORD_END_EPSILON=.005, RECORD_MAX_FRAME_GAP=.25;
+const RENDER_MIN_DRAWS_PER_SECOND=20, RENDER_MAX_GAP=.15;
+// Necessary render-side check, not an encoder/decoded-frame oracle. Count
+// only distinct advancing project-time draws that actually succeeded, never
+// preflight draws performed before recording or during a paused cut. One
+// frame of count rounding is allowed at each segment and at the whole end.
+function createRenderCadence(duration){
+  let boundary=0,lastDraw=0,total=0,segment=null,lastClock=null;
+  const error=()=>new Error('Render cadence was too slow or interrupted. No file was saved.');
+  const minimum=span=>Math.max(1,Math.floor(span*RENDER_MIN_DRAWS_PER_SECOND+1e-8)-1);
+  const check=(time,now)=>{
+    if(!segment||!Number.isFinite(time)||!Number.isFinite(now)||
+       time<segment.start-1e-9||time>segment.end+1e-9||
+       time<lastDraw-RECORD_END_EPSILON||now<lastClock||
+       time-lastDraw>RENDER_MAX_GAP+1e-9||
+       now-segment.lastWall>RENDER_MAX_GAP*1000+1e-6)throw error();
+    lastClock=now;
+  };
+  return {
+    begin(start,end,now){
+      if(segment||!Number.isFinite(start)||!Number.isFinite(end)||!Number.isFinite(now)||
+         Math.abs(start-boundary)>1e-9||end<=start||end>duration+1e-9||
+         (lastClock!==null&&now<lastClock))throw error();
+      segment={start,end,lastWall:now,count:0};lastClock=now;
+    },
+    check,
+    drawn(time,now){
+      check(time,now);
+      if(time<=Math.max(lastDraw,segment.start)+RECORD_END_EPSILON)throw error();
+      lastDraw=time;segment.lastWall=now;segment.count++;total++;
+    },
+    end(now){
+      check(segment?.end,now);
+      if(segment.count<minimum(segment.end-segment.start))throw error();
+      boundary=segment.end;segment=null;
+    },
+    finish(){
+      if(segment||Math.abs(boundary-duration)>1e-9||total<minimum(duration))throw error();
+    }
+  };
+}
 // Native playback is the clock for the real-time recorder. For changed
 // rates require a readable, enabled pitch-preservation capability as well.
 // This is a capability check, not evidence of output pitch or fidelity.
@@ -2985,6 +3035,9 @@ async function recordClip(plan,mime,signal,onProgress){
 // Experimental sequence renderer. A single audio destination spans encoder
 // pauses; each segment starts the corresponding slice of the same offline mix.
 async function recordSequence(plan,mime,signal,onProgress){
+  // The UI choice and current core both hold unverified grade export; this
+  // direct recorder boundary is also closed if a stale plan reaches it.
+  if(Array.isArray(plan?.segments)&&heldCinematicGrade(plan.segments.map(s=>s?.clip)))throw new Error(cinematicGradeHoldMessage());
   const out=document.createElement('canvas');out.width=plan.width;out.height=plan.height;
   const Audio=window.AudioContext||window.webkitAudioContext;const audio=new Audio();
   let transition=null,video=null,stream=null,recorder=null,mediaNode=null,gain=null,automation=null,nativePan=null,nativeProcessing=null,dest=null,mixOutput=null,animation=0,mixedNode=null,mixClock=null,mixedBuffer=null,nativeMix=null;
@@ -3071,13 +3124,18 @@ async function recordSequence(plan,mime,signal,onProgress){
       if(recorder.state!==state||audio.state!=='running'||tracks.some(t=>t.readyState!=='live'))
         throw new Error('Audio/video recording was interrupted. No file was saved.');
     };
+    const cadence=createRenderCadence(plan.duration);
     for(let index=0;index<plan.segments.length;index++){
       const segment=plan.segments[index],clip=segment.clip;
       const segmentDuration=segment.projectEnd-segment.projectStart;
       if(index){
         await recorderTransition(recorder,'pause','paused',signal);checkLive('paused');
         closeSegment();await openSegment(segment,index);checkLive('paused');
+        // Exclude the intentional paused load, but include resume latency:
+        // an encoder already resuming without an active draw can freeze output.
+        cadence.begin(segment.projectStart,segment.projectEnd,performance.now());
         await recorderTransition(recorder,'resume','recording',signal);checkLive('recording');
+        cadence.check(segment.projectStart,performance.now());
       }
       const activeVideo=video;
       const ended=new Promise((resolve,reject)=>{
@@ -3098,15 +3156,18 @@ async function recordSequence(plan,mime,signal,onProgress){
           const {time,complete}=recordingPosition(activeVideo,segment,lastTime);
           if(plan.audioMix&&Math.abs((audio.currentTime-mixClock)-(time-clip.start)/segment.speed)>.20)
             throw new Error('Audio and video clocks diverged. No file was saved.');
+          const projectTime=segment.projectStart+Math.min(segmentDuration,Math.max(0,(time-clip.start)/segment.speed));
+          cadence.check(projectTime,performance.now());
           if(complete){
             if(!playing||!progressFrame)throw new Error('No advancing video frames were rendered. No file was saved.');
+            cadence.end(performance.now());
             onProgress(Math.min(1,segment.projectEnd/plan.duration));finish();return;
           }
-          if((time-lastDrawTime)/segment.speed>=1/32||!progressFrame){
+          if((time-clip.start)/segment.speed>RECORD_END_EPSILON&&((time-lastDrawTime)/segment.speed>=1/32||!progressFrame)){
             if(!(transition?drawFrame(activeVideo,out,clip,transition):drawFrame(activeVideo,out,clip)))throw new Error('A video frame could not be rendered. No file was saved.');
-            lastDrawTime=time;
+            cadence.drawn(projectTime,performance.now());
+            lastDrawTime=time;progressFrame=true;
           }
-          if((time-clip.start)/segment.speed>RECORD_END_EPSILON)progressFrame=true;
           lastTime=Math.max(lastTime,time);
           onProgress(Math.min(1,Math.max(0,(segment.projectStart+Math.max(0,lastTime-clip.start)/segment.speed)/plan.duration)));
         };
@@ -3117,7 +3178,8 @@ async function recordSequence(plan,mime,signal,onProgress){
         activeVideo.addEventListener('ratechange',rateChange);
         timeout=setTimeout(()=>finish(new Error('Export timed out; no file was saved.')),Math.ceil((segmentDuration+15)*1000));
         try{
-          signalCheck(signal);if(index===0)recorder.start(250);checkLive('recording');
+          signalCheck(signal);
+          if(index===0){cadence.begin(segment.projectStart,segment.projectEnd,performance.now());recorder.start(250);}checkLive('recording');
           if(plan.audioMix){
             mixClock=audio.currentTime;
             if(nativeMix){
@@ -3139,7 +3201,7 @@ async function recordSequence(plan,mime,signal,onProgress){
       await Promise.race([ended,stopped.then(()=>{throw new Error('Recorder stopped before the clip ended.');})]);finishPlayback=null;
       checkLive('recording');
     }
-    signalCheck(signal);if(recorder.state!=='inactive')recorder.stop();
+    cadence.finish();signalCheck(signal);if(recorder.state!=='inactive')recorder.stop();
     await Promise.race([stopped,new Promise((_,reject)=>{timeout=setTimeout(()=>reject(new Error('Encoder did not finish.')),10000);})]);
     signalCheck(signal);if(recordingError)throw recordingError;
     const type=recorder.mimeType||chunks[0]?.type||'';
