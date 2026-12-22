@@ -91,7 +91,8 @@ try{
       cmd('ffmpeg',['-v','error','-i',output,'-f','null','-']);verified++;console.log('PASS',label,'edited export and queue cancellation');
      }else console.log('SKIP',label,'edited recording unavailable:',await page.locator('#exportDiagnostics65').textContent());
      assert.deepEqual(errors,[]);assert.deepEqual(missing,[]);assert.deepEqual(external,[]);
-     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+     const layout=await page.evaluate(()=>({width:innerWidth,scrollWidth:document.documentElement.scrollWidth,overflow:[...document.querySelectorAll('body *')].filter(e=>e.getClientRects().length&&e.getBoundingClientRect().right>innerWidth+1).slice(0,15).map(e=>({tag:e.tagName,id:e.id,cls:String(e.className).slice(0,80),right:Math.round(e.getBoundingClientRect().right)}))}));
+     assert.ok(layout.scrollWidth<=layout.width+1,JSON.stringify(layout));
      console.log('PASS',label,'public import / exact copy / validation / edit / undo / relink');completed++;
     }catch(e){failed++;console.error('FAIL',label,e.message);}
     finally{await context.close();}

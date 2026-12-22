@@ -360,3 +360,11 @@ summary{min-height:44px;cursor:pointer;padding-block:8px;}
 
 #export51Controls .wake66{display:flex;gap:8px;align-items:center;min-height:44px;}
 #export51Controls .wake66 input{width:20px;min-height:20px;height:20px;flex:none;}
+
+/* Release follow-up: long runtime notices and native controls must shrink
+   within their grid/flex column rather than widening the document. */
+.viewer,.timeline,.controls,fieldset,details,.export-queue-row{min-inline-size:0;max-inline-size:100%}
+.workspace button,.workspace a.primary,.workspace .add{min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.workspace .notice,.workspace output,.workspace label,.export-queue-row>span{min-width:0;max-width:100%;overflow-wrap:anywhere}
+#export51Controls .pair>*{min-width:0;max-width:100%}
+#export51Controls input[type=number],#export51Controls select{max-width:100%}

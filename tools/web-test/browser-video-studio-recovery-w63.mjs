@@ -14,7 +14,7 @@ const server=createServer(async(req,res)=>{
  try{res.writeHead(200,{'Content-Type':name.endsWith('.html')?'text/html':name.endsWith('.css')?'text/css':'text/javascript','Cache-Control':'no-store'});res.end(await readFile(new URL('../../web/'+name,import.meta.url)));}catch{res.end();}
 });
 try{
- const ff=spawnSync('ffmpeg',['-nostdin','-loglevel','error','-y','-f','lavfi','-i','color=blue:s=320x180:r=30:d=3','-c:v','libx264','-pix_fmt','yuv420p','-threads','1',clip],{timeout:30000});
+ const ff=spawnSync('ffmpeg',['-nostdin','-loglevel','error','-y','-f','lavfi','-i','color=blue:s=320x180:r=30:d=3','-f','lavfi','-i','anullsrc=r=48000:cl=mono','-c:v','libx264','-c:a','aac','-shortest','-movflags','+faststart','-pix_fmt','yuv420p','-threads','1',clip],{timeout:30000});
  if(ff.error||ff.status!==0)throw Error(ff.error??ff.stderr.toString());
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
  const origin='http://127.0.0.1:'+server.address().port,system=process.argv.includes('--system-chromium');

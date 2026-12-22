@@ -24,7 +24,7 @@ try{
  const paths=['red','blue'].map(colour=>{
   const path=join(temp,colour+'.mp4');
   const r=spawnSync('ffmpeg',['-nostdin','-loglevel','error','-f','lavfi','-i','color=c='+colour+':s=320x180:r=30:d=4',
-   '-c:v','libx264','-pix_fmt','yuv420p','-movflags','+faststart','-threads','1','-y',path],{timeout:30000});
+   '-f','lavfi','-i','anullsrc=r=48000:cl=mono','-c:v','libx264','-c:a','aac','-shortest','-pix_fmt','yuv420p','-movflags','+faststart','-threads','1','-y',path],{timeout:30000});
   if(r.error||r.status!==0)throw new Error('Synthetic video generation failed: '+(r.error??r.stderr.toString()));
   return path;
  });
@@ -89,8 +89,9 @@ try{
     await page.waitForFunction(()=>document.querySelector('#end').value==='3.25'&&!document.querySelector('#trim').matches(':disabled'));
     assert.match(await clips.nth(1).innerText(),/1\.50–3\.00s/);
     assert.equal(await page.locator('#projectSeek').getAttribute('max'),'6');
-    const recording=await page.evaluate(async()=>{const m=await import('./video-editor-core.mjs');return !!(window.MediaRecorder&&typeof MediaRecorder.isTypeSupported==='function'&&(window.AudioContext||window.webkitAudioContext)&&typeof document.querySelector('#preview').captureStream==='function'&&m.pickExportMime51(t=>MediaRecorder.isTypeSupported(t),'auto',30));});
-    assert.equal(await page.locator('#export').isEnabled(),recording);
+    // Ordinary speed changes intentionally remain preview-only in realtime export.
+    assert.equal(await page.locator('#export').isDisabled(),true);
+    assert.match(await page.locator('#exportHint').innerText(),/speed|supported|export/i);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'no viewport overflow');
     await page.locator('#undo').click();await page.waitForFunction(()=>document.querySelector('#end').value==='3.00'&&!document.querySelector('#trim').matches(':disabled'));
     assert.match(await clips.nth(1).innerText(),/1\.00–3\.00s/);
@@ -111,7 +112,7 @@ try{
     assert.equal(await clips.nth(1).innerText(),center);
     assert.match(await clips.nth(2).innerText(),/1\.50–3\.00s/);
     assert.equal(await page.locator('#projectSeek').getAttribute('max'),duration);
-    assert.equal(await page.locator('#export').isEnabled(),recording);
+    assert.equal(await page.locator('#export').isDisabled(),true);
     await page.locator('#undo').click();await page.waitForFunction(()=>!document.querySelector('#trim').matches(':disabled'));
     assert.match(await clips.first().innerText(),/1\.00–3\.25s/);
     assert.match(await clips.nth(2).innerText(),/1\.00–3\.00s/);

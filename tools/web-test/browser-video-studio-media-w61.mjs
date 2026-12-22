@@ -15,7 +15,7 @@ const server=createServer(async(req,res)=>{
  try{res.writeHead(200,{'Content-Type':name.endsWith('.html')?'text/html':name.endsWith('.css')?'text/css':'text/javascript','Cache-Control':'no-store'});res.end(await readFile(new URL('../../web/'+name,import.meta.url)));}catch{res.end();}
 });
 try{
- const ff=spawnSync('ffmpeg',['-nostdin','-loglevel','error','-y','-f','lavfi','-i','color=red:s=320x180:r=30:d=2','-c:v','libx264','-pix_fmt','yuv420p','-threads','1',a],{timeout:30000});
+ const ff=spawnSync('ffmpeg',['-nostdin','-loglevel','error','-y','-f','lavfi','-i','color=red:s=320x180:r=30:d=2','-f','lavfi','-i','anullsrc=r=48000:cl=mono','-c:v','libx264','-c:a','aac','-shortest','-movflags','+faststart','-pix_fmt','yuv420p','-threads','1',a],{timeout:30000});
  if(ff.error||ff.status!==0)throw Error(ff.error??ff.stderr.toString());await writeFile(b,await readFile(a));
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
  const origin='http://127.0.0.1:'+server.address().port,system=process.argv.includes('--system-chromium');
@@ -36,7 +36,8 @@ try{
     await page.locator('#mediaSearch61').fill('camera');await page.locator('#mediaReuse61').click();
     await page.waitForFunction(()=>!document.querySelector('#editor').disabled&&document.querySelectorAll('#clips li').length===3);
     await page.locator('#draftVerifiedSave').click();await page.locator('#draftDownload').waitFor({state:'visible',timeout:30000});
-    const text=await page.locator('#draftDownload').evaluate(async el=>await (await fetch(el.href)).text());
+    const [saved]=await Promise.all([page.waitForEvent('download'),page.locator('#draftDownload').click()]);
+    const path=join(tmp,name+'-'+width+'-verified.json');await saved.saveAs(path);const text=await readFile(path,'utf8');
     const data=JSON.parse(text);assert.equal(data.version,51);assert.equal(data.sources.length,2);assert.equal(data.mediaBins[0].bin,'Camera A');
     await page.locator('#draftOpen').setInputFiles({name:'draft.json',mimeType:'application/json',buffer:Buffer.from(text)});
     await page.locator('#draftBatch61').waitFor({state:'visible'});await page.locator('#draftBatch61').setInputFiles([b]);
