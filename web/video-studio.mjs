@@ -391,7 +391,7 @@ function drawVisualFinish(ctx,width,height,clip,time,transition,skipDissolve=fal
     const point=editorCore.visualDissolveFrame(clip,time,transition.duration,transition.frames.length);
     if(point){
       const frame=transition.frames[point.index];if(!frame)throw new Error('A dissolve frame is missing.');
-      ctx.save();try{ctx.globalAlpha=point.alpha;ctx.drawImage(frame,0,0,width,height);}finally{ctx.restore();}
+      ctx.save();try{ctx.globalAlpha=point.alpha;ctx.drawImage(frame.image??frame,0,0,width,height);}finally{ctx.restore();}
     }
   }
   const alpha=editorCore.visualFadeAlpha(clip,time);
@@ -3006,23 +3006,28 @@ async function prepareDissolveFrames(previous,incoming,width,height,signal){
   if(previous.advancedGrade)throw new Error('Cross-dissolves from advanced-grade clips are not supported. Reset that grade or remove the dissolve.');
   const item=sources.get(previous.source.id);if(!item)throw new Error('Previous clip source is missing.');
   const controller=new AbortController(),cancel=()=>controller.abort();signal?.addEventListener('abort',cancel,{once:true});if(signal?.aborted)cancel();
-  const timeout=setTimeout(()=>controller.abort(),30000),frames=[];let probe,scratch;
+  const timeout=setTimeout(()=>controller.abort(),30000),frames=[];let probe;
   try{
     signalCheck(controller.signal);probe=document.createElement('video');probe.playsInline=true;probe.muted=true;probe.preload='auto';
     await loadVideo(probe,item.url,controller.signal);
     if(probe.duration!==previous.source.duration||probe.videoWidth!==previous.source.width||probe.videoHeight!==previous.source.height)throw new Error('Previous clip metadata changed.');
-    scratch=document.createElement('canvas');const scale=Math.min(1,320/Math.max(width,height));
-    scratch.width=Math.max(2,Math.round(width*scale));scratch.height=Math.max(2,Math.round(height*scale));
+    const scale=Math.min(1,320/Math.max(width,height));
+    const w=Math.max(2,Math.round(width*scale)),h=Math.max(2,Math.round(height*scale));
     const count=Math.max(1,Math.ceil(duration*12)),rate=clipSpeed(previous),start=previous.end-duration*rate;
     for(let i=0;i<count;i++){
       const at=Math.max(previous.start,Math.min(previous.end-.001,start+i/count*duration*rate));
       await seekVideo(probe,at,controller.signal);signalCheck(controller.signal);
-      if(Math.abs(probe.currentTime-at)>.04||!drawFrame(probe,scratch,previous,null,true))throw new Error('An outgoing dissolve frame was unavailable.');
-      frames.push(await decodeOverlayImage(scratch,controller.signal));signalCheck(controller.signal);
+      // These are generated, bounded frames, not encoded image imports.
+      // A private canvas per sample avoids optional native ImageBitmap
+      // conversion and contention with the shared still-image decoder.
+      const image=document.createElement('canvas');image.width=w;image.height=h;
+      frames.push({image,close(){image.width=image.height=1;}});
+      if(Math.abs(probe.currentTime-at)>.04||!drawFrame(probe,image,previous,null,true))throw new Error('An outgoing dissolve frame was unavailable.');
+      signalCheck(controller.signal);
     }
     return {duration,frames};
   }catch(e){frames.forEach(f=>f.close());if(controller.signal.aborted&&!signal?.aborted)throw new Error('Cross-dissolve preparation timed out.');throw e;}
-  finally{clearTimeout(timeout);signal?.removeEventListener('abort',cancel);if(probe)unload(probe);if(scratch)scratch.width=scratch.height=1;}
+  finally{clearTimeout(timeout);signal?.removeEventListener('abort',cancel);if(probe)unload(probe);}
 }
 let layerSelection=null,layerOwner=null,visualLayerDrag=null;
 function syncGraphicFields(prefix,motion,blocked=false){

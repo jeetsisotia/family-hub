@@ -1896,17 +1896,20 @@ test('W37 compositor applies outgoing mix opacity and black fade in the same can
 test('W37 outgoing dissolve sampler uses previous playback clock and releases frames on cancellation',async()=>{
  const {runInNewContext}=await import('node:vm'),m=await import('../../web/video-editor-core.mjs'),script=file('video-studio.mjs');
  const previous={source:{id:'a',duration:10,width:640,height:360},start:2,end:8,speed:2},incoming={start:1,end:4,visualEffects:{fadeIn:0,fadeOut:0,dissolve:1}};
- const probe={duration:10,videoWidth:640,videoHeight:360,currentTime:0},times=[],closed=[];let unloaded=0,controller;
+ const probe={duration:10,videoWidth:640,videoHeight:360,currentTime:0},times=[],images=[];let unloaded=0,controller,samples=0;
  const ctx={editorCore:m,clipSpeed:m.clipSpeed,sources:new Map([['a',{url:'blob:a'}]]),AbortController,setTimeout,clearTimeout,
-  document:{createElement:tag=>tag==='video'?probe:{}},loadVideo:async()=>{},seekVideo:async(p,t)=>{p.currentTime=t;times.push(t);},
+  document:{createElement:tag=>{if(tag==='video')return probe;const image={};images.push(image);return image;}},loadVideo:async()=>{},seekVideo:async(p,t)=>{p.currentTime=t;times.push(t);},
   signalCheck:s=>{if(s?.aborted)throw Error('cancelled');},drawFrame:(v,_s,c,tr,skip)=>{assert.equal(c,previous);assert.equal(tr,null);assert.equal(skip,true);return true;},
-  decodeOverlayImage:async scratch=>({width:scratch.width,height:scratch.height,close(){closed.push('closed');}}),unload:()=>unloaded++};
+  decodeOverlayImage:async()=>{throw Error('Generated dissolve must not require the image decoder.');},unload:()=>unloaded++};
  runInNewContext(script.slice(script.indexOf('async function prepareDissolveFrames('),script.indexOf('let layerSelection=')),ctx);
  const result=await ctx.prepareDissolveFrames(previous,incoming,640,360,new AbortController().signal);
  assert.equal(result.duration,1);assert.equal(result.frames.length,12);assert.equal(times[0],6);assert.ok(Math.abs(times.at(-1)-(6+11/6))<1e-9);assert.equal(unloaded,1);
- controller=new AbortController();let samples=0;ctx.decodeOverlayImage=async()=>{if(++samples===2)controller.abort();return {close(){closed.push('closed');}};};
+ assert.equal(new Set(result.frames.map(f=>f.image)).size,12);
+ assert.ok(result.frames.every(f=>f.image.width===320&&f.image.height===180));
+ result.frames.forEach(f=>f.close());assert.ok(images.every(i=>i.width===1&&i.height===1));
+ controller=new AbortController();ctx.drawFrame=()=>{if(++samples===2)controller.abort();return true;};
  await assert.rejects(ctx.prepareDissolveFrames(previous,incoming,640,360,controller.signal),/cancelled/);
- assert.equal(closed.length,2);assert.equal(unloaded,2);
+ assert.equal(images.length,14);assert.ok(images.every(i=>i.width===1&&i.height===1));assert.equal(unloaded,2);
 });
 test('W37 shared base renderer applies interpolated zoom/pan crop before overlays and titles',async()=>{
  const {runInNewContext}=await import('node:vm'),m=await import('../../web/video-editor-core.mjs'),script=file('video-studio.mjs');

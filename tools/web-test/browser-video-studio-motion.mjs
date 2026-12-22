@@ -35,11 +35,14 @@ try{
        const ready=()=>page.waitForFunction(()=>!document.querySelector('#visualEffectsApply').disabled);
        const seek=async(t,color)=>{
          await page.locator('#seek').evaluate((el,t)=>{el.value=String(t);el.dispatchEvent(new Event('input',{bubbles:true}));},t);
-         await page.waitForFunction(({t,color})=>{
+         try{await page.waitForFunction(({t,color})=>{
            const v=document.querySelector('#player'),c=document.querySelector('#preview'),p=c.getContext('2d').getImageData(Math.floor(c.width/2),Math.floor(c.height/2),1,1).data;
            const match=color==='red'?p[0]>p[2]+80:color==='blue'?p[2]>p[0]+80:color==='purple'?p[0]>60&&p[2]>60&&p[1]<40:Math.max(p[0],p[1],p[2])<50;
            return !v.seeking&&Math.abs(v.currentTime-t)<.05&&match;
-         },{t,color});
+         },{t,color});}catch(error){
+           const info=await page.evaluate(()=>{const v=document.querySelector('#player'),c=document.querySelector('#preview'),g=c.getContext('2d'),probe=document.createElement('canvas');probe.width=probe.height=1;const p=probe.getContext('2d');p.drawImage(v,0,0,1,1);return {time:v.currentTime,seeking:v.seeking,ready:v.readyState,pixel:[...g.getImageData(Math.floor(c.width/2),Math.floor(c.height/2),1,1).data],source:[...p.getImageData(0,0,1,1).data],status:document.querySelector('#status').textContent};});
+           throw Error('Motion preview '+name+' '+width+' at '+t+' s expected '+color+': '+JSON.stringify(info),{cause:error});
+         }
        };
        const download=async(label)=>{
          if(!await page.locator('#export').isEnabled()){console.log('SKIP',name,width,label,'recording unavailable');return null;}

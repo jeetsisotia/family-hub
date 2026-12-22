@@ -38,7 +38,14 @@ try{
        for(const format of supported){
          await page.locator('#exportFormat51').selectOption(format);await page.locator('#exportEnqueue51').click();
        }
-       await page.locator('#exportRun51').click();await page.waitForFunction(n=>document.querySelector('#exportQueue51').querySelectorAll('a[download]').length===n,supported.length,{timeout:180000});
+       await page.locator('#exportRun51').click();
+       try{
+         await page.waitForFunction(n=>{
+           const q=document.querySelector('#exportQueue51');
+           return q.querySelectorAll('a[download]').length===n||Array.from(q.querySelectorAll('.export-queue-row > span:first-child')).some(row=>/ · (failed|cancelled)$/.test(row.textContent));
+         },supported.length,{timeout:180000});
+         assert.equal(await page.locator('#exportQueue51 a[download]').count(),supported.length,'every queued export must complete');
+       }catch(error){throw Error('Offline queue failed: '+JSON.stringify({engine:name,width,queue:await page.locator('#exportQueue51').innerText(),status:await page.locator('#status').textContent()}),{cause:error});}
        for(const [i,link] of (await page.locator('#exportQueue51 a[download]').all()).entries()){
          const [download]=await Promise.all([page.waitForEvent('download'),link.click()]);
          const ext=download.suggestedFilename().split('.').pop();assert.equal(ext,supported[i]);
