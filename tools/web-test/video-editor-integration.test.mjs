@@ -2026,20 +2026,20 @@ test('W64 selection preserves timeline buttons, metadata edits reuse thumbnails,
 });
 
 
-test('W72 early independent audio end resynchronizes once and fails closed if repeated',async()=>{
+test('W74 early independent audio end replaces decoder once and fails closed if repeated',async()=>{
  const {ctx,m,player,calls,sources}=await audioHarness();
  const source={id:'music',name:'music.wav',type:'audio/wav',duration:5,size:100};sources.set('music',{file:{size:100},url:'blob:music'});
  ctx.owner=m.addImportedAudio(ctx.owner,source,'sound',0);
  await ctx.primeAudioPreview();player.paused=false;player.currentTime=3;
  assert.equal(ctx.syncAudioPreview(),true);await new Promise(resolve=>setImmediate(resolve));
  const entry=ctx.audioState().nodes.get('sound');assert.ok(entry.ready);
- // Native seek and play clear the ended flag; the fixture models that
- // transition but the actual timeline position remains controlled by video.
- const play=entry.media.play.bind(entry.media);entry.media.play=()=>{entry.media.ended=false;return play();};
+ // The old decoder is intentionally latched ended: recovery must
+ // disconnect it and build a new graph without replaying stale media.
  entry.media.currentTime=5;entry.media.ended=true;
- assert.equal(ctx.syncAudioPreview(),true);assert.equal(entry.gain.gain.value,0);assert.equal(entry.endRecovered,true);
- await new Promise(resolve=>setImmediate(resolve));assert.equal(entry.media.currentTime,1);assert.equal(entry.ready,true);assert.equal(entry.media.ended,false);
- assert.equal(ctx.syncAudioPreview(),true);assert.ok(entry.gain.gain.value>0);
- entry.media.ended=true;entry.media.currentTime=5;assert.equal(ctx.syncAudioPreview(),false);assert.match(calls.status.at(-1),/ended early after resynchronizing/);
+ assert.equal(ctx.syncAudioPreview(),true);assert.equal(entry.gain.gain.value,0);assert.equal(entry.controller.signal.aborted,true);
+ const replacement=ctx.audioState().nodes.get('sound');assert.notEqual(replacement,entry);assert.equal(replacement.endRecovered,true);
+ await new Promise(resolve=>setImmediate(resolve));assert.equal(replacement.media.currentTime,1);assert.equal(replacement.ready,true);assert.equal(replacement.media.ended,false);assert.equal(entry.media.paused,true);
+ assert.equal(ctx.syncAudioPreview(),true);assert.ok(replacement.gain.gain.value>0);
+ replacement.media.ended=true;replacement.media.currentTime=5;assert.equal(ctx.syncAudioPreview(),false);assert.match(calls.status.at(-1),/ended early after resynchronizing/);
  assert.equal(player.paused,true);assert.equal(ctx.audioState().nodes.size,0);
 });

@@ -2817,7 +2817,7 @@ function primeAudioPreview(){
 }
 function stopAudioNode(id){
   const entry=independentNodes.get(id);if(!entry)return;
-  independentNodes.delete(id);entry.controller.abort();
+  independentNodes.delete(id);entry.controller.abort();entry.gain.gain.value=0;
   try{unload(entry.media);}catch{}try{entry.node.disconnect();entry.gain.disconnect();entry.pan?.disconnect();}catch{}disconnectProcessing(entry.processing);
 }
 function stopIndependentAudio(){
@@ -2832,7 +2832,7 @@ function currentAudioPosition(){
 // Load shortly ahead of the playhead so a crossfade does not wait for
 // metadata at its first audible frame. A prepared node stays muted/paused
 // until its track is actually active; a stale job can never start playback.
-function startIndependentNode(item,p){
+function startIndependentNode(item,p,endRecovered=false){
   const t=item.track,src=sources.get(t.source.id);if(!src)throw new Error('An audio source is missing.');
   const {context,master}=audioMixer,media=document.createElement('audio'),gain=context.createGain(),node=context.createMediaElementSource(media);
   media.preload='auto';media.playsInline=true;gain.gain.value=0;
@@ -2845,7 +2845,7 @@ function startIndependentNode(item,p){
   let processing;
   try{processing=(t.audio.normalization||t.audio.eq||t.audio.compress)?connectProcessed(context,node,gain,t.audio):(node.connect(gain),[]);}
   catch(e){try{node.disconnect();gain.disconnect();pan?.disconnect();}catch{}throw e;}
-  const controller=new AbortController(),entry={media,gain,node,pan,processing,controller,owner:p,track:t,loaded:false,starting:false,ready:false};independentNodes.set(t.id,entry);
+  const controller=new AbortController(),entry={media,gain,node,pan,processing,controller,owner:p,track:t,loaded:false,starting:false,ready:false,endRecovered};independentNodes.set(t.id,entry);
   entry.live=()=>independentNodes.get(t.id)===entry&&project()===p&&!controller.signal.aborted&&!document.hidden&&!player.paused&&sources.get(t.source.id)===src;
   entry.fail=()=>{
     if(!entry.live())return;
@@ -2908,11 +2908,12 @@ function syncAudioPreview(){
       if(entry.media.ended){
         entry.gain.gain.value=0;
         if(t.end-item.sourceTime<=.05)continue;
-        // Independent media clocks can advance ahead of the video clock.
-        // Recover once at the current timeline position; repeated early
-        // endings indicate a genuine decoder/source issue, not silence.
-        if(entry.endRecovered)throw new Error('An independent audio track ended early after resynchronizing.');
-        entry.endRecovered=true;entry.ready=false;activateIndependentNode(entry);continue;
+        // Re-seeking an ended decoder may leave its native playback clock
+        // or audio graph latched at the end (observed in WebKit). Dispose
+        // of it and build a fresh graph at the current timeline position.
+        // The retry budget belongs to the new entry, not the old decoder.
+        if(entry.endRecovered)throw new Error('An independent audio track ended early after resynchronizing (media '+entry.media.currentTime.toFixed(3)+' s, expected '+item.sourceTime.toFixed(3)+' s).');
+        stopAudioNode(t.id);startIndependentNode(item,p,true);continue;
       }
       if(entry.media.seeking){entry.gain.gain.value=0;continue;}
       if(Math.abs(entry.media.currentTime-item.sourceTime)>.2){entry.gain.gain.value=0;entry.media.currentTime=item.sourceTime;}

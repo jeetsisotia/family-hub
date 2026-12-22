@@ -11,7 +11,7 @@ const {chromium,webkit}=createRequire(import.meta.url)('playwright');
 const temp=await mkdtemp(join(tmpdir(),'sarah-motion-'));
 const red=join(temp,'red.mp4'),blue=join(temp,'blue.mp4'),stripe=join(temp,'stripe.mp4'),green=join(temp,'green.png');
 const w57=process.argv.includes('--w57');
-const assets=new Set(['video-studio.html','video-studio.css','video-studio.mjs','video-export-verify.mjs','video-editor-core.mjs','video-draft.mjs','video-draft-fingerprint.mjs','video-grade-advanced.mjs','video-grade-preview.mjs','video-grade-worker.mjs','video-auto-edit.mjs','video-auto-edit-apply.mjs','video-auto-edit-sampler.mjs']);
+const assets=new Set(['video-studio.html','video-studio.css','video-studio.mjs','video-export-verify.mjs','video-editor-core.mjs','video-draft.mjs','video-draft-fingerprint.mjs','video-grade-advanced.mjs','video-grade-preview.mjs','video-grade-worker.mjs','video-auto-edit.mjs','video-auto-edit-apply.mjs','video-auto-edit-sampler.mjs','video-offline-export.mjs','video-export-storage.mjs']);
 const server=createServer(async(req,res)=>{
  const name=req.url.slice(1);if(req.method!=='GET'||!assets.has(name)){res.writeHead(404).end();return;}
  try{res.writeHead(200,{'Content-Type':name.endsWith('.html')?'text/html':name.endsWith('.css')?'text/css':'text/javascript','Cache-Control':'no-store'});res.end(await readFile(new URL('../../web/'+name,import.meta.url)));}
@@ -72,13 +72,20 @@ try{
        const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#subtitleDownload').click()]);
        const path=join(temp,'captions-'+width+'.vtt');await download.saveAs(path);
        assert.match(await readFile(path,'utf8'),/00:00:01.000 --> 00:00:02.000\nCaption test/);
+       // Keep the complete pixel/export assertions on engines without
+       // canvas recording: exercise the real mixed-audio fallback instead.
+       if(await page.locator('#export').isDisabled()){
+         await page.locator('#export51Controls > summary').click();
+         await page.locator('#exportFallback55').click();
+         await page.waitForFunction(()=>!document.querySelector('#status').textContent.startsWith('Checking local mixed-audio'),null,{timeout:15000});
+       }
        if(await page.locator('#export').isEnabled()){
          await page.locator('#export').click();await page.locator('#download').waitFor({timeout:65000});
          const [d]=await Promise.all([page.waitForEvent('download'),page.locator('#download').click()]);
          const path=join(temp,'text-'+width+'-'+name+'.'+d.suggestedFilename().split('.').pop());await d.saveAs(path);
          const rgb=ff(['-ss','1.5','-i',path,'-frames:v','1','-pix_fmt','rgb24','-f','rawvideo','pipe:1']);let white=0;for(let i=0;i<rgb.length;i+=3)if(rgb[i]>200&&rgb[i+1]>200&&rgb[i+2]>200)white++;assert.ok(white>20,'burned-in export text');
          if(w57){let greenPixels=0;for(let i=0;i<rgb.length;i+=3)if(rgb[i]<70&&rgb[i+1]>180&&rgb[i+2]<70)greenPixels++;assert.ok(greenPixels>20,'burned-in motion overlay');}
-       }else throw new Error('Edited recording unavailable');
+       }else throw new Error('Edited recording unavailable: '+JSON.stringify({status:await page.locator('#status').textContent(),details:await page.locator('#exportSpec51').textContent()}));
        assert.deepEqual(errors,[]);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));await page.close();console.log('PASS',name,width,'text preview, subtitle roundtrip, video export');
      }
    }finally{await browser.close();}

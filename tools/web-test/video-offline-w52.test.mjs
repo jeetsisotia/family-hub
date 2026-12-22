@@ -46,3 +46,22 @@ test('mock encoder closes all frames and encoder, honors requested preference an
  const controller=new AbortController();await assert.rejects(encodeOffline52(p,{format:'webm',hardware:'prefer-software',Encoder,Frame,signal:controller.signal,draw:async()=>{controller.abort();return {};}}),/cancelled/);assert.equal(encoderClosed,2);
  assert.equal(encoderCandidates52({...p,width:3840,height:2160,fps:60},'mp4')[0].codec,'avc1.640034');
 });
+
+
+test('W74 WebCodecs timestamp rounding is bounded without accepting missing or reordered frames',async()=>{
+ class Frame{constructor(_,opts){Object.assign(this,opts);}close(){}}
+ class Encoder{
+  static async isConfigSupported(){return {supported:true};}
+  constructor(cb){this.cb=cb;this.encodeQueueSize=0;}
+  configure(){}
+  encode(frame,opts){this.cb.output({byteLength:1,timestamp:frame.timestamp+(frame.timestamp?1:0),type:opts.keyFrame?'key':'delta',copyTo(a){a[0]=1;}});}
+  async flush(){}
+  close(){}
+ }
+ const options={format:'webm',hardware:'no-preference',Frame,draw:async()=>({})};
+ assert.equal((await encodeOffline52(plan(),{...options,Encoder})).duration,1);
+ class BadEncoder extends Encoder{
+  encode(frame,opts){super.encode({...frame,timestamp:frame.timestamp===33333?66667:frame.timestamp},opts);}
+ }
+ await assert.rejects(encodeOffline52(plan(),{...options,Encoder:BadEncoder}),/frame 1 .*33333.*66668/);
+});

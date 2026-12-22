@@ -10,7 +10,7 @@ const {chromium,webkit}=createRequire(import.meta.url)('playwright');
 const w60=process.argv.includes('--w60');
 const temp=await mkdtemp(join(tmpdir(),'sarah-word-text-'));
 const red=join(temp,'red.mp4'),blue=join(temp,'blue.mp4'),stripe=join(temp,'stripe.mp4');
-const assets=new Set(['video-studio.html','video-studio.css','video-studio.mjs','video-export-verify.mjs','video-editor-core.mjs','video-draft.mjs','video-draft-fingerprint.mjs','video-grade-advanced.mjs','video-grade-preview.mjs','video-grade-worker.mjs','video-auto-edit.mjs','video-auto-edit-apply.mjs','video-auto-edit-sampler.mjs']);
+const assets=new Set(['video-studio.html','video-studio.css','video-studio.mjs','video-export-verify.mjs','video-editor-core.mjs','video-draft.mjs','video-draft-fingerprint.mjs','video-grade-advanced.mjs','video-grade-preview.mjs','video-grade-worker.mjs','video-auto-edit.mjs','video-auto-edit-apply.mjs','video-auto-edit-sampler.mjs','video-offline-export.mjs','video-export-storage.mjs']);
 const server=createServer(async(req,res)=>{
  const name=req.url.slice(1);if(req.method!=='GET'||!assets.has(name)){res.writeHead(404).end();return;}
  try{res.writeHead(200,{'Content-Type':name.endsWith('.html')?'text/html':name.endsWith('.css')?'text/css':'text/javascript','Cache-Control':'no-store'});res.end(await readFile(new URL('../../web/'+name,import.meta.url)));}
@@ -69,11 +69,18 @@ try{
        await page.waitForFunction(()=>Math.abs(Number(document.querySelector('#wordStart').value)-1.6)<.0001);
        await page.locator('#subtitleVtt').click();const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#subtitleDownload').click()]);const path=join(temp,'captions-'+width+'.vtt');await download.saveAs(path);
        assert.match(await readFile(path,'utf8'),/HELLO WORLD/);
+       // Keep the complete pixel/export assertions on engines without
+       // canvas recording: exercise the real mixed-audio fallback instead.
+       if(await page.locator('#export').isDisabled()){
+         await page.locator('#export51Controls > summary').click();
+         await page.locator('#exportFallback55').click();
+         await page.waitForFunction(()=>!document.querySelector('#status').textContent.startsWith('Checking local mixed-audio'),null,{timeout:15000});
+       }
        if(await page.locator('#export').isEnabled()){
          await page.locator('#export').click();await page.locator('#download').waitFor({timeout:65000});
          const [d]=await Promise.all([page.waitForEvent('download'),page.locator('#download').click()]);const path=join(temp,'karaoke-'+width+'-'+name+'.'+d.suggestedFilename().split('.').pop());await d.saveAs(path);
          const rgb=ff(['-ss','1.1','-i',path,'-frames:v','1','-pix_fmt','rgb24','-f','rawvideo','pipe:1']);let yellow=0;for(let i=0;i<rgb.length;i+=3)if(rgb[i]>190&&rgb[i+1]>140&&rgb[i+2]<170)yellow++;assert.ok(yellow>10,'burned-in karaoke');
-       }else throw new Error('Edited recording unavailable');
+       }else throw new Error('Edited recording unavailable: '+JSON.stringify({status:await page.locator('#status').textContent(),details:await page.locator('#exportSpec51').textContent()}));
        assert.deepEqual(errors,[]);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));await page.close();console.log('PASS',name,width,'W39 text drag, trim, word timing and export');
      }
    }finally{await browser.close();}

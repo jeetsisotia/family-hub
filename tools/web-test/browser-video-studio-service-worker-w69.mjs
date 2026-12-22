@@ -54,7 +54,13 @@ try{
    stage='install';page=await open();await page.locator('#offlinePanel69 > summary').click();await page.locator('#offlinePrepare69').click();
    await page.waitForFunction(async()=>{const reg=await navigator.serviceWorker.getRegistration();return reg?.active?.state==='activated';},null,{timeout:45000});
    assert.equal(await page.evaluate(()=>!!navigator.serviceWorker.controller),false,'first open must not be forcibly claimed');
-   stage='controlled reopen';await page.close();page=await open();
+   stage='controlled reopen';
+   // Establish a normal fresh navigation while the initial uncontrolled
+   // document is still open. This must not claim that original document;
+   // the later offline stage still closes every controlled editor tab.
+   const initial=page;page=await open();
+   assert.equal(await initial.evaluate(()=>!!navigator.serviceWorker.controller),false,'initial document must remain uncontrolled');
+   await initial.close();
    // Some Chromium automation navigations open an uncontrolled document
    // even with an activated registration. A single explicit reload of this
    // empty editor is safe; the app must never automatically reload edits.

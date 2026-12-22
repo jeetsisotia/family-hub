@@ -20,8 +20,8 @@ export function frameSchedule52(plan){
   }return frames;
 }
 function checkPackets(plan,packets,limit){
-  const count=Math.round(plan.duration*plan.fps);if(!Number.isSafeInteger(limit)||limit<1||limit>MAX||packets.length!==count||!packets[0]?.key)throw new Error('Incomplete offline video.');
-  let total=0;for(const [i,p] of packets.entries()){if(!(p.data instanceof Uint8Array)||!p.data.length||p.timestamp!==Math.round(i*1e6/plan.fps))throw new Error('Reordered or missing encoded frames.');total+=p.data.length;if(total>limit)throw new Error('Offline export exceeded its buffer.');}return total;
+  const count=Math.round(plan.duration*plan.fps);if(!Number.isSafeInteger(limit)||limit<1||limit>MAX||packets.length!==count||!packets[0]?.key)throw new Error('Incomplete offline video (expected '+count+' frames, received '+packets.length+').');
+  let total=0;for(const [i,p] of packets.entries()){if(!(p.data instanceof Uint8Array)||!p.data.length||p.timestamp!==Math.round(i*1e6/plan.fps))throw new Error('Reordered or missing encoded frames at frame '+i+' (expected '+Math.round(i*1e6/plan.fps)+' µs, received '+p.timestamp+' µs).');total+=p.data.length;if(total>limit)throw new Error('Offline export exceeded its buffer.');}return total;
 }
 // A fixed 48 kHz stereo mix has exact sample boundaries at 30/60 FPS.
 export function validateAudio53(plan,audio,format){
@@ -132,7 +132,12 @@ export async function encodeOffline52(plan,{format,hardware,signal,draw,onProgre
   const config=await bounded(supportedEncoder52(plan,format,hardware,Encoder),signal);if(!config||typeof Frame!=='function')throw new Error('No compatible WebCodecs video encoder for these settings.');
   let failure=null,description=null,total=0;const packets=[];
   const encoder=new Encoder({error:e=>{failure=e;},output:(chunk,meta)=>{try{if(failure)return;const desc=meta?.decoderConfig?.description;if(desc&&format==='mp4'){const a=new Uint8Array(desc instanceof ArrayBuffer?desc:desc.buffer,desc.byteOffset??0,desc.byteLength);if(description&&(a.length!==description.length||a.some((v,i)=>v!==description[i])))throw new Error('Encoder changed AVC configuration.');description=a.slice();}
-    total+=chunk.byteLength;if(total+audioBytes>limit)throw new Error('Offline export exceeded its buffer.');const data=new Uint8Array(chunk.byteLength);chunk.copyTo(data);packets.push({timestamp:chunk.timestamp,key:chunk.type==='key',data});
+    // Some native encoders round rational timestamps by a microsecond.
+    // Require one in-order packet per scheduled frame; normalize only
+    // sub-frame rounding, never missing, duplicate or reordered frames.
+    const expected=frames[packets.length]?.timestamp,actual=chunk.timestamp;
+    if(expected===undefined||!Number.isSafeInteger(actual)||Math.abs(actual-expected)>2)throw new Error('Reordered or missing encoded frames at frame '+packets.length+' (expected '+expected+' µs, received '+actual+' µs).');
+    total+=chunk.byteLength;if(total+audioBytes>limit)throw new Error('Offline export exceeded its buffer.');const data=new Uint8Array(chunk.byteLength);chunk.copyTo(data);packets.push({timestamp:expected,key:chunk.type==='key',data});
   }catch(e){failure=e;}}});
   try{
     encoder.configure(config);
