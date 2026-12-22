@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {createServer} from 'node:http';
-import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {mkdtemp,readFile,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,basename} from 'node:path';
 import {spawnSync} from 'node:child_process';
@@ -14,7 +14,8 @@ import {newProject,addClip} from '../../web/video-editor-core.mjs';
 import {autoEditSamplePlan} from '../../web/video-auto-edit-sampler.mjs';
 import {analyzeClipFrames,suggestAutoEdits} from '../../web/video-auto-edit.mjs';
 import {applyAutoEditSuggestion} from '../../web/video-auto-edit-apply.mjs';
-import {parseVideoDraft} from '../../web/video-draft.mjs';
+import {parseVideoDraft,parsePortableVideoDraft} from '../../web/video-draft.mjs';
+import {fingerprintVideoDraftSource} from '../../web/video-draft-fingerprint.mjs';
 
 const temp=await mkdtemp(join(tmpdir(),'sarah-auto-edit-'));
 const paths=[join(temp,'landscape.mp4'),join(temp,'portrait.mp4')];
@@ -29,6 +30,7 @@ const assets=new Map([
   ['/video-studio.mjs','text/javascript; charset=utf-8'],
   ['/video-editor-core.mjs','text/javascript; charset=utf-8'],
   ['/video-draft.mjs','text/javascript; charset=utf-8'],
+  ['/video-draft-fingerprint.mjs','text/javascript; charset=utf-8'],
   ['/video-grade-advanced.mjs','text/javascript; charset=utf-8'],
   ['/video-grade-preview.mjs','text/javascript; charset=utf-8'],
   ['/video-grade-worker.mjs','text/javascript; charset=utf-8'],
@@ -282,6 +284,47 @@ async function browserCheck(browser,origin,context,hashes){
     await page.locator('#undo').click();
     await page.waitForFunction(()=>!document.querySelector('#editor').disabled&&document.querySelector('#projectAspect').value==='source');
     assert.deepEqual(await snapshot(page),priorDraftProject,'one Undo restores prior project after relink');
+    // Verified drafts use real local File/Blob WebCrypto, never the legacy
+    // metadata path. A tampered manifest digest cannot accept identical
+    // metadata and decoded video; retry with the untouched local draft.
+    await page.locator('#projectAspect').selectOption('9:16');
+    await page.locator('#draftVerifiedSave').click();
+    await page.locator('#draftDownload').waitFor({state:'visible',timeout:30000});
+    const verifiedEvent=page.waitForEvent('download');await page.locator('#draftDownload').click();
+    const verifiedDownload=await verifiedEvent,verifiedPath=join(draftDirectory,'verified.json');
+    await verifiedDownload.saveAs(verifiedPath);
+    const verifiedText=await readFile(verifiedPath,'utf8'),verified=parsePortableVideoDraft(verifiedText);
+    assert.equal(verified.verification,'content');assert.throws(()=>parseVideoDraft(verifiedText));
+    for(const [index,path] of paths.entries()){
+      assert.equal(verified.sources[index].name,basename(path));
+      assert.equal(verified.fingerprints[index].fingerprint,await fingerprintVideoDraftSource(new Blob([await readFile(path)])));
+    }
+    const altered=JSON.parse(verifiedText);altered.sources[0].fingerprint=altered.sources[0].fingerprint.replace(/[0-9a-f]$/,value=>value==='0'?'1':'0');
+    const badPath=join(draftDirectory,'changed-fingerprint.json');await writeFile(badPath,JSON.stringify(altered));
+    await page.locator('#undo').click();
+    await page.waitForFunction(()=>!document.querySelector('#editor').disabled&&document.querySelector('#projectAspect').value==='source');
+    const beforeVerified=await snapshot(page);
+    await page.locator('#draftOpen').setInputFiles(badPath);
+    await page.waitForFunction(()=>!document.querySelector('#draftRelink').disabled);
+    await page.locator('#draftRelink').setInputFiles(paths[0]);
+    await page.waitForFunction(()=>/content does not match/.test(document.querySelector('#draftStatus').textContent)&&!document.querySelector('#draftRelink').disabled);
+    assert.equal(await page.locator('#draftRestore').isVisible(),false);
+    await page.locator('#draftCancel').click();assert.deepEqual(await snapshot(page),beforeVerified);
+    await page.locator('#draftOpen').setInputFiles(verifiedPath);
+    await page.waitForFunction(()=>!document.querySelector('#draftRelink').disabled);
+    await page.locator('#draftRelink').setInputFiles(paths[0]);
+    await page.waitForFunction(()=>!document.querySelector('#draftRelink').disabled&&document.querySelector('#draftSource').textContent.includes('Source 2 of 2: portrait.mp4'));
+    await page.locator('#draftRelink').setInputFiles(paths[1]);
+    await page.locator('#draftConfirm').waitFor({state:'visible'});
+    assert.equal(await page.locator('#draftRestore').isDisabled(),true,'verified content still requires explicit confirmation');
+    assert.match(await page.locator('#draftConfirmText').innerText(),/do not authenticate/);
+    await page.locator('#draftConfirm').check();await page.locator('#draftRestore').click();
+    await page.waitForFunction(()=>!document.querySelector('#editor').disabled&&document.querySelector('#projectAspect').value==='9:16');
+    for(let i=0;i<paths.length;i++)assert.equal(await selectedHash(page,i),hashes[i]);
+    await page.locator('#undo').click();
+    await page.waitForFunction(()=>!document.querySelector('#editor').disabled&&document.querySelector('#projectAspect').value==='source');
+    assert.deepEqual(await snapshot(page),beforeVerified,'verified restoration is one undoable step');
+
     assert.deepEqual(errors,[]);assert.deepEqual(external,[],'no external requests');assert.deepEqual(unexpected,[],'only allowed local shell/File GET requests');
   }finally{await page.close();}
 }

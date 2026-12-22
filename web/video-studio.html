@@ -39,13 +39,15 @@
   <section id="draftPanel" class="draft-panel" aria-labelledby="draftHeading" hidden>
     <div class="panel-heading"><h2 id="draftHeading">Project drafts</h2><span class="local-indicator">Manual local recovery</span></div>
     <p class="draft-note">Save your editing instructions to resume later. Drafts contain potentially personal filenames and titles in unencrypted JSON, not original videos. No automatic saving or uploading. Keep your videos and draft file together.</p>
-    <div class="draft-actions"><button id="draftSave" type="button" disabled>Prepare draft</button><label class="add">Open draft<input id="draftOpen" type="file" accept=".json,application/json" disabled></label></div>
+    <div class="draft-actions"><button id="draftSave" type="button" disabled>Prepare draft</button><button id="draftVerifiedSave" type="button" hidden disabled aria-describedby="draftVerifiedNote">Prepare content-verified draft</button><label class="add">Open draft<input id="draftOpen" type="file" accept=".json,application/json" disabled></label></div>
+    <p id="draftVerifiedNote" class="draft-note" hidden>Content verification reads every byte of each original video on this device. Large files may take time; you can cancel. The draft includes potentially personal content fingerprints, not authentication or proof of origin.</p>
     <a id="draftDownload" class="primary" download="sarah-video-draft.json" hidden>Download draft</a>
     <p id="draftStatus" role="status" aria-live="polite">Prepare a draft or open a saved draft.</p>
+    <progress id="draftHashProgress" max="1" value="0" aria-label="Current source verification" hidden></progress>
     <div id="draftRestorePanel" hidden>
       <p id="draftSource" class="draft-source" hidden></p>
       <label id="draftRelinkLabel" class="add" hidden>Choose original video<input id="draftRelink" type="file" aria-describedby="draftSource" accept="video/*,.mov,.mp4,.m4v,.webm" disabled></label>
-      <label id="draftConfirmLabel" class="draft-confirm" hidden><input id="draftConfirm" type="checkbox" disabled> I selected the original videos. Matching metadata cannot prove the footage is identical.</label>
+      <label id="draftConfirmLabel" class="draft-confirm" hidden><input id="draftConfirm" type="checkbox" disabled> <span id="draftConfirmText">I selected the original videos. Matching metadata cannot prove the footage is identical.</span></label>
       <div class="draft-actions"><button id="draftRestore" class="primary" type="button" hidden disabled>Restore draft</button><button id="draftCancel" type="button" disabled>Cancel</button></div>
     </div>
     <p class="draft-note">Restoration requires every original video; the existing project is unchanged until you confirm. Restoring is one undoable edit. Draft document size and complexity limits do not restrict video imports.</p>

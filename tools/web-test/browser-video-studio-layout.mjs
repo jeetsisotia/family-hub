@@ -14,6 +14,7 @@ const assets=new Map([
   ['/video-studio.mjs','text/javascript; charset=utf-8'],
   ['/video-editor-core.mjs','text/javascript; charset=utf-8'],
   ['/video-draft.mjs','text/javascript; charset=utf-8'],
+  ['/video-draft-fingerprint.mjs','text/javascript; charset=utf-8'],
   ['/video-grade-advanced.mjs','text/javascript; charset=utf-8'],
   ['/video-grade-preview.mjs','text/javascript; charset=utf-8'],
   ['/video-grade-worker.mjs','text/javascript; charset=utf-8'],

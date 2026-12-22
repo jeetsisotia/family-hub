@@ -1,14 +1,20 @@
-// User-controlled, metadata-only Video Studio draft files. These contain
-// source names, titles and editing parameters, not media bytes, media URLs,
-// credentials or a history. They are not encrypted; a future download UI
-// must explain that the metadata can be personal. No storage or network I/O.
+// User-controlled Video Studio draft files. These contain source names,
+// titles, editing parameters and optional explicitly computed content
+// fingerprints, not media bytes, media URLs, credentials or a history.
+// They are not encrypted; all metadata (including fingerprints) may be
+// personal. No storage, file reading, hashing or network I/O here.
 import {NEUTRAL,ADVANCED_GRADE_KEYS,validateClipAdvancedGrade,validateSource,clipSpeed,buildTimeline,setProjectAspect,mediaFileType} from './video-editor-core.mjs';
+import {isVideoDraftFingerprint} from './video-draft-fingerprint.mjs';
 
 export const VIDEO_DRAFT_SCHEMA='sarah-video-draft';
 // Continue emitting v1 if no advanced edit is present. Older readers reject
 // v2 outright instead of accidentally dropping unsupported advanced edits.
 export const VIDEO_DRAFT_VERSION=1;
 export const VIDEO_DRAFT_ADVANCED_VERSION=2;
+// v3 requires exactly one explicit full-content fingerprint per source.
+// Keep the legacy reader closed to v3: older cached callers may ignore
+// newly returned fields and accidentally restore using metadata alone.
+export const VIDEO_DRAFT_VERIFIED_VERSION=3;
 // Draft-document limits only, NOT file import, playback or export limits.
 // Full advanced records have 31 controls; at 512 clips and 256 sources the
 // maximum legitimate container count is 1+2+256+512*3=1795.
@@ -132,7 +138,7 @@ function encode(value){
 }
 // Deterministic first-use source order; split clips refer to one source
 // record. All existing edits survive; unrecognized future edits fail closed.
-export function serializeVideoDraft(project){
+function draftDocument(project){
   const input=record(project,PROJECT_KEYS,['aspect'],'project');
   const values=array(input.clips,VIDEO_DRAFT_LIMITS.clips,'clip list'),aspect=checkAspect(input);
   const sources=new Map(),ids=new Set(),clips=[];
@@ -150,27 +156,58 @@ export function serializeVideoDraft(project){
   }
   buildTimeline({clips,...aspect});
   const version=clips.some(c=>own(c,'advancedGrade'))?VIDEO_DRAFT_ADVANCED_VERSION:VIDEO_DRAFT_VERSION;
-  const document={schema:VIDEO_DRAFT_SCHEMA,version,sources:Array.from(sources.values()),
+  return {schema:VIDEO_DRAFT_SCHEMA,version,sources:Array.from(sources.values()),
     clips:clips.map(({id,source,...rest})=>({id,sourceId:source.id,...rest})),...aspect};
+}
+export function serializeVideoDraft(project){
+  const document=draftDocument(project);
+  const text=encode(document);countBytes(text);return text;
+}
+// Receives previously computed fingerprints from an explicit caller job.
+// The caller must bind each result to the exact File and source slot; this
+// manifest validation alone does not prove that bytes were checked.
+export function serializeVerifiedVideoDraft(project,fingerprints){
+  const document=draftDocument(project),bySource=new Map();
+  for(const value of array(fingerprints,VIDEO_DRAFT_LIMITS.sources,'fingerprint list')){
+    const entry=record(value,['sourceId','fingerprint'],[],'fingerprint record');
+    const sourceId=id(entry.sourceId);
+    if(!isVideoDraftFingerprint(entry.fingerprint)||bySource.has(sourceId))fail('source fingerprint');
+    bySource.set(sourceId,entry.fingerprint);
+  }
+  if(!document.sources.length||bySource.size!==document.sources.length)fail('fingerprint source count');
+  document.version=VIDEO_DRAFT_VERIFIED_VERSION;
+  document.sources=document.sources.map(source=>{
+    if(!bySource.has(source.id))fail('missing source fingerprint');
+    return {...source,fingerprint:bySource.get(source.id)};
+  });
   const text=encode(document);countBytes(text);return text;
 }
 
 // No media is linked on parse. The detached source list identifies slots for
 // explicit file selections; each project clip receives independent metadata.
-export function parseVideoDraft(text){
+function parseDraft(text,portable){
   countBytes(text);preflight(text);let raw;
   try{raw=JSON.parse(text);}catch{fail('JSON');}
   const input=record(raw,DRAFT_KEYS,['aspect'],'manifest');
-  if(input.schema!==VIDEO_DRAFT_SCHEMA||![VIDEO_DRAFT_VERSION,VIDEO_DRAFT_ADVANCED_VERSION].includes(input.version))fail('schema/version');
+  const verified=input.version===VIDEO_DRAFT_VERIFIED_VERSION;
+  if(input.schema!==VIDEO_DRAFT_SCHEMA||
+     (![VIDEO_DRAFT_VERSION,VIDEO_DRAFT_ADVANCED_VERSION].includes(input.version)&&!(portable&&verified)))fail('schema/version');
   const aspect=checkAspect(input),sourceRecords=array(input.sources,VIDEO_DRAFT_LIMITS.sources,'source list');
-  const clipRecords=array(input.clips,VIDEO_DRAFT_LIMITS.clips,'clip list'),bySource=new Map();
+  const clipRecords=array(input.clips,VIDEO_DRAFT_LIMITS.clips,'clip list'),bySource=new Map(),fingerprints=new Map();
+  if(verified&&!sourceRecords.length)fail('fingerprint source count');
   for(const value of sourceRecords){
-    const src=checkedSource(value);
+    let src;
+    if(verified){
+      const {fingerprint,...metadata}=record(value,[...SOURCE_KEYS,'fingerprint'],[],'source metadata');
+      if(!isVideoDraftFingerprint(fingerprint))fail('source fingerprint');
+      src=checkedSource(metadata);
+      fingerprints.set(src.id,fingerprint);
+    }else src=checkedSource(value);
     if(bySource.has(src.id))fail('duplicate source ID');bySource.set(src.id,src);
   }
   const used=new Set(),ids=new Set(),clips=[];
   for(const value of clipRecords){
-    const info=record(value,DRAFT_CLIP_KEYS,input.version===VIDEO_DRAFT_ADVANCED_VERSION?['speed','advancedGrade']:['speed'],'clip');
+    const info=record(value,DRAFT_CLIP_KEYS,input.version===VIDEO_DRAFT_VERSION?['speed']:['speed','advancedGrade'],'clip');
     const sourceId=id(info.sourceId),source=bySource.get(sourceId);
     if(!source)fail('missing source reference');
     const clip=checkedClip(info,source);
@@ -180,7 +217,22 @@ export function parseVideoDraft(text){
   if(input.version===VIDEO_DRAFT_ADVANCED_VERSION&&!clips.some(c=>own(c,'advancedGrade')))fail('schema/version');
   if(used.size!==bySource.size)fail('unused source reference');
   const project={clips,...aspect};buildTimeline(project);
-  return {project,sources:Array.from(used,id=>({...bySource.get(id)}))};
+  const result={project,sources:Array.from(used,id=>({...bySource.get(id)}))};
+  if(portable){
+    result.verification=verified?'content':'metadata';
+    result.fingerprints=Object.freeze(verified?
+      Array.from(used,sourceId=>Object.freeze({sourceId,fingerprint:fingerprints.get(sourceId)})):[]);
+  }
+  return result;
+}
+export function parseVideoDraft(text){
+  return parseDraft(text,false);
+}
+// Only callers implementing mandatory content comparison may use this
+// reader. 'content' describes required future verification, not that media
+// was read or authenticated. Legacy drafts are explicitly 'metadata' only.
+export function parsePortableVideoDraft(text){
+  return parseDraft(text,true);
 }
 
 // A future UI must ask the user to select the actual local File for the

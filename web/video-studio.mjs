@@ -368,7 +368,12 @@ function draftUI(){
     status:$('draftStatus'),restorePanel:$('draftRestorePanel'),source:$('draftSource'),relink:$('draftRelink'),
     relinkLabel:$('draftRelinkLabel'),confirm:$('draftConfirm'),confirmLabel:$('draftConfirmLabel'),
     restore:$('draftRestore'),cancel:$('draftCancel')};
-  return Object.values(ui).every(Boolean)?ui:null;
+  if(!Object.values(ui).every(Boolean))return null;
+  // An old HTML shell still offers legacy metadata drafts, never content
+  // verification without its distinct consent, progress and confirmation UI.
+  const verified={save:$('draftVerifiedSave'),note:$('draftVerifiedNote'),progress:$('draftHashProgress'),confirmText:$('draftConfirmText')};
+  ui.verified=Object.values(verified).every(Boolean)?verified:null;
+  return ui;
 }
 function discardDraftDownload(){
   if(draftDownloadUrl)URL.revokeObjectURL(draftDownloadUrl);draftDownloadUrl=null;
@@ -379,6 +384,13 @@ function syncDraft(){
   const job=draftJob,restoring=job?.mode==='restore',slot=restoring?job.parsed?.sources[job.staged.size]:null;
   const blocked=busy()||loading;
   ui.save.disabled=blocked||!project().clips.length;ui.open.disabled=blocked;
+  if(ui.verified){
+    ui.verified.save.disabled=ui.save.disabled;
+    ui.verified.progress.hidden=!job?.hashing;
+    ui.verified.confirmText.textContent=job?.fingerprints?
+      'All selected files match the saved content fingerprints. I confirm these are the original videos for this draft; fingerprints do not authenticate the draft.':
+      'I selected the original videos. Matching metadata cannot prove the footage is identical.';
+  }
   ui.restorePanel.hidden=!job;ui.cancel.disabled=!job;
   ui.source.hidden=!slot;ui.relinkLabel.hidden=!slot;ui.relink.disabled=!slot||job.working;
   if(slot){
@@ -403,7 +415,7 @@ function beginDraft(mode){
   const ui=draftUI();if(!ui)return null;
   discardDraftDownload();ui.confirm.checked=false;
   pauseAdvancedWork();previewStop();
-  const job={mode,captured:project(),token:generation,controller:new AbortController(),parsed:null,staged:new Map(),working:true};
+  const job={mode,captured:project(),token:generation,controller:new AbortController(),parsed:null,staged:new Map(),working:true,hashing:false,fingerprints:null,hashModule:null};
   draftJob=job;sync();return job;
 }
 const activeDraft=job=>draftJob===job&&!job.controller.signal.aborted&&job.token===generation&&job.captured===project();
@@ -423,18 +435,87 @@ function loadDraftModule(signal){
     if(signal.aborted)cancel();
   });
 }
-async function prepareDraftDownload(){
-  const ui=draftUI();if(!ui||!project().clips.length)return;
+function loadDraftFingerprintModule(signal){
+  return new Promise((resolve,reject)=>{
+    let done=false,timer;
+    const finish=(error,value)=>{if(done)return;done=true;clearTimeout(timer);signal.removeEventListener('abort',cancel);error?reject(error):resolve(value);};
+    const cancel=()=>finish(aborted());
+    signal.addEventListener('abort',cancel,{once:true});
+    timer=setTimeout(()=>finish(new Error('Content verification did not load. Refresh the editor when online.')),12000);
+    import('./video-draft-fingerprint.mjs').then(module=>{
+      if(module.VIDEO_DRAFT_FINGERPRINT_ALGORITHM!=='sarah-video-draft-sha256-chain-v1'||
+         module.VIDEO_DRAFT_FINGERPRINT_CHUNK_BYTES!==1024*1024||
+         typeof module.fingerprintVideoDraftSource!=='function'||typeof module.isVideoDraftFingerprint!=='function')
+        finish(new Error('Content verification module mismatch. Refresh the editor when online.'));
+      else finish(null,module);
+    },()=>finish(new Error('Content verification is unavailable. Refresh the editor when online.')));
+    if(signal.aborted)cancel();
+  });
+}
+function requireVerifiedDraftTools(module,ui){
+  if(!ui.verified||module.VIDEO_DRAFT_VERIFIED_VERSION!==3||
+     typeof module.parsePortableVideoDraft!=='function'||typeof module.serializeVerifiedVideoDraft!=='function')
+    throw new Error('Verified drafts require the updated editor. Refresh when online.');
+}
+async function hashDraftFile(job,file,ordinal,total){
+  const ui=draftUI();if(!activeDraft(job)||!ui?.verified||!job.hashModule)throw aborted();
+  job.hashing=true;ui.verified.progress.value=0;
+  ui.status.textContent='Verifying full local file '+ordinal+' of '+total+'…';sync();
+  try{
+    const fingerprint=await job.hashModule.fingerprintVideoDraftSource(file,{signal:job.controller.signal,onProgress:progress=>{
+      if(!activeDraft(job))throw aborted();
+      ui.verified.progress.value=progress.totalBytes?progress.bytesHashed/progress.totalBytes:1;
+    }});
+    if(!activeDraft(job))throw aborted();
+    if(!job.hashModule.isVideoDraftFingerprint(fingerprint))throw new Error('Content verification returned an invalid fingerprint.');
+    return fingerprint;
+  }finally{
+    if(activeDraft(job)){job.hashing=false;sync();}
+  }
+}
+async function prepareDraftDownload(verified=false){
+  const ui=draftUI();if(!ui||!project().clips.length||(verified&&!ui.verified))return;
   const job=beginDraft('save');if(!job)return;
   ui.status.textContent='Preparing a local draft…';
   try{
     const module=await loadDraftModule(job.controller.signal);if(!activeDraft(job))return;
-    const text=module.serializeVideoDraft(job.captured);
+    let text=module.serializeVideoDraft(job.captured);
+    if(verified){
+      requireVerifiedDraftTools(module,ui);
+      job.hashModule=await loadDraftFingerprintModule(job.controller.signal);if(!activeDraft(job))return;
+      // The existing strict serializer/reader deduplicates sources and
+      // validates document bounds before any full-media reads.
+      const slots=module.parseVideoDraft(text).sources,fingerprints=[];
+      // Preflight the v3 document budget and all existing local references
+      // before hashing potentially large files. A fixed-length placeholder
+      // is used only to check document size, never published or compared.
+      module.serializeVerifiedVideoDraft(job.captured,slots.map(slot=>({sourceId:slot.id,fingerprint:job.hashModule.VIDEO_DRAFT_FINGERPRINT_ALGORITHM+':'+ '0'.repeat(64)})));
+      const references=slots.map(slot=>{
+        const item=sources.get(slot.id),file=item?.file;
+        if(typeof File!=='function'||!(file instanceof File)||file.name.slice(0,200)!==slot.name||
+           file.size!==slot.size||mediaFileType(file)!==slot.type)
+          throw new Error('An original project video is unavailable. Relink before creating a verified draft.');
+        return {slot,item,file};
+      });
+      for(const [index,{slot,item,file}] of references.entries()){
+        if(!activeDraft(job))return;
+        if(sources.get(slot.id)!==item||item.file!==file)throw new Error('Project video changed during verification.');
+        const fingerprint=await hashDraftFile(job,file,index+1,slots.length);
+        if(!activeDraft(job))return;
+        if(sources.get(slot.id)!==item||item.file!==file)throw new Error('Project video changed during verification.');
+        fingerprints.push({sourceId:slot.id,fingerprint});
+      }
+      text=module.serializeVerifiedVideoDraft(job.captured,fingerprints);
+      const checked=module.parsePortableVideoDraft(text);
+      if(checked.verification!=='content'||checked.fingerprints.length!==fingerprints.length||
+         fingerprints.some((item,index)=>checked.fingerprints[index]?.sourceId!==item.sourceId||checked.fingerprints[index]?.fingerprint!==item.fingerprint))
+        throw new Error('Verified draft module mismatch.');
+    }
     // Prepare a real link for a second explicit user gesture, rather than
     // a synthetic download after awaiting a module (important on mobile).
     draftDownloadUrl=URL.createObjectURL(new Blob([text],{type:'application/json'}));
     ui.download.href=draftDownloadUrl;ui.download.hidden=false;
-    finishDraft(job,'Draft ready. Download to keep the edit metadata on this device. Original videos are not included.');
+    finishDraft(job,verified?'Content-verified draft ready. Download to keep edit metadata and fingerprints on this device. Original videos are not included.':'Draft ready. Download to keep the edit metadata on this device. Original videos are not included.');
     ui.download.focus?.();
   }catch(error){if(activeDraft(job)){discardDraftDownload();finishDraft(job,errorText(error)+' Existing project unchanged.');}}
 }
@@ -449,7 +530,23 @@ async function openDraftFile(file){
     // Only the bounded JSON document is read into memory, never video bytes.
     const bytes=await file.slice(0,module.VIDEO_DRAFT_LIMITS.bytes).arrayBuffer();if(!activeDraft(job))return;
     const text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);
-    const parsed=module.parseVideoDraft(text);
+    // Portable readers explicitly signal whether content verification is
+    // required. Legacy readers reject v3 even when paired with old HTML/JS.
+    const portable=typeof module.parsePortableVideoDraft==='function';
+    const parsed=portable?module.parsePortableVideoDraft(text):module.parseVideoDraft(text);
+    if(portable){
+      if(!['metadata','content'].includes(parsed.verification)||!Array.isArray(parsed.fingerprints))
+        throw new Error('Draft verification mode is unrecognized.');
+      if(parsed.verification==='content'){
+        requireVerifiedDraftTools(module,ui);
+        job.hashModule=await loadDraftFingerprintModule(job.controller.signal);if(!activeDraft(job))return;
+        if(parsed.fingerprints.length!==parsed.sources.length||
+           parsed.fingerprints.some((item,index)=>item.sourceId!==parsed.sources[index].id||!job.hashModule.isVideoDraftFingerprint(item.fingerprint)))
+          throw new Error('Draft content fingerprints are incomplete or invalid.');
+        job.fingerprints=new Map(parsed.fingerprints.map(item=>[item.sourceId,item.fingerprint]));
+        if(job.fingerprints.size!==parsed.sources.length)throw new Error('Duplicate draft source fingerprints.');
+      }else if(parsed.fingerprints.length)throw new Error('Draft verification mode does not match its fingerprints.');
+    }
     if(!parsed.project.clips.length)throw new Error('This draft contains no video clips.');
     if(parsed.project.clips.some(clip=>Object.hasOwn(clip,'advancedGrade'))){
       if(!advancedUIAvailable())throw new Error('Advanced-grade draft preview is not available in this editor or browser.');
@@ -458,7 +555,9 @@ async function openDraftFile(file){
     if(parsed.project.clips.some(clip=>(!canColour&&BASIC_KEYS.some(key=>clip.grade[key]))||(!canTone&&TONE_KEYS.some(key=>clip.grade[key]))))
       throw new Error('This browser cannot preview the saved colour adjustments.');
     job.parsed=parsed;job.module=module;job.working=false;
-    ui.status.textContent='Choose the original file for each source. Names and decoded metadata must match; matching metadata alone does not verify identity.';sync();
+    ui.status.textContent=job.fingerprints?
+      'Choose the original file for each source. Every byte will be read locally to match its saved fingerprint and decoded metadata. You can cancel.':
+      'Choose the original file for each source. Names and decoded metadata must match; matching metadata alone does not verify identity.';sync();
   }catch(error){if(activeDraft(job))finishDraft(job,errorText(error)+' Existing project unchanged.');}
 }
 async function relinkDraftFile(file){
@@ -482,9 +581,20 @@ async function relinkDraftFile(file){
     if(!activeDraft(job))return;
     if(probe.readyState<2||probe.seeking||!Number.isFinite(probe.currentTime)||Math.abs(probe.currentTime-clip.start)>.05)
       throw new Error('Could not decode the selected video at the saved trim.');
-    job.staged.set(expected.id,{file,url});url=null;
+    if(job.fingerprints){
+      // Release the decoder before potentially lengthy full-file hashing.
+      unload(probe);probe=null;
+      const required=job.fingerprints.get(expected.id);
+      if(!job.hashModule?.isVideoDraftFingerprint(required))throw new Error('Draft source fingerprint is missing.');
+      const fingerprint=await hashDraftFile(job,file,job.staged.size+1,job.parsed.sources.length);
+      if(!activeDraft(job))return;
+      if(fingerprint!==required)throw new Error('File content does not match the saved fingerprint.');
+      job.staged.set(expected.id,{file,url,fingerprint});
+    }else job.staged.set(expected.id,{file,url});
+    url=null;
     ui.status.textContent=job.staged.size===job.parsed.sources.length?
-      'All sources match their metadata. Confirm they are the original videos, then restore.':'Source matched. Choose the next original video.';
+      (job.fingerprints?'All sources match their metadata and content fingerprints. Confirm, then restore.':'All sources match their metadata. Confirm they are the original videos, then restore.'):
+      'Source matched. Choose the next original video.';
   }catch(error){if(activeDraft(job))ui.status.textContent=errorText(error)+' Try the original file again, or cancel. Existing project unchanged.';}
   finally{
     try{if(probe)unload(probe);}finally{if(url)URL.revokeObjectURL(url);}
@@ -503,7 +613,12 @@ function restoreDraft(){
       if(sources.has(id)){
         id=uuid();if(used.has(id))throw new Error('Source ID collision. Retry restoring the draft.');used.add(id);
       }
-      ids.set(meta.id,id);additions.set(id,job.staged.get(meta.id));
+      const staged=job.staged.get(meta.id);
+      if(!staged||(job.fingerprints&&(!job.hashModule?.isVideoDraftFingerprint(staged.fingerprint)||staged.fingerprint!==job.fingerprints.get(meta.id))))
+        throw new Error('Draft source verification is incomplete.');
+      // Keep the original source in memory; fingerprint evidence belongs
+      // only to the draft relink job and the explicitly saved manifest.
+      ids.set(meta.id,id);additions.set(id,{file:staged.file,url:staged.url});
     }
     const next={...job.parsed.project,clips:job.parsed.project.clips.map(clip=>({...clip,source:{...clip.source,id:ids.get(clip.source.id)}}))};
     buildTimeline(next);
@@ -524,6 +639,10 @@ function initDraft(){
   const ui=draftUI();if(!ui)return;
   ui.panel.hidden=false;
   ui.save.addEventListener('click',()=>void prepareDraftDownload());
+  if(ui.verified){
+    ui.verified.save.hidden=false;ui.verified.note.hidden=false;
+    ui.verified.save.addEventListener('click',()=>void prepareDraftDownload(true));
+  }
   ui.open.addEventListener('change',()=>{const file=ui.open.files?.[0];ui.open.value='';void openDraftFile(file);});
   ui.relink.addEventListener('change',()=>{const file=ui.relink.files?.[0];ui.relink.value='';void relinkDraftFile(file);});
   ui.confirm.addEventListener('change',syncDraft);

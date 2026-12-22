@@ -1,7 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import * as core from '../../web/video-editor-core.mjs';
-import {VIDEO_DRAFT_SCHEMA,VIDEO_DRAFT_VERSION,VIDEO_DRAFT_LIMITS,serializeVideoDraft,parseVideoDraft,checkVideoDraftRelinkCandidate} from '../../web/video-draft.mjs';
+import {VIDEO_DRAFT_SCHEMA,VIDEO_DRAFT_VERSION,VIDEO_DRAFT_VERIFIED_VERSION,VIDEO_DRAFT_LIMITS,
+  serializeVideoDraft,parseVideoDraft,serializeVerifiedVideoDraft,parsePortableVideoDraft,
+  checkVideoDraftRelinkCandidate} from '../../web/video-draft.mjs';
+import {VIDEO_DRAFT_FINGERPRINT_ALGORITHM,fingerprintVideoDraftSource} from '../../web/video-draft-fingerprint.mjs';
 
 const source=(id='s1',patch={})=>({id,name:'holiday.mp4',type:'video/mp4',size:5,duration:12,width:1920,height:1080,...patch});
 const one=()=>core.addClip(core.newProject(),source(),'c1');
@@ -182,4 +186,121 @@ test('v2 lexical bounds accommodate maximum clip and source counts with full adv
  assert.equal(parsed.project.clips.length,VIDEO_DRAFT_LIMITS.clips);
  assert.equal(parsed.sources.length,VIDEO_DRAFT_LIMITS.sources);
  assert.equal(serializeVideoDraft(parsed.project),text);assert.deepEqual(parsed.project.clips.at(-1).advancedGrade,p.clips[0].advancedGrade);
+});
+
+const digest=n=>VIDEO_DRAFT_FINGERPRINT_ALGORITHM+':'+n.toString(16).padStart(64,'0');
+const binding=(sourceId,n)=>({sourceId,fingerprint:digest(n)});
+const portableManifest=(p=one(),bindings=[binding('s1',5)])=>JSON.parse(serializeVerifiedVideoDraft(p,bindings));
+
+test('portable reader preserves exact W23 v1/v2 bytes and legacy API shape, explicitly marks metadata-only',()=>{
+  const p=one(),v2=core.splitClip(core.editClip(p,'c1',{advancedGrade:{skinGlow:15,redHue:-7},
+    grade:{exposure:-10},speed:.75,volume:.4,title:'Trip 🌴'}),'c1',6,'c2');
+  // Fixed byte hashes captured from the exact W23 writer before editing.
+  const goldens=['da228acbb2f697ac8c55c738441af47a4e4e5b8cdad5ff2fa201b6f816c37de1',
+    'b472e410cbf023ce7b456b726b26a402916b68dcadaf37795495e433bf152666'];
+  for(const [i,project] of [p,v2].entries()){
+    const text=serializeVideoDraft(project),legacy=parseVideoDraft(text);
+    assert.equal(createHash('sha256').update(text).digest('hex'),goldens[i]);
+    assert.deepEqual(Object.keys(legacy),['project','sources']);
+    assert.deepEqual(parsePortableVideoDraft(text),{...legacy,verification:'metadata',fingerprints:[]});
+    assert.equal(serializeVideoDraft(parsePortableVideoDraft(text).project),text);
+    assert.equal(JSON.parse(text).version,i+1);
+  }
+});
+
+test('v3 requires content comparison and separate API even with current parser in old cached UI',()=>{
+  let p=core.editClip(one(),'c1',{advancedGrade:{skinGlow:15,texture:-40},speed:.75,grade:{brightness:-0}});
+  p=core.addClip(core.splitClip(p,'c1',6,'c2'),source('s2',{name:'second.mov',type:'video/quicktime'}),'c3');
+  p=core.setProjectAspect(core.moveClip(p,'c3',-1),'9:16');
+  const bindings=[binding('s2',6),binding('s1',5)],text=serializeVerifiedVideoDraft(p,bindings);
+  const doc=JSON.parse(text),parsed=parsePortableVideoDraft(text);
+  assert.equal(doc.version,VIDEO_DRAFT_VERIFIED_VERSION);
+  assert.deepEqual(doc.sources.map(s=>[s.id,s.fingerprint]),[['s1',digest(5)],['s2',digest(6)]]);
+  assert.deepEqual(parsed.project,p);assert.equal(parsed.verification,'content');
+  assert.deepEqual(parsed.fingerprints,[binding('s1',5),binding('s2',6)]);
+  assert.ok(Object.isFrozen(parsed.fingerprints));assert.ok(Object.isFrozen(parsed.fingerprints[0]));
+  assert.deepEqual(parsed.sources,[p.clips[0].source,p.clips[1].source]);
+  assert.ok(parsed.project.clips.every(c=>!Object.hasOwn(c.source,'fingerprint')));
+  assert.equal(serializeVerifiedVideoDraft(parsed.project,parsed.fingerprints),text);
+  assert.throws(()=>parseVideoDraft(text),/schema\/version/);
+  assert.throws(()=>parseVideoDraft(text,true),/schema\/version/);
+  assert.equal(core.originalCopyPlan(parsed.project),null);
+  assert.ok(parsed.project.clips[0].advancedGrade);
+  const neutral=serializeVerifiedVideoDraft(one(),[binding('s1',5)]);
+  assert.deepEqual(parsePortableVideoDraft(neutral).project,one());
+  assert.throws(()=>parseVideoDraft(neutral),/schema\/version/);
+  // Identical bytes in deliberately duplicated source IDs are permitted:
+  // each slot still has its own required matching fingerprint.
+  const duplicate=core.addClip(one(),source('s2'),'c2');
+  assert.deepEqual(parsePortableVideoDraft(serializeVerifiedVideoDraft(duplicate,[binding('s1',5),binding('s2',5)])).fingerprints,
+    [binding('s1',5),binding('s2',5)]);
+});
+
+test('v3 writer rejects incomplete, conflicting, unused, malformed and hostile fingerprint inputs without reading getters',()=>{
+  const p=core.addClip(one(),source('s2'),'c2'),valid=[binding('s1',5),binding('s2',6)];
+  for(const entries of [null,{},undefined,[],[valid[0]],[valid[0],valid[0]],[valid[0],binding('other',6)],
+    [...valid,binding('extra',7)],[{...valid[0],id:'s1'},valid[1]],
+    [{sourceId:'s1',fingerprint:'abc'},valid[1]],[{sourceId:'s1',fingerprint:digest(5)+'\n'},valid[1]],
+    [{sourceId:'s1',fingerprint:digest(5).toUpperCase()},valid[1]],[{sourceId:'s1',fingerprint:42},valid[1]],
+    [{sourceId:'s1'},valid[1]],[binding('bad id',5),valid[1]]]){
+    assert.throws(()=>serializeVerifiedVideoDraft(p,entries));
+  }
+  let reads=0;
+  const getter={sourceId:'s1'};Object.defineProperty(getter,'fingerprint',{enumerable:true,get(){reads++;return digest(5);}});
+  const getterArray=[valid[0],valid[1]];
+  Object.defineProperty(getterArray,0,{enumerable:true,get(){reads++;return valid[0];}});
+  const sparse=[,valid[1]],extra=[...valid];extra[Symbol('hidden')]=true;
+  class HostileList extends Array {map(){reads++;return [];}}
+  for(const entries of [[getter,valid[1]],getterArray,sparse,extra,new HostileList(...valid),
+    [Object.create(valid[0]),valid[1]],[{...valid[0],toJSON(){reads++;return valid[0];}},valid[1]]]){
+    assert.throws(()=>serializeVerifiedVideoDraft(p,entries));
+  }
+  assert.equal(reads,0);
+  assert.throws(()=>serializeVerifiedVideoDraft(core.newProject(),[]),/fingerprint/);
+});
+
+test('v3 parsing fails closed for unsupported, downgraded, unknown, missing or duplicate source bindings',()=>{
+  const d=portableManifest(),text=JSON.stringify(d);
+  const changes=[
+    x=>{x.version=1;},x=>{x.version=2;},x=>{x.version=4;},x=>{x.version='3';},
+    x=>{delete x.sources[0].fingerprint;},x=>{x.sources[0].fingerprint=null;},
+    x=>{x.sources[0].fingerprint=digest(5).toUpperCase();},x=>{x.sources[0].fingerprint=digest(5)+'\n';},
+    x=>{x.sources[0].fingerprint='different:'+digest(5);},x=>{x.sources[0].fingerprints=[digest(5)];},
+    x=>{x.sources[0].url='blob:private';},x=>{x.sources[0].id='other';},
+    x=>{x.sources.push({...x.sources[0]});},x=>{x.sources.push({...x.sources[0],id:'unused'});},
+    x=>{x.clips[0].fingerprint=digest(5);},x=>{x.clips[0].sourceId='unknown';},
+    x=>{x.clips[0].advancedGrade={skinGlow:12};},x=>{x.fingerprints=[binding('s1',5)];},
+    x=>{x.sources=[];x.clips=[];}
+  ];
+  for(const change of changes){const invalid=structuredClone(d);change(invalid);assert.throws(()=>parsePortableVideoDraft(JSON.stringify(invalid)));}
+  for(const key of ['fingerprint','fingerpr\\u0069nt']){
+    assert.throws(()=>parsePortableVideoDraft(text.replace('"fingerprint":','"'+key+'":"'+digest(9)+'","fingerprint":')),/duplicate JSON member/);
+  }
+  assert.throws(()=>parsePortableVideoDraft(text.replace('"version":3','"version":1,"version":3')),/duplicate JSON member/);
+  const bare=manifest();bare.version=3;assert.throws(()=>parsePortableVideoDraft(JSON.stringify(bare)));
+  const legacy=manifest();legacy.sources[0].fingerprint=digest(5);assert.throws(()=>parsePortableVideoDraft(JSON.stringify(legacy)));
+  // No fallback on failure: legacy parse must reject the valid v3 text too.
+  assert.throws(()=>parseVideoDraft(text));
+});
+
+test('verified metadata bounds allow maximum supported document and enormous source metadata, not a media size quota',()=>{
+  const p=core.editClip(one(),'c1',{advancedGrade:{texture:100,skinHue:-10,noiseReduction:12}});
+  const clips=Array.from({length:VIDEO_DRAFT_LIMITS.clips},(_,i)=>({...p.clips[0],id:'c'+i,source:source('s'+(i%VIDEO_DRAFT_LIMITS.sources),{size:Number.MAX_SAFE_INTEGER})}));
+  const bindings=Array.from({length:VIDEO_DRAFT_LIMITS.sources},(_,i)=>binding('s'+i,i));
+  const text=serializeVerifiedVideoDraft({clips},bindings),parsed=parsePortableVideoDraft(text);
+  assert.equal(parsed.sources.length,VIDEO_DRAFT_LIMITS.sources);
+  assert.equal(parsed.project.clips.length,VIDEO_DRAFT_LIMITS.clips);
+  assert.deepEqual(parsed.fingerprints,bindings);
+  assert.equal(serializeVerifiedVideoDraft(parsed.project,parsed.fingerprints),text);
+  assert.throws(()=>parsePortableVideoDraft(' '.repeat(VIDEO_DRAFT_LIMITS.bytes)+text),/document size/);
+});
+
+test('matching metadata alone cannot distinguish content; v3 preserves the exact expected full-content fingerprint',async()=>{
+  const p=one(),src=p.clips[0].source,a=new File(['abcde'],src.name,{type:src.type});
+  const b=new File(['xxxxx'],src.name,{type:src.type}),fp=await fingerprintVideoDraftSource(a);
+  const parsed=parsePortableVideoDraft(serializeVerifiedVideoDraft(p,[{sourceId:src.id,fingerprint:fp}]));
+  assert.equal(checkVideoDraftRelinkCandidate(parsed.sources[0],a,decoded(src)).match,'metadata-only');
+  assert.equal(checkVideoDraftRelinkCandidate(parsed.sources[0],b,decoded(src)).match,'metadata-only');
+  assert.equal(parsed.fingerprints[0].fingerprint,await fingerprintVideoDraftSource(a));
+  assert.notEqual(parsed.fingerprints[0].fingerprint,await fingerprintVideoDraftSource(b));
 });

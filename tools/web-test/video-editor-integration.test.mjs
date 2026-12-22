@@ -14,7 +14,7 @@ test('standalone page has unique controls, local assets and direct separate dest
 });
 test('static service worker recognizes standalone page without caching selected media',()=>{
  const sw=file('sw.js');
- for(const asset of ['video-studio.html','video-studio.css','video-editor-core.mjs','video-studio.mjs','video-auto-edit.mjs','video-auto-edit-sampler.mjs','video-auto-edit-apply.mjs','video-draft.mjs','video-grade-advanced.mjs'])
+ for(const asset of ['video-studio.html','video-studio.css','video-editor-core.mjs','video-studio.mjs','video-auto-edit.mjs','video-auto-edit-sampler.mjs','video-auto-edit-apply.mjs','video-draft.mjs','video-draft-fingerprint.mjs','video-grade-advanced.mjs'])
   assert.match(sw,new RegExp('"'+asset.replaceAll('.','\\.')+'"'));
  assert.match(sw,/studioNavigation \? studioUrl.href/);
  assert.match(sw,/!navigation && !studioNavigation && !shellUrls\.has\(url.href\)/);
@@ -680,18 +680,23 @@ test('draft controls are opt-in, explicit private metadata download, local relin
  assert.match(html,/id="draftRelink"[^>]*aria-describedby="draftSource"[^>]*disabled/);
  assert.match(html,/id="draftConfirm" type="checkbox" disabled/);
  assert.match(html,/id="draftStatus" role="status" aria-live="polite"/);
+ assert.match(html,/id="draftVerifiedSave"[^>]*hidden disabled[^>]*aria-describedby="draftVerifiedNote"/);
+ assert.match(html,/Content verification reads every byte of each original video on this device/);
+ assert.match(html,/potentially personal content fingerprints, not authentication or proof of origin/);
+ assert.match(html,/id="draftHashProgress"[^>]*hidden/);
  assert.match(css,/\.draft-actions\s*\{[^}]*minmax\(min\(100%,140px\),1fr\)/);
  assert.match(script,/import\('\.\/video-draft.mjs'\)/);
- assert.match(sw,/"video-draft\.mjs"/);
+ assert.match(sw,/"video-draft\.mjs"/);assert.match(sw,/"video-draft-fingerprint\.mjs"/);
  assert.match(sw,/"video-grade-advanced\.mjs"/);
  for(const name of ['sequence','layout','export','auto-edit']){
    const fixture=readFileSync(new URL('./browser-video-studio-'+name+'.mjs',import.meta.url),'utf8');
-   assert.match(fixture,/\['\/video-draft\.mjs'/);assert.match(fixture,/\['\/video-grade-advanced\.mjs'/);
+   assert.match(fixture,/\['\/video-draft\.mjs'/);assert.match(fixture,/\['\/video-draft-fingerprint\.mjs'/);assert.match(fixture,/\['\/video-grade-advanced\.mjs'/);
  }
 });
 
-async function draftHarness({missingMarkup=false}={}){
+async function draftHarness({missingMarkup=false,missingVerifiedMarkup=false,oldDraftModule=false}={}){
  const {runInNewContext}=await import('node:vm'),m=await import('../../web/video-editor-core.mjs'),draft=await import('../../web/video-draft.mjs');
+ const fingerprints=await import('../../web/video-draft-fingerprint.mjs');
  const script=file('video-studio.mjs'),files=[new File(['abc'],'same.mp4',{type:'video/mp4'}),new File(['12345'],'other.mov',{type:'video/quicktime'})];
  const meta=(f,id)=>({id,name:f.name,type:f.type,size:f.size,duration:10,width:640,height:360});
  const sourceIds=['same','other'];
@@ -702,8 +707,8 @@ async function draftHarness({missingMarkup=false}={}){
  const initialItem={file:priorFile,url:'blob:prior'};
  const make=()=>({events:{},hidden:true,disabled:false,value:'',textContent:'',checked:false,files:[],
    addEventListener(name,fn){this.events[name]=fn;},removeAttribute(name){delete this[name];},focus(){this.focused=true;}});
- const ids=['draftPanel','draftSave','draftDownload','draftOpen','draftStatus','draftRestorePanel','draftSource','draftRelink','draftRelinkLabel','draftConfirm','draftConfirmLabel','draftRestore','draftCancel','undo'];
- const elements=Object.fromEntries(ids.map(id=>[id,make()]));if(missingMarkup)delete elements.draftCancel;
+ const ids=['draftPanel','draftSave','draftDownload','draftOpen','draftStatus','draftRestorePanel','draftSource','draftRelink','draftRelinkLabel','draftConfirm','draftConfirmLabel','draftRestore','draftCancel','draftVerifiedSave','draftVerifiedNote','draftHashProgress','draftConfirmText','undo'];
+ const elements=Object.fromEntries(ids.map(id=>[id,make()]));if(missingMarkup)delete elements.draftCancel;if(missingVerifiedMarkup)delete elements.draftVerifiedSave;
  const revoked=[],urls=new Map(),probes=[],seeks=[];let serial=0,decoder,seekFailure=false,uuidCount=0;
  const ctx={
    $:id=>elements[id],history:[prior],cursor:0,selected:'p1',draftJob:null,draftDownloadUrl:null,generation:0,loading:false,
@@ -723,9 +728,20 @@ async function draftHarness({missingMarkup=false}={}){
  runInNewContext(script.slice(script.indexOf('function draftUI(){'),script.indexOf('function sync(){'))+'\nthis.activeDraft=activeDraft;',ctx);
  // Imported strict validator sees this module's realm; reconstruct decoded
  // metadata in that realm just as a normal browser module would.
- ctx.loadDraftModule=async()=>({...draft,checkVideoDraftRelinkCandidate(expected,file,decoded){return draft.checkVideoDraftRelinkCandidate(expected,file,{duration:decoded.duration,width:decoded.width,height:decoded.height});}});ctx.initDraft();ctx.sync();
+ ctx.loadDraftModule=async()=>({...draft,
+   ...(oldDraftModule?{parsePortableVideoDraft:undefined,serializeVerifiedVideoDraft:undefined,VIDEO_DRAFT_VERIFIED_VERSION:undefined}:{}),
+   serializeVerifiedVideoDraft:oldDraftModule?undefined:(project,entries)=>draft.serializeVerifiedVideoDraft(project,Array.from(entries,item=>({sourceId:item.sourceId,fingerprint:item.fingerprint}))),
+   checkVideoDraftRelinkCandidate(expected,file,decoded){return draft.checkVideoDraftRelinkCandidate(expected,file,{duration:decoded.duration,width:decoded.width,height:decoded.height});}});
+ const hashed=[];
+ ctx.loadDraftFingerprintModule=async()=>({...fingerprints,fingerprintVideoDraftSource(file,options){hashed.push(file);return fingerprints.fingerprintVideoDraftSource(file,{signal:options.signal,onProgress:options.onProgress});}});
+ ctx.initDraft();ctx.sync();
  const manifest=()=>new File([draft.serializeVideoDraft(saved)],'draft.json',{type:'application/json'});
- return {ctx,elements,prior,initialItem,saved,files,manifest,revoked,urls,probes,seeks,draft,m,
+ const verifiedManifest=async()=>{
+   const entries=[];
+   for(const [index,f] of files.entries())entries.push({sourceId:sourceIds[index],fingerprint:await fingerprints.fingerprintVideoDraftSource(f)});
+   return new File([draft.serializeVerifiedVideoDraft(saved,entries)],'verified.json',{type:'application/json'});
+ };
+ return {ctx,elements,prior,initialItem,saved,files,manifest,verifiedManifest,revoked,urls,probes,seeks,draft,m,fingerprints,hashed,
    setDecoder:fn=>{decoder=fn;},setSeekFailure:v=>{seekFailure=v;}};
 }
 
@@ -926,4 +942,71 @@ test('advanced draft relink is gated without controller/module and otherwise ret
  await ctx.openDraftFile(manifest);assert.ok(ctx.draftJob);assert.equal(disposed,2);
  await ctx.relinkDraftFile(files[0]);await ctx.relinkDraftFile(files[1]);h.elements.draftConfirm.checked=true;ctx.restoreDraft();
  assert.deepEqual(JSON.parse(JSON.stringify(ctx.project().clips[0].advancedGrade)),advanced.clips[0].advancedGrade);
+});
+
+
+test('verified draft save is explicit, hashes each unique source once and keeps metadata mode unchanged',async()=>{
+ const h=await draftHarness(),{ctx,elements,prior,saved,files,urls,draft,hashed,fingerprints}=h;
+ await ctx.prepareDraftDownload();
+ assert.equal(hashed.length,0);assert.deepEqual(draft.parseVideoDraft(await urls.get(elements.draftDownload.href).text()).project,prior);
+ ctx.history=[saved];ctx.sources=new Map(files.map((file,index)=>[['same','other'][index],{file,url:'blob:original'+index}]));
+ await ctx.prepareDraftDownload(true);
+ assert.equal(elements.draftVerifiedSave.hidden,false);assert.equal(ctx.project(),saved);assert.deepEqual(hashed,files);
+ assert.equal(elements.draftHashProgress.hidden,true);
+ const text=await urls.get(elements.draftDownload.href).text(),parsed=draft.parsePortableVideoDraft(text);
+ assert.equal(parsed.verification,'content');assert.deepEqual(parsed.project,saved);
+ assert.throws(()=>draft.parseVideoDraft(text));
+ for(const [index,file] of files.entries())assert.equal(parsed.fingerprints[index].fingerprint,await fingerprints.fingerprintVideoDraftSource(file));
+ assert.equal(text.includes('blob:'),false);
+});
+
+test('verified draft rejects same-size same-name changed bytes, requires all matches and explicit confirmation before one Undo',async()=>{
+ const h=await draftHarness(),{ctx,elements,prior,saved,files,verifiedManifest,urls,hashed}=h;
+ await ctx.openDraftFile(await verifiedManifest());
+ assert.match(elements.draftStatus.textContent,/Every byte will be read locally/);assert.equal(hashed.length,0);
+ const wrong=new File(['xyz'],files[0].name,{type:files[0].type});
+ await ctx.relinkDraftFile(wrong);
+ assert.match(elements.draftStatus.textContent,/content does not match/);assert.equal(ctx.draftJob.staged.size,0);
+ assert.equal(ctx.project(),prior);assert.equal(urls.size,0);assert.equal(elements.draftRestore.hidden,true);
+ await ctx.relinkDraftFile(files[0]);assert.equal(ctx.draftJob.staged.size,1);assert.equal(ctx.project(),prior);
+ await ctx.relinkDraftFile(files[1]);assert.equal(ctx.draftJob.staged.size,2);assert.equal(elements.draftRestore.disabled,true);
+ assert.match(elements.draftConfirmText.textContent,/do not authenticate/);
+ ctx.restoreDraft();assert.equal(ctx.project(),prior);
+ elements.draftConfirm.checked=true;ctx.restoreDraft();
+ assert.equal(ctx.history.length,2);assert.equal(ctx.history[0],prior);assert.equal(ctx.draftJob,null);
+ assert.deepEqual(ctx.project().clips.map(c=>({...c,source:{...c.source,id:c.source.name==='same.mp4'?'same':'other'}})),saved.clips);
+ assert.ok([...ctx.sources.values()].every(item=>!Object.hasOwn(item,'fingerprint')));
+ assert.deepEqual(hashed,[wrong,...files]);ctx.cursor=0;assert.equal(ctx.project(),prior);
+});
+
+test('verified draft cancel during hash suppresses late download/stage/progress and allows retry',async()=>{
+ for(const restore of [false,true]){
+  const h=await draftHarness(),{ctx,elements,prior,verifiedManifest,files,urls,fingerprints}=h;
+  let started,release,lateProgress,signal;
+  const ready=new Promise(resolve=>{started=resolve;}),hold=new Promise(resolve=>{release=resolve;});
+  ctx.loadDraftFingerprintModule=async()=>({...fingerprints,async fingerprintVideoDraftSource(file,options){
+    signal=options.signal;lateProgress=options.onProgress;started();await hold;return 'sarah-video-draft-sha256-chain-v1:'+ '0'.repeat(64);
+  }});
+  if(restore)await ctx.openDraftFile(await verifiedManifest());
+  const work=restore?ctx.relinkDraftFile(files[0]):ctx.prepareDraftDownload(true);
+  await ready;assert.equal(elements.draftHashProgress.hidden,false);
+  ctx.cancelDraft();assert.equal(signal.aborted,true);assert.equal(ctx.project(),prior);assert.equal(ctx.draftJob,null);
+  assert.equal(elements.draftHashProgress.hidden,true);assert.throws(()=>lateProgress({bytesHashed:1,totalBytes:3}),/Cancelled/);
+  release();await work;assert.equal(ctx.project(),prior);assert.equal(ctx.draftJob,null);assert.equal(urls.size,0);assert.equal(elements.draftDownload.hidden,true);
+  await ctx.prepareDraftDownload();assert.equal(elements.draftDownload.hidden,false);
+ }
+});
+
+test('mixed cache or missing local crypto cannot silently downgrade content verification',async()=>{
+ for(const options of [{missingVerifiedMarkup:true},{oldDraftModule:true},{}]){
+  const h=await draftHarness(options),{ctx,elements,prior,verifiedManifest,hashed}=h;
+  const originalLoader=ctx.loadDraftFingerprintModule;
+  if(!Object.keys(options).length)ctx.loadDraftFingerprintModule=async()=>{throw new Error('Local SHA-256 unavailable');};
+  await ctx.openDraftFile(await verifiedManifest());assert.equal(ctx.draftJob,null);assert.equal(ctx.project(),prior);
+  assert.match(elements.draftStatus.textContent,/Existing project unchanged/);assert.equal(hashed.length,0);
+  await ctx.prepareDraftDownload(true);assert.equal(ctx.draftJob,null);assert.equal(elements.draftDownload.hidden,true);
+  ctx.loadDraftFingerprintModule=originalLoader;
+  await ctx.prepareDraftDownload();assert.equal(elements.draftDownload.hidden,false);
+  assert.equal(h.draft.parsePortableVideoDraft(await h.urls.get(elements.draftDownload.href).text()).verification,'metadata');
+ }
 });
