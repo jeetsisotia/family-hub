@@ -97,6 +97,7 @@ function drawFrame(video,dest,clip,transition=null,skipDissolve=false) {
       const image=ctx.getImageData(left,top,w,h);applyTone(image.data,clip.grade);ctx.putImageData(image,left,top);
     }
     }
+    const finish=clip.effects42?.color48;if(finish&&(finish.grain.amount||finish.vignette.amount)){const image=ctx.getImageData(0,0,dest.width,dest.height);editorCore.applyFinish48(image.data,dest.width,dest.height,finish,video.currentTime);ctx.putImageData(image,0,0);}
     if(clip.visualLayers){let layerClip=video===player&&dest===canvas&&typeof visualLayerPreviewClip==='function'?visualLayerPreviewClip(clip):clip;
       if(clip.effects42)layerClip=editorCore.trackedEffectsClip(layerClip,video.currentTime,video.videoWidth,video.videoHeight,dest.width,dest.height);
       drawVisualLayers(ctx,dest.width,dest.height,layerClip,video.currentTime);}
@@ -175,7 +176,7 @@ function drawRollingImage(ctx,source,crop,fit,amount=0){
   const t=editorCore.rollingFrameTransform(fit,amount);
   ctx.save();try{ctx.beginPath();ctx.rect(fit.left,fit.top,fit.width,fit.height);ctx.clip();ctx.translate(t.cx,t.cy);ctx.transform(t.scaleX,0,t.skewX,1,0,0);ctx.drawImage(source,crop.x,crop.y,crop.width,crop.height,-fit.width/2,-fit.height/2,fit.width,fit.height);}finally{ctx.restore();}
 }
-function drawEffectForeground(ctx,video,clip,w,h){
+function drawEffectForeground(ctx,video,clip,w,h,deferSecondary=false){
   const g=editorCore.effectFrameGeometry(clip,video.currentTime,video.videoWidth,video.videoHeight,w,h),{fit,crop}=g;
   if(canColour)ctx.filter=gradeFilter(clip.grade);
   else if(BASIC_KEYS.some(k=>clip.grade[k]))throw new Error('Basic colour filters are unavailable in this browser.');
@@ -185,13 +186,16 @@ function drawEffectForeground(ctx,video,clip,w,h){
   // W46: one shared pixel read/write, even when tone, enhancement and
   // restoration are all enabled. Order stays deterministic for export.
   const color=clip.effects42?.color47,v=clip.effects42?.enhance,tone=TONE_KEYS.some(k=>clip.grade[k]),enhance=v&&(v.denoise||v.sharpen),motion=restore&&(restore.denoise||restore.chroma||restore.blur);
-  if(tone||enhance||motion||color){
+  const secondary=clip.effects42?.color48,secondaryActive=!deferSecondary&&secondary&&editorCore.colorAdjust48Active(secondary),inspect=secondary&&typeof player!=='undefined'&&video===player&&typeof $==='function'&&$('fx48MaskPreview')?.checked;
+  if(tone||enhance||motion||color||secondaryActive||inspect){
     if(tone&&!canTone)throw new Error('Manual tone processing is unavailable in this browser.');
     const image=ctx.getImageData(fit.left,fit.top,fit.width,fit.height);
     if(tone)applyTone(image.data,clip.grade);
     if(enhance)editorCore.enhanceVideoPixels(image.data,fit.width,fit.height,v);
     if(motion)editorCore.restoreMotionPixels(image.data,fit.width,fit.height,restore,editorCore.motionRestoreVector(clip,video.currentTime,fit.width,fit.height,video.videoWidth,video.videoHeight));
     if(color)editorCore.applyColor47Pixels(image.data,color);
+    if(inspect&&typeof paintSecondaryMask48==='function')paintSecondaryMask48(image.data,fit.width,fit.height,secondary);
+    if(secondaryActive)editorCore.applyColor48Pixels(image.data,secondary);
     ctx.putImageData(image,fit.left,fit.top);
   }
 }
@@ -221,7 +225,7 @@ function drawObjectRepair(ctx,surface,matte,mask,clip,video,w,h){
     const {crop,fit}=editorCore.effectFrameGeometry(clip,video.currentTime,video.videoWidth,video.videoHeight,w,h);
     const ps=effectsPlateScratch??(effectsPlateScratch=document.createElement('canvas'));if(ps.width!==mw)ps.width=mw;if(ps.height!==mh)ps.height=mh;const pg=ps.getContext('2d',{willReadFrequently:true});if(!pg)throw new Error('Plate canvas unavailable.');
     pg.clearRect(0,0,mw,mh);pg.save();try{if(canColour)pg.filter=gradeFilter(clip.grade);drawRollingImage(pg,bitmap,{x:crop.x/video.videoWidth*bitmap.width,y:crop.y/video.videoHeight*bitmap.height,width:crop.width/video.videoWidth*bitmap.width,height:crop.height/video.videoHeight*bitmap.height},{left:fit.left/w*mw,top:fit.top/h*mh,width:fit.width/w*mw,height:fit.height/h*mh},clip.effects42.motionRestore?.rolling);}finally{pg.restore();}
-    if(TONE_KEYS.some(k=>clip.grade[k])||clip.effects42.color47){const pd=pg.getImageData(0,0,mw,mh);if(TONE_KEYS.some(k=>clip.grade[k]))applyTone(pd.data,clip.grade);if(clip.effects42.color47)editorCore.applyColor47Pixels(pd.data,clip.effects42.color47);pg.putImageData(pd,0,0);}g.drawImage(ps,0,0);
+    if(TONE_KEYS.some(k=>clip.grade[k])||clip.effects42.color47||editorCore.colorAdjust48Active(clip.effects42.color48)){const pd=pg.getImageData(0,0,mw,mh);if(TONE_KEYS.some(k=>clip.grade[k]))applyTone(pd.data,clip.grade);if(clip.effects42.color47)editorCore.applyColor47Pixels(pd.data,clip.effects42.color47);if(editorCore.colorAdjust48Active(clip.effects42.color48))editorCore.applyColor48Pixels(pd.data,clip.effects42.color48);pg.putImageData(pd,0,0);}g.drawImage(ps,0,0);
   }
   ctx.save();try{ctx.globalAlpha=strength;ctx.drawImage(chromaSurface(patch,mask,matte),0,0,w,h);}finally{ctx.restore();}
 }
@@ -240,8 +244,16 @@ function drawEffectsBase(ctx,dest,video,clip){
     ctx.imageSmoothingEnabled=true;ctx.drawImage(small.c,0,0,w,h);
   }
   const surface=effectSurface('foreground',w,h),g=surface.ctx;g.save();
-  try{g.clearRect(0,0,w,h);drawEffectForeground(g,video,clip,w,h);}finally{g.restore();}
-  if(mask?.mode==='chroma'){ctx.drawImage(chromaSurface(surface,mask),0,0,w,h);return;}
+  try{g.clearRect(0,0,w,h);drawEffectForeground(g,video,clip,w,h,mask?.mode==='chroma');}finally{g.restore();}
+  if(mask?.mode==='chroma'){
+    const keyed=chromaSurface(surface,mask);
+    // Keep the key independent of W48 adjustments, preserving keyed alpha.
+    if(editorCore.colorAdjust48Active(e.color48)){
+      if(keyed!==surface.c){g.clearRect(0,0,w,h);g.drawImage(keyed,0,0,w,h);}
+      const im=g.getImageData(0,0,w,h);editorCore.applyColor48Pixels(im.data,e.color48);g.putImageData(im,0,0);ctx.drawImage(surface.c,0,0,w,h);
+    }else ctx.drawImage(keyed,0,0,w,h);
+    return;
+  }
   if(mask&&(mask.mode==='cutout'||e.refine)){const matte=renderEffectMatte(clip,mask,video,w,h);if(e.repair)drawObjectRepair(ctx,surface,matte,mask,clip,video,w,h);else ctx.drawImage(chromaSurface(surface,mask,matte),0,0,w,h);return;}
   ctx.save();try{
     if(mask){ctx.beginPath();const x=mask.x*w,y=mask.y*h,rx=mask.width*w/2,ry=mask.height*h/2;
@@ -695,6 +707,7 @@ async function prepareDraftDownload(verified=false){
     if(job.captured.clips.some(c=>c.visualLayers)&&module.VIDEO_DRAFT_LAYER_VERSION!==12)throw new Error('Image layer draft tools need a refresh.');
     if(job.captured.clips.some(c=>c.visualLayers?.some(l=>editorCore.isMovingVisualLayer?.(l)))&&module.VIDEO_DRAFT_MOVING_LAYER_VERSION!==14)throw new Error('Moving layer draft tools need a refresh.');
     if(job.captured.clips.some(c=>c.effects42)&&module.VIDEO_DRAFT_EFFECTS_VERSION!==24)throw new Error('Clip effects draft tools need a refresh.');
+    if(job.captured.clips.some(c=>editorCore.hasW48Effects?.(c))&&module.VIDEO_DRAFT_SECONDARY_VERSION!==36)throw new Error('Secondary grading draft tools need a refresh.');
     if(job.captured.clips.some(c=>editorCore.hasW47Effects?.(c))&&module.VIDEO_DRAFT_COLOR_VERSION!==34)throw new Error('Color draft tools need a refresh.');
     if(job.captured.clips.some(c=>editorCore.hasW46Effects?.(c))&&module.VIDEO_DRAFT_MOTION_RESTORE_VERSION!==32)throw new Error('Motion restoration draft tools need a refresh.');
     if(job.captured.clips.some(c=>editorCore.hasW45Effects?.(c))&&module.VIDEO_DRAFT_ENHANCE_VERSION!==30)throw new Error('Enhancement draft tools need a refresh.');
@@ -3476,6 +3489,62 @@ function sourceStats47(){
   return editorCore.colorStats47(colorSample47(player,player.videoWidth,player.videoHeight).pixels);
 }
 function colorState47(){return current()?.effects42?.color47??editorCore.COLOR47_DEFAULT;}
+let color48Draft=null,mask48Last=0;
+function cloneColor48(v){return {secondary:{...v.secondary},curves:Object.fromEntries(editorCore.CURVE48_CHANNELS.map(k=>[k,[...v.curves[k]]])),wheels:Object.fromEntries(editorCore.WHEEL48_TONES.map(k=>[k,{...v.wheels[k]}])),skin:{...v.skin},grain:{...v.grain},vignette:{...v.vignette}};}
+const fx48Fields={fx48Hue:['secondary','hue',1],fx48Width:['secondary','width',1],fx48Soft:['secondary','softness',100],fx48SatMin:['secondary','satMin',100],fx48SatMax:['secondary','satMax',100],fx48LumMin:['secondary','lumMin',100],fx48LumMax:['secondary','lumMax',100],fx48Shift:['secondary','shift',1],fx48Saturation:['secondary','saturation',100],fx48Lightness:['secondary','lightness',100],fx48Skin:['skin','amount',100],fx48SkinHue:['skin','target',1],fx48Grain:['grain','amount',100],fx48GrainSize:['grain','size',1],fx48Vignette:['vignette','amount',100],fx48Radius:['vignette','radius',100],fx48Feather:['vignette','feather',100]};
+function drawCurve48(){
+  const el=$('fx48CurvePlot'),g=el?.getContext('2d');if(!g||!color48Draft)return;
+  const w=el.width,h=el.height,k=$('fx48CurveChannel').value,v=color48Draft.curves[k];
+  g.fillStyle='#131722';g.fillRect(0,0,w,h);g.strokeStyle='#3a4051';g.lineWidth=1;
+  for(let i=0;i<=4;i++){g.beginPath();g.moveTo(i*w/4,0);g.lineTo(i*w/4,h);g.moveTo(0,i*h/4);g.lineTo(w,i*h/4);g.stroke();}
+  g.strokeStyle='#677180';g.beginPath();g.moveTo(0,h);g.lineTo(w,0);g.stroke();g.strokeStyle=({master:'#f5f6fc',red:'#ff777d',green:'#78e39e',blue:'#84afff'})[k];g.lineWidth=2;g.beginPath();
+  v.forEach((q,i)=>{const x=4+i*(w-8)/4,y=4+(1-q)*(h-8);if(i===0)g.moveTo(x,y);else g.lineTo(x,y);});g.stroke();
+  g.fillStyle=g.strokeStyle;v.forEach((q,i)=>{g.beginPath();g.arc(4+i*(w-8)/4,4+(1-q)*(h-8),4,0,Math.PI*2);g.fill();});
+}
+function syncCurve48(){if(!color48Draft)return;const v=color48Draft.curves[$('fx48CurveChannel').value];for(let i=0;i<5;i++)$('fx48Curve'+i).value=String(v[i]*100);drawCurve48();}
+let wheelBackground48=null;
+function drawWheel48(){
+  const el=$('fx48WheelPlot'),g=el?.getContext('2d');if(!g||!color48Draft)return;
+  const w=el.width,h=el.height,cx=w/2,cy=h/2,r=Math.min(cx,cy)-4;
+  if(!wheelBackground48){const data=g.createImageData(w,h),rgb=[0,0,0];for(let y=0;y<h;y++)for(let x=0;x<w;x++){const dx=x-cx,dy=y-cy,d=Math.hypot(dx,dy)/r,i=4*(y*w+x);if(d<=1){editorCore.hslToRgb48(Math.atan2(dy,dx)*180/Math.PI,Math.min(1,d),.5,rgb);data.data[i]=rgb[0]*255;data.data[i+1]=rgb[1]*255;data.data[i+2]=rgb[2]*255;data.data[i+3]=255;}}wheelBackground48=data;}
+  g.clearRect(0,0,w,h);g.putImageData(wheelBackground48,0,0);const v=color48Draft.wheels[$('fx48WheelTone').value],a=v.hue*Math.PI/180;
+  if(!Number.isFinite(a)||!Number.isFinite(v.amount))return;
+  const amount=Math.max(0,Math.min(1,v.amount));g.beginPath();g.arc(cx+Math.cos(a)*r*amount,cy+Math.sin(a)*r*amount,5,0,Math.PI*2);g.strokeStyle='#101218';g.lineWidth=4;g.stroke();g.strokeStyle='#fff';g.lineWidth=2;g.stroke();
+}
+function syncWheel48(){if(!color48Draft)return;const v=color48Draft.wheels[$('fx48WheelTone').value];$('fx48WheelHue').value=String(v.hue);$('fx48WheelTint').value=String(v.amount*100);$('fx48WheelLift').value=String(v.lift*100);drawWheel48();}
+function loadColor48(v){
+  color48Draft=cloneColor48(v);for(const [id,[group,key,scale]] of Object.entries(fx48Fields))$(id).value=String(v[group][key]*scale);
+  $('fx48Secondary').checked=v.secondary.enabled;$('fx48Invert').checked=v.secondary.invert;syncCurve48();syncWheel48();
+}
+function paintSecondaryMask48(pixels,w,h,v,force=false){
+  const el=$('fx48MaskCanvas');if(!el||!$('fx48MaskPreview').checked)return;
+  const now=performance.now();if(!force&&!player.paused&&now-mask48Last<200)return;mask48Last=now;
+  const {width,height,alpha}=editorCore.secondaryMask48(pixels,w,h,v,$('fx48MaskMode').value);
+  el.hidden=false;if(el.width!==width)el.width=width;if(el.height!==height)el.height=height;
+  const g=el.getContext('2d');if(!g)return;const im=g.createImageData(width,height);
+  for(let i=0;i<alpha.length;i++){im.data[i*4]=im.data[i*4+1]=im.data[i*4+2]=alpha[i];im.data[i*4+3]=255;}g.putImageData(im,0,0);
+}
+function bindColorDrag48(el,move){
+  let pointer=null;el.onpointerdown=e=>{if(pointer!==null||e.button!==0||$('fx48Apply').disabled)return;pointer=e.pointerId;el.setPointerCapture?.(pointer);move(e);};
+  el.onpointermove=e=>{if(e.pointerId===pointer)move(e);};
+  el.onpointerup=el.onpointercancel=el.onlostpointercapture=e=>{if(e.pointerId===pointer)pointer=null;};
+}
+function initColor48(){
+  if(!$('fx48Apply')||!editorCore.COLOR48_DEFAULT)return;
+  $('fx48CurveChannel').onchange=syncCurve48;
+  for(let i=0;i<5;i++)$('fx48Curve'+i).oninput=()=>{if(color48Draft){color48Draft.curves[$('fx48CurveChannel').value][i]=fxNumber('fx48Curve'+i)/100;drawCurve48();}};
+  const cp=$('fx48CurvePlot'),curvePoint=e=>{if(!color48Draft||$('fx48Apply').disabled)return;const r=cp.getBoundingClientRect();if(!r.width||!r.height)return;const i=Math.max(0,Math.min(4,Math.round((e.clientX-r.left)/r.width*4))),v=Math.max(0,Math.min(1,1-(e.clientY-r.top)/r.height));color48Draft.curves[$('fx48CurveChannel').value][i]=Math.round(v*100)/100;syncCurve48();};
+  bindColorDrag48(cp,curvePoint);
+  $('fx48CurveReset').onclick=()=>{if(color48Draft){color48Draft.curves[$('fx48CurveChannel').value]=[0,.25,.5,.75,1];syncCurve48();}};
+  $('fx48WheelTone').onchange=syncWheel48;
+  for(const [id,key,scale] of [['fx48WheelHue','hue',1],['fx48WheelTint','amount',100],['fx48WheelLift','lift',100]])$(id).oninput=()=>{if(color48Draft){color48Draft.wheels[$('fx48WheelTone').value][key]=fxNumber(id)/scale;drawWheel48();}};
+  const wp=$('fx48WheelPlot'),wheelPoint=e=>{if(!color48Draft||$('fx48Apply').disabled)return;const r=wp.getBoundingClientRect();if(!r.width||!r.height)return;const x=(e.clientX-r.left-r.width/2)/(r.width*60/128),y=(e.clientY-r.top-r.height/2)/(r.height*60/128),v=color48Draft.wheels[$('fx48WheelTone').value];v.hue=Math.round((Math.atan2(y,x)*180/Math.PI+360)%360);v.amount=Math.min(1,Math.round(Math.hypot(x,y)*100)/100);syncWheel48();};
+  bindColorDrag48(wp,wheelPoint);
+  $('fx48WheelReset').onclick=()=>{if(color48Draft){color48Draft.wheels[$('fx48WheelTone').value]={hue:0,amount:0,lift:0};syncWheel48();}};
+  $('fx48Apply').onclick=()=>{if(!color48Draft)return;const v=cloneColor48(color48Draft);for(const [id,[group,key,scale]] of Object.entries(fx48Fields))v[group][key]=fxNumber(id)/scale;v.secondary.enabled=$('fx48Secondary').checked;v.secondary.invert=$('fx48Invert').checked;applyEffectsPatch({color48:v},'Secondary color and finish saved.');};
+  $('fx48Clear').onclick=()=>applyEffectsPatch({color48:null},'Secondary color and finish removed.');
+  for(const id of ['fx48MaskPreview','fx48MaskMode'])$(id).onchange=()=>{const el=$('fx48MaskCanvas');el.hidden=true;if(!loading&&!busy()&&previewReady&&current()?.effects42?.color48)paint();};
+}
 function syncEffectsUI(){
   if(!$('effects42Panel')||!$('fxAutoCutout')||typeof editorCore.paintSubjectMatte!=='function')return;
   const c=current(),blocked=busy()||loading||!previewReady||document.hidden,advanced=!!c?.advancedGrade;
@@ -3505,6 +3574,7 @@ function syncEffectsUI(){
       for(let i=0;i<3;i++){$('fxColorGain'+i).value=String(v.gain[i].toFixed(3));$('fxColorOffset'+i).value=String(v.offset[i].toFixed(3));}
       $('fxLutInfo').textContent=v.lut?v.lut.title+' · '+v.lut.size+'³ SDR LUT':'No imported LUT';
     }
+    if($('fx48Apply')&&editorCore.COLOR48_DEFAULT)loadColor48(e.color48??editorCore.COLOR48_DEFAULT);
     $('fxMatteInfo').textContent=e.cutout?e.cutout.frames.length+' sampled '+(e.cutout.method==='imported'?'imported AI/externally generated':e.cutout.method==='neural'?'local neural-model':'local color-based')+' matte frames. Brush coordinates refer to the original source.':'No subject matte applied.';
   }
   const face=typeof window.FaceDetector==='function';
@@ -3541,6 +3611,11 @@ function syncEffectsUI(){
     $('fxMatchColor').disabled=cannot||!colorReference47;$('fxScopeEnabled').disabled=blocked||advanced;$('fxScopeMode').disabled=blocked||advanced;
     $('fxReferenceInfo').textContent=colorReference47?'Reference: '+colorReference47.label:'Capture a source frame from another shot to match its statistics.';
     paintScope47(c);
+  }
+  if($('fx48Apply')){
+    $('fx48Apply').disabled=cannot;$('fx48Clear').disabled=cannot||!e.color48;$('fx48MaskPreview').disabled=cannot||!e.color48;$('fx48MaskMode').disabled=cannot||!e.color48;
+    for(const el of $('fx48Controls').querySelectorAll('input,select,button'))if(!['fx48Apply','fx48Clear','fx48MaskPreview','fx48MaskMode'].includes(el.id))el.disabled=cannot;
+    if(cannot||!e.color48||!$('fx48MaskPreview').checked)$('fx48MaskCanvas').hidden=true;
   }
   $('fxCorrect').disabled=cannot||!e.track;for(const id of ['fxDeletePoint','fxSeekPoint','fxPoints'])$(id).disabled=cannot||!e.track;paintMattePreview(c);
 }
@@ -3587,6 +3662,7 @@ function initEffectsUI(){
     applyEffectsPatch({mask,background},'Mask and background saved.');
   };
   $('fxAutoCutout').onclick=()=>analyzeEffectsClip('cutout');
+  initColor48();
   if($('fxColorApply')){
     const apply=v=>applyEffectsPatch({color47:v},'Color settings saved. Review the final picture and scopes.');
     $('fxColorApply').onclick=()=>apply({...colorState47(),look:$('fxColorLook').value,mix:fxNumber('fxColorMix')/100,gain:[0,1,2].map(i=>fxNumber('fxColorGain'+i)),offset:[0,1,2].map(i=>fxNumber('fxColorOffset'+i))});
@@ -3653,7 +3729,7 @@ function initEffectsUI(){
   $('fxStabilize').onclick=()=>{const a=currentEffectsAnalysis();if(a?.result.stabilize.length)applyEffectsPatch({stabilize:a.result.stabilize},'Sampled stabilization saved. Review the crop and movement.');};
   $('fxClearTrack').onclick=()=>applyEffectsPatch({track:null},'Tracking removed.');
   $('fxClearStabilize').onclick=()=>applyEffectsPatch({stabilize:null},'Stabilization removed.');
-  $('fxReset').onclick=()=>applyEffectsPatch({mask:null,background:null,track:null,stabilize:null,enhance:null,motionRestore:null,color47:null},'Mask, tracking and enhancement effects removed.');
+  $('fxReset').onclick=()=>applyEffectsPatch({mask:null,background:null,track:null,stabilize:null,enhance:null,motionRestore:null,color47:null,color48:null},'Mask, tracking and enhancement effects removed.');
 }
 
 // W41 analysis shares the bounded local decoder, but is separate from the

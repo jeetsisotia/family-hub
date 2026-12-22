@@ -1641,7 +1641,7 @@ function checkedEffectPoints(c,points,kind){
 export function validateClipTools(c){
   if(!Object.hasOwn(c,'effects42'))return null;
   const d=Object.getOwnPropertyDescriptor(c,'effects42');if(!d?.enumerable||!Object.hasOwn(d,'value'))throw new Error('Invalid clip effects.');
-  const e=d.value;textRecord(e,[],['mask','background','track','stabilize','refine','cutout','temporal','repair','enhance','motionRestore','color47']);const next={};
+  const e=d.value;textRecord(e,[],['mask','background','track','stabilize','refine','cutout','temporal','repair','enhance','motionRestore','color47','color48']);const next={};
   if(!Reflect.ownKeys(e).length)throw new Error('Empty clip effects.');
   if(c.advancedGrade)throw new Error('Reset advanced grading before using W42 effects.');
   if(Object.hasOwn(e,'mask')){
@@ -1680,6 +1680,7 @@ export function validateClipTools(c){
     next.motionRestore=Object.freeze({blur:finite(v.blur,0,1,'motion blur'),angle:finite(v.angle,-180,180,'blur angle'),followTrack:v.followTrack,rolling:finite(v.rolling,-.12,.12,'rolling correction'),denoise:finite(v.denoise,0,1,'luma denoise'),chroma:finite(v.chroma,0,1,'chroma denoise')});
   }
   if(Object.hasOwn(e,'color47'))next.color47=validateColor47(e.color47);
+  if(Object.hasOwn(e,'color48'))next.color48=validateColor48(e.color48);
   if(Object.hasOwn(e,'background')){
     const b=e.background;textRecord(b,Object.keys(EFFECTS42_DEFAULT_BACKGROUND));
     if(!['color','blur','image'].includes(b.mode)||typeof b.color!=='string'||!/^#[0-9a-f]{6}$/i.test(b.color))throw new Error('Invalid background.');
@@ -1699,7 +1700,7 @@ export function validateClipTools(c){
   return Object.freeze(next);
 }
 export function setClipTools(p,id,patch){
-  const i=locate(p,id),c=p.clips[i];textRecord(patch,[],['mask','background','track','stabilize','refine','cutout','temporal','repair','enhance','motionRestore','color47']);
+  const i=locate(p,id),c=p.clips[i];textRecord(patch,[],['mask','background','track','stabilize','refine','cutout','temporal','repair','enhance','motionRestore','color47','color48']);
   const next={...c},e={...(c.effects42??{})};
   for(const k of Object.keys(patch)){if(patch[k]===null)delete e[k];else e[k]=patch[k];}
   if(Object.hasOwn(patch,'mask')){if(e.mask?.mode!=='cutout'){delete e.cutout;delete e.temporal;delete e.repair;}if(!['rect','ellipse','cutout'].includes(e.mask?.mode))delete e.refine;}
@@ -1761,6 +1762,7 @@ export function hasW43Effects(c){return !!(c.effects42?.cutout||c.effects42?.ref
 export function hasW45Effects(c){return !!(c.effects42?.enhance||c.effects42?.repair?.plateId);}
 export function hasW46Effects(c){return !!c.effects42?.motionRestore;}
 export function hasW47Effects(c){return !!c.effects42?.color47;}
+export function hasW48Effects(c){return !!c.effects42?.color48;}
 export function hasW44Effects(c){const e=c.effects42,m=e?.cutout;return !!(e?.temporal||e?.repair||m&&(m.width>64||m.height>64||m.method==='neural'));}
 export function validateCutout(c,m){
   textRecord(m,['width','height','method','frames']);
@@ -2018,7 +2020,7 @@ export function restoreMotionPixels(pixels,w,h,v,vector={x:0,y:0}){
 }
 export function restorationPreviewEdge(p){
   // Pixel-heavy preview uses a smaller canvas; export retains its chosen cap.
-  if(p.clips.some(c=>c.effects42?.color47))return 480;
+  if(p.clips.some(c=>c.effects42?.color47||c.effects42?.color48))return 480;
   if(p.clips.some(c=>{const v=c.effects42?.motionRestore;return v&&(v.blur||v.denoise||v.chroma);}))return 480;
   if(p.clips.some(c=>c.effects42?.enhance?.denoise||c.effects42?.enhance?.sharpen))return 720;
   return 960;
@@ -2126,4 +2128,106 @@ export function videoScopes47(data,w,h,bins=64){
     for(const [k,v] of [r,g,b].entries()){hist[k][bucket(v)]++;parade[k][(bins-1-bucket(v))*bins+col]++;}
     vector[(bins-1-bucket(.5+(r-l)/1.5748))*bins+bucket(.5+(b-l)/1.8556)]++;
   }return {bins,hist,wave,parade,vector};
+}
+
+// W48 selective SDR grading. Five fixed-input curve nodes per channel,
+// three luma-weighted color wheels, HSL key, warm-hue correction and finish.
+const curveDefault48=Object.freeze([0,.25,.5,.75,1]);
+const wheelDefault48=Object.freeze({hue:0,amount:0,lift:0});
+export const COLOR48_DEFAULT=Object.freeze({
+  secondary:Object.freeze({enabled:false,hue:30,width:35,softness:.3,satMin:.12,satMax:1,lumMin:.05,lumMax:.95,invert:false,shift:0,saturation:0,lightness:0}),
+  curves:Object.freeze({master:curveDefault48,red:curveDefault48,green:curveDefault48,blue:curveDefault48}),
+  wheels:Object.freeze({shadows:wheelDefault48,midtones:wheelDefault48,highlights:wheelDefault48}),
+  skin:Object.freeze({amount:0,target:32}),
+  grain:Object.freeze({amount:0,size:2}),
+  vignette:Object.freeze({amount:0,radius:.65,feather:.4})
+});
+export const CURVE48_CHANNELS=Object.freeze(['master','red','green','blue']);
+export const WHEEL48_TONES=Object.freeze(['shadows','midtones','highlights']);
+export function validateColor48(v){
+  textRecord(v,Object.keys(COLOR48_DEFAULT));const d=COLOR48_DEFAULT,s=v.secondary;
+  textRecord(s,Object.keys(d.secondary));if(typeof s.enabled!=='boolean'||typeof s.invert!=='boolean')throw new Error('Invalid secondary mask mode.');
+  const secondary=Object.freeze({enabled:s.enabled,hue:finite(s.hue,0,360,'mask hue'),width:finite(s.width,1,180,'mask width'),softness:finite(s.softness,0,1,'mask softness'),satMin:finite(s.satMin,0,1,'saturation minimum'),satMax:finite(s.satMax,0,1,'saturation maximum'),lumMin:finite(s.lumMin,0,1,'lightness minimum'),lumMax:finite(s.lumMax,0,1,'lightness maximum'),invert:s.invert,shift:finite(s.shift,-180,180,'hue shift'),saturation:finite(s.saturation,-1,1,'saturation adjustment'),lightness:finite(s.lightness,-1,1,'lightness adjustment')});
+  if(secondary.satMin>secondary.satMax||secondary.lumMin>secondary.lumMax)throw new Error('Mask minimum must not exceed maximum.');
+  textRecord(v.curves,CURVE48_CHANNELS);const curves={};for(const key of CURVE48_CHANNELS){const a=textArray(v.curves[key],5);if(a.length!==5)throw new Error('Curve requires five control points.');curves[key]=Object.freeze(a.map(q=>finite(q,0,1,'curve point')));}
+  textRecord(v.wheels,WHEEL48_TONES);const wheels={};for(const key of WHEEL48_TONES){const a=v.wheels[key];textRecord(a,Object.keys(wheelDefault48));wheels[key]=Object.freeze({hue:finite(a.hue,0,360,'wheel hue'),amount:finite(a.amount,0,1,'wheel tint'),lift:finite(a.lift,-.25,.25,'wheel brightness')});}
+  for(const key of ['skin','grain','vignette'])textRecord(v[key],Object.keys(d[key]));
+  return Object.freeze({secondary,curves:Object.freeze(curves),wheels:Object.freeze(wheels),skin:Object.freeze({amount:finite(v.skin.amount,0,1,'skin-tone strength'),target:finite(v.skin.target,15,55,'skin target hue')}),grain:Object.freeze({amount:finite(v.grain.amount,0,1,'grain strength'),size:finite(v.grain.size,1,5,'grain size')}),vignette:Object.freeze({amount:finite(v.vignette.amount,0,1,'vignette strength'),radius:finite(v.vignette.radius,.1,1,'vignette radius'),feather:finite(v.vignette.feather,.05,1,'vignette feather')})});
+}
+const wrap48=h=>((h%360)+360)%360;
+const deltaHue48=(a,b)=>((b-a+540)%360)-180;
+const smooth48=(a,b,x)=>{if(a===b)return x<a?0:1;const t=clampColor47((x-a)/(b-a));return t*t*(3-2*t);};
+export function rgbToHsl48(r,g,b,out=[0,0,0]){
+  const mx=Math.max(r,g,b),mn=Math.min(r,g,b),d=mx-mn,l=(mx+mn)/2;let h=0,s=0;
+  if(d>1e-8){s=d/(1-Math.abs(2*l-1));h=mx===r?60*((g-b)/d):mx===g?60*((b-r)/d+2):60*((r-g)/d+4);}
+  out[0]=wrap48(h);out[1]=clampColor47(s);out[2]=l;return out;
+}
+export function hslToRgb48(h,s,l,out=[0,0,0]){
+  h=wrap48(h)/60;const c=(1-Math.abs(2*l-1))*s,x=c*(1-Math.abs(h%2-1)),m=l-c/2;let r=0,g=0,b=0;
+  if(h<1){r=c;g=x;}else if(h<2){r=x;g=c;}else if(h<3){g=c;b=x;}else if(h<4){g=x;b=c;}else if(h<5){r=x;b=c;}else{r=c;b=x;}
+  out[0]=r+m;out[1]=g+m;out[2]=b+m;return out;
+}
+const range48=(v,lo,hi,f)=>v<lo?(f?1-smooth48(0,f,lo-v):0):v>hi?(f?1-smooth48(0,f,v-hi):0):1;
+export function secondaryWeight48(hsl,s){
+  if(!s.enabled)return 0;
+  const [h,sat,l]=hsl,d=Math.abs(deltaHue48(h,s.hue)),f=s.softness*.18;
+  const hue=s.width>=180?1:d<=s.width?1:s.softness?1-smooth48(s.width,s.width+(180-s.width)*s.softness*.45,d):0;
+  const weight=hue*range48(sat,s.satMin,s.satMax,f)*range48(l,s.lumMin,s.lumMax,f);
+  return s.invert?1-weight:weight;
+}
+export function skinWeight48(hsl){
+  const [h,s,l]=hsl,d=Math.abs(deltaHue48(h,32));
+  return (1-smooth48(18,42,d))*range48(s,.16,.82,.10)*range48(l,.15,.83,.10);
+}
+export function curveValue48(points,x){
+  const z=clampColor47(x)*4,i=Math.min(3,Math.floor(z)),t=z-i;return points[i]+(points[i+1]-points[i])*t;
+}
+const cache48=new WeakMap();
+function compile48(v){
+  let c=cache48.get(v);if(c)return c;
+  const curves=['red','green','blue'].map(k=>Float32Array.from({length:256},(_,i)=>curveValue48(v.curves[k],curveValue48(v.curves.master,i/255))));
+  const wheels=WHEEL48_TONES.map(k=>{const a=v.wheels[k],rgb=hslToRgb48(a.hue,1,.5),l=.2126*rgb[0]+.7152*rgb[1]+.0722*rgb[2];return {rgb:rgb.map(q=>(q-l)*a.amount*.24),lift:a.lift};});
+  const wheelActive=WHEEL48_TONES.some(k=>v.wheels[k].amount||v.wheels[k].lift);
+  c={curves,wheels,wheelActive};if(Object.isFrozen(v))cache48.set(v,c);return c;
+}
+export function colorAdjust48Active(v){return !!(v&&(v.secondary.enabled||v.skin.amount||CURVE48_CHANNELS.some(k=>v.curves[k].some((q,i)=>q!==curveDefault48[i]))||WHEEL48_TONES.some(k=>v.wheels[k].amount||v.wheels[k].lift)));}
+export function applyColor48Pixels(data,v){
+  if(!(data instanceof Uint8ClampedArray)||data.length%4||data.length>1280*1280*4)throw new Error('Invalid secondary color frame.');
+  if(!colorAdjust48Active(v))return data;
+  const {curves,wheels,wheelActive}=compile48(v),origin=[0,0,0],hsl=[0,0,0],rgb=[0,0,0],sec=v.secondary,skin=v.skin,selective=sec.enabled||skin.amount;
+  for(let i=0;i<data.length;i+=4){
+    if(selective)rgbToHsl48(data[i]/255,data[i+1]/255,data[i+2]/255,origin);
+    let r=curves[0][data[i]],g=curves[1][data[i+1]],b=curves[2][data[i+2]];
+    if(wheelActive){const l=.2126*r+.7152*g+.0722*b,sh=Math.max(0,1-2*l),hi=Math.max(0,2*l-1),mid=1-Math.abs(2*l-1);
+      for(let k=0;k<3;k++){const a=k===0?sh:k===1?mid:hi,q=wheels[k];r+=(q.rgb[0]+q.lift)*a;g+=(q.rgb[1]+q.lift)*a;b+=(q.rgb[2]+q.lift)*a;}
+    }
+    r=clampColor47(r);g=clampColor47(g);b=clampColor47(b);
+    if(selective){const mask=secondaryWeight48(origin,sec),skinMix=skin.amount*skinWeight48(origin);if(mask||skinMix){
+      rgbToHsl48(r,g,b,hsl);
+      hsl[0]=wrap48(hsl[0]+sec.shift*mask);
+      hsl[1]=clampColor47(hsl[1]+sec.saturation*mask*(sec.saturation>=0?1-hsl[1]:hsl[1]));
+      hsl[2]=clampColor47(hsl[2]+sec.lightness*mask*(sec.lightness>=0?1-hsl[2]:hsl[2]));
+      hsl[0]=wrap48(hsl[0]+deltaHue48(hsl[0],skin.target)*skinMix);
+      hslToRgb48(hsl[0],hsl[1],hsl[2],rgb);r=rgb[0];g=rgb[1];b=rgb[2];
+    }}
+    data[i]=r*255;data[i+1]=g*255;data[i+2]=b*255;
+  }return data;
+}
+// Diagnostic mask is from the same input to secondary grading, not the
+// corrected output. Sample a bounded raster for the inspector only.
+export function secondaryMask48(data,w,h,v,kind='secondary'){
+  if(!(data instanceof Uint8ClampedArray)||data.length!==w*h*4||!Number.isInteger(w)||!Number.isInteger(h)||w<1||h<1||w*h>1280*1280||!['secondary','skin'].includes(kind))throw new Error('Invalid mask preview.');
+  const scale=Math.min(1,128/Math.max(w,h)),width=Math.max(1,Math.round(w*scale)),height=Math.max(1,Math.round(h*scale)),alpha=new Uint8ClampedArray(width*height),hsl=[0,0,0];
+  for(let y=0;y<height;y++)for(let x=0;x<width;x++){const i=4*(Math.min(h-1,Math.floor((y+.5)*h/height))*w+Math.min(w-1,Math.floor((x+.5)*w/width)));rgbToHsl48(data[i]/255,data[i+1]/255,data[i+2]/255,hsl);alpha[y*width+x]=(kind==='skin'?skinWeight48(hsl):secondaryWeight48(hsl,v.secondary))*data[i+3];}
+  return {width,height,alpha};
+}
+function noise48(x,y,frame){let seed=Math.imul(x+1,0x1f123bb5)^Math.imul(y+1,0x5f356495)^Math.imul(frame+1,0x2c1b3c6d);seed=Math.imul(seed^(seed>>>16),0x45d9f3b);seed=Math.imul(seed^(seed>>>16),0x45d9f3b);return ((seed^(seed>>>16))>>>0)/4294967295*2-1;}
+export function applyFinish48(data,w,h,v,time){
+  if(!(data instanceof Uint8ClampedArray)||!Number.isInteger(w)||!Number.isInteger(h)||w<1||h<1||w*h>1280*1280||data.length!==w*h*4)throw new Error('Invalid finishing frame.');
+  const grain=v.grain,vig=v.vignette;if(!grain.amount&&!vig.amount)return data;const frame=Math.floor(time*30+1e-7),step=640/(Math.max(w,h)*grain.size);
+  for(let y=0;y<h;y++){const ny=(y+.5)/h*2-1,gy=Math.floor(y*step);for(let x=0;x<w;x++){
+    const i=4*(y*w+x),nx=(x+.5)/w*2-1,edge=vig.amount?1-vig.amount*smooth48(vig.radius,vig.radius+vig.feather,Math.hypot(nx,ny)/Math.SQRT2):1;
+    const l=(.2126*data[i]+.7152*data[i+1]+.0722*data[i+2])/255,n=grain.amount?noise48(Math.floor(x*step),gy,frame)*grain.amount*24*(.35+.65*(1-Math.abs(2*l-1)))*Math.min(1,l*12,(1-l)*12):0;
+    for(let k=0;k<3;k++)data[i+k]=(data[i+k]+n)*edge;
+  }}return data;
 }

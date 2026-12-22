@@ -287,3 +287,5 @@ progress { accent-color:var(--accent); flex:1; min-width:60px; }
 #fxMattePreview{display:block;width:min(100%,240px);height:auto;image-rendering:pixelated;border:1px solid var(--line,#555);cursor:crosshair;background:#000;}#fxMattePreview[hidden]{display:none;}
 
 #fxScopeCanvas{width:100%;max-width:420px;height:auto;background:#11131a;border:1px solid #37404d;}#fxScopeCanvas[hidden]{display:none;}
+
+#fx48CurvePlot{display:block;width:100%;max-width:420px;height:auto;touch-action:none;border:1px solid #3a4051;background:#131722;cursor:crosshair}.fx48-curve-nodes{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}.fx48-curve-nodes label{min-width:0;text-align:center}.fx48-curve-nodes input{width:100%;min-width:0}.fx48-wheel{display:grid;grid-template-columns:128px minmax(0,1fr);gap:12px;align-items:center}#fx48WheelPlot{width:128px;max-width:100%;height:auto;cursor:crosshair;touch-action:none}#fx48MaskCanvas{display:block;max-width:320px;width:100%;height:auto;border:1px solid #3a4051;image-rendering:pixelated}#fx48MaskCanvas[hidden]{display:none}

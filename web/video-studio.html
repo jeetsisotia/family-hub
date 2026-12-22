@@ -348,6 +348,39 @@
       <canvas id="fxScopeCanvas" width="320" height="160" hidden aria-label="Sampled SDR color scope"></canvas>
       <p class="notice">SDR monitoring from the composed preview; not a calibrated HDR monitor. Auto and match use source-frame statistics. Exported LUT represents W47 color controls only, not other edits. Chroma key sees the graded foreground.</p>
       <p class="notice">For PQ/HLG sources, use the local HDR-to-SDR tool before editing. Browser canvas export is SDR, not native HDR.</p>
+      <details id="fx48Controls">
+      <summary>Secondary grading &amp; finishing</summary>
+      <h3>HSL selective color</h3>
+      <label><input id="fx48Secondary" type="checkbox"> Enable HSL secondary</label>
+      <div class="pair"><label>Key hue (°)<input id="fx48Hue" type="number" min="0" max="360" value="30"></label><label>Hue tolerance (±°)<input id="fx48Width" type="number" min="1" max="180" value="35"></label></div>
+      <div class="pair"><label>Min saturation (%)<input id="fx48SatMin" type="number" min="0" max="100" value="12"></label><label>Max saturation (%)<input id="fx48SatMax" type="number" min="0" max="100" value="100"></label></div>
+      <div class="pair"><label>Min lightness (%)<input id="fx48LumMin" type="number" min="0" max="100" value="5"></label><label>Max lightness (%)<input id="fx48LumMax" type="number" min="0" max="100" value="95"></label></div>
+      <label>Mask feather (%)<input id="fx48Soft" type="range" min="0" max="100" value="30"></label>
+      <label><input id="fx48Invert" type="checkbox"> Invert HSL selection</label>
+      <div class="pair"><label>Hue shift (°)<input id="fx48Shift" type="number" min="-180" max="180" value="0"></label><label>Saturation change (%)<input id="fx48Saturation" type="range" min="-100" max="100" value="0"></label></div>
+      <label>Lightness change (%)<input id="fx48Lightness" type="range" min="-100" max="100" value="0"></label>
+      <h3>RGB curves</h3>
+      <label>Channel<select id="fx48CurveChannel"><option value="master">Master</option><option value="red">Red</option><option value="green">Green</option><option value="blue">Blue</option></select></label>
+      <canvas id="fx48CurvePlot" width="300" height="140" aria-label="RGB curve; choose or drag a fixed input node"></canvas>
+      <div class="fx48-curve-nodes"><label>0%<input id="fx48Curve0" type="range" min="0" max="100" value="0"></label><label>25%<input id="fx48Curve1" type="range" min="0" max="100" value="25"></label><label>50%<input id="fx48Curve2" type="range" min="0" max="100" value="50"></label><label>75%<input id="fx48Curve3" type="range" min="0" max="100" value="75"></label><label>100%<input id="fx48Curve4" type="range" min="0" max="100" value="100"></label></div>
+      <button id="fx48CurveReset" type="button">Reset selected curve</button>
+      <h3>Color wheels</h3>
+      <label>Tonal range<select id="fx48WheelTone"><option value="shadows">Shadows</option><option value="midtones">Midtones</option><option value="highlights">Highlights</option></select></label>
+      <div class="fx48-wheel"><canvas id="fx48WheelPlot" width="128" height="128" aria-label="Color wheel; choose hue and tint amount"></canvas><div>
+      <label>Hue (°)<input id="fx48WheelHue" type="number" min="0" max="360" value="0"></label><label>Tint (%)<input id="fx48WheelTint" type="range" min="0" max="100" value="0"></label><label>Brightness (%)<input id="fx48WheelLift" type="range" min="-25" max="25" value="0"></label></div></div>
+      <button id="fx48WheelReset" type="button">Reset selected wheel</button>
+      <h3>Skin-tone correction</h3>
+      <div class="pair"><label>Warm-hue correction (%)<input id="fx48Skin" type="range" min="0" max="100" value="0"></label><label>Target warm hue (°)<input id="fx48SkinHue" type="number" min="15" max="55" value="32"></label></div>
+      <p class="notice">Warm-hue correction selects colors, not people or faces. Review the mask to avoid affecting similar colors.</p>
+      <h3>Film finish</h3>
+      <div class="pair"><label>Film grain (%)<input id="fx48Grain" type="range" min="0" max="100" value="0"></label><label>Grain size<input id="fx48GrainSize" type="range" min="1" max="5" value="2"></label></div>
+      <label>Vignette (%)<input id="fx48Vignette" type="range" min="0" max="100" value="0"></label>
+      <div class="pair"><label>Vignette radius (%)<input id="fx48Radius" type="range" min="10" max="100" value="65"></label><label>Edge feather (%)<input id="fx48Feather" type="range" min="5" max="100" value="40"></label></div>
+      <div class="pair"><button id="fx48Apply" type="button">Apply secondary &amp; finish</button><button id="fx48Clear" type="button">Clear secondary &amp; finish</button></div>
+      <div class="pair"><label><input id="fx48MaskPreview" type="checkbox"> Inspect applied color mask</label><label>Mask<select id="fx48MaskMode"><option value="secondary">HSL selection</option><option value="skin">Warm-hue selection</option></select></label></div>
+      <canvas id="fx48MaskCanvas" width="128" height="72" hidden aria-label="Selected color mask, white is selected"></canvas>
+      <p class="notice">Mask inspection is preview-only. Curve and wheel edits take effect on Apply. Grain and vignette affect the composed video before titles and overlays.</p>
+      </details>
       <h3>Tracking &amp; stabilization</h3>
       <label>Track mode<select id="fxMode"><option value="saliency">Salient region</option><option value="object">Selected texture region</option><option value="flow">Optical block flow (sampled)</option><option value="face">Face region (experimental)</option></select></label>
       <div class="pair"><label>Source seed X (%)<input id="fxSeedX" type="number" min="0" max="100" value="50"></label><label>Source seed Y (%)<input id="fxSeedY" type="number" min="0" max="100" value="50"></label></div>
