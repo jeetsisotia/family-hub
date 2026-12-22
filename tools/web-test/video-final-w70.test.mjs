@@ -93,3 +93,21 @@ test('W73 fresh paused decoder warms up once and returns to exact boundary; canc
  await assert.rejects(context.seekVideo(video,0,ac.signal),/Cancelled/);assert.equal(time,.05);
  assert.ok(context.freshVideoDecoders73.has(video));
 });
+
+test('W75 offline output verification preloads frames, verifies both boundaries and always revokes its URL',async()=>{
+ const {readFile}=await import('node:fs/promises'),{runInNewContext}=await import('node:vm');
+ const source=await readFile(new URL('../../web/video-studio.mjs',import.meta.url),'utf8');
+ const calls=[],probe={videoWidth:320,videoHeight:180,duration:5,readyState:4,seeking:false,ended:false,currentTime:0};
+ const ctx={document:{createElement(tag){assert.equal(tag,'video');return probe;}},URL:{createObjectURL:()=> 'blob:output',revokeObjectURL:url=>calls.push(['revoke',url])},unload:v=>calls.push(['unload',v===probe]),signalCheck:s=>{if(s?.aborted)throw new DOMException('Cancelled','AbortError');},errorText:e=>e.message,
+ loadVideo:async(v)=>{assert.equal(v.preload,'auto');assert.equal(v.playsInline,true);calls.push(['load']);},
+ seekVideo:async(v,t)=>{v.currentTime=t;calls.push(['seek',t]);}};
+ runInNewContext(source.slice(source.indexOf('async function offlineDecodeStep75('),source.indexOf('async function recordOffline52(')),ctx);
+ const r={blob:{},duration:5},plan={width:320,height:180};
+ await ctx.verifyOfflineDecode75(r,plan);
+ assert.deepEqual(calls,[['load'],['seek',0],['seek',4.9],['unload',true],['revoke','blob:output']]);
+ calls.length=0;ctx.seekVideo=async()=>{throw Error('Video did not become ready (seeked).');};
+ await assert.rejects(ctx.verifyOfflineDecode75(r,plan),/Offline output start: Video did not become ready/);
+ assert.deepEqual(calls,[['load'],['unload',true],['revoke','blob:output']]);
+ const ac=new AbortController();ctx.seekVideo=async()=>{ac.abort();throw Error('cancel');};
+ await assert.rejects(ctx.verifyOfflineDecode75(r,plan,ac.signal),e=>e.name==='AbortError');
+});

@@ -52,7 +52,7 @@ function waitFor(el,event,signal,timeout=12000) {
     const clean=()=>{clearTimeout(timer);el.removeEventListener(event,ok);el.removeEventListener('error',fail);signal?.removeEventListener('abort',cancel);};
     const ok=()=>{clean();resolve();},fail=()=>{clean();reject(new Error('The browser could not decode this video.'));},cancel=()=>{clean();reject(aborted());};
     el.addEventListener(event,ok,{once:true});el.addEventListener('error',fail,{once:true});signal?.addEventListener('abort',cancel,{once:true});
-    if(timeout!==null)timer=setTimeout(()=>{clean();reject(new Error('Video did not become ready.'));},timeout);
+    if(timeout!==null)timer=setTimeout(()=>{clean();reject(new Error('Video did not become ready ('+event+').'));},timeout);
   });
 }
 const freshVideoDecoders73=new WeakSet();
@@ -3695,6 +3695,26 @@ async function recordSequence(plan,mime,signal,onProgress){
     }catch(e){if(disk&&diskTransferred)resultCleanup54=disk.dispose().catch(()=>{});throw e;}
   }
 }
+// Preserve cancellation while identifying which native decoder operation
+// failed. Diagnostics carry timing and stage only, not media names or URLs.
+async function offlineDecodeStep75(label,signal,work){
+  try{return await work();}catch(error){signalCheck(signal);throw new Error(label+': '+errorText(error));}
+}
+async function verifyOfflineDecode75(r,plan,signal){
+  const url=URL.createObjectURL(r.blob),probe=document.createElement('video');
+  // Verification needs decoded frames, not only headers. Metadata-only
+  // preload can stall a paused WebKit decoder when seeking a new Blob.
+  probe.preload='auto';probe.muted=true;probe.playsInline=true;
+  try{
+    await offlineDecodeStep75('Offline output metadata',signal,()=>loadVideo(probe,url,signal));
+    if(probe.videoWidth!==plan.width||probe.videoHeight!==plan.height||!Number.isFinite(probe.duration)||Math.abs(probe.duration-r.duration)>.08)throw new Error('Offline output dimensions or duration could not be verified.');
+    for(const [label,time] of [['start',0],['ending',Math.max(0,r.duration-.1)]]){
+      await offlineDecodeStep75('Offline output '+label,signal,()=>seekVideo(probe,time,signal));
+      if(probe.readyState<2||probe.seeking||probe.ended||!Number.isFinite(probe.currentTime)||Math.abs(probe.currentTime-time)>.05)throw new Error('Offline output '+label+' could not be decoded.');
+    }
+    signalCheck(signal);
+  }finally{try{unload(probe);}finally{URL.revokeObjectURL(url);}}
+}
 async function recordOffline52(plan,mime,signal,onProgress){
   editorCore.validateRecordingSize51(plan);
   const mod=await import('./video-offline-export.mjs'),out=document.createElement('canvas');out.width=plan.width;out.height=plan.height;
@@ -3707,14 +3727,19 @@ async function recordOffline52(plan,mime,signal,onProgress){
     }
     const r=await mod.encodeOffline52(plan,{format:mime.slice(6),hardware:plan.hardware52,signal,audio,onProgress:plan.offlineAudio53?x=>onProgress?.(.15+.85*x):onProgress,draw:async f=>{
       signalCheck(signal);const clip=plan.segments[f.index].clip;
-      if(index!==f.index){close();const src=sources.get(clip.source.id);if(!src)throw new Error('Source missing.');video=document.createElement('video');video.preload='auto';video.muted=true;video.playsInline=true;await loadVideo(video,src.url,signal);if(video.videoWidth!==clip.source.width||video.videoHeight!==clip.source.height||video.duration+.005<clip.end)throw new Error('Source metadata changed.');index=f.index;}
-      await seekVideo(video,f.sourceTime,signal,.0005);
+      if(index!==f.index){
+        close();const src=sources.get(clip.source.id);if(!src)throw new Error('Source missing.');
+        video=document.createElement('video');video.preload='auto';video.muted=true;video.playsInline=true;
+        await offlineDecodeStep75('Offline source '+(f.index+1)+' metadata',signal,()=>loadVideo(video,src.url,signal));
+        if(video.videoWidth!==clip.source.width||video.videoHeight!==clip.source.height||video.duration+.005<clip.end)throw new Error('Source metadata changed.');
+        index=f.index;
+      }
+      await offlineDecodeStep75('Offline source '+(f.index+1)+' frame '+f.timestamp+' µs',signal,()=>seekVideo(video,f.sourceTime,signal,.0005));
       signalCheck(signal);if(video.seeking||Math.abs(video.currentTime-f.sourceTime)>.05||!drawFrame(video,out,clip))throw new Error('Offline frame could not be decoded.');
       return out;
     }});
     signalCheck(signal);const verification=await verifyContainer55(r.blob,{format:mime.slice(6),audio:!!plan.offlineAudio53,signal});
-    const url=URL.createObjectURL(r.blob),probe=document.createElement('video');probe.preload='metadata';probe.muted=true;
-    try{await loadVideo(probe,url,signal);if(probe.videoWidth!==plan.width||probe.videoHeight!==plan.height||!Number.isFinite(probe.duration)||Math.abs(probe.duration-r.duration)>.08)throw new Error('Offline output dimensions or duration could not be verified.');await seekVideo(probe,0,signal);if(probe.readyState<2||probe.seeking||probe.ended||!Number.isFinite(probe.currentTime)||Math.abs(probe.currentTime)>.05)throw new Error('Offline output start could not be decoded.');const end=Math.max(0,r.duration-.1);await seekVideo(probe,end,signal);if(probe.readyState<2||probe.seeking||probe.ended||!Number.isFinite(probe.currentTime)||Math.abs(probe.currentTime-end)>.05)throw new Error('Offline output ending could not be decoded.');signalCheck(signal);return {...r,verification};}finally{unload(probe);URL.revokeObjectURL(url);}
+    await verifyOfflineDecode75(r,plan,signal);return {...r,verification};
   }finally{close();out.width=out.height=1;}
 }
 

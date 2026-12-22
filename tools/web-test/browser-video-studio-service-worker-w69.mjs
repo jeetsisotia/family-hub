@@ -50,7 +50,15 @@ try{
    // document. This represents an ordinary browser with unrelated tabs open,
    // and prevents a headless runner from tearing down the last window.
    await context.newPage();
-   const errors=[],open=async()=>{const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));await page.goto(url);return page;};
+   const errors=[],open=async()=>{
+    const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));
+    // A real browser navigation from a link, rather than the automation
+    // navigation/reload command, exercises ordinary top-level SW matching.
+    await page.setContent('<a id="open-editor">Open editor</a>');
+    await page.locator('#open-editor').evaluate((a,target)=>{a.href=target;},url);
+    await Promise.all([page.waitForURL(url,{waitUntil:'load'}),page.locator('#open-editor').click()]);
+    return page;
+   };
    stage='install';page=await open();await page.locator('#offlinePanel69 > summary').click();await page.locator('#offlinePrepare69').click();
    await page.waitForFunction(async()=>{const reg=await navigator.serviceWorker.getRegistration();return reg?.active?.state==='activated';},null,{timeout:45000});
    assert.equal(await page.evaluate(()=>!!navigator.serviceWorker.controller),false,'first open must not be forcibly claimed');
@@ -85,18 +93,18 @@ try{
    await page.waitForFunction(async()=>!!(await navigator.serviceWorker.getRegistration())?.waiting,null,{timeout:45000});
    assert.equal(await page.locator('#clips li').count(),1);
    const marker=p=>p.evaluate(()=>getComputedStyle(document.documentElement).getPropertyValue('--w69-fixture-release').trim());
-   const old=await open();assert.equal(await marker(old),'','new tabs under old active worker still use its release');await old.close();await page.bringToFront();
+   const old=await open();assert.equal(await old.evaluate(()=>!!navigator.serviceWorker.controller),true,'new tab must be controlled');assert.equal(await marker(old),'','new tabs under old active worker still use its release');await old.close();await page.bringToFront();
    await page.locator('#offlinePanel69 > summary').click();await page.locator('#offlineCheck69').click();
    await page.waitForFunction(()=>document.querySelector('#offlineStatus69').textContent.includes('update is waiting'));
    stage='activate update';await page.close();
    let newPage;
    for(let n=0;n<12;n++){
     await new Promise(r=>setTimeout(r,250));newPage=await open();
-    if(await marker(newPage)==='second')break;
+    if(await newPage.evaluate(()=>!!navigator.serviceWorker.controller)&&await marker(newPage)==='second')break;
     await newPage.close();newPage=null;
    }
    assert.ok(newPage,'new release activates only after old pages close');assert.equal(await newPage.locator('#clips li').count(),0);
-   stage='updated offline reopen';await newPage.close();networkUnavailable=true;page=await open();assert.equal(await marker(page),'second');
+   stage='updated offline reopen';await newPage.close();networkUnavailable=true;page=await open();assert.equal(await page.evaluate(()=>!!navigator.serviceWorker.controller),true);assert.equal(await marker(page),'second');
    assert.deepEqual(errors,[]);console.log('PASS',name,'offline import / exact copy / lazy draft / waiting update / offline new release',requests,'static server requests',offlineRequests,'blocked network requests');
   }catch(error){failed++;console.error('FAIL',name,stage,error.stack??error.message);
    if(page&&!page.isClosed())try{console.error('OFFLINE STATUS',await page.locator('#offlineStatus69').textContent({timeout:1500}));console.error('WORKER STATE',await page.evaluate(async()=>{const r=await navigator.serviceWorker.getRegistration();return {controller:navigator.serviceWorker.controller?.state??null,active:r?.active?.state??null,waiting:r?.waiting?.state??null,installing:r?.installing?.state??null,scope:r?.scope??null,caches:await caches.keys()};}));}catch{}}
