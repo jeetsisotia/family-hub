@@ -253,3 +253,6 @@ progress { accent-color:var(--accent); flex:1; min-width:60px; }
 #preview.layer-draggable { touch-action:none; cursor:grab; }
 #preview.layer-draggable:active { cursor:grabbing; }
 #visualLayerVideoFields:not([hidden]) { display:grid; gap:8px; min-width:0; }
+
+#motionPanel:not([hidden]),#motionPanel fieldset { display:grid; gap:8px; min-width:0; }
+#motionPanel h3 { margin:0; font-size:15px; }

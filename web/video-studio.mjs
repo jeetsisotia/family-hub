@@ -9,6 +9,7 @@ let generation=0, frame=0, resultUrl=null, resultFile=null, loading=false, previ
 let analysisAbort=null,autoEditResult=null,autoEditRevision=0,autoEditModules=null;
 let draftJob=null,draftDownloadUrl=null;
 let advancedTask=null,advancedState='idle',advancedRendered=null;
+let previewDissolve=null,previewDissolveError=null;
 let sequenceRun=null,sequenceCompleted=false,timelineOwner=null,timelineCache=null,previewFrameOwner=null,previewFrameSize=null;
 const project=()=>history[cursor], current=()=>project().clips.find(c=>c.id===selected);
 function timeline(){
@@ -76,7 +77,7 @@ function toneSupported(){
   }catch{return false;}
 }
 const canTone=toneSupported();
-function drawFrame(video,dest,clip) {
+function drawFrame(video,dest,clip,transition=null,skipDissolve=false) {
   if(video.readyState<2||video.seeking)return false;
   const ctx=dest===canvas?dest.getContext('2d',{willReadFrequently:true}):dest.getContext('2d'); if(!ctx)throw new Error('Canvas rendering unavailable.');
   ctx.save();
@@ -85,7 +86,8 @@ function drawFrame(video,dest,clip) {
     if(canColour)ctx.filter=gradeFilter(clip.grade);
     else if(BASIC_KEYS.some(k=>clip.grade[k]))throw new Error('Basic colour filters are unavailable in this browser.');
     const {width:w,height:h,left,top}=fitFrame(video.videoWidth,video.videoHeight,dest.width,dest.height);
-    ctx.drawImage(video,left,top,w,h);
+    if(clip.motionKeys){const crop=editorCore.motionCrop(clip,video.currentTime,video.videoWidth,video.videoHeight);ctx.drawImage(video,crop.x,crop.y,crop.width,crop.height,left,top,w,h);}
+    else ctx.drawImage(video,left,top,w,h);
     if(canColour)ctx.filter='none';
     if(TONE_KEYS.some(k=>clip.grade[k])){
       if(!canTone)throw new Error('Manual tone processing is unavailable in this browser.');
@@ -93,8 +95,20 @@ function drawFrame(video,dest,clip) {
     }
     if(clip.visualLayers)drawVisualLayers(ctx,dest.width,dest.height,video===player&&dest===canvas&&typeof visualLayerPreviewClip==='function'?visualLayerPreviewClip(clip):clip,video.currentTime);
     drawTitle(ctx,dest.width,dest.height,clip);
+    if(clip.visualEffects)drawVisualFinish(ctx,dest.width,dest.height,clip,video.currentTime,transition??(dest===canvas&&video===player?previewDissolve:null),skipDissolve);
   }finally{ctx.restore();}
   return true;
+}
+function drawVisualFinish(ctx,width,height,clip,time,transition,skipDissolve=false){
+  if(!skipDissolve&&transition){
+    const point=editorCore.visualDissolveFrame(clip,time,transition.duration,transition.frames.length);
+    if(point){
+      const frame=transition.frames[point.index];if(!frame)throw new Error('A dissolve frame is missing.');
+      ctx.save();try{ctx.globalAlpha=point.alpha;ctx.drawImage(frame,0,0,width,height);}finally{ctx.restore();}
+    }
+  }
+  const alpha=editorCore.visualFadeAlpha(clip,time);
+  if(alpha>0){ctx.save();try{ctx.globalAlpha=alpha;ctx.fillStyle='#000';ctx.fillRect(0,0,width,height);}finally{ctx.restore();}}
 }
 function drawVisualLayers(ctx,width,height,clip,time){
   const t=Math.min(time,clip.end-1e-6);
@@ -213,6 +227,10 @@ function exportChoice(){
   if(original&&typeof File==='function'&&sources.has(original.source.id))return {mode:'original',original};
   const mime=exportSupport();if(!mime)return null;
   try{
+    if(p.clips.some(c=>c.rampStep)){
+      const plan=editorCore.experimentalRampExportPlan(p);if(!plan.segments.every(s=>sources.has(s.clip.source.id)))return null;
+      return {mode:'ramp',plan,mime};
+    }
     if(typeof editorCore.audioExportPlan==='function'&&editorCore.hasAudioEdits(p)){
       const plan=editorCore.audioExportPlan(p);
       if(plan.audioMix.some(t=>!t.nativeClip)&&!(window.OfflineAudioContext||window.webkitOfflineAudioContext))return null;
@@ -248,7 +266,7 @@ function syncAutoEdit(){
   const ui=autoEditUI();if(!ui)return;
   const running=!!analysisAbort,block=busy()||loading||document.hidden;
   ui.mode.disabled=block;ui.targetLabel.hidden=ui.mode.value!=='custom';ui.target.disabled=block||ui.targetLabel.hidden;
-  ui.analyze.disabled=block||!project().clips.length||!!project().audioTracks||project().clips.some(c=>Object.hasOwn(c,'audio')||Object.hasOwn(c,'visualLayers'));
+  ui.analyze.disabled=block||!project().clips.length||!!project().audioTracks||project().clips.some(c=>Object.hasOwn(c,'audio')||Object.hasOwn(c,'visualLayers')||Object.hasOwn(c,'visualEffects')||Object.hasOwn(c,'motionKeys')||c.rampStep);
   ui.progressRow.hidden=!running;ui.cancel.disabled=!running||analysisAbort.signal.aborted;
   ui.discard.disabled=block||!autoEditResult;
   for(const button of ui.results.querySelectorAll('button[data-auto-edit-apply]'))button.disabled=block||!autoEditResult;
@@ -319,7 +337,7 @@ function renderAutoEdit(result){
   ui.status.textContent=cards.length+' editable draft(s) · '+suggestions.aspect+' · '+suggestions.analyzedFrames+' sampled frames. Review proposed cuts or choose a draft to apply; project unchanged.';
 }
 async function analyzeAutoEdit(){
-  if(project().audioTracks||project().clips.some(c=>Object.hasOwn(c,'audio')||Object.hasOwn(c,'visualLayers')))return;
+  if(project().audioTracks||project().clips.some(c=>Object.hasOwn(c,'audio')||Object.hasOwn(c,'visualLayers')||Object.hasOwn(c,'visualEffects')||Object.hasOwn(c,'motionKeys')||c.rampStep))return;
   const ui=autoEditUI();if(!ui||busy()||loading||document.hidden||!project().clips.length)return;
   const options={mode:ui.mode.value};
   if(options.mode==='custom'){
@@ -522,6 +540,7 @@ async function prepareDraftDownload(verified=false){
     if([...job.captured.clips,...(job.captured.audioTracks??[])].some(t=>t.audio?.normalization||t.audio?.eq||t.audio?.compress)&&module.VIDEO_DRAFT_PROCESS_VERSION!==10)throw new Error('Audio processing draft tools need a refresh.');
     if(job.captured.clips.some(c=>c.visualLayers)&&module.VIDEO_DRAFT_LAYER_VERSION!==12)throw new Error('Image layer draft tools need a refresh.');
     if(job.captured.clips.some(c=>c.visualLayers?.some(l=>editorCore.isMovingVisualLayer?.(l)))&&module.VIDEO_DRAFT_MOVING_LAYER_VERSION!==14)throw new Error('Moving layer draft tools need a refresh.');
+    if(job.captured.clips.some(c=>c.visualEffects||c.motionKeys||c.rampStep)&&module.VIDEO_DRAFT_MOTION_VERSION!==16)throw new Error('Motion draft tools need a refresh.');
     let text=module.serializeVideoDraft(job.captured);
     if(verified){
       requireVerifiedDraftTools(module,ui);
@@ -601,6 +620,7 @@ async function openDraftFile(file){
       if([...sources.values()].filter(s=>s.bitmap||s.frames).length+overlays.length>editorCore.VISUAL_LAYER_LIMITS.sources||
          moving+[...sources.values()].filter(s=>s.frames).length>(editorCore.MOVING_LAYER_LIMITS?.sourceCount??0))throw new Error('Visual layer memory limit: clear unused edit history or the temporary project before restoring this draft.');
     }
+    if(parsed.project.clips.some(c=>c.visualEffects||c.motionKeys||c.rampStep)&&typeof editorCore.motionAt!=='function')throw new Error('Motion tools need a refresh.');
     if(!parsed.project.clips.length)throw new Error('This draft contains no video clips.');
     if(parsed.project.clips.some(clip=>Object.hasOwn(clip,'advancedGrade'))){
       if(!advancedUIAvailable())throw new Error('Advanced-grade draft preview is not available in this editor or browser.');
@@ -810,7 +830,7 @@ async function renderAdvancedPreview(task){
     if(size.width*size.height>57600)size=projectFrameSize(snapshot,clip,240);
     if(size.width>320||size.height>320||size.width*size.height>57600)throw new Error('Invalid advanced preview dimensions.');
     scratch=document.createElement('canvas');scratch.width=size.width;scratch.height=size.height;
-    const {visualLayers:overlayLayers,...baseClip}=clip;
+    const {visualLayers:overlayLayers,visualEffects,...baseClip}=clip;
     const ctx=scratch.getContext('2d');if(!ctx||!drawFrame(player,scratch,{...baseClip,title:''}))throw new Error('Frame unavailable.');
     // Grade the video pixels, not the letterbox or overlay. The same basic
     // colour/tone renderer runs first; titles are composited after grading.
@@ -820,7 +840,7 @@ async function renderAdvancedPreview(task){
     const pixels=await task.processor.process(image.data,width,height,grade,{signal:controller.signal});
     if(!active())return;
     image.data.set(pixels);ctx.putImageData(image,left,top);
-    ctx.save();try{if(overlayLayers)drawVisualLayers(ctx,size.width,size.height,clip,time);drawTitle(ctx,size.width,size.height,clip);}finally{ctx.restore();}
+    ctx.save();try{if(overlayLayers)drawVisualLayers(ctx,size.width,size.height,clip,time);drawTitle(ctx,size.width,size.height,clip);if(visualEffects)drawVisualFinish(ctx,size.width,size.height,clip,time,previewDissolve);}finally{ctx.restore();}
     canvas.width=size.width;canvas.height=size.height;
     const visible=canvas.getContext('2d');if(!visible)throw new Error('Canvas unavailable.');
     visible.drawImage(scratch,0,0);
@@ -1055,7 +1075,7 @@ function sync(){
     if(!why){try{if(p.clips.length>1)editorCore.experimentalSequenceExportPlan(p);else exportPlan(p);why='Recording is unavailable in this browser.';}catch(e){why=errorText(e);}}
     exportHint.textContent=why;
   }}
-  $('export').textContent=choice?.mode==='original'?'Save original':choice?.mode==='audio'?'Export with audio':choice?.mode==='sequence'?'Export project':'Export clip';$('clear').disabled=false;
+  $('export').textContent=choice?.mode==='original'?'Save original':choice?.mode==='audio'?'Export with audio':choice?.mode==='ramp'?'Export speed ramp (experimental)':choice?.mode==='sequence'?'Export project':'Export clip';$('clear').disabled=false;
   $('empty').hidden=!!c&&previewReady;
   $('empty').textContent=c?(loading?'Opening video…':'No decoded preview. Try another clip.'):'Select a local video to start.';
   if(c){
@@ -1067,10 +1087,10 @@ function sync(){
     if($('clipSpeed'))$('clipSpeed').value=String(clipSpeed(c));
     for(const key of [...BASIC_KEYS,...TONE_KEYS]){$(key).value=String(c.grade[key]);$(key+'Value').textContent=String(c.grade[key]);}
   }
-  syncAdvancedUI();syncAdvancedPreviewDisplay();syncTimelineEdits();if(typeof syncAudioUI==='function')syncAudioUI();if(typeof syncVisualLayerUI==='function')syncVisualLayerUI();
+  syncAdvancedUI();syncAdvancedPreviewDisplay();syncTimelineEdits();if(typeof syncAudioUI==='function')syncAudioUI();if(typeof syncVisualLayerUI==='function')syncVisualLayerUI();if(typeof syncMotionUI==='function')syncMotionUI();
   $('limits').textContent='The active project is temporary; save a separate metadata draft to resume later. Clear or leave this page to remove local media. '+(!canColour?'Basic colour rendering is unsupported here. ':'')+(!canTone?'Manual tone rendering is unsupported here. ':'')+
     'No fixed video import byte, duration, source-count or clip-count quota; image layers have separate limits. Device resources and decoding still apply (4096 px source edge). Undo/redo retains 30 edit steps; clear edit history to release removed media. An unchanged single clip can be saved without re-encoding or a fixed byte quota; original metadata is retained. '+(!exportSupport()?'This browser cannot record the edited canvas with audio. ': 'Experimental edited export: 1–60 sec, up to 32 clips, up to 1280 px, 30 fps target; temporary 100 MiB recording buffer for memory safety. Preview volume control may vary by browser. ')+
-    'Manual tone uses a reduced-resolution preview; export with manual tone is disabled pending frame-rate and colour-quality verification. Advanced grading offers paused-frame SDR preview only; playback and export with advanced grades are disabled. Speed changes are preview-only until timing and audio quality are verified. Multi-clip and mixed-audio exports are experimental; review the saved file.';
+    'Manual tone uses a reduced-resolution preview; export with manual tone is disabled pending frame-rate and colour-quality verification. Advanced grading offers paused-frame SDR preview only; playback and export with advanced grades are disabled. Ordinary speed edits remain preview-only; stepped ramps have a separate experimental export without audio edits. Multi-clip and mixed-audio exports are experimental; review the saved file.';
 }
 // Visual timeline state is transient and tied to the exact project and selection.
 let visualOwner=null,visualSelected=null,visualBlocked=null,visualDrag=null,visualScrub=null,visualHandleState=null;
@@ -2257,7 +2277,7 @@ function syncAudioPreview(){
 }
 async function choose(id,{time=null,run=null}={}){
   if(busy()||(run&&sequenceRun!==run))return false;
-  invalidateAdvancedPreview();previewStop(!!run);previewAbort?.abort();const controller=new AbortController();previewAbort=controller;
+  invalidateAdvancedPreview();previewStop(!!run);previewAbort?.abort();if(typeof previewDissolve!=='undefined'){previewDissolve?.frames.forEach(f=>f.close());previewDissolve=null;previewDissolveError=null;}const controller=new AbortController();previewAbort=controller;
   selected=id;loading=!!current();previewReady=false;unload(player);canvas.width=640;canvas.height=360;discardResult();sync();
   const c=current();
   if(!c){unload(player);canvas.width=640;canvas.height=360;loading=false;sync();return false;}
@@ -2266,9 +2286,20 @@ async function choose(id,{time=null,run=null}={}){
     await loadVideo(player,src.url,controller.signal);await seekVideo(player,time===null?c.start:Math.max(c.start,Math.min(c.end,time)),controller.signal);
     if(previewAbort!==controller)return false;
     resizePreview(c);
+    if(c.visualEffects?.dissolve){
+      const p=project(),previous=p.clips[p.clips.indexOf(c)-1];status('Preparing cross-dissolve preview…');
+      try{
+        const prepared=await prepareDissolveFrames(previous,c,canvas.width,canvas.height,controller.signal);
+        if(previewAbort!==controller||controller.signal.aborted||project()!==p){prepared?.frames.forEach(f=>f.close());return false;}
+        previewDissolve=prepared;
+      }catch(e){
+        if(previewAbort!==controller||controller.signal.aborted||project()!==p)return false;
+        previewDissolveError=errorText(e);
+      }
+    }
     if(typeof applyClipAudioOutput==='function')applyClipAudioOutput(c);else{player.volume=c.volume;player.muted=c.volume===0;}
     loading=false;previewReady=true;if(!paint()){previewReady=false;return false;}
-    status('Selected: '+c.source.name+' · '+c.source.width+' × '+c.source.height);return true;
+    status((typeof previewDissolveError!=='undefined'&&previewDissolveError)?'Dissolve unavailable; showing the base clip. '+previewDissolveError+' Remove it or select the clip again.':'Selected: '+c.source.name+' · '+c.source.width+' × '+c.source.height);return true;
   }catch(e){if(!controller.signal.aborted){loading=false;status(errorText(e));}return false;}
   finally{if(previewAbort===controller){loading=false;sync();}}
 }
@@ -2308,6 +2339,29 @@ async function sampleMovingLayer(probe,source,signal,progress=()=>{}){
     return frames;
   }catch(e){frames.forEach(f=>f.close());if(expired)throw new Error('Moving overlay preparation timed out. Try a shorter video.');throw e;}
   finally{clearTimeout(timeout);signal?.removeEventListener('abort',cancel);if(scratch)scratch.width=scratch.height=1;}
+}
+async function prepareDissolveFrames(previous,incoming,width,height,signal){
+  const duration=editorCore.visualDissolveDuration(previous,incoming);if(!duration)return null;
+  if(previous.advancedGrade)throw new Error('Cross-dissolves from advanced-grade clips are not supported. Reset that grade or remove the dissolve.');
+  const item=sources.get(previous.source.id);if(!item)throw new Error('Previous clip source is missing.');
+  const controller=new AbortController(),cancel=()=>controller.abort();signal?.addEventListener('abort',cancel,{once:true});if(signal?.aborted)cancel();
+  const timeout=setTimeout(()=>controller.abort(),30000),frames=[];let probe,scratch;
+  try{
+    signalCheck(controller.signal);probe=document.createElement('video');probe.playsInline=true;probe.muted=true;probe.preload='auto';
+    await loadVideo(probe,item.url,controller.signal);
+    if(probe.duration!==previous.source.duration||probe.videoWidth!==previous.source.width||probe.videoHeight!==previous.source.height)throw new Error('Previous clip metadata changed.');
+    scratch=document.createElement('canvas');const scale=Math.min(1,320/Math.max(width,height));
+    scratch.width=Math.max(2,Math.round(width*scale));scratch.height=Math.max(2,Math.round(height*scale));
+    const count=Math.max(1,Math.ceil(duration*12)),rate=clipSpeed(previous),start=previous.end-duration*rate;
+    for(let i=0;i<count;i++){
+      const at=Math.max(previous.start,Math.min(previous.end-.001,start+i/count*duration*rate));
+      await seekVideo(probe,at,controller.signal);signalCheck(controller.signal);
+      if(Math.abs(probe.currentTime-at)>.04||!drawFrame(probe,scratch,previous,null,true))throw new Error('An outgoing dissolve frame was unavailable.');
+      frames.push(await decodeOverlayImage(scratch,controller.signal));signalCheck(controller.signal);
+    }
+    return {duration,frames};
+  }catch(e){frames.forEach(f=>f.close());if(controller.signal.aborted&&!signal?.aborted)throw new Error('Cross-dissolve preparation timed out.');throw e;}
+  finally{clearTimeout(timeout);signal?.removeEventListener('abort',cancel);if(probe)unload(probe);if(scratch)scratch.width=scratch.height=1;}
 }
 let layerSelection=null,layerOwner=null,visualLayerDrag=null;
 const layerUI=()=>{
@@ -2421,6 +2475,47 @@ function initVisualLayers(){
   u.back.addEventListener('click',()=>apply((p,c,id)=>editorCore.moveVisualLayer(p,c,id,-1)));
   u.front.addEventListener('click',()=>apply((p,c,id)=>editorCore.moveVisualLayer(p,c,id,1)));
 }
+let motionOwner=null;
+function motionUI(){
+  const u={panel:$('motionPanel'),fadeIn:$('visualFadeIn'),fadeOut:$('visualFadeOut'),dissolve:$('visualDissolve'),effects:$('visualEffectsApply'),
+    time:$('motionTime'),zoom:$('motionZoom'),x:$('motionX'),y:$('motionY'),capture:$('motionCapture'),set:$('motionSet'),keys:$('motionKeys'),remove:$('motionRemove'),
+    first:$('rampFirst'),middle:$('rampMiddle'),last:$('rampLast'),ramp:$('rampApply'),hint:$('motionHint')};
+  return Object.values(u).every(Boolean)?u:null;
+}
+function syncMotionUI(){
+  const u=motionUI();if(!u)return;
+  u.panel.hidden=typeof editorCore.editVisualEffects!=='function';if(u.panel.hidden)return;
+  const c=current(),p=project(),blocked=busy()||loading||!previewReady||document.hidden||!c;
+  for(const control of [u.fadeIn,u.fadeOut,u.dissolve,u.effects,u.time,u.zoom,u.x,u.y,u.capture,u.set,u.keys,u.remove,u.first,u.middle,u.last,u.ramp])control.disabled=blocked;
+  if(!c)return;
+  if(motionOwner!==c){
+    motionOwner=c;const e=editorCore.clipVisualEffects(c);
+    u.fadeIn.value=String(e.fadeIn);u.fadeOut.value=String(e.fadeOut);u.dissolve.value=String(e.dissolve);
+    const time=Math.max(c.start,Math.min(c.end,Number.isFinite(player.currentTime)?player.currentTime:c.start)),m=editorCore.motionAt(c,time);
+    u.time.value=String(Math.round(time*1000)/1000);u.zoom.value=String(m.zoom*100);u.x.value=String(m.x*100);u.y.value=String(m.y*100);
+    u.keys.replaceChildren(...(c.motionKeys??[]).map(q=>{const op=document.createElement('option');op.value=String(q.time);op.textContent=q.time.toFixed(3)+'s · '+Math.round(q.zoom*100)+'% zoom';return op;}));
+  }
+  u.time.max=String(c.source.duration);u.keys.disabled=blocked||!c.motionKeys?.length;u.remove.disabled=u.keys.disabled;
+  u.ramp.disabled=blocked||editorCore.hasAudioEdits(p)||!!c.advancedGrade;
+  u.hint.textContent=(typeof previewDissolveError!=='undefined'&&previewDissolveError)?'Dissolve unavailable: '+previewDissolveError:p.clips.indexOf(c)===0?'Cross-dissolve needs a preceding clip; first-clip dissolve is inactive.':'Cross-dissolve repeats the preceding tail over this clip’s opening; duration and audio cuts stay unchanged.';
+}
+function initMotionUI(){
+  const u=motionUI();if(!u||typeof editorCore.editVisualEffects!=='function')return;
+  const number=el=>{if(!el.value.trim())throw new Error('Enter a value.');return Number(el.value);};
+  const apply=fn=>{const c=current();if(!c||busy()||loading||!previewReady||document.hidden)return;
+    try{const next=fn(project(),c);if(next!==project()){previewStop();commit(next);}}catch(e){status(errorText(e));}};
+  u.effects.addEventListener('click',()=>apply((p,c)=>{
+    const dissolve=number(u.dissolve),previous=p.clips[p.clips.indexOf(c)-1];
+    if(dissolve&&previous?.advancedGrade)throw new Error('Reset the previous clip’s advanced grade before applying a cross-dissolve.');
+    return editorCore.editVisualEffects(p,c.id,{fadeIn:number(u.fadeIn),fadeOut:number(u.fadeOut),dissolve});
+  }));
+  const loadAt=time=>{const c=current();if(!c)return;const m=editorCore.motionAt(c,time);u.time.value=String(time);u.zoom.value=String(m.zoom*100);u.x.value=String(m.x*100);u.y.value=String(m.y*100);};
+  u.capture.addEventListener('click',()=>{const c=current();if(c&&!busy()&&!loading)loadAt(Math.max(c.start,Math.min(c.end,Math.round(player.currentTime*1000)/1000)));});
+  u.keys.addEventListener('change',()=>{if(u.keys.value)loadAt(Number(u.keys.value));});
+  u.set.addEventListener('click',()=>apply((p,c)=>editorCore.setMotionKey(p,c.id,{time:number(u.time),zoom:number(u.zoom)/100,x:number(u.x)/100,y:number(u.y)/100})));
+  u.remove.addEventListener('click',()=>apply((p,c)=>editorCore.removeMotionKey(p,c.id,number(u.keys))));
+  u.ramp.addEventListener('click',()=>apply((p,c)=>editorCore.applySteppedSpeedRamp(p,c.id,[number(u.first),number(u.middle),number(u.last)],[uuid(),uuid()])));
+}
 function commit(next,id=selected,reload=false){
   if(next===project())return;
   invalidateAdvancedPreview();
@@ -2430,7 +2525,11 @@ function commit(next,id=selected,reload=false){
   discardResult();sequenceCompleted=false;({history,cursor}=appendHistory(history,cursor,next));pruneSources();
   const previous=selected;selected=next.clips.some(x=>x.id===id)?id:(next.clips[0]?.id??null);
   if(reload||selected!==previous)return choose(selected);
-  const c=current();if(c){if(typeof applyClipAudioOutput==='function')applyClipAudioOutput(c);else{player.volume=c.volume;player.muted=c.volume===0;}if(player.currentTime<c.start||player.currentTime>c.end){player.pause();player.currentTime=c.start;}paint();}
+  const c=current();
+  if(c?.visualEffects?.dissolve)return choose(selected,{time:player.currentTime});
+  if(typeof previewDissolveError!=='undefined')previewDissolveError=null;
+  if(typeof previewDissolve!=='undefined'&&previewDissolve){previewDissolve.frames.forEach(f=>f.close());previewDissolve=null;}
+  if(c){if(typeof applyClipAudioOutput==='function')applyClipAudioOutput(c);else{player.volume=c.volume;player.muted=c.volume===0;}if(player.currentTime<c.start||player.currentTime>c.end){player.pause();player.currentTime=c.start;}paint();}
   sync();
 }
 function edit(patch){if(!current()||busy()||loading||!previewReady)return;try{commit(editClip(project(),selected,patch));}catch(e){status(errorText(e));sync();}}
@@ -2481,6 +2580,7 @@ $('cancelImport')?.addEventListener('click',()=>{
 });
 async function playCurrent(run=null){
   if(busy()||loading||!previewReady||!current()||document.hidden||(run&&sequenceRun!==run))return false;
+  if(typeof previewDissolveError!=='undefined'&&previewDissolveError){status('Playback held: '+previewDissolveError+' Remove the dissolve or select the clip again.');return false;}
   if(Object.hasOwn(current(),'advancedGrade')){status('Advanced grade is paused-frame preview only. Reset it to play.');return false;}
   if(typeof waveJob!=='undefined'&&waveJob)resetWaveform(audioUI(),'Waveform inspection cancelled for playback.');
   sequenceCompleted=false;syncProjectTransport();
@@ -2505,7 +2605,7 @@ async function playSequencePart(run,segment){
   if(!ready||document.hidden){previewStop();status('Project preview stopped. Check the selected clip and retry.');return;}
   run.transitioning=false;
   const playing=await playCurrent(run);
-  if(!playing&&sequenceRun===run){previewStop();status('Project preview stopped. Tap Play to retry the selected clip.');}
+  if(!playing&&sequenceRun===run){previewStop();status((typeof previewDissolveError!=='undefined'&&previewDissolveError)?'Project preview stopped: '+previewDissolveError:'Project preview stopped. Tap Play to retry the selected clip.');}
 }
 $('play').onclick=()=>{
   if(sequenceRun||!player.paused){previewStop();return;}
@@ -2576,6 +2676,7 @@ $('clearHistory')?.addEventListener('click',()=>{
   status('Undo and redo history cleared. Current project preserved.');
 });
 function clear(){
+  if(typeof previewDissolve!=='undefined'){previewDissolve?.frames.forEach(f=>f.close());previewDissolve=null;previewDissolveError=null;}
   invalidateAdvancedPreview();cancelDraft('Draft operation discarded.');discardDraftDownload();interruptAutoEdit('Project discarded.');generation++;previewAbort?.abort();importAbort?.abort();exportAbort?.abort();previewAbort=importAbort=exportAbort=null;
   previewStop();if(typeof resetWaveform==='function')resetWaveform(audioUI());unload(player);for(const s of sources.values()){URL.revokeObjectURL(s.url);s.bitmap?.close();s.frames?.forEach(f=>f.close());}sources.clear();
   if(typeof audioWaveCache!=='undefined'){audioWaveCache.clear();audioWaveRevision++;}
@@ -2702,24 +2803,26 @@ async function recordClip(plan,mime,signal,onProgress){
 async function recordSequence(plan,mime,signal,onProgress){
   const out=document.createElement('canvas');out.width=plan.width;out.height=plan.height;
   const Audio=window.AudioContext||window.webkitAudioContext;const audio=new Audio();
-  let video=null,stream=null,recorder=null,mediaNode=null,gain=null,automation=null,nativePan=null,nativeProcessing=null,dest=null,mixOutput=null,animation=0,mixedNode=null,mixClock=null,mixedBuffer=null,nativeMix=null;
+  let transition=null,video=null,stream=null,recorder=null,mediaNode=null,gain=null,automation=null,nativePan=null,nativeProcessing=null,dest=null,mixOutput=null,animation=0,mixedNode=null,mixClock=null,mixedBuffer=null,nativeMix=null;
   const chunks=[];let timeout,finishPlayback=null,recordingError=null,acceptingChunks=true;
   const stopMixed=()=>{
     if(mixedNode){try{mixedNode.stop();}catch{}try{mixedNode.disconnect();}catch{}mixedNode=null;}
   };
   const closeSegment=()=>{
+    transition?.frames.forEach(f=>f.close());transition=null;
     video?.pause();mediaNode?.disconnect();gain?.disconnect();automation?.disconnect();nativePan?.disconnect();if(nativeProcessing)disconnectProcessing(nativeProcessing);nativeProcessing=null;
     if(video)unload(video);
     video=mediaNode=gain=automation=nativePan=nativeMix=null;
   };
-  const openSegment=async(segment)=>{
+  const openSegment=async(segment,index)=>{
     signalCheck(signal);
     const clip=segment.clip,src=sources.get(clip.source.id);if(!src)throw new Error('Source missing.');
+    if(index>0&&clip.visualEffects?.dissolve)transition=await prepareDissolveFrames(plan.segments[index-1].clip,clip,plan.width,plan.height,signal);
     video=document.createElement('video');video.playsInline=true;video.preload='auto';
     await loadVideo(video,src.url,signal);await seekVideo(video,clip.start,signal);
     if(video.readyState<3)await waitFor(video,'canplay',signal);
     signalCheck(signal);applyRecordingRate(video,segment.speed);verifyRecordingStart(video,segment);
-    if(!drawFrame(video,out,clip))throw new Error('The first trimmed frame could not be rendered. No file was saved.');
+    if(!(transition?drawFrame(video,out,clip,transition):drawFrame(video,out,clip)))throw new Error('The first trimmed frame could not be rendered. No file was saved.');
     mediaNode=audio.createMediaElementSource(video);gain=audio.createGain();gain.gain.value=plan.audioMix?0:clip.volume;
     nativeMix=plan.audioMix?.find(t=>t.nativeClip&&t.id===clip.id)??null;
     if(nativeMix?.audio.normalization||nativeMix?.audio.eq||nativeMix?.audio.compress)nativeProcessing=connectProcessed(audio,mediaNode,gain,nativeMix.audio);else mediaNode.connect(gain);
@@ -2759,7 +2862,7 @@ async function recordSequence(plan,mime,signal,onProgress){
     if(plan.audioMix?.some(t=>!t.nativeClip)){
       mixedBuffer=await prepareExportAudio(plan,signal);signalCheck(signal);
     }
-    await openSegment(plan.segments[0]);stream=out.captureStream(30);
+    await openSegment(plan.segments[0],0);stream=out.captureStream(30);
     const audioTracks=dest.stream.getAudioTracks(),videoTracks=stream.getVideoTracks();
     if(audioTracks.length!==1||videoTracks.length!==1||[...audioTracks,...videoTracks].some(t=>t.readyState!=='live'))
       throw new Error('Audio/video recording unavailable.');
@@ -2789,7 +2892,7 @@ async function recordSequence(plan,mime,signal,onProgress){
       const segmentDuration=segment.projectEnd-segment.projectStart;
       if(index){
         await recorderTransition(recorder,'pause','paused',signal);checkLive('paused');
-        closeSegment();await openSegment(segment);checkLive('paused');
+        closeSegment();await openSegment(segment,index);checkLive('paused');
         await recorderTransition(recorder,'resume','recording',signal);checkLive('recording');
       }
       const activeVideo=video;
@@ -2815,7 +2918,7 @@ async function recordSequence(plan,mime,signal,onProgress){
             if(!playing||!progressFrame)throw new Error('No advancing video frames were rendered. No file was saved.');
             onProgress(Math.min(1,segment.projectEnd/plan.duration));finish();return;
           }
-          if(!drawFrame(activeVideo,out,clip))throw new Error('A video frame could not be rendered. No file was saved.');
+          if(!(transition?drawFrame(activeVideo,out,clip,transition):drawFrame(activeVideo,out,clip)))throw new Error('A video frame could not be rendered. No file was saved.');
           if((time-clip.start)/segment.speed>RECORD_END_EPSILON)progressFrame=true;
           lastTime=Math.max(lastTime,time);
           onProgress(Math.min(1,Math.max(0,(segment.projectStart+Math.max(0,lastTime-clip.start)/segment.speed)/plan.duration)));
@@ -2935,4 +3038,5 @@ initTimelineEdits();
 initVisualTimeline();
 initAudioUI();
 initVisualLayers();
+initMotionUI();
 sync();

@@ -168,6 +168,94 @@ export function hitVisualLayer(clip,time,width,height,point){
   }
   return null;
 }
+// W37 visual timing: transform points stay anchored to the original
+// source clock. Fades are playback seconds, independent of native rate.
+export const MOTION_KEY_LIMIT=16;
+export const VISUAL_EFFECT_KEYS=Object.freeze(['fadeIn','fadeOut','dissolve']);
+export function clipVisualEffects(c){
+  if(!Object.hasOwn(c,'visualEffects'))return {fadeIn:0,fadeOut:0,dissolve:0};
+  const e=c.visualEffects;
+  if(!e||Reflect.ownKeys(e).length!==3||VISUAL_EFFECT_KEYS.some(k=>!Object.hasOwn(e,k)))throw new Error('Invalid visual effects.');
+  return Object.freeze({fadeIn:finite(e.fadeIn,0,5,'video fade in'),fadeOut:finite(e.fadeOut,0,5,'video fade out'),dissolve:finite(e.dissolve,0,2,'cross-dissolve')});
+}
+function setVisualEffects(c,e){
+  const next={...c};
+  if(e.fadeIn||e.fadeOut||e.dissolve)next.visualEffects=Object.freeze({...e});else delete next.visualEffects;
+  return next;
+}
+export function editVisualEffects(p,id,patch){
+  const i=locate(p,id),c=p.clips[i],old=clipVisualEffects(c);
+  if(!patch||Reflect.ownKeys(patch).some(k=>!VISUAL_EFFECT_KEYS.includes(k)))throw new Error('Invalid visual effect edit.');
+  const effects=clipVisualEffects({visualEffects:{...old,...patch}});
+  if(JSON.stringify(effects)===JSON.stringify(old))return p;
+  return {...p,clips:p.clips.map((v,j)=>i===j?setVisualEffects(c,effects):v)};
+}
+export function visualFadeAlpha(c,time){
+  const e=clipVisualEffects(c),duration=clipDuration(c),local=Math.max(0,Math.min(duration,(time-c.start)/clipSpeed(c)));
+  const fade=(v,d)=>d?Math.max(0,Math.min(1,v/Math.min(d,duration))):1;
+  return 1-Math.min(fade(local,e.fadeIn),fade(duration-local,e.fadeOut));
+}
+export function visualDissolveDuration(previous,c){
+  return previous?Math.min(clipVisualEffects(c).dissolve,clipDuration(previous),clipDuration(c)):0;
+}
+export function visualDissolveFrame(c,time,duration,count){
+  const local=(time-c.start)/clipSpeed(c);
+  if(!duration||!count||local<0||local>=duration)return null;
+  return {index:Math.min(count-1,Math.floor(local/duration*count)),alpha:1-local/duration};
+}
+export function validateMotionKeys(c){
+  if(!Object.hasOwn(c,'motionKeys'))return [];
+  const points=c.motionKeys;
+  if(!Array.isArray(points)||!points.length||points.length>MOTION_KEY_LIMIT||Reflect.ownKeys(points).length!==points.length+1)throw new Error('Invalid motion keyframes.');
+  let last=-1;
+  return Array.from({length:points.length},(_,i)=>{
+    const q=Object.getOwnPropertyDescriptor(points,String(i))?.value;
+    if(!q||Reflect.ownKeys(q).length!==4||['time','zoom','x','y'].some(k=>!Object.hasOwn(q,k)))throw new Error('Invalid motion keyframe.');
+    const time=finite(q.time,0,c.source.duration,'motion source time');
+    if(time<=last)throw new Error('Motion keyframes must have unique ascending times.');last=time;
+    return Object.freeze({time,zoom:finite(q.zoom,1,3,'zoom'),x:finite(q.x,0,1,'pan X'),y:finite(q.y,0,1,'pan Y')});
+  });
+}
+export function motionAt(c,time){
+  const points=c.motionKeys??[];
+  if(!points.length)return {zoom:1,x:.5,y:.5};
+  if(time<=points[0].time)return points[0];
+  for(let i=1;i<points.length;i++)if(time<=points[i].time){
+    const a=points[i-1],b=points[i],t=(time-a.time)/(b.time-a.time);
+    return {zoom:a.zoom+(b.zoom-a.zoom)*t,x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t};
+  }
+  return points.at(-1);
+}
+export function motionCrop(c,time,width,height){
+  const {zoom,x,y}=motionAt(c,time),w=width/zoom,h=height/zoom;
+  return {x:(width-w)*x,y:(height-h)*y,width:w,height:h};
+}
+export function setMotionKey(p,id,key){
+  const i=locate(p,id),c=p.clips[i],points=validateMotionKeys(c);
+  if(!key||Reflect.ownKeys(key).length!==4||['time','zoom','x','y'].some(k=>!Object.hasOwn(key,k)))throw new Error('Invalid motion key.');
+  const next={...c,motionKeys:[...points.filter(q=>q.time!==key.time),key].sort((a,b)=>a.time-b.time)};
+  next.motionKeys=Object.freeze(validateMotionKeys(next));
+  if(JSON.stringify(points)===JSON.stringify(next.motionKeys))return p;
+  return {...p,clips:p.clips.map((q,j)=>i===j?next:q)};
+}
+export function removeMotionKey(p,id,time){
+  const i=locate(p,id),c=p.clips[i],points=validateMotionKeys(c),next={...c};
+  if(!points.some(q=>q.time===time))return p;
+  const keys=points.filter(q=>q.time!==time);if(keys.length)next.motionKeys=Object.freeze(keys);else delete next.motionKeys;
+  return {...p,clips:p.clips.map((q,j)=>i===j?next:q)};
+}
+// A stepped ramp deliberately creates three ordinary contiguous clips;
+// no variable-rate clock is hidden inside the legacy timeline.
+export function applySteppedSpeedRamp(p,id,rates,newIds){
+  if(hasAudioEdits(p))throw new Error('Stepped speed ramps currently require a project without audio edits.');
+  if(!Array.isArray(rates)||rates.length!==3||rates.some(r=>!CLIP_SPEEDS.includes(r))||!Array.isArray(newIds)||newIds.length!==2)throw new Error('Choose three supported speed steps.');
+  const c=p.clips[locate(p,id)],span=c.end-c.start;
+  if(c.advancedGrade||span/3<Math.max(...rates.map(minimumSourceSpan))-1e-9)throw new Error('Choose a longer clip without advanced grading.');
+  let next=editClip(p,id,{speed:1});next=splitClip(next,id,c.start+span/3,newIds[0]);next=splitClip(next,newIds[0],c.start+span*2/3,newIds[1]);
+  for(const [i,clipId] of [id,...newIds].entries())next=editClip(next,clipId,{speed:rates[i]});
+  const ids=new Set([id,...newIds]);next={...next,clips:next.clips.map(q=>ids.has(q.id)?{...q,rampStep:true}:q)};
+  buildTimeline(next);return next;
+}
 export const newProject = () => ({clips:[]});
 export const CLIP_SPEEDS=Object.freeze([.5,.75,1,1.25,1.5,2]);
 export function clipSpeed(c){
@@ -461,7 +549,8 @@ export function splitClip(p,id,t,newId) {
   const minimum=minimumSourceSpan(clipSpeed(c));
   finite(t,c.start+minimum,c.end-minimum,'split point');
   const advanced=clipAdvancedGrade(c);
-  const a=setAdvancedState({...c,end:t},advanced),b=setAdvancedState({...c,id:newId,start:t,grade:{...c.grade}},advanced);
+  let a=setAdvancedState({...c,end:t},advanced),b=setAdvancedState({...c,id:newId,start:t,grade:{...c.grade}},advanced);
+  if(c.visualEffects){const e=clipVisualEffects(c);a=setVisualEffects(a,{...e,fadeOut:0});b=setVisualEffects(b,{fadeIn:0,fadeOut:e.fadeOut,dissolve:0});}
   return {...p,clips:[...p.clips.slice(0,i),a,b,...p.clips.slice(i+1)]};
 }
 function validateTimelineEditClip(c){
@@ -475,7 +564,7 @@ function validateTimelineEditClip(c){
     if(!d?.enumerable||!Object.hasOwn(d,'value'))throw new Error('Invalid clip grade.');
     finite(d.value,-100,100,key);
   }
-  clipAudioState(c);validateVisualLayers(c);return clipAdvancedGrade(c);
+  clipAudioState(c);validateVisualLayers(c);clipVisualEffects(c);validateMotionKeys(c);if(Object.hasOwn(c,'rampStep')&&c.rampStep!==true)throw new Error('Invalid speed ramp marker.');return clipAdvancedGrade(c);
 }
 // Copy the edit, not the media. The retained source ID is shared with the
 // original and every history state; the new clip ID is independently edited.
@@ -912,7 +1001,7 @@ function validatedSequencePlan(p,allowSpeed) {
       clipAdvancedGrade(c);
       throw new Error('Advanced grade export is held until frame-rate and colour quality are verified.');
     }
-    if(!c||Reflect.ownKeys(c).length!==knownClipKeys.length+(hasSpeed?1:0)+(Object.hasOwn(c,'visualLayers')?1:0)||!knownClipKeys.every(k=>Object.hasOwn(c,k)))
+    if(!c||Reflect.ownKeys(c).length!==knownClipKeys.length+(hasSpeed?1:0)+['visualLayers','visualEffects','motionKeys','rampStep'].filter(k=>Object.hasOwn(c,k)).length||!knownClipKeys.every(k=>Object.hasOwn(c,k)))
       throw new Error('Unsupported clip edits.');
     identifier(c.id);const source=validateSource(c.source);
     const signature=JSON.stringify(source);
@@ -925,8 +1014,8 @@ function validatedSequencePlan(p,allowSpeed) {
     if(TONE_KEYS.some(k=>adjustments[k]))throw new Error('Manual tone export is held until frame-rate and colour quality are verified.');
     const volume=finite(c.volume,0,1,'volume');
     if(typeof c.title!=='string'||c.title.length>120)throw new Error('Invalid title.');
-    const speed=clipSpeed(c);
-    return {id:c.id,source,start:c.start,end:c.end,grade:adjustments,volume,title:c.title,...(speed===1?{}:{speed}),...(Object.hasOwn(c,'visualLayers')?{visualLayers:validateVisualLayers(c)}:{})};
+    const speed=clipSpeed(c);if(Object.hasOwn(c,'rampStep')&&c.rampStep!==true)throw new Error('Invalid speed ramp marker.');
+    return {id:c.id,source,start:c.start,end:c.end,grade:adjustments,volume,title:c.title,...(speed===1?{}:{speed}),...(Object.hasOwn(c,'visualLayers')?{visualLayers:validateVisualLayers(c)}:{}),...(Object.hasOwn(c,'visualEffects')?{visualEffects:clipVisualEffects(c)}:{}),...(Object.hasOwn(c,'motionKeys')?{motionKeys:validateMotionKeys(c)}:{}),...(c.rampStep?{rampStep:true}:{})};
   });
   const snapshot={...p,clips},timeline=buildTimeline(snapshot);
   const duration=finite(timeline.duration,1,LIMITS.exportSeconds,'export duration (1–60s)');
@@ -971,6 +1060,11 @@ export function projectAudioHeadroom(p,timeline=buildTimeline(p)){
 export function experimentalSequenceExportPlan(p){
   const plan=sequenceExportPlan(p);
   if(plan.segments.length>AUDIO_EXPORT_LIMITS.segments)throw new Error('Export supports up to 32 video clips.');
+  return plan;
+}
+export function experimentalRampExportPlan(p){
+  if(!p.clips.some(c=>c.rampStep)||hasAudioEdits(p))throw new Error('Stepped ramp export requires no audio edits.');
+  const plan=sequenceRenderPlan(p);if(plan.segments.length>AUDIO_EXPORT_LIMITS.segments)throw new Error('Export supports up to 32 video clips.');
   return plan;
 }
 export function audioExportPlan(p){

@@ -140,7 +140,7 @@
   </section>
   <section id="autoEditPanel" class="auto-edit" aria-labelledby="autoEditHeading" hidden>
     <div class="panel-heading"><h2 id="autoEditHeading">Auto Edit</h2><span class="local-indicator">On-device draft suggestions</span></div>
-    <p class="auto-edit-note">Suggest cuts from visual detail, lighting and frame changes. No uploads, face changes or semantic recognition. Original videos remain untouched. Auto Edit is unavailable after audio or image-layer edits.</p>
+    <p class="auto-edit-note">Suggest cuts from visual detail, lighting and frame changes. No uploads, face changes or semantic recognition. Original videos remain untouched. Auto Edit is unavailable after audio, visual-layer or motion/transition edits.</p>
     <div class="auto-edit-inputs">
       <label>Video format <select id="autoEditMode" disabled><option value="reels">Reels · 9:16</option><option value="story">Stories · 9:16</option><option value="post">Posts · 4:5</option><option value="vlog">Vlog · 16:9</option><option value="cinematic">Cinematic · 16:9</option><option value="travel">Travel · 16:9</option><option value="custom">Custom · original framing</option></select></label>
       <label id="autoEditTargetLabel" hidden>Target duration (sec)<input id="autoEditTarget" type="number" inputmode="decimal" min=".1" max="3600" step=".1" value="30" disabled></label>
@@ -189,7 +189,7 @@
       <button id="applySlide" type="button" disabled>Apply slide</button>
     </div>
     <label>Playback speed<select id="clipSpeed" aria-describedby="speedHint"><option value="0.5">0.5× · Slow</option><option value="0.75">0.75×</option><option value="1" selected>1× · Normal</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2× · Fast</option></select></label>
-    <p id="speedHint" class="notice">Preview only. Speed-adjusted export is not yet available.</p>
+    <p id="speedHint" class="notice">Ordinary speed edits are preview only. Use the stepped speed ramp for experimental export without audio edits.</p>
     <label>Volume <output id="volumeValue">100%</output><input id="volume" type="range" min="0" max="100" value="100"></label>
     <div id="clipAudioControls" class="slip-controls" hidden>
       <p class="slip-heading">Clip audio</p>
@@ -198,6 +198,28 @@
       <div class="audio-actions"><button id="clipApplyAudio" type="button">Apply audio</button><button id="clipDetachAudio" type="button">Detach audio</button></div>
     </div>
     <label>Title (optional)<input id="title" type="text" maxlength="120" autocomplete="off" placeholder="Add a title"></label>
+    <section id="motionPanel" class="slip-controls" hidden>
+      <h3>Transitions &amp; motion</h3>
+      <div class="pair"><label>Fade from black (s)<input id="visualFadeIn" type="number" min="0" max="5" step="any" value="0"></label><label>Fade to black (s)<input id="visualFadeOut" type="number" min="0" max="5" step="any" value="0"></label></div>
+      <label>Cross-dissolve from previous (s)<input id="visualDissolve" type="number" min="0" max="2" step="any" value="0"></label>
+      <p id="motionHint" class="notice"></p>
+      <button id="visualEffectsApply" type="button">Apply transitions</button>
+      <fieldset><legend>Animated zoom &amp; pan</legend>
+        <label>Source time (s)<input id="motionTime" type="number" min="0" step="any"></label>
+        <button id="motionCapture" type="button">Use playhead time</button>
+        <label>Zoom (%)<input id="motionZoom" type="number" min="100" max="300" step="any" value="100"></label>
+        <div class="pair"><label>Pan X (%)<input id="motionX" type="number" min="0" max="100" step="any" value="50"></label><label>Pan Y (%)<input id="motionY" type="number" min="0" max="100" step="any" value="50"></label></div>
+        <button id="motionSet" type="button">Add / update keyframe</button>
+        <label>Saved keyframes<select id="motionKeys"></select></label>
+        <button id="motionRemove" type="button">Remove selected keyframe</button>
+      </fieldset>
+      <fieldset><legend>Stepped speed ramp</legend>
+        <div class="pair"><label>Start speed<select id="rampFirst"><option value=".5" selected>0.5×</option><option value=".75">0.75×</option><option value="1">1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option></select></label><label>Middle speed<select id="rampMiddle"><option value=".5">0.5×</option><option value=".75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option></select></label></div>
+        <label>End speed<select id="rampLast"><option value=".5">0.5×</option><option value=".75">0.75×</option><option value="1">1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2" selected>2×</option></select></label>
+        <button id="rampApply" type="button">Create 3 speed steps</button>
+        <p class="notice">Splits this clip into three equal source ranges. Experimental export without audio edits; continuous speed curves are not yet supported.</p>
+      </fieldset>
+    </section>
     <section id="visualLayerPanel" class="slip-controls" hidden>
       <h3>Visual layers · Picture-in-picture</h3>
       <label>Add local image or video<input type="file" id="visualLayerFile" accept="image/png,image/jpeg,image/webp,video/mp4,video/quicktime,video/webm,.png,.jpg,.jpeg,.webp,.mp4,.mov,.m4v,.webm"></label>

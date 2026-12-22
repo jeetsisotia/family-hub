@@ -405,3 +405,15 @@ test('W36.1 moving layers roundtrip in v14/v15, older layer schemas and invalid 
    const bad=structuredClone(doc);edit(bad);assert.throws(()=>parseVideoDraft(JSON.stringify(bad)));
  }
 });
+test('W37 transition, motion and stepped-ramp drafts use v16/v17 and reject old or malformed state',()=>{
+ let p=core.editVisualEffects(one(),'c1',{fadeIn:.5,fadeOut:1,dissolve:1});
+ p=core.setMotionKey(p,'c1',{time:0,zoom:1,x:.5,y:.5});p=core.setMotionKey(p,'c1',{time:12,zoom:2,x:.8,y:.3});
+ p=core.applySteppedSpeedRamp(p,'c1',[.5,1,2],['c2','c3']);
+ const text=serializeVideoDraft(p),doc=JSON.parse(text);assert.equal(doc.version,16);assert.deepEqual(parseVideoDraft(text).project,p);
+ const binds=doc.sources.map((s,i)=>({sourceId:s.id,fingerprint:'sarah-video-draft-sha256-chain-v1:'+String(i).repeat(64)}));
+ const verified=serializeVerifiedVideoDraft(p,binds);assert.equal(JSON.parse(verified).version,17);
+ assert.deepEqual(parsePortableVideoDraft(verified).project,p);assert.throws(()=>parseVideoDraft(verified));
+ for(const edit of [d=>d.version=14,d=>d.clips[0].motionKeys[1].time=0,d=>d.clips[0].motionKeys[1].zoom=5,d=>d.clips[0].visualEffects.fadeIn=6,d=>d.clips[0].rampStep=false]){
+   const bad=structuredClone(doc);edit(bad);assert.throws(()=>parseVideoDraft(JSON.stringify(bad)));
+ }
+});

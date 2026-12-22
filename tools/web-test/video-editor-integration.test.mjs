@@ -345,7 +345,8 @@ test('recorder accepts verified advancing frames and rejects incomplete or inter
        if((mode==='undecoded output'||mode==='undecoded ending'&&time>0)&&v===probe)v.readyState=1;
      },
      async waitFor(v){if(mode==='preflight missing data')throw new Error('Video did not become ready.');v.readyState=4;},
-     drawFrame(){draws++;return !(mode==='no initial draw'&&draws===1)&&!(mode==='no later draw'&&draws===3);},
+     drawFrame(_video,_out,_clip,transition){draws++;if(transition)events.push('transition drawn');return !(mode==='no initial draw'&&draws===1)&&!(mode==='no later draw'&&draws===3);},
+     prepareDissolveFrames:async(previous,incoming)=>{assert.equal(previous.id,'first');assert.equal(incoming.visualEffects.dissolve,1);events.push('transition prepared');return {duration:1,frames:[{close(){events.push('transition closed');}}]};},
      unload(v){events.push(v===input?'unload input':v===second?'unload second':'unload probe');v.pause();},
      signalCheck(s){if(s.aborted)throw new Error('cancelled');},aborted:()=>new Error('cancelled'),
      setTimeout,clearTimeout,cancelAnimationFrame:clearImmediate,
@@ -387,7 +388,7 @@ test('recorder accepts verified advancing frames and rejects incomplete or inter
      if(multi||speedTest){
        const seg=(clip,rate,start,end)=>({clip,speed:rate,sourceStart:clip.start,sourceEnd:clip.end,projectStart:start,projectEnd:end});
        const segments=[seg(first,speed,0,firstDuration)];
-       if(multi){const next={...plan.clip,source:{...source,id:'src2',width:180,height:320},volume:.25,...(mixed?{speed:secondSpeed}:{})};
+       if(multi){const next={...plan.clip,source:{...source,id:'src2',width:180,height:320},volume:.25,...(mixed?{speed:secondSpeed}:{}),...(mode==='sequence transition'?{visualEffects:{fadeIn:0,fadeOut:0,dissolve:1}}:{})};
          segments.push(seg(next,secondSpeed,firstDuration,renderDuration));}
        if(mode==='speed wrong span')segments[0].projectEnd=2;
        if(mode==='speed wrong segment rate')segments[0].speed=1;
@@ -404,6 +405,7 @@ test('recorder accepts verified advancing frames and rejects incomplete or inter
  const mixedResult=await simulate('sequence mixed valid');assert.ifError(mixedResult.error);assert.equal(mixedResult.result.blob.size,5);
  assert.deepEqual(mixedResult.events.filter(e=>e.startsWith('mixed ')),['mixed start 0 2','mixed stop','mixed start 2 2','mixed stop']);
  assert.deepEqual(mixedResult.gains,[0,0]);
+ const transition=await simulate('sequence transition');assert.ifError(transition.error);assert.ok(transition.events.includes('transition prepared'));assert.ok(transition.events.includes('transition drawn'));assert.equal(transition.events.filter(x=>x==='transition closed').length,1);
  const processed=await simulate('sequence mixed processing');assert.ifError(processed.error);assert.equal(processed.events.filter(x=>x==='compressor').length,2);assert.ok(processed.gains.includes(2));
  const native=await simulate('sequence mixed native');assert.ifError(native.error);assert.equal(native.result.blob.size,5);
  assert.ok(native.events.some(e=>Array.isArray(e)&&e[0]==='native ramp'&&e[1]===.4));assert.ok(native.events.some(e=>Array.isArray(e)&&e[0]==='native set'&&e[1]===.2));
@@ -1872,4 +1874,43 @@ test('W36.1 direct drag is transient, commits once and cancels after pointer los
  assert.equal(commits,1);assert.equal(painted,ctx.current());
  events.pointerdown(pointer(544,126));events.pointermove(pointer(600,160));rect={...rect,width:700};events.pointerup(pointer(600,160));
  assert.equal(commits,1);assert.equal(painted,ctx.current());
+});
+
+test('W37 compositor applies outgoing mix opacity and black fade in the same canvas finish pass',async()=>{
+ const {runInNewContext}=await import('node:vm'),m=await import('../../web/video-editor-core.mjs'),script=file('video-studio.mjs');
+ const c={start:0,end:4,visualEffects:{fadeIn:1,fadeOut:1,dissolve:2}};
+ const events=[],frames=[{id:0},{id:1},{id:2},{id:3}],ctx={editorCore:m};
+ runInNewContext(script.slice(script.indexOf('function drawVisualFinish('),script.indexOf('function drawVisualLayers(')),ctx);
+ const target={save(){events.push('save');},restore(){events.push('restore');},drawImage(f){events.push(['frame',f.id,this.globalAlpha]);},fillRect(){events.push(['black',this.globalAlpha]);}};
+ ctx.drawVisualFinish(target,640,360,c,.5,{duration:2,frames});
+ assert.deepEqual(events,['save',['frame',1,.75],'restore','save',['black',.5],'restore']);
+ events.length=0;ctx.drawVisualFinish(target,640,360,c,3.5,{duration:2,frames});
+ assert.deepEqual(events,['save',['black',.5],'restore']);
+ events.length=0;ctx.drawVisualFinish(target,640,360,c,.5,{duration:2,frames},true);
+ assert.deepEqual(events,['save',['black',.5],'restore']);
+});
+test('W37 outgoing dissolve sampler uses previous playback clock and releases frames on cancellation',async()=>{
+ const {runInNewContext}=await import('node:vm'),m=await import('../../web/video-editor-core.mjs'),script=file('video-studio.mjs');
+ const previous={source:{id:'a',duration:10,width:640,height:360},start:2,end:8,speed:2},incoming={start:1,end:4,visualEffects:{fadeIn:0,fadeOut:0,dissolve:1}};
+ const probe={duration:10,videoWidth:640,videoHeight:360,currentTime:0},times=[],closed=[];let unloaded=0,controller;
+ const ctx={editorCore:m,clipSpeed:m.clipSpeed,sources:new Map([['a',{url:'blob:a'}]]),AbortController,setTimeout,clearTimeout,
+  document:{createElement:tag=>tag==='video'?probe:{}},loadVideo:async()=>{},seekVideo:async(p,t)=>{p.currentTime=t;times.push(t);},
+  signalCheck:s=>{if(s?.aborted)throw Error('cancelled');},drawFrame:(v,_s,c,tr,skip)=>{assert.equal(c,previous);assert.equal(tr,null);assert.equal(skip,true);return true;},
+  decodeOverlayImage:async scratch=>({width:scratch.width,height:scratch.height,close(){closed.push('closed');}}),unload:()=>unloaded++};
+ runInNewContext(script.slice(script.indexOf('async function prepareDissolveFrames('),script.indexOf('let layerSelection=')),ctx);
+ const result=await ctx.prepareDissolveFrames(previous,incoming,640,360,new AbortController().signal);
+ assert.equal(result.duration,1);assert.equal(result.frames.length,12);assert.equal(times[0],6);assert.ok(Math.abs(times.at(-1)-(6+11/6))<1e-9);assert.equal(unloaded,1);
+ controller=new AbortController();let samples=0;ctx.decodeOverlayImage=async()=>{if(++samples===2)controller.abort();return {close(){closed.push('closed');}};};
+ await assert.rejects(ctx.prepareDissolveFrames(previous,incoming,640,360,controller.signal),/cancelled/);
+ assert.equal(closed.length,2);assert.equal(unloaded,2);
+});
+test('W37 shared base renderer applies interpolated zoom/pan crop before overlays and titles',async()=>{
+ const {runInNewContext}=await import('node:vm'),m=await import('../../web/video-editor-core.mjs'),script=file('video-studio.mjs');
+ const source={id:'a',name:'a.mp4',type:'video/mp4',size:10,duration:4,width:640,height:360};
+ let p=m.addClip(m.newProject(),source,'c');p=m.setMotionKey(p,'c',{time:0,zoom:1,x:0,y:.5});p=m.setMotionKey(p,'c',{time:4,zoom:3,x:1,y:.5});
+ const calls=[],video={videoWidth:640,videoHeight:360,currentTime:2,readyState:2,seeking:false};
+ const target={save(){},restore(){},fillRect(){},drawImage(...args){calls.push(args);}};
+ const canvas={width:640,height:360,getContext:()=>target},ctx={canvas,player:video,editorCore:m,canColour:true,canTone:true,gradeFilter:m.gradeFilter,BASIC_KEYS:m.BASIC_KEYS,TONE_KEYS:m.TONE_KEYS,fitFrame:m.fitFrame,drawTitle(){calls.push('title');}};
+ runInNewContext(script.slice(script.indexOf('function drawFrame('),script.indexOf('function drawVisualFinish(')),ctx);
+ assert.equal(ctx.drawFrame(video,canvas,p.clips[0]),true);assert.deepEqual(calls,[[video,160,90,320,180,0,0,640,360],'title']);
 });

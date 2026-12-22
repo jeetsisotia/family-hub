@@ -904,3 +904,37 @@ test('W36.1 pointer mapping excludes letterbox and hit testing respects rotation
  assert.equal(m.hitVisualLayer(p.clips[0],1,400,200,{x:.5,y:.85}).id,'one');
  assert.equal(m.hitVisualLayer(p.clips[0],1,400,200,{x:.72,y:.5}),null);
 });
+test('W37 visual fades, cut-preserving dissolve and source-time motion survive trim and split',()=>{
+ let p=m.addClip(m.addClip(m.newProject(),src,'a'),{...src,id:'s2'},'b');
+ p=m.editVisualEffects(p,'b',{fadeIn:1,fadeOut:2,dissolve:1.5});
+ const c=p.clips[1];assert.equal(m.visualFadeAlpha(c,0),1);assert.equal(m.visualFadeAlpha(c,.5),.5);
+ assert.equal(m.visualFadeAlpha(c,3),0);assert.equal(m.visualFadeAlpha(c,9),.5);assert.equal(m.visualFadeAlpha(c,10),1);
+ const d=m.visualDissolveDuration(p.clips[0],c);assert.equal(d,1.5);
+ assert.deepEqual(m.visualDissolveFrame(c,.75,d,18),{index:9,alpha:.5});
+ assert.equal(m.visualDissolveFrame(c,1.5,d,18),null);
+ assert.equal(m.totalDuration(p),20,'cross-dissolve preserves timeline length');
+ p=m.setMotionKey(p,'b',{time:0,zoom:1,x:0,y:.5});
+ p=m.setMotionKey(p,'b',{time:10,zoom:3,x:1,y:.5});
+ assert.deepEqual(m.motionAt(p.clips[1],5),{zoom:2,x:.5,y:.5});
+ assert.deepEqual(m.motionCrop(p.clips[1],5,640,360),{x:160,y:90,width:320,height:180});
+ const split=m.splitClip(p,'b',4,'b2');
+ assert.deepEqual(split.clips[1].visualEffects,{fadeIn:1,fadeOut:0,dissolve:1.5});
+ assert.deepEqual(split.clips[2].visualEffects,{fadeIn:0,fadeOut:2,dissolve:0});
+ assert.deepEqual(m.motionAt(split.clips[2],5),m.motionAt(p.clips[1],5));
+ assert.deepEqual(m.experimentalSequenceExportPlan(p).segments[1].clip.motionKeys,p.clips[1].motionKeys);
+ assert.throws(()=>m.setMotionKey(p,'b',{time:2,zoom:4,x:.5,y:.5}));
+ assert.throws(()=>m.editVisualEffects(p,'b',{dissolve:3}));
+});
+test('W37 stepped ramp creates three contiguous source ranges, preserves outer fades and uses explicit export gate',()=>{
+ let p=m.addClip(m.newProject(),{...src,duration:6},'a');p=m.editVisualEffects(p,'a',{fadeIn:.5,fadeOut:1});
+ p=m.setMotionKey(p,'a',{time:0,zoom:1,x:.5,y:.5});p=m.setMotionKey(p,'a',{time:6,zoom:2,x:.5,y:.5});
+ const next=m.applySteppedSpeedRamp(p,'a',[.5,1,2],['b','c']);
+ assert.equal(p.clips.length,1);assert.deepEqual(next.clips.map(q=>[q.start,q.end,m.clipSpeed(q)]),[[0,2,.5],[2,4,1],[4,6,2]]);
+ assert.equal(m.totalDuration(next),7);assert.ok(next.clips.every(q=>q.rampStep));
+ assert.equal(next.clips[0].visualEffects.fadeOut,0);assert.equal(next.clips[1].visualEffects,undefined);assert.equal(next.clips[2].visualEffects.fadeOut,1);
+ assert.deepEqual(next.clips[2].motionKeys,p.clips[0].motionKeys);
+ assert.throws(()=>m.sequenceExportPlan(next),/Speed-adjusted/);
+ assert.deepEqual(m.experimentalRampExportPlan(next).segments.map(q=>q.speed),[.5,1,2]);
+ assert.throws(()=>m.experimentalRampExportPlan(m.editClip(p,'a',{speed:2})));
+ assert.throws(()=>m.applySteppedSpeedRamp(m.editClipAudio(p,'a',{fadeIn:1}),'a',[.5,1,2],['b','c']),/audio edits/);
+});
