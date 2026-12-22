@@ -111,8 +111,10 @@ function setAdvancedState(clip,values){
 }
 // Audio metadata is optional; neutral clips and legacy drafts remain unchanged.
 const AUDIO_TYPES=Object.freeze({'audio/mpeg':'mp3','audio/mp4':'m4a','audio/aac':'aac','audio/wav':'wav','audio/x-wav':'wav','audio/ogg':'ogg','audio/webm':'webm','audio/flac':'flac','audio/x-flac':'flac'});
+const AUDIO_ALIASES=Object.freeze({'audio/m4a':'audio/mp4','audio/x-m4a':'audio/mp4','audio/mp3':'audio/mpeg','audio/x-mp3':'audio/mpeg','audio/wave':'audio/wav','audio/vnd.wave':'audio/wav','audio/x-aac':'audio/aac'});
 export function audioFileType(file){
   if(Object.hasOwn(AUDIO_TYPES,file.type))return file.type;
+  if(Object.hasOwn(AUDIO_ALIASES,file.type))return AUDIO_ALIASES[file.type];
   if(file.type&&file.type!=='application/octet-stream')return '';
   return ({mp3:'audio/mpeg',m4a:'audio/mp4',aac:'audio/aac',wav:'audio/wav',ogg:'audio/ogg',opus:'audio/ogg',webm:'audio/webm',flac:'audio/flac'})[file.name.split('.').pop()?.toLowerCase()]||'';
 }
@@ -132,7 +134,10 @@ function checkedAudioState(value,sourceDuration=Number.MAX_SAFE_INTEGER){
     const keys=value.keyframes;
     if(!Array.isArray(keys)||keys.length>AUDIO_KEYFRAME_LIMIT||Object.keys(keys).length!==keys.length)throw new Error('Invalid volume keyframes.');
     let previous=-1;
-    const points=Array.from(keys,point=>{
+    const points=Array.from({length:keys.length},(_,index)=>{
+      const descriptor=Object.getOwnPropertyDescriptor(keys,String(index));
+      if(!descriptor?.enumerable||!Object.hasOwn(descriptor,'value'))throw new Error('Invalid volume keyframe.');
+      const point=descriptor.value;
       if(!point||Reflect.ownKeys(point).length!==2||!Object.hasOwn(point,'time')||!Object.hasOwn(point,'gain'))throw new Error('Invalid volume keyframe.');
       const time=finite(point.time,0,sourceDuration,'keyframe source time'),gain=finite(point.gain,0,1,'keyframe gain');
       if(time<=previous)throw new Error('Volume keyframes must have unique ascending source times.');
@@ -251,7 +256,7 @@ export function waveformPeaks(buffer,start,end,bins=AUDIO_WAVEFORM_LIMITS.bins){
 }
 export function addClip(p,s,id) {
   const source=validateSource(s); identifier(id);
-  if(p.clips.some(c=>c.id===id)) throw new Error('Duplicate clip ID.');
+  if(p.clips.some(c=>c.id===id)||trackList(p).some(t=>t.id===id)) throw new Error('Duplicate clip ID.');
   return {...p,clips:[...p.clips,{id,source,start:0,end:source.duration,grade:{...NEUTRAL},volume:1,title:''}]};
 }
 function locate(p,id) {
@@ -275,7 +280,7 @@ export function editClip(p,id,patch) {
 }
 export function splitClip(p,id,t,newId) {
   const i=locate(p,id),c=p.clips[i]; identifier(newId);
-  if(p.clips.some(x=>x.id===newId)) throw new Error('Duplicate clip ID.');
+  if(p.clips.some(x=>x.id===newId)||trackList(p).some(t=>t.id===newId)) throw new Error('Duplicate clip ID.');
   const minimum=minimumSourceSpan(clipSpeed(c));
   finite(t,c.start+minimum,c.end-minimum,'split point');
   const advanced=clipAdvancedGrade(c);
@@ -299,7 +304,7 @@ function validateTimelineEditClip(c){
 // original and every history state; the new clip ID is independently edited.
 export function duplicateClip(p,id,newId){
   const i=locate(p,id),c=p.clips[i];identifier(newId);
-  if(p.clips.some(x=>x.id===newId))throw new Error('Duplicate clip ID.');
+  if(p.clips.some(x=>x.id===newId)||trackList(p).some(t=>t.id===newId))throw new Error('Duplicate clip ID.');
   buildTimeline(p);
   const advanced=validateTimelineEditClip(c);
   const copy=setAdvancedState({...c,id:newId,grade:{...c.grade}},advanced);
@@ -461,7 +466,7 @@ export function removeClips(p,ids){
 export function duplicateClips(p,ids,newIds){
   const {chosen,clips}=checkedClipSelection(p,ids);
   if(!Array.isArray(newIds)||newIds.length!==clips.length||new Set(newIds).size!==newIds.length)throw new Error('Choose distinct copy IDs.');
-  const existing=new Set(p.clips.map(c=>c.id));
+  const existing=new Set([...p.clips,...trackList(p)].map(c=>c.id));
   const copies=clips.map((c,i)=>{
     const id=identifier(newIds[i]);if(existing.has(id))throw new Error('Duplicate clip ID.');
     return setAdvancedState({...c,id,grade:{...c.grade}},clipAdvancedGrade(c));
@@ -794,7 +799,7 @@ export function audioExportPlan(p){
   const clean=p.clips.map(({audio,...clip})=>clip);
   const plan=experimentalSequenceExportPlan({clips:clean,...(Object.hasOwn(p,'aspect')?{aspect:p.aspect}:{})});
   const segments=plan.segments.map((s,i)=>({...s,clip:{...s.clip,...(Object.hasOwn(p.clips[i],'audio')?{audio:clipAudioState(p.clips[i])}:{})}}));
-  const entries=segments.map(s=>({id:s.clip.id,source:s.clip.source,start:s.clip.start,end:s.clip.end,offset:s.projectStart,speed:1,volume:s.clip.volume,audio:clipAudioState(s.clip)}));
+  const entries=segments.map(s=>({id:s.clip.id,source:s.clip.source,start:s.clip.start,end:s.clip.end,offset:s.projectStart,speed:1,volume:s.clip.volume,audio:clipAudioState(s.clip),nativeClip:true}));
   const ids=new Set(entries.map(t=>t.id)),metadata=new Map(entries.map(t=>[t.source.id,JSON.stringify(t.source)]));
   if(ids.size!==segments.length)throw new Error('Duplicate clip ID.');
   for(const raw of trackList(p)){
@@ -807,7 +812,9 @@ export function audioExportPlan(p){
     entries.push(t);
   }
   const audible=entries.filter(t=>!t.audio.muted&&t.volume>0);
-  const unique=new Map(audible.map(t=>[t.source.id,t.source]));
+  // Native clip audio is already decoded by the video element (including
+  // silent footage). Only independent/detached audio needs whole-file decode.
+  const unique=new Map(audible.filter(t=>!t.nativeClip).map(t=>[t.source.id,t.source]));
   let bytes=0,seconds=0;
   for(const source of unique.values()){
     bytes+=source.size;seconds+=source.duration;
@@ -865,7 +872,11 @@ export function audioTrimPatch(timeline,track,edge,delta,tolerance=0){
     const target=snapTimelineTime(timeline,boundary+change,tolerance)-boundary;
     if(target>=low-1e-9&&target<=high+1e-9)change=clamp(target);
   }
-  if(edge==='start')return {start:Math.max(0,Math.min(track.end-min,track.start+change*speed)),offset:Math.max(0,track.offset+change)};
+  if(Math.abs(change)<1e-12)return edge==='start'?{start:track.start,offset:track.offset}:{end:track.end};
+  if(edge==='start'){
+    const start=Math.max(0,Math.min(track.end-min,track.start+change*speed));
+    return {start,offset:Math.max(0,track.offset+(start-track.start)/speed)};
+  }
   return {end:Math.min(track.source.duration,Math.max(track.start+min,track.end+change*speed))};
 }
 // Linear audio-only crossfade: align incoming start to outgoing end minus
@@ -883,7 +894,7 @@ export function waveformSlicePeaks(cached,start,end,bins){
   const result=new Float32Array(bins),n=cached.peaks.length;
   for(let i=0;i<bins;i++){
     const a=start+(end-start)*i/bins,b=start+(end-start)*(i+1)/bins;
-    if(a>=cached.duration||b<=0)continue;
+    if(end===start||a>=cached.duration||b<=0)continue;
     const first=Math.max(0,Math.min(n-1,Math.floor(a/cached.duration*n))),last=Math.min(n,Math.max(first+1,Math.ceil(b/cached.duration*n)));
     for(let j=first;j<last;j++)result[i]=Math.max(result[i],cached.peaks[j]);
   }

@@ -773,3 +773,24 @@ test('W33 cached waveform pooling retains narrow transients and clips visible so
  assert.deepEqual(Array.from(m.waveformSlicePeaks(cached,2,3,2)),[0,.5]);
  assert.deepEqual(Array.from(m.waveformSlicePeaks(cached,4,5,2)),[0,0]);
 });
+
+test('audit: video operations reject audio ID collisions so saved drafts and mixed export remain valid',()=>{
+ let p=m.addClip(m.newProject(),src,'clip');
+ p=m.addImportedAudio(p,{id:'sound',name:'sound.wav',type:'audio/wav',duration:4,size:100},'track',0);
+ for(const f of [()=>m.addClip(p,src,'track'),()=>m.splitClip(p,'clip',4,'track'),()=>m.duplicateClip(p,'clip','track'),()=>m.duplicateClips(p,['clip'],['track'])])
+   assert.throws(f,/Duplicate clip ID/);
+ assert.equal(m.audioFileType({name:'recording.m4a',type:'audio/x-m4a'}),'audio/mp4');
+ assert.equal(m.audioFileType({name:'voice.mp3',type:'audio/mp3'}),'audio/mpeg');
+ assert.equal(m.audioFileType({name:'fake.wav',type:'text/html'}),'');
+});
+
+test('audit: mixed export keeps native video audio out of offline decode budgets, but detached audio remains bounded',()=>{
+ let p=m.addClip(m.newProject(),{...src,size:50*1024*1024,duration:120},'long');
+ p=m.editClip(p,'long',{start:30,end:40});
+ p=m.editClipAudio(p,'long',{fadeIn:1});
+ p=m.addImportedAudio(p,{id:'music',name:'music.wav',type:'audio/wav',duration:5,size:100},'music',0);
+ const plan=m.audioExportPlan(p);
+ assert.equal(plan.duration,10);assert.equal(plan.audioMix[0].nativeClip,true);assert.equal(plan.audioMix[1].nativeClip,undefined);
+ assert.equal(plan.headroom,2);
+ assert.throws(()=>m.audioExportPlan(m.detachClipAudio(p,'long','detached')),/12 MiB/);
+});

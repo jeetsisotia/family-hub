@@ -23,11 +23,12 @@ function ff(args){
  if(r.error||r.status!==0)throw new Error(r.error??r.stderr.toString());
 }
 try{
- const video=join(temp,'local.mp4'),second=join(temp,'second.mp4'),audio=join(temp,'tone.wav');
+ const video=join(temp,'local.mp4'),second=join(temp,'second.mp4'),silent=join(temp,'silent.mp4'),audio=join(temp,'tone.wav');
  ff(['-f','lavfi','-i','color=c=blue:s=320x180:r=30:d=6','-f','lavfi','-i','sine=frequency=440:duration=6:sample_rate=44100',
   '-c:v','libx264','-pix_fmt','yuv420p','-c:a','aac','-threads','1','-shortest','-movflags','+faststart',video]);
  ff(['-f','lavfi','-i','color=c=red:s=320x180:r=30:d=4','-f','lavfi','-i','sine=frequency=880:duration=4:sample_rate=44100',
   '-c:v','libx264','-pix_fmt','yuv420p','-c:a','aac','-threads','1','-shortest','-movflags','+faststart',second]);
+ ff(['-f','lavfi','-i','color=c=green:s=320x180:r=30:d=3','-an','-c:v','libx264','-pix_fmt','yuv420p','-threads','1','-movflags','+faststart',silent]);
  ff(['-f','lavfi','-i','sine=frequency=660:duration=4:sample_rate=44100','-c:a','pcm_s16le',audio]);
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
  const origin='http://127.0.0.1:'+server.address().port;
@@ -110,6 +111,21 @@ try{
       assert.ok(Math.hypot(re,im)/n>.005,'second video audio survives sequence cut');
       console.log('PASS',name,width,'decoded crossfade + second clip audio');
     }else console.log('SKIP',name,width,'audio export capability unavailable');
+    // Silent video clip with imported soundtrack must not try to decode a
+    // nonexistent embedded audio stream with OfflineAudioContext.
+    page.once('dialog',dialog=>dialog.accept());await page.locator('#clear').click();
+    await page.locator('#files').setInputFiles(silent);await page.waitForFunction(()=>!document.querySelector('#clipApplyAudio').matches(':disabled'));
+    await page.locator('#audioFiles').setInputFiles(audio);
+    await page.waitForFunction(()=>document.querySelectorAll('#audioTracks button').length===1&&!document.querySelector('#audioApplyTrack').matches(':disabled'));
+    if(await page.locator('#export').isEnabled()){
+      await page.locator('#export').click();await page.locator('#download').waitFor({timeout:45000});
+      const [soundtrack]=await Promise.all([page.waitForEvent('download'),page.locator('#download').click()]);
+      const path=join(temp,'silent-with-audio-'+name+'-'+width+'.'+soundtrack.suggestedFilename().split('.').pop());await soundtrack.saveAs(path);
+      const pcm=spawnSync('ffmpeg',['-nostdin','-loglevel','error','-ss','.5','-i',path,'-t','1','-vn','-ac','1','-ar','8000','-f','f32le','pipe:1'],{maxBuffer:1024*1024});
+      assert.equal(pcm.status,0,pcm.stderr.toString());assert.ok(pcm.stdout.length>=16000);
+      let sum=0;for(let i=0;i<pcm.stdout.length;i+=4)sum+=pcm.stdout.readFloatLE(i)**2;
+      assert.ok(Math.sqrt(sum/(pcm.stdout.length/4))>.005,'independent soundtrack audible despite silent native video');
+    }
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));assert.deepEqual(errors,[]);
     console.log('PASS',name,width,'audio controls, local waveform strips, preview meters, undo and draft restore');
     await page.close();
