@@ -170,18 +170,29 @@ function coverImage(ctx,source,sourceW,sourceH,w,h){
   const scale=Math.max(w/sourceW,h/sourceH),sw=w/scale,sh=h/scale;
   ctx.drawImage(source,(sourceW-sw)/2,(sourceH-sh)/2,sw,sh,0,0,w,h);
 }
+function drawRollingImage(ctx,source,crop,fit,amount=0){
+  if(!amount){ctx.drawImage(source,crop.x,crop.y,crop.width,crop.height,fit.left,fit.top,fit.width,fit.height);return;}
+  const t=editorCore.rollingFrameTransform(fit,amount);
+  ctx.save();try{ctx.beginPath();ctx.rect(fit.left,fit.top,fit.width,fit.height);ctx.clip();ctx.translate(t.cx,t.cy);ctx.transform(t.scaleX,0,t.skewX,1,0,0);ctx.drawImage(source,crop.x,crop.y,crop.width,crop.height,-fit.width/2,-fit.height/2,fit.width,fit.height);}finally{ctx.restore();}
+}
 function drawEffectForeground(ctx,video,clip,w,h){
   const g=editorCore.effectFrameGeometry(clip,video.currentTime,video.videoWidth,video.videoHeight,w,h),{fit,crop}=g;
   if(canColour)ctx.filter=gradeFilter(clip.grade);
   else if(BASIC_KEYS.some(k=>clip.grade[k]))throw new Error('Basic colour filters are unavailable in this browser.');
   if(clip.effects42?.enhance?.upscale){ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';}
-  ctx.drawImage(video,crop.x,crop.y,crop.width,crop.height,fit.left,fit.top,fit.width,fit.height);
-  if(canColour)ctx.filter='none';
-  if(TONE_KEYS.some(k=>clip.grade[k])){
-    if(!canTone)throw new Error('Manual tone processing is unavailable in this browser.');
-    const image=ctx.getImageData(fit.left,fit.top,fit.width,fit.height);applyTone(image.data,clip.grade);ctx.putImageData(image,fit.left,fit.top);
+  const restore=clip.effects42?.motionRestore;
+  drawRollingImage(ctx,video,crop,fit,restore?.rolling);if(canColour)ctx.filter='none';
+  // W46: one shared pixel read/write, even when tone, enhancement and
+  // restoration are all enabled. Order stays deterministic for export.
+  const v=clip.effects42?.enhance,tone=TONE_KEYS.some(k=>clip.grade[k]),enhance=v&&(v.denoise||v.sharpen),motion=restore&&(restore.denoise||restore.chroma||restore.blur);
+  if(tone||enhance||motion){
+    if(tone&&!canTone)throw new Error('Manual tone processing is unavailable in this browser.');
+    const image=ctx.getImageData(fit.left,fit.top,fit.width,fit.height);
+    if(tone)applyTone(image.data,clip.grade);
+    if(enhance)editorCore.enhanceVideoPixels(image.data,fit.width,fit.height,v);
+    if(motion)editorCore.restoreMotionPixels(image.data,fit.width,fit.height,restore,editorCore.motionRestoreVector(clip,video.currentTime,fit.width,fit.height,video.videoWidth,video.videoHeight));
+    ctx.putImageData(image,fit.left,fit.top);
   }
-  const v=clip.effects42?.enhance;if(v&&(v.denoise||v.sharpen)){const image=ctx.getImageData(fit.left,fit.top,fit.width,fit.height);editorCore.enhanceVideoPixels(image.data,fit.width,fit.height,v);ctx.putImageData(image,fit.left,fit.top);}
 }
 function alphaCanvas(alpha,w,h,c=document.createElement('canvas')){
   if(c.width!==w)c.width=w;if(c.height!==h)c.height=h;const g=c.getContext('2d');if(!g)throw new Error('Matte canvas unavailable.');
@@ -193,7 +204,7 @@ function renderEffectMatte(clip,mask,video,w,h){
   const m=e.cutout,a=editorCore.refineMatte(editorCore.matteAt(m,video.currentTime,e.temporal),m.width,m.height,ref),source=effectsMatteSource=alphaCanvas(a,m.width,m.height,effectsMatteSource??undefined);
   const out=effectsMatteScratch??document.createElement('canvas');if(out.width!==mw)out.width=mw;if(out.height!==mh)out.height=mh;const g=out.getContext('2d');if(!g)throw new Error('Matte canvas unavailable.');
   const {crop,fit}=editorCore.effectFrameGeometry(clip,video.currentTime,video.videoWidth,video.videoHeight,w,h);
-  g.clearRect(0,0,mw,mh);g.drawImage(source,crop.x/video.videoWidth*m.width,crop.y/video.videoHeight*m.height,crop.width/video.videoWidth*m.width,crop.height/video.videoHeight*m.height,fit.left/w*mw,fit.top/h*mh,fit.width/w*mw,fit.height/h*mh);
+  g.clearRect(0,0,mw,mh);drawRollingImage(g,source,{x:crop.x/video.videoWidth*m.width,y:crop.y/video.videoHeight*m.height,width:crop.width/video.videoWidth*m.width,height:crop.height/video.videoHeight*m.height},{left:fit.left/w*mw,top:fit.top/h*mh,width:fit.width/w*mw,height:fit.height/h*mh},e.motionRestore?.rolling);
   effectsMatteScratch=out;return out;
 }
 function drawObjectRepair(ctx,surface,matte,mask,clip,video,w,h){
@@ -208,7 +219,7 @@ function drawObjectRepair(ctx,surface,matte,mask,clip,video,w,h){
     const layer=clip.visualLayers?.find(l=>l.id===plateId),bitmap=layer&&sources.get(layer.source.id)?.bitmap;if(!bitmap)throw new Error('Clean plate is missing. Relink the image or disable temporal repair.');
     const {crop,fit}=editorCore.effectFrameGeometry(clip,video.currentTime,video.videoWidth,video.videoHeight,w,h);
     const ps=effectsPlateScratch??(effectsPlateScratch=document.createElement('canvas'));if(ps.width!==mw)ps.width=mw;if(ps.height!==mh)ps.height=mh;const pg=ps.getContext('2d',{willReadFrequently:true});if(!pg)throw new Error('Plate canvas unavailable.');
-    pg.clearRect(0,0,mw,mh);pg.save();try{if(canColour)pg.filter=gradeFilter(clip.grade);pg.drawImage(bitmap,crop.x/video.videoWidth*bitmap.width,crop.y/video.videoHeight*bitmap.height,crop.width/video.videoWidth*bitmap.width,crop.height/video.videoHeight*bitmap.height,fit.left/w*mw,fit.top/h*mh,fit.width/w*mw,fit.height/h*mh);}finally{pg.restore();}
+    pg.clearRect(0,0,mw,mh);pg.save();try{if(canColour)pg.filter=gradeFilter(clip.grade);drawRollingImage(pg,bitmap,{x:crop.x/video.videoWidth*bitmap.width,y:crop.y/video.videoHeight*bitmap.height,width:crop.width/video.videoWidth*bitmap.width,height:crop.height/video.videoHeight*bitmap.height},{left:fit.left/w*mw,top:fit.top/h*mh,width:fit.width/w*mw,height:fit.height/h*mh},clip.effects42.motionRestore?.rolling);}finally{pg.restore();}
     if(TONE_KEYS.some(k=>clip.grade[k])){const pd=pg.getImageData(0,0,mw,mh);applyTone(pd.data,clip.grade);pg.putImageData(pd,0,0);}g.drawImage(ps,0,0);
   }
   ctx.save();try{ctx.globalAlpha=strength;ctx.drawImage(chromaSurface(patch,mask,matte),0,0,w,h);}finally{ctx.restore();}
@@ -311,7 +322,7 @@ function updateClock(){
 function resizePreview(c){
   const p=project();
   if(p!==previewFrameOwner){
-    previewFrameSize=projectFrameSize(p,c,p.clips.some(clip=>TONE_KEYS.some(k=>clip.grade[k]))?480:960);
+    previewFrameSize=projectFrameSize(p,c,p.clips.some(clip=>TONE_KEYS.some(k=>clip.grade[k]))?480:editorCore.restorationPreviewEdge?.(p)??960);
     previewFrameOwner=p;
   }
   const size=previewFrameSize;
@@ -683,6 +694,7 @@ async function prepareDraftDownload(verified=false){
     if(job.captured.clips.some(c=>c.visualLayers)&&module.VIDEO_DRAFT_LAYER_VERSION!==12)throw new Error('Image layer draft tools need a refresh.');
     if(job.captured.clips.some(c=>c.visualLayers?.some(l=>editorCore.isMovingVisualLayer?.(l)))&&module.VIDEO_DRAFT_MOVING_LAYER_VERSION!==14)throw new Error('Moving layer draft tools need a refresh.');
     if(job.captured.clips.some(c=>c.effects42)&&module.VIDEO_DRAFT_EFFECTS_VERSION!==24)throw new Error('Clip effects draft tools need a refresh.');
+    if(job.captured.clips.some(c=>editorCore.hasW46Effects?.(c))&&module.VIDEO_DRAFT_MOTION_RESTORE_VERSION!==32)throw new Error('Motion restoration draft tools need a refresh.');
     if(job.captured.clips.some(c=>editorCore.hasW45Effects?.(c))&&module.VIDEO_DRAFT_ENHANCE_VERSION!==30)throw new Error('Enhancement draft tools need a refresh.');
     if(job.captured.clips.some(c=>editorCore.hasW44Effects?.(c))&&module.VIDEO_DRAFT_REPAIR_VERSION!==28)throw new Error('Object repair draft tools need a refresh.');
     if(job.captured.clips.some(c=>editorCore.hasW43Effects?.(c))&&module.VIDEO_DRAFT_MASK_VERSION!==26)throw new Error('Subject matte draft tools need a refresh.');
@@ -3455,6 +3467,10 @@ function syncEffectsUI(){
       const v=e.enhance??{denoise:0,sharpen:0,upscale:false};$('fxDenoise').value=String(v.denoise*100);$('fxSharpen').value=String(v.sharpen*100);$('fxUpscale').checked=v.upscale;
       effectsOptionsList('fxPlateSelect',(c.visualLayers??[]).filter(l=>!editorCore.isMovingVisualLayer(l)&&l.id!==e.track?.layerId).map(l=>({id:l.id,label:l.source.name})),e.repair?.plateId,'No clean plate');
     }
+    if($('fxRestoreApply')){
+      const r=e.motionRestore??editorCore.MOTION_RESTORE_DEFAULT;
+      $('fxMotionBlur').value=String(r.blur*100);$('fxMotionAngle').value=String(r.angle);$('fxMotionTrack').checked=r.followTrack;$('fxRolling').value=String(r.rolling*100);$('fxNoiseLuma').value=String(r.denoise*100);$('fxNoiseChroma').value=String(r.chroma*100);
+    }
     $('fxMatteInfo').textContent=e.cutout?e.cutout.frames.length+' sampled '+(e.cutout.method==='imported'?'imported AI/externally generated':e.cutout.method==='neural'?'local neural-model':'local color-based')+' matte frames. Brush coordinates refer to the original source.':'No subject matte applied.';
   }
   const face=typeof window.FaceDetector==='function';
@@ -3480,6 +3496,10 @@ function syncEffectsUI(){
     $('fxPlateBuild').disabled=cannot||!e.cutout||!!e.background||typeof createImageBitmap!=='function'||(c.visualLayers??[]).length>=editorCore.VISUAL_LAYER_LIMITS.perClip||[...sources.values()].filter(s=>s.bitmap||s.frames).length>=editorCore.VISUAL_LAYER_LIMITS.sources;
     $('fxPlateBind').disabled=cannot||!e.cutout||!!e.background;$('fxAutoRemove').disabled=cannot||!!e.background;$('fxPlateSave').disabled=cannot||!e.repair?.plateId;
     if(e.repair?.plateId)$('fxRepairInfo').textContent='Temporal clean plate active. Spatial fill covers unseen regions. Save the PNG for draft relinking.';
+  }
+  if($('fxRestoreApply')){
+    $('fxRestoreApply').disabled=cannot;$('fxRestoreClear').disabled=cannot||!e.motionRestore;
+    $('fxRestoreInfo').textContent=e.motionRestore?.followTrack&&!e.track?'Tracking direction requested but no tracking path is applied; motion blur is inactive.':'Spatial motion restoration is non-destructive. Heavy pixel effects use a reduced preview resolution; export retains its selected size.';
   }
   $('fxCorrect').disabled=cannot||!e.track;for(const id of ['fxDeletePoint','fxSeekPoint','fxPoints'])$(id).disabled=cannot||!e.track;paintMattePreview(c);
 }
@@ -3526,6 +3546,11 @@ function initEffectsUI(){
     applyEffectsPatch({mask,background},'Mask and background saved.');
   };
   $('fxAutoCutout').onclick=()=>analyzeEffectsClip('cutout');
+  if($('fxRestoreApply')){
+    $('fxRestoreApply').onclick=()=>{const r={blur:fxNumber('fxMotionBlur')/100,angle:fxNumber('fxMotionAngle'),followTrack:$('fxMotionTrack').checked,rolling:fxNumber('fxRolling')/100,denoise:fxNumber('fxNoiseLuma')/100,chroma:fxNumber('fxNoiseChroma')/100};applyEffectsPatch({motionRestore:r.blur||r.rolling||r.denoise||r.chroma?r:null},'Motion restoration saved. Review tracking, skew and noise in preview.');};
+    $('fxRestoreClear').onclick=()=>applyEffectsPatch({motionRestore:null},'Motion restoration removed.');
+  }
+
   if($('fxEnhanceApply')){
     $('fxEnhanceApply').onclick=()=>applyEffectsPatch({enhance:{denoise:fxNumber('fxDenoise')/100,sharpen:fxNumber('fxSharpen')/100,upscale:$('fxUpscale').checked}},'Enhancement saved. Upscale uses high-quality interpolation, not neural synthesis.');
     $('fxEnhanceClear').onclick=()=>applyEffectsPatch({enhance:null},'Enhancement removed.');
@@ -3574,7 +3599,7 @@ function initEffectsUI(){
   $('fxStabilize').onclick=()=>{const a=currentEffectsAnalysis();if(a?.result.stabilize.length)applyEffectsPatch({stabilize:a.result.stabilize},'Sampled stabilization saved. Review the crop and movement.');};
   $('fxClearTrack').onclick=()=>applyEffectsPatch({track:null},'Tracking removed.');
   $('fxClearStabilize').onclick=()=>applyEffectsPatch({stabilize:null},'Stabilization removed.');
-  $('fxReset').onclick=()=>applyEffectsPatch({mask:null,background:null,track:null,stabilize:null,enhance:null},'Mask, tracking and enhancement effects removed.');
+  $('fxReset').onclick=()=>applyEffectsPatch({mask:null,background:null,track:null,stabilize:null,enhance:null,motionRestore:null},'Mask, tracking and enhancement effects removed.');
 }
 
 // W41 analysis shares the bounded local decoder, but is separate from the

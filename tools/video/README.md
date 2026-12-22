@@ -42,3 +42,21 @@ python tools/video/super-resolution.py input.mp4 super-resolution.onnx enhanced.
 ```
 
 This processes local frames and writes H.264/AAC MP4 for import into the editor. It samples a constant frame rate (1–30 fps), accepts clips up to 60 seconds, and caps model output at 1920 pixels. It does not download weights, upload data, preserve variable-frame-rate timing, or promise temporal consistency of independently enhanced frames. Use `--normalization signed` or `byte`, and `--output-range signed` or `byte` if required by the model. Larger general-purpose pretrained segmentation models continue to use the local semantic-matte helper, while compatible compact models run in-browser. No pretrained weights or inference runtime are bundled.
+
+## W46 frame interpolation, slow motion and restoration
+
+The browser editor now has directional motion blur (manual angle or following an existing sampled tracking path), adjustable horizontal rolling-shutter row shear with compensating zoom, and independently tunable edge-aware luma/chroma noise reduction. The same geometry is applied to cutout mattes and clean plates. These are spatial approximations, not full camera-sensor reconstruction. Pixel-heavy preview is bounded at 480 px while edited export retains its selected output size. Tone and restoration share a single canvas readback per base frame.
+
+To create actual in-between frames before editing, use a trusted pretrained ONNX midpoint model. This local helper accepts **two matching float32 NCHW RGB inputs and one output of identical dimensions**; check the model's architecture, tensor ordering and normalization. It creates 2× or 4× in-between frames (4× recursively infers quarter and three-quarter frames). A conservative scene-cut guard holds the previous frame rather than interpolating through a hard cut. Real model weights/runtime are not bundled.
+
+```sh
+python tools/video/frame-interpolation.py input.mp4 smooth.mp4 --model midpoint.onnx --factor 4 --slow 2 --fps 24
+```
+
+This creates a 2× slow-motion video at 48 fps. Without a model, use genuine conventional FFmpeg motion-compensated interpolation:
+
+```sh
+python tools/video/frame-interpolation.py input.mp4 smooth.mp4 --motion-compensated --factor 2 --slow 2 --fps 24 --denoise
+```
+
+`--denoise` optionally applies FFmpeg's spatial/temporal HQDN3D filter before interpolation. Input is sampled at 8–30 fps, input duration is at most 30 seconds, output duration at most 60 seconds, processing edge ≤960 px. Pitch-preserving audio stretching uses FFmpeg atempo, and output is CFR H.264/AAC MP4. Import the processed result at **normal speed** to avoid slowing it twice. Edited browser recording is still capped at 30 fps, so export the processed source directly if a higher cadence is essential. The model workflow has mock-model tests and synthetic FFmpeg pipeline tests; actual model quality depends on the supplied compatible weights. No remote model downloads or uploads occur.

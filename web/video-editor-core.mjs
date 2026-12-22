@@ -1641,7 +1641,7 @@ function checkedEffectPoints(c,points,kind){
 export function validateClipTools(c){
   if(!Object.hasOwn(c,'effects42'))return null;
   const d=Object.getOwnPropertyDescriptor(c,'effects42');if(!d?.enumerable||!Object.hasOwn(d,'value'))throw new Error('Invalid clip effects.');
-  const e=d.value;textRecord(e,[],['mask','background','track','stabilize','refine','cutout','temporal','repair','enhance']);const next={};
+  const e=d.value;textRecord(e,[],['mask','background','track','stabilize','refine','cutout','temporal','repair','enhance','motionRestore']);const next={};
   if(!Reflect.ownKeys(e).length)throw new Error('Empty clip effects.');
   if(c.advancedGrade)throw new Error('Reset advanced grading before using W42 effects.');
   if(Object.hasOwn(e,'mask')){
@@ -1674,6 +1674,11 @@ export function validateClipTools(c){
     const v=e.enhance;textRecord(v,['denoise','sharpen','upscale']);if(typeof v.upscale!=='boolean')throw new Error('Invalid upscale setting.');
     next.enhance=Object.freeze({denoise:finite(v.denoise,0,1,'denoise'),sharpen:finite(v.sharpen,0,1,'sharpen'),upscale:v.upscale});
   }
+  if(Object.hasOwn(e,'motionRestore')){
+    const v=e.motionRestore;textRecord(v,Object.keys(MOTION_RESTORE_DEFAULT));
+    if(typeof v.followTrack!=='boolean')throw new Error('Invalid motion blur mode.');
+    next.motionRestore=Object.freeze({blur:finite(v.blur,0,1,'motion blur'),angle:finite(v.angle,-180,180,'blur angle'),followTrack:v.followTrack,rolling:finite(v.rolling,-.12,.12,'rolling correction'),denoise:finite(v.denoise,0,1,'luma denoise'),chroma:finite(v.chroma,0,1,'chroma denoise')});
+  }
   if(Object.hasOwn(e,'background')){
     const b=e.background;textRecord(b,Object.keys(EFFECTS42_DEFAULT_BACKGROUND));
     if(!['color','blur','image'].includes(b.mode)||typeof b.color!=='string'||!/^#[0-9a-f]{6}$/i.test(b.color))throw new Error('Invalid background.');
@@ -1693,7 +1698,7 @@ export function validateClipTools(c){
   return Object.freeze(next);
 }
 export function setClipTools(p,id,patch){
-  const i=locate(p,id),c=p.clips[i];textRecord(patch,[],['mask','background','track','stabilize','refine','cutout','temporal','repair','enhance']);
+  const i=locate(p,id),c=p.clips[i];textRecord(patch,[],['mask','background','track','stabilize','refine','cutout','temporal','repair','enhance','motionRestore']);
   const next={...c},e={...(c.effects42??{})};
   for(const k of Object.keys(patch)){if(patch[k]===null)delete e[k];else e[k]=patch[k];}
   if(Object.hasOwn(patch,'mask')){if(e.mask?.mode!=='cutout'){delete e.cutout;delete e.temporal;delete e.repair;}if(!['rect','ellipse','cutout'].includes(e.mask?.mode))delete e.refine;}
@@ -1720,7 +1725,8 @@ export function effectFrameGeometry(c,time,w,h,outW,outH){
 export function effectTrackPoint(c,time,w,h,outW,outH){
   const point=interpolateEffect(c.effects42?.track?.points,time,['x','y']);if(!point)return null;
   const {crop,fit}=effectFrameGeometry(c,time,w,h,outW,outH);
-  return {x:Math.max(0,Math.min(1,(fit.left+(point.x*w-crop.x)/crop.width*fit.width)/outW)),y:Math.max(0,Math.min(1,(fit.top+(point.y*h-crop.y)/crop.height*fit.height)/outH))};
+  const mapped=rollingFramePoint(fit,{x:fit.left+(point.x*w-crop.x)/crop.width*fit.width,y:fit.top+(point.y*h-crop.y)/crop.height*fit.height},c.effects42?.motionRestore?.rolling??0);
+  return {x:Math.max(0,Math.min(1,mapped.x/outW)),y:Math.max(0,Math.min(1,mapped.y/outH))};
 }
 export function trackedEffectsClip(c,time,w,h,outW,outH){
   const e=c.effects42,t=e?.track,point=effectTrackPoint(c,time,w,h,outW,outH);if(!e)return c;
@@ -1752,6 +1758,7 @@ export const CUTOUT_LIMITS=Object.freeze({edge:128,frames:32,highFrames:16,impor
 export const MASK_REFINE_DEFAULT=Object.freeze({feather:0,expand:0,invert:false});
 export function hasW43Effects(c){return !!(c.effects42?.cutout||c.effects42?.refine);}
 export function hasW45Effects(c){return !!(c.effects42?.enhance||c.effects42?.repair?.plateId);}
+export function hasW46Effects(c){return !!c.effects42?.motionRestore;}
 export function hasW44Effects(c){const e=c.effects42,m=e?.cutout;return !!(e?.temporal||e?.repair||m&&(m.width>64||m.height>64||m.method==='neural'));}
 export function validateCutout(c,m){
   textRecord(m,['width','height','method','frames']);
@@ -1956,4 +1963,60 @@ export function buildTemporalPlate(samples,cutout,temporal=null,refine=null){
   }
   if(!covered)throw new Error('No clean background pixels found. Try a smaller matte or another clip.');
   return {width:w,height:h,pixels:rgba,coverage:covered/(w*h),samples:chosen.length};
+}
+
+// W46 rolling-shutter approximation. Horizontal row-dependent shear and
+// compensating horizontal zoom keep the corrected frame inside the fit rect.
+export const MOTION_RESTORE_DEFAULT=Object.freeze({blur:0,angle:0,followTrack:false,rolling:0,denoise:0,chroma:0});
+export function rollingFrameTransform(fit,amount){
+  finite(amount,-.12,.12,'rolling correction');const cx=fit.left+fit.width/2,cy=fit.top+fit.height/2;
+  return {cx,cy,scaleX:1+Math.abs(amount),skewX:amount*fit.width/fit.height};
+}
+export function rollingFramePoint(fit,point,amount){
+  if(amount===0)return point;const {cx,cy,scaleX,skewX}=rollingFrameTransform(fit,amount);return {x:cx+(point.x-cx)*scaleX+(point.y-cy)*skewX,y:point.y};
+}
+export function motionRestoreVector(c,time,w,h,sourceW=c.source.width,sourceH=c.source.height){
+  const v=c.effects42?.motionRestore;if(!v?.blur)return {x:0,y:0};
+  const r=Math.max(1,Math.max(w,h)*.012)*v.blur;
+  let angle=v.angle*Math.PI/180;
+  if(v.followTrack){
+    const a=effectTrackPoint(c,Math.max(c.start,time-.05),sourceW,sourceH,w,h),b=effectTrackPoint(c,Math.min(c.end,time+.05),sourceW,sourceH,w,h);
+    if(!a||!b)return {x:0,y:0};const dx=(b.x-a.x)*w,dy=(b.y-a.y)*h;if(Math.hypot(dx,dy)<.1)return {x:0,y:0};angle=Math.atan2(dy,dx);
+  }
+  return {x:Math.cos(angle)*r,y:Math.sin(angle)*r};
+}
+// Luma-guided cross-neighbor denoising keeps high-contrast edges; independent
+// chroma averaging suppresses color speckle. Optional five-tap directional blur
+// runs on the restored pixels. One caller-owned canvas readback/writeback.
+export function restoreMotionPixels(pixels,w,h,v,vector={x:0,y:0}){
+  if(!(pixels instanceof Uint8ClampedArray)||!Number.isInteger(w)||!Number.isInteger(h)||w<1||h<1||w*h>1280*1280||pixels.length!==w*h*4)throw new Error('Invalid restoration frame.');
+  const denoise=finite(v.denoise,0,1,'luma denoise'),chroma=finite(v.chroma,0,1,'chroma denoise'),dx=finite(vector.x,-20,20,'blur X'),dy=finite(vector.y,-20,20,'blur Y');
+  if(denoise||chroma){
+    const src=pixels.slice(),n=w*h,luma=new Uint8Array(n);
+    for(let q=0;q<n;q++){const i=q*4;luma[q]=(77*src[i]+150*src[i+1]+29*src[i+2]+128)>>8;}
+    const threshold=12+42*Math.max(denoise,chroma);
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+      const q=y*w+x,i=q*4,base=luma[q];let sr=src[i]*2,sg=src[i+1]*2,sb=src[i+2]*2,sl=base*2,weight=2;
+      for(let k=0;k<4;k++){const j=k===0?(x?q-1:q):k===1?(x<w-1?q+1:q):k===2?(y?q-w:q):(y<h-1?q+w:q);if(j===q)continue;const a=Math.max(0,1-Math.abs(luma[j]-base)/threshold),p=j*4;sr+=src[p]*a;sg+=src[p+1]*a;sb+=src[p+2]*a;sl+=luma[j]*a;weight+=a;}
+      const ml=sl/weight,l=base+(ml-base)*denoise;
+      pixels[i]=l+(src[i]-base)*(1-chroma)+(sr/weight-ml)*chroma;
+      pixels[i+1]=l+(src[i+1]-base)*(1-chroma)+(sg/weight-ml)*chroma;
+      pixels[i+2]=l+(src[i+2]-base)*(1-chroma)+(sb/weight-ml)*chroma;
+    }
+  }
+  if(Math.hypot(dx,dy)>=.5){
+    const src=pixels.slice(),ix=[-dx,-dx*.5,0,dx*.5,dx].map(Math.round),iy=[-dy,-dy*.5,0,dy*.5,dy].map(Math.round);
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+      const i=4*(y*w+x);let r=0,g=0,b=0;
+      for(let k=0;k<5;k++){const j=4*(Math.max(0,Math.min(h-1,y+iy[k]))*w+Math.max(0,Math.min(w-1,x+ix[k])));r+=src[j];g+=src[j+1];b+=src[j+2];}
+      pixels[i]=r*.2;pixels[i+1]=g*.2;pixels[i+2]=b*.2;
+    }
+  }
+  return pixels;
+}
+export function restorationPreviewEdge(p){
+  // Pixel-heavy preview uses a smaller canvas; export retains its chosen cap.
+  if(p.clips.some(c=>{const v=c.effects42?.motionRestore;return v&&(v.blur||v.denoise||v.chroma);}))return 480;
+  if(p.clips.some(c=>c.effects42?.enhance?.denoise||c.effects42?.enhance?.sharpen))return 720;
+  return 960;
 }

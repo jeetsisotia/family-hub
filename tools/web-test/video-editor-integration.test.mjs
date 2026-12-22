@@ -37,7 +37,7 @@ test('manual grade controls have unique labels and use one renderer for preview/
  assert.match(script,/applyTone\(image.data,clip.grade\)/);assert.match(script,/drawFrame\(player,canvas,c\)/);
  assert.match(script,/drawFrame\(video,out,clip\)/);assert.match(script,/drawFrame\(activeVideo,out,clip\)/);assert.match(script,/TONE_KEYS.some\(k=>clip.grade\[k\]\)/);
  assert.match(script,/\$\('tone'\).disabled=.*!canTone/);
- assert.match(script,/TONE_KEYS.some\(k=>clip.grade\[k\]\)\)\?480:960/);
+ assert.match(script,/TONE_KEYS.some\(k=>clip.grade\[k\]\)\)\?480:editorCore.restorationPreviewEdge/);
  assert.match(html,/Export with these adjustments is not yet available/);
 });
 
@@ -457,7 +457,7 @@ test('recorder accepts verified advancing frames and rejects incomplete or inter
 test('preview caches a fixed canvas per immutable project, including mixed tone clips',async()=>{
  const {runInNewContext}=await import('node:vm'),m=await import('../../web/video-editor-core.mjs'),script=file('video-studio.mjs');
  let p=m.addClip(m.addClip(m.newProject(),{id:'a',name:'landscape',type:'video/mp4',size:100,duration:2,width:1920,height:1080},'a'),{id:'b',name:'portrait',type:'video/mp4',size:100,duration:2,width:1080,height:1920},'b');
- const canvas={width:0,height:0},ctx={project:()=>p,canvas,TONE_KEYS:m.TONE_KEYS,projectFrameSize:m.projectFrameSize,previewFrameOwner:null,previewFrameSize:null};
+ const canvas={width:0,height:0},ctx={project:()=>p,canvas,TONE_KEYS:m.TONE_KEYS,projectFrameSize:m.projectFrameSize,editorCore:m,previewFrameOwner:null,previewFrameSize:null};
  runInNewContext(script.slice(script.indexOf('function resizePreview(c){'),script.indexOf('function paint(){')),ctx);
  ctx.resizePreview(p.clips[0]);assert.deepEqual(canvas,{width:960,height:540});
  ctx.resizePreview(p.clips[1]);assert.deepEqual(canvas,{width:960,height:540});
