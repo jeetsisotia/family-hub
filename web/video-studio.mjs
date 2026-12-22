@@ -837,10 +837,40 @@ function syncSlipInput(ui,c){
   ui.range.textContent=c?('Source range: '+format(candidate?.start??c.start)+'–'+format(candidate?.end??c.end)+
     ' sec · timeline duration '+format(clipDuration(c))+' sec'):'Trim a clip to shift its source range.';
 }
+function rollEditUI(){
+  const ui={panel:$('rollControls'),offset:$('rollOffset'),hint:$('rollHint'),apply:$('applyRoll')};
+  return Object.values(ui).every(Boolean)?ui:null;
+}
+function rollEditBounds(c){
+  if(!timelineEditReady(c)||typeof editorCore.rollBounds!=='function'||typeof editorCore.rollClip!=='function')return null;
+  try{
+    const bounds=editorCore.rollBounds(project(),c.id),next=project().clips.find(x=>x.id===bounds?.nextId);
+    return next&&sources.has(next.source.id)?bounds:null;
+  }catch{return null;}
+}
+function rollValue(ui,bounds){
+  if(!bounds||!ui.offset.value.trim())return null;
+  const value=Number(ui.offset.value);
+  return Number.isFinite(value)&&value!==0&&value>=bounds.min&&value<=bounds.max?value:null;
+}
+function syncRollInput(ui,c,bounds=rollEditBounds(c)){
+  ui.apply.disabled=rollValue(ui,bounds)===null;
+}
+function syncRollEdit(ui,c,reset){
+  ui.panel.hidden=typeof editorCore.rollBounds!=='function'||typeof editorCore.rollClip!=='function';
+  const bounds=rollEditBounds(c),available=!!bounds&&(bounds.min<0||bounds.max>0);
+  if(reset||!available)ui.offset.value='0';
+  ui.offset.min=String(bounds?.min??0);ui.offset.max=String(bounds?.max??0);
+  ui.offset.disabled=!available;
+  ui.hint.textContent=available?'Move the cut earlier (negative) or later (positive). Total duration stays the same. Range: '+String(bounds.min)+' to '+String(bounds.max)+' sec.':
+    bounds?'Trim the adjacent clips to leave room for a roll.':'Select a ready clip with a following clip.';
+  syncRollInput(ui,c,bounds);
+}
 function syncTimelineEdits(reset=false){
-  const duplicate=$('duplicateClip'),slip=slipEditUI();
+  const duplicate=$('duplicateClip'),slip=slipEditUI(),roll=rollEditUI();
   if(!slip&&$('slipControls'))$('slipControls').hidden=true;
-  if(!duplicate&&!slip)return;
+  if(!roll&&$('rollControls'))$('rollControls').hidden=true;
+  if(!duplicate&&!slip&&!roll)return;
   const p=project(),c=current(),changed=timelineEditOwner!==p||timelineEditClip!==c;
   timelineEditOwner=p;timelineEditClip=c;
   const ready=timelineEditReady(c);
@@ -848,6 +878,7 @@ function syncTimelineEdits(reset=false){
     duplicate.hidden=typeof editorCore.duplicateClip!=='function';
     duplicate.disabled=duplicate.hidden||!ready;
   }
+  if(roll)syncRollEdit(roll,c,changed||reset||!ready);
   if(!slip)return;
   slip.panel.hidden=typeof editorCore.slipClip!=='function';
   const max=c?Math.max(0,c.source.duration-(c.end-c.start)):0;
@@ -859,7 +890,7 @@ function syncTimelineEdits(reset=false){
   syncSlipInput(slip,c);
 }
 function initTimelineEdits(){
-  const duplicate=$('duplicateClip'),slip=slipEditUI();
+  const duplicate=$('duplicateClip'),slip=slipEditUI(),roll=rollEditUI();
   duplicate?.addEventListener('click',()=>{
     const c=current();if(!timelineEditReady(c)||typeof editorCore.duplicateClip!=='function')return;
     try{
@@ -868,6 +899,18 @@ function initTimelineEdits(){
       previewStop();commit(next,id,true);
     }catch(e){status(errorText(e));syncTimelineEdits(true);}
   });
+  if(roll){
+    roll.offset.addEventListener('input',()=>syncRollInput(roll,current()));
+    roll.apply.addEventListener('click',()=>{
+      const c=current(),bounds=rollEditBounds(c),delta=rollValue(roll,bounds);
+      if(delta===null)return;
+      try{
+        const next=editorCore.rollClip(project(),c.id,delta);
+        if(next===project())return;
+        previewStop();commit(next,c.id,true);
+      }catch(e){status(errorText(e));syncTimelineEdits(true);}
+    });
+  }
   if(slip){
     slip.start.addEventListener('input',()=>syncSlipInput(slip,current()));
     slip.apply.addEventListener('click',()=>{

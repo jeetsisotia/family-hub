@@ -187,6 +187,40 @@ export function slipClip(p,id,newStart){
     throw new Error('The source range cannot preserve the project timeline.');
   return next;
 }
+// Roll the outgoing cut against the next clip. Delta is in project seconds,
+// not source seconds, so different playback speeds remain duration-neutral.
+export function rollBounds(p,id){
+  const i=locate(p,id),left=p.clips[i],right=p.clips[i+1];
+  if(!right)return null;
+  buildTimeline(p);validateTimelineEditClip(left);validateTimelineEditClip(right);
+  const a=clipSpeed(left),b=clipSpeed(right);
+  return {
+    min:Math.min(0,Math.max((minimumSourceSpan(a)-(left.end-left.start))/a,-right.start/b))||0,
+    max:Math.max(0,Math.min((left.source.duration-left.end)/a,((right.end-right.start)-minimumSourceSpan(b))/b)),
+    nextId:right.id
+  };
+}
+export function rollClip(p,id,delta){
+  const bounds=rollBounds(p,id);
+  if(!bounds)throw new Error('Select a clip with a following clip.');
+  finite(delta,bounds.min,bounds.max,'roll offset');
+  if(delta===0)return p;
+  const i=locate(p,id),left=p.clips[i],right=p.clips[i+1],before=buildTimeline(p);
+  const a=clipSpeed(left),b=clipSpeed(right);
+  const end=Math.min(left.source.duration,left.end+delta*a);
+  const start=Math.max(0,right.start+delta*b);
+  if(Math.abs((end-left.end)/a-delta)>1e-9||Math.abs((start-right.start)/b-delta)>1e-9||
+     end===left.end||start===right.start)
+    throw new Error('The source ranges cannot represent this roll offset.');
+  const next={...p,clips:p.clips.map((c,n)=>n===i?{...left,end}:n===i+1?{...right,start}:c)};
+  const after=buildTimeline(next);
+  if(after.segments.some((s,n)=>{
+    const old=before.segments[n];
+    return Math.abs(s.projectStart-old.projectStart-(n===i+1?delta:0))>1e-9||
+           Math.abs(s.projectEnd-old.projectEnd-(n===i?delta:0))>1e-9;
+  }))throw new Error('The roll cannot preserve the project timeline.');
+  return next;
+}
 export function moveClip(p,id,delta) {
   const i=locate(p,id); if(delta!==-1&&delta!==1) throw new Error('Invalid direction.');
   const j=i+delta; if(j<0||j>=p.clips.length) return p;

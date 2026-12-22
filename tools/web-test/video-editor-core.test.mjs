@@ -429,3 +429,44 @@ test('exposure/vibrance-only fast path preserves W24 exact SDR bytes over fracti
  for(const exposure of [-100,-95.125,-40,-.01,0,.01,39.5,99.99,100])for(const vibrance of [-100,-54,-.005,0,.005,55.9,100])digest.update(m.applyTone(grid.slice(),{exposure,vibrance}));
  assert.equal(digest.digest('hex'),'11417892a557c0865b47f722f067ecc5ed6d6c01230387760d48768c00a27a7b');
 });
+
+test('roll edit changes only a neighboring cut, in project seconds even at mixed speeds',()=>{
+ const src2={...src,id:'s2'};
+ let p=m.addClip(m.addClip(m.addClip(m.newProject(),src,'a'),src2,'b'),src,'c');
+ p=m.editClip(p,'a',{start:1,end:5,speed:.5,volume:.6,title:'Left',advancedGrade:{skinGlow:9}});
+ p=m.editClip(p,'b',{start:2,end:8,speed:2,grade:{exposure:20},title:'Right'});
+ const before=m.buildTimeline(p);
+ assert.deepEqual(m.rollBounds(p,'a'),{min:-1,max:2.9,nextId:'b'});
+ for(const d of [-1,.75,2.9]){
+  const rolled=m.rollClip(p,'a',d),after=m.buildTimeline(rolled);
+  assert.deepEqual(rolled.clips[0],{...p.clips[0],end:5+d*.5});
+  assert.deepEqual(rolled.clips[1],{...p.clips[1],start:2+d*2});
+  assert.equal(rolled.clips[2],p.clips[2]);
+  assert.ok(Math.abs(after.duration-before.duration)<1e-9);
+  assert.ok(Math.abs(after.byId.get('b').projectStart-before.byId.get('b').projectStart-d)<1e-9);
+  assert.ok(Math.abs(after.byId.get('c').projectStart-before.byId.get('c').projectStart)<1e-9);
+  assert.throws(()=>m.exportPlan(rolled),/Multi-clip export is not ready/);
+ }
+ assert.equal(m.rollClip(p,'a',0),p);
+ assert.equal(m.rollBounds(p,'c'),null);
+ for(const d of [-1.1,3,NaN,Infinity,'1',null,undefined])assert.throws(()=>m.rollClip(p,'a',d));
+ assert.throws(()=>m.rollClip(p,'c',0));
+ assert.throws(()=>m.rollClip(p,'missing',0));
+ assert.throws(()=>m.rollClip({...p,clips:[p.clips[0],{...p.clips[1],volume:NaN}]},'a',1));
+ assert.throws(()=>m.rollClip(p,'a',Number.MIN_VALUE),/represent/);
+});
+test('roll cannot extend beyond source handles or reduce either clip below minimum',()=>{
+ let p=m.addClip(m.addClip(m.newProject(),src,'a'),{...src,id:'s2'},'b');
+ assert.deepEqual(m.rollBounds(p,'a'),{min:0,max:0,nextId:'b'});
+ assert.throws(()=>m.rollClip(p,'a',.1));
+ p=m.editClip(p,'a',{start:1,end:1.5,speed:.5});
+ p=m.editClip(p,'b',{start:2,end:2.7,speed:2});
+ const bounds=m.rollBounds(p,'a');
+ assert.ok(Math.abs(bounds.min+.8)<1e-9);assert.ok(Math.abs(bounds.max-.25)<1e-9);
+ assert.throws(()=>m.rollClip(p,'a',bounds.min-.01));
+ assert.throws(()=>m.rollClip(p,'a',bounds.max+.01));
+ for(const d of [bounds.min,bounds.max]){
+  const q=m.rollClip(p,'a',d);
+  assert.ok(q.clips.every(c=>m.clipDuration(c)>=m.LIMITS.minClip-1e-9));
+ }
+});

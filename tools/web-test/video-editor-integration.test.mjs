@@ -1017,13 +1017,13 @@ async function timelineEditHarness({missingMarkup=[],oldCore=false,fullSource=fa
  let initial=m.addClip(m.newProject(),src,'c1');
  if(!fullSource)initial=m.editClip(initial,'c1',{start:.25,end:4.25,speed:.5,volume:.35,title:'Local edit',grade:{contrast:20},advancedGrade:{texture:12,skinGlow:8}});
  initial=m.addClip(initial,{...src,id:'s2',name:'other.mp4'},'c2');
- const ids=['duplicateClip','slipControls','slipStart','slipRange','slipHint','applySlip'];
+ const ids=['duplicateClip','slipControls','slipStart','slipRange','slipHint','applySlip','rollControls','rollOffset','rollHint','applyRoll'];
  const elements=Object.fromEntries(ids.filter(id=>!missingMarkup.includes(id)).map(id=>[id,{
    events:{},hidden:true,disabled:true,value:'',textContent:'',addEventListener(name,fn){this.events[name]=fn;}
  }]));
  const fileRef={},otherRef={},sources=new Map([['s1',{file:fileRef,url:'blob:local'}],['s2',{file:otherRef,url:'blob:other'}]]);
  const calls={preview:0,history:0,choose:[],prune:0,invalidated:0,draft:0,auto:0,result:0},messages=[];
- const ctx={$:id=>elements[id],editorCore:oldCore?{...m,duplicateClip:undefined,slipClip:undefined}:m,clipDuration:m.clipDuration,history:[initial],
+ const ctx={$:id=>elements[id],editorCore:oldCore?{...m,duplicateClip:undefined,slipClip:undefined,rollBounds:undefined,rollClip:undefined}:m,clipDuration:m.clipDuration,history:[initial],
    cursor:0,selected:'c1',loading:false,previewReady:true,document:{hidden:false},blocked:false,sources,sequenceRun:null,sequenceCompleted:true,
    busy:()=>ctx.blocked,project:()=>ctx.history[ctx.cursor],current:()=>ctx.project().clips.find(c=>c.id===ctx.selected),
    uuid:()=> 'copy-1',errorText:e=>e.message,status:message=>messages.push(message),
@@ -1114,4 +1114,51 @@ test('full-length source cannot slip; missing markup or old core methods keep co
  assert.equal(partial.elements.duplicateClip.disabled,false);
  const absent=await timelineEditHarness({missingMarkup:['duplicateClip','slipControls','slipStart','slipRange','slipHint','applySlip']});
  assert.equal(absent.ctx.project(),absent.initial);
+});
+
+test('roll cut is a single atomic, undoable edit and round-trips through the existing draft format',async()=>{
+ const {ctx,m,initial,elements:e,calls}=await timelineEditHarness();
+ assert.equal(e.rollControls.hidden,false);assert.equal(e.rollOffset.disabled,false);
+ assert.equal(e.applyRoll.disabled,true);
+ e.rollOffset.value='1.5';e.rollOffset.events.input();assert.equal(e.applyRoll.disabled,false);
+ e.applyRoll.events.click();const rolled=ctx.project();
+ assert.deepEqual(rolled.clips[0],{...initial.clips[0],end:5});
+ assert.deepEqual(rolled.clips[1],{...initial.clips[1],start:1.5});
+ assert.equal(m.totalDuration(rolled),m.totalDuration(initial));
+ assert.equal(calls.history,1);assert.equal(calls.preview,1);assert.deepEqual(calls.choose,['c1']);
+ assert.equal(e.rollOffset.value,'0');assert.equal(e.applyRoll.disabled,true);
+ const draft=await import('../../web/video-draft.mjs');
+ assert.deepEqual(draft.parseVideoDraft(draft.serializeVideoDraft(rolled)).project,rolled);
+ ctx.browseHistory(-1);assert.equal(ctx.project(),initial);
+ ctx.browseHistory(1);assert.equal(ctx.project(),rolled);
+ ctx.selected='c2';ctx.syncTimelineEdits();assert.equal(e.rollOffset.disabled,true);
+});
+test('roll rejects invalid offsets, unavailable neighbor, old markup/core and stale operations',async()=>{
+ const {ctx,m,initial,elements:e,calls}=await timelineEditHarness();
+ for(const v of ['',' ','NaN','Infinity','-1','100','0']){
+  e.rollOffset.value=v;e.rollOffset.events.input();assert.equal(e.applyRoll.disabled,true);
+  e.applyRoll.events.click();assert.equal(ctx.project(),initial);
+ }
+ for(const blocker of ['busy','loading','hidden','unready','source','neighbor','selection','project']){
+  const h=await timelineEditHarness();
+  h.elements.rollOffset.value='1';h.elements.rollOffset.events.input();
+  assert.equal(h.elements.applyRoll.disabled,false);
+  if(blocker==='busy')h.ctx.blocked=true;
+  if(blocker==='loading')h.ctx.loading=true;
+  if(blocker==='hidden')h.ctx.document.hidden=true;
+  if(blocker==='unready')h.ctx.previewReady=false;
+  if(blocker==='source')h.sources.delete('s1');
+  if(blocker==='neighbor')h.sources.delete('s2');
+  if(blocker==='selection')h.ctx.selected='c2';
+  if(blocker==='project')h.ctx.history[0]=m.editClip(h.ctx.project(),'c2',{title:'New edit'});
+  const p=h.ctx.project();h.elements.applyRoll.events.click();
+  assert.equal(h.ctx.project(),p,blocker);assert.equal(h.calls.history,0,blocker);
+  h.ctx.syncTimelineEdits();assert.equal(h.elements.applyRoll.disabled,true,blocker);
+ }
+ assert.equal(calls.history,0);
+ const old=await timelineEditHarness({oldCore:true});
+ assert.equal(old.elements.rollControls.hidden,true);
+ old.elements.rollOffset.value='1';old.elements.applyRoll.events.click();assert.equal(old.calls.history,0);
+ const partial=await timelineEditHarness({missingMarkup:['rollHint']});
+ assert.equal(partial.elements.rollControls.hidden,true);assert.equal(partial.elements.applyRoll.events.click,undefined);
 });
