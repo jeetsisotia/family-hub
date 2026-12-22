@@ -1,4 +1,5 @@
-// W42 opt-in real-browser acceptance using synthetic clips only.
+// W42/W58 opt-in real-browser acceptance using synthetic clips only.
+// --w58 exercises compositing, diagnostics and unchanged export pixels.
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
@@ -8,7 +9,7 @@ import {spawnSync} from 'node:child_process';
 import {createRequire} from 'node:module';
 const {chromium,webkit}=createRequire(import.meta.url)('playwright');
 const temp=await mkdtemp(join(tmpdir(),'sarah-effects-'));
-const input=join(temp,'green.mp4');
+const input=join(temp,'green.mp4'),w58=process.argv.includes('--w58');
 const assets=new Set(['video-studio.html','video-studio.css','video-studio.mjs','video-export-verify.mjs','video-editor-core.mjs','video-draft.mjs','video-draft-fingerprint.mjs','video-grade-advanced.mjs','video-grade-preview.mjs','video-grade-worker.mjs','video-auto-edit.mjs','video-auto-edit-apply.mjs','video-auto-edit-sampler.mjs']);
 const server=createServer(async(req,res)=>{
  const name=req.url.slice(1);if(req.method!=='GET'||!assets.has(name)){res.writeHead(404).end();return;}
@@ -33,6 +34,17 @@ try{
        await page.waitForFunction(()=>!document.querySelector('#fxApply').disabled&&!document.querySelector('#effects42Panel').hidden);
        await page.locator('#fxMask').selectOption('chroma');await page.locator('#fxBackground').selectOption('color');await page.locator('#fxBgColor').fill('#0000ff');await page.locator('#fxApply').click();
        await page.waitForFunction(()=>{const c=document.querySelector('#preview'),ctx=c.getContext('2d'),p=ctx.getImageData(6,6,1,1).data,q=ctx.getImageData(c.width/2,c.height/2,1,1).data;return p[2]>180&&p[1]<80&&q[0]>180&&q[2]<80;});
+       if(w58){
+         await page.locator('#fx58Panel summary').click();await page.locator('#fx58Diagnostics').check();
+         await page.locator('#fx58MaskCanvas').waitFor({state:'visible'});
+         assert.match(await page.locator('#fx58DiagnosticInfo').innerText(),/Keyed foreground alpha.*mean coverage/);
+         assert.match(await page.locator('#fx58TrackInfo').innerText(),/No applied tracking/);
+         await page.locator('#fx58Order').selectOption('titles-first');await page.locator('#fx58Finish').selectOption('graphics');await page.locator('#fx58Opacity').fill('50');await page.locator('#fx58Apply').click();
+         await page.locator('#fx58MaskCanvas').waitFor({state:'visible'});
+         await page.locator('#draftSave').click();await page.locator('#draftDownload').waitFor({timeout:15000});
+         const [draft]=await Promise.all([page.waitForEvent('download'),page.locator('#draftDownload').click()]);const draftPath=join(temp,'composite-'+name+'-'+width+'.json');await draft.saveAs(draftPath);
+         const raw=JSON.parse(await readFile(draftPath,'utf8'));assert.equal(raw.version,44);assert.deepEqual(raw.clips[0].effects42.composite58,{order:'titles-first',finish:'graphics',overlayOpacity:.5});
+       }
        await page.locator('#fxAnalyze').click();await page.waitForFunction(()=>!document.querySelector('#fxStabilize').disabled,{timeout:30000});await page.locator('#fxStabilize').click();
        await page.locator('#exportProfile').selectOption('compact');await page.locator('#export').click();await page.locator('#download').waitFor({timeout:65000});
        const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#download').click()]);const output=join(temp,'effects-'+width+'.'+download.suggestedFilename().split('.').pop());await download.saveAs(output);

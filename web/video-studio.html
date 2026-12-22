@@ -302,6 +302,16 @@
       <div class="pair"><label>Blur strength<input id="fxBlur" type="range" min="2" max="40" value="18"></label><label>Background image layer<select id="fxImage"></select></label></div>
       <button id="fxApply" type="button">Apply mask &amp; background</button>
       <p class="notice">Geometric masks and chroma key remove selected backgrounds. Output is opaque video. Still layers used as backgrounds fill the frame throughout the clip; import one using the visual layer controls.</p>
+      <details id="fx58Panel" class="fx58-panel"><summary>Compositing &amp; diagnostics</summary>
+        <div class="pair"><label>Graphics order<select id="fx58Order"><option value="overlays-first">Overlays, then titles</option><option value="titles-first">Titles, then overlays</option></select></label>
+          <label>Grain / vignette<select id="fx58Finish"><option value="base">Video and background only</option><option value="graphics">Include overlays and titles</option></select></label></div>
+        <label>Overlay opacity multiplier (%)<input id="fx58Opacity" type="number" min="0" max="100" step="1" value="100"></label>
+        <div class="audio-actions"><button id="fx58Apply" type="button">Apply compositing</button><button id="fx58Reset" type="button">Restore default</button></div>
+        <p class="notice">Captions remain above transitions. Opacity multiplies each visible overlay separately; background and repair sources are unaffected.</p>
+        <label class="audio-check"><input id="fx58Diagnostics" type="checkbox"> Show mask &amp; tracking diagnostics</label>
+        <canvas id="fx58MaskCanvas" width="128" height="72" hidden aria-label="Output-space mask diagnostic"></canvas>
+        <p class="notice" id="fx58DiagnosticInfo"></p><p class="notice" id="fx58TrackInfo"></p>
+      </details>
       <h3>Subject cutout &amp; mask refinement</h3>
       <p class="notice">Use a contrasting foreground seed for local automatic cutout, or import model-generated source-space alpha mattes. Local cutout is color-based, not semantic recognition. Review sampled edges and paint corrections.</p>
       <div class="pair"><button id="fxAutoCutout" type="button">Generate subject cutout</button><label>Import AI matte JSON<input id="fxMatteFile" type="file" accept=".json,application/json"></label></div>

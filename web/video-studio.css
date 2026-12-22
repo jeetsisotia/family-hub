@@ -302,3 +302,8 @@ progress { accent-color:var(--accent); flex:1; min-width:60px; }
 
 .auto-edit-card label { display:flex; align-items:center; gap:6px; font-size:12px; min-height:44px; overflow-wrap:anywhere; }
 .auto-edit-card input[type=checkbox] { width:18px; height:18px; flex:none; }
+
+.fx58-panel { margin:12px 0; }
+.fx58-panel summary { min-height:44px; cursor:pointer; }
+#fx58MaskCanvas { display:block; width:100%; max-width:256px; height:auto; background:#000; }
+#fx58MaskCanvas[hidden] { display:none; }

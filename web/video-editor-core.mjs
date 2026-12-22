@@ -197,11 +197,13 @@ export function visualCanvasPoint(rect,width,height,x,y){
 }
 export function hitVisualLayer(clip,time,width,height,point){
   if(!point||point.x<0||point.x>1||point.y<0||point.y>1)return null;
-  for(const layer of activeVisualLayers(clip,time).reverse()){
+  if(clip.effects42?.composite58?.overlayOpacity===0)return null;
+  const shown=clip.effects42?trackedEffectsClip(clip,time,clip.source.width,clip.source.height,width,height):clip;
+  for(const layer of activeVisualLayers(shown,time).reverse()){
     const animated=animatedVisualLayer(layer,time,clipSpeed(clip));if(animated.opacity<=0)continue;
     const g=visualLayerGeometry(animated,width,height),dx=point.x*width-g.x,dy=point.y*height-g.y;
     const x=dx*Math.cos(g.radians)+dy*Math.sin(g.radians),y=-dx*Math.sin(g.radians)+dy*Math.cos(g.radians);
-    if(Math.abs(x)<=g.width/2&&Math.abs(y)<=g.height/2)return layer;
+    if(Math.abs(x)<=g.width/2&&Math.abs(y)<=g.height/2)return clip.visualLayers.find(l=>l.id===layer.id);
   }
   return null;
 }
@@ -1692,10 +1694,19 @@ function checkedEffectPoints(c,points,kind){
     return Object.freeze(kind==='track'?{time,x:finite(q.x,0,1,'track X'),y:finite(q.y,0,1,'track Y')}:{time,dx:finite(q.dx,-.05,.05,'stabilization X'),dy:finite(q.dy,-.05,.05,'stabilization Y')});
   }));
 }
+// W58: graphics pass ordering is independent of source masks and color
+// grading. Captions remain above visual transitions, as in older projects.
+export const COMPOSITE58_DEFAULT=Object.freeze({order:'overlays-first',finish:'base',overlayOpacity:1});
+export function validateComposite58(value){
+  textRecord(value,Object.keys(COMPOSITE58_DEFAULT));
+  if(!['overlays-first','titles-first'].includes(value.order)||!['base','graphics'].includes(value.finish))throw new Error('Invalid compositing order.');
+  return Object.freeze({order:value.order,finish:value.finish,overlayOpacity:finite(value.overlayOpacity,0,1,'overlay opacity')});
+}
+export function hasW58Effects(c){return !!c.effects42?.composite58;}
 export function validateClipTools(c){
   if(!Object.hasOwn(c,'effects42'))return null;
   const d=Object.getOwnPropertyDescriptor(c,'effects42');if(!d?.enumerable||!Object.hasOwn(d,'value'))throw new Error('Invalid clip effects.');
-  const e=d.value;textRecord(e,[],['mask','background','track','stabilize','refine','cutout','temporal','repair','enhance','motionRestore','color47','color48','color49','color50']);const next={};
+  const e=d.value;textRecord(e,[],['mask','background','track','stabilize','refine','cutout','temporal','repair','enhance','motionRestore','color47','color48','color49','color50','composite58']);const next={};
   if(!Reflect.ownKeys(e).length)throw new Error('Empty clip effects.');
   if(c.advancedGrade)throw new Error('Reset advanced grading before using W42 effects.');
   if(Object.hasOwn(e,'mask')){
@@ -1737,6 +1748,7 @@ export function validateClipTools(c){
   if(Object.hasOwn(e,'color48'))next.color48=validateColor48(e.color48);
   if(Object.hasOwn(e,'color49'))next.color49=validateColor49(c,e.color49);
   if(Object.hasOwn(e,'color50'))next.color50=validateColor50(c,e.color50);
+  if(Object.hasOwn(e,'composite58'))next.composite58=validateComposite58(e.composite58);
   if(Object.hasOwn(e,'background')){
     const b=e.background;textRecord(b,Object.keys(EFFECTS42_DEFAULT_BACKGROUND));
     if(!['color','blur','image'].includes(b.mode)||typeof b.color!=='string'||!/^#[0-9a-f]{6}$/i.test(b.color))throw new Error('Invalid background.');
@@ -1756,12 +1768,13 @@ export function validateClipTools(c){
   return Object.freeze(next);
 }
 export function setClipTools(p,id,patch){
-  const i=locate(p,id),c=p.clips[i];textRecord(patch,[],['mask','background','track','stabilize','refine','cutout','temporal','repair','enhance','motionRestore','color47','color48','color49','color50']);
+  const i=locate(p,id),c=p.clips[i];textRecord(patch,[],['mask','background','track','stabilize','refine','cutout','temporal','repair','enhance','motionRestore','color47','color48','color49','color50','composite58']);
   const next={...c},e={...(c.effects42??{})};
   for(const k of Object.keys(patch)){if(patch[k]===null)delete e[k];else e[k]=patch[k];}
   if(Object.hasOwn(patch,'mask')){if(e.mask?.mode!=='cutout'){delete e.cutout;delete e.temporal;delete e.repair;}if(!['rect','ellipse','cutout'].includes(e.mask?.mode))delete e.refine;}
   if(Object.hasOwn(patch,'mask')&&e.track?.mask&&!['rect','ellipse'].includes(e.mask?.mode)){if(e.track.textId||e.track.layerId)e.track={...e.track,mask:false};else delete e.track;}
   if(Object.hasOwn(patch,'background')&&e.track?.layerId&&e.background?.layerId===e.track.layerId){if(e.track.textId||e.track.mask)e.track={...e.track,layerId:null};else delete e.track;}
+  if(Object.hasOwn(e,'composite58')){const v=validateComposite58(e.composite58);if(Object.keys(v).every(k=>v[k]===COMPOSITE58_DEFAULT[k]))delete e.composite58;}
   if(Object.keys(e).length){next.effects42=e;next.effects42=validateClipTools(next);}else delete next.effects42;
   return {...p,clips:p.clips.map((q,j)=>j===i?next:q)};
 }
@@ -1780,11 +1793,28 @@ export function effectFrameGeometry(c,time,w,h,outW,outH){
   }
   return {fit,crop};
 }
-export function effectTrackPoint(c,time,w,h,outW,outH){
+export function effectTrackMapping58(c,time,w,h,outW,outH){
   const point=interpolateEffect(c.effects42?.track?.points,time,['x','y']);if(!point)return null;
   const {crop,fit}=effectFrameGeometry(c,time,w,h,outW,outH);
   const mapped=rollingFramePoint(fit,{x:fit.left+(point.x*w-crop.x)/crop.width*fit.width,y:fit.top+(point.y*h-crop.y)/crop.height*fit.height},c.effects42?.motionRestore?.rolling??0);
-  return {x:Math.max(0,Math.min(1,mapped.x/outW)),y:Math.max(0,Math.min(1,mapped.y/outH))};
+  const raw={x:mapped.x/outW,y:mapped.y/outH};
+  return {source:{x:point.x,y:point.y},raw,point:{x:Math.max(0,Math.min(1,raw.x)),y:Math.max(0,Math.min(1,raw.y))},outside:raw.x<0||raw.x>1||raw.y<0||raw.y>1||point.x*w<crop.x||point.x*w>crop.x+crop.width||point.y*h<crop.y||point.y*h>crop.y+crop.height};
+}
+export function effectTrackPoint(c,time,w,h,outW,outH){return effectTrackMapping58(c,time,w,h,outW,outH)?.point??null;}
+export function trackDiagnostic58(c,time,w,h,outW,outH){
+  const track=c.effects42?.track;if(!track)return null;
+  const points=track.points,last=points.at(-1),first=points[0],right=points.findIndex(p=>p.time>=time);
+  const exact=right>=0&&Math.abs(points[right].time-time)<=1e-6;
+  const mode=time<first.time?'held-before':time>last.time?'held-after':exact?'sample':'interpolated';
+  const gap=mode==='interpolated'?points[right].time-points[right-1].time:0;
+  const targets=[];
+  for(const [kind,id,list] of [['text',track.textId,c.textCues],['overlay',track.layerId,c.visualLayers]]){
+    if(id===null)continue;
+    const target=list?.find(q=>q.id===id);
+    targets.push({kind,status:!target?'missing':time<target.start||time>=target.end||target.visible===false||target.opacity===0||kind==='overlay'&&c.effects42?.composite58?.overlayOpacity===0?'inactive':'active'});
+  }
+  if(track.mask)targets.push({kind:'mask',status:'active'});
+  return {mode,gap,first:first.time,last:last.time,count:points.length,targets,...effectTrackMapping58(c,time,w,h,outW,outH)};
 }
 export function trackedEffectsClip(c,time,w,h,outW,outH){
   const e=c.effects42,t=e?.track,point=effectTrackPoint(c,time,w,h,outW,outH);if(!e)return c;
@@ -1865,11 +1895,22 @@ export function matteAt(m,t,temporal=null){
 export function refineMatte(alpha,w,h,ref=MASK_REFINE_DEFAULT){
   let a=alpha;const dim=Math.min(w,h),expand=Math.round(Math.abs(ref.expand)*dim),blur=Math.round(ref.feather*dim);
   function pass(input,r,axis,kind){
-    if(!r)return input;const out=new Uint8ClampedArray(w*h);
-    for(let y=0;y<h;y++)for(let x=0;x<w;x++){
-      let v=kind==='min'?255:0;
-      for(let k=-r;k<=r;k++){const xx=x+(axis===0?k:0),yy=y+(axis===1?k:0),q=xx<0||xx>=w||yy<0||yy>=h?0:input[yy*w+xx];v=kind==='max'?Math.max(v,q):kind==='min'?Math.min(v,q):v+q;}
-      out[y*w+x]=kind==='mean'?v/(2*r+1):v;
+    if(!r)return input;const out=new Uint8ClampedArray(w*h),length=axis===0?w:h,lines=axis===0?h:w;
+    const queue=new Int32Array(length+2*r+1),values=new Uint8Array(length+2*r+1);
+    for(let line=0;line<lines;line++){
+      const index=i=>axis===0?line*w+i:i*w+line;
+      const read=i=>i<0||i>=length?0:input[index(i)];
+      let head=0,tail=0,sum=0;
+      for(let i=-r;i<length+r;i++){
+        const value=read(i),expired=i-2*r-1;
+        if(kind==='mean'){sum+=value-read(expired);}
+        else{
+          while(head<tail&&queue[head]<=expired)head++;
+          while(head<tail&&(kind==='max'?values[tail-1]<=value:values[tail-1]>=value))tail--;
+          queue[tail]=i;values[tail++]=value;
+        }
+        if(i>=r)out[index(i-r)]=kind==='mean'?sum/(2*r+1):values[head];
+      }
     }return out;
   }
   if(expand){const mode=ref.expand>0?'max':'min';a=pass(pass(a,expand,0,mode),expand,1,mode);}
