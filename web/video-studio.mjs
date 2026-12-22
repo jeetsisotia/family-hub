@@ -86,8 +86,9 @@ function drawFrame(video,dest,clip,transition=null,skipDissolve=false) {
     ctx.fillStyle='#000';ctx.fillRect(0,0,dest.width,dest.height);
     if(canColour)ctx.filter=gradeFilter(clip.grade);
     else if(BASIC_KEYS.some(k=>clip.grade[k]))throw new Error('Basic colour filters are unavailable in this browser.');
-    const {width:w,height:h,left,top}=fitFrame(video.videoWidth,video.videoHeight,dest.width,dest.height);
-    if(clip.motionKeys){const crop=editorCore.motionCrop(clip,video.currentTime,video.videoWidth,video.videoHeight);ctx.drawImage(video,crop.x,crop.y,crop.width,crop.height,left,top,w,h);}
+    const {width:w,height:h,left,top}=clip.reframeKeys?{width:dest.width,height:dest.height,left:0,top:0}:fitFrame(video.videoWidth,video.videoHeight,dest.width,dest.height);
+    if(clip.reframeKeys){const crop=editorCore.smartCropRect(clip,video.currentTime,video.videoWidth,video.videoHeight,dest.width,dest.height);ctx.drawImage(video,crop.x,crop.y,crop.width,crop.height,0,0,w,h);}
+    else if(clip.motionKeys){const crop=editorCore.motionCrop(clip,video.currentTime,video.videoWidth,video.videoHeight);ctx.drawImage(video,crop.x,crop.y,crop.width,crop.height,left,top,w,h);}
     else ctx.drawImage(video,left,top,w,h);
     if(canColour)ctx.filter='none';
     if(TONE_KEYS.some(k=>clip.grade[k])){
@@ -233,23 +234,24 @@ function exportChoice(){
   if(p.clips.some(c=>c.visualLayers?.some(l=>editorCore.isMovingVisualLayer?.(l)?sources.get(l.source.id)?.frames?.length!==editorCore.movingLayerFrameCount(l.source):!sources.get(l.source.id)?.bitmap)))return null;
   if(original&&typeof File==='function'&&sources.has(original.source.id))return {mode:'original',original};
   const mime=exportSupport();if(!mime)return null;
+  const optimize=plan=>typeof editorCore.optimizeExportPlan==='function'&&typeof $==='function'&&$('exportProfile')?editorCore.optimizeExportPlan(p,plan,$('exportProfile').value):plan;
   try{
     if(p.clips.some(c=>c.rampStep)){
-      const plan=editorCore.experimentalRampExportPlan(p);if(!plan.segments.every(s=>sources.has(s.clip.source.id)))return null;
+      const plan=optimize(editorCore.experimentalRampExportPlan(p));if(!plan.segments.every(s=>sources.has(s.clip.source.id)))return null;
       return {mode:'ramp',plan,mime};
     }
     if(typeof editorCore.audioExportPlan==='function'&&editorCore.hasAudioEdits(p)){
-      const plan=editorCore.audioExportPlan(p);
+      const plan=optimize(editorCore.audioExportPlan(p));
       if(plan.audioMix.some(t=>!t.nativeClip)&&!(window.OfflineAudioContext||window.webkitOfflineAudioContext))return null;
       if(!plan.audioMix.every(t=>sources.has(t.source.id))||!plan.segments?.every(s=>sources.has(s.clip.source.id)))return null;
       return {mode:'audio',plan,mime};
     }
     if(p.clips.length>1&&typeof editorCore.experimentalSequenceExportPlan==='function'){
-      const plan=editorCore.experimentalSequenceExportPlan(p);
+      const plan=optimize(editorCore.experimentalSequenceExportPlan(p));
       if(!plan.segments.every(s=>sources.has(s.clip.source.id)))return null;
       return {mode:'sequence',plan,mime};
     }
-    return {mode:'record',plan:exportPlan(p),mime};
+    return {mode:'record',plan:optimize(exportPlan(p)),mime};
   }catch{return null;}
 }
 // New Auto Edit controls are optional: a previously cached page or missing
@@ -273,7 +275,7 @@ function syncAutoEdit(){
   const ui=autoEditUI();if(!ui)return;
   const running=!!analysisAbort,block=busy()||loading||document.hidden;
   ui.mode.disabled=block;ui.targetLabel.hidden=ui.mode.value!=='custom';ui.target.disabled=block||ui.targetLabel.hidden;
-  ui.analyze.disabled=block||!project().clips.length||!!project().audioTracks||project().clips.some(c=>Object.hasOwn(c,'audio')||Object.hasOwn(c,'visualLayers')||Object.hasOwn(c,'visualEffects')||Object.hasOwn(c,'motionKeys')||c.rampStep||c.textCues);
+  ui.analyze.disabled=block||!project().clips.length||!!project().audioTracks||project().clips.some(c=>Object.hasOwn(c,'audio')||Object.hasOwn(c,'visualLayers')||Object.hasOwn(c,'visualEffects')||Object.hasOwn(c,'motionKeys')||c.rampStep||c.textCues||c.reframeKeys);
   ui.progressRow.hidden=!running;ui.cancel.disabled=!running||analysisAbort.signal.aborted;
   ui.discard.disabled=block||!autoEditResult;
   for(const button of ui.results.querySelectorAll('button[data-auto-edit-apply]'))button.disabled=block||!autoEditResult;
@@ -344,7 +346,7 @@ function renderAutoEdit(result){
   ui.status.textContent=cards.length+' editable draft(s) · '+suggestions.aspect+' · '+suggestions.analyzedFrames+' sampled frames. Review proposed cuts or choose a draft to apply; project unchanged.';
 }
 async function analyzeAutoEdit(){
-  if(project().audioTracks||project().clips.some(c=>Object.hasOwn(c,'audio')||Object.hasOwn(c,'visualLayers')||Object.hasOwn(c,'visualEffects')||Object.hasOwn(c,'motionKeys')||c.rampStep||c.textCues))return;
+  if(project().audioTracks||project().clips.some(c=>Object.hasOwn(c,'audio')||Object.hasOwn(c,'visualLayers')||Object.hasOwn(c,'visualEffects')||Object.hasOwn(c,'motionKeys')||c.rampStep||c.textCues||c.reframeKeys))return;
   const ui=autoEditUI();if(!ui||busy()||loading||document.hidden||!project().clips.length)return;
   const options={mode:ui.mode.value};
   if(options.mode==='custom'){
@@ -547,6 +549,7 @@ async function prepareDraftDownload(verified=false){
     if([...job.captured.clips,...(job.captured.audioTracks??[])].some(t=>t.audio?.normalization||t.audio?.eq||t.audio?.compress)&&module.VIDEO_DRAFT_PROCESS_VERSION!==10)throw new Error('Audio processing draft tools need a refresh.');
     if(job.captured.clips.some(c=>c.visualLayers)&&module.VIDEO_DRAFT_LAYER_VERSION!==12)throw new Error('Image layer draft tools need a refresh.');
     if(job.captured.clips.some(c=>c.visualLayers?.some(l=>editorCore.isMovingVisualLayer?.(l)))&&module.VIDEO_DRAFT_MOVING_LAYER_VERSION!==14)throw new Error('Moving layer draft tools need a refresh.');
+    if(job.captured.clips.some(c=>c.reframeKeys)&&module.VIDEO_DRAFT_REFRAME_VERSION!==22)throw new Error('Smart crop draft tools need a refresh.');
     if(job.captured.clips.some(c=>editorCore.hasWordTextEdits?.(c))&&module.VIDEO_DRAFT_WORD_TEXT_VERSION!==20)throw new Error('Word text draft tools need a refresh.');
     if(job.captured.clips.some(c=>c.textCues)&&module.VIDEO_DRAFT_TEXT_VERSION!==18)throw new Error('Text draft tools need a refresh.');
     if(job.captured.clips.some(c=>c.visualEffects||c.motionKeys||c.rampStep)&&module.VIDEO_DRAFT_MOTION_VERSION!==16)throw new Error('Motion draft tools need a refresh.');
@@ -629,6 +632,7 @@ async function openDraftFile(file){
       if([...sources.values()].filter(s=>s.bitmap||s.frames).length+overlays.length>editorCore.VISUAL_LAYER_LIMITS.sources||
          moving+[...sources.values()].filter(s=>s.frames).length>(editorCore.MOVING_LAYER_LIMITS?.sourceCount??0))throw new Error('Visual layer memory limit: clear unused edit history or the temporary project before restoring this draft.');
     }
+    if(parsed.project.clips.some(c=>c.reframeKeys)&&typeof editorCore.smartCropRect!=='function')throw new Error('Smart crop tools need a refresh.');
     if(parsed.project.clips.some(c=>c.textCues)&&typeof editorCore.validateTextCues!=='function')throw new Error('Text tools need a refresh.');
     if(parsed.project.clips.some(c=>c.visualEffects||c.motionKeys||c.rampStep)&&typeof editorCore.motionAt!=='function')throw new Error('Motion tools need a refresh.');
     if(!parsed.project.clips.length)throw new Error('This draft contains no video clips.');
@@ -844,7 +848,7 @@ async function renderAdvancedPreview(task){
     const ctx=scratch.getContext('2d');if(!ctx||!drawFrame(player,scratch,{...baseClip,title:''}))throw new Error('Frame unavailable.');
     // Grade the video pixels, not the letterbox or overlay. The same basic
     // colour/tone renderer runs first; titles are composited after grading.
-    const {left,top,width,height}=fitFrame(player.videoWidth,player.videoHeight,size.width,size.height);
+    const {left,top,width,height}=clip.reframeKeys?{left:0,top:0,width:size.width,height:size.height}:fitFrame(player.videoWidth,player.videoHeight,size.width,size.height);
     const image=ctx.getImageData(left,top,width,height);
     task.processor=module.createAdvancedGradePreview();
     const pixels=await task.processor.process(image.data,width,height,grade,{signal:controller.signal});
@@ -1097,7 +1101,7 @@ function sync(){
     if($('clipSpeed'))$('clipSpeed').value=String(clipSpeed(c));
     for(const key of [...BASIC_KEYS,...TONE_KEYS]){$(key).value=String(c.grade[key]);$(key+'Value').textContent=String(c.grade[key]);}
   }
-  syncAdvancedUI();syncAdvancedPreviewDisplay();syncTimelineEdits();if(typeof syncAudioUI==='function')syncAudioUI();if(typeof syncVisualLayerUI==='function')syncVisualLayerUI();if(typeof syncMotionUI==='function')syncMotionUI();if(typeof syncTextUI==='function')syncTextUI();if(typeof syncTranscriptUI==='function')syncTranscriptUI();
+  syncAdvancedUI();syncAdvancedPreviewDisplay();syncTimelineEdits();if(typeof syncAudioUI==='function')syncAudioUI();if(typeof syncVisualLayerUI==='function')syncVisualLayerUI();if(typeof syncMotionUI==='function')syncMotionUI();if(typeof syncTextUI==='function')syncTextUI();if(typeof syncTranscriptUI==='function')syncTranscriptUI();if(typeof syncSmartUI==='function')syncSmartUI();
   $('limits').textContent='The active project is temporary; save a separate metadata draft to resume later. Clear or leave this page to remove local media. '+(!canColour?'Basic colour rendering is unsupported here. ':'')+(!canTone?'Manual tone rendering is unsupported here. ':'')+
     'No fixed video import byte, duration, source-count or clip-count quota; image layers have separate limits. Device resources and decoding still apply (4096 px source edge). Undo/redo retains 30 edit steps; clear edit history to release removed media. An unchanged single clip can be saved without re-encoding or a fixed byte quota; original metadata is retained. '+(!exportSupport()?'This browser cannot record the edited canvas with audio. ': 'Experimental edited export: 1–60 sec, up to 32 clips, up to 1280 px, 30 fps target; temporary 100 MiB recording buffer for memory safety. Preview volume control may vary by browser. ')+
     'Manual tone uses a reduced-resolution preview; export with manual tone is disabled pending frame-rate and colour-quality verification. Advanced grading offers paused-frame SDR preview only; playback and export with advanced grades are disabled. Ordinary speed edits remain preview-only; stepped ramps have a separate experimental export without audio edits. Multi-clip and mixed-audio exports are experimental; review the saved file.';
@@ -2696,7 +2700,7 @@ function clear(){
 }
 $('clear').onclick=()=>{if((!sources.size&&!draftJob)||confirm('Discard the temporary project? Original files will not be changed.'))clear();};
 window.addEventListener('pagehide',clear);
-document.addEventListener('visibilitychange',()=>{if(document.hidden){if(typeof transcriptJob!=='undefined')transcriptJob?.abort();if(typeof translationCheck!=='undefined'){translationCheck?.abort();translationCheck=null;}if(typeof captionRecognitionJob!=='undefined')captionRecognitionJob?.abort();if(typeof cancelSubtitleTrim==='function')cancelSubtitleTrim();invalidateAdvancedPreview();previewStop();exportAbort?.abort();if(analysisAbort||autoEditResult)interruptAutoEdit('Auto Edit cleared when page was hidden. Analyze again.');}else if(current()&&Object.hasOwn(current(),'advancedGrade'))paint();syncAutoEdit();syncAdvancedUI();syncTimelineEdits();if(typeof syncProjectTransport==='function')syncProjectTransport();if(typeof syncAudioUI==='function')syncAudioUI();if(typeof syncVisualLayerUI==='function')syncVisualLayerUI();if(typeof syncTranscriptUI==='function')syncTranscriptUI();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){if(typeof smartJob!=='undefined')smartJob?.abort();if(typeof transcriptJob!=='undefined')transcriptJob?.abort();if(typeof translationCheck!=='undefined'){translationCheck?.abort();translationCheck=null;}if(typeof captionRecognitionJob!=='undefined')captionRecognitionJob?.abort();if(typeof cancelSubtitleTrim==='function')cancelSubtitleTrim();invalidateAdvancedPreview();previewStop();exportAbort?.abort();if(analysisAbort||autoEditResult)interruptAutoEdit('Auto Edit cleared when page was hidden. Analyze again.');}else if(current()&&Object.hasOwn(current(),'advancedGrade'))paint();syncAutoEdit();syncAdvancedUI();syncTimelineEdits();if(typeof syncProjectTransport==='function')syncProjectTransport();if(typeof syncAudioUI==='function')syncAudioUI();if(typeof syncVisualLayerUI==='function')syncVisualLayerUI();if(typeof syncTranscriptUI==='function')syncTranscriptUI();if(typeof syncSmartUI==='function')syncSmartUI();});
 
 // Real-time recording is not an offline renderer: fail closed on material
 // gaps or decoder interruptions instead of exporting a stretched/frozen frame.
@@ -2878,7 +2882,7 @@ async function recordSequence(plan,mime,signal,onProgress){
     if(audioTracks.length!==1||videoTracks.length!==1||[...audioTracks,...videoTracks].some(t=>t.readyState!=='live'))
       throw new Error('Audio/video recording unavailable.');
     const tracks=[...audioTracks,...videoTracks];audioTracks.forEach(t=>stream.addTrack(t));
-    recorder=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:8_000_000,audioBitsPerSecond:128_000});
+    recorder=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:plan.videoBitrate??8_000_000,audioBitsPerSecond:128_000});
     let recordedBytes=0;
     recorder.ondataavailable=e=>{
       if(!acceptingChunks||recordingError||!e.data.size)return;
@@ -2908,7 +2912,7 @@ async function recordSequence(plan,mime,signal,onProgress){
       }
       const activeVideo=video;
       const ended=new Promise((resolve,reject)=>{
-        let done=false,lastTime=activeVideo.currentTime,progressFrame=false,playing=false;
+        let done=false,lastTime=activeVideo.currentTime,lastDrawTime=activeVideo.currentTime,progressFrame=false,playing=false;
         const finish=e=>{
           if(done)return;done=true;cancelAnimationFrame(animation);clearTimeout(timeout);
           signal.removeEventListener('abort',cancel);activeVideo.removeEventListener('error',fail);
@@ -2929,7 +2933,10 @@ async function recordSequence(plan,mime,signal,onProgress){
             if(!playing||!progressFrame)throw new Error('No advancing video frames were rendered. No file was saved.');
             onProgress(Math.min(1,segment.projectEnd/plan.duration));finish();return;
           }
-          if(!(transition?drawFrame(activeVideo,out,clip,transition):drawFrame(activeVideo,out,clip)))throw new Error('A video frame could not be rendered. No file was saved.');
+          if((time-lastDrawTime)/segment.speed>=1/32||!progressFrame){
+            if(!(transition?drawFrame(activeVideo,out,clip,transition):drawFrame(activeVideo,out,clip)))throw new Error('A video frame could not be rendered. No file was saved.');
+            lastDrawTime=time;
+          }
           if((time-clip.start)/segment.speed>RECORD_END_EPSILON)progressFrame=true;
           lastTime=Math.max(lastTime,time);
           onProgress(Math.min(1,Math.max(0,(segment.projectStart+Math.max(0,lastTime-clip.start)/segment.speed)/plan.duration)));
@@ -3272,6 +3279,100 @@ function initTextW39(){
   }catch(e){status(errorText(e));}};
 }
 
+// W41 analysis shares the bounded local decoder, but is separate from the
+// legacy Auto Edit planner so advanced timeline edits remain intact.
+let smartState=null,smartJob=null;
+function smartOptions(){
+  const targetSeconds=Number($('smartTarget').value),threshold=Number($('smartSensitivity').value);
+  if($('smartTarget').value===''||!Number.isFinite(targetSeconds)||targetSeconds<1||targetSeconds>60)throw new Error('Choose a short duration from 1 to 60 seconds.');
+  return {targetSeconds,threshold};
+}
+function smartCurrent(){
+  if(smartState&&smartState.owner!==project())smartState=null;
+  return smartState;
+}
+function syncSmartUI(){
+  if(!$('smartPanel'))return;
+  const p=project(),c=current(),s=smartCurrent(),blocked=busy()||loading||document.hidden;
+  $('smartPanel').hidden=false;$('smartAnalyze').disabled=blocked||!p.clips.length;
+  $('smartTarget').disabled=$('smartSensitivity').disabled=$('smartVertical').disabled=$('smartTrack').disabled=blocked;
+  const scenes=s?.plan.scenes.find(x=>x.clipId===c?.id)?.cuts??[],analysis=s?.analyses.find(a=>a.clipId===c?.id);
+  $('smartSplit').disabled=blocked||!previewReady||!scenes.length||!!editorCore.smartEditBlock?.(p,c?.id);
+  $('smartApply').disabled=blocked||!s?.selected.size;
+  $('smartReframe').disabled=blocked||!previewReady||!analysis||!!c?.motionKeys;
+  $('smartReset').disabled=blocked||!c?.reframeKeys;
+  if($('exportProfile'))$('exportProfile').disabled=blocked||!!originalCopyPlan(p);
+  const statusText=s?s.plan.frames+' sampled frames · '+s.plan.scenes.reduce((n,q)=>n+q.cuts.length,0)+' likely scene cuts · '+s.plan.duration.toFixed(2)+' s suggested. Review highlights below.':p.clips.length?'Analyze local videos to detect scenes and propose highlights.':'Choose local videos to begin.';
+  $('smartStatus').textContent=statusText;
+  const sceneHost=$('smartScenes'),highlightHost=$('smartHighlights');
+  const seek=(clip,time)=>{if(project()===p&&!busy()&&!loading)void choose(clip.id,{time:Math.max(clip.start,Math.min(clip.end-.001,time))});};
+  if(!s||s.renderScenes!==c||s.renderBlocked!==blocked){
+    sceneHost.replaceChildren(...scenes.map(q=>{const row=document.createElement('div');row.className='transcript-suggestion';const name=document.createElement('span'),b=document.createElement('button');name.textContent='Scene cut · '+q.time.toFixed(2)+' source s';b.type='button';b.textContent='Seek';b.disabled=blocked;b.onclick=()=>seek(c,q.time);row.append(name,b);return row;}));
+    if(s)s.renderScenes=c;
+  }
+  if(!s||s.rendered!==s.plan||s.renderBlocked!==blocked){
+    highlightHost.replaceChildren(...(s?.plan.segments??[]).map((q,i)=>{
+      const clip=p.clips.find(c=>c.id===q.clipId),row=document.createElement('div');row.className='transcript-suggestion';
+      const label=document.createElement('label'),check=document.createElement('input'),name=document.createElement('span'),b=document.createElement('button');
+      check.type='checkbox';check.checked=s.selected.has(i);check.disabled=blocked;name.textContent=(clip?.source.name??'Clip')+' · '+q.start.toFixed(2)+'–'+q.end.toFixed(2)+'s ('+q.duration.toFixed(2)+'s)';
+      check.onchange=()=>{if(smartCurrent()!==s||busy())return;if(check.checked)s.selected.add(i);else s.selected.delete(i);$('smartApply').disabled=!s.selected.size;};label.append(check,name);
+      b.type='button';b.textContent='Seek';b.disabled=blocked;b.onclick=()=>{if(clip)seek(clip,q.start);};row.append(label,b);return row;
+    }));
+    if(s)s.rendered=s.plan;
+  }
+  if(s)s.renderBlocked=blocked;
+}
+function replanSmart(){
+  const s=smartCurrent();if(!s||busy())return;
+  try{s.plan=s.planner.suggestSmartHighlights(s.owner,s.analyses,smartOptions());s.selected=new Set(s.plan.segments.map((_,i)=>i));s.renderScenes=null;syncSmartUI();}catch(e){status(errorText(e));}
+}
+async function analyzeSmartVideos(){
+  if(busy()||loading||document.hidden||!project().clips.length)return;
+  let options;try{options=smartOptions();}catch(e){status(errorText(e));return;}
+  const p=project(),files=new Map();for(const c of p.clips){const file=sources.get(c.source.id)?.file;if(!file){status('Missing local source. Re-import the video.');return;}files.set(c.source.id,file);}
+  previewStop();const controller=new AbortController(),signal=controller.signal;importAbort=smartJob=controller;
+  $('cancelImport').disabled=false;$('importProgress').max=1;$('importProgress').value=0;sync();status('Analyzing local scene changes and visual saliency…');
+  try{
+    const modules=await loadAutoEditModules(signal);signalCheck(signal);
+    if(typeof modules.sampler.sampleSmartEditProject!=='function'||typeof modules.planner.suggestSmartHighlights!=='function')throw new Error('Smart editing tools need a refresh.');
+    const analyses=await modules.sampler.sampleSmartEditProject(p,files,{signal,onProgress:({completed,total})=>{if(importAbort===controller&&!signal.aborted){$('importProgress').max=Math.max(1,total);$('importProgress').value=completed;}}});
+    if(signal.aborted||project()!==p||importAbort!==controller||document.hidden||!matchingAutoEditFiles(files))return;
+    const plan=modules.planner.suggestSmartHighlights(p,analyses,options);
+    smartState={owner:p,analyses,planner:modules.planner,plan,selected:new Set(plan.segments.map((_,i)=>i))};importAbort=null;sync();status('Scene and highlight suggestions ready. Review before applying.');
+  }catch(e){if(importAbort===controller)status(signal.aborted?'Smart analysis cancelled. Project unchanged.':errorText(e)+' Project unchanged.');}
+  finally{if(smartJob===controller)smartJob=null;if(importAbort===controller){importAbort=null;sync();}}
+}
+function applySmartShort(){
+  const s=smartCurrent();if(!s||busy()||loading)return;
+  try{
+    const segments=s.plan.segments.filter((_,i)=>s.selected.has(i));if(!segments.length)throw new Error('Select highlights first.');
+    let next=editorCore.applyHighlightMontage(s.owner,segments,uuid,captionLanguage());
+    if($('smartVertical').checked){
+      next=setProjectAspect(next,'9:16');for(const [i,c] of next.clips.entries()){
+        const original=segments[i],a=s.analyses.find(a=>a.clipId===original.clipId);if(!a)throw new Error('Missing highlight framing analysis.');
+        next=editorCore.setSmartReframe(next,c.id,s.planner.smartReframeKeys(a,c.start,c.end,$('smartTrack').checked));
+      }
+    }
+    if(!confirm('Create a '+totalDuration(next).toFixed(2)+'-second short with '+next.clips.length+' highlights? Captions and retained audio will follow the new timeline. Undo restores the original project.'))return;
+    previewStop();commit(next,next.clips[0].id,true);status('Short-video draft created. Review cropping, captions and audio before export.');
+  }catch(e){status(errorText(e));}
+}
+function initSmartUI(){
+  if(!$('smartPanel')||typeof editorCore.setSmartReframe!=='function')return;
+  $('smartAnalyze').onclick=analyzeSmartVideos;$('smartTarget').onchange=$('smartSensitivity').onchange=replanSmart;
+  $('smartApply').onclick=applySmartShort;
+  $('smartSplit').onclick=()=>{const s=smartCurrent(),c=current();if(!s||!c||busy()||loading)return;try{
+    const points=s.plan.scenes.find(x=>x.clipId===c.id)?.cuts.map(q=>q.time)??[];if(!points.length)return;
+    const next=editorCore.applyTranscriptEdit(s.owner,c.id,{points,language:captionLanguage()},uuid);previewStop();commit(next,c.id,true);status('Scene boundaries applied. Review the individual clips.');
+  }catch(e){status(errorText(e));}};
+  $('smartReframe').onclick=()=>{const s=smartCurrent(),c=current(),a=s?.analyses.find(q=>q.clipId===c?.id);if(!a||!c||busy()||loading)return;try{
+    let next=setProjectAspect(project(),'9:16');next=editorCore.setSmartReframe(next,c.id,s.planner.smartReframeKeys(a,c.start,c.end,$('smartTrack').checked));
+    previewStop();commit(next);status('Vertical smart crop applied to selected clip. Review the salient region in preview.');
+  }catch(e){status(errorText(e));}};
+  $('smartReset').onclick=()=>{const c=current();if(!c||busy()||loading)return;previewStop();commit(editorCore.setSmartReframe(project(),c.id,[]));status('Selected clip restored to fit framing.');};
+  $('exportProfile')?.addEventListener('change',()=>{discardResult();sync();});
+}
+
 // W40 transient analysis and translation state. No waveform, transcript
 // candidates or model handles are persisted outside the existing draft.
 let transcriptState=null,transcriptJob=null,translationPair=null,translationCheck=null;
@@ -3309,7 +3410,7 @@ function syncTranscriptUI(){
   $('transcriptAddCut').disabled=!canEdit;
   $('transcriptSelectAll').disabled=!canEdit||!s.suggestions.length;$('transcriptClear').disabled=blocked||!s.suggestions.length;
   $('transcriptApply').disabled=!canEdit||!s.suggestions.some(x=>x.selected);
-  $('transcriptBlock').textContent=reason??'Selected edits ripple subsequent clips. Original media remains unchanged; one undo restores the previous project.';
+  $('transcriptBlock').textContent=reason??'Selected edits ripple subsequent clips and remap retained independent audio. Affected fades or compression may block cuts. One undo restores the previous project.';
   $('transcriptInfo').textContent=(s.frames?'Local audio analyzed. ':'Analyze audio to find quiet gaps or refine timing. ')+s.words.length+' transcript words; '+s.suggestions.length+' proposals. Word timestamps may be estimates.'+(s.wordError?' '+s.wordError:'');
   if(s.rendered!==s.suggestions||s.renderBlocked!==blocked){
     s.rendered=s.suggestions;s.renderBlocked=blocked;
@@ -3513,6 +3614,7 @@ function initTextUI(){
 initInspector();
 initAdvancedUI();
 initAutoEdit();
+initSmartUI();
 initDraft();
 initTimelineEdits();
 initVisualTimeline();

@@ -11,6 +11,7 @@
   <a href="./#studio" class="back" aria-label="Return to SARAH AI Studio"><span aria-hidden="true">‹</span> SARAH AI</a>
   <h1>Video Studio</h1>
   <button id="export" class="primary" disabled>Export clip</button>
+  <label class="export-profile">Edited export<select id="exportProfile"><option value="standard">Standard · up to 1280 px</option><option value="balanced">Balanced · up to 960 px</option><option value="compact">Compact · up to 640 px</option></select></label>
   </div>
 </header>
 <main class="workspace">
@@ -145,7 +146,7 @@
   </section>
   <section id="autoEditPanel" class="auto-edit" aria-labelledby="autoEditHeading" hidden>
     <div class="panel-heading"><h2 id="autoEditHeading">Auto Edit</h2><span class="local-indicator">On-device draft suggestions</span></div>
-    <p class="auto-edit-note">Suggest cuts from visual detail, lighting and frame changes. No uploads, face changes or semantic recognition. Original videos remain untouched. Auto Edit is unavailable after audio, visual-layer, text or motion/transition edits.</p>
+    <p class="auto-edit-note">Suggest cuts from visual detail, lighting and frame changes. No uploads, face changes or semantic recognition. Original videos remain untouched. Basic Auto Edit is unavailable after audio, visual-layer, text, smart crop or motion/transition edits. Use Smart scenes for advanced timelines.</p>
     <div class="auto-edit-inputs">
       <label>Video format <select id="autoEditMode" disabled><option value="reels">Reels · 9:16</option><option value="story">Stories · 9:16</option><option value="post">Posts · 4:5</option><option value="vlog">Vlog · 16:9</option><option value="cinematic">Cinematic · 16:9</option><option value="travel">Travel · 16:9</option><option value="custom">Custom · original framing</option></select></label>
       <label id="autoEditTargetLabel" hidden>Target duration (sec)<input id="autoEditTarget" type="number" inputmode="decimal" min=".1" max="3600" step=".1" value="30" disabled></label>
@@ -159,6 +160,20 @@
     <div id="autoEditResults" class="auto-edit-results" aria-label="Editable draft suggestions" hidden></div>
     <button id="autoEditDiscard" type="button" hidden disabled>Discard suggestions</button>
     <p class="auto-edit-note">Analysis samples up to 64 clips and 240 small frames, not every frame. Suggestions may be shorter than requested. Review proposed cut ranges and timing before applying a draft; this inspection is not video playback. Apply one draft, then adjust it or Undo. No automatic speed changes, effects or audio edits. Existing export limitations still apply.</p>
+  </section>
+  <section id="smartPanel" class="auto-edit" aria-labelledby="smartHeading" hidden>
+    <h2 id="smartHeading">Smart scenes &amp; short videos</h2>
+    <p class="notice">Local visual analysis uses frame changes, detail, motion and contrast. It estimates scene boundaries and salient regions, not people or object identity.</p>
+    <div class="pair"><label>Target short (s)<input id="smartTarget" type="number" min="1" max="60" step=".5" value="30"></label><label>Scene sensitivity<select id="smartSensitivity"><option value=".42">Fewer cuts</option><option value=".32" selected>Balanced</option><option value=".20">More cuts</option></select></label></div>
+    <div class="audio-actions"><button id="smartAnalyze" type="button" class="primary">Analyze scenes &amp; highlights</button><button id="smartSplit" type="button">Split selected clip at scenes</button></div>
+    <p id="smartStatus" role="status" aria-live="polite"></p>
+    <div id="smartScenes" class="transcript-suggestions"></div>
+    <h3>Suggested highlights</h3>
+    <div id="smartHighlights" class="transcript-suggestions"></div>
+    <label class="audio-check"><input id="smartVertical" type="checkbox" checked> Generate 9:16 short with smart crop</label>
+    <label class="audio-check"><input id="smartTrack" type="checkbox" checked> Follow salient region over time</label>
+    <div class="audio-actions"><button id="smartApply" type="button">Create short from selected highlights</button><button id="smartReframe" type="button">Apply vertical crop to selected clip</button><button id="smartReset" type="button">Remove selected clip's smart crop</button></div>
+    <p class="notice">Review cuts before applying. Smart crop fills the frame and can crop off-screen content; other project aspect ratios are available in the project controls. Cuts can remap independent audio, but affected fades and compression may require manual edits.</p>
   </section>
 </section>
 </div>

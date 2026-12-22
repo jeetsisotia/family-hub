@@ -233,6 +233,7 @@ export function motionCrop(c,time,width,height){
 export function setMotionKey(p,id,key){
   const i=locate(p,id),c=p.clips[i],points=validateMotionKeys(c);
   if(!key||Reflect.ownKeys(key).length!==4||['time','zoom','x','y'].some(k=>!Object.hasOwn(key,k)))throw new Error('Invalid motion key.');
+  if(c.reframeKeys)throw new Error('Remove smart reframing before manual motion edits.');
   const next={...c,motionKeys:[...points.filter(q=>q.time!==key.time),key].sort((a,b)=>a.time-b.time)};
   next.motionKeys=Object.freeze(validateMotionKeys(next));
   if(JSON.stringify(points)===JSON.stringify(next.motionKeys))return p;
@@ -565,7 +566,7 @@ function validateTimelineEditClip(c){
     if(!d?.enumerable||!Object.hasOwn(d,'value'))throw new Error('Invalid clip grade.');
     finite(d.value,-100,100,key);
   }
-  clipAudioState(c);validateTextCues(c);validateVisualLayers(c);clipVisualEffects(c);validateMotionKeys(c);if(Object.hasOwn(c,'rampStep')&&c.rampStep!==true)throw new Error('Invalid speed ramp marker.');return clipAdvancedGrade(c);
+  clipAudioState(c);validateTextCues(c);validateVisualLayers(c);clipVisualEffects(c);validateMotionKeys(c);validateReframeKeys(c);if(Object.hasOwn(c,'rampStep')&&c.rampStep!==true)throw new Error('Invalid speed ramp marker.');return clipAdvancedGrade(c);
 }
 // Copy the edit, not the media. The retained source ID is shared with the
 // original and every history state; the new clip ID is independently edited.
@@ -1002,7 +1003,7 @@ function validatedSequencePlan(p,allowSpeed) {
       clipAdvancedGrade(c);
       throw new Error('Advanced grade export is held until frame-rate and colour quality are verified.');
     }
-    if(!c||Reflect.ownKeys(c).length!==knownClipKeys.length+(hasSpeed?1:0)+['visualLayers','visualEffects','motionKeys','rampStep','textCues'].filter(k=>Object.hasOwn(c,k)).length||!knownClipKeys.every(k=>Object.hasOwn(c,k)))
+    if(!c||Reflect.ownKeys(c).length!==knownClipKeys.length+(hasSpeed?1:0)+['visualLayers','visualEffects','motionKeys','rampStep','textCues','reframeKeys'].filter(k=>Object.hasOwn(c,k)).length||!knownClipKeys.every(k=>Object.hasOwn(c,k)))
       throw new Error('Unsupported clip edits.');
     identifier(c.id);const source=validateSource(c.source);
     const signature=JSON.stringify(source);
@@ -1016,13 +1017,13 @@ function validatedSequencePlan(p,allowSpeed) {
     const volume=finite(c.volume,0,1,'volume');
     if(typeof c.title!=='string'||c.title.length>120)throw new Error('Invalid title.');
     const speed=clipSpeed(c);if(Object.hasOwn(c,'rampStep')&&c.rampStep!==true)throw new Error('Invalid speed ramp marker.');
-    return {id:c.id,source,start:c.start,end:c.end,grade:adjustments,volume,title:c.title,...(speed===1?{}:{speed}),...(Object.hasOwn(c,'visualLayers')?{visualLayers:validateVisualLayers(c)}:{}),...(c.textCues?{textCues:validateTextCues(c)}:{}),...(Object.hasOwn(c,'visualEffects')?{visualEffects:clipVisualEffects(c)}:{}),...(Object.hasOwn(c,'motionKeys')?{motionKeys:validateMotionKeys(c)}:{}),...(c.rampStep?{rampStep:true}:{})};
+    return {id:c.id,source,start:c.start,end:c.end,grade:adjustments,volume,title:c.title,...(speed===1?{}:{speed}),...(Object.hasOwn(c,'visualLayers')?{visualLayers:validateVisualLayers(c)}:{}),...(c.textCues?{textCues:validateTextCues(c)}:{}),...(Object.hasOwn(c,'visualEffects')?{visualEffects:clipVisualEffects(c)}:{}),...(Object.hasOwn(c,'motionKeys')?{motionKeys:validateMotionKeys(c)}:{}),...(Object.hasOwn(c,'reframeKeys')?{reframeKeys:validateReframeKeys(c)}:{}),...(c.rampStep?{rampStep:true}:{})};
   });
   const snapshot={...p,clips},timeline=buildTimeline(snapshot);
   const duration=finite(timeline.duration,1,LIMITS.exportSeconds,'export duration (1–60s)');
   const {width,height}=projectFrameSize(snapshot,clips[0],1280);
   return {duration,width,height,segments:timeline.segments.map((segment,i)=>({
-    ...segment,clip:clips[i],fit:fitFrame(clips[i].source.width,clips[i].source.height,width,height)
+    ...segment,clip:clips[i],fit:clips[i].reframeKeys?{width,height,left:0,top:0}:fitFrame(clips[i].source.width,clips[i].source.height,width,height)
   }))};
 }
 export function exportPlan(p) {
@@ -1458,11 +1459,8 @@ export function segmentSuggestions(c,silences=[],minLength=1.2){
   return accepted.sort((a,b)=>a.time-b.time).map(({time,label})=>({kind:'segment',start:time,end:time,label}));
 }
 export function transcriptEditBlock(p,clipId){
-  const c=p.clips.find(c=>c.id===clipId);if(!c)return 'Choose a clip.';
-  if(p.audioTracks?.length)return 'Transcript cuts and segmentation are held while independent or detached audio is present. Remove those tracks or edit a separate project first.';
-  const i=p.clips.indexOf(c),next=p.clips[i+1];
-  if(c.audio||c.visualEffects||next?.visualEffects?.dissolve)return 'Remove clip audio effects or transitions at this cut before transcript edits, to avoid changing their timing.';
-  return null;
+  try{for(const t of trackList(p))validateAudioTrack(t);}catch{return 'Invalid independent or detached audio track.';}
+  return smartEditBlock(p,clipId);
 }
 function retainedRanges(c,cuts,points){
   const min=minimumSourceSpan(clipSpeed(c)),sorted=cuts.map(r=>{
@@ -1500,17 +1498,126 @@ export function applyTranscriptEdit(p,clipId,{cuts=[],points=[],language='en'}={
   if(!cuts.length&&!points.length)return p;
   const i=locate(p,clipId),c=p.clips[i];validateTimelineEditClip(c);
   if(points.some(t=>t<=c.start||t>=c.end))throw new Error('Segment boundary outside clip.');
-  const ranges=retainedRanges(c,cuts,[...new Set(points)]),ids=new Set(p.clips.map(c=>c.id));
+  const ranges=retainedRanges(c,cuts,[...new Set(points)]),ids=new Set([...p.clips,...trackList(p)].map(c=>c.id));
   if(p.clips.length-1+ranges.length>512)throw new Error('Project clip limit exceeded.');
   const parts=ranges.map((r,j)=>{
     const id=j?makeId():c.id;identifier(id);if(j&&ids.has(id))throw new Error('Duplicate segment ID.');ids.add(id);
     let part={...c,id,...r,grade:{...c.grade}};
     if(c.textCues)part=withText(part,c.textCues.map(q=>slicedTranscriptCue(q,r,j,ranges,language)).filter(Boolean));return part;
   });
-  const next={...p,clips:[...p.clips.slice(0,i),...parts,...p.clips.slice(i+1)]};buildTimeline(next);return validateTextProject(next);
+  const next={...p,clips:[...p.clips.slice(0,i),...parts,...p.clips.slice(i+1)]};buildTimeline(next);validateTextProject(next);
+  const retained=[...p.clips.slice(0,i).map(original=>({original,part:original})),...parts.map(part=>({original:c,part})),...p.clips.slice(i+1).map(original=>({original,part:original}))];
+  return remapRippleAudio(p,next,retainedIntervalMap(p,retained),makeId);
 }
 export function replaceTranslatedCaption(p,clipId,cueId,text,language){
   const c=p.clips[locate(p,clipId)],q=c.textCues?.find(q=>q.id===cueId&&q.kind==='caption');if(!q)throw new Error('Caption no longer exists.');
   cueText(text);const next={...q,text};if(q.words||q.style.animation==='karaoke')next.words=estimateCaptionWords(next,language);
   return setTextCue(p,clipId,next);
+}
+
+// W41: source-time subject framing; unlike manual zoom, this fills the
+// chosen output aspect and follows a normalized center without stretching.
+export const SMART_REFRAME_LIMIT=32;
+export function validateReframeKeys(c){
+  if(!Object.hasOwn(c,'reframeKeys'))return [];
+  if(c.motionKeys)throw new Error('Remove manual motion keys before smart reframing.');
+  const d=Object.getOwnPropertyDescriptor(c,'reframeKeys');if(!d?.enumerable||!Object.hasOwn(d,'value'))throw new Error('Invalid reframe keys.');
+  let last=-1;return textArray(d.value,SMART_REFRAME_LIMIT).map(q=>{
+    textRecord(q,['time','x','y']);const time=finite(q.time,0,c.source.duration,'reframe time');
+    if(time<=last)throw new Error('Reframe times must increase.');last=time;
+    return Object.freeze({time,x:finite(q.x,0,1,'reframe X'),y:finite(q.y,0,1,'reframe Y')});
+  });
+}
+export function setSmartReframe(p,clipId,keys){
+  const i=locate(p,clipId),c=p.clips[i],next={...c};if(!keys?.length)delete next.reframeKeys;
+  else{next.reframeKeys=keys;next.reframeKeys=Object.freeze(validateReframeKeys(next));}
+  return {...p,clips:p.clips.map((q,j)=>j===i?next:q)};
+}
+export function smartReframeAt(c,time){
+  const keys=c.reframeKeys??[];if(!keys.length)return {x:.5,y:.5};
+  if(time<=keys[0].time)return keys[0];
+  for(let i=1;i<keys.length;i++)if(time<=keys[i].time){
+    const a=keys[i-1],b=keys[i],t=(time-a.time)/(b.time-a.time);return {x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t};
+  }return keys.at(-1);
+}
+export function smartCropRect(c,time,w,h,outW,outH){
+  for(const value of [w,h,outW,outH])finite(value,2,LIMITS.maxEdge,'crop dimension');
+  const ratio=outW/outH,width=Math.min(w,h*ratio),height=Math.min(h,w/ratio),point=smartReframeAt(c,time);
+  const clamp=(v,max)=>Math.max(0,Math.min(max,v));
+  return {x:clamp(point.x*w-width/2,w-width),y:clamp(point.y*h-height/2,h-height),width,height};
+}
+// Retained old-project intervals map audio (including detached audio) by
+// intersection rather than global offset estimation. Contiguous intervals
+// are merged so ordinary segmentation does not split an audio track.
+export function remapRippleAudio(before,after,intervals,makeId){
+  const oldDuration=buildTimeline(before).duration,newDuration=buildTimeline(after).duration,tracks=trackList(before);
+  if(!tracks.length)return after;
+  if(!Array.isArray(intervals)||!intervals.length||typeof makeId!=='function')throw new Error('Invalid audio ripple map.');
+  const merged=[];let cursor=0,previous=0;
+  for(const r of intervals){
+    if(!Number.isFinite(r.oldStart)||!Number.isFinite(r.oldEnd)||!Number.isFinite(r.newStart)||r.oldStart<previous-1e-8||r.oldEnd<=r.oldStart||r.oldEnd>oldDuration+1e-8||Math.abs(r.newStart-cursor)>1e-8)throw new Error('Invalid audio ripple interval.');
+    const last=merged.at(-1);if(last&&Math.abs(last.oldEnd-r.oldStart)<=1e-8)last.oldEnd=r.oldEnd;else merged.push({...r});
+    cursor+=r.oldEnd-r.oldStart;previous=r.oldEnd;
+  }
+  if(Math.abs(cursor-newDuration)>1e-7)throw new Error('Audio ripple map does not match new timeline.');
+  if(merged.length===1&&Math.abs(merged[0].oldStart)<=1e-8&&Math.abs(merged[0].oldEnd-oldDuration)<=1e-8)return setTracks(after,tracks);
+  const used=new Set([...before.clips,...tracks,...after.clips].map(x=>x.id)),result=[];
+  for(const value of tracks){
+    const t=validateAudioTrack(value),duration=audioTrackDuration(t),trackEnd=t.offset+duration,speed=clipSpeed(t);
+    let count=0;
+    for(const r of merged){const begin=Math.max(t.offset,r.oldStart),end=Math.min(trackEnd,r.oldEnd);if(end<=begin+1e-9)continue;
+      const start=Math.max(t.start,Math.min(t.end,t.start+(begin-t.offset)*speed)),stop=Math.max(start,Math.min(t.end,t.start+(end-t.offset)*speed));
+      const partial=Math.abs(start-t.start)>1e-8||Math.abs(stop-t.end)>1e-8;
+      if(partial&&(t.audio.fadeIn||t.audio.fadeOut||t.audio.compress))throw new Error('A cut intersects independent audio with fades or compression. Remove those effects first to preserve audio timing.');
+      const id=count++?makeId():t.id;identifier(id);if(id!==t.id&&used.has(id)||id===t.id&&count>1)throw new Error('Duplicate ripple audio ID.');used.add(id);
+      if(stop-start<minimumSourceSpan(speed)-1e-9)throw new Error('A ripple cut leaves an audio fragment shorter than 0.1 seconds. Adjust the cut.');
+      result.push(validateAudioTrack({...t,id,start,end:stop,offset:r.newStart+begin-r.oldStart}));
+      if(result.length>256)throw new Error('Ripple audio exceeds the 256-track limit.');
+    }
+  }
+  return setTracks(after,result);
+}
+function retainedIntervalMap(p,parts){
+  const t=buildTimeline(p);let newStart=0;
+  return parts.map(({original,part})=>{
+    const s=t.byId.get(original.id),oldStart=s.projectStart+(part.start-original.start)/s.speed,oldEnd=s.projectStart+(part.end-original.start)/s.speed;
+    const entry={oldStart,oldEnd,newStart};newStart+=oldEnd-oldStart;return entry;
+  });
+}
+export function smartEditBlock(p,clipId){
+  const c=p.clips.find(c=>c.id===clipId);if(!c)return 'Choose a clip.';
+  const i=p.clips.indexOf(c),next=p.clips[i+1];
+  if(c.visualEffects||next?.visualEffects?.dissolve||c.audio?.fadeIn||c.audio?.fadeOut||c.audio?.compress)return 'Remove affected fades, compression or transitions before automated cuts.';
+  return null;
+}
+export function applyHighlightMontage(p,segments,makeId,language='en'){
+  if(!Array.isArray(segments)||!segments.length||segments.length>32||typeof makeId!=='function')throw new Error('Choose up to 32 highlight segments.');
+  const t=buildTimeline(p),groups=new Map(),reserved=new Set([...p.clips,...trackList(p)].map(x=>x.id));let lastProjectEnd=-1;
+  for(const r of segments){const s=t.byId.get(r.clipId),c=s&&p.clips[s.index];if(!c||!Number.isFinite(r.start)||!Number.isFinite(r.end)||r.start<c.start||r.end>c.end||r.end-r.start<minimumSourceSpan(s.speed)-1e-9)throw new Error('Invalid highlight segment.');
+    const oldStart=s.projectStart+(r.start-c.start)/s.speed,oldEnd=s.projectStart+(r.end-c.start)/s.speed;
+    if(oldStart<lastProjectEnd-1e-9)throw new Error('Highlights must be ordered and non-overlapping.');lastProjectEnd=oldEnd;
+    if(!groups.has(c.id))groups.set(c.id,[]);groups.get(c.id).push({start:r.start,end:r.end});
+  }
+  // Any transition changes adjacency when a montage drops footage.
+  if(p.clips.some(c=>c.visualEffects))throw new Error('Remove clip transitions before creating a highlight montage.');
+  const parts=[];
+  for(const original of p.clips){const ranges=groups.get(original.id);if(!ranges)continue;validateTimelineEditClip(original);
+    const full=ranges.length===1&&ranges[0].start===original.start&&ranges[0].end===original.end;
+    if(!full){const reason=smartEditBlock(p,original.id);if(reason)throw new Error(reason);}
+    for(const [j,r] of ranges.entries()){
+      if(full){parts.push({original,part:original});continue;}
+      const id=j?makeId():original.id;identifier(id);if(j&&reserved.has(id))throw new Error('Duplicate highlight ID.');reserved.add(id);
+      let part={...original,id,...r,grade:{...original.grade}};
+      if(original.textCues)part=withText(part,original.textCues.map(q=>slicedTranscriptCue(q,r,j,ranges,language)).filter(Boolean));parts.push({original,part});
+    }
+  }
+  let next={...p,clips:parts.map(x=>x.part)};buildTimeline(next);validateTextProject(next);
+  return remapRippleAudio(p,next,retainedIntervalMap(p,parts),makeId);
+}
+export const EXPORT_PROFILES=Object.freeze({standard:Object.freeze({edge:1280,bitrate:8000000}),balanced:Object.freeze({edge:960,bitrate:5000000}),compact:Object.freeze({edge:640,bitrate:2500000})});
+export function optimizeExportPlan(p,plan,profile='standard'){
+  if(!Object.hasOwn(EXPORT_PROFILES,profile))throw new Error('Invalid export profile.');
+  if(profile==='standard')return plan;
+  const {edge,bitrate}=EXPORT_PROFILES[profile],{width,height}=projectFrameSize(p,p.clips[0],edge);
+  return {...plan,width,height,videoBitrate:bitrate,...(plan.segments?{segments:plan.segments.map(s=>({...s,fit:s.clip.reframeKeys?{width,height,left:0,top:0}:fitFrame(s.clip.source.width,s.clip.source.height,width,height)}))}:{})};
 }

@@ -238,7 +238,7 @@ test('project transport remains separate from clip inspector and edited export g
  assert.match(script,/if\(sequenceRun\)previewStop\(\);\s*discardResult/);
  assert.match(script,/if\(sequenceRun!==run\)return;/);
  assert.match(script,/if\(p!==timelineOwner\)\{timelineCache=buildTimeline\(p\)/);
- assert.match(script,/plan:exportPlan\(p\)/);
+ assert.match(script,/plan:optimize\(exportPlan\(p\)\)/);
 });
 
 test('project transport displays exact completed offset even when media ends slightly early, and resets on stop',async()=>{

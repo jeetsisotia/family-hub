@@ -217,3 +217,87 @@ export function suggestAutoEdits(project,analyses,options={}){
   return {mode:config.mode,aspect:config.aspect,targetSeconds:config.targetSeconds,
     analyzedClips:seen.size,analyzedFrames:candidates.length,variants};
 }
+
+// W41: visual-only scene and saliency analysis. No identity/face/object
+// recognition. The small decoded samples are discarded by the sampler.
+export function analyzeSmartClipFrames(clip,samples){
+  const result=analyzeClipFrames(clip,samples);let previous=null,position={x:.5,y:.5};
+  const frames=result.frames.map((frame,i)=>{
+    const {width:w,height:h,pixels}=samples[i],n=w*h,lum=new Float32Array(n);let mean=0;
+    for(let j=0;j<n;j++){const p=j*4;mean+=(lum[j]=(.2126*pixels[p]+.7152*pixels[p+1]+.0722*pixels[p+2])/255);}
+    mean/=n;let mass=0,sx=0,sy=0,max=0;const cut=frame.comparisonSeconds===null||frame.sceneChange>=.32;
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+      const j=y*w+x,p=j*4,l=lum[j],edge=(x?Math.abs(l-lum[j-1]):0)+(y?Math.abs(l-lum[j-w]):0);
+      const chroma=(Math.max(pixels[p],pixels[p+1],pixels[p+2])-Math.min(pixels[p],pixels[p+1],pixels[p+2]))/255;
+      const delta=!cut&&previous?Math.abs(l-previous[j]):0;
+      const weight=Math.pow(.75*edge+.6*Math.abs(l-mean)+.22*chroma+1.2*delta,2);
+      const central=1-.22*Math.hypot((x+.5)/w-.5,(y+.5)/h-.5),v=weight*central;
+      mass+=v;sx+=v*(x+.5)/w;sy+=v*(y+.5)/h;max=Math.max(max,v);
+    }
+    const confidence=mass>1e-8?clamp01((max/(mass/n)-1)/12)*clamp01(mass/n/.012):0;
+    const target=mass>1e-8&&confidence>.08?{x:sx/mass,y:sy/mass}:{x:.5,y:.5};
+    const alpha=cut?1:Math.max(.15,Math.min(.65,confidence*.8));
+    position={x:clamp01(position.x+(target.x-position.x)*alpha),y:clamp01(position.y+(target.y-position.y)*alpha)};
+    previous=lum;return {...frame,focus:{...position,confidence}};
+  });
+  return {...result,frames};
+}
+export function smartSceneCuts(analysis,threshold=.32,minGap=.5){
+  number(threshold,.1,.85,'scene sensitivity');number(minGap,.25,5,'scene gap');
+  if(!analysis||!Number.isFinite(analysis.start)||!Number.isFinite(analysis.end)||analysis.end<=analysis.start||!Array.isArray(analysis.frames)||!analysis.frames.length||analysis.frames.length>AUTO_EDIT_LIMITS.frames)throw new Error('Invalid smart scene analysis.');
+  const cuts=[];let previous=null;
+  for(const f of analysis.frames){
+    if(!Number.isFinite(f.time)||!Number.isFinite(f.sceneChange)||f.time<analysis.start||f.time>analysis.end||previous&&f.time<=previous.time)throw new Error('Invalid smart scene frame.');
+    if(previous&&Number.isFinite(f.comparisonSeconds)&&f.comparisonSeconds>0&&f.comparisonSeconds<=1&&f.sceneChange>=threshold){
+      const time=(previous.time+f.time)/2;if(time-analysis.start>=minGap&&analysis.end-time>=minGap&&(!cuts.length||time-cuts.at(-1).time>=minGap))cuts.push({time,score:f.sceneChange});
+    }previous=f;
+  }return cuts.slice(0,31);
+}
+export function smartReframeKeys(analysis,start=analysis.start,end=analysis.end,track=true){
+  if(!Number.isFinite(start)||!Number.isFinite(end)||end<=start||start<analysis.start||end>analysis.end)throw new Error('Invalid smart reframe range.');
+  const all=analysis.frames.filter(f=>f.focus&&Number.isFinite(f.time)&&f.time>=analysis.start&&f.time<=analysis.end);
+  const valid=f=>[f.focus.x,f.focus.y,f.focus.confidence].every(v=>Number.isFinite(v)&&v>=0&&v<=1);
+  if(!all.length||!all.every(valid))throw new Error('Invalid focus samples.');
+  const inside=all.filter(f=>f.time>=start&&f.time<=end),nearest=time=>all.reduce((a,b)=>Math.abs(b.time-time)<Math.abs(a.time-time)?b:a);
+  const point=f=>f.focus.confidence>.08?{x:f.focus.x,y:f.focus.y}:{x:.5,y:.5};
+  if(!track){const frames=inside.length?inside:[nearest((start+end)/2)],weight=frames.reduce((n,f)=>n+f.focus.confidence,0);const center=weight>.08?{x:frames.reduce((n,f)=>n+f.focus.x*f.focus.confidence,0)/weight,y:frames.reduce((n,f)=>n+f.focus.y*f.focus.confidence,0)/weight}:{x:.5,y:.5};return [{time:start,...center}];}
+  const count=Math.min(30,inside.length),chosen=[];
+  for(let i=0;i<count;i++){const f=inside[Math.floor(i*inside.length/count)];if(f.time>start&&f.time<end)chosen.push({time:f.time,...point(f)});}
+  return [{time:start,...point(nearest(start))},...chosen,{time:end,...point(nearest(end))}];
+}
+export function suggestSmartHighlights(project,analyses,{targetSeconds=30,threshold=.32,shotSeconds=4}={}){
+  number(targetSeconds,1,60,'short-video duration');number(shotSeconds,.5,12,'highlight length');
+  if(!Array.isArray(project?.clips)||!Array.isArray(analyses)||analyses.length!==project.clips.length||analyses.length>AUTO_EDIT_LIMITS.clips)throw new Error('Invalid smart project analysis.');
+  const candidates=[],scenes=[];
+  for(const [i,c] of project.clips.entries()){
+    const a=analyses[i],info=clipInfo(c);if(a.clipId!==info.clipId||a.sourceId!==info.sourceId||a.start!==info.start||a.end!==info.end)throw new Error('Stale smart analysis.');
+    if(a.frames.some(f=>![f.exposure,f.detail,f.motion,f.focus?.confidence].every(v=>Number.isFinite(v)&&v>=0&&v<=1)))throw new Error('Invalid smart highlight metrics.');
+    const cuts=smartSceneCuts(a,threshold,Math.max(.5,info.speed*.25)),bounds=[info.start,...cuts.map(q=>q.time),info.end];
+    scenes.push({clipId:c.id,cuts});
+    // Tile each scene into bounded shots; rank useful exposure, detail and
+    // movement. Keep chronological order and avoid duplicate source ranges.
+    for(let j=0;j<bounds.length-1;j++){
+      const from=bounds[j],to=bounds[j+1],span=shotSeconds*info.speed,count=Math.max(1,Math.ceil((to-from)/span));
+      // Sampling is bounded even for very long source footage.
+      const frames=a.frames.filter(f=>f.time>=from&&f.time<=to);
+      const slots=new Set(frames.map(f=>Math.min(count-1,Math.floor((f.time-from)/span))));
+      if(!slots.size)slots.add(0);
+      for(const slot of slots){
+        const start=from+slot*span,end=Math.min(to,start+span),duration=(end-start)/info.speed;
+        if(duration<Math.max(.1,.1/info.speed)-1e-9)continue;
+        const found=frames.filter(f=>f.time>=start&&f.time<=end),data=found.length?found:frames;
+        const value=data.length?data.reduce((n,f)=>n+.43*f.exposure+.27*f.detail+.23*f.motion+.07*(f.focus?.confidence??0),0)/data.length:0;
+        const captionBonus=(c.textCues??[]).some(q=>q.kind==='caption'&&q.end>start&&q.start<end)?.05:0;
+        candidates.push({clipId:c.id,sourceId:info.sourceId,index:i,start,end,speed:info.speed,duration,score:Math.min(1,value+captionBonus)});
+      }
+    }
+  }
+  const picked=[],bySource=new Map();let duration=0;
+  for(const c of candidates.sort((a,b)=>b.score-a.score||a.index-b.index||a.start-b.start)){
+    const left=targetSeconds-duration,minimum=Math.max(.1,.1/c.speed);if(left<.1||picked.length>=32)break;
+    const end=Math.min(c.end,c.start+left*c.speed),span=(end-c.start)/c.speed;if(span<minimum-1e-9)continue;
+    const prior=bySource.get(c.sourceId)??[];if(prior.some(x=>c.start<x.end&&x.start<end))continue;
+    const seg={...c,end,duration:span};picked.push(seg);prior.push(seg);bySource.set(c.sourceId,prior);duration+=span;
+  }
+  return {duration,targetSeconds,scenes,segments:picked.sort((a,b)=>a.index-b.index||a.start-b.start),frames:analyses.reduce((n,a)=>n+a.frames.length,0)};
+}

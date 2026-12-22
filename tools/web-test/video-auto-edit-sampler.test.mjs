@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {autoEditSamplePlan,sampleAutoEditProject,AUTO_EDIT_SAMPLER_LIMITS} from '../../web/video-auto-edit-sampler.mjs';
+import {autoEditSamplePlan,sampleAutoEditProject,sampleSmartEditProject,AUTO_EDIT_SAMPLER_LIMITS} from '../../web/video-auto-edit-sampler.mjs';
 import {AUTO_EDIT_LIMITS,suggestAutoEdits} from '../../web/video-auto-edit.mjs';
 import {addClip,editClip,newProject} from '../../web/video-editor-core.mjs';
 
@@ -260,4 +260,10 @@ test('source name truncation and empty MIME extension fallback match importer me
   metadata.set(file,source);t.after(()=>metadata.delete(file));
   const result=await sampleAutoEditProject(addClip(newProject(),source,'fallback-clip'),new Map([[source.id,file]]));
   assert.equal(result.length,1);assert.deepEqual(state.created,[file]);released(state);
+});
+
+test('W41 smart sampling uses the same bounded decoder and releases all pixel resources',async t=>{
+ const state=fakeBrowser(t),result=await sampleSmartEditProject(mixed,files);
+ assert.equal(state.maxLive,1);released(state);assert.ok(result.flatMap(a=>a.frames).every(f=>f.focus&&f.focus.x>=0&&f.focus.x<=1&&f.focus.confidence>=0&&f.focus.confidence<=1));
+ assert.equal(JSON.stringify(result).includes('pixels'),false);
 });

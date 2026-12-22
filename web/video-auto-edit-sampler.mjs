@@ -1,6 +1,6 @@
 // Local bounded sample collection for Auto Edit. Analysis-only; does not alter
 // a project, apply edits, render a video or transmit any media.
-import {AUTO_EDIT_LIMITS,analyzeClipFrames} from './video-auto-edit.mjs';
+import {AUTO_EDIT_LIMITS,analyzeClipFrames,analyzeSmartClipFrames} from './video-auto-edit.mjs';
 import {validateSource,mediaFileType,clipSpeed} from './video-editor-core.mjs';
 
 export const AUTO_EDIT_SAMPLER_LIMITS=Object.freeze({
@@ -151,7 +151,7 @@ function clearResources(video,canvas,url){
   if(canvas){attempt(()=>{canvas.width=0;});attempt(()=>{canvas.height=0;});}
   if(failure)throw new Error('Auto Edit could not release a local analysis resource.');
 }
-async function sampleClip(clip,times,file,signal,onSample){
+async function sampleClip(clip,times,file,signal,onSample,smart=false){
   let video=null,canvas=null,url=null;
   const samples=[];
   try{
@@ -179,7 +179,7 @@ async function sampleClip(clip,times,file,signal,onSample){
       onSample();
       checkSignal(signal);
     }
-    const analysis=analyzeClipFrames(clip,samples);
+    const analysis=(smart?analyzeSmartClipFrames:analyzeClipFrames)(clip,samples);
     checkSignal(signal);
     return analysis;
   }finally{
@@ -191,7 +191,9 @@ async function sampleClip(clip,times,file,signal,onSample){
 // so callers cannot mistakenly use partial
 // suggestions. At most one detached decoder and a bounded per-clip pixel
 // array exist; pixel buffers are discarded after metric calculation.
-export async function sampleAutoEditProject(project,filesBySourceId,options={}){
+export async function sampleAutoEditProject(project,filesBySourceId,options={}){return sampleProject(project,filesBySourceId,options,false);}
+export async function sampleSmartEditProject(project,filesBySourceId,options={}){return sampleProject(project,filesBySourceId,options,true);}
+async function sampleProject(project,filesBySourceId,options,smart){
   if(active)throw new Error('An Auto Edit analysis is already running.');
   if(!options||typeof options!=='object'||Array.isArray(options)||Reflect.ownKeys(options).some(key=>!OPTION_KEYS.has(key)))
     throw new Error('Invalid Auto Edit sampling options.');
@@ -218,7 +220,7 @@ export async function sampleAutoEditProject(project,filesBySourceId,options={}){
     for(const {clip,times} of plan){
       const analysis=await sampleClip(clip,times,files.get(clip.source.id),controller.signal,()=>{
         completed++;onProgress?.({completed,total,clipId:clip.id});
-      });
+      },smart);
       checkSignal(controller.signal);
       analyses.push(analysis);
     }
