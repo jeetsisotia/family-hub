@@ -254,7 +254,7 @@ export function applySteppedSpeedRamp(p,id,rates,newIds){
   let next=editClip(p,id,{speed:1});next=splitClip(next,id,c.start+span/3,newIds[0]);next=splitClip(next,newIds[0],c.start+span*2/3,newIds[1]);
   for(const [i,clipId] of [id,...newIds].entries())next=editClip(next,clipId,{speed:rates[i]});
   const ids=new Set([id,...newIds]);next={...next,clips:next.clips.map(q=>ids.has(q.id)?{...q,rampStep:true}:q)};
-  buildTimeline(next);return next;
+  buildTimeline(next);return validateTextProject(next);
 }
 export const newProject = () => ({clips:[]});
 export const CLIP_SPEEDS=Object.freeze([.5,.75,1,1.25,1.5,2]);
@@ -551,7 +551,8 @@ export function splitClip(p,id,t,newId) {
   const advanced=clipAdvancedGrade(c);
   let a=setAdvancedState({...c,end:t},advanced),b=setAdvancedState({...c,id:newId,start:t,grade:{...c.grade}},advanced);
   if(c.visualEffects){const e=clipVisualEffects(c);a=setVisualEffects(a,{...e,fadeOut:0});b=setVisualEffects(b,{fadeIn:0,fadeOut:e.fadeOut,dissolve:0});}
-  return {...p,clips:[...p.clips.slice(0,i),a,b,...p.clips.slice(i+1)]};
+  if(c.textCues){a=withText(a,c.textCues.filter(q=>q.start<t));b=withText(b,c.textCues.filter(q=>q.end>t));}
+  return validateTextProject({...p,clips:[...p.clips.slice(0,i),a,b,...p.clips.slice(i+1)]});
 }
 function validateTimelineEditClip(c){
   identifier(c.id);validateSource(c.source);
@@ -564,7 +565,7 @@ function validateTimelineEditClip(c){
     if(!d?.enumerable||!Object.hasOwn(d,'value'))throw new Error('Invalid clip grade.');
     finite(d.value,-100,100,key);
   }
-  clipAudioState(c);validateVisualLayers(c);clipVisualEffects(c);validateMotionKeys(c);if(Object.hasOwn(c,'rampStep')&&c.rampStep!==true)throw new Error('Invalid speed ramp marker.');return clipAdvancedGrade(c);
+  clipAudioState(c);validateTextCues(c);validateVisualLayers(c);clipVisualEffects(c);validateMotionKeys(c);if(Object.hasOwn(c,'rampStep')&&c.rampStep!==true)throw new Error('Invalid speed ramp marker.');return clipAdvancedGrade(c);
 }
 // Copy the edit, not the media. The retained source ID is shared with the
 // original and every history state; the new clip ID is independently edited.
@@ -575,7 +576,7 @@ export function duplicateClip(p,id,newId){
   const advanced=validateTimelineEditClip(c);
   const copy=setAdvancedState({...c,id:newId,grade:{...c.grade}},advanced);
   const next={...p,clips:[...p.clips.slice(0,i+1),copy,...p.clips.slice(i+1)]};
-  buildTimeline(next);return next;
+  buildTimeline(next);return validateTextProject(next);
 }
 // Slip the underlying source window without adding a new edit type or
 // changing its timeline duration, speed, grade, volume, title or placement.
@@ -725,7 +726,7 @@ export function reorderClips(p,ids,boundary){
 export function removeClips(p,ids){
   const {chosen}=checkedClipSelection(p,ids);
   const next={...p,clips:p.clips.filter(c=>!chosen.has(c.id))};
-  buildTimeline(next);return next;
+  buildTimeline(next);return validateTextProject(next);
 }
 // New IDs correspond to selected clips in timeline order. Copies form one
 // contiguous block after the last selected original and share source media.
@@ -739,7 +740,7 @@ export function duplicateClips(p,ids,newIds){
   });
   let end=p.clips.length;while(end>0&&!chosen.has(p.clips[end-1].id))end--;
   const next={...p,clips:p.clips.slice(0,end).concat(copies,p.clips.slice(end))};
-  buildTimeline(next);return next;
+  buildTimeline(next);return validateTextProject(next);
 }
 export function moveClip(p,id,delta) {
   const i=locate(p,id); if(delta!==-1&&delta!==1) throw new Error('Invalid direction.');
@@ -993,7 +994,7 @@ function validatedSequencePlan(p,allowSpeed) {
   if(!Array.isArray(p?.clips)||!p.clips.length||Reflect.ownKeys(p).some(k=>k!=='clips'&&k!=='aspect'))
     throw new Error('Invalid project for export.');
   const knownClipKeys=['id','source','start','end','grade','volume','title'];
-  const sourceMetadata=new Map();if(p.clips.some(c=>c?.visualLayers))visualLayerSources(p);
+  validateTextProject(p);const sourceMetadata=new Map();if(p.clips.some(c=>c?.visualLayers))visualLayerSources(p);
   const clips=p.clips.map(c=>{
     const hasSpeed=c&&Object.hasOwn(c,'speed');
     if(hasSpeed&&!allowSpeed)throw new Error('Speed-adjusted export is held until playback and audio quality are verified.');
@@ -1001,7 +1002,7 @@ function validatedSequencePlan(p,allowSpeed) {
       clipAdvancedGrade(c);
       throw new Error('Advanced grade export is held until frame-rate and colour quality are verified.');
     }
-    if(!c||Reflect.ownKeys(c).length!==knownClipKeys.length+(hasSpeed?1:0)+['visualLayers','visualEffects','motionKeys','rampStep'].filter(k=>Object.hasOwn(c,k)).length||!knownClipKeys.every(k=>Object.hasOwn(c,k)))
+    if(!c||Reflect.ownKeys(c).length!==knownClipKeys.length+(hasSpeed?1:0)+['visualLayers','visualEffects','motionKeys','rampStep','textCues'].filter(k=>Object.hasOwn(c,k)).length||!knownClipKeys.every(k=>Object.hasOwn(c,k)))
       throw new Error('Unsupported clip edits.');
     identifier(c.id);const source=validateSource(c.source);
     const signature=JSON.stringify(source);
@@ -1015,7 +1016,7 @@ function validatedSequencePlan(p,allowSpeed) {
     const volume=finite(c.volume,0,1,'volume');
     if(typeof c.title!=='string'||c.title.length>120)throw new Error('Invalid title.');
     const speed=clipSpeed(c);if(Object.hasOwn(c,'rampStep')&&c.rampStep!==true)throw new Error('Invalid speed ramp marker.');
-    return {id:c.id,source,start:c.start,end:c.end,grade:adjustments,volume,title:c.title,...(speed===1?{}:{speed}),...(Object.hasOwn(c,'visualLayers')?{visualLayers:validateVisualLayers(c)}:{}),...(Object.hasOwn(c,'visualEffects')?{visualEffects:clipVisualEffects(c)}:{}),...(Object.hasOwn(c,'motionKeys')?{motionKeys:validateMotionKeys(c)}:{}),...(c.rampStep?{rampStep:true}:{})};
+    return {id:c.id,source,start:c.start,end:c.end,grade:adjustments,volume,title:c.title,...(speed===1?{}:{speed}),...(Object.hasOwn(c,'visualLayers')?{visualLayers:validateVisualLayers(c)}:{}),...(c.textCues?{textCues:validateTextCues(c)}:{}),...(Object.hasOwn(c,'visualEffects')?{visualEffects:clipVisualEffects(c)}:{}),...(Object.hasOwn(c,'motionKeys')?{motionKeys:validateMotionKeys(c)}:{}),...(c.rampStep?{rampStep:true}:{})};
   });
   const snapshot={...p,clips},timeline=buildTimeline(snapshot);
   const duration=finite(timeline.duration,1,LIMITS.exportSeconds,'export duration (1–60s)');
@@ -1209,4 +1210,98 @@ export function duplicateIndependentAudio(p,id,newId,offset){
   const start=offset??track.offset+audioTrackDuration(track);
   if(start>=buildTimeline(p).duration)throw new Error('No room after this track. Trim it or extend the video first.');
   return addAudioTrack(p,{...track,id:newId,offset:start});
+}
+
+// W38: source-time text cues, shared by preview, recorder and sidecar files.
+export const TEXT_LIMITS=Object.freeze({perClip:128,project:1000,characters:320,bytes:262144,simultaneous:4});
+export const TEXT_DEFAULT_STYLE=Object.freeze({font:'sans',size:5,color:'#ffffff',background:'#000000',backgroundOpacity:.72,bold:true,align:'center',position:'bottom',animation:'none'});
+function textRecord(value,keys){
+  if(!value||typeof value!=='object'||Reflect.ownKeys(value).length!==keys.length||!keys.every(k=>Object.hasOwn(value,k)))throw new Error('Invalid text cue fields.');
+}
+function cueText(t){
+  if(typeof t!=='string'||!t.trim()||t.length>TEXT_LIMITS.characters||/[\x00-\x08\x0b-\x1f\x7f]/.test(t))throw new Error('Use 1–320 characters of plain text.');
+  return t;
+}
+export function validateTextCues(c){
+  if(!Object.hasOwn(c,'textCues'))return [];
+  const list=c.textCues;
+  if(!Array.isArray(list)||!list.length||list.length>TEXT_LIMITS.perClip)throw new Error('Invalid text cue count.');
+  const ids=new Set(),edges=[];
+  const cues=list.map(q=>{
+    textRecord(q,['id','kind','start','end','text','style']);identifier(q.id);
+    if(ids.has(q.id)||!['title','caption'].includes(q.kind))throw new Error('Invalid or duplicate text cue.');ids.add(q.id);
+    finite(q.start,0,c.source.duration,'text start');finite(q.end,0,c.source.duration,'text end');
+    if(q.end<=q.start)throw new Error('Text end must follow start.');
+    cueText(q.text);const s=q.style;textRecord(s,Object.keys(TEXT_DEFAULT_STYLE));
+    finite(s.size,3,12,'text size');finite(s.backgroundOpacity,0,1,'text background opacity');
+    if(!['sans','serif','mono'].includes(s.font)||!['left','center','right'].includes(s.align)||!['top','center','bottom'].includes(s.position)||!['none','fade','slide','typewriter'].includes(s.animation)||typeof s.bold!=='boolean'||![s.color,s.background].every(x=>typeof x==='string'&&/^#[0-9a-f]{6}$/i.test(x)))throw new Error('Invalid text style.');
+    edges.push([q.start,1],[q.end,-1]);return Object.freeze({...q,style:Object.freeze({...s})});
+  });
+  let n=0;for(const [,d] of edges.sort((a,b)=>a[0]-b[0]||a[1]-b[1]))if((n+=d)>TEXT_LIMITS.simultaneous)throw new Error('At most four overlapping text cues.');
+  return cues.sort((a,b)=>a.start-b.start||a.end-b.end);
+}
+export function validateTextProject(p){
+  if(p.clips.reduce((n,c)=>n+validateTextCues(c).length,0)>TEXT_LIMITS.project)throw new Error('Up to 1000 text cues per project.');
+  return p;
+}
+function withText(c,cues){const next={...c};if(cues.length){next.textCues=cues;next.textCues=Object.freeze(validateTextCues(next));}else delete next.textCues;return next;}
+export function setTextCue(p,id,q){
+  const i=locate(p,id),c=p.clips[i],next=withText(c,[...(c.textCues??[]).filter(x=>x.id!==q.id),q]);
+  return validateTextProject({...p,clips:p.clips.map((x,j)=>j===i?next:x)});
+}
+export function removeTextCue(p,id,qid){
+  const i=locate(p,id),c=p.clips[i];return {...p,clips:p.clips.map((x,j)=>j===i?withText(c,(c.textCues??[]).filter(q=>q.id!==qid)):x)};
+}
+export function activeTextCues(c,t,kind){return (c.textCues??[]).filter(q=>q.kind===kind&&q.start<=t&&t<q.end);}
+export function textCueAnimation(q,t,speed=1){
+  const elapsed=(t-q.start)/speed,left=(q.end-t)/speed,span=(q.end-q.start)/speed,fade=Math.max(.001,Math.min(.3,span/2));
+  const a=q.style.animation;return {alpha:a==='fade'?Math.max(0,Math.min(1,elapsed/fade,left/fade)):1,slide:a==='slide'?Math.max(0,1-elapsed/fade):0,text:a==='typewriter'?Array.from(q.text).slice(0,Math.max(0,Math.ceil(Array.from(q.text).length*Math.min(1,elapsed/Math.max(.001,Math.min(1.5,span*.6)))))).join(''):q.text};
+}
+function subtitleTime(s,format){
+  const m=s.match(format==='srt'?/^(\d{2,}:\d{2}:\d{2}),(\d{3})$/:/^((?:\d{2,}:)?\d{2}:\d{2})\.(\d{3})$/);
+  if(!m)throw new Error('Invalid subtitle timestamp.');
+  const n=m[1].split(':').map(Number),sec=n.pop(),min=n.pop(),h=n.pop()??0;
+  if(h>99||min>59||sec>59)throw new Error('Invalid subtitle timestamp.');
+  return h*3600+min*60+sec+Number(m[2])/1000;
+}
+function vttDecode(s){return s.replace(/&(amp|lt|gt|nbsp|lrm|rlm);/g,(_,x)=>({amp:'&',lt:'<',gt:'>',nbsp:'\u00a0',lrm:'\u200e',rlm:'\u200f'})[x]);}
+export function parseSubtitles(text,format){
+  if(typeof text!=='string'||new TextEncoder().encode(text).length>TEXT_LIMITS.bytes||!['srt','vtt'].includes(format))throw new Error('Invalid or oversized subtitle file.');
+  let content=text.replace(/^\uFEFF/,'').replace(/\r\n?/g,'\n').trim();
+  if(format==='vtt'){if(!/^WEBVTT(?:[ \t][^\n]*)?(?:\n|$)/.test(content))throw new Error('Missing WEBVTT header.');content=content.replace(/^WEBVTT[^\n]*(?:\n|$)/,'').trim();}
+  if(!content)return [];
+  const cues=[];
+  for(const block of content.split(/\n[ \t]*\n+/)){
+    const lines=block.split('\n');if(format==='vtt'&&/^NOTE(?:[ \t]|$)/.test(lines[0]))continue;
+    if(!lines[0].includes('-->'))lines.shift();
+    const m=lines.shift()?.match(/^(\S+)\s+-->\s+(\S+)(?:[ \t]+.*)?$/);
+    if(!m)throw new Error('Invalid subtitle cue timing.');
+    const start=subtitleTime(m[1],format),end=subtitleTime(m[2],format),raw=lines.join('\n'),value=cueText(format==='vtt'?vttDecode(raw):raw);
+    if(end<=start||cues.length>=TEXT_LIMITS.project)throw new Error('Invalid subtitle range or count.');
+    cues.push({start,end,text:value});
+  }return cues;
+}
+function formatSubtitleTime(t,format){
+  let ms=Math.round(t*1000);if(!Number.isSafeInteger(ms)||ms<0||ms>=360000000)throw new Error('Subtitle time out of range.');
+  const pad=(n,k=2)=>String(n).padStart(k,'0');
+  return pad(Math.floor(ms/3600000))+':'+pad(Math.floor(ms/60000)%60)+':'+pad(Math.floor(ms/1000)%60)+(format==='srt'?',':'.')+pad(ms%1000,3);
+}
+export function serializeSubtitles(cues,format){
+  if(!['srt','vtt'].includes(format)||!Array.isArray(cues)||cues.length>TEXT_LIMITS.project)throw new Error('Invalid subtitle export.');
+  const body=cues.map((q,i)=>{if(!Number.isFinite(q.start)||!Number.isFinite(q.end)||q.start<0||Math.round(q.start*1000)>=Math.round(q.end*1000))throw new Error('Subtitle duration is too short.');
+    const text=cueText(q.text).replace(/\n\s*\n/g,'\n'),safe=format==='vtt'?text.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'):text;
+    return (format==='srt'?i+1+'\n':'')+formatSubtitleTime(q.start,format)+' --> '+formatSubtitleTime(q.end,format)+'\n'+safe;
+  }).join('\n\n');const result=(format==='vtt'?'WEBVTT\n\n':'')+body+'\n';if(new TextEncoder().encode(result).length>TEXT_LIMITS.bytes)throw new Error('Subtitle export exceeds 256 KiB.');return result;
+}
+export function projectCaptionCues(p){
+  validateTextProject(p);return buildTimeline(p).segments.flatMap(s=>(p.clips[s.index].textCues??[]).filter(q=>q.kind==='caption'&&q.end>s.sourceStart&&q.start<s.sourceEnd).map(q=>({start:s.projectStart+(Math.max(q.start,s.sourceStart)-s.sourceStart)/s.speed,end:s.projectStart+(Math.min(q.end,s.sourceEnd)-s.sourceStart)/s.speed,text:q.text}))).sort((a,b)=>a.start-b.start||a.end-b.end);
+}
+export function importProjectCaptions(p,cues,makeId){
+  if(!Array.isArray(cues)||cues.length>TEXT_LIMITS.project)throw new Error('Invalid subtitle list.');
+  const timeline=buildTimeline(p),lists=p.clips.map(c=>(c.textCues??[]).filter(q=>q.kind!=='caption'));let added=0,skipped=0,clipped=0;
+  for(const q of cues){cueText(q.text);if(!Number.isFinite(q.start)||!Number.isFinite(q.end)||q.start<0||q.end<=q.start)throw new Error('Invalid subtitle range.');let parts=0;
+    for(const s of timeline.segments){const start=Math.max(q.start,s.projectStart),end=Math.min(q.end,s.projectEnd);if(end<=start)continue;
+      lists[s.index].push({id:makeId(),kind:'caption',start:Math.min(s.sourceEnd,s.sourceStart+(start-s.projectStart)*s.speed),end:Math.min(s.sourceEnd,s.sourceStart+(end-s.projectStart)*s.speed),text:q.text,style:{...TEXT_DEFAULT_STYLE}});parts++;added++;}
+    if(!parts)skipped++;else if(parts>1||q.end>timeline.duration)clipped++;
+  }return {project:validateTextProject({...p,clips:p.clips.map((c,i)=>withText(c,lists[i]))}),added,skipped,clipped};
 }

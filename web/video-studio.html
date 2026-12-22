@@ -30,7 +30,7 @@
 </section>
 <section class="timeline" aria-label="Edit timeline">
   <div class="bar"><div class="timeline-title"><h2>Timeline</h2><span id="duration">0:00 total</span></div><label class="add">＋ Add video<input id="files" type="file" accept="video/*,.mov,.mp4,.m4v,.webm" multiple></label></div>
-  <div id="import-panel" hidden><progress id="importProgress" max="1" value="0" aria-label="Import progress"></progress><button id="cancelImport" type="button">Cancel remaining imports</button></div>
+  <div id="import-panel" hidden><progress id="importProgress" max="1" value="0" aria-label="Import progress"></progress><button id="cancelImport" type="button">Cancel operation</button></div>
   <div id="visualTimeline" class="visual-timeline" hidden>
     <div class="visual-timeline-header"><label for="visualSeek">Project playhead</label><output id="visualTime">0:00</output></div>
     <input id="visualSeek" class="visual-seek" aria-label="Scrub visual timeline" type="range" min="0" max="1" step="any" value="0" disabled>
@@ -140,7 +140,7 @@
   </section>
   <section id="autoEditPanel" class="auto-edit" aria-labelledby="autoEditHeading" hidden>
     <div class="panel-heading"><h2 id="autoEditHeading">Auto Edit</h2><span class="local-indicator">On-device draft suggestions</span></div>
-    <p class="auto-edit-note">Suggest cuts from visual detail, lighting and frame changes. No uploads, face changes or semantic recognition. Original videos remain untouched. Auto Edit is unavailable after audio, visual-layer or motion/transition edits.</p>
+    <p class="auto-edit-note">Suggest cuts from visual detail, lighting and frame changes. No uploads, face changes or semantic recognition. Original videos remain untouched. Auto Edit is unavailable after audio, visual-layer, text or motion/transition edits.</p>
     <div class="auto-edit-inputs">
       <label>Video format <select id="autoEditMode" disabled><option value="reels">Reels · 9:16</option><option value="story">Stories · 9:16</option><option value="post">Posts · 4:5</option><option value="vlog">Vlog · 16:9</option><option value="cinematic">Cinematic · 16:9</option><option value="travel">Travel · 16:9</option><option value="custom">Custom · original framing</option></select></label>
       <label id="autoEditTargetLabel" hidden>Target duration (sec)<input id="autoEditTarget" type="number" inputmode="decimal" min=".1" max="3600" step=".1" value="30" disabled></label>
@@ -198,6 +198,32 @@
       <div class="audio-actions"><button id="clipApplyAudio" type="button">Apply audio</button><button id="clipDetachAudio" type="button">Detach audio</button></div>
     </div>
     <label>Title (optional)<input id="title" type="text" maxlength="120" autocomplete="off" placeholder="Add a title"></label>
+
+    <section id="textPanel" class="slip-controls" hidden>
+      <h3>Text &amp; captions</h3>
+      <label>Text cue<select id="textCueList"></select></label>
+      <button id="textCueNew" type="button">New text cue</button>
+      <label>Type<select id="textCueKind"><option value="caption">Caption</option><option value="title">Animated title</option></select></label>
+      <label>Text<textarea id="textCueText" rows="3" maxlength="320" placeholder="Type a title or caption"></textarea></label>
+      <div class="pair"><label>Source start (s)<input id="textCueStart" type="number" min="0" step="any"></label><label>Source end (s)<input id="textCueEnd" type="number" min="0" step="any"></label></div>
+      <div class="audio-actions"><button id="textCueSetStart" type="button">Start at playhead</button><button id="textCueSetEnd" type="button">End at playhead</button></div>
+      <div class="pair"><label>Font<select id="textCueFont"><option value="sans">Sans serif</option><option value="serif">Serif</option><option value="mono">Monospace</option></select></label><label>Size (% of short edge)<input id="textCueSize" type="number" min="3" max="12" step=".5"></label></div>
+      <div class="pair"><label>Text color<input id="textCueColor" type="color"></label><label>Background color<input id="textCueBackground" type="color"></label></div>
+      <label>Background opacity<input id="textCueBackgroundOpacity" type="range" min="0" max="1" step=".05"></label>
+      <label class="audio-check"><input id="textCueBold" type="checkbox"> Bold</label>
+      <div class="pair"><label>Alignment<select id="textCueAlign"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></label><label>Position<select id="textCuePosition"><option value="top">Top</option><option value="center">Center</option><option value="bottom">Bottom</option></select></label></div>
+      <label>Animation<select id="textCueAnimation"><option value="none">None</option><option value="fade">Fade in/out</option><option value="slide">Slide up</option><option value="typewriter">Typewriter</option></select></label>
+      <div class="audio-actions"><button id="textCueApply" type="button">Apply text</button><button id="textCueRemove" type="button">Remove cue</button></div>
+      <h3>Automatic captions</h3>
+      <label>Speech language<select id="captionLanguage"><option value="en-IN">English (India)</option><option value="hi-IN">Hindi</option><option value="en-US">English (US)</option><option value="en-GB">English (UK)</option></select></label>
+      <button id="captionAuto" type="button">Generate device-only captions</button>
+      <p class="notice" id="captionHint"></p>
+      <h3>Subtitle files</h3>
+      <label>Import SRT / WebVTT (replaces project captions)<input id="subtitleFile" type="file" accept=".srt,.vtt,text/vtt"></label>
+      <div class="audio-actions"><button id="subtitleSrt" type="button">Prepare SRT</button><button id="subtitleVtt" type="button">Prepare WebVTT</button></div>
+      <a id="subtitleDownload" class="button" hidden>Save captions</a>
+      <p class="notice">Sidecars use project timing and plain text. Styling and animation are preserved in drafts and burned into edited video exports.</p>
+    </section>
     <section id="motionPanel" class="slip-controls" hidden>
       <h3>Transitions &amp; motion</h3>
       <div class="pair"><label>Fade from black (s)<input id="visualFadeIn" type="number" min="0" max="5" step="any" value="0"></label><label>Fade to black (s)<input id="visualFadeOut" type="number" min="0" max="5" step="any" value="0"></label></div>

@@ -256,3 +256,6 @@ progress { accent-color:var(--accent); flex:1; min-width:60px; }
 
 #motionPanel:not([hidden]),#motionPanel fieldset { display:grid; gap:8px; min-width:0; }
 #motionPanel h3 { margin:0; font-size:15px; }
+
+#textPanel textarea{width:100%;box-sizing:border-box;resize:vertical;font:inherit;color:inherit;background:var(--surface,#181c25);border:1px solid currentColor;border-radius:8px;padding:8px;}
+#textPanel input[type=color]{min-height:40px;width:100%;} #subtitleDownload:not([hidden]){display:block;margin-top:8px;}

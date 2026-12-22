@@ -95,7 +95,9 @@ function drawFrame(video,dest,clip,transition=null,skipDissolve=false) {
     }
     if(clip.visualLayers)drawVisualLayers(ctx,dest.width,dest.height,video===player&&dest===canvas&&typeof visualLayerPreviewClip==='function'?visualLayerPreviewClip(clip):clip,video.currentTime);
     drawTitle(ctx,dest.width,dest.height,clip);
+    if(clip.textCues)drawTimedText(ctx,dest.width,dest.height,clip,video.currentTime,'title');
     if(clip.visualEffects)drawVisualFinish(ctx,dest.width,dest.height,clip,video.currentTime,transition??(dest===canvas&&video===player?previewDissolve:null),skipDissolve);
+    if(clip.textCues&&!skipDissolve)drawTimedText(ctx,dest.width,dest.height,clip,video.currentTime,'caption');
   }finally{ctx.restore();}
   return true;
 }
@@ -266,7 +268,7 @@ function syncAutoEdit(){
   const ui=autoEditUI();if(!ui)return;
   const running=!!analysisAbort,block=busy()||loading||document.hidden;
   ui.mode.disabled=block;ui.targetLabel.hidden=ui.mode.value!=='custom';ui.target.disabled=block||ui.targetLabel.hidden;
-  ui.analyze.disabled=block||!project().clips.length||!!project().audioTracks||project().clips.some(c=>Object.hasOwn(c,'audio')||Object.hasOwn(c,'visualLayers')||Object.hasOwn(c,'visualEffects')||Object.hasOwn(c,'motionKeys')||c.rampStep);
+  ui.analyze.disabled=block||!project().clips.length||!!project().audioTracks||project().clips.some(c=>Object.hasOwn(c,'audio')||Object.hasOwn(c,'visualLayers')||Object.hasOwn(c,'visualEffects')||Object.hasOwn(c,'motionKeys')||c.rampStep||c.textCues);
   ui.progressRow.hidden=!running;ui.cancel.disabled=!running||analysisAbort.signal.aborted;
   ui.discard.disabled=block||!autoEditResult;
   for(const button of ui.results.querySelectorAll('button[data-auto-edit-apply]'))button.disabled=block||!autoEditResult;
@@ -337,7 +339,7 @@ function renderAutoEdit(result){
   ui.status.textContent=cards.length+' editable draft(s) · '+suggestions.aspect+' · '+suggestions.analyzedFrames+' sampled frames. Review proposed cuts or choose a draft to apply; project unchanged.';
 }
 async function analyzeAutoEdit(){
-  if(project().audioTracks||project().clips.some(c=>Object.hasOwn(c,'audio')||Object.hasOwn(c,'visualLayers')||Object.hasOwn(c,'visualEffects')||Object.hasOwn(c,'motionKeys')||c.rampStep))return;
+  if(project().audioTracks||project().clips.some(c=>Object.hasOwn(c,'audio')||Object.hasOwn(c,'visualLayers')||Object.hasOwn(c,'visualEffects')||Object.hasOwn(c,'motionKeys')||c.rampStep||c.textCues))return;
   const ui=autoEditUI();if(!ui||busy()||loading||document.hidden||!project().clips.length)return;
   const options={mode:ui.mode.value};
   if(options.mode==='custom'){
@@ -540,6 +542,7 @@ async function prepareDraftDownload(verified=false){
     if([...job.captured.clips,...(job.captured.audioTracks??[])].some(t=>t.audio?.normalization||t.audio?.eq||t.audio?.compress)&&module.VIDEO_DRAFT_PROCESS_VERSION!==10)throw new Error('Audio processing draft tools need a refresh.');
     if(job.captured.clips.some(c=>c.visualLayers)&&module.VIDEO_DRAFT_LAYER_VERSION!==12)throw new Error('Image layer draft tools need a refresh.');
     if(job.captured.clips.some(c=>c.visualLayers?.some(l=>editorCore.isMovingVisualLayer?.(l)))&&module.VIDEO_DRAFT_MOVING_LAYER_VERSION!==14)throw new Error('Moving layer draft tools need a refresh.');
+    if(job.captured.clips.some(c=>c.textCues)&&module.VIDEO_DRAFT_TEXT_VERSION!==18)throw new Error('Text draft tools need a refresh.');
     if(job.captured.clips.some(c=>c.visualEffects||c.motionKeys||c.rampStep)&&module.VIDEO_DRAFT_MOTION_VERSION!==16)throw new Error('Motion draft tools need a refresh.');
     let text=module.serializeVideoDraft(job.captured);
     if(verified){
@@ -620,6 +623,7 @@ async function openDraftFile(file){
       if([...sources.values()].filter(s=>s.bitmap||s.frames).length+overlays.length>editorCore.VISUAL_LAYER_LIMITS.sources||
          moving+[...sources.values()].filter(s=>s.frames).length>(editorCore.MOVING_LAYER_LIMITS?.sourceCount??0))throw new Error('Visual layer memory limit: clear unused edit history or the temporary project before restoring this draft.');
     }
+    if(parsed.project.clips.some(c=>c.textCues)&&typeof editorCore.validateTextCues!=='function')throw new Error('Text tools need a refresh.');
     if(parsed.project.clips.some(c=>c.visualEffects||c.motionKeys||c.rampStep)&&typeof editorCore.motionAt!=='function')throw new Error('Motion tools need a refresh.');
     if(!parsed.project.clips.length)throw new Error('This draft contains no video clips.');
     if(parsed.project.clips.some(clip=>Object.hasOwn(clip,'advancedGrade'))){
@@ -830,7 +834,7 @@ async function renderAdvancedPreview(task){
     if(size.width*size.height>57600)size=projectFrameSize(snapshot,clip,240);
     if(size.width>320||size.height>320||size.width*size.height>57600)throw new Error('Invalid advanced preview dimensions.');
     scratch=document.createElement('canvas');scratch.width=size.width;scratch.height=size.height;
-    const {visualLayers:overlayLayers,visualEffects,...baseClip}=clip;
+    const {visualLayers:overlayLayers,visualEffects,textCues,...baseClip}=clip;
     const ctx=scratch.getContext('2d');if(!ctx||!drawFrame(player,scratch,{...baseClip,title:''}))throw new Error('Frame unavailable.');
     // Grade the video pixels, not the letterbox or overlay. The same basic
     // colour/tone renderer runs first; titles are composited after grading.
@@ -840,7 +844,7 @@ async function renderAdvancedPreview(task){
     const pixels=await task.processor.process(image.data,width,height,grade,{signal:controller.signal});
     if(!active())return;
     image.data.set(pixels);ctx.putImageData(image,left,top);
-    ctx.save();try{if(overlayLayers)drawVisualLayers(ctx,size.width,size.height,clip,time);drawTitle(ctx,size.width,size.height,clip);if(visualEffects)drawVisualFinish(ctx,size.width,size.height,clip,time,previewDissolve);}finally{ctx.restore();}
+    ctx.save();try{if(overlayLayers)drawVisualLayers(ctx,size.width,size.height,clip,time);drawTitle(ctx,size.width,size.height,clip);if(textCues)drawTimedText(ctx,size.width,size.height,clip,time,'title');if(visualEffects)drawVisualFinish(ctx,size.width,size.height,clip,time,previewDissolve);if(textCues)drawTimedText(ctx,size.width,size.height,clip,time,'caption');}finally{ctx.restore();}
     canvas.width=size.width;canvas.height=size.height;
     const visible=canvas.getContext('2d');if(!visible)throw new Error('Canvas unavailable.');
     visible.drawImage(scratch,0,0);
@@ -1087,7 +1091,7 @@ function sync(){
     if($('clipSpeed'))$('clipSpeed').value=String(clipSpeed(c));
     for(const key of [...BASIC_KEYS,...TONE_KEYS]){$(key).value=String(c.grade[key]);$(key+'Value').textContent=String(c.grade[key]);}
   }
-  syncAdvancedUI();syncAdvancedPreviewDisplay();syncTimelineEdits();if(typeof syncAudioUI==='function')syncAudioUI();if(typeof syncVisualLayerUI==='function')syncVisualLayerUI();if(typeof syncMotionUI==='function')syncMotionUI();
+  syncAdvancedUI();syncAdvancedPreviewDisplay();syncTimelineEdits();if(typeof syncAudioUI==='function')syncAudioUI();if(typeof syncVisualLayerUI==='function')syncVisualLayerUI();if(typeof syncMotionUI==='function')syncMotionUI();if(typeof syncTextUI==='function')syncTextUI();
   $('limits').textContent='The active project is temporary; save a separate metadata draft to resume later. Clear or leave this page to remove local media. '+(!canColour?'Basic colour rendering is unsupported here. ':'')+(!canTone?'Manual tone rendering is unsupported here. ':'')+
     'No fixed video import byte, duration, source-count or clip-count quota; image layers have separate limits. Device resources and decoding still apply (4096 px source edge). Undo/redo retains 30 edit steps; clear edit history to release removed media. An unchanged single clip can be saved without re-encoding or a fixed byte quota; original metadata is retained. '+(!exportSupport()?'This browser cannot record the edited canvas with audio. ': 'Experimental edited export: 1–60 sec, up to 32 clips, up to 1280 px, 30 fps target; temporary 100 MiB recording buffer for memory safety. Preview volume control may vary by browser. ')+
     'Manual tone uses a reduced-resolution preview; export with manual tone is disabled pending frame-rate and colour-quality verification. Advanced grading offers paused-frame SDR preview only; playback and export with advanced grades are disabled. Ordinary speed edits remain preview-only; stepped ramps have a separate experimental export without audio edits. Multi-clip and mixed-audio exports are experimental; review the saved file.';
@@ -3030,6 +3034,121 @@ function initInspector(){
   buttons.forEach((button,i)=>button.addEventListener('click',()=>select(i)));
   select(0);picker.hidden=false;
 }
+
+function drawTimedText(ctx,w,h,c,time,kind){
+  const t=Math.min(time,c.end-1e-6),cues=editorCore.activeTextCues(c,t,kind);
+  if(!cues.length)return;
+  ctx.save();try{
+    for(const pos of ['top','center','bottom']){
+      const group=cues.filter(q=>q.style.position===pos);if(!group.length)continue;
+      const blocks=group.map(q=>{
+        const s=q.style,a=editorCore.textCueAnimation(q,t,clipSpeed(c)),font={sans:'sans-serif',serif:'serif',mono:'monospace'}[s.font];
+        let size=Math.max(6,Math.min(Math.min(w,h)*s.size/100,h/(group.length*8))),lines=[];
+        const layout=()=>{ctx.font=(s.bold?'bold ':'')+size+'px '+font;lines=[];
+          for(const paragraph of a.text.split('\n')){let line='';for(const ch of Array.from(paragraph)){if(line&&ctx.measureText(line+ch).width>w*.84){lines.push(line);line='';}line+=ch;}lines.push(line);}
+        };layout();while(lines.length>5&&size>6){size=Math.max(6,size*.85);layout();}
+        if(lines.length>5){lines=lines.slice(0,5);lines[4]=lines[4].slice(0,-1)+'…';}
+        return {s,a,font,size,lines,height:lines.length*size*1.25+size*.65};
+      });
+      const total=blocks.reduce((n,b)=>n+b.height,0);let y=pos==='top'?h*.05:pos==='center'?(h-total)/2:h*.95-total;
+      for(const b of blocks){const {s,a,font,size,lines,height}=b,x=s.align==='left'?w*.07:s.align==='right'?w*.93:w/2;
+        ctx.font=(s.bold?'bold ':'')+size+'px '+font;ctx.textAlign=s.align;ctx.textBaseline='top';
+        const boxWidth=Math.min(w*.92,Math.max(...lines.map(line=>ctx.measureText(line).width))+size*.7),left=s.align==='left'?x-size*.35:s.align==='right'?x-boxWidth+size*.35:x-boxWidth/2,dy=a.slide*h*.07;
+        ctx.globalAlpha=s.backgroundOpacity*a.alpha*(a.text?1:0);ctx.fillStyle=s.background;ctx.fillRect(left,y+dy,boxWidth,height);
+        ctx.globalAlpha=a.alpha;ctx.fillStyle=s.color;lines.forEach((line,i)=>ctx.fillText(line,x,y+dy+size*.3+i*size*1.25,w*.84));y+=height;
+      }
+    }
+  }finally{ctx.restore();}
+}
+let textOwner=null,textSelection=null,subtitleDownloadUrl=null,subtitleDownloadOwner=null;
+const textFields=['Kind','Text','Start','End','Font','Size','Color','Background','BackgroundOpacity','Bold','Align','Position','Animation'];
+function releaseSubtitleDownload(){if(subtitleDownloadUrl)URL.revokeObjectURL(subtitleDownloadUrl);subtitleDownloadUrl=null;subtitleDownloadOwner=null;const a=$('subtitleDownload');if(a){a.hidden=true;a.removeAttribute('href');}}
+function localCaptionRecognizer(){
+  const R=window.SpeechRecognition||window.webkitSpeechRecognition,ua=navigator.userAgent||'',version=Number(ua.match(/Chrome\/(\d+)/)?.[1]);
+  return R&&version>=142&&!/Android|Mobile|iPhone|iPad/i.test(ua)&&typeof R.available==='function'&&'processLocally' in R.prototype?R:null;
+}
+function syncTextUI(force=false){
+  if(!$('textPanel')||typeof editorCore.setTextCue!=='function')return;
+  const c=current(),p=project(),blocked=busy()||loading||!previewReady;
+  if(subtitleDownloadOwner&&subtitleDownloadOwner!==p)releaseSubtitleDownload();
+  $('textPanel').hidden=!c;if(!c)return;
+  if(force||textOwner!==c){
+    const same=textOwner?.id===c.id;textOwner=c;
+    if(!same)textSelection=null;
+    const list=c.textCues??[];if(textSelection&&!list.some(q=>q.id===textSelection))textSelection=null;
+    const empty=document.createElement('option');empty.value='';empty.textContent='New text cue';
+    $('textCueList').replaceChildren(empty,...list.map(q=>{const o=document.createElement('option');o.value=q.id;o.textContent=q.kind+' · '+q.start.toFixed(2)+'–'+q.end.toFixed(2)+'s · '+q.text.slice(0,45);return o;}));
+    $('textCueList').value=textSelection??'';
+    const q=list.find(q=>q.id===textSelection),t=Math.max(c.start,Math.min(c.end-.001,player.currentTime||c.start)),style=q?.style??editorCore.TEXT_DEFAULT_STYLE;
+    const values={Kind:q?.kind??'caption',Text:q?.text??'',Start:q?.start??t,End:q?.end??Math.min(c.end,t+2*clipSpeed(c)),Font:style.font,Size:style.size,Color:style.color,Background:style.background,BackgroundOpacity:style.backgroundOpacity,Bold:style.bold,Align:style.align,Position:style.position,Animation:style.animation};
+    for(const key of textFields){const el=$('textCue'+key);if(key==='Bold')el.checked=values[key];else el.value=String(values[key]);}
+    for(const key of ['Start','End'])$('textCue'+key).max=String(c.source.duration);
+  }
+  $('textCueRemove').disabled=blocked||!textSelection;
+  $('captionAuto').disabled=blocked||!localCaptionRecognizer();
+  $('captionHint').textContent=localCaptionRecognizer()?'Device-only experimental recognition: installed language pack required. Select up to 20 seconds; timing uses 4-second windows. Review every cue.':'Device-only recognition is unavailable in this browser. Import subtitles or type captions instead.';
+  const has=projectCaptionPresent(p);$('subtitleSrt').disabled=$('subtitleVtt').disabled=blocked||!has;
+}
+function projectCaptionPresent(p){return p.clips.some(c=>c.textCues?.some(q=>q.kind==='caption'&&q.end>c.start&&q.start<c.end));}
+function captionAwait(promise,signal,ms){return new Promise((resolve,reject)=>{let timer;const done=(err,value)=>{clearTimeout(timer);signal.removeEventListener('abort',cancel);err?reject(err):resolve(value);},cancel=()=>done(aborted());signal.addEventListener('abort',cancel,{once:true});timer=setTimeout(()=>done(new Error('Recognition timed out.')),ms);Promise.resolve(promise).then(v=>done(null,v),e=>done(e));if(signal.aborted)cancel();});}
+function recognizeCaptionWindow(R,ctx,buffer,start,duration,lang,signal){
+  return new Promise((resolve,reject)=>{
+    const r=new R(),dest=ctx.createMediaStreamDestination(),src=ctx.createBufferSource(),track=dest.stream.getAudioTracks()[0],results=new Map();let finished=false,played=false,started=false,grace,timer;
+    const clean=(error)=>{if(finished)return;finished=true;clearTimeout(timer);clearTimeout(grace);signal.removeEventListener('abort',cancel);r.onstart=r.onend=r.onresult=r.onerror=null;src.onended=null;try{r.abort();}catch{}try{src.stop();}catch{}src.disconnect();track?.stop();dest.disconnect();error?reject(error):resolve([...results.entries()].sort((a,b)=>a[0]-b[0]).map(x=>x[1]).join(' ').trim());};
+    const cancel=()=>clean(aborted());
+    try{
+      if(!track||signal.aborted)throw aborted();r.processLocally=true;if(r.processLocally!==true)throw new Error('Device-only recognition could not be enabled.');
+      r.lang=lang;r.continuous=true;r.interimResults=false;src.buffer=buffer;src.connect(dest);
+      r.onstart=()=>{if(finished||started)return;started=true;try{src.start(0,start,duration);}catch(e){clean(e);}};
+      r.onresult=e=>{for(let i=e.resultIndex;i<e.results.length;i++)if(e.results[i].isFinal)results.set(i,e.results[i][0].transcript.trim());};
+      src.onended=()=>{played=true;grace=setTimeout(()=>{try{r.stop();}catch(e){clean(e);}},400);};
+      r.onerror=e=>{if(e.error==='no-speech'&&played)clean();else clean(new Error('Local speech recognition: '+e.error));};
+      r.onend=()=>clean(played?null:new Error('Speech recognition ended before the audio window completed.'));
+      signal.addEventListener('abort',cancel,{once:true});timer=setTimeout(()=>clean(new Error('Local recognition timed out.')),duration*1000+12000);
+      r.start(track); // Never fall back to microphone or online recognition.
+    }catch(e){clean(e);}
+  });
+}
+async function generateLocalCaptions(){
+  const R=localCaptionRecognizer(),c=current(),p=project(),file=c&&sources.get(c.source.id)?.file,Audio=window.AudioContext||window.webkitAudioContext;
+  if(!R||!Audio||!c||!file||busy()||loading)return;
+  if(file.size>12*1024*1024||c.source.duration>60||c.end-c.start>20){status('For local recognition select up to 20 seconds of a source up to 60 seconds and 12 MiB.');return;}
+  if(c.textCues?.some(q=>q.kind==='caption')&&!confirm('Replace captions on this clip? Titles are preserved.'))return;
+  previewStop();const controller=new AbortController(),signal=controller.signal;let ctx;importAbort=controller;
+  try{
+    ctx=new Audio();const resumed=ctx.resume();$('cancelImport').disabled=false;$('importProgress').max=Math.ceil((c.end-c.start)/4);$('importProgress').value=0;sync();status('Checking installed local speech language…');
+    await captionAwait(resumed,signal,5000);const lang=$('captionLanguage').value;
+    if(await captionAwait(R.available({langs:[lang],processLocally:true}),signal,8000)!=='available')throw new Error('Install the selected browser speech language pack first. No audio was sent.');
+    status('Decoding local clip audio…');const buffer=await localAudioWork(async inner=>{const bytes=await file.arrayBuffer();signalCheck(inner);return ctx.decodeAudioData(bytes);},signal);
+    if(buffer.duration<c.end||buffer.numberOfChannels>2)throw new Error('Clip audio could not be decoded for local recognition.');
+    let next=p;for(const q of c.textCues??[])if(q.kind==='caption')next=editorCore.removeTextCue(next,c.id,q.id);
+    let count=0;for(let t=c.start;t<c.end-1e-6;t+=4){signalCheck(signal);const end=Math.min(c.end,t+4,buffer.duration);status('Recognizing speech locally…');const text=await recognizeCaptionWindow(R,ctx,buffer,t,end-t,lang,signal);if(text){next=editorCore.setTextCue(next,c.id,{id:uuid(),kind:'caption',start:t,end,text,style:{...editorCore.TEXT_DEFAULT_STYLE}});count++;}$('importProgress').value++;}
+    if(signal.aborted||importAbort!==controller||project()!==p||document.hidden)return;
+    importAbort=null;if(count){textSelection=null;commit(next);status('Generated '+count+' draft captions with approximate timing. Review and edit each cue.');}else{sync();status('No speech recognized. Existing captions unchanged.');}
+  }catch(e){if(importAbort===controller)status(signal.aborted?'Caption generation cancelled. Existing project unchanged.':errorText(e)+' Existing project unchanged.');}
+  finally{if(ctx)void ctx.close().catch(()=>{});if(importAbort===controller){importAbort=null;sync();}}
+}
+function initTextUI(){
+  if(!$('textPanel')||typeof editorCore.setTextCue!=='function')return;
+  $('textCueList').onchange=()=>{textSelection=$('textCueList').value||null;syncTextUI(true);};
+  $('textCueNew').onclick=()=>{textSelection=null;syncTextUI(true);$('textCueText').focus();};
+  for(const key of ['Start','End'])$('textCueSet'+key).onclick=()=>{$('textCue'+key).value=String(player.currentTime);};
+  $('textCueApply').onclick=()=>{if(busy()||!current())return;try{
+    const get=k=>$('textCue'+k).value,num=k=>get(k)===''?NaN:Number(get(k)),q={id:textSelection??uuid(),kind:get('Kind'),text:get('Text').trim(),start:num('Start'),end:num('End'),style:{font:get('Font'),size:num('Size'),color:get('Color'),background:get('Background'),backgroundOpacity:num('BackgroundOpacity'),bold:$('textCueBold').checked,align:get('Align'),position:get('Position'),animation:get('Animation')}};
+    const next=editorCore.setTextCue(project(),current().id,q);previewStop();textSelection=q.id;commit(next);status('Text cue saved.');
+  }catch(e){status(errorText(e));}};
+  $('textCueRemove').onclick=()=>{if(!current()||busy()||!textSelection)return;const next=editorCore.removeTextCue(project(),current().id,textSelection);textSelection=null;previewStop();commit(next);};
+  $('subtitleFile').onchange=async e=>{const file=e.target.files?.[0];e.target.value='';if(!file||busy()||!current())return;const p=project();try{
+    if(file.size>editorCore.TEXT_LIMITS.bytes)throw new Error('Subtitle file exceeds 256 KiB.');
+    const format=file.name.toLowerCase().endsWith('.srt')?'srt':file.name.toLowerCase().endsWith('.vtt')?'vtt':null;if(!format)throw new Error('Choose an SRT or WebVTT file.');
+    const cues=editorCore.parseSubtitles(await file.text(),format);if(!cues.length)throw new Error('Subtitle file contains no cues.');if(p!==project()||busy()||document.hidden)return;
+    if(p.clips.some(c=>c.textCues?.some(q=>q.kind==='caption'))&&!confirm('Replace all project captions? Titles are preserved.'))return;
+    const result=editorCore.importProjectCaptions(p,cues,uuid);if(!result.added)throw new Error('No subtitles overlap this project.');previewStop();textSelection=null;commit(result.project);status('Imported '+result.added+' caption segments; '+result.skipped+' outside project; '+result.clipped+' split or trimmed.');
+  }catch(e){status(errorText(e));}};
+  for(const [id,format] of [['subtitleSrt','srt'],['subtitleVtt','vtt']])$(id).onclick=()=>{if(busy())return;try{const text=editorCore.serializeSubtitles(editorCore.projectCaptionCues(project()),format);releaseSubtitleDownload();subtitleDownloadOwner=project();subtitleDownloadUrl=URL.createObjectURL(new Blob([text],{type:format==='vtt'?'text/vtt;charset=utf-8':'text/plain;charset=utf-8'}));const a=$('subtitleDownload');a.href=subtitleDownloadUrl;a.download='sarah-captions.'+format;a.textContent='Save '+format.toUpperCase()+' captions';a.hidden=false;}catch(e){status(errorText(e));}};
+  $('captionAuto').onclick=generateLocalCaptions;window.addEventListener('pagehide',releaseSubtitleDownload);
+}
+
 initInspector();
 initAdvancedUI();
 initAutoEdit();
@@ -3039,4 +3158,5 @@ initVisualTimeline();
 initAudioUI();
 initVisualLayers();
 initMotionUI();
+initTextUI();
 sync();
