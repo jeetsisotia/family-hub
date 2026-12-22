@@ -53,6 +53,11 @@
         <div id="visualRuler" class="visual-ruler" aria-hidden="true" hidden></div>
         <div class="visual-handle-row"><button type="button" id="visualTrimStart" class="visual-handle" role="slider" aria-label="Trim start" aria-describedby="visualTrimHint" disabled>In</button></div>
         <div id="visualTrack" class="visual-track" role="group" aria-label="Proportional project clips with original-frame thumbnails"></div>
+        <div id="subtitleTimeline" class="subtitle-timeline" aria-label="Text and subtitle timeline" hidden>
+          <div id="subtitleRows"></div>
+          <div id="subtitleHandleStartRow" class="visual-handle-row" hidden><button id="subtitleTrimStart" class="visual-handle subtitle-handle" type="button" role="slider" aria-label="Subtitle trim start">Text in</button></div>
+          <div id="subtitleHandleEndRow" class="visual-handle-row" hidden><button id="subtitleTrimEnd" class="visual-handle subtitle-handle" type="button" role="slider" aria-label="Subtitle trim end">Text out</button></div>
+        </div>
         <div id="visualAudioTracks" class="visual-audio-tracks" aria-label="Audio timeline" hidden></div>
         <div class="visual-handle-row"><button type="button" id="visualTrimEnd" class="visual-handle" role="slider" aria-label="Trim end" aria-describedby="visualTrimHint" disabled>Out</button></div>
         <div id="visualPlayhead" class="visual-playhead" aria-hidden="true"></div>
@@ -207,15 +212,27 @@
       <label>Text<textarea id="textCueText" rows="3" maxlength="320" placeholder="Type a title or caption"></textarea></label>
       <div class="pair"><label>Source start (s)<input id="textCueStart" type="number" min="0" step="any"></label><label>Source end (s)<input id="textCueEnd" type="number" min="0" step="any"></label></div>
       <div class="audio-actions"><button id="textCueSetStart" type="button">Start at playhead</button><button id="textCueSetEnd" type="button">End at playhead</button></div>
+      <div class="pair"><label>Text template<select id="textTemplate"><option value="classic">Classic caption</option><option value="lowerThird">Lower third</option><option value="cinematic">Cinematic title</option><option value="punch">Punchy title</option><option value="karaoke">Karaoke caption</option><option value="custom" disabled>My style (session)</option></select></label><div class="audio-actions"><button id="applyTextTemplate" type="button">Use template</button><button id="saveTextTemplate" type="button">Save my style</button></div></div>
       <div class="pair"><label>Font<select id="textCueFont"><option value="sans">Sans serif</option><option value="serif">Serif</option><option value="mono">Monospace</option></select></label><label>Size (% of short edge)<input id="textCueSize" type="number" min="3" max="12" step=".5"></label></div>
       <div class="pair"><label>Text color<input id="textCueColor" type="color"></label><label>Background color<input id="textCueBackground" type="color"></label></div>
       <label>Background opacity<input id="textCueBackgroundOpacity" type="range" min="0" max="1" step=".05"></label>
       <label class="audio-check"><input id="textCueBold" type="checkbox"> Bold</label>
       <div class="pair"><label>Alignment<select id="textCueAlign"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></label><label>Position<select id="textCuePosition"><option value="top">Top</option><option value="center">Center</option><option value="bottom">Bottom</option></select></label></div>
-      <label>Animation<select id="textCueAnimation"><option value="none">None</option><option value="fade">Fade in/out</option><option value="slide">Slide up</option><option value="typewriter">Typewriter</option></select></label>
+      <label>Animation<select id="textCueAnimation"><option value="none">None</option><option value="fade">Fade in/out</option><option value="slide">Slide up</option><option value="typewriter">Typewriter</option><option value="karaoke">Karaoke word highlight</option></select></label>
+      <label>Highlight color<input id="textCueHighlight" type="color" value="#ffe45c"></label>
+      <label class="audio-check"><input id="textCueFree" type="checkbox"> Free placement (drag text on paused preview)</label>
+      <div class="pair"><label>Horizontal (%)<input id="textCueX" type="number" min="0" max="100" step=".1" value="50"></label><label>Vertical (%)<input id="textCueY" type="number" min="0" max="100" step=".1" value="50"></label></div>
       <div class="audio-actions"><button id="textCueApply" type="button">Apply text</button><button id="textCueRemove" type="button">Remove cue</button></div>
+      <h3>Word timing</h3>
+      <button id="estimateWords" type="button">Estimate word intervals</button>
+      <label>Word<select id="captionWords"></select></label>
+      <div class="pair"><label>Word start (source s)<input id="wordStart" type="number" min="0" step="any"></label><label>Word end (source s)<input id="wordEnd" type="number" min="0" step="any"></label></div>
+      <div class="audio-actions"><button id="wordSetStart" type="button">Start at playhead</button><button id="wordSetEnd" type="button">End at playhead</button><button id="wordSeek" type="button">Seek to word</button><button id="wordApply" type="button">Save word timing</button></div>
+      <p class="notice">Estimates divide the cue duration into word intervals; review against the audio. Timeline trims keep word timing in the retained range; numeric cue timing changes stretch intervals. Karaoke highlights the active word and shows its progress.</p>
       <h3>Automatic captions</h3>
-      <label>Speech language<select id="captionLanguage"><option value="en-IN">English (India)</option><option value="hi-IN">Hindi</option><option value="en-US">English (US)</option><option value="en-GB">English (UK)</option></select></label>
+      <label>Speech language<select id="captionLanguage"><option value="en-IN">English (India)</option><option value="hi-IN">Hindi</option><option value="en-US">English (US)</option><option value="en-GB">English (UK)</option><option value="bn-IN">Bengali</option><option value="ta-IN">Tamil</option><option value="te-IN">Telugu</option><option value="mr-IN">Marathi</option><option value="gu-IN">Gujarati</option><option value="pa-IN">Punjabi</option><option value="ur-IN">Urdu</option><option value="es-ES">Spanish</option><option value="fr-FR">French</option><option value="de-DE">German</option><option value="ar-SA">Arabic</option><option value="zh-CN">Mandarin</option><option value="ja-JP">Japanese</option><option value="ko-KR">Korean</option><option value="custom">Other language tag</option></select></label>
+      <label id="captionCustomLabel" hidden>BCP 47 language tag<input id="captionCustomLanguage" type="text" maxlength="40" placeholder="e.g. ml-IN"></label>
+      <label class="audio-check"><input id="captionKaraoke" type="checkbox"> Generate karaoke captions</label>
       <button id="captionAuto" type="button">Generate device-only captions</button>
       <p class="notice" id="captionHint"></p>
       <h3>Subtitle files</h3>

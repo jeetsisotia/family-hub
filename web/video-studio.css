@@ -259,3 +259,12 @@ progress { accent-color:var(--accent); flex:1; min-width:60px; }
 
 #textPanel textarea{width:100%;box-sizing:border-box;resize:vertical;font:inherit;color:inherit;background:var(--surface,#181c25);border:1px solid currentColor;border-radius:8px;padding:8px;}
 #textPanel input[type=color]{min-height:40px;width:100%;} #subtitleDownload:not([hidden]){display:block;margin-top:8px;}
+
+/* W39: caption lanes share the project zoom and playhead. */
+.subtitle-timeline{width:100%;margin:4px 0;}.subtitle-lane{position:relative;height:34px;margin:3px 0;background:#262432;border-radius:6px;}
+.subtitle-strip{position:absolute;top:0;height:34px;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;padding:4px;border:1px solid #745da8;background:#43315f;color:#fff;border-radius:5px;font-size:12px;text-align:left;}
+.subtitle-strip[data-kind="title"]{background:#285360;border-color:#4896a5;}.subtitle-strip[aria-pressed="true"]{outline:2px solid #ffe45c;outline-offset:-2px;}
+.subtitle-handle{background:#493466;color:#fff;touch-action:none;width:44px;min-width:0;font-size:10px;}
+#textPanel input[type=number]{min-width:0;width:100%;} #textPanel .pair>*{min-width:0;}
+
+#preview.text-draggable{touch-action:none;cursor:grab;}
