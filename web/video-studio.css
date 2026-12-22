@@ -44,6 +44,22 @@ output { font-variant-numeric:tabular-nums; font-size:13px; color:var(--muted); 
 .timeline-title { display:flex; flex-direction:column; gap:1px; }
 #duration,#limits,#status,#result-details { color:var(--muted); font-size:13px; }
 #status { overflow-wrap:anywhere; margin:8px 2px 2px; min-height:1.5em; }
+/* Proportional project overview. Separate handle lanes keep tiny clips and
+   neighboring trim grips independently reachable; the list remains available. */
+.visual-timeline { margin-top:12px; padding:10px; border:1px solid var(--border); border-radius:12px; min-width:0; background:var(--input); }
+.visual-timeline-header { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:13px; font-weight:650; }
+.visual-timeline-header output { font-variant-numeric:tabular-nums; color:var(--accent); }
+.visual-seek { display:block; width:100%; min-width:0; min-height:44px; margin:0; accent-color:var(--accent); }
+.visual-timeline-rail { position:relative; min-width:0; }
+.visual-track { display:flex; height:48px; width:100%; overflow:hidden; border-radius:8px; background:#252532; }
+.visual-track .visual-clip { flex:0 0 auto; min-width:0; max-width:100%; padding:0; border-radius:0; border:0; box-shadow:inset 0 0 0 1px #514860; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; display:block; background:#353049; color:var(--text); font-size:12px; }
+.visual-track .visual-clip[aria-pressed="true"] { background:#5d4385; box-shadow:inset 0 0 0 2px var(--accent); }
+.visual-track .visual-clip:focus-visible { outline:3px solid #fff; outline-offset:-3px; }
+.visual-handle-row { position:relative; height:46px; }
+.visual-handle { position:absolute; left:clamp(22px,var(--handle-pos,0%),calc(100% - 22px)); transform:translateX(-50%); width:44px; height:44px; min-height:44px; padding:0; background:var(--accent); color:var(--accent-ink); border-color:var(--accent); touch-action:none; cursor:ew-resize; z-index:1; }
+.visual-playhead { position:absolute; left:clamp(0px,var(--playhead-pos,0%),calc(100% - 2px)); top:46px; bottom:46px; width:2px; background:#f5eaff; box-shadow:0 0 0 1px #21123b; pointer-events:none; }
+.visual-ghost { position:absolute; top:46px; bottom:46px; left:clamp(0px,var(--ghost-pos,0%),calc(100% - 2px)); width:2px; background:#ffd080; pointer-events:none; }
+.visual-trim-hint { margin:8px 0 0; color:var(--muted); font-size:12px; overflow-wrap:anywhere; }
 #clips { display:flex; list-style:none; gap:7px; overflow-x:auto; padding:5px 3px 12px; margin:12px 0 8px; min-height:82px; scrollbar-width:thin; }
 #clips:empty { min-height:54px; border:1px dashed var(--border); border-radius:10px; }
 .clip { min-width:140px; max-width:190px; flex:0 0 auto; }

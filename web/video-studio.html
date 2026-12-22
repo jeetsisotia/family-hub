@@ -30,6 +30,18 @@
 <section class="timeline" aria-label="Edit timeline">
   <div class="bar"><div class="timeline-title"><h2>Timeline</h2><span id="duration">0:00 total</span></div><label class="add">＋ Add video<input id="files" type="file" accept="video/*,.mov,.mp4,.m4v,.webm" multiple></label></div>
   <div id="import-panel" hidden><progress id="importProgress" max="1" value="0" aria-label="Import progress"></progress><button id="cancelImport" type="button">Cancel remaining imports</button></div>
+  <div id="visualTimeline" class="visual-timeline" hidden>
+    <div class="visual-timeline-header"><label for="visualSeek">Project playhead</label><output id="visualTime">0:00</output></div>
+    <input id="visualSeek" class="visual-seek" aria-label="Scrub visual timeline" type="range" min="0" max="1" step="any" value="0" disabled>
+    <div class="visual-timeline-rail" id="visualRail">
+      <div class="visual-handle-row"><button type="button" id="visualTrimStart" class="visual-handle" role="slider" aria-label="Trim start" aria-describedby="visualTrimHint" disabled>In</button></div>
+      <div id="visualTrack" class="visual-track" role="group" aria-label="Proportional project clips"></div>
+      <div class="visual-handle-row"><button type="button" id="visualTrimEnd" class="visual-handle" role="slider" aria-label="Trim end" aria-describedby="visualTrimHint" disabled>Out</button></div>
+      <div id="visualPlayhead" class="visual-playhead" aria-hidden="true"></div>
+      <div id="visualGhost" class="visual-ghost" aria-hidden="true" hidden></div>
+    </div>
+    <p class="visual-trim-hint" id="visualTrimHint">Select a clip. Drag In or Out to trim, or use arrow keys. Following clips move with the trim.</p>
+  </div>
   <ol id="clips" aria-label="Ordered clips"></ol>
   <div class="actions" aria-label="Timeline tools">
     <div class="tool-group" role="group" aria-label="History"><button id="undo" disabled>↶ Undo</button><button id="redo" disabled>↷ Redo</button></div>

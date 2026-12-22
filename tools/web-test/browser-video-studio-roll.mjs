@@ -1,4 +1,4 @@
-// Local-only browser acceptance for roll and slide editing. Default: Chromium + WebKit.
+// Local-only browser acceptance for roll, slide and visual timeline editing. Default: Chromium + WebKit.
 // --system-chromium allows a targeted run with an installed Chromium binary.
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -77,9 +77,33 @@ try{
     await page.locator('#redo').click();await page.waitForFunction(()=>!document.querySelector('#trim').matches(':disabled'));
     assert.match(await clips.first().innerText(),/1\.00–3\.50s/);
     assert.equal(await clips.nth(1).innerText(),center);
+    const visual=page.locator('#visualTrack .visual-clip'),handle=page.locator('#visualTrimEnd');
+    assert.equal(await visual.count(),3);
+    assert.equal(await visual.nth(1).getAttribute('aria-pressed'),'true');
+    await handle.scrollIntoViewIfNeeded();
+    const grip=await handle.boundingBox(),rail=await page.locator('#visualTrack').boundingBox();
+    assert.ok(grip&&rail&&grip.width>=44&&grip.height>=44,'accessible trim target');
+    const oldDuration=Number(await page.locator('#projectSeek').getAttribute('max'));
+    const dx=rail.width*.5/oldDuration,x=grip.x+grip.width/2,y=grip.y+grip.height/2;
+    await page.mouse.move(x,y);await page.mouse.down();await page.mouse.move(x+dx,y,{steps:5});
+    assert.equal(await page.locator('#visualGhost').isVisible(),true);
+    assert.equal(await clips.nth(1).innerText(),center,'no edit before pointer release');
+    await page.mouse.up();
+    await page.waitForFunction(()=>!document.querySelector('#trim').matches(':disabled')&&Number(document.querySelector('#end').value)>3.3);
+    assert.ok(Math.abs(Number(await end.inputValue())-3.5)<.05);
+    assert.ok(Math.abs(Number(await page.locator('#projectSeek').getAttribute('max'))-oldDuration-.5)<.05);
+    await page.locator('#undo').click();await page.waitForFunction(()=>!document.querySelector('#trim').matches(':disabled'));
+    assert.equal(await clips.nth(1).innerText(),center);
+    const scrub=page.locator('#visualSeek');
+    await scrub.focus();await scrub.press('End');
+    await page.waitForFunction(()=>document.querySelector('#visualTrack .visual-clip:last-child').getAttribute('aria-pressed')==='true'&&!document.querySelector('#trim').matches(':disabled'));
+    assert.equal(await page.locator('#visualPlayhead').evaluate(el=>el.style.getPropertyValue('--playhead-pos')),'100%');
+    await scrub.press('Home');
+    await page.waitForFunction(()=>document.querySelector('#visualTrack .visual-clip:first-child').getAttribute('aria-pressed')==='true'&&!document.querySelector('#trim').matches(':disabled'));
+    assert.equal(await page.locator('#visualPlayhead').evaluate(el=>el.style.getPropertyValue('--playhead-pos')),'0%');
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'no viewport overflow');
     assert.deepEqual(errors,[]);
-    console.log('PASS',name,width,'roll and slide, undo/redo, duration, export hold');
+    console.log('PASS',name,width,'roll, slide, visual drag and scrub, undo/redo, export hold');
     await page.close();
    }
   }finally{await browser.close();}

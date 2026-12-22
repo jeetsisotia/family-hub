@@ -509,3 +509,34 @@ test('slide is bounded by adjacent source handles and rejects unrepresentable ti
  const long={clips:[...preceding.clips,...p.clips]};
  assert.throws(()=>m.slideClip(long,'b',.001),/timeline/i);
 });
+
+test('timeline trim converts playback offsets to source time, ripples following clips and preserves edits',()=>{
+ let p=m.addClip(m.addClip(m.newProject(),src,'a'),{...src,id:'s2'},'b');
+ p=m.editClip(p,'a',{start:2,end:8,speed:2,volume:.4,grade:{contrast:12},advancedGrade:{texture:10}});
+ assert.deepEqual(m.trimRangeAtOffset(p.clips[0],'start',.5),{start:3,end:8});
+ assert.deepEqual(m.trimRangeAtOffset(p.clips[0],'end',-.5),{start:2,end:7});
+ const q=m.trimTimelineClip(p,'a','start',.5);
+ assert.deepEqual(q.clips[0],{...p.clips[0],start:3});
+ assert.equal(q.clips[1],p.clips[1]);
+ assert.equal(m.totalDuration(q),m.totalDuration(p)-.5);
+ assert.equal(m.buildTimeline(q).byId.get('b').projectStart,2.5);
+ const r=m.trimTimelineClip(q,'a','end',1);
+ assert.equal(r.clips[0].end,10);assert.equal(m.totalDuration(r),m.totalDuration(q)+1);
+ assert.equal(m.trimTimelineClip(r,'a','end',1),r);
+ assert.equal(m.trimTimelineClip(r,'a','start',0),r);
+ assert.throws(()=>m.exportPlan(r),/Multi-clip export is not ready/);
+});
+test('timeline trim clamps both handles, enforces minimum source/playback duration and rejects invalid or unrepresentable input',()=>{
+ let p=m.editClip(m.addClip(m.newProject(),src,'a'),'a',{start:2,end:8,speed:.5});
+ assert.equal(m.trimTimelineClip(p,'a','start',-100).clips[0].start,0);
+ assert.equal(m.trimTimelineClip(p,'a','end',100).clips[0].end,10);
+ assert.ok(Math.abs(m.trimTimelineClip(p,'a','start',100).clips[0].start-7.9)<1e-9);
+ assert.ok(Math.abs(m.trimTimelineClip(p,'a','end',-100).clips[0].end-2.1)<1e-9);
+ for(const delta of [NaN,Infinity,'1',null,undefined])assert.throws(()=>m.trimTimelineClip(p,'a','start',delta));
+ assert.throws(()=>m.trimTimelineClip(p,'a','invalid',1));
+ assert.throws(()=>m.trimTimelineClip(p,'missing','end',1));
+ const fast=m.editClip(p,'a',{speed:2});
+ assert.ok(Math.abs(m.clipDuration(m.trimTimelineClip(fast,'a','end',-100).clips[0])-.1)<1e-9);
+ const huge=m.addClip(m.newProject(),{...src,id:'huge',duration:1e15},'huge');
+ assert.throws(()=>m.trimTimelineClip({clips:[...huge.clips,...p.clips]},'a','end',.001),/timeline/i);
+});

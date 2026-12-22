@@ -259,6 +259,37 @@ export function slideClip(p,id,delta){
   }))throw new Error('The slide cannot preserve the project timeline.');
   return next;
 }
+// Timeline trim offsets are measured in playback seconds, converted to
+// source seconds with the selected clip's speed. Clamp only at legal handles.
+export function trimRangeAtOffset(c,edge,delta){
+  if(edge!=='start'&&edge!=='end')throw new Error('Invalid trim edge.');
+  finite(delta,-Number.MAX_SAFE_INTEGER,Number.MAX_SAFE_INTEGER,'trim offset');
+  validateTimelineEditClip(c);
+  const speed=clipSpeed(c),span=minimumSourceSpan(speed);
+  finite(c.start,0,c.source.duration,'clip start');finite(c.end,c.start,c.source.duration,'clip end');
+  if(c.end-c.start<span-1e-9)throw new Error('Invalid trim range.');
+  if(delta===0)return {start:c.start,end:c.end};
+  const value=c[edge]+delta*speed;
+  if(!Number.isFinite(value))throw new Error('Invalid trim offset.');
+  return edge==='start'?
+    {start:Math.max(0,Math.min(Math.max(c.start,c.end-span),value)),end:c.end}:
+    {start:c.start,end:Math.min(c.source.duration,Math.max(Math.min(c.end,c.start+span),value))};
+}
+export function trimTimelineClip(p,id,edge,delta){
+  const i=locate(p,id),c=p.clips[i],before=buildTimeline(p);
+  const range=trimRangeAtOffset(c,edge,delta);
+  if(range[edge]===c[edge])return p;
+  const next={...p,clips:p.clips.map((clip,n)=>n===i?{...clip,...range}:clip)};
+  const after=buildTimeline(next);
+  const shift=clipDuration(next.clips[i])-clipDuration(c);
+  if(shift===0||after.segments[i].projectEnd===before.segments[i].projectEnd||
+     after.segments.some((s,n)=>{
+       const old=before.segments[n];
+       return Math.abs(s.projectStart-old.projectStart-(n>i?shift:0))>1e-9||
+              Math.abs(s.projectEnd-old.projectEnd-(n>=i?shift:0))>1e-9;
+     }))throw new Error('The timeline cannot represent this trim.');
+  return next;
+}
 export function moveClip(p,id,delta) {
   const i=locate(p,id); if(delta!==-1&&delta!==1) throw new Error('Invalid direction.');
   const j=i+delta; if(j<0||j>=p.clips.length) return p;

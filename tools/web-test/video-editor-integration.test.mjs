@@ -1213,3 +1213,93 @@ test('slide rejects invalid offsets, stale state and missing source or cached ma
  const partial=await timelineEditHarness({threeClips:true,missingMarkup:['slideHint']});
  assert.equal(partial.elements.slideControls.hidden,true);assert.equal(partial.elements.applySlide.events.click,undefined);
 });
+
+async function visualTimelineHarness({oldCore=false,missing=[]}={}){
+ const {runInNewContext}=await import('node:vm'),m=await import('../../web/video-editor-core.mjs');
+ const source={id:'s1',name:'First.mp4',size:32,type:'video/mp4',duration:12,width:640,height:360};
+ let initial=m.addClip(m.newProject(),source,'a');initial=m.editClip(initial,'a',{start:2,end:6,speed:.5,grade:{contrast:10}});
+ initial=m.addClip(initial,{...source,id:'s2',name:'Second.mp4',duration:4},'b');
+ function element(){
+  return {events:{},attrs:{},style:{setProperty(key,value){this[key]=value;}},children:[],hidden:true,disabled:false,value:'',captures:new Set(),
+   addEventListener(name,fn){this.events[name]=fn;},setAttribute(k,v){this.attrs[k]=v;},removeAttribute(k){delete this.attrs[k];},
+   replaceChildren(...children){this.children=children;this.rebuilds=(this.rebuilds??0)+1;},getBoundingClientRect(){return {width:240};},
+   setPointerCapture(id){this.captures.add(id);},hasPointerCapture(id){return this.captures.has(id);},releasePointerCapture(id){this.captures.delete(id);},focus(){}};
+ }
+ const ids=['visualTimeline','visualTrack','visualSeek','visualTime','visualPlayhead','visualTrimStart','visualTrimEnd','visualGhost','visualTrimHint','projectSeek','projectTime'];
+ const e=Object.fromEntries(ids.filter(id=>!missing.includes(id)).map(id=>[id,element()]));
+ const calls={commits:[],choices:[],stops:0},sources=new Map([['s1',{}],['s2',{}]]);
+ const ctx={$:id=>e[id],editorCore:oldCore?{...m,trimRangeAtOffset:undefined,trimTimelineClip:undefined}:m,
+   owner:initial,selected:'a',loading:false,previewReady:true,blocked:false,document:{hidden:false,createElement:element},sources,
+   player:{paused:true},sequenceRun:null,sequenceCompleted:false,time:2,clipSpeed:m.clipSpeed,locateTimelineTime:m.locateTimelineTime,
+   project:()=>ctx.owner,current:()=>ctx.owner.clips.find(c=>c.id===ctx.selected),timeline:()=>m.buildTimeline(ctx.owner),
+   busy:()=>ctx.blocked,stamp:t=>String(t),errorText:e=>e.message,status(){},
+   syncProjectTransport(){ctx.syncVisualTimeline(ctx.timeline(),ctx.time);},
+   previewStop(){calls.stops++;ctx.sequenceRun=null;ctx.sequenceCompleted=false;ctx.player.paused=true;ctx.syncProjectTransport();},
+   commit(next,id,reload){calls.commits.push({next,id,reload});ctx.owner=next;ctx.selected=id;ctx.syncProjectTransport();},
+   choose(id,options){calls.choices.push({id,time:options?.time});ctx.selected=id;
+    if(options)ctx.time=m.timelineTimeForClip(ctx.timeline(),id,options.time);ctx.syncProjectTransport();}
+ };
+ const script=file('video-studio.mjs');
+ runInNewContext(script.slice(script.indexOf('let visualOwner='),script.indexOf('async function choose(id')),ctx);
+ ctx.initVisualTimeline();ctx.syncProjectTransport();
+ const pointer=(handle,name,x,id=1)=>handle.events[name]({button:0,isPrimary:true,pointerId:id,clientX:x,preventDefault(){}});
+ return {ctx,m,initial,e,calls,sources,pointer};
+}
+test('visual timeline proportions and playhead track the project without rebuilding during playback',async()=>{
+ const {ctx,e,calls}=await visualTimelineHarness();
+ assert.equal(e.visualTimeline.hidden,false);assert.equal(e.visualTrack.children.length,2);
+ assert.ok(Math.abs(parseFloat(e.visualTrack.children[0].style.width)-200/3)<1e-9);
+ assert.equal(e.visualTrack.children[0].attrs['aria-pressed'],'true');
+ assert.equal(e.visualTrimStart.style['--handle-pos'],'0%');
+ assert.ok(Math.abs(parseFloat(e.visualPlayhead.style['--playhead-pos'])-100/6)<1e-9);
+ const first=e.visualTrack.children[0];ctx.time=6;ctx.syncProjectTransport();
+ assert.equal(e.visualTrack.children[0],first);assert.equal(e.visualTrack.rebuilds,1);
+ assert.equal(e.visualPlayhead.style['--playhead-pos'],'50%');
+ e.visualTrack.children[1].onclick();assert.equal(calls.choices[0].id,'b');assert.equal(e.visualTrack.children[1].attrs['aria-pressed'],'true');
+});
+test('trim pointer drag previews without mutating, then creates exactly one speed-aware undoable change',async()=>{
+ const {ctx,m,initial,e,calls,pointer}=await visualTimelineHarness(),handle=e.visualTrimStart;
+ pointer(handle,'pointerdown',20);assert.equal(handle.hasPointerCapture(1),true);
+ pointer(handle,'pointermove',40);assert.equal(ctx.owner,initial);assert.equal(calls.commits.length,0);
+ assert.equal(e.visualGhost.hidden,false);assert.match(e.visualTrimHint.textContent,/2\.500–6\.000/);
+ pointer(handle,'pointerup',40);assert.equal(calls.commits.length,1);
+ assert.deepEqual(ctx.owner.clips[0],{...initial.clips[0],start:2.5});
+ assert.equal(ctx.owner.clips[1],initial.clips[1]);assert.equal(m.totalDuration(ctx.owner),11);
+ assert.equal(calls.commits[0].reload,true);assert.equal(e.visualGhost.hidden,true);assert.equal(handle.hasPointerCapture(1),false);
+ pointer(handle,'pointerup',40);assert.equal(calls.commits.length,1);
+ handle.events.keydown({key:'ArrowLeft',shiftKey:true,preventDefault(){}});
+ assert.equal(calls.commits.length,2);assert.equal(ctx.owner.clips[0].start,2);
+});
+test('visual trim rejects stale/cancelled gestures, lost capture and unavailable sources',async()=>{
+ for(const blocker of ['cancel','lost','escape','hidden','busy','loading','unready','source','project','selection','resize']){
+  const {ctx,m,initial,e,calls,sources,pointer}=await visualTimelineHarness(),h=e.visualTrimEnd;
+  pointer(h,'pointerdown',100);pointer(h,'pointermove',120);
+  if(blocker==='cancel')pointer(h,'pointercancel',120);
+  if(blocker==='lost')pointer(h,'lostpointercapture',120);
+  if(blocker==='escape')h.events.keydown({key:'Escape',preventDefault(){}});
+  if(blocker==='hidden')ctx.document.hidden=true;
+  if(blocker==='busy')ctx.blocked=true;
+  if(blocker==='loading')ctx.loading=true;
+  if(blocker==='unready')ctx.previewReady=false;
+  if(blocker==='source')sources.delete('s1');
+  if(blocker==='project')ctx.owner=m.editClip(initial,'b',{title:'Changed'});
+  if(blocker==='selection')ctx.selected='b';
+  if(blocker==='resize')e.visualTrack.getBoundingClientRect=()=>({width:300});
+  const before=ctx.owner;pointer(h,'pointerup',120);
+  assert.equal(ctx.owner,before,blocker);assert.equal(calls.commits.length,0,blocker);
+  assert.equal(e.visualGhost.hidden,true,blocker);
+ }
+ const old=await visualTimelineHarness({oldCore:true});assert.equal(old.e.visualTrimStart.disabled,true);
+ old.pointer(old.e.visualTrimStart,'pointerdown',0);assert.equal(old.e.visualGhost.hidden,true);
+ const incomplete=await visualTimelineHarness({missing:['visualGhost']});assert.equal(incomplete.e.visualTimeline.hidden,true);
+});
+test('visual scrub maps project time across clip speeds, updates both cursors and rejects stale pending seek',async()=>{
+ const {ctx,m,initial,e,calls}=await visualTimelineHarness();
+ e.visualSeek.value='9';e.visualSeek.events.input();
+ assert.equal(e.projectSeek.value,'9');assert.equal(e.visualPlayhead.style['--playhead-pos'],'75%');assert.equal(calls.choices.length,0);
+ e.visualSeek.events.change();assert.deepEqual(calls.choices[0],{id:'b',time:1});
+ e.visualSeek.value='2';e.visualSeek.events.input();ctx.owner=m.editClip(initial,'b',{title:'New'});
+ e.visualSeek.events.change();assert.equal(calls.choices.length,1);
+ e.visualSeek.value='3';e.visualSeek.events.input();e.visualSeek.events.pointercancel();e.visualSeek.events.change();assert.equal(calls.choices.length,1);
+ e.visualSeek.value='11';e.visualSeek.events.input();ctx.document.hidden=true;e.visualSeek.events.change();assert.equal(calls.choices.length,1);
+});
