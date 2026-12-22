@@ -221,6 +221,44 @@ export function rollClip(p,id,delta){
   }))throw new Error('The roll cannot preserve the project timeline.');
   return next;
 }
+// Slide a middle clip in project time, keeping its source range and duration
+// intact. The outgoing left edge and incoming right edge absorb the move.
+export function slideBounds(p,id){
+  const i=locate(p,id),left=p.clips[i-1],middle=p.clips[i],right=p.clips[i+1];
+  if(!left||!right)return null;
+  buildTimeline(p);
+  for(const c of [left,middle,right])validateTimelineEditClip(c);
+  const a=clipSpeed(left),b=clipSpeed(right);
+  return {
+    min:Math.min(0,Math.max((minimumSourceSpan(a)-(left.end-left.start))/a,-right.start/b))||0,
+    max:Math.max(0,Math.min((left.source.duration-left.end)/a,((right.end-right.start)-minimumSourceSpan(b))/b)),
+    previousId:left.id,nextId:right.id
+  };
+}
+export function slideClip(p,id,delta){
+  const bounds=slideBounds(p,id);
+  if(!bounds)throw new Error('Select a clip between two other clips.');
+  finite(delta,bounds.min,bounds.max,'slide offset');
+  if(delta===0)return p;
+  const i=locate(p,id),left=p.clips[i-1],right=p.clips[i+1],before=buildTimeline(p);
+  const a=clipSpeed(left),b=clipSpeed(right);
+  const end=Math.min(left.source.duration,left.end+delta*a);
+  const start=Math.max(0,right.start+delta*b);
+  if(Math.abs((end-left.end)/a-delta)>1e-9||Math.abs((start-right.start)/b-delta)>1e-9||
+     end===left.end||start===right.start)
+    throw new Error('The source ranges cannot represent this slide offset.');
+  const next={...p,clips:p.clips.map((c,n)=>n===i-1?{...left,end}:n===i+1?{...right,start}:c)};
+  const after=buildTimeline(next);
+  if(after.segments[i].projectStart===before.segments[i].projectStart||
+     after.segments[i].projectEnd===before.segments[i].projectEnd)
+    throw new Error('The timeline cannot represent this slide offset.');
+  if(after.segments.some((s,n)=>{
+    const old=before.segments[n];
+    return Math.abs(s.projectStart-old.projectStart-(n===i||n===i+1?delta:0))>1e-9||
+           Math.abs(s.projectEnd-old.projectEnd-(n===i-1||n===i?delta:0))>1e-9;
+  }))throw new Error('The slide cannot preserve the project timeline.');
+  return next;
+}
 export function moveClip(p,id,delta) {
   const i=locate(p,id); if(delta!==-1&&delta!==1) throw new Error('Invalid direction.');
   const j=i+delta; if(j<0||j>=p.clips.length) return p;

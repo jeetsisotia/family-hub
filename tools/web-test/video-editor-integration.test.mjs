@@ -1011,20 +1011,26 @@ test('mixed cache or missing local crypto cannot silently downgrade content veri
  }
 });
 
-async function timelineEditHarness({missingMarkup=[],oldCore=false,fullSource=false}={}){
+async function timelineEditHarness({missingMarkup=[],oldCore=false,fullSource=false,threeClips=false}={}){
  const {runInNewContext}=await import('node:vm'),m=await import('../../web/video-editor-core.mjs');
  const src={id:'s1',name:'local.mp4',size:31,type:'video/mp4',duration:12,width:640,height:360};
  let initial=m.addClip(m.newProject(),src,'c1');
  if(!fullSource)initial=m.editClip(initial,'c1',{start:.25,end:4.25,speed:.5,volume:.35,title:'Local edit',grade:{contrast:20},advancedGrade:{texture:12,skinGlow:8}});
  initial=m.addClip(initial,{...src,id:'s2',name:'other.mp4'},'c2');
- const ids=['duplicateClip','slipControls','slipStart','slipRange','slipHint','applySlip','rollControls','rollOffset','rollHint','applyRoll'];
+ if(threeClips){
+  initial=m.editClip(initial,'c2',{start:1,end:5,speed:1.25,grade:{warmth:30}});
+  initial=m.addClip(initial,{...src,id:'s3',name:'third.mp4'},'c3');
+  initial=m.editClip(initial,'c3',{start:2,end:8,speed:2});
+ }
+ const ids=['duplicateClip','slipControls','slipStart','slipRange','slipHint','applySlip','rollControls','rollOffset','rollHint','applyRoll','slideControls','slideOffset','slideHint','applySlide'];
  const elements=Object.fromEntries(ids.filter(id=>!missingMarkup.includes(id)).map(id=>[id,{
    events:{},hidden:true,disabled:true,value:'',textContent:'',addEventListener(name,fn){this.events[name]=fn;}
  }]));
  const fileRef={},otherRef={},sources=new Map([['s1',{file:fileRef,url:'blob:local'}],['s2',{file:otherRef,url:'blob:other'}]]);
+ if(threeClips)sources.set('s3',{file:{},url:'blob:third'});
  const calls={preview:0,history:0,choose:[],prune:0,invalidated:0,draft:0,auto:0,result:0},messages=[];
- const ctx={$:id=>elements[id],editorCore:oldCore?{...m,duplicateClip:undefined,slipClip:undefined,rollBounds:undefined,rollClip:undefined}:m,clipDuration:m.clipDuration,history:[initial],
-   cursor:0,selected:'c1',loading:false,previewReady:true,document:{hidden:false},blocked:false,sources,sequenceRun:null,sequenceCompleted:true,
+ const ctx={$:id=>elements[id],editorCore:oldCore?{...m,duplicateClip:undefined,slipClip:undefined,rollBounds:undefined,rollClip:undefined,slideBounds:undefined,slideClip:undefined}:m,clipDuration:m.clipDuration,history:[initial],
+   cursor:0,selected:threeClips?'c2':'c1',loading:false,previewReady:true,document:{hidden:false},blocked:false,sources,sequenceRun:null,sequenceCompleted:true,
    busy:()=>ctx.blocked,project:()=>ctx.history[ctx.cursor],current:()=>ctx.project().clips.find(c=>c.id===ctx.selected),
    uuid:()=> 'copy-1',errorText:e=>e.message,status:message=>messages.push(message),
    previewStop(){calls.preview++;},invalidateAdvancedPreview(){calls.invalidated++;},discardDraftDownload(){calls.draft++;},
@@ -1161,4 +1167,49 @@ test('roll rejects invalid offsets, unavailable neighbor, old markup/core and st
  old.elements.rollOffset.value='1';old.elements.applyRoll.events.click();assert.equal(old.calls.history,0);
  const partial=await timelineEditHarness({missingMarkup:['rollHint']});
  assert.equal(partial.elements.rollControls.hidden,true);assert.equal(partial.elements.applyRoll.events.click,undefined);
+});
+
+test('slide atomically trims both neighbors, keeps middle clip unchanged and supports draft/undo/redo',async()=>{
+ const {ctx,m,initial,elements:e,calls}=await timelineEditHarness({threeClips:true});
+ assert.equal(e.slideControls.hidden,false);assert.equal(e.slideOffset.disabled,false);assert.equal(e.applySlide.disabled,true);
+ e.slideOffset.value='.75';e.slideOffset.events.input();assert.equal(e.applySlide.disabled,false);
+ e.applySlide.events.click();const slid=ctx.project();
+ assert.deepEqual(slid.clips[0],{...initial.clips[0],end:4.625});
+ assert.equal(slid.clips[1],initial.clips[1]);
+ assert.deepEqual(slid.clips[2],{...initial.clips[2],start:3.5});
+ assert.ok(Math.abs(m.totalDuration(slid)-m.totalDuration(initial))<1e-9);
+ assert.equal(calls.history,1);assert.equal(calls.preview,1);assert.deepEqual(calls.choose,['c2']);
+ assert.equal(e.slideOffset.value,'0');assert.equal(e.applySlide.disabled,true);
+ const draft=await import('../../web/video-draft.mjs');
+ assert.deepEqual(draft.parseVideoDraft(draft.serializeVideoDraft(slid)).project,slid);
+ ctx.browseHistory(-1);assert.equal(ctx.project(),initial);
+ ctx.browseHistory(1);assert.equal(ctx.project(),slid);
+ for(const id of ['c1','c3']){ctx.selected=id;ctx.syncTimelineEdits();assert.equal(e.slideOffset.disabled,true);}
+});
+test('slide rejects invalid offsets, stale state and missing source or cached markup',async()=>{
+ const {ctx,initial,elements:e,calls}=await timelineEditHarness({threeClips:true});
+ for(const value of ['',' ','NaN','Infinity','-2','100','0']){
+  e.slideOffset.value=value;e.slideOffset.events.input();assert.equal(e.applySlide.disabled,true);
+  e.applySlide.events.click();assert.equal(ctx.project(),initial);
+ }
+ for(const blocker of ['busy','loading','hidden','unready','left','middle','right','selection','project']){
+  const h=await timelineEditHarness({threeClips:true});
+  h.elements.slideOffset.value='.5';h.elements.slideOffset.events.input();assert.equal(h.elements.applySlide.disabled,false);
+  if(blocker==='busy')h.ctx.blocked=true;
+  if(blocker==='loading')h.ctx.loading=true;
+  if(blocker==='hidden')h.ctx.document.hidden=true;
+  if(blocker==='unready')h.ctx.previewReady=false;
+  if(blocker==='left')h.sources.delete('s1');
+  if(blocker==='middle')h.sources.delete('s2');
+  if(blocker==='right')h.sources.delete('s3');
+  if(blocker==='selection')h.ctx.selected='c3';
+  if(blocker==='project')h.ctx.history[0]=h.m.editClip(h.ctx.project(),'c3',{title:'New edit'});
+  const before=h.ctx.project();h.elements.applySlide.events.click();assert.equal(h.ctx.project(),before,blocker);
+  assert.equal(h.calls.history,0,blocker);h.ctx.syncTimelineEdits();assert.equal(h.elements.applySlide.disabled,true,blocker);
+ }
+ assert.equal(calls.history,0);
+ const old=await timelineEditHarness({threeClips:true,oldCore:true});assert.equal(old.elements.slideControls.hidden,true);
+ old.elements.slideOffset.value='.5';old.elements.applySlide.events.click();assert.equal(old.calls.history,0);
+ const partial=await timelineEditHarness({threeClips:true,missingMarkup:['slideHint']});
+ assert.equal(partial.elements.slideControls.hidden,true);assert.equal(partial.elements.applySlide.events.click,undefined);
 });

@@ -1,4 +1,4 @@
-// Local-only browser acceptance for roll editing. Default: Chromium + WebKit.
+// Local-only browser acceptance for roll and slide editing. Default: Chromium + WebKit.
 // --system-chromium allows a targeted run with an installed Chromium binary.
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -56,8 +56,30 @@ try{
     await page.locator('#redo').click();await page.waitForFunction(()=>document.querySelector('#end').value==='3.25'&&!document.querySelector('#trim').matches(':disabled'));
     await clips.nth(1).click();await page.waitForFunction(()=>!document.querySelector('#trim').matches(':disabled'));
     assert.equal(await page.locator('#rollOffset').isDisabled(),true);
+    assert.equal(await page.locator('#slideOffset').isDisabled(),true);
+    // Add and trim a third clip so the middle can move in either direction.
+    await page.locator('#files').setInputFiles(paths[0]);
+    await page.waitForFunction(()=>document.querySelectorAll('#clips button').length===3&&!document.querySelector('#trim').matches(':disabled'));
+    await start.fill('1');await end.fill('3');await page.locator('#trim').click();
+    await clips.nth(1).click();await page.waitForFunction(()=>!document.querySelector('#trim').matches(':disabled'));
+    const duration=await page.locator('#projectSeek').getAttribute('max');
+    const center=await clips.nth(1).innerText();
+    await page.locator('#slideOffset').fill('0.5');await page.locator('#applySlide').click();
+    await page.waitForFunction(()=>document.querySelector('#slideOffset').value==='0'&&!document.querySelector('#trim').matches(':disabled'));
+    assert.match(await clips.first().innerText(),/1\.00–3\.50s/);
+    assert.equal(await clips.nth(1).innerText(),center);
+    assert.match(await clips.nth(2).innerText(),/1\.50–3\.00s/);
+    assert.equal(await page.locator('#projectSeek').getAttribute('max'),duration);
+    assert.equal(await page.locator('#export').isDisabled(),true);
+    await page.locator('#undo').click();await page.waitForFunction(()=>!document.querySelector('#trim').matches(':disabled'));
+    assert.match(await clips.first().innerText(),/1\.00–3\.25s/);
+    assert.match(await clips.nth(2).innerText(),/1\.00–3\.00s/);
+    await page.locator('#redo').click();await page.waitForFunction(()=>!document.querySelector('#trim').matches(':disabled'));
+    assert.match(await clips.first().innerText(),/1\.00–3\.50s/);
+    assert.equal(await clips.nth(1).innerText(),center);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'no viewport overflow');
     assert.deepEqual(errors,[]);
-    console.log('PASS',name,width,'roll, undo/redo, duration, export hold');
+    console.log('PASS',name,width,'roll and slide, undo/redo, duration, export hold');
     await page.close();
    }
   }finally{await browser.close();}

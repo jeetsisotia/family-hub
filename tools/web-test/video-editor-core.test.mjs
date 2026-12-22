@@ -470,3 +470,42 @@ test('roll cannot extend beyond source handles or reduce either clip below minim
   assert.ok(q.clips.every(c=>m.clipDuration(c)>=m.LIMITS.minClip-1e-9));
  }
 });
+
+test('slide shifts a middle clip as a unit at mixed speeds, retaining every other edit',()=>{
+ let p=m.newProject();
+ for(const id of ['pre','a','b','c','post'])p=m.addClip(p,{...src,id:'src-'+id},id);
+ p=m.editClip(p,'a',{start:1,end:5,speed:.5,advancedGrade:{skinGlow:9}});
+ p=m.editClip(p,'b',{start:3,end:7,speed:1.25,grade:{contrast:20},title:'Center',volume:.6});
+ p=m.editClip(p,'c',{start:2,end:8,speed:2,grade:{exposure:20}});
+ p=m.setProjectAspect(p,'9:16');
+ const before=m.buildTimeline(p);
+ assert.deepEqual(m.slideBounds(p,'b'),{min:-1,max:2.9,previousId:'a',nextId:'c'});
+ for(const d of [-1,.75,2.9]){
+  const q=m.slideClip(p,'b',d),after=m.buildTimeline(q);
+  assert.equal(q.clips[0],p.clips[0]);assert.equal(q.clips[2],p.clips[2]);assert.equal(q.clips[4],p.clips[4]);
+  assert.deepEqual(q.clips[1],{...p.clips[1],end:5+d*.5});
+  assert.deepEqual(q.clips[3],{...p.clips[3],start:2+d*2});
+  assert.equal(q.aspect,p.aspect);assert.ok(Math.abs(after.duration-before.duration)<1e-9);
+  for(const edge of ['projectStart','projectEnd'])assert.ok(Math.abs(after.byId.get('b')[edge]-before.byId.get('b')[edge]-d)<1e-9);
+  assert.ok(Math.abs(after.byId.get('post').projectStart-before.byId.get('post').projectStart)<1e-9);
+  assert.throws(()=>m.exportPlan(q),/Multi-clip export is not ready/);
+ }
+ assert.equal(m.slideClip(p,'b',0),p);
+ for(const invalid of [-1.1,3,NaN,Infinity,'1',null,undefined,Number.MIN_VALUE])assert.throws(()=>m.slideClip(p,'b',invalid));
+ assert.equal(m.slideBounds(p,'pre'),null);assert.equal(m.slideBounds(p,'post'),null);
+ assert.throws(()=>m.slideClip(p,'pre',0));assert.throws(()=>m.slideClip(p,'missing',0));
+ assert.throws(()=>m.slideClip({...p,clips:p.clips.map(c=>c.id==='b'?{...c,volume:NaN}:c)},'b',0));
+});
+test('slide is bounded by adjacent source handles and rejects unrepresentable timeline movements',()=>{
+ let p=m.newProject();
+ for(const id of ['a','b','c'])p=m.addClip(p,{...src,id:'src-'+id},id);
+ assert.deepEqual(m.slideBounds(p,'b'),{min:0,max:0,previousId:'a',nextId:'c'});
+ p=m.editClip(p,'a',{start:1,end:1.5,speed:.5});p=m.editClip(p,'c',{start:2,end:2.7,speed:2});
+ const bounds=m.slideBounds(p,'b');
+ assert.ok(Math.abs(bounds.min+.8)<1e-9);assert.ok(Math.abs(bounds.max-.25)<1e-9);
+ for(const d of [bounds.min,bounds.max])assert.ok(m.slideClip(p,'b',d).clips.every(c=>m.clipDuration(c)>=m.LIMITS.minClip-1e-9));
+ assert.throws(()=>m.slideClip(p,'b',bounds.min-.01));assert.throws(()=>m.slideClip(p,'b',bounds.max+.01));
+ const preceding=m.addClip(m.newProject(),{...src,id:'huge',duration:1e15},'huge');
+ const long={clips:[...preceding.clips,...p.clips]};
+ assert.throws(()=>m.slideClip(long,'b',.001),/timeline/i);
+});

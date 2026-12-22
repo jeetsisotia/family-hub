@@ -813,7 +813,7 @@ function initAdvancedUI(){
   });
 }
 // Timeline editing controls are optional across cached HTML/core versions.
-// Bind the pending slip input to the immutable project and selected clip; a
+// Bind pending timeline inputs to the immutable project and selected clip; a
 // selection, edit, draft restore, undo or reload discards that pending value.
 let timelineEditOwner=null,timelineEditClip=null;
 function slipEditUI(){
@@ -848,13 +848,13 @@ function rollEditBounds(c){
     return next&&sources.has(next.source.id)?bounds:null;
   }catch{return null;}
 }
-function rollValue(ui,bounds){
+function timelineOffsetValue(ui,bounds){
   if(!bounds||!ui.offset.value.trim())return null;
   const value=Number(ui.offset.value);
   return Number.isFinite(value)&&value!==0&&value>=bounds.min&&value<=bounds.max?value:null;
 }
 function syncRollInput(ui,c,bounds=rollEditBounds(c)){
-  ui.apply.disabled=rollValue(ui,bounds)===null;
+  ui.apply.disabled=timelineOffsetValue(ui,bounds)===null;
 }
 function syncRollEdit(ui,c,reset){
   ui.panel.hidden=typeof editorCore.rollBounds!=='function'||typeof editorCore.rollClip!=='function';
@@ -866,11 +866,38 @@ function syncRollEdit(ui,c,reset){
     bounds?'Trim the adjacent clips to leave room for a roll.':'Select a ready clip with a following clip.';
   syncRollInput(ui,c,bounds);
 }
+function slideEditUI(){
+  const ui={panel:$('slideControls'),offset:$('slideOffset'),hint:$('slideHint'),apply:$('applySlide')};
+  return Object.values(ui).every(Boolean)?ui:null;
+}
+function slideEditBounds(c){
+  if(!timelineEditReady(c)||typeof editorCore.slideBounds!=='function'||typeof editorCore.slideClip!=='function')return null;
+  try{
+    const bounds=editorCore.slideBounds(project(),c.id);
+    if(!bounds)return null;
+    const previous=project().clips.find(x=>x.id===bounds.previousId),next=project().clips.find(x=>x.id===bounds.nextId);
+    return previous&&next&&sources.has(previous.source.id)&&sources.has(next.source.id)?bounds:null;
+  }catch{return null;}
+}
+function syncSlideInput(ui,c,bounds=slideEditBounds(c)){
+  ui.apply.disabled=timelineOffsetValue(ui,bounds)===null;
+}
+function syncSlideEdit(ui,c,reset){
+  ui.panel.hidden=typeof editorCore.slideBounds!=='function'||typeof editorCore.slideClip!=='function';
+  const bounds=slideEditBounds(c),available=!!bounds&&(bounds.min<0||bounds.max>0);
+  if(reset||!available)ui.offset.value='0';
+  ui.offset.min=String(bounds?.min??0);ui.offset.max=String(bounds?.max??0);
+  ui.offset.disabled=!available;
+  ui.hint.textContent=available?'Move this clip earlier (negative) or later (positive) by trimming its neighbors. Its source range and total project duration stay the same. Range: '+String(bounds.min)+' to '+String(bounds.max)+' sec.':
+    bounds?'Trim the neighboring clips to leave room for a slide.':'Select a ready clip between two other clips.';
+  syncSlideInput(ui,c,bounds);
+}
 function syncTimelineEdits(reset=false){
-  const duplicate=$('duplicateClip'),slip=slipEditUI(),roll=rollEditUI();
+  const duplicate=$('duplicateClip'),slip=slipEditUI(),roll=rollEditUI(),slide=slideEditUI();
   if(!slip&&$('slipControls'))$('slipControls').hidden=true;
   if(!roll&&$('rollControls'))$('rollControls').hidden=true;
-  if(!duplicate&&!slip&&!roll)return;
+  if(!slide&&$('slideControls'))$('slideControls').hidden=true;
+  if(!duplicate&&!slip&&!roll&&!slide)return;
   const p=project(),c=current(),changed=timelineEditOwner!==p||timelineEditClip!==c;
   timelineEditOwner=p;timelineEditClip=c;
   const ready=timelineEditReady(c);
@@ -879,6 +906,7 @@ function syncTimelineEdits(reset=false){
     duplicate.disabled=duplicate.hidden||!ready;
   }
   if(roll)syncRollEdit(roll,c,changed||reset||!ready);
+  if(slide)syncSlideEdit(slide,c,changed||reset||!ready);
   if(!slip)return;
   slip.panel.hidden=typeof editorCore.slipClip!=='function';
   const max=c?Math.max(0,c.source.duration-(c.end-c.start)):0;
@@ -890,7 +918,7 @@ function syncTimelineEdits(reset=false){
   syncSlipInput(slip,c);
 }
 function initTimelineEdits(){
-  const duplicate=$('duplicateClip'),slip=slipEditUI(),roll=rollEditUI();
+  const duplicate=$('duplicateClip'),slip=slipEditUI(),roll=rollEditUI(),slide=slideEditUI();
   duplicate?.addEventListener('click',()=>{
     const c=current();if(!timelineEditReady(c)||typeof editorCore.duplicateClip!=='function')return;
     try{
@@ -902,10 +930,22 @@ function initTimelineEdits(){
   if(roll){
     roll.offset.addEventListener('input',()=>syncRollInput(roll,current()));
     roll.apply.addEventListener('click',()=>{
-      const c=current(),bounds=rollEditBounds(c),delta=rollValue(roll,bounds);
+      const c=current(),bounds=rollEditBounds(c),delta=timelineOffsetValue(roll,bounds);
       if(delta===null)return;
       try{
         const next=editorCore.rollClip(project(),c.id,delta);
+        if(next===project())return;
+        previewStop();commit(next,c.id,true);
+      }catch(e){status(errorText(e));syncTimelineEdits(true);}
+    });
+  }
+  if(slide){
+    slide.offset.addEventListener('input',()=>syncSlideInput(slide,current()));
+    slide.apply.addEventListener('click',()=>{
+      const c=current(),bounds=slideEditBounds(c),delta=timelineOffsetValue(slide,bounds);
+      if(delta===null)return;
+      try{
+        const next=editorCore.slideClip(project(),c.id,delta);
         if(next===project())return;
         previewStop();commit(next,c.id,true);
       }catch(e){status(errorText(e));syncTimelineEdits(true);}
