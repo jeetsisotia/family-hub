@@ -208,3 +208,20 @@ test('advanced edits survive cuts, speed and undo; malformed captured state is r
  }
  assert.equal(reads,0);
 });
+
+test('W56 reviewed subset validates, closes timeline gaps, preserves optional framing and never mutates original draft',async()=>{
+ const {reviewAutoEdit56}=await import('../../web/video-auto-edit-apply.mjs');
+ const p=deepFreeze(setProjectAspect(project(),'1:1')),draft=deepFreeze(proposal(p,[['c1',1,3],['c1',5,7],['c1',9,11]]));
+ const before=copy(draft),selection=[true,false,true];
+ const reviewed=reviewAutoEdit56(p,p,draft,0,selection,true);
+ assert.equal(reviewed.aspect,'1:1');assert.equal(reviewed.variants[0].duration,4);
+ assert.equal(reviewed.variants[0].targetReached,false);
+ assert.deepEqual(reviewed.variants[0].segments.map(s=>[s.start,s.end,s.projectStart,s.projectEnd]),[[1,3,0,2],[9,11,2,4]]);
+ assert.deepEqual(draft,before);assert.deepEqual(selection,[true,false,true]);
+ const next=applyAutoEditSuggestion(p,p,reviewed,0);
+ assert.equal(next.aspect,'1:1');assert.deepEqual(next.clips.map(c=>[c.start,c.end]),[[1,3],[9,11]]);
+ assert.equal(reviewAutoEdit56(p,p,draft,0,[true,true,true]).aspect,'9:16');
+ for(const invalid of [[false,false,false],[true],['true',false,true],new Array(3)])assert.throws(()=>reviewAutoEdit56(p,p,draft,0,invalid));
+ assert.throws(()=>reviewAutoEdit56(copy(p),p,draft,0,selection),/stale/);
+ const bad=copy(draft);bad.variants[0].segments[0].sourceId='wrong';assert.throws(()=>reviewAutoEdit56(p,p,bad,0,selection));
+});

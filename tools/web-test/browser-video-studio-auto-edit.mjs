@@ -190,6 +190,18 @@ async function browserCheck(browser,origin,context,hashes){
     }),'responsive draft cards and touch target bounds');
     assert.deepEqual(await snapshot(page),before,'analysis must not modify timeline or history');
     assert.match(await page.locator('#autoEditStatus').innerText(),/local|suggestion|draft|option/i);
+    // W56: inspect evidence and change the draft without committing any edits.
+    const review=page.locator('.auto-edit-card').first().locator('details');
+    await review.locator('summary').click();
+    assert.match(await review.innerText(),/Visual rank .* evidence/);
+    const cuts=review.locator('input[data-auto-edit-review="cut"]');
+    assert.ok(await cuts.count()>0);
+    for(let i=0;i<await cuts.count();i++)await cuts.nth(i).uncheck();
+    assert.equal(await apply.first().isDisabled(),true);
+    assert.match(await review.innerText(),/Keeps 0.000 s/);
+    await cuts.last().check();assert.equal(await apply.first().isEnabled(),true);
+    assert.match(await review.innerText(),/Draft timeline: 0.000/);
+    assert.deepEqual(await snapshot(page),before);
     // Explicit discard must leave the original timeline untouched.
     await page.locator('#autoEditDiscard').click();
     await apply.first().waitFor({state:'detached'});

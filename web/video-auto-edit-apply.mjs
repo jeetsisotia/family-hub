@@ -169,3 +169,21 @@ export function applyAutoEditSuggestion(currentProject,capturedProject,suggestio
     !near(segment.projectStart,expectedTimes[i][0])||!near(segment.projectEnd,expectedTimes[i][1])))fail('result timeline');
   return next;
 }
+
+// W56: review a subset of a previously validated draft. Do not mutate either
+// the project or the original suggestion. Recalculate only timeline placement.
+export function reviewAutoEdit56(currentProject,capturedProject,suggestions,variantIndex,keep,keepAspect=false){
+  if(!currentProject||currentProject!==capturedProject)throw new Error('Auto Edit suggestions are stale. Analyze the current project again.');
+  const {clips,project}=captureClips(currentProject);
+  const validated=validateSuggestion(suggestions,clips);
+  integer(variantIndex,0,validated.variants.length-1,'variant selection');
+  const variant=validated.variants[variantIndex],selection=array(keep,variant.segments.length,variant.segments.length,'review selection');
+  if(selection.some(v=>typeof v!=='boolean')||typeof keepAspect!=='boolean')fail('review selection');
+  let boundary=0;
+  const segments=variant.segments.filter((_,i)=>selection[i]).map(segment=>{
+    const projectStart=boundary;boundary+=segment.duration;return {...segment,projectStart,projectEnd:boundary};
+  });
+  if(!segments.length)throw new Error('Keep at least one proposed cut.');
+  const reviewed={...validated,aspect:keepAspect?(project.aspect??'source'):validated.aspect,variants:[{...variant,segments,duration:boundary,targetReached:near(boundary,validated.targetSeconds)}]};
+  return validateSuggestion(reviewed,clips);
+}

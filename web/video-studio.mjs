@@ -545,7 +545,8 @@ function syncAutoEdit(){
   ui.analyze.disabled=block||!project().clips.length||!!project().audioTracks||project().clips.some(c=>Object.hasOwn(c,'audio')||Object.hasOwn(c,'visualLayers')||Object.hasOwn(c,'visualEffects')||Object.hasOwn(c,'motionKeys')||c.rampStep||c.textCues||c.reframeKeys||c.effects42);
   ui.progressRow.hidden=!running;ui.cancel.disabled=!running||analysisAbort.signal.aborted;
   ui.discard.disabled=block||!autoEditResult;
-  for(const button of ui.results.querySelectorAll('button[data-auto-edit-apply]'))button.disabled=block||!autoEditResult;
+  for(const button of ui.results.querySelectorAll('button[data-auto-edit-apply]'))button.disabled=block||!autoEditResult||!autoEditResult.selections[Number(button.dataset.autoEditApply)]?.some(Boolean);
+  for(const input of ui.results.querySelectorAll('input[data-auto-edit-review]'))input.disabled=block||!autoEditResult;
 }
 function loadAutoEditModules(signal){
   // Load only own editor modules; a cache mismatch/offline file failure is
@@ -553,8 +554,8 @@ function loadAutoEditModules(signal){
   const ready=autoEditModules?Promise.resolve(autoEditModules):Promise.all([
     import('./video-auto-edit.mjs'),import('./video-auto-edit-sampler.mjs'),import('./video-auto-edit-apply.mjs')
   ]).then(([planner,sampler,apply])=>{
-    if(typeof planner.suggestAutoEdits!=='function'||typeof sampler.sampleAutoEditProject!=='function'||
-       typeof apply.applyAutoEditSuggestion!=='function')throw new Error('Auto Edit module mismatch.');
+    if(typeof planner.suggestAutoEditsWithReview56!=='function'||typeof sampler.sampleAutoEditProject!=='function'||
+       typeof apply.applyAutoEditSuggestion!=='function'||typeof apply.reviewAutoEdit56!=='function')throw new Error('Auto Edit module mismatch.');
     return autoEditModules={planner,sampler,apply};
   });
   return new Promise((resolve,reject)=>{
@@ -573,7 +574,7 @@ function matchingAutoEditFiles(files){
 }
 // Show the proposed cut plan, not a rendered video preview. All values refer
 // to the exact captured project; never open another decoder or edit a clip.
-function autoEditCutReview(variant,label,clips,projectDuration){
+function autoEditCutReview(variant,label,clips,projectDuration,evidence,selection,onChange){
   const seconds=n=>n.toFixed(3)+' s';
   const range=(start,end)=>start.toFixed(3)+'–'+seconds(end);
   const review=document.createElement('details');review.className='auto-edit-review';
@@ -581,7 +582,8 @@ function autoEditCutReview(variant,label,clips,projectDuration){
   const coverage=document.createElement('p');coverage.className='auto-edit-coverage';
   coverage.textContent='Keeps '+seconds(variant.duration)+' of '+seconds(projectDuration)+' on the current timeline.';
   const list=document.createElement('ol');list.className='auto-edit-cuts';
-  for(const segment of variant.segments){
+  const rows=[];
+  for(const [index,segment] of variant.segments.entries()){
     const entry=clips.get(segment.clipId);
     if(!entry||entry.clip.source.id!==segment.sourceId)throw new Error('Draft source no longer matches the clip.');
     const row=document.createElement('li');
@@ -590,9 +592,15 @@ function autoEditCutReview(variant,label,clips,projectDuration){
     const source=document.createElement('p');source.textContent='Source: '+range(segment.start,segment.end);
     const timeline=document.createElement('p');timeline.textContent='Draft timeline: '+range(segment.projectStart,segment.projectEnd);
     const timing=document.createElement('p');timing.textContent='Duration: '+seconds(segment.duration)+' · Existing speed: '+segment.speed+'×';
-    row.append(name,source,timeline,timing);list.append(row);
+    const keep=document.createElement('label'),input=document.createElement('input');input.type='checkbox';input.checked=selection[index];input.dataset.autoEditReview='cut';keep.append(input,document.createTextNode(' Keep cut '+(index+1)));
+    const info=evidence[index],why=document.createElement('p'),warning=document.createElement('p');
+    why.textContent='Visual rank '+info.rank+'/100 · '+info.level+' evidence ('+info.support+'/100). '+info.samples+' sample(s), '+info.coverage+'% approximate coverage. '+info.reasons.join('; ')+'.';
+    warning.textContent=info.warnings.join('. ');warning.hidden=!info.warnings.length;
+    input.addEventListener('change',()=>{selection[index]=input.checked;refresh();onChange();});
+    row.append(keep,name,source,timeline,timing,why,warning);list.append(row);rows.push({timeline,segment});
   }
-  review.append(summary,coverage,list);return review;
+  function refresh(){let boundary=0;rows.forEach(({timeline,segment},i)=>{if(!selection[i]){timeline.textContent='Excluded from reviewed draft';return;}const start=boundary;boundary+=segment.duration;timeline.textContent='Draft timeline: '+range(start,boundary);});coverage.textContent='Keeps '+seconds(boundary)+' of '+seconds(projectDuration)+' on the current timeline.';}
+  refresh();review.append(summary,coverage,list);return review;
 }
 function renderAutoEdit(result){
   const ui=autoEditUI();if(!ui)return;
@@ -601,13 +609,22 @@ function renderAutoEdit(result){
   const cards=suggestions.variants.map((variant,index)=>{
     const card=document.createElement('article');card.className='auto-edit-card';
     const heading=document.createElement('h3');heading.textContent=styles[variant.style]??'Draft';
-    const description=document.createElement('p');description.textContent=variant.segments.length+' clip(s) · '+variant.duration.toFixed(2)+' s';
-    const target=document.createElement('p');target.textContent=variant.targetReached?'Target duration reached':'Shorter than requested target';
+    const description=document.createElement('p');
+    const target=document.createElement('p');
     const button=document.createElement('button');button.type='button';button.className='primary';
     button.dataset.autoEditApply=String(index);button.textContent='Apply draft';
     button.setAttribute('aria-label','Apply '+heading.textContent+' draft');button.disabled=busy()||loading;
     button.addEventListener('click',()=>applyAutoEdit(result,index));
-    card.append(heading,description,target,autoEditCutReview(variant,heading.textContent,clips,projectDuration),button);return card;
+    const framingLabel=document.createElement('label'),framing=document.createElement('input');framing.type='checkbox';framing.dataset.autoEditReview='aspect';framing.checked=result.keepAspect[index];
+    framingLabel.append(framing,document.createTextNode(' Keep current project framing'));
+    framing.addEventListener('change',()=>{result.keepAspect[index]=framing.checked;});
+    const selection=result.selections[index],refresh=()=>{
+      const duration=variant.segments.reduce((n,s,i)=>n+(selection[i]?s.duration:0),0),count=selection.filter(Boolean).length;
+      description.textContent=count+' selected cut(s) · '+duration.toFixed(2)+' s';
+      target.textContent=!count?'Keep at least one cut':Math.abs(duration-suggestions.targetSeconds)<=1e-9?'Target duration reached':'Shorter than requested target';
+      button.disabled=busy()||loading||!count;
+    };
+    card.append(heading,description,target,autoEditCutReview(variant,heading.textContent,clips,projectDuration,result.evidence[index],selection,refresh),framingLabel,button);refresh();return card;
   });
   ui.results.replaceChildren(...cards);ui.results.hidden=false;ui.discard.hidden=false;
   ui.status.textContent=cards.length+' editable draft(s) · '+suggestions.aspect+' · '+suggestions.analyzedFrames+' sampled frames. Review proposed cuts or choose a draft to apply; project unchanged.';
@@ -644,10 +661,10 @@ async function analyzeAutoEdit(){
     }});
     if(!active())return;
     if(!matchingAutoEditFiles(files))throw new Error('Source files changed. Analyze again.');
-    const suggestions=modules.planner.suggestAutoEdits(captured,analyses,options);
+    const {suggestions,evidence}=modules.planner.suggestAutoEditsWithReview56(captured,analyses,options);
     if(!active())return;
     if(!suggestions.variants.length){ui.status.textContent='No valid draft suggestions. Try a different target or video.';return;}
-    autoEditResult={captured,revision,suggestions,files,apply:modules.apply.applyAutoEditSuggestion};
+    autoEditResult={captured,revision,suggestions,evidence,files,selections:suggestions.variants.map(v=>v.segments.map(()=>true)),keepAspect:suggestions.variants.map(()=>false),review:modules.apply.reviewAutoEdit56,apply:modules.apply.applyAutoEditSuggestion};
     renderAutoEdit(autoEditResult);
   }catch(error){
     if(relevant()&&!controller.signal.aborted){
@@ -668,7 +685,8 @@ function applyAutoEdit(expected,index){
     invalidateAutoEdit('Draft suggestions are stale. Analyze again.');syncAutoEdit();return;
   }
   try{
-    const next=expected.apply(project(),expected.captured,expected.suggestions,index,uuid);
+    const reviewed=expected.review(project(),expected.captured,expected.suggestions,index,expected.selections[index],expected.keepAspect[index]);
+    const next=expected.apply(project(),expected.captured,reviewed,0,uuid);
     // A single normal history commit preserves original File references and
     // makes the entire suggested timeline reversible in one Undo step.
     commit(next,next.clips[0].id,true);

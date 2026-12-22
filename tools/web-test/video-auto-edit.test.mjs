@@ -211,3 +211,24 @@ test('large source timestamps never widen suggestions beyond the requested shot 
   const s=result.variants[0].segments[0];
   assert.ok(s.duration<=1.1&&s.start<=s.sampleTime&&s.end>=s.sampleTime);
 });
+
+test('W56 review evidence distinguishes dense local observations from sparse samples without claiming semantic confidence',async()=>{
+ const {suggestAutoEditsWithReview56}=await import('../../web/video-auto-edit.mjs');
+ const c=clip(),project={clips:[c]},options={mode:'custom',targetSeconds:4,shotSeconds:4};
+ const dense=analyzeClipFrames(c,Array.from({length:21},(_,i)=>image(i/2,pattern)));
+ const sparse=analyzeClipFrames(c,[image(5,pattern)]);
+ const before=structuredClone(dense);
+ const a=suggestAutoEditsWithReview56(project,[dense],options),b=suggestAutoEditsWithReview56(project,[sparse],options);
+ assert.deepEqual(a.suggestions,suggestAutoEdits(project,[dense],options));
+ assert.deepEqual(dense,before);
+ for(const [i,variant] of a.suggestions.variants.entries()){
+  assert.equal(a.evidence[i].length,variant.segments.length);
+  for(const [j,info] of a.evidence[i].entries()){
+   assert.equal(info.rank,Math.round(variant.segments[j].score*100));
+   assert.ok(info.support>=0&&info.support<=100);assert.ok(info.coverage>=0&&info.coverage<=100);
+   assert.ok(info.reasons.length);assert.ok(info.support>b.evidence[0][0].support);
+  }
+ }
+ assert.equal(b.evidence[0][0].level,'limited');assert.match(b.evidence[0][0].warnings.join(' '),/Sparse evidence/);
+ assert.equal(JSON.stringify(a.evidence).includes('pixels'),false);
+});

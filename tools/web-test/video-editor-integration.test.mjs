@@ -489,7 +489,7 @@ test('Auto Edit markup is opt-in on stale HTML, seven modes, local limits, acces
  assert.match(html,/id="autoEditStatus" role="status" aria-live="polite"/);
  assert.match(html,/id="autoEditProgress"[^>]*aria-label="Local video analysis progress"/);
  assert.match(html,/No uploads, face changes or semantic recognition/);
- assert.match(html,/Review proposed cut ranges and timing before applying a draft; this inspection is not video playback/);
+ assert.match(html,/Review proposed cut ranges, evidence scores and timing/);
  assert.match(html,/No automatic speed changes, effects or audio edits\. Existing export limitations still apply/);
  assert.match(css,/\.auto-edit-results\s*\{[^}]*minmax\(min\(100%,146px\),1fr\)/);
  assert.match(css,/\.auto-edit-review summary\s*\{[^}]*min-height:44px/);
@@ -515,13 +515,13 @@ async function autoEditHarness({missingMarkup=false,seedProject}={}){
    tag,dataset:{},children:[],events:{},hidden:true,disabled:false,value:'',textContent:'',
    addEventListener(name,fn){this.events[name]=fn;},setAttribute(){},focus(){this.focused=true;},
    append(...children){this.children.push(...children);},replaceChildren(...children){this.children=children;},
-   querySelectorAll(){return this.children.flatMap(c=>c.children.filter(x=>Object.hasOwn(x.dataset,'autoEditApply')));}
+   querySelectorAll(selector='button[data-auto-edit-apply]'){const key=selector.includes('review')?'autoEditReview':'autoEditApply';const walk=e=>e.children.flatMap(x=>[...(Object.hasOwn(x.dataset??{},key)?[x]:[]),...(x.children?walk(x):[])]);return walk(this);}
  });
  const elements=Object.fromEntries(ids.map(id=>[id,make()]));
  elements.autoEditMode.value='custom';elements.autoEditTarget.value='4';
  if(missingMarkup)delete elements.autoEditCancel;
  let generated=0,sampleCalls=0,commitCalls=0;
- const messages=[],document={hidden:false,createElement:make,events:{},addEventListener(name,fn){this.events[name]=fn;}};
+ const messages=[],document={hidden:false,createElement:make,createTextNode:text=>({...make('text'),textContent:text}),events:{},addEventListener(name,fn){this.events[name]=fn;}};
  let sample=async(captured,map,{signal,onProgress})=>{
    sampleCalls++;assert.equal(map.size,fileRefs.size);
    for(const [id,file] of fileRefs)assert.equal(map.get(id),file);
@@ -582,7 +582,8 @@ test('Auto Edit cut review lists actual ordered source ranges, draft offsets, re
    draft.segments.forEach((segment,index)=>{
      const row=list.children[index],clipIndex=seed.clips.findIndex(c=>c.id===segment.clipId),clip=seed.clips[clipIndex];
      assert.equal(row.tag,'li');
-     const [title,sourceRange,draftRange,timing]=row.children;
+     const [keep,title,sourceRange,draftRange,timing,why]=row.children;
+     assert.equal(keep.children[0].checked,true);assert.match(why.textContent,/Visual rank .* evidence/);
      assert.equal(title.textContent,'Original clip '+(clipIndex+1)+' · ');
      assert.equal(title.children[0].tag,'bdi');assert.equal(title.children[0].textContent,clip.source.name);
      assert.equal(title.children[0].children.length,0,'source names are text, not markup');
@@ -608,9 +609,9 @@ test('Auto Edit cut review lists actual ordered source ranges, draft offsets, re
 test('Auto Edit cut review fails closed if a proposed segment has no captured source match',async()=>{
  const h=await autoEditHarness(),{ctx,elements,initial}=h,load=ctx.loadAutoEditModules;
  ctx.loadAutoEditModules=async()=>{
-   const modules=await load();return {...modules,planner:{...modules.planner,suggestAutoEdits(...args){
-     const suggestions=modules.planner.suggestAutoEdits(...args);
-     suggestions.variants[0].segments[0].sourceId='unknown-source';return suggestions;
+   const modules=await load();return {...modules,planner:{...modules.planner,suggestAutoEditsWithReview56(...args){
+     const result=modules.planner.suggestAutoEditsWithReview56(...args);
+     result.suggestions.variants[0].segments[0].sourceId='unknown-source';return result;
    }}};
  };
  await ctx.analyzeAutoEdit();assert.equal(ctx.project(),initial);assert.equal(ctx.autoEditResult,null);
@@ -1914,4 +1915,19 @@ test('W37 shared base renderer applies interpolated zoom/pan crop before overlay
  const canvas={width:640,height:360,getContext:()=>target},ctx={canvas,player:video,editorCore:m,canColour:true,canTone:true,gradeFilter:m.gradeFilter,BASIC_KEYS:m.BASIC_KEYS,TONE_KEYS:m.TONE_KEYS,fitFrame:m.fitFrame,drawTitle(){calls.push('title');}};
  runInNewContext(script.slice(script.indexOf('function drawFrame('),script.indexOf('function drawVisualFinish(')),ctx);
  assert.equal(ctx.drawFrame(video,canvas,p.clips[0]),true);assert.deepEqual(calls,[[video,160,90,320,180,0,0,640,360],'title']);
+});
+
+test('W56 cut review disables empty drafts, recalculates times and applies only selected cuts with retained framing',async()=>{
+ const h=await autoEditHarness(),{ctx,elements,initial}=h;
+ elements.autoEditMode.value='reels';await ctx.analyzeAutoEdit();
+ const card=elements.autoEditResults.children[0],review=card.children.find(el=>el.tag==='details');
+ const rows=review.children[2].children,checks=rows.map(row=>row.children[0].children[0]),button=h.resultButtons()[0];
+ assert.ok(checks.length>=2);for(const check of checks){check.checked=false;check.events.change();}
+ assert.equal(button.disabled,true);assert.match(review.children[1].textContent,/Keeps 0.000 s/);assert.equal(h.commitCalls(),0);
+ checks.at(-1).checked=true;checks.at(-1).events.change();assert.equal(button.disabled,false);
+ assert.match(rows.at(-1).children[3].textContent,/Draft timeline: 0.000/);assert.equal(ctx.project(),initial);
+ const framing=card.children.find(el=>el.tag==='label').children[0];framing.checked=true;framing.events.change();
+ const cut=ctx.autoEditResult.suggestions.variants[0].segments.at(-1);button.events.click();
+ assert.equal(h.commitCalls(),1);assert.equal(ctx.project().clips.length,1);assert.equal(ctx.project().clips[0].start,cut.start);
+ assert.equal(ctx.project().aspect??'source',initial.aspect??'source');ctx.browseHistory(-1);assert.equal(ctx.project(),initial);
 });

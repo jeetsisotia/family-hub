@@ -169,7 +169,7 @@ function choose(candidates,config,style){
 // duplicate overlapping material (including split clips), or mutate a project.
 // Alternatives may overlap each other; each individual plan is non-overlapping.
 // This is a draft planner only, not an application/export of edits.
-export function suggestAutoEdits(project,analyses,options={}){
+function planAutoEdits(project,analyses,options={}){
   const config=optionsInfo(options);
   if(!Array.isArray(project?.clips)||project.clips.length>AUTO_EDIT_LIMITS.clips||
      !Array.isArray(analyses)||analyses.length>AUTO_EDIT_LIMITS.clips)throw new Error('Invalid Auto Edit analysis job.');
@@ -200,7 +200,7 @@ export function suggestAutoEdits(project,analyses,options={}){
       if(time<=prev)throw new Error('Auto Edit sample times must strictly increase.');
       const gap=time-prev,expectedGap=prev>=0&&comparableGap(gap)?gap:null;
       prev=time;
-      const frame={time};
+      const frame={time,comparisonSeconds:expectedGap};
       for(const key of METRICS)frame[key]=number(sample[key],0,1,key);
       if(sample.comparisonSeconds!==expectedGap||(expectedGap===null&&(frame.motion!==0||frame.sceneChange!==0)))
         throw new Error('Invalid Auto Edit temporal comparison.');
@@ -214,8 +214,11 @@ export function suggestAutoEdits(project,analyses,options={}){
     const key=JSON.stringify(variant.segments.map(s=>[s.clipId,s.start,s.end]));
     if(variant.segments.length&&!keys.has(key)){keys.add(key);variants.push(variant);}
   }
-  return {mode:config.mode,aspect:config.aspect,targetSeconds:config.targetSeconds,
-    analyzedClips:seen.size,analyzedFrames:candidates.length,variants};
+  return {suggestions:{mode:config.mode,aspect:config.aspect,targetSeconds:config.targetSeconds,
+    analyzedClips:seen.size,analyzedFrames:candidates.length,variants},candidates};
+}
+export function suggestAutoEdits(project,analyses,options={}){
+  return planAutoEdits(project,analyses,options).suggestions;
 }
 
 // W41: visual-only scene and saliency analysis. No identity/face/object
@@ -383,4 +386,42 @@ export function analyzeEffectsSamples(clip,samples,{mode='saliency',seed={x:.5,y
   });
   // Face and object modes with no reliable matches do not fabricate tracking.
   return {clipId:clip.id,start:clip.start,end:clip.end,observed,total:samples.length,points:observed?boundedPoints(tracks,clip.start,clip.end,['x','y']):[],stabilize:boundedPoints(stabilization,clip.start,clip.end,['dx','dy'])};
+}
+
+// W56: visual ranking and evidence strength are separate. Coverage is an
+// approximate fraction of a proposed range within half a source second of
+// an observed frame, not confidence that the cut is semantically meaningful.
+export function suggestAutoEditsWithReview56(project,analyses,options={}){
+  const {suggestions,candidates}=planAutoEdits(project,analyses,options);
+  const framesByClip=new Map();
+  for(const {clip,frame} of candidates){const frames=framesByClip.get(clip.clipId)??[];frames.push(frame);framesByClip.set(clip.clipId,frames);}
+  const evidence=suggestions.variants.map(variant=>variant.segments.map(segment=>{
+    const frames=framesByClip.get(segment.clipId).filter(f=>f.time>=segment.start&&f.time<=segment.end);
+    const selected=frames.find(f=>f.time===segment.sampleTime);
+    if(!selected)throw new Error('Draft evidence no longer matches the sample.');
+    let covered=0,right=segment.start;
+    for(const frame of frames){
+      const start=Math.max(segment.start,frame.time-.5),end=Math.min(segment.end,frame.time+.5);
+      covered+=Math.max(0,end-Math.max(start,right));right=Math.max(right,end);
+    }
+    const coverage=clamp01(covered/(segment.end-segment.start));
+    const comparisons=frames.filter(f=>f.comparisonSeconds!==null&&f.time-f.comparisonSeconds>=segment.start).length;
+    const temporal=frames.length>1?comparisons/(frames.length-1):0;
+    const support=Math.round(100*(.6*coverage+.25*Math.min(1,frames.length/4)+.15*temporal));
+    const level=frames.length>=4&&support>=75?'strong':frames.length>=2&&support>=40?'moderate':'limited';
+    const reasons=[];
+    if(selected.exposure>=.7)reasons.push('Balanced exposure at sampled frame');
+    if(selected.detail>=.45)reasons.push('Visible edge detail at sampled frame');
+    if(selected.comparisonSeconds!==null&&selected.time-selected.comparisonSeconds>=segment.start){
+      if(selected.motion>=.2)reasons.push('Local motion proxy');
+      if(selected.sceneChange>=.3)reasons.push('Possible visual change');
+    }
+    if(!reasons.length)reasons.push('Selected by relative visual ranking');
+    const warnings=[];
+    if(level==='limited')warnings.push('Sparse evidence; review the actual footage');
+    if(!comparisons)warnings.push('No comparable frame pair inside this cut');
+    if(selected.clippedFraction>.2)warnings.push('Sample has substantial clipped highlights or shadows');
+    return {rank:Math.round(segment.score*100),support,level,samples:frames.length,coverage:Math.round(coverage*100),comparisons,reasons,warnings};
+  }));
+  return {suggestions,evidence};
 }
