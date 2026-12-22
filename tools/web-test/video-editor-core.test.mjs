@@ -690,7 +690,7 @@ test('W32 audio export plan retains mute, detachment, trim and bounded independe
  assert.equal(plan.clip.audio.muted,true);assert.deepEqual(plan.audioMix.map(x=>x.id),['det','music']);
  assert.equal(plan.audioMix[1].offset,2);assert.equal(plan.audioMix[1].start,1);
  assert.equal(plan.audioMix[0].source.id,src.id);assert.equal(plan.duration,10);
- assert.throws(()=>m.audioExportPlan(m.duplicateClip(p,'a','b')),/one video clip/);
+ const sequence=m.audioExportPlan(m.duplicateClip(p,'a','b'));assert.equal(sequence.segments.length,2);assert.equal(sequence.duration,20);
  assert.throws(()=>m.audioExportPlan(m.editClip(p,'a',{speed:.75})),/Speed-adjusted/);
  assert.throws(()=>m.audioExportPlan(m.editClip(p,'a',{grade:{exposure:10}})),/Manual tone/);
  let oversize=m.addImportedAudio(p,{...sound,id:'big',size:13*1024*1024},'large',0);
@@ -719,4 +719,57 @@ test('W32 audio dragging snaps either edge, prefers an exact cut, clamps and pre
  assert.equal(m.audioDragOffset(t,track,10,.5),10);
  assert.equal(m.audioDragOffset(t,track,-4,.2),0);
  assert.equal(m.audioDragOffset(t,track,50,.2),19.9);
+});
+
+test('W33 keyframes interpolate source time, multiply base volume and fades, survive edits and validate point bounds',()=>{
+ let p=m.addClip(m.newProject(),src,'a');
+ p=m.editClip(p,'a',{start:2,end:8,volume:.5,speed:.5});
+ const keys=[{time:2,gain:.2},{time:6,gain:1}];
+ p=m.editClipAudio(p,'a',{keyframes:keys,fadeIn:2});
+ const c=p.clips[0];assert.equal(m.clipAudioGain(c,2),0);
+ assert.ok(Math.abs(m.clipAudioGain(c,2.5)-.075)<1e-9);
+ assert.ok(Math.abs(m.clipAudioGain(c,4)-.3)<1e-9);assert.equal(m.clipAudioGain(c,7),.5);
+ const trimmed=m.editClip(p,'a',{start:3,end:7});assert.deepEqual(trimmed.clips[0].audio.keyframes,keys);
+ const detached=m.detachClipAudio(trimmed,'a','det');assert.deepEqual(detached.audioTracks[0].audio.keyframes,keys);
+ assert.ok(Math.abs(m.audioTracksAtTime(detached,2)[0].gain-.3)<1e-9);
+ for(const bad of [[{time:-1,gain:.5}],[{time:11,gain:.5}],[{time:0,gain:1.1}],[{time:2,gain:0},{time:2,gain:1}],[{time:3,gain:1},{time:2,gain:0}]])assert.throws(()=>m.editClipAudio(p,'a',{keyframes:bad}));
+ assert.equal(m.editClipAudio(m.editClipAudio(p,'a',{fadeIn:0}),'a',{keyframes:[]}).clips[0].audio,undefined);
+});
+
+test('W33 trim handles snap both edges, respect speed and no-ripple semantics; crossfade aligns tracks',()=>{
+ let p=m.addClip(m.addClip(m.newProject(),src,'a'),src,'b');
+ const audio={id:'music',name:'music.wav',type:'audio/wav',duration:10,size:100};
+ p=m.addImportedAudio(p,audio,'x',5);p=m.editIndependentAudio(p,'x',{start:2,end:7});
+ p=m.addImportedAudio(p,audio,'y',0);
+ const t=p.audioTracks[0],timeline=m.buildTimeline(p);
+ assert.deepEqual(m.audioTrimPatch(timeline,t,'start',-1),{start:1,offset:4});
+ assert.deepEqual(m.audioTrimPatch(timeline,t,'end',-.15,.2),{end:7});
+ assert.deepEqual(m.audioTrimPatch(timeline,t,'start',-20),{start:0,offset:3});
+ const faster={...t,speed:2};assert.deepEqual(m.audioTrimPatch(timeline,faster,'start',.5),{start:3,offset:5.5});
+ const next=m.crossfadeAudioTracks(p,'x','y',2);
+ assert.equal(next.audioTracks[0].audio.fadeOut,2);assert.equal(next.audioTracks[1].offset,8);assert.equal(next.audioTracks[1].audio.fadeIn,2);
+ assert.equal(next.clips,p.clips);
+ const mix=m.audioTracksAtTime(next,9);assert.equal(mix[0].gain,.5);assert.equal(mix[1].gain,.5);
+ assert.equal(m.projectAudioHeadroom(next),3);assert.throws(()=>m.crossfadeAudioTracks(next,'x','x',1));assert.throws(()=>m.crossfadeAudioTracks(next,'x','y',6));
+});
+
+test('W33 mix plan schedules clip audio at sequence cuts, deduplicates sources and uses constant overlap headroom',()=>{
+ let p=m.addClip(m.addClip(m.newProject(),src,'a'),src,'b');
+ p=m.editClip(p,'a',{start:2,end:5});p=m.editClip(p,'b',{start:0,end:4});
+ p=m.editClipAudio(p,'a',{fadeOut:1,keyframes:[{time:2,gain:0},{time:5,gain:1}]});
+ p=m.addImportedAudio(p,{id:'music',name:'music.wav',type:'audio/wav',size:100,duration:10},'x',1);
+ const plan=m.audioExportPlan(p);
+ assert.equal(plan.duration,7);assert.deepEqual(plan.segments.map(s=>s.projectStart),[0,3]);
+ assert.deepEqual(plan.audioMix.map(t=>[t.id,t.offset]),[['a',0],['b',3],['x',1]]);
+ assert.equal(plan.headroom,2);assert.equal(plan.headroom,m.projectAudioHeadroom(p));
+ assert.deepEqual(m.audioKeyframeEnvelope(plan.audioMix[0],7),[{time:0,gain:0},{time:3,gain:1}]);
+ assert.equal(m.experimentalSequenceExportPlan({clips:p.clips.map(({audio,...c})=>c)}).duration,7);
+ assert.throws(()=>m.experimentalSequenceExportPlan({clips:Array.from({length:33},(_,i)=>({...p.clips[1],id:'c'+i,end:1}))}),/32 video clips/);
+});
+
+test('W33 cached waveform pooling retains narrow transients and clips visible source range',()=>{
+ const cached={duration:4,peaks:Float32Array.from([0,1,0,.25,0,.5,0,0])};
+ assert.deepEqual(Array.from(m.waveformSlicePeaks(cached,0,4,2)),[1,.5]);
+ assert.deepEqual(Array.from(m.waveformSlicePeaks(cached,2,3,2)),[0,.5]);
+ assert.deepEqual(Array.from(m.waveformSlicePeaks(cached,4,5,2)),[0,0]);
 });

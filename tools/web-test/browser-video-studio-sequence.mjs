@@ -189,7 +189,7 @@ async function browserCheck(name,engine,origin){
       }
       await page.locator('#volume').evaluate((el,value)=>{el.value=String(value);el.dispatchEvent(new Event('change',{bubbles:true}));},i?25:100);
     }
-    assert.equal(await page.locator('#export').isDisabled(),true,'production multi-clip export remains gated');
+    assert.equal(await page.locator('#export').isEnabled(),!speedCase&&(await page.evaluate(()=>!!(window.AudioContext||window.webkitAudioContext)&&typeof HTMLCanvasElement.prototype.captureStream==='function'&&typeof window.MediaRecorder?.isTypeSupported==='function'&&['video/mp4','video/mp4;codecs=avc1.42001F,mp4a.40.2','video/webm;codecs=vp8,opus','video/webm'].some(t=>MediaRecorder.isTypeSupported(t)))),'speed gate and sequence capability');
     await page.locator('#fixtureSequence').click();
     await page.waitForFunction(()=>['success','failed','cancelled'].includes(document.querySelector('#fixtureSequence').dataset.state),{},{timeout:45000});
     assert.equal(await page.locator('#fixtureSequence').getAttribute('data-state'),'success',await page.locator('#status').innerText());
@@ -204,7 +204,7 @@ async function browserCheck(name,engine,origin){
     await page.waitForFunction(()=>document.querySelector('#fixtureSequence').dataset.state==='cancelled');
     assert.equal(await page.locator('#result').isHidden(),true);
     assert.equal(await page.locator('#download').getAttribute('href'),null);
-    assert.equal(await page.locator('#export').isDisabled(),true);
+    assert.equal(await page.locator('#export').isEnabled(),!speedCase&&(await page.evaluate(()=>!!(window.AudioContext||window.webkitAudioContext)&&typeof HTMLCanvasElement.prototype.captureStream==='function'&&typeof window.MediaRecorder?.isTypeSupported==='function'&&['video/mp4','video/mp4;codecs=avc1.42001F,mp4a.40.2','video/webm;codecs=vp8,opus','video/webm'].some(t=>MediaRecorder.isTypeSupported(t)))));
     assert.deepEqual(errors,[]);
     console.log('PASS',name,'decoded sequence + cancellation',JSON.stringify(evidence));
   }finally{await page?.close();await browser?.close();}

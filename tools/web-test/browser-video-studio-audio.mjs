@@ -1,4 +1,4 @@
-// W32 real-browser acceptance fixture. Synthetic local audio/video only.
+// W33 real-browser acceptance fixture. Synthetic local audio/video only.
 // Test phone-sized touch emulation, waveform, meters, draft restore and
 // downloaded mixed audio. Emulation is not physical iPhone verification.
 import assert from 'node:assert/strict';
@@ -23,13 +23,15 @@ function ff(args){
  if(r.error||r.status!==0)throw new Error(r.error??r.stderr.toString());
 }
 try{
- const video=join(temp,'local.mp4'),audio=join(temp,'tone.wav');
+ const video=join(temp,'local.mp4'),second=join(temp,'second.mp4'),audio=join(temp,'tone.wav');
  ff(['-f','lavfi','-i','color=c=blue:s=320x180:r=30:d=6','-f','lavfi','-i','sine=frequency=440:duration=6:sample_rate=44100',
   '-c:v','libx264','-pix_fmt','yuv420p','-c:a','aac','-threads','1','-shortest','-movflags','+faststart',video]);
+ ff(['-f','lavfi','-i','color=c=red:s=320x180:r=30:d=4','-f','lavfi','-i','sine=frequency=880:duration=4:sample_rate=44100',
+  '-c:v','libx264','-pix_fmt','yuv420p','-c:a','aac','-threads','1','-shortest','-movflags','+faststart',second]);
  ff(['-f','lavfi','-i','sine=frequency=660:duration=4:sample_rate=44100','-c:a','pcm_s16le',audio]);
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
  const origin='http://127.0.0.1:'+server.address().port;
- for(const [name,engine] of system?[['Chromium',chromium]]:[['Chromium',chromium],['WebKit',webkit]]){
+ for(const [name,engine] of system?[['Chromium',chromium]]:process.argv.includes('--webkit-only')?[['WebKit',webkit]]:[['Chromium',chromium],['WebKit',webkit]]){
   const browser=await engine.launch({headless:true,...(system?{executablePath:'/usr/bin/chromium'}:{})});
   try{
    for(const width of [390,1280]){
@@ -54,7 +56,7 @@ try{
     assert.ok(await page.locator('#audioWave').evaluate(el=>{
       const d=el.getContext('2d').getImageData(0,0,el.width,el.height).data;return d.some((v,i)=>i%4===3&&v>0);
     }),'actual decoded waveform pixels');
-    const strips=page.locator('#visualAudioTracks button');
+    const strips=page.locator('#visualAudioTracks button.visual-audio-strip');
     assert.equal(await strips.count(),2);
     const first=await strips.nth(1).locator('canvas').evaluate(el=>el.getContext('2d').getImageData(0,0,el.width,el.height).data.some((v,i)=>i%4===3&&v>0));
     assert.ok(first,'decoded waveform displayed in timeline');
@@ -63,6 +65,16 @@ try{
     await page.locator('#undo').click();await page.waitForFunction(()=>!document.querySelector('#clipApplyAudio').matches(':disabled'));
     await page.locator('#audioTracks button').nth(1).click();
     assert.equal(Number(await page.locator('#audioOffset').inputValue()),0);
+    await page.locator('#audioShowWave').click();await page.waitForFunction(()=>document.querySelector('#audioWaveStatus').textContent.includes('Cached'));
+    await page.locator('#visualSnap').uncheck();
+    const trim=page.locator('.audio-trim-start');await trim.scrollIntoViewIfNeeded();const box=await trim.boundingBox(),lane=await trim.locator('..').boundingBox();
+    await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.down();await page.mouse.move(box.x+box.width/2+lane.width/12,box.y+box.height/2,{steps:5});await page.mouse.up();
+    await page.waitForFunction(()=>Number(document.querySelector('#audioStart').value)>.3);
+    await page.locator('#undo').click();await page.waitForFunction(()=>!document.querySelector('#clipApplyAudio').matches(':disabled'));
+    await page.locator('#audioTracks button').nth(1).click();assert.equal(Number(await page.locator('#audioStart').inputValue()),0);
+    await page.locator('#audioKeyTime').fill('0');await page.locator('#audioKeyGain').fill('50');await page.locator('#audioKeySet').click();
+    await page.locator('#audioKeyTime').fill('4');await page.locator('#audioKeyGain').fill('100');await page.locator('#audioKeySet').click();
+    assert.equal(await page.locator('#audioKeyList li').count(),2);
     await page.locator('#play').click();await page.waitForFunction(()=>document.querySelector('#play').textContent==='Pause');
     await page.waitForFunction(()=>document.querySelector('#player').currentTime>.75);
     await page.waitForFunction(()=>document.querySelector('#audioMixMeter').value>.005,{},{timeout:10000});
@@ -70,26 +82,33 @@ try{
     assert.equal(await page.locator('#audioMixMeter').evaluate(el=>el.value),0);
     await page.locator('#audioRemoveTrack').click();assert.equal(await page.locator('#audioTracks button').count(),1);
     await page.locator('#undo').click();await page.waitForFunction(()=>document.querySelectorAll('#audioTracks button').length===2);
+    await page.locator('#audioTracks button').nth(0).click();await page.locator('#audioCrossfadeSeconds').fill('2');await page.locator('#audioCrossfadeApply').click();
+    await page.locator('#audioTracks button').nth(1).click();assert.equal(Number(await page.locator('#audioOffset').inputValue()),4);
     await page.locator('#draftSave').click();await page.locator('#draftDownload').waitFor();
     const [draftDownload]=await Promise.all([page.waitForEvent('download'),page.locator('#draftDownload').click()]);
     const draftPath=join(temp,'draft-'+name+'-'+width+'.json');await draftDownload.saveAs(draftPath);
-    assert.equal(JSON.parse(await readFile(draftPath,'utf8')).version,4);
+    assert.equal(JSON.parse(await readFile(draftPath,'utf8')).version,6);
     await page.locator('#draftOpen').setInputFiles(draftPath);
     await page.locator('#draftRelink').waitFor();await page.locator('#draftRelink').setInputFiles(video);
     await page.waitForFunction(()=>document.querySelector('#draftRelink').accept.startsWith('audio/'));
     await page.locator('#draftRelink').setInputFiles(audio);
     await page.locator('#draftConfirm').check();await page.locator('#draftRestore').click();
     await page.waitForFunction(()=>document.querySelectorAll('#audioTracks button').length===2&&!document.querySelector('#clipApplyAudio').matches(':disabled'));
+    await page.locator('#files').setInputFiles(second);await page.waitForFunction(()=>document.querySelectorAll('#clips li').length===2&&!document.querySelector('#editor').disabled);
     if(await page.locator('#export').isEnabled()){
       await page.locator('#export').click();
       await page.locator('#download').waitFor({timeout:45000});
       const [videoDownload]=await Promise.all([page.waitForEvent('download'),page.locator('#download').click()]);
       const exported=join(temp,'export-'+name+'-'+width+'.'+videoDownload.suggestedFilename().split('.').pop());await videoDownload.saveAs(exported);
-      const decoded=spawnSync('ffmpeg',['-nostdin','-loglevel','error','-ss','1','-i',exported,'-t','1','-vn','-ac','1','-ar','8000','-f','f32le','pipe:1'],{maxBuffer:1024*1024});
+      const decoded=spawnSync('ffmpeg',['-nostdin','-loglevel','error','-ss','4.5','-i',exported,'-t','1','-vn','-ac','1','-ar','8000','-f','f32le','pipe:1'],{maxBuffer:1024*1024});
       assert.equal(decoded.status,0,decoded.stderr.toString());assert.ok(decoded.stdout.length>16000,'audio stream decoded');
       const spectrum=f=>{let re=0,im=0,n=decoded.stdout.length/4;for(let i=0;i<n;i++){const v=decoded.stdout.readFloatLE(i*4),a=2*Math.PI*f*i/8000;re+=v*Math.cos(a);im+=v*Math.sin(a);}return Math.hypot(re,im)/n;};
-      assert.ok(spectrum(440)>.005,'detached source audible');assert.ok(spectrum(660)>.002,'independent source audible');
-      console.log('PASS',name,width,'decoded export includes both tones');
+      assert.ok(spectrum(440)>.002,'detached source audible during crossfade');assert.ok(spectrum(660)>.001,'independent source audible during crossfade');
+      const later=spawnSync('ffmpeg',['-nostdin','-loglevel','error','-ss','6.4','-i',exported,'-t','1','-vn','-ac','1','-ar','8000','-f','f32le','pipe:1'],{maxBuffer:1024*1024});
+      assert.equal(later.status,0,later.stderr.toString());assert.ok(later.stdout.length>16000);let re=0,im=0;const n=later.stdout.length/4;
+      for(let i=0;i<n;i++){const v=later.stdout.readFloatLE(i*4),a=2*Math.PI*880*i/8000;re+=v*Math.cos(a);im+=v*Math.sin(a);}
+      assert.ok(Math.hypot(re,im)/n>.005,'second video audio survives sequence cut');
+      console.log('PASS',name,width,'decoded crossfade + second clip audio');
     }else console.log('SKIP',name,width,'audio export capability unavailable');
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));assert.deepEqual(errors,[]);
     console.log('PASS',name,width,'audio controls, local waveform strips, preview meters, undo and draft restore');

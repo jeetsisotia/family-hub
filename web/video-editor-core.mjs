@@ -123,31 +123,55 @@ export function validateAudioSource(s){
   return {id:s.id,name:s.name.slice(0,200),type:s.type,size:s.size,duration:s.duration};
 }
 const NEUTRAL_AUDIO=Object.freeze({muted:false,fadeIn:0,fadeOut:0});
-function checkedAudioState(value){
-  if(!value||typeof value!=='object'||Reflect.ownKeys(value).length!==3||typeof value.muted!=='boolean')throw new Error('Invalid audio settings.');
-  return Object.freeze({muted:value.muted,fadeIn:finite(value.fadeIn,0,Number.MAX_SAFE_INTEGER,'fade in'),fadeOut:finite(value.fadeOut,0,Number.MAX_SAFE_INTEGER,'fade out')});
+export const AUDIO_KEYFRAME_LIMIT=32;
+const validAudioKey=k=>Object.hasOwn(NEUTRAL_AUDIO,k)||k==='keyframes';
+function checkedAudioState(value,sourceDuration=Number.MAX_SAFE_INTEGER){
+  if(!value||typeof value!=='object'||Reflect.ownKeys(value).some(k=>!validAudioKey(k))||typeof value.muted!=='boolean')throw new Error('Invalid audio settings.');
+  const next={muted:value.muted,fadeIn:finite(value.fadeIn,0,Number.MAX_SAFE_INTEGER,'fade in'),fadeOut:finite(value.fadeOut,0,Number.MAX_SAFE_INTEGER,'fade out')};
+  if(Object.hasOwn(value,'keyframes')){
+    const keys=value.keyframes;
+    if(!Array.isArray(keys)||keys.length>AUDIO_KEYFRAME_LIMIT||Object.keys(keys).length!==keys.length)throw new Error('Invalid volume keyframes.');
+    let previous=-1;
+    const points=Array.from(keys,point=>{
+      if(!point||Reflect.ownKeys(point).length!==2||!Object.hasOwn(point,'time')||!Object.hasOwn(point,'gain'))throw new Error('Invalid volume keyframe.');
+      const time=finite(point.time,0,sourceDuration,'keyframe source time'),gain=finite(point.gain,0,1,'keyframe gain');
+      if(time<=previous)throw new Error('Volume keyframes must have unique ascending source times.');
+      previous=time;return Object.freeze({time,gain});
+    });
+    if(points.length)next.keyframes=Object.freeze(points);
+  }
+  return Object.freeze(next);
 }
-export function clipAudioState(c){return Object.hasOwn(c,'audio')?checkedAudioState(c.audio):NEUTRAL_AUDIO;}
+export function clipAudioState(c){return Object.hasOwn(c,'audio')?checkedAudioState(c.audio,c.source?.duration):NEUTRAL_AUDIO;}
 function setClipAudio(c,audio){
   const next={...c};
-  if(audio.muted||audio.fadeIn||audio.fadeOut)next.audio=audio;else delete next.audio;
+  if(audio.muted||audio.fadeIn||audio.fadeOut||audio.keyframes?.length)next.audio=audio;else delete next.audio;
   return next;
 }
 export function hasAudioEdits(p){return Object.hasOwn(p,'audioTracks')||p.clips.some(c=>Object.hasOwn(c,'audio'));}
 export function editClipAudio(p,id,patch){
   const i=locate(p,id),c=p.clips[i],old=clipAudioState(c);
-  if(!patch||typeof patch!=='object'||Reflect.ownKeys(patch).some(k=>!Object.hasOwn(NEUTRAL_AUDIO,k)))throw new Error('Invalid audio edit.');
-  const next=checkedAudioState({...old,...patch});
-  if(Object.keys(next).every(k=>next[k]===old[k]))return p;
+  if(!patch||typeof patch!=='object'||Reflect.ownKeys(patch).some(k=>!validAudioKey(k)))throw new Error('Invalid audio edit.');
+  const next=checkedAudioState({...old,...patch},c.source.duration);
+  if(JSON.stringify(next)===JSON.stringify(old))return p;
   return {...p,clips:p.clips.map((x,j)=>j===i?setClipAudio(c,next):x)};
 }
-export function audioGainAt(volume,audio,localTime,duration){
+export function keyframeGainAt(points,time){
+  if(!points?.length)return 1;
+  if(time<=points[0].time)return points[0].gain;
+  for(let i=1;i<points.length;i++){
+    const a=points[i-1],b=points[i];
+    if(time<=b.time)return a.gain+(b.gain-a.gain)*(time-a.time)/(b.time-a.time);
+  }
+  return points.at(-1).gain;
+}
+export function audioGainAt(volume,audio,localTime,duration,sourceTime=localTime){
   finite(volume,0,1,'volume');const a=checkedAudioState(audio);
   if(!Number.isFinite(localTime)||!Number.isFinite(duration)||duration<=0||localTime<0||localTime>=duration||a.muted)return 0;
-  return volume*Math.min(1,a.fadeIn?localTime/a.fadeIn:1,a.fadeOut?(duration-localTime)/a.fadeOut:1);
+  return volume*keyframeGainAt(a.keyframes,sourceTime)*Math.min(1,a.fadeIn?localTime/a.fadeIn:1,a.fadeOut?(duration-localTime)/a.fadeOut:1);
 }
 export function clipAudioGain(c,sourceTime){
-  return audioGainAt(c.volume,clipAudioState(c),(sourceTime-c.start)/clipSpeed(c),clipDuration(c));
+  return audioGainAt(c.volume,clipAudioState(c),(sourceTime-c.start)/clipSpeed(c),clipDuration(c),sourceTime);
 }
 export function audioTrackDuration(track){return (track.end-track.start)/clipSpeed(track);}
 export function validateAudioTrack(t){
@@ -158,7 +182,7 @@ export function validateAudioTrack(t){
   if(end-start<minimumSourceSpan(speed)-1e-9)throw new Error('Keep at least 0.1 seconds of audio.');
   const offset=finite(t.offset,0,Number.MAX_SAFE_INTEGER,'audio offset'),duration=(end-start)/speed;
   if(!Number.isSafeInteger(Math.floor(offset+duration))||offset+duration<=offset)throw new Error('Invalid audio timeline interval.');
-  const audio=checkedAudioState(t.audio);
+  const audio=checkedAudioState(t.audio,source.duration);
   return {id:t.id,kind:t.kind,source,start,end,offset,speed,volume:finite(t.volume,0,1,'volume'),audio,...(t.kind==='detached'?{originClipId:identifier(t.originClipId)}:{})};
 }
 function trackList(p){
@@ -188,7 +212,7 @@ export function editIndependentAudio(p,id,patch){
   const tracks=trackList(p),i=tracks.findIndex(t=>t.id===id);
   if(i<0)throw new Error('Choose an audio track.');
   if(!patch||typeof patch!=='object'||Reflect.ownKeys(patch).some(k=>!['start','end','offset','volume','audio'].includes(k)))throw new Error('Invalid track edit.');
-  if(Object.hasOwn(patch,'audio')&&(!patch.audio||Reflect.ownKeys(patch.audio).some(k=>!Object.hasOwn(NEUTRAL_AUDIO,k))))throw new Error('Invalid audio edit.');
+  if(Object.hasOwn(patch,'audio')&&(!patch.audio||Reflect.ownKeys(patch.audio).some(k=>!validAudioKey(k))))throw new Error('Invalid audio edit.');
   const t=tracks[i],next=validateAudioTrack({...t,...patch,audio:{...t.audio,...patch.audio}});
   if(JSON.stringify(next)===JSON.stringify(t))return p;
   return setTracks(p,tracks.map((x,j)=>j===i?next:x));
@@ -203,7 +227,7 @@ export function audioTracksAtTime(p,time){
   for(const t of trackList(p)){
     const local=time-t.offset,duration=audioTrackDuration(t);
     if(local>=0&&local<duration&&!t.audio.muted&&t.volume>0)
-      result.push({track:t,sourceTime:t.start+local*clipSpeed(t),gain:audioGainAt(t.volume,t.audio,local,duration)});
+      result.push({track:t,sourceTime:t.start+local*clipSpeed(t),gain:audioGainAt(t.volume,t.audio,local,duration,t.start+local*clipSpeed(t))});
   }
   return result;
 }
@@ -212,7 +236,7 @@ export const AUDIO_WAVEFORM_LIMITS=Object.freeze({bytes:12*1024*1024,seconds:60,
 export function waveformPeaks(buffer,start,end,bins=AUDIO_WAVEFORM_LIMITS.bins){
   if(!buffer||!Number.isInteger(buffer.numberOfChannels)||buffer.numberOfChannels<1||buffer.numberOfChannels>8||
      !Number.isFinite(buffer.sampleRate)||buffer.sampleRate<=0||buffer.sampleRate>192000||!Number.isInteger(buffer.length)||buffer.length<1||
-     buffer.length>buffer.sampleRate*(AUDIO_WAVEFORM_LIMITS.seconds+1)||!Number.isInteger(bins)||bins<1||bins>256)throw new Error('Unsupported waveform data.');
+     buffer.length>buffer.sampleRate*(AUDIO_WAVEFORM_LIMITS.seconds+1)||!Number.isInteger(bins)||bins<1||bins>1024)throw new Error('Unsupported waveform data.');
   finite(start,0,buffer.length/buffer.sampleRate,'waveform start');finite(end,start,buffer.length/buffer.sampleRate+.05,'waveform end');
   const first=Math.min(buffer.length-1,Math.floor(start*buffer.sampleRate)),last=Math.min(buffer.length,Math.max(first+1,Math.ceil(end*buffer.sampleRate)));
   const peaks=new Float32Array(bins);
@@ -741,17 +765,38 @@ export function pickMime(supported) {
   return null;
 }
 
-// W32: explicit, bounded single-clip audio render contract. Keep the legacy
-// public sequence gate closed to unsupported speed/grade/sequence edits.
-export const AUDIO_EXPORT_LIMITS=Object.freeze({sources:8,bytes:24*1024*1024,sourceBytes:12*1024*1024,sourceSeconds:60,totalSeconds:120,sampleRate:44100});
+// W33: bounded experimental sequence rendering, with a single pre-mixed
+// timeline for audio edits. The legacy public gate remains unchanged.
+export const AUDIO_EXPORT_LIMITS=Object.freeze({sources:8,voices:8,segments:32,entries:64,bytes:24*1024*1024,sourceBytes:12*1024*1024,sourceSeconds:60,totalSeconds:120,sampleRate:44100});
+export function audioMixHeadroom(entries,duration){
+  const edges=[];
+  for(const t of entries){
+    if(t.audio.muted||!t.volume||t.offset>=duration)continue;
+    edges.push([t.offset,1],[Math.min(duration,t.offset+audioTrackDuration(t)),-1]);
+  }
+  edges.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
+  let count=0,max=1;
+  for(const [,delta] of edges){count+=delta;max=Math.max(max,count);}
+  return max;
+}
+export function projectAudioHeadroom(p,timeline=buildTimeline(p)){
+  const entries=timeline.segments.map(s=>({...p.clips[s.index],offset:s.projectStart,audio:clipAudioState(p.clips[s.index])}));
+  return audioMixHeadroom([...entries,...trackList(p)],timeline.duration);
+}
+export function experimentalSequenceExportPlan(p){
+  const plan=sequenceExportPlan(p);
+  if(plan.segments.length>AUDIO_EXPORT_LIMITS.segments)throw new Error('Export supports up to 32 video clips.');
+  return plan;
+}
 export function audioExportPlan(p){
-  if(!hasAudioEdits(p)||p.clips.length!==1)throw new Error('Audio export currently supports one video clip.');
+  if(!hasAudioEdits(p)||!p.clips.length)throw new Error('Choose a video project with audio edits.');
   if(Reflect.ownKeys(p).some(k=>!['clips','aspect','audioTracks'].includes(k)))throw new Error('Unsupported project edits.');
-  const c=p.clips[0],{audio,...clean}=c;
-  const plan=exportPlan({clips:[clean],...(Object.hasOwn(p,'aspect')?{aspect:p.aspect}:{})});
-  const clip={...plan.clip,...(Object.hasOwn(c,'audio')?{audio:clipAudioState(c)}:{})};
-  const entries=[{id:clip.id,source:clip.source,start:clip.start,end:clip.end,offset:0,speed:1,volume:clip.volume,audio:clipAudioState(clip)}];
-  const ids=new Set([clip.id]),metadata=new Map([[clip.source.id,JSON.stringify(clip.source)]]);
+  const clean=p.clips.map(({audio,...clip})=>clip);
+  const plan=experimentalSequenceExportPlan({clips:clean,...(Object.hasOwn(p,'aspect')?{aspect:p.aspect}:{})});
+  const segments=plan.segments.map((s,i)=>({...s,clip:{...s.clip,...(Object.hasOwn(p.clips[i],'audio')?{audio:clipAudioState(p.clips[i])}:{})}}));
+  const entries=segments.map(s=>({id:s.clip.id,source:s.clip.source,start:s.clip.start,end:s.clip.end,offset:s.projectStart,speed:1,volume:s.clip.volume,audio:clipAudioState(s.clip)}));
+  const ids=new Set(entries.map(t=>t.id)),metadata=new Map(entries.map(t=>[t.source.id,JSON.stringify(t.source)]));
+  if(ids.size!==segments.length)throw new Error('Duplicate clip ID.');
   for(const raw of trackList(p)){
     if(!raw||Reflect.ownKeys(raw).some(k=>!['id','kind','source','start','end','offset','speed','volume','audio','originClipId'].includes(k)))throw new Error('Unsupported track edits.');
     const t=validateAudioTrack(raw),signature=JSON.stringify(t.source);
@@ -768,8 +813,9 @@ export function audioExportPlan(p){
     bytes+=source.size;seconds+=source.duration;
     if(source.size>AUDIO_EXPORT_LIMITS.sourceBytes||source.duration>AUDIO_EXPORT_LIMITS.sourceSeconds)throw new Error('Audio export source exceeds 12 MiB or 60 seconds.');
   }
-  if(audible.length>AUDIO_EXPORT_LIMITS.sources||bytes>AUDIO_EXPORT_LIMITS.bytes||seconds>AUDIO_EXPORT_LIMITS.totalSeconds)throw new Error('Audio export exceeds the bounded mix budget.');
-  return {...plan,clip,audioMix:audible};
+  const headroom=audioMixHeadroom(audible,plan.duration);
+  if(unique.size>AUDIO_EXPORT_LIMITS.sources||audible.length>AUDIO_EXPORT_LIMITS.entries||headroom>AUDIO_EXPORT_LIMITS.voices||bytes>AUDIO_EXPORT_LIMITS.bytes||seconds>AUDIO_EXPORT_LIMITS.totalSeconds)throw new Error('Audio export exceeds the bounded mix budget.');
+  return {...plan,segments,...(segments.length===1?{clip:segments[0].clip}:{}),audioMix:audible,headroom};
 }
 // Piecewise-linear envelope, including the crossing when fades overlap.
 export function audioExportEnvelope(track,projectDuration){
@@ -792,4 +838,54 @@ export function audioDragOffset(timeline,track,raw,tolerance){
   const cuts=new Set(timeline.segments.map(s=>s.projectStart).concat(timeline.duration));
   const candidates=[...(cuts.has(a)?[a]:[]),...(cuts.has(edge)?[b]:[])].filter(x=>x>=0&&x<=max&&Math.abs(x-start)<=tolerance);
   return candidates.sort((x,y)=>Math.abs(x-start)-Math.abs(y-start)||x-y)[0]??start;
+}
+
+// Separate gain stages for fades and source-time volume keyframes preserve
+// the exact product of two independently linear envelopes during export.
+export function audioKeyframeEnvelope(track,projectDuration){
+  const length=Math.min(audioTrackDuration(track),projectDuration-track.offset);
+  if(length<=0||!track.audio.keyframes?.length)return [];
+  const speed=clipSpeed(track),end=track.start+length*speed,keys=track.audio.keyframes;
+  const times=[track.start,...keys.filter(k=>k.time>track.start&&k.time<end).map(k=>k.time),end];
+  return times.map(time=>({time:track.offset+(time-track.start)/speed,gain:keyframeGainAt(keys,time)}));
+}
+// A left trim moves the project offset with its source in-point; the other
+// edge remains fixed. Right trims leave the start unchanged. No video ripple.
+export function audioTrimPatch(timeline,track,edge,delta,tolerance=0){
+  finite(delta,-Number.MAX_SAFE_INTEGER,Number.MAX_SAFE_INTEGER,'trim delta');
+  finite(tolerance,0,Number.MAX_SAFE_INTEGER,'snap tolerance');
+  if(!['start','end'].includes(edge))throw new Error('Invalid audio trim edge.');
+  const speed=clipSpeed(track),min=minimumSourceSpan(speed),duration=audioTrackDuration(track);
+  const boundary=edge==='start'?track.offset:track.offset+duration;
+  const low=edge==='start'?Math.max(-track.offset,-track.start/speed):(track.start+min-track.end)/speed;
+  const high=edge==='start'?Math.min((track.end-min-track.start)/speed,Math.max(0,timeline.duration-track.offset-LIMITS.minClip)):Math.min((track.source.duration-track.end)/speed,Math.max(0,timeline.duration-boundary));
+  const clamp=x=>Math.max(low,Math.min(high,x));
+  let change=clamp(delta);
+  if(tolerance){
+    const target=snapTimelineTime(timeline,boundary+change,tolerance)-boundary;
+    if(target>=low-1e-9&&target<=high+1e-9)change=clamp(target);
+  }
+  if(edge==='start')return {start:Math.max(0,Math.min(track.end-min,track.start+change*speed)),offset:Math.max(0,track.offset+change)};
+  return {end:Math.min(track.source.duration,Math.max(track.start+min,track.end+change*speed))};
+}
+// Linear audio-only crossfade: align incoming start to outgoing end minus
+// overlap. Existing source trims, volume and source-time automation survive.
+export function crossfadeAudioTracks(p,outgoingId,incomingId,seconds){
+  const tracks=trackList(p),a=tracks.find(t=>t.id===outgoingId),b=tracks.find(t=>t.id===incomingId);
+  if(!a||!b||a===b)throw new Error('Choose two different audio tracks.');
+  finite(seconds,LIMITS.minClip,Math.min(audioTrackDuration(a),audioTrackDuration(b)),'crossfade duration');
+  const offset=a.offset+audioTrackDuration(a)-seconds;
+  if(offset+seconds>buildTimeline(p).duration+1e-9)throw new Error('Crossfade must fit inside the video timeline.');
+  return editIndependentAudio(editIndependentAudio(p,a.id,{audio:{fadeOut:seconds}}),b.id,{offset,audio:{fadeIn:seconds}});
+}
+export function waveformSlicePeaks(cached,start,end,bins){
+  if(!Number.isFinite(start)||!Number.isFinite(end)||start<0||end<start||!cached?.peaks?.length||!Number.isFinite(cached.duration)||cached.duration<=0||!Number.isInteger(bins)||bins<1||bins>1024)throw new Error('Invalid cached waveform.');
+  const result=new Float32Array(bins),n=cached.peaks.length;
+  for(let i=0;i<bins;i++){
+    const a=start+(end-start)*i/bins,b=start+(end-start)*(i+1)/bins;
+    if(a>=cached.duration||b<=0)continue;
+    const first=Math.max(0,Math.min(n-1,Math.floor(a/cached.duration*n))),last=Math.min(n,Math.max(first+1,Math.ceil(b/cached.duration*n)));
+    for(let j=first;j<last;j++)result[i]=Math.max(result[i],cached.peaks[j]);
+  }
+  return result;
 }

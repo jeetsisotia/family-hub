@@ -212,7 +212,7 @@ async function browserCheck(browser,origin,context,hashes){
       assert.ok(ranges.every(([start,end])=>b<=start+.01||a>=end-.01),'no overlapping source ranges');
       ranges.push([a,b]);bySource.set(c.name,ranges);
     }
-    if(edited.clips.length>1)assert.equal(await page.locator('#export').isDisabled(),true,'multi-clip export remains gated');
+    if(edited.clips.length>1)assert.equal(await page.locator('#export').isEnabled(),await page.evaluate(()=>!!(window.AudioContext||window.webkitAudioContext)&&typeof HTMLCanvasElement.prototype.captureStream==='function'&&typeof window.MediaRecorder?.isTypeSupported==='function'&&['video/mp4','video/mp4;codecs=avc1.42001F,mp4a.40.2','video/webm;codecs=vp8,opus','video/webm'].some(t=>MediaRecorder.isTypeSupported(t))),'sequence export follows encoder capabilities');
     await page.locator('#undo').click();
     await page.waitForFunction(()=>document.querySelectorAll('#clips li').length===2&&!document.querySelector('#editor').disabled);
     const restored=await snapshot(page);
@@ -242,7 +242,7 @@ async function browserCheck(browser,origin,context,hashes){
     assert.match(await page.locator('#autoEditStatus').innerText(),/9:16/);
     await apply.first().click();
     await page.waitForFunction(()=>!document.querySelector('#editor').disabled&&document.querySelector('#projectAspect').value==='9:16');
-    assert.equal(await page.locator('#export').isDisabled(),true,'preset sequence export still gated');
+    assert.equal(await page.locator('#export').isEnabled(),await page.evaluate(()=>!!(window.AudioContext||window.webkitAudioContext)&&typeof HTMLCanvasElement.prototype.captureStream==='function'&&typeof window.MediaRecorder?.isTypeSupported==='function'&&['video/mp4','video/mp4;codecs=avc1.42001F,mp4a.40.2','video/webm;codecs=vp8,opus','video/webm'].some(t=>MediaRecorder.isTypeSupported(t))),'preset sequence export follows encoder capabilities');
     const portrait=await snapshot(page);assert.ok(portrait.duration<=30&&portrait.clips.length>1);
     await page.locator('#undo').click();
     await page.waitForFunction(()=>document.querySelectorAll('#clips li').length===2&&!document.querySelector('#editor').disabled);

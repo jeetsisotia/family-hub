@@ -193,7 +193,7 @@ try{
       await page.waitForFunction(()=>document.querySelectorAll('#clips li').length===2&&!document.querySelector('#editor').disabled&&document.querySelectorAll('#clips button')[1]?.getAttribute('aria-pressed')==='true');
       assert.equal(Number(await page.locator('#projectSeek').getAttribute('max')),2);
       assert.equal(await page.locator('#slipRange').innerText(),slippedRange);
-      assert.equal(await page.locator('#export').isDisabled(),true,'multi-clip export remains gated after duplication');
+      assert.equal(await page.locator('#export').isEnabled(),await page.evaluate(()=>!!(window.AudioContext||window.webkitAudioContext)&&typeof HTMLCanvasElement.prototype.captureStream==='function'&&typeof window.MediaRecorder?.isTypeSupported==='function'&&['video/mp4','video/mp4;codecs=avc1.42001F,mp4a.40.2','video/webm;codecs=vp8,opus','video/webm'].some(t=>MediaRecorder.isTypeSupported(t))),'multi-clip export follows encoder capabilities');
       await page.locator('#undo').click();
       await page.waitForFunction(()=>document.querySelectorAll('#clips li').length===1&&!document.querySelector('#editor').disabled);
       assert.equal(await page.locator('#slipRange').innerText(),slippedRange);

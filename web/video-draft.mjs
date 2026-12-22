@@ -3,7 +3,7 @@
 // fingerprints, not media bytes, media URLs, credentials or a history.
 // They are not encrypted; all metadata (including fingerprints) may be
 // personal. No storage, file reading, hashing or network I/O here.
-import {NEUTRAL,ADVANCED_GRADE_KEYS,validateClipAdvancedGrade,validateSource,clipSpeed,buildTimeline,setProjectAspect,mediaFileType,audioFileType,validateAudioSource,validateAudioTrack,clipAudioState} from './video-editor-core.mjs';
+import {NEUTRAL,ADVANCED_GRADE_KEYS,validateClipAdvancedGrade,validateSource,clipSpeed,buildTimeline,setProjectAspect,mediaFileType,audioFileType,validateAudioSource,validateAudioTrack,clipAudioState,AUDIO_KEYFRAME_LIMIT} from './video-editor-core.mjs';
 import {isVideoDraftFingerprint} from './video-draft-fingerprint.mjs';
 
 export const VIDEO_DRAFT_SCHEMA='sarah-video-draft';
@@ -17,6 +17,8 @@ export const VIDEO_DRAFT_ADVANCED_VERSION=2;
 export const VIDEO_DRAFT_VERIFIED_VERSION=3;
 export const VIDEO_DRAFT_AUDIO_VERSION=4;
 export const VIDEO_DRAFT_VERIFIED_AUDIO_VERSION=5;
+export const VIDEO_DRAFT_KEYFRAME_VERSION=6;
+export const VIDEO_DRAFT_VERIFIED_KEYFRAME_VERSION=7;
 // Draft-document limits only, NOT file import, playback or export limits.
 // Full advanced records have 31 controls; at 512 clips and 256 sources the
 // maximum legitimate container count is 1+2+256+512*3=1795.
@@ -88,14 +90,19 @@ function checkAspect(project){
   // A roundtrip must not accidentally open the exact-original export gate.
   return own(project,'aspect')?{aspect:project.aspect}:{};
 }
-function checkedClip(value,source){
+function checkedAudioRecord(value,allowKeys){
+  const audio=record(value,AUDIO_KEYS,allowKeys?['keyframes']:[],'audio settings');
+  if(own(audio,'keyframes'))audio.keyframes=array(audio.keyframes,AUDIO_KEYFRAME_LIMIT,'keyframe list').map(point=>record(point,['time','gain'],[],'volume keyframe'));
+  return audio;
+}
+function checkedClip(value,source,allowKeys=true){
   const clip={id:id(value.id),source:{...source},
     start:number(value.start,0,source.duration,'clip start'),end:number(value.end,0,source.duration,'clip end'),
     grade:checkedGrade(value.grade),volume:number(value.volume,0,1,'volume'),title:value.title};
   if(typeof clip.title!=='string'||clip.title.length>120)fail('title');
   if(own(value,'speed'))clip.speed=value.speed;
   if(own(value,'advancedGrade'))clip.advancedGrade=validateClipAdvancedGrade(value.advancedGrade);
-  if(own(value,'audio'))clip.audio=clipAudioState({audio:record(value.audio,AUDIO_KEYS,[],'clip audio')});
+  if(own(value,'audio'))clip.audio=clipAudioState({source,audio:checkedAudioRecord(value.audio,allowKeys)});
   clipSpeed(clip);return clip;
 }
 function countBytes(text){
@@ -178,20 +185,21 @@ function draftDocument(project){
   }
   buildTimeline({clips,...aspect});
   const audio=own(input,'audioTracks')||clips.some(c=>own(c,'audio'));
-  const version=audio?VIDEO_DRAFT_AUDIO_VERSION:clips.some(c=>own(c,'advancedGrade'))?VIDEO_DRAFT_ADVANCED_VERSION:VIDEO_DRAFT_VERSION;
+  const keys=[...clips,...tracks].some(t=>t.audio?.keyframes?.length);
+  const version=keys?VIDEO_DRAFT_KEYFRAME_VERSION:audio?VIDEO_DRAFT_AUDIO_VERSION:clips.some(c=>own(c,'advancedGrade'))?VIDEO_DRAFT_ADVANCED_VERSION:VIDEO_DRAFT_VERSION;
   return {schema:VIDEO_DRAFT_SCHEMA,version,sources:Array.from(sources.values()),
     clips:clips.map(({id,source,...rest})=>({id,sourceId:source.id,...rest})),...aspect,
     ...(own(input,'audioTracks')?{audioTracks:tracks.map(({source,...rest})=>({...rest,sourceId:source.id}))}:{})};
 }
-function checkedTrack(info,source,ids){
+function checkedTrack(info,source,ids,allowKeys=true){
   if((info.kind==='audio')!==!own(source,'width')|| (info.kind==='detached')!==own(info,'originClipId'))fail('audio source kind');
-  const track=validateAudioTrack({...info,source,audio:record(info.audio,AUDIO_KEYS,[],'track audio')});
+  const track=validateAudioTrack({...info,source,audio:checkedAudioRecord(info.audio,allowKeys)});
   if(ids.has(track.id))fail('duplicate track ID');ids.add(track.id);
   return track;
 }
 export function serializeVideoDraft(project){
   const document=draftDocument(project);
-  const text=encode(document);countBytes(text);return text;
+  const text=encode(document);countBytes(text);preflight(text);return text;
 }
 // Receives previously computed fingerprints from an explicit caller job.
 // The caller must bind each result to the exact File and source slot; this
@@ -205,12 +213,12 @@ export function serializeVerifiedVideoDraft(project,fingerprints){
     bySource.set(sourceId,entry.fingerprint);
   }
   if(!document.sources.length||bySource.size!==document.sources.length)fail('fingerprint source count');
-  document.version=document.version===VIDEO_DRAFT_AUDIO_VERSION?VIDEO_DRAFT_VERIFIED_AUDIO_VERSION:VIDEO_DRAFT_VERIFIED_VERSION;
+  document.version=document.version===VIDEO_DRAFT_KEYFRAME_VERSION?VIDEO_DRAFT_VERIFIED_KEYFRAME_VERSION:document.version===VIDEO_DRAFT_AUDIO_VERSION?VIDEO_DRAFT_VERIFIED_AUDIO_VERSION:VIDEO_DRAFT_VERIFIED_VERSION;
   document.sources=document.sources.map(source=>{
     if(!bySource.has(source.id))fail('missing source fingerprint');
     return {...source,fingerprint:bySource.get(source.id)};
   });
-  const text=encode(document);countBytes(text);return text;
+  const text=encode(document);countBytes(text);preflight(text);return text;
 }
 
 // No media is linked on parse. The detached source list identifies slots for
@@ -219,11 +227,12 @@ function parseDraft(text,portable){
   countBytes(text);preflight(text);let raw;
   try{raw=JSON.parse(text);}catch{fail('JSON');}
   const input=record(raw,DRAFT_KEYS,['aspect','audioTracks'],'manifest');
-  const audio=[VIDEO_DRAFT_AUDIO_VERSION,VIDEO_DRAFT_VERIFIED_AUDIO_VERSION].includes(input.version);
-  const verified=[VIDEO_DRAFT_VERIFIED_VERSION,VIDEO_DRAFT_VERIFIED_AUDIO_VERSION].includes(input.version);
+  const keys=[VIDEO_DRAFT_KEYFRAME_VERSION,VIDEO_DRAFT_VERIFIED_KEYFRAME_VERSION].includes(input.version);
+  const audio=keys||[VIDEO_DRAFT_AUDIO_VERSION,VIDEO_DRAFT_VERIFIED_AUDIO_VERSION].includes(input.version);
+  const verified=[VIDEO_DRAFT_VERIFIED_VERSION,VIDEO_DRAFT_VERIFIED_AUDIO_VERSION,VIDEO_DRAFT_VERIFIED_KEYFRAME_VERSION].includes(input.version);
   if(!audio&&own(input,'audioTracks'))fail('schema/version');
   if(input.schema!==VIDEO_DRAFT_SCHEMA||
-     (![VIDEO_DRAFT_VERSION,VIDEO_DRAFT_ADVANCED_VERSION,VIDEO_DRAFT_AUDIO_VERSION].includes(input.version)&&!(portable&&verified)))fail('schema/version');
+     (![VIDEO_DRAFT_VERSION,VIDEO_DRAFT_ADVANCED_VERSION,VIDEO_DRAFT_AUDIO_VERSION,VIDEO_DRAFT_KEYFRAME_VERSION].includes(input.version)&&!(portable&&verified)))fail('schema/version');
   const aspect=checkAspect(input),sourceRecords=array(input.sources,VIDEO_DRAFT_LIMITS.sources,'source list');
   const clipRecords=array(input.clips,VIDEO_DRAFT_LIMITS.clips,'clip list'),bySource=new Map(),fingerprints=new Map();
   if(verified&&!sourceRecords.length)fail('fingerprint source count');
@@ -243,7 +252,7 @@ function parseDraft(text,portable){
     const info=record(value,DRAFT_CLIP_KEYS,input.version===VIDEO_DRAFT_VERSION?['speed']:audio?['speed','advancedGrade','audio']:['speed','advancedGrade'],'clip');
     const sourceId=id(info.sourceId),source=bySource.get(sourceId);
     if(!source||!own(source,'width'))fail('missing source reference');
-    const clip=checkedClip(info,source);
+    const clip=checkedClip(info,source,keys);
     if(ids.has(clip.id))fail('duplicate clip ID');ids.add(clip.id);
     used.add(sourceId);clips.push(clip);
   }
@@ -253,9 +262,10 @@ function parseDraft(text,portable){
     for(const value of array(input.audioTracks,VIDEO_DRAFT_LIMITS.audioTracks,'audio track list')){
       const {sourceId,...info}=record(value,TRACK_KEYS.filter(k=>k!=='source').concat('sourceId'),['originClipId'],'audio track');
       const source=bySource.get(id(sourceId));if(!source)fail('missing audio source reference');
-      tracks.push(checkedTrack(info,source,ids));used.add(sourceId);
+      tracks.push(checkedTrack(info,source,ids,keys));used.add(sourceId);
     }
   }
+  if(keys&&![...clips,...tracks].some(t=>t.audio?.keyframes?.length))fail('schema/version');
   if(audio&&!own(input,'audioTracks')&&!clips.some(c=>own(c,'audio')))fail('schema/version');
   if(used.size!==bySource.size)fail('unused source reference');
   const project={clips,...aspect,...(own(input,'audioTracks')?{audioTracks:tracks}:{})};buildTimeline(project);

@@ -228,3 +228,13 @@ progress { accent-color:var(--accent); flex:1; min-width:60px; }
 
 .visual-clip-audio-lane { height:32px; }
 .visual-clip-audio-lane .visual-audio-strip { cursor:default; pointer-events:none; background:#30434e; border-color:#557982; }
+
+.visual-audio-lane[data-trimming] { height:132px; }
+.visual-audio-lane[data-trimming] .visual-audio-strip { top:44px; bottom:44px; }
+.audio-trim-handle { position:absolute; z-index:2; height:44px; min-height:44px; width:44px; min-width:0; padding:0; border:1px solid #bafae3; border-radius:4px; background:#123c36; color:#e9fff7; font-size:11px; touch-action:none; cursor:ew-resize; }
+.audio-trim-start { top:0; transform:translateX(-50%); }
+.audio-trim-end { bottom:0; transform:translateX(-50%); }
+.audio-trim-handle:focus-visible { outline:2px solid white; outline-offset:-3px; }
+.audio-key-list { list-style:none; padding:0; margin:4px 0; display:grid; gap:4px; }
+.audio-key-list li { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:6px; }
+.audio-key-list li button:first-child { text-align:left; }
