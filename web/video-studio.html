@@ -66,6 +66,26 @@
     <div class="tool-group" role="group" aria-label="Clip order"><button id="earlier" disabled>← Move</button><button id="later" disabled>Move →</button></div>
     <div class="tool-group" role="group" aria-label="Clip editing"><button id="split" disabled>Split at playhead</button><button id="remove" class="danger" disabled>Remove clip</button><button id="duplicateClip" type="button" hidden disabled>Duplicate clip</button></div>
   </div>
+  <section id="audioPanel" class="audio-panel" aria-labelledby="audioHeading" hidden>
+    <div class="panel-heading"><h2 id="audioHeading">Audio tracks</h2><label class="add">＋ Add audio<input id="audioFiles" type="file" accept="audio/*,.mp3,.m4a,.wav,.aac,.ogg,.opus,.flac" disabled></label></div>
+    <p class="notice">Local preview only. Audio tracks use project time and never extend the video. Audio-edited export, drafts and Auto Edit are held for verification.</p>
+    <ul id="audioTracks" class="audio-tracks" aria-label="Independent audio tracks"></ul>
+    <button id="audioClipWave" type="button">Select clip audio</button>
+    <fieldset id="audioTrackEditor" disabled>
+      <legend>Selected track</legend>
+      <label>Start on timeline (sec)<input id="audioOffset" type="number" min="0" step="any"></label>
+      <div class="pair"><label>Source in (sec)<input id="audioStart" type="number" min="0" step="any"></label><label>Source out (sec)<input id="audioEnd" type="number" min="0" step="any"></label></div>
+      <label>Volume (%)<input id="audioVolume" type="number" min="0" max="100" step="any"></label>
+      <div class="pair"><label>Fade in (sec)<input id="audioTrackFadeIn" type="number" min="0" step="any"></label><label>Fade out (sec)<input id="audioTrackFadeOut" type="number" min="0" step="any"></label></div>
+      <label class="audio-check"><input id="audioTrackMute" type="checkbox"> Mute track</label>
+      <div class="audio-actions"><button id="audioApplyTrack" type="button">Apply track edit</button><button id="audioRemoveTrack" type="button" class="danger">Remove track</button></div>
+    </fieldset>
+    <div class="waveform-panel">
+      <div class="panel-heading"><h3>Waveform</h3><button id="audioShowWave" type="button" disabled>Show waveform</button></div>
+      <canvas id="audioWave" width="384" height="72" aria-label="Locally decoded audio amplitude waveform" hidden></canvas>
+      <p id="audioWaveStatus" class="notice" role="status">Select audio to inspect its waveform.</p>
+    </div>
+  </section>
   <section id="draftPanel" class="draft-panel" aria-labelledby="draftHeading" hidden>
     <div class="panel-heading"><h2 id="draftHeading">Project drafts</h2><span class="local-indicator">Manual local recovery</span></div>
     <p class="draft-note">Save your editing instructions to resume later. Drafts contain potentially personal filenames and titles in unencrypted JSON, not original videos. No automatic saving or uploading. Keep your videos and draft file together.</p>
@@ -135,6 +155,12 @@
     <label>Playback speed<select id="clipSpeed" aria-describedby="speedHint"><option value="0.5">0.5× · Slow</option><option value="0.75">0.75×</option><option value="1" selected>1× · Normal</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2× · Fast</option></select></label>
     <p id="speedHint" class="notice">Preview only. Speed-adjusted export is not yet available.</p>
     <label>Volume <output id="volumeValue">100%</output><input id="volume" type="range" min="0" max="100" value="100"></label>
+    <div id="clipAudioControls" class="slip-controls" hidden>
+      <p class="slip-heading">Clip audio</p>
+      <label class="audio-check"><input id="clipMute" type="checkbox"> Mute clip</label>
+      <div class="pair"><label>Fade in (sec)<input id="clipFadeIn" type="number" min="0" step="any" value="0"></label><label>Fade out (sec)<input id="clipFadeOut" type="number" min="0" step="any" value="0"></label></div>
+      <div class="audio-actions"><button id="clipApplyAudio" type="button">Apply audio</button><button id="clipDetachAudio" type="button">Detach audio</button></div>
+    </div>
     <label>Title (optional)<input id="title" type="text" maxlength="120" autocomplete="off" placeholder="Add a title"></label>
   </fieldset>
   <fieldset id="grades" disabled>

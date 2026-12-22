@@ -106,7 +106,13 @@ test('source import uses File references, no byte quota or read-all, and recorde
  assert.match(html,/temporary 100 MiB recording buffer/);
  assert.match(script,/validateFileSize\(file.size\)/);
  assert.match(script,/URL.createObjectURL\(file\)/);
- assert.doesNotMatch(script,/\bLIMITS\.(fileBytes|bytes)|file\.arrayBuffer\(/);
+ assert.doesNotMatch(script,/\bLIMITS\.(fileBytes|bytes)/);
+ const videoImport=script.slice(script.indexOf("$('files').onchange=async()=>{"),script.indexOf('async function playCurrent'));
+ const audioImport=script.slice(script.indexOf('async function importIndependentAudio'),script.indexOf('async function showAudioWaveform'));
+ assert.doesNotMatch(videoImport+audioImport,/\.arrayBuffer\(/);
+ const waveform=script.slice(script.indexOf('async function showAudioWaveform'),script.indexOf('function initAudioUI'));
+ assert.ok(waveform.indexOf('src.file.size>limits.bytes')<waveform.indexOf('src.file.arrayBuffer()'));
+ assert.ok(waveform.indexOf('target.source.duration>limits.seconds')<waveform.indexOf('src.file.arrayBuffer()'));
  const recorder=script.slice(script.indexOf('recorder.ondataavailable='),script.indexOf("const stopped=new Promise"));
  assert.ok(recorder.indexOf('advanceRecordingBytes')<recorder.indexOf('chunks.push'));
  assert.match(recorder,/recordingError=e;chunks.length=0;finishPlayback/);
@@ -1468,4 +1474,111 @@ test('batch actions reject stale selection, unavailable source and old core; rul
  ctx.syncProjectTransport();assert.equal(e.visualBatchCount.textContent,'0 selected');
  const old=await visualTimelineHarness({batch:true,oldCore:true});assert.equal(old.e.visualMulti.disabled,true);assert.equal(old.e.visualReorder.disabled,true);
  old.e.visualMulti.events.click();old.e.visualBatchDelete.events.click();assert.equal(old.calls.commits.length,0);
+});
+
+async function audioHarness({deferDecode=false}={}){
+ const {runInNewContext}=await import('node:vm'),m=await import('../../web/video-editor-core.mjs');
+ const source={id:'s1',name:'Local.mp4',size:32,type:'video/mp4',duration:10,width:640,height:360};
+ let initial=m.addClip(m.newProject(),source,'a');initial=m.editClip(initial,'a',{start:2,end:8,volume:.8});
+ const ids=['audioPanel','audioFiles','audioTracks','audioClipWave','audioTrackEditor','audioOffset','audioStart','audioEnd','audioVolume','audioTrackFadeIn','audioTrackFadeOut',
+  'audioTrackMute','audioApplyTrack','audioRemoveTrack','audioShowWave','audioWave','audioWaveStatus','clipAudioControls','clipMute','clipFadeIn','clipFadeOut','clipApplyAudio','clipDetachAudio'];
+ const calls={commits:0,stops:0,reads:0,draws:0,nodes:0,disconnects:0,resumes:0,media:[],revoked:[],status:[]};
+ function element(){return {events:{},attrs:{},style:{},children:[],value:'',checked:false,hidden:true,disabled:false,
+  addEventListener(k,f){this.events[k]=f;},setAttribute(k,v){this.attrs[k]=v;},append(...x){this.children.push(...x);},replaceChildren(...x){this.children=x;}};}
+ const e=Object.fromEntries(ids.map(id=>[id,element()]));
+ Object.assign(e.audioWave,{width:384,height:72,getContext:()=>({clearRect(){},fillRect(){calls.draws++;}})});
+ const fileRef={size:32,name:'Local.mp4',type:'video/mp4',arrayBuffer:async()=>{calls.reads++;return new ArrayBuffer(32);}};
+ const sources=new Map([['s1',{file:fileRef,url:'blob:local'}]]);
+ let serial=0,releaseDecode=null;
+ function media(){const el={...element(),duration:10,currentTime:0,paused:true,seeking:false,ended:false,playbackRate:1,volume:1,muted:false,
+  load(){},removeAttribute(){this.src='';},pause(){this.paused=true;},play(){this.paused=false;return Promise.resolve();}};calls.media.push(el);return el;}
+ const player=media();player.currentTime=3;
+ class AudioContext{
+  constructor(){this.state='suspended';this.destination={};this.gains=[];}
+  createGain(){const gain={gain:{value:1},connect(){},disconnect(){calls.disconnects++;}};this.gains.push(gain);return gain;}
+  createMediaElementSource(){calls.nodes++;return {connect(){},disconnect(){calls.disconnects++;}};}
+  resume(){calls.resumes++;this.state='running';return Promise.resolve();}
+ }
+ class OfflineAudioContext{
+  decodeAudioData(){const buf={numberOfChannels:1,sampleRate:4,length:40,getChannelData:()=>Float32Array.from({length:40},(_,i)=>i%2?.5:0)};
+   return deferDecode?new Promise(resolve=>{releaseDecode=()=>resolve(buf);}):Promise.resolve(buf);}
+ }
+ const ctx={$:id=>e[id],editorCore:m,player,window:{AudioContext,OfflineAudioContext},document:{hidden:false,createElement:tag=>tag==='audio'?media():element()},
+  owner:initial,selected:'a',loading:false,previewReady:true,blocked:false,importAbort:null,generation:0,sources,AbortController,DOMException,
+  LIMITS:m.LIMITS,project:()=>ctx.owner,current:()=>ctx.owner.clips.find(c=>c.id===ctx.selected),timeline:()=>m.buildTimeline(ctx.owner),timelineTimeForClip:m.timelineTimeForClip,
+  clipSpeed:m.clipSpeed,visualPercent:(a,b)=>String(b?100*a/b:0)+'%',busy:()=>ctx.blocked||!!ctx.importAbort,
+  uuid:()=> 'new-'+(++serial),status:msg=>calls.status.push(msg),errorText:e=>e.message,
+  previewStop(){calls.stops++;player.pause();ctx.stopIndependentAudio();},sync(){ctx.syncAudioUI();},
+  commit(next,id){calls.commits++;ctx.owner=next;if(id)ctx.selected=id;ctx.applyClipAudioOutput(ctx.current());ctx.syncAudioUI();},
+  signalCheck:s=>{if(s?.aborted)throw new DOMException('Aborted','AbortError');},aborted:()=>new DOMException('Aborted','AbortError'),
+  waitFor:async(media,event,signal)=>{if(signal?.aborted)throw new DOMException('Aborted','AbortError');},
+  unload:el=>{el.pause();el.removeAttribute('src');},URL:{createObjectURL:()=> 'blob:imported',revokeObjectURL:u=>calls.revoked.push(u)}
+ };
+ const script=file('video-studio.mjs');
+ runInNewContext(script.slice(script.indexOf('let audioSelected='),script.indexOf('async function choose(id'))+'\nthis.audioState=()=>({mixer:audioMixer,nodes:independentNodes});',ctx);
+ ctx.initAudioUI();ctx.syncAudioUI();
+ return {ctx,m,initial,e,calls,sources,fileRef,player,releaseDecode:()=>releaseDecode?.()};
+}
+test('audio inspector mute/fades and detachment are local one-step edits; independent track edits retain source',async()=>{
+ const {ctx,e,calls,m,initial,sources,player}=await audioHarness();
+ assert.equal(e.clipApplyAudio.disabled,false);
+ e.clipMute.checked=true;e.clipFadeIn.value='1';e.clipFadeOut.value='.5';e.clipApplyAudio.events.click();
+ assert.equal(calls.commits,1);assert.equal(ctx.owner.clips[0].audio.muted,true);assert.equal(player.muted,true);
+ assert.equal(ctx.owner.clips[0].volume,initial.clips[0].volume);
+ e.clipMute.checked=false;e.clipApplyAudio.events.click();
+ e.clipDetachAudio.events.click();assert.equal(calls.commits,3);
+ assert.equal(ctx.owner.audioTracks.length,1);assert.equal(ctx.owner.clips[0].audio.muted,true);assert.equal(e.clipDetachAudio.disabled,true);
+ assert.equal(ctx.owner.audioTracks[0].audio.muted,false);assert.equal(sources.size,1);
+ e.audioOffset.value='1';e.audioVolume.value='40';e.audioTrackFadeIn.value='.75';e.audioApplyTrack.events.click();
+ assert.equal(ctx.owner.audioTracks[0].offset,1);assert.equal(ctx.owner.audioTracks[0].volume,.4);assert.equal(calls.commits,4);
+ e.audioRemoveTrack.events.click();assert.equal(ctx.owner.audioTracks,undefined);assert.equal(calls.commits,5);
+ assert.equal(m.hasAudioEdits(ctx.owner),true);assert.equal(sources.size,1);
+});
+test('audio import adds independent track at project playhead without reading the file; rejects non-audio',async()=>{
+ const {ctx,e,calls,sources,player}=await audioHarness();
+ const file={name:'sound.wav',type:'audio/wav',size:1000,arrayBuffer:()=>{throw Error('must not read');}};
+ await ctx.importIndependentAudio(file);
+ assert.equal(calls.commits,1);assert.equal(ctx.owner.audioTracks[0].offset,1);
+ assert.equal(ctx.owner.audioTracks[0].source.name,'sound.wav');assert.equal(sources.size,2);assert.equal(calls.reads,0);
+ assert.equal(e.audioFiles.disabled,false);
+ await ctx.importIndependentAudio({...file,type:'text/html'});assert.equal(calls.commits,1);assert.equal(sources.size,2);
+});
+test('audio preview routes clip and active independent tracks through gain nodes, stops independent media on pause',async()=>{
+ const {ctx,m,player,calls,sources}=await audioHarness();
+ assert.equal(ctx.primeAudioPreview(),null);
+ const source={id:'s2',name:'sound.wav',type:'audio/wav',size:100,duration:10};sources.set('s2',{file:{size:100},url:'blob:sound'});
+ ctx.owner=m.editClipAudio(ctx.owner,'a',{fadeIn:2});
+ ctx.owner=m.addImportedAudio(ctx.owner,source,'sound',0);ctx.syncAudioUI();
+ assert.equal(await ctx.primeAudioPreview(),true);assert.equal(calls.nodes,1);assert.equal(calls.resumes,1);
+ player.paused=false;player.currentTime=3;
+ assert.equal(ctx.syncAudioPreview(),true);await new Promise(resolve=>setImmediate(resolve));
+ const state=ctx.audioState(),entry=state.nodes.get('sound');assert.ok(entry?.ready);assert.equal(entry.media.currentTime,1);
+ assert.equal(ctx.syncAudioPreview(),true);assert.equal(state.mixer.clipGain.gain.value,.4);assert.equal(entry.gain.gain.value,1);
+ assert.equal(state.mixer.master.gain.value,.5);assert.equal(calls.nodes,2);
+ ctx.previewStop();assert.equal(state.nodes.size,0);assert.equal(entry.media.paused,true);assert.equal(state.mixer.master.gain.value,1);
+ assert.equal(await ctx.primeAudioPreview(),true);assert.equal(calls.nodes,2);
+});
+test('real waveform logic renders decoded peaks and discards hidden/stale jobs without raw media reads beyond cap',async()=>{
+ const h=await audioHarness();await h.ctx.showAudioWaveform();
+ assert.equal(h.calls.reads,1);assert.equal(h.calls.draws,96);assert.equal(h.e.audioWave.hidden,false);
+ h.fileRef.size=13*1024*1024;await h.ctx.showAudioWaveform();assert.equal(h.calls.reads,1);
+ assert.match(h.e.audioWaveStatus.textContent,/12 MiB/);assert.equal(h.e.audioWave.hidden,true);
+ const pending=await audioHarness({deferDecode:true});const job=pending.ctx.showAudioWaveform();
+ await new Promise(resolve=>setImmediate(resolve));pending.ctx.document.hidden=true;pending.ctx.syncAudioUI();pending.releaseDecode();await job;
+ assert.equal(pending.calls.draws,0);assert.equal(pending.e.audioWave.hidden,true);
+});
+
+test('independent audio startup is cancelled before playback on stale scope; simultaneous decoder limit fails closed',async()=>{
+ const {ctx,m,player,calls,sources}=await audioHarness();
+ const source={id:'s2',name:'sound.wav',type:'audio/wav',size:100,duration:10};sources.set('s2',{file:{size:100},url:'blob:sound'});
+ ctx.owner=m.addImportedAudio(ctx.owner,source,'sound',0);await ctx.primeAudioPreview();
+ let release;ctx.waitFor=(media,event,signal)=>new Promise((resolve,reject)=>{
+  release=resolve;signal.addEventListener('abort',()=>reject(new Error('cancelled')),{once:true});
+ });
+ player.paused=false;assert.equal(ctx.syncAudioPreview(),true);
+ const old=ctx.audioState().nodes.get('sound');assert.ok(old);ctx.previewStop();release();await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(ctx.audioState().nodes.size,0);assert.equal(old.media.paused,true);assert.equal(calls.nodes,2);
+ for(let i=0;i<8;i++)ctx.owner=m.addImportedAudio(ctx.owner,source,'more-'+i,0);
+ player.paused=false;assert.equal(ctx.syncAudioPreview(),false);assert.equal(player.paused,true);
+ assert.match(calls.status.at(-1),/eight simultaneous/);assert.equal(ctx.audioState().nodes.size,0);
 });

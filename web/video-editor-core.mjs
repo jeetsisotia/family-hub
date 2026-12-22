@@ -109,6 +109,122 @@ function setAdvancedState(clip,values){
   else delete clip.advancedGrade;
   return clip;
 }
+// Audio metadata is optional; neutral clips and legacy drafts remain unchanged.
+const AUDIO_TYPES=Object.freeze({'audio/mpeg':'mp3','audio/mp4':'m4a','audio/aac':'aac','audio/wav':'wav','audio/x-wav':'wav','audio/ogg':'ogg','audio/webm':'webm','audio/flac':'flac','audio/x-flac':'flac'});
+export function audioFileType(file){
+  if(Object.hasOwn(AUDIO_TYPES,file.type))return file.type;
+  if(file.type&&file.type!=='application/octet-stream')return '';
+  return ({mp3:'audio/mpeg',m4a:'audio/mp4',aac:'audio/aac',wav:'audio/wav',ogg:'audio/ogg',opus:'audio/ogg',webm:'audio/webm',flac:'audio/flac'})[file.name.split('.').pop()?.toLowerCase()]||'';
+}
+export function validateAudioSource(s){
+  if(!s||!Object.hasOwn(AUDIO_TYPES,s.type))throw new Error('Choose a supported local audio file.');
+  identifier(s.id);validateFileSize(s.size);finite(s.duration,LIMITS.minClip,Number.MAX_SAFE_INTEGER,'audio duration');
+  if(typeof s.name!=='string')throw new Error('Invalid audio file name.');
+  return {id:s.id,name:s.name.slice(0,200),type:s.type,size:s.size,duration:s.duration};
+}
+const NEUTRAL_AUDIO=Object.freeze({muted:false,fadeIn:0,fadeOut:0});
+function checkedAudioState(value){
+  if(!value||typeof value!=='object'||Reflect.ownKeys(value).length!==3||typeof value.muted!=='boolean')throw new Error('Invalid audio settings.');
+  return Object.freeze({muted:value.muted,fadeIn:finite(value.fadeIn,0,Number.MAX_SAFE_INTEGER,'fade in'),fadeOut:finite(value.fadeOut,0,Number.MAX_SAFE_INTEGER,'fade out')});
+}
+export function clipAudioState(c){return Object.hasOwn(c,'audio')?checkedAudioState(c.audio):NEUTRAL_AUDIO;}
+function setClipAudio(c,audio){
+  const next={...c};
+  if(audio.muted||audio.fadeIn||audio.fadeOut)next.audio=audio;else delete next.audio;
+  return next;
+}
+export function hasAudioEdits(p){return Object.hasOwn(p,'audioTracks')||p.clips.some(c=>Object.hasOwn(c,'audio'));}
+export function editClipAudio(p,id,patch){
+  const i=locate(p,id),c=p.clips[i],old=clipAudioState(c);
+  if(!patch||typeof patch!=='object'||Reflect.ownKeys(patch).some(k=>!Object.hasOwn(NEUTRAL_AUDIO,k)))throw new Error('Invalid audio edit.');
+  const next=checkedAudioState({...old,...patch});
+  if(Object.keys(next).every(k=>next[k]===old[k]))return p;
+  return {...p,clips:p.clips.map((x,j)=>j===i?setClipAudio(c,next):x)};
+}
+export function audioGainAt(volume,audio,localTime,duration){
+  finite(volume,0,1,'volume');const a=checkedAudioState(audio);
+  if(!Number.isFinite(localTime)||!Number.isFinite(duration)||duration<=0||localTime<0||localTime>=duration||a.muted)return 0;
+  return volume*Math.min(1,a.fadeIn?localTime/a.fadeIn:1,a.fadeOut?(duration-localTime)/a.fadeOut:1);
+}
+export function clipAudioGain(c,sourceTime){
+  return audioGainAt(c.volume,clipAudioState(c),(sourceTime-c.start)/clipSpeed(c),clipDuration(c));
+}
+export function audioTrackDuration(track){return (track.end-track.start)/clipSpeed(track);}
+export function validateAudioTrack(t){
+  if(!t||!['audio','detached'].includes(t.kind))throw new Error('Invalid audio track.');
+  identifier(t.id);
+  const source=t.kind==='audio'?validateAudioSource(t.source):validateSource(t.source);
+  const speed=clipSpeed(t),start=finite(t.start,0,source.duration,'audio start'),end=finite(t.end,start,source.duration,'audio end');
+  if(end-start<minimumSourceSpan(speed)-1e-9)throw new Error('Keep at least 0.1 seconds of audio.');
+  const offset=finite(t.offset,0,Number.MAX_SAFE_INTEGER,'audio offset'),duration=(end-start)/speed;
+  if(!Number.isSafeInteger(Math.floor(offset+duration))||offset+duration<=offset)throw new Error('Invalid audio timeline interval.');
+  const audio=checkedAudioState(t.audio);
+  return {id:t.id,kind:t.kind,source,start,end,offset,speed,volume:finite(t.volume,0,1,'volume'),audio,...(t.kind==='detached'?{originClipId:identifier(t.originClipId)}:{})};
+}
+function trackList(p){
+  const tracks=p.audioTracks??[];
+  if(!Array.isArray(tracks))throw new Error('Invalid audio tracks.');
+  return tracks;
+}
+function setTracks(p,tracks){const next={...p};if(tracks.length)next.audioTracks=tracks;else delete next.audioTracks;return next;}
+function addAudioTrack(p,t){
+  const tracks=trackList(p),next=validateAudioTrack(t);
+  if(tracks.some(x=>x.id===next.id)||p.clips.some(x=>x.id===next.id))throw new Error('Duplicate track ID.');
+  return setTracks(p,[...tracks,next]);
+}
+export function addImportedAudio(p,source,id,offset=0){
+  const s=validateAudioSource(source);
+  return addAudioTrack(p,{id,kind:'audio',source:s,start:0,end:s.duration,offset,speed:1,volume:1,audio:NEUTRAL_AUDIO});
+}
+export function detachClipAudio(p,id,trackId){
+  const c=p.clips[locate(p,id)],segment=buildTimeline(p).byId.get(id);
+  if(trackList(p).some(t=>t.kind==='detached'&&t.originClipId===id))throw new Error('This clip already has a detached track.');
+  const audio=clipAudioState(c);
+  const next=addAudioTrack(p,{id:trackId,kind:'detached',originClipId:id,source:c.source,start:c.start,end:c.end,offset:segment.projectStart,
+    speed:clipSpeed(c),volume:c.volume,audio});
+  return editClipAudio(next,id,{muted:true});
+}
+export function editIndependentAudio(p,id,patch){
+  const tracks=trackList(p),i=tracks.findIndex(t=>t.id===id);
+  if(i<0)throw new Error('Choose an audio track.');
+  if(!patch||typeof patch!=='object'||Reflect.ownKeys(patch).some(k=>!['start','end','offset','volume','audio'].includes(k)))throw new Error('Invalid track edit.');
+  if(Object.hasOwn(patch,'audio')&&(!patch.audio||Reflect.ownKeys(patch.audio).some(k=>!Object.hasOwn(NEUTRAL_AUDIO,k))))throw new Error('Invalid audio edit.');
+  const t=tracks[i],next=validateAudioTrack({...t,...patch,audio:{...t.audio,...patch.audio}});
+  if(JSON.stringify(next)===JSON.stringify(t))return p;
+  return setTracks(p,tracks.map((x,j)=>j===i?next:x));
+}
+export function removeIndependentAudio(p,id){
+  const tracks=trackList(p);if(!tracks.some(t=>t.id===id))throw new Error('Choose an audio track.');
+  return setTracks(p,tracks.filter(t=>t.id!==id));
+}
+export function audioTracksAtTime(p,time){
+  if(!Number.isFinite(time)||time<0)return [];
+  const result=[];
+  for(const t of trackList(p)){
+    const local=time-t.offset,duration=audioTrackDuration(t);
+    if(local>=0&&local<duration&&!t.audio.muted&&t.volume>0)
+      result.push({track:t,sourceTime:t.start+local*clipSpeed(t),gain:audioGainAt(t.volume,t.audio,local,duration)});
+  }
+  return result;
+}
+// Waveforms are opt-in bounded local decoded data, not generated decoration.
+export const AUDIO_WAVEFORM_LIMITS=Object.freeze({bytes:12*1024*1024,seconds:60,bins:96,sampleRate:16000});
+export function waveformPeaks(buffer,start,end,bins=AUDIO_WAVEFORM_LIMITS.bins){
+  if(!buffer||!Number.isInteger(buffer.numberOfChannels)||buffer.numberOfChannels<1||buffer.numberOfChannels>8||
+     !Number.isFinite(buffer.sampleRate)||buffer.sampleRate<=0||buffer.sampleRate>192000||!Number.isInteger(buffer.length)||buffer.length<1||
+     buffer.length>buffer.sampleRate*(AUDIO_WAVEFORM_LIMITS.seconds+1)||!Number.isInteger(bins)||bins<1||bins>256)throw new Error('Unsupported waveform data.');
+  finite(start,0,buffer.length/buffer.sampleRate,'waveform start');finite(end,start,buffer.length/buffer.sampleRate+.05,'waveform end');
+  const first=Math.min(buffer.length-1,Math.floor(start*buffer.sampleRate)),last=Math.min(buffer.length,Math.max(first+1,Math.ceil(end*buffer.sampleRate)));
+  const peaks=new Float32Array(bins);
+  for(let ch=0;ch<buffer.numberOfChannels;ch++){
+    const samples=buffer.getChannelData(ch);if(samples.length!==buffer.length)throw new Error('Invalid waveform samples.');
+    for(let i=first;i<last;i++){
+      const bin=Math.min(bins-1,Math.floor((i-first)*bins/(last-first))),v=Math.abs(samples[i]);
+      if(Number.isFinite(v))peaks[bin]=Math.max(peaks[bin],Math.min(1,v));
+    }
+  }
+  return peaks;
+}
 export function addClip(p,s,id) {
   const source=validateSource(s); identifier(id);
   if(p.clips.some(c=>c.id===id)) throw new Error('Duplicate clip ID.');
@@ -153,7 +269,7 @@ function validateTimelineEditClip(c){
     if(!d?.enumerable||!Object.hasOwn(d,'value'))throw new Error('Invalid clip grade.');
     finite(d.value,-100,100,key);
   }
-  return clipAdvancedGrade(c);
+  clipAudioState(c);return clipAdvancedGrade(c);
 }
 // Copy the edit, not the media. The retained source ID is shared with the
 // original and every history state; the new clip ID is independently edited.
@@ -446,7 +562,7 @@ export function appendHistory(history,cursor,next){
 }
 export function unreferencedSourceIds(history,sourceIds){
   const retained=new Set();
-  for(const p of history)for(const c of p.clips)retained.add(c.source.id);
+  for(const p of history){for(const c of p.clips)retained.add(c.source.id);for(const t of p.audioTracks??[])retained.add(t.source.id);}
   return [...sourceIds].filter(id=>!retained.has(id));
 }
 export function gradeFilter(g) {
@@ -570,6 +686,7 @@ export function originalCopyFile(p,file){
 // Validated, detached sequence render contract for a future continuous A/V
 // recorder. This does not enable multi-clip export: that remains runtime-gated.
 export function sequenceExportPlan(p) {
+  if(hasAudioEdits(p))throw new Error('Audio edits are preview-only until audio rendering is verified.');
   return validatedSequencePlan(p,false);
 }
 // Internal speed-aware render contract, never selected by public exportPlan.
@@ -613,6 +730,7 @@ function validatedSequencePlan(p,allowSpeed) {
   }))};
 }
 export function exportPlan(p) {
+  if(hasAudioEdits(p))throw new Error('Audio edits are preview-only until audio rendering is verified.');
   if(p.clips.length!==1) throw new Error('This build exports one clip. Multi-clip export is not ready.');
   const {duration,width,height,segments}=sequenceExportPlan(p);
   return {clip:segments[0].clip,duration,width,height};

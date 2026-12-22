@@ -618,3 +618,63 @@ test('drop index uses nearest original cut and ruler intervals are bounded and z
  assert.deepEqual(m.timelineRulerTicks(0,300),{step:0,ticks:[0]});
  assert.throws(()=>m.timelineRulerTicks(10,0));
 });
+
+test('clip audio mute and timeline-second fades preserve volume, speed and neutral legacy shape',()=>{
+ let p=m.addClip(m.newProject(),src,'a');p=m.editClip(p,'a',{start:2,end:8,speed:2,volume:.8});
+ assert.equal(m.hasAudioEdits(p),false);
+ const q=m.editClipAudio(p,'a',{fadeIn:1,fadeOut:1});
+ assert.equal(q.clips[0].volume,.8);assert.equal(m.clipAudioGain(q.clips[0],2),0);
+ assert.ok(Math.abs(m.clipAudioGain(q.clips[0],3)-.4)<1e-9);
+ assert.equal(m.clipAudioGain(q.clips[0],5),.8);
+ assert.ok(Math.abs(m.clipAudioGain(q.clips[0],7)-.4)<1e-9);
+ assert.equal(m.clipAudioGain(q.clips[0],8),0);
+ const muted=m.editClipAudio(q,'a',{muted:true});assert.equal(m.clipAudioGain(muted.clips[0],5),0);
+ assert.equal(muted.clips[0].volume,.8);assert.equal(m.editClipAudio(muted,'a',{muted:true}),muted);
+ const reset=m.editClipAudio(muted,'a',{muted:false,fadeIn:0,fadeOut:0});assert.deepEqual(reset,p);
+ assert.throws(()=>m.editClipAudio(p,'a',{muted:'false'}));assert.throws(()=>m.editClipAudio(p,'a',{fadeIn:-1}));
+ assert.throws(()=>m.exportPlan(q),/Audio edits are preview-only/);assert.equal(m.originalCopyPlan(q),null);
+});
+test('detach audio uses original source trim, speed, project offset and fade; stays independent on clip removal',async()=>{
+ let p=m.addClip(m.addClip(m.newProject(),{...src,id:'s0'},'first'),src,'a');
+ p=m.editClip(p,'a',{start:2,end:8,speed:.5,volume:.6});
+ p=m.editClipAudio(p,'a',{fadeIn:.5,fadeOut:1});
+ const q=m.detachClipAudio(p,'a','sound');
+ assert.equal(q.clips[1].audio.muted,true);assert.equal(p.clips[1].audio.muted,false);
+ const t=q.audioTracks[0];assert.equal(t.kind,'detached');assert.equal(t.source.id,'s1');assert.equal(t.offset,10);
+ assert.equal(t.start,2);assert.equal(t.end,8);assert.equal(t.speed,.5);assert.equal(t.volume,.6);assert.equal(t.audio.fadeIn,.5);
+ const at=m.audioTracksAtTime(q,12)[0];assert.equal(at.sourceTime,3);assert.equal(at.gain,.6);
+ assert.deepEqual(m.audioTracksAtTime(q,22),[]);
+ assert.throws(()=>m.detachClipAudio(q,'a','sound2'),/already/);
+ const reordered=m.reorderClips(q,['a'],0);assert.equal(reordered.audioTracks,q.audioTracks);
+ const removed=m.removeClip(q,'a');assert.equal(removed.audioTracks,q.audioTracks);
+ assert.deepEqual(m.unreferencedSourceIds([removed],['s0','s1','unused']),['unused']);
+ assert.throws(()=>m.exportPlan(q),/Audio edits/);
+ const draft=await import('../../web/video-draft.mjs');assert.throws(()=>draft.serializeVideoDraft(q));
+});
+test('independent imported audio has absolute offset, editable trim/volume/fades and removable history source',()=>{
+ const p=m.addClip(m.newProject(),src,'a'),sound={id:'audio1',type:'audio/wav',name:'voice.wav',size:1000,duration:10};
+ assert.equal(m.audioFileType({name:'voice.WAV',type:''}),'audio/wav');assert.equal(m.audioFileType({name:'fake.wav',type:'text/html'}),'');
+ const q=m.addImportedAudio(p,sound,'sound',2);
+ const r=m.editIndependentAudio(q,'sound',{start:1,end:5,offset:3,volume:.5,audio:{fadeIn:2,fadeOut:1}});
+ assert.deepEqual(m.audioTracksAtTime(r,2),[]);
+ const at=m.audioTracksAtTime(r,4)[0];assert.equal(at.sourceTime,2);assert.equal(at.gain,.25);
+ assert.equal(m.audioTracksAtTime(r,6.5)[0].gain,.25);
+ assert.deepEqual(m.audioTracksAtTime(r,7),[]);
+ assert.deepEqual(m.audioTracksAtTime(m.editIndependentAudio(r,'sound',{audio:{muted:true}}),4),[]);
+ assert.equal(m.totalDuration(r),m.totalDuration(p));assert.equal(m.hasAudioEdits(r),true);
+ const removed=m.removeIndependentAudio(r,'sound');assert.deepEqual(removed,p);assert.equal(m.hasAudioEdits(removed),false);
+ assert.deepEqual(m.unreferencedSourceIds([r,removed],['s1','audio1']),[]);
+ assert.deepEqual(m.unreferencedSourceIds([removed],['s1','audio1']),['audio1']);
+ for(const change of [{offset:-1},{volume:2},{start:5,end:4},{audio:{fadeOut:Infinity}},{speed:2}])assert.throws(()=>m.editIndependentAudio(r,'sound',change));
+ assert.throws(()=>m.addImportedAudio(p,{...sound,type:'text/html'},'x'));
+});
+test('waveform peaks are actual channel amplitudes over selected source range, with strict decode bounds',()=>{
+ const channels=[Float32Array.from([0,.25,-.5,0,.1,0,1,-.2]),Float32Array.from([.1,.2,.3,-.75,0,.4,0,.5])];
+ const buffer={numberOfChannels:2,sampleRate:4,length:8,getChannelData:i=>channels[i]};
+ const peaks=m.waveformPeaks(buffer,0,2,4);
+ assert.deepEqual(Array.from(peaks,x=>Math.round(x*100)),[25,75,40,100]);
+ assert.deepEqual(Array.from(m.waveformPeaks(buffer,.5,1,2),x=>Math.round(x*100)),[50,75]);
+ assert.throws(()=>m.waveformPeaks({...buffer,numberOfChannels:9},0,2));
+ assert.throws(()=>m.waveformPeaks({...buffer,length:1000},0,2));
+ assert.throws(()=>m.waveformPeaks(buffer,0,3));
+});
