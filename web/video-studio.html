@@ -381,6 +381,41 @@
       <canvas id="fx48MaskCanvas" width="128" height="72" hidden aria-label="Selected color mask, white is selected"></canvas>
       <p class="notice">Mask inspection is preview-only. Curve and wheel edits take effect on Apply. Grain and vignette affect the composed video before titles and overlays.</p>
       </details>
+      <details id="fx49Controls">
+      <summary>Color grading layers</summary>
+      <label>Color layer<select id="fx49Layer"></select></label>
+      <div class="pair"><button id="fx49Add" type="button">Add layer</button><button id="fx49Delete" type="button">Delete layer</button></div>
+      <div class="pair"><button id="fx49Up" type="button">Move earlier</button><button id="fx49Down" type="button">Move later</button></div>
+      <label><input id="fx49Enabled" type="checkbox" checked> Enable layer</label>
+      <div class="pair"><label>Mix (%)<input id="fx49Mix" type="range" min="0" max="100" value="100"></label><label>Exposure (stops)<input id="fx49Exposure" type="number" min="-2" max="2" step=".05" value="0"></label></div>
+      <label>Saturation (%)<input id="fx49Sat" type="range" min="0" max="200" value="100"></label>
+      <div class="pair"><label>Red gain<input id="fx49Gain0" type="number" min=".5" max="2" step=".01" value="1"></label><label>Red offset<input id="fx49Offset0" type="number" min="-.25" max=".25" step=".01" value="0"></label></div>
+      <div class="pair"><label>Green gain<input id="fx49Gain1" type="number" min=".5" max="2" step=".01" value="1"></label><label>Green offset<input id="fx49Offset1" type="number" min="-.25" max=".25" step=".01" value="0"></label></div>
+      <div class="pair"><label>Blue gain<input id="fx49Gain2" type="number" min=".5" max="2" step=".01" value="1"></label><label>Blue offset<input id="fx49Offset2" type="number" min="-.25" max=".25" step=".01" value="0"></label></div>
+      <h3>Selective mask</h3>
+      <label><input id="fx49Selective" type="checkbox"> Restrict by HSL hue and saturation</label>
+      <div class="pair"><label>Hue (°)<input id="fx49Hue" type="number" min="0" max="360" value="30"></label><label>Tolerance (±°)<input id="fx49Width" type="number" min="1" max="180" value="35"></label></div>
+      <div class="pair"><label>Minimum saturation (%)<input id="fx49SatMin" type="range" min="0" max="100" value="15"></label><label>Color feather (%)<input id="fx49Soft" type="range" min="0" max="100" value="30"></label></div>
+      <label><input id="fx49Region" type="checkbox"> Restrict to elliptical region</label>
+      <div class="pair"><label>Center X (%)<input id="fx49X" type="number" min="0" max="100" value="50"></label><label>Center Y (%)<input id="fx49Y" type="number" min="0" max="100" value="50"></label></div>
+      <div class="pair"><label>Horizontal radius (%)<input id="fx49Rx" type="number" min="2.5" max="100" step=".5" value="25"></label><label>Vertical radius (%)<input id="fx49Ry" type="number" min="2.5" max="100" step=".5" value="25"></label></div>
+      <label>Region feather (%)<input id="fx49Feather" type="range" min="0" max="100" value="30"></label>
+      <div class="pair"><button id="fx49Track" type="button">Use analyzed tracking</button><button id="fx49Untrack" type="button">Clear layer tracking</button></div>
+      <p id="fx49TrackInfo" class="notice"></p>
+      <button id="fx49Apply" type="button">Apply layer settings</button>
+      <h3>Source-time keyframes</h3>
+      <p class="notice">Set mix, exposure and saturation above, then save at the playhead. Keyframes override static values and interpolate linearly.</p>
+      <label>Keyframes<select id="fx49Keys"></select></label>
+      <div class="pair"><button id="fx49KeyAdd" type="button">Save key at playhead</button><button id="fx49KeyDelete" type="button">Delete selected key</button></div>
+      <button id="fx49KeyClear" type="button">Clear layer keyframes</button>
+      <h3>Comparison &amp; shot matching</h3>
+      <label><input id="fx49Compare" type="checkbox"> Split preview: before W49 / after W49</label>
+      <label>Split position (%)<input id="fx49Split" type="range" min="0" max="100" value="50"></label>
+      <div class="pair"><button id="fx49Reference" type="button">Capture graded reference</button><button id="fx49Match" type="button">Match shot in new layer</button></div>
+      <p id="fx49RefInfo" class="notice">No reference captured.</p>
+      <label><input id="fx49CPU" type="checkbox"> Prefer CPU grading</label>
+      <p id="fx49Backend" class="notice">Renderer: not used.</p>
+      </details>
       <h3>Tracking &amp; stabilization</h3>
       <label>Track mode<select id="fxMode"><option value="saliency">Salient region</option><option value="object">Selected texture region</option><option value="flow">Optical block flow (sampled)</option><option value="face">Face region (experimental)</option></select></label>
       <div class="pair"><label>Source seed X (%)<input id="fxSeedX" type="number" min="0" max="100" value="50"></label><label>Source seed Y (%)<input id="fxSeedY" type="number" min="0" max="100" value="50"></label></div>

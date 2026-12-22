@@ -1641,7 +1641,7 @@ function checkedEffectPoints(c,points,kind){
 export function validateClipTools(c){
   if(!Object.hasOwn(c,'effects42'))return null;
   const d=Object.getOwnPropertyDescriptor(c,'effects42');if(!d?.enumerable||!Object.hasOwn(d,'value'))throw new Error('Invalid clip effects.');
-  const e=d.value;textRecord(e,[],['mask','background','track','stabilize','refine','cutout','temporal','repair','enhance','motionRestore','color47','color48']);const next={};
+  const e=d.value;textRecord(e,[],['mask','background','track','stabilize','refine','cutout','temporal','repair','enhance','motionRestore','color47','color48','color49']);const next={};
   if(!Reflect.ownKeys(e).length)throw new Error('Empty clip effects.');
   if(c.advancedGrade)throw new Error('Reset advanced grading before using W42 effects.');
   if(Object.hasOwn(e,'mask')){
@@ -1681,6 +1681,7 @@ export function validateClipTools(c){
   }
   if(Object.hasOwn(e,'color47'))next.color47=validateColor47(e.color47);
   if(Object.hasOwn(e,'color48'))next.color48=validateColor48(e.color48);
+  if(Object.hasOwn(e,'color49'))next.color49=validateColor49(c,e.color49);
   if(Object.hasOwn(e,'background')){
     const b=e.background;textRecord(b,Object.keys(EFFECTS42_DEFAULT_BACKGROUND));
     if(!['color','blur','image'].includes(b.mode)||typeof b.color!=='string'||!/^#[0-9a-f]{6}$/i.test(b.color))throw new Error('Invalid background.');
@@ -1700,7 +1701,7 @@ export function validateClipTools(c){
   return Object.freeze(next);
 }
 export function setClipTools(p,id,patch){
-  const i=locate(p,id),c=p.clips[i];textRecord(patch,[],['mask','background','track','stabilize','refine','cutout','temporal','repair','enhance','motionRestore','color47','color48']);
+  const i=locate(p,id),c=p.clips[i];textRecord(patch,[],['mask','background','track','stabilize','refine','cutout','temporal','repair','enhance','motionRestore','color47','color48','color49']);
   const next={...c},e={...(c.effects42??{})};
   for(const k of Object.keys(patch)){if(patch[k]===null)delete e[k];else e[k]=patch[k];}
   if(Object.hasOwn(patch,'mask')){if(e.mask?.mode!=='cutout'){delete e.cutout;delete e.temporal;delete e.repair;}if(!['rect','ellipse','cutout'].includes(e.mask?.mode))delete e.refine;}
@@ -1762,6 +1763,7 @@ export function hasW43Effects(c){return !!(c.effects42?.cutout||c.effects42?.ref
 export function hasW45Effects(c){return !!(c.effects42?.enhance||c.effects42?.repair?.plateId);}
 export function hasW46Effects(c){return !!c.effects42?.motionRestore;}
 export function hasW47Effects(c){return !!c.effects42?.color47;}
+export function hasW49Effects(c){return !!c.effects42?.color49;}
 export function hasW48Effects(c){return !!c.effects42?.color48;}
 export function hasW44Effects(c){const e=c.effects42,m=e?.cutout;return !!(e?.temporal||e?.repair||m&&(m.width>64||m.height>64||m.method==='neural'));}
 export function validateCutout(c,m){
@@ -2020,7 +2022,7 @@ export function restoreMotionPixels(pixels,w,h,v,vector={x:0,y:0}){
 }
 export function restorationPreviewEdge(p){
   // Pixel-heavy preview uses a smaller canvas; export retains its chosen cap.
-  if(p.clips.some(c=>c.effects42?.color47||c.effects42?.color48))return 480;
+  if(p.clips.some(c=>c.effects42?.color47||c.effects42?.color48||c.effects42?.color49))return 480;
   if(p.clips.some(c=>{const v=c.effects42?.motionRestore;return v&&(v.blur||v.denoise||v.chroma);}))return 480;
   if(p.clips.some(c=>c.effects42?.enhance?.denoise||c.effects42?.enhance?.sharpen))return 720;
   return 960;
@@ -2230,4 +2232,65 @@ export function applyFinish48(data,w,h,v,time){
     const l=(.2126*data[i]+.7152*data[i+1]+.0722*data[i+2])/255,n=grain.amount?noise48(Math.floor(x*step),gy,frame)*grain.amount*24*(.35+.65*(1-Math.abs(2*l-1)))*Math.min(1,l*12,(1-l)*12):0;
     for(let k=0;k<3;k++)data[i+k]=(data[i+k]+n)*edge;
   }}return data;
+}
+
+// W49: ordered, bounded per-clip grading layers. Tracked masks own their
+// source-time samples, independent of W42 overlay/background tracking.
+export const COLOR49_LIMITS=Object.freeze({layers:4,keys:32});
+export function newColorLayer49(id){
+  return {id,enabled:true,gain:[1,1,1],offset:[0,0,0],mix:1,exposure:0,saturation:1,
+    mask:{selective:false,hue:30,width:35,softness:.3,satMin:.15,region:false,x:.5,y:.5,rx:.25,ry:.25,feather:.3,points:[]},keys:[]};
+}
+const optionalArray49=(a,max)=>Array.isArray(a)&&Object.getPrototypeOf(a)===Array.prototype&&a.length===0&&Reflect.ownKeys(a).length===1?[]:textArray(a,max);
+export function validateColor49(c,list){
+  const layers=textArray(list,COLOR49_LIMITS.layers),ids=new Set();
+  if(!layers.length)throw new Error('Add at least one color layer.');
+  return Object.freeze(layers.map(v=>{
+    const d=newColorLayer49('layer');textRecord(v,Object.keys(d));identifier(v.id);
+    if(ids.has(v.id)||typeof v.enabled!=='boolean')throw new Error('Invalid color layer.');ids.add(v.id);
+    const triplet=(a,lo,hi)=>{const q=textArray(a,3);if(q.length!==3)throw new Error('RGB correction requires three channels.');return Object.freeze(q.map(x=>finite(x,lo,hi,'RGB correction')));};
+    const m=v.mask;textRecord(m,Object.keys(d.mask));
+    if(typeof m.selective!=='boolean'||typeof m.region!=='boolean')throw new Error('Invalid color mask.');
+    const points=optionalArray49(m.points,EFFECTS42_LIMIT);
+    if(points.length&&!m.region)throw new Error('Tracking requires a region mask.');
+    const mask=Object.freeze({selective:m.selective,hue:finite(m.hue,0,360,'mask hue'),width:finite(m.width,1,180,'mask width'),softness:finite(m.softness,0,1,'mask softness'),satMin:finite(m.satMin,0,1,'mask saturation'),region:m.region,x:finite(m.x,0,1,'mask X'),y:finite(m.y,0,1,'mask Y'),rx:finite(m.rx,.025,1,'mask horizontal radius'),ry:finite(m.ry,.025,1,'mask vertical radius'),feather:finite(m.feather,0,1,'mask feather'),points:points.length?checkedEffectPoints(c,points,'track'):Object.freeze([])});
+    const values=q=>({mix:finite(q.mix,0,1,'layer mix'),exposure:finite(q.exposure,-2,2,'exposure'),saturation:finite(q.saturation,0,2,'saturation')});
+    let last=-1;const keys=Object.freeze(optionalArray49(v.keys,COLOR49_LIMITS.keys).map(q=>{textRecord(q,['time','mix','exposure','saturation']);const time=finite(q.time,0,c.source.duration,'keyframe time');if(time<=last)throw new Error('Color keyframes must increase.');last=time;return Object.freeze({time,...values(q)});}));
+    return Object.freeze({id:v.id,enabled:v.enabled,gain:triplet(v.gain,.5,2),offset:triplet(v.offset,-.25,.25),...values(v),mask,keys});
+  }));
+}
+export function colorLayerValues49(layer,time){const {mix,exposure,saturation}=interpolateEffect(layer.keys,time,['mix','exposure','saturation'])??layer;return {mix,exposure,saturation};}
+export function colorStackFrame49(c,time,w,h,outW,outH){
+  return (c.effects42?.color49??[]).filter(v=>v.enabled).map(v=>{
+    const a=colorLayerValues49(v,time),m=v.mask,point=interpolateEffect(m.points,time,['x','y']);let x=m.x,y=m.y;
+    if(point){
+      const {fit,crop}=effectFrameGeometry(c,time,w,h,outW,outH);
+      const p=rollingFramePoint(fit,{x:fit.left+(point.x*w-crop.x)/crop.width*fit.width,y:fit.top+(point.y*h-crop.y)/crop.height*fit.height},c.effects42?.motionRestore?.rolling??0);
+      x=p.x/outW;y=p.y/outH;
+    }
+    return {gain:v.gain,offset:v.offset,mix:a.mix,exposure:2**a.exposure,saturation:a.saturation,mask:{...m,x,y}};
+  }).filter(a=>a.mix>0);
+}
+const selective49=m=>({enabled:true,hue:m.hue,width:m.width,softness:m.softness,satMin:m.satMin,satMax:1,lumMin:0,lumMax:1,invert:false});
+export function colorMaskWeight49(r,g,b,x,y,m,hsl=[0,0,0],selection=null){
+  let weight=1;
+  if(m.selective){rgbToHsl48(r,g,b,hsl);weight=secondaryWeight48(hsl,selection??selective49(m));}
+  if(m.region){const d=Math.hypot((x-m.x)/m.rx,(y-m.y)/m.ry);weight*=m.feather?1-smooth48(1-m.feather,1,d):d<=1?1:0;}
+  return weight;
+}
+export function applyColorStack49(data,w,h,layers,cut=0){
+  if(!(data instanceof Uint8ClampedArray)||!Number.isInteger(w)||!Number.isInteger(h)||w<1||h<1||w*h>1280*1280||data.length!==w*h*4||layers.length>COLOR49_LIMITS.layers)throw new Error('Invalid color stack frame.');
+  const hsl=[0,0,0],startX=Math.max(0,Math.min(w,Math.ceil(cut*w-.5)));
+  for(const v of layers){
+    const m=v.mask,selection=m.selective?selective49(m):null;
+    for(let y=0;y<h;y++)for(let x=startX;x<w;x++){
+      const i=4*(y*w+x);if(!data[i+3])continue;
+      const r=data[i]/255,g=data[i+1]/255,b=data[i+2]/255,weight=v.mix*colorMaskWeight49(r,g,b,(x+.5)/w,(y+.5)/h,m,hsl,selection);
+      if(!weight)continue;
+      const rr=r*v.gain[0]*v.exposure+v.offset[0],gg=g*v.gain[1]*v.exposure+v.offset[1],bb=b*v.gain[2]*v.exposure+v.offset[2],l=.2126*rr+.7152*gg+.0722*bb;
+      data[i]=Math.round(255*(r+(clampColor47(l+(rr-l)*v.saturation)-r)*weight));
+      data[i+1]=Math.round(255*(g+(clampColor47(l+(gg-l)*v.saturation)-g)*weight));
+      data[i+2]=Math.round(255*(b+(clampColor47(l+(bb-l)*v.saturation)-b)*weight));
+    }
+  }return data;
 }
