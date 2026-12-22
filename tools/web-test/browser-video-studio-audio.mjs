@@ -9,7 +9,7 @@ import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url),{chromium,webkit}=require('playwright');
-const system=process.argv.includes('--system-chromium'),temp=await mkdtemp(join(tmpdir(),'sarah-audio-'));
+const w59=process.argv.includes('--w59'),system=process.argv.includes('--system-chromium'),temp=await mkdtemp(join(tmpdir(),'sarah-audio-'));
 const assets=new Set(['video-studio.html','video-studio.css','video-studio.mjs','video-export-verify.mjs','video-editor-core.mjs','video-draft.mjs',
  'video-draft-fingerprint.mjs','video-grade-advanced.mjs','video-grade-preview.mjs','video-grade-worker.mjs',
  'video-auto-edit.mjs','video-auto-edit-apply.mjs','video-auto-edit-sampler.mjs']);
@@ -41,6 +41,13 @@ try{
     await page.route('**/*',r=>r.request().url().startsWith(origin+'/')?r.continue():r.abort());
     await page.goto(origin+'/video-studio.html');await page.locator('#files').setInputFiles(video);
     await page.waitForFunction(()=>!document.querySelector('#clipApplyAudio').matches(':disabled'));
+    if(w59){
+      await page.locator('#audio59Review').click();
+      await page.waitForFunction(()=>!document.querySelector('#audio59Apply').disabled,{},{timeout:20000});
+      assert.match(await page.locator('#audio59Info').innerText(),/Raw trim: RMS/);
+      await page.locator('#audio59Apply').click();assert.notEqual(await page.locator('#audioNormalizationValue').innerText(),'Off');
+      await page.locator('#undo').click();await page.waitForFunction(()=>!document.querySelector('#clipApplyAudio').matches(':disabled'));
+    }
     await page.locator('#clipFadeIn').fill('.5');await page.locator('#clipFadeOut').fill('.5');await page.locator('#clipMute').check();
     await page.locator('#clipApplyAudio').click();
     assert.equal(await page.locator('#player').evaluate(el=>el.muted),true);
@@ -51,6 +58,14 @@ try{
     assert.equal(await page.locator('#clipMute').isChecked(),true);
     await page.locator('#audioFiles').setInputFiles(audio);
     await page.waitForFunction(()=>document.querySelectorAll('#audioTracks button').length===2&&!document.querySelector('#audioApplyTrack').matches(':disabled'));
+    if(w59){
+      await page.locator('#clipMute').uncheck();await page.locator('#clipApplyAudio').click();
+      await page.locator('#audioTracks button').nth(1).click();
+      await page.locator('#audio59Duck').click();await page.waitForFunction(()=>!document.querySelector('#audio59Apply').disabled,{},{timeout:20000});
+      assert.match(await page.locator('#audio59Info').innerText(),/activity interval/);
+      await page.locator('#audio59Discard').click();assert.equal(await page.locator('#audioKeyList li').count(),0);
+      await page.locator('#clipMute').check();await page.locator('#clipApplyAudio').click();
+    }
     await page.locator('#audioOffset').fill('0');await page.locator('#audioVolume').fill('40');await page.locator('#audioTrackFadeIn').fill('.25');await page.locator('#audioApplyTrack').click();
     await page.locator('#audioShowWave').click();
     await page.waitForFunction(()=>!document.querySelector('#audioWave').hidden,{},{timeout:20000});
@@ -88,19 +103,19 @@ try{
     // Whole-source normalization and EQ are saved and used in the exported mix.
     await page.locator('#audioNormalize').click();
     await page.waitForFunction(()=>document.querySelector('#audioNormalizationValue').textContent!=='Off'&&!document.querySelector('#audioNormalize').disabled,{},{timeout:20000});
-    await page.locator('#audioEQ').selectOption('low-cut');await page.locator('#audioCompress').check();await page.locator('#audioProcessApply').click();
+    await page.locator('#audioEQ').selectOption(w59?'dehum60':'low-cut');await page.locator('#audioCompress').check();await page.locator('#audioProcessApply').click();
     await page.locator('#draftSave').click();await page.locator('#draftDownload').waitFor();
     const [draftDownload]=await Promise.all([page.waitForEvent('download'),page.locator('#draftDownload').click()]);
     const draftPath=join(temp,'draft-'+name+'-'+width+'.json');await draftDownload.saveAs(draftPath);
-    const saved=JSON.parse(await readFile(draftPath,'utf8'));assert.equal(saved.version,10);
-    assert.equal(saved.audioTracks[1].audio.eq,'low-cut');assert.equal(saved.audioTracks[1].audio.compress,true);assert.ok(saved.audioTracks[1].audio.normalization>1);
+    const saved=JSON.parse(await readFile(draftPath,'utf8'));assert.equal(saved.version,w59?46:10);
+    assert.equal(saved.audioTracks[1].audio.eq,w59?'dehum60':'low-cut');assert.equal(saved.audioTracks[1].audio.compress,true);assert.ok(saved.audioTracks[1].audio.normalization>1);
     await page.locator('#draftOpen').setInputFiles(draftPath);
     await page.locator('#draftRelink').waitFor();await page.locator('#draftRelink').setInputFiles(video);
     await page.waitForFunction(()=>document.querySelector('#draftRelink').accept.startsWith('audio/'));
     await page.locator('#draftRelink').setInputFiles(audio);
     await page.locator('#draftConfirm').check();await page.locator('#draftRestore').click();
     await page.waitForFunction(()=>document.querySelectorAll('#audioTracks button').length===2&&!document.querySelector('#clipApplyAudio').matches(':disabled'));
-    await page.locator('#audioTracks button').nth(1).click();assert.equal(await page.locator('#audioEQ').inputValue(),'low-cut');assert.equal(await page.locator('#audioCompress').isChecked(),true);
+    await page.locator('#audioTracks button').nth(1).click();assert.equal(await page.locator('#audioEQ').inputValue(),w59?'dehum60':'low-cut');assert.equal(await page.locator('#audioCompress').isChecked(),true);
     await page.locator('#files').setInputFiles(second);await page.waitForFunction(()=>document.querySelectorAll('#clips li').length===2&&!document.querySelector('#editor').disabled);
     if(await page.locator('#export').isEnabled()){
       await page.locator('#export').click();

@@ -856,6 +856,7 @@ async function prepareDraftDownload(verified=false){
     if(job.captured.clips.some(c=>c.visualLayers)&&module.VIDEO_DRAFT_LAYER_VERSION!==12)throw new Error('Image layer draft tools need a refresh.');
     if(job.captured.clips.some(c=>c.visualLayers?.some(l=>editorCore.isMovingVisualLayer?.(l)))&&module.VIDEO_DRAFT_MOVING_LAYER_VERSION!==14)throw new Error('Moving layer draft tools need a refresh.');
     if(job.captured.clips.some(c=>c.effects42)&&module.VIDEO_DRAFT_EFFECTS_VERSION!==24)throw new Error('Clip effects draft tools need a refresh.');
+    if([...job.captured.clips,...(job.captured.audioTracks??[])].some(t=>editorCore.hasAudioRepair59?.(t))&&module.VIDEO_DRAFT_AUDIO_REPAIR_VERSION!==46)throw new Error('Audio repair draft tools need a refresh.');
     if(job.captured.clips.some(c=>editorCore.hasW58Effects?.(c))&&module.VIDEO_DRAFT_COMPOSITE_VERSION!==44)throw new Error('Compositing draft tools need a refresh.');
     if(job.captured.clips.some(c=>editorCore.hasGraphicMotion?.(c))&&module.VIDEO_DRAFT_GRAPHICS_VERSION!==42)throw new Error('Motion graphics draft tools need a refresh.');
     if(job.captured.clips.some(c=>editorCore.hasW50Effects?.(c))&&module.VIDEO_DRAFT_ADAPTIVE_COLOR_VERSION!==40)throw new Error('Automatic grading draft tools need a refresh.');
@@ -1972,6 +1973,11 @@ function trackProcessingNodes(context,audio){
     if(settings.eq==='low-cut'||settings.eq==='voice')filter('highpass',90);
     if(settings.eq==='voice'){filter('peaking',2500,3);filter('lowpass',10000);}
     if(settings.eq==='warm')filter('highshelf',3500,-4);
+    if(settings.eq==='dialogue59'){filter('highpass',100);filter('peaking',2500,3);filter('lowpass',8000);}
+    if(settings.eq==='dehum50'||settings.eq==='dehum60'){
+      const hz=settings.eq==='dehum60'?60:50;
+      for(let harmonic=1;harmonic<=3;harmonic++){filter('notch',hz*harmonic);nodes.at(-1).Q.value=18;}
+    }
     if(settings.compress){
       if(typeof context.createDynamicsCompressor!=='function')throw new Error('Audio compression is unavailable in this browser.');
       const node=context.createDynamicsCompressor();nodes.push(node);
@@ -2315,10 +2321,12 @@ function syncProcessingControls(target,blocked){
   panel.hidden=typeof editorCore.audioProcessing!=='function';if(panel.hidden)return;
   const settings=editorCore.audioProcessing(target?.audio);
   if(processingTarget!==target){processingTarget=target;eq.value=settings.eq;compress.checked=settings.compress;}
+  if($('audio59Panel')&&eq.options)for(const option of eq.options)option.disabled=!editorCore.AUDIO_EQ_PROFILES?.includes(option.value);
   for(const el of [eq,compress,apply,reset,normalize])el.disabled=blocked||!target||!!waveJob;
   reset.disabled=reset.disabled||settings.normalization===1;
   normalize.disabled=normalize.disabled||!player.paused||!sources.has(target?.source.id);
   value.textContent=settings.normalization===1?'Off':(20*Math.log10(settings.normalization)).toFixed(1)+' dB';
+  if($('audio59Review'))syncAudioReview59(target,blocked);
 }
 async function normalizeSelectedAudio(){
   const target=waveformTarget(),p=project(),src=target&&sources.get(target.source.id),u=audioUI();
@@ -2340,9 +2348,67 @@ async function normalizeSelectedAudio(){
   }catch(e){if(live())status(errorText(e));}
   finally{if(waveJob===job)waveJob=null;syncAudioUI();}
 }
+// W59 review results are transient and tied to the exact immutable edit
+// snapshot and original File objects. Applying a reviewed gain is one Undo.
+let audioReview59=null;
+function validAudioReview59(r){
+  return !!r&&pReview59(r)&&waveformTarget()===r.target&&sources.get(r.source.source.id)?.file===r.file&&sources.get(r.target.source.id)?.file===r.targetFile;
+}
+function pReview59(r){return project()===r.owner&&current()===r.clip&&!document.hidden;}
+function syncAudioReview59(target,blocked){
+  const u=$('audio59Review');if(!u)return;
+  const available=typeof editorCore.loudnessReview59==='function',track=selectedTrack(),c=current(),ready=available&&!blocked&&!waveJob&&player.paused&&!!target;
+  $('audio59Panel').hidden=!available;if(!available)return;
+  if(!validAudioReview59(audioReview59)){audioReview59=null;$('audio59Info').textContent='Analyze a trim or review soundtrack ducking before applying.';}
+  u.disabled=!ready;$('audio59Duck').disabled=!ready||track?.kind!=='audio'||!c||!!track.audio.keyframes?.length||!!c.audio?.muted||!c.volume||!track.volume||track.audio.muted;
+  $('audio59Apply').disabled=!ready||!audioReview59||audioReview59.mode==='loudness'&&audioReview59.value.gain===null;
+  $('audio59Discard').disabled=!audioReview59;
+}
+async function analyzeAudio59(mode){
+  const target=waveformTarget(),clip=current(),p=project(),source=mode==='duck'?clip:target;
+  const file=source&&sources.get(source.source.id)?.file,targetFile=target&&sources.get(target.source.id)?.file,Offline=window.OfflineAudioContext||window.webkitOfflineAudioContext;
+  if(!source||!target||busy()||loading||document.hidden||!player.paused||waveJob)return;
+  if(!file||!targetFile||!Offline){status('Local audio decoding or a required source is unavailable.');return;}
+  if(file.size>editorCore.AUDIO_WAVEFORM_LIMITS.bytes||source.source.duration>editorCore.AUDIO_WAVEFORM_LIMITS.seconds){status('Audio review requires a source up to 12 MiB and 60 seconds.');return;}
+  if(mode==='duck'&&selectedTrack()!==target)return;
+  const options={threshold:Number($('audio59Threshold').value),level:Number($('audio59Level').value)/100};
+  audioReview59=null;const job={owner:p,target,src:sources.get(target.source.id),epoch:waveEpoch,controller:new AbortController()},r={owner:p,target,clip,source,file,targetFile,mode};
+  waveJob=job;syncAudioUI();$('audio59Info').textContent='Analyzing local audio…';
+  const live=()=>waveJob===job&&waveEpoch===job.epoch&&validAudioReview59(r)&&player.paused&&!busy()&&!loading;
+  try{
+    const value=await localAudioWork(async signal=>{
+      const bytes=await file.arrayBuffer();signalCheck(signal);
+      const decoder=new Offline(2,1,44100),buffer=await decoder.decodeAudioData(bytes);signalCheck(signal);
+      if(mode==='loudness')return editorCore.loudnessReview59(buffer,target.start,target.end);
+      if(buffer.numberOfChannels<1||buffer.numberOfChannels>2||buffer.duration<clip.end-.001||buffer.duration>60.01)throw new Error('Unsupported dialogue source.');
+      const channels=Array.from({length:buffer.numberOfChannels},(_,i)=>buffer.getChannelData(i));
+      return editorCore.duckingDraft59(p,clip.id,target.id,editorCore.audioActivityProfile(channels,buffer.sampleRate,clip.start,Math.min(clip.end,buffer.duration)),options);
+    },job.controller.signal);
+    if(!live())return;
+    audioReview59={...r,value};
+    const db=x=>x===null?'silent':x.toFixed(1)+' dBFS';
+    $('audio59Info').textContent=mode==='loudness'?'Raw trim: RMS '+db(value.rmsDb)+' · peak '+db(value.peakDb)+' · near-clipped '+(value.clippedFraction*100).toFixed(2)+'% · '+(value.gain===null?'no safe gain within the supported range':(20*Math.log10(value.gain)).toFixed(1)+' dB suggested gain')+'.':value.intervals.length+' activity interval(s), '+value.keys.length+' volume keys. First project interval '+value.intervals[0].start.toFixed(2)+'–'+value.intervals[0].end.toFixed(2)+' s. Review after applying; Undo restores the track.';
+  }catch(e){if(live())status(errorText(e));}
+  finally{if(waveJob===job){waveJob=null;syncAudioUI();}}
+}
+function initAudioReview59(){
+  if(!$('audio59Review')||typeof editorCore.loudnessReview59!=='function')return;
+  $('audio59Review').onclick=()=>analyzeAudio59('loudness');$('audio59Duck').onclick=()=>analyzeAudio59('duck');
+  const discard=()=>{audioReview59=null;syncAudioUI();};
+  $('audio59Discard').onclick=discard;
+  for(const id of ['audio59Threshold','audio59Level'])$(id).onchange=()=>{if(waveJob)resetWaveform(audioUI());discard();};
+  $('audio59Apply').onclick=()=>{
+    const r=audioReview59;if(!validAudioReview59(r)||busy()||loading||waveJob||!player.paused)return;
+    if(r.mode==='loudness'&&r.value.gain===null)return;
+    const patch=r.mode==='duck'?{keyframes:r.value.keys}:{normalization:r.value.gain};audioReview59=null;
+    if(applyAudioPatch(r.target,patch))status(r.mode==='duck'?'Soundtrack ducking applied. Edit the generated volume keys or Undo.':'Trim-based normalization applied. Review the processed mix.');
+    syncAudioUI();
+  };
+}
 function initAudioAutomation(){
   const u=audioAutomationUI();if(!u)return;
   initKeyGraph();
+  if($('audio59Review'))initAudioReview59();
   $('audioNormalize')?.addEventListener('click',normalizeSelectedAudio);
   $('audioNormalizeReset')?.addEventListener('click',()=>applyAudioPatch(waveformTarget(),{normalization:1}));
   $('audioProcessApply')?.addEventListener('click',()=>applyAudioPatch(waveformTarget(),{eq:$('audioEQ').value,compress:$('audioCompress').checked}));
@@ -3121,6 +3187,8 @@ async function prepareExportAudio(plan,signal){
 async function renderExportAudio(plan,signal,includeNative=false){
   const sampleRate=includeNative?48000:editorCore.AUDIO_EXPORT_LIMITS.sampleRate,Offline=window.OfflineAudioContext||window.webkitOfflineAudioContext;
   const offline=new Offline(2,Math.ceil(plan.duration*sampleRate),sampleRate),decoded=new Map();
+  const finalPeak=includeNative&&needsPeakControl(plan.audioMix)?peakControlNode(offline):null;
+  if(finalPeak)finalPeak.connect(offline.destination);
   for(const t of plan.audioMix){
     signalCheck(signal);if(t.nativeClip&&!includeNative)continue;let buffer=decoded.get(t.source.id);
     if(!buffer){
@@ -3147,7 +3215,7 @@ async function renderExportAudio(plan,signal,includeNative=false){
       if(typeof offline.createStereoPanner!=='function')throw new Error('Stereo panning is unavailable for local audio export.');
       const pan=offline.createStereoPanner();pan.pan.value=t.audio.pan;tail.connect(pan);tail=pan;
     }
-    tail.connect(offline.destination);
+    tail.connect(finalPeak??offline.destination);
     const envelope=editorCore.audioExportEnvelope(t,plan.duration),headroom=plan.headroom??Math.max(1,plan.audioMix.length);
     envelope.forEach((point,i)=>{if(i===0)gain.gain.setValueAtTime(point.gain/headroom,point.time);else gain.gain.linearRampToValueAtTime(point.gain/headroom,point.time);});
     node.start(t.offset,t.start,length);

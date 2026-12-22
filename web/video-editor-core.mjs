@@ -380,7 +380,7 @@ const NEUTRAL_AUDIO=Object.freeze({muted:false,fadeIn:0,fadeOut:0});
 export const AUDIO_KEYFRAME_LIMIT=32;
 export const AUDIO_MIX_KEYS=Object.freeze(['pan','fadeInCurve','fadeOutCurve']);
 export const AUDIO_PROCESS_KEYS=Object.freeze(['normalization','eq','compress']);
-export const AUDIO_EQ_PROFILES=Object.freeze(['flat','low-cut','voice','warm']);
+export const AUDIO_EQ_PROFILES=Object.freeze(['flat','low-cut','voice','warm','dehum50','dehum60','dialogue59']);
 const validAudioKey=k=>Object.hasOwn(NEUTRAL_AUDIO,k)||k==='keyframes'||AUDIO_MIX_KEYS.includes(k)||AUDIO_PROCESS_KEYS.includes(k);
 export function audioProcessing(audio={}){
   return {normalization:audio.normalization??1,eq:audio.eq??'flat',compress:audio.compress??false};
@@ -401,6 +401,49 @@ export function peakNormalization(buffer){
   }
   if(peak<.001)throw new Error('Audio is silent or too quiet to normalize safely.');
   return {peak,gain:Math.max(.01,Math.min(4,Math.pow(10,-3/20)/peak))};
+}
+// W59 bounded raw trimmed-source sample review, expressly not LUFS or true peak.
+export function hasAudioRepair59(t){return ['dehum50','dehum60','dialogue59'].includes(t.audio?.eq);}
+export function loudnessReview59(buffer,start,end){
+  const n=buffer?.numberOfChannels,rate=buffer?.sampleRate,length=buffer?.length;
+  if(!Number.isInteger(n)||n<1||n>2||!Number.isInteger(rate)||rate<8000||rate>192000||!Number.isInteger(length)||length<1||length>rate*61||!Number.isFinite(start)||!Number.isFinite(end)||start<0||end<=start||end>length/rate+.001)throw new Error('Unsupported trimmed audio analysis range.');
+  const from=Math.max(0,Math.round(start*rate)),to=Math.min(length,Math.round(end*rate));
+  if(to<=from)throw new Error('No samples in the selected trim.');
+  let peak=0,sum=0,clipped=0;
+  for(let ch=0;ch<n;ch++){const a=buffer.getChannelData(ch);if(a.length!==length)throw new Error('Invalid audio samples.');
+    for(let i=from;i<to;i++){const x=Math.abs(a[i]);if(!Number.isFinite(x))throw new Error('Invalid audio samples.');peak=Math.max(peak,x);sum+=x*x;if(x>=.999)clipped++;}}
+  const count=(to-from)*n,rms=Math.sqrt(sum/count),db=x=>x>0?20*Math.log10(x):null;
+  const gain=Math.min(4,10**(-18/20)/rms,10**(-3/20)/peak);
+  return {peakDb:db(peak),rmsDb:db(rms),clippedFraction:clipped/count,gain:rms<.001||peak<.001||gain<.01?null:gain};
+}
+// Generate ordinary source-clock volume keys, so preview and both export
+// engines consume the same automation. Refuse to overwrite hand-edited keys.
+export function duckingDraft59(p,clipId,trackId,frames,{threshold=-35,level=.25}={}){
+  finite(threshold,-80,-10,'activity threshold');finite(level,.05,.9,'duck gain');
+  const c=p.clips[locate(p,clipId)],t=trackList(p).find(t=>t.id===trackId);
+  if(!t||t.kind!=='audio'||t.source.id===c.source.id||t.audio.muted||!t.volume||c.audio?.muted||!c.volume)throw new Error('Choose an audible clip and separate imported soundtrack.');
+  if(t.audio.keyframes?.length)throw new Error('Soundtrack already has volume keyframes. Keep them or clear them manually first.');
+  checkedActivityFrames(frames);
+  const timeline=buildTimeline(p),s=timeline.byId.get(c.id),end=Math.min(t.offset+audioTrackDuration(t),timeline.duration);
+  const start=t.offset;if(end<=start)throw new Error('Soundtrack does not overlap the video.');
+  const runs=[];let run=null;
+  for(const f of frames){
+    const a=Math.max(c.start,f.start),b=Math.min(c.end,f.end);
+    if(b<=a||f.db<threshold)continue;
+    const x=s.projectStart+(a-c.start)/s.speed,y=s.projectStart+(b-c.start)/s.speed;
+    if(run&&x-run.end<=.45){run.end=y;run.active+=y-x;}else{run={start:x,end:y,active:y-x};runs.push(run);}
+  }
+  const intervals=[];
+  for(const r of runs){if(r.active<.12||r.end<=start||r.start>=end)continue;
+    const a=Math.max(start,r.start),b=Math.min(end,r.end);
+    intervals.push({start:a,end:b});}
+  if(!intervals.length)throw new Error('No sustained audio activity overlaps the soundtrack.');
+  const points=new Map([[start,1],[end,1]]);
+  const set=(time,gain)=>points.set(time,Math.min(points.get(time)??1,gain));
+  for(const r of intervals){set(Math.max(start,r.start-.12),1);set(r.start,level);set(r.end,level);set(Math.min(end,r.end+.25),1);}
+  const keys=[...points].sort((a,b)=>a[0]-b[0]).map(([time,gain])=>({time:Math.min(t.end,t.start+(time-start)*clipSpeed(t)),gain}));
+  if(keys.length>AUDIO_KEYFRAME_LIMIT)throw new Error('Too many activity intervals for 32 volume keys. Use a shorter clip or adjust the threshold.');
+  return {intervals,keys:checkedAudioState({...t.audio,keyframes:keys},t.source.duration).keyframes};
 }
 function fadeCurve(value){
   if(!['linear','equal-power'].includes(value))throw new Error('Invalid audio fade curve.');
