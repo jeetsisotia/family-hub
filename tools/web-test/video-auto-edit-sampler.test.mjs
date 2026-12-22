@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {autoEditSamplePlan,sampleAutoEditProject,sampleSmartEditProject,sampleEffectsProject,AUTO_EDIT_SAMPLER_LIMITS} from '../../web/video-auto-edit-sampler.mjs';
 import {AUTO_EDIT_LIMITS,suggestAutoEdits} from '../../web/video-auto-edit.mjs';
-import {addClip,editClip,newProject} from '../../web/video-editor-core.mjs';
+import {addClip,editClip,newProject,setClipTools,EFFECTS42_DEFAULT_MASK} from '../../web/video-editor-core.mjs';
 
 const file1=new File([new Uint8Array(17)],'landscape.mp4',{type:'video/mp4'});
 const file2=new File([new Uint8Array(19)],'portrait.mov',{type:'video/quicktime'});
@@ -291,5 +291,12 @@ test('W44 neural sampler executes local weights, falls back when WebGPU is unava
   const [r]=await sampleEffectsProject(p1,files,{mode:'neural',model,gpu:true});
   assert.equal(r.backend,'CPU');assert.equal(r.cutout.method,'neural');assert.equal(r.cutout.width,128);assert.ok(r.cutout.frames.length<=16);
   const f=r.cutout.frames[0],i=Math.floor(r.cutout.height/2)*128+64;assert.equal(f.alpha.slice(i*2,i*2+2),'ff');assert.equal(f.alpha.slice(0,2),'00');
+  released(state);
+});
+
+test('W45 temporal plate sampler reconstructs visible background from bounded local decoded frames',async t=>{
+  const state=fakeBrowser(t,{subject:true}),width=16,height=8,alpha=Array.from({length:width*height},(_,i)=>i%width>=4&&i%width<12&&Math.floor(i/width)>=1&&Math.floor(i/width)<7?'ff':'00').join('');
+  const p=setClipTools(p1,'c1',{mask:{...EFFECTS42_DEFAULT_MASK,mode:'cutout'},cutout:{width,height,method:'imported',frames:[{time:0,alpha}]}});
+  const [plate]=await sampleEffectsProject(p,files,{mode:'plate'});assert.equal(plate.width,192);assert.ok(plate.coverage>0&&plate.coverage<1);assert.equal(plate.pixels[3],255);assert.equal(plate.pixels[(Math.floor(plate.height/2)*plate.width+96)*4+3],0);
   released(state);
 });

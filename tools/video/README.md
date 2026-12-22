@@ -26,3 +26,19 @@ The editor also supports **local neural segmentation**, a small data-only convol
 This example is a **synthetic red-versus-green test classifier**, not a person or object recognition model. To use your own trained network, export 1–4 sequential convolution layers (1×1 or 3×3, zero padding, stride 1, 1–8 output channels), RGB input scaled to [0,1], ReLU after intermediate layers, one final output logit channel. Flatten weights in output/input/kernel-y/kernel-x order. Bias and weight values must be finite and between -32 and 32. The editor applies sigmoid to the output logit. WebGPU compute is optional and falls back to CPU; rendered mattes use the existing WebGL/Canvas compositor. Models are not saved in draft files, only the generated alpha frames.
 
 Object repair uses local surrounding-pixel diffusion in a small output-space grid. It preserves unmasked content and is appropriate for small objects against fairly uniform backgrounds. It is not generative inpainting, and complex texture, large holes, and temporally consistent detail reconstruction require a specialized model.
+
+## W45 video restoration and pretrained super-resolution
+
+The editor's optical block-flow tracker checks forward and reverse patch motion, stopping at a lost feature or detected shot cut. It is sparse, sampled motion estimation, not dense per-frame optical flow.
+
+For static-camera temporal repair, first make a subject matte (or use Auto remove seeded foreground), disable replacement backgrounds, then build a temporal clean plate. Pixels visible outside the matte during sampled frames are aggregated into a local PNG. Inconsistent or unseen pixels are transparent and receive spatial fill instead. Save the PNG: drafts hold only a source reference, so it is required for relinking. For moving-camera shots use a manually aligned reference or spatial repair; this is not learned temporal inpainting.
+
+Noise reduction, sharpening and an explicit up-to-2× interpolation option are available in the editor; the standard export remains capped at 1280 px, and the first clip sets the project canvas size. These spatial operations are not AI super-resolution.
+
+For actual pretrained-model super-resolution, install the local Python requirements described above and provide a trusted compatible ONNX model. The helper accepts NCHW float32 RGB input and a single RGB output at 2× or 4×. Check your model's scale, input normalization, output range and dimensions before use.
+
+```sh
+python tools/video/super-resolution.py input.mp4 super-resolution.onnx enhanced.mp4 --scale 2 --input-edge 480 --fps 24
+```
+
+This processes local frames and writes H.264/AAC MP4 for import into the editor. It samples a constant frame rate (1–30 fps), accepts clips up to 60 seconds, and caps model output at 1920 pixels. It does not download weights, upload data, preserve variable-frame-rate timing, or promise temporal consistency of independently enhanced frames. Use `--normalization signed` or `byte`, and `--output-range signed` or `byte` if required by the model. Larger general-purpose pretrained segmentation models continue to use the local semantic-matte helper, while compatible compact models run in-browser. No pretrained weights or inference runtime are bundled.

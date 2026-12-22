@@ -321,6 +321,15 @@ function matchPatch(gray,w,h,template,cx,cy,rx,ry){
     if(!best||error<best.error)best={x,y,error};
   }return best&&best.error<1.1?best:null;
 }
+// W45 sparse optical block flow, with a reverse consistency check. A lost
+// feature or hard cut stops propagation instead of matching a new subject.
+export function sparseBlockFlow(a,b,w,h,x,y,rx,ry){
+  if(!Number.isInteger(w)||!Number.isInteger(h)||w<8||h<8||a.length!==w*h||b.length!==w*h||x<rx||x>=w-rx||y<ry||y>=h-ry)return null;
+  const template=normalizedPatch(a,w,h,x,y,rx,ry);if(template.sd<.025)return null;
+  const hit=matchPatch(b,w,h,template,x,y,rx,ry);if(!hit||hit.error>.65)return null;
+  const back=matchPatch(a,w,h,normalizedPatch(b,w,h,hit.x,hit.y,rx,ry),hit.x,hit.y,rx,ry);
+  return back&&Math.hypot(back.x-x,back.y-y)<=1.5?{x:hit.x,y:hit.y,dx:hit.x-x,dy:hit.y-y,error:hit.error}:null;
+}
 function registration(a,b,w,h){
   // Compare the same central region at every displacement, minimizing
   // brightness-offset-sensitive absolute error with a slight zero bias.
@@ -340,11 +349,11 @@ function boundedPoints(points,start,end,keys){
   return [copy(start,points[0]),...result,copy(end,points.at(-1))];
 }
 export function analyzeEffectsSamples(clip,samples,{mode='saliency',seed={x:.5,y:.5,width:.25,height:.25}}={}){
-  if(!['saliency','object','face'].includes(mode)||!seed||![seed.x,seed.y,seed.width,seed.height].every(Number.isFinite)||seed.x<0||seed.x>1||seed.y<0||seed.y>1||seed.width<.08||seed.width>.8||seed.height<.08||seed.height>.8)throw new Error('Invalid tracking region.');
+  if(!['saliency','object','face','flow'].includes(mode)||!seed||![seed.x,seed.y,seed.width,seed.height].every(Number.isFinite)||seed.x<0||seed.x>1||seed.y<0||seed.y>1||seed.width<.08||seed.width>.8||seed.height<.08||seed.height>.8)throw new Error('Invalid tracking region.');
   const a=analyzeSmartClipFrames(clip,samples),{width:w,height:h}=samples[0],tracks=[],paths=[];
-  let previous=null,cx=0,cy=0,template=null,last=null,px=0,py=0,group=0,observed=0;
+  let previous=null,cx=0,cy=0,template=null,last=null,px=0,py=0,group=0,observed=0,flowLost=false;
   const rx=Math.min(Math.floor((w-1)/2),Math.max(1,Math.floor(w*seed.width/2))),ry=Math.min(Math.floor((h-1)/2),Math.max(1,Math.floor(h*seed.height/2)));
-  if(mode==='object'&&(w<8||h<8))throw new Error('Source samples are too small for template tracking.');
+  if(['object','flow'].includes(mode)&&(w<8||h<8))throw new Error('Source samples are too small for template tracking.');
   cx=Math.max(rx,Math.min(w-rx-1,Math.round(seed.x*w-.5)));cy=Math.max(ry,Math.min(h-ry-1,Math.round(seed.y*h-.5)));
   for(const [i,s] of samples.entries()){
     const gray=graySample(s),metric=a.frames[i],cut=i===0||metric.comparisonSeconds===null||metric.sceneChange>=.32;
@@ -356,6 +365,10 @@ export function analyzeEffectsSamples(clip,samples,{mode='saliency',seed={x:.5,y
     else if(mode==='face'){
       const faces=Array.isArray(s.faces)?s.faces.filter(f=>Number.isFinite(f.x)&&Number.isFinite(f.y)&&f.x>=0&&f.x<=1&&f.y>=0&&f.y<=1):[];
       if(faces.length){const origin=cut?seed:last??seed;p=faces.reduce((best,f)=>Math.hypot(f.x-origin.x,f.y-origin.y)<Math.hypot(best.x-origin.x,best.y-origin.y)?f:best);observed++;}
+    }else if(mode==='flow'){
+      if(i===0){const q=normalizedPatch(gray,w,h,cx,cy,rx,ry);if(q.sd<.025)throw new Error('Choose a textured region for optical-flow tracking.');p={x:(cx+.5)/w,y:(cy+.5)/h};observed++;}
+      else if(cut||metric.comparisonSeconds>1){flowLost=true;}
+      else if(!flowLost&&previous){const hit=sparseBlockFlow(previous,gray,w,h,cx,cy,rx,ry);if(hit){cx=hit.x;cy=hit.y;p={x:(cx+.5)/w,y:(cy+.5)/h};observed++;}else flowLost=true;}
     }else{
       if(!template){template=normalizedPatch(gray,w,h,cx,cy,rx,ry);if(template.sd<.025)throw new Error('Choose a region with visible texture for object tracking.');p={x:(cx+.5)/w,y:(cy+.5)/h};observed++;}
       else if(!cut){const hit=matchPatch(gray,w,h,template,cx,cy,rx,ry);if(hit){cx=hit.x;cy=hit.y;p={x:(cx+.5)/w,y:(cy+.5)/h};observed++;}}

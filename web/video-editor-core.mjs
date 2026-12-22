@@ -131,6 +131,7 @@ export function removeVisualLayer(p,clipId,id){
   const layers=validateVisualLayers(p.clips[locate(p,clipId)]);if(!layers.some(l=>l.id===id))throw new Error('Choose an image layer.');
   let next=p;const e=p.clips[locate(p,clipId)].effects42;
   if(e?.background?.layerId===id)next=setClipTools(next,clipId,{background:null});
+  if(e?.repair?.plateId===id)next=setClipTools(next,clipId,{repair:{strength:e.repair.strength}});
   if(e?.track?.layerId===id)next=setClipTools(next,clipId,{track:e.track.textId||e.track.mask?{...e.track,layerId:null}:null});
   return setLayers(next,clipId,layers.filter(l=>l.id!==id));
 }
@@ -940,13 +941,14 @@ export function setProjectAspect(p,aspect){
 }
 export function projectFrameSize(p,clip,max){
   const anchor=p.clips[0]?.source;if(!anchor)throw new Error('Choose a clip first.');
-  if(!Object.hasOwn(p,'aspect')||p.aspect==='source')return renderSize(anchor.width,anchor.height,max);
+  const upscale=!!p.clips[0]?.effects42?.enhance?.upscale;
+  if(!Object.hasOwn(p,'aspect')||p.aspect==='source')return upscale?upscaledFrameSize(anchor.width,anchor.height,max):renderSize(anchor.width,anchor.height,max);
   if(typeof p.aspect!=='string'||!Object.hasOwn(FRAME_ASPECTS,p.aspect))throw new Error('Invalid project aspect.');
   const [w,h]=FRAME_ASPECTS[p.aspect];
   finite(max,2,LIMITS.maxEdge,'output size');
   const unit=2*Math.max(w,h);
   if(max<unit)throw new Error('Output too small for selected aspect.');
-  const scale=Math.max(1,Math.floor(Math.min(max,Math.max(anchor.width,anchor.height))/unit));
+  const scale=Math.max(1,Math.floor(Math.min(max,Math.max(anchor.width,anchor.height)*(upscale?2:1))/unit));
   return {width:2*w*scale,height:2*h*scale};
 }
 // Fit the decoded image without crop, distortion or upscaling. Round only to
@@ -1026,7 +1028,7 @@ function validatedSequencePlan(p,allowSpeed) {
   const duration=finite(timeline.duration,1,LIMITS.exportSeconds,'export duration (1–60s)');
   const {width,height}=projectFrameSize(snapshot,clips[0],1280);
   return {duration,width,height,segments:timeline.segments.map((segment,i)=>({
-    ...segment,clip:clips[i],fit:clips[i].reframeKeys?{width,height,left:0,top:0}:fitFrame(clips[i].source.width,clips[i].source.height,width,height)
+    ...segment,clip:clips[i],fit:clips[i].reframeKeys?{width,height,left:0,top:0}:clips[i].effects42?.enhance?.upscale?fitFrameUpscale(clips[i].source.width,clips[i].source.height,width,height):fitFrame(clips[i].source.width,clips[i].source.height,width,height)
   }))};
 }
 export function exportPlan(p) {
@@ -1622,7 +1624,7 @@ export function optimizeExportPlan(p,plan,profile='standard'){
   if(!Object.hasOwn(EXPORT_PROFILES,profile))throw new Error('Invalid export profile.');
   if(profile==='standard')return plan;
   const {edge,bitrate}=EXPORT_PROFILES[profile],{width,height}=projectFrameSize(p,p.clips[0],edge);
-  return {...plan,width,height,videoBitrate:bitrate,...(plan.segments?{segments:plan.segments.map(s=>({...s,fit:s.clip.reframeKeys?{width,height,left:0,top:0}:fitFrame(s.clip.source.width,s.clip.source.height,width,height)}))}:{})};
+  return {...plan,width,height,videoBitrate:bitrate,...(plan.segments?{segments:plan.segments.map(s=>({...s,fit:s.clip.reframeKeys?{width,height,left:0,top:0}:s.clip.effects42?.enhance?.upscale?fitFrameUpscale(s.clip.source.width,s.clip.source.height,width,height):fitFrame(s.clip.source.width,s.clip.source.height,width,height)}))}:{})};
 }
 
 // W42: immutable per-clip compositing, sampled tracking and stabilization.
@@ -1639,7 +1641,7 @@ function checkedEffectPoints(c,points,kind){
 export function validateClipTools(c){
   if(!Object.hasOwn(c,'effects42'))return null;
   const d=Object.getOwnPropertyDescriptor(c,'effects42');if(!d?.enumerable||!Object.hasOwn(d,'value'))throw new Error('Invalid clip effects.');
-  const e=d.value;textRecord(e,[],['mask','background','track','stabilize','refine','cutout','temporal','repair']);const next={};
+  const e=d.value;textRecord(e,[],['mask','background','track','stabilize','refine','cutout','temporal','repair','enhance']);const next={};
   if(!Reflect.ownKeys(e).length)throw new Error('Empty clip effects.');
   if(c.advancedGrade)throw new Error('Reset advanced grading before using W42 effects.');
   if(Object.hasOwn(e,'mask')){
@@ -1664,7 +1666,13 @@ export function validateClipTools(c){
   }
   if(Object.hasOwn(e,'repair')){
     if(!e.cutout||e.background)throw new Error('Object removal requires a subject matte and no replacement background.');
-    const r=e.repair;textRecord(r,['strength']);next.repair=Object.freeze({strength:finite(r.strength,0,1,'repair strength')});
+    const r=e.repair;textRecord(r,['strength'],['plateId']);const strength=finite(r.strength,0,1,'repair strength');
+    if(Object.hasOwn(r,'plateId')){identifier(r.plateId);if(!c.visualLayers?.some(l=>l.id===r.plateId&&!isMovingVisualLayer(l)&&Math.abs(Math.log((l.source.width/l.source.height)/(c.source.width/c.source.height)))<=.08)||e.track?.layerId===r.plateId)throw new Error('Choose an untracked still layer with the source aspect ratio for the clean plate.');}
+    next.repair=Object.freeze({strength,...(r.plateId?{plateId:r.plateId}:{})});
+  }
+  if(Object.hasOwn(e,'enhance')){
+    const v=e.enhance;textRecord(v,['denoise','sharpen','upscale']);if(typeof v.upscale!=='boolean')throw new Error('Invalid upscale setting.');
+    next.enhance=Object.freeze({denoise:finite(v.denoise,0,1,'denoise'),sharpen:finite(v.sharpen,0,1,'sharpen'),upscale:v.upscale});
   }
   if(Object.hasOwn(e,'background')){
     const b=e.background;textRecord(b,Object.keys(EFFECTS42_DEFAULT_BACKGROUND));
@@ -1685,7 +1693,7 @@ export function validateClipTools(c){
   return Object.freeze(next);
 }
 export function setClipTools(p,id,patch){
-  const i=locate(p,id),c=p.clips[i];textRecord(patch,[],['mask','background','track','stabilize','refine','cutout','temporal','repair']);
+  const i=locate(p,id),c=p.clips[i];textRecord(patch,[],['mask','background','track','stabilize','refine','cutout','temporal','repair','enhance']);
   const next={...c},e={...(c.effects42??{})};
   for(const k of Object.keys(patch)){if(patch[k]===null)delete e[k];else e[k]=patch[k];}
   if(Object.hasOwn(patch,'mask')){if(e.mask?.mode!=='cutout'){delete e.cutout;delete e.temporal;delete e.repair;}if(!['rect','ellipse','cutout'].includes(e.mask?.mode))delete e.refine;}
@@ -1700,7 +1708,7 @@ function interpolateEffect(points,time,keys){
   return points.at(-1);
 }
 export function effectFrameGeometry(c,time,w,h,outW,outH){
-  const fit=c.reframeKeys?{left:0,top:0,width:outW,height:outH}:fitFrame(w,h,outW,outH);
+  const fit=c.reframeKeys?{left:0,top:0,width:outW,height:outH}:c.effects42?.enhance?.upscale?fitFrameUpscale(w,h,outW,outH):fitFrame(w,h,outW,outH);
   let crop=c.reframeKeys?smartCropRect(c,time,w,h,outW,outH):c.motionKeys?motionCrop(c,time,w,h):{x:0,y:0,width:w,height:h};
   const correction=interpolateEffect(c.effects42?.stabilize,time,['dx','dy']);
   if(correction){
@@ -1716,7 +1724,7 @@ export function effectTrackPoint(c,time,w,h,outW,outH){
 }
 export function trackedEffectsClip(c,time,w,h,outW,outH){
   const e=c.effects42,t=e?.track,point=effectTrackPoint(c,time,w,h,outW,outH);if(!e)return c;
-  const layers=c.visualLayers?.filter(l=>e.background?.mode!=='image'||l.id!==e.background.layerId);
+  const layers=c.visualLayers?.filter(l=>(e.background?.mode!=='image'||l.id!==e.background.layerId)&&l.id!==e.repair?.plateId);
   const next={...c,...(layers?{visualLayers:layers}:{}),...(point&&t.textId&&c.textCues?{textCues:c.textCues.map(q=>q.id===t.textId?{...q,placement:point}:q)}:{})};
   if(point&&t.layerId&&layers)next.visualLayers=layers.map(l=>l.id===t.layerId?{...l,...point}:l);
   return next;
@@ -1743,6 +1751,7 @@ export function chromaKeyPixels(pixels,color,tolerance,softness){
 export const CUTOUT_LIMITS=Object.freeze({edge:128,frames:32,highFrames:16,importBytes:600000,cells:262144});
 export const MASK_REFINE_DEFAULT=Object.freeze({feather:0,expand:0,invert:false});
 export function hasW43Effects(c){return !!(c.effects42?.cutout||c.effects42?.refine);}
+export function hasW45Effects(c){return !!(c.effects42?.enhance||c.effects42?.repair?.plateId);}
 export function hasW44Effects(c){const e=c.effects42,m=e?.cutout;return !!(e?.temporal||e?.repair||m&&(m.width>64||m.height>64||m.method==='neural'));}
 export function validateCutout(c,m){
   textRecord(m,['width','height','method','frames']);
@@ -1911,4 +1920,40 @@ export async function sampleNeuralMattes(c,samples,model,infer,signal){
   const chosen=samples.filter((_,i)=>i===0||i===samples.length-1||i%Math.max(1,Math.ceil(samples.length/(max-2)))===0),frames=[];
   for(const s of chosen){if(signal?.aborted)throw new DOMException('Segmentation cancelled.','AbortError');const alpha=await infer(matteNetworkInput(s,w,h),w,h,model);if(signal?.aborted)throw new DOMException('Segmentation cancelled.','AbortError');if(!(alpha instanceof Uint8ClampedArray)||alpha.length!==w*h)throw new Error('Invalid neural matte output.');frames.push({time:s.time,alpha:encodeAlpha(alpha)});await new Promise(resolve=>setTimeout(resolve,0));}
   return validateCutout(c,{width:w,height:h,method:'neural',frames});
+}
+
+// W45 explicit 2x geometric resize, never more than the existing render cap.
+function upscaledFrameSize(w,h,max){finite(max,2,LIMITS.maxEdge,'output size');const s=Math.min(2,max/Math.max(w,h));return {width:Math.max(2,2*Math.floor(w*s/2)),height:Math.max(2,2*Math.floor(h*s/2))};}
+export function fitFrameUpscale(w,h,outW,outH){const s=Math.min(2,outW/w,outH/h),width=Math.min(outW,Math.max(1,Math.round(w*s))),height=Math.min(outH,Math.max(1,Math.round(h*s)));return {width,height,left:Math.floor((outW-width)/2),top:Math.floor((outH-height)/2)};}
+// Bounded edge-aware spatial denoise and unsharp mask, alpha unchanged.
+export function enhanceVideoPixels(data,w,h,settings){
+  if(!(data instanceof Uint8ClampedArray)||!Number.isInteger(w)||!Number.isInteger(h)||w<1||h<1||w*h>1280*1280||data.length!==4*w*h)throw new Error('Invalid enhancement frame.');
+  const denoise=finite(settings.denoise,0,1,'denoise'),sharpen=finite(settings.sharpen,0,1,'sharpen');if(!denoise&&!sharpen)return data;
+  const source=data.slice();
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const i=(y*w+x)*4,li=x?i-4:i,ri=x<w-1?i+4:i,ti=y?i-w*4:i,bi=y<h-1?i+w*4:i;
+    for(let k=0;k<3;k++){const v=source[i+k],a=source[li+k],b=source[ri+k],c=source[ti+k],d=source[bi+k],avg=(a+b+c+d)*.25;
+      const soft=(v+(Math.abs(v-a)<36?a:v)+(Math.abs(v-b)<36?b:v)+(Math.abs(v-c)<36?c:v)+(Math.abs(v-d)<36?d:v))/5;
+      data[i+k]=v+(soft-v)*denoise+(v-avg)*sharpen*.65;
+    }
+  }return data;
+}
+// Static-camera clean plate: use medians of unmasked pixels at other source
+// times. Unseen or inconsistent regions stay transparent for spatial fallback.
+// RGB plate is a local media asset, not serialized in the draft JSON.
+export function buildTemporalPlate(samples,cutout,temporal=null,refine=null){
+  if(!samples.length)throw new Error('No sampled frames for clean plate.');
+  const {width:w,height:h}=samples[0];if(w<2||h<2||w>256||h>256||samples.some(s=>s.width!==w||s.height!==h||s.pixels.length!==w*h*4))throw new Error('Invalid plate samples.');
+  const step=Math.max(1,Math.ceil(samples.length/32)),chosen=[],masks=[];
+  for(const [i,s] of samples.entries())if(i%step===0){const raw=matteAt(cutout,s.time,temporal);if(cutout.method==='seeded'&&!raw.some(v=>v>=32))continue;chosen.push(s);masks.push(refineMatte(raw,cutout.width,cutout.height,refine??MASK_REFINE_DEFAULT));}
+  const rgba=new Uint8ClampedArray(w*h*4);let covered=0;
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const i=y*w+x,mx=Math.min(cutout.width-1,Math.floor((x+.5)*cutout.width/w)),my=Math.min(cutout.height-1,Math.floor((y+.5)*cutout.height/h)),j=my*cutout.width+mx,values=[[],[],[]];
+    for(let n=0;n<chosen.length;n++)if(masks[n][j]<32){for(let k=0;k<3;k++)values[k].push(chosen[n].pixels[i*4+k]);}
+    if(!values[0].length)continue;
+    let consistent=true;const rgb=values.map(ch=>{ch.sort((a,b)=>a-b);if(ch[Math.ceil((ch.length-1)*.8)]-ch[Math.floor((ch.length-1)*.2)]>72)consistent=false;return ch[Math.floor(ch.length/2)];});
+    if(consistent){rgba.set([...rgb,255],i*4);covered++;}
+  }
+  if(!covered)throw new Error('No clean background pixels found. Try a smaller matte or another clip.');
+  return {width:w,height:h,pixels:rgba,coverage:covered/(w*h),samples:chosen.length};
 }

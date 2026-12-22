@@ -1,7 +1,7 @@
 // Local bounded sample collection for Auto Edit. Analysis-only; does not alter
 // a project, apply edits, render a video or transmit any media.
 import {AUTO_EDIT_LIMITS,analyzeClipFrames,analyzeSmartClipFrames,analyzeEffectsSamples} from './video-auto-edit.mjs';
-import {validateSource,mediaFileType,clipSpeed,sampleSubjectCutout,validateMatteModel,inferMatteNetwork,sampleNeuralMattes,matteLogitAlpha} from './video-editor-core.mjs';
+import {validateSource,mediaFileType,clipSpeed,sampleSubjectCutout,validateMatteModel,inferMatteNetwork,sampleNeuralMattes,matteLogitAlpha,validateClipTools,buildTemporalPlate} from './video-editor-core.mjs';
 
 export const AUTO_EDIT_SAMPLER_LIMITS=Object.freeze({
   operationTimeoutMs:12000,jobTimeoutMs:180000,seekTolerance:.05,sampleInterval:.5
@@ -170,7 +170,7 @@ async function sampleClip(clip,times,file,signal,onSample,smart=false){
     video=document.createElement('video');
     video.muted=true;video.defaultMuted=true;video.playsInline=true;video.preload='auto';
     canvas=document.createElement('canvas');
-    const scale=(smart?.mode==='neural'?128:AUTO_EDIT_LIMITS.sampleEdge)/Math.max(clip.source.width,clip.source.height);
+    const scale=(smart?.mode==='plate'?192:smart?.mode==='neural'?128:AUTO_EDIT_LIMITS.sampleEdge)/Math.max(clip.source.width,clip.source.height);
     canvas.width=Math.max(2,Math.round(clip.source.width*Math.min(1,scale)));
     canvas.height=Math.max(2,Math.round(clip.source.height*Math.min(1,scale)));
     const ctx=canvas.getContext('2d',{alpha:false,willReadFrequently:true});
@@ -196,7 +196,7 @@ async function sampleClip(clip,times,file,signal,onSample,smart=false){
       onSample();
       checkSignal(signal);
     }
-    const analysis=typeof smart==='object'?(smart.mode==='neural'?await analyzeNeuralMattes(clip,samples,smart,signal):smart.mode==='cutout'?sampleSubjectCutout(clip,samples,smart.seed):analyzeEffectsSamples(clip,samples,smart)):(smart?analyzeSmartClipFrames:analyzeClipFrames)(clip,samples);
+    const analysis=typeof smart==='object'?(smart.mode==='plate'?buildTemporalPlate(samples,smart.cutout,smart.temporal,smart.refine):smart.mode==='neural'?await analyzeNeuralMattes(clip,samples,smart,signal):smart.mode==='cutout'?sampleSubjectCutout(clip,samples,smart.seed):analyzeEffectsSamples(clip,samples,smart)):(smart?analyzeSmartClipFrames:analyzeClipFrames)(clip,samples);
     checkSignal(signal);
     return analysis;
   }finally{
@@ -211,7 +211,8 @@ async function sampleClip(clip,times,file,signal,onSample,smart=false){
 export async function sampleAutoEditProject(project,filesBySourceId,options={}){return sampleProject(project,filesBySourceId,options,false);}
 export async function sampleSmartEditProject(project,filesBySourceId,options={}){return sampleProject(project,filesBySourceId,options,true);}
 export async function sampleEffectsProject(project,filesBySourceId,settings,options={}){
-  if(project?.clips?.length!==1||!settings||!['saliency','object','face','cutout','neural'].includes(settings.mode))throw new Error('Choose one clip and a valid tracking mode.');
+  if(project?.clips?.length!==1||!settings||!['saliency','object','face','cutout','neural','flow','plate'].includes(settings.mode))throw new Error('Choose one clip and a valid tracking mode.');
+  if(settings.mode==='plate'){const e=validateClipTools(project.clips[0]);if(!e?.cutout)throw new Error('Apply a subject matte first.');return sampleProject(project,filesBySourceId,options,{mode:'plate',cutout:e.cutout,temporal:e.temporal,refine:e.refine});}
   return sampleProject(project,filesBySourceId,options,settings.mode==='neural'?{mode:'neural',model:validateMatteModel(settings.model),gpu:settings.gpu===true}:{mode:settings.mode,seed:{...settings.seed}});
 }
 async function sampleProject(project,filesBySourceId,options,smart){

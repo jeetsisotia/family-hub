@@ -313,8 +313,18 @@
       <label>Repair strength (%)<input type="range" id="fxRepairStrength" min="0" max="100" value="100"></label>
       <div class="pair"><button id="fxRepair" type="button">Enable object repair</button><button id="fxRepairClear" type="button">Disable object repair</button></div>
       <p class="notice" id="fxRepairInfo"></p>
+      <button id="fxAutoRemove" type="button">Auto remove seeded foreground</button>
+      <div class="pair"><button id="fxPlateBuild" type="button">Build temporal clean plate</button><button id="fxPlateSave" type="button">Save plate PNG</button></div>
+      <div class="pair"><label>Clean plate image<select id="fxPlateSelect"></select></label><button id="fxPlateBind" type="button">Bind reference</button></div>
+      <p class="notice">For static-camera shots, visible pixels from other sampled times fill the moving object's hole. Unseen areas use spatial repair. A generated plate uses one image layer; save it for draft relinking.</p>
+      <h3>Video enhancement</h3>
+      <div class="pair"><label>Noise reduction (%)<input id="fxDenoise" type="range" min="0" max="100" value="0"></label><label>Sharpen (%)<input id="fxSharpen" type="range" min="0" max="100" value="0"></label></div>
+      <label><input id="fxUpscale" type="checkbox"> Upscale up to 2× (1280 px export cap)</label>
+      <div class="pair"><button id="fxEnhanceApply" type="button">Apply enhancement</button><button id="fxEnhanceClear" type="button">Clear enhancement</button></div>
+      <p class="notice">Local spatial enhancement and interpolation. For neural super-resolution, use a compatible pretrained model in the local model tool and import its processed video.</p>
+
       <h3>Tracking &amp; stabilization</h3>
-      <label>Track mode<select id="fxMode"><option value="saliency">Salient region</option><option value="object">Selected texture region</option><option value="face">Face region (experimental)</option></select></label>
+      <label>Track mode<select id="fxMode"><option value="saliency">Salient region</option><option value="object">Selected texture region</option><option value="flow">Optical block flow (sampled)</option><option value="face">Face region (experimental)</option></select></label>
       <div class="pair"><label>Source seed X (%)<input id="fxSeedX" type="number" min="0" max="100" value="50"></label><label>Source seed Y (%)<input id="fxSeedY" type="number" min="0" max="100" value="50"></label></div>
       <div class="pair"><label>Seed width (%)<input id="fxSeedW" type="number" min="8" max="80" value="25"></label><label>Seed height (%)<input id="fxSeedH" type="number" min="8" max="80" value="25"></label></div>
       <button id="fxAnalyze" type="button">Analyze selected clip</button>
