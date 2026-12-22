@@ -1326,6 +1326,37 @@ function cueText(t){
   if(typeof t!=='string'||!t.trim()||t.length>TEXT_LIMITS.characters||/[\x00-\x08\x0b-\x1f\x7f]/.test(t))throw new Error('Use 1–320 characters of plain text.');
   return t;
 }
+// W60 per-cue language metadata, direction and grapheme-safe reveal.
+export function canonicalCaptionLanguage60(value){
+  if(typeof value!=='string'||!value.trim()||value.length>40)throw new Error('Use a valid BCP 47 language tag.');
+  try{return Intl.getCanonicalLocales(value)[0];}catch{throw new Error('Use a valid BCP 47 language tag.');}
+}
+export function hasCaptionMetadata60(c){return !!c.textCues?.some(q=>Object.hasOwn(q,'language')||Object.hasOwn(q,'direction'));}
+let graphemeSegmenter60=null;
+export function captionGraphemes60(text){
+  if(typeof Intl.Segmenter==='function'){graphemeSegmenter60??=new Intl.Segmenter(undefined,{granularity:'grapheme'});return Array.from(graphemeSegmenter60.segment(text),s=>s.segment);}
+  const out=[];for(const ch of text){
+    const last=out.at(-1),regional=/^\p{Regional_Indicator}$/u;
+    if(last&&(/^[\p{Mark}\p{Emoji_Modifier}\uFE0E\uFE0F\u200D]$/u.test(ch)||last.endsWith('\u200D')||regional.test(ch)&&regional.test(last)))out[out.length-1]+=ch;
+    else out.push(ch);
+  }return out;
+}
+export function captionDirection60(text,override='auto'){
+  if(override==='rtl'||override==='ltr')return override;
+  for(const ch of text){if(!/\p{Letter}/u.test(ch))continue;
+    return /[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}\p{Script=Adlam}]/u.test(ch)?'rtl':'ltr';}
+  return 'ltr';
+}
+export function mixedCaptionDirection60(text){
+  let ltr=false,rtl=false;for(const ch of text){if(!/\p{Letter}/u.test(ch))continue;if(captionDirection60(ch)==='rtl')rtl=true;else ltr=true;}return ltr&&rtl;
+}
+export function decodeSubtitleBytes60(bytes){
+  if(!(bytes instanceof ArrayBuffer)&&!ArrayBuffer.isView(bytes))throw new Error('Invalid subtitle bytes.');
+  const a=bytes instanceof ArrayBuffer?new Uint8Array(bytes):new Uint8Array(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+  if(a.length>TEXT_LIMITS.bytes)throw new Error('Subtitle file exceeds 256 KiB.');
+  const encoding=a[0]===255&&a[1]===254?'utf-16le':a[0]===254&&a[1]===255?'utf-16be':'utf-8';
+  try{return new TextDecoder(encoding,{fatal:true}).decode(a);}catch{throw new Error('Subtitle file must be valid UTF-8 or BOM-marked UTF-16.');}
+}
 export function validateTextCues(c){
   if(!Object.hasOwn(c,'textCues'))return [];
   const descriptor=Object.getOwnPropertyDescriptor(c,'textCues');if(!descriptor?.enumerable||!Object.hasOwn(descriptor,'value'))throw new Error('Invalid text cue list.');
@@ -1333,7 +1364,7 @@ export function validateTextCues(c){
   if(!Array.isArray(list)||!list.length||list.length>TEXT_LIMITS.perClip)throw new Error('Invalid text cue count.');
   const ids=new Set(),edges=[];
   const cues=textArray(list,TEXT_LIMITS.perClip).map(q=>{
-    textRecord(q,['id','kind','start','end','text','style'],['placement','words','highlight','motion']);identifier(q.id);
+    textRecord(q,['id','kind','start','end','text','style'],['placement','words','highlight','motion','language','direction']);identifier(q.id);
     if(ids.has(q.id)||!['title','caption'].includes(q.kind))throw new Error('Invalid or duplicate text cue.');ids.add(q.id);
     finite(q.start,0,c.source.duration,'text start');finite(q.end,0,c.source.duration,'text end');
     if(q.end<=q.start)throw new Error('Text end must follow start.');
@@ -1341,6 +1372,8 @@ export function validateTextCues(c){
     finite(s.size,3,12,'text size');finite(s.backgroundOpacity,0,1,'text background opacity');
     if(!['sans','serif','mono'].includes(s.font)||!['left','center','right'].includes(s.align)||!['top','center','bottom'].includes(s.position)||!['none','fade','slide','typewriter','karaoke'].includes(s.animation)||typeof s.bold!=='boolean'||![s.color,s.background].every(x=>typeof x==='string'&&/^#[0-9a-f]{6}$/i.test(x)))throw new Error('Invalid text style.');
     const extra={};
+    if(Object.hasOwn(q,'language'))extra.language=canonicalCaptionLanguage60(q.language);
+    if(Object.hasOwn(q,'direction')){if(!['ltr','rtl'].includes(q.direction))throw new Error('Invalid text direction.');extra.direction=q.direction;}
     if(Object.hasOwn(q,'motion'))extra.motion=validateGraphicMotion(q.motion);
     if(Object.hasOwn(q,'placement')){textRecord(q.placement,['x','y']);finite(q.placement.x,0,1,'text x');finite(q.placement.y,0,1,'text y');extra.placement=Object.freeze({...q.placement});}
     if(Object.hasOwn(q,'highlight')){if(typeof q.highlight!=='string'||!/^#[0-9a-f]{6}$/i.test(q.highlight))throw new Error('Invalid highlight color.');extra.highlight=q.highlight;}
@@ -1358,7 +1391,7 @@ export function validateTextProject(p){
 }
 function withText(c,cues){const next={...c};if(cues.length){next.textCues=cues;next.textCues=Object.freeze(validateTextCues(next));}else delete next.textCues;return next;}
 export function setTextCue(p,id,q){
-  textRecord(q,['id','kind','start','end','text','style'],['placement','words','highlight','motion']);
+  textRecord(q,['id','kind','start','end','text','style'],['placement','words','highlight','motion','language','direction']);
   const i=locate(p,id),c=p.clips[i],next=withText(c,[...(c.textCues??[]).filter(x=>x.id!==q.id),q]);
   return validateTextProject({...p,clips:p.clips.map((x,j)=>j===i?next:x)});
 }
@@ -1368,7 +1401,7 @@ export function removeTextCue(p,id,qid){
 export function activeTextCues(c,t,kind){return (c.textCues??[]).filter(q=>q.kind===kind&&q.start<=t&&t<q.end);}
 export function textCueAnimation(q,t,speed=1){
   const elapsed=(t-q.start)/speed,left=(q.end-t)/speed,span=(q.end-q.start)/speed,fade=Math.max(.001,Math.min(.3,span/2));
-  const a=q.style.animation;return {alpha:a==='fade'?Math.max(0,Math.min(1,elapsed/fade,left/fade)):1,slide:a==='slide'?Math.max(0,1-elapsed/fade):0,text:a==='typewriter'?Array.from(q.text).slice(0,Math.max(0,Math.ceil(Array.from(q.text).length*Math.min(1,elapsed/Math.max(.001,Math.min(1.5,span*.6)))))).join(''):q.text};
+  const a=q.style.animation,parts=a==='typewriter'?captionGraphemes60(q.text):null;return {alpha:a==='fade'?Math.max(0,Math.min(1,elapsed/fade,left/fade)):1,slide:a==='slide'?Math.max(0,1-elapsed/fade):0,text:a==='typewriter'?parts.slice(0,Math.max(0,Math.ceil(parts.length*Math.min(1,elapsed/Math.max(.001,Math.min(1.5,span*.6)))))).join(''):q.text};
 }
 function subtitleTime(s,format){
   const m=s.match(format==='srt'?/^(\d{2,}:\d{2}:\d{2}),(\d{3})$/:/^((?:\d{2,}:)?\d{2}:\d{2})\.(\d{3})$/);
@@ -1416,13 +1449,16 @@ export function importProjectCaptions(p,cues,makeId){
     for(const s of timeline.segments){const start=Math.max(q.start,s.projectStart),end=Math.min(q.end,s.projectEnd);if(end<=start)continue;
       const sourceStart=Math.min(s.sourceEnd,s.sourceStart+(start-s.projectStart)*s.speed),sourceEnd=Math.min(s.sourceEnd,s.sourceStart+(end-s.projectStart)*s.speed);if(sourceEnd<=sourceStart)continue;lists[s.index].push({id:makeId(),kind:'caption',start:sourceStart,end:sourceEnd,text:q.text,style:{...TEXT_DEFAULT_STYLE}});parts++;added++;}
     if(!parts)skipped++;else if(parts>1||q.end>timeline.duration)clipped++;
-  }return {project:validateTextProject({...p,clips:p.clips.map((c,i)=>withText(c,lists[i]))}),added,skipped,clipped};
+  }let next={...p,clips:p.clips.map((c,i)=>withText(c,lists[i]))};
+  for(const c of next.clips){const t=c.effects42?.track;if(t?.textId&&!c.textCues?.some(q=>q.id===t.textId))next=setClipTools(next,c.id,{track:t.layerId||t.mask?{...t,textId:null}:null});}
+  return {project:validateTextProject(next),added,skipped,clipped};
 }
 
 // W39: deterministic source-time word bounds and normalized free placement.
 export function hasWordTextEdits(c){return c.textCues?.some(q=>Object.hasOwn(q,'placement')||Object.hasOwn(q,'words')||Object.hasOwn(q,'highlight')||q.style.animation==='karaoke')??false;}
 export const TEXT_TEMPLATES=Object.freeze({
   classic:Object.freeze({...TEXT_DEFAULT_STYLE}),
+  accessible:Object.freeze({...TEXT_DEFAULT_STYLE,size:7,backgroundOpacity:1,animation:'none'}),
   lowerThird:Object.freeze({...TEXT_DEFAULT_STYLE,align:'left',size:6,background:'#142c48',animation:'slide'}),
   cinematic:Object.freeze({...TEXT_DEFAULT_STYLE,font:'serif',size:9,position:'center',backgroundOpacity:0,animation:'fade'}),
   punch:Object.freeze({...TEXT_DEFAULT_STYLE,size:9,color:'#fff0a0',background:'#202020',animation:'typewriter'}),
@@ -1446,7 +1482,7 @@ export function captionWordRanges(text,language){
 }
 export function estimateCaptionWords(q,language){
   if(!Number.isFinite(q.start)||!Number.isFinite(q.end)||q.end<=q.start)throw new Error('Invalid caption range.');
-  const ranges=captionWordRanges(q.text,language),span=q.end-q.start;
+  const ranges=captionWordRanges(q.text,q.language??language),span=q.end-q.start;
   return ranges.map((r,i)=>({...r,start:q.start+span*i/ranges.length,end:i===ranges.length-1?q.end:q.start+span*(i+1)/ranges.length}));
 }
 export function validateCaptionWords(q){
@@ -1482,6 +1518,36 @@ export function trimTextCue(p,clipId,cueId,edge,sourceTime){
   return setTextCue(p,clipId,next);
 }
 
+// W60 timeline nudges preserve source-duration and existing word offsets.
+export function shiftCaption60(p,clipId,cueId,playbackDelta){
+  const c=p.clips[locate(p,clipId)],q=c.textCues?.find(q=>q.id===cueId);
+  if(!q||q.kind!=='caption'||!Number.isFinite(playbackDelta)||q.start<c.start||q.end>c.end)throw new Error('Choose a caption fully inside its clip trim.');
+  const delta=Math.max(c.start-q.start,Math.min(c.end-q.end,playbackDelta*clipSpeed(c)));
+  if(!delta)return p;
+  const start=Math.max(c.start,q.start+delta),end=Math.min(c.end,q.end+delta);
+  return setTextCue(p,clipId,retimeTextCue(q,start,end));
+}
+function contrast60(a,b){
+  const lum=h=>{const s=[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255).map(x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4);return .2126*s[0]+.7152*s[1]+.0722*s[2];};
+  const x=lum(a),y=lum(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);
+}
+export function captionAudit60(p){
+  validateTextProject(p);const t=buildTimeline(p),items=[];
+  for(const s of t.segments){const c=p.clips[s.index],captions=(c.textCues??[]).filter(q=>q.kind==='caption');
+    for(const q of captions){const a=Math.max(q.start,c.start),b=Math.min(q.end,c.end),visible=b>a,duration=visible?(b-a)/s.speed:0;
+      const chars=captionGraphemes60(q.text.replace(/\s/gu,'')).length,cps=duration?chars/duration:0,flags=[];
+      if(!visible)flags.push('Outside clip trim');else{
+        if(q.start<c.start||q.end>c.end)flags.push('Clipped by trim');
+        if(duration<1)flags.push('Short display');if(duration>7)flags.push('Long display');if(cps>20)flags.push('Fast reading rate');
+        if(captions.some(o=>o!==q&&Math.min(b,o.end)>Math.max(a,o.start)))flags.push('Overlapping captions');
+      }
+      const contrast=contrast60(q.style.color,q.style.background);
+      if(contrast<4.5)flags.push('Low nominal contrast');if(q.style.backgroundOpacity<.5)flags.push('Background contrast depends on footage');
+      if(q.style.animation==='karaoke'&&mixedCaptionDirection60(q.text))flags.push('Mixed-direction karaoke may use line highlight');
+      items.push({clipId:c.id,cueId:q.id,text:q.text,language:q.language??null,visible,start:visible?s.projectStart+(a-c.start)/s.speed:s.projectStart,end:visible?s.projectStart+(b-c.start)/s.speed:s.projectStart,duration,cps,contrast,flags});
+    }
+  }return items.sort((a,b)=>a.start-b.start||a.end-b.end);
+}
 // W40: bounded source-audio analysis and reviewable, non-destructive transcript edits.
 export const TRANSCRIPT_LIMITS=Object.freeze({sourceSeconds:60,sourceBytes:12*1024*1024,windows:3001,suggestions:64,parts:32,translationCues:100});
 export function audioActivityProfile(channels,sampleRate,start,end){
@@ -1520,7 +1586,7 @@ export function silenceSuggestions(frames,threshold=-42,minDuration=.45,padding=
   return suggestions.slice(0,TRANSCRIPT_LIMITS.suggestions);
 }
 export function activityAlignedWords(q,frames,language,threshold=-42){
-  const ranges=captionWordRanges(q.text,language),active=[];
+  const ranges=captionWordRanges(q.text,q.language??language),active=[];
   checkedActivityFrames(frames);
   finite(threshold,-80,-10,'alignment threshold');let duration=0;
   for(const f of frames){const start=Math.max(q.start,f.start),end=Math.min(q.end,f.end);if(f.db>threshold&&end>start){active.push({start,end,offset:duration});duration+=end-start;}}
@@ -1615,7 +1681,7 @@ export function applyTranscriptEdit(p,clipId,{cuts=[],points=[],language='en'}={
 }
 export function replaceTranslatedCaption(p,clipId,cueId,text,language){
   const c=p.clips[locate(p,clipId)],q=c.textCues?.find(q=>q.id===cueId&&q.kind==='caption');if(!q)throw new Error('Caption no longer exists.');
-  cueText(text);const next={...q,text};if(q.words||q.style.animation==='karaoke')next.words=estimateCaptionWords(next,language);
+  cueText(text);const next={...q,text,language:canonicalCaptionLanguage60(language)};delete next.direction;if(q.words||q.style.animation==='karaoke')next.words=estimateCaptionWords(next,language);
   return setTextCue(p,clipId,next);
 }
 

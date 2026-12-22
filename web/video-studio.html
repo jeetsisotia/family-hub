@@ -245,10 +245,11 @@
       <label>Text cue<select id="textCueList"></select></label>
       <button id="textCueNew" type="button">New text cue</button>
       <label>Type<select id="textCueKind"><option value="caption">Caption</option><option value="title">Animated title</option></select></label>
-      <label>Text<textarea id="textCueText" rows="3" maxlength="320" placeholder="Type a title or caption"></textarea></label>
+      <label>Text<textarea dir="auto" id="textCueText" rows="3" maxlength="320" placeholder="Type a title or caption"></textarea></label>
+      <div class="pair"><label>Caption language tag<input id="textCueLanguage60" type="text" maxlength="40" placeholder="e.g. hi-IN or ar"></label><label>Text direction<select id="textCueDirection60"><option value="auto">Automatic</option><option value="ltr">Left to right</option><option value="rtl">Right to left</option></select></label></div>
       <div class="pair"><label>Source start (s)<input id="textCueStart" type="number" min="0" step="any"></label><label>Source end (s)<input id="textCueEnd" type="number" min="0" step="any"></label></div>
       <div class="audio-actions"><button id="textCueSetStart" type="button">Start at playhead</button><button id="textCueSetEnd" type="button">End at playhead</button></div>
-      <div class="pair"><label>Text template<select id="textTemplate"><option value="classic">Classic caption</option><option value="lowerThird">Lower third</option><option value="cinematic">Cinematic title</option><option value="punch">Punchy title</option><option value="karaoke">Karaoke caption</option><option value="motionLowerThird">Motion lower third</option><option value="motionHeadline">Pop headline</option><option value="motionCredits">Drifting title</option><option value="custom" disabled>My style (session)</option></select></label><div class="audio-actions"><button id="applyTextTemplate" type="button">Use template</button><button id="saveTextTemplate" type="button">Save my style</button></div></div>
+      <div class="pair"><label>Text template<select id="textTemplate"><option value="classic">Classic caption</option><option value="accessible">High contrast caption</option><option value="lowerThird">Lower third</option><option value="cinematic">Cinematic title</option><option value="punch">Punchy title</option><option value="karaoke">Karaoke caption</option><option value="motionLowerThird">Motion lower third</option><option value="motionHeadline">Pop headline</option><option value="motionCredits">Drifting title</option><option value="custom" disabled>My style (session)</option></select></label><div class="audio-actions"><button id="applyTextTemplate" type="button">Use template</button><button id="saveTextTemplate" type="button">Save my style</button></div></div>
       <div class="pair"><label>Font<select id="textCueFont"><option value="sans">Sans serif</option><option value="serif">Serif</option><option value="mono">Monospace</option></select></label><label>Size (% of short edge)<input id="textCueSize" type="number" min="3" max="12" step=".5"></label></div>
       <div class="pair"><label>Text color<input id="textCueColor" type="color"></label><label>Background color<input id="textCueBackground" type="color"></label></div>
       <label>Background opacity<input id="textCueBackgroundOpacity" type="range" min="0" max="1" step=".05"></label>
@@ -260,6 +261,18 @@
       <label class="audio-check"><input id="textCueFree" type="checkbox"> Free placement (drag text on paused preview)</label>
       <div class="pair"><label>Horizontal (%)<input id="textCueX" type="number" min="0" max="100" step=".1" value="50"></label><label>Vertical (%)<input id="textCueY" type="number" min="0" max="100" step=".1" value="50"></label></div>
       <div class="audio-actions"><button id="textCueApply" type="button">Apply text</button><button id="textCueRemove" type="button">Remove cue</button></div>
+      <details id="captionReview60" hidden>
+        <summary>Caption accessibility &amp; timing review</summary>
+        <p id="captionAuditSummary60" class="notice"></p>
+        <label>Project captions<select id="captionAuditList60" dir="auto"></select></label>
+        <div class="audio-actions"><button id="captionAuditPrev60" type="button">Previous</button><button id="captionAuditNext60" type="button">Next</button><button id="captionAuditGo60" type="button">Seek &amp; edit</button></div>
+        <p id="captionAuditDetail60" class="notice" role="status"></p>
+        <label>Nudge (playback seconds)<input id="captionNudgeStep60" type="number" min=".01" max="5" step=".01" value=".1"></label>
+        <div class="pair"><button id="captionNudgeBack60" type="button">Shift earlier</button><button id="captionNudgeForward60" type="button">Shift later</button></div>
+        <label class="audio-check"><input id="captionRead60" type="checkbox"> Announce current captions to screen readers</label>
+        <p id="captionLive60" class="notice" dir="auto" aria-live="off" aria-atomic="true"></p>
+        <p class="notice">Reading rate and contrast are review hints, not accessibility certification. Color contrast assumes the selected background color; footage may change readability.</p>
+      </details>
       <h3>Word timing</h3>
       <button id="estimateWords" type="button">Estimate word intervals</button>
       <label>Word<select id="captionWords"></select></label>

@@ -1,4 +1,4 @@
-// W39 opt-in real-browser acceptance using synthetic clips only.
+// W39/W60 opt-in real-browser acceptance using synthetic clips only.
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
@@ -7,6 +7,7 @@ import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createRequire} from 'node:module';
 const {chromium,webkit}=createRequire(import.meta.url)('playwright');
+const w60=process.argv.includes('--w60');
 const temp=await mkdtemp(join(tmpdir(),'sarah-word-text-'));
 const red=join(temp,'red.mp4'),blue=join(temp,'blue.mp4'),stripe=join(temp,'stripe.mp4');
 const assets=new Set(['video-studio.html','video-studio.css','video-studio.mjs','video-export-verify.mjs','video-editor-core.mjs','video-draft.mjs','video-draft-fingerprint.mjs','video-grade-advanced.mjs','video-grade-preview.mjs','video-grade-worker.mjs','video-auto-edit.mjs','video-auto-edit-apply.mjs','video-auto-edit-sampler.mjs']);
@@ -35,8 +36,23 @@ try{
        await page.locator('#files').setInputFiles(red);await page.waitForFunction(()=>!document.querySelector('#editor').disabled);
        await page.locator('#textCueText').fill('HELLO WORLD');await page.locator('#textCueStart').fill('0.25');await page.locator('#textCueEnd').fill('2.75');
        await page.locator('#textTemplate').selectOption('karaoke');await page.locator('#applyTextTemplate').click();
+       if(w60)await page.locator('#textCueLanguage60').fill('en-IN');
        await page.locator('#textCueFree').check();await page.locator('#textCueX').fill('50');await page.locator('#textCueY').fill('50');await page.locator('#textCueApply').click();
        await page.waitForFunction(()=>document.querySelectorAll('#captionWords option').length===2);
+       if(w60){
+         await page.locator('#captionReview60 summary').click();
+         assert.match(await page.locator('#captionAuditSummary60').innerText(),/1 caption/);
+         await page.locator('#captionNudgeForward60').click();
+         assert.ok(Number(await page.locator('#textCueStart').inputValue())>.25);
+         await page.locator('#captionNudgeBack60').click();
+         await page.locator('#captionAuditGo60').click();
+         await page.waitForFunction(()=>!document.querySelector('#editor').disabled);
+         await page.locator('#captionRead60').check();
+         await page.locator('#seek').evaluate(el=>{el.value='1';el.dispatchEvent(new Event('input',{bubbles:true}));});
+         await page.waitForFunction(()=>document.querySelector('#captionLive60').textContent==='HELLO WORLD');
+         assert.equal(await page.locator('#captionLive60').getAttribute('lang'),'en-IN');
+         await page.locator('#captionRead60').uncheck();
+       }
        await page.locator('#seek').evaluate(el=>{el.value='1';el.dispatchEvent(new Event('input',{bubbles:true}));});
        await page.waitForFunction(()=>{const v=document.querySelector('#player'),c=document.querySelector('#preview'),d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let n=0;for(let i=0;i<d.length;i+=4)if(d[i]>200&&d[i+1]>150&&d[i+2]<150)n++;return !v.seeking&&Math.abs(v.currentTime-1)<.05&&n>10;});
        await page.locator('#preview').scrollIntoViewIfNeeded();const box=await page.locator('#preview').boundingBox();
