@@ -568,3 +568,53 @@ test('thumbnail plan is bounded, visible, source-time aware and prioritizes sele
  assert.deepEqual(m.timelineThumbnailPlan(m.buildTimeline(m.newProject()),0,0),[]);
  assert.throws(()=>m.timelineThumbnailPlan(t,-1,10));assert.throws(()=>m.timelineThumbnailPlan(t,10,9));
 });
+
+test('reorderClips moves arbitrary selections as one stable block without changing clip metadata or project duration',()=>{
+ let p=m.newProject();for(const id of ['a','b','c','d','e'])p=m.addClip(p,{...src,id:'src-'+id},id);
+ p=m.editClip(p,'b',{start:2,end:6,speed:.5,title:'b',grade:{contrast:22}});
+ p=m.editClip(p,'d',{start:1,end:4,speed:2,advancedGrade:{skinGlow:12}});
+ const order=q=>q.clips.map(c=>c.id);
+ const q=m.reorderClips(p,['d','b'],5);
+ assert.deepEqual(order(q),['a','c','e','b','d']);
+ assert.equal(m.totalDuration(q),m.totalDuration(p));assert.ok(q.clips.every(c=>p.clips.includes(c)));
+ assert.deepEqual(order(m.reorderClips(p,['d','b'],0)),['b','d','a','c','e']);
+ assert.equal(m.reorderClips(p,['b','c'],3),p);
+ assert.deepEqual(order(p),['a','b','c','d','e']);
+ for(const bad of [[],['b','b'],['missing'],null])assert.throws(()=>m.reorderClips(p,bad,0));
+ for(const boundary of [-1,6,1.1,'2',NaN])assert.throws(()=>m.reorderClips(p,['b'],boundary));
+});
+test('batch duplication and deletion are atomic, non-destructive, draft-compatible and retain history sources',async()=>{
+ let p=m.newProject();for(const id of ['a','b','c','d'])p=m.addClip(p,{...src,id:'src-'+id},id);
+ p=m.editClip(p,'a',{start:2,end:6,speed:2,title:'A',grade:{brightness:10},advancedGrade:{skinGlow:8}});
+ const q=m.duplicateClips(p,['c','a'],['copy-a','copy-c']);
+ assert.deepEqual(q.clips.map(c=>c.id),['a','b','c','copy-a','copy-c','d']);
+ assert.deepEqual(q.clips[3],{...p.clips[0],id:'copy-a'});
+ assert.equal(q.clips[3].source,p.clips[0].source);assert.notEqual(q.clips[3].grade,p.clips[0].grade);
+ const r=m.removeClips(q,['a','c','d']);
+ assert.deepEqual(r.clips.map(c=>c.id),['b','copy-a','copy-c']);
+ assert.equal(m.removeClips(r,['b','copy-a','copy-c']).clips.length,0);
+ const h=m.appendHistory([p,q],1,r);
+ assert.deepEqual(m.unreferencedSourceIds(h.history,['src-a','src-b','src-c','src-d','unused']),['unused']);
+ const draft=await import('../../web/video-draft.mjs');
+ assert.deepEqual(draft.parseVideoDraft(draft.serializeVideoDraft(q)).project,q);
+ for(const ids of [['a'],['same','same'],['a','copy'],['x','bad id']])assert.throws(()=>m.duplicateClips(p,['a','c'],ids));
+ for(const ids of [[],['x'],['a','a'],null])assert.throws(()=>m.removeClips(p,ids));
+});
+test('drop index uses nearest original cut and ruler intervals are bounded and zoom-aware',()=>{
+ let p=m.addClip(m.addClip(m.newProject(),src,'a'),{...src,id:'s2'},'b');
+ p=m.editClip(p,'a',{start:1,end:5,speed:.5});p=m.editClip(p,'b',{start:2,end:6,speed:2});
+ const t=m.buildTimeline(p);
+ for(const [time,index] of [[-1,0],[3.99,0],[4,1],[7.99,1],[8,1],[9,2],[20,2]])assert.equal(m.timelineDropIndex(t,time),index);
+ assert.throws(()=>m.timelineDropIndex(t,NaN));
+ const fit=m.timelineRulerTicks(50,300),zoom=m.timelineRulerTicks(50,1200);
+ assert.ok(zoom.step<fit.step);assert.ok(zoom.ticks.length>fit.ticks.length);
+ for(const [duration,width] of [[.1,300],[65,500],[3600,8000],[Number.MAX_SAFE_INTEGER,10000]]){
+  const {step,ticks}=m.timelineRulerTicks(duration,width);
+  assert.equal(ticks[0],0);assert.ok(ticks.length<=129);assert.ok(ticks.every(x=>x>=0&&x<=duration));
+  assert.ok(step>0);assert.ok(ticks.every((x,i)=>i===0||x>ticks[i-1]));
+ }
+ assert.equal(m.timelineRulerLabel(.05,.01),'0.05s');assert.equal(m.timelineRulerLabel(65,1),'1:05');
+ assert.equal(m.timelineRulerLabel(3661,1),'1:01:01');
+ assert.deepEqual(m.timelineRulerTicks(0,300),{step:0,ticks:[0]});
+ assert.throws(()=>m.timelineRulerTicks(10,0));
+});

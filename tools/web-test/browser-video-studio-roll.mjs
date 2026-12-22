@@ -1,4 +1,4 @@
-// Local-only browser acceptance for roll, slide, visual timeline, zoom, snapping and thumbnails. Default: Chromium + WebKit.
+// Local-only browser acceptance for timeline edit gestures, thumbnails, zoom, ruler and batch operations. Default: Chromium + WebKit.
 // --system-chromium allows a targeted run with an installed Chromium binary.
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -103,7 +103,9 @@ try{
     assert.equal(await page.locator('#visualPlayhead').evaluate(el=>el.style.getPropertyValue('--playhead-pos')),'0%');
     await page.waitForFunction(()=>document.querySelectorAll('#visualTrack [data-thumbnail="true"]').length===3,{},{timeout:30000});
     const zoom=page.locator('#visualZoom'),viewport=page.locator('#visualViewport');
+    const fitTicks=await page.locator('#visualRuler .visual-ruler-tick').count();assert.ok(fitTicks>0);
     await zoom.selectOption('4');
+    assert.ok(await page.locator('#visualRuler .visual-ruler-tick').count()>fitTicks);
     assert.ok(await viewport.evaluate(el=>el.scrollWidth>=el.clientWidth*3.9),'zoom creates an internal scroll rail');
     await scrub.press('End');
     await page.waitForFunction(()=>document.querySelector('#visualTrack .visual-clip:last-child').getAttribute('aria-pressed')==='true'&&!document.querySelector('#trim').matches(':disabled'));
@@ -121,9 +123,35 @@ try{
     await page.waitForFunction(()=>!document.querySelector('#trim').matches(':disabled')&&Number(document.querySelector('#start').value)===0);
     await page.locator('#undo').click();await page.waitForFunction(()=>!document.querySelector('#trim').matches(':disabled'));
     assert.equal(await start.inputValue(),'1.50');
+    const originalOrder=await clips.allInnerTexts();
+    await page.locator('#visualReorder').click();
+    const lastBlock=visual.last();await lastBlock.scrollIntoViewIfNeeded();
+    const lastRect=await lastBlock.boundingBox(),reorderRail=await page.locator('#visualTrack').boundingBox();
+    const rx=lastRect.x+lastRect.width/2,ry=lastRect.y+lastRect.height/2;
+    await page.mouse.move(rx,ry);await page.mouse.down();await page.mouse.move(reorderRail.x+2,ry,{steps:8});
+    assert.equal(await page.locator('#visualDropLine').isVisible(),true);
+    assert.deepEqual(await clips.allInnerTexts(),originalOrder,'no reorder before drop');
+    await page.mouse.up();
+    await page.waitForFunction(()=>!document.querySelector('#trim').matches(':disabled'));
+    assert.deepEqual(await clips.allInnerTexts(),[originalOrder[2],originalOrder[0],originalOrder[1]]);
+    await page.locator('#undo').click();await page.waitForFunction(()=>!document.querySelector('#trim').matches(':disabled'));
+    assert.deepEqual(await clips.allInnerTexts(),originalOrder);
+    await page.locator('#visualReorder').click();
+    await visual.first().click();await page.waitForFunction(()=>!document.querySelector('#trim').matches(':disabled'));
+    await page.locator('#visualMulti').click();await visual.last().click();
+    assert.equal(await page.locator('#visualBatchCount').innerText(),'2 selected');
+    await page.locator('#visualBatchDuplicate').click();
+    await page.waitForFunction(()=>document.querySelectorAll('#clips button').length===5&&!document.querySelector('#trim').matches(':disabled'));
+    assert.deepEqual(await clips.allInnerTexts(),[...originalOrder,originalOrder[0],originalOrder[2]]);
+    await page.locator('#undo').click();await page.waitForFunction(()=>document.querySelectorAll('#clips button').length===3&&!document.querySelector('#trim').matches(':disabled'));
+    await page.locator('#visualSelectAll').click();await page.locator('#visualBatchDelete').click();
+    await page.waitForFunction(()=>document.querySelectorAll('#clips button').length===0);
+    assert.equal(await page.locator('#visualTimeline').isVisible(),false);
+    await page.locator('#undo').click();await page.waitForFunction(()=>document.querySelectorAll('#clips button').length===3&&!document.querySelector('#trim').matches(':disabled'));
+    assert.deepEqual(await clips.allInnerTexts(),originalOrder);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'no viewport overflow');
     assert.deepEqual(errors,[]);
-    console.log('PASS',name,width,'roll, slide, drag, scrub, zoom, thumbnails, snapping and export hold');
+    console.log('PASS',name,width,'timeline editing, zoom, ruler, reorder, batch duplicate/delete and export hold');
     await page.close();
    }
   }finally{await browser.close();}

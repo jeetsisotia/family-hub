@@ -290,6 +290,46 @@ export function trimTimelineClip(p,id,edge,delta){
      }))throw new Error('The timeline cannot represent this trim.');
   return next;
 }
+// Batch selection is a view concern: never persist it in a project/draft.
+function checkedClipSelection(p,ids){
+  if(!Array.isArray(ids)||!ids.length||new Set(ids).size!==ids.length)throw new Error('Choose distinct clips.');
+  const chosen=new Set(ids),clips=p.clips.filter(c=>chosen.has(c.id));
+  if(clips.length!==ids.length)throw new Error('A selected clip is missing.');
+  buildTimeline(p);for(const c of clips)validateTimelineEditClip(c);
+  return {chosen,clips};
+}
+// Boundary is an insertion slot in the original project (0 through length).
+// Selected clips move together in original timeline order.
+export function reorderClips(p,ids,boundary){
+  const {chosen,clips}=checkedClipSelection(p,ids);
+  if(!Number.isInteger(boundary)||boundary<0||boundary>p.clips.length)throw new Error('Invalid drop boundary.');
+  const remaining=p.clips.filter(c=>!chosen.has(c.id));
+  const slot=p.clips.slice(0,boundary).filter(c=>!chosen.has(c.id)).length;
+  const order=remaining.slice(0,slot).concat(clips,remaining.slice(slot));
+  if(order.every((c,i)=>c===p.clips[i]))return p;
+  const next={...p,clips:order},before=buildTimeline(p),after=buildTimeline(next);
+  if(Math.abs(after.duration-before.duration)>1e-9)throw new Error('The reordered timeline cannot preserve project duration.');
+  return next;
+}
+export function removeClips(p,ids){
+  const {chosen}=checkedClipSelection(p,ids);
+  const next={...p,clips:p.clips.filter(c=>!chosen.has(c.id))};
+  buildTimeline(next);return next;
+}
+// New IDs correspond to selected clips in timeline order. Copies form one
+// contiguous block after the last selected original and share source media.
+export function duplicateClips(p,ids,newIds){
+  const {chosen,clips}=checkedClipSelection(p,ids);
+  if(!Array.isArray(newIds)||newIds.length!==clips.length||new Set(newIds).size!==newIds.length)throw new Error('Choose distinct copy IDs.');
+  const existing=new Set(p.clips.map(c=>c.id));
+  const copies=clips.map((c,i)=>{
+    const id=identifier(newIds[i]);if(existing.has(id))throw new Error('Duplicate clip ID.');
+    return setAdvancedState({...c,id,grade:{...c.grade}},clipAdvancedGrade(c));
+  });
+  let end=p.clips.length;while(end>0&&!chosen.has(p.clips[end-1].id))end--;
+  const next={...p,clips:p.clips.slice(0,end).concat(copies,p.clips.slice(end))};
+  buildTimeline(next);return next;
+}
 export function moveClip(p,id,delta) {
   const i=locate(p,id); if(delta!==-1&&delta!==1) throw new Error('Invalid direction.');
   const j=i+delta; if(j<0||j>=p.clips.length) return p;
@@ -339,6 +379,38 @@ export function snapTimelineTime(t,time,tolerance,exclude=null){
     if(gap===0)return candidate;
   }
   return best;
+}
+// Convert a project coordinate to the closest original insertion slot.
+export function timelineDropIndex(t,time){
+  if(typeof time!=='number'||!Number.isFinite(time))throw new Error('Invalid drop position.');
+  if(!t.segments.length||time<=0)return 0;
+  if(time>=t.duration)return t.segments.length;
+  const s=locateTimelineTime(t,time).segment;
+  return time-s.projectStart<s.projectEnd-time?s.index:s.index+1;
+}
+// Readable, bounded 1/2/5 ruler intervals with a minimum visual spacing.
+export function timelineRulerTicks(duration,width){
+  finite(duration,0,Number.MAX_SAFE_INTEGER,'ruler duration');
+  finite(width,1,Number.MAX_SAFE_INTEGER,'ruler width');
+  if(!duration)return {step:0,ticks:[0]};
+  const target=Math.max(duration/128,duration*76/width);
+  if(target<=0)return {step:duration,ticks:[0]};
+  const power=10**Math.floor(Math.log10(target)),scaled=target/power;
+  const step=(scaled<=1?1:scaled<=2?2:scaled<=5?5:10)*power;
+  const ticks=[];
+  for(let i=0;i<=128;i++){
+    const time=i*step;if(time>duration)break;ticks.push(time);
+  }
+  return {step,ticks};
+}
+export function timelineRulerLabel(time,step){
+  finite(time,0,Number.MAX_SAFE_INTEGER,'ruler time');
+  finite(step,0,Number.MAX_VALUE,'ruler step');
+  const precision=step>0&&step<1?Math.min(6,Math.max(0,Math.ceil(-Math.log10(step)))):0;
+  if(time<60)return time.toFixed(precision)+'s';
+  const hours=Math.floor(time/3600),minutes=Math.floor(time/60)%60,seconds=time%60;
+  const sec=seconds.toFixed(precision).padStart(precision?3+precision:2,'0');
+  return hours?hours+':'+String(minutes).padStart(2,'0')+':'+sec:minutes+':'+sec;
 }
 export const TIMELINE_THUMB_LIMIT=24;
 // Sample one representative source frame per visible clip, not a filmstrip.

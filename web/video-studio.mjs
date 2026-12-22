@@ -969,10 +969,10 @@ function sync(){
   const p=project(),c=current(),block=busy()||loading;
   $('clips').replaceChildren(...p.clips.map(clip=>{
     const li=document.createElement('li');li.className='clip';const b=document.createElement('button');
-    b.type='button';b.disabled=busy();b.setAttribute('aria-pressed',String(clip.id===selected));
+    b.type='button';b.disabled=busy();b.setAttribute('aria-pressed',String(typeof visualIsPressed==='function'?visualIsPressed(clip.id):clip.id===selected));
     const name=document.createElement('span');name.className='clip-name';name.textContent=clip.source.name;
     const range=document.createElement('span');range.className='clip-range';range.textContent=clip.start.toFixed(2)+'–'+clip.end.toFixed(2)+'s'+(clipSpeed(clip)===1?'':' · '+clipSpeed(clip)+'× · '+clipDuration(clip).toFixed(2)+'s');
-    b.append(name,range);b.onclick=()=>choose(clip.id);li.append(b);return li;
+    b.append(name,range);b.onclick=()=>typeof visualClipAction==='function'?visualClipAction(clip.id,true):choose(clip.id);li.append(b);return li;
   }));
   $('duration').textContent=stamp(totalDuration(p))+' total';
   syncProjectTransport();syncAutoEdit();syncDraft();
@@ -1009,7 +1009,10 @@ function visualTimelineUI(){
   const ui={root:$('visualTimeline'),track:$('visualTrack'),seek:$('visualSeek'),time:$('visualTime'),
     playhead:$('visualPlayhead'),start:$('visualTrimStart'),end:$('visualTrimEnd'),ghost:$('visualGhost'),hint:$('visualTrimHint')};
   if(!Object.values(ui).every(Boolean))return null;
-  return {...ui,viewport:$('visualViewport'),rail:$('visualRail'),zoom:$('visualZoom'),snap:$('visualSnap')};
+  return {...ui,viewport:$('visualViewport'),rail:$('visualRail'),zoom:$('visualZoom'),snap:$('visualSnap'),
+    multi:$('visualMulti'),reorder:$('visualReorder'),batch:$('visualBatchActions'),count:$('visualBatchCount'),
+    all:$('visualSelectAll'),clear:$('visualClearSelected'),duplicate:$('visualBatchDuplicate'),delete:$('visualBatchDelete'),
+    reorderHint:$('visualReorderHint'),drop:$('visualDropLine'),ruler:$('visualRuler')};
 }
 const visualHint='Drag In or Out to trim, or use arrow keys (Shift for larger steps). Following clips move with the trim.';
 const visualPercent=(value,total)=>String(total>0?Math.max(0,Math.min(100,value/total*100)):0)+'%';
@@ -1018,6 +1021,193 @@ let thumbOwner=null,thumbSelected=null,thumbBlocked=null,thumbRevision=0,thumbTi
 const thumbCache=new Map();
 const visualExtras=ui=>!!(ui.viewport&&ui.rail&&ui.zoom&&ui.snap);
 const visualSnapEnabled=ui=>visualExtras(ui)&&!!ui.snap.checked&&typeof editorCore.snapTimelineTime==='function';
+let batchOwner=null,batchMode=false,batchRevision=0,batchPainted=-1,reorderMode=false,visualReorderDrag=null,reorderSuppress=null;
+const batchIds=new Set();
+let rulerState=null;
+function visualBatchUI(ui){
+  return !!(ui&&ui.multi&&ui.reorder&&ui.batch&&ui.count&&ui.all&&ui.clear&&ui.duplicate&&ui.delete&&ui.reorderHint&&ui.drop);
+}
+function batchCoreReady(){
+  return ['reorderClips','removeClips','duplicateClips','timelineDropIndex'].every(k=>typeof editorCore[k]==='function');
+}
+function batchReady(ui){
+  return visualBatchUI(ui)&&batchCoreReady()&&batchOwner===project()&&!busy()&&!loading&&!document.hidden&&project().clips.length>0;
+}
+function orderedBatchIds(p=project()){
+  return batchOwner===p&&batchMode?p.clips.filter(c=>batchIds.has(c.id)).map(c=>c.id):[];
+}
+function visualIsPressed(id){
+  return batchMode&&batchOwner===project()?batchIds.has(id):id===selected;
+}
+function visualClipAction(id,allowLoading=false){
+  if(busy()||document.hidden||(!allowLoading&&loading))return;
+  const p=project();if(!p.clips.some(c=>c.id===id))return;
+  if(batchMode&&batchOwner===p){
+    if(loading)return;
+    const ui=visualTimelineUI();cancelVisualReorder(ui);
+    if(batchIds.has(id))batchIds.delete(id);else batchIds.add(id);
+    batchRevision++;refreshVisualTimeline();return;
+  }
+  const ui=visualTimelineUI();if(ui){cancelVisualTrim(ui);cancelVisualReorder(ui);}
+  resetVisualScrub();void choose(id);
+}
+function syncVisualBatch(ui,rebuilt){
+  if(!visualBatchUI(ui))return;
+  const p=project(),changed=batchOwner!==p;
+  if(changed||document.hidden||!p.clips.length){
+    cancelVisualReorder(ui);batchIds.clear();batchOwner=p;batchRevision++;
+    if(document.hidden||!p.clips.length){batchMode=false;reorderMode=false;}
+  }
+  if(visualReorderDrag&&!validVisualReorder(ui,visualReorderDrag))cancelVisualReorder(ui);
+  const ready=batchReady(ui),count=batchMode?batchIds.size:0;
+  ui.multi.disabled=!ready;ui.reorder.disabled=!ready;
+  ui.multi.setAttribute('aria-pressed',String(batchMode));ui.reorder.setAttribute('aria-pressed',String(reorderMode));
+  ui.batch.hidden=!batchMode;ui.count.textContent=count+' selected';
+  ui.all.disabled=!ready||count===p.clips.length;ui.clear.disabled=!ready||count===0;
+  ui.delete.disabled=!ready||count===0;ui.duplicate.disabled=ui.delete.disabled;
+  ui.reorderHint.hidden=!reorderMode;ui.track.setAttribute('data-reorder',String(reorderMode&&ready));
+  if(!visualReorderDrag&&ui.reorderHint.textContent!==reorderHint)ui.reorderHint.textContent=reorderHint;
+  if(rebuilt||batchPainted!==batchRevision){
+    const list=$('clips'),listButtons=list?.querySelectorAll?.('button');
+    for(let i=0;i<p.clips.length;i++){
+      const id=p.clips[i].id,b=ui.track.children[i],pressed=visualIsPressed(id);
+      if(b){b.setAttribute('aria-pressed',String(pressed));if(batchMode&&id===selected)b.setAttribute('data-active','true');else b.removeAttribute('data-active');}
+      if(listButtons?.[i])listButtons[i].setAttribute('aria-pressed',String(pressed));
+    }
+    batchPainted=batchRevision;
+  }
+}
+const reorderHint='Drag a clip to a cut, or use Alt + arrow keys. Select multiple clips to move them together.';
+function cancelVisualReorder(ui,suppress=true){
+  const old=visualReorderDrag;visualReorderDrag=null;
+  if(ui?.drop)ui.drop.hidden=true;
+  if(ui?.reorderHint)ui.reorderHint.textContent=reorderHint;
+  if(old){
+    if(old.moved&&suppress)reorderSuppress=old.button;
+    old.button.removeAttribute('data-dragging');
+    try{if(old.button.hasPointerCapture(old.pointerId))old.button.releasePointerCapture(old.pointerId);}catch{}
+  }
+}
+function validVisualReorder(ui,d){
+  if(!d||!batchReady(ui)||!reorderMode||d.owner!==project()||d.revision!==batchRevision)return false;
+  const p=project(),t=timeline();
+  return d.ids.every(id=>{const segment=t.byId.get(id);return !!segment&&sources.has(p.clips[segment.index].source.id);});
+}
+function visualMoveIds(id){
+  if(batchMode){if(!batchIds.has(id))return [];return orderedBatchIds();}
+  return [id];
+}
+function applyVisualBatch(ui,kind,ids,boundary=null){
+  if(!batchReady(ui)||!ids.length)return;
+  const p=project();
+  const t=timeline();if(ids.some(id=>{const segment=t.byId.get(id);return !segment||!sources.has(p.clips[segment.index].source.id);}))return;
+  try{
+    let next,focus=selected;
+    if(kind==='move'){
+      next=editorCore.reorderClips(p,ids,boundary);focus=ids.includes(selected)?selected:ids[0];
+    }else if(kind==='duplicate'){
+      const newIds=ids.map(()=>uuid());next=editorCore.duplicateClips(p,ids,newIds);focus=newIds[0];
+    }else if(kind==='delete'){
+      next=editorCore.removeClips(p,ids);
+      if(!next.clips.some(c=>c.id===focus))focus=next.clips[Math.min(p.clips.findIndex(c=>c.id===focus),next.clips.length-1)]?.id??null;
+    }else return;
+    if(next!==p){cancelVisualTrim(ui);cancelVisualReorder(ui);resetVisualScrub();previewStop();commit(next,focus,true);}
+    else refreshVisualTimeline();
+  }catch(e){status(errorText(e));refreshVisualTimeline();}
+}
+function drawVisualReorder(ui,d,x,y){
+  if(!validVisualReorder(ui,d)||!Number.isFinite(x))return false;
+  let rect=ui.track.getBoundingClientRect();
+  if(!Number.isFinite(rect.width)||!Number.isFinite(rect.left)||rect.width<=0||Math.abs(rect.width-d.width)>1)return false;
+  if(Math.abs(x-d.origin)<5&&!d.moved)return true;
+  if(!d.moved){d.moved=true;d.button.setAttribute('data-dragging','true');}
+  if(Number.isFinite(y)&&Number.isFinite(rect.top)&&Number.isFinite(rect.bottom)&&(y<rect.top-48||y>rect.bottom+48)){
+    d.boundary=null;ui.drop.hidden=true;ui.reorderHint.textContent='Move back over the timeline to drop.';return true;
+  }
+  if(ui.viewport&&visualZoomFactor>1){
+    const view=ui.viewport.getBoundingClientRect();
+    if(x<view.left+24)ui.viewport.scrollLeft=Math.max(0,ui.viewport.scrollLeft-24);
+    else if(x>view.right-24)ui.viewport.scrollLeft+=24;
+    rect=ui.track.getBoundingClientRect();
+  }
+  const t=timeline(),time=(x-rect.left)/rect.width*t.duration;
+  d.boundary=editorCore.timelineDropIndex(t,time);
+  const at=d.boundary===t.segments.length?t.duration:t.segments[d.boundary].projectStart;
+  ui.drop.style.setProperty('--drop-pos',visualPercent(at,t.duration));ui.drop.hidden=false;
+  ui.reorderHint.textContent=d.boundary===t.segments.length?'Drop at end of timeline.':'Drop before clip '+(d.boundary+1)+'.';
+  return true;
+}
+function wireVisualReorder(ui,b,id,p){
+  if(!visualBatchUI(ui))return;
+  b.addEventListener('pointerdown',e=>{
+    reorderSuppress=null;
+    if(e.button!==0||e.isPrimary===false||visualReorderDrag||visualDrag||!reorderMode||!batchReady(ui)||p!==project()||!Number.isFinite(e.clientX))return;
+    const ids=visualMoveIds(id),rect=ui.track.getBoundingClientRect();
+    if(!ids.length||!Number.isFinite(rect.width)||rect.width<=0)return;
+    const d={owner:p,revision:batchRevision,ids,button:b,pointerId:e.pointerId,origin:e.clientX,width:rect.width,moved:false,boundary:null};
+    if(!validVisualReorder(ui,d))return;
+    resetVisualScrub();previewStop();
+    try{b.setPointerCapture(e.pointerId);}catch{return;}
+    visualReorderDrag=d;thumbBlocked=true;stopVisualThumbnails();b.focus({preventScroll:true});
+  });
+  b.addEventListener('pointermove',e=>{
+    const d=visualReorderDrag;if(d?.button!==b||d.pointerId!==e.pointerId)return;
+    if(!drawVisualReorder(ui,d,e.clientX,e.clientY)){cancelVisualReorder(ui);refreshVisualTimeline();}
+    else if(d.moved)e.preventDefault();
+  });
+  b.addEventListener('pointerup',e=>{
+    const d=visualReorderDrag;if(d?.button!==b||d.pointerId!==e.pointerId)return;
+    const valid=drawVisualReorder(ui,d,e.clientX,e.clientY),moved=d.moved;
+    cancelVisualReorder(ui);
+    if(valid&&moved&&d.boundary!==null){e.preventDefault();applyVisualBatch(ui,'move',d.ids,d.boundary);}
+    else refreshVisualTimeline();
+  });
+  for(const event of ['pointercancel','lostpointercapture'])b.addEventListener(event,e=>{
+    if(visualReorderDrag?.button===b&&visualReorderDrag.pointerId===e.pointerId){cancelVisualReorder(ui);refreshVisualTimeline();}
+  });
+  b.addEventListener('keydown',e=>{
+    reorderSuppress=null;
+    if(e.key==='Escape'&&visualReorderDrag){e.preventDefault();cancelVisualReorder(ui);refreshVisualTimeline();return;}
+    if(!e.altKey||!['ArrowLeft','ArrowRight'].includes(e.key)||!reorderMode||!batchReady(ui)||p!==project())return;
+    const ids=visualMoveIds(id);if(!ids.length)return;
+    e.preventDefault();const t=timeline(),first=t.byId.get(ids[0]).index,last=t.byId.get(ids.at(-1)).index;
+    const boundary=e.key==='ArrowLeft'?Math.max(0,first-1):Math.min(p.clips.length,last+2);
+    applyVisualBatch(ui,'move',ids,boundary);
+  });
+}
+function updateVisualRuler(ui,t){
+  if(!ui.ruler||!ui.rail||typeof editorCore.timelineRulerTicks!=='function'||typeof editorCore.timelineRulerLabel!=='function')return;
+  const width=ui.track.getBoundingClientRect().width;
+  if(!t.duration||!Number.isFinite(width)||width<1){ui.ruler.hidden=true;ui.rail.removeAttribute('data-ruler');rulerState=null;return;}
+  if(rulerState?.duration===t.duration&&Math.abs(rulerState.width-width)<1)return;
+  const {step,ticks}=editorCore.timelineRulerTicks(t.duration,width);
+  const nodes=ticks.map(time=>{
+    const tick=document.createElement('div'),label=document.createElement('span');
+    tick.className='visual-ruler-tick';tick.style.setProperty('--tick-pos',visualPercent(time,t.duration));
+    if(time/t.duration>.92)tick.setAttribute('data-end','true');
+    label.textContent=editorCore.timelineRulerLabel(time,step);tick.append(label);return tick;
+  });
+  ui.ruler.replaceChildren(...nodes);ui.ruler.hidden=false;ui.rail.setAttribute('data-ruler','true');
+  rulerState={duration:t.duration,width};
+}
+function initVisualBatch(ui){
+  if(!visualBatchUI(ui))return;
+  ui.multi.addEventListener('click',()=>{
+    if(!batchReady(ui))return;
+    cancelVisualTrim(ui);cancelVisualReorder(ui);resetVisualScrub();
+    batchMode=!batchMode;batchIds.clear();if(batchMode&&current())batchIds.add(selected);
+    batchRevision++;refreshVisualTimeline();
+  });
+  ui.reorder.addEventListener('click',()=>{
+    if(!batchReady(ui))return;
+    cancelVisualTrim(ui);cancelVisualReorder(ui);resetVisualScrub();reorderMode=!reorderMode;
+    batchRevision++;refreshVisualTimeline();
+  });
+  ui.all.addEventListener('click',()=>{if(batchReady(ui)&&batchMode){cancelVisualReorder(ui);for(const c of project().clips)batchIds.add(c.id);batchRevision++;refreshVisualTimeline();}});
+  ui.clear.addEventListener('click',()=>{if(batchReady(ui)&&batchMode){cancelVisualReorder(ui);batchIds.clear();batchRevision++;refreshVisualTimeline();}});
+  ui.duplicate.addEventListener('click',()=>{if(batchMode)applyVisualBatch(ui,'duplicate',orderedBatchIds());});
+  ui.delete.addEventListener('click',()=>{if(batchMode)applyVisualBatch(ui,'delete',orderedBatchIds());});
+}
 function visualSnapTime(ui,t,time,width,exclude=null){
   if(!visualSnapEnabled(ui)||!Number.isFinite(width)||width<=0)return time;
   return editorCore.snapTimelineTime(t,time,Math.min(.5,t.duration/width*8),exclude);
@@ -1050,7 +1240,7 @@ function stopVisualThumbnails(clear=false){
   if(clear)thumbCache.clear();
 }
 function visualThumbnailAllowed(p){
-  return p===project()&&!busy()&&!loading&&!document.hidden&&player.paused&&!sequenceRun&&!visualDrag&&!visualScrub;
+  return p===project()&&!busy()&&!loading&&!document.hidden&&player.paused&&!sequenceRun&&!visualDrag&&!visualScrub&&!visualReorderDrag;
 }
 function queueVisualThumbnails(ui){
   if(!visualExtras(ui)||typeof editorCore.timelineThumbnailPlan!=='function')return;
@@ -1112,20 +1302,20 @@ function syncVisualExtras(ui,t,time,rebuilt){
     visualZoomFactor=1;ui.zoom.value='1';ui.rail.style.width='100%';ui.viewport.scrollLeft=0;
   }
   ui.zoom.disabled=busy()||loading||document.hidden||!t.segments.length;ui.snap.disabled=ui.zoom.disabled;
-  if(rebuilt)paintVisualThumbnails(ui,p);
+  if(rebuilt){paintVisualThumbnails(ui,p);updateVisualRuler(ui,t);}
   if(selectionChanged)visualCenterPending=true;
   if(visualCenterPending&&t.byId.has(selected)){
     centerVisualTime(ui,t,loading?t.byId.get(selected).projectStart:time);
     if(!loading)visualCenterPending=false;
   }
-  if(!visualDrag&&(visualScrub||!player.paused||sequenceRun))centerVisualTime(ui,t,time,true);
+  if(!visualDrag&&!visualReorderDrag&&(visualScrub||!player.paused||sequenceRun))centerVisualTime(ui,t,time,true);
   const stateChanged=changed||selectionChanged||thumbBlocked!==blocked;
   thumbOwner=p;thumbSelected=selected;thumbBlocked=blocked;
   if(blocked){if(stateChanged)stopVisualThumbnails(document.hidden);if(document.hidden)paintVisualThumbnails(ui,p);}
   else if(stateChanged)queueVisualThumbnails(ui);
 }
 function visualTrimReady(c){
-  return !!c&&!busy()&&!loading&&previewReady&&!document.hidden&&sources.has(c.source.id)&&
+  return !!c&&!batchMode&&!reorderMode&&!busy()&&!loading&&previewReady&&!document.hidden&&sources.has(c.source.id)&&
     typeof editorCore.trimRangeAtOffset==='function'&&typeof editorCore.trimTimelineClip==='function';
 }
 function visualDragValid(d){
@@ -1156,9 +1346,13 @@ function syncVisualTimeline(t,time){
       const clip=p.clips[segment.index],b=document.createElement('button');
       b.type='button';b.className='visual-clip';b.textContent=clip.source.name;b.title=clip.source.name;
       b.setAttribute('aria-label','Select clip '+(segment.index+1)+': '+clip.source.name);
-      b.setAttribute('aria-pressed',String(clip.id===selected));
+      b.setAttribute('aria-pressed',String(visualIsPressed(clip.id)));
       b.style.width=visualPercent(segment.projectEnd-segment.projectStart,t.duration);
-      b.disabled=blocked;b.onclick=()=>{if(!busy()&&!loading&&!document.hidden&&project()===p){cancelVisualTrim(ui);resetVisualScrub();void choose(clip.id);}};
+      b.disabled=blocked;b.onclick=()=>{
+        if(reorderSuppress===b){reorderSuppress=null;return;}
+        if(project()===p)visualClipAction(clip.id);
+      };
+      wireVisualReorder(ui,b,clip.id,p);
       return b;
     });
     ui.track.replaceChildren(...nodes);visualOwner=p;visualSelected=selected;visualBlocked=blocked;
@@ -1191,8 +1385,9 @@ function syncVisualTimeline(t,time){
     if(seek)seek.value=String(visualScrub.time);
     if(clock)clock.textContent=stamp(visualScrub.time)+' / '+stamp(t.duration);
   }
-  const hint=ready?visualHint:'Select a ready clip to trim. The inspector also supports precise source times.';
+  const hint=batchMode||reorderMode?'Turn off Select clips and Reorder to drag trim handles. The clip inspector still edits the previewed clip.':ready?visualHint:'Select a ready clip to trim. The inspector also supports precise source times.';
   if(!visualDrag&&ui.hint.textContent!==hint)ui.hint.textContent=hint;
+  syncVisualBatch(ui,rebuilt);
   syncVisualExtras(ui,t,visualScrub?.time??time,rebuilt);
 }
 function refreshVisualTimeline(){
@@ -1232,14 +1427,18 @@ function applyVisualTrim(c,edge,delta){
 }
 function initVisualTimeline(){
   const ui=visualTimelineUI();if(!ui)return;
+  initVisualBatch(ui);
+  if(ui.ruler&&typeof ResizeObserver==='function'){
+    const observer=new ResizeObserver(()=>updateVisualRuler(ui,timeline()));observer.observe(ui.track);
+  }else if(ui.ruler&&typeof window!=='undefined')window.addEventListener('resize',()=>updateVisualRuler(ui,timeline()));
   if(visualExtras(ui)){
     ui.zoom.value='1';ui.rail.style.width='100%';
     ui.zoom.addEventListener('change',()=>{
       const factor=Number(ui.zoom.value);
       if(![1,2,4,8].includes(factor)||busy()||loading||document.hidden){ui.zoom.value=String(visualZoomFactor);return;}
-      cancelVisualTrim(ui);resetVisualScrub();visualZoomFactor=factor;ui.rail.style.width=String(factor*100)+'%';
+      cancelVisualTrim(ui);cancelVisualReorder(ui);resetVisualScrub();visualZoomFactor=factor;ui.rail.style.width=String(factor*100)+'%';
       if(factor===1)ui.viewport.scrollLeft=0;else centerVisualTime(ui,timeline(),Number(ui.seek.value));
-      refreshVisualTimeline();queueVisualThumbnails(ui);
+      refreshVisualTimeline();updateVisualRuler(ui,timeline());queueVisualThumbnails(ui);
     });
     ui.snap.addEventListener('change',()=>{if(visualDrag){cancelVisualTrim(ui);refreshVisualTimeline();}});
     ui.viewport.addEventListener('scroll',()=>{
@@ -1250,7 +1449,7 @@ function initVisualTimeline(){
   for(const [edge,handle,key] of [['start',ui.start,'projectStart'],['end',ui.end,'projectEnd']]){
     handle.addEventListener('pointerdown',e=>{
       const c=current();
-      if(e.button!==0||e.isPrimary===false||visualDrag||!visualTrimReady(c)||!Number.isFinite(e.clientX))return;
+      if(e.button!==0||e.isPrimary===false||visualDrag||visualReorderDrag||!visualTrimReady(c)||!Number.isFinite(e.clientX))return;
       const t=timeline(),segment=t.byId.get(c.id),width=ui.track.getBoundingClientRect().width;
       if(!segment||!Number.isFinite(width)||width<=0||!t.duration)return;
       resetVisualScrub();previewStop();
@@ -1287,7 +1486,7 @@ function initVisualTimeline(){
     const t=timeline();let value=Number(ui.seek.value);
     if(!Number.isFinite(value)||value<0||value>t.duration||!t.segments.length)return;
     if(visualSeekPointer)value=visualSnapTime(ui,t,value,ui.seek.getBoundingClientRect().width);
-    cancelVisualTrim(ui);
+    cancelVisualTrim(ui);cancelVisualReorder(ui);
     visualScrub={owner:project(),id:selected,time:value};
     if(visualExtras(ui)){thumbBlocked=true;stopVisualThumbnails();}
     if(sequenceRun||!player.paused||sequenceCompleted)previewStop();

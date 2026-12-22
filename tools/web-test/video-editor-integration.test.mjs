@@ -1214,27 +1214,34 @@ test('slide rejects invalid offsets, stale state and missing source or cached ma
  assert.equal(partial.elements.slideControls.hidden,true);assert.equal(partial.elements.applySlide.events.click,undefined);
 });
 
-async function visualTimelineHarness({oldCore=false,missing=[],extras=false,deferDecode=false}={}){
+async function visualTimelineHarness({oldCore=false,missing=[],extras=false,deferDecode=false,batch=false}={}){
  const {runInNewContext}=await import('node:vm'),m=await import('../../web/video-editor-core.mjs');
  const source={id:'s1',name:'First.mp4',size:32,type:'video/mp4',duration:12,width:640,height:360};
  let initial=m.addClip(m.newProject(),source,'a');initial=m.editClip(initial,'a',{start:2,end:6,speed:.5,grade:{contrast:10}});
  initial=m.addClip(initial,{...source,id:'s2',name:'Second.mp4',duration:4},'b');
+ if(batch){
+  initial=m.addClip(initial,{...source,id:'s3',name:'Third.mp4',duration:4},'c');
+  initial=m.addClip(initial,{...source,id:'s4',name:'Fourth.mp4',duration:2},'d');
+ }
  function element(){
   return {events:{},attrs:{},style:{setProperty(key,value){this[key]=value;}},children:[],hidden:true,disabled:false,value:'',captures:new Set(),
    addEventListener(name,fn){this.events[name]=fn;},setAttribute(k,v){this.attrs[k]=v;},removeAttribute(k){delete this.attrs[k];},
-   replaceChildren(...children){this.children=children;this.rebuilds=(this.rebuilds??0)+1;},getBoundingClientRect(){return {width:240};},
+   replaceChildren(...children){this.children=children;this.rebuilds=(this.rebuilds??0)+1;},append(...children){this.children.push(...children);},getBoundingClientRect(){return {width:240,left:0,right:240};},
    setPointerCapture(id){this.captures.add(id);},hasPointerCapture(id){return this.captures.has(id);},releasePointerCapture(id){this.captures.delete(id);},focus(){}};
  }
  const ids=['visualTimeline','visualTrack','visualSeek','visualTime','visualPlayhead','visualTrimStart','visualTrimEnd','visualGhost','visualTrimHint','projectSeek','projectTime'];
+ if(batch)extras=true;
  if(extras)ids.push('visualViewport','visualRail','visualZoom','visualSnap');
+ if(batch)ids.push('visualMulti','visualReorder','visualBatchActions','visualBatchCount','visualSelectAll','visualClearSelected','visualBatchDuplicate','visualBatchDelete','visualReorderHint','visualDropLine','visualRuler');
  const e=Object.fromEntries(ids.filter(id=>!missing.includes(id)).map(id=>[id,element()]));
  if(extras){
   e.visualViewport.clientWidth=240;e.visualViewport.scrollLeft=0;e.visualSnap.checked=true;
-  e.visualTrack.getBoundingClientRect=()=>({width:240*parseFloat(e.visualRail.style.width||'100%')/100});
+  e.visualTrack.getBoundingClientRect=()=>({width:240*parseFloat(e.visualRail.style.width||'100%')/100,left:-e.visualViewport.scrollLeft,top:50,bottom:98});
  }
  const calls={commits:[],choices:[],stops:0},sources=new Map([['s1',{url:'blob:first'}],['s2',{url:'blob:second'}]]);
+ if(batch){sources.set('s3',{url:'blob:third'});sources.set('s4',{url:'blob:fourth'});}
  const timers=new Map(),decode={created:0,seeks:[],loads:[],unloads:0,active:0,peak:0,release:null};
- let timerId=0;
+ let timerId=0,copyId=0;
  function createElement(tag){
   if(tag==='video'){decode.created++;return {videoWidth:640,videoHeight:360};}
   if(tag==='canvas')return {getContext:()=>({fillRect(){},drawImage(){}}),toDataURL:()=> 'data:image/jpeg;base64,TEST'};
@@ -1248,13 +1255,13 @@ async function visualTimelineHarness({oldCore=false,missing=[],extras=false,defe
   });
  }
  const unload=v=>{if(v.active){v.active=false;decode.active--;decode.unloads++;}};
- const ctx={$:id=>e[id],editorCore:oldCore?{...m,trimRangeAtOffset:undefined,trimTimelineClip:undefined}:m,
+ const ctx={$:id=>e[id],editorCore:oldCore?{...m,trimRangeAtOffset:undefined,trimTimelineClip:undefined,reorderClips:undefined,removeClips:undefined,duplicateClips:undefined}:m,
    owner:initial,selected:'a',loading:false,previewReady:true,blocked:false,document:{hidden:false,createElement},sources,
    setTimeout(fn){const id=++timerId;timers.set(id,fn);return id;},clearTimeout(id){timers.delete(id);},AbortController,
    loadVideo,seekVideo:async(v,time)=>{decode.seeks.push(time);},unload,fitFrame:m.fitFrame,
    player:{paused:true},sequenceRun:null,sequenceCompleted:false,time:2,clipSpeed:m.clipSpeed,locateTimelineTime:m.locateTimelineTime,
    project:()=>ctx.owner,current:()=>ctx.owner.clips.find(c=>c.id===ctx.selected),timeline:()=>m.buildTimeline(ctx.owner),
-   busy:()=>ctx.blocked,stamp:t=>String(t),errorText:e=>e.message,status(){},
+   busy:()=>ctx.blocked,uuid:()=> 'copy-'+(++copyId),stamp:t=>String(t),errorText:e=>e.message,status(){},
    syncProjectTransport(){ctx.syncVisualTimeline(ctx.timeline(),ctx.time);},
    previewStop(){calls.stops++;ctx.sequenceRun=null;ctx.sequenceCompleted=false;ctx.player.paused=true;ctx.syncProjectTransport();},
    commit(next,id,reload){calls.commits.push({next,id,reload});ctx.owner=next;ctx.selected=id;ctx.syncProjectTransport();},
@@ -1264,7 +1271,7 @@ async function visualTimelineHarness({oldCore=false,missing=[],extras=false,defe
  const script=file('video-studio.mjs');
  runInNewContext(script.slice(script.indexOf('let visualOwner='),script.indexOf('async function choose(id')),ctx);
  ctx.initVisualTimeline();ctx.syncProjectTransport();
- const pointer=(handle,name,x,id=1)=>handle.events[name]({button:0,isPrimary:true,pointerId:id,clientX:x,preventDefault(){}});
+ const pointer=(handle,name,x,id=1,y=74)=>handle.events[name]({button:0,isPrimary:true,pointerId:id,clientX:x,clientY:y,preventDefault(){}});
  const flush=async()=>{for(const [id,fn] of [...timers]){timers.delete(id);fn();}await new Promise(resolve=>setImmediate(resolve));};
  return {ctx,m,initial,e,calls,sources,pointer,decode,flush,timers};
 }
@@ -1389,4 +1396,76 @@ test('thumbnail decode is cancelled on stale project or playback, never paints o
  ctx.player.paused=true;ctx.syncProjectTransport();await flush();
  ctx.document.hidden=true;ctx.syncProjectTransport();await flush();assert.equal(decode.active,0);
  assert.ok(e.visualTrack.children.every(b=>!b.attrs['data-thumbnail']));
+});
+
+test('multi-selection toggles independently of preview; batch duplicate/delete each make one edit',async()=>{
+ const {ctx,m,initial,e,calls}=await visualTimelineHarness({batch:true});
+ e.visualMulti.events.click();assert.equal(e.visualBatchCount.textContent,'1 selected');
+ assert.equal(e.visualTrimStart.disabled,true);
+ e.visualTrack.children[2].onclick();assert.equal(e.visualBatchCount.textContent,'2 selected');
+ assert.equal(calls.choices.length,0);assert.equal(ctx.selected,'a');
+ assert.equal(e.visualTrack.children[2].attrs['aria-pressed'],'true');
+ ctx.visualClipAction('c',true);assert.equal(e.visualBatchCount.textContent,'1 selected');
+ ctx.visualClipAction('c',true);assert.equal(e.visualBatchCount.textContent,'2 selected');
+ e.visualBatchDuplicate.events.click();
+ assert.deepEqual(ctx.owner.clips.map(c=>c.id),['a','b','c','copy-1','copy-2','d']);
+ assert.equal(ctx.owner.clips[3].source,initial.clips[0].source);
+ assert.equal(calls.commits.length,1);assert.equal(e.visualBatchCount.textContent,'0 selected');
+ e.visualSelectAll.events.click();assert.equal(e.visualBatchCount.textContent,'6 selected');
+ e.visualClearSelected.events.click();assert.equal(e.visualBatchDelete.disabled,true);
+ e.visualSelectAll.events.click();e.visualBatchDelete.events.click();
+ assert.equal(calls.commits.length,2);assert.equal(ctx.owner.clips.length,0);assert.equal(ctx.selected,null);
+ assert.equal(e.visualTimeline.hidden,true);assert.equal(e.visualBatchActions.hidden,true);
+ assert.equal(m.totalDuration(initial),18);
+});
+test('drag reordered selection as a group with drop indicator; keyboard reorder single clip',async()=>{
+ const {ctx,initial,e,calls,pointer}=await visualTimelineHarness({batch:true});
+ e.visualMulti.events.click();e.visualTrack.children[2].onclick();e.visualReorder.events.click();
+ const block=e.visualTrack.children[0];
+ pointer(block,'pointerdown',40);pointer(block,'pointermove',235);
+ assert.equal(e.visualDropLine.hidden,false);assert.match(e.visualReorderHint.textContent,/Drop at end/);
+ assert.equal(ctx.owner,initial);assert.equal(calls.commits.length,0);
+ pointer(block,'pointerup',235);
+ assert.deepEqual(ctx.owner.clips.map(c=>c.id),['b','d','a','c']);
+ assert.equal(calls.commits.length,1);assert.equal(e.visualDropLine.hidden,true);
+ block.onclick();assert.equal(calls.choices.length,0);
+ e.visualMulti.events.click(); // single clip mode, reorder stays on
+ const first=e.visualTrack.children[0];
+ first.events.keydown({key:'ArrowRight',altKey:true,preventDefault(){}});
+ assert.deepEqual(ctx.owner.clips.map(c=>c.id),['d','b','a','c']);assert.equal(calls.commits.length,2);
+});
+test('reorder cancels on stale scope, invalid geometry, pointer cancellation and no-op drops',async()=>{
+ for(const blocker of ['cancel','lost','escape','hidden','busy','loading','source','project','resize','toggle','outside']){
+  const {ctx,m,initial,e,calls,sources,pointer}=await visualTimelineHarness({batch:true});
+  e.visualReorder.events.click();const block=e.visualTrack.children[0];
+  pointer(block,'pointerdown',40);pointer(block,'pointermove',235);
+  if(blocker==='cancel')pointer(block,'pointercancel',235);
+  if(blocker==='lost')pointer(block,'lostpointercapture',235);
+  if(blocker==='escape')block.events.keydown({key:'Escape',preventDefault(){}});
+  if(blocker==='hidden')ctx.document.hidden=true;
+  if(blocker==='busy')ctx.blocked=true;
+  if(blocker==='loading')ctx.loading=true;
+  if(blocker==='source')sources.delete('s1');
+  if(blocker==='project')ctx.owner=m.editClip(initial,'b',{title:'Changed'});
+  if(blocker==='resize')e.visualTrack.getBoundingClientRect=()=>({width:400,left:0});
+  if(blocker==='toggle')e.visualReorder.events.click();
+  const before=ctx.owner;pointer(block,'pointerup',235,1,blocker==='outside'?300:74);
+  assert.equal(ctx.owner,before,blocker);assert.equal(calls.commits.length,0,blocker);
+  assert.equal(e.visualDropLine.hidden,true,blocker);
+ }
+ const {e,calls,pointer}=await visualTimelineHarness({batch:true});
+ e.visualReorder.events.click();const block=e.visualTrack.children[0];
+ pointer(block,'pointerdown',15);pointer(block,'pointermove',2);pointer(block,'pointerup',2);block.onclick();
+ assert.equal(calls.commits.length,0);assert.equal(calls.choices.length,0);
+});
+test('batch actions reject stale selection, unavailable source and old core; ruler zoom updates without playback rebuild',async()=>{
+ const {ctx,m,initial,e,calls,sources}=await visualTimelineHarness({batch:true});
+ assert.equal(e.visualRuler.hidden,false);const fitCount=e.visualRuler.children.length,renderCount=e.visualRuler.rebuilds;
+ ctx.time=5;ctx.syncProjectTransport();assert.equal(e.visualRuler.rebuilds,renderCount);
+ e.visualZoom.value='4';e.visualZoom.events.change();assert.ok(e.visualRuler.children.length>fitCount);
+ e.visualMulti.events.click();sources.delete('s1');e.visualBatchDelete.events.click();assert.equal(calls.commits.length,0);
+ ctx.owner=m.editClip(initial,'b',{title:'Changed'});e.visualBatchDuplicate.events.click();assert.equal(calls.commits.length,0);
+ ctx.syncProjectTransport();assert.equal(e.visualBatchCount.textContent,'0 selected');
+ const old=await visualTimelineHarness({batch:true,oldCore:true});assert.equal(old.e.visualMulti.disabled,true);assert.equal(old.e.visualReorder.disabled,true);
+ old.e.visualMulti.events.click();old.e.visualBatchDelete.events.click();assert.equal(old.calls.commits.length,0);
 });

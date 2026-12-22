@@ -36,14 +36,26 @@
     <div class="visual-tools" aria-label="Timeline display controls">
       <label>Zoom <select id="visualZoom"><option value="1">Fit · 1×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option></select></label>
       <label class="visual-snap-label"><input id="visualSnap" type="checkbox" checked> Snap to cuts</label>
+      <button id="visualMulti" type="button" aria-pressed="false">Select clips</button>
+      <button id="visualReorder" type="button" aria-pressed="false">Reorder</button>
     </div>
+    <div id="visualBatchActions" class="visual-batch" hidden>
+      <output id="visualBatchCount" aria-live="polite">0 selected</output>
+      <button id="visualSelectAll" type="button">Select all</button>
+      <button id="visualClearSelected" type="button">Clear</button>
+      <button id="visualBatchDuplicate" type="button" disabled>Duplicate selected</button>
+      <button id="visualBatchDelete" type="button" class="danger" disabled>Delete selected</button>
+    </div>
+    <p id="visualReorderHint" class="visual-trim-hint" hidden>Drag a clip to a cut, or use Alt + arrow keys. Select multiple clips to move them together.</p>
     <div class="visual-viewport" id="visualViewport" tabindex="0" aria-label="Scrollable visual timeline">
       <div class="visual-timeline-rail" id="visualRail">
+        <div id="visualRuler" class="visual-ruler" aria-hidden="true" hidden></div>
         <div class="visual-handle-row"><button type="button" id="visualTrimStart" class="visual-handle" role="slider" aria-label="Trim start" aria-describedby="visualTrimHint" disabled>In</button></div>
         <div id="visualTrack" class="visual-track" role="group" aria-label="Proportional project clips with original-frame thumbnails"></div>
         <div class="visual-handle-row"><button type="button" id="visualTrimEnd" class="visual-handle" role="slider" aria-label="Trim end" aria-describedby="visualTrimHint" disabled>Out</button></div>
         <div id="visualPlayhead" class="visual-playhead" aria-hidden="true"></div>
         <div id="visualGhost" class="visual-ghost" aria-hidden="true" hidden></div>
+        <div id="visualDropLine" class="visual-drop-line" aria-hidden="true" hidden></div>
       </div>
     </div>
     <p class="visual-trim-hint" id="visualTrimHint">Select a clip. Drag In or Out to trim, or use arrow keys. Following clips move with the trim.</p>
