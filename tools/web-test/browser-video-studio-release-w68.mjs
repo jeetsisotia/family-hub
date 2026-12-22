@@ -81,7 +81,10 @@ try{
      await page.locator('#draftSave').click();await page.locator('#draftDownload').waitFor({state:'visible'});
      const draft=await download('#draftDownload',engineName+'-'+width+'-draft.json');
      const doc=JSON.parse(await readFile(draft,'utf8'));assert.equal(doc.clips.length,2);
-     page.once('dialog',d=>d.accept());await page.locator('#clear').click();
+     // Verify desktop keyboard activation as well as touch/mouse activation.
+     // Accept the actual confirmation concurrently with the user action.
+     const confirmation=page.waitForEvent('dialog').then(async d=>{assert.equal(d.type(),'confirm');await d.accept();});
+     await Promise.all([confirmation,width===1280?page.locator('#clear').press('Enter'):page.locator('#clear').click()]);
      assert.equal(await page.locator('#clips li').count(),0);
      await page.locator('#draftOpen').setInputFiles(draft);await page.locator('#draftRelink').waitFor({state:'visible'});
      for(const clip of clips){await page.locator('#draftRelink').setInputFiles(clip);await page.waitForFunction(()=>!document.querySelector('#draftRelink').disabled||!document.querySelector('#draftConfirmLabel').hidden);}

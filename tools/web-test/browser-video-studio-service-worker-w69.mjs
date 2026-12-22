@@ -44,8 +44,9 @@ try{
    const options={viewport:{width:390,height:844},isMobile:true,hasTouch:true,acceptDownloads:true,serviceWorkers:'allow'};
    // Use an isolated on-disk profile for Chromium's durable registration
    // test rather than its ephemeral incognito browser context.
-   if(engine===chromium)context=await engine.launchPersistentContext(join(temp,'chromium-profile'),{...options,headless:true,channel:'chromium'});
+   if(engine===chromium)context=await engine.launchPersistentContext(join(temp,'chromium-profile'),{...options,headless:!process.env.DISPLAY,channel:'chromium'});
    else{browser=await engine.launch({headless:true});context=await browser.newContext(options);}
+   console.log('INFO',name,'offline lifecycle browser mode',engine===chromium&&process.env.DISPLAY?'headed':'headless');
    // Keep a non-SARAH document alive while closing every controlled editor
    // document. This represents an ordinary browser with unrelated tabs open,
    // and prevents a headless runner from tearing down the last window.

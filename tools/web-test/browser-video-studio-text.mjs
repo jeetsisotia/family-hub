@@ -80,7 +80,9 @@ try{
          await page.waitForFunction(()=>!document.querySelector('#status').textContent.startsWith('Checking local mixed-audio'),null,{timeout:15000});
        }
        if(await page.locator('#export').isEnabled()){
-         await page.locator('#export').click();await page.locator('#download').waitFor({timeout:65000});
+         await page.locator('#export').click();
+         try{await page.waitForFunction(()=>!document.querySelector('#export-panel').getClientRects().length,null,{timeout:65000});assert.equal(await page.locator('#download').isVisible(),true);}
+         catch(error){throw Error('Text export failed: '+JSON.stringify({engine:name,width,status:await page.locator('#status').textContent(),details:await page.locator('#exportSpec51').textContent()}),{cause:error});}
          const [d]=await Promise.all([page.waitForEvent('download'),page.locator('#download').click()]);
          const path=join(temp,'text-'+width+'-'+name+'.'+d.suggestedFilename().split('.').pop());await d.saveAs(path);
          const rgb=ff(['-ss','1.5','-i',path,'-frames:v','1','-pix_fmt','rgb24','-f','rawvideo','pipe:1']);let white=0;for(let i=0;i<rgb.length;i+=3)if(rgb[i]>200&&rgb[i+1]>200&&rgb[i+2]>200)white++;assert.ok(white>20,'burned-in export text');
