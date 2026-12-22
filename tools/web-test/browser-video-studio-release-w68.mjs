@@ -46,6 +46,16 @@ try{
      assert.equal(await page.locator('#export').isDisabled(),true);
      const started=performance.now();await page.locator('#files').setInputFiles(clips[0]);await ready();
      console.log('METRIC',label,'first import and decoded preview ms',Math.round(performance.now()-started));
+     const sample=()=>page.evaluate(()=>{
+       const v=document.querySelector('#player'),p=document.querySelector('#preview'),direct=document.createElement('canvas');direct.width=direct.height=2;
+       const g=direct.getContext('2d',{willReadFrequently:true});g.drawImage(v,0,0,2,2);
+       return {preview:[...p.getContext('2d').getImageData(p.width/2,p.height/2,1,1).data],direct:[...g.getImageData(1,1,1,1).data],ready:v.readyState,time:v.currentTime,seeking:v.seeking,status:document.querySelector('#status').textContent};
+     });
+     const pixels=await sample();console.log('PIXELS',label,JSON.stringify(pixels));
+     assert.ok(pixels.direct[0]>180&&pixels.direct[2]<80,'decoded source frame must be red: '+JSON.stringify(pixels));
+     assert.ok(pixels.preview[0]>180&&pixels.preview[2]<80,'editor preview must retain the red source: '+JSON.stringify(pixels));
+     const caps=await page.evaluate(()=>({recorder:typeof window.MediaRecorder,canvasCapture:typeof document.createElement('canvas').captureStream,videoEncoder:typeof window.VideoEncoder,audioEncoder:typeof window.AudioEncoder,videoFrame:typeof window.VideoFrame,audioData:typeof window.AudioData,mp4:!!window.MediaRecorder?.isTypeSupported?.('video/mp4'),webm:!!window.MediaRecorder?.isTypeSupported?.('video/webm')}));
+     console.log('CODECS',label,JSON.stringify(caps));
      assert.equal(await page.locator('#export').textContent(),'Save original');
      await page.locator('#export').click();
      const copy=await download('#download',engineName+'-'+width+'-original.mp4');
@@ -78,6 +88,10 @@ try{
      await page.locator('#draftConfirm').check();await page.locator('#draftRestore').click();await ready();
      assert.equal(await page.locator('#clips li').count(),2);assert.equal(Number(await page.locator('#projectSeek').getAttribute('max')),5);
      await page.locator('#export51Controls > summary').click();await page.locator('#exportPreset65').selectOption('share');await page.locator('#exportApply65').click();
+     if(await page.locator('#exportEnqueue51').isDisabled()){
+      await page.locator('#exportFallback55').click();
+      await page.waitForFunction(()=>!document.querySelector('#status').textContent.startsWith('Checking local mixed-audio'),null,{timeout:15000});
+     }
      if(await page.locator('#exportEnqueue51').isEnabled()){
       const enqueue=page.locator('#exportEnqueue51'),run=page.locator('#exportRun51'),row=page.locator('#exportQueue51 .export-queue-row');
       await enqueue.click();await run.click();await page.locator('#export-panel').waitFor({state:'visible'});await page.locator('#cancel').click();

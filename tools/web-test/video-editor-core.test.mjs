@@ -30,7 +30,7 @@ test('unsupported media, malformed intervals and overlarge inputs are rejected',
  for(const patch of [{start:-1},{end:11},{start:7,end:7},{end:NaN},{grade:{brightness:Infinity}},{volume:-1},{title:'x'.repeat(121)}]) assert.throws(()=>m.editClip(p,'c1',patch));
 });
 test('filter neutral, positive and negative controls; invalid values fail', () => {
- assert.equal(m.gradeFilter({brightness:0,contrast:0,saturation:0}),'brightness(1) contrast(1) saturate(1)');
+ assert.equal(m.gradeFilter({brightness:0,contrast:0,saturation:0}),'none');
  assert.equal(m.gradeFilter({brightness:20,contrast:-30,saturation:10}),'brightness(1.2) contrast(0.7) saturate(1.1)');
  assert.throws(()=>m.gradeFilter({brightness:101,contrast:0,saturation:0}));
 });

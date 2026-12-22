@@ -40,3 +40,13 @@ test('explicit compatibility preset keeps audio, caps FPS and respects long stor
   assert.equal(compatibilityPreset55({duration:75,recording:true,disk:true}).engine,'disk');
   for(const opts of [{duration:75,recording:true,disk:false},{duration:181,recording:true,disk:true},{duration:45,recording:false,disk:true},{duration:NaN,recording:true,disk:true}])assert.equal(compatibilityPreset55(opts),null);
 });
+
+test('W71 capability-checked offline compatibility preserves audio and rejects unverified formats',()=>{
+  for(const format of ['mp4','webm']){
+    const p=compatibilityPreset55({duration:45,recording:false,disk:false,offlineAudioFormat:format});
+    assert.equal(p.engine,'offline-audio');assert.equal(p.format,format);assert.equal(p.audioBitrate,128000);assert.equal(p.fps,30);
+    assert.equal(compatibilityPreset55({duration:45,recording:true,disk:false,offlineAudioFormat:format}).engine,'realtime');
+    assert.equal(compatibilityPreset55({duration:61,recording:false,disk:false,offlineAudioFormat:format}),null);
+  }
+  for(const format of [null,'auto','avi',true])assert.equal(compatibilityPreset55({duration:45,recording:false,disk:false,offlineAudioFormat:format}),null);
+});

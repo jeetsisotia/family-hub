@@ -93,7 +93,8 @@ try{
     assert.equal(await page.locator('#audioKeyList li').count(),2);
     await page.locator('#play').click();await page.waitForFunction(()=>document.querySelector('#play').textContent==='Pause');
     await page.waitForFunction(()=>document.querySelector('#player').currentTime>.75);
-    await page.waitForFunction(()=>document.querySelector('#audioMixMeter').value>.005,{},{timeout:10000});
+    try{await page.waitForFunction(()=>document.querySelector('#audioMixMeter').value>.005,{},{timeout:10000});}
+    catch(error){const info=await page.evaluate(()=>({mix:document.querySelector('#audioMixMeter').value,clip:document.querySelector('#audioClipMeter').value,status:document.querySelector('#status').textContent,time:document.querySelector('#player').currentTime,paused:document.querySelector('#player').paused,errors:document.querySelector('#player').error?.message}));throw Error('Audio meter did not indicate actual signal: '+JSON.stringify(info),{cause:error});}
     await page.locator('#play').click();assert.equal(await page.locator('#player').evaluate(el=>el.paused),true);
     assert.equal(await page.locator('#audioMixMeter').evaluate(el=>el.value),0);
     await page.locator('#audioRemoveTrack').click();assert.equal(await page.locator('#audioTracks button').count(),1);

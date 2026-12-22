@@ -1013,6 +1013,9 @@ export function unreferencedSourceIds(history,sourceIds){
 }
 export function gradeFilter(g) {
   const x=grade(g),f=v=>String(Math.round((1+v/100)*100)/100);
+  // Do not invoke the browser's filter compositor for an identity operation.
+  // Some accelerated video-to-canvas paths return transparent/black frames.
+  if(!BASIC_KEYS.some(k=>x[k]!==0))return 'none';
   return 'brightness('+f(x.brightness)+') contrast('+f(x.contrast)+') saturate('+f(x.saturation)+')';
 }
 // Deterministic SDR 8-bit tone correction. All values are bounded and zero is

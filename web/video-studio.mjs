@@ -2788,7 +2788,13 @@ function primeAudioPreview(){
       audioMixer={context,master,clipGain,node,clipPan};clipGain.gain.value=0;
       if(typeof context.createAnalyser==='function')try{
         const clipMeter=context.createAnalyser(),mixMeter=context.createAnalyser();clipMeter.fftSize=mixMeter.fftSize=256;
-        clipGain.connect(clipMeter);master.connect(mixMeter);Object.assign(audioMixer,{clipMeter,mixMeter});
+        // Keep the mix analyser in the live output graph (not a dangling
+        // parallel branch). Some engines only pull connected audio nodes.
+        mixMeter.connect(context.destination);
+        try{master.connect(mixMeter);master.disconnect(context.destination);}
+        catch(e){try{master.disconnect(mixMeter);}catch{}try{mixMeter.disconnect();}catch{}throw e;}
+        audioMixer.mixMeter=mixMeter;
+        clipGain.connect(clipMeter);audioMixer.clipMeter=clipMeter;
       }catch{}
     }
     const context=audioMixer.context;
@@ -3855,20 +3861,45 @@ function initExport51(){
     $('exportCapability51').textContent=v?'Candidate codec: '+(v.supported?'supported':'not reported supported')+' · '+(v.smooth?'smooth estimate':'smoothness not confirmed')+' · '+(v.powerEfficient?'power-efficient estimate':'power efficiency not confirmed')+'. Not proof of hardware use.':'No reliable encoder capability report. Browser-managed recording may still work.';
   };
   $('exportEnqueue51').onclick=()=>{const choice=exportChoice();if(!choice?.plan||choice.plan.stream54)return;try{queue51().add(uuid(),project(),choice);sync();status('Export snapshot queued.');}catch(e){status(errorText(e));}};
-  if($('exportFallback55'))$('exportFallback55').onclick=()=>{
-    if(busy()||loading||!previewReady)return;
-    const p=project();try{
+  if($('exportFallback55'))$('exportFallback55').onclick=async()=>{
+    if(busy()||loading||!previewReady||document.hidden)return;
+    const p=project(),revision=++capabilityRevision51;
+    const live=()=>revision===capabilityRevision51&&p===project()&&!busy()&&!loading&&previewReady&&!document.hidden;
+    try{
       const Audio=window.AudioContext||window.webkitAudioContext;
       const recording=!!Audio&&typeof canvas.captureStream==='function'&&typeof window.MediaRecorder?.isTypeSupported==='function'&&!!editorCore.pickExportMime51(t=>MediaRecorder.isTypeSupported(t),'auto',30);
       const disk=typeof window.navigator?.storage?.getDirectory==='function'&&typeof window.navigator?.locks?.request==='function';
-      const preset=compatibilityPreset55({duration:timeline().duration,recording,disk});
-      if(!preset)throw new Error('No compatible local recording preset. Try a shorter project or a browser with canvas recording and audio support.');
+      const duration=timeline().duration;
+      let preset=compatibilityPreset55({duration,recording,disk});
+      if(!preset&&duration<=60&&typeof window.VideoEncoder==='function'&&typeof window.VideoFrame==='function'&&typeof window.AudioEncoder==='function'&&typeof window.AudioData==='function'&&(window.OfflineAudioContext||window.webkitOfflineAudioContext)&&!p.clips.some(c=>c.visualEffects?.dissolve)){
+        // Probe both encoders against the actual bounded render plan before
+        // modifying settings. The compatibility action never drops audio.
+        const settings=editorCore.exportSettings51({profile:'compact',format:'auto',fps:30,bitrate:0,audioBitrate:128000,encoder:'auto',mode:'encode'});
+        const plan=editorCore.advancedExportPlan51(p,{...editorCore.offlineAudioPlan53(p),offline52:true,offlineAudio53:true},settings);
+        status('Checking local mixed-audio WebCodecs support…');
+        const m=await import('./video-offline-export.mjs');
+        let timer;
+        try{
+          const candidate=await Promise.race([(async()=>{
+            for(const format of ['mp4','webm']){
+              if(!live())return null;
+              const v=await m.supportedEncoder52(plan,format,'no-preference'),a=await m.supportedAudioEncoder53(plan,format);
+              if(v&&a)return format;
+            }
+            return null;
+          })(),new Promise(resolve=>{timer=setTimeout(()=>resolve(null),8000);})]);
+          preset=compatibilityPreset55({duration,recording,disk,offlineAudioFormat:candidate});
+        }finally{clearTimeout(timer);}
+      }
+      if(!live())return;
+      if(!preset)throw new Error('No compatible local video and audio encoder. Try a shorter project or a browser with canvas recording or mixed-audio WebCodecs support.');
       if(preset.engine==='disk')editorCore.longSequenceExportPlan54(p);
       if($('exportPreset65'))$('exportPreset65').value='';
       discardResult();$('exportEngine52').value=preset.engine;$('exportProfile').value=preset.profile;$('exportFormat51').value=preset.format;$('exportFPS51').value=String(preset.fps);
       $('exportBitrate51').value=String(preset.bitrate);$('exportAudio51').value=String(preset.audioBitrate);$('exportEncoder51').value=preset.encoder;$('exportMode51').value=preset.mode;
-      invalidateCapability51();sync();status(exportChoice()?.plan?'Compatibility preset applied: compact, 30 FPS, browser-selected format, with audio.':'Preset selected; this project still has unsupported edits. Check export details.');
-    }catch(e){status(errorText(e));}
+      if(preset.engine==='offline-audio')$('exportHardware52').value='no-preference';
+      invalidateCapability51();sync();status(exportChoice()?.plan?(preset.engine==='offline-audio'?'Compatibility preset applied: compact, 30 FPS, '+preset.format.toUpperCase()+' WebCodecs with mixed audio.':'Compatibility preset applied: compact, 30 FPS, browser-selected format, with audio.'):'Preset selected; this project still has unsupported edits. Check export details.');
+    }catch(e){if(live())status(errorText(e));}
   };
   $('exportRun51').onclick=runExportQueue51;
 }
