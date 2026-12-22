@@ -15,6 +15,8 @@ let draftJob=null,draftDownloadUrl=null;
 let advancedTask=null,advancedState='idle',advancedRendered=null;
 let previewDissolve=null,previewDissolveError=null;
 let sequenceRun=null,sequenceCompleted=false,timelineOwner=null,timelineCache=null,previewFrameOwner=null,previewFrameSize=null;
+let exportWakeLease66=null,diskPurgeBusy67=false;
+let previewQuality66='auto';
 const project=()=>history[cursor], current=()=>project().clips.find(c=>c.id===selected);
 function timeline(){
   const p=project();
@@ -36,6 +38,13 @@ const errorText=e=>e instanceof Error?e.message:'The operation could not be comp
 const aborted=()=>new DOMException('Operation cancelled.','AbortError');
 const signalCheck=s=>{if(s?.aborted)throw aborted();};
 
+async function readEffectText67(file,limit){
+  if(!Number.isSafeInteger(file?.size)||file.size<1||file.size>limit)throw new Error('Choose a nonempty metadata file within its size limit.');
+  const data=await file.arrayBuffer();
+  if(data.byteLength!==file.size||data.byteLength>limit)throw new Error('Metadata file changed or exceeds its size limit.');
+  try{return new TextDecoder('utf-8',{fatal:true}).decode(data);}
+  catch{throw new Error('Metadata file must contain valid UTF-8 text.');}
+}
 function waitFor(el,event,signal,timeout=12000) {
   return new Promise((resolve,reject)=>{
     if(signal?.aborted){reject(aborted());return;}
@@ -422,11 +431,12 @@ function syncProjectTransport(){
   const time=sequenceCompleted?t.duration:segment?timelineTimeForClip(t,selected,Number.isFinite(player.currentTime)?player.currentTime:segment.sourceStart):0;
   bar.hidden=false;seek.max=String(t.duration||1);seek.value=String(time);
   seek.disabled=busy()||loading||!t.segments.length;
-  clock.textContent=stamp(time)+' / '+stamp(t.duration);
+  clock.textContent=stamp(time)+' / '+stamp(t.duration);if(typeof seek.setAttribute==='function')seek.setAttribute('aria-valuetext',stamp(time)+' of '+stamp(t.duration));
   button.disabled=!sequenceRun&&(busy()||loading||!t.segments.length||project().clips.some(clip=>Object.hasOwn(clip,'advancedGrade')));
   button.textContent=sequenceRun?'Stop project':'Play all';
   if(typeof syncVisualTimeline==='function')syncVisualTimeline(t,time);
   if(typeof syncSubtitleTimeline==='function')syncSubtitleTimeline(t,time);
+  if(typeof syncPreviewQuality66==='function')syncPreviewQuality66();
 }
 function previewStop(keepSequence=false){
   if(keepSequence!==true)sequenceRun=null;
@@ -438,18 +448,52 @@ function previewStop(keepSequence=false){
 function updateClock(){
   const c=current();if(!c)return;
   $('seek').value=String(Math.max(c.start,Math.min(c.end,player.currentTime)));
-  $('time').textContent=stamp(Math.max(0,Math.min(c.end,player.currentTime)-c.start)/clipSpeed(c))+' / '+stamp(clipDuration(c));
+  $('time').textContent=stamp(Math.max(0,Math.min(c.end,player.currentTime)-c.start)/clipSpeed(c))+' / '+stamp(clipDuration(c));$('seek').setAttribute?.('aria-valuetext',$('time').textContent);
   syncProjectTransport();
   if(typeof updateCaptionLive60==='function')updateCaptionLive60(c,player.currentTime);
 }
 function resizePreview(c){
   const p=project();
   if(p!==previewFrameOwner){
-    previewFrameSize=projectFrameSize(p,c,p.clips.some(clip=>TONE_KEYS.some(k=>clip.grade[k]))?480:editorCore.restorationPreviewEdge?.(p)??960);
+    const base=p.clips.some(clip=>TONE_KEYS.some(k=>clip.grade[k]))?480:editorCore.restorationPreviewEdge?.(p)??960;
+    const edge=typeof previewQualityEdge66==='function'?previewQualityEdge66(base):base;
+    previewFrameSize=projectFrameSize(p,c,edge);
     previewFrameOwner=p;
   }
   const size=previewFrameSize;
   if(canvas.width!==size.width||canvas.height!==size.height){canvas.width=size.width;canvas.height=size.height;}
+}
+function previewQualityEdge66(base){
+  if(typeof editorCore.previewEdge66!=='function')return base;
+  if(typeof previewQuality66==='undefined')return base;
+  const mobile=typeof window!=='undefined'&&typeof window.matchMedia==='function'&&window.matchMedia('(max-width: 820px), (pointer: coarse)').matches;
+  return editorCore.previewEdge66(base,previewQuality66,mobile);
+}
+function syncPreviewQuality66(){
+  const el=$('previewQuality66'),info=$('previewInfo66');if(!el||!info)return;
+  el.disabled=busy()||loading||!!sequenceRun||!player.paused||typeof editorCore.previewEdge66!=='function';
+  const value=current()&&previewReady?canvas.width+' × '+canvas.height+' preview':'Preview only';
+  if(info.textContent!==value)info.textContent=value;
+}
+function initPreviewQuality66(){
+  const el=$('previewQuality66');if(!el||!editorCore.previewEdge66)return;
+  el.value=previewQuality66;
+  const media=typeof window.matchMedia==='function'?window.matchMedia('(max-width: 820px), (pointer: coarse)'):null;
+  media?.addEventListener?.('change',()=>{
+    if(previewQuality66!=='auto')return;
+    previewFrameOwner=null;
+    if(current()&&previewReady&&!loading&&!busy()&&player.paused&&!document.hidden)paint();
+  });
+  el.addEventListener('change',()=>{
+    if(busy()||loading||sequenceRun||!player.paused||!['auto','detail','eco'].includes(el.value)){el.value=previewQuality66;return;}
+    previewQuality66=el.value;previewFrameOwner=null;
+    if(current()&&previewReady&&!document.hidden){
+      if(!current().advancedGrade)resizePreview(current());
+      paint();
+    }
+    syncPreviewQuality66();
+  });
+  syncPreviewQuality66();
 }
 function paint(){
   const c=current();if(!c||loading||!previewReady)return false;
@@ -497,13 +541,20 @@ function exportSupport(){
   const Audio=window.AudioContext||window.webkitAudioContext;
   if(!window.MediaRecorder||typeof MediaRecorder.isTypeSupported!=='function'||!Audio||
      typeof canvas.captureStream!=='function')return null;
-  const v=readExportSettings51();return v?editorCore.pickExportMime51(t=>MediaRecorder.isTypeSupported(t),v.format,v.fps):pickMime(t=>MediaRecorder.isTypeSupported(t));
+  // Capability refresh must not throw while a profile field is empty or invalid.
+  // exportChoice() reports the precise validation error before probing.
+  try{const v=readExportSettings51();return v?editorCore.pickExportMime51(t=>MediaRecorder.isTypeSupported(t),v.format,v.fps):pickMime(t=>MediaRecorder.isTypeSupported(t));}catch{return null;}
 }
 function exportChoice(){
-  if(busy()||loading||!previewReady)return null;
+  const reject=message=>{if(typeof exportIssue51!=='undefined')exportIssue51=message;return null;};
+  if(typeof exportIssue51!=='undefined')exportIssue51='';
+  if(typeof document!=='undefined'&&document.hidden)return reject('Keep the editor in the foreground to export.');
+  if(busy()||loading)return reject('Wait for the active operation to finish.');
+  if(!project().clips.length)return reject('Add a video to export.');
+  if(!previewReady)return reject('Open a decoded clip preview before exporting.');
   const p=project(),original=originalCopyPlan(p);
-  if(typeof exportIssue51!=='undefined')exportIssue51='';let settings=null;try{settings=typeof readExportSettings51==='function'?readExportSettings51():null;}catch(e){if(typeof exportIssue51!=='undefined')exportIssue51=errorText(e);return null;}
-  if(p.clips.some(c=>c.visualLayers?.some(l=>editorCore.isMovingVisualLayer?.(l)?sources.get(l.source.id)?.frames?.length!==editorCore.movingLayerFrameCount(l.source):!sources.get(l.source.id)?.bitmap)))return null;
+  let settings=null;try{settings=typeof readExportSettings51==='function'?readExportSettings51():null;}catch(e){if(typeof exportIssue51!=='undefined')exportIssue51=errorText(e);return null;}
+  if(p.clips.some(c=>c.visualLayers?.some(l=>editorCore.isMovingVisualLayer?.(l)?sources.get(l.source.id)?.frames?.length!==editorCore.movingLayerFrameCount(l.source):!sources.get(l.source.id)?.bitmap)))return reject('An overlay source or prepared frame is missing. Relink or remove the overlay.');
   const diskMode=$('exportEngine52')?.value==='disk',offlineAudio=$('exportEngine52')?.value==='offline-audio',offline=offlineAudio||$('exportEngine52')?.value==='offline';
   if(original&&!offline&&!diskMode&&(!settings||!editorCore.forceEncoding51(settings))&&typeof File==='function'&&sources.has(original.source.id))return {mode:'original',original};
   if(offline){try{
@@ -511,7 +562,9 @@ function exportChoice(){
     if((!offlineAudio&&editorCore.hasAudioEdits(p))||p.clips.some(c=>c.visualEffects?.dissolve))throw new Error('This offline mode does not support these audio edits or dissolves. Use real-time export.');
     if(offlineAudio&&(!(window.OfflineAudioContext||window.webkitOfflineAudioContext)||typeof window.AudioEncoder!=='function'||typeof window.AudioData!=='function'))throw new Error('Offline audio encoding is unavailable in this browser.');
     if(settings.encoder==='efficient')throw new Error('Power-efficient reporting is for real-time encoding. Choose Browser-managed and an offline hardware preference.');
-    const plan=editorCore.advancedExportPlan51(p,offlineAudio?editorCore.offlineAudioPlan53(p):editorCore.sequenceRenderPlan(p),settings),format=settings.format==='auto'?'mp4':settings.format;
+    const base=offlineAudio?editorCore.offlineAudioPlan53(p):editorCore.sequenceRenderPlan(p);
+    if(base.segments.length>editorCore.AUDIO_EXPORT_LIMITS.segments)throw new Error('Export supports up to 32 video clips.');
+    const plan=editorCore.advancedExportPlan51(p,{...base,offline52:true,offlineAudio53:offlineAudio},settings),format=settings.format==='auto'?'mp4':settings.format;
     if(!plan.segments.every(s=>sources.has(s.clip.source.id))||offlineAudio&&!plan.audioMix.every(t=>sources.has(t.source.id)))throw new Error('Missing source media.');
     return {mode:'offline',plan:{...plan,offline52:true,offlineAudio53:offlineAudio,audioBitrate:offlineAudio?plan.audioBitrate:0,hardware52:$('exportHardware52').value},mime:'video/'+format};
   }catch(e){if(typeof exportIssue51!=='undefined')exportIssue51=errorText(e);return null;}}
@@ -526,20 +579,21 @@ function exportChoice(){
   const optimize=plan=>settings?editorCore.advancedExportPlan51(p,plan,settings):typeof editorCore.optimizeExportPlan==='function'&&typeof $==='function'&&$('exportProfile')?editorCore.optimizeExportPlan(p,plan,$('exportProfile').value):plan;
   try{
     if(p.clips.some(c=>c.rampStep)){
-      const plan=optimize(editorCore.experimentalRampExportPlan(p));if(!plan.segments.every(s=>sources.has(s.clip.source.id)))return null;
+      const plan=optimize(editorCore.experimentalRampExportPlan(p));if(!plan.segments.every(s=>sources.has(s.clip.source.id)))return reject('Missing source media. Relink the original files.');
       return {mode:'ramp',plan,mime};
     }
     if(typeof editorCore.audioExportPlan==='function'&&editorCore.hasAudioEdits(p)){
       const plan=optimize(editorCore.audioExportPlan(p));
-      if(plan.audioMix.some(t=>!t.nativeClip)&&!(window.OfflineAudioContext||window.webkitOfflineAudioContext))return null;
-      if(!plan.audioMix.every(t=>sources.has(t.source.id))||!plan.segments?.every(s=>sources.has(s.clip.source.id)))return null;
+      if(plan.audioMix.some(t=>!t.nativeClip)&&!(window.OfflineAudioContext||window.webkitOfflineAudioContext))return reject('Independent audio mixing requires OfflineAudioContext. Use a supported browser.');
+      if(!plan.audioMix.every(t=>sources.has(t.source.id))||!plan.segments?.every(s=>sources.has(s.clip.source.id)))return reject('Missing video or audio source media. Relink the original files.');
       return {mode:'audio',plan,mime};
     }
     if(p.clips.length>1&&typeof editorCore.experimentalSequenceExportPlan==='function'){
       const plan=optimize(editorCore.experimentalSequenceExportPlan(p));
-      if(!plan.segments.every(s=>sources.has(s.clip.source.id)))return null;
+      if(!plan.segments.every(s=>sources.has(s.clip.source.id)))return reject('Missing source media. Relink the original files.');
       return {mode:'sequence',plan,mime};
     }
+    if(p.clips.length===1&&!sources.has(p.clips[0].source.id))return reject('Missing source media. Relink the original file.');
     return {mode:'record',plan:optimize(exportPlan(p)),mime};
   }catch(e){if(typeof exportIssue51!=='undefined')exportIssue51=errorText(e);return null;}
 }
@@ -1401,27 +1455,30 @@ function initTimelineEdits(){
     });
   }
 }
-function sync(){
-  const p=project(),c=current(),block=busy()||loading;
-  $('clips').replaceChildren(...p.clips.map(clip=>{
-    const li=document.createElement('li');li.className='clip';const b=document.createElement('button');
-    b.type='button';b.disabled=busy();b.setAttribute('aria-pressed',String(typeof visualIsPressed==='function'?visualIsPressed(clip.id):clip.id===selected));
-    const name=document.createElement('span');name.className='clip-name';name.textContent=clip.source.name;
-    const range=document.createElement('span');range.className='clip-range';range.textContent=clip.start.toFixed(2)+'–'+clip.end.toFixed(2)+'s'+(clipSpeed(clip)===1?'':' · '+clipSpeed(clip)+'× · '+clipDuration(clip).toFixed(2)+'s');
-    b.append(name,range);b.onclick=e=>typeof visualClipAction==='function'?visualClipAction(clip.id,true,e):choose(clip.id);li.append(b);return li;
-  }));
-  $('duration').textContent=stamp(totalDuration(p))+' total';
-  syncProjectTransport();syncAutoEdit();syncDraft();if(typeof syncMedia61==='function')syncMedia61();
-  const aspect=$('projectAspect');if(aspect){aspect.value=p.aspect??'source';aspect.disabled=block||!p.clips.length;}
-  $('undo').disabled=busy()||cursor===0;$('redo').disabled=busy()||cursor===history.length-1;
-  const i=p.clips.findIndex(x=>x.id===selected);
-  $('earlier').disabled=block||i<=0;$('later').disabled=block||i<0||i===p.clips.length-1;
-  for(const id of ['split','play','seek'])$(id).disabled=block||!c||!previewReady;
-  if(c&&Object.hasOwn(c,'advancedGrade'))$('play').disabled=true;
-  $('remove').disabled=busy()||!c;
-  $('editor').disabled=block||!c||!previewReady;$('grades').disabled=block||!c||!previewReady||!canColour;$('tone').disabled=block||!c||!previewReady||!canTone;
-  $('files').disabled=busy();if($('import-panel'))$('import-panel').hidden=!importAbort;
-  if($('clearHistory'))$('clearHistory').disabled=block||history.length<=1;
+// Keep clip-list controls mounted during preview, transport and selection updates.
+let clipListOwner64=null,clipListSelected64=null,clipListBlocked64=null;
+function syncClipList64(p){
+  const root=$('clips'),blocked=busy();
+  if(clipListOwner64!==p){
+    root.replaceChildren(...p.clips.map(clip=>{
+      const li=document.createElement('li');li.className='clip';const b=document.createElement('button');
+      b.type='button';b.disabled=blocked;
+      const name=document.createElement('span');name.className='clip-name';name.textContent=clip.source.name;
+      const range=document.createElement('span');range.className='clip-range';range.textContent=clip.start.toFixed(2)+'–'+clip.end.toFixed(2)+'s'+(clipSpeed(clip)===1?'':' · '+clipSpeed(clip)+'× · '+clipDuration(clip).toFixed(2)+'s');
+      b.append(name,range);b.onclick=e=>{if(project()===p)(typeof visualClipAction==='function'?visualClipAction(clip.id,true,e):choose(clip.id));};li.append(b);return li;
+    }));
+    clipListOwner64=p;clipListSelected64=null;clipListBlocked64=null;
+  }
+  if(clipListSelected64!==selected||clipListBlocked64!==blocked){
+    for(let i=0;i<p.clips.length;i++){
+      const b=root.children[i]?.firstElementChild,id=p.clips[i].id;if(!b)continue;
+      b.disabled=blocked;b.setAttribute('aria-pressed',String(typeof visualIsPressed==='function'?visualIsPressed(id):id===selected));
+    }
+    clipListSelected64=selected;clipListBlocked64=blocked;
+  }
+}
+// Refresh capability controls independently of the inspector fields.
+function syncExportAvailability68(p=project(),block=busy()||loading){
   const choice=exportChoice();$('export').disabled=!choice;
   if(typeof editorCore.audioExportPlan==='function'&&editorCore.hasAudioEdits(p)&&!choice&&!block&&previewReady){
     try{editorCore.audioExportPlan(p);$('export').title='This browser cannot export the audio mix, or a local source is unavailable.';}catch(e){$('export').title=errorText(e);}
@@ -1432,7 +1489,24 @@ function sync(){
     exportHint.textContent=why;
   }}
   if(typeof syncExport51==='function')syncExport51(choice,block);
-  $('export').textContent=choice?.mode==='original'?'Save original':choice?.mode==='audio'?'Export with audio':choice?.mode==='ramp'?'Export speed ramp (experimental)':choice?.mode==='sequence'?'Export project':'Export clip';$('clear').disabled=false;
+  $('export').textContent=choice?.mode==='original'?'Save original':choice?.mode==='audio'?'Export with audio':choice?.mode==='ramp'?'Export speed ramp (experimental)':choice?.mode==='sequence'?'Export project':choice?.mode==='disk'?'Export to local disk':choice?.mode==='offline'?'Export offline':'Export clip';
+}
+function sync(){
+  const p=project(),c=current(),block=busy()||loading;
+  syncClipList64(p);
+  $('duration').textContent=stamp(totalDuration(p))+' total';
+  syncProjectTransport();syncAutoEdit();syncDraft();if(typeof syncMedia61==='function')syncMedia61();if(typeof observeRecovery63==='function')observeRecovery63();
+  const aspect=$('projectAspect');if(aspect){aspect.value=p.aspect??'source';aspect.disabled=block||!p.clips.length;}
+  $('undo').disabled=busy()||cursor===0;$('redo').disabled=busy()||cursor===history.length-1;
+  const i=p.clips.findIndex(x=>x.id===selected);
+  $('earlier').disabled=block||i<=0;$('later').disabled=block||i<0||i===p.clips.length-1;
+  for(const id of ['split','play','seek'])$(id).disabled=block||!c||!previewReady;
+  if(c&&Object.hasOwn(c,'advancedGrade'))$('play').disabled=true;
+  $('remove').disabled=busy()||!c;
+  $('editor').disabled=block||!c||!previewReady;$('grades').disabled=block||!c||!previewReady||!canColour;$('tone').disabled=block||!c||!previewReady||!canTone;
+  $('files').disabled=busy();if($('import-panel'))$('import-panel').hidden=!importAbort;
+  if($('clearHistory'))$('clearHistory').disabled=block||history.length<=1;
+  syncExportAvailability68(p,block);$('clear').disabled=false;
   $('empty').hidden=!!c&&previewReady;
   $('empty').textContent=c?(loading?'Opening video…':'No decoded preview. Try another clip.'):'Select a local video to start.';
   if(c){
@@ -1446,7 +1520,7 @@ function sync(){
   }
   syncAdvancedUI();syncAdvancedPreviewDisplay();syncTimelineEdits();if(typeof syncAudioUI==='function')syncAudioUI();if(typeof syncVisualLayerUI==='function')syncVisualLayerUI();if(typeof syncMotionUI==='function')syncMotionUI();if(typeof syncTextUI==='function')syncTextUI();if(typeof syncTranscriptUI==='function')syncTranscriptUI();if(typeof syncSmartUI==='function')syncSmartUI();if(typeof syncEffectsUI==='function')syncEffectsUI();
   $('limits').textContent='The active project is temporary; save a separate metadata draft to resume later. Clear or leave this page to remove local media. '+(!canColour?'Basic colour rendering is unsupported here. ':'')+(!canTone?'Manual tone rendering is unsupported here. ':'')+
-    'No fixed video import byte, duration, source-count or clip-count quota; image layers have separate limits. Device resources and decoding still apply (4096 px source edge). Undo/redo retains 30 edit steps; clear edit history to release removed media. An unchanged single clip can be saved without re-encoding or a fixed byte quota; original metadata is retained. '+(!exportSupport()?'This browser cannot record the edited canvas with audio. ': 'Experimental edited export: 1–60 sec, up to 32 clips, up to 1280 px, 30 fps target; temporary 100 MiB recording buffer for memory safety. Advanced disk mode supports up to 180 sec / 256 MiB without independent audio edits. Preview volume control may vary by browser. ')+
+    'No fixed video import byte, duration, source-count or clip-count quota; image layers have separate limits. Device resources and decoding still apply (4096 px source edge). Undo/redo retains 30 edit steps; clear edit history to release removed media. An unchanged single clip can be saved without re-encoding or a fixed byte quota; original metadata is retained. '+(!exportSupport()?'The current settings or browser cannot record the edited canvas with audio. ': 'Experimental edited export: 1–60 sec, up to 32 clips, up to 4K and 60 FPS targets where supported; effects and dissolves use lower resolution limits. Temporary 100 MiB recording buffer for memory safety. Advanced disk mode supports up to 180 sec / 256 MiB without independent audio edits. Preview volume control may vary by browser. ')+
     'Manual tone uses a reduced-resolution preview; export with manual tone is disabled pending frame-rate and colour-quality verification. Advanced grading offers paused-frame SDR preview only; playback and export with advanced grades are disabled. Ordinary speed edits remain preview-only; stepped ramps have a separate experimental export without audio edits. Multi-clip and mixed-audio exports are experimental; review the saved file.';
 }
 // Visual timeline state is transient and tied to the exact project and selection.
@@ -1700,9 +1774,16 @@ function applyVisualThumbnail(button,entry){
     button.removeAttribute('data-thumbnail');
   }
 }
+function thumbnailMatch64(entry,clip){
+  return !!entry&&!!clip&&entry.src===sources.get(clip.source.id)&&entry.time===clip.start+(clip.end-clip.start)/2;
+}
+function pruneThumbnails64(p){
+  const clips=new Map(p.clips.map(clip=>[clip.id,clip]));
+  for(const [id,entry] of thumbCache)if(!thumbnailMatch64(entry,clips.get(id)))thumbCache.delete(id);
+}
 function paintVisualThumbnails(ui,p){
   for(let i=0;i<ui.track.children.length;i++){
-    const clip=p.clips[i];if(clip)applyVisualThumbnail(ui.track.children[i],thumbCache.get(clip.id));
+    const clip=p.clips[i];if(clip){const entry=thumbCache.get(clip.id);applyVisualThumbnail(ui.track.children[i],thumbnailMatch64(entry,clip)?entry:null);}
   }
 }
 function stopVisualThumbnails(clear=false){
@@ -1729,12 +1810,18 @@ async function generateVisualThumbnails(ui,p,revision){
   const from=Math.max(0,Math.min(t.duration,ui.viewport.scrollLeft/width*t.duration));
   const to=Math.max(from,Math.min(t.duration,(ui.viewport.scrollLeft+view)/width*t.duration));
   const plan=editorCore.timelineThumbnailPlan(t,from,to,selected),wanted=new Set(plan.map(x=>x.clipId));
+  // Reuse decoded source midpoint frames for duplicated clips; never use a
+  // filename or source id alone (relinked files can share both).
+  const reusable=new Map();
+  const remember=entry=>{if(entry?.src&&entry.image){let times=reusable.get(entry.src);if(!times)reusable.set(entry.src,times=new Map());times.set(entry.time,entry);}};
+  for(const entry of thumbCache.values())remember(entry);
   for(const id of thumbCache.keys())if(!wanted.has(id))thumbCache.delete(id);
+  for(const item of plan){const clip=p.clips[t.byId.get(item.clipId).index],entry=reusable.get(sources.get(clip.source.id))?.get(item.time);if(entry)thumbCache.set(item.clipId,entry);}
   paintVisualThumbnails(ui,p);
   const pending=plan.filter(item=>!thumbCache.has(item.clipId));if(!pending.length)return;
   const controller=new AbortController(),job={controller,done:null};thumbJob=job;
   job.done=(async()=>{
-    let video=null;
+    let video=null,loadedSrc=null;
     try{
       video=document.createElement('video');video.preload='auto';video.muted=true;video.playsInline=true;
       const surface=document.createElement('canvas');surface.width=112;surface.height=64;
@@ -1744,18 +1831,21 @@ async function generateVisualThumbnails(ui,p,revision){
         if(!active())break;
         const segment=t.byId.get(item.clipId),clip=p.clips[segment.index],src=sources.get(clip.source.id);
         if(!src)continue;
+        const reused=reusable.get(src)?.get(item.time);
+        if(reused){thumbCache.set(clip.id,reused);const button=ui.track.children[segment.index];if(button)applyVisualThumbnail(button,reused);continue;}
         let image=null;
         try{
-          await loadVideo(video,src.url,controller.signal,4500);await seekVideo(video,item.time,controller.signal);
+          if(loadedSrc!==src){if(loadedSrc)unload(video);loadedSrc=null;await loadVideo(video,src.url,controller.signal,4500);loadedSrc=src;}
+          await seekVideo(video,item.time,controller.signal);
           if(active()&&sources.get(clip.source.id)===src){
             const f=fitFrame(video.videoWidth,video.videoHeight,surface.width,surface.height);
             ctx.fillStyle='#000';ctx.fillRect(0,0,surface.width,surface.height);ctx.drawImage(video,f.left,f.top,f.width,f.height);
             const data=surface.toDataURL('image/jpeg',.65);
             if(data.startsWith('data:image/jpeg;')&&data.length<=24000)image=data;
           }
-        }catch{}finally{unload(video);}
+        }catch{unload(video);loadedSrc=null;}
         if(!active()||sources.get(clip.source.id)!==src)continue;
-        const entry={image};thumbCache.set(clip.id,entry);
+        const entry={image,src,time:item.time};thumbCache.set(clip.id,entry);remember(entry);
         const button=ui.track.children[segment.index];if(button)applyVisualThumbnail(button,entry);
       }
     }catch{}finally{
@@ -1768,7 +1858,7 @@ async function generateVisualThumbnails(ui,p,revision){
 function syncVisualExtras(ui,t,time,rebuilt){
   if(!visualExtras(ui))return;
   const p=project(),blocked=!visualThumbnailAllowed(p),changed=thumbOwner!==p,selectionChanged=thumbSelected!==selected;
-  if(changed||document.hidden){stopVisualThumbnails(true);}
+  if(changed||document.hidden){stopVisualThumbnails(document.hidden);if(changed&&!document.hidden)pruneThumbnails64(p);}
   if(!t.segments.length){
     visualZoomFactor=1;ui.zoom.value='1';ui.rail.style.width='100%';ui.viewport.scrollLeft=0;
   }
@@ -1811,7 +1901,7 @@ function resetVisualScrub(){visualScrub=null;}
 function renderVisualPosition(ui,t,time){
   const value=Math.max(0,Math.min(t.duration,Number.isFinite(time)?time:0));
   ui.seek.max=String(t.duration||1);ui.seek.value=String(value);
-  ui.time.textContent=stamp(value)+' / '+stamp(t.duration);
+  ui.time.textContent=stamp(value)+' / '+stamp(t.duration);ui.seek.setAttribute?.('aria-valuetext',stamp(value)+' of '+stamp(t.duration));
   ui.playhead.style.setProperty('--playhead-pos',visualPercent(value,t.duration));
 }
 function syncVisualTimeline(t,time){
@@ -1821,7 +1911,7 @@ function syncVisualTimeline(t,time){
   if(visualDrag&&!visualDragValid(visualDrag))cancelVisualTrim(ui);
   if(visualScrub&&(visualScrub.owner!==p||visualScrub.id!==selected||blocked))resetVisualScrub();
   ui.root.hidden=!t.segments.length;
-  const rebuilt=visualOwner!==p||visualSelected!==selected;
+  const rebuilt=visualOwner!==p,selectionChanged=visualSelected!==selected;
   if(rebuilt){
     const nodes=t.segments.map(segment=>{
       const clip=p.clips[segment.index],b=document.createElement('button');
@@ -1836,11 +1926,13 @@ function syncVisualTimeline(t,time){
       wireVisualReorder(ui,b,clip.id,p);
       return b;
     });
-    ui.track.replaceChildren(...nodes);visualOwner=p;visualSelected=selected;visualBlocked=blocked;
+    ui.track.replaceChildren(...nodes);visualOwner=p;visualBlocked=blocked;
   }else if(visualBlocked!==blocked){
     for(const b of ui.track.children)b.disabled=blocked;
     visualBlocked=blocked;
   }
+  if(selectionChanged&&!rebuilt&&!visualBatchUI(ui)){for(let i=0;i<p.clips.length;i++)ui.track.children[i]?.setAttribute('aria-pressed',String(p.clips[i].id===selected));}
+  visualSelected=selected;
   ui.seek.disabled=blocked||!t.segments.length;
   const segment=t.byId.get(selected),ready=!!segment&&visualTrimReady(c),mode=visualMode62();
   if(!visualHandleState||visualHandleState.p!==p||visualHandleState.c!==c||visualHandleState.ready!==ready||visualHandleState.mode!==mode){
@@ -1870,7 +1962,7 @@ function syncVisualTimeline(t,time){
   }
   const hint=batchMode||reorderMode?'Turn off Select clips and Reorder to drag trim handles. The clip inspector still edits the previewed clip.':ready?(mode==='roll'?'Drag a shared cut to roll both clips; total duration stays fixed.':mode==='slip'?'Drag either handle to slip the source window; timeline duration stays fixed.':visualHint):'Select a ready clip to trim. The inspector also supports precise source times.';
   if(!visualDrag&&ui.hint.textContent!==hint)ui.hint.textContent=hint;
-  syncVisualBatch(ui,rebuilt);syncWorkflow62(ui);
+  syncVisualBatch(ui,rebuilt||selectionChanged);syncWorkflow62(ui);
   syncVisualExtras(ui,t,visualScrub?.time??time,rebuilt);
   if(typeof syncAudioTimeline==='function')syncAudioTimeline();
 }
@@ -1913,6 +2005,10 @@ function applyVisualTrim(c,edge,delta,mode=visualMode62()){
 // global shortcuts: inputs, inspector controls, native buttons and OS/browser
 // shortcuts retain their normal behavior.
 function syncWorkflow62(ui){
+  const previous=$('cutPrevious66'),next=$('cutNext66');
+  if(previous&&next){const t=timeline(),time=Number($('projectSeek')?.value),blocked=busy()||loading||document.hidden||visualDrag||visualReorderDrag||visualScrub||!t.segments.length||!Number.isFinite(time);
+    previous.disabled=!!blocked||time<=1e-8;next.disabled=!!blocked||time>=t.duration-1e-8;
+  }
   const mode=$('visualMode62'),before=$('rippleIn62'),after=$('rippleOut62');
   if(!mode||!before||!after)return;
   const supported=!!editorCore.timelineHandleEdit62&&!!editorCore.rippleToPlayhead62;
@@ -1929,6 +2025,7 @@ function rippleAtPlayhead62(edge){
   }catch(error){status(errorText(error));refreshVisualTimeline();}
 }
 function jumpTimelineCut62(direction){
+  if(busy()||loading||document.hidden||visualDrag||visualReorderDrag||visualScrub)return;
   const t=timeline(),time=Number($('projectSeek')?.value);if(!t.segments.length||!Number.isFinite(time))return;
   const cuts=t.segments.map(s=>s.projectStart).concat(t.duration),target=direction==='first'?0:direction==='last'?t.duration:direction==='previous'?([...cuts].reverse().find(x=>x<time-1e-8)??0):(cuts.find(x=>x>time+1e-8)??t.duration);
   try{const at=locateTimelineTime(t,target);if(at){previewStop();void choose(at.segment.clipId,{time:at.sourceTime});}}catch(error){status(errorText(error));}
@@ -1959,6 +2056,8 @@ function workflowKey62(ui,e){
   }else if(['home','end','arrowleft','arrowright'].includes(key)){e.preventDefault();jumpTimelineCut62({home:'first',end:'last',arrowleft:'previous',arrowright:'next'}[key]);}
 }
 function initWorkflow62(ui){
+  $('cutPrevious66')?.addEventListener('click',()=>jumpTimelineCut62('previous'));
+  $('cutNext66')?.addEventListener('click',()=>jumpTimelineCut62('next'));
   const mode=$('visualMode62'),before=$('rippleIn62'),after=$('rippleOut62');
   if(!mode||!before||!after||!ui.viewport||!editorCore.timelineHandleEdit62||!editorCore.rippleToPlayhead62)return;
   mode.value='ripple';
@@ -2142,7 +2241,11 @@ function clipProcessing(c){
 
 let audioStripState=null,audioStripDrag=null,audioWaveRevision=0;
 function drawAudioStrip(canvas,track,visibleEnd=track.end){
-  const src=sources.get(track.source.id),cached=audioWaveCache.get(src);if(!cached)return;
+  const src=sources.get(track.source.id),cached=audioWaveCache.get(src);
+  // No native PCM decode is triggered by timeline rendering. Unanalysed
+  // tracks keep a 1px backing store until their waveform is requested.
+  if(!cached){if(canvas.width!==1||canvas.height!==1){canvas.width=1;canvas.height=1;}return;}
+  if(canvas.width!==192||canvas.height!==32){canvas.width=192;canvas.height=32;}
   const ctx=canvas.getContext('2d');if(!ctx)return;
   const w=canvas.width,h=canvas.height,peaks=editorCore.waveformSlicePeaks(cached,track.start,visibleEnd,w);
   ctx.clearRect(0,0,w,h);ctx.fillStyle='#80efd0';
@@ -2177,7 +2280,7 @@ function syncAudioTimeline(){
     button.setAttribute('aria-pressed',String(track.id===audioSelected));
     button.setAttribute('aria-label',track.source.name+' at '+track.offset.toFixed(2)+' seconds. Move with arrow keys.');
     button.title=button.getAttribute('aria-label');label.textContent=track.source.name+(track.audio.muted?' · Muted':'');
-    wave.width=192;wave.height=32;wave.setAttribute('aria-hidden','true');
+    wave.width=1;wave.height=1;wave.setAttribute('aria-hidden','true');
     button.append(wave,label);lane.append(button);
     const handles=[];
     const render=(offset,patch={})=>{
@@ -2202,25 +2305,25 @@ function syncAudioTimeline(){
     };
     const snap=width=>$('visualSnap')?.checked?Math.min(.5,8*t.duration/Math.max(1,width)):0;
     button.addEventListener('pointerdown',e=>{
-      if(!valid()||e.button!==0||audioStripDrag)return;
-      const width=lane.getBoundingClientRect().width;if(!width)return;
+      if(!valid()||e.button!==0||e.isPrimary===false||audioStripDrag||!Number.isFinite(e.clientX))return;
+      const width=lane.getBoundingClientRect().width;if(!Number.isFinite(width)||width<=0)return;
+      try{button.setPointerCapture(e.pointerId);}catch{return;}
       audioStripDrag={button,id:e.pointerId,x:e.clientX,width,scroll:$('visualViewport')?.scrollLeft??0,offset:track.offset,moved:false};
-      button.setPointerCapture(e.pointerId);
     });
     button.addEventListener('pointermove',e=>{
-      const d=audioStripDrag;if(!d||d.button!==button||d.id!==e.pointerId||!valid())return;
+      const d=audioStripDrag;if(!d||d.button!==button||d.id!==e.pointerId)return;if(!valid()||!Number.isFinite(e.clientX)){cancel();return;}
       if(Math.abs(lane.getBoundingClientRect().width-d.width)>1||Math.abs(($('visualViewport')?.scrollLeft??0)-d.scroll)>1){cancel();return;}
       if(Math.abs(e.clientX-d.x)<4&&!d.moved)return;
       d.moved=true;d.offset=editorCore.audioDragOffset(t,track,track.offset+(e.clientX-d.x)/d.width*t.duration,(e.altKey?0:snap(d.width)));
       button.setAttribute('data-dragging','');render(d.offset);
     });
-    const cancel=()=>{if(audioStripDrag?.button===button){audioStripDrag=null;button.removeAttribute('data-dragging');render(track.offset);}};
+    const cancel=e=>{const d=audioStripDrag;if(d?.button===button&&(!e||d.id===e.pointerId)){audioStripDrag=null;try{if(button.hasPointerCapture?.(d.id))button.releasePointerCapture(d.id);}catch{}button.removeAttribute('data-dragging');render(track.offset);}};
     button.addEventListener('pointercancel',cancel);button.addEventListener('lostpointercapture',cancel);
     button.addEventListener('pointerup',e=>{
       const d=audioStripDrag;if(!d||d.button!==button||d.id!==e.pointerId)return;
-      audioStripDrag=null;button.removeAttribute('data-dragging');if(!valid()){render(track.offset);return;}
+      audioStripDrag=null;button.removeAttribute('data-dragging');if(!valid()||!Number.isFinite(e.clientX)){render(track.offset);return;}
       if(Math.abs(lane.getBoundingClientRect().width-d.width)>1||Math.abs(($('visualViewport')?.scrollLeft??0)-d.scroll)>1){render(track.offset);return;}
-      if(d.moved){const raw=Number.isFinite(e.clientX)?track.offset+(e.clientX-d.x)/d.width*t.duration:d.offset;place(raw,e.altKey?0:snap(d.width));}else{audioSelected=track.id;syncAudioUI();}
+      if(d.moved||Number.isFinite(e.clientX)&&Math.abs(e.clientX-d.x)>=4){const raw=Number.isFinite(e.clientX)?track.offset+(e.clientX-d.x)/d.width*t.duration:d.offset;place(raw,e.altKey?0:snap(d.width));}else{audioSelected=track.id;syncAudioUI();}
     });
     button.addEventListener('keydown',e=>{
       if(e.key==='Escape'){cancel();return;}
@@ -2236,21 +2339,22 @@ function syncAudioTimeline(){
         handles.push([edge,handle]);lane.append(handle);
         const trim=(delta,tolerance)=>editorCore.audioTrimPatch(t,track,edge,delta,tolerance);
         const apply=patch=>{if(!valid())return;try{const next=editorCore.editIndependentAudio(p,track.id,patch);if(next!==p){previewStop();commit(next);}else render(track.offset);}catch(e){status(errorText(e));render(track.offset);}};
-        const cancelTrim=()=>{if(audioStripDrag?.button===handle){audioStripDrag=null;render(track.offset);}};
+        const cancelTrim=e=>{const d=audioStripDrag;if(d?.button===handle&&(!e||d.id===e.pointerId)){audioStripDrag=null;try{if(handle.hasPointerCapture?.(d.id))handle.releasePointerCapture(d.id);}catch{}render(track.offset);}};
         handle.addEventListener('pointerdown',e=>{
-          if(!valid()||e.button!==0||audioStripDrag)return;
-          const width=lane.getBoundingClientRect().width;if(!width)return;e.preventDefault();
-          audioStripDrag={button:handle,id:e.pointerId,x:e.clientX,width,scroll:$('visualViewport')?.scrollLeft??0,patch:null};handle.setPointerCapture(e.pointerId);
+          if(!valid()||e.button!==0||e.isPrimary===false||audioStripDrag||!Number.isFinite(e.clientX))return;
+          const width=lane.getBoundingClientRect().width;if(!Number.isFinite(width)||width<=0)return;e.preventDefault();
+          try{handle.setPointerCapture(e.pointerId);}catch{return;}
+          audioStripDrag={button:handle,id:e.pointerId,x:e.clientX,width,scroll:$('visualViewport')?.scrollLeft??0,patch:null};
         });
         handle.addEventListener('pointermove',e=>{
-          const d=audioStripDrag;if(!d||d.button!==handle||d.id!==e.pointerId||!valid())return;
+          const d=audioStripDrag;if(!d||d.button!==handle||d.id!==e.pointerId)return;if(!valid()||!Number.isFinite(e.clientX)){cancelTrim();return;}
           if(Math.abs(lane.getBoundingClientRect().width-d.width)>1||Math.abs(($('visualViewport')?.scrollLeft??0)-d.scroll)>1){cancelTrim();return;}
           if(!d.patch&&Math.abs(e.clientX-d.x)<3)return;
           try{d.patch=trim((e.clientX-d.x)/d.width*t.duration,e.altKey?0:snap(d.width));render(d.patch.offset??track.offset,d.patch);}catch{cancelTrim();}
         });
         handle.addEventListener('pointerup',e=>{
           const d=audioStripDrag;if(!d||d.button!==handle||d.id!==e.pointerId)return;
-          audioStripDrag=null;if(d.patch&&valid()&&Math.abs(lane.getBoundingClientRect().width-d.width)<=1&&Math.abs(($('visualViewport')?.scrollLeft??0)-d.scroll)<=1){try{apply(Number.isFinite(e.clientX)?trim((e.clientX-d.x)/d.width*t.duration,e.altKey?0:snap(d.width)):d.patch);}catch(error){status(errorText(error));render(track.offset);}}else render(track.offset);
+          audioStripDrag=null;if(Number.isFinite(e.clientX)&&(d.patch||Math.abs(e.clientX-d.x)>=3)&&valid()&&Math.abs(lane.getBoundingClientRect().width-d.width)<=1&&Math.abs(($('visualViewport')?.scrollLeft??0)-d.scroll)<=1){try{apply(Number.isFinite(e.clientX)?trim((e.clientX-d.x)/d.width*t.duration,e.altKey?0:snap(d.width)):d.patch);}catch(error){status(errorText(error));render(track.offset);}}else render(track.offset);
         });
         handle.addEventListener('lostpointercapture',cancelTrim);handle.addEventListener('pointercancel',cancelTrim);
         handle.addEventListener('keydown',e=>{
@@ -2382,7 +2486,7 @@ function initKeyGraph(){
   };
   const cancel=()=>{if(!keyGraphDrag)return;keyGraphDrag=null;drawKeyGraph(waveformTarget());if(hint)hint.textContent='Tap to add a point; drag a point to change time and gain.';};
   graph.addEventListener('pointerdown',e=>{
-    const target=waveformTarget(),owner=project();if(!target||keyGraphDrag||e.button!==0||!valid({target,owner}))return;
+    const target=waveformTarget(),owner=project();if(!target||keyGraphDrag||e.button!==0||e.isPrimary===false||!valid({target,owner}))return;
     const c=coordinate(target,e);if(!c)return;
     let oldTime=null,dist=18;
     for(const point of target.audio?.keyframes??[]){
@@ -2796,13 +2900,15 @@ function syncAudioPreview(){
 }
 async function choose(id,{time=null,run=null}={}){
   if(busy()||(run&&sequenceRun!==run))return false;
+  const next=project().clips.find(c=>c.id===id),nextSource=next&&sources.get(next.source.id);
+  const reuseDecoder=!!nextSource&&previewReady&&!loading&&player.readyState>=2&&!player.seeking&&player.src===nextSource.url;
   invalidateAdvancedPreview();previewStop(!!run);previewAbort?.abort();if(typeof previewDissolve!=='undefined'){previewDissolve?.frames.forEach(f=>f.close());previewDissolve=null;previewDissolveError=null;}const controller=new AbortController();previewAbort=controller;
-  selected=id;loading=!!current();previewReady=false;unload(player);canvas.width=640;canvas.height=360;discardResult();sync();
+  selected=id;loading=!!current();previewReady=false;if(!reuseDecoder)unload(player);canvas.width=640;canvas.height=360;discardResult();sync();
   const c=current();
   if(!c){unload(player);canvas.width=640;canvas.height=360;loading=false;sync();return false;}
   const src=sources.get(c.source.id);if(!src){loading=false;status('Source missing. Re-import the video.');sync();return false;}
   try{
-    await loadVideo(player,src.url,controller.signal);await seekVideo(player,time===null?c.start:Math.max(c.start,Math.min(c.end,time)),controller.signal);
+    if(!reuseDecoder)await loadVideo(player,src.url,controller.signal);await seekVideo(player,time===null?c.start:Math.max(c.start,Math.min(c.end,time)),controller.signal);
     if(previewAbort!==controller)return false;
     resizePreview(c);
     if(c.visualEffects?.dissolve){
@@ -2835,7 +2941,19 @@ function decodeOverlayImage(file,signal){
     const finish=(error,bitmap)=>{if(done){bitmap?.close();return;}done=true;clearTimeout(timer);signal?.removeEventListener('abort',cancel);error?reject(error):resolve(bitmap);};
     const cancel=()=>finish(aborted());signal?.addEventListener('abort',cancel,{once:true});
     timer=setTimeout(()=>finish(new Error('Image decoding timed out.')),12000);
-    Promise.resolve().then(()=>{signalCheck(signal);return window.createImageBitmap(file);}).then(bitmap=>{overlayDecodePending=false;finish(null,bitmap);},()=>{overlayDecodePending=false;finish(new Error('Image could not be decoded.'));});
+    Promise.resolve().then(async()=>{
+      signalCheck(signal);
+      // Generated canvas frames are already bounded. Uploaded or relinked
+      // encoded still images require a header preflight before native decode.
+      if(typeof Blob==='function'&&file instanceof Blob){
+        if(!Number.isSafeInteger(file.size)||file.size<1||file.size>editorCore.VISUAL_LAYER_LIMITS.bytes)throw new Error('Overlay images must be at most 8 MiB.');
+        if(typeof editorCore.overlayImageHeader67!=='function')throw new Error('Image safety tools need a refresh.');
+        const bytes=new Uint8Array(await file.arrayBuffer());signalCheck(signal);
+        if(bytes.byteLength!==file.size)throw new Error('Image file changed.');
+        editorCore.overlayImageHeader67(bytes,editorCore.overlayImageType(file));
+      }
+      signalCheck(signal);if(done)throw aborted();return window.createImageBitmap(file);
+    }).then(bitmap=>{overlayDecodePending=false;finish(null,bitmap);},error=>{overlayDecodePending=false;finish(error instanceof Error?error:new Error('Image could not be decoded.'));});
     if(signal?.aborted)cancel();
   });
 }
@@ -2969,7 +3087,7 @@ function initVisualLayerDrag(){
     if(!busy()&&!loading&&previewReady&&player.paused)paint();
   };
   canvas.addEventListener('pointerdown',e=>{
-    const c=current();if(e.button!==0||visualLayerDrag||!c||!c.visualLayers||canvas.hidden)return;
+    const c=current();if(e.button!==0||e.isPrimary===false||visualLayerDrag||!c||!c.visualLayers||canvas.hidden)return;
     const rect=canvas.getBoundingClientRect(),d={id:e.pointerId,owner:project(),clip:c,time:player.currentTime,width:canvas.width,height:canvas.height,rect};
     if(!valid(d))return;
     const point=editorCore.visualCanvasPoint(rect,d.width,d.height,e.clientX,e.clientY);
@@ -3135,7 +3253,7 @@ async function playCurrent(run=null){
     if(player.playbackRate!==clipSpeed(c))throw new Error('This browser cannot preview the selected speed.');
     if(typeof syncAudioPreview==='function'&&!syncAudioPreview())return false;
     if(typeof syncAudioUI==='function')syncAudioUI();
-    $('play').textContent='Pause';frame=requestAnimationFrame(tick);return true;
+    $('play').textContent='Pause';if(typeof syncPreviewQuality66==='function')syncPreviewQuality66();frame=requestAnimationFrame(tick);return true;
   }catch(e){if(active()){previewStop();status(errorText(e));}return false;}
 }
 async function playSequencePart(run,segment){
@@ -3215,7 +3333,9 @@ $('clearHistory')?.addEventListener('click',()=>{
   invalidateAutoEdit('Edit history cleared. Analyze again.');history=[project()];cursor=0;pruneSources();sync();
   status('Undo and redo history cleared. Current project preserved.');
 });
-function clear(){
+function clear(event){
+  if(typeof suspendRecovery63==='function')suspendRecovery63(event?.type==='pagehide');
+  if(typeof editorCore!=='undefined')editorCore.clearDecodedCaches64?.();
   if(typeof duplicateReview61!=='undefined')duplicateReview61=null;
   if(typeof clearExportQueue51==='function')clearExportQueue51();
   if(typeof autoColorOwner50!=='undefined')autoColorOwner50=null;
@@ -3225,7 +3345,7 @@ function clear(){
   if(typeof releaseEffectsRender==='function')releaseEffectsRender();if(typeof effectsAnalysis!=='undefined')effectsAnalysis=null;
   if(typeof translationCheck!=='undefined'){translationCheck?.abort();translationCheck=null;}
   if(typeof previewDissolve!=='undefined'){previewDissolve?.frames.forEach(f=>f.close());previewDissolve=null;previewDissolveError=null;}
-  invalidateAdvancedPreview();cancelDraft('Draft operation discarded.');discardDraftDownload();interruptAutoEdit('Project discarded.');generation++;previewAbort?.abort();importAbort?.abort();exportAbort?.abort();previewAbort=importAbort=exportAbort=null;
+  invalidateAdvancedPreview();cancelDraft('Draft operation discarded.');discardDraftDownload();interruptAutoEdit('Project discarded.');generation++;if(typeof releaseExportWake66==='function'&&typeof exportWakeLease66!=='undefined')releaseExportWake66(exportWakeLease66);previewAbort?.abort();importAbort?.abort();exportAbort?.abort();previewAbort=importAbort=exportAbort=null;
   previewStop();if(typeof resetWaveform==='function')resetWaveform(audioUI());unload(player);for(const s of sources.values()){URL.revokeObjectURL(s.url);s.bitmap?.close();s.frames?.forEach(f=>f.close());}sources.clear();
   if(typeof audioWaveCache!=='undefined'){audioWaveCache.clear();audioWaveRevision++;}
   history=[newProject()];cursor=0;selected=null;loading=false;previewReady=false;previewFrameOwner=previewFrameSize=null;discardResult();canvas.width=640;canvas.height=360;
@@ -3233,7 +3353,7 @@ function clear(){
 }
 $('clear').onclick=()=>{if((!sources.size&&!draftJob)||confirm('Discard the temporary project? Original files will not be changed.'))clear();};
 window.addEventListener('pagehide',clear);
-document.addEventListener('visibilitychange',()=>{if(document.hidden){if(typeof effectsJob!=='undefined')effectsJob?.abort();if(typeof smartJob!=='undefined')smartJob?.abort();if(typeof transcriptJob!=='undefined')transcriptJob?.abort();if(typeof translationCheck!=='undefined'){translationCheck?.abort();translationCheck=null;}if(typeof captionRecognitionJob!=='undefined')captionRecognitionJob?.abort();if(typeof cancelSubtitleTrim==='function')cancelSubtitleTrim();invalidateAdvancedPreview();previewStop();exportAbort?.abort();if(analysisAbort||autoEditResult)interruptAutoEdit('Auto Edit cleared when page was hidden. Analyze again.');}else if(current()&&Object.hasOwn(current(),'advancedGrade'))paint();syncAutoEdit();syncAdvancedUI();syncTimelineEdits();if(typeof syncProjectTransport==='function')syncProjectTransport();if(typeof syncAudioUI==='function')syncAudioUI();if(typeof syncVisualLayerUI==='function')syncVisualLayerUI();if(typeof syncTranscriptUI==='function')syncTranscriptUI();if(typeof syncSmartUI==='function')syncSmartUI();if(typeof syncEffectsUI==='function')syncEffectsUI();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){if(typeof releaseExportWake66==='function'&&typeof exportWakeLease66!=='undefined')releaseExportWake66(exportWakeLease66);if(typeof flushRecovery63==='function')void flushRecovery63();if(typeof effectsJob!=='undefined')effectsJob?.abort();if(typeof smartJob!=='undefined')smartJob?.abort();if(typeof transcriptJob!=='undefined')transcriptJob?.abort();if(typeof translationCheck!=='undefined'){translationCheck?.abort();translationCheck=null;}if(typeof captionRecognitionJob!=='undefined')captionRecognitionJob?.abort();if(typeof cancelSubtitleTrim==='function')cancelSubtitleTrim();invalidateAdvancedPreview();previewStop();exportAbort?.abort();if(analysisAbort||autoEditResult)interruptAutoEdit('Auto Edit cleared when page was hidden. Analyze again.');}else if(current()&&Object.hasOwn(current(),'advancedGrade'))paint();if(typeof syncExportAvailability68==='function')syncExportAvailability68();syncAutoEdit();syncAdvancedUI();syncTimelineEdits();if(typeof syncProjectTransport==='function')syncProjectTransport();if(typeof syncAudioUI==='function')syncAudioUI();if(typeof syncVisualLayerUI==='function')syncVisualLayerUI();if(typeof syncTranscriptUI==='function')syncTranscriptUI();if(typeof syncSmartUI==='function')syncSmartUI();if(typeof syncEffectsUI==='function')syncEffectsUI();});
 
 // Real-time recording is not an offline renderer: fail closed on material
 // gaps or decoder interruptions instead of exporting a stretched/frozen frame.
@@ -3594,7 +3714,68 @@ function clearExportQueue51(){
   if(typeof exportQueue51==='undefined')return;
   for(const url of queueUrls51.values())URL.revokeObjectURL(url);queueUrls51.clear();exportQueue51?.clear();queueRunning51=false;invalidateCapability51();
 }
+function exportDiagnostic65(choice,queueBytes,settings){
+  if(!choice?.plan)return choice?.mode==='original'?'Original copy: unchanged bytes and metadata, without rendering.':exportIssue51||'No export plan available.';
+  const p=choice.plan,b=editorCore.exportBudget65(p,queueBytes),mib=x=>(x/1048576).toFixed(1)+' MiB';
+  const lines=[(p.stream54?'Local disk':p.offline52?'Offline WebCodecs':'Real-time recording')+' · '+(p.offline52&&!p.offlineAudio53?'VIDEO ONLY (audio omitted)':'Audio stream included'),
+    p.duration.toFixed(2)+' s · '+p.width+' × '+p.height+' · '+(p.fps??30)+(p.offline52?' FPS fixed timestamps':' FPS target'),
+    choice.mime.split(';')[0].toUpperCase()+' · '+(p.videoBitrate/1e6).toFixed(1)+' Mbps video · '+(p.audioBitrate/1000)+' kbps audio',
+    'Estimated '+mib(b.estimatedBytes)+' / '+mib(b.available)+' available (5% safety margin; actual size varies).'];
+  const edge=settings&&editorCore.EXPORT51_PROFILES[settings.profile]?.edge;
+  if(edge&&Math.max(p.width,p.height)<edge)lines.push('Output is below the profile edge due to source, framing or pixel limits.');
+  if(!b.withinBudget)lines.push('Direct export blocked: remove saved queue results or lower bitrate.');
+  if(p.stream54)lines.push('Direct export only. Private disk quota is checked when recording starts.');
+  if(p.requirePowerEfficient)lines.push('A power-efficient codec report is required; this is not proof of hardware encoding.');
+  lines.push('Capability and final container, duration and boundary decoding checks are separate from this estimate.');
+  return lines.join('\n');
+}
+function applyExportPreset65(){
+  if(busy()||loading)return;
+  try{
+    const preset=editorCore.exportPreset65($('exportPreset65').value);
+    for(const [id,value] of Object.entries({exportEngine52:preset.engine,exportHardware52:preset.hardware,exportProfile:preset.profile,exportFormat51:preset.format,exportFPS51:preset.fps,exportBitrate51:preset.bitrate/1e6,exportAudio51:preset.audioBitrate,exportEncoder51:preset.encoder,exportMode51:preset.mode}))$(id).value=String(value);
+    discardResult();invalidateCapability51();sync();
+    status(exportChoice()?.plan?'Preset applied. Review actual dimensions and encoder capability before exporting.':'Preset selected; check export diagnostics before exporting. No settings were silently substituted.');
+  }catch(e){status(errorText(e));}
+}
+function requestExportWake66(){
+  const control=$('exportWake66'),info=$('exportWakeStatus66');
+  if(!control?.checked||document.hidden)return null;
+  if(!navigator.wakeLock?.request){if(info)info.textContent='Screen wake lock unavailable; keep the screen awake manually.';return null;}
+  const lease={active:true,lock:null};exportWakeLease66=lease;
+  if(info)info.textContent='Requesting screen wake lock…';
+  let request;try{request=navigator.wakeLock.request('screen');}catch{request=Promise.reject(new Error('Unavailable'));}
+  Promise.resolve(request).then(lock=>{
+    if(!lease.active||exportWakeLease66!==lease||document.hidden){return Promise.resolve(lock.release()).catch(()=>{});}
+    lease.lock=lock;
+    if(info)info.textContent=lock.released?'Screen wake lock unavailable; keep the screen awake manually.':'Screen wake lock active while rendering.';
+    lock.addEventListener?.('release',()=>{if(lease.active&&exportWakeLease66===lease&&info)info.textContent='Screen wake lock released; keep the screen awake manually.';},{once:true});
+  }).catch(()=>{if(lease.active&&exportWakeLease66===lease&&info)info.textContent='Screen wake lock denied; keep the screen awake manually.';});
+  return lease;
+}
+function releaseExportWake66(lease){
+  if(!lease)return;
+  lease.active=false;
+  if(exportWakeLease66===lease){exportWakeLease66=null;const info=$('exportWakeStatus66');if(info)info.textContent='Screen wake lock is optional and depends on the browser.';}
+  const lock=lease.lock;lease.lock=null;if(lock&&!lock.released)try{void Promise.resolve(lock.release()).catch(()=>{});}catch{}
+}
+async function purgeDisk67(){
+  const button=$('exportPurge67'),info=$('exportPurgeStatus67');
+  if(!button||!info||diskPurgeBusy67||busy()||loading||document.hidden)return;
+  if(!confirm('Delete any abandoned temporary video from private browser storage? Active exports, unsaved disk results, downloaded videos and original media will not be deleted.'))return;
+  diskPurgeBusy67=true;button.disabled=true;info.textContent='Checking private export storage…';
+  try{
+    const module=await import('./video-export-storage.mjs');
+    if(typeof module.purgeDiskExport67!=='function')throw new Error('Export cleanup tools need a refresh.');
+    if(document.hidden||busy()||loading){info.textContent='Cleanup not started. Try again while the editor is idle.';return;}
+    const removed=await module.purgeDiskExport67();
+    info.textContent=removed?'Abandoned temporary video deleted.':'No abandoned temporary video found.';
+  }catch(error){info.textContent=errorText(error);}
+  finally{diskPurgeBusy67=false;button.disabled=busy()||loading||document.hidden;}
+}
 function syncExport51(choice,blocked){
+  if($('exportWake66'))$('exportWake66').disabled=blocked;
+  if($('exportPurge67'))$('exportPurge67').disabled=blocked||document.hidden||(typeof diskPurgeBusy67!=='undefined'&&diskPurgeBusy67);
   if(!$('export51Controls')||typeof editorCore.ExportQueue51!=='function')return;
   if(capabilityOwner51!==project()){capabilityOwner51=project();invalidateCapability51();}
   const q=queue51(),plan=choice?.plan,hasPlan=!!plan;
@@ -3605,6 +3786,16 @@ function syncExport51(choice,blocked){
   $('exportEnqueue51').disabled=blocked||!hasPlan||plan.stream54||q.jobs.length>=editorCore.EXPORT51_LIMITS.jobs;
   $('exportRun51').disabled=blocked||document.hidden||!q.jobs.some(j=>j.state==='queued');
   $('exportSpec51').textContent=hasPlan?plan.width+' × '+plan.height+' · '+(plan.fps??30)+(plan.offline52?(plan.offlineAudio53?' FPS fixed timestamps · mixed audio · ':' FPS fixed timestamps · no audio · '):' FPS target · ')+(plan.videoBitrate/1e6).toFixed(1)+' Mbps · '+(choice.mime.split(';')[0].slice(6).toUpperCase())+' · est. '+((plan.videoBitrate+plan.audioBitrate)*plan.duration/8/1048576).toFixed(1)+' MiB'+(plan.stream54?' · local disk (direct export only)':''):choice?.mode==='original'?'Unchanged original; select Always encode or change output settings to render.':exportIssue51||'Choose a compatible project.';
+  if($('exportDiagnostics65')&&editorCore.exportBudget65){
+    try{
+      let settings=null;try{settings=readExportSettings51();}catch{}
+      $('exportDiagnostics65').textContent=exportDiagnostic65(choice,q.bytes(),settings);
+      if(hasPlan&&!editorCore.exportBudget65(plan,q.bytes()).withinBudget){
+        $('export').disabled=true;const hint=$('exportHint');if(hint&&!blocked){hint.hidden=false;hint.textContent='Export buffer is occupied by completed queue results. Remove saved results or reduce bitrate.';}
+      }
+    }catch(e){$('exportDiagnostics65').textContent=errorText(e);}
+  }
+  if($('exportPreset65')&&$('exportApply65')){const ready=typeof editorCore.exportPreset65==='function';$('exportPreset65').disabled=blocked||!ready;$('exportApply65').disabled=blocked||!ready||!$('exportPreset65').value;}
   $('exportQueueInfo51').textContent=q.jobs.length+' / '+editorCore.EXPORT51_LIMITS.jobs+' jobs · '+(q.bytes()/1048576).toFixed(1)+' MiB of 100 MiB result buffer';
   const host=$('exportQueue51');
   host.replaceChildren(...q.jobs.map(j=>{
@@ -3614,35 +3805,49 @@ function syncExport51(choice,blocked){
     const b=document.createElement('button');b.type='button';b.textContent=j.state==='running'?'Cancel':'Remove';b.disabled=blocked&&j.state!=='running';b.onclick=()=>j.state==='running'?exportAbort?.abort():removeExportJob51(j.id);
     row.append(label,progress);
     if(j.result){let url=queueUrls51.get(j.id);if(!url){url=URL.createObjectURL(j.result);queueUrls51.set(j.id,url);}const a=document.createElement('a');a.href=url;a.download=j.result.name;a.textContent='Save video';a.className='primary';row.append(a);}
-    if(j.verification){const report=document.createElement('span');report.className='notice';report.textContent=verificationLabel55(j.verification);row.append(report);}
+    if(j.verification){const report=document.createElement('span');report.className='notice';report.textContent=verificationLabel55(j.verification)+(Number.isFinite(j.duration)?' · '+j.duration.toFixed(2)+' s':'')+(j.result?' · '+(j.result.size/1048576).toFixed(1)+' MiB':'');row.append(report);}
     if(j.error){const error=document.createElement('span');error.className='notice';error.textContent=j.error;row.append(error);}
     row.append(b);return row;
   }));
 }
 async function runExportQueue51(){
   if(busy()||loading||document.hidden)return;
-  const q=queue51(),token=generation;queueRunning51=true;previewStop();discardResult();
+  const q=queue51(),first=q.jobs.find(j=>j.state==='queued');if(!first)return;
+  // Do not discard a ready direct download for a queue that cannot start.
+  if(typeof editorCore.exportBudget65!=='function'){status('Export tools need a refresh. Queued snapshots are retained.');return;}
+  try{if(!editorCore.exportBudget65(first.choice.plan,q.bytes()).withinBudget){status('Queue paused: free completed result storage or remove the queued job. The snapshot is retained.');return;}}
+  catch(e){status(errorText(e));return;}
+  const token=generation;queueRunning51=true;previewStop();discardResult();
+  const wake=typeof requestExportWake66==='function'?requestExportWake66():null;
   if(typeof waveJob!=='undefined'&&waveJob)resetWaveform(audioUI(),'Waveform inspection cancelled for export.');
   try{
-    for(let j;(j=q.next());){
+    for(let j;(j=q.jobs.find(job=>job.state==='queued'));){
+      const budget=typeof editorCore.exportBudget65==='function'?editorCore.exportBudget65(j.choice.plan,q.bytes()):null;
+      if(!budget){status('Export tools need a refresh. Queued snapshots are retained.');break;}
+      if(!budget.withinBudget){status('Queue paused: free completed result storage or remove the queued job. The snapshot is retained.');break;}
+      j=q.next();if(!j)break;
       const controller=new AbortController();exportAbort=controller;
       $('export-panel').hidden=false;$('progress').value=0;sync();status('Rendering queued export locally. Keep this page open.');
       try{
-        const {plan,mime}=j.choice,available=LIMITS.recordingBytes-q.bytes();
-        if(available<1||(plan.videoBitrate+plan.audioBitrate)*plan.duration/8>available*.95)throw new Error('Insufficient queue buffer. Remove saved results or lower bitrate.');
+        const {plan,mime}=j.choice,available=budget.available;
         const render=plan.offline52?recordOffline52:plan.segments?recordSequence:recordClip;
         const r=await render({...plan,recordingByteLimit:available},mime,controller.signal,p=>{if(token===generation){j.progress=p;$('progress').value=p;const el=$('queueProgress51_'+j.id);if(el)el.value=p;}});
         if(token!==generation)return;signalCheck(controller.signal);
-        q.complete(j,new File([r.blob],'sarah-queued-'+j.id.slice(0,8)+'.'+r.ext,{type:r.blob.type}));j.verification=r.verification??null;status('Queued video ready to save.');
+        q.complete(j,new File([r.blob],'sarah-queued-'+j.id.slice(0,8)+'.'+r.ext,{type:r.blob.type}));j.verification=r.verification??null;j.duration=r.duration;status('Queued video ready to save.');
       }catch(e){if(token!==generation)return;q.fail(j,controller.signal.aborted?'Export cancelled. No partial file saved.':errorText(e),controller.signal.aborted);status(j.error+' Queue paused.');break;}
       finally{if(exportAbort===controller)exportAbort=null;if(token===generation){pruneSources();sync();}}
       if(document.hidden)break;
     }
-  }finally{if(token===generation){queueRunning51=false;$('export-panel').hidden=true;sync();}}
+  }finally{if(typeof releaseExportWake66==='function')releaseExportWake66(wake);if(token===generation){queueRunning51=false;$('export-panel').hidden=true;sync();}}
 }
 function initExport51(){
   if(!$('export51Controls')||typeof editorCore.ExportQueue51!=='function')return;
-  for(const id of ['exportMode51','exportFormat51','exportFPS51','exportBitrate51','exportAudio51','exportEncoder51','exportEngine52','exportHardware52'])if($(id))$(id).onchange=()=>{discardResult();invalidateCapability51();sync();};
+  if($('exportPurge67'))$('exportPurge67').onclick=purgeDisk67;
+  for(const id of ['exportMode51','exportFormat51','exportFPS51','exportBitrate51','exportAudio51','exportEncoder51','exportEngine52','exportHardware52'])if($(id))$(id).onchange=()=>{if($('exportPreset65'))$('exportPreset65').value='';discardResult();invalidateCapability51();sync();};
+  if($('exportPreset65')&&$('exportApply65')&&editorCore.exportPreset65){
+    $('exportPreset65').onchange=()=>{$('exportApply65').disabled=busy()||loading||!$('exportPreset65').value;};
+    $('exportApply65').onclick=applyExportPreset65;
+  }
   $('exportProbe51').onclick=async()=>{const choice=exportChoice();if(!choice?.plan)return;const revision=++capabilityRevision51,owner=project();$('exportCapability51').textContent='Checking encoder capability…';
     if(choice.plan.offline52){try{const m=await import('./video-offline-export.mjs'),v=await m.supportedEncoder52(choice.plan,choice.mime.slice(6),choice.plan.hardware52);const a=choice.plan.offlineAudio53?await m.supportedAudioEncoder53(choice.plan,choice.mime.slice(6)):true;if(revision===capabilityRevision51&&owner===project())$('exportCapability51').textContent=v&&a?'WebCodecs candidate '+v.codec+(choice.plan.offlineAudio53?' + '+a.codec:'')+' is supported. Hardware preference is advisory.':'No compatible WebCodecs candidate.';}catch{if(revision===capabilityRevision51)$('exportCapability51').textContent='Offline capability check failed.';}return;}
     const v=await probeEncoder51(choice.plan,choice.mime);if(revision!==capabilityRevision51||owner!==project())return;
@@ -3658,6 +3863,7 @@ function initExport51(){
       const preset=compatibilityPreset55({duration:timeline().duration,recording,disk});
       if(!preset)throw new Error('No compatible local recording preset. Try a shorter project or a browser with canvas recording and audio support.');
       if(preset.engine==='disk')editorCore.longSequenceExportPlan54(p);
+      if($('exportPreset65'))$('exportPreset65').value='';
       discardResult();$('exportEngine52').value=preset.engine;$('exportProfile').value=preset.profile;$('exportFormat51').value=preset.format;$('exportFPS51').value=String(preset.fps);
       $('exportBitrate51').value=String(preset.bitrate);$('exportAudio51').value=String(preset.audioBitrate);$('exportEncoder51').value=preset.encoder;$('exportMode51').value=preset.mode;
       invalidateCapability51();sync();status(exportChoice()?.plan?'Compatibility preset applied: compact, 30 FPS, browser-selected format, with audio.':'Preset selected; this project still has unsupported edits. Check export details.');
@@ -3675,7 +3881,12 @@ function showResult(file,details){
   try{$('share').hidden=!(navigator.canShare?.({files:[file]}));}catch{}
 }
 $('export').onclick=async()=>{
-  const choice=exportChoice();if(!choice)return;previewStop();discardResult();
+  const choice=exportChoice();if(!choice)return;
+  if(choice.plan?.export51){
+    if(typeof editorCore.exportBudget65!=='function'){status('Export tools need a refresh.');return;}
+    try{if(!editorCore.exportBudget65(choice.plan,exportQueue51?.bytes()??0).withinBudget){status('Insufficient export buffer. Remove saved queue results or reduce bitrate.');return;}}catch(e){status(errorText(e));return;}
+  }
+  previewStop();discardResult();
   if(waveJob)resetWaveform(audioUI(),'Waveform inspection cancelled for export.');
   if(choice.mode==='original'){
     try{
@@ -3687,12 +3898,15 @@ $('export').onclick=async()=>{
     return;
   }
   const controller=new AbortController();exportAbort=controller;const token=generation;
+  const wake=typeof requestExportWake66==='function'?requestExportWake66():null;
   const {plan,mime}=choice;
   $('export-panel').hidden=false;$('progress').value=0;sync();status(choice.mode==='disk'?'Recording directly to temporary local storage. Keep this page open.':choice.mode==='offline'?(plan.offlineAudio53?'Encoding mixed audio and video locally. Keep this page open.':'Encoding video-only frames locally. Keep this page open.'):choice.mode==='audio'?'Mixing and recording audio locally. Keep this page open.':'Recording the video locally. Keep this page open.');
   try{
     const render=plan.offline52?recordOffline52:plan.segments?recordSequence:recordClip;
-    const available=plan.stream54?editorCore.EXPORT54_LIMITS.bytes:LIMITS.recordingBytes-(typeof exportQueue51!=='undefined'&&exportQueue51?exportQueue51.bytes():0);
-    if(available<1||plan.export51&&(plan.videoBitrate+plan.audioBitrate)*plan.duration/8>available*.95)throw new Error('Insufficient export buffer. Remove saved queue results or reduce bitrate.');
+    const stored=typeof exportQueue51!=='undefined'&&exportQueue51?exportQueue51.bytes():0;
+    const budget=plan.export51?editorCore.exportBudget65(plan,stored):null;
+    const available=budget?.available??LIMITS.recordingBytes-stored;
+    if(available<1||budget&&!budget.withinBudget)throw new Error('Insufficient export buffer. Remove saved queue results or reduce bitrate.');
     const r=await render({...plan,recordingByteLimit:available},mime,controller.signal,p=>{$('progress').value=p;});
     if(token!==generation||controller.signal.aborted){if(r.release)resultCleanup54=r.release().catch(()=>{});return;}
     resultRelease54=r.release??null;
@@ -3700,7 +3914,7 @@ $('export').onclick=async()=>{
     showResult(file,plan.width+' × '+plan.height+' · '+r.duration.toFixed(2)+' s · '+(r.blob.size/1048576).toFixed(1)+' MB · '+r.ext.toUpperCase()+' · '+(plan.fps??30)+(plan.offline52?(plan.offlineAudio53?' FPS fixed timestamps · mixed audio. Review after saving.':' FPS fixed timestamps · video only. Review after saving.'):' FPS target. Audio and colour quality must be reviewed after saving.')+(r.verification?' '+verificationLabel55(r.verification)+'.':''));
     status(plan.stream54?'Disk recording ready. Save the video before editing, clearing or closing this page.':'Local recording ready to save. Source video unchanged.');
   }catch(e){if(token===generation){discardResult();status(controller.signal.aborted?'Export cancelled. No partial file saved.':errorText(e));}}
-  finally{if(exportAbort===controller){exportAbort=null;$('export-panel').hidden=true;sync();}}
+  finally{if(typeof releaseExportWake66==='function')releaseExportWake66(wake);if(exportAbort===controller){exportAbort=null;$('export-panel').hidden=true;sync();}}
 };
 $('cancel').onclick=()=>exportAbort?.abort();
 if($('discardExport54'))$('discardExport54').onclick=()=>{discardResult();status('Temporary export discarded. Original media is unchanged.');sync();};
@@ -3829,7 +4043,7 @@ function initTextDrag(){
   const valid=d=>textCanEdit()&&player.paused&&!player.seeking&&current()===d.clip&&project()===d.owner&&!d.clip.advancedGrade&&Math.abs(player.currentTime-d.time)<=.01&&canvas.width===d.width&&canvas.height===d.height;
   const rectEqual=(a,b)=>['left','top','width','height'].every(k=>Math.abs(a[k]-b[k])<=1);
   canvas.addEventListener('pointerdown',e=>{
-    const c=current(),h=textPreviewHits;if(e.button!==0||textLayerDrag||!c||!h||h.owner!==project()||h.clip!==c||Math.abs(h.time-player.currentTime)>.01||canvas.hidden)return;
+    const c=current(),h=textPreviewHits;if(e.button!==0||e.isPrimary===false||textLayerDrag||!c||!h||h.owner!==project()||h.clip!==c||Math.abs(h.time-player.currentTime)>.01||canvas.hidden)return;
     const rect=canvas.getBoundingClientRect(),d={pointer:e.pointerId,owner:project(),clip:c,time:player.currentTime,width:canvas.width,height:canvas.height,rect};
     if(!valid(d))return;const pt=editorCore.visualCanvasPoint(rect,d.width,d.height,e.clientX,e.clientY);
     const hit=pt&&[...h.hits].reverse().find(b=>pt.x>=b.left&&pt.x<=b.left+b.width&&pt.y>=b.top&&pt.y<=b.top+b.height);if(!hit)return;
@@ -3898,28 +4112,36 @@ function cancelSubtitleTrim(){
 }
 function initSubtitleTimeline(){
   if(!$('subtitleTimeline'))return;
+  const geometry=()=>{const r=$('visualRail').getBoundingClientRect();return {width:r.width,left:r.left??0,scroll:$('visualViewport')?.scrollLeft??0};};
+  const valid=d=>{const g=geometry();return textCanEdit()&&project()===d.owner&&current()===d.c&&subtitleState?.info?.q===d.q&&Math.abs(g.width-d.width)<=1&&Math.abs(g.left-d.left)<=1&&Math.abs(g.scroll-d.scroll)<=1&&!(typeof document!=='undefined'&&document.hidden);};
+  const update=(d,e)=>{
+    if(!valid(d)||!Number.isFinite(e.clientX)){cancelSubtitleTrim();syncSubtitleTimeline(timeline(),0);return false;}
+    if(!d.moved&&Math.abs(e.clientX-d.x)<3)return true;
+    d.moved=true;
+    let target=d[d.edge]+(e.clientX-d.x)*d.t.duration/d.width;
+    const playhead=Number($('projectSeek').value),snap=[d.s.projectStart,d.s.projectEnd,playhead,...subtitleState.items.filter(i=>i.c===d.c&&i.q!==d.q).flatMap(i=>[i.start,i.end])],threshold=Math.min(.5,8*d.t.duration/d.width);
+    const nearest=snap.filter(n=>Number.isFinite(n)&&Math.abs(n-target)<=threshold).sort((a,b)=>Math.abs(a-target)-Math.abs(b-target))[0];if(nearest!==undefined&&!e.altKey&&$('visualSnap')?.checked!==false)target=nearest;
+    try{d.next=editorCore.trimTextCue(d.owner,d.c.id,d.q.id,d.edge,d.s.sourceStart+(target-d.s.projectStart)*d.s.speed);}catch{d.next=null;}
+    syncSubtitleTimeline(d.t,playhead);return textTrimDrag===d;
+  };
   for(const [edge,key] of [['start','Start'],['end','End']]){
     const h=$('subtitleTrim'+key);
     h.addEventListener('pointerdown',e=>{
-      const i=subtitleState?.info,rail=$('visualRail');if(e.button!==0||!i||!textCanEdit()||textTrimDrag)return;
-      const rect=rail.getBoundingClientRect(),t=timeline(),width=rect.width;if(width<=0||t.duration<=0)return;
+      const i=subtitleState?.info;if(e.button!==0||e.isPrimary===false||!Number.isFinite(e.clientX)||!i||!textCanEdit()||textTrimDrag)return;
+      const g=geometry(),t=timeline();if(!Number.isFinite(g.width)||g.width<=0||t.duration<=0)return;
       previewStop();try{h.setPointerCapture(e.pointerId);}catch{return;}
-      textTrimDrag={...i,owner:project(),pointer:e.pointerId,handle:h,x:e.clientX,width,t,edge,next:null};e.preventDefault();
+      textTrimDrag={...i,...g,owner:project(),pointer:e.pointerId,handle:h,x:e.clientX,t,edge,next:null,moved:false};e.preventDefault();
     });
     h.addEventListener('pointermove',e=>{
       const d=textTrimDrag;if(d?.pointer!==e.pointerId)return;
-      if(!textCanEdit()||project()!==d.owner||current()!==d.c||Math.abs($('visualRail').getBoundingClientRect().width-d.width)>1){cancelSubtitleTrim();syncSubtitleTimeline(timeline(),0);return;}
-      let target=d[edge]+(e.clientX-d.x)*d.t.duration/d.width;
-      const playhead=Number($('projectSeek').value),snap=[d.s.projectStart,d.s.projectEnd,playhead,...subtitleState.items.filter(i=>i.c===d.c&&i.q!==d.q).flatMap(i=>[i.start,i.end])],threshold=Math.min(.5,8*d.t.duration/d.width);
-      const nearest=snap.filter(n=>Number.isFinite(n)&&Math.abs(n-target)<=threshold).sort((a,b)=>Math.abs(a-target)-Math.abs(b-target))[0];if(nearest!==undefined&&!e.altKey&&$('visualSnap')?.checked!==false)target=nearest;
-      try{d.next=editorCore.trimTextCue(d.owner,d.c.id,d.q.id,edge,d.s.sourceStart+(target-d.s.projectStart)*d.s.speed);syncSubtitleTimeline(d.t,playhead);}catch(err){d.next=null;syncSubtitleTimeline(d.t,playhead);}
-      e.preventDefault();
+      if(update(d,e))e.preventDefault();
     });
-    h.addEventListener('pointerup',e=>{const d=textTrimDrag;if(d?.pointer!==e.pointerId)return;cancelSubtitleTrim();
-      if(d.next&&project()===d.owner&&current()===d.c&&textCanEdit()){commit(d.next);status('Subtitle timing updated.');}else syncSubtitleTimeline(timeline(),0);
+    h.addEventListener('pointerup',e=>{
+      const d=textTrimDrag;if(d?.pointer!==e.pointerId||!update(d,e))return;cancelSubtitleTrim();
+      if(d.next&&valid(d)){commit(d.next);status('Subtitle timing updated.');}else syncSubtitleTimeline(timeline(),0);
     });
     for(const event of ['pointercancel','lostpointercapture'])h.addEventListener(event,e=>{if(textTrimDrag?.pointer===e.pointerId){cancelSubtitleTrim();syncSubtitleTimeline(timeline(),0);}});
-    h.addEventListener('keydown',e=>{const i=subtitleState?.info;if(!i||!textCanEdit()||!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;e.preventDefault();
+    h.addEventListener('keydown',e=>{if(e.key==='Escape'&&textTrimDrag){e.preventDefault();cancelSubtitleTrim();syncSubtitleTimeline(timeline(),0);return;}const i=subtitleState?.info;if(!i||!textCanEdit()||!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;e.preventDefault();
       const value=e.key==='Home'?i.c.start:e.key==='End'?i.c.end:i.q[edge]+(e.key==='ArrowLeft'?-1:1)*(e.shiftKey ? .5 : .05)*i.s.speed;
       try{previewStop();commit(editorCore.trimTextCue(project(),i.c.id,i.q.id,edge,value));status('Subtitle timing updated.');}catch(err){status(errorText(err));}
     });
@@ -4041,7 +4263,7 @@ function paintSecondaryMask48(pixels,w,h,v,force=false){
   for(let i=0;i<alpha.length;i++){im.data[i*4]=im.data[i*4+1]=im.data[i*4+2]=alpha[i];im.data[i*4+3]=255;}g.putImageData(im,0,0);
 }
 function bindColorDrag48(el,move){
-  let pointer=null;el.onpointerdown=e=>{if(pointer!==null||e.button!==0||$('fx48Apply').disabled)return;pointer=e.pointerId;el.setPointerCapture?.(pointer);move(e);};
+  let pointer=null;el.onpointerdown=e=>{if(pointer!==null||e.button!==0||e.isPrimary===false||$('fx48Apply').disabled)return;try{el.setPointerCapture?.(e.pointerId);}catch{return;}pointer=e.pointerId;move(e);};
   el.onpointermove=e=>{if(e.pointerId===pointer)move(e);};
   el.onpointerup=el.onpointercancel=el.onlostpointercapture=e=>{if(e.pointerId===pointer)pointer=null;};
 }
@@ -4183,7 +4405,7 @@ function initColor50(){
   }catch(e){status(errorText(e));}};
   $('fx50Preset').onchange=async()=>{const el=$('fx50Preset'),file=el.files?.[0],c=current(),p=project();el.value='';if(!file||!c||busy()||loading)return;
     try{if(file.size>editorCore.COLOR50_LIMITS.presetBytes)throw new Error('Color preset is too large.');
-      const v=editorCore.parseColorPreset50(await file.text(),uuid());if(current()!==c||project()!==p||busy()||loading||document.hidden)return;
+      const v=editorCore.parseColorPreset50(await readEffectText67(file,editorCore.COLOR50_LIMITS.presetBytes),uuid());if(current()!==c||project()!==p||busy()||loading||document.hidden)return;
       saveStack49([...layers49(),v],'Imported color preset as a new layer.',v.id);
     }catch(e){status(errorText(e));}
   };
@@ -4365,7 +4587,7 @@ function initEffectsUI(){
     $('fxColorApply').onclick=()=>apply({...colorState47(),look:$('fxColorLook').value,mix:fxNumber('fxColorMix')/100,gain:[0,1,2].map(i=>fxNumber('fxColorGain'+i)),offset:[0,1,2].map(i=>fxNumber('fxColorOffset'+i))});
     $('fxColorClear').onclick=()=>applyEffectsPatch({color47:null},'Color settings removed.');
     $('fxLutClear').onclick=()=>{const {lut,...v}=colorState47();apply(v);};
-    $('fxLutFile').onchange=async()=>{const el=$('fxLutFile'),file=el.files?.[0],c=current(),p=project();el.value='';if(!file||!c||busy()||loading)return;try{if(file.size>editorCore.LUT47_LIMITS.textBytes)throw new Error('LUT file is too large.');const lut=editorCore.parseCube47(await file.text());if(current()!==c||project()!==p||busy()||loading||document.hidden)return;apply({...colorState47(),lut});}catch(e){status(errorText(e));}};
+    $('fxLutFile').onchange=async()=>{const el=$('fxLutFile'),file=el.files?.[0],c=current(),p=project();el.value='';if(!file||!c||busy()||loading)return;try{if(file.size>editorCore.LUT47_LIMITS.textBytes)throw new Error('LUT file is too large.');const lut=editorCore.parseCube47(await readEffectText67(file,editorCore.LUT47_LIMITS.textBytes));if(current()!==c||project()!==p||busy()||loading||document.hidden)return;apply({...colorState47(),lut});}catch(e){status(errorText(e));}};
     $('fxLutExport').onclick=()=>{try{const v=current()?.effects42?.color47;if(!v)return;const blob=new Blob([editorCore.exportCube47(editorCore.bakeColor47(v))],{type:'text/plain'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='sarah-color-look.cube';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);}catch(e){status(errorText(e));}};
     $('fxAutoColor').onclick=()=>{try{apply({...colorState47(),...editorCore.autoColor47(sourceStats47())});}catch(e){status(errorText(e));}};
     $('fxReferenceColor').onclick=()=>{try{colorReference47={stats:sourceStats47(),label:current().source.name+' · '+player.currentTime.toFixed(2)+'s'};syncEffectsUI();status('Reference statistics captured locally. Choose a target clip.');}catch(e){status(errorText(e));}};
@@ -4389,7 +4611,7 @@ function initEffectsUI(){
 
   if($('fxModelFile')){
     $('fxModelFile').onchange=async()=>{const el=$('fxModelFile'),file=el.files?.[0],c=current(),p=project();el.value='';if(!file||!c||busy()||loading)return;
-      try{if(file.size>editorCore.MATTE_MODEL_LIMITS.bytes)throw new Error('Model file is too large.');const model=editorCore.parseMatteModel(await file.text());if(current()!==c||project()!==p||busy()||loading||document.hidden)return;await analyzeEffectsClip('neural',model);}catch(e){status(errorText(e));}};
+      try{if(file.size>editorCore.MATTE_MODEL_LIMITS.bytes)throw new Error('Model file is too large.');const model=editorCore.parseMatteModel(await readEffectText67(file,editorCore.MATTE_MODEL_LIMITS.bytes));if(current()!==c||project()!==p||busy()||loading||document.hidden)return;await analyzeEffectsClip('neural',model);}catch(e){status(errorText(e));}};
     $('fxTemporalApply').onclick=()=>applyEffectsPatch({temporal:$('fxTemporal').value==='linear'?null:{mode:$('fxTemporal').value}},'Matte interpolation saved.');
     $('fxRepair').onclick=()=>applyEffectsPatch({repair:{...current()?.effects42?.repair,strength:fxNumber('fxRepairStrength')/100}},'Object repair enabled. Review approximate fill in preview.');
     $('fxRepairClear').onclick=()=>applyEffectsPatch({repair:null},'Object repair removed.');
@@ -4399,7 +4621,7 @@ function initEffectsUI(){
     const input=$('fxMatteFile'),file=input.files?.[0],c=current(),p=project();input.value='';
     if(!file||!c||busy()||loading)return;
     try{if(file.size>editorCore.CUTOUT_LIMITS.importBytes)throw new Error('Matte file is too large.');
-      const cutout=editorCore.importSubjectMatte(c,await file.text());
+      const cutout=editorCore.importSubjectMatte(c,await readEffectText67(file,editorCore.CUTOUT_LIMITS.importBytes));
       if(current()!==c||project()!==p||busy()||loading||document.hidden)return;
       applyEffectsPatch({mask:{...editorCore.EFFECTS42_DEFAULT_MASK,mode:'cutout'},cutout},'Imported source-space matte. Review timing and edges.');}catch(e){status(errorText(e));}
   };
@@ -4520,7 +4742,7 @@ function initSmartUI(){
     previewStop();commit(next);status('Vertical smart crop applied to selected clip. Review the salient region in preview.');
   }catch(e){status(errorText(e));}};
   $('smartReset').onclick=()=>{const c=current();if(!c||busy()||loading)return;previewStop();commit(editorCore.setSmartReframe(project(),c.id,[]));status('Selected clip restored to fit framing.');};
-  $('exportProfile')?.addEventListener('change',()=>{discardResult();if(typeof invalidateCapability51==='function')invalidateCapability51();sync();});
+  $('exportProfile')?.addEventListener('change',()=>{if($('exportPreset65'))$('exportPreset65').value='';discardResult();if(typeof invalidateCapability51==='function')invalidateCapability51();sync();});
   if(typeof initExport51==='function')initExport51();
 }
 
@@ -4870,12 +5092,243 @@ function initMedia61(){
   $('mediaReuse61').onclick=()=>{if(busy()||loading)return;const source=project().clips.find(c=>c.source.id===$('mediaList61').value)?.source;if(!source||!sources.get(source.id)?.file)return;try{const id=uuid();previewStop();commit(addClip(project(),source,id),id,true);status('Added another full-length clip using existing media.');}catch(e){status(errorText(e));}};
 }
 
+// W63 local journal is optional and lazy. Each page requires fresh consent;
+// only a completed immutable project snapshot can be queued for autosave.
+const recovery63={module:null,store:null,record:null,enabled:false,working:false,saving:false,pending:null,last:null,timer:null,closing:false,needsRefresh:false,invalid:false,message:'Check for saved versions or enable local recovery.'};
+function recoveryUI63(){
+  const ui={panel:$('recoveryPanel63'),refresh:$('recoveryRefresh63'),enable:$('recoveryEnable63'),pause:$('recoveryPause63'),save:$('recoverySave63'),list:$('recoveryList63'),restore:$('recoveryRestore63'),remove:$('recoveryClear63'),status:$('recoveryStatus63')};
+  return Object.values(ui).every(Boolean)?ui:null;
+}
+let recoveryPainted63=null;
+function syncRecovery63(){
+  const ui=recoveryUI63();if(!ui)return;const r=recovery63,locked=r.working||r.saving||r.closing,blocked=busy()||loading;
+  ui.panel.hidden=false;ui.refresh.disabled=locked||blocked;
+  ui.enable.disabled=locked||blocked||r.enabled||!r.record;
+  ui.pause.disabled=r.working||r.closing||!r.enabled;
+  ui.save.disabled=locked||blocked||!r.enabled||!project().clips.length;
+  ui.list.disabled=locked||blocked||!r.record?.versions.length;
+  ui.restore.disabled=locked||blocked||!r.record?.versions.some(v=>String(v.id)===ui.list.value);
+  ui.remove.disabled=locked||blocked||(!r.invalid&&!r.record?.versions.length);
+  ui.remove.textContent=r.invalid?'Delete unreadable recovery history':'Delete local versions';
+  ui.status.textContent=(r.enabled?'Autosave on. ':'Autosave off. ')+r.message;
+  if(recoveryPainted63!==r.record){
+    recoveryPainted63=r.record;const selection=ui.list.value,versions=[...(r.record?.versions??[])].reverse();
+    ui.list.replaceChildren(...versions.map(v=>{const o=document.createElement('option');o.value=String(v.id);o.textContent='Version '+v.id+' · '+new Date(v.time).toLocaleString()+' · '+v.clips+' clips / '+v.sources+' sources';return o;}));
+    if(versions.some(v=>String(v.id)===selection))ui.list.value=selection;else if(versions.length)ui.list.selectedIndex=0;
+    ui.restore.disabled=locked||blocked||!versions.length;
+  }
+}
+function pauseRecovery63(message){
+  const r=recovery63;r.enabled=false;r.pending=null;clearTimeout(r.timer);r.timer=null;
+  if(message)r.message=message;syncRecovery63();
+}
+function recoveryFailure63(error){
+  const r=recovery63;
+  // An uncertain write must never be retried with a stale lease, even if
+  // it failed for quota, browser shutdown or a changed storage connection.
+  r.record=null;r.store?.close();r.store=null;
+  pauseRecovery63(error?.name==='RecoveryConflict63'?errorText(error):errorText(error)+' Check saved versions before retrying.');
+}
+async function refreshRecovery63(){
+  const r=recovery63;if(r.working||r.saving||r.closing||busy()||loading)return;
+  pauseRecovery63();r.needsRefresh=false;r.invalid=false;r.working=true;r.message='Reading local recovery history…';syncRecovery63();
+  try{
+    if(!r.module){
+      const module=await import('./video-project-recovery.mjs');
+      if(module.RECOVERY63_LIMITS?.versions!==6||!['openRecoveryStorage63','prepareRecovery63','verifyRecovery63'].every(k=>typeof module[k]==='function'))throw new Error('Recovery tools need a refresh.');
+      r.module=module;
+    }
+    if(r.closing)return;
+    if(!r.store)r.store=await r.module.openRecoveryStorage63();
+    if(r.closing){r.store.close();r.store=null;return;}
+    const record=await r.store.read();if(r.closing||r.needsRefresh){r.store.close();r.store=null;return;}
+    r.record=record;r.last=null;
+    r.message=r.record.versions.length?r.record.versions.length+' local versions found. Choose a version to recover, or explicitly enable autosave.':'No saved versions. Enable autosave to keep future edit metadata.';
+  }catch(error){recoveryFailure63(error);if(error?.name==='RecoveryInvalid67'&&r.module?.purgeInvalidRecovery67){r.invalid=true;r.message='Recovery history is unreadable. You can explicitly delete it; existing project and downloaded drafts will remain unchanged.';}}
+  finally{r.working=false;if(r.needsRefresh){r.record=null;r.store?.close();r.store=null;}syncRecovery63();}
+}
+function observeRecovery63(){
+  const r=recovery63;if(!recoveryUI63())return;
+  const p=project();
+  if(r.enabled&&!r.closing){
+    const base=r.inflight??r.last;
+    if(!p.clips.length||p===base){r.pending=null;clearTimeout(r.timer);r.timer=null;}
+    else if(p!==r.pending){
+      r.pending=p;r.message='Edit metadata waiting to save…';clearTimeout(r.timer);r.timer=setTimeout(()=>void flushRecovery63(),650);
+    }
+  }
+  syncRecovery63();
+}
+async function flushRecovery63(){
+  const r=recovery63;clearTimeout(r.timer);r.timer=null;
+  if(!r.enabled||r.saving||r.working||!r.pending||!r.store||!r.record)return;
+  const snapshot=r.pending,expected=r.record.revision;r.pending=null;r.inflight=snapshot;r.saving=true;r.message='Saving local edit metadata…';syncRecovery63();
+  try{
+    const payload=await r.module.prepareRecovery63(snapshot);
+    if(!r.enabled||r.needsRefresh)return;
+    // Capture only the intended journal revision. The database transaction
+    // will reject a newer revision instead of replacing another tab's work.
+    r.record=await r.store.append(expected,payload);r.last=snapshot;
+    if(r.enabled)r.message='Saved '+r.record.versions.length+' local version(s). Last completed: '+new Date(r.record.versions.at(-1).time).toLocaleTimeString()+'. Original media is not saved.';
+    else if(!r.needsRefresh)r.message='Paused. The already-started write completed; previously saved metadata remains until deleted.';
+  }catch(error){recoveryFailure63(error);}
+  finally{
+    r.saving=false;r.inflight=null;
+    if(r.needsRefresh){r.record=null;r.store?.close();r.store=null;}
+    if(r.enabled&&!r.closing)observeRecovery63();
+    else syncRecovery63();
+    if(r.enabled&&r.pending&&!r.timer)r.timer=setTimeout(()=>void flushRecovery63(),0);
+  }
+}
+function suspendRecovery63(closing){
+  const r=recovery63;
+  if(closing){
+    // Best effort only. The latest completed version is reliable; browsers
+    // may terminate asynchronous writes immediately after pagehide.
+    if(!r.closing){r.closing=true;void flushRecovery63();}
+  }else pauseRecovery63('Project discarded from the editor. Saved recovery versions are retained; enable autosave again to save another project.');
+}
+async function recoverVersion63(){
+  const r=recovery63,ui=recoveryUI63();
+  if(!ui||r.working||r.saving||r.closing||busy()||loading||!r.record||!r.store)return;
+  const version=r.record.versions.find(v=>String(v.id)===ui.list.value);if(!version)return;
+  const owner=project(),token=generation,revision=r.record.revision;
+  pauseRecovery63();r.working=true;r.message='Checking selected recovery version…';syncRecovery63();
+  try{
+    const latest=await r.store.read();
+    if(latest.revision!==revision)throw new r.module.RecoveryConflict63();
+    const saved=latest.versions.find(v=>v.id===version.id);if(!saved)throw new r.module.RecoveryConflict63();
+    const text=await r.module.verifyRecovery63(saved);
+    if(r.closing||r.needsRefresh||generation!==token||project()!==owner||busy()||loading||document.hidden){r.message='Recovery selection expired. Existing project unchanged.';return;}
+    r.message='Version '+saved.id+' passed metadata integrity checks. Relink the original media and confirm in Project drafts.';
+    // Reuse the same strict parser, source decoding and confirmation flow.
+    // A local checksum is not proof of media content identity.
+    await openDraftFile(new File([text],'sarah-recovery-'+saved.id+'.json',{type:'application/json'}));
+  }catch(error){
+    if(error?.name==='RecoveryConflict63')recoveryFailure63(error);
+    else r.message=errorText(error)+' Existing project unchanged. Try an older version.';
+  }finally{r.working=false;if(r.needsRefresh){r.record=null;r.store?.close();r.store=null;}syncRecovery63();}
+}
+async function clearRecovery63(){
+  const r=recovery63,invalid=r.invalid;
+  if(r.working||r.saving||r.closing||busy()||loading||(!invalid&&(!r.record?.versions.length||!r.store)))return;
+  if(!confirm(invalid?'Permanently delete the unreadable local recovery history? All its versions will be lost. Your active project, downloaded drafts and original media will not be changed.':'Delete all local Video Studio recovery versions in this browser profile? Your active project, downloaded drafts and original media will not be changed.'))return;
+  pauseRecovery63();r.working=true;r.message='Deleting local recovery metadata…';syncRecovery63();
+  try{
+    if(invalid){
+      if(!r.store)r.store=await r.module.openRecoveryStorage63();
+      if(r.closing||r.needsRefresh)return;
+      if(typeof r.store.purgeInvalid!=='function')throw new Error('Recovery reset tools need a refresh.');
+    }
+    const record=invalid?await r.store.purgeInvalid():await r.store.clear(r.record.revision);
+    if(!r.needsRefresh){r.invalid=false;r.record=record;r.last=null;r.message='Local recovery versions deleted. Autosave is off.';}
+  }catch(error){r.invalid=false;recoveryFailure63(error);}
+  finally{r.working=false;if(r.needsRefresh||r.closing){r.store?.close();r.store=null;}if(r.needsRefresh)r.record=null;syncRecovery63();}
+}
+function resumeRecovery63(){
+  const r=recovery63;if(!r.closing)return;
+  r.closing=false;r.needsRefresh=true;r.invalid=false;r.record=null;r.last=null;
+  // A restored page can have a stale lease or an unfinished write.
+  // Require a fresh read rather than offering autosave on stale metadata.
+  if(!r.saving&&!r.working){r.store?.close();r.store=null;}
+  pauseRecovery63('Editor resumed. Check saved versions; autosave remains off.');
+}
+function initRecovery63(){
+  const ui=recoveryUI63();if(!ui||!draftUI())return;
+  ui.refresh.addEventListener('click',()=>void refreshRecovery63());
+  ui.enable.addEventListener('click',()=>{
+    const r=recovery63;if(r.enabled||r.working||r.saving||r.closing||!r.record||!r.store||busy()||loading)return;
+    r.enabled=true;r.last=null;r.message='Consent recorded for this page session. Changes will save locally.';observeRecovery63();
+  });
+  ui.pause.addEventListener('click',()=>pauseRecovery63('Paused. Previously saved metadata remains until deleted.'));
+  ui.save.addEventListener('click',()=>{const r=recovery63;if(!r.enabled||r.saving||r.working||busy()||loading||!project().clips.length)return;r.pending=project();void flushRecovery63();});
+  ui.list.addEventListener('change',syncRecovery63);
+  ui.restore.addEventListener('click',()=>void recoverVersion63());ui.remove.addEventListener('click',()=>void clearRecovery63());
+  window.addEventListener('pageshow',event=>{if(event.persisted)resumeRecovery63();});
+  syncRecovery63();
+}
+
+// W69: local static-file readiness is separate from media/draft storage.
+// Never ask an active service worker to force an update or reload a project.
+function offlineOperation69(promise,timeout=12000){
+  // Native registration/update may finish later; a timeout releases the
+  // controls and lets the user check again without reloading media.
+  let timer;
+  return Promise.race([Promise.resolve(promise),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('Offline service did not respond in time.')),timeout);})]).finally(()=>clearTimeout(timer));
+}
+function offlineWorkerStatus69(worker,timeout=3500,prepare=false){
+  if(!worker||typeof MessageChannel!=='function')return Promise.resolve(null);
+  return new Promise(resolve=>{
+    const channel=new MessageChannel();let done=false,timer;
+    const finish=value=>{if(done)return;done=true;clearTimeout(timer);channel.port1.close();try{channel.port2.close();}catch{}resolve(value);};
+    channel.port1.onmessage=e=>{
+      const data=e.data;
+      finish(data?.kind==='VIDEO_OFFLINE_STATUS_69'&&typeof data.ready==='boolean'&&typeof data.version==='string'&&/^sara-web-v[0-9]+-[a-f0-9]{20}$/.test(data.version)?{ready:data.ready,version:data.version}:null);
+    };
+    timer=setTimeout(()=>finish(null),timeout);
+    try{worker.postMessage({kind:prepare?'VIDEO_OFFLINE_PREPARE_69':'VIDEO_OFFLINE_STATUS_69'},[channel.port2]);}catch{finish(null);}
+  });
+}
+function offlineStatusText69({controlled=false,report=null,waiting=false,installing=false,registered=false,online=true}={}){
+  let text;
+  if(installing&&!report)text='Preparing static application files. Check again when installation finishes.';
+  else if(!registered)text='Offline files are not prepared. Connect and choose Prepare or check for updates.';
+  else if(!report)text='The installed worker could not confirm offline readiness. Reconnect and check for updates.';
+  else if(!report.ready)text='Some editor files are missing from the local cache. Reconnect and reopen the editor to repair or update them.';
+  else if(!controlled)text='Static editor files are prepared. Save your work and close and reopen this page before going offline.';
+  else text='Static editor files are prepared for offline use. Original media must still be selected or relinked.';
+  if(waiting)text+=' An update is waiting. Save drafts and exports, close all SARAH tabs, then reopen. No automatic reload.';
+  if(!online)text+=' Browser reports no network connection.';
+  return text;
+}
+function initOffline69(){
+  const panel=$('offlinePanel69'),check=$('offlineCheck69'),prepare=$('offlinePrepare69'),info=$('offlineStatus69');
+  if(!panel||!check||!prepare||!info)return;
+  let sw;try{sw=navigator.serviceWorker;}catch{}
+  if(!window.isSecureContext||!sw||typeof sw.getRegistration!=='function'){check.disabled=prepare.disabled=true;info.textContent='Offline access requires a secure HTTPS context and browser service-worker support.';return;}
+  let revision=0,registration=null,watched=new WeakSet(),preparing=false,queued=false;
+  const refresh=async(install=false)=>{
+    if(preparing){queued=true;return;}
+    const token=++revision;preparing=install;
+    check.disabled=prepare.disabled=install;
+    info.textContent=install?'Preparing static application files or checking for an update…':'Checking local editor files…';
+    try{
+      let reg=await offlineOperation69(sw.getRegistration()),updateFailed=false;
+      const expectedScope=new URL('./',location.href).href;
+      if(reg&&reg.scope!==expectedScope){if(token===revision)info.textContent='A different application scope controls this page. Open Video Studio from SARAH AI to prepare offline access.';return;}
+      if(install){
+        if(!reg)reg=await offlineOperation69(sw.register(new URL('./sw.js',location.href),{scope:'./',updateViaCache:'none'}));
+        else if(navigator.onLine!==false&&!reg.installing&&!reg.waiting)try{await offlineOperation69(reg.update());}catch{updateFailed=true;}
+      }
+      if(token!==revision)return;
+      registration=reg;
+      if(reg&&!watched.has(reg)){
+        watched.add(reg);reg.addEventListener('updatefound',()=>{if(panel.open)void refresh();});
+      }
+      const pending=registration?.installing;
+      if(pending&&!watched.has(pending)){
+        watched.add(pending);pending.addEventListener('statechange',()=>{if(panel.open)void refresh();});
+      }
+      const repair=install&&navigator.onLine!==false,controller=sw.controller,report=await offlineWorkerStatus69(controller??reg?.active,repair?12000:3500,repair);
+      if(token===revision)info.textContent=offlineStatusText69({controlled:!!controller,report,waiting:!!registration?.waiting,installing:!!registration?.installing,registered:!!registration,online:navigator.onLine!==false})+(updateFailed?' Could not check for a newer release. Try again when connected.':'');
+    }catch(error){if(token===revision)info.textContent='Offline access could not be checked or prepared. Reconnect and retry. '+errorText(error);}
+    finally{if(token===revision){preparing=false;check.disabled=prepare.disabled=false;if(queued){queued=false;if(panel.open)void refresh();}}}
+  };
+  check.onclick=()=>void refresh();prepare.onclick=()=>void refresh(true);
+  panel.addEventListener('toggle',()=>{if(panel.open)void refresh();});
+  sw.addEventListener('controllerchange',()=>{if(panel.open)void refresh();});
+  for(const event of ['online','offline'])window.addEventListener(event,()=>{if(panel.open)void refresh();});
+}
+
 initInspector();
+initOffline69();
+initPreviewQuality66();
 initAdvancedUI();
 initAutoEdit();
 initSmartUI();
 initEffectsUI();
 initDraft();
+initRecovery63();
 initMedia61();
 initTimelineEdits();
 initVisualTimeline();

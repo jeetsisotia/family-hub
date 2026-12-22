@@ -8,7 +8,7 @@ import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url),{chromium,webkit}=require('playwright');
-const system=process.argv.includes('--system-chromium'),w62=process.argv.includes('--w62');
+const system=process.argv.includes('--system-chromium'),w62=process.argv.includes('--w62'),w64=process.argv.includes('--w64');
 const temp=await mkdtemp(join(tmpdir(),'sarah-roll-'));
 const assets=new Set(['video-studio.html','video-studio.css','video-studio.mjs','video-export-verify.mjs','video-editor-core.mjs',
  'video-draft.mjs','video-draft-fingerprint.mjs','video-grade-advanced.mjs','video-grade-preview.mjs',
@@ -34,13 +34,37 @@ try{
   const browser=await engine.launch({headless:true,...(system?{executablePath:'/usr/bin/chromium'}:{})});
   try{
    for(const width of [390,1280]){
-    const page=await browser.newPage({viewport:{width,height:844}}),errors=[];
+    const page=await browser.newPage({viewport:{width,height:844},isMobile:width===390,hasTouch:width===390}),errors=[];
     page.on('pageerror',e=>errors.push(e.message));
     await page.route('**/*',r=>r.request().url().startsWith(origin+'/')?r.continue():r.abort());
     await page.goto(origin+'/video-studio.html');
     await page.locator('#files').setInputFiles(paths);
     const clips=page.locator('#clips button'),start=page.locator('#start'),end=page.locator('#end');
     await page.waitForFunction(()=>document.querySelectorAll('#clips button').length===2&&!document.querySelector('#trim').matches(':disabled'));
+    if(w64){
+     const scaleStart=performance.now();
+     // Use only two synthetic files; duplicate project metadata rather than
+     // allocating 128 independent media decoders.
+     for(let n=2;n<128;n*=2){
+      if(await page.locator('#visualMulti').getAttribute('aria-pressed')!=='true')await page.locator('#visualMulti').click();
+      await page.locator('#visualSelectAll').click();await page.locator('#visualBatchDuplicate').click();
+      await page.waitForFunction(n=>document.querySelectorAll('#visualTrack button').length===n&&!document.querySelector('#trim').matches(':disabled'),n*2);
+     }
+     await page.locator('#visualViewport').press('Escape');
+     await page.waitForFunction(()=>document.querySelectorAll('#visualTrack [data-thumbnail]').length===24,null,{timeout:30000});
+     const scaleMs=Math.round(performance.now()-scaleStart);
+     await page.evaluate(()=>{window.firstClip64=document.querySelector('#clips button');window.firstVisual64=document.querySelector('#visualTrack button');});
+     const visual=page.locator('#visualTrack button');
+     const chooseStart=performance.now();await clips.first().click();await page.waitForFunction(()=>!document.querySelector('#trim').matches(':disabled'));
+     const selectionMs=Math.round(performance.now()-chooseStart);assert.ok(selectionMs<10000,'128-clip selection exceeded 10 second smoke budget');
+     console.log('METRIC',name,width,'128 clips setup/thumbnails ms',scaleMs,'selection readiness ms',selectionMs);
+     assert.equal(await page.evaluate(()=>window.firstClip64===document.querySelector('#clips button')&&window.firstVisual64===document.querySelector('#visualTrack button')),true);
+     assert.equal(await visual.first().getAttribute('aria-pressed'),'true');
+     await page.locator('#title').fill('Performance test');await page.locator('#title').dispatchEvent('change');
+     await page.waitForFunction(()=>document.querySelectorAll('#visualTrack [data-thumbnail]').length===24,null,{timeout:30000});
+     assert.equal(await visual.count(),128);assert.deepEqual(errors,[]);
+     console.log('PASS',name,width,'W64 128 clips, stable controls and bounded thumbnails passed');await page.close();continue;
+    }
     await start.fill('1');await end.fill('3');await page.locator('#trim').click();
     await clips.first().click();await page.waitForFunction(()=>!document.querySelector('#trim').matches(':disabled'));
     await start.fill('1');await end.fill('3');await page.locator('#trim').click();
@@ -65,7 +89,8 @@ try{
     await page.waitForFunction(()=>document.querySelector('#end').value==='3.25'&&!document.querySelector('#trim').matches(':disabled'));
     assert.match(await clips.nth(1).innerText(),/1\.50–3\.00s/);
     assert.equal(await page.locator('#projectSeek').getAttribute('max'),'6');
-    assert.equal(await page.locator('#export').isDisabled(),true);
+    const recording=await page.evaluate(async()=>{const m=await import('./video-editor-core.mjs');return !!(window.MediaRecorder&&typeof MediaRecorder.isTypeSupported==='function'&&(window.AudioContext||window.webkitAudioContext)&&typeof document.querySelector('#preview').captureStream==='function'&&m.pickExportMime51(t=>MediaRecorder.isTypeSupported(t),'auto',30));});
+    assert.equal(await page.locator('#export').isEnabled(),recording);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'no viewport overflow');
     await page.locator('#undo').click();await page.waitForFunction(()=>document.querySelector('#end').value==='3.00'&&!document.querySelector('#trim').matches(':disabled'));
     assert.match(await clips.nth(1).innerText(),/1\.00–3\.00s/);
@@ -86,7 +111,7 @@ try{
     assert.equal(await clips.nth(1).innerText(),center);
     assert.match(await clips.nth(2).innerText(),/1\.50–3\.00s/);
     assert.equal(await page.locator('#projectSeek').getAttribute('max'),duration);
-    assert.equal(await page.locator('#export').isDisabled(),true);
+    assert.equal(await page.locator('#export').isEnabled(),recording);
     await page.locator('#undo').click();await page.waitForFunction(()=>!document.querySelector('#trim').matches(':disabled'));
     assert.match(await clips.first().innerText(),/1\.00–3\.25s/);
     assert.match(await clips.nth(2).innerText(),/1\.00–3\.00s/);
@@ -167,7 +192,7 @@ try{
     assert.deepEqual(await clips.allInnerTexts(),originalOrder);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'no viewport overflow');
     assert.deepEqual(errors,[]);
-    console.log('PASS',name,width,'timeline editing, zoom, ruler, reorder, batch duplicate/delete and export hold');
+    console.log('PASS',name,width,'timeline editing, zoom, ruler, reorder, batch duplicate/delete and export capability');
     await page.close();
    }
   }finally{await browser.close();}

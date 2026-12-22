@@ -44,7 +44,7 @@ try{
     await page.waitForFunction(()=>!document.querySelector('#draftBatch61').disabled);await page.locator('#draftBatch61').setInputFiles([a]);await page.locator('#draftConfirm').waitFor({state:'visible'});await page.locator('#draftConfirm').check();await page.locator('#draftRestore').click();
     await page.waitForFunction(()=>!document.querySelector('#editor').disabled&&document.querySelector('#draftStatus').textContent.includes('Draft restored'));
     assert.match(await page.locator('#mediaDetail61').innerText(),/Camera A/);assert.equal(await page.locator('#clips li').count(),3);
-    assert.deepEqual(errors,[]);await page.close();console.log(name,width,'W61 media bins, verified duplicates and batch restore passed');
+    assert.deepEqual(errors,[]);await page.close();console.log('PASS',name,width,'W61 media bins, verified duplicates and batch restore passed');
    }
   }finally{await browser.close();}
  }

@@ -82,7 +82,7 @@ test('responsive source preserves safe areas, touch targets, landscape layout an
 test('header and independent editing column share responsive gutters and inspector cannot stretch timeline rows',()=>{
  const html=file('video-studio.html'),css=file('video-studio.css');
  assert.match(html,/<header class="top">\s*<div class="top-inner">/);
- assert.match(html,/<main class="workspace">\s*<div class="editing-column">[\s\S]*?<section class="viewer"[\s\S]*?<section class="timeline"[\s\S]*?<\/section>\s*<\/div>\s*<section class="controls"/);
+ assert.match(html,/<main class="workspace"[^>]*>\s*<div class="editing-column">[\s\S]*?<section class="viewer"[\s\S]*?<section class="timeline"[\s\S]*?<\/section>\s*<\/div>\s*<section class="controls"/);
  assert.match(css,/\.top-inner,\.workspace\s*\{[^}]*max-width:var\(--workspace-max\)[^}]*padding-inline:var\(--gutter\)/);
  assert.match(css,/\.editing-column\s*\{[^}]*grid-template-columns:minmax\(0,1fr\)[^}]*gap:var\(--layout-gap\)/);
  assert.doesNotMatch(css,/grid-row:1\/span 2/);
@@ -546,10 +546,10 @@ async function autoEditHarness({missingMarkup=false,seedProject}={}){
    appendHistory(...args){commitCalls++;return m.appendHistory(...args);},newProject:m.newProject,totalDuration:m.totalDuration,confirm:()=>true,
    uuid:()=> 'generated-'+(++generated)
  };
- const code=script.slice(script.indexOf('function autoEditUI(){'),script.indexOf('function sync(){'))+
+ const code=script.slice(script.indexOf('function autoEditUI(){'),script.indexOf('// Refresh capability controls independently'))+
    script.slice(script.indexOf('function commit(next'),script.indexOf('function edit(patch)'))+
    script.slice(script.indexOf('function browseHistory(delta)'),script.indexOf("$('undo').onclick"))+
-   script.slice(script.indexOf('function clear(){'),script.indexOf('// Real-time recording'));
+   script.slice(script.indexOf('function clear(event){'),script.indexOf('// Real-time recording'));
  runInNewContext(code,ctx);
  ctx.loadAutoEditModules=async()=>({planner,apply,sampler:{sampleAutoEditProject:(...args)=>sample(...args)}});
  ctx.initAutoEdit();ctx.sync();
@@ -697,7 +697,7 @@ test('Auto Edit discard, invalid duration, missing modules or markup, and analys
 test('draft controls are opt-in, explicit private metadata download, local relink and responsive confirmation',()=>{
  const html=file('video-studio.html'),script=file('video-studio.mjs'),css=file('video-studio.css'),sw=file('sw.js');
  assert.match(html,/id="draftPanel"[^>]*hidden/);
- assert.match(html,/unencrypted JSON, not original media\. No automatic saving or uploading/);
+ assert.match(html,/unencrypted JSON, not original media\. Manual drafts are not automatically saved or uploaded/);
  assert.match(html,/id="draftDownload"[^>]*download="sarah-video-draft.json" hidden/);
  assert.match(html,/id="draftRelink"[^>]*aria-describedby="draftSource"[^>]*disabled/);
  assert.match(html,/id="draftConfirm" type="checkbox" disabled/);
@@ -2011,4 +2011,16 @@ test('W62 focused clip Shift+arrow extends selection without moving preview; unr
  assert.equal(e.visualTrack.children[1].attrs['aria-pressed'],'true');assert.equal(e.visualTrack.children[2].attrs['aria-pressed'],'true');
  press(2,'ArrowRight');assert.equal(e.visualBatchCount.textContent,'3 selected');assert.equal(ctx.selected,'a');assert.equal(calls.choices.length,0);
  ctx.owner=m.editClip(ctx.owner,'a',{title:'Other edit'});ctx.syncProjectTransport();assert.equal(e.visualBatchCount.textContent,'0 selected');
+});
+
+test('W64 selection preserves timeline buttons, metadata edits reuse thumbnails, changed trim decodes once',async()=>{
+ const {ctx,e,decode,flush}=await visualTimelineHarness({extras:true,batch:true});
+ await flush();const first=e.visualTrack.children[0],loads=decode.loads.length;
+ ctx.selected='b';ctx.syncProjectTransport();await flush();
+ assert.equal(e.visualTrack.children[0],first);assert.equal(e.visualTrack.children[1].attrs['aria-pressed'],'true');assert.equal(decode.loads.length,loads);
+ ctx.owner=ctx.editorCore.editClip(ctx.owner,'a',{title:'Updated title'});ctx.syncProjectTransport();await flush();
+ assert.equal(decode.loads.length,loads);assert.ok(e.visualTrack.children.every(b=>b.attrs['data-thumbnail']==='true'));
+ ctx.owner=ctx.editorCore.editClip(ctx.owner,'a',{start:3});ctx.syncProjectTransport();await flush();assert.equal(decode.loads.length,loads+1);
+ const before=decode.loads.length;ctx.owner=ctx.editorCore.duplicateClips(ctx.owner,['a'],['copy-w64']);ctx.syncProjectTransport();await flush();
+ assert.equal(decode.loads.length,before);assert.ok(e.visualTrack.children.every(b=>b.attrs['data-thumbnail']==='true'));
 });

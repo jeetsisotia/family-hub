@@ -31,7 +31,7 @@ try{
        page.on('pageerror',e=>errors.push(e.message));await page.route('**/*',r=>r.request().url().startsWith(origin+'/')?r.continue():r.abort());
        await page.goto(origin+'/video-studio.html');await page.locator('#files').setInputFiles(input);
        await page.waitForFunction(()=>!document.querySelector('#fxApply').disabled&&!document.querySelector('#effects42Panel').hidden);
-       await page.locator('#export51Controls summary').click();await page.locator('#exportEngine52').selectOption('offline');
+       await page.locator('#export51Controls > summary').click();await page.locator('#exportEngine52').selectOption('offline');
        const supported=await page.evaluate(async()=>{if(typeof VideoEncoder!=='function'||typeof VideoFrame!=='function')return [];const m=await import('./video-offline-export.mjs'),p={width:640,height:360,fps:60,videoBitrate:3375000};const formats=[];for(const f of ['mp4','webm'])if(await m.supportedEncoder52(p,f,'no-preference'))formats.push(f);return formats;});
        if(!supported.length){console.log('SKIP offline codec unsupported',name,width);await page.close();continue;}
        await page.locator('#exportProfile').selectOption('compact');await page.locator('#exportFPS51').selectOption('60');

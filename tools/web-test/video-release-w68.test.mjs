@@ -1,0 +1,50 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile,readdir} from 'node:fs/promises';
+import {runInNewContext} from 'node:vm';
+import * as core from '../../web/video-editor-core.mjs';
+const root=new URL('../../web/',import.meta.url);
+const read=name=>readFile(new URL(name,root),'utf8');
+const script=await read('video-studio.mjs'),html=await read('video-studio.html'),sw=await read('sw.js');
+test('W68 all editor assets are in the service worker allowlist and local module graph',async()=>{
+ const assets=(await readdir(root)).filter(n=>/^video-.*\.(mjs|css|html)$/.test(n));
+ const shell=JSON.parse(sw.match(/const SHELL = (\[.*?\]);/)?.[1]);
+ for(const asset of assets)assert.equal(shell.filter(s=>s===asset).length,1,'shell '+asset);
+ for(const asset of assets.filter(n=>n.endsWith('.mjs'))){
+   const text=await read(asset);
+   for(const match of text.matchAll(/(?:\bfrom\s+|\bimport\s*\(\s*|\bnew URL\(\s*)['"]\.\/(video-[^'"]+\.mjs)['"]/g))assert.ok(assets.includes(match[1]),asset+' depends on '+match[1]);
+ }
+ for(const match of html.matchAll(/(?:src|href)="\.\/(video-[^"]+)"/g))assert.ok(assets.includes(match[1]),match[1]);
+ const ids=[...html.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]);assert.equal(new Set(ids).size,ids.length,'unique HTML IDs');
+ for(const match of html.matchAll(/(?:aria-controls|aria-describedby|aria-labelledby|for)="([^"]+)"/g))for(const id of match[1].split(/\s+/))assert.ok(ids.includes(id),'missing ID '+id);
+});
+test('W68 invalid export settings are fail-closed and capability re-probes when repaired',()=>{
+ const recorder={isTypeSupported:mime=>mime.includes('webm')};
+ let invalid=true;
+ const ctx={window:{MediaRecorder:recorder,AudioContext:function(){}},MediaRecorder:recorder,canvas:{captureStream(){}},readExportSettings51(){if(invalid)throw new Error('Invalid bitrate');return {format:'webm',fps:30};},editorCore:core};
+ runInNewContext(script.slice(script.indexOf('function exportSupport(){'),script.indexOf('function exportChoice(){')),ctx);
+ assert.equal(ctx.exportSupport(),null);invalid=false;assert.match(ctx.exportSupport(),/^video\/webm/);
+});
+test('W68 foreground export availability refresh restores controls and retains inspector form values',()=>{
+ const elements={export:{},exportHint:{},title:{value:'unsaved input'}},owner={clips:[{}]},calls=[];
+ const ctx={$:id=>elements[id],project:()=>owner,busy:()=>false,loading:false,previewReady:true,hidden:true,exportIssue51:'Keep the editor in the foreground to export.',editorCore:{hasAudioEdits:()=>false,audioExportPlan(){}},exportChoice:()=>ctx.hidden?null:{mode:'original'},syncExport51:(choice,blocked)=>calls.push([choice,blocked])};
+ runInNewContext(script.slice(script.indexOf('function syncExportAvailability68('),script.indexOf('function sync(){')),ctx);
+ ctx.syncExportAvailability68();assert.equal(elements.export.disabled,true);assert.equal(elements.exportHint.hidden,false);
+ ctx.hidden=false;ctx.syncExportAvailability68();assert.equal(elements.export.disabled,false);assert.equal(elements.export.textContent,'Save original');assert.equal(elements.exportHint.hidden,true);
+ assert.equal(elements.title.value,'unsaved input');assert.equal(calls.length,2);
+ assert.match(script,/visibilitychange[^\n]+syncExportAvailability68\(\)/);
+});
+test('W68 compatibility matrix lists every browser suite and distinguishes skip/failure/timeout from pass',async()=>{
+ const {GROUPS68,result68}=await import('./video-browser-matrix-w68.mjs');
+ const files=(await readdir(new URL('./',import.meta.url))).filter(n=>/^browser-video-studio-.*\.mjs$/.test(n)).sort();
+ const covered=[...new Set(Object.values(GROUPS68).flat().map(([name])=>'browser-video-studio-'+name+'.mjs'))].sort();
+ assert.deepEqual(covered,files);
+ assert.ok(Object.values(GROUPS68).flat().every(args=>!args.includes('--oracle-only')&&!args.includes('--system-chromium')));
+ assert.equal(result68('good',{status:0,stdout:'PASS Chromium 390\nPASS WebKit 390'}).status,'passed');
+ assert.equal(result68('missing engine',{status:0,stdout:'PASS Chromium 390'}).status,'partial');
+ assert.equal(result68('skip',{status:0,stdout:'PASS Chromium 390\nSKIP WebKit unsupported'}).status,'partial');
+ assert.equal(result68('bad',{status:0,stderr:'FAIL WebKit'}).status,'failed');
+ assert.equal(result68('no browser',{status:1,stderr:'browser executable missing'}).status,'failed');
+ assert.equal(result68('timeout',{status:null,signal:'SIGTERM',error:Error('timeout')}).status,'failed');
+ assert.equal(result68('oracle',{status:0,stdout:'OFFLINE ORACLE ONLY — no browser or release acceptance'}).status,'failed');
+});

@@ -32,7 +32,7 @@ try{
        page.on('pageerror',e=>errors.push(e.message));await page.route('**/*',r=>r.request().url().startsWith(origin+'/')?r.continue():r.abort());
        await page.goto(origin+'/video-studio.html');await page.locator('#files').setInputFiles(input);
        await page.waitForFunction(()=>!document.querySelector('#fxApply').disabled&&!document.querySelector('#effects42Panel').hidden);
-       await page.locator('#export51Controls summary').click();
+       await page.locator('#export51Controls > summary').click();
        const formats=await page.evaluate(async()=>{const m=await import('./video-editor-core.mjs');
          if(!window.MediaRecorder||!window.AudioContext&&!window.webkitAudioContext||typeof document.createElement('canvas').captureStream!=='function')return [];
          return ['mp4','webm'].filter(f=>m.pickExportMime51(t=>MediaRecorder.isTypeSupported(t),f,30));});
@@ -43,6 +43,24 @@ try{
        assert.equal(await page.locator('#exportEngine52').inputValue(),'realtime');
        assert.equal(await page.locator('#exportFPS51').inputValue(),'30');
        assert.equal(await page.locator('#exportProfile').inputValue(),'compact');
+       // W65: verified export uses a professional preset, retaining the
+       // project dimensions and explicit container rather than silently
+       // substituting a browser-selected format.
+       const preferred=formats.includes('mp4')?'fullhd':'webm',preferredFormat=preferred==='fullhd'?'mp4':'webm';
+       await page.locator('#exportPreset65').selectOption(preferred);
+       await page.locator('#exportApply65').click();
+       assert.equal(await page.locator('#exportMode51').inputValue(),'encode');
+       assert.equal(await page.locator('#exportProfile').inputValue(),'fullhd');
+       assert.equal(await page.locator('#exportFormat51').inputValue(),preferredFormat);
+       assert.equal(await page.locator('#exportBitrate51').inputValue(),preferred==='fullhd'?'12':'10');
+       const diagnostics=await page.locator('#exportDiagnostics65').textContent();
+       assert.match(diagnostics,/320 × 180/);assert.match(diagnostics,/below the profile edge/);assert.match(diagnostics,/Audio stream included/);
+       // Bin organization is metadata-only and must not block encoding.
+       await page.locator('#mediaPanel61 summary').click();
+       await page.waitForFunction(()=>document.querySelector('#mediaList61').options.length===1&&!document.querySelector('#mediaBinName61').disabled);
+       await page.locator('#mediaBinName61').fill('Camera');
+       await page.locator('#mediaBinApply61').click();
+       await page.waitForFunction(()=>!document.querySelector('#export').disabled&&!document.querySelector('#editor').disabled);
        for(const format of formats){
          await page.locator('#exportFormat51').selectOption(format);
          await page.locator('#export').click();

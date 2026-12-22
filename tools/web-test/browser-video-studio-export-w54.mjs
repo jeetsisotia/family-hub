@@ -31,7 +31,7 @@ try{
        page.on('pageerror',e=>errors.push(e.message));await page.route('**/*',r=>r.request().url().startsWith(origin+'/')?r.continue():r.abort());
        await page.goto(origin+'/video-studio.html');await page.locator('#files').setInputFiles(input);
        await page.waitForFunction(()=>!document.querySelector('#fxApply').disabled&&!document.querySelector('#effects42Panel').hidden);
-       await page.locator('#export51Controls summary').click();
+       await page.locator('#export51Controls > summary').click();
        const supported=await page.evaluate(()=>typeof navigator.storage?.getDirectory==='function'&&typeof navigator.locks?.request==='function');
        if(!supported){console.log('SKIP private storage unavailable',name,width);await page.close();continue;}
        await page.locator('#exportEngine52').selectOption('disk');

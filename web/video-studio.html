@@ -2,10 +2,13 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src blob:; worker-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#14131c"><title>Video Studio · SARAH AI</title>
 <link rel="stylesheet" href="./video-studio.css">
 </head>
 <body>
+<a class="skip66" href="#studioMain66">Skip to editor</a>
 <header class="top">
   <div class="top-inner">
   <a href="./#studio" class="back" aria-label="Return to SARAH AI Studio"><span aria-hidden="true">‹</span> SARAH AI</a>
@@ -14,26 +17,33 @@
   <label class="export-profile">Edited export<select id="exportProfile"><option value="standard">Standard · up to 1280 px</option><option value="balanced">Balanced · up to 960 px</option><option value="compact">Compact · up to 640 px</option><option value="fullhd">Full HD · up to 1920 px</option><option value="uhd">4K · up to 3840 px</option></select></label>
   </div>
 </header>
-<main class="workspace">
+<nav class="mobile-jump66" aria-label="Editor sections"><a href="#preview66">Preview</a><a href="#timeline66">Timeline</a><a href="#inspector66">Settings</a></nav>
+<main class="workspace" id="studioMain66" tabindex="-1">
 <div class="editing-column">
-<section class="viewer" aria-label="Clip preview">
+<section class="viewer" aria-label="Clip preview" id="preview66" tabindex="-1">
   <div class="panel-heading"><h2>Preview</h2><span class="local-indicator">Local media</span></div>
   <label class="frame-control">Project aspect ratio <select id="projectAspect" aria-describedby="frameHint" disabled><option value="source">Original (first clip)</option><option value="16:9">Landscape · 16:9</option><option value="9:16">Portrait · 9:16</option><option value="1:1">Square · 1:1</option><option value="4:5">Portrait · 4:5</option></select></label>
   <p id="frameHint" class="notice">Fit entire video; black padding if needed. First clip sets Original framing.</p>
+  <label class="frame-control preview-quality66">Preview quality <select id="previewQuality66" aria-describedby="previewInfo66"><option value="auto">Auto · mobile optimized</option><option value="detail">Detail</option><option value="eco">Save resources</option></select><span id="previewInfo66">Preview only</span></label>
   <div class="screen"><canvas id="preview" width="640" height="360" aria-label="Selected video frame"></canvas><div id="empty" class="empty">Select a local video to start.</div></div>
   <video id="player" playsinline preload="metadata" aria-hidden="true"></video>
   <div class="transport"><button id="play" disabled>Play</button><input id="seek" aria-label="Seek within selected clip" type="range" min="0" max="1" step=".01" value="0" disabled><output id="time">0:00 / 0:00</output></div>
   <div id="projectTransport" class="transport project-transport" hidden><button id="playProject" type="button" disabled>Play all</button><input id="projectSeek" aria-label="Seek through entire project" type="range" min="0" max="1" step="any" value="0" disabled><output id="projectTime" aria-label="Project time">0:00 / 0:00</output></div>
   <p id="status" role="status" aria-live="polite">Choose videos. Files stay on this device.</p>
+  <details id="offlinePanel69"><summary>Offline access &amp; updates</summary><p id="offlineStatus69" class="notice" role="status" aria-live="polite">Check whether the static editor files are prepared for offline use.</p><div class="pair"><button id="offlineCheck69" type="button">Check offline access</button><button id="offlinePrepare69" type="button">Prepare or check for updates</button></div><p class="notice">Only application files are cached. Original media and active edits are not saved by offline access. Save drafts and export results before closing all SARAH tabs to apply an update.</p></details>
   <p id="exportHint" class="notice" role="status" hidden></p>
   <details id="export51Controls">
     <summary>Advanced export &amp; queue</summary>
+    <div class="pair"><label>Export preset<select id="exportPreset65"><option value="">Custom settings</option><option value="share">Compact mobile share · 30 FPS</option><option value="hd">HD · MP4 30 FPS</option><option value="fullhd">Full HD · MP4 30 FPS</option><option value="motion">Full HD · MP4 60 FPS</option><option value="uhd">4K · MP4 30 FPS</option><option value="webm">Full HD · WebM 30 FPS</option><option value="long">Long project · local disk 30 FPS</option></select></label><button id="exportApply65" type="button" disabled>Apply preset</button></div>
+    <p class="notice">Presets set export targets only, not project framing. All include audio. Unsupported settings are reported without silent substitution.</p>
     <div class="pair"><label>Output mode<select id="exportMode51"><option value="auto">Copy unchanged when possible</option><option value="encode">Always encode</option></select></label><label>Format<select id="exportFormat51"><option value="auto">Browser default</option><option value="mp4">MP4</option><option value="webm">WebM</option></select></label></div>
     <div class="pair"><label>Frame rate target<select id="exportFPS51"><option value="30">30 FPS</option><option value="60">60 FPS</option></select></label><label>Video bitrate (Mbps, 0 = auto)<input id="exportBitrate51" type="number" min="0" max="50" step=".5" value="0"></label></div>
     <div class="pair"><label>Audio bitrate<select id="exportAudio51"><option value="128000">128 kbps</option><option value="192000">192 kbps</option><option value="256000">256 kbps</option></select></label><label>Encoder<select id="exportEncoder51"><option value="auto">Browser-managed</option><option value="efficient">Require power-efficient report</option></select></label></div>
     <div class="pair"><label>Render engine<select id="exportEngine52"><option value="realtime">Real-time with audio</option><option value="disk">Long export (local disk)</option><option value="offline">Offline WebCodecs (video only)</option><option value="offline-audio">Offline WebCodecs (mixed audio)</option></select></label><label>Offline acceleration<select id="exportHardware52"><option value="no-preference">Automatic</option><option value="prefer-hardware">Prefer hardware</option><option value="prefer-software">Prefer software</option></select></label></div>
-    <p class="notice">Offline video-only omits audio; mixed audio requires supported codecs. Long export uses private local storage (up to 180 sec / 256 MiB), native clip audio, and direct export only. Keep this page open. Hardware preference is not a guarantee.</p>
-    <p id="exportSpec51" class="notice"></p><button id="exportProbe51" type="button">Check encoder capability</button><p id="exportCapability51" class="notice">Hardware acceleration depends on the browser and device.</p><button id="exportFallback55" type="button">Use compatible 30 FPS settings with audio</button>
+    <p class="notice">Offline video-only omits audio; mixed audio requires supported codecs. Long export uses private local storage (up to 180 sec / 256 MiB), native clip audio, and direct export only. Keep this page open and in the foreground during export, especially on mobile. Hardware preference is not a guarantee.</p>
+    <p id="exportSpec51" class="notice"></p><details><summary>Export diagnostics</summary><p id="exportDiagnostics65" class="notice" role="status" aria-live="polite">Choose a project.</p></details><button id="exportProbe51" type="button">Check encoder capability</button><p id="exportCapability51" class="notice">Hardware acceleration depends on the browser and device.</p><button id="exportFallback55" type="button">Use compatible 30 FPS settings with audio</button>
+    <label class="wake66"><input type="checkbox" id="exportWake66"> Keep screen awake while rendering (optional)</label><p id="exportWakeStatus66" class="notice" role="status">Screen wake lock is optional and depends on the browser.</p>
+    <button id="exportPurge67" type="button">Delete abandoned temporary exports</button><p id="exportPurgeStatus67" class="notice" role="status">If an export was interrupted by a crash, temporary video may remain in private browser storage until cleanup. Active disk results are protected.</p>
     <div class="pair"><button id="exportEnqueue51" type="button">Add to export queue</button><button id="exportRun51" type="button">Run queue</button></div>
     <p id="exportQueueInfo51" class="notice"></p><div id="exportQueue51"></div>
     <p class="notice">4K is source-capped; effects and dissolves remain capped at 1280 px. FPS and bitrates are encoder targets. Queue jobs are local snapshots; save results before clearing or closing the page.</p>
@@ -41,12 +51,13 @@
   <div id="export-panel" hidden><progress id="progress" max="1" value="0" aria-label="Export progress"></progress><button id="cancel">Cancel export</button></div>
   <div id="result" hidden><p id="result-details"></p><a id="download" class="primary" download>Save video</a><button id="share" hidden>Share</button><button id="discardExport54" type="button" hidden>Discard export result</button></div>
 </section>
-<section class="timeline" aria-label="Edit timeline">
+<section class="timeline" aria-label="Edit timeline" id="timeline66" tabindex="-1">
   <div class="bar"><div class="timeline-title"><h2>Timeline</h2><span id="duration">0:00 total</span></div><label class="add">＋ Add video<input id="files" type="file" accept="video/*,.mov,.mp4,.m4v,.webm" multiple></label></div>
   <div id="import-panel" hidden><progress id="importProgress" max="1" value="0" aria-label="Import progress"></progress><button id="cancelImport" type="button">Cancel operation</button></div>
   <div id="visualTimeline" class="visual-timeline" hidden>
     <div class="visual-timeline-header"><label for="visualSeek">Project playhead</label><output id="visualTime">0:00</output></div>
     <input id="visualSeek" class="visual-seek" aria-label="Scrub visual timeline" type="range" min="0" max="1" step="any" value="0" disabled>
+    <div class="touch-cut-nav66" role="group" aria-label="Navigate timeline cuts"><button id="cutPrevious66" type="button" disabled>← Previous cut</button><button id="cutNext66" type="button" disabled>Next cut →</button></div>
     <div class="visual-tools" aria-label="Timeline display controls">
       <label>Zoom <select id="visualZoom"><option value="1">Fit · 1×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option></select></label>
       <label class="visual-snap-label"><input id="visualSnap" type="checkbox" checked> Snap to cuts</label>
@@ -170,7 +181,7 @@
   </details>
   <section id="draftPanel" class="draft-panel" aria-labelledby="draftHeading" hidden>
     <div class="panel-heading"><h2 id="draftHeading">Project drafts</h2><span class="local-indicator">Manual local recovery</span></div>
-    <p class="draft-note">Save your editing instructions to resume later. Drafts contain potentially personal filenames and titles in unencrypted JSON, not original media. No automatic saving or uploading. Keep your media and draft file together.</p>
+    <p class="draft-note">Save your editing instructions to resume later. Drafts contain potentially personal filenames and titles in unencrypted JSON, not original media. Manual drafts are not automatically saved or uploaded. Separate opt-in local recovery is below. Keep your media and draft file together.</p>
     <div class="draft-actions"><button id="draftSave" type="button" disabled>Prepare draft</button><button id="draftVerifiedSave" type="button" hidden disabled aria-describedby="draftVerifiedNote">Prepare content-verified draft</button><label class="add">Open draft<input id="draftOpen" type="file" accept=".json,application/json" disabled></label></div>
     <p id="draftVerifiedNote" class="draft-note" hidden>Content verification reads every byte of each original media file on this device. Large files may take time; you can cancel. The draft includes potentially personal content fingerprints, not authentication or proof of origin.</p>
     <a id="draftDownload" class="primary" download="sarah-video-draft.json" hidden>Download draft</a>
@@ -186,6 +197,15 @@
     </div>
     <p class="draft-note">Restoration requires every original media file; the existing project is unchanged until you confirm. Restoring is one undoable edit. Draft document size and complexity limits do not restrict video imports.</p>
   </section>
+  <details id="recoveryPanel63" class="draft-panel" hidden>
+    <summary>Local project recovery &amp; autosave</summary>
+    <p class="draft-note">Optional: save edit instructions, filenames and titles in unencrypted browser-local storage (one journal per browser profile, up to 6 versions / 4 MiB of metadata). No media bytes or uploads. Anyone sharing this browser profile may access them; this is not tied to your account. Autosave is off on every new page.</p>
+    <div class="draft-actions"><button id="recoveryRefresh63" type="button">Check saved versions</button><button id="recoveryEnable63" type="button" disabled>Enable autosave</button><button id="recoveryPause63" type="button" disabled>Pause autosave</button><button id="recoverySave63" type="button" disabled>Save now</button></div>
+    <p id="recoveryStatus63" class="notice" role="status" aria-live="polite">Check for saved versions or enable local recovery.</p>
+    <label for="recoveryList63">Saved versions</label><select id="recoveryList63" size="4" disabled></select>
+    <div class="draft-actions"><button id="recoveryRestore63" type="button" disabled>Recover selected version</button><button id="recoveryClear63" type="button" class="danger" disabled>Delete local versions</button></div>
+    <p class="draft-note">Recovery requires original media and explicit confirmation. Only completed saves can be recovered after a crash; browser eviction, private mode or sudden closure can lose data. Download a verified draft for durable backup. Pausing stops queued saves; a write already started may finish. Clearing the editor pauses autosave but does not delete saved local versions. An empty timeline does not replace a nonempty recovery version. If stored history is unreadable, you can explicitly delete it after checking saved versions.</p>
+  </details>
   <section id="autoEditPanel" class="auto-edit" aria-labelledby="autoEditHeading" hidden>
     <div class="panel-heading"><h2 id="autoEditHeading">Auto Edit</h2><span class="local-indicator">On-device draft suggestions</span></div>
     <p class="auto-edit-note">Suggest cuts from visual detail, lighting and frame changes. No uploads, face changes or semantic recognition. Original videos remain untouched. Basic Auto Edit is unavailable after audio, visual-layer, text, smart crop or motion/transition edits. Use Smart scenes for advanced timelines.</p>
@@ -219,7 +239,7 @@
   </section>
 </section>
 </div>
-<section class="controls" aria-label="Clip settings">
+<section class="controls" aria-label="Clip settings" id="inspector66" tabindex="-1">
   <div class="panel-heading"><h2>Clip inspector</h2></div>
   <div id="quick-panels" class="panel-picker" role="group" aria-label="Inspector sections" hidden>
     <button type="button" data-panel="editor" aria-controls="editor" aria-pressed="true">Edit</button>

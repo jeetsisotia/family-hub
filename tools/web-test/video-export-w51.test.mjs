@@ -55,7 +55,7 @@ test('queue runner processes serial snapshots, stops on cancellation, and retain
  const code=s.slice(s.indexOf('async function runExportQueue51(){'),s.indexOf('function initExport51(){'));
  const q=new m.ExportQueue51(),project=p(source(640,360)),choice={mode:'record',plan:plan(project),mime:'video/webm'};
  q.add('first',project,choice);q.add('second',project,choice);q.add('third',project,choice);
- const events=[],elements=new Map(),ctx={queue51:()=>q,queueRunning51:false,generation:1,document:{hidden:false},loading:false,exportAbort:null,busy:()=>false,previewStop(){},discardResult(){},pruneSources(){},sync(){},status:v=>events.push(v),
+ const events=[],elements=new Map(),ctx={editorCore:m,queue51:()=>q,queueRunning51:false,generation:1,document:{hidden:false},loading:false,exportAbort:null,busy:()=>false,previewStop(){},discardResult(){},pruneSources(){},sync(){},status:v=>events.push(v),
    $:id=>{if(!elements.has(id))elements.set(id,{});return elements.get(id);},LIMITS:m.LIMITS,AbortController,File,signalCheck:s=>{if(s.aborted)throw Error('cancelled');},errorText:e=>e.message,
    recordClip:async(_plan,_mime,signal,onProgress)=>{events.push('render');onProgress(.5);if(events.filter(e=>e==='render').length===2){ctx.exportAbort.abort();throw Error('cancelled');}return {blob:new Blob(['result'],{type:'video/webm'}),ext:'webm'};}};
  runInNewContext(code,ctx);await ctx.runExportQueue51();

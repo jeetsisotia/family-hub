@@ -98,3 +98,18 @@ export async function openDiskExport54({limit,signal,onError,nav=globalThis.navi
   // hand the resulting writer to the caller; clean it when startup settles.
   try{return await waitForStorage54(opened,signal);}catch(error){opened.then(spool=>spool.dispose(),()=>{}).catch(()=>{});throw error;}
 }
+
+// Explicit privacy cleanup after a crash. Never create storage or remove a
+// file while an active renderer or a retained disk result owns the lock.
+export async function purgeDiskExport67(nav=globalThis.navigator){
+  if(!diskExportSupported54(nav))throw new Error('Private export storage is unavailable in this browser.');
+  return nav.locks.request(LOCK,{ifAvailable:true},async lock=>{
+    if(!lock)throw new Error('An export or unsaved disk result is active in this or another tab. Save and discard it before cleanup.');
+    const root=await nav.storage.getDirectory();
+    try{
+      const dir=await root.getDirectoryHandle(DIRECTORY);
+      await dir.removeEntry(FILENAME);
+      return true;
+    }catch(error){if(error?.name==='NotFoundError')return false;throw error;}
+  });
+}

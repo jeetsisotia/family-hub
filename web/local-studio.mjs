@@ -168,3 +168,4 @@ export function mountOutdoorTrack(container) {
   render();
   return { pause: () => { if (recording) stop("Stopped after leaving the activity page."); }, reset };
 }
+

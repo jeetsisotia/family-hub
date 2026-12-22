@@ -6,6 +6,26 @@ import {ADVANCED_GRADE_KEYS,ADVANCED_GRADE_NEUTRAL,normalizeAdvancedGrade} from 
 export {ADVANCED_GRADE_KEYS,ADVANCED_GRADE_NEUTRAL};
 export const LIMITS = Object.freeze({historyStates:31, recordingBytes:100*1024*1024,
   exportSeconds:60, maxEdge:4096, minClip:0.1});
+// W64: deterministic, weighted LRU for disposable derived media data.
+export const DECODE_CACHE64_LIMITS=Object.freeze({
+  matteBytes:2*1024*1024,matteEntries:64,cubeBytes:4*1024*1024,cubeEntries:8
+});
+export function createWeightedCache64(maxBytes,maxEntries){
+  if(!Number.isSafeInteger(maxBytes)||maxBytes<1||!Number.isSafeInteger(maxEntries)||maxEntries<1)throw new Error('Invalid cache budget.');
+  const entries=new Map();let bytes=0;
+  const remove=key=>{const old=entries.get(key);if(!old)return false;entries.delete(key);bytes-=old.weight;return true;};
+  return {
+    get(key){const entry=entries.get(key);if(!entry)return undefined;entries.delete(key);entries.set(key,entry);return entry.value;},
+    set(key,value,weight){
+      if(!Number.isSafeInteger(weight)||weight<1)throw new Error('Invalid cache weight.');
+      remove(key);if(weight>maxBytes)return false;
+      while(entries.size>=maxEntries||bytes>maxBytes-weight)remove(entries.keys().next().value);
+      entries.set(key,{value,weight});bytes+=weight;return true;
+    },
+    delete:remove,clear(){entries.clear();bytes=0;},
+    get size(){return entries.size;},get bytes(){return bytes;}
+  };
+}
 const EXTENSIONS = Object.freeze({'video/mp4':'mp4','video/quicktime':'mov','video/webm':'webm','video/x-m4v':'m4v','video/m4v':'m4v'});
 const ALLOWED = new Set(Object.keys(EXTENSIONS));
 export function mediaFileType(file){
@@ -60,6 +80,46 @@ export function validateOverlaySource(s){
   if(s.width*s.height>VISUAL_LAYER_LIMITS.pixels)throw new Error('Overlay images must be at most 2 megapixels.');
   if(typeof s.name!=='string')throw new Error('Invalid overlay name.');
   return {id:s.id,name:s.name.slice(0,200),type:s.type,size:s.size,duration:0,width:s.width,height:s.height};
+}
+// Validate declared image dimensions before invoking a native decoder.
+// These checks are a resource guard, not a replacement for codec validation.
+export function overlayImageHeader67(bytes,type){
+  if(!(bytes instanceof Uint8Array)||bytes.byteLength<12||bytes.byteLength>VISUAL_LAYER_LIMITS.bytes||!isOverlayImageType(type))throw new Error('Invalid overlay image header.');
+  const v=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength),n=bytes.length;
+  const tag=(at,name)=>at+name.length<=n&&[...name].every((ch,i)=>bytes[at+i]===ch.charCodeAt(0));
+  const invalid=()=>new Error('Invalid or mismatched overlay image header.');
+  let width,height;
+  if(type==='image/png'){
+    if(n<33||![137,80,78,71,13,10,26,10].every((x,i)=>bytes[i]===x)||v.getUint32(8)!==13||!tag(12,'IHDR'))throw invalid();
+    width=v.getUint32(16);height=v.getUint32(20);
+  }else if(type==='image/jpeg'){
+    if(bytes[0]!==255||bytes[1]!==216)throw invalid();
+    let at=2;
+    while(at<n){
+      if(bytes[at++]!==255)throw invalid();while(at<n&&bytes[at]===255)at++;
+      if(at>=n)throw invalid();const marker=bytes[at++];
+      if(marker===0xd9||marker===0xda||marker===0||at+2>n)throw invalid();
+      if(marker===1||marker>=0xd0&&marker<=0xd7)continue;
+      const length=v.getUint16(at);if(length<2||at+length>n)throw invalid();
+      if(marker>=0xc0&&marker<=0xcf&&![0xc4,0xc8,0xcc].includes(marker)){
+        if(length<8)throw invalid();height=v.getUint16(at+3);width=v.getUint16(at+5);break;
+      }
+      at+=length;
+    }
+  }else{
+    if(n<20||!tag(0,'RIFF')||!tag(8,'WEBP')||v.getUint32(4,true)+8!==n)throw invalid();
+    const length=v.getUint32(16,true);if(20+length+(length%2)>n)throw invalid();
+    if(tag(12,'VP8X')&&length===10){
+      width=1+bytes[24]+bytes[25]*256+bytes[26]*65536;height=1+bytes[27]+bytes[28]*256+bytes[29]*65536;
+    }else if(tag(12,'VP8L')&&length>=5&&bytes[20]===0x2f){
+      const packed=v.getUint32(21,true);width=1+(packed&0x3fff);height=1+((packed>>>14)&0x3fff);
+    }else if(tag(12,'VP8 ')&&length>=10&&bytes[23]===0x9d&&bytes[24]===1&&bytes[25]===0x2a){
+      width=v.getUint16(26,true)&0x3fff;height=v.getUint16(28,true)&0x3fff;
+    }else throw invalid();
+  }
+  if(!Number.isInteger(width)||!Number.isInteger(height)||width<1||height<1)throw invalid();
+  if(width>VISUAL_LAYER_LIMITS.maxEdge||height>VISUAL_LAYER_LIMITS.maxEdge||width*height>VISUAL_LAYER_LIMITS.pixels)throw new Error('Overlay image header exceeds the 2048 px / 2 megapixel limit.');
+  return {width,height};
 }
 // Moving overlays use a small deterministic frame cache shared by preview
 // and export. No live secondary audio or decoder is kept during playback.
@@ -1049,10 +1109,10 @@ export function fitFrame(width,height,outWidth,outHeight){
 // Exact equality is intentional: never silently save the original when a trim,
 // title, audio, colour, tone or sequence edit is present.
 export function originalCopyPlan(p) {
-  if(!Array.isArray(p?.clips)||p.clips.length!==1||Reflect.ownKeys(p).length!==1||
+  if(!Array.isArray(p?.clips)||p.clips.length!==1||Reflect.ownKeys(p).some(k=>!['clips','mediaBins'].includes(k))||
      !Object.prototype.hasOwnProperty.call(p,'clips'))return null;
   try{
-    const c=p.clips[0],source=validateSource(c.source);
+    validateExportBins65(p);const c=p.clips[0],source=validateSource(c.source);
     const clipKeys=['id','source','start','end','grade','volume','title'];
     if(Object.hasOwn(c,'advancedGrade')||'advancedGrade' in c||Reflect.ownKeys(c).length!==clipKeys.length||!clipKeys.every(k=>Object.prototype.hasOwnProperty.call(c,k))||
        c.start!==0||c.end!==source.duration||c.volume!==1||c.title!==''||
@@ -1082,8 +1142,9 @@ export function sequenceRenderPlan(p) {
   return validatedSequencePlan(p,true);
 }
 function validatedSequencePlan(p,allowSpeed,maxSeconds=LIMITS.exportSeconds) {
-  if(!Array.isArray(p?.clips)||!p.clips.length||Reflect.ownKeys(p).some(k=>k!=='clips'&&k!=='aspect'))
+  if(!Array.isArray(p?.clips)||!p.clips.length||Reflect.ownKeys(p).some(k=>!['clips','aspect','mediaBins'].includes(k)))
     throw new Error('Invalid project for export.');
+  validateExportBins65(p);
   const knownClipKeys=['id','source','start','end','grade','volume','title'];
   validateTextProject(p);const sourceMetadata=new Map();if(p.clips.some(c=>c?.visualLayers))visualLayerSources(p);
   const clips=p.clips.map(c=>{
@@ -1161,8 +1222,11 @@ export function experimentalRampExportPlan(p){
 }
 export function audioExportPlan(p){
   if(!hasAudioEdits(p)||!p.clips.length)throw new Error('Choose a video project with audio edits.');
-  if(Reflect.ownKeys(p).some(k=>!['clips','aspect','audioTracks'].includes(k)))throw new Error('Unsupported project edits.');
+  if(Reflect.ownKeys(p).some(k=>!['clips','aspect','audioTracks','mediaBins'].includes(k)))throw new Error('Unsupported project edits.');
+  validateExportBins65(p);
   if(p.clips.some(c=>c.visualLayers))visualLayerSources(p);
+  // All bins were validated against the complete project above. Audio bins
+  // do not belong in this intermediate video-only sequence.
   const clean=p.clips.map(({audio,...clip})=>clip);
   const plan=experimentalSequenceExportPlan({clips:clean,...(Object.hasOwn(p,'aspect')?{aspect:p.aspect}:{})});
   const segments=plan.segments.map((s,i)=>({...s,clip:{...s.clip,...(Object.hasOwn(p.clips[i],'audio')?{audio:clipAudioState(p.clips[i])}:{})}}));
@@ -1980,16 +2044,43 @@ export function validateCutout(c,m){
   if(!frames.length)throw new Error('Choose at least one subject matte.');
   return Object.freeze({width:w,height:h,method:m.method,frames:Object.freeze(frames)});
 }
+// Metadata imports are data-only. Bound UTF-8 bytes, nesting and object
+// count before parsing; reject ambiguous member names, including escaped keys.
+function parseEffectJSON67(text,limit,label){
+  if(typeof text!=='string'||text.length>limit||new TextEncoder().encode(text).byteLength>limit)throw new Error(label+' file is too large.');
+  const invalid=()=>new Error('Invalid '+label.toLowerCase()+' JSON.');
+  const stack=[];let containers=0;
+  for(let i=0;i<text.length;i++){
+    const ch=text[i];
+    if(ch==='"'){
+      const begin=i;let closed=false;
+      while(++i<text.length){if(text[i]==='\\'){i++;continue;}if(text[i]==='"'){closed=true;break;}}
+      if(!closed)throw invalid();
+      const top=stack.at(-1);let after=i+1;
+      while(after<text.length&&/[ \t\r\n]/.test(text[after]))after++;
+      if(top?.kind==='{'&&text[after]===':'){
+        let key;try{key=JSON.parse(text.slice(begin,i+1));}catch{throw invalid();}
+        if(top.keys.has(key)||top.keys.size>=64)throw invalid();top.keys.add(key);
+      }
+    }else if(ch==='{'||ch==='['){
+      if(++containers>4096||stack.length>=12)throw invalid();
+      stack.push({kind:ch,keys:ch==='{'?new Set():null});
+    }else if(ch==='}'||ch===']'){
+      if(stack.pop()?.kind!==(ch==='}'?'{':'['))throw invalid();
+    }
+  }
+  if(stack.length)throw invalid();
+  try{return JSON.parse(text);}catch{throw invalid();}
+}
 export function importSubjectMatte(c,text){
-  if(typeof text!=='string'||text.length>CUTOUT_LIMITS.importBytes)throw new Error('Matte file is too large.');
-  let v;try{v=JSON.parse(text);}catch{throw new Error('Invalid matte JSON.');}
+  const v=parseEffectJSON67(text,CUTOUT_LIMITS.importBytes,'Matte');
   textRecord(v,['schema','width','height','frames']);if(!['sarah-subject-matte-v1','sarah-subject-matte-v2'].includes(v.schema)||v.schema==='sarah-subject-matte-v1'&&(v.width>64||v.height>64))throw new Error('Unsupported matte format.');
   return validateCutout(c,{width:v.width,height:v.height,frames:v.frames,method:'imported'});
 }
 const encodeAlpha=a=>Array.from(a,v=>v.toString(16).padStart(2,'0')).join('');
 const decodeAlpha=s=>Uint8ClampedArray.from({length:s.length/2},(_,i)=>parseInt(s.slice(i*2,i*2+2),16));
-const matteBytes=new WeakMap();
-function decodedMatteFrame(f){if(!Object.isFrozen(f))return decodeAlpha(f.alpha);let a=matteBytes.get(f);if(!a){a=decodeAlpha(f.alpha);matteBytes.set(f,a);}return a.slice();}
+const matteBytes=createWeightedCache64(DECODE_CACHE64_LIMITS.matteBytes,DECODE_CACHE64_LIMITS.matteEntries);
+function decodedMatteFrame(f){if(!Object.isFrozen(f))return decodeAlpha(f.alpha);let a=matteBytes.get(f);if(!a){a=decodeAlpha(f.alpha);matteBytes.set(f,a,a.byteLength+2*f.alpha.length);}return a.slice();}
 export function matteAt(m,t,temporal=null){
   const frames=m.frames;let a=frames[0],b=a;
   for(const f of frames){if(f.time<=t)a=f;if(f.time>=t){b=f;break;}b=f;}
@@ -2107,12 +2198,12 @@ export function inpaintMaskedPixels(pixels,alpha,w,h,strength=1){
 // use [out,in,y,x] ordering; inference uses RGB [0,1], zero-padded convolution.
 export const MATTE_MODEL_LIMITS=Object.freeze({bytes:250000,layers:4,channels:8});
 export function parseMatteModel(text){
-  if(typeof text!=='string'||text.length>MATTE_MODEL_LIMITS.bytes)throw new Error('Segmentation model file is too large.');
-  let model;try{model=JSON.parse(text);}catch{throw new Error('Invalid segmentation model JSON.');}
+  const model=parseEffectJSON67(text,MATTE_MODEL_LIMITS.bytes,'Segmentation model');
   return validateMatteModel(model);
 }
 export function validateMatteModel(model){
   textRecord(model,['schema','layers']);if(model.schema!=='sarah-matte-network-v1')throw new Error('Unsupported segmentation model format.');
+  if(Array.isArray(model.layers)&&!model.layers.length)throw new Error('Choose at least one segmentation layer.');
   let inc=3;const layers=textArray(model.layers,MATTE_MODEL_LIMITS.layers).map((l,i,all)=>{
     textRecord(l,['channels','kernel','weights','bias']);
     const k=l.kernel,o=l.channels;if(![1,3].includes(k)||!Number.isInteger(o)||o<1||o>MATTE_MODEL_LIMITS.channels||i===all.length-1&&o!==1)throw new Error('Invalid segmentation layer.');
@@ -2233,6 +2324,12 @@ export function restoreMotionPixels(pixels,w,h,v,vector={x:0,y:0}){
   }
   return pixels;
 }
+// W66 preview-only policy. Existing effect-specific caps always win;
+// viewport and input modality do not alter the project or export plan.
+export function previewEdge66(base,mode='auto',mobile=false){
+  if(!Number.isFinite(base)||base<2||base>960||!['auto','detail','eco'].includes(mode))throw new Error('Invalid preview quality.');
+  return Math.min(base,mode==='eco'?480:mode==='auto'&&mobile?640:960);
+}
 export function restorationPreviewEdge(p){
   // Pixel-heavy preview uses a smaller canvas; export retains its chosen cap.
   if(p.clips.some(c=>c.effects42?.color47||c.effects42?.color48||c.effects42?.color49||c.effects42?.color50))return 480;
@@ -2279,8 +2376,10 @@ export function validateColor47(v){
   textRecord(v,['look','mix','gain','offset'],['lut']);if(!COLOR47_LOOKS.includes(v.look))throw new Error('Unknown cinematic look.');
   return Object.freeze({look:v.look,mix:finite(v.mix,0,1,'color mix'),gain:colorTriple(v.gain,.5,2,'color gain'),offset:colorTriple(v.offset,-.25,.25,'color offset'),...(Object.hasOwn(v,'lut')?{lut:validateLut47(v.lut)}:{})});
 }
-const cubeCache47=new WeakMap();
-function decodedCube47(lut){let a=cubeCache47.get(lut);if(!a){a=new Uint16Array(lut.data.length/4);for(let i=0;i<a.length;i++)a[i]=parseInt(lut.data.slice(i*4,i*4+4),16);if(Object.isFrozen(lut))cubeCache47.set(lut,a);}return a;}
+const cubeCache47=createWeightedCache64(DECODE_CACHE64_LIMITS.cubeBytes,DECODE_CACHE64_LIMITS.cubeEntries);
+export function clearDecodedCaches64(){matteBytes.clear();cubeCache47.clear();}
+export function decodedCacheStats64(){return {matte:{bytes:matteBytes.bytes,entries:matteBytes.size},cube:{bytes:cubeCache47.bytes,entries:cubeCache47.size}};}
+function decodedCube47(lut){let a=cubeCache47.get(lut);if(!a){a=new Uint16Array(lut.data.length/4);for(let i=0;i<a.length;i++)a[i]=parseInt(lut.data.slice(i*4,i*4+4),16);if(Object.isFrozen(lut))cubeCache47.set(lut,a,a.byteLength+2*lut.data.length+2*lut.title.length);}return a;}
 export function sampleCube47(lut,r,g,b,decoded=decodedCube47(lut),out=[0,0,0]){
   const n=lut.size,m=n-1,x=clampColor47((r-lut.min[0])/(lut.max[0]-lut.min[0]))*m,y=clampColor47((g-lut.min[1])/(lut.max[1]-lut.min[1]))*m,z=clampColor47((b-lut.min[2])/(lut.max[2]-lut.min[2]))*m;
   const x0=Math.floor(x),y0=Math.floor(y),z0=Math.floor(z),x1=Math.min(m,x0+1),y1=Math.min(m,y0+1),z1=Math.min(m,z0+1),u=x-x0,v=y-y0,w=z-z0;
@@ -2583,8 +2682,7 @@ export function serializeColorPreset50(layer){
   const checked=validateColor49({source:{duration:1}},[v])[0];return JSON.stringify({schema:'sarah-color-preset',version:1,layer:checked});
 }
 export function parseColorPreset50(text,id){
-  if(typeof text!=='string'||text.length>COLOR50_LIMITS.presetBytes)throw new Error('Color preset is too large.');
-  let raw;try{raw=JSON.parse(text);}catch{throw new Error('Invalid color preset JSON.');}
+  const raw=parseEffectJSON67(text,COLOR50_LIMITS.presetBytes,'Color preset');
   textRecord(raw,['schema','version','layer']);if(raw.schema!=='sarah-color-preset'||raw.version!==1)throw new Error('Unsupported color preset.');
   const v=validateColor49({source:{duration:1}},[raw.layer])[0];
   if(v.keys.length||v.mask.points.length)throw new Error('Color presets cannot contain source-time data.');
@@ -2601,6 +2699,22 @@ export function exportSettings51(v){
   const bitrate=finite(v.bitrate,0,EXPORT51_LIMITS.maxBitrate,'video bitrate');if(bitrate!==0&&bitrate<500000)throw new Error('Video bitrate must be at least 0.5 Mbps.');
   return Object.freeze({...v,bitrate});
 }
+// W65 presets are explicit targets, never automatic fallbacks. Source caps,
+ // effect gates, actual encoder support and project aspect remain authoritative.
+const preset65=(profile,format,fps,bitrate,audioBitrate,engine='realtime')=>Object.freeze({
+  ...exportSettings51({profile,format,fps,bitrate,audioBitrate,mode:'encode',encoder:'auto'}),
+  engine,hardware:'no-preference'
+});
+export const EXPORT_PRESETS65=Object.freeze({
+  share:preset65('compact','auto',30,2_500_000,128000),
+  hd:preset65('standard','mp4',30,8_000_000,192000),
+  fullhd:preset65('fullhd','mp4',30,12_000_000,192000),
+  motion:preset65('fullhd','mp4',60,16_000_000,192000),
+  uhd:preset65('uhd','mp4',30,24_000_000,256000),
+  webm:preset65('fullhd','webm',30,10_000_000,192000),
+  long:preset65('standard','auto',30,4_000_000,128000,'disk')
+});
+export function exportPreset65(id){if(!Object.hasOwn(EXPORT_PRESETS65,id))throw new Error('Choose an export preset.');return EXPORT_PRESETS65[id];}
 export function forceEncoding51(v){return v.mode==='encode'||v.profile!=='standard'||v.format!=='auto'||v.fps!==30||v.bitrate!==0||v.audioBitrate!==128000||v.encoder!=='auto';}
 export function pickExportMime51(supported,format='auto',fps=30){
   if(format==='auto')return pickMime(supported);
@@ -2620,19 +2734,30 @@ export function longSequenceExportPlan54(p){
   if(plan.segments.length>AUDIO_EXPORT_LIMITS.segments)throw new Error('Export supports up to 32 video clips.');
   return {...plan,stream54:true};
 }
+// The estimate is not a guarantee of final size. A margin and the exact
+// recorder/mux byte limit both apply; the disk path has its own budget.
+export function exportBudget65(plan,queueBytes=0){
+  const disk=plan.stream54===true,max=disk?EXPORT54_LIMITS.bytes:LIMITS.recordingBytes;
+  if(!Number.isSafeInteger(queueBytes)||queueBytes<0||queueBytes>LIMITS.recordingBytes)throw new Error('Invalid queue buffer usage.');
+  const duration=finite(plan.duration,1,disk?EXPORT54_LIMITS.seconds:LIMITS.exportSeconds,'export duration');
+  const video=finite(plan.videoBitrate,1,EXPORT51_LIMITS.maxBitrate,'video bitrate'),audio=finite(plan.audioBitrate,0,256000,'audio bitrate');
+  const available=max-(disk?0:queueBytes),estimatedBytes=Math.ceil((video+audio)*duration/8);
+  return {max,available,estimatedBytes,withinBudget:available>0&&estimatedBytes<=available*.95,disk};
+}
 export function advancedExportPlan51(p,plan,settings){
   const v=exportSettings51(settings),profile=EXPORT51_PROFILES[v.profile];
   let {width,height}=projectFrameSize(p,p.clips[0],profile.edge);
   if(width*height>EXPORT51_LIMITS.maxPixels){const edge=Math.floor(Math.max(width,height)*Math.sqrt(EXPORT51_LIMITS.maxPixels/(width*height)));({width,height}=projectFrameSize(p,p.clips[0],edge));}
   if(Math.max(width,height)>exportFrameLimit51(p.clips))throw new Error('This project uses effects that require a 1280 px export cap. Choose Standard or lower.');
   const bitrate=v.bitrate||Math.round(profile.bitrate*(v.fps===60?1.35:1));
-  const budget=plan.stream54?EXPORT54_LIMITS.bytes:LIMITS.recordingBytes;
-  if((bitrate+v.audioBitrate)*plan.duration/8>budget*.95)throw new Error('Estimated export exceeds the '+(budget/1048576)+' MiB '+(plan.stream54?'disk':'buffer')+' limit. Reduce bitrate or duration.');
-  return {...plan,width,height,fps:v.fps,videoBitrate:bitrate,audioBitrate:v.audioBitrate,requirePowerEfficient:v.encoder==='efficient',export51:true,
+  const audioBitrate=plan.offline52&&!plan.offlineAudio53?0:v.audioBitrate;
+  const {max,withinBudget}=exportBudget65({...plan,videoBitrate:bitrate,audioBitrate});
+  if(!withinBudget)throw new Error('Estimated export exceeds the '+(max/1048576)+' MiB '+(plan.stream54?'disk':'buffer')+' limit. Reduce bitrate or duration.');
+  return {...plan,width,height,fps:v.fps,videoBitrate:bitrate,audioBitrate,requirePowerEfficient:v.encoder==='efficient',export51:true,
     ...(plan.segments?{segments:plan.segments.map(s=>({...s,fit:s.clip.reframeKeys?{width,height,left:0,top:0}:s.clip.effects42?.enhance?.upscale?fitFrameUpscale(s.clip.source.width,s.clip.source.height,width,height):fitFrame(s.clip.source.width,s.clip.source.height,width,height)}))}:{})};
 }
 export function validateRecordingSize51(plan){
-  const clips=plan.segments?.map(s=>s.clip)??[];
+  const clips=plan.segments?.map(s=>s.clip)??(plan.clip?[plan.clip]:[]);
   const cap=plan.export51===true?exportFrameLimit51(clips):1280;
   if([plan.width,plan.height].some(n=>!Number.isInteger(n)||n<2||n>cap||n%2)||plan.width*plan.height>EXPORT51_LIMITS.maxPixels||![30,60].includes(plan.fps??30)||(!plan.export51&&plan.fps===60))throw new Error('Invalid bounded render sequence.');
 }
@@ -2665,6 +2790,20 @@ export class ExportQueue51{
   clear(){this.jobs.length=0;}
 }
 
+// Media bins are organizational metadata only. Validate existing assignments
+// without making them an encoded edit or weakening the render field allowlist.
+function validateExportBins65(p){
+  if(!Object.hasOwn(p,'mediaBins'))return;
+  const rows=textArray(p.mediaBins,256),ids=new Set();
+  for(const c of p.clips){ids.add(c.source.id);for(const l of c.visualLayers??[])ids.add(l.source.id);}
+  for(const t of p.audioTracks??[])ids.add(t.source.id);
+  const seen=new Set();
+  for(const row of rows){textRecord(row,['sourceId','bin']);identifier(row.sourceId);
+    if(!ids.has(row.sourceId)||seen.has(row.sourceId)||!row.bin||mediaBinName61(row.bin)!==row.bin)throw new Error('Invalid media bin assignment.');
+    seen.add(row.sourceId);
+  }
+  if(!rows.length)throw new Error('Invalid media bin assignment.');
+}
 // W61: inventory is derived from active timeline references, never from
 // paths on disk. A split or duplicate shares one source/bin entry.
 export function mediaInventory61(p,available=null){

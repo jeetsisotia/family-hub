@@ -1,27 +1,123 @@
 // Keeps the app shell available offline. Data comes from Firestore's own offline cache.
-const CACHE = "sara-web-v190";
-const SHELL = ["./", "ai-art/home.svg", "ai-art/today.svg", "ai-art/inbox.svg", "ai-art/apps.svg", "ai-art/plan.svg", "ai-art/tasks.svg", "ai-art/trips.svg", "ai-art/products.svg", "ai-art/money.svg", "ai-art/insights.svg", "ai-art/records.svg", "ai-art/docs.svg", "ai-art/family.svg", "ai-art/chat.svg", "ai-art/decisions.svg", "ai-art/memories.svg", "ai-art/health.svg", "ai-art/learning.svg", "ai-art/notes.svg", "ai-art/tools.svg", "ai-art/ai.svg", "ai-art/search.svg", "ai-art/settings.svg", "index.html", "styles.css?v=190", "luxury.css?v=1", "luxury-ui.mjs?v=8", "signature-suite.css?v=1", "signature-suite.mjs?v=4", "signature-landscape.svg", "sarah-next.css?v=1", "app-directory.css?v=3", "app-sections.mjs", "sarah-next.mjs?v=2", "product-experience.css?v=1", "product-experience.mjs?v=3", "scroll-experience.css?v=1", "sarah-experience-v2.css?v=10", "appearance.css?v=5", "sarah-experience-v2.mjs?v=8", "welcome-voice.mjs?v=1", "chat-rich.css?v=8", "chat-rich.mjs?v=9", "chat-gifs.mjs", "gif-maker.mjs", "gifs/birthday.gif", "gifs/morning.gif", "gifs/night.gif", "gifs/coffee.gif", "gifs/well-done.gif", "gifs/hugs.gif", "gifs/yes.gif", "gifs/wow.gif", "gifs/hello.gif", "gifs/thanks.gif", "gifs/cheers.gif", "gifs/love.gif", "chat-camera.css?v=3", "chat-camera.mjs?v=3", "premium-navigation.css?v=4", "premium-navigation.mjs?v=1", "app.js?v=259", "sync-health.mjs", "sync-health.css?v=1", "sync-state.mjs", "fitness-coach.mjs", "session-security.mjs", "ai-key-vault.mjs", "statement-csv.mjs", "record-catalog.mjs", "records-panel.mjs", "finance-tools.mjs", "transaction-receipt.mjs", "finance-panel.mjs", "health-tools.mjs", "health-panel.mjs", "steps-activity.mjs", "data-portability.mjs", "data-panel.mjs", "life-tools.mjs", "life-panel.mjs", "family-tools.mjs", "family-panel.mjs", "manifest.webmanifest", "favicon-48.png", "apple-touch-icon.png", "icon-192.png", "icon-512.png", "icon-maskable-512.png", "local-studio.css?v=1", "local-studio.mjs", "local-tools.mjs", "video-studio.html", "video-studio.css", "video-editor-core.mjs", "video-draft.mjs", "video-draft-fingerprint.mjs", "video-grade-advanced.mjs", "video-grade-preview.mjs", "video-grade-worker.mjs", "video-auto-edit.mjs", "video-auto-edit-apply.mjs", "video-auto-edit-sampler.mjs", "video-studio.mjs", "video-offline-export.mjs", "video-export-storage.mjs", "video-export-verify.mjs", "chat-share-scope.mjs", "chat-media.mjs", "chat-conversations.mjs", "interval-timer.mjs", "gst-tools.mjs", "gst-calculator.mjs", "cab-links.mjs", "career-profile.mjs", "crash-log.mjs", "gmail-web.mjs", "split-settlement.mjs", "calendar-events.mjs", "meeting-docx.mjs", "shopping-tools.mjs", "family-timeline.mjs", "agent-hub.mjs", "ai-stream.mjs", "ai-providers.mjs", "task-summary.mjs", "task-centre.mjs", "free-data.mjs", "whats-new.mjs", "whats-new.json", "push.mjs"];
-const shellUrls = new Set(SHELL.map((path) => new URL(path, self.registration.scope).href));
-self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
-self.addEventListener("activate", (e) => {
-  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith("sara-web-") && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+const CACHE = "sara-web-v197-b5b50f45d4050982dd89";
+const SHELL = ["./", "ai-art/home.svg", "ai-art/today.svg", "ai-art/inbox.svg", "ai-art/apps.svg", "ai-art/plan.svg", "ai-art/tasks.svg", "ai-art/trips.svg", "ai-art/products.svg", "ai-art/money.svg", "ai-art/insights.svg", "ai-art/records.svg", "ai-art/docs.svg", "ai-art/family.svg", "ai-art/chat.svg", "ai-art/decisions.svg", "ai-art/memories.svg", "ai-art/health.svg", "ai-art/learning.svg", "ai-art/notes.svg", "ai-art/tools.svg", "ai-art/ai.svg", "ai-art/search.svg", "ai-art/settings.svg", "index.html", "styles.css?v=190", "luxury.css?v=1", "luxury-ui.mjs?v=8", "signature-suite.css?v=1", "signature-suite.mjs?v=4", "signature-landscape.svg", "sarah-next.css?v=1", "app-directory.css?v=3", "app-sections.mjs", "sarah-next.mjs?v=2", "product-experience.css?v=1", "product-experience.mjs?v=3", "scroll-experience.css?v=1", "sarah-experience-v2.css?v=10", "appearance.css?v=5", "sarah-experience-v2.mjs?v=8", "welcome-voice.mjs?v=1", "chat-rich.css?v=8", "chat-rich.mjs?v=9", "chat-gifs.mjs", "gif-maker.mjs", "gifs/birthday.gif", "gifs/morning.gif", "gifs/night.gif", "gifs/coffee.gif", "gifs/well-done.gif", "gifs/hugs.gif", "gifs/yes.gif", "gifs/wow.gif", "gifs/hello.gif", "gifs/thanks.gif", "gifs/cheers.gif", "gifs/love.gif", "chat-camera.css?v=3", "chat-camera.mjs?v=3", "premium-navigation.css?v=4", "premium-navigation.mjs?v=1", "app.js?v=259", "sync-health.mjs", "sync-health.css?v=1", "sync-state.mjs", "fitness-coach.mjs", "session-security.mjs", "ai-key-vault.mjs", "statement-csv.mjs", "record-catalog.mjs", "records-panel.mjs", "finance-tools.mjs", "transaction-receipt.mjs", "finance-panel.mjs", "health-tools.mjs", "health-panel.mjs", "steps-activity.mjs", "data-portability.mjs", "data-panel.mjs", "life-tools.mjs", "life-panel.mjs", "family-tools.mjs", "family-panel.mjs", "manifest.webmanifest", "favicon-48.png", "apple-touch-icon.png", "icon-192.png", "icon-512.png", "icon-maskable-512.png", "local-studio.css?v=1", "local-studio.mjs", "local-tools.mjs", "video-studio.html", "video-studio.css", "video-editor-core.mjs", "video-draft.mjs", "video-draft-fingerprint.mjs", "video-project-recovery.mjs", "video-grade-advanced.mjs", "video-grade-preview.mjs", "video-grade-worker.mjs", "video-auto-edit.mjs", "video-auto-edit-apply.mjs", "video-auto-edit-sampler.mjs", "video-studio.mjs", "video-offline-export.mjs", "video-export-storage.mjs", "video-export-verify.mjs", "chat-share-scope.mjs", "chat-media.mjs", "chat-conversations.mjs", "interval-timer.mjs", "gst-tools.mjs", "gst-calculator.mjs", "cab-links.mjs", "career-profile.mjs", "crash-log.mjs", "gmail-web.mjs", "split-settlement.mjs", "calendar-events.mjs", "meeting-docx.mjs", "shopping-tools.mjs", "family-timeline.mjs", "agent-hub.mjs", "ai-stream.mjs", "ai-providers.mjs", "task-summary.mjs", "task-centre.mjs", "free-data.mjs", "whats-new.mjs", "whats-new.json", "push.mjs"];
+// Generated from the exact shipping editor bytes by update-video-shell-w69.mjs.
+const STUDIO_SHA256 = {"video-auto-edit-apply.mjs":"a006da0c174e6524a612f9253f8b40de0cff9c01442b884e0177ba804f2de0b7","video-auto-edit-sampler.mjs":"0409b32f659e4d88eef09eda501c1243a22536d8a856f06fd69bbd45720a9f2a","video-auto-edit.mjs":"b435355e9ceb6b4871a81212e4693a89b18c5ae2380dba4e8efd096f09d15128","video-draft-fingerprint.mjs":"70d542f41ad571afa6915b5a3fd7eb3ac337d2368329462fd46fba93cd5001d2","video-draft.mjs":"f74a8e2707c5aa88c9fb379eb84692d9135fc9f776c6c4e224b0e902353bf7f5","video-editor-core.mjs":"033bf49380caec6401385313fa0a3da751c348de3a5559466f369b74a3cdb54e","video-export-storage.mjs":"ce8dc6397f28b540f0a8b00202586b0c11759a9f0dcd632079c2da9e4d7cbf16","video-export-verify.mjs":"d047f35b1a0c9b652f4afd6769ea658a607d6093311b417db28eefa7438330cc","video-grade-advanced.mjs":"0c0e3365553d9c04538af0663b842d67a676ea1087a7bcfd75524a0d671d8aee","video-grade-preview.mjs":"9d08329efa8b67aa096941393305a8eb31a487aad5680e9f2179ae5ddbcc44b8","video-grade-worker.mjs":"9403474f1fc9f90ebdb37c44397ed35b04cccfd32377eb454abaed3df3b00669","video-offline-export.mjs":"539f6a54527c1f45d74cc4910230e9b5e1af7e30bf3ea1ec2765a1fb7ff3e6e1","video-project-recovery.mjs":"e4be6d3f7b555385ec81b30deefc868ad9fdc0e18a398d9c8f2b3e850169f582","video-studio.css":"4e1e6b1f0e205178d16de315fe535a8ecdb00a3411b4c9a368b73ae5e132b6e1","video-studio.html":"0fc74269834fe0e6b011da18988df518883f1c50afd1a339ab4f9f5c5ea6e917","video-studio.mjs":"b420d1791530d1eb38a27741584b9a89f0121064cb1d54f211fe5a6a62cf3a10"};
+const scope = self.registration.scope;
+const scopeTag = ":" + encodeURIComponent(scope);
+const activeCache = CACHE + scopeTag;
+const shellUrls = new Set(SHELL.map(path => new URL(path, scope).href));
+const studioUrls = new Map(Object.entries(STUDIO_SHA256).map(([name,hash]) => [new URL(name,scope).href,{name,hash}]));
+const studioUrl = new URL("video-studio.html",scope);
+const studioMime = (name,response) => {
+  const type=(response.headers.get("content-type")||"").split(";")[0].trim().toLowerCase();
+  return name.endsWith(".html")?type==="text/html":name.endsWith(".css")?type==="text/css":["text/javascript","application/javascript","text/ecmascript","application/ecmascript"].includes(type);
+};
+async function validStudioResponse(response,asset){
+  if(!response||response.status!==200||response.redirected||response.type==="opaque"||!studioMime(asset.name,response))return false;
+  // Bound unexpected host responses before hashing. Shipping modules are
+  // much smaller than this 2 MiB per-file safety limit.
+  const limit=2*1024*1024,declared=Number(response.headers.get("content-length"));
+  if(declared>limit)return false;
+  const body=response.clone().body;if(!body)return false;
+  const reader=body.getReader(),chunks=[];let length=0;
+  try{
+    for(let part;!(part=await reader.read()).done;){
+      length+=part.value.byteLength;
+      if(length>limit){void reader.cancel().catch(()=>{});void response.body?.cancel().catch(()=>{});return false;}
+      chunks.push(part.value);
+    }
+  }finally{reader.releaseLock();}
+  const bytes=new Uint8Array(length);let offset=0;
+  for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}
+  const hash=await crypto.subtle.digest("SHA-256",bytes);
+  return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,"0")).join("")===asset.hash;
+}
+async function installShell(){
+  const cache=await caches.open(activeCache);
+  try{
+    // addAll is atomic; reload avoids a stale HTTP-cache mix during deployment.
+    await cache.addAll(SHELL.map(path=>new Request(new URL(path,scope),{cache:"reload",credentials:"same-origin"})));
+    for(const [url,asset] of studioUrls){
+      if(!await validStudioResponse(await cache.match(url),asset))throw new Error("Invalid Video Studio release asset: "+asset.name);
+    }
+    for(const url of shellUrls){
+      const path=new URL(url).pathname;
+      if(!studioUrls.has(url)&&/\.(m?js|css)$/.test(path)){
+        const response=await cache.match(url);
+        if(!response||response.status!==200||response.redirected||!studioMime(path,response))throw new Error("Invalid application shell asset: "+path);
+      }
+    }
+  }catch(error){await caches.delete(activeCache).catch(()=>{});throw error;}
+}
+// Do not skipWaiting or claim existing pages: a running editor may still
+// lazily load modules from the old release. The browser activates the new
+// worker after all old controlled tabs close. No automatic page reload.
+self.addEventListener("install", e=>e.waitUntil(installShell()));
+self.addEventListener("activate", e=>{
+  e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith("sara-web-")&&k.endsWith(scopeTag)&&k!==activeCache).map(k=>caches.delete(k)))));
 });
-self.addEventListener("fetch", (e) => {
+const offlineStudioPage=()=>new Response('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Video Studio unavailable offline</title><h1>Video Studio is not available offline</h1><p>Reconnect, close all SARAH tabs, and reopen Video Studio to prepare the editor files. Your original videos and downloaded drafts remain on your device.</p></html>',{status:503,headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store"}});
+async function studioAsset(key,asset,navigation){
+  let cache;
+  try{
+    cache=await caches.open(activeCache);
+    const cached=await cache.match(key);
+    if(await validStudioResponse(cached,asset))return cached;
+  }catch{}
+  // Repair a missing entry only with the exact bytes of this release.
+  // A rolling deployment may have different code: fail closed rather than
+  // combine it with older lazy modules or return HTML for a script.
+  try{
+    const response=await fetch(key,{cache:"no-cache",credentials:"same-origin",redirect:"error"});
+    if(await validStudioResponse(response,asset)){
+      if(cache)try{await cache.put(key,response.clone());}catch{}
+      return response;
+    }
+  }catch{}
+  return navigation?offlineStudioPage():Response.error();
+}
+async function shellNetwork(request,cacheKey){
+  let cache;try{cache=await caches.open(activeCache);}catch{}
+  const fallback=async()=>{if(cache)try{return await cache.match(cacheKey)||Response.error();}catch{}return Response.error();};
+  try{
+    const response=await fetch(request,{cache:"no-cache"});
+    if(response.status>=500&&cache){const previous=await cache.match(cacheKey).catch(()=>null);if(previous)return previous;}
+    // Keep the parent app network-first; never cache a redirected/error page,
+    // or an HTML host fallback in place of JavaScript or CSS.
+    const path=new URL(typeof cacheKey==="string"?cacheKey:cacheKey.url).pathname,type=(response.headers.get("content-type")||"").toLowerCase();
+    const valid=path.endsWith(".mjs")||path.endsWith(".js")?/^(text|application)\/(javascript|ecmascript)(;|$)/.test(type):path.endsWith(".css")?type.startsWith("text/css"):true;
+    if(cache&&response.ok&&!response.redirected&&response.type!=="opaque"&&valid)try{await cache.put(cacheKey,response.clone());}catch{}
+    return response;
+  }catch{return fallback();}
+}
+self.addEventListener("fetch", e=>{
   const url = new URL(e.request.url);
   if (e.request.method !== "GET" || url.origin !== location.origin) return;
-  // Cache only known static shell assets, never arbitrary same-origin documents or future APIs.
-  const studioUrl = new URL("video-studio.html", self.registration.scope);
   const studioNavigation = e.request.mode === "navigate" && url.pathname === studioUrl.pathname;
-  const navigation = e.request.mode === "navigate" && [new URL("./", self.registration.scope).pathname, new URL("index.html", self.registration.scope).pathname].includes(url.pathname);
+  const navigation = e.request.mode === "navigate" && [new URL("./",scope).pathname,new URL("index.html",scope).pathname].includes(url.pathname);
   if (!navigation && !studioNavigation && !shellUrls.has(url.href)) return;
-  const cacheKey = studioNavigation ? studioUrl.href : navigation ? new URL("index.html", self.registration.scope).href : e.request;
-  // Network first so updates arrive at once; failed assets must not receive HTML as a fallback.
-  e.respondWith(fetch(e.request, { cache: "no-cache" }).then(async (r) => {
-    if (r.ok && !r.redirected && r.type !== "opaque") {
-      try { await (await caches.open(CACHE)).put(cacheKey, r.clone()); } catch (_) { /* cache quota/private browsing */ }
-    }
-    return r;
-  }).catch(() => caches.match(cacheKey).then((m) => m || Response.error())));
+  const cacheKey = studioNavigation ? studioUrl.href : navigation ? new URL("index.html",scope).href : e.request;
+  const key=studioNavigation?studioUrl.href:url.href,asset=studioUrls.get(key);
+  e.respondWith(asset?studioAsset(key,asset,studioNavigation):shellNetwork(e.request,cacheKey));
+});
+self.addEventListener("message",e=>{
+  const prepare=e.data?.kind==="VIDEO_OFFLINE_PREPARE_69";
+  if((!prepare&&e.data?.kind!=="VIDEO_OFFLINE_STATUS_69")||!e.ports?.[0]||!e.source?.url||!e.source.url.startsWith(scope))return;
+  const port=e.ports[0];
+  e.waitUntil((async()=>{
+    let ready=false;
+    try{
+      const cache=await caches.open(activeCache);
+      // Only an explicit Prepare message repairs missing files. It uses
+      // this active release's hashes, not the latest server bundle.
+      if(prepare)for(const [url,asset] of studioUrls){
+        if(!await validStudioResponse(await cache.match(url),asset))await studioAsset(url,asset,false);
+      }
+      ready=(await Promise.all([...studioUrls].map(async([url,asset])=>{const response=await cache.match(url);return validStudioResponse(response,asset);}))).every(Boolean);
+    }catch{}
+    try{port.postMessage({kind:"VIDEO_OFFLINE_STATUS_69",version:CACHE,ready});}catch{}
+  })());
 });
 
 self.addEventListener("notificationclick", (event) => {

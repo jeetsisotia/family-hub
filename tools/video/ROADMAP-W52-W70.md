@@ -25,3 +25,7 @@ W51 is the baseline. Advance one milestone at a time, preserve current functiona
 | W70 | Final integration, gap audit and release readiness; document unresolved verification or feature limitations instead of silently marking them complete. |
 
 Do not modify unrelated Family Hub functionality. Keep token usage medium and commit to the existing development branch only after checks, using a branch-head lease to avoid overwriting other work.
+
+## W70 closeout
+
+Local integration hardening is implemented: independent audio bins no longer block the realtime mixed render plan, combined draft/recovery/export regressions cover multiple source types, and release checks distinguish local passes, blocked browser coverage, missing static shell files and manual acceptance. See the W70 release instructions in README.md. Production release remains gated on complete repository synchronization, full real-browser CI, and physical-device/hosting verification.

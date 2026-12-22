@@ -52,7 +52,7 @@ async function geometry(page){
       viewer:bounds('.viewer'),timeline:bounds('.timeline'),controls:bounds('.controls'),
       screen:bounds('.screen'),canvas:bounds('#preview'),seek:bounds('#seek'),
       clips:bounds('#clips'),clipScroll:clips.scrollWidth,clipWidth:clips.clientWidth,
-      toolButtons:[...document.querySelectorAll('.tool-group button,.panel-picker button,#play,#export,#projectAspect,#playProject,#autoEditMode,#autoEditAnalyze')].filter(el=>el.getClientRects().length).map(el=>{
+      toolButtons:[...document.querySelectorAll('.tool-group button,.panel-picker button,#play,#export,#projectAspect,#playProject,#autoEditMode,#autoEditAnalyze,#previewQuality66,#exportProfile,.mobile-jump66 a,#cutPrevious66,#cutNext66,#export51Controls select,#export51Controls summary')].filter(el=>el.getClientRects().length).map(el=>{
         const r=el.getBoundingClientRect();return {label:el.textContent,left:r.left,right:r.right,height:r.height};
       }),
       objectFit:getComputedStyle(preview).objectFit
@@ -105,6 +105,25 @@ try{
           const label=name+' '+(mobile?'touch/mobile emulation':'desktop')+' '+width+'×'+height;
           const empty=await geometry(page);
           verify(empty,width,height,label+' empty');
+          if(width===320){
+            const allowed=await page.evaluate(async()=>{try{await fetch('./video-studio.html');return true;}catch{return false;}});
+            assert.equal(allowed,false,label+' CSP blocks document fetch even to same origin');
+          }
+
+          await page.keyboard.press('Tab');
+          assert.equal(await page.evaluate(()=>document.activeElement?.className),'skip66',label+' first focus is skip link');
+          await page.keyboard.press('Enter');
+          assert.equal(await page.evaluate(()=>document.activeElement?.id),'studioMain66',label+' skip target');
+          if(width<=820){
+            await page.locator('.mobile-jump66 a[href="#timeline66"]').tap();
+            assert.equal(await page.evaluate(()=>document.activeElement?.id),'timeline66',label+' touch timeline navigation');
+          }
+          await page.locator('#previewQuality66').selectOption('eco');
+          assert.equal(await page.locator('#previewQuality66').inputValue(),'eco');
+          await page.locator('#export51Controls > summary').click();
+          verify(await geometry(page),width,height,label+' export open');
+          await page.locator('#export51Controls > summary').click();
+
           // Synthetic clips exercise scrolling and long names without needing
           // codecs or claiming import/export verification.
           await page.evaluate(()=>{

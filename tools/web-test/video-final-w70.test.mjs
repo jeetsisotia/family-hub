@@ -1,0 +1,70 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as m from '../../web/video-editor-core.mjs';
+import * as d from '../../web/video-draft.mjs';
+import * as r from '../../web/video-project-recovery.mjs';
+import {VIDEO_DRAFT_FINGERPRINT_ALGORITHM as algorithm} from '../../web/video-draft-fingerprint.mjs';
+
+const video={id:'video',name:'video.mp4',type:'video/mp4',size:1000,duration:6,width:640,height:360};
+const music={id:'music',name:'music.wav',type:'audio/wav',size:1000,duration:4};
+const image={id:'logo',name:'logo.png',type:'image/png',size:1000,duration:0,width:160,height:100};
+function integrated(){
+ let p=m.addClip(m.newProject(),video,'a');
+ p=m.editClip(p,'a',{start:.5,end:4});
+ p=m.addVisualLayer(p,'a',image,'l');
+ p=m.editVisualLayer(p,'a','l',{motion:m.GRAPHIC_MOTION_TEMPLATES.slide});
+ const q={id:'q',kind:'caption',start:1,end:3,text:'नमस्ते दुनिया',style:{...m.TEXT_TEMPLATES.karaoke},language:'hi-IN'};
+ q.words=m.estimateCaptionWords(q);
+ p=m.setTextCue(p,'a',q);
+ p=m.addImportedAudio(p,music,'track',.25);
+ p=m.editIndependentAudio(p,'track',{volume:.6,audio:{eq:'dialogue59',fadeIn:.3,fadeOut:.4}});
+ p=m.addClip(p,{...video,id:'other',name:'other.mp4'},'b');
+ p=m.editClip(p,'b',{start:0,end:3});
+ p=m.setProjectAspect(p,'9:16');
+ return p;
+}
+function organize(p){
+ for(const [id,bin] of [['video','Camera'],['other','Camera'],['music','Music'],['logo','Brand']])p=m.assignMediaBin61(p,id,bin);
+ return p;
+}
+test('W70 all media bins are metadata only for combined audio, motion graphics, multilingual captions and portrait export',()=>{
+ const plain=integrated(),p=organize(plain),before=structuredClone(p);
+ assert.deepEqual(m.audioExportPlan(p),m.audioExportPlan(plain));
+ assert.deepEqual(m.offlineAudioPlan53(p),m.offlineAudioPlan53(plain));
+ const base=m.audioExportPlan(p);
+ assert.ok(base.audioMix.some(t=>t.source.id==='music'));
+ const {engine,hardware,...settings}=m.exportPreset65('share');
+ const out=m.advancedExportPlan51(p,base,settings);
+ assert.equal(out.width/out.height,9/16);
+ assert.ok(out.audioBitrate>0);
+ assert.equal(m.exportBudget65(out).withinBudget,true);
+ assert.equal(m.originalCopyPlan(p),null);
+ assert.deepEqual(p,before);
+ assert.throws(()=>m.audioExportPlan({...p,mediaBins:[...p.mediaBins,{sourceId:'missing',bin:'Music'}]}));
+});
+test('W70 combined project survives plain, verified and recovery draft roundtrips without losing export semantics',async()=>{
+ const p=organize(integrated()),text=d.serializeVideoDraft(p),parsed=d.parseVideoDraft(text);
+ assert.deepEqual(parsed.project,p);
+ const ids=parsed.sources.map(s=>s.id).sort();
+ assert.deepEqual(ids,['logo','music','other','video']);
+ const verified=d.serializeVerifiedVideoDraft(p,ids.map(sourceId=>({sourceId,fingerprint:algorithm+':'+ 'a'.repeat(64)})));
+ assert.deepEqual(d.parsePortableVideoDraft(verified).project,p);
+ const snapshot=await r.prepareRecovery63(p,{time:100});
+ const recovered=d.parseVideoDraft(await r.verifyRecovery63({...snapshot,id:1})).project;
+ assert.deepEqual(recovered,p);
+ assert.deepEqual(m.audioExportPlan(recovered),m.audioExportPlan(p));
+});
+test('W70 queued export retains all source types independently of subsequent project changes',()=>{
+ const p=organize(integrated()),queue=new m.ExportQueue51();
+ const {engine,hardware,...settings}=m.exportPreset65('share');
+ const plan=m.advancedExportPlan51(p,m.audioExportPlan(p),settings);
+ const job=queue.add('job',p,{mode:'record',mime:'video/webm',plan});
+ const edited=m.editClip(p,'a',{title:'Changed after queue'});
+ assert.notDeepEqual(edited,job.project);
+ assert.deepEqual(job.project,p);
+ assert.deepEqual(m.unreferencedSourceIds([job.project],['video','other','music','logo','unused']),['unused']);
+ assert.equal(queue.next(),job);
+ queue.fail(job,'Cancelled',true);
+ assert.equal(job.project,null);assert.equal(job.state,'cancelled');
+ assert.equal(queue.bytes(),0);
+});

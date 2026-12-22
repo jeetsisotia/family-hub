@@ -79,11 +79,19 @@ test('subtitle handle drag snaps to nearby playhead, commits only on release, ke
  const script=await readFile(new URL('../../web/video-studio.mjs',import.meta.url),'utf8');
  const p=m.setTextCue(one(),'c',karaoke()),c=p.clips[0],q=c.textCues[0],t=m.buildTimeline(p),s=t.segments[0],commits=[];
  const handle=()=>({handlers:{},addEventListener(name,fn){this.handlers[name]=fn;},setPointerCapture(){},hasPointerCapture(){return true;},releasePointerCapture(){}});
- const start=handle(),end=handle();
- const ctx={$:id=>({subtitleTimeline:{},subtitleTrimStart:start,subtitleTrimEnd:end,visualRail:{getBoundingClientRect:()=>({width:1000})},projectSeek:{value:'2'}}[id]),textTrimDrag:null,subtitleState:{info:{c,q,s,start:1,end:5},items:[]},project:()=>p,current:()=>c,textCanEdit:()=>true,timeline:()=>t,previewStop(){},syncSubtitleTimeline(){},commit:next=>commits.push(next),status(){},errorText:e=>e.message,editorCore:m};
+ const start=handle(),end=handle(),viewport={scrollLeft:0};
+ const ctx={$:id=>({subtitleTimeline:{},subtitleTrimStart:start,subtitleTrimEnd:end,visualViewport:viewport,visualRail:{getBoundingClientRect:()=>({width:1000})},projectSeek:{value:'2'}}[id]),textTrimDrag:null,subtitleState:{info:{c,q,s,start:1,end:5},items:[]},project:()=>p,current:()=>c,textCanEdit:()=>true,timeline:()=>t,previewStop(){},syncSubtitleTimeline(){},commit:next=>commits.push(next),status(){},errorText:e=>e.message,editorCore:m};
  runInNewContext(script.slice(script.indexOf('function cancelSubtitleTrim('),script.indexOf('function captionLanguage('))+';initSubtitleTimeline()',ctx);
  const send=(event,x,more={})=>start.handlers[event]({button:0,pointerId:1,clientX:x,preventDefault(){},...more});
  send('pointerdown',100);send('pointermove',196);assert.equal(commits.length,0);assert.equal(ctx.textTrimDrag.next.clips[0].textCues[0].start,2);
  send('pointerup',196);assert.equal(commits.length,1);
  send('keydown',0,{key:'ArrowRight',shiftKey:true});assert.equal(commits[1].clips[0].textCues[0].start,1.5);
+ // W66: secondary contacts, failed capture, scrolling and final release.
+ send('pointerdown',100,{isPrimary:false});assert.equal(ctx.textTrimDrag,null);
+ const capture=start.setPointerCapture;start.setPointerCapture=()=>{throw Error('lost');};
+ send('pointerdown',100);assert.equal(ctx.textTrimDrag,null);start.setPointerCapture=capture;
+ send('pointerdown',100);send('pointermove',196);viewport.scrollLeft=25;send('pointerup',196);assert.equal(commits.length,2);assert.equal(ctx.textTrimDrag,null);
+ viewport.scrollLeft=0;send('pointerdown',100);send('pointerup',196);assert.equal(commits.length,3);assert.equal(commits[2].clips[0].textCues[0].start,2);
+ send('pointerdown',100);send('pointermove',196);send('keydown',0,{key:'Escape'});send('pointerup',196);assert.equal(commits.length,3);
+
 });

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {ChunkSpool54,openDiskExport54,waitForStorage54,EXPORT54_STORAGE} from '../../web/video-export-storage.mjs';
+import {ChunkSpool54,openDiskExport54,purgeDiskExport67,waitForStorage54,EXPORT54_STORAGE} from '../../web/video-export-storage.mjs';
 import * as core from '../../web/video-editor-core.mjs';
 const defer=()=>{let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});return {promise,resolve,reject};};
 const blob=s=>new Blob([s]);
@@ -89,4 +89,13 @@ test('disk spool preserves a genuine 75-second audio/video container across arbi
     cmd('ffmpeg',['-v','error','-ss','74','-i',output,'-t','0.5','-f','null','-']);
     await spool.dispose();assert.equal(fs.stats().stored,null);
   }finally{await rm(dir,{recursive:true,force:true});}
+});
+
+test('W67 privacy cleanup removes only an abandoned spool, never an active or retained result',async()=>{
+ const fs=mockDisk();assert.equal(await purgeDiskExport67(fs.nav),false);fs.orphan();
+ assert.equal(await purgeDiskExport67(fs.nav),true);assert.equal(fs.stats().stored,null);
+ const spool=await openDiskExport54({nav:fs.nav,limit:40});spool.append(blob('keep'));
+ await assert.rejects(purgeDiskExport67(fs.nav),/active/);const result=await spool.finish('video/webm');
+ await assert.rejects(purgeDiskExport67(fs.nav),/active/);assert.equal(await result.text(),'keep');
+ await spool.dispose();assert.equal(await purgeDiskExport67(fs.nav),false);
 });

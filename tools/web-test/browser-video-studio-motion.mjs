@@ -60,7 +60,7 @@ try{
        await page.locator('#rampApply').click();await page.waitForFunction(()=>document.querySelectorAll('#clips li').length===3);await ready();
        const ramp=await download('ramp');
        if(ramp){const d=Number(cmd('ffprobe',['-v','error','-show_entries','format=duration','-of','default=nw=1:nk=1',ramp]).toString());assert.ok(Math.abs(d-3.5)<.35,'ramp duration');}
-       assert.deepEqual(errors,[]);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));await page.close();
+       assert.deepEqual(errors,[]);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));console.log('PASS',name,width,'motion, transition and ramp preview');await page.close();
      }
    }finally{await browser.close();}
  }

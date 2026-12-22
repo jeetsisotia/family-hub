@@ -138,15 +138,24 @@ try{
     await page.locator('#files').setInputFiles(silent);await page.waitForFunction(()=>!document.querySelector('#clipApplyAudio').matches(':disabled'));
     await page.locator('#audioFiles').setInputFiles(audio);
     await page.waitForFunction(()=>document.querySelectorAll('#audioTracks button').length===1&&!document.querySelector('#audioApplyTrack').matches(':disabled'));
-    if(await page.locator('#export').isEnabled()){
+    // W70: assigning the independent soundtrack to a bin must not change
+    // the export capability or lose the soundtrack from the encoded file.
+    const soundtrackExportAvailable=await page.locator('#export').isEnabled();
+    await page.locator('#mediaPanel61 summary').click();
+    await page.locator('#mediaSearch61').fill('tone.wav');
+    await page.locator('#mediaBinName61').fill('Music');
+    await page.locator('#mediaBinApply61').click();
+    assert.match(await page.locator('#mediaDetail61').innerText(),/Music/);
+    assert.equal(await page.locator('#export').isEnabled(),soundtrackExportAvailable);
+    if(soundtrackExportAvailable){
       await page.locator('#export').click();await page.locator('#download').waitFor({timeout:45000});
       const [soundtrack]=await Promise.all([page.waitForEvent('download'),page.locator('#download').click()]);
       const path=join(temp,'silent-with-audio-'+name+'-'+width+'.'+soundtrack.suggestedFilename().split('.').pop());await soundtrack.saveAs(path);
       const pcm=spawnSync('ffmpeg',['-nostdin','-loglevel','error','-ss','.5','-i',path,'-t','1','-vn','-ac','1','-ar','8000','-f','f32le','pipe:1'],{maxBuffer:1024*1024});
       assert.equal(pcm.status,0,pcm.stderr.toString());assert.ok(pcm.stdout.length>=16000);
       let sum=0;for(let i=0;i<pcm.stdout.length;i+=4)sum+=pcm.stdout.readFloatLE(i)**2;
-      assert.ok(Math.sqrt(sum/(pcm.stdout.length/4))>.005,'independent soundtrack audible despite silent native video');
-    }
+      assert.ok(Math.sqrt(sum/(pcm.stdout.length/4))>.005,'independent soundtrack in Music bin audible despite silent native video');
+    }else console.log('SKIP',name,width,'W70 independent soundtrack export unavailable');
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));assert.deepEqual(errors,[]);
     console.log('PASS',name,width,'audio controls, local waveform strips, preview meters, undo and draft restore');
     await page.close();
