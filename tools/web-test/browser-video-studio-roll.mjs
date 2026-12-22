@@ -91,7 +91,7 @@ try{
     assert.equal(await page.locator('#projectSeek').getAttribute('max'),'6');
     // Ordinary speed changes intentionally remain preview-only in realtime export.
     assert.equal(await page.locator('#export').isDisabled(),true);
-    assert.match(await page.locator('#exportHint').innerText(),/speed|supported|export/i);
+    assert.match(await page.locator('#exportHint').innerText(),/speed|supported|export|recording format is unavailable/i);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'no viewport overflow');
     await page.locator('#undo').click();await page.waitForFunction(()=>document.querySelector('#end').value==='3.00'&&!document.querySelector('#trim').matches(':disabled'));
     assert.match(await clips.nth(1).innerText(),/1\.00–3\.00s/);

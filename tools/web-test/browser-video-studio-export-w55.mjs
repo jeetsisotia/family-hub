@@ -64,7 +64,9 @@ try{
        for(const format of formats){
          await page.locator('#exportFormat51').selectOption(format);
          await page.locator('#export').click();
-         await page.waitForFunction(()=>!document.querySelector('#result').hidden,null,{timeout:30000});
+         try{await page.waitForFunction(()=>!document.querySelector('#result').hidden||document.querySelector('#export-panel').hidden,null,{timeout:30000});
+         assert.equal(await page.locator('#result').isVisible(),true);}
+         catch(error){throw Error('Export '+format+' failed: '+JSON.stringify({status:await page.locator('#status').textContent(),diagnostics:await page.locator('#exportDiagnostics65').textContent()}),{cause:error});}
          assert.match(await page.locator('#result-details').textContent(),/Verified container/);
          const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#download').click()]);
          const output=join(temp,'verified-'+name+'-'+width+'.'+format);await download.saveAs(output);

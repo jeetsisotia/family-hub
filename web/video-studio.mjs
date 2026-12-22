@@ -2896,7 +2896,15 @@ function syncAudioPreview(){
     for(const item of active){
       const t=item.track;if(!independentNodes.has(t.id))startIndependentNode(item,p);
       const entry=independentNodes.get(t.id);if(entry?.failed)throw new Error('An upcoming audio source could not be prepared. Check the source and retry.');if(!entry?.ready){activateIndependentNode(entry);continue;}
-      if(entry.media.ended){if(t.end-item.sourceTime<=.05){entry.gain.gain.value=0;continue;}throw new Error('An independent audio track ended early.');}
+      if(entry.media.ended){
+        entry.gain.gain.value=0;
+        if(t.end-item.sourceTime<=.05)continue;
+        // Independent media clocks can advance ahead of the video clock.
+        // Recover once at the current timeline position; repeated early
+        // endings indicate a genuine decoder/source issue, not silence.
+        if(entry.endRecovered)throw new Error('An independent audio track ended early after resynchronizing.');
+        entry.endRecovered=true;entry.ready=false;activateIndependentNode(entry);continue;
+      }
       if(entry.media.seeking){entry.gain.gain.value=0;continue;}
       if(Math.abs(entry.media.currentTime-item.sourceTime)>.2){entry.gain.gain.value=0;entry.media.currentTime=item.sourceTime;}
       else entry.gain.gain.value=item.gain;

@@ -31,14 +31,14 @@ try{
  for(const [engineName,engine] of [['Chromium',chromium],['WebKit',webkit]]){
   let browser;
   try{
-   browser=await engine.launch({headless:true});
+   browser=await engine.launch({headless:true,...(engine===chromium?{channel:'chromium'}:{})});
    for(const width of [390,1280]){
     const label=engineName+' '+width,context=await browser.newContext({viewport:{width,height:844},isMobile:width===390,hasTouch:width===390,acceptDownloads:true});
     const page=await context.newPage(),errors=[],missing=[],external=[];
     page.setDefaultTimeout(20000);
     page.on('pageerror',e=>errors.push(e.message));
     page.on('response',r=>{if(r.status()>=400&&new URL(r.url()).pathname.startsWith('/video-'))missing.push(r.url());});
-    await page.route('**/*',r=>{const url=r.request().url();if(url.startsWith(origin+'/')||url.startsWith('blob:'+origin+'/'))return r.continue();external.push(url);return r.abort();});
+    await page.route(url=>url.protocol!=='blob:'||url.origin!==origin,r=>{const url=r.request().url();if(url.startsWith(origin+'/')||url.startsWith('blob:'+origin+'/'))return r.continue();external.push(url);return r.abort();});
     const ready=()=>page.waitForFunction(()=>!document.querySelector('#editor').disabled&&!document.querySelector('#player').seeking);
     const download=async(selector,filename)=>{const [file]=await Promise.all([page.waitForEvent('download'),page.locator(selector).click()]);const path=join(work,filename);await file.saveAs(path);return path;};
     try{
@@ -97,7 +97,10 @@ try{
       await enqueue.click();await run.click();await page.locator('#export-panel').waitFor({state:'visible'});await page.locator('#cancel').click();
       await page.waitForFunction(()=>document.querySelector('#exportQueue51').textContent.includes('cancelled')&&!document.querySelector('#export-panel').getClientRects().length);
       assert.equal(await row.locator('a').count(),0);await row.getByRole('button',{name:'Remove'}).click();
-      await enqueue.click();await run.click();await row.getByRole('link',{name:'Save video'}).waitFor({state:'visible',timeout:45000});
+      await enqueue.click();await run.click();
+      try{await page.waitForFunction(()=>document.querySelector('#exportQueue51 a[download]')||/failed|cancelled/i.test(document.querySelector('#exportQueue51').textContent),null,{timeout:45000});
+      assert.ok(await row.getByRole('link',{name:'Save video'}).count(),'queued export did not produce a download');}
+      catch(error){throw Error('Edited export failed: '+JSON.stringify({queue:await row.innerText(),status:await page.locator('#status').textContent(),diagnostics:await page.locator('#exportDiagnostics65').textContent()}),{cause:error});}
       const output=await download('#exportQueue51 .export-queue-row a',engineName+'-'+width+'-rendered');
       const info=JSON.parse(cmd('ffprobe',['-v','error','-show_streams','-show_format','-of','json',output]).toString());
       const video=info.streams.find(s=>s.codec_type==='video');assert.ok(video&&info.streams.some(s=>s.codec_type==='audio'));

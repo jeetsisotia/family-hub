@@ -308,3 +308,16 @@ Release integration: the parent Pages workflow continues its static shell and re
 ### W71 compatibility follow-up
 
 Neutral basic grading no longer invokes a browser filter compositor. The browser smoke fixture samples both the decoded source and editor preview and records available native codec APIs. For edited output, the explicit compatibility action prefers the existing compact real-time recording preset, then probes both WebCodecs video and audio encoders for a bounded mixed-audio offline plan (up to 60 seconds). It does not remove sound or silently switch formats when applying professional presets. Unsupported platforms and missing native codecs remain release gaps; an available API is not proof of a playable, correctly rendered file.
+
+
+### W72 physical-device acceptance and browser follow-up
+
+The automated viewport test covers 320–1920 px across Chromium and WebKit; a passing viewport is not a physical-device pass. Release the exact reviewed commit to a test/staging host only after the automated gates pass. Use synthetic or consented local media, not private family footage, and record only device/browser versions, capability diagnostics, dimensions, elapsed times, and outcomes.
+
+For each physical Android Chrome, iPhone Safari, and desktop browser:
+1. Open the HTTPS editor, record the commit/build and browser/OS version, and import two short, known-color clips with audible tones. On first open and after seeking, confirm that the preview matches the footage (not black), then play both clips in sequence. Rotate the phone and test touch trim, timeline drag, keyboard/assistive navigation, and a large project without unexpected horizontal overflow.
+2. Add a subtitle and a visible overlay, mute one clip, add an independent audio track, then undo and redo. Check that the preview, audio meters, timeline, and selections remain synchronized.
+3. Export an unchanged original and compare its bytes if possible. Encode a compact mixed-audio edited output; open it in the device's native player and verify the picture, cut, captions, overlay, sound, duration and dimensions. Test cancellation and retry; no partial file should be offered. If a codec or engine is unavailable, record **blocked** with the diagnostic rather than pass or assume a different format.
+4. Save the draft, clear the project, reopen and relink the same local media. Test a corrupted draft rejection and explicit recovery deletion without affecting original files.
+5. Prepare offline access while connected, save work, close all SARAH tabs, reopen and confirm the readiness message. Disable network access, import local media, save an original, and reopen a draft. Reconnect to test a waiting update in two tabs; the old project must not reload or change while either tab remains open. Confirm the new release after closing both.
+6. Record actual result per item in a release issue/PR: PASS, FAIL, or BLOCKED; include the error and exact browser settings for any failure. A browser-emulated test, local oracle, or unsupported feature is not physical-device acceptance. Do not merge/deploy while required gates fail.

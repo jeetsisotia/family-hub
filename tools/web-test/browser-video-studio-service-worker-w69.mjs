@@ -40,7 +40,11 @@ try{
  for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]]){
   let browser,context,page,stage='launch';
   try{
-   deployed=false;networkUnavailable=false;browser=await engine.launch({headless:true});context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,acceptDownloads:true,serviceWorkers:'allow'});
+   deployed=false;networkUnavailable=false;browser=await engine.launch({headless:true,...(engine===chromium?{channel:'chromium'}:{})});context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,acceptDownloads:true,serviceWorkers:'allow'});
+   // Keep a non-SARAH document alive while closing every controlled editor
+   // document. This represents an ordinary browser with unrelated tabs open,
+   // and prevents a headless runner from tearing down the last window.
+   await context.newPage();
    const errors=[],open=async()=>{const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));await page.goto(url);return page;};
    stage='install';page=await open();await page.locator('#offlinePanel69 > summary').click();await page.locator('#offlinePrepare69').click();
    await page.waitForFunction(async()=>{const reg=await navigator.serviceWorker.getRegistration();return reg?.active?.state==='activated';},null,{timeout:45000});
@@ -51,7 +55,7 @@ try{
    // empty editor is safe; the app must never automatically reload edits.
    if(!await page.evaluate(()=>!!navigator.serviceWorker.controller)){
      console.log('INFO',name,'reopened without control; checking active registration and reloading empty editor once');
-     assert.equal(await page.evaluate(async()=>{const r=await navigator.serviceWorker.getRegistration();return r?.active?.state;}),'activated');
+     await page.waitForFunction(async()=>{const r=await navigator.serviceWorker.getRegistration();return r?.active?.state==='activated';},null,{timeout:30000});
      await page.reload();
    }
    await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
