@@ -1808,3 +1808,68 @@ test('W36 image import inspector, edit, order and removal commit only checked ch
  e.visualLayerRemove.events.click();assert.equal(ctx.owner.clips[0].visualLayers.length,1);assert.equal(closes,0,'history retains removed image');
  assert.equal(events.filter(x=>x==='commit').length,5);
 });
+test('W36.1 proxy sampling selects deterministic times, validates dimensions and cleans partial frames on cancellation',async()=>{
+ const {runInNewContext}=await import('node:vm'),m=await import('../../web/video-editor-core.mjs'),script=file('video-studio.mjs');
+ const source={id:'pip',name:'pip.mp4',type:'video/mp4',size:10,duration:.5,width:640,height:360};
+ const probe={currentTime:0,readyState:2,seeking:false},times=[],closed=[];
+ const ctx={editorCore:m,AbortController,setTimeout,clearTimeout,signalCheck:s=>{if(s?.aborted)throw Error('cancelled');},
+  seekVideo:async(p,t)=>{p.currentTime=t;times.push(t);},document:{createElement(){return {getContext:()=>({drawImage(){}})};}},
+  decodeOverlayImage:async scratch=>({width:scratch.width,height:scratch.height,at:probe.currentTime,close(){closed.push(this.at);}})};
+ runInNewContext(script.slice(script.indexOf('async function sampleMovingLayer('),script.indexOf('let layerSelection=')),ctx);
+ const first=await ctx.sampleMovingLayer(probe,source,new AbortController().signal);
+ assert.equal(first.length,6);assert.deepEqual(times,[0,1/12,2/12,3/12,4/12,5/12]);assert.ok(first.every(f=>f.width===320&&f.height===180));
+ const controller=new AbortController();
+ await assert.rejects(ctx.sampleMovingLayer(probe,source,controller.signal,done=>{if(done===2)controller.abort();}),/cancelled/);
+ assert.deepEqual(closed,[0,1/12]);
+ ctx.decodeOverlayImage=async()=>({width:1,height:1,close(){closed.push('invalid');}});
+ await assert.rejects(ctx.sampleMovingLayer(probe,source,new AbortController().signal),/dimensions changed/);
+ assert.equal(closed.at(-1),'invalid');
+});
+test('W36.1 compositor chooses successive and looped proxy frames; missing frames fail closed',async()=>{
+ const {runInNewContext}=await import('node:vm'),m=await import('../../web/video-editor-core.mjs'),script=file('video-studio.mjs');
+ const src={id:'base',name:'base.mp4',type:'video/mp4',size:10,duration:5,width:640,height:360};
+ const pip={...src,id:'pip',duration:1};let p=m.addVisualLayer(m.addClip(m.newProject(),src,'c'), 'c',pip,'v');
+ p=m.editVisualLayer(p,'c','v',{loop:true,end:4});
+ const frames=Array.from({length:12},(_,i)=>({width:320,height:180,i})),ctx={editorCore:m,sources:new Map([['pip',{frames}]])};
+ runInNewContext(script.slice(script.indexOf('function drawVisualLayers('),script.indexOf('function drawTitle(')),ctx);
+ const seen=[],target={save(){},restore(){},translate(){},rotate(){},drawImage(f){seen.push(f.i);}};
+ for(const t of [0,.5,1.5,2.25,4])ctx.drawVisualLayers(target,640,360,p.clips[0],t);
+ assert.deepEqual(seen,[0,6,6,3]);
+ frames[6]=null;assert.throws(()=>ctx.drawVisualLayers(target,640,360,p.clips[0],.5),/missing/);
+});
+test('W36.1 draft moving overlays relink their own video, retain proxy frames and remap collisions',async()=>{
+ const h=await draftHarness(),{ctx,elements,draft,m,files}=h;
+ const video=new File(['motion'],'pip.mp4',{type:'video/mp4'}),metadata={id:'pip',name:video.name,type:video.type,size:video.size,duration:2,width:640,height:360};
+ const p=m.addVisualLayer(h.saved,'c1',metadata,'layer');
+ const existing={url:'blob:old',file:video,frames:[{}]};ctx.sources.set('pip',existing);
+ ctx.window={createImageBitmap(){}};let sampled=0;
+ const frames=Array.from({length:24},()=>({width:320,height:180,close(){}}));
+ ctx.sampleMovingLayer=async(probe,source)=>{assert.equal(source.id,'pip');sampled++;return frames;};
+ h.setDecoder((probe,url)=>{if(h.urls.get(url)===video)probe.duration=2;});
+ await ctx.openDraftFile(new File([draft.serializeVideoDraft(p)],'pip.json',{type:'application/json'}));
+ await ctx.relinkDraftFile(files[0]);await ctx.relinkDraftFile(video);assert.equal(sampled,1);
+ assert.equal(ctx.draftJob.staged.get('pip').frames,frames);
+ await ctx.relinkDraftFile(files[1]);elements.draftConfirm.checked=true;ctx.restoreDraft();
+ const layer=ctx.project().clips[0].visualLayers[0];assert.notEqual(layer.source.id,'pip');
+ assert.equal(ctx.sources.get(layer.source.id).frames,frames);assert.equal(layer.mediaStart,0);
+});
+test('W36.1 direct drag is transient, commits once and cancels after pointer loss or stale geometry',async()=>{
+ const {runInNewContext}=await import('node:vm'),m=await import('../../web/video-editor-core.mjs'),script=file('video-studio.mjs');
+ const src={id:'base',name:'base.mp4',type:'video/mp4',size:10,duration:5,width:640,height:360},img={id:'i',name:'logo.png',type:'image/png',size:10,duration:0,width:100,height:100};
+ const owner=m.addVisualLayer(m.addClip(m.newProject(),src,'c'),'c',img,'l');
+ let rect={left:0,top:0,width:640,height:360},commits=0,painted;
+ const events={},canvas={width:640,height:360,hidden:false,getBoundingClientRect:()=>rect,setPointerCapture(){},addEventListener(k,f){events[k]=f;}};
+ const ctx={editorCore:m,owner,canvas,player:{paused:true,seeking:false,currentTime:1},project:()=>ctx.owner,current:()=>ctx.owner.clips[0],
+  busy:()=>false,loading:false,previewReady:true,document:{hidden:false},status(){},errorText:e=>e.message,
+  paint(){painted=ctx.visualLayerPreviewClip(ctx.current());},commit(p){commits++;ctx.owner=p;ctx.paint();}};
+ runInNewContext(script.slice(script.indexOf('let layerSelection='),script.indexOf('function commit(next,')),ctx);
+ ctx.syncVisualLayerUI=()=>{};ctx.initVisualLayerDrag();
+ const pointer=(x,y)=>({clientX:x,clientY:y,pointerId:1,button:0,preventDefault(){}});
+ events.pointerdown(pointer(480,90));events.pointermove(pointer(544,126));assert.equal(commits,0);
+ assert.ok(Math.abs(painted.visualLayers[0].x-.85)<1e-9);
+ events.pointerup(pointer(544,126));assert.equal(commits,1);assert.ok(Math.abs(ctx.current().visualLayers[0].y-.35)<1e-9);
+ events.pointerdown(pointer(544,126));events.pointermove(pointer(600,160));events.pointercancel(pointer(600,160));
+ assert.equal(commits,1);assert.equal(painted,ctx.current());
+ events.pointerdown(pointer(544,126));events.pointermove(pointer(600,160));rect={...rect,width:700};events.pointerup(pointer(600,160));
+ assert.equal(commits,1);assert.equal(painted,ctx.current());
+});

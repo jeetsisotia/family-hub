@@ -61,6 +61,21 @@ export function validateOverlaySource(s){
   if(typeof s.name!=='string')throw new Error('Invalid overlay name.');
   return {id:s.id,name:s.name.slice(0,200),type:s.type,size:s.size,duration:0,width:s.width,height:s.height};
 }
+// Moving overlays use a small deterministic frame cache shared by preview
+// and export. No live secondary audio or decoder is kept during playback.
+export const MOVING_LAYER_LIMITS=Object.freeze({seconds:8,bytes:24*1024*1024,sourceCount:2,fps:12,maxEdge:320,pixels:57600});
+export function isMovingVisualLayer(layer){return ALLOWED.has(layer?.source?.type);}
+export function validateMovingLayerSource(s){
+  const source=validateSource(s);
+  if(source.duration>MOVING_LAYER_LIMITS.seconds||source.size>MOVING_LAYER_LIMITS.bytes)throw new Error('Moving overlays support videos up to 8 seconds and 24 MiB.');
+  return source;
+}
+export function movingLayerFrameCount(source){return Math.max(1,Math.ceil(source.duration*MOVING_LAYER_LIMITS.fps));}
+export function movingLayerFrameSize(source){
+  const ratio=Math.min(1,MOVING_LAYER_LIMITS.maxEdge/Math.max(source.width,source.height),Math.sqrt(MOVING_LAYER_LIMITS.pixels/(source.width*source.height)));
+  return {width:Math.max(1,Math.floor(source.width*ratio)),height:Math.max(1,Math.floor(source.height*ratio))};
+}
+export const MOVING_LAYER_KEYS=Object.freeze(['mediaStart','loop']);
 export const VISUAL_LAYER_KEYS=Object.freeze(['id','source','start','end','x','y','scale','rotation','opacity','visible']);
 export function validateVisualLayers(clip){
   if(!Object.hasOwn(clip,'visualLayers'))return [];
@@ -69,12 +84,21 @@ export function validateVisualLayers(clip){
   const ids=new Set();
   return Array.from({length:list.length},(_,i)=>{
     const d=Object.getOwnPropertyDescriptor(list,String(i)),raw=d?.value;
-    if(!d?.enumerable||!raw||Reflect.ownKeys(raw).length!==VISUAL_LAYER_KEYS.length||VISUAL_LAYER_KEYS.some(k=>!Object.getOwnPropertyDescriptor(raw,k)?.enumerable||!Object.hasOwn(Object.getOwnPropertyDescriptor(raw,k),'value')))throw new Error('Invalid image layer.');
+    if(!d?.enumerable||!raw||typeof raw!=='object')throw new Error('Invalid visual layer.');
+    const sourceDescriptor=Object.getOwnPropertyDescriptor(raw,'source');if(!sourceDescriptor?.enumerable||!Object.hasOwn(sourceDescriptor,'value'))throw new Error('Invalid visual layer source.');
+    const moving=isMovingVisualLayer(raw),keys=moving?[...VISUAL_LAYER_KEYS,...MOVING_LAYER_KEYS]:VISUAL_LAYER_KEYS;
+    if(Reflect.ownKeys(raw).length!==keys.length||keys.some(k=>!Object.getOwnPropertyDescriptor(raw,k)?.enumerable||!Object.hasOwn(Object.getOwnPropertyDescriptor(raw,k),'value')))throw new Error('Invalid visual layer.');
     const id=identifier(raw.id);if(ids.has(id))throw new Error('Duplicate layer ID.');ids.add(id);
-    const source=validateOverlaySource(raw.source),start=finite(raw.start,0,clip.source.duration,'layer start'),end=finite(raw.end,start,clip.source.duration,'layer end');
+    const source=moving?validateMovingLayerSource(raw.source):validateOverlaySource(raw.source),start=finite(raw.start,0,clip.source.duration,'layer start'),end=finite(raw.end,start,clip.source.duration,'layer end');
     if(end-start<LIMITS.minClip-1e-9||typeof raw.visible!=='boolean')throw new Error('Invalid image layer range or visibility.');
+    let movingState={};
+    if(moving){
+      const mediaStart=finite(raw.mediaStart,0,Math.max(0,source.duration-LIMITS.minClip),'overlay media start');
+      if(typeof raw.loop!=='boolean'||(!raw.loop&&end-start>source.duration-mediaStart+1e-8))throw new Error('Shorten the layer range or enable looping.');
+      movingState={mediaStart,loop:raw.loop};
+    }
     return Object.freeze({id,source:Object.freeze(source),start,end,x:finite(raw.x,0,1,'layer X'),y:finite(raw.y,0,1,'layer Y'),
-      scale:finite(raw.scale,.05,1,'layer scale'),rotation:finite(raw.rotation,-180,180,'layer rotation'),opacity:finite(raw.opacity,0,1,'layer opacity'),visible:raw.visible});
+      scale:finite(raw.scale,.05,1,'layer scale'),rotation:finite(raw.rotation,-180,180,'layer rotation'),opacity:finite(raw.opacity,0,1,'layer opacity'),visible:raw.visible,...movingState});
   });
 }
 export function visualLayerSources(p){
@@ -82,7 +106,8 @@ export function visualLayerSources(p){
   const add=s=>{const sig=JSON.stringify(s);if(metadata.has(s.id)&&metadata.get(s.id)!==sig)throw new Error('Conflicting layer source ID.');metadata.set(s.id,sig);};
   for(const c of p.clips){add(validateSource(c.source));for(const layer of validateVisualLayers(c)){add(layer.source);images.set(layer.source.id,layer.source);}}
   for(const t of p.audioTracks??[])add(t.kind==='audio'?validateAudioSource(t.source):validateSource(t.source));
-  if(images.size>VISUAL_LAYER_LIMITS.sources)throw new Error('Up to eight image sources per project.');
+  if(images.size>VISUAL_LAYER_LIMITS.sources)throw new Error('Up to eight visual layer sources per project.');
+  if([...images.values()].filter(s=>ALLOWED.has(s.type)).length>MOVING_LAYER_LIMITS.sourceCount)throw new Error('Up to two moving overlay sources per project.');
   return [...images.values()];
 }
 function setLayers(p,clipId,layers){
@@ -93,11 +118,12 @@ function setLayers(p,clipId,layers){
 }
 export function addVisualLayer(p,clipId,source,id){
   const c=p.clips[locate(p,clipId)],layers=validateVisualLayers(c);
-  return setLayers(p,clipId,[...layers,{id,source,start:c.start,end:c.end,x:.75,y:.25,scale:.3,rotation:0,opacity:1,visible:true}]);
+  const moving=ALLOWED.has(source.type),end=moving?Math.min(c.end,c.start+source.duration):c.end;
+  return setLayers(p,clipId,[...layers,{id,source,start:c.start,end,x:.75,y:.25,scale:.3,rotation:0,opacity:1,visible:true,...(moving?{mediaStart:0,loop:false}:{})}]);
 }
 export function editVisualLayer(p,clipId,id,patch){
   const c=p.clips[locate(p,clipId)],layers=validateVisualLayers(c),i=layers.findIndex(l=>l.id===id);
-  if(i<0||!patch||Reflect.ownKeys(patch).some(k=>!VISUAL_LAYER_KEYS.slice(2).includes(k)))throw new Error('Invalid layer edit.');
+  if(i<0||!patch||Reflect.ownKeys(patch).some(k=>![...VISUAL_LAYER_KEYS.slice(2),...(isMovingVisualLayer(layers[i])?MOVING_LAYER_KEYS:[])].includes(k)))throw new Error('Invalid layer edit.');
   const next={...layers[i],...patch};if(JSON.stringify(next)===JSON.stringify(layers[i]))return p;
   return setLayers(p,clipId,layers.map((l,j)=>i===j?next:l));
 }
@@ -114,9 +140,33 @@ export function moveVisualLayer(p,clipId,id,delta){
 export function activeVisualLayers(clip,time){
   return (clip.visualLayers??[]).filter(l=>l.visible&&l.opacity>0&&time>=l.start&&time<l.end);
 }
+export function movingLayerFrameIndex(layer,time){
+  if(!isMovingVisualLayer(layer)||!Number.isFinite(time)||time<layer.start||time>=layer.end)return -1;
+  const length=layer.source.duration-layer.mediaStart,delta=time-layer.start;
+  let elapsed=layer.loop?delta%length:delta;
+  if(layer.loop&&length-elapsed<1e-8)elapsed=0;
+  if(elapsed>=length)return -1;
+  return Math.min(movingLayerFrameCount(layer.source)-1,Math.floor((layer.mediaStart+elapsed)*MOVING_LAYER_LIMITS.fps+1e-8));
+}
 export function visualLayerGeometry(layer,width,height){
   const fit=Math.min(width/layer.source.width,height/layer.source.height)*layer.scale;
   return {x:layer.x*width,y:layer.y*height,width:layer.source.width*fit,height:layer.source.height*fit,radians:layer.rotation*Math.PI/180};
+}
+// Map a pointer through the actual object-fit:contain content rectangle,
+// then test the rotated layer in local coordinates.
+export function visualCanvasPoint(rect,width,height,x,y){
+  if(!rect||rect.width<=0||rect.height<=0||width<=0||height<=0)return null;
+  const ratio=Math.min(rect.width/width,rect.height/height),w=width*ratio,h=height*ratio;
+  return {x:(x-rect.left-(rect.width-w)/2)/w,y:(y-rect.top-(rect.height-h)/2)/h};
+}
+export function hitVisualLayer(clip,time,width,height,point){
+  if(!point||point.x<0||point.x>1||point.y<0||point.y>1)return null;
+  for(const layer of activeVisualLayers(clip,time).reverse()){
+    const g=visualLayerGeometry(layer,width,height),dx=point.x*width-g.x,dy=point.y*height-g.y;
+    const x=dx*Math.cos(g.radians)+dy*Math.sin(g.radians),y=-dx*Math.sin(g.radians)+dy*Math.cos(g.radians);
+    if(Math.abs(x)<=g.width/2&&Math.abs(y)<=g.height/2)return layer;
+  }
+  return null;
 }
 export const newProject = () => ({clips:[]});
 export const CLIP_SPEEDS=Object.freeze([.5,.75,1,1.25,1.5,2]);

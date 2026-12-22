@@ -1,4 +1,4 @@
-// W36 opt-in browser acceptance: synthetic video/image, no real user files.
+// W36/W36.1 opt-in browser acceptance: synthetic base video, still and moving overlays.
 // Missing browser binaries or recording capability is not a release pass.
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -9,7 +9,7 @@ import {spawnSync} from 'node:child_process';
 import {createRequire} from 'node:module';
 const {chromium,webkit}=createRequire(import.meta.url)('playwright');
 const temp=await mkdtemp(join(tmpdir(),'sarah-layers-'));
-const video=join(temp,'base.mp4'),image=join(temp,'overlay.png');
+const video=join(temp,'base.mp4'),image=join(temp,'overlay.png'),motion=join(temp,'motion.mp4');
 const assets=new Set(['video-studio.html','video-studio.css','video-studio.mjs','video-editor-core.mjs','video-draft.mjs','video-draft-fingerprint.mjs','video-grade-advanced.mjs','video-grade-preview.mjs','video-grade-worker.mjs','video-auto-edit.mjs','video-auto-edit-apply.mjs','video-auto-edit-sampler.mjs']);
 const server=createServer(async(req,res)=>{
  const name=req.url.slice(1);
@@ -23,9 +23,11 @@ function ff(args){
 }
 const red=rgb=>rgb[0]>rgb[1]+80&&rgb[0]>rgb[2]+80;
 const blue=rgb=>rgb[2]>rgb[1]+80&&rgb[2]>rgb[0]+80;
+const green=rgb=>rgb[1]>rgb[0]+80&&rgb[1]>rgb[2]+80;
 try{
  ff(['-f','lavfi','-i','color=c=blue:s=320x180:r=30:d=3','-f','lavfi','-i','sine=frequency=440:duration=3','-c:v','libx264','-pix_fmt','yuv420p','-c:a','aac','-threads','1','-shortest','-movflags','+faststart',video]);
  ff(['-f','lavfi','-i','color=c=red:s=100x100','-frames:v','1','-threads','1',image]);
+ ff(['-f','lavfi','-i','color=c=red:s=160x90:r=24:d=1','-f','lavfi','-i','color=c=lime:s=160x90:r=24:d=1','-filter_complex','[0:v][1:v]concat=n=2:v=1:a=0','-c:v','libx264','-pix_fmt','yuv420p','-threads','1','-movflags','+faststart',motion]);
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
  const origin='http://127.0.0.1:'+server.address().port;
  const system=process.argv.includes('--system-chromium');
@@ -62,6 +64,46 @@ try{
          assert.ok(red(center(.5)),'image exists in decoded export');assert.ok(blue(center(2)),'image ends at selected time');
          console.log('PASS',name,width,'timed exported overlay pixels');
        }else console.log('SKIP',name,width,'recording capability unavailable');
+       // Moving layer has an independent offset, loops and shares the
+       // exact source-time frame mapping in preview and recorded output.
+       page.once('dialog',d=>d.accept());await page.locator('#clear').click();
+       await page.locator('#files').setInputFiles(video);await page.waitForFunction(()=>!document.querySelector('#visualLayerFile').disabled);
+       await page.locator('#visualLayerFile').setInputFiles(motion);
+       await page.waitForFunction(()=>!document.querySelector('#visualLayerVideoFields').hidden&&!document.querySelector('#visualLayerFile').disabled,{},{timeout:65000});
+       await page.locator('#preview').scrollIntoViewIfNeeded();
+       const box=await page.locator('#preview').evaluate(el=>{
+         const r=el.getBoundingClientRect(),ratio=Math.min(r.width/el.width,r.height/el.height),w=el.width*ratio,h=el.height*ratio;
+         return {x:r.left+(r.width-w)/2,y:r.top+(r.height-h)/2,w,h};
+       });
+       await page.mouse.move(box.x+box.w*.75,box.y+box.h*.25);await page.mouse.down();
+       await page.mouse.move(box.x+box.w*.5,box.y+box.h*.5,{steps:5});await page.mouse.up();
+       assert.ok(Math.abs(Number(await page.locator('#visualLayerX').inputValue())-50)<2);
+       assert.ok(Math.abs(Number(await page.locator('#visualLayerY').inputValue())-50)<2);
+       await page.locator('#visualLayerScale').fill('60');await page.locator('#visualLayerEnd').fill('3');await page.locator('#visualLayerLoop').check();await page.locator('#visualLayerApply').click();
+       const seek=async(t,color)=>{
+         await page.locator('#seek').evaluate((el,t)=>{el.value=String(t);el.dispatchEvent(new Event('input',{bubbles:true}));},t);
+         await page.waitForFunction(({t,color})=>{
+           const v=document.querySelector('#player'),c=document.querySelector('#preview'),p=c.getContext('2d').getImageData(Math.floor(c.width/2),Math.floor(c.height/2),1,1).data;
+           return !v.seeking&&Math.abs(v.currentTime-t)<.05&&(color==='red'?p[0]>p[1]+80&&p[0]>p[2]+80:p[1]>p[0]+80&&p[1]>p[2]+80);
+         },{t,color});
+       };
+       await seek(.5,'red');await seek(1.5,'green');await seek(2.5,'red');
+       await page.locator('#draftSave').click();await page.locator('#draftDownload').waitFor();
+       const [motionDraft]=await Promise.all([page.waitForEvent('download'),page.locator('#draftDownload').click()]);
+       const motionDraftPath=join(temp,'motion-draft-'+name+'-'+width+'.json');await motionDraft.saveAs(motionDraftPath);
+       const motionDoc=JSON.parse(await readFile(motionDraftPath,'utf8'));assert.equal(motionDoc.version,14);assert.equal(motionDoc.clips[0].visualLayers[0].loop,true);
+       await page.locator('#draftOpen').setInputFiles(motionDraftPath);await page.locator('#draftRelink').waitFor();await page.locator('#draftRelink').setInputFiles(video);
+       await page.waitForFunction(()=>document.querySelector('#draftSource').textContent.includes('motion.mp4'));
+       await page.locator('#draftRelink').setInputFiles(motion);await page.locator('#draftConfirm').check({timeout:65000});await page.locator('#draftRestore').click();
+       await page.waitForFunction(()=>!document.querySelector('#visualLayerFile').disabled);await seek(1.5,'green');
+       if(await page.locator('#export').isEnabled()){
+         await page.locator('#export').click();await page.locator('#download').waitFor({timeout:45000});
+         const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#download').click()]);
+         const path=join(temp,'motion-export-'+name+'-'+width+'.'+download.suggestedFilename().split('.').pop());await download.saveAs(path);
+         const center=t=>ff(['-ss',String(t),'-i',path,'-frames:v','1','-vf','crop=2:2:(iw-2)/2:(ih-2)/2,scale=1:1','-pix_fmt','rgb24','-f','rawvideo','pipe:1']);
+         assert.ok(red(center(.5)));assert.ok(green(center(1.5)));assert.ok(red(center(2.5)));
+         console.log('PASS',name,width,'moving overlay export and loop pixels');
+       }else console.log('SKIP',name,width,'moving overlay recording capability unavailable');
        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));assert.deepEqual(errors,[]);
        await page.close();
      }

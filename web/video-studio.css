@@ -249,3 +249,7 @@ progress { accent-color:var(--accent); flex:1; min-width:60px; }
 #visualLayerPanel:not([hidden]),#visualLayerEditor:not([hidden]) { display:grid; gap:8px; min-width:0; }
 #visualLayerPanel h3 { margin:0; font-size:15px; }
 #visualLayerFile,#visualLayerList { min-width:0; max-width:100%; }
+
+#preview.layer-draggable { touch-action:none; cursor:grab; }
+#preview.layer-draggable:active { cursor:grabbing; }
+#visualLayerVideoFields:not([hidden]) { display:grid; gap:8px; min-width:0; }

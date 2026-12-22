@@ -21,7 +21,7 @@ const busy=()=>!!importAbort||!!exportAbort||!!analysisAbort||!!draftJob;
 const status=s=>{$('status').textContent=s;};
 function pruneSources(){
   for(const id of unreferencedSourceIds(history,sources.keys())){
-    const src=sources.get(id);if(src){URL.revokeObjectURL(src.url);src.bitmap?.close();}
+    const src=sources.get(id);if(src){URL.revokeObjectURL(src.url);src.bitmap?.close();src.frames?.forEach(f=>f.close());}
     sources.delete(id);
     if(typeof audioWaveCache!=='undefined'&&audioWaveCache.delete(src))audioWaveRevision++;
   }
@@ -91,15 +91,20 @@ function drawFrame(video,dest,clip) {
       if(!canTone)throw new Error('Manual tone processing is unavailable in this browser.');
       const image=ctx.getImageData(left,top,w,h);applyTone(image.data,clip.grade);ctx.putImageData(image,left,top);
     }
-    if(clip.visualLayers)drawVisualLayers(ctx,dest.width,dest.height,clip,video.currentTime);
+    if(clip.visualLayers)drawVisualLayers(ctx,dest.width,dest.height,video===player&&dest===canvas&&typeof visualLayerPreviewClip==='function'?visualLayerPreviewClip(clip):clip,video.currentTime);
     drawTitle(ctx,dest.width,dest.height,clip);
   }finally{ctx.restore();}
   return true;
 }
 function drawVisualLayers(ctx,width,height,clip,time){
-  for(const layer of editorCore.activeVisualLayers(clip,Math.min(time,clip.end-1e-6))){
-    const bitmap=sources.get(layer.source.id)?.bitmap;
-    if(!bitmap||bitmap.width!==layer.source.width||bitmap.height!==layer.source.height)throw new Error('An image overlay source is missing. Relink the original image.');
+  const t=Math.min(time,clip.end-1e-6);
+  for(const layer of editorCore.activeVisualLayers(clip,t)){
+    const item=sources.get(layer.source.id),moving=editorCore.isMovingVisualLayer?.(layer);
+    const index=moving?editorCore.movingLayerFrameIndex(layer,t):-1;
+    if(moving&&index<0)continue;
+    const bitmap=moving?item?.frames?.[index]:item?.bitmap;
+    const size=moving?editorCore.movingLayerFrameSize(layer.source):layer.source;
+    if(!bitmap||bitmap.width!==size.width||bitmap.height!==size.height)throw new Error('A visual overlay source is missing. Relink the original media.');
     const g=editorCore.visualLayerGeometry(layer,width,height);
     ctx.save();
     try{ctx.globalAlpha=layer.opacity;ctx.translate(g.x,g.y);ctx.rotate(g.radians);ctx.drawImage(bitmap,-g.width/2,-g.height/2,g.width,g.height);}
@@ -138,6 +143,7 @@ function syncProjectTransport(){
 }
 function previewStop(keepSequence=false){
   if(keepSequence!==true)sequenceRun=null;
+  if(typeof visualLayerDrag!=='undefined')visualLayerDrag=null;
   sequenceCompleted=false;
   playNonce++;cancelAnimationFrame(frame);frame=0;player.pause();if(typeof stopIndependentAudio==='function')stopIndependentAudio();$('play').textContent='Play';syncProjectTransport();
 }
@@ -203,7 +209,7 @@ function exportSupport(){
 function exportChoice(){
   if(busy()||loading||!previewReady)return null;
   const p=project(),original=originalCopyPlan(p);
-  if(p.clips.some(c=>c.visualLayers?.some(l=>!sources.get(l.source.id)?.bitmap)))return null;
+  if(p.clips.some(c=>c.visualLayers?.some(l=>editorCore.isMovingVisualLayer?.(l)?sources.get(l.source.id)?.frames?.length!==editorCore.movingLayerFrameCount(l.source):!sources.get(l.source.id)?.bitmap)))return null;
   if(original&&typeof File==='function'&&sources.has(original.source.id))return {mode:'original',original};
   const mime=exportSupport();if(!mime)return null;
   try{
@@ -433,7 +439,7 @@ function syncDraft(){
 function finishDraft(job,message){
   if(draftJob!==job)return;
   draftJob=null;job.controller.abort();
-  for(const item of job.staged.values()){URL.revokeObjectURL(item.url);item.bitmap?.close();}
+  for(const item of job.staged.values()){URL.revokeObjectURL(item.url);item.bitmap?.close();item.frames?.forEach(f=>f.close());}
   job.staged.clear();
   const ui=draftUI();if(ui){ui.confirm.checked=false;ui.relink.value='';ui.open.value='';ui.status.textContent=message;}
   sync();
@@ -515,6 +521,7 @@ async function prepareDraftDownload(verified=false){
     if([...job.captured.clips,...(job.captured.audioTracks??[])].some(t=>t.audio?.pan||t.audio?.fadeInCurve||t.audio?.fadeOutCurve)&&module.VIDEO_DRAFT_MIX_VERSION!==8)throw new Error('Audio mix draft tools need a refresh.');
     if([...job.captured.clips,...(job.captured.audioTracks??[])].some(t=>t.audio?.normalization||t.audio?.eq||t.audio?.compress)&&module.VIDEO_DRAFT_PROCESS_VERSION!==10)throw new Error('Audio processing draft tools need a refresh.');
     if(job.captured.clips.some(c=>c.visualLayers)&&module.VIDEO_DRAFT_LAYER_VERSION!==12)throw new Error('Image layer draft tools need a refresh.');
+    if(job.captured.clips.some(c=>c.visualLayers?.some(l=>editorCore.isMovingVisualLayer?.(l)))&&module.VIDEO_DRAFT_MOVING_LAYER_VERSION!==14)throw new Error('Moving layer draft tools need a refresh.');
     let text=module.serializeVideoDraft(job.captured);
     if(verified){
       requireVerifiedDraftTools(module,ui);
@@ -589,8 +596,10 @@ async function openDraftFile(file){
     if((parsed.project.audioTracks||parsed.project.clips.some(c=>Object.hasOwn(c,'audio')))&&!audioAvailable())throw new Error('Audio draft tools need a refresh.');
     if(parsed.project.clips.some(c=>c.visualLayers)){
       if(typeof editorCore.validateVisualLayers!=='function'||typeof window.createImageBitmap!=='function')throw new Error('Image layer tools are unavailable in this browser. Refresh or use a supported browser.');
-      const count=parsed.sources.filter(s=>editorCore.isOverlayImageType(s.type)).length;
-      if([...sources.values()].filter(s=>s.bitmap).length+count>editorCore.VISUAL_LAYER_LIMITS.sources)throw new Error('Image memory limit: clear unused edit history or the temporary project before restoring this draft.');
+      const overlays=editorCore.visualLayerSources(parsed.project),moving=overlays.filter(s=>editorCore.isMovingVisualLayer?.({source:s})).length;
+      if(moving&&(!editorCore.MOVING_LAYER_LIMITS||typeof editorCore.movingLayerFrameCount!=='function'))throw new Error('Moving layer tools need a refresh.');
+      if([...sources.values()].filter(s=>s.bitmap||s.frames).length+overlays.length>editorCore.VISUAL_LAYER_LIMITS.sources||
+         moving+[...sources.values()].filter(s=>s.frames).length>(editorCore.MOVING_LAYER_LIMITS?.sourceCount??0))throw new Error('Visual layer memory limit: clear unused edit history or the temporary project before restoring this draft.');
     }
     if(!parsed.project.clips.length)throw new Error('This draft contains no video clips.');
     if(parsed.project.clips.some(clip=>Object.hasOwn(clip,'advancedGrade'))){
@@ -610,8 +619,9 @@ async function relinkDraftFile(file){
   if(!ui||!file||!job?.parsed||job.working||!activeDraft(job))return;
   const expected=job.parsed.sources[job.staged.size];if(!expected)return;
   const isAudio=!Object.hasOwn(expected,'width'),isImage=editorCore.isOverlayImageType?.(expected.type);
+  const isMoving=job.parsed.project.clips.some(c=>c.visualLayers?.some(l=>l.source.id===expected.id&&editorCore.isMovingVisualLayer?.(l)));
   job.working=true;ui.status.textContent='Checking the selected local media…';sync();
-  let probe=null,url=null,bitmap=null;
+  let probe=null,url=null,bitmap=null,frames=null;
   try{
     if(typeof File!=='function'||!(file instanceof File)||file.name.slice(0,200)!==expected.name||file.size!==expected.size||(isImage?editorCore.overlayImageType(file):isAudio?editorCore.audioFileType(file):mediaFileType(file))!==expected.type)
       throw new Error('File metadata does not match this source.');
@@ -625,9 +635,10 @@ async function relinkDraftFile(file){
       throw new Error('Draft relink module mismatch.');
     // Verify a decoded frame at a used trim position, not just a header.
     const clip=job.parsed.project.clips.find(value=>value.source.id===expected.id)??job.parsed.project.audioTracks?.find(value=>value.source.id===expected.id);
-    if(!isImage){if(isAudio){await seekAudioMedia(probe,clip.start,job.controller.signal);if(probe.readyState<2)await waitFor(probe,'loadeddata',job.controller.signal);}else await seekVideo(probe,clip.start,job.controller.signal);}
+    if(isMoving){frames=await sampleMovingLayer(probe,expected,job.controller.signal,(_done,total)=>{if(activeDraft(job))ui.status.textContent='Preparing moving overlay '+_done+' / '+total+' frames…';});}
+    if(!isImage&&clip){if(isAudio){await seekAudioMedia(probe,clip.start,job.controller.signal);if(probe.readyState<2)await waitFor(probe,'loadeddata',job.controller.signal);}else await seekVideo(probe,clip.start,job.controller.signal);}
     if(!activeDraft(job))return;
-    if(!isImage&&(probe.readyState<2||probe.seeking||!Number.isFinite(probe.currentTime)||Math.abs(probe.currentTime-clip.start)>.05))
+    if(!isImage&&clip&&(probe.readyState<2||probe.seeking||!Number.isFinite(probe.currentTime)||Math.abs(probe.currentTime-clip.start)>.05))
       throw new Error('Could not decode the selected video at the saved trim.');
     if(job.fingerprints){
       // Release the decoder before potentially lengthy full-file hashing.
@@ -637,15 +648,15 @@ async function relinkDraftFile(file){
       const fingerprint=await hashDraftFile(job,file,job.staged.size+1,job.parsed.sources.length);
       if(!activeDraft(job))return;
       if(fingerprint!==required)throw new Error('File content does not match the saved fingerprint.');
-      job.staged.set(expected.id,{file,url,fingerprint,...(bitmap?{bitmap}:{})});
-    }else job.staged.set(expected.id,{file,url,...(bitmap?{bitmap}:{})});
-    url=null;bitmap=null;
+      job.staged.set(expected.id,{file,url,fingerprint,...(bitmap?{bitmap}:{}),...(frames?{frames}:{})});
+    }else job.staged.set(expected.id,{file,url,...(bitmap?{bitmap}:{}),...(frames?{frames}:{})});
+    url=null;bitmap=null;frames=null;
     ui.status.textContent=job.staged.size===job.parsed.sources.length?
       (job.fingerprints?'All sources match their metadata and content fingerprints. Confirm, then restore.':'All sources match their metadata. Confirm they are the original media files, then restore.'):
       'Source matched. Choose the next original media file.';
   }catch(error){if(activeDraft(job))ui.status.textContent=errorText(error)+' Try the original file again, or cancel. Existing project unchanged.';}
   finally{
-    try{if(probe)unload(probe);}finally{if(url)URL.revokeObjectURL(url);bitmap?.close();}
+    try{if(probe)unload(probe);}finally{if(url)URL.revokeObjectURL(url);bitmap?.close();frames?.forEach(f=>f.close());}
     if(activeDraft(job)){job.working=false;sync();}
   }
 }
@@ -666,7 +677,7 @@ function restoreDraft(){
         throw new Error('Draft source verification is incomplete.');
       // Keep the original source in memory; fingerprint evidence belongs
       // only to the draft relink job and the explicitly saved manifest.
-      ids.set(meta.id,id);additions.set(id,{file:staged.file,url:staged.url,...(staged.bitmap?{bitmap:staged.bitmap}:{})});
+      ids.set(meta.id,id);additions.set(id,{file:staged.file,url:staged.url,...(staged.bitmap?{bitmap:staged.bitmap}:{}),...(staged.frames?{frames:staged.frames}:{})});
     }
     const next={...job.parsed.project,clips:job.parsed.project.clips.map(clip=>({...clip,source:{...clip.source,id:ids.get(clip.source.id)},...(clip.visualLayers?{visualLayers:clip.visualLayers.map(l=>({...l,source:{...l.source,id:ids.get(l.source.id)}}))}:{})}))};
     if(next.audioTracks)next.audioTracks=next.audioTracks.map(t=>({...t,source:{...t.source,id:ids.get(t.source.id)}}));
@@ -2278,7 +2289,27 @@ function decodeOverlayImage(file,signal){
     if(signal?.aborted)cancel();
   });
 }
-let layerSelection=null,layerOwner=null;
+async function sampleMovingLayer(probe,source,signal,progress=()=>{}){
+  const meta=editorCore.validateMovingLayerSource(source),size=editorCore.movingLayerFrameSize(meta),count=editorCore.movingLayerFrameCount(meta);
+  const controller=new AbortController(),cancel=()=>controller.abort();signal?.addEventListener('abort',cancel,{once:true});if(signal?.aborted)cancel();
+  let expired=false;const timeout=setTimeout(()=>{expired=true;controller.abort();},60000),frames=[];
+  let scratch;
+  try{
+    scratch=document.createElement('canvas');scratch.width=size.width;scratch.height=size.height;
+    const ctx=scratch.getContext('2d');if(!ctx)throw new Error('Overlay canvas is unavailable.');
+    for(let i=0;i<count;i++){
+      const at=Math.min(meta.duration-.001,i/editorCore.MOVING_LAYER_LIMITS.fps);
+      signalCheck(controller.signal);await seekVideo(probe,at,controller.signal);signalCheck(controller.signal);
+      if(probe.readyState<2||probe.seeking||!Number.isFinite(probe.currentTime)||Math.abs(probe.currentTime-at)>.04)throw new Error('An overlay frame could not be decoded at the requested time.');
+      ctx.drawImage(probe,0,0,size.width,size.height);
+      const bitmap=await decodeOverlayImage(scratch,controller.signal);frames.push(bitmap);signalCheck(controller.signal);
+      if(bitmap.width!==size.width||bitmap.height!==size.height)throw new Error('Decoded overlay frame dimensions changed.');progress(i+1,count);
+    }
+    return frames;
+  }catch(e){frames.forEach(f=>f.close());if(expired)throw new Error('Moving overlay preparation timed out. Try a shorter video.');throw e;}
+  finally{clearTimeout(timeout);signal?.removeEventListener('abort',cancel);if(scratch)scratch.width=scratch.height=1;}
+}
+let layerSelection=null,layerOwner=null,visualLayerDrag=null;
 const layerUI=()=>{
   const u={box:$('visualLayerPanel'),file:$('visualLayerFile'),list:$('visualLayerList'),editor:$('visualLayerEditor'),
     start:$('visualLayerStart'),end:$('visualLayerEnd'),x:$('visualLayerX'),y:$('visualLayerY'),scale:$('visualLayerScale'),rotation:$('visualLayerRotation'),
@@ -2290,13 +2321,17 @@ function syncVisualLayerUI(){
   const u=layerUI();if(!u)return;
   u.box.hidden=typeof editorCore.addVisualLayer!=='function';if(u.box.hidden)return;
   const c=current(),layers=c?.visualLayers??[],blocked=busy()||loading||!previewReady||document.hidden;
+  if(visualLayerDrag&&(visualLayerDrag.owner!==project()||visualLayerDrag.clip!==c||blocked))visualLayerDrag=null;
   if(layerOwner?.id!==c?.id||!selectedVisualLayer())layerSelection=layers.at(-1)?.id??null;
   const layer=selectedVisualLayer(),changed=layerOwner!==c||u.list.value!==layerSelection;
-  if(changed){u.list.replaceChildren(...layers.map((l,i)=>{const option=document.createElement('option');option.value=l.id;option.textContent=(i+1)+'. '+l.source.name+(l.visible?'':' · Hidden')+(l.end<=c.start||l.start>=c.end?' · Outside trim':'');return option;}));u.list.value=layerSelection??'';}
+  if(changed){u.list.replaceChildren(...layers.map((l,i)=>{const option=document.createElement('option');option.value=l.id;option.textContent=(i+1)+'. '+l.source.name+(editorCore.isMovingVisualLayer?.(l)?' · Video':'')+(l.visible?'':' · Hidden')+(l.end<=c.start||l.start>=c.end?' · Outside trim':'');return option;}));u.list.value=layerSelection??'';}
   layerOwner=c;
-  u.file.disabled=blocked||!c||typeof window.createImageBitmap!=='function'||layers.length>=editorCore.VISUAL_LAYER_LIMITS.perClip||[...sources.values()].filter(s=>s.bitmap).length>=editorCore.VISUAL_LAYER_LIMITS.sources;
+  u.file.disabled=blocked||!c||typeof window.createImageBitmap!=='function'||layers.length>=editorCore.VISUAL_LAYER_LIMITS.perClip||[...sources.values()].filter(s=>s.bitmap||s.frames).length>=editorCore.VISUAL_LAYER_LIMITS.sources;
   u.list.disabled=blocked||!layers.length;u.editor.hidden=!layer;u.editor.disabled=blocked||!layer;
-  u.hint.textContent=typeof window.createImageBitmap!=='function'?'Still-image decoding is unavailable in this browser.':'Up to 4 layers per clip and 8 retained image sources. PNG, JPEG or WebP · 8 MiB · 2 megapixels. Clear unused edit history to release removed images.';
+  u.hint.textContent=typeof window.createImageBitmap!=='function'?'Layer decoding is unavailable in this browser.':'4 layers per clip; 8 retained sources (2 moving). Images ≤8 MiB / 2 MP. Videos ≤8 sec / 24 MiB, silent 12 fps proxy (320 px edge). Clear unused edit history to release removed media.';
+  const videoFields=$('visualLayerVideoFields'),mediaStart=$('visualLayerMediaStart'),loop=$('visualLayerLoop');
+  if(videoFields){const moving=editorCore.isMovingVisualLayer?.(layer);videoFields.hidden=!moving;videoFields.disabled=blocked||!moving;if(moving&&changed){mediaStart.value=String(layer.mediaStart);mediaStart.max=String(Math.max(0,layer.source.duration-.1));loop.checked=layer.loop;}}
+  if(typeof canvas!=='undefined')canvas.classList?.toggle('layer-draggable',!!layers.length&&!blocked&&player.paused&&!c?.advancedGrade);
   if(!layer)return;
   if(changed){u.start.value=String(layer.start);u.end.value=String(layer.end);u.x.value=String(layer.x*100);u.y.value=String(layer.y*100);u.scale.value=String(layer.scale*100);u.rotation.value=String(layer.rotation);u.opacity.value=String(layer.opacity*100);u.visible.checked=layer.visible;}
   u.start.max=u.end.max=String(c.source.duration);u.back.disabled=blocked||layers[0]===layer;u.front.disabled=blocked||layers.at(-1)===layer;
@@ -2304,32 +2339,84 @@ function syncVisualLayerUI(){
 async function importVisualLayer(file){
   const u=layerUI(),c=current(),owner=project();
   if(!u||!file||!c||busy()||loading||!previewReady||document.hidden)return;
-  if((c.visualLayers??[]).length>=editorCore.VISUAL_LAYER_LIMITS.perClip||[...sources.values()].filter(s=>s.bitmap).length>=editorCore.VISUAL_LAYER_LIMITS.sources){status('Image layer limit reached. Remove a layer or clear unused history.');return;}
-  const type=editorCore.overlayImageType(file);
-  if(!type||file.size<1||file.size>editorCore.VISUAL_LAYER_LIMITS.bytes){status('Choose a PNG, JPEG or WebP image up to 8 MiB.');return;}
+  if((c.visualLayers??[]).length>=editorCore.VISUAL_LAYER_LIMITS.perClip||[...sources.values()].filter(s=>s.bitmap||s.frames).length>=editorCore.VISUAL_LAYER_LIMITS.sources){status('Image layer limit reached. Remove a layer or clear unused history.');return;}
+  const imageType=editorCore.overlayImageType(file),type=imageType||editorCore.mediaFileType(file),moving=!!type&&!imageType&&editorCore.isMovingVisualLayer?.({source:{type}});
+  if((!imageType&&!moving)||file.size<1||file.size>(moving?editorCore.MOVING_LAYER_LIMITS.bytes:editorCore.VISUAL_LAYER_LIMITS.bytes)){status('Choose an image up to 8 MiB or a supported video up to 24 MiB.');return;}
+  if(moving&&(!$('visualLayerMediaStart')||!$('visualLayerLoop'))){status('Moving overlay controls need a refresh.');return;}
+  if(moving&&[...sources.values()].filter(s=>s.frames).length>=editorCore.MOVING_LAYER_LIMITS.sourceCount){status('Two retained moving overlays allowed. Remove unused history to release one.');return;}
   previewStop();const controller=new AbortController(),token=generation;importAbort=controller;
   if($('cancelImport'))$('cancelImport').disabled=false;
   if($('importProgress')){$('importProgress').max=1;$('importProgress').value=0;}
-  sync();status('Decoding local image…');let bitmap=null,url=null;
+  sync();status(moving?'Preparing local moving overlay…':'Decoding local image…');let bitmap=null,url=null,probe=null,frames=null;
   try{
-    bitmap=await decodeOverlayImage(file,controller.signal);signalCheck(controller.signal);
+    const id=uuid(),layerId=uuid();if(sources.has(id))throw new Error('Overlay source ID collision. Retry importing.');
+    let source;
+    if(moving){
+      url=URL.createObjectURL(file);probe=document.createElement('video');probe.playsInline=true;probe.muted=true;probe.preload='auto';
+      await loadVideo(probe,url,controller.signal);
+      source=editorCore.validateMovingLayerSource({id,name:file.name,type,size:file.size,duration:probe.duration,width:probe.videoWidth,height:probe.videoHeight});
+      frames=await sampleMovingLayer(probe,source,controller.signal,(done,total)=>{const p=$('importProgress');if(p){p.max=total;p.value=done;}if(done===total||done%12===0)status('Preparing moving overlay '+done+' / '+total+' frames…');});
+    }else{bitmap=await decodeOverlayImage(file,controller.signal);source=editorCore.validateOverlaySource({id,name:file.name,type,size:file.size,duration:0,width:bitmap.width,height:bitmap.height});}
+    signalCheck(controller.signal);
     if(importAbort!==controller||generation!==token||project()!==owner||current()!==c)return;
-    const id=uuid(),layerId=uuid();if(sources.has(id))throw new Error('Image source ID collision. Retry importing.');
-    const source=editorCore.validateOverlaySource({id,name:file.name,type,size:file.size,duration:0,width:bitmap.width,height:bitmap.height});
     const next=editorCore.addVisualLayer(owner,c.id,source,layerId);
-    url=URL.createObjectURL(file);sources.set(id,{file,url,bitmap});bitmap=null;url=null;
-    importAbort=null;layerSelection=layerId;commit(next);status('Image layer added. Edit its placement and source-time range.');
+    if(!url)url=URL.createObjectURL(file);sources.set(id,{file,url,...(bitmap?{bitmap}:{}),...(frames?{frames}:{})});bitmap=null;frames=null;url=null;
+    importAbort=null;layerSelection=layerId;commit(next);status(moving?'Moving overlay added. Drag it in preview or edit its timing.':'Image layer added. Drag it in preview or edit its placement.');
   }catch(e){if(importAbort===controller&&!controller.signal.aborted)status(errorText(e));}
-  finally{bitmap?.close();if(url)URL.revokeObjectURL(url);if(importAbort===controller){importAbort=null;sync();}}
+  finally{if(probe)unload(probe);bitmap?.close();frames?.forEach(f=>f.close());if(url)URL.revokeObjectURL(url);if(importAbort===controller){importAbort=null;sync();}}
+}
+function visualLayerPreviewClip(clip){
+  const d=visualLayerDrag;
+  if(!d||d.owner!==project()||d.clip!==clip||!d.next||!player.paused||player.seeking||Math.abs(player.currentTime-d.time)>.01)return clip;
+  return {...clip,visualLayers:clip.visualLayers.map(l=>l.id===d.layer.id?{...l,...d.next}:l)};
+}
+function initVisualLayerDrag(){
+  const valid=d=>!busy()&&!loading&&previewReady&&!document.hidden&&player.paused&&!player.seeking&&
+    current()===d.clip&&project()===d.owner&&Math.abs(player.currentTime-d.time)<=.01&&canvas.width===d.width&&canvas.height===d.height&&!d.clip.advancedGrade;
+  const sameRect=(a,b)=>['left','top','width','height'].every(k=>Math.abs(a[k]-b[k])<=1);
+  const cancel=()=>{
+    if(!visualLayerDrag)return;visualLayerDrag=null;
+    if(!busy()&&!loading&&previewReady&&player.paused)paint();
+  };
+  canvas.addEventListener('pointerdown',e=>{
+    const c=current();if(e.button!==0||visualLayerDrag||!c||!c.visualLayers||canvas.hidden)return;
+    const rect=canvas.getBoundingClientRect(),d={id:e.pointerId,owner:project(),clip:c,time:player.currentTime,width:canvas.width,height:canvas.height,rect};
+    if(!valid(d))return;
+    const point=editorCore.visualCanvasPoint(rect,d.width,d.height,e.clientX,e.clientY);
+    const layer=editorCore.hitVisualLayer(c,Math.min(d.time,c.end-1e-6),d.width,d.height,point);if(!layer)return;
+    try{canvas.setPointerCapture(e.pointerId);}catch{return;}
+    e.preventDefault();layerSelection=layer.id;layerOwner={id:c.id};syncVisualLayerUI();
+    visualLayerDrag={...d,layer,point,clientX:e.clientX,clientY:e.clientY,next:null};
+  });
+  canvas.addEventListener('pointermove',e=>{
+    const d=visualLayerDrag;if(d?.id!==e.pointerId)return;
+    const rect=canvas.getBoundingClientRect();if(!valid(d)||!sameRect(rect,d.rect)){cancel();return;}
+    if(!d.next&&Math.hypot(e.clientX-d.clientX,e.clientY-d.clientY)<3)return;
+    const point=editorCore.visualCanvasPoint(rect,d.width,d.height,e.clientX,e.clientY);if(!point){cancel();return;}
+    const clamp=n=>Math.max(0,Math.min(1,n));
+    d.next={x:clamp(d.layer.x+point.x-d.point.x),y:clamp(d.layer.y+point.y-d.point.y)};
+    e.preventDefault();paint();
+  });
+  canvas.addEventListener('pointerup',e=>{
+    const d=visualLayerDrag;if(d?.id!==e.pointerId)return;
+    visualLayerDrag=null;
+    if(valid(d)&&sameRect(canvas.getBoundingClientRect(),d.rect)&&d.next){
+      try{const next=editorCore.editVisualLayer(d.owner,d.clip.id,d.layer.id,d.next);if(next!==d.owner){commit(next);return;}}catch(error){status(errorText(error));}
+    }
+    if(!busy()&&!loading&&previewReady&&player.paused)paint();
+  });
+  canvas.addEventListener('pointercancel',e=>{if(visualLayerDrag?.id===e.pointerId)cancel();});
+  canvas.addEventListener('lostpointercapture',e=>{if(visualLayerDrag?.id===e.pointerId)cancel();});
 }
 function initVisualLayers(){
   const u=layerUI();if(!u||typeof editorCore.addVisualLayer!=='function')return;
+  if(typeof canvas!=='undefined'&&typeof editorCore.hitVisualLayer==='function')initVisualLayerDrag();
   const apply=fn=>{const c=current(),l=selectedVisualLayer();if(!c||!l||busy()||loading||document.hidden||!previewReady)return;
     try{const next=fn(project(),c.id,l.id);if(next!==project()){previewStop();commit(next);}}catch(e){status(errorText(e));}};
   const number=el=>{if(!el.value.trim())throw new Error('Enter a layer value.');return Number(el.value);};
   u.file.addEventListener('change',()=>{const file=u.file.files?.[0];u.file.value='';void importVisualLayer(file);});
   u.list.addEventListener('change',()=>{layerSelection=u.list.value;layerOwner={id:current()?.id};syncVisualLayerUI();});
-  u.apply.addEventListener('click',()=>apply((p,c,id)=>editorCore.editVisualLayer(p,c,id,{start:number(u.start),end:number(u.end),x:number(u.x)/100,y:number(u.y)/100,scale:number(u.scale)/100,rotation:number(u.rotation),opacity:number(u.opacity)/100,visible:u.visible.checked})));
+  u.apply.addEventListener('click',()=>apply((p,c,id)=>editorCore.editVisualLayer(p,c,id,{start:number(u.start),end:number(u.end),x:number(u.x)/100,y:number(u.y)/100,scale:number(u.scale)/100,rotation:number(u.rotation),opacity:number(u.opacity)/100,visible:u.visible.checked,...(editorCore.isMovingVisualLayer?.(selectedVisualLayer())?{mediaStart:number($('visualLayerMediaStart')),loop:$('visualLayerLoop').checked}:{})})));
   u.remove.addEventListener('click',()=>apply(editorCore.removeVisualLayer));
   u.back.addEventListener('click',()=>apply((p,c,id)=>editorCore.moveVisualLayer(p,c,id,-1)));
   u.front.addEventListener('click',()=>apply((p,c,id)=>editorCore.moveVisualLayer(p,c,id,1)));
@@ -2449,12 +2536,12 @@ $('projectSeek')?.addEventListener('change',()=>{
   }catch(e){status(errorText(e));syncProjectTransport();}
 });
 $('seek').oninput=()=>{if(!current()||busy()||loading||!previewReady)return;invalidateAdvancedPreview();previewStop();player.currentTime=Number($('seek').value);if(!player.seeking&&Object.hasOwn(current(),'advancedGrade'))paint();};
-player.addEventListener('pause',()=>{if(player.paused){stopIndependentAudio();syncAudioUI();}});
-player.addEventListener('seeking',()=>{stopIndependentAudio();if(current()&&Object.hasOwn(current(),'advancedGrade'))invalidateAdvancedPreview();});
+player.addEventListener('pause',()=>{if(player.paused){stopIndependentAudio();syncAudioUI();syncVisualLayerUI();}});
+player.addEventListener('seeking',()=>{visualLayerDrag=null;stopIndependentAudio();if(current()&&Object.hasOwn(current(),'advancedGrade'))invalidateAdvancedPreview();});
 player.addEventListener('seeked',paint);player.addEventListener('ended',finishClip);
 player.addEventListener('loadeddata',()=>{if(!loading&&previewReady&&current()&&Object.hasOwn(current(),'advancedGrade'))paint();});
 player.addEventListener('timeupdate',()=>{if(current()&&Object.hasOwn(current(),'advancedGrade'))syncAdvancedPreviewDisplay();});
-player.addEventListener('play',()=>{if(current()&&Object.hasOwn(current(),'advancedGrade')){previewStop();paint();}});
+player.addEventListener('play',()=>{visualLayerDrag=null;syncVisualLayerUI();if(current()&&Object.hasOwn(current(),'advancedGrade')){previewStop();paint();}});
 $('projectAspect')?.addEventListener('change',()=>{
   if(busy()||loading||!project().clips.length)return;
   try{const next=setProjectAspect(project(),$('projectAspect').value);if(next!==project()){previewStop();commit(next);}}
@@ -2490,7 +2577,7 @@ $('clearHistory')?.addEventListener('click',()=>{
 });
 function clear(){
   invalidateAdvancedPreview();cancelDraft('Draft operation discarded.');discardDraftDownload();interruptAutoEdit('Project discarded.');generation++;previewAbort?.abort();importAbort?.abort();exportAbort?.abort();previewAbort=importAbort=exportAbort=null;
-  previewStop();if(typeof resetWaveform==='function')resetWaveform(audioUI());unload(player);for(const s of sources.values()){URL.revokeObjectURL(s.url);s.bitmap?.close();}sources.clear();
+  previewStop();if(typeof resetWaveform==='function')resetWaveform(audioUI());unload(player);for(const s of sources.values()){URL.revokeObjectURL(s.url);s.bitmap?.close();s.frames?.forEach(f=>f.close());}sources.clear();
   if(typeof audioWaveCache!=='undefined'){audioWaveCache.clear();audioWaveRevision++;}
   history=[newProject()];cursor=0;selected=null;loading=false;previewReady=false;previewFrameOwner=previewFrameSize=null;discardResult();canvas.width=640;canvas.height=360;
   $('export-panel').hidden=true;$('files').value='';$('time').textContent='0:00 / 0:00';sync();status('Project discarded. Original files are untouched.');

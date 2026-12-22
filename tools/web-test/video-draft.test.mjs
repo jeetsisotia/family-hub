@@ -392,3 +392,16 @@ test('W36 image layers use v12/v13 source references, preserve audio edits and r
    const bad=structuredClone(doc);edit(bad);assert.throws(()=>parseVideoDraft(JSON.stringify(bad)));
  }
 });
+test('W36.1 moving layers roundtrip in v14/v15, older layer schemas and invalid loop state reject',()=>{
+ const video={id:'pip',name:'pip.mp4',type:'video/mp4',size:10,duration:2,width:640,height:360};
+ let p=core.addVisualLayer(one(),'c1',video,'v');
+ p=core.editVisualLayer(p,'c1','v',{mediaStart:.25,loop:true,end:10});
+ const text=serializeVideoDraft(p),doc=JSON.parse(text);assert.equal(doc.version,14);
+ assert.deepEqual(parseVideoDraft(text).project,p);
+ const binds=doc.sources.map((s,i)=>({sourceId:s.id,fingerprint:'sarah-video-draft-sha256-chain-v1:'+String(i).repeat(64)}));
+ const verified=serializeVerifiedVideoDraft(p,binds);assert.equal(JSON.parse(verified).version,15);
+ assert.deepEqual(parsePortableVideoDraft(verified).project,p);assert.throws(()=>parseVideoDraft(verified));
+ for(const edit of [d=>d.version=12,d=>d.clips[0].visualLayers[0].loop=false,d=>delete d.clips[0].visualLayers[0].mediaStart,d=>d.sources[1].duration=9,d=>d.clips[0].visualLayers[0].mediaStart=2]){
+   const bad=structuredClone(doc);edit(bad);assert.throws(()=>parseVideoDraft(JSON.stringify(bad)));
+ }
+});

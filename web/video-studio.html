@@ -199,8 +199,8 @@
     </div>
     <label>Title (optional)<input id="title" type="text" maxlength="120" autocomplete="off" placeholder="Add a title"></label>
     <section id="visualLayerPanel" class="slip-controls" hidden>
-      <h3>Image layers</h3>
-      <label>Add local image<input type="file" id="visualLayerFile" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp"></label>
+      <h3>Visual layers · Picture-in-picture</h3>
+      <label>Add local image or video<input type="file" id="visualLayerFile" accept="image/png,image/jpeg,image/webp,video/mp4,video/quicktime,video/webm,.png,.jpg,.jpeg,.webp,.mp4,.mov,.m4v,.webm"></label>
       <p id="visualLayerHint" class="notice"></p>
       <label>Layer<select id="visualLayerList"></select></label>
       <fieldset id="visualLayerEditor" hidden>
@@ -209,6 +209,12 @@
         <div class="pair"><label>Center X (%)<input type="number" min="0" max="100" step="any" id="visualLayerX"></label><label>Center Y (%)<input type="number" min="0" max="100" step="any" id="visualLayerY"></label></div>
         <div class="pair"><label>Scale (%)<input type="number" min="5" max="100" step="any" id="visualLayerScale"></label><label>Rotation (°)<input type="number" min="-180" max="180" step="any" id="visualLayerRotation"></label></div>
         <label>Opacity (%)<input type="number" min="0" max="100" step="any" id="visualLayerOpacity"></label>
+        <fieldset id="visualLayerVideoFields" hidden disabled>
+          <legend>Moving overlay (silent)</legend>
+          <label>Overlay video start (s)<input type="number" min="0" step="any" id="visualLayerMediaStart" value="0"></label>
+          <label class="audio-check"><input type="checkbox" id="visualLayerLoop"> Loop overlay to fill layer range</label>
+        </fieldset>
+        <p class="notice">Pause the preview and drag an active layer directly, or use these precise placement controls.</p>
         <label class="audio-check"><input type="checkbox" id="visualLayerVisible"> Visible</label>
         <button type="button" id="visualLayerApply">Apply layer</button>
         <div class="pair"><button type="button" id="visualLayerBack">Move backward</button><button type="button" id="visualLayerFront">Move forward</button></div>

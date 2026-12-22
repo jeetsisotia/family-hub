@@ -874,3 +874,33 @@ test('W36 image layers stay immutable, source-anchored and ordered through trim/
  let empty=m.removeVisualLayer(m.removeVisualLayer(p,'c1','a'),'c1','b');assert.equal(empty.clips[0].visualLayers,undefined);
  assert.ok(m.originalCopyPlan(empty));
 });
+test('W36.1 moving PiP layers have bounded frames, source-anchored timing, in-point and optional loop',()=>{
+ const overlay={id:'pip',name:'pip.mp4',type:'video/mp4',size:100,duration:2,width:640,height:360};
+ let p=m.addClip(m.newProject(),src,'c1');p=m.addVisualLayer(p,'c1',overlay,'v');
+ const l=p.clips[0].visualLayers[0];assert.equal(l.end,2);assert.equal(l.mediaStart,0);assert.equal(l.loop,false);
+ assert.equal(m.movingLayerFrameCount(overlay),24);assert.deepEqual(m.movingLayerFrameSize(overlay),{width:320,height:180});
+ assert.equal(m.movingLayerFrameIndex(l,0),0);assert.equal(m.movingLayerFrameIndex(l,1),12);assert.equal(m.movingLayerFrameIndex(l,2),-1);
+ assert.throws(()=>m.editVisualLayer(p,'c1','v',{end:8}),/looping/);
+ p=m.editVisualLayer(p,'c1','v',{start:1,end:8,mediaStart:.5,loop:true});
+ const loop=p.clips[0].visualLayers[0];assert.equal(m.movingLayerFrameIndex(loop,1),6);assert.equal(m.movingLayerFrameIndex(loop,2),18);assert.equal(m.movingLayerFrameIndex(loop,2.5),6);
+ assert.equal(m.movingLayerFrameIndex(loop,8),-1);assert.equal(m.movingLayerFrameIndex(loop,NaN),-1);
+ assert.deepEqual(m.exportPlan(p).clip.visualLayers,p.clips[0].visualLayers);
+ const split=m.splitClip(p,'c1',4,'c2');assert.equal(m.movingLayerFrameIndex(split.clips[1].visualLayers[0],4),6);
+ assert.throws(()=>m.addVisualLayer(p,'c1',{...overlay,id:'bad',duration:9},'bad'));
+ p=m.addVisualLayer(p,'c1',{...overlay,id:'pip2'},'v2');
+ assert.throws(()=>m.addVisualLayer(p,'c1',{...overlay,id:'pip3'},'v3'),/two moving/);
+ assert.throws(()=>m.editVisualLayer(p,'c1','v',{mediaStart:2}));
+});
+test('W36.1 pointer mapping excludes letterbox and hit testing respects rotation, visibility and stacking',()=>{
+ const image={id:'i',name:'image.png',type:'image/png',size:10,duration:0,width:200,height:100};
+ let p=m.addClip(m.newProject(),src,'c1');
+ p=m.addVisualLayer(p,'c1',image,'one');p=m.editVisualLayer(p,'c1','one',{x:.5,y:.5,scale:.5,rotation:90});
+ p=m.addVisualLayer(p,'c1',image,'two');p=m.editVisualLayer(p,'c1','two',{x:.5,y:.5});
+ const rect={left:10,top:20,width:400,height:400};
+ assert.deepEqual(m.visualCanvasPoint(rect,400,200,210,220),{x:.5,y:.5});
+ assert.equal(m.hitVisualLayer(p.clips[0],1,400,200,m.visualCanvasPoint(rect,400,200,210,40)),null);
+ assert.equal(m.hitVisualLayer(p.clips[0],1,400,200,{x:.5,y:.5}).id,'two');
+ p=m.editVisualLayer(p,'c1','two',{visible:false});
+ assert.equal(m.hitVisualLayer(p.clips[0],1,400,200,{x:.5,y:.85}).id,'one');
+ assert.equal(m.hitVisualLayer(p.clips[0],1,400,200,{x:.72,y:.5}),null);
+});
