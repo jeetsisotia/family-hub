@@ -134,3 +134,12 @@ progress { accent-color:var(--accent); flex:1; min-width:60px; }
 .auto-edit-cuts strong { display:block; font-weight:650; font-size:12px; }
 .auto-edit-cuts li p { margin-block:3px 0; }
 #autoEditDiscard { width:100%; }
+
+.draft-panel { border-top:1px solid var(--border); margin-top:16px; padding-top:14px; min-width:0; }
+.draft-note,#draftStatus,.draft-source { color:var(--muted); font-size:13px; margin:8px 0; overflow-wrap:anywhere; }
+.draft-actions { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr)); gap:8px; }
+.draft-actions>* { min-width:0; white-space:normal; overflow-wrap:anywhere; text-align:center; }
+#draftDownload,#draftRelinkLabel { width:100%; margin-top:8px; }
+#draftRestorePanel { border:1px solid var(--border); border-radius:10px; background:var(--input); padding:10px; }
+.draft-confirm { display:flex; align-items:center; gap:8px; min-height:44px; font-size:13px; margin:8px 0; overflow-wrap:anywhere; }
+.draft-confirm input { width:22px; height:22px; flex-shrink:0; accent-color:var(--accent); }

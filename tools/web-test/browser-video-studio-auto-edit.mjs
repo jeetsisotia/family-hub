@@ -14,6 +14,7 @@ import {newProject,addClip} from '../../web/video-editor-core.mjs';
 import {autoEditSamplePlan} from '../../web/video-auto-edit-sampler.mjs';
 import {analyzeClipFrames,suggestAutoEdits} from '../../web/video-auto-edit.mjs';
 import {applyAutoEditSuggestion} from '../../web/video-auto-edit-apply.mjs';
+import {parseVideoDraft} from '../../web/video-draft.mjs';
 
 const temp=await mkdtemp(join(tmpdir(),'sarah-auto-edit-'));
 const paths=[join(temp,'landscape.mp4'),join(temp,'portrait.mp4')];
@@ -27,6 +28,8 @@ const assets=new Map([
   ['/video-studio.css','text/css; charset=utf-8'],
   ['/video-studio.mjs','text/javascript; charset=utf-8'],
   ['/video-editor-core.mjs','text/javascript; charset=utf-8'],
+  ['/video-draft.mjs','text/javascript; charset=utf-8'],
+  ['/video-grade-advanced.mjs','text/javascript; charset=utf-8'],
   ['/video-auto-edit.mjs','text/javascript; charset=utf-8'],
   ['/video-auto-edit-apply.mjs','text/javascript; charset=utf-8'],
   ['/video-auto-edit-sampler.mjs','text/javascript; charset=utf-8']
@@ -240,6 +243,43 @@ async function browserCheck(browser,origin,context,hashes){
     await page.locator('#undo').click();
     await page.waitForFunction(()=>document.querySelectorAll('#clips li').length===2&&!document.querySelector('#editor').disabled);
     assert.deepEqual(await snapshot(page),restored,'Undo restores preset framing and timeline');
+    // Save an independently editable local metadata snapshot; exercise real
+    // original File selection, cancellation, explicit confirmation and Undo.
+    await page.locator('#projectAspect').selectOption('9:16');
+    const expectedDraft=await snapshot(page);
+    await page.locator('#draftSave').click();
+    await page.locator('#draftDownload').waitFor({state:'visible'});
+    const event=page.waitForEvent('download');await page.locator('#draftDownload').click();
+    const download=await event,draftDirectory=await mkdtemp(join(temp,'draft-'));
+    const manifest=join(draftDirectory,'project.json');await download.saveAs(manifest);
+    const parsed=parseVideoDraft(await readFile(manifest,'utf8'));
+    assert.equal(parsed.project.aspect,'9:16');assert.equal(parsed.project.clips.length,2);
+    assert.deepEqual(parsed.sources.map(source=>source.name),paths.map(path=>basename(path)));
+    await page.locator('#undo').click();
+    await page.waitForFunction(()=>!document.querySelector('#editor').disabled&&document.querySelector('#projectAspect').value==='source');
+    const priorDraftProject=await snapshot(page);
+    await page.locator('#draftOpen').setInputFiles(manifest);
+    await page.locator('#draftRelink').waitFor({state:'visible'});
+    assert.match(await page.locator('#draftSource').innerText(),/Source 1 of 2: landscape\.mp4/);
+    await page.locator('#draftRelink').setInputFiles(paths[1]);
+    await page.waitForFunction(()=>document.querySelector('#draftStatus').textContent.includes('does not match')&&!document.querySelector('#draftRelink').disabled);
+    await page.locator('#draftCancel').click();
+    assert.deepEqual(await snapshot(page),priorDraftProject,'wrong file and cancellation leave current timeline/history unchanged');
+    await page.locator('#draftOpen').setInputFiles(manifest);
+    await page.waitForFunction(()=>!document.querySelector('#draftRelink').disabled);
+    await page.locator('#draftRelink').setInputFiles(paths[0]);
+    await page.waitForFunction(()=>!document.querySelector('#draftRelink').disabled&&document.querySelector('#draftSource').textContent.includes('Source 2 of 2: portrait.mp4'));
+    await page.locator('#draftRelink').setInputFiles(paths[1]);
+    await page.locator('#draftConfirm').waitFor({state:'visible'});
+    assert.equal(await page.locator('#draftRestore').isDisabled(),true,'metadata match is not identity confirmation');
+    await page.locator('#draftConfirm').check();await page.locator('#draftRestore').click();
+    await page.waitForFunction(()=>!document.querySelector('#editor').disabled&&document.querySelector('#projectAspect').value==='9:16');
+    const actualDraft=await snapshot(page);
+    assert.deepEqual(actualDraft,{...expectedDraft,undo:false,redo:true},'restored timeline and aspect match saved draft');
+    for(let i=0;i<paths.length;i++)assert.equal(await selectedHash(page,i),hashes[i],'restored local source bytes match fixture');
+    await page.locator('#undo').click();
+    await page.waitForFunction(()=>!document.querySelector('#editor').disabled&&document.querySelector('#projectAspect').value==='source');
+    assert.deepEqual(await snapshot(page),priorDraftProject,'one Undo restores prior project after relink');
     assert.deepEqual(errors,[]);assert.deepEqual(external,[],'no external requests');assert.deepEqual(unexpected,[],'only allowed local shell/File GET requests');
   }finally{await page.close();}
 }

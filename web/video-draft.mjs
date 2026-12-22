@@ -2,12 +2,17 @@
 // source names, titles and editing parameters, not media bytes, media URLs,
 // credentials or a history. They are not encrypted; a future download UI
 // must explain that the metadata can be personal. No storage or network I/O.
-import {NEUTRAL,validateSource,clipSpeed,buildTimeline,setProjectAspect,mediaFileType} from './video-editor-core.mjs';
+import {NEUTRAL,ADVANCED_GRADE_KEYS,validateClipAdvancedGrade,validateSource,clipSpeed,buildTimeline,setProjectAspect,mediaFileType} from './video-editor-core.mjs';
 
 export const VIDEO_DRAFT_SCHEMA='sarah-video-draft';
+// Continue emitting v1 if no advanced edit is present. Older readers reject
+// v2 outright instead of accidentally dropping unsupported advanced edits.
 export const VIDEO_DRAFT_VERSION=1;
+export const VIDEO_DRAFT_ADVANCED_VERSION=2;
 // Draft-document limits only, NOT file import, playback or export limits.
-export const VIDEO_DRAFT_LIMITS=Object.freeze({bytes:1024*1024,clips:512,sources:256,depth:8,containers:1600,keysPerObject:24});
+// Full advanced records have 31 controls; at 512 clips and 256 sources the
+// maximum legitimate container count is 1+2+256+512*3=1795.
+export const VIDEO_DRAFT_LIMITS=Object.freeze({bytes:1024*1024,clips:512,sources:256,depth:8,containers:1800,keysPerObject:ADVANCED_GRADE_KEYS.length});
 const SOURCE_KEYS=['id','name','type','size','duration','width','height'];
 const PROJECT_KEYS=['clips'];
 const CLIP_KEYS=['id','source','start','end','grade','volume','title'];
@@ -77,6 +82,7 @@ function checkedClip(value,source){
     grade:checkedGrade(value.grade),volume:number(value.volume,0,1,'volume'),title:value.title};
   if(typeof clip.title!=='string'||clip.title.length>120)fail('title');
   if(own(value,'speed'))clip.speed=value.speed;
+  if(own(value,'advancedGrade'))clip.advancedGrade=validateClipAdvancedGrade(value.advancedGrade);
   clipSpeed(clip);return clip;
 }
 function countBytes(text){
@@ -131,7 +137,7 @@ export function serializeVideoDraft(project){
   const values=array(input.clips,VIDEO_DRAFT_LIMITS.clips,'clip list'),aspect=checkAspect(input);
   const sources=new Map(),ids=new Set(),clips=[];
   for(const value of values){
-    const clipRecord=record(value,CLIP_KEYS,['speed'],'clip');
+    const clipRecord=record(value,CLIP_KEYS,['speed','advancedGrade'],'clip');
     const source=checkedSource(clipRecord.source),clip=checkedClip(clipRecord,source);
     if(ids.has(clip.id))fail('duplicate clip ID');ids.add(clip.id);
     const previous=sources.get(source.id);
@@ -143,7 +149,8 @@ export function serializeVideoDraft(project){
     clips.push(clip);
   }
   buildTimeline({clips,...aspect});
-  const document={schema:VIDEO_DRAFT_SCHEMA,version:VIDEO_DRAFT_VERSION,sources:Array.from(sources.values()),
+  const version=clips.some(c=>own(c,'advancedGrade'))?VIDEO_DRAFT_ADVANCED_VERSION:VIDEO_DRAFT_VERSION;
+  const document={schema:VIDEO_DRAFT_SCHEMA,version,sources:Array.from(sources.values()),
     clips:clips.map(({id,source,...rest})=>({id,sourceId:source.id,...rest})),...aspect};
   const text=encode(document);countBytes(text);return text;
 }
@@ -154,7 +161,7 @@ export function parseVideoDraft(text){
   countBytes(text);preflight(text);let raw;
   try{raw=JSON.parse(text);}catch{fail('JSON');}
   const input=record(raw,DRAFT_KEYS,['aspect'],'manifest');
-  if(input.schema!==VIDEO_DRAFT_SCHEMA||input.version!==VIDEO_DRAFT_VERSION)fail('schema/version');
+  if(input.schema!==VIDEO_DRAFT_SCHEMA||![VIDEO_DRAFT_VERSION,VIDEO_DRAFT_ADVANCED_VERSION].includes(input.version))fail('schema/version');
   const aspect=checkAspect(input),sourceRecords=array(input.sources,VIDEO_DRAFT_LIMITS.sources,'source list');
   const clipRecords=array(input.clips,VIDEO_DRAFT_LIMITS.clips,'clip list'),bySource=new Map();
   for(const value of sourceRecords){
@@ -163,13 +170,14 @@ export function parseVideoDraft(text){
   }
   const used=new Set(),ids=new Set(),clips=[];
   for(const value of clipRecords){
-    const info=record(value,DRAFT_CLIP_KEYS,['speed'],'clip');
+    const info=record(value,DRAFT_CLIP_KEYS,input.version===VIDEO_DRAFT_ADVANCED_VERSION?['speed','advancedGrade']:['speed'],'clip');
     const sourceId=id(info.sourceId),source=bySource.get(sourceId);
     if(!source)fail('missing source reference');
     const clip=checkedClip(info,source);
     if(ids.has(clip.id))fail('duplicate clip ID');ids.add(clip.id);
     used.add(sourceId);clips.push(clip);
   }
+  if(input.version===VIDEO_DRAFT_ADVANCED_VERSION&&!clips.some(c=>own(c,'advancedGrade')))fail('schema/version');
   if(used.size!==bySource.size)fail('unused source reference');
   const project={clips,...aspect};buildTimeline(project);
   return {project,sources:Array.from(used,id=>({...bySource.get(id)}))};

@@ -313,3 +313,69 @@ test('internal sequence render plan supports bounded mixed speeds without enabli
  const longer=m.addClip(m.newProject(),{...src,duration:80},'long');
  assert.equal(m.sequenceRenderPlan(m.editClip(longer,'long',{speed:2})).duration,40);
 });
+
+test('advanced controls are a detached immutable nonneutral clip edit, with canonical neutral reset and partial updates',()=>{
+ const p=m.addClip(m.newProject(),src,'a');
+ assert.equal(Object.hasOwn(p.clips[0],'advancedGrade'),false);
+ assert.deepEqual(m.clipAdvancedGrade(p.clips[0]),m.ADVANCED_GRADE_NEUTRAL);
+ const input={redHue:24,clarity:-18,skinGlow:7};
+ const q=m.editClip(p,'a',{advancedGrade:input,grade:{contrast:8}});
+ input.redHue=-100;
+ assert.deepEqual(q.clips[0].advancedGrade,{...m.ADVANCED_GRADE_NEUTRAL,redHue:24,clarity:-18,skinGlow:7});
+ assert.ok(Object.isFrozen(q.clips[0].advancedGrade));
+ assert.throws(()=>{q.clips[0].advancedGrade.skinGlow=90;},TypeError);
+ const r=m.editClip(q,'a',{advancedGrade:{redHue:0,noiseReduction:15},start:1,end:8,speed:.5,volume:.3,title:'keep'});
+ assert.deepEqual(r.clips[0].advancedGrade,{...m.ADVANCED_GRADE_NEUTRAL,clarity:-18,skinGlow:7,noiseReduction:15});
+ assert.equal(r.clips[0].grade.contrast,8);assert.equal(q.clips[0].advancedGrade.redHue,24);
+ const split=m.splitClip(r,'a',5,'b');
+ for(const c of split.clips){assert.deepEqual(c.advancedGrade,r.clips[0].advancedGrade);assert.ok(Object.isFrozen(c.advancedGrade));assert.equal(c.speed,.5);}
+ const changed=m.editClip(split,'b',{advancedGrade:{skinGlow:90}});
+ assert.equal(changed.clips[0].advancedGrade.skinGlow,7);assert.equal(split.clips[1].advancedGrade.skinGlow,7);
+ const reordered=m.moveClip(changed,'b',-1);assert.equal(reordered.clips[0].advancedGrade.skinGlow,90);
+ const states=m.appendHistory([p,q,r,split],3,changed);
+ assert.equal(states.history[states.cursor-1].clips[1].advancedGrade.skinGlow,7);
+ const reset=m.editClip(q,'a',{grade:m.NEUTRAL,advancedGrade:m.ADVANCED_GRADE_NEUTRAL});
+ assert.deepEqual(reset,p);assert.ok(m.originalCopyPlan(reset));
+});
+
+test('advanced model rejects malformed partial patches and noncanonical captured state without executing getters',()=>{
+ const p=m.addClip(m.newProject(),src,'a'),c=p.clips[0];
+ let reads=0;
+ const getter={};Object.defineProperty(getter,'skinGlow',{enumerable:true,get(){reads++;return 3;}});
+ for(const value of [undefined,null,[],true,0,{redHue:NaN},{skinGlow:-1},{noiseReduction:-1},{texture:101},{shadow:2},{skinHue:'2'},getter,Object.create({redHue:3}),{[Symbol('extra')]:1}]){
+   assert.throws(()=>m.editClip(p,'a',{advancedGrade:value}),/Invalid/);
+ }
+ const patch={};Object.defineProperty(patch,'advancedGrade',{enumerable:true,get(){reads++;return {};}});assert.throws(()=>m.editClip(p,'a',patch));
+ const canonical={...m.ADVANCED_GRADE_NEUTRAL,skinGlow:6};
+ const hidden={...canonical};Object.defineProperty(hidden,'skinGlow',{enumerable:false});
+ for(const value of [undefined,null,{},canonical.skinGlow,m.ADVANCED_GRADE_NEUTRAL,{skinGlow:6},{...canonical,skinGlow:Infinity},{...canonical,texture:-0},hidden,getter]){
+   const bad={clips:[{...c,advancedGrade:value}]};
+   assert.throws(()=>m.editClip(bad,'a',{title:'unrelated'}),/Invalid/);
+   assert.throws(()=>m.splitClip(bad,'a',5,'b'),/Invalid/);
+   assert.equal(m.originalCopyPlan(bad),null);
+   assert.throws(()=>m.sequenceExportPlan(bad),/Invalid/);assert.throws(()=>m.sequenceRenderPlan(bad),/Invalid/);
+ }
+ const hiddenClip={...c};Object.defineProperty(hiddenClip,'advancedGrade',{value:canonical,enumerable:false});
+ const getterClip={...c};Object.defineProperty(getterClip,'advancedGrade',{enumerable:true,get(){reads++;return canonical;}});
+ const inheritedClip=Object.assign(Object.create({advancedGrade:canonical}),c);
+ for(const clip of [hiddenClip,getterClip,inheritedClip]){
+   const bad={clips:[clip]};
+   assert.equal(m.originalCopyPlan(bad),null);assert.throws(()=>m.sequenceRenderPlan(bad));
+   assert.throws(()=>m.editClip(bad,'a',{title:'unrelated'}));assert.throws(()=>m.splitClip(bad,'a',5,'b'));
+ }
+ assert.equal(reads,0);
+});
+
+test('every advanced control holds original-copy, public edited and internal render exports until verified',()=>{
+ const p=m.addClip(m.newProject(),src,'a');
+ for(const key of m.ADVANCED_GRADE_KEYS){
+   const q=m.editClip(p,'a',{advancedGrade:{[key]:.001}});
+   assert.equal(m.originalCopyPlan(q),null);
+   assert.throws(()=>m.exportPlan(q),/Advanced grade export is held/);
+   assert.throws(()=>m.sequenceExportPlan(q),/Advanced grade export is held/);
+   assert.throws(()=>m.sequenceRenderPlan(q),/Advanced grade export is held/);
+   assert.throws(()=>m.originalCopyFile(q,new File(['x'],'clip.mp4',{type:'video/mp4'})));
+   const clean=m.editClip(q,'a',{advancedGrade:{[key]:0}});
+   assert.ok(m.originalCopyPlan(clean));assert.deepEqual(clean,p);
+ }
+});

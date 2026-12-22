@@ -2,6 +2,8 @@
 // Source files remain local File references: there is no application byte or
 // ten-minute duration quota. The recorder still buffers encoded chunks until
 // a device-safe streaming export is implemented and verified.
+import {ADVANCED_GRADE_KEYS,ADVANCED_GRADE_NEUTRAL,normalizeAdvancedGrade} from './video-grade-advanced.mjs';
+export {ADVANCED_GRADE_KEYS,ADVANCED_GRADE_NEUTRAL};
 export const LIMITS = Object.freeze({historyStates:31, recordingBytes:100*1024*1024,
   exportSeconds:60, maxEdge:4096, minClip:0.1});
 const EXTENSIONS = Object.freeze({'video/mp4':'mp4','video/quicktime':'mov','video/webm':'webm','video/x-m4v':'m4v','video/m4v':'m4v'});
@@ -54,6 +56,59 @@ function minimumSourceSpan(speed){return LIMITS.minClip*Math.max(1,speed);}
 function grade(g) {
   return Object.fromEntries(Object.keys(NEUTRAL).map(key=>[key,finite(g[key] === undefined ? 0 : g[key],-100,100,key)]));
 }
+// Canonical persisted clip state is absent when neutral, otherwise a complete,
+// frozen local grade. Partial controls are accepted only as an explicit edit
+// patch. Do not silently normalize an invalid captured/restored clip.
+function advancedGradeRecord(value,complete){
+  if(!value||typeof value!=='object'||![Object.prototype,null].includes(Object.getPrototypeOf(value)))
+    throw new Error('Invalid advanced clip grade.');
+  const keys=Reflect.ownKeys(value);
+  if((complete&&keys.length!==ADVANCED_GRADE_KEYS.length)||keys.some(key=>!ADVANCED_GRADE_KEYS.includes(key)))
+    throw new Error('Invalid advanced clip grade.');
+  const detached={};
+  for(const key of keys){
+    const d=Object.getOwnPropertyDescriptor(value,key);
+    if(!d||!d.enumerable||!Object.hasOwn(d,'value')||(complete&&Object.is(d.value,-0)))
+      throw new Error('Invalid advanced clip grade.');
+    detached[key]=d.value;
+  }
+  return detached;
+}
+export function validateClipAdvancedGrade(value){
+  const values=normalizeAdvancedGrade(advancedGradeRecord(value,true));
+  if(!ADVANCED_GRADE_KEYS.some(key=>values[key]!==0))
+    throw new Error('Invalid advanced clip grade.');
+  return Object.freeze(values);
+}
+export function clipAdvancedGrade(clip){
+  const d=Object.getOwnPropertyDescriptor(clip,'advancedGrade');
+  if(!d){
+    if('advancedGrade' in clip)throw new Error('Invalid advanced clip grade.');
+    return ADVANCED_GRADE_NEUTRAL;
+  }
+  if(!d.enumerable||!Object.hasOwn(d,'value'))throw new Error('Invalid advanced clip grade.');
+  return validateClipAdvancedGrade(d.value);
+}
+function editedAdvancedGrade(clip,patch){
+  const current=clipAdvancedGrade(clip);
+  const d=Object.getOwnPropertyDescriptor(patch,'advancedGrade');
+  if(!d){
+    if('advancedGrade' in patch)throw new Error('Invalid advanced grade edit.');
+    return current;
+  }
+  if(!d.enumerable||!Object.hasOwn(d,'value')||d.value===undefined)throw new Error('Invalid advanced grade edit.');
+  const detached=advancedGradeRecord(d.value,false),values=normalizeAdvancedGrade(detached);
+  // The normalizer produces all controls. Merge only the validated own
+  // patch keys, so moving one slider does not reset every other slider.
+  const next={...current};
+  for(const key of Object.keys(detached))next[key]=values[key];
+  return Object.freeze(next);
+}
+function setAdvancedState(clip,values){
+  if(ADVANCED_GRADE_KEYS.some(key=>values[key]!==0))clip.advancedGrade=values;
+  else delete clip.advancedGrade;
+  return clip;
+}
 export function addClip(p,s,id) {
   const source=validateSource(s); identifier(id);
   if(p.clips.some(c=>c.id===id)) throw new Error('Duplicate clip ID.');
@@ -73,7 +128,8 @@ export function editClip(p,id,patch) {
   const volume=finite(patch.volume??c.volume,0,1,'volume');
   const title=patch.title??c.title;
   if(typeof title!=='string'||title.length>120) throw new Error('Title is limited to 120 characters.');
-  const next={...c,start,end,grade:grade({...c.grade,...patch.grade}),volume,title};
+  const advanced=editedAdvancedGrade(c,patch);
+  const next=setAdvancedState({...c,start,end,grade:grade({...c.grade,...patch.grade}),volume,title},advanced);
   if(speed===1)delete next.speed;else next.speed=speed;
   return {...p,clips:p.clips.map((x,n)=>n===i?next:x)};
 }
@@ -82,7 +138,8 @@ export function splitClip(p,id,t,newId) {
   if(p.clips.some(x=>x.id===newId)) throw new Error('Duplicate clip ID.');
   const minimum=minimumSourceSpan(clipSpeed(c));
   finite(t,c.start+minimum,c.end-minimum,'split point');
-  const a={...c,end:t},b={...c,id:newId,start:t,grade:{...c.grade}};
+  const advanced=clipAdvancedGrade(c);
+  const a=setAdvancedState({...c,end:t},advanced),b=setAdvancedState({...c,id:newId,start:t,grade:{...c.grade}},advanced);
   return {...p,clips:[...p.clips.slice(0,i),a,b,...p.clips.slice(i+1)]};
 }
 export function moveClip(p,id,delta) {
@@ -220,12 +277,12 @@ export function fitFrame(width,height,outWidth,outHeight){
 // Exact equality is intentional: never silently save the original when a trim,
 // title, audio, colour, tone or sequence edit is present.
 export function originalCopyPlan(p) {
-  if(!Array.isArray(p?.clips)||p.clips.length!==1||Object.keys(p).length!==1||
+  if(!Array.isArray(p?.clips)||p.clips.length!==1||Reflect.ownKeys(p).length!==1||
      !Object.prototype.hasOwnProperty.call(p,'clips'))return null;
   try{
     const c=p.clips[0],source=validateSource(c.source);
     const clipKeys=['id','source','start','end','grade','volume','title'];
-    if(Object.keys(c).length!==clipKeys.length||!clipKeys.every(k=>Object.prototype.hasOwnProperty.call(c,k))||
+    if(Object.hasOwn(c,'advancedGrade')||'advancedGrade' in c||Reflect.ownKeys(c).length!==clipKeys.length||!clipKeys.every(k=>Object.prototype.hasOwnProperty.call(c,k))||
        c.start!==0||c.end!==source.duration||c.volume!==1||c.title!==''||
        !c.grade||Object.keys(c.grade).length!==Object.keys(NEUTRAL).length||
        !Object.keys(NEUTRAL).every(k=>Object.prototype.hasOwnProperty.call(c.grade,k)&&c.grade[k]===0))return null;
@@ -252,14 +309,18 @@ export function sequenceRenderPlan(p) {
   return validatedSequencePlan(p,true);
 }
 function validatedSequencePlan(p,allowSpeed) {
-  if(!Array.isArray(p?.clips)||!p.clips.length||Object.keys(p).some(k=>k!=='clips'&&k!=='aspect'))
+  if(!Array.isArray(p?.clips)||!p.clips.length||Reflect.ownKeys(p).some(k=>k!=='clips'&&k!=='aspect'))
     throw new Error('Invalid project for export.');
   const knownClipKeys=['id','source','start','end','grade','volume','title'];
   const sourceMetadata=new Map();
   const clips=p.clips.map(c=>{
     const hasSpeed=c&&Object.hasOwn(c,'speed');
     if(hasSpeed&&!allowSpeed)throw new Error('Speed-adjusted export is held until playback and audio quality are verified.');
-    if(!c||Object.keys(c).length!==knownClipKeys.length+(hasSpeed?1:0)||!knownClipKeys.every(k=>Object.hasOwn(c,k)))
+    if(c&&(Object.hasOwn(c,'advancedGrade')||'advancedGrade' in c)){
+      clipAdvancedGrade(c);
+      throw new Error('Advanced grade export is held until frame-rate and colour quality are verified.');
+    }
+    if(!c||Reflect.ownKeys(c).length!==knownClipKeys.length+(hasSpeed?1:0)||!knownClipKeys.every(k=>Object.hasOwn(c,k)))
       throw new Error('Unsupported clip edits.');
     identifier(c.id);const source=validateSource(c.source);
     const signature=JSON.stringify(source);

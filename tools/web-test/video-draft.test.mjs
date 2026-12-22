@@ -139,3 +139,47 @@ test('explicit local File relink checks name, type, size and decoded metadata bu
   let reads=0;const withGetter={...metadata};Object.defineProperty(withGetter,'duration',{get(){reads++;return 12;},enumerable:true});
   assert.throws(()=>checkVideoDraftRelinkCandidate(src,file,withGetter));assert.equal(reads,0);
 });
+
+test('advanced grade draft v2 preserves canonical nonneutral grade and v1 remains unmodified',()=>{
+ const neutral=one(),legacy=serializeVideoDraft(neutral),p=core.editClip(neutral,'c1',{advancedGrade:{texture:25,redHue:-6,skinGlow:12},speed:.75,grade:{exposure:8}});
+ const split=core.splitClip(p,'c1',6,'c2'),text=serializeVideoDraft(split),doc=JSON.parse(text);
+ assert.equal(doc.version,2);assert.equal(JSON.parse(legacy).version,1);
+ assert.equal(serializeVideoDraft(parseVideoDraft(legacy).project),legacy);
+ assert.deepEqual(parseVideoDraft(text).project,split);
+ assert.equal(serializeVideoDraft(parseVideoDraft(text).project),text);
+ const restored=parseVideoDraft(text).project;
+ assert.ok(restored.clips.every(c=>Object.isFrozen(c.advancedGrade)));
+ assert.notEqual(restored.clips[0].advancedGrade,restored.clips[1].advancedGrade);
+ const single=core.editClip(p,'c1',{speed:1}),roundtrip=parseVideoDraft(serializeVideoDraft(single)).project;
+ assert.equal(core.originalCopyPlan(roundtrip),null);assert.throws(()=>core.sequenceRenderPlan(roundtrip),/Advanced grade export is held/);
+ const clean=core.editClip(p,'c1',{speed:1,grade:core.NEUTRAL,advancedGrade:core.ADVANCED_GRADE_NEUTRAL});
+ assert.equal(serializeVideoDraft(clean),legacy);
+});
+
+test('advanced document rejects partial, neutral, hostile, out-of-range, duplicate, explicit invalid zero and version-mismatched advanced grades',()=>{
+ const p=core.editClip(one(),'c1',{advancedGrade:{skinGlow:15}}),text=serializeVideoDraft(p),doc=JSON.parse(text);
+ const edits=[
+  d=>d.version=1,d=>delete d.clips[0].advancedGrade,d=>d.clips[0].advancedGrade=core.ADVANCED_GRADE_NEUTRAL,
+  d=>d.clips[0].advancedGrade={skinGlow:15},d=>d.clips[0].advancedGrade=null,d=>d.clips[0].advancedGrade.skinGlow=-1,
+  d=>d.clips[0].advancedGrade.texture=101,d=>d.clips[0].advancedGrade.noiseReduction=-1,
+  d=>d.clips[0].advancedGrade.unrecognized=3,d=>d.clips[0].advancedGrade.skinGlow='15',
+  d=>delete d.clips[0].advancedGrade.redHue
+ ];
+ for(const edit of edits){const copy=structuredClone(doc);edit(copy);rejectDocument(copy);}
+ assert.throws(()=>parseVideoDraft(text.replace('"skinGlow":15','"skinGlow":0,"skinGlow":15')),/duplicate JSON member/);
+ assert.throws(()=>parseVideoDraft(text.replace('"skinGlow":15','"skinGl\\u006fw":0,"skinGlow":15')),/duplicate JSON member/);
+ assert.throws(()=>parseVideoDraft(text.replace('"texture":0','"texture":-0')),/Invalid/);
+ let reads=0;const getter={...p.clips[0].advancedGrade};Object.defineProperty(getter,'skinGlow',{enumerable:true,get(){reads++;return 15;}});
+ assert.throws(()=>serializeVideoDraft({clips:[{...p.clips[0],advancedGrade:getter}]}));
+ assert.equal(reads,0);
+ assert.throws(()=>serializeVideoDraft({clips:[{...p.clips[0],advancedGrade:core.ADVANCED_GRADE_NEUTRAL}]}));
+});
+
+test('v2 lexical bounds accommodate maximum clip and source counts with full advanced records',()=>{
+ const p=core.editClip(one(),'c1',{advancedGrade:{texture:100,skinHue:-10,noiseReduction:12}});
+ const clips=Array.from({length:VIDEO_DRAFT_LIMITS.clips},(_,i)=>({...p.clips[0],id:'c'+i,source:source('s'+(i%VIDEO_DRAFT_LIMITS.sources))}));
+ const text=serializeVideoDraft({clips}),parsed=parseVideoDraft(text);
+ assert.equal(parsed.project.clips.length,VIDEO_DRAFT_LIMITS.clips);
+ assert.equal(parsed.sources.length,VIDEO_DRAFT_LIMITS.sources);
+ assert.equal(serializeVideoDraft(parsed.project),text);assert.deepEqual(parsed.project.clips.at(-1).advancedGrade,p.clips[0].advancedGrade);
+});

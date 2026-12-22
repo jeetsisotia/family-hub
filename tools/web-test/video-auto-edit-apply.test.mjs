@@ -182,3 +182,29 @@ test('reject overridden array prototypes and use detached validated descriptors 
  assert.deepEqual(appliedRecord.clips.map(c=>[c.start,c.end]),[[1,2]]);
  assert.equal(reads,0);
 });
+
+test('advanced edits survive cuts, speed and undo; malformed captured state is rejected before ID allocation',()=>{
+ let p=editClip(project(),'c1',{advancedGrade:{texture:13,skinGlow:4,redHue:-8},speed:.75});
+ p=splitClip(p,'c1',10,'c2');
+ p=editClip(p,'c2',{advancedGrade:{blueSaturation:20}});
+ const before=copy(p),s=proposal(p,[['c1',1,3],['c2',10,13],['c2',15,17]]);
+ const next=applyAutoEditSuggestion(p,p,s,0);
+ assert.deepEqual(p,before);
+ for(const [i,clip] of next.clips.entries()){
+   assert.deepEqual(clip.advancedGrade,p.clips[i===0?0:1].advancedGrade);
+   assert.notEqual(clip.advancedGrade,p.clips[i===0?0:1].advancedGrade);
+   assert.equal(clip.speed,.75);assert.ok(Object.isFrozen(clip.advancedGrade));
+ }
+ assert.notEqual(next.clips[1].advancedGrade,next.clips[2].advancedGrade);
+ const h=appendHistory([p],0,next);assert.equal(h.history[0],p);
+ const single=editClip(project(),'c1',{advancedGrade:{noiseReduction:10}});
+ const q=applyAutoEditSuggestion(single,single,proposal(single,[['c1',0,20]],{aspect:'source'}),0);
+ assert.equal(originalCopyPlan(q),null);assert.throws(()=>exportPlan(q),/Advanced grade export is held/);
+ let reads=0;const getter={};Object.defineProperty(getter,'texture',{enumerable:true,get(){reads++;return 12;}});
+ for(const value of [undefined,{},null,{texture:12},getter,{...single.clips[0].advancedGrade,texture:Infinity}]){
+   const bad={clips:[{...single.clips[0],advancedGrade:value}]};
+   let calls=0;assert.throws(()=>applyAutoEditSuggestion(bad,bad,proposal(single,[['c1',1,2]]),0,()=>{calls++;return 'new';}));
+   assert.equal(calls,0);
+ }
+ assert.equal(reads,0);
+});

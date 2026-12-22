@@ -14,7 +14,7 @@ test('standalone page has unique controls, local assets and direct separate dest
 });
 test('static service worker recognizes standalone page without caching selected media',()=>{
  const sw=file('sw.js');
- for(const asset of ['video-studio.html','video-studio.css','video-editor-core.mjs','video-studio.mjs','video-auto-edit.mjs','video-auto-edit-sampler.mjs','video-auto-edit-apply.mjs'])
+ for(const asset of ['video-studio.html','video-studio.css','video-editor-core.mjs','video-studio.mjs','video-auto-edit.mjs','video-auto-edit-sampler.mjs','video-auto-edit-apply.mjs','video-draft.mjs','video-grade-advanced.mjs'])
   assert.match(sw,new RegExp('"'+asset.replaceAll('.','\\.')+'"'));
  assert.match(sw,/studioNavigation \? studioUrl.href/);
  assert.match(sw,/!navigation && !studioNavigation && !shellUrls\.has\(url.href\)/);
@@ -106,7 +106,7 @@ test('source import uses File references, no byte quota or read-all, and recorde
  assert.match(html,/temporary 100 MiB recording buffer/);
  assert.match(script,/validateFileSize\(file.size\)/);
  assert.match(script,/URL.createObjectURL\(file\)/);
- assert.doesNotMatch(script,/LIMITS\.(fileBytes|bytes)|file\.arrayBuffer\(/);
+ assert.doesNotMatch(script,/\bLIMITS\.(fileBytes|bytes)|file\.arrayBuffer\(/);
  const recorder=script.slice(script.indexOf('recorder.ondataavailable='),script.indexOf("const stopped=new Promise"));
  assert.ok(recorder.indexOf('advanceRecordingBytes')<recorder.indexOf('chunks.push'));
  assert.match(recorder,/recordingError=e;chunks.length=0;finishPlayback/);
@@ -510,7 +510,7 @@ async function autoEditHarness({missingMarkup=false,seedProject}={}){
    $:id=>elements[id],document,window:{events:{},addEventListener(name,fn){this.events[name]=fn;}},
    sources:new Map(Array.from(fileRefs,([id,file])=>[id,{file,url:'blob:'+id}])),
    history:[initial],cursor:0,selected:initial.clips[0]?.id??null,generation:0,loading:false,previewReady:true,
-   analysisAbort:null,autoEditRevision:0,autoEditResult:null,autoEditModules:null,importAbort:null,exportAbort:null,previewAbort:null,
+   analysisAbort:null,autoEditRevision:0,autoEditResult:null,autoEditModules:null,importAbort:null,exportAbort:null,previewAbort:null,draftJob:null,draftDownloadUrl:null,
    sequenceRun:null,sequenceCompleted:false,previewFrameOwner:null,previewFrameSize:null,
    player:{},canvas:{},AbortController,DOMException,URL:{revokeObjectURL(){}},
    project:()=>ctx.history[ctx.cursor],current:()=>ctx.project().clips.find(c=>c.id===ctx.selected),
@@ -665,4 +665,120 @@ test('Auto Edit discard, invalid duration, missing modules or markup, and analys
  const old=await autoEditHarness({missingMarkup:true});
  assert.equal(old.elements.autoEditPanel.hidden,true);await old.ctx.analyzeAutoEdit();assert.equal(old.sampleCalls(),0);
  assert.equal(old.ctx.busy(),false);assert.equal(old.ctx.project(),old.initial);
+});
+
+test('draft controls are opt-in, explicit private metadata download, local relink and responsive confirmation',()=>{
+ const html=file('video-studio.html'),script=file('video-studio.mjs'),css=file('video-studio.css'),sw=file('sw.js');
+ assert.match(html,/id="draftPanel"[^>]*hidden/);
+ assert.match(html,/unencrypted JSON, not original videos\. No automatic saving or uploading/);
+ assert.match(html,/id="draftDownload"[^>]*download="sarah-video-draft.json" hidden/);
+ assert.match(html,/id="draftRelink"[^>]*aria-describedby="draftSource"[^>]*disabled/);
+ assert.match(html,/id="draftConfirm" type="checkbox" disabled/);
+ assert.match(html,/id="draftStatus" role="status" aria-live="polite"/);
+ assert.match(css,/\.draft-actions\s*\{[^}]*minmax\(min\(100%,140px\),1fr\)/);
+ assert.match(script,/import\('\.\/video-draft.mjs'\)/);
+ assert.match(sw,/"video-draft\.mjs"/);
+ assert.match(sw,/"video-grade-advanced\.mjs"/);
+ for(const name of ['sequence','layout','export','auto-edit']){
+   const fixture=readFileSync(new URL('./browser-video-studio-'+name+'.mjs',import.meta.url),'utf8');
+   assert.match(fixture,/\['\/video-draft\.mjs'/);assert.match(fixture,/\['\/video-grade-advanced\.mjs'/);
+ }
+});
+
+async function draftHarness({missingMarkup=false}={}){
+ const {runInNewContext}=await import('node:vm'),m=await import('../../web/video-editor-core.mjs'),draft=await import('../../web/video-draft.mjs');
+ const script=file('video-studio.mjs'),files=[new File(['abc'],'same.mp4',{type:'video/mp4'}),new File(['12345'],'other.mov',{type:'video/quicktime'})];
+ const meta=(f,id)=>({id,name:f.name,type:f.type,size:f.size,duration:10,width:640,height:360});
+ const sourceIds=['same','other'];
+ let saved=m.addClip(m.addClip(m.newProject(),meta(files[0],sourceIds[0]),'c1'),meta(files[1],sourceIds[1]),'c2');
+ saved=m.splitClip(saved,'c1',4,'c3');saved=m.editClip(saved,'c1',{start:1,end:3.5,title:'Draft title',grade:{brightness:10},speed:.5,volume:.3});
+ saved=m.setProjectAspect(saved,'9:16');
+ const priorFile=new File(['prior'],'prior.mp4',{type:'video/mp4'}),prior=m.addClip(m.newProject(),meta(priorFile,'same'),'p1');
+ const initialItem={file:priorFile,url:'blob:prior'};
+ const make=()=>({events:{},hidden:true,disabled:false,value:'',textContent:'',checked:false,files:[],
+   addEventListener(name,fn){this.events[name]=fn;},removeAttribute(name){delete this[name];},focus(){this.focused=true;}});
+ const ids=['draftPanel','draftSave','draftDownload','draftOpen','draftStatus','draftRestorePanel','draftSource','draftRelink','draftRelinkLabel','draftConfirm','draftConfirmLabel','draftRestore','draftCancel','undo'];
+ const elements=Object.fromEntries(ids.map(id=>[id,make()]));if(missingMarkup)delete elements.draftCancel;
+ const revoked=[],urls=new Map(),probes=[],seeks=[];let serial=0,decoder,seekFailure=false,uuidCount=0;
+ const ctx={
+   $:id=>elements[id],history:[prior],cursor:0,selected:'p1',draftJob:null,draftDownloadUrl:null,generation:0,loading:false,
+   sequenceCompleted:false,project:()=>ctx.history[ctx.cursor],busy:()=>!!ctx.draftJob,
+   sources:new Map([['same',initialItem]]),AbortController,DOMException,File,Blob,TextDecoder,
+   URL:{createObjectURL(file){const token='blob:'+ ++serial;urls.set(token,file);return token;},revokeObjectURL(url){revoked.push(url);urls.delete(url);}},
+   previewStop(){},sync(){ctx.syncDraft();},errorText:e=>e.message,aborted:()=>new DOMException('Cancelled','AbortError'),
+   canColour:true,canTone:true,BASIC_KEYS:m.BASIC_KEYS,TONE_KEYS:m.TONE_KEYS,
+   document:{createElement(){const probe={duration:10,videoWidth:640,videoHeight:360,currentTime:0,readyState:2,seeking:false};probes.push(probe);return probe;}},
+   loadVideo:async(probe,url,signal)=>{if(decoder)await decoder(probe,url,signal);},
+   seekVideo:async(probe,time)=>{if(seekFailure)throw new Error('Missing trim frame.');probe.currentTime=time;seeks.push(time);},
+   unload(probe){probe.unloaded=true;},mediaFileType:m.mediaFileType,buildTimeline:m.buildTimeline,appendHistory:m.appendHistory,
+   uuid:()=>`replacement-${++uuidCount}`,discardResult(){},invalidateAutoEdit(){},
+   pruneSources(){for(const id of m.unreferencedSourceIds(ctx.history,ctx.sources.keys())){ctx.URL.revokeObjectURL(ctx.sources.get(id).url);ctx.sources.delete(id);}},
+   choose(id){ctx.selected=id;ctx.sync();}
+ };
+ runInNewContext(script.slice(script.indexOf('function draftUI(){'),script.indexOf('function sync(){'))+'\nthis.activeDraft=activeDraft;',ctx);
+ // Imported strict validator sees this module's realm; reconstruct decoded
+ // metadata in that realm just as a normal browser module would.
+ ctx.loadDraftModule=async()=>({...draft,checkVideoDraftRelinkCandidate(expected,file,decoded){return draft.checkVideoDraftRelinkCandidate(expected,file,{duration:decoded.duration,width:decoded.width,height:decoded.height});}});ctx.initDraft();ctx.sync();
+ const manifest=()=>new File([draft.serializeVideoDraft(saved)],'draft.json',{type:'application/json'});
+ return {ctx,elements,prior,initialItem,saved,files,manifest,revoked,urls,probes,seeks,draft,m,
+   setDecoder:fn=>{decoder=fn;},setSeekFailure:v=>{seekFailure=v;}};
+}
+
+test('draft download is a local metadata snapshot; stale markup and unsupported modules leave editing intact',async()=>{
+ const h=await draftHarness(),{ctx,elements,prior,urls,revoked,draft}=h;
+ await ctx.prepareDraftDownload();assert.equal(ctx.project(),prior);assert.equal(ctx.draftJob,null);
+ assert.equal(elements.draftDownload.hidden,false);const first=elements.draftDownload.href;
+ const text=await urls.get(first).text();assert.deepEqual(draft.parseVideoDraft(text).project,prior);
+ assert.equal(text.includes('blob:'),false);assert.equal(text.includes('prior.mp4'),true);
+ await ctx.prepareDraftDownload();assert.ok(revoked.includes(first));
+ const second=elements.draftDownload.href;ctx.discardDraftDownload();assert.ok(revoked.includes(second));assert.equal(urls.size,0);
+ ctx.loadDraftModule=async()=>{throw new Error('Offline module mismatch.');};await ctx.prepareDraftDownload();
+ assert.match(elements.draftStatus.textContent,/Offline module mismatch.*Existing project unchanged/);assert.equal(ctx.project(),prior);
+ const stale=await draftHarness({missingMarkup:true});assert.equal(stale.elements.draftPanel.hidden,true);
+ await stale.ctx.prepareDraftDownload();assert.equal(stale.ctx.draftJob,null);
+});
+
+test('draft relink stages every candidate before explicit confirmation, restores one history step with safe source ID collisions',async()=>{
+ const h=await draftHarness(),{ctx,elements,prior,initialItem,saved,files,manifest,urls,probes,seeks}=h;
+ await ctx.openDraftFile(manifest());assert.equal(ctx.project(),prior);assert.equal(ctx.busy(),true);
+ assert.equal(elements.draftOpen.disabled,true);assert.equal(elements.draftRestore.hidden,true);assert.match(elements.draftSource.textContent,/Source 1 of 2: same.mp4/);
+ await ctx.relinkDraftFile(files[1]);assert.equal(ctx.draftJob.staged.size,0);assert.equal(ctx.sources.size,1);
+ await ctx.relinkDraftFile(files[0]);assert.equal(ctx.draftJob.staged.size,1);assert.equal(ctx.sources.size,1);assert.equal(ctx.project(),prior);
+ assert.equal(elements.draftRestore.hidden,true);assert.match(elements.draftSource.textContent,/Source 2 of 2: other.mov/);
+ await ctx.relinkDraftFile(files[1]);assert.equal(ctx.project(),prior);assert.equal(ctx.sources.size,1);assert.deepEqual(seeks,[1,0]);
+ assert.equal(elements.draftConfirmLabel.hidden,false);assert.equal(elements.draftRestore.disabled,true);
+ ctx.restoreDraft();assert.equal(ctx.project(),prior);
+ elements.draftConfirm.checked=true;elements.draftConfirm.events.change();assert.equal(elements.draftRestore.disabled,false);
+ ctx.restoreDraft();assert.equal(ctx.history.length,2);assert.equal(ctx.history[0],prior);assert.equal(ctx.draftJob,null);
+ const restored=ctx.project();assert.equal(restored.aspect,saved.aspect);assert.equal(restored.clips.length,saved.clips.length);
+ assert.equal(ctx.sources.get('same'),initialItem);assert.equal(restored.clips[0].source.id,'replacement-1');assert.equal(restored.clips[1].source.id,'replacement-1');
+ assert.equal(ctx.sources.get('replacement-1').file,files[0]);assert.equal(ctx.sources.get('other').file,files[1]);
+ for(let i=0;i<saved.clips.length;i++)assert.deepEqual(JSON.parse(JSON.stringify({...restored.clips[i],source:saved.clips[i].source})),saved.clips[i]);
+ assert.ok(probes.every(probe=>probe.unloaded));assert.equal(urls.size,2);
+ ctx.cursor=0;assert.equal(ctx.project(),prior);assert.equal(ctx.sources.get('same').file,initialItem.file);
+ ctx.cursor=1;assert.equal(ctx.project(),restored);assert.match(elements.draftStatus.textContent,/Use Undo/);
+});
+
+test('draft rejects hostile, oversized and unreadable files but keeps existing project; failed relink allows retry',async()=>{
+ const h=await draftHarness(),{ctx,elements,prior,files,manifest,revoked,urls}=h;
+ for(const bad of [new File(['{"schema":"sarah-video-draft","schema":"duplicate"}'],'a.json'),new File([new Uint8Array(1024*1024+1)],'big.json'),new File([Uint8Array.of(0xff)],'invalid.json')]){
+   await ctx.openDraftFile(bad);assert.equal(ctx.draftJob,null);assert.equal(ctx.project(),prior);assert.match(elements.draftStatus.textContent,/Existing project unchanged/);
+ }
+ await ctx.openDraftFile(manifest());h.setDecoder(probe=>{probe.duration=15;});await ctx.relinkDraftFile(files[0]);
+ assert.equal(ctx.draftJob.staged.size,0);assert.equal(urls.size,0);assert.ok(revoked.length);assert.equal(ctx.project(),prior);
+ h.setDecoder(null);h.setSeekFailure(true);await ctx.relinkDraftFile(files[0]);assert.equal(ctx.draftJob.staged.size,0);assert.equal(urls.size,0);
+ h.setSeekFailure(false);await ctx.relinkDraftFile(files[0]);assert.equal(ctx.draftJob.staged.size,1);ctx.cancelDraft();
+ assert.equal(ctx.draftJob,null);assert.equal(ctx.sources.size,1);assert.equal(ctx.project(),prior);assert.equal(urls.size,0);
+});
+
+test('draft cancel or generation clear during decode never publishes late sources or revives discarded projects',async()=>{
+ for(const clear of [false,true]){
+   const h=await draftHarness(),{ctx,prior,files,manifest,urls,probes}=h;
+   await ctx.openDraftFile(manifest());await ctx.relinkDraftFile(files[0]);let enter,release;
+   const entered=new Promise(resolve=>enter=resolve);h.setDecoder(async()=>{enter();await new Promise(resolve=>release=resolve);});
+   const work=ctx.relinkDraftFile(files[1]);await entered;ctx.cancelDraft();
+   if(clear){ctx.generation++;ctx.sources.clear();ctx.history=[h.m.newProject()];ctx.cursor=0;}
+   release();await work;assert.equal(ctx.draftJob,null);assert.equal(urls.size,0);assert.ok(probes.every(probe=>probe.unloaded));
+   assert.equal(ctx.history.length,1);assert.equal(ctx.sources.size,clear?0:1);assert.equal(ctx.project().clips.length,clear?0:1);if(!clear)assert.equal(ctx.project(),prior);
+ }
 });

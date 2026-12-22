@@ -6,6 +6,7 @@ const sources=new Map();
 let history=[newProject()], cursor=0, selected=null, previewAbort=null, importAbort=null, exportAbort=null;
 let generation=0, frame=0, resultUrl=null, resultFile=null, loading=false, previewReady=false, playNonce=0;
 let analysisAbort=null,autoEditResult=null,autoEditRevision=0,autoEditModules=null;
+let draftJob=null,draftDownloadUrl=null;
 let sequenceRun=null,sequenceCompleted=false,timelineOwner=null,timelineCache=null,previewFrameOwner=null,previewFrameSize=null;
 const project=()=>history[cursor], current=()=>project().clips.find(c=>c.id===selected);
 function timeline(){
@@ -14,7 +15,7 @@ function timeline(){
   return timelineCache;
 }
 const uuid=()=>crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');
-const busy=()=>!!importAbort||!!exportAbort||!!analysisAbort;
+const busy=()=>!!importAbort||!!exportAbort||!!analysisAbort||!!draftJob;
 const status=s=>{$('status').textContent=s;};
 function pruneSources(){
   for(const id of unreferencedSourceIds(history,sources.keys())){
@@ -352,6 +353,173 @@ function initAutoEdit(){
     if(busy())return;invalidateAutoEdit('Draft suggestions discarded. Project unchanged.');syncAutoEdit();ui.analyze.focus?.();
   });
 }
+// Draft documents are metadata only. User-picked local media is staged in
+// an isolated session; all source slots must pass before a single Undo step.
+function draftUI(){
+  const ui={panel:$('draftPanel'),save:$('draftSave'),download:$('draftDownload'),open:$('draftOpen'),
+    status:$('draftStatus'),restorePanel:$('draftRestorePanel'),source:$('draftSource'),relink:$('draftRelink'),
+    relinkLabel:$('draftRelinkLabel'),confirm:$('draftConfirm'),confirmLabel:$('draftConfirmLabel'),
+    restore:$('draftRestore'),cancel:$('draftCancel')};
+  return Object.values(ui).every(Boolean)?ui:null;
+}
+function discardDraftDownload(){
+  if(draftDownloadUrl)URL.revokeObjectURL(draftDownloadUrl);draftDownloadUrl=null;
+  const ui=draftUI();if(ui){ui.download.hidden=true;ui.download.removeAttribute('href');}
+}
+function syncDraft(){
+  const ui=draftUI();if(!ui)return;
+  const job=draftJob,restoring=job?.mode==='restore',slot=restoring?job.parsed?.sources[job.staged.size]:null;
+  const blocked=busy()||loading;
+  ui.save.disabled=blocked||!project().clips.length;ui.open.disabled=blocked;
+  ui.restorePanel.hidden=!job;ui.cancel.disabled=!job;
+  ui.source.hidden=!slot;ui.relinkLabel.hidden=!slot;ui.relink.disabled=!slot||job.working;
+  if(slot){
+    ui.source.textContent='Source '+(job.staged.size+1)+' of '+job.parsed.sources.length+': '+slot.name+' · '+slot.width+' × '+slot.height+' · '+slot.duration+' s · '+slot.size+' bytes';
+  }
+  const ready=restoring&&!!job.parsed&&!job.working&&!slot;
+  ui.confirmLabel.hidden=!ready;ui.confirm.disabled=!ready;ui.restore.hidden=!ready;ui.restore.disabled=!ready||!ui.confirm.checked;
+}
+function finishDraft(job,message){
+  if(draftJob!==job)return;
+  draftJob=null;job.controller.abort();
+  for(const item of job.staged.values())URL.revokeObjectURL(item.url);
+  job.staged.clear();
+  const ui=draftUI();if(ui){ui.confirm.checked=false;ui.relink.value='';ui.open.value='';ui.status.textContent=message;}
+  sync();
+}
+function cancelDraft(message='Draft operation cancelled. Existing project unchanged.'){
+  if(draftJob)finishDraft(draftJob,message);
+}
+function beginDraft(mode){
+  if(busy()||loading)return null;
+  const ui=draftUI();if(!ui)return null;
+  discardDraftDownload();ui.confirm.checked=false;
+  previewStop();
+  const job={mode,captured:project(),token:generation,controller:new AbortController(),parsed:null,staged:new Map(),working:true};
+  draftJob=job;sync();return job;
+}
+const activeDraft=job=>draftJob===job&&!job.controller.signal.aborted&&job.token===generation&&job.captured===project();
+function loadDraftModule(signal){
+  // Isolate cached/offline module mismatch to the optional draft tools.
+  return new Promise((resolve,reject)=>{
+    let done=false,timer;
+    const finish=(error,value)=>{if(done)return;done=true;clearTimeout(timer);signal.removeEventListener('abort',cancel);error?reject(error):resolve(value);};
+    const cancel=()=>finish(aborted());
+    signal.addEventListener('abort',cancel,{once:true});
+    timer=setTimeout(()=>finish(new Error('Draft tools did not load. Refresh the editor when online.')),12000);
+    import('./video-draft.mjs').then(module=>{
+      if(!['serializeVideoDraft','parseVideoDraft','checkVideoDraftRelinkCandidate'].every(key=>typeof module[key]==='function')||module.VIDEO_DRAFT_LIMITS?.bytes!==1024*1024)
+        finish(new Error('Draft module mismatch. Refresh the editor when online.'));
+      else finish(null,module);
+    },()=>finish(new Error('Draft tools are unavailable. Refresh the editor when online.')));
+    if(signal.aborted)cancel();
+  });
+}
+async function prepareDraftDownload(){
+  const ui=draftUI();if(!ui||!project().clips.length)return;
+  const job=beginDraft('save');if(!job)return;
+  ui.status.textContent='Preparing a local draft…';
+  try{
+    const module=await loadDraftModule(job.controller.signal);if(!activeDraft(job))return;
+    const text=module.serializeVideoDraft(job.captured);
+    // Prepare a real link for a second explicit user gesture, rather than
+    // a synthetic download after awaiting a module (important on mobile).
+    draftDownloadUrl=URL.createObjectURL(new Blob([text],{type:'application/json'}));
+    ui.download.href=draftDownloadUrl;ui.download.hidden=false;
+    finishDraft(job,'Draft ready. Download to keep the edit metadata on this device. Original videos are not included.');
+    ui.download.focus?.();
+  }catch(error){if(activeDraft(job)){discardDraftDownload();finishDraft(job,errorText(error)+' Existing project unchanged.');}}
+}
+async function openDraftFile(file){
+  const ui=draftUI();if(!ui||!file)return;
+  const job=beginDraft('restore');if(!job)return;
+  ui.status.textContent='Reading draft metadata…';
+  try{
+    const module=await loadDraftModule(job.controller.signal);if(!activeDraft(job))return;
+    if(typeof File!=='function'||!(file instanceof File)||file.size<1||file.size>module.VIDEO_DRAFT_LIMITS.bytes)
+      throw new Error('Choose a draft document no larger than 1 MiB.');
+    // Only the bounded JSON document is read into memory, never video bytes.
+    const bytes=await file.slice(0,module.VIDEO_DRAFT_LIMITS.bytes).arrayBuffer();if(!activeDraft(job))return;
+    const text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);
+    const parsed=module.parseVideoDraft(text);
+    if(!parsed.project.clips.length)throw new Error('This draft contains no video clips.');
+    if(parsed.project.clips.some(clip=>Object.hasOwn(clip,'advancedGrade')))
+      throw new Error('Advanced-grade draft preview is not available in this editor version.');
+    if(parsed.project.clips.some(clip=>(!canColour&&BASIC_KEYS.some(key=>clip.grade[key]))||(!canTone&&TONE_KEYS.some(key=>clip.grade[key]))))
+      throw new Error('This browser cannot preview the saved colour adjustments.');
+    job.parsed=parsed;job.module=module;job.working=false;
+    ui.status.textContent='Choose the original file for each source. Names and decoded metadata must match; matching metadata alone does not verify identity.';sync();
+  }catch(error){if(activeDraft(job))finishDraft(job,errorText(error)+' Existing project unchanged.');}
+}
+async function relinkDraftFile(file){
+  const ui=draftUI(),job=draftJob;
+  if(!ui||!file||!job?.parsed||job.working||!activeDraft(job))return;
+  const expected=job.parsed.sources[job.staged.size];if(!expected)return;
+  job.working=true;ui.status.textContent='Checking the selected local video…';sync();
+  let probe=null,url=null;
+  try{
+    if(typeof File!=='function'||!(file instanceof File)||file.name.slice(0,200)!==expected.name||file.size!==expected.size||mediaFileType(file)!==expected.type)
+      throw new Error('File metadata does not match this source.');
+    probe=document.createElement('video');probe.playsInline=true;probe.muted=true;probe.preload='auto';
+    url=URL.createObjectURL(file);await loadVideo(probe,url,job.controller.signal,null);
+    if(!activeDraft(job))return;
+    const candidate=job.module.checkVideoDraftRelinkCandidate(expected,file,{duration:probe.duration,width:probe.videoWidth,height:probe.videoHeight});
+    if(candidate.sourceId!==expected.id||candidate.file!==file||candidate.identityVerified!==false||candidate.requiresConfirmation!==true)
+      throw new Error('Draft relink module mismatch.');
+    // Verify a decoded frame at a used trim position, not just a header.
+    const clip=job.parsed.project.clips.find(value=>value.source.id===expected.id);
+    await seekVideo(probe,clip.start,job.controller.signal);
+    if(!activeDraft(job))return;
+    if(probe.readyState<2||probe.seeking||!Number.isFinite(probe.currentTime)||Math.abs(probe.currentTime-clip.start)>.05)
+      throw new Error('Could not decode the selected video at the saved trim.');
+    job.staged.set(expected.id,{file,url});url=null;
+    ui.status.textContent=job.staged.size===job.parsed.sources.length?
+      'All sources match their metadata. Confirm they are the original videos, then restore.':'Source matched. Choose the next original video.';
+  }catch(error){if(activeDraft(job))ui.status.textContent=errorText(error)+' Try the original file again, or cancel. Existing project unchanged.';}
+  finally{
+    try{if(probe)unload(probe);}finally{if(url)URL.revokeObjectURL(url);}
+    if(activeDraft(job)){job.working=false;sync();}
+  }
+}
+function restoreDraft(){
+  const ui=draftUI(),job=draftJob;
+  if(!ui||!job?.parsed||job.working||!activeDraft(job)||!ui.confirm.checked||job.staged.size!==job.parsed.sources.length)return;
+  try{
+    // Source IDs in portable documents are not identity proofs. Never replace
+    // an existing ID/file used by Undo/Redo. Remap collisions to fresh IDs.
+    const used=new Set([...sources.keys(),...job.parsed.sources.map(s=>s.id)]),ids=new Map(),additions=new Map();
+    for(const meta of job.parsed.sources){
+      let id=meta.id;
+      if(sources.has(id)){
+        id=uuid();if(used.has(id))throw new Error('Source ID collision. Retry restoring the draft.');used.add(id);
+      }
+      ids.set(meta.id,id);additions.set(id,job.staged.get(meta.id));
+    }
+    const next={...job.parsed.project,clips:job.parsed.project.clips.map(clip=>({...clip,source:{...clip.source,id:ids.get(clip.source.id)}}))};
+    buildTimeline(next);
+    const nextHistory=appendHistory(history,cursor,next);
+    if(!activeDraft(job))return;
+    // Publish the fully checked snapshot and file map together, with exactly
+    // one history state. No decoder or async work can interleave this change.
+    discardResult();invalidateAutoEdit('Project restored. Analyze for new suggestions.');sequenceCompleted=false;
+    for(const [id,item] of additions)sources.set(id,item);
+    job.staged.clear();draftJob=null;job.controller.abort();
+    ({history,cursor}=nextHistory);pruneSources();
+    ui.confirm.checked=false;ui.relink.value='';ui.open.value='';
+    ui.status.textContent='Draft restored. Use Undo to return to the previous project.';
+    void choose(next.clips[0].id);$('undo').focus?.();
+  }catch(error){if(activeDraft(job))ui.status.textContent=errorText(error)+' Existing project unchanged.';}
+}
+function initDraft(){
+  const ui=draftUI();if(!ui)return;
+  ui.panel.hidden=false;
+  ui.save.addEventListener('click',()=>void prepareDraftDownload());
+  ui.open.addEventListener('change',()=>{const file=ui.open.files?.[0];ui.open.value='';void openDraftFile(file);});
+  ui.relink.addEventListener('change',()=>{const file=ui.relink.files?.[0];ui.relink.value='';void relinkDraftFile(file);});
+  ui.confirm.addEventListener('change',syncDraft);
+  ui.restore.addEventListener('click',restoreDraft);
+  ui.cancel.addEventListener('click',()=>cancelDraft());
+}
 function sync(){
   const p=project(),c=current(),block=busy()||loading;
   $('clips').replaceChildren(...p.clips.map(clip=>{
@@ -362,7 +530,7 @@ function sync(){
     b.append(name,range);b.onclick=()=>choose(clip.id);li.append(b);return li;
   }));
   $('duration').textContent=stamp(totalDuration(p))+' total';
-  syncProjectTransport();syncAutoEdit();
+  syncProjectTransport();syncAutoEdit();syncDraft();
   const aspect=$('projectAspect');if(aspect){aspect.value=p.aspect??'source';aspect.disabled=block||!p.clips.length;}
   $('undo').disabled=busy()||cursor===0;$('redo').disabled=busy()||cursor===history.length-1;
   const i=p.clips.findIndex(x=>x.id===selected);
@@ -384,7 +552,7 @@ function sync(){
     if($('clipSpeed'))$('clipSpeed').value=String(clipSpeed(c));
     for(const key of [...BASIC_KEYS,...TONE_KEYS]){$(key).value=String(c.grade[key]);$(key+'Value').textContent=String(c.grade[key]);}
   }
-  $('limits').textContent='Temporary draft; clear or leave this page to remove local media. '+(!canColour?'Basic colour rendering is unsupported here. ':'')+(!canTone?'Manual tone rendering is unsupported here. ':'')+
+  $('limits').textContent='The active project is temporary; save a separate metadata draft to resume later. Clear or leave this page to remove local media. '+(!canColour?'Basic colour rendering is unsupported here. ':'')+(!canTone?'Manual tone rendering is unsupported here. ':'')+
     'No fixed import byte, duration, source-count or clip-count quota; device resources and decoding still apply (4096 px source edge). Undo/redo retains 30 edit steps; clear edit history to release removed media. An unchanged single clip can be saved without re-encoding or a fixed byte quota; original metadata is retained. '+(!exportSupport()?'This browser cannot record the edited canvas with audio. ': 'Edited single-clip export: 1–60 sec, up to 1280 px, 30 fps target; temporary 100 MiB recording buffer for memory safety. Preview volume control may vary by browser. ')+
     'Manual tone uses a reduced-resolution preview; export with manual tone is disabled pending frame-rate and colour-quality verification. Speed changes are preview-only until timing and audio quality are verified. Multi-clip export is not available yet.';
 }
@@ -407,7 +575,7 @@ async function choose(id,{time=null,run=null}={}){
 }
 function commit(next,id=selected,reload=false){
   if(next===project())return;
-  invalidateAutoEdit('Project changed. Analyze for new suggestions.');
+  discardDraftDownload();invalidateAutoEdit('Project changed. Analyze for new suggestions.');
   if(sequenceRun)previewStop();
   discardResult();sequenceCompleted=false;({history,cursor}=appendHistory(history,cursor,next));pruneSources();
   const previous=selected;selected=next.clips.some(x=>x.id===id)?id:(next.clips[0]?.id??null);
@@ -534,7 +702,7 @@ for(const [id,delta] of [['earlier',-1],['later',1]])$(id).onclick=()=>{if(!busy
 $('remove').onclick=()=>{if(current()&&!busy())commit(removeClip(project(),selected),null,true);};
 function browseHistory(delta){
   if(busy()||cursor+delta<0||cursor+delta>=history.length)return;
-  invalidateAutoEdit('Project history changed. Analyze again.');cursor+=delta;void choose(project().clips.some(c=>c.id===selected)?selected:project().clips[0]?.id??null);
+  discardDraftDownload();invalidateAutoEdit('Project history changed. Analyze again.');cursor+=delta;void choose(project().clips.some(c=>c.id===selected)?selected:project().clips[0]?.id??null);
 }
 $('undo').onclick=()=>browseHistory(-1);$('redo').onclick=()=>browseHistory(1);
 $('clearHistory')?.addEventListener('click',()=>{
@@ -544,12 +712,12 @@ $('clearHistory')?.addEventListener('click',()=>{
   status('Undo and redo history cleared. Current project preserved.');
 });
 function clear(){
-  interruptAutoEdit('Project discarded.');generation++;previewAbort?.abort();importAbort?.abort();exportAbort?.abort();previewAbort=importAbort=exportAbort=null;
+  cancelDraft('Draft operation discarded.');discardDraftDownload();interruptAutoEdit('Project discarded.');generation++;previewAbort?.abort();importAbort?.abort();exportAbort?.abort();previewAbort=importAbort=exportAbort=null;
   previewStop();unload(player);for(const s of sources.values())URL.revokeObjectURL(s.url);sources.clear();
   history=[newProject()];cursor=0;selected=null;loading=false;previewReady=false;previewFrameOwner=previewFrameSize=null;discardResult();canvas.width=640;canvas.height=360;
   $('export-panel').hidden=true;$('files').value='';$('time').textContent='0:00 / 0:00';sync();status('Project discarded. Original files are untouched.');
 }
-$('clear').onclick=()=>{if(!sources.size||confirm('Discard the temporary project? Original files will not be changed.'))clear();};
+$('clear').onclick=()=>{if((!sources.size&&!draftJob)||confirm('Discard the temporary project? Original files will not be changed.'))clear();};
 window.addEventListener('pagehide',clear);
 document.addEventListener('visibilitychange',()=>{if(document.hidden){previewStop();exportAbort?.abort();if(analysisAbort||autoEditResult)interruptAutoEdit('Auto Edit cleared when page was hidden. Analyze again.');}syncAutoEdit();});
 
@@ -811,4 +979,5 @@ function initInspector(){
 }
 initInspector();
 initAutoEdit();
+initDraft();
 sync();

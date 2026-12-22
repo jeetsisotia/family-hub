@@ -36,6 +36,20 @@
     <div class="tool-group" role="group" aria-label="Clip order"><button id="earlier" disabled>← Move</button><button id="later" disabled>Move →</button></div>
     <div class="tool-group" role="group" aria-label="Clip editing"><button id="split" disabled>Split at playhead</button><button id="remove" class="danger" disabled>Remove clip</button></div>
   </div>
+  <section id="draftPanel" class="draft-panel" aria-labelledby="draftHeading" hidden>
+    <div class="panel-heading"><h2 id="draftHeading">Project drafts</h2><span class="local-indicator">Manual local recovery</span></div>
+    <p class="draft-note">Save your editing instructions to resume later. Drafts contain potentially personal filenames and titles in unencrypted JSON, not original videos. No automatic saving or uploading. Keep your videos and draft file together.</p>
+    <div class="draft-actions"><button id="draftSave" type="button" disabled>Prepare draft</button><label class="add">Open draft<input id="draftOpen" type="file" accept=".json,application/json" disabled></label></div>
+    <a id="draftDownload" class="primary" download="sarah-video-draft.json" hidden>Download draft</a>
+    <p id="draftStatus" role="status" aria-live="polite">Prepare a draft or open a saved draft.</p>
+    <div id="draftRestorePanel" hidden>
+      <p id="draftSource" class="draft-source" hidden></p>
+      <label id="draftRelinkLabel" class="add" hidden>Choose original video<input id="draftRelink" type="file" aria-describedby="draftSource" accept="video/*,.mov,.mp4,.m4v,.webm" disabled></label>
+      <label id="draftConfirmLabel" class="draft-confirm" hidden><input id="draftConfirm" type="checkbox" disabled> I selected the original videos. Matching metadata cannot prove the footage is identical.</label>
+      <div class="draft-actions"><button id="draftRestore" class="primary" type="button" hidden disabled>Restore draft</button><button id="draftCancel" type="button" disabled>Cancel</button></div>
+    </div>
+    <p class="draft-note">Restoration requires every original video; the existing project is unchanged until you confirm. Restoring is one undoable edit. Draft document size and complexity limits do not restrict video imports.</p>
+  </section>
   <section id="autoEditPanel" class="auto-edit" aria-labelledby="autoEditHeading" hidden>
     <div class="panel-heading"><h2 id="autoEditHeading">Auto Edit</h2><span class="local-indicator">On-device draft suggestions</span></div>
     <p class="auto-edit-note">Suggest cuts from visual detail, lighting and frame changes. No uploads, face changes or semantic recognition. Original videos remain untouched.</p>
@@ -91,7 +105,7 @@
     <label>Vibrance <output id="vibranceValue">0</output><input id="vibrance" type="range" min="-100" max="100" value="0"></label>
     <button id="neutralTone">Reset manual tone</button>
   </fieldset>
-  <div class="project-footer"><p id="limits">Drafts are temporary on this page. No fixed import byte, duration, source-count or clip-count quota; device resources and decoding apply (up to 4096 px source edge). Undo/redo retains 30 edit steps; clear history to release removed media. An unchanged single clip can be saved as the original file with its metadata, without a fixed byte quota. Edited export is limited to one clip from 1 to 60 seconds, up to 1280 px on the longest side, with a temporary 100 MiB recording buffer for memory safety. Multi-clip export and advanced tools are not available yet.</p>
+  <div class="project-footer"><p id="limits">Active projects are temporary on this page. No fixed import byte, duration, source-count or clip-count quota; device resources and decoding apply (up to 4096 px source edge). Undo/redo retains 30 edit steps; clear history to release removed media. An unchanged single clip can be saved as the original file with its metadata, without a fixed byte quota. Edited export is limited to one clip from 1 to 60 seconds, up to 1280 px on the longest side, with a temporary 100 MiB recording buffer for memory safety. Multi-clip export and advanced tools are not available yet.</p>
   <button id="clearHistory" type="button" disabled>Clear edit history</button><button id="clear" class="danger">Discard project</button></div>
 </section>
 </main>
