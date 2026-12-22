@@ -1,7 +1,7 @@
 // Local bounded sample collection for Auto Edit. Analysis-only; does not alter
 // a project, apply edits, render a video or transmit any media.
 import {AUTO_EDIT_LIMITS,analyzeClipFrames,analyzeSmartClipFrames,analyzeEffectsSamples} from './video-auto-edit.mjs';
-import {validateSource,mediaFileType,clipSpeed,sampleSubjectCutout,validateMatteModel,inferMatteNetwork,sampleNeuralMattes,matteLogitAlpha,validateClipTools,buildTemporalPlate} from './video-editor-core.mjs';
+import {validateSource,mediaFileType,clipSpeed,sampleSubjectCutout,validateMatteModel,inferMatteNetwork,sampleNeuralMattes,matteLogitAlpha,validateClipTools,buildTemporalPlate,analyzeColorScenes50} from './video-editor-core.mjs';
 
 export const AUTO_EDIT_SAMPLER_LIMITS=Object.freeze({
   operationTimeoutMs:12000,jobTimeoutMs:180000,seekTolerance:.05,sampleInterval:.5
@@ -196,7 +196,7 @@ async function sampleClip(clip,times,file,signal,onSample,smart=false){
       onSample();
       checkSignal(signal);
     }
-    const analysis=typeof smart==='object'?(smart.mode==='plate'?buildTemporalPlate(samples,smart.cutout,smart.temporal,smart.refine):smart.mode==='neural'?await analyzeNeuralMattes(clip,samples,smart,signal):smart.mode==='cutout'?sampleSubjectCutout(clip,samples,smart.seed):analyzeEffectsSamples(clip,samples,smart)):(smart?analyzeSmartClipFrames:analyzeClipFrames)(clip,samples);
+    const analysis=typeof smart==='object'?(smart.mode==='color50'?analyzeColorScenes50(clip,samples,smart.adaptive):smart.mode==='plate'?buildTemporalPlate(samples,smart.cutout,smart.temporal,smart.refine):smart.mode==='neural'?await analyzeNeuralMattes(clip,samples,smart,signal):smart.mode==='cutout'?sampleSubjectCutout(clip,samples,smart.seed):analyzeEffectsSamples(clip,samples,smart)):(smart?analyzeSmartClipFrames:analyzeClipFrames)(clip,samples);
     checkSignal(signal);
     return analysis;
   }finally{
@@ -210,6 +210,10 @@ async function sampleClip(clip,times,file,signal,onSample,smart=false){
 // array exist; pixel buffers are discarded after metric calculation.
 export async function sampleAutoEditProject(project,filesBySourceId,options={}){return sampleProject(project,filesBySourceId,options,false);}
 export async function sampleSmartEditProject(project,filesBySourceId,options={}){return sampleProject(project,filesBySourceId,options,true);}
+export async function sampleColorProject50(project,filesBySourceId,adaptive=true,options={}){
+  if(project?.clips?.length!==1||typeof adaptive!=='boolean')throw new Error('Choose one clip for automatic color analysis.');
+  return sampleProject(project,filesBySourceId,options,{mode:'color50',adaptive});
+}
 export async function sampleEffectsProject(project,filesBySourceId,settings,options={}){
   if(project?.clips?.length!==1||!settings||!['saliency','object','face','cutout','neural','flow','plate'].includes(settings.mode))throw new Error('Choose one clip and a valid tracking mode.');
   if(settings.mode==='plate'){const e=validateClipTools(project.clips[0]);if(!e?.cutout)throw new Error('Apply a subject matte first.');return sampleProject(project,filesBySourceId,options,{mode:'plate',cutout:e.cutout,temporal:e.temporal,refine:e.refine});}

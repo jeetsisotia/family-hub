@@ -97,7 +97,7 @@ function drawFrame(video,dest,clip,transition=null,skipDissolve=false) {
       const image=ctx.getImageData(left,top,w,h);applyTone(image.data,clip.grade);ctx.putImageData(image,left,top);
     }
     }
-    if(clip.effects42?.color49)drawColorStack49(ctx,dest,video,clip,video===player&&dest===canvas&&!!$('fx49Compare')?.checked);
+    if(clip.effects42?.color49||clip.effects42?.color50)drawColorStack49(ctx,dest,video,clip,video===player&&dest===canvas&&!!$('fx49Compare')?.checked);
     const finish=clip.effects42?.color48;if(finish&&(finish.grain.amount||finish.vignette.amount)){const image=ctx.getImageData(0,0,dest.width,dest.height);editorCore.applyFinish48(image.data,dest.width,dest.height,finish,video.currentTime);ctx.putImageData(image,0,0);}
     if(clip.visualLayers){let layerClip=video===player&&dest===canvas&&typeof visualLayerPreviewClip==='function'?visualLayerPreviewClip(clip):clip;
       if(clip.effects42)layerClip=editorCore.trackedEffectsClip(layerClip,video.currentTime,video.videoWidth,video.videoHeight,dest.width,dest.height);
@@ -120,10 +120,11 @@ let colorGpu49=null,colorGpuFailed49=false,colorBackend49='Not used';
 function createColorGpu49(){
   const surface=document.createElement('canvas'),gl=surface.getContext('webgl',{alpha:false,preserveDrawingBuffer:true,premultipliedAlpha:false,antialias:false});
   if(!gl)throw new Error('WebGL unavailable');
+  const capacity=gl.getParameter(gl.MAX_FRAGMENT_UNIFORM_VECTORS)>=28?5:4;
   const vs='attribute vec2 pos; varying vec2 uv; void main(){uv=pos*.5+.5;gl_Position=vec4(pos,0.,1.);}';
   const fs=`precision highp float;
     varying vec2 uv; uniform sampler2D frame; uniform int count; uniform float cut;
-    uniform vec4 gainMix[4],offsetExp[4],selection[4],region[4],options[4];
+    uniform vec4 gainMix[${capacity}],offsetExp[${capacity}],selection[${capacity}],region[${capacity}],options[${capacity}];
     float edge(float lo,float hi,float x){return hi<=lo?step(lo,x):smoothstep(lo,hi,x);}
     vec2 hueSat(vec3 p){
       float mx=max(max(p.r,p.g),p.b),mn=min(min(p.r,p.g),p.b),d=mx-mn,l=(mx+mn)*.5;
@@ -134,7 +135,7 @@ function createColorGpu49(){
     void main(){
       vec4 p=texture2D(frame,uv);vec3 c=p.rgb;
       if(uv.x>=cut&&p.a>0.){
-        for(int i=0;i<4;i++){
+        for(int i=0;i<${capacity};i++){
           if(i>=count)break;
           vec4 gm=gainMix[i],oe=offsetExp[i],s=selection[i],m=region[i],o=options[i];float a=gm.a;
           if(o.z>.5){
@@ -162,16 +163,19 @@ function createColorGpu49(){
   const texture=gl.createTexture();gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,texture);for(const [key,value] of [[gl.TEXTURE_MIN_FILTER,gl.NEAREST],[gl.TEXTURE_MAG_FILTER,gl.NEAREST],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,key,value);
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL,gl.NONE);gl.disable(gl.DITHER);
   const uniforms=Object.fromEntries(['frame','count','cut','gainMix','offsetExp','selection','region','options'].map(k=>[k,gl.getUniformLocation(program,['frame','count','cut'].includes(k)?k:k+'[0]')]));
-  gl.uniform1i(uniforms.frame,0);return {surface,gl,uniforms};
+  gl.uniform1i(uniforms.frame,0);return {surface,gl,uniforms,capacity,textureW:0,textureH:0,packed:new Float32Array(capacity*4)};
 }
 function renderColorGpu49(dest,layers,cut){
   if(colorGpuFailed49)return null;
   try{
     const a=colorGpu49??(colorGpu49=createColorGpu49()),{surface,gl,uniforms:u}=a,w=dest.width,h=dest.height;
     if(gl.isContextLost()||w>gl.getParameter(gl.MAX_TEXTURE_SIZE)||h>gl.getParameter(gl.MAX_TEXTURE_SIZE))throw new Error('Color GPU unavailable.');
+    if(layers.length>a.capacity)return null;
     if(surface.width!==w)surface.width=w;if(surface.height!==h)surface.height=h;
-    gl.viewport(0,0,w,h);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,dest);
-    const pack=fn=>{const a=new Float32Array(16);layers.forEach((l,i)=>a.set(fn(l),4*i));return a;};
+    gl.viewport(0,0,w,h);
+    if(a.textureW===w&&a.textureH===h)gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,gl.RGBA,gl.UNSIGNED_BYTE,dest);
+    else{gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,dest);a.textureW=w;a.textureH=h;}
+    const pack=fn=>{a.packed.fill(0);layers.forEach((l,i)=>a.packed.set(fn(l),4*i));return a.packed;};
     gl.uniform1i(u.count,layers.length);gl.uniform1f(u.cut,cut);
     gl.uniform4fv(u.gainMix,pack(l=>[...l.gain,l.mix]));gl.uniform4fv(u.offsetExp,pack(l=>[...l.offset,l.exposure]));
     gl.uniform4fv(u.selection,pack(l=>[l.mask.hue,l.mask.width,l.mask.softness,l.mask.satMin]));
@@ -787,6 +791,7 @@ async function prepareDraftDownload(verified=false){
     if(job.captured.clips.some(c=>c.visualLayers)&&module.VIDEO_DRAFT_LAYER_VERSION!==12)throw new Error('Image layer draft tools need a refresh.');
     if(job.captured.clips.some(c=>c.visualLayers?.some(l=>editorCore.isMovingVisualLayer?.(l)))&&module.VIDEO_DRAFT_MOVING_LAYER_VERSION!==14)throw new Error('Moving layer draft tools need a refresh.');
     if(job.captured.clips.some(c=>c.effects42)&&module.VIDEO_DRAFT_EFFECTS_VERSION!==24)throw new Error('Clip effects draft tools need a refresh.');
+    if(job.captured.clips.some(c=>editorCore.hasW50Effects?.(c))&&module.VIDEO_DRAFT_ADAPTIVE_COLOR_VERSION!==40)throw new Error('Automatic grading draft tools need a refresh.');
     if(job.captured.clips.some(c=>editorCore.hasW49Effects?.(c))&&module.VIDEO_DRAFT_STACK_VERSION!==38)throw new Error('Color stack draft tools need a refresh.');
     if(job.captured.clips.some(c=>editorCore.hasW48Effects?.(c))&&module.VIDEO_DRAFT_SECONDARY_VERSION!==36)throw new Error('Secondary grading draft tools need a refresh.');
     if(job.captured.clips.some(c=>editorCore.hasW47Effects?.(c))&&module.VIDEO_DRAFT_COLOR_VERSION!==34)throw new Error('Color draft tools need a refresh.');
@@ -2938,6 +2943,7 @@ $('clearHistory')?.addEventListener('click',()=>{
   status('Undo and redo history cleared. Current project preserved.');
 });
 function clear(){
+  if(typeof autoColorOwner50!=='undefined')autoColorOwner50=null;
   if(typeof reference49!=='undefined'){reference49=null;colorOwner49=null;selectedColor49=null;}
   if(typeof colorGpu49!=='undefined'){if(colorGpu49){colorGpu49.gl.getExtension('WEBGL_lose_context')?.loseContext();colorGpu49=null;}colorGpuFailed49=false;colorBackend49='Not used';}
   if(typeof scopeScratch47!=='undefined'&&scopeScratch47){scopeScratch47.width=scopeScratch47.height=1;scopeScratch47=null;colorReference47=null;}
@@ -3664,6 +3670,7 @@ function syncColor49(c,cannot,a){
   const list=layers49(),v=active49(),i=list.indexOf(v),none=!v;
   for(const el of $('fx49Controls').querySelectorAll('input,select,button'))el.disabled=cannot||none;
   for(const id of ['fx49Add','fx49Reference','fx49Match','fx49CPU'])$(id).disabled=cannot;
+  for(const id of ['fx49Compare','fx49Split'])$(id).disabled=cannot||(none&&!c.effects42?.color50);
   $('fx49Add').disabled=cannot||list.length>=editorCore.COLOR49_LIMITS.layers;
   $('fx49Match').disabled=cannot||!reference49||list.length>=editorCore.COLOR49_LIMITS.layers;
   $('fx49Up').disabled=cannot||i<=0;$('fx49Down').disabled=cannot||i<0||i>=list.length-1;
@@ -3671,7 +3678,7 @@ function syncColor49(c,cannot,a){
   $('fx49Untrack').disabled=cannot||!v?.mask.points.length;
   $('fx49KeyDelete').disabled=cannot||!v?.keys.length||$('fx49Keys').value==='';$('fx49KeyClear').disabled=cannot||!v?.keys.length;
   $('fx49RefInfo').textContent=reference49?'Reference: '+reference49.label:'No reference captured.';
-  $('fx49Backend').textContent='Renderer: '+(list.some(v=>v.enabled)?colorBackend49:'Not used')+'. WebGL with CPU fallback.';
+  $('fx49Backend').textContent='Renderer: '+(list.some(v=>v.enabled)||c.effects42?.color50?colorBackend49:'Not used')+'. WebGL with CPU fallback.';
 }
 function stats49(){
   const c=current();if(!c||player.seeking||player.readyState<2)throw new Error('Wait for a source frame.');
@@ -3680,7 +3687,7 @@ function stats49(){
     const ctx=dest.getContext('2d',{willReadFrequently:true});if(!ctx)throw new Error('Color sample unavailable.');
     ctx.fillStyle='#000';ctx.fillRect(0,0,dest.width,dest.height);
     if(c.effects42)drawEffectsBase(ctx,dest,player,c);else if(!drawFrame(player,dest,{...c,title:'',visualLayers:undefined,textCues:undefined,visualEffects:undefined}))throw new Error('Color sample unavailable.');
-    if(c.effects42?.color49)drawColorStack49(ctx,dest,player,c,false,true);
+    if(c.effects42?.color49||c.effects42?.color50)drawColorStack49(ctx,dest,player,c,false,true);
     return editorCore.colorStats47(ctx.getImageData(0,0,dest.width,dest.height).data);
   }finally{dest.width=dest.height=1;colorBackend49=backend;}
 }
@@ -3700,6 +3707,59 @@ function initColor49(){
   for(const id of ['fx49Compare','fx49Split','fx49CPU'])$(id).oninput=()=>{if(!busy()&&!loading&&previewReady){paint();syncEffectsUI();}};
   $('fx49Reference').onclick=()=>{try{reference49={stats:stats49(),label:current().source.name+' · '+player.currentTime.toFixed(2)+'s'};syncEffectsUI();status('Graded reference captured locally. Choose another clip.');}catch(e){status(errorText(e));}};
   $('fx49Match').onclick=()=>{try{if(!reference49)return;const v={...editorCore.newColorLayer49(uuid()),...editorCore.matchColor47(stats49(),reference49.stats)};saveStack49([...layers49(),v],'Shot matched with a new non-destructive color layer.',v.id);}catch(e){status(errorText(e));}};
+}
+
+let autoColorOwner50=null;
+function readAutoColor50(){return {mix:fxNumber('fx50Mix')/100,autoExposure:$('fx50Exposure').checked,autoWhiteBalance:$('fx50Balance').checked,look:$('fx50Look').value};}
+function syncColor50(c,cannot){
+  if(!$('fx50Controls'))return;
+  const v=c.effects42?.color50;
+  if(autoColorOwner50!==c){
+    autoColorOwner50=c;const a=v??{mix:1,autoExposure:true,autoWhiteBalance:true,look:'natural',scenes:[]};
+    $('fx50Mix').value=String(a.mix*100);$('fx50Exposure').checked=a.autoExposure;$('fx50Balance').checked=a.autoWhiteBalance;$('fx50Look').value=a.look;
+    effectsOptionsList('fx50Scenes',a.scenes.map((q,i)=>({id:String(q.time),label:'Scene '+(i+1)+' · '+q.time.toFixed(2)+'s · WB '+Math.round(q.confidence*100)+'%'})),null,'Choose scene');
+    $('fx50Info').textContent=v?v.scenes.length+' correction region(s). Review changes using split preview.':'No analyzed scenes.';
+  }
+  for(const el of $('fx50Controls').querySelectorAll('input,select,button'))el.disabled=cannot;
+  $('fx50Apply').disabled=cannot||!v;$('fx50Clear').disabled=cannot||!v;$('fx50Scenes').disabled=cannot||!v;
+  $('fx50SavePreset').disabled=cannot||!active49();$('fx50Preset').disabled=cannot||layers49().length>=editorCore.COLOR49_LIMITS.layers;
+}
+async function analyzeColor50(){
+  const c=current(),p=project(),file=c&&sources.get(c.source.id)?.file;if(!c||!file||busy()||loading||!previewReady||c.advancedGrade)return;
+  const settings=readAutoColor50(),adaptive=$('fx50Adaptive').checked;
+  previewStop();const controller=new AbortController(),signal=controller.signal;importAbort=effectsJob=controller;
+  $('cancelImport').disabled=false;$('importProgress').max=1;$('importProgress').value=0;sync();status('Analyzing local source color…');
+  try{
+    const modules=await loadAutoEditModules(signal);
+    if(typeof modules.sampler.sampleColorProject50!=='function')throw new Error('Refresh the automatic grading tools.');
+    const [v]=await modules.sampler.sampleColorProject50({clips:[c]},new Map([[c.source.id,file]]),adaptive,{signal,onProgress:({completed,total})=>{if(importAbort===controller){$('importProgress').max=Math.max(1,total);$('importProgress').value=completed;}}});
+    signalCheck(signal);if(importAbort!==controller||project()!==p||current()!==c||document.hidden)return;
+    importAbort=null;effectsJob=null;applyEffectsPatch({color50:{...v,...settings}},'Automatic grading saved for '+v.scenes.length+' region(s). Review the final picture.');
+  }catch(e){if(importAbort===controller)status(signal.aborted?'Color analysis cancelled.':errorText(e)+' Project unchanged.');}
+  finally{if(effectsJob===controller)effectsJob=null;if(importAbort===controller)importAbort=null;sync();}
+}
+function initColor50(){
+  if(!$('fx50Controls'))return;
+  $('fx50Frame').onclick=()=>{try{
+    const c=current();if(!c||busy()||loading||player.seeking||player.readyState<2)return;
+    const time=Math.max(c.start,Math.min(c.end,player.currentTime)),pixels=colorSample47(player,player.videoWidth,player.videoHeight).pixels;
+    const v=editorCore.analyzeColorScenes50(c,[{time,pixels}],false);applyEffectsPatch({color50:{...v,...readAutoColor50()}},'Single-frame automatic grade saved.');
+  }catch(e){status(errorText(e));}};
+  $('fx50Analyze').onclick=analyzeColor50;
+  $('fx50Apply').onclick=()=>{const v=current()?.effects42?.color50;if(v)applyEffectsPatch({color50:{...v,...readAutoColor50()}},'Automatic grade settings saved.');};
+  $('fx50Clear').onclick=()=>applyEffectsPatch({color50:null},'Automatic grade removed.');
+  $('fx50Scenes').onchange=()=>{const c=current(),time=Number($('fx50Scenes').value);if(c&&$('fx50Scenes').value!==''&&time>=c.start&&time<c.end){previewStop();player.currentTime=time;}};
+  $('fx50SavePreset').onclick=()=>{try{
+    const v=active49();if(!v)return;
+    const text=editorCore.serializeColorPreset50({...v,...editorCore.colorLayerValues49(v,player.currentTime)}),blob=new Blob([text],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');
+    a.href=url;a.download='sarah-color-preset.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);
+  }catch(e){status(errorText(e));}};
+  $('fx50Preset').onchange=async()=>{const el=$('fx50Preset'),file=el.files?.[0],c=current(),p=project();el.value='';if(!file||!c||busy()||loading)return;
+    try{if(file.size>editorCore.COLOR50_LIMITS.presetBytes)throw new Error('Color preset is too large.');
+      const v=editorCore.parseColorPreset50(await file.text(),uuid());if(current()!==c||project()!==p||busy()||loading||document.hidden)return;
+      saveStack49([...layers49(),v],'Imported color preset as a new layer.',v.id);
+    }catch(e){status(errorText(e));}
+  };
 }
 
 function syncEffectsUI(){
@@ -3774,7 +3834,7 @@ function syncEffectsUI(){
     for(const el of $('fx48Controls').querySelectorAll('input,select,button'))if(!['fx48Apply','fx48Clear','fx48MaskPreview','fx48MaskMode'].includes(el.id))el.disabled=cannot;
     if(cannot||!e.color48||!$('fx48MaskPreview').checked)$('fx48MaskCanvas').hidden=true;
   }
-  syncColor49(c,cannot,a);
+  syncColor49(c,cannot,a);syncColor50(c,cannot);
   $('fxCorrect').disabled=cannot||!e.track;for(const id of ['fxDeletePoint','fxSeekPoint','fxPoints'])$(id).disabled=cannot||!e.track;paintMattePreview(c);
 }
 async function analyzeEffectsClip(override,model=null){
@@ -3820,7 +3880,7 @@ function initEffectsUI(){
     applyEffectsPatch({mask,background},'Mask and background saved.');
   };
   $('fxAutoCutout').onclick=()=>analyzeEffectsClip('cutout');
-  initColor48();initColor49();
+  initColor48();initColor49();initColor50();
   if($('fxColorApply')){
     const apply=v=>applyEffectsPatch({color47:v},'Color settings saved. Review the final picture and scopes.');
     $('fxColorApply').onclick=()=>apply({...colorState47(),look:$('fxColorLook').value,mix:fxNumber('fxColorMix')/100,gain:[0,1,2].map(i=>fxNumber('fxColorGain'+i)),offset:[0,1,2].map(i=>fxNumber('fxColorOffset'+i))});
@@ -3887,7 +3947,7 @@ function initEffectsUI(){
   $('fxStabilize').onclick=()=>{const a=currentEffectsAnalysis();if(a?.result.stabilize.length)applyEffectsPatch({stabilize:a.result.stabilize},'Sampled stabilization saved. Review the crop and movement.');};
   $('fxClearTrack').onclick=()=>applyEffectsPatch({track:null},'Tracking removed.');
   $('fxClearStabilize').onclick=()=>applyEffectsPatch({stabilize:null},'Stabilization removed.');
-  $('fxReset').onclick=()=>applyEffectsPatch({mask:null,background:null,track:null,stabilize:null,enhance:null,motionRestore:null,color47:null,color48:null,color49:null},'Mask, tracking and enhancement effects removed.');
+  $('fxReset').onclick=()=>applyEffectsPatch({mask:null,background:null,track:null,stabilize:null,enhance:null,motionRestore:null,color47:null,color48:null,color49:null,color50:null},'Mask, tracking and enhancement effects removed.');
 }
 
 // W41 analysis shares the bounded local decoder, but is separate from the

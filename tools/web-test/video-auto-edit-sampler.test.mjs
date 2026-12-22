@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {autoEditSamplePlan,sampleAutoEditProject,sampleSmartEditProject,sampleEffectsProject,AUTO_EDIT_SAMPLER_LIMITS} from '../../web/video-auto-edit-sampler.mjs';
+import {autoEditSamplePlan,sampleAutoEditProject,sampleSmartEditProject,sampleEffectsProject,sampleColorProject50,AUTO_EDIT_SAMPLER_LIMITS} from '../../web/video-auto-edit-sampler.mjs';
 import {AUTO_EDIT_LIMITS,suggestAutoEdits} from '../../web/video-auto-edit.mjs';
 import {addClip,editClip,newProject,setClipTools,EFFECTS42_DEFAULT_MASK} from '../../web/video-editor-core.mjs';
 
@@ -299,4 +299,12 @@ test('W45 temporal plate sampler reconstructs visible background from bounded lo
   const p=setClipTools(p1,'c1',{mask:{...EFFECTS42_DEFAULT_MASK,mode:'cutout'},cutout:{width,height,method:'imported',frames:[{time:0,alpha}]}});
   const [plate]=await sampleEffectsProject(p,files,{mode:'plate'});assert.equal(plate.width,192);assert.ok(plate.coverage>0&&plate.coverage<1);assert.equal(plate.pixels[3],255);assert.equal(plate.pixels[(Math.floor(plate.height/2)*plate.width+96)*4+3],0);
   released(state);
+});
+
+test('W50 samples local source frames and releases decoder and URL on completion',async t=>{
+  const state=fakeBrowser(t),progress=[];
+  const [grade]=await sampleColorProject50(p1,files,true,{onProgress:p=>progress.push(p)});
+  assert.ok(grade.scenes.length>=1);assert.equal(grade.scenes[0].time,p1.clips[0].start);
+  assert.equal(state.live,0);assert.equal(state.created.length,state.revoked.length);
+  assert.ok(progress.length>1);assert.equal(progress.at(-1).completed,progress.at(-1).total);
 });

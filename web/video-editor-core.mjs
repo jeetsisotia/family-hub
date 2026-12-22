@@ -1641,7 +1641,7 @@ function checkedEffectPoints(c,points,kind){
 export function validateClipTools(c){
   if(!Object.hasOwn(c,'effects42'))return null;
   const d=Object.getOwnPropertyDescriptor(c,'effects42');if(!d?.enumerable||!Object.hasOwn(d,'value'))throw new Error('Invalid clip effects.');
-  const e=d.value;textRecord(e,[],['mask','background','track','stabilize','refine','cutout','temporal','repair','enhance','motionRestore','color47','color48','color49']);const next={};
+  const e=d.value;textRecord(e,[],['mask','background','track','stabilize','refine','cutout','temporal','repair','enhance','motionRestore','color47','color48','color49','color50']);const next={};
   if(!Reflect.ownKeys(e).length)throw new Error('Empty clip effects.');
   if(c.advancedGrade)throw new Error('Reset advanced grading before using W42 effects.');
   if(Object.hasOwn(e,'mask')){
@@ -1682,6 +1682,7 @@ export function validateClipTools(c){
   if(Object.hasOwn(e,'color47'))next.color47=validateColor47(e.color47);
   if(Object.hasOwn(e,'color48'))next.color48=validateColor48(e.color48);
   if(Object.hasOwn(e,'color49'))next.color49=validateColor49(c,e.color49);
+  if(Object.hasOwn(e,'color50'))next.color50=validateColor50(c,e.color50);
   if(Object.hasOwn(e,'background')){
     const b=e.background;textRecord(b,Object.keys(EFFECTS42_DEFAULT_BACKGROUND));
     if(!['color','blur','image'].includes(b.mode)||typeof b.color!=='string'||!/^#[0-9a-f]{6}$/i.test(b.color))throw new Error('Invalid background.');
@@ -1701,7 +1702,7 @@ export function validateClipTools(c){
   return Object.freeze(next);
 }
 export function setClipTools(p,id,patch){
-  const i=locate(p,id),c=p.clips[i];textRecord(patch,[],['mask','background','track','stabilize','refine','cutout','temporal','repair','enhance','motionRestore','color47','color48','color49']);
+  const i=locate(p,id),c=p.clips[i];textRecord(patch,[],['mask','background','track','stabilize','refine','cutout','temporal','repair','enhance','motionRestore','color47','color48','color49','color50']);
   const next={...c},e={...(c.effects42??{})};
   for(const k of Object.keys(patch)){if(patch[k]===null)delete e[k];else e[k]=patch[k];}
   if(Object.hasOwn(patch,'mask')){if(e.mask?.mode!=='cutout'){delete e.cutout;delete e.temporal;delete e.repair;}if(!['rect','ellipse','cutout'].includes(e.mask?.mode))delete e.refine;}
@@ -1763,6 +1764,7 @@ export function hasW43Effects(c){return !!(c.effects42?.cutout||c.effects42?.ref
 export function hasW45Effects(c){return !!(c.effects42?.enhance||c.effects42?.repair?.plateId);}
 export function hasW46Effects(c){return !!c.effects42?.motionRestore;}
 export function hasW47Effects(c){return !!c.effects42?.color47;}
+export function hasW50Effects(c){return !!c.effects42?.color50;}
 export function hasW49Effects(c){return !!c.effects42?.color49;}
 export function hasW48Effects(c){return !!c.effects42?.color48;}
 export function hasW44Effects(c){const e=c.effects42,m=e?.cutout;return !!(e?.temporal||e?.repair||m&&(m.width>64||m.height>64||m.method==='neural'));}
@@ -2022,7 +2024,7 @@ export function restoreMotionPixels(pixels,w,h,v,vector={x:0,y:0}){
 }
 export function restorationPreviewEdge(p){
   // Pixel-heavy preview uses a smaller canvas; export retains its chosen cap.
-  if(p.clips.some(c=>c.effects42?.color47||c.effects42?.color48||c.effects42?.color49))return 480;
+  if(p.clips.some(c=>c.effects42?.color47||c.effects42?.color48||c.effects42?.color49||c.effects42?.color50))return 480;
   if(p.clips.some(c=>{const v=c.effects42?.motionRestore;return v&&(v.blur||v.denoise||v.chroma);}))return 480;
   if(p.clips.some(c=>c.effects42?.enhance?.denoise||c.effects42?.enhance?.sharpen))return 720;
   return 960;
@@ -2261,7 +2263,7 @@ export function validateColor49(c,list){
 }
 export function colorLayerValues49(layer,time){const {mix,exposure,saturation}=interpolateEffect(layer.keys,time,['mix','exposure','saturation'])??layer;return {mix,exposure,saturation};}
 export function colorStackFrame49(c,time,w,h,outW,outH){
-  return (c.effects42?.color49??[]).filter(v=>v.enabled).map(v=>{
+  const manual=(c.effects42?.color49??[]).filter(v=>v.enabled).map(v=>{
     const a=colorLayerValues49(v,time),m=v.mask,point=interpolateEffect(m.points,time,['x','y']);let x=m.x,y=m.y;
     if(point){
       const {fit,crop}=effectFrameGeometry(c,time,w,h,outW,outH);
@@ -2270,6 +2272,7 @@ export function colorStackFrame49(c,time,w,h,outW,outH){
     }
     return {gain:v.gain,offset:v.offset,mix:a.mix,exposure:2**a.exposure,saturation:a.saturation,mask:{...m,x,y}};
   }).filter(a=>a.mix>0);
+  const auto=colorSceneLayer50(c.effects42?.color50,time);return auto?[auto,...manual]:manual;
 }
 const selective49=m=>({enabled:true,hue:m.hue,width:m.width,softness:m.softness,satMin:m.satMin,satMax:1,lumMin:0,lumMax:1,invert:false});
 export function colorMaskWeight49(r,g,b,x,y,m,hsl=[0,0,0],selection=null){
@@ -2279,10 +2282,14 @@ export function colorMaskWeight49(r,g,b,x,y,m,hsl=[0,0,0],selection=null){
   return weight;
 }
 export function applyColorStack49(data,w,h,layers,cut=0){
-  if(!(data instanceof Uint8ClampedArray)||!Number.isInteger(w)||!Number.isInteger(h)||w<1||h<1||w*h>1280*1280||data.length!==w*h*4||layers.length>COLOR49_LIMITS.layers)throw new Error('Invalid color stack frame.');
+  if(!(data instanceof Uint8ClampedArray)||!Number.isInteger(w)||!Number.isInteger(h)||w<1||h<1||w*h>1280*1280||data.length!==w*h*4||layers.length>COLOR49_LIMITS.layers+1)throw new Error('Invalid color stack frame.');
   const hsl=[0,0,0],startX=Math.max(0,Math.min(w,Math.ceil(cut*w-.5)));
   for(const v of layers){
     const m=v.mask,selection=m.selective?selective49(m):null;
+    if(!m.selective&&!m.region&&v.saturation===1){
+      const lut=v.gain.map((gain,k)=>Uint8ClampedArray.from({length:256},(_,i)=>Math.round(255*(i/255+(clampColor47(i/255*gain*v.exposure+v.offset[k])-i/255)*v.mix))));
+      for(let y=0;y<h;y++)for(let x=startX;x<w;x++){const i=4*(y*w+x);if(data[i+3])for(let k=0;k<3;k++)data[i+k]=lut[k][data[i+k]];}continue;
+    }
     for(let y=0;y<h;y++)for(let x=startX;x<w;x++){
       const i=4*(y*w+x);if(!data[i+3])continue;
       const r=data[i]/255,g=data[i+1]/255,b=data[i+2]/255,weight=v.mix*colorMaskWeight49(r,g,b,(x+.5)/w,(y+.5)/h,m,hsl,selection);
@@ -2293,4 +2300,82 @@ export function applyColorStack49(data,w,h,layers,cut=0){
       data[i+2]=Math.round(255*(b+(clampColor47(l+(bb-l)*v.saturation)-b)*weight));
     }
   }return data;
+}
+
+// W50: local statistical grading, held per sampled scene to avoid flicker.
+// All values are SDR, applied before manual W49 layers.
+const looks50=Object.freeze({
+  natural:Object.freeze({gain:Object.freeze([1,1,1]),saturation:1}),
+  warm:Object.freeze({gain:Object.freeze([1.06,1.01,.94]),saturation:.92}),
+  cool:Object.freeze({gain:Object.freeze([.95,1,1.06]),saturation:.9}),
+  muted:Object.freeze({gain:Object.freeze([1.02,1,.98]),saturation:.72}),
+  mono:Object.freeze({gain:Object.freeze([1,1,1]),saturation:0})
+});
+export const COLOR50_LOOKS=Object.freeze(Object.keys(looks50));
+export const COLOR50_LIMITS=Object.freeze({scenes:24,samples:240,presetBytes:16*1024});
+export function validateColor50(c,v){
+  textRecord(v,['mix','autoExposure','autoWhiteBalance','look','scenes']);
+  if(typeof v.autoExposure!=='boolean'||typeof v.autoWhiteBalance!=='boolean'||!COLOR50_LOOKS.includes(v.look))throw new Error('Invalid automatic color settings.');
+  let last=-1;
+  const scenes=textArray(v.scenes,COLOR50_LIMITS.scenes).map(q=>{
+    textRecord(q,['time','exposure','gain','confidence']);const time=finite(q.time,0,c.source.duration,'scene time');
+    if(time<=last)throw new Error('Scene times must increase.');last=time;
+    const g=textArray(q.gain,3);if(g.length!==3)throw new Error('Invalid white balance.');
+    return Object.freeze({time,exposure:finite(q.exposure,-1,1,'automatic exposure'),gain:Object.freeze(g.map(n=>finite(n,.8,1.25,'white balance gain'))),confidence:finite(q.confidence,0,1,'white balance confidence')});
+  });
+  return Object.freeze({mix:finite(v.mix,0,1,'automatic grade mix'),autoExposure:v.autoExposure,autoWhiteBalance:v.autoWhiteBalance,look:v.look,scenes:Object.freeze(scenes)});
+}
+function frameMetrics50(pixels){
+  if(!(pixels instanceof Uint8ClampedArray)||!pixels.length||pixels.length%4||pixels.length>256*256*4)throw new Error('Invalid automatic color sample.');
+  const hist=new Uint32Array(256),peaks=new Uint32Array(256),signature=new Float64Array(64),neutral=[0,0,0];let n=0,nn=0;
+  for(let i=0;i<pixels.length;i+=4){if(pixels[i+3]<128)continue;n++;const r=pixels[i]/255,g=pixels[i+1]/255,b=pixels[i+2]/255,l=.2126*r+.7152*g+.0722*b;
+    hist[Math.round(l*255)]++;peaks[Math.max(pixels[i],pixels[i+1],pixels[i+2])]++;signature[Math.min(3,Math.floor(r*4))*16+Math.min(3,Math.floor(g*4))*4+Math.min(3,Math.floor(b*4))]++;
+    if(l>=.15&&l<=.85&&Math.max(r,g,b)-Math.min(r,g,b)<=.22){nn++;neutral[0]+=r;neutral[1]+=g;neutral[2]+=b;}
+  }
+  if(!n)throw new Error('No visible pixels for automatic color.');
+  const quantile=(bins,p)=>{let count=0;for(let i=0;i<256;i++){count+=bins[i];if(count>=n*p)return i/255;}return 1;};
+  const mid=quantile(hist,.5),high=quantile(peaks,.95);
+  // Near-black shots retain intentional blacks; protect bright highlights.
+  const proposed=mid>.035?Math.log2(.43/mid):0;
+  const confidence=Math.min(1,nn/n*3),mean=(neutral[0]+neutral[1]+neutral[2])/3;
+  const gain=neutral.map(v=>nn&&v>0?Math.max(.8,Math.min(1.25,1+(mean/v-1)*confidence)):1);
+  const headroom=Math.log2(.98/Math.max(high*Math.max(...gain),.01)),exposure=Math.max(-1,Math.min(1,proposed*.65,headroom));
+  return {signature:signature.map(x=>x/n),exposure,gain,confidence};
+}
+const median50=a=>{const b=[...a].sort((x,y)=>x-y),i=Math.floor(b.length/2);return b.length%2?b[i]:(b[i-1]+b[i])/2;};
+const distance50=(a,b)=>a.signature.reduce((n,x,i)=>n+Math.abs(x-b.signature[i]),0)/2;
+export function analyzeColorScenes50(c,samples,adaptive=true){
+  if(typeof adaptive!=='boolean'||!Array.isArray(samples)||!samples.length||samples.length>COLOR50_LIMITS.samples)throw new Error('Invalid automatic color sample list.');
+  let last=-1;const metrics=samples.map(s=>{const time=finite(s.time,c.start,c.end,'sample time');if(time<=last)throw new Error('Sample times must increase.');last=time;return {time,...frameMetrics50(s.pixels)};});
+  const groups=[{time:c.start,frames:[]}];
+  for(let i=0;i<metrics.length;i++){
+    const m=metrics[i],previous=metrics[i-1],next=metrics[i+1],group=groups.at(-1);
+    // Require two observations on both sides, avoiding one-frame flashes.
+    if(adaptive&&i>=2&&next&&group.frames.length>=2&&groups.length<COLOR50_LIMITS.scenes&&distance50(metrics[i-2],previous)<.36&&distance50(previous,m)>.48&&distance50(m,next)<.36&&distance50(previous,next)>.4)
+      groups.push({time:(previous.time+m.time)/2,frames:[]});
+    groups.at(-1).frames.push(m);
+  }
+  return validateColor50(c,{mix:1,autoExposure:true,autoWhiteBalance:true,look:'natural',scenes:groups.map(g=>{
+    const exposure=median50(g.frames.map(f=>f.exposure)),gain=[0,1,2].map(k=>median50(g.frames.map(f=>f.gain[k]))),confidence=median50(g.frames.map(f=>f.confidence));
+    return {time:g.time,exposure,gain,confidence};
+  })});
+}
+export function colorSceneLayer50(v,time){
+  if(!v||!v.mix)return null;let scene=v.scenes[0];for(const q of v.scenes){if(q.time>time)break;scene=q;}const look=looks50[v.look];
+  const gain=scene.gain.map((n,k)=>(v.autoWhiteBalance?n:1)*look.gain[k]);
+  return {gain,offset:[0,0,0],mix:v.mix,exposure:v.autoExposure?2**scene.exposure:1,saturation:look.saturation,mask:newColorLayer49('auto').mask};
+}
+// Static layer presets are portable, intentionally excluding source-specific
+// tracking and keyframes. Strict schema, finite values and bounded JSON.
+export function serializeColorPreset50(layer){
+  const v={...layer,id:'preset',mask:{...layer.mask,points:[]},keys:[]};
+  const checked=validateColor49({source:{duration:1}},[v])[0];return JSON.stringify({schema:'sarah-color-preset',version:1,layer:checked});
+}
+export function parseColorPreset50(text,id){
+  if(typeof text!=='string'||text.length>COLOR50_LIMITS.presetBytes)throw new Error('Color preset is too large.');
+  let raw;try{raw=JSON.parse(text);}catch{throw new Error('Invalid color preset JSON.');}
+  textRecord(raw,['schema','version','layer']);if(raw.schema!=='sarah-color-preset'||raw.version!==1)throw new Error('Unsupported color preset.');
+  const v=validateColor49({source:{duration:1}},[raw.layer])[0];
+  if(v.keys.length||v.mask.points.length)throw new Error('Color presets cannot contain source-time data.');
+  identifier(id);return {...v,id};
 }

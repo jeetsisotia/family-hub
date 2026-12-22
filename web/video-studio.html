@@ -409,12 +409,29 @@
       <div class="pair"><button id="fx49KeyAdd" type="button">Save key at playhead</button><button id="fx49KeyDelete" type="button">Delete selected key</button></div>
       <button id="fx49KeyClear" type="button">Clear layer keyframes</button>
       <h3>Comparison &amp; shot matching</h3>
-      <label><input id="fx49Compare" type="checkbox"> Split preview: before W49 / after W49</label>
+      <label><input id="fx49Compare" type="checkbox"> Split preview: before / after layered grading</label>
       <label>Split position (%)<input id="fx49Split" type="range" min="0" max="100" value="50"></label>
       <div class="pair"><button id="fx49Reference" type="button">Capture graded reference</button><button id="fx49Match" type="button">Match shot in new layer</button></div>
       <p id="fx49RefInfo" class="notice">No reference captured.</p>
       <label><input id="fx49CPU" type="checkbox"> Prefer CPU grading</label>
       <p id="fx49Backend" class="notice">Renderer: not used.</p>
+      </details>
+      <details id="fx50Controls">
+      <summary>Automatic cinematic grading</summary>
+      <label><input id="fx50Adaptive" type="checkbox" checked> Adapt per detected scene</label>
+      <div class="pair"><button id="fx50Frame" type="button">Analyze current source frame</button><button id="fx50Analyze" type="button">Analyze clip scenes</button></div>
+      <label><input id="fx50Exposure" type="checkbox" checked> Automatic exposure</label>
+      <label><input id="fx50Balance" type="checkbox" checked> Automatic white balance</label>
+      <label>Cinematic look<select id="fx50Look"><option value="natural">Natural</option><option value="warm">Warm</option><option value="cool">Cool</option><option value="muted">Muted film</option><option value="mono">Monochrome</option></select></label>
+      <label>Correction strength (%)<input id="fx50Mix" type="range" min="0" max="100" value="100"></label>
+      <div class="pair"><button id="fx50Apply" type="button">Apply settings</button><button id="fx50Clear" type="button">Clear automatic grade</button></div>
+      <p id="fx50Info" class="notice">No analyzed scenes.</p>
+      <label>Detected scenes<select id="fx50Scenes"></select></label>
+      <p class="notice">Local statistical analysis of SDR source frames; no cloud or trained model. Corrections are held per scene, before manual color layers. Check lighting, skin tones and highlights in the final preview.</p>
+      <h3>Portable color layer presets</h3>
+      <button id="fx50SavePreset" type="button">Export selected layer preset</button>
+      <label>Import preset as new layer<input id="fx50Preset" type="file" accept=".json,application/json"></label>
+      <p class="notice">Presets retain grading settings, not tracking or keyframe times. Native HDR still requires external conversion.</p>
       </details>
       <h3>Tracking &amp; stabilization</h3>
       <label>Track mode<select id="fxMode"><option value="saliency">Salient region</option><option value="object">Selected texture region</option><option value="flow">Optical block flow (sampled)</option><option value="face">Face region (experimental)</option></select></label>
