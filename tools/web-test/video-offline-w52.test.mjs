@@ -1,0 +1,47 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,writeFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {spawnSync} from 'node:child_process';
+import {frameSchedule52,muxVideo52,encodeOffline52,encoderCandidates52} from '../../web/video-offline-export.mjs';
+const plan=(fps=30)=>({width:64,height:48,duration:1,fps,videoBitrate:500000,segments:[{clip:{start:0,end:1},speed:1,projectStart:0,projectEnd:1}]});
+test('fixed timestamp schedule respects source trims, rates and sequence boundaries',()=>{
+ const p={...plan(60),duration:2,segments:[{clip:{start:1,end:3},speed:2,projectStart:0,projectEnd:1},{clip:{start:4,end:4.5},speed:.5,projectStart:1,projectEnd:2}]};
+ const f=frameSchedule52(p);assert.equal(f.length,120);assert.equal(f[0].sourceTime,1);assert.equal(f[60].sourceTime,4);assert.equal(f[60].timestamp,1e6);assert.equal(f.at(-1).timestamp+f.at(-1).duration,2e6);assert.ok(f.every((q,i)=>i===0||q.timestamp>f[i-1].timestamp));assert.throws(()=>frameSchedule52({...p,duration:3}));
+});
+const cmd=(c,args)=>{const r=spawnSync(c,args,{maxBuffer:20*1024*1024,timeout:30000});if(r.status!==0)throw Error(r.error?.message??r.stderr.toString());return r.stdout;};
+const available=spawnSync('ffmpeg',['-version']).status===0&&spawnSync('ffprobe',['-version']).status===0;
+const parseHex=s=>Uint8Array.from(Buffer.from(s.split('\n').filter(x=>x.includes(':')).map(x=>x.split(':')[1].trim().split(/\s{2,}/)[0].replace(/\s/g,'')).join(''),'hex'));
+for(const format of ['mp4','webm'])test('W52 '+format+' muxer produces decodable 60 FPS media from actual encoded packets',{skip:!available},async()=>{
+ const dir=await mkdtemp(join(tmpdir(),'sarah-mux-'));try{
+  const input=join(dir,'source.'+format),output=join(dir,'output.'+format),p=plan(60);
+  cmd('ffmpeg',['-v','error','-f','lavfi','-i','testsrc2=s=64x48:r=60:d=1','-an','-c:v',format==='mp4'?'libx264':'libvpx','-bf','0','-g','30','-pix_fmt','yuv420p','-y',input]);
+  const s=JSON.parse(cmd('ffprobe',['-v','error','-select_streams','v:0','-show_streams','-show_packets','-show_data','-of','json',input]).toString());
+  const packets=s.packets.map((q,i)=>({data:parseHex(q.data),timestamp:Math.round(i*1e6/p.fps),key:q.flags.includes('K')}));
+  assert.equal(packets.length,60);assert.ok(packets.every((q,i)=>q.data.length===Number(s.packets[i].size)));
+  const description=format==='mp4'?parseHex(s.streams[0].extradata):null;
+  const blob=muxVideo52(p,packets,{format,codec:'vp8',description});await writeFile(output,new Uint8Array(await blob.arrayBuffer()));
+  const info=JSON.parse(cmd('ffprobe',['-v','error','-count_frames','-show_streams','-show_format','-of','json',output]).toString());
+  assert.equal(info.streams.length,1);assert.equal(info.streams[0].width,64);assert.equal(info.streams[0].height,48);assert.equal(info.streams[0].nb_read_frames,'60');assert.equal(info.streams[0].r_frame_rate,'60/1');
+  assert.ok(Math.abs(Number(info.format.duration)-1)<.03);cmd('ffmpeg',['-v','error','-i',output,'-f','null','-']);cmd('ffmpeg',['-v','error','-ss','0.8','-i',output,'-frames:v','1','-f','null','-']);
+  assert.throws(()=>muxVideo52(p,packets.slice(1),{format,codec:'vp8',description}));
+  assert.throws(()=>muxVideo52(p,packets,{format,codec:'vp8',description,limit:1}));
+ }finally{await rm(dir,{recursive:true,force:true});}
+});
+test('mock encoder closes all frames and encoder, honors requested preference and cancellation',async()=>{
+ let closed=0,encoderClosed=0,config,encoded=0;
+ class Frame{constructor(_canvas,opts){Object.assign(this,opts);}close(){closed++;}}
+ class Encoder{
+  static async isConfigSupported(){return {supported:true};}
+  constructor(cb){this.cb=cb;this.encodeQueueSize=0;}
+  configure(c){config=c;}
+  encode(frame,opts){encoded++;this.cb.output({byteLength:2,timestamp:frame.timestamp,type:opts.keyFrame?'key':'delta',copyTo(a){a.set([0,1]);}});}
+  async flush(){}
+  close(){encoderClosed++;}
+ }
+ const p=plan(),r=await encodeOffline52(p,{format:'webm',hardware:'prefer-hardware',Encoder,Frame,draw:async()=>({})});
+ assert.equal(r.duration,1);assert.equal(closed,30);assert.equal(encoded,30);assert.equal(encoderClosed,1);assert.equal(config.hardwareAcceleration,'prefer-hardware');
+ const controller=new AbortController();await assert.rejects(encodeOffline52(p,{format:'webm',hardware:'prefer-software',Encoder,Frame,signal:controller.signal,draw:async()=>{controller.abort();return {};}}),/cancelled/);assert.equal(encoderClosed,2);
+ assert.equal(encoderCandidates52({...p,width:3840,height:2160,fps:60},'mp4')[0].codec,'avc1.640034');
+});
