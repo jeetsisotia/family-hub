@@ -1,6 +1,6 @@
-// W31 real-browser acceptance fixture. Synthetic local audio/video only.
-// This tests UI, source waveform and preview start/stop, not sample-accurate
-// mix fidelity, physical iPhone audio or audio-modified export.
+// W32 real-browser acceptance fixture. Synthetic local audio/video only.
+// Test phone-sized touch emulation, waveform, meters, draft restore and
+// downloaded mixed audio. Emulation is not physical iPhone verification.
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
@@ -33,7 +33,7 @@ try{
   const browser=await engine.launch({headless:true,...(system?{executablePath:'/usr/bin/chromium'}:{})});
   try{
    for(const width of [390,1280]){
-    const page=await browser.newPage({viewport:{width,height:844}}),errors=[];
+    const page=await browser.newPage({viewport:{width,height:844},isMobile:width===390,hasTouch:width===390,deviceScaleFactor:width===390?2:1,acceptDownloads:true}),errors=[];
     page.on('pageerror',e=>errors.push(e.message));
     await page.route('**/*',r=>r.request().url().startsWith(origin+'/')?r.continue():r.abort());
     await page.goto(origin+'/video-studio.html');await page.locator('#files').setInputFiles(video);
@@ -41,7 +41,7 @@ try{
     await page.locator('#clipFadeIn').fill('.5');await page.locator('#clipFadeOut').fill('.5');await page.locator('#clipMute').check();
     await page.locator('#clipApplyAudio').click();
     assert.equal(await page.locator('#player').evaluate(el=>el.muted),true);
-    assert.equal(await page.locator('#export').isDisabled(),true);assert.equal(await page.locator('#draftSave').isDisabled(),true);
+    assert.equal(await page.locator('#draftSave').isDisabled(),false);
     await page.locator('#clipMute').uncheck();await page.locator('#clipApplyAudio').click();
     await page.locator('#clipDetachAudio').click();
     assert.match(await page.locator('#audioTracks').innerText(),/Detached/);
@@ -54,13 +54,45 @@ try{
     assert.ok(await page.locator('#audioWave').evaluate(el=>{
       const d=el.getContext('2d').getImageData(0,0,el.width,el.height).data;return d.some((v,i)=>i%4===3&&v>0);
     }),'actual decoded waveform pixels');
+    const strips=page.locator('#visualAudioTracks button');
+    assert.equal(await strips.count(),2);
+    const first=await strips.nth(1).locator('canvas').evaluate(el=>el.getContext('2d').getImageData(0,0,el.width,el.height).data.some((v,i)=>i%4===3&&v>0));
+    assert.ok(first,'decoded waveform displayed in timeline');
+    await strips.nth(1).focus();await strips.nth(1).press('Shift+ArrowRight');
+    assert.equal(Number(await page.locator('#audioOffset').inputValue()),1);
+    await page.locator('#undo').click();await page.waitForFunction(()=>!document.querySelector('#clipApplyAudio').matches(':disabled'));
+    await page.locator('#audioTracks button').nth(1).click();
+    assert.equal(Number(await page.locator('#audioOffset').inputValue()),0);
     await page.locator('#play').click();await page.waitForFunction(()=>document.querySelector('#play').textContent==='Pause');
     await page.waitForFunction(()=>document.querySelector('#player').currentTime>.75);
+    await page.waitForFunction(()=>document.querySelector('#audioMixMeter').value>.005,{},{timeout:10000});
     await page.locator('#play').click();assert.equal(await page.locator('#player').evaluate(el=>el.paused),true);
+    assert.equal(await page.locator('#audioMixMeter').evaluate(el=>el.value),0);
     await page.locator('#audioRemoveTrack').click();assert.equal(await page.locator('#audioTracks button').count(),1);
     await page.locator('#undo').click();await page.waitForFunction(()=>document.querySelectorAll('#audioTracks button').length===2);
+    await page.locator('#draftSave').click();await page.locator('#draftDownload').waitFor();
+    const [draftDownload]=await Promise.all([page.waitForEvent('download'),page.locator('#draftDownload').click()]);
+    const draftPath=join(temp,'draft-'+name+'-'+width+'.json');await draftDownload.saveAs(draftPath);
+    assert.equal(JSON.parse(await readFile(draftPath,'utf8')).version,4);
+    await page.locator('#draftOpen').setInputFiles(draftPath);
+    await page.locator('#draftRelink').waitFor();await page.locator('#draftRelink').setInputFiles(video);
+    await page.waitForFunction(()=>document.querySelector('#draftRelink').accept.startsWith('audio/'));
+    await page.locator('#draftRelink').setInputFiles(audio);
+    await page.locator('#draftConfirm').check();await page.locator('#draftRestore').click();
+    await page.waitForFunction(()=>document.querySelectorAll('#audioTracks button').length===2&&!document.querySelector('#clipApplyAudio').matches(':disabled'));
+    if(await page.locator('#export').isEnabled()){
+      await page.locator('#export').click();
+      await page.locator('#download').waitFor({timeout:45000});
+      const [videoDownload]=await Promise.all([page.waitForEvent('download'),page.locator('#download').click()]);
+      const exported=join(temp,'export-'+name+'-'+width+'.'+videoDownload.suggestedFilename().split('.').pop());await videoDownload.saveAs(exported);
+      const decoded=spawnSync('ffmpeg',['-nostdin','-loglevel','error','-ss','1','-i',exported,'-t','1','-vn','-ac','1','-ar','8000','-f','f32le','pipe:1'],{maxBuffer:1024*1024});
+      assert.equal(decoded.status,0,decoded.stderr.toString());assert.ok(decoded.stdout.length>16000,'audio stream decoded');
+      const spectrum=f=>{let re=0,im=0,n=decoded.stdout.length/4;for(let i=0;i<n;i++){const v=decoded.stdout.readFloatLE(i*4),a=2*Math.PI*f*i/8000;re+=v*Math.cos(a);im+=v*Math.sin(a);}return Math.hypot(re,im)/n;};
+      assert.ok(spectrum(440)>.005,'detached source audible');assert.ok(spectrum(660)>.002,'independent source audible');
+      console.log('PASS',name,width,'decoded export includes both tones');
+    }else console.log('SKIP',name,width,'audio export capability unavailable');
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));assert.deepEqual(errors,[]);
-    console.log('PASS',name,width,'audio controls, local waveform, preview, undo and export hold');
+    console.log('PASS',name,width,'audio controls, local waveform strips, preview meters, undo and draft restore');
     await page.close();
    }
   }finally{await browser.close();}

@@ -304,3 +304,27 @@ test('matching metadata alone cannot distinguish content; v3 preserves the exact
   assert.equal(parsed.fingerprints[0].fingerprint,await fingerprintVideoDraftSource(a));
   assert.notEqual(parsed.fingerprints[0].fingerprint,await fingerprintVideoDraftSource(b));
 });
+
+test('W32 audio v4 and verified v5 drafts preserve separate local audio sources, clip settings and detached source references',()=>{
+ let p=core.editClipAudio(one(),'c1',{fadeIn:.5,fadeOut:1});
+ p=core.detachClipAudio(p,'c1','det');
+ p=core.addImportedAudio(p,{id:'audio',name:'music.wav',type:'audio/wav',size:20,duration:6},'music',3);
+ p=core.editIndependentAudio(p,'music',{start:1,end:5,offset:2,volume:.4,audio:{muted:true,fadeOut:2}});
+ const text=serializeVideoDraft(p),doc=JSON.parse(text),result=parseVideoDraft(text);
+ assert.equal(doc.version,4);assert.equal(doc.sources.length,2);assert.deepEqual(result.project,p);
+ assert.equal(serializeVideoDraft(result.project),text);
+ const binds=result.sources.map((s,i)=>({sourceId:s.id,fingerprint:'sarah-video-draft-sha256-chain-v1:'+String(i).repeat(64)}));
+ const verified=serializeVerifiedVideoDraft(p,binds);
+ assert.equal(JSON.parse(verified).version,5);assert.throws(()=>parseVideoDraft(verified));
+ const portable=parsePortableVideoDraft(verified);assert.deepEqual(portable.project,p);assert.deepEqual(portable.fingerprints,binds);
+ for(const edit of [
+  d=>d.version=1,d=>d.version=3,d=>d.audioTracks[1].sourceId='s1',d=>d.audioTracks[1].id='c1',
+  d=>d.audioTracks[1].audio.fadeIn=-1,d=>d.audioTracks[1].sourceId='missing',d=>d.audioTracks[1].url='blob:x',
+  d=>d.audioTracks[0].originClipId='bad id',d=>d.sources[1].width=10,d=>delete d.audioTracks
+ ]){const bad=structuredClone(doc);edit(bad);assert.throws(()=>parseVideoDraft(JSON.stringify(bad)));}
+ const audio=result.sources[1],file=new File([new Uint8Array(20)],'music.wav',{type:'audio/wav'});
+ assert.equal(checkVideoDraftRelinkCandidate(audio,file,{duration:6}).sourceId,'audio');
+ assert.throws(()=>checkVideoDraftRelinkCandidate(audio,file,{duration:7}),/decoded metadata mismatch/);
+ let reads=0;const hostile={...p.audioTracks[0]};Object.defineProperty(hostile,'audio',{enumerable:true,get(){reads++;return p.audioTracks[0].audio;}});
+ assert.throws(()=>serializeVideoDraft({...p,audioTracks:[hostile]}));assert.equal(reads,0);
+});

@@ -740,3 +740,56 @@ export function pickMime(supported) {
     try{if(supported(mime))return mime;}catch{}
   return null;
 }
+
+// W32: explicit, bounded single-clip audio render contract. Keep the legacy
+// public sequence gate closed to unsupported speed/grade/sequence edits.
+export const AUDIO_EXPORT_LIMITS=Object.freeze({sources:8,bytes:24*1024*1024,sourceBytes:12*1024*1024,sourceSeconds:60,totalSeconds:120,sampleRate:44100});
+export function audioExportPlan(p){
+  if(!hasAudioEdits(p)||p.clips.length!==1)throw new Error('Audio export currently supports one video clip.');
+  if(Reflect.ownKeys(p).some(k=>!['clips','aspect','audioTracks'].includes(k)))throw new Error('Unsupported project edits.');
+  const c=p.clips[0],{audio,...clean}=c;
+  const plan=exportPlan({clips:[clean],...(Object.hasOwn(p,'aspect')?{aspect:p.aspect}:{})});
+  const clip={...plan.clip,...(Object.hasOwn(c,'audio')?{audio:clipAudioState(c)}:{})};
+  const entries=[{id:clip.id,source:clip.source,start:clip.start,end:clip.end,offset:0,speed:1,volume:clip.volume,audio:clipAudioState(clip)}];
+  const ids=new Set([clip.id]),metadata=new Map([[clip.source.id,JSON.stringify(clip.source)]]);
+  for(const raw of trackList(p)){
+    if(!raw||Reflect.ownKeys(raw).some(k=>!['id','kind','source','start','end','offset','speed','volume','audio','originClipId'].includes(k)))throw new Error('Unsupported track edits.');
+    const t=validateAudioTrack(raw),signature=JSON.stringify(t.source);
+    if(ids.has(t.id)||metadata.has(t.source.id)&&metadata.get(t.source.id)!==signature)throw new Error('Conflicting audio source or track ID.');
+    ids.add(t.id);metadata.set(t.source.id,signature);
+    if(t.offset>=plan.duration||t.audio.muted||!t.volume)continue;
+    if(t.speed!==1)throw new Error('Speed-adjusted audio export is not supported.');
+    entries.push(t);
+  }
+  const audible=entries.filter(t=>!t.audio.muted&&t.volume>0);
+  const unique=new Map(audible.map(t=>[t.source.id,t.source]));
+  let bytes=0,seconds=0;
+  for(const source of unique.values()){
+    bytes+=source.size;seconds+=source.duration;
+    if(source.size>AUDIO_EXPORT_LIMITS.sourceBytes||source.duration>AUDIO_EXPORT_LIMITS.sourceSeconds)throw new Error('Audio export source exceeds 12 MiB or 60 seconds.');
+  }
+  if(audible.length>AUDIO_EXPORT_LIMITS.sources||bytes>AUDIO_EXPORT_LIMITS.bytes||seconds>AUDIO_EXPORT_LIMITS.totalSeconds)throw new Error('Audio export exceeds the bounded mix budget.');
+  return {...plan,clip,audioMix:audible};
+}
+// Piecewise-linear envelope, including the crossing when fades overlap.
+export function audioExportEnvelope(track,projectDuration){
+  const duration=audioTrackDuration(track),length=Math.min(duration,projectDuration-track.offset);
+  if(length<=0)return [];
+  const {fadeIn,fadeOut}=track.audio,points=[0,length,fadeIn,duration-fadeOut];
+  if(fadeIn&&fadeOut)points.push(duration*(fadeIn/(fadeIn+fadeOut)));
+  return [...new Set(points.filter(x=>x>=0&&x<=length))].sort((a,b)=>a-b).map(time=>({
+    time:track.offset+time,
+    gain:track.audio.muted?0:track.volume*Math.min(1,fadeIn?time/fadeIn:1,fadeOut?(duration-time)/fadeOut:1)
+  }));
+}
+// Snap either edge, then clamp the start to the visible video timeline.
+export function audioDragOffset(timeline,track,raw,tolerance){
+  finite(raw,-Number.MAX_SAFE_INTEGER,Number.MAX_SAFE_INTEGER,'audio position');
+  finite(tolerance,0,Number.MAX_SAFE_INTEGER,'snap tolerance');
+  const max=Math.max(0,timeline.duration-LIMITS.minClip),start=Math.max(0,Math.min(max,raw)),span=audioTrackDuration(track);
+  if(!tolerance)return start;
+  const a=snapTimelineTime(timeline,start,tolerance),edge=snapTimelineTime(timeline,start+span,tolerance),b=edge-span;
+  const cuts=new Set(timeline.segments.map(s=>s.projectStart).concat(timeline.duration));
+  const candidates=[...(cuts.has(a)?[a]:[]),...(cuts.has(edge)?[b]:[])].filter(x=>x>=0&&x<=max&&Math.abs(x-start)<=tolerance);
+  return candidates.sort((x,y)=>Math.abs(x-start)-Math.abs(y-start)||x-y)[0]??start;
+}

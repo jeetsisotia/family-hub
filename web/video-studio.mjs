@@ -23,6 +23,7 @@ function pruneSources(){
   for(const id of unreferencedSourceIds(history,sources.keys())){
     const src=sources.get(id);if(src)URL.revokeObjectURL(src.url);
     sources.delete(id);
+    if(typeof audioWaveCache!=='undefined'&&audioWaveCache.delete(src))audioWaveRevision++;
   }
 }
 const stamp=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
@@ -193,7 +194,15 @@ function exportChoice(){
   const p=project(),original=originalCopyPlan(p);
   if(original&&typeof File==='function'&&sources.has(original.source.id))return {mode:'original',original};
   const mime=exportSupport();if(!mime)return null;
-  try{return {mode:'record',plan:exportPlan(p),mime};}catch{return null;}
+  try{
+    if(typeof editorCore.audioExportPlan==='function'&&editorCore.hasAudioEdits(p)){
+      if(!(window.OfflineAudioContext||window.webkitOfflineAudioContext))return null;
+      const plan=editorCore.audioExportPlan(p);
+      if(!plan.audioMix.every(t=>sources.has(t.source.id)))return null;
+      return {mode:'audio',plan,mime};
+    }
+    return {mode:'record',plan:exportPlan(p),mime};
+  }catch{return null;}
 }
 // New Auto Edit controls are optional: a previously cached page or missing
 // module must not prevent the existing editor from opening.
@@ -386,18 +395,19 @@ function syncDraft(){
   const ui=draftUI();if(!ui)return;
   const job=draftJob,restoring=job?.mode==='restore',slot=restoring?job.parsed?.sources[job.staged.size]:null;
   const blocked=busy()||loading;
-  ui.save.disabled=blocked||!project().clips.length||!!project().audioTracks||project().clips.some(c=>Object.hasOwn(c,'audio'));ui.open.disabled=blocked;
+  ui.save.disabled=blocked||!project().clips.length;ui.open.disabled=blocked;
   if(ui.verified){
     ui.verified.save.disabled=ui.save.disabled;
     ui.verified.progress.hidden=!job?.hashing;
     ui.verified.confirmText.textContent=job?.fingerprints?
-      'All selected files match the saved content fingerprints. I confirm these are the original videos for this draft; fingerprints do not authenticate the draft.':
-      'I selected the original videos. Matching metadata cannot prove the footage is identical.';
+      'All selected files match the saved content fingerprints. I confirm these are the original media files for this draft; fingerprints do not authenticate the draft.':
+      'I selected the original media files. Matching metadata cannot prove the content is identical.';
   }
   ui.restorePanel.hidden=!job;ui.cancel.disabled=!job;
   ui.source.hidden=!slot;ui.relinkLabel.hidden=!slot;ui.relink.disabled=!slot||job.working;
   if(slot){
-    ui.source.textContent='Source '+(job.staged.size+1)+' of '+job.parsed.sources.length+': '+slot.name+' · '+slot.width+' × '+slot.height+' · '+slot.duration+' s · '+slot.size+' bytes';
+    ui.source.textContent='Source '+(job.staged.size+1)+' of '+job.parsed.sources.length+': '+slot.name+' · '+(Object.hasOwn(slot,'width')?slot.width+' × '+slot.height:'Audio')+' · '+slot.duration+' s · '+slot.size+' bytes';
+    ui.relink.accept=Object.hasOwn(slot,'width')?'video/*,.mov,.mp4,.m4v,.webm':'audio/*,.wav,.mp3,.m4a,.aac,.ogg,.flac,.opus';
   }
   const ready=restoring&&!!job.parsed&&!job.working&&!slot;
   ui.confirmLabel.hidden=!ready;ui.confirm.disabled=!ready;ui.restore.hidden=!ready;ui.restore.disabled=!ready||!ui.confirm.checked;
@@ -477,12 +487,12 @@ async function hashDraftFile(job,file,ordinal,total){
   }
 }
 async function prepareDraftDownload(verified=false){
-  if(project().audioTracks||project().clips.some(c=>Object.hasOwn(c,'audio')))return;
   const ui=draftUI();if(!ui||!project().clips.length||(verified&&!ui.verified))return;
   const job=beginDraft('save');if(!job)return;
   ui.status.textContent='Preparing a local draft…';
   try{
     const module=await loadDraftModule(job.controller.signal);if(!activeDraft(job))return;
+    if((job.captured.audioTracks||job.captured.clips.some(c=>Object.hasOwn(c,'audio')))&&module.VIDEO_DRAFT_AUDIO_VERSION!==4)throw new Error('Audio draft tools need a refresh.');
     let text=module.serializeVideoDraft(job.captured);
     if(verified){
       requireVerifiedDraftTools(module,ui);
@@ -497,7 +507,7 @@ async function prepareDraftDownload(verified=false){
       const references=slots.map(slot=>{
         const item=sources.get(slot.id),file=item?.file;
         if(typeof File!=='function'||!(file instanceof File)||file.name.slice(0,200)!==slot.name||
-           file.size!==slot.size||mediaFileType(file)!==slot.type)
+           file.size!==slot.size||(Object.hasOwn(slot,'width')?mediaFileType(file):editorCore.audioFileType(file))!==slot.type)
           throw new Error('An original project video is unavailable. Relink before creating a verified draft.');
         return {slot,item,file};
       });
@@ -519,7 +529,7 @@ async function prepareDraftDownload(verified=false){
     // a synthetic download after awaiting a module (important on mobile).
     draftDownloadUrl=URL.createObjectURL(new Blob([text],{type:'application/json'}));
     ui.download.href=draftDownloadUrl;ui.download.hidden=false;
-    finishDraft(job,verified?'Content-verified draft ready. Download to keep edit metadata and fingerprints on this device. Original videos are not included.':'Draft ready. Download to keep the edit metadata on this device. Original videos are not included.');
+    finishDraft(job,verified?'Content-verified draft ready. Download to keep edit metadata and fingerprints on this device. Original media files are not included.':'Draft ready. Download to keep the edit metadata on this device. Original media files are not included.');
     ui.download.focus?.();
   }catch(error){if(activeDraft(job)){discardDraftDownload();finishDraft(job,errorText(error)+' Existing project unchanged.');}}
 }
@@ -551,6 +561,7 @@ async function openDraftFile(file){
         if(job.fingerprints.size!==parsed.sources.length)throw new Error('Duplicate draft source fingerprints.');
       }else if(parsed.fingerprints.length)throw new Error('Draft verification mode does not match its fingerprints.');
     }
+    if((parsed.project.audioTracks||parsed.project.clips.some(c=>Object.hasOwn(c,'audio')))&&!audioAvailable())throw new Error('Audio draft tools need a refresh.');
     if(!parsed.project.clips.length)throw new Error('This draft contains no video clips.');
     if(parsed.project.clips.some(clip=>Object.hasOwn(clip,'advancedGrade'))){
       if(!advancedUIAvailable())throw new Error('Advanced-grade draft preview is not available in this editor or browser.');
@@ -568,20 +579,21 @@ async function relinkDraftFile(file){
   const ui=draftUI(),job=draftJob;
   if(!ui||!file||!job?.parsed||job.working||!activeDraft(job))return;
   const expected=job.parsed.sources[job.staged.size];if(!expected)return;
-  job.working=true;ui.status.textContent='Checking the selected local video…';sync();
+  const isAudio=!Object.hasOwn(expected,'width');
+  job.working=true;ui.status.textContent='Checking the selected local media…';sync();
   let probe=null,url=null;
   try{
-    if(typeof File!=='function'||!(file instanceof File)||file.name.slice(0,200)!==expected.name||file.size!==expected.size||mediaFileType(file)!==expected.type)
+    if(typeof File!=='function'||!(file instanceof File)||file.name.slice(0,200)!==expected.name||file.size!==expected.size||(isAudio?editorCore.audioFileType(file):mediaFileType(file))!==expected.type)
       throw new Error('File metadata does not match this source.');
-    probe=document.createElement('video');probe.playsInline=true;probe.muted=true;probe.preload='auto';
-    url=URL.createObjectURL(file);await loadVideo(probe,url,job.controller.signal,null);
+    probe=document.createElement(isAudio?'audio':'video');probe.playsInline=true;probe.muted=true;probe.preload='auto';
+    url=URL.createObjectURL(file);if(isAudio)await loadAudioMedia(probe,url,job.controller.signal);else await loadVideo(probe,url,job.controller.signal,null);
     if(!activeDraft(job))return;
-    const candidate=job.module.checkVideoDraftRelinkCandidate(expected,file,{duration:probe.duration,width:probe.videoWidth,height:probe.videoHeight});
+    const candidate=job.module.checkVideoDraftRelinkCandidate(expected,file,isAudio?{duration:probe.duration}:{duration:probe.duration,width:probe.videoWidth,height:probe.videoHeight});
     if(candidate.sourceId!==expected.id||candidate.file!==file||candidate.identityVerified!==false||candidate.requiresConfirmation!==true)
       throw new Error('Draft relink module mismatch.');
     // Verify a decoded frame at a used trim position, not just a header.
-    const clip=job.parsed.project.clips.find(value=>value.source.id===expected.id);
-    await seekVideo(probe,clip.start,job.controller.signal);
+    const clip=job.parsed.project.clips.find(value=>value.source.id===expected.id)??job.parsed.project.audioTracks?.find(value=>value.source.id===expected.id);
+    if(isAudio){await seekAudioMedia(probe,clip.start,job.controller.signal);if(probe.readyState<2)await waitFor(probe,'loadeddata',job.controller.signal);}else await seekVideo(probe,clip.start,job.controller.signal);
     if(!activeDraft(job))return;
     if(probe.readyState<2||probe.seeking||!Number.isFinite(probe.currentTime)||Math.abs(probe.currentTime-clip.start)>.05)
       throw new Error('Could not decode the selected video at the saved trim.');
@@ -597,8 +609,8 @@ async function relinkDraftFile(file){
     }else job.staged.set(expected.id,{file,url});
     url=null;
     ui.status.textContent=job.staged.size===job.parsed.sources.length?
-      (job.fingerprints?'All sources match their metadata and content fingerprints. Confirm, then restore.':'All sources match their metadata. Confirm they are the original videos, then restore.'):
-      'Source matched. Choose the next original video.';
+      (job.fingerprints?'All sources match their metadata and content fingerprints. Confirm, then restore.':'All sources match their metadata. Confirm they are the original media files, then restore.'):
+      'Source matched. Choose the next original media file.';
   }catch(error){if(activeDraft(job))ui.status.textContent=errorText(error)+' Try the original file again, or cancel. Existing project unchanged.';}
   finally{
     try{if(probe)unload(probe);}finally{if(url)URL.revokeObjectURL(url);}
@@ -625,6 +637,7 @@ function restoreDraft(){
       ids.set(meta.id,id);additions.set(id,{file:staged.file,url:staged.url});
     }
     const next={...job.parsed.project,clips:job.parsed.project.clips.map(clip=>({...clip,source:{...clip.source,id:ids.get(clip.source.id)}}))};
+    if(next.audioTracks)next.audioTracks=next.audioTracks.map(t=>({...t,source:{...t.source,id:ids.get(t.source.id)}}));
     buildTimeline(next);
     const nextHistory=appendHistory(history,cursor,next);
     if(!activeDraft(job))return;
@@ -989,7 +1002,11 @@ function sync(){
   $('editor').disabled=block||!c||!previewReady;$('grades').disabled=block||!c||!previewReady||!canColour;$('tone').disabled=block||!c||!previewReady||!canTone;
   $('files').disabled=busy();if($('import-panel'))$('import-panel').hidden=!importAbort;
   if($('clearHistory'))$('clearHistory').disabled=block||history.length<=1;
-  const choice=exportChoice();$('export').disabled=!choice;$('export').textContent=choice?.mode==='original'?'Save original':'Export clip';$('clear').disabled=false;
+  const choice=exportChoice();$('export').disabled=!choice;
+  if(typeof editorCore.audioExportPlan==='function'&&editorCore.hasAudioEdits(p)&&!choice&&!block&&previewReady){
+    try{editorCore.audioExportPlan(p);$('export').title='This browser cannot export the audio mix, or a local source is unavailable.';}catch(e){$('export').title=errorText(e);}
+  }else $('export').title='';
+  $('export').textContent=choice?.mode==='original'?'Save original':choice?.mode==='audio'?'Export with audio':'Export clip';$('clear').disabled=false;
   $('empty').hidden=!!c&&previewReady;
   $('empty').textContent=c?(loading?'Opening video…':'No decoded preview. Try another clip.'):'Select a local video to start.';
   if(c){
@@ -1392,6 +1409,7 @@ function syncVisualTimeline(t,time){
   if(!visualDrag&&ui.hint.textContent!==hint)ui.hint.textContent=hint;
   syncVisualBatch(ui,rebuilt);
   syncVisualExtras(ui,t,visualScrub?.time??time,rebuilt);
+  if(typeof syncAudioTimeline==='function')syncAudioTimeline();
 }
 function refreshVisualTimeline(){
   syncProjectTransport();
@@ -1510,6 +1528,96 @@ function initVisualTimeline(){
 // persistent storage, and an old project/decoder cannot resume after teardown.
 let audioSelected=null,audioOwner=null,audioTarget=null,waveJob=null,waveEpoch=0,audioMixer=null;
 const independentNodes=new Map();
+const audioWaveCache=new Map();
+let audioStripState=null,audioStripDrag=null,audioWaveRevision=0;
+function drawAudioStrip(canvas,track,visibleEnd=track.end){
+  const src=sources.get(track.source.id),cached=audioWaveCache.get(src);if(!cached)return;
+  const ctx=canvas.getContext('2d');if(!ctx)return;
+  const {peaks,duration}=cached,w=canvas.width,h=canvas.height;
+  ctx.clearRect(0,0,w,h);ctx.fillStyle='#80efd0';
+  for(let i=0;i<w;i++){
+    const sourceTime=track.start+(visibleEnd-track.start)*i/w;
+    const peak=peaks[Math.min(peaks.length-1,Math.floor(sourceTime/duration*peaks.length))]??0;
+    const height=Math.max(1,peak*(h-2));ctx.fillRect(i,(h-height)/2,1,height);
+  }
+}
+function syncAudioTimeline(){
+  const root=$('visualAudioTracks');if(!root||!audioAvailable())return;
+  const p=project(),t=timeline(),blocked=busy()||loading||document.hidden||!t.duration;
+  const tracks=p.audioTracks??[],clipWaves=p.clips.filter(c=>audioWaveCache.has(sources.get(c.source.id)));
+  root.hidden=(!tracks.length&&!clipWaves.length)||!t.duration;
+  if(audioStripState?.p===p&&audioStripState.blocked===blocked&&audioStripState.selected===audioSelected&&audioStripState.wave===audioWaveRevision)return;
+  audioStripDrag=null;audioStripState={p,blocked,selected:audioSelected,wave:audioWaveRevision};
+  const clipLane=clipWaves.length?document.createElement('div'):null;
+  if(clipLane){
+    clipLane.className='visual-audio-lane visual-clip-audio-lane';clipLane.setAttribute('aria-label','Original clip audio waveforms');
+    for(const clip of clipWaves){
+      const segment=t.byId.get(clip.id),strip=document.createElement('div'),wave=document.createElement('canvas');
+      strip.className='visual-audio-strip';strip.style.left=visualPercent(segment.projectStart,t.duration);strip.style.width=visualPercent(segment.projectEnd-segment.projectStart,t.duration);
+      wave.width=192;wave.height=32;drawAudioStrip(wave,clip);strip.title=clip.source.name+' original waveform';strip.append(wave);clipLane.append(strip);
+    }
+  }
+  root.replaceChildren(...(clipLane?[clipLane]:[]),...tracks.map(track=>{
+    const lane=document.createElement('div'),button=document.createElement('button'),label=document.createElement('span'),wave=document.createElement('canvas');
+    lane.className='visual-audio-lane';button.className='visual-audio-strip';button.type='button';button.disabled=blocked;
+    button.setAttribute('aria-pressed',String(track.id===audioSelected));
+    button.setAttribute('aria-label',track.source.name+' at '+track.offset.toFixed(2)+' seconds. Move with arrow keys.');
+    button.title=button.getAttribute('aria-label');label.textContent=track.source.name+(track.audio.muted?' · Muted':'');
+    wave.width=192;wave.height=32;wave.setAttribute('aria-hidden','true');
+    button.append(wave,label);lane.append(button);
+    const render=offset=>{
+      const span=Math.max(0,Math.min(editorCore.audioTrackDuration(track),t.duration-offset));
+      button.style.left=visualPercent(offset,t.duration);button.style.width=visualPercent(span,t.duration);
+      drawAudioStrip(wave,track,Math.min(track.end,track.start+span*clipSpeed(track)));
+    };
+    render(track.offset);
+    if(track.offset>=t.duration){button.style.left='calc(100% - 3px)';button.style.width='3px';}
+    const valid=()=>project()===p&&!busy()&&!loading&&!document.hidden;
+    const place=(raw,tolerance)=>{
+      if(!valid())return;try{
+        const offset=editorCore.audioDragOffset(t,track,raw,tolerance);
+        previewStop();audioSelected=track.id;const next=editorCore.editIndependentAudio(p,track.id,{offset});
+        if(next!==p)commit(next);else syncAudioUI();
+      }catch(e){status(errorText(e));syncAudioUI();}
+    };
+    const snap=width=>$('visualSnap')?.checked?Math.min(.5,8*t.duration/Math.max(1,width)):0;
+    button.addEventListener('pointerdown',e=>{
+      if(!valid()||e.button!==0||audioStripDrag)return;
+      const width=lane.getBoundingClientRect().width;if(!width)return;
+      audioStripDrag={button,id:e.pointerId,x:e.clientX,width,offset:track.offset,moved:false};
+      button.setPointerCapture(e.pointerId);
+    });
+    button.addEventListener('pointermove',e=>{
+      const d=audioStripDrag;if(!d||d.button!==button||d.id!==e.pointerId||!valid())return;
+      if(Math.abs(lane.getBoundingClientRect().width-d.width)>1){cancel();return;}
+      if(Math.abs(e.clientX-d.x)<4&&!d.moved)return;
+      d.moved=true;d.offset=editorCore.audioDragOffset(t,track,track.offset+(e.clientX-d.x)/d.width*t.duration,snap(d.width));
+      button.setAttribute('data-dragging','');render(d.offset);
+    });
+    const cancel=()=>{if(audioStripDrag?.button===button){audioStripDrag=null;button.removeAttribute('data-dragging');render(track.offset);}};
+    button.addEventListener('pointercancel',cancel);button.addEventListener('lostpointercapture',cancel);
+    button.addEventListener('pointerup',e=>{
+      const d=audioStripDrag;if(!d||d.button!==button||d.id!==e.pointerId)return;
+      audioStripDrag=null;button.removeAttribute('data-dragging');if(!valid()){render(track.offset);return;}
+      if(d.moved){place(d.offset,0);}else{audioSelected=track.id;syncAudioUI();}
+    });
+    button.addEventListener('keydown',e=>{
+      if(e.key==='Escape'){cancel();return;}
+      if(!['ArrowLeft','ArrowRight'].includes(e.key)||!valid())return;e.preventDefault();
+      place(track.offset+(e.key==='ArrowLeft'?-1:1)*(e.shiftKey?1:.1),0);
+    });
+    button.onclick=()=>{if(valid()){audioSelected=track.id;syncAudioUI();}};
+    return lane;
+  }));
+}
+function updateAudioMeters(active){
+  for(const [id,analyser] of [['audioClipMeter',audioMixer?.clipMeter],['audioMixMeter',audioMixer?.mixMeter]]){
+    const el=$(id);if(!el)continue;
+    if(!active||!analyser){el.value=0;continue;}
+    try{const data=new Uint8Array(analyser.fftSize);analyser.getByteTimeDomainData(data);
+      let peak=0;for(const value of data)peak=Math.max(peak,Math.abs(value-128)/128);el.value=peak;}catch{el.value=0;}
+  }
+}
 const audioAvailable=()=>['clipAudioState','editClipAudio','addImportedAudio','detachClipAudio','editIndependentAudio','removeIndependentAudio','audioTracksAtTime','clipAudioGain','waveformPeaks','audioFileType','validateAudioSource','audioTrackDuration','hasAudioEdits'].every(k=>typeof editorCore[k]==='function');
 function audioUI(){
   const u={panel:$('audioPanel'),files:$('audioFiles'),tracks:$('audioTracks'),clipWave:$('audioClipWave'),editor:$('audioTrackEditor'),
@@ -1555,6 +1663,7 @@ function syncAudioUI(){
     li.append(b);return li;
   }));
   u.show.disabled=blocked||!target||!sources.has(target.source.id)||!!waveJob||!player.paused;
+  syncAudioTimeline();
 }
 function audioNumber(input,label){
   if(!input.value.trim())throw new Error('Enter '+label+'.');
@@ -1608,7 +1717,11 @@ async function showAudioWaveform(){
     const offline=new Offline(1,1,limits.sampleRate),buffer=await offline.decodeAudioData(bytes);if(!live())return;
     const length=buffer.length/buffer.sampleRate,start=Math.min(target.start,length),end=Math.min(target.end,length);
     if(end<=start)throw new Error('No decoded audio in the selected source range.');
-    const peaks=editorCore.waveformPeaks(buffer,start,end),ctx=u.wave.getContext('2d'),w=u.wave.width,h=u.wave.height;
+    const peaks=editorCore.waveformPeaks(buffer,start,end);
+    audioWaveCache.delete(src);audioWaveCache.set(src,{duration:length,peaks:editorCore.waveformPeaks(buffer,0,length,192)});
+    while(audioWaveCache.size>24)audioWaveCache.delete(audioWaveCache.keys().next().value);
+    audioWaveRevision++;
+    const ctx=u.wave.getContext('2d'),w=u.wave.width,h=u.wave.height;
     if(!ctx)throw new Error('Waveform canvas is unavailable.');
     ctx.clearRect(0,0,w,h);ctx.fillStyle='#80efd0';
     for(let i=0;i<peaks.length;i++){const height=Math.max(1,peaks[i]*(h-4));ctx.fillRect(i*w/peaks.length,(h-height)/2,Math.max(1,w/peaks.length-1),height);}
@@ -1651,6 +1764,10 @@ function primeAudioPreview(){
       const node=context.createMediaElementSource(player);
       try{node.connect(clipGain);}catch(e){try{node.connect(context.destination);}catch{}throw e;}
       audioMixer={context,master,clipGain,node};clipGain.gain.value=0;
+      if(typeof context.createAnalyser==='function')try{
+        const clipMeter=context.createAnalyser(),mixMeter=context.createAnalyser();clipMeter.fftSize=mixMeter.fftSize=256;
+        clipGain.connect(clipMeter);master.connect(mixMeter);Object.assign(audioMixer,{clipMeter,mixMeter});
+      }catch{}
     }
     const context=audioMixer.context;
     return Promise.resolve(context.state==='running'?undefined:context.resume()).then(()=>context.state==='running',()=>false);
@@ -1664,6 +1781,7 @@ function stopAudioNode(id){
 function stopIndependentAudio(){
   for(const id of independentNodes.keys())stopAudioNode(id);
   if(audioMixer)audioMixer.master.gain.value=1;
+  updateAudioMeters(false);
 }
 function currentAudioPosition(){
   const t=timeline(),seg=t.byId.get(selected);
@@ -1707,7 +1825,7 @@ function syncAudioPreview(){
       if(Math.abs(entry.media.currentTime-item.sourceTime)>.2){entry.gain.gain.value=0;entry.media.currentTime=item.sourceTime;}
       else entry.gain.gain.value=item.gain;
     }
-    return true;
+    updateAudioMeters(true);return true;
   }catch(e){previewStop();status(errorText(e));return false;}
 }
 async function choose(id,{time=null,run=null}={}){
@@ -1883,6 +2001,7 @@ $('clearHistory')?.addEventListener('click',()=>{
 function clear(){
   invalidateAdvancedPreview();cancelDraft('Draft operation discarded.');discardDraftDownload();interruptAutoEdit('Project discarded.');generation++;previewAbort?.abort();importAbort?.abort();exportAbort?.abort();previewAbort=importAbort=exportAbort=null;
   previewStop();if(typeof resetWaveform==='function')resetWaveform(audioUI());unload(player);for(const s of sources.values())URL.revokeObjectURL(s.url);sources.clear();
+  if(typeof audioWaveCache!=='undefined'){audioWaveCache.clear();audioWaveRevision++;}
   history=[newProject()];cursor=0;selected=null;loading=false;previewReady=false;previewFrameOwner=previewFrameSize=null;discardResult();canvas.width=640;canvas.height=360;
   $('export-panel').hidden=true;$('files').value='';$('time').textContent='0:00 / 0:00';sync();status('Project discarded. Original files are untouched.');
 }
@@ -1957,6 +2076,33 @@ function recorderTransition(recorder,event,state,signal){
     }catch(e){finish(e);}
   });
 }
+// Offline local mix: fail if a required source cannot be decoded. The
+// recorder still verifies video timing and never publishes a partial file.
+async function prepareExportAudio(plan,signal){
+  const {sampleRate}=editorCore.AUDIO_EXPORT_LIMITS,Offline=window.OfflineAudioContext||window.webkitOfflineAudioContext;
+  const offline=new Offline(2,Math.ceil(plan.duration*sampleRate),sampleRate),decoded=new Map();
+  for(const t of plan.audioMix){
+    signalCheck(signal);let buffer=decoded.get(t.source.id);
+    if(!buffer){
+      const src=sources.get(t.source.id),file=src?.file;
+      if(!file||file.size!==t.source.size)throw new Error('Audio source is missing or changed.');
+      const bytes=await file.arrayBuffer();signalCheck(signal);
+      try{buffer=await offline.decodeAudioData(bytes);}catch{throw new Error('Audio export could not decode '+t.source.name+'. No file was saved.');}
+      signalCheck(signal);
+      if(buffer.duration>editorCore.AUDIO_EXPORT_LIMITS.sourceSeconds+.1||buffer.numberOfChannels>2||buffer.duration+.05<t.end)
+        throw new Error('Audio source exceeds the supported stereo decode range.');
+      decoded.set(t.source.id,buffer);
+    }
+    const length=Math.min(t.end-t.start,plan.duration-t.offset);
+    if(length<=0)continue;
+    if(buffer.duration+.05<t.start+length)throw new Error('Audio source is shorter than the saved range.');
+    const node=offline.createBufferSource(),gain=offline.createGain();node.buffer=buffer;node.connect(gain);gain.connect(offline.destination);
+    const envelope=editorCore.audioExportEnvelope(t,plan.duration),headroom=Math.max(1,plan.audioMix.length);
+    envelope.forEach((point,i)=>{if(i===0)gain.gain.setValueAtTime(point.gain/headroom,point.time);else gain.gain.linearRampToValueAtTime(point.gain/headroom,point.time);});
+    node.start(t.offset,t.start,length);
+  }
+  const buffer=await offline.startRendering();signalCheck(signal);return buffer;
+}
 async function recordClip(plan,mime,signal,onProgress){
   return recordSequence({...plan,segments:[{clip:plan.clip,speed:1,sourceStart:plan.clip.start,sourceEnd:plan.clip.end,projectStart:0,projectEnd:plan.duration}]},mime,signal,onProgress);
 }
@@ -1965,7 +2111,7 @@ async function recordClip(plan,mime,signal,onProgress){
 async function recordSequence(plan,mime,signal,onProgress){
   const out=document.createElement('canvas');out.width=plan.width;out.height=plan.height;
   const Audio=window.AudioContext||window.webkitAudioContext;const audio=new Audio();
-  let video=null,stream=null,recorder=null,mediaNode=null,gain=null,dest=null,animation=0;
+  let video=null,stream=null,recorder=null,mediaNode=null,gain=null,dest=null,animation=0,mixedNode=null,mixClock=null;
   const chunks=[];let timeout,finishPlayback=null,recordingError=null,acceptingChunks=true;
   const closeSegment=()=>{
     video?.pause();mediaNode?.disconnect();gain?.disconnect();
@@ -1980,7 +2126,7 @@ async function recordSequence(plan,mime,signal,onProgress){
     if(video.readyState<3)await waitFor(video,'canplay',signal);
     signalCheck(signal);applyRecordingRate(video,segment.speed);verifyRecordingStart(video,segment);
     if(!drawFrame(video,out,clip))throw new Error('The first trimmed frame could not be rendered. No file was saved.');
-    mediaNode=audio.createMediaElementSource(video);gain=audio.createGain();gain.gain.value=clip.volume;
+    mediaNode=audio.createMediaElementSource(video);gain=audio.createGain();gain.gain.value=plan.audioMix?0:clip.volume;
     mediaNode.connect(gain);gain.connect(dest);
   };
   try{
@@ -2005,6 +2151,10 @@ async function recordSequence(plan,mime,signal,onProgress){
     await Promise.race([audio.resume(),new Promise((_,reject)=>{timeout=setTimeout(()=>reject(new Error('Audio processing did not start.')),5000);})]);clearTimeout(timeout);signalCheck(signal);
     if(audio.state!=='running')throw new Error('Audio processing is unavailable.');
     dest=audio.createMediaStreamDestination();
+    if(plan.audioMix){
+      const buffer=await prepareExportAudio(plan,signal);signalCheck(signal);
+      mixedNode=audio.createBufferSource();mixedNode.buffer=buffer;mixedNode.connect(dest);
+    }
     await openSegment(plan.segments[0]);stream=out.captureStream(30);
     const audioTracks=dest.stream.getAudioTracks(),videoTracks=stream.getVideoTracks();
     if(audioTracks.length!==1||videoTracks.length!==1||[...audioTracks,...videoTracks].some(t=>t.readyState!=='live'))
@@ -2055,6 +2205,8 @@ async function recordSequence(plan,mime,signal,onProgress){
         const sample=()=>{
           checkLive('recording');
           const {time,complete}=recordingPosition(activeVideo,segment,lastTime);
+          if(mixedNode&&Math.abs((audio.currentTime-mixClock)-(time-clip.start)/segment.speed)>.20)
+            throw new Error('Audio and video clocks diverged. No file was saved.');
           if(complete){
             if(!playing||!progressFrame)throw new Error('No advancing video frames were rendered. No file was saved.');
             onProgress(Math.min(1,segment.projectEnd/plan.duration));finish();return;
@@ -2072,6 +2224,7 @@ async function recordSequence(plan,mime,signal,onProgress){
         timeout=setTimeout(()=>finish(new Error('Export timed out; no file was saved.')),Math.ceil((segmentDuration+15)*1000));
         try{
           signalCheck(signal);if(index===0)recorder.start(250);checkLive('recording');
+          if(mixedNode){mixClock=audio.currentTime;mixedNode.start(mixClock);}
           activeVideo.play().then(()=>{if(!done)try{verifyRecordingRate(activeVideo,segment.speed);playing=true;animation=requestAnimationFrame(draw);}catch(e){finish(e);}},finish);
         }catch(e){finish(e);}
       });
@@ -2097,6 +2250,7 @@ async function recordSequence(plan,mime,signal,onProgress){
   }finally{
     acceptingChunks=false;chunks.length=0;finishPlayback?.(aborted());cancelAnimationFrame(animation);clearTimeout(timeout);
     if(recorder&&recorder.state!=='inactive')try{recorder.stop();}catch{}
+    if(mixedNode){try{mixedNode.stop();}catch{}mixedNode.disconnect();}
     closeSegment();stream?.getTracks().forEach(t=>t.stop());dest?.stream.getTracks().forEach(t=>t.stop());
     out.width=out.height=1;await audio.close().catch(()=>{});
   }
@@ -2121,7 +2275,7 @@ $('export').onclick=async()=>{
   }
   const controller=new AbortController();exportAbort=controller;const token=generation;
   const {plan,mime}=choice;
-  $('export-panel').hidden=false;$('progress').value=0;sync();status('Recording the selected clip locally. Keep this page open.');
+  $('export-panel').hidden=false;$('progress').value=0;sync();status(choice.mode==='audio'?'Mixing and recording audio locally. Keep this page open.':'Recording the selected clip locally. Keep this page open.');
   try{
     const r=await recordClip(plan,mime,controller.signal,p=>{$('progress').value=p;});
     if(token!==generation||controller.signal.aborted)return;

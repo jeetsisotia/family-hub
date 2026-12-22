@@ -649,7 +649,7 @@ test('detach audio uses original source trim, speed, project offset and fade; st
  const removed=m.removeClip(q,'a');assert.equal(removed.audioTracks,q.audioTracks);
  assert.deepEqual(m.unreferencedSourceIds([removed],['s0','s1','unused']),['unused']);
  assert.throws(()=>m.exportPlan(q),/Audio edits/);
- const draft=await import('../../web/video-draft.mjs');assert.throws(()=>draft.serializeVideoDraft(q));
+ const draft=await import('../../web/video-draft.mjs');assert.deepEqual(draft.parseVideoDraft(draft.serializeVideoDraft(q)).project,q);
 });
 test('independent imported audio has absolute offset, editable trim/volume/fades and removable history source',()=>{
  const p=m.addClip(m.newProject(),src,'a'),sound={id:'audio1',type:'audio/wav',name:'voice.wav',size:1000,duration:10};
@@ -677,4 +677,46 @@ test('waveform peaks are actual channel amplitudes over selected source range, w
  assert.throws(()=>m.waveformPeaks({...buffer,numberOfChannels:9},0,2));
  assert.throws(()=>m.waveformPeaks({...buffer,length:1000},0,2));
  assert.throws(()=>m.waveformPeaks(buffer,0,3));
+});
+
+test('W32 audio export plan retains mute, detachment, trim and bounded independent mixes without opening sequence/speed gates',()=>{
+ const sound={id:'wav',name:'music.wav',type:'audio/wav',duration:8,size:100};
+ let p=m.addClip(m.newProject(),src,'a');
+ p=m.editClipAudio(p,'a',{fadeIn:1,fadeOut:2});
+ p=m.detachClipAudio(p,'a','det');
+ p=m.addImportedAudio(p,sound,'music',2);
+ p=m.editIndependentAudio(p,'music',{start:1,end:5,volume:.4,audio:{fadeIn:1}});
+ const plan=m.audioExportPlan(p);
+ assert.equal(plan.clip.audio.muted,true);assert.deepEqual(plan.audioMix.map(x=>x.id),['det','music']);
+ assert.equal(plan.audioMix[1].offset,2);assert.equal(plan.audioMix[1].start,1);
+ assert.equal(plan.audioMix[0].source.id,src.id);assert.equal(plan.duration,10);
+ assert.throws(()=>m.audioExportPlan(m.duplicateClip(p,'a','b')),/one video clip/);
+ assert.throws(()=>m.audioExportPlan(m.editClip(p,'a',{speed:.75})),/Speed-adjusted/);
+ assert.throws(()=>m.audioExportPlan(m.editClip(p,'a',{grade:{exposure:10}})),/Manual tone/);
+ let oversize=m.addImportedAudio(p,{...sound,id:'big',size:13*1024*1024},'large',0);
+ assert.throws(()=>m.audioExportPlan(oversize),/12 MiB/);
+ oversize=m.editIndependentAudio(oversize,'large',{audio:{muted:true}});
+ assert.equal(m.audioExportPlan(oversize).audioMix.length,2);
+ let many=p;for(let i=0;i<7;i++)many=m.addImportedAudio(many,sound,'other'+i,0);
+ assert.throws(()=>m.audioExportPlan(many),/mix budget/);
+});
+
+test('W32 export envelope matches overlapping fades and truncates at project end',()=>{
+ const track={start:1,end:5,offset:2,speed:1,volume:.8,audio:{muted:false,fadeIn:4,fadeOut:4}};
+ const points=m.audioExportEnvelope(track,5);
+ assert.deepEqual(points,[{time:2,gain:0},{time:4,gain:.4},{time:5,gain:.2}]);
+ assert.deepEqual(m.audioExportEnvelope(track,1),[]);
+ const noFade={...track,audio:{muted:false,fadeIn:0,fadeOut:0}};
+ assert.deepEqual(m.audioExportEnvelope(noFade,10),[{time:2,gain:.8},{time:6,gain:.8}]);
+});
+
+test('W32 audio dragging snaps either edge, prefers an exact cut, clamps and preserves source trim',()=>{
+ const p=m.addClip(m.addClip(m.newProject(),src,'a'),src,'b'),t=m.buildTimeline(p);
+ const track={start:1,end:4,offset:0,speed:1};
+ assert.equal(m.audioDragOffset(t,track,9.85,.2),10);
+ assert.equal(m.audioDragOffset(t,track,7.15,.2),7);
+ assert.equal(m.audioDragOffset(t,track,7.15,0),7.15);
+ assert.equal(m.audioDragOffset(t,track,10,.5),10);
+ assert.equal(m.audioDragOffset(t,track,-4,.2),0);
+ assert.equal(m.audioDragOffset(t,track,50,.2),19.9);
 });

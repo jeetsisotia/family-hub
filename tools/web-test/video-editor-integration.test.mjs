@@ -681,13 +681,13 @@ test('Auto Edit discard, invalid duration, missing modules or markup, and analys
 test('draft controls are opt-in, explicit private metadata download, local relink and responsive confirmation',()=>{
  const html=file('video-studio.html'),script=file('video-studio.mjs'),css=file('video-studio.css'),sw=file('sw.js');
  assert.match(html,/id="draftPanel"[^>]*hidden/);
- assert.match(html,/unencrypted JSON, not original videos\. No automatic saving or uploading/);
+ assert.match(html,/unencrypted JSON, not original media\. No automatic saving or uploading/);
  assert.match(html,/id="draftDownload"[^>]*download="sarah-video-draft.json" hidden/);
  assert.match(html,/id="draftRelink"[^>]*aria-describedby="draftSource"[^>]*disabled/);
  assert.match(html,/id="draftConfirm" type="checkbox" disabled/);
  assert.match(html,/id="draftStatus" role="status" aria-live="polite"/);
  assert.match(html,/id="draftVerifiedSave"[^>]*hidden disabled[^>]*aria-describedby="draftVerifiedNote"/);
- assert.match(html,/Content verification reads every byte of each original video on this device/);
+ assert.match(html,/Content verification reads every byte of each original media file on this device/);
  assert.match(html,/potentially personal content fingerprints, not authentication or proof of origin/);
  assert.match(html,/id="draftHashProgress"[^>]*hidden/);
  assert.match(css,/\.draft-actions\s*\{[^}]*minmax\(min\(100%,140px\),1fr\)/);
@@ -722,9 +722,11 @@ async function draftHarness({missingMarkup=false,missingVerifiedMarkup=false,old
    sources:new Map([['same',initialItem]]),AbortController,DOMException,File,Blob,TextDecoder,
    URL:{createObjectURL(file){const token='blob:'+ ++serial;urls.set(token,file);return token;},revokeObjectURL(url){revoked.push(url);urls.delete(url);}},
    previewStop(){},sync(){ctx.syncDraft();},errorText:e=>e.message,aborted:()=>new DOMException('Cancelled','AbortError'),
-   canColour:true,canTone:true,BASIC_KEYS:m.BASIC_KEYS,TONE_KEYS:m.TONE_KEYS,advancedUIAvailable:()=>false,signalCheck:s=>{if(s.aborted)throw new Error('Cancelled');},
+   canColour:true,canTone:true,BASIC_KEYS:m.BASIC_KEYS,TONE_KEYS:m.TONE_KEYS,advancedUIAvailable:()=>false,audioAvailable:()=>true,editorCore:m,signalCheck:s=>{if(s.aborted)throw new Error('Cancelled');},
    document:{createElement(){const probe={duration:10,videoWidth:640,videoHeight:360,currentTime:0,readyState:2,seeking:false};probes.push(probe);return probe;}},
    loadVideo:async(probe,url,signal)=>{if(decoder)await decoder(probe,url,signal);},
+   loadAudioMedia:async(probe,url,signal)=>{if(decoder)await decoder(probe,url,signal);},
+   seekAudioMedia:async(probe,time)=>{probe.currentTime=time;seeks.push(time);},
    seekVideo:async(probe,time)=>{if(seekFailure)throw new Error('Missing trim frame.');probe.currentTime=time;seeks.push(time);},
    unload(probe){probe.unloaded=true;},mediaFileType:m.mediaFileType,buildTimeline:m.buildTimeline,appendHistory:m.appendHistory,
    uuid:()=>`replacement-${++uuidCount}`,discardResult(){},invalidateAutoEdit(){},
@@ -737,7 +739,7 @@ async function draftHarness({missingMarkup=false,missingVerifiedMarkup=false,old
  ctx.loadDraftModule=async()=>({...draft,
    ...(oldDraftModule?{parsePortableVideoDraft:undefined,serializeVerifiedVideoDraft:undefined,VIDEO_DRAFT_VERIFIED_VERSION:undefined}:{}),
    serializeVerifiedVideoDraft:oldDraftModule?undefined:(project,entries)=>draft.serializeVerifiedVideoDraft(project,Array.from(entries,item=>({sourceId:item.sourceId,fingerprint:item.fingerprint}))),
-   checkVideoDraftRelinkCandidate(expected,file,decoded){return draft.checkVideoDraftRelinkCandidate(expected,file,{duration:decoded.duration,width:decoded.width,height:decoded.height});}});
+   checkVideoDraftRelinkCandidate(expected,file,decoded){return draft.checkVideoDraftRelinkCandidate(expected,file,Object.hasOwn(expected,'width')?{duration:decoded.duration,width:decoded.width,height:decoded.height}:{duration:decoded.duration});}});
  const hashed=[];
  ctx.loadDraftFingerprintModule=async()=>({...fingerprints,fingerprintVideoDraftSource(file,options){hashed.push(file);return fingerprints.fingerprintVideoDraftSource(file,{signal:options.signal,onProgress:options.onProgress});}});
  ctx.initDraft();ctx.sync();
@@ -1581,4 +1583,43 @@ test('independent audio startup is cancelled before playback on stale scope; sim
  for(let i=0;i<8;i++)ctx.owner=m.addImportedAudio(ctx.owner,source,'more-'+i,0);
  player.paused=false;assert.equal(ctx.syncAudioPreview(),false);assert.equal(player.paused,true);
  assert.match(calls.status.at(-1),/eight simultaneous/);assert.equal(ctx.audioState().nodes.size,0);
+});
+
+test('W32 offline audio render decodes each unique source once, schedules source trims and envelopes, cancels without rendering',async()=>{
+ const {runInNewContext}=await import('node:vm'),core=await import('../../web/video-editor-core.mjs');
+ const script=file('video-studio.mjs'),events=[];
+ const src={id:'wav',name:'audio.wav',type:'audio/wav',size:10,duration:6};
+ let reads=0,created;
+ class OfflineAudioContext{
+   constructor(channels,length,rate){created={channels,length,rate};this.destination={};}
+   async decodeAudioData(){events.push('decode');return {duration:6,numberOfChannels:1};}
+   createBufferSource(){return {connect(){},start(...x){events.push(['start',...x]);}};}
+   createGain(){return {connect(){},gain:{setValueAtTime(...x){events.push(['set',...x]);},linearRampToValueAtTime(...x){events.push(['ramp',...x]);}}};}
+   async startRendering(){events.push('render');return {duration:4};}
+ }
+ const audio={muted:false,fadeIn:1,fadeOut:1},track={id:'one',source:src,start:1,end:4,offset:0,speed:1,volume:.8,audio};
+ const controller=new AbortController(),sources=new Map([['wav',{file:{size:10,arrayBuffer:async()=>{reads++;return new ArrayBuffer(10);}}}]]);
+ const ctx={editorCore:core,window:{OfflineAudioContext},sources,signalCheck:s=>{if(s.aborted)throw Error('cancelled');}};
+ runInNewContext(script.slice(script.indexOf('async function prepareExportAudio'),script.indexOf('async function recordClip')),ctx);
+ assert.equal((await ctx.prepareExportAudio({duration:4,audioMix:[track,{...track,id:'two',offset:2}]},controller.signal)).duration,4);
+ assert.equal(reads,1);assert.deepEqual(created,{channels:2,length:176400,rate:44100});
+ assert.deepEqual(events.filter(e=>Array.isArray(e)&&e[0]==='start'),[['start',0,1,3],['start',2,1,2]]);
+ assert.ok(events.some(e=>Array.isArray(e)&&e[0]==='ramp'&&e[1]===.4));
+ controller.abort();await assert.rejects(ctx.prepareExportAudio({duration:4,audioMix:[track]},controller.signal),/cancelled/);assert.equal(reads,1);
+});
+
+test('W32 audio drafts relink audio with the audio picker, preserve detached video IDs on collisions and restore in one edit',async()=>{
+ const h=await draftHarness(),{ctx,elements,files,draft,m}=h;
+ const wav=new File(['audio bytes'],'sound.wav',{type:'audio/wav'});
+ let p=m.addClip(m.newProject(),h.saved.clips[0].source,'c1');
+ p=m.detachClipAudio(p,'c1','det');p=m.addImportedAudio(p,{id:'sound',name:wav.name,size:wav.size,type:wav.type,duration:10},'music',2);
+ const manifest=new File([draft.serializeVideoDraft(p)],'draft.json',{type:'application/json'});
+ await ctx.openDraftFile(manifest);assert.match(elements.draftRelink.accept,/video/);
+ await ctx.relinkDraftFile(files[0]);assert.match(elements.draftRelink.accept,/audio/);assert.match(elements.draftSource.textContent,/sound.wav · Audio/);
+ await ctx.relinkDraftFile(files[1]);assert.equal(ctx.draftJob.staged.size,1);
+ await ctx.relinkDraftFile(wav);assert.equal(ctx.draftJob.staged.size,2);assert.equal(elements.draftRestore.disabled,true);
+ elements.draftConfirm.checked=true;ctx.restoreDraft();const restored=ctx.project();
+ assert.equal(ctx.history.length,2);assert.equal(restored.clips[0].audio.muted,true);
+ assert.notEqual(restored.clips[0].source.id,'same');assert.equal(restored.audioTracks[0].source.id,restored.clips[0].source.id);
+ assert.equal(restored.audioTracks[1].source.id,'sound');assert.equal(ctx.sources.get('sound').file,wav);assert.equal(restored.audioTracks[1].offset,2);
 });

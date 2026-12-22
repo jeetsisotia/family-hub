@@ -3,7 +3,7 @@
 // fingerprints, not media bytes, media URLs, credentials or a history.
 // They are not encrypted; all metadata (including fingerprints) may be
 // personal. No storage, file reading, hashing or network I/O here.
-import {NEUTRAL,ADVANCED_GRADE_KEYS,validateClipAdvancedGrade,validateSource,clipSpeed,buildTimeline,setProjectAspect,mediaFileType} from './video-editor-core.mjs';
+import {NEUTRAL,ADVANCED_GRADE_KEYS,validateClipAdvancedGrade,validateSource,clipSpeed,buildTimeline,setProjectAspect,mediaFileType,audioFileType,validateAudioSource,validateAudioTrack,clipAudioState} from './video-editor-core.mjs';
 import {isVideoDraftFingerprint} from './video-draft-fingerprint.mjs';
 
 export const VIDEO_DRAFT_SCHEMA='sarah-video-draft';
@@ -15,11 +15,16 @@ export const VIDEO_DRAFT_ADVANCED_VERSION=2;
 // Keep the legacy reader closed to v3: older cached callers may ignore
 // newly returned fields and accidentally restore using metadata alone.
 export const VIDEO_DRAFT_VERIFIED_VERSION=3;
+export const VIDEO_DRAFT_AUDIO_VERSION=4;
+export const VIDEO_DRAFT_VERIFIED_AUDIO_VERSION=5;
 // Draft-document limits only, NOT file import, playback or export limits.
 // Full advanced records have 31 controls; at 512 clips and 256 sources the
 // maximum legitimate container count is 1+2+256+512*3=1795.
-export const VIDEO_DRAFT_LIMITS=Object.freeze({bytes:1024*1024,clips:512,sources:256,depth:8,containers:1800,keysPerObject:ADVANCED_GRADE_KEYS.length});
+export const VIDEO_DRAFT_LIMITS=Object.freeze({bytes:1024*1024,clips:512,sources:256,depth:8,containers:3400,audioTracks:256,keysPerObject:ADVANCED_GRADE_KEYS.length});
 const SOURCE_KEYS=['id','name','type','size','duration','width','height'];
+const AUDIO_SOURCE_KEYS=SOURCE_KEYS.slice(0,5);
+const TRACK_KEYS=['id','kind','source','start','end','offset','speed','volume','audio'];
+const AUDIO_KEYS=['muted','fadeIn','fadeOut'];
 const PROJECT_KEYS=['clips'];
 const CLIP_KEYS=['id','source','start','end','grade','volume','title'];
 const DRAFT_KEYS=['schema','version','sources','clips'];
@@ -63,12 +68,13 @@ function number(value,min,max,label){
   if(typeof value!=='number'||!Number.isFinite(value)||value<min||value>max)fail(label);
   return value;
 }
-function checkedSource(value){
-  const source=record(value,SOURCE_KEYS,[],'source metadata');
-  const checked=validateSource(source);
+function checkedSource(value,allowAudio=false){
+  const keys=allowAudio&&value&&!own(value,'width')?AUDIO_SOURCE_KEYS:SOURCE_KEYS;
+  const source=record(value,keys,[],'source metadata');
+  const checked=keys===AUDIO_SOURCE_KEYS?validateAudioSource(source):validateSource(source);
   // Core import truncates display names to 200 characters. A saved document
   // must already be canonical; do not silently change the restored metadata.
-  if(SOURCE_KEYS.some(key=>!Object.is(source[key],checked[key])))fail('source metadata');
+  if(keys.some(key=>!Object.is(source[key],checked[key])))fail('source metadata');
   return checked;
 }
 function checkedGrade(value){
@@ -89,6 +95,7 @@ function checkedClip(value,source){
   if(typeof clip.title!=='string'||clip.title.length>120)fail('title');
   if(own(value,'speed'))clip.speed=value.speed;
   if(own(value,'advancedGrade'))clip.advancedGrade=validateClipAdvancedGrade(value.advancedGrade);
+  if(own(value,'audio'))clip.audio=clipAudioState({audio:record(value.audio,AUDIO_KEYS,[],'clip audio')});
   clipSpeed(clip);return clip;
 }
 function countBytes(text){
@@ -139,11 +146,11 @@ function encode(value){
 // Deterministic first-use source order; split clips refer to one source
 // record. All existing edits survive; unrecognized future edits fail closed.
 function draftDocument(project){
-  const input=record(project,PROJECT_KEYS,['aspect'],'project');
+  const input=record(project,PROJECT_KEYS,['aspect','audioTracks'],'project');
   const values=array(input.clips,VIDEO_DRAFT_LIMITS.clips,'clip list'),aspect=checkAspect(input);
   const sources=new Map(),ids=new Set(),clips=[];
   for(const value of values){
-    const clipRecord=record(value,CLIP_KEYS,['speed','advancedGrade'],'clip');
+    const clipRecord=record(value,CLIP_KEYS,['speed','advancedGrade','audio'],'clip');
     const source=checkedSource(clipRecord.source),clip=checkedClip(clipRecord,source);
     if(ids.has(clip.id))fail('duplicate clip ID');ids.add(clip.id);
     const previous=sources.get(source.id);
@@ -154,10 +161,33 @@ function draftDocument(project){
     }
     clips.push(clip);
   }
+  const tracks=[];
+  if(own(input,'audioTracks')){
+    for(const value of array(input.audioTracks,VIDEO_DRAFT_LIMITS.audioTracks,'audio track list')){
+      const info=record(value,TRACK_KEYS,['originClipId'],'audio track');
+      const source=checkedSource(info.source,info.kind==='audio');
+      const track=checkedTrack(info,source,ids);
+      const previous=sources.get(source.id);
+      if(previous){
+        if(SOURCE_KEYS.some(key=>!Object.is(previous[key],source[key])))fail('conflicting source metadata');
+      }else{
+        if(sources.size>=VIDEO_DRAFT_LIMITS.sources)fail('source count');sources.set(source.id,source);
+      }
+      tracks.push(track);
+    }
+  }
   buildTimeline({clips,...aspect});
-  const version=clips.some(c=>own(c,'advancedGrade'))?VIDEO_DRAFT_ADVANCED_VERSION:VIDEO_DRAFT_VERSION;
+  const audio=own(input,'audioTracks')||clips.some(c=>own(c,'audio'));
+  const version=audio?VIDEO_DRAFT_AUDIO_VERSION:clips.some(c=>own(c,'advancedGrade'))?VIDEO_DRAFT_ADVANCED_VERSION:VIDEO_DRAFT_VERSION;
   return {schema:VIDEO_DRAFT_SCHEMA,version,sources:Array.from(sources.values()),
-    clips:clips.map(({id,source,...rest})=>({id,sourceId:source.id,...rest})),...aspect};
+    clips:clips.map(({id,source,...rest})=>({id,sourceId:source.id,...rest})),...aspect,
+    ...(own(input,'audioTracks')?{audioTracks:tracks.map(({source,...rest})=>({...rest,sourceId:source.id}))}:{})};
+}
+function checkedTrack(info,source,ids){
+  if((info.kind==='audio')!==!own(source,'width')|| (info.kind==='detached')!==own(info,'originClipId'))fail('audio source kind');
+  const track=validateAudioTrack({...info,source,audio:record(info.audio,AUDIO_KEYS,[],'track audio')});
+  if(ids.has(track.id))fail('duplicate track ID');ids.add(track.id);
+  return track;
 }
 export function serializeVideoDraft(project){
   const document=draftDocument(project);
@@ -175,7 +205,7 @@ export function serializeVerifiedVideoDraft(project,fingerprints){
     bySource.set(sourceId,entry.fingerprint);
   }
   if(!document.sources.length||bySource.size!==document.sources.length)fail('fingerprint source count');
-  document.version=VIDEO_DRAFT_VERIFIED_VERSION;
+  document.version=document.version===VIDEO_DRAFT_AUDIO_VERSION?VIDEO_DRAFT_VERIFIED_AUDIO_VERSION:VIDEO_DRAFT_VERIFIED_VERSION;
   document.sources=document.sources.map(source=>{
     if(!bySource.has(source.id))fail('missing source fingerprint');
     return {...source,fingerprint:bySource.get(source.id)};
@@ -188,35 +218,47 @@ export function serializeVerifiedVideoDraft(project,fingerprints){
 function parseDraft(text,portable){
   countBytes(text);preflight(text);let raw;
   try{raw=JSON.parse(text);}catch{fail('JSON');}
-  const input=record(raw,DRAFT_KEYS,['aspect'],'manifest');
-  const verified=input.version===VIDEO_DRAFT_VERIFIED_VERSION;
+  const input=record(raw,DRAFT_KEYS,['aspect','audioTracks'],'manifest');
+  const audio=[VIDEO_DRAFT_AUDIO_VERSION,VIDEO_DRAFT_VERIFIED_AUDIO_VERSION].includes(input.version);
+  const verified=[VIDEO_DRAFT_VERIFIED_VERSION,VIDEO_DRAFT_VERIFIED_AUDIO_VERSION].includes(input.version);
+  if(!audio&&own(input,'audioTracks'))fail('schema/version');
   if(input.schema!==VIDEO_DRAFT_SCHEMA||
-     (![VIDEO_DRAFT_VERSION,VIDEO_DRAFT_ADVANCED_VERSION].includes(input.version)&&!(portable&&verified)))fail('schema/version');
+     (![VIDEO_DRAFT_VERSION,VIDEO_DRAFT_ADVANCED_VERSION,VIDEO_DRAFT_AUDIO_VERSION].includes(input.version)&&!(portable&&verified)))fail('schema/version');
   const aspect=checkAspect(input),sourceRecords=array(input.sources,VIDEO_DRAFT_LIMITS.sources,'source list');
   const clipRecords=array(input.clips,VIDEO_DRAFT_LIMITS.clips,'clip list'),bySource=new Map(),fingerprints=new Map();
   if(verified&&!sourceRecords.length)fail('fingerprint source count');
   for(const value of sourceRecords){
     let src;
     if(verified){
-      const {fingerprint,...metadata}=record(value,[...SOURCE_KEYS,'fingerprint'],[],'source metadata');
+      const keys=audio&&value&&!own(value,'width')?AUDIO_SOURCE_KEYS:SOURCE_KEYS;
+      const {fingerprint,...metadata}=record(value,[...keys,'fingerprint'],[],'source metadata');
       if(!isVideoDraftFingerprint(fingerprint))fail('source fingerprint');
-      src=checkedSource(metadata);
+      src=checkedSource(metadata,audio);
       fingerprints.set(src.id,fingerprint);
-    }else src=checkedSource(value);
+    }else src=checkedSource(value,audio);
     if(bySource.has(src.id))fail('duplicate source ID');bySource.set(src.id,src);
   }
   const used=new Set(),ids=new Set(),clips=[];
   for(const value of clipRecords){
-    const info=record(value,DRAFT_CLIP_KEYS,input.version===VIDEO_DRAFT_VERSION?['speed']:['speed','advancedGrade'],'clip');
+    const info=record(value,DRAFT_CLIP_KEYS,input.version===VIDEO_DRAFT_VERSION?['speed']:audio?['speed','advancedGrade','audio']:['speed','advancedGrade'],'clip');
     const sourceId=id(info.sourceId),source=bySource.get(sourceId);
-    if(!source)fail('missing source reference');
+    if(!source||!own(source,'width'))fail('missing source reference');
     const clip=checkedClip(info,source);
     if(ids.has(clip.id))fail('duplicate clip ID');ids.add(clip.id);
     used.add(sourceId);clips.push(clip);
   }
   if(input.version===VIDEO_DRAFT_ADVANCED_VERSION&&!clips.some(c=>own(c,'advancedGrade')))fail('schema/version');
+  const tracks=[];
+  if(own(input,'audioTracks')){
+    for(const value of array(input.audioTracks,VIDEO_DRAFT_LIMITS.audioTracks,'audio track list')){
+      const {sourceId,...info}=record(value,TRACK_KEYS.filter(k=>k!=='source').concat('sourceId'),['originClipId'],'audio track');
+      const source=bySource.get(id(sourceId));if(!source)fail('missing audio source reference');
+      tracks.push(checkedTrack(info,source,ids));used.add(sourceId);
+    }
+  }
+  if(audio&&!own(input,'audioTracks')&&!clips.some(c=>own(c,'audio')))fail('schema/version');
   if(used.size!==bySource.size)fail('unused source reference');
-  const project={clips,...aspect};buildTimeline(project);
+  const project={clips,...aspect,...(own(input,'audioTracks')?{audioTracks:tracks}:{})};buildTimeline(project);
   const result={project,sources:Array.from(used,id=>({...bySource.get(id)}))};
   if(portable){
     result.verification=verified?'content':'metadata';
@@ -242,7 +284,7 @@ export function parsePortableVideoDraft(text){
 // may be truncated by the core importer. No automatic name-based matching,
 // content-identity claim, byte read, URL creation or media decode occurs here.
 export function checkVideoDraftRelinkCandidate(expectedSource,file,decoded){
-  const source=checkedSource(expectedSource);
+  const source=checkedSource(expectedSource,true),audio=!own(source,'width');
   if(typeof File!=='function'||typeof Blob!=='function'||!file||Object.getPrototypeOf(file)!==File.prototype||
      ['name','type','size'].some(key=>own(file,key)))fail('local File candidate');
   let name,type,size;
@@ -254,8 +296,9 @@ export function checkVideoDraftRelinkCandidate(expectedSource,file,decoded){
     type=Reflect.apply(Object.getOwnPropertyDescriptor(Blob.prototype,'type').get,file,[]);
     size=Reflect.apply(Object.getOwnPropertyDescriptor(Blob.prototype,'size').get,file,[]);
   }catch{fail('local File candidate');}
-  if(name.slice(0,200)!==source.name||size!==source.size||mediaFileType({name,type})!==source.type)fail('File metadata mismatch');
-  const metadata=record(decoded,['duration','width','height'],[],'decoded metadata');
-  if(!['duration','width','height'].every(key=>Object.is(source[key],metadata[key])))fail('decoded metadata mismatch');
+  if(name.slice(0,200)!==source.name||size!==source.size||(audio?audioFileType({name,type}):mediaFileType({name,type}))!==source.type)fail('File metadata mismatch');
+  const keys=audio?['duration']:['duration','width','height'];
+  const metadata=record(decoded,keys,[],'decoded metadata');
+  if(!keys.every(key=>Object.is(source[key],metadata[key])))fail('decoded metadata mismatch');
   return {sourceId:source.id,file,match:'metadata-only',identityVerified:false,requiresConfirmation:true};
 }
