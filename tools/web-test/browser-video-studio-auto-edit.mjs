@@ -200,7 +200,7 @@ async function browserCheck(browser,origin,context,hashes){
     for(const preset of ['reels','story','post','vlog','cinematic','travel','custom'])assert.ok(options.includes(preset),'missing '+preset+' format');
     await mode.selectOption('custom');
     await page.locator('#autoEditTarget').fill('4');
-    await analyze.click();
+    await (context.hasTouch?analyze.tap():analyze.click());
     await completedDraft();
     assert.ok(await apply.count()>=2,'actual decoded footage must offer distinct alternatives: '+await page.locator('#autoEditStatus').innerText()+'; cards='+await apply.count()+'; decoded sample evidence='+JSON.stringify(await page.evaluate(()=>window.__autoEditFixture.sampleEvidence)));
     const progress=await page.locator('#autoEditProgress').evaluate(el=>({value:el.value,max:el.max}));
@@ -229,7 +229,7 @@ async function browserCheck(browser,origin,context,hashes){
     await apply.first().waitFor({state:'detached'});
     assert.deepEqual(await snapshot(page),before);
     // Repeat analysis for actual explicit application.
-    await analyze.click();
+    await (context.hasTouch?analyze.tap():analyze.click());
     await completedDraft();
     await apply.first().click();
     await page.waitForFunction(()=>!document.querySelector('#editor').disabled&&document.querySelector('#clips li'));
@@ -255,7 +255,7 @@ async function browserCheck(browser,origin,context,hashes){
     for(let i=0;i<paths.length;i++)assert.equal(await selectedHash(page,i),hashes[i],'source bytes unchanged after Undo');
     // Cancel during a real seek wait. Any stale proposal would be a failure.
     await page.evaluate(()=>{window.__autoEditFixture.hold=true;});
-    await analyze.click();
+    await (context.hasTouch?analyze.tap():analyze.click());
     await page.waitForFunction(()=>window.__autoEditFixture.blocked>0&&
       !document.querySelector('#autoEditCancel').disabled,{},{timeout:15000});
     assert.equal(await page.locator('#autoEditProgressRow').isVisible(),true,'real analysis seek waiting with progress visible');
@@ -266,13 +266,13 @@ async function browserCheck(browser,origin,context,hashes){
     assert.equal(await apply.count(),0,'cancelled analysis cannot expose a stale suggestion');
     assert.deepEqual(await snapshot(page),restored,'cancellation does not change project or history');
     // Fresh success after cancel; changing mode invalidates old candidates.
-    await analyze.click();
+    await (context.hasTouch?analyze.tap():analyze.click());
     await completedDraft();
     await mode.selectOption('reels');
     await apply.first().waitFor({state:'detached'});
     assert.deepEqual(await snapshot(page),restored);
     // Actual preset application must change framing, not just offer a label.
-    await analyze.click();
+    await (context.hasTouch?analyze.tap():analyze.click());
     await completedDraft();
     assert.match(await page.locator('#autoEditStatus').innerText(),/9:16/);
     await apply.first().click();

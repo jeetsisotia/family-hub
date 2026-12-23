@@ -127,7 +127,7 @@ try{
     await page.locator('#files').setInputFiles(second);await page.waitForFunction(()=>document.querySelectorAll('#clips li').length===2&&!document.querySelector('#editor').disabled);
     await ensureEditedExport80(page);
     if(await page.locator('#export').isEnabled()){
-      await page.locator('#export').click();
+      await (width===390?page.locator('#export').tap():page.locator('#export').click());
       await waitEditedExport80(page);
       const [videoDownload]=await Promise.all([page.waitForEvent('download'),page.locator('#download').click()]);
       const exported=join(temp,'export-'+name+'-'+width+'.'+videoDownload.suggestedFilename().split('.').pop());await videoDownload.saveAs(exported);
@@ -161,7 +161,7 @@ try{
     assert.match(await page.locator('#mediaDetail61').innerText(),/Music/);
     assert.equal(await page.locator('#export').isEnabled(),soundtrackExportAvailable);
     if(soundtrackExportAvailable){
-      await page.locator('#export').click();await waitEditedExport80(page);
+      await (width===390?page.locator('#export').tap():page.locator('#export').click());await waitEditedExport80(page);
       const [soundtrack]=await Promise.all([page.waitForEvent('download'),page.locator('#download').click()]);
       const path=join(temp,'silent-with-audio-'+name+'-'+width+'.'+soundtrack.suggestedFilename().split('.').pop());await soundtrack.saveAs(path);
       const pcm=spawnSync('ffmpeg',['-nostdin','-loglevel','error','-ss','0.5','-i',path,'-t','1','-vn','-ac','1','-ar','8000','-f','f32le','pipe:1'],{maxBuffer:1024*1024});

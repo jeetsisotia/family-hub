@@ -44,7 +44,7 @@ try{
        await page.locator('#fx49Reference').click();await page.locator('#fx49Match').click();assert.equal(await page.locator('#fx49Layer option').count(),3);
        await page.locator('#fx49Up').click();await page.locator('#fx49Delete').click();
        console.log('Color backend',name,width,backend);
-       await ensureEditedExport80(page,'standard');await page.locator('#export').click();await waitEditedExport80(page);
+       await ensureEditedExport80(page,'standard');await (width===390?page.locator('#export').tap():page.locator('#export').click());await waitEditedExport80(page);
        const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#download').click()]);const output=join(temp,'color-'+width+'.'+download.suggestedFilename().split('.').pop());await download.saveAs(output);
        const pixel=cmd('ffmpeg',['-nostdin','-loglevel','error','-ss','1','-i',output,'-vf','crop=2:2:iw*0.4:ih*0.5,format=rgb24','-frames:v','1','-f','rawvideo','-']);assert.ok(Math.max(pixel[0],pixel[1],pixel[2])-Math.min(pixel[0],pixel[1],pixel[2])<=10);
        assert.deepEqual(errors,[]);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));console.log('PASS',name,width,await page.locator('#fxGpu').textContent());await page.close();
