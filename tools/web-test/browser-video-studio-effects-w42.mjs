@@ -40,7 +40,7 @@ try{
          await page.locator('#fx58MaskCanvas').waitFor({state:'visible'});
          assert.match(await page.locator('#fx58DiagnosticInfo').innerText(),/Keyed foreground alpha.*mean coverage/);
          assert.match(await page.locator('#fx58TrackInfo').innerText(),/No applied tracking/);
-         await page.locator('#fx58Order').selectOption('titles-first');await page.locator('#fx58Finish').selectOption('graphics');await page.locator('#fx58Opacity').fill('50');await page.locator('#fx58Apply').click();
+         await page.locator('#fx58Order').selectOption('titles-first');await page.locator('#fx58Finish').selectOption('graphics');await page.locator('#fx58Opacity').fill('50');if(width===390)await page.locator('#fx58Apply').tap();else if(name==='WebKit')await page.locator('#fx58Apply').press('Enter');else await page.locator('#fx58Apply').click();
          await page.locator('#fx58MaskCanvas').waitFor({state:'visible'});
          await page.locator('#draftSave').click();await page.locator('#draftDownload').waitFor({timeout:15000});
          const [draft]=await Promise.all([page.waitForEvent('download'),page.locator('#draftDownload').click()]);const draftPath=join(temp,'composite-'+name+'-'+width+'.json');await draft.saveAs(draftPath);

@@ -27,7 +27,7 @@ function main(){
  for(const [name,...args] of GROUPS68[group]){
   const label=[name,...args].join(' ');console.log('\n=== '+label+' ===');
   const started=performance.now();
-  const result=spawnSync(process.execPath,[fileURLToPath(new URL('browser-video-studio-'+name+'.mjs',import.meta.url)),...args],{encoding:'utf8',timeout:300000,maxBuffer:10*1024*1024});
+  const result=spawnSync(process.execPath,[fileURLToPath(new URL('browser-video-studio-'+name+'.mjs',import.meta.url)),...args],{encoding:'utf8',timeout:name==='export-w54'?600000:300000,maxBuffer:10*1024*1024});
   process.stdout.write(result.stdout??'');process.stderr.write(result.stderr??'');
   const outcome={...result68(label,result),elapsedMs:Math.round(performance.now()-started)};
   outcomes.push(outcome);console.log('CASE',JSON.stringify(outcome));

@@ -24,16 +24,18 @@ try{
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
  const origin='http://127.0.0.1:'+server.address().port,system=process.argv.includes('--system-chromium');
  for(const [name,engine] of system?[['Chromium',chromium]]:process.argv.includes('--webkit-only')?[['WebKit',webkit]]:[['Chromium',chromium],['WebKit',webkit]]){
-   const browser=await engine.launch({headless:true,...(system?{executablePath:'/usr/bin/chromium'}:{})});
-   try{
-     for(const width of [390,1280]){
-       const page=await browser.newPage({viewport:{width,height:844},isMobile:width===390,hasTouch:width===390,acceptDownloads:true}),errors=[];
+   for(const width of [390,1280]){
+     // Disk exports require persistent origin storage, not an ephemeral or
+     // private context. Use a new isolated profile for each viewport.
+     const context=await engine.launchPersistentContext(join(temp,'profile-'+name+'-'+width),{headless:true,...(system?{executablePath:'/usr/bin/chromium'}:{}),viewport:{width,height:844},isMobile:width===390,hasTouch:width===390,acceptDownloads:true});
+     try{
+       const page=await context.newPage(),errors=[];
        page.on('pageerror',e=>errors.push(e.message));await page.route('**/*',r=>(r.request().url().startsWith(origin+'/')||r.request().url().startsWith('blob:'+origin+'/'))?r.continue():r.abort());
        await page.goto(origin+'/video-studio.html');await page.locator('#files').setInputFiles(input);
        await page.waitForFunction(()=>!document.querySelector('#fxApply').disabled&&!document.querySelector('#effects42Panel').hidden);
        await page.locator('#export51Controls > summary').click();
        const supported=await page.evaluate(()=>typeof navigator.storage?.getDirectory==='function'&&typeof navigator.locks?.request==='function');
-       if(!supported){console.log('SKIP private storage unavailable',name,width);await page.close();continue;}
+       if(!supported){console.log('SKIP persistent storage or Web Locks unavailable',name,width);await page.close();continue;}
        await page.locator('#exportEngine52').selectOption('disk');
        await page.locator('#exportProfile').selectOption('compact');
        await page.locator('#exportBitrate51').fill('0.5');
@@ -56,7 +58,7 @@ try{
        assert.equal(info.streams.length,2);assert.ok(Math.abs(Number(info.format.duration)-75)<.35);
        await page.locator('#discardExport54').click();await awaitCleanup();
        assert.deepEqual(errors,[]);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));console.log('PASS',name,width,await page.locator('#fxGpu').textContent());await page.close();
-     }
-   }finally{await browser.close();}
+     }finally{await context.close();}
+   }
  }
 }finally{if(server.listening)await new Promise(resolve=>server.close(resolve));await rm(temp,{recursive:true,force:true});}

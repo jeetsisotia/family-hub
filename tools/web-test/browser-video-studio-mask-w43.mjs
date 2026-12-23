@@ -47,7 +47,7 @@ try{
          await page.waitForFunction(()=>!document.querySelector('#status').textContent.startsWith('Checking local mixed-audio'),null,{timeout:15000});
        }
        assert.equal(await page.locator('#export').isEnabled(),true,'Compatible edited export required: '+await page.locator('#status').textContent());
-       await page.locator('#export').click();
+       if(width===390)await page.locator('#export').tap();else if(name==='WebKit')await page.locator('#export').press('Enter');else await page.locator('#export').click();
        try{await page.waitForFunction(()=>!document.querySelector('#export-panel').getClientRects().length,null,{timeout:65000});assert.equal(await page.locator('#download').isVisible(),true);}
        catch(error){throw Error('Effects export failed: '+JSON.stringify({engine:name,width,status:await page.locator('#status').textContent(),details:await page.locator('#exportSpec51').textContent()}),{cause:error});}
        const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#download').click()]);const output=join(temp,'effects-'+width+'.'+download.suggestedFilename().split('.').pop());await download.saveAs(output);

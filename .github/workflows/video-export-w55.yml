@@ -67,13 +67,19 @@ jobs:
           path: video-matrix-smoke.json
   browser:
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
       max-parallel: 3
       matrix:
-        group: [timeline, audioText, effects, color, export, offline]
+        include:
+          - {group: timeline, os: macos-15}
+          - {group: audioText, os: ubuntu-latest}
+          - {group: effects, os: ubuntu-latest}
+          - {group: color, os: ubuntu-latest}
+          - {group: export, os: macos-15}
+          - {group: offline, os: macos-15}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -81,9 +87,18 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
-      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      # Linux WebKit lacks the native recorder needed by the timeline,
+      # disk export and real-time offline sequence cases. Use a standard
+      # macOS runner for those groups; keep both engines and all assertions.
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - if: runner.os == 'macOS'
+        run: command -v ffmpeg && command -v ffprobe || brew install ffmpeg
       - run: npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright@1.62.1
-      - run: npx playwright install --with-deps chromium webkit
+      - if: runner.os == 'Linux'
+        run: npx playwright install --with-deps chromium webkit
+      - if: runner.os == 'macOS'
+        run: npx playwright install chromium webkit
       - run: node tools/web-test/video-browser-matrix-w68.mjs "${{ matrix.group }}"
         env:
           VIDEO_MATRIX_REPORT: video-matrix-${{ matrix.group }}.json

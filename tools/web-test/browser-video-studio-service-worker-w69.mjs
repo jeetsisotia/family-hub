@@ -25,6 +25,9 @@ const server=createServer((req,res)=>{
  if(networkUnavailable){offlineRequests++;req.socket.destroy();return;}
  if(req.method!=='GET'){res.writeHead(405).end();return;}
  if(req.url==='/sw.js'){res.writeHead(200,{'Content-Type':'text/javascript','Cache-Control':'no-store'}).end(deployed?secondWorker:worker);return;}
+ if(req.url==='/fixture-launch.html'){
+   res.writeHead(200,{'Content-Type':'text/html','Cache-Control':'no-store'}).end('<!doctype html><meta name="viewport" content="width=device-width"><title>Browser launch fixture</title><a id="open-editor" href="/video-studio.html" target="_blank" rel="noopener">Open editor</a>');return;
+ }
  if(!allowed.has(req.url)){res.writeHead(404).end();return;}
  const name=new URL(req.url,'http://local.invalid').pathname.slice(1);requests++;
  const body=deployed&&name==='video-studio.css'?css:assets.get(name)??Buffer.from(name===''||name.endsWith('.html')?'<!doctype html><title>Parent shell fixture</title>':'/* static parent fixture */');
@@ -47,25 +50,17 @@ try{
    if(engine===chromium)context=await engine.launchPersistentContext(join(temp,'chromium-profile'),{...options,headless:!process.env.DISPLAY,channel:'chromium'});
    else{browser=await engine.launch({headless:true});context=await browser.newContext(options);}
    console.log('INFO',name,'offline lifecycle browser mode',engine===chromium&&process.env.DISPLAY?'headed':'headless');
-   // Keep a non-SARAH document alive while closing every controlled editor
-   // document. This represents an ordinary browser with unrelated tabs open,
-   // and prevents a headless runner from tearing down the last window.
-   await context.newPage();
+   // An ordinary same-origin launcher is loaded BEFORE installation.
+   // Because the worker does not claim existing tabs it remains uncontrolled,
+   // and opens fresh top-level editor tabs even when the server is offline.
+   const launcher=await context.newPage();
+   await launcher.goto(origin+'/fixture-launch.html');
    const errors=[],open=async()=>{
-    const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));
-    if(engine===chromium){
-      // The automation target must not inherit DevTools' service-worker
-      // bypass setting. This is a browser test setting, not a claim or
-      // skipWaiting in the service worker; all control checks remain.
-      const session=await context.newCDPSession(page);
-      try{await session.send('Network.enable');await session.send('Network.setBypassServiceWorker',{bypass:false});}
-      finally{await session.detach();}
-    }
-    // A real browser navigation from a link, rather than the automation
-    // navigation/reload command, exercises ordinary top-level SW matching.
-    await page.setContent('<a id="open-editor">Open editor</a>');
-    await page.locator('#open-editor').evaluate((a,target)=>{a.href=target;},url);
-    await Promise.all([page.waitForURL(url,{waitUntil:'load'}),page.locator('#open-editor').click()]);
+    await launcher.bringToFront();
+    const [page]=await Promise.all([context.waitForEvent('page',{timeout:15000}),launcher.locator('#open-editor').click()]);
+    page.on('pageerror',e=>errors.push(e.message));
+    await page.waitForURL(url,{waitUntil:'load',timeout:20000});
+    await page.bringToFront();
     return page;
    };
    stage='install';page=await open();await page.locator('#offlinePanel69 > summary').click();await page.locator('#offlinePrepare69').click();
@@ -78,6 +73,7 @@ try{
    const initial=page;page=await open();
    assert.equal(await initial.evaluate(()=>!!navigator.serviceWorker.controller),false,'initial document must remain uncontrolled');
    await initial.close();
+   assert.equal(await launcher.evaluate(()=>!!navigator.serviceWorker.controller),false,'pre-install launcher must remain uncontrolled');
    // Some Chromium automation navigations open an uncontrolled document
    // even with an activated registration. A single explicit reload of this
    // empty editor is safe; the app must never automatically reload edits.

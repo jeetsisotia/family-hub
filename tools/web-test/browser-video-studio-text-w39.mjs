@@ -37,7 +37,7 @@ try{
        await page.locator('#textCueText').fill('HELLO WORLD');await page.locator('#textCueStart').fill('0.25');await page.locator('#textCueEnd').fill('2.75');
        await page.locator('#textTemplate').selectOption('karaoke');await page.locator('#applyTextTemplate').click();
        if(w60)await page.locator('#textCueLanguage60').fill('en-IN');
-       await page.locator('#textCueFree').check();await page.locator('#textCueX').fill('50');await page.locator('#textCueY').fill('50');await page.locator('#textCueApply').click();
+       await page.locator('#textCueFree').check();await page.locator('#textCueX').fill('50');await page.locator('#textCueY').fill('50');if(width===390)await page.locator('#textCueApply').tap();else if(name==='WebKit')await page.locator('#textCueApply').press('Enter');else await page.locator('#textCueApply').click();
        await page.waitForFunction(()=>document.querySelectorAll('#captionWords option').length===2);
        if(w60){
          await page.locator('#captionReview60 summary').click();
