@@ -54,9 +54,14 @@ try{
       await page.locator('#undo').click();await page.waitForFunction(()=>!document.querySelector('#clipApplyAudio').matches(':disabled'));await assertBluePreview();
     }
     await page.locator('#clipFadeIn').fill('.5');await page.locator('#clipFadeOut').fill('.5');await page.locator('#clipMute').check();
-    await page.locator('#clipApplyAudio').click();
-    assert.equal(await page.locator('#player').evaluate(el=>el.muted),true);
-    assert.equal(await page.locator('#draftSave').isDisabled(),false);
+    const verifyMutedClip=async()=>{
+      assert.equal(await page.locator('#player').evaluate(el=>el.muted),true);
+      assert.equal(await page.locator('#draftSave').isDisabled(),false);
+    };
+    // WebKit touch emulation repeatedly stalled acknowledging this click.
+    // Require the actual trusted tap and the committed mute; do not retry.
+    if(name==='WebKit'&&width===390&&w59)await verifyTouchActivation(page,'#clipApplyAudio',verifyMutedClip);
+    else{await page.locator('#clipApplyAudio').click();await verifyMutedClip();}
     await page.locator('#clipMute').uncheck();await page.locator('#clipApplyAudio').click();
     await page.locator('#clipDetachAudio').click();
     assert.match(await page.locator('#audioTracks').innerText(),/Detached/);

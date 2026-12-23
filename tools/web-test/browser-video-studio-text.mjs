@@ -1,6 +1,7 @@
 // W38/W57 opt-in real-browser acceptance using synthetic clips only.
 // --w57 adds animated title/overlay and draft checks.
 import assert from 'node:assert/strict';
+import {verifyTouchActivation} from './video-browser-trusted-input.mjs';
 import {createServer} from 'node:http';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -49,7 +50,13 @@ try{
          await page.locator('#textCueColor').fill('#ffffff');
          await page.locator('#textCueMotionDuration').fill('0.5');
        }
-       await page.locator('#textCueApply').click();
+       // Preserve the real mobile activation and verify that a new title was
+       // committed even if the browser's input acknowledgement times out.
+       if(name==='WebKit'&&width===390&&w57)await verifyTouchActivation(page,'#textCueApply',async()=>{
+         const options=page.locator('#textCueList option');
+         assert.equal(await options.count(),2);
+         assert.match(await options.nth(1).innerText(),/^title · 0\.25–2\.50s · TITLE$/);
+       });else await page.locator('#textCueApply').click();
        if(w57){
          await page.locator('#visualLayerFile').setInputFiles(green);
          await page.waitForFunction(()=>!document.querySelector('#visualLayerEditor').hidden&&!document.querySelector('#visualLayerEditor').disabled);
