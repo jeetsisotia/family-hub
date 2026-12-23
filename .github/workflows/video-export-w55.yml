@@ -74,12 +74,12 @@ jobs:
       max-parallel: 3
       matrix:
         include:
-          - {group: timeline, os: macos-26}
-          - {group: audioText, os: ubuntu-latest}
-          - {group: effects, os: ubuntu-latest}
+          - {group: timeline, os: macos-26-intel}
+          - {group: audioText, os: ubuntu-24.04}
+          - {group: effects, os: ubuntu-24.04}
           - {group: color, os: ubuntu-latest}
-          - {group: export, os: macos-26}
-          - {group: offline, os: macos-26}
+          - {group: export, os: macos-26-intel}
+          - {group: offline, os: macos-26-intel}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -87,10 +87,12 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
-      # Linux WebKit lacks the native recorder needed by the timeline,
-      # disk export and real-time offline sequence cases. Both standard
-      # macOS 15 pools repeatedly ended before runner assignment. Try the
-      # standard macOS 26 pool; keep both engines and every assertion.
+      # The ubuntu-latest image (26.04 in the failed job logs) repeatedly
+      # stalled at varying real WebKit input commands. Pin audioText/effects
+      # to the supported 24.04 image to isolate runner/runtime instability.
+      # Native recording, disk and offline sequence still require macOS.
+      # The 15 ARM/Intel and 26 ARM pools ended before assignment; try the
+      # free standard 26 Intel pool. Retain both engines and all assertions.
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - if: runner.os == 'macOS'
