@@ -379,3 +379,10 @@ summary{min-height:44px;cursor:pointer;padding-block:8px;}
 .controls input:not([type=checkbox]):not([type=radio]),.controls select,.controls textarea {min-inline-size:0;max-inline-size:100%;}
 #fx58Panel .audio-check {min-inline-size:0;overflow-wrap:anywhere;}
 #fx58Panel .audio-check input {flex:none;}
+
+/* W84 release follow-up: WebKit native file-name shadow content can be
+   wider than its input box after a file has been selected. Constrain only
+   these pickers and their labels, not the inspector or document. */
+.controls input[type=file] {contain:inline-size paint;overflow:hidden;text-overflow:ellipsis;}
+.controls label:not(.add):has(> input[type=file]) {overflow:clip;overflow-clip-margin:4px;}
+.controls input[type=file]:focus-visible {outline-offset:-3px;}

@@ -59,7 +59,7 @@ test('W64 preview reuses a settled same-source decoder, but switches and stale s
   player:{src:'blob:source',readyState:2,seeking:false},canvas:{},busy:()=>false,
   invalidateAdvancedPreview(){},previewStop(){},discardResult(){},sync(){},resizePreview(){},status(){},paint:()=>true,errorText:e=>e.message,
   unload(v){calls.push('unload');v.src='';v.readyState=0;},async loadVideo(v,url){calls.push('load:'+url);v.src=url;v.readyState=2;},
-  async seekVideo(v,time){calls.push('seek:'+time);v.currentTime=time;}
+  async seekVideo(v,time){calls.push('seek:'+time);v.currentTime=time;},async waitForDrawablePreview85(){}
  };
  runInNewContext(script.slice(script.indexOf('async function choose(id'),script.indexOf('// Local still images are decoded once')),ctx);
  assert.equal(await ctx.choose('b',{time:2}),true);assert.deepEqual(calls,['seek:2']);

@@ -155,6 +155,30 @@ async function acquireDecoderFrame81(video,source,target,signal){
   throw new Error('The decoder did not provide a drawable frame at '+target.toFixed(3)+' s.');
 }
 
+// The visible player can report readyState 4 before a paused native
+// MP4 frame is drawable. Verify alpha before the first canvas paint (black
+// source pixels are valid; an undrawn transparent surface is not).
+async function waitForDrawablePreview85(video,source,target,signal){
+  if(source?.type!=='video/mp4')return;
+  const scratch=document.createElement('canvas');scratch.width=scratch.height=4;
+  const ctx=scratch.getContext('2d',{alpha:true,willReadFrequently:true});
+  if(!ctx)throw new Error('Preview frame inspection is unavailable.');
+  try{
+    for(let attempt=0;attempt<60;attempt++){
+      signalCheck(signal);
+      if(!video.seeking&&video.readyState>=2&&Number.isFinite(video.currentTime)&&Math.abs(video.currentTime-target)<=.05){
+        try{
+          ctx.clearRect(0,0,4,4);ctx.drawImage(video,0,0,4,4);
+          const pixels=ctx.getImageData(0,0,4,4).data;
+          if(pixels.some((value,index)=>index%4===3&&value!==0))return;
+        }catch{}
+      }
+      if(attempt<59)await new Promise(resolve=>setTimeout(resolve,25));
+    }
+    throw new Error('The video preview did not provide a decoded frame. Select the clip to retry.');
+  }finally{scratch.width=scratch.height=1;}
+}
+
 function colourSupported(){
   try{
     const c=document.createElement('canvas');c.width=c.height=1;
@@ -3082,6 +3106,8 @@ async function choose(id,{time=null,run=null}={}){
         previewDissolveError=errorText(e);
       }
     }
+    await waitForDrawablePreview85(player,c.source,time===null?c.start:Math.max(c.start,Math.min(c.end,time)),controller.signal);
+    if(previewAbort!==controller||controller.signal.aborted)return false;
     if(typeof applyClipAudioOutput==='function')applyClipAudioOutput(c);else{player.volume=c.volume;player.muted=c.volume===0;}
     loading=false;previewReady=true;if(!paint()){previewReady=false;return false;}
     status((typeof previewDissolveError!=='undefined'&&previewDissolveError)?'Dissolve unavailable; showing the base clip. '+previewDissolveError+' Remove it or select the clip again.':'Selected: '+c.source.name+' · '+c.source.width+' × '+c.source.height);return true;
@@ -3398,7 +3424,7 @@ $('files').onchange=async()=>{
   const cancelled=controller.signal.aborted;
   const message=(cancelled?'Import cancelled. ':'')+ok+' clip(s) opened locally.'+
     (failures.length?' '+failures.length+' rejected: '+failures[0]:'');
-  if(ok){await commit(next,last,true);if(token===generation&&!busy()&&selected===last)status(message);}
+  if(ok){const opened=await commit(next,last,true);if(token===generation&&!busy()&&selected===last)status(message+(opened===false?' Preview unavailable: '+$('status').textContent:''));}
   else{await choose(selected);if(token===generation&&!busy())status(cancelled?'Import cancelled. Existing project unchanged.':failures[0]||'No video opened.');}
 };
 $('cancelImport')?.addEventListener('click',()=>{
@@ -3466,7 +3492,7 @@ $('seek').oninput=()=>{if(!current()||busy()||loading||!previewReady)return;inva
 player.addEventListener('pause',()=>{if(player.paused){stopIndependentAudio();syncAudioUI();syncVisualLayerUI();}});
 player.addEventListener('seeking',()=>{visualLayerDrag=null;stopIndependentAudio();if(current()&&Object.hasOwn(current(),'advancedGrade'))invalidateAdvancedPreview();});
 player.addEventListener('seeked',paint);player.addEventListener('ended',finishClip);
-player.addEventListener('loadeddata',()=>{if(!loading&&previewReady&&current()&&Object.hasOwn(current(),'advancedGrade'))paint();});
+player.addEventListener('loadeddata',()=>{if(!loading&&previewReady&&current())paint();});
 player.addEventListener('timeupdate',()=>{if(current()&&Object.hasOwn(current(),'advancedGrade'))syncAdvancedPreviewDisplay();});
 player.addEventListener('play',()=>{visualLayerDrag=null;syncVisualLayerUI();if(current()&&Object.hasOwn(current(),'advancedGrade')){previewStop();paint();}});
 $('projectAspect')?.addEventListener('change',()=>{

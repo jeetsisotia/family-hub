@@ -168,3 +168,16 @@ test('W81 offline decoder frame witness accepts real opaque black and closes nat
  assert.ok(result.source instanceof VideoFrame);assert.equal(result.source.currentTime,1);assert.equal(result.source.videoWidth,320);result.release();assert.equal(closed,1);
  ctx.window.VideoFrame=undefined;await assert.rejects(ctx.acquireDecoderFrame81(video,{type:'video/mp4'},1),/drawable frame/);
 });
+
+test('release preview waits for a drawable paused MP4 frame without treating opaque black as missing',async()=>{
+ const {readFile}=await import('node:fs/promises'),{runInNewContext}=await import('node:vm');
+ const source=await readFile(new URL('../../web/video-studio.mjs',import.meta.url),'utf8');
+ let draws=0,transparent=2,timers=0;const scratch={width:4,height:4,getContext(){return {clearRect(){},drawImage(){draws++;},getImageData(){return {data:Uint8Array.from([0,0,0,draws<=transparent?0:255])};}};}};
+ const ac=new AbortController(),v={readyState:4,seeking:false,currentTime:0};
+ const ctx={document:{createElement:()=>scratch},signalCheck:s=>{if(s?.aborted)throw Error('cancelled');},setTimeout(resolve){timers++;queueMicrotask(resolve);}};
+ runInNewContext(source.slice(source.indexOf('async function waitForDrawablePreview85('),source.indexOf('function colourSupported(')),ctx);
+ await ctx.waitForDrawablePreview85(v,{type:'video/mp4'},0,ac.signal);assert.equal(draws,3);assert.equal(timers,2);assert.equal(scratch.width,1);
+ transparent=Infinity;await assert.rejects(ctx.waitForDrawablePreview85(v,{type:'video/mp4'},0,ac.signal),/decoded frame/);assert.equal(draws,63);
+ const count=draws;await ctx.waitForDrawablePreview85(v,{type:'video/webm'},0,ac.signal);assert.equal(draws,count);
+ ac.abort();await assert.rejects(ctx.waitForDrawablePreview85(v,{type:'video/mp4'},0,ac.signal),/cancelled/);assert.equal(draws,count);
+});
