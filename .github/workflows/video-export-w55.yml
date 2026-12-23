@@ -84,7 +84,15 @@ jobs:
           - {group: audioText, os: ubuntu-24.04, case: '4'}
           - {group: audioText, os: ubuntu-24.04, case: '5'}
           - {group: audioText, os: ubuntu-24.04, case: '6'}
-          - {group: effects, os: ubuntu-24.04, case: 'all'}
+          # Independently retry the effect fixtures for the same reason.
+          - {group: effects, os: ubuntu-24.04, case: '0'}
+          - {group: effects, os: ubuntu-24.04, case: '1'}
+          - {group: effects, os: ubuntu-24.04, case: '2'}
+          - {group: effects, os: ubuntu-24.04, case: '3'}
+          - {group: effects, os: ubuntu-24.04, case: '4'}
+          - {group: effects, os: ubuntu-24.04, case: '5'}
+          - {group: effects, os: ubuntu-24.04, case: '6'}
+          - {group: effects, os: ubuntu-24.04, case: '7'}
           - {group: color, os: ubuntu-latest, case: 'all'}
           - {group: export, os: macos-26-intel, case: 'all'}
           - {group: offline, os: macos-26-intel, case: 'all'}
@@ -104,7 +112,8 @@ jobs:
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - if: runner.os == 'macOS'
-        run: command -v ffmpeg && command -v ffprobe || brew install ffmpeg
+        name: Install signature-verified native fixture tools
+        run: bash tools/web-test/video-ci-ffmpeg-macos.sh
       - run: npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright@1.62.1
       - if: runner.os == 'Linux'
         run: npx playwright install --with-deps chromium webkit

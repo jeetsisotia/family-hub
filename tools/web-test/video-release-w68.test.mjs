@@ -49,11 +49,11 @@ test('W68 compatibility matrix lists every browser suite and distinguishes skip/
  assert.equal(result68('oracle',{status:0,stdout:'OFFLINE ORACLE ONLY — no browser or release acceptance'}).status,'failed');
 });
 
-test('W68 CI audio/text case partition covers every fixture exactly once and rejects invalid case selections',async()=>{
+test('W68 CI audio/text and effects case partition covers every fixture exactly once and rejects invalid case selections',async()=>{
  const {GROUPS68,selectCases68}=await import('./video-browser-matrix-w68.mjs');
  const workflow=await readFile(new URL('../../.github/workflows/video-export-w55.yml',import.meta.url),'utf8');
  const entries=[...workflow.matchAll(/\{group: ([^,]+), os: [^,]+, case: '([^']+)'\}/g)].map(m=>[m[1],m[2]]);
- assert.equal(entries.length,12);
+ assert.equal(entries.length,19);
  for(const group of Object.keys(GROUPS68)){
    assert.deepEqual(selectCases68(group),GROUPS68[group]);
    if(group==='smoke')continue; // separate mandatory smoke job
@@ -63,6 +63,7 @@ test('W68 CI audio/text case partition covers every fixture exactly once and rej
  for(const invalid of ['', 'x','-1','01','7','NaN','0.5',null,0])assert.throws(()=>selectCases68('audioText',invalid));
  assert.throws(()=>selectCases68('unknown','all'));
  assert.match(workflow,/node tools\/web-test\/video-browser-matrix-w68\.mjs "\$\{\{ matrix\.group \}\}" "\$\{\{ matrix\.case \}\}"/);
+ assert.match(workflow,/run: bash tools\/web-test\/video-ci-ffmpeg-macos\.sh/);
  assert.match(workflow,/needs: \[regression, browser-smoke, browser\]/);
  assert.match(workflow,/test "\$MATRIX" = success/);
 });

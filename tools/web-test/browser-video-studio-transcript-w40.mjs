@@ -24,29 +24,36 @@ try{
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
  const origin='http://127.0.0.1:'+server.address().port,system=process.argv.includes('--system-chromium');
  for(const [name,engine] of system?[['Chromium',chromium]]:process.argv.includes('--webkit-only')?[['WebKit',webkit]]:[['Chromium',chromium],['WebKit',webkit]]){
+   console.log('STAGE',name,'launch');
    const browser=await engine.launch({headless:true,...(system?{executablePath:'/usr/bin/chromium'}:{})});
    try{
      for(const width of [390,1280]){
+       console.log('STAGE',name,width,'new page');
        const page=await browser.newPage({viewport:{width,height:844},isMobile:width===390,hasTouch:width===390,acceptDownloads:true}),errors=[];
        // Mock only the browser-local translation model; the PCM analysis, cuts,
        // subtitle edit, undo and export exercise the real browser media path.
        await page.addInitScript(()=>{Object.defineProperty(window,'Translator',{configurable:true,value:{availability:async()=> 'available',create:async()=>({translate:async text=>'Translated '+text,destroy(){}})}});});
        page.on('pageerror',e=>errors.push(e.message));await page.route('**/*',r=>(r.request().url().startsWith(origin+'/')||r.request().url().startsWith('blob:'+origin+'/'))?r.continue():r.abort());
+       console.log('STAGE',name,width,'navigate and import');
        await page.goto(origin+'/video-studio.html');
        await page.locator('#files').setInputFiles(red);await page.waitForFunction(()=>!document.querySelector('#editor').disabled);
        await page.locator('#subtitleFile').setInputFiles({name:'speech.srt',mimeType:'text/plain',buffer:Buffer.from('1\n00:00:00,500 --> 00:00:05,500\nHello um world\n')});
        await page.waitForFunction(()=>document.querySelectorAll('#transcriptWords option').length===3);
+       console.log('STAGE',name,width,'filler and quiet analysis');
        await page.locator('#transcriptFillers').click();await page.waitForFunction(()=>document.querySelector('#transcriptSuggestions').textContent.includes('Possible filler: um'));
        await (width===390?page.locator('#transcriptAnalyze').tap():page.locator('#transcriptAnalyze').press('Enter'));await page.waitForFunction(()=>document.querySelector('#transcriptSuggestions').textContent.includes('Quiet audio'));
+       console.log('STAGE',name,width,'segment and apply');
        await page.locator('#transcriptSegments').click();await page.waitForFunction(()=>document.querySelector('#transcriptSuggestions').textContent.includes('Quiet gap'));
        const quiet=page.locator('.transcript-suggestion').filter({hasText:'Quiet audio'});await quiet.locator('input').check();
        page.once('dialog',d=>d.accept());await page.locator('#transcriptApply').click();await page.waitForFunction(()=>document.querySelectorAll('#clips li').length===2&&!document.querySelector('#editor').disabled);
        await page.locator('#undo').click();await page.waitForFunction(()=>document.querySelectorAll('#clips li').length===1&&!document.querySelector('#editor').disabled);
+       console.log('STAGE',name,width,'translate');
        await page.locator('#translateCheck').click();await page.waitForFunction(()=>!document.querySelector('#translateRun').disabled);
        page.once('dialog',d=>d.accept());await page.locator('#translateRun').click();await page.waitForFunction(()=>document.querySelector('#textCueList').textContent.includes('Translated Hello um world'));
+       console.log('STAGE',name,width,'download subtitle');
        await page.locator('#subtitleSrt').click();const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#subtitleDownload').click()]);const path=join(temp,'translated-'+width+'.srt');await download.saveAs(path);assert.match(await readFile(path,'utf8'),/Translated Hello um world/);
        assert.deepEqual(errors,[]);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));await page.close();console.log('PASS',name,width,'local PCM analysis, transcript cuts, undo and translation UI (mocked model)');
      }
-   }finally{await browser.close();}
+   }finally{console.log('STAGE',name,'close browser');await browser.close();console.log('STAGE',name,'browser closed');}
  }
 }finally{if(server.listening)await new Promise(resolve=>server.close(resolve));await rm(temp,{recursive:true,force:true});}
