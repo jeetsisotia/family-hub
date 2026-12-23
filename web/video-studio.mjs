@@ -2815,10 +2815,32 @@ function primeAudioPreview(){
     });
   }catch{return Promise.resolve(false);}
 }
+// Only small, uncompressed mono/stereo WAVs enter the memory-backed preview
+// path. Validate actual container bounds before invoking the native decoder.
+function boundedPreviewWav(bytes){
+  const v=new DataView(bytes),tag=(i)=>v.getUint32(i,false);
+  if(v.byteLength<44||tag(0)!==0x52494646||tag(8)!==0x57415645||v.getUint32(4,true)+8!==v.byteLength)return false;
+  let format=null,data=0;
+  for(let i=12;i+8<=v.byteLength;){
+    const n=v.getUint32(i+4,true),end=i+8+n;if(end>v.byteLength)return false;
+    if(tag(i)===0x666d7420){
+      if(format||n<16)return false;
+      const kind=v.getUint16(i+8,true),channels=v.getUint16(i+10,true),rate=v.getUint32(i+12,true),align=v.getUint16(i+20,true),bits=v.getUint16(i+22,true);
+      if(kind!==1||channels<1||channels>2||rate<8000||rate>96000||![8,16,24,32].includes(bits)||align!==channels*bits/8||v.getUint32(i+16,true)!==rate*align)return false;
+      format={rate,align};
+    }else if(tag(i)===0x64617461){if(data||!n)return false;data=n;}
+    i=end+(n%2);
+  }
+  return !!format&&data>0&&data%format.align===0&&data/(format.rate*format.align)<=8;
+}
+function stopPreviewBuffer(entry){
+  const voice=entry.voice;entry.voice=null;
+  if(voice){voice.onended=null;try{voice.stop();}catch{}try{voice.disconnect();}catch{}}
+}
 function stopAudioNode(id){
   const entry=independentNodes.get(id);if(!entry)return;
   independentNodes.delete(id);entry.controller.abort();entry.gain.gain.value=0;
-  try{unload(entry.media);}catch{}try{entry.node.disconnect();entry.gain.disconnect();entry.pan?.disconnect();}catch{}disconnectProcessing(entry.processing);
+  stopPreviewBuffer(entry);entry.pcm=null;try{unload(entry.media);}catch{}try{entry.nativeNode?.disconnect();entry.node.disconnect();entry.gain.disconnect();entry.pan?.disconnect();}catch{}disconnectProcessing(entry.processing);
 }
 function stopIndependentAudio(){
   for(const id of independentNodes.keys())stopAudioNode(id);
@@ -2834,7 +2856,10 @@ function currentAudioPosition(){
 // until its track is actually active; a stale job can never start playback.
 function startIndependentNode(item,p,endRecovered=false){
   const t=item.track,src=sources.get(t.source.id);if(!src)throw new Error('An audio source is missing.');
-  const {context,master}=audioMixer,media=document.createElement('audio'),gain=context.createGain(),node=context.createMediaElementSource(media);
+  const {context,master}=audioMixer,media=document.createElement('audio'),gain=context.createGain();
+  const pcmEligible=t.speed===1&&['audio/wav','audio/x-wav'].includes(t.source.type)&&t.source.duration<=8&&src.file?.size<=4*1024*1024&&
+    typeof src.file.arrayBuffer==='function'&&typeof context.createBufferSource==='function'&&typeof context.decodeAudioData==='function'&&Number.isFinite(context.sampleRate)&&context.sampleRate>=8000&&context.sampleRate<=96000;
+  const node=pcmEligible?context.createGain():context.createMediaElementSource(media);
   media.preload='auto';media.playsInline=true;gain.gain.value=0;
   const panValue=t.audio.pan??0;
   let pan=null;
@@ -2857,6 +2882,20 @@ function startIndependentNode(item,p,endRecovered=false){
   media.addEventListener('error',entry.fail);
   void (async()=>{
     try{
+      if(pcmEligible){
+        try{
+          const pcm=await localAudioWork(async signal=>{
+            const bytes=await src.file.arrayBuffer();signalCheck(signal);
+            if(bytes.byteLength>4*1024*1024||!boundedPreviewWav(bytes))throw new Error('Not a bounded PCM WAV.');
+            const buffer=await context.decodeAudioData(bytes);signalCheck(signal);
+            if(!buffer||!Number.isFinite(buffer.duration)||buffer.duration>8.01||buffer.duration<t.end-.05||buffer.numberOfChannels<1||buffer.numberOfChannels>2||buffer.length>768960)throw new Error('Decoded audio exceeds preview bounds.');
+            return buffer;
+          },controller.signal,10000);
+          if(!entry.live())return;
+          entry.pcm=pcm;entry.loaded=true;activateIndependentNode(entry);return;
+        }catch{if(!entry.live())return;}
+        entry.nativeNode=context.createMediaElementSource(media);entry.nativeNode.connect(node);
+      }
       await loadAudioMedia(media,src.url,controller.signal);if(!entry.live())return;
       media.playbackRate=t.speed;if(media.playbackRate!==t.speed)throw new Error('Unsupported audio speed.');try{media.preservesPitch=true;}catch{}
       const desired=editorCore.audioTracksAtTime(p,currentAudioPosition()).find(x=>x.track.id===t.id);
@@ -2871,6 +2910,18 @@ function activateIndependentNode(entry){
   const p=entry.owner,t=entry.track;
   const desired=()=>editorCore.audioTracksAtTime(p,currentAudioPosition()).find(x=>x.track.id===t.id);
   const item=desired();if(!item)return;
+  if(entry.pcm){
+    try{
+      const context=audioMixer.context,voice=context.createBufferSource();
+      const duration=Math.min(t.end,entry.pcm.duration)-item.sourceTime;
+      if(duration<=0)throw new Error('Audio trim exceeds decoded source.');
+      voice.buffer=entry.pcm;voice.connect(entry.node);entry.voice=voice;
+      entry.pcmEnded=false;entry.pcmStart=context.currentTime;entry.pcmOffset=item.sourceTime;
+      voice.onended=()=>{if(entry.voice===voice){entry.pcmEnded=true;entry.gain.gain.value=0;}};
+      voice.start(0,item.sourceTime,duration);entry.ready=true;entry.gain.gain.value=item.gain;
+    }catch{entry.fail();}
+    return;
+  }
   entry.starting=true;
   void (async()=>{
     try{
@@ -2905,6 +2956,16 @@ function syncAudioPreview(){
     for(const item of active){
       const t=item.track;if(!independentNodes.has(t.id))startIndependentNode(item,p);
       const entry=independentNodes.get(t.id);if(entry?.failed)throw new Error('An upcoming audio source could not be prepared. Check the source and retry.');if(!entry?.ready){activateIndependentNode(entry);continue;}
+      if(entry.pcm){
+        const expected=entry.pcmOffset+audioMixer.context.currentTime-entry.pcmStart;
+        if(entry.pcmEnded||Math.abs(expected-item.sourceTime)>.2){
+          entry.gain.gain.value=0;
+          if(t.end-item.sourceTime<=.05)continue;
+          if(entry.endRecovered)throw new Error('Independent PCM audio lost synchronization after recovery.');
+          entry.endRecovered=true;stopPreviewBuffer(entry);entry.ready=false;activateIndependentNode(entry);
+        }else entry.gain.gain.value=item.gain;
+        continue;
+      }
       if(entry.media.ended){
         entry.gain.gain.value=0;
         if(t.end-item.sourceTime<=.05)continue;

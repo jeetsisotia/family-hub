@@ -1496,7 +1496,7 @@ test('batch actions reject stale selection, unavailable source and old core; rul
  old.e.visualMulti.events.click();old.e.visualBatchDelete.events.click();assert.equal(old.calls.commits.length,0);
 });
 
-async function audioHarness({deferDecode=false,panSupport=false,processingSupport=false}={}){
+async function audioHarness({deferDecode=false,panSupport=false,processingSupport=false,pcmSupport=false}={}){
  const {runInNewContext}=await import('node:vm'),m=await import('../../web/video-editor-core.mjs');
  const source={id:'s1',name:'Local.mp4',size:32,type:'video/mp4',duration:10,width:640,height:360};
  let initial=m.addClip(m.newProject(),source,'a');initial=m.editClip(initial,'a',{start:2,end:8,volume:.8});
@@ -1519,6 +1519,13 @@ async function audioHarness({deferDecode=false,panSupport=false,processingSuppor
   createGain(){const gain={gain:{value:1},connect(){},disconnect(){calls.disconnects++;}};this.gains.push(gain);return gain;}
   createMediaElementSource(){calls.nodes++;return {connect(){},disconnect(){calls.disconnects++;}};}
   resume(){calls.resumes++;this.state='running';return Promise.resolve();}
+ }
+ if(pcmSupport){
+  calls.voices=[];calls.decodes=0;
+  AudioContext.prototype.sampleRate=48000;AudioContext.prototype.currentTime=0;
+  AudioContext.prototype.decodeAudioData=function(){calls.decodes++;const buffer={duration:4,numberOfChannels:1,length:192000};
+    return deferDecode?new Promise(resolve=>{releaseDecode=()=>resolve(buffer);}):Promise.resolve(buffer);};
+  AudioContext.prototype.createBufferSource=function(){const voice={connect(){},disconnect(){this.disconnected=true;},start(...args){this.args=args;},stop(){this.stopped=true;}};calls.voices.push(voice);return voice;};
  }
  if(processingSupport){
   AudioContext.prototype.createBiquadFilter=function(){return {frequency:{value:0},Q:{value:0},gain:{value:0},connect(){},disconnect(){}};};
@@ -1584,6 +1591,40 @@ test('audio preview routes clip and active independent tracks through gain nodes
  ctx.previewStop();assert.equal(state.nodes.size,0);assert.equal(entry.media.paused,true);assert.equal(state.mixer.master.gain.value,1);
  assert.equal(await ctx.primeAudioPreview(),true);assert.equal(calls.nodes,2);
 });
+function previewWavFixture(){
+ const data=new ArrayBuffer(44+8000*4*2),v=new DataView(data);
+ for(const [i,tag] of [[0,'RIFF'],[8,'WAVE'],[12,'fmt '],[36,'data']])for(let j=0;j<4;j++)v.setUint8(i+j,tag.charCodeAt(j));
+ v.setUint32(4,data.byteLength-8,true);v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);
+ v.setUint32(24,8000,true);v.setUint32(28,16000,true);v.setUint16(32,2,true);v.setUint16(34,16,true);v.setUint32(40,data.byteLength-44,true);
+ return data;
+}
+test('W78 bounded WAV preview uses local PCM clock, trim, gain, one recovery and teardown',async()=>{
+ const {ctx,m,player,calls,sources}=await audioHarness({pcmSupport:true});
+ const bytes=previewWavFixture(),source={id:'wav',name:'sound.wav',type:'audio/wav',size:bytes.byteLength,duration:4};
+ sources.set('wav',{file:{size:bytes.byteLength,arrayBuffer:async()=>bytes},url:'blob:wav'});
+ ctx.owner=m.addImportedAudio(ctx.owner,source,'sound',0);await ctx.primeAudioPreview();
+ player.paused=false;assert.equal(ctx.syncAudioPreview(),true);await new Promise(resolve=>setImmediate(resolve));
+ const {mixer,nodes}=ctx.audioState(),entry=nodes.get('sound');
+ assert.ok(entry.ready);assert.equal(calls.decodes,1);assert.equal(calls.nodes,1);assert.deepEqual(calls.voices[0].args,[0,1,3]);
+ mixer.context.currentTime=.5;player.currentTime=3.5;assert.equal(ctx.syncAudioPreview(),true);assert.equal(entry.gain.gain.value,1);
+ calls.voices[0].onended();assert.equal(ctx.syncAudioPreview(),true);assert.ok(calls.voices[0].stopped);
+ assert.deepEqual(calls.voices[1].args,[0,1.5,2.5]);assert.equal(calls.decodes,1);
+ ctx.previewStop();assert.equal(nodes.size,0);assert.ok(calls.voices[1].stopped);assert.ok(calls.voices.every(v=>v.disconnected));assert.equal(entry.pcm,null);
+});
+test('W78 invalid WAV falls back to streaming and cancelled decode cannot start PCM',async()=>{
+ for(const cancel of [false,true]){
+  const {ctx,m,player,calls,sources,releaseDecode}=await audioHarness({pcmSupport:true,deferDecode:cancel});
+  const bytes=previewWavFixture();if(!cancel)new DataView(bytes).setUint16(20,17,true);
+  const source={id:'wav',name:'sound.wav',type:'audio/wav',size:bytes.byteLength,duration:4};
+  sources.set('wav',{file:{size:bytes.byteLength,arrayBuffer:async()=>bytes},url:'blob:wav'});
+  ctx.owner=m.addImportedAudio(ctx.owner,source,'sound',0);await ctx.primeAudioPreview();player.paused=false;ctx.syncAudioPreview();
+  await new Promise(resolve=>setImmediate(resolve));
+  if(cancel){assert.equal(calls.decodes,1);ctx.previewStop();releaseDecode();await new Promise(resolve=>setImmediate(resolve));assert.equal(ctx.audioState().nodes.size,0);}
+  else{assert.equal(calls.decodes,0);assert.equal(calls.nodes,2);assert.ok(ctx.audioState().nodes.get('sound').ready);ctx.previewStop();}
+  assert.equal(calls.voices.length,0);
+ }
+});
+
 test('real waveform logic renders decoded peaks and discards hidden/stale jobs without raw media reads beyond cap',async()=>{
  const h=await audioHarness();await h.ctx.showAudioWaveform();
  assert.equal(h.calls.reads,1);assert.equal(h.calls.draws,96);assert.equal(h.e.audioWave.hidden,false);
