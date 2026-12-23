@@ -87,10 +87,11 @@ try{
        const [dialogResult,inputResult]=await Promise.allSettled([confirmation,width===390?discard.tap():discard.press('Enter')]);
        if(dialogResult.status==='rejected')throw dialogResult.reason;
        if(inputResult.status==='rejected'&&inputResult.reason?.name!=='TimeoutError')throw inputResult.reason;
-       await page.waitForFunction(()=>document.querySelectorAll('#clips li').length===0&&
+       try{await page.waitForFunction(()=>document.querySelectorAll('#clips li').length===0&&
          document.querySelector('#editor').disabled&&document.querySelector('#undo').disabled&&document.querySelector('#redo').disabled&&
          !document.querySelector('#player').hasAttribute('src')&&document.querySelector('#export-panel').hidden&&
-         document.querySelector('#status').textContent==='Project discarded. Original files are untouched.');
+         document.querySelector('#status').textContent==='Project discarded. Original files are untouched.');}
+       catch(error){const state=await page.evaluate(()=>({clips:document.querySelectorAll('#clips li').length,editorDisabled:document.querySelector('#editor').disabled,undoDisabled:document.querySelector('#undo').disabled,redoDisabled:document.querySelector('#redo').disabled,hasSource:document.querySelector('#player').hasAttribute('src'),exportHidden:document.querySelector('#export-panel').hidden,status:document.querySelector('#status').textContent,witness:window.__layerDiscardWitness}));throw Error('Discard verification '+name+' '+width+': '+JSON.stringify({state,errors}),{cause:error});}
        const witness=await page.evaluate(()=>window.__layerDiscardWitness);
        assert.deepEqual(witness.clicks,[true],'exactly one genuine discard activation');
        if(width!==390)assert.equal(witness.enter,1,'desktop discard used genuine Enter input');

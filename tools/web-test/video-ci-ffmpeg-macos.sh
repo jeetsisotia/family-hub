@@ -22,8 +22,20 @@ export GNUPGHOME="$work/gnupg"
 mkdir -m 700 "$GNUPGHOME"
 bin="$(mktemp -d "$RUNNER_TEMP/sarah-ffmpeg-bin.XXXXXX")"
 fetch() {
-  curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
-    --connect-timeout 20 --max-time 180 --retry 2 --retry-max-time 360 "$1" -o "$2"
+  # Curl on a throttled runner has returned success after a 429 without
+  # creating the output file. Verify existence, retry with bounded backoff,
+  # and fail before verification/extraction if a download is incomplete.
+  local attempt
+  for attempt in 1 2 3; do
+    if curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+      --connect-timeout 20 --max-time 90 "$1" -o "$2" && [[ -s "$2" ]]; then
+      return 0
+    fi
+    rm -f "$2"
+    if [[ "$attempt" != 3 ]]; then sleep "$((attempt*15))"; fi
+  done
+  echo 'Native fixture download failed after bounded retries.' >&2
+  return 1
 }
 fetch "$base/0x1A660874.asc" "$work/publisher.asc"
 gpg --batch --import "$work/publisher.asc"

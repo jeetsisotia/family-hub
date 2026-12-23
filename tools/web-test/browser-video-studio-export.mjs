@@ -115,7 +115,17 @@ try{
       const ready=()=>page.waitForFunction(()=>!document.querySelector('#preview').hidden&&document.querySelector('#advancedStatus').textContent.startsWith('Paused preview ready'));
       await ready();
       const neutralRed=await centre();
-      assert.ok(Math.max(...neutralRed.slice(0,3))-Math.min(...neutralRed.slice(0,3))<35,'red band saturation affects decoded red pixels: '+JSON.stringify({source:originalRed,graded:neutralRed}));
+      // Native YUV/colour management can decode the nominal red as a
+      // slightly orange or magenta red. The documented neighboring hue
+      // weights blend smoothly, so assert the actual mathematical target,
+      // instead of assuming every decoder produced exactly hue zero.
+      const [r,g,b]=originalRed,chroma=r-Math.min(g,b),hue=60*(g-b)/chroma;
+      assert.ok(Math.abs(hue)<=15,'fixture must be inside the central red band: '+hue);
+      const t=Math.abs(hue)/(hue<0?45:30),retained=t*t*(3-2*t),mid=(r+Math.min(g,b))/2;
+      const expected=originalRed.slice(0,3).map(v=>Math.round(mid+(v-mid)*retained));
+      assert.ok(neutralRed.slice(0,3).every((v,i)=>Math.abs(v-expected[i])<=5)&&neutralRed[3]===255,
+        'red band saturation must match smooth hue weighting: '+JSON.stringify({source:originalRed,graded:neutralRed,expected}));
+      assert.ok(Math.max(...neutralRed.slice(0,3))-Math.min(...neutralRed.slice(0,3))<=chroma*.5+5,'red band must substantially desaturate source');
       assert.ok(await page.locator('#preview').evaluate(el=>el.width<=320&&el.height<=320&&el.width*el.height<=57600));
       assert.equal(await page.locator('#play').isDisabled(),true,'advanced clip playback gated');
       assert.equal(await page.locator('#playProject').isDisabled(),true,'advanced sequence playback gated');

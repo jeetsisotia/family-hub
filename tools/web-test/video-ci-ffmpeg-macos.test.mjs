@@ -17,7 +17,13 @@ function fixture(failure=''){
    assert.equal(real.status,0,name);symlinkSync(real.stdout.trim(),join(bin,name));
   }
   mock('uname','if [[ "$1" == -s ]]; then echo Darwin; elif [[ "$FAILURE" == arch ]]; then echo arm64; else echo x86_64; fi');
+  mock('sleep','printf "backoff %s\\n" "$*" >> "$EVENTS"');
   mock('curl',`printf 'fetch %s\\n' "$*" >> "$EVENTS"
+if [[ "$FAILURE" == missing ]]; then exit 0; fi
+if [[ "$FAILURE" == throttle && " $* " == *'/ffmpeg-9.1.zip '* && ! -f "$EVENTS.retry" ]]; then
+  printf 'throttled\\n' > "$EVENTS.retry"
+  exit 22
+fi
 while [[ "$1" != -o ]]; do shift; done
 printf 'fixture\\n' > "$2"`);
   mock('gpg',`case " $* " in
@@ -50,4 +56,11 @@ test('native fixture install fails closed on wrong publisher, bad signature, and
   assert.equal(path,'');
   assert.doesNotMatch(events,/extract /);
  }
+});
+
+test('native fixture download retries throttling and rejects a success response with no file',()=>{
+ const retry=fixture('throttle');assert.equal(retry.run.status,0,retry.run.stderr);assert.match(retry.events,/backoff 15/);
+ assert.equal(retry.events.split('\n').filter(l=>l.includes('/ffmpeg-9.1.zip ')).length,2);
+ const missing=fixture('missing');assert.notEqual(missing.run.status,0);assert.equal(missing.path,'');assert.doesNotMatch(missing.events,/import|verify |extract /);
+ assert.match(missing.run.stderr,/download failed after bounded retries/);
 });

@@ -139,7 +139,8 @@ try{
     assert.equal(await clips.nth(1).innerText(),center);
     const scrub=page.locator('#visualSeek');
     await scrub.focus();await scrub.press('End');
-    await page.waitForFunction(()=>document.querySelector('#visualTrack .visual-clip:last-child').getAttribute('aria-pressed')==='true'&&!document.querySelector('#trim').matches(':disabled'));
+    try{await page.waitForFunction(()=>document.querySelector('#visualTrack .visual-clip:last-child').getAttribute('aria-pressed')==='true'&&!document.querySelector('#trim').matches(':disabled'));}
+    catch(error){const state=await page.evaluate(()=>({seek:document.querySelector('#visualSeek').value,max:document.querySelector('#visualSeek').max,focused:document.activeElement?.id,trimDisabled:document.querySelector('#trim').matches(':disabled'),selected:[...document.querySelectorAll('#visualTrack .visual-clip')].map(el=>el.getAttribute('aria-pressed')),status:document.querySelector('#status').textContent}));throw Error('Keyboard End failed '+JSON.stringify(state),{cause:error});}
     assert.equal(await page.locator('#visualPlayhead').evaluate(el=>el.style.getPropertyValue('--playhead-pos')),'100%');
     await scrub.press('Home');
     await page.waitForFunction(()=>document.querySelector('#visualTrack .visual-clip:first-child').getAttribute('aria-pressed')==='true'&&!document.querySelector('#trim').matches(':disabled'));
@@ -151,7 +152,8 @@ try{
     assert.ok(await page.locator('#visualRuler .visual-ruler-tick').count()>fitTicks);
     assert.ok(await viewport.evaluate(el=>el.scrollWidth>=el.clientWidth*3.9),'zoom creates an internal scroll rail');
     await scrub.press('End');
-    await page.waitForFunction(()=>document.querySelector('#visualTrack .visual-clip:last-child').getAttribute('aria-pressed')==='true'&&!document.querySelector('#trim').matches(':disabled'));
+    try{await page.waitForFunction(()=>document.querySelector('#visualTrack .visual-clip:last-child').getAttribute('aria-pressed')==='true'&&!document.querySelector('#trim').matches(':disabled'));}
+    catch(error){const state=await page.evaluate(()=>({seek:document.querySelector('#visualSeek').value,max:document.querySelector('#visualSeek').max,focused:document.activeElement?.id,trimDisabled:document.querySelector('#trim').matches(':disabled'),selected:[...document.querySelectorAll('#visualTrack .visual-clip')].map(el=>el.getAttribute('aria-pressed')),status:document.querySelector('#status').textContent}));throw Error('Keyboard End failed '+JSON.stringify(state),{cause:error});}
     assert.ok(await viewport.evaluate(el=>el.scrollLeft>0),'zoom follows selected playhead');
     await zoom.selectOption('1');
     assert.equal(await viewport.evaluate(el=>el.scrollLeft),0);

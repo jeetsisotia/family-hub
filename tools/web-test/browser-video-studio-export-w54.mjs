@@ -51,7 +51,8 @@ try{
        await page.locator('#cancel').click();await page.waitForFunction(()=>!document.querySelector('#export').disabled,null,{timeout:20000});
        assert.equal(await page.locator('#result').isHidden(),true);await awaitCleanup();
        await page.locator('#export').click();
-       await page.waitForFunction(()=>!document.querySelector('#result').hidden,null,{timeout:120000});
+       try{await page.waitForFunction(()=>!document.querySelector('#result').hidden,null,{timeout:120000});}
+       catch(error){throw Error('Disk export '+name+' '+width+': '+JSON.stringify({status:await page.locator('#status').textContent(),progress:await page.locator('#progress').evaluate(el=>el.value),diagnostics:await page.locator('#exportSpec51').textContent(),errors}),{cause:error});}
        const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#download').click()]);
        const output=join(temp,'long-'+width+'-'+download.suggestedFilename());await download.saveAs(output);
        const info=JSON.parse(cmd('ffprobe',['-v','error','-show_streams','-show_format','-of','json',output]).toString());

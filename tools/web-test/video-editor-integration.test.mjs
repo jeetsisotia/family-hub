@@ -293,7 +293,11 @@ test('recorder accepts verified advancing frames and rejects incomplete or inter
      get playbackRate(){return this.rate;}
      set playbackRate(v){if(mode!=='speed wrong rate')this.rate=v;}
      pause(){this.paused=true;}
-     async play(){this.paused=false;active=this;frames=0;events.push(this===input?'play first':'play second');if(mode==='speed play reset')this.rate=1;}
+     async play(){
+       if(mode==='startup delay'){events.push('waiting for playback');assert.equal(recorder.state,'inactive');await new Promise(resolve=>setImmediate(resolve));assert.equal(recorder.state,'inactive');}
+       this.paused=false;active=this;frames=0;events.push(this===input?'play first':'play second');if(mode==='speed play reset')this.rate=1;
+       if(mode==='startup missed prefix')this.currentTime+=.12;
+     }
    }
    const input=new Video(),second=new Video(),probe=new Video();if(mode==='missing output audio')probe.audioTracks=[];let videoCount=0,draws=0,frames=0,recorder,active=input;
    const track=kind=>({kind,readyState:'live',stop(){this.readyState='ended';events.push('stop:'+kind);}});
@@ -350,7 +354,7 @@ test('recorder accepts verified advancing frames and rejects incomplete or inter
      prepareDissolveFrames:async(previous,incoming)=>{assert.equal(previous.id,'first');assert.equal(incoming.visualEffects.dissolve,1);events.push('transition prepared');return {duration:1,frames:[{close(){events.push('transition closed');}}]};},
      unload(v){events.push(v===input?'unload input':v===second?'unload second':'unload probe');v.pause();},
      signalCheck(s){if(s.aborted)throw new Error('cancelled');},aborted:()=>new Error('cancelled'),
-     setTimeout,clearTimeout,cancelAnimationFrame:clearImmediate,
+     setTimeout,clearTimeout,performance,cancelAnimationFrame:clearImmediate,
      requestAnimationFrame(fn){return setImmediate(()=>{
        frames++;
        active.currentTime=Math.min(3,active.currentTime+(mode==='clock drift frames'?.026:.1)*active.playbackRate);
@@ -425,11 +429,13 @@ test('recorder accepts verified advancing frames and rejects incomplete or inter
  ]){
    const {result,error}=await simulate(mode);assert.equal(result,undefined,mode);assert.match(String(error?.message),expected,mode);
  }
+ const delayed=await simulate('startup delay');assert.ifError(delayed.error);assert.ok(delayed.events.indexOf('started')>delayed.events.indexOf('play first'),'capture starts after the asynchronous playback startup');
+ const missed=await simulate('startup missed prefix');assert.equal(missed.result,undefined);assert.match(missed.error.message,/advanced before capture/);assert.ok(!missed.events.includes('started'));
  const irregular=await simulate('clock drift frames');assert.ifError(irregular.error);assert.ok(irregular.draws>=57&&irregular.draws<=61,'30 FPS must not accumulate drift at 26 ms sample intervals: '+irregular.draws);
  const success=await simulate('sequence valid');assert.ifError(success.error);assert.equal(success.result.duration,4);
  assert.deepEqual(success.gains,[1,.25]);assert.equal(success.events.filter(e=>e==='started').length,1);
  assert.equal(success.events.filter(e=>e==='recorder stopped').length,1);
- const order=['play first','pause encoder','unload input','load second','resume encoder','play second','recorder stopped','unload second'];
+ const order=['play first','started','pause encoder','unload input','load second','play second','resume encoder','recorder stopped','unload second'];
  assert.ok(order.every((e,i)=>i===0||success.events.indexOf(e)>success.events.indexOf(order[i-1])),JSON.stringify(success.events));
  assert.equal(success.progress.at(-1),1);assert.ok(success.progress.every((v,i)=>i===0||v>=success.progress[i-1]));
  for(const [mode,duration,rate] of [['speed slow',4,.5],['speed fast',1,2],['speed fast valid gap',1,2],['speed prefixed pitch',1,2],['sequence speed',5,.5]]){
@@ -1359,6 +1365,14 @@ test('visual scrub maps project time across clip speeds, updates both cursors an
  e.visualSeek.events.change();assert.equal(calls.choices.length,1);
  e.visualSeek.value='3';e.visualSeek.events.input();e.visualSeek.events.pointercancel();e.visualSeek.events.change();assert.equal(calls.choices.length,1);
  e.visualSeek.value='11';e.visualSeek.events.input();ctx.document.hidden=true;e.visualSeek.events.change();assert.equal(calls.choices.length,1);
+});
+
+test('visual scrub Home/End commit exact endpoints even without native range input events',async()=>{
+ const {ctx,e,calls}=await visualTimelineHarness();let prevented=0;
+ const press=key=>e.visualSeek.events.keydown({key,preventDefault(){prevented++;}});
+ press('End');assert.equal(e.visualPlayhead.style['--playhead-pos'],'100%');assert.equal(e.projectSeek.value,'12');assert.equal(calls.choices.at(-1).id,'b');
+ press('Home');assert.equal(e.visualPlayhead.style['--playhead-pos'],'0%');assert.equal(e.projectSeek.value,'0');assert.equal(calls.choices.at(-1).id,'a');assert.equal(prevented,2);
+ ctx.document.hidden=true;press('End');assert.equal(calls.choices.length,2);assert.equal(prevented,2);
 });
 
 test('zoom scales the rail without editing project, centers playhead and invalidates geometry during trim',async()=>{

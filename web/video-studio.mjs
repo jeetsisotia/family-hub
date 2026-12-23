@@ -2242,8 +2242,8 @@ function initVisualTimeline(){
   ui.seek.addEventListener('pointerdown',e=>{visualSeekPointer=true;scrubAlt62=!!e?.altKey;});
   ui.seek.addEventListener('pointermove',e=>{scrubAlt62=!!e?.altKey;});
   ui.seek.addEventListener('pointerup',()=>{visualSeekPointer=false;});
-  ui.seek.addEventListener('input',()=>{
-    if(busy()||loading||document.hidden)return;
+  const scrubInput=()=>{
+    if(busy()||loading||document.hidden||ui.seek.disabled)return;
     const t=timeline();let value=Number(ui.seek.value);
     if(!Number.isFinite(value)||value<0||value>t.duration||!t.segments.length)return;
     if(visualSeekPointer&&!scrubAlt62)value=visualSnapTime(ui,t,value,ui.seek.getBoundingClientRect().width);
@@ -2254,15 +2254,23 @@ function initVisualTimeline(){
     renderVisualPosition(ui,t,value);centerVisualTime(ui,t,value,true);
     const seek=$('projectSeek');if(seek)seek.value=String(value);
     const clock=$('projectTime');if(clock)clock.textContent=stamp(value)+' / '+stamp(t.duration);
-  });
-  ui.seek.addEventListener('change',()=>{
+  };
+  const scrubCommit=()=>{
     const pending=visualScrub;resetVisualScrub();
     if(!pending||pending.owner!==project()||pending.id!==selected||busy()||loading||document.hidden){refreshVisualTimeline();return;}
     try{const position=locateTimelineTime(timeline(),pending.time);if(position)void choose(position.segment.clipId,{time:position.sourceTime});}
     catch(e){status(errorText(e));refreshVisualTimeline();}
-  });
+  };
+  ui.seek.addEventListener('input',scrubInput);ui.seek.addEventListener('change',scrubCommit);
   for(const event of ['pointercancel','blur'])ui.seek.addEventListener(event,()=>{visualSeekPointer=false;scrubAlt62=false;if(visualScrub){resetVisualScrub();refreshVisualTimeline();}});
-  ui.seek.addEventListener('keydown',e=>{if(e.key==='Escape'&&visualScrub){resetVisualScrub();refreshVisualTimeline();}});
+  ui.seek.addEventListener('keydown',e=>{
+    if(e.key==='Escape'&&visualScrub){resetVisualScrub();refreshVisualTimeline();return;}
+    // Some native range implementations do not commit Home/End with step=any.
+    // Use the same validated scrub path, including both cursors and exact end.
+    if(!['Home','End'].includes(e.key)||busy()||loading||document.hidden||ui.seek.disabled)return;
+    e.preventDefault();visualSeekPointer=false;scrubAlt62=false;
+    ui.seek.value=String(e.key==='Home'?0:timeline().duration);scrubInput();scrubCommit();
+  });
 }
 // Audio nodes and waveform pixels never enter
 // persistent storage, and an old project/decoder cannot resume after teardown.
@@ -3674,7 +3682,8 @@ function recordingPosition(video,plan,lastTime){
   return {time,complete};
 }
 // Queue the actual encoder transition, not merely its synchronous state change.
-// No video is loaded or played across the boundary until the event arrives.
+// Loading waits for actual pause; drawing waits for actual resume. A bounded
+// initial source position is checked before and after starting capture.
 function recorderTransition(recorder,event,state,signal){
   return new Promise((resolve,reject)=>{
     let timer,done=false;
@@ -3747,7 +3756,7 @@ async function recordSequence(plan,mime,signal,onProgress){
   const out=document.createElement('canvas');
   const Audio=window.AudioContext||window.webkitAudioContext;const audio=new Audio();
   let transition=null,video=null,stream=null,recorder=null,mediaNode=null,gain=null,automation=null,nativePan=null,nativeProcessing=null,dest=null,mixOutput=null,animation=0,mixedNode=null,mixClock=null,mixedBuffer=null,nativeMix=null;
-  const chunks=[];let timeout,finishPlayback=null,recordingError=null,acceptingChunks=true,drawCount=0,disk=null,diskTransferred=false;
+  const chunks=[];let timeout,finishPlayback=null,recordingError=null,acceptingChunks=true,drawCount=0,disk=null,diskTransferred=false,captureMs=0,startupMs=0;
   const stopMixed=()=>{
     if(mixedNode){try{mixedNode.stop();}catch{}try{mixedNode.disconnect();}catch{}mixedNode=null;}
   };
@@ -3848,16 +3857,16 @@ async function recordSequence(plan,mime,signal,onProgress){
       if(index){
         await recorderTransition(recorder,'pause','paused',signal);checkLive('paused');
         closeSegment();await openSegment(segment,index);checkLive('paused');
-        await recorderTransition(recorder,'resume','recording',signal);checkLive('recording');
       }
       const activeVideo=video;
       const ended=new Promise((resolve,reject)=>{
-        let done=false,lastTime=activeVideo.currentTime,lastDrawIndex=-1,progressFrame=false,playing=false;
+        let done=false,lastTime=activeVideo.currentTime,lastDrawIndex=-1,progressFrame=false,playing=false,captureStart=null;
         const finish=e=>{
           if(done)return;done=true;cancelAnimationFrame(animation);clearTimeout(timeout);
           signal.removeEventListener('abort',cancel);activeVideo.removeEventListener('error',fail);
           activeVideo.removeEventListener('waiting',interrupt);activeVideo.removeEventListener('ended',onEnded);
           activeVideo.removeEventListener('ratechange',rateChange);
+          if(captureStart!==null)captureMs+=performance.now()-captureStart;
           activeVideo.pause();stopMixed();e?reject(e):resolve();
         };
         finishPlayback=finish;
@@ -3890,8 +3899,22 @@ async function recordSequence(plan,mime,signal,onProgress){
         activeVideo.addEventListener('waiting',interrupt,{once:true});activeVideo.addEventListener('ended',onEnded,{once:true});
         activeVideo.addEventListener('ratechange',rateChange);
         timeout=setTimeout(()=>finish(new Error('Export timed out; no file was saved.')),Math.ceil((segmentDuration+15)*1000));
-        try{
-          signalCheck(signal);if(index===0)recorder.start(250);checkLive('recording');
+        const requestedAt=performance.now();
+        const beginCapture=async()=>{
+          if(done){activeVideo.pause();return;}
+          signalCheck(signal);checkLive(index===0?'inactive':'paused');
+          // Never record the silent/still-frame wait before play() resolves.
+          // Conversely, fail closed if native playback has already advanced
+          // more than one target frame: an omitted prefix is not acceptable.
+          const checkPrefix=()=>{
+            const {time,complete}=recordingPosition(activeVideo,segment,clip.start);
+            if(complete||(time-clip.start)/segment.speed>1/(plan.fps??30)+RECORD_END_EPSILON)
+              throw new Error('Playback advanced before capture could start. No file was saved.');
+          };
+          checkPrefix();startupMs+=performance.now()-requestedAt;
+          captureStart=performance.now();
+          if(index===0)recorder.start(250);else await recorderTransition(recorder,'resume','recording',signal);
+          if(done)return;checkLive('recording');checkPrefix();
           if(plan.audioMix){
             mixClock=audio.currentTime;
             if(nativeMix){
@@ -3907,8 +3930,9 @@ async function recordSequence(plan,mime,signal,onProgress){
               mixedNode.start(mixClock,segment.projectStart,segmentDuration);
             }
           }
-          activeVideo.play().then(()=>{if(!done)try{verifyRecordingRate(activeVideo,segment.speed);playing=true;animation=requestAnimationFrame(draw);}catch(e){finish(e);}},finish);
-        }catch(e){finish(e);}
+          playing=true;animation=requestAnimationFrame(draw);
+        };
+        try{signalCheck(signal);activeVideo.play().then(beginCapture).catch(finish);}catch(e){finish(e);}
       });
       await Promise.race([ended,stopped.then(()=>{throw new Error('Recorder stopped before the clip ended.');})]);finishPlayback=null;
       checkLive('recording');
@@ -3924,7 +3948,7 @@ async function recordSequence(plan,mime,signal,onProgress){
     try{
       await loadVideo(probe,url,signal,12000,type.toLowerCase().startsWith('video/webm'));
       if(probe.videoWidth!==plan.width||probe.videoHeight!==plan.height||!Number.isFinite(probe.duration)||Math.abs(probe.duration-plan.duration)>Math.min(.35,Math.max(.10,plan.duration*.10)))
-        throw new Error('Export duration or dimensions could not be verified (decoded '+probe.videoWidth+' × '+probe.videoHeight+', '+probe.duration.toFixed(3)+' s; expected '+plan.width+' × '+plan.height+', '+plan.duration.toFixed(3)+' s). No file was saved.');
+        throw new Error('Export duration or dimensions could not be verified (decoded '+probe.videoWidth+' × '+probe.videoHeight+', '+probe.duration.toFixed(3)+' s; expected '+plan.width+' × '+plan.height+', '+plan.duration.toFixed(3)+' s; capture wall '+(captureMs/1000).toFixed(3)+' s; playback startup '+(startupMs/1000).toFixed(3)+' s). No file was saved.');
       await seekVideo(probe,0,signal);
       if(probe.readyState<2||probe.seeking||probe.ended||!Number.isFinite(probe.currentTime)||Math.abs(probe.currentTime)>RECORD_END_EPSILON)
         throw new Error('The recorded video could not be decoded. No file was saved.');

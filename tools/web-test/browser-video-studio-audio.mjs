@@ -50,7 +50,8 @@ try{
       await page.locator('#audio59Review').click();
       await page.waitForFunction(()=>!document.querySelector('#audio59Apply').disabled,{},{timeout:20000});
       assert.match(await page.locator('#audio59Info').innerText(),/Raw trim: RMS/);
-      await page.locator('#audio59Apply').click();assert.notEqual(await page.locator('#audioNormalizationValue').innerText(),'Off');
+      try{await page.locator('#audio59Apply').click();}catch(error){throw Error('Reviewed gain input '+name+' '+width+': '+JSON.stringify({status:await page.locator('#status').textContent(),gain:await page.locator('#audioNormalizationValue').innerText(),disabled:await page.locator('#audio59Apply').isDisabled()}),{cause:error});}
+      assert.notEqual(await page.locator('#audioNormalizationValue').innerText(),'Off');
       await page.locator('#undo').click();await page.waitForFunction(()=>!document.querySelector('#clipApplyAudio').matches(':disabled'));await assertBluePreview();
     }
     await page.locator('#clipFadeIn').fill('.5');await page.locator('#clipFadeOut').fill('.5');await page.locator('#clipMute').check();
