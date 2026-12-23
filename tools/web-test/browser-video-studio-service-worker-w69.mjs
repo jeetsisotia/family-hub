@@ -148,11 +148,14 @@ try{
    const draft=join(temp,name+'-offline.json');await save('#draftDownload',draft);assert.equal(JSON.parse(await readFile(draft,'utf8')).clips.length,1);
    // Keep the working project open while a second release is downloaded.
    stage='waiting update';console.log('OFFLINE STAGE',name,stage);networkUnavailable=false;deployed=true;
+   console.log('OFFLINE UPDATE STEP',name,'request native registration update');
    await page.evaluate(async()=>{const reg=await navigator.serviceWorker.getRegistration();await reg.update();});
+   console.log('OFFLINE UPDATE STEP',name,'native update request acknowledged');
    await page.waitForFunction(async()=>!!(await navigator.serviceWorker.getRegistration())?.waiting,null,{timeout:45000});
+   console.log('OFFLINE UPDATE STEP',name,'waiting worker verified');
    assert.equal(await page.locator('#clips li').count(),1);
    const marker=p=>p.evaluate(()=>getComputedStyle(document.documentElement).getPropertyValue('--w69-fixture-release').trim());
-   const old=await open();assert.equal(await old.evaluate(()=>!!navigator.serviceWorker.controller),true,'new tab must be controlled');if(engine===chromium)assert.equal(navigationEvidence.get(old).fromWorker,true,'old-release navigation must come from the worker');assert.equal(await marker(old),'','new tabs under old active worker still use its release');await old.close();await page.bringToFront();
+   console.log('OFFLINE UPDATE STEP',name,'open second tab on old release');const old=await open();assert.equal(await old.evaluate(()=>!!navigator.serviceWorker.controller),true,'new tab must be controlled');if(engine===chromium)assert.equal(navigationEvidence.get(old).fromWorker,true,'old-release navigation must come from the worker');assert.equal(await marker(old),'','new tabs under old active worker still use its release');await old.close();await page.bringToFront();console.log('OFFLINE UPDATE STEP',name,'old release preserved in second tab');
    await page.locator('#offlinePanel69 > summary').click();await page.locator('#offlineCheck69').click();
    await page.waitForFunction(()=>document.querySelector('#offlineStatus69').textContent.includes('update is waiting'));
    stage='activate update';console.log('OFFLINE STAGE',name,stage);await page.close();

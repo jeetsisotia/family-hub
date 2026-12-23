@@ -2,6 +2,7 @@
 // Test phone-sized touch emulation, waveform, meters, draft restore and
 // downloaded mixed audio. Emulation is not physical iPhone verification.
 import assert from 'node:assert/strict';
+import {verifyTouchActivation} from './video-browser-trusted-input.mjs';
 import {ensureEditedExport80,waitEditedExport80} from './video-browser-export-fallback.mjs';
 import {createServer} from 'node:http';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
@@ -162,8 +163,10 @@ try{
     await page.locator('#mediaPanel61 summary').click();
     await page.locator('#mediaSearch61').fill('tone.wav');
     await page.locator('#mediaBinName61').fill('Music');
-    await (width===390?page.locator('#mediaBinApply61').tap():page.locator('#mediaBinApply61').press('Enter'));
-    assert.match(await page.locator('#mediaDetail61').innerText(),/Music/);
+    assert.doesNotMatch(await page.locator('#mediaDetail61').innerText(),/Bin: Music/);
+    const binCommitted=async()=>assert.match(await page.locator('#mediaDetail61').innerText(),/Bin: Music/);
+    if(width===390)await verifyTouchActivation(page,'#mediaBinApply61',binCommitted);
+    else{await page.locator('#mediaBinApply61').press('Enter');await binCommitted();}
     assert.equal(await page.locator('#export').isEnabled(),soundtrackExportAvailable);
     if(soundtrackExportAvailable){
       await (width===390?page.locator('#export').tap():page.locator('#export').click());await waitEditedExport80(page);

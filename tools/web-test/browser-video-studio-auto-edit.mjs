@@ -3,6 +3,7 @@
 // --oracle-only checks synthetic media and the local planner, NOT browser
 // playback, actual Safari/Android, or release readiness.
 import assert from 'node:assert/strict';
+import {verifyTouchActivation} from './video-browser-trusted-input.mjs';
 import {createHash} from 'node:crypto';
 import {createServer} from 'node:http';
 import {mkdtemp,readFile,writeFile,rm} from 'node:fs/promises';
@@ -202,8 +203,8 @@ async function browserCheck(browser,origin,context,hashes){
     for(const preset of ['reels','story','post','vlog','cinematic','travel','custom'])assert.ok(options.includes(preset),'missing '+preset+' format');
     await mode.selectOption('custom');
     await page.locator('#autoEditTarget').fill('4');
-    await (context.hasTouch?analyze.tap():analyze.click());
-    await completedDraft();
+    if(context.hasTouch)await verifyTouchActivation(page,'#autoEditAnalyze',completedDraft);
+    else{await analyze.click();await completedDraft();}
     assert.ok(await apply.count()>=2,'actual decoded footage must offer distinct alternatives: '+await page.locator('#autoEditStatus').innerText()+'; cards='+await apply.count()+'; decoded sample evidence='+JSON.stringify(await page.evaluate(()=>window.__autoEditFixture.sampleEvidence)));
     const progress=await page.locator('#autoEditProgress').evaluate(el=>({value:el.value,max:el.max}));
     assert.ok(progress.max>0&&progress.value===progress.max,'sample progress completed');
@@ -231,8 +232,8 @@ async function browserCheck(browser,origin,context,hashes){
     await apply.first().waitFor({state:'detached'});
     assert.deepEqual(await snapshot(page),before);
     // Repeat analysis for actual explicit application.
-    await (context.hasTouch?analyze.tap():analyze.click());
-    await completedDraft();
+    if(context.hasTouch)await verifyTouchActivation(page,'#autoEditAnalyze',completedDraft);
+    else{await analyze.click();await completedDraft();}
     await apply.first().click();
     await page.waitForFunction(()=>!document.querySelector('#editor').disabled&&document.querySelector('#clips li'));
     const edited=await snapshot(page);
@@ -268,14 +269,14 @@ async function browserCheck(browser,origin,context,hashes){
     assert.equal(await apply.count(),0,'cancelled analysis cannot expose a stale suggestion');
     assert.deepEqual(await snapshot(page),restored,'cancellation does not change project or history');
     // Fresh success after cancel; changing mode invalidates old candidates.
-    await (context.hasTouch?analyze.tap():analyze.click());
-    await completedDraft();
+    if(context.hasTouch)await verifyTouchActivation(page,'#autoEditAnalyze',completedDraft);
+    else{await analyze.click();await completedDraft();}
     await mode.selectOption('reels');
     await apply.first().waitFor({state:'detached'});
     assert.deepEqual(await snapshot(page),restored);
     // Actual preset application must change framing, not just offer a label.
-    await (context.hasTouch?analyze.tap():analyze.click());
-    await completedDraft();
+    if(context.hasTouch)await verifyTouchActivation(page,'#autoEditAnalyze',completedDraft);
+    else{await analyze.click();await completedDraft();}
     assert.match(await page.locator('#autoEditStatus').innerText(),/9:16/);
     await apply.first().click();
     await page.waitForFunction(()=>!document.querySelector('#editor').disabled&&document.querySelector('#projectAspect').value==='9:16');
