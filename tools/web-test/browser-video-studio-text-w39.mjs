@@ -42,7 +42,7 @@ try{
        if(w60){
          await page.locator('#captionReview60 summary').click();
          assert.match(await page.locator('#captionAuditSummary60').innerText(),/1 caption/);
-         await page.locator('#captionNudgeForward60').click();
+         if(width===390)await page.locator('#captionNudgeForward60').tap();else if(name==='WebKit')await page.locator('#captionNudgeForward60').press('Enter');else await page.locator('#captionNudgeForward60').click();
          assert.ok(Number(await page.locator('#textCueStart').inputValue())>.25);
          await page.locator('#captionNudgeBack60').click();
          await page.locator('#captionAuditGo60').click();

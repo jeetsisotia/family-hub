@@ -33,6 +33,26 @@ const server=createServer((req,res)=>{
  const body=deployed&&name==='video-studio.css'?css:assets.get(name)??Buffer.from(name===''||name.endsWith('.html')?'<!doctype html><title>Parent shell fixture</title>':'/* static parent fixture */');
  res.writeHead(200,{'Content-Type':mime(name),'Cache-Control':'no-store'}).end(body);
 });
+async function diagnoseControl(context){
+ const probe=createServer((req,res)=>{
+  if(req.url==='/sw.js'){res.writeHead(200,{'Content-Type':'text/javascript','Cache-Control':'no-store'}).end("self.addEventListener('fetch',e=>{if(new URL(e.request.url).pathname==='/probe-data')e.respondWith(new Response('controlled'));});");return;}
+  if(req.url==='/probe-data'){res.writeHead(200,{'Content-Type':'text/plain','Cache-Control':'no-store'}).end('network');return;}
+  res.writeHead(200,{'Content-Type':'text/html','Cache-Control':'no-store'}).end('<!doctype html><meta name="viewport" content="width=device-width"><a id="open" href="/fresh.html" target="_blank" rel="noopener">Open probe</a>');
+ });
+ let initial,fresh;
+ try{
+  await new Promise((resolve,reject)=>{probe.once('error',reject);probe.listen(0,'127.0.0.1',resolve);});
+  const origin='http://127.0.0.1:'+probe.address().port;
+  initial=await context.newPage();await initial.goto(origin+'/',{timeout:10000});
+  await initial.evaluate(()=>navigator.serviceWorker.register('/sw.js',{updateViaCache:'none'}));
+  await initial.waitForFunction(async()=>((await navigator.serviceWorker.getRegistration())?.active?.state==='activated'),null,{timeout:10000});
+  [fresh]=await Promise.all([context.waitForEvent('page',{timeout:10000}),initial.locator('#open').click({timeout:10000})]);
+  await fresh.waitForURL(origin+'/fresh.html',{waitUntil:'load',timeout:10000});
+  const info=await fresh.evaluate(async()=>({controller:navigator.serviceWorker.controller?.state??null,active:(await navigator.serviceWorker.getRegistration())?.active?.state??null,marker:await fetch('/probe-data',{cache:'no-store'}).then(r=>r.text())}));
+  console.log('INDEPENDENT CHROMIUM SERVICE WORKER CONTROL PROBE',JSON.stringify(info));
+ }catch(e){console.error('INDEPENDENT CHROMIUM SERVICE WORKER CONTROL PROBE ERROR',e.message);}
+ finally{await fresh?.close().catch(()=>{});await initial?.close().catch(()=>{});if(probe.listening)await new Promise(resolve=>{probe.close(resolve);probe.closeAllConnections();});}
+}
 const temp=await mkdtemp(join(tmpdir(),'sarah-offline-w69-')),clip=join(temp,'local.mp4');
 let failed=0;
 try{
@@ -112,7 +132,8 @@ try{
    stage='updated offline reopen';await newPage.close();networkUnavailable=true;page=await open();assert.equal(await page.evaluate(()=>!!navigator.serviceWorker.controller),true);assert.equal(await marker(page),'second');
    assert.deepEqual(errors,[]);console.log('PASS',name,'offline import / exact copy / lazy draft / waiting update / offline new release',requests,'static server requests',offlineRequests,'blocked network requests');
   }catch(error){failed++;console.error('FAIL',name,stage,error.stack??error.message);
-   if(page&&!page.isClosed())try{console.error('OFFLINE STATUS',await page.locator('#offlineStatus69').textContent({timeout:1500}));console.error('WORKER STATE',await page.evaluate(async()=>{const r=await navigator.serviceWorker.getRegistration();return {controller:navigator.serviceWorker.controller?.state??null,active:r?.active?.state??null,waiting:r?.waiting?.state??null,installing:r?.installing?.state??null,scope:r?.scope??null,caches:await caches.keys()};}));}catch{}}
+   if(page&&!page.isClosed())try{console.error('OFFLINE STATUS',await page.locator('#offlineStatus69').textContent({timeout:1500}));console.error('WORKER STATE',await page.evaluate(async()=>{const r=await navigator.serviceWorker.getRegistration();return {controller:navigator.serviceWorker.controller?.state??null,active:r?.active?.state??null,waiting:r?.waiting?.state??null,installing:r?.installing?.state??null,scope:r?.scope??null,caches:await caches.keys()};}));}catch{}
+   if(engine===chromium&&context&&stage==='controlled reopen')await diagnoseControl(context);}
   finally{await context?.close();await browser?.close();}
  }
  if(failed)process.exitCode=1;

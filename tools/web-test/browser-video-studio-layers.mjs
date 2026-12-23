@@ -72,7 +72,8 @@ try{
        }else console.log('SKIP',name,width,'recording capability unavailable');
        // Moving layer has an independent offset, loops and shares the
        // exact source-time frame mapping in preview and recorded output.
-       page.once('dialog',d=>d.accept());await page.locator('#clear').click();
+       const confirmation=page.waitForEvent('dialog').then(async d=>{assert.equal(d.type(),'confirm');await d.accept();});
+       await Promise.all([confirmation,width===390?page.locator('#clear').tap():page.locator('#clear').press('Enter')]);
        await page.locator('#files').setInputFiles(video);await page.waitForFunction(()=>!document.querySelector('#visualLayerFile').disabled);
        await page.locator('#visualLayerFile').setInputFiles(motion);
        await page.waitForFunction(()=>!document.querySelector('#visualLayerVideoFields').hidden&&!document.querySelector('#visualLayerFile').disabled,{},{timeout:65000});

@@ -386,3 +386,10 @@ summary{min-height:44px;cursor:pointer;padding-block:8px;}
 .controls input[type=file] {contain:inline-size paint;overflow:hidden;text-overflow:ellipsis;}
 .controls label:not(.add):has(> input[type=file]) {overflow:clip;overflow-clip-margin:4px;}
 .controls input[type=file]:focus-visible {outline-offset:-3px;}
+
+/* The selected text of a native WebKit select can overflow its assigned
+   border box even when the select itself fits. Keep the native option menu
+   and its full names, but contain the closed control in its label. */
+.controls label:has(> select) {overflow:hidden;}
+.controls label > select {contain:inline-size paint;overflow:hidden;text-overflow:ellipsis;}
+.controls label > select:focus-visible {outline-offset:-3px;}

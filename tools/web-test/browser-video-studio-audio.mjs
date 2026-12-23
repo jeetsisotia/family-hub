@@ -59,8 +59,10 @@ try{
     assert.equal(await page.locator('#clipMute').isChecked(),true);
     await page.locator('#audioFiles').setInputFiles(audio);
     await page.waitForFunction(()=>document.querySelectorAll('#audioTracks button').length===2&&!document.querySelector('#audioApplyTrack').matches(':disabled'));
+    const clipReady=async()=>{try{await page.waitForFunction(()=>!document.querySelector('#clipApplyAudio').matches(':disabled'));}
+       catch(error){const info=await page.evaluate(()=>{const v=document.querySelector('#player');return {status:document.querySelector('#status').textContent,ready:v.readyState,time:v.currentTime,seeking:v.seeking,editorDisabled:document.querySelector('#editor').disabled};});throw Error('Audio edit preview unavailable: '+JSON.stringify({engine:name,width,...info}),{cause:error});}};
     if(w59){
-      await page.locator('#clipMute').uncheck();await page.locator('#clipApplyAudio').click();
+      await clipReady();await page.locator('#clipMute').uncheck();await page.locator('#clipApplyAudio').click();
       await page.locator('#audioTracks button').nth(1).click();
       await page.locator('#audio59Duck').click();await page.waitForFunction(()=>!document.querySelector('#audio59Apply').disabled,{},{timeout:20000});
       assert.match(await page.locator('#audio59Info').innerText(),/activity interval/);
@@ -79,7 +81,7 @@ try{
     assert.ok(first,'decoded waveform displayed in timeline');
     await strips.nth(1).focus();await strips.nth(1).press('Shift+ArrowRight');
     assert.equal(Number(await page.locator('#audioOffset').inputValue()),1);
-    await page.locator('#undo').click();await page.waitForFunction(()=>!document.querySelector('#clipApplyAudio').matches(':disabled'));
+    await page.locator('#undo').click();await clipReady();
     await page.locator('#audioTracks button').nth(1).click();
     assert.equal(Number(await page.locator('#audioOffset').inputValue()),0);
     await page.locator('#audioShowWave').click();await page.waitForFunction(()=>document.querySelector('#audioWaveStatus').textContent.includes('Cached'));
@@ -87,7 +89,7 @@ try{
     const trim=page.locator('.audio-trim-start');await trim.scrollIntoViewIfNeeded();const box=await trim.boundingBox(),lane=await trim.locator('..').boundingBox();
     await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.down();await page.mouse.move(box.x+box.width/2+lane.width/12,box.y+box.height/2,{steps:5});await page.mouse.up();
     await page.waitForFunction(()=>Number(document.querySelector('#audioStart').value)>.3);
-    await page.locator('#undo').click();await page.waitForFunction(()=>!document.querySelector('#clipApplyAudio').matches(':disabled'));
+    await page.locator('#undo').click();await clipReady();
     await page.locator('#audioTracks button').nth(1).click();assert.equal(Number(await page.locator('#audioStart').inputValue()),0);
     await page.locator('#audioKeyTime').fill('0');await page.locator('#audioKeyGain').fill('50');await page.locator('#audioKeySet').click();
     await page.locator('#audioKeyTime').fill('4');await page.locator('#audioKeyGain').fill('100');await page.locator('#audioKeySet').click();

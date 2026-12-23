@@ -181,3 +181,15 @@ test('release preview waits for a drawable paused MP4 frame without treating opa
  const count=draws;await ctx.waitForDrawablePreview85(v,{type:'video/webm'},0,ac.signal);assert.equal(draws,count);
  ac.abort();await assert.rejects(ctx.waitForDrawablePreview85(v,{type:'video/mp4'},0,ac.signal),/cancelled/);assert.equal(draws,count);
 });
+
+test('release preview performs one bounded exact-time re-seek when a reused decoder stays undrawable',async()=>{
+ const {readFile}=await import('node:fs/promises'),{runInNewContext}=await import('node:vm');
+ const source=await readFile(new URL('../../web/video-studio.mjs',import.meta.url),'utf8');
+ let draws=0,opaque=false,time=1;const seeks=[],ac=new AbortController();
+ const v={readyState:4,seeking:false,duration:4,get currentTime(){return time;},set currentTime(t){time=t;seeks.push(t);if(seeks.length===2)opaque=true;}};
+ const scratch={width:4,height:4,getContext(){return {clearRect(){},drawImage(){draws++;},getImageData(){return {data:Uint8Array.from([0,0,0,opaque?255:0])};}};}};
+ const ctx={document:{createElement:()=>scratch},signalCheck:s=>{if(s?.aborted)throw Error('cancelled');},waitFor(_v,event,_s,timeout){assert.equal(event,'seeked');assert.equal(timeout,1500);return Promise.resolve();},setTimeout(resolve){queueMicrotask(resolve);}};
+ runInNewContext(source.slice(source.indexOf('async function waitForDrawablePreview85('),source.indexOf('function colourSupported(')),ctx);
+ await ctx.waitForDrawablePreview85(v,{type:'video/mp4'},1,ac.signal);
+ assert.deepEqual(seeks,[1.05,1]);assert.equal(time,1);assert.equal(draws,21);assert.equal(scratch.width,1);
+});

@@ -173,6 +173,16 @@ async function waitForDrawablePreview85(video,source,target,signal){
           if(pixels.some((value,index)=>index%4===3&&value!==0))return;
         }catch{}
       }
+      // On a reused decoder (undo, audio import or project seek), merely
+      // waiting may leave its previous paused surface latched. Seek away
+      // and return once, never substitute a different time or start audio.
+      if(attempt===19&&!video.seeking&&Number.isFinite(video.duration)&&video.duration>.1&&Math.abs(video.currentTime-target)<=.05){
+        const away=target+.05<video.duration?target+.05:Math.max(0,target-.05);
+        if(Math.abs(away-target)>.005){
+          const reseek=async time=>{signalCheck(signal);const ready=waitFor(video,'seeked',signal,1500);video.currentTime=time;await ready;signalCheck(signal);};
+          await reseek(away);await reseek(target);
+        }
+      }
       if(attempt<59)await new Promise(resolve=>setTimeout(resolve,25));
     }
     throw new Error('The video preview did not provide a decoded frame. Select the clip to retry.');
