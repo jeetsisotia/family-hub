@@ -240,6 +240,15 @@ async function sampleClip(clip,times,file,signal,onSample,smart=false){
         catch{return null;}finally{frame?.close();}
       };
       let data=capture();
+      if(!visible(data)&&smart===false){
+        // WebKit can expose an opaque native frame at the exact paused seek
+        // even when the direct canvas path is transparent. Try that surface
+        // before seeking elsewhere: an unnecessary alternate seek can leave
+        // the native surface showing the alternate scene despite correct
+        // currentTime readback. Other analysis modes retain their established
+        // recovery order; genuine opaque black footage remains valid.
+        const frame=nativeFrame();if(frame&&visible(frame))data=frame;
+      }
       if(!visible(data)){
         // One bounded seek away and back to the exact sample target.
         const alternate=target-clip.start>clip.end-target?(target+clip.start)/2:(target+clip.end)/2;

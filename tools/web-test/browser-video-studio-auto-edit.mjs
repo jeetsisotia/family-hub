@@ -67,6 +67,11 @@ function generate(path,{width,height},index){
     '-filter_complex','[0:v][1:v][2:v]concat=n=3:v=1:a=0[v]','-map','[v]','-map','3:a',
     '-c:v','libx264','-threads','1','-pix_fmt','yuv420p','-c:a','aac','-movflags','+faststart','-y',path]);
 }
+function sceneMatches(name,time,{r,g,b,colorful}){
+  return name==='landscape.mp4'?
+    (time<2?Math.min(r,g,b)>100&&Math.max(r,g,b)<155&&colorful<.05:time<4?colorful>.2:Math.max(r,g,b)<20):
+    (time<2?colorful>.2:time<4?r>180&&g<40&&b<40:b>180&&r<40&&g<40);
+}
 async function calibrate(){
   let project=newProject();
   for(let i=0;i<paths.length;i++){
@@ -84,7 +89,12 @@ async function calibrate(){
     const samples=times.map(time=>{
       const rgba=ff(['-v','error','-ss',String(time),'-i',paths[i],'-frames:v','1','-vf','scale='+width+':'+height,
         '-pix_fmt','rgba','-f','rawvideo','pipe:1']);
-      assert.equal(rgba.length,width*height*4);return {time,width,height,pixels:new Uint8Array(rgba)};
+      assert.equal(rgba.length,width*height*4);
+      let r=0,g=0,b=0,colorful=0;
+      for(let j=0;j<rgba.length;j+=4){r+=rgba[j];g+=rgba[j+1];b+=rgba[j+2];if(Math.max(rgba[j],rgba[j+1],rgba[j+2])-Math.min(rgba[j],rgba[j+1],rgba[j+2])>35)colorful++;}
+      const n=rgba.length/4,stats={r:r/n,g:g/n,b:b/n,colorful:colorful/n};
+      assert.ok(sceneMatches(basename(paths[i]),time,stats),'synthetic scene oracle '+basename(paths[i])+' '+time+' s '+JSON.stringify(stats));
+      return {time,width,height,pixels:new Uint8Array(rgba)};
     });
     return analyzeClipFrames(project.clips[i],samples);
   });
@@ -157,13 +167,13 @@ async function browserCheck(browser,origin,context,hashes){
       if(source instanceof HTMLVideoElement&&source.hasAttribute('data-video-analysis-decoder')&&this.canvas.width<=96&&this.canvas.height<=96){
         marked.set(this,{path:'video',name:window.__autoEditFixture.localFiles.get(source.currentSrc)?.name??'',time:source.currentTime});
       }else if(typeof VideoFrame==='function'&&source instanceof VideoFrame&&this.canvas.width<=96&&this.canvas.height<=96){
-        marked.set(this,{path:'VideoFrame',time:source.timestamp/1e6});
+        marked.set(this,{path:'VideoFrame',name:marked.get(this)?.name??'',time:source.timestamp/1e6});
       }else marked.delete(this);
       return out;
     };
     CanvasRenderingContext2D.prototype.getImageData=function(...args){
       const out=read.apply(this,args),sample=marked.get(this),evidence=window.__autoEditFixture.sampleEvidence;
-      if(sample&&evidence.length<100){const a=out.data;let alpha=0,r=0,g=0,b=0;for(let i=0;i<a.length;i+=4){r+=a[i];g+=a[i+1];b+=a[i+2];alpha+=a[i+3];}const n=a.length/4;evidence.push({...sample,r:Math.round(r/n),g:Math.round(g/n),b:Math.round(b/n),alpha:Math.round(alpha/n)});}
+      if(sample&&evidence.length<100){const a=out.data;let alpha=0,r=0,g=0,b=0,colorful=0;for(let i=0;i<a.length;i+=4){r+=a[i];g+=a[i+1];b+=a[i+2];alpha+=a[i+3];if(a[i+3]>0&&Math.max(a[i],a[i+1],a[i+2])-Math.min(a[i],a[i+1],a[i+2])>35)colorful++;}const n=a.length/4;evidence.push({...sample,r:Math.round(r/n),g:Math.round(g/n),b:Math.round(b/n),alpha:Math.round(alpha/n),colorful:colorful/n});}
       return out;
     };
     const makeURL=URL.createObjectURL.bind(URL),revokeURL=URL.revokeObjectURL.bind(URL);
@@ -206,6 +216,16 @@ async function browserCheck(browser,origin,context,hashes){
     if(context.hasTouch)await verifyTouchActivation(page,'#autoEditAnalyze',completedDraft);
     else{await analyze.click();await completedDraft();}
     assert.ok(await apply.count()>=2,'actual decoded footage must offer distinct alternatives: '+await page.locator('#autoEditStatus').innerText()+'; cards='+await apply.count()+'; decoded sample evidence='+JSON.stringify(await page.evaluate(()=>window.__autoEditFixture.sampleEvidence)));
+    // The generated footage has known gray/test-pattern/black and
+    // bars/red/blue two-second scenes. Require actual sampled pixels at
+    // every requested interior position, not merely the requested clock.
+    const evidence=await page.evaluate(()=>window.__autoEditFixture.sampleEvidence);
+    for(const name of ['landscape.mp4','portrait.mp4'])for(let i=0;i<12;i++){
+      const time=.25+i*.5;
+      const frame=evidence.filter(e=>e.name===name&&Math.abs(e.time-time)<=.05&&e.alpha>=240).at(-1);
+      assert.ok(frame,'missing opaque sample '+name+' '+time+' s');
+      assert.ok(sceneMatches(name,time,frame),'wrong decoded scene '+name+' '+time+' s: '+JSON.stringify(frame));
+    }
     const progress=await page.locator('#autoEditProgress').evaluate(el=>({value:el.value,max:el.max}));
     assert.ok(progress.max>0&&progress.value===progress.max,'sample progress completed');
     assert.equal(await page.locator('#autoEditProgressRow').isHidden(),true);

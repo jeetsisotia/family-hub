@@ -62,6 +62,15 @@ function fakeBrowser(t,config={}){
     }
   }
   if(config.mutedPrime)Video.prototype.play=function(){this.paused=false;this._currentTime+=config.primeDrift??.01;return Promise.resolve();};
+  class NativeFrame {
+    constructor(video){this.video=video;state.nativeFrames=(state.nativeFrames??0)+1;}
+    close(){state.closedFrames=(state.closedFrames??0)+1;}
+  }
+  if(config.nativeSurface){
+    const original=Object.getOwnPropertyDescriptor(globalThis,'VideoFrame');
+    Object.defineProperty(globalThis,'VideoFrame',{configurable:true,value:NativeFrame});
+    t.after(()=>{if(original)Object.defineProperty(globalThis,'VideoFrame',original);else delete globalThis.VideoFrame;});
+  }
   globalThis.document={createElement(tag){
     if(tag==='video')return new Video();
     assert.equal(tag,'canvas');
@@ -71,14 +80,23 @@ function fakeBrowser(t,config={}){
       return {
         fillStyle:'',fillRect(){},clearRect(){},
         drawImage(video,x,y,w,h){
+          const native=video instanceof NativeFrame;if(native)video=video.video;
           assert.equal(video.readyState,2);assert.equal(video.seeking,false);assert.ok(video.paused||config.mutedPrime);
           assert.equal(video.muted,true);assert.equal(x,0);assert.equal(y,0);
           if(config.drawError)throw new Error('Synthetic draw failure');
-          state.draws.push({w,h,time:video.currentTime,video});
+          state.draws.push({w,h,time:video.currentTime,video,native});
         },
         getImageData(x,y,w,h){
           const data=new Uint8ClampedArray(w*h*4);
           for(let i=0;i<data.length;i+=4){const x=(i/4)%w,y=Math.floor(i/4/w),fg=config.subject&&x>w*.3&&x<w*.7&&y>h*.25&&y<h*.75;data[i]=config.subject?(fg?255:0):70;data[i+1]=config.subject?(fg?0:255):100;data[i+2]=config.subject?0:160;data[i+3]=config.transparent||config.blankFirst&&state.draws.length===1||config.mutedPrime&&state.draws.at(-1).video.paused?0:255;}
+          if(config.nativeSurface){
+            const draw=state.draws.at(-1);
+            // Simulate a native surface at the requested clock and a
+            // transparent direct draw. Genuine black samples are opaque.
+            const opaque=draw.native&&(!config.nativeUnavailableFirst||state.nativeFrames>1);
+            const luma=draw.time<2?128:0;
+            for(let i=0;i<data.length;i+=4){data[i]=data[i+1]=data[i+2]=luma;data[i+3]=opaque?255:0;}
+          }
           return {data};
         }
       };
@@ -359,4 +377,24 @@ test('persistent wrong seek clocks still reject after two attempts without progr
  const target=autoEditSamplePlan(p1)[0].times[0];
  assert.deepEqual(state.seeks,[target,target]);assert.equal(state.draws.length,0);
  assert.equal(progress.length,1);released(state);
+});
+
+
+test('Auto Edit uses visible native surfaces at initial exact seek without an unnecessary alternate scene seek',async t=>{
+ const state=fakeBrowser(t,{nativeSurface:true}),times=autoEditSamplePlan(p1)[0].times;
+ const [result]=await sampleAutoEditProject(p1,files);
+ assert.deepEqual(state.seeks,times);
+ assert.deepEqual(result.frames.map(f=>f.time),times);
+ assert.equal(state.nativeFrames,times.length);assert.equal(state.closedFrames,times.length);
+ assert.ok(result.frames.filter(f=>f.time<2).every(f=>f.meanLuma>0));
+ assert.ok(result.frames.filter(f=>f.time>=2).every(f=>f.meanLuma===0));
+ released(state);
+});
+test('unavailable initial native surface retains bounded exact-target recovery and closes both frames',async t=>{
+ const state=fakeBrowser(t,{nativeSurface:true,nativeUnavailableFirst:true}),times=autoEditSamplePlan(p1)[0].times;
+ const [result]=await sampleAutoEditProject(p1,files);
+ assert.deepEqual(state.seeks,[times[0],(times[0]+source1.duration)/2,...times]);
+ assert.deepEqual(result.frames.map(f=>f.time),times);
+ assert.equal(state.nativeFrames,times.length+1);assert.equal(state.closedFrames,times.length+1);
+ released(state);
 });
