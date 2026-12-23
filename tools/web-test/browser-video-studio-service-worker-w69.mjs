@@ -94,12 +94,14 @@ try{
    // navigation is controlled and served by the actual integrity worker.
    const launcher=await context.newPage();
    await launcher.goto(origin+'/fixture-launch.html');
-   const errors=[],open=async()=>{
+   const errors=[],navigationEvidence=new WeakMap(),open=async()=>{
     const page=await context.newPage();
     page.on('pageerror',e=>errors.push(e.message));
     try{
-     if(!networkUnavailable)await page.goto(origin+'/fixture-launch.html',{timeout:15000});
+     let launcherController=null;
+     if(!networkUnavailable){await page.goto(origin+'/fixture-launch.html',{timeout:15000});launcherController=await page.evaluate(()=>navigator.serviceWorker.controller?.state??null);}
      const response=await page.goto(url,{waitUntil:'load',timeout:20000});
+     navigationEvidence.set(page,{launcherController,fromWorker:response?.fromServiceWorker()});
      assert.equal(response?.status(),200,'editor navigation must succeed');
      if(networkUnavailable&&engine===chromium)assert.equal(response.fromServiceWorker(),true,'offline navigation must come from the actual worker');
      await page.bringToFront();
@@ -109,23 +111,32 @@ try{
    stage='install';page=await open();await page.locator('#offlinePanel69 > summary').click();await page.locator('#offlinePrepare69').click();
    await page.waitForFunction(async()=>{const reg=await navigator.serviceWorker.getRegistration();return reg?.active?.state==='activated';},null,{timeout:45000});
    assert.equal(await page.evaluate(()=>!!navigator.serviceWorker.controller),false,'first open must not be forcibly claimed');
-   stage='controlled reopen';
-   // Establish a normal fresh navigation while the initial uncontrolled
-   // document is still open. This must not claim that original document;
-   // the later offline stage still closes every controlled editor tab.
-   const initial=page;page=await open();
-   assert.equal(await initial.evaluate(()=>!!navigator.serviceWorker.controller),false,'initial document must remain uncontrolled');
-   await initial.close();
+   // Confirm the first installation actually finished responding to the
+   // editor's integrity check, not just that the registration says activated.
+   await page.locator('#offlineCheck69').click();
+   await page.waitForFunction(()=>document.querySelector('#offlineStatus69').textContent.includes('Static editor files are prepared. Save your work and close and reopen'));
+   assert.equal(await page.evaluate(()=>!!navigator.serviceWorker.controller),false,'initial document must remain uncontrolled after preparation');
    assert.equal(await launcher.evaluate(()=>!!navigator.serviceWorker.controller),false,'pre-install launcher must remain uncontrolled');
-   // Some Chromium automation navigations open an uncontrolled document
-   // even with an activated registration. A single explicit reload of this
-   // empty editor is safe; the app must never automatically reload edits.
-   if(!await page.evaluate(()=>!!navigator.serviceWorker.controller)){
-     console.log('INFO',name,'reopened without control; checking active registration and reloading empty editor once');
-     await page.waitForFunction(async()=>{const r=await navigator.serviceWorker.getRegistration();return r?.active?.state==='activated';},null,{timeout:30000});
-     await page.reload();
+   await page.close();await launcher.close();
+   stage='controlled reopen';
+   // The documented first-use flow is close and reopen once preparation is
+   // confirmed. Chromium sometimes returns an uncontrolled navigation even
+   // after activation; waiting or reloading that same automation target
+   // never fixed it. Open fresh tabs within a bounded window instead, and
+   // require both a real controller and a worker-served HTML response in
+   // Chromium. Each unsuccessful tab is closed; never claim or reload it.
+   const deadline=Date.now()+30000;let attempts=0;
+   while(true){
+    page=await open();attempts++;
+    const state=await page.evaluate(async()=>({controller:navigator.serviceWorker.controller?.state??null,active:(await navigator.serviceWorker.getRegistration())?.active?.state??null}));
+    const evidence=navigationEvidence.get(page);
+    console.log('REOPEN CONTROL',name,attempts,JSON.stringify({...state,...evidence}));
+    if(state.controller==='activated'&&(engine!==chromium||evidence.fromWorker===true))break;
+    await page.close();page=null;
+    assert.ok(Date.now()<deadline,'fresh controlled editor navigation did not become available within 30 seconds');
+    await new Promise(r=>setTimeout(r,500));
    }
-   await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
+   assert.equal(await page.evaluate(()=>navigator.serviceWorker.controller?.state),'activated');
    stage='readiness check';await page.locator('#offlinePanel69 > summary').click();await page.locator('#offlineCheck69').click();
    await page.waitForFunction(()=>document.querySelector('#offlineStatus69').textContent.includes('prepared for offline use'));
    stage='offline import';await page.close();networkUnavailable=true;page=await open();
@@ -141,14 +152,14 @@ try{
    await page.waitForFunction(async()=>!!(await navigator.serviceWorker.getRegistration())?.waiting,null,{timeout:45000});
    assert.equal(await page.locator('#clips li').count(),1);
    const marker=p=>p.evaluate(()=>getComputedStyle(document.documentElement).getPropertyValue('--w69-fixture-release').trim());
-   const old=await open();assert.equal(await old.evaluate(()=>!!navigator.serviceWorker.controller),true,'new tab must be controlled');assert.equal(await marker(old),'','new tabs under old active worker still use its release');await old.close();await page.bringToFront();
+   const old=await open();assert.equal(await old.evaluate(()=>!!navigator.serviceWorker.controller),true,'new tab must be controlled');if(engine===chromium)assert.equal(navigationEvidence.get(old).fromWorker,true,'old-release navigation must come from the worker');assert.equal(await marker(old),'','new tabs under old active worker still use its release');await old.close();await page.bringToFront();
    await page.locator('#offlinePanel69 > summary').click();await page.locator('#offlineCheck69').click();
    await page.waitForFunction(()=>document.querySelector('#offlineStatus69').textContent.includes('update is waiting'));
    stage='activate update';await page.close();
    let newPage;
    for(let n=0;n<12;n++){
     await new Promise(r=>setTimeout(r,250));newPage=await open();
-    if(await newPage.evaluate(()=>!!navigator.serviceWorker.controller)&&await marker(newPage)==='second')break;
+    if(await newPage.evaluate(()=>!!navigator.serviceWorker.controller)&&await marker(newPage)==='second'&&(engine!==chromium||navigationEvidence.get(newPage).fromWorker===true))break;
     await newPage.close();newPage=null;
    }
    assert.ok(newPage,'new release activates only after old pages close');assert.equal(await newPage.locator('#clips li').count(),0);
