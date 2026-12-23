@@ -24,7 +24,7 @@ function checkPackets(plan,packets,limit){
   let total=0;for(const [i,p] of packets.entries()){if(!(p.data instanceof Uint8Array)||!p.data.length||p.timestamp!==Math.round(i*1e6/plan.fps))throw new Error('Reordered or missing encoded frames at frame '+i+' (expected '+Math.round(i*1e6/plan.fps)+' µs, received '+p.timestamp+' µs).');total+=p.data.length;if(total>limit)throw new Error('Offline export exceeded its buffer.');}return total;
 }
 // A fixed 48 kHz stereo mix has exact sample boundaries at 30/60 FPS.
-export function validateAudio53(plan,audio,format){
+export function validateAudio53(plan,audio,format,{trimSilentTail=false}={}){
   const samples=Math.round(plan.duration*plan.fps)*48000/plan.fps;
   const step=format==='mp4'?1024:960,desc=audio.description,packets=audio.packets;
   if(!['mp4','webm'].includes(format)||![30,60].includes(plan.fps)||!Number.isInteger(samples)||samples<48000||samples>2880000||!Array.isArray(packets)||!packets.length||packets.length>Math.ceil(samples/step)+8||
@@ -46,9 +46,17 @@ export function validateAudio53(plan,audio,format){
        !Number.isSafeInteger(p.timestamp)||Math.abs(p.timestamp-first-i*step*1e6/48000)>2)throw new Error('Missing or reordered audio packets.');
     total+=p.data.length;
   });
-  const padding=packets.length*step-priming-samples;
+  let retained=packets,padding=packets.length*step-priming-samples;
+  // Only the encoder path, which supplied explicit zero padding, may
+  // remove complete packets beyond the requested decoded sample range.
+  // Check every packet above before trimming; never hide a missing packet.
+  if(trimSilentTail&&format==='webm'&&padding>=step&&padding<3*step){
+    const extra=Math.floor(padding/step);
+    retained=packets.slice(0,-extra);padding-=extra*step;
+    total=retained.reduce((sum,p)=>sum+p.data.length,0);
+  }
   if(padding<0||padding>=step)throw new Error('Encoded audio does not cover the video duration exactly ('+format+', samples '+samples+', packets '+packets.length+', priming '+priming+', padding '+padding+').');
-  return {...audio,samples,step,priming,padding,total};
+  return {...audio,packets:retained,samples,step,priming,padding,total};
 }
 function descriptor(tag,...parts){
   const data=concat(...parts);if(data.length>=128)throw new Error('Oversized AAC descriptor.');return concat(bytes(tag,data.length),data);
@@ -176,13 +184,18 @@ export async function encodeAudio53(plan,pcm,{format,signal,onProgress=()=>{},En
   }catch(e){failure=e;}}});
   try{
     encoder.configure(config);
-    for(let i=0;i<samples;i+=step){
+    // Some native Opus encoders do not emit the delay-compensating final
+    // packet at flush. Supply an extra full silent access unit; muxing
+    // retains only the packets covering the exact project sample count.
+    const inputSamples=format==='webm'?Math.ceil(samples/step)*step+step:samples;
+    for(let i=0;i<inputSamples;i+=step){
       check(signal);if(failure)throw failure;
       // AAC encoders may discard a partial final frame on flush. Supply a
       // complete zero-padded access unit; the MP4 edit list still limits
-      // playback to the exact project sample count. Keep Opus unchanged.
-      const n=Math.min(step,samples-i),frames=format==='mp4'?step:n,data=new Float32Array(frames*2);
-      data.set(left.subarray(i,i+n));data.set(right.subarray(i,i+n),frames);
+      // playback to the exact project sample count. Opus uses full
+      // access units, including the explicit silent encoder-delay tail.
+      const n=Math.max(0,Math.min(step,samples-i)),frames=step,data=new Float32Array(frames*2);
+      if(n){data.set(left.subarray(i,i+n));data.set(right.subarray(i,i+n),frames);}
       const frame=new Data({format:'f32-planar',sampleRate:48000,numberOfFrames:frames,numberOfChannels:2,timestamp:Math.round(i*1e6/48000),data});
       try{encoder.encode(frame);}finally{frame.close();}
       // Never flush between PCM chunks: that can insert encoder padding
@@ -192,6 +205,6 @@ export async function encodeAudio53(plan,pcm,{format,signal,onProgress=()=>{},En
       onProgress(Math.min(1,(i+n)/samples));
     }
     await bounded(encoder.flush(),signal);check(signal);if(failure)throw failure;
-    return validateAudio53(plan,{description,packets},format);
+    return validateAudio53(plan,{description,packets},format,{trimSilentTail:format==='webm'});
   }finally{try{encoder.close();}catch{}}
 }

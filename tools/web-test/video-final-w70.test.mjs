@@ -111,3 +111,18 @@ test('W75 offline output verification preloads frames, verifies both boundaries 
  const ac=new AbortController();ctx.seekVideo=async()=>{ac.abort();throw Error('cancel');};
  await assert.rejects(ctx.verifyOfflineDecode75(r,plan,ac.signal),e=>e.name==='AbortError');
 });
+
+test('W79 recorded WebM discovers real duration from native seek, never assumes project duration',async()=>{
+ const {readFile}=await import('node:fs/promises'),{runInNewContext}=await import('node:vm');
+ const source=await readFile(new URL('../../web/video-studio.mjs',import.meta.url),'utf8');
+ const events=[],seeks=[];let actual=4.021,time=0;
+ const context={signalCheck:s=>{if(s?.aborted)throw new DOMException('Cancelled','AbortError');},waitFor:async(v,event,signal)=>{events.push(event);if(event==='seeked')await Promise.resolve().then(()=>{v.duration=actual;});}};
+ runInNewContext(source.slice(source.indexOf('const freshVideoDecoders73='),source.indexOf('function colourSupported(')),context);
+ const video={duration:Infinity,videoWidth:320,videoHeight:180,paused:true,readyState:4,seeking:false,load(){},get currentTime(){return time;},set currentTime(t){seeks.push(t);time=t;}};
+ await assert.rejects(context.loadVideo(video,'blob:import'),/Unsupported video metadata/);assert.deepEqual(seeks,[]);
+ await context.loadVideo(video,'blob:recording',undefined,12000,true);
+ assert.equal(video.duration,4.021);assert.deepEqual(seeks,[1000000]);assert.deepEqual(events,['loadedmetadata','loadedmetadata','seeked']);
+ video.duration=Infinity;actual=Infinity;await assert.rejects(context.loadVideo(video,'blob:bad',undefined,12000,true),/Unsupported video metadata/);
+ const ac=new AbortController();context.waitFor=async(v,event)=>{if(event==='seeked')ac.abort();};
+ await assert.rejects(context.loadVideo(video,'blob:cancel',ac.signal,12000,true),e=>e.name==='AbortError');
+});

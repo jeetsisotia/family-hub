@@ -57,10 +57,18 @@ function waitFor(el,event,signal,timeout=12000) {
 }
 const freshVideoDecoders73=new WeakSet();
 function unload(video){freshVideoDecoders73.delete(video);video.pause();video.removeAttribute('src');video.load();}
-async function loadVideo(video,url,signal,timeout=12000) {
+async function loadVideo(video,url,signal,timeout=12000,recoverRecordedDuration=false) {
   signalCheck(signal);
   const ready=waitFor(video,'loadedmetadata',signal,timeout);
   freshVideoDecoders73.delete(video);video.src=url;video.load();await ready;signalCheck(signal);
+  // A locally recorded WebM can omit the duration header. Ask the
+  // native decoder to discover its end rather than substituting the
+  // expected project duration. Only the verified recording path opts in.
+  if(recoverRecordedDuration&&video.duration===Infinity&&video.videoWidth>=2&&video.videoHeight>=2){
+    const end=waitFor(video,'seeked',signal,12000);video.currentTime=1000000;await end;signalCheck(signal);
+    if(video.duration===Infinity)await waitFor(video,'durationchange',signal,12000);
+    signalCheck(signal);
+  }
   if(!Number.isFinite(video.duration)||video.videoWidth<2||video.videoHeight<2)throw new Error('Unsupported video metadata.');
   freshVideoDecoders73.add(video);
 }
@@ -3735,9 +3743,9 @@ async function recordSequence(plan,mime,signal,onProgress){
     if(!/^video\/(mp4|webm)(;|$)/i.test(type)||type.split(';')[0].toLowerCase()!==mime.split(';')[0].toLowerCase())throw new Error('Unexpected recording format.');
     const blob=disk?await disk.finish(type,signal):new Blob(chunks,{type});if(!blob.size||blob.size>byteLimit)throw new Error('Empty or oversized recording.');
     const verification=await verifyContainer55(blob,{format:type.toLowerCase().startsWith('video/mp4')?'mp4':'webm',audio:true,signal});
-    const url=URL.createObjectURL(blob);const probe=document.createElement('video');probe.preload='metadata';probe.playsInline=true;
+    const url=URL.createObjectURL(blob);const probe=document.createElement('video');probe.preload='auto';probe.muted=true;probe.playsInline=true;
     try{
-      await loadVideo(probe,url,signal);
+      await loadVideo(probe,url,signal,12000,type.toLowerCase().startsWith('video/webm'));
       if(probe.videoWidth!==plan.width||probe.videoHeight!==plan.height||!Number.isFinite(probe.duration)||Math.abs(probe.duration-plan.duration)>Math.min(.35,Math.max(.10,plan.duration*.10)))
         throw new Error('Export duration or dimensions could not be verified. No file was saved.');
       await seekVideo(probe,0,signal);

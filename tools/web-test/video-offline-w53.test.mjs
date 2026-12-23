@@ -39,7 +39,7 @@ for(const format of ['mp4','webm'])test('W53 '+format+' A/V mux decodes with cor
 test('W53 stereo PCM encoder preserves planar data and closes resources on cancellation',async()=>{
   const desc=Uint8Array.from([79,112,117,115,72,101,97,100,1,2,0,0,128,187,0,0,0,0,0]);
   let closed=0,encClosed=0;
-  class Data{constructor(opts){Object.assign(this,opts);assert.equal(opts.data[0],.25);assert.equal(opts.data[opts.numberOfFrames],-.25);}close(){closed++;}}
+  class Data{constructor(opts){Object.assign(this,opts);const tail=opts.timestamp>=1000000;assert.equal(opts.data[0],tail?0:.25);assert.equal(opts.data[opts.numberOfFrames],tail?0:-.25);}close(){closed++;}}
   class Encoder{
     static async isConfigSupported(){return {supported:true};}
     constructor(cb){this.cb=cb;this.encodeQueueSize=0;}
@@ -50,10 +50,10 @@ test('W53 stereo PCM encoder preserves planar data and closes resources on cance
   }
   const pcm={sampleRate:48000,numberOfChannels:2,length:48000,getChannelData:i=>new Float32Array(48000).fill(i?-.25:.25)};
   const result=await encodeAudio53(plan,pcm,{format:'webm',Data,Encoder});
-  assert.equal(result.packets.length,50);assert.equal(result.padding,0);assert.equal(closed,50);assert.equal(encClosed,1);
+  assert.equal(result.packets.length,50);assert.equal(result.padding,0);assert.equal(closed,51);assert.equal(encClosed,1);
   const ac=new AbortController();
   await assert.rejects(encodeAudio53(plan,pcm,{format:'webm',Data,Encoder,signal:ac.signal,onProgress:()=>ac.abort()}),/cancelled/);
-  assert.equal(closed,51);assert.equal(encClosed,2);
+  assert.equal(closed,52);assert.equal(encClosed,2);
 });
 
 test('offline audio planning includes native clips, preserves detached edits and bounds all decoded sources',()=>{
@@ -89,4 +89,34 @@ test('W73 AAC tail is zero-padded per channel even when the encoder discards par
   assert.equal(closed,Math.ceil(samples/step));assert.equal(result.samples,samples);
   assert.equal(result.padding,step-n);assert.equal(final.data[n-1],.25);assert.equal(final.data[n],0);
   assert.equal(final.data[step+n-1],-.25);assert.equal(final.data[step+n],0);
+});
+
+test('W79 Opus full silent tail compensates native encoder delay without extending output',async()=>{
+ for(const duration of [1,31/30])for(const delay of [0,312]){
+  const p={...plan,duration},samples=Math.round(duration*30)*1600,step=960;
+  const desc=Uint8Array.from([79,112,117,115,72,101,97,100,1,2,delay%256,delay>>8,128,187,0,0,0,0,0]);
+  const frames=[],raw=[];
+  class Data{constructor(opts){Object.assign(this,opts);frames.push(this);}close(){this.closed=true;}}
+  class Encoder{
+   static async isConfigSupported(){return {supported:true};}
+   constructor(cb){this.cb=cb;this.encodeQueueSize=0;}
+   configure(){}
+   encode(d){const packet={byteLength:1,timestamp:d.timestamp,copyTo(a){a[0]=1;}};raw.push({timestamp:d.timestamp,data:Uint8Array.of(1)});this.cb.output(packet,{decoderConfig:{description:desc}});}
+   async flush(){} // Native regression: no additional delay packet at flush.
+   close(){}
+  }
+  const pcm={sampleRate:48000,numberOfChannels:2,length:samples,getChannelData:i=>new Float32Array(samples).fill(i?-.25:.25)};
+  const result=await encodeAudio53(p,pcm,{format:'webm',Data,Encoder});
+  assert.equal(frames.length,Math.ceil(samples/step)+1);
+  assert.ok(frames.every(f=>f.closed&&f.numberOfFrames===step));
+  assert.ok(frames.at(-1).data.every(n=>n===0));
+  if(samples%step){const partial=frames.at(-2);assert.equal(partial.data[samples%step-1],.25);assert.equal(partial.data[samples%step],0);assert.equal(partial.data[step+samples%step-1],-.25);}
+  assert.equal(result.packets.length,Math.ceil((samples+delay)/step));
+  assert.equal(result.padding,result.packets.length*step-delay-samples);
+  assert.equal(validateAudio53(p,result,'webm').samples,samples);
+  assert.throws(()=>validateAudio53(p,{...result,packets:result.packets.slice(0,-1)},'webm'),/cover/);
+  if(raw.length>result.packets.length)assert.throws(()=>validateAudio53(p,{description:desc,packets:raw},'webm'),/cover/);
+  const broken=raw.map((x,i)=>i===raw.length-1?{...x,timestamp:x.timestamp+100}:x);
+  assert.throws(()=>validateAudio53(p,{description:desc,packets:broken},'webm',{trimSilentTail:true}),/reordered/);
+ }
 });
