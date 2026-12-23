@@ -2,6 +2,7 @@
 // Requires installed Playwright Chromium/WebKit plus ffmpeg/ffprobe.
 // Failure or missing prerequisites is NOT a release pass.
 import assert from 'node:assert/strict';
+import {ensureEditedExport80,waitEditedExport80} from './video-browser-export-fallback.mjs';
 import {createHash} from 'node:crypto';
 import {createServer} from 'node:http';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
@@ -19,6 +20,7 @@ const assets=new Map([
   ['/video-studio.css','text/css; charset=utf-8'],
   ['/video-studio.mjs','text/javascript; charset=utf-8'],
   ['/video-export-verify.mjs','text/javascript; charset=utf-8'],
+  ['/video-offline-export.mjs','text/javascript; charset=utf-8'],
   ['/video-editor-core.mjs','text/javascript; charset=utf-8'],
   ['/video-draft.mjs','text/javascript; charset=utf-8'],
   ['/video-draft-fingerprint.mjs','text/javascript; charset=utf-8'],
@@ -147,8 +149,7 @@ try{
       // silently choose unchanged copy, and undo must restore original.
       await page.locator('#projectAspect').selectOption('9:16');
       await page.waitForFunction(()=>document.querySelector('#preview').width===180&&document.querySelector('#preview').height===320);
-      await page.getByRole('button',{name:'Export clip',exact:true}).click();
-      await page.locator('#result').waitFor({state:'visible',timeout:30000});
+      await ensureEditedExport80(page);await page.locator('#export').click();await waitEditedExport80(page);
       const portrait=await downloadTo(name+'-portrait');
       const meta=JSON.parse(run('ffprobe',['-v','error','-show_streams','-show_format','-of','json',portrait]).stdout.toString());
       const pv=meta.streams.find(s=>s.codec_type==='video');
@@ -159,6 +160,12 @@ try{
       const padding=sample(80,8,.5),red=sample(80,150,.5),blue=sample(80,150,2.5);
       assert.ok(padding.every(v=>v<25),'black letterbox required');
       assert.ok(red[0]>red[2]+80&&blue[2]>blue[0]+80,'source colours preserved in fitted image');
+      if(await page.locator('#exportEngine52').inputValue()==='offline-audio'){
+        await page.locator('#exportEngine52').selectOption('realtime');
+        await page.locator('#exportMode51').selectOption('auto');
+        await page.locator('#exportFormat51').selectOption('auto');
+        await page.locator('#exportProfile').selectOption('standard');
+      }
       await page.locator('#undo').click();
       await page.getByRole('button',{name:'Save original',exact:true}).waitFor({state:'visible'});
       assert.equal(await page.locator('#projectAspect').inputValue(),'source');
@@ -208,14 +215,12 @@ try{
       await page.locator('#start').fill('0.5');await page.locator('#end').fill('2.5');
       await page.locator('#trim').click();
       await page.locator('#result').waitFor({state:'hidden'});
-      await page.getByRole('button',{name:'Export clip',exact:true}).click();
-      await page.locator('#result').waitFor({state:'visible',timeout:30000});
+      await ensureEditedExport80(page);await page.locator('#export').click();await waitEditedExport80(page);
       const edited=await downloadTo(name+'-edited');
       verifyDecoded(edited,2,.75,1.25);
       await page.locator('#volume').evaluate(el=>{el.value='0';el.dispatchEvent(new Event('change',{bubbles:true}));});
       await page.locator('#result').waitFor({state:'hidden'});
-      await page.getByRole('button',{name:'Export clip',exact:true}).click();
-      await page.locator('#result').waitFor({state:'visible',timeout:30000});
+      await ensureEditedExport80(page);await page.locator('#export').click();await waitEditedExport80(page);
       const muted=await downloadTo(name+'-muted');
       verifyDecoded(muted,2,.75,1.25,true);
       assert.equal(sha(await readFile(input)),originalHash,'source file must remain unchanged');

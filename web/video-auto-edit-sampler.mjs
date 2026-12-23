@@ -113,15 +113,20 @@ function mediaWait(video,events,ready,start,signal,message){
     try{if(signal.aborted){cancel();return;}start?.();inspect();}catch(error){finish(error);}
   });
 }
+// A newly opened decoder can emit loadedmetadata before the final duration
+// or dimensions are available. Wait for finite metadata and allow only
+// sub-millisecond clock representation noise from the same validated File.
+const finiteMetadata83=video=>video.readyState>=1&&Number.isFinite(video.duration)&&video.duration>0&&video.videoWidth>0&&video.videoHeight>0;
+const matchingMetadata83=(video,source)=>finiteMetadata83(video)&&Math.abs(video.duration-source.duration)<=.0005&&video.videoWidth===source.width&&video.videoHeight===source.height;
 async function loadLocal(video,url,source,signal){
   checkSignal(signal);
-  await mediaWait(video,['loadedmetadata'],()=>video.readyState>=1,()=>{video.src=url;video.load();},
+  await mediaWait(video,['loadedmetadata','durationchange','loadeddata','resize'],()=>finiteMetadata83(video),()=>{video.src=url;video.load();},
     signal,'Auto Edit source metadata timed out.');
   checkSignal(signal);
   // The importer and sampler use the same local File and browser. Reject
   // changed metadata rather than analyze coordinates on a different decode.
-  if(video.error||video.duration!==source.duration||video.videoWidth!==source.width||video.videoHeight!==source.height||
-     !video.paused||!video.muted)throw new Error('Auto Edit source metadata no longer matches the project.');
+  if(video.error||!matchingMetadata83(video,source)||
+     !video.paused||!video.muted)throw new Error('Auto Edit source metadata no longer matches the project (expected '+source.duration.toFixed(6)+' s, '+source.width+' × '+source.height+'; decoded '+Number(video.duration).toFixed(6)+' s, '+video.videoWidth+' × '+video.videoHeight+'; paused '+video.paused+', muted '+video.muted+').');
 }
 async function seekLocal(video,target,clip,previous,signal){
   checkSignal(signal);
@@ -134,7 +139,7 @@ async function seekLocal(video,target,clip,previous,signal){
   },mustSeek?()=>{video.currentTime=target;}:null,signal,'Auto Edit frame seek timed out.');
   checkSignal(signal);
   const time=video.currentTime;
-  if(video.error||video.duration!==clip.source.duration||video.videoWidth!==clip.source.width||video.videoHeight!==clip.source.height||
+  if(video.error||!matchingMetadata83(video,clip.source)||
     !video.paused||!video.muted||video.seeking||video.readyState<2||!Number.isFinite(time)||
     Math.abs(target-time)>AUTO_EDIT_SAMPLER_LIMITS.seekTolerance||time<clip.start||time>=clip.end||
     time>=video.duration||time<=previous)throw new Error('Auto Edit source seek did not reach a valid sample (requested '+target.toFixed(3)+' s, decoded '+Number(time).toFixed(3)+' s, previous '+previous.toFixed(3)+' s, ready '+video.readyState+', paused '+video.paused+', seeking '+video.seeking+').');

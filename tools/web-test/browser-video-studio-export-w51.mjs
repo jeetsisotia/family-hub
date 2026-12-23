@@ -1,5 +1,6 @@
 // W51 opt-in real-browser acceptance using synthetic clips only.
 import assert from 'node:assert/strict';
+import {ensureEditedExport80} from './video-browser-export-fallback.mjs';
 import {createServer} from 'node:http';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -9,7 +10,7 @@ import {createRequire} from 'node:module';
 const {chromium,webkit}=createRequire(import.meta.url)('playwright');
 const temp=await mkdtemp(join(tmpdir(),'sarah-exports-'));
 const input=join(temp,'green.mp4');
-const assets=new Set(['video-studio.html','video-studio.css','video-studio.mjs','video-export-verify.mjs','video-editor-core.mjs','video-draft.mjs','video-draft-fingerprint.mjs','video-grade-advanced.mjs','video-grade-preview.mjs','video-grade-worker.mjs','video-auto-edit.mjs','video-auto-edit-apply.mjs','video-auto-edit-sampler.mjs']);
+const assets=new Set(['video-studio.html','video-studio.css','video-studio.mjs','video-export-verify.mjs','video-offline-export.mjs','video-editor-core.mjs','video-draft.mjs','video-draft-fingerprint.mjs','video-grade-advanced.mjs','video-grade-preview.mjs','video-grade-worker.mjs','video-auto-edit.mjs','video-auto-edit-apply.mjs','video-auto-edit-sampler.mjs']);
 const server=createServer(async(req,res)=>{
  const name=req.url.slice(1);if(req.method!=='GET'||!assets.has(name)){res.writeHead(404).end();return;}
  try{res.writeHead(200,{'Content-Type':name.endsWith('.html')?'text/html':name.endsWith('.css')?'text/css':'text/javascript','Cache-Control':'no-store'});res.end(await readFile(new URL('../../web/'+name,import.meta.url)));}
@@ -20,7 +21,7 @@ function cmd(c,args){
 }
 const ff=args=>cmd('ffmpeg',['-nostdin','-loglevel','error','-y',...args]);
 try{
- ff(['-f','lavfi','-i','color=c=0x00ff00:s=640x360:r=30:d=4','-vf','drawbox=x=200:y=90:w=240:h=180:color=red:t=fill','-c:v','libx264','-pix_fmt','yuv420p',input]);
+ ff(['-f','lavfi','-i','color=c=0x00ff00:s=640x360:r=30:d=4','-f','lavfi','-i','sine=frequency=440:sample_rate=48000:duration=4','-c:a','aac','-ac','2','-vf','drawbox=x=200:y=90:w=240:h=180:color=red:t=fill','-c:v','libx264','-pix_fmt','yuv420p',input]);
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
  const origin='http://127.0.0.1:'+server.address().port,system=process.argv.includes('--system-chromium');
  for(const [name,engine] of system?[['Chromium',chromium]]:process.argv.includes('--webkit-only')?[['WebKit',webkit]]:[['Chromium',chromium],['WebKit',webkit]]){
@@ -33,8 +34,16 @@ try{
        await page.waitForFunction(()=>!document.querySelector('#fxApply').disabled&&!document.querySelector('#effects42Panel').hidden);
        await page.locator('#export51Controls > summary').click();await page.locator('#exportMode51').selectOption('encode');
        await page.locator('#exportProfile').selectOption('compact');
-       const formats=await page.evaluate(()=>['mp4','webm'].filter(f=>MediaRecorder.isTypeSupported('video/'+f)));
-       assert.ok(formats.length,'No recording format supported.');
+       let formats=await page.evaluate(()=>['mp4','webm'].filter(f=>typeof window.MediaRecorder?.isTypeSupported==='function'&&MediaRecorder.isTypeSupported('video/'+f)));
+       if(!formats.length){
+         // The queue supports the public mixed-audio WebCodecs engine too.
+         // Native realtime availability remains a separate gate.
+         await ensureEditedExport80(page,'compact');
+         assert.equal(await page.locator('#exportEngine52').inputValue(),'offline-audio');
+         formats=[await page.locator('#exportFormat51').inputValue()];
+         assert.ok(['mp4','webm'].includes(formats[0]));
+         console.log('INFO',name,width,'queue uses verified mixed-audio offline encoder',formats[0]);
+       }
        for(const format of (formats.length===1?[formats[0],formats[0]]:formats)){
          await page.locator('#exportFormat51').selectOption(format);
          await page.locator('#exportEnqueue51').click();

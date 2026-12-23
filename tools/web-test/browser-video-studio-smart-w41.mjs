@@ -35,7 +35,7 @@ try{
        await page.locator('#files').setInputFiles(red);await page.waitForFunction(()=>!document.querySelector('#editor').disabled);
        await page.locator('#audioFiles').setInputFiles(music);await page.waitForFunction(()=>document.querySelector('#audioTracks').children.length>0&&!document.querySelector('#editor').disabled);
        await page.locator('#smartTarget').fill('4');await page.locator('#smartAnalyze').click();
-       await page.waitForFunction(()=>document.querySelector('#smartScenes').textContent.includes('Scene cut')&&document.querySelectorAll('#smartHighlights input').length>0);
+       try{await page.waitForFunction(()=>document.querySelector('#smartScenes').textContent.includes('Scene cut')&&document.querySelectorAll('#smartHighlights input').length>0);}catch(error){throw Error('Smart analysis did not produce scene/highlight results: '+await page.locator('#smartStatus').textContent()+' / '+await page.locator('#status').textContent(),{cause:error});}
        page.once('dialog',d=>d.accept());await page.locator('#smartApply').click();
        await page.waitForFunction(()=>document.querySelector('#projectAspect').value==='9:16'&&!document.querySelector('#editor').disabled&&document.querySelector('#preview').height>document.querySelector('#preview').width);
        await ensureEditedExport80(page,'compact');

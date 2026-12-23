@@ -86,7 +86,7 @@ try{
      await page.locator('#visualViewport').press('Escape');assert.equal(await page.locator('#visualBatchActions').isVisible(),false);
     }
     await page.locator('#rollOffset').fill('0.5');
-    if(width===1280)await page.locator('#applyRoll').press('Enter');else await page.locator('#applyRoll').click();
+    if(width===1280)await page.locator('#applyRoll').press('Enter');else await page.locator('#applyRoll').tap();
     await page.waitForFunction(()=>document.querySelector('#end').value==='3.25'&&!document.querySelector('#trim').matches(':disabled'));
     assert.match(await clips.nth(1).innerText(),/1\.50–3\.00s/);
     assert.equal(await page.locator('#projectSeek').getAttribute('max'),'6');

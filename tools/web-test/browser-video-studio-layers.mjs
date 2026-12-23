@@ -63,7 +63,7 @@ try{
        await page.waitForFunction(()=>!document.querySelector('#visualLayerFile').disabled);await awaitPixel(0,'relinked overlay');
        await ensureEditedExport80(page);
        if(await page.locator('#export').isEnabled()){
-         await page.locator('#export').click();await waitEditedExport80(page);
+         if(width===390)await page.locator('#export').tap();else await page.locator('#export').press('Enter');await waitEditedExport80(page);
          const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#download').click()]);
          const path=join(temp,'export-'+name+'-'+width+'.'+download.suggestedFilename().split('.').pop());await download.saveAs(path);
          const center=t=>ff(['-ss',String(t),'-i',path,'-frames:v','1','-vf','crop=2:2:(iw-2)/2:(ih-2)/2,scale=1:1','-pix_fmt','rgb24','-f','rawvideo','pipe:1']);
@@ -104,7 +104,7 @@ try{
        await page.waitForFunction(()=>!document.querySelector('#visualLayerFile').disabled);await seek(1.5,'green');
        await ensureEditedExport80(page);
        if(await page.locator('#export').isEnabled()){
-         await page.locator('#export').click();await waitEditedExport80(page);
+         if(width===390)await page.locator('#export').tap();else await page.locator('#export').press('Enter');await waitEditedExport80(page);
          const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#download').click()]);
          const path=join(temp,'motion-export-'+name+'-'+width+'.'+download.suggestedFilename().split('.').pop());await download.saveAs(path);
          const center=t=>ff(['-ss',String(t),'-i',path,'-frames:v','1','-vf','crop=2:2:(iw-2)/2:(ih-2)/2,scale=1:1','-pix_fmt','rgb24','-f','rawvideo','pipe:1']);

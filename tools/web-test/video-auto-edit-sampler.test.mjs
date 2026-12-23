@@ -38,9 +38,10 @@ function fakeBrowser(t,config={}){
         if(config.metadataError){this.error={code:4};this.dispatchEvent(new Event('error'));return;}
         const source=metadata.get(state.urls.get(this.src));
         assert.ok(source,'only mapped local files should be loaded');
-        this.duration=source.duration+(config.metadataMismatch??0);
+        this.duration=config.transientMetadata?Infinity:source.duration+(config.metadataMismatch??0);
         this.videoWidth=source.width;this.videoHeight=source.height;this.readyState=1;
         this.dispatchEvent(new Event('loadedmetadata'));
+        if(config.transientMetadata)queueMicrotask(()=>{this.duration=source.duration+(config.metadataMismatch??0);this.dispatchEvent(new Event('durationchange'));});
       });
     }
     get currentTime(){return this._currentTime;}
@@ -329,4 +330,11 @@ test('W81 muted recovery preserves sample tolerance, pauses and releases the dec
 test('W81 muted recovery cannot substitute a later frame outside sample tolerance',async t=>{
  const state=fakeBrowser(t,{mutedPrime:true,primeDrift:.2});
  await assert.rejects(sampleAutoEditProject(p1,files),/opaque or visible frame/);released(state);
+});
+
+test('W83 waits for final finite decoder metadata and accepts only sub-millisecond rounding',async t=>{
+ const state=fakeBrowser(t,{transientMetadata:true,metadataMismatch:.0001});
+ const result=await sampleAutoEditProject(p1,files);
+ assert.equal(result.length,1);assert.equal(result[0].frames.length,autoEditSamplePlan(p1)[0].times.length);
+ assert.deepEqual(state.seeks,autoEditSamplePlan(p1)[0].times);released(state);
 });

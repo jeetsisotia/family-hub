@@ -372,3 +372,10 @@ summary{min-height:44px;cursor:pointer;padding-block:8px;}
    usable without widening a populated inspector. */
 .workspace input[type=file],.workspace textarea{display:block;min-inline-size:0;max-inline-size:100%;width:100%}
 .workspace input[type=file]::file-selector-button{max-width:100%;white-space:normal}
+
+/* W83: keep native control intrinsic sizing and long dynamically generated
+   result/diagnostic copy inside the available column. Do not clip content. */
+#result-details,.controls output,.controls .notice,.controls summary {min-inline-size:0;max-inline-size:100%;overflow-wrap:anywhere;}
+.controls input:not([type=checkbox]):not([type=radio]),.controls select,.controls textarea {min-inline-size:0;max-inline-size:100%;}
+#fx58Panel .audio-check {min-inline-size:0;overflow-wrap:anywhere;}
+#fx58Panel .audio-check input {flex:none;}
