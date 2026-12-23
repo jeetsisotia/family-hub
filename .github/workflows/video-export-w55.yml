@@ -74,12 +74,20 @@ jobs:
       max-parallel: 3
       matrix:
         include:
-          - {group: timeline, os: macos-26-intel}
-          - {group: audioText, os: ubuntu-24.04}
-          - {group: effects, os: ubuntu-24.04}
-          - {group: color, os: ubuntu-latest}
-          - {group: export, os: macos-26-intel}
-          - {group: offline, os: macos-26-intel}
+          - {group: timeline, os: macos-26-intel, case: 'all'}
+          # Each of the seven audio/text cases is required on the same
+          # commit. Retry a failed job without discarding unrelated passes.
+          - {group: audioText, os: ubuntu-24.04, case: '0'}
+          - {group: audioText, os: ubuntu-24.04, case: '1'}
+          - {group: audioText, os: ubuntu-24.04, case: '2'}
+          - {group: audioText, os: ubuntu-24.04, case: '3'}
+          - {group: audioText, os: ubuntu-24.04, case: '4'}
+          - {group: audioText, os: ubuntu-24.04, case: '5'}
+          - {group: audioText, os: ubuntu-24.04, case: '6'}
+          - {group: effects, os: ubuntu-24.04, case: 'all'}
+          - {group: color, os: ubuntu-latest, case: 'all'}
+          - {group: export, os: macos-26-intel, case: 'all'}
+          - {group: offline, os: macos-26-intel, case: 'all'}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -102,14 +110,14 @@ jobs:
         run: npx playwright install --with-deps chromium webkit
       - if: runner.os == 'macOS'
         run: npx playwright install chromium webkit
-      - run: node tools/web-test/video-browser-matrix-w68.mjs "${{ matrix.group }}"
+      - run: node tools/web-test/video-browser-matrix-w68.mjs "${{ matrix.group }}" "${{ matrix.case }}"
         env:
-          VIDEO_MATRIX_REPORT: video-matrix-${{ matrix.group }}.json
+          VIDEO_MATRIX_REPORT: video-matrix-${{ matrix.group }}-${{ matrix.case }}.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
-          name: video-matrix-${{ matrix.group }}
-          path: video-matrix-${{ matrix.group }}.json
+          name: video-matrix-${{ matrix.group }}-${{ matrix.case }}
+          path: video-matrix-${{ matrix.group }}-${{ matrix.case }}.json
 
   release-gate:
     if: always() && (github.event_name == 'workflow_dispatch' || github.event_name == 'push')

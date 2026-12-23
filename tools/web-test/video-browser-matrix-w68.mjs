@@ -20,11 +20,20 @@ export function result68(caseName,result){
  const engines=['Chromium','WebKit'].filter(name=>output.split(/\r?\n/).some(line=>line.startsWith('PASS '+name+' ')));
  return {case:caseName,status:failed?'failed':skips.length||engines.length!==2?'partial':'passed',engines,exitCode:result.status,signal:result.signal??null,skips,error:result.error?.message??null};
 }
+// A job may run a single indexed case; ordinary local group runs still
+// run every case. Reject invalid/empty selections instead of passing no work.
+export function selectCases68(group,selection='all'){
+ if(!Object.hasOwn(GROUPS68,group))throw new Error('Select a matrix group: '+Object.keys(GROUPS68).join(', '));
+ if(selection==='all')return GROUPS68[group];
+ if(typeof selection!=='string'||!/^(0|[1-9][0-9]*)$/.test(selection)||Number(selection)>=GROUPS68[group].length)throw new Error('Invalid matrix case for '+group+': '+String(selection));
+ return [GROUPS68[group][Number(selection)]];
+}
 function main(){
- const group=process.argv[2];
- if(!Object.hasOwn(GROUPS68,group)){console.error('Select a matrix group: '+Object.keys(GROUPS68).join(', '));process.exitCode=2;return;}
+ const group=process.argv[2],selection=process.argv[3]??'all';
+ let cases;
+ try{cases=selectCases68(group,selection);}catch(e){console.error(e.message);process.exitCode=2;return;}
  const outcomes=[];
- for(const [name,...args] of GROUPS68[group]){
+ for(const [name,...args] of cases){
   const label=[name,...args].join(' ');console.log('\n=== '+label+' ===');
   const started=performance.now();
   const result=spawnSync(process.execPath,[fileURLToPath(new URL('browser-video-studio-'+name+'.mjs',import.meta.url)),...args],{encoding:'utf8',timeout:name==='export-w54'?600000:300000,maxBuffer:10*1024*1024});
@@ -32,7 +41,7 @@ function main(){
   const outcome={...result68(label,result),elapsedMs:Math.round(performance.now()-started)};
   outcomes.push(outcome);console.log('CASE',JSON.stringify(outcome));
  }
- const report={group,outcomes};
+ const report={group,selection,outcomes};
  if(process.env.VIDEO_MATRIX_REPORT)writeFileSync(process.env.VIDEO_MATRIX_REPORT,JSON.stringify(report,null,2)+'\n');
  const failed=outcomes.filter(o=>o.status==='failed').length,partial=outcomes.filter(o=>o.status==='partial').length;
  console.log('MATRIX RESULTS',JSON.stringify({group,passed:outcomes.length-failed-partial,partial,failed}));
