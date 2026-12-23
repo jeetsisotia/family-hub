@@ -55,10 +55,24 @@ function waitFor(el,event,signal,timeout=12000) {
     if(timeout!==null)timer=setTimeout(()=>{clean();reject(new Error('Video did not become ready ('+event+').'));},timeout);
   });
 }
-const freshVideoDecoders73=new WeakSet();
-function unload(video){freshVideoDecoders73.delete(video);video.pause();video.removeAttribute('src');video.load();}
+const freshVideoDecoders73=new WeakSet(),mountedVideoDecoders80=new WeakSet();
+// Native paused video decoding can report ready metadata while a detached
+// element has no drawable image (notably WebKit). Keep temporary decoders
+// attached to the document like the existing offscreen preview player.
+function mountVideoDecoder80(video){
+  if(video.isConnected!==false||!video.style||typeof document==='undefined'||!document.body)return;
+  video.setAttribute('aria-hidden','true');video.tabIndex=-1;
+  Object.assign(video.style,{position:'fixed',left:'-9999px',top:'0',width:'1px',height:'1px',pointerEvents:'none'});
+  document.body.append(video);mountedVideoDecoders80.add(video);
+}
+function unload(video){
+  freshVideoDecoders73.delete(video);
+  try{video.pause();video.removeAttribute('src');video.load();}
+  finally{if(mountedVideoDecoders80.delete(video))video.remove();}
+}
 async function loadVideo(video,url,signal,timeout=12000,recoverRecordedDuration=false) {
   signalCheck(signal);
+  mountVideoDecoder80(video);
   const ready=waitFor(video,'loadedmetadata',signal,timeout);
   freshVideoDecoders73.delete(video);video.src=url;video.load();await ready;signalCheck(signal);
   // A locally recorded WebM can omit the duration header. Ask the
@@ -5183,10 +5197,10 @@ function initTextUI(){
 }
 
 // W61 media review never opens a media decoder or reads file bytes for search.
-let duplicateReview61=null;
+let duplicateReview61=null,mediaBinField80=null;
 function syncMedia61(){
   const panel=$('mediaPanel61');if(!panel||!editorCore.mediaInventory61||!editorCore.duplicateMediaCandidates61)return;
-  panel.hidden=false;if(!panel.open)return;
+  panel.hidden=false;if(!panel.open){mediaBinField80=null;return;}
   const rows=editorCore.mediaInventory61(project(),sources),list=$('mediaList61'),bin=$('mediaBinFilter61'),previous=bin.value;
   const bins=[...new Set(rows.map(r=>r.bin).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
   const options=[['all','All bins'],['none','Unassigned'],...bins.map(v=>['bin:'+v,v])];
@@ -5202,7 +5216,13 @@ function syncMedia61(){
   const row=filtered.find(r=>r.source.id===list.value);
   $('mediaSummary61').textContent=filtered.length+' of '+rows.length+' sources · '+rows.filter(r=>r.missing).length+' missing · '+rows.filter(r=>r.possibleDuplicate).length+' possible duplicates · '+verified.size+' fingerprint matches'+(rows.some(r=>r.missing)?' · Recover using a saved draft and original files.':'');
   $('mediaDetail61').textContent=row?row.source.size.toLocaleString()+' bytes · '+(row.kind==='image'?'Still image':row.source.duration.toFixed(2)+' s')+(row.source.width?' · '+row.source.width+' × '+row.source.height:'')+(row.bin?' · Bin: '+row.bin:''):'No matching media.';
-  $('mediaBinName61').value=row?.bin??'';
+  // Background thumbnail/recovery/status refreshes must not reset a
+  // bin name that is being edited. Reset when the selected source or
+  // its committed bin changes (including undo, restore and apply).
+  const binField=$('mediaBinName61'),rowId=row?.source.id??null,committed=row?.bin??'';
+  if(!mediaBinField80||mediaBinField80.id!==rowId||mediaBinField80.bin!==committed||mediaBinField80.src!==sources.get(rowId)){
+    binField.value=committed;mediaBinField80={id:rowId,bin:committed,src:sources.get(rowId)};
+  }
   for(const id of ['mediaBinName61','mediaBinApply61','mediaList61'])$(id).disabled=blocked||!row;
   $('mediaGo61').disabled=blocked||!row?.clipIds.length||row.missing;
   const candidates=editorCore.duplicateMediaCandidates61(rows);
@@ -5235,7 +5255,7 @@ function initMedia61(){
   $('mediaPanel61').addEventListener('toggle',syncMedia61);
   $('mediaHash61').onclick=()=>void reviewMediaDuplicates61();$('mediaHashCancel61').onclick=()=>cancelDraft('Duplicate review cancelled. Original files unchanged.');
   for(const id of ['mediaSearch61','mediaKind61','mediaIssues61','mediaBinFilter61','mediaList61'])$(id).addEventListener(id==='mediaSearch61'?'input':'change',syncMedia61);
-  $('mediaBinApply61').onclick=()=>{if(busy()||loading)return;try{const id=$('mediaList61').value;commit(editorCore.assignMediaBin61(project(),id,$('mediaBinName61').value));status('Media bin updated.');}catch(e){status(errorText(e));}};
+  $('mediaBinApply61').onclick=()=>{if(busy()||loading)return;try{const id=$('mediaList61').value;const next=editorCore.assignMediaBin61(project(),id,$('mediaBinName61').value);mediaBinField80=null;commit(next);syncMedia61();status('Media bin updated.');}catch(e){status(errorText(e));}};
   $('mediaGo61').onclick=()=>{if(busy()||loading)return;const row=editorCore.mediaInventory61(project(),sources).find(r=>r.source.id===$('mediaList61').value);if(row?.clipIds.length&&!row.missing)void choose(row.clipIds[0]);};
   $('mediaReuse61').onclick=()=>{if(busy()||loading)return;const source=project().clips.find(c=>c.source.id===$('mediaList61').value)?.source;if(!source||!sources.get(source.id)?.file)return;try{const id=uuid();previewStop();commit(addClip(project(),source,id),id,true);status('Added another full-length clip using existing media.');}catch(e){status(errorText(e));}};
 }

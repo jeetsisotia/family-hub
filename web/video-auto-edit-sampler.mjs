@@ -145,7 +145,7 @@ function clearResources(video,canvas,url){
   let failure=false;
   const attempt=fn=>{try{fn();}catch{failure=true;}};
   if(video){
-    attempt(()=>video.pause());attempt(()=>video.removeAttribute('src'));attempt(()=>video.load());
+    attempt(()=>video.pause());attempt(()=>video.removeAttribute('src'));attempt(()=>video.load());attempt(()=>video.remove?.());
   }
   if(url)attempt(()=>URL.revokeObjectURL(url));
   if(canvas){attempt(()=>{canvas.width=0;});attempt(()=>{canvas.height=0;});}
@@ -169,11 +169,16 @@ async function sampleClip(clip,times,file,signal,onSample,smart=false){
     checkSignal(signal);
     video=document.createElement('video');
     video.muted=true;video.defaultMuted=true;video.playsInline=true;video.preload='auto';
+    if(video.isConnected===false&&video.style&&document.body){
+      video.setAttribute('aria-hidden','true');video.tabIndex=-1;
+      Object.assign(video.style,{position:'fixed',left:'-9999px',top:'0',width:'1px',height:'1px',pointerEvents:'none'});
+      document.body.append(video);
+    }
     canvas=document.createElement('canvas');
     const scale=(smart?.mode==='plate'?192:smart?.mode==='neural'?128:AUTO_EDIT_LIMITS.sampleEdge)/Math.max(clip.source.width,clip.source.height);
     canvas.width=Math.max(2,Math.round(clip.source.width*Math.min(1,scale)));
     canvas.height=Math.max(2,Math.round(clip.source.height*Math.min(1,scale)));
-    const ctx=canvas.getContext('2d',{alpha:false,willReadFrequently:true});
+    const ctx=canvas.getContext('2d',{alpha:true,willReadFrequently:true});
     if(!ctx)throw new Error('Local Auto Edit frame analysis is unavailable.');
     url=URL.createObjectURL(file);
     if(typeof url!=='string'||!url.startsWith('blob:'))throw new Error('Auto Edit requires a local object URL.');
@@ -184,11 +189,27 @@ async function sampleClip(clip,times,file,signal,onSample,smart=false){
     }
     let previous=-1;
     for(const target of times){
-      const time=await seekLocal(video,target,clip,previous,signal);previous=time;
-      // Fill first so a transparent source cannot expose prior-frame pixels.
-      ctx.fillStyle='#000';ctx.fillRect(0,0,canvas.width,canvas.height);
-      ctx.drawImage(video,0,0,canvas.width,canvas.height);
-      const {data}=ctx.getImageData(0,0,canvas.width,canvas.height);
+      let time=await seekLocal(video,target,clip,previous,signal);
+      // An opaque black fill can hide the absence of a native frame.
+      // Observe alpha before compositing so a missing draw cannot become
+      // a fabricated black frame (real opaque black footage is valid).
+      const capture=()=>{
+        ctx.clearRect(0,0,canvas.width,canvas.height);ctx.drawImage(video,0,0,canvas.width,canvas.height);
+        return ctx.getImageData(0,0,canvas.width,canvas.height).data;
+      };
+      const visible=data=>data.some((value,index)=>index%4===3&&value>0);
+      let data=capture();
+      if(!visible(data)){
+        // One bounded seek away and back to the exact sample target.
+        const alternate=target-clip.start>clip.end-target?(target+clip.start)/2:(target+clip.end)/2;
+        await seekLocal(video,alternate,clip,-1,signal);
+        time=await seekLocal(video,target,clip,previous,signal);data=capture();
+        if(!visible(data))throw new Error('Auto Edit could not decode an opaque or visible frame at the requested time.');
+      }
+      previous=time;
+      // Retain the original black-background analysis semantics for
+      // genuine partially transparent media, without reusing stale pixels.
+      for(let i=0;i<data.length;i+=4){const alpha=data[i+3]/255;if(alpha!==1){data[i]=Math.round(data[i]*alpha);data[i+1]=Math.round(data[i+1]*alpha);data[i+2]=Math.round(data[i+2]*alpha);data[i+3]=255;}}
       checkSignal(signal);
       let faces;
       if(detector){const fc=faceCanvas.getContext('2d',{alpha:false});if(!fc)throw new Error('Face sample canvas unavailable.');fc.drawImage(video,0,0,faceCanvas.width,faceCanvas.height);faces=await detectSampleFaces(detector,faceCanvas,signal);}

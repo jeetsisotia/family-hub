@@ -126,3 +126,30 @@ test('W79 recorded WebM discovers real duration from native seek, never assumes 
  const ac=new AbortController();context.waitFor=async(v,event)=>{if(event==='seeked')ac.abort();};
  await assert.rejects(context.loadVideo(video,'blob:cancel',ac.signal,12000,true),e=>e.name==='AbortError');
 });
+
+test('W80 offscreen native decoder mounts once and unload removes only owned temporary video',async()=>{
+ const {readFile}=await import('node:fs/promises'),{runInNewContext}=await import('node:vm');
+ const source=await readFile(new URL('../../web/video-studio.mjs',import.meta.url),'utf8');
+ const mounted=[],removed=[],ctx={document:{body:{append(v){mounted.push(v);v.isConnected=true;}}},signalCheck(){},waitFor:async()=>{}};
+ runInNewContext(source.slice(source.indexOf('const freshVideoDecoders73='),source.indexOf('function colourSupported(')),ctx);
+ function video(isConnected){return {isConnected,style:{},duration:4,videoWidth:320,videoHeight:180,load(){},pause(){},removeAttribute(){},setAttribute(k,v){this[k]=v;},remove(){removed.push(this);this.isConnected=false;}};}
+ const temp=video(false),main=video(true);
+ await ctx.loadVideo(temp,'blob:local');await ctx.loadVideo(temp,'blob:other');await ctx.loadVideo(main,'blob:main');
+ assert.deepEqual(mounted,[temp]);assert.equal(temp['aria-hidden'],'true');assert.equal(temp.tabIndex,-1);
+ ctx.unload(temp);ctx.unload(main);assert.deepEqual(removed,[temp]);assert.equal(main.isConnected,true);
+ await ctx.loadVideo(temp,'blob:retry');ctx.unload(temp);assert.deepEqual(mounted,[temp,temp]);assert.deepEqual(removed,[temp,temp]);
+});
+test('W80 media bin draft survives background UI sync and resets on changed selection or committed value',async()=>{
+ const {readFile}=await import('node:fs/promises'),{runInNewContext}=await import('node:vm');
+ const source=await readFile(new URL('../../web/video-studio.mjs',import.meta.url),'utf8');
+ let p=integrated();const refs=new Map([['video',{}],['music',{}],['other',{}],['logo',{}]]);
+ const ids=['mediaPanel61','mediaList61','mediaBinFilter61','mediaSearch61','mediaKind61','mediaIssues61','mediaSummary61','mediaDetail61','mediaBinName61','mediaBinApply61','mediaGo61','mediaHash61','mediaHashCancel61','mediaHashInfo61','mediaReuse61'];
+ const fields=Object.fromEntries(ids.map(id=>[id,{value:'',options:[],replaceChildren(...items){this.options=items;this.value=items[0]?.value??'';},set selectedIndex(i){this.value=this.options[i]?.value??'';}}]));
+ fields.mediaPanel61.open=true;fields.mediaKind61.value='all';fields.mediaIssues61.value='all';
+ const ctx={$:id=>fields[id],editorCore:m,project:()=>p,sources:refs,busy:()=>false,loading:false,draftJob:null,draftUI:()=>null,document:{createElement:()=>({})}};
+ runInNewContext(source.slice(source.indexOf('let duplicateReview61='),source.indexOf('async function reviewMediaDuplicates61(')),ctx);
+ ctx.syncMedia61();fields.mediaList61.value='music';ctx.syncMedia61();fields.mediaBinName61.value='Music';ctx.syncMedia61();assert.equal(fields.mediaBinName61.value,'Music');
+ p=m.assignMediaBin61(p,'music','Soundtrack');ctx.syncMedia61();assert.equal(fields.mediaBinName61.value,'Soundtrack');
+ fields.mediaBinName61.value='Unsaved';fields.mediaList61.value='video';ctx.syncMedia61();assert.equal(fields.mediaBinName61.value,'');
+ fields.mediaList61.value='music';ctx.syncMedia61();assert.equal(fields.mediaBinName61.value,'Soundtrack');
+});

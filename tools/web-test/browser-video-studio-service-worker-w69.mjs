@@ -53,6 +53,14 @@ try{
    await context.newPage();
    const errors=[],open=async()=>{
     const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));
+    if(engine===chromium){
+      // The automation target must not inherit DevTools' service-worker
+      // bypass setting. This is a browser test setting, not a claim or
+      // skipWaiting in the service worker; all control checks remain.
+      const session=await context.newCDPSession(page);
+      try{await session.send('Network.enable');await session.send('Network.setBypassServiceWorker',{bypass:false});}
+      finally{await session.detach();}
+    }
     // A real browser navigation from a link, rather than the automation
     // navigation/reload command, exercises ordinary top-level SW matching.
     await page.setContent('<a id="open-editor">Open editor</a>');
@@ -112,4 +120,4 @@ try{
   finally{await context?.close();await browser?.close();}
  }
  if(failed)process.exitCode=1;
-}finally{if(server.listening)await new Promise(resolve=>server.close(resolve));await rm(temp,{recursive:true,force:true});}
+}finally{if(server.listening)await new Promise(resolve=>{server.close(resolve);server.closeAllConnections();});await rm(temp,{recursive:true,force:true});}

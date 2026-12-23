@@ -63,10 +63,10 @@ function fakeBrowser(t,config={}){
     if(tag==='video')return new Video();
     assert.equal(tag,'canvas');
     const canvas={width:0,height:0,getContext(type,options){
-      assert.equal(type,'2d');assert.equal(options.alpha,false);
+      assert.equal(type,'2d');assert.equal(options.alpha,!!options.willReadFrequently);
       if(config.canvasUnavailable)return null;
       return {
-        fillStyle:'',fillRect(){},
+        fillStyle:'',fillRect(){},clearRect(){},
         drawImage(video,x,y,w,h){
           assert.equal(video.readyState,2);assert.equal(video.seeking,false);assert.equal(video.paused,true);
           assert.equal(video.muted,true);assert.equal(x,0);assert.equal(y,0);
@@ -75,7 +75,7 @@ function fakeBrowser(t,config={}){
         },
         getImageData(x,y,w,h){
           const data=new Uint8ClampedArray(w*h*4);
-          for(let i=0;i<data.length;i+=4){const x=(i/4)%w,y=Math.floor(i/4/w),fg=config.subject&&x>w*.3&&x<w*.7&&y>h*.25&&y<h*.75;data[i]=config.subject?(fg?255:0):70;data[i+1]=config.subject?(fg?0:255):100;data[i+2]=config.subject?0:160;data[i+3]=config.transparent?0:255;}
+          for(let i=0;i<data.length;i+=4){const x=(i/4)%w,y=Math.floor(i/4/w),fg=config.subject&&x>w*.3&&x<w*.7&&y>h*.25&&y<h*.75;data[i]=config.subject?(fg?255:0):70;data[i+1]=config.subject?(fg?0:255):100;data[i+2]=config.subject?0:160;data[i+3]=config.transparent||config.blankFirst&&state.draws.length===1?0:255;}
           return {data};
         }
       };
@@ -307,4 +307,13 @@ test('W50 samples local source frames and releases decoder and URL on completion
   assert.ok(grade.scenes.length>=1);assert.equal(grade.scenes[0].time,p1.clips[0].start);
   assert.equal(state.live,0);assert.equal(state.created.length,state.revoked.length);
   assert.ok(progress.length>1);assert.equal(progress.at(-1).completed,progress.at(-1).total);
+});
+
+test('W80 unavailable first native frame re-seeks once, never reports fake black footage',async t=>{
+ const state=fakeBrowser(t,{blankFirst:true});
+ const result=await sampleAutoEditProject(p1,files);
+ const times=autoEditSamplePlan(p1)[0].times;
+ assert.equal(state.draws.length,times.length+1);
+ assert.deepEqual(state.seeks.slice(0,3),[times[0],(times[0]+source1.duration)/2,times[0]]);
+ assert.equal(result[0].frames.length,times.length);assert.ok(result[0].frames.every(f=>f.meanLuma>0));released(state);
 });

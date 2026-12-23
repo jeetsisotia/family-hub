@@ -2,6 +2,7 @@
 // Test phone-sized touch emulation, waveform, meters, draft restore and
 // downloaded mixed audio. Emulation is not physical iPhone verification.
 import assert from 'node:assert/strict';
+import {ensureEditedExport80,waitEditedExport80} from './video-browser-export-fallback.mjs';
 import {createServer} from 'node:http';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -10,7 +11,7 @@ import {spawnSync} from 'node:child_process';
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url),{chromium,webkit}=require('playwright');
 const w59=process.argv.includes('--w59'),system=process.argv.includes('--system-chromium'),temp=await mkdtemp(join(tmpdir(),'sarah-audio-'));
-const assets=new Set(['video-studio.html','video-studio.css','video-studio.mjs','video-export-verify.mjs','video-editor-core.mjs','video-draft.mjs',
+const assets=new Set(['video-studio.html','video-studio.css','video-studio.mjs','video-export-verify.mjs','video-offline-export.mjs','video-editor-core.mjs','video-draft.mjs',
  'video-draft-fingerprint.mjs','video-grade-advanced.mjs','video-grade-preview.mjs','video-grade-worker.mjs',
  'video-auto-edit.mjs','video-auto-edit-apply.mjs','video-auto-edit-sampler.mjs']);
 const server=createServer(async(req,res)=>{
@@ -118,9 +119,10 @@ try{
     await page.waitForFunction(()=>document.querySelectorAll('#audioTracks button').length===2&&!document.querySelector('#clipApplyAudio').matches(':disabled'));
     await page.locator('#audioTracks button').nth(1).click();assert.equal(await page.locator('#audioEQ').inputValue(),w59?'dehum60':'low-cut');assert.equal(await page.locator('#audioCompress').isChecked(),true);
     await page.locator('#files').setInputFiles(second);await page.waitForFunction(()=>document.querySelectorAll('#clips li').length===2&&!document.querySelector('#editor').disabled);
+    await ensureEditedExport80(page);
     if(await page.locator('#export').isEnabled()){
       await page.locator('#export').click();
-      await page.locator('#download').waitFor({timeout:45000});
+      await waitEditedExport80(page);
       const [videoDownload]=await Promise.all([page.waitForEvent('download'),page.locator('#download').click()]);
       const exported=join(temp,'export-'+name+'-'+width+'.'+videoDownload.suggestedFilename().split('.').pop());await videoDownload.saveAs(exported);
       const decoded=spawnSync('ffmpeg',['-nostdin','-loglevel','error','-ss','4.5','-i',exported,'-t','1','-vn','-ac','1','-ar','8000','-f','f32le','pipe:1'],{maxBuffer:1024*1024});
@@ -141,6 +143,10 @@ try{
     await page.waitForFunction(()=>document.querySelectorAll('#audioTracks button').length===1&&!document.querySelector('#audioApplyTrack').matches(':disabled'));
     // W70: assigning the independent soundtrack to a bin must not change
     // the export capability or lose the soundtrack from the encoded file.
+    if(await page.locator('#export').isDisabled()||await page.locator('#exportEngine52').inputValue()==='offline-audio'){
+      await page.locator('#clipMute').check();await page.locator('#clipApplyAudio').click();
+      await ensureEditedExport80(page);
+    }
     const soundtrackExportAvailable=await page.locator('#export').isEnabled();
     await page.locator('#mediaPanel61 summary').click();
     await page.locator('#mediaSearch61').fill('tone.wav');
@@ -149,7 +155,7 @@ try{
     assert.match(await page.locator('#mediaDetail61').innerText(),/Music/);
     assert.equal(await page.locator('#export').isEnabled(),soundtrackExportAvailable);
     if(soundtrackExportAvailable){
-      await page.locator('#export').click();await page.locator('#download').waitFor({timeout:45000});
+      await page.locator('#export').click();await waitEditedExport80(page);
       const [soundtrack]=await Promise.all([page.waitForEvent('download'),page.locator('#download').click()]);
       const path=join(temp,'silent-with-audio-'+name+'-'+width+'.'+soundtrack.suggestedFilename().split('.').pop());await soundtrack.saveAs(path);
       const pcm=spawnSync('ffmpeg',['-nostdin','-loglevel','error','-ss','0.5','-i',path,'-t','1','-vn','-ac','1','-ar','8000','-f','f32le','pipe:1'],{maxBuffer:1024*1024});

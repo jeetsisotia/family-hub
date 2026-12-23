@@ -1,6 +1,7 @@
 // W36/W36.1 opt-in browser acceptance: synthetic base video, still and moving overlays.
 // Missing browser binaries or recording capability is not a release pass.
 import assert from 'node:assert/strict';
+import {ensureEditedExport80,waitEditedExport80} from './video-browser-export-fallback.mjs';
 import {createServer} from 'node:http';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -10,7 +11,7 @@ import {createRequire} from 'node:module';
 const {chromium,webkit}=createRequire(import.meta.url)('playwright');
 const temp=await mkdtemp(join(tmpdir(),'sarah-layers-'));
 const video=join(temp,'base.mp4'),image=join(temp,'overlay.png'),motion=join(temp,'motion.mp4');
-const assets=new Set(['video-studio.html','video-studio.css','video-studio.mjs','video-export-verify.mjs','video-editor-core.mjs','video-draft.mjs','video-draft-fingerprint.mjs','video-grade-advanced.mjs','video-grade-preview.mjs','video-grade-worker.mjs','video-auto-edit.mjs','video-auto-edit-apply.mjs','video-auto-edit-sampler.mjs']);
+const assets=new Set(['video-studio.html','video-studio.css','video-studio.mjs','video-export-verify.mjs','video-offline-export.mjs','video-editor-core.mjs','video-draft.mjs','video-draft-fingerprint.mjs','video-grade-advanced.mjs','video-grade-preview.mjs','video-grade-worker.mjs','video-auto-edit.mjs','video-auto-edit-apply.mjs','video-auto-edit-sampler.mjs']);
 const server=createServer(async(req,res)=>{
  const name=req.url.slice(1);
  if(req.method!=='GET'||!assets.has(name)){res.writeHead(404).end();return;}
@@ -60,8 +61,9 @@ try{
        await page.waitForFunction(()=>document.querySelector('#draftRelink').accept.startsWith('image/'));await page.locator('#draftRelink').setInputFiles(image);
        await page.locator('#draftConfirm').check();await page.locator('#draftRestore').click();
        await page.waitForFunction(()=>!document.querySelector('#visualLayerFile').disabled);await awaitPixel(0,'relinked overlay');
+       await ensureEditedExport80(page);
        if(await page.locator('#export').isEnabled()){
-         await page.locator('#export').click();await page.locator('#download').waitFor({timeout:45000});
+         await page.locator('#export').click();await waitEditedExport80(page);
          const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#download').click()]);
          const path=join(temp,'export-'+name+'-'+width+'.'+download.suggestedFilename().split('.').pop());await download.saveAs(path);
          const center=t=>ff(['-ss',String(t),'-i',path,'-frames:v','1','-vf','crop=2:2:(iw-2)/2:(ih-2)/2,scale=1:1','-pix_fmt','rgb24','-f','rawvideo','pipe:1']);
@@ -100,8 +102,9 @@ try{
        await page.waitForFunction(()=>document.querySelector('#draftSource').textContent.includes('motion.mp4'));
        await page.locator('#draftRelink').setInputFiles(motion);await page.locator('#draftConfirm').check({timeout:65000});await page.locator('#draftRestore').click();
        await page.waitForFunction(()=>!document.querySelector('#visualLayerFile').disabled);await seek(1.5,'green');
+       await ensureEditedExport80(page);
        if(await page.locator('#export').isEnabled()){
-         await page.locator('#export').click();await page.locator('#download').waitFor({timeout:45000});
+         await page.locator('#export').click();await waitEditedExport80(page);
          const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#download').click()]);
          const path=join(temp,'motion-export-'+name+'-'+width+'.'+download.suggestedFilename().split('.').pop());await download.saveAs(path);
          const center=t=>ff(['-ss',String(t),'-i',path,'-frames:v','1','-vf','crop=2:2:(iw-2)/2:(ih-2)/2,scale=1:1','-pix_fmt','rgb24','-f','rawvideo','pipe:1']);

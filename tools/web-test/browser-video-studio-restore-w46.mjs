@@ -1,5 +1,6 @@
 // W46 opt-in real-browser acceptance using synthetic clips only.
 import assert from 'node:assert/strict';
+import {ensureEditedExport80,waitEditedExport80} from './video-browser-export-fallback.mjs';
 import {createServer} from 'node:http';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -9,7 +10,7 @@ import {createRequire} from 'node:module';
 const {chromium,webkit}=createRequire(import.meta.url)('playwright');
 const temp=await mkdtemp(join(tmpdir(),'sarah-effects-'));
 const input=join(temp,'green.mp4');
-const assets=new Set(['video-studio.html','video-studio.css','video-studio.mjs','video-export-verify.mjs','video-editor-core.mjs','video-draft.mjs','video-draft-fingerprint.mjs','video-grade-advanced.mjs','video-grade-preview.mjs','video-grade-worker.mjs','video-auto-edit.mjs','video-auto-edit-apply.mjs','video-auto-edit-sampler.mjs']);
+const assets=new Set(['video-studio.html','video-studio.css','video-studio.mjs','video-export-verify.mjs','video-offline-export.mjs','video-editor-core.mjs','video-draft.mjs','video-draft-fingerprint.mjs','video-grade-advanced.mjs','video-grade-preview.mjs','video-grade-worker.mjs','video-auto-edit.mjs','video-auto-edit-apply.mjs','video-auto-edit-sampler.mjs']);
 const server=createServer(async(req,res)=>{
  const name=req.url.slice(1);if(req.method!=='GET'||!assets.has(name)){res.writeHead(404).end();return;}
  try{res.writeHead(200,{'Content-Type':name.endsWith('.html')?'text/html':name.endsWith('.css')?'text/css':'text/javascript','Cache-Control':'no-store'});res.end(await readFile(new URL('../../web/'+name,import.meta.url)));}
@@ -46,7 +47,7 @@ try{
        await page.locator('#fxUpscale').check();await page.locator('#fxEnhanceApply').click();
        await page.locator('#fxMotionBlur').fill('20');await page.locator('#fxRolling').fill('3');await page.locator('#fxNoiseLuma').fill('25');await page.locator('#fxNoiseChroma').fill('25');await page.locator('#fxRestoreApply').click();
        await page.waitForFunction(()=>document.querySelector('#preview').width===480);
-       await page.locator('#exportProfile').selectOption('standard');await page.locator('#export').click();await page.locator('#download').waitFor({timeout:65000});
+       await ensureEditedExport80(page,'standard');await page.locator('#export').click();await waitEditedExport80(page);
        const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#download').click()]);const output=join(temp,'effects-'+width+'.'+download.suggestedFilename().split('.').pop());await download.saveAs(output);
        const pixel=(x,y)=>cmd('ffmpeg',['-nostdin','-loglevel','error','-ss','1','-i',output,'-vf',`crop=2:2:${x}:${y},format=rgb24`,'-frames:v','1','-f','rawvideo','-']);
        const info=JSON.parse(cmd('ffprobe',['-v','error','-select_streams','v:0','-show_streams','-of','json',output]).toString());assert.equal(info.streams[0].width,1280);const corner=pixel('0','0'),center=pixel('(iw-2)/2','(ih-2)/2');assert.ok(corner[1]>140&&corner[0]<100);assert.ok(center[1]>140&&center[0]<100);
