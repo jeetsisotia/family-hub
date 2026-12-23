@@ -72,8 +72,30 @@ try{
        }else console.log('SKIP',name,width,'recording capability unavailable');
        // Moving layer has an independent offset, loops and shares the
        // exact source-time frame mapping in preview and recorded output.
-       const confirmation=page.waitForEvent('dialog').then(async d=>{assert.equal(d.type(),'confirm');await d.accept();});
-       await Promise.all([confirmation,width===390?page.locator('#clear').tap():page.locator('#clear').press('Enter')]);
+       const discard=page.locator('#clear');
+       // WebKit desktop repeatedly times out acknowledging the keyboard
+       // command at this native modal boundary. Verify the genuine input,
+       // actual confirmation and completed clear, not just transport return.
+       await discard.evaluate(el=>{
+         const witness=window.__layerDiscardWitness={clicks:[],enter:0};
+         el.addEventListener('click',e=>witness.clicks.push(e.isTrusted),true);
+         el.addEventListener('keydown',e=>{if(e.isTrusted&&e.key==='Enter')witness.enter++;},true);
+       });
+       const confirmation=page.waitForEvent('dialog').then(async d=>{
+         assert.equal(d.type(),'confirm');assert.match(d.message(),/Discard the temporary project/);await d.accept();
+       });
+       const [dialogResult,inputResult]=await Promise.allSettled([confirmation,width===390?discard.tap():discard.press('Enter')]);
+       if(dialogResult.status==='rejected')throw dialogResult.reason;
+       if(inputResult.status==='rejected'&&inputResult.reason?.name!=='TimeoutError')throw inputResult.reason;
+       await page.waitForFunction(()=>document.querySelectorAll('#clips li').length===0&&
+         document.querySelector('#editor').disabled&&document.querySelector('#undo').disabled&&document.querySelector('#redo').disabled&&
+         !document.querySelector('#player').hasAttribute('src')&&document.querySelector('#export-panel').hidden&&
+         document.querySelector('#status').textContent==='Project discarded. Original files are untouched.');
+       const witness=await page.evaluate(()=>window.__layerDiscardWitness);
+       assert.deepEqual(witness.clicks,[true],'exactly one genuine discard activation');
+       if(width!==390)assert.equal(witness.enter,1,'desktop discard used genuine Enter input');
+       if(inputResult.status==='rejected')console.log('INFO',name,width,'input acknowledgement timed out; trusted activation, real confirmation and completed discard independently verified');
+
        await page.locator('#files').setInputFiles(video);await page.waitForFunction(()=>!document.querySelector('#visualLayerFile').disabled);
        await page.locator('#visualLayerFile').setInputFiles(motion);
        await page.waitForFunction(()=>!document.querySelector('#visualLayerVideoFields').hidden&&!document.querySelector('#visualLayerFile').disabled,{},{timeout:65000});
