@@ -42,12 +42,15 @@ try{
     await page.route('**/*',r=>(r.request().url().startsWith(origin+'/')||r.request().url().startsWith('blob:'+origin+'/'))?r.continue():r.abort());
     await page.goto(origin+'/video-studio.html');await page.locator('#files').setInputFiles(video);
     await page.waitForFunction(()=>!document.querySelector('#clipApplyAudio').matches(':disabled'));
+    const assertBluePreview=async()=>{const pixel=await page.locator('#preview').evaluate(el=>Array.from(el.getContext('2d').getImageData(Math.floor(el.width/2),Math.floor(el.height/2),1,1).data));
+      assert.ok(pixel[2]>pixel[0]+50&&pixel[2]>pixel[1]+50&&pixel[3]===255,'expected decoded blue source pixels, got '+pixel.join(','));};
+    await assertBluePreview();
     if(w59){
       await page.locator('#audio59Review').click();
       await page.waitForFunction(()=>!document.querySelector('#audio59Apply').disabled,{},{timeout:20000});
       assert.match(await page.locator('#audio59Info').innerText(),/Raw trim: RMS/);
       await page.locator('#audio59Apply').click();assert.notEqual(await page.locator('#audioNormalizationValue').innerText(),'Off');
-      await page.locator('#undo').click();await page.waitForFunction(()=>!document.querySelector('#clipApplyAudio').matches(':disabled'));
+      await page.locator('#undo').click();await page.waitForFunction(()=>!document.querySelector('#clipApplyAudio').matches(':disabled'));await assertBluePreview();
     }
     await page.locator('#clipFadeIn').fill('.5');await page.locator('#clipFadeOut').fill('.5');await page.locator('#clipMute').check();
     await page.locator('#clipApplyAudio').click();
@@ -61,6 +64,7 @@ try{
     await page.waitForFunction(()=>document.querySelectorAll('#audioTracks button').length===2&&!document.querySelector('#audioApplyTrack').matches(':disabled'));
     const clipReady=async()=>{try{await page.waitForFunction(()=>!document.querySelector('#clipApplyAudio').matches(':disabled'));}
        catch(error){const info=await page.evaluate(()=>{const v=document.querySelector('#player');return {status:document.querySelector('#status').textContent,ready:v.readyState,time:v.currentTime,seeking:v.seeking,editorDisabled:document.querySelector('#editor').disabled};});throw Error('Audio edit preview unavailable: '+JSON.stringify({engine:name,width,...info}),{cause:error});}};
+    await clipReady();await assertBluePreview();
     if(w59){
       await clipReady();await page.locator('#clipMute').uncheck();await page.locator('#clipApplyAudio').click();
       await page.locator('#audioTracks button').nth(1).click();

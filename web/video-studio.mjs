@@ -16,7 +16,7 @@ let advancedTask=null,advancedState='idle',advancedRendered=null;
 let previewDissolve=null,previewDissolveError=null;
 let sequenceRun=null,sequenceCompleted=false,timelineOwner=null,timelineCache=null,previewFrameOwner=null,previewFrameSize=null;
 let exportWakeLease66=null,diskPurgeBusy67=false;
-let previewQuality66='auto';
+let previewQuality66='auto',lastPaintedPreviewTime85=null;
 const project=()=>history[cursor], current=()=>project().clips.find(c=>c.id===selected);
 function timeline(){
   const p=project();
@@ -617,7 +617,7 @@ function paint(){
   const c=current();if(!c||loading||!previewReady)return false;
   if(Object.hasOwn(c,'advancedGrade')){scheduleAdvancedPreview(c);updateClock();return true;}
   cancelAdvancedPreview();
-  try{if(canvas.hidden)canvas.width=canvas.width;resizePreview(c);if(!drawFrame(player,canvas,c))return true;canvas.hidden=false;updateClock();if(typeof paintMattePreview==='function')paintMattePreview(c);if(typeof paintScope47==='function')paintScope47(c);return true;}
+  try{if(canvas.hidden)canvas.width=canvas.width;resizePreview(c);if(!drawFrame(player,canvas,c))return true;lastPaintedPreviewTime85=player.currentTime;canvas.hidden=false;updateClock();if(typeof paintMattePreview==='function')paintMattePreview(c);if(typeof paintScope47==='function')paintScope47(c);return true;}
   catch(e){previewStop();status(errorText(e));return false;}
 }
 function applyPreviewRate(rate){
@@ -3097,7 +3097,7 @@ async function choose(id,{time=null,run=null}={}){
   const next=project().clips.find(c=>c.id===id),nextSource=next&&sources.get(next.source.id);
   const reuseDecoder=!!nextSource&&previewReady&&!loading&&player.readyState>=2&&!player.seeking&&player.src===nextSource.url;
   invalidateAdvancedPreview();previewStop(!!run);previewAbort?.abort();if(typeof previewDissolve!=='undefined'){previewDissolve?.frames.forEach(f=>f.close());previewDissolve=null;previewDissolveError=null;}const controller=new AbortController();previewAbort=controller;
-  selected=id;loading=!!current();previewReady=false;if(!reuseDecoder)unload(player);canvas.width=640;canvas.height=360;discardResult();sync();
+  selected=id;loading=!!current();previewReady=false;lastPaintedPreviewTime85=null;if(!reuseDecoder)unload(player);canvas.width=640;canvas.height=360;discardResult();sync();
   const c=current();
   if(!c){unload(player);canvas.width=640;canvas.height=360;loading=false;sync();return false;}
   const src=sources.get(c.source.id);if(!src){loading=false;status('Source missing. Re-import the video.');sync();return false;}
@@ -3391,6 +3391,7 @@ function initMotionUI(){
 function commit(next,id=selected,reload=false){
   if(next===project())return;
   if(typeof editorCore!=='undefined'&&editorCore.pruneMediaBins61)next=editorCore.pruneMediaBins61(next);
+  const retainAudioPreview=canRetainAudioPreview85(next,id);
   if(typeof duplicateReview61!=='undefined')duplicateReview61=null;
   invalidateAdvancedPreview();
   discardDraftDownload();invalidateAutoEdit('Project changed. Analyze for new suggestions.');
@@ -3398,6 +3399,7 @@ function commit(next,id=selected,reload=false){
   if(sequenceRun)previewStop();
   discardResult();sequenceCompleted=false;({history,cursor}=appendHistory(history,cursor,next));pruneSources();
   const previous=selected;selected=next.clips.some(x=>x.id===id)?id:(next.clips[0]?.id??null);
+  if(retainAudioPreview){refreshRetainedAudioPreview85();return true;}
   if(reload||selected!==previous)return choose(selected);
   const c=current();
   if(c?.visualEffects?.dissolve)return choose(selected,{time:player.currentTime});
@@ -3406,6 +3408,28 @@ function commit(next,id=selected,reload=false){
   let painted=true;
   if(c){if(typeof applyClipAudioOutput==='function')applyClipAudioOutput(c);else{player.volume=c.volume;player.muted=c.volume===0;}if(player.currentTime<c.start||player.currentTime>c.end){player.pause();player.currentTime=c.start;}painted=paint();}
   sync();return painted;
+}
+// Audio edits leave every visual field unchanged. Preserve the already
+// rendered paused frame instead of reseeking/reloading a native decoder:
+// WebKit may lose the drawable surface during such unnecessary reloads.
+// Identity checks are deliberately conservative; visual changes still
+// follow the normal render path, even if their values happen to be equal.
+function canRetainAudioPreview85(next,id){
+  const before=project(),clip=current();
+  if(!clip||id!==selected||loading||!previewReady||sequenceRun||Object.hasOwn(clip,'advancedGrade')||clip.visualEffects?.dissolve||clip.textCues||clip.visualLayers)return false;
+  const sameFields=(a,b,except)=>Reflect.ownKeys(a).every(k=>except.includes(k)||Object.is(a[k],b[k]))&&Reflect.ownKeys(b).every(k=>except.includes(k)||Object.is(a[k],b[k]));
+  if(!sameFields(before,next,['clips','audioTracks'])||before.clips.length!==next.clips.length||
+     !before.clips.every((c,i)=>c===next.clips[i]||sameFields(c,next.clips[i],['audio','volume'])))return false;
+  if(typeof player==='undefined'||typeof canvas==='undefined'||typeof document==='undefined'||typeof lastPaintedPreviewTime85==='undefined')return false;
+  return !document.hidden&&canvas.hidden===false&&player.paused===true&&!player.seeking&&player.readyState>=2&&
+    player.src===sources.get(clip.source.id)?.url&&previewFrameOwner===before&&Number.isFinite(lastPaintedPreviewTime85)&&
+    Math.abs(player.currentTime-lastPaintedPreviewTime85)<=.05&&player.currentTime>=clip.start&&player.currentTime<=clip.end&&
+    !(typeof textLayerDrag!=='undefined'&&textLayerDrag)&&!(typeof visualLayerDrag!=='undefined'&&visualLayerDrag);
+}
+function refreshRetainedAudioPreview85(){
+  previewFrameOwner=project();
+  applyClipAudioOutput(current());updateClock();sync();
+  status('Selected: '+current().source.name+' · '+current().source.width+' × '+current().source.height);
 }
 function edit(patch){if(!current()||busy()||loading||!previewReady)return;try{commit(editClip(project(),selected,patch));}catch(e){status(errorText(e));sync();}}
 $('files').onchange=async()=>{
@@ -3541,7 +3565,11 @@ for(const [id,delta] of [['earlier',-1],['later',1]])$(id).onclick=()=>{if(!busy
 $('remove').onclick=()=>{if(current()&&!busy())commit(removeClip(project(),selected),null,true);};
 function browseHistory(delta){
   if(busy()||cursor+delta<0||cursor+delta>=history.length)return;
-  discardDraftDownload();invalidateAutoEdit('Project history changed. Analyze again.');cursor+=delta;void choose(project().clips.some(c=>c.id===selected)?selected:project().clips[0]?.id??null);
+  const next=history[cursor+delta],id=next.clips.some(c=>c.id===selected)?selected:next.clips[0]?.id??null;
+  const retainAudioPreview=canRetainAudioPreview85(next,id);
+  discardDraftDownload();invalidateAutoEdit('Project history changed. Analyze again.');
+  if(retainAudioPreview){previewStop();invalidateAdvancedPreview();discardResult();cursor+=delta;refreshRetainedAudioPreview85();return;}
+  cursor+=delta;void choose(id);
 }
 $('undo').onclick=()=>browseHistory(-1);$('redo').onclick=()=>browseHistory(1);
 $('clearHistory')?.addEventListener('click',()=>{
@@ -3565,7 +3593,7 @@ function clear(event){
   invalidateAdvancedPreview();cancelDraft('Draft operation discarded.');discardDraftDownload();interruptAutoEdit('Project discarded.');generation++;if(typeof releaseExportWake66==='function'&&typeof exportWakeLease66!=='undefined')releaseExportWake66(exportWakeLease66);previewAbort?.abort();importAbort?.abort();exportAbort?.abort();previewAbort=importAbort=exportAbort=null;
   previewStop();if(typeof resetWaveform==='function')resetWaveform(audioUI());unload(player);for(const s of sources.values()){URL.revokeObjectURL(s.url);s.bitmap?.close();s.frames?.forEach(f=>f.close());}sources.clear();
   if(typeof audioWaveCache!=='undefined'){audioWaveCache.clear();audioWaveRevision++;}
-  history=[newProject()];cursor=0;selected=null;loading=false;previewReady=false;previewFrameOwner=previewFrameSize=null;discardResult();canvas.width=640;canvas.height=360;
+  history=[newProject()];cursor=0;selected=null;loading=false;previewReady=false;lastPaintedPreviewTime85=null;previewFrameOwner=previewFrameSize=null;discardResult();canvas.width=640;canvas.height=360;
   $('export-panel').hidden=true;$('files').value='';$('time').textContent='0:00 / 0:00';sync();status('Project discarded. Original files are untouched.');
 }
 $('clear').onclick=()=>{if((!sources.size&&!draftJob)||confirm('Discard the temporary project? Original files will not be changed.'))clear();};

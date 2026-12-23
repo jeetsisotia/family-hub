@@ -88,18 +88,23 @@ try{
    if(engine===chromium)context=await engine.launchPersistentContext(join(temp,'chromium-profile'),{...options,headless:!process.env.DISPLAY,channel:'chromium'});
    else{browser=await engine.launch({headless:true});context=await browser.newContext(options);}
    console.log('INFO',name,'offline lifecycle browser mode',engine===chromium&&process.env.DISPLAY?'headed':'headless');
-   // An ordinary same-origin launcher is loaded BEFORE installation.
-   // Because the worker does not claim existing tabs it remains uncontrolled,
-   // and opens fresh top-level editor tabs even when the server is offline.
+   // Keep a pre-install document open to verify that the worker never
+   // claims it. For reopens use an ordinary top-level tab, not a popup:
+   // the independent Chromium diagnostics proved direct same-origin
+   // navigation is controlled and served by the actual integrity worker.
    const launcher=await context.newPage();
    await launcher.goto(origin+'/fixture-launch.html');
    const errors=[],open=async()=>{
-    await launcher.bringToFront();
-    const [page]=await Promise.all([context.waitForEvent('page',{timeout:15000}),launcher.locator('#open-editor').click()]);
+    const page=await context.newPage();
     page.on('pageerror',e=>errors.push(e.message));
-    await page.waitForURL(url,{waitUntil:'load',timeout:20000});
-    await page.bringToFront();
-    return page;
+    try{
+     if(!networkUnavailable)await page.goto(origin+'/fixture-launch.html',{timeout:15000});
+     const response=await page.goto(url,{waitUntil:'load',timeout:20000});
+     assert.equal(response?.status(),200,'editor navigation must succeed');
+     if(networkUnavailable&&engine===chromium)assert.equal(response.fromServiceWorker(),true,'offline navigation must come from the actual worker');
+     await page.bringToFront();
+     return page;
+    }catch(error){await page.close().catch(()=>{});throw error;}
    };
    stage='install';page=await open();await page.locator('#offlinePanel69 > summary').click();await page.locator('#offlinePrepare69').click();
    await page.waitForFunction(async()=>{const reg=await navigator.serviceWorker.getRegistration();return reg?.active?.state==='activated';},null,{timeout:45000});
