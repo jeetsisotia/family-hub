@@ -50,7 +50,7 @@ export function validateAudio53(plan,audio,format,{trimSilentTail=false}={}){
   // Only the encoder path, which supplied explicit zero padding, may
   // remove complete packets beyond the requested decoded sample range.
   // Check every packet above before trimming; never hide a missing packet.
-  if(trimSilentTail&&format==='webm'&&padding>=step&&padding<3*step){
+  if(trimSilentTail&&(format==='webm'||format==='mp4'&&priming>0)&&padding>=step&&padding<3*step){
     const extra=Math.floor(padding/step);
     retained=packets.slice(0,-extra);padding-=extra*step;
     total=retained.reduce((sum,p)=>sum+p.data.length,0);
@@ -168,7 +168,60 @@ export async function supportedAudioEncoder53(plan,format,Encoder=globalThis.Aud
   const config={codec:format==='mp4'?'mp4a.40.2':'opus',sampleRate:48000,numberOfChannels:2,bitrate:plan.audioBitrate??128000};
   try{return (await bounded(Encoder.isConfigSupported(config)))?.supported?config:null;}catch{return null;}
 }
-export async function encodeAudio53(plan,pcm,{format,signal,onProgress=()=>{},Encoder=globalThis.AudioEncoder,Data=globalThis.AudioData}={}){
+// AAC implementations may timestamp the first packet at zero despite
+// codec priming. Never infer delay from the excess packet count: leading
+// samples and trailing padding cannot be distinguished by count alone.
+// Calibrate the identical encoder configuration on bounded synthetic PCM;
+// require the decoder to expose every encoded sample (no hidden trimming).
+async function calibrateAac53(config,description,surplus,{Encoder,Data,Decoder,Chunk,signal}){
+  if(typeof Decoder!=='function'||typeof Chunk!=='function')throw new Error('AAC encoder delay cannot be verified on this browser.');
+  const step=1024,length=12*step,reference=new Float32Array(length),probe=[];
+  let seed=0x46713781,low=0;
+  for(let i=step;i<length-step;i++){
+    seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+    low=.88*low+.12*(seed/2147483648-1);reference[i]=low*.8;
+  }
+  let problem=null,desc=null;
+  const encoder=new Encoder({error:e=>{problem=e;},output:(chunk,meta)=>{try{
+    if(problem)return;
+    const raw=meta?.decoderConfig?.description;
+    if(raw){const d=new Uint8Array(raw instanceof ArrayBuffer?raw:raw.buffer,raw.byteOffset??0,raw.byteLength);if(d.length!==description.length||d.some((v,i)=>v!==description[i]))throw Error('AAC calibration configuration changed.');desc=d.slice();}
+    if(probe.length>=length/step+8||!Number.isSafeInteger(chunk.byteLength)||chunk.byteLength<1||chunk.byteLength>65536||!Number.isSafeInteger(chunk.timestamp)||Math.abs(chunk.timestamp-probe.length*step*1e6/48000)>2)throw Error('Invalid AAC calibration packet.');
+    const data=new Uint8Array(chunk.byteLength);chunk.copyTo(data);probe.push(data);
+  }catch(e){problem=e;}}});
+  try{
+    encoder.configure(config);
+    for(let i=0;i<length;i+=step){check(signal);if(problem)throw problem;const pcm=new Float32Array(step*2);pcm.set(reference.subarray(i,i+step));pcm.set(reference.subarray(i,i+step),step);
+      const frame=new Data({format:'f32-planar',sampleRate:48000,numberOfFrames:step,numberOfChannels:2,timestamp:Math.round(i*1e6/48000),data:pcm});try{encoder.encode(frame);}finally{frame.close();}}
+    await bounded(encoder.flush(),signal);check(signal);if(problem)throw problem;
+  }finally{try{encoder.close();}catch{}}
+  if(!desc||probe.length-length/step!==surplus)throw Error('AAC encoder delay changed during calibration.');
+  const decoded=new Float32Array(probe.length*step);let offset=0;
+  const decoder=new Decoder({error:e=>{problem=e;},output:frame=>{try{
+    if(problem)return;if(frame.sampleRate!==48000||frame.numberOfChannels!==2||!Number.isSafeInteger(frame.numberOfFrames)||frame.numberOfFrames<1||offset+frame.numberOfFrames>decoded.length)throw Error('Invalid AAC calibration decode.');
+    const samples=new Float32Array(frame.numberOfFrames);frame.copyTo(samples,{planeIndex:0,format:'f32-planar'});decoded.set(samples,offset);offset+=samples.length;
+  }catch(e){problem=e;}finally{frame.close();}}});
+  try{
+    decoder.configure({codec:config.codec,sampleRate:48000,numberOfChannels:2,description});
+    for(let i=0;i<probe.length;i++){check(signal);if(problem)throw problem;decoder.decode(new Chunk({type:'key',timestamp:Math.round(i*step*1e6/48000),data:probe[i]}));}
+    await bounded(decoder.flush(),signal);check(signal);if(problem)throw problem;
+  }finally{try{decoder.close();}catch{}}
+  if(offset!==decoded.length)throw Error('AAC calibration decoder hid encoder priming.');
+  return measureAacDelay53(reference,decoded,surplus*step);
+}
+// Two separated windows must identify the same unique delay. Correlation
+// is local to the synthetic probe, never to user media or personal data.
+export function measureAacDelay53(reference,decoded,maxDelay){
+  if(!(reference instanceof Float32Array)||!(decoded instanceof Float32Array)||reference.length!==12288||!Number.isInteger(maxDelay)||maxDelay<1024||maxDelay>5760||decoded.length!==reference.length+maxDelay)throw Error('Invalid AAC calibration bounds.');
+  const measure=start=>{const scores=new Float64Array(maxDelay+1);let energy=0;for(let i=start;i<start+2048;i++)energy+=reference[i]**2;
+    for(let lag=0;lag<=maxDelay;lag++){let xy=0,yy=0;for(let i=start;i<start+2048;i++){const y=decoded[i+lag];xy+=reference[i]*y;yy+=y*y;}scores[lag]=yy&&energy?xy/Math.sqrt(energy*yy):0;}
+    let best=0;for(let i=1;i<scores.length;i++)if(scores[i]>scores[best])best=i;
+    let alternative=0;for(let i=0;i<scores.length;i++)if(Math.abs(i-best)>8)alternative=Math.max(alternative,scores[i]);
+    if(scores[best]<.75||scores[best]-alternative<.08)throw Error('AAC encoder delay could not be measured reliably.');return best;};
+  const first=measure(2048),second=measure(7168);
+  if(first!==second||first<1||first>5760)throw Error('AAC encoder delay was inconsistent.');return first;
+}
+export async function encodeAudio53(plan,pcm,{format,signal,onProgress=()=>{},Encoder=globalThis.AudioEncoder,Data=globalThis.AudioData,Decoder=globalThis.AudioDecoder,Chunk=globalThis.EncodedAudioChunk}={}){
   const samples=Math.round(plan.duration*plan.fps)*48000/plan.fps,step=format==='mp4'?1024:960,limit=plan.recordingByteLimit??MAX;
   if(!Number.isInteger(samples)||samples<48000||samples>2880000||pcm?.sampleRate!==48000||pcm.numberOfChannels!==2||
      Math.abs(pcm.length-samples)>800||!Number.isSafeInteger(limit)||limit<1||limit>MAX)throw new Error('Invalid bounded offline PCM.');
@@ -205,6 +258,16 @@ export async function encodeAudio53(plan,pcm,{format,signal,onProgress=()=>{},En
       onProgress(Math.min(1,(i+n)/samples));
     }
     await bounded(encoder.flush(),signal);check(signal);if(failure)throw failure;
+    // Native AAC may emit complete leading priming frames without negative
+    // timestamps. Correct only after an independent, same-config calibration.
+    // Revalidate every original timestamp before normalizing the clock.
+    const surplus=packets.length-Math.ceil(samples/step);
+    if(format==='mp4'&&packets[0]?.timestamp===0&&surplus>0&&surplus<=5){
+      if(!(description instanceof Uint8Array)||description.length<2||description.length>64||description[0]!==0x11||(description[1]&0xf8)!==0x90||packets.some((p,i)=>!p.data.length||p.data.length>65536||!Number.isSafeInteger(p.timestamp)||Math.abs(p.timestamp-i*step*1e6/48000)>2))throw Error('Invalid AAC packets before calibration.');
+      const delay=await calibrateAac53(config,description,surplus,{Encoder,Data,Decoder,Chunk,signal});check(signal);
+      const start=Math.round(-delay*1e6/48000);
+      return validateAudio53(plan,{description,packets:packets.map(p=>({...p,timestamp:p.timestamp+start}))},format,{trimSilentTail:true});
+    }
     return validateAudio53(plan,{description,packets},format,{trimSilentTail:format==='webm'});
   }finally{try{encoder.close();}catch{}}
 }

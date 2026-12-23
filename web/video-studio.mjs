@@ -3665,7 +3665,7 @@ function recordingPosition(video,plan,lastTime){
   verifyRecordingRate(video,speed);
   if(!Number.isFinite(time)||video.seeking||time<lastTime-epsilon||
      time<plan.clip.start-epsilon||(time-lastTime)/speed>RECORD_MAX_FRAME_GAP+1e-9)
-    throw new Error('Playback time jumped during export. No file was saved.');
+    throw new Error('Playback time jumped during export (position '+time.toFixed(3)+' s, previous '+lastTime.toFixed(3)+' s, speed '+speed+', seeking '+video.seeking+', ready '+video.readyState+'). No file was saved.');
   if(video.ended&&time<end-epsilon)
     throw new Error('Source ended before the selected trim. No file was saved.');
   const complete=time>=end||(video.ended&&time>=end-epsilon);
@@ -3852,7 +3852,7 @@ async function recordSequence(plan,mime,signal,onProgress){
       }
       const activeVideo=video;
       const ended=new Promise((resolve,reject)=>{
-        let done=false,lastTime=activeVideo.currentTime,lastDrawTime=activeVideo.currentTime,progressFrame=false,playing=false;
+        let done=false,lastTime=activeVideo.currentTime,lastDrawIndex=-1,progressFrame=false,playing=false;
         const finish=e=>{
           if(done)return;done=true;cancelAnimationFrame(animation);clearTimeout(timeout);
           signal.removeEventListener('abort',cancel);activeVideo.removeEventListener('error',fail);
@@ -3873,9 +3873,12 @@ async function recordSequence(plan,mime,signal,onProgress){
             if(!playing||!progressFrame)throw new Error('No advancing video frames were rendered. No file was saved.');
             onProgress(Math.min(1,segment.projectEnd/plan.duration));finish();return;
           }
-          if((time-lastDrawTime)/segment.speed>=1/((plan.fps??30)+2)||!progressFrame){
+          // A fixed project-time grid avoids cumulative overshoot when rAF
+          // and media clocks do not tick at integer frame intervals.
+          const drawIndex=Math.floor(Math.max(0,(time-clip.start)/segment.speed)*(plan.fps??30)+1e-6);
+          if(drawIndex>lastDrawIndex){
             if(!(transition?drawFrame(activeVideo,out,clip,transition):drawFrame(activeVideo,out,clip)))throw new Error('A video frame could not be rendered. No file was saved.');
-            lastDrawTime=time;drawCount++;
+            lastDrawIndex=drawIndex;drawCount++;
           }
           if((time-clip.start)/segment.speed>RECORD_END_EPSILON)progressFrame=true;
           lastTime=Math.max(lastTime,time);
@@ -3921,7 +3924,7 @@ async function recordSequence(plan,mime,signal,onProgress){
     try{
       await loadVideo(probe,url,signal,12000,type.toLowerCase().startsWith('video/webm'));
       if(probe.videoWidth!==plan.width||probe.videoHeight!==plan.height||!Number.isFinite(probe.duration)||Math.abs(probe.duration-plan.duration)>Math.min(.35,Math.max(.10,plan.duration*.10)))
-        throw new Error('Export duration or dimensions could not be verified. No file was saved.');
+        throw new Error('Export duration or dimensions could not be verified (decoded '+probe.videoWidth+' × '+probe.videoHeight+', '+probe.duration.toFixed(3)+' s; expected '+plan.width+' × '+plan.height+', '+plan.duration.toFixed(3)+' s). No file was saved.');
       await seekVideo(probe,0,signal);
       if(probe.readyState<2||probe.seeking||probe.ended||!Number.isFinite(probe.currentTime)||Math.abs(probe.currentTime)>RECORD_END_EPSILON)
         throw new Error('The recorded video could not be decoded. No file was saved.');

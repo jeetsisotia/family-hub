@@ -353,7 +353,7 @@ test('recorder accepts verified advancing frames and rejects incomplete or inter
      setTimeout,clearTimeout,cancelAnimationFrame:clearImmediate,
      requestAnimationFrame(fn){return setImmediate(()=>{
        frames++;
-       active.currentTime=Math.min(3,active.currentTime+.1*active.playbackRate);
+       active.currentTime=Math.min(3,active.currentTime+(mode==='clock drift frames'?.026:.1)*active.playbackRate);
        if(mixedAudio)audio.currentTime+=mode==='sequence mixed drift'?.5:.1;
        if(frames===4){
          if(mode==='sequence early second'&&active===second){active.ended=true;active.dispatchEvent(new Event('ended'));}
@@ -401,7 +401,7 @@ test('recorder accepts verified advancing frames and rejects incomplete or inter
    if(!['speed wrong span','speed wrong segment rate','speed wrong source span'].includes(mode))assert.ok(events.includes('unload input'),mode+' unloads video');
    if(events.includes('started'))assert.equal(vt.readyState,'ended',mode+' stops track');
    if(urls.length)assert.ok(events.includes('revoked:blob:probe'),mode+' revokes temporary URL');
-   return {result,error,events,progress,gains:gains.map(g=>g.gain.value),rates:[input.playbackRate,second.playbackRate]};
+   return {result,error,events,progress,draws,gains:gains.map(g=>g.gain.value),rates:[input.playbackRate,second.playbackRate]};
  }
  const mixedResult=await simulate('sequence mixed valid');assert.ifError(mixedResult.error);assert.equal(mixedResult.result.blob.size,5);
  assert.deepEqual(mixedResult.events.filter(e=>e.startsWith('mixed ')),['mixed start 0 2','mixed stop','mixed start 2 2','mixed stop']);
@@ -425,6 +425,7 @@ test('recorder accepts verified advancing frames and rejects incomplete or inter
  ]){
    const {result,error}=await simulate(mode);assert.equal(result,undefined,mode);assert.match(String(error?.message),expected,mode);
  }
+ const irregular=await simulate('clock drift frames');assert.ifError(irregular.error);assert.ok(irregular.draws>=57&&irregular.draws<=61,'30 FPS must not accumulate drift at 26 ms sample intervals: '+irregular.draws);
  const success=await simulate('sequence valid');assert.ifError(success.error);assert.equal(success.result.duration,4);
  assert.deepEqual(success.gains,[1,.25]);assert.equal(success.events.filter(e=>e==='started').length,1);
  assert.equal(success.events.filter(e=>e==='recorder stopped').length,1);

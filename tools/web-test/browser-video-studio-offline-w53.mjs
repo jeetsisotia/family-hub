@@ -20,7 +20,7 @@ function cmd(c,args){
 }
 const ff=args=>cmd('ffmpeg',['-nostdin','-loglevel','error','-y',...args]);
 try{
- ff(['-f','lavfi','-i','color=c=0x00ff00:s=640x360:r=30:d=4','-f','lavfi','-i','sine=frequency=440:sample_rate=48000:duration=4','-c:a','aac','-ac','2','-vf','drawbox=x=200:y=90:w=240:h=180:color=red:t=fill','-c:v','libx264','-pix_fmt','yuv420p',input]);
+ ff(['-f','lavfi','-i','color=c=0x00ff00:s=640x360:r=30:d=4','-f','lavfi','-i','aevalsrc=if(between(t\\,0.3\\,1.3)+between(t\\,2.7\\,3.7)\\,0.25*sin(2*PI*440*t)\\,0):s=48000:d=4','-c:a','aac','-ac','2','-vf','drawbox=x=200:y=90:w=240:h=180:color=red:t=fill','-c:v','libx264','-pix_fmt','yuv420p',input]);
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
  const origin='http://127.0.0.1:'+server.address().port,system=process.argv.includes('--system-chromium');
  for(const [name,engine] of system?[['Chromium',chromium]]:process.argv.includes('--webkit-only')?[['WebKit',webkit]]:[['Chromium',chromium],['WebKit',webkit]]){
@@ -52,6 +52,19 @@ try{
          const output=join(temp,'offline-'+width+'-'+i+'.'+ext);await download.saveAs(output);
          const info=JSON.parse(cmd('ffprobe',['-v','error','-count_frames','-show_streams','-show_format','-of','json',output]).toString());
          assert.equal(info.streams.length,2);assert.equal(info.streams[1].codec_name,ext==='mp4'?'aac':'opus');assert.ok(Math.abs(Number(info.format.duration)-4)<.08);assert.equal(info.streams[0].width,640);assert.equal(info.streams[0].height,360);assert.equal(info.streams[0].nb_read_frames,'240');assert.equal(info.streams[0].r_frame_rate,'60/1');
+         // Independent decoded-audio oracle. Detect unreported native AAC
+         // priming and incorrect tail trimming; do not merely trust duration.
+         const pcm=cmd('ffmpeg',['-v','error','-i',output,'-map','0:a:0','-ac','1','-ar','48000','-f','f32le','-']);
+         const rms=(start,end)=>{let energy=0,n=0;for(let i=Math.round(start*48000);i<Math.min(pcm.length/4,Math.round(end*48000));i++){energy+=pcm.readFloatLE(i*4)**2;n++;}return n?Math.sqrt(energy/n):0;};
+         for(const start of [.3,2.7]){
+           const leading=Array.from({length:11},(_,j)=>start-.05+j*.01).find(t=>rms(t,t+.01)>.05);
+           assert.ok(leading!==undefined&&Math.abs(leading-start)<=.020001,'decoded audio start: '+leading+' expected '+start);
+         }
+         for(const end of [1.3,3.7]){
+           const trailing=Array.from({length:11},(_,j)=>end-.05+j*.01).findLast(t=>rms(t,t+.01)>.05);
+           assert.ok(trailing!==undefined&&Math.abs(trailing+.01-end)<=.020001,'decoded audio end: '+trailing+' expected '+end);
+         }
+         assert.ok(rms(.05,.2)<.015&&rms(1.5,2.5)<.015&&rms(3.85,3.95)<.015,'decoded silence must remain silent');
        }
        assert.deepEqual(errors,[]);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));console.log('PASS',name,width,await page.locator('#fxGpu').textContent());await page.close();
      }

@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import * as core from '../../web/video-editor-core.mjs';
-import {encodeAudio53,muxVideo52,validateAudio53} from '../../web/video-offline-export.mjs';
+import {encodeAudio53,muxVideo52,validateAudio53,measureAacDelay53} from '../../web/video-offline-export.mjs';
 const plan={width:64,height:48,duration:1,fps:30,videoBitrate:500000,audioBitrate:128000};
 const cmd=(c,args)=>{const r=spawnSync(c,args,{maxBuffer:20*1024*1024,timeout:30000});if(r.status!==0)throw Error(r.error?.message??r.stderr.toString());return r.stdout;};
 const available=spawnSync('ffmpeg',['-version']).status===0&&spawnSync('ffprobe',['-version']).status===0;
@@ -119,4 +119,50 @@ test('W79 Opus full silent tail compensates native encoder delay without extendi
   const broken=raw.map((x,i)=>i===raw.length-1?{...x,timestamp:x.timestamp+100}:x);
   assert.throws(()=>validateAudio53(p,{description:desc,packets:broken},'webm',{trimSilentTail:true}),/reordered/);
  }
+});
+
+
+test('AAC calibration measures a unique leading delay and rejects ambiguous or corrupted signals',()=>{
+ const n=12288,delay=2112,maxDelay=3072,source=new Float32Array(n),decoded=new Float32Array(n+maxDelay);let seed=1;
+ for(let i=0;i<n;i++){seed=(Math.imul(seed,1664525)+1013904223)>>>0;source[i]=(seed/2147483648-1)*.1;}
+ decoded.set(source,delay);assert.equal(measureAacDelay53(source,decoded,maxDelay),delay);
+ assert.throws(()=>measureAacDelay53(source,new Float32Array(n+maxDelay),maxDelay),/reliably/);
+ const wrong=decoded.slice();wrong.fill(0,7168+delay,9216+delay);assert.throws(()=>measureAacDelay53(source,wrong,maxDelay),/reliably/);
+ const periodic=new Float32Array(n).fill(.1),repeat=new Float32Array(n+maxDelay).fill(.1);assert.throws(()=>measureAacDelay53(periodic,repeat,maxDelay),/reliably/);
+});
+test('AAC native zero-timestamp delay is verified before muxing and invalid calibration fails closed',async()=>{
+ const desc=Uint8Array.of(0x11,0x90),delay=2112,samples=48000,step=1024,instances=[];
+ class Data{constructor(o){Object.assign(this,o);}close(){this.closed=true;}}
+ class Encoder{
+  static async isConfigSupported(){return {supported:true};}
+  constructor(cb){this.cb=cb;this.encodeQueueSize=0;this.frames=[];instances.push(this);}
+  configure(){}
+  encode(d){this.frames.push(d);}
+  async flush(){for(let i=0;i<this.frames.length+3;i++)this.cb.output({byteLength:1,timestamp:Math.round(i*step*1e6/48000),copyTo(d){d[0]=1;}},{decoderConfig:{description:desc}});}
+  close(){this.closed=true;}
+ }
+ class Chunk{constructor(o){Object.assign(this,o);}}
+ class Decoder{
+  constructor(cb){this.cb=cb;this.count=0;}
+  configure(c){assert.deepEqual(c.description,desc);}
+  decode(){this.count++;}
+  async flush(){const probe=instances.at(-1),out=new Float32Array(this.count*step);for(const [i,d] of probe.frames.entries())out.set(d.data.subarray(0,step),delay+i*step);for(let i=0;i<this.count;i++){const pcm=out.subarray(i*step,(i+1)*step);this.cb.output({sampleRate:48000,numberOfChannels:2,numberOfFrames:step,copyTo(a){a.set(pcm);},close(){}});}}
+  close(){}
+ }
+ const pcm={sampleRate:48000,numberOfChannels:2,length:samples,getChannelData:()=>new Float32Array(samples).fill(.1)};
+ const result=await encodeAudio53(plan,pcm,{format:'mp4',Data,Encoder,Decoder,Chunk});
+ assert.equal(result.priming,delay);assert.equal(result.samples,samples);assert.equal(result.packets.length,Math.ceil((samples+delay)/step));assert.ok(result.padding<step);
+ assert.equal(validateAudio53(plan,result,'mp4').priming,delay);assert.ok(instances.every(i=>i.closed&&i.frames.every(f=>f.closed)));
+ class BadDecoder extends Decoder{async flush(){}};
+ await assert.rejects(encodeAudio53(plan,pcm,{format:'mp4',Data,Encoder,Decoder:BadDecoder,Chunk}),/hid encoder priming/);
+});
+
+// Independent codec oracle for the actual deterministic calibration waveform.
+test('AAC delay estimator recovers the priming from a real FFmpeg AAC bitstream',{skip:!available},()=>{
+ const length=12288,step=1024,ref=new Float32Array(length),stereo=new Float32Array(length*2);let seed=0x46713781,low=0;
+ for(let i=step;i<length-step;i++){seed=(Math.imul(seed,1664525)+1013904223)>>>0;low=.88*low+.12*(seed/2147483648-1);ref[i]=low*.8;stereo[2*i]=stereo[2*i+1]=ref[i];}
+ const run=(args,input)=>{const r=spawnSync('ffmpeg',['-v','error',...args],{input,timeout:30000,maxBuffer:1024*1024});assert.equal(r.status,0,r.stderr.toString());return r.stdout;};
+ const encoded=run(['-f','f32le','-ar','48000','-ac','2','-i','pipe:0','-c:a','aac','-b:a','128k','-f','adts','pipe:1'],Buffer.from(stereo.buffer));
+ const raw=run(['-f','aac','-i','pipe:0','-ac','1','-f','f32le','pipe:1'],encoded),decoded=new Float32Array(Uint8Array.from(raw).buffer);
+ assert.equal(measureAacDelay53(ref,decoded,decoded.length-length),1024);
 });

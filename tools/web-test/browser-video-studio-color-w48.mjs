@@ -37,7 +37,7 @@ try{
        await page.locator('#fx48Hue').fill('0');await page.locator('#fx48Width').fill('25');
        await page.locator('#fx48SatMin').fill('20');await page.locator('#fx48LumMin').fill('0');await page.locator('#fx48LumMax').fill('100');
        await page.locator('#fx48Shift').fill('120');
-       await page.locator('#fx48Apply').click();
+       try{await page.locator('#fx48Apply').click();}catch(error){throw Error('Secondary apply '+name+' '+width+': '+JSON.stringify(await page.evaluate(()=>{const el=document.querySelector('#fx48Apply'),panel=document.querySelector('#fx48Controls'),r=el.getBoundingClientRect(),hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return {disabled:el.disabled,open:panel.open,hit:hit?.id||hit?.tagName,status:document.querySelector('#status').textContent};})),{cause:error});}
        try{await page.waitForFunction(()=>{const c=document.querySelector('#preview'),q=c.getContext('2d').getImageData(c.width/2,c.height/2,1,1).data;return q[1]>150&&q[0]<100;});}catch(error){const info=await page.evaluate(()=>{const c=document.querySelector('#preview'),g=c.getContext('2d');return {sample:[...g.getImageData(c.width/2,c.height/2,1,1).data],corner:[...g.getImageData(6,6,1,1).data],size:[c.width,c.height],status:document.querySelector('#status').textContent};});throw Error('Color pixel assertion: '+JSON.stringify(info),{cause:error});}
        await page.locator('#fx48MaskPreview').check();
        await page.waitForFunction(()=>{const c=document.querySelector('#fx48MaskCanvas');if(c.hidden)return false;const g=c.getContext('2d');return g.getImageData(c.width/2,c.height/2,1,1).data[0]>220&&g.getImageData(2,2,1,1).data[0]<20;});
@@ -45,7 +45,7 @@ try{
        await page.locator('#fx48Curve2').fill('70');await page.locator('#fx48CurveReset').click();
        await page.locator('#fx48WheelTone').selectOption('shadows');await page.locator('#fx48WheelHue').fill('220');await page.locator('#fx48WheelTint').fill('20');await page.locator('#fx48WheelReset').click();
        await page.locator('#fx48Vignette').fill('30');
-       await page.locator('#fx48Apply').click();
+       try{await page.locator('#fx48Apply').click();}catch(error){throw Error('Secondary apply '+name+' '+width+': '+JSON.stringify(await page.evaluate(()=>{const el=document.querySelector('#fx48Apply'),panel=document.querySelector('#fx48Controls'),r=el.getBoundingClientRect(),hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return {disabled:el.disabled,open:panel.open,hit:hit?.id||hit?.tagName,status:document.querySelector('#status').textContent};})),{cause:error});}
        await page.waitForFunction(()=>{const c=document.querySelector('#preview'),g=c.getContext('2d'),q=g.getImageData(c.width/2,c.height/2,1,1).data,p=g.getImageData(2,2,1,1).data;return q[1]>150&&p[1]<q[1];});
        await ensureEditedExport80(page,'standard');await page.locator('#export').click();await waitEditedExport80(page);
        const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#download').click()]);const output=join(temp,'color-'+width+'.'+download.suggestedFilename().split('.').pop());await download.saveAs(output);

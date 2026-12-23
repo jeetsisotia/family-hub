@@ -115,7 +115,7 @@ try{
       const ready=()=>page.waitForFunction(()=>!document.querySelector('#preview').hidden&&document.querySelector('#advancedStatus').textContent.startsWith('Paused preview ready'));
       await ready();
       const neutralRed=await centre();
-      assert.ok(Math.max(...neutralRed.slice(0,3))-Math.min(...neutralRed.slice(0,3))<35,'red band saturation affects decoded red pixels');
+      assert.ok(Math.max(...neutralRed.slice(0,3))-Math.min(...neutralRed.slice(0,3))<35,'red band saturation affects decoded red pixels: '+JSON.stringify({source:originalRed,graded:neutralRed}));
       assert.ok(await page.locator('#preview').evaluate(el=>el.width<=320&&el.height<=320&&el.width*el.height<=57600));
       assert.equal(await page.locator('#play').isDisabled(),true,'advanced clip playback gated');
       assert.equal(await page.locator('#playProject').isDisabled(),true,'advanced sequence playback gated');
