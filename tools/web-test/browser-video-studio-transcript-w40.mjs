@@ -37,7 +37,7 @@ try{
        await page.locator('#subtitleFile').setInputFiles({name:'speech.srt',mimeType:'text/plain',buffer:Buffer.from('1\n00:00:00,500 --> 00:00:05,500\nHello um world\n')});
        await page.waitForFunction(()=>document.querySelectorAll('#transcriptWords option').length===3);
        await page.locator('#transcriptFillers').click();await page.waitForFunction(()=>document.querySelector('#transcriptSuggestions').textContent.includes('Possible filler: um'));
-       await page.locator('#transcriptAnalyze').click();await page.waitForFunction(()=>document.querySelector('#transcriptSuggestions').textContent.includes('Quiet audio'));
+       await (width===390?page.locator('#transcriptAnalyze').tap():page.locator('#transcriptAnalyze').press('Enter'));await page.waitForFunction(()=>document.querySelector('#transcriptSuggestions').textContent.includes('Quiet audio'));
        await page.locator('#transcriptSegments').click();await page.waitForFunction(()=>document.querySelector('#transcriptSuggestions').textContent.includes('Quiet gap'));
        const quiet=page.locator('.transcript-suggestion').filter({hasText:'Quiet audio'});await quiet.locator('input').check();
        page.once('dialog',d=>d.accept());await page.locator('#transcriptApply').click();await page.waitForFunction(()=>document.querySelectorAll('#clips li').length===2&&!document.querySelector('#editor').disabled);

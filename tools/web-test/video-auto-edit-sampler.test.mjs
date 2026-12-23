@@ -62,6 +62,15 @@ function fakeBrowser(t,config={}){
     }
   }
   if(config.mutedPrime)Video.prototype.play=function(){this.paused=false;this._currentTime+=config.primeDrift??.01;return Promise.resolve();};
+  class NativeFrame {
+    constructor(video){this.video=video;state.nativeFrames=(state.nativeFrames??0)+1;}
+    close(){state.closedFrames=(state.closedFrames??0)+1;}
+  }
+  if(config.nativeBlack){
+    const original=Object.getOwnPropertyDescriptor(globalThis,'VideoFrame');
+    Object.defineProperty(globalThis,'VideoFrame',{configurable:true,value:NativeFrame});
+    t.after(()=>{if(original)Object.defineProperty(globalThis,'VideoFrame',original);else delete globalThis.VideoFrame;});
+  }
   globalThis.document={createElement(tag){
     if(tag==='video')return new Video();
     assert.equal(tag,'canvas');
@@ -71,14 +80,16 @@ function fakeBrowser(t,config={}){
       return {
         fillStyle:'',fillRect(){},clearRect(){},
         drawImage(video,x,y,w,h){
+          const native=video instanceof NativeFrame;if(native)video=video.video;
           assert.equal(video.readyState,2);assert.equal(video.seeking,false);assert.ok(video.paused||config.mutedPrime);
           assert.equal(video.muted,true);assert.equal(x,0);assert.equal(y,0);
           if(config.drawError)throw new Error('Synthetic draw failure');
-          state.draws.push({w,h,time:video.currentTime,video});
+          state.draws.push({w,h,time:video.currentTime,video,native});
         },
         getImageData(x,y,w,h){
           const data=new Uint8ClampedArray(w*h*4);
           for(let i=0;i<data.length;i+=4){const x=(i/4)%w,y=Math.floor(i/4/w),fg=config.subject&&x>w*.3&&x<w*.7&&y>h*.25&&y<h*.75;data[i]=config.subject?(fg?255:0):70;data[i+1]=config.subject?(fg?0:255):100;data[i+2]=config.subject?0:160;data[i+3]=config.transparent||config.blankFirst&&state.draws.length===1||config.mutedPrime&&state.draws.at(-1).video.paused?0:255;}
+          if(state.draws.at(-1)?.native&&config.nativeBlack){data.fill(0);for(let i=3;i<data.length;i+=4)data[i]=255;}
           return {data};
         }
       };
@@ -359,4 +370,22 @@ test('persistent wrong seek clocks still reject after two attempts without progr
  const target=autoEditSamplePlan(p1)[0].times[0];
  assert.deepEqual(state.seeks,[target,target]);assert.equal(state.draws.length,0);
  assert.equal(progress.length,1);released(state);
+});
+
+
+test('a transparent paused surface prefers recovered native playback pixels to opaque black VideoFrame fallback',async t=>{
+  const state=fakeBrowser(t,{mutedPrime:true,nativeBlack:true});
+  const [result]=await sampleAutoEditProject(p1,files);
+  assert.equal(state.nativeFrames??0,0,'do not accept ambiguous black native fallback before real playback');
+  assert.ok(result.frames.every(f=>f.meanLuma>0));
+  assert.equal(result.frames.length,autoEditSamplePlan(p1)[0].times.length);
+  released(state);
+});
+test('genuine opaque black native fallback remains valid after failed playback and exact reseek',async t=>{
+  const state=fakeBrowser(t,{mutedPrime:true,primeDrift:.2,nativeBlack:true});
+  const [result]=await sampleAutoEditProject(p1,files);
+  const times=autoEditSamplePlan(p1)[0].times;
+  assert.deepEqual(result.frames.map(f=>f.time),times);
+  assert.equal(state.nativeFrames,times.length);assert.equal(state.closedFrames,times.length);
+  assert.ok(result.frames.every(f=>f.meanLuma===0));released(state);
 });

@@ -157,7 +157,7 @@ try{
     await page.locator('#mediaPanel61 summary').click();
     await page.locator('#mediaSearch61').fill('tone.wav');
     await page.locator('#mediaBinName61').fill('Music');
-    await page.locator('#mediaBinApply61').click();
+    await (width===390?page.locator('#mediaBinApply61').tap():page.locator('#mediaBinApply61').press('Enter'));
     assert.match(await page.locator('#mediaDetail61').innerText(),/Music/);
     assert.equal(await page.locator('#export').isEnabled(),soundtrackExportAvailable);
     if(soundtrackExportAvailable){

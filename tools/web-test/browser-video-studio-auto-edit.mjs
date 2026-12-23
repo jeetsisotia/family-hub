@@ -154,7 +154,9 @@ async function browserCheck(browser,origin,context,hashes){
     CanvasRenderingContext2D.prototype.drawImage=function(source,...args){
       const out=draw.call(this,source,...args);
       if(source instanceof HTMLVideoElement&&source.hasAttribute('data-video-analysis-decoder')&&this.canvas.width<=96&&this.canvas.height<=96){
-        marked.set(this,{name:window.__autoEditFixture.localFiles.get(source.currentSrc)?.name??'',time:source.currentTime});
+        marked.set(this,{path:'video',name:window.__autoEditFixture.localFiles.get(source.currentSrc)?.name??'',time:source.currentTime});
+      }else if(typeof VideoFrame==='function'&&source instanceof VideoFrame&&this.canvas.width<=96&&this.canvas.height<=96){
+        marked.set(this,{path:'VideoFrame',time:source.timestamp/1e6});
       }else marked.delete(this);
       return out;
     };
