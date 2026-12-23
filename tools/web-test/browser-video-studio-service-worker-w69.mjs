@@ -33,9 +33,23 @@ const server=createServer((req,res)=>{
  const body=deployed&&name==='video-studio.css'?css:assets.get(name)??Buffer.from(name===''||name.endsWith('.html')?'<!doctype html><title>Parent shell fixture</title>':'/* static parent fixture */');
  res.writeHead(200,{'Content-Type':mime(name),'Cache-Control':'no-store'}).end(body);
 });
+async function diagnoseActualNavigation(context,origin){
+ let probe;
+ try{
+  probe=await context.newPage();
+  const response=await probe.goto(origin+'/fixture-launch.html',{timeout:10000});
+  const launcher=await probe.evaluate(async()=>({controller:navigator.serviceWorker.controller?.state??null,active:(await navigator.serviceWorker.getRegistration())?.active?.state??null}));
+  console.log('ACTUAL WORKER FRESH UNCACHED LAUNCHER',JSON.stringify({...launcher,fromWorker:response?.fromServiceWorker()}));
+  const editorResponse=await probe.goto(origin+'/video-studio.html',{timeout:10000});
+  const editor=await probe.evaluate(async()=>({controller:navigator.serviceWorker.controller?.state??null,active:(await navigator.serviceWorker.getRegistration())?.active?.state??null,title:document.title}));
+  console.log('ACTUAL WORKER DIRECT EDITOR NAVIGATION',JSON.stringify({...editor,fromWorker:editorResponse?.fromServiceWorker(),status:editorResponse?.status()}));
+ }catch(e){console.error('ACTUAL WORKER NAVIGATION PROBE ERROR',e.message);}
+ finally{await probe?.close().catch(()=>{});}
+}
 async function diagnoseControl(context){
  const probe=createServer((req,res)=>{
-  if(req.url==='/sw.js'){res.writeHead(200,{'Content-Type':'text/javascript','Cache-Control':'no-store'}).end("self.addEventListener('fetch',e=>{if(new URL(e.request.url).pathname==='/probe-data')e.respondWith(new Response('controlled'));});");return;}
+  if(req.url==='/sw.js'){res.writeHead(200,{'Content-Type':'text/javascript','Cache-Control':'no-store'}).end("self.addEventListener('install',e=>e.waitUntil(caches.open('probe-cache').then(c=>c.add('/cached.html'))));self.addEventListener('fetch',e=>{const p=new URL(e.request.url).pathname;if(p==='/probe-data')e.respondWith(new Response('controlled'));if(p==='/cached.html')e.respondWith(caches.open('probe-cache').then(c=>c.match('/cached.html')));});");return;}
+  if(req.url==='/cached.html'){res.writeHead(200,{'Content-Type':'text/html','Cache-Control':'no-store'}).end(`<!doctype html><meta http-equiv='Content-Security-Policy' content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src blob:; worker-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"><title>Cached probe</title>`);return;}
   if(req.url==='/probe-data'){res.writeHead(200,{'Content-Type':'text/plain','Cache-Control':'no-store'}).end('network');return;}
   res.writeHead(200,{'Content-Type':'text/html','Cache-Control':'no-store'}).end('<!doctype html><meta name="viewport" content="width=device-width"><a id="open" href="/fresh.html" target="_blank" rel="noopener">Open probe</a>');
  });
@@ -50,6 +64,10 @@ async function diagnoseControl(context){
   await fresh.waitForURL(origin+'/fresh.html',{waitUntil:'load',timeout:10000});
   const info=await fresh.evaluate(async()=>({controller:navigator.serviceWorker.controller?.state??null,active:(await navigator.serviceWorker.getRegistration())?.active?.state??null,marker:await fetch('/probe-data',{cache:'no-store'}).then(r=>r.text())}));
   console.log('INDEPENDENT CHROMIUM SERVICE WORKER CONTROL PROBE',JSON.stringify(info));
+  const cachedResponse=await fresh.goto(origin+'/cached.html',{timeout:10000});
+  const cached=await fresh.evaluate(()=>({controller:navigator.serviceWorker.controller?.state??null,title:document.title}));
+  console.log('INDEPENDENT CHROMIUM CACHED CSP NAVIGATION PROBE',JSON.stringify({...cached,fromWorker:cachedResponse?.fromServiceWorker()}));
+
  }catch(e){console.error('INDEPENDENT CHROMIUM SERVICE WORKER CONTROL PROBE ERROR',e.message);}
  finally{await fresh?.close().catch(()=>{});await initial?.close().catch(()=>{});if(probe.listening)await new Promise(resolve=>{probe.close(resolve);probe.closeAllConnections();});}
 }
@@ -133,7 +151,7 @@ try{
    assert.deepEqual(errors,[]);console.log('PASS',name,'offline import / exact copy / lazy draft / waiting update / offline new release',requests,'static server requests',offlineRequests,'blocked network requests');
   }catch(error){failed++;console.error('FAIL',name,stage,error.stack??error.message);
    if(page&&!page.isClosed())try{console.error('OFFLINE STATUS',await page.locator('#offlineStatus69').textContent({timeout:1500}));console.error('WORKER STATE',await page.evaluate(async()=>{const r=await navigator.serviceWorker.getRegistration();return {controller:navigator.serviceWorker.controller?.state??null,active:r?.active?.state??null,waiting:r?.waiting?.state??null,installing:r?.installing?.state??null,scope:r?.scope??null,caches:await caches.keys()};}));}catch{}
-   if(engine===chromium&&context&&stage==='controlled reopen')await diagnoseControl(context);}
+   if(engine===chromium&&context&&stage==='controlled reopen'){await diagnoseActualNavigation(context,origin);await diagnoseControl(context);}}
   finally{await context?.close();await browser?.close();}
  }
  if(failed)process.exitCode=1;

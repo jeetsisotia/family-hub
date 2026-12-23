@@ -67,6 +67,11 @@ test('W64 preview reuses a settled same-source decoder, but switches and stale s
  calls.length=0;ctx.player.seeking=true;assert.equal(await ctx.choose('c',{time:1}),true);assert.deepEqual(calls,['unload','load:blob:other','seek:1']);
  calls.length=0;ctx.player.seeking=false;ctx.sources.set('other',{url:'blob:replacement'});
  assert.equal(await ctx.choose('c'),true);assert.deepEqual(calls,['unload','load:blob:replacement','seek:0']);
+ calls.length=0;let witnesses=0;ctx.waitForDrawablePreview85=async()=>{if(++witnesses===1)throw Error('undrawable');};
+ assert.equal(await ctx.choose('c',{time:1}),true);assert.deepEqual(calls,['seek:1','unload','load:blob:replacement','seek:1']);assert.equal(witnesses,2);
+ calls.length=0;ctx.waitForDrawablePreview85=async()=>{ctx.previewAbort.abort();throw Error('cancelled');};
+ assert.equal(await ctx.choose('c',{time:2}),false);assert.deepEqual(calls,['seek:2']);
+
 });
 test('W64 audio strip allocates a full waveform canvas only once cached data exists',()=>{
  const src={},calls=[],canvas={width:192,height:32,getContext(){calls.push('context');return{clearRect(){},fillRect(){calls.push('bar');}};}};

@@ -186,7 +186,7 @@ async function browserCheck(browser,origin,context,hashes){
     await page.locator('#autoEditTarget').fill('4');
     await analyze.click();
     await completedDraft();
-    assert.ok(await apply.count()>=2,'actual decoded footage must offer distinct alternatives');
+    assert.ok(await apply.count()>=2,'actual decoded footage must offer distinct alternatives: '+await page.locator('#autoEditStatus').innerText()+'; cards='+await apply.count());
     const progress=await page.locator('#autoEditProgress').evaluate(el=>({value:el.value,max:el.max}));
     assert.ok(progress.max>0&&progress.value===progress.max,'sample progress completed');
     assert.equal(await page.locator('#autoEditProgressRow').isHidden(),true);

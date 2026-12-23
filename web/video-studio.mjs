@@ -3102,8 +3102,21 @@ async function choose(id,{time=null,run=null}={}){
   if(!c){unload(player);canvas.width=640;canvas.height=360;loading=false;sync();return false;}
   const src=sources.get(c.source.id);if(!src){loading=false;status('Source missing. Re-import the video.');sync();return false;}
   try{
-    if(!reuseDecoder)await loadVideo(player,src.url,controller.signal);await seekVideo(player,time===null?c.start:Math.max(c.start,Math.min(c.end,time)),controller.signal);
-    if(previewAbort!==controller)return false;
+    const target=time===null?c.start:Math.max(c.start,Math.min(c.end,time));
+    if(!reuseDecoder)await loadVideo(player,src.url,controller.signal);
+    await seekVideo(player,target,controller.signal);
+    try{await waitForDrawablePreview85(player,c.source,target,controller.signal);}
+    catch(error){
+      // A reused paused WebKit decoder can remain undrawable after a
+      // successful exact-time seek. Retry once with a freshly loaded native
+      // decoder, retaining the original clip, time and project history.
+      if(!reuseDecoder||previewAbort!==controller||controller.signal.aborted)throw error;
+      unload(player);
+      await loadVideo(player,src.url,controller.signal);
+      await seekVideo(player,target,controller.signal);
+      await waitForDrawablePreview85(player,c.source,target,controller.signal);
+    }
+    if(previewAbort!==controller||controller.signal.aborted)return false;
     resizePreview(c);
     if(c.visualEffects?.dissolve){
       const p=project(),previous=p.clips[p.clips.indexOf(c)-1];status('Preparing cross-dissolve preview…');
@@ -3116,7 +3129,6 @@ async function choose(id,{time=null,run=null}={}){
         previewDissolveError=errorText(e);
       }
     }
-    await waitForDrawablePreview85(player,c.source,time===null?c.start:Math.max(c.start,Math.min(c.end,time)),controller.signal);
     if(previewAbort!==controller||controller.signal.aborted)return false;
     if(typeof applyClipAudioOutput==='function')applyClipAudioOutput(c);else{player.volume=c.volume;player.muted=c.volume===0;}
     loading=false;previewReady=true;if(!paint()){previewReady=false;return false;}
