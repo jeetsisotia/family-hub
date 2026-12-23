@@ -47,7 +47,7 @@ try{
      // allocating 128 independent media decoders.
      for(let n=2;n<128;n*=2){
       if(await page.locator('#visualMulti').getAttribute('aria-pressed')!=='true')await page.locator('#visualMulti').click();
-      await page.locator('#visualSelectAll').click();await page.locator('#visualBatchDuplicate').click();
+      await page.locator('#visualSelectAll').click();if(width===1280)await page.locator('#visualBatchDuplicate').press('Enter');else await page.locator('#visualBatchDuplicate').click();
       await page.waitForFunction(n=>document.querySelectorAll('#visualTrack button').length===n&&!document.querySelector('#trim').matches(':disabled'),n*2);
      }
      await page.locator('#visualViewport').press('Escape');

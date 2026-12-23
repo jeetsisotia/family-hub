@@ -102,6 +102,59 @@ async function seekVideo(video,time,signal,tolerance=.005) {
   signalCheck(signal);freshVideoDecoders73.delete(video);
 }
 
+// A decoder can have ready metadata and a valid seek clock without a
+// drawable surface. For ordinary MP4 sources witness actual nonzero alpha
+// before rendering; a genuine opaque black frame still passes. Other
+// containers can have intentionally transparent frames, so keep their
+// existing native behavior. VideoFrame is local and released immediately.
+let nativeFrameScratch81=null;
+async function acquireDecoderFrame81(video,source,target,signal){
+  signalCheck(signal);
+  const direct={source:video,release(){}};
+  if(source?.type!=='video/mp4')return direct;
+  const scratch=nativeFrameScratch81??(nativeFrameScratch81=document.createElement('canvas'));
+  if(scratch.width!==4||scratch.height!==4)scratch.width=scratch.height=4;const ctx=scratch.getContext('2d',{alpha:true,willReadFrequently:true});
+  if(!ctx)throw new Error('Decoded frame inspection is unavailable.');
+  const current=()=>!video.seeking&&video.readyState>=2&&Number.isFinite(video.currentTime)&&Math.abs(video.currentTime-target)<=.05;
+  const visible=frame=>{ctx.clearRect(0,0,4,4);ctx.drawImage(frame,0,0,4,4);const a=ctx.getImageData(0,0,4,4).data;for(let i=3;i<a.length;i+=4)if(a[i])return true;return false;};
+  const inspect=()=>{
+    if(!current())return null;
+    try{if(visible(video))return direct;}catch{}
+    if(typeof window.VideoFrame!=='function')return null;
+    let frame;
+    try{
+      frame=new window.VideoFrame(video,{timestamp:Math.round(video.currentTime*1e6)});
+      if(!visible(frame))return null;
+      Object.assign(frame,{videoWidth:video.videoWidth,videoHeight:video.videoHeight,currentTime:video.currentTime,readyState:2,seeking:false});
+      const owned=frame;frame=null;return {source:owned,release(){owned.close();}};
+    }catch{return null;}finally{frame?.close();}
+  };
+  let result=inspect();if(result)return result;
+  // Seek away/back exactly once, then briefly start only a muted decoder if
+  // the paused surface is still missing. No wrong-time or blank frames.
+  if(video.duration>.1){
+    const alternate=target+.05<video.duration?target+.05:Math.max(0,target-.05);
+    await seekVideo(video,alternate,signal,.0005);await seekVideo(video,target,signal,.0005);
+    result=inspect();if(result)return result;
+  }
+  if(video.muted&&video.paused&&typeof video.play==='function'){
+    let timer,cancel,settled=false;const rate=video.playbackRate;
+    try{
+      try{video.playbackRate=.25;}catch{}
+      const playing=Promise.resolve().then(()=>video.play());playing.then(()=>{if(settled)video.pause();},()=>{});
+      await Promise.race([playing,new Promise((_,reject)=>{
+        cancel=()=>reject(aborted());signal?.addEventListener('abort',cancel,{once:true});
+        timer=setTimeout(()=>reject(new Error('Muted decoder recovery timed out.')),1500);if(signal?.aborted)cancel();
+      })]);
+      signalCheck(signal);result=inspect();
+    }catch{signalCheck(signal);}
+    finally{settled=true;clearTimeout(timer);if(cancel)signal?.removeEventListener('abort',cancel);video.pause();try{video.playbackRate=rate;}catch{}}
+    if(result===direct)result=inspect(); // verify the paused surface again
+    if(result)return result;
+  }
+  throw new Error('The decoder did not provide a drawable frame at '+target.toFixed(3)+' s.');
+}
+
 function colourSupported(){
   try{
     const c=document.createElement('canvas');c.width=c.height=1;
@@ -3076,7 +3129,8 @@ async function sampleMovingLayer(probe,source,signal,progress=()=>{}){
       const at=Math.min(meta.duration-.001,i/editorCore.MOVING_LAYER_LIMITS.fps);
       signalCheck(controller.signal);await seekVideo(probe,at,controller.signal);signalCheck(controller.signal);
       if(probe.readyState<2||probe.seeking||!Number.isFinite(probe.currentTime)||Math.abs(probe.currentTime-at)>.04)throw new Error('An overlay frame could not be decoded at the requested time.');
-      ctx.drawImage(probe,0,0,size.width,size.height);
+      const decoded=await acquireDecoderFrame81(probe,meta,at,controller.signal);
+      try{ctx.clearRect(0,0,size.width,size.height);ctx.drawImage(decoded.source,0,0,size.width,size.height);}finally{decoded.release();}
       const bitmap=await decodeOverlayImage(scratch,controller.signal);frames.push(bitmap);signalCheck(controller.signal);
       if(bitmap.width!==size.width||bitmap.height!==size.height)throw new Error('Decoded overlay frame dimensions changed.');progress(i+1,count);
     }
@@ -3105,7 +3159,9 @@ async function prepareDissolveFrames(previous,incoming,width,height,signal){
       // conversion and contention with the shared still-image decoder.
       const image=document.createElement('canvas');image.width=w;image.height=h;
       frames.push({image,close(){image.width=image.height=1;}});
-      if(Math.abs(probe.currentTime-at)>.04||!drawFrame(probe,image,previous,null,true))throw new Error('An outgoing dissolve frame was unavailable.');
+      if(Math.abs(probe.currentTime-at)>.04)throw new Error('An outgoing dissolve frame was unavailable.');
+      const decoded=await acquireDecoderFrame81(probe,previous.source,at,controller.signal);
+      try{if(!drawFrame(decoded.source,image,previous,null,true))throw new Error('An outgoing dissolve frame was unavailable.');}finally{decoded.release();}
       signalCheck(controller.signal);
     }
     return {duration,frames};
@@ -3823,7 +3879,9 @@ async function recordOffline52(plan,mime,signal,onProgress){
         index=f.index;
       }
       await offlineDecodeStep75('Offline source '+(f.index+1)+' frame '+f.timestamp+' µs',signal,()=>seekVideo(video,f.sourceTime,signal,.0005));
-      signalCheck(signal);if(video.seeking||Math.abs(video.currentTime-f.sourceTime)>.05||!drawFrame(video,out,clip))throw new Error('Offline frame could not be decoded.');
+      signalCheck(signal);if(video.seeking||Math.abs(video.currentTime-f.sourceTime)>.05)throw new Error('Offline frame could not be decoded.');
+      const decoded=await acquireDecoderFrame81(video,clip.source,f.sourceTime,signal);
+      try{if(!drawFrame(decoded.source,out,clip))throw new Error('Offline frame could not be decoded.');}finally{decoded.release();}
       return out;
     }});
     signalCheck(signal);const verification=await verifyContainer55(r.blob,{format:mime.slice(6),audio:!!plan.offlineAudio53,signal});

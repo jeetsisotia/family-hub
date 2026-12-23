@@ -153,3 +153,18 @@ test('W80 media bin draft survives background UI sync and resets on changed sele
  fields.mediaBinName61.value='Unsaved';fields.mediaList61.value='video';ctx.syncMedia61();assert.equal(fields.mediaBinName61.value,'');
  fields.mediaList61.value='music';ctx.syncMedia61();assert.equal(fields.mediaBinName61.value,'Soundtrack');
 });
+
+test('W81 offline decoder frame witness accepts real opaque black and closes native fallback frames',async()=>{
+ const {readFile}=await import('node:fs/promises'),{runInNewContext}=await import('node:vm');
+ const source=await readFile(new URL('../../web/video-studio.mjs',import.meta.url),'utf8');
+ let drawn=null,closed=0,blackOpaque=true;
+ const video={duration:4,videoWidth:320,videoHeight:180,currentTime:1,readyState:3,seeking:false,paused:true,muted:true};
+ class VideoFrame{constructor(input,opts){assert.equal(input,video);assert.equal(opts.timestamp,1000000);}close(){closed++;}}
+ const canvas={width:0,height:0,getContext(){return {clearRect(){},drawImage(v){drawn=v;},getImageData(){return {data:Uint8Array.from([0,0,0,drawn===video&&!blackOpaque?0:255])};}};}};
+ const ctx={document:{createElement:()=>canvas},window:{VideoFrame},signalCheck(){},seekVideo:async(v,t)=>{v.currentTime=t;}};
+ runInNewContext(source.slice(source.indexOf('let nativeFrameScratch81='),source.indexOf('function colourSupported(')),ctx);
+ let result=await ctx.acquireDecoderFrame81(video,{type:'video/mp4'},1);assert.equal(result.source,video);
+ blackOpaque=false;result=await ctx.acquireDecoderFrame81(video,{type:'video/mp4'},1);
+ assert.ok(result.source instanceof VideoFrame);assert.equal(result.source.currentTime,1);assert.equal(result.source.videoWidth,320);result.release();assert.equal(closed,1);
+ ctx.window.VideoFrame=undefined;await assert.rejects(ctx.acquireDecoderFrame81(video,{type:'video/mp4'},1),/drawable frame/);
+});

@@ -24,6 +24,7 @@ function fakeBrowser(t,config={}){
       state.videos.push(this);state.live++;state.maxLive=Math.max(state.live,state.maxLive);
     }
     pause(){this.paused=true;}
+    setAttribute(k,v){this[k]=v;}
     removeAttribute(name){assert.equal(name,'src');this.src='';}
     load(){
       if(!this.src){
@@ -59,6 +60,7 @@ function fakeBrowser(t,config={}){
       });
     }
   }
+  if(config.mutedPrime)Video.prototype.play=function(){this.paused=false;this._currentTime+=config.primeDrift??.01;return Promise.resolve();};
   globalThis.document={createElement(tag){
     if(tag==='video')return new Video();
     assert.equal(tag,'canvas');
@@ -68,14 +70,14 @@ function fakeBrowser(t,config={}){
       return {
         fillStyle:'',fillRect(){},clearRect(){},
         drawImage(video,x,y,w,h){
-          assert.equal(video.readyState,2);assert.equal(video.seeking,false);assert.equal(video.paused,true);
+          assert.equal(video.readyState,2);assert.equal(video.seeking,false);assert.ok(video.paused||config.mutedPrime);
           assert.equal(video.muted,true);assert.equal(x,0);assert.equal(y,0);
           if(config.drawError)throw new Error('Synthetic draw failure');
           state.draws.push({w,h,time:video.currentTime,video});
         },
         getImageData(x,y,w,h){
           const data=new Uint8ClampedArray(w*h*4);
-          for(let i=0;i<data.length;i+=4){const x=(i/4)%w,y=Math.floor(i/4/w),fg=config.subject&&x>w*.3&&x<w*.7&&y>h*.25&&y<h*.75;data[i]=config.subject?(fg?255:0):70;data[i+1]=config.subject?(fg?0:255):100;data[i+2]=config.subject?0:160;data[i+3]=config.transparent||config.blankFirst&&state.draws.length===1?0:255;}
+          for(let i=0;i<data.length;i+=4){const x=(i/4)%w,y=Math.floor(i/4/w),fg=config.subject&&x>w*.3&&x<w*.7&&y>h*.25&&y<h*.75;data[i]=config.subject?(fg?255:0):70;data[i+1]=config.subject?(fg?0:255):100;data[i+2]=config.subject?0:160;data[i+3]=config.transparent||config.blankFirst&&state.draws.length===1||config.mutedPrime&&state.draws.at(-1).video.paused?0:255;}
           return {data};
         }
       };
@@ -316,4 +318,15 @@ test('W80 unavailable first native frame re-seeks once, never reports fake black
  assert.equal(state.draws.length,times.length+1);
  assert.deepEqual(state.seeks.slice(0,3),[times[0],(times[0]+source1.duration)/2,times[0]]);
  assert.equal(result[0].frames.length,times.length);assert.ok(result[0].frames.every(f=>f.meanLuma>0));released(state);
+});
+
+test('W81 muted recovery preserves sample tolerance, pauses and releases the decoder',async t=>{
+ const state=fakeBrowser(t,{mutedPrime:true});
+ const result=await sampleAutoEditProject(p1,files);
+ assert.equal(result[0].frames.length,autoEditSamplePlan(p1)[0].times.length);
+ assert.ok(state.videos.every(v=>v['data-video-analysis-decoder']===''&&v.paused));released(state);
+});
+test('W81 muted recovery cannot substitute a later frame outside sample tolerance',async t=>{
+ const state=fakeBrowser(t,{mutedPrime:true,primeDrift:.2});
+ await assert.rejects(sampleAutoEditProject(p1,files),/opaque or visible frame/);released(state);
 });

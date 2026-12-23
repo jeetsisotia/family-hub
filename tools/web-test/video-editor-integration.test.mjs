@@ -1860,7 +1860,7 @@ test('W36.1 proxy sampling selects deterministic times, validates dimensions and
  const source={id:'pip',name:'pip.mp4',type:'video/mp4',size:10,duration:.5,width:640,height:360};
  const probe={currentTime:0,readyState:2,seeking:false},times=[],closed=[];
  const ctx={editorCore:m,AbortController,setTimeout,clearTimeout,signalCheck:s=>{if(s?.aborted)throw Error('cancelled');},
-  seekVideo:async(p,t)=>{p.currentTime=t;times.push(t);},document:{createElement(){return {getContext:()=>({drawImage(){}})};}},
+  seekVideo:async(p,t)=>{p.currentTime=t;times.push(t);},acquireDecoderFrame81:async v=>({source:v,release(){}}),document:{createElement(){return {getContext:()=>({drawImage(){},clearRect(){}})};}},
   decodeOverlayImage:async scratch=>({width:scratch.width,height:scratch.height,at:probe.currentTime,close(){closed.push(this.at);}})};
  runInNewContext(script.slice(script.indexOf('async function sampleMovingLayer('),script.indexOf('let layerSelection=')),ctx);
  const first=await ctx.sampleMovingLayer(probe,source,new AbortController().signal);
@@ -1940,7 +1940,7 @@ test('W37 outgoing dissolve sampler uses previous playback clock and releases fr
  const probe={duration:10,videoWidth:640,videoHeight:360,currentTime:0},times=[],images=[];let unloaded=0,controller,samples=0;
  const ctx={editorCore:m,clipSpeed:m.clipSpeed,sources:new Map([['a',{url:'blob:a'}]]),AbortController,setTimeout,clearTimeout,
   document:{createElement:tag=>{if(tag==='video')return probe;const image={};images.push(image);return image;}},loadVideo:async()=>{},seekVideo:async(p,t)=>{p.currentTime=t;times.push(t);},
-  signalCheck:s=>{if(s?.aborted)throw Error('cancelled');},drawFrame:(v,_s,c,tr,skip)=>{assert.equal(c,previous);assert.equal(tr,null);assert.equal(skip,true);return true;},
+  signalCheck:s=>{if(s?.aborted)throw Error('cancelled');},acquireDecoderFrame81:async v=>({source:v,release(){}}),drawFrame:(v,_s,c,tr,skip)=>{assert.equal(c,previous);assert.equal(tr,null);assert.equal(skip,true);return true;},
   decodeOverlayImage:async()=>{throw Error('Generated dissolve must not require the image decoder.');},unload:()=>unloaded++};
  runInNewContext(script.slice(script.indexOf('async function prepareDissolveFrames('),script.indexOf('let layerSelection=')),ctx);
  const result=await ctx.prepareDissolveFrames(previous,incoming,640,360,new AbortController().signal);

@@ -142,7 +142,7 @@ async function browserCheck(browser,origin,context,hashes){
     if(request.method()!=='GET'||!allowed(url))unexpected.push(request.method()+' '+url);
   });
   await page.route('**/*',route=>allowed(route.request().url())&&route.request().method()==='GET'?route.continue():route.abort());
-  // Deterministic cancellation check: on the SECONDARY, detached sampling
+  // Deterministic cancellation check: on the SECONDARY, explicitly marked sampling
   // decoder only, delay a seek completion notification until Cancel. This
   // fixture hook does not change shipping code or the ordinary analysis run.
   await page.addInitScript(()=>{
@@ -155,7 +155,7 @@ async function browserCheck(browser,origin,context,hashes){
       const element=create(tag,...args);
       if(String(tag).toLowerCase()==='video'){
         element.addEventListener('seeked',event=>{
-          if(window.__autoEditFixture.hold&&!element.isConnected){
+          if(window.__autoEditFixture.hold&&element.hasAttribute('data-video-analysis-decoder')){
             window.__autoEditFixture.blocked++;event.stopImmediatePropagation();
           }
         },true);
