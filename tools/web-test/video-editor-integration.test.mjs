@@ -1678,6 +1678,37 @@ test('W32 offline audio render decodes each unique source once, schedules source
  controller.abort();await assert.rejects(ctx.prepareExportAudio({duration:4,audioMix:[track]},controller.signal),/cancelled/);assert.equal(reads,1);
 });
 
+test('cancelled native audio export drains before new export without overlapping decoders',async()=>{
+ const {runInNewContext}=await import('node:vm'),script=file('video-studio.mjs');
+ const ctx={AbortController,setTimeout,clearTimeout,aborted:()=>Error('cancelled'),signalCheck:s=>{if(s?.aborted)throw Error('cancelled');}};
+ runInNewContext(script.slice(script.indexOf('let localAudioPending='),script.indexOf('// Same ordered processing graph')),ctx);
+ const first=new AbortController(),second=new AbortController();let release,active=0,max=0,created=0;
+ const track=()=>{active++;created++;max=Math.max(active,max);};
+ const old=ctx.localAudioWork(()=>{track();return new Promise(resolve=>{release=()=>{active--;resolve('old private audio');};});},first.signal);
+ const cancelled=assert.rejects(old,/cancelled/);
+ await new Promise(resolve=>setImmediate(resolve));first.abort();await cancelled;
+ const fresh=ctx.localExportAudioWork(()=>{track();active--;return 'new audio';},second.signal);
+ await new Promise(resolve=>setImmediate(resolve));assert.equal(created,1);assert.equal(active,1);
+ release();assert.equal(await fresh,'new audio');assert.equal(created,2);assert.equal(max,1);assert.equal(active,0);
+});
+
+test('export waiting for a cancelled audio decode remains abortable, bounded and fail-closed',async()=>{
+ const {runInNewContext}=await import('node:vm'),script=file('video-studio.mjs');
+ const ctx={AbortController,setTimeout,clearTimeout,aborted:()=>Error('cancelled'),signalCheck:s=>{if(s?.aborted)throw Error('cancelled');}};
+ runInNewContext(script.slice(script.indexOf('let localAudioPending='),script.indexOf('// Same ordered processing graph')),ctx);
+ const first=new AbortController();let release,calls=0;
+ const old=ctx.localAudioWork(()=>new Promise(resolve=>{release=resolve;}),first.signal);
+ const cancelled=assert.rejects(old,/cancelled/);
+ await new Promise(resolve=>setImmediate(resolve));first.abort();await cancelled;
+ const second=new AbortController(),start=()=>{calls++;return 7;};
+ const waiting=ctx.localExportAudioWork(start,second.signal),cancelWaiting=assert.rejects(waiting,/cancelled/);
+ second.abort();await cancelWaiting;assert.equal(runInNewContext('localAudioPending.waiters.size',ctx),0);
+ await assert.rejects(ctx.localExportAudioWork(start,new AbortController().signal,1),/did not finish.*No file was saved/);
+ assert.equal(calls,0);assert.equal(runInNewContext('localAudioPending.waiters.size',ctx),0);assert.throws(()=>ctx.localAudioWork(start,new AbortController().signal),/still finishing/);
+ release();await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(await ctx.localExportAudioWork(start,new AbortController().signal),7);assert.equal(calls,1);
+});
+
 test('W32 audio drafts relink audio with the audio picker, preserve detached video IDs on collisions and restore in one edit',async()=>{
  const h=await draftHarness(),{ctx,elements,files,draft,m}=h;
  const wav=new File(['audio bytes'],'sound.wav',{type:'audio/wav'});

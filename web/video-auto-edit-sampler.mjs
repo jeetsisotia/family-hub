@@ -157,7 +157,7 @@ async function seekLocal(video,target,clip,previous,signal){
 }
 // Bounded muted decoder recovery. A late play promise is paused on
 // settlement as well as on cancellation, so it cannot restart an old job.
-async function primeMutedSample81(video,target,clip,previous,signal,capture,visible){
+async function primeMutedSample81(video,target,clip,previous,signal,capture,nativeFrame,visible){
   checkSignal(signal);let timer,cancel,settled=false;
   const rate=video.playbackRate;
   try{
@@ -168,18 +168,10 @@ async function primeMutedSample81(video,target,clip,previous,signal,capture,visi
       cancel=()=>reject(abortError());signal.addEventListener('abort',cancel,{once:true});
       timer=setTimeout(()=>reject(new Error('Muted frame recovery timed out.')),1500);if(signal.aborted)cancel();
     })]);
-    const validClock=time=>Number.isFinite(time)&&Math.abs(time-target)<=AUTO_EDIT_SAMPLER_LIMITS.seekTolerance&&time>previous&&time>=clip.start&&time<clip.end&&time<video.duration&&!video.seeking&&video.readyState>=2&&!video.error&&matchingMetadata83(video,clip.source)&&video.muted;
-    // play() can resolve before the canvas sees a presented frame. Check
-    // the live surface for a few bounded render turns, never accepting a
-    // later sample or substituting a synthetic black frame.
-    for(let attempt=0;attempt<6;attempt++){
-      checkSignal(signal);const time=video.currentTime;
-      if(!validClock(time))return null;
-      const data=capture();
-      if(visible(data)&&validClock(video.currentTime))return {data,time};
-      if(attempt<5)await new Promise(resolve=>setTimeout(resolve,16));
-    }
-    return null;
+    checkSignal(signal);const time=video.currentTime;
+    if(!Number.isFinite(time)||Math.abs(time-target)>AUTO_EDIT_SAMPLER_LIMITS.seekTolerance||time<=previous||time<clip.start||time>=clip.end||video.seeking)return null;
+    let data=capture();if(!visible(data)){const native=nativeFrame();if(native&&visible(native))data=native;}
+    return visible(data)&&Math.abs(video.currentTime-target)<=AUTO_EDIT_SAMPLER_LIMITS.seekTolerance?{data,time}:null;
   }catch{checkSignal(signal);return null;}
   finally{settled=true;clearTimeout(timer);if(cancel)signal.removeEventListener('abort',cancel);video.pause();try{video.playbackRate=rate;}catch{}}
 }
@@ -253,22 +245,17 @@ async function sampleClip(clip,times,file,signal,onSample,smart=false){
         const alternate=target-clip.start>clip.end-target?(target+clip.start)/2:(target+clip.end)/2;
         await seekLocal(video,alternate,clip,-1,signal);
         time=await seekLocal(video,target,clip,previous,signal);data=capture();
-        if(!visible(data)&&typeof video.play==='function'){
-          // A native VideoFrame can be opaque even when the video surface
-          // is not drawable. Prefer actual muted playback pixels before
-          // using that ambiguous fallback (including genuine black media).
-          const primed=await primeMutedSample81(video,target,clip,previous,signal,capture,visible);
-          if(primed){data=primed.data;time=primed.time;}
-          else{
-            // Failed priming may have advanced the decoder. Restore the
-            // exact requested paused position before the final capture.
-            time=await seekLocal(video,target,clip,previous,signal);data=capture();
-          }
-        }
         if(!visible(data)){
           // WebCodecs can expose the decoder's frame even when the
           // HTMLVideoElement-to-Canvas path produces transparent pixels.
           const frame=nativeFrame();if(frame&&visible(frame))data=frame;
+        }
+        if(!visible(data)&&typeof video.play==='function'){
+          // Last resort: briefly start the muted local decoder and sample
+          // only if its actual clock is still inside the original tolerance.
+          // Never retain a frame from playback outside the requested time.
+          const primed=await primeMutedSample81(video,target,clip,previous,signal,capture,nativeFrame,visible);
+          if(primed){data=primed.data;time=primed.time;}
         }
         if(!visible(data))throw new Error('Auto Edit could not decode an opaque or visible frame at the requested time.');
       }

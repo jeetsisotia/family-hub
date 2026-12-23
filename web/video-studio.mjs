@@ -2276,10 +2276,13 @@ let localAudioPending=null;
 function localAudioWork(operation,signal,timeout=30000){
   signalCheck(signal);
   if(localAudioPending)throw new Error('A previous local audio decode is still finishing. Try again shortly.');
-  const controller=new AbortController(),job={};
+  const controller=new AbortController(),job={waiters:new Set()};
   localAudioPending=job;
   const work=Promise.resolve().then(()=>{signalCheck(controller.signal);return operation(controller.signal);});
-  const release=()=>{if(localAudioPending===job)localAudioPending=null;};
+  const release=()=>{
+    if(localAudioPending===job)localAudioPending=null;
+    for(const ready of job.waiters)ready();job.waiters.clear();
+  };
   work.then(release,release);
   return new Promise((resolve,reject)=>{
     let done=false,timer;
@@ -2293,6 +2296,31 @@ function localAudioWork(operation,signal,timeout=30000){
     else timer=setTimeout(()=>finish(new Error('Local audio decoding timed out. No file was saved.')),timeout);
     work.then(value=>finish(null,value),error=>finish(error));
   });
+}
+
+// A cancelled export may have already released its UI while the native
+// decode is still settling. A new export can wait briefly for that exact
+// job, without starting a second decoder or reusing old audio samples.
+// Other local audio operations retain their existing fail-closed behavior.
+async function localExportAudioWork(operation,signal,drainTimeout=10000){
+  signalCheck(signal);
+  const pending=localAudioPending;
+  if(pending){
+    await new Promise((resolve,reject)=>{
+      let done=false,timer;
+      const finish=error=>{
+        if(done)return;done=true;clearTimeout(timer);signal?.removeEventListener('abort',cancel);pending.waiters.delete(ready);
+        error?reject(error):resolve();
+      };
+      const ready=()=>finish(),cancel=()=>finish(aborted());
+      signal?.addEventListener('abort',cancel,{once:true});
+      if(signal?.aborted){cancel();return;}
+      timer=setTimeout(()=>finish(new Error('Previous local audio decoding did not finish. No file was saved. Try again shortly.')),drainTimeout);
+      pending.waiters.add(ready);
+    });
+    signalCheck(signal);
+  }
+  return localAudioWork(operation,signal,60000);
 }
 
 // Same ordered processing graph in live clip, independent track and both
@@ -3670,7 +3698,7 @@ function recorderTransition(recorder,event,state,signal){
 // Offline local mix: fail if a required source cannot be decoded. The
 // recorder still verifies video timing and never publishes a partial file.
 async function prepareExportAudio(plan,signal){
-  return localAudioWork(inner=>renderExportAudio(plan,inner),signal,60000);
+  return localExportAudioWork(inner=>renderExportAudio(plan,inner),signal);
 }
 async function renderExportAudio(plan,signal,includeNative=false){
   const sampleRate=includeNative?48000:editorCore.AUDIO_EXPORT_LIMITS.sampleRate,Offline=window.OfflineAudioContext||window.webkitOfflineAudioContext;
@@ -3952,7 +3980,7 @@ async function recordOffline52(plan,mime,signal,onProgress){
   try{
     let audio=null;
     if(plan.offlineAudio53){
-      const pcm=await localAudioWork(inner=>renderExportAudio(plan,inner,true),signal,60000);
+      const pcm=await localExportAudioWork(inner=>renderExportAudio(plan,inner,true),signal);
       audio=await mod.encodeAudio53(plan,pcm,{format:mime.slice(6),signal,onProgress:x=>onProgress?.(x*.15)});
     }
     const r=await mod.encodeOffline52(plan,{format:mime.slice(6),hardware:plan.hardware52,signal,audio,onProgress:plan.offlineAudio53?x=>onProgress?.(.15+.85*x):onProgress,draw:async f=>{
