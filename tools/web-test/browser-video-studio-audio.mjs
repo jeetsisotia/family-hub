@@ -124,7 +124,12 @@ try{
     await page.locator('#draftConfirm').check();await page.locator('#draftRestore').click();
     await page.waitForFunction(()=>document.querySelectorAll('#audioTracks button').length===2&&!document.querySelector('#clipApplyAudio').matches(':disabled'));
     await page.locator('#audioTracks button').nth(1).click();assert.equal(await page.locator('#audioEQ').inputValue(),w59?'dehum60':'low-cut');assert.equal(await page.locator('#audioCompress').isChecked(),true);
-    await page.locator('#files').setInputFiles(second);await page.waitForFunction(()=>document.querySelectorAll('#clips li').length===2&&!document.querySelector('#editor').disabled);
+    await page.locator('#files').setInputFiles(second);
+    try{await page.waitForFunction(()=>document.querySelectorAll('#clips li').length===2&&!document.querySelector('#editor').disabled);}
+    catch(error){
+      const evidence=await page.evaluate(()=>({status:document.querySelector('#status')?.textContent,clips:document.querySelectorAll('#clips li').length,editorDisabled:document.querySelector('#editor')?.disabled,player:{ready:document.querySelector('#player')?.readyState,time:document.querySelector('#player')?.currentTime,seeking:document.querySelector('#player')?.seeking,error:document.querySelector('#player')?.error?.code}}));
+      console.error('SECOND CLIP AFTER DRAFT RESTORE',name,width,JSON.stringify(evidence));throw error;
+    }
     await ensureEditedExport80(page);
     if(await page.locator('#export').isEnabled()){
       await (width===390?page.locator('#export').tap():page.locator('#export').click());

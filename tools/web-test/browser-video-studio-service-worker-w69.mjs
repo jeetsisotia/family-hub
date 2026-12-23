@@ -108,7 +108,7 @@ try{
      return page;
     }catch(error){await page.close().catch(()=>{});throw error;}
    };
-   stage='install';page=await open();await page.locator('#offlinePanel69 > summary').click();await page.locator('#offlinePrepare69').click();
+   stage='install';console.log('OFFLINE STAGE',name,stage);page=await open();await page.locator('#offlinePanel69 > summary').click();await page.locator('#offlinePrepare69').click();
    await page.waitForFunction(async()=>{const reg=await navigator.serviceWorker.getRegistration();return reg?.active?.state==='activated';},null,{timeout:45000});
    assert.equal(await page.evaluate(()=>!!navigator.serviceWorker.controller),false,'first open must not be forcibly claimed');
    // Confirm the first installation actually finished responding to the
@@ -118,7 +118,7 @@ try{
    assert.equal(await page.evaluate(()=>!!navigator.serviceWorker.controller),false,'initial document must remain uncontrolled after preparation');
    assert.equal(await launcher.evaluate(()=>!!navigator.serviceWorker.controller),false,'pre-install launcher must remain uncontrolled');
    await page.close();await launcher.close();
-   stage='controlled reopen';
+   stage='controlled reopen';console.log('OFFLINE STAGE',name,stage);
    // The documented first-use flow is close and reopen once preparation is
    // confirmed. Chromium sometimes returns an uncontrolled navigation even
    // after activation; waiting or reloading that same automation target
@@ -137,9 +137,9 @@ try{
     await new Promise(r=>setTimeout(r,500));
    }
    assert.equal(await page.evaluate(()=>navigator.serviceWorker.controller?.state),'activated');
-   stage='readiness check';await page.locator('#offlinePanel69 > summary').click();await page.locator('#offlineCheck69').click();
+   stage='readiness check';console.log('OFFLINE STAGE',name,stage);await page.locator('#offlinePanel69 > summary').click();await page.locator('#offlineCheck69').click();
    await page.waitForFunction(()=>document.querySelector('#offlineStatus69').textContent.includes('prepared for offline use'));
-   stage='offline import';await page.close();networkUnavailable=true;page=await open();
+   stage='offline import';console.log('OFFLINE STAGE',name,stage);await page.close();networkUnavailable=true;page=await open();
    await page.waitForFunction(()=>!!navigator.serviceWorker.controller);await page.locator('#files').setInputFiles(clip);
    await page.waitForFunction(()=>!document.querySelector('#editor').disabled);
    const save=async(selector,path)=>{const [d]=await Promise.all([page.waitForEvent('download'),page.locator(selector).click()]);await d.saveAs(path);};
@@ -147,7 +147,7 @@ try{
    await page.locator('#draftSave').click();await page.locator('#draftDownload').waitFor({state:'visible'});
    const draft=join(temp,name+'-offline.json');await save('#draftDownload',draft);assert.equal(JSON.parse(await readFile(draft,'utf8')).clips.length,1);
    // Keep the working project open while a second release is downloaded.
-   stage='waiting update';networkUnavailable=false;deployed=true;
+   stage='waiting update';console.log('OFFLINE STAGE',name,stage);networkUnavailable=false;deployed=true;
    await page.evaluate(async()=>{const reg=await navigator.serviceWorker.getRegistration();await reg.update();});
    await page.waitForFunction(async()=>!!(await navigator.serviceWorker.getRegistration())?.waiting,null,{timeout:45000});
    assert.equal(await page.locator('#clips li').count(),1);
@@ -155,7 +155,7 @@ try{
    const old=await open();assert.equal(await old.evaluate(()=>!!navigator.serviceWorker.controller),true,'new tab must be controlled');if(engine===chromium)assert.equal(navigationEvidence.get(old).fromWorker,true,'old-release navigation must come from the worker');assert.equal(await marker(old),'','new tabs under old active worker still use its release');await old.close();await page.bringToFront();
    await page.locator('#offlinePanel69 > summary').click();await page.locator('#offlineCheck69').click();
    await page.waitForFunction(()=>document.querySelector('#offlineStatus69').textContent.includes('update is waiting'));
-   stage='activate update';await page.close();
+   stage='activate update';console.log('OFFLINE STAGE',name,stage);await page.close();
    let newPage;
    for(let n=0;n<12;n++){
     await new Promise(r=>setTimeout(r,250));newPage=await open();
@@ -163,7 +163,7 @@ try{
     await newPage.close();newPage=null;
    }
    assert.ok(newPage,'new release activates only after old pages close');assert.equal(await newPage.locator('#clips li').count(),0);
-   stage='updated offline reopen';await newPage.close();networkUnavailable=true;page=await open();assert.equal(await page.evaluate(()=>!!navigator.serviceWorker.controller),true);assert.equal(await marker(page),'second');
+   stage='updated offline reopen';console.log('OFFLINE STAGE',name,stage);await newPage.close();networkUnavailable=true;page=await open();assert.equal(await page.evaluate(()=>!!navigator.serviceWorker.controller),true);assert.equal(await marker(page),'second');
    assert.deepEqual(errors,[]);console.log('PASS',name,'offline import / exact copy / lazy draft / waiting update / offline new release',requests,'static server requests',offlineRequests,'blocked network requests');
   }catch(error){failed++;console.error('FAIL',name,stage,error.stack??error.message);
    if(page&&!page.isClosed())try{console.error('OFFLINE STATUS',await page.locator('#offlineStatus69').textContent({timeout:1500}));console.error('WORKER STATE',await page.evaluate(async()=>{const r=await navigator.serviceWorker.getRegistration();return {controller:navigator.serviceWorker.controller?.state??null,active:r?.active?.state??null,waiting:r?.waiting?.state??null,installing:r?.installing?.state??null,scope:r?.scope??null,caches:await caches.keys()};}));}catch{}

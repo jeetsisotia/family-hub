@@ -74,12 +74,12 @@ jobs:
       max-parallel: 3
       matrix:
         include:
-          - {group: timeline, os: macos-15-intel}
+          - {group: timeline, os: macos-26}
           - {group: audioText, os: ubuntu-latest}
           - {group: effects, os: ubuntu-latest}
           - {group: color, os: ubuntu-latest}
-          - {group: export, os: macos-15-intel}
-          - {group: offline, os: macos-15-intel}
+          - {group: export, os: macos-26}
+          - {group: offline, os: macos-26}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -88,9 +88,9 @@ jobs:
         with:
           node-version: '22'
       # Linux WebKit lacks the native recorder needed by the timeline,
-      # disk export and real-time offline sequence cases. The standard macOS
-      # ARM jobs repeatedly ended before runner assignment; try the standard
-      # Intel pool on the same macOS version. Keep both engines and assertions.
+      # disk export and real-time offline sequence cases. Both standard
+      # macOS 15 pools repeatedly ended before runner assignment. Try the
+      # standard macOS 26 pool; keep both engines and every assertion.
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - if: runner.os == 'macOS'
