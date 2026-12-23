@@ -146,7 +146,23 @@ async function browserCheck(browser,origin,context,hashes){
   // decoder only, delay a seek completion notification until Cancel. This
   // fixture hook does not change shipping code or the ordinary analysis run.
   await page.addInitScript(()=>{
-    window.__autoEditFixture={hold:false,blocked:0,localFiles:new Map()};
+    window.__autoEditFixture={hold:false,blocked:0,localFiles:new Map(),sampleEvidence:[]};
+    // Diagnostic only: capture actual small synthetic analysis-canvas pixels
+    // at the decoder's reported source clock. The planner/fixtures still
+    // require distinct alternatives and never substitute oracle pixels.
+    const draw=CanvasRenderingContext2D.prototype.drawImage,read=CanvasRenderingContext2D.prototype.getImageData,marked=new WeakMap();
+    CanvasRenderingContext2D.prototype.drawImage=function(source,...args){
+      const out=draw.call(this,source,...args);
+      if(source instanceof HTMLVideoElement&&source.hasAttribute('data-video-analysis-decoder')&&this.canvas.width<=96&&this.canvas.height<=96){
+        marked.set(this,{name:window.__autoEditFixture.localFiles.get(source.currentSrc)?.name??'',time:source.currentTime});
+      }else marked.delete(this);
+      return out;
+    };
+    CanvasRenderingContext2D.prototype.getImageData=function(...args){
+      const out=read.apply(this,args),sample=marked.get(this),evidence=window.__autoEditFixture.sampleEvidence;
+      if(sample&&evidence.length<100){const a=out.data;let alpha=0,r=0,g=0,b=0;for(let i=0;i<a.length;i+=4){r+=a[i];g+=a[i+1];b+=a[i+2];alpha+=a[i+3];}const n=a.length/4;evidence.push({...sample,r:Math.round(r/n),g:Math.round(g/n),b:Math.round(b/n),alpha:Math.round(alpha/n)});}
+      return out;
+    };
     const makeURL=URL.createObjectURL.bind(URL),revokeURL=URL.revokeObjectURL.bind(URL);
     URL.createObjectURL=blob=>{const url=makeURL(blob);if(blob instanceof File)window.__autoEditFixture.localFiles.set(url,blob);return url;};
     URL.revokeObjectURL=url=>{window.__autoEditFixture.localFiles.delete(url);return revokeURL(url);};
@@ -186,7 +202,7 @@ async function browserCheck(browser,origin,context,hashes){
     await page.locator('#autoEditTarget').fill('4');
     await analyze.click();
     await completedDraft();
-    assert.ok(await apply.count()>=2,'actual decoded footage must offer distinct alternatives: '+await page.locator('#autoEditStatus').innerText()+'; cards='+await apply.count());
+    assert.ok(await apply.count()>=2,'actual decoded footage must offer distinct alternatives: '+await page.locator('#autoEditStatus').innerText()+'; cards='+await apply.count()+'; decoded sample evidence='+JSON.stringify(await page.evaluate(()=>window.__autoEditFixture.sampleEvidence)));
     const progress=await page.locator('#autoEditProgress').evaluate(el=>({value:el.value,max:el.max}));
     assert.ok(progress.max>0&&progress.value===progress.max,'sample progress completed');
     assert.equal(await page.locator('#autoEditProgressRow').isHidden(),true);

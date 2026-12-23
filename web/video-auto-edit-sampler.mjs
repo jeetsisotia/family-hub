@@ -131,20 +131,29 @@ async function loadLocal(video,url,source,signal){
 async function seekLocal(video,target,clip,previous,signal){
   checkSignal(signal);
   if(target>=video.duration)throw new Error('Auto Edit sample is outside decoded video.');
-  const mustSeek=video.currentTime!==target||video.seeking;
-  let seeked=!mustSeek;
-  await mediaWait(video,['seeked','loadeddata','canplay'],event=>{
-    if(event?.type==='seeked'&&!video.seeking)seeked=true;
-    return seeked&&!video.seeking&&video.readyState>=2;
-  },mustSeek?()=>{video.currentTime=target;}:null,signal,'Auto Edit frame seek timed out.');
-  checkSignal(signal);
-  const time=video.currentTime;
-  if(video.error||!matchingMetadata83(video,clip.source)||
-    !video.paused||!video.muted||video.seeking||video.readyState<2||!Number.isFinite(time)||
-    Math.abs(target-time)>AUTO_EDIT_SAMPLER_LIMITS.seekTolerance||time<clip.start||time>=clip.end||
-    time>=video.duration||time<=previous)throw new Error('Auto Edit source seek did not reach a valid sample (requested '+target.toFixed(3)+' s, decoded '+Number(time).toFixed(3)+' s, previous '+previous.toFixed(3)+' s, ready '+video.readyState+', paused '+video.paused+', seeking '+video.seeking+').');
-  // This is browser seek readback, not a measured frame presentation timestamp.
-  return time;
+  // A paused native decoder can dispatch a completed seek but retain the
+  // previous clock (observed on WebKit during recovery seeks). Reissue the
+  // exact requested position once, only for a wrong finite clock on an
+  // otherwise valid decoder. Never draw a sample until the original time,
+  // source metadata and monotonicity checks pass. Missing seek events,
+  // decoder errors, cancellation and changed metadata still fail closed.
+  for(let attempt=0;attempt<2;attempt++){
+    const mustSeek=video.currentTime!==target||video.seeking;
+    let seeked=!mustSeek;
+    await mediaWait(video,['seeked','loadeddata','canplay'],event=>{
+      if(event?.type==='seeked'&&!video.seeking)seeked=true;
+      return seeked&&!video.seeking&&video.readyState>=2;
+    },mustSeek?()=>{video.currentTime=target;}:null,signal,'Auto Edit frame seek timed out.');
+    checkSignal(signal);
+    const time=video.currentTime;
+    const validDecoder=!video.error&&matchingMetadata83(video,clip.source)&&video.paused&&video.muted&&!video.seeking&&video.readyState>=2;
+    const validTime=Number.isFinite(time)&&Math.abs(target-time)<=AUTO_EDIT_SAMPLER_LIMITS.seekTolerance&&
+      time>=clip.start&&time<clip.end&&time<video.duration&&time>previous;
+    // This is browser seek readback, not a measured frame presentation timestamp.
+    if(validDecoder&&validTime)return time;
+    if(attempt===0&&validDecoder&&Number.isFinite(time)&&Math.abs(target-time)>AUTO_EDIT_SAMPLER_LIMITS.seekTolerance)continue;
+    throw new Error('Auto Edit source seek did not reach a valid sample (requested '+target.toFixed(3)+' s, decoded '+Number(time).toFixed(3)+' s, previous '+previous.toFixed(3)+' s, ready '+video.readyState+', paused '+video.paused+', seeking '+video.seeking+').');
+  }
 }
 // Bounded muted decoder recovery. A late play promise is paused on
 // settlement as well as on cancellation, so it cannot restart an old job.

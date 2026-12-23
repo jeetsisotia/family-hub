@@ -46,14 +46,14 @@ function fakeBrowser(t,config={}){
     }
     get currentTime(){return this._currentTime;}
     set currentTime(value){
-      state.seeks.push(value);assert.ok(value>=0&&value<this.duration,'must not seek terminal duration');
+      const oldTime=this._currentTime;state.seeks.push(value);const seekIndex=state.seeks.length;assert.ok(value>=0&&value<this.duration,'must not seek terminal duration');
       this._currentTime=value;this.seeking=true;this.readyState=1;
       if(config.seekHold)return;
       queueMicrotask(()=>{
         if(this.released)return;
         if(config.seekError){this.error={code:3};this.dispatchEvent(new Event('error'));return;}
         if(config.staleSeeked)this.dispatchEvent(new Event('seeked'));
-        this._currentTime=value+(config.seekMismatch??0);
+        this._currentTime=seekIndex===config.staleClockAt?oldTime:value+(config.seekMismatch??0);
         if(config.dimensionsChange)this.videoWidth++;
         this.seeking=false;
         if(!config.noSeeked)this.dispatchEvent(new Event('seeked'));
@@ -337,4 +337,26 @@ test('W83 waits for final finite decoder metadata and accepts only sub-milliseco
  const result=await sampleAutoEditProject(p1,files);
  assert.equal(result.length,1);assert.equal(result[0].frames.length,autoEditSamplePlan(p1)[0].times.length);
  assert.deepEqual(state.seeks,autoEditSamplePlan(p1)[0].times);released(state);
+});
+
+test('a completed seek retaining the previous clock retries the exact target once before sampling',async t=>{
+ const state=fakeBrowser(t,{staleClockAt:1}),times=autoEditSamplePlan(p1)[0].times;
+ const [result]=await sampleAutoEditProject(p1,files);
+ assert.deepEqual(state.seeks,[times[0],...times]);assert.deepEqual(state.draws.map(x=>x.time),times);
+ assert.deepEqual(result.frames.map(x=>x.time),times);released(state);
+});
+test('a stale clock during a blank-frame recovery retries the alternate seek and samples only the original target',async t=>{
+ const state=fakeBrowser(t,{blankFirst:true,staleClockAt:2}),times=autoEditSamplePlan(p1)[0].times;
+ const alternate=(times[0]+source1.duration)/2;
+ const [result]=await sampleAutoEditProject(p1,files);
+ assert.deepEqual(state.seeks,[times[0],alternate,alternate,...times]);
+ assert.deepEqual(result.frames.map(x=>x.time),times);
+ assert.ok(result.frames.every(f=>f.meanLuma>0));released(state);
+});
+test('persistent wrong seek clocks still reject after two attempts without progress or drawing',async t=>{
+ const state=fakeBrowser(t,{seekMismatch:.2}),progress=[];
+ await assert.rejects(sampleAutoEditProject(p1,files,{onProgress:p=>progress.push(p)}),/seek did not reach/);
+ const target=autoEditSamplePlan(p1)[0].times[0];
+ assert.deepEqual(state.seeks,[target,target]);assert.equal(state.draws.length,0);
+ assert.equal(progress.length,1);released(state);
 });
