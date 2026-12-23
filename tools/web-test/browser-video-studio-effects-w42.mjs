@@ -60,7 +60,7 @@ try{
        const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#download').click()]);const output=join(temp,'effects-'+width+'.'+download.suggestedFilename().split('.').pop());await download.saveAs(output);
        const pixel=(x,y)=>cmd('ffmpeg',['-nostdin','-loglevel','error','-ss','1','-i',output,'-vf',`crop=2:2:${x}:${y},format=rgb24`,'-frames:v','1','-f','rawvideo','-']);
        const corner=pixel('0','0'),center=pixel('(iw-2)/2','(ih-2)/2');assert.ok(corner[2]>140&&corner[1]<100);assert.ok(center[0]>140&&center[2]<100);
-       assert.deepEqual(errors,[]);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));console.log('PASS',name,width,await page.locator('#fxGpu').textContent());await page.close();
+       assert.deepEqual(errors,[]);const overflow=await page.evaluate(()=>({viewport:innerWidth,document:document.documentElement.scrollWidth,elements:[...document.querySelectorAll('body *')].filter(e=>{const r=e.getBoundingClientRect();return r.width>0&&r.right>innerWidth+1&&getComputedStyle(e).position!=='fixed';}).slice(0,15).map(e=>({tag:e.tagName,id:e.id,classes:typeof e.className==='string'?e.className:'',right:Math.round(e.getBoundingClientRect().right)}))}));assert.ok(overflow.document<=overflow.viewport+1,JSON.stringify(overflow));console.log('PASS',name,width,await page.locator('#fxGpu').textContent());await page.close();
      }
    }finally{await browser.close();}
  }

@@ -119,6 +119,82 @@ export async function verifyContainer55(blob,{format,audio,signal}={}){
   check(signal);return {format,videoCodec:video[0].codec,audioCodec:sound[0]?.codec??null,readBytes};
 }
 
+// MediaRecorder can produce a streaming WebM without Info/Duration. The
+// browser may discover its true end on seek, but external players cannot
+// reliably report duration. Only add the independently decoded duration to
+// an unindexed recording; never move offsets in an indexed file.
+export async function finalizeRecordedWebm82(blob,duration,{signal}={}){
+  if(!Number.isFinite(duration)||duration<=0||duration>181||!Number.isSafeInteger(blob?.size)||blob.size<12||blob.size>256*1024*1024)fail('invalid recorded WebM duration or size.');
+  let window=new Uint8Array(),base=-1,reads=0,elements=0;
+  const read=async(p,n)=>{
+    check(signal);if(p<0||n<1||p+n>blob.size)fail('truncated recorded WebM.');
+    if(p<base||p+n>base+window.length){
+      if(++reads>40000)fail('recording metadata read budget exceeded.');
+      base=p;window=new Uint8Array(await readBounded(blob.slice(p,Math.min(blob.size,p+Math.max(n,65536))).arrayBuffer(),signal));
+    }
+    if(p+n>base+window.length)fail('truncated recorded WebM.');
+    return window.subarray(p-base,p-base+n);
+  };
+  const header=async(p,end)=>{
+    if(++elements>50000||end-p<2)fail('invalid or excessive recording metadata.');
+    return ebmlHeader(await read(p,Math.min(12,end-p)),p,end);
+  };
+  const sizeBytes=n=>{
+    for(let width=1;width<=7;width++)if(n<2**(7*width)-1){
+      const b=new Uint8Array(width);for(let i=width-1;i>=0;i--){b[i]=n%256;n=Math.floor(n/256);}b[0]|=1<<(8-width);return b;
+    }
+    fail('oversized recording metadata.');
+  };
+  const ebml=await header(0,blob.size);
+  if(ebml.id!==0x1a45dfa3||ebml.unknown)fail('invalid recorded WebM header.');
+  const segment=await header(ebml.end,blob.size);
+  if(segment.id!==0x18538067||segment.end!==blob.size)fail('invalid recorded WebM segment.');
+  let info=null,infoAt=0,scale=1000000,indexed=false,seenScale=false,media=false;
+  const level1=new Set([0x114d9b74,0x1549a966,0x1654ae6b,0x1f43b675,0x1c53bb6b,0x1254c367,0x1941a469,0x1043a770]);
+  for(let p=segment.start;p<segment.end;){
+    const x=await header(p,segment.end);
+    if(x.id===0x1549a966){
+      if(info||x.unknown||x.end-x.start>MAX_METADATA)fail('invalid recording Info.');
+      info=x;infoAt=p;
+      for(let q=x.start;q<x.end;){
+        const f=await header(q,x.end);if(f.unknown)fail('invalid recording Info field.');
+        if(f.id===0x4489){
+          if(![4,8].includes(f.end-f.start))fail('invalid recording Duration.');
+          const b=await read(f.start,f.end-f.start),d=new DataView(b.buffer,b.byteOffset,b.byteLength);
+          if(!Number.isFinite(b.length===4?d.getFloat32(0):d.getFloat64(0))||(b.length===4?d.getFloat32(0):d.getFloat64(0))<=0)fail('invalid recording Duration.');
+          return blob; // Existing duration has already been decoder-verified.
+        }
+        if(f.id===0xbf)indexed=true; // An Info CRC would need recomputation.
+        if(f.id===0x2ad7b1){if(seenScale||f.end-f.start<1||f.end-f.start>4)fail('invalid recording time scale.');seenScale=true;const b=await read(f.start,f.end-f.start);scale=uint(b,0,b.length);if(!scale)fail('invalid recording time scale.');}
+        q=f.end;
+      }
+    }else if(x.id===0x1f43b675){
+      media=true;
+      // Walk element headers, not encoded pixels. An unknown-sized cluster
+      // ends at the next segment-level element, not at an arbitrary byte.
+      let q=x.start;
+      for(;q<x.end;){
+        const f=await header(q,x.end);
+        if(x.unknown&&level1.has(f.id))break;
+        if(f.unknown)fail('unknown-sized recording cluster child.');
+        if(f.id===0xa7||f.id===0xab)indexed=true;
+        q=f.end;
+      }
+      p=q;continue;
+    }else if(x.id!==0x1654ae6b&&x.id!==0xec)indexed=true;
+    if(x.unknown)fail('unknown-sized recording metadata.');
+    p=x.end;
+  }
+  if(!info||!media||indexed)fail('cannot safely finalize indexed WebM recording.');
+  const field=new Uint8Array(11);field.set([0x44,0x89,0x88]);new DataView(field.buffer).setFloat64(3,duration*1e9/scale);
+  const infoSize=sizeBytes(info.end-info.start+field.length);
+  const infoParts=[blob.slice(infoAt,infoAt+4),infoSize,blob.slice(info.start,info.end),field];
+  const delta=4+infoSize.length+info.end-info.start+field.length-(info.end-infoAt);
+  const segmentPrefix=segment.unknown?[blob.slice(0,segment.start)]:[blob.slice(0,ebml.end+4),sizeBytes(segment.end-segment.start+delta)];
+  check(signal);
+  return new Blob([...segmentPrefix,blob.slice(segment.start,infoAt),...infoParts,blob.slice(info.end)],{type:blob.type||'video/webm'});
+}
+
 // Explicit preset only: never automatically change format, FPS, or audio.
 export function compatibilityPreset55({duration,recording,disk,offlineAudioFormat=null}){
   if(!Number.isFinite(duration)||duration<1||duration>180)return null;

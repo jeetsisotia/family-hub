@@ -73,7 +73,7 @@ try{
          const info=JSON.parse(cmd('ffprobe',['-v','error','-show_streams','-show_format','-of','json',output]).toString());
          assert.equal(info.streams.filter(s=>s.codec_type==='video').length,1);
          assert.equal(info.streams.filter(s=>s.codec_type==='audio').length,1);
-         assert.ok(Math.abs(Number(info.format.duration)-3)<.35);
+         assert.ok(Math.abs(Number(info.format.duration)-3)<.35,name+" "+width+" "+info.format.format_name+" duration: "+String(info.format.duration));
          cmd('ffmpeg',['-v','error','-i',output,'-f','null','-']);verifiedFormats++;
        }
        assert.deepEqual(errors,[]);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));console.log('PASS',name,width,await page.locator('#fxGpu').textContent());await page.close();

@@ -1,7 +1,7 @@
 import { LIMITS, newProject, validateSource, validateFileSize, advanceRecordingBytes, addClip, editClip, splitClip, moveClip, removeClip,
   clipSpeed, clipDuration, totalDuration, buildTimeline, locateTimelineTime, timelineTimeForClip, appendHistory, unreferencedSourceIds, gradeFilter, setProjectAspect, projectFrameSize, fitFrame, exportPlan, originalCopyPlan, originalCopyFile, mediaFileType, pickMime, BASIC_KEYS, TONE_KEYS, NEUTRAL, applyTone } from './video-editor-core.mjs';
 import * as editorCore from './video-editor-core.mjs';
-import {verifyContainer55,compatibilityPreset55,verificationLabel55} from './video-export-verify.mjs';
+import {verifyContainer55,finalizeRecordedWebm82,compatibilityPreset55,verificationLabel55} from './video-export-verify.mjs';
 
 const $ = id => document.getElementById(id), player=$('player'), canvas=$('preview');
 const sources=new Map();
@@ -3811,8 +3811,8 @@ async function recordSequence(plan,mime,signal,onProgress){
     signalCheck(signal);if(recordingError)throw recordingError;
     const type=recorder.mimeType||recordedType||chunks[0]?.type||'';
     if(!/^video\/(mp4|webm)(;|$)/i.test(type)||type.split(';')[0].toLowerCase()!==mime.split(';')[0].toLowerCase())throw new Error('Unexpected recording format.');
-    const blob=disk?await disk.finish(type,signal):new Blob(chunks,{type});if(!blob.size||blob.size>byteLimit)throw new Error('Empty or oversized recording.');
-    const verification=await verifyContainer55(blob,{format:type.toLowerCase().startsWith('video/mp4')?'mp4':'webm',audio:true,signal});
+    let blob=disk?await disk.finish(type,signal):new Blob(chunks,{type});if(!blob.size||blob.size>byteLimit)throw new Error('Empty or oversized recording.');
+    let verification=await verifyContainer55(blob,{format:type.toLowerCase().startsWith('video/mp4')?'mp4':'webm',audio:true,signal});
     const url=URL.createObjectURL(blob);const probe=document.createElement('video');probe.preload='auto';probe.muted=true;probe.playsInline=true;
     try{
       await loadVideo(probe,url,signal,12000,type.toLowerCase().startsWith('video/webm'));
@@ -3827,7 +3827,17 @@ async function recordSequence(plan,mime,signal,onProgress){
       await seekVideo(probe,endCheck,signal);
       if(probe.readyState<2||probe.seeking||probe.ended||!Number.isFinite(probe.currentTime)||Math.abs(probe.currentTime-endCheck)>.05)
         throw new Error('The recorded ending could not be decoded. No file was saved.');
-      signalCheck(signal);diskTransferred=!!disk;return {blob,ext:type.toLowerCase().startsWith('video/mp4')?'mp4':'webm',duration:probe.duration,verification,...(disk?{release:()=>disk.dispose()}: {})};
+      signalCheck(signal);
+      const decodedDuration=probe.duration;
+      if(verification.format==='webm'){
+        const finalized=await finalizeRecordedWebm82(blob,decodedDuration,{signal});
+        if(finalized!==blob){
+          if(finalized.size>byteLimit)throw new Error('Finalized recording exceeds the export buffer budget.');
+          verification=await verifyContainer55(finalized,{format:'webm',audio:true,signal});
+          blob=finalized;
+        }
+      }
+      signalCheck(signal);diskTransferred=!!disk;return {blob,ext:type.toLowerCase().startsWith('video/mp4')?'mp4':'webm',duration:decodedDuration,verification,...(disk?{release:()=>disk.dispose()}: {})};
     }finally{unload(probe);URL.revokeObjectURL(url);}
   }finally{
     acceptingChunks=false;chunks.length=0;if(disk&&!diskTransferred)resultCleanup54=disk.dispose().catch(()=>{});finishPlayback?.(aborted());cancelAnimationFrame(animation);clearTimeout(timeout);

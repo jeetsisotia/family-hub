@@ -50,3 +50,32 @@ test('W71 capability-checked offline compatibility preserves audio and rejects u
   }
   for(const format of [null,'auto','avi',true])assert.equal(compatibilityPreset55({duration:45,recording:false,disk:false,offlineAudioFormat:format}),null);
 });
+
+// Build a MediaRecorder-like unindexed live stream from real FFmpeg
+// packets; strip its optional index/Tags rather than synthesize media.
+test('W82 recovered duration is written for unindexed streaming WebM and independently read by FFprobe',{skip:!available},async()=>{
+ const {finalizeRecordedWebm82}=await import('../../web/video-export-verify.mjs');
+ const live=ff(['-f','lavfi','-i','testsrc2=s=64x48:r=30:d=1','-f','lavfi','-i','sine=frequency=440:sample_rate=48000:duration=1','-c:v','libvpx','-c:a','libopus','-f','webm','-live','1','pipe:1']);
+ const element=(b,p)=>{
+   const vint=(q,id=false)=>{let n=1,m=128;while(!(b[q]&m)){n++;m>>=1;}let v=id?b[q]:b[q]&(m-1);for(let i=1;i<n;i++)v=v*256+b[q+i];return [v,n];};
+   const [id,a]=vint(p,true),[size,c]=vint(p+a),start=p+a+c;return {id,start,end:start+size};
+ };
+ const head=element(live,0),segment=element(live,head.end),parts=[live.subarray(0,segment.start)];
+ for(let p=segment.start;p<live.length;){const e=element(live,p);assert.ok(e.end>p&&e.end<=live.length);if([0x1549a966,0x1654ae6b,0x1f43b675].includes(e.id))parts.push(live.subarray(p,e.end));p=e.end;}
+ const original=new Blob(parts,{type:'video/webm'});
+ const probe=bytes=>{const r=spawnSync('ffprobe',['-v','error','-show_entries','format=duration','-of','default=nw=1','-i','pipe:0'],{input:bytes,timeout:30000});assert.equal(r.status,0,r.stderr.toString());return r.stdout.toString().trim();};
+ assert.equal(probe(Buffer.from(await original.arrayBuffer())),'duration=N/A');
+ const finalized=await finalizeRecordedWebm82(original,1.008);
+ assert.equal(probe(Buffer.from(await finalized.arrayBuffer())),'duration=1.008000');
+ assert.equal(await finalizeRecordedWebm82(finalized,1.008),finalized);
+ // Unknown-sized clusters are allowed in live streams, and are traversed
+ // using EBML child boundaries rather than scanning compressed payloads.
+ const unknownParts=parts.map((b,i)=>i&&element(b,0).id===0x1f43b675?Buffer.concat([b.subarray(0,4),Buffer.of(0xff),b.subarray(element(b,0).start)]):b);
+ const unknown=await finalizeRecordedWebm82(new Blob(unknownParts,{type:'video/webm'}),1.008);
+ assert.equal(probe(Buffer.from(await unknown.arrayBuffer())),'duration=1.008000');
+ assert.equal((await verifyContainer55(finalized,{format:'webm',audio:true})).audioCodec,'A_OPUS');
+ const decoded=spawnSync('ffmpeg',['-v','error','-i','pipe:0','-f','null','-'],{input:Buffer.from(await finalized.arrayBuffer()),timeout:30000});assert.equal(decoded.status,0,decoded.stderr.toString());
+ await assert.rejects(finalizeRecordedWebm82(new Blob([live]),1.008),/indexed/);
+ await assert.rejects(finalizeRecordedWebm82(original,NaN),/duration/);
+ const ac=new AbortController();ac.abort();await assert.rejects(finalizeRecordedWebm82(original,1.008,{signal:ac.signal}),{name:'AbortError'});
+});

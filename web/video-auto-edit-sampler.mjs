@@ -137,7 +137,7 @@ async function seekLocal(video,target,clip,previous,signal){
   if(video.error||video.duration!==clip.source.duration||video.videoWidth!==clip.source.width||video.videoHeight!==clip.source.height||
     !video.paused||!video.muted||video.seeking||video.readyState<2||!Number.isFinite(time)||
     Math.abs(target-time)>AUTO_EDIT_SAMPLER_LIMITS.seekTolerance||time<clip.start||time>=clip.end||
-    time>=video.duration||time<=previous)throw new Error('Auto Edit source seek did not reach a valid sample.');
+    time>=video.duration||time<=previous)throw new Error('Auto Edit source seek did not reach a valid sample (requested '+target.toFixed(3)+' s, decoded '+Number(time).toFixed(3)+' s, previous '+previous.toFixed(3)+' s, ready '+video.readyState+', paused '+video.paused+', seeking '+video.seeking+').');
   // This is browser seek readback, not a measured frame presentation timestamp.
   return time;
 }

@@ -333,7 +333,7 @@ test('recorder accepts verified advancing frames and rejects incomplete or inter
      window:{AudioContext:class extends Audio{constructor(){super();audio=this;}}},
      MediaRecorder:Recorder,sources:new Map([['src',{url:'input'}],...(mode==='sequence missing second'?[]:[['src2',{url:'second'}]])]),Blob,
      LIMITS:m.LIMITS,advanceRecordingBytes:m.advanceRecordingBytes,clipSpeed:m.clipSpeed,editorCore:m,
-     verifyContainer55:async()=>{if(mode==='invalid container')throw Error('Export verification: invalid container.');return {format:'webm',videoCodec:'V_VP8',audioCodec:'A_OPUS'};},
+     verifyContainer55:async(_blob,{format})=>{if(mode==='invalid container')throw Error('Export verification: invalid container.');assert.equal(format,'mp4');return {format,videoCodec:'avc1',audioCodec:'mp4a'};},
      URL:{createObjectURL(){urls.push('blob:probe');return 'blob:probe';},revokeObjectURL(url){events.push('revoked:'+url);}},
      async loadVideo(v){
        if(v===input){if(mode==='short metadata')v.duration=2.8;if(mode==='dimensions')v.videoWidth=180;}

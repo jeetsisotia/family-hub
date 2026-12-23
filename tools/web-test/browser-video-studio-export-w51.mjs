@@ -50,7 +50,7 @@ try{
          const output=join(temp,'queue-'+width+'-'+i+'.'+ext);await download.saveAs(output);
          const info=JSON.parse(cmd('ffprobe',['-v','error','-show_streams','-show_format','-of','json',output]).toString());
          const video=info.streams.find(s=>s.codec_type==='video');assert.equal(video.width,640);assert.equal(video.height,360);assert.ok(info.streams.some(s=>s.codec_type==='audio'));
-         assert.ok(Math.abs(Number(info.format.duration)-4)<.5);assert.ok(info.format.format_name.includes(ext));
+         assert.ok(Math.abs(Number(info.format.duration)-4)<.5,name+" "+width+" "+info.format.format_name+" duration: "+String(info.format.duration));assert.ok(info.format.format_name.includes(ext));
        }
        await page.locator('#exportQueue51 .export-queue-row button').first().click();assert.equal(await page.locator('#exportQueue51 .export-queue-row').count(),1);
        assert.deepEqual(errors,[]);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));console.log('PASS',name,width,await page.locator('#fxGpu').textContent());await page.close();
