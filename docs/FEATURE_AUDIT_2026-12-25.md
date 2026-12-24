@@ -1,6 +1,6 @@
 # Feature audit and recalculated path, 25 Dec 2026
 
-Source checked: `main` at `65b7e432` (Build 370). First written against Build 369 and updated at 03:55 IST. Scope: all 48 milestones in [SARAH_AI_VERSION_ROADMAP.md](SARAH_AI_VERSION_ROADMAP.md). Nothing is removed or deferred by this file. It proposes a schedule; section 9 of `CONSOLIDATED_SCHEDULE_2026-12-24.md` stays in force until Primary adopts a change.
+Source checked: `main` at `65b7e432` (Build 370). First written against Build 369 and updated at 03:45 IST. Scope: all 48 milestones in [SARAH_AI_VERSION_ROADMAP.md](SARAH_AI_VERSION_ROADMAP.md). Nothing is removed or deferred by this file. It proposes a schedule; section 9 of `CONSOLIDATED_SCHEDULE_2026-12-24.md` stays in force until Primary adopts a change.
 
 ## How each feature was classified
 The roadmap text was split into 325 features. Every "built" or "partly built" claim names a source file that a script confirmed on `main`. "Built and tested" also needs an automated suite that refers to the feature and runs in CI. A feature that failed that check was moved down.
