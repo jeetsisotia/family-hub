@@ -19,7 +19,7 @@
       {"emoji": "🔎", "text": "Adding or editing a transaction now has one Category button that opens a searchable list: recent, your own and built-in categories, with New category at the bottom."},
       {"emoji": "🧹", "text": "The long wall of category chips is gone from the form, so Amount, Description and Paid from fit on screen without scrolling past it."},
       {"emoji": "🏦", "text": "Loan details now show the lender excess still due after refunds, and a reversed payment stays in the history so you can restore it."},
-      {"emoji": "↩️", "text": "Unlinking a lender credit no longer counts it as income or a spending refund. It waits as a credit to allocate until you link it to the right payment."}
+      {"emoji": "↩️", "text": "Unlinking a lender credit no longer counts it as income or a spending refund. It waits until you link it to the right payment or choose Not a lender credit."}
     ]},
     {"id": 40, "build": 369, "web": false, "date": "Dec 2026", "title": "Loans and payments", "items": [
       {"emoji": "🏦", "text": "Loan payments now show principal, interest, fee, penalty, foreclosure charge and any refundable excess apart. Anything not stated stays unclassified and is never assumed to be interest."},

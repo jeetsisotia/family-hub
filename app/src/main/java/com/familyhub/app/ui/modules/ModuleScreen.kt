@@ -632,6 +632,19 @@ fun ModuleScreen(
                         }
                     }
                 },
+                onReleaseCredit = if (!isFinance) null else {
+                    {
+                        if (!mayChange(sheetRec)) error = VIEW_ONLY_TEXT
+                        else scope.launch {
+                            try {
+                                repo.releaseLoanCredit(familyId, uid, sheetRec)
+                                sheetKey = null
+                            } catch (e: Exception) {
+                                error = e.message ?: "Could not change this credit. Try again online."
+                            }
+                        }
+                    }
+                },
                 onRefund = if (!isFinance) null else { purchase, credit, unlink ->
                     if (!mayChange(purchase) || !mayChange(credit)) error = VIEW_ONLY_TEXT
                     else scope.launch {

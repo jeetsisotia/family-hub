@@ -268,9 +268,7 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
         if (record["importedRenewal"] == true) require(keys != null && keys.none {
             it in setOf("isDeleted", "amountInr", "dateMillis", "type", "isPaid", "notExpense", "dueKey", "dueDateMillis", "dueKind", "subscriptionId", "importedRenewal")
         }) { "Unlink the subscription renewal before changing this entry." }
-        if (Ledger.hasRefundLink(record)) require(keys != null && keys.none {
-            it in setOf("isDeleted", "amountInr", "type", "isPaid", "notExpense", "refundAmount", "refundOf", "refundAppliedPaise", "isRefund", "pendingLoanCredit", "reversed", "mergedInto", "loanLinkUndo", "loanLinkMergedUndo", "principalPaise", "excessPaise", "accountId", "account", "cardId", "card", "dateMillis")
-        }) { "Unlink refunds before changing this transaction." }
+        Ledger.refundLockReason(record, keys)?.let { throw IllegalArgumentException(it) }
     }
 
     enum class ImportResult { SAVED, LINKED, ALREADY_SAVED, NEEDS_REVIEW }
@@ -1075,6 +1073,19 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
             val patch = Ledger.reconcileTransfer(current, read(from), read(to))
             check(auth.currentUser === account) { "The signed-in account changed." }
             tx.update(expense, patch + ("updatedAt" to now))
+        }.await()
+    }
+
+    /** "Not a lender credit": the waiting credit counts as ordinary income again. Checked and written against the current entry. */
+    suspend fun releaseLoanCredit(familyId: String, uid: String, credit: Rec) {
+        val auth = FirebaseAuth.getInstance()
+        val account = checkNotNull(auth.currentUser?.takeIf { it.uid == uid }) { "Sign in to change a transaction." }
+        val personal = credit[PRIVATE_FLAG] == true
+        val ref = target(familyId, uid, "expenses", personal).document(credit["id"] as String)
+        firestore.runTransaction { tx ->
+            tx.checkFinanceScope(auth, account, familyId, personal)
+            val current = checkNotNull(tx.get(ref).data) { "Transaction not found." }
+            tx.update(ref, Ledger.releaseLoanCredit(current) + ("updatedAt" to System.currentTimeMillis()))
         }.await()
     }
 
