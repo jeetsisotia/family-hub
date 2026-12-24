@@ -52,9 +52,9 @@ internal fun MedicinePacksCard(env: AppEnv, meds: List<Rec>) {
     }
 
     adding?.let { med ->
-        BoughtDialog(med, onDismiss = { adding = null }) { qty, expiry, id ->
+        BoughtDialog(med, onDismiss = { adding = null }) { qty, expiry, unit, id ->
             adding = null
-            write(med) { doc -> MedicinePacks.bought(doc, qty, expiry, System.currentTimeMillis(), id) }
+            write(med) { doc -> MedicinePacks.bought(doc, qty, expiry, unit, System.currentTimeMillis(), id) }
         }
     }
     removing?.let { (med, pack) ->
@@ -102,7 +102,7 @@ internal fun MedicinePacksCard(env: AppEnv, meds: List<Rec>) {
 private fun amount(v: Double) = Qty.text(BigDecimal(v.toString()))
 
 @Composable
-private fun BoughtDialog(med: Rec, onDismiss: () -> Unit, onSave: (qty: String, expiry: String, id: String) -> Unit) {
+private fun BoughtDialog(med: Rec, onDismiss: () -> Unit, onSave: (qty: String, expiry: String, unit: String, id: String) -> Unit) {
     // One id for this purchase, so a repeated tap or retry can never add it twice.
     val id = remember { "pk-" + java.util.UUID.randomUUID().toString().take(12) }
     var qty by remember { mutableStateOf("") }
@@ -134,7 +134,7 @@ private fun BoughtDialog(med: Rec, onDismiss: () -> Unit, onSave: (qty: String, 
             }
         },
         confirmButton = {
-            TextButton(onClick = { val p = MedicinePacks.problem(med, qty, expiry); if (p != null) problem = p else onSave(qty, expiry, id) }) { Text("Add") }
+            TextButton(onClick = { val p = MedicinePacks.problem(med, qty, expiry, unit); if (p != null) problem = p else onSave(qty, expiry, unit, id) }) { Text("Add") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )

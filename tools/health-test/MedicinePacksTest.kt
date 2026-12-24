@@ -25,19 +25,19 @@ fun main() {
     check(MedicinePacks.spare(med).isEmpty() && MedicinePacks.warnings(med, today).isEmpty(), "older medicine: no packs, no warnings")
 
     // Buying
-    check(MedicinePacks.problem(med, "", "08/2027") != null && MedicinePacks.problem(med, "0", "") != null, "a counted medicine needs a quantity")
-    check(MedicinePacks.problem(med, "100", "") == null, "the date is optional when counted")
-    check(MedicinePacks.problem(med, "100", "08/27")!!.contains("month/year"), "unreadable date refused")
-    val one = apply(med, MedicinePacks.bought(med, "100", "08/2027", t, "pk-1")!!)
+    check(MedicinePacks.problem(med, "", "08/2027", "mL") != null && MedicinePacks.problem(med, "0", "", "mL") != null, "a counted medicine needs a quantity")
+    check(MedicinePacks.problem(med, "100", "", "mL") == null, "the date is optional when counted")
+    check(MedicinePacks.problem(med, "100", "08/27", "mL")!!.contains("month/year"), "unreadable date refused")
+    val one = apply(med, MedicinePacks.bought(med, "100", "08/2027", "mL", t, "pk-1")!!)
     check(MedicineLedger.stockOf(one) == 120.0 && one["stock"] == 120.0, "20 + 100 = 120")
-    check(MedicinePacks.bought(one, "100", "08/2027", t + 5, "pk-1") == null, "the same purchase is never added twice")
+    check(MedicinePacks.bought(one, "100", "08/2027", "mL", t + 5, "pk-1") == null, "the same purchase is never added twice")
     check((one["expiry"] as? String).isNullOrEmpty(), "buying does not change the pack in use")
     check(MedicinePacks.spare(one).single().let { it.quantity == "100" && it.unit == "mL" && it.expiry == "08/2027" }, "pack kept with its date")
 
     // Two phones: a purchase on one and a dose on the other, both from the same copy, in either order
     val slot = "20261225_0800"
-    val counted = apply(med, MedicinePacks.bought(med, "10", "", t - 1000, "pk-0")!!)
-    val buy = MedicinePacks.bought(counted, "100", "08/2027", t, "pk-1")!!; val dose = MedicineLedger.take(counted, slot, t + 1, "tk-1")!!.updates
+    val counted = apply(med, MedicinePacks.bought(med, "10", "", "mL", t - 1000, "pk-0")!!)
+    val buy = MedicinePacks.bought(counted, "100", "08/2027", "mL", t, "pk-1")!!; val dose = MedicineLedger.take(counted, slot, t + 1, "tk-1")!!.updates
     for ((name, d) in listOf("dose first" to apply(apply(counted, dose), buy), "purchase first" to apply(apply(counted, buy), dose))) {
         // Each phone also writes its own idea of the number; the events decide.
         check(MedicineLedger.stockOf(d) == 125.0, "two phones, $name: 30 + 100 - 5 = 125, got ${MedicineLedger.stockOf(d)}")
@@ -45,14 +45,14 @@ fun main() {
 
     // No stock count: only the date is kept
     val uncounted = med - "stock"
-    check(MedicinePacks.problem(uncounted, "", "") != null && MedicinePacks.problem(uncounted, "", "08/2027") == null, "uncounted needs only the date")
-    val u = apply(uncounted, MedicinePacks.bought(uncounted, "50", "08/2027", t, "pk-9")!!)
+    check(MedicinePacks.problem(uncounted, "", "", "mL") != null && MedicinePacks.problem(uncounted, "", "08/2027", "mL") == null, "uncounted needs only the date")
+    val u = apply(uncounted, MedicinePacks.bought(uncounted, "50", "08/2027", "mL", t, "pk-9")!!)
     check(MedicineLedger.stockOf(u) == null && MedicinePacks.spare(u).single().quantity == "", "no count is invented")
 
     // Order, opening, removing
     var many = one
-    many = apply(many, MedicinePacks.bought(many, "10", "", t + 1, "pk-2")!!)
-    many = apply(many, MedicinePacks.bought(many, "10", "01/2027", t + 2, "pk-3")!!)
+    many = apply(many, MedicinePacks.bought(many, "10", "", "mL", t + 1, "pk-2")!!)
+    many = apply(many, MedicinePacks.bought(many, "10", "01/2027", "mL", t + 2, "pk-3")!!)
     check(MedicinePacks.spare(many).map { it.id } == listOf("pk-3", "pk-1", "pk-2"), "earliest date first, undated last")
     val before = MedicineLedger.stockOf(many)
     val opened = apply(many, MedicinePacks.open(many, "pk-3")!!)
@@ -76,9 +76,29 @@ fun main() {
     val bad = med + ("packs" to mapOf("a" to "x", "b" to mapOf("s" to "spare", "exp" to 5), 7 to mapOf("s" to "spare")))
     check(MedicinePacks.spare(bad).map { it.id } == listOf("b") && MedicinePacks.warnings(bad, today).isEmpty(), "damaged entries")
 
-    // The form never writes packs back
+    // The record changed while the dialog was open
+    fun refusal(doc: Map<String, Any?>, qty: String, unit: String) = runCatching { MedicinePacks.bought(doc, qty, "08/2027", unit, t, "pk-x") }.exceptionOrNull()?.message.orEmpty()
+    val tablets = med + mapOf("unit" to "tablet", "stock" to 10.0)
+    check(refusal(tablets, "100", "mL").contains("now counted in tablet"), "100 mL is never added as 100 tablets")
+    check(refusal(med + ("unit" to "L"), "100", "mL").contains("now counted in L"), "100 mL is never added as 100 L")
+    check(refusal(med, "", "mL").contains("has a stock count"), "a count started meanwhile is explained")
+    check(MedicinePacks.bought(one, "100", "08/2027", "tablet", t, "pk-1") == null, "a retry of a saved purchase is still nothing to do, even after a unit change")
+
+    // A form opened earlier
+    val openedForm = many + ("expiry" to "11/2026")
+    check(MedicinePacks.formFields(openedForm, openedForm + ("title" to "New name")).let { "packs" !in it && "expiry" !in it && it["title"] == "New name" }, "untouched date and packs are not written back")
+    check(MedicinePacks.formFields(openedForm, openedForm + ("expiry" to "05/2027"))["expiry"] == "05/2027", "a date typed in the form is saved")
+    check(MedicinePacks.formFields(openedForm, openedForm + ("expiry" to ""))["expiry"] == "", "a date cleared in the form is cleared")
+    check("expiry" !in MedicinePacks.formFields(med, med + ("expiry" to "")), "an older medicine gains no empty field")
     val form = listOf("app/src/main", "../../app/src/main").map { java.io.File(it, "java/com/familyhub/app/ui/modules/ModuleScreen.kt") }.first { it.isFile }.readText()
-    check(form.contains("data.remove(com.familyhub.app.health.MedicinePacks.FIELD)"), "form save leaves packs alone")
+    check(form.contains("MedicinePacks.formFields(existing, data)"), "the form uses this rule")
+
+    // General reminder: private things by kind only
+    val line = com.familyhub.app.work.ReminderText::line
+    check(line("medicines", "Metformin", "About 2 days left") == "A medicine: About 2 days left", "medicine not named")
+    check(line("health", "HIV test", "Due") == "A health record: Due", "test not named")
+    check(line("documents", "Passport 123", "Expires") == "A document: expires soon", "documents unchanged")
+    check(line("vehicles", "Honda", "PUC expires") == "Honda: PUC expires", "others unchanged")
 
     println("MedicinePacks: $checks checks, $fails failures")
     if (fails > 0) kotlin.system.exitProcess(1)

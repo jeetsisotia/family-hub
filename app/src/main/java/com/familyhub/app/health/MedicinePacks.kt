@@ -35,8 +35,13 @@ object MedicinePacks {
     /** True when the medicine has a stock count, so a new pack adds to it. */
     fun counted(doc: Map<String, Any?>) = MedicineLedger.stockOf(doc) != null
 
-    /** What to correct before adding a pack, or null. */
-    fun problem(doc: Map<String, Any?>, quantity: String, expiry: String): String? = when {
+    /**
+     * What to correct before adding a pack, or null. [shownUnit] is the unit the person saw beside the amount: when the medicine was
+     * changed to another unit meanwhile, the amount is refused, never added as if it were in the new unit.
+     */
+    fun problem(doc: Map<String, Any?>, quantity: String, expiry: String, shownUnit: String): String? = when {
+        !Qty.sameUnit(shownUnit, MedicineModel.unit(doc)) -> "This medicine is now counted in ${MedicineModel.unit(doc)}. Open \"Bought more\" again and check the amount."
+        counted(doc) && quantity.isBlank() -> "This medicine has a stock count. Open \"Bought more\" and enter how much you bought."
         counted(doc) && Qty.parse(quantity) == null -> "Enter how much you bought, for example 10"
         !counted(doc) && expiry.isBlank() -> "Enter the expiry date on the pack"
         else -> MedicineExpiry.problem(expiry)
@@ -46,9 +51,9 @@ object MedicinePacks {
      * Fields that record a bought pack, or null when this [id] is already recorded (a repeated tap or retry adds nothing).
      * With a stock count the quantity is added to it; without one only the date is kept and no count is started.
      */
-    fun bought(doc: Map<String, Any?>, quantity: String, expiry: String, nowMs: Long, id: String): Map<String, Any?>? {
-        require(problem(doc, quantity, expiry) == null) { "pack" }
+    fun bought(doc: Map<String, Any?>, quantity: String, expiry: String, shownUnit: String, nowMs: Long, id: String): Map<String, Any?>? {
         if ((doc[FIELD] as? Map<*, *>)?.containsKey(id) == true || (doc["ledger"] as? Map<*, *>)?.containsKey(id) == true) return null
+        problem(doc, quantity, expiry, shownUnit)?.let { throw IllegalStateException(it) }
         val counted = counted(doc)
         val qty: BigDecimal? = if (counted) Qty.parse(quantity) else null
         val stock = if (qty == null) emptyMap() else checkNotNull(MedicineLedger.refill(doc, qty, nowMs, id)) { "This pack could not be added to the count." }.updates
@@ -62,6 +67,15 @@ object MedicinePacks {
     /** The person no longer has this spare pack. The count is not changed here. Null when it is no longer a spare pack. */
     fun gone(doc: Map<String, Any?>, id: String): Map<String, Any?>? =
         spare(doc).firstOrNull { it.id == id }?.let { mapOf("$FIELD.$id.s" to GONE) }
+
+    /**
+     * What the medicine form may write for an existing record. Packs are changed only from Health, and the date of the pack in use is
+     * written only when the person changed it in this form: a form opened earlier must not bring back a removed pack or an old pack's date.
+     */
+    fun formFields(opened: Map<String, Any?>, saved: Map<String, Any?>): Map<String, Any?> {
+        fun date(m: Map<String, Any?>) = (m[MedicineExpiry.FIELD] as? String).orEmpty().trim()
+        return if (date(opened) == date(saved)) saved - FIELD - MedicineExpiry.FIELD else saved - FIELD
+    }
 
     data class Warning(val expiry: String, val on: LocalDate, val state: ExpiryState, val spare: Boolean) {
         val text: String get() = (if (spare) "Spare pack: " else "") + MedicineExpiry.message(state).orEmpty()

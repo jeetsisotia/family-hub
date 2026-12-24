@@ -145,6 +145,18 @@ object MedicineLedger {
     private fun starting(doc: Map<String, Any?>, nowMs: Long): Map<String, Any?> =
         if (hasLedger(doc)) emptyMap() else mapOf("ledgerBase" to big(doc["stock"])?.toDouble(), "ledgerSince" to nowMs, "ledgerUnit" to MedicineModel.unit(doc))   // null base = no stock count
 
+    /**
+     * The time a new event is stored with: this phone's time, unless a stock count already known here has a later one (it was made after
+     * an event from a phone whose clock ran ahead). Then the new event sorts after everything known, because a count replaces whatever
+     * sorts before it and the dose or pack recorded now would be lost.
+     */
+    private fun orderedAt(doc: Map<String, Any?>, nowMs: Long): Long {
+        if (!hasLedger(doc)) return nowMs
+        val stored = events(doc); val all = stored + external(doc, stored)
+        val lastCount = all.filterIsInstance<InvEvent.Adjust>().maxOfOrNull { it.at } ?: return nowMs
+        return if (lastCount < nowMs) nowMs else Math.addExact(all.maxOf { it.at }, 1L)
+    }
+
     private fun apply(doc: Map<String, Any?>, ev: InvEvent): InvState {
         val start = if (hasLedger(doc)) state(doc) else InventoryEngine.initial(MedicineModel.unit(doc), base(doc))
         return InventoryEngine.replay(start, listOf(ev))
@@ -159,7 +171,7 @@ object MedicineLedger {
         if ((doc["taken"] as? Map<*, *>)?.get(slot) == true) return null
         val hhmm = slot.takeLast(4)
         val row = MedicineModel.rows(doc).firstOrNull { it.time.hour == hhmm.take(2).toInt() && it.time.minute == hhmm.takeLast(2).toInt() }
-        val ev = InvEvent.Take(eventId, nowMs, occ, MedicineModel.unit(doc), row?.effectiveQty ?: BigDecimal.ONE, taken)
+        val ev = InvEvent.Take(eventId, orderedAt(doc, nowMs), occ, MedicineModel.unit(doc), row?.effectiveQty ?: BigDecimal.ONE, taken)
         val after = apply(doc, ev)
         val rec = after.taken[occ]?.takeIf { it.takeId == eventId } ?: return null
         val u = LinkedHashMap<String, Any?>(starting(doc, nowMs) + withExternal(doc))
@@ -181,8 +193,9 @@ object MedicineLedger {
         if ((doc["taken"] as? Map<*, *>)?.get(slot) != true) return null
         val active = if (hasLedger(doc)) state(doc).taken[occ] else null
         if (active != null) {
-            val after = apply(doc, InvEvent.Undo(eventId, nowMs, active.takeId))
-            return Plan(withExternal(doc) + mapOf("ledger.$eventId" to InvEvent.Undo(eventId, nowMs, active.takeId).toMap(), "taken.$slot" to false, "markedBy.$slot" to eventId, "stockUsed.$slot" to false, "stockShort.$slot" to false, "stockDeducted.$slot" to 0.0) + mirror(doc, after))
+            val ev = InvEvent.Undo(eventId, orderedAt(doc, nowMs), active.takeId)
+            val after = apply(doc, ev)
+            return Plan(withExternal(doc) + mapOf("ledger.$eventId" to ev.toMap(), "taken.$slot" to false, "markedBy.$slot" to eventId, "stockUsed.$slot" to false, "stockShort.$slot" to false, "stockDeducted.$slot" to 0.0) + mirror(doc, after))
         }
         // A historical marker without a surviving take event. Use the recorded deduction, not the old one-unit assumption
         // or the difference between two mirror values. Do not add an old quantity to a new/incompatible stock count.
@@ -227,13 +240,13 @@ object MedicineLedger {
         val occ = LegacyMigration.slotToOccurrence(slot) ?: throw IllegalArgumentException("Not a dose slot: $slot")
         if ((doc["taken"] as? Map<*, *>)?.get(slot) == true) return null
         if (hasLedger(doc) && occ in state(doc).skipped) return null
-        val ev = InvEvent.Skip(eventId, nowMs, occ)
+        val ev = InvEvent.Skip(eventId, orderedAt(doc, nowMs), occ)
         return Plan(starting(doc, nowMs) + withExternal(doc) + mapOf("ledger.$eventId" to ev.toMap(), "skipped.$slot" to true, "markedBy.$slot" to eventId))
     }
 
     /** Medicine bought or received: adds to the count. Needs a count to exist (set it first). */
     fun refill(doc: Map<String, Any?>, quantity: BigDecimal, nowMs: Long, eventId: String): Plan? {
-        val ev = InvEvent.Refill(eventId, nowMs, MedicineModel.unit(doc), quantity)
+        val ev = InvEvent.Refill(eventId, orderedAt(doc, nowMs), MedicineModel.unit(doc), quantity)
         val after = apply(doc, ev)
         if (!after.tracked || eventId in after.rejected) return null
         return Plan(starting(doc, nowMs) + withExternal(doc) + mapOf("ledger.$eventId" to ev.toMap()) + mirror(doc, after))
@@ -257,7 +270,10 @@ object MedicineLedger {
         // The count is compared in the new unit: changing only the display unit keeps the real remaining quantity.
         val now = stockOf(existing)?.let { Units.convert(BigDecimal(it.toString()), oldUnit, newUnit)?.toDouble() }
         if (now != null && Math.abs(now - newStock) < 1e-9) return if (Qty.sameUnit(oldUnit, newUnit)) emptyMap() else mapOf("ledgerMirror" to newStock)
-        val ev = InvEvent.Adjust(eventId, nowMs, newUnit, BigDecimal(newStock.toString()))
+        // A physical count replaces everything it was made from, so it sorts after every event known here even when another phone's clock ran ahead.
+        val stored = events(existing)
+        val lastAt = (stored + external(existing, stored)).maxOfOrNull { it.at } ?: 0L
+        val ev = InvEvent.Adjust(eventId, if (lastAt < nowMs) nowMs else Math.addExact(lastAt, 1L), newUnit, BigDecimal(newStock.toString()))
         return mapOf("ledger" to mapOf(eventId to ev.toMap()), "stock" to newStock, "ledgerMirror" to newStock)
     }
 }
