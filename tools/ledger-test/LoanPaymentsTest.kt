@@ -249,6 +249,17 @@ fun main() {
     )) {
         check("fresh guard refuses stale ${changed.keys.joinToString()}", runCatching { LoanPayments.requireFreshExpense(opened, opened + changed) }.isFailure)
     }
+    val del = LoanPayments::requireSameToDelete
+    for (k in listOf("title", "notes", "category", "tags", "updatedAt", "updatedByUid", "updatedByName"))
+        check("a changed $k does not block a delete", runCatching { del(opened, opened + (k to "other")) }.isSuccess)
+    for (changed in listOf(mapOf("amountInr" to 999.0), mapOf("dateMillis" to 5L), mapOf("type" to "INCOME"), mapOf("accountId" to "other"),
+        mapOf("loanId" to "other"), mapOf("cardId" to "other"), mapOf("isPaid" to "changed"), mapOf("isDeleted" to true), mapOf("id" to "other"), mapOf("_private" to true), mapOf("newField" to 1L)))
+        check("a delete is refused when ${changed.keys.first()} changed",
+            runCatching { del(opened, opened + changed) }.exceptionOrNull() is LoanPayments.ChangedMeanwhile)
+    check("an edit is still refused when only the title changed", runCatching { LoanPayments.requireFreshExpense(opened, opened + ("title" to "other")) }.isFailure)
+    check("marking deleted is recognised", LoanPayments.onlyMarksDeleted(mapOf("isDeleted" to true, "deletedAt" to 1L, "deletedByUid" to "u")))
+    check("a restore or a mixed edit is not a delete", !LoanPayments.onlyMarksDeleted(mapOf("isDeleted" to false)) &&
+        !LoanPayments.onlyMarksDeleted(mapOf("isDeleted" to true, "amountInr" to 1.0)))
     check("path-only input is not a fresh opened expense", runCatching { LoanPayments.requireFreshExpense(mapOf("id" to "fresh"), opened) }.isFailure)
     check("a new entry saved under its reserved id is not treated as an edit", LoanPayments.isReservedId(mapOf("id" to "n", "_private" to true)))
     check("an opened expense is treated as an edit", !LoanPayments.isReservedId(opened))
