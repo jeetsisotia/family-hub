@@ -79,7 +79,7 @@ test('W68 CI partitions cover every fixture exactly once and reject invalid case
  assert.match(workflow,/brew install --force-bottle ffmpeg/);
  assert.match(workflow,/browser-smoke:[\s\S]*?runs-on: ubuntu-24\.04/);
  const native=[...workflow.matchAll(/\{group: (timeline|export|offline), os: ([^,]+), case: '([^']+)'\}/g)].map(m=>m.slice(1));
- assert.deepEqual(native,[['offline','0-1'],['timeline','0-2'],['timeline','3'],['timeline','4-5'],['export','0'],['export','1'],['export','2'],['export','3'],['offline','2'],['offline','3'],['offline','4-5']].map(([group,index])=>[group,'macos-26-intel',index]));
+ assert.deepEqual(native,[['offline','0-1'],['timeline','0-2'],['timeline','3'],['timeline','4-5'],['export','0'],['export','1'],['export','2'],['export','3'],['offline','2'],['offline','3'],['offline','4-6']].map(([group,index])=>[group,'macos-26-intel',index]));
  // Native runner mode must not reduce case coverage or affect Linux jobs.
  assert.match(workflow,/VIDEO_NATIVE_HEADED: '0'/);
  for(const group of ['timeline','offline','export'])for(const [name] of GROUPS68[group]){

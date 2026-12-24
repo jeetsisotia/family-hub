@@ -2928,3 +2928,46 @@ export function clipSelectionRange62(p,anchor,target){
   const a=locate(p,anchor),b=locate(p,target);
   return p.clips.slice(Math.min(a,b),Math.max(a,b)+1).map(c=>c.id);
 }
+
+// Phones store portrait video sideways plus a rotation matrix. Read that
+// matrix from a local MP4/MOV: [a,b,c,d] of the first video track, or null
+// when the file has none we can read. Only small header slices are loaded.
+export async function videoMatrix86(file){
+  try{
+    const read=async(from,to)=>new DataView(await file.slice(from,to).arrayBuffer());
+    const type=(v,at)=>String.fromCharCode(v.getUint8(at),v.getUint8(at+1),v.getUint8(at+2),v.getUint8(at+3));
+    const boxes=(v,from,to)=>{const out=[];for(let at=from;at+8<=to;){let size=v.getUint32(at),head=8;if(size===1){size=Number(v.getBigUint64(at+8));head=16;}else if(size===0)size=to-at;if(size<head||at+size>to)throw new Error('Invalid box.');out.push({type:type(v,at+4),from:at+head,to:at+size});at+=size;}return out;};
+    for(let at=0,i=0;i<64&&at+8<=file.size;i++){
+      const h=await read(at,Math.min(file.size,at+16));let size=h.getUint32(0);
+      if(size===1)size=Number(h.getBigUint64(8));else if(size===0)size=file.size-at;
+      if(size<8||at+size>file.size)return null;
+      if(type(h,4)==='moov'){
+        if(size>32*1024*1024)return null;
+        const v=await read(at,at+size),head=v.getUint32(0)===1?16:8;
+        for(const trak of boxes(v,head,size).filter(b=>b.type==='trak')){
+          const parts=boxes(v,trak.from,trak.to),mdia=parts.find(b=>b.type==='mdia'),tkhd=parts.find(b=>b.type==='tkhd');if(!mdia||!tkhd)continue;
+          const hdlr=boxes(v,mdia.from,mdia.to).find(b=>b.type==='hdlr');if(!hdlr||type(v,hdlr.from+8)!=='vide')continue;
+          const m=tkhd.from+(v.getUint8(tkhd.from)===1?52:40);return [0,4,12,16].map(o=>v.getInt32(m+o)/65536);
+        }
+        return null;
+      }
+      at+=size;
+    }
+  }catch{}
+  return null;
+}
+// A VideoFrame taken from a player is upright only if the browser says so or
+// its shape proves it. Returns the frame, a corrected canvas, or null when
+// the orientation cannot be proven: sideways footage is never passed on.
+export function uprightFrame86(frame,video,matrix,iso){
+  const w=frame.displayWidth,h=frame.displayHeight,same=w===video.videoWidth&&h===video.videoHeight;
+  if(typeof frame.rotation==='number'&&same)return frame;
+  if(!matrix)return !iso&&same?frame:null;
+  const [a,b,c,d]=matrix;
+  if(a===1&&d===1&&b===0&&c===0)return same?frame:null;
+  if(a!==0||d!==0||Math.abs(b)!==1||Math.abs(c)!==1||w===h)return null;
+  if(same)return frame;
+  if(w!==video.videoHeight||h!==video.videoWidth)return null;
+  const canvas=document.createElement('canvas');canvas.width=h;canvas.height=w;const ctx=canvas.getContext('2d');if(!ctx)return null;
+  ctx.setTransform(a,b,c,d,c<0?h:0,b<0?w:0);ctx.drawImage(frame,0,0);return canvas;
+}

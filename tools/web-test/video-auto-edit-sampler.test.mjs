@@ -63,7 +63,7 @@ function fakeBrowser(t,config={}){
   }
   if(config.mutedPrime)Video.prototype.play=function(){this.paused=false;this._currentTime+=config.primeDrift??.01;return Promise.resolve();};
   class NativeFrame {
-    constructor(video){this.video=video;state.nativeFrames=(state.nativeFrames??0)+1;}
+    constructor(video){this.video=video;this.displayWidth=video.videoWidth;this.displayHeight=video.videoHeight;this.rotation=0;state.nativeFrames=(state.nativeFrames??0)+1;}
     close(){state.closedFrames=(state.closedFrames??0)+1;}
   }
   if(config.nativeSurface){

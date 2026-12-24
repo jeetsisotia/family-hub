@@ -59,10 +59,16 @@ const freshVideoDecoders73=new WeakSet(),mountedVideoDecoders80=new WeakSet();
 // Native paused video decoding can report ready metadata while a detached
 // element has no drawable image (notably WebKit). Keep temporary decoders
 // attached to the document like the existing offscreen preview player.
+// Some WebKit builds draw no frames at all for a video outside the viewport,
+// so exports from one were black. There, and only there, keep decoders on
+// screen, all but invisible. Elsewhere it would slow real-time recording.
+let offscreenBlank86=false;
+function showDecoder86(video){Object.assign(video.style,{left:'0',top:'0',width:'2px',height:'2px',opacity:'.01',zIndex:'2147483647',pointerEvents:'none'});}
 function mountVideoDecoder80(video){
   if(video.isConnected!==false||!video.style||typeof document==='undefined'||!document.body)return;
   video.setAttribute('aria-hidden','true');video.tabIndex=-1;
   Object.assign(video.style,{position:'fixed',left:'-9999px',top:'0',width:'1px',height:'1px',pointerEvents:'none'});
+  if(offscreenBlank86)showDecoder86(video);
   document.body.append(video);mountedVideoDecoders80.add(video);
 }
 // Never tear a decoder down while it is still opening a file. WebKit's
@@ -125,39 +131,46 @@ async function seekVideo(video,time,signal,tolerance=.005) {
 }
 
 // A decoder can have ready metadata and a valid seek clock without a
-// drawable surface. For ordinary MP4 sources witness actual nonzero alpha
+// drawable surface. For MP4 and MOV sources witness actual nonzero alpha
 // before rendering; a genuine opaque black frame still passes. Other
 // containers can have intentionally transparent frames, so keep their
 // existing native behavior. VideoFrame is local and released immediately.
 let nativeFrameScratch81=null;
 async function acquireDecoderFrame81(video,source,target,signal){
   signalCheck(signal);
-  const direct={source:video,release(){}};
-  if(source?.type!=='video/mp4')return direct;
+  // WebM alone may hold genuinely transparent frames.
+  const direct={source:video,release(){}},iso=source?.type!=='video/webm';
   const scratch=nativeFrameScratch81??(nativeFrameScratch81=document.createElement('canvas'));
   if(scratch.width!==4||scratch.height!==4)scratch.width=scratch.height=4;const ctx=scratch.getContext('2d',{alpha:true,willReadFrequently:true});
   if(!ctx)throw new Error('Decoded frame inspection is unavailable.');
   const current=()=>!video.seeking&&video.readyState>=2&&Number.isFinite(video.currentTime)&&Math.abs(video.currentTime-target)<=.05;
   const visible=frame=>{ctx.clearRect(0,0,4,4);ctx.drawImage(frame,0,0,4,4);const a=ctx.getImageData(0,0,4,4).data;for(let i=3;i<a.length;i+=4)if(a[i])return true;return false;};
-  const inspect=()=>{
+  let matrix;
+  const inspect=async()=>{
     if(!current())return null;
     try{if(visible(video))return direct;}catch{}
     if(typeof window.VideoFrame!=='function')return null;
+    if(matrix===undefined){const file=sources.get(source.id)?.file;matrix=file?await editorCore.videoMatrix86(file):null;signalCheck(signal);if(!current())return null;}
     let frame;
     try{
       frame=new window.VideoFrame(video,{timestamp:Math.round(video.currentTime*1e6)});
       if(!visible(frame))return null;
-      Object.assign(frame,{videoWidth:video.videoWidth,videoHeight:video.videoHeight,currentTime:video.currentTime,readyState:2,seeking:false});
-      const owned=frame;frame=null;return {source:owned,release(){owned.close();}};
+      const upright=editorCore.uprightFrame86(frame,video,matrix,iso);if(!upright)return null;
+      Object.assign(upright,{videoWidth:video.videoWidth,videoHeight:video.videoHeight,currentTime:video.currentTime,readyState:2,seeking:false});
+      const owned=frame;frame=null;return {source:upright,release(){owned.close();if(upright!==owned)upright.width=upright.height=1;}};
     }catch{return null;}finally{frame?.close();}
   };
-  let result=inspect();if(result)return result;
+  let result=await inspect();if(result===direct)return result;
+  // Prefer the player itself; a rescued surface is second best.
+  if(video.getBoundingClientRect?.().right<=0&&await drawableDecoder86(video,signal)&&current()){result?.release();return direct;}
+  if(result)return result;
+  if(!iso)return direct;
   // Seek away/back exactly once, then briefly start only a muted decoder if
   // the paused surface is still missing. No wrong-time or blank frames.
   if(video.duration>.1){
     const alternate=target+.05<video.duration?target+.05:Math.max(0,target-.05);
     await seekVideo(video,alternate,signal,.0005);await seekVideo(video,target,signal,.0005);
-    result=inspect();if(result)return result;
+    result=await inspect();if(result)return result;
   }
   if(video.muted&&video.paused&&typeof video.play==='function'){
     let timer,cancel,settled=false;const rate=video.playbackRate;
@@ -168,10 +181,10 @@ async function acquireDecoderFrame81(video,source,target,signal){
         cancel=()=>reject(aborted());signal?.addEventListener('abort',cancel,{once:true});
         timer=setTimeout(()=>reject(new Error('Muted decoder recovery timed out.')),1500);if(signal?.aborted)cancel();
       })]);
-      signalCheck(signal);result=inspect();
+      signalCheck(signal);result=await inspect();
     }catch{signalCheck(signal);}
     finally{settled=true;clearTimeout(timer);if(cancel)signal?.removeEventListener('abort',cancel);video.pause();try{video.playbackRate=rate;}catch{}}
-    if(result===direct)result=inspect(); // verify the paused surface again
+    if(result===direct)result=await inspect(); // verify the paused surface again
     if(result)return result;
   }
   throw new Error('The decoder did not provide a drawable frame at '+target.toFixed(3)+' s.');
@@ -181,7 +194,7 @@ async function acquireDecoderFrame81(video,source,target,signal){
 // MP4 frame is drawable. Verify alpha before the first canvas paint (black
 // source pixels are valid; an undrawn transparent surface is not).
 async function waitForDrawablePreview85(video,source,target,signal){
-  if(source?.type!=='video/mp4')return;
+  if(source?.type==='video/webm')return;
   const scratch=document.createElement('canvas');scratch.width=scratch.height=4;
   const ctx=scratch.getContext('2d',{alpha:true,willReadFrequently:true});
   if(!ctx)throw new Error('Preview frame inspection is unavailable.');
@@ -209,6 +222,26 @@ async function waitForDrawablePreview85(video,source,target,signal){
     }
     throw new Error('The video preview did not provide a decoded frame. Select the clip to retry.');
   }finally{scratch.width=scratch.height=1;}
+}
+
+// Returns whether the video draws. If it is blank while outside the viewport,
+// move it on screen, remember that for later decoders, and wait briefly.
+async function drawableDecoder86(video,signal){
+  const canvas=document.createElement('canvas');canvas.width=canvas.height=4;const ctx=canvas.getContext('2d',{alpha:true,willReadFrequently:true});if(!ctx)return false;
+  const draws=()=>{try{ctx.clearRect(0,0,4,4);ctx.drawImage(video,0,0,4,4);return ctx.getImageData(0,0,4,4).data.some((v,i)=>i%4===3&&v!==0);}catch{return false;}};
+  try{
+    if(draws())return true;
+    if(!video.isConnected||video.getBoundingClientRect().right>0)return false;
+    showDecoder86(video);
+    for(let i=0;i<20;i++){await new Promise(resolve=>setTimeout(resolve,25));signalCheck(signal);if(draws()){offscreenBlank86=true;return true;}}
+    // Moving alone may not repaint a paused surface: seek away and back.
+    if(video.paused&&video.duration>.1){
+      const target=video.currentTime,away=target+.05<video.duration?target+.05:Math.max(0,target-.05);
+      await seekVideo(video,away,signal,.0005);await seekVideo(video,target,signal,.0005);
+      if(draws()){offscreenBlank86=true;return true;}
+    }
+    return false;
+  }finally{canvas.width=canvas.height=1;}
 }
 
 function colourSupported(){
@@ -3182,6 +3215,7 @@ async function choose(id,{time=null,run=null}={}){
     const target=time===null?c.start:Math.max(c.start,Math.min(c.end,time));
     if(!reuseDecoder)await loadVideo(player,src.url,controller.signal);
     await seekVideo(player,target,controller.signal);
+    if(typeof drawableDecoder86==='function')await drawableDecoder86(player,controller.signal);
     try{await waitForDrawablePreview85(player,c.source,target,controller.signal);}
     catch(error){
       // A reused paused WebKit decoder can remain undrawable after a
@@ -3814,6 +3848,7 @@ async function recordSequence(plan,mime,signal,onProgress){
     video=document.createElement('video');video.playsInline=true;video.preload='auto';
     await loadVideo(video,src.url,signal);await seekVideo(video,clip.start,signal);
     if(video.readyState<3)await waitFor(video,'canplay',signal);
+    await drawableDecoder86(video,signal);await waitForDrawablePreview85(video,clip.source,clip.start,signal);
     signalCheck(signal);applyRecordingRate(video,segment.speed);verifyRecordingStart(video,segment);
     if(!(transition?drawFrame(video,out,clip,transition):drawFrame(video,out,clip)))throw new Error('The first trimmed frame could not be rendered. No file was saved.');
     mediaNode=audio.createMediaElementSource(video);gain=audio.createGain();gain.gain.value=plan.audioMix?0:clip.volume;
@@ -3912,7 +3947,8 @@ async function recordSequence(plan,mime,signal,onProgress){
         };
         finishPlayback=finish;
         const cancel=()=>finish(aborted()),fail=()=>finish(new Error('Playback failed during export.'));
-        const interrupt=()=>finish(new Error('Decoded playback was interrupted. No file was saved.'));
+        // The sources are local, so 'waiting' means this device decodes too slowly.
+        const interrupt=()=>finish(Object.assign(new Error('Decoded playback was interrupted. No file was saved.'),{realtimeTiming:true}));
         const rateChange=()=>{if(!done)try{verifyRecordingRate(activeVideo,segment.speed);}catch(e){finish(e);}};
         const sample=()=>{
           checkLive('recording');

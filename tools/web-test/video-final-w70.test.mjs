@@ -159,14 +159,48 @@ test('W81 offline decoder frame witness accepts real opaque black and closes nat
  const source=await readFile(new URL('../../web/video-studio.mjs',import.meta.url),'utf8');
  let drawn=null,closed=0,blackOpaque=true;
  const video={duration:4,videoWidth:320,videoHeight:180,currentTime:1,readyState:3,seeking:false,paused:true,muted:true};
- class VideoFrame{constructor(input,opts){assert.equal(input,video);assert.equal(opts.timestamp,1000000);}close(){closed++;}}
+ class VideoFrame{constructor(input,opts){this.displayWidth=320;this.displayHeight=180;this.rotation=0;assert.equal(input,video);assert.equal(opts.timestamp,1000000);}close(){closed++;}}
  const canvas={width:0,height:0,getContext(){return {clearRect(){},drawImage(v){drawn=v;},getImageData(){return {data:Uint8Array.from([0,0,0,drawn===video&&!blackOpaque?0:255])};}};}};
- const ctx={document:{createElement:()=>canvas},window:{VideoFrame},signalCheck(){},seekVideo:async(v,t)=>{v.currentTime=t;}};
+ const {uprightFrame86}=await import('../../web/video-editor-core.mjs');
+ const ctx={sources:new Map(),editorCore:{uprightFrame86,videoMatrix86:async()=>null},document:{createElement:()=>canvas},window:{VideoFrame},signalCheck(){},seekVideo:async(v,t)=>{v.currentTime=t;}};
  runInNewContext(source.slice(source.indexOf('let nativeFrameScratch81='),source.indexOf('function colourSupported(')),ctx);
  let result=await ctx.acquireDecoderFrame81(video,{type:'video/mp4'},1);assert.equal(result.source,video);
  blackOpaque=false;result=await ctx.acquireDecoderFrame81(video,{type:'video/mp4'},1);
  assert.ok(result.source instanceof VideoFrame);assert.equal(result.source.currentTime,1);assert.equal(result.source.videoWidth,320);result.release();assert.equal(closed,1);
  ctx.window.VideoFrame=undefined;await assert.rejects(ctx.acquireDecoderFrame81(video,{type:'video/mp4'},1),/drawable frame/);
+ // iPhone recordings are MOV: a blank one is refused, not exported as black. WebM may be transparent.
+ await assert.rejects(ctx.acquireDecoderFrame81(video,{type:'video/quicktime'},1),/drawable frame/);
+ assert.equal((await ctx.acquireDecoderFrame81(video,{type:'video/webm'},1)).source,video);
+ // A sideways surface of unknown rotation is refused and closed.
+ class Sideways{constructor(){this.displayWidth=180;this.displayHeight=320;}close(){closed++;}}
+ ctx.window.VideoFrame=Sideways;const before=closed;
+ await assert.rejects(ctx.acquireDecoderFrame81(video,{type:'video/quicktime'},1),/drawable frame/);assert.ok(closed>before);
+});
+
+test('W86 rotation is read from the file and a frame that cannot be proven upright is refused',async()=>{
+ const {videoMatrix86,uprightFrame86}=await import('../../web/video-editor-core.mjs');
+ const box=(type,...parts)=>{const body=Buffer.concat(parts),h=Buffer.alloc(8);h.writeUInt32BE(body.length+8);h.write(type,4,'latin1');return Buffer.concat([h,body]);};
+ const file=([a,b,c,d],version=0,kind='vide')=>{
+  const tkhd=Buffer.alloc(version?96:84);tkhd[0]=version;[a,b,0,c,d].forEach((v,i)=>tkhd.writeInt32BE(v*65536,(version?52:40)+i*4));
+  const hdlr=Buffer.alloc(25);hdlr.write(kind,8,'latin1');
+  return new File([box('ftyp',Buffer.alloc(8)),box('mdat',Buffer.alloc(100)),box('moov',box('mvhd',Buffer.alloc(100)),box('trak',box('tkhd',tkhd),box('mdia',box('hdlr',hdlr))))],'x.mov');
+ };
+ for(const m of [[1,0,0,1],[0,1,-1,0],[0,-1,1,0],[-1,0,0,-1]])for(const v of [0,1])assert.deepEqual((await videoMatrix86(file(m,v))).map(x=>x+0),m);
+ assert.equal(await videoMatrix86(file([1,0,0,1],0,'soun')),null);assert.equal(await videoMatrix86(new File(['not a video'],'x.mp4')),null);
+ const video={videoWidth:180,videoHeight:320},calls=[];
+ const make=(w,h,rotation)=>({displayWidth:w,displayHeight:h,...(rotation===undefined?{}:{rotation})});
+ const old=globalThis.document;globalThis.document={createElement:()=>({getContext:()=>({setTransform:(...a)=>calls.push(a),drawImage(){}})})};
+ try{
+  const told=make(180,320,90);assert.equal(uprightFrame86(told,video,null,true),told);
+  const done=make(180,320);assert.equal(uprightFrame86(done,video,[0,1,-1,0],true),done);
+  const turned=uprightFrame86(make(320,180),video,[0,1,-1,0],true);assert.deepEqual([turned.width,turned.height],[180,320]);
+  uprightFrame86(make(320,180),video,[0,-1,1,0],true);assert.deepEqual(calls,[[0,1,-1,0,180,0],[0,-1,1,0,0,320]]);
+  assert.equal(uprightFrame86(make(320,180),video,null,true),null);
+  assert.equal(uprightFrame86(make(180,320),video,null,true),null,'an unreadable file proves nothing');
+  assert.equal(uprightFrame86(make(180,320),video,[-1,0,0,-1],true),null,'upside down looks the same size');
+  assert.equal(uprightFrame86(make(200,200),{videoWidth:200,videoHeight:200},[0,1,-1,0],true),null,'square proves nothing');
+  const webm=make(180,320);assert.equal(uprightFrame86(webm,video,null,false),webm);
+ }finally{globalThis.document=old;}
 });
 
 test('release preview waits for a drawable paused MP4 frame without treating opaque black as missing',async()=>{
@@ -192,4 +226,31 @@ test('release preview performs one bounded exact-time re-seek when a reused deco
  runInNewContext(source.slice(source.indexOf('async function waitForDrawablePreview85('),source.indexOf('function colourSupported(')),ctx);
  await ctx.waitForDrawablePreview85(v,{type:'video/mp4'},1,ac.signal);
  assert.deepEqual(seeks,[1.05,1]);assert.equal(time,1);assert.equal(draws,21);assert.equal(scratch.width,1);
+});
+
+test('W86 a decoder is moved on screen only when the browser draws nothing off screen, and that is remembered',async()=>{
+ const {readFile}=await import('node:fs/promises'),{runInNewContext}=await import('node:vm');
+ const source=await readFile(new URL('../../web/video-studio.mjs',import.meta.url),'utf8');
+ const code=source.slice(source.indexOf('let offscreenBlank86='),source.indexOf('// Never tear a decoder down'))+source.slice(source.indexOf('async function drawableDecoder86('),source.indexOf('function colourSupported('));
+ const make=(rule)=>{
+  const seeks=[],ctx={mountedVideoDecoders80:new WeakSet(),signalCheck:s=>{if(s?.aborted)throw Error('cancelled');},setTimeout:f=>queueMicrotask(f),seekVideo:async(v,t)=>{seeks.push(t);v.currentTime=t;},
+   document:{body:{append(v){v.isConnected=true;}},createElement:()=>{let seen=null;return {getContext:()=>({clearRect(){seen=null;},drawImage(v){seen=v;},getImageData:()=>({data:[0,0,0,rule(seen,seeks)?255:0]})})};}}};
+  runInNewContext(code+';globalThis.t={mountVideoDecoder80,drawableDecoder86,known:()=>offscreenBlank86};',ctx);
+  const video=()=>({isConnected:false,style:{},paused:true,duration:4,currentTime:1,setAttribute(){},getBoundingClientRect(){return {right:parseInt(this.style.left)+parseInt(this.style.width)};}});
+  return {...ctx.t,video,seeks};
+ };
+ const shown=v=>v.style.left==='0';
+ const healthy=make(()=>true);let v=healthy.video();healthy.mountVideoDecoder80(v);assert.equal(await healthy.drawableDecoder86(v),true);
+ assert.equal(shown(v),false,'a browser that draws off screen is left alone');assert.equal(healthy.known(),false);
+ const blank=make(shown);v=blank.video();blank.mountVideoDecoder80(v);assert.equal(shown(v),false);
+ assert.equal(await blank.drawableDecoder86(v),true);assert.ok(shown(v));assert.equal(blank.known(),true);assert.deepEqual(blank.seeks,[]);
+ v=blank.video();blank.mountVideoDecoder80(v);assert.ok(shown(v),'later decoders start on screen');
+ const latched=make((x,seeks)=>shown(x)&&seeks.length===2);v=latched.video();latched.mountVideoDecoder80(v);
+ assert.equal(await latched.drawableDecoder86(v),true);assert.deepEqual(latched.seeks,[1.05,1]);assert.equal(v.currentTime,1);
+ const never=make(()=>false);v=never.video();never.mountVideoDecoder80(v);assert.equal(await never.drawableDecoder86(v),false);assert.equal(never.known(),false);
+ v=never.video();never.mountVideoDecoder80(v);await assert.rejects(never.drawableDecoder86(v,{aborted:true}),/cancelled/);
+});
+test('W86 a starved local decoder counts as too slow, so the exact render can take over',async()=>{
+ const {readFile}=await import('node:fs/promises');const source=await readFile(new URL('../../web/video-studio.mjs',import.meta.url),'utf8');
+ assert.match(source,/const interrupt=\(\)=>finish\(Object\.assign\(new Error\('Decoded playback was interrupted\. No file was saved\.'\),\{realtimeTiming:true\}\)\);/);
 });

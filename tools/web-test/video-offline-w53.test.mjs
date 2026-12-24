@@ -115,7 +115,8 @@ for(const delay of [0,1600,2112,3072])test('W83 AAC with no reported delay is me
       for(let i=0;i<this.count;i++){const pcm=out.slice(i*step,(i+1)*step);this.cb.output({sampleRate:48000,numberOfChannels:2,numberOfFrames:step,copyTo(a){a.set(pcm);},close(){}});}}
   }
   const pcm={sampleRate:48000,numberOfChannels:2,length:samples,getChannelData:i=>new Float32Array(samples).fill(i?-.25:.25)};
-  const result=await encodeAudio53(plan,pcm,{format:'mp4',Encoder,Data,Decoder,Chunk});
+  const bar=[];const result=await encodeAudio53(plan,pcm,{format:'mp4',Encoder,Data,Decoder,Chunk,onProgress:x=>bar.push(x)});
+  assert.ok(bar.every((x,i)=>!i||x>=bar[i-1]),'progress never moves backwards');assert.equal(bar.at(-1),1);
   assert.equal(open,0);assert.equal(encoders.length,3,'probe pass, pass with a silent tail, calibration');
   assert.equal(result.priming,step+delay);assert.equal(result.samples,samples);
   assert.equal(result.packets.length,Math.ceil((samples+step+delay)/step),'every delayed sample is kept');

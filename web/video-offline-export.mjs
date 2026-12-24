@@ -375,7 +375,8 @@ export async function encodeAudio53(plan,pcm,{format,signal,onProgress=()=>{},En
     // whose audio is late and cut short. Encode again with a silent tail
     // that can hold the delay, then measure it like any other.
     if(format==='mp4'&&first===0&&surplus===0){
-      if(!tail83)return encodeAudio53(plan,pcm,{format,signal,onProgress,Encoder,Data,Decoder,Chunk,tail83:AAC_TAIL83});
+      // The first pass already filled the bar; the second must not move it back.
+      if(!tail83)return encodeAudio53(plan,pcm,{format,signal,Encoder,Data,Decoder,Chunk,tail83:AAC_TAIL83});
       const delay=await calibrateAac53(config,description,0,{Encoder,Data,Decoder,Chunk,signal});check(signal);
       return validateAudio53(plan,{description:muxDescription,packets:shift(delay+prefix)},format,{trimSilentTail:true,tailBlocks:AAC_TAIL83});
     }

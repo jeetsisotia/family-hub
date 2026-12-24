@@ -1,7 +1,7 @@
 // Local bounded sample collection for Auto Edit. Analysis-only; does not alter
 // a project, apply edits, render a video or transmit any media.
 import {AUTO_EDIT_LIMITS,analyzeClipFrames,analyzeSmartClipFrames,analyzeEffectsSamples} from './video-auto-edit.mjs';
-import {validateSource,mediaFileType,clipSpeed,sampleSubjectCutout,validateMatteModel,inferMatteNetwork,sampleNeuralMattes,matteLogitAlpha,validateClipTools,buildTemporalPlate,analyzeColorScenes50} from './video-editor-core.mjs';
+import {validateSource,mediaFileType,clipSpeed,sampleSubjectCutout,validateMatteModel,inferMatteNetwork,sampleNeuralMattes,matteLogitAlpha,validateClipTools,buildTemporalPlate,analyzeColorScenes50,videoMatrix86,uprightFrame86} from './video-editor-core.mjs';
 
 export const AUTO_EDIT_SAMPLER_LIMITS=Object.freeze({
   operationTimeoutMs:12000,jobTimeoutMs:180000,seekTolerance:.05,sampleInterval:.5
@@ -197,6 +197,10 @@ function clearResources(video,canvas,url,opened=false){
   if(canvas){attempt(()=>{canvas.width=0;});attempt(()=>{canvas.height=0;});}
   if(failure)throw new Error('Auto Edit could not release a local analysis resource.');
 }
+// Some WebKit builds draw nothing for a video outside the viewport. Only
+// there, keep the decoder on screen, all but invisible.
+let offscreenBlank86=false;
+function showDecoder86(video){Object.assign(video.style,{left:'0',top:'0',width:'2px',height:'2px',opacity:'.01',zIndex:'2147483647'});}
 let facePending=false;
 async function detectSampleFaces(detector,canvas,signal){
   if(facePending)throw new Error('A previous face detection is still finishing. Try again.');
@@ -219,6 +223,7 @@ async function sampleClip(clip,times,file,signal,onSample,smart=false){
     if(video.isConnected===false&&video.style&&document.body){
       video.setAttribute('aria-hidden','true');video.tabIndex=-1;
       Object.assign(video.style,{position:'fixed',left:'-9999px',top:'0',width:'1px',height:'1px',pointerEvents:'none'});
+      if(offscreenBlank86)showDecoder86(video);
       document.body.append(video);
     }
     canvas=document.createElement('canvas');
@@ -234,6 +239,7 @@ async function sampleClip(clip,times,file,signal,onSample,smart=false){
       if(typeof globalThis.FaceDetector!=='function')throw new Error('Local face detection is unavailable in this browser.');
       detector=new globalThis.FaceDetector({fastMode:true,maxDetectedFaces:4});faceCanvas=document.createElement('canvas');const scale=Math.min(1,320/Math.max(clip.source.width,clip.source.height));faceCanvas.width=Math.max(2,Math.round(clip.source.width*scale));faceCanvas.height=Math.max(2,Math.round(clip.source.height*scale));
     }
+    const matrix=clip.source.type==='video/webm'||typeof globalThis.VideoFrame!=='function'?null:await videoMatrix86(file);checkSignal(signal);
     let previous=-1;
     for(const target of times){
       let time=await seekLocal(video,target,clip,previous,signal);
@@ -248,10 +254,15 @@ async function sampleClip(clip,times,file,signal,onSample,smart=false){
       const nativeFrame=()=>{
         if(typeof globalThis.VideoFrame!=='function')return null;
         let frame;
-        try{frame=new VideoFrame(video,{timestamp:Math.round(video.currentTime*1e6)});return capture(frame);}
+        try{frame=new VideoFrame(video,{timestamp:Math.round(video.currentTime*1e6)});const upright=uprightFrame86(frame,video,matrix,clip.source.type!=='video/webm');return upright&&capture(upright);}
         catch{return null;}finally{frame?.close();}
       };
       let data=capture();
+      if(!visible(data)&&video.isConnected&&video.getBoundingClientRect?.().right<=0){
+        showDecoder86(video);
+        for(let i=0;i<20&&!visible(data);i++){await new Promise(resolve=>setTimeout(resolve,25));checkSignal(signal);data=capture();}
+        if(visible(data))offscreenBlank86=true;
+      }
       if(!visible(data)&&smart===false){
         // WebKit can expose an opaque native frame at the exact paused seek
         // even when the direct canvas path is transparent. Try that surface

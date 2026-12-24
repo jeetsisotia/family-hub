@@ -349,6 +349,8 @@ test('recorder accepts verified advancing frames and rejects incomplete or inter
        if(mode==='preflight missing data'&&v===input)v.readyState=2;
        if((mode==='undecoded output'||mode==='undecoded ending'&&time>0)&&v===probe)v.readyState=1;
      },
+     async drawableDecoder86(v){assert.ok(v===input||v===second);return true;},
+     async waitForDrawablePreview85(v,from,time){events.push('drawable witness');assert.equal(from.width,v===second?180:320);if(v===input)assert.equal(time,1);assert.ok(v===input||v===second);},
      async waitFor(v){if(mode==='preflight missing data')throw new Error('Video did not become ready.');v.readyState=4;},
      drawFrame(_video,_out,_clip,transition){draws++;if(transition)events.push('transition drawn');return !(mode==='no initial draw'&&draws===1)&&!(mode==='no later draw'&&draws===3);},
      prepareDissolveFrames:async(previous,incoming)=>{assert.equal(previous.id,'first');assert.equal(incoming.visualEffects.dissolve,1);events.push('transition prepared');return {duration:1,frames:[{close(){events.push('transition closed');}}]};},
