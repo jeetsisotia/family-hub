@@ -491,7 +491,7 @@ fun FinanceDashboard(env: AppEnv) {
                                 val spentR = Ledger.rupees(v.spent)
                                 val frac = (spentR / budget).toFloat().coerceIn(0f, 1f)
                                 HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
-                                Row(modifier = Modifier.fillMaxWidth().clickable { env.navigate("insights") }) {
+                                Row(modifier = Modifier.fillMaxWidth().clickable { env.navigate("budget_planner") }) {
                                     Text("Budget ${inr(budget)}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                                     Text(if (spentR <= budget) "${inr(budget - spentR)} left" else "${inr(spentR - budget)} over",
                                         style = MaterialTheme.typography.bodySmall, color = if (spentR > budget) Red else Color.Unspecified)
@@ -545,12 +545,7 @@ fun FinanceDashboard(env: AppEnv) {
                         }
                     }
                 }
-                item { MoneyShortcuts(env.navigate) }
-                item {
-                    TextButton(onClick = { env.navigate("finance_all") }, modifier = Modifier.fillMaxWidth()) {
-                        Text("All entries, bills, EMIs and transfers")
-                    }
-                }
+                // The complete Money catalogue lives in Explore. This page stays a monthly overview.
             }
         }
     }
@@ -1162,11 +1157,13 @@ fun TransactionForm(
             // One searchable chooser instead of a wall of chips: the same sheet used everywhere else (recent, your own, built in, search, New).
             OutlinedButton(onClick = { pickCategory = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                 if (category.isNotBlank()) { CategoryBadge(category, items, 22); Spacer(Modifier.width(10.dp)) }
-                Text(category.ifBlank { "Choose a category" }, modifier = Modifier.weight(1f), maxLines = 1)
+                Text(category.ifBlank { "Choose category (default: Other)" }, modifier = Modifier.weight(1f), maxLines = 1)
                 Icon(Icons.Outlined.Search, contentDescription = "Search categories")
             }
             if (pickCategory) CategoryPickerSheet(
-                items, kind, "Category", current = category, recentFrom = items,
+                items, kind, "Category", current = category,
+                // Recent choices come only from this space, so they never hint at entries in the other one.
+                recentFrom = env.data["expenses"].orEmpty().filter { Ledger.isPersonal(it) == personal },
                 onDismiss = { pickCategory = false },
                 onNew = { pickCategory = false; newCategory = true }
             ) { category = it; pickCategory = false }

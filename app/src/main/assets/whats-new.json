@@ -9,6 +9,12 @@
     {"id": "privacy", "emoji": "🔒", "title": "Your data stays yours", "text": "SARAH asks before it books, pays or sends anything. It uses free services only, so it won't charge you. Change permissions any time in Settings."}
   ],
   "releases": [
+    {"id": 44, "build": 373, "web": false, "date": "Dec 2026", "title": "One Explore, no duplicate menus", "items": [
+      {"emoji": "🧭", "text": "Explore is now the one full list of features, grouped and searchable. Money, Health and the old hub pages no longer repeat their own copies of it."},
+      {"emoji": "🏠", "text": "Explore shows only what belongs to the space you are in, also when you search. Your saved order and hidden items are kept."},
+      {"emoji": "💰", "text": "The Money page stays a monthly summary. Tapping the budget opens Budgets, where the family owner can now change the monthly amount."},
+      {"emoji": "🧹", "text": "The category chooser suggests recent categories from the current space only."}
+    ]},
     {"id": 43, "build": 372, "web": false, "date": "Dec 2026", "title": "Backups that check themselves", "items": [
       {"emoji": "🗄️", "text": "Every backup is now checked piece by piece after saving. A damaged file is refused before anything is restored, and a reset needs a backup that passed the check."},
       {"emoji": "🖼️", "text": "Pictures kept on another family member's phone no longer stop your backup. The message says how many are missing and where to back them up."},
