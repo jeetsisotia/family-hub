@@ -663,6 +663,25 @@ function exportSupport(){
   // exportChoice() reports the precise validation error before probing.
   try{const v=readExportSettings51();return v?editorCore.pickExportMime51(t=>MediaRecorder.isTypeSupported(t),v.format,v.fps):pickMime(t=>MediaRecorder.isTypeSupported(t));}catch{return null;}
 }
+// Turn a technical refusal into what the person can do next. The original
+// reason is always kept; nothing here changes what is allowed.
+function explainExport82(issue,seconds=0){
+  const tips=[
+    [/^Invalid export duration/,seconds<1?'Exports need at least 1 second of video.':'This project is '+seconds.toFixed(1)+' s long. Standard and offline exports allow up to 60 s. Shorten it, or choose Long export (local disk) for up to 180 s without added audio tracks or speed ramps.'],
+    [/^Offline WebCodecs is unavailable/,'Choose Real-time with audio. On iPhone, updating iOS may add exact-timing export.'],
+    [/^(Offline audio encoding|Frame-accurate encoding) is unavailable/,'Exact timing with sound needs audio encoding, which Safari added in version 26 (iOS 26). Update iOS, or choose Real-time with audio.'],
+    [/^No (compatible WebCodecs|frame-accurate)/,'Try MP4, 30 FPS and a smaller size, or Real-time with audio.'],
+    [/^Offline audio source exceeds/,'Trimming does not reduce the original file. Use a shorter or smaller source, or choose Real-time with audio.'],
+    [/^Offline audio exceeds the bounded decode budget/,'Use fewer or shorter audio sources, or choose Real-time with audio.'],
+    [/^Changed clip speeds need/,'Set clips to 1x, or close other apps and retry the real-time export.'],
+    [/^Speed-adjusted (audio )?export is/,'Set clips and tracks to 1x to export.'],
+    [/^Disk-backed export requires/,'Update your browser, leave Private Browsing, or keep the project within 60 s and choose Real-time with audio.'],
+    [/^Disk-backed export supports/,'Remove the added audio or speed ramps, or keep the project within 60 s and choose another engine.'],
+    [/^The requested recording format is unavailable/,'Set the format to Automatic or MP4.']
+  ];
+  const tip=tips.find(([pattern])=>pattern.test(issue))?.[1];return tip&&!issue.includes(tip)?issue+' '+tip:issue;
+}
+function projectSeconds82(p){try{return editorCore.buildTimeline(p).duration||0;}catch{return 0;}}
 function exportChoice(){
   const reject=message=>{if(typeof exportIssue51!=='undefined')exportIssue51=message;return null;};
   if(typeof exportIssue51!=='undefined')exportIssue51='';
@@ -1160,7 +1179,7 @@ async function relinkDraftFile(file,sourceId=null,batch=false){
     url=URL.createObjectURL(file);
     if(isImage)bitmap=await decodeOverlayImage(file,job.controller.signal);
     else{probe=document.createElement(isAudio?'audio':'video');probe.playsInline=true;probe.muted=true;probe.preload='auto';
-      if(isAudio)await loadAudioMedia(probe,url,job.controller.signal);else await loadVideo(probe,url,job.controller.signal,null);}
+      if(isAudio)await loadAudioMedia(probe,url,job.controller.signal);else await loadVideo(probe,url,job.controller.signal,30000);} // never wait forever on a stalled decoder
     if(!activeDraft(job))return;
     const candidate=job.module.checkVideoDraftRelinkCandidate(expected,file,isImage?{duration:0,width:bitmap.width,height:bitmap.height}:isAudio?{duration:probe.duration}:{duration:probe.duration,width:probe.videoWidth,height:probe.videoHeight});
     if(candidate.sourceId!==expected.id||candidate.file!==file||candidate.identityVerified!==false||candidate.requiresConfirmation!==true)
@@ -1604,7 +1623,7 @@ function syncExportAvailability68(p=project(),block=busy()||loading){
   const exportHint=$('exportHint');if(exportHint){exportHint.hidden=!!choice||block||!previewReady||!p.clips.length;exportHint.textContent='';if(!exportHint.hidden){
     let why=(typeof exportIssue51!=='undefined'&&exportIssue51)||$('export').title;
     if(!why){try{if(p.clips.length>1)editorCore.experimentalSequenceExportPlan(p);else exportPlan(p);why='Recording is unavailable in this browser.';}catch(e){why=errorText(e);}}
-    exportHint.textContent=why;
+    exportHint.textContent=typeof explainExport82==='function'?explainExport82(why,projectSeconds82(p)):why;
   }}
   if(typeof syncExport51==='function')syncExport51(choice,block);
   $('export').textContent=choice?.mode==='original'?'Save original':choice?.mode==='audio'?'Export with audio':choice?.mode==='ramp'?'Export speed ramp (experimental)':choice?.mode==='sequence'?'Export project':choice?.mode==='disk'?'Export to local disk':choice?.mode==='offline'?'Export offline':'Export clip';
@@ -3909,7 +3928,7 @@ async function recordSequence(plan,mime,signal,onProgress){
           const checkPrefix=()=>{
             const {time,complete}=recordingPosition(activeVideo,segment,clip.start);
             if(complete||(time-clip.start)/segment.speed>1/(plan.fps??30)+RECORD_END_EPSILON)
-              throw new Error('Playback advanced before capture could start. No file was saved.');
+              throw Object.assign(new Error('Playback advanced before capture could start. No file was saved.'),{realtimeTiming:true});
           };
           checkPrefix();startupMs+=performance.now()-requestedAt;
           captureStart=performance.now();
@@ -4015,7 +4034,7 @@ async function renderExport82(p,plan,mime,signal,onProgress){
       fallback={...editorCore.timingFallbackPlan82(p,plan),recordingByteLimit:plan.recordingByteLimit};
       const m=await import('./video-offline-export.mjs');
       if(!await m.supportedEncoder52(fallback,format,'no-preference')||!await m.supportedAudioEncoder53(fallback,format))throw new Error('No frame-accurate '+format.toUpperCase()+' encoder with audio in this browser.');
-    }catch(reason){signalCheck(signal);throw new Error(errorText(error)+' Frame-accurate export cannot replace it: '+errorText(reason));}
+    }catch(reason){signalCheck(signal);throw new Error(errorText(error)+' Frame-accurate export cannot replace it: '+explainExport82(errorText(reason),plan.duration));}
     signalCheck(signal);onProgress?.(0);
     status('This device could not record in real time. Re-rendering every frame with exact timing instead. Keep this page open.');
     return {...await recordOffline52(fallback,'video/'+format,signal,onProgress),timingFallback82:true};

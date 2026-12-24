@@ -2,6 +2,7 @@
 // Both Chromium and WebKit, desktop and touch viewport contexts, are required.
 // --oracle-only checks synthetic media and the local planner, NOT browser
 // playback, actual Safari/Android, or release readiness.
+import {watchStalls,stallEvidence} from './browser-stall-evidence.mjs';
 import assert from 'node:assert/strict';
 import {verifyTouchActivation} from './video-browser-trusted-input.mjs';
 import {createHash} from 'node:crypto';
@@ -141,7 +142,7 @@ async function selectedHash(page,index){
   });
 }
 async function browserCheck(browser,origin,context,hashes){
-  const page=await browser.newPage({...context,acceptDownloads:true});
+  const page=await browser.newPage({...context,acceptDownloads:true});await watchStalls(page);
   page.setDefaultTimeout(20000);
   const errors=[],external=[],unexpected=[];
   page.on('pageerror',e=>errors.push(e.message));
@@ -384,7 +385,8 @@ async function browserCheck(browser,origin,context,hashes){
     assert.deepEqual(await snapshot(page),beforeVerified,'verified restoration is one undoable step');
 
     assert.deepEqual(errors,[]);assert.deepEqual(external,[],'no external requests');assert.deepEqual(unexpected,[],'only allowed local shell/File GET requests');
-  }finally{await page.close();}
+  }catch(error){console.error('STALL EVIDENCE',await stallEvidence(page,['draftStatus','draftSource','status']));throw error;}
+  finally{await page.close();}
 }
 let failed=0;
 try{

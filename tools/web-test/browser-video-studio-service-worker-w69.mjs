@@ -1,6 +1,7 @@
 // Actual service-worker lifecycle acceptance, using real editor files and
 // synthetic placeholders for the PARENT app shell (not parent-app testing).
 // No production traffic, credentials or private media.
+import {stallEvidence} from './browser-stall-evidence.mjs';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {readFile,mkdtemp,rm} from 'node:fs/promises';
@@ -19,12 +20,12 @@ const updated={...manifest,'video-studio.css':hash(css)};
 const secondBody=worker.replace(/^const STUDIO_SHA256 = .*;$/m,'const STUDIO_SHA256 = '+JSON.stringify(updated)+';').replace(/^const CACHE = "[^"]+";$/m,'const CACHE = "<release>";');
 const secondWorker=secondBody.replace('const CACHE = "<release>";','const CACHE = "sara-web-v197-'+hash(secondBody).slice(0,20)+'";');
 const mime=name=>name.endsWith('.html')||name===''?'text/html':name.endsWith('.css')?'text/css':/\.m?js$/.test(name)?'text/javascript':'application/octet-stream';
-let deployed=false,networkUnavailable=false,requests=0,offlineRequests=0;
+let deployed=false,networkUnavailable=false,requests=0,offlineRequests=0,workerRequests=0;
 const allowed=new Set(shell.map(name=>new URL(name,'http://local.invalid/').pathname+new URL(name,'http://local.invalid/').search));
 const server=createServer((req,res)=>{
  if(networkUnavailable){offlineRequests++;req.socket.destroy();return;}
  if(req.method!=='GET'){res.writeHead(405).end();return;}
- if(req.url==='/sw.js'){res.writeHead(200,{'Content-Type':'text/javascript','Cache-Control':'no-store'}).end(deployed?secondWorker:worker);return;}
+ if(req.url==='/sw.js'){res.writeHead(200,{'Content-Type':'text/javascript','Cache-Control':'no-store'}).end(deployed?secondWorker:worker);workerRequests++;return;}
  if(req.url==='/fixture-launch.html'){
    res.writeHead(200,{'Content-Type':'text/html','Cache-Control':'no-store'}).end('<!doctype html><meta name="viewport" content="width=device-width"><title>Browser launch fixture</title><a id="open-editor" href="/video-studio.html" target="_blank" rel="noopener">Open editor</a>');return;
  }
@@ -149,7 +150,13 @@ try{
    // Keep the working project open while a second release is downloaded.
    stage='waiting update';console.log('OFFLINE STAGE',name,stage);networkUnavailable=false;deployed=true;
    console.log('OFFLINE UPDATE STEP',name,'request native registration update');
-   await page.evaluate(async()=>{const reg=await navigator.serviceWorker.getRegistration();await reg.update();});
+   // The browser's own promise has no deadline. Fail at the same 45 s this
+   // test already allows for installation, with evidence, not at the 300 s kill.
+   const before=workerRequests,settled=await page.evaluate(async()=>{const reg=await navigator.serviceWorker.getRegistration();return Promise.race([reg.update().then(()=>'settled'),new Promise(r=>setTimeout(()=>r('pending'),45000))]);});
+   if(settled!=='settled'){
+    console.error('NATIVE UPDATE STALL',JSON.stringify({workerScriptRequests:workerRequests-before}),await stallEvidence(page,['offlineStatus69']));
+    throw Error('native registration.update() did not settle in 45 s');
+   }
    console.log('OFFLINE UPDATE STEP',name,'native update request acknowledged');
    await page.waitForFunction(async()=>!!(await navigator.serviceWorker.getRegistration())?.waiting,null,{timeout:45000});
    console.log('OFFLINE UPDATE STEP',name,'waiting worker verified');

@@ -94,6 +94,7 @@ jobs:
           - {group: effects, os: ubuntu-24.04, case: '5'}
           - {group: effects, os: ubuntu-24.04, case: '6'}
           - {group: effects, os: ubuntu-24.04, case: '7'}
+          - {group: effects, os: ubuntu-24.04, case: '8'}
           - {group: color, os: ubuntu-latest, case: 'all'}
           # Intel executes the deterministic codec cases. Bare native
           # recording controls repeatedly produced only ~5–20 FPS and

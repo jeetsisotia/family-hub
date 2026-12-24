@@ -1,6 +1,7 @@
 // W35 real-browser acceptance fixture. Synthetic local audio/video only.
 // Test phone-sized touch emulation, waveform, meters, draft restore and
 // downloaded mixed audio. Emulation is not physical iPhone verification.
+import {watchStalls,stallEvidence} from './browser-stall-evidence.mjs';
 import assert from 'node:assert/strict';
 import {verifyTouchActivation} from './video-browser-trusted-input.mjs';
 import {ensureEditedExport80,waitEditedExport80} from './video-browser-export-fallback.mjs';
@@ -24,6 +25,7 @@ function ff(args){
  const r=spawnSync('ffmpeg',['-nostdin','-loglevel','error','-y',...args],{timeout:30000});
  if(r.error||r.status!==0)throw new Error(r.error??r.stderr.toString());
 }
+let activePage=null;
 try{
  const video=join(temp,'local.mp4'),second=join(temp,'second.mp4'),silent=join(temp,'silent.mp4'),audio=join(temp,'tone.wav');
  ff(['-f','lavfi','-i','color=c=blue:s=320x180:r=30:d=6','-f','lavfi','-i','sine=frequency=440:duration=6:sample_rate=44100',
@@ -38,7 +40,7 @@ try{
   const browser=await engine.launch({headless:true,...(system?{executablePath:'/usr/bin/chromium'}:{})});
   try{
    for(const width of [390,1280]){
-    const page=await browser.newPage({viewport:{width,height:844},isMobile:width===390,hasTouch:width===390,deviceScaleFactor:width===390?2:1,acceptDownloads:true}),errors=[];
+    const page=await browser.newPage({viewport:{width,height:844},isMobile:width===390,hasTouch:width===390,deviceScaleFactor:width===390?2:1,acceptDownloads:true}),errors=[];await watchStalls(page);activePage=page;
     page.on('pageerror',e=>errors.push(e.message));
     await page.route('**/*',r=>(r.request().url().startsWith(origin+'/')||r.request().url().startsWith('blob:'+origin+'/'))?r.continue():r.abort());
     await page.goto(origin+'/video-studio.html');await page.locator('#files').setInputFiles(video);
@@ -187,6 +189,7 @@ try{
     console.log('PASS',name,width,'audio controls, local waveform strips, preview meters, undo and draft restore');
     await page.close();
    }
-  }finally{await browser.close();}
+  }catch(error){if(activePage&&!activePage.isClosed())console.error('STALL EVIDENCE',await stallEvidence(activePage,['status']));throw error;}
+  finally{await browser.close();}
  }
 }finally{if(server.listening)await new Promise(resolve=>server.close(resolve));await rm(temp,{recursive:true,force:true});}

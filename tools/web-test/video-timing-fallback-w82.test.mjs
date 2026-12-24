@@ -29,7 +29,7 @@ test('W82 fallback refuses what the offline engine cannot reproduce',()=>{
 test('W82 only a timing refusal re-renders; every other failure and cancellation stays a failure',async()=>{
  const p=two(),plan=planOf(p);
  const run=async(error,{abort=false,hidden=false,encoder=true}={})=>{
-   const calls=[],c=new AbortController(),fn=()=>{},ctx={editorCore:m,document:{hidden},status:()=>{},errorText:e=>e.message,signalCheck:s=>{if(s.aborted)throw Error('cancelled');},
+   const calls=[],c=new AbortController(),fn=()=>{},ctx={editorCore:m,document:{hidden},status:()=>{},errorText:e=>e.message,signalCheck:s=>{if(s.aborted)throw Error('cancelled');},explainExport82:x=>x,
      window:encoder?{VideoEncoder:fn,VideoFrame:fn,AudioEncoder:fn,AudioData:fn,OfflineAudioContext:fn}:{},
      load:async()=>({supportedEncoder52:async()=>({}),supportedAudioEncoder53:async()=>({})}),
      recordSequence:async()=>{calls.push('realtime');if(abort)c.abort();throw error;},recordOffline52:async()=>{calls.push('offline');return {blob:'exact'};}};
@@ -44,4 +44,10 @@ test('W82 only a timing refusal re-renders; every other failure and cancellation
    const r=await run(error,options);assert.deepEqual(r.calls,['realtime']);assert.equal(r.error,error.message);
  }
  const none=await run(timing(),{encoder:false});assert.deepEqual(none.calls,['realtime']);assert.match(none.error,/No file was saved\..*cannot replace it/);
+});
+test('W82 unsupported exports keep the reason and add a next step; unknown reasons are untouched',()=>{
+ const ctx={};runInNewContext(script.slice(script.indexOf('function explainExport82('),script.indexOf('function projectSeconds82('))+';this.explain=explainExport82;',ctx);const e=ctx.explain;
+ assert.match(e('Invalid export duration (1–60s).',90),/^Invalid export duration.*90\.0 s long.*180 s/);assert.match(e('Invalid export duration (1–60s).',.5),/at least 1 second/);
+ assert.match(e('Offline audio encoding is unavailable in this browser.'),/iOS 26.*Real-time with audio/);
+ assert.equal(e('Missing source media.'),'Missing source media.');const once=e('No compatible WebCodecs audio encoder for these settings.');assert.equal(e(once),once,'never appended twice');
 });
