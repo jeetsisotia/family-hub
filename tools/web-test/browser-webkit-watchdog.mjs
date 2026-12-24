@@ -12,8 +12,8 @@ export function webProcesses(match=/WebProces/){
 }
 export async function processEvidence(pid){
  const threads=[];for(const tid of readdirSync('/proc/'+pid+'/task'))threads.push(tid+' '+text('/proc/'+pid+'/task/'+tid+'/comm')+' '+(text('/proc/'+pid+'/task/'+tid+'/status').match(/^State:\s*(.*)$/m)?.[1]??'?')+' '+text('/proc/'+pid+'/task/'+tid+'/wchan'));
- const stacks=await run('sudo',['-n','gdb','-p',String(pid),'-batch','-nx','-ex','set pagination off','-ex','thread apply all bt 25']);
- return 'threads:\n'+threads.join('\n')+'\nstacks:\n'+stacks.split('\n').filter(l=>/^(Thread|#)|unavailable/.test(l)).slice(0,400).join('\n');
+ const stacks=await run('sudo',['-n','gdb','-p',String(pid),'-batch','-nx','-ex','set pagination off','-ex','echo MAIN THREAD\\n','-ex','thread apply 1 bt 60','-ex','echo OTHER THREADS\\n','-ex','thread apply all bt 40']);
+ return 'threads:\n'+threads.join('\n')+'\nstacks:\n'+stacks.split('\n').filter(l=>/^(Thread|#|MAIN|OTHER)|unavailable/.test(l)).slice(0,1500).join('\n');
 }
 const watched=new WeakSet();
 export function watchPage(page,{every=5000,silent=10000,inspect=async()=>(await Promise.all(webProcesses().map(async p=>'pid '+p+' '+await processEvidence(p)))).join('\n'),log=console.error}={}){
@@ -21,7 +21,7 @@ export function watchPage(page,{every=5000,silent=10000,inspect=async()=>(await 
  let stopped=false,timer=null;const stop=()=>{stopped=true;clearTimeout(timer);};
  const ask=async()=>{
   if(stopped||page.isClosed())return;
-  let answered=false;const started=Date.now(),reply=page.evaluate(()=>1).catch(()=>{}).finally(()=>{answered=true;});
+  let answered=false,outcome='';const started=Date.now(),reply=page.evaluate(()=>1).then(()=>{outcome='page answered';},e=>{outcome='page gave no answer: '+String(e.message).split('\n')[0];}).finally(()=>{answered=true;});
   const pause=ms=>new Promise(r=>{timer=setTimeout(r,ms);timer.unref();});
   await Promise.race([reply,pause(silent)]);
   // A suite blocks this process while ffmpeg runs. Let a waiting answer in first.
@@ -29,7 +29,7 @@ export function watchPage(page,{every=5000,silent=10000,inspect=async()=>(await 
   if(!answered&&!stopped&&!page.isClosed()){
    log('WEBKIT STALL no answer for '+(Date.now()-started)+' ms\n'+await inspect().catch(e=>'inspection failed: '+e.message));
    await Promise.race([reply,new Promise(r=>page.once('close',r))]);
-   log('WEBKIT STALL '+(page.isClosed()?'page closed without an answer':'answered')+' after '+(Date.now()-started)+' ms');return stop();
+   log('WEBKIT STALL '+(outcome||'page closed without an answer')+' after '+(Date.now()-started)+' ms');return stop();
   }
   timer=setTimeout(()=>void ask(),every);timer.unref();
  };
