@@ -218,8 +218,22 @@ fun main() {
         val restored = paid + undo.purchase; val pending = linked + undo.credit
         check("EXCESS-1c: $refund retained as bank cash, not income/spending refund", pending["pendingLoanCredit"] == true && !Ledger.isIncome(pending) && !Ledger.isRefund(pending) && Ledger.pendingLoanCreditPaise(pending) == Ledger.paise(refund) && Ledger.accountBalance(acct, listOf(restored, pending), emptyList(), now).balance == Ledger.accountBalance(acct, listOf(paid, linked), emptyList(), now).balance)
         check("EXCESS-1c: $refund relinks exactly once and refuses reversed/foreign payment", Ledger.hasRefundLink(pending) && !Ledger.canChangePostingStatus(pending) && Ledger.refundChange(restored, pending, true) == null && runCatching { Ledger.refundChange(restored + ("reversed" to true), pending, false) }.isFailure && runCatching { Ledger.refundChange(restored, pending + ("_private" to true), false) }.isFailure && Ledger.refundChange(restored, pending, false) == link)
+        // QA 370-2: a credit linked by mistake can become ordinary income again, in one write that the entry's lock still guards.
+        val released = pending + Ledger.releaseLoanCredit(pending)
+        check("EXCESS-1c: $refund released credit is plain income once and fully editable", Ledger.isIncome(released) && !Ledger.isRefund(released) && Ledger.pendingLoanCreditPaise(released) == 0L && !Ledger.hasRefundLink(released) && Ledger.canChangePostingStatus(released))
+        check("EXCESS-1c: only a waiting credit can be released", listOf(credit, linked, released, pending + ("isDeleted" to true)).all { runCatching { Ledger.releaseLoanCredit(it) }.isFailure })
         check("EXCESS-1c: malformed old flags cannot misclassify held credit", !Ledger.isIncome(pending + ("notExpense" to false)) && !Ledger.isRefund(pending + ("isRefund" to true)))
     }
+    // QA 370-1: the link locks amounts and the relationship, never the account, card, date or category.
+    val refunded = mapOf<String, Any?>("id" to "r", "type" to "EXPENSE", "amountInr" to 900.0, "refundAmount" to 100.0)
+    for (row in listOf(refunded, mapOf("id" to "c", "refundOf" to "r"), mapOf("id" to "p", "pendingLoanCredit" to true))) {
+        check("refund lock leaves account, card, date and category editable for ${row["id"]}", Ledger.refundLockReason(row, setOf("accountId", "account", "cardId", "card", "dateMillis", "category", "updatedAt")) == null)
+        for (key in listOf("amountInr", "isDeleted", "type", "isPaid", "refundOf", "pendingLoanCredit", "mergedInto", "principalPaise", "excessPaise", "reversed"))
+            check("refund lock holds $key for ${row["id"]}", Ledger.refundLockReason(row, setOf("category", key)) != null)
+        check("refund lock holds a whole replacement for ${row["id"]}", Ledger.refundLockReason(row, null) != null)
+    }
+    check("a reversal says how to proceed", Ledger.refundLockReason(refunded, setOf("reversed"))!!.contains("unlink it first"))
+    check("an entry without a refund is never locked", Ledger.refundLockReason(refunded - "refundAmount", null) == null)
     check("principal correction is not inferred from lender credit", runCatching { Ledger.refundChange(lenderPayment, mapOf("id" to "too-large", "type" to "INCOME", "amountInr" to 5001.0), false) }.isFailure)
 
     println(if (fails == 0) "ALL PASSED ($n checks)" else "FAILURES: $fails")

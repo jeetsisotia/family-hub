@@ -188,6 +188,26 @@ object Ledger {
         id(purchase).isNotBlank() && credit.s("refundOf") == id(purchase) && sameScope(purchase, credit) &&
             credit.l("refundAppliedPaise") == null && paise(purchase.n("refundAmount") ?: 0.0) == 0L
 
+    private val REFUND_LOCKED = setOf("isDeleted", "amountInr", "type", "isPaid", "notExpense", "refundAmount", "refundOf", "refundAppliedPaise",
+        "isRefund", "pendingLoanCredit", "reversed", "mergedInto", "loanLinkUndo", "loanLinkMergedUndo", "principalPaise", "excessPaise")
+
+    /**
+     * Why a refund link stops this change, or null when it may go ahead. [keys] null means the whole entry is replaced or removed.
+     * Account, card, date and category are not part of the link: they stay editable, so one refunded entry never stops a batch.
+     */
+    fun refundLockReason(record: Map<String, Any?>, keys: Set<String>?): String? = when {
+        !hasRefundLink(record) || keys != null && keys.none { it in REFUND_LOCKED } -> null
+        keys != null && "reversed" in keys -> "Open the linked refund and unlink it first. Then reverse or restore this payment and link the refund again."
+        record.b("pendingLoanCredit") -> "Link this credit to its payment, or choose Not a lender credit, before changing it."
+        else -> "Unlink refunds before changing this transaction."
+    }
+
+    /** The person says a credit waiting for allocation is ordinary money in: it becomes plain income again, in one write. */
+    fun releaseLoanCredit(row: Map<String, Any?>): Map<String, Any?> {
+        require(live(row) && row.b("pendingLoanCredit") && type(row) == "INCOME" && row.s("refundOf").isBlank()) { "This entry is not waiting for allocation." }
+        return mapOf("pendingLoanCredit" to false, "isRefund" to false, "notExpense" to false, "refundAppliedPaise" to null)
+    }
+
     fun pendingLoanCreditPaise(row: Map<String, Any?>): Long =
         if (row.b("pendingLoanCredit") && type(row) == "INCOME" && isPosted(row) &&
             row.s("refundOf").isBlank() && !row.b("reversed") && row.s("mergedInto").isBlank())

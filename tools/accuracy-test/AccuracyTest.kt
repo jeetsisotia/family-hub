@@ -36,6 +36,10 @@ fun main() {
     check("debit card links its account", fx["t8"]?.fields?.get("cardId") == "d1" && fx["t8"]?.fields?.get("accountId") == "a2" && fx["t8"]?.fields?.get("paymentMethod") == "Debit card")
     val auto = Accuracy.autoLinkFixes(items, tx, now).map { it.rec["id"] }.toSet()
     check("auto-link only imported entries", "t1" in auto && "t2" in auto && "t9" !in auto && "t8" !in auto)
+    // QA 370-1: a batch with a refunded entry and a waiting lender credit must link as a whole, as it did in Build 369.
+    val mixed = Accuracy.autoLinkFixes(items, tx.map { when (it["id"]) { "t1" -> it + ("refundAmount" to 100.0); "t2" -> it + mapOf("type" to "INCOME", "pendingLoanCredit" to true); else -> it } }, now)
+    check("one refunded entry never stops automatic linking for its batch", "t1" in mixed.map { it.rec["id"] } && mixed.size > 1 &&
+        mixed.all { com.familyhub.app.money.Ledger.refundLockReason(it.rec, it.fields.keys) == null })
     check("method words", Accuracy.methodFromText("NEFT to landlord") == "Net banking" && Accuracy.methodFromText("Big Bazaar") == null)
     val privateCard = items[0] + mapOf("id" to "personal", "_private" to true)
     val familyCard = items[0] + mapOf("id" to "family", "title" to "Family card")

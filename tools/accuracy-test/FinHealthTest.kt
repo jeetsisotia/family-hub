@@ -32,6 +32,13 @@ fun finHealthChecks(check: (String, Boolean) -> Unit) {
     val before = healthFor(payment + linked.purchase, credit + linked.credit)
     val after = healthFor(payment + unlink.purchase, credit + unlink.credit)
     check("health: unlink preserves cash and net worth while restoring excess", after.liquid == 22000.0 && before.netWorth == after.netWorth && after.pendingCredits == 2000.0 && after.assets == before.assets + 2000.0)
+    // A credit above the declared excess: unlinking holds back the whole credit until it is allocated, so net worth drops by the part above.
+    val excessDue = com.familyhub.app.money.Ledger.loanExcessPaise(payment) / 100.0
+    val big = credit + ("amountInr" to excessDue + 800.0)
+    val bigLink = com.familyhub.app.money.Ledger.refundChange(payment, big, false)!!
+    val bigUndo = com.familyhub.app.money.Ledger.refundChange(payment + bigLink.purchase, big + bigLink.credit, true)!!
+    val bigBefore = healthFor(payment + bigLink.purchase, big + bigLink.credit); val bigAfter = healthFor(payment + bigUndo.purchase, big + bigUndo.credit)
+    check("health: a credit above the excess is held provisionally, lower by exactly the part above", kotlin.math.abs(bigBefore.netWorth - bigAfter.netWorth - 800.0) < 0.01)
     for (row in listOf(credit - "accountId", credit + ("dateMillis" to now + 86_400_000L))) {
         val l = com.familyhub.app.money.Ledger.refundChange(payment, row, false)!!
         val u = com.familyhub.app.money.Ledger.refundChange(payment + l.purchase, row + l.credit, true)!!
