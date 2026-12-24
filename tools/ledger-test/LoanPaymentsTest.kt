@@ -256,6 +256,20 @@ fun main() {
         mapOf("loanId" to "other"), mapOf("cardId" to "other"), mapOf("isPaid" to "changed"), mapOf("isDeleted" to true), mapOf("id" to "other"), mapOf("_private" to true), mapOf("newField" to 1L)))
         check("a delete is refused when ${changed.keys.first()} changed",
             runCatching { del(opened, opened + changed) }.exceptionOrNull() is LoanPayments.ChangedMeanwhile)
+    // One open sheet, several changes: each write starts from the copy the sheet had before the first one arrived back.
+    val cat = mapOf("category" to "Food", "categoryConfirmed" to true, "updatedAt" to 9L)
+    val notExpense = mapOf("notExpense" to true)
+    val paidFrom = mapOf("account" to "HDFC", "accountId" to "A1", "card" to "None", "cardId" to "", "updatedAt" to 9L)
+    val taps = mapOf("category" to cat, "not an expense" to notExpense, "paid from" to paidFrom, "paid" to mapOf("isPaid" to true))
+    for ((first, a) in taps) {
+        for ((second, b) in taps) if (first != second)
+            check("$first, then $second in one sheet", runCatching { LoanPayments.requireFreshFields(opened, opened + a, b.keys) }.isSuccess)
+        check("$first changed elsewhere to another value refuses the same change", runCatching { LoanPayments.requireFreshFields(opened, opened + a, a.keys) }.isFailure)
+    }
+    check("category, then delete in one sheet", runCatching { del(opened, opened + cat) }.isSuccess)
+    for (changed in listOf(mapOf("amountInr" to 999.0), mapOf("dateMillis" to 5L), mapOf("type" to "INCOME"), mapOf("loanId" to "L"), mapOf("refundOf" to "r"),
+        mapOf("pendingLoanCredit" to true), mapOf("isDeleted" to true), mapOf("reversed" to true), mapOf("newField" to 1L)))
+        check("a one-tap change is refused when ${changed.keys.first()} changed", runCatching { LoanPayments.requireFreshFields(opened, opened + changed, cat.keys) }.isFailure)
     check("an edit is still refused when only the title changed", runCatching { LoanPayments.requireFreshExpense(opened, opened + ("title" to "other")) }.isFailure)
     check("marking deleted is recognised", LoanPayments.onlyMarksDeleted(mapOf("isDeleted" to true, "deletedAt" to 1L, "deletedByUid" to "u")))
     check("a restore or a mixed edit is not a delete", !LoanPayments.onlyMarksDeleted(mapOf("isDeleted" to false)) &&

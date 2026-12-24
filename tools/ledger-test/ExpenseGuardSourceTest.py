@@ -12,5 +12,8 @@ checks = {
     "a new entry under a reserved id is not an edit": "!com.familyhub.app.money.LoanPayments.isReservedId(existing)" in repo,
     "the assistant's undo uses its receipt, never an id alone": 'if (c.collection == "expenses") env.repo.undoAiExpense(' in (root / "ui/ai/AiActions.kt").read_text(),
 }
+home = (root / "ui/money/FinanceHome.kt").read_text()
+checks["an open sheet follows the stored entry"] = "val rec = Ledger.scopedRecord(all, Ledger.id(opened), Ledger.isPersonal(opened)) ?: opened" in home
+checks["known offline queues at once"] = "if (!SyncStatus.flow.value.online) { queueOffline(); return }" in guard
 for name, ok in checks.items(): print("PASS" if ok else "FAIL", name)
 sys.exit(0 if all(checks.values()) else 1)
