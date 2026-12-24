@@ -567,11 +567,10 @@ fun DataToolsScreen(env: AppEnv) {
                                 reload++
                                 return@launch
                             }
-                            val afterPlan = RP.plan(b.data, afterRecords, b.source, env.familyId, env.uid, sourceOk)
-                            val afterByKey = afterPlan.associateBy { it.collection to it.key }
-                            val exactEntries = afterPlan.filter { it.kind == RP.Kind.IDENTICAL }
-                            val exactData = exactEntries.groupBy({ it.collection }, { it.rec })
-                            val allowedLocalRefs = BI.localPhotoRefs(payloadRecords(exactData))
+                            // A picture comes back if any entry this person can see on the server still uses it, also when
+                            // that entry was edited after the backup. Pictures already on the phone are never replaced.
+                            val allowedLocalRefs = BI.localPhotoRefs(payloadRecords(afterRecords))
+                            val serverMemory = runCatching { expectedMemoryPhotos(afterRecords) }.getOrDefault(emptyMap())
                             val localToImport = b.photos.filterKeys { it in allowedLocalRefs }
                             val beforeLocal = withContext(Dispatchers.IO) {
                                 com.familyhub.app.ui.common.LocalPhotos.export(context, localToImport.keys)
@@ -602,10 +601,8 @@ fun DataToolsScreen(env: AppEnv) {
                             var memoryPending = 0
                             var newlyWrittenMemory = 0
                             for ((photoId, mp) in b.memoryPhotos) {
-                                val key = (if (mp.private) "private:" else "family:") + mp.memoryId
-                                val recordExact = afterByKey["items" to key]?.kind == RP.Kind.IDENTICAL
                                 val expected = expectedMemory[photoId]
-                                if (!recordExact || expected == null || !sameSession()) {
+                                if (expected == null || serverMemory[photoId] != expected || !sameSession()) {
                                     memoryPending++
                                     continue
                                 }
@@ -637,11 +634,11 @@ fun DataToolsScreen(env: AppEnv) {
                             val finalExact = finalPlan?.filter { it.kind == RP.Kind.IDENTICAL }.orEmpty()
                             val finalExactKeys = finalExact.map { it.collection to it.key }.toSet()
                             val finalWrittenExact = written.count { (it.collection to it.key) in finalExactKeys }
-                            val finalExactData = finalExact.groupBy({ it.collection }, { it.rec })
                             val finalAllowedRefs = if (finalRecords != null) {
-                                BI.localPhotoRefs(payloadRecords(finalExactData))
+                                BI.localPhotoRefs(payloadRecords(finalRecords))
                             } else emptySet()
-                            val orphanLocal = newlyImported - finalAllowedRefs
+                            // Without a final server answer nothing is known to be unused, so nothing is removed.
+                            val orphanLocal = if (finalRecords == null) emptySet() else newlyImported - finalAllowedRefs
                             if (orphanLocal.isNotEmpty()) {
                                 withContext(Dispatchers.IO) {
                                     orphanLocal.forEach { com.familyhub.app.ui.common.LocalPhotos.delete(context, it) }
@@ -662,11 +659,10 @@ fun DataToolsScreen(env: AppEnv) {
                             // after the final record check and compare exact values before calling a memory photo verified.
                             exactMemory = 0
                             if (finalRecords != null && sameSession()) {
-                                val finalByKey = finalExact.associateBy { it.collection to it.key }
+                                val finalMemory = runCatching { expectedMemoryPhotos(finalRecords) }.getOrDefault(emptyMap())
                                 for ((photoId, mp) in b.memoryPhotos) {
-                                    val key = (if (mp.private) "private:" else "family:") + mp.memoryId
                                     val expected = expectedMemory[photoId]
-                                    if (finalByKey["items" to key] == null || expected == null) continue
+                                    if (expected == null || finalMemory[photoId] != expected) continue
                                     val fetched = runCatching {
                                         com.familyhub.app.data.remote.MemoryRepository.fetchParts(
                                             env.familyId,
@@ -679,7 +675,8 @@ fun DataToolsScreen(env: AppEnv) {
                                 }
                             }
                             memoryPending = b.memoryPhotos.size - exactMemory
-                            val localPending = b.photos.size - exactLocal
+                            // Pictures of entries that no longer exist are not waiting for anything.
+                            val localPending = (if (finalRecords == null) b.photos.size else b.photos.keys.count { it in finalAllowedRefs }) - exactLocal
                             val totalPending = failed + transactionConflicts + otherScope +
                                 (written.size - finalWrittenExact) + localPending + memoryPending
                             val sessionOk = sameSession()

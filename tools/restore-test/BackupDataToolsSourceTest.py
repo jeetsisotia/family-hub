@@ -51,4 +51,8 @@ require("memory media gets exact final readback", restore.count("MemoryRepositor
 require("post-media record verification exists", "val finalRecords" in restore and "val finalWrittenExact" in restore)
 require("success requires current session and no pending work", "sessionOk && totalPending == 0" in restore)
 
+# A picture of an entry edited after the backup must still come back, and an offline final check must not remove any.
+require("pictures follow the entries on the server, edited or not", "BI.localPhotoRefs(payloadRecords(afterRecords))" in source)
+require("memory photos follow the memory as it is on the server", "serverMemory[photoId] != expected" in source)
+require("no picture is removed without a final server answer", "if (finalRecords == null) emptySet() else newlyImported - finalAllowedRefs" in source)
 print("PASS Android backup DataTools integration source guard")
