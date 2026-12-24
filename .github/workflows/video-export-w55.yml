@@ -8,6 +8,9 @@ on:
       - 'web/sw.js'
       - 'tools/video/**'
       - 'tools/web-test/*video*'
+      # These two helpers are imported by the required browser fixtures.
+      - 'tools/web-test/browser-webkit-watchdog.mjs'
+      - 'tools/web-test/browser-stall-evidence.mjs'
       - '.github/workflows/video-export-w55.yml'
   pull_request:
     paths:
@@ -15,6 +18,8 @@ on:
       - 'web/sw.js'
       - 'tools/video/**'
       - 'tools/web-test/*video*'
+      - 'tools/web-test/browser-webkit-watchdog.mjs'
+      - 'tools/web-test/browser-stall-evidence.mjs'
       - '.github/workflows/video-export-w55.yml'
 permissions:
   contents: read

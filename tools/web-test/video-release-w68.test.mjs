@@ -49,6 +49,17 @@ test('W68 compatibility matrix lists every browser suite and distinguishes skip/
  assert.equal(result68('oracle',{status:0,stdout:'OFFLINE ORACLE ONLY — no browser or release acceptance'}).status,'failed');
 });
 
+test('W68 changing a shared browser diagnostic helper triggers release checks',async()=>{
+ const workflow=await readFile(new URL('../../.github/workflows/video-export-w55.yml',import.meta.url),'utf8');
+ for(const event of ['push','pull_request']){
+   const block=workflow.match(new RegExp('^  '+event+':\\n((?:    .*\\n|\\n)+)','m'))?.[1];
+   assert.ok(block,event+' event exists');
+   for(const helper of ['browser-webkit-watchdog.mjs','browser-stall-evidence.mjs']){
+     assert.ok(block.includes("- 'tools/web-test/"+helper+"'"),event+' includes '+helper);
+   }
+ }
+});
+
 test('W68 CI partitions cover every fixture exactly once and reject invalid case selections',async()=>{
  const {GROUPS68,selectCases68}=await import('./video-browser-matrix-w68.mjs');
  const workflow=await readFile(new URL('../../.github/workflows/video-export-w55.yml',import.meta.url),'utf8');
