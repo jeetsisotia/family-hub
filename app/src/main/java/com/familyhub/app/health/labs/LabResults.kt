@@ -7,7 +7,7 @@ import java.time.temporal.ChronoUnit
 // Lab result tracking arithmetic (QA-developed package, isolated: pure Kotlin, NO Android/Firebase/network/AI dependency; nothing here leaves the phone).
 // It only compares a value the person entered with the reference range PRINTED ON THAT REPORT, and orders results over time. It never supplies its own
 // "normal" ranges, never diagnoses and never recommends treatment, so the wording it returns is always "share this with your doctor".
-// Not wired into any screen or store: integration (storage, report upload, AI extraction with consent, Web parity, mandatory CI) is owned by the release owner.
+// Read from saved records by LabRecords and shown in Health. Report upload and AI extraction are not part of this.
 //
 //  L1  A result is valid only with a non-blank test name, a finite non-negative value and a calendar date. Ranges must be low <= high when both exist.
 //  L2  Flag compares to the report's own range only: below low = LOW, above high = HIGH, inside (edges included) = IN_RANGE, no range = NO_RANGE.
@@ -62,10 +62,16 @@ object LabResults {
             .groupBy { it.on }.values.map { day -> day.maxWith(compareBy<LabResult>({ it.seq }, { it.id })) }
             .sortedBy { it.on }
 
+    /** The result before the last one that has the same unit; null when there is none. */
+    fun previous(series: List<LabResult>): LabResult? {
+        val last = series.lastOrNull() ?: return null
+        return series.dropLast(1).lastOrNull { sameUnit(it.unit, last.unit) }
+    }
+
     /** Change from the previous comparable (same unit) result; null when there is none. Steady = identical value. */
     fun trend(series: List<LabResult>): LabTrend? {
         val last = series.lastOrNull() ?: return null
-        val prev = series.dropLast(1).lastOrNull { sameUnit(it.unit, last.unit) } ?: return null
+        val prev = previous(series) ?: return null
         return when { last.value > prev.value -> LabTrend.RISING; last.value < prev.value -> LabTrend.FALLING; else -> LabTrend.STEADY }
     }
 

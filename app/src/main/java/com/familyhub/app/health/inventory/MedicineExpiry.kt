@@ -40,6 +40,16 @@ object MedicineExpiry {
         }
     }
 
+    /** The medicine field that holds the date copied from the pack in use. */
+    const val FIELD = "expiry"
+
+    /** What to correct before saving, or null. An empty date is allowed. */
+    fun problem(text: String?): String? =
+        if (text.isNullOrBlank() || parse(text) != null) null else "Expiry on the pack: write it as month/year, for example 08/2027"
+
+    /** The state of a saved medicine; UNKNOWN when no readable date was entered. */
+    fun of(doc: Map<String, Any?>, today: LocalDate): ExpiryState = state(parse(doc[FIELD] as? String), today)
+
     fun message(s: ExpiryState): String? = when (s) {
         ExpiryState.EXPIRED -> "Past the expiry date on the pack. Do not rely on it: check the pack and ask a pharmacist."
         ExpiryState.EXPIRES_SOON -> "Expires soon. Check the date on the pack."

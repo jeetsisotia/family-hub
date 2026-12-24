@@ -37,6 +37,17 @@ fun computedAlerts(data: Map<String, List<Rec>>): List<AlertItem> {
         }
         val sup = com.familyhub.app.health.MedicineModel.supply(m, java.time.ZoneId.systemDefault(), nowMs)
         if (sup.label != null) out.add(AlertItem("Refill " + m.str("title"), sup.label, nowMs, "medicines", sup.urgent))
+        // The date on the pack in use. Paused and stopped medicines are left alone; as-needed ones matter most (they sit unused).
+        if (com.familyhub.app.health.MedicineModel.isActive(m)) {
+            val zone = java.time.ZoneId.systemDefault()
+            val exp = com.familyhub.app.health.inventory.MedicineExpiry
+            val state = exp.of(m, java.time.Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate())
+            val label = exp.message(state)
+            val on = exp.parse(m.str(exp.FIELD))
+            if (label != null && on != null) out.add(AlertItem(
+                m.str("title"), label, on.atTime(12, 0).atZone(zone).toInstant().toEpochMilli(), "medicines",
+                state == com.familyhub.app.health.inventory.ExpiryState.EXPIRED))
+        }
     }
     return out
 }

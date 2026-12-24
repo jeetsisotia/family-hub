@@ -133,6 +133,8 @@ private fun buildRecord(
     }
     com.familyhub.app.ui.common.DateRules.orderProblem(out) { k -> def.fields.firstOrNull { it.key == k }?.label ?: k }
         ?.let { return Pair(null, it) }
+    if (def.typeValue == "medicine") com.familyhub.app.health.inventory.MedicineExpiry.run { problem(out[FIELD] as? String) }?.let { return Pair(null, it) }
+    if (def.typeValue == "health") com.familyhub.app.health.labs.LabRecords.problem(out)?.let { return Pair(null, it) }
     out.remove("unitConfirm")   // a form-only tick, never saved
     return Pair(out, null)
 }
@@ -1297,7 +1299,11 @@ private fun RecordForm(
                 }
                 def.fields.forEach { f ->
                     if (f.showIf?.invoke(draft) == false) return@forEach
-                    val shown = if (def.typeValue == "medicine" && f.key == "stock") "Left in stock (counted in the unit above; leave empty if not tracked)" else f.label
+                    val shown = if (def.typeValue == "medicine" && f.key == "stock") "Left in stock (counted in the unit above; leave empty if not tracked)"
+                        // For a report, the title is the test's name and the general date is when to go back.
+                        else if (def.typeValue == "health" && draft["category"] == com.familyhub.app.health.labs.LabRecords.CATEGORY && f.key == "title") "Test or report name (for example HbA1c)"
+                        else if (def.typeValue == "health" && draft["category"] == com.familyhub.app.health.labs.LabRecords.CATEGORY && f.key == "dateMillis") "Follow-up date (optional, reminds you a week before)"
+                        else f.label
                     val label = if (f.required) "$shown *" else shown
                     when (f.type) {
                         FieldType.TEXT -> GlassInputField(

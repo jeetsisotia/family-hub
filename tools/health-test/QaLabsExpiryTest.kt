@@ -87,4 +87,5 @@ fun main() {
     check(MedicineExpiry.overall(emptyList(), t) == ExpiryState.UNKNOWN, "no batches")
     check(MedicineExpiry.message(ExpiryState.EXPIRED)!!.contains("pharmacist") && MedicineExpiry.message(ExpiryState.OK) == null, "expiry wording")
     println("QaLabsExpiry: $checks checks, $fails failures"); if (fails > 0) kotlin.system.exitProcess(1)
+    println("ALL PASSED")
 }

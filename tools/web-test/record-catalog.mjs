@@ -100,7 +100,8 @@ const seen = new Set();
 // Fields that exist only in the Android app by an owner rule ("ANDROID ONLY": the browser app is not changed in this phase).
 // A record the browser re-saves keeps these fields, the dose ledger and the dose markers (mergeRecordValues starts from the existing record; asserted below).
 // Medicine redesign: the unit the amounts and stock are counted in, how often, and the status (paused / stopped / archived).
-const ANDROID_ONLY_FIELDS = { medicine: ["unit", "frequency", "status"] };
+// Health labs: the optional result, unit, range and test date of a medical report, and the expiry date on a medicine pack.
+const ANDROID_ONLY_FIELDS = { medicine: ["unit", "frequency", "status", "expiry"], health: ["labValue", "labUnit", "labLow", "labHigh", "labDateMillis"] };
 let nativeFieldCount = 0;
 for (const path of moduleFiles) {
   const source = withoutComments(read(path));
@@ -153,6 +154,10 @@ assert.equal(SPECIALIZED_RECORDS.travel.col, "trips");
     { existing: { unit: "mL", frequency: "Weekdays (Mon–Fri)", status: "Paused", doseQty: "10, 5", ledger: { a: { k: "take" } }, taken: { "20261218_0800": true }, ledgerBase: 100 } });
   assert.equal(kept.unit, "mL"); assert.equal(kept.status, "Paused"); assert.equal(kept.doseQty, "10, 5");
   assert.deepEqual(kept.ledger, { a: { k: "take" } }); assert.equal(kept.ledgerBase, 100);
+  const lab = { labValue: "131", labUnit: "mg/dL", labLow: "", labHigh: "130", labDateMillis: 1798000000000 };
+  const report = mergeRecordValues("health", { memberName: "Asha", category: "Medical report", title: "LDL", notes: "Edited in the browser" }, { existing: { ...lab, title: "LDL" } });
+  for (const [key, value] of Object.entries(lab)) assert.equal(report[key], value, `browser edit keeps ${key}`);
+  assert.equal(mergeRecordValues("medicine", { title: "Syrup", times: "08:00" }, { existing: { expiry: "08/2027" } }).expiry, "08/2027");
 }
 
 const now = new Date(2026, 10, 30, 18, 4).getTime();
