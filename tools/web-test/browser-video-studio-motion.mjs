@@ -1,4 +1,5 @@
 // W37 opt-in real-browser acceptance using synthetic clips only.
+import {logExportPath82} from './video-browser-export-fallback.mjs';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
@@ -48,6 +49,7 @@ try{
          if(!await page.locator('#export').isEnabled()){console.log('SKIP',name,width,label,'recording unavailable');return null;}
          await page.locator('#export').click();
          try{await page.locator('#download').waitFor({timeout:65000});}catch(error){throw Error('Motion export '+name+' '+width+' '+label+': '+JSON.stringify({status:await page.locator('#status').textContent(),diagnostics:await page.locator('#exportSpec51').textContent()}),{cause:error});}
+         await logExportPath82(page,name+' '+width+' '+label);
          const [d]=await Promise.all([page.waitForEvent('download'),page.locator('#download').click()]);const path=join(temp,label+'-'+name+'-'+width+'.'+d.suggestedFilename().split('.').pop());await d.saveAs(path);return path;
        };
        const center=(path,t)=>ff(['-ss',String(t),'-i',path,'-frames:v','1','-vf','crop=2:2:(iw-2)/2:(ih-2)/2,scale=1:1','-pix_fmt','rgb24','-f','rawvideo','pipe:1']);

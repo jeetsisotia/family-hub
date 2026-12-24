@@ -13,4 +13,14 @@ export async function ensureEditedExport80(page,profile=null){
 export async function waitEditedExport80(page){
   await page.waitForFunction(()=>document.querySelector('#export-panel').hidden,null,{timeout:65000});
   if(!await page.locator('#download').isVisible())throw Error('Edited export failed: '+await page.locator('#status').textContent()+' / '+await page.locator('#exportSpec51').textContent());
+  await logExportPath82(page,'edited export');
+}
+// State which path produced an export, from what the editor itself reports.
+// A frame-by-frame re-render must never be read as proof of real-time
+// recording. Prints only; the caller's assertions are unchanged.
+export async function logExportPath82(page,label,{realtimeOnly=false}={}){
+  const found=await page.evaluate(()=>({direct:document.querySelector('#result')?.hidden===false?document.querySelector('#result-details').textContent:'',queue:[...document.querySelectorAll('#exportQueue51 .export-queue-row')].filter(r=>r.querySelector('a[download]')).map(r=>r.textContent),engine:document.querySelector('#exportEngine52')?.value??''}));
+  const path=t=>/re-rendered frame by frame/i.test(t)?'re-rendered (timingFallback82), NOT real-time proof':/fixed timestamps/.test(t)||found.engine.startsWith('offline')?'offline engine':/metadata retained/.test(t)?'original copy':'real time';
+  const rows=realtimeOnly?['real time (no fallback on this route)']:[...(found.direct?[path(found.direct)]:[]),...found.queue.map((t,i)=>'queue '+(i+1)+': '+path(t))];
+  console.log('EXPORT PATH',label,rows.length?rows.join(' | '):'nothing exported');return rows;
 }

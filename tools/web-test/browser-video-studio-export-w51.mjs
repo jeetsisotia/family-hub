@@ -1,4 +1,5 @@
 // W51 opt-in real-browser acceptance using synthetic clips only.
+import {logExportPath82} from './video-browser-export-fallback.mjs';
 import assert from 'node:assert/strict';
 import {ensureEditedExport80} from './video-browser-export-fallback.mjs';
 import {createServer} from 'node:http';
@@ -53,6 +54,7 @@ try{
        try{await page.waitForFunction(()=>document.querySelector('#exportQueue51').querySelectorAll('a[download]').length===2||/failed|cancelled/i.test(document.querySelector('#exportQueue51').textContent),{},{timeout:100000});
        assert.equal(await page.locator('#exportQueue51 a[download]').count(),2);}
        catch(error){throw Error('Export queue failure: '+JSON.stringify({queue:await page.locator('#exportQueue51').innerText(),status:await page.locator('#status').textContent()}),{cause:error});}
+       await logExportPath82(page,name+' '+width);
        for(const [i,link] of (await page.locator('#exportQueue51 a[download]').all()).entries()){
          const [download]=await Promise.all([page.waitForEvent('download'),link.click()]);
          const ext=download.suggestedFilename().split('.').pop(),expected=formats.length===1?formats[0]:formats[i];assert.equal(ext,expected);

@@ -1,4 +1,5 @@
 // W54 opt-in real-browser acceptance using synthetic clips only.
+import {logExportPath82} from './video-browser-export-fallback.mjs';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
@@ -53,6 +54,7 @@ try{
        await page.locator('#export').click();
        try{await page.waitForFunction(()=>!document.querySelector('#result').hidden,null,{timeout:120000});}
        catch(error){throw Error('Disk export '+name+' '+width+': '+JSON.stringify({status:await page.locator('#status').textContent(),progress:await page.locator('#progress').evaluate(el=>el.value),diagnostics:await page.locator('#exportSpec51').textContent(),errors}),{cause:error});}
+       await logExportPath82(page,name+' '+width+' disk');
        const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#download').click()]);
        const output=join(temp,'long-'+width+'-'+download.suggestedFilename());await download.saveAs(output);
        const info=JSON.parse(cmd('ffprobe',['-v','error','-show_streams','-show_format','-of','json',output]).toString());

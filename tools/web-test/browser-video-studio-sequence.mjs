@@ -2,6 +2,7 @@
 // sequence recorder. Only generated media and a localhost test-only module
 // bridge are used. --oracle-only calibrates the FFmpeg checks; it is NOT a
 // browser or release pass. The default run requires both Chromium and WebKit.
+import {logExportPath82} from './video-browser-export-fallback.mjs';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {createServer} from 'node:http';
@@ -249,6 +250,7 @@ async function browserCheck(name,engine,origin){
     await page.locator('#fixtureSequence').click();
     await page.waitForFunction(()=>['success','failed','cancelled'].includes(document.querySelector('#fixtureSequence').dataset.state),{},{timeout:45000});
     assert.equal(await page.locator('#fixtureSequence').getAttribute('data-state'),'success',await page.locator('#status').innerText());
+    await logExportPath82(page,name+' sequence',{realtimeOnly:true});
     const event=page.waitForEvent('download');await page.locator('#download').click();const download=await event;
     const filename=download.suggestedFilename();assert.match(filename,/^sequence-fixture\.(mp4|webm)$/);
     const path=join(temp,name+'-'+filename);await download.saveAs(path);

@@ -1,4 +1,5 @@
 // W55 opt-in real-browser acceptance using synthetic clips only.
+import {logExportPath82} from './video-browser-export-fallback.mjs';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
@@ -68,6 +69,7 @@ try{
          assert.equal(await page.locator('#result').isVisible(),true);}
          catch(error){throw Error('Export '+format+' failed: '+JSON.stringify({status:await page.locator('#status').textContent(),diagnostics:await page.locator('#exportDiagnostics65').textContent()}),{cause:error});}
          assert.match(await page.locator('#result-details').textContent(),/Verified container/);
+         await logExportPath82(page,name+' '+width+' '+format);
          const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#download').click()]);
          const output=join(temp,'verified-'+name+'-'+width+'.'+format);await download.saveAs(output);
          const info=JSON.parse(cmd('ffprobe',['-v','error','-show_streams','-show_format','-of','json',output]).toString());

@@ -4185,7 +4185,7 @@ function syncExport51(choice,blocked){
     const b=document.createElement('button');b.type='button';b.textContent=j.state==='running'?'Cancel':'Remove';b.disabled=blocked&&j.state!=='running';b.onclick=()=>j.state==='running'?exportAbort?.abort():removeExportJob51(j.id);
     row.append(label,progress);
     if(j.result){let url=queueUrls51.get(j.id);if(!url){url=URL.createObjectURL(j.result);queueUrls51.set(j.id,url);}const a=document.createElement('a');a.href=url;a.download=j.result.name;a.textContent='Save video';a.className='primary';row.append(a);}
-    if(j.verification){const report=document.createElement('span');report.className='notice';report.textContent=verificationLabel55(j.verification)+(Number.isFinite(j.duration)?' · '+j.duration.toFixed(2)+' s':'')+(j.result?' · '+(j.result.size/1048576).toFixed(1)+' MiB':'');row.append(report);}
+    if(j.verification){const report=document.createElement('span');report.className='notice';report.textContent=verificationLabel55(j.verification)+(Number.isFinite(j.duration)?' · '+j.duration.toFixed(2)+' s':'')+(j.result?' · '+(j.result.size/1048576).toFixed(1)+' MiB':'')+(j.timingFallback82?' · re-rendered frame by frame':'');row.append(report);}
     if(j.error){const error=document.createElement('span');error.className='notice';error.textContent=j.error;row.append(error);}
     row.append(b);return row;
   }));
@@ -4212,7 +4212,7 @@ async function runExportQueue51(){
         const {plan,mime}=j.choice,available=budget.available;
         const r=await renderExport82(j.project,{...plan,recordingByteLimit:available},mime,controller.signal,p=>{if(token===generation){j.progress=p;$('progress').value=p;const el=$('queueProgress51_'+j.id);if(el)el.value=p;}});
         if(token!==generation)return;signalCheck(controller.signal);
-        q.complete(j,new File([r.blob],'sarah-queued-'+j.id.slice(0,8)+'.'+r.ext,{type:r.blob.type}));j.verification=r.verification??null;j.duration=r.duration;status(r.timingFallback82?'Queued video ready to save. It was re-rendered frame by frame because real-time recording could not keep up.':'Queued video ready to save.');
+        q.complete(j,new File([r.blob],'sarah-queued-'+j.id.slice(0,8)+'.'+r.ext,{type:r.blob.type}));j.verification=r.verification??null;j.duration=r.duration;j.timingFallback82=r.timingFallback82===true;status(r.timingFallback82?'Queued video ready to save. It was re-rendered frame by frame because real-time recording could not keep up.':'Queued video ready to save.');
       }catch(e){if(token!==generation)return;q.fail(j,controller.signal.aborted?'Export cancelled. No partial file saved.':errorText(e),controller.signal.aborted);status(j.error+' Queue paused.');break;}
       finally{if(exportAbort===controller)exportAbort=null;if(token===generation){pruneSources();sync();}}
       if(document.hidden)break;

@@ -71,7 +71,7 @@ async function main(){
  for(const [name,...args] of cases){
   const label=[name,...args].join(' ');console.log('\n=== '+label+' ===');
   const started=performance.now();
-  const result=await runFixture68(process.execPath,[fileURLToPath(new URL('browser-video-studio-'+name+'.mjs',import.meta.url)),...args],{timeout:name==='export-w54'?600000:300000});
+  const result=await runFixture68(process.execPath,['--import',new URL('browser-webkit-watchdog.mjs',import.meta.url).href,fileURLToPath(new URL('browser-video-studio-'+name+'.mjs',import.meta.url)),...args],{timeout:name==='export-w54'?600000:300000});
   const outcome={...result68(label,result),elapsedMs:Math.round(performance.now()-started)};
   outcomes.push(outcome);console.log('CASE',JSON.stringify(outcome));
  }
