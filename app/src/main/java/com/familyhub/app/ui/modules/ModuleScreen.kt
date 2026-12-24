@@ -266,8 +266,7 @@ fun ModuleScreen(
         }
         def.postProcess?.invoke(data, uid, userName)
         if (tv == "medicine" && existing != null) {
-            // Packs are changed only from Health: a form opened earlier must not bring back a pack that was removed since.
-            data.remove(com.familyhub.app.health.MedicinePacks.FIELD)
+            data.keys.retainAll(com.familyhub.app.health.MedicinePacks.formFields(existing, data).keys)
             // A stock count typed in the form becomes an adjustment event; a changed unit starts a new count (history is kept).
             val mm = com.familyhub.app.health.MedicineModel
             if (mm.scheduleChanged(existing, data)) {

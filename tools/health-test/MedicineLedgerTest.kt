@@ -134,6 +134,42 @@ fun main() {
         runCatching { MedicineLedger.undo(historicLedger + ("unit" to "mL"), historicSlot, Instant2, "changed-unit-undo") }.isFailure)
     check("H11e active ledger undo still supports offline", !MedicineLedger.undo(t1, s1, 9100L, "normal-undo")!!.requiresOnline)
 
+    // A physical count is the last word over everything it was made from, even when another phone's clock ran ahead.
+    run {
+        val ahead = Instant3 + 86_400_000L * 365
+        val fast = historicLedger + mapOf("stock" to 1.0, "ledgerMirror" to 1.0,
+            "ledger" to mapOf("fast-take" to com.familyhub.app.health.inventory.InvEvent.Take("fast-take", ahead, "20261220/t0800", "tablet", BigDecimal.ONE, null).toMap()))
+        val undone = applyUpdates(fast, MedicineLedger.undo(fast, historicSlot, Instant2, "hist")!!.updates)
+        fun count(doc: Map<String, Any?>, id: String): Map<String, Any?> {
+            val f = MedicineLedger.onFormSave(doc, doc + ("stock" to 7.0), Instant3, id)
+            return doc + f + ("ledger" to ((doc["ledger"] as Map<*, *>) + (f["ledger"] as Map<*, *>)))
+        }
+        val counted = count(undone, "count-1")
+        check("a manual count after a restored old dose on a fast clock is exactly what was typed", MedicineLedger.stockOf(counted) == 7.0)
+        val takenNow = MedicineLedger.stockOf(count(fast, "count-2"))
+        check("a manual count after a take on a fast clock is exactly what was typed", takenNow == 7.0)
+        // Everything recorded after that count, by phones with the right time, still changes it.
+        fun step(name: String, doc: Map<String, Any?>, want: Double, p: MedicineLedger.Plan?): Map<String, Any?> {
+            val d = applyUpdates(doc, p!!.updates)
+            check("$name (got ${MedicineLedger.stockOf(d)}, saved number ${d["stock"]})", MedicineLedger.stockOf(d) == want && d["stock"] == want)
+            return d
+        }
+        val now = Instant3 + 60_000L; val slot = "20261221_0800"
+        val t1 = step("a dose after the count is deducted", counted, 6.0, MedicineLedger.take(counted, slot, now, "after-take"))
+        val r1 = step("a pack after the count is added", t1, 16.0, MedicineLedger.refill(t1, BigDecimal.TEN, now + 1, "after-refill"))
+        val u1 = step("undoing that dose gives it back", r1, 17.0, MedicineLedger.undo(r1, slot, now + 2, "after-undo"))
+        val t2 = step("taking it again is deducted once", u1, 16.0, MedicineLedger.take(u1, slot, now + 3, "after-retake"))
+        val c2 = count(t2, "count-3")
+        check("a second count is again exactly what was typed", MedicineLedger.stockOf(c2) == 7.0)
+        // A count typed in the browser is placed after every known event in the same way.
+        val web = fast + ("stock" to 9.0)
+        check("browser count read", MedicineLedger.stockOf(web) == 9.0)
+        step("a dose after a browser count on a fast clock is deducted", web, 8.0, MedicineLedger.take(web, slot, now, "web-after"))
+        // With correct clocks nothing is moved: the event keeps the phone's own time.
+        val plain = MedicineLedger.take(historicLedger, slot, now, "plain")!!.updates["ledger.plain"] as Map<*, *>
+        check("a normal dose keeps its own time", plain["at"] == now.toString())
+    }
+
     // shortage: less than the dose left deducts what exists, shown as short, never negative
     val low = mapOf<String, Any?>("type" to "medicine", "unit" to "mL", "times" to "08:00", "doseQty" to "10", "stock" to 4.0)
     val sp = MedicineLedger.take(low, s1, 10L, "sh")!!
