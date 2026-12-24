@@ -120,14 +120,14 @@ object Ledger {
         }
     }
 
-    fun isIncome(r: Map<String, Any?>): Boolean = isPosted(r) && !r.b("notExpense") && !r.b("isRefund") && type(r) == "INCOME"
+    fun isIncome(r: Map<String, Any?>): Boolean = isPosted(r) && !r.b("pendingLoanCredit") && !r.b("notExpense") && !r.b("isRefund") && type(r) == "INCOME"
 
     /**
      * Money back for a purchase (a refund or reversal) that has not been merged into that purchase.
      * It lowers spending in the month it arrives and is never income. A merged refund ("refundOf" set)
      * is already taken off its purchase, so it is not counted again.
      */
-    fun isRefund(r: Map<String, Any?>): Boolean = isPosted(r) && r.b("isRefund") && type(r) == "INCOME" && r.s("refundOf").isBlank()
+    fun isRefund(r: Map<String, Any?>): Boolean = isPosted(r) && !r.b("pendingLoanCredit") && r.b("isRefund") && type(r) == "INCOME" && r.s("refundOf").isBlank()
 
     /** What a purchase counts for after merged refunds. */
     /** A lender refund of a declared excess lowers the excess due first; only the part above it lowers spending (never both for the same rupee). */
@@ -168,15 +168,17 @@ object Ledger {
             }
             (applied - creditAmount).coerceAtLeast(0)
         } else {
-            require(creditAmount <= gross - applied) { "The credit exceeds the remaining refundable amount." }
+            require(creditAmount <= (gross - loanPrincipalPaise(purchase) - applied).coerceAtLeast(0L)) { "The credit exceeds the remaining refundable amount (principal corrections are separate)." }
             applied + creditAmount
         }
+        val unresolved = unlink && loanExcessPaise(purchase) > 0
         return RefundChange(
             mapOf("refundAmount" to rupees(next)),
             mapOf(
                 "refundOf" to if (unlink) "" else purchaseId,
                 "refundAppliedPaise" to if (unlink) null else creditAmount,
-                "isRefund" to true,
+                "isRefund" to !unresolved,
+                "pendingLoanCredit" to unresolved,
                 "notExpense" to true
             )
         )
@@ -186,8 +188,33 @@ object Ledger {
         id(purchase).isNotBlank() && credit.s("refundOf") == id(purchase) && sameScope(purchase, credit) &&
             credit.l("refundAppliedPaise") == null && paise(purchase.n("refundAmount") ?: 0.0) == 0L
 
+    private val REFUND_LOCKED = setOf("isDeleted", "amountInr", "type", "isPaid", "notExpense", "refundAmount", "refundOf", "refundAppliedPaise",
+        "isRefund", "pendingLoanCredit", "reversed", "mergedInto", "loanLinkUndo", "loanLinkMergedUndo", "principalPaise", "excessPaise")
+
+    /**
+     * Why a refund link stops this change, or null when it may go ahead. [keys] null means the whole entry is replaced or removed.
+     * Account, card, date and category are not part of the link: they stay editable, so one refunded entry never stops a batch.
+     */
+    fun refundLockReason(record: Map<String, Any?>, keys: Set<String>?): String? = when {
+        !hasRefundLink(record) || keys != null && keys.none { it in REFUND_LOCKED } -> null
+        keys != null && "reversed" in keys -> "Open the linked refund and unlink it first. Then reverse or restore this payment and link the refund again."
+        record.b("pendingLoanCredit") -> "Link this credit to its payment, or choose Not a lender credit, before changing it."
+        else -> "Unlink refunds before changing this transaction."
+    }
+
+    /** The person says a credit waiting for allocation is ordinary money in: it becomes plain income again, in one write. */
+    fun releaseLoanCredit(row: Map<String, Any?>): Map<String, Any?> {
+        require(live(row) && row.b("pendingLoanCredit") && type(row) == "INCOME" && row.s("refundOf").isBlank()) { "This entry is not waiting for allocation." }
+        return mapOf("pendingLoanCredit" to false, "isRefund" to false, "notExpense" to false, "refundAppliedPaise" to null)
+    }
+
+    fun pendingLoanCreditPaise(row: Map<String, Any?>): Long =
+        if (row.b("pendingLoanCredit") && type(row) == "INCOME" && isPosted(row) &&
+            row.s("refundOf").isBlank() && !row.b("reversed") && row.s("mergedInto").isBlank())
+            paiseOf(row).coerceAtLeast(0L) else 0L
+
     fun hasRefundLink(row: Map<String, Any?>): Boolean =
-        row.s("refundOf").isNotBlank() || (row.n("refundAmount") ?: 0.0) > 0
+        row.b("pendingLoanCredit") || row.s("refundOf").isNotBlank() || (row.n("refundAmount") ?: 0.0) > 0
 
     private val renewalNoise = setOf("upi", "pos", "ecom", "payment", "autopay", "debit", "purchase", "refund", "from", "for")
     private val renewalSeparator = Regex("[^\\p{L}\\p{M}\\p{N}]+")
