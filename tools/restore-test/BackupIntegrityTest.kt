@@ -234,5 +234,11 @@ fun main() {
     ok(!envelope.contentEquals(reorderedEnvelope), "exact-payload design detects byte reordering")
     ok(BackupIntegrity.preflight(reorderedEnvelope) is BackupIntegrity.EnvelopeCheck.Verified, "separate exact export verifies")
 
+    // A family member's picture is only on their phone: the backup names it and still verifies.
+    val partial = media().let { it.copy(localPhotos = it.localPhotos - "local:two", absentLocalPhotos = setOf("local:two")) }
+    ok(BackupIntegrity.preflight(BackupIntegrity.buildEnvelope(payload, BackupIntegrity.deriveInventory(records(), partial))) is BackupIntegrity.EnvelopeCheck.Verified, "a named absent picture does not stop a backup")
+    fails<BackupIntegrity.InvalidBackup>("an unnamed absent picture is refused") { BackupIntegrity.deriveInventory(records(), partial.copy(absentLocalPhotos = emptySet())) }
+    fails<BackupIntegrity.InvalidBackup>("a held picture cannot be named absent") { BackupIntegrity.deriveInventory(records(), media().copy(absentLocalPhotos = setOf("local:two"))) }
+    fails<BackupIntegrity.InvalidBackup>("an unused picture cannot be named absent") { BackupIntegrity.deriveInventory(records(), media().copy(absentLocalPhotos = setOf("local:zzz"))) }
     println("BackupIntegrityTest: $checks checks passed")
 }

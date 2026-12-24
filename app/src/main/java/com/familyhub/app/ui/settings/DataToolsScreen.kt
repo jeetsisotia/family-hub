@@ -98,7 +98,9 @@ data class Backup(
     /** Where the file came from (older files do not say): checked before anything is restored. */
     val source: RP.Source = RP.Source(null, null, null),
     val version: Int,
-    val integrityVerified: Boolean
+    val integrityVerified: Boolean,
+    /** Pictures the entries use that were not on the phone that made the file. */
+    val absentPhotos: Set<String> = emptySet()
 ) {
     val count get() = data.values.sumOf { it.size }
 }
@@ -132,7 +134,8 @@ private fun parseBackup(text: String, integrityVerified: Boolean = false): Backu
         o.optString("familyName").ifBlank { null },
         o.optString("byUid").ifBlank { null }
     )
-    return Backup(o.optString("familyName"), o.getLong("createdAt"), data, photos, mem, source, version, integrityVerified)
+    val absent = o.optJSONArray("absentPhotos")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }.orEmpty()
+    return Backup(o.optString("familyName"), o.getLong("createdAt"), data, photos, mem, source, version, integrityVerified, absent)
 }
 
 private fun payloadRecords(data: Map<String, List<Rec>>): List<BI.PayloadRecord> =
@@ -186,7 +189,8 @@ private fun backupInventory(backup: Backup): BI.Inventory {
         BI.MediaInput(
             localPhotos = local,
             memoryPhotos = backup.memoryPhotos.mapValues { (_, p) -> p.parts.map { it.toByteArray(Charsets.UTF_8) } },
-            expectedMemoryPartCounts = expected.mapValues { it.value.parts }
+            expectedMemoryPartCounts = expected.mapValues { it.value.parts },
+            absentLocalPhotos = backup.absentPhotos
         )
     )
 }
@@ -260,11 +264,14 @@ fun DataToolsScreen(env: AppEnv) {
         val photos = JSONObject()
         val exported = com.familyhub.app.ui.common.LocalPhotos.export(context, refs)
         exported.forEach { (k, v) -> photos.put(k, v) }
-        val unreadable = refs.count { it !in exported }
+        // A picture lives only on the phone that added it, so a family backup normally lacks some. They are named in the
+        // file and in the message; they never stop the entries from being backed up.
+        val absent = refs.filter { it !in exported }
+        val unreadable = absent.size
         return JSONObject()
             .put("app", "FamilyHub").put("version", BI.VERSION).put("createdAt", System.currentTimeMillis())
             .put("familyId", env.familyId).put("familyName", env.family.name).put("byUid", env.uid)
-            .put("collections", cols).put("photos", photos).put("memoryPhotos", memoryPhotos).toString() to unreadable
+            .put("collections", cols).put("photos", photos).put("absentPhotos", JSONArray(absent)).put("memoryPhotos", memoryPhotos).toString() to unreadable
     }
 
     /** Entries of one kind (one section of the app), deleted ones included. */
@@ -329,9 +336,6 @@ fun DataToolsScreen(env: AppEnv) {
                     }
                 }
                 val (text, unreadable) = backupJson(fresh, memPhotos)
-                if (unreadable != 0) {
-                    error("${plural(unreadable, "phone picture is", "phone pictures are")} missing or unreadable. Nothing was reset.")
-                }
                 val payload = text.toByteArray(Charsets.UTF_8)
                 val parsedPayload = parseBackup(text)
                 val envelope = BI.buildEnvelope(payload, backupInventory(parsedPayload))
@@ -354,7 +358,8 @@ fun DataToolsScreen(env: AppEnv) {
                 }
                 message = "Backup saved and integrity checked (${plural(n, "entry", "entries")}" +
                     (if (memPhotos.length() > 0) ", ${plural(memPhotos.length(), "memory photo", "memory photos")}" else "") +
-                    "). It includes your Only me records, so keep it somewhere safe."
+                    "). It includes your Only me records, so keep it somewhere safe." +
+                    (if (unreadable > 0) " ${plural(unreadable, "picture is", "pictures are")} not on this phone and not in the file: make a backup on the phone that added ${if (unreadable == 1) "it" else "them"} too." else "")
                 busy = false
                 if (reset != null) runReset(recordsToReset(reset, fresh))
             } catch (e: Exception) {

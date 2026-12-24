@@ -60,7 +60,9 @@ object BackupIntegrity {
         val localPhotos: Map<String, ByteArray> = emptyMap(),
         val memoryPhotos: Map<String, List<ByteArray>> = emptyMap(),
         /** Exact photo ids and part counts derived from memory record metadata. Never inferred from fetched parts. */
-        val expectedMemoryPartCounts: Map<String, Int>
+        val expectedMemoryPartCounts: Map<String, Int>,
+        /** Referenced pictures that are not on this phone (each is kept only on the phone that added it). The file names them. */
+        val absentLocalPhotos: Set<String> = emptySet()
     )
 
     data class AttachmentDigest(
@@ -268,7 +270,9 @@ object BackupIntegrity {
     ): Inventory {
         val localRefs = localPhotoRefs(records, limits)
         val localKeys = media.localPhotos.keys.toSortedSet()
-        val missingLocal = localRefs - localKeys
+        val misdeclared = media.absentLocalPhotos.filter { it in localKeys || it !in localRefs }
+        if (misdeclared.isNotEmpty()) throw InvalidBackup("Backup lists a picture as absent that it holds or does not use.")
+        val missingLocal = localRefs - localKeys - media.absentLocalPhotos
         if (missingLocal.isNotEmpty()) throw InvalidBackup("Backup is incomplete: missing local photo ${missingLocal.first()}.")
         val extraLocal = localKeys - localRefs
         if (extraLocal.isNotEmpty()) throw InvalidBackup("Backup contains unreferenced local photo ${extraLocal.first()}.")

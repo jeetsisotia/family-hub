@@ -25,7 +25,10 @@ require("export payload is v4", '.put("version", BI.VERSION)' in backup)
 
 save = source[source.index("    val saveBackup"):source.index("    val openBackup")]
 ordered(save, "fetchParts", "backupJson", "BI.buildEnvelope", "openOutputStream", "readBackup(BI.readBounded(it))", "runReset")
-require("unreadable local media blocks export/reset", "if (unreadable != 0)" in save)
+# A picture is stored only on the phone that added it, so blocking on one would stop every family backup.
+require("absent pictures are named in the file", '.put("absentPhotos", JSONArray(absent))' in backup)
+require("absent pictures are reported to the person", "not on this phone and not in the file" in save)
+require("absent pictures do not stop the backup", "if (unreadable != 0)" not in save)
 require("reset requires verified v4 readback", "!readBack.integrityVerified" in save and "readBack.version != BI.VERSION" in save)
 
 read = source[source.index("private fun readBackup"):source.index("/**\n * Backup, restore")]

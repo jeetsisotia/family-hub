@@ -27,4 +27,7 @@ require("restore create must not merge into an existing record", "SetOptions.mer
 require("restore create must not delete either scope", "tx.delete" not in body)
 require("restore create must not use a non-transactional document write", ".document(id).set" not in body)
 
+require("only a private restore may skip a family section the member cannot read",
+        "if (!private || e.code !=" in body and "Code.PERMISSION_DENIED) throw e" in body and body.count("create(readOtherScope = false)") == 1)
+
 print("PASS restore create-if-missing transaction source guard")
