@@ -56,6 +56,9 @@ object LoanPayments {
 
     fun isEvent(r: Map<String, Any?>): Boolean = r.str("loanEvent") in Ledger.LOAN_EVENTS
 
+    /** The form saves a new entry under an id it reserved, so it passes only that id and the space: there is no earlier record to compare. */
+    fun isReservedId(existing: Map<String, Any?>): Boolean = existing.keys.all { it == "id" || it == "_private" }
+
     /** The opened record is not authority for a mutation. Compare it with the current transaction read. */
     fun requireFreshExpense(opened: Map<String, Any?>, current: Map<String, Any?>) {
         require(Ledger.id(opened).isNotBlank() && Ledger.id(opened) == Ledger.id(current) &&

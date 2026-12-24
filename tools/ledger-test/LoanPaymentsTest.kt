@@ -236,6 +236,8 @@ fun main() {
         check("fresh guard refuses stale ${changed.keys.joinToString()}", runCatching { LoanPayments.requireFreshExpense(opened, opened + changed) }.isFailure)
     }
     check("path-only input is not a fresh opened expense", runCatching { LoanPayments.requireFreshExpense(mapOf("id" to "fresh"), opened) }.isFailure)
+    check("a new entry saved under its reserved id is not treated as an edit", LoanPayments.isReservedId(mapOf("id" to "n", "_private" to true)))
+    check("an opened expense is treated as an edit", !LoanPayments.isReservedId(opened))
     check("unlinked deletion is allowed", runCatching { LoanPayments.requireUnlinkedDelete(opened) }.isSuccess)
     for (linked in listOf(mapOf("refundAmount" to 100.0), mapOf("pendingLoanCredit" to true), mapOf("refundOf" to "p"), mapOf("refundAppliedPaise" to 100L), mapOf("importedRenewal" to true), mapOf("mergedInto" to "debit"), mapOf("loanLinkUndo" to emptyMap<String, Any?>()), mapOf("loanLinkMergedUndo" to emptyMap<String, Any?>()), mapOf("emiLinkUndo" to emptyMap<String, Any?>()), mapOf("emiLinkedAt" to now))) {
         check("generic delete holds linked ${linked.keys.joinToString()}", runCatching { LoanPayments.requireUnlinkedDelete(opened + linked) }.isFailure)

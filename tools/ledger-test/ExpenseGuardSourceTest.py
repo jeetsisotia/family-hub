@@ -1,0 +1,14 @@
+"""The stale-edit guard must keep offline edits and new entries working (source check; behaviour is covered on the emulator)."""
+import pathlib, sys
+root = pathlib.Path(__file__).resolve().parents[2] / "app/src/main/java/com/familyhub/app"
+repo = (root / "data/remote/RecordRepository.kt").read_text()
+start = repo.index("private suspend fun mutateFreshExpense")
+guard = repo[start:repo.index("private fun renewalClaims(raw", start)]
+checks = {
+    "online check and write share a transaction": "runTransaction" in guard and "checked(tx.get(ref))" in guard,
+    "only a missing connection falls back": "Code.UNAVAILABLE) throw e" in guard,
+    "offline uses the phone's copy and the same check": "Source.CACHE" in guard and "checked(cached)" in guard,
+    "a new entry under a reserved id is not an edit": "!com.familyhub.app.money.LoanPayments.isReservedId(existing)" in repo,
+}
+for name, ok in checks.items(): print("PASS" if ok else "FAIL", name)
+sys.exit(0 if all(checks.values()) else 1)

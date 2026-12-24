@@ -285,26 +285,53 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
         }
     }
 
-    /** A transaction read and its write share the same optimistic transaction, including on retry. */
-    private suspend fun mutateFreshExpense(
-        familyId: String, uid: String, opened: Rec,
-        write: (com.google.firebase.firestore.Transaction, DocumentReference, Rec) -> Unit
-    ) {
+    /** What a guarded expense change writes once the current record has been checked. */
+    private sealed interface ExpenseWrite {
+        data class Merge(val fields: Map<String, Any?>) : ExpenseWrite
+        data class Update(val fields: Map<String, Any?>) : ExpenseWrite
+        data object Remove : ExpenseWrite
+    }
+
+    /**
+     * Checks the opened record against the current one, then writes. Online the check and write share one
+     * transaction. A transaction cannot run without a connection, so offline the same check uses this phone's
+     * copy and the write is queued; the caller waits for the server's answer exactly as it did before.
+     */
+    private suspend fun mutateFreshExpense(familyId: String, uid: String, opened: Rec, plan: (Rec) -> ExpenseWrite) {
         val auth = FirebaseAuth.getInstance()
         val account = checkNotNull(auth.currentUser?.takeIf { it.uid == uid }) { "Sign in to change a transaction." }
-        val id = Ledger.id(opened)
-        require(id.isNotBlank()) { "Reopen this transaction before changing it." }
+        require(Ledger.id(opened).isNotBlank()) { "Reopen this transaction before changing it." }
         val personal = Ledger.isPersonal(opened)
-        val ref = target(familyId, uid, "expenses", personal).document(id)
-        firestore.runTransaction { tx ->
-            tx.checkFinanceScope(auth, account, familyId, personal)
-            val snapshot = tx.get(ref)
+        val ref = target(familyId, uid, "expenses", personal).document(Ledger.id(opened))
+        fun checked(snapshot: com.google.firebase.firestore.DocumentSnapshot): ExpenseWrite {
             val current = SyncMath.documentRecord(snapshot.id, checkNotNull(snapshot.data) { "Transaction not found." }, personal)
             com.familyhub.app.money.LoanPayments.requireFreshExpense(opened, current)
+            val write = plan(current)
             check(auth.currentUser === account) { "The signed-in account changed." }
-            write(tx, ref, current)
-            check(auth.currentUser === account) { "The signed-in account changed." }
-        }.await()
+            return write
+        }
+        try {
+            firestore.runTransaction { tx ->
+                tx.checkFinanceScope(auth, account, familyId, personal)
+                when (val w = checked(tx.get(ref))) {
+                    is ExpenseWrite.Merge -> tx.set(ref, w.fields, SetOptions.merge())
+                    is ExpenseWrite.Update -> tx.update(ref, w.fields)
+                    ExpenseWrite.Remove -> tx.delete(ref)
+                }
+                null
+            }.await()
+        } catch (e: com.google.firebase.firestore.FirebaseFirestoreException) {
+            if (e.code != com.google.firebase.firestore.FirebaseFirestoreException.Code.UNAVAILABLE) throw e
+            val cached = try { ref.get(com.google.firebase.firestore.Source.CACHE).await() }
+            catch (x: com.google.firebase.firestore.FirebaseFirestoreException) {
+                throw IllegalStateException("This transaction is not on the phone yet. Try again when online.")
+            }
+            when (val w = checked(cached)) {
+                is ExpenseWrite.Merge -> ref.set(w.fields, SetOptions.merge())
+                is ExpenseWrite.Update -> ref.update(w.fields)
+                ExpenseWrite.Remove -> ref.delete()
+            }.await()
+        }
     }
 
     private fun renewalClaims(raw: Any?): Map<String, String> = (raw as? Map<*, *>)?.mapNotNull { (key, value) ->
@@ -643,14 +670,14 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
         val ref = if (!id.isNullOrBlank()) dest.document(id) else if (existing == null && !newId.isNullOrBlank()) dest.document(newId) else dest.document()
         // Remembered so the assistant can offer Undo on a record it has just added.
         if (existing == null) lastCreated = Created(collection, ref.id, private)
-        if (collection == "expenses" && existing != null && wasPrivate == private) {
-            mutateFreshExpense(familyId, uid, existing) { tx, source, current ->
+        if (collection == "expenses" && existing != null && wasPrivate == private && !com.familyhub.app.money.LoanPayments.isReservedId(existing)) {
+            mutateFreshExpense(familyId, uid, existing) { current ->
                 guardRefundEdit(collection, current)
                 if (data["isDeleted"] == true) com.familyhub.app.money.LoanPayments.requireUnlinkedDelete(current)
                 val (writes, removes) = com.familyhub.app.money.StoredMerge.split(clean(data))
                 val payload = HashMap<String, Any?>(writes)
                 removes.forEach { payload[it] = FieldValue.delete() }
-                if (payload.isNotEmpty()) tx.set(source, payload, SetOptions.merge())
+                ExpenseWrite.Merge(payload)
             }
         } else if (existing != null && !id.isNullOrBlank() && wasPrivate != private) {
             require((existing["renewalClaims"] as? Map<*, *>).isNullOrEmpty()) {
@@ -692,10 +719,10 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
         if (fields.isEmpty()) return
         guardRefundEdit(collection, rec, fields.keys)
         if (collection == "expenses") {
-            mutateFreshExpense(familyId, uid, rec) { tx, ref, current ->
+            mutateFreshExpense(familyId, uid, rec) { current ->
                 guardRefundEdit(collection, current, fields.keys)
                 if (fields["isDeleted"] == true) com.familyhub.app.money.LoanPayments.requireUnlinkedDelete(current)
-                tx.update(ref, fields)
+                ExpenseWrite.Update(fields)
             }
         } else target(familyId, uid, collection, rec[PRIVATE_FLAG] == true).document(id).update(fields).await()
     }
@@ -1016,11 +1043,11 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
         val id = rec["id"] as? String ?: return
         if (collection == "expenses") {
             val now = System.currentTimeMillis()
-            mutateFreshExpense(familyId, uid, rec) { tx, ref, current ->
+            mutateFreshExpense(familyId, uid, rec) { current ->
                 guardRefundEdit(collection, current)
                 com.familyhub.app.money.LoanPayments.requireUnlinkedDelete(current)
-                if (Ledger.isPersonal(current)) tx.delete(ref)
-                else tx.update(ref, mapOf("isDeleted" to true, "deletedAt" to now, "deletedByUid" to uid))
+                if (Ledger.isPersonal(current)) ExpenseWrite.Remove
+                else ExpenseWrite.Update(mapOf("isDeleted" to true, "deletedAt" to now, "deletedByUid" to uid))
             }
         } else if (rec[PRIVATE_FLAG] == true) {
             privateCol(uid, collection).document(id).delete().await()
