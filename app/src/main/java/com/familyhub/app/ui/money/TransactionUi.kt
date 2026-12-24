@@ -194,12 +194,12 @@ fun TransactionRow(
 /** Refund candidates for a spend: credits within 60 days after it, not already merged, not larger than it. */
 fun refundCandidates(spend: Rec, all: List<Rec>): List<Rec> {
     val t = spend.lng("dateMillis") ?: 0L
-    val remaining = Ledger.paise(Ledger.spendAmount(spend))
+    val remaining = Ledger.paise(Ledger.spendAmount(spend)) + Ledger.loanExcessDuePaise(listOf(spend))
     val merchant = spend.str("title").lowercase().take(6)
     return all.filter { r ->
         (r[PRIVATE_FLAG] == true) == (spend[PRIVATE_FLAG] == true) && recKey(r) != recKey(spend) && !r.bool("isDeleted") &&
-            r.str("type") == "INCOME" && r.str("refundOf").isBlank() && Ledger.paiseOf(r) in 1L..remaining &&
-            (r.lng("dateMillis") ?: 0L) in (t - 86_400_000L)..(t + 60L * 86_400_000L)
+            r.str("type") == "INCOME" && Ledger.isPosted(r) && r.str("refundOf").isBlank() && Ledger.paiseOf(r) in 1L..remaining &&
+            (r.bool("pendingLoanCredit") || (r.lng("dateMillis") ?: 0L) in (t - 86_400_000L)..(t + 60L * 86_400_000L))
     }.sortedWith(
         compareByDescending<Rec> { merchant.isNotBlank() && it.str("title").lowercase().contains(merchant) }
             .thenByDescending { "refund" in it.str("title").lowercase() || "reversal" in it.str("title").lowercase() }
@@ -215,7 +215,7 @@ fun refundTargets(refund: Rec, all: List<Rec>): List<Rec> {
     return all.filter { r ->
         (r[PRIVATE_FLAG] == true) == (refund[PRIVATE_FLAG] == true) && recKey(r) != recKey(refund) && Ledger.isSpend(r) &&
             credit in 1L..(Ledger.paise(Ledger.spendAmount(r)) + Ledger.loanExcessDuePaise(listOf(r))) &&
-            (r.lng("dateMillis") ?: 0L) in (t - 60L * 86_400_000L)..(t + 86_400_000L)
+            (refund.bool("pendingLoanCredit") || (r.lng("dateMillis") ?: 0L) in (t - 60L * 86_400_000L)..(t + 86_400_000L))
     }.sortedWith(
         compareByDescending<Rec> { merchant.isNotBlank() && it.str("title").lowercase().contains(merchant) }
             .thenByDescending { it.lng("dateMillis") ?: 0L }
@@ -310,6 +310,13 @@ fun TransactionSheet(
     val displayAmount = Ledger.transactionDisplayAmount(rec)
     var showCategories by remember { mutableStateOf(false) }
     var showRefunds by remember(rec.str("id"), Ledger.isPersonal(rec)) { mutableStateOf(false) }
+    var selectedLoanRefund by remember(rec.str("id"), Ledger.isPersonal(rec)) { mutableStateOf<Pair<Rec, Rec>?>(null) }
+    selectedLoanRefund?.let { (purchase, credit) ->
+        GlassDialog(onDismissRequest = { selectedLoanRefund = null }, title = { Text("Link this credit?") },
+            text = { Text("Declared loan excess is repaid first; only the remainder reduces spending. Principal corrections are separate.") },
+            confirmButton = { TextButton(onClick = { selectedLoanRefund = null; onRefund?.invoke(purchase, credit, false) }) { Text("Link") } },
+            dismissButton = { TextButton(onClick = { selectedLoanRefund = null }) { Text("Cancel") } })
+    }
     var showReconciliation by remember(rec.str("id"), Ledger.isPersonal(rec)) { mutableStateOf(false) }
     var showRenewals by remember(rec.str("id"), Ledger.isPersonal(rec)) { mutableStateOf(false) }
     var renewalSearch by remember(rec.str("id"), Ledger.isPersonal(rec)) { mutableStateOf("") }
@@ -454,7 +461,11 @@ fun TransactionSheet(
                 if (type != "TRANSFER" && type != "CARD_PAYMENT") AssistChip(onClick = { showCategories = true }, label = { Text(if (needsCat) "Choose category" else "Category") }, leadingIcon = { Icon(Icons.Outlined.Category, contentDescription = null) })
                 if (onPrivateNotes != null) AssistChip(onClick = onPrivateNotes, label = { Text("Notes") }, leadingIcon = { Icon(Icons.Outlined.Description, contentDescription = null) })
             }
-            if (renewal || Ledger.hasRefundLink(rec)) { if (!renewal) Text("Unlink refunds before editing or deleting this entry.", style = MaterialTheme.typography.bodySmall) }
+            if (rec.bool("pendingLoanCredit")) {
+                Text("Credit awaiting allocation. Any recorded account posting is retained; net worth is provisional until you link it to the correct payment under More actions.", style = MaterialTheme.typography.bodySmall)
+            } else if (!renewal && Ledger.hasRefundLink(rec)) {
+                Text("Unlink refunds before editing or deleting this entry.", style = MaterialTheme.typography.bodySmall)
+            }
             var showDetails by remember(rec["id"]) { mutableStateOf(false) }
             if (statementSource != null || (sourceKey.startsWith("sms-") && originalOwnerUid.isNotBlank())) {
                 TextButton(onClick = { showDetails = !showDetails }) { Text(if (showDetails) "Hide original entry" else "Original entry") }
@@ -553,13 +564,16 @@ fun TransactionSheet(
                         Ledger.live(it) && (it[PRIVATE_FLAG] == true) == (rec[PRIVATE_FLAG] == true) && it.str("id") == linked
                     } else null
                     if (linked.isBlank() && (type == "INCOME" || Ledger.isSpend(rec))) {
-                        SheetAction(Icons.Outlined.CallMerge, if (type == "INCOME") "This is a refund…" else "Merge a refund") {
+                        SheetAction(Icons.Outlined.CallMerge, if (rec.bool("pendingLoanCredit")) "Link credit to payment…" else if (type == "INCOME") "This is a refund…" else "Merge a refund") {
                             showRefunds = !showRefunds
                         }
                         if (showRefunds) {
                             val matches = if (type == "INCOME") refundTargets(rec, all) else refundCandidates(rec, all)
                             RefundPicker(matches, empty = "No eligible entries in this space.") { match ->
-                                if (type == "INCOME") onRefund(match, rec, false) else onRefund(rec, match, false)
+                                val purchase = if (type == "INCOME") match else rec
+                                val credit = if (type == "INCOME") rec else match
+                                if (Ledger.loanExcessPaise(purchase) > 0L || credit.bool("pendingLoanCredit")) selectedLoanRefund = purchase to credit
+                                else onRefund(purchase, credit, false)
                             }
                         }
                     }

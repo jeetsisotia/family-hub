@@ -29,6 +29,20 @@ jobs:
         with:
           persist-credentials: false
 
+      # All agents share one GitHub account, so a commit's name proves nothing. Require GitHub's verified signature from
+      # an authorised writer, or an exact id pinned after review (tools/ci/reviewed_commits.txt).
+      - name: Check every new commit is from an authorised writer
+        if: github.event_name == 'pull_request'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GIT_DIR: ${{ runner.temp }}/history.git
+        # History only, in a bare copy: nothing from it is checked out or run. The merge ref's parents are main and the PR head.
+        run: |
+          python3 -B tools/ci/check_writers_test.py
+          git clone --quiet --bare --filter=blob:none "https://github.com/$GITHUB_REPOSITORY" "$GIT_DIR"
+          git fetch --quiet origin "$GITHUB_REF"
+          python3 -B tools/ci/check_writers.py "FETCH_HEAD^1" "FETCH_HEAD^2"
+
       - name: Check the parallel emulator smoke shards
         run: |
           python3 -c 'import yaml' 2>/dev/null || python3 -m pip install --quiet --break-system-packages PyYAML
@@ -91,6 +105,8 @@ jobs:
           run "Loan accounting: prepayment, closure, reversal (LoanLedgerTest)" $W/loan-ledger.jar
           (cd tools/ledger-test && kotlinc $W/Ledger.kt $A/money/EmiLink.kt $A/money/LoanPayments.kt LoanPaymentsTest.kt -include-runtime -d $W/loan-payments.jar 2>&1 | grep -v warning || true)
           run "Loan repayments: principal is not spending, one atomic record, no double deduction (LoanPaymentsTest)" $W/loan-payments.jar
+          python3 tools/ledger-test/ExpenseGuardSourceTest.py || fails=$((fails + 1))
+          mkdir -p "$W/ai-proof"; javac -d "$W/ai-proof" "$A"/money/scope/*.java tools/ai-expense-test/AiExpenseProofTest.java && java -cp "$W/ai-proof" "$(sed -n 's/^package \(.*\);/\1./p' tools/ai-expense-test/AiExpenseProofTest.java)AiExpenseProofTest" || fails=$((fails + 1))
           (cd tools/ledger-test && kotlinc $W/Ledger.kt $A/money/EmiLink.kt $A/money/LoanPayments.kt LoanMaturityTest.kt -include-runtime -d $W/loan-maturity.jar 2>&1 | grep -v warning || true)
           run "Loan closing after maturity: before, on and 1/30/60/365 days after; partial, overpayment, reversal, net worth (LoanMaturityTest, LOAN-6)" $W/loan-maturity.jar
           (cd tools/ledger-test && kotlinc $W/Ledger.kt $A/money/ForeignMoney.kt ForeignMoneyTest.kt -include-runtime -d $W/foreign-money.jar 2>&1 | grep -v warning || true)
@@ -211,6 +227,8 @@ jobs:
           run "QA health input checks (QaHealthChecksTest)" $W/qa-hc.jar
           (cd tools/notify-test && kotlinc $A/notify/policy/NotificationPolicy.kt QaNotificationPolicyTest.kt -include-runtime -d $W/qa-npol.jar 2>&1 | grep -v warning || true)
           run "QA notification alert and lock-screen policy (QaNotificationPolicyTest)" $W/qa-npol.jar
+          kotlinc tools/notify-test/QaNotificationChannelTest.kt -include-runtime -d "$W/qa-channels.jar"
+          QA_STRICT_NOTIF=1 run "Notification channel source audit (strict)" "$W/qa-channels.jar"
           (cd tools/call-test && kotlinc $A/calling/GroupCallMath.kt GroupCallTest.kt -include-runtime -d $W/call.jar 2>&1 | grep -v warning || true)
           run "Group calls (call-test)" $W/call.jar
           if bash tools/call-test/run-session-isolation.sh; then

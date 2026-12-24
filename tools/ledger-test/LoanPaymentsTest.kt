@@ -171,6 +171,78 @@ fun main() {
     check("REV-1: a reversed loan payment is not posted and not spending", !Ledger.isPosted(xi + ("reversed" to true)) && !Ledger.isSpend(xi + ("reversed" to true)) && Ledger.isPosted(xi + ("reversed" to false)))
     check("REV-1: restoring a reversed payment counts it again", Ledger.isSpend(xi + ("reversed" to false)))
 
+    // EXCESS-1b: the actual loan-detail history and summary use the same excess-first arithmetic as net worth.
+    val historyPayment = rec3 + ("id" to "history-payment")
+    for ((refund, expectedDue, expectedSpend) in listOf(
+        Triple(0.0, 120_000L, 380_000L), Triple(1_000.0, 20_000L, 380_000L),
+        Triple(1_200.0, 0L, 380_000L), Triple(2_000.0, 0L, 300_000L)
+    )) {
+        val row = historyPayment + ("refundAmount" to refund)
+        val rows = LoanPayments.history("L1", listOf(row), false)
+        val totals = LoanPayments.summary("L1", rows, false)
+        check("EXCESS-1b: refund $refund shows only remaining excess and net spending in detail", rows.size == 1 &&
+            totals.excess == expectedDue && totals.netSpend == expectedSpend && totals.cashOut == 80_500_000L &&
+            totals.principal == 80_000_000L && totals.expense == 380_000L &&
+            totals.excess == Ledger.loanExcessDuePaise(rows) && totals.netSpend == Ledger.paise(Ledger.spendAmount(row)))
+    }
+    val reversedHistory = historyPayment + mapOf("reversed" to true, "refundAmount" to 1_000.0)
+    val restoredHistory = reversedHistory + ("reversed" to false)
+    val invalidHistory = listOf(
+        historyPayment + ("id" to "merged") + ("mergedInto" to "bank"),
+        historyPayment + ("id" to "deleted") + ("isDeleted" to true),
+        historyPayment + ("id" to "wrong-space") + ("_private" to true),
+        historyPayment + ("id" to "wrong-loan") + ("loanId" to "L2"),
+        historyPayment + ("id" to "pending") + ("status" to "PENDING"),
+        reversedHistory + ("id" to "failed-reversed") + ("status" to "FAILED"),
+        reversedHistory + ("id" to "unpaid-reversed") + ("isPaid" to false),
+        historyPayment + ("id" to "not-emi") + ("type" to "EXPENSE"),
+        historyPayment + ("id" to "not-event") + ("loanEvent" to ""),
+        historyPayment + ("id" to "")
+    )
+    val historyOnly = LoanPayments.history("L1", invalidHistory + reversedHistory, false)
+    check("REV-1 detail: reversed formerly posted payment stays reachable; merged, deleted, foreign-scope, pending and malformed rows stay out", historyOnly == listOf(reversedHistory))
+    check("REV-1 detail: visible reversed payment contributes nothing to the posted summary", LoanPayments.summary("L1", historyOnly, false).let { it.cashOut == 0L && it.principal == 0L && it.excess == 0L && it.netSpend == 0L })
+    check("REV-1 detail: restoring resumes the same pending excess and spending", LoanPayments.summary("L1", LoanPayments.history("L1", listOf(restoredHistory), false), false).let { it.cashOut == 80_500_000L && it.excess == 20_000L && it.netSpend == 380_000L })
+    check("REV-1 detail: private history stays private", LoanPayments.history("L1", listOf(historyPayment, historyPayment + ("_private" to true)), true).single()["_private"] == true)
+    check("REV-1 detail: a blank loan route opens no history", LoanPayments.history("", listOf(historyPayment + ("loanId" to "")), false).isEmpty())
+    val legacyHistory = historyPayment.filterKeys { it !in LoanPayments.PART_FIELDS } + ("id" to "legacy-history")
+    check("EXCESS-1b: pre-split history has no invented parts; its spending matches Ledger", LoanPayments.summary("L1", LoanPayments.history("L1", listOf(legacyHistory), false), false).let { it.excess == 0L && it.principal == 0L && it.netSpend == Ledger.paise(Ledger.spendAmount(legacyHistory)) })
+
+    // EXCESS-1c: detached lender credits retain the cash posting and require explicit allocation.
+    val lenderPayment = historyPayment + mapOf("accountId" to "A1", "refundAmount" to 0.0)
+    for (refund in listOf(1000.0, 1200.0, 2000.0)) {
+        val credit = mapOf<String, Any?>("id" to "credit", "type" to "INCOME", "amountInr" to refund, "isPaid" to true, "accountId" to "A1", "dateMillis" to now)
+        val link = Ledger.refundChange(lenderPayment, credit, false)!!
+        val paid = lenderPayment + link.purchase; val linked = credit + link.credit
+        val undo = Ledger.refundChange(paid, linked, true)!!
+        val restored = paid + undo.purchase; val pending = linked + undo.credit
+        check("EXCESS-1c: $refund retained as bank cash, not income/spending refund", pending["pendingLoanCredit"] == true && !Ledger.isIncome(pending) && !Ledger.isRefund(pending) && Ledger.pendingLoanCreditPaise(pending) == Ledger.paise(refund) && Ledger.accountBalance(acct, listOf(restored, pending), emptyList(), now).balance == Ledger.accountBalance(acct, listOf(paid, linked), emptyList(), now).balance)
+        check("EXCESS-1c: $refund relinks exactly once and refuses reversed/foreign payment", Ledger.hasRefundLink(pending) && !Ledger.canChangePostingStatus(pending) && Ledger.refundChange(restored, pending, true) == null && runCatching { Ledger.refundChange(restored + ("reversed" to true), pending, false) }.isFailure && runCatching { Ledger.refundChange(restored, pending + ("_private" to true), false) }.isFailure && Ledger.refundChange(restored, pending, false) == link)
+        check("EXCESS-1c: malformed old flags cannot misclassify held credit", !Ledger.isIncome(pending + ("notExpense" to false)) && !Ledger.isRefund(pending + ("isRefund" to true)))
+    }
+    check("principal correction is not inferred from lender credit", runCatching { Ledger.refundChange(lenderPayment, mapOf("id" to "too-large", "type" to "INCOME", "amountInr" to 5001.0), false) }.isFailure)
+
+    // EDIT-1b persisted-state guard: stale forms must never overwrite a new link or resurrect a deleted expense.
+    val opened = mapOf<String, Any?>("id" to "fresh", "type" to "EXPENSE", "amountInr" to 1000.0, "dateMillis" to now, "updatedAt" to 1L)
+    check("same current expense passes the fresh guard", runCatching { LoanPayments.requireFreshExpense(opened, opened.toMap()) }.isSuccess)
+    check("family marker absence vs false is equivalent", runCatching { LoanPayments.requireFreshExpense(opened + ("_private" to false), opened) }.isSuccess)
+    check("private record has its own identity", runCatching { LoanPayments.requireFreshExpense(opened + ("_private" to true), opened) }.isFailure)
+    for (changed in listOf(
+        mapOf("id" to "other"), mapOf("isDeleted" to true), mapOf("amountInr" to 500.0), mapOf("updatedAt" to 2L),
+        mapOf("refundAmount" to 100.0), mapOf("refundOf" to "ref"), mapOf("pendingLoanCredit" to true),
+        mapOf("type" to "EMI", "loanId" to "L1", "principalPaise" to 100_000L), mapOf("importedRenewal" to true),
+        mapOf("reversed" to true), mapOf("title" to "Changed while open"), mapOf("unknownFutureField" to 1L)
+    )) {
+        check("fresh guard refuses stale ${changed.keys.joinToString()}", runCatching { LoanPayments.requireFreshExpense(opened, opened + changed) }.isFailure)
+    }
+    check("path-only input is not a fresh opened expense", runCatching { LoanPayments.requireFreshExpense(mapOf("id" to "fresh"), opened) }.isFailure)
+    check("a new entry saved under its reserved id is not treated as an edit", LoanPayments.isReservedId(mapOf("id" to "n", "_private" to true)))
+    check("an opened expense is treated as an edit", !LoanPayments.isReservedId(opened))
+    check("unlinked deletion is allowed", runCatching { LoanPayments.requireUnlinkedDelete(opened) }.isSuccess)
+    for (linked in listOf(mapOf("refundAmount" to 100.0), mapOf("pendingLoanCredit" to true), mapOf("refundOf" to "p"), mapOf("refundAppliedPaise" to 100L), mapOf("importedRenewal" to true), mapOf("mergedInto" to "debit"), mapOf("loanLinkUndo" to emptyMap<String, Any?>()), mapOf("loanLinkMergedUndo" to emptyMap<String, Any?>()), mapOf("emiLinkUndo" to emptyMap<String, Any?>()), mapOf("emiLinkedAt" to now))) {
+        check("generic delete holds linked ${linked.keys.joinToString()}", runCatching { LoanPayments.requireUnlinkedDelete(opened + linked) }.isFailure)
+    }
+
     println(if (fails == 0) "ALL PASSED ($n checks)" else "FAILURES: $fails")
     if (fails > 0) System.exit(1)
 }
