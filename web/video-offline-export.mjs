@@ -28,7 +28,7 @@ function checkPackets(plan,packets,limit){
 // Extract only a structurally valid MPEG-4 audio DecoderSpecificInfo;
 // never put the entire descriptor inside another MP4 esds box.
 export function aacSpecificConfig53(description){
-  const invalid=()=>new Error('Invalid AAC decoder configuration before calibration (length '+(description?.length??0)+', prefix '+(description?Array.from(description.subarray(0,2)).join(','):'missing')+').');
+  const invalid=(detail='')=>new Error('Invalid AAC decoder configuration before calibration (length '+(description?.length??0)+', prefix '+(description instanceof Uint8Array?Array.from(description.subarray(0,2)).join(','):'missing')+(detail?', '+detail:'')+').');
   if(!(description instanceof Uint8Array)||description.length<2||description.length>64)throw invalid();
   let config=description;
   if(description[0]===3){
@@ -50,15 +50,17 @@ export function aacSpecificConfig53(description){
     // OCR fields are not part of the local single-stream encoder cookie.
     if(es.end!==description.length||es.end-es.start<3||(description[es.start+2]&0xe0))throw invalid();
     const decoder=read(es.start+3,es.end,4);
-    // ISO/IEC 14496-3 audio object type, audio stream type, reserved bit.
-    if(decoder.end-decoder.start<13||description[decoder.start]!==0x40||description[decoder.start+1]!==0x15)throw invalid();
+    // CoreAudio/WebKit bug 302253 emits 0x14 (reserved LSB clear),
+    // while ISO audio stream descriptors normally use 0x15. Accept only
+    // these two exact audio stream values; still validate the actual ASC.
+    if(decoder.end-decoder.start<13||description[decoder.start]!==0x40||![0x14,0x15].includes(description[decoder.start+1]))throw invalid('decoder type '+description[decoder.start]+', stream '+description[decoder.start+1]);
     const specific=read(decoder.start+13,decoder.end,5);
     if(specific.end!==decoder.end)throw invalid();
     const sl=read(decoder.end,es.end,6);
     if(sl.end!==es.end||sl.end-sl.start!==1||description[sl.start]!==2)throw invalid();
     config=description.slice(specific.start,specific.end);
   }
-  if(config.length<2||config[0]!==0x11||(config[1]&0xf8)!==0x90)throw invalid();
+  if(config.length<2||config[0]!==0x11||(config[1]&0xf8)!==0x90)throw invalid('ASC length '+config.length+', prefix '+Array.from(config.subarray(0,2)).join(','));
   return config;
 }
 // A fixed 48 kHz stereo mix has exact sample boundaries at 30/60 FPS.

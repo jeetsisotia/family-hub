@@ -130,16 +130,19 @@ test('AAC calibration measures a unique leading delay and rejects ambiguous or c
  const wrong=decoded.slice();wrong.fill(0,7168+delay,9216+delay);assert.throws(()=>measureAacDelay53(source,wrong,maxDelay),/reliably/);
  const periodic=new Float32Array(n).fill(.1),repeat=new Float32Array(n+maxDelay).fill(.1);assert.throws(()=>measureAacDelay53(periodic,repeat,maxDelay),/reliably/);
 });
-// CoreAudio uses four-byte MPEG-4 descriptor lengths, including leading
-// continuation bytes. This fixture is structurally equivalent to the
-// 39-byte cookie observed from native WebKit's AAC encoder.
-const appleAacCookie=Uint8Array.of(3,128,128,128,34,0,1,0,4,128,128,128,20,0x40,0x15,
- 0,0,0,0,1,0xf4,0,0,1,0xf4,0,5,128,128,128,2,0x11,0x90,6,128,128,128,1,2);
+// WebKit bug 302253 documents the 39-byte Apple descriptor with the
+// reserved LSB clear (0x14). The published example is mono: adapt its
+// ASC to a stereo fixture, and keep the mono case as a negative test.
+const appleAacCookie=Uint8Array.of(3,128,128,128,34,0,0,0,4,128,128,128,20,0x40,0x14,
+ 0,24,0,0,0,0,0,0,0,0,0,5,128,128,128,2,0x11,0x90,6,128,128,128,1,2);
+const standardAacCookie=appleAacCookie.slice();standardAacCookie[14]=0x15;
 test('AAC config extracts only bounded valid Apple ES descriptors',()=>{
  const asc=Uint8Array.of(0x11,0x90);
  assert.equal(appleAacCookie.length,39);
  assert.deepEqual(aacSpecificConfig53(asc),asc);
  assert.deepEqual(aacSpecificConfig53(appleAacCookie),asc);
+ assert.deepEqual(aacSpecificConfig53(standardAacCookie),asc);
+ const mono=appleAacCookie.slice();mono[32]=0x88;assert.throws(()=>aacSpecificConfig53(mono),/ASC length 2, prefix 17,136/);
  for(const cut of [0,1,4,8,12,26,33,38])assert.throws(()=>aacSpecificConfig53(appleAacCookie.slice(0,cut)),/Invalid AAC/);
  for(const [offset,value] of [[1,0x81],[4,35],[7,0x80],[8,5],[12,19],[13,0x66],[14,0x11],[26,4],[30,3],[31,0x12],[32,0x88],[33,5],[37,2],[38,1]]){
   const corrupt=appleAacCookie.slice();corrupt[offset]=value;
@@ -147,7 +150,7 @@ test('AAC config extracts only bounded valid Apple ES descriptors',()=>{
  }
  assert.throws(()=>aacSpecificConfig53(Uint8Array.of(...appleAacCookie,0)),/Invalid AAC/);
 });
-for(const desc of [Uint8Array.of(0x11,0x90),appleAacCookie])test('AAC native zero-timestamp delay is verified before muxing and invalid calibration fails closed ('+desc.length+' byte config)',async()=>{
+for(const desc of [Uint8Array.of(0x11,0x90),appleAacCookie,standardAacCookie])test('AAC native zero-timestamp delay is verified before muxing and invalid calibration fails closed ('+desc.length+' byte config, stream '+(desc[14]??'ASC')+')',async()=>{
  const delay=2112,samples=48000,step=1024,instances=[];
  class Data{constructor(o){Object.assign(this,o);}close(){this.closed=true;}}
  class Encoder{
