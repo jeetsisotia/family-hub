@@ -1,0 +1,63 @@
+name: Intel native evidence (not a release gate)
+# Runs only on this branch. Standard runners, free for public repositories.
+# Question: with exact re-rendering in the app, do the cases waiting on macos-26 pass unchanged on macos-26-intel?
+on:
+  push:
+    branches: [probe-intel-native]
+permissions:
+  contents: read
+concurrency:
+  group: probe-intel-native
+  cancel-in-progress: true
+env:
+  STUDIO: e90560f1fb8fb43b5b0eecaa54909bec1fb0fff1
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - {group: timeline, case: all}
+          - {group: export, case: all}
+          - {group: offline, case: '2-3'}
+    runs-on: macos-26-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ env.STUDIO }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - run: bash tools/web-test/video-ci-ffmpeg-macos.sh
+      - run: npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright@1.62.1
+      - run: npx playwright install chromium webkit
+      - run: node tools/web-test/video-browser-matrix-w68.mjs "${{ matrix.group }}" "${{ matrix.case }}"
+        env:
+          VIDEO_NATIVE_HEADED: '0'
+          VIDEO_MATRIX_REPORT: report.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: intel-${{ matrix.group }}-${{ matrix.case }}
+          path: report.json
+          retention-days: 7
+  iphone-simulator:
+    runs-on: macos-26-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - run: node tools/web-test/ios-probe/run.mjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: iphone-simulator
+          path: ios-probe.*
+          retention-days: 7
