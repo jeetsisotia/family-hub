@@ -198,7 +198,7 @@ jobs:
           QA_STRICT_WORKOUT=1 run "QA workout records and water sync, strict (QaWorkoutWaterProbeTest)" $W/qa-wkwt.jar
           (cd tools/health-test && kotlinc $A/health/labs/LabResults.kt $A/health/inventory/MedicineExpiry.kt QaLabsExpiryTest.kt -include-runtime -d $W/qa-labs.jar 2>&1 | grep -v warning || true)
           run "QA lab results and medicine expiry engines (QaLabsExpiryTest)" $W/qa-labs.jar
-          (cd tools/health-test && kotlinc $A/health/labs/LabResults.kt $A/health/labs/LabRecords.kt $A/health/inventory/MedicineExpiry.kt LabRecordsTest.kt -include-runtime -d $W/labrec.jar 2>&1 | grep -v warning || true)
+          (cd tools/health-test && kotlinc $A/health/labs/LabResults.kt $A/health/labs/LabRecords.kt $A/health/inventory/MedicineExpiry.kt $A/family/Permissions.kt LabRecordsTest.kt -include-runtime -d $W/labrec.jar 2>&1 | grep -v warning || true)
           run "Lab results and expiry read from saved records (LabRecordsTest)" $W/labrec.jar
           (cd tools/health-test && kotlinc $A/health/inventory/InventoryEngine.kt QaInventoryEngineTest.kt -include-runtime -d $W/qa-inv.jar 2>&1 | grep -v warning || true)
           run "QA medicine inventory engine (QaInventoryEngineTest)" $W/qa-inv.jar

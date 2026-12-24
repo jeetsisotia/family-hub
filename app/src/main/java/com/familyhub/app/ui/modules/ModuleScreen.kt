@@ -258,7 +258,9 @@ fun ModuleScreen(
         if (existing == null) {
             data["createdByUid"] = uid
             data["createdByName"] = userName
-            if (def.autoCreatedAt) data["createdAtMillis"] = System.currentTimeMillis()
+            // Even an ongoing medicine without a start date needs a known creation boundary for adherence.
+            // Do not backfill legacy records; this branch runs only for new Android form records.
+            if (def.autoCreatedAt || tv == "medicine") data["createdAtMillis"] = System.currentTimeMillis()
         }
         def.postProcess?.invoke(data, uid, userName)
         if (tv == "medicine" && existing != null) {
@@ -939,12 +941,12 @@ private fun ModuleHeader(
                 // Each past day is judged by the schedule in force on it (kept in the history), so a change or a pause never re-judges it.
                 com.familyhub.app.health.HealthMath.MedPlan(
                     times = emptyList(),
-                    // Without a start date only today is counted, so earlier days are never shown as missed.
-                    start = r.lng("startMillis") ?: r.lng("createdAtMillis") ?: now,
-                    end = r.lng("endMillis"),
+                    // The historical schedule supplies each day's own course bounds and creation fallback.
+                    start = null,
+                    end = null,
                     taken = (r["taken"] as? Map<*, *>).orEmpty().filter { it.value == true }.keys.mapNotNull { it as? String }.toSet(),
                     skipped = (r["skipped"] as? Map<*, *>).orEmpty().filter { it.value == true }.keys.mapNotNull { it as? String }.toSet(),
-                    timesOn = { y, mo, d -> com.familyhub.app.health.MedicineModel.dueOnThen(r, zone, java.time.LocalDate.of(y, mo, d)).map { it.time.hour to it.time.minute } }
+                    timesOn = { y, mo, d -> com.familyhub.app.health.MedicineModel.adherenceTimesOn(r, zone, java.time.LocalDate.of(y, mo, d), now) }
                 )
             }
             val a = com.familyhub.app.health.HealthMath.adherence(plans, now)

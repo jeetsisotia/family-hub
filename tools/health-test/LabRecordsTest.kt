@@ -71,6 +71,21 @@ fun main() {
     check(MedicineExpiry.of(mapOf("expiry" to "12/2026"), today) == ExpiryState.EXPIRES_SOON, "this month still runs to its last day")
     check(MedicineExpiry.of(mapOf("expiry" to "02/2027"), today) == ExpiryState.OK, "later is quiet")
 
+    // Records saved by earlier versions: nothing new is shown, asked for or changed
+    val oldReport = mapOf<String, Any?>("id" to "o", "type" to "health", "category" to "Medical report", "title" to "Blood test", "memberName" to "Asha", "dateMillis" to noon("2025-05-01"), "notes" to "HbA1c 5.8")
+    check(LabRecords.problem(oldReport) == null && LabRecords.from(oldReport, zone) == null && LabRecords.lines(listOf(oldReport), zone).isEmpty(), "an older report still saves and is never read as a result, even with numbers in its notes")
+    check(LabRecords.problem(oldReport + LabRecords.TEXT_FIELDS.associateWith { "" } + (LabRecords.DATE to null)) == null, "an older report edited in the new form needs nothing more")
+
+    // Health set to None: results and pack dates are ordinary Health records, so the app never loads them
+    val none = mapOf("health" to "none"); val perm = com.familyhub.app.family.Permissions
+    for (t in listOf(r.let { ok["type"] as String }, "medicine")) {
+        check(perm.sectionOf("items", t) == "health", "$t belongs to Health")
+        check(!perm.canSee(none, perm.sectionOf("items", t), false) && t !in perm.visibleItemTypes(none, false), "$t is not loaded for a member with Health set to None")
+    }
+    check(perm.restricted(none, false), "such a member loads records by kind, never everything")
+    val rules = listOf("firebase/firestore.rules", "../../firebase/firestore.rules").map { java.io.File(it) }.first { it.isFile }.readText()
+    check(Regex("function healthTypes\\(\\) \\{ return \\[[^\\]]*'health', 'medicine'").containsMatchIn(rules), "the server rules hold both kinds in the Health section")
+
     println("LabRecords: $checks checks, $fails failures")
     if (fails > 0) kotlin.system.exitProcess(1)
     println("ALL PASSED")
