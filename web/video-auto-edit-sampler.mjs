@@ -175,9 +175,21 @@ async function primeMutedSample81(video,target,clip,previous,signal,capture,nati
   }catch{checkSignal(signal);return null;}
   finally{settled=true;clearTimeout(timer);if(cancel)signal.removeEventListener('abort',cancel);video.pause();try{video.playbackRate=rate;}catch{}}
 }
-function clearResources(video,canvas,url){
+// Tearing down a decoder that is still opening a file can deadlock WebKit's
+// GStreamer port. Finish or fail the open first, within a bounded wait.
+function releaseOpening82(video,url){
+  const events=['loadedmetadata','error','emptied'];let timer;
+  const done=()=>{
+    clearTimeout(timer);for(const e of events)video.removeEventListener(e,done);
+    try{clearResources(video,null,url,true);}catch{}
+  };
+  video.pause();for(const e of events)video.addEventListener(e,done);
+  timer=setTimeout(done,10000);
+}
+function clearResources(video,canvas,url,opened=false){
   let failure=false;
   const attempt=fn=>{try{fn();}catch{failure=true;}};
+  if(video&&!opened&&video.networkState===2&&video.readyState===0){attempt(()=>releaseOpening82(video,url));video=null;url=null;}
   if(video){
     attempt(()=>video.pause());attempt(()=>video.removeAttribute('src'));attempt(()=>video.load());attempt(()=>video.remove?.());
   }

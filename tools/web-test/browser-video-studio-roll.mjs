@@ -10,7 +10,7 @@ import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url),{chromium,webkit}=require('playwright');
 const system=process.argv.includes('--system-chromium'),w62=process.argv.includes('--w62'),w64=process.argv.includes('--w64');
 const temp=await mkdtemp(join(tmpdir(),'sarah-roll-'));
-const assets=new Set(['video-studio.html','video-studio.css','video-studio.mjs','video-export-verify.mjs','video-editor-core.mjs',
+const assets=new Set(['video-studio.html','video-studio.css','video-studio.mjs','video-export-verify.mjs','video-offline-export.mjs','video-editor-core.mjs',
  'video-draft.mjs','video-draft-fingerprint.mjs','video-grade-advanced.mjs','video-grade-preview.mjs',
  'video-grade-worker.mjs','video-auto-edit.mjs','video-auto-edit-apply.mjs','video-auto-edit-sampler.mjs']);
 const server=createServer(async(req,res)=>{

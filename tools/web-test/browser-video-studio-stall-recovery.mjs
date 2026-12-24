@@ -36,7 +36,7 @@ try{
          // Shorten only the app's 12 s and 30 s waits so the forced stalls finish quickly.
          const native=window.setTimeout;window.setTimeout=(fn,ms,...a)=>native(fn,ms===12000||ms===30000?1500:ms,...a);
          // Swallow one media event on demand: a decoder that never reports ready.
-         window.addEventListener('loadedmetadata',e=>{if(window.__dropReady>0){window.__dropReady--;e.stopImmediatePropagation();}},true);
+         window.addEventListener('loadedmetadata',e=>{if(window.__dropReady>0&&!window.__opening.has(e.target)){window.__dropReady--;e.stopImmediatePropagation();}},true);
          // A registration whose native update() never settles.
          const registration=Object.assign(new EventTarget(),{scope:new URL('./',location.href).href,installing:null,waiting:null,active:null,update(){window.__updates=(window.__updates??0)+1;return new Promise(()=>{});}});
          Object.defineProperty(navigator,'serviceWorker',{configurable:true,value:Object.assign(new EventTarget(),{controller:null,getRegistration:async()=>registration,register:async()=>registration})});
@@ -49,7 +49,8 @@ try{
          await page.locator('#draftSave').click();await page.locator('#draftDownload').waitFor({state:'visible'});
          const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#draftDownload').click()]),draft=join(temp,name+width+'.json');await download.saveAs(draft);
          await page.locator('#draftOpen').setInputFiles(draft);await page.waitForFunction(()=>!document.querySelector('#draftRelink').disabled);
-         await page.evaluate(()=>{window.__dropReady=1;});await page.locator('#draftRelink').setInputFiles(clip);
+         // Only the relink decoder may stall, not a thumbnail that is still opening.
+         await page.evaluate(()=>{window.__opening=new Set(document.querySelectorAll('video'));window.__dropReady=1;});await page.locator('#draftRelink').setInputFiles(clip);
          await page.waitForFunction(()=>/did not become ready \(loadedmetadata\).*Try the original file again.*Existing project unchanged/.test(document.querySelector('#draftStatus').textContent));
          assert.equal(await page.locator('#draftConfirm').isVisible(),false,'a stalled decode never counts as verified media');
          assert.equal(await page.locator('#clips li').count(),1);assert.equal(await page.locator('#draftRelink').isDisabled(),false);
@@ -70,9 +71,22 @@ try{
          assert.equal(await page.locator('#export').isDisabled(),true);
          await page.locator('#exportEngine52').selectOption('realtime');
          await page.locator('#files').setInputFiles(long);await page.waitForFunction(()=>document.querySelectorAll('#clips li').length===2&&!document.querySelector('#visualEffectsApply').disabled);
-         assert.match(await text('exportHint'),/Invalid export duration.*This project is 73\.\d s long.*Long export \(local disk\) for up to 180 s/);
+         // Linux WebKit has no recorder at all, so it gives that reason instead.
+         if(await page.evaluate(()=>typeof MediaRecorder!=='function'))assert.match(await text('exportHint'),/This browser cannot record video.*offline engine/);
+         else assert.match(await text('exportHint'),/Invalid export duration.*This project is 73\.\d s long.*Long export \(local disk\) for up to 180 s/);
          assert.equal(await page.locator('#export').isDisabled(),true);
          assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'long explanations must wrap');
+         // 4. Rapid edits cancel timeline thumbnails while their decoders are
+         // still opening. Releasing one in that state froze WebKit for good.
+         // The page must keep answering; there is no retry or extra time.
+         let deadline;const edits=page.evaluate(async()=>{
+           const pause=ms=>new Promise(r=>setTimeout(r,ms));
+           for(let i=0;i<24;i++){document.querySelector(i%2?'#redo':'#undo').click();await pause(10+i*13%90);}
+         });
+         edits.catch(()=>{});
+         await Promise.race([edits,new Promise((_,reject)=>{deadline=setTimeout(()=>reject(new Error('The page stopped answering during rapid edits')),30000);})]).finally(()=>clearTimeout(deadline));
+         await page.waitForFunction(()=>!document.querySelector('#editor').disabled);
+         assert.equal(await page.locator('#clips li').count(),2,'rapid undo and redo end where they began');
          assert.deepEqual(errors,[]);
        }catch(error){console.error('STALL EVIDENCE',await stallEvidence(page,['draftStatus','offlineStatus69','exportHint','status']));throw error;}
        console.log('PASS',name,width,'forced stalls recover and unsupported exports are explained');await page.close();

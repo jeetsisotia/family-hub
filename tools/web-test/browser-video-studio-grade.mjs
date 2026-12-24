@@ -59,6 +59,7 @@ console.log('PASS offline generated SDR oracle (not browser)',JSON.stringify(fix
 
 const assets=new Map([
   ['/video-grade-advanced.mjs',await readFile(new URL('video-grade-advanced.mjs',root))],
+  ['/video-offline-export.mjs',await readFile(new URL('video-offline-export.mjs',root))],
   ['/video-grade-preview.mjs',await readFile(new URL('video-grade-preview.mjs',root))],
   ['/video-grade-worker.mjs',await readFile(new URL('video-grade-worker.mjs',root))]
 ]);

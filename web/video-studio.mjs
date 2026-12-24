@@ -65,13 +65,35 @@ function mountVideoDecoder80(video){
   Object.assign(video.style,{position:'fixed',left:'-9999px',top:'0',width:'1px',height:'1px',pointerEvents:'none'});
   document.body.append(video);mountedVideoDecoders80.add(video);
 }
-function unload(video){
-  freshVideoDecoders73.delete(video);
+// Never tear a decoder down while it is still opening a file. WebKit's
+// GStreamer port can deadlock there for good: the page thread waits for the
+// demuxer's lock while the demuxer waits for the page thread. Let the open
+// finish (or fail) first, then release. The wait is bounded.
+const OPENING82_LIMIT_MS=10000,openingRelease82=new WeakMap();
+const videoOpening82=video=>video.networkState===2&&video.readyState===0;
+function videoOpened82(video){
+  return new Promise(resolve=>{
+    const events=['loadedmetadata','error','emptied'];let timer;
+    const done=()=>{clearTimeout(timer);for(const e of events)video.removeEventListener(e,done);resolve();};
+    for(const e of events)video.addEventListener(e,done);
+    timer=setTimeout(done,OPENING82_LIMIT_MS);
+  });
+}
+function releaseVideo82(video){
   try{video.pause();video.removeAttribute('src');video.load();}
   finally{if(mountedVideoDecoders80.delete(video))video.remove();}
 }
+function unload(video){
+  freshVideoDecoders73.delete(video);
+  if(!videoOpening82(video)){releaseVideo82(video);return;}
+  video.pause();
+  if(!openingRelease82.has(video))openingRelease82.set(video,videoOpened82(video).then(()=>{openingRelease82.delete(video);try{releaseVideo82(video);}catch{}}));
+}
 async function loadVideo(video,url,signal,timeout=12000,recoverRecordedDuration=false) {
   signalCheck(signal);
+  // A reused decoder may still be opening its previous file.
+  if(videoOpening82(video))unload(video);
+  if(openingRelease82.has(video)){await openingRelease82.get(video);signalCheck(signal);}
   mountVideoDecoder80(video);
   const ready=waitFor(video,'loadedmetadata',signal,timeout);
   freshVideoDecoders73.delete(video);video.src=url;video.load();await ready;signalCheck(signal);
@@ -677,7 +699,7 @@ function explainExport82(issue,seconds=0){
     [/^Speed-adjusted (audio )?export is/,'Set clips and tracks to 1x to export.'],
     [/^Disk-backed export requires/,'Update your browser, leave Private Browsing, or keep the project within 60 s and choose Real-time with audio.'],
     [/^Disk-backed export supports/,'Remove the added audio or speed ramps, or keep the project within 60 s and choose another engine.'],
-    [/^The requested recording format is unavailable/,'Set the format to Automatic or MP4.']
+    [/^The requested recording format is unavailable/,(typeof MediaRecorder==='function'?'Set the format to Automatic or MP4.':'This browser cannot record video. Choose an offline engine under Export settings, or open the editor in Safari on iPhone.')]
   ];
   const tip=tips.find(([pattern])=>pattern.test(issue))?.[1];return tip&&!issue.includes(tip)?issue+' '+tip:issue;
 }

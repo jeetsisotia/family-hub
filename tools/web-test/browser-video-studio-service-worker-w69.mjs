@@ -20,10 +20,9 @@ const updated={...manifest,'video-studio.css':hash(css)};
 const secondBody=worker.replace(/^const STUDIO_SHA256 = .*;$/m,'const STUDIO_SHA256 = '+JSON.stringify(updated)+';').replace(/^const CACHE = "[^"]+";$/m,'const CACHE = "<release>";');
 const secondWorker=secondBody.replace('const CACHE = "<release>";','const CACHE = "sara-web-v197-'+hash(secondBody).slice(0,20)+'";');
 const mime=name=>name.endsWith('.html')||name===''?'text/html':name.endsWith('.css')?'text/css':/\.m?js$/.test(name)?'text/javascript':'application/octet-stream';
-let deployed=false,networkUnavailable=false,requests=0,offlineRequests=0,workerRequests=0;
+let deployed=false,networkUnavailable=false,requests=0,workerRequests=0;
 const allowed=new Set(shell.map(name=>new URL(name,'http://local.invalid/').pathname+new URL(name,'http://local.invalid/').search));
 const server=createServer((req,res)=>{
- if(networkUnavailable){offlineRequests++;req.socket.destroy();return;}
  if(req.method!=='GET'){res.writeHead(405).end();return;}
  if(req.url==='/sw.js'){res.writeHead(200,{'Content-Type':'text/javascript','Cache-Control':'no-store'}).end(deployed?secondWorker:worker);workerRequests++;return;}
  if(req.url==='/fixture-launch.html'){
@@ -72,6 +71,19 @@ async function diagnoseControl(context){
  }catch(e){console.error('INDEPENDENT CHROMIUM SERVICE WORKER CONTROL PROBE ERROR',e.message);}
  finally{await fresh?.close().catch(()=>{});await initial?.close().catch(()=>{});if(probe.listening)await new Promise(resolve=>{probe.close(resolve);probe.closeAllConnections();});}
 }
+// Offline means the server is really gone and connections are refused.
+// Accepting connections only to kill them left Linux WebKit's network layer
+// failing every later request, ordinary fetches included, so a following
+// registration.update() could hang without ever reaching the server.
+let port=0;
+async function goOffline(){
+ networkUnavailable=true;port=server.address().port;
+ await new Promise(resolve=>{server.close(resolve);server.closeAllConnections();});
+}
+async function goOnline(){
+ if(!server.listening)await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(port,'127.0.0.1',()=>{server.off('error',reject);resolve();});});
+ networkUnavailable=false;
+}
 const temp=await mkdtemp(join(tmpdir(),'sarah-offline-w69-')),clip=join(temp,'local.mp4');
 let failed=0;
 try{
@@ -82,7 +94,7 @@ try{
  for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]]){
   let browser,context,page,stage='launch';
   try{
-   deployed=false;networkUnavailable=false;
+   deployed=false;await goOnline();
    const options={viewport:{width:390,height:844},isMobile:true,hasTouch:true,acceptDownloads:true,serviceWorkers:'allow'};
    // Use an isolated on-disk profile for Chromium's durable registration
    // test rather than its ephemeral incognito browser context.
@@ -140,7 +152,7 @@ try{
    assert.equal(await page.evaluate(()=>navigator.serviceWorker.controller?.state),'activated');
    stage='readiness check';console.log('OFFLINE STAGE',name,stage);await page.locator('#offlinePanel69 > summary').click();await page.locator('#offlineCheck69').click();
    await page.waitForFunction(()=>document.querySelector('#offlineStatus69').textContent.includes('prepared for offline use'));
-   stage='offline import';console.log('OFFLINE STAGE',name,stage);await page.close();networkUnavailable=true;page=await open();
+   stage='offline import';console.log('OFFLINE STAGE',name,stage);await page.close();await goOffline();page=await open();
    await page.waitForFunction(()=>!!navigator.serviceWorker.controller);await page.locator('#files').setInputFiles(clip);
    await page.waitForFunction(()=>!document.querySelector('#editor').disabled);
    const save=async(selector,path)=>{const [d]=await Promise.all([page.waitForEvent('download'),page.locator(selector).click()]);await d.saveAs(path);};
@@ -148,7 +160,7 @@ try{
    await page.locator('#draftSave').click();await page.locator('#draftDownload').waitFor({state:'visible'});
    const draft=join(temp,name+'-offline.json');await save('#draftDownload',draft);assert.equal(JSON.parse(await readFile(draft,'utf8')).clips.length,1);
    // Keep the working project open while a second release is downloaded.
-   stage='waiting update';console.log('OFFLINE STAGE',name,stage);networkUnavailable=false;deployed=true;
+   stage='waiting update';console.log('OFFLINE STAGE',name,stage);await goOnline();deployed=true;
    console.log('OFFLINE UPDATE STEP',name,'request native registration update');
    // The browser's own promise has no deadline. Fail at the same 45 s this
    // test already allows for installation, with evidence, not at the 300 s kill.
@@ -173,8 +185,8 @@ try{
     await newPage.close();newPage=null;
    }
    assert.ok(newPage,'new release activates only after old pages close');assert.equal(await newPage.locator('#clips li').count(),0);
-   stage='updated offline reopen';console.log('OFFLINE STAGE',name,stage);await newPage.close();networkUnavailable=true;page=await open();assert.equal(await page.evaluate(()=>!!navigator.serviceWorker.controller),true);assert.equal(await marker(page),'second');
-   assert.deepEqual(errors,[]);console.log('PASS',name,'offline import / exact copy / lazy draft / waiting update / offline new release',requests,'static server requests',offlineRequests,'blocked network requests');
+   stage='updated offline reopen';console.log('OFFLINE STAGE',name,stage);await newPage.close();await goOffline();page=await open();assert.equal(await page.evaluate(()=>!!navigator.serviceWorker.controller),true);assert.equal(await marker(page),'second');
+   assert.deepEqual(errors,[]);console.log('PASS',name,'offline import / exact copy / lazy draft / waiting update / offline new release',requests,'static server requests, connections refused while offline');
   }catch(error){failed++;console.error('FAIL',name,stage,error.stack??error.message);
    if(page&&!page.isClosed())try{console.error('OFFLINE STATUS',await page.locator('#offlineStatus69').textContent({timeout:1500}));console.error('WORKER STATE',await page.evaluate(async()=>{const r=await navigator.serviceWorker.getRegistration();return {controller:navigator.serviceWorker.controller?.state??null,active:r?.active?.state??null,waiting:r?.waiting?.state??null,installing:r?.installing?.state??null,scope:r?.scope??null,caches:await caches.keys()};}));}catch{}
    if(engine===chromium&&context&&stage==='controlled reopen'){await diagnoseActualNavigation(context,origin);await diagnoseControl(context);}}
