@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import * as core from '../../web/video-editor-core.mjs';
-import {encodeAudio53,muxVideo52,validateAudio53,measureAacDelay53} from '../../web/video-offline-export.mjs';
+import {encodeAudio53,muxVideo52,validateAudio53,measureAacDelay53,aacSpecificConfig53} from '../../web/video-offline-export.mjs';
 const plan={width:64,height:48,duration:1,fps:30,videoBitrate:500000,audioBitrate:128000};
 const cmd=(c,args)=>{const r=spawnSync(c,args,{maxBuffer:20*1024*1024,timeout:30000});if(r.status!==0)throw Error(r.error?.message??r.stderr.toString());return r.stdout;};
 const available=spawnSync('ffmpeg',['-version']).status===0&&spawnSync('ffprobe',['-version']).status===0;
@@ -130,8 +130,25 @@ test('AAC calibration measures a unique leading delay and rejects ambiguous or c
  const wrong=decoded.slice();wrong.fill(0,7168+delay,9216+delay);assert.throws(()=>measureAacDelay53(source,wrong,maxDelay),/reliably/);
  const periodic=new Float32Array(n).fill(.1),repeat=new Float32Array(n+maxDelay).fill(.1);assert.throws(()=>measureAacDelay53(periodic,repeat,maxDelay),/reliably/);
 });
-test('AAC native zero-timestamp delay is verified before muxing and invalid calibration fails closed',async()=>{
- const desc=Uint8Array.of(0x11,0x90),delay=2112,samples=48000,step=1024,instances=[];
+// CoreAudio uses four-byte MPEG-4 descriptor lengths, including leading
+// continuation bytes. This fixture is structurally equivalent to the
+// 39-byte cookie observed from native WebKit's AAC encoder.
+const appleAacCookie=Uint8Array.of(3,128,128,128,34,0,1,0,4,128,128,128,20,0x40,0x15,
+ 0,0,0,0,1,0xf4,0,0,1,0xf4,0,5,128,128,128,2,0x11,0x90,6,128,128,128,1,2);
+test('AAC config extracts only bounded valid Apple ES descriptors',()=>{
+ const asc=Uint8Array.of(0x11,0x90);
+ assert.equal(appleAacCookie.length,39);
+ assert.deepEqual(aacSpecificConfig53(asc),asc);
+ assert.deepEqual(aacSpecificConfig53(appleAacCookie),asc);
+ for(const cut of [0,1,4,8,12,26,33,38])assert.throws(()=>aacSpecificConfig53(appleAacCookie.slice(0,cut)),/Invalid AAC/);
+ for(const [offset,value] of [[1,0x81],[4,35],[7,0x80],[8,5],[12,19],[13,0x66],[14,0x11],[26,4],[30,3],[31,0x12],[32,0x88],[33,5],[37,2],[38,1]]){
+  const corrupt=appleAacCookie.slice();corrupt[offset]=value;
+  assert.throws(()=>aacSpecificConfig53(corrupt),/Invalid AAC/);
+ }
+ assert.throws(()=>aacSpecificConfig53(Uint8Array.of(...appleAacCookie,0)),/Invalid AAC/);
+});
+for(const desc of [Uint8Array.of(0x11,0x90),appleAacCookie])test('AAC native zero-timestamp delay is verified before muxing and invalid calibration fails closed ('+desc.length+' byte config)',async()=>{
+ const delay=2112,samples=48000,step=1024,instances=[];
  class Data{constructor(o){Object.assign(this,o);}close(){this.closed=true;}}
  class Encoder{
   static async isConfigSupported(){return {supported:true};}
@@ -151,7 +168,7 @@ test('AAC native zero-timestamp delay is verified before muxing and invalid cali
  }
  const pcm={sampleRate:48000,numberOfChannels:2,length:samples,getChannelData:()=>new Float32Array(samples).fill(.1)};
  const result=await encodeAudio53(plan,pcm,{format:'mp4',Data,Encoder,Decoder,Chunk});
- assert.equal(result.priming,delay);assert.equal(result.samples,samples);assert.equal(result.packets.length,Math.ceil((samples+delay)/step));assert.ok(result.padding<step);
+ assert.deepEqual(result.description,Uint8Array.of(0x11,0x90));assert.equal(result.priming,delay);assert.equal(result.samples,samples);assert.equal(result.packets.length,Math.ceil((samples+delay)/step));assert.ok(result.padding<step);
  assert.equal(validateAudio53(plan,result,'mp4').priming,delay);assert.ok(instances.every(i=>i.closed&&i.frames.every(f=>f.closed)));
  class BadDecoder extends Decoder{async flush(){}};
  await assert.rejects(encodeAudio53(plan,pcm,{format:'mp4',Data,Encoder,Decoder:BadDecoder,Chunk}),/hid encoder priming/);

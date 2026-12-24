@@ -23,6 +23,44 @@ function checkPackets(plan,packets,limit){
   const count=Math.round(plan.duration*plan.fps);if(!Number.isSafeInteger(limit)||limit<1||limit>MAX||packets.length!==count||!packets[0]?.key)throw new Error('Incomplete offline video (expected '+count+' frames, received '+packets.length+').');
   let total=0;for(const [i,p] of packets.entries()){if(!(p.data instanceof Uint8Array)||!p.data.length||p.timestamp!==Math.round(i*1e6/plan.fps))throw new Error('Reordered or missing encoded frames at frame '+i+' (expected '+Math.round(i*1e6/plan.fps)+' µs, received '+p.timestamp+' µs).');total+=p.data.length;if(total>limit)throw new Error('Offline export exceeded its buffer.');}return total;
 }
+// WebCodecs AAC specifies AudioSpecificConfig, but older Apple WebKit
+// encoders return the CoreAudio compression magic cookie (ES_Descriptor).
+// Extract only a structurally valid MPEG-4 audio DecoderSpecificInfo;
+// never put the entire descriptor inside another MP4 esds box.
+export function aacSpecificConfig53(description){
+  const invalid=()=>new Error('Invalid AAC decoder configuration before calibration (length '+(description?.length??0)+', prefix '+(description?Array.from(description.subarray(0,2)).join(','):'missing')+').');
+  if(!(description instanceof Uint8Array)||description.length<2||description.length>64)throw invalid();
+  let config=description;
+  if(description[0]===3){
+    const read=(start,limit,tag)=>{
+      if(start>=limit||description[start++]!==tag)throw invalid();
+      let length=0;
+      for(let i=0;i<4;i++){
+        if(start>=limit)throw invalid();
+        const value=description[start++];length=length*128+(value&127);
+        if(!(value&128)){
+          if(length>limit-start)throw invalid();
+          return {start,end:start+length};
+        }
+      }
+      throw invalid();
+    };
+    const es=read(0,description.length,3);
+    // ES_ID and priority are immaterial. Optional dependency, URL and
+    // OCR fields are not part of the local single-stream encoder cookie.
+    if(es.end!==description.length||es.end-es.start<3||(description[es.start+2]&0xe0))throw invalid();
+    const decoder=read(es.start+3,es.end,4);
+    // ISO/IEC 14496-3 audio object type, audio stream type, reserved bit.
+    if(decoder.end-decoder.start<13||description[decoder.start]!==0x40||description[decoder.start+1]!==0x15)throw invalid();
+    const specific=read(decoder.start+13,decoder.end,5);
+    if(specific.end!==decoder.end)throw invalid();
+    const sl=read(decoder.end,es.end,6);
+    if(sl.end!==es.end||sl.end-sl.start!==1||description[sl.start]!==2)throw invalid();
+    config=description.slice(specific.start,specific.end);
+  }
+  if(config.length<2||config[0]!==0x11||(config[1]&0xf8)!==0x90)throw invalid();
+  return config;
+}
 // A fixed 48 kHz stereo mix has exact sample boundaries at 30/60 FPS.
 export function validateAudio53(plan,audio,format,{trimSilentTail=false}={}){
   const samples=Math.round(plan.duration*plan.fps)*48000/plan.fps;
@@ -261,15 +299,17 @@ export async function encodeAudio53(plan,pcm,{format,signal,onProgress=()=>{},En
     // Native AAC may emit complete leading priming frames without negative
     // timestamps. Correct only after an independent, same-config calibration.
     // Revalidate every original timestamp before normalizing the clock.
+    const muxDescription=format==='mp4'?aacSpecificConfig53(description):description;
     const surplus=packets.length-Math.ceil(samples/step);
     if(format==='mp4'&&packets[0]?.timestamp===0&&surplus>0&&surplus<=5){
-      if(!(description instanceof Uint8Array)||description.length<2||description.length>64||description[0]!==0x11||(description[1]&0xf8)!==0x90)throw Error('Invalid AAC decoder configuration before calibration (length '+(description?.length??0)+', prefix '+(description?Array.from(description.subarray(0,2)).join(','):'missing')+').');
       const invalid=packets.findIndex((p,i)=>!p.data.length||p.data.length>65536||!Number.isSafeInteger(p.timestamp)||Math.abs(p.timestamp-i*step*1e6/48000)>2);
       if(invalid>=0)throw Error('Invalid AAC packet before calibration (index '+invalid+', count '+packets.length+', timestamp '+packets[invalid].timestamp+', expected '+Math.round(invalid*step*1e6/48000)+', bytes '+packets[invalid].data.length+').');
+      // Use the original native cookie for the same-browser calibration
+      // decoder. Older WebKit decoders also expect the full descriptor.
       const delay=await calibrateAac53(config,description,surplus,{Encoder,Data,Decoder,Chunk,signal});check(signal);
       const start=Math.round(-delay*1e6/48000);
-      return validateAudio53(plan,{description,packets:packets.map(p=>({...p,timestamp:p.timestamp+start}))},format,{trimSilentTail:true});
+      return validateAudio53(plan,{description:muxDescription,packets:packets.map(p=>({...p,timestamp:p.timestamp+start}))},format,{trimSilentTail:true});
     }
-    return validateAudio53(plan,{description,packets},format,{trimSilentTail:format==='webm'});
+    return validateAudio53(plan,{description:muxDescription,packets},format,{trimSilentTail:format==='webm'});
   }finally{try{encoder.close();}catch{}}
 }
