@@ -38,3 +38,13 @@ Recoverable and likely to pass gates with light rework: backup v4, post369 fixes
 | 2.9 signed candidate | 30 Jun (baseline) | about 12 Jun (baseline), 22 May accelerated unchanged |
 
 The Phase A Money-scope work is **not** assumed in any date.
+
+## Correction after code review, 24 Dec 2026 (replaces "likely to pass with light rework" for backup, and the date table above)
+`android-backup-integrated` is **not safe to merge as it stands**. It merged without text conflicts, which says nothing about behaviour.
+- **BK-1 (critical, confirmed by running its own test):** the strict v4 reader rejects every valid v4 file. `readBase64` consumes the closing quote and the parser then expects it again. No v4 backup could be verified or restored. A one-character fix makes all 43 checks pass; it is on `build372-backup`.
+- **BK-2 (critical, confirmed by reading code):** export stops if any phone picture is unreadable. Pictures are stored only on the phone that added them, so one receipt added by another family member would stop this member making any backup. Build 369 saves the backup and reports the count.
+- **BK-3 (high):** new caps of 64 MB payload and 128 MB file block larger photo libraries that Build 369 can export.
+- **BK-4 (high, needs a rules test):** restoring an "Only me" expense also reads the same id in the family's Finance, which rules deny to a member without Finance access.
+- **BK-5 (compatibility):** builds up to 369 cannot open v4 files. They fail closed, but members on older builds need to know.
+- **Good and worth keeping:** create-if-absent in one transaction (never overwrites), refusal of another family's file, account checks at the write, exact read-back before any reset, legacy files never authorise a reset.
+EXCESS-1b and EXCESS-1c are recovered from `post369-lender-credit` (in Build 370), so `5cd1d741`/`a44761f0` are superseded.

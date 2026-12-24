@@ -180,3 +180,42 @@ Only Primary Claude and Claude Code (QA) are authorised to continue the project.
 - **Handover control:** the head at handover is recorded on #289. Claude Code is the only writer to the PR branch after it confirms the freeze; Primary does not push to it.
 - **Android:** Primary leads; after Video Studio is released, Claude Code becomes the second Android implementation lane on disjoint paths and its own branches.
 - Gates, zero spend, privacy and the "no waiver without owner decision" rules are unchanged.
+
+## 9. Scope freeze and schedule, 24 Dec 2026 22:32 IST directive (the current schedule; replaces every earlier date)
+**Freeze rule:** a build's scope is fixed when its branch is declared frozen. After that only defect fixes for that scope enter. A slice that is not ready moves to the next build; the date does not move for it. Nothing moved leaves the roadmap.
+
+| Build | Target | Frozen scope |
+|---|---|---|
+| 370 | 27 Dec | Searchable category chooser; loan excess still due, reversed-payment history, detached lender credits |
+| 371 | 31 Dec | Stale-write guard; AI expense create/undo receipts; notification channel defaults |
+| 372 | 5 Jan | Backup v4 and atomic restore, only with BK-1 to BK-4 closed |
+| 373 | 8 Jan | Canonical navigation, legacy routes, scoped Explore |
+| 374 | 12 Jan | Settings in twelve sections; profile save and contact confirmation |
+| 375 | 19 Jan | Health part 1: batches and expiry, adherence across course changes, labs |
+| 376 | 26 Jan | Card rewards, claims and tax screens; closes 2.1 and 2.2 |
+| 377 | 2 Feb | Health part 2: report and prescription capture with every field confirmed; closes 2.3 |
+
+Dates are planning judgements, not measured forecasts. "Ready" = signed release ready (S4). Accelerated assumes Video Studio is released by 31 Dec and Claude Code then takes Android lane 2; if it slips, lane 2 slips with it.
+
+| Version | Baseline ready | Accelerated ready | Confidence | Depends on |
+|---|---|---|---|---|
+| 2.1, 2.2 | 26 Jan 2027 | 19 Jan 2027 | Medium | builds 370 to 376 |
+| 2.3 Health | 2 Feb 2027 | 22 Jan 2027 | Medium | medicine-safety review |
+| 2.4 Assistant | 16 Feb 2027 | 5 Feb 2027 | Medium-low | 2.1 to 2.3 data contracts |
+| 2.5 Premium UI | 26 Mar 2027 | 12 Mar 2027 | Medium-low | 373, 374; owner accepts previews |
+| 2.6 Family, communication | 14 Apr 2027 | 2 Apr 2027 | Low | 2.4, 2.5 |
+| 2.7 Digital life | 10 May 2027 | 23 Apr 2027 | Low | 2.4, 2.5 |
+| 2.8 Smart tools | 5 Jun 2027 | 10 May 2027 | Low | 2.5 |
+| 2.9 Final candidate | 15 Jun 2027 | 22 May 2027 | Low | all of v2; device session after it |
+| v3 Web | Sep 2027 | Aug 2027 | Low | 2.9 |
+| v4 Intelligence | Dec 2027 | Oct 2027 | Low | v3 |
+| v5 Workspace | Mar 2028 | Jan 2028 | Very low | v4 |
+| v6 Digital life | May 2028 | Mar 2028 | Very low | v5 |
+| v7 Devices | Q3 2028 if feasible | Q2 2028 if feasible | Conditional | feasibility at zero cost |
+| v8 Professional | Q3 2028 if authorised | Q2 2028 if authorised | Conditional | employer authorisation |
+| v9 Extensions | Aug 2028 | Jun 2028 | Very low | v6 |
+| v10 Operating layer | Dec 2028 | Oct 2028 | Very low | v9 |
+
+**Lanes after Video Studio ships.** Primary: Money, navigation, Settings, assistant, UI. Claude Code: notifications, Health, compatibility matrix, then 2.6/2.7 modules. Each reviews the other; nobody approves their own work.
+**Money Phase A:** no merge without architecture review, conflict resolution and full regression. In no date above.
+**Historical branches:** all 55 stay until integrated or formally dispositioned.
