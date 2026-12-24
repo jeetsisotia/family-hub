@@ -5,21 +5,23 @@ Source checked: `main` at `995b0a84` (Build 369). Scope: all 48 milestones in [S
 ## How each feature was classified
 The roadmap text was split into 325 features. Every "built" or "partly built" claim names a source file that a script confirmed on `main`. "Built and tested" also needs an automated suite that refers to the feature and runs in CI. A feature that failed that check was moved down.
 
-**Limits of this method.** Features differ in size. The script proves that code and a test exist, not that the test is thorough. "Partly built" is a reading of the code against the roadmap wording. No feature has been accepted on a physical phone.
+**Limits of this method.** Features differ in size. Resource files and the manifest were searched for every row marked "not built", and four rows were corrected. The script proves that code and a test exist, not that the test is thorough. "Partly built" is a reading of the code against the roadmap wording. No feature has been accepted on a physical phone.
+
+**Released and physically verified.** Everything in the first three columns is in the source of published Build 369. Branch work is not released. Physically verified: none.
 
 ## Result
 | Family | Features | Built and tested | Built, no dedicated test | Partly built | Built on a branch, not merged | Not built | Conditional |
 |---|---|---|---|---|---|---|---|
 | 2.1 Stability and recovery | 24 | 8 | 1 | 8 | 2 | 5 | 0 |
 | 2.2 Money | 41 | 25 | 8 | 4 | 3 | 1 | 0 |
-| 2.3 Health | 34 | 10 | 7 | 5 | 3 | 8 | 1 |
-| 2.4 SARAH assistant | 32 | 6 | 10 | 9 | 0 | 6 | 1 |
+| 2.3 Health | 34 | 10 | 7 | 6 | 3 | 7 | 1 |
+| 2.4 SARAH assistant | 32 | 6 | 10 | 10 | 0 | 5 | 1 |
 | 2.5 Premium design | 22 | 2 | 2 | 10 | 2 | 6 | 0 |
-| 2.6 Family and communication | 26 | 10 | 8 | 5 | 0 | 3 | 0 |
+| 2.6 Family and communication | 26 | 10 | 8 | 6 | 0 | 2 | 0 |
 | 2.7 Daily life | 40 | 9 | 13 | 10 | 0 | 7 | 1 |
-| 2.8 Tools and automation | 27 | 1 | 8 | 8 | 0 | 10 | 0 |
+| 2.8 Tools and automation | 27 | 1 | 8 | 9 | 0 | 9 | 0 |
 | 2.9 Final acceptance | 5 | 2 | 0 | 0 | 0 | 3 | 0 |
-| **v2 Android** | 251 | 73 | 57 | 59 | 10 | 49 | 3 |
+| **v2 Android** | 251 | 73 | 57 | 63 | 10 | 45 | 3 |
 | v3 Web | 13 | 0 | 1 | 8 | 0 | 4 | 0 |
 | v4 Intelligence | 14 | 0 | 0 | 6 | 0 | 7 | 1 |
 | v5 Workspace | 12 | 0 | 0 | 2 | 0 | 8 | 2 |
@@ -28,7 +30,7 @@ The roadmap text was split into 325 features. Every "built" or "partly built" cl
 | v8 Professional | 6 | 0 | 0 | 0 | 0 | 0 | 6 |
 | v9 Extensions | 5 | 0 | 0 | 1 | 0 | 4 | 0 |
 | v10 Operating layer | 7 | 0 | 0 | 2 | 0 | 5 | 0 |
-| **All** | 325 | 73 | 58 | 81 | 10 | 84 | 19 |
+| **All** | 325 | 73 | 58 | 85 | 10 | 80 | 19 |
 
 | Measure | v2 Android | v2 to v10 |
 |---|---|---|
@@ -39,8 +41,8 @@ The roadmap text was split into 325 features. Every "built" or "partly built" cl
 **Why this differs from 14%.** That figure scores 57 closure requirements, mostly the gaps found after a feature already existed. It has 3 rows for all of 2.6 to 2.9 and does not count features that already worked. Both figures are right for what they measure. Neither says the app is accepted.
 
 ## Findings that change the plan
-1. **v4 does not need to wait for v3.** The approved roadmap makes 4.0 depend on 2.4 and 6.0 on 2.7. The current schedule puts them in one line, v3 to v4 to v5 to v6. 5.0 does depend on 3.x, and 3.0 waits for the owner to accept Android (2.9).
-2. **Some tested engines may exist in one place only.** `card-rewards`, `insurance-claims` and `tax-records` are named in the schedule but are not on GitHub.
+1. **v4 does not need to wait for v3.** The approved roadmap makes 4.0 depend on 2.4 and 6.0 on 2.7. Section 9 chains v3 to v4 to v5 to v6. Primary has agreed to correct it. 5.0 does depend on 3.x, and 3.0 waits for the owner to accept Android (2.9).
+2. **Three tested engines existed in one workspace only.** `card-rewards`, `insurance-claims` and `tax-records` were pushed to GitHub on 25 December after this audit asked for them. They have no screens yet.
 3. **The 55-branch triage covers `codex/*` only.** The other branches were checked too. Useful Android work outside it: `feature/sarah-link02-fastag-classification-20261203` (FASTag engine and test, one conflict in the workflow file), `feature/browser-agent-job-workflows` and `feature/agent-resume-and-compact-panel` (parts of a resumable browser agent, 578 commits behind, port by hand), and the QA property tests on `claude/adoring-mccarthy-xn2ulh`. GPS and HIIT branches change web files only.
 4. **Recovered Settings and navigation do not merge as they are.** `codex/settings-twelve-sections` has 18 conflicting files against the Build 372 branch and `codex/navigation-entrypoint-audit` has 12, mostly from older ledger work. Port their own commits, not the branches.
 5. **A QA guard fails without stopping CI.** `tools/android-qa/selftest.py` exits with an error on `main` (2 checks), but the workflow pipes it to `tee`. See the note on #118.
@@ -52,7 +54,7 @@ The roadmap text was split into 325 features. Every "built" or "partly built" cl
 - A release takes about 30 minutes to build after about 50 minutes of emulator checks. Runner time does not limit Android. **Independent review does:** one reviewer covers Video Studio and every Android build.
 
 ## Remaining work and dates
-115 v2 features remain before final acceptance: 10 to merge, 59 to finish, 46 to build. Three more are conditional.
+115 v2 features remain before final acceptance: 10 to merge, 63 to finish, 42 to build. Three more are conditional.
 
 | Pace | v2 features finished |
 |---|---|
@@ -157,7 +159,7 @@ Money, Health, recovery, browser tools and widgets are off this path and can run
 | Bank balance reconciliation | Built and tested | `money/Reconciliation.kt`, test `ledger-test` |  |
 | Bank, cash, wallet and card accounts | Built and tested | `ui/money/FinanceScreens.kt`, test `ledger-test` |  |
 | Card cycles and utilisation | Built and tested | `money/Ledger.kt`, test `ledger-test` |  |
-| Computed card rewards | Partly built | `ui/money/FinanceScreens.kt` | Manual points only; engine is on an unpushed local branch |
+| Computed card rewards | Partly built | `ui/money/FinanceScreens.kt` | Manual points only; engine and tests on branch `card-rewards` |
 | Loans, EMI and part payment | Built and tested | `money/EmiLink.kt`, test `ledger-test` |  |
 | Loan reversal | Built and tested | `money/LoanPayments.kt`, test `ledger-test` |  |
 | Prepayment and foreclosure | Built and tested | `money/LoanPrepay.kt`, test `ledger-test` |  |
@@ -168,7 +170,7 @@ Money, Health, recovery, browser tools and widgets are off this path and can run
 | Dues linked to payments | Built and tested | `ui/money/DueActions.kt`, test `ledger-test` |  |
 | Card fees and disputes | Partly built | `ui/money/FinanceScreens.kt` | No dispute record |
 | Insurance policies and premiums | Built, no dedicated test | `ui/modules/ModuleDefs.kt` |  |
-| Insurance claims | Partly built | `ui/money/MoneyPlansUi.kt` | Reimbursement claims linked to a policy; claim screen on an unpushed branch |
+| Insurance claims | Partly built | `ui/money/MoneyPlansUi.kt` | Reimbursement claims linked to a policy; engine and tests on branch `insurance-claims` |
 | Investments: SIP, FD, PPF, NPS, XIRR | Built and tested | `money/Investments.kt`, test `ledger-test` |  |
 | Net worth history | Built and tested | `money/NetWorthHistory.kt`, test `ledger-test` |  |
 | Salary, reimbursement and lending | Built and tested | `money/MoneyPlans.kt`, test `ledger-test` |  |
@@ -177,7 +179,7 @@ Money, Health, recovery, browser tools and widgets are off this path and can run
 | Cash-flow forecast | Built and tested | `money/Forecast.kt`, test `accuracy-test` |  |
 | Foreign currency entry | Built and tested | `money/ForeignMoney.kt`, test `ledger-test` |  |
 | Foreign currency report | Built, no dedicated test | `ui/money/FxReportScreen.kt` |  |
-| Tax records | Partly built | `ui/money/MoneyPlansUi.kt` | Summary only; records screen on an unpushed branch |
+| Tax records | Partly built | `ui/money/MoneyPlansUi.kt` | Summary only; engine and tests on branch `tax-records` |
 | Reports and export | Built, no dedicated test | `ui/family/Phase3Screens.kt` |  |
 | Year review | Built and tested | `money/MoneyPlans.kt`, test `ledger-test` |  |
 | Family split and settle | Built and tested | `money/Split.kt`, test `split-test` |  |
@@ -213,7 +215,7 @@ Money, Health, recovery, browser tools and widgets are off this path and can run
 | Medicine batches and expiry | Built on a branch, not merged | branch `claude/health-labs-expiry-engine` | Third session working on it now |
 | Lab results and ranges | Built on a branch, not merged | branch `claude/health-labs-expiry-engine` | Third session working on it now |
 | Adherence across course changes | Built on a branch, not merged | branch `codex/health-history-course-dates` |  |
-| Temporary and travel schedules | Not built |  |  |
+| Temporary and travel schedules | Partly built | `health/schedule/MedicineSchedule.kt` | Course end dates exist; no time-zone travel handling |
 | Prescription and report capture | Partly built | `ui/modules/ModuleDefs.kt` | Manual record only; no text extraction |
 | Appointments and vaccines | Built, no dedicated test | `ui/modules/ModuleDefs.kt` |  |
 | Symptom and mood diary | Partly built | `ui/health/PeriodScreen.kt` | Inside period tracker only |
@@ -258,7 +260,7 @@ Money, Health, recovery, browser tools and widgets are off this path and can run
 | Clipboard capture | Partly built | `ui/ai/SmartLinks.kt` |  |
 | Action receipts and undo | Partly built | `ui/ai/AiAudit.kt` | Expense receipts on build371 |
 | Assistant asks follow-up choices | Partly built | `ui/platform/AgentRouting.kt` |  |
-| Job duplicate and price re-approval checks | Not built |  |  |
+| Job duplicate and price re-approval checks | Partly built | `core/agent/AgentLogic.kt` | Job duplicates done; price re-approval missing |
 | Unsafe-instruction protection | Built, no dedicated test | `ui/ai/UniversalChat.kt` |  |
 | Live voice and task progress | Not built |  |  |
 
@@ -317,7 +319,7 @@ Money, Health, recovery, browser tools and widgets are off this path and can run
 | Arrival check-in | Built, no dedicated test | `ui/sos/SafetyScreen.kt` |  |
 | Privacy centre | Partly built | `ui/platform/PlatformScreens.kt` | No sessions or export |
 | Emergency stop and activity log | Built and tested | `core/platform/Platform.kt`, test `platform-test` |  |
-| Temporary caregivers and ownership change | Not built |  |  |
+| Temporary caregivers and ownership change | Partly built | `data/remote/AuthRepository.kt` | Ownership checked before deletion; no temporary caregivers |
 | Family responsibilities | Partly built | `ui/modules/ModuleDefs.kt` |  |
 
 ### 2.7 Daily life
@@ -371,7 +373,7 @@ Money, Health, recovery, browser tools and widgets are off this path and can run
 |---|---|---|---|
 | Home-screen widgets | Built, no dedicated test | `widget/HomeWidgets.kt` | Three widgets |
 | Smart Stack and widget studio | Not built |  |  |
-| App shortcuts | Not built |  |  |
+| App shortcuts | Partly built | `MainActivity.kt` | SOS only, in res/xml/shortcuts.xml |
 | Quick Settings tiles | Partly built | `safety/SosTileService.kt` | SOS only |
 | Charging and StandBy view | Not built |  |  |
 | Guided feature tour | Partly built | `onboarding/OnboardingUi.kt` | First-run only |
