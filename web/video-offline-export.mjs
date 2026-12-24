@@ -64,10 +64,10 @@ export function aacSpecificConfig53(description){
   return config;
 }
 // A fixed 48 kHz stereo mix has exact sample boundaries at 30/60 FPS.
-export function validateAudio53(plan,audio,format,{trimSilentTail=false}={}){
+export function validateAudio53(plan,audio,format,{trimSilentTail=false,tailBlocks=2}={}){
   const samples=Math.round(plan.duration*plan.fps)*48000/plan.fps;
   const step=format==='mp4'?1024:960,desc=audio.description,packets=audio.packets;
-  if(!['mp4','webm'].includes(format)||![30,60].includes(plan.fps)||!Number.isInteger(samples)||samples<48000||samples>2880000||!Array.isArray(packets)||!packets.length||packets.length>Math.ceil(samples/step)+8||
+  if(!['mp4','webm'].includes(format)||![30,60].includes(plan.fps)||!Number.isInteger(samples)||samples<48000||samples>2880000||!Array.isArray(packets)||!packets.length||packets.length>Math.ceil(samples/step)+6+tailBlocks||
      !(desc instanceof Uint8Array))throw new Error('Invalid offline audio configuration.');
   let priming=0;
   const first=packets[0].timestamp;
@@ -90,7 +90,7 @@ export function validateAudio53(plan,audio,format,{trimSilentTail=false}={}){
   // Only the encoder path, which supplied explicit zero padding, may
   // remove complete packets beyond the requested decoded sample range.
   // Check every packet above before trimming; never hide a missing packet.
-  if(trimSilentTail&&(format==='webm'||format==='mp4'&&priming>0)&&padding>=step&&padding<3*step){
+  if(trimSilentTail&&(format==='webm'||format==='mp4'&&priming>0)&&padding>=step&&padding<(tailBlocks+1)*step){
     const extra=Math.floor(padding/step);
     retained=packets.slice(0,-extra);padding-=extra*step;
     total=retained.reduce((sum,p)=>sum+p.data.length,0);
@@ -213,6 +213,8 @@ export async function supportedAudioEncoder53(plan,format,Encoder=globalThis.Aud
 // samples and trailing padding cannot be distinguished by count alone.
 // Calibrate the identical encoder configuration on bounded synthetic PCM;
 // require the decoder to expose every encoded sample (no hidden trimming).
+// Silent access units appended when an encoder reports no delay at all.
+const AAC_TAIL83=3;
 async function calibrateAac53(config,description,surplus,{Encoder,Data,Decoder,Chunk,signal}){
   if(typeof Decoder!=='function'||typeof Chunk!=='function')throw new Error('AAC encoder delay cannot be verified on this browser.');
   const step=1024,length=12*step,reference=new Float32Array(length),probe=[];
@@ -269,11 +271,15 @@ async function calibrateAac53(config,description,surplus,{Encoder,Data,Decoder,C
     result=await decode(aacSpecificConfig53(description));
   }
   if(result.error)throw result.error;
-  return measureAacDelay53(reference,result.decoded,surplus*step);
+  if(surplus)return measureAacDelay53(reference,result.decoded,surplus*step);
+  // No extra packets: the encoder kept its delay inside the normal count,
+  // so the end of the probe is missing. The measured windows are not.
+  const padded=new Float32Array(length+AAC_TAIL83*step);padded.set(result.decoded);
+  return measureAacDelay53(reference,padded,AAC_TAIL83*step,0);
 }
 // Two separated windows must identify the same unique delay. Correlation
 // is local to the synthetic probe, never to user media or personal data.
-export function measureAacDelay53(reference,decoded,maxDelay){
+export function measureAacDelay53(reference,decoded,maxDelay,minDelay=1){
   if(!(reference instanceof Float32Array)||!(decoded instanceof Float32Array)||reference.length!==12288||!Number.isInteger(maxDelay)||maxDelay<1024||maxDelay>5760||decoded.length!==reference.length+maxDelay)throw Error('Invalid AAC calibration bounds.');
   const measure=start=>{const scores=new Float64Array(maxDelay+1);let energy=0;for(let i=start;i<start+2048;i++)energy+=reference[i]**2;
     for(let lag=0;lag<=maxDelay;lag++){let xy=0,yy=0;for(let i=start;i<start+2048;i++){const y=decoded[i+lag];xy+=reference[i]*y;yy+=y*y;}scores[lag]=yy&&energy?xy/Math.sqrt(energy*yy):0;}
@@ -281,9 +287,9 @@ export function measureAacDelay53(reference,decoded,maxDelay){
     let alternative=0;for(let i=0;i<scores.length;i++)if(Math.abs(i-best)>8)alternative=Math.max(alternative,scores[i]);
     if(scores[best]<.75||scores[best]-alternative<.08)throw Error('AAC encoder delay could not be measured reliably.');return best;};
   const first=measure(2048),second=measure(7168);
-  if(first!==second||first<1||first>5760)throw Error('AAC encoder delay was inconsistent.');return first;
+  if(first!==second||first<minDelay||first>5760)throw Error('AAC encoder delay was inconsistent.');return first;
 }
-export async function encodeAudio53(plan,pcm,{format,signal,onProgress=()=>{},Encoder=globalThis.AudioEncoder,Data=globalThis.AudioData,Decoder=globalThis.AudioDecoder,Chunk=globalThis.EncodedAudioChunk}={}){
+export async function encodeAudio53(plan,pcm,{format,signal,onProgress=()=>{},Encoder=globalThis.AudioEncoder,Data=globalThis.AudioData,Decoder=globalThis.AudioDecoder,Chunk=globalThis.EncodedAudioChunk,tail83=0}={}){
   const samples=Math.round(plan.duration*plan.fps)*48000/plan.fps,step=format==='mp4'?1024:960,limit=plan.recordingByteLimit??MAX;
   if(!Number.isInteger(samples)||samples<48000||samples>2880000||pcm?.sampleRate!==48000||pcm.numberOfChannels!==2||
      Math.abs(pcm.length-samples)>800||!Number.isSafeInteger(limit)||limit<1||limit>MAX)throw new Error('Invalid bounded offline PCM.');
@@ -294,7 +300,7 @@ export async function encodeAudio53(plan,pcm,{format,signal,onProgress=()=>{},En
     if(failure)return;const desc=meta?.decoderConfig?.description;
     if(desc){const a=new Uint8Array(desc instanceof ArrayBuffer?desc:desc.buffer,desc.byteOffset??0,desc.byteLength);
       if(a.length>64||description&&(a.length!==description.length||a.some((v,i)=>v!==description[i])))throw new Error('Encoder changed audio configuration.');description=a.slice();}
-    total+=chunk.byteLength;if(total>limit||packets.length>=Math.ceil(samples/step)+8)throw new Error('Offline audio exceeded its buffer.');
+    total+=chunk.byteLength;if(total>limit||packets.length>=Math.ceil(samples/step)+8+tail83)throw new Error('Offline audio exceeded its buffer.');
     const data=new Uint8Array(chunk.byteLength);chunk.copyTo(data);packets.push({timestamp:chunk.timestamp,data});
   }catch(e){failure=e;}}});
   try{
@@ -308,7 +314,7 @@ export async function encodeAudio53(plan,pcm,{format,signal,onProgress=()=>{},En
     // (all encoders), then remove exactly that known prefix in the MP4
     // edit list as well as the independently measured codec priming.
     const prefix=format==='mp4'?step:0;
-    const inputSamples=format==='webm'?Math.ceil(samples/step)*step+step:samples+prefix;
+    const inputSamples=format==='webm'?Math.ceil(samples/step)*step+step:samples+prefix+tail83*step;
     for(let i=0;i<inputSamples;i+=step){
       check(signal);if(failure)throw failure;
       // AAC encoders may discard a partial final frame on flush. Supply a
@@ -332,7 +338,7 @@ export async function encodeAudio53(plan,pcm,{format,signal,onProgress=()=>{},En
     const muxDescription=format==='mp4'?aacSpecificConfig53(description):description;
     // Count native surplus relative to the actual input, not the
     // project duration: the explicit prefix is not encoder priming.
-    const surplus=packets.length-Math.ceil((samples+prefix)/step);
+    const surplus=packets.length-Math.ceil((samples+prefix)/step)-tail83;
     const first=packets[0]?.timestamp;
     if(format==='mp4'&&(!Number.isSafeInteger(first)||first>0||first< -120000))throw Error('Invalid audio encoder start timestamp.');
     const shift=offset=>packets.map(p=>({...p,timestamp:p.timestamp-Math.round(offset*1e6/48000)}));
@@ -344,6 +350,16 @@ export async function encodeAudio53(plan,pcm,{format,signal,onProgress=()=>{},En
       const delay=await calibrateAac53(config,description,surplus,{Encoder,Data,Decoder,Chunk,signal});check(signal);
       return validateAudio53(plan,{description:muxDescription,packets:shift(delay+prefix)},format,{trimSilentTail:true});
     }
+    // Some encoders delay the sound yet emit no extra packet and report no
+    // delay (WebKit on Linux: 1600 samples). Assuming zero would save a file
+    // whose audio is late and cut short. Encode again with a silent tail
+    // that can hold the delay, then measure it like any other.
+    if(format==='mp4'&&first===0&&surplus===0){
+      if(!tail83)return encodeAudio53(plan,pcm,{format,signal,onProgress,Encoder,Data,Decoder,Chunk,tail83:AAC_TAIL83});
+      const delay=await calibrateAac53(config,description,0,{Encoder,Data,Decoder,Chunk,signal});check(signal);
+      return validateAudio53(plan,{description:muxDescription,packets:shift(delay+prefix)},format,{trimSilentTail:true,tailBlocks:AAC_TAIL83});
+    }
+    if(tail83)throw Error('AAC encoder delay changed between passes.');
     return validateAudio53(plan,{description:muxDescription,packets:prefix?shift(prefix):packets},format,{trimSilentTail:format==='webm'});
   }finally{try{encoder.close();}catch{}}
 }

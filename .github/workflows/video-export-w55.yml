@@ -79,7 +79,8 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
-      max-parallel: 3
+      # Queued native jobs must not hold back the Linux cases.
+      max-parallel: 8
       matrix:
         include:
           # Each of the seven audio/text cases is required on the same
@@ -102,19 +103,24 @@ jobs:
           - {group: effects, os: ubuntu-24.04, case: '7'}
           - {group: effects, os: ubuntu-24.04, case: '8'}
           - {group: color, os: ubuntu-latest, case: 'all'}
-          # Intel executes the deterministic codec cases. Bare native
-          # recording controls repeatedly produced only ~5–20 FPS and
-          # stretched 1.5 s to >2 s on the Intel VM, even without editor
-          # code. Request standard (free public-repository) ARM64 for
-          # each real-time case; preserve every fixture and both engines.
-          # Both codec fixtures need the same signed FFmpeg tools.
-          # Keep them in one job after repeated vendor HTTP 429 failures
-          # prevented the second independent download. All tests still run.
+          # Every native case runs on the free Intel image. The macos-26 ARM
+          # pool never assigned a runner to this workflow. Intel records
+          # slower than real time: exports that can be re-rendered exactly
+          # are, and the case log says so. sequence and export-w54 have no
+          # such route and stay just as strict here.
+          # One job per slow case, so a dropped runner costs only that case.
+          # Light cases share a job: the signed FFmpeg vendor returned
+          # repeated HTTP 429 when many jobs downloaded it independently.
           - {group: offline, os: macos-26-intel, case: '0-1'}
-          - {group: timeline, os: macos-26, case: 'all'}
-          - {group: export, os: macos-26, case: 'all'}
-          - {group: offline, os: macos-26, case: '2'}
-          - {group: offline, os: macos-26, case: '3'}
+          - {group: timeline, os: macos-26-intel, case: '0-2'}
+          - {group: timeline, os: macos-26-intel, case: '3'}
+          - {group: timeline, os: macos-26-intel, case: '4-5'}
+          - {group: export, os: macos-26-intel, case: '0'}
+          - {group: export, os: macos-26-intel, case: '1'}
+          - {group: export, os: macos-26-intel, case: '2'}
+          - {group: export, os: macos-26-intel, case: '3'}
+          - {group: offline, os: macos-26-intel, case: '2'}
+          - {group: offline, os: macos-26-intel, case: '3'}
           - {group: offline, os: macos-26-intel, case: '4-5'}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -127,8 +133,8 @@ jobs:
       # stalled at varying real WebKit input commands. Pin audioText/effects
       # to the supported 24.04 image to isolate runner/runtime instability.
       # Native recording, disk and offline sequence still require macOS.
-      # The 26 ARM pool previously ended unassigned. That remains a gate
-      # failure if repeated; no capability skip, larger or paid runner.
+      # A runner that is never assigned remains a gate failure; no
+      # capability skip, larger or paid runner.
       - if: runner.os == 'Linux'
         # gdb only records where WebKit is stuck when a page stops answering.
         run: sudo apt-get update && sudo apt-get install -y ffmpeg gdb

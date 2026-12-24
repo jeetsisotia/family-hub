@@ -94,26 +94,38 @@ test('offline audio planning includes native clips, preserves detached edits and
   assert.throws(()=>core.offlineAudioPlan53(core.editClip(base,'a',{speed:.75})),/Speed-adjusted/);
 });
 
-test('W73 AAC tail is zero-padded per channel even when the encoder discards partial frames',async()=>{
-  const desc=Uint8Array.of(0x11,0x90),samples=48000,step=1024;
-  let final,closed=0;const received=[];
-  class Data{constructor(opts){Object.assign(this,opts);}close(){closed++;}}
+// An encoder that reports no delay and emits no extra packet may still delay
+// the sound inside the normal packet count (WebKit on Linux: 1600 samples).
+for(const delay of [0,1600,2112,3072])test('W83 AAC with no reported delay is measured, zero-padded per channel and never assumed ('+delay+' samples)',async()=>{
+  const desc=Uint8Array.of(0x11,0x90),samples=48000,step=1024,encoders=[];let open=0;
+  class Data{constructor(opts){Object.assign(this,opts);open++;}close(){open--;}}
   class Encoder{
     static async isConfigSupported(){return {supported:true};}
-    constructor(cb){this.cb=cb;this.encodeQueueSize=0;}
+    constructor(cb){this.cb=cb;this.encodeQueueSize=0;this.received=[];encoders.push(this);}
     configure(c){assert.equal(c.codec,'mp4a.40.2');}
-    encode(d){if(d.numberOfFrames!==step)return;received.push(d);final=d;this.cb.output({byteLength:1,timestamp:d.timestamp,copyTo(a){a[0]=1;}},{decoderConfig:{description:desc}});}
+    encode(d){if(d.numberOfFrames!==step)return;this.received.push(d);this.cb.output({byteLength:1,timestamp:d.timestamp,copyTo(a){a[0]=1;}},{decoderConfig:{description:desc}});}
     async flush(){}
     close(){}
   }
+  class Chunk{constructor(o){Object.assign(this,o);}}
+  class Decoder{
+    constructor(cb){this.cb=cb;this.count=0;}
+    configure(){}decode(){this.count++;}close(){}
+    async flush(){const out=new Float32Array(this.count*step+delay);for(const [i,d] of encoders.at(-1).received.entries())out.set(d.data.subarray(0,step),delay+i*step);
+      for(let i=0;i<this.count;i++){const pcm=out.slice(i*step,(i+1)*step);this.cb.output({sampleRate:48000,numberOfChannels:2,numberOfFrames:step,copyTo(a){a.set(pcm);},close(){}});}}
+  }
   const pcm={sampleRate:48000,numberOfChannels:2,length:samples,getChannelData:i=>new Float32Array(samples).fill(i?-.25:.25)};
-  const result=await encodeAudio53(plan,pcm,{format:'mp4',Encoder,Data});
-  const n=samples%step;
-  assert.equal(closed,Math.ceil(samples/step)+1);assert.equal(result.samples,samples);
-  assert.equal(result.priming,step);assert.ok(received[0].data.every(x=>x===0));
-  assert.equal(received[1].data[0],.25);assert.equal(received[1].data[step],-.25);
-  assert.equal(result.padding,step-n);assert.equal(final.data[n-1],.25);assert.equal(final.data[n],0);
-  assert.equal(final.data[step+n-1],-.25);assert.equal(final.data[step+n],0);
+  const result=await encodeAudio53(plan,pcm,{format:'mp4',Encoder,Data,Decoder,Chunk});
+  assert.equal(open,0);assert.equal(encoders.length,3,'probe pass, pass with a silent tail, calibration');
+  assert.equal(result.priming,step+delay);assert.equal(result.samples,samples);
+  assert.equal(result.packets.length,Math.ceil((samples+step+delay)/step),'every delayed sample is kept');
+  assert.equal(result.padding,result.packets.length*step-step-delay-samples);assert.ok(result.padding>=0&&result.padding<step);
+  const {received}=encoders[1],n=samples%step,last=received[Math.ceil(samples/step)];
+  assert.ok(received[0].data.every(x=>x===0));assert.equal(received[1].data[0],.25);assert.equal(received[1].data[step],-.25);
+  assert.equal(last.data[n-1],.25);assert.equal(last.data[n],0);assert.equal(last.data[step+n-1],-.25);assert.equal(last.data[step+n],0);
+  assert.equal(received.length,Math.ceil(samples/step)+4);assert.ok(received.slice(-3).every(d=>d.data.every(x=>x===0)));
+  // Without a decoder the delay is unknowable, so nothing is produced.
+  await assert.rejects(encodeAudio53(plan,pcm,{format:'mp4',Encoder,Data,Decoder:undefined,Chunk:null}),/delay cannot be verified/);
 });
 
 test('AAC explicit prefix also preserves native negative timestamps and rejects a positive native start',async()=>{
