@@ -475,7 +475,7 @@ object BackupIntegrity {
         val manifest = c.readBase64(maxBase64Chars(limits.maxManifestBytes), "manifest")
         c.expect(",\"payload\":\"")
         val payload = c.readBase64(maxBase64Chars(limits.maxPayloadBytes), "payload")
-        c.expect("\"}")
+        c.expect("}")
         c.finish()
         if (payloadLength < 0 || payloadLength > limits.maxPayloadBytes) throw InvalidBackup("Backup payload is too large.")
         if (manifestLength < 0 || manifestLength > limits.maxManifestBytes) throw InvalidBackup("Backup manifest is too large.")
