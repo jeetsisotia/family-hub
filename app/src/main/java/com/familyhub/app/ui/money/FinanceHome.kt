@@ -370,6 +370,16 @@ internal fun TransactionDetails(env: AppEnv, rec: Rec, all: List<Rec>, onDismiss
                 }
             }
         },
+        onReleaseCredit = {
+            env.scope.launch {
+                try {
+                    env.repo.releaseLoanCredit(env.familyId, env.uid, rec)
+                    onDismiss()
+                } catch (e: Exception) {
+                    android.widget.Toast.makeText(ctx, e.message ?: "Could not change this credit. Try again online.", android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+        },
         onRefund = { purchase, credit, unlink ->
             env.scope.launch {
                 try {

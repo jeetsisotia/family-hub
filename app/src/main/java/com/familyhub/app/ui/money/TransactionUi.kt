@@ -243,6 +243,8 @@ fun TransactionSheet(
     writeMany: (suspend (List<Pair<Rec, Map<String, Any?>>>) -> Unit)? = null,
     byName: String = "",
     onRefund: ((Rec, Rec, Boolean) -> Unit)? = null,
+    /** "Not a lender credit": a credit waiting for allocation becomes ordinary income. */
+    onReleaseCredit: (() -> Unit)? = null,
     onUnlinkRenewal: ((Rec) -> Unit)? = null,
     onLinkRenewal: ((Rec, Ledger.RenewalMatch) -> Unit)? = null,
     statementSource: String? = null,
@@ -311,6 +313,13 @@ fun TransactionSheet(
     var showCategories by remember { mutableStateOf(false) }
     var showRefunds by remember(rec.str("id"), Ledger.isPersonal(rec)) { mutableStateOf(false) }
     var selectedLoanRefund by remember(rec.str("id"), Ledger.isPersonal(rec)) { mutableStateOf<Pair<Rec, Rec>?>(null) }
+    var confirmRelease by remember(rec.str("id"), Ledger.isPersonal(rec)) { mutableStateOf(false) }
+    if (confirmRelease) {
+        GlassDialog(onDismissRequest = { confirmRelease = false }, title = { Text("Not a lender credit?") },
+            text = { Text("It will count as ordinary income in the month it arrived. You can still mark it as a refund later.") },
+            confirmButton = { TextButton(onClick = { confirmRelease = false; onReleaseCredit?.invoke() }) { Text("Count as income") } },
+            dismissButton = { TextButton(onClick = { confirmRelease = false }) { Text("Cancel") } })
+    }
     selectedLoanRefund?.let { (purchase, credit) ->
         GlassDialog(onDismissRequest = { selectedLoanRefund = null }, title = { Text("Link this credit?") },
             text = { Text("Declared loan excess is repaid first; only the remainder reduces spending. Principal corrections are separate.") },
@@ -462,7 +471,7 @@ fun TransactionSheet(
                 if (onPrivateNotes != null) AssistChip(onClick = onPrivateNotes, label = { Text("Notes") }, leadingIcon = { Icon(Icons.Outlined.Description, contentDescription = null) })
             }
             if (rec.bool("pendingLoanCredit")) {
-                Text("Credit awaiting allocation. Any recorded account posting is retained; net worth is provisional until you link it to the correct payment under More actions.", style = MaterialTheme.typography.bodySmall)
+                Text("Credit awaiting allocation. Any recorded account posting is retained; net worth is provisional until you link it to the correct payment under More actions, or choose Not a lender credit there.", style = MaterialTheme.typography.bodySmall)
             } else if (!renewal && Ledger.hasRefundLink(rec)) {
                 Text("Unlink refunds before editing or deleting this entry.", style = MaterialTheme.typography.bodySmall)
             }
@@ -576,6 +585,9 @@ fun TransactionSheet(
                                 else onRefund(purchase, credit, false)
                             }
                         }
+                    }
+                    if (rec.bool("pendingLoanCredit") && onReleaseCredit != null) {
+                        SheetAction(Icons.Outlined.CallSplit, "Not a lender credit", note = "Count it as ordinary income") { confirmRelease = true }
                     }
                     credits.forEach { credit ->
                         SheetAction(Icons.Outlined.CallSplit, "Unlink refund", note = credit.str("title") + " · " + rupee(Ledger.amount(credit))) {
