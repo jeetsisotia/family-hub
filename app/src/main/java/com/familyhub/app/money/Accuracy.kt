@@ -196,7 +196,7 @@ object Accuracy {
                 Ledger.type(it) in setOf("EXPENSE", "INCOME", "TRANSFER", "CARD_PAYMENT") && !Ledger.isPosted(it)
             }),
             ReviewGroup("Unmatched refunds", available.filter {
-                Ledger.type(it) == "INCOME" && it["isRefund"] == true && it.s("refundOf").isBlank()
+                Ledger.type(it) == "INCOME" && (it["isRefund"] == true || it["pendingLoanCredit"] == true) && it.s("refundOf").isBlank()
             }),
             ReviewGroup("Possible subscription renewals", available.filter { row ->
                 Recategorize.imported(row) && Ledger.matchImportedRenewal(row, items, now)?.let {
