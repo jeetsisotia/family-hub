@@ -47,6 +47,27 @@ object MedicineDoses {
         return Outcome.QUEUED_OFFLINE
     }
 
+    /**
+     * Any other change to the medicine record, decided from the newest copy: [change] gives the fields to write, or null when there is
+     * nothing to do. Online it is one transaction; offline it is decided from this phone's copy and queued, like a dose.
+     */
+    suspend fun update(ref: DocumentReference, change: (Map<String, Any?>) -> Map<String, Any?>?): Outcome = try {
+        val changed = FirebaseFirestore.getInstance().runTransaction { tr ->
+            val fields = change(tr.get(ref).data.orEmpty()) ?: return@runTransaction false
+            tr.update(ref, fields)
+            true
+        }.await()
+        if (changed) Outcome.CHANGED else Outcome.ALREADY
+    } catch (e: FirebaseFirestoreException) {
+        if (e.code != FirebaseFirestoreException.Code.UNAVAILABLE) throw e
+        val doc = try { ref.get(Source.CACHE).await().data.orEmpty() } catch (x: Exception) { throw IllegalStateException("This medicine is not on the phone yet. Try again when online.") }
+        val fields = change(doc)
+        if (fields == null) Outcome.ALREADY else {
+            ref.update(fields).addOnFailureListener { Log.w("MedicineDoses", "queued medicine update refused: ${it.message}") }
+            Outcome.QUEUED_OFFLINE
+        }
+    }
+
     /** Skip a dose on purpose (H10): recorded in history, no stock change, no reminder repeats. */
     suspend fun skip(ref: DocumentReference, slot: String): Outcome {
         val id = "sk-" + UUID.randomUUID().toString().take(12)

@@ -200,6 +200,8 @@ jobs:
           run "QA lab results and medicine expiry engines (QaLabsExpiryTest)" $W/qa-labs.jar
           (cd tools/health-test && kotlinc $A/health/labs/LabResults.kt $A/health/labs/LabRecords.kt $A/health/inventory/MedicineExpiry.kt $A/family/Permissions.kt LabRecordsTest.kt -include-runtime -d $W/labrec.jar 2>&1 | grep -v warning || true)
           run "Lab results and expiry read from saved records (LabRecordsTest)" $W/labrec.jar
+          (cd tools/health-test && kotlinc $A/health/inventory/InventoryEngine.kt $A/health/inventory/MedicineExpiry.kt $A/health/schedule/MedicineSchedule.kt $A/health/schedule/LegacyMigration.kt $A/health/TimeText.kt $A/health/DoseRules.kt $A/health/MedicineModel.kt $A/health/MedicineLedger.kt $A/health/MedicinePacks.kt MedicinePacksTest.kt -include-runtime -d $W/packs.jar 2>&1 | grep -v warning || true)
+          run "Bought medicine packs and their expiry dates (MedicinePacksTest)" $W/packs.jar
           (cd tools/health-test && kotlinc $A/health/inventory/InventoryEngine.kt QaInventoryEngineTest.kt -include-runtime -d $W/qa-inv.jar 2>&1 | grep -v warning || true)
           run "QA medicine inventory engine (QaInventoryEngineTest)" $W/qa-inv.jar
           (cd tools/health-test && kotlinc $A/health/inventory/InventoryEngine.kt $A/health/schedule/MedicineSchedule.kt $A/health/schedule/LegacyMigration.kt QaMedicineScheduleTest.kt -include-runtime -d $W/qa-sched.jar 2>&1 | grep -v warning || true)

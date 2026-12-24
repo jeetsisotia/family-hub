@@ -238,10 +238,8 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
     }.sortedBy { it.hour * 60 + it.minute }
 
     // Packs that are past or near the date the person copied from them, including as-needed medicines, which have no dose row above.
-    val expiring = meds.filter { it["isDeleted"] != true && com.familyhub.app.health.MedicineModel.isActive(it) }.mapNotNull { m ->
-        val exp = com.familyhub.app.health.inventory.MedicineExpiry
-        exp.message(exp.of(m, todayDate))?.let { Triple(m.str("title"), m.str(exp.FIELD), it) }
-    }
+    val activeMeds = meds.filter { it["isDeleted"] != true && com.familyhub.app.health.MedicineModel.isActive(it) }
+    val expiring = activeMeds.flatMap { m -> com.familyhub.app.health.MedicinePacks.warnings(m, todayDate).map { Triple(m.str("title"), it.expiry, it.text) } }
     val labLines = remember(items, zone) { com.familyhub.app.health.labs.LabRecords.lines(items, zone) }
 
     val periods = items.filter { it.str("type") == "period" && it["_private"] == true }
@@ -581,6 +579,8 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                     }
                 }
             }
+
+            if (activeMeds.isNotEmpty()) item { MedicinePacksCard(env, activeMeds) }
 
             // Period
             if (showPeriod) {
