@@ -20,7 +20,7 @@ test('W82 deterministic fallback keeps size, rate, bitrates, duration and every 
 });
 test('W82 fallback refuses what the offline engine cannot reproduce',()=>{
  const p=two(),plan=planOf(p);
- for(const extra of [{offline52:true},{stream54:true},{requirePowerEfficient:true}])assert.throws(()=>m.timingFallbackPlan82(p,{...plan,...extra}),/No deterministic alternative/);
+ for(const extra of [{offline52:true},{requirePowerEfficient:true}])assert.throws(()=>m.timingFallbackPlan82(p,{...plan,...extra}),/No deterministic alternative/);
  assert.throws(()=>m.timingFallbackPlan82(p,{...plan,duration:plan.duration+1}),/60 seconds/);
  const long=m.addClip(m.newProject(),source('l',61),'l');assert.throws(()=>m.timingFallbackPlan82(long,planOf(long)));
  const ramp=m.applySteppedSpeedRamp(m.addClip(m.newProject(),source('r',6),'r'),'r',[1,2,1],['r2','r3']),rampPlan=m.advancedExportPlan51(ramp,m.experimentalRampExportPlan(ramp),settings);
@@ -50,4 +50,30 @@ test('W82 unsupported exports keep the reason and add a next step; unknown reaso
  assert.match(e('Invalid export duration (1–60s).',90),/^Invalid export duration.*90\.0 s long.*180 s/);assert.match(e('Invalid export duration (1–60s).',.5),/at least 1 second/);
  assert.match(e('Offline audio encoding is unavailable in this browser.'),/iOS 26.*Real-time with audio/);
  assert.equal(e('Missing source media.'),'Missing source media.');const once=e('No compatible WebCodecs audio encoder for these settings.');assert.equal(e(once),once,'never appended twice');
+});
+test('W87 a long disk export re-renders to the same disk path with its own limits',()=>{
+ const long=m.addClip(m.newProject(),source('l',75),'l'),plan=m.advancedExportPlan51(long,m.longSequenceExportPlan54(long),settings),out=m.timingFallbackPlan82(long,plan);
+ assert.equal(plan.stream54,true);for(const k of ['width','height','fps','videoBitrate','audioBitrate','duration','stream54'])assert.equal(out[k],plan[k],k);
+ assert.equal(out.offline52,true);assert.equal(out.offlineAudio53,true);assert.equal(out.duration,75);
+ assert.throws(()=>m.timingFallbackPlan82(long,{...plan,duration:76}));
+ const mute=m.addClip(m.newProject(),source('q',181),'q');assert.throws(()=>m.longSequenceExportPlan54(mute));
+});
+test('W87 only an automatic format may change when the first choice has no exact encoder',async()=>{
+ const p=two(),run=async(format,mime,available)=>{
+   const plan=m.advancedExportPlan51(p,m.experimentalSequenceExportPlan(p),{...settings,format}),fn=()=>{},used=[];
+   const ctx={editorCore:m,document:{hidden:false},status:()=>{},errorText:e=>e.message,signalCheck:()=>{},explainExport82:x=>x,
+     window:{VideoEncoder:fn,VideoFrame:fn,AudioEncoder:fn,AudioData:fn,OfflineAudioContext:fn},
+     load:async()=>({supportedEncoder52:async()=>({}),supportedAudioEncoder53:async(_,f)=>available.includes(f)?{}:null}),
+     recordSequence:async()=>{throw Object.assign(new Error('Too slow. No file was saved.'),{realtimeTiming:true});},recordOffline52:async(_,type)=>{used.push(type);return {};}};
+   runInNewContext(code.replace("import('./video-offline-export.mjs')",'load()'),ctx);
+   try{await ctx.renderExport82(p,plan,mime,new AbortController().signal);return used;}catch(e){return e.message;}
+ };
+ assert.deepEqual(await run('auto','video/mp4',['mp4','webm']),['video/mp4']);
+ assert.deepEqual(await run('auto','video/mp4',['webm']),['video/webm']);
+ assert.match(await run('mp4','video/mp4',['webm']),/No frame-accurate MP4 encoder/);
+ assert.match(await run('auto','video/mp4',[]),/No frame-accurate MP4 encoder/);
+});
+test('W87 a recording a second behind the clock stops at once as a timing refusal',()=>{
+ const at=script.indexOf('>RECORD_MAX_LAG87)');assert.ok(at>0);assert.match(script.slice(at,at+220),/realtimeTiming:true/);
+ assert.match(script,/Export timed out; no file was saved\.'\),\{realtimeTiming:progressFrame\}/);
 });

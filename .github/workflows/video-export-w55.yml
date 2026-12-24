@@ -73,7 +73,30 @@ jobs:
         with:
           name: video-matrix-smoke
           path: video-matrix-smoke.json
+  # One verified download per run: the vendor returned HTTP 429 when each
+  # native job fetched its own copy. If this fails, the matrix is skipped
+  # and the release gate fails.
+  native-tools:
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      ffmpeg: ${{ steps.tools.outputs.ffmpeg }}
+      ffprobe: ${{ steps.tools.outputs.ffprobe }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - id: tools
+        run: bash tools/web-test/video-ci-ffmpeg-macos.sh fetch native-tools
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: video-native-tools
+          path: native-tools
+          if-no-files-found: error
+          retention-days: 3
   browser:
+    needs: [native-tools]
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
@@ -106,19 +129,18 @@ jobs:
           # Every native case runs on the free Intel image. The macos-26 ARM
           # pool never assigned a runner to this workflow. Intel records
           # slower than real time: exports that can be re-rendered exactly
-          # are, and the case log says so. sequence and export-w54 have no
-          # such route and stay just as strict here.
+          # are, and the case log says so. sequence calls the recorder itself,
+          # has no such route, and stays just as strict here.
           # One job per slow case, so a dropped runner costs only that case.
-          # Light cases share a job: the signed FFmpeg vendor returned
-          # repeated HTTP 429 when many jobs downloaded it independently.
+          # Light cases share a job to use fewer scarce runners.
           - {group: offline, os: macos-26-intel, case: '0-1'}
           - {group: timeline, os: macos-26-intel, case: '0-2'}
           - {group: timeline, os: macos-26-intel, case: '3'}
           - {group: timeline, os: macos-26-intel, case: '4-5'}
           - {group: export, os: macos-26-intel, case: '0'}
           - {group: export, os: macos-26-intel, case: '1'}
-          - {group: export, os: macos-26-intel, case: '2'}
-          - {group: export, os: macos-26-intel, case: '3'}
+          - {group: export, os: macos-26-intel, case: '2-4'}
+          - {group: export, os: macos-26-intel, case: '5'}
           - {group: offline, os: macos-26-intel, case: '2'}
           - {group: offline, os: macos-26-intel, case: '3'}
           - {group: offline, os: macos-26-intel, case: '4-6'}
@@ -139,8 +161,16 @@ jobs:
         # gdb only records where WebKit is stuck when a page stops answering.
         run: sudo apt-get update && sudo apt-get install -y ffmpeg gdb
       - if: runner.os == 'macOS' && runner.arch == 'X64'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: video-native-tools
+          path: ${{ runner.temp }}/native-tools
+      - if: runner.os == 'macOS' && runner.arch == 'X64'
         name: Install signature-verified native fixture tools
-        run: bash tools/web-test/video-ci-ffmpeg-macos.sh
+        env:
+          FFMPEG_SHA256: ${{ needs.native-tools.outputs.ffmpeg }}
+          FFPROBE_SHA256: ${{ needs.native-tools.outputs.ffprobe }}
+        run: bash tools/web-test/video-ci-ffmpeg-macos.sh install "$RUNNER_TEMP/native-tools"
       - if: runner.os == 'macOS' && runner.arch == 'ARM64'
         name: Install Homebrew bottle native fixture tools
         env:

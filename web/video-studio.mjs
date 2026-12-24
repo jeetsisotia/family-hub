@@ -111,7 +111,7 @@ async function loadVideo(video,url,signal,timeout=12000,recoverRecordedDuration=
     if(video.duration===Infinity)await waitFor(video,'durationchange',signal,12000);
     signalCheck(signal);
   }
-  if(!Number.isFinite(video.duration)||video.videoWidth<2||video.videoHeight<2)throw new Error('Unsupported video metadata.');
+  if(!Number.isFinite(video.duration)||video.videoWidth<2||video.videoHeight<2)throw new Error('Unsupported video metadata.'+(video.duration>0&&!video.videoWidth?' This browser cannot show the picture in this file, which is common with HEVC (High Efficiency) video. Record or convert it as H.264, or open it in Safari on iPhone.':''));
   freshVideoDecoders73.add(video);
 }
 async function seekVideo(video,time,signal,tolerance=.005) {
@@ -3713,7 +3713,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden){if(typeof 
 
 // Real-time recording is not an offline renderer: fail closed on material
 // gaps or decoder interruptions instead of exporting a stretched/frozen frame.
-const RECORD_END_EPSILON=.005, RECORD_MAX_FRAME_GAP=.25;
+const RECORD_END_EPSILON=.005, RECORD_MAX_FRAME_GAP=.25, RECORD_MAX_LAG87=1;
 // Native playback is the clock for the real-time recorder. For changed
 // rates require a readable, enabled pitch-preservation capability as well.
 // This is a capability check, not evidence of output pitch or fidelity.
@@ -3955,6 +3955,10 @@ async function recordSequence(plan,mime,signal,onProgress){
           const {time,complete}=recordingPosition(activeVideo,segment,lastTime);
           if(plan.audioMix&&Math.abs((audio.currentTime-mixClock)-(time-clip.start)/segment.speed)>.20)
             throw new Error('Audio and video clocks diverged. No file was saved.');
+          // The recording runs on the wall clock. A second of lag can no longer
+          // pass the final duration check, so stop now and re-render exactly.
+          if(progressFrame&&captureStart!==null&&(performance.now()-captureStart)/1000-(time-clip.start)/segment.speed>RECORD_MAX_LAG87)
+            throw Object.assign(new Error('This device plays the video slower than real time. No file was saved.'),{realtimeTiming:true});
           if(complete){
             if(!playing||!progressFrame)throw new Error('No advancing video frames were rendered. No file was saved.');
             onProgress(Math.min(1,segment.projectEnd/plan.duration));finish();return;
@@ -3975,7 +3979,7 @@ async function recordSequence(plan,mime,signal,onProgress){
         signal.addEventListener('abort',cancel,{once:true});activeVideo.addEventListener('error',fail,{once:true});
         activeVideo.addEventListener('waiting',interrupt,{once:true});activeVideo.addEventListener('ended',onEnded,{once:true});
         activeVideo.addEventListener('ratechange',rateChange);
-        timeout=setTimeout(()=>finish(new Error('Export timed out; no file was saved.')),Math.ceil((segmentDuration+15)*1000));
+        timeout=setTimeout(()=>finish(Object.assign(new Error('Export timed out; no file was saved.'),{realtimeTiming:progressFrame})),Math.ceil((segmentDuration+15)*1000));
         const requestedAt=performance.now();
         const beginCapture=async()=>{
           if(done){activeVideo.pause();return;}
@@ -4086,12 +4090,14 @@ async function renderExport82(p,plan,mime,signal,onProgress){
   try{return await render(plan,mime,signal,onProgress);}
   catch(error){
     if(signal.aborted||document.hidden||error?.realtimeTiming!==true)throw error;
-    let fallback;const format=mime.toLowerCase().startsWith('video/mp4')?'mp4':'webm';
+    let fallback,format=mime.toLowerCase().startsWith('video/mp4')?'mp4':'webm';
     try{
       if(typeof window.VideoEncoder!=='function'||typeof window.VideoFrame!=='function'||typeof window.AudioEncoder!=='function'||typeof window.AudioData!=='function'||!(window.OfflineAudioContext||window.webkitOfflineAudioContext))throw new Error('Frame-accurate encoding is unavailable in this browser.');
       fallback={...editorCore.timingFallbackPlan82(p,plan),recordingByteLimit:plan.recordingByteLimit};
       const m=await import('./video-offline-export.mjs');
-      if(!await m.supportedEncoder52(fallback,format,'no-preference')||!await m.supportedAudioEncoder53(fallback,format))throw new Error('No frame-accurate '+format.toUpperCase()+' encoder with audio in this browser.');
+      const can=async f=>await m.supportedEncoder52(fallback,f,'no-preference')&&await m.supportedAudioEncoder53(fallback,f);
+      // Format "Automatic" lets the browser choose; a chosen format is never changed.
+      if(!await can(format)&&!(plan.autoFormat87&&await can(format==='mp4'?'webm':'mp4')&&(format=format==='mp4'?'webm':'mp4')))throw new Error('No frame-accurate '+format.toUpperCase()+' encoder with audio in this browser.');
     }catch(reason){signalCheck(signal);throw new Error(errorText(error)+' Frame-accurate export cannot replace it: '+explainExport82(errorText(reason),plan.duration));}
     signalCheck(signal);onProgress?.(0);
     status('This device could not record in real time. Re-rendering every frame with exact timing instead. Keep this page open.');
@@ -4101,15 +4107,20 @@ async function renderExport82(p,plan,mime,signal,onProgress){
 async function recordOffline52(plan,mime,signal,onProgress){
   editorCore.validateRecordingSize51(plan);
   const mod=await import('./video-offline-export.mjs'),out=document.createElement('canvas');out.width=plan.width;out.height=plan.height;
-  let video=null,index=-1,transition=null;
+  let video=null,index=-1,transition=null,disk=null,kept=false;
   const close=()=>{transition?.frames.forEach(f=>f.close());transition=null;if(video)unload(video);video=null;};
   try{
     let audio=null;
     if(plan.offlineAudio53){
-      const pcm=await localExportAudioWork(inner=>renderExportAudio(plan,inner,true),signal);
+      const pcm=plan.stream54?await mod.longAudio86(plan,id=>{const file=sources.get(id)?.file;if(!file)throw new Error('Source missing.');return file;},{signal}):await localExportAudioWork(inner=>renderExportAudio(plan,inner,true),signal);
       audio=await mod.encodeAudio53(plan,pcm,{format:mime.slice(6),signal,onProgress:x=>onProgress?.(x*.15)});
     }
-    const r=await mod.encodeOffline52(plan,{format:mime.slice(6),hardware:plan.hardware52,signal,audio,onProgress:plan.offlineAudio53?x=>onProgress?.(.15+.85*x):onProgress,draw:async f=>{
+    if(plan.stream54){
+      const storage=await import('./video-export-storage.mjs');
+      await storage.waitForStorage54(resultCleanup54,signal);signalCheck(signal);
+      disk=await storage.openDiskExport54({limit:plan.recordingByteLimit??editorCore.EXPORT54_LIMITS.bytes,signal});signalCheck(signal);
+    }
+    const r=await mod.encodeOffline52(plan,{format:mime.slice(6),hardware:plan.hardware52,signal,audio,sink:disk,onProgress:plan.offlineAudio53?x=>onProgress?.(.15+.85*x):onProgress,draw:async f=>{
       signalCheck(signal);const clip=plan.segments[f.index].clip;
       if(index!==f.index){
         close();const src=sources.get(clip.source.id);if(!src)throw new Error('Source missing.');
@@ -4128,8 +4139,8 @@ async function recordOffline52(plan,mime,signal,onProgress){
       return out;
     }});
     signalCheck(signal);const verification=await verifyContainer55(r.blob,{format:mime.slice(6),audio:!!plan.offlineAudio53,signal});
-    await verifyOfflineDecode75(r,plan,signal);return {...r,verification};
-  }finally{close();out.width=out.height=1;}
+    await verifyOfflineDecode75(r,plan,signal);kept=true;return {...r,verification,...(disk?{release:()=>disk.dispose()}:{})};
+  }finally{close();out.width=out.height=1;if(disk&&!kept)resultCleanup54=disk.dispose().catch(()=>{});}
 }
 
 async function probeEncoder51(plan,mime,signal){

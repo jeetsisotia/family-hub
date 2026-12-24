@@ -2,17 +2,35 @@
 # CI fixture tools only. Homebrew no longer bottles current Intel macOS
 # FFmpeg; building it from source consumed the entire native test job.
 set -euo pipefail
-if command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null; then
-  ffmpeg -version
-  ffprobe -version
+# Usage: "fetch DIR" downloads and verifies once per workflow run, on any
+# platform; "install DIR" runs on each Intel Mac and accepts only the exact
+# files that job recorded, passed separately as FFMPEG_SHA256/FFPROBE_SHA256.
+mode="${1:-}" share="${2:-}"
+[[ ( "$mode" == fetch || "$mode" == install ) && -n "$share" ]] || { echo 'Usage: fetch|install DIR' >&2; exit 2; }
+digest() {
+  if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | awk '{print $1}'
+}
+: "${RUNNER_TEMP:?GitHub runner temporary directory required}"
+if [[ "$mode" == install ]]; then
+  if [[ "$(uname -s)" != Darwin || "$(uname -m)" != x86_64 ]]; then
+    echo 'Signed fixture tools require an Intel macOS runner.' >&2
+    exit 1
+  fi
+  : "${GITHUB_PATH:?GitHub runner path file required}"
+  bin="$(mktemp -d "$RUNNER_TEMP/sarah-ffmpeg-bin.XXXXXX")"
+  for tool in ffmpeg ffprobe; do
+    if [[ "$tool" == ffmpeg ]]; then expected="${FFMPEG_SHA256:-}"; else expected="${FFPROBE_SHA256:-}"; fi
+    [[ "$expected" =~ ^[0-9a-f]{64}$ ]] || { echo "No recorded checksum for $tool." >&2; exit 1; }
+    cp "$share/$tool" "$bin/$tool"
+    [[ "$(digest "$bin/$tool")" == "$expected" ]] || { echo "Checksum mismatch: $tool" >&2; exit 1; }
+    chmod 700 "$bin/$tool"
+  done
+  "$bin/ffmpeg" -version
+  "$bin/ffprobe" -version
+  printf '%s\n' "$bin" >> "$GITHUB_PATH"
   exit 0
 fi
-if [[ "$(uname -s)" != Darwin || "$(uname -m)" != x86_64 ]]; then
-  echo 'Signed fixture fallback requires an Intel macOS runner.' >&2
-  exit 1
-fi
-: "${RUNNER_TEMP:?GitHub runner temporary directory required}"
-: "${GITHUB_PATH:?GitHub runner path file required}"
+: "${GITHUB_OUTPUT:?GitHub runner output file required}"
 version=9.1
 base=https://evermeet.cx/ffmpeg
 fingerprint=20F6EA3E0CFD6B4C53447A73476C4B611A660874
@@ -20,7 +38,7 @@ work="$(mktemp -d "$RUNNER_TEMP/sarah-ffmpeg-verify.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 export GNUPGHOME="$work/gnupg"
 mkdir -m 700 "$GNUPGHOME"
-bin="$(mktemp -d "$RUNNER_TEMP/sarah-ffmpeg-bin.XXXXXX")"
+mkdir -p "$share"
 fetch() {
   # Curl on a throttled runner has returned success after a 429 without
   # creating the output file. Verify existence, retry with bounded backoff,
@@ -47,10 +65,11 @@ for tool in ffmpeg ffprobe; do
   fetch "$base/$tool-$version.zip.sig" "$archive.sig"
   gpg --batch --no-auto-key-retrieve --verify "$archive.sig" "$archive"
   # Extract the named executable only, never archive-controlled paths.
-  unzip -p "$archive" "$tool" > "$bin/$tool"
-  [[ -s "$bin/$tool" ]]
-  chmod 700 "$bin/$tool"
+  unzip -p "$archive" "$tool" > "$work/$tool"
+  [[ -s "$work/$tool" ]]
 done
-"$bin/ffmpeg" -version
-"$bin/ffprobe" -version
-printf '%s\n' "$bin" >> "$GITHUB_PATH"
+# Publish both, or neither.
+for tool in ffmpeg ffprobe; do
+  cp "$work/$tool" "$share/$tool"
+  printf '%s=%s\n' "$tool" "$(digest "$share/$tool")" >> "$GITHUB_OUTPUT"
+done

@@ -10,7 +10,7 @@ export const GROUPS68=Object.freeze({
  audioText:[['audio'],['audio','--w59'],['text'],['text','--w57'],['text-w39'],['text-w39','--w60'],['transcript-w40']],
  effects:[['grade'],['auto-edit'],['smart-w41'],['effects-w42'],['effects-w42','--w58'],['mask-w43'],['repair-w44'],['layers'],['stall-recovery']],
  color:[['enhance-w45'],['restore-w46'],['color-w47'],['color-w48'],['color-w49'],['color-w50']],
- export:[['export'],['export-w51'],['export-w54'],['export-w55']],
+ export:[['export'],['export-w51'],['export-w54','--width=390'],['export-w54','--width=1280'],['export-w54','--slow'],['export-w55']],
  offline:[['offline-w52'],['offline-w53'],['sequence'],['sequence','--speed'],['offline-dissolve'],['slow-device'],['offline-iphone-w86']]
 });
 export function result68(caseName,result){

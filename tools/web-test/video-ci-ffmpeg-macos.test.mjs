@@ -4,15 +4,16 @@ import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,rmSync,existsSync,symli
 import {spawnSync} from 'node:child_process';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 
 const script=fileURLToPath(new URL('./video-ci-ffmpeg-macos.sh',import.meta.url));
-function fixture(failure=''){
+function fixture(failure='',prepare=null){
  const root=mkdtempSync(join(tmpdir(),'sarah-ci-tools-')),bin=join(root,'mock-bin'),log=join(root,'events'),pathFile=join(root,'github-path');
  mkdirSync(bin);
  const mock=(name,body)=>writeFileSync(join(bin,name),'#!/bin/bash\nset -eu\n'+body+'\n',{mode:0o700});
  try{
-  for(const name of ['mktemp','mkdir','awk','rm','chmod']){
+  for(const name of ['mktemp','mkdir','awk','rm','chmod','cp','sha256sum']){
    const real=spawnSync('/bin/bash',['-c','command -v "$1"','bash',name],{encoding:'utf8'});
    assert.equal(real.status,0,name);symlinkSync(real.stdout.trim(),join(bin,name));
   }
@@ -34,33 +35,48 @@ printf 'fixture\\n' > "$2"`);
 esac`);
   mock('unzip',`printf 'extract %s\\n' "$*" >> "$EVENTS"
 printf '#!/bin/bash\\nprintf "fixture version\\\\n"\\n'`);
-  const run=spawnSync('/bin/bash',[script],{env:{...process.env,PATH:bin,RUNNER_TEMP:root,GITHUB_PATH:pathFile,EVENTS:log,FAILURE:failure},encoding:'utf8',timeout:10000});
-  return {run,events:existsSync(log)?readFileSync(log,'utf8'):'',path:existsSync(pathFile)?readFileSync(pathFile,'utf8'):''};
+  const share=join(root,'share'),output=join(root,'github-output');
+  const go=(mode,extra={})=>spawnSync('/bin/bash',[script,mode,share],{env:{PATH:bin,RUNNER_TEMP:root,GITHUB_PATH:pathFile,GITHUB_OUTPUT:output,EVENTS:log,FAILURE:failure,...extra},encoding:'utf8',timeout:10000});
+  const read=file=>existsSync(file)?readFileSync(file,'utf8'):'';
+  if(prepare)return prepare({go,share,read,pathFile,output});
+  const run=go('fetch');
+  return {run,events:read(log),output:read(output),shared:existsSync(join(share,'ffmpeg'))||existsSync(join(share,'ffprobe'))};
  }finally{rmSync(root,{recursive:true,force:true});}
 }
-test('native fixture install checks a pinned publisher, verifies both archives before extracting, publishes PATH after success',()=>{
- const {run,events,path}=fixture();
+test('native fixture download checks a pinned publisher, verifies both archives before extracting, records checksums after success',()=>{
+ const {run,events,output}=fixture();
  assert.equal(run.status,0,run.stderr);
  for(const tool of ['ffmpeg','ffprobe']){
   const verify=events.indexOf('verify ',events.indexOf(tool+'-9.1.zip.sig'));
   const extract=events.indexOf('extract ',verify);
   assert.ok(verify>=0&&extract>verify,events);
  }
- assert.match(path,/sarah-ffmpeg-bin\./);
- assert.equal(run.stdout.trim().split('\n').length,2);
+ assert.match(output,/^ffmpeg=[0-9a-f]{64}\nffprobe=[0-9a-f]{64}\n$/);
 });
-test('native fixture install fails closed on wrong publisher, bad signature, and unsupported platform',()=>{
- for(const reason of ['key','sig','arch']){
-  const {run,events,path}=fixture(reason);
-  assert.notEqual(run.status,0,reason);
-  assert.equal(path,'');
+test('native fixture download fails closed on wrong publisher and bad signature',()=>{
+ for(const reason of ['key','sig']){
+  const {run,events,output,shared}=fixture(reason);
+  assert.notEqual(run.status,0,reason);assert.equal(output,'');assert.equal(shared,false);
   assert.doesNotMatch(events,/extract /);
  }
+});
+test('native fixture install accepts only the recorded files, on Intel macOS only',()=>{
+ const sums=share=>Object.fromEntries(['ffmpeg','ffprobe'].map(t=>[t.toUpperCase()+'_SHA256',createHash('sha256').update(readFileSync(join(share,t))).digest('hex')]));
+ fixture('',({go,share,read,pathFile,output})=>{
+  assert.equal(go('fetch').status,0);const good=sums(share);
+  assert.equal(read(output),`ffmpeg=${good.FFMPEG_SHA256}\nffprobe=${good.FFPROBE_SHA256}\n`);
+  for(const bad of [{},{...good,FFPROBE_SHA256:''},{...good,FFPROBE_SHA256:'0'.repeat(64)}]){assert.notEqual(go('install',bad).status,0);assert.equal(read(pathFile),'');}
+  const run=go('install',good);assert.equal(run.status,0,run.stderr);assert.match(read(pathFile),/sarah-ffmpeg-bin\./);
+  assert.equal(run.stdout.trim().split('\n').length,2);
+  writeFileSync(join(share,'ffmpeg'),'#!/bin/bash\necho tampered\n');const before=read(pathFile);
+  const changed=go('install',good);assert.notEqual(changed.status,0);assert.match(changed.stderr,/Checksum mismatch: ffmpeg/);assert.doesNotMatch(changed.stdout,/tampered/);assert.equal(read(pathFile),before);
+ });
+ fixture('arch',({go,share,read,pathFile})=>{assert.equal(go('fetch').status,0);assert.notEqual(go('install',sums(share)).status,0);assert.equal(read(pathFile),'');});
 });
 
 test('native fixture download retries throttling and rejects a success response with no file',()=>{
  const retry=fixture('throttle');assert.equal(retry.run.status,0,retry.run.stderr);assert.match(retry.events,/backoff 15/);
  assert.equal(retry.events.split('\n').filter(l=>l.includes('/ffmpeg-9.1.zip ')).length,2);
- const missing=fixture('missing');assert.notEqual(missing.run.status,0);assert.equal(missing.path,'');assert.doesNotMatch(missing.events,/import|verify |extract /);
+ const missing=fixture('missing');assert.notEqual(missing.run.status,0);assert.equal(missing.output,'');assert.doesNotMatch(missing.events,/import|verify |extract /);
  assert.match(missing.run.stderr,/download failed after bounded retries: 0x1A660874\.asc/);
 });

@@ -2756,7 +2756,7 @@ export function advancedExportPlan51(p,plan,settings){
   const audioBitrate=plan.offline52&&!plan.offlineAudio53?0:v.audioBitrate;
   const {max,withinBudget}=exportBudget65({...plan,videoBitrate:bitrate,audioBitrate});
   if(!withinBudget)throw new Error('Estimated export exceeds the '+(max/1048576)+' MiB '+(plan.stream54?'disk':'buffer')+' limit. Reduce bitrate or duration.');
-  return {...plan,width,height,fps:v.fps,videoBitrate:bitrate,audioBitrate,requirePowerEfficient:v.encoder==='efficient',export51:true,
+  return {...plan,width,height,fps:v.fps,videoBitrate:bitrate,audioBitrate,requirePowerEfficient:v.encoder==='efficient',export51:true,...(v.format==='auto'?{autoFormat87:true}:{}),
     ...(plan.segments?{segments:plan.segments.map(s=>({...s,fit:s.clip.reframeKeys?{width,height,left:0,top:0}:s.clip.effects42?.enhance?.upscale?fitFrameUpscale(s.clip.source.width,s.clip.source.height,width,height):fitFrame(s.clip.source.width,s.clip.source.height,width,height)}))}:{})};
 }
 export function validateRecordingSize51(plan){
@@ -2778,10 +2778,12 @@ export function verifyFrameCadence51(plan,draws){
 // It throws (no fallback) whenever the offline engine cannot match the
 // request, including changed clip speed, whose pitch it cannot preserve.
 export function timingFallbackPlan82(p,plan){
-  if(plan.offline52||plan.stream54||plan.requirePowerEfficient)throw new Error('No deterministic alternative for this engine.');
-  const base=offlineAudioPlan53(p);
+  if(plan.offline52||plan.requirePowerEfficient)throw new Error('No deterministic alternative for this engine.');
+  // A long export keeps its own limits and is still written to disk. Its sound
+  // is read from the source in blocks instead of one whole-timeline mix.
+  const base=plan.stream54?longSequenceExportPlan54(p):offlineAudioPlan53(p);
   if(base.segments.some(s=>s.speed!==1))throw new Error('Changed clip speeds need real-time pitch preservation.');
-  if(base.duration>60||Math.abs(base.duration-plan.duration)>1e-6)throw new Error('Deterministic export covers projects up to 60 seconds.');
+  if(!plan.stream54&&base.duration>60||Math.abs(base.duration-plan.duration)>1e-6)throw new Error('Deterministic export covers projects up to 60 seconds.');
   const segments=base.segments.map((s,i)=>plan.segments?.[i]?.fit?{...s,fit:plan.segments[i].fit}:s);
   return {...base,segments,width:plan.width,height:plan.height,fps:plan.fps??30,videoBitrate:plan.videoBitrate,audioBitrate:plan.audioBitrate,
     ...(plan.export51?{export51:true}:{}),offline52:true,offlineAudio53:true,hardware52:'no-preference'};

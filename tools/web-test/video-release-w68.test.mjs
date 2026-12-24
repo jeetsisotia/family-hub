@@ -71,15 +71,19 @@ test('W68 CI partitions cover every fixture exactly once and reject invalid case
    const parts=entries.filter(([name])=>name===group).flatMap(([name,index])=>selectCases68(name,index));
    assert.deepEqual(parts,GROUPS68[group],group);
  }
+ // Both disk-export viewports and the forced slow device stay mandatory.
+ assert.deepEqual(GROUPS68.export.filter(([name])=>name==='export-w54').map(([,arg])=>arg),['--width=390','--width=1280','--slow']);
  for(const invalid of ['', 'x','-1','01','7','NaN','0.5','2-1','0-7','0-','00-1','0-1-2','0-9007199254740992',null,0])assert.throws(()=>selectCases68('audioText',invalid));
  assert.deepEqual(selectCases68('offline','0-1'),GROUPS68.offline.slice(0,2));
  assert.throws(()=>selectCases68('unknown','all'));
  assert.match(workflow,/node tools\/web-test\/video-browser-matrix-w68\.mjs "\$\{\{ matrix\.group \}\}" "\$\{\{ matrix\.case \}\}"/);
- assert.match(workflow,/run: bash tools\/web-test\/video-ci-ffmpeg-macos\.sh/);
+ assert.match(workflow,/run: bash tools\/web-test\/video-ci-ffmpeg-macos\.sh fetch native-tools/);
+ assert.match(workflow,/FFMPEG_SHA256: \$\{\{ needs\.native-tools\.outputs\.ffmpeg \}\}\n\s+FFPROBE_SHA256: \$\{\{ needs\.native-tools\.outputs\.ffprobe \}\}\n\s+run: bash tools\/web-test\/video-ci-ffmpeg-macos\.sh install /);
+ assert.match(workflow,/\n  browser:\n    needs: \[native-tools\]\n/);
  assert.match(workflow,/brew install --force-bottle ffmpeg/);
  assert.match(workflow,/browser-smoke:[\s\S]*?runs-on: ubuntu-24\.04/);
  const native=[...workflow.matchAll(/\{group: (timeline|export|offline), os: ([^,]+), case: '([^']+)'\}/g)].map(m=>m.slice(1));
- assert.deepEqual(native,[['offline','0-1'],['timeline','0-2'],['timeline','3'],['timeline','4-5'],['export','0'],['export','1'],['export','2'],['export','3'],['offline','2'],['offline','3'],['offline','4-6']].map(([group,index])=>[group,'macos-26-intel',index]));
+ assert.deepEqual(native,[['offline','0-1'],['timeline','0-2'],['timeline','3'],['timeline','4-5'],['export','0'],['export','1'],['export','2-4'],['export','5'],['offline','2'],['offline','3'],['offline','4-6']].map(([group,index])=>[group,'macos-26-intel',index]));
  // Native runner mode must not reduce case coverage or affect Linux jobs.
  assert.match(workflow,/VIDEO_NATIVE_HEADED: '0'/);
  for(const group of ['timeline','offline','export'])for(const [name] of GROUPS68[group]){
