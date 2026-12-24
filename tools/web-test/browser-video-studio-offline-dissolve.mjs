@@ -25,6 +25,27 @@ try{
    ff(['-f','lavfi','-i','color=c='+c+':s=320x180:r=30:d=3','-f','lavfi','-i','sine=frequency='+hz+':duration=3','-c:v','libx264','-pix_fmt','yuv420p','-c:a','aac','-threads','1','-shortest','-movflags','+faststart',path]);
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
  const origin='http://127.0.0.1:'+server.address().port,system=process.argv.includes('--system-chromium');
+// Seek between keyframes in the browser that made the file. A frame wrongly listed as a keyframe shows grey
+ // there, while FFmpeg reads the frame itself and hides the mistake. Without a link, encode moving content:
+ // that is what makes WebKit label predicted frames as key.
+ const seekColours=async(a,format)=>{
+   let href=a?.href;
+   if(!href){
+     const m=await import('./video-offline-export.mjs'),w=320,h=180,c=document.createElement('canvas'),g=c.getContext('2d');c.width=w;c.height=h;
+     const plan={width:w,height:h,fps:30,duration:6,videoBitrate:2e6,audioBitrate:128000,segments:[{clip:{start:0,end:6},speed:1,projectStart:0,projectEnd:6}]};
+     const made=await m.encodeOffline52(plan,{format,hardware:'no-preference',draw:async f=>{const t=f.timestamp/1e6;g.fillStyle=t<3?'#ff0000':'#0000ff';g.fillRect(0,0,w,h);g.fillStyle='#fff';g.fillRect(20,Math.round(10+t*20),40,40);return c;}});
+     href=URL.createObjectURL(made.blob);
+   }
+   const v=document.createElement('video');v.muted=v.playsInline=true;
+   v.style.cssText='position:fixed;left:0;top:0;width:160px;height:90px;z-index:2147483647';document.body.append(v); // WebKit paints only on-screen video.
+   const once=type=>new Promise((ok,no)=>{const t=setTimeout(()=>no(Error('no '+type+' in 15 s')),15000);v.addEventListener(type,()=>{clearTimeout(t);ok();},{once:true});v.addEventListener('error',()=>{clearTimeout(t);no(Error('saved file did not open: '+v.error?.message));},{once:true});});
+   try{
+     const ready=once('loadeddata');v.src=href;v.load();await ready;const s=document.createElement('canvas');s.width=s.height=1;const q=s.getContext('2d',{willReadFrequently:true}),out=[];
+     for(const t of [1,1.5,2.4,5,5.6]){const done=once('seeked');v.currentTime=t;await done;await new Promise(r=>setTimeout(r,150));q.drawImage(v,v.videoWidth/2,v.videoHeight/2,1,1,0,0,1,1);out.push([t,...q.getImageData(0,0,1,1).data.slice(0,3)]);}
+     return out;
+   }finally{v.removeAttribute('src');v.load();v.remove();if(!a)URL.revokeObjectURL(href);}
+ };
+ const assertSeeks=(seen,what)=>{for(const [t,r,,b] of seen)assert.ok(t<3?r>180&&b<80:b>180&&r<80,what+': seek to '+t+' s must show the right picture: '+JSON.stringify(seen));};
  for(const [name,engine] of system?[['Chromium',chromium]]:process.argv.includes('--webkit-only')?[['WebKit',webkit]]:[['Chromium',chromium],['WebKit',webkit]]){
    const browser=await engine.launch({headless:process.env.VIDEO_NATIVE_HEADED!=='1',...(system?{executablePath:'/usr/bin/chromium'}:{})});
    try{
@@ -48,6 +69,7 @@ try{
            const m=await import('./video-offline-export.mjs'),p={width:320,height:180,fps:30,videoBitrate:1000000,audioBitrate:128000,offlineAudio53:audio};
            const formats=[];for(const f of ['mp4','webm'])if(await m.supportedEncoder52(p,f,'no-preference')&&(!audio||await m.supportedAudioEncoder53(p,f)))formats.push(f);return formats;
          },audio);
+         if(!audio)for(const format of supported)assertSeeks(await page.evaluate("("+seekColours+")(null,'"+format+"')"),'moving '+format);
          if(!supported.length){console.log('SKIP offline codec unsupported',name,width,engineValue);continue;}
          await page.locator('#exportProfile').selectOption('compact');await page.locator('#exportFPS51').selectOption('30');
          await page.locator('#exportQueue51 .export-queue-row button').evaluateAll(buttons=>buttons.forEach(b=>b.click())).catch(()=>{});
@@ -77,6 +99,7 @@ try{
              const beforeCut=hz(2.7,2.95),afterCut=hz(3.05,3.3);
              assert.ok(Math.abs(beforeCut-440)<12,'first tone up to the cut '+beforeCut);assert.ok(Math.abs(afterCut-660)<12,'second tone right after the cut '+afterCut);
            }
+           assertSeeks(await link.evaluate(seekColours,null),'dissolve '+ext);
            const center=t=>ff(['-ss',String(t),'-i',output,'-frames:v','1','-vf','crop=2:2:(iw-2)/2:(ih-2)/2,scale=1:1','-pix_fmt','rgb24','-f','rawvideo','pipe:1']);
            // First source (red) before the dissolve, blend inside it, incoming source (blue) afterwards.
            const before=center(1.5),mid=center(3.5),after=center(5.0);

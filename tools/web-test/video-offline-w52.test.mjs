@@ -5,7 +5,7 @@ import {mkdtemp,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {frameSchedule52,muxVideo52,encodeOffline52,encoderCandidates52} from '../../web/video-offline-export.mjs';
+import {frameSchedule52,muxVideo52,encodeOffline52,encoderCandidates52,keyframes84} from '../../web/video-offline-export.mjs';
 const plan=(fps=30)=>({width:64,height:48,duration:1,fps,videoBitrate:500000,segments:[{clip:{start:0,end:1},speed:1,projectStart:0,projectEnd:1}]});
 test('fixed timestamp schedule respects source trims, rates and sequence boundaries',()=>{
  const p={...plan(60),duration:2,segments:[{clip:{start:1,end:3},speed:2,projectStart:0,projectEnd:1},{clip:{start:4,end:4.5},speed:.5,projectStart:1,projectEnd:2}]};
@@ -54,7 +54,7 @@ test('W74 WebCodecs timestamp rounding is bounded without accepting missing or r
   static async isConfigSupported(){return {supported:true};}
   constructor(cb){this.cb=cb;this.encodeQueueSize=0;}
   configure(){}
-  encode(frame,opts){this.cb.output({byteLength:1,timestamp:frame.timestamp+(frame.timestamp?1:0),type:opts.keyFrame?'key':'delta',copyTo(a){a[0]=1;}});}
+  encode(frame,opts){this.cb.output({byteLength:1,timestamp:frame.timestamp+(frame.timestamp?1:0),type:opts.keyFrame?'key':'delta',copyTo(a){a[0]=opts.keyFrame?0:1;}});}
   async flush(){}
   close(){}
  }
@@ -64,4 +64,25 @@ test('W74 WebCodecs timestamp rounding is bounded without accepting missing or r
   encode(frame,opts){super.encode({...frame,timestamp:frame.timestamp===33333?66667:frame.timestamp},opts);}
  }
  await assert.rejects(encodeOffline52(plan(),{...options,Encoder:BadEncoder}),/frame 1 .*33333.*66668/);
+});
+
+const syncSamples84=bytes=>{const b=Buffer.from(bytes),i=b.indexOf('stss')+8,n=b.readUInt32BE(i);return Array.from({length:n},(_,k)=>b.readUInt32BE(i+4+k*4));};
+test('W84 only frames that decode on their own are listed as keyframes, whatever the encoder labels them',{skip:!available},async()=>{
+ const dir=await mkdtemp(join(tmpdir(),'sarah-key-'));try{
+  for(const [format,codec,encoder,first] of [['mp4','avc',['libx264'],1],['webm','vp8',['libvpx'],0],['webm','vp9',['libvpx-vp9','-lag-in-frames','0','-auto-alt-ref','0'],0]]){
+   const input=join(dir,codec+'.'+format),p=plan(60);
+   cmd('ffmpeg',['-v','error','-f','lavfi','-i','testsrc2=s=64x48:r=60:d=1','-an','-c:v',...encoder,'-bf','0','-g','30','-keyint_min','30','-pix_fmt','yuv420p','-y',input]);
+   const s=JSON.parse(cmd('ffprobe',['-v','error','-select_streams','v:0','-show_streams','-show_packets','-show_data','-of','json',input]).toString());
+   const truth=s.packets.map(q=>q.flags.includes('K')),description=codec==='avc'?parseHex(s.streams[0].extradata):null;
+   const packets=s.packets.map((q,i)=>({data:parseHex(q.data),timestamp:Math.round(i*1e6/60),key:true}));
+   assert.deepEqual(truth.flatMap((k,i)=>k?[i]:[]),[0,30],codec);
+   assert.deepEqual(keyframes84(packets,codec,description).map(q=>q.key),truth,codec);
+   const blob=muxVideo52(p,packets,{format,codec,description});
+   if(first)assert.deepEqual(syncSamples84(await blob.arrayBuffer()),[1,31]);
+   const late=packets.slice(1).concat(packets[0]).map((q,i)=>({...q,timestamp:Math.round(i*1e6/60)}));
+   assert.throws(()=>muxVideo52(p,late,{format,codec,description}),/does not start with a keyframe/);
+  }
+  const avcc=Uint8Array.of(1,100,0,40,255,225,0);
+  for(const bad of [[0,0,0,9,0x65],[0,0,0,0],[0,0]])assert.throws(()=>keyframes84([{data:Uint8Array.from(bad)}],'avc',avcc),/Invalid AVC frame/);
+ }finally{await rm(dir,{recursive:true,force:true});}
 });

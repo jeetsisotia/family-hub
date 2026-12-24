@@ -114,8 +114,27 @@ function audioMp4(plan,a,offset,duration){
     full('stsc',0,0,u32(1),u32(1),u32(n),u32(1)),full('stsz',0,0,u32(0),u32(n),...a.packets.map(p=>u32(p.data.length))),full('stco',0,0,u32(1),u32(offset)));
   return box('trak',tkhd,edts,box('mdia',mdhd,hdlr,box('minf',full('smhd',0,0,zero(4)),dinf,stbl)));
 }
+// An encoder's own 'key' label is not reliable: WebKit on Linux marks ordinary
+// predicted frames as key, and a player that seeks to one shows grey. Read
+// the frame itself. A file whose first frame is not a real keyframe is refused.
+export function keyframes84(packets,codec,description){
+  const isKey=codec==='vp8'?d=>!(d[0]&1):codec==='vp9'?d=>{
+    // frame_marker(2) profile(2) [reserved, profile 3] show_existing frame_type
+    if(d[0]>>6!==2)throw new Error('Invalid VP9 frame.');const shift=(d[0]>>4&3)===3?2:3;return !(d[0]>>shift&1)&&!(d[0]>>shift-1&1);
+  }:d=>{
+    const size=(description[4]&3)+1;let key=false,at=0;
+    while(at<d.length){
+      if(at+size>=d.length)throw new Error('Invalid AVC frame.');let length=0;for(let i=0;i<size;i++)length=length*256+d[at+i];at+=size;
+      if(!length||at+length>d.length)throw new Error('Invalid AVC frame.');if((d[at]&31)===5)key=true;at+=length;
+    }return key;
+  };
+  const checked=packets.map(p=>({...p,key:isKey(p.data)}));
+  if(!checked[0]?.key)throw new Error('Offline video does not start with a keyframe.');
+  return checked;
+}
 function mp4(plan,packets,description,total,audio){
   if(!(description instanceof Uint8Array)||description.length<7||description[0]!==1||description.length>65536)throw new Error('Missing AVC decoder configuration.');
+  packets=keyframes84(packets,'avc',description);
   const {width:w,height:h,fps}=plan,n=packets.length;
   const ftyp=box('ftyp',ascii('isom'),u32(512),ascii('isomiso2avc1mp41'));
   const mdatHeader=concat(u32(8+total+(audio?.total??0)),ascii('mdat'));
@@ -141,6 +160,7 @@ const float=n=>{const b=new Uint8Array(8);new DataView(b.buffer).setFloat64(0,n)
 const ebHead=(name,size)=>concat(id(name),vint(size));
 function webm(plan,packets,codec,audio){
   if(!['vp8','vp9'].includes(codec))throw new Error('Unsupported WebM codec.');
+  packets=keyframes84(packets,codec);
   const header=eb('1a45dfa3',ei('4286',1),ei('42f7',1),ei('42f2',4),ei('42f3',8),es('4282','webm'),ei('4287',4),ei('4285',2));
   const info=eb('1549a966',ei('2ad7b1',1000000),eb('4489',float(packets.length*1000/plan.fps)),es('4d80','SARAH'),es('5741','SARAH'));
   const tracks=eb('1654ae6b',eb('ae',ei('d7',1),ei('73c5',1),ei('83',1),ei('9c',0),es('86',codec==='vp8'?'V_VP8':'V_VP9'),ei('23e383',Math.round(1e9/plan.fps)),eb('e0',ei('b0',plan.width),ei('ba',plan.height))),...(audio?[eb('ae',ei('d7',2),ei('73c5',2),ei('83',2),ei('9c',0),es('86','A_OPUS'),eb('63a2',audio.description),
