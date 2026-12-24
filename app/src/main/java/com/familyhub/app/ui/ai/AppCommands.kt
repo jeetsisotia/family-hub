@@ -249,7 +249,10 @@ object AppCommands {
     fun contactCommand(text: String, env: AppEnv): Result? {
         val normalized = text.lowercase(Locale.ROOT)
         if (!EMERGENCY.containsMatchIn(normalized)) return null
-        if (!CHANGE.containsMatchIn(normalized)) return Result("Manage emergency contacts in My Profile.", emptyList())
+        // "What is the emergency number?" is a real question and must reach a real answer. Only a message that carries
+        // someone's phone number stays on this phone.
+        if (!CHANGE.containsMatchIn(normalized)) return if (text.count { it.isDigit() } < 7) null
+            else Result("Manage emergency contacts in My Profile.", emptyList())
         if (env.userDoc.isEmpty() || env.uid.isBlank() || env.uid != env.profile.uid)
             return Result("Wait for My Profile to load, then ask again.", emptyList())
         val phone = Regex("(\\+?\\d[\\d\\s-]{8,14}\\d)").find(text.asciiDigits())?.value?.filter { it.isDigit() || it == '+' }.orEmpty()
