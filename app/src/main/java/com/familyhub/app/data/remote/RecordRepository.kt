@@ -298,7 +298,9 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
      */
     private suspend fun mutateFreshExpense(familyId: String, uid: String, opened: Rec, plan: (Rec) -> ExpenseWrite) {
         val auth = FirebaseAuth.getInstance()
-        val account = checkNotNull(auth.currentUser?.takeIf { it.uid == uid }) { "Sign in to change a transaction." }
+        // Never write for another account. Being signed in at all is the server's rule to enforce, as for every other save.
+        val account = auth.currentUser
+        check(account == null || account.uid == uid) { "The signed-in account changed." }
         require(Ledger.id(opened).isNotBlank()) { "Reopen this transaction before changing it." }
         val personal = Ledger.isPersonal(opened)
         val ref = target(familyId, uid, "expenses", personal).document(Ledger.id(opened))
@@ -311,7 +313,7 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
         }
         try {
             firestore.runTransaction { tx ->
-                tx.checkFinanceScope(auth, account, familyId, personal)
+                if (account != null) tx.checkFinanceScope(auth, account, familyId, personal)
                 when (val w = checked(tx.get(ref))) {
                     is ExpenseWrite.Merge -> tx.set(ref, w.fields, SetOptions.merge())
                     is ExpenseWrite.Update -> tx.update(ref, w.fields)

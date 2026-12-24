@@ -8,6 +8,7 @@ checks = {
     "online check and write share a transaction": "runTransaction" in guard and "checked(tx.get(ref))" in guard,
     "only a missing connection falls back": "Code.UNAVAILABLE) throw e" in guard,
     "offline uses the phone's copy and the same check": "Source.CACHE" in guard and "checked(cached)" in guard,
+    "another account is refused before and at the write": "account == null || account.uid == uid" in guard and "auth.currentUser === account" in guard,
     "a new entry under a reserved id is not an edit": "!com.familyhub.app.money.LoanPayments.isReservedId(existing)" in repo,
     "the assistant's undo uses its receipt, never an id alone": 'if (c.collection == "expenses") env.repo.undoAiExpense(' in (root / "ui/ai/AiActions.kt").read_text(),
 }
