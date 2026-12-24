@@ -1,0 +1,13 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Probe</title><pre id="o">running</pre><script type="module">
+const r={ua:navigator.userAgent,secure:isSecureContext,opfs:!!navigator.storage?.getDirectory,sw:'serviceWorker' in navigator,share:!!navigator.canShare,
+ api:Object.fromEntries(['VideoEncoder','VideoDecoder','VideoFrame','AudioEncoder','AudioData','OfflineAudioContext','MediaRecorder'].map(k=>[k,typeof window[k]==='function']))};
+try{r.recorder=['video/mp4','video/mp4;codecs="avc1.42E01E,mp4a.40.2"','video/webm'].filter(t=>MediaRecorder.isTypeSupported(t));}catch(e){r.recorder=String(e);}
+const V={codec:'avc1.42001f',width:640,height:360,bitrate:2e6,framerate:30};
+try{r.h264=(await VideoEncoder.isConfigSupported(V)).supported;}catch(e){r.h264=String(e);}
+try{r.aac=(await AudioEncoder.isConfigSupported({codec:'mp4a.40.2',sampleRate:48000,numberOfChannels:2,bitrate:128000})).supported;}catch(e){r.aac=String(e);}
+try{const ts=[];let err=null;const enc=new VideoEncoder({output:c=>ts.push(c.timestamp),error:e=>err=String(e)});enc.configure({...V,avc:{format:'avc'}});
+ const c=document.createElement('canvas');c.width=640;c.height=360;const g=c.getContext('2d');const t0=performance.now();
+ for(let i=0;i<90;i++){g.fillStyle=`hsl(${i*4} 80% 50%)`;g.fillRect(0,0,640,360);const f=new VideoFrame(c,{timestamp:Math.round(i*1e6/30),duration:33333});enc.encode(f,{keyFrame:i%30===0});f.close();if(enc.encodeQueueSize>8)await new Promise(s=>setTimeout(s,5));}
+ await enc.flush();enc.close();r.encode={frames:ts.length,exact:ts.slice().sort((a,b)=>a-b).every((t,i)=>t===Math.round(i*1e6/30)),ms:Math.round(performance.now()-t0),err};}catch(e){r.encode=String(e);}
+document.querySelector('#o').textContent=JSON.stringify(r,null,1);await fetch('/result',{method:'POST',body:JSON.stringify(r)});
+</script>

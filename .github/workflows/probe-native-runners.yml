@@ -1,0 +1,33 @@
+name: Native runner probe (not a release gate)
+# Runs only on this branch. Standard runner labels only, free for public repositories.
+on:
+  push:
+    branches: [probe-native-runners]
+permissions:
+  contents: read
+concurrency:
+  group: probe-native-runners
+  cancel-in-progress: true
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-14, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - run: sw_vers; uname -m; sysctl -n machdep.cpu.brand_string hw.ncpu
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - run: node tools/web-test/ios-probe/run.mjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: ios-probe-${{ matrix.os }}
+          path: ios-probe.*
+          retention-days: 3
