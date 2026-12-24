@@ -1,0 +1,76 @@
+package com.familyhub.app.storage
+
+import java.util.Locale
+
+/**
+ * Plain-language app diagnostics (RQ-21-07 and the read-only part of RQ-21-04). No Android code: tested in tools/storage-test.
+ * It only explains what the phone reports. A value that could not be read is said to be unknown, never shown as zero or as fine.
+ */
+object AppHealth {
+    enum class Level { OK, CHECK, UNKNOWN }
+    data class Line(val title: String, val note: String, val level: Level)
+
+    /** What a direct check with the server said. */
+    enum class ServerCheck { NOT_RUN, RUNNING, ALL_SENT, STILL_WAITING, OFFLINE, FAILED }
+
+    private const val MB = 1024L * 1024L
+    /** Below this, saving photos, backups and updates can fail. */
+    const val LOW_SPACE = 500L * MB
+    const val LARGE_CACHE = 200L * MB
+
+    fun size(bytes: Long): String = when {
+        bytes < 0 -> "Unknown"
+        bytes < 1024 -> "$bytes B"
+        bytes < MB -> String.format(Locale.US, "%.0f KB", bytes / 1024.0)
+        bytes < 1024 * MB -> String.format(Locale.US, "%.0f MB", bytes / MB.toDouble())
+        else -> String.format(Locale.US, "%.1f GB", bytes / (1024.0 * MB))
+    }
+
+    fun space(v: StorageHealth.Volume): Line = when {
+        !v.available -> Line("Phone storage", "The phone did not say how much space is free.", Level.UNKNOWN)
+        v.usableBytes < LOW_SPACE -> Line("Phone storage is low", "${size(v.usableBytes)} free. Photos, backups and app updates may fail. Free some space on the phone.", Level.CHECK)
+        else -> Line("Phone storage", "${size(v.usableBytes)} free of ${size(v.totalBytes)}", Level.OK)
+    }
+
+    fun cache(c: StorageHealth.Cache): Line = when (c.coverage) {
+        StorageHealth.Coverage.UNAVAILABLE -> Line("Temporary files", "Could not be measured.", Level.UNKNOWN)
+        // A partial walk is a lower limit and is worded as one.
+        StorageHealth.Coverage.PARTIAL -> Line("Temporary files", "At least ${size(c.observedBytes)}. There are too many files to count fully.", if (c.observedBytes >= LARGE_CACHE) Level.CHECK else Level.UNKNOWN)
+        StorageHealth.Coverage.COMPLETE ->
+            if (c.observedBytes >= LARGE_CACHE) Line("Temporary files", "${size(c.observedBytes)}. To clear them: app settings, Storage, Clear cache. Do not choose Clear data.", Level.CHECK)
+            else Line("Temporary files", size(c.observedBytes), Level.OK)
+        else -> Line("Temporary files", "Could not be measured.", Level.UNKNOWN)
+    }
+
+    /** [waiting] counts only the lists that are open now, so zero is worded as that and not as "everything is saved". */
+    fun sync(online: Boolean, waiting: Int, check: ServerCheck): Line = when {
+        check == ServerCheck.RUNNING -> Line("Saved to your family's account", "Checking with the server…", Level.UNKNOWN)
+        check == ServerCheck.ALL_SENT && waiting <= 0 -> Line("Saved to your family's account", "The server has every change made on this phone.", Level.OK)
+        check == ServerCheck.FAILED -> Line("Saved to your family's account", "The check did not finish. Your changes stay on this phone. Try again later.", Level.CHECK)
+        !online || check == ServerCheck.OFFLINE -> Line("Offline", if (waiting > 0) "${changes(waiting)} waiting on this phone. They are sent when you are back online." else "Showing what is saved on this phone. Changes are sent when you are back online.", Level.CHECK)
+        check == ServerCheck.STILL_WAITING || waiting > 0 -> Line("Changes waiting", (if (waiting > 0) "${changes(waiting)} not on the server yet." else "Some changes are not on the server yet.") + " Keep the app open and online. Do not clear the app's data or uninstall it.", Level.CHECK)
+        else -> Line("Saved to your family's account", "Nothing is waiting in the lists open now. Tap to check with the server.", Level.OK)
+    }
+
+    private fun changes(n: Int) = if (n == 1) "1 change is" else "$n changes are"
+
+    fun crash(savedText: String?): Line {
+        if (savedText.isNullOrBlank()) return Line("Last crash", "No crash report is saved on this phone.", Level.OK)
+        val time = savedText.lineSequence().firstOrNull { it.startsWith("Time: ") }?.removePrefix("Time: ")?.trim().orEmpty()
+        return Line("Last crash", if (time.isEmpty()) "A crash report is saved on this phone." else "Saved $time", Level.CHECK)
+    }
+
+    fun headline(lines: List<Line>): String {
+        val n = lines.count { it.level == Level.CHECK }
+        return when {
+            n == 1 -> "1 thing to check"
+            n > 1 -> "$n things to check"
+            lines.any { it.level == Level.UNKNOWN } -> "No problems found, but some checks could not finish"
+            else -> "No problems found"
+        }
+    }
+
+    /** Text the person may choose to share. It holds versions and the lines above, never the crash text, names, emails or records. */
+    fun report(app: String, phone: String, lines: List<Line>): String =
+        (listOf("SARAH AI health check", "App: $app", "Phone: $phone") + lines.map { "${it.title}: ${it.note}" }).joinToString("\n")
+}

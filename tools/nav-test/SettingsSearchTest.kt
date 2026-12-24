@@ -42,5 +42,7 @@ fun main() {
     }
     check(results("AI & Intelligence", false).isEmpty())
     check(results("AI") == setOf(SettingsSection.AI, SettingsSection.ABOUT))
+    check(settingsResults("app health", true, emptyList()) == setOf(SettingsSection.HELP)) { "App health is found under Help" }
+    check(SettingsSection.HELP !in settingsResults("app health", false, emptyList())) { "App health needs navigation" }
     println("ALL PASSED (Settings search)")
 }

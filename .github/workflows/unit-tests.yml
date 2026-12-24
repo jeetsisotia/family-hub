@@ -326,6 +326,9 @@ jobs:
           kotlinc "$A/ui/money/LiveRecords.kt" tools/live-test/LiveRecordsTest.kt -include-runtime -d "$W/live.jar"
           run "Screens follow the authoritative live records" "$W/live.jar"
 
+          kotlinc "$A/storage/AppHealth.kt" "$A/storage/StorageHealth.java" tools/storage-test/AppHealthTest.kt -include-runtime -d "$W/app-health.jar" && mkdir -p "$W/storage" && javac -d "$W/storage" "$A/storage/StorageHealth.java" tools/storage-test/StorageHealthTest.java
+          if java -cp "$W/storage" com.familyhub.app.storage.StorageHealthTest && java -cp "$W/app-health.jar:$W/storage" AppHealthTestKt; then echo "PASS App health and storage diagnostics"; else echo "FAIL App health and storage diagnostics"; fails=$((fails+1)); fi
+
           kotlinc "$A/health/DailySteps.kt" tools/health-test/DailyStepsTest.kt -include-runtime -d "$W/steps.jar"
           run "Date-bounded daily steps" "$W/steps.jar"
 
