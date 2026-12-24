@@ -1,19 +1,19 @@
 # Feature audit and recalculated path, 25 Dec 2026
 
-Source checked: `main` at `995b0a84` (Build 369). Scope: all 48 milestones in [SARAH_AI_VERSION_ROADMAP.md](SARAH_AI_VERSION_ROADMAP.md). Nothing is removed or deferred by this file. It proposes a schedule; section 9 of `CONSOLIDATED_SCHEDULE_2026-12-24.md` stays in force until Primary adopts a change.
+Source checked: `main` at `65b7e432` (Build 370). First written against Build 369 and updated at 03:55 IST. Scope: all 48 milestones in [SARAH_AI_VERSION_ROADMAP.md](SARAH_AI_VERSION_ROADMAP.md). Nothing is removed or deferred by this file. It proposes a schedule; section 9 of `CONSOLIDATED_SCHEDULE_2026-12-24.md` stays in force until Primary adopts a change.
 
 ## How each feature was classified
 The roadmap text was split into 325 features. Every "built" or "partly built" claim names a source file that a script confirmed on `main`. "Built and tested" also needs an automated suite that refers to the feature and runs in CI. A feature that failed that check was moved down.
 
-**Limits of this method.** Features differ in size. Resource files and the manifest were searched for every row marked "not built", and four rows were corrected. The script proves that code and a test exist, not that the test is thorough. "Partly built" is a reading of the code against the roadmap wording. No feature has been accepted on a physical phone.
+**Limits of this method.** Features differ in size. Resource files and the manifest were searched for every row marked "not built", and four rows were corrected. A second script looked for code that nothing uses: account deletion had been counted as built, but no screen calls it, so it is now "partly built". The script proves that code and a test exist, not that the test is thorough. "Partly built" is a reading of the code against the roadmap wording. No feature has been accepted on a physical phone.
 
-**Released and physically verified.** Everything in the first three columns is in the source of published Build 369. Branch work is not released. Physically verified: none.
+**Released and physically verified.** Everything in the first three columns is in the source of published Build 370. Branch work is not released. Physically verified: none.
 
 ## Result
 | Family | Features | Built and tested | Built, no dedicated test | Partly built | Built on a branch, not merged | Not built | Conditional |
 |---|---|---|---|---|---|---|---|
-| 2.1 Stability and recovery | 24 | 8 | 1 | 8 | 2 | 5 | 0 |
-| 2.2 Money | 41 | 25 | 8 | 4 | 3 | 1 | 0 |
+| 2.1 Stability and recovery | 24 | 8 | 0 | 9 | 2 | 5 | 0 |
+| 2.2 Money | 41 | 26 | 9 | 4 | 1 | 1 | 0 |
 | 2.3 Health | 34 | 10 | 7 | 6 | 3 | 7 | 1 |
 | 2.4 SARAH assistant | 32 | 6 | 10 | 10 | 0 | 5 | 1 |
 | 2.5 Premium design | 22 | 2 | 2 | 10 | 2 | 6 | 0 |
@@ -21,7 +21,7 @@ The roadmap text was split into 325 features. Every "built" or "partly built" cl
 | 2.7 Daily life | 40 | 9 | 13 | 10 | 0 | 7 | 1 |
 | 2.8 Tools and automation | 27 | 1 | 8 | 9 | 0 | 9 | 0 |
 | 2.9 Final acceptance | 5 | 2 | 0 | 0 | 0 | 3 | 0 |
-| **v2 Android** | 251 | 73 | 57 | 63 | 10 | 45 | 3 |
+| **v2 Android** | 251 | 74 | 57 | 64 | 8 | 45 | 3 |
 | v3 Web | 13 | 0 | 1 | 8 | 0 | 4 | 0 |
 | v4 Intelligence | 14 | 0 | 0 | 6 | 0 | 7 | 1 |
 | v5 Workspace | 12 | 0 | 0 | 2 | 0 | 8 | 2 |
@@ -30,12 +30,12 @@ The roadmap text was split into 325 features. Every "built" or "partly built" cl
 | v8 Professional | 6 | 0 | 0 | 0 | 0 | 0 | 6 |
 | v9 Extensions | 5 | 0 | 0 | 1 | 0 | 4 | 0 |
 | v10 Operating layer | 7 | 0 | 0 | 2 | 0 | 5 | 0 |
-| **All** | 325 | 73 | 58 | 85 | 10 | 80 | 19 |
+| **All** | 325 | 74 | 58 | 86 | 8 | 80 | 19 |
 
 | Measure | v2 Android | v2 to v10 |
 |---|---|---|
-| Built (first two columns) | 52% | 40% |
-| Built and tested | 29% | 22% |
+| Built (first two columns) | 52% | 41% |
+| Built and tested | 29% | 23% |
 | Accepted on a phone | 0% | 0% |
 
 **Why this differs from 14%.** That figure scores 57 closure requirements, mostly the gaps found after a feature already existed. It has 3 rows for all of 2.6 to 2.9 and does not count features that already worked. Both figures are right for what they measure. Neither says the app is accepted.
@@ -54,7 +54,7 @@ The roadmap text was split into 325 features. Every "built" or "partly built" cl
 - A release takes about 30 minutes to build after about 50 minutes of emulator checks. Runner time does not limit Android. **Independent review does:** one reviewer covers Video Studio and every Android build.
 
 ## Remaining work and dates
-115 v2 features remain before final acceptance: 10 to merge, 63 to finish, 42 to build. Three more are conditional.
+114 v2 features remain before final acceptance: 8 to merge, 64 to finish, 42 to build. Three more are conditional.
 
 | Pace | v2 features finished |
 |---|---|
@@ -128,7 +128,7 @@ Money, Health, recovery, browser tools and widgets are off this path and can run
 | Typed event contract | Partly built | `core/platform/Platform.kt` | One event bus exists; event kinds are free text |
 | Backup, export and restore | Built and tested | `data/remote/RestorePlan.kt`, test `restore-test` |  |
 | Self-checking backup v4 and atomic restore | Built on a branch, not merged | branch `build372-backup` | Build 372 |
-| Account deletion | Built, no dedicated test | `data/remote/AuthRepository.kt` | QA audit open |
+| Account deletion | Partly built | `data/remote/AuthRepository.kt` | No screen calls it, and it would leave "Only me" records on the server |
 | Undo across the app | Partly built | `ui/money/PendingDeletes.kt` | Money and assistant only |
 | Form drafts across the app | Partly built | `ui/ai/AiDraft.kt` | Chat and AI only |
 | Recently deleted for every module | Partly built | `ui/settings/DataToolsScreen.kt` | Shared entries only |
@@ -164,7 +164,7 @@ Money, Health, recovery, browser tools and widgets are off this path and can run
 | Loan reversal | Built and tested | `money/LoanPayments.kt`, test `ledger-test` |  |
 | Prepayment and foreclosure | Built and tested | `money/LoanPrepay.kt`, test `ledger-test` |  |
 | Floating-rate loan changes | Not built |  |  |
-| Loan excess and lender credits | Built on a branch, not merged | branch `build370-money` | Build 370, changes requested by QA |
+| Loan excess and lender credits | Built and tested | `money/LoanPayments.kt`, test `ledger-test` | Released in Build 370; "Not a lender credit" not pressed in a running app |
 | Refunds: gross, net, cross-month | Built and tested | `money/Ledger.kt`, test `ledger-test` |  |
 | Recurring and subscription finder | Built and tested | `money/RecurringFinder.kt`, test `phase1-test` |  |
 | Dues linked to payments | Built and tested | `ui/money/DueActions.kt`, test `ledger-test` |  |
@@ -185,7 +185,7 @@ Money, Health, recovery, browser tools and widgets are off this path and can run
 | Family split and settle | Built and tested | `money/Split.kt`, test `split-test` |  |
 | Due and money calendar | Built, no dedicated test | `ui/money/FinanceScreens.kt` |  |
 | Unusual spending | Built and tested | `money/Accuracy.kt`, test `accuracy-test` |  |
-| Searchable category chooser | Built on a branch, not merged | branch `build370-money` | Build 370 |
+| Searchable category chooser | Built, no dedicated test | `ui/money/CategoryChanges.kt` | Released in Build 370 |
 | FASTag toll and top-up classification | Built on a branch, not merged | branch `feature/sarah-link02-fastag-classification-20261203` | Not in the 55-branch triage |
 
 ### 2.3 Health
