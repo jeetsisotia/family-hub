@@ -169,15 +169,17 @@ const server=createServer(async(req,res)=>{
 async function nativeClockProbe(name,browser,origin,offscreen){
   const page=await browser.newPage({viewport:{width:1280,height:844}});
   try{
-    await page.goto(origin+'/native-clock-probe');await page.locator('#sample').setInputFiles(landscape);
-    await page.evaluate(offscreen=>{
+    await page.goto(origin+'/native-clock-probe');
+    // The sample bytes come from the test process, not from DOM state, so no DOM-derived text reaches video.src.
+    const sampleBase64=(await readFile(landscape)).toString('base64');
+    await page.evaluate(({offscreen,sampleBase64})=>{
       document.querySelector('#start').onclick=async()=>{
         let video,audio,stream,recorder,url,timer,frameHandle;
         try{
           video=document.createElement('video');video.playsInline=true;video.preload='auto';
           if(offscreen)Object.assign(video.style,{position:'fixed',left:'-9999px',top:'0',width:'1px',height:'1px'});
           else Object.assign(video.style,{width:'320px',height:'180px'});
-          document.body.append(video);url=URL.createObjectURL(document.querySelector('#sample').files[0]);
+          document.body.append(video);url=URL.createObjectURL(new Blob([Uint8Array.from(atob(sampleBase64),c=>c.charCodeAt(0))],{type:'video/mp4'}));
           const once=event=>new Promise((resolve,reject)=>{video.addEventListener(event,resolve,{once:true});video.addEventListener('error',()=>reject(Error('native source decode failed')),{once:true});});
           const loaded=once('loadedmetadata');video.src=url;await loaded;
           const seek=once('seeked');video.currentTime=.25;await seek;
@@ -206,7 +208,7 @@ async function nativeClockProbe(name,browser,origin,offscreen){
         }catch(e){window.__nativeClock={error:String(e?.message||e)};}
         finally{clearTimeout(timer);cancelAnimationFrame(frameHandle);if(recorder?.state==='recording')try{recorder.stop();}catch{}stream?.getTracks().forEach(t=>t.stop());video?.pause();video?.remove();if(url)URL.revokeObjectURL(url);if(audio)await audio.close().catch(()=>{});}
       };
-    },offscreen);
+    },{offscreen,sampleBase64});
     await page.locator('#start').click();await page.waitForFunction(()=>!!window.__nativeClock,null,{timeout:20000});
     const {bytes,...metrics}=await page.evaluate(()=>window.__nativeClock);
     if(bytes?.length){const path=join(temp,'native-'+name+'-'+offscreen+(metrics.type.startsWith('video/mp4')?'.mp4':'.webm'));await writeFile(path,Uint8Array.from(bytes));const info=probe(path,['-count_frames','-show_streams','-show_format']);metrics.decodedDuration=Number(info.format.duration);metrics.decodedFrames=Number(info.streams.find(s=>s.codec_type==='video')?.nb_read_frames);}
