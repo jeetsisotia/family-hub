@@ -9,6 +9,10 @@
     {"id": "privacy", "emoji": "🔒", "title": "Your data stays yours", "text": "SARAH asks before it books, pays or sends anything. It uses free services only, so it won't charge you. Change permissions any time in Settings."}
   ],
   "releases": [
+    {"id": 41, "build": 370, "web": false, "date": "Dec 2026", "title": "Money: one searchable category chooser", "items": [
+      {"emoji": "🔎", "text": "Adding or editing a transaction now has one Category button that opens a searchable list: recent, your own and built-in categories, with New category at the bottom."},
+      {"emoji": "🧹", "text": "The long wall of category chips is gone from the form, so Amount, Description and Paid from fit on screen without scrolling past it."}
+    ]},
     {"id": 40, "build": 369, "web": false, "date": "Dec 2026", "title": "Loans and payments", "items": [
       {"emoji": "🏦", "text": "Loan payments now show principal, interest, fee, penalty, foreclosure charge and any refundable excess apart. Anything not stated stays unclassified and is never assumed to be interest."},
       {"emoji": "🧾", "text": "Paying an EMI records how it divides, so only interest and charges count as spending. A part payment stays whole until you know the lender's split."},
