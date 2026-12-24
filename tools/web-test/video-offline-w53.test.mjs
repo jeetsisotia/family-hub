@@ -36,6 +36,29 @@ for(const format of ['mp4','webm'])test('W53 '+format+' A/V mux decodes with cor
     assert.throws(()=>validateAudio53(plan,{...audio,packets:audio.packets.slice(0,-1)},format));
   }finally{await rm(dir,{recursive:true,force:true});}
 });
+test('AAC explicit silent prefix and codec priming preserve the first tone in a real decoded MP4',{skip:!available},async()=>{
+ const dir=await mkdtemp(join(tmpdir(),'sarah-aac-prefix-'));try{
+  const input=join(dir,'prefixed.mp4'),output=join(dir,'exact.mp4'),step=1024;
+  // This independent codec sees the same explicit silence before user PCM.
+  // The MP4 output must remove both that prefix and native encoder priming.
+  cmd('ffmpeg',['-v','error','-f','lavfi','-i','testsrc2=s=64x48:r=30:d=1','-f','lavfi','-i','aevalsrc=if(between(t\\,0\\,0.03)+between(t\\,0.3\\,0.7)\\,0.25*sin(2*PI*440*t)\\,0):s=48000:d=1','-af','adelay=1024S:all=1','-ac','2','-c:a','aac','-c:v','libx264','-bf','0','-g','15','-pix_fmt','yuv420p','-y',input]);
+  const v=probe(input,'v:0'),a=probe(input,'a:0'),nativeStart=Math.round(Number(a.packets[0].pts_time)*1e6);
+  assert.ok(Math.abs(nativeStart+step*1e6/48000)<2);
+  const video=v.packets.map((p,i)=>({data:parseHex(p.data),timestamp:Math.round(i*1e6/30),key:p.flags.includes('K')}));
+  const first=nativeStart-Math.round(step*1e6/48000);
+  const audio={description:parseHex(a.streams[0].extradata),packets:a.packets.map((p,i)=>({data:parseHex(p.data),timestamp:first+Math.round(i*step*1e6/48000)}))};
+  assert.equal(validateAudio53(plan,audio,'mp4').priming,2*step);
+  const blob=muxVideo52(plan,video,{format:'mp4',description:parseHex(v.streams[0].extradata),audio});
+  await writeFile(output,new Uint8Array(await blob.arrayBuffer()));
+  const info=JSON.parse(cmd('ffprobe',['-v','error','-count_frames','-show_streams','-show_format','-of','json',output]).toString());
+  assert.ok(Math.abs(Number(info.format.duration)-1)<.025);assert.equal(info.streams[0].nb_read_frames,'30');
+  const raw=cmd('ffmpeg',['-v','error','-i',output,'-map','0:a:0','-ac','1','-ar','48000','-f','f32le','-']);
+  const rms=(start,end)=>{let energy=0,n=0;for(let i=Math.round(start*48000);i<Math.min(raw.length/4,Math.round(end*48000));i++){energy+=raw.readFloatLE(i*4)**2;n++;}return n?Math.sqrt(energy/n):0;};
+  assert.ok(rms(.005,.015)>.05,'first tone lost after prefix trim');
+  assert.ok(rms(.05,.2)<.015&&rms(.35,.65)>.08&&rms(.8,.95)<.015);
+  assert.ok(Math.abs(raw.length/4-48000)<1024);
+ }finally{await rm(dir,{recursive:true,force:true});}
+});
 test('W53 stereo PCM encoder preserves planar data and closes resources on cancellation',async()=>{
   const desc=Uint8Array.from([79,112,117,115,72,101,97,100,1,2,0,0,128,187,0,0,0,0,0]);
   let closed=0,encClosed=0;
@@ -73,24 +96,45 @@ test('offline audio planning includes native clips, preserves detached edits and
 
 test('W73 AAC tail is zero-padded per channel even when the encoder discards partial frames',async()=>{
   const desc=Uint8Array.of(0x11,0x90),samples=48000,step=1024;
-  let final,closed=0;
+  let final,closed=0;const received=[];
   class Data{constructor(opts){Object.assign(this,opts);}close(){closed++;}}
   class Encoder{
     static async isConfigSupported(){return {supported:true};}
     constructor(cb){this.cb=cb;this.encodeQueueSize=0;}
     configure(c){assert.equal(c.codec,'mp4a.40.2');}
-    encode(d){if(d.numberOfFrames!==step)return;final=d;this.cb.output({byteLength:1,timestamp:d.timestamp,copyTo(a){a[0]=1;}},{decoderConfig:{description:desc}});}
+    encode(d){if(d.numberOfFrames!==step)return;received.push(d);final=d;this.cb.output({byteLength:1,timestamp:d.timestamp,copyTo(a){a[0]=1;}},{decoderConfig:{description:desc}});}
     async flush(){}
     close(){}
   }
   const pcm={sampleRate:48000,numberOfChannels:2,length:samples,getChannelData:i=>new Float32Array(samples).fill(i?-.25:.25)};
   const result=await encodeAudio53(plan,pcm,{format:'mp4',Encoder,Data});
   const n=samples%step;
-  assert.equal(closed,Math.ceil(samples/step));assert.equal(result.samples,samples);
+  assert.equal(closed,Math.ceil(samples/step)+1);assert.equal(result.samples,samples);
+  assert.equal(result.priming,step);assert.ok(received[0].data.every(x=>x===0));
+  assert.equal(received[1].data[0],.25);assert.equal(received[1].data[step],-.25);
   assert.equal(result.padding,step-n);assert.equal(final.data[n-1],.25);assert.equal(final.data[n],0);
   assert.equal(final.data[step+n-1],-.25);assert.equal(final.data[step+n],0);
 });
 
+test('AAC explicit prefix also preserves native negative timestamps and rejects a positive native start',async()=>{
+ const desc=Uint8Array.of(0x11,0x90),step=1024,samples=48000;
+ class Data{constructor(o){Object.assign(this,o);}close(){}}
+ class Encoder{
+  static async isConfigSupported(){return {supported:true};}
+  constructor(cb){this.cb=cb;this.encodeQueueSize=0;this.count=0;}
+  configure(){}
+  emit(i){this.cb.output({byteLength:1,timestamp:Math.round((i-1)*step*1e6/48000),copyTo(b){b[0]=1;}},{decoderConfig:{description:desc}});}
+  encode(d){if(this.count===0)assert.ok(d.data.every(x=>x===0));if(this.count===1)assert.equal(d.data[0],.25);this.emit(this.count++);}
+  async flush(){this.emit(this.count);}
+  close(){}
+ }
+ const pcm={sampleRate:48000,numberOfChannels:2,length:samples,getChannelData:()=>new Float32Array(samples).fill(.25)};
+ const result=await encodeAudio53(plan,pcm,{format:'mp4',Encoder,Data});
+ assert.equal(result.priming,2*step);assert.equal(result.packets.length,Math.ceil((samples+2*step)/step));
+ assert.equal(result.padding,step-samples%step);
+ class PositiveStart extends Encoder{emit(i){this.cb.output({byteLength:1,timestamp:1+Math.round(i*step*1e6/48000),copyTo(b){b[0]=1;}},{decoderConfig:{description:desc}});}}
+ await assert.rejects(encodeAudio53(plan,pcm,{format:'mp4',Encoder:PositiveStart,Data}),/Invalid audio encoder start timestamp/);
+});
 test('W79 Opus full silent tail compensates native encoder delay without extending output',async()=>{
  for(const duration of [1,31/30])for(const delay of [0,312]){
   const p={...plan,duration},samples=Math.round(duration*30)*1600,step=960;
@@ -171,8 +215,9 @@ for(const desc of [Uint8Array.of(0x11,0x90),appleAacCookie,standardAacCookie])te
  }
  const pcm={sampleRate:48000,numberOfChannels:2,length:samples,getChannelData:()=>new Float32Array(samples).fill(.1)};
  const result=await encodeAudio53(plan,pcm,{format:'mp4',Data,Encoder,Decoder,Chunk});
- assert.deepEqual(result.description,Uint8Array.of(0x11,0x90));assert.equal(result.priming,delay);assert.equal(result.samples,samples);assert.equal(result.packets.length,Math.ceil((samples+delay)/step));assert.ok(result.padding<step);
- assert.equal(validateAudio53(plan,result,'mp4').priming,delay);assert.ok(instances.every(i=>i.closed&&i.frames.every(f=>f.closed)));
+ assert.deepEqual(result.description,Uint8Array.of(0x11,0x90));assert.equal(result.priming,delay+step);assert.equal(result.samples,samples);assert.equal(result.packets.length,Math.ceil((samples+delay+step)/step));assert.ok(result.padding<step);
+ assert.equal(validateAudio53(plan,result,'mp4').priming,delay+step);
+ assert.ok(instances[0].frames[0].data.every(x=>x===0));assert.ok(instances[0].frames[1].data.every(x=>Math.abs(x-.1)<1e-6));assert.ok(instances.every(i=>i.closed&&i.frames.every(f=>f.closed)));
  if(desc[0]===3){
   const attempts=[];
   class ModernDecoder extends Decoder{
@@ -181,7 +226,7 @@ for(const desc of [Uint8Array.of(0x11,0x90),appleAacCookie,standardAacCookie])te
    close(){this.closed=true;}
   }
   const retried=await encodeAudio53(plan,pcm,{format:'mp4',Data,Encoder,Decoder:ModernDecoder,Chunk});
-  assert.equal(retried.priming,delay);assert.deepEqual(retried.description,Uint8Array.of(0x11,0x90));assert.equal(attempts.length,2);assert.ok(attempts.every(a=>a.closed));
+  assert.equal(retried.priming,delay+step);assert.deepEqual(retried.description,Uint8Array.of(0x11,0x90));assert.equal(attempts.length,2);assert.ok(attempts.every(a=>a.closed));
   class NoDecode extends Decoder{configure(){this.count=0;}async flush(){throw Error('Native decoder rejected.');}}
   await assert.rejects(encodeAudio53(plan,pcm,{format:'mp4',Data,Encoder,Decoder:NoDecode,Chunk}),/Native decoder rejected/);
   let badFrames=0;

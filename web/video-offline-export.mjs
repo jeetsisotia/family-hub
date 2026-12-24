@@ -302,38 +302,48 @@ export async function encodeAudio53(plan,pcm,{format,signal,onProgress=()=>{},En
     // Some native Opus encoders do not emit the delay-compensating final
     // packet at flush. Supply an extra full silent access unit; muxing
     // retains only the packets covering the exact project sample count.
-    const inputSamples=format==='webm'?Math.ceil(samples/step)*step+step:samples;
+    // WebKit bug 328491 discards the first AAC input access unit even
+    // after ordinary encoder priming. The native decoded-output fixture
+    // confirmed that loss. Submit one expendable silent block for AAC
+    // (all encoders), then remove exactly that known prefix in the MP4
+    // edit list as well as the independently measured codec priming.
+    const prefix=format==='mp4'?step:0;
+    const inputSamples=format==='webm'?Math.ceil(samples/step)*step+step:samples+prefix;
     for(let i=0;i<inputSamples;i+=step){
       check(signal);if(failure)throw failure;
       // AAC encoders may discard a partial final frame on flush. Supply a
       // complete zero-padded access unit; the MP4 edit list still limits
       // playback to the exact project sample count. Opus uses full
       // access units, including the explicit silent encoder-delay tail.
-      const n=Math.max(0,Math.min(step,samples-i)),frames=step,data=new Float32Array(frames*2);
-      if(n){data.set(left.subarray(i,i+n));data.set(right.subarray(i,i+n),frames);}
+      const source=i-prefix,n=source<0?0:Math.max(0,Math.min(step,samples-source)),frames=step,data=new Float32Array(frames*2);
+      if(n){data.set(left.subarray(source,source+n));data.set(right.subarray(source,source+n),frames);}
       const frame=new Data({format:'f32-planar',sampleRate:48000,numberOfFrames:frames,numberOfChannels:2,timestamp:Math.round(i*1e6/48000),data});
       try{encoder.encode(frame);}finally{frame.close();}
       // Never flush between PCM chunks: that can insert encoder padding
       // or reset delay. Wait for backpressure to subside instead.
       const deadline=Date.now()+12000;
       while(encoder.encodeQueueSize>=8){check(signal);if(failure)throw failure;if(Date.now()>deadline)throw new Error('Offline audio encoder timed out.');await new Promise(resolve=>setTimeout(resolve,8));}
-      onProgress(Math.min(1,(i+n)/samples));
+      onProgress(Math.max(0,Math.min(1,(source+n)/samples)));
     }
     await bounded(encoder.flush(),signal);check(signal);if(failure)throw failure;
     // Native AAC may emit complete leading priming frames without negative
     // timestamps. Correct only after an independent, same-config calibration.
     // Revalidate every original timestamp before normalizing the clock.
     const muxDescription=format==='mp4'?aacSpecificConfig53(description):description;
-    const surplus=packets.length-Math.ceil(samples/step);
+    // Count native surplus relative to the actual input, not the
+    // project duration: the explicit prefix is not encoder priming.
+    const surplus=packets.length-Math.ceil((samples+prefix)/step);
+    const first=packets[0]?.timestamp;
+    if(format==='mp4'&&(!Number.isSafeInteger(first)||first>0||first< -120000))throw Error('Invalid audio encoder start timestamp.');
+    const shift=offset=>packets.map(p=>({...p,timestamp:p.timestamp-Math.round(offset*1e6/48000)}));
     if(format==='mp4'&&packets[0]?.timestamp===0&&surplus>0&&surplus<=5){
       const invalid=packets.findIndex((p,i)=>!p.data.length||p.data.length>65536||!Number.isSafeInteger(p.timestamp)||Math.abs(p.timestamp-i*step*1e6/48000)>2);
       if(invalid>=0)throw Error('Invalid AAC packet before calibration (index '+invalid+', count '+packets.length+', timestamp '+packets[invalid].timestamp+', expected '+Math.round(invalid*step*1e6/48000)+', bytes '+packets[invalid].data.length+').');
       // Calibrate using the verified native cookie and, if the decoder
       // rejects that wrapper, the validated standards-compliant ASC.
       const delay=await calibrateAac53(config,description,surplus,{Encoder,Data,Decoder,Chunk,signal});check(signal);
-      const start=Math.round(-delay*1e6/48000);
-      return validateAudio53(plan,{description:muxDescription,packets:packets.map(p=>({...p,timestamp:p.timestamp+start}))},format,{trimSilentTail:true});
+      return validateAudio53(plan,{description:muxDescription,packets:shift(delay+prefix)},format,{trimSilentTail:true});
     }
-    return validateAudio53(plan,{description:muxDescription,packets},format,{trimSilentTail:format==='webm'});
+    return validateAudio53(plan,{description:muxDescription,packets:prefix?shift(prefix):packets},format,{trimSilentTail:format==='webm'});
   }finally{try{encoder.close();}catch{}}
 }

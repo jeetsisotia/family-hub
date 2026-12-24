@@ -43,7 +43,9 @@ jobs:
           name: video-release-local
           path: video-release-local.json
   browser-smoke:
-    runs-on: ubuntu-latest
+    # Same supported image as audio/effects: 26.04 intermittently lost
+    # WebKit input acknowledgements and even the worker registration.
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -74,7 +76,6 @@ jobs:
       max-parallel: 3
       matrix:
         include:
-          - {group: timeline, os: macos-26-intel, case: 'all'}
           # Each of the seven audio/text cases is required on the same
           # commit. Retry a failed job without discarding unrelated passes.
           - {group: audioText, os: ubuntu-24.04, case: '0'}
@@ -94,8 +95,17 @@ jobs:
           - {group: effects, os: ubuntu-24.04, case: '6'}
           - {group: effects, os: ubuntu-24.04, case: '7'}
           - {group: color, os: ubuntu-latest, case: 'all'}
-          - {group: export, os: macos-26-intel, case: 'all'}
-          - {group: offline, os: macos-26-intel, case: 'all'}
+          # Intel executes the deterministic codec cases. Bare native
+          # recording controls repeatedly produced only ~5–20 FPS and
+          # stretched 1.5 s to >2 s on the Intel VM, even without editor
+          # code. Request standard (free public-repository) ARM64 for
+          # each real-time case; preserve every fixture and both engines.
+          - {group: offline, os: macos-26-intel, case: '0'}
+          - {group: offline, os: macos-26-intel, case: '1'}
+          - {group: timeline, os: macos-26, case: 'all'}
+          - {group: export, os: macos-26, case: 'all'}
+          - {group: offline, os: macos-26, case: '2'}
+          - {group: offline, os: macos-26, case: '3'}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -107,13 +117,23 @@ jobs:
       # stalled at varying real WebKit input commands. Pin audioText/effects
       # to the supported 24.04 image to isolate runner/runtime instability.
       # Native recording, disk and offline sequence still require macOS.
-      # The 15 ARM/Intel and 26 ARM pools ended before assignment; try the
-      # free standard 26 Intel pool. Retain both engines and all assertions.
+      # The 26 ARM pool previously ended unassigned. That remains a gate
+      # failure if repeated; no capability skip, larger or paid runner.
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y ffmpeg
-      - if: runner.os == 'macOS'
+      - if: runner.os == 'macOS' && runner.arch == 'X64'
         name: Install signature-verified native fixture tools
         run: bash tools/web-test/video-ci-ffmpeg-macos.sh
+      - if: runner.os == 'macOS' && runner.arch == 'ARM64'
+        name: Install Homebrew bottle native fixture tools
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            brew install --force-bottle ffmpeg
+          fi
+          ffmpeg -version
+          ffprobe -version
       - run: npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright@1.62.1
       - if: runner.os == 'Linux'
         run: npx playwright install --with-deps chromium webkit

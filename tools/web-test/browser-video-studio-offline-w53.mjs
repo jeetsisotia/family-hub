@@ -58,7 +58,24 @@ try{
          const rms=(start,end)=>{let energy=0,n=0;for(let i=Math.round(start*48000);i<Math.min(pcm.length/4,Math.round(end*48000));i++){energy+=pcm.readFloatLE(i*4)**2;n++;}return n?Math.sqrt(energy/n):0;};
          // A tone in the first AAC access unit detects a native encoder
          // that silently replaces the initial PCM block with silence.
-         assert.ok(rms(.005,.015)>.05,'first decoded audio block must retain the initial tone');
+         const initialRms=rms(.005,.015);
+         console.log('INFO decoded offline audio',JSON.stringify({engine:name,width,format:ext,initialRms,earlySecondBlock:rms(.022,.028),middleRms:rms(.4,.6),duration:info.format.duration}));
+         if(!(initialRms>.05)){
+           // Only on failure, independently inspect the native source
+           // decode and gainless offline mix of this synthetic fixture.
+           // No media is sent outside this test and the assertion remains.
+           try{
+             const source=await page.evaluate(async encoded=>{
+               const bytes=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0));
+               const ctx=new OfflineAudioContext(2,192000,48000),buffer=await ctx.decodeAudioData(bytes.buffer);
+               const measure=b=>{const data=b.getChannelData(0);let energy=0,n=0;for(let i=240;i<Math.min(720,data.length);i++){energy+=data[i]**2;n++;}return n?Math.sqrt(energy/n):0;};
+               const node=ctx.createBufferSource();node.buffer=buffer;node.connect(ctx.destination);node.start(0,0,4);
+               const mixed=await ctx.startRendering();return {sourceDuration:buffer.duration,sourceRms:measure(buffer),mixedRms:measure(mixed)};
+             },(await readFile(input)).toString('base64'));
+             console.log('INFO native source audio control',JSON.stringify({engine:name,width,format:ext,...source}));
+           }catch(error){console.log('INFO native source audio control failed',String(error));}
+         }
+         assert.ok(initialRms>.05,'first decoded audio block must retain the initial tone');
          for(const start of [.3,2.7]){
            const leading=Array.from({length:11},(_,j)=>start-.05+j*.01).find(t=>rms(t,t+.01)>.05);
            assert.ok(leading!==undefined&&Math.abs(leading-start)<=.020001,'decoded audio start: '+leading+' expected '+start);
