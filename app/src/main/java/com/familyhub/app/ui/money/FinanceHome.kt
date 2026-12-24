@@ -370,6 +370,16 @@ internal fun TransactionDetails(env: AppEnv, rec: Rec, all: List<Rec>, onDismiss
                 }
             }
         },
+        onReleaseCredit = {
+            env.scope.launch {
+                try {
+                    env.repo.releaseLoanCredit(env.familyId, env.uid, rec)
+                    onDismiss()
+                } catch (e: Exception) {
+                    android.widget.Toast.makeText(ctx, e.message ?: "Could not change this credit. Try again online.", android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+        },
         onRefund = { purchase, credit, unlink ->
             env.scope.launch {
                 try {
@@ -1002,6 +1012,7 @@ fun TransactionForm(
     var kind by remember { mutableStateOf(if (oldType == "INCOME") FinanceMonth.Kind.INCOME else if (oldType == null) initialKind else FinanceMonth.Kind.EXPENSE) }
     var amount by remember { mutableStateOf(existing?.num("amountInr")?.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() }.orEmpty()) }
     var category by remember { mutableStateOf(existing?.str("category").orEmpty()) }
+    var pickCategory by remember { mutableStateOf(false) }
     var merchantReview by remember { mutableStateOf<Pair<Rec, String>?>(null) }
     var title by remember { mutableStateOf(existing?.str("title").orEmpty()) }
     // Spending in another currency: kept beside the rupee amount, never converted by guess.
@@ -1037,7 +1048,6 @@ fun TransactionForm(
     var pickSource by remember { mutableStateOf(false) }
     var newCategory by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    val cats = remember(items, kind) { categoriesFor(items, kind) }
     val fmt = remember { SimpleDateFormat("EEE, d MMM yyyy", Locale.getDefault()) }
     // A new entry gets its id now, so saving twice (or again while offline) updates the same record, never a copy.
     val newId = remember { UUID.randomUUID().toString().replace("-", "").take(20) }
@@ -1149,15 +1159,17 @@ fun TransactionForm(
                 Text("The rupee amount was not in the bank message. Enter what your statement shows in the box above, then save.", style = MaterialTheme.typography.bodySmall)
             }
             Text("Category", style = MaterialTheme.typography.labelMedium)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                (cats + listOfNotNull(category.takeIf { it.isNotBlank() && cats.none { c -> c.equals(it, true) } })).forEach { c ->
-                    GlassFilterChip(
-                        selected = category.equals(c, true), onClick = { category = c },
-                        leadingIcon = { CategoryBadge(c, items, 22) }, label = { Text(c) }
-                    )
-                }
-                AssistChip(onClick = { newCategory = true }, label = { Text("New") }, leadingIcon = { Icon(Icons.Outlined.Add, contentDescription = null) })
+            // One searchable chooser instead of a wall of chips: the same sheet used everywhere else (recent, your own, built in, search, New).
+            OutlinedButton(onClick = { pickCategory = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                if (category.isNotBlank()) { CategoryBadge(category, items, 22); Spacer(Modifier.width(10.dp)) }
+                Text(category.ifBlank { "Choose a category" }, modifier = Modifier.weight(1f), maxLines = 1)
+                Icon(Icons.Outlined.Search, contentDescription = "Search categories")
             }
+            if (pickCategory) CategoryPickerSheet(
+                items, kind, "Category", current = category, recentFrom = items,
+                onDismiss = { pickCategory = false },
+                onNew = { pickCategory = false; newCategory = true }
+            ) { category = it; pickCategory = false }
             GlassInputField(
                 value = title, onValueChange = { title = it.take(120) }, label = { Text("Description (optional)") },
                 singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
