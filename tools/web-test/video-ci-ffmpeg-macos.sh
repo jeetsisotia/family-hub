@@ -34,7 +34,7 @@ fetch() {
     rm -f "$2"
     if [[ "$attempt" != 3 ]]; then sleep "$((attempt*15))"; fi
   done
-  echo 'Native fixture download failed after bounded retries.' >&2
+  printf 'Native fixture download failed after bounded retries: %s\n' "${1##*/}" >&2
   return 1
 }
 fetch "$base/0x1A660874.asc" "$work/publisher.asc"

@@ -100,8 +100,10 @@ jobs:
           # stretched 1.5 s to >2 s on the Intel VM, even without editor
           # code. Request standard (free public-repository) ARM64 for
           # each real-time case; preserve every fixture and both engines.
-          - {group: offline, os: macos-26-intel, case: '0'}
-          - {group: offline, os: macos-26-intel, case: '1'}
+          # Both codec fixtures need the same signed FFmpeg tools.
+          # Keep them in one job after repeated vendor HTTP 429 failures
+          # prevented the second independent download. All tests still run.
+          - {group: offline, os: macos-26-intel, case: '0-1'}
           - {group: timeline, os: macos-26, case: 'all'}
           - {group: export, os: macos-26, case: 'all'}
           - {group: offline, os: macos-26, case: '2'}

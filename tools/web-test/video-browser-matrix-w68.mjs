@@ -20,13 +20,16 @@ export function result68(caseName,result){
  const engines=['Chromium','WebKit'].filter(name=>output.split(/\r?\n/).some(line=>line.startsWith('PASS '+name+' ')));
  return {case:caseName,status:failed?'failed':skips.length||engines.length!==2?'partial':'passed',engines,exitCode:result.status,signal:result.signal??null,skips,error:result.error?.message??null};
 }
-// A job may run a single indexed case; ordinary local group runs still
-// run every case. Reject invalid/empty selections instead of passing no work.
+// A job may run an indexed case or a bounded contiguous range. Ordinary
+// local group runs still run every case. Reject invalid/empty selections.
 export function selectCases68(group,selection='all'){
  if(!Object.hasOwn(GROUPS68,group))throw new Error('Select a matrix group: '+Object.keys(GROUPS68).join(', '));
  if(selection==='all')return GROUPS68[group];
- if(typeof selection!=='string'||!/^(0|[1-9][0-9]*)$/.test(selection)||Number(selection)>=GROUPS68[group].length)throw new Error('Invalid matrix case for '+group+': '+String(selection));
- return [GROUPS68[group][Number(selection)]];
+ const invalid=()=>new Error('Invalid matrix case for '+group+': '+String(selection));
+ if(typeof selection!=='string'||!/^(0|[1-9][0-9]*)(?:-(0|[1-9][0-9]*))?$/.test(selection))throw invalid();
+ const [first,last]=selection.split('-').map(Number),end=last??first;
+ if(!Number.isSafeInteger(first)||!Number.isSafeInteger(end)||first>end||end>=GROUPS68[group].length)throw invalid();
+ return GROUPS68[group].slice(first,end+1);
 }
 // Stream fixture output and enforce a deadline even if a browser descendant
 // keeps stdout/stderr open. spawnSync can remain blocked on inherited pipes

@@ -62,5 +62,5 @@ test('native fixture download retries throttling and rejects a success response 
  const retry=fixture('throttle');assert.equal(retry.run.status,0,retry.run.stderr);assert.match(retry.events,/backoff 15/);
  assert.equal(retry.events.split('\n').filter(l=>l.includes('/ffmpeg-9.1.zip ')).length,2);
  const missing=fixture('missing');assert.notEqual(missing.run.status,0);assert.equal(missing.path,'');assert.doesNotMatch(missing.events,/import|verify |extract /);
- assert.match(missing.run.stderr,/download failed after bounded retries/);
+ assert.match(missing.run.stderr,/download failed after bounded retries: 0x1A660874\.asc/);
 });

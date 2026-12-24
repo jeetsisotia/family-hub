@@ -53,21 +53,22 @@ test('W68 CI partitions cover every fixture exactly once and reject invalid case
  const {GROUPS68,selectCases68}=await import('./video-browser-matrix-w68.mjs');
  const workflow=await readFile(new URL('../../.github/workflows/video-export-w55.yml',import.meta.url),'utf8');
  const entries=[...workflow.matchAll(/\{group: ([^,]+), os: [^,]+, case: '([^']+)'\}/g)].map(m=>[m[1],m[2]]);
- assert.equal(entries.length,22);
+ assert.equal(entries.length,21);
  for(const group of Object.keys(GROUPS68)){
    assert.deepEqual(selectCases68(group),GROUPS68[group]);
    if(group==='smoke')continue; // separate mandatory smoke job
    const parts=entries.filter(([name])=>name===group).flatMap(([name,index])=>selectCases68(name,index));
    assert.deepEqual(parts,GROUPS68[group],group);
  }
- for(const invalid of ['', 'x','-1','01','7','NaN','0.5',null,0])assert.throws(()=>selectCases68('audioText',invalid));
+ for(const invalid of ['', 'x','-1','01','7','NaN','0.5','2-1','0-7','0-','00-1','0-1-2','0-9007199254740992',null,0])assert.throws(()=>selectCases68('audioText',invalid));
+ assert.deepEqual(selectCases68('offline','0-1'),GROUPS68.offline.slice(0,2));
  assert.throws(()=>selectCases68('unknown','all'));
  assert.match(workflow,/node tools\/web-test\/video-browser-matrix-w68\.mjs "\$\{\{ matrix\.group \}\}" "\$\{\{ matrix\.case \}\}"/);
  assert.match(workflow,/run: bash tools\/web-test\/video-ci-ffmpeg-macos\.sh/);
  assert.match(workflow,/brew install --force-bottle ffmpeg/);
  assert.match(workflow,/browser-smoke:[\s\S]*?runs-on: ubuntu-24\.04/);
  const native=[...workflow.matchAll(/\{group: (timeline|export|offline), os: ([^,]+), case: '([^']+)'\}/g)].map(m=>m.slice(1));
- assert.deepEqual(native,[['offline','macos-26-intel','0'],['offline','macos-26-intel','1'],['timeline','macos-26','all'],['export','macos-26','all'],['offline','macos-26','2'],['offline','macos-26','3']]);
+ assert.deepEqual(native,[['offline','macos-26-intel','0-1'],['timeline','macos-26','all'],['export','macos-26','all'],['offline','macos-26','2'],['offline','macos-26','3']]);
  // Native runner mode must not reduce case coverage or affect Linux jobs.
  assert.match(workflow,/VIDEO_NATIVE_HEADED: '0'/);
  for(const group of ['timeline','offline','export'])for(const [name] of GROUPS68[group]){
