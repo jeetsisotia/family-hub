@@ -62,6 +62,8 @@ object LoanPayments {
     /** The opened record is not authority for a mutation. Compare it with the current transaction read. */
     fun requireFreshExpense(opened: Map<String, Any?>, current: Map<String, Any?>) = requireSame(opened, current, IDENTITY)
 
+    fun isFresh(opened: Map<String, Any?>, current: Map<String, Any?>): Boolean = runCatching { requireFreshExpense(opened, current) }.isSuccess
+
     /**
      * For moving an entry to Recently deleted, which writes nothing else and can be restored. Someone renaming or
      * categorising the entry meanwhile does not make it another entry; any other difference (amount, date, account,
@@ -69,11 +71,22 @@ object LoanPayments {
      */
     fun requireSameToDelete(opened: Map<String, Any?>, current: Map<String, Any?>) = requireSame(opened, current, IDENTITY + DESCRIPTIVE)
 
+    /**
+     * For a one-tap change of a few fields (category, paid from, not an expense...). These touch nothing else, so another
+     * such change made meanwhile, often by the same person a moment ago in the same sheet, does not matter. It is refused
+     * when a field being written, or anything else about the entry (amount, date, type, loan or refund link...), changed.
+     */
+    fun requireFreshFields(opened: Map<String, Any?>, current: Map<String, Any?>, written: Set<String>) =
+        requireSame(opened, current, IDENTITY + UPDATED + (DESCRIPTIVE + ONE_TAP - written))
+
     /** The record is no longer what the person saw. Trying again with the same copy can never succeed. */
     class ChangedMeanwhile : IllegalArgumentException("This transaction changed. Reopen it and review the current details.")
 
     private val IDENTITY = setOf("id", "_private")
-    private val DESCRIPTIVE = setOf("title", "notes", "category", "tags", "updatedAt", "updatedByUid", "updatedByName")
+    private val UPDATED = setOf("updatedAt", "updatedByUid", "updatedByName")
+    private val DESCRIPTIVE = setOf("title", "notes", "category", "subcategory", "categoryConfirmed", "tags") + UPDATED
+    /** Each of these is set on its own from the open sheet and says nothing about the others. */
+    private val ONE_TAP = setOf("notExpense", "isPaid", "account", "accountId", "card", "cardId", "cardKind", "paymentMethod")
 
     /** Fields that only mark an entry as deleted. */
     fun onlyMarksDeleted(fields: Map<String, Any?>): Boolean =

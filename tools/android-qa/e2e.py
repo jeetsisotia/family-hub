@@ -403,6 +403,37 @@ def finance_edit_delete(c):
     c.launch("finance"); c.expect(key, present=False); c.step("deleted entry gone after a cold restart")
 
 
+def finance_two_changes_one_sheet(c):
+    """The transaction sheet stays open after a change, so a second and third change in it must also be saved.
+    (Audit finding on Build 371: the stale-edit guard refused the person's own next change.)"""
+    doc = "families/demo-family/expenses/qa-two-changes"
+    now = int(time.time() * 1000)
+    st = c.rest("PATCH", doc, {"type": "EXPENSE", "title": "QA Two Changes", "category": "Other", "amountInr": 88.0, "dateMillis": now,
+                               "paymentMethod": "UPI", "memberName": "Demo User", "memberUid": UID, "isPaid": True, "isDeleted": False,
+                               "familyId": FAMILY, "createdByUid": UID, "createdAt": now, "updatedAt": now})
+    if st != 200:
+        raise Fail(f"harness: could not create the entry (HTTP {st})")
+    def wait_field(key, want, what):
+        end = time.time() + 12
+        row = {}
+        while time.time() < end:
+            row = next((d for d in c.db("expenses", "family") if d["_id"] == "qa-two-changes"), {})
+            if str(row.get(key, False)).lower() == str(want).lower():
+                c.step(what); return
+            time.sleep(1)
+        raise Fail(f"not saved: {what} ({key}={row.get(key)!r})", c.screen())
+    open_entry(c, "QA Two Changes")
+    c.tap_scrolling("More actions")
+    c.tap_scrolling("Not an expense"); wait_field("notExpense", True, "first change saved")
+    c.expect("Count it again", wait=8); c.step("the open sheet shows the saved change")
+    c.tap_scrolling("Count it again"); wait_field("notExpense", False, "second change in the same sheet saved")
+    c.expect("Not an expense", wait=8)
+    c.tap_scrolling("Delete"); c.expect("Delete this entry?"); c.wait_stable("Delete")
+    c.tap("Delete", exact=True, nth=-1, wait=1)
+    wait_field("isDeleted", True, "delete after two changes in the same sheet saved")
+    c.expect("Delete failed", present=False)
+
+
 def finance_delete_refused(c):
     """W2 regression: when the server refuses a delete, the user sees why and can retry; nothing is removed silently.
     The QA rules (tools/android-qa/firestore.rules) refuse updates to an entry titled 'QA Locked'."""
@@ -1048,6 +1079,7 @@ SCENARIOS = [
     ("crud_finance", "Money", crud("finance", "expenses", [("Amount", "321"), ("Description", "QA Lunch")], "QA Lunch", "Money", add_label="Add transaction", ui_list=True)),
     ("finance_edit_delete", "Money", finance_edit_delete),
     ("finance_delete_refused", "Money", finance_delete_refused),
+    ("finance_two_changes_one_sheet", "Money", finance_two_changes_one_sheet),
     ("sms_import_dedupe", "Money", sms_import_dedupe),
     ("finance_private_isolation", "Money", finance_private_isolation),
     ("finance_view_only", "Settings & You", finance_view_only),

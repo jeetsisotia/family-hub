@@ -314,6 +314,19 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
             check(auth.currentUser === account) { "The signed-in account changed." }
             return write
         }
+        suspend fun queueOffline() {
+            val cached = try { ref.get(com.google.firebase.firestore.Source.CACHE).await() }
+            catch (x: com.google.firebase.firestore.FirebaseFirestoreException) {
+                throw IllegalStateException("This transaction is not on the phone yet. Try again when online.")
+            }
+            when (val w = checked(cached)) {
+                is ExpenseWrite.Merge -> ref.set(w.fields, SetOptions.merge())
+                is ExpenseWrite.Update -> ref.update(w.fields)
+                ExpenseWrite.Remove -> ref.delete()
+            }.await()
+        }
+        // Known to be offline: queue at once, so the change is on the phone before the app can be closed.
+        if (!SyncStatus.flow.value.online) { queueOffline(); return }
         try {
             firestore.runTransaction { tx ->
                 if (account != null) tx.checkFinanceScope(auth, account, familyId, personal)
@@ -326,15 +339,7 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
             }.await()
         } catch (e: com.google.firebase.firestore.FirebaseFirestoreException) {
             if (e.code != com.google.firebase.firestore.FirebaseFirestoreException.Code.UNAVAILABLE) throw e
-            val cached = try { ref.get(com.google.firebase.firestore.Source.CACHE).await() }
-            catch (x: com.google.firebase.firestore.FirebaseFirestoreException) {
-                throw IllegalStateException("This transaction is not on the phone yet. Try again when online.")
-            }
-            when (val w = checked(cached)) {
-                is ExpenseWrite.Merge -> ref.set(w.fields, SetOptions.merge())
-                is ExpenseWrite.Update -> ref.update(w.fields)
-                ExpenseWrite.Remove -> ref.delete()
-            }.await()
+            queueOffline()
         }
     }
 
@@ -803,7 +808,7 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
             val marksDeleted = com.familyhub.app.money.LoanPayments.onlyMarksDeleted(fields)
             mutateFreshExpense(familyId, uid, rec, { opened, current ->
                 if (marksDeleted) com.familyhub.app.money.LoanPayments.requireSameToDelete(opened, current)
-                else com.familyhub.app.money.LoanPayments.requireFreshExpense(opened, current)
+                else com.familyhub.app.money.LoanPayments.requireFreshFields(opened, current, fields.keys)
             }) { current ->
                 guardRefundEdit(collection, current, fields.keys)
                 if (fields["isDeleted"] == true) com.familyhub.app.money.LoanPayments.requireUnlinkedDelete(current)
