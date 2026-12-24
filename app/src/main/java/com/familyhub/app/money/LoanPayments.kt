@@ -60,12 +60,30 @@ object LoanPayments {
     fun isReservedId(existing: Map<String, Any?>): Boolean = existing.keys.all { it == "id" || it == "_private" }
 
     /** The opened record is not authority for a mutation. Compare it with the current transaction read. */
-    fun requireFreshExpense(opened: Map<String, Any?>, current: Map<String, Any?>) {
-        require(Ledger.id(opened).isNotBlank() && Ledger.id(opened) == Ledger.id(current) &&
+    fun requireFreshExpense(opened: Map<String, Any?>, current: Map<String, Any?>) = requireSame(opened, current, IDENTITY)
+
+    /**
+     * For moving an entry to Recently deleted, which writes nothing else and can be restored. Someone renaming or
+     * categorising the entry meanwhile does not make it another entry; any other difference (amount, date, account,
+     * loan link, status...) does, so the person must look again.
+     */
+    fun requireSameToDelete(opened: Map<String, Any?>, current: Map<String, Any?>) = requireSame(opened, current, IDENTITY + DESCRIPTIVE)
+
+    /** The record is no longer what the person saw. Trying again with the same copy can never succeed. */
+    class ChangedMeanwhile : IllegalArgumentException("This transaction changed. Reopen it and review the current details.")
+
+    private val IDENTITY = setOf("id", "_private")
+    private val DESCRIPTIVE = setOf("title", "notes", "category", "tags", "updatedAt", "updatedByUid", "updatedByName")
+
+    /** Fields that only mark an entry as deleted. */
+    fun onlyMarksDeleted(fields: Map<String, Any?>): Boolean =
+        fields["isDeleted"] == true && fields.keys.all { it == "isDeleted" || it == "deletedAt" || it == "deletedByUid" }
+
+    private fun requireSame(opened: Map<String, Any?>, current: Map<String, Any?>, ignored: Set<String>) {
+        val same = Ledger.id(opened).isNotBlank() && Ledger.id(opened) == Ledger.id(current) &&
             Ledger.isPersonal(opened) == Ledger.isPersonal(current) && Ledger.live(current) &&
-            opened.filterKeys { it != "id" && it != "_private" } == current.filterKeys { it != "id" && it != "_private" }) {
-            "This transaction changed. Reopen it and review the current details."
-        }
+            opened.filterKeys { it !in ignored } == current.filterKeys { it !in ignored }
+        if (!same) throw ChangedMeanwhile()
     }
 
     /** A generic delete cannot discard one side of a bank/loan/EMI relationship. */
