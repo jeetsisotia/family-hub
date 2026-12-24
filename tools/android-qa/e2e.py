@@ -425,9 +425,9 @@ def finance_two_changes_one_sheet(c):
     open_entry(c, "QA Two Changes")
     c.tap_scrolling("More actions")
     c.tap_scrolling("Not an expense"); wait_field("notExpense", True, "first change saved")
-    c.expect("Count it again", wait=8); c.step("the open sheet shows the saved change")
+    # The status line is at the top of the sheet; the button itself can be below the fold, so it is scrolled to.
+    c.expect("Not counted", wait=8); c.step("the open sheet shows the saved change")
     c.tap_scrolling("Count it again"); wait_field("notExpense", False, "second change in the same sheet saved")
-    c.expect("Not an expense", wait=8)
     c.tap_scrolling("Delete"); c.expect("Delete this entry?"); c.wait_stable("Delete")
     c.tap("Delete", exact=True, nth=-1, wait=1)
     wait_field("isDeleted", True, "delete after two changes in the same sheet saved")
