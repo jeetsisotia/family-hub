@@ -648,6 +648,13 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
         }.await()
     }
 
+    /** The assistant's receipts need the server. Without a connection say so plainly; the same card can be tried again safely. */
+    private suspend fun <T> confirmed(work: suspend () -> T): T = try { work() }
+        catch (e: com.google.firebase.firestore.FirebaseFirestoreException) {
+            if (e.code != com.google.firebase.firestore.FirebaseFirestoreException.Code.UNAVAILABLE) throw e
+            throw IllegalStateException("No connection, so this is not confirmed. Try again when you are online; it cannot happen twice.")
+        }
+
     /**
      * An AI card can create exactly once. The private receipt and expense are committed together,
      * including on a retry after a lost acknowledgement. Never overwrite an existing expense.
@@ -661,7 +668,7 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
         val receipt = privateCol(uid, AiExpenseProof.RECEIPTS).document(attempt)
         val payload = clean(original).apply { put(AiExpenseProof.NONCE, attempt) }
         val proof = AiExpenseProof.proof(uid, ref.path, attempt, payload)
-        val created = firestore.runTransaction { tx ->
+        val created = confirmed { firestore.runTransaction { tx ->
             tx.checkFinanceScope(auth, account, familyId, personal)
             val prior = tx.get(receipt).data
             val current = tx.get(ref).data
@@ -673,7 +680,7 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
             }
             check(auth.currentUser === account) { "The signed-in account changed." }
             write
-        }.await()
+        }.await() }
         // Side effects only on the actual creation, not on an exact replay.
         if (created && auth.currentUser === account) {
             com.familyhub.app.core.platform.EventBus.publish(com.familyhub.app.core.platform.AppEvent(
@@ -695,7 +702,7 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
         val ref = target(familyId, uid, "expenses", created.private).document(created.id)
         val receipt = privateCol(uid, AiExpenseProof.RECEIPTS).document(attempt)
         val now = System.currentTimeMillis()
-        firestore.runTransaction { tx ->
+        confirmed { firestore.runTransaction { tx ->
             tx.checkFinanceScope(auth, account, familyId, created.private)
             val prior = tx.get(receipt).data
             val snapshot = tx.get(ref)
@@ -715,7 +722,7 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
                     if (created.private) null else original + deletion))
             }
             check(auth.currentUser === account) { "The signed-in account changed." }
-        }.await()
+        }.await() }
     }
 
     /** Saves a record for the family or privately. Moving it between the two keeps the same id. */

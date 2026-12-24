@@ -14,22 +14,16 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Pure MNY-SCOPE-2 canonical identity codec. No Firebase, persistence or authorization.
- * Only repository adapters may supply canonical values derived from authoritative snapshots.
- * Wire format: one-byte tag, unsigned 32-bit BE body length, body. Containers have a
- * 32-bit BE element count followed by child frames; map keys are string frames sorted by
- * unsigned UTF-8 bytes. All integers are signed 64-bit BE. Timestamp body is 8+4 bytes.
- * Version 1 tags: null=0, false=1, true=2, integer=3, decimal=4, string=5,
- * timestamp=6, bytes=7, map=8, list=9; operation-only revision=10, legacy=11,
- * domain=12, direction=13, schema=14. Operation is eight frames, in the order documented
- * by operationId. No raw platform Number, sentinel, or map-key coercion.
+ * Canonical fingerprint of a record: the same values always give the same SHA-256, and any change gives another.
+ * Pure: no Firebase, storage or authorization. Used by the assistant's expense receipts ([AiExpenseProof]).
+ * Format: one-byte tag, 32-bit length, body; map keys sorted by UTF-8 bytes; integers 64-bit; nothing is coerced.
+ * Tags: null=0, false=1, true=2, integer=3, decimal=4, string=5, timestamp=6, bytes=7, map=8, list=9.
  */
 public final class ScopeIdentity {
     private ScopeIdentity() {}
     private static final int MAX_BYTES = 1024 * 1024;
     private static final int MAX_NODES = 100_000;
     private static final int MAX_DEPTH = 32;
-    private static final String DOMAIN = "SARAH_SCOPE_MOVE_V1";
     private static final List<String> TRANSIENT = Arrays.asList(
             "_scopeKind", "_scopeFamilyId", "_scopeReadUid", "_scopeReadRevision", "_scopeReadFingerprint");
 
@@ -167,49 +161,6 @@ public final class ScopeIdentity {
 
     public static byte[] fingerprint(Map<String, ?> payload) {
         return sha256(payloadBytes(payload));
-    }
-
-    private static boolean validSegment(String segment) {
-        return !segment.isEmpty() && !segment.equals(".") && !segment.equals("..") &&
-                !(segment.startsWith("__") && segment.endsWith("__")) && segment.indexOf('/') < 0 && segment.indexOf(0) < 0 &&
-                utf8(segment).length <= 1500;
-    }
-
-    private static String[] path(String path) {
-        if (path == null || path.length() > 6000) throw bad("Invalid document path");
-        String[] p = path.split("/", -1);
-        if (p.length != 4 || !(p[0].equals("users") || p[0].equals("families")) ||
-                !(p[2].equals("expenses") || p[2].equals("items")) ||
-                !validSegment(p[1]) || !validSegment(p[3])) throw bad("Invalid document path");
-        return p;
-    }
-
-    /**
-     * An operation consists of domain, uid, source, destination, revision OR legacy fingerprint,
-     * payload fingerprint, schema=1, direction (1 personal->family, 2 family->personal).
-     * Fingerprints must be SHA-256 of the canonical payload, caller supplies fresh source revision.
-     * This is identity only: callers and rules must separately authorize paths and all writes.
-     */
-    public static String operationId(String uid, String source, String destination,
-                                     Long revision, byte[] legacyFingerprint, byte[] payloadFingerprint) {
-        if (uid == null || !validSegment(uid) || uid.length() > 128) throw bad("Invalid uid");
-        String[] s = path(source), d = path(destination);
-        if (s[0].equals(d[0]) || !s[2].equals(d[2]) || !s[3].equals(d[3])) throw bad("Invalid move paths");
-        String[] personal = s[0].equals("users") ? s : d;
-        if (!personal[1].equals(uid)) throw bad("Private path mismatch");
-        if ((revision == null) == (legacyFingerprint == null)) throw bad("Choose one source version");
-        if (revision != null && revision < 0) throw bad("Invalid revision");
-        requireDigest(payloadFingerprint);
-        if (legacyFingerprint != null) requireDigest(legacyFingerprint);
-        Writer w = new Writer();
-        w.frame(12, utf8(DOMAIN)); w.frame(5, utf8(uid)); w.frame(5, utf8(source)); w.frame(5, utf8(destination));
-        if (revision != null) w.number(10, revision); else w.frame(11, legacyFingerprint);
-        w.frame(7, payloadFingerprint); w.number(14, 1); w.number(13, s[0].equals("users") ? 1 : 2);
-        return hex(sha256(w.bytes()));
-    }
-
-    private static void requireDigest(byte[] bytes) {
-        if (bytes == null || bytes.length != 32) throw bad("Invalid SHA-256 digest");
     }
 
     private static byte[] sha256(byte[] bytes) {

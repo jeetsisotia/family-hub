@@ -9,6 +9,7 @@ checks = {
     "only a missing connection falls back": "Code.UNAVAILABLE) throw e" in guard,
     "offline uses the phone's copy and the same check": "Source.CACHE" in guard and "checked(cached)" in guard,
     "a new entry under a reserved id is not an edit": "!com.familyhub.app.money.LoanPayments.isReservedId(existing)" in repo,
+    "the assistant's undo uses its receipt, never an id alone": 'if (c.collection == "expenses") env.repo.undoAiExpense(' in (root / "ui/ai/AiActions.kt").read_text(),
 }
 for name, ok in checks.items(): print("PASS" if ok else "FAIL", name)
 sys.exit(0 if all(checks.values()) else 1)

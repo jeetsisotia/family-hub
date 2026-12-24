@@ -9,9 +9,10 @@
     {"id": "privacy", "emoji": "🔒", "title": "Your data stays yours", "text": "SARAH asks before it books, pays or sends anything. It uses free services only, so it won't charge you. Change permissions any time in Settings."}
   ],
   "releases": [
-    {"id": 42, "build": 371, "web": false, "date": "Dec 2026", "title": "Safer edits and clearer alert sounds", "items": [
+    {"id": 42, "build": 371, "web": false, "date": "Dec 2026", "title": "Safer edits, exact undo and clearer alert sounds", "items": [
       {"emoji": "🛡️", "text": "If a transaction changed on another phone while you had it open, saving now asks you to reopen it instead of overwriting the newer details. Offline edits still work."},
       {"emoji": "🔗", "text": "A payment linked to a loan, EMI or refund has to be unlinked before you delete it, so the other side is never left behind."},
+      {"emoji": "🤖", "text": "When SARAH adds an expense, a retry never adds it twice, and Undo removes it only if nobody has changed it since. Undo on older cards sends you to Money instead."},
       {"emoji": "🔔", "text": "On a new install, each kind of alert starts with the right sound and vibration. Sounds you already chose on your phone are not changed."}
     ]},
     {"id": 41, "build": 370, "web": false, "date": "Dec 2026", "title": "Money: one category chooser and clearer loan credits", "items": [

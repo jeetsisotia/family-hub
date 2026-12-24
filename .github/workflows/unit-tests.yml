@@ -106,6 +106,7 @@ jobs:
           (cd tools/ledger-test && kotlinc $W/Ledger.kt $A/money/EmiLink.kt $A/money/LoanPayments.kt LoanPaymentsTest.kt -include-runtime -d $W/loan-payments.jar 2>&1 | grep -v warning || true)
           run "Loan repayments: principal is not spending, one atomic record, no double deduction (LoanPaymentsTest)" $W/loan-payments.jar
           python3 tools/ledger-test/ExpenseGuardSourceTest.py || fails=$((fails + 1))
+          mkdir -p "$W/ai-proof"; javac -d "$W/ai-proof" "$A"/money/scope/*.java tools/ai-expense-test/AiExpenseProofTest.java && java -cp "$W/ai-proof" "$(sed -n 's/^package \(.*\);/\1./p' tools/ai-expense-test/AiExpenseProofTest.java)AiExpenseProofTest" || fails=$((fails + 1))
           (cd tools/ledger-test && kotlinc $W/Ledger.kt $A/money/EmiLink.kt $A/money/LoanPayments.kt LoanMaturityTest.kt -include-runtime -d $W/loan-maturity.jar 2>&1 | grep -v warning || true)
           run "Loan closing after maturity: before, on and 1/30/60/365 days after; partial, overpayment, reversal, net worth (LoanMaturityTest, LOAN-6)" $W/loan-maturity.jar
           (cd tools/ledger-test && kotlinc $W/Ledger.kt $A/money/ForeignMoney.kt ForeignMoneyTest.kt -include-runtime -d $W/foreign-money.jar 2>&1 | grep -v warning || true)
