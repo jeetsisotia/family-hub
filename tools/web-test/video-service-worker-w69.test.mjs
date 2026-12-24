@@ -32,7 +32,7 @@ function harness(){
  runInNewContext(source,ctx);
  const lifecycle=name=>{let work;handlers[name]({waitUntil:p=>work=p});return work;};
  const request=(name,mode='same-origin',method='GET')=>{let response;handlers.fetch({request:{url:new URL(name,scope).href,mode,method},respondWith:p=>response=p});return response;};
- const status=async(url=scope+'video-studio.html',kind='VIDEO_OFFLINE_STATUS_69')=>{let work,message;handlers.message({data:{kind},source:{url},ports:[{postMessage:v=>message=v}],waitUntil:p=>work=p});await work;return message;};
+ const status=async(url=scope+'video-studio.html',kind='VIDEO_OFFLINE_STATUS_69',origin=new URL(scope).origin)=>{let work,message;handlers.message({data:{kind},origin,source:{url},ports:[{postMessage:v=>message=v}],waitUntil:p=>work=p});await work;return message;};
  return {stores,calls,wrong,lifecycle,request,status,offline:()=>online=false,online:()=>online=true,failInstall:()=>installError=true};
 }
 test('W69 shell manifest contains exact bytes and content version is deterministic',()=>{
@@ -45,6 +45,8 @@ test('W69 installs complete verified editor, preserves active previous cache unt
  await h.lifecycle('install');assert.ok(h.stores.has(previous));assert.ok((await h.status()).ready);
  await h.lifecycle('activate');assert.equal(h.stores.has(previous),false);assert.ok(h.stores.has(other));assert.ok(h.stores.has('unrelated'));assert.ok(h.stores.has('sara-web-v196'));
  assert.ok(h.stores.has(cacheName));assert.equal(await h.status('https://outside.test/'),undefined);
+ // The message event's own origin must also be this worker's origin, even when the claimed source URL is in scope.
+ assert.equal(await h.status(scope+'video-studio.html','VIDEO_OFFLINE_STATUS_69','https://outside.test'),undefined);assert.equal(await h.status(scope+'video-studio.html','VIDEO_OFFLINE_STATUS_69',''),undefined);
 });
 test('W69 partial or mismatched installation fails closed without deleting previous working release',async()=>{
  for(const bad of [()=>new Response('wrong bytes',{headers:{'Content-Type':'text/javascript'}}),()=>new Response(assets.get('video-studio.mjs'),{headers:{'Content-Type':'text/html'}}),()=>new Response('missing',{status:404})]){
