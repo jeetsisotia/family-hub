@@ -1,0 +1,39 @@
+name: Apple silicon capture evidence (not a release gate)
+# Runs only on this branch, on free standard runners. Question: does any Apple silicon runner allocate, and does it
+# record in real time? Tests and app are unmodified.
+on:
+  push:
+    branches: [probe-arm-capture]
+permissions:
+  contents: read
+env:
+  STUDIO: fa225cbc3615521995311758eeba92f69733a0fc
+jobs:
+  capture:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-14, macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ env.STUDIO }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - run: command -v ffmpeg || HOMEBREW_NO_AUTO_UPDATE=1 brew install --force-bottle ffmpeg
+      - run: npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright@1.62.1
+      - run: npx playwright install chromium webkit
+      - name: Every case three times; no run hides another
+        env:
+          VIDEO_NATIVE_HEADED: '0'
+          VIDEO_WEBKIT_WATCHDOG: '1'
+          VIDEO_MATRIX_REPORT: report.json
+        run: |
+          bad=0
+          for n in 1 2 3; do for c in "offline 2" "offline 3" "timeline 3"; do
+            echo "##### $c run $n"; node tools/web-test/video-browser-matrix-w68.mjs $c || { bad=1; echo "NOT PASSED $c run $n"; }
+          done; done; exit $bad
