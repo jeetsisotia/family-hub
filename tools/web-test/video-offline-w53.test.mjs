@@ -173,6 +173,26 @@ for(const desc of [Uint8Array.of(0x11,0x90),appleAacCookie,standardAacCookie])te
  const result=await encodeAudio53(plan,pcm,{format:'mp4',Data,Encoder,Decoder,Chunk});
  assert.deepEqual(result.description,Uint8Array.of(0x11,0x90));assert.equal(result.priming,delay);assert.equal(result.samples,samples);assert.equal(result.packets.length,Math.ceil((samples+delay)/step));assert.ok(result.padding<step);
  assert.equal(validateAudio53(plan,result,'mp4').priming,delay);assert.ok(instances.every(i=>i.closed&&i.frames.every(f=>f.closed)));
+ if(desc[0]===3){
+  const attempts=[];
+  class ModernDecoder extends Decoder{
+   configure(c){this.description=c.description;attempts.push(this);assert.deepEqual(c.description,attempts.length===1?desc:Uint8Array.of(0x11,0x90));}
+   async flush(){if(this.description[0]===3){const e=new Error('InternalAudioDecoderCocoa decoding failed');this.cb.error(e);throw new DOMException('Decoder stopped after native error.','AbortError');}await super.flush();}
+   close(){this.closed=true;}
+  }
+  const retried=await encodeAudio53(plan,pcm,{format:'mp4',Data,Encoder,Decoder:ModernDecoder,Chunk});
+  assert.equal(retried.priming,delay);assert.deepEqual(retried.description,Uint8Array.of(0x11,0x90));assert.equal(attempts.length,2);assert.ok(attempts.every(a=>a.closed));
+  class NoDecode extends Decoder{configure(){this.count=0;}async flush(){throw Error('Native decoder rejected.');}}
+  await assert.rejects(encodeAudio53(plan,pcm,{format:'mp4',Data,Encoder,Decoder:NoDecode,Chunk}),/Native decoder rejected/);
+  let badFrames=0;
+  class InvalidFrame extends Decoder{configure(){badFrames++;}async flush(){this.cb.output({sampleRate:44100,numberOfChannels:2,numberOfFrames:step,close(){}});}}
+  await assert.rejects(encodeAudio53(plan,pcm,{format:'mp4',Data,Encoder,Decoder:InvalidFrame,Chunk}),/Invalid AAC calibration decode/);
+  assert.equal(badFrames,1);
+  const controller=new AbortController();let abortAttempts=0;
+  class CancelDecoder extends Decoder{configure(){abortAttempts++;}async flush(){controller.abort();throw Error('Cancelled during native decoding.');}}
+  await assert.rejects(encodeAudio53(plan,pcm,{format:'mp4',Data,Encoder,Decoder:CancelDecoder,Chunk,signal:controller.signal}),e=>e.name==='AbortError');
+  assert.equal(abortAttempts,1);
+ }
  class BadDecoder extends Decoder{async flush(){}};
  await assert.rejects(encodeAudio53(plan,pcm,{format:'mp4',Data,Encoder,Decoder:BadDecoder,Chunk}),/hid encoder priming/);
  class BadTimestampEncoder extends Encoder{async flush(){const output=this.cb.output;this.cb.output=(c,m)=>output({...c,timestamp:c.timestamp===21333?21433:c.timestamp},m);await super.flush();}}

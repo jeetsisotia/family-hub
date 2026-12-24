@@ -236,18 +236,40 @@ async function calibrateAac53(config,description,surplus,{Encoder,Data,Decoder,C
     await bounded(encoder.flush(),signal);check(signal);if(problem)throw problem;
   }finally{try{encoder.close();}catch{}}
   if(!desc||probe.length-length/step!==surplus)throw Error('AAC encoder delay changed during calibration.');
-  const decoded=new Float32Array(probe.length*step);let offset=0;
-  const decoder=new Decoder({error:e=>{problem=e;},output:frame=>{try{
-    if(problem)return;if(frame.sampleRate!==48000||frame.numberOfChannels!==2||!Number.isSafeInteger(frame.numberOfFrames)||frame.numberOfFrames<1||offset+frame.numberOfFrames>decoded.length)throw Error('Invalid AAC calibration decode.');
-    const samples=new Float32Array(frame.numberOfFrames);frame.copyTo(samples,{planeIndex:0,format:'f32-planar'});decoded.set(samples,offset);offset+=samples.length;
-  }catch(e){problem=e;}finally{frame.close();}}});
-  try{
-    decoder.configure({codec:config.codec,sampleRate:48000,numberOfChannels:2,description});
-    for(let i=0;i<probe.length;i++){check(signal);if(problem)throw problem;decoder.decode(new Chunk({type:'key',timestamp:Math.round(i*step*1e6/48000),data:probe[i]}));}
-    await bounded(decoder.flush(),signal);check(signal);if(problem)throw problem;
-  }finally{try{decoder.close();}catch{}}
-  if(offset!==decoded.length)throw Error('AAC calibration decoder hid encoder priming.');
-  return measureAacDelay53(reference,decoded,surplus*step);
+  // A wrapped encoder cookie is accepted by older WebKit decoders.
+  // Newer WebKit (bug 308322) expects the standard ASC instead. The
+  // native WebKit fixture reached the decoder but rejected its own
+  // encoder's wrapped cookie. Retry exactly once with the already
+  // validated ASC, using a fresh decoder and fresh output buffer.
+  const decode=async decoderDescription=>{
+    const decoded=new Float32Array(probe.length*step);let offset=0,decoderProblem=null,invalidFrame=null;
+    const decoder=new Decoder({error:e=>{decoderProblem=e;},output:frame=>{try{
+      if(decoderProblem||invalidFrame)return;
+      if(frame.sampleRate!==48000||frame.numberOfChannels!==2||!Number.isSafeInteger(frame.numberOfFrames)||frame.numberOfFrames<1||offset+frame.numberOfFrames>decoded.length)throw Error('Invalid AAC calibration decode.');
+      const samples=new Float32Array(frame.numberOfFrames);frame.copyTo(samples,{planeIndex:0,format:'f32-planar'});decoded.set(samples,offset);offset+=samples.length;
+    }catch(e){invalidFrame=e;}finally{frame.close();}}});
+    try{
+      decoder.configure({codec:config.codec,sampleRate:48000,numberOfChannels:2,description:decoderDescription});
+      for(let i=0;i<probe.length;i++){check(signal);if(invalidFrame)throw invalidFrame;if(decoderProblem)throw decoderProblem;decoder.decode(new Chunk({type:'key',timestamp:Math.round(i*step*1e6/48000),data:probe[i]}));}
+      await bounded(decoder.flush(),signal);check(signal);if(invalidFrame)throw invalidFrame;if(decoderProblem)throw decoderProblem;
+    }catch(error){
+      check(signal);
+      // Do not retry invalid decoded frames, cancellation, or a hung
+      // codec. Only a native decoding/configuration rejection is eligible.
+      if(invalidFrame)throw invalidFrame;
+      if((!decoderProblem&&error?.name==='AbortError')||error?.message==='Offline encoder timed out.')throw error;
+      return {error:decoderProblem??error};
+    }finally{try{decoder.close();}catch{}}
+    if(offset!==decoded.length)throw Error('AAC calibration decoder hid encoder priming.');
+    return {decoded};
+  };
+  let result=await decode(description);
+  if(result.error&&description[0]===3){
+    check(signal);
+    result=await decode(aacSpecificConfig53(description));
+  }
+  if(result.error)throw result.error;
+  return measureAacDelay53(reference,result.decoded,surplus*step);
 }
 // Two separated windows must identify the same unique delay. Correlation
 // is local to the synthetic probe, never to user media or personal data.
@@ -306,8 +328,8 @@ export async function encodeAudio53(plan,pcm,{format,signal,onProgress=()=>{},En
     if(format==='mp4'&&packets[0]?.timestamp===0&&surplus>0&&surplus<=5){
       const invalid=packets.findIndex((p,i)=>!p.data.length||p.data.length>65536||!Number.isSafeInteger(p.timestamp)||Math.abs(p.timestamp-i*step*1e6/48000)>2);
       if(invalid>=0)throw Error('Invalid AAC packet before calibration (index '+invalid+', count '+packets.length+', timestamp '+packets[invalid].timestamp+', expected '+Math.round(invalid*step*1e6/48000)+', bytes '+packets[invalid].data.length+').');
-      // Use the original native cookie for the same-browser calibration
-      // decoder. Older WebKit decoders also expect the full descriptor.
+      // Calibrate using the verified native cookie and, if the decoder
+      // rejects that wrapper, the validated standards-compliant ASC.
       const delay=await calibrateAac53(config,description,surplus,{Encoder,Data,Decoder,Chunk,signal});check(signal);
       const start=Math.round(-delay*1e6/48000);
       return validateAudio53(plan,{description:muxDescription,packets:packets.map(p=>({...p,timestamp:p.timestamp+start}))},format,{trimSilentTail:true});
