@@ -185,11 +185,12 @@ internal fun TransactionDetails(env: AppEnv, rec: Rec, all: List<Rec>, onDismiss
     var deleting by remember { mutableStateOf(false) }
     var deletePending by remember { mutableStateOf(false) }
     var deleteError by remember { mutableStateOf<String?>(null) }
+    var changedMeanwhile by remember { mutableStateOf(false) }   // this sheet shows an old copy: Retry could never work
     var sheetGone by remember { mutableStateOf(false) }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { sheetGone = true } }
     fun refused(e: Exception) {
         val msg = "Could not delete: " + (e.message?.takeIf { it.isNotBlank() } ?: "the server refused the change.") + " Nothing was removed."
-        deleting = false; deletePending = false
+        deleting = false; deletePending = false; changedMeanwhile = e is com.familyhub.app.money.LoanPayments.ChangedMeanwhile
         if (sheetGone) android.widget.Toast.makeText(ctx, "Delete was not accepted: " + msg.removePrefix("Could not delete: "), android.widget.Toast.LENGTH_LONG).show()
         else deleteError = msg
     }
@@ -237,11 +238,11 @@ internal fun TransactionDetails(env: AppEnv, rec: Rec, all: List<Rec>, onDismiss
                 )
             },
             confirmButton = {
-                if (deletePending) TextButton(onClick = { confirmDelete = false; onDismiss() }) { Text("Close") }
+                if (deletePending || changedMeanwhile) TextButton(onClick = { confirmDelete = false; onDismiss() }) { Text("Close") }
                 else TextButton(enabled = !deleting, onClick = { runDelete() }) { Text(if (deleteError != null) "Retry" else "Delete", color = Red) }
             },
             dismissButton = {
-                if (!deletePending) TextButton(enabled = !deleting, onClick = { confirmDelete = false; deleteError = null }) { Text("Cancel") }
+                if (!deletePending && !changedMeanwhile) TextButton(enabled = !deleting, onClick = { confirmDelete = false; deleteError = null }) { Text("Cancel") }
             }
         )
     }

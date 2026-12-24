@@ -296,7 +296,10 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
      * transaction. A transaction cannot run without a connection, so offline the same check uses this phone's
      * copy and the write is queued; the caller waits for the server's answer exactly as it did before.
      */
-    private suspend fun mutateFreshExpense(familyId: String, uid: String, opened: Rec, plan: (Rec) -> ExpenseWrite) {
+    private suspend fun mutateFreshExpense(
+        familyId: String, uid: String, opened: Rec,
+        same: (Rec, Rec) -> Unit = com.familyhub.app.money.LoanPayments::requireFreshExpense, plan: (Rec) -> ExpenseWrite
+    ) {
         val auth = FirebaseAuth.getInstance()
         // Never write for another account. Being signed in at all is the server's rule to enforce, as for every other save.
         val account = auth.currentUser
@@ -306,7 +309,7 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
         val ref = target(familyId, uid, "expenses", personal).document(Ledger.id(opened))
         fun checked(snapshot: com.google.firebase.firestore.DocumentSnapshot): ExpenseWrite {
             val current = SyncMath.documentRecord(snapshot.id, checkNotNull(snapshot.data) { "Transaction not found." }, personal)
-            com.familyhub.app.money.LoanPayments.requireFreshExpense(opened, current)
+            same(opened, current)
             val write = plan(current)
             check(auth.currentUser === account) { "The signed-in account changed." }
             return write
@@ -797,7 +800,11 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
         if (fields.isEmpty()) return
         guardRefundEdit(collection, rec, fields.keys)
         if (collection == "expenses") {
-            mutateFreshExpense(familyId, uid, rec) { current ->
+            val marksDeleted = com.familyhub.app.money.LoanPayments.onlyMarksDeleted(fields)
+            mutateFreshExpense(familyId, uid, rec, { opened, current ->
+                if (marksDeleted) com.familyhub.app.money.LoanPayments.requireSameToDelete(opened, current)
+                else com.familyhub.app.money.LoanPayments.requireFreshExpense(opened, current)
+            }) { current ->
                 guardRefundEdit(collection, current, fields.keys)
                 if (fields["isDeleted"] == true) com.familyhub.app.money.LoanPayments.requireUnlinkedDelete(current)
                 ExpenseWrite.Update(fields)
