@@ -31,7 +31,7 @@ SETTINGS = {
     "arrange": "You / Personalization", "arrange_home": "You / Personalization",
     "ai_providers": "Settings / AI", "ai_settings": "Settings / AI", "ai_memory": "Settings / AI",
     "connectors": "Settings / Connected apps", "plugins": "Settings / Advanced",
-    "data_tools": "Settings / Data & backup", "tour": "You / Help", "version_notes": "You / Help",
+    "data_tools": "Settings / Data & backup", "app_health": "Settings / Help", "tour": "You / Help", "version_notes": "You / Help",
     "update_available": "You / Help", "update_current": "You / Help",
 }
 CONTEXT = {

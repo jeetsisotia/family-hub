@@ -33,6 +33,7 @@ internal fun settingsResults(
         val extra = when (section) {
             SettingsSection.ACCOUNT -> if (canNavigate) listOf("My profile contact details") else emptyList()
             SettingsSection.NOTIFICATIONS -> channelLabels + if (canNavigate) listOf("Notification inbox") else emptyList()
+            SettingsSection.HELP -> if (canNavigate) listOf("App health sync storage space last crash") else emptyList()
             SettingsSection.HOME -> if (canNavigate) listOf("Arrange home widgets", "Plugins optional features") else emptyList()
             else -> emptyList()
         }

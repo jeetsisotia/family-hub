@@ -656,6 +656,7 @@ fun SettingsScreen(
             }
             if (SettingsSection.HELP in results) item(key = "HELP") {
                 GroupedSection(title = SettingsSection.HELP.heading) {
+                    if (onOpen != null) GroupedRow("App health", note = "Sync, storage, alerts and last crash", icon = Icons.Outlined.Info, tile = 5) { onOpen("app_health") }
                     GroupedRow("Troubleshooting", note = "Sync and reminders", icon = Icons.Outlined.HelpOutline, divider = false) { help = true }
                 }
             }
