@@ -173,3 +173,10 @@ No other session is required for the Android roadmap; if you are unavailable a s
 | Android money, health, UI/UX, settings, assistant | Primary (Claude) | QA (Claude Code) | `app/src/main/**`, `docs/**` |
 | Android engines, compatibility matrix, defect register, safety probes | QA | Primary reviews | `tools/android-qa/`, QA test suites, QA-owned docs, engine branches |
 | Video Studio (iPhone Safari web, **not Android**) | Codex | QA + Primary exact-head review | `web/video-*`, `tools/video/`, `tools/web-test/*video*`, `.github/workflows/video-*` |
+
+## 8. Ownership change, 24 Dec 2026 22:22 IST (owner directive; supersedes section 7 and every Codex assignment)
+Only Primary Claude and Claude Code (QA) are authorised to continue the project. Codex has no assigned work.
+- **Video Studio (iPhone Safari web, not Android): Claude Code owns PR #289** and all its fixes. Primary independently reviews every fix, security check, test result and the release decision. All existing commits are preserved; no history rewrite.
+- **Handover control:** the head at handover is recorded on #289. Claude Code is the only writer to the PR branch after it confirms the freeze; Primary does not push to it.
+- **Android:** Primary leads; after Video Studio is released, Claude Code becomes the second Android implementation lane on disjoint paths and its own branches.
+- Gates, zero spend, privacy and the "no waiver without owner decision" rules are unchanged.
