@@ -20,11 +20,11 @@ function cmd(c,args){
 }
 const ff=args=>cmd('ffmpeg',['-nostdin','-loglevel','error','-y',...args]);
 try{
- ff(['-f','lavfi','-i','color=c=0x00ff00:s=640x360:r=30:d=4','-f','lavfi','-i','aevalsrc=if(between(t\\,0.3\\,1.3)+between(t\\,2.7\\,3.7)\\,0.25*sin(2*PI*440*t)\\,0):s=48000:d=4','-c:a','aac','-ac','2','-vf','drawbox=x=200:y=90:w=240:h=180:color=red:t=fill','-c:v','libx264','-pix_fmt','yuv420p',input]);
+ ff(['-f','lavfi','-i','color=c=0x00ff00:s=640x360:r=30:d=4','-f','lavfi','-i','aevalsrc=if(between(t\\,0\\,0.03)+between(t\\,0.3\\,1.3)+between(t\\,2.7\\,3.7)\\,0.25*sin(2*PI*440*t)\\,0):s=48000:d=4','-c:a','aac','-ac','2','-vf','drawbox=x=200:y=90:w=240:h=180:color=red:t=fill','-c:v','libx264','-pix_fmt','yuv420p',input]);
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
  const origin='http://127.0.0.1:'+server.address().port,system=process.argv.includes('--system-chromium');
  for(const [name,engine] of system?[['Chromium',chromium]]:process.argv.includes('--webkit-only')?[['WebKit',webkit]]:[['Chromium',chromium],['WebKit',webkit]]){
-   const browser=await engine.launch({headless:true,...(system?{executablePath:'/usr/bin/chromium'}:{})});
+   const browser=await engine.launch({headless:process.env.VIDEO_NATIVE_HEADED!=='1',...(system?{executablePath:'/usr/bin/chromium'}:{})});
    try{
      for(const width of [390,1280]){
        const page=await browser.newPage({viewport:{width,height:844},isMobile:width===390,hasTouch:width===390,acceptDownloads:true}),errors=[];
@@ -56,6 +56,9 @@ try{
          // priming and incorrect tail trimming; do not merely trust duration.
          const pcm=cmd('ffmpeg',['-v','error','-i',output,'-map','0:a:0','-ac','1','-ar','48000','-f','f32le','-']);
          const rms=(start,end)=>{let energy=0,n=0;for(let i=Math.round(start*48000);i<Math.min(pcm.length/4,Math.round(end*48000));i++){energy+=pcm.readFloatLE(i*4)**2;n++;}return n?Math.sqrt(energy/n):0;};
+         // A tone in the first AAC access unit detects a native encoder
+         // that silently replaces the initial PCM block with silence.
+         assert.ok(rms(.005,.015)>.05,'first decoded audio block must retain the initial tone');
          for(const start of [.3,2.7]){
            const leading=Array.from({length:11},(_,j)=>start-.05+j*.01).find(t=>rms(t,t+.01)>.05);
            assert.ok(leading!==undefined&&Math.abs(leading-start)<=.020001,'decoded audio start: '+leading+' expected '+start);

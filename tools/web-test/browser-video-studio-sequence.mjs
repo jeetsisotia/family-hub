@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {createServer} from 'node:http';
-import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {mkdtemp,readFile,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
@@ -35,7 +35,7 @@ function verifySequence(path){
   // central color and the order/location of the single expected hard cut.
   const {frames}=probe(path,['-select_streams','v:0','-show_frames','-show_entries','frame=best_effort_timestamp_time']);
   const pixels=ff(['-v','error','-i',path,'-map','0:v:0','-vf','crop=8:8:156:86,scale=1:1','-fps_mode','passthrough','-pix_fmt','rgb24','-f','rawvideo','pipe:1']);
-  assert.ok(frames.length>=60,'at least 20 decoded frames/sec on average');
+  assert.ok(frames.length>=60,'at least 20 decoded frames/sec on average, actually '+frames.length+' frames');
   assert.equal(pixels.length,frames.length*3,'frame timestamp/color count matches');
   const times=frames.map(f=>Number(f.best_effort_timestamp_time));assert.ok(times.every(Number.isFinite),'finite frame timestamps');
   const first=times[0];assert.ok(Math.abs(first)<=.15,'video starts near zero');
@@ -155,6 +155,7 @@ const assets=new Map([
   ['/video-auto-edit-sampler.mjs','text/javascript; charset=utf-8']
 ]);
 const server=createServer(async(req,res)=>{
+  if(req.method==='GET'&&req.url==='/native-clock-probe'){res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}).end('<!doctype html><html><body><input id=sample type=file><button id=start>Measure runner</button></body></html>');return;}
   if(req.method!=='GET'||!assets.has(req.url)){res.writeHead(404).end();return;}
   try{
     let body=await readFile(new URL(req.url.slice(1),sourceRoot),'utf8');
@@ -163,10 +164,62 @@ const server=createServer(async(req,res)=>{
   }catch{res.writeHead(500).end();}
 });
 
+// A bare browser timing/capture control, independent of the editor code.
+// Log actual native results, never turn a failed app fixture into a pass.
+async function nativeClockProbe(name,browser,origin,offscreen){
+  const page=await browser.newPage({viewport:{width:1280,height:844}});
+  try{
+    await page.goto(origin+'/native-clock-probe');await page.locator('#sample').setInputFiles(landscape);
+    await page.evaluate(offscreen=>{
+      document.querySelector('#start').onclick=async()=>{
+        let video,audio,stream,recorder,url,timer,frameHandle;
+        try{
+          video=document.createElement('video');video.playsInline=true;video.preload='auto';
+          if(offscreen)Object.assign(video.style,{position:'fixed',left:'-9999px',top:'0',width:'1px',height:'1px'});
+          else Object.assign(video.style,{width:'320px',height:'180px'});
+          document.body.append(video);url=URL.createObjectURL(document.querySelector('#sample').files[0]);
+          const once=event=>new Promise((resolve,reject)=>{video.addEventListener(event,resolve,{once:true});video.addEventListener('error',()=>reject(Error('native source decode failed')),{once:true});});
+          const loaded=once('loadedmetadata');video.src=url;await loaded;
+          const seek=once('seeked');video.currentTime=.25;await seek;
+          if(video.readyState<3)await once('canplay');
+          audio=new (window.AudioContext||window.webkitAudioContext)();await audio.resume();
+          const dest=audio.createMediaStreamDestination(),node=audio.createMediaElementSource(video);node.connect(dest);
+          const canvas=document.createElement('canvas');canvas.width=320;canvas.height=180;const ctx=canvas.getContext('2d');ctx.drawImage(video,0,0,320,180);
+          stream=canvas.captureStream(30);dest.stream.getAudioTracks().forEach(t=>stream.addTrack(t));
+          const mime=['video/mp4','video/mp4;codecs=avc1.42001F,mp4a.40.2','video/webm;codecs=vp8,opus','video/webm'].find(t=>MediaRecorder.isTypeSupported(t));
+          if(!mime)throw Error('no native recorder');
+          recorder=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:800000,audioBitsPerSecond:128000});const chunks=[];
+          recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
+          const stopped=new Promise((resolve,reject)=>{recorder.onstop=resolve;recorder.onerror=()=>reject(Error('native recorder failed'));});stopped.catch(()=>{});
+          const requested=performance.now();await video.play();const start=performance.now(),first=video.currentTime;let previous=first,draws=0,maxJump=0;
+          recorder.start(250);
+          await new Promise((resolve,reject)=>{
+            timer=setTimeout(()=>reject(Error('native playback timed out')),12000);
+            const draw=()=>{try{
+              const time=video.currentTime;maxJump=Math.max(maxJump,time-previous);previous=time;
+              if(time>=1.75){resolve();return;}
+              ctx.drawImage(video,0,0,320,180);draws++;frameHandle=requestAnimationFrame(draw);
+            }catch(e){reject(e);}};frameHandle=requestAnimationFrame(draw);
+          });clearTimeout(timer);const wall=(performance.now()-start)/1000;video.pause();recorder.stop();await stopped;
+          const blob=new Blob(chunks,{type:recorder.mimeType||mime});if(blob.size>6*1024*1024)throw Error('native probe size exceeded');
+          window.__nativeClock={wall,media:previous-first,first,draws,maxJump,startup:(start-requested)/1000,type:blob.type,bytes:Array.from(new Uint8Array(await blob.arrayBuffer()))};
+        }catch(e){window.__nativeClock={error:String(e?.message||e)};}
+        finally{clearTimeout(timer);cancelAnimationFrame(frameHandle);if(recorder?.state==='recording')try{recorder.stop();}catch{}stream?.getTracks().forEach(t=>t.stop());video?.pause();video?.remove();if(url)URL.revokeObjectURL(url);if(audio)await audio.close().catch(()=>{});}
+      };
+    },offscreen);
+    await page.locator('#start').click();await page.waitForFunction(()=>!!window.__nativeClock,null,{timeout:20000});
+    const {bytes,...metrics}=await page.evaluate(()=>window.__nativeClock);
+    if(bytes?.length){const path=join(temp,'native-'+name+'-'+offscreen+(metrics.type.startsWith('video/mp4')?'.mp4':'.webm'));await writeFile(path,Uint8Array.from(bytes));const info=probe(path,['-count_frames','-show_streams','-show_format']);metrics.decodedDuration=Number(info.format.duration);metrics.decodedFrames=Number(info.streams.find(s=>s.codec_type==='video')?.nb_read_frames);}
+    console.log('INFO native capture control',name,JSON.stringify({offscreen,headed:process.env.VIDEO_NATIVE_HEADED==='1',...metrics}));
+  }catch(error){console.log('INFO native capture control unavailable',name,offscreen,String(error?.message||error).slice(0,300));}
+  finally{await page.close();}
+}
+
 async function browserCheck(name,engine,origin){
   let browser,page;
   try{
-    browser=await engine.launch({headless:true});
+    browser=await engine.launch({headless:process.env.VIDEO_NATIVE_HEADED!=='1'});
+    if(process.platform==='darwin'&&!speedCase){await nativeClockProbe(name,browser,origin,false);await nativeClockProbe(name,browser,origin,true);}
     page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,isMobile:true,acceptDownloads:true});
     page.setDefaultTimeout(20000);
     const errors=[];page.on('pageerror',e=>errors.push(e.message));

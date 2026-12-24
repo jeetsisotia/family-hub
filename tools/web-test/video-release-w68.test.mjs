@@ -64,6 +64,12 @@ test('W68 CI audio/text and effects case partition covers every fixture exactly 
  assert.throws(()=>selectCases68('unknown','all'));
  assert.match(workflow,/node tools\/web-test\/video-browser-matrix-w68\.mjs "\$\{\{ matrix\.group \}\}" "\$\{\{ matrix\.case \}\}"/);
  assert.match(workflow,/run: bash tools\/web-test\/video-ci-ffmpeg-macos\.sh/);
+ // Native runner mode must not reduce case coverage or affect Linux jobs.
+ assert.match(workflow,/VIDEO_NATIVE_HEADED: \$\{\{ runner\.os == 'macOS' && '1' \|\| '0' \}\}/);
+ for(const group of ['timeline','offline','export'])for(const [name] of GROUPS68[group]){
+   const source=await readFile(new URL('browser-video-studio-'+name+'.mjs',import.meta.url),'utf8');
+   assert.match(source,/headless:process\.env\.VIDEO_NATIVE_HEADED!=='1'/,name);
+ }
  assert.match(workflow,/needs: \[regression, browser-smoke, browser\]/);
  assert.match(workflow,/test "\$MATRIX" = success/);
 });

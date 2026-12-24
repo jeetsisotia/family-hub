@@ -263,7 +263,9 @@ export async function encodeAudio53(plan,pcm,{format,signal,onProgress=()=>{},En
     // Revalidate every original timestamp before normalizing the clock.
     const surplus=packets.length-Math.ceil(samples/step);
     if(format==='mp4'&&packets[0]?.timestamp===0&&surplus>0&&surplus<=5){
-      if(!(description instanceof Uint8Array)||description.length<2||description.length>64||description[0]!==0x11||(description[1]&0xf8)!==0x90||packets.some((p,i)=>!p.data.length||p.data.length>65536||!Number.isSafeInteger(p.timestamp)||Math.abs(p.timestamp-i*step*1e6/48000)>2))throw Error('Invalid AAC packets before calibration.');
+      if(!(description instanceof Uint8Array)||description.length<2||description.length>64||description[0]!==0x11||(description[1]&0xf8)!==0x90)throw Error('Invalid AAC decoder configuration before calibration (length '+(description?.length??0)+', prefix '+(description?Array.from(description.subarray(0,2)).join(','):'missing')+').');
+      const invalid=packets.findIndex((p,i)=>!p.data.length||p.data.length>65536||!Number.isSafeInteger(p.timestamp)||Math.abs(p.timestamp-i*step*1e6/48000)>2);
+      if(invalid>=0)throw Error('Invalid AAC packet before calibration (index '+invalid+', count '+packets.length+', timestamp '+packets[invalid].timestamp+', expected '+Math.round(invalid*step*1e6/48000)+', bytes '+packets[invalid].data.length+').');
       const delay=await calibrateAac53(config,description,surplus,{Encoder,Data,Decoder,Chunk,signal});check(signal);
       const start=Math.round(-delay*1e6/48000);
       return validateAudio53(plan,{description,packets:packets.map(p=>({...p,timestamp:p.timestamp+start}))},format,{trimSilentTail:true});

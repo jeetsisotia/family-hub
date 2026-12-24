@@ -27,7 +27,7 @@ try{
    for(const width of [390,1280]){
      // Disk exports require persistent origin storage, not an ephemeral or
      // private context. Use a new isolated profile for each viewport.
-     const context=await engine.launchPersistentContext(join(temp,'profile-'+name+'-'+width),{headless:true,...(system?{executablePath:'/usr/bin/chromium'}:{}),viewport:{width,height:844},isMobile:width===390,hasTouch:width===390,acceptDownloads:true});
+     const context=await engine.launchPersistentContext(join(temp,'profile-'+name+'-'+width),{headless:process.env.VIDEO_NATIVE_HEADED!=='1',...(system?{executablePath:'/usr/bin/chromium'}:{}),viewport:{width,height:844},isMobile:width===390,hasTouch:width===390,acceptDownloads:true});
      try{
        const page=await context.newPage(),errors=[];
        page.on('pageerror',e=>errors.push(e.message));await page.route('**/*',r=>(r.request().url().startsWith(origin+'/')||r.request().url().startsWith('blob:'+origin+'/'))?r.continue():r.abort());

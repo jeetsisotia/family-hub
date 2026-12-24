@@ -77,7 +77,7 @@ try{
   for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]]){
     let browser,page;
     try{
-      browser=await engine.launch({headless:true});
+      browser=await engine.launch({headless:process.env.VIDEO_NATIVE_HEADED!=='1'});
       page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true,acceptDownloads:true});
       page.setDefaultTimeout(20000);
       const errors=[];page.on('pageerror',e=>errors.push(e.message));

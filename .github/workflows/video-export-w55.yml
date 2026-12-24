@@ -121,6 +121,11 @@ jobs:
         run: npx playwright install chromium webkit
       - run: node tools/web-test/video-browser-matrix-w68.mjs "${{ matrix.group }}" "${{ matrix.case }}"
         env:
+          # Native headless recording repeatedly ran slower than its media
+          # clock (3-second source took 4.8 seconds) or lost decoded frames.
+          # Exercise the normal windowed desktop runtime on macOS, retaining
+          # both engines, native codecs, emulated viewports and every oracle.
+          VIDEO_NATIVE_HEADED: ${{ runner.os == 'macOS' && '1' || '0' }}
           VIDEO_MATRIX_REPORT: video-matrix-${{ matrix.group }}-${{ matrix.case }}.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()

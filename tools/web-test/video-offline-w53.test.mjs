@@ -155,6 +155,10 @@ test('AAC native zero-timestamp delay is verified before muxing and invalid cali
  assert.equal(validateAudio53(plan,result,'mp4').priming,delay);assert.ok(instances.every(i=>i.closed&&i.frames.every(f=>f.closed)));
  class BadDecoder extends Decoder{async flush(){}};
  await assert.rejects(encodeAudio53(plan,pcm,{format:'mp4',Data,Encoder,Decoder:BadDecoder,Chunk}),/hid encoder priming/);
+ class BadTimestampEncoder extends Encoder{async flush(){const output=this.cb.output;this.cb.output=(c,m)=>output({...c,timestamp:c.timestamp===21333?21433:c.timestamp},m);await super.flush();}}
+ await assert.rejects(encodeAudio53(plan,pcm,{format:'mp4',Data,Encoder:BadTimestampEncoder,Decoder,Chunk}),/index 1, count \d+, timestamp 21433, expected 21333/);
+ class BadConfigEncoder extends Encoder{async flush(){const output=this.cb.output;this.cb.output=(c,m)=>output(c,{decoderConfig:{description:Uint8Array.of(0x12,0x10)}});await super.flush();}}
+ await assert.rejects(encodeAudio53(plan,pcm,{format:'mp4',Data,Encoder:BadConfigEncoder,Decoder,Chunk}),/Invalid AAC decoder configuration before calibration/);
 });
 
 // Independent codec oracle for the actual deterministic calibration waveform.
