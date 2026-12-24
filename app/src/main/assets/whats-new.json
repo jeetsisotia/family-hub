@@ -9,6 +9,12 @@
     {"id": "privacy", "emoji": "🔒", "title": "Your data stays yours", "text": "SARAH asks before it books, pays or sends anything. It uses free services only, so it won't charge you. Change permissions any time in Settings."}
   ],
   "releases": [
+    {"id": 43, "build": 372, "web": false, "date": "Dec 2026", "title": "Backups that check themselves", "items": [
+      {"emoji": "🗄️", "text": "Every backup is now checked piece by piece after saving. A damaged file is refused before anything is restored, and a reset needs a backup that passed the check."},
+      {"emoji": "🖼️", "text": "Pictures kept on another family member's phone no longer stop your backup. The message says how many are missing and where to back them up."},
+      {"emoji": "♻️", "text": "Restoring never overwrites or merges into an entry that already exists, even if another phone adds it at the same moment."},
+      {"emoji": "📱", "text": "Backups made with this version open only in this version or later. Update the other phones in your family before restoring there."}
+    ]},
     {"id": 42, "build": 371, "web": false, "date": "Dec 2026", "title": "Safer edits, exact undo and clearer alert sounds", "items": [
       {"emoji": "🛡️", "text": "If a transaction changed on another phone while you had it open, saving now asks you to reopen it instead of overwriting the newer details. Offline edits still work."},
       {"emoji": "🔗", "text": "A payment linked to a loan, EMI or refund has to be unlinked before you delete it, so the other side is never left behind."},
