@@ -1,7 +1,7 @@
 // Run independent acceptance cases without treating missing browser binaries,
 // oracle-only runs, unsupported capabilities or process timeouts as passes.
 // Each case uses synthetic media only. No credentials or live site needed.
-import {spawnSync} from 'node:child_process';
+import {spawn} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {writeFileSync} from 'node:fs';
 export const GROUPS68=Object.freeze({
@@ -28,7 +28,39 @@ export function selectCases68(group,selection='all'){
  if(typeof selection!=='string'||!/^(0|[1-9][0-9]*)$/.test(selection)||Number(selection)>=GROUPS68[group].length)throw new Error('Invalid matrix case for '+group+': '+String(selection));
  return [GROUPS68[group][Number(selection)]];
 }
-function main(){
+// Stream fixture output and enforce a deadline even if a browser descendant
+// keeps stdout/stderr open. spawnSync can remain blocked on inherited pipes
+// after killing its immediate child (observed two hour-long macOS jobs).
+export function runFixture68(command,args,{timeout=300000,maxBuffer=10*1024*1024,relay=true}={}){
+ return new Promise(resolve=>{
+  const group=process.platform!=='win32';
+  const child=spawn(command,args,{detached:group,stdio:['ignore','pipe','pipe']});
+  const buffers={stdout:[],stderr:[]},sizes={stdout:0,stderr:0};
+  let done=false,timer;
+  const finish=(status,signal,error)=>{
+   if(done)return;done=true;clearTimeout(timer);
+   resolve({status,signal,error,stdout:Buffer.concat(buffers.stdout).toString('utf8'),stderr:Buffer.concat(buffers.stderr).toString('utf8')});
+  };
+  const stop=error=>{
+   if(done)return;
+   // Kill the fixture's process group, not unrelated browser processes. Close
+   // our own pipe handles even if a reparented descendant escaped the group.
+   try{if(group&&child.pid)process.kill(-child.pid,'SIGKILL');else child.kill('SIGKILL');}catch{try{child.kill('SIGKILL');}catch{}}
+   child.stdout?.destroy();child.stderr?.destroy();child.unref();
+   finish(null,'SIGKILL',error);
+  };
+  for(const key of ['stdout','stderr'])child[key]?.on('data',chunk=>{
+   if(done)return;
+   sizes[key]+=chunk.length;
+   if(sizes[key]>maxBuffer){stop(Error('Fixture '+key+' exceeded its output limit.'));return;}
+   buffers[key].push(chunk);if(relay)process[key].write(chunk);
+  });
+  child.once('error',e=>{child.stdout?.destroy();child.stderr?.destroy();finish(null,null,e);});
+  child.once('close',(code,signal)=>finish(code,signal,null));
+  timer=setTimeout(()=>stop(Error('Fixture deadline exceeded ('+timeout+' ms).')),timeout);
+ });
+}
+async function main(){
  const group=process.argv[2],selection=process.argv[3]??'all';
  let cases;
  try{cases=selectCases68(group,selection);}catch(e){console.error(e.message);process.exitCode=2;return;}
@@ -36,8 +68,7 @@ function main(){
  for(const [name,...args] of cases){
   const label=[name,...args].join(' ');console.log('\n=== '+label+' ===');
   const started=performance.now();
-  const result=spawnSync(process.execPath,[fileURLToPath(new URL('browser-video-studio-'+name+'.mjs',import.meta.url)),...args],{encoding:'utf8',timeout:name==='export-w54'?600000:300000,maxBuffer:10*1024*1024});
-  process.stdout.write(result.stdout??'');process.stderr.write(result.stderr??'');
+  const result=await runFixture68(process.execPath,[fileURLToPath(new URL('browser-video-studio-'+name+'.mjs',import.meta.url)),...args],{timeout:name==='export-w54'?600000:300000});
   const outcome={...result68(label,result),elapsedMs:Math.round(performance.now()-started)};
   outcomes.push(outcome);console.log('CASE',JSON.stringify(outcome));
  }
@@ -48,4 +79,4 @@ function main(){
  // Partial coverage is a release gap, not a green full-coverage result.
  if(failed||partial)process.exitCode=1;
 }
-if(process.argv[1]&&fileURLToPath(import.meta.url)===process.argv[1])main();
+if(process.argv[1]&&fileURLToPath(import.meta.url)===process.argv[1])await main();

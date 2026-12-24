@@ -65,11 +65,24 @@ test('W68 CI audio/text and effects case partition covers every fixture exactly 
  assert.match(workflow,/node tools\/web-test\/video-browser-matrix-w68\.mjs "\$\{\{ matrix\.group \}\}" "\$\{\{ matrix\.case \}\}"/);
  assert.match(workflow,/run: bash tools\/web-test\/video-ci-ffmpeg-macos\.sh/);
  // Native runner mode must not reduce case coverage or affect Linux jobs.
- assert.match(workflow,/VIDEO_NATIVE_HEADED: \$\{\{ runner\.os == 'macOS' && '1' \|\| '0' \}\}/);
+ assert.match(workflow,/VIDEO_NATIVE_HEADED: '0'/);
  for(const group of ['timeline','offline','export'])for(const [name] of GROUPS68[group]){
    const source=await readFile(new URL('browser-video-studio-'+name+'.mjs',import.meta.url),'utf8');
    assert.match(source,/headless:process\.env\.VIDEO_NATIVE_HEADED!=='1'/,name);
  }
  assert.match(workflow,/needs: \[regression, browser-smoke, browser\]/);
  assert.match(workflow,/test "\$MATRIX" = success/);
+});
+
+
+test('W68 fixture deadlines stop even when descendants retain the output pipes',async()=>{
+ const {runFixture68,result68}=await import('./video-browser-matrix-w68.mjs');
+ const normal=await runFixture68(process.execPath,['-e','console.log("PASS Chromium 390");console.log("PASS WebKit 390")'],{timeout:5000,relay:false});
+ assert.equal(result68('normal',normal).status,'passed');
+ const started=performance.now();
+ const stalled=await runFixture68(process.execPath,['-e','const {spawn}=require("node:child_process");spawn(process.execPath,["-e","setTimeout(()=>{},8000)"],{stdio:"inherit"}).unref();console.log("fixture started");process.exit(0)'],{timeout:500,relay:false});
+ assert.equal(result68('stalled',stalled).status,'failed');assert.match(stalled.error.message,/deadline exceeded/);assert.match(stalled.stdout,/fixture started/);
+ assert.ok(performance.now()-started<5000,'descendant pipe must not block the release matrix');
+ const noisy=await runFixture68(process.execPath,['-e','console.log("x".repeat(10000))'],{timeout:5000,maxBuffer:1024,relay:false});
+ assert.match(noisy.error.message,/output limit/);assert.equal(result68('noisy',noisy).status,'failed');
 });
