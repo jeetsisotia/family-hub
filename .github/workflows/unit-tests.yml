@@ -29,6 +29,18 @@ jobs:
         with:
           persist-credentials: false
 
+      # All agents share one GitHub account, so a commit's name proves nothing. Require GitHub's verified signature from
+      # an authorised writer, or an exact id pinned after review (tools/ci/reviewed_commits.txt).
+      - name: Check every new commit is from an authorised writer
+        if: github.event_name == 'pull_request'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python3 -B tools/ci/check_writers_test.py
+          git fetch --quiet --filter=blob:none --unshallow origin "$HEAD" main:refs/remotes/origin/main
+          python3 -B tools/ci/check_writers.py origin/main "$HEAD"
+
       - name: Check the parallel emulator smoke shards
         run: |
           python3 -c 'import yaml' 2>/dev/null || python3 -m pip install --quiet --break-system-packages PyYAML
