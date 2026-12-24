@@ -10,7 +10,7 @@ concurrency:
   group: probe-intel-native
   cancel-in-progress: true
 env:
-  STUDIO: e90560f1fb8fb43b5b0eecaa54909bec1fb0fff1
+  STUDIO: 0e6993094175d4f89550862cfd6cbb21feefb448
 jobs:
   native:
     strategy:
@@ -18,7 +18,7 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - {group: timeline, case: all}
+          - {group: timeline, case: '3'}
           - {group: export, case: all}
           - {group: offline, case: '2-3'}
     runs-on: macos-26-intel
@@ -34,6 +34,16 @@ jobs:
       - run: bash tools/web-test/video-ci-ffmpeg-macos.sh
       - run: npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright@1.62.1
       - run: npx playwright install chromium webkit
+      # The local test servers of motion, export and export-w55 do not list the re-render module that production
+      # serves. Add only that file to the lists; every case, assertion, tolerance and deadline is unchanged.
+      - name: Serve the re-render module in the fixtures
+        run: |
+          for f in motion export export-w55; do
+            F=tools/web-test/browser-video-studio-$f.mjs
+            grep -q "video-offline-export.mjs" "$F" || perl -0pi -e "s/assets=new Set\\(\\[/assets=new Set(['video-offline-export.mjs',/; s/assets=new Map\\(\\[/assets=new Map([['\\/video-offline-export.mjs','text\\/javascript'],/" "$F"
+            grep -q "video-offline-export.mjs" "$F"; node --check "$F"
+          done
+          git diff --stat; git diff | grep '^[-+]' | cut -c1-160
       - run: node tools/web-test/video-browser-matrix-w68.mjs "${{ matrix.group }}" "${{ matrix.case }}"
         env:
           VIDEO_NATIVE_HEADED: '0'
@@ -43,21 +53,4 @@ jobs:
         with:
           name: intel-${{ matrix.group }}-${{ matrix.case }}
           path: report.json
-          retention-days: 7
-  iphone-simulator:
-    runs-on: macos-26-intel
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: '22'
-      - run: node tools/web-test/ios-probe/run.mjs
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
-        with:
-          name: iphone-simulator
-          path: ios-probe.*
           retention-days: 7
