@@ -3784,6 +3784,15 @@ function recorderTransition(recorder,event,state,signal){
 async function prepareExportAudio(plan,signal){
   return localExportAudioWork(inner=>renderExportAudio(plan,inner),signal);
 }
+async function decodeSource88(file,source,context,signal){
+  const {longAudio86}=await import('./video-offline-export.mjs'),rate=48000,duration=Math.ceil(source.duration*30)/30;
+  if(!(duration>0&&duration<=editorCore.AUDIO_EXPORT_LIMITS.sourceSeconds+.1))throw new Error('Audio source exceeds the supported range.');
+  const clip={source,start:0,end:duration,volume:1};
+  const pcm=await longAudio86({duration,fps:30,segments:[{clip,speed:1,projectStart:0,projectEnd:duration}]},()=>file,{signal});
+  const buffer=context.createBuffer(2,pcm.length,rate);
+  for(let at=0;at<pcm.length;at+=rate){const block=await pcm.read(at,Math.min(rate,pcm.length-at));signalCheck(signal);for(let c=0;c<2;c++)buffer.copyToChannel(block[c],c,at);}
+  return buffer;
+}
 async function renderExportAudio(plan,signal,includeNative=false){
   const sampleRate=includeNative?48000:editorCore.AUDIO_EXPORT_LIMITS.sampleRate,Offline=window.OfflineAudioContext||window.webkitOfflineAudioContext;
   const offline=new Offline(2,Math.ceil(plan.duration*sampleRate),sampleRate),decoded=new Map();
@@ -3795,7 +3804,9 @@ async function renderExportAudio(plan,signal,includeNative=false){
       const src=sources.get(t.source.id),file=src?.file;
       if(!file||file.size!==t.source.size)throw new Error('Audio source is missing or changed.');
       const bytes=await file.arrayBuffer();signalCheck(signal);
-      try{buffer=await offline.decodeAudioData(bytes);}catch{throw new Error('Audio export could not decode '+t.source.name+(includeNative&&t.nativeClip?'. If this footage has no audio, mute the clip and retry, or use real-time export.':'.')+' No file was saved.');}
+      // WebKit may refuse the sound of an iPhone .mov here. Read it from the
+      // file's own index instead; anything it cannot place exactly is refused.
+      try{buffer=await offline.decodeAudioData(bytes);}catch{try{if(!includeNative||!t.nativeClip)throw new Error('Unsupported audio.');buffer=await decodeSource88(file,t.source,offline,signal);}catch{signalCheck(signal);throw new Error('Audio export could not decode '+t.source.name+(includeNative&&t.nativeClip?'. If this footage has no audio, mute the clip and retry, or use real-time export.':'.')+' No file was saved.');}}
       signalCheck(signal);
       if(buffer.duration>editorCore.AUDIO_EXPORT_LIMITS.sourceSeconds+.1||buffer.numberOfChannels>2)
         throw new Error('Audio source exceeds the supported stereo decode range.');
@@ -3890,7 +3901,12 @@ async function recordSequence(plan,mime,signal,onProgress){
       boundary=segment.projectEnd;
     }
     if(Math.abs(boundary-plan.duration)>1e-9)throw new Error('Invalid render duration.');
-    await Promise.race([audio.resume(),new Promise((_,reject)=>{timeout=setTimeout(()=>reject(new Error('Audio processing did not start.')),5000);})]);clearTimeout(timeout);signalCheck(signal);
+    // Browsers allow live sound and playback only shortly after a tap, so the
+    // second item of a queue may be refused. An exact render needs neither.
+    try{await Promise.race([audio.resume(),new Promise((_,reject)=>{timeout=setTimeout(()=>reject(new Error('Audio processing did not start.')),5000);})]);}
+    catch(error){signalCheck(signal);throw Object.assign(new Error('Audio processing did not start. No file was saved.',{cause:error}),{realtimeTiming:true});}
+    finally{clearTimeout(timeout);}
+    signalCheck(signal);
     if(audio.state!=='running')throw new Error('Audio processing is unavailable.');
     if(plan.requirePowerEfficient){const capability=await probeEncoder51(plan,mime,signal);if(!capability?.supported||!capability.powerEfficient)throw new Error('The browser did not report a power-efficient encoder for these settings.');}
     dest=audio.createMediaStreamDestination();
@@ -4013,7 +4029,7 @@ async function recordSequence(plan,mime,signal,onProgress){
           }
           playing=true;animation=requestAnimationFrame(draw);
         };
-        try{signalCheck(signal);activeVideo.play().then(beginCapture).catch(finish);}catch(e){finish(e);}
+        try{signalCheck(signal);activeVideo.play().then(beginCapture,error=>{throw error?.name==='NotAllowedError'?Object.assign(new Error('The browser did not allow playback to start. No file was saved.',{cause:error}),{realtimeTiming:true}):error;}).catch(finish);}catch(e){finish(e);}
       });
       await Promise.race([ended,stopped.then(()=>{throw new Error('Recorder stopped before the clip ended.');})]);finishPlayback=null;
       checkLive('recording');

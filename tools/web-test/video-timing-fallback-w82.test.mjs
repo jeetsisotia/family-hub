@@ -77,3 +77,12 @@ test('W87 a recording a second behind the clock stops at once as a timing refusa
  const at=script.indexOf('>RECORD_MAX_LAG87)');assert.ok(at>0);assert.match(script.slice(at,at+220),/realtimeTiming:true/);
  assert.match(script,/Export timed out; no file was saved\.'\),\{realtimeTiming:progressFrame\}/);
 });
+test('W88 a refused start of sound or playback is replaced by the exact render, other playback errors are not',()=>{
+ const resume=script.indexOf('Audio processing did not start. No file was saved.');assert.ok(resume>0);assert.match(script.slice(resume,resume+120),/realtimeTiming:true/);
+ const play=script.indexOf('activeVideo.play().then(beginCapture,');assert.ok(play>0);const text=script.slice(play,play+330);
+ assert.match(text,/name==='NotAllowedError'\?.*realtimeTiming:true\}\):error/);
+});
+test('W88 only the sound of a video clip falls back to its own index, and a failure still names the file',()=>{
+ const at=script.indexOf('buffer=await decodeSource88(');assert.ok(at>0);const text=script.slice(at-140,at+240);
+ assert.match(text,/!includeNative\|\|!t\.nativeClip/);assert.match(text,/signalCheck\(signal\);throw new Error\('Audio export could not decode '/);
+});
