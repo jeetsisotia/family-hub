@@ -244,5 +244,5 @@ fun main() {
     ok(BackupIntegrity.fitsVerified(10, small) && !BackupIntegrity.fitsVerified(11, small), "verified size limit is exact")
     ok(BackupIntegrity.canReopen(20, small) && !BackupIntegrity.canReopen(21, small), "a file that could not be reopened is never saved")
     BackupIntegrity.Limits().let { ok(it.maxPayloadBytes / 3L * 4 + it.maxManifestBytes / 3L * 4 <= it.maxOuterBytes, "the largest verified payload always fits its own file") }
-    println("BackupIntegrityTest: $checks checks passed")
+    println("ALL PASSED (BackupIntegrityTest, $checks checks)")
 }
