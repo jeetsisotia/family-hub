@@ -85,3 +85,91 @@ Owner clarification (24 Dec 10:36 IST): Video Studio is a **separate SARAH AI We
 
 ## Blockers needing the owner
 None for Android development. Needed later: acceptance of the 2.5.0 previews, physical-device sessions for 2.9, any spend, any employer authorisation for v8.
+
+---
+
+# Reassessment, 24 Dec 2026 10:39 IST — five stages, critical path, incremental releases
+
+Owner direction: physical-device testing is **never** a reason to delay unrelated development, integration or automated verification. The schedule above is superseded where it differs from this section.
+
+## 1. The five stages (exit evidence for each)
+| Stage | Meaning | Exit evidence | Needs owner? |
+|---|---|---|---|
+| S1 Feature implementation | Code written for the milestone scope | merged to its integration branch; source review | no |
+| S2 Integration and automated tests | On main, unit + CI compile/tests + emulator shards green | CI green at the exact head | no |
+| S3 Independent QA and security | QA review at the exact head, rules/CodeQL/isolation/upgrade checks, no open critical defect | QA approval comment | no |
+| S4 Signed APK release readiness | Published signed build, certificate unchanged, upgrade check, gates green | release evidence on #68 | no |
+| S5 Physical-device acceptance | Real OnePlus and other phones: SMS, background, calls, sensors, biometrics, Live Island | owner or QA physical evidence | only here, in consolidated sessions |
+
+S1 to S4 run for every increment without waiting for S5. S5 is batched (section 6) and only gates **2.9 final acceptance and the "accepted/closed" state**, not releases.
+
+## 2. Earliest achievable dates per stage
+Two scenarios, both with zero added spend. **Baseline** = today's lanes (Primary builds Android, QA reviews and writes engines, Codex on Studio). **Accelerated** = baseline plus an Android implementation lane from Codex after Video Studio ships (disjoint paths: 2.6/2.7 communication and life modules) and QA writing every engine before its screen. The accelerated lane is an owner decision; I do not assume it in the baseline.
+
+| Milestone | S1 baseline | S2 | S3 | S4 baseline | S4 accelerated |
+|---|---|---|---|---|---|
+| 2.1 closure, 2.2 (370–373) | 12 Jan | 14 Jan | 16 Jan | 19 Jan | 12 Jan |
+| 2.3 Health and Medicine (371, 374) | 19 Jan | 21 Jan | 23 Jan | 26 Jan | 19 Jan |
+| 2.4 Unified assistant (375–376) | 2 Feb | 4 Feb | 6 Feb | 9 Feb | 2 Feb |
+| 2.5 Premium UI/UX and Live Island (377–382) | 28 Mar | 30 Mar | 2 Apr | 6 Apr | 16 Mar |
+| 2.6 Family and communication (383–385) | 18 Apr | 20 Apr | 23 Apr | 27 Apr | 6 Apr |
+| 2.7 Digital life and productivity (386–388) | 16 May | 18 May | 21 May | 25 May | 27 Apr |
+| 2.8 Smart tools and automation (389–391) | 13 Jun | 15 Jun | 18 Jun | 22 Jun | 11 May |
+| 2.9 Android final acceptance: automated route/calculation suite, exact-candidate QA, signed candidate | 20 Jun | 22 Jun | 27 Jun | 30 Jun | 22 May |
+| 2.9 S5 physical acceptance (consolidated, section 6) | 1–7 Jul | | | | 25–29 May |
+| v3 Web 3.0–3.4 | Jul–Aug 2027 | | | Sep 2027 | |
+| v4 Intelligence 4.0–4.5 | Sep–Nov 2027 | | | Dec 2027 | |
+| v5 Workspace 5.0–5.5 | Nov 2027–Feb 2028 | | | Mar 2028 | |
+| v6 Digital life 6.0–6.4 | Jan–Apr 2028 | | | May 2028 | |
+| v7 Devices 7.0–7.4 (conditional) | after feasibility | | | not dated | |
+| v8 Professional 8.0–8.3 (conditional, employer authorisation) | not dated | | | not dated | |
+| v9 Extensions 9.0–9.3 | Apr–Jul 2028 | | | Aug 2028 | |
+| v10 Operating layer 10.0–10.3 | Aug–Nov 2028 | | | Dec 2028 | |
+
+v3 to v10 are planning windows, **low confidence**, because each starts only after its prerequisite acceptance and v7/v8 need feasibility and authorisation I cannot judge yet. Android v2 dates are the only ones I will defend; every date moves only with evidence and is restated on each release. The June 2027 figure from the first schedule corresponds to the baseline S4 of 2.9 (30 Jun); the change from the first schedule is that **physical acceptance is separated and no longer part of the date for S1 to S4.**
+
+## 3. What the "14%" means
+The 14% is the lifecycle-weighted score of the **57 rows of the closure matrix** (planned 0, designed 10, developed 30, integrated 45, tested 60, released 80, accepted/closed 100). It is a measure of **acceptance requirements**, not of features or lines of code, and it is only as complete as the matrix.
+
+| Question | Count (of 57 rows) | Rows |
+|---|---|---|
+| Existing working (a base already works; acceptance evidence missing) | 28 | 3 "existing" + 25 "existing-extended" |
+| Genuinely new (nothing exists) | 29 | 1 developed, 1 tested, 27 planned |
+| Implemented (developed, integrated, tested) | 13 | developed 4, integrated 1, tested 8 |
+| Tested (unit/CI evidence only; none on emulator or physical) | 8 | RQ-21 1, RQ-22 4, RQ-23 3 |
+| Released in a published APK as accepted | 0 | |
+| Formally accepted (owner or physical QA evidence) | **0** | |
+
+Weights: 15 designed ×10 + 4 developed ×30 + 1 integrated ×45 + 8 tested ×60 = 795 of 5,700 = **13.9%**. The headline cannot exceed 80% before the first acceptance, and nothing is claimed physically verified.
+
+Known weaknesses of the number: (a) the matrix is thin outside 2.1 to 2.3 (RQ-26 has 3 rows for milestones 2.6 to 2.9; v7 to v10 have 2 to 3 each), so it **overstates** completeness there; (b) rows are not equal in effort; (c) work released in Builds 367 to 369 that is not in a matrix row (EMI breakdown, FX report, loan accounting engine, medicine ledger) is not counted. Planned fix, owner Primary: expand the matrix to every one of the 48 milestones **before** the next headline percentage, and report the five stage counts (S1 to S5) per milestone instead of a single number.
+
+## 4. Critical path, effort and parallelism
+**Measured effort** (git history, since 30 Nov 2026): 371 squash merges to main; +26,371 / −6,740 lines under `app/src/main` (net ≈19.6k, ≈785 per calendar day); 26 merges since 17 Dec; 59 published builds since 1 Dec (before the 18 Dec consolidation policy). These are the only throughput facts I use; I do not convert them into line-count estimates for unwritten scope.
+
+**Critical path:** 2.1/2.2 closure (372–373) → 2.4 assistant contracts (routing, approvals) → 2.5.0 premium design foundations **with owner acceptance of previews** → 2.6 and 2.7 (both depend on 2.4 and the shared UI) → 2.8 (depends on 2.5) → 2.9. Per-increment gates add ~45 min of CI and ~1 working day of QA review.
+
+**Not on the critical path (run in parallel now):** Health 2.3 and Medicine; Money cards, claims and tax UI; labs and expiry engines (QA); notification reliability and compatibility matrix (QA); Settings and Profile regrouping; family data isolation and security work; all QA engines.
+
+**Dependencies that need the owner (short):** acceptance of the 2.5.0 previews (needed before navigation changes; ~1 day of attention); an Android lane decision for the accelerated scenario; physical sessions in section 6 (never blocking).
+
+## 5. Smaller incremental releases
+The 18 Dec policy ("one consolidated release per family") is replaced for Android by **weekly verified increments**: a build ships whenever a batch passes S1 to S4, independent of milestone acceptance. Planned increments: 370 (27 Dec), 371 (31 Dec), 372 (5 Jan), 373 (12 Jan), 374 (19 Jan), then roughly weekly. Every increment is a signed in-place upgrade over the previous build, with its own QA approval and release evidence on #68. Intermediate builds are not duplicated CI runs: one dispatch per verified head.
+
+## 6. Consolidated physical test sessions (minimising your time)
+Each session is one sitting of 45 to 60 minutes with a checklist generated from the accumulated builds; findings go into the defect tracker and **never pause development**.
+| Session | Window | Covers | Checks |
+|---|---|---|---|
+| D1 | after 372, ~10 Jan | Builds 368–372: Money and loans, FX save and re-open, prepayment dialog with keyboard, medicine take/undo, Health core, labs and expiry, searchable pickers | ~25 |
+| D2 | ~15 Feb | 373–376: recovery and backup, report capture, assistant, notification sound on your phone, plus the manufacturer matrix QA prepares as source evidence | ~25 |
+| D3 | ~10 Apr | 2.5 premium UI, navigation decision, Live Island | ~30 |
+| D4 | ~10 May | 2.6 chat and calls, 2.7 life and documents | ~30 |
+| D5 | 1–7 Jul baseline (25–29 May accelerated) | 2.8 and **2.9 final acceptance**: SMS ingestion, background, calls, sensors, biometrics, signed upgrade over the previous build, route reachability | ~40 |
+No other session is required for the Android roadmap; if you are unavailable a session slips alone and only the "accepted" state of the affected rows moves.
+
+## 7. Ownership
+| Workstream | Owner | Independent QA | Paths |
+|---|---|---|---|
+| Android money, health, UI/UX, settings, assistant | Primary (Claude) | QA (Claude Code) | `app/src/main/**`, `docs/**` |
+| Android engines, compatibility matrix, defect register, safety probes | QA | Primary reviews | `tools/android-qa/`, QA test suites, QA-owned docs, engine branches |
+| Video Studio (iPhone Safari web, **not Android**) | Codex | QA + Primary exact-head review | `web/video-*`, `tools/video/`, `tools/web-test/*video*`, `.github/workflows/video-*` |
