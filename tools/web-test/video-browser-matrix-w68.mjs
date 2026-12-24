@@ -11,7 +11,7 @@ export const GROUPS68=Object.freeze({
  effects:[['grade'],['auto-edit'],['smart-w41'],['effects-w42'],['effects-w42','--w58'],['mask-w43'],['repair-w44'],['layers']],
  color:[['enhance-w45'],['restore-w46'],['color-w47'],['color-w48'],['color-w49'],['color-w50']],
  export:[['export'],['export-w51'],['export-w54'],['export-w55']],
- offline:[['offline-w52'],['offline-w53'],['sequence'],['sequence','--speed']]
+ offline:[['offline-w52'],['offline-w53'],['sequence'],['sequence','--speed'],['offline-dissolve'],['slow-device']]
 });
 export function result68(caseName,result){
  const output=String(result.stdout??'')+'\n'+String(result.stderr??'');

@@ -81,7 +81,7 @@ test('W65 queue buffer preflight preserves pending snapshots until completed res
  const pending=q.add('pending',project,choice),events=[],elements=new Map(),ctx={editorCore:m,queue51:()=>q,queueRunning51:false,generation:1,document:{hidden:false},loading:false,exportAbort:null,busy:()=>false,previewStop(){},discardResult(){events.push('discard direct result');},pruneSources(){},sync(){},status:v=>events.push(v),
    $:id=>{if(!elements.has(id))elements.set(id,{});return elements.get(id);},LIMITS:m.LIMITS,AbortController,File,signalCheck:s=>{if(s.aborted)throw Error('cancelled');},errorText:e=>e.message,
    recordClip:async()=>({blob:new Blob(['test'],{type:'video/mp4'}),ext:'mp4',duration:3,verification:{videoCodec:'avc1',audioCodec:'mp4a'}})};
- runInNewContext(script.slice(script.indexOf('async function runExportQueue51(){'),script.indexOf('function initExport51(){')),ctx);
+ runInNewContext(script.slice(script.indexOf('async function renderExport82('),script.indexOf('async function recordOffline52('))+script.slice(script.indexOf('async function runExportQueue51(){'),script.indexOf('function initExport51(){')),ctx);
  await ctx.runExportQueue51();assert.equal(pending.state,'queued');assert.equal(q.pins().length,1);assert.match(events.at(-1),/snapshot is retained/);assert.ok(!events.includes('discard direct result'));
  q.remove('saved');await ctx.runExportQueue51();assert.equal(pending.state,'done');assert.equal(pending.duration,3);assert.equal(pending.verification.videoCodec,'avc1');assert.equal(q.pins().length,0);
 });

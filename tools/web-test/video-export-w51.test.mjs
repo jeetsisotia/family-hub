@@ -52,7 +52,7 @@ test('recorder honors captured FPS, bitrate, container and queue buffer; queue U
 });
 test('queue runner processes serial snapshots, stops on cancellation, and retains completed downloads',async()=>{
  const {runInNewContext}=await import('node:vm'),s=await readFile(new URL('../../web/video-studio.mjs',import.meta.url),'utf8');
- const code=s.slice(s.indexOf('async function runExportQueue51(){'),s.indexOf('function initExport51(){'));
+ const code=s.slice(s.indexOf('async function renderExport82('),s.indexOf('async function recordOffline52('))+s.slice(s.indexOf('async function runExportQueue51(){'),s.indexOf('function initExport51(){'));
  const q=new m.ExportQueue51(),project=p(source(640,360)),choice={mode:'record',plan:plan(project),mime:'video/webm'};
  q.add('first',project,choice);q.add('second',project,choice);q.add('third',project,choice);
  const events=[],elements=new Map(),ctx={editorCore:m,queue51:()=>q,queueRunning51:false,generation:1,document:{hidden:false},loading:false,exportAbort:null,busy:()=>false,previewStop(){},discardResult(){},pruneSources(){},sync(){},status:v=>events.push(v),

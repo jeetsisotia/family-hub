@@ -2770,7 +2770,21 @@ export function encodingConfig51(plan,mime){
   return {type:'record',video:{contentType:'video/'+(mp4?'mp4':'webm')+';codecs="'+video+'"',width:plan.width,height:plan.height,bitrate:plan.videoBitrate,framerate:plan.fps??30},audio:{contentType:'audio/'+(mp4?'mp4':'webm')+';codecs="'+audio+'"',channels:'2',bitrate:plan.audioBitrate??128000,samplerate:48000}};
 }
 export function verifyFrameCadence51(plan,draws){
-  if(plan.fps===60&&draws<Math.max(1,Math.floor(plan.duration*50)))throw new Error('The device could not sustain the 60 FPS render target. Retry at 30 FPS. No file was saved.');
+  if(plan.fps===60&&draws<Math.max(1,Math.floor(plan.duration*50)))throw Object.assign(new Error('The device could not sustain the 60 FPS render target. Retry at 30 FPS. No file was saved.'),{realtimeTiming:true});
+}
+// Real-time recording stretches the file when a device plays below 1x; the
+// studio refuses such a file. This plan re-renders the same project snapshot
+// with fixed timestamps. Size, frame rate and bitrates are copied unchanged.
+// It throws (no fallback) whenever the offline engine cannot match the
+// request, including changed clip speed, whose pitch it cannot preserve.
+export function timingFallbackPlan82(p,plan){
+  if(plan.offline52||plan.stream54||plan.requirePowerEfficient)throw new Error('No deterministic alternative for this engine.');
+  const base=offlineAudioPlan53(p);
+  if(base.segments.some(s=>s.speed!==1))throw new Error('Changed clip speeds need real-time pitch preservation.');
+  if(base.duration>60||Math.abs(base.duration-plan.duration)>1e-6)throw new Error('Deterministic export covers projects up to 60 seconds.');
+  const segments=base.segments.map((s,i)=>plan.segments?.[i]?.fit?{...s,fit:plan.segments[i].fit}:s);
+  return {...base,segments,width:plan.width,height:plan.height,fps:plan.fps??30,videoBitrate:plan.videoBitrate,audioBitrate:plan.audioBitrate,
+    ...(plan.export51?{export51:true}:{}),offline52:true,offlineAudio53:true,hardware52:'no-preference'};
 }
 // Queue holds at most four immutable render snapshots and a shared result
 // budget. Media references are pinned by the studio until the job finishes.

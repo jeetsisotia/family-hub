@@ -53,7 +53,7 @@ test('W68 CI partitions cover every fixture exactly once and reject invalid case
  const {GROUPS68,selectCases68}=await import('./video-browser-matrix-w68.mjs');
  const workflow=await readFile(new URL('../../.github/workflows/video-export-w55.yml',import.meta.url),'utf8');
  const entries=[...workflow.matchAll(/\{group: ([^,]+), os: [^,]+, case: '([^']+)'\}/g)].map(m=>[m[1],m[2]]);
- assert.equal(entries.length,21);
+ assert.equal(entries.length,22);
  for(const group of Object.keys(GROUPS68)){
    assert.deepEqual(selectCases68(group),GROUPS68[group]);
    if(group==='smoke')continue; // separate mandatory smoke job
@@ -68,7 +68,7 @@ test('W68 CI partitions cover every fixture exactly once and reject invalid case
  assert.match(workflow,/brew install --force-bottle ffmpeg/);
  assert.match(workflow,/browser-smoke:[\s\S]*?runs-on: ubuntu-24\.04/);
  const native=[...workflow.matchAll(/\{group: (timeline|export|offline), os: ([^,]+), case: '([^']+)'\}/g)].map(m=>m.slice(1));
- assert.deepEqual(native,[['offline','macos-26-intel','0-1'],['timeline','macos-26','all'],['export','macos-26','all'],['offline','macos-26','2'],['offline','macos-26','3']]);
+ assert.deepEqual(native,[['offline','macos-26-intel','0-1'],['timeline','macos-26','all'],['export','macos-26','all'],['offline','macos-26','2'],['offline','macos-26','3'],['offline','macos-26-intel','4-5']]);
  // Native runner mode must not reduce case coverage or affect Linux jobs.
  assert.match(workflow,/VIDEO_NATIVE_HEADED: '0'/);
  for(const group of ['timeline','offline','export'])for(const [name] of GROUPS68[group]){
