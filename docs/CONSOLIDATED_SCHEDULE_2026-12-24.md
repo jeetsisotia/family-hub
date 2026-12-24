@@ -51,15 +51,15 @@ Dates are earliest realistic and move only with evidence. A build ships only whe
 |---|---|---|---|
 | v3 Web (3.0–3.4) | 2.9 owner approval | Jul–Sep 2027 | Android-only rule applies until then; owner-approved narrow web exceptions only |
 | v4 Intelligence (4.0–4.5) | 2.4 | Sep–Dec 2027 | 4.5 on-device models subject to feasibility |
-| v5 Workspace (5.0–5.5) | 2.7, 3.x | Q4 2027–Q1 2028 | Video Studio (web, PR #289) is the 5.3 creative-media precursor and is **not** a release dependency of Android |
+| v5 Workspace (5.0–5.5) | 2.7, 3.x | Q4 2027–Q1 2028 | |
 | v6 Digital Life (6.0–6.4) | 2.7 | Q1 2028 | 6.1 Vault needs a security review; medical documents live here |
 | v7 Devices (7.0–7.4) | 2.x | Conditional | feasibility, owner authorisation, zero cost |
 | v8 Professional (8.0–8.3) | 5.x | Conditional | needs an approved use case and employer authorisation |
 | v9 Extensions (9.0–9.3) | 2.8, 5.5 | Q2 2028 | no public marketplace by default |
 | v10 Operating layer (10.0–10.3) | mature prior milestones | H2 2028 | not a replacement OS |
 
-## Video Studio (PR #289) — separate lane
-Not part of the Android release. ETA cannot be promised: the gate has not been green at any head (CodeQL, macOS native `timeline`/`export`/`offline`, WebKit audioText/effects have failed or not run). The earliest ETA is set only when one exact head has the full matrix, `release-gate` and QA approval green; until then no date is given and no gate is weakened.
+## Separate web feature, not part of this roadmap: SARAH AI Video Studio (PR #289)
+Owner clarification (24 Dec 10:36 IST): Video Studio is a **separate SARAH AI Web feature optimised for iPhone Safari**. It is not an Android milestone, adds nothing to and removes, defers or changes nothing in the Android roadmap above. It has its own owner (Codex), branch (`codex/iphone-video-studio-w1`), QA and release cycle. Its release is prioritised today, 24 Dec, **subject to its mandatory gates**; no ETA is promised until one exact head has the full browser matrix, `release-gate` and QA approval green, and no gate is weakened. Status is tracked on #289, not in the Android percentages.
 
 ## Acceleration without weakening gates
 1. **Engine-first QA:** pure-Kotlin engines (labs, expiry, loans, cards, tax) are reviewed and unit-tested by QA before any screen exists (already started on `claude/health-labs-expiry-engine`).
