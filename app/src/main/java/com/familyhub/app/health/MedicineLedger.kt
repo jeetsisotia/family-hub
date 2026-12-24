@@ -138,7 +138,7 @@ object MedicineLedger {
     }
 
     /** Fields to write, and what happened. */
-    class Plan(val updates: Map<String, Any?>, val short: Boolean = false)
+    class Plan(val updates: Map<String, Any?>, val short: Boolean = false, val requiresOnline: Boolean = false)
 
     private fun mirror(doc: Map<String, Any?>, s: InvState): Map<String, Any?> = if (s.tracked) shown(doc, s.stock).toDouble().let { mapOf("stock" to it, "ledgerMirror" to it) } else emptyMap()
 
@@ -184,19 +184,42 @@ object MedicineLedger {
             val after = apply(doc, InvEvent.Undo(eventId, nowMs, active.takeId))
             return Plan(withExternal(doc) + mapOf("ledger.$eventId" to InvEvent.Undo(eventId, nowMs, active.takeId).toMap(), "taken.$slot" to false, "markedBy.$slot" to eventId, "stockUsed.$slot" to false, "stockShort.$slot" to false, "stockDeducted.$slot" to 0.0) + mirror(doc, after))
         }
-        // A dose ticked before the ledger existed: the old rule restores what it took off, and the ledger records that as a refill.
+        // A historical marker without a surviving take event. Use the recorded deduction, not the old one-unit assumption
+        // or the difference between two mirror values. Do not add an old quantity to a new/incompatible stock count.
         val c = DoseRules.change(doc, slot, false) ?: return null
-        val u = LinkedHashMap<String, Any?>(DoseRules.updates(slot, c))
-        if (hasLedger(doc) && c.stock != null) {
-            val before = stockOf(doc)
-            val restored = (before != null && state(doc).tracked)
-            if (restored) {
-                val ev = InvEvent.Refill("lu-$eventId", nowMs, MedicineModel.unit(doc), BigDecimal.ONE)
-                val after = apply(doc, ev)
-                u["ledger.${ev.id}"] = ev.toMap(); u.remove("stock"); u.putAll(mirror(doc, after))
+        if (!hasLedger(doc)) return Plan(DoseRules.updates(slot, c))
+        val stored = events(doc)
+        val derived = external(doc, stored)
+        val all = stored + derived
+        val before = InventoryEngine.replay(InventoryEngine.initial(ledgerUnit(doc), base(doc)), all)
+        val back = DoseRules.legacyRestoreAmount(doc, slot)
+        val u = LinkedHashMap<String, Any?>(derived.associate { "ledger.${it.id}" to it.toMap() } + DoseRules.updates(slot, c))
+        u.remove("stock")
+        // An absolute count supersedes historical deductions (InventoryEngine C6). A marker whose take was
+        // already undone/rejected must also not manufacture a new refill.
+        val superseded = all.any { it is InvEvent.Adjust && it.id !in before.rejected } ||
+            all.any { it is InvEvent.Take && it.occurrenceId == occ }
+        if (before.tracked && back.signum() > 0 && !superseded) {
+            check(epoch(doc) == 0L && Qty.sameUnit(ledgerUnit(doc), MedicineModel.unit(doc))) {
+                "This historical dose's stock unit cannot be verified after a unit change. No changes were saved."
             }
+            check(Qty.parse(Qty.text(back)) != null) {
+                "This historical stock amount cannot be restored exactly. No changes were saved."
+            }
+            // Match full persisted replay: this online restoration follows all events in the fresh snapshot even if
+            // this phone's clock is behind an existing or synthetic adjustment.
+            val lastAt = all.maxOfOrNull { it.at }
+            val at = maxOf(nowMs, if (lastAt == null) nowMs else Math.addExact(lastAt, 1L))
+            val ev = InvEvent.Refill("lu-$eventId", at, MedicineModel.unit(doc), back)
+            val after = InventoryEngine.replay(before, listOf(ev))
+            u["ledger.${ev.id}"] = ev.toMap()
+            u.putAll(mirror(doc, after))
+        } else {
+            u.putAll(mirror(doc, before))
         }
-        return Plan(u)
+        // Unlike an ordinary Undo, this historical marker has no surviving active take id. Require a fresh online
+        // transaction even for a history-only correction, so a queued stale write cannot clear a newer marker.
+        return Plan(u, requiresOnline = true)
     }
 
     /** The dose was skipped on purpose (no stock change). Null when it was already taken or skipped. */
