@@ -1,0 +1,37 @@
+name: Studio proposal evidence (not a release gate)
+on:
+  push:
+    branches: [probe-studio-proposal]
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        case: ['export 1', 'offline 6', 'offline 2']
+    runs-on: macos-26-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: bfc4b61a20dbda702d8155d0d3800fc79ef46eef
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - id: tools
+        run: bash tools/web-test/video-ci-ffmpeg-macos.sh fetch "$RUNNER_TEMP/native-tools"
+      - run: bash tools/web-test/video-ci-ffmpeg-macos.sh install "$RUNNER_TEMP/native-tools"
+        env:
+          FFMPEG_SHA256: ${{ steps.tools.outputs.ffmpeg }}
+          FFPROBE_SHA256: ${{ steps.tools.outputs.ffprobe }}
+      - run: npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright@1.62.1
+      - run: npx playwright install chromium webkit
+      - run: node tools/web-test/video-browser-matrix-w68.mjs $CASE
+        env:
+          CASE: ${{ matrix.case }}
+          VIDEO_NATIVE_HEADED: '0'
+          VIDEO_WEBKIT_WATCHDOG: '1'
+          VIDEO_MATRIX_REPORT: report.json
