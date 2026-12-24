@@ -52,19 +52,20 @@ private val HEALTH_TYPES = setOf("medicine", "vital", "period", "habit", "health
 
 // ---------- backup file format ----------
 
-private fun toJson(v: Any?): Any = when (v) {
+/** [legacy] writes the v3 timestamp form, which every earlier app version can read. */
+private fun toJson(v: Any?, legacy: Boolean = false): Any = when (v) {
     null -> JSONObject.NULL
-    is Timestamp -> JSONObject()
+    is Timestamp -> if (legacy) JSONObject().put("__ts", v.toDate().time) else JSONObject()
         .put("__type", "timestamp")
         .put("seconds", v.seconds)
         .put("nanoseconds", v.nanoseconds)
     is Map<*, *> -> JSONObject().also { o ->
         v.forEach { (k, x) ->
             require(k is String) { "Backup stopped: a record contains a non-text field name." }
-            o.put(k, toJson(x))
+            o.put(k, toJson(x, legacy))
         }
     }
-    is List<*> -> JSONArray().also { a -> v.forEach { a.put(toJson(it)) } }
+    is List<*> -> JSONArray().also { a -> v.forEach { a.put(toJson(it, legacy)) } }
     is Byte, is Short, is Int, is Long, is Float, is Double, is String, is Boolean -> v
     else -> error("Backup stopped: unsupported record value type ${v::class.java.simpleName}.")
 }
@@ -256,9 +257,9 @@ fun DataToolsScreen(env: AppEnv) {
     var confirmEmpty by remember { mutableStateOf(false) }
 
     /** The v4 payload and unreadable local-photo count. The outer integrity envelope is built afterwards. */
-    fun backupJson(records: Map<String, List<Rec>>, memoryPhotos: JSONObject): Pair<String, Int> {
+    fun backupJson(records: Map<String, List<Rec>>, memoryPhotos: JSONObject, version: Int = BI.VERSION): Pair<String, Int> {
         val cols = JSONObject()
-        records.forEach { (c, l) -> cols.put(c, JSONArray().also { a -> l.forEach { a.put(toJson(it)) } }) }
+        records.forEach { (c, l) -> cols.put(c, JSONArray().also { a -> l.forEach { a.put(toJson(it, legacy = version == BI.LEGACY_VERSION)) } }) }
         // Use the integrity engine's recursive, depth-bounded scanner so nested local refs cannot be omitted.
         val refs = BI.localPhotoRefs(payloadRecords(records))
         val photos = JSONObject()
@@ -269,7 +270,7 @@ fun DataToolsScreen(env: AppEnv) {
         val absent = refs.filter { it !in exported }
         val unreadable = absent.size
         return JSONObject()
-            .put("app", "FamilyHub").put("version", BI.VERSION).put("createdAt", System.currentTimeMillis())
+            .put("app", "FamilyHub").put("version", version).put("createdAt", System.currentTimeMillis())
             .put("familyId", env.familyId).put("familyName", env.family.name).put("byUid", env.uid)
             .put("collections", cols).put("photos", photos).put("absentPhotos", JSONArray(absent)).put("memoryPhotos", memoryPhotos).toString() to unreadable
     }
@@ -337,6 +338,25 @@ fun DataToolsScreen(env: AppEnv) {
                 }
                 val (text, unreadable) = backupJson(fresh, memPhotos)
                 val payload = text.toByteArray(Charsets.UTF_8)
+                if (!BI.fitsVerified(payload.size)) {
+                    // Too large to check on a phone. Save it the way earlier versions did instead of refusing it, say
+                    // so, and never let such a file authorise a reset.
+                    val plain = backupJson(fresh, memPhotos, BI.LEGACY_VERSION).first.toByteArray(Charsets.UTF_8)
+                    require(BI.canReopen(plain.size)) { "it is too large for this phone to restore. Delete pictures you no longer need and try again." }
+                    withContext(Dispatchers.IO) {
+                        context.contentResolver.openOutputStream(uri)?.use { it.write(plain) } ?: error("Could not open the file")
+                    }
+                    val saved = withContext(Dispatchers.IO) {
+                        runCatching { context.contentResolver.openInputStream(uri)?.use { BI.readBounded(it) } }.getOrNull()
+                    }
+                    busy = false
+                    message = if (saved == null || !saved.contentEquals(plain)) "The backup file could not be read back exactly, so it may be damaged. Save it again." +
+                            (if (reset != null) " Nothing was reset." else "")
+                        else "Backup saved (${plural(fresh.values.sumOf { it.size }, "entry", "entries")}). It has too many pictures for the full integrity check. It includes your Only me records, so keep it somewhere safe." +
+                            (if (unreadable > 0) " ${plural(unreadable, "picture is", "pictures are")} not on this phone and not in the file." else "") +
+                            (if (reset != null) " Nothing was reset: a reset needs a fully checked backup." else "")
+                    return@launch
+                }
                 val parsedPayload = parseBackup(text)
                 val envelope = BI.buildEnvelope(payload, backupInventory(parsedPayload))
                 withContext(Dispatchers.IO) {

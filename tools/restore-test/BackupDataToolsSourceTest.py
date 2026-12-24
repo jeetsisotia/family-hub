@@ -21,14 +21,19 @@ require("backup input reads must be bounded", "BI.readBounded(it)" in source and
 
 backup = source[source.index("    fun backupJson"):source.index("    /** Entries of one kind", source.index("    fun backupJson"))]
 ordered(backup, "BI.localPhotoRefs", "LocalPhotos.export")
-require("export payload is v4", '.put("version", BI.VERSION)' in backup)
+require("export payload is v4", 'version: Int = BI.VERSION' in backup and '.put("version", version)' in backup)
 
 save = source[source.index("    val saveBackup"):source.index("    val openBackup")]
-ordered(save, "fetchParts", "backupJson", "BI.buildEnvelope", "openOutputStream", "readBackup(BI.readBounded(it))", "runReset")
+ordered(save, "fetchParts", "backupJson", "BI.fitsVerified", "BI.buildEnvelope")
+verified = save[save.index("backupInventory(parsedPayload)"):]
+ordered(verified, "openOutputStream", "readBackup(BI.readBounded(it))", "runReset")
 # A picture is stored only on the phone that added it, so blocking on one would stop every family backup.
 require("absent pictures are named in the file", '.put("absentPhotos", JSONArray(absent))' in backup)
 require("absent pictures are reported to the person", "not on this phone and not in the file" in save)
 require("absent pictures do not stop the backup", "if (unreadable != 0)" not in save)
+oversize = save[save.index("if (!BI.fitsVerified"):save.index("backupInventory(parsedPayload)")]
+require("an oversize backup is still saved, read back and never followed by a reset",
+        "openOutputStream" in oversize and "contentEquals(plain)" in oversize and "return@launch" in oversize and "runReset" not in oversize)
 require("reset requires verified v4 readback", "!readBack.integrityVerified" in save and "readBack.version != BI.VERSION" in save)
 
 read = source[source.index("private fun readBackup"):source.index("/**\n * Backup, restore")]

@@ -126,6 +126,12 @@ object BackupIntegrity {
         else -> VersionStatus.Unsupported(version, "Unsupported backup version: $version")
     }
 
+    /** Whether a payload of this size can be saved as a fully checked v4 file. */
+    fun fitsVerified(payloadBytes: Int, limits: Limits = Limits()): Boolean = payloadBytes <= limits.maxPayloadBytes
+
+    /** Whether a file of this size can be opened again for a restore. */
+    fun canReopen(fileBytes: Int, limits: Limits = Limits()): Boolean = fileBytes <= limits.maxOuterBytes
+
     /** Bounded read: rejects before allocating beyond the configured outer-file limit. */
     fun readBounded(input: InputStream, limits: Limits = Limits()): ByteArray {
         val out = ByteArrayOutputStream(minOf(8 * 1024, limits.maxOuterBytes))
