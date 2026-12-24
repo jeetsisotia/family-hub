@@ -26,7 +26,7 @@ GROUPS = {
     "Work & Learning": "agent_jobs career_profile study research".split(),
     "Studio & Tools": "tools browser services agent agent_tasks automations plugins model_lab apps_hub data_tools".split(),
     "SARAH & Search": "assistant assistant_voice assistant_family assistant_new ask universal universal_connected search search_q omni ai_home ai_settings ai_providers ai_memory connectors approvals agent_hub".split(),
-    "Settings & You": "settings appearance app_design privacy profile profile_hub you activity arrange update_available update_current version_notes tour more".split(),
+    "Settings & You": "settings appearance app_design app_health privacy profile profile_hub you activity arrange update_available update_current version_notes tour more".split(),
 }
 GROUPS["Money"] += "ai_recat form_expense form_edit_expense sheet_transaction txn_sheet txn_select settle subscriptions orders".split()
 GROUPS["Life"] += "birthdays chores notes memories meals wishlist alerts home_scrolled documents notices meeting_notes".split()

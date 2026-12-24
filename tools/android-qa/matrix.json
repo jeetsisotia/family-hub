@@ -1,6 +1,6 @@
 {
  "generated_from": "app sources",
- "count": 198,
+ "count": 201,
  "routes": [
   {
    "id": "access_sheet",
@@ -135,6 +135,13 @@
   {
    "id": "app_design",
    "route": "app_design",
+   "group": "Settings & You",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "app_health",
+   "route": "app_health",
    "group": "Settings & You",
    "source": "ExtraRoutes.kt",
    "kind": "screen"
@@ -866,6 +873,13 @@
    "kind": "screen"
   },
   {
+   "id": "fx_report",
+   "route": "fx_report",
+   "group": "Other",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
    "id": "goals",
    "route": "goals",
    "group": "Life",
@@ -1121,17 +1135,8 @@
    "form": {
     "collection": "items",
     "type": "medicine",
-    "supported": true,
-    "fill": [
-     {
-      "label": "Medicine name",
-      "number": false
-     },
-     {
-      "label": "Times, 24-hour (for example 08:00, 20:00)",
-      "number": false
-     }
-    ]
+    "supported": false,
+    "fill": []
    }
   },
   {
@@ -1171,6 +1176,13 @@
    "id": "model_lab",
    "route": "model_lab",
    "group": "Studio & Tools",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "money_features",
+   "route": "money_features",
+   "group": "Other",
    "source": "ExtraRoutes.kt",
    "kind": "screen"
   },

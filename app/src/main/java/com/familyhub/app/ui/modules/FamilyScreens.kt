@@ -449,7 +449,7 @@ fun SettingsScreen(
         val notifications = arrayOf("Notifications", "Morning brief", "Time", "Private widgets", "Widget")
         val ai = arrayOf("AI & Intelligence", "AI providers", "Gemini", "OpenRouter", "Groq", "AI settings", "AI memory")
         val connected = arrayOf("Connected Apps", "Gmail", "Calendar", "Connectors")
-        val data = arrayOf("Data & Storage", "Data & backup", "Backup", "Restore", "Recently deleted", "Reset")
+        val data = arrayOf("Data & Storage", "Data & backup", "Backup", "Restore", "Recently deleted", "Reset", "App health", "Sync", "Crash")
         val devices = arrayOf("Devices & Web", "Web", "Computer", "Send the link")
         val advanced = arrayOf("Advanced", "Sign out", "Switch Google account", "Account", "Plugins")
         val worker = com.familyhub.app.work.MorningBriefWorker
@@ -557,7 +557,8 @@ fun SettingsScreen(
                 }
                 if (shows(*data)) item {
                     com.familyhub.app.core.theme.GroupedSection(title = "Data & Storage") {
-                        com.familyhub.app.core.theme.GroupedRow("Data & backup", note = "Back up, restore, recently deleted and reset", icon = Icons.Outlined.Backup, tile = 6, divider = false) { onOpen("data_tools") }
+                        com.familyhub.app.core.theme.GroupedRow("Data & backup", note = "Back up, restore, recently deleted and reset", icon = Icons.Outlined.Backup, tile = 6) { onOpen("data_tools") }
+                        com.familyhub.app.core.theme.GroupedRow("App health", note = "Sync, storage, alerts and last crash", icon = Icons.Outlined.Info, tile = 5, divider = false) { onOpen("app_health") }
                     }
                 }
             }
