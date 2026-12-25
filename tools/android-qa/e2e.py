@@ -1360,7 +1360,7 @@ def dose_survives_restart_offline(c):
                                "updatedAt": now, "createdAt": now, "createdByUid": UID, "_private": True}) != 200:
         raise Fail("harness: could not seed the medicine")
     stock = lambda: next((float(d.get("stock") or 0) for d in c.db("items", "private") if d["_id"] == mid), None)
-    c.launch("health", extra=AUTH + LIVE_MODULES)
+    c.launch("medicines", extra=AUTH + LIVE_MODULES)      # follows the database, so the record is stored on the phone
     wait_until(lambda: c.screen().has("QA Offline Dose"), 25, "BLOCKED (not a product defect): the medicine never reached the phone before going offline", c)
     c.net("down")
     c.launch("home", extra=AUTH + ("--es", "h2", mpath, "--es", "h2_slot", H2_SLOT)); time.sleep(10)
@@ -1388,7 +1388,7 @@ def dose_survives_kill(c):
                                                         "updatedAt": now, "createdAt": now, "createdByUid": UID, "_private": True}) != 200:
             raise Fail("harness: could not seed the medicine")
     stock = lambda mid: next((float(d.get("stock") or 0) for d in c.db("items", "private") if d["_id"] == mid), None)
-    c.launch("health", extra=AUTH + LIVE_MODULES)
+    c.launch("medicines", extra=AUTH + LIVE_MODULES)      # follows the database, so the record is stored on the phone
     wait_until(lambda: c.screen().has("qa_dose_kill_1"), 25, "BLOCKED (not a product defect): the medicines never reached the phone before going offline", c)
     for mid, delay in ids.items():
         c.net("down")
