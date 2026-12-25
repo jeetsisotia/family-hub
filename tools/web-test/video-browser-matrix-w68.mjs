@@ -1,0 +1,90 @@
+// Run independent acceptance cases without treating missing browser binaries,
+// oracle-only runs, unsupported capabilities or process timeouts as passes.
+// Each case uses synthetic media only. No credentials or live site needed.
+import {engineFor} from './video-browser-engines.mjs';
+import {spawn} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+import {writeFileSync} from 'node:fs';
+export const GROUPS68=Object.freeze({
+ smoke:[['release-w68'],['layout'],['service-worker-w69']],
+ timeline:[['roll'],['roll','--w62'],['roll','--w64'],['motion'],['media-w61'],['recovery-w63']],
+ audioText:[['audio'],['audio','--w59'],['text'],['text','--w57'],['text-w39'],['text-w39','--w60'],['transcript-w40']],
+ effects:[['grade'],['auto-edit'],['smart-w41'],['effects-w42'],['effects-w42','--w58'],['mask-w43'],['repair-w44'],['layers'],['stall-recovery']],
+ color:[['enhance-w45'],['restore-w46'],['color-w47'],['color-w48'],['color-w49'],['color-w50']],
+ export:[['export'],['export-w51'],['export-w54','--width=390'],['export-w54','--width=1280'],['export-w54','--slow'],['export-w55']],
+ offline:[['offline-w52'],['offline-w53'],['sequence'],['sequence','--speed'],['offline-dissolve'],['slow-device','--width=390'],['slow-device','--width=1280'],['offline-iphone-w86']]
+});
+// These fixtures can run one engine per job. A half passes only for the engine
+// it was asked to run; the workflow must require both halves of every case.
+export const SPLIT68=Object.freeze(['sequence','motion','offline-dissolve','export-w54']);
+export function result68(caseName,result,engine=null){
+ const output=String(result.stdout??'')+'\n'+String(result.stderr??'');
+ const skips=output.split(/\r?\n/).filter(line=>/^SKIP\b/i.test(line));
+ const failed=result.status!==0||!!result.error||result.signal!=null||/^FAIL\b/m.test(output)||/^OFFLINE ORACLE ONLY\b/m.test(output);
+ const engines=['Chromium','WebKit'].filter(name=>output.split(/\r?\n/).some(line=>line.startsWith('PASS '+name+' ')));
+ return {case:caseName,status:failed?'failed':skips.length||(engine?engines.join()!==engine:engines.length!==2)?'partial':'passed',engines,...(engine?{engine}:{}),exitCode:result.status,signal:result.signal??null,skips,error:result.error?.message??null};
+}
+// A job may run an indexed case or a bounded contiguous range. Ordinary
+// local group runs still run every case. Reject invalid/empty selections.
+export function selectCases68(group,selection='all'){
+ if(!Object.hasOwn(GROUPS68,group))throw new Error('Select a matrix group: '+Object.keys(GROUPS68).join(', '));
+ if(selection==='all')return GROUPS68[group];
+ const invalid=()=>new Error('Invalid matrix case for '+group+': '+String(selection));
+ if(typeof selection!=='string'||!/^(0|[1-9][0-9]*)(?:-(0|[1-9][0-9]*))?$/.test(selection))throw invalid();
+ const [first,last]=selection.split('-').map(Number),end=last??first;
+ if(!Number.isSafeInteger(first)||!Number.isSafeInteger(end)||first>end||end>=GROUPS68[group].length)throw invalid();
+ return GROUPS68[group].slice(first,end+1);
+}
+// Stream fixture output and enforce a deadline even if a browser descendant
+// keeps stdout/stderr open. spawnSync can remain blocked on inherited pipes
+// after killing its immediate child (observed two hour-long macOS jobs).
+export function runFixture68(command,args,{timeout=300000,maxBuffer=10*1024*1024,relay=true}={}){
+ return new Promise(resolve=>{
+  const group=process.platform!=='win32';
+  const child=spawn(command,args,{detached:group,stdio:['ignore','pipe','pipe']});
+  const buffers={stdout:[],stderr:[]},sizes={stdout:0,stderr:0};
+  let done=false,timer;
+  const finish=(status,signal,error)=>{
+   if(done)return;done=true;clearTimeout(timer);
+   resolve({status,signal,error,stdout:Buffer.concat(buffers.stdout).toString('utf8'),stderr:Buffer.concat(buffers.stderr).toString('utf8')});
+  };
+  const stop=error=>{
+   if(done)return;
+   // Kill the fixture's process group, not unrelated browser processes. Close
+   // our own pipe handles even if a reparented descendant escaped the group.
+   try{if(group&&child.pid)process.kill(-child.pid,'SIGKILL');else child.kill('SIGKILL');}catch{try{child.kill('SIGKILL');}catch{}}
+   child.stdout?.destroy();child.stderr?.destroy();child.unref();
+   finish(null,'SIGKILL',error);
+  };
+  for(const key of ['stdout','stderr'])child[key]?.on('data',chunk=>{
+   if(done)return;
+   sizes[key]+=chunk.length;
+   if(sizes[key]>maxBuffer){stop(Error('Fixture '+key+' exceeded its output limit.'));return;}
+   buffers[key].push(chunk);if(relay)process[key].write(chunk);
+  });
+  child.once('error',e=>{child.stdout?.destroy();child.stderr?.destroy();finish(null,null,e);});
+  child.once('close',(code,signal)=>finish(code,signal,null));
+  timer=setTimeout(()=>stop(Error('Fixture deadline exceeded ('+timeout+' ms).')),timeout);
+ });
+}
+async function main(){
+ const group=process.argv[2],selection=process.argv[3]??'all';
+ let cases,engine;
+ try{cases=selectCases68(group,selection);engine=engineFor(process.argv[4]);if(engine&&cases.some(([name])=>!SPLIT68.includes(name)))throw new Error('This case has no single-engine half: '+selection);}catch(e){console.error(e.message);process.exitCode=2;return;}
+ if(engine)process.env.VIDEO_ENGINE=engine.toLowerCase();else delete process.env.VIDEO_ENGINE;
+ const outcomes=[];
+ for(const [name,...args] of cases){
+  const label=[name,...args].join(' ');console.log('\n=== '+label+' ===');
+  const started=performance.now();
+  const result=await runFixture68(process.execPath,['--import',new URL('browser-webkit-watchdog.mjs',import.meta.url).href,fileURLToPath(new URL('browser-video-studio-'+name+'.mjs',import.meta.url)),...args],{timeout:name==='export-w54'?600000:300000});
+  const outcome={...result68(label,result,engine),elapsedMs:Math.round(performance.now()-started)};
+  outcomes.push(outcome);console.log('CASE',JSON.stringify(outcome));
+ }
+ const report={group,selection,...(engine?{engine}:{}),outcomes};
+ if(process.env.VIDEO_MATRIX_REPORT)writeFileSync(process.env.VIDEO_MATRIX_REPORT,JSON.stringify(report,null,2)+'\n');
+ const failed=outcomes.filter(o=>o.status==='failed').length,partial=outcomes.filter(o=>o.status==='partial').length;
+ console.log('MATRIX RESULTS',JSON.stringify({group,passed:outcomes.length-failed-partial,partial,failed}));
+ // Partial coverage is a release gap, not a green full-coverage result.
+ if(failed||partial)process.exitCode=1;
+}
+if(process.argv[1]&&fileURLToPath(import.meta.url)===process.argv[1])await main();

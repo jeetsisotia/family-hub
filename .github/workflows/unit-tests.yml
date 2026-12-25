@@ -83,6 +83,17 @@ jobs:
           unzip -q kc.zip -d "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/kotlinc/bin" >> "$GITHUB_PATH"
 
+      # The editor release runner also executes Python and synthetic video
+      # oracles. Pin the same dependencies as its dedicated workflow.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Isolated video test Python dependencies
+        run: |
+          python3 -m venv "$RUNNER_TEMP/video-python"
+          "$RUNNER_TEMP/video-python/bin/python" -m pip install numpy==2.3.5
+
       - name: Run the test suites
         run: |
           set -u
@@ -337,7 +348,15 @@ jobs:
           run "Mobile and web water synchronization" "$W/water.jar"
 
           for suite in tools/web-test/*.mjs; do
-            case "$suite" in */browser.mjs|*/browser-*.mjs) continue ;; esac
+            case "$suite" in
+              */browser.mjs|*/browser-*.mjs) continue ;;
+              # Matrix is invoked with every group by the required dedicated
+              # video release workflow, not as an argument-less unit test.
+              */video-browser-matrix-w68.mjs) continue ;;
+              */video-release-w70.mjs)
+                if PYTHON="$RUNNER_TEMP/video-python/bin/python" node "$suite" --local-only --require-shell; then echo "PASS $suite"; else fails=$((fails+1)); fi
+                continue ;;
+            esac
             if node "$suite"; then echo "PASS $suite"; else fails=$((fails+1)); fi
           done
           if python3 tools/security-test/test_repository_guard.py; then echo "PASS Repository guard diagnostic redaction"; else fails=$((fails+1)); fi
