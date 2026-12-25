@@ -2039,7 +2039,10 @@ async function generateVisualThumbnails(ui,p,revision){
   for(const id of thumbCache.keys())if(!wanted.has(id))thumbCache.delete(id);
   for(const item of plan){const clip=p.clips[t.byId.get(item.clipId).index],entry=reusable.get(sources.get(clip.source.id))?.get(item.time);if(entry)thumbCache.set(item.clipId,entry);}
   paintVisualThumbnails(ui,p);
-  const pending=plan.filter(item=>!thumbCache.has(item.clipId));if(!pending.length)return;
+  // A picture can fail once on a busy device. Try it twice more, then leave the
+  // plain colour; without this one bad moment left the clip blank for good.
+  const failed=id=>{const e=thumbCache.get(id);return !!e&&!e.image&&e.tries<3;};
+  const pending=plan.filter(item=>!thumbCache.has(item.clipId)||failed(item.clipId));if(!pending.length)return;
   const controller=new AbortController(),job={controller,done:null};thumbJob=job;
   job.done=(async()=>{
     let video=null,loadedSrc=null;
@@ -2070,7 +2073,7 @@ async function generateVisualThumbnails(ui,p,revision){
           }
         }catch{unload(video);loadedSrc=null;}
         if(!active()||sources.get(clip.source.id)!==src)continue;
-        const entry={image,src,time:item.time};thumbCache.set(clip.id,entry);remember(entry);
+        const entry={image,src,time:item.time,tries:(thumbCache.get(clip.id)?.tries??0)+1};thumbCache.set(clip.id,entry);remember(entry);
         const button=ui.track.children[segment.index];if(button)applyVisualThumbnail(button,entry);
       }
     }catch{}finally{
@@ -2079,6 +2082,7 @@ async function generateVisualThumbnails(ui,p,revision){
     }
   })();
   await job.done;
+  if(thumbTimer===null&&revision===thumbRevision&&visualThumbnailAllowed(p)&&pending.some(item=>failed(item.clipId)))thumbTimer=setTimeout(()=>{thumbTimer=null;void generateVisualThumbnails(ui,p,revision);},700);
 }
 function syncVisualExtras(ui,t,time,rebuilt){
   if(!visualExtras(ui))return;

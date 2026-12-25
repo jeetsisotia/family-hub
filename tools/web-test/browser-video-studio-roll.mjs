@@ -37,6 +37,8 @@ try{
     const page=await browser.newPage({viewport:{width,height:844},isMobile:width===390,hasTouch:width===390}),errors=[];
     page.on('pageerror',e=>errors.push(e.message));
     await page.route('**/*',r=>(r.request().url().startsWith(origin+'/')||r.request().url().startsWith('blob:'+origin+'/'))?r.continue():r.abort());
+    // The first clip picture always fails once: it must come back by itself.
+    await page.addInitScript(()=>{const real=HTMLCanvasElement.prototype.toDataURL;window.__lostPictures=0;HTMLCanvasElement.prototype.toDataURL=function(...a){if(this.width===112&&this.height===64&&!window.__lostPictures){window.__lostPictures++;return 'data:,';}return real.apply(this,a);};});
     await page.goto(origin+'/video-studio.html');
     await page.locator('#files').setInputFiles(paths);
     const clips=page.locator('#clips button'),start=page.locator('#start'),end=page.locator('#end');
