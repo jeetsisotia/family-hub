@@ -736,7 +736,8 @@ function resizePreview(c){
   if(p!==previewFrameOwner||sharp||keen&&sharp93.frame){
     const base=p.clips.some(clip=>TONE_KEYS.some(k=>clip.grade[k]))?480:editorCore.restorationPreviewEdge?.(p)??960;
     const edge=typeof previewQualityEdge66==='function'?previewQualityEdge66(base):base;
-    previewFrameSize=sharp?previewSize93(p,c,edge):projectFrameSize(p,c,edge);
+    const small=!sharp&&typeof picture93!=='undefined'&&!player.paused&&picture93.small||edge;
+    previewFrameSize=sharp?previewSize93(p,c,edge):projectFrameSize(p,c,Math.min(edge,small));
     previewFrameOwner=p;if(keen)sharp93.frame=sharp;
   }
   const size=previewFrameSize;
@@ -855,7 +856,7 @@ function initPreviewQuality66(){
   });
   syncPreviewQuality66();
   // Stopping, turning the phone or resizing the stage: draw for the new size.
-  player.addEventListener('pause',settle93);
+  player.addEventListener('pause',pictureRest93);player.addEventListener('pause',settle93);
   if(typeof ResizeObserver==='function')new ResizeObserver(settle93).observe(canvas);
 }
 function paint(){
@@ -901,7 +902,18 @@ function finishClip(){
 // machine: Safari then never gets to deliver the next picture, and the preview
 // freezes while the sound goes on. So draw when a picture arrives. Without one,
 // moving titles still go on, the more rarely the longer one drawing takes.
-const picture93={asked:false,fresh:true,at:0,cost:0};
+// Where drawing is slow, the playing picture gets smaller, in two steps at most;
+// standing still it is as sharp as ever. A chosen quality is left alone.
+const picture93={asked:false,fresh:true,at:0,cost:0,slow:0,small:0};
+function pictureCost93(cost){
+  const x=picture93;x.cost=cost;x.slow=cost>20?x.slow+1:0;
+  if(x.slow<3||x.small===360||previewQuality66!=='auto')return;
+  x.slow=0;x.small=x.small||Math.max(canvas.width,canvas.height)<=480?360:480;previewFrameOwner=null;
+}
+function pictureRest93(){
+  const x=picture93;x.slow=0;if(!x.small||!player.paused)return;
+  x.small=0;previewFrameOwner=null;if(!still93(current())&&!sequenceRun&&!busy())paint();
+}
 function pictureDue93(){
   const x=picture93;if(typeof player.requestVideoFrameCallback!=='function')return true;
   if(!x.asked){x.asked=true;player.requestVideoFrameCallback(()=>{x.asked=false;x.fresh=true;});}
@@ -916,7 +928,7 @@ function tick(){
   if(player.paused){if(typeof stopIndependentAudio==='function')stopIndependentAudio();return;}
   if(typeof syncAudioPreview==='function'&&!syncAudioPreview())return;
   if(!pictureDue93()){frame=requestAnimationFrame(tick);return;}
-  if(paint()){picture93.cost=performance.now()-picture93.at;picture93.at=performance.now();frame=requestAnimationFrame(tick);}
+  if(paint()){pictureCost93(performance.now()-picture93.at);picture93.at=performance.now();frame=requestAnimationFrame(tick);}
 }
 function readExportSettings51(){
   if(!$('exportMode51')||typeof editorCore.exportSettings51!=='function')return null;
