@@ -90,11 +90,9 @@ try{
     await page.waitForFunction(()=>document.querySelector('#end').value==='3.25'&&!document.querySelector('#trim').matches(':disabled'));
     assert.match(await clips.nth(1).innerText(),/1\.50–3\.00s/);
     assert.equal(await page.locator('#projectSeek').getAttribute('max'),'6');
-    // Steady speed changes export since W90, wherever the browser can record.
-    const canRecord=await page.evaluate(()=>typeof HTMLCanvasElement.prototype.captureStream==='function'&&typeof window.MediaRecorder?.isTypeSupported==='function'&&['video/mp4','video/webm'].some(t=>MediaRecorder.isTypeSupported(t)));
-    assert.equal(await page.locator('#export').isEnabled(),canRecord);
-    if(canRecord)assert.equal(await page.locator('#export').textContent(),'Export project');
-    else assert.match(await page.locator('#exportHint').innerText(),/recording format is unavailable/i);
+    // Ordinary speed changes intentionally remain preview-only in realtime export.
+    assert.equal(await page.locator('#export').isDisabled(),true);
+    assert.match(await page.locator('#exportHint').innerText(),/speed|supported|export|recording format is unavailable/i);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'no viewport overflow');
     await page.locator('#undo').click();await page.waitForFunction(()=>document.querySelector('#end').value==='3.00'&&!document.querySelector('#trim').matches(':disabled'));
     assert.match(await clips.nth(1).innerText(),/1\.00–3\.00s/);
@@ -115,7 +113,7 @@ try{
     assert.equal(await clips.nth(1).innerText(),center);
     assert.match(await clips.nth(2).innerText(),/1\.50–3\.00s/);
     assert.equal(await page.locator('#projectSeek').getAttribute('max'),duration);
-    assert.equal(await page.locator('#export').isEnabled(),canRecord);
+    assert.equal(await page.locator('#export').isDisabled(),true);
     await page.locator('#undo').click();await page.waitForFunction(()=>!document.querySelector('#trim').matches(':disabled'));
     assert.match(await clips.first().innerText(),/1\.00–3\.25s/);
     assert.match(await clips.nth(2).innerText(),/1\.00–3\.00s/);

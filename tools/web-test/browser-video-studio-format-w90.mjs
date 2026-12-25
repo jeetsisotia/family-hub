@@ -1,5 +1,5 @@
 // The saved MP4 must really be H.264 and AAC, the formats phone galleries,
-// chat apps and Windows accept, at normal speed and at a changed speed. Uses
+// chat apps and Windows accept, and a changed speed must be refused. Uses
 // the unmodified editor, its default settings and its real Export and Save
 // buttons. The Chromium half needs installed Google Chrome: the bundled test
 // build has no H.264. This is not proof for a physical phone or for any app.
@@ -30,7 +30,7 @@ try{
    browser=await engine.launch({headless:process.env.VIDEO_NATIVE_HEADED!=='1',...(name==='Chromium'?{channel:'chrome'}:{})});
    console.log('INFO',name,'browser version',browser.version());
    const wrong=[];
-   for(const speed of ['1','0.5','2'])try{
+   for(const speed of ['1'])try{
     const page=await browser.newPage({viewport:{width:390,height:844},acceptDownloads:true}),errors=[];page.on('pageerror',e=>errors.push(e.message));
     await page.addInitScript(()=>{const made=window.__made=new Map(),create=URL.createObjectURL;URL.createObjectURL=b=>{const u=create.call(URL,b);made.set(u,b);return u;};});
     await page.goto(origin+'/video-studio.html');await page.locator('#files').setInputFiles(clip);await page.waitForFunction(()=>!document.querySelector('#editor').disabled);
@@ -71,7 +71,12 @@ try{
     if(name==='WebKit')await saving();else await saving().then(()=>console.log('INFO',name,'Save button wrote the same bytes'),e=>console.log('INFO',name,'Save button NOT PROVEN here:',String(e.message).split('\n')[0]));await page.close();
    }catch(e){wrong.push(speed+'x: '+String(e.message).slice(0,300));}
    if(wrong.length)throw Error(wrong.join(' | '));
-   console.log('PASS',name,'default export is H.264 and AAC at 1x, 0.5x and 2x');
+   // A changed speed is on hold: the button is off and says why.
+   const held=await browser.newPage({viewport:{width:390,height:844}});await held.goto(origin+'/video-studio.html');await held.locator('#files').setInputFiles(clip);await held.waitForFunction(()=>!document.querySelector('#editor').disabled);
+   await held.locator('#clipSpeed').selectOption('0.5');await held.waitForFunction(()=>document.querySelector('.clip-range').textContent.includes('0.5×'));
+   assert.equal(await held.locator('#export').isEnabled(),false);assert.match(await held.locator('#exportHint').textContent(),/^Speed-adjusted export is held .*set clips and tracks to 1x/);
+   await held.locator('#clipSpeed').selectOption('1');await held.waitForFunction(()=>!document.querySelector('#export').disabled);await held.close();
+   console.log('PASS',name,'default export is H.264 and AAC; a changed speed is refused with the reason');
   }catch(e){failed++;console.log('FAIL',name,String(e.message).slice(0,600));}
   finally{await browser?.close();}
  }

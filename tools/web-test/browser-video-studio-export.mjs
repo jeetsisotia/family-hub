@@ -141,10 +141,10 @@ try{
       await page.locator('#seek').evaluate(el=>{el.value='0';el.dispatchEvent(new Event('input',{bubbles:true}));});
       await page.waitForFunction(()=>{const v=document.querySelector('#player');return v.paused&&!v.seeking&&v.currentTime<.05;});
 
-      // Reversible slow/fast speed. Exact project-time seek still
-      // maps to original source coordinates.
+      // Reversible preview-only slow/fast speed. Exact project-time seek still
+      // maps to original source coordinates, and edited export stays disabled.
       await page.locator('#clipSpeed').selectOption('0.5');
-      assert.equal(await page.locator('#export').isEnabled(),await page.evaluate(()=>typeof HTMLCanvasElement.prototype.captureStream==='function'&&typeof window.MediaRecorder?.isTypeSupported==='function'&&['video/mp4','video/webm'].some(t=>MediaRecorder.isTypeSupported(t))),'a steady speed exports wherever the browser can record');
+      assert.equal(await page.locator('#export').isDisabled(),true);
       assert.equal(Number(await page.locator('#projectSeek').getAttribute('max')),6);
       await page.locator('#play').click();
       await page.waitForFunction(()=>{const v=document.querySelector('#player');return !v.paused&&v.playbackRate===.5&&v.currentTime>.15;});
