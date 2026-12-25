@@ -474,7 +474,7 @@ export async function sourceAudio86(file){
 export async function longAudio86(plan,sourceFile,{signal,Decoder=globalThis.AudioDecoder,Chunk=globalThis.EncodedAudioChunk}={}){
   if(typeof Decoder!=='function'||typeof Chunk!=='function')throw new Error('Block audio decoding is unavailable in this browser.');
   const tracks=new Map(),length=Math.round(plan.duration*plan.fps)*48000/plan.fps;
-  for(const s of plan.segments){const id=s.clip.source.id;if(s.speed!==1)throw new Error('Changed clip speeds need real-time pitch preservation.');if(s.clip.volume>0&&!tracks.has(id)){
+  for(const s of plan.segments){const id=s.clip.source.id;if(!(s.speed>=.25&&s.speed<=4))throw new Error('Unsupported clip speed.');if(s.clip.volume>0&&!tracks.has(id)){
     const a=await sourceAudio86(sourceFile(id));check(signal);
     if(a){if(typeof Decoder.isConfigSupported==='function'&&!(await bounded(Decoder.isConfigSupported(a.config),signal))?.supported)throw noAudio86('unsupported AAC');
       let g=48000,h=a.rate;while(h)[g,h]=[h,g%h];a.up=48000/g;a.down=a.rate/g;a.blocks=new Map();
@@ -501,21 +501,62 @@ export async function longAudio86(plan,sourceFile,{signal,Decoder=globalThis.Aud
     for(let i=first;i<to;i++)if(!seen.has(i))throw noAudio86('missing decoder output');
     if(a.blocks.size>1)a.blocks.delete(a.blocks.keys().next().value);a.blocks.set(index,pcm);return pcm;
   };
+  // n samples of one clip at 48 kHz, from sample `from` after its start.
+  const pull=async(a,clip,from,n)=>{
+    // Source position in units of 1/up sample, exact for the whole clip.
+    const base=Math.round((a.skip+(clip.start-a.delay)*a.rate)*a.up),at=i=>base+(from+i)*a.down;
+    const low=Math.floor(at(0)/a.up)-TAPS86,high=Math.floor(at(n-1)/a.up)+TAPS86+1,size=BLOCK86*AAC86,src=[0,1].map(()=>new Float32Array(high-low)),got=[0,1].map(()=>new Float32Array(n));
+    const min=Math.max(low,a.skip,0),max=Math.min(high,a.end);
+    for(let p=min;p<max;){const index=Math.floor(p/size),stop=Math.min(max,(index+1)*size),pcm=await block(a,index);for(let c=0;c<2;c++)src[c].set(pcm[c].subarray(p-index*size,stop-index*size),p-low);p=stop;}
+    for(let c=0;c<2;c++)for(let i=0;i<n;i++){
+      const x=at(i),whole=Math.floor(x/a.up),phase=x-whole*a.up;
+      if(!a.bank)got[c][i]=src[c][whole-low];else{const row=phase*2*TAPS86,first=whole-TAPS86+1-low;let y=0;for(let k=0;k<2*TAPS86;k++)y+=src[c][first+k]*a.bank[row+k];got[c][i]=y;}
+    }return got;
+  };
+  const stretched=new Map();
   const read=async(start,n)=>{
     const out=[new Float32Array(n),new Float32Array(n)];
     for(const s of plan.segments){
-      const a=tracks.get(s.clip.source.id),lo=Math.max(start,Math.round(s.projectStart*48000)),hi=Math.min(start+n,Math.round(s.projectEnd*48000));if(!a||lo>=hi||!s.clip.volume)continue;
-      // Source position in units of 1/up sample, exact for the whole clip.
-      const origin=Math.round((a.skip+(s.clip.start-a.delay)*a.rate)*a.up)-Math.round(s.projectStart*48000)*a.down,at=i=>origin+i*a.down;
-      const low=Math.floor(at(lo)/a.up)-TAPS86,high=Math.floor(at(hi-1)/a.up)+TAPS86+1,size=BLOCK86*AAC86,src=[0,1].map(()=>new Float32Array(high-low));
-      const min=Math.max(low,a.skip,0),max=Math.min(high,a.end);
-      for(let p=min;p<max;){const index=Math.floor(p/size),stop=Math.min(max,(index+1)*size),pcm=await block(a,index);for(let c=0;c<2;c++)src[c].set(pcm[c].subarray(p-index*size,stop-index*size),p-low);p=stop;}
-      for(let c=0;c<2;c++)for(let i=lo;i<hi;i++){
-        const x=at(i),whole=Math.floor(x/a.up),phase=x-whole*a.up;let y=0;
-        if(!a.bank)y=src[c][whole-low];else{const row=phase*2*TAPS86,base=whole-TAPS86+1-low;for(let k=0;k<2*TAPS86;k++)y+=src[c][base+k]*a.bank[row+k];}
-        out[c][i-start]+=y*s.clip.volume;
+      const a=tracks.get(s.clip.source.id),begin=Math.round(s.projectStart*48000),lo=Math.max(start,begin),hi=Math.min(start+n,Math.round(s.projectEnd*48000));if(!a||lo>=hi||!s.clip.volume)continue;
+      let got;
+      if(s.speed===1)got=await pull(a,s.clip,lo-begin,hi-lo);
+      else{
+        if(!stretched.has(s))stretched.set(s,stretch88((from,count)=>pull(a,s.clip,from,count),Math.round((s.clip.end-s.clip.start)*48000),s.speed));
+        got=await stretched.get(s)(lo-begin,hi-lo);check(signal);
       }
+      for(let c=0;c<2;c++)for(let i=0;i<hi-lo;i++)out[c][lo-start+i]+=got[c][i]*s.clip.volume;
     }return out;
   };
   return {sampleRate:48000,numberOfChannels:2,length,read};
+}
+// Changed speed at the original pitch (waveform-similarity overlap-add).
+// Each 40 ms piece is taken near its exact place in the source, moved at most
+// 12.5 ms so the waves join. Places are computed from the clip start, never
+// accumulated, so sound cannot drift from the picture at any length.
+const HOP88=960,SEEK88=600;
+export function stretch88(pull,length,speed){
+  const hann=Float32Array.from({length:2*HOP88},(_,i)=>.5-.5*Math.cos(Math.PI*i/HOP88)),limit=Math.max(0,length-2*HOP88);
+  let k,previous,tail,cache;const reset=()=>{k=-1;previous=-2*HOP88;tail=null;cache=null;};reset();
+  const piece=async()=>{
+    const ideal=Math.round((k+1)*HOP88*speed)-HOP88;let place=k<0?-HOP88:Math.max(0,Math.min(limit,ideal));
+    if(k>=0){
+      const lo=Math.max(0,Math.min(limit,ideal-SEEK88)),hi=Math.max(0,Math.min(limit,ideal+SEEK88)),natural=previous+HOP88;
+      const [cl,cr]=await pull(lo,hi-lo+HOP88),[nl,nr]=await pull(natural,HOP88);
+      const score=(at,step)=>{let xy=0,xx=1e-9;for(let i=0;i<HOP88;i+=step){const x=cl[at-lo+i]+cr[at-lo+i];xy+=x*(nl[i]+nr[i]);xx+=x*x;}return xy/Math.sqrt(xx);};
+      // Prefer the exact place unless another joins clearly better (silence).
+      let best=score(place,4)+1e-6,rough=place;for(let at=lo;at<=hi;at+=4){const v=score(at,4);if(v>best){best=v;rough=at;}}
+      if(rough!==place){best=-Infinity;for(let at=Math.max(lo,rough-4);at<=Math.min(hi,rough+4);at++){const v=score(at,1);if(v>best){best=v;place=at;}}}
+    }
+    const src=await pull(place,2*HOP88),out=[0,1].map(()=>new Float32Array(HOP88)),next=[0,1].map(()=>new Float32Array(HOP88));
+    for(let c=0;c<2;c++)for(let i=0;i<HOP88;i++){out[c][i]=(tail?tail[c][i]:0)+src[c][i]*hann[i];next[c][i]=src[c][HOP88+i]*hann[HOP88+i];}
+    tail=next;previous=place;cache={at:k*HOP88,out};k++;
+  };
+  // Sequential reader: asking for an earlier sample starts again from zero.
+  return async(from,n)=>{
+    const got=[new Float32Array(n),new Float32Array(n)];if(cache&&from<cache.at)reset();
+    for(let i=0;i<n;){
+      while(!cache||cache.at+HOP88<=from+i)await piece();
+      const at=from+i-cache.at,count=Math.min(n-i,HOP88-at);for(let c=0;c<2;c++)got[c].set(cache.out[c].subarray(at,at+count),i);i+=count;
+    }return got;
+  };
 }

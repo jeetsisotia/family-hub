@@ -4112,7 +4112,7 @@ async function recordOffline52(plan,mime,signal,onProgress){
   try{
     let audio=null;
     if(plan.offlineAudio53){
-      const pcm=plan.stream54?await mod.longAudio86(plan,id=>{const file=sources.get(id)?.file;if(!file)throw new Error('Source missing.');return file;},{signal}):await localExportAudioWork(inner=>renderExportAudio(plan,inner,true),signal);
+      const pcm=plan.stream54||plan.blockAudio88?await mod.longAudio86(plan,id=>{const file=sources.get(id)?.file;if(!file)throw new Error('Source missing.');return file;},{signal}):await localExportAudioWork(inner=>renderExportAudio(plan,inner,true),signal);
       audio=await mod.encodeAudio53(plan,pcm,{format:mime.slice(6),signal,onProgress:x=>onProgress?.(x*.15)});
     }
     if(plan.stream54){

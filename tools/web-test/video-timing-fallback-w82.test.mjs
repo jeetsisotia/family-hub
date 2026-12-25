@@ -24,7 +24,9 @@ test('W82 fallback refuses what the offline engine cannot reproduce',()=>{
  assert.throws(()=>m.timingFallbackPlan82(p,{...plan,duration:plan.duration+1}),/60 seconds/);
  const long=m.addClip(m.newProject(),source('l',61),'l');assert.throws(()=>m.timingFallbackPlan82(long,planOf(long)));
  const ramp=m.applySteppedSpeedRamp(m.addClip(m.newProject(),source('r',6),'r'),'r',[1,2,1],['r2','r3']),rampPlan=m.advancedExportPlan51(ramp,m.experimentalRampExportPlan(ramp),settings);
- assert.throws(()=>m.timingFallbackPlan82(ramp,rampPlan),/[Ss]peed/);
+ // W88: ramps are re-rendered with the same pitch; added tracks still are not.
+ const out=m.timingFallbackPlan82(ramp,rampPlan);assert.equal(out.blockAudio88,true);assert.equal(out.duration,rampPlan.duration);assert.deepEqual(out.segments.map(s=>s.speed),[1,2,1]);
+ assert.throws(()=>m.timingFallbackPlan82({...ramp,audioTracks:[]},rampPlan));
 });
 test('W82 only a timing refusal re-renders; every other failure and cancellation stays a failure',async()=>{
  const p=two(),plan=planOf(p);
@@ -76,4 +78,10 @@ test('W87 only an automatic format may change when the first choice has no exact
 test('W87 a recording a second behind the clock stops at once as a timing refusal',()=>{
  const at=script.indexOf('>RECORD_MAX_LAG87)');assert.ok(at>0);assert.match(script.slice(at,at+220),/realtimeTiming:true/);
  assert.match(script,/Export timed out; no file was saved\.'\),\{realtimeTiming:progressFrame\}/);
+});
+test('W88 an ordinary phone clip above the whole-file decode limit still has an exact rescue',()=>{
+ const big=m.addClip(m.newProject(),{...source('p',20),size:60*1024*1024},'p'),plan=planOf(big);
+ assert.throws(()=>m.offlineAudioPlan53(big),/exceeds 12 MiB/);
+ const out=m.timingFallbackPlan82(big,plan);assert.equal(out.blockAudio88,true);assert.equal(out.duration,20);assert.equal(out.offlineAudio53,true);
+ assert.equal(m.timingFallbackPlan82(two(),planOf(two())).blockAudio88,undefined,'small sources keep the existing mix');
 });

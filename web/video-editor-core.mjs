@@ -2776,17 +2776,21 @@ export function verifyFrameCadence51(plan,draws){
 // studio refuses such a file. This plan re-renders the same project snapshot
 // with fixed timestamps. Size, frame rate and bitrates are copied unchanged.
 // It throws (no fallback) whenever the offline engine cannot match the
-// request, including changed clip speed, whose pitch it cannot preserve.
+// request. Speed ramps keep their pitch (stretch88).
 export function timingFallbackPlan82(p,plan){
   if(plan.offline52||plan.requirePowerEfficient)throw new Error('No deterministic alternative for this engine.');
   // A long export keeps its own limits and is still written to disk. Its sound
   // is read from the source in blocks instead of one whole-timeline mix.
-  const base=plan.stream54?longSequenceExportPlan54(p):offlineAudioPlan53(p);
-  if(base.segments.some(s=>s.speed!==1))throw new Error('Changed clip speeds need real-time pitch preservation.');
+  // The same reader covers speed ramps, and phone clips too large to decode whole.
+  let base,blockAudio88=false;
+  if(plan.stream54)base=longSequenceExportPlan54(p);
+  else if(p.clips.some(c=>c.rampStep)){base=experimentalRampExportPlan(p);blockAudio88=true;}
+  else try{base=offlineAudioPlan53(p);}
+  catch(error){if(hasAudioEdits(p)||!/^Offline audio (source )?exceeds/.test(error.message))throw error;base=experimentalSequenceExportPlan(p);blockAudio88=true;}
   if(!plan.stream54&&base.duration>60||Math.abs(base.duration-plan.duration)>1e-6)throw new Error('Deterministic export covers projects up to 60 seconds.');
   const segments=base.segments.map((s,i)=>plan.segments?.[i]?.fit?{...s,fit:plan.segments[i].fit}:s);
   return {...base,segments,width:plan.width,height:plan.height,fps:plan.fps??30,videoBitrate:plan.videoBitrate,audioBitrate:plan.audioBitrate,
-    ...(plan.export51?{export51:true}:{}),offline52:true,offlineAudio53:true,hardware52:'no-preference'};
+    ...(plan.export51?{export51:true}:{}),offline52:true,offlineAudio53:true,hardware52:'no-preference',...(blockAudio88?{blockAudio88}:{})};
 }
 // Queue holds at most four immutable render snapshots and a shared result
 // budget. Media references are pinned by the studio until the job finishes.
