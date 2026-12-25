@@ -1216,10 +1216,29 @@ function coverRect93(w,h,outW,outH,{x=.5,y=.5,zoom=1}={}){
   return {x:(w-width)*x,y:(h-height)*y,width,height};
 }
 // Where the picture lands in the output, without knowing the moment in time.
+// A small clip is never enlarged, so its share of the picture depends on the
+// size of the saved file. The preview is drawn at other sizes: inside this
+// call every clip is placed as in a file of that size, then scaled.
+let fileFrame93=null;
+export function asInFile93(frame,draw){
+  const before=fileFrame93;fileFrame93=frame?.width>0&&frame?.height>0?frame:null;
+  try{return draw();}finally{fileFrame93=before;}
+}
+// The size a file of this project would have with this export choice.
+export function fileSize93(p,profile='standard'){
+  const wanted=EXPORT51_PROFILES[profile]?.edge??EXPORT51_PROFILES.standard.edge,edge=Math.min(wanted,exportFrameLimit51(p.clips)),size=projectFrameSize(p,p.clips[0],edge),area=size.width*size.height;
+  return area>EXPORT51_LIMITS.maxPixels?projectFrameSize(p,p.clips[0],Math.floor(Math.max(size.width,size.height)*Math.sqrt(EXPORT51_LIMITS.maxPixels/area))):size;
+}
+function fitAsInFile93(w,h,outW,outH,most){
+  const share=Math.min(1,most/Math.min(fileFrame93.width/w,fileFrame93.height/h)),scale=Math.min(outW/w,outH/h)*share;
+  const width=Math.min(outW,Math.max(1,Math.round(w*scale))),height=Math.min(outH,Math.max(1,Math.round(h*scale)));
+  return {width,height,left:Math.floor((outW-width)/2),top:Math.floor((outH-height)/2)};
+}
 export function clipFit93(c,w,h,outW,outH){
   if(c.reframeKeys||c.framing?.mode==='fill'||c.framing?.mode==='crop')return {width:outW,height:outH,left:0,top:0};
   // A blurred surround leaves no reason to keep a small clip small.
   if(c.framing?.mode==='blur'){const scale=Math.min(outW/w,outH/h),width=Math.min(outW,Math.max(1,Math.round(w*scale))),height=Math.min(outH,Math.max(1,Math.round(h*scale)));return {width,height,left:Math.floor((outW-width)/2),top:Math.floor((outH-height)/2)};}
+  if(fileFrame93)return fitAsInFile93(w,h,outW,outH,c.effects42?.enhance?.upscale?2:1);
   return c.effects42?.enhance?.upscale?fitFrameUpscale(w,h,outW,outH):fitFrame(w,h,outW,outH);
 }
 // Which part of the source is shown at this moment.

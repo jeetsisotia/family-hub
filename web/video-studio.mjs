@@ -717,6 +717,18 @@ function previewSize93(p,c,low){
   const small=projectFrameSize(p,c,low),edge=editorCore.sharpPreviewEdge93(small,canvas.getBoundingClientRect(),window.devicePixelRatio||1,low,Math.max(low,sharp93.limit));
   sharp93.edge=edge;return edge===low?small:projectFrameSize(p,c,edge);
 }
+// Draws for the screen, with every clip as large as in the saved file.
+function forScreen93(work){
+  if(typeof editorCore.asInFile93!=='function')return work();
+  let frame=null;try{frame=editorCore.fileSize93(project(),$('exportProfile')?.value);}catch{}
+  return editorCore.asInFile93(frame,work);
+}
+// Another export size can change how large a small clip is.
+let shownSize93='';
+function syncFileSize93(){
+  const size=$('exportProfile')?.value??'';if(size===shownSize93)return;const first=!shownSize93;shownSize93=size;
+  if(!first&&current()&&previewReady&&!loading&&!busy()&&!sequenceRun&&player.paused&&!document.hidden)paint();
+}
 function resizePreview(c){
   const p=project(),keen=typeof sharp93!=='undefined',sharp=keen&&sharp93.on&&still93(c);
   // A drag measures against the picture it started on.
@@ -755,12 +767,21 @@ function syncCompare93(){
   const changed=editorCore.lookChanged93(c),ready=changed&&!busy(),b=$('beforeAfter93'),split=shown&&x.split&&!x.hold;
   box.hidden=!c;b.setAttribute('aria-pressed',String(shown));b.setAttribute('aria-disabled',String(!ready));
   b.title=ready?'Hold to see the original, or tap to switch':changed?'Available when the current task ends':'This clip has no changes to compare yet';
+  placeCompare93();
   $('split93').hidden=!x.on;$('split93').setAttribute('aria-pressed',String(x.split));
   const visible=shown&&!!x.drawn;$('before93').hidden=$('tagBefore93').hidden=!visible;$('line93').hidden=$('tagAfter93').hidden=!visible||!split;
   if(shown&&!x.frame)x.frame=requestAnimationFrame(drawCompare93);
 }
+// Where people compare, nothing may lie over the picture: the buttons go beside
+// it, or under it when it fills the width. A button that is only held stays put.
+function placeCompare93(){
+  const box=$('compare93'),screen=canvas.parentElement,b=$('beforeAfter93');if(box.hidden||!canvas.width||!screen.clientWidth)return;
+  const W=screen.clientWidth,H=Math.min(screen.clientHeight,W*canvas.height/canvas.width),side=(W-H*canvas.width/canvas.height)/2,ready=editorCore.lookChanged93(current());
+  const place=!ready?'corner':side>=b.offsetWidth+4?'side':compare93.on?'under':'corner';
+  if(screen.dataset.compare93!==place)screen.dataset.compare93=place;
+}
 function drawCompare93(){
-  const x=compare93;x.frame=0;if(!x.on&&!x.hold)return;
+  const x=compare93;x.frame=0;if(!x.on&&!x.hold)return;placeCompare93();
   const c=current(),top=$('before93'),line=$('line93');
   if(!c||busy()){stopCompare93();return;}
   const held=c.id+'/'+canvas.width+'x'+canvas.height+'/'+player.currentTime+'/'+JSON.stringify([c.orient,c.framing]);
@@ -768,7 +789,7 @@ function drawCompare93(){
     try{
       if(top.width!==canvas.width||top.height!==canvas.height){top.width=canvas.width;top.height=canvas.height;}
       top.getContext('2d',{willReadFrequently:true});
-      if(drawFrame(player,top,editorCore.plainClip93(c),null,true)){const first=!x.drawn;x.drawn=held;if(first)syncCompare93();}
+      if(forScreen93(()=>drawFrame(player,top,editorCore.plainClip93(c),null,true))){const first=!x.drawn;x.drawn=held;if(first)syncCompare93();}
     }catch(e){stopCompare93();status(errorText(e));return;}
   }
   // Exactly over the picture, wherever the stage puts it.
@@ -779,9 +800,10 @@ function drawCompare93(){
   x.frame=requestAnimationFrame(drawCompare93);
 }
 function initCompare93(){
+  if(typeof ResizeObserver==='function')new ResizeObserver(()=>placeCompare93()).observe(canvas.parentElement);
   const b=$('beforeAfter93'),line=$('line93'),x=compare93;let press=null,tapped=0;
   const allowed=()=>{const c=current();if(c&&!busy()&&editorCore.lookChanged93(c))return true;status(c&&editorCore.lookChanged93(c)?'You can compare when the current task ends.':'This clip has no changes to compare yet.');return false;};
-  const start=()=>{const c=current();if(x.clip!==c.id)x.drawn='';x.clip=c.id;};
+  const start=()=>{const c=current();if(x.clip!==c.id)x.drawn='';x.clip=c.id;if(/no changes to compare|You can compare|opened locally/.test($('status').textContent))status('');};
   const toggle=()=>{if(x.on){stopCompare93();return;}start();x.on=true;syncCompare93();};
   b.addEventListener('pointerdown',e=>{
     if(e.button||!allowed())return;press={id:e.pointerId,at:performance.now()};start();x.hold=true;syncCompare93();
@@ -838,7 +860,8 @@ function paint(){
     if(keen&&!sharp93.settling&&!dragging93()&&(!still93(c)||sharp93.cost>30))sharp93.on=false;
     const from=performance.now();
     if(canvas.hidden)canvas.width=canvas.width;resizePreview(c);
-    if(!drawFrame(player,canvas,c)){if(keen&&sharp93.on){sharp93.on=false;sharp93.cost=Infinity;resizePreview(c);drawFrame(player,canvas,c);}return true;}
+    const draw=()=>drawFrame(player,canvas,c),show=()=>typeof forScreen93==='function'?forScreen93(draw):draw();
+    if(!show()){if(keen&&sharp93.on){sharp93.on=false;sharp93.cost=Infinity;resizePreview(c);show();}return true;}
     if(keen){if(sharp93.on&&!dragging93()){sharp93.cost=performance.now()-from;if(sharp93.settling)sharp93.limit=editorCore.sharpPreviewLimit93(sharp93.edge,sharp93.cost);}else if(!sharp93.on)settle93();}
     lastPaintedPreviewTime85=player.currentTime;canvas.hidden=false;updateClock();if(typeof paintMattePreview==='function')paintMattePreview(c);if(typeof paintScope47==='function')paintScope47(c);return true;}
   catch(e){previewStop();status(errorText(e));return false;}
@@ -1620,10 +1643,10 @@ async function renderAdvancedPreview(task){
     if(size.width>320||size.height>320||size.width*size.height>57600)throw new Error('Invalid advanced preview dimensions.');
     scratch=document.createElement('canvas');scratch.width=size.width;scratch.height=size.height;
     const {visualLayers:overlayLayers,visualEffects,textCues,...baseClip}=clip;
-    const ctx=scratch.getContext('2d');if(!ctx||!drawFrame(player,scratch,{...baseClip,title:''}))throw new Error('Frame unavailable.');
+    const ctx=scratch.getContext('2d');const screen=typeof forScreen93==='function'?forScreen93:work=>work();if(!ctx||!screen(()=>drawFrame(player,scratch,{...baseClip,title:''})))throw new Error('Frame unavailable.');
     // Grade the video pixels, not the letterbox or overlay. The same basic
     // colour/tone renderer runs first; titles are composited after grading.
-    const {left,top,width,height}=editorCore.clipFit93(clip,editorCore.clipSize93(clip).width,editorCore.clipSize93(clip).height,size.width,size.height);
+    const {left,top,width,height}=screen(()=>editorCore.clipFit93(clip,editorCore.clipSize93(clip).width,editorCore.clipSize93(clip).height,size.width,size.height));
     const image=ctx.getImageData(left,top,width,height);
     task.processor=module.createAdvancedGradePreview();
     const pixels=await task.processor.process(image.data,width,height,grade,{signal:controller.signal});
@@ -1873,6 +1896,7 @@ function syncExportAvailability68(p=project(),block=busy()||loading){
 function sync(){
   const p=project(),c=current(),block=busy()||loading;
   if(typeof syncCompare93==='function')syncCompare93();
+  if(typeof syncFileSize93==='function')syncFileSize93();
   syncClipList64(p);
   $('duration').textContent=stamp(totalDuration(p))+' total';
   syncProjectTransport();syncAutoEdit();syncDraft();if(typeof syncMedia61==='function')syncMedia61();if(typeof observeRecovery63==='function')observeRecovery63();if(typeof observeAutosave90==='function')observeAutosave90();
@@ -3454,7 +3478,7 @@ async function choose(id,{time=null,run=null}={}){
     if(c.visualEffects?.dissolve){
       const p=project(),previous=p.clips[p.clips.indexOf(c)-1];status('Preparing cross-dissolve preview…');
       try{
-        const prepared=await prepareDissolveFrames(previous,c,canvas.width,canvas.height,controller.signal);
+        const prepared=await prepareDissolveFrames(previous,c,canvas.width,canvas.height,controller.signal,true);
         if(previewAbort!==controller||controller.signal.aborted||project()!==p){prepared?.frames.forEach(f=>f.close());return false;}
         previewDissolve=prepared;
       }catch(e){
@@ -3519,7 +3543,7 @@ async function sampleMovingLayer(probe,source,signal,progress=()=>{}){
   }catch(e){frames.forEach(f=>f.close());if(expired)throw new Error('Moving overlay preparation timed out. Try a shorter video.');throw e;}
   finally{clearTimeout(timeout);signal?.removeEventListener('abort',cancel);if(scratch)scratch.width=scratch.height=1;}
 }
-async function prepareDissolveFrames(previous,incoming,width,height,signal){
+async function prepareDissolveFrames(previous,incoming,width,height,signal,screen=false){
   const duration=editorCore.visualDissolveDuration(previous,incoming);if(!duration)return null;
   if(previous.advancedGrade)throw new Error('Cross-dissolves from advanced-grade clips are not supported. Reset that grade or remove the dissolve.');
   const item=sources.get(previous.source.id);if(!item)throw new Error('Previous clip source is missing.');
@@ -3543,7 +3567,9 @@ async function prepareDissolveFrames(previous,incoming,width,height,signal){
       frames.push({image,close(){image.width=image.height=1;}});
       if(Math.abs(probe.currentTime-at)>.04)throw new Error('An outgoing dissolve frame was unavailable.');
       const decoded=await acquireDecoderFrame81(probe,previous.source,at,controller.signal);
-      try{if(!drawFrame(decoded.source,image,previous,null,true))throw new Error('An outgoing dissolve frame was unavailable.');}finally{decoded.release();}
+      // These pictures are small: place the clip as at full size.
+      const draw=()=>drawFrame(decoded.source,image,previous,null,true),done=()=>typeof editorCore.asInFile93!=='function'?draw():screen?forScreen93(draw):editorCore.asInFile93({width,height},draw);
+      try{if(!done())throw new Error('An outgoing dissolve frame was unavailable.');}finally{decoded.release();}
       signalCheck(controller.signal);
     }
     return {duration,frames};
