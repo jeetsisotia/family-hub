@@ -189,8 +189,8 @@ Source for the feature counts, pace and dates: `docs/FEATURE_AUDIT_2026-12-25.md
 | Build | Target | Scope | State on 25 Dec, 03:45 IST |
 |---|---|---|---|
 | 370 | 27 Dec | Category chooser; loan credits | **Released 25 Dec** |
-| 371 | 31 Dec | Stale-edit guard; assistant expense receipts; alert sounds; signed-writer check | CI green at `7a3c173b`; waiting for independent review |
-| 372 | 5 Jan | Backup v4 and atomic restore | CI green at `a84b1de7`; waiting for independent review |
+| 371 | 31 Dec | Stale-edit guard; assistant expense receipts; alert sounds; signed-writer check | **Released 25 Dec** |
+| 372 | 5 Jan | Backup v4 and atomic restore | Review findings fixed at `b705d8f5`; waiting for re-review |
 | 373 | 8 Jan | One Explore catalogue, redirected hub links | PR #296; first device run |
 | 374 | 12 Jan | Twelve Settings sections; profile and contact saving; App health | on `build374`; device run comes with 375 |
 | 375 | 19 Jan | Labs, medicine packs, dose history | PR #297; first device run |
