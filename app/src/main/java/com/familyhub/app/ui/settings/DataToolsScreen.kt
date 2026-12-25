@@ -8,6 +8,7 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -20,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -465,8 +467,9 @@ fun DataToolsScreen(env: AppEnv) {
                             color = MaterialTheme.colorScheme.error,
                             fontWeight = FontWeight.SemiBold
                         )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(confirmedLegacy, { confirmedLegacy = it })
+                        // The sentence is part of the control, so tapping it ticks the box too.
+                        Row(Modifier.fillMaxWidth().toggleable(confirmedLegacy, role = Role.Checkbox) { confirmedLegacy = it }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(confirmedLegacy, null, Modifier.padding(end = 10.dp))
                             Text("I understand this legacy restore remains unverified.", style = MaterialTheme.typography.bodySmall)
                         }
                     }
@@ -552,6 +555,7 @@ fun DataToolsScreen(env: AppEnv) {
                             var transactionConflicts = 0
                             var otherScope = 0
                             var failed = 0
+                            var firstProblem: String? = null
                             val written = ArrayList<RP.Entry>()
                             for (e in toAdd) {
                                 val id = e.rec["id"] as? String
@@ -575,8 +579,9 @@ fun DataToolsScreen(env: AppEnv) {
                                         RP.WriteDecision.CONFLICT -> transactionConflicts++
                                         RP.WriteDecision.OTHER_SCOPE -> otherScope++
                                     }
-                                } catch (_: Exception) {
+                                } catch (x: Exception) {
                                     failed++
+                                    if (firstProblem == null) firstProblem = x.message?.take(120)
                                 }
                                 if (!sameSession()) break
                             }
@@ -715,7 +720,8 @@ fun DataToolsScreen(env: AppEnv) {
                                     "Legacy v3 restore remains unverified: ${plural(created, "entry was", "entries were")} created; " +
                                         "$exactLocal phone pictures and $exactMemory memory pictures matched read-back. " +
                                         "Integrity cannot be verified" +
-                                        (if (totalPending > 0 || !sessionOk) "; $totalPending items are pending or conflicted. Restore again after checking the account and connection." else ".")
+                                        (if (totalPending > 0 || !sessionOk) "; $totalPending items are pending or conflicted. Restore again after checking the account and connection." else ".") +
+                                        (firstProblem?.let { " First problem: ${it.trimEnd('.')}." } ?: "")
                                 sessionOk && totalPending == 0 && finalRecords != null ->
                                     "Restore verified: ${plural(finalWrittenExact, "new entry", "new entries")} matched exact server values; " +
                                         "$exactLocal phone pictures and $exactMemory memory pictures matched exact read-back."
@@ -723,6 +729,7 @@ fun DataToolsScreen(env: AppEnv) {
                                     "Restore incomplete: ${plural(created, "entry was", "entries were")} created, but $totalPending items are pending, conflicted, or unverified. " +
                                         "$exactLocal phone pictures and $exactMemory memory pictures matched read-back." +
                                         (if (newlyWrittenMemory > exactMemory) " Some newly written memory parts may be orphaned; cleanup can remove them after review." else "") +
+                                        (firstProblem?.let { " First problem: ${it.trimEnd('.')}." } ?: "") +
                                         " Reopen Restore to safely retry."
                             }
                             raw = finalRecords ?: afterRecords
