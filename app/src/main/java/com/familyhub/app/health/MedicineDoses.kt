@@ -120,7 +120,10 @@ object MedicineDoses {
 
     private suspend fun queue(ref: DocumentReference, plan: (Map<String, Any?>) -> MedicineLedger.Plan?, afterAttempt: Boolean): Outcome {
         val doc = try { ref.get(Source.CACHE).await().data.orEmpty() }
-        catch (e: FirebaseFirestoreException) { throw IllegalStateException("This medicine is not on the phone yet. Try again when online.") }
+        catch (e: FirebaseFirestoreException) { throw IllegalStateException(
+            if (afterAttempt) "No answer yet. This may already be saved: check the dose before you tap again."
+            else "This medicine is not on the phone yet. Try again when online."
+        ) }
         val p = plan(doc) ?: return Outcome.ALREADY
         check(!p.requiresOnline) {
             if (afterAttempt) "Not confirmed yet: the server did not answer. Check this dose again when the connection is better."
