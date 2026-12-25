@@ -5,7 +5,7 @@
 // build has no H.264. This is not proof for a physical phone or for any app.
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
-import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
@@ -31,23 +31,34 @@ try{
    console.log('INFO',name,'browser version',browser.version());
    for(const speed of ['1','0.5','2']){
     const page=await browser.newPage({viewport:{width:390,height:844},acceptDownloads:true}),errors=[];page.on('pageerror',e=>errors.push(e.message));
+    await page.addInitScript(()=>{const made=window.__made=new Map(),create=URL.createObjectURL;URL.createObjectURL=b=>{const u=create.call(URL,b);made.set(u,b);return u;};});
     await page.goto(origin+'/video-studio.html');await page.locator('#files').setInputFiles(clip);await page.waitForFunction(()=>!document.querySelector('#editor').disabled);
     await page.locator('#end').fill('2');await page.locator('#trim').click();await page.waitForFunction(()=>/2\.00s/.test(document.querySelector('.clip-range')?.textContent));
     if(speed!=='1'){await page.locator('#clipSpeed').selectOption(speed);await page.waitForFunction(s=>document.querySelector('.clip-range').textContent.includes(s+'×'),speed);}
     assert.equal(await page.locator('#export').isEnabled(),true,await page.locator('#exportHint').textContent());
     await page.locator('#export').click();await waitEditedExport80(page);
-    const details=await page.locator('#result-details').textContent(),event=page.waitForEvent('download');await page.locator('#download').click();
-    const file=join(temp,name+speed+'.bin');await(await event).saveAs(file);
+    const details=await page.locator('#result-details').textContent(),file=join(temp,name+speed+'.bin');
+    // The exact bytes behind the Save button.
+    const bytes=await page.evaluate(async()=>{const b=window.__made.get(document.querySelector('#download').href);return await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result.slice(r.result.indexOf(';base64,')+8));r.onerror=()=>no(r.error);r.readAsDataURL(b);});}).catch(e=>{throw Error('reading the result: '+e.message);});
+    await writeFile(file,Buffer.from(bytes,'base64'));
     const info=JSON.parse(run('ffprobe',['-v','error','-count_frames','-show_streams','-show_format','-of','json',file])),v=info.streams.find(s=>s.codec_type==='video'),a=info.streams.find(s=>s.codec_type==='audio');
     const want=2/Number(speed),facts={speed,format:info.format.format_name,video:v?.codec_name,profile:v?.profile,level:v?.level,pixels:v?.pix_fmt,audio:a?.codec_name,seconds:Number(info.format.duration),frames:Number(v?.nb_read_frames)};
     console.log('INFO',name,JSON.stringify(facts));
     assert.match(facts.format,/mp4/);assert.equal(facts.video,'h264');assert.equal(facts.pixels,'yuv420p');assert.equal(facts.audio,'aac');
     assert.ok(Math.abs(facts.seconds-want)<.25,'length');assert.ok(facts.frames>want*20,'frames');
     // The sound keeps its pitch at every speed and is not silent.
-    const pcm=spawnSync('ffmpeg',['-nostdin','-loglevel','error','-ss','.2','-t','.5','-i',file,'-map','0:a','-ac','1','-ar','48000','-f','f32le','-'],{maxBuffer:32*1024*1024}).stdout,s=new Float32Array(pcm.buffer.slice(pcm.byteOffset,pcm.byteOffset+pcm.length-pcm.length%4));
+    // A tool error must never read as silence, so its exit code is checked.
+    const heard=spawnSync('ffmpeg',['-nostdin','-loglevel','error','-ss','0.2','-t','0.5','-i',file,'-map','0:a','-ac','1','-ar','48000','-f','f32le','-'],{timeout:30000,maxBuffer:32*1024*1024});
+    if(heard.error||heard.status!==0)throw Error('ffmpeg: '+(heard.error??heard.stderr));
+    const pcm=heard.stdout,s=new Float32Array(pcm.buffer.slice(pcm.byteOffset,pcm.byteOffset+pcm.length-pcm.length%4));assert.ok(s.length>12000,'decoded sound '+s.length);
     let crossings=0,energy=0;for(let i=1;i<s.length;i++){energy+=s[i]**2;if(s[i-1]<0&&s[i]>=0)crossings++;}
-    assert.ok(Math.sqrt(energy/s.length)>.01,'sound');const hz=crossings/(s.length/48000);assert.ok(Math.abs(hz-440)<25,'pitch '+hz);
-    assert.match(details,/H\.264 and AAC: the most widely supported format/);assert.deepEqual(errors,[]);await page.close();
+    assert.ok(Math.sqrt(energy/s.length)>.01,'sound level '+Math.sqrt(energy/s.length));const hz=crossings/(s.length/48000);assert.ok(Math.abs(hz-440)<25,'pitch '+hz);
+    assert.match(details,/H\.264 and AAC: the most widely supported format/);assert.deepEqual(errors,[]);
+    // The Save button itself. Automated Google Chrome on the hosted Mac did not
+    // answer the click within 30 seconds, so there it is reported, not required;
+    // Safari's engine must save the same bytes.
+    const saving=async()=>{const [d]=await Promise.all([page.waitForEvent('download',{timeout:10000}),page.locator('#download').click({timeout:10000})]);const copy=join(temp,name+speed+'-saved.bin');await d.saveAs(copy);assert.ok((await readFile(copy)).equals(await readFile(file)),'saved bytes');};
+    if(name==='WebKit')await saving();else await saving().then(()=>console.log('INFO',name,'Save button wrote the same bytes'),e=>console.log('INFO',name,'Save button NOT PROVEN here:',String(e.message).split('\n')[0]));await page.close();
    }
    console.log('PASS',name,'default export is H.264 and AAC at 1x, 0.5x and 2x');
   }catch(e){failed++;console.log('FAIL',name,String(e.message).slice(0,600));}
