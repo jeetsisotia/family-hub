@@ -1,0 +1,5 @@
+# Unsigned commits accepted by exact id. "history" also accepts everything before it; "commit" accepts only that one.
+# Add a line only after two authorised reviewers have read the change.
+history b590f0842fe3753c4d4967ffbb0e7838707a42a2  # Video Studio (#289) at the handover from Codex, 24 Dec 2026
+commit 0c8490471c8b63e3f4246a0cbe703135efd06e69  # Video Studio path filters; author unknown; diff read by both Claude sessions, 24 Dec 2026
+history 28905710d953e08f8daa1c89c74e6a4c1e95b3b5  # recovered backup work, used by Build 372 after review
