@@ -1,0 +1,60 @@
+// W43 opt-in real-browser acceptance using synthetic clips only.
+import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {spawnSync} from 'node:child_process';
+import {createRequire} from 'node:module';
+const {chromium,webkit}=createRequire(import.meta.url)('playwright');
+const temp=await mkdtemp(join(tmpdir(),'sarah-effects-'));
+const input=join(temp,'green.mp4');
+const assets=new Set(['video-studio.html','video-studio.css','video-studio.mjs','video-export-verify.mjs','video-editor-core.mjs','video-draft.mjs','video-draft-fingerprint.mjs','video-grade-advanced.mjs','video-grade-preview.mjs','video-grade-worker.mjs','video-auto-edit.mjs','video-auto-edit-apply.mjs','video-auto-edit-sampler.mjs','video-offline-export.mjs']);
+const server=createServer(async(req,res)=>{
+ const name=req.url.slice(1);if(req.method!=='GET'||!assets.has(name)){res.writeHead(404).end();return;}
+ try{res.writeHead(200,{'Content-Type':name.endsWith('.html')?'text/html':name.endsWith('.css')?'text/css':'text/javascript','Cache-Control':'no-store'});res.end(await readFile(new URL('../../web/'+name,import.meta.url)));}
+ catch{res.end();}
+});
+function cmd(c,args){
+ const r=spawnSync(c,args,{timeout:30000,maxBuffer:1024*1024});if(r.error||r.status!==0)throw new Error(r.error??r.stderr.toString());return r.stdout;
+}
+const ff=args=>cmd('ffmpeg',['-nostdin','-loglevel','error','-y',...args]);
+try{
+ ff(['-f','lavfi','-i','color=c=0x00ff00:s=640x360:r=30:d=4','-f','lavfi','-i','anullsrc=r=48000:cl=mono','-vf','drawbox=x=200:y=90:w=240:h=180:color=red:t=fill','-c:v','libx264','-c:a','aac','-shortest','-movflags','+faststart','-pix_fmt','yuv420p',input]);
+ await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
+ const origin='http://127.0.0.1:'+server.address().port,system=process.argv.includes('--system-chromium');
+ for(const [name,engine] of system?[['Chromium',chromium]]:process.argv.includes('--webkit-only')?[['WebKit',webkit]]:[['Chromium',chromium],['WebKit',webkit]]){
+   const browser=await engine.launch({headless:true,...(system?{executablePath:'/usr/bin/chromium'}:{})});
+   try{
+     for(const width of [390,1280]){
+       const page=await browser.newPage({viewport:{width,height:844},isMobile:width===390,hasTouch:width===390,acceptDownloads:true}),errors=[];
+       page.on('pageerror',e=>errors.push(e.message));await page.route('**/*',r=>(r.request().url().startsWith(origin+'/')||r.request().url().startsWith('blob:'+origin+'/'))?r.continue():r.abort());
+       await page.goto(origin+'/video-studio.html');await page.locator('#files').setInputFiles(input);
+       await page.waitForFunction(()=>!document.querySelector('#fxApply').disabled&&!document.querySelector('#effects42Panel').hidden);
+       await page.locator('#fxMask').selectOption('chroma');await page.locator('#fxBackground').selectOption('color');await page.locator('#fxBgColor').fill('#0000ff');await page.locator('#fxApply').click();
+       try{await page.waitForFunction(()=>{const c=document.querySelector('#preview'),ctx=c.getContext('2d'),p=ctx.getImageData(6,6,1,1).data,q=ctx.getImageData(c.width/2,c.height/2,1,1).data;return p[2]>180&&p[1]<80&&q[0]>180&&q[2]<80;});}
+       catch(error){const info=await page.evaluate(()=>{const c=document.querySelector('#preview'),ctx=c.getContext('2d');return {corner:[...ctx.getImageData(6,6,1,1).data],center:[...ctx.getImageData(c.width/2,c.height/2,1,1).data],dimensions:[c.width,c.height],status:document.querySelector('#status').textContent,mask:document.querySelector('#fxMask').value,background:document.querySelector('#fxBackground').value,gpu:document.querySelector('#fxGpu').textContent};});throw Error('Chroma pixel assertion: '+JSON.stringify(info),{cause:error});}
+       const w=32,h=18,alpha=Array.from({length:w*h},(_,i)=>i%w>=10&&i%w<22&&Math.floor(i/w)>=5&&Math.floor(i/w)<13?'ff':'00').join('');
+       const mime={name:'subject.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({schema:'sarah-subject-matte-v1',width:w,height:h,frames:[{time:0,alpha},{time:3.9,alpha}]}))};
+       await page.locator('#fxMatteFile').setInputFiles(mime);await page.waitForFunction(()=>document.querySelector('#fxMask').value==='cutout'&&!document.querySelector('#fxMattePreview').hidden);
+       await page.locator('#fxFeather').fill('2');await page.locator('#fxRefine').click();
+       await page.waitForFunction(()=>{const c=document.querySelector('#preview'),ctx=c.getContext('2d'),p=ctx.getImageData(6,6,1,1).data,q=ctx.getImageData(c.width/2,c.height/2,1,1).data;return p[2]>180&&p[1]<80&&q[0]>180&&q[2]<80;});
+
+       await page.locator('#exportProfile').selectOption('compact');
+       if(await page.locator('#export').isDisabled()){
+         if(!await page.locator('#export51Controls').evaluate(el=>el.open))await page.locator('#export51Controls > summary').click();
+         await page.locator('#exportFallback55').click();
+         await page.waitForFunction(()=>!document.querySelector('#status').textContent.startsWith('Checking local mixed-audio'),null,{timeout:15000});
+       }
+       assert.equal(await page.locator('#export').isEnabled(),true,'Compatible edited export required: '+await page.locator('#status').textContent());
+       if(width===390)await page.locator('#export').tap();else if(name==='WebKit')await page.locator('#export').press('Enter');else await page.locator('#export').click();
+       try{await page.waitForFunction(()=>!document.querySelector('#export-panel').getClientRects().length,null,{timeout:65000});assert.equal(await page.locator('#download').isVisible(),true);}
+       catch(error){throw Error('Effects export failed: '+JSON.stringify({engine:name,width,status:await page.locator('#status').textContent(),details:await page.locator('#exportSpec51').textContent()}),{cause:error});}
+       const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#download').click()]);const output=join(temp,'effects-'+width+'.'+download.suggestedFilename().split('.').pop());await download.saveAs(output);
+       const pixel=(x,y)=>cmd('ffmpeg',['-nostdin','-loglevel','error','-ss','1','-i',output,'-vf',`crop=2:2:${x}:${y},format=rgb24`,'-frames:v','1','-f','rawvideo','-']);
+       const corner=pixel('0','0'),center=pixel('(iw-2)/2','(ih-2)/2');assert.ok(corner[2]>140&&corner[1]<100);assert.ok(center[0]>140&&center[2]<100);
+       assert.deepEqual(errors,[]);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));console.log('PASS',name,width,await page.locator('#fxGpu').textContent());await page.close();
+     }
+   }finally{await browser.close();}
+ }
+}finally{if(server.listening)await new Promise(resolve=>server.close(resolve));await rm(temp,{recursive:true,force:true});}
