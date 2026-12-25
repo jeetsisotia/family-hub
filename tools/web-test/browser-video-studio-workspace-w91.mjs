@@ -60,6 +60,12 @@ try{
    // Clip pictures show the clip. Safari's engine used to draw them black.
    const colours=await page.evaluate(()=>Promise.all([...document.querySelectorAll('#visualTrack [data-thumbnail]')].map(async e=>{const i=new Image();i.src=/url\("?([^")]+)/.exec(e.style.backgroundImage)[1];await i.decode();const c=document.createElement('canvas');c.width=112;c.height=64;const x=c.getContext('2d');x.drawImage(i,0,0);return Math.max(...x.getImageData(0,0,112,64).data.filter((v,k)=>k%4!==3));})));
    assert.equal(colours.length,3,'clip pictures');assert.ok(colours.every(v=>v>100),'black clip pictures '+colours);
+   // Good news leaves by itself; a problem stays until closed. Neither moves the page.
+   const say=text=>page.evaluate(t=>{document.querySelector('#status').textContent=t;},text),toast=page.locator('#toast91');
+   await say('Trim could not be applied.');await page.waitForTimeout(4500);assert.equal(await toast.isVisible(),true,'a problem stays');await page.locator('#toastClose91').click();assert.equal(await toast.isVisible(),false);
+   await say('Trim applied.');assert.equal(await toast.isVisible(),true);await page.waitForTimeout(4500);assert.equal(await toast.isVisible(),false,'good news leaves');
+   // Sliders that cannot work here say why.
+   assert.equal(await page.evaluate(()=>document.querySelector('#colourNote91').hidden===!document.querySelector('#grades').disabled),true,'colour note');
    // 3. Previous/next, resizing by touch and keyboard, folding, full screen.
    await page.locator('#openExport91').click();await page.locator('#tabs91 [data-tab=edit]').click();await page.locator('#switch91 [data-tab=edit]').click();
    while(await page.locator('#clipPrev91').isEnabled())await page.locator('#clipPrev91').click();

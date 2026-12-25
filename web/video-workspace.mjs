@@ -15,7 +15,7 @@ const ICONS={
   text:'M5 7V4h14v3M12 4v16M9 20h6',effects:'M11 4l1.8 5.2L18 11l-5.2 1.8L11 18l-1.8-5.2L4 11l5.2-1.8zM18.500 3v4M16.500 5h4M19 16v4M17 18h4',
   adjust:'M4 7h9M17 7h3M15 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM4 17h3M11 17h9M9 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
   undo:'M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3',redo:'M15 14l5-5-5-5M20 9H10a6 6 0 0 0 0 12h3',
-  full:'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',size:'M5 14l7-7 7 7',share:'M12 15V3M7.500 7.500 12 3l4.500 4.500M5 12v8h14v-8',back:'M19 12H5M11 6l-6 6 6 6'};
+  full:'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',size:'M5 14l7-7 7 7',close:'M6 6l12 12M18 6 6 18',share:'M12 15V3M7.500 7.500 12 3l4.500 4.500M5 12v8h14v-8',back:'M19 12H5M11 6l-6 6 6 6'};
 const icon=name=>'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+ICONS[name]+'"/></svg>';
 const make=(tag,props={},...children)=>{const e=Object.assign(document.createElement(tag),props);e.append(...children);return e;};
 const label=id=>$(id)?.closest('label');
@@ -94,7 +94,7 @@ export function startWorkspace91(){
   const cardArt=make('span',{className:'cardart91'}),cardText=make('span',{className:'cardtext91'});
   const card91=make('div',{id:'clipCard91',className:'clipcard91'},button('clipPrev91','Previous clip','prev'),cardArt,cardText,button('clipNext91','Next clip','next'));
   const scope=make('p',{id:'scope91',className:'scope91'});
-  const sheet=make('div',{id:'sheet91',className:'sheet91',tabIndex:-1},status,empty,card91,scope,chips,...main.children);
+  const sheet=make('div',{id:'sheet91',className:'sheet91',tabIndex:-1},empty,card91,scope,chips,...main.children);
   const tabs=make('nav',{id:'tabs91',className:'tabs91'});tabs.setAttribute('aria-label','Editing categories');
   for(const [id,name] of TABS91){const b=make('button',{type:'button',innerHTML:icon(id)+'<span>'+name+'</span>'});b.dataset.tab=id;tabs.append(b);}
   const swap=make('div',{id:'switch91',className:'switch91'});swap.setAttribute('role','group');swap.setAttribute('aria-label','Selected clip');
@@ -103,6 +103,16 @@ export function startWorkspace91(){
   const menu=button('menu91','Projects and settings','menu');document.querySelector('.top-inner').prepend(menu);
   const heading=document.querySelector('.top h1');if(!/SARAH/.test(heading.textContent))heading.prepend(make('span',{className:'brand91',textContent:'SARAH AI '}));
   const open=make('button',{id:'openExport91',type:'button',className:'primary',innerHTML:icon('share')+'<span>Export</span>'});document.querySelector('.top-inner').append(open);
+  // Messages appear over the preview instead of taking a line in every tab.
+  // Only plain good news leaves by itself; anything else waits for a tap.
+  const toast=make('div',{id:'toast91',className:'toast91'}),hush=button('toastClose91','Close message','close');toast.append(status,hush);screen.append(toast);
+  let leaving;const tell=()=>{clearTimeout(leaving);const text=status.textContent.trim();toast.hidden=!text||/^Choose videos/.test(text);
+    if(/^(\d+ clip\(s\) opened locally\.|.{0,60}\b(applied|added|removed|duplicated|split|undone|redone|restored|saved)\.?)$/i.test(text)&&!/\b(not|no|cannot|could|fail\w*|error)\b/i.test(text))leaving=setTimeout(()=>{toast.hidden=true;},4000);};
+  hush.addEventListener('click',()=>{toast.hidden=true;});new MutationObserver(tell).observe(status,{childList:true,characterData:true,subtree:true});
+  // Say why sliders are off instead of looking broken.
+  const colourNote=make('p',{id:'colourNote91',className:'notice',textContent:'Brightness, contrast and saturation do not work in this browser yet. The tone sliders below do, as a preview.',hidden:true});$('grades').before(colourNote);
+  list.find(p=>p.items.includes($('grades')))?.items.push(colourNote);
+  const offColour=()=>{colourNote.hidden=!($('grades').disabled&&!$('tone').disabled);};new MutationObserver(offColour).observe($('grades'),{attributes:true,attributeFilter:['disabled']});new MutationObserver(offColour).observe($('tone'),{attributes:true,attributeFilter:['disabled']});
   const slot=controls.firstChild,part=list.find(p=>p.tab==='edit'&&p.name==='Trim');
   const state={tab:'media',last:'media',part:{},scroll:{},clip:'edit'};
   const visible=e=>!e.closest('[hidden]');
