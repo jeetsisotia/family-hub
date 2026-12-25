@@ -36,10 +36,7 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright@1.62.1
-      - run: npx playwright install webkit
-      - run: node tools/web-test/encoder-close-check.mjs
-        env:
-          VIDEO_NATIVE_HEADED: '1'
+      - run: npx playwright install chromium webkit
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: video-native-tools
@@ -48,7 +45,7 @@ jobs:
         env:
           FFMPEG_SHA256: ${{ needs.native-tools.outputs.ffmpeg }}
           FFPROBE_SHA256: ${{ needs.native-tools.outputs.ffprobe }}
-      - run: for i in 1 2 3 4 5 6 7 8; do VIDEO_ENGINE=webkit node tools/web-test/browser-video-studio-reverse-w93.mjs; done
-      - run: for i in 1 2 3; do node tools/web-test/browser-video-studio-export-w54.mjs --width=1280; done
-        env:
-          VIDEO_ENGINE: webkit
+      - run: |
+          for c in 9c85c64afe9fd24723d19425dd3a4098f8eb9227 462eb298ca4b6b74101648793cbfbc905d8c3bf9; do git fetch -q --depth=1 origin $c; mkdir -p "$RUNNER_TEMP/$c"; git archive $c web | tar x -C "$RUNNER_TEMP/$c"; done
+          mkdir -p "$RUNNER_TEMP/new"; cp -R web "$RUNNER_TEMP/new/web"
+          for head in 0 1; do echo "headed $head"; for c in 9c85c64afe9fd24723d19425dd3a4098f8eb9227 462eb298ca4b6b74101648793cbfbc905d8c3bf9 new; do VIDEO_NATIVE_HEADED=$head node tools/web-test/playing-check.mjs "$RUNNER_TEMP/$c" "$RUNNER_TEMP/clip.mp4"; done; done
