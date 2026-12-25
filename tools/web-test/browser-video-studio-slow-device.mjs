@@ -20,6 +20,8 @@ const server=createServer(async(req,res)=>{
 function cmd(c,args){
  const r=spawnSync(c,args,{timeout:60000,maxBuffer:64*1024*1024});if(r.error||r.status!==0)throw new Error(r.error??r.stderr.toString());return r.stdout;
 }
+// Each width is its own case, so both fit the unchanged case limit.
+const only=Number(process.argv.find(a=>a.startsWith('--width='))?.slice(8))||0;assert.ok([0,390,1280].includes(only),'unknown width');
 const ff=args=>cmd('ffmpeg',['-nostdin','-loglevel','error','-y',...args]);
 try{
  for(const [path,c,hz] of [[red,'red',440],[blue,'blue',660]])
@@ -29,7 +31,7 @@ try{
  for(const [name,engine] of system?[['Chromium',chromium]]:process.argv.includes('--webkit-only')?[['WebKit',webkit]]:[['Chromium',chromium],['WebKit',webkit]]){
    const browser=await engine.launch({headless:process.env.VIDEO_NATIVE_HEADED!=='1',...(system?{executablePath:'/usr/bin/chromium'}:{})});
    try{
-     for(const width of [390,1280]){
+     for(const width of only?[only]:[390,1280]){
        for(const encoders of ['available','missing','unreadable','stalled','sparse']){
          const page=await browser.newPage({viewport:{width,height:844},isMobile:width===390,hasTouch:width===390,acceptDownloads:true}),errors=[];
          page.on('pageerror',e=>errors.push(e.message));await page.route('**/*',r=>(r.request().url().startsWith(origin+'/')||r.request().url().startsWith('blob:'+origin+'/'))?r.continue():r.abort());
