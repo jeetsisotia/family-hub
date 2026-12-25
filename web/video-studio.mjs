@@ -4298,7 +4298,7 @@ async function renderExport82(p,plan,mime,signal,onProgress){
   }
   // Never record what only exact rendering can mix.
   if(plan.exactOnly92)throw new Error('Keep this page open and visible to export a changed speed. No file was saved.');
-  try{return await render(plan,mime,signal,onProgress);}
+  try{const done=await render(plan,mime,signal,onProgress);return !plan.offline52&&await lighter93()?{...done,lighter93:true}:done;}
   catch(error){
     if(signal.aborted||document.hidden||error?.realtimeTiming!==true)throw error;
     let fallback,target=format;
@@ -4633,7 +4633,7 @@ $('export').onclick=async()=>{
     if(token!==generation||controller.signal.aborted){if(r.release)resultCleanup54=r.release().catch(()=>{});return;}
     resultRelease54=r.release??null;
     const file=new File([r.blob],'sarah-video-edited.'+r.ext,{type:r.blob.type});
-    showResult(file,plan.width+' × '+plan.height+' · '+r.duration.toFixed(2)+' s · '+(r.blob.size/1048576).toFixed(1)+' MB · '+r.ext.toUpperCase()+' · '+(plan.fps??30)+(r.preferredExact91?' FPS fixed timestamps · mixed audio. Rendered frame by frame for exact timing. Review after saving.':r.timingFallback82?' FPS fixed timestamps · mixed audio. Re-rendered frame by frame because '+(r.unverified88?'the real-time recording could not be verified':'real-time recording could not keep up')+'. Review after saving.':plan.offline52?(plan.offlineAudio53?' FPS fixed timestamps · mixed audio. Review after saving.':' FPS fixed timestamps · video only. Review after saving.'):' FPS target. Audio and colour quality must be reviewed after saving.')+(r.verification?' '+verificationLabel55(r.verification)+'. '+compatibility90(r.verification):''));
+    showResult(file,plan.width+' × '+plan.height+' · '+r.duration.toFixed(2)+' s · '+(r.blob.size/1048576).toFixed(1)+' MB · '+r.ext.toUpperCase()+' · '+(plan.fps??30)+(r.preferredExact91?' FPS fixed timestamps · mixed audio. Rendered frame by frame for exact timing. Review after saving.':r.timingFallback82?' FPS fixed timestamps · mixed audio. Re-rendered frame by frame because '+(r.unverified88?'the real-time recording could not be verified':'real-time recording could not keep up')+'. Review after saving.':plan.offline52?(plan.offlineAudio53?' FPS fixed timestamps · mixed audio. Review after saving.':' FPS fixed timestamps · video only. Review after saving.'):' FPS target. Audio and colour quality must be reviewed after saving.')+(r.verification?' '+verificationLabel55(r.verification)+'. '+compatibility90(r.verification):'')+(r.lighter93?' Dark colours may look slightly lighter than in your clip, because this browser recorded them live.':''));
     status(plan.stream54?'Disk recording ready. Save the video before editing, clearing or closing this page.':'Local recording ready to save. Source video unchanged.');
   }catch(e){if(token===generation){discardResult();status(controller.signal.aborted?'Export cancelled. No partial file saved.':errorText(e));}}
   finally{if(typeof releaseExportWake66==='function')releaseExportWake66(wake);if(exportAbort===controller){exportAbort=null;$('export-panel').hidden=true;sync();}}

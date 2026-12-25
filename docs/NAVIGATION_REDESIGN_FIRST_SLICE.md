@@ -253,3 +253,35 @@ NAVIGATION SOURCE AUDIT: PASS — 93 direct discovery routes; {'context/QA': 34,
 | `wishlist` | canonical | Explore / Home & Living / Saved products |
 | `workouts` | canonical | Explore / Health / Workouts |
 | `you` | settings | You |
+
+## Android Settings and alerts follow-up
+
+RQ-25-01/02/03/04, staged on top of da566cf0. The owner navigation notes through 223bcd07 are reconciled in the blueprint, tracker and matrix. Android remains the target through 2.9. No optional desktop or Web work.
+
+Settings uses a persistent search field and one set of matching sections for content and empty-state announcements. Try “silent”, “incoming calls”, “AI memory”, “back up” and an unmatched term. Verify 48 dp controls, a single TalkBack switch target, large type and the keyboard in portrait and landscape. Screens without a navigation callback must not advertise hidden destinations.
+
+Alert diagnostics refresh when returning from Android settings. The diagnostic links open sound, alarms, app info or channel settings as applicable. A blocked test notification must explain the failure. A successful submission does not prove audible delivery. Check a blocked category, denial, silent mode, Do Not Disturb and an unavailable settings activity on a device. Keep N-CH-3 open for default sound policy. No existing channel is forcibly changed.
+
+Local source evidence: 93 direct routes, 203 matrix routes, 12 planner self-tests and six debug guards. Standalone SettingsSearchTest and notification policy checks pass. Channel audit reports N-CH-3. No rendered, build, CI or device evidence on this branch. All twelve requested Settings sections, quiet hours, lock-screen privacy, category controls and remaining Profile flows still require acceptance.
+
+## My Profile save and sharing
+
+The editor waits for the current account, keeps drafts in memory and acknowledges a save only after the private fields and all active family cards commit together. Saving needs connectivity. Missing sharing preferences default off, so saving can remove previously shared details from active cards. Explicit preferences remain in effect. No changes are sent on open. Stopping the screen hides unlocked IDs.
+
+Local ProfileSaveTest covers 15 field, recipient and stale data checks. QaEmergencyCardTest passed. Before acceptance, verify account switch, two active families and a pending membership, revocation, denial, offline retry, edit during save, large text, TalkBack and back navigation on Android. A changed profile or family list requires reopening. Drafts do not survive process death.
+
+## Assistant emergency contacts
+
+A recognized emergency contact command shows a preview with the sharing outcome. Only the first contact with explicit sharing enabled updates active cards. A changed contact, family list or sharing choice stops the transaction. Confirmation requires connectivity. A restored chat needs a new preview. Recognized incomplete contact commands also stay out of the model fallback. This does not disable normal conversation storage or sync.
+
+Local evidence includes 12 ContactOfferTest checks, 15 ProfileSaveTest checks, QaEmergencyCardTest and the assistant ID audit. Verify both assistant screens with synthetic contacts, denial and retry, attachment handling, reloaded history, concurrent consent revocation and the card visible to a second member before acceptance.
+
+## Visible Settings labels
+
+Search recognizes punctuation, conjunctions and word prefixes in the visible headings and actions, including “AI & Intelligence”, “Data & backup”, “Devices & Web” and “Send a test alert”. The mandatory unit test job now includes SettingsSearchTest, ProfileSaveTest and ContactOfferTest. All three commands passed locally. This branch still needs CI and independent Android review.
+
+## Twelve-section Settings pass
+
+The Android screen and search index now share all twelve headings from the 2.5.8 roadmap. Account and Family reuse Profile and Families. Notifications includes the inbox, morning brief, diagnostics, tests and expandable channel list. Search expands channels. Appearance links to the current display and accessibility screens. Home includes widget ordering, privacy and plugins. Privacy links to the existing centre and connectors. AI and Data retain their current actions. Language and Region opens phone-wide Android settings. Background and Battery opens App info. Help supplies offline troubleshooting. About shows the installed version and existing device links.
+
+Verify search by heading, every visible label, unavailable navigation callbacks and denied settings intents. Use large text and TalkBack with the keyboard open. Check that returning from Android Settings preserves the search and refreshes diagnostics. The source checks do not prove layout or delivery. N-CH-3, full category quiet hours, lock-screen privacy and device verification remain open. Do not count these links as in-app localization.

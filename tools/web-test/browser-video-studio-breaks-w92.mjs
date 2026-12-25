@@ -63,8 +63,9 @@ try{
     assert.equal(await page.evaluate(()=>{const e=new Event('beforeunload',{cancelable:true});window.dispatchEvent(e);return e.defaultPrevented;}),false);assert.deepEqual(page.errors,[]);await page.close();}
    // 3. Cancelling while away still cancels.
    {const page=await open(['0.mp4','1.mp4']);await start(page);await page.waitForFunction(()=>document.querySelector('#progress').value>.2);await hide(page,true);await page.evaluate(()=>document.querySelector('#cancel').click());await done(page);assert.match(await text(page),/Export cancelled/);await hide(page,false);assert.equal(await page.locator('#download').isVisible(),false);await page.close();}
-   // 4. A real-time recording starts again after the page returns.
-   {const page=await open(['0.mp4']);await start(page);await page.waitForFunction(()=>document.querySelector('#progress').value>.2);await hide(page,true);await page.waitForTimeout(500);assert.equal(await page.locator('#export-panel').isHidden(),false);await hide(page,false);
+   // 4. A real-time recording starts again after the page returns. Exact rendering
+   // reports that it is unavailable until then, because some browsers prefer it.
+   {const page=await open(['0.mp4'],()=>{if(typeof VideoEncoder!=='function')return;const real=VideoEncoder.isConfigSupported.bind(VideoEncoder);window.__live=true;VideoEncoder.isConfigSupported=async c=>window.__live?{supported:false,config:c}:real(c);});await start(page);await page.waitForFunction(()=>document.querySelector('#progress').value>.2);await hide(page,true);await page.waitForTimeout(500);assert.equal(await page.locator('#export-panel').isHidden(),false);await page.evaluate(()=>{window.__live=false;});await hide(page,false);
     await page.waitForFunction(()=>/starts again/.test(document.querySelector('#status').textContent));await done(page);assert.equal(await page.locator('#download').isVisible(),true,await text(page));const path=await save(page,'again');assert.ok(Math.abs(frames(path)-60)<=20);assert.ok(loud(path)>.05);assert.deepEqual(page.errors,[]);await page.close();}
    console.log('PASS',name,'an export survives leaving the page');
    // 5. A recorder that gets no sound: rendered exactly instead, never saved silent.

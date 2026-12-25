@@ -9,6 +9,14 @@
     {"id": "privacy", "emoji": "🔒", "title": "Your data stays yours", "text": "SARAH asks before it books, pays or sends anything. It uses free services only, so it won't charge you. Change permissions any time in Settings."}
   ],
   "releases": [
+    {"id": 45, "build": 374, "web": false, "date": "Dec 2026", "title": "Settings you can find", "items": [
+      {"emoji": "⚙️", "text": "Settings is now twelve clear sections with one search. Try sound, backup or AI memory and it goes straight to the right place."},
+      {"emoji": "🩺", "text": "New App health page under Help: whether anything is still waiting to be sent, free space, blocked alerts and the last crash. It only checks and explains."},
+      {"emoji": "🔔", "text": "See what each kind of alert does on this phone and why, open its Android settings with one tap, and send a harmless test alert."},
+      {"emoji": "👤", "text": "Saving your profile updates your private details and your family cards together, or not at all. If another phone changed them first, you are told."},
+      {"emoji": "🆘", "text": "Adding an emergency contact through SARAH shows whether your family will see it before you save."},
+      {"emoji": "📶", "text": "Marking a dose taken on a weak signal is kept on the phone and sent later, even if you close the app."}
+    ]},
     {"id": 44, "build": 373, "web": false, "date": "Dec 2026", "title": "One Explore, no duplicate menus", "items": [
       {"emoji": "🧭", "text": "Explore is now the one full list of features, grouped and searchable. Money, Health and the old hub pages no longer repeat their own copies of it."},
       {"emoji": "🏠", "text": "Explore shows only what belongs to the space you are in, and a search tells you when something is in the other one. Your saved order and hidden items are kept."},

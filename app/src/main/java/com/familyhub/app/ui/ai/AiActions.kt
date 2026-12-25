@@ -71,7 +71,8 @@ data class AiAction(
     /** For a category change: the change-log entry, used for Undo. */
     var undoAt: Long? = null,
     /** Fixed for this card: every attempt to save it (first try, Retry) writes the same record id, so no second copy. */
-    val attemptId: String = java.util.UUID.randomUUID().toString().replace("-", "")
+    val attemptId: String = java.util.UUID.randomUUID().toString().replace("-", ""),
+    val contactOffer: com.familyhub.app.data.remote.ContactOffer? = null
 ) {
     /** The record id this card saves under. */
     fun recordId(): String = AiRecordId.forAttempt(attemptId)
@@ -533,16 +534,14 @@ suspend fun applyAction(env: AppEnv, context: Context, a: AiAction) {
             repo.setFieldScoped(env.familyId, env.uid, a.collection, r, if (a.collection == "items") "done" else "isCompleted", true)
         }
         "emergency" -> {
-            val slot = a.count ?: 1
-            val data = mapOf(
-                "emergency${slot}Name" to a.title,
-                "emergency${slot}Relation" to a.value,
-                "emergency${slot}Phone" to a.phone
-            )
-            repo.updateUserDoc(env.uid, data)
-            // The family sees contact 1 on the member card only if the person shares their contact details.
-            if (slot == 1 && env.userDoc["shareContact"] == true) {
-                repo.updateMemberCards(env.uid, env.familyIds, mapOf("emergencyName" to a.title, "emergencyPhone" to a.phone))
+            val offer = checkNotNull(a.contactOffer) { "Ask again to preview this contact." }
+            val (data, card) = offer.changes(env.uid, a.title, a.value, a.phone)
+            try {
+                repo.saveProfile(env.uid, offer.opened, data, offer.recipients, card)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                error("Save not confirmed. Check My Profile and your connection, then request a fresh preview.")
             }
         }
         else -> throw IllegalStateException("Not supported.")
@@ -566,7 +565,7 @@ private suspend fun executeAiAction(env: AppEnv, context: Context, a: AiAction):
     if (!a.isExpenseCreation()) env.repo.lastCreated = null
     a.error = ""
     applyAction(env, context, a)
-    if (!a.isExpenseCreation()) a.created = if (a.kind == FinanceActions.KIND) null else env.repo.lastCreated
+    if (!a.isExpenseCreation()) a.created = if (a.kind == FinanceActions.KIND || a.kind == "emergency") null else env.repo.lastCreated
     a.state = "added"
     AiAudit.record(context, env.uid, a, true)
     true

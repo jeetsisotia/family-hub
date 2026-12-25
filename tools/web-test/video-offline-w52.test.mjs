@@ -24,7 +24,7 @@ for(const format of ['mp4','webm'])test('W52 '+format+' muxer produces decodable
   const description=format==='mp4'?parseHex(s.streams[0].extradata):null;
   const color={primaries:'bt709',transfer:'bt709',matrix:'bt709',fullRange:true},blob=muxVideo52(p,packets,{format,codec:'vp8',description,color});assert.equal((await verifyContainer55(blob,{format,audio:false})).format,format);await writeFile(output,new Uint8Array(await blob.arrayBuffer()));
   const info=JSON.parse(cmd('ffprobe',['-v','error','-count_frames','-show_streams','-show_format','-of','json',output]).toString());
-  assert.equal(info.streams.length,1);assert.equal(info.streams[0].width,64);assert.equal(info.streams[0].height,48);assert.equal(info.streams[0].nb_read_frames,'60');assert.equal(info.streams[0].r_frame_rate,'60/1');assert.equal(info.streams[0].color_range,'pc','the file says its colours are full range');
+  assert.equal(info.streams.length,1);assert.equal(info.streams[0].width,64);assert.equal(info.streams[0].height,48);assert.equal(info.streams[0].nb_read_frames,'60');assert.equal(info.streams[0].r_frame_rate,'60/1');assert.equal(info.streams[0].color_range,format==='webm'?'pc':undefined,'WebM says that its colours are full range; MP4 leaves it to H.264');
   assert.ok(Math.abs(Number(info.format.duration)-1)<.03);cmd('ffmpeg',['-v','error','-i',output,'-f','null','-']);cmd('ffmpeg',['-v','error','-ss','0.8','-i',output,'-frames:v','1','-f','null','-']);
   assert.throws(()=>muxVideo52(p,packets.slice(1),{format,codec:'vp8',description}));
   assert.throws(()=>muxVideo52(p,packets,{format,codec:'vp8',description,limit:1}));
