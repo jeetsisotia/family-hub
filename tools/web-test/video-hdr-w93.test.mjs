@@ -15,7 +15,9 @@ test('W93 HDR is told from the file, never guessed',async()=>{
   assert.equal(await videoHdr93(make(dir,'pq.mp4','smpte2084')),'PQ');assert.equal(await videoHdr93(make(dir,'hlg.mov','arib-std-b67')),'HLG');
   assert.equal(await videoHdr93(make(dir,'plain.mp4')),null);assert.equal(await videoHdr93(make(dir,'sdr.mp4','bt709')),null);
   const whole=make(dir,'x.mp4','smpte2084');assert.deepEqual(await videoMatrix86(whole),[1,0,0,1]);
-  for(const cut of [0,7,40,whole.size-300])assert.equal(await videoHdr93(whole.slice(0,cut)),null);
+  // Cut inside the header, right before the label, wherever this ffmpeg puts it.
+  const label=Buffer.from(await whole.arrayBuffer()).lastIndexOf('colr');assert.ok(label>100,'the sample has a label');
+  for(const cut of [0,7,40,label-20,label-4,label+4])assert.equal(await videoHdr93(whole.slice(0,cut)),null);
   assert.equal(await videoHdr93(new Blob([new Uint8Array(500).fill(255)])),null);
  }finally{rmSync(dir,{recursive:true,force:true});}
 });
