@@ -3,7 +3,7 @@ import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {spawnSync} from 'node:child_process';
 import {createRequire} from 'node:module';
-const pw=createRequire(import.meta.url)('playwright'),dir=process.argv[2],clip=process.argv[3],engine=process.argv[4]??'webkit';
+const pw=createRequire(import.meta.url)('playwright'),dir=process.argv[2],clip=process.argv[3],engine='webkit';
 if(spawnSync('ffmpeg',['-nostdin','-loglevel','error','-y','-f','lavfi','-i','testsrc=s=640x360:r=30:d=4','-f','lavfi','-i','sine=440:d=4','-c:v','libx264','-bf','0','-pix_fmt','yuv420p','-c:a','aac','-shortest',clip]).status!==0)throw Error('no clip');
 const server=createServer(async(q,r)=>{try{const n=new URL(q.url,'http://x').pathname.slice(1);const b=await readFile(dir+'/web/'+n);r.writeHead(200,{'content-type':n.endsWith('.html')?'text/html':n.endsWith('.css')?'text/css':'text/javascript'});r.end(b);}catch{r.writeHead(404).end();}});await new Promise(k=>server.listen(0,'127.0.0.1',k));
 const browser=await pw[engine].launch({headless:process.env.VIDEO_NATIVE_HEADED!=='1'});
