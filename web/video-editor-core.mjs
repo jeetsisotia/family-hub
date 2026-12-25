@@ -2472,6 +2472,13 @@ export function sharpPreviewEdge93(frame,box,ratio=1,low=640,limit=1440){
 }
 // How large the next still picture may be, from how long this one took.
 export function sharpPreviewLimit93(edge,ms){return ms>200?Math.max(320,Math.floor(edge*Math.sqrt(160/ms))):ms<80?Math.min(1440,Math.ceil(edge*1.5)):edge;}
+// Before / After: the clip's own picture, cut, turned and framed as now, and nothing else.
+const PLAIN93=Object.freeze(['id','source','start','end','volume','speed','orient','framing','reframeKeys','motionKeys']);
+export function plainClip93(c){return {...Object.fromEntries(PLAIN93.filter(k=>Object.hasOwn(c,k)).map(k=>[k,c[k]])),grade:NEUTRAL,title:''};}
+export function lookChanged93(c){
+  return !!c&&(Object.keys(NEUTRAL).some(k=>c.grade?.[k])||!!c.title?.trim()||!!c.textCues?.length||!!c.visualLayers?.length||
+    ['advancedGrade','effects42','visualEffects'].some(k=>Object.hasOwn(c,k)));
+}
 export function restorationPreviewEdge(p){
   // Pixel-heavy preview uses a smaller canvas; export retains its chosen cap.
   if(p.clips.some(c=>c.effects42?.color47||c.effects42?.color48||c.effects42?.color49||c.effects42?.color50))return 480;

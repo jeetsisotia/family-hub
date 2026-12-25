@@ -1,0 +1,71 @@
+// Before / After: the original beside the video, held, switched or split. It
+// only looks: the project, undo and the saved video never notice it.
+import {createServer} from 'node:http';
+import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {spawnSync} from 'node:child_process';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {selectedEngines} from './video-browser-engines.mjs';
+const {chromium,webkit}=createRequire(import.meta.url)('playwright');
+const root=new URL('../../web/',import.meta.url),temp=await mkdtemp(join(tmpdir(),'compare-w93-')),clip=join(temp,'clip.mp4');let failed=0;
+const server=createServer(async(q,r)=>{try{const n=new URL(q.url,'http://x').pathname.slice(1);if(!/^[a-z0-9.-]+$/i.test(n))throw 0;const b=await readFile(new URL(n,root));r.writeHead(200,{'content-type':n.endsWith('.html')?'text/html':n.endsWith('.css')?'text/css':'text/javascript'});r.end(b);}catch{r.writeHead(404).end();}});
+try{
+ const made=spawnSync('ffmpeg',['-nostdin','-loglevel','error','-y','-f','lavfi','-i','testsrc=s=640x360:r=30:d=4','-f','lavfi','-i','sine=440:d=4','-c:v','libx264','-bf','0','-pix_fmt','yuv420p','-c:a','aac','-shortest',clip],{timeout:30000});assert.equal(made.status,0,String(made.stderr));
+ await new Promise((ok,no)=>{server.once('error',no);server.listen(0,'127.0.0.1',ok);});
+ for(const [name,engine] of selectedEngines([['Chromium',chromium],['WebKit',webkit]])){
+  let browser;
+  try{
+   browser=await engine.launch({headless:process.env.VIDEO_NATIVE_HEADED!=='1'});
+   for(const [w,h,query] of [[390,664,'?studio=new'],[412,781,'?studio=new'],[390,844,''],[1280,860,'?studio=new'],[1280,860,'']]){
+    const touch=w<900,context=await browser.newContext({viewport:{width:w,height:h},isMobile:touch,hasTouch:touch,acceptDownloads:true}),page=await context.newPage(),errors=[],at=name+' '+w+query;page.on('pageerror',e=>errors.push(e.message));
+    await page.goto('http://127.0.0.1:'+server.address().port+'/video-studio.html'+query);if(query)await page.waitForSelector('#stage91');
+    assert.equal(await page.locator('#compare93').isVisible(),false,'nothing to compare without a clip');
+    await page.setInputFiles('#files',clip);await page.waitForFunction(()=>!document.querySelector('#play').disabled);await page.waitForTimeout(500);
+    const pixels=id=>page.evaluate(async id=>{const c=document.querySelector(id),d=c.getContext('2d').getImageData(0,0,c.width,c.height).data,h=await crypto.subtle.digest('SHA-256',d);let lit=0;for(let i=0;i<d.length;i+=4)lit+=d[i]>40||d[i+1]>40||d[i+2]>40;return [c.width+'x'+c.height,[...new Uint8Array(h)].slice(0,8).join(),lit>d.length/8].join(' ');},id);
+    const button=page.locator('#beforeAfter93'),shown=()=>page.locator('#before93').isVisible(),state=()=>page.evaluate(()=>[document.querySelector('#undo').disabled,document.querySelector('#redo').disabled,document.querySelector('#contrast').value,document.querySelectorAll('#clips button').length].join());
+    const box=await button.boundingBox();assert.ok(box.height>=44&&box.width>=44,at+': the button is small');
+    // A settled moment inside the clip: right after opening, WebKit may still change to the first frame.
+    await page.evaluate(()=>{const e=document.querySelector('#seek');e.value='1';for(const t of ['input','change'])e.dispatchEvent(new Event(t,{bubbles:true}));});await page.waitForFunction(()=>{const v=document.querySelector('#player');return !v.seeking&&Math.abs(v.currentTime-1)<.05;});await page.waitForTimeout(500);
+    const plain=await pixels('#preview');assert.match(plain,/true$/);
+    // 1. Without a change it is off and says why.
+    assert.equal(await button.getAttribute('aria-disabled'),'true');await button.click({force:true});assert.match(await page.locator('#status').textContent(),/no changes to compare/);assert.equal(await shown(),false);
+    // 2. Several kinds of change at once.
+    const set=(id,v)=>page.evaluate(([id,v])=>{const e=document.querySelector(id);e.value=v;for(const t of ['input','change'])e.dispatchEvent(new Event(t,{bubbles:true}));},[id,v]);
+    await set('#contrast','35');await set('#saturation','-60');await page.waitForTimeout(500);
+    const edited=await pixels('#preview'),before=await state();assert.notEqual(edited,plain);assert.equal(await button.getAttribute('aria-disabled'),'false');
+    // 3. A short tap switches and stays; the original is the plain clip, the edit stays as it is.
+    const press=()=>touch?button.tap():button.click();
+    await press();await page.waitForFunction(()=>!document.querySelector('#before93').hidden);assert.equal(await button.getAttribute('aria-pressed'),'true');assert.equal(await page.locator('#tagBefore93').isVisible(),true);
+    assert.equal(await pixels('#before93'),plain,at+': the original is the untouched picture');assert.equal(await pixels('#preview'),edited,at+': the edit stays');
+    const over=await page.evaluate(()=>{const a=document.querySelector('#before93').getBoundingClientRect(),c=document.querySelector('#preview'),r=c.getBoundingClientRect(),k=Math.min(r.width/c.width,r.height/c.height);return [a.width-c.width*k,a.height-c.height*k,a.left+a.width/2-r.left-r.width/2,a.top+a.height/2-r.top-r.height/2].map(Math.abs);});assert.ok(over.every(v=>v<1.5),at+': not over the picture '+over);
+    // 4. The split line, by finger or mouse and by key.
+    await page.locator('#split93').click();const line=page.locator('#line93');await line.waitFor();assert.equal(await line.getAttribute('aria-valuenow'),'50');await line.focus();await page.keyboard.press('ArrowRight');assert.equal(await line.getAttribute('aria-valuenow'),'55');
+    await page.waitForTimeout(80);
+    const r=await line.boundingBox();await page.mouse.move(r.x+r.width/2,r.y+r.height/2);await page.mouse.down();await page.mouse.move(r.x+r.width/2-60,r.y+r.height/2,{steps:4});await page.mouse.up();const cut=Number(await line.getAttribute('aria-valuenow'));assert.ok(cut<50,at+': the line did not follow: '+cut);
+    await page.waitForTimeout(60);assert.match(await page.locator('#before93').evaluate(e=>e.style.clipPath),new RegExp('inset\\(0(px)? '+(100-cut)+'%'));assert.equal(await page.locator('#tagAfter93').isVisible(),true);await page.locator('#split93').click();
+    // 5. It follows while playing.
+    await page.evaluate(()=>document.querySelector('#play').click());await page.waitForTimeout(500);const one=await pixels('#before93');await page.waitForTimeout(500);assert.notEqual(await pixels('#before93'),one,at+': stands still while playing');assert.equal(await shown(),true);await page.evaluate(()=>document.querySelector('#play').click());
+    await press();assert.equal(await shown(),false);assert.equal(await state(),before,at+': the project changed');
+    // 6. Held: only while pressed, also when let go elsewhere.
+    const b=await button.boundingBox();await page.mouse.move(b.x+b.width/2,b.y+b.height/2);await page.mouse.down();await page.waitForFunction(()=>!document.querySelector('#before93').hidden);await page.waitForTimeout(400);await page.mouse.move(b.x-40,b.y+140);await page.mouse.up();await page.waitForFunction(()=>document.querySelector('#before93').hidden);assert.equal(await button.getAttribute('aria-pressed'),'false');
+    // 7. Keyboard.
+    await page.waitForTimeout(750);await button.focus();await page.keyboard.press('Enter');await page.waitForFunction(()=>!document.querySelector('#before93').hidden);await page.keyboard.press('Enter');assert.equal(await shown(),false);
+    // An export made while comparing ends it and saves the edited video.
+    if(w===1280&&query){const save=async()=>{await page.waitForFunction(()=>!document.querySelector('#export').disabled);await page.evaluate(()=>document.querySelector('#export').click());const during=await page.evaluate(()=>!document.querySelector('#before93').hidden);await page.waitForFunction(()=>!document.querySelector('#result').hidden,null,{timeout:60000});assert.equal(during,false,'the comparison ends when an export starts');
+       const event=page.waitForEvent('download');await page.evaluate(()=>document.querySelector('#download').click());const path=join(temp,name+Math.random()+'.bin');await(await event).saveAs(path);
+       const f=spawnSync('ffmpeg',['-nostdin','-loglevel','error','-ss','1','-i',path,'-frames:v','1','-vf','scale=32:18','-f','rawvideo','-pix_fmt','rgb24','-'],{timeout:20000});assert.equal(f.stdout.length,32*18*3);return f.stdout;};
+     if(await page.locator('#export').isDisabled())console.log('INFO',name,'cannot export here; not checked');
+     else{const a=await save();await page.keyboard.press('Escape');await button.focus();await page.keyboard.press('Enter');await page.waitForFunction(()=>!document.querySelector('#before93').hidden);const b=await save();let off=0;for(let i=0;i<a.length;i++)off=Math.max(off,Math.abs(a[i]-b[i]));assert.ok(off<=12,'the export changed by '+off);console.log('INFO',name,'export while comparing: largest difference',off);}
+     await button.focus();}
+    // 8. Undoing the changes ends it.
+    await page.keyboard.press('Enter');await page.waitForFunction(()=>!document.querySelector('#before93').hidden);while(!await page.locator('#undo').isDisabled()&&await button.getAttribute('aria-disabled')==='false')await page.evaluate(()=>document.querySelector('#undo').click());assert.equal(await shown(),false);assert.equal(await button.getAttribute('aria-disabled'),'true');
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,at+': the page is wider than the screen');
+    assert.deepEqual(errors,[]);await context.close();
+   }
+   console.log('PASS',name,'before and after');
+  }catch(e){failed++;console.log('FAIL',name,e.stack);}finally{await browser?.close();}
+ }
+}finally{server.close();await rm(temp,{recursive:true,force:true});}
+process.exitCode=failed?1:0;

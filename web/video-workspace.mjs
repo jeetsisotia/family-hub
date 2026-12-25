@@ -262,13 +262,13 @@ export function startWorkspace91(editor){
   for(const [id,by] of [['clipPrev91',-1],['clipNext91',1]])$(id).addEventListener('click',()=>{const all=pressed();all[all.findIndex(b=>b.getAttribute('aria-pressed')==='true')+by]?.click();});
   // Layout choices are remembered on this device; they never touch the project.
   const keep=(k,v)=>{try{localStorage.setItem('sarah-studio91-'+k,v);}catch{}},kept=k=>{try{return localStorage.getItem('sarah-studio91-'+k);}catch{return null;}};
-  const fold=off=>{stage.toggleAttribute('data-noline',off);const name=off?'Show timeline':'Hide timeline';lines.setAttribute('aria-label',name);lines.title=name;lines.setAttribute('aria-pressed',String(off));keep('line',off?'0':'1');};
+  const fold=off=>{stage.toggleAttribute('data-noline',off);const name=off?'Show timeline':'Hide timeline';lines.setAttribute('aria-label',name);lines.title=name;lines.setAttribute('aria-pressed',String(off));keep('line',off?'0':'1');refit();};
   lines.addEventListener('click',()=>fold(!stage.hasAttribute('data-noline')));
   const room=()=>Math.max(120,innerHeight-(stage.offsetHeight-screen.offsetHeight)-stage.getBoundingClientRect().top-tabs.offsetHeight-120);
   const resize=(px,save=true)=>{const h=Math.round(Math.min(room(),Math.max(72,px)));stage.style.setProperty('--want91',h+'px');stage.dataset.sized='';grip.setAttribute('aria-valuemin','72');grip.setAttribute('aria-valuemax',String(Math.round(room())));grip.setAttribute('aria-valuenow',String(h));grip.setAttribute('aria-valuetext',h+' pixels high');if(save)keep('height',h);};
   // Turning the phone or a smaller window must not push the tools off the page. The chosen size is remembered.
-  let turned=0;window.addEventListener('resize',()=>{cancelAnimationFrame(turned);turned=requestAnimationFrame(()=>{
-    if(!('sized' in stage.dataset)||stage.hasAttribute('data-full'))return;const own=Number(kept('height'));resize(stage.dataset.step==='large'?room():own||screen.offsetHeight,false);});});
+  function refit(){if(!('sized' in stage.dataset)||stage.hasAttribute('data-full'))return;const own=Number(kept('height'));resize(stage.dataset.step==='large'?room():own||screen.offsetHeight,false);}
+  let turned=0;window.addEventListener('resize',()=>{cancelAnimationFrame(turned);turned=requestAnimationFrame(refit);});
   const normal=()=>{delete stage.dataset.sized;stage.style.removeProperty('--want91');keep('height','');grip.setAttribute('aria-valuenow',String(screen.offsetHeight));grip.setAttribute('aria-valuetext','Normal');};
   const step=()=>{const now=stage.dataset.step;if(now==='large'){stage.dataset.step='small';resize(96);}else if(now==='small'){delete stage.dataset.step;normal();}else{stage.dataset.step='large';resize(room());}};
   let drag=null;
@@ -278,7 +278,7 @@ export function startWorkspace91(editor){
   grip.addEventListener('pointercancel',()=>{drag=null;});
   grip.addEventListener('keydown',e=>{const by={ArrowDown:24,ArrowRight:24,ArrowUp:-24,ArrowLeft:-24}[e.key];if(by){e.preventDefault();delete stage.dataset.step;resize(screen.offsetHeight+by);}else if(e.key==='Enter'||e.key===' '){e.preventDefault();step();}});
   // Works on iPhone too, where only a video element may use the system's own full screen.
-  const setFull=on=>{stage.toggleAttribute('data-full',on);root.toggleAttribute('data-full91',on);const name=on?'Close full screen':'Full screen preview';full.setAttribute('aria-label',name);full.title=name;full.setAttribute('aria-pressed',String(on));};
+  const setFull=on=>{stage.toggleAttribute('data-full',on);root.toggleAttribute('data-full91',on);const name=on?'Close full screen':'Full screen preview';full.setAttribute('aria-label',name);full.title=name;full.setAttribute('aria-pressed',String(on));if(!on)refit();};
   full.addEventListener('click',()=>setFull(!stage.hasAttribute('data-full')));
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&stage.hasAttribute('data-full')){setFull(false);full.focus();}});
   // One playback row: the whole project when it has several clips, else the clip.

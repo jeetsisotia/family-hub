@@ -146,7 +146,7 @@ jobs:
           - {group: timeline, os: macos-26-intel, case: '0-2'}
           - {group: timeline, os: macos-26-intel, case: '3', engine: webkit}
           - {group: timeline, os: ubuntu-24.04, case: '3', engine: chromium}
-          - {group: timeline, os: macos-26-intel, case: '4-9'}
+          - {group: timeline, os: macos-26-intel, case: '4-10'}
           - {group: export, os: macos-26-intel, case: '0'}
           - {group: export, os: macos-26-intel, case: '1'}
           - {group: export, os: macos-26-intel, case: '2-4', engine: webkit}

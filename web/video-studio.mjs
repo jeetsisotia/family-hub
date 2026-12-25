@@ -742,6 +742,69 @@ function syncPreviewQuality66(){
   const value=current()&&previewReady?canvas.width+' × '+canvas.height+' preview':'Preview only';
   if(info.textContent!==value)info.textContent=value;
 }
+// Before / After. The original is drawn on its own canvas above the preview, so
+// the preview, the project, undo, saving and export never notice it.
+const compare93={on:false,hold:false,split:false,cut:50,clip:null,frame:0,drawn:''};
+function stopCompare93(){
+  const x=compare93;x.on=x.hold=false;x.clip=null;x.drawn='';cancelAnimationFrame(x.frame);x.frame=0;syncCompare93();
+}
+function syncCompare93(){
+  const box=typeof document==='undefined'?null:document.getElementById('compare93');if(!box||typeof editorCore.plainClip93!=='function')return;
+  const x=compare93,c=current(),shown=x.on||x.hold;
+  if(shown&&(!c||busy()||!sequenceRun&&(c.id!==x.clip||!editorCore.lookChanged93(c)))){stopCompare93();return;}
+  const changed=editorCore.lookChanged93(c),ready=changed&&!busy(),b=$('beforeAfter93'),split=shown&&x.split&&!x.hold;
+  box.hidden=!c;b.setAttribute('aria-pressed',String(shown));b.setAttribute('aria-disabled',String(!ready));
+  b.title=ready?'Hold to see the original, or tap to switch':changed?'Available when the current task ends':'This clip has no changes to compare yet';
+  $('split93').hidden=!x.on;$('split93').setAttribute('aria-pressed',String(x.split));
+  const visible=shown&&!!x.drawn;$('before93').hidden=$('tagBefore93').hidden=!visible;$('line93').hidden=$('tagAfter93').hidden=!visible||!split;
+  if(shown&&!x.frame)x.frame=requestAnimationFrame(drawCompare93);
+}
+function drawCompare93(){
+  const x=compare93;x.frame=0;if(!x.on&&!x.hold)return;
+  const c=current(),top=$('before93'),line=$('line93');
+  if(!c||busy()){stopCompare93();return;}
+  const held=c.id+'/'+canvas.width+'x'+canvas.height+'/'+player.currentTime+'/'+JSON.stringify([c.orient,c.framing]);
+  if(previewReady&&!loading&&!canvas.hidden&&(held!==x.drawn||!player.paused)&&player.readyState>=2&&!player.seeking&&!(glow93(player)<=2&&glow93(canvas)>4)){
+    try{
+      if(top.width!==canvas.width||top.height!==canvas.height){top.width=canvas.width;top.height=canvas.height;}
+      top.getContext('2d',{willReadFrequently:true});
+      if(drawFrame(player,top,editorCore.plainClip93(c),null,true)){const first=!x.drawn;x.drawn=held;if(first)syncCompare93();}
+    }catch(e){stopCompare93();status(errorText(e));return;}
+  }
+  // Exactly over the picture, wherever the stage puts it.
+  const r=canvas.getBoundingClientRect(),s=top.offsetParent?.getBoundingClientRect()??canvas.parentElement.getBoundingClientRect(),k=Math.min(r.width/canvas.width,r.height/canvas.height),w=canvas.width*k,h=canvas.height*k,
+    left=r.left-s.left-canvas.parentElement.clientLeft+(r.width-w)/2,at=r.top-s.top-canvas.parentElement.clientTop+(r.height-h)/2,split=x.split&&!x.hold;
+  Object.assign(top.style,{left:left+'px',top:at+'px',width:w+'px',height:h+'px',clipPath:split?'inset(0 '+(100-x.cut)+'% 0 0)':'none'});
+  Object.assign(line.style,{left:left+w*x.cut/100+'px',top:at+'px',height:h+'px'});
+  x.frame=requestAnimationFrame(drawCompare93);
+}
+function initCompare93(){
+  const b=$('beforeAfter93'),line=$('line93'),x=compare93;let press=null,tapped=0;
+  const allowed=()=>{const c=current();if(c&&!busy()&&editorCore.lookChanged93(c))return true;status(c&&editorCore.lookChanged93(c)?'You can compare when the current task ends.':'This clip has no changes to compare yet.');return false;};
+  const start=()=>{const c=current();if(x.clip!==c.id)x.drawn='';x.clip=c.id;};
+  const toggle=()=>{if(x.on){stopCompare93();return;}start();x.on=true;syncCompare93();};
+  b.addEventListener('pointerdown',e=>{
+    if(e.button||!allowed())return;press={id:e.pointerId,at:performance.now()};start();x.hold=true;syncCompare93();
+  });
+  // Released anywhere: a short tap switches, a longer press only looked.
+  const end=e=>{
+    if(!press||e.pointerId!==press.id)return;const short=e.type==='pointerup'&&performance.now()-press.at<300;press=null;x.hold=false;tapped=performance.now();
+    if(short)toggle();else if(!x.on)stopCompare93();else syncCompare93();
+  };
+  window.addEventListener('pointerup',end);window.addEventListener('pointercancel',end);
+  window.addEventListener('blur',()=>{if(press)end({pointerId:press.id,type:'pointercancel'});});
+  b.addEventListener('contextmenu',e=>e.preventDefault());
+  // Keyboard and screen readers send a click without a pointer.
+  b.addEventListener('click',()=>{if(performance.now()-tapped<700)return;if(allowed())toggle();});
+  $('split93').addEventListener('click',()=>{x.split=!x.split;syncCompare93();});
+  const move=v=>{x.cut=Math.round(Math.min(100,Math.max(0,v)));line.setAttribute('aria-valuenow',String(x.cut));line.setAttribute('aria-valuetext',x.cut+'% original');};
+  let drag=null;
+  line.addEventListener('pointerdown',e=>{if(e.button)return;drag=e.pointerId;line.setPointerCapture(drag);e.preventDefault();line.focus({preventScroll:true});});
+  line.addEventListener('pointermove',e=>{if(drag!==e.pointerId)return;const r=canvas.getBoundingClientRect(),w=canvas.width*Math.min(r.width/canvas.width,r.height/canvas.height);move(100*(e.clientX-r.left-(r.width-w)/2)/w);});
+  for(const n of ['pointerup','pointercancel'])line.addEventListener(n,()=>{drag=null;});
+  line.addEventListener('keydown',e=>{const by={ArrowLeft:-5,ArrowDown:-5,ArrowRight:5,ArrowUp:5}[e.key];const to=by?x.cut+by:e.key==='Home'?0:e.key==='End'?100:null;if(to===null)return;e.preventDefault();e.stopPropagation();move(to);});
+  syncCompare93();
+}
 function initPreviewQuality66(){
   const el=$('previewQuality66');if(!el||!editorCore.previewEdge66)return;
   el.value=previewQuality66;
@@ -1809,6 +1872,7 @@ function syncExportAvailability68(p=project(),block=busy()||loading){
 }
 function sync(){
   const p=project(),c=current(),block=busy()||loading;
+  if(typeof syncCompare93==='function')syncCompare93();
   syncClipList64(p);
   $('duration').textContent=stamp(totalDuration(p))+' total';
   syncProjectTransport();syncAutoEdit();syncDraft();if(typeof syncMedia61==='function')syncMedia61();if(typeof observeRecovery63==='function')observeRecovery63();if(typeof observeAutosave90==='function')observeAutosave90();
@@ -6230,6 +6294,7 @@ function initOffline69(){
 initInspector();
 initOffline69();
 initPreviewQuality66();
+initCompare93();
 initAdvancedUI();
 initAutoEdit();
 initSmartUI();
