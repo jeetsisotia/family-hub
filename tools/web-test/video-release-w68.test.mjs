@@ -127,7 +127,7 @@ test('W88 a button keeps its text node when its words change or stay the same, s
 
 test('W89 WebKit clip joining uses the production export route, Chromium the recorder alone, with one set of file checks',async()=>{
  const text=await readFile(new URL('./browser-video-studio-sequence.mjs',import.meta.url),'utf8'),body=text.slice(text.indexOf('async function browserCheck('));
- assert.ok(body.includes("production=name==='WebKit',button=production&&!speedCase;bridged=!button;"));
+ assert.ok(body.includes("production=name==='WebKit',button=production||speedCase;bridged=!button;"));
  assert.ok(body.includes("if(button){\n      assert.equal(await page.locator('#fixtureSequence').count(),0,'the editor must be unmodified');\n      await page.locator('#export').click();"));
  assert.ok(text.includes("dataset.route==='production'\n      ?await renderExport82(")&&text.includes(':await recordSequence(plan,mime,'));
  assert.ok(body.includes("if(production)await page.locator('#fixtureSequence').evaluate(el=>{el.dataset.route='production';});"));

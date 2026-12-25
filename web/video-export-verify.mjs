@@ -299,6 +299,13 @@ export function compatibilityPreset55({duration,recording,disk,offlineAudioForma
   if(duration<=60&&['mp4','webm'].includes(offlineAudioFormat))return {engine:'offline-audio',profile:'compact',format:offlineAudioFormat,fps:30,bitrate:0,audioBitrate:128000,encoder:'auto',mode:'encode'};
   return null;
 }
+// What the saved file really contains decides this, not what was asked for.
+export function compatibility90(report){
+  if(!report)return '';
+  const video=String(report.videoCodec),audio=report.audioCodec==null?null:String(report.audioCodec);
+  if(/^(avc1|avc3|h\.?264)/i.test(video)&&(audio===null||/^(mp4a|aac)/i.test(audio)))return 'H.264'+(audio?' and AAC':'')+': the most widely supported format.';
+  return 'This browser could not make an H.264 and AAC video. iPhone Photos, WhatsApp and some Windows apps may not open this file. Play it where you need it before deleting anything.';
+}
 export function verificationLabel55(report){
   return report?'Verified container · '+report.videoCodec+' · '+(report.audioCodec??'no audio')+' · start/end seek checked':'';
 }

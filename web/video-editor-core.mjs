@@ -2724,6 +2724,26 @@ export function pickExportMime51(supported,format='auto',fps=30){
   const candidates=format==='mp4'?(fps===60?['video/mp4;codecs=avc1.640034,mp4a.40.2','video/mp4']:['video/mp4','video/mp4;codecs=avc1.42001F,mp4a.40.2']):format==='webm'?['video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm']:[];
   for(const mime of candidates)try{if(supported(mime))return mime;}catch{}return null;
 }
+// Chrome can put VP9 and Opus in a file it calls plain video/mp4, which phone
+// galleries and chat apps may refuse. Where MP4 is ambiguous like that, ask for
+// H.264 and AAC by name, at a level that fits the frame. Safari's MP4 is always
+// H.264 and AAC, so its request stays unchanged.
+export function compatibleMime90(mime,plan,supported){
+  const ok=type=>{try{return !!supported(type);}catch{return false;}};
+  if(!/^video\/mp4/i.test(mime??'')||!ok('video/mp4;codecs=vp9,opus')&&!ok('video/mp4;codecs=vp09.00.10.08,opus'))return mime;
+  const size=plan.width*plan.height,fast=plan.fps===60,level=size>1920*1088?(fast?'34':'33'):size>1280*720?(fast?'2A':'28'):(fast?'20':'1F');
+  for(const profile of ['6400','4D00','4200']){const type='video/mp4;codecs=avc1.'+profile+level+',mp4a.40.2';if(ok(type))return type;}
+  return mime;
+}
+// One steady speed per clip uses the same renderer and checks as speed ramps:
+// recorded at the changed speed with its pitch kept, or re-rendered frame by
+// frame. Added or edited sound with a changed speed is still refused.
+export function steadySpeedExportPlan90(p){
+  if(hasAudioEdits(p))throw new Error('Speed-adjusted audio export is not supported with added or edited sound.');
+  if(!p.clips.some(c=>Object.hasOwn(c,'speed')))throw new Error('No clip speed was changed.');
+  const plan=sequenceRenderPlan(p);if(plan.segments.length>AUDIO_EXPORT_LIMITS.segments)throw new Error('Export supports up to 32 video clips.');
+  return plan;
+}
 export function exportFrameLimit51(clips){
   return clips.some(c=>c.effects42||c.visualEffects?.dissolve||c.advancedGrade||TONE_KEYS.some(k=>c.grade?.[k]))?1280:EXPORT51_LIMITS.maxEdge;
 }
@@ -2785,8 +2805,7 @@ export function timingFallbackPlan82(p,plan){
   let base,blockAudio88=false;
   if(plan.stream54)base=longSequenceExportPlan54(p);
   else if(p.clips.some(c=>c.rampStep)){base=experimentalRampExportPlan(p);blockAudio88=true;}
-  // One steady speed per clip uses the same pitch-preserving reader. The Export
-  // button still holds these projects; this keeps the rescue route complete.
+  // One steady speed per clip uses the same pitch-preserving reader.
   else if(!hasAudioEdits(p)&&p.clips.some(c=>Object.hasOwn(c,'speed'))){
     base=sequenceRenderPlan(p);blockAudio88=true;
     if(base.segments.length>AUDIO_EXPORT_LIMITS.segments)throw new Error('Export supports up to 32 video clips.');

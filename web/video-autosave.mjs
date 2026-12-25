@@ -6,6 +6,11 @@
 import {serializeVideoDraft,parseVideoDraft} from './video-draft.mjs';
 export const AUTOSAVE90_LIMITS=Object.freeze({projects:3,headroom:64*1024*1024,mediaBytes:4*1024*1024*1024});
 const DB='sarah-video-autosave90',PROJECTS='projects',MEDIA='media',SCHEMA='sarah-video-autosave90';
+// The on/off choice is remembered here. Storage may be blocked; then it is on
+// for this visit only and nothing can be saved anyway.
+const CHOICE='sarah-video-autosave90';
+export function autosaveChoice90(store=()=>globalThis.localStorage){try{return store().getItem(CHOICE)!=='off';}catch{return true;}}
+export function rememberAutosave90(on,store=()=>globalThis.localStorage){try{on?store().removeItem(CHOICE):store().setItem(CHOICE,'off');return true;}catch{return false;}}
 export class AutosaveConflict90 extends Error{constructor(){super('This edit was also changed in another tab.');this.name='AutosaveConflict90';}}
 const hex=bytes=>[...new Uint8Array(bytes)].map(x=>x.toString(16).padStart(2,'0')).join('');
 async function digest(text,crypto=globalThis.crypto){

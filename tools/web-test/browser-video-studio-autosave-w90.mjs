@@ -72,8 +72,8 @@ try{
    let left=await saved(second);assert.deepEqual([left.projects.length,left.media.length],[0,0]);await second.close();await page.close();
 
    // 5. Switched off: nothing is stored, and the choice is remembered.
-   page=await open();await page.evaluate(()=>document.querySelector('#autosaveOn90').click());await page.reload();
-   assert.equal(await page.locator('#autosaveOn90').isChecked(),false);await page.setInputFiles('#files',file('one.mp4'));await ready(page);await page.waitForTimeout(1200);
+   page=await open();await page.waitForFunction(()=>!document.querySelector('#autosaveOn90').disabled);await page.evaluate(()=>document.querySelector('#autosaveOn90').click());await page.reload();
+   await page.waitForFunction(()=>!document.querySelector('#autosaveOn90').disabled);assert.equal(await page.locator('#autosaveOn90').isChecked(),false);await page.setInputFiles('#files',file('one.mp4'));await ready(page);await page.waitForTimeout(1200);
    left=await saved(page);assert.deepEqual([left.projects.length,left.media.length],[0,0]);await page.evaluate(()=>document.querySelector('#autosaveOn90').click());
    await settled(page,s=>s.projects[0].kept.length===1);await page.evaluate(()=>document.querySelector('#autosaveClear90').click());await state(page,'deleted');await page.close();
 

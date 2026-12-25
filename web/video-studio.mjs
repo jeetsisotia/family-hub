@@ -1,7 +1,7 @@
 import { LIMITS, newProject, validateSource, validateFileSize, advanceRecordingBytes, addClip, editClip, splitClip, moveClip, removeClip,
   clipSpeed, clipDuration, totalDuration, buildTimeline, locateTimelineTime, timelineTimeForClip, appendHistory, unreferencedSourceIds, gradeFilter, setProjectAspect, projectFrameSize, fitFrame, exportPlan, originalCopyPlan, originalCopyFile, mediaFileType, pickMime, BASIC_KEYS, TONE_KEYS, NEUTRAL, applyTone } from './video-editor-core.mjs';
 import * as editorCore from './video-editor-core.mjs';
-import {verifyContainer55,recordedFrameTimes88,verifyRecordedFrames88,finalizeRecordedWebm82,compatibilityPreset55,verificationLabel55} from './video-export-verify.mjs';
+import {verifyContainer55,recordedFrameTimes88,verifyRecordedFrames88,finalizeRecordedWebm82,compatibilityPreset55,verificationLabel55,compatibility90} from './video-export-verify.mjs';
 
 const $ = id => document.getElementById(id), player=$('player'), canvas=$('preview');
 const sources=new Map();
@@ -736,7 +736,7 @@ function explainExport82(issue,seconds=0){
     [/^Offline audio source exceeds/,'Trimming does not reduce the original file. Use a shorter or smaller source, or choose Real-time with audio.'],
     [/^Offline audio exceeds the bounded decode budget/,'Use fewer or shorter audio sources, or choose Real-time with audio.'],
     [/^Changed clip speeds need/,'Set clips to 1x, or close other apps and retry the real-time export.'],
-    [/^Speed-adjusted (audio )?export is/,'Set clips and tracks to 1x to export.'],
+    [/^Speed-adjusted (audio )?export is/,'A changed speed exports with the clip\'s own sound. Remove the added sound and sound edits, or set clips and tracks to 1x.'],
     [/^Disk-backed export requires/,'Update your browser, leave Private Browsing, or keep the project within 60 s and choose Real-time with audio.'],
     [/^Disk-backed export supports/,'Remove the added audio or speed ramps, or keep the project within 60 s and choose another engine.'],
     [/^The requested recording format is unavailable/,(typeof MediaRecorder==='function'?'Set the format to Automatic or MP4.':'This browser cannot record video. Choose an offline engine under Export settings, or open the editor in Safari on iPhone.')]
@@ -772,28 +772,33 @@ function exportChoice(){
     const mime=exportSupport();if(!mime)throw new Error('The requested recording format is unavailable.');
     const plan=editorCore.advancedExportPlan51(p,editorCore.longSequenceExportPlan54(p),settings);
     if(!plan.segments.every(s=>sources.has(s.clip.source.id)))throw new Error('Missing source media.');
-    return {mode:'disk',plan,mime};
+    return {mode:'disk',plan,mime:typeof editorCore.compatibleMime90==='function'?editorCore.compatibleMime90(mime,plan,t=>MediaRecorder.isTypeSupported(t)):mime};
   }catch(e){exportIssue51=errorText(e);return null;}}
   const mime=exportSupport();if(!mime){if(typeof exportIssue51!=='undefined')exportIssue51='The requested recording format is unavailable in this browser.';return null;}
   const optimize=plan=>settings?editorCore.advancedExportPlan51(p,plan,settings):typeof editorCore.optimizeExportPlan==='function'&&typeof $==='function'&&$('exportProfile')?editorCore.optimizeExportPlan(p,plan,$('exportProfile').value):plan;
+  const fit=plan=>typeof editorCore.compatibleMime90==='function'?editorCore.compatibleMime90(mime,plan,t=>MediaRecorder.isTypeSupported(t)):mime;
   try{
+    if(typeof editorCore.steadySpeedExportPlan90==='function'&&!editorCore.hasAudioEdits(p)&&!p.clips.some(c=>c.rampStep)&&p.clips.some(c=>Object.hasOwn(c,'speed'))){
+      const plan=optimize(editorCore.steadySpeedExportPlan90(p));if(!plan.segments.every(s=>sources.has(s.clip.source.id)))return reject('Missing source media. Relink the original files.');
+      return {mode:p.clips.length>1?'sequence':'speed',plan,mime:fit(plan)};
+    }
     if(p.clips.some(c=>c.rampStep)){
       const plan=optimize(editorCore.experimentalRampExportPlan(p));if(!plan.segments.every(s=>sources.has(s.clip.source.id)))return reject('Missing source media. Relink the original files.');
-      return {mode:'ramp',plan,mime};
+      return {mode:'ramp',plan,mime:fit(plan)};
     }
     if(typeof editorCore.audioExportPlan==='function'&&editorCore.hasAudioEdits(p)){
       const plan=optimize(editorCore.audioExportPlan(p));
       if(plan.audioMix.some(t=>!t.nativeClip)&&!(window.OfflineAudioContext||window.webkitOfflineAudioContext))return reject('Independent audio mixing requires OfflineAudioContext. Use a supported browser.');
       if(!plan.audioMix.every(t=>sources.has(t.source.id))||!plan.segments?.every(s=>sources.has(s.clip.source.id)))return reject('Missing video or audio source media. Relink the original files.');
-      return {mode:'audio',plan,mime};
+      return {mode:'audio',plan,mime:fit(plan)};
     }
     if(p.clips.length>1&&typeof editorCore.experimentalSequenceExportPlan==='function'){
       const plan=optimize(editorCore.experimentalSequenceExportPlan(p));
       if(!plan.segments.every(s=>sources.has(s.clip.source.id)))return reject('Missing source media. Relink the original files.');
-      return {mode:'sequence',plan,mime};
+      return {mode:'sequence',plan,mime:fit(plan)};
     }
     if(p.clips.length===1&&!sources.has(p.clips[0].source.id))return reject('Missing source media. Relink the original file.');
-    return {mode:'record',plan:optimize(exportPlan(p)),mime};
+    const single={mode:'record',plan:optimize(exportPlan(p)),mime};return {...single,mime:fit(single.plan)};
   }catch(e){if(typeof exportIssue51!=='undefined')exportIssue51=errorText(e);return null;}
 }
 // New Auto Edit controls are optional: a previously cached page or missing
@@ -4429,7 +4434,7 @@ $('export').onclick=async()=>{
     if(token!==generation||controller.signal.aborted){if(r.release)resultCleanup54=r.release().catch(()=>{});return;}
     resultRelease54=r.release??null;
     const file=new File([r.blob],'sarah-video-edited.'+r.ext,{type:r.blob.type});
-    showResult(file,plan.width+' × '+plan.height+' · '+r.duration.toFixed(2)+' s · '+(r.blob.size/1048576).toFixed(1)+' MB · '+r.ext.toUpperCase()+' · '+(plan.fps??30)+(r.timingFallback82?' FPS fixed timestamps · mixed audio. Re-rendered frame by frame because '+(r.unverified88?'the real-time recording could not be verified':'real-time recording could not keep up')+'. Review after saving.':plan.offline52?(plan.offlineAudio53?' FPS fixed timestamps · mixed audio. Review after saving.':' FPS fixed timestamps · video only. Review after saving.'):' FPS target. Audio and colour quality must be reviewed after saving.')+(r.verification?' '+verificationLabel55(r.verification)+'.':''));
+    showResult(file,plan.width+' × '+plan.height+' · '+r.duration.toFixed(2)+' s · '+(r.blob.size/1048576).toFixed(1)+' MB · '+r.ext.toUpperCase()+' · '+(plan.fps??30)+(r.timingFallback82?' FPS fixed timestamps · mixed audio. Re-rendered frame by frame because '+(r.unverified88?'the real-time recording could not be verified':'real-time recording could not keep up')+'. Review after saving.':plan.offline52?(plan.offlineAudio53?' FPS fixed timestamps · mixed audio. Review after saving.':' FPS fixed timestamps · video only. Review after saving.'):' FPS target. Audio and colour quality must be reviewed after saving.')+(r.verification?' '+verificationLabel55(r.verification)+'. '+compatibility90(r.verification):''));
     status(plan.stream54?'Disk recording ready. Save the video before editing, clearing or closing this page.':'Local recording ready to save. Source video unchanged.');
   }catch(e){if(token===generation){discardResult();status(controller.signal.aborted?'Export cancelled. No partial file saved.':errorText(e));}}
   finally{if(typeof releaseExportWake66==='function')releaseExportWake66(wake);if(exportAbort===controller){exportAbort=null;$('export-panel').hidden=true;sync();}}
@@ -5854,8 +5859,7 @@ initEffectsUI();
 initDraft();
 // Automatic saving: the edit and its media stay in this browser. The offer to
 // continue reuses the draft reader, so every file is decoded and checked again.
-const AUTOSAVE90_KEY='sarah-video-autosave90';
-const autosave90={module:null,store:null,opening:null,on:true,id:null,revision:0,last:null,pending:null,saving:null,timer:null,offer:null,epoch:0,persisted:false};
+const autosave90={module:null,store:null,opening:null,on:false,id:null,revision:0,last:null,pending:null,saving:null,timer:null,offer:null,epoch:0,persisted:false};
 const autosaveUI90=()=>$('continue90')&&$('autosave90')?{offer:$('continue90'),info:$('continueInfo90'),open:$('continueOpen90'),remove:$('continueDelete90'),later:$('continueLater90'),on:$('autosaveOn90'),state:$('autosaveState90'),clear:$('autosaveClear90')}:null;
 function autosaveState90(text){const ui=autosaveUI90();if(ui&&ui.state.textContent!==text)ui.state.textContent=text;}
 async function autosaveStore90(){
@@ -5906,11 +5910,13 @@ function releaseAutosave90(leaving){
 async function offerAutosave90(){
   const a=autosave90,ui=autosaveUI90();if(!ui)return;
   try{
+    // The saved on/off choice is read before anything can be stored.
+    a.module??=await import('./video-autosave.mjs');
+    if(a.choice===undefined){a.choice=a.on=a.module.autosaveChoice90();ui.on.checked=a.on;ui.on.disabled=false;autosaveState90(a.on?'on':'off');if(a.on)observeAutosave90();}
     const rows=await(await autosaveStore90()).list();
     if(project().clips.length||draftJob){return;}
     a.offer=rows[0]??null;ui.offer.hidden=!a.offer;
     if(a.offer)ui.info.textContent=a.offer.clips+(a.offer.clips===1?' clip':' clips')+', saved '+new Date(a.offer.time).toLocaleString([],{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})+(a.offer.missing.length?'. '+a.offer.missing.length+' file(s) could not be kept and must be chosen again.':'.');
-    if(a.on&&!a.last)autosaveState90('on');
   }catch(e){autosaveState90('not available. '+errorText(e));}
 }
 async function continueAutosave90(){
@@ -5951,11 +5957,9 @@ async function deleteAutosave90(all){
 }
 function initAutosave90(){
   const a=autosave90,ui=autosaveUI90();if(!ui)return;
-  try{a.on=localStorage.getItem(AUTOSAVE90_KEY)!=='off';}catch{}
-  ui.on.checked=a.on;if(!a.on)autosaveState90('off');
   ui.on.addEventListener('change',()=>{
-    a.on=ui.on.checked;try{a.on?localStorage.removeItem(AUTOSAVE90_KEY):localStorage.setItem(AUTOSAVE90_KEY,'off');}catch{}
-    clearTimeout(a.timer);a.timer=null;a.pending=null;autosaveState90(a.on?'on':'off. Edits already saved stay until you delete them.');if(a.on)observeAutosave90();
+    a.on=ui.on.checked;const kept=a.module.rememberAutosave90(a.on);
+    clearTimeout(a.timer);a.timer=null;a.pending=null;autosaveState90(a.on?'on':'off. Edits already saved stay until you delete them.'+(kept?'':' This choice lasts for this visit only.'));if(a.on)observeAutosave90();
   });
   ui.open.addEventListener('click',()=>void continueAutosave90());
   ui.remove.addEventListener('click',()=>void deleteAutosave90(false));
