@@ -45,9 +45,6 @@ jobs:
       - run: npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright@1.62.1
       - run: npx playwright install chromium webkit
       - run: |
-          python3 diag/tools/diag/framing.py
-          VIDEO_ENGINE=webkit node tools/web-test/browser-video-studio-framing-w93.mjs
+          VIDEO_ENGINE=webkit node diag/tools/diag/matrix.mjs
+          VIDEO_ENGINE=chromium node diag/tools/diag/matrix.mjs
         timeout-minutes: 10
-      - if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with: {name: framing-shots, path: 'shots-*.png', retention-days: 1}
