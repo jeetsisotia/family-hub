@@ -6112,7 +6112,7 @@ const autosaveUI90=()=>$('continue90')&&$('autosave90')?{offer:$('continue90'),i
 function autosaveState90(text,why=''){
   const ui=autosaveUI90();if(!ui)return;
   if(why)text+=' · details';if(ui.state.textContent!==text)ui.state.textContent=text;
-  if(text==='saving…')return;ui.why.textContent=why;ui.why.hidden=!why;
+  if(text==='saving…')return;autosave90.shown=text;ui.why.textContent=why;ui.why.hidden=!why;
 }
 async function autosaveStore90(){
   const a=autosave90;if(a.store)return a.store;
@@ -6121,7 +6121,14 @@ async function autosaveStore90(){
 }
 function observeAutosave90(){
   const a=autosave90,p=project();
-  if(!a.on||!autosaveUI90()||busy()||!p.clips.length||p===a.last||p===a.pending)return;
+  if(!a.on||!autosaveUI90()||busy()||!p.clips.length||p===a.pending)return;
+  if(p===a.last){
+    // Undone before it was stored: what is on the device is right again.
+    if(a.pending&&!a.saving){clearTimeout(a.timer);a.timer=null;a.pending=null;autosaveUI90().state.textContent=a.shown??'on';}
+    return;
+  }
+  // Never show "saved" while the newest change is not.
+  autosaveState90('saving…');
   a.pending=p;clearTimeout(a.timer);a.timer=setTimeout(()=>void flushAutosave90(),650);
 }
 function flushAutosave90(){
@@ -6150,7 +6157,7 @@ function flushAutosave90(){
       // Ask the browser not to evict saved edits. Firefox shows a prompt, so skip it there.
       if(!a.persisted&&!/Firefox/.test(navigator.userAgent)){a.persisted=true;void navigator.storage?.persist?.().catch?.(()=>{});}
     }catch(e){if(epoch===a.epoch&&e?.name!=='AbortError'){a.last=snapshot;autosaveState90('not saved',errorText(e));}}
-    finally{a.saving=null;if(a.pending)a.timer??=setTimeout(()=>void flushAutosave90(),0);}
+    finally{a.saving=null;if(a.pending)a.timer??=setTimeout(()=>void flushAutosave90(),0);else if(epoch===a.epoch&&a.id)observeAutosave90();}
   })();
   return a.saving;
 }

@@ -36,6 +36,7 @@ try{
    await page.waitForFunction(()=>/saved \d/.test(document.querySelector('#autosaveState90').textContent));
    await page.reload();await page.waitForSelector('#stage91');assert.equal(await look(),'new','the choice is remembered');
    await page.waitForFunction(()=>!document.querySelector('#continue90').hidden);await page.locator('#continueOpen90').click();await ready(2);
+   await page.evaluate(()=>document.querySelectorAll('#clips button')[1].click());await ready(2);assert.equal(await page.locator('#title').inputValue(),'Same edit','the newest change was really saved');
    // Not saved: asks, and staying keeps everything.
    await page.locator('#menu91').click();await page.locator('#chips91 button',{hasText:'Settings'}).click();
    await page.evaluate(()=>{const e=document.querySelector('#autosaveOn90');e.checked=false;e.dispatchEvent(new Event('change',{bubbles:true}));});
