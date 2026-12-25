@@ -46,6 +46,11 @@ jobs:
       - run: npx playwright install chromium webkit
       - run: |
           VIDEO_ENGINE=webkit node tools/web-test/browser-video-studio-framing-w93.mjs; code=$?
-          node diag/tools/diag/label.mjs; exit $code
+          cp web/video-offline-export.mjs keep.mjs
+          sed -i '' "s/transfer:tone?'bt709':color.transfer/transfer:color.transfer/" web/video-offline-export.mjs; cmp -s keep.mjs web/video-offline-export.mjs && echo "FAIL not changed"
+          echo "INFO == previous version"; VIDEO_ENGINE=webkit node tools/web-test/browser-video-studio-framing-w93.mjs | grep -E "played|crop|PASS|FAIL"
+          cp keep.mjs web/video-offline-export.mjs; sed -i '' "s/if(format==='mp4'&&color&&h264/if(false\&\&h264/" web/video-offline-export.mjs; cmp -s keep.mjs web/video-offline-export.mjs && echo "FAIL not changed"
+          echo "INFO == without label"; VIDEO_ENGINE=webkit node tools/web-test/browser-video-studio-framing-w93.mjs | grep -E "played|crop|PASS|FAIL"
+          exit $code
         shell: bash --noprofile --norc {0}
         timeout-minutes: 10
