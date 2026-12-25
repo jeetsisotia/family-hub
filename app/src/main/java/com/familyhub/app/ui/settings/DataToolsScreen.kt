@@ -555,6 +555,7 @@ fun DataToolsScreen(env: AppEnv) {
                             var transactionConflicts = 0
                             var otherScope = 0
                             var failed = 0
+                            var firstProblem: String? = null
                             val written = ArrayList<RP.Entry>()
                             for (e in toAdd) {
                                 val id = e.rec["id"] as? String
@@ -578,8 +579,9 @@ fun DataToolsScreen(env: AppEnv) {
                                         RP.WriteDecision.CONFLICT -> transactionConflicts++
                                         RP.WriteDecision.OTHER_SCOPE -> otherScope++
                                     }
-                                } catch (_: Exception) {
+                                } catch (x: Exception) {
                                     failed++
+                                    if (firstProblem == null) firstProblem = x.message?.take(120)
                                 }
                                 if (!sameSession()) break
                             }
@@ -718,7 +720,8 @@ fun DataToolsScreen(env: AppEnv) {
                                     "Legacy v3 restore remains unverified: ${plural(created, "entry was", "entries were")} created; " +
                                         "$exactLocal phone pictures and $exactMemory memory pictures matched read-back. " +
                                         "Integrity cannot be verified" +
-                                        (if (totalPending > 0 || !sessionOk) "; $totalPending items are pending or conflicted. Restore again after checking the account and connection." else ".")
+                                        (if (totalPending > 0 || !sessionOk) "; $totalPending items are pending or conflicted. Restore again after checking the account and connection." else ".") +
+                                        (firstProblem?.let { " First problem: ${it.trimEnd('.')}." } ?: "")
                                 sessionOk && totalPending == 0 && finalRecords != null ->
                                     "Restore verified: ${plural(finalWrittenExact, "new entry", "new entries")} matched exact server values; " +
                                         "$exactLocal phone pictures and $exactMemory memory pictures matched exact read-back."
@@ -726,6 +729,7 @@ fun DataToolsScreen(env: AppEnv) {
                                     "Restore incomplete: ${plural(created, "entry was", "entries were")} created, but $totalPending items are pending, conflicted, or unverified. " +
                                         "$exactLocal phone pictures and $exactMemory memory pictures matched read-back." +
                                         (if (newlyWrittenMemory > exactMemory) " Some newly written memory parts may be orphaned; cleanup can remove them after review." else "") +
+                                        (firstProblem?.let { " First problem: ${it.trimEnd('.')}." } ?: "") +
                                         " Reopen Restore to safely retry."
                             }
                             raw = finalRecords ?: afterRecords

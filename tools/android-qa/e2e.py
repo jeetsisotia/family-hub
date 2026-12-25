@@ -1335,6 +1335,9 @@ def restore_fixture(kind):
         c.rest("PATCH", f"families/{FAMILY}/expenses/qa_r_same", {**base, "title": "QA restore qa_r_same", "amountInr": 222.5})
         c.rest("PATCH", f"families/{FAMILY}/expenses/qa_r_conflict", {**base, "title": "QA restore qa_r_conflict", "amountInr": 9.5})
         c.rest("PATCH", f"families/{FAMILY}/expenses/qa_r_scope", {**base, "title": "QA restore qa_r_scope", "amountInr": 8.5})
+        # A restore writes only while this family is still the person's active one on the server, as the real app stores it.
+        if c.rest("PATCH", f"users/{UID}", {"activeFamilyId": FAMILY}) != 200:
+            raise Fail("harness: could not seed the user's active family")
         before = {sc: sorted(d["_id"] for d in c.db("expenses", sc)) for sc in ("family", "private")}
         c.launch("data_tools", extra=AUTH + ("--es", "restore_fixture", kind)); time.sleep(3)
         if not c.screen().find("Choose backup file"):
