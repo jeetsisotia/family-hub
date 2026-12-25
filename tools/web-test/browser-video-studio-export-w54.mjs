@@ -1,5 +1,5 @@
 // W54 opt-in real-browser acceptance using synthetic clips only.
-import {logExportPath82} from './video-browser-export-fallback.mjs';
+import {logExportPath82,recorderFirst93} from './video-browser-export-fallback.mjs';
 import {selectedEngines} from './video-browser-engines.mjs';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -14,7 +14,7 @@ const input=join(temp,'green.mp4');
 // --width=N checks one viewport. --slow plays at 0.7x, so the recording must be
 // replaced by an exact re-render to disk, with late events still in place.
 const slow=process.argv.includes('--slow'),only=Number(process.argv.find(a=>a.startsWith('--width='))?.slice(8))||0,start=slow?2:0,length=75-start;
-const assets=new Set(['video-studio.html','video-studio.css','video-studio.mjs','video-export-verify.mjs','video-offline-export.mjs','video-export-storage.mjs','video-editor-core.mjs','video-draft.mjs','video-draft-fingerprint.mjs','video-grade-advanced.mjs','video-grade-preview.mjs','video-grade-worker.mjs','video-auto-edit.mjs','video-auto-edit-apply.mjs','video-auto-edit-sampler.mjs']);
+const assets=new Set(['video-studio.html','video-studio.css','video-studio.mjs','video-export-verify.mjs','video-offline-export.mjs','video-export-storage.mjs','video-editor-core.mjs','video-draft.mjs','video-autosave.mjs','video-draft-fingerprint.mjs','video-grade-advanced.mjs','video-grade-preview.mjs','video-grade-worker.mjs','video-auto-edit.mjs','video-auto-edit-apply.mjs','video-auto-edit-sampler.mjs']);
 const server=createServer(async(req,res)=>{
  const name=req.url.slice(1);if(req.method!=='GET'||!assets.has(name)){res.writeHead(404).end();return;}
  try{res.writeHead(200,{'Content-Type':name.endsWith('.html')?'text/html':name.endsWith('.css')?'text/css':'text/javascript','Cache-Control':'no-store'});res.end(await readFile(new URL('../../web/'+name,import.meta.url)));}
@@ -41,6 +41,7 @@ try{
          const native=Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype,'playbackRate'),asked=new WeakMap();
          Object.defineProperty(HTMLMediaElement.prototype,'playbackRate',{configurable:true,get(){return asked.get(this)??1;},set(v){asked.set(this,v);native.set.call(this,v*.7);}});
        });
+       if(slow)await recorderFirst93(page);
        await page.goto(origin+'/video-studio.html');await page.locator('#files').setInputFiles(input);
        await page.waitForFunction(()=>!document.querySelector('#fxApply').disabled&&!document.querySelector('#effects42Panel').hidden);
        if(start){await page.locator('#start').fill(String(start));await page.locator('#trim').click();await page.waitForFunction(()=>/2\.00–75\.00s/.test(document.querySelector('.clip-range')?.textContent));}
@@ -65,9 +66,10 @@ try{
        await page.locator('#cancel').click();await page.waitForFunction(()=>!document.querySelector('#export').disabled,null,{timeout:20000});
        assert.equal(await page.locator('#result').isHidden(),true);await awaitCleanup();
        await page.locator('#export').click();
-       // The recording keeps its 120 s limit. When the page announces an exact
-       // re-render, that second pass has its own limit; a refusal fails at once.
-       const settled=()=>page.waitForFunction(()=>document.querySelector('#export-panel').hidden||/Re-rendering every frame/.test(document.querySelector('#status').textContent),null,{timeout:120000});
+       // The recording keeps its 120 s limit. When the page announces exact
+       // rendering, first or as a second pass, that has its own limit; a refusal
+       // fails at once.
+       const settled=()=>page.waitForFunction(()=>document.querySelector('#export-panel').hidden||/Re-rendering every frame|Rendering every picture with exact timing/.test(document.querySelector('#status').textContent),null,{timeout:120000});
        try{
          await settled();if(await page.locator('#export-panel').isVisible())await page.waitForFunction(()=>document.querySelector('#export-panel').hidden,null,{timeout:240000});
          if(await page.locator('#result').isHidden())throw Error('refused');
@@ -78,7 +80,7 @@ try{
        const output=join(temp,'long-'+width+'-'+download.suggestedFilename());await download.saveAs(output);
        const info=JSON.parse(cmd('ffprobe',['-v','error','-show_streams','-show_format','-of','json',output]).toString());
        assert.equal(info.streams.length,2);assert.ok(Math.abs(Number(info.format.duration)-length)<.35);
-       if(path.startsWith('re-rendered')){
+       if(path.startsWith('re-rendered')||path==='offline engine'){
          const run=(...args)=>{const r=spawnSync('ffmpeg',['-nostdin','-loglevel','error','-i',output,...args,'pipe:1'],{timeout:60000,maxBuffer:64*1024*1024});if(r.error||r.status!==0||r.stderr.length)throw new Error(r.error??r.stderr.toString());return r.stdout;};
          const grey=run('-an','-vf','scale=1:1','-pix_fmt','gray','-f','rawvideo'),pcm=run('-map','0:a:0','-ac','1','-ar','48000','-f','f32le');
          assert.equal(grey.length,length*30,'every frame exactly once');assert.ok(Math.abs(pcm.length/4/48000-length)<.03,'audio seconds '+pcm.length/4/48000);

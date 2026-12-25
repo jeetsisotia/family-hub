@@ -8,10 +8,11 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createRequire} from 'node:module';
+import {recorderFirst93} from './video-browser-export-fallback.mjs';
 const {chromium,webkit}=createRequire(import.meta.url)('playwright');
 const temp=await mkdtemp(join(tmpdir(),'sarah-slow-'));
 const red=join(temp,'red.mp4'),blue=join(temp,'blue.mp4');
-const assets=new Set(['video-studio.html','video-studio.css','video-studio.mjs','video-export-verify.mjs','video-offline-export.mjs','video-editor-core.mjs','video-draft.mjs','video-draft-fingerprint.mjs','video-grade-advanced.mjs','video-grade-preview.mjs','video-grade-worker.mjs','video-auto-edit.mjs','video-auto-edit-apply.mjs','video-auto-edit-sampler.mjs']);
+const assets=new Set(['video-studio.html','video-studio.css','video-studio.mjs','video-export-verify.mjs','video-offline-export.mjs','video-editor-core.mjs','video-draft.mjs','video-autosave.mjs','video-draft-fingerprint.mjs','video-grade-advanced.mjs','video-grade-preview.mjs','video-grade-worker.mjs','video-auto-edit.mjs','video-auto-edit-apply.mjs','video-auto-edit-sampler.mjs']);
 const server=createServer(async(req,res)=>{
  const name=req.url.slice(1);if(req.method!=='GET'||!assets.has(name)){res.writeHead(404).end();return;}
  try{res.writeHead(200,{'Content-Type':name.endsWith('.html')?'text/html':name.endsWith('.css')?'text/css':'text/javascript','Cache-Control':'no-store'});res.end(await readFile(new URL('../../web/'+name,import.meta.url)));}
@@ -32,7 +33,7 @@ try{
    const browser=await engine.launch({headless:process.env.VIDEO_NATIVE_HEADED!=='1',...(system?{executablePath:'/usr/bin/chromium'}:{})});
    try{
      for(const width of only?[only]:[390,1280]){
-       for(const encoders of ['available','missing','unreadable','stalled','sparse']){
+       for(const encoders of ['exact-first','available','missing','unreadable','stalled','sparse']){
          const page=await browser.newPage({viewport:{width,height:844},isMobile:width===390,hasTouch:width===390,acceptDownloads:true}),errors=[];
          page.on('pageerror',e=>errors.push(e.message));await page.route('**/*',r=>(r.request().url().startsWith(origin+'/')||r.request().url().startsWith('blob:'+origin+'/'))?r.continue():r.abort());
          await page.addInitScript(mode=>{
@@ -60,6 +61,7 @@ try{
            Object.defineProperty(HTMLMediaElement.prototype,'playbackRate',{configurable:true,get(){return asked.get(this)??1;},set(v){asked.set(this,v);native.set.call(this,v*.7);}});
            if(mode==='missing')delete window.AudioEncoder;
          },encoders);
+         if(encoders!=='exact-first')await recorderFirst93(page);
          await page.goto(origin+'/video-studio.html');
          const ready=()=>page.waitForFunction(()=>!document.querySelector('#visualEffectsApply').disabled);
          await page.locator('#files').setInputFiles([red,blue]);await page.waitForFunction(()=>document.querySelectorAll('#clips li').length===2);await ready();
@@ -83,7 +85,7 @@ try{
            assert.equal(await page.locator('#download').isVisible(),true,'exact re-render expected: '+status);
            // A machine that is too slow fails on timing before the bad file is ever read; the log names the reason.
            const details=await page.locator('#result-details').textContent();
-           assert.match(details,['unreadable','sparse'].includes(encoders)?/Re-rendered frame by frame because (the real-time recording could not be verified|real-time recording could not keep up)/:/Re-rendered frame by frame because real-time recording could not keep up/);
+           assert.match(details,encoders==='exact-first'?/Rendered frame by frame for exact timing/:['unreadable','sparse'].includes(encoders)?/Re-rendered frame by frame because (the real-time recording could not be verified|real-time recording could not keep up)/:/Re-rendered frame by frame because real-time recording could not keep up/);
            if(['unreadable','sparse'].includes(encoders))console.log('INFO '+encoders+' recording',name,width,/could not be verified/.test(details)?'replaced after its check failed':'NOT reached: recording was too slow first');
            const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#download').click()]);
            const output=join(temp,'slow-'+name+'-'+width+'.'+download.suggestedFilename().split('.').pop());await download.saveAs(output);

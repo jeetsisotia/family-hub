@@ -31,16 +31,17 @@ test('W82 fallback refuses what the offline engine cannot reproduce',()=>{
  const slow=m.editClip(m.editClip(two(),two().clips[0].id,{speed:.5}),two().clips[1].id,{speed:2}),slowPlan=m.advancedExportPlan51(slow,m.sequenceRenderPlan(slow),settings);
  const steady=m.timingFallbackPlan82(slow,slowPlan);assert.equal(steady.blockAudio88,true);assert.equal(steady.offlineAudio53,true);assert.equal(steady.duration,slowPlan.duration);assert.deepEqual(steady.segments.map(s=>s.speed),[.5,2]);
  assert.throws(()=>m.timingFallbackPlan82({...slow,audioTracks:[]},slowPlan));
- // The Export button itself still refuses it.
+ // The plain joined-clip plan still refuses it; W90 has its own plan for speeds.
  assert.throws(()=>m.experimentalSequenceExportPlan(slow),/Speed-adjusted export is held/);
 });
 test('W82 only a timing refusal re-renders; every other failure and cancellation stays a failure',async()=>{
- const p=two(),plan=planOf(p);
+ // One plain clip records first; see W91 for edits that are rendered exactly first.
+ const p=m.addClip(m.newProject(),source('a'),'a'),plan=planOf(p);assert.equal(m.prefersExact91(plan),false);
  const run=async(error,{abort=false,hidden=false,encoder=true}={})=>{
    const calls=[],c=new AbortController(),fn=()=>{},ctx={editorCore:m,document:{hidden},status:()=>{},errorText:e=>e.message,signalCheck:s=>{if(s.aborted)throw Error('cancelled');},explainExport82:x=>x,
      window:encoder?{VideoEncoder:fn,VideoFrame:fn,AudioEncoder:fn,AudioData:fn,OfflineAudioContext:fn}:{},
      load:async()=>({supportedEncoder52:async()=>({}),supportedAudioEncoder53:async()=>({})}),
-     recordSequence:async()=>{calls.push('realtime');if(abort)c.abort();throw error;},recordOffline52:async()=>{calls.push('offline');return {blob:'exact'};}};
+     recordClip:async()=>{calls.push('realtime');if(abort)c.abort();throw error;},recordSequence:async()=>{calls.push('realtime');if(abort)c.abort();throw error;},recordOffline52:async()=>{calls.push('offline');return {blob:'exact'};}};
    // vm contexts have no module loader; only the import expression is replaced.
    assert.equal(code.split("import('./video-offline-export.mjs')").length,2);
    runInNewContext(code.replace("import('./video-offline-export.mjs')",'load()'),ctx);
@@ -99,4 +100,28 @@ test('W88 a refused start of sound or playback is replaced by the exact render, 
 test('W88 only the sound of a video clip falls back to its own index, and a failure still names the file',()=>{
  const at=script.indexOf('buffer=await decodeSource88(');assert.ok(at>0);const text=script.slice(at-140,at+240);
  assert.match(text,/!includeNative\|\|!t\.nativeClip/);assert.match(text,/signalCheck\(signal\);throw new Error\('Audio export could not decode '/);
+});
+test('W91 joins, added sound, 60 FPS, changed speed and frames above Full HD are rendered exactly first',()=>{
+ const one=m.addClip(m.newProject(),source('a'),'a'),of=(p,plan,extra={})=>m.advancedExportPlan51(p,plan,{...settings,...extra});
+ assert.equal(m.prefersExact91(of(one,m.exportPlan(one))),false,'one plain clip records');
+ assert.equal(m.prefersExact91(planOf(two())),true,'a join');assert.equal(m.prefersExact91(of(one,m.exportPlan(one),{fps:60})),true,'60 FPS');
+ const slow=m.editClip(one,'a',{speed:.5});assert.equal(m.prefersExact91(of(slow,m.steadySpeedExportPlan90(slow))),true,'speed');
+ const join=planOf(two());for(const extra of [{offline52:true},{stream54:true},{requirePowerEfficient:true}])assert.equal(m.prefersExact91({...join,...extra}),false);
+ assert.equal(m.prefersExact91({width:3840,height:2160}),true);assert.equal(m.prefersExact91({width:1920,height:1080}),false);
+});
+test('W91 exact rendering never changes the format, and falls back once to the checked recorder',async()=>{
+ const p=two(),plan=planOf(p),fn=()=>{},run=async({mime='video/mp4',available=['mp4'],fail=false,late=false,cancel=false}={})=>{
+  const calls=[],c=new AbortController(),ctx={editorCore:m,document:{hidden:false},status:()=>{},errorText:e=>e.message,signalCheck:s=>{if(s.aborted)throw Error('cancelled');},explainExport82:x=>x,
+   window:{VideoEncoder:fn,VideoFrame:fn,AudioEncoder:fn,AudioData:fn,OfflineAudioContext:fn},
+   load:async()=>({supportedEncoder52:async()=>({}),supportedAudioEncoder53:async(_,f)=>available.includes(f)?{}:null}),
+   recordSequence:async()=>{calls.push('realtime');if(late)throw Object.assign(new Error('Too slow. No file was saved.'),{realtimeTiming:true});return {blob:'recorded'};},
+   recordOffline52:async(x,type)=>{calls.push(type);assert.equal(x.duration,plan.duration);assert.equal(x.offlineAudio53,true);if(cancel)c.abort();if(fail||cancel)throw Error('decode failed');return {blob:'exact'};}};
+  runInNewContext(code.replace("import('./video-offline-export.mjs')",'load()'),ctx);
+  try{return {calls,result:await ctx.renderExport82(p,plan,mime,c.signal)};}catch(e){return {calls,error:e.message};}
+ };
+ const ok=await run();assert.deepEqual(ok.calls,['video/mp4']);assert.equal(ok.result.preferredExact91,true);
+ assert.deepEqual((await run({mime:'video/mp4;codecs=avc1.64001F,mp4a.40.2',available:['webm']})).calls,['realtime'],'H.264 is kept, not swapped for WebM');
+ assert.deepEqual((await run({fail:true})).calls,['video/mp4','realtime']);
+ const both=await run({fail:true,late:true});assert.deepEqual(both.calls,['video/mp4','realtime'],'no second exact attempt');assert.match(both.error,/Too slow.*decode failed/);
+ const stopped=await run({cancel:true});assert.deepEqual(stopped.calls,['video/mp4']);assert.equal(stopped.error,'cancelled');
 });

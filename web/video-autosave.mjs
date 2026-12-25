@@ -1,0 +1,129 @@
+// Keeps the current edit and its media on this device, so a reload, a closed
+// tab or low memory does not lose work. IndexedDB only: no network calls.
+// One record per project. The edit text is committed only in a transaction
+// that also confirms every media file it says is kept, so a half-finished
+// save is never offered.
+import {serializeVideoDraft,parseVideoDraft} from './video-draft.mjs';
+export const AUTOSAVE90_LIMITS=Object.freeze({projects:3,headroom:64*1024*1024,mediaBytes:4*1024*1024*1024,strayMs:10*60*1000});
+const DB='sarah-video-autosave90',PROJECTS='projects',MEDIA='media',SCHEMA='sarah-video-autosave90';
+// The on/off choice is remembered here. Storage may be blocked; then it is on
+// for this visit only and nothing can be saved anyway.
+const CHOICE='sarah-video-autosave90';
+export function autosaveChoice90(store=()=>globalThis.localStorage){try{return store().getItem(CHOICE)!=='off';}catch{return true;}}
+export function rememberAutosave90(on,store=()=>globalThis.localStorage){try{on?store().removeItem(CHOICE):store().setItem(CHOICE,'off');return true;}catch{return false;}}
+export class AutosaveConflict90 extends Error{constructor(){super('This edit was also changed in another tab.');this.name='AutosaveConflict90';}}
+const hex=bytes=>[...new Uint8Array(bytes)].map(x=>x.toString(16).padStart(2,'0')).join('');
+async function digest(text,crypto=globalThis.crypto){
+  if(!crypto?.subtle)throw new Error('Automatic saving needs a secure (https) page.');
+  return hex(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text)));
+}
+const text=v=>typeof v==='string'&&v.length>0,count=v=>Number.isSafeInteger(v)&&v>=0;
+export function readAutosave90(row){
+  return row?.schema===SCHEMA&&text(row.id)&&text(row.text)&&/^[a-f0-9]{64}$/.test(row.checksum)&&count(row.revision)&&count(row.time)&&
+    count(row.clips)&&row.clips>0&&Array.isArray(row.kept)&&Array.isArray(row.missing)&&[...row.kept,...row.missing].every(text)?row:null;
+}
+// Reads the project back through the strict draft reader before it is saved.
+export async function prepareAutosave90(project,{crypto=globalThis.crypto}={}){
+  const body=serializeVideoDraft(project),parsed=parseVideoDraft(body);
+  if(!parsed.project.clips.length)throw new Error('There are no clips to save.');
+  return {text:body,checksum:await digest(body,crypto),clips:parsed.project.clips.length,sources:parsed.sources};
+}
+export async function verifyAutosave90(row,crypto=globalThis.crypto){
+  if(!readAutosave90(row)||await digest(row.text,crypto)!==row.checksum)throw new Error('The saved edit is damaged and cannot be opened.');
+  return parseVideoDraft(row.text).sources;
+}
+export function roomFor90(size,used,estimate,limits=AUTOSAVE90_LIMITS){
+  if(used+size>limits.mediaBytes)return false;
+  const {quota,usage}=estimate??{};
+  return !(Number.isFinite(quota)&&Number.isFinite(usage))||quota-usage-limits.headroom>=size;
+}
+export function openAutosave90(factory=globalThis.indexedDB,{limits=AUTOSAVE90_LIMITS,estimate=()=>globalThis.navigator?.storage?.estimate?.()}={}){
+  if(typeof factory?.open!=='function')return Promise.reject(new Error('This browser cannot save edits on the device.'));
+  return new Promise((resolve,reject)=>{
+    let request,done=false;
+    const timer=setTimeout(()=>finish(new Error('Storage on this device did not open.')),8000);
+    const finish=(error,value)=>{if(done){value?.close();return;}done=true;clearTimeout(timer);error?reject(error):resolve(value);};
+    try{request=factory.open(DB,1);}catch(e){finish(e);return;}
+    request.onupgradeneeded=()=>{const db=request.result;db.createObjectStore(PROJECTS,{keyPath:'id'});db.createObjectStore(MEDIA,{keyPath:['project','source']}).createIndex('project','project');};
+    request.onblocked=()=>finish(new Error('Storage is in use by another tab.'));
+    request.onerror=()=>finish(request.error??new Error('Storage on this device failed.'));
+    request.onsuccess=()=>{const db=request.result;db.onversionchange=()=>db.close();finish(null,api(db));};
+  });
+  function api(db){
+    // body(tx,set,fail) issues requests; the promise settles only when the
+    // whole transaction has committed.
+    const run=(mode,body)=>new Promise((resolve,reject)=>{
+      let value,error;const tx=db.transaction([PROJECTS,MEDIA],mode);
+      const fail=e=>{error??=e;try{tx.abort();}catch{}};
+      tx.oncomplete=()=>resolve(value);
+      tx.onabort=()=>reject(error??tx.error??new Error('Saving on this device failed.'));
+      try{body(tx,v=>{value=v;},fail);}catch(e){fail(e);}
+    });
+    const dropMedia=(tx,id,keep=null)=>{
+      tx.objectStore(MEDIA).index('project').openKeyCursor(IDBKeyRange90(id)).onsuccess=e=>{
+        const c=e.target.result;if(!c)return;if(!keep?.has(c.primaryKey[1]))tx.objectStore(MEDIA).delete(c.primaryKey);c.continue();
+      };
+    };
+    const IDBKeyRange90=id=>globalThis.IDBKeyRange.only(id);
+    const list=()=>run('readonly',(tx,set)=>{tx.objectStore(PROJECTS).getAll().onsuccess=e=>set(e.target.result.filter(readAutosave90).sort((a,b)=>b.time-a.time));});
+    const mediaKeys=id=>run('readonly',(tx,set)=>{tx.objectStore(MEDIA).index('project').getAllKeys(IDBKeyRange90(id)).onsuccess=e=>set(new Set(e.target.result.map(k=>k[1])));});
+    const usedBytes=()=>run('readonly',(tx,set)=>{let n=0;set(0);tx.objectStore(PROJECTS).getAll().onsuccess=e=>{for(const p of e.target.result)n+=count(p.mediaBytes)?p.mediaBytes:0;set(n);};});
+    return {
+      list,
+      // files: Map(source id -> File). Returns {row,refused}: refused means the
+      // browser would not store media although there was room, as Safari does in
+      // Private Browsing.
+      async save(id,revision,prepared,files,{time=Date.now(),active=()=>true}={}){
+        const have=await mediaKeys(id),kept=[],missing=[];let used=null,mediaBytes=0,refused=false;
+        for(const source of prepared.sources){
+          if(!active())throw new DOMException('Saving stopped.','AbortError');
+          if(!have.has(source.id)){
+            const file=files.get(source.id);used??=await usedBytes();
+            if(!file||!roomFor90(file.size,used,await Promise.resolve(estimate()).catch(()=>null),limits)){missing.push(source.id);continue;}
+            try{await run('readwrite',tx=>{tx.objectStore(MEDIA).put({project:id,source:source.id,name:file.name,type:file.type,modified:file.lastModified,size:file.size,stored:Date.now(),file});});used+=file.size;}
+            catch(e){if(e?.name!=='QuotaExceededError')refused=true;missing.push(source.id);continue;}
+          }
+          kept.push(source.id);mediaBytes+=source.size;
+        }
+        if(!active())throw new DOMException('Saving stopped.','AbortError');
+        return run('readwrite',(tx,set,fail)=>{
+          const projects=tx.objectStore(PROJECTS);
+          projects.getAll().onsuccess=e=>{
+            const rows=e.target.result,old=rows.find(r=>r.id===id);
+            if((old?.revision??0)!==revision){fail(new AutosaveConflict90());return;}
+            tx.objectStore(MEDIA).index('project').getAllKeys(IDBKeyRange90(id)).onsuccess=e=>{
+              const stored=new Set(e.target.result.map(k=>k[1]));
+              if(kept.some(k=>!stored.has(k))){fail(new AutosaveConflict90());return;}
+              const row={schema:SCHEMA,id,revision:revision+1,time,text:prepared.text,checksum:prepared.checksum,clips:prepared.clips,kept,missing,mediaBytes};
+              projects.put(row);set({row,refused});dropMedia(tx,id,new Set(kept));
+              for(const r of rows.filter(r=>r.id!==id).sort((a,b)=>b.time-a.time).slice(limits.projects-1)){projects.delete(r.id);dropMedia(tx,r.id);}
+            };
+          };
+        });
+      },
+      // Returns Map(source id -> File) for the media that is really there.
+      media:id=>run('readonly',(tx,set)=>{tx.objectStore(MEDIA).index('project').getAll(IDBKeyRange90(id)).onsuccess=e=>set(new Map(e.target.result.filter(r=>r.file?.size===r.size).map(r=>[r.source,new File([r.file],r.name,{type:r.type,lastModified:r.modified})])));}),
+      remove:id=>run('readwrite',tx=>{tx.objectStore(PROJECTS).delete(id);dropMedia(tx,id);}),
+      // WebKit keeps the files on disk after IDBObjectStore.clear(); deleting
+      // each one frees the space and really removes the person's video.
+      clear:()=>run('readwrite',tx=>{
+        for(const name of [PROJECTS,MEDIA])tx.objectStore(name).openKeyCursor().onsuccess=e=>{const c=e.target.result;if(c){tx.objectStore(name).delete(c.primaryKey);c.continue();}};
+      }),
+      // A tab closed in the middle of a first save leaves files that belong to
+      // no edit. Remove them, except recent ones: another tab may be saving.
+      sweep:(now=Date.now())=>run('readwrite',(tx,set)=>{
+        const media=tx.objectStore(MEDIA);let removed=0;set(0);
+        tx.objectStore(PROJECTS).getAllKeys().onsuccess=e=>{const owned=new Set(e.target.result);
+          media.getAllKeys().onsuccess=e=>{for(const key of e.target.result.filter(k=>!owned.has(k[0])))media.get(key).onsuccess=e=>{
+            if(now-e.target.result?.stored<limits.strayMs)return;media.delete(key);set(++removed);};};};
+      }),
+      close:()=>db.close()
+    };
+  }
+}
+// Which look of the editor this device uses, and the edit to open again right
+// after changing it. Only these two words are stored, never media.
+export function savedLook93(){try{return localStorage.getItem('sarah-video-look')==='new'?'new':'current';}catch{return 'current';}}
+export function rememberLook93(value){try{localStorage.setItem('sarah-video-look',value==='new'?'new':'current');return true;}catch{return false;}}
+export function reopenNext93(id){try{sessionStorage.setItem('sarah-video-reopen',id);}catch{}}
+export function reopenNow93(){try{const id=sessionStorage.getItem('sarah-video-reopen');sessionStorage.removeItem('sarah-video-reopen');return id;}catch{return null;}}

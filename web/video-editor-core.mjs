@@ -1018,6 +1018,23 @@ export function gradeFilter(g) {
   if(!BASIC_KEYS.some(k=>x[k]!==0))return 'none';
   return 'brightness('+f(x.brightness)+') contrast('+f(x.contrast)+') saturate('+f(x.saturation)+')';
 }
+// Brightness, contrast and saturation for browsers whose canvas has no filter
+// (Safari). Same formulas, order and 8-bit steps as the filter string above:
+// https://www.w3.org/TR/filter-effects-1/
+export function applyBasic92(pixels,g){
+  if(!(pixels instanceof Uint8ClampedArray)||pixels.length%4)throw new Error('Invalid RGBA buffer.');
+  const x=grade(g);if(!BASIC_KEYS.some(k=>x[k]!==0))return pixels;
+  const step=v=>Math.round((1+v/100)*100)/100,bright=step(x.brightness),contrast=step(x.contrast),s=step(x.saturation);
+  const lut=Uint8ClampedArray.from({length:256},(_,i)=>Math.floor((Math.min(255,Math.floor(i*bright))-127.5)*contrast+127.5)); // Chrome rounds down here
+  for(let i=0;i<pixels.length;i+=4){
+    if(!pixels[i+3])continue;
+    const r=lut[pixels[i]],green=lut[pixels[i+1]],b=lut[pixels[i+2]];
+    if(s===1){pixels[i]=r;pixels[i+1]=green;pixels[i+2]=b;continue;}
+    const luma=(.213*r+.715*green+.072*b)*(1-s);
+    pixels[i]=luma+r*s;pixels[i+1]=luma+green*s;pixels[i+2]=luma+b*s;
+  }
+  return pixels;
+}
 // Deterministic SDR 8-bit tone correction. All values are bounded and zero is
 // byte-identical. No spatial smoothing, geometry changes, or face detection.
 export function applyTone(pixels, g) {
@@ -1221,9 +1238,10 @@ export function experimentalSequenceExportPlan(p){
 export function experimentalRampExportPlan(p){
   if(!p.clips.some(c=>c.rampStep)||hasAudioEdits(p))throw new Error('Stepped ramp export requires no audio edits.');
   const plan=sequenceRenderPlan(p);if(plan.segments.length>AUDIO_EXPORT_LIMITS.segments)throw new Error('Export supports up to 32 video clips.');
-  return plan;
+  return {...plan,exactOnly92:true};
 }
-export function audioExportPlan(p){
+export function audioExportPlan(p){return mixedAudioPlan(p,false);}
+function mixedAudioPlan(p,allowSpeed){
   if(!hasAudioEdits(p)||!p.clips.length)throw new Error('Choose a video project with audio edits.');
   if(Reflect.ownKeys(p).some(k=>!['clips','aspect','audioTracks','mediaBins'].includes(k)))throw new Error('Unsupported project edits.');
   validateExportBins65(p);
@@ -1231,9 +1249,10 @@ export function audioExportPlan(p){
   // All bins were validated against the complete project above. Audio bins
   // do not belong in this intermediate video-only sequence.
   const clean=p.clips.map(({audio,...clip})=>clip);
-  const plan=experimentalSequenceExportPlan({clips:clean,...(Object.hasOwn(p,'aspect')?{aspect:p.aspect}:{})});
+  const video={clips:clean,...(Object.hasOwn(p,'aspect')?{aspect:p.aspect}:{})},plan=allowSpeed?sequenceRenderPlan(video):experimentalSequenceExportPlan(video);
+  if(plan.segments.length>AUDIO_EXPORT_LIMITS.segments)throw new Error('Export supports up to 32 video clips.');
   const segments=plan.segments.map((s,i)=>({...s,clip:{...s.clip,...(Object.hasOwn(p.clips[i],'audio')?{audio:clipAudioState(p.clips[i])}:{})}}));
-  const entries=segments.map(s=>({id:s.clip.id,source:s.clip.source,start:s.clip.start,end:s.clip.end,offset:s.projectStart,speed:1,volume:s.clip.volume,audio:clipAudioState(s.clip),nativeClip:true}));
+  const entries=segments.map(s=>({id:s.clip.id,source:s.clip.source,start:s.clip.start,end:s.clip.end,offset:s.projectStart,speed:s.speed,volume:s.clip.volume,audio:clipAudioState(s.clip),nativeClip:true}));
   const ids=new Set(entries.map(t=>t.id)),metadata=new Map(entries.map(t=>[t.source.id,JSON.stringify(t.source)]));
   if(ids.size!==segments.length)throw new Error('Duplicate clip ID.');
   for(const raw of trackList(p)){
@@ -1242,7 +1261,7 @@ export function audioExportPlan(p){
     if(ids.has(t.id)||metadata.has(t.source.id)&&metadata.get(t.source.id)!==signature)throw new Error('Conflicting audio source or track ID.');
     ids.add(t.id);metadata.set(t.source.id,signature);
     if(t.offset>=plan.duration||t.audio.muted||!t.volume)continue;
-    if(t.speed!==1)throw new Error('Speed-adjusted audio export is not supported.');
+    if(t.speed!==1&&!allowSpeed)throw new Error('Speed-adjusted audio export is not supported.');
     entries.push(t);
   }
   const audible=entries.filter(t=>!t.audio.muted&&t.volume>0);
@@ -2724,6 +2743,34 @@ export function pickExportMime51(supported,format='auto',fps=30){
   const candidates=format==='mp4'?(fps===60?['video/mp4;codecs=avc1.640034,mp4a.40.2','video/mp4']:['video/mp4','video/mp4;codecs=avc1.42001F,mp4a.40.2']):format==='webm'?['video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm']:[];
   for(const mime of candidates)try{if(supported(mime))return mime;}catch{}return null;
 }
+// Chrome can put VP9 and Opus in a file it calls plain video/mp4, which phone
+// galleries and chat apps may refuse. Where MP4 is ambiguous like that, ask for
+// H.264 and AAC by name, at a level that fits the frame. Safari's MP4 is always
+// H.264 and AAC, so its request stays unchanged.
+export function compatibleMime90(mime,plan,supported){
+  const ok=type=>{try{return !!supported(type);}catch{return false;}};
+  if(!/^video\/mp4/i.test(mime??'')||!ok('video/mp4;codecs=vp9,opus')&&!ok('video/mp4;codecs=vp09.00.10.08,opus'))return mime;
+  const size=plan.width*plan.height,fast=plan.fps===60,level=size>1920*1088?(fast?'34':'33'):size>1280*720?(fast?'2A':'28'):(fast?'20':'1F');
+  for(const profile of ['6400','4D00','4200']){const type='video/mp4;codecs=avc1.'+profile+level+',mp4a.40.2';if(ok(type))return type;}
+  return mime;
+}
+// One steady speed per clip, rendered frame by frame with its pitch kept. A live
+// recording at a changed speed can run 0.1 s out of step, so it is never used.
+// Added or edited sound goes through speedMixExportPlan92.
+export function steadySpeedExportPlan90(p){
+  if(hasAudioEdits(p))throw new Error('Speed-adjusted audio export is not supported with added or edited sound.');
+  if(!p.clips.some(c=>Object.hasOwn(c,'speed')))throw new Error('No clip speed was changed.');
+  const plan=sequenceRenderPlan(p);if(plan.segments.length>AUDIO_EXPORT_LIMITS.segments)throw new Error('Export supports up to 32 video clips.');
+  return {...plan,exactOnly92:true};
+}
+// Changed speed together with added or edited sound. Every sound is stretched
+// at its own speed with its pitch kept, then mixed once. Only the exact
+// renderer can do that, so a plan from here must never be recorded live.
+export function hasSpeedMix92(p){return hasAudioEdits(p)&&[...p.clips,...(p.audioTracks??[])].some(x=>clipSpeed(x)!==1);}
+export function speedMixExportPlan92(p){
+  if(!hasSpeedMix92(p))throw new Error('No changed speed with added or edited sound.');
+  return {...mixedAudioPlan(p,true),exactOnly92:true};
+}
 export function exportFrameLimit51(clips){
   return clips.some(c=>c.effects42||c.visualEffects?.dissolve||c.advancedGrade||TONE_KEYS.some(k=>c.grade?.[k]))?1280:EXPORT51_LIMITS.maxEdge;
 }
@@ -2777,6 +2824,12 @@ export function verifyFrameCadence51(plan,draws){
 // with fixed timestamps. Size, frame rate and bitrates are copied unchanged.
 // It throws (no fallback) whenever the offline engine cannot match the
 // request. Speed ramps keep their pitch (stretch88).
+// Edits whose recording can drift from the clock. Projects over 60 seconds and
+// power-saving exports keep the checked recorder; see timingFallbackPlan82.
+export function prefersExact91(plan){
+  return !plan.offline52&&!plan.stream54&&!plan.requirePowerEfficient&&
+    ((plan.fps??30)===60||plan.width*plan.height>1920*1088||plan.segments?.length>1||!!plan.audioMix||!!plan.segments?.some(s=>(s.speed??1)!==1));
+}
 export function timingFallbackPlan82(p,plan){
   if(plan.offline52||plan.requirePowerEfficient)throw new Error('No deterministic alternative for this engine.');
   // A long export keeps its own limits and is still written to disk. Its sound
@@ -2784,9 +2837,9 @@ export function timingFallbackPlan82(p,plan){
   // The same reader covers speed ramps, and phone clips too large to decode whole.
   let base,blockAudio88=false;
   if(plan.stream54)base=longSequenceExportPlan54(p);
+  else if(plan.exactOnly92&&plan.audioMix)base=speedMixExportPlan92(p);
   else if(p.clips.some(c=>c.rampStep)){base=experimentalRampExportPlan(p);blockAudio88=true;}
-  // One steady speed per clip uses the same pitch-preserving reader. The Export
-  // button still holds these projects; this keeps the rescue route complete.
+  // One steady speed per clip uses the same pitch-preserving reader.
   else if(!hasAudioEdits(p)&&p.clips.some(c=>Object.hasOwn(c,'speed'))){
     base=sequenceRenderPlan(p);blockAudio88=true;
     if(base.segments.length>AUDIO_EXPORT_LIMITS.segments)throw new Error('Export supports up to 32 video clips.');

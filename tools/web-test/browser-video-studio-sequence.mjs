@@ -4,10 +4,9 @@
 // browser or release pass. The default run requires both Chromium and WebKit.
 // Owner decision, 25 Dec 2026: WebKit uses the production export route, where
 // a recording that cannot keep up is re-rendered exactly or refused. The plain
-// case presses the real Export button of the unmodified editor. The shipped
-// button refuses steady clip speeds, so --speed calls the function behind it,
-// renderExport82, with a plan built from the same settings. Chromium still has
-// to pass the recorder itself, with no fallback. All files go through the same
+// case presses the real Export button of the unmodified editor. Since W90 the
+// button accepts steady clip speeds, so --speed presses it in both engines. In
+// the plain case Chromium still has to pass the recorder itself. All files go through the same
 // verifySequence checks. A WebKit pass is NOT proof of native Safari real-time
 // recording: that is UNVERIFIED.
 import {logExportPath82} from './video-browser-export-fallback.mjs';
@@ -159,6 +158,7 @@ const assets=new Map([
   ['/video-offline-export.mjs','text/javascript; charset=utf-8'],
   ['/video-editor-core.mjs','text/javascript; charset=utf-8'],
   ['/video-draft.mjs','text/javascript; charset=utf-8'],
+  ['/video-autosave.mjs','text/javascript; charset=utf-8'],
   ['/video-draft-fingerprint.mjs','text/javascript; charset=utf-8'],
   ['/video-grade-advanced.mjs','text/javascript; charset=utf-8'],
   ['/video-grade-preview.mjs','text/javascript; charset=utf-8'],
@@ -233,7 +233,7 @@ async function nativeClockProbe(name,browser,origin,offscreen){
 }
 
 async function browserCheck(name,engine,origin){
-  let browser,page;const production=name==='WebKit',button=production&&!speedCase;bridged=!button;
+  let browser,page;const production=name==='WebKit',button=production||speedCase;bridged=!button;
   try{
     browser=await engine.launch({headless:process.env.VIDEO_NATIVE_HEADED!=='1'});
     if(process.platform==='darwin'&&!speedCase){await nativeClockProbe(name,browser,origin,false);await nativeClockProbe(name,browser,origin,true);}
@@ -260,7 +260,7 @@ async function browserCheck(name,engine,origin){
       }
       await page.locator('#volume').evaluate((el,value)=>{el.value=String(value);el.dispatchEvent(new Event('change',{bubbles:true}));},i?25:100);
     }
-    assert.equal(await page.locator('#export').isEnabled(),!speedCase&&(await page.evaluate(()=>!!(window.AudioContext||window.webkitAudioContext)&&typeof HTMLCanvasElement.prototype.captureStream==='function'&&typeof window.MediaRecorder?.isTypeSupported==='function'&&['video/mp4','video/mp4;codecs=avc1.42001F,mp4a.40.2','video/webm;codecs=vp8,opus','video/webm'].some(t=>MediaRecorder.isTypeSupported(t)))),'speed gate and sequence capability');
+    assert.equal(await page.locator('#export').isEnabled(),(await page.evaluate(()=>!!(window.AudioContext||window.webkitAudioContext)&&typeof HTMLCanvasElement.prototype.captureStream==='function'&&typeof window.MediaRecorder?.isTypeSupported==='function'&&['video/mp4','video/mp4;codecs=avc1.42001F,mp4a.40.2','video/webm;codecs=vp8,opus','video/webm'].some(t=>MediaRecorder.isTypeSupported(t)))),'sequence and speed capability');
     if(button){
       assert.equal(await page.locator('#fixtureSequence').count(),0,'the editor must be unmodified');
       await page.locator('#export').click();
@@ -272,7 +272,7 @@ async function browserCheck(name,engine,origin){
       await page.waitForFunction(()=>['success','failed','cancelled'].includes(document.querySelector('#fixtureSequence').dataset.state),{},{timeout:45000});
       assert.equal(await page.locator('#fixtureSequence').getAttribute('data-state'),'success',await page.locator('#status').innerText());
     }
-    const [route]=await logExportPath82(page,name+' sequence',{realtimeOnly:!production});
+    const [route]=await logExportPath82(page,name+' sequence',{realtimeOnly:!button});
     assert.ok(route,'the editor must report how the file was made');
     if(production)console.log('INFO native '+name+' real-time recording for this case:',route==='real time'?'used for this file; still not proof for iPhone Safari':'UNVERIFIED ('+route+')');
     const event=page.waitForEvent('download');await page.locator('#download').click();const download=await event;
@@ -294,7 +294,7 @@ async function browserCheck(name,engine,origin){
     }
     assert.equal(await page.locator('#result').isHidden(),true);
     assert.equal(await page.locator('#download').getAttribute('href'),null);
-    assert.equal(await page.locator('#export').isEnabled(),!speedCase&&(await page.evaluate(()=>!!(window.AudioContext||window.webkitAudioContext)&&typeof HTMLCanvasElement.prototype.captureStream==='function'&&typeof window.MediaRecorder?.isTypeSupported==='function'&&['video/mp4','video/mp4;codecs=avc1.42001F,mp4a.40.2','video/webm;codecs=vp8,opus','video/webm'].some(t=>MediaRecorder.isTypeSupported(t)))));
+    assert.equal(await page.locator('#export').isEnabled(),(await page.evaluate(()=>!!(window.AudioContext||window.webkitAudioContext)&&typeof HTMLCanvasElement.prototype.captureStream==='function'&&typeof window.MediaRecorder?.isTypeSupported==='function'&&['video/mp4','video/mp4;codecs=avc1.42001F,mp4a.40.2','video/webm;codecs=vp8,opus','video/webm'].some(t=>MediaRecorder.isTypeSupported(t)))));
     assert.deepEqual(errors,[]);
     console.log('PASS',name,'decoded sequence + cancellation',JSON.stringify(evidence));
   }finally{await page?.close();await browser?.close();}

@@ -138,12 +138,12 @@ jobs:
           - {group: timeline, os: macos-26-intel, case: '0-2'}
           - {group: timeline, os: macos-26-intel, case: '3', engine: webkit}
           - {group: timeline, os: ubuntu-24.04, case: '3', engine: chromium}
-          - {group: timeline, os: macos-26-intel, case: '4-5'}
+          - {group: timeline, os: macos-26-intel, case: '4-8'}
           - {group: export, os: macos-26-intel, case: '0'}
           - {group: export, os: macos-26-intel, case: '1'}
           - {group: export, os: macos-26-intel, case: '2-4', engine: webkit}
           - {group: export, os: ubuntu-24.04, case: '2-4', engine: chromium}
-          - {group: export, os: macos-26-intel, case: '5'}
+          - {group: export, os: macos-26-intel, case: '5-9'}
           - {group: offline, os: macos-26-intel, case: '2', engine: webkit}
           - {group: offline, os: macos-26-intel, case: '3', engine: webkit}
           - {group: offline, os: macos-26-intel, case: '4', engine: webkit}

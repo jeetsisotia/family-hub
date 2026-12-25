@@ -11,7 +11,7 @@ const require=createRequire(import.meta.url),{chromium,webkit}=require('playwrig
 const system=process.argv.includes('--system-chromium'),w62=process.argv.includes('--w62'),w64=process.argv.includes('--w64');
 const temp=await mkdtemp(join(tmpdir(),'sarah-roll-'));
 const assets=new Set(['video-studio.html','video-studio.css','video-studio.mjs','video-export-verify.mjs','video-offline-export.mjs','video-editor-core.mjs',
- 'video-draft.mjs','video-draft-fingerprint.mjs','video-grade-advanced.mjs','video-grade-preview.mjs',
+ 'video-draft.mjs','video-autosave.mjs','video-draft-fingerprint.mjs','video-grade-advanced.mjs','video-grade-preview.mjs',
  'video-grade-worker.mjs','video-auto-edit.mjs','video-auto-edit-apply.mjs','video-auto-edit-sampler.mjs']);
 const server=createServer(async(req,res)=>{
  const name=req.url.slice(1);
@@ -37,6 +37,8 @@ try{
     const page=await browser.newPage({viewport:{width,height:844},isMobile:width===390,hasTouch:width===390}),errors=[];
     page.on('pageerror',e=>errors.push(e.message));
     await page.route('**/*',r=>(r.request().url().startsWith(origin+'/')||r.request().url().startsWith('blob:'+origin+'/'))?r.continue():r.abort());
+    // The first clip picture always fails once: it must come back by itself.
+    await page.addInitScript(()=>{const real=HTMLCanvasElement.prototype.toDataURL;window.__lostPictures=0;HTMLCanvasElement.prototype.toDataURL=function(...a){if(this.width===112&&this.height===64&&!window.__lostPictures){window.__lostPictures++;return 'data:,';}return real.apply(this,a);};});
     await page.goto(origin+'/video-studio.html');
     await page.locator('#files').setInputFiles(paths);
     const clips=page.locator('#clips button'),start=page.locator('#start'),end=page.locator('#end');
@@ -90,9 +92,11 @@ try{
     await page.waitForFunction(()=>document.querySelector('#end').value==='3.25'&&!document.querySelector('#trim').matches(':disabled'));
     assert.match(await clips.nth(1).innerText(),/1\.50–3\.00s/);
     assert.equal(await page.locator('#projectSeek').getAttribute('max'),'6');
-    // Ordinary speed changes intentionally remain preview-only in realtime export.
-    assert.equal(await page.locator('#export').isDisabled(),true);
-    assert.match(await page.locator('#exportHint').innerText(),/speed|supported|export|recording format is unavailable/i);
+    // Steady speed changes export since W90, wherever the browser can record.
+    const canRecord=await page.evaluate(()=>typeof HTMLCanvasElement.prototype.captureStream==='function'&&typeof window.MediaRecorder?.isTypeSupported==='function'&&['video/mp4','video/webm'].some(t=>MediaRecorder.isTypeSupported(t)));
+    assert.equal(await page.locator('#export').isEnabled(),canRecord);
+    if(canRecord)assert.equal(await page.locator('#export').textContent(),'Export project');
+    else assert.match(await page.locator('#exportHint').innerText(),/recording format is unavailable/i);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'no viewport overflow');
     await page.locator('#undo').click();await page.waitForFunction(()=>document.querySelector('#end').value==='3.00'&&!document.querySelector('#trim').matches(':disabled'));
     assert.match(await clips.nth(1).innerText(),/1\.00–3\.00s/);
@@ -113,7 +117,7 @@ try{
     assert.equal(await clips.nth(1).innerText(),center);
     assert.match(await clips.nth(2).innerText(),/1\.50–3\.00s/);
     assert.equal(await page.locator('#projectSeek').getAttribute('max'),duration);
-    assert.equal(await page.locator('#export').isDisabled(),true);
+    assert.equal(await page.locator('#export').isEnabled(),canRecord);
     await page.locator('#undo').click();await page.waitForFunction(()=>!document.querySelector('#trim').matches(':disabled'));
     assert.match(await clips.first().innerText(),/1\.00–3\.25s/);
     assert.match(await clips.nth(2).innerText(),/1\.00–3\.00s/);
