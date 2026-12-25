@@ -4026,6 +4026,8 @@ function pageVisible92(signal){
     document.addEventListener('visibilitychange',done);signal.addEventListener('abort',done);
   }):Promise.resolve();
 }
+// The next message would replace the reason within a blink: it repeats it.
+let exportAgain93=false;
 async function exportThroughBreaks92(p,plan,mime,signal,onProgress){
   exportKeeps92=true;let wake=null;
   try{
@@ -4040,9 +4042,9 @@ async function exportThroughBreaks92(p,plan,mime,signal,onProgress){
       catch(error){if(signal.aborted||!exportLeft92||restarts>=5)throw error;}
       finally{signal.removeEventListener('abort',cancel);document.removeEventListener('visibilitychange',moved);}
       await pageVisible92(signal);signalCheck(signal);onProgress?.(0);
-      status('The page was left, so the export starts again. Your edit is safe. Keep this page open.');
+      exportAgain93=true;status('The page was left, so the export starts again. Your edit is safe. Keep this page open.');
     }
-  }finally{exportKeeps92=false;if(typeof releaseExportWake66==='function')releaseExportWake66(wake);}
+  }finally{exportKeeps92=exportAgain93=false;if(typeof releaseExportWake66==='function')releaseExportWake66(wake);}
 }
 // Closing the page would lose a running export.
 window.addEventListener('beforeunload',event=>{if(exportKeeps92){event.preventDefault();event.returnValue='';}});
@@ -4508,7 +4510,7 @@ async function renderExport82(p,plan,mime,signal,onProgress){
     signalCheck(signal);
     if(plan.exactOnly92&&!exact)throw new Error('This device cannot export a changed speed in this format and size. Choose Automatic or a smaller size, or set clips and tracks to 1x. No file was saved.');
     if(exact){
-      status('Rendering every picture with exact timing. This can take longer than the video. Keep this page open.');
+      status((typeof exportAgain93!=='undefined'&&exportAgain93?'The page was left, so the export starts again. ':'')+'Rendering every picture with exact timing. This can take longer than the video. Keep this page open.');
       try{return {...await recordOffline52(exact,'video/'+format,signal,onProgress),preferredExact91:true};}
       catch(error){signalCheck(signal);if(document.hidden||typeof exportLeft92!=='undefined'&&exportLeft92||plan.exactOnly92)throw error;tried=error;onProgress?.(0);status('Exact rendering did not work here. Trying a checked real-time recording.');}
     }
