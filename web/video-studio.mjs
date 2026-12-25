@@ -6179,8 +6179,10 @@ const autosaveUI90=()=>$('continue90')&&$('autosave90')?{offer:$('continue90'),i
 // The reason, when there is one, is shown inside the panel.
 function autosaveState90(text,why=''){
   const ui=autosaveUI90();if(!ui)return;
+  // What to say again when a change that could not be stored is undone.
+  if(text!=='saving…'&&text!=='not saved')autosave90.held=[text,why];
   if(why)text+=' · details';if(ui.state.textContent!==text)ui.state.textContent=text;
-  if(text==='saving…')return;autosave90.shown=text;ui.why.textContent=why;ui.why.hidden=!why;
+  if(text==='saving…')return;ui.why.textContent=why;ui.why.hidden=!why;
 }
 const savedAt90=time=>'saved '+new Date(time).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
 async function autosaveStore90(){
@@ -6197,7 +6199,7 @@ function observeAutosave90(){
   if(!a.on||!autosaveUI90()||busy()||!p.clips.length||p===a.pending)return;
   if(p===a.last){
     // Undone before it was stored: what is on the device is right again.
-    if((a.pending||a.failed)&&!a.saving){const failed=a.failed;forgetFailed90();clearTimeout(a.timer);a.timer=null;a.pending=null;if(failed)autosaveState90('saved');else autosaveUI90().state.textContent=a.shown??'on';}
+    if((a.pending||a.failed)&&!a.saving){forgetFailed90();clearTimeout(a.timer);a.timer=null;a.pending=null;autosaveState90(...(a.held??['on']));}
     return;
   }
   // This one could not be stored; it is tried again a little later, not at once.
@@ -6302,7 +6304,7 @@ async function keptOnDevice93(){
   const a=autosave90;let kept=!project().clips.length;
   if(!kept&&a.on){
     forgetFailed90();observeAutosave90();for(let i=0;i<3&&(a.pending||a.saving);i++)await flushAutosave90();
-    try{const row=a.id&&(await a.store.list()).find(r=>r.id===a.id);kept=!!row&&!row.missing.length&&a.last===project();}catch{}
+    try{const row=a.id&&(await a.store.list()).find(r=>r.id===a.id);kept=!!row&&row.revision===a.revision&&!row.missing.length&&a.last===project();}catch{}
   }
   return kept;
 }

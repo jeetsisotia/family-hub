@@ -49,7 +49,7 @@ try{
        const download=async(label)=>{
          if(!await page.locator('#export').isEnabled()){console.log('SKIP',name,width,label,'recording unavailable');return null;}
          await page.locator('#export').click();
-         try{await page.locator('#download').waitFor({timeout:65000});}catch(error){throw Error('Motion export '+name+' '+width+' '+label+': '+JSON.stringify({status:await page.locator('#status').textContent(),diagnostics:await page.locator('#exportSpec51').textContent()}),{cause:error});}
+         try{await page.locator('#download').waitFor({timeout:65000});}catch(error){throw Error('Motion export '+name+' '+width+' '+label+': '+JSON.stringify({status:await page.locator('#status').textContent(),diagnostics:await page.locator('#exportSpec51').textContent(),progress:await page.evaluate(async()=>{const at=()=>document.querySelector('#progress').value,first=at();await new Promise(r=>setTimeout(r,3000));return [first,at()];})}),{cause:error});}
          await logExportPath82(page,name+' '+width+' '+label);
          const [d]=await Promise.all([page.waitForEvent('download'),page.locator('#download').click()]);const path=join(temp,label+'-'+name+'-'+width+'.'+d.suggestedFilename().split('.').pop());await d.saveAs(path);return path;
        };

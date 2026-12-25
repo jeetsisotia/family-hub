@@ -56,6 +56,11 @@ try{
    const left=()=>page.evaluate(()=>!dispatchEvent(new Event('beforeunload',{cancelable:true})));assert.equal(await left(),true,'leaving the page did not ask');
    // It is tried again by itself, without another change.
    await page.evaluate(()=>{window.refuse93=false;});await until(/^saved/,'the save is tried again');assert.equal(await left(),false);await settle(r=>/0:01/.test(r.find(x=>x.open).facts),'the newest edit is stored');
+   // Another tab stored a newer version over this one: what is open here is not on the device any more.
+   const store=change=>page.evaluate(change=>new Promise((yes,no)=>{const r=indexedDB.open('sarah-video-autosave90');r.onerror=no;r.onsuccess=()=>{const db=r.result,tx=db.transaction('projects','readwrite'),all=tx.objectStore('projects');
+    all.getAll().onsuccess=e=>{const row=e.target.result.sort((a,b)=>b.time-a.time)[0];row.revision+=change;all.put(row);};tx.oncomplete=()=>{db.close();yes();};};}),change);
+   asked.length=0;await store(1);await page.locator('#galleryList93 li[data-open=false] button',{hasText:'Open'}).click();await page.waitForTimeout(1500);
+   assert.deepEqual([asked.length,await page.evaluate(()=>window.stay93)],[1,true],'a version replaced by another tab was left without asking');await store(-1);
    answer=true;asked.length=0;
    // Deleting the other one keeps the open project.
    await page.locator('#galleryList93 li[data-open=false] button',{hasText:'Delete'}).click();await settle(r=>r.length===1&&r[0].open,'only the open one');assert.equal(asked.length,1);
