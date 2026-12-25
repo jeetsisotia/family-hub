@@ -739,7 +739,8 @@ function explainExport82(issue,seconds=0){
     [/^Offline audio source exceeds/,'Trimming does not reduce the original file. Use a shorter or smaller source, or choose Real-time with audio.'],
     [/^Offline audio exceeds the bounded decode budget/,'Use fewer or shorter audio sources, or choose Real-time with audio.'],
     [/^Changed clip speeds need/,'Set clips to 1x, or close other apps and retry the real-time export.'],
-    [/^Speed-adjusted (audio )?export is/,'A changed speed exports with the clip\'s own sound. Remove the added sound and sound edits, or set clips and tracks to 1x.'],
+    [/^A changed speed with added sound needs/,'Safari added it in version 26 (iOS 26). Update iOS, remove the added sound, or set clips and tracks to 1x.'],
+    [/^Speed-adjusted (audio )?export is/,'Choose Real-time with audio and up to 60 s for a changed speed with added sound, or set clips and tracks to 1x.'],
     [/^Disk-backed export requires/,'Update your browser, leave Private Browsing, or keep the project within 60 s and choose Real-time with audio.'],
     [/^Disk-backed export supports/,'Remove the added audio or speed ramps, or keep the project within 60 s and choose another engine.'],
     [/^The requested recording format is unavailable/,(typeof MediaRecorder==='function'?'Set the format to Automatic or MP4.':'This browser cannot record video. Choose an offline engine under Export settings, or open the editor in Safari on iPhone.')]
@@ -781,6 +782,13 @@ function exportChoice(){
   const optimize=plan=>settings?editorCore.advancedExportPlan51(p,plan,settings):typeof editorCore.optimizeExportPlan==='function'&&typeof $==='function'&&$('exportProfile')?editorCore.optimizeExportPlan(p,plan,$('exportProfile').value):plan;
   const fit=plan=>typeof editorCore.compatibleMime90==='function'?editorCore.compatibleMime90(mime,plan,t=>MediaRecorder.isTypeSupported(t)):mime;
   try{
+    if(editorCore.hasSpeedMix92?.(p)){
+      if(typeof window.VideoEncoder!=='function'||typeof window.VideoFrame!=='function'||typeof window.AudioEncoder!=='function'||typeof window.AudioData!=='function'||!(window.OfflineAudioContext||window.webkitOfflineAudioContext))return reject('A changed speed with added sound needs exact rendering, which this browser does not have.');
+      const plan=optimize(editorCore.speedMixExportPlan92(p));
+      if(!plan.audioMix.every(t=>sources.has(t.source.id))||!plan.segments.every(s=>sources.has(s.clip.source.id)))return reject('Missing video or audio source media. Relink the original files.');
+      if(plan.requirePowerEfficient)return reject('A changed speed with added sound cannot use power-efficient encoding. Choose Browser-managed.');
+      return {mode:'audio',plan,mime:fit(plan)};
+    }
     if(typeof editorCore.steadySpeedExportPlan90==='function'&&!editorCore.hasAudioEdits(p)&&!p.clips.some(c=>c.rampStep)&&p.clips.some(c=>Object.hasOwn(c,'speed'))){
       const plan=optimize(editorCore.steadySpeedExportPlan90(p));if(!plan.segments.every(s=>sources.has(s.clip.source.id)))return reject('Missing source media. Relink the original files.');
       return {mode:p.clips.length>1?'sequence':'speed',plan,mime:fit(plan)};
@@ -3826,14 +3834,35 @@ async function decodeSource88(file,source,context,signal){
   for(let at=0;at<pcm.length;at+=rate){const block=await pcm.read(at,Math.min(rate,pcm.length-at));signalCheck(signal);for(let c=0;c<2;c++)buffer.copyToChannel(block[c],c,at);}
   return buffer;
 }
+// One sound at its changed speed and original pitch, trimmed to its own length.
+// A video clip's sound is read in blocks, so a large phone clip is not decoded
+// whole. Anything else is decoded first, within the usual limits.
+async function speedAudio92(t,context,signal,decode){
+  const {longAudio86,stretch88}=await import('./video-offline-export.mjs'),rate=48000,duration=editorCore.audioTrackDuration(t),total=Math.round(duration*rate);
+  let read=null;
+  if(t.nativeClip)try{
+    const file=sources.get(t.source.id)?.file;if(!file||file.size!==t.source.size)throw new Error('Audio source is missing or changed.');
+    const pcm=await longAudio86({duration,fps:rate,segments:[{clip:{source:t.source,start:t.start,end:t.end,volume:1},speed:t.speed,projectStart:0,projectEnd:duration}]},()=>file,{signal});read=(at,n)=>pcm.read(at,n);
+  }catch(error){signalCheck(signal);const l=editorCore.AUDIO_EXPORT_LIMITS;if(t.source.size>l.sourceBytes||t.source.duration>l.sourceSeconds)throw error;}
+  if(!read){
+    const buffer=await decode(),first=Math.round(t.start*rate),span=Math.round((t.end-t.start)*rate),planes=[0,1].map(c=>buffer.getChannelData(Math.min(c,buffer.numberOfChannels-1)));
+    if(buffer.sampleRate!==rate||buffer.duration+.05<t.end)throw new Error('Audio source is shorter than the saved range.');
+    const pull=async(from,n)=>planes.map(p=>{const out=new Float32Array(n),lo=Math.max(0,first+from),hi=Math.min(p.length,first+from+n);if(hi>lo)out.set(p.subarray(lo,hi),lo-first-from);return out;});
+    read=t.speed===1?pull:stretch88(pull,span,t.speed);
+  }
+  const out=context.createBuffer(2,Math.max(1,total),rate);
+  for(let at=0;at<total;at+=rate){const block=await read(at,Math.min(rate,total-at));signalCheck(signal);for(let c=0;c<2;c++)out.copyToChannel(block[c],c,at);}
+  return out;
+}
 async function renderExportAudio(plan,signal,includeNative=false){
   const sampleRate=includeNative?48000:editorCore.AUDIO_EXPORT_LIMITS.sampleRate,Offline=window.OfflineAudioContext||window.webkitOfflineAudioContext;
   const offline=new Offline(2,Math.ceil(plan.duration*sampleRate),sampleRate),decoded=new Map();
   const finalPeak=includeNative&&needsPeakControl(plan.audioMix)?peakControlNode(offline):null;
   if(finalPeak)finalPeak.connect(offline.destination);
   for(const t of plan.audioMix){
-    signalCheck(signal);if(t.nativeClip&&!includeNative)continue;let buffer=decoded.get(t.source.id);
-    if(!buffer){
+    signalCheck(signal);if(t.nativeClip&&!includeNative)continue;if(t.speed!==1&&!includeNative)throw new Error('Speed-adjusted audio export is not supported here.');
+    const decode=async()=>{
+    let buffer=decoded.get(t.source.id);if(!buffer){
       const src=sources.get(t.source.id),file=src?.file;
       if(!file||file.size!==t.source.size)throw new Error('Audio source is missing or changed.');
       const bytes=await file.arrayBuffer();signalCheck(signal);
@@ -3844,10 +3873,11 @@ async function renderExportAudio(plan,signal,includeNative=false){
       if(buffer.duration>editorCore.AUDIO_EXPORT_LIMITS.sourceSeconds+.1||buffer.numberOfChannels>2)
         throw new Error('Audio source exceeds the supported stereo decode range.');
       decoded.set(t.source.id,buffer);
-    }
-    const length=Math.min(t.end-t.start,plan.duration-t.offset);
+    }return buffer;};
+    const length=Math.min(editorCore.audioTrackDuration(t),plan.duration-t.offset);
     if(length<=0)continue;
-    if(buffer.duration+.05<t.start+length)throw new Error('Audio source is shorter than the saved range.');
+    const ready=plan.exactOnly92&&(t.nativeClip||t.speed!==1),buffer=ready?await speedAudio92(t,offline,signal,decode):await decode();
+    if(!ready&&buffer.duration+.05<t.start+length)throw new Error('Audio source is shorter than the saved range.');
     const node=offline.createBufferSource(),gain=offline.createGain();node.buffer=buffer;
     if(t.audio.normalization||t.audio.eq||t.audio.compress)connectProcessed(offline,node,gain,t.audio);else node.connect(gain);
     let tail=gain;
@@ -3862,7 +3892,7 @@ async function renderExportAudio(plan,signal,includeNative=false){
     tail.connect(finalPeak??offline.destination);
     const envelope=editorCore.audioExportEnvelope(t,plan.duration),headroom=plan.headroom??Math.max(1,plan.audioMix.length);
     envelope.forEach((point,i)=>{if(i===0)gain.gain.setValueAtTime(point.gain/headroom,point.time);else gain.gain.linearRampToValueAtTime(point.gain/headroom,point.time);});
-    node.start(t.offset,t.start,length);
+    node.start(t.offset,ready?0:t.start,length);
   }
   const buffer=await offline.startRendering();signalCheck(signal);return buffer;
 }
@@ -4145,7 +4175,7 @@ async function verifyOfflineDecode75(r,plan,signal){
 // equivalent offline render exists, the original refusal stands: no file.
 async function renderExport82(p,plan,mime,signal,onProgress){
   const render=plan.offline52?recordOffline52:plan.segments?recordSequence:recordClip;
-  const format=mime.toLowerCase().startsWith('video/mp4')?'mp4':'webm';
+  let format=mime.toLowerCase().startsWith('video/mp4')?'mp4':'webm';
   // The same edit as a frame-by-frame render with its sound, and which formats
   // this browser can encode that way. Throws when it cannot be done.
   const exactPlan=async()=>{
@@ -4157,14 +4187,17 @@ async function renderExport82(p,plan,mime,signal,onProgress){
   // large frames can drift. Render those exactly first, in the same format only.
   let tried=null;
   if(!plan.offline52&&editorCore.prefersExact91(plan)&&!signal.aborted&&!document.hidden){
-    let exact=null;try{const x=await exactPlan();if(await x.can(format))exact=x.exact;}catch{}
+    let exact=null;try{const x=await exactPlan();if(await x.can(format))exact=x.exact;else if(plan.exactOnly92&&plan.autoFormat87&&await x.can(format==='mp4'?'webm':'mp4')){exact=x.exact;format=format==='mp4'?'webm':'mp4';}}catch{}
     signalCheck(signal);
+    if(plan.exactOnly92&&!exact)throw new Error('This device cannot export a changed speed with added sound in this format and size. Choose Automatic or a smaller size, remove the added sound, or set clips and tracks to 1x. No file was saved.');
     if(exact){
       status('Rendering every picture with exact timing. This can take longer than the video. Keep this page open.');
       try{return {...await recordOffline52(exact,'video/'+format,signal,onProgress),preferredExact91:true};}
-      catch(error){signalCheck(signal);if(document.hidden)throw error;tried=error;onProgress?.(0);status('Exact rendering did not work here. Trying a checked real-time recording.');}
+      catch(error){signalCheck(signal);if(document.hidden||plan.exactOnly92)throw error;tried=error;onProgress?.(0);status('Exact rendering did not work here. Trying a checked real-time recording.');}
     }
   }
+  // Never record what only exact rendering can mix.
+  if(plan.exactOnly92)throw new Error('Keep this page open and visible to export a changed speed with added sound. No file was saved.');
   try{return await render(plan,mime,signal,onProgress);}
   catch(error){
     if(signal.aborted||document.hidden||error?.realtimeTiming!==true)throw error;

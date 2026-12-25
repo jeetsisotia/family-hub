@@ -1240,7 +1240,8 @@ export function experimentalRampExportPlan(p){
   const plan=sequenceRenderPlan(p);if(plan.segments.length>AUDIO_EXPORT_LIMITS.segments)throw new Error('Export supports up to 32 video clips.');
   return plan;
 }
-export function audioExportPlan(p){
+export function audioExportPlan(p){return mixedAudioPlan(p,false);}
+function mixedAudioPlan(p,allowSpeed){
   if(!hasAudioEdits(p)||!p.clips.length)throw new Error('Choose a video project with audio edits.');
   if(Reflect.ownKeys(p).some(k=>!['clips','aspect','audioTracks','mediaBins'].includes(k)))throw new Error('Unsupported project edits.');
   validateExportBins65(p);
@@ -1248,9 +1249,10 @@ export function audioExportPlan(p){
   // All bins were validated against the complete project above. Audio bins
   // do not belong in this intermediate video-only sequence.
   const clean=p.clips.map(({audio,...clip})=>clip);
-  const plan=experimentalSequenceExportPlan({clips:clean,...(Object.hasOwn(p,'aspect')?{aspect:p.aspect}:{})});
+  const video={clips:clean,...(Object.hasOwn(p,'aspect')?{aspect:p.aspect}:{})},plan=allowSpeed?sequenceRenderPlan(video):experimentalSequenceExportPlan(video);
+  if(plan.segments.length>AUDIO_EXPORT_LIMITS.segments)throw new Error('Export supports up to 32 video clips.');
   const segments=plan.segments.map((s,i)=>({...s,clip:{...s.clip,...(Object.hasOwn(p.clips[i],'audio')?{audio:clipAudioState(p.clips[i])}:{})}}));
-  const entries=segments.map(s=>({id:s.clip.id,source:s.clip.source,start:s.clip.start,end:s.clip.end,offset:s.projectStart,speed:1,volume:s.clip.volume,audio:clipAudioState(s.clip),nativeClip:true}));
+  const entries=segments.map(s=>({id:s.clip.id,source:s.clip.source,start:s.clip.start,end:s.clip.end,offset:s.projectStart,speed:s.speed,volume:s.clip.volume,audio:clipAudioState(s.clip),nativeClip:true}));
   const ids=new Set(entries.map(t=>t.id)),metadata=new Map(entries.map(t=>[t.source.id,JSON.stringify(t.source)]));
   if(ids.size!==segments.length)throw new Error('Duplicate clip ID.');
   for(const raw of trackList(p)){
@@ -1259,7 +1261,7 @@ export function audioExportPlan(p){
     if(ids.has(t.id)||metadata.has(t.source.id)&&metadata.get(t.source.id)!==signature)throw new Error('Conflicting audio source or track ID.');
     ids.add(t.id);metadata.set(t.source.id,signature);
     if(t.offset>=plan.duration||t.audio.muted||!t.volume)continue;
-    if(t.speed!==1)throw new Error('Speed-adjusted audio export is not supported.');
+    if(t.speed!==1&&!allowSpeed)throw new Error('Speed-adjusted audio export is not supported.');
     entries.push(t);
   }
   const audible=entries.filter(t=>!t.audio.muted&&t.volume>0);
@@ -2761,6 +2763,14 @@ export function steadySpeedExportPlan90(p){
   const plan=sequenceRenderPlan(p);if(plan.segments.length>AUDIO_EXPORT_LIMITS.segments)throw new Error('Export supports up to 32 video clips.');
   return plan;
 }
+// Changed speed together with added or edited sound. Every sound is stretched
+// at its own speed with its pitch kept, then mixed once. Only the exact
+// renderer can do that, so a plan from here must never be recorded live.
+export function hasSpeedMix92(p){return hasAudioEdits(p)&&[...p.clips,...(p.audioTracks??[])].some(x=>clipSpeed(x)!==1);}
+export function speedMixExportPlan92(p){
+  if(!hasSpeedMix92(p))throw new Error('No changed speed with added or edited sound.');
+  return {...mixedAudioPlan(p,true),exactOnly92:true};
+}
 export function exportFrameLimit51(clips){
   return clips.some(c=>c.effects42||c.visualEffects?.dissolve||c.advancedGrade||TONE_KEYS.some(k=>c.grade?.[k]))?1280:EXPORT51_LIMITS.maxEdge;
 }
@@ -2827,6 +2837,7 @@ export function timingFallbackPlan82(p,plan){
   // The same reader covers speed ramps, and phone clips too large to decode whole.
   let base,blockAudio88=false;
   if(plan.stream54)base=longSequenceExportPlan54(p);
+  else if(plan.exactOnly92)base=speedMixExportPlan92(p);
   else if(p.clips.some(c=>c.rampStep)){base=experimentalRampExportPlan(p);blockAudio88=true;}
   // One steady speed per clip uses the same pitch-preserving reader.
   else if(!hasAudioEdits(p)&&p.clips.some(c=>Object.hasOwn(c,'speed'))){
