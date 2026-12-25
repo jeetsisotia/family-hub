@@ -45,6 +45,6 @@ jobs:
       - run: npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright@1.62.1
       - run: npx playwright install chromium webkit
       - run: |
-          VIDEO_ENGINE=webkit node diag/tools/diag/matrix.mjs
-          VIDEO_ENGINE=chromium node diag/tools/diag/matrix.mjs
+          node diag/tools/diag/label.mjs || true
+          VIDEO_ENGINE=webkit node tools/web-test/browser-video-studio-framing-w93.mjs
         timeout-minutes: 10
