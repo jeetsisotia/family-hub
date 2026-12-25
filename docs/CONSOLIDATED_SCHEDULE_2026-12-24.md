@@ -215,11 +215,11 @@ The planning dates add 30% to v2 for larger remaining items and count each later
 
 **Stretch target (owner, 25 Dec):** v10 by 28 February 2027. It is not the planning date: at the measured pace v10 falls between April and mid-May 2027.
 
-**Known defect in released builds (up to 372):** a medicine dose is queued on the phone only when the server reports that it is unavailable. On a stalled connection, closing the app can lose it. Fixed in 374, not yet released.
+**Known defect in released builds (up to 372):** a medicine dose is queued on the phone only when the server reports that it is unavailable. On a stalled connection, closing the app can lose it. Fixed in 374 (#299), not yet released. The fix also covers the app being killed while saving, leaving the screen, and late retries.
 
 **Video Studio** is separate from this roadmap. Live since 25 Dec (`b0dab6a9`, #289). Its redesign plan is on #289.
 
-**Dependency alerts, 25 Dec:** all three are in `firebase/rules-test`, a development tool. No Studio or Android file uses it. `hono` is patched here. Both `minimatch` alerts stay open: forcing the patched version made file matching return nothing, and `firebase-tools` 15.40.0 still contains the old one. Recheck when `firebase-tools` updates.
+**Dependency alerts, 25 Dec:** all three are in `firebase/rules-test`, a development tool. No Studio or Android file uses it. `hono` is fixed by #291. Both `minimatch` alerts stay open: forcing the patched version made file matching return nothing, and `firebase-tools` 15.40.0 still contains the old one. Recheck when `firebase-tools` updates.
 
 **Money Phase A:** no merge without architecture review, conflict resolution and full regression. In no date above.
 **Historical branches:** all 55 `codex/*` branches stay until integrated or formally dispositioned.

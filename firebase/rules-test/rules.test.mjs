@@ -1100,3 +1100,11 @@ test('approvals: active guardians cannot decide for a removed requester', async 
   });
   await assertFails(updateDoc(doc(as('member'), `families/${F}/approvals/removed-requester`), { status: 'approved', decidedByUid: 'member', decidedByName: 'M', decidedAt: 2 }));
 });
+
+test('restore: a member without Finance access cannot look for an expense id there, but can create their own Only me copy', async () => {
+  await restrict('member', { finance: 'none' });
+  await assertFails(getDoc(doc(as('member'), `families/${F}/expenses/not-there`)));
+  await assertSucceeds(getDoc(doc(as('member'), `users/member/expenses/not-there`)));
+  await assertSucceeds(setDoc(doc(as('member'), `users/member/expenses/not-there`), { title: 'Restored', amountInr: 10 }));
+  await assertFails(getDoc(doc(as('kid'), `users/member/expenses/not-there`)));
+});
