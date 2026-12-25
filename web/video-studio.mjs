@@ -1694,7 +1694,7 @@ function sync(){
   const p=project(),c=current(),block=busy()||loading;
   syncClipList64(p);
   $('duration').textContent=stamp(totalDuration(p))+' total';
-  syncProjectTransport();syncAutoEdit();syncDraft();if(typeof syncMedia61==='function')syncMedia61();if(typeof observeRecovery63==='function')observeRecovery63();
+  syncProjectTransport();syncAutoEdit();syncDraft();if(typeof syncMedia61==='function')syncMedia61();if(typeof observeRecovery63==='function')observeRecovery63();if(typeof observeAutosave90==='function')observeAutosave90();
   const aspect=$('projectAspect');if(aspect){aspect.value=p.aspect??'source';aspect.disabled=block||!p.clips.length;}
   $('undo').disabled=busy()||cursor===0;$('redo').disabled=busy()||cursor===history.length-1;
   const i=p.clips.findIndex(x=>x.id===selected);
@@ -3710,6 +3710,7 @@ $('clearHistory')?.addEventListener('click',()=>{
 });
 function clear(event){
   if(typeof suspendRecovery63==='function')suspendRecovery63(event?.type==='pagehide');
+  if(typeof releaseAutosave90==='function')releaseAutosave90(event?.type==='pagehide');
   if(typeof editorCore!=='undefined')editorCore.clearDecodedCaches64?.();
   if(typeof duplicateReview61!=='undefined')duplicateReview61=null;
   if(typeof clearExportQueue51==='function')clearExportQueue51();
@@ -3728,7 +3729,7 @@ function clear(event){
 }
 $('clear').onclick=()=>{if((!sources.size&&!draftJob)||confirm('Discard the temporary project? Original files will not be changed.'))clear();};
 window.addEventListener('pagehide',clear);
-document.addEventListener('visibilitychange',()=>{if(document.hidden){if(typeof releaseExportWake66==='function'&&typeof exportWakeLease66!=='undefined')releaseExportWake66(exportWakeLease66);if(typeof flushRecovery63==='function')void flushRecovery63();if(typeof effectsJob!=='undefined')effectsJob?.abort();if(typeof smartJob!=='undefined')smartJob?.abort();if(typeof transcriptJob!=='undefined')transcriptJob?.abort();if(typeof translationCheck!=='undefined'){translationCheck?.abort();translationCheck=null;}if(typeof captionRecognitionJob!=='undefined')captionRecognitionJob?.abort();if(typeof cancelSubtitleTrim==='function')cancelSubtitleTrim();invalidateAdvancedPreview();previewStop();exportAbort?.abort();if(analysisAbort||autoEditResult)interruptAutoEdit('Auto Edit cleared when page was hidden. Analyze again.');}else if(current()&&Object.hasOwn(current(),'advancedGrade'))paint();if(typeof syncExportAvailability68==='function')syncExportAvailability68();syncAutoEdit();syncAdvancedUI();syncTimelineEdits();if(typeof syncProjectTransport==='function')syncProjectTransport();if(typeof syncAudioUI==='function')syncAudioUI();if(typeof syncVisualLayerUI==='function')syncVisualLayerUI();if(typeof syncTranscriptUI==='function')syncTranscriptUI();if(typeof syncSmartUI==='function')syncSmartUI();if(typeof syncEffectsUI==='function')syncEffectsUI();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){if(typeof releaseExportWake66==='function'&&typeof exportWakeLease66!=='undefined')releaseExportWake66(exportWakeLease66);if(typeof flushRecovery63==='function')void flushRecovery63();if(typeof flushAutosave90==='function')void flushAutosave90();if(typeof effectsJob!=='undefined')effectsJob?.abort();if(typeof smartJob!=='undefined')smartJob?.abort();if(typeof transcriptJob!=='undefined')transcriptJob?.abort();if(typeof translationCheck!=='undefined'){translationCheck?.abort();translationCheck=null;}if(typeof captionRecognitionJob!=='undefined')captionRecognitionJob?.abort();if(typeof cancelSubtitleTrim==='function')cancelSubtitleTrim();invalidateAdvancedPreview();previewStop();exportAbort?.abort();if(analysisAbort||autoEditResult)interruptAutoEdit('Auto Edit cleared when page was hidden. Analyze again.');}else if(current()&&Object.hasOwn(current(),'advancedGrade'))paint();if(typeof syncExportAvailability68==='function')syncExportAvailability68();syncAutoEdit();syncAdvancedUI();syncTimelineEdits();if(typeof syncProjectTransport==='function')syncProjectTransport();if(typeof syncAudioUI==='function')syncAudioUI();if(typeof syncVisualLayerUI==='function')syncVisualLayerUI();if(typeof syncTranscriptUI==='function')syncTranscriptUI();if(typeof syncSmartUI==='function')syncSmartUI();if(typeof syncEffectsUI==='function')syncEffectsUI();});
 
 // Real-time recording is not an offline renderer: fail closed on material
 // gaps or decoder interruptions instead of exporting a stretched/frozen frame.
@@ -5851,7 +5852,120 @@ initAutoEdit();
 initSmartUI();
 initEffectsUI();
 initDraft();
+// Automatic saving: the edit and its media stay in this browser. The offer to
+// continue reuses the draft reader, so every file is decoded and checked again.
+const AUTOSAVE90_KEY='sarah-video-autosave90';
+const autosave90={module:null,store:null,opening:null,on:true,id:null,revision:0,last:null,pending:null,saving:null,timer:null,offer:null,epoch:0,persisted:false};
+const autosaveUI90=()=>$('continue90')&&$('autosave90')?{offer:$('continue90'),info:$('continueInfo90'),open:$('continueOpen90'),remove:$('continueDelete90'),later:$('continueLater90'),on:$('autosaveOn90'),state:$('autosaveState90'),clear:$('autosaveClear90')}:null;
+function autosaveState90(text){const ui=autosaveUI90();if(ui&&ui.state.textContent!==text)ui.state.textContent=text;}
+async function autosaveStore90(){
+  const a=autosave90;if(a.store)return a.store;
+  a.opening??=(async()=>{a.module??=await import('./video-autosave.mjs');a.store=await a.module.openAutosave90();return a.store;})().finally(()=>{a.opening=null;});
+  return a.opening;
+}
+function observeAutosave90(){
+  const a=autosave90,p=project();
+  if(!a.on||!autosaveUI90()||busy()||!p.clips.length||p===a.last||p===a.pending)return;
+  a.pending=p;clearTimeout(a.timer);a.timer=setTimeout(()=>void flushAutosave90(),650);
+}
+function flushAutosave90(){
+  const a=autosave90;clearTimeout(a.timer);a.timer=null;
+  if(a.saving||!a.on||!a.pending)return a.saving??Promise.resolve();
+  const snapshot=a.pending,epoch=a.epoch,files=new Map([...sources].map(([id,s])=>[id,s.file]));a.pending=null;
+  a.saving=(async()=>{
+    autosaveState90('saving…');
+    try{
+      const store=await autosaveStore90(),prepared=await a.module.prepareAutosave90(snapshot);
+      if(epoch!==a.epoch)return;
+      a.id??=uuid();let result;
+      try{result=await store.save(a.id,a.revision,prepared,files,{active:()=>epoch===a.epoch});}
+      catch(e){
+        // Another tab holds this edit: keep this one as its own copy.
+        if(e?.name!=='AutosaveConflict90'||epoch!==a.epoch)throw e;
+        a.id=uuid();a.revision=0;result=await store.save(a.id,0,prepared,files,{active:()=>epoch===a.epoch});
+      }
+      const {row,refused}=result;if(epoch!==a.epoch){await store.remove(row.id);return;}
+      a.revision=row.revision;a.last=snapshot;
+      const names=row.missing.map(id=>prepared.sources.find(s=>s.id===id)?.name);
+      autosaveState90(names.length?(refused?'edit saved, but this browser would not keep ':'edit saved, but not enough space for ')+names[0]+(names.length>1?' and '+(names.length-1)+' more':'')+(refused?' (normal in Private Browsing)':'')+'. You will need to choose '+(names.length>1?'them':'it')+' again.':'saved '+new Date(row.time).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}));
+      // Ask the browser not to evict saved edits. Firefox shows a prompt, so skip it there.
+      if(!a.persisted&&!/Firefox/.test(navigator.userAgent)){a.persisted=true;void navigator.storage?.persist?.().catch?.(()=>{});}
+    }catch(e){if(epoch===a.epoch&&e?.name!=='AbortError'){a.last=snapshot;autosaveState90('not saved. '+errorText(e));}}
+    finally{a.saving=null;if(a.pending)a.timer??=setTimeout(()=>void flushAutosave90(),0);}
+  })();
+  return a.saving;
+}
+// Leaving the page keeps the saved edit. Discarding the project deletes it.
+function releaseAutosave90(leaving){
+  const a=autosave90;
+  if(leaving){void flushAutosave90();a.offer=null;}
+  else{const id=a.id,saving=a.saving;a.epoch++;clearTimeout(a.timer);a.timer=null;a.pending=null;
+    if(id)void Promise.resolve(saving).then(()=>autosaveStore90()).then(s=>s.remove(id)).catch(()=>{});autosaveState90(a.on?'on':'off');}
+  a.id=null;a.revision=0;a.last=null;
+}
+async function offerAutosave90(){
+  const a=autosave90,ui=autosaveUI90();if(!ui)return;
+  try{
+    const rows=await(await autosaveStore90()).list();
+    if(project().clips.length||draftJob){return;}
+    a.offer=rows[0]??null;ui.offer.hidden=!a.offer;
+    if(a.offer)ui.info.textContent=a.offer.clips+(a.offer.clips===1?' clip':' clips')+', saved '+new Date(a.offer.time).toLocaleString([],{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})+(a.offer.missing.length?'. '+a.offer.missing.length+' file(s) could not be kept and must be chosen again.':'.');
+    if(a.on&&!a.last)autosaveState90('on');
+  }catch(e){autosaveState90('not available. '+errorText(e));}
+}
+async function continueAutosave90(){
+  const a=autosave90,ui=autosaveUI90(),row=a.offer;if(!ui||!row||busy()||loading)return;
+  const buttons=[ui.open,ui.remove,ui.later];buttons.forEach(b=>b.disabled=true);ui.info.textContent='Opening your edit…';
+  const empty=!project().clips.length,token=generation;
+  try{
+    const needed=await a.module.verifyAutosave90(row),files=await a.store.media(row.id);
+    if(token!==generation||busy())throw new Error('The editor is busy. Try again.');
+    await openDraftFile(new File([row.text],'saved-edit.json',{type:'application/json'}));
+    if(!draftJob?.parsed)throw new Error($('draftStatus').textContent);
+    let ready=0;
+    for(const [i,s] of needed.entries()){
+      ui.info.textContent='Checking file '+(i+1)+' of '+needed.length+'…';
+      if(files.has(s.id)&&await relinkDraftFile(files.get(s.id),s.id))ready++;
+    }
+    if(token!==generation||!draftJob)throw new Error('Opening was cancelled. Your saved edit is still here.');
+    if(ready<needed.length){
+      ui.offer.hidden=true;$('draftStatus').textContent=ready+' of '+needed.length+' files found. Choose the missing original file(s) below, then restore.';
+      $('draftHeading')?.scrollIntoView({block:'start'});return;
+    }
+    // These are this browser's own copies of the originals, checked above.
+    $('draftConfirm').checked=true;restoreDraft();
+    if(draftJob)throw new Error($('draftStatus').textContent);
+    if(empty){a.id=row.id;a.revision=row.revision;a.last=project();}
+    a.offer=null;ui.offer.hidden=true;autosaveState90('on');
+  }catch(e){if(draftJob)cancelDraft();ui.info.textContent=errorText(e);}
+  finally{buttons.forEach(b=>b.disabled=false);}
+}
+async function deleteAutosave90(all){
+  const a=autosave90,ui=autosaveUI90(),row=a.offer;if(!ui||(!all&&!row))return;
+  if(!confirm(all?'Delete all saved edits from this device? The edit open now stays open but is no longer saved until you change it. Original files are not touched.':'Delete this saved edit from this device? Original files are not touched.'))return;
+  try{
+    const store=await autosaveStore90();
+    if(all){a.epoch++;clearTimeout(a.timer);a.timer=null;a.pending=null;await a.saving;await store.clear();a.id=null;a.revision=0;a.last=project();ui.offer.hidden=true;a.offer=null;autosaveState90('all saved edits deleted');}
+    else{await store.remove(row.id);await offerAutosave90();}
+  }catch(e){ui.info.textContent=errorText(e);autosaveState90(errorText(e));}
+}
+function initAutosave90(){
+  const a=autosave90,ui=autosaveUI90();if(!ui)return;
+  try{a.on=localStorage.getItem(AUTOSAVE90_KEY)!=='off';}catch{}
+  ui.on.checked=a.on;if(!a.on)autosaveState90('off');
+  ui.on.addEventListener('change',()=>{
+    a.on=ui.on.checked;try{a.on?localStorage.removeItem(AUTOSAVE90_KEY):localStorage.setItem(AUTOSAVE90_KEY,'off');}catch{}
+    clearTimeout(a.timer);a.timer=null;a.pending=null;autosaveState90(a.on?'on':'off. Edits already saved stay until you delete them.');if(a.on)observeAutosave90();
+  });
+  ui.open.addEventListener('click',()=>void continueAutosave90());
+  ui.remove.addEventListener('click',()=>void deleteAutosave90(false));
+  ui.later.addEventListener('click',()=>{ui.offer.hidden=true;});
+  ui.clear.addEventListener('click',()=>void deleteAutosave90(true));
+  window.addEventListener('pageshow',e=>{if(e.persisted)void offerAutosave90();});
+  void offerAutosave90();
+}
 initRecovery63();
+initAutosave90();
 initMedia61();
 initTimelineEdits();
 initVisualTimeline();
