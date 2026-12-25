@@ -1,0 +1,635 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src blob:; worker-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#14131c"><title>Video Studio · SARAH AI</title>
+<link rel="stylesheet" href="./video-studio.css">
+</head>
+<body>
+<a class="skip66" href="#studioMain66">Skip to editor</a>
+<header class="top">
+  <div class="top-inner">
+  <a href="./#studio" class="back" aria-label="Return to SARAH AI Studio"><span aria-hidden="true">‹</span> SARAH AI</a>
+  <h1>Video Studio</h1>
+  <button id="export" class="primary" disabled>Export clip</button>
+  <label class="export-profile">Edited export<select id="exportProfile"><option value="standard">Standard · up to 1280 px</option><option value="balanced">Balanced · up to 960 px</option><option value="compact">Compact · up to 640 px</option><option value="fullhd">Full HD · up to 1920 px</option><option value="uhd">4K · up to 3840 px</option></select></label>
+  </div>
+</header>
+<nav class="mobile-jump66" aria-label="Editor sections"><a href="#preview66">Preview</a><a href="#timeline66">Timeline</a><a href="#inspector66">Settings</a></nav>
+<main class="workspace" id="studioMain66" tabindex="-1">
+<div class="editing-column">
+<section class="viewer" aria-label="Clip preview" id="preview66" tabindex="-1">
+  <div class="panel-heading"><h2>Preview</h2><span class="local-indicator">Local media</span></div>
+  <label class="frame-control">Project aspect ratio <select id="projectAspect" aria-describedby="frameHint" disabled><option value="source">Original (first clip)</option><option value="16:9">Landscape · 16:9</option><option value="9:16">Portrait · 9:16</option><option value="1:1">Square · 1:1</option><option value="4:5">Portrait · 4:5</option></select></label>
+  <p id="frameHint" class="notice">Fit entire video; black padding if needed. First clip sets Original framing.</p>
+  <label class="frame-control preview-quality66">Preview quality <select id="previewQuality66" aria-describedby="previewInfo66"><option value="auto">Auto · mobile optimized</option><option value="detail">Detail</option><option value="eco">Save resources</option></select><span id="previewInfo66">Preview only</span></label>
+  <div class="screen"><canvas id="preview" width="640" height="360" aria-label="Selected video frame"></canvas><div id="empty" class="empty">Select a local video to start.</div></div>
+  <video id="player" playsinline preload="metadata" aria-hidden="true"></video>
+  <div class="transport"><button id="play" disabled>Play</button><input id="seek" aria-label="Seek within selected clip" type="range" min="0" max="1" step=".01" value="0" disabled><output id="time">0:00 / 0:00</output></div>
+  <div id="projectTransport" class="transport project-transport" hidden><button id="playProject" type="button" disabled>Play all</button><input id="projectSeek" aria-label="Seek through entire project" type="range" min="0" max="1" step="any" value="0" disabled><output id="projectTime" aria-label="Project time">0:00 / 0:00</output></div>
+  <p id="status" role="status" aria-live="polite">Choose videos. Files stay on this device.</p>
+  <details id="offlinePanel69"><summary>Offline access &amp; updates</summary><p id="offlineStatus69" class="notice" role="status" aria-live="polite">Check whether the static editor files are prepared for offline use.</p><div class="pair"><button id="offlineCheck69" type="button">Check offline access</button><button id="offlinePrepare69" type="button">Prepare or check for updates</button></div><p class="notice">Only application files are cached. Original media and active edits are not saved by offline access. Save drafts and export results before closing all SARAH tabs to apply an update.</p></details>
+  <p id="exportHint" class="notice" role="status" hidden></p>
+  <details id="export51Controls">
+    <summary>Advanced export &amp; queue</summary>
+    <div class="pair"><label>Export preset<select id="exportPreset65"><option value="">Custom settings</option><option value="share">Compact mobile share · 30 FPS</option><option value="hd">HD · MP4 30 FPS</option><option value="fullhd">Full HD · MP4 30 FPS</option><option value="motion">Full HD · MP4 60 FPS</option><option value="uhd">4K · MP4 30 FPS</option><option value="webm">Full HD · WebM 30 FPS</option><option value="long">Long project · local disk 30 FPS</option></select></label><button id="exportApply65" type="button" disabled>Apply preset</button></div>
+    <p class="notice">Presets set export targets only, not project framing. All include audio. Unsupported settings are reported without silent substitution.</p>
+    <div class="pair"><label>Output mode<select id="exportMode51"><option value="auto">Copy unchanged when possible</option><option value="encode">Always encode</option></select></label><label>Format<select id="exportFormat51"><option value="auto">Browser default</option><option value="mp4">MP4</option><option value="webm">WebM</option></select></label></div>
+    <div class="pair"><label>Frame rate target<select id="exportFPS51"><option value="30">30 FPS</option><option value="60">60 FPS</option></select></label><label>Video bitrate (Mbps, 0 = auto)<input id="exportBitrate51" type="number" min="0" max="50" step=".5" value="0"></label></div>
+    <div class="pair"><label>Audio bitrate<select id="exportAudio51"><option value="128000">128 kbps</option><option value="192000">192 kbps</option><option value="256000">256 kbps</option></select></label><label>Encoder<select id="exportEncoder51"><option value="auto">Browser-managed</option><option value="efficient">Require power-efficient report</option></select></label></div>
+    <div class="pair"><label>Render engine<select id="exportEngine52"><option value="realtime">Real-time with audio</option><option value="disk">Long export (local disk)</option><option value="offline">Offline WebCodecs (video only)</option><option value="offline-audio">Offline WebCodecs (mixed audio)</option></select></label><label>Offline acceleration<select id="exportHardware52"><option value="no-preference">Automatic</option><option value="prefer-hardware">Prefer hardware</option><option value="prefer-software">Prefer software</option></select></label></div>
+    <p class="notice">Offline video-only omits audio; mixed audio requires supported codecs. Long export uses private local storage (up to 180 sec / 256 MiB), native clip audio, and direct export only. Keep this page open and in the foreground during export, especially on mobile. Hardware preference is not a guarantee.</p>
+    <p id="exportSpec51" class="notice"></p><details><summary>Export diagnostics</summary><p id="exportDiagnostics65" class="notice" role="status" aria-live="polite">Choose a project.</p></details><button id="exportProbe51" type="button">Check encoder capability</button><p id="exportCapability51" class="notice">Hardware acceleration depends on the browser and device.</p><button id="exportFallback55" type="button">Use compatible 30 FPS settings with audio</button>
+    <label class="wake66"><input type="checkbox" id="exportWake66"> Keep screen awake while rendering (optional)</label><p id="exportWakeStatus66" class="notice" role="status">Screen wake lock is optional and depends on the browser.</p>
+    <button id="exportPurge67" type="button">Delete abandoned temporary exports</button><p id="exportPurgeStatus67" class="notice" role="status">If an export was interrupted by a crash, temporary video may remain in private browser storage until cleanup. Active disk results are protected.</p>
+    <div class="pair"><button id="exportEnqueue51" type="button">Add to export queue</button><button id="exportRun51" type="button">Run queue</button></div>
+    <p id="exportQueueInfo51" class="notice"></p><div id="exportQueue51"></div>
+    <p class="notice">4K is source-capped; effects and dissolves remain capped at 1280 px. FPS and bitrates are encoder targets. Queue jobs are local snapshots; save results before clearing or closing the page.</p>
+  </details>
+  <div id="export-panel" hidden><progress id="progress" max="1" value="0" aria-label="Export progress"></progress><button id="cancel">Cancel export</button></div>
+  <div id="result" hidden><p id="result-details"></p><a id="download" class="primary" download>Save video</a><button id="share" hidden>Share</button><button id="discardExport54" type="button" hidden>Discard export result</button></div>
+</section>
+<section class="timeline" aria-label="Edit timeline" id="timeline66" tabindex="-1">
+  <div class="bar"><div class="timeline-title"><h2>Timeline</h2><span id="duration">0:00 total</span></div><label class="add">＋ Add video<input id="files" type="file" accept="video/*,.mov,.mp4,.m4v,.webm" multiple></label></div>
+  <div id="import-panel" hidden><progress id="importProgress" max="1" value="0" aria-label="Import progress"></progress><button id="cancelImport" type="button">Cancel operation</button></div>
+  <div id="visualTimeline" class="visual-timeline" hidden>
+    <div class="visual-timeline-header"><label for="visualSeek">Project playhead</label><output id="visualTime">0:00</output></div>
+    <input id="visualSeek" class="visual-seek" aria-label="Scrub visual timeline" type="range" min="0" max="1" step="any" value="0" disabled>
+    <div class="touch-cut-nav66" role="group" aria-label="Navigate timeline cuts"><button id="cutPrevious66" type="button" disabled>← Previous cut</button><button id="cutNext66" type="button" disabled>Next cut →</button></div>
+    <div class="visual-tools" aria-label="Timeline display controls">
+      <label>Zoom <select id="visualZoom"><option value="1">Fit · 1×</option><option value="2">2×</option><option value="4">4×</option><option value="8">8×</option></select></label>
+      <label class="visual-snap-label"><input id="visualSnap" type="checkbox" checked> Snap to cuts</label>
+      <label>Handle mode <select id="visualMode62" disabled><option value="ripple">Ripple trim</option><option value="roll">Roll cut</option><option value="slip">Slip source</option></select></label>
+      <button id="visualMulti" type="button" aria-pressed="false">Select clips</button>
+      <button id="visualReorder" type="button" aria-pressed="false">Reorder</button>
+    </div>
+    <div id="visualBatchActions" class="visual-batch" hidden>
+      <output id="visualBatchCount" aria-live="polite">0 selected</output>
+      <button id="visualSelectAll" type="button">Select all</button>
+      <button id="visualClearSelected" type="button">Clear</button>
+      <button id="visualBatchDuplicate" type="button" disabled>Duplicate selected</button>
+      <button id="visualBatchDelete" type="button" class="danger" disabled>Delete selected</button>
+    </div>
+    <div class="visual-tools"><button id="rippleIn62" type="button" disabled>Trim in to playhead</button><button id="rippleOut62" type="button" disabled>Trim out to playhead</button></div>
+    <details id="timelineKeys62" class="timeline-keys62"><summary>Timeline keyboard shortcuts</summary><p class="notice">Focus the scrollable timeline (Tab) for Space: play/pause; S: split; Q/W: ripple trim to playhead; Left/Right: previous/next cut; Home/End: project start/end; Ctrl/⌘+A: select all; Ctrl/⌘+D: duplicate; Delete: remove; Ctrl/⌘+Z: undo; Ctrl/⌘+Shift+Z: redo; Esc: cancel/exit selection. Shift-click (or Shift+Left/Right on a focused clip) selects a range; Ctrl/⌘+click toggles clips. Hold Alt when dragging to bypass snapping. Independent audio offsets stay fixed during video edits.</p></details>
+    <p id="visualReorderHint" class="visual-trim-hint" hidden>Drag a clip to a cut, or use Alt + arrow keys. Select multiple clips to move them together.</p>
+    <div class="visual-viewport" id="visualViewport" tabindex="0" aria-label="Scrollable visual timeline" aria-describedby="timelineKeys62" aria-keyshortcuts="Space S Q W ArrowLeft ArrowRight Home End Control+A Meta+A Control+D Meta+D Delete Control+Z Meta+Z Escape">
+      <div class="visual-timeline-rail" id="visualRail">
+        <div id="visualRuler" class="visual-ruler" aria-hidden="true" hidden></div>
+        <div class="visual-handle-row"><button type="button" id="visualTrimStart" class="visual-handle" role="slider" aria-label="Trim start" aria-describedby="visualTrimHint" disabled>In</button></div>
+        <div id="visualTrack" class="visual-track" role="group" aria-label="Proportional project clips with original-frame thumbnails"></div>
+        <div id="subtitleTimeline" class="subtitle-timeline" aria-label="Text and subtitle timeline" hidden>
+          <div id="subtitleRows"></div>
+          <div id="subtitleHandleStartRow" class="visual-handle-row" hidden><button id="subtitleTrimStart" class="visual-handle subtitle-handle" type="button" role="slider" aria-label="Subtitle trim start">Text in</button></div>
+          <div id="subtitleHandleEndRow" class="visual-handle-row" hidden><button id="subtitleTrimEnd" class="visual-handle subtitle-handle" type="button" role="slider" aria-label="Subtitle trim end">Text out</button></div>
+        </div>
+        <div id="visualAudioTracks" class="visual-audio-tracks" aria-label="Audio timeline" hidden></div>
+        <div class="visual-handle-row"><button type="button" id="visualTrimEnd" class="visual-handle" role="slider" aria-label="Trim end" aria-describedby="visualTrimHint" disabled>Out</button></div>
+        <div id="visualPlayhead" class="visual-playhead" aria-hidden="true"></div>
+        <div id="visualGhost" class="visual-ghost" aria-hidden="true" hidden></div>
+        <div id="visualDropLine" class="visual-drop-line" aria-hidden="true" hidden></div>
+      </div>
+    </div>
+    <p class="visual-trim-hint" id="visualTrimHint">Select a clip. Drag In or Out to trim, or use arrow keys. Following clips move with the trim.</p>
+  </div>
+  <ol id="clips" aria-label="Ordered clips"></ol>
+  <div class="actions" aria-label="Timeline tools">
+    <div class="tool-group" role="group" aria-label="History"><button id="undo" disabled>↶ Undo</button><button id="redo" disabled>↷ Redo</button></div>
+    <div class="tool-group" role="group" aria-label="Clip order"><button id="earlier" disabled>← Move</button><button id="later" disabled>Move →</button></div>
+    <div class="tool-group" role="group" aria-label="Clip editing"><button id="split" disabled>Split at playhead</button><button id="remove" class="danger" disabled>Remove clip</button><button id="duplicateClip" type="button" hidden disabled>Duplicate clip</button></div>
+  </div>
+  <section id="audioPanel" class="audio-panel" aria-labelledby="audioHeading" hidden>
+    <div class="panel-heading"><h2 id="audioHeading">Audio tracks</h2><label class="add">＋ Add audio<input id="audioFiles" type="file" accept="audio/*,.mp3,.m4a,.wav,.aac,.ogg,.opus,.flac" disabled></label></div>
+    <p class="notice">Audio tracks never extend the video. Drag a strip to move it, or select it to reveal In / Out trim handles. Waveforms are decoded locally and reused. Experimental mixed export: up to 32 clips, independent stereo audio decode budget: 12 MiB/60 seconds per source, 24 MiB/120 seconds combined. Native clip audio does not require whole-file decoding. Auto Edit remains unavailable for audio edits.</p>
+    <div class="audio-meters" aria-label="Live audio peak levels"><label>Clip <meter id="audioClipMeter" min="0" max="1" value="0" aria-label="Clip audio peak"></meter></label><label>Mix <meter id="audioMixMeter" min="0" max="1" value="0" aria-label="Combined audio peak"></meter></label></div>
+    <ul id="audioTracks" class="audio-tracks" aria-label="Independent audio tracks"></ul>
+    <button id="audioClipWave" type="button">Select clip audio</button>
+    <fieldset id="audioTrackEditor" disabled>
+      <legend>Selected track</legend>
+      <label>Start on timeline (sec)<input id="audioOffset" type="number" min="0" step="any"></label>
+      <div class="pair"><label>Source in (sec)<input id="audioStart" type="number" min="0" step="any"></label><label>Source out (sec)<input id="audioEnd" type="number" min="0" step="any"></label></div>
+      <label>Volume (%)<input id="audioVolume" type="number" min="0" max="100" step="any"></label>
+      <div class="pair"><label>Fade in (sec)<input id="audioTrackFadeIn" type="number" min="0" step="any"></label><label>Fade out (sec)<input id="audioTrackFadeOut" type="number" min="0" step="any"></label></div>
+      <label class="audio-check"><input id="audioTrackMute" type="checkbox"> Mute track</label>
+      <div class="audio-actions"><button id="audioApplyTrack" type="button">Apply track edit</button><button id="audioDuplicateTrack" type="button">Duplicate after track</button><button id="audioRemoveTrack" type="button" class="danger">Remove track</button></div>
+    </fieldset>
+    <fieldset id="audioAutomation" hidden>
+      <legend>Volume keyframes</legend>
+      <p id="audioAutomationTarget" class="notice"></p>
+      <p class="notice">Source seconds · relative to base volume. Linear interpolation between points; points outside the trim are retained.</p>
+      <div class="pair"><label>Source time (sec)<input id="audioKeyTime" type="number" min="0" step="any" value="0"></label><label>Gain (%)<input id="audioKeyGain" type="number" min="0" max="100" step="any" value="100"></label></div>
+      <button id="audioKeySet" type="button">Add / update keyframe</button>
+      <canvas id="audioKeyGraph" class="audio-key-graph" width="640" height="180" aria-label="Volume keyframe graph. Tap to add a point; drag points to edit. Numeric inputs provide keyboard editing."></canvas>
+      <p id="audioKeyGraphHint" class="notice">Tap to add a point; drag a point to change time and gain. Numeric controls remain available.</p>
+      <ul id="audioKeyList" class="audio-key-list" aria-label="Volume keyframes"></ul>
+      <div id="audioMixControls" hidden>
+        <h3>Mix settings</h3>
+        <label>Stereo pan <output id="audioPanValue">Center</output><input id="audioPan" type="range" min="-100" max="100" value="0"></label>
+        <div class="pair"><label>Fade in curve<select id="audioFadeInCurve"><option value="linear">Linear</option><option value="equal-power">Equal power</option></select></label><label>Fade out curve<select id="audioFadeOutCurve"><option value="linear">Linear</option><option value="equal-power">Equal power</option></select></label></div>
+        <button id="audioApplyMix" type="button">Apply mix settings</button>
+        <div id="audioProcessing" hidden>
+          <h3>Audio quality</h3>
+          <label>EQ preset<select id="audioEQ"><option value="flat">Original</option><option value="low-cut">Remove low rumble</option><option value="voice">Voice clarity</option><option value="warm">Soften harsh highs</option><option value="dehum50">50 Hz hum reduction</option><option value="dehum60">60 Hz hum reduction</option><option value="dialogue59">Dialogue enhancement</option></select></label>
+          <label><input type="checkbox" id="audioCompress"> Reduce loud peaks (compressor)</label>
+          <button id="audioProcessApply" type="button">Apply audio quality</button>
+          <p>Peak normalization: <output id="audioNormalizationValue">Off</output></p>
+          <div class="pair"><button id="audioNormalize" type="button">Normalize source</button><button id="audioNormalizeReset" type="button">Reset normalization</button></div>
+          <div id="audio59Panel" hidden>
+            <h3>Loudness &amp; soundtrack ducking</h3>
+            <button id="audio59Review" type="button">Review selected trim loudness</button>
+            <div class="pair"><label>Activity threshold (dBFS)<input id="audio59Threshold" type="number" min="-80" max="-10" value="-35"></label><label>Ducked soundtrack gain (%)<input id="audio59Level" type="number" min="5" max="90" value="25"></label></div>
+            <button id="audio59Duck" type="button">Suggest ducking under selected clip</button>
+            <p id="audio59Info" class="notice" aria-live="polite"></p>
+            <div class="pair"><button id="audio59Apply" type="button" disabled>Apply reviewed gain / keys</button><button id="audio59Discard" type="button" disabled>Discard review</button></div>
+            <p class="notice">Raw trim RMS and sample peak, not LUFS or true peak. Ducking uses audio activity, not speech recognition; select a separate imported soundtrack without existing volume keys. Re-review after moving or trimming media.</p>
+          </div>
+          <p class="notice">Targets −3 dB sample peak before effects, with up to 12 dB boost. Whole-source analysis runs locally; silent sources and files over 12 MiB or 60 seconds are excluded. Processed mixes use high-ratio peak protection, not true-peak limiting.</p>
+        </div>
+      </div>
+    </fieldset>
+    <fieldset id="audioCrossfade" hidden>
+      <legend>Crossfade tracks</legend>
+      <label>Fade into<select id="audioCrossfadeTarget"></select></label>
+      <label>Curve<select id="audioCrossfadeCurve"><option value="equal-power">Equal power</option><option value="linear">Linear</option></select></label>
+      <label>Overlap (sec)<input id="audioCrossfadeSeconds" type="number" min=".1" step="any" value="1"></label>
+      <button id="audioCrossfadeApply" type="button">Apply crossfade</button>
+      <p class="notice">Selected track fades out; the other track moves to overlap and fades in. Equal-power curves help prevent a dip in the middle; mix headroom still applies. Video cuts stay unchanged.</p>
+    </fieldset>
+    <div class="waveform-panel">
+      <div class="panel-heading"><h3>Waveform</h3><button id="audioShowWave" type="button" disabled>Show waveform</button></div>
+      <canvas id="audioWave" width="384" height="72" aria-label="Locally decoded audio amplitude waveform" hidden></canvas>
+      <p id="audioWaveStatus" class="notice" role="status">Select audio to inspect its waveform.</p>
+    </div>
+  </section>
+  <details id="mediaPanel61" class="draft-panel" hidden>
+    <summary>Project media bins</summary>
+    <p class="notice">Organize sources used by the timeline. Bins are labels, not folders on disk.</p>
+    <label>Find media<input id="mediaSearch61" type="search" maxlength="200" placeholder="Filename or bin"></label>
+    <div class="pair"><label>Media type<select id="mediaKind61"><option value="all">All media</option><option value="video">Video</option><option value="audio">Audio</option><option value="image">Image</option></select></label><label>Bin<select id="mediaBinFilter61"><option value="all">All bins</option></select></label></div>
+    <label>Review<select id="mediaIssues61"><option value="all">All sources</option><option value="missing">Missing files</option><option value="duplicates">Possible duplicates</option></select></label>
+    <p id="mediaSummary61" class="notice" aria-live="polite"></p>
+    <label>Project source<select id="mediaList61" size="5"></select></label>
+    <p id="mediaDetail61" class="notice"></p>
+    <label>Assign to bin (empty = unassigned)<input id="mediaBinName61" maxlength="80"></label>
+    <button id="mediaBinApply61" type="button">Apply bin</button>
+    <div class="pair"><button id="mediaGo61" type="button">Locate first clip</button><button id="mediaReuse61" type="button">Add full source to timeline</button></div>
+    <p class="notice">Possible duplicates share filename and decoded metadata. Compare complete local file fingerprints to check same-size files, including renamed copies. No files are merged or deleted.</p>
+    <div class="pair"><button id="mediaHash61" type="button">Check duplicate content</button><button id="mediaHashCancel61" type="button" hidden>Cancel duplicate check</button></div>
+    <p id="mediaHashInfo61" class="notice" role="status"></p>
+  </details>
+  <section id="draftPanel" class="draft-panel" aria-labelledby="draftHeading" hidden>
+    <div class="panel-heading"><h2 id="draftHeading">Project drafts</h2><span class="local-indicator">Manual local recovery</span></div>
+    <p class="draft-note">Save your editing instructions to resume later. Drafts contain potentially personal filenames and titles in unencrypted JSON, not original media. Manual drafts are not automatically saved or uploaded. Separate opt-in local recovery is below. Keep your media and draft file together.</p>
+    <div class="draft-actions"><button id="draftSave" type="button" disabled>Prepare draft</button><button id="draftVerifiedSave" type="button" hidden disabled aria-describedby="draftVerifiedNote">Prepare content-verified draft</button><label class="add">Open draft<input id="draftOpen" type="file" accept=".json,application/json" disabled></label></div>
+    <p id="draftVerifiedNote" class="draft-note" hidden>Content verification reads every byte of each original media file on this device. Large files may take time; you can cancel. The draft includes potentially personal content fingerprints, not authentication or proof of origin.</p>
+    <a id="draftDownload" class="primary" download="sarah-video-draft.json" hidden>Download draft</a>
+    <p id="draftStatus" role="status" aria-live="polite">Prepare a draft or open a saved draft.</p>
+    <progress id="draftHashProgress" max="1" value="0" aria-label="Current source verification" hidden></progress>
+    <div id="draftRestorePanel" hidden>
+      <p id="draftSource" class="draft-source" hidden></p>
+      <label id="draftRelinkLabel" class="add" hidden>Choose original media<input id="draftRelink" type="file" aria-describedby="draftSource" accept="video/*,.mov,.mp4,.m4v,.webm" disabled></label>
+      <p id="draftMissing61" class="notice" hidden></p>
+      <label id="draftBatchLabel61" class="add" hidden>Choose multiple originals<input id="draftBatch61" type="file" multiple disabled aria-describedby="draftMissing61" accept="video/*,audio/*,image/png,image/jpeg,image/webp,.mov,.mp4,.m4v,.webm,.m4a,.mp3,.wav,.aac,.ogg,.opus,.flac"></label>
+      <label id="draftConfirmLabel" class="draft-confirm" hidden><input id="draftConfirm" type="checkbox" disabled> <span id="draftConfirmText">I selected the original media files. Matching metadata cannot prove the content is identical.</span></label>
+      <div class="draft-actions"><button id="draftRestore" class="primary" type="button" hidden disabled>Restore draft</button><button id="draftCancel" type="button" disabled>Cancel</button></div>
+    </div>
+    <p class="draft-note">Restoration requires every original media file; the existing project is unchanged until you confirm. Restoring is one undoable edit. Draft document size and complexity limits do not restrict video imports.</p>
+  </section>
+  <details id="recoveryPanel63" class="draft-panel" hidden>
+    <summary>Local project recovery &amp; autosave</summary>
+    <p class="draft-note">Optional: save edit instructions, filenames and titles in unencrypted browser-local storage (one journal per browser profile, up to 6 versions / 4 MiB of metadata). No media bytes or uploads. Anyone sharing this browser profile may access them; this is not tied to your account. Autosave is off on every new page.</p>
+    <div class="draft-actions"><button id="recoveryRefresh63" type="button">Check saved versions</button><button id="recoveryEnable63" type="button" disabled>Enable autosave</button><button id="recoveryPause63" type="button" disabled>Pause autosave</button><button id="recoverySave63" type="button" disabled>Save now</button></div>
+    <p id="recoveryStatus63" class="notice" role="status" aria-live="polite">Check for saved versions or enable local recovery.</p>
+    <label for="recoveryList63">Saved versions</label><select id="recoveryList63" size="4" disabled></select>
+    <div class="draft-actions"><button id="recoveryRestore63" type="button" disabled>Recover selected version</button><button id="recoveryClear63" type="button" class="danger" disabled>Delete local versions</button></div>
+    <p class="draft-note">Recovery requires original media and explicit confirmation. Only completed saves can be recovered after a crash; browser eviction, private mode or sudden closure can lose data. Download a verified draft for durable backup. Pausing stops queued saves; a write already started may finish. Clearing the editor pauses autosave but does not delete saved local versions. An empty timeline does not replace a nonempty recovery version. If stored history is unreadable, you can explicitly delete it after checking saved versions.</p>
+  </details>
+  <section id="autoEditPanel" class="auto-edit" aria-labelledby="autoEditHeading" hidden>
+    <div class="panel-heading"><h2 id="autoEditHeading">Auto Edit</h2><span class="local-indicator">On-device draft suggestions</span></div>
+    <p class="auto-edit-note">Suggest cuts from visual detail, lighting and frame changes. No uploads, face changes or semantic recognition. Original videos remain untouched. Basic Auto Edit is unavailable after audio, visual-layer, text, smart crop or motion/transition edits. Use Smart scenes for advanced timelines.</p>
+    <div class="auto-edit-inputs">
+      <label>Video format <select id="autoEditMode" disabled><option value="reels">Reels · 9:16</option><option value="story">Stories · 9:16</option><option value="post">Posts · 4:5</option><option value="vlog">Vlog · 16:9</option><option value="cinematic">Cinematic · 16:9</option><option value="travel">Travel · 16:9</option><option value="custom">Custom · original framing</option></select></label>
+      <label id="autoEditTargetLabel" hidden>Target duration (sec)<input id="autoEditTarget" type="number" inputmode="decimal" min=".1" max="3600" step=".1" value="30" disabled></label>
+      <button id="autoEditAnalyze" type="button" class="primary" disabled>Analyze videos</button>
+    </div>
+    <div id="autoEditProgressRow" class="auto-edit-progress" hidden>
+      <progress id="autoEditProgress" max="1" value="0" aria-label="Local video analysis progress"></progress><output id="autoEditProgressText" aria-hidden="true">0 / 0</output>
+      <button id="autoEditCancel" type="button" disabled>Cancel analysis</button>
+    </div>
+    <p id="autoEditStatus" role="status" aria-live="polite">Choose videos to create draft suggestions.</p>
+    <div id="autoEditResults" class="auto-edit-results" aria-label="Editable draft suggestions" hidden></div>
+    <button id="autoEditDiscard" type="button" hidden disabled>Discard suggestions</button>
+    <p class="auto-edit-note">Analysis samples up to 64 clips and 240 small frames, not every frame. Suggestions may be shorter than requested. Review proposed cut ranges, evidence scores and timing; uncheck cuts to exclude them or keep current framing. Scores describe local sample coverage and visual ranking, not a probability of a good edit. This inspection is not video playback. Apply one draft, then adjust it or Undo. No automatic speed changes, effects or audio edits. Existing export limitations still apply.</p>
+  </section>
+  <section id="smartPanel" class="auto-edit" aria-labelledby="smartHeading" hidden>
+    <h2 id="smartHeading">Smart scenes &amp; short videos</h2>
+    <p class="notice">Local visual analysis uses frame changes, detail, motion and contrast. It estimates scene boundaries and salient regions, not people or object identity.</p>
+    <div class="pair"><label>Target short (s)<input id="smartTarget" type="number" min="1" max="60" step=".5" value="30"></label><label>Scene sensitivity<select id="smartSensitivity"><option value=".42">Fewer cuts</option><option value=".32" selected>Balanced</option><option value=".20">More cuts</option></select></label></div>
+    <div class="audio-actions"><button id="smartAnalyze" type="button" class="primary">Analyze scenes &amp; highlights</button><button id="smartSplit" type="button">Split selected clip at scenes</button></div>
+    <p id="smartStatus" role="status" aria-live="polite"></p>
+    <div id="smartScenes" class="transcript-suggestions"></div>
+    <h3>Suggested highlights</h3>
+    <div id="smartHighlights" class="transcript-suggestions"></div>
+    <label class="audio-check"><input id="smartVertical" type="checkbox" checked> Generate 9:16 short with smart crop</label>
+    <label class="audio-check"><input id="smartTrack" type="checkbox" checked> Follow salient region over time</label>
+    <div class="audio-actions"><button id="smartApply" type="button">Create short from selected highlights</button><button id="smartReframe" type="button">Apply vertical crop to selected clip</button><button id="smartReset" type="button">Remove selected clip's smart crop</button></div>
+    <p class="notice">Review cuts before applying. Smart crop fills the frame and can crop off-screen content; other project aspect ratios are available in the project controls. Cuts can remap independent audio, but affected fades and compression may require manual edits.</p>
+  </section>
+</section>
+</div>
+<section class="controls" aria-label="Clip settings" id="inspector66" tabindex="-1">
+  <div class="panel-heading"><h2>Clip inspector</h2></div>
+  <div id="quick-panels" class="panel-picker" role="group" aria-label="Inspector sections" hidden>
+    <button type="button" data-panel="editor" aria-controls="editor" aria-pressed="true">Edit</button>
+    <button type="button" data-panel="grades" aria-controls="grades" aria-pressed="false">Colour</button>
+    <button type="button" data-panel="tone" aria-controls="tone" aria-pressed="false">Tone</button>
+    <button id="advancedTab" type="button" data-panel="advanced" aria-controls="advanced" aria-pressed="false" hidden>Advanced</button>
+  </div>
+  <fieldset id="editor" disabled>
+    <legend>Trim, speed &amp; audio</legend>
+    <div class="pair"><label>Start (sec)<input id="start" type="number" inputmode="decimal" min="0" step=".01"></label><label>End (sec)<input id="end" type="number" inputmode="decimal" min="0" step=".01"></label></div>
+    <button id="trim" type="button">Apply trim</button>
+    <div class="slip-controls" id="slipControls" role="group" aria-label="Slip source range" hidden>
+      <p class="slip-heading">Slip source range</p>
+      <label>New source start (sec)<input id="slipStart" type="number" inputmode="decimal" min="0" max="0" step="any" aria-describedby="slipRange slipHint" disabled></label>
+      <p class="slip-range" id="slipRange">Trim a clip to shift its source range.</p>
+      <p class="slip-hint" id="slipHint">Move the in and out points together without changing timeline duration or other edits.</p>
+      <button id="applySlip" type="button" disabled>Apply slip</button>
+    </div>
+    <div class="slip-controls" id="rollControls" role="group" aria-label="Roll cut with next clip" hidden>
+      <p class="slip-heading">Roll cut with next clip</p>
+      <label>Cut offset (timeline sec)<input id="rollOffset" type="number" inputmode="decimal" step="any" value="0" aria-describedby="rollHint" disabled></label>
+      <p class="slip-hint" id="rollHint">Select a clip with a following clip.</p>
+      <button id="applyRoll" type="button" disabled>Apply roll</button>
+    </div>
+    <div class="slip-controls" id="slideControls" role="group" aria-label="Slide clip between neighbors" hidden>
+      <p class="slip-heading">Slide clip between neighbors</p>
+      <label>Clip offset (timeline sec)<input id="slideOffset" type="number" inputmode="decimal" step="any" value="0" aria-describedby="slideHint" disabled></label>
+      <p class="slip-hint" id="slideHint">Select a clip between two other clips.</p>
+      <button id="applySlide" type="button" disabled>Apply slide</button>
+    </div>
+    <label>Playback speed<select id="clipSpeed" aria-describedby="speedHint"><option value="0.5">0.5× · Slow</option><option value="0.75">0.75×</option><option value="1" selected>1× · Normal</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2× · Fast</option></select></label>
+    <p id="speedHint" class="notice">Ordinary speed edits are preview only. Use the stepped speed ramp for experimental export without audio edits.</p>
+    <label>Volume <output id="volumeValue">100%</output><input id="volume" type="range" min="0" max="100" value="100"></label>
+    <div id="clipAudioControls" class="slip-controls" hidden>
+      <p class="slip-heading">Clip audio</p>
+      <label class="audio-check"><input id="clipMute" type="checkbox"> Mute clip</label>
+      <div class="pair"><label>Fade in (sec)<input id="clipFadeIn" type="number" min="0" step="any" value="0"></label><label>Fade out (sec)<input id="clipFadeOut" type="number" min="0" step="any" value="0"></label></div>
+      <div class="audio-actions"><button id="clipApplyAudio" type="button">Apply audio</button><button id="clipDetachAudio" type="button">Detach audio</button></div>
+    </div>
+    <label>Title (optional)<input id="title" type="text" maxlength="120" autocomplete="off" placeholder="Add a title"></label>
+
+    <section id="textPanel" class="slip-controls" hidden>
+      <h3>Text &amp; captions</h3>
+      <label>Text cue<select id="textCueList"></select></label>
+      <button id="textCueNew" type="button">New text cue</button>
+      <label>Type<select id="textCueKind"><option value="caption">Caption</option><option value="title">Animated title</option></select></label>
+      <label>Text<textarea dir="auto" id="textCueText" rows="3" maxlength="320" placeholder="Type a title or caption"></textarea></label>
+      <div class="pair"><label>Caption language tag<input id="textCueLanguage60" type="text" maxlength="40" placeholder="e.g. hi-IN or ar"></label><label>Text direction<select id="textCueDirection60"><option value="auto">Automatic</option><option value="ltr">Left to right</option><option value="rtl">Right to left</option></select></label></div>
+      <div class="pair"><label>Source start (s)<input id="textCueStart" type="number" min="0" step="any"></label><label>Source end (s)<input id="textCueEnd" type="number" min="0" step="any"></label></div>
+      <div class="audio-actions"><button id="textCueSetStart" type="button">Start at playhead</button><button id="textCueSetEnd" type="button">End at playhead</button></div>
+      <div class="pair"><label>Text template<select id="textTemplate"><option value="classic">Classic caption</option><option value="accessible">High contrast caption</option><option value="lowerThird">Lower third</option><option value="cinematic">Cinematic title</option><option value="punch">Punchy title</option><option value="karaoke">Karaoke caption</option><option value="motionLowerThird">Motion lower third</option><option value="motionHeadline">Pop headline</option><option value="motionCredits">Drifting title</option><option value="custom" disabled>My style (session)</option></select></label><div class="audio-actions"><button id="applyTextTemplate" type="button">Use template</button><button id="saveTextTemplate" type="button">Save my style</button></div></div>
+      <div class="pair"><label>Font<select id="textCueFont"><option value="sans">Sans serif</option><option value="serif">Serif</option><option value="mono">Monospace</option></select></label><label>Size (% of short edge)<input id="textCueSize" type="number" min="3" max="12" step=".5"></label></div>
+      <div class="pair"><label>Text color<input id="textCueColor" type="color"></label><label>Background color<input id="textCueBackground" type="color"></label></div>
+      <label>Background opacity<input id="textCueBackgroundOpacity" type="range" min="0" max="1" step=".05"></label>
+      <label class="audio-check"><input id="textCueBold" type="checkbox"> Bold</label>
+      <div class="pair"><label>Alignment<select id="textCueAlign"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select></label><label>Position<select id="textCuePosition"><option value="top">Top</option><option value="center">Center</option><option value="bottom">Bottom</option></select></label></div>
+      <div class="pair"><label>Motion graphics<select id="textCueMotion"><option value="none">None</option><option value="dissolve">Soft fade</option><option value="rise">Rise and exit</option><option value="slide">Slide across</option><option value="pop">Scale pop</option><option value="drift">Slow drift</option></select></label><label>Motion edge (playback sec)<input id="textCueMotionDuration" type="number" min=".05" max="5" step=".05" value=".4"></label></div>
+      <label>Animation<select id="textCueAnimation"><option value="none">None</option><option value="fade">Fade in/out</option><option value="slide">Slide up</option><option value="typewriter">Typewriter</option><option value="karaoke">Karaoke word highlight</option></select></label>
+      <label>Highlight color<input id="textCueHighlight" type="color" value="#ffe45c"></label>
+      <label class="audio-check"><input id="textCueFree" type="checkbox"> Free placement (drag text on paused preview)</label>
+      <div class="pair"><label>Horizontal (%)<input id="textCueX" type="number" min="0" max="100" step=".1" value="50"></label><label>Vertical (%)<input id="textCueY" type="number" min="0" max="100" step=".1" value="50"></label></div>
+      <div class="audio-actions"><button id="textCueApply" type="button">Apply text</button><button id="textCueRemove" type="button">Remove cue</button></div>
+      <details id="captionReview60" hidden>
+        <summary>Caption accessibility &amp; timing review</summary>
+        <p id="captionAuditSummary60" class="notice"></p>
+        <label>Project captions<select id="captionAuditList60" dir="auto"></select></label>
+        <div class="audio-actions"><button id="captionAuditPrev60" type="button">Previous</button><button id="captionAuditNext60" type="button">Next</button><button id="captionAuditGo60" type="button">Seek &amp; edit</button></div>
+        <p id="captionAuditDetail60" class="notice" role="status"></p>
+        <label>Nudge (playback seconds)<input id="captionNudgeStep60" type="number" min=".01" max="5" step=".01" value=".1"></label>
+        <div class="pair"><button id="captionNudgeBack60" type="button">Shift earlier</button><button id="captionNudgeForward60" type="button">Shift later</button></div>
+        <label class="audio-check"><input id="captionRead60" type="checkbox"> Announce current captions to screen readers</label>
+        <p id="captionLive60" class="notice" dir="auto" aria-live="off" aria-atomic="true"></p>
+        <p class="notice">Reading rate and contrast are review hints, not accessibility certification. Color contrast assumes the selected background color; footage may change readability.</p>
+      </details>
+      <h3>Word timing</h3>
+      <button id="estimateWords" type="button">Estimate word intervals</button>
+      <label>Word<select id="captionWords"></select></label>
+      <div class="pair"><label>Word start (source s)<input id="wordStart" type="number" min="0" step="any"></label><label>Word end (source s)<input id="wordEnd" type="number" min="0" step="any"></label></div>
+      <div class="audio-actions"><button id="wordSetStart" type="button">Start at playhead</button><button id="wordSetEnd" type="button">End at playhead</button><button id="wordSeek" type="button">Seek to word</button><button id="wordApply" type="button">Save word timing</button></div>
+      <p class="notice">Estimates divide the cue duration into word intervals; review against the audio. Timeline trims keep word timing in the retained range; numeric cue timing changes stretch intervals. Karaoke highlights the active word and shows its progress.</p>
+      <h3>Automatic captions</h3>
+      <label>Speech language<select id="captionLanguage"><option value="en-IN">English (India)</option><option value="hi-IN">Hindi</option><option value="en-US">English (US)</option><option value="en-GB">English (UK)</option><option value="bn-IN">Bengali</option><option value="ta-IN">Tamil</option><option value="te-IN">Telugu</option><option value="mr-IN">Marathi</option><option value="gu-IN">Gujarati</option><option value="pa-IN">Punjabi</option><option value="ur-IN">Urdu</option><option value="es-ES">Spanish</option><option value="fr-FR">French</option><option value="de-DE">German</option><option value="ar-SA">Arabic</option><option value="zh-CN">Mandarin</option><option value="ja-JP">Japanese</option><option value="ko-KR">Korean</option><option value="custom">Other language tag</option></select></label>
+      <label id="captionCustomLabel" hidden>BCP 47 language tag<input id="captionCustomLanguage" type="text" maxlength="40" placeholder="e.g. ml-IN"></label>
+      <label class="audio-check"><input id="captionKaraoke" type="checkbox"> Generate karaoke captions</label>
+      <button id="captionAuto" type="button">Generate device-only captions</button>
+      <p class="notice" id="captionHint"></p>
+
+      <section id="transcriptPanel" class="slip-controls">
+        <h3>Transcript editing</h3>
+        <p class="notice">Analyze the selected clip's original audio locally. Silence and filler suggestions are estimates; review the source timing before applying cuts.</p>
+        <div class="pair"><label>Quiet threshold (dB)<input id="transcriptThreshold" type="number" min="-80" max="-10" step="1" value="-42"></label><label>Minimum silence (s)<input id="transcriptSilence" type="number" min=".15" max="5" step=".05" value=".45"></label></div>
+        <label>Speech padding (s)<input id="transcriptPadding" type="number" min="0" max=".5" step=".01" value=".08"></label>
+        <div class="audio-actions"><button id="transcriptAnalyze" type="button">Analyze quiet audio</button><button id="transcriptFillers" type="button">Find filler words</button><button id="transcriptSegments" type="button">Suggest segments</button><button id="transcriptAlign" type="button">Refine word timing from audio</button></div>
+        <p class="notice" id="transcriptInfo" role="status"></p>
+        <label>Transcript words<select id="transcriptWords" size="5" aria-label="Transcript words and source times"></select></label>
+        <div class="audio-actions"><button id="transcriptPrev" type="button">Previous words</button><button id="transcriptNext" type="button">Next words</button><button id="transcriptSeek" type="button">Seek word</button><button id="transcriptMarkStart" type="button">Mark cut start</button><button id="transcriptMarkEnd" type="button">Mark cut end</button></div>
+        <div class="pair"><label>Cut start (source s)<input id="transcriptStart" type="number" min="0" step="any"></label><label>Cut end (source s)<input id="transcriptEnd" type="number" min="0" step="any"></label></div>
+        <button id="transcriptAddCut" type="button">Add transcript cut</button>
+        <h3>Review proposed cuts and segments</h3>
+        <div id="transcriptSuggestions" class="transcript-suggestions"></div>
+        <div class="audio-actions"><button id="transcriptSelectAll" type="button">Select all suggestions</button><button id="transcriptClear" type="button">Clear suggestions</button><button id="transcriptApply" type="button">Apply selected edits</button></div>
+        <p id="transcriptBlock" class="notice"></p>
+        <h3>Subtitle translation</h3>
+        <div class="pair"><label>Source language (BCP 47)<input id="translateFrom" type="text" maxlength="40" value="en"></label><label>Target language (BCP 47)<input id="translateTo" type="text" maxlength="40" value="hi"></label></div>
+        <label>Translate<select id="translateScope"><option value="clip">Selected clip captions</option><option value="project">All project captions</option></select></label>
+        <div class="audio-actions"><button id="translateCheck" type="button">Check local model</button><button id="translateRun" type="button" disabled>Translate captions</button></div>
+        <p id="translateHint" class="notice" role="status"></p>
+      </section>
+      <h3>Subtitle files</h3>
+      <label>Import SRT / WebVTT (replaces project captions)<input id="subtitleFile" type="file" accept=".srt,.vtt,text/vtt"></label>
+      <div class="audio-actions"><button id="subtitleSrt" type="button">Prepare SRT</button><button id="subtitleVtt" type="button">Prepare WebVTT</button></div>
+      <a id="subtitleDownload" class="button" hidden>Save captions</a>
+      <p class="notice">Sidecars use project timing and plain text. Styling and animation are preserved in drafts and burned into edited video exports.</p>
+    </section>
+
+    <section id="effects42Panel" class="slip-controls" hidden>
+      <h3>Background &amp; object mask</h3>
+      <div class="pair"><label>Mask<select id="fxMask"><option value="none">None</option><option value="rect">Rectangle</option><option value="ellipse">Ellipse</option><option value="chroma">Chroma key</option><option value="cutout">Subject matte</option></select></label><label>Background<select id="fxBackground"><option value="none">Black / removed</option><option value="color">Solid color</option><option value="blur">Blur original</option><option value="image">Imported still layer</option></select></label></div>
+      <div class="pair"><label>Mask center X (%)<input id="fxX" type="number" min="0" max="100" step=".1" value="50"></label><label>Mask center Y (%)<input id="fxY" type="number" min="0" max="100" step=".1" value="50"></label></div>
+      <div class="pair"><label>Mask width (%)<input id="fxWidth" type="number" min="5" max="100" step=".1" value="50"></label><label>Mask height (%)<input id="fxHeight" type="number" min="5" max="100" step=".1" value="70"></label></div>
+      <div class="pair"><label>Key color<input id="fxKeyColor" type="color" value="#00ff00"></label><label>Background color<input id="fxBgColor" type="color" value="#101820"></label></div>
+      <div class="pair"><label>Key tolerance (%)<input id="fxTolerance" type="number" min="0" max="100" value="24"></label><label>Chroma softness (%)<input id="fxSoftness" type="number" min="0" max="50" value="12"></label></div>
+      <div class="pair"><label>Blur strength<input id="fxBlur" type="range" min="2" max="40" value="18"></label><label>Background image layer<select id="fxImage"></select></label></div>
+      <button id="fxApply" type="button">Apply mask &amp; background</button>
+      <p class="notice">Geometric masks and chroma key remove selected backgrounds. Output is opaque video. Still layers used as backgrounds fill the frame throughout the clip; import one using the visual layer controls.</p>
+      <details id="fx58Panel" class="fx58-panel"><summary>Compositing &amp; diagnostics</summary>
+        <div class="pair"><label>Graphics order<select id="fx58Order"><option value="overlays-first">Overlays, then titles</option><option value="titles-first">Titles, then overlays</option></select></label>
+          <label>Grain / vignette<select id="fx58Finish"><option value="base">Video and background only</option><option value="graphics">Include overlays and titles</option></select></label></div>
+        <label>Overlay opacity multiplier (%)<input id="fx58Opacity" type="number" min="0" max="100" step="1" value="100"></label>
+        <div class="audio-actions"><button id="fx58Apply" type="button">Apply compositing</button><button id="fx58Reset" type="button">Restore default</button></div>
+        <p class="notice">Captions remain above transitions. Opacity multiplies each visible overlay separately; background and repair sources are unaffected.</p>
+        <label class="audio-check"><input id="fx58Diagnostics" type="checkbox"> Show mask &amp; tracking diagnostics</label>
+        <canvas id="fx58MaskCanvas" width="128" height="72" hidden aria-label="Output-space mask diagnostic"></canvas>
+        <p class="notice" id="fx58DiagnosticInfo"></p><p class="notice" id="fx58TrackInfo"></p>
+      </details>
+      <h3>Subject cutout &amp; mask refinement</h3>
+      <p class="notice">Use a contrasting foreground seed for local automatic cutout, or import model-generated source-space alpha mattes. Local cutout is color-based, not semantic recognition. Review sampled edges and paint corrections.</p>
+      <div class="pair"><button id="fxAutoCutout" type="button">Generate subject cutout</button><label>Import AI matte JSON<input id="fxMatteFile" type="file" accept=".json,application/json"></label></div>
+      <div class="pair"><label>Feather (%)<input id="fxFeather" type="number" min="0" max="15" step=".5" value="0"></label><label>Expand / shrink (%)<input id="fxExpand" type="number" min="-15" max="15" step=".5" value="0"></label></div>
+      <label><input id="fxInvert" type="checkbox"> Invert mask</label>
+      <button id="fxRefine" type="button">Apply edge refinement</button>
+      <p id="fxMatteInfo" class="notice"></p>
+      <canvas id="fxMattePreview" width="64" height="36" hidden aria-label="Source-space alpha matte; click to position brush"></canvas>
+      <p class="notice">White is kept, black is removed. Tap the matte or enter source brush coordinates.</p>
+      <div class="pair"><label>Brush X (%)<input id="fxBrushX" type="number" min="0" max="100" value="50"></label><label>Brush Y (%)<input id="fxBrushY" type="number" min="0" max="100" value="50"></label></div>
+      <label>Brush radius (%)<input id="fxBrushRadius" type="number" min="1" max="50" value="10"></label>
+      <div class="pair"><button id="fxPaintKeep" type="button">Restore at playhead</button><button id="fxPaintRemove" type="button">Erase at playhead</button></div>
+      <div class="pair"><label>Matte keyframe<select id="fxMattePoints"></select></label><button id="fxMatteSeek" type="button">Seek to matte</button></div><button id="fxMatteDelete" type="button">Delete selected matte frame</button>
+      <details><summary>AI matte import format</summary><p>JSON with schema "sarah-subject-matte-v1", width and height (4–64 for v1; 4–128 for v2), and up to 32 frames (v1). For v2, up to 128×128 and 16 frames. Each frame contains time in source seconds and alpha, a lowercase hex string of one byte per row-major cell (00 transparent, ff opaque). No original image pixels or model code are imported.</p></details>
+      <h3>Local neural segmentation</h3>
+      <p class="notice">Load a compatible, locally trained SARAH neural model JSON (numeric weights only). No model is bundled. The original media stays on this device.</p>
+      <div class="pair"><label>Segmentation model<input id="fxModelFile" type="file" accept=".json,application/json"></label><label><input id="fxModelGpu" type="checkbox" checked> Prefer WebGPU inference</label></div>
+      <h3>Temporal mask consistency</h3>
+      <div class="pair"><label>Matte interpolation<select id="fxTemporal"><option value="linear">Linear</option><option value="motion">Motion-aligned</option><option value="nearest">Nearest frame (no crossfade)</option></select></label><button id="fxTemporalApply" type="button">Apply interpolation</button></div>
+      <h3>Object removal</h3>
+      <p class="notice">Approximate surrounding-pixel fill, not generative AI. Paint the object in white on the matte; use a small region for best results.</p>
+      <label>Repair strength (%)<input type="range" id="fxRepairStrength" min="0" max="100" value="100"></label>
+      <div class="pair"><button id="fxRepair" type="button">Enable object repair</button><button id="fxRepairClear" type="button">Disable object repair</button></div>
+      <p class="notice" id="fxRepairInfo"></p>
+      <button id="fxAutoRemove" type="button">Auto remove seeded foreground</button>
+      <div class="pair"><button id="fxPlateBuild" type="button">Build temporal clean plate</button><button id="fxPlateSave" type="button">Save plate PNG</button></div>
+      <div class="pair"><label>Clean plate image<select id="fxPlateSelect"></select></label><button id="fxPlateBind" type="button">Bind reference</button></div>
+      <p class="notice">For static-camera shots, visible pixels from other sampled times fill the moving object's hole. Unseen areas use spatial repair. A generated plate uses one image layer; save it for draft relinking.</p>
+      <h3>Video enhancement</h3>
+      <div class="pair"><label>Noise reduction (%)<input id="fxDenoise" type="range" min="0" max="100" value="0"></label><label>Sharpen (%)<input id="fxSharpen" type="range" min="0" max="100" value="0"></label></div>
+      <label><input id="fxUpscale" type="checkbox"> Upscale up to 2× (1280 px export cap)</label>
+      <div class="pair"><button id="fxEnhanceApply" type="button">Apply enhancement</button><button id="fxEnhanceClear" type="button">Clear enhancement</button></div>
+      <p class="notice">Local spatial enhancement and interpolation. For neural super-resolution, use a compatible pretrained model in the local model tool and import its processed video.</p>
+
+      <h3>Motion restoration</h3>
+      <div class="pair"><label>Motion blur (%)<input id="fxMotionBlur" type="range" min="0" max="100" value="0"></label><label>Blur direction (degrees)<input id="fxMotionAngle" type="number" min="-180" max="180" value="0"></label></div>
+      <label><input id="fxMotionTrack" type="checkbox"> Follow sampled tracking direction</label>
+      <label>Horizontal rolling-shutter correction (%)<input id="fxRolling" type="range" min="-12" max="12" step=".5" value="0"></label>
+      <div class="pair"><label>Edge-aware luma denoise (%)<input id="fxNoiseLuma" type="range" min="0" max="100" value="0"></label><label>Chroma denoise (%)<input id="fxNoiseChroma" type="range" min="0" max="100" value="0"></label></div>
+      <div class="pair"><button id="fxRestoreApply" type="button">Apply restoration</button><button id="fxRestoreClear" type="button">Clear restoration</button></div>
+      <p id="fxRestoreInfo" class="notice"></p>
+      <p class="notice">For generated intermediate frames and smooth slow motion, use the local frame-interpolation tool with a compatible ONNX model or FFmpeg motion compensation, then import the resulting video. The browser's ordinary speed controls do not generate new frames.</p>
+      <h3>Color grading &amp; scopes</h3>
+      <div class="pair"><label>Cinematic look<select id="fxColorLook"><option value="none">None</option><option value="warm-film">Warm film</option><option value="cool-teal">Cool teal</option><option value="soft-film">Soft film</option><option value="monochrome">Monochrome</option></select></label><label>Look / LUT mix (%)<input id="fxColorMix" type="range" min="0" max="100" value="100"></label></div>
+      <div class="pair"><label>Import 3D .cube LUT<input id="fxLutFile" type="file" accept=".cube,text/plain"></label><button id="fxLutClear" type="button">Remove LUT</button></div>
+      <p id="fxLutInfo" class="notice"></p>
+      <div class="pair"><button id="fxAutoColor" type="button">Auto color correction</button><button id="fxReferenceColor" type="button">Capture shot reference</button></div>
+      <div class="pair"><button id="fxMatchColor" type="button">Match reference shot</button><button id="fxLutExport" type="button">Export color look LUT</button></div>
+      <p id="fxReferenceInfo" class="notice"></p>
+      <details><summary>Manual RGB balance</summary>
+        <div class="pair"><label>Red gain<input id="fxColorGain0" type="number" min=".5" max="2" step=".01" value="1"></label><label>Red offset<input id="fxColorOffset0" type="number" min="-.25" max=".25" step=".01" value="0"></label></div>
+        <div class="pair"><label>Green gain<input id="fxColorGain1" type="number" min=".5" max="2" step=".01" value="1"></label><label>Green offset<input id="fxColorOffset1" type="number" min="-.25" max=".25" step=".01" value="0"></label></div>
+        <div class="pair"><label>Blue gain<input id="fxColorGain2" type="number" min=".5" max="2" step=".01" value="1"></label><label>Blue offset<input id="fxColorOffset2" type="number" min="-.25" max=".25" step=".01" value="0"></label></div>
+      </details>
+      <div class="pair"><button id="fxColorApply" type="button">Apply color</button><button id="fxColorClear" type="button">Clear color</button></div>
+      <div class="pair"><label><input id="fxScopeEnabled" type="checkbox"> Monitor final preview</label><label>Scope<select id="fxScopeMode"><option value="wave">Luma waveform</option><option value="parade">RGB parade</option><option value="vector">Vectorscope</option><option value="hist">RGB histogram</option></select></label></div>
+      <canvas id="fxScopeCanvas" width="320" height="160" hidden aria-label="Sampled SDR color scope"></canvas>
+      <p class="notice">SDR monitoring from the composed preview; not a calibrated HDR monitor. Auto and match use source-frame statistics. Exported LUT represents W47 color controls only, not other edits. Chroma key sees the graded foreground.</p>
+      <p class="notice">For PQ/HLG sources, use the local HDR-to-SDR tool before editing. Browser canvas export is SDR, not native HDR.</p>
+      <details id="fx48Controls">
+      <summary>Secondary grading &amp; finishing</summary>
+      <h3>HSL selective color</h3>
+      <label><input id="fx48Secondary" type="checkbox"> Enable HSL secondary</label>
+      <div class="pair"><label>Key hue (°)<input id="fx48Hue" type="number" min="0" max="360" value="30"></label><label>Hue tolerance (±°)<input id="fx48Width" type="number" min="1" max="180" value="35"></label></div>
+      <div class="pair"><label>Min saturation (%)<input id="fx48SatMin" type="number" min="0" max="100" value="12"></label><label>Max saturation (%)<input id="fx48SatMax" type="number" min="0" max="100" value="100"></label></div>
+      <div class="pair"><label>Min lightness (%)<input id="fx48LumMin" type="number" min="0" max="100" value="5"></label><label>Max lightness (%)<input id="fx48LumMax" type="number" min="0" max="100" value="95"></label></div>
+      <label>Mask feather (%)<input id="fx48Soft" type="range" min="0" max="100" value="30"></label>
+      <label><input id="fx48Invert" type="checkbox"> Invert HSL selection</label>
+      <div class="pair"><label>Hue shift (°)<input id="fx48Shift" type="number" min="-180" max="180" value="0"></label><label>Saturation change (%)<input id="fx48Saturation" type="range" min="-100" max="100" value="0"></label></div>
+      <label>Lightness change (%)<input id="fx48Lightness" type="range" min="-100" max="100" value="0"></label>
+      <h3>RGB curves</h3>
+      <label>Channel<select id="fx48CurveChannel"><option value="master">Master</option><option value="red">Red</option><option value="green">Green</option><option value="blue">Blue</option></select></label>
+      <canvas id="fx48CurvePlot" width="300" height="140" aria-label="RGB curve; choose or drag a fixed input node"></canvas>
+      <div class="fx48-curve-nodes"><label>0%<input id="fx48Curve0" type="range" min="0" max="100" value="0"></label><label>25%<input id="fx48Curve1" type="range" min="0" max="100" value="25"></label><label>50%<input id="fx48Curve2" type="range" min="0" max="100" value="50"></label><label>75%<input id="fx48Curve3" type="range" min="0" max="100" value="75"></label><label>100%<input id="fx48Curve4" type="range" min="0" max="100" value="100"></label></div>
+      <button id="fx48CurveReset" type="button">Reset selected curve</button>
+      <h3>Color wheels</h3>
+      <label>Tonal range<select id="fx48WheelTone"><option value="shadows">Shadows</option><option value="midtones">Midtones</option><option value="highlights">Highlights</option></select></label>
+      <div class="fx48-wheel"><canvas id="fx48WheelPlot" width="128" height="128" aria-label="Color wheel; choose hue and tint amount"></canvas><div>
+      <label>Hue (°)<input id="fx48WheelHue" type="number" min="0" max="360" value="0"></label><label>Tint (%)<input id="fx48WheelTint" type="range" min="0" max="100" value="0"></label><label>Brightness (%)<input id="fx48WheelLift" type="range" min="-25" max="25" value="0"></label></div></div>
+      <button id="fx48WheelReset" type="button">Reset selected wheel</button>
+      <h3>Skin-tone correction</h3>
+      <div class="pair"><label>Warm-hue correction (%)<input id="fx48Skin" type="range" min="0" max="100" value="0"></label><label>Target warm hue (°)<input id="fx48SkinHue" type="number" min="15" max="55" value="32"></label></div>
+      <p class="notice">Warm-hue correction selects colors, not people or faces. Review the mask to avoid affecting similar colors.</p>
+      <h3>Film finish</h3>
+      <div class="pair"><label>Film grain (%)<input id="fx48Grain" type="range" min="0" max="100" value="0"></label><label>Grain size<input id="fx48GrainSize" type="range" min="1" max="5" value="2"></label></div>
+      <label>Vignette (%)<input id="fx48Vignette" type="range" min="0" max="100" value="0"></label>
+      <div class="pair"><label>Vignette radius (%)<input id="fx48Radius" type="range" min="10" max="100" value="65"></label><label>Edge feather (%)<input id="fx48Feather" type="range" min="5" max="100" value="40"></label></div>
+      <div class="pair"><button id="fx48Apply" type="button">Apply secondary &amp; finish</button><button id="fx48Clear" type="button">Clear secondary &amp; finish</button></div>
+      <div class="pair"><label><input id="fx48MaskPreview" type="checkbox"> Inspect applied color mask</label><label>Mask<select id="fx48MaskMode"><option value="secondary">HSL selection</option><option value="skin">Warm-hue selection</option></select></label></div>
+      <canvas id="fx48MaskCanvas" width="128" height="72" hidden aria-label="Selected color mask, white is selected"></canvas>
+      <p class="notice">Mask inspection is preview-only. Curve and wheel edits take effect on Apply. Grain and vignette affect the composed video before titles and overlays.</p>
+      </details>
+      <details id="fx49Controls">
+      <summary>Color grading layers</summary>
+      <label>Color layer<select id="fx49Layer"></select></label>
+      <div class="pair"><button id="fx49Add" type="button">Add layer</button><button id="fx49Delete" type="button">Delete layer</button></div>
+      <div class="pair"><button id="fx49Up" type="button">Move earlier</button><button id="fx49Down" type="button">Move later</button></div>
+      <label><input id="fx49Enabled" type="checkbox" checked> Enable layer</label>
+      <div class="pair"><label>Mix (%)<input id="fx49Mix" type="range" min="0" max="100" value="100"></label><label>Exposure (stops)<input id="fx49Exposure" type="number" min="-2" max="2" step=".05" value="0"></label></div>
+      <label>Saturation (%)<input id="fx49Sat" type="range" min="0" max="200" value="100"></label>
+      <div class="pair"><label>Red gain<input id="fx49Gain0" type="number" min=".5" max="2" step=".01" value="1"></label><label>Red offset<input id="fx49Offset0" type="number" min="-.25" max=".25" step=".01" value="0"></label></div>
+      <div class="pair"><label>Green gain<input id="fx49Gain1" type="number" min=".5" max="2" step=".01" value="1"></label><label>Green offset<input id="fx49Offset1" type="number" min="-.25" max=".25" step=".01" value="0"></label></div>
+      <div class="pair"><label>Blue gain<input id="fx49Gain2" type="number" min=".5" max="2" step=".01" value="1"></label><label>Blue offset<input id="fx49Offset2" type="number" min="-.25" max=".25" step=".01" value="0"></label></div>
+      <h3>Selective mask</h3>
+      <label><input id="fx49Selective" type="checkbox"> Restrict by HSL hue and saturation</label>
+      <div class="pair"><label>Hue (°)<input id="fx49Hue" type="number" min="0" max="360" value="30"></label><label>Tolerance (±°)<input id="fx49Width" type="number" min="1" max="180" value="35"></label></div>
+      <div class="pair"><label>Minimum saturation (%)<input id="fx49SatMin" type="range" min="0" max="100" value="15"></label><label>Color feather (%)<input id="fx49Soft" type="range" min="0" max="100" value="30"></label></div>
+      <label><input id="fx49Region" type="checkbox"> Restrict to elliptical region</label>
+      <div class="pair"><label>Center X (%)<input id="fx49X" type="number" min="0" max="100" value="50"></label><label>Center Y (%)<input id="fx49Y" type="number" min="0" max="100" value="50"></label></div>
+      <div class="pair"><label>Horizontal radius (%)<input id="fx49Rx" type="number" min="2.5" max="100" step=".5" value="25"></label><label>Vertical radius (%)<input id="fx49Ry" type="number" min="2.5" max="100" step=".5" value="25"></label></div>
+      <label>Region feather (%)<input id="fx49Feather" type="range" min="0" max="100" value="30"></label>
+      <div class="pair"><button id="fx49Track" type="button">Use analyzed tracking</button><button id="fx49Untrack" type="button">Clear layer tracking</button></div>
+      <p id="fx49TrackInfo" class="notice"></p>
+      <button id="fx49Apply" type="button">Apply layer settings</button>
+      <h3>Source-time keyframes</h3>
+      <p class="notice">Set mix, exposure and saturation above, then save at the playhead. Keyframes override static values and interpolate linearly.</p>
+      <label>Keyframes<select id="fx49Keys"></select></label>
+      <div class="pair"><button id="fx49KeyAdd" type="button">Save key at playhead</button><button id="fx49KeyDelete" type="button">Delete selected key</button></div>
+      <button id="fx49KeyClear" type="button">Clear layer keyframes</button>
+      <h3>Comparison &amp; shot matching</h3>
+      <label><input id="fx49Compare" type="checkbox"> Split preview: before / after layered grading</label>
+      <label>Split position (%)<input id="fx49Split" type="range" min="0" max="100" value="50"></label>
+      <div class="pair"><button id="fx49Reference" type="button">Capture graded reference</button><button id="fx49Match" type="button">Match shot in new layer</button></div>
+      <p id="fx49RefInfo" class="notice">No reference captured.</p>
+      <label><input id="fx49CPU" type="checkbox"> Prefer CPU grading</label>
+      <p id="fx49Backend" class="notice">Renderer: not used.</p>
+      </details>
+      <details id="fx50Controls">
+      <summary>Automatic cinematic grading</summary>
+      <label><input id="fx50Adaptive" type="checkbox" checked> Adapt per detected scene</label>
+      <div class="pair"><button id="fx50Frame" type="button">Analyze current source frame</button><button id="fx50Analyze" type="button">Analyze clip scenes</button></div>
+      <label><input id="fx50Exposure" type="checkbox" checked> Automatic exposure</label>
+      <label><input id="fx50Balance" type="checkbox" checked> Automatic white balance</label>
+      <label>Cinematic look<select id="fx50Look"><option value="natural">Natural</option><option value="warm">Warm</option><option value="cool">Cool</option><option value="muted">Muted film</option><option value="mono">Monochrome</option></select></label>
+      <label>Correction strength (%)<input id="fx50Mix" type="range" min="0" max="100" value="100"></label>
+      <div class="pair"><button id="fx50Apply" type="button">Apply settings</button><button id="fx50Clear" type="button">Clear automatic grade</button></div>
+      <p id="fx50Info" class="notice">No analyzed scenes.</p>
+      <label>Detected scenes<select id="fx50Scenes"></select></label>
+      <p class="notice">Local statistical analysis of SDR source frames; no cloud or trained model. Corrections are held per scene, before manual color layers. Check lighting, skin tones and highlights in the final preview.</p>
+      <h3>Portable color layer presets</h3>
+      <button id="fx50SavePreset" type="button">Export selected layer preset</button>
+      <label>Import preset as new layer<input id="fx50Preset" type="file" accept=".json,application/json"></label>
+      <p class="notice">Presets retain grading settings, not tracking or keyframe times. Native HDR still requires external conversion.</p>
+      </details>
+      <h3>Tracking &amp; stabilization</h3>
+      <label>Track mode<select id="fxMode"><option value="saliency">Salient region</option><option value="object">Selected texture region</option><option value="flow">Optical block flow (sampled)</option><option value="face">Face region (experimental)</option></select></label>
+      <div class="pair"><label>Source seed X (%)<input id="fxSeedX" type="number" min="0" max="100" value="50"></label><label>Source seed Y (%)<input id="fxSeedY" type="number" min="0" max="100" value="50"></label></div>
+      <div class="pair"><label>Seed width (%)<input id="fxSeedW" type="number" min="8" max="80" value="25"></label><label>Seed height (%)<input id="fxSeedH" type="number" min="8" max="80" value="25"></label></div>
+      <button id="fxAnalyze" type="button">Analyze selected clip</button>
+      <div class="pair"><label>Follow with text<select id="fxTrackText"></select></label><label>Follow with overlay<select id="fxTrackLayer"></select></label></div>
+      <label class="audio-check"><input id="fxTrackMask" type="checkbox"> Follow with geometric mask</label>
+      <div class="audio-actions"><button id="fxApplyTrack" type="button">Apply motion tracking</button><button id="fxClearTrack" type="button">Remove tracking</button><button id="fxStabilize" type="button">Apply stabilization</button><button id="fxClearStabilize" type="button">Remove stabilization</button></div>
+      <h3>Tracking correction</h3>
+      <div class="pair"><label>Source X (%)<input id="fxCorrectX" type="number" min="0" max="100" step=".1" value="50"></label><label>Source Y (%)<input id="fxCorrectY" type="number" min="0" max="100" step=".1" value="50"></label></div>
+      <div class="pair"><button id="fxCorrect" type="button">Set point at playhead</button><button id="fxDeletePoint" type="button">Remove selected point</button></div>
+      <div class="pair"><label>Tracking keyframe<select id="fxPoints"></select></label><button id="fxSeekPoint" type="button">Seek to keyframe</button></div>
+      <p id="fxStatus" class="notice" role="status"></p><p id="fxGpu" class="notice"></p>
+      <p class="notice">Sampled tracking can drift or lose a target. Stabilization estimates translation and crops slightly; it is not frame-by-frame optical stabilization. Review results before export.</p>
+      <button id="fxReset" type="button">Remove all mask and tracking effects</button>
+    </section>
+    <section id="motionPanel" class="slip-controls" hidden>
+      <h3>Transitions &amp; motion</h3>
+      <div class="pair"><label>Fade from black (s)<input id="visualFadeIn" type="number" min="0" max="5" step="any" value="0"></label><label>Fade to black (s)<input id="visualFadeOut" type="number" min="0" max="5" step="any" value="0"></label></div>
+      <label>Cross-dissolve from previous (s)<input id="visualDissolve" type="number" min="0" max="2" step="any" value="0"></label>
+      <p id="motionHint" class="notice"></p>
+      <button id="visualEffectsApply" type="button">Apply transitions</button>
+      <fieldset><legend>Animated zoom &amp; pan</legend>
+        <label>Source time (s)<input id="motionTime" type="number" min="0" step="any"></label>
+        <button id="motionCapture" type="button">Use playhead time</button>
+        <label>Zoom (%)<input id="motionZoom" type="number" min="100" max="300" step="any" value="100"></label>
+        <div class="pair"><label>Pan X (%)<input id="motionX" type="number" min="0" max="100" step="any" value="50"></label><label>Pan Y (%)<input id="motionY" type="number" min="0" max="100" step="any" value="50"></label></div>
+        <button id="motionSet" type="button">Add / update keyframe</button>
+        <label>Saved keyframes<select id="motionKeys"></select></label>
+        <button id="motionRemove" type="button">Remove selected keyframe</button>
+      </fieldset>
+      <fieldset><legend>Stepped speed ramp</legend>
+        <div class="pair"><label>Start speed<select id="rampFirst"><option value=".5" selected>0.5×</option><option value=".75">0.75×</option><option value="1">1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option></select></label><label>Middle speed<select id="rampMiddle"><option value=".5">0.5×</option><option value=".75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option></select></label></div>
+        <label>End speed<select id="rampLast"><option value=".5">0.5×</option><option value=".75">0.75×</option><option value="1">1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2" selected>2×</option></select></label>
+        <button id="rampApply" type="button">Create 3 speed steps</button>
+        <p class="notice">Splits this clip into three equal source ranges. Experimental export without audio edits; continuous speed curves are not yet supported.</p>
+      </fieldset>
+    </section>
+    <section id="visualLayerPanel" class="slip-controls" hidden>
+      <h3>Visual layers · Picture-in-picture</h3>
+      <label>Add local image or video<input type="file" id="visualLayerFile" accept="image/png,image/jpeg,image/webp,video/mp4,video/quicktime,video/webm,.png,.jpg,.jpeg,.webp,.mp4,.mov,.m4v,.webm"></label>
+      <p id="visualLayerHint" class="notice"></p>
+      <label>Layer<select id="visualLayerList"></select></label>
+      <fieldset id="visualLayerEditor" hidden>
+        <legend>Placement</legend>
+        <div class="pair"><label>Source start (s)<input type="number" min="0" step="any" id="visualLayerStart"></label><label>Source end (s)<input type="number" min="0" step="any" id="visualLayerEnd"></label></div>
+        <div class="pair"><label>Center X (%)<input type="number" min="0" max="100" step="any" id="visualLayerX"></label><label>Center Y (%)<input type="number" min="0" max="100" step="any" id="visualLayerY"></label></div>
+        <div class="pair"><label>Scale (%)<input type="number" min="5" max="100" step="any" id="visualLayerScale"></label><label>Rotation (°)<input type="number" min="-180" max="180" step="any" id="visualLayerRotation"></label></div>
+        <label>Opacity (%)<input type="number" min="0" max="100" step="any" id="visualLayerOpacity"></label>
+        <div class="pair"><label>Motion graphics<select id="visualLayerMotion"><option value="none">None</option><option value="dissolve">Soft fade</option><option value="rise">Rise and exit</option><option value="slide">Slide across</option><option value="pop">Scale pop</option><option value="drift">Slow drift</option></select></label><label>Motion edge (playback sec)<input id="visualLayerMotionDuration" type="number" min=".05" max="5" step=".05" value=".4"></label></div>
+        <fieldset id="visualLayerVideoFields" hidden disabled>
+          <legend>Moving overlay (silent)</legend>
+          <label>Overlay video start (s)<input type="number" min="0" step="any" id="visualLayerMediaStart" value="0"></label>
+          <label class="audio-check"><input type="checkbox" id="visualLayerLoop"> Loop overlay to fill layer range</label>
+        </fieldset>
+        <p class="notice">Pause the preview and drag an active layer directly, or use these precise placement controls.</p>
+        <label class="audio-check"><input type="checkbox" id="visualLayerVisible"> Visible</label>
+        <button type="button" id="visualLayerApply">Apply layer</button>
+        <div class="pair"><button type="button" id="visualLayerBack">Move backward</button><button type="button" id="visualLayerFront">Move forward</button></div>
+        <button type="button" id="visualLayerRemove">Remove layer</button>
+      </fieldset>
+    </section>
+  </fieldset>
+  <fieldset id="grades" disabled>
+    <legend>Basic colour correction</legend>
+    <label>Brightness <output id="brightnessValue">0</output><input id="brightness" type="range" min="-100" max="100" value="0"></label>
+    <label>Contrast <output id="contrastValue">0</output><input id="contrast" type="range" min="-100" max="100" value="0"></label>
+    <label>Saturation <output id="saturationValue">0</output><input id="saturation" type="range" min="-100" max="100" value="0"></label>
+    <button id="neutral">Reset colour</button>
+  </fieldset>
+  <fieldset id="tone" disabled>
+    <legend>Manual tone · SDR preview</legend>
+    <p class="notice">Reduced-resolution preview only. Export with these adjustments is not yet available.</p>
+    <label>Exposure <output id="exposureValue">0</output><input id="exposure" type="range" min="-100" max="100" value="0"></label>
+    <label>Highlights <output id="highlightsValue">0</output><input id="highlights" type="range" min="-100" max="100" value="0"></label>
+    <label>Shadows <output id="shadowsValue">0</output><input id="shadows" type="range" min="-100" max="100" value="0"></label>
+    <label>Whites <output id="whitesValue">0</output><input id="whites" type="range" min="-100" max="100" value="0"></label>
+    <label>Blacks <output id="blacksValue">0</output><input id="blacks" type="range" min="-100" max="100" value="0"></label>
+    <label>Temperature / warmth <output id="warmthValue">0</output><input id="warmth" type="range" min="-100" max="100" value="0"></label>
+    <label>Tint <output id="tintValue">0</output><input id="tint" type="range" min="-100" max="100" value="0"></label>
+    <label>Vibrance <output id="vibranceValue">0</output><input id="vibrance" type="range" min="-100" max="100" value="0"></label>
+    <button id="neutralTone">Reset manual tone</button>
+  </fieldset>
+  <fieldset id="advanced" hidden disabled>
+    <legend>Advanced colour · paused frame</legend>
+    <p class="notice">Reduced resolution SDR preview, one paused frame at a time. Advanced grades disable clip playback and project playback; export remains unavailable for these edits.</p>
+    <label>Colour range<select id="advancedBand"><option value="red">Red</option><option value="orange">Orange</option><option value="yellow">Yellow</option><option value="green">Green</option><option value="cyan">Cyan</option><option value="blue">Blue</option><option value="purple">Purple</option><option value="magenta">Magenta</option></select></label>
+    <label>Hue <output id="advancedHueValue">0</output><input id="advancedHue" type="range" min="-100" max="100" value="0"></label>
+    <label>Saturation <output id="advancedSaturationValue">0</output><input id="advancedSaturation" type="range" min="-100" max="100" value="0"></label>
+    <label>Luminance / lightness <output id="advancedLightnessValue">0</output><input id="advancedLightness" type="range" min="-100" max="100" value="0"></label>
+    <details class="advanced-group">
+      <summary>Detail &amp; noise</summary>
+      <label>Texture <output id="textureValue">0</output><input id="texture" type="range" min="-100" max="100" value="0"></label>
+      <label>Clarity <output id="clarityValue">0</output><input id="clarity" type="range" min="-100" max="100" value="0"></label>
+      <label>Noise reduction <output id="noiseReductionValue">0</output><input id="noiseReduction" type="range" min="0" max="100" value="0"></label>
+    </details>
+    <details class="advanced-group">
+      <summary>Warm-colour correction / glow</summary>
+      <p class="notice">Manual warm-colour selection only, not AI face or skin detection. Similar hues in clothing and backgrounds may also change. No face reshaping.</p>
+      <label>Warm hue <output id="skinHueValue">0</output><input id="skinHue" type="range" min="-100" max="100" value="0"></label>
+      <label>Warm saturation <output id="skinSaturationValue">0</output><input id="skinSaturation" type="range" min="-100" max="100" value="0"></label>
+      <label>Warm lightness <output id="skinLightnessValue">0</output><input id="skinLightness" type="range" min="-100" max="100" value="0"></label>
+      <label>Warm midtone glow <output id="skinGlowValue">0</output><input id="skinGlow" type="range" min="0" max="100" value="0"></label>
+    </details>
+    <div class="advanced-actions"><button type="button" id="resetAdvanced">Reset advanced grade</button><button type="button" id="retryAdvanced">Retry preview</button></div>
+    <p id="advancedStatus" role="status" aria-live="polite">Select a clip and adjust a colour range.</p>
+  </fieldset>
+  <div class="project-footer"><p id="limits">Active projects are temporary on this page. No fixed import byte, duration, source-count or clip-count quota; device resources and decoding apply (up to 4096 px source edge). Undo/redo retains 30 edit steps; clear history to release removed media. An unchanged single clip can be saved as the original file with its metadata, without a fixed byte quota. Experimental edited export supports up to 32 clips totaling 1 to 60 seconds, up to 3840 px for compatible projects (1280 px for effects/dissolves), with a temporary 100 MiB recording buffer for memory safety. Advanced Long export can record up to 180 seconds to private local storage with native audio. Unsupported speed and advanced colour edits remain preview-only.</p>
+  <button id="clearHistory" type="button" disabled>Clear edit history</button><button id="clear" class="danger">Discard project</button></div>
+</section>
+</main>
+<script type="module" src="./video-studio.mjs"></script>
+</body>
+</html>
