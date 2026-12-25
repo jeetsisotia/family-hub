@@ -4564,7 +4564,7 @@ $('export').onclick=async()=>{
         if(found?.location)file=new File([found.blob],file.name,{type:file.type,lastModified:file.lastModified});
       }
       const wide=found?.codec&&!/^avc[13]$/.test(found.codec)&&$('compatible92');
-      showResult(file,choice.original.source.width+' × '+choice.original.source.height+' · '+choice.original.source.duration.toFixed(2)+' s · '+(file.size/1048576).toFixed(1)+' MB. '+(found?.location?'The place of filming and phone details were removed. Picture and sound are unchanged, and your own file keeps them.':found?'No saved location was found. Original bytes and metadata retained.':'Original bytes and metadata retained, including location if present. Share only if you intend to disclose that metadata.')+(wide?' This video is not H.264, so some phones, WhatsApp and Windows apps may not open it.':''));
+      showResult(file,choice.original.source.width+' × '+choice.original.source.height+' · '+choice.original.source.duration.toFixed(2)+' s · '+(file.size/1048576).toFixed(1)+' MB. '+(found?.location?'The place of filming and phone details were removed from the file description. Picture and sound are unchanged, and your own file keeps them.':found?'No saved location was found. Original bytes and metadata retained.':'Original bytes and metadata retained, including location if present. Share only if you intend to disclose that metadata.')+(wide?' This video is not H.264, so some phones, WhatsApp and Windows apps may not open it.':''));
       if(wide)wide.hidden=false;
       status(found?.location?'Video ready to save, without its location.':'Unchanged original ready to save. No re-encoding or quality loss from copying.');
     }catch(e){discardResult();status(errorText(e));}
@@ -6079,6 +6079,8 @@ async function offerAutosave90(){
     const rows=await store.list();
     if(project().clips.length||draftJob){return;}
     a.offer=rows[0]??null;ui.offer.hidden=!a.offer;
+    const reopen=a.module.reopenNow93?.();
+    if(reopen&&a.offer?.id===reopen){ui.info.textContent='Opening your edit…';void continueAutosave90();return;}
     if(a.offer)ui.info.textContent=a.offer.clips+(a.offer.clips===1?' clip':' clips')+', saved '+new Date(a.offer.time).toLocaleString([],{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})+(a.offer.missing.length?'. '+a.offer.missing.length+' file(s) could not be kept and must be chosen again.':'.');
   }catch(e){autosaveState90('not available',errorText(e));}
 }
@@ -6144,5 +6146,28 @@ initVisualLayers();
 initMotionUI();
 initTextUI();
 sync();
-// The redesigned layout, while it is being completed: add ?studio=new.
-if(new URLSearchParams(globalThis.location?.search??'').get('studio')==='new')void import('./video-workspace.mjs').then(m=>m.openWorkspace91({project,busy:()=>busy()||loading||!previewReady,status,errorText,commit:next=>{previewStop();return commit(next);}})).catch(()=>{});
+// Two looks for the same editor and the same project. The current one stays the
+// default until people choose the new one; the choice is kept on this device.
+async function openNewLook93(){
+  const module=await import('./video-workspace.mjs');
+  await module.openWorkspace91({project,busy:()=>busy()||loading||!previewReady,status,errorText,commit:next=>{previewStop();return commit(next);},back:()=>void leaveNewLook93()});
+  if($('look93'))$('look93').hidden=true;
+}
+// Going back rebuilds the page, so the edit is saved first and opened again.
+async function leaveNewLook93(){
+  if(busy()||loading){status('Wait until the current task is finished.');return;}
+  const a=autosave90;let kept=!project().clips.length;
+  if(!kept&&a.on){
+    observeAutosave90();for(let i=0;i<3&&(a.pending||a.saving);i++)await flushAutosave90();
+    try{const row=a.id&&(await a.store.list()).find(r=>r.id===a.id);kept=!!row&&!row.missing.length&&a.last===project();}catch{}
+  }
+  if(!kept&&!confirm('This edit is not fully saved on this device. Going back now would lose it or ask for your videos again. Go back anyway?'))return;
+  a.module??=await import('./video-autosave.mjs');
+  if(kept&&project().clips.length)a.module.reopenNext93(a.id);
+  a.module.rememberLook93('current');const url=new URL(location.href);url.searchParams.delete('studio');location.replace(url.href);
+}
+{
+  const asked=new URLSearchParams(globalThis.location?.search??'').get('studio');
+  if($('tryLook93'))$('tryLook93').onclick=async()=>{const b=$('tryLook93');b.disabled=true;try{await openNewLook93();(await import('./video-autosave.mjs')).rememberLook93('new');}catch{status('The new look could not be loaded. Check your connection and try again.');}finally{b.disabled=false;}};
+  if($('tryLook93'))void (async()=>{if(asked==='new'||asked!=='current'&&(await import('./video-autosave.mjs')).savedLook93()==='new')await openNewLook93();})().catch(()=>{});
+}

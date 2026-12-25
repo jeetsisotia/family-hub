@@ -44,7 +44,7 @@ try{
     const extra=(await off(now.page)).filter(i=>!/91$/.test(i));assert.deepEqual(extra,await off(old.page),step+': on/off state');
    }
    // 2. Every control that works in the current layout can be reached here. Left
-   // out: the current layout's own tab, and two sliders the timeline's replaces.
+   // out: the current layout's own tab, and two sliders the timeline's replaces, and the way in (its way back is checked).
    const visible=()=>[...document.querySelectorAll('button[id],select[id],input[id],textarea[id]')].filter(e=>e.getClientRects().length&&getComputedStyle(e).visibility!=='hidden').map(e=>e.id);
    const openAll=page=>page.evaluate(()=>document.querySelectorAll('details').forEach(d=>{d.open=true;}));
    await openAll(old.page);await old.page.evaluate(()=>document.querySelectorAll('#quick-panels button[data-panel]').forEach(b=>{document.getElementById(b.dataset.panel).hidden=false;}));
@@ -57,7 +57,7 @@ try{
    for(const t of ['media','audio','text','effects']){await page.locator('#tabs91 [data-tab='+t+']').click();await parts();}
    await page.locator('#tabs91 [data-tab=edit]').click();for(const t of ['edit','adjust','clipfx']){await page.locator('#switch91 [data-tab='+t+']').click();await parts();}
    await page.locator('#menu91').click();await parts();await page.locator('#openExport91').click();await page.locator('#openExport91').click();await collect();
-   assert.deepEqual(wanted.filter(id=>!seen.has(id)&&!['seek','projectSeek','advancedTab'].includes(id)),[],'controls that cannot be reached');
+   assert.deepEqual(wanted.filter(id=>!seen.has(id)&&!['seek','projectSeek','advancedTab','tryLook93'].includes(id)),[],'controls that cannot be reached');assert.ok(seen.has('backLook93'),'the way back can be reached');
    console.log('INFO',name,wanted.length,'working controls reached;',now.errors.length+old.errors.length,'script errors');
    // Clip pictures show the clip. Safari's engine used to draw them black.
    const colours=await page.evaluate(()=>Promise.all([...document.querySelectorAll('#visualTrack [data-thumbnail]')].map(async e=>{const i=new Image();i.src=/url\("?([^")]+)/.exec(e.style.backgroundImage)[1];await i.decode();const c=document.createElement('canvas');c.width=112;c.height=64;const x=c.getContext('2d');x.drawImage(i,0,0);return Math.max(...x.getImageData(0,0,112,64).data.filter((v,k)=>k%4!==3));})));

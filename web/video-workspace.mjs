@@ -30,7 +30,7 @@ const PARTS=()=>[
   ['media','Make it for me',[$('smartPanel')]],
   ['menu','Projects',[$('home91'),$('autosave90'),$('draftPanel'),$('recoveryPanel63'),document.querySelector('.project-footer')]],
   ['menu','Shape',[label('projectAspect'),$('frameHint')]],
-  ['menu','Settings',[label('previewQuality66'),$('offlinePanel69'),$('timelineKeys62')]],
+  ['menu','Settings',[label('previewQuality66'),$('backLook93'),$('offlinePanel69'),$('timelineKeys62')]],
   ['edit','Trim',[$('start')?.closest('.pair'),$('trim')]],
   ['edit','Speed',[label('clipSpeed'),$('speedHint')]],
   ['edit','Split, copy or remove',[$('split')?.closest('.tool-group')]],
@@ -132,6 +132,7 @@ export function startWorkspace91(editor){
   // The export choices sit together on their own screen, the main button last.
   const card=make('div',{id:'exportCard91',className:'exportcard91'},make('h2',{textContent:'Export'}),...[document.querySelector('.export-profile'),$('exportHint'),$('export'),$('export-panel'),$('result'),$('export51Controls')].filter(Boolean));
   main.append(card,make('div',{id:'home91',className:'home91'},document.querySelector('.back')));
+  if(editor?.back&&$('frameHint')){const back=make('button',{id:'backLook93',type:'button',textContent:'Back to the current look'});back.addEventListener('click',()=>editor.back());$('offlinePanel69')?.before(back);}
   words();sliders();const whole=wholeCards(editor);main.append(whole.parts.looks,whole.parts.ends);
   const parts=[['effects','Looks',[whole.parts.looks]],['effects','Fades & transitions',[whole.parts.ends]],...PARTS(),...splitPanel($('textPanel'),'text'),...splitPanel($('effects42Panel'),'clipfx')]
     .map(([tab,name,items])=>({tab,name,items:items.filter(Boolean)})).filter(p=>p.items.length);
