@@ -1351,6 +1351,33 @@ def h2_taken(c):
         raise Fail(f"H2: replaying Taken changed the stock to {doc2[0].get('stock') if doc2 else None} (must stay 9)")
 
 
+def dose_survives_restart_offline(c):
+    """Taken on the notification while nothing reaches the server: the dose must be on the phone before the app is closed, and count once."""
+    mpath, mid = f"users/{UID}/items/qa_dose_off", "qa_dose_off"
+    c.rest("DELETE", mpath)
+    now = int(time.time() * 1000)
+    if c.rest("PATCH", mpath, {"type": "medicine", "name": "QA Offline Dose", "title": "QA Offline Dose", "stock": 10, "isDeleted": False,
+                               "updatedAt": now, "createdAt": now, "createdByUid": UID, "_private": True}) != 200:
+        raise Fail("harness: could not seed the medicine")
+    stock = lambda: next((float(d.get("stock") or 0) for d in c.db("items", "private") if d["_id"] == mid), None)
+    c.launch("health", extra=AUTH + LIVE_MODULES)
+    wait_until(lambda: c.screen().has("QA Offline Dose"), 25, "BLOCKED (not a product defect): the medicine never reached the phone before going offline", c)
+    c.net("down")
+    c.launch("home", extra=AUTH + ("--es", "h2", mpath, "--es", "h2_slot", H2_SLOT)); time.sleep(10)
+    if stock() != 10:
+        raise Fail("server has the dose although the network is down (test setup wrong)")
+    if _notif_present():
+        raise Fail("the dose was not kept on the phone: its notification is still there", c.screen())
+    c.launch("home"); time.sleep(3)           # app restart while still offline
+    c.net("forward")
+    c.launch("home")
+    wait_until(lambda: stock() == 9, 40, "the offline dose never reached the server after a restart (dose lost)", c)
+    time.sleep(6)
+    if stock() != 9:
+        raise Fail(f"the dose was counted more than once (stock {stock()})")
+    c.step("the dose survived the restart and was counted once")
+
+
 def restore_fixture(kind):
     def run(c):
         """Restore from a synthetic backup file through the real Restore screen (picker answered by the debug registry)."""
@@ -1454,6 +1481,7 @@ FIXTURES = [
     ("fixture_f6_expense_total", "Money", f6_expense_total),
     ("fixture_search_no_egress", "Life", search_no_egress),
     ("fixture_h2_taken", "Health", h2_taken),
+    ("fixture_dose_offline_restart", "Health", dose_survives_restart_offline),
     ("fixture_restore_same", "Life", restore_fixture("same")),
     ("fixture_restore_same_v4", "Life", restore_fixture("same_v4")),
     ("fixture_restore_other_family", "Life", restore_fixture("other")),
