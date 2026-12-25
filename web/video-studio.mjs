@@ -678,13 +678,36 @@ function updateClock(){
   syncProjectTransport();
   if(typeof updateCaptionLive60==='function')updateCaptionLive60(c,player.currentTime);
 }
+// Playing and dragging use the small, quick picture. As soon as it stands still it
+// is drawn again as sharp as this screen shows it. Export is not affected.
+const sharp93={on:false,settling:false,timer:null,cost:Infinity,limit:1440,edge:0,frame:false};
+function dragging93(){return typeof visualLayerDrag!=='undefined'&&!!visualLayerDrag||typeof textLayerDrag!=='undefined'&&!!textLayerDrag;}
+function still93(c){
+  return !!c&&typeof editorCore.sharpPreviewEdge93==='function'&&previewQuality66!=='eco'&&previewReady&&!loading&&!busy()&&!sequenceRun&&!document.hidden&&player.paused&&!player.seeking&&player.readyState>=2&&
+    !Object.hasOwn(c,'advancedGrade')&&!previewDissolve;
+}
+function settle93(){
+  clearTimeout(sharp93.timer);sharp93.timer=null;if(!still93(current())||canvas.hidden)return;
+  sharp93.timer=setTimeout(()=>{
+    sharp93.timer=null;if(!still93(current())||canvas.hidden)return;if(dragging93()){settle93();return;}
+    sharp93.on=sharp93.settling=true;
+    try{paint();
+    }finally{sharp93.settling=false;}
+  },180);
+}
+function previewSize93(p,c,low){
+  const small=projectFrameSize(p,c,low),edge=editorCore.sharpPreviewEdge93(small,canvas.getBoundingClientRect(),window.devicePixelRatio||1,low,Math.max(low,sharp93.limit));
+  sharp93.edge=edge;return edge===low?small:projectFrameSize(p,c,edge);
+}
 function resizePreview(c){
-  const p=project();
-  if(p!==previewFrameOwner){
+  const p=project(),keen=typeof sharp93!=='undefined',sharp=keen&&sharp93.on&&still93(c);
+  // A drag measures against the picture it started on.
+  if(sharp&&dragging93()&&!canvas.hidden)return;
+  if(p!==previewFrameOwner||sharp||keen&&sharp93.frame){
     const base=p.clips.some(clip=>TONE_KEYS.some(k=>clip.grade[k]))?480:editorCore.restorationPreviewEdge?.(p)??960;
     const edge=typeof previewQualityEdge66==='function'?previewQualityEdge66(base):base;
-    previewFrameSize=projectFrameSize(p,c,edge);
-    previewFrameOwner=p;
+    previewFrameSize=sharp?previewSize93(p,c,edge):projectFrameSize(p,c,edge);
+    previewFrameOwner=p;if(keen)sharp93.frame=sharp;
   }
   const size=previewFrameSize;
   if(canvas.width!==size.width||canvas.height!==size.height){canvas.width=size.width;canvas.height=size.height;}
@@ -720,12 +743,23 @@ function initPreviewQuality66(){
     syncPreviewQuality66();
   });
   syncPreviewQuality66();
+  // Stopping, turning the phone or resizing the stage: draw for the new size.
+  player.addEventListener('pause',settle93);
+  if(typeof ResizeObserver==='function')new ResizeObserver(settle93).observe(canvas);
 }
 function paint(){
   let c=current();if(c&&typeof framingDraft93!=='undefined'&&framingDraft93)c={...c,framing:framingDraft93};if(!c||loading||!previewReady)return false;
   if(Object.hasOwn(c,'advancedGrade')){scheduleAdvancedPreview(c);updateClock();return true;}
   cancelAdvancedPreview();
-  try{if(canvas.hidden)canvas.width=canvas.width;resizePreview(c);if(!drawFrame(player,canvas,c))return true;lastPaintedPreviewTime85=player.currentTime;canvas.hidden=false;updateClock();if(typeof paintMattePreview==='function')paintMattePreview(c);if(typeof paintScope47==='function')paintScope47(c);return true;}
+  try{
+    const keen=typeof sharp93!=='undefined';
+    // Direct sharp drawing only where the last one was quick enough to follow a finger.
+    if(keen&&!sharp93.settling&&!dragging93()&&(!still93(c)||sharp93.cost>30))sharp93.on=false;
+    const from=performance.now();
+    if(canvas.hidden)canvas.width=canvas.width;resizePreview(c);
+    if(!drawFrame(player,canvas,c)){if(keen&&sharp93.on){sharp93.on=false;sharp93.cost=Infinity;resizePreview(c);drawFrame(player,canvas,c);}return true;}
+    if(keen){if(sharp93.on&&!dragging93()){sharp93.cost=performance.now()-from;if(sharp93.settling)sharp93.limit=editorCore.sharpPreviewLimit93(sharp93.edge,sharp93.cost);}else if(!sharp93.on)settle93();}
+    lastPaintedPreviewTime85=player.currentTime;canvas.hidden=false;updateClock();if(typeof paintMattePreview==='function')paintMattePreview(c);if(typeof paintScope47==='function')paintScope47(c);return true;}
   catch(e){previewStop();status(errorText(e));return false;}
 }
 function applyPreviewRate(rate){

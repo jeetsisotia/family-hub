@@ -103,6 +103,8 @@ test('W68 CI partitions cover every fixture exactly once and reject invalid case
    assert.match(source,/headless:process\.env\.VIDEO_NATIVE_HEADED!=='1'/,name);
  }
  assert.match(workflow,/needs: \[regression, browser-smoke, browser\]/);
+ // The deployment's own list runs without ffmpeg, before it is installed.
+ assert.ok(workflow.indexOf('Check the web app as the deployment does')>0&&workflow.indexOf('Check the web app as the deployment does')<workflow.indexOf('install -y ffmpeg'));
  assert.match(workflow,/test "\$MATRIX" = success/);
 });
 

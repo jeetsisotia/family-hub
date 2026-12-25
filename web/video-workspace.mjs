@@ -263,6 +263,9 @@ export function startWorkspace91(editor){
   lines.addEventListener('click',()=>fold(!stage.hasAttribute('data-noline')));
   const room=()=>Math.max(120,innerHeight-(stage.offsetHeight-screen.offsetHeight)-stage.getBoundingClientRect().top-tabs.offsetHeight-120);
   const resize=(px,save=true)=>{const h=Math.round(Math.min(room(),Math.max(72,px)));stage.style.setProperty('--want91',h+'px');stage.dataset.sized='';grip.setAttribute('aria-valuemin','72');grip.setAttribute('aria-valuemax',String(Math.round(room())));grip.setAttribute('aria-valuenow',String(h));grip.setAttribute('aria-valuetext',h+' pixels high');if(save)keep('height',h);};
+  // Turning the phone or a smaller window must not push the tools off the page. The chosen size is remembered.
+  let turned=0;window.addEventListener('resize',()=>{cancelAnimationFrame(turned);turned=requestAnimationFrame(()=>{
+    if(!('sized' in stage.dataset)||stage.hasAttribute('data-full'))return;const own=Number(kept('height'));resize(stage.dataset.step==='large'?room():own||screen.offsetHeight,false);});});
   const normal=()=>{delete stage.dataset.sized;stage.style.removeProperty('--want91');keep('height','');grip.setAttribute('aria-valuenow',String(screen.offsetHeight));grip.setAttribute('aria-valuetext','Normal');};
   const step=()=>{const now=stage.dataset.step;if(now==='large'){stage.dataset.step='small';resize(96);}else if(now==='small'){delete stage.dataset.step;normal();}else{stage.dataset.step='large';resize(room());}};
   let drag=null;

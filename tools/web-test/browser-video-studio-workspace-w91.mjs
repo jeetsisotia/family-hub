@@ -121,6 +121,25 @@ try{
      if(t==='edit')console.log('INFO',name,size.join('x'),JSON.stringify(f));
      assert.ok(f.tools>=160,size+' '+t+': only '+f.tools+' px of tools');assert.ok(f.preview>=80,size+': preview '+f.preview);assert.ok(f.down<=0&&f.side<=0&&f.inside<=0,size+' '+t+': the page scrolls '+JSON.stringify(f));assert.deepEqual(f.small,[],size+': small buttons');}
     assert.deepEqual(errors,[]);await context.close();}));
+   // 6. A tall video on phones: large, no jump between two nearly equal screens, and sharp once it stands still.
+   {const context=await browser.newContext({viewport:{width:430,height:740},isMobile:true,hasTouch:true,deviceScaleFactor:3}),page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
+    const tall=files[0]+'.large.mp4',made=spawnSync('ffmpeg',['-nostdin','-loglevel','error','-y','-f','lavfi','-i','testsrc=s=1080x1920:r=30:d=3','-c:v','libx264','-preset','ultrafast','-pix_fmt','yuv420p',tall],{timeout:60000});assert.equal(made.status,0,String(made.stderr));
+    await page.goto(origin+'?studio=new');await page.waitForSelector('#stage91');await page.setInputFiles('#files',tall);await page.waitForFunction(()=>!document.querySelector('#editor').disabled&&!document.querySelector('#play').disabled);await page.evaluate(()=>{const e=document.querySelector('#projectAspect');e.value='9:16';e.dispatchEvent(new Event('change',{bubbles:true}));});await page.waitForFunction(()=>!document.querySelector('#editor').disabled&&!document.querySelector('#play').disabled);
+    await page.locator('#tabs91 [data-tab=edit]').click();await page.locator('#switch91 [data-tab=adjust]').click();
+    const at=()=>page.evaluate(()=>{const c=document.querySelector('#preview'),r=c.getBoundingClientRect();return {tall:r.height,tools:document.querySelector('#sheet91').clientHeight,picture:c.height,wanted:Math.min(1440,Math.min(r.height,r.width*c.height/c.width)*devicePixelRatio)};});
+    const seen=[];for(const h of [700,701,740,780,781,844]){await page.setViewportSize({width:430,height:h});await page.waitForTimeout(80);const f=await at();seen.push(f.tall);assert.ok(f.tools>=160,h+': '+f.tools+' px of tools');}
+    assert.ok(seen[2]>=240,'only '+seen[2]+' px of picture on a large phone');assert.ok(Math.abs(seen[1]-seen[0])<=4&&seen[4]-seen[3]>=-60,'the picture jumps: '+seen);
+    await page.setViewportSize({width:430,height:740});await page.waitForTimeout(700);
+    const sharp=async()=>{let f;for(let i=0;i<30;i++){f=await at();if(f.picture>=f.wanted*.95)return f;await page.waitForTimeout(100);}assert.fail('not sharp: '+JSON.stringify(f));};
+    const still=await sharp();await page.evaluate(()=>document.querySelector('#play').click());await page.waitForTimeout(400);const moving=await at();assert.ok(moving.picture<=640&&moving.picture<still.picture,'plays with the light picture: '+JSON.stringify([still,moving]));
+    await page.evaluate(()=>document.querySelector('#play').click());await sharp();
+    // The sharp picture is a drawn one, not an empty canvas.
+    assert.ok(await page.evaluate(()=>{const c=document.querySelector('#preview'),d=c.getContext('2d').getImageData(0,c.height/2|0,c.width,1).data;return d.some((v,i)=>i%4!==3&&v>60);}),'the sharp picture is empty');
+    await page.locator('#stageLine91').click();assert.ok((await at()).tall>=still.tall+40,'hiding the timeline enlarges a tall picture');await page.locator('#stageLine91').click();
+    // A size chosen by hand never pushes the tools off a smaller screen, and comes back.
+    await page.locator('#stageGrip91').focus();for(let i=0;i<4;i++)await page.keyboard.press('ArrowDown');const chosen=(await at()).tall;await page.setViewportSize({width:430,height:560});await page.waitForTimeout(150);assert.ok((await at()).tools>=60,'tools stay on the page');
+    await page.setViewportSize({width:430,height:740});await page.waitForTimeout(150);assert.ok(Math.abs((await at()).tall-chosen)<=1,'the chosen size is back');
+    assert.deepEqual(errors,[]);await context.close();}
    console.log('PASS',name,'workspace');
   }catch(e){failed++;console.log('FAIL',name,String(e.message).slice(0,900));}
   finally{await browser?.close();}
