@@ -60,7 +60,7 @@ try{
     await page.evaluate(()=>document.querySelector('#play').click());
     // Some machines need most of a second for the first new picture, with any clip.
     // Each time the edit has changed, the original must have changed with it.
-    const step=before=>page.waitForFunction(async([old,ids])=>{const read=id=>{const c=document.querySelector(id),t=document.createElement('canvas');t.width=64;t.height=36;const g=t.getContext('2d');g.drawImage(c,0,0,64,36);return g.getImageData(0,0,64,36).data.reduce((n,v)=>(n*31+v)>>>0,0);};const now=ids.map(read);return !old||now[0]!==old[0]?now:null;},[before,['#preview','#before93']],{polling:20}).then(h=>h.jsonValue());
+    const step=before=>page.waitForFunction(([old,ids])=>{const read=id=>{const c=document.querySelector(id),t=document.createElement('canvas');t.width=64;t.height=36;const g=t.getContext('2d');g.drawImage(c,0,0,64,36);return g.getImageData(0,0,64,36).data.reduce((n,v)=>(n*31+v)>>>0,0);};const now=ids.map(read);return !old||now[0]!==old[0]?now:null;},[before,['#preview','#before93']],{polling:20}).then(h=>h.jsonValue());
     let last=await step(null);for(let turn=0;turn<4;turn++){const now=await step(last);assert.notEqual(now[1],last[1],at+': the original stands still while the edit moves on');last=now;}
     assert.equal(await shown(),true);await page.evaluate(()=>document.querySelector('#play').click());
     await press();assert.equal(await shown(),false);assert.equal(await state(),before,at+': the project changed');
