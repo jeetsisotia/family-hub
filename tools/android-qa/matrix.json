@@ -1,6 +1,6 @@
 {
  "generated_from": "app sources",
- "count": 198,
+ "count": 203,
  "routes": [
   {
    "id": "access_sheet",
@@ -505,6 +505,13 @@
    "kind": "screen"
   },
   {
+   "id": "fin_health",
+   "route": "fin_health",
+   "group": "Money",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
    "id": "finance",
    "route": "finance",
    "group": "Money",
@@ -516,6 +523,13 @@
     "supported": false,
     "fill": []
    }
+  },
+  {
+   "id": "finance_all",
+   "route": "finance_all",
+   "group": "Money",
+   "source": "DemoActivity.kt",
+   "kind": "screen"
   },
   {
    "id": "flashcards",
@@ -542,6 +556,13 @@
     "supported": false,
     "fill": []
    }
+  },
+  {
+   "id": "forecast",
+   "route": "forecast",
+   "group": "Money",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
   },
   {
    "id": "form_accounts",
@@ -866,6 +887,13 @@
    "kind": "screen"
   },
   {
+   "id": "fx_report",
+   "route": "fx_report",
+   "group": "Money",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
    "id": "goals",
    "route": "goals",
    "group": "Life",
@@ -1027,7 +1055,7 @@
   {
    "id": "investments_home",
    "route": "investments_home",
-   "group": "Other",
+   "group": "Money",
    "source": "ExtraRoutes.kt",
    "kind": "screen"
   },
@@ -1121,17 +1149,8 @@
    "form": {
     "collection": "items",
     "type": "medicine",
-    "supported": true,
-    "fill": [
-     {
-      "label": "Medicine name",
-      "number": false
-     },
-     {
-      "label": "Times, 24-hour (for example 08:00, 20:00)",
-      "number": false
-     }
-    ]
+    "supported": false,
+    "fill": []
    }
   },
   {
@@ -1163,7 +1182,7 @@
   {
    "id": "merchant_rules",
    "route": "merchant_rules",
-   "group": "Other",
+   "group": "Money",
    "source": "ExtraRoutes.kt",
    "kind": "screen"
   },
@@ -1171,6 +1190,13 @@
    "id": "model_lab",
    "route": "model_lab",
    "group": "Studio & Tools",
+   "source": "ExtraRoutes.kt",
+   "kind": "screen"
+  },
+  {
+   "id": "money_features",
+   "route": "money_features",
+   "group": "Money",
    "source": "ExtraRoutes.kt",
    "kind": "screen"
   },
@@ -1184,7 +1210,7 @@
   {
    "id": "money_plans",
    "route": "money_plans",
-   "group": "Other",
+   "group": "Money",
    "source": "ExtraRoutes.kt",
    "kind": "screen"
   },

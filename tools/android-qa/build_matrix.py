@@ -28,7 +28,7 @@ GROUPS = {
     "SARAH & Search": "assistant assistant_voice assistant_family assistant_new ask universal universal_connected search search_q omni ai_home ai_settings ai_providers ai_memory connectors approvals agent_hub".split(),
     "Settings & You": "settings appearance app_design privacy profile profile_hub you activity arrange update_available update_current version_notes tour more".split(),
 }
-GROUPS["Money"] += "ai_recat form_expense form_edit_expense sheet_transaction txn_sheet txn_select settle subscriptions orders".split()
+GROUPS["Money"] += "finance_all forecast fin_health fx_report investments_home merchant_rules money_features money_plans ai_recat form_expense form_edit_expense sheet_transaction txn_sheet txn_select settle subscriptions orders".split()
 GROUPS["Life"] += "birthdays chores notes memories meals wishlist alerts home_scrolled documents notices meeting_notes".split()
 GROUPS["Family"] += "emergency staff group_call group_ringing call_keyboard".split()
 GROUPS["Home & Living"] += "home_vault maintenance property places".split()

@@ -270,6 +270,11 @@ fun main() {
     for (changed in listOf(mapOf("amountInr" to 999.0), mapOf("dateMillis" to 5L), mapOf("type" to "INCOME"), mapOf("loanId" to "L"), mapOf("refundOf" to "r"),
         mapOf("pendingLoanCredit" to true), mapOf("isDeleted" to true), mapOf("reversed" to true), mapOf("newField" to 1L)))
         check("a one-tap change is refused when ${changed.keys.first()} changed", runCatching { LoanPayments.requireFreshFields(opened, opened + changed, cat.keys) }.isFailure)
+    val stored = mapOf<String, Any?>("category" to "Food", "amountInr" to 100L, "updatedAt" to 9L)
+    check("a slow save that arrived is recognised", LoanPayments.alreadySaved(stored, mapOf("category" to "Food", "amountInr" to 100.0), setOf("fxRate")))
+    check("a different value is not taken as saved", !LoanPayments.alreadySaved(stored, mapOf("category" to "Rent"), emptySet()) && !LoanPayments.alreadySaved(stored, mapOf("amountInr" to 100.5), emptySet()))
+    check("a missing or not yet removed field is not taken as saved", !LoanPayments.alreadySaved(stored, mapOf("note" to null), emptySet()) && !LoanPayments.alreadySaved(stored, mapOf("category" to "Food"), setOf("updatedAt")))
+    check("nothing known is not taken as saved", !LoanPayments.alreadySaved(emptyMap(), mapOf("a" to 1), emptySet()) && !LoanPayments.alreadySaved(stored, emptyMap(), emptySet()))
     check("an edit is still refused when only the title changed", runCatching { LoanPayments.requireFreshExpense(opened, opened + ("title" to "other")) }.isFailure)
     check("marking deleted is recognised", LoanPayments.onlyMarksDeleted(mapOf("isDeleted" to true, "deletedAt" to 1L, "deletedByUid" to "u")))
     check("a restore or a mixed edit is not a delete", !LoanPayments.onlyMarksDeleted(mapOf("isDeleted" to false)) &&

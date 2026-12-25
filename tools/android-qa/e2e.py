@@ -378,17 +378,21 @@ def finance_edit_delete(c):
         dump_db(); raise Fail(f"{what} (database now: {[(d.get('title'), d.get('amountInr'), d.get('isDeleted')) for d in rows()]})", c.screen())
     c.launch("finance")
     c.tap("Add transaction", exact=True)
-    c.fill("Amount", "200"); c.fill("Description", key)
+    c.fill("Amount", "200")
+    c.tap_scrolling("Choose category (default: Other)", exact=False)
+    c.fill("Search categories", "trans", first_edit_ok=True)
+    c.tap("Transport", exact=True)
+    c.fill("Description", key)
     c.tap("Save", exact=True, wait=3)
-    r = wait_for(lambda r: any(float(d.get("amountInr") or 0) == 200 for d in r), "new entry not saved with ₹200")
-    c.step(f"created: {len(r)} document(s), amountInr=200")
+    r = wait_for(lambda r: any(float(d.get("amountInr") or 0) == 200 and d.get("category") == "Transport" for d in r), "new entry not saved with ₹200 and the searched category")
+    c.step(f"created: {len(r)} document(s), amountInr=200, category=Transport")
     # Edit
     c.launch("finance"); c.expect(key); c.tap(key, exact=True, wait=2)
     c.tap_scrolling("Edit details"); c.snap("edit form")
     c.fill("Amount", "250", clear=True)
     c.tap("Save", exact=True, wait=3)
-    wait_for(lambda r: len(r) == 1 and float(r[0].get("amountInr") or 0) == 250, "edited amount ₹250 not in the database (or the edit made a duplicate)")
-    c.step("edit persisted: amountInr=250, still one document")
+    wait_for(lambda r: len(r) == 1 and float(r[0].get("amountInr") or 0) == 250 and r[0].get("category") == "Transport", "edited amount ₹250 or unchanged category not in the database (or the edit made a duplicate)")
+    c.step("edit persisted: amountInr=250, category unchanged, still one document")
     c.launch("finance"); c.expect("₹250"); c.step("edited amount shown after a cold restart")
     # Delete
     c.tap(key, exact=True, wait=2)
@@ -852,6 +856,27 @@ def delete_offline_recovery(c):
     c.step("after reconnect the delete reached the server exactly once and the entry is gone")
 
 
+def edit_survives_restart_offline(c):
+    """An edit saved while nothing reaches the server must be on the phone before the app is closed, and arrive once afterwards."""
+    seed_expense(c, "qa-edit-off", "QA Offline Edit")
+    open_entry(c, "QA Offline Edit")
+    c.tap_scrolling("Edit details")
+    c.fill("Amount", "77", clear=True)
+    c.net("down")
+    c.tap("Save", exact=True, wait=7)         # the app waits 4 s for the server, then keeps the change on the phone
+    amount = lambda: next((float(d.get("amountInr") or 0) for d in c.db("expenses", "family") if d["_id"] == "qa-edit-off"), None)
+    if amount() == 77:
+        raise Fail("server has the edit although the network is down (test setup wrong)")
+    c.launch("finance"); time.sleep(3)        # app restart while still offline
+    c.net("forward")
+    c.launch("finance")
+    wait_until(lambda: amount() == 77, 40, "the offline edit never reached the server after a restart (change lost)", c)
+    rows = [d for d in c.db("expenses", "family") if d.get("title") == "QA Offline Edit"]
+    if len(rows) != 1:
+        raise Fail(f"expected one document, found {len(rows)}")
+    c.step("the edit survived the restart and reached the server once")
+
+
 def delete_rejected_after_timeout(c):
     """The server refuses a delete, but only after the app has already been waiting past its 8 s timeout. The refusal must
     still reach the user (dialog with reason + Retry; or a notice if the sheet was closed) and nothing is removed."""
@@ -1089,6 +1114,7 @@ SCENARIOS = [
     ("offline_recovery", "Money", offline_recovery),
     ("delete_ack_delayed", "Money", delete_ack_delayed),
     ("delete_offline_recovery", "Money", delete_offline_recovery),
+    ("edit_survives_restart_offline", "Money", edit_survives_restart_offline),
     ("delete_rejected_after_timeout", "Money", delete_rejected_after_timeout),
     ("delete_rejected_after_restart", "Money", delete_rejected_after_restart),
     ("w1_delete_tap_probe", "Money", w1_delete_tap_probe),

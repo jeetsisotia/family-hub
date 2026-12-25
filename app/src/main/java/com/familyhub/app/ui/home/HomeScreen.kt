@@ -81,15 +81,10 @@ object Space {
 
     /** Quick actions that make sense when sharing with the family. */
     val FAMILY_QUICK = setOf("expense", "ask", "shopping", "pay", "sos", "trip", "reminder", "calendar", "chores")
-    /** Library areas shown in the Family space. */
-    val FAMILY_LIBRARY = setOf(
-        "finance", "accuracy", "due_calendar", "budget_planner", "subscriptions", "goals", "settle",
-        "calendar", "reminders", "reminders_hub", "projects",
-        "shopping", "household", "meals", "maintenance", "vehicles", "property", "pets", "travel", "memories", "places",
-        "documents", "notes", "agent_trip",
-        "family", "command_centre", "family_inbox", "decisions", "safety", "birthdays", "school", "notices", "staff", "emergency", "shared_with_me", "activity")
-    /** Family-only areas hidden in the Personal space (safety, emergency info and shared items stay). */
-    val FAMILY_ONLY_LIBRARY = setOf("family", "command_centre", "family_inbox", "decisions", "school", "notices", "staff", "activity")
+    /** Direct Explore routes visible in Family. Centralized without granting new access. */
+    val FAMILY_LIBRARY: Set<String> = com.familyhub.app.ui.navigation.RouteScopeRegistry.familyVisible
+    /** Direct Explore routes hidden in Personal. */
+    val FAMILY_ONLY_LIBRARY: Set<String> = com.familyhub.app.ui.navigation.RouteScopeRegistry.familyOnly
 }
 
 data class QuickAction(val id: String, val label: String, val icon: ImageVector, val route: String, val familyOnly: Boolean = false)
@@ -109,7 +104,7 @@ val QUICK_ACTIONS: List<QuickAction> = listOf(
     QuickAction("sos", "SOS", Icons.Outlined.Warning, "sos", familyOnly = true),
     QuickAction("shopping", "Shopping", Icons.Outlined.ShoppingCart, "shopping", familyOnly = true),
     QuickAction("calendar", "Calendar", Icons.Outlined.CalendarMonth, "calendar"),
-    QuickAction("chores", "Chores", Icons.Outlined.CleaningServices, "household", familyOnly = true),
+    QuickAction("chores", "Chores", Icons.Outlined.CleaningServices, "chores", familyOnly = true),
     QuickAction("calc", "Calculator", Icons.Outlined.Calculate, "tool:calculator"),
     QuickAction("qr", "QR", Icons.Outlined.QrCodeScanner, "tool:qr")
 )

@@ -184,18 +184,19 @@ object Hubs {
 /** The access section a screen belongs to, so a section set to None disappears from menus. */
 fun routeSection(route: String): String? = ModuleByRoute[route]?.let { com.familyhub.app.family.Permissions.sectionOf(it.collection, it.typeValue) }
     ?: when (route) {
-        "finance" -> "finance"
+        "finance", "finance_all", "transactions", "statement_import", "money_features" -> "finance"
         "calendar" -> "calendar"
         "documents" -> "documents"
         "health_hub", "gym" -> "health"
         "chats" -> "chat"
         "trips", "travel" -> "travel"
-        else -> null
+        else -> if (Hubs.money.items.any { it.route == route }) "finance" else null
     }
 
 /** Whether a screen (or a hub with at least one visible screen) is shown to this person. */
 fun routeVisible(route: String, a: com.familyhub.app.family.AccessState.Access = com.familyhub.app.family.AccessState.now): Boolean {
     if (!a.restricted) return true
+    if (route == Hubs.money.route || route == Hubs.health.route) return a.canSee(routeSection(route))
     val hub = listOf(Hubs.health, Hubs.money, Hubs.home, Hubs.life, Hubs.reminders, Hubs.apps).firstOrNull { it.route == route }
     if (hub != null) return hub.items.any { routeVisible(it.route, a) }
     return a.canSee(routeSection(route))
