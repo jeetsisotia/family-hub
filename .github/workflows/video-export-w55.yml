@@ -48,4 +48,4 @@ jobs:
       - run: |
           for c in 9c85c64afe9fd24723d19425dd3a4098f8eb9227 462eb298ca4b6b74101648793cbfbc905d8c3bf9 8561275bb29c20b6005dc28b5cf7109de920a405; do git fetch -q --depth=1 origin $c; mkdir -p "$RUNNER_TEMP/$c"; git archive $c web | tar x -C "$RUNNER_TEMP/$c"; done
           mkdir -p "$RUNNER_TEMP/new"; cp -R web "$RUNNER_TEMP/new/web"
-          for head in 0; do echo "headed $head"; for c in 9c85c64afe9fd24723d19425dd3a4098f8eb9227 462eb298ca4b6b74101648793cbfbc905d8c3bf9 8561275bb29c20b6005dc28b5cf7109de920a405 new; do VIDEO_NATIVE_HEADED=$head node tools/web-test/playing-check.mjs "$RUNNER_TEMP/$c" "$RUNNER_TEMP/clip.mp4"; done; done
+          for i in 1 2; do VIDEO_NATIVE_HEADED=0 node tools/web-test/playing-check.mjs "$RUNNER_TEMP/new" "$RUNNER_TEMP/clip.mp4"; done

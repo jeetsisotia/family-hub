@@ -904,7 +904,10 @@ function tick(){
   if(player.currentTime>=c.end||player.ended){finishClip();return;}
   if(player.paused){if(typeof stopIndependentAudio==='function')stopIndependentAudio();return;}
   if(typeof syncAudioPreview==='function'&&!syncAudioPreview())return;
-  if(paint())frame=requestAnimationFrame(tick);
+  const o=window.__pace??{k:0,g:0},w=window.__work??={paints:0,cost:0};
+  if(o.g&&!w.hook&&player.requestVideoFrameCallback){w.hook=1;w.seen=1;const f=()=>{w.seen=(w.seen??0)+1;w.last=performance.now();player.requestVideoFrameCallback(f);};player.requestVideoFrameCallback(f);}
+  const now=performance.now();if(now<(w.next??0)||o.g&&w.done===w.seen&&now-(w.painted??0)<1000){frame=requestAnimationFrame(tick);return;}
+  w.done=w.seen;if(paint()){const end=performance.now(),cost=end-now;w.paints++;w.cost+=cost;w.painted=end;w.next=end+cost*o.k;frame=requestAnimationFrame(tick);}
 }
 function readExportSettings51(){
   if(!$('exportMode51')||typeof editorCore.exportSettings51!=='function')return null;
