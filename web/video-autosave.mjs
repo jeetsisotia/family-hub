@@ -4,7 +4,7 @@
 // that also confirms every media file it says is kept, so a half-finished
 // save is never offered.
 import {serializeVideoDraft,parseVideoDraft} from './video-draft.mjs';
-export const AUTOSAVE90_LIMITS=Object.freeze({projects:3,headroom:64*1024*1024,mediaBytes:4*1024*1024*1024,strayMs:10*60*1000});
+export const AUTOSAVE90_LIMITS=Object.freeze({projects:10,headroom:64*1024*1024,mediaBytes:4*1024*1024*1024,strayMs:10*60*1000});
 const DB='sarah-video-autosave90',PROJECTS='projects',MEDIA='media',SCHEMA='sarah-video-autosave90';
 // The on/off choice is remembered here. Storage may be blocked; then it is on
 // for this visit only and nothing can be saved anyway.

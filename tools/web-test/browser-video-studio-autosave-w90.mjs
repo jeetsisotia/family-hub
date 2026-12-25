@@ -114,6 +114,12 @@ try{
    page=await open();await freed(page,start+20);
    // 9. A first save cut off between two files leaves nothing behind for good,
    // while files another tab has just stored are left alone.
+   // The ten newest edits stay, with their media. An older release must never keep
+   // fewer than a newer one: its next save would delete the rest, as after a rollback.
+   const ten=await page.evaluate(async()=>{const m=await import('/video-autosave.mjs'),s=await m.openAutosave90();
+     for(let i=0;i<12;i++)await s.save('p'+i,0,{text:'x',checksum:'0'.repeat(64),clips:1,sources:[{id:'v',size:3}]},new Map([['v',new File(['abc'],'v.mp4',{type:'video/mp4'})]]),{time:1000+i});
+     const left=(await s.list()).map(r=>r.id),media=await Promise.all(['p0','p1','p2','p11'].map(async id=>(await s.media(id)).size));await s.clear();s.close();return {left,media};});
+   assert.deepEqual(ten,{left:[...Array(10).keys()].map(i=>'p'+(11-i)),media:[0,0,1,1]});
    const left9=await page.evaluate(async()=>{const m=await import('/video-autosave.mjs');let n=0;
     const s=await m.openAutosave90(indexedDB,{estimate:()=>++n===2?new Promise(()=>{}):null}),f=i=>new File([new Uint8Array(1000)],i+'.mp4');
     void s.save('cut',0,{text:'t',checksum:'a'.repeat(64),clips:1,sources:[{id:'a',size:1000},{id:'b',size:1000}]},new Map([['a',f('a')],['b',f('b')]]));
