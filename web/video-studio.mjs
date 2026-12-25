@@ -828,7 +828,7 @@ function initCompare93(){
   // Keyboard and screen readers send a click without a pointer.
   b.addEventListener('click',()=>{if(performance.now()-tapped<700)return;if(allowed())toggle();});
   $('split93').addEventListener('click',()=>{x.split=!x.split;syncCompare93();});
-  const move=v=>{x.cut=Math.round(Math.min(100,Math.max(0,v)));line.setAttribute('aria-valuenow',String(x.cut));line.setAttribute('aria-valuetext',x.cut+'% original');};
+  const move=v=>{x.cut=Math.round(Math.min(100,Math.max(0,v)));line.setAttribute('aria-valuenow',String(x.cut));line.setAttribute('aria-valuetext',x.cut+'% original');if(!$('before93').hidden)layCompare93();};
   let drag=null;
   line.addEventListener('pointerdown',e=>{if(e.button)return;drag=e.pointerId;line.setPointerCapture(drag);e.preventDefault();line.focus({preventScroll:true});});
   line.addEventListener('pointermove',e=>{if(drag!==e.pointerId)return;const r=canvas.getBoundingClientRect(),w=canvas.width*Math.min(r.width/canvas.width,r.height/canvas.height);move(100*(e.clientX-r.left-(r.width-w)/2)/w);});
