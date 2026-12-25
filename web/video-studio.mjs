@@ -4385,24 +4385,26 @@ async function pictureTimes92(id,signal){
   try{const times=await recordedFrameTimes88(file,{format:/webm/i.test(file.type)||/\.webm$/i.test(file.name)?'webm':'mp4',signal});return times.length>1?times:null;}
   catch{signalCheck(signal);return null;}
 }
-async function rightPicture92(video,times,at,signal){
+// Going backwards (back.shown is the picture drawn last), a picture that has not
+// changed yet is one from after the wanted moment instead of before it.
+async function rightPicture92(video,times,at,signal,back=null){
   if(!times||typeof window.VideoFrame!=='function')return;
   const longest=longestPause92(times,at);
   const shown=()=>{let f;try{f=new window.VideoFrame(video);return f.timestamp/1e6;}catch{return null;}finally{f?.close();}};
-  const old=t=>t!==null&&at-t>longest+.0005;
+  const old=t=>t!==null&&(at-t>longest+.0005||!!back&&t>at+.0005&&t===back.shown);
   const settle=async(ms,done)=>{const until=performance.now()+ms;let t=shown();while(!done(t)&&performance.now()<until){await new Promise(resolve=>setTimeout(resolve,4));signalCheck(signal);t=shown();}return t;};
-  const first=await settle(150,t=>!old(t));if(!old(first))return;
+  const first=await settle(150,t=>!old(t));if(!old(first)){if(back)back.shown=first;return;}
   // Go elsewhere and come back. The same picture again means the file really
   // has nothing newer there, for example when its sound runs longer.
   const away=at>.5?at-.5:Math.min(video.duration-.001,at+.5);
   await seekVideo(video,away,signal,.0005);const other=await settle(1000,t=>t===null||t!==first);
-  await seekVideo(video,at,signal,.0005);const again=await settle(1000,t=>!old(t));
+  await seekVideo(video,at,signal,.0005);const again=await settle(1000,t=>!old(t));if(back)back.shown=again;
   if(old(again)&&(again!==first||other===first))throw new Error('The player kept showing an older picture. No file was saved. Close other apps and try again.');
 }
 async function recordOffline52(plan,mime,signal,onProgress){
   editorCore.validateRecordingSize51(plan);
   const mod=await import('./video-offline-export.mjs'),out=document.createElement('canvas');out.width=plan.width;out.height=plan.height;
-  let video=null,index=-1,transition=null,disk=null,kept=false,times=null;const known=new Map();exportExact92=true;
+  let video=null,index=-1,transition=null,disk=null,kept=false,times=null;const known=new Map(),back=plan.reverse93?{shown:null}:null;exportExact92=true;
   const close=()=>{transition?.frames.forEach(f=>f.close());transition=null;if(video)unload(video);video=null;};
   try{
     let audio=null;
@@ -4433,7 +4435,7 @@ async function recordOffline52(plan,mime,signal,onProgress){
       const at=inFrame92(f.sourceTime,clip.end);
       await offlineDecodeStep75('Offline source '+(f.index+1)+' frame '+f.timestamp+' µs',signal,()=>seekVideo(video,at,signal,.0005));
       signalCheck(signal);if(video.seeking||Math.abs(video.currentTime-at)>.05)throw new Error('Offline frame could not be decoded.');
-      await rightPicture92(video,times,at,signal);
+      await rightPicture92(video,times,at,signal,back);
       const decoded=await acquireDecoderFrame81(video,clip.source,at,signal);
       try{if(!(transition?drawFrame(decoded.source,out,clip,transition):drawFrame(decoded.source,out,clip)))throw new Error('Offline frame could not be decoded.');}finally{decoded.release();}
       return out;

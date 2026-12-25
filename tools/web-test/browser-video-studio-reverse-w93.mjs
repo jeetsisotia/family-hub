@@ -26,7 +26,7 @@ try{
    const page=await browser.newPage({viewport:{width:390,height:844},acceptDownloads:true}),errors=[];page.setDefaultTimeout(20000);page.on('pageerror',e=>errors.push(e.message));
    await page.goto(origin+'/video-studio.html');await page.locator('#files').setInputFiles(clip);
    const ready=()=>page.waitForFunction(()=>!document.querySelector('#editor').disabled&&!document.querySelector('#play').disabled);await ready();
-   const level=async t=>{await page.locator('#seek').evaluate((e,v)=>{e.value=v;for(const n of ['input','change'])e.dispatchEvent(new Event(n,{bubbles:true}));},String(t));await page.waitForTimeout(400);return page.evaluate(()=>{const c=document.querySelector('#preview'),t=document.createElement('canvas');t.width=t.height=4;const g=t.getContext('2d');g.drawImage(c,0,0,4,4);return g.getImageData(1,1,1,1).data[0];});};
+   const level=async t=>{await page.locator('#seek').evaluate((e,v)=>{e.value=v;for(const n of ['input','change'])e.dispatchEvent(new Event(n,{bubbles:true}));},String(t));await page.waitForFunction(()=>!document.querySelector('#player').seeking);await page.waitForTimeout(400);return page.evaluate(()=>{const c=document.querySelector('#preview'),t=document.createElement('canvas');t.width=t.height=4;const g=t.getContext('2d');g.drawImage(c,0,0,4,4);return g.getImageData(1,1,1,1).data[0];});};
    const range=()=>page.locator('#clips .clip-range').first().textContent();
    const early=await level(.2),late=await level(1.8);assert.ok(late>early+80,'the clip gets brighter: '+early+' to '+late);
    const status=()=>page.locator('#status').textContent(),press=()=>page.locator('#reverseClip93').evaluate(e=>e.click());
@@ -44,8 +44,8 @@ try{
    const a=await level(.2),b=await level(1.8);console.log('INFO',name,'preview',early,late,'became',a,b);assert.ok(Math.abs(a-late)<10&&Math.abs(b-early)<10,'the preview runs backwards: '+[early,late,a,b]);
    await page.locator('#export').click();await page.waitForFunction(()=>document.querySelector('#export-panel').hidden&&!document.querySelector('#download').closest('[hidden]'),null,{timeout:60000});
    const [d]=await Promise.all([page.waitForEvent('download'),page.locator('#download').click()]),file=join(temp,name+'.bin');await d.saveAs(file);
-   const raw=[...run('ffmpeg',['-nostdin','-loglevel','error','-i',file,'-vf','scale=1:1:flags=area,format=gray','-fps_mode','passthrough','-f','rawvideo','-'])],wrong=raw.slice(1).filter((v,i)=>v>=raw[i]).length;
-   console.log('INFO',name,raw.length,'pictures, first',raw[0],'last',raw.at(-1),'out of order',wrong);assert.equal(raw.length,60);assert.equal(wrong,0,'every picture is darker than the one before');
+   const raw=[...run('ffmpeg',['-nostdin','-loglevel','error','-i',file,'-vf','scale=1:1:flags=area,format=gray','-fps_mode','passthrough','-f','rawvideo','-'])],bad=raw.map((v,i)=>i&&v>=raw[i-1]?i+': '+raw.slice(Math.max(0,i-2),i+2).join(','):null).filter(Boolean),wrong=bad.length;
+   console.log('INFO',name,raw.length,'pictures, first',raw[0],'last',raw.at(-1),'out of order',wrong,bad.slice(0,4).join(' | '));assert.equal(raw.length,60);assert.equal(wrong,0,'every picture is darker than the one before');
    const s=run('ffmpeg',['-nostdin','-loglevel','error','-i',file,'-ac','1','-ar','48000','-f','f32le','-']),pcm=new Float32Array(s.buffer.slice(s.byteOffset,s.byteOffset+(s.length&~3))),power=(x,y)=>{const from=Math.round(x*48000),to=Math.round(y*48000);let n=0;for(let i=from;i<to;i++)n+=pcm[i]**2;return n/(to-from);};
    console.log('INFO',name,'sound power',Array.from({length:10},(_,i)=>power(i*.2,i*.2+.2).toExponential(1)).join(' '));
    assert.ok(power(.1,.9)>.02,'the sounding half comes first');assert.ok(power(1.1,1.9)<1e-4,'the silent half comes last');

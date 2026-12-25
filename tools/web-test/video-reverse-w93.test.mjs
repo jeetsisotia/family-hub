@@ -18,3 +18,15 @@ test('W93 reverse: refuses what is tied to a moment, and keeps every other setti
  const c=clip({speed:2,orient:{turn:90,mirror:false},title:'Hi',volume:.5}),copy={...source,id:'r',name:'a (reversed).mp4',duration:3.01},p=core.useReversed93({clips:[c]},'c',copy),n=p.clips[0];
  assert.deepEqual([n.source.id,n.start,n.end,n.speed,n.title,n.volume,n.orient.turn],['r',0,3,2,'Hi',.5,90]);assert.equal(c.source.id,'s','the project before it is untouched, so Undo works');
 });
+test('W93 reverse: waits for a picture that has not changed yet',async()=>{
+ const {readFileSync}=await import('node:fs'),{runInNewContext}=await import('node:vm');
+ const s=readFileSync(new URL('../../web/video-studio.mjs',import.meta.url),'utf8'),code=s.slice(s.indexOf('async function rightPicture92'),s.indexOf('async function recordOffline52'));
+ const go=async(late,back)=>{
+  // The player still shows 2.000 s for a while after a seek to 1.967 s.
+  let looks=0,seeks=0;const video={duration:3},ctx={window:{VideoFrame:class{constructor(){this.timestamp=++looks<=late&&!seeks?2e6:1.966667e6;}close(){}}},performance,setTimeout,signalCheck(){},longestPause92:()=>.034,seekVideo:async(v,t)=>{seeks++;}};
+  await runInNewContext(code+';rightPicture92',ctx)(video,[0,1,2],1.9677,null,back);return {looks,seeks,last:looks<=late&&!seeks?2:1.966667};
+ };
+ const back={shown:2};assert.equal((await go(5,back)).last,1.966667,'waited');assert.equal(back.shown,1.966667);
+ const stuck={shown:2};assert.equal((await go(1e9,stuck)).seeks,2,'went elsewhere and came back');assert.equal(stuck.shown,1.966667);
+ assert.equal((await go(0,{shown:2})).looks,1,'a right picture costs one look');assert.equal((await go(1e9,null)).looks,1,'forward export is unchanged');
+});
