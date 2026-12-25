@@ -2785,6 +2785,12 @@ export function timingFallbackPlan82(p,plan){
   let base,blockAudio88=false;
   if(plan.stream54)base=longSequenceExportPlan54(p);
   else if(p.clips.some(c=>c.rampStep)){base=experimentalRampExportPlan(p);blockAudio88=true;}
+  // One steady speed per clip uses the same pitch-preserving reader. The Export
+  // button still holds these projects; this keeps the rescue route complete.
+  else if(!hasAudioEdits(p)&&p.clips.some(c=>Object.hasOwn(c,'speed'))){
+    base=sequenceRenderPlan(p);blockAudio88=true;
+    if(base.segments.length>AUDIO_EXPORT_LIMITS.segments)throw new Error('Export supports up to 32 video clips.');
+  }
   else try{base=offlineAudioPlan53(p);}
   catch(error){if(hasAudioEdits(p)||!/^Offline audio (source )?exceeds/.test(error.message))throw error;base=experimentalSequenceExportPlan(p);blockAudio88=true;}
   if(!plan.stream54&&base.duration>60||Math.abs(base.duration-plan.duration)>1e-6)throw new Error('Deterministic export covers projects up to 60 seconds.');

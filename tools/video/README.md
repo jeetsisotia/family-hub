@@ -449,3 +449,16 @@ At cdcf82dd, regression, smoke, color and effects passed on the exact commit. Th
 An assigned native macOS 26 Intel job finally ran setup but never reached Playwright: Homebrew explicitly reported that this platform no longer has current bottles, built dependencies from source, encountered a Python symlink conflict, and reached the 60-minute CI deadline. Replace only that test-tool setup path with the Intel macOS prebuilt FFmpeg/FFprobe 9.1 archives from the distributor linked by FFmpeg's official download page (https://ffmpeg.org/download.html). Existing installed tools are used if both exist. Otherwise require Intel macOS, download fixed release URLs over HTTPS into the runner's temporary directory, import the distributor key into an isolated GnuPG home and require the exact published primary fingerprint, then verify the detached signature on each archive before extracting the named executable. Publish the temporary tools to the next runner step only after both signatures and version commands succeed. This is a CI-only dependency change; it does not install anything on user devices or modify production app files. Local mock regressions check fail-closed behavior for a wrong key, bad signature and unsupported architecture. Actual signed downloads and native browser acceptance still need CI execution.
 
 At 3d34b552 the independent audio tests successfully preserved six of seven passing cases; the transcript subprocess twice timed out after the Chromium checks. Add stage logs for engine launch, page creation, import, analysis, apply, translation, download and teardown, without changing the test deadlines or outcomes. Different effects cases also timed out in separate attempts, so partition the eight existing effects cases into required independent jobs, preserving the same full group execution locally and verifying the exact CI coverage in regression. All native, security, physical-device and production release gates remain mandatory.
+
+### W89 release note — Safari clip joining uses the production export route
+
+**Native Safari real-time recording is UNVERIFIED.** It has not been proven on the CI Mac or on an iPhone. On the CI Mac the recorder could not keep up, or playback was refused. Exports there were re-rendered frame by frame. Read a WebKit pass as proof of the finished file, never of live recording.
+
+By owner decision of 25 December 2026, the WebKit halves of `sequence` and `sequence --speed` use the production export route:
+
+- `sequence` presses the real Export button of the unmodified editor.
+- `sequence --speed` calls `renderExport82`, the function behind that button, with a plan built from the same settings. The shipped button refuses steady clip speeds ("Speed-adjusted export is held") and saves nothing, so no button press can make this file. Stepped speed ramps can be exported.
+- The Chromium halves still call the recorder directly, with no fallback.
+- Every check on the finished file is unchanged and shared by both routes: size, duration, frame count and gaps, colours, cut time, speed markers, pitch, gain and silence.
+
+The log prints `EXPORT PATH` for each file. When a recording cannot keep up, is refused, stalls or fails its read-back, the editor re-renders it with exact timing. If the browser cannot do that, it refuses and saves nothing.

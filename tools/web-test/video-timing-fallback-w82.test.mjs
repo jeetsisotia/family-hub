@@ -27,6 +27,12 @@ test('W82 fallback refuses what the offline engine cannot reproduce',()=>{
  // W88: ramps are re-rendered with the same pitch; added tracks still are not.
  const out=m.timingFallbackPlan82(ramp,rampPlan);assert.equal(out.blockAudio88,true);assert.equal(out.duration,rampPlan.duration);assert.deepEqual(out.segments.map(s=>s.speed),[1,2,1]);
  assert.throws(()=>m.timingFallbackPlan82({...ramp,audioTracks:[]},rampPlan));
+ // A steady clip speed keeps its duration, order and speeds too; audio edits still refuse.
+ const slow=m.editClip(m.editClip(two(),two().clips[0].id,{speed:.5}),two().clips[1].id,{speed:2}),slowPlan=m.advancedExportPlan51(slow,m.sequenceRenderPlan(slow),settings);
+ const steady=m.timingFallbackPlan82(slow,slowPlan);assert.equal(steady.blockAudio88,true);assert.equal(steady.offlineAudio53,true);assert.equal(steady.duration,slowPlan.duration);assert.deepEqual(steady.segments.map(s=>s.speed),[.5,2]);
+ assert.throws(()=>m.timingFallbackPlan82({...slow,audioTracks:[]},slowPlan));
+ // The Export button itself still refuses it.
+ assert.throws(()=>m.experimentalSequenceExportPlan(slow),/Speed-adjusted export is held/);
 });
 test('W82 only a timing refusal re-renders; every other failure and cancellation stays a failure',async()=>{
  const p=two(),plan=planOf(p);

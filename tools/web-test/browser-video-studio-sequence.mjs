@@ -2,6 +2,14 @@
 // sequence recorder. Only generated media and a localhost test-only module
 // bridge are used. --oracle-only calibrates the FFmpeg checks; it is NOT a
 // browser or release pass. The default run requires both Chromium and WebKit.
+// Owner decision, 25 Dec 2026: WebKit uses the production export route, where
+// a recording that cannot keep up is re-rendered exactly or refused. The plain
+// case presses the real Export button of the unmodified editor. The shipped
+// button refuses steady clip speeds, so --speed calls the function behind it,
+// renderExport82, with a plan built from the same settings. Chromium still has
+// to pass the recorder itself, with no fallback. All files go through the same
+// verifySequence checks. A WebKit pass is NOT proof of native Safari real-time
+// recording: that is UNVERIFIED.
 import {logExportPath82} from './video-browser-export-fallback.mjs';
 import {selectedEngines} from './video-browser-engines.mjs';
 import assert from 'node:assert/strict';
@@ -133,10 +141,12 @@ fixtureButton.onclick=async()=>{
   try{
     const plan=fixturePlan(project()),mime=exportSupport();
     if(!mime)throw new Error('No supported local recorder.');
-    const r=await recordSequence(plan,mime,controller.signal,p=>{$('progress').value=p;});
+    const r=fixtureButton.dataset.route==='production'
+      ?await renderExport82(project(),{...editorCore.advancedExportPlan51(project(),plan,readExportSettings51()),recordingByteLimit:LIMITS.recordingBytes},mime,controller.signal,p=>{$('progress').value=p;})
+      :await recordSequence(plan,mime,controller.signal,p=>{$('progress').value=p;});
     if(token!==generation||controller.signal.aborted)throw aborted();
     const f=new File([r.blob],'sequence-fixture.'+r.ext,{type:r.blob.type});
-    showResult(f,'Fixture only');fixtureButton.dataset.state='success';
+    showResult(f,'Fixture only'+(r.timingFallback82?' · Re-rendered frame by frame':''));fixtureButton.dataset.state='success';
   }catch(e){discardResult();fixtureButton.dataset.state=controller.signal.aborted?'cancelled':'failed';status(errorText(e));}
   finally{if(exportAbort===controller){exportAbort=null;$('export-panel').hidden=true;sync();}fixtureButton.disabled=false;}
 };
@@ -157,12 +167,14 @@ const assets=new Map([
   ['/video-auto-edit-apply.mjs','text/javascript; charset=utf-8'],
   ['/video-auto-edit-sampler.mjs','text/javascript; charset=utf-8']
 ]);
+// Off for the plain WebKit case: it gets the editor exactly as shipped.
+let bridged=true;
 const server=createServer(async(req,res)=>{
   if(req.method==='GET'&&req.url==='/native-clock-probe'){res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}).end('<!doctype html><html><body><input id=sample type=file><button id=start>Measure runner</button></body></html>');return;}
   if(req.method!=='GET'||!assets.has(req.url)){res.writeHead(404).end();return;}
   try{
     let body=await readFile(new URL(req.url.slice(1),sourceRoot),'utf8');
-    if(req.url==='/video-studio.mjs')body+='\n'+bridge;
+    if(bridged&&req.url==='/video-studio.mjs')body+='\n'+bridge;
     res.writeHead(200,{'Content-Type':assets.get(req.url),'Cache-Control':'no-store'}).end(body);
   }catch{res.writeHead(500).end();}
 });
@@ -221,7 +233,7 @@ async function nativeClockProbe(name,browser,origin,offscreen){
 }
 
 async function browserCheck(name,engine,origin){
-  let browser,page;
+  let browser,page;const production=name==='WebKit',button=production&&!speedCase;bridged=!button;
   try{
     browser=await engine.launch({headless:process.env.VIDEO_NATIVE_HEADED!=='1'});
     if(process.platform==='darwin'&&!speedCase){await nativeClockProbe(name,browser,origin,false);await nativeClockProbe(name,browser,origin,true);}
@@ -249,19 +261,37 @@ async function browserCheck(name,engine,origin){
       await page.locator('#volume').evaluate((el,value)=>{el.value=String(value);el.dispatchEvent(new Event('change',{bubbles:true}));},i?25:100);
     }
     assert.equal(await page.locator('#export').isEnabled(),!speedCase&&(await page.evaluate(()=>!!(window.AudioContext||window.webkitAudioContext)&&typeof HTMLCanvasElement.prototype.captureStream==='function'&&typeof window.MediaRecorder?.isTypeSupported==='function'&&['video/mp4','video/mp4;codecs=avc1.42001F,mp4a.40.2','video/webm;codecs=vp8,opus','video/webm'].some(t=>MediaRecorder.isTypeSupported(t)))),'speed gate and sequence capability');
-    await page.locator('#fixtureSequence').click();
-    await page.waitForFunction(()=>['success','failed','cancelled'].includes(document.querySelector('#fixtureSequence').dataset.state),{},{timeout:45000});
-    assert.equal(await page.locator('#fixtureSequence').getAttribute('data-state'),'success',await page.locator('#status').innerText());
-    await logExportPath82(page,name+' sequence',{realtimeOnly:true});
+    if(button){
+      assert.equal(await page.locator('#fixtureSequence').count(),0,'the editor must be unmodified');
+      await page.locator('#export').click();
+      await page.waitForFunction(()=>document.querySelector('#export-panel').hidden,null,{timeout:45000});
+      assert.equal(await page.locator('#result').isVisible(),true,await page.locator('#status').innerText());
+    }else{
+      if(production)await page.locator('#fixtureSequence').evaluate(el=>{el.dataset.route='production';});
+      await page.locator('#fixtureSequence').click();
+      await page.waitForFunction(()=>['success','failed','cancelled'].includes(document.querySelector('#fixtureSequence').dataset.state),{},{timeout:45000});
+      assert.equal(await page.locator('#fixtureSequence').getAttribute('data-state'),'success',await page.locator('#status').innerText());
+    }
+    const [route]=await logExportPath82(page,name+' sequence',{realtimeOnly:!production});
+    assert.ok(route,'the editor must report how the file was made');
+    if(production)console.log('INFO native '+name+' real-time recording for this case:',route==='real time'?'used for this file; still not proof for iPhone Safari':'UNVERIFIED ('+route+')');
     const event=page.waitForEvent('download');await page.locator('#download').click();const download=await event;
-    const filename=download.suggestedFilename();assert.match(filename,/^sequence-fixture\.(mp4|webm)$/);
+    const filename=download.suggestedFilename();assert.match(filename,button?/^sarah-video-edited\.(mp4|webm)$/:/^sequence-fixture\.(mp4|webm)$/);
     const path=join(temp,name+'-'+filename);await download.saveAs(path);
     const evidence=verifySequence(path);
     // Cancel a second recording on the same project; no stale/downloadable result.
-    await page.locator('#fixtureSequence').click();
-    await page.waitForFunction(()=>document.querySelector('#fixtureSequence').dataset.state==='running'&&document.querySelector('#progress').value>.1);
-    await page.locator('#cancel').click();
-    await page.waitForFunction(()=>document.querySelector('#fixtureSequence').dataset.state==='cancelled');
+    if(button){
+      await page.locator('#export').click();
+      await page.waitForFunction(()=>!document.querySelector('#export-panel').hidden&&document.querySelector('#progress').value>.1);
+      await page.locator('#cancel').click();
+      await page.waitForFunction(()=>document.querySelector('#export-panel').hidden);
+      assert.equal(await page.locator('#status').innerText(),'Export cancelled. No partial file saved.');
+    }else{
+      await page.locator('#fixtureSequence').click();
+      await page.waitForFunction(()=>document.querySelector('#fixtureSequence').dataset.state==='running'&&document.querySelector('#progress').value>.1);
+      await page.locator('#cancel').click();
+      await page.waitForFunction(()=>document.querySelector('#fixtureSequence').dataset.state==='cancelled');
+    }
     assert.equal(await page.locator('#result').isHidden(),true);
     assert.equal(await page.locator('#download').getAttribute('href'),null);
     assert.equal(await page.locator('#export').isEnabled(),!speedCase&&(await page.evaluate(()=>!!(window.AudioContext||window.webkitAudioContext)&&typeof HTMLCanvasElement.prototype.captureStream==='function'&&typeof window.MediaRecorder?.isTypeSupported==='function'&&['video/mp4','video/mp4;codecs=avc1.42001F,mp4a.40.2','video/webm;codecs=vp8,opus','video/webm'].some(t=>MediaRecorder.isTypeSupported(t)))));
