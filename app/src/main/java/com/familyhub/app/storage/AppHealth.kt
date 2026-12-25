@@ -45,12 +45,15 @@ object AppHealth {
     /** [waiting] counts only the lists that are open now, so zero is worded as that and not as "everything is saved". */
     fun sync(online: Boolean, waiting: Int, check: ServerCheck): Line = when {
         check == ServerCheck.RUNNING -> Line("Saved to your family's account", "Checking with the server…", Level.UNKNOWN)
-        check == ServerCheck.ALL_SENT && waiting <= 0 -> Line("Saved to your family's account", "Nothing on this phone is waiting to be sent.", Level.OK)
+        check == ServerCheck.ALL_SENT && waiting <= 0 -> Line("Nothing waiting", "Nothing on this phone is waiting to be sent.", Level.OK)
         check == ServerCheck.FAILED -> Line("Saved to your family's account", "The check did not finish. Your changes stay on this phone. Try again later.", Level.CHECK)
         !online || check == ServerCheck.OFFLINE -> Line("Offline", if (waiting > 0) "${changes(waiting)} waiting on this phone. They are sent when you are back online." else "Showing what is saved on this phone. Changes are sent when you are back online.", Level.CHECK)
         check == ServerCheck.STILL_WAITING || waiting > 0 -> Line("Changes waiting", (if (waiting > 0) "${changes(waiting)} not on the server yet." else "Some changes are not on the server yet.") + " Keep the app open and online. Do not clear the app's data or uninstall it.", Level.CHECK)
         else -> Line("Saved to your family's account", "Nothing is waiting in the lists open now. Tap to check with the server.", Level.OK)
     }
+
+    /** With the whole app switched off every category is silent, but the switch to change is the app's own: none is named. */
+    fun <T> switchedOff(appMayPost: Boolean, rows: List<T>, off: (T) -> Boolean): List<T> = if (appMayPost) rows.filter(off) else emptyList()
 
     /** [notices] is null when the phone could not be asked. [turnedOff] names the alert categories switched off in the phone's settings. */
     fun alerts(notices: List<String>?, turnedOff: List<String>): Line = when {
