@@ -415,8 +415,29 @@ async function run() {
       !privateCredit().refundOf && privateCredit().amountInr === 120, "Unlink changed the wrong credit or did not restore the purchase");
     pass("Refunds commit together, survive interrupted acknowledgment, unlink safely and preserve Personal isolation");
 
-    await until(() => frame.contentWindow.navigator.serviceWorker.controller, "The actual service worker did not control the app");
-    const names = await caches.keys(), shellName = names.find((name) => name.startsWith("sara-web-"));
+    // An installed worker intentionally does not claim existing editors or
+    // other PWA tabs. Wait for activation before opening a fresh real app
+    // document; do not reload or disturb the preceding account scenarios.
+    const serviceWorkers = frame.contentWindow.navigator.serviceWorker;
+    let registration;
+    await until(async () => {
+      registration = await serviceWorkers.getRegistration();
+      return registration?.active?.state === "activated";
+    }, "The actual service worker did not activate", 45000);
+    peerFrame = document.createElement("iframe");
+    peerFrame.title = "Fresh controlled PWA for offline acceptance";
+    const peerURL = new URL(registration.scope);
+    peerURL.searchParams.set("fixtureOwner", fixture().ownerRun);
+    peerURL.searchParams.set("peerRun", crypto.randomUUID());
+    peerURL.hash = "ai";
+    peerFrame.src = peerURL.href;
+    document.body.appendChild(peerFrame);
+    await until(() => peerFrame.contentWindow.location.href === peerURL.href &&
+      peerFrame.contentWindow.familyHubFixture &&
+      peerFrame.contentWindow.navigator.serviceWorker.controller?.scriptURL === registration.active.scriptURL,
+      "The actual service worker did not control a fresh app page", 30000);
+    const names = await caches.keys(), scopeSuffix = ":" + encodeURIComponent(registration.scope);
+    const shellName = names.find((name) => name.startsWith("sara-web-") && name.endsWith(scopeSuffix));
     check(shellName, "The application shell was not cached");
     const shell = await caches.open(shellName), entries = await shell.keys();
     check(entries.some((entry) => entry.url.endsWith("/fixture/ai-key-vault.mjs")), "The shell omitted its credential module");
@@ -425,10 +446,14 @@ async function run() {
     const appModuleUrl = new URL(appDoc().querySelector('script[type="module"][src^="app.js"]').getAttribute("src"), frame.contentWindow.location.href).href;
     try {
       await offline(true);
-      const response = await frame.contentWindow.fetch(appModuleUrl);
+      const response = await peerFrame.contentWindow.fetch(appModuleUrl);
       const source = await response.text();
       check(response.ok && source.includes("createAccountSession") && source.includes("/_fixture/firebase.mjs"), "The service worker did not supply the cached application module during a network failure");
     } finally { await offline(false); }
+    check(peerFrame.contentWindow.familyHubFixture.errors.length === 0 &&
+      peerFrame.contentWindow.familyHubFixture.forbidden.length === 0,
+      "The fresh controlled PWA had a runtime or endpoint error");
+    peerFrame.remove(); peerFrame = null;
     pass("The actual service worker caches only the shell and serves the application module offline");
     check(fixture().errors.length === 0, `Application runtime errors: ${fixture().errors.join("; ")}`);
     status.textContent = `PASS · ${passed.length} browser scenarios`;
