@@ -474,6 +474,16 @@ fun UniversalChatScreen(env: AppEnv, previewConnected: Boolean = false) {
             input = ""
             attachment = null
         }
+        // Even incomplete contact commands must stay out of provider and attachment fallback.
+        msgs.lastOrNull()?.takeIf { it.fromUser }?.let { message ->
+            AppCommands.contactCommand(message.text, env)?.let { result ->
+                lastAttachment = null
+                val mine = msgs.dropLast(1) + message.copy(local = true)
+                persist(conv.copy(title = conv.title.ifBlank { "Emergency contact" }, messages = mine + UMsg(false, result.reply, local = true, actions = result.actions),
+                    updatedAt = System.currentTimeMillis()))
+                return
+            }
+        }
         conv = conv.copy(messages = msgs, updatedAt = System.currentTimeMillis(),
             title = conv.title.ifBlank { msgs.firstOrNull { it.fromUser }?.text?.take(48).orEmpty() })
         persist(conv)

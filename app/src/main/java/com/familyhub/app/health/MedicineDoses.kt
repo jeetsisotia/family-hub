@@ -1,12 +1,21 @@
 package com.familyhub.app.health
 
+import android.content.Context
 import android.util.Log
+import com.familyhub.app.data.remote.SyncStatus
+import com.google.firebase.FirebaseApp
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Source
-import kotlinx.coroutines.tasks.await
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The one way to mark a medicine dose taken or not taken, used by Health, notification buttons and SARAH (A02).
@@ -14,53 +23,130 @@ import java.util.UUID
  * the replay of those events. Online it is a single transaction (a repeated tap or replayed notification changes nothing).
  * Offline the event is decided from this phone's copy and queued; two phones offline marking the same dose each write their own
  * event and the replay counts the dose once, and an undo only ever reverses the take it names (MEDENG-1, H4).
+ *
+ * A tap is never held only in memory: it is noted on this phone first, and the note is removed once the change is saved, queued
+ * or refused. If the app is killed in between, [resume] finishes it with the same event id.
  */
 object MedicineDoses {
     enum class Outcome { CHANGED, ALREADY, QUEUED_OFFLINE }
 
-    private fun plan(doc: Map<String, Any?>, slot: String, take: Boolean, id: String): MedicineLedger.Plan? =
-        if (take) MedicineLedger.take(doc, slot, System.currentTimeMillis(), id) else MedicineLedger.undo(doc, slot, System.currentTimeMillis(), id)
+    /** How long a change waits for the server before it is also kept on this phone. A notification button has about ten seconds in all. */
+    private const val SERVER_ANSWER_MS = 4_000L
 
-    suspend fun set(ref: DocumentReference, slot: String, take: Boolean): Outcome {
-        val id = (if (take) "tk-" else "ud-") + UUID.randomUUID().toString().take(12)
-        return try {
-            val changed = FirebaseFirestore.getInstance().runTransaction { tr ->
-                val p = plan(tr.get(ref).data.orEmpty(), slot, take, id) ?: return@runTransaction false
-                tr.update(ref, p.updates)
-                true
-            }.await()
-            if (changed) Outcome.CHANGED else Outcome.ALREADY
-        } catch (e: FirebaseFirestoreException) {
-            if (e.code != FirebaseFirestoreException.Code.UNAVAILABLE) throw e
-            offline(ref, slot, take, id)
+    private enum class Kind(val prefix: String) { TAKE("tk-"), UNDO("ud-"), SKIP("sk-") }
+
+    /** One tap. [id] and [at] are fixed before the first attempt, so however often it is tried it is the same event. */
+    private class Tap(val id: String, val kind: Kind, val slot: String, val at: Long) {
+        fun plan(doc: Map<String, Any?>): MedicineLedger.Plan? = when {
+            MedicineLedger.recorded(doc, id) -> null
+            kind == Kind.TAKE -> MedicineLedger.take(doc, slot, at, id)
+            kind == Kind.UNDO -> MedicineLedger.undo(doc, slot, at, id)
+            else -> MedicineLedger.skip(doc, slot, at, id)
         }
     }
 
-    private suspend fun offline(ref: DocumentReference, slot: String, take: Boolean, id: String): Outcome {
+    suspend fun set(ref: DocumentReference, slot: String, take: Boolean): Outcome = mark(ref, slot, if (take) Kind.TAKE else Kind.UNDO)
+
+    /** Skip a dose on purpose (H10): recorded in history, no stock change, no reminder repeats. */
+    suspend fun skip(ref: DocumentReference, slot: String): Outcome = mark(ref, slot, Kind.SKIP)
+
+    private suspend fun mark(ref: DocumentReference, slot: String, kind: Kind): Outcome = lasting {
+        val tap = Tap(kind.prefix + UUID.randomUUID().toString().take(12), kind, slot, System.currentTimeMillis())
+        Notes.add(tap, ref.path)
+        // Saved, queued or refused with a message: in each case the person or the phone has the answer. Only a killed app leaves the note.
+        try { save(ref, tap::plan) } finally { Notes.remove(tap.id) }
+    }
+
+    /** Leaving the screen must not stop a save half way: it runs to its end whoever asked for it. */
+    private suspend fun lasting(work: suspend () -> Outcome): Outcome = withContext(NonCancellable + Dispatchers.IO) { work() }
+
+    /**
+     * Finishes taps that were cut off when the app was killed. Called when the app opens and by the background check. A tap is dropped
+     * when it is already in the record, when a later decision was made for that dose, or when the medicine is gone.
+     */
+    suspend fun resume() {
+        lasting {
+            val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return@lasting Outcome.ALREADY
+            for (n in Notes.interrupted(uid)) {
+                try {
+                    save(FirebaseFirestore.getInstance().document(n.path)) { doc ->
+                        if (doc.isEmpty() || MedicineLedger.decidedAfter(doc, n.tap.slot, n.tap.at)) null else n.tap.plan(doc)
+                    }
+                    Notes.remove(n.tap.id)
+                } catch (e: Exception) {
+                    val gone = e is FirebaseFirestoreException && e.code in setOf(FirebaseFirestoreException.Code.NOT_FOUND, FirebaseFirestoreException.Code.PERMISSION_DENIED)
+                    if (gone) Notes.remove(n.tap.id)
+                    Log.w("MedicineDoses", "interrupted dose ${if (gone) "dropped" else "kept for later"}: ${e.javaClass.simpleName}")
+                }
+            }
+            Outcome.ALREADY
+        }
+    }
+
+    /**
+     * One transaction when the server answers. With no connection, or no answer in time, the same change is decided from this phone's
+     * copy and queued. The slow attempt is then given up: a retry of it writes nothing, so it can never act on a newer dose.
+     */
+    private suspend fun save(ref: DocumentReference, plan: (Map<String, Any?>) -> MedicineLedger.Plan?): Outcome {
+        if (!SyncStatus.flow.value.online) return queue(ref, plan)
+        val givenUp = AtomicBoolean(false)
+        val attempt = FirebaseFirestore.getInstance().runTransaction { tr ->
+            val doc = tr.get(ref).data.orEmpty()
+            val p = if (givenUp.get()) null else plan(doc)
+            if (p != null) tr.update(ref, p.updates)
+            p != null
+        }
+        val changed = try {
+            withTimeoutOrNull(SERVER_ANSWER_MS) { attempt.await() }
+                // Not stored on this phone, so it cannot be queued: the attempt is the only way, and it gets a little longer.
+                ?: if (onPhone(ref)) null else withTimeoutOrNull(SERVER_ANSWER_MS) { attempt.await() }
+        } catch (e: FirebaseFirestoreException) {
+            if (e.code != FirebaseFirestoreException.Code.UNAVAILABLE) throw e
+            return queue(ref, plan)
+        }
+        if (changed == null) { givenUp.set(true); return queue(ref, plan) }
+        return if (changed) Outcome.CHANGED else Outcome.ALREADY
+    }
+
+    private suspend fun onPhone(ref: DocumentReference): Boolean =
+        try { ref.get(Source.CACHE).await().exists() } catch (e: FirebaseFirestoreException) { false }
+
+    private suspend fun queue(ref: DocumentReference, plan: (Map<String, Any?>) -> MedicineLedger.Plan?): Outcome {
         val doc = try { ref.get(Source.CACHE).await().data.orEmpty() }
-        catch (e: Exception) { throw IllegalStateException("This medicine is not on the phone yet. Try again when online.") }
-        val p = plan(doc, slot, take, id) ?: return Outcome.ALREADY
+        catch (e: FirebaseFirestoreException) { throw IllegalStateException("This medicine is not on the phone yet. Try again when online.") }
+        val p = plan(doc) ?: return Outcome.ALREADY
         // Not awaited: an offline write completes when it reaches the server. The phone's copy changes at once, so a
         // second tap reads the new state and changes nothing. Plain values only (no increments): the stock is derived.
-        ref.update(p.updates).addOnFailureListener { Log.w("MedicineDoses", "queued dose update refused: ${it.message}") }
+        ref.update(p.updates).addOnFailureListener { Log.w("MedicineDoses", "queued medicine change refused: ${it.message}") }
+        // Firestore works in order, so once this read answers, the write above is stored on the phone and survives the app closing.
+        runCatching { ref.get(Source.CACHE).await() }
         return Outcome.QUEUED_OFFLINE
     }
 
-    /** Skip a dose on purpose (H10): recorded in history, no stock change, no reminder repeats. */
-    suspend fun skip(ref: DocumentReference, slot: String): Outcome {
-        val id = "sk-" + UUID.randomUUID().toString().take(12)
-        return try {
-            val changed = FirebaseFirestore.getInstance().runTransaction { tr ->
-                val p = MedicineLedger.skip(tr.get(ref).data.orEmpty(), slot, System.currentTimeMillis(), id) ?: return@runTransaction false
-                tr.update(ref, p.updates); true
-            }.await()
-            if (changed) Outcome.CHANGED else Outcome.ALREADY
-        } catch (e: FirebaseFirestoreException) {
-            if (e.code != FirebaseFirestoreException.Code.UNAVAILABLE) throw e
-            val doc = try { ref.get(Source.CACHE).await().data.orEmpty() } catch (x: Exception) { throw IllegalStateException("This medicine is not on the phone yet. Try again when online.") }
-            val p = MedicineLedger.skip(doc, slot, System.currentTimeMillis(), id) ?: return Outcome.ALREADY
-            ref.update(p.updates).addOnFailureListener { Log.w("MedicineDoses", "queued skip refused: ${it.message}") }
-            Outcome.QUEUED_OFFLINE
+    /** Taps not finished yet: record path, dose time and event id only, never a medicine's name. Not part of any Android backup. */
+    private object Notes {
+        class Note(val tap: Tap, val path: String)
+        private const val KEEP_MS = 30L * 24 * 3_600_000L
+        /** When this run of the app began, so a tap still being saved now is never taken for one left behind. */
+        private val started = System.currentTimeMillis() - (android.os.SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime())
+        private fun prefs() = FirebaseApp.getInstance().applicationContext.getSharedPreferences("medicine_taps", Context.MODE_PRIVATE)
+
+        /** Written through to the phone's storage before the first attempt. */
+        fun add(tap: Tap, path: String) {
+            val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return
+            prefs().edit().putString(tap.id, listOf(uid, tap.kind.name, tap.slot, tap.at.toString(), path).joinToString("|")).commit()
         }
+
+        fun remove(id: String) { prefs().edit().remove(id).commit() }
+
+        /** Oldest first, for this account only, and only those an earlier run of the app left behind. */
+        fun interrupted(uid: String): List<Note> = prefs().all.mapNotNull { (id, v) ->
+            val f = (v as? String)?.split("|", limit = 5)?.takeIf { it.size == 5 }
+            val kind = f?.let { Kind.entries.firstOrNull { k -> k.name == it[1] } }
+            val at = f?.get(3)?.toLongOrNull()
+            if (f == null || kind == null || at == null || at < started - KEEP_MS) { remove(id); null }
+            else if (f[0] != uid || at >= started) null
+            else Note(Tap(id, kind, f[2], at), f[4])
+        }.sortedBy { it.tap.at }
     }
 }

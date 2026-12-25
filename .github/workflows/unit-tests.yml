@@ -319,6 +319,13 @@ jobs:
           (cd tools/accuracy-test && kotlinc $A/money/Ledger.kt $A/money/Duplicates.kt $A/money/Accuracy.kt $A/money/Recategorize.kt $A/money/MerchantRules.kt $A/money/FinanceMonth.kt $A/money/Forecast.kt $A/money/FinHealth.kt $A/money/EmiLink.kt $A/money/LoanPayments.kt $A/family/Phase2Logic.kt AccuracyTest.kt ForecastTest.kt FinHealthTest.kt -include-runtime -d $W/accuracy.jar 2>&1 | grep -v warning || true)
           run "Data accuracy, forecast and financial health (accuracy-test)" $W/accuracy.jar
 
+          kotlinc "$A/ui/modules/SettingsSearch.kt" tools/nav-test/SettingsSearchTest.kt -include-runtime -d "$W/settings-search.jar"
+          run "Settings visible labels and navigation availability" "$W/settings-search.jar"
+          kotlinc "$A/data/remote/ProfileSave.kt" tools/nav-test/ProfileSaveTest.kt -include-runtime -d "$W/profile-save.jar"
+          run "Profile conflict and card privacy guards" "$W/profile-save.jar"
+          kotlinc "$A/data/remote/ProfileSave.kt" "$A/data/remote/ContactOffer.kt" tools/nav-test/ContactOfferTest.kt -include-runtime -d "$W/contact-offer.jar"
+          run "Assistant contact confirmation and revocation" "$W/contact-offer.jar"
+
           kotlinc "$A/ui/hub/HomeAttribution.kt" "$A/ui/home/SmartDock.kt" "$A/money/FinanceMonth.kt" "$A/money/Ledger.kt" tools/sync-test/Stub.kt tools/nav-test/HomeAttributionTest.kt -include-runtime -d "$W/home-attribution.jar"
           run "Home and Finance scope, totals and account switching" "$W/home-attribution.jar"
 
@@ -330,6 +337,9 @@ jobs:
 
           kotlinc "$A/ui/money/LiveRecords.kt" tools/live-test/LiveRecordsTest.kt -include-runtime -d "$W/live.jar"
           run "Screens follow the authoritative live records" "$W/live.jar"
+
+          kotlinc "$A/storage/AppHealth.kt" "$A/storage/StorageHealth.java" tools/storage-test/AppHealthTest.kt -include-runtime -d "$W/app-health.jar" && mkdir -p "$W/storage" && javac -d "$W/storage" "$A/storage/StorageHealth.java" tools/storage-test/StorageHealthTest.java
+          if java -cp "$W/storage" com.familyhub.app.storage.StorageHealthTest && java -cp "$W/app-health.jar:$W/storage" AppHealthTestKt; then echo "PASS App health and storage diagnostics"; else echo "FAIL App health and storage diagnostics"; fails=$((fails+1)); fi
 
           kotlinc "$A/health/DailySteps.kt" tools/health-test/DailyStepsTest.kt -include-runtime -d "$W/steps.jar"
           run "Date-bounded daily steps" "$W/steps.jar"

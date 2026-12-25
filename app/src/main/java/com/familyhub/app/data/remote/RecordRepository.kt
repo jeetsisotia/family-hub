@@ -340,18 +340,21 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
         }
         // Known to be offline: queue at once, so the change is on the phone before the app can be closed.
         if (!SyncStatus.flow.value.online) { queueOffline(); return }
+        val givenUp = java.util.concurrent.atomic.AtomicBoolean(false)
         try {
-            // The attempt itself is not cancelled. If it still arrives, it writes the same values once more, or is refused.
             val answered = kotlinx.coroutines.withTimeoutOrNull(SERVER_ANSWER_MS) { firestore.runTransaction { tx ->
                 if (account != null) tx.checkFinanceScope(auth, account, familyId, personal)
-                when (val w = checked(tx.get(ref))) {
+                val stored = tx.get(ref)
+                // Handed over to the queue: a late retry must not write, or it could undo a newer change that put the old value back.
+                if (givenUp.get()) return@runTransaction null
+                when (val w = checked(stored)) {
                     is ExpenseWrite.Merge -> tx.set(ref, w.fields, SetOptions.merge())
                     is ExpenseWrite.Update -> tx.update(ref, w.fields)
                     ExpenseWrite.Remove -> tx.delete(ref)
                 }
                 null
             }.await(); true }
-            if (answered == null) queueOffline(afterAttempt = true)
+            if (answered == null) { givenUp.set(true); queueOffline(afterAttempt = true) }
         } catch (e: com.google.firebase.firestore.FirebaseFirestoreException) {
             if (e.code != com.google.firebase.firestore.FirebaseFirestoreException.Code.UNAVAILABLE) throw e
             queueOffline()
@@ -1439,13 +1442,22 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
             }
     }
 
-    /** Copies what the person chose to share into their member card in every family they belong to. */
-    fun updateMemberCards(uid: String, familyIds: List<String>, data: Map<String, Any?>) {
-        for (f in familyIds.distinct()) {
-            if (f.isBlank()) continue
-            familyRef(f).collection("members").document(uid).set(data, SetOptions.merge())
-                .addOnFailureListener { Log.w("RecordRepository", "member card update failed for $f", it) }
-        }
+    /** A profile save succeeds only when the private edit and every active card change commit together. */
+    suspend fun saveProfile(uid: String, opened: Rec, data: Rec, familyIds: List<String>, card: Rec) {
+        val auth = FirebaseAuth.getInstance()
+        val account = checkNotNull(auth.currentUser?.takeIf { it.uid == uid }) { "Sign in to update your profile." }
+        val families = familyIds.filter { it.isNotBlank() }.distinct()
+        val profileRef = userRef(uid)
+        firestore.runTransaction { tx ->
+            check(auth.currentUser === account) { "Account changed." }
+            val current = checkNotNull(tx.get(profileRef).data) { "Profile unavailable." }
+            ProfileSave.validate(opened, current, data.keys, card.keys, families)
+            val memberships = if (card.isEmpty()) emptyList() else families.map { familyRef(it).collection("members").document(uid) }
+            val active = memberships.filter { tx.get(it).getString("status") == "ACTIVE" }
+            check(auth.currentUser === account) { "Account changed." }
+            tx.update(profileRef, data)
+            active.forEach { tx.update(it, card) }
+        }.await()
     }
 
     suspend fun familyInfos(ids: List<String>): List<FamilyInfo> {

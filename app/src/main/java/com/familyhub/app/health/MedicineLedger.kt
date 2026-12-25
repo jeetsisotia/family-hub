@@ -31,6 +31,15 @@ object MedicineLedger {
 
     private fun epoch(doc: Map<String, Any?>): Long = (doc["ledgerEpoch"] as? Number)?.toLong() ?: 0L
 
+    /** This exact event is already in the record, whatever happened to the dose since. */
+    fun recorded(doc: Map<String, Any?>, eventId: String): Boolean = (doc["ledger"] as? Map<*, *>)?.containsKey(eventId) == true
+
+    /** Someone marked, unmarked or skipped the dose at [slot] after [at], so an older unfinished tap must not change it. */
+    fun decidedAfter(doc: Map<String, Any?>, slot: String, at: Long): Boolean {
+        val by = (doc["markedBy"] as? Map<*, *>)?.get(slot) ?: return false
+        return events(doc).any { it.id == by && it.at > at }
+    }
+
     /** Events saved on the record that can be read (anything malformed is ignored, never throws). */
     fun events(doc: Map<String, Any?>): List<InvEvent> {
         val ep = epoch(doc)
