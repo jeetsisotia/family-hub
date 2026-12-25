@@ -81,7 +81,7 @@ test('W73 fresh paused decoder warms up once and returns to exact boundary; canc
  const {readFile}=await import('node:fs/promises'),{runInNewContext}=await import('node:vm');
  const source=await readFile(new URL('../../web/video-studio.mjs',import.meta.url),'utf8');
  const context={freshVideoDecoders73:new WeakSet(),signalCheck:s=>{if(s?.aborted)throw new DOMException('Cancelled','AbortError');},waitFor:async()=>{}};
- runInNewContext(source.slice(source.indexOf('function pictureArrives93('),source.indexOf('function colourSupported(')),context);
+ runInNewContext(source.slice(source.indexOf('const pictureSignal93='),source.indexOf('function colourSupported(')),context);
  const seeks=[];let time=0;
  const video={paused:true,seeking:false,readyState:4,duration:5,get currentTime(){return time;},set currentTime(t){time=t;seeks.push(t);}};
  context.freshVideoDecoders73.add(video);

@@ -121,16 +121,21 @@ async function loadVideo(video,url,signal,timeout=12000,recoverRecordedDuration=
   if(!Number.isFinite(video.duration)||video.videoWidth<2||video.videoHeight<2)throw new Error('Unsupported video metadata.'+(video.duration>0&&!video.videoWidth?' This browser cannot show the picture in this file, which is common with HEVC (High Efficiency) video. Record or convert it as H.264, or open it in Safari on iPhone.':''));
   freshVideoDecoders73.add(video);
 }
-// Safari says "seeked" before it has the picture. Drawing in between makes its
-// shared graphics process wait, and two open tabs that do this together can
-// stop for good. So wait for the first picture of a video just opened there,
-// but never for long: a hidden page is not told. Later seeks do not wait, which
-// would slow exact exports.
-function pictureArrives93(video,fresh,limit=600){
-  if(!fresh||typeof video.webkitSetPresentationMode!=='function'||typeof video.requestVideoFrameCallback!=='function')return {wait:async()=>{},stop(){}};
+// Safari says "seeked" before it has the picture. Drawing a newly opened video
+// in between makes its shared graphics process wait, and when two open tabs do
+// this together both stop for good. So wait for the first picture there. Later
+// seeks do not wait, which would slow exact exports. A hidden page is not told,
+// and a browser that never tells is not asked again.
+const pictureSignal93={came:false,missed:0};
+function pictureArrives93(video,fresh){
+  const none={wait:async()=>{},stop(){}},signal=pictureSignal93;
+  if(!fresh||!signal.came&&signal.missed>1||typeof video.webkitSetPresentationMode!=='function'||typeof video.requestVideoFrameCallback!=='function')return none;
   let id,timer,arrived=false,go=null;
-  id=video.requestVideoFrameCallback(()=>{arrived=true;go?.();});
-  return {wait:()=>arrived?Promise.resolve():new Promise(resolve=>{go=resolve;timer=setTimeout(resolve,limit);}),stop(){clearTimeout(timer);if(!arrived)video.cancelVideoFrameCallback?.(id);}};
+  id=video.requestVideoFrameCallback(()=>{arrived=signal.came=true;go?.();});
+  return {
+    wait:()=>arrived?Promise.resolve():new Promise(resolve=>{go=resolve;const hidden=document.hidden;timer=setTimeout(()=>{if(!hidden)signal.missed++;resolve();},hidden?600:2500);}),
+    stop(){clearTimeout(timer);if(!arrived)video.cancelVideoFrameCallback?.(id);}
+  };
 }
 async function seekVideo(video,time,signal,tolerance=.005) {
   signalCheck(signal);
