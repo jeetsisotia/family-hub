@@ -85,3 +85,12 @@ test('W88 an ordinary phone clip above the whole-file decode limit still has an 
  const out=m.timingFallbackPlan82(big,plan);assert.equal(out.blockAudio88,true);assert.equal(out.duration,20);assert.equal(out.offlineAudio53,true);
  assert.equal(m.timingFallbackPlan82(two(),planOf(two())).blockAudio88,undefined,'small sources keep the existing mix');
 });
+test('W88 a refused start of sound or playback is replaced by the exact render, other playback errors are not',()=>{
+ const resume=script.indexOf('Audio processing did not start. No file was saved.');assert.ok(resume>0);assert.match(script.slice(resume,resume+120),/realtimeTiming:true/);
+ const play=script.indexOf('activeVideo.play().then(beginCapture,');assert.ok(play>0);const text=script.slice(play,play+330);
+ assert.match(text,/name==='NotAllowedError'\?.*realtimeTiming:true\}\):error/);
+});
+test('W88 only the sound of a video clip falls back to its own index, and a failure still names the file',()=>{
+ const at=script.indexOf('buffer=await decodeSource88(');assert.ok(at>0);const text=script.slice(at-140,at+240);
+ assert.match(text,/!includeNative\|\|!t\.nativeClip/);assert.match(text,/signalCheck\(signal\);throw new Error\('Audio export could not decode '/);
+});
