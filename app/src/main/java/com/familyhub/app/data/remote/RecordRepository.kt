@@ -320,10 +320,14 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
             return write
         }
         suspend fun queueOffline(afterAttempt: Boolean = false) {
+            // A slow delete may have arrived after all. The open record was on this phone, so if it is gone now, it was deleted.
+            val removing = afterAttempt && runCatching { plan(opened) }.getOrNull() == ExpenseWrite.Remove
             val cached = try { ref.get(com.google.firebase.firestore.Source.CACHE).await() }
             catch (x: com.google.firebase.firestore.FirebaseFirestoreException) {
+                if (removing) return
                 throw IllegalStateException("This transaction is not on the phone yet. Try again when online.")
             }
+            if (removing && !cached.exists()) return
             // The slow attempt may have arrived after all. Then this phone already shows the change, and it is not a conflict.
             val fields = if (afterAttempt) planned(plan, opened) else null
             if (fields != null && com.familyhub.app.money.LoanPayments.alreadySaved(cached.data.orEmpty(),
