@@ -30,7 +30,7 @@ const PARTS=()=>[
   ['media','Library',[$('mediaPanel61')]],
   ['media','Make it for me',[$('autoEditPanel')]],
   ['media','Make it for me',[$('smartPanel')]],
-  ['menu','Projects',[$('home91'),$('autosave90'),$('draftPanel'),$('recoveryPanel63'),document.querySelector('.project-footer')]],
+  ['menu','Projects',[$('home91'),$('gallery93'),$('autosave90'),$('draftPanel'),$('recoveryPanel63'),document.querySelector('.project-footer')]],
   ['menu','Shape',[label('projectAspect'),$('frameHint'),$('customShapeBox93')]],
   ['menu','Settings',[label('previewQuality66'),$('backLook93'),$('offlinePanel69'),$('timelineKeys62')]],
   ['edit','Trim',[$('start')?.closest('.pair'),$('trim')]],
@@ -194,6 +194,7 @@ export function startWorkspace91(editor){
     new MutationObserver(()=>{if(!editor.project().clips.length)asked.hidden=true;}).observe($('clips'),{childList:true});
     sheet.prepend(asked);
   }
+  if($('gallery93'))$('gallery93').open=true;
   const menu=button('menu91','Projects and settings','menu');document.querySelector('.top-inner').prepend(menu);
   const heading=document.querySelector('.top h1');if(!/SARAH/.test(heading.textContent))heading.prepend(make('span',{className:'brand91',textContent:'SARAH AI '}));
   const open=make('button',{id:'openExport91',type:'button',className:'primary',innerHTML:icon('share')+'<span>Export</span>'});document.querySelector('.top-inner').append(open);

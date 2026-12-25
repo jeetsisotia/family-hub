@@ -6125,18 +6125,19 @@ function flushAutosave90(){
       const store=await autosaveStore90(),prepared=await a.module.prepareAutosave90(snapshot);
       if(epoch!==a.epoch)return;
       a.id??=uuid();let result;
-      try{result=await store.save(a.id,a.revision,prepared,files,{active:()=>epoch===a.epoch});}
+      try{result=await store.save(a.id,a.revision,prepared,files,{active:()=>epoch===a.epoch,cover:cover93(snapshot)});}
       catch(e){
         // Another tab holds this edit: keep this one as its own copy.
         if(e?.name!=='AutosaveConflict90'||epoch!==a.epoch)throw e;
-        a.id=uuid();a.revision=0;result=await store.save(a.id,0,prepared,files,{active:()=>epoch===a.epoch});
+        a.id=uuid();a.revision=0;result=await store.save(a.id,0,prepared,files,{active:()=>epoch===a.epoch,cover:cover93(snapshot)});
       }
       const {row,refused}=result;if(epoch!==a.epoch){await store.remove(row.id);return;}
       a.revision=row.revision;a.last=snapshot;
       const names=row.missing.map(id=>prepared.sources.find(s=>s.id===id)?.name);
       const several=names.length>1;
-      if(names.length)autosaveState90('edit saved, '+names.length+(several?' files':' file')+' not kept',(refused?'This browser would not keep ':'There is not enough space for ')+names[0]+(several?' and '+(names.length-1)+' more':'')+(refused?' (normal in Private Browsing)':'')+'. You will need to choose '+(several?'them':'it')+' again after a reload.');
+      if(names.length)autosaveState90('edit saved, '+names.length+(several?' files':' file')+' not kept',(refused?'This browser would not keep ':'There is not enough space for ')+names[0]+(several?' and '+(names.length-1)+' more':'')+(refused?' (normal in Private Browsing)':'')+'. You will need to choose '+(several?'them':'it')+' again after a reload.'+(refused?'':' Deleting an older project makes room.'));
       else autosaveState90('saved '+new Date(row.time).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}));
+      if(row.cover)void showGallery93();else setTimeout(()=>void lateCover93(row.id),1800);
       // Ask the browser not to evict saved edits. Firefox shows a prompt, so skip it there.
       if(!a.persisted&&!/Firefox/.test(navigator.userAgent)){a.persisted=true;void navigator.storage?.persist?.().catch?.(()=>{});}
     }catch(e){if(epoch===a.epoch&&e?.name!=='AbortError'){a.last=snapshot;autosaveState90('not saved',errorText(e));}}
@@ -6149,7 +6150,7 @@ function releaseAutosave90(leaving){
   const a=autosave90;
   if(leaving){void flushAutosave90();a.offer=null;}
   else{const id=a.id,saving=a.saving;a.epoch++;clearTimeout(a.timer);a.timer=null;a.pending=null;
-    if(id)void Promise.resolve(saving).then(()=>autosaveStore90()).then(s=>s.remove(id)).catch(()=>{});autosaveState90(a.on?'on':'off');}
+    if(id)void Promise.resolve(saving).then(()=>autosaveStore90()).then(s=>s.remove(id)).then(()=>showGallery93()).catch(()=>{});autosaveState90(a.on?'on':'off');}
   a.id=null;a.revision=0;a.last=null;
 }
 async function offerAutosave90(){
@@ -6159,10 +6160,11 @@ async function offerAutosave90(){
     a.module??=await import('./video-autosave.mjs');
     if(a.choice===undefined){a.choice=a.on=a.module.autosaveChoice90();ui.on.checked=a.on;ui.on.disabled=false;autosaveState90(a.on?'on':'off');if(a.on)observeAutosave90();}
     const store=await autosaveStore90();void store.sweep().catch(()=>{});
-    const rows=await store.list();
+    const rows=await store.list();void showGallery93();
     if(project().clips.length||draftJob){return;}
-    a.offer=rows[0]??null;ui.offer.hidden=!a.offer;
     const reopen=a.module.reopenNow93?.();
+    if(reopen==='new'){a.offer=null;ui.offer.hidden=true;return;}
+    a.offer=(reopen&&rows.find(r=>r.id===reopen))||rows[0]||null;ui.offer.hidden=!a.offer;
     if(reopen&&a.offer?.id===reopen){ui.info.textContent='Opening your edit…';void continueAutosave90();return;}
     if(a.offer)ui.info.textContent=a.offer.clips+(a.offer.clips===1?' clip':' clips')+', saved '+new Date(a.offer.time).toLocaleString([],{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})+(a.offer.missing.length?'. '+a.offer.missing.length+' file(s) could not be kept and must be chosen again.':'.');
   }catch(e){autosaveState90('not available',errorText(e));}
@@ -6193,10 +6195,63 @@ async function continueAutosave90(){
     $('draftConfirm').checked=true;restoreDraft();
     if(draftJob)throw new Error($('draftStatus').textContent);
     if(empty){a.id=row.id;a.revision=row.revision;a.last=project();}
-    a.offer=null;ui.offer.hidden=true;autosaveState90('on');
+    a.offer=null;ui.offer.hidden=true;autosaveState90('on');void showGallery93();
   }catch(e){if(draftJob)cancelDraft();ui.info.textContent=errorText(e);}
   finally{buttons.forEach(b=>b.disabled=false);}
 }
+// Is the open edit, with all of its media, really saved?
+async function keptOnDevice93(){
+  const a=autosave90;let kept=!project().clips.length;
+  if(!kept&&a.on){
+    observeAutosave90();for(let i=0;i<3&&(a.pending||a.saving);i++)await flushAutosave90();
+    try{const row=a.id&&(await a.store.list()).find(r=>r.id===a.id);kept=!!row&&!row.missing.length&&a.last===project();}catch{}
+  }
+  return kept;
+}
+// The gallery: every project this browser keeps, with its first picture.
+const cover93=p=>(typeof thumbCache!=='undefined'&&p.clips[0]&&thumbCache.get(p.clips[0].id)?.image)||null;
+async function lateCover93(id){
+  const a=autosave90,cover=a.id===id&&a.store&&cover93(project());
+  try{if(cover)await a.store.describe(id,{cover});}catch{}
+  void showGallery93();
+}
+// Another project opens on a fresh page, the way changing the look does, so
+// nothing of the first one stays in memory.
+async function switchProject93(id){
+  if(busy()||loading){status('Wait until the current task is finished.');return;}
+  if(!await keptOnDevice93()&&!confirm('The open project is not fully saved on this device. Leaving it now would lose it or ask for its videos again. Leave it anyway?'))return;
+  autosave90.module.reopenNext93(id);location.reload();
+}
+let galleryRun93=0;
+async function showGallery93(){
+  const box=$('gallery93'),list=$('galleryList93'),a=autosave90;if(!box||!list||!a.store)return;
+  const run=++galleryRun93;let rows;try{rows=await a.store.list();}catch{return;}
+  if(run!==galleryRun93||list.contains(document.activeElement)&&document.activeElement.matches('input'))return;
+  box.hidden=!rows.length;const size=n=>n>=1e9?(n/1e9).toFixed(1)+' GB':Math.max(1,Math.round(n/1e6))+' MB';
+  list.replaceChildren(...rows.map(row=>{
+    const item=document.createElement('li'),cover=document.createElement('div'),name=document.createElement('input'),facts=document.createElement('p'),buttons=document.createElement('div'),now=row.id===a.id;
+    const when=new Date(row.time).toLocaleString([],{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}),called=row.name??'Project of '+when,picture=a.module.projectCover93(row.cover);
+    item.dataset.open=String(now);cover.className='cover93';if(picture)cover.style.backgroundImage='url("'+picture+'")';
+    name.type='text';name.maxLength=60;name.value=row.name??'';name.placeholder=called;name.setAttribute('aria-label','Name of '+called);
+    name.addEventListener('change',async()=>{const ok=await a.store.describe(row.id,{name:name.value}).catch(()=>false);$('galleryInfo93').textContent=ok?'Name saved.':'The name could not be saved.';name.blur();void showGallery93();});
+    const length=Number.isFinite(row.seconds)?' · '+Math.floor(row.seconds/60)+':'+String(Math.floor(row.seconds%60)).padStart(2,'0'):'';
+    facts.textContent=(now?'Open now · ':'')+row.clips+(row.clips===1?' clip':' clips')+length+' · '+size(row.mediaBytes??0)+' · '+when+(row.missing.length?' · '+row.missing.length+' file(s) not kept':'');
+    item.append(cover,name,facts);
+    if(!now){
+      const open=document.createElement('button'),remove=document.createElement('button');buttons.className='pair';open.type=remove.type='button';open.textContent='Open';remove.textContent='Delete';remove.className='danger';
+      open.setAttribute('aria-label','Open '+called);remove.setAttribute('aria-label','Delete '+called);
+      open.addEventListener('click',()=>void switchProject93(row.id));
+      remove.addEventListener('click',async()=>{
+        if(!confirm('Delete “'+called+'” from this device? Original files are not touched.'))return;
+        try{await a.store.remove(row.id);if(a.offer?.id===row.id){a.offer=null;autosaveUI90().offer.hidden=true;}$('galleryInfo93').textContent='Project deleted.';}catch(e){$('galleryInfo93').textContent=errorText(e);}
+        void showGallery93();
+      });
+      buttons.append(open,remove);item.append(buttons);
+    }
+    return item;
+  }));
+}
+$('galleryNew93')?.addEventListener('click',()=>void switchProject93('new'));
 async function deleteAutosave90(all){
   const a=autosave90,ui=autosaveUI90(),row=a.offer;if(!ui||(!all&&!row))return;
   if(!confirm(all?'Delete all saved edits from this device? The edit open now stays open but is no longer saved until you change it. Original files are not touched.':'Delete this saved edit from this device? Original files are not touched.'))return;
@@ -6204,6 +6259,7 @@ async function deleteAutosave90(all){
     const store=await autosaveStore90();
     if(all){a.epoch++;clearTimeout(a.timer);a.timer=null;a.pending=null;await a.saving;await store.clear();a.id=null;a.revision=0;a.last=project();ui.offer.hidden=true;a.offer=null;autosaveState90('all saved edits deleted');}
     else{await store.remove(row.id);await offerAutosave90();}
+    void showGallery93();
   }catch(e){ui.info.textContent=errorText(e);autosaveState90('not deleted',errorText(e));}
 }
 function initAutosave90(){
@@ -6239,11 +6295,7 @@ async function openNewLook93(){
 // Going back rebuilds the page, so the edit is saved first and opened again.
 async function leaveNewLook93(){
   if(busy()||loading){status('Wait until the current task is finished.');return;}
-  const a=autosave90;let kept=!project().clips.length;
-  if(!kept&&a.on){
-    observeAutosave90();for(let i=0;i<3&&(a.pending||a.saving);i++)await flushAutosave90();
-    try{const row=a.id&&(await a.store.list()).find(r=>r.id===a.id);kept=!!row&&!row.missing.length&&a.last===project();}catch{}
-  }
+  const a=autosave90,kept=await keptOnDevice93();
   if(!kept&&!confirm('This edit is not fully saved on this device. Going back now would lose it or ask for your videos again. Go back anyway?'))return;
   a.module??=await import('./video-autosave.mjs');
   if(kept&&project().clips.length)a.module.reopenNext93(a.id);

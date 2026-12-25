@@ -1,0 +1,45 @@
+// W93 project gallery: several kept projects with a picture and a name; opening,
+// renaming, starting and deleting them never loses or mixes the others.
+import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {spawnSync} from 'node:child_process';
+import {createRequire} from 'node:module';
+const {chromium,webkit}=createRequire(import.meta.url)('playwright'),temp=await mkdtemp(join(tmpdir(),'sarah-gallery-')),web=new URL('../../web/',import.meta.url);
+const server=createServer(async(req,res)=>{const name=req.url.slice(1).split('?')[0];if(!/^video-[\w-]+\.(html|css|mjs)$/.test(name)){res.writeHead(404).end();return;}
+ try{const body=await readFile(new URL(name,web));res.writeHead(200,{'Content-Type':name.endsWith('.html')?'text/html':name.endsWith('.css')?'text/css':'text/javascript','Cache-Control':'no-store'});res.end(body);}catch{res.writeHead(404).end();}});
+let failed=0;
+try{
+ for(const [name,source] of [['red','color=red'],['blue','color=blue']]){const r=spawnSync('ffmpeg',['-nostdin','-loglevel','error','-y','-f','lavfi','-i',source+':s=320x180:r=30:d=2','-c:v','libx264','-bf','0','-pix_fmt','yuv420p',join(temp,name+'.mp4')]);assert.equal(r.status,0,String(r.stderr));}
+ await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
+ const origin='http://127.0.0.1:'+server.address().port,only=process.env.VIDEO_ENGINE;
+ await Promise.all([['Chromium',chromium],['WebKit',webkit]].filter(([n])=>!only||only===n.toLowerCase()).map(async([name,engine])=>{
+  const context=await engine.launchPersistentContext(join(temp,'profile-'+name),{headless:process.env.VIDEO_NATIVE_HEADED!=='1',viewport:{width:390,height:844}});
+  try{
+   const page=await context.newPage(),errors=[],asked=[];page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>{asked.push(d.message());void d.accept();});
+   const ready=()=>page.waitForFunction(()=>!document.querySelector('#play').disabled),rows=()=>page.evaluate(()=>[...document.querySelectorAll('#galleryList93 li')].map(li=>({open:li.dataset.open==='true',name:li.querySelector('input').value,facts:li.querySelector('p').textContent,cover:li.querySelector('.cover93').style.backgroundImage.startsWith('url("data:image/jpeg')})));
+   const settle=async(want,what)=>{let got;for(let i=0;i<60;i++){got=await rows();if(want(got))return got;await page.waitForTimeout(150);}assert.fail(what+': '+JSON.stringify(got));};
+   const show=()=>page.evaluate(()=>{for(let e=document.querySelector('#gallery93');e;e=e.parentElement)if(e.tagName==='DETAILS')e.open=true;}),rename=text=>page.evaluate(text=>{const e=document.querySelector('#galleryList93 li[data-open=true] input');e.value=text;e.dispatchEvent(new Event('change',{bubbles:true}));},text);
+   await page.goto(origin+'/video-studio.html');await page.waitForFunction(()=>document.querySelector('#autosaveState90').textContent==='on');assert.equal(await page.locator('#gallery93').isVisible(),false,'nothing to show at first');
+   await page.setInputFiles('#files',join(temp,'red.mp4'));await ready();await show();
+   await settle(r=>r.length===1&&r[0].open&&r[0].cover,'the first project with its picture');await rename('Holiday <b>');await settle(r=>r[0].name==='Holiday <b>','the name');
+   // A change afterwards keeps the name and the picture.
+   await page.locator('#end').fill('1.5');await page.locator('#trim').click();const [first]=await settle(r=>/0:01/.test(r[0].facts),'the new length');assert.equal(first.name,'Holiday <b>');assert.equal(first.cover,true);
+   // A new project leaves the first one alone.
+   await Promise.all([page.waitForNavigation(),page.locator('#galleryNew93').click()]);await settle(r=>r.length===1&&!r[0].open,'an empty editor');
+   assert.equal(await page.locator('#continue90').isVisible(),false,'a new project is not interrupted');assert.equal(await page.locator('#duration').textContent(),'0:00 total');
+   await page.setInputFiles('#files',join(temp,'blue.mp4'));await ready();await show();await settle(r=>r.length===2&&r[0].open&&r[0].cover&&!r[1].open,'two projects');
+   // The older one opens, not the newest.
+   await Promise.all([page.waitForNavigation(),page.locator('#galleryList93 li[data-open=false] button',{hasText:'Open'}).click()]);await ready();
+   assert.match(await page.locator('#clips').textContent(),/red\.mp4/);await show();await settle(r=>r.length===2&&r.find(x=>x.open)?.name==='Holiday <b>','the older one is open');
+   assert.deepEqual(asked,[],'nothing had to be confirmed, because everything was saved');
+   // Deleting the other one keeps the open project.
+   await page.locator('#galleryList93 li[data-open=false] button',{hasText:'Delete'}).click();await settle(r=>r.length===1&&r[0].open,'only the open one');assert.equal(asked.length,1);
+   await page.reload();await page.locator('#continue90').waitFor({state:'visible'});await page.locator('#continueOpen90').click();await ready();assert.match(await page.locator('#clips').textContent(),/red\.mp4/);
+   assert.deepEqual(errors,[]);console.log('PASS',name,'project gallery');
+  }catch(e){failed++;console.log('FAIL',engine===webkit?'WebKit':'Chromium',String(e.stack??e).slice(0,700));}finally{await context.close();}
+ }));
+}finally{if(server.listening)await new Promise(resolve=>server.close(resolve));await rm(temp,{recursive:true,force:true});}
+process.exitCode=failed?1:0;
