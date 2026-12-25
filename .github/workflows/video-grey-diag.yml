@@ -15,7 +15,7 @@ jobs:
       ffprobe: ${{ steps.tools.outputs.ffprobe }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with: {ref: video-studio-picture-retry, persist-credentials: false}
+        with: {ref: video-studio-every-picture, persist-credentials: false}
       - id: tools
         run: bash tools/web-test/video-ci-ffmpeg-macos.sh fetch native-tools
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -31,7 +31,7 @@ jobs:
         part: ['export 5-9', 'offline 5-7']
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with: {ref: video-studio-picture-retry, persist-credentials: false}
+        with: {ref: video-studio-every-picture, persist-credentials: false}
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with: {path: diag, persist-credentials: false}
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
