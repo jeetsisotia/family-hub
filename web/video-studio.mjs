@@ -4254,8 +4254,8 @@ async function renderExport82(p,plan,mime,signal,onProgress){
     const exact={...editorCore.timingFallbackPlan82(p,plan),recordingByteLimit:plan.recordingByteLimit},m=await exactModule();
     return {exact,can:async f=>!!(await m.supportedEncoder52(exact,f,'no-preference')&&await m.supportedAudioEncoder53(exact,f))};
   };
-  // A recording runs against the clock, so joined clips, added sound, 60 FPS and
-  // large frames can drift. Render those exactly first, in the same format only.
+  // A recording runs against the clock and can lose pictures. Render exactly
+  // first, in the same format only.
   let tried=null;
   // Only exact rendering corrects a browser that reads tones lighter than stored.
   const lighter93=async()=>{try{return await(await exactModule()).readsLighter93?.()===true;}catch{return false;}};

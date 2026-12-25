@@ -64,7 +64,7 @@ try{
     const seen=[];for(const f of [clip,file])seen.push(await page.evaluate(async b64=>{const v=document.createElement('video');v.muted=true;v.playsInline=true;v.style.cssText='position:fixed;left:0;top:0;width:64px';document.body.append(v);v.src=URL.createObjectURL(new Blob([Uint8Array.from(atob(b64),c=>c.charCodeAt(0))]));await new Promise((ok,no)=>{v.onloadeddata=ok;v.onerror=()=>no(Error('playback'));});v.currentTime=.5;await new Promise(ok=>{v.onseeked=ok;});await new Promise(ok=>setTimeout(ok,300));const c=document.createElement('canvas');c.width=640;c.height=360;const g=c.getContext('2d');g.drawImage(v,0,0,640,360);const d=g.getImageData(0,32,640,1).data;v.remove();return [32,96,160].map(x=>d[x*4]);},(await readFile(f)).toString('base64')));
     console.log('INFO',name,speed,'played here: clip',seen[0].join(),'saved',seen[1].join());assert.ok(seen[0].every((v,i)=>Math.abs(v-seen[1][i])<=6),'saved file looks different here: '+JSON.stringify(seen));
     assert.equal(facts.audio,webm?'opus':'aac');
-    assert.ok(Math.abs(facts.seconds-want)<.25,'length');assert.ok(facts.frames>want*20,'frames');
+    assert.ok(Math.abs(facts.seconds-want)<.25,'length');assert.equal(facts.frames,want*30,'every picture is there');
     // The sound keeps its pitch at every speed and is not silent.
     // A tool error must never read as silence, so its exit code is checked.
     const heard=spawnSync('ffmpeg',['-nostdin','-loglevel','error','-ss','0.2','-t','0.5','-i',file,'-map','0:a','-ac','1','-ar','48000','-f','f32le','-'],{timeout:30000,maxBuffer:32*1024*1024});
