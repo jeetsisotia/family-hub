@@ -1634,6 +1634,37 @@ test('W78 bounded WAV preview uses local PCM clock, trim, gain, one recovery and
  assert.deepEqual(calls.voices[1].args,[0,1.5,2.5]);assert.equal(calls.decodes,1);
  ctx.previewStop();assert.equal(nodes.size,0);assert.ok(calls.voices[1].stopped);assert.ok(calls.voices.every(v=>v.disconnected));assert.equal(entry.pcm,null);
 });
+test('W89 a slow picture realigns decoded sound every time; sound that really ends early still stops after one retry',async()=>{
+ const start=async()=>{
+  const h=await audioHarness({pcmSupport:true}),bytes=previewWavFixture(),source={id:'wav',name:'sound.wav',type:'audio/wav',size:bytes.byteLength,duration:4};
+  h.sources.set('wav',{file:{size:bytes.byteLength,arrayBuffer:async()=>bytes},url:'blob:wav'});
+  h.ctx.owner=h.m.addImportedAudio(h.ctx.owner,source,'sound',0);await h.ctx.primeAudioPreview();
+  h.player.paused=false;h.ctx.syncAudioPreview();await new Promise(resolve=>setImmediate(resolve));
+  const {mixer,nodes}=h.ctx.audioState();return {...h,mixer,entry:nodes.get('sound')};
+ };
+ const {ctx,player,calls,mixer,entry}=await start();
+ // The picture waits: no sound is repeated over a still frame.
+ mixer.context.currentTime=.5;assert.equal(ctx.syncAudioPreview(),true);assert.equal(entry.gain.gain.value,0);assert.equal(calls.voices.length,1);
+ // It moves at half speed: each time the sound restarts exactly at the picture.
+ for(let i=1;i<=6;i++){
+  mixer.context.currentTime=.5*i+.3;player.currentTime=3+.25*i;
+  assert.equal(ctx.syncAudioPreview(),true,'correction '+i);
+  assert.ok(Math.abs(calls.voices.at(-1).args[1]-(1+.25*i))<1e-9);assert.equal(calls.voices.length,i+1);assert.equal(entry.gain.gain.value,1);
+  assert.equal(calls.voices[i-1].stopped,true);
+ }
+ assert.equal(calls.decodes,1);
+ // A picture that never keeps up, or never moves, stops with a reason.
+ for(const rate of [.5,0]){
+  const slow=await start();let t=0,ok=true;
+  while(ok&&t<30){t+=.1;slow.mixer.context.currentTime=t;slow.player.currentTime=3+Math.min(2.8,rate*t*.1);ok=slow.ctx.syncAudioPreview();}
+  assert.equal(ok,false);assert.ok(t>9.9&&t<12.5,'stopped at '+t);assert.match(slow.calls.status.at(-1),/could not keep up/);assert.equal(slow.ctx.audioState().nodes.size,0);
+ }
+ const bad=await start();
+ for(const [t,ok] of [[.3,true],[.6,false]]){
+  bad.mixer.context.currentTime=t;bad.player.currentTime=3+t;bad.calls.voices.at(-1).onended();assert.equal(bad.ctx.syncAudioPreview(),ok);
+ }
+ assert.match(bad.calls.status.at(-1),/lost synchronization after recovery/);
+});
 test('W78 invalid WAV falls back to streaming and cancelled decode cannot start PCM',async()=>{
  for(const cancel of [false,true]){
   const {ctx,m,player,calls,sources,releaseDecode}=await audioHarness({pcmSupport:true,deferDecode:cancel});

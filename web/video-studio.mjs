@@ -3187,8 +3187,20 @@ function syncAudioPreview(){
         if(entry.pcmEnded||Math.abs(expected-item.sourceTime)>.2){
           entry.gain.gain.value=0;
           if(t.end-item.sourceTime<=.05)continue;
-          if(entry.endRecovered)throw new Error('Independent PCM audio lost synchronization after recovery.');
-          entry.endRecovered=true;stopPreviewBuffer(entry);entry.ready=false;activateIndependentNode(entry);
+          // Sound that stops before its own end is a fault and gets one retry.
+          // A picture running behind the sound is only a slow moment: line the
+          // sound up again each time, and stay silent while the picture waits.
+          // Ten seconds without one steady second means it cannot keep up.
+          if(entry.pcmEnded&&expected<Math.min(t.end,entry.pcm.duration)-.2){
+            if(entry.endRecovered)throw new Error('Independent PCM audio lost synchronization after recovery.');
+            entry.endRecovered=true;
+          }else{
+            const now=audioMixer.context.currentTime,played=now-entry.pcmStart,waiting=Math.abs(item.sourceTime-entry.pcmOffset)<.02;
+            if(!waiting&&(played>=1||entry.driftSince===undefined))entry.driftSince=now;
+            if(now-(waiting?entry.pcmStart:entry.driftSince)>10)throw new Error('The picture could not keep up with the sound. Close other apps or tabs, then tap Play.');
+            if(waiting)continue;
+          }
+          stopPreviewBuffer(entry);entry.ready=false;activateIndependentNode(entry);
         }else entry.gain.gain.value=item.gain;
         continue;
       }
