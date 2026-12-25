@@ -1,5 +1,7 @@
 package com.familyhub.app.work
 
+import com.familyhub.app.notify.registerIfAbsent
+import com.familyhub.app.notify.policy.Category as AlertCategory
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
@@ -54,7 +56,7 @@ class ChatWorker(appContext: Context, params: WorkerParameters) : CoroutineWorke
         private fun ensureChannel(ctx: Context) {
             if (Build.VERSION.SDK_INT >= 26) {
                 val nm = ctx.getSystemService(NotificationManager::class.java)
-                nm.createNotificationChannel(NotificationChannel(CHANNEL, "Family chat", NotificationManager.IMPORTANCE_DEFAULT))
+                nm.registerIfAbsent(NotificationChannel(CHANNEL, "Family chat", NotificationManager.IMPORTANCE_DEFAULT), AlertCategory.CHAT_MESSAGE)
             }
         }
     }
