@@ -28,10 +28,23 @@ try{
    const ready=n=>page.waitForFunction(n=>document.querySelectorAll('#clips li').length===n&&!document.querySelector('#editor').disabled,n),look=()=>page.evaluate(()=>document.documentElement.dataset.studio??'current');
    await page.goto(url);await page.locator('#tryLook93').waitFor();assert.equal(await look(),'current','the current look is the default');
    for(let i=0;i<2;i++){await page.locator('#files').setInputFiles(join(temp,i+'.mp4'));await ready(i+1);}
-   await page.locator('#title').fill('Same edit');await page.locator('#title').blur();await ready(2);
+   await page.locator('#title').fill('Same edit');
+   // Leaving in the moment before a change is stored asks first; afterwards it does not.
+   const leave=()=>page.evaluate(()=>{const e=new Event('beforeunload',{cancelable:true});window.dispatchEvent(e);return e.defaultPrevented;});
+   assert.equal(await page.evaluate(()=>{document.querySelector('#title').blur();const e=new Event('beforeunload',{cancelable:true});window.dispatchEvent(e);return [document.querySelector('#autosaveState90').textContent,e.defaultPrevented].join();}),'saving…,true','leaving asks while a change waits');
+   await page.waitForFunction(()=>/^saved \d/.test(document.querySelector('#autosaveState90').textContent));assert.equal(await leave(),false,'nothing waits, so no question');await ready(2);
    // There, with the project open.
    await page.locator('#tryLook93').click();await page.waitForSelector('#stage91');assert.equal(await look(),'new');await ready(2);
    assert.equal(await page.locator('#title').inputValue(),'Same edit');assert.equal(await page.locator('#tryLook93').isVisible(),false);
+   // The main screen says whether the edit is on the device.
+   const saved=()=>page.locator('#saved93').textContent();
+   await page.waitForFunction(()=>/^Saved \d/.test(document.querySelector('#saved93').textContent));assert.equal(await page.locator('#saved93').isVisible(),true);
+   assert.equal(await page.evaluate(async()=>{const e=document.querySelector('#title');e.value='Same edit!';for(const t of ['input','change'])e.dispatchEvent(new Event(t,{bubbles:true}));await Promise.resolve();return document.querySelector('#saved93').textContent;}),'Saving…');
+   await page.evaluate(()=>{const e=document.querySelector('#title');e.value='Same edit';for(const t of ['input','change'])e.dispatchEvent(new Event(t,{bubbles:true}));});await page.waitForFunction(()=>/^Saved \d/.test(document.querySelector('#saved93').textContent));
+   // A second tab is mentioned in both, until one of them closes.
+   assert.equal(await page.locator('#twoTabs93').isVisible(),false);
+   {const other=await browser.newPage();await other.goto(url);await other.locator('#twoTabs93').waitFor();await page.bringToFront();await page.locator('#twoTabs93').waitFor();
+    await other.close({runBeforeUnload:true});await page.locator('#twoTabs93').waitFor({state:'hidden'});}
    // Remembered after a reload.
    await page.waitForFunction(()=>/saved \d/.test(document.querySelector('#autosaveState90').textContent));
    await page.reload();await page.waitForSelector('#stage91');assert.equal(await look(),'new','the choice is remembered');
@@ -40,7 +53,7 @@ try{
    // Not saved: asks, and staying keeps everything.
    await page.locator('#menu91').click();await page.locator('#chips91 button',{hasText:'Settings'}).click();
    await page.evaluate(()=>{const e=document.querySelector('#autosaveOn90');e.checked=false;e.dispatchEvent(new Event('change',{bubbles:true}));});
-   await page.locator('#backLook93').click();await page.waitForTimeout(400);assert.equal(asked.length,1);assert.match(asked[0],/not fully saved/);assert.equal(await look(),'new');assert.equal(await page.locator('#clips li').count(),2);
+   await page.locator('#backLook93').click();await page.waitForTimeout(400);assert.equal(asked.length,1);assert.match(asked[0],/not fully saved/);assert.equal(await saved(),'Saving is off');assert.equal(await look(),'new');assert.equal(await page.locator('#clips li').count(),2);
    await page.evaluate(()=>{const e=document.querySelector('#autosaveOn90');e.checked=true;e.dispatchEvent(new Event('change',{bubbles:true}));});
    // Back, with the same edit open and no question.
    await page.locator('#backLook93').click();await page.waitForFunction(()=>!document.documentElement.dataset.studio&&document.querySelectorAll('#clips li').length===2&&!document.querySelector('#editor').disabled);

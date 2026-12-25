@@ -4157,7 +4157,7 @@ async function recordSequence(plan,mime,signal,onProgress){
       checkLive('recording');
     }
     signalCheck(signal);editorCore.verifyFrameCadence51(plan,drawCount);if(recorder.state!=='inactive')recorder.stop();
-    await Promise.race([stopped,new Promise((_,reject)=>{timeout=setTimeout(()=>reject(new Error('Encoder did not finish.')),10000);})]);
+    await Promise.race([stopped,new Promise((_,reject)=>{timeout=setTimeout(()=>reject(Object.assign(new Error('The recorder did not finish. No file was saved.'),{realtimeTiming:true})),10000);})]);
     signalCheck(signal);if(recordingError)throw recordingError;
     const type=recorder.mimeType||recordedType||chunks[0]?.type||'';
     if(!/^video\/(mp4|webm)(;|$)/i.test(type)||type.split(';')[0].toLowerCase()!==mime.split(';')[0].toLowerCase())throw new Error('Unexpected recording format.');
@@ -4179,7 +4179,7 @@ async function recordSequence(plan,mime,signal,onProgress){
         throw new Error('The recorded ending could not be decoded. No file was saved.');
       signalCheck(signal);
       const decodedDuration=probe.duration;
-      verifyRecordedFrames88(await recordedFrameTimes88(blob,{format:verification.format,signal}),{duration:plan.duration,fps:plan.fps??30});signalCheck(signal);
+      const seen93=verifyRecordedFrames88(await recordedFrameTimes88(blob,{format:verification.format,signal}),{duration:plan.duration,fps:plan.fps??30});signalCheck(signal);
       if(verification.format==='webm'){
         const finalized=await finalizeRecordedWebm82(blob,decodedDuration,{signal});
         if(finalized!==blob){
@@ -4189,7 +4189,7 @@ async function recordSequence(plan,mime,signal,onProgress){
         }
       }
       await verifyRecordedSound92(blob,plan,signal);
-      signalCheck(signal);diskTransferred=!!disk;return {blob,ext:type.toLowerCase().startsWith('video/mp4')?'mp4':'webm',duration:decodedDuration,verification,...(disk?{release:()=>disk.dispose()}: {})};
+      signalCheck(signal);diskTransferred=!!disk;return {blob,ext:type.toLowerCase().startsWith('video/mp4')?'mp4':'webm',duration:decodedDuration,verification,...(seen93?.frames<plan.duration*(plan.fps??30)*.95?{rate93:Math.floor(seen93.frames/plan.duration)}:{}),...(disk?{release:()=>disk.dispose()}: {})};
     }finally{unload(probe);URL.revokeObjectURL(url);}
   }catch(error){
     // A finished recording this browser cannot read back is never offered. It
@@ -4254,8 +4254,8 @@ async function renderExport82(p,plan,mime,signal,onProgress){
     const exact={...editorCore.timingFallbackPlan82(p,plan),recordingByteLimit:plan.recordingByteLimit},m=await exactModule();
     return {exact,can:async f=>!!(await m.supportedEncoder52(exact,f,'no-preference')&&await m.supportedAudioEncoder53(exact,f))};
   };
-  // A recording runs against the clock, so joined clips, added sound, 60 FPS and
-  // large frames can drift. Render those exactly first, in the same format only.
+  // A recording runs against the clock and can lose pictures. Render exactly
+  // first, in the same format only.
   let tried=null;
   // Only exact rendering corrects a browser that reads tones lighter than stored.
   const lighter93=async()=>{try{return await(await exactModule()).readsLighter93?.()===true;}catch{return false;}};
@@ -4606,7 +4606,7 @@ $('export').onclick=async()=>{
     if(token!==generation||controller.signal.aborted){if(r.release)resultCleanup54=r.release().catch(()=>{});return;}
     resultRelease54=r.release??null;
     const file=new File([r.blob],'sarah-video-edited.'+r.ext,{type:r.blob.type});
-    showResult(file,plan.width+' × '+plan.height+' · '+r.duration.toFixed(2)+' s · '+(r.blob.size/1048576).toFixed(1)+' MB · '+r.ext.toUpperCase()+' · '+(plan.fps??30)+(r.preferredExact91?' FPS fixed timestamps · mixed audio. Rendered frame by frame for exact timing. Review after saving.':r.timingFallback82?' FPS fixed timestamps · mixed audio. Re-rendered frame by frame because '+(r.unverified88?'the real-time recording could not be verified':'real-time recording could not keep up')+'. Review after saving.':plan.offline52?(plan.offlineAudio53?' FPS fixed timestamps · mixed audio. Review after saving.':' FPS fixed timestamps · video only. Review after saving.'):' FPS target. Audio and colour quality must be reviewed after saving.')+(r.verification?' '+verificationLabel55(r.verification)+'. '+compatibility90(r.verification):'')+(r.lighter93?' Dark colours may look slightly lighter than in your clip, because this browser recorded them live.':''));
+    showResult(file,plan.width+' × '+plan.height+' · '+r.duration.toFixed(2)+' s · '+(r.blob.size/1048576).toFixed(1)+' MB · '+r.ext.toUpperCase()+' · '+(plan.fps??30)+(r.preferredExact91?' FPS fixed timestamps · mixed audio. Rendered frame by frame for exact timing. Review after saving.':r.timingFallback82?' FPS fixed timestamps · mixed audio. Re-rendered frame by frame because '+(r.unverified88?'the real-time recording could not be verified':'real-time recording could not keep up')+'. Review after saving.':plan.offline52?(plan.offlineAudio53?' FPS fixed timestamps · mixed audio. Review after saving.':' FPS fixed timestamps · video only. Review after saving.'):' FPS target. Audio and colour quality must be reviewed after saving.')+(r.verification?' '+verificationLabel55(r.verification)+'. '+compatibility90(r.verification):'')+(r.rate93?' This device kept about '+r.rate93+' of the '+(plan.fps??30)+' pictures a second. Close other apps, or choose a smaller size, for smoother motion.':'')+(r.lighter93?' Dark colours may look slightly lighter than in your clip, because this browser recorded them live.':''));
     status(plan.stream54?'Disk recording ready. Save the video before editing, clearing or closing this page.':'Local recording ready to save. Source video unchanged.');
   }catch(e){if(token===generation){discardResult();status(controller.signal.aborted?'Export cancelled. No partial file saved.':errorText(e));}}
   finally{if(typeof releaseExportWake66==='function')releaseExportWake66(wake);if(exportAbort===controller){exportAbort=null;$('export-panel').hidden=true;sync();}}
@@ -6045,6 +6045,7 @@ function autosaveState90(text,why=''){
   if(why)text+=' · details';if(ui.state.textContent!==text)ui.state.textContent=text;
   if(text==='saving…')return;autosave90.shown=text;ui.why.textContent=why;ui.why.hidden=!why;
 }
+const savedAt90=time=>'saved '+new Date(time).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
 async function autosaveStore90(){
   const a=autosave90;if(a.store)return a.store;
   a.opening??=(async()=>{a.module??=await import('./video-autosave.mjs');a.store=await a.module.openAutosave90();return a.store;})().finally(()=>{a.opening=null;});
@@ -6083,7 +6084,7 @@ function flushAutosave90(){
       const names=row.missing.map(id=>prepared.sources.find(s=>s.id===id)?.name);
       const several=names.length>1;
       if(names.length)autosaveState90('edit saved, '+names.length+(several?' files':' file')+' not kept',(refused?'This browser would not keep ':'There is not enough space for ')+names[0]+(several?' and '+(names.length-1)+' more':'')+(refused?' (normal in Private Browsing)':'')+'. You will need to choose '+(several?'them':'it')+' again after a reload.');
-      else autosaveState90('saved '+new Date(row.time).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}));
+      else autosaveState90(savedAt90(row.time));
       // Ask the browser not to evict saved edits. Firefox shows a prompt, so skip it there.
       if(!a.persisted&&!/Firefox/.test(navigator.userAgent)){a.persisted=true;void navigator.storage?.persist?.().catch?.(()=>{});}
     }catch(e){if(epoch===a.epoch&&e?.name!=='AbortError'){a.last=snapshot;autosaveState90('not saved',errorText(e));}}
@@ -6139,8 +6140,10 @@ async function continueAutosave90(){
     // These are this browser's own copies of the originals, checked above.
     $('draftConfirm').checked=true;restoreDraft();
     if(draftJob)throw new Error($('draftStatus').textContent);
-    if(empty){a.id=row.id;a.revision=row.revision;a.last=project();}
-    a.offer=null;ui.offer.hidden=true;autosaveState90('on');
+    a.offer=null;ui.offer.hidden=true;
+    // Exactly what is stored: nothing waits to be saved.
+    if(empty){a.id=row.id;a.revision=row.revision;a.last=project();if(!a.saving){clearTimeout(a.timer);a.timer=null;a.pending=null;}}
+    autosaveState90(!empty?'on':row.missing.length?'edit saved, some files not kept':savedAt90(row.time));
   }catch(e){if(draftJob)cancelDraft();ui.info.textContent=errorText(e);}
   finally{buttons.forEach(b=>b.disabled=false);}
 }
@@ -6168,6 +6171,30 @@ function initAutosave90(){
 }
 initRecovery63();
 initAutosave90();
+// A change is stored a moment after it is made. Leaving before that asks first.
+window.addEventListener('beforeunload',event=>{
+  const a=autosave90;if(a.left||!a.on||!a.pending&&!a.saving)return;
+  void flushAutosave90();event.preventDefault();event.returnValue='';
+});
+// Two open tabs share Safari's graphics process and can stop each other, so
+// say it when there is a second one. Only "I am here" is sent, on this device.
+{
+  const box=$('twoTabs93'),me=uuid(),others=new Set();let channel=null,closed=false;
+  try{channel=box&&typeof BroadcastChannel==='function'?new BroadcastChannel('sarah-video-tabs'):null;}catch{}
+  if(channel){
+    const show=()=>{if(!others.size)closed=false;box.hidden=closed||!others.size;},say=type=>{try{channel.postMessage({type,id:me});}catch{}};
+    channel.onmessage=({data})=>{
+      if(typeof data?.id!=='string'||data.id===me||!['hello','here','bye'].includes(data.type))return;
+      if(data.type==='bye')others.delete(data.id);else others.add(data.id);
+      if(data.type==='hello')say('here');show();
+    };
+    // A tab that crashed cannot say goodbye, so ask again on every return.
+    const ask=()=>{others.clear();say('hello');setTimeout(show,800);};
+    $('twoTabsClose93').onclick=()=>{closed=true;show();};
+    window.addEventListener('pagehide',()=>say('bye'));window.addEventListener('pageshow',e=>{if(e.persisted)ask();});
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden)ask();});ask();
+  }
+}
 initMedia61();
 initTimelineEdits();
 initVisualTimeline();
@@ -6192,6 +6219,7 @@ async function leaveNewLook93(){
     try{const row=a.id&&(await a.store.list()).find(r=>r.id===a.id);kept=!!row&&!row.missing.length&&a.last===project();}catch{}
   }
   if(!kept&&!confirm('This edit is not fully saved on this device. Going back now would lose it or ask for your videos again. Go back anyway?'))return;
+  a.left=true; // asked already
   a.module??=await import('./video-autosave.mjs');
   if(kept&&project().clips.length)a.module.reopenNext93(a.id);
   a.module.rememberLook93('current');const url=new URL(location.href);url.searchParams.delete('studio');location.replace(url.href);

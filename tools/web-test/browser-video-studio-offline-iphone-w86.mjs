@@ -7,7 +7,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createRequire} from 'node:module';
-import {logExportPath82} from './video-browser-export-fallback.mjs';
+import {logExportPath82,recorderFirst93} from './video-browser-export-fallback.mjs';
 const {chromium,webkit}=createRequire(import.meta.url)('playwright');
 const temp=await mkdtemp(join(tmpdir(),'sarah-iphone-'));
 const server=createServer(async(req,res)=>{
@@ -47,7 +47,7 @@ try{
    try{
      for(const c of cases){
        const what=name+' '+c.ext+' rotated '+c.angle+' '+c.engine;
-       const page=await browser.newPage({viewport:{width:390,height:844},acceptDownloads:true}),errors=[];
+       const page=await browser.newPage({viewport:{width:390,height:844},acceptDownloads:true}),errors=[];if(name==='Chromium'&&c.engine==='realtime')await recorderFirst93(page);
        page.on('pageerror',e=>errors.push(e.message));await page.route('**/*',r=>(r.request().url().startsWith(origin+'/')||r.request().url().startsWith('blob:'+origin+'/'))?r.continue():r.abort());
        await page.addInitScript(()=>document.addEventListener('change',e=>{if(e.target.id==='files')window.__clip=e.target.files[0];},true));
        await page.goto(origin+'/video-studio.html');await page.waitForFunction(()=>!document.querySelector('#files').disabled&&/Choose videos/.test(document.querySelector('#status').textContent));

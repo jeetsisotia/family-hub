@@ -9,6 +9,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createRequire} from 'node:module';
+import {recorderFirst93} from './video-browser-export-fallback.mjs';
 import {selectedEngines} from './video-browser-engines.mjs';
 const {chromium,webkit}=createRequire(import.meta.url)('playwright');
 const temp=await mkdtemp(join(tmpdir(),'sarah-breaks-')),web=new URL('../../web/',import.meta.url);
@@ -32,8 +33,8 @@ try{
  for(const [name,engine] of selectedEngines([['Chromium',chromium],['WebKit',webkit]])){
   let browser;try{
    browser=await engine.launch({headless:process.env.VIDEO_NATIVE_HEADED!=='1'});
-   const open=async(files,setup)=>{
-    const page=await browser.newPage({viewport:{width:390,height:844},acceptDownloads:true});page.errors=[];page.on('pageerror',e=>page.errors.push(e.message));if(setup)await page.addInitScript(setup);
+   const open=async(files,setup,live=false)=>{
+    const page=await browser.newPage({viewport:{width:390,height:844},acceptDownloads:true});page.errors=[];page.on('pageerror',e=>page.errors.push(e.message));if(live)await recorderFirst93(page);if(setup)await page.addInitScript(setup);
     await page.goto(origin+'/video-studio.html');
     for(const [i,f] of files.entries()){await page.locator('#files').setInputFiles(join(temp,f));await page.waitForFunction(n=>document.querySelectorAll('#clips li').length===n&&!document.querySelector('#editor').disabled,i+1);}
     return page;
@@ -74,17 +75,21 @@ try{
    // unavailable the only right answer is a refusal: check it, then try again.
    {let page;for(let attempt=1;;attempt++){
      page=await open(['0.mp4'],()=>{if(typeof VideoEncoder!=='function')return;const real=VideoEncoder.isConfigSupported.bind(VideoEncoder);window.__live=true;VideoEncoder.isConfigSupported=async c=>window.__live?{supported:false,config:c}:real(c);});await start(page);
-     try{await moving(page);break;}catch(e){
+     // Leaving and asking whether the export still runs is one step, so an end after it is never taken for an earlier one.
+     let left=false;try{await moving(page);left=await page.evaluate(()=>{if(document.querySelector('#export-panel').hidden)return false;Object.defineProperty(document,'hidden',{configurable:true,get:()=>true});Object.defineProperty(document,'visibilityState',{configurable:true,get:()=>'hidden'});document.dispatchEvent(new Event('visibilitychange'));return true;});if(left)break;throw Error('the export ended before the page left: '+await text(page));}catch(e){
       const said=await text(page);if(attempt===3||!await page.locator('#export-panel').isHidden()||!/^(Playback time jumped during export|This device plays the video slower than real time|Decoded playback was interrupted|Playback did not start in time|Playback advanced before capture could start|Audio and video clocks diverged)/.test(said))throw e;
       assert.match(said,/No file was saved/);assert.equal(await page.locator('#download').isVisible(),false,'a refused recording is not offered');assert.deepEqual(page.errors,[]);console.log('INFO',name,'refused before the page left:',said.slice(0,120));await page.close();
      }
     }
-    await hide(page,true);await page.waitForTimeout(500);assert.equal(await page.locator('#export-panel').isHidden(),false);await page.evaluate(()=>{window.__live=false;});await hide(page,false);
+    await page.waitForTimeout(500);assert.equal(await page.locator('#export-panel').isHidden(),false);await page.evaluate(()=>{window.__live=false;});await hide(page,false);
     await page.waitForFunction(()=>/starts again/.test(document.querySelector('#status').textContent));await done(page);assert.equal(await page.locator('#download').isVisible(),true,await text(page));const path=await save(page,'again');assert.ok(Math.abs(frames(path)-60)<=20);assert.ok(loud(path)>.05);assert.deepEqual(page.errors,[]);await page.close();}
    console.log('PASS',name,'an export survives leaving the page');
    // 5. A recorder that gets no sound: rendered exactly instead, never saved silent.
-   {const page=await open(['0.mp4'],()=>{const real=AudioNode.prototype.connect;AudioNode.prototype.connect=function(to,...rest){return typeof MediaStreamAudioDestinationNode==='function'&&to instanceof MediaStreamAudioDestinationNode?to:real.call(this,to,...rest);};});
+   {const page=await open(['0.mp4'],()=>{const real=AudioNode.prototype.connect;AudioNode.prototype.connect=function(to,...rest){return typeof MediaStreamAudioDestinationNode==='function'&&to instanceof MediaStreamAudioDestinationNode?to:real.call(this,to,...rest);};},true);
     await start(page);await done(page);const visible=await page.locator('#download').isVisible();if(visible)assert.ok(loud(await save(page,'silent'))>.05,'the saved file has sound');else assert.match(await text(page),/No file was saved/);console.log('INFO',name,visible?'rendered exactly instead':'refused');await page.close();}
+   // 6. A recorder that never reports its end: rendered exactly instead, or refused with a reason.
+   {const page=await open(['0.mp4'],()=>{const real=MediaRecorder.prototype.stop;MediaRecorder.prototype.stop=function(){this.onstop=null;return real.call(this);};},true);
+    await start(page);await done(page);if(await page.locator('#download').isVisible()){assert.match(await page.locator('#result-details').textContent(),/frame by frame/);assert.equal(frames(await save(page,'unfinished')),60);}else assert.match(await text(page),/No file was saved/);assert.deepEqual(page.errors,[]);await page.close();}
    console.log('PASS',name,'a silent recording is not saved');
   }catch(e){failed++;console.log('FAIL',name,String(e.stack??e).slice(0,700));}finally{await browser?.close();}
  }
