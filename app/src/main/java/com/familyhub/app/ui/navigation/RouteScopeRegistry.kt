@@ -22,6 +22,8 @@ object RouteScopeRegistry {
     )
 
     val both: Set<String> = setOf(
+        "chats",
+        "calls",
         "finance",
         "transactions",
         "accounts_home",
@@ -88,8 +90,6 @@ object RouteScopeRegistry {
         "habits",
         "capture_inbox",
         "weekly_brief",
-        "chats",
-        "calls",
         "orders",
         "wishlist",
         "agent_cab",
