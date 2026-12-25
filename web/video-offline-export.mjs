@@ -210,6 +210,39 @@ export async function supportedEncoder52(plan,format,hardware,Encoder=globalThis
 }
 function check(signal){if(signal?.aborted)throw new DOMException('Offline export cancelled.','AbortError');}
 function bounded(work,signal,ms=12000){return new Promise((resolve,reject)=>{let done=false,timer;const cancel=()=>finish(new DOMException('Offline export cancelled.','AbortError'));const finish=(err,v)=>{if(done)return;done=true;clearTimeout(timer);signal?.removeEventListener('abort',cancel);err?reject(err):resolve(v);};timer=setTimeout(()=>finish(new Error('Offline encoder timed out.')),ms);signal?.addEventListener('abort',cancel,{once:true});Promise.resolve(work).then(v=>finish(null,v),finish);if(signal?.aborted)cancel();});}
+// W93: Safari on Apple devices reads video with a 1.961 gamma and hands out sRGB:
+// grey 64 arrives as 73. The preview then looks as Safari's own player shows it,
+// but a file made from those pictures is lightened again wherever it plays.
+// This small clip (greys 32, 64, 128, 192) shows whether this browser does it.
+const TONES93='AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAL+bW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6AAAAfQAAQAAAQAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAk10cmFrAAAAXHRraGQAAAADAAAAAAAAAAAAAAABAAAAAAAAAfQAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAKAAAABgAAAAAAAkZWR0cwAAABxlbHN0AAAAAAAAAAEAAAH0AAAAAAABAAAAAAHFbWRpYQAAACBtZGhkAAAAAAAAAAAAAAAAAAAoAAAAFABVxAAAAAAALWhkbHIAAAAAAAAAAHZpZGUAAAAAAAAAAAAAAABWaWRlb0hhbmRsZXIAAAABcG1pbmYAAAAUdm1oZAAAAAEAAAAAAAAAAAAAACRkaW5mAAAAHGRyZWYAAAAAAAAAAQAAAAx1cmwgAAAAAQAAATBzdGJsAAAAuHN0c2QAAAAAAAAAAQAAAKhhdmMxAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAKAAYABIAAAASAAAAAAAAAABDExhdmMgbGlieDI2NAAAAAAAAAAAAAAAAAAAAAAAAAAAGP//AAAALmF2Y0MBQsAK/+EAFmdCwArcKNsBEAAAAwAQAAADAUDxIngBAAVozg8sgAAAABBwYXNwAAAAAQAAAAEAAAAUYnRydAAAAAAAABuQAAAbkAAAABhzdHRzAAAAAAAAAAEAAAAFAAAEAAAAABxzdHNjAAAAAAAAAAEAAAABAAAABQAAAAEAAAAoc3RzegAAAAAAAAAAAAAABQAAAFUAAABZAAAAWQAAAFkAAABZAAAAFHN0Y28AAAAAAAAAAQAAAy4AAAA9dWR0YQAAADVtZXRhAAAAAAAAACFoZGxyAAAAAAAAAABtZGlyYXBwbAAAAAAAAAAAAAAAAAhpbHN0AAAACGZyZWUAAAHBbWRhdAAAAFFliIQEvJigADKjJ/4f+HwQCgAHvJBDJyYoAAr9SckEgOAAIIIAAgSckEsnXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXgAAABVZYiCAX///8PRQABQf8n/h/4fBAKAAIC3kghk5MUAAa3pP/D/w+CYUAAQLvJBPJ111111111111111111111111111111111111111111111111114AAAAFVliIQF////D0UAAUH/J/4f+HwQCgACAt5IIZOTFAAGt6T/w/8PgmFAAEC7yQTyddddddddddddddddddddddddddddddddddddddddddddddddddeAAAAAVWWIggF////D0UAAUH/J/4f+HwQCgACAt5IIZOTFAAGt6T/w/8PgmFAAEC7yQTyddddddddddddddddddddddddddddddddddddddddddddddddddeAAAABVZYiEBf///w9FAAFB/yf+H/h8EAoAAgLeSCGTkxQABrek/8P/D4JhQABAu8kE8nXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXgA==';
+export const toneTable93=()=>Uint8ClampedArray.from({length:256},(_,v)=>{const x=v/255,light=x<=.04045?x/12.92:((x+.055)/1.055)**2.4;return Math.round(255*light**(1/1.961));});
+export function shifted93(greys){return greys.length===4&&[35,73,140,200].every((v,i)=>Math.abs(greys[i]-v)<=2);}
+let tones93=null;
+export function readsLighter93(){
+  return tones93??=(async()=>{
+    if(typeof document==='undefined'||typeof document.createElement!=='function')return false;
+    const video=document.createElement('video'),c=document.createElement('canvas');let url;
+    try{
+      video.muted=true;video.playsInline=true;video.preload='auto';
+      const ready=new Promise((resolve,reject)=>{video.onseeked=resolve;video.onerror=()=>reject(new Error('Tone check clip'));video.onloadeddata=()=>{video.currentTime=.25;};});
+      url=URL.createObjectURL(new Blob([Uint8Array.from(atob(TONES93),x=>x.charCodeAt(0))],{type:'video/mp4'}));video.src=url;video.load();await bounded(ready,null,4000);
+      c.width=160;c.height=96;const g=c.getContext('2d',{willReadFrequently:true});
+      // The new picture can arrive a moment after the seek has ended.
+      for(let i=0;i<10;i++){
+        let frame=null;try{if(typeof VideoFrame==='function')frame=new VideoFrame(video);}catch{}
+        try{g.drawImage(frame??video,0,0,160,96);}finally{frame?.close();}const row=g.getImageData(0,48,160,1).data,greys=[20,60,100,140].map(x=>row[x*4]);
+        if(greys.some(Boolean))return shifted93(greys);await new Promise(resolve=>setTimeout(resolve,50));
+      }
+      return false;
+    }catch{return false;}
+    finally{video.onseeked=video.onerror=video.onloadeddata=null;video.removeAttribute?.('src');try{video.load();}catch{}if(url)URL.revokeObjectURL(url);c.width=c.height=1;}
+  })();
+}
+// Returns the picture with the tones the clip was stored with.
+function toneFix93(width,height){
+  const c=document.createElement('canvas');c.width=width;c.height=height;const g=c.getContext('2d',{willReadFrequently:true}),table=toneTable93();
+  return {apply(source){g.drawImage(source,0,0,width,height);const image=g.getImageData(0,0,width,height),d=image.data;for(let i=0;i<d.length;i+=4){d[i]=table[d[i]];d[i+1]=table[d[i+1]];d[i+2]=table[d[i+2]];}g.putImageData(image,0,0);return c;},close(){c.width=c.height=1;}};
+}
 // Encodes one small grey picture to learn how this browser stores colour.
 async function fullRange93(config,Encoder,Frame){
   if(typeof document==='undefined')return false;
@@ -230,6 +263,7 @@ export async function encodeOffline52(plan,{format,hardware,signal,draw,onProgre
     try{if((await bounded(Encoder.isConfigSupported(vp9),signal))?.supported)config=vp9;}catch{check(signal);}
   }
   const codec=format==='mp4'?'avc':config.codec==='vp8'?'vp8':'vp9';
+  const tone=await readsLighter93()?toneFix93(plan.width,plan.height):null;check(signal);
   let failure=null,description=null,total=0,isKey=null,color=null;const packets=[];
   const encoder=new Encoder({error:e=>{failure=e;},output:(chunk,meta)=>{try{if(failure)return;color??=meta?.decoderConfig?.colorSpace??null;const desc=meta?.decoderConfig?.description;if(desc&&format==='mp4'){const a=new Uint8Array(desc instanceof ArrayBuffer?desc:desc.buffer,desc.byteOffset??0,desc.byteLength);if(description&&(a.length!==description.length||a.some((v,i)=>v!==description[i])))throw new Error('Encoder changed AVC configuration.');description=a.slice();}
     // Some native encoders round rational timestamps by a microsecond.
@@ -246,7 +280,7 @@ export async function encodeOffline52(plan,{format,hardware,signal,draw,onProgre
     encoder.configure(config);
     for(const [i,f] of frames.entries()){
       check(signal);if(failure)throw failure;
-      const canvas=await draw(f);check(signal);const frame=new Frame(canvas,{timestamp:f.timestamp,duration:f.duration});
+      const drawn=await draw(f);check(signal);const canvas=tone?tone.apply(drawn):drawn,frame=new Frame(canvas,{timestamp:f.timestamp,duration:f.duration});
       try{encoder.encode(frame,{keyFrame:f.key});}finally{frame.close();}
       if(encoder.encodeQueueSize>=8)await bounded(encoder.flush(),signal);if(failure)throw failure;
       // Let storage catch up, so pending video never piles up in memory.
@@ -256,7 +290,7 @@ export async function encodeOffline52(plan,{format,hardware,signal,draw,onProgre
     const media=sink?await sink.finish('application/octet-stream',signal):null;
     const blob=muxVideo52(plan,packets,{format,codec,description,limit,audio,media,color});onProgress(1);
     return {blob,ext:format,duration:frames.length/plan.fps};
-  }finally{try{encoder.close();}catch{}packets.length=0;}
+  }finally{try{encoder.close();}catch{}tone?.close();packets.length=0;}
 }
 
 // W53: PCM is already mixed by the editor. Encode bounded stereo chunks

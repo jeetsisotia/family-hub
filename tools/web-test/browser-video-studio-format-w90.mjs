@@ -59,6 +59,9 @@ try{
     const box=x=>[...spawnSync('ffmpeg',['-nostdin','-loglevel','error','-ss','0.5','-i',file,'-frames:v','1','-vf','crop=iw/20:ih/12:iw*'+x+':ih/24,scale=1:1:flags=area,format=rgb24','-f','rawvideo','-'],{timeout:30000}).stdout];
     const tones={black:box(.025),white:box(.125),grey:box(.225)};console.log('INFO',name,speed,JSON.stringify(tones));
     for(const [tone,want] of [['black',0],['white',255],['grey',64]])assert.ok(tones[tone].length===3&&tones[tone].every(v=>Math.abs(v-want)<=5),tone+' became '+tones[tone]);
+    // The saved file must also look like the clip in this same browser.
+    const seen=[];for(const f of [clip,file])seen.push(await page.evaluate(async b64=>{const v=document.createElement('video');v.muted=true;v.playsInline=true;v.style.cssText='position:fixed;left:0;top:0;width:64px';document.body.append(v);v.src=URL.createObjectURL(new Blob([Uint8Array.from(atob(b64),c=>c.charCodeAt(0))],{type:'video/mp4'}));await new Promise((ok,no)=>{v.onloadeddata=ok;v.onerror=()=>no(Error('playback'));});v.currentTime=.5;await new Promise(ok=>{v.onseeked=ok;});await new Promise(ok=>setTimeout(ok,300));const c=document.createElement('canvas');c.width=640;c.height=360;const g=c.getContext('2d');g.drawImage(v,0,0,640,360);const d=g.getImageData(0,32,640,1).data;v.remove();return [32,96,160].map(x=>d[x*4]);},(await readFile(f)).toString('base64')));
+    console.log('INFO',name,speed,'played here: clip',seen[0].join(),'saved',seen[1].join());assert.ok(seen[0].every((v,i)=>Math.abs(v-seen[1][i])<=6),'saved file looks different here: '+JSON.stringify(seen));
     assert.equal(facts.audio,'aac');
     assert.ok(Math.abs(facts.seconds-want)<.25,'length');assert.ok(facts.frames>want*20,'frames');
     // The sound keeps its pitch at every speed and is not silent.

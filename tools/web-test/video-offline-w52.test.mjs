@@ -5,7 +5,7 @@ import {mkdtemp,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {frameSchedule52,muxVideo52,encodeOffline52,encoderCandidates52,keyframes84} from '../../web/video-offline-export.mjs';
+import {frameSchedule52,muxVideo52,encodeOffline52,encoderCandidates52,keyframes84,toneTable93,shifted93} from '../../web/video-offline-export.mjs';
 const plan=(fps=30)=>({width:64,height:48,duration:1,fps,videoBitrate:500000,segments:[{clip:{start:0,end:1},speed:1,projectStart:0,projectEnd:1}]});
 test('fixed timestamp schedule respects source trims, rates and sequence boundaries',()=>{
  const p={...plan(60),duration:2,segments:[{clip:{start:1,end:3},speed:2,projectStart:0,projectEnd:1},{clip:{start:4,end:4.5},speed:.5,projectStart:1,projectEnd:2}]};
@@ -85,4 +85,12 @@ test('W84 only frames that decode on their own are listed as keyframes, whatever
   const avcc=Uint8Array.of(1,100,0,40,255,225,0);
   for(const bad of [[0,0,0,9,0x65],[0,0,0,0],[0,0]])assert.throws(()=>keyframes84([{data:Uint8Array.from(bad)}],'avc',avcc),/Invalid AVC frame/);
  }finally{await rm(dir,{recursive:true,force:true});}
+});
+
+test('W93 tones: the correction undoes the lighter greys Safari reads, and nothing else triggers it',()=>{
+  const table=toneTable93();
+  // Measured in WebKit 26.5 on macOS: stored 0,31,64,128,192,255 was read as 0,35,73,140,200,255.
+  for(const [read,stored] of [[0,0],[35,31],[73,64],[140,128],[200,192],[255,255]])assert.ok(Math.abs(table[read]-stored)<=1,read+' became '+table[read]);
+  assert.equal(shifted93([35,73,140,200]),true);
+  for(const greys of [[32,64,128,192],[29,62,126,189],[0,0,0,0],[25,56,119,185],[]])assert.equal(shifted93(greys),false);
 });
