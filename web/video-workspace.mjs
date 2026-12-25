@@ -26,17 +26,17 @@ const label=id=>$(id)?.closest('label');
 const PARTS=()=>[
   ['media','Clips',[document.querySelector('.timeline>.bar'),$('import-panel'),$('clips')]],
   ['media','Library',[$('mediaPanel61')]],
-  ['media','Shape',[label('projectAspect'),$('frameHint')]],
-  ['media','Auto edit',[$('autoEditPanel')]],
-  ['media','Highlights',[$('smartPanel')]],
+  ['media','Make it for me',[$('autoEditPanel')]],
+  ['media','Make it for me',[$('smartPanel')]],
   ['menu','Projects',[$('home91'),$('autosave90'),$('draftPanel'),$('recoveryPanel63'),document.querySelector('.project-footer')]],
+  ['menu','Shape',[label('projectAspect'),$('frameHint')]],
   ['menu','Settings',[label('previewQuality66'),$('offlinePanel69'),$('timelineKeys62')]],
   ['edit','Trim',[$('start')?.closest('.pair'),$('trim')]],
   ['edit','Speed',[label('clipSpeed'),$('speedHint')]],
   ['edit','Split, copy or remove',[$('split')?.closest('.tool-group')]],
   ['edit','Order',[$('earlier')?.closest('.tool-group'),$('visualMulti')?.closest('.visual-tools'),$('visualBatchActions'),$('visualReorderHint'),document.querySelector('.touch-cut-nav66')]],
   ['edit','Fine cuts',[$('rippleIn62')?.closest('.visual-tools'),$('slipControls'),$('rollControls'),$('slideControls')]],
-  ['clipfx','Transitions, zoom & pan',[$('motionPanel')]],
+  ['clipfx','Fades, zoom & pan',[$('motionPanel')]],
   ['audio','Clip sound',[label('volume'),$('clipAudioControls')]],
   ['audio','Music & voice files',[$('audioPanel')]],
   ['text','Title',[label('title')]],
@@ -81,6 +81,22 @@ function sliders(){
     label.classList.add('slide93');box.before(slide);
   }
 }
+// Plain words for the headings and notes people meet first. Longer explanations
+// stay, one tap away, so the tools come first.
+const WORDS93=[
+  ['.timeline-title h2','Your clips'],['#draftHeading','Keep a copy'],['#grades>legend','Colour'],['#tone>legend','Light'],['#advanced>legend','Detail and colour ranges'],
+  ['#audioHeading','Music and voice'],['#motionPanel>h3','Fades and movement'],['#visualFadeIn','Fade in',1],['#visualFadeOut','Fade out',1],['#visualDissolve','Blend from previous',1],['#motionZoom','Zoom (%)',1],
+  ['#exportProfile','Size',1],['#export51Controls>summary','More export choices'],['#start','Start (seconds)',1],['#end','End (seconds)',1]
+];
+function words(){
+  for(const [where,text,label] of WORDS93){const e=document.querySelector(where),host=label?e?.closest('label'):e,node=host&&[...host.childNodes].find(n=>n.nodeType===3&&n.textContent.trim());if(node)node.textContent=text;}
+  // Only fixed explanations fold away. Notes with an id carry live messages.
+  for(const n of document.querySelectorAll('.controls p.notice:not([id]),.controls p.auto-edit-note:not([id]),#audioPanel p.notice:not([id]),#draftPanel p:not([id]),#exportCard91 p.notice:not([id])')){
+    if(n.closest('.tip93')||n.textContent.trim().length<70)continue;
+    if(n.closest('#tone,#advanced')&&/not yet available/.test(n.textContent)){n.textContent='Shows in the preview only. Exporting with it is not ready yet.';continue;}
+    const tip=make('details',{className:'tip93'},make('summary',{textContent:'How this works'}));n.before(tip);tip.append(n);
+  }
+}
 const LOOKS93={none:'Original','warm-film':'Warm film','cool-teal':'Cool teal','soft-film':'Soft film',monochrome:'Black & white'};
 // Looks, finish, fades and transitions for every clip at once.
 function wholeCards(editor){
@@ -92,7 +108,7 @@ function wholeCards(editor){
   const part=v=>Math.round(v*100)+'%',time=v=>v?v.toFixed(1)+' s':'Off',note=host=>{const n=make('p',{className:'notice',hidden:true});notes.push(n);host.append(n);};
   parts.looks.append(tiles);field(parts.looks,'mix','Strength',1,.05,part);field(parts.looks,'vignette','Dark edges',1,.05,part);field(parts.looks,'grain','Film grain',1,.05,part);
   parts.looks.append(make('p',{className:'notice',textContent:'Videos with a look, dark edges or grain export at up to 1280 pixels on the long side.'}));note(parts.looks);
-  field(parts.ends,'fadeIn','Fade in at start',5,.1,time);field(parts.ends,'fadeOut','Fade out at end',5,.1,time);field(parts.ends,'dissolve','Blend between clips',2,.1,time);note(parts.ends);
+  field(parts.ends,'fadeIn','Fade in',5,.1,time);field(parts.ends,'fadeOut','Fade out',5,.1,time);field(parts.ends,'dissolve','Blend clips',2,.1,time);note(parts.ends);
   let art='';
   function paint(){
     if(!editor)return;const p=editor.project(),v=wholeVideo93(p),off=!p.clips.length||editor.busy();
@@ -116,7 +132,7 @@ export function startWorkspace91(editor){
   // The export choices sit together on their own screen, the main button last.
   const card=make('div',{id:'exportCard91',className:'exportcard91'},make('h2',{textContent:'Export'}),...[document.querySelector('.export-profile'),$('exportHint'),$('export'),$('export-panel'),$('result'),$('export51Controls')].filter(Boolean));
   main.append(card,make('div',{id:'home91',className:'home91'},document.querySelector('.back')));
-  sliders();const whole=wholeCards(editor);main.append(whole.parts.looks,whole.parts.ends);
+  words();sliders();const whole=wholeCards(editor);main.append(whole.parts.looks,whole.parts.ends);
   const parts=[['effects','Looks',[whole.parts.looks]],['effects','Fades & transitions',[whole.parts.ends]],...PARTS(),...splitPanel($('textPanel'),'text'),...splitPanel($('effects42Panel'),'clipfx')]
     .map(([tab,name,items])=>({tab,name,items:items.filter(Boolean)})).filter(p=>p.items.length);
   // One entry per name, so a tab never lists the same tool twice.

@@ -18,6 +18,8 @@ const server=createServer(async(req,res)=>{
  try{const body=await readFile(new URL(name,web));res.writeHead(200,{'Content-Type':name.endsWith('.html')?'text/html':name.endsWith('.css')?'text/css':'text/javascript'});res.end(body);}catch{res.writeHead(404).end();}
 });
 const files=['one','two','three'].map(n=>join(temp,n+'.mp4'));let failed=0;
+// The new workspace gives this section a plainer title; it must still be there.
+const RENAMED={'SUMMARY:Advanced export & queue':'SUMMARY:More export choices'};
 const controls=page=>page.evaluate(()=>[...document.querySelectorAll('button,select,input,textarea,summary,a')].map(e=>e.id||e.tagName+':'+e.textContent.trim().replace(/^(Automatic saving):.*/,'$1').slice(0,60)));
 const off=page=>page.evaluate(()=>[...document.querySelectorAll('button[id],select[id],input[id],textarea[id]')].filter(e=>e.matches(':disabled')).map(e=>e.id).sort());
 try{
@@ -38,7 +40,7 @@ try{
    for(const step of ['empty','three clips']){
     if(step!=='empty'){await Promise.all([load(old.page),load(now.page)]);await now.page.waitForTimeout(400);}
     const had=await controls(old.page),has=new Set(await controls(now.page));assert.ok(had.length>400,'controls '+had.length);
-    assert.deepEqual(had.filter(c=>!has.has(c)&&!/Jump|^A:(Preview|Timeline|Settings)$/.test(c)),[],step+': lost controls');
+    assert.deepEqual(had.map(c=>RENAMED[c]||c).filter(c=>!has.has(c)&&!/Jump|^A:(Preview|Timeline|Settings)$/.test(c)),[],step+': lost controls');
     const extra=(await off(now.page)).filter(i=>!/91$/.test(i));assert.deepEqual(extra,await off(old.page),step+': on/off state');
    }
    // 2. Every control that works in the current layout can be reached here. Left
@@ -86,7 +88,7 @@ try{
    for(let i=0;i<3;i++){await page.locator('#clips button').nth(i).evaluate(b=>b.click());await page.waitForFunction(i=>document.querySelectorAll('#clips button')[i].getAttribute('aria-pressed')==='true'&&!document.querySelector('#editor').disabled,i);await page.waitForTimeout(150);assert.ok(await saturation()<4,'clip '+(i+1)+' is black and white');}
    await page.locator('#undo').click();await page.waitForFunction(()=>document.querySelector('[data-look=none]').getAttribute('aria-pressed')==='true');await page.waitForTimeout(200);assert.ok(await saturation()>40,'one undo step');
    // A slider and its number box always agree, whichever is used.
-   await page.locator('#switch91,#tabs91 [data-tab=edit]').last().click();await page.locator('#switch91 [data-tab=clipfx]').click();await page.locator('#chips91 button',{hasText:'Transitions'}).click();
+   await page.locator('#switch91,#tabs91 [data-tab=edit]').last().click();await page.locator('#switch91 [data-tab=clipfx]').click();await page.locator('#chips91 button',{hasText:'Fades'}).click();
    const both=()=>page.evaluate(()=>{const n=document.querySelector('#visualFadeIn');return [n.value,n.previousElementSibling.value];});
    await page.evaluate(()=>{const r=document.querySelector('#visualFadeIn').previousElementSibling;r.value='1.5';r.dispatchEvent(new Event('input',{bubbles:true}));});assert.deepEqual(await both(),['1.5','1.5']);
    await page.locator('#visualFadeIn').fill('0.75');assert.deepEqual(await both(),['0.75','0.75']);await page.locator('#visualEffectsApply').click();
