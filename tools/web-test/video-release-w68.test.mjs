@@ -61,29 +61,40 @@ test('W68 changing a shared browser diagnostic helper triggers release checks',a
 });
 
 test('W68 CI partitions cover every fixture exactly once and reject invalid case selections',async()=>{
- const {GROUPS68,selectCases68}=await import('./video-browser-matrix-w68.mjs');
+ const {GROUPS68,SPLIT68,result68,selectCases68}=await import('./video-browser-matrix-w68.mjs'),{selectedEngines}=await import('./video-browser-engines.mjs');
  const workflow=await readFile(new URL('../../.github/workflows/video-export-w55.yml',import.meta.url),'utf8');
- const entries=[...workflow.matchAll(/\{group: ([^,]+), os: [^,]+, case: '([^']+)'\}/g)].map(m=>[m[1],m[2]]);
- assert.equal(entries.length,28);
+ const entries=[...workflow.matchAll(/\{group: ([^,]+), os: ([^,]+), case: '([^']+)'(?:, engine: ([a-z]+))?\}/g)].map(m=>({group:m[1],os:m[2],index:m[3],engine:m[4]}));
+ assert.equal(entries.length,32);assert.equal(entries.length,[...workflow.matchAll(/^\s+- \{group:/gm)].length);
  for(const group of Object.keys(GROUPS68)){
    assert.deepEqual(selectCases68(group),GROUPS68[group]);
    if(group==='smoke')continue; // separate mandatory smoke job
-   const parts=entries.filter(([name])=>name===group).flatMap(([name,index])=>selectCases68(name,index));
-   assert.deepEqual(parts,GROUPS68[group],group);
+   // Every case must run exactly once in EACH engine, in one job or in two halves.
+   for(const engine of ['chromium','webkit']){
+     const parts=entries.filter(e=>e.group===group&&(!e.engine||e.engine===engine)).flatMap(e=>selectCases68(group,e.index)).map(c=>c.join(' '));
+     assert.deepEqual(parts.sort(),GROUPS68[group].map(c=>c.join(' ')).sort(),group+' '+engine);
+   }
  }
+ for(const e of entries.filter(e=>e.engine)){
+   assert.equal(e.os,{chromium:'ubuntu-24.04',webkit:'macos-26-intel'}[e.engine]);
+   for(const [name] of selectCases68(e.group,e.index)){assert.ok(SPLIT68.includes(name),name);assert.match(await readFile(new URL('browser-video-studio-'+name+'.mjs',import.meta.url),'utf8'),/of [^\n]*selectedEngines\(\[\['Chromium',chromium\],\['WebKit',webkit\]\]\)/,name);}
+ }
+ // A half never passes for the wrong browser, for none, or with a skip.
+ assert.equal(result68('half',{status:0,stdout:'PASS Chromium 390'},'Chromium').status,'passed');
+ for(const stdout of ['PASS WebKit 390','','PASS Chromium 390\nPASS WebKit 390','PASS Chromium 390\nSKIP Chromium 1280'])assert.equal(result68('half',{status:0,stdout},'Chromium').status,'partial');
+ assert.throws(()=>selectedEngines([],'safari'),/Unknown/);assert.equal(selectedEngines([['Chromium'],['WebKit']],'').length,2);assert.deepEqual(selectedEngines([['Chromium'],['WebKit']],'webkit'),[['WebKit']]);
  // Both disk-export viewports and the forced slow device stay mandatory.
  assert.deepEqual(GROUPS68.export.filter(([name])=>name==='export-w54').map(([,arg])=>arg),['--width=390','--width=1280','--slow']);
  for(const invalid of ['', 'x','-1','01','7','NaN','0.5','2-1','0-7','0-','00-1','0-1-2','0-9007199254740992',null,0])assert.throws(()=>selectCases68('audioText',invalid));
  assert.deepEqual(selectCases68('offline','0-1'),GROUPS68.offline.slice(0,2));
  assert.throws(()=>selectCases68('unknown','all'));
- assert.match(workflow,/node tools\/web-test\/video-browser-matrix-w68\.mjs "\$\{\{ matrix\.group \}\}" "\$\{\{ matrix\.case \}\}"/);
+ assert.match(workflow,/node tools\/web-test\/video-browser-matrix-w68\.mjs "\$\{\{ matrix\.group \}\}" "\$\{\{ matrix\.case \}\}" "\$\{\{ matrix\.engine \}\}"/);
  assert.match(workflow,/run: bash tools\/web-test\/video-ci-ffmpeg-macos\.sh fetch native-tools/);
  assert.match(workflow,/FFMPEG_SHA256: \$\{\{ needs\.native-tools\.outputs\.ffmpeg \}\}\n\s+FFPROBE_SHA256: \$\{\{ needs\.native-tools\.outputs\.ffprobe \}\}\n\s+run: bash tools\/web-test\/video-ci-ffmpeg-macos\.sh install /);
  assert.match(workflow,/\n  browser:\n    needs: \[native-tools\]\n/);
  assert.match(workflow,/brew install --force-bottle ffmpeg/);
  assert.match(workflow,/browser-smoke:[\s\S]*?runs-on: ubuntu-24\.04/);
- const native=[...workflow.matchAll(/\{group: (timeline|export|offline), os: ([^,]+), case: '([^']+)'\}/g)].map(m=>m.slice(1));
- assert.deepEqual(native,[['offline','0-1'],['timeline','0-2'],['timeline','3'],['timeline','4-5'],['export','0'],['export','1'],['export','2-4'],['export','5'],['offline','2'],['offline','3'],['offline','4-6']].map(([group,index])=>[group,'macos-26-intel',index]));
+ // WebKit records only on macOS: no native WebKit case may move to Linux.
+ assert.ok(entries.filter(e=>['timeline','export','offline'].includes(e.group)&&e.engine!=='chromium').every(e=>e.os==='macos-26-intel'));
  // Native runner mode must not reduce case coverage or affect Linux jobs.
  assert.match(workflow,/VIDEO_NATIVE_HEADED: '0'/);
  for(const group of ['timeline','offline','export'])for(const [name] of GROUPS68[group]){

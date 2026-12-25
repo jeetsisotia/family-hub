@@ -126,24 +126,29 @@ jobs:
           - {group: effects, os: ubuntu-24.04, case: '7'}
           - {group: effects, os: ubuntu-24.04, case: '8'}
           - {group: color, os: ubuntu-latest, case: 'all'}
-          # Every native case runs on the free Intel image. The macos-26 ARM
-          # pool never assigned a runner to this workflow. Intel records
-          # slower than real time: exports that can be re-rendered exactly
+          # WebKit records only on macOS, so every native case needs the free
+          # Intel image; the ARM pools never assigned a runner. Cases that
+          # must record in real time run their Chromium half on Linux. Both
+          # halves are required. Intel records slower than real time: exports that can be re-rendered exactly
           # are, and the case log says so. sequence calls the recorder itself,
           # has no such route, and stays just as strict here.
           # One job per slow case, so a dropped runner costs only that case.
           # Light cases share a job to use fewer scarce runners.
           - {group: offline, os: macos-26-intel, case: '0-1'}
           - {group: timeline, os: macos-26-intel, case: '0-2'}
-          - {group: timeline, os: macos-26-intel, case: '3'}
+          - {group: timeline, os: macos-26-intel, case: '3', engine: webkit}
+          - {group: timeline, os: ubuntu-24.04, case: '3', engine: chromium}
           - {group: timeline, os: macos-26-intel, case: '4-5'}
           - {group: export, os: macos-26-intel, case: '0'}
           - {group: export, os: macos-26-intel, case: '1'}
-          - {group: export, os: macos-26-intel, case: '2-4'}
+          - {group: export, os: macos-26-intel, case: '2-4', engine: webkit}
+          - {group: export, os: ubuntu-24.04, case: '2-4', engine: chromium}
           - {group: export, os: macos-26-intel, case: '5'}
-          - {group: offline, os: macos-26-intel, case: '2'}
-          - {group: offline, os: macos-26-intel, case: '3'}
-          - {group: offline, os: macos-26-intel, case: '4-6'}
+          - {group: offline, os: macos-26-intel, case: '2', engine: webkit}
+          - {group: offline, os: macos-26-intel, case: '3', engine: webkit}
+          - {group: offline, os: macos-26-intel, case: '4', engine: webkit}
+          - {group: offline, os: ubuntu-24.04, case: '2-4', engine: chromium}
+          - {group: offline, os: macos-26-intel, case: '5-6'}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -186,19 +191,19 @@ jobs:
         run: npx playwright install --with-deps chromium webkit
       - if: runner.os == 'macOS'
         run: npx playwright install chromium webkit
-      - run: node tools/web-test/video-browser-matrix-w68.mjs "${{ matrix.group }}" "${{ matrix.case }}"
+      - run: node tools/web-test/video-browser-matrix-w68.mjs "${{ matrix.group }}" "${{ matrix.case }}" "${{ matrix.engine }}"
         env:
           # Headed Chrome never finished even the first case on the hosted
           # Intel VM. Restore the executable headless mode; the synthetic
           # native clock control still measures visible/offscreen capture.
           VIDEO_NATIVE_HEADED: '0'
           VIDEO_WEBKIT_WATCHDOG: '1'
-          VIDEO_MATRIX_REPORT: video-matrix-${{ matrix.group }}-${{ matrix.case }}.json
+          VIDEO_MATRIX_REPORT: video-matrix-${{ matrix.group }}-${{ matrix.case }}${{ matrix.engine && format('-{0}', matrix.engine) }}.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
-          name: video-matrix-${{ matrix.group }}-${{ matrix.case }}
-          path: video-matrix-${{ matrix.group }}-${{ matrix.case }}.json
+          name: video-matrix-${{ matrix.group }}-${{ matrix.case }}${{ matrix.engine && format('-{0}', matrix.engine) }}
+          path: video-matrix-${{ matrix.group }}-${{ matrix.case }}${{ matrix.engine && format('-{0}', matrix.engine) }}.json
 
   release-gate:
     if: always() && (github.event_name == 'workflow_dispatch' || github.event_name == 'push')

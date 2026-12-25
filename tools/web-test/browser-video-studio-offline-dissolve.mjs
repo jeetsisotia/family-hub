@@ -1,5 +1,6 @@
 // Offline WebCodecs cross-dissolve acceptance (synthetic clips only). Deterministic: frame count, duration,
 // audio length and the blended pixels must not depend on how fast the browser renders.
+import {selectedEngines} from './video-browser-engines.mjs';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
@@ -46,7 +47,7 @@ try{
    }finally{v.removeAttribute('src');v.load();v.remove();if(!a)URL.revokeObjectURL(href);}
  };
  const assertSeeks=(seen,what)=>{for(const [t,r,,b] of seen)assert.ok(t<3?r>180&&b<80:b>180&&r<80,what+': seek to '+t+' s must show the right picture: '+JSON.stringify(seen));};
- for(const [name,engine] of system?[['Chromium',chromium]]:process.argv.includes('--webkit-only')?[['WebKit',webkit]]:[['Chromium',chromium],['WebKit',webkit]]){
+ for(const [name,engine] of system?[['Chromium',chromium]]:process.argv.includes('--webkit-only')?[['WebKit',webkit]]:selectedEngines([['Chromium',chromium],['WebKit',webkit]])){
    const browser=await engine.launch({headless:process.env.VIDEO_NATIVE_HEADED!=='1',...(system?{executablePath:'/usr/bin/chromium'}:{})});
    try{
      for(const width of [390,1280]){

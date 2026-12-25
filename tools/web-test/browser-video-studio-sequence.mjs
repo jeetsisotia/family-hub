@@ -3,6 +3,7 @@
 // bridge are used. --oracle-only calibrates the FFmpeg checks; it is NOT a
 // browser or release pass. The default run requires both Chromium and WebKit.
 import {logExportPath82} from './video-browser-export-fallback.mjs';
+import {selectedEngines} from './video-browser-engines.mjs';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {createServer} from 'node:http';
@@ -293,7 +294,7 @@ try{
     const {chromium,webkit}=createRequire(import.meta.url)('playwright');
     await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
     const origin='http://127.0.0.1:'+server.address().port;
-    for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]]){
+    for(const [name,engine] of selectedEngines([['Chromium',chromium],['WebKit',webkit]])){
       try{await browserCheck(name,engine,origin);}catch(e){failed++;console.error('FAIL',name,e.message);}
     }
     assert.deepEqual([sha(await readFile(landscape)),sha(await readFile(portrait))],originals,'source files unchanged');

@@ -1,6 +1,7 @@
 // Run independent acceptance cases without treating missing browser binaries,
 // oracle-only runs, unsupported capabilities or process timeouts as passes.
 // Each case uses synthetic media only. No credentials or live site needed.
+import {engineFor} from './video-browser-engines.mjs';
 import {spawn} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {writeFileSync} from 'node:fs';
@@ -13,12 +14,15 @@ export const GROUPS68=Object.freeze({
  export:[['export'],['export-w51'],['export-w54','--width=390'],['export-w54','--width=1280'],['export-w54','--slow'],['export-w55']],
  offline:[['offline-w52'],['offline-w53'],['sequence'],['sequence','--speed'],['offline-dissolve'],['slow-device'],['offline-iphone-w86']]
 });
-export function result68(caseName,result){
+// These fixtures can run one engine per job. A half passes only for the engine
+// it was asked to run; the workflow must require both halves of every case.
+export const SPLIT68=Object.freeze(['sequence','motion','offline-dissolve','export-w54']);
+export function result68(caseName,result,engine=null){
  const output=String(result.stdout??'')+'\n'+String(result.stderr??'');
  const skips=output.split(/\r?\n/).filter(line=>/^SKIP\b/i.test(line));
  const failed=result.status!==0||!!result.error||result.signal!=null||/^FAIL\b/m.test(output)||/^OFFLINE ORACLE ONLY\b/m.test(output);
  const engines=['Chromium','WebKit'].filter(name=>output.split(/\r?\n/).some(line=>line.startsWith('PASS '+name+' ')));
- return {case:caseName,status:failed?'failed':skips.length||engines.length!==2?'partial':'passed',engines,exitCode:result.status,signal:result.signal??null,skips,error:result.error?.message??null};
+ return {case:caseName,status:failed?'failed':skips.length||(engine?engines.join()!==engine:engines.length!==2)?'partial':'passed',engines,...(engine?{engine}:{}),exitCode:result.status,signal:result.signal??null,skips,error:result.error?.message??null};
 }
 // A job may run an indexed case or a bounded contiguous range. Ordinary
 // local group runs still run every case. Reject invalid/empty selections.
@@ -65,17 +69,18 @@ export function runFixture68(command,args,{timeout=300000,maxBuffer=10*1024*1024
 }
 async function main(){
  const group=process.argv[2],selection=process.argv[3]??'all';
- let cases;
- try{cases=selectCases68(group,selection);}catch(e){console.error(e.message);process.exitCode=2;return;}
+ let cases,engine;
+ try{cases=selectCases68(group,selection);engine=engineFor(process.argv[4]);if(engine&&cases.some(([name])=>!SPLIT68.includes(name)))throw new Error('This case has no single-engine half: '+selection);}catch(e){console.error(e.message);process.exitCode=2;return;}
+ if(engine)process.env.VIDEO_ENGINE=engine.toLowerCase();else delete process.env.VIDEO_ENGINE;
  const outcomes=[];
  for(const [name,...args] of cases){
   const label=[name,...args].join(' ');console.log('\n=== '+label+' ===');
   const started=performance.now();
   const result=await runFixture68(process.execPath,['--import',new URL('browser-webkit-watchdog.mjs',import.meta.url).href,fileURLToPath(new URL('browser-video-studio-'+name+'.mjs',import.meta.url)),...args],{timeout:name==='export-w54'?600000:300000});
-  const outcome={...result68(label,result),elapsedMs:Math.round(performance.now()-started)};
+  const outcome={...result68(label,result,engine),elapsedMs:Math.round(performance.now()-started)};
   outcomes.push(outcome);console.log('CASE',JSON.stringify(outcome));
  }
- const report={group,selection,outcomes};
+ const report={group,selection,...(engine?{engine}:{}),outcomes};
  if(process.env.VIDEO_MATRIX_REPORT)writeFileSync(process.env.VIDEO_MATRIX_REPORT,JSON.stringify(report,null,2)+'\n');
  const failed=outcomes.filter(o=>o.status==='failed').length,partial=outcomes.filter(o=>o.status==='partial').length;
  console.log('MATRIX RESULTS',JSON.stringify({group,passed:outcomes.length-failed-partial,partial,failed}));

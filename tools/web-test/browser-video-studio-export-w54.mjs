@@ -1,5 +1,6 @@
 // W54 opt-in real-browser acceptance using synthetic clips only.
 import {logExportPath82} from './video-browser-export-fallback.mjs';
+import {selectedEngines} from './video-browser-engines.mjs';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
@@ -28,7 +29,7 @@ try{
  else ff(['-f','lavfi','-i','color=c=0x00ff00:s=320x180:r=30:d=75','-f','lavfi','-i','sine=frequency=440:sample_rate=48000:duration=75','-c:a','aac','-ac','2','-c:v','libx264','-pix_fmt','yuv420p',input]);
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
  const origin='http://127.0.0.1:'+server.address().port,system=process.argv.includes('--system-chromium');
- for(const [name,engine] of system?[['Chromium',chromium]]:process.argv.includes('--webkit-only')?[['WebKit',webkit]]:[['Chromium',chromium],['WebKit',webkit]]){
+ for(const [name,engine] of system?[['Chromium',chromium]]:process.argv.includes('--webkit-only')?[['WebKit',webkit]]:selectedEngines([['Chromium',chromium],['WebKit',webkit]])){
    for(const width of only?[only]:slow?[390]:[390,1280]){
      // Disk exports require persistent origin storage, not an ephemeral or
      // private context. Use a new isolated profile for each viewport.
