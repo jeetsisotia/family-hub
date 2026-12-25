@@ -837,7 +837,14 @@ jobs:
           srch spaces none az_spaces; seen 'Finance' az_spaces "spaces: family space tiles"; seen 'Personal' az_spaces "spaces: personal space switch"
           srch you none az_you; seen 'Family Centre' az_you "you: grouped (Family Centre first)"; notseen 'Open App Hub' az_you "you: no second App Hub button (UAT 244)"; seen 'Home and App Hub show' az_you "you: explains what Personal and Family show"; notseen 'Find anything in' az_you "you: no second tool library"
           srch apps_hub none az_hub; seen 'Money' az_hub "apps: App Hub groups every tool by area"; seen 'Search workspaces' az_hub "apps: App Hub search"
-          srch settings none az_appearance; seen 'Search settings' az_appearance "settings: searchable"; seen 'Appearance' az_appearance "settings: Appearance is visible"; notseen 'Invite code' az_appearance "settings: family details are not repeated"; notseen 'Titanium' az_appearance "settings: page accents stay fixed"
+          srch settings none az_appearance; seen 'Search settings' az_appearance "settings: searchable"; notseen 'Invite code' az_appearance "settings: family details are not repeated"; notseen 'Titanium' az_appearance "settings: page accents stay fixed"
+          # Settings has twelve sections, so Appearance & Display starts below the first screen. Scroll to its real row.
+          adb shell am start -W -n $PKG/.DemoActivity --es route settings --es ask none >/dev/null 2>&1; sleep 8; screen_text az_appearance_row
+          for attempt in 1 2 3 4 5 6; do
+            grep -Fq 'text="Appearance"' shots/az_appearance_row.xml && break
+            adb shell input swipe $((SW / 2)) $((SH * 7 / 10)) $((SW / 2)) $((SH * 4 / 10)) 400; sleep 2; screen_text az_appearance_row
+          done
+          shot demo_az_appearance_row; seen 'text="Appearance"' az_appearance_row "settings: Appearance is visible"; adb shell am force-stop $PKG
           srch settings dark found_theme; seen 'Appearance' found_theme "settings search: Dark finds Appearance"
           srch app_design none access_appearance; seen 'Appearance' access_appearance "accessibility: links to Appearance"
           srch appearance none open_appearance; seen 'System' open_appearance "appearance: System"; seen 'Light' open_appearance "appearance: Light"; seen 'Dark' open_appearance "appearance: Dark"
