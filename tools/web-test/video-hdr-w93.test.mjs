@@ -9,7 +9,10 @@ const make=(dir,name,transfer)=>{const file=join(dir,name),r=spawnSync('ffmpeg',
  // Newer ffmpeg takes these labels from the pictures only; without them the sample is not HDR.
  if(transfer)assert.match(String(spawnSync('ffprobe',['-v','error','-show_entries','stream=color_transfer','-of','csv=p=0',file]).stdout),new RegExp('^'+transfer),'the sample carries its label');
  return new Blob([readFileSync(file)]);};
-test('W93 HDR is told from the file, never guessed',async()=>{
+// The website's own check has no ffmpeg. Only there the sample cannot be made; the
+// unit tests and the full Studio run install it and must run this.
+const tools=['ffmpeg','ffprobe'].every(t=>spawnSync(t,['-version']).status===0),need=process.env.GITHUB_ACTIONS==='true'&&process.env.GITHUB_WORKFLOW!=='Deploy web app';
+test('W93 HDR is told from the file, never guessed',{skip:!tools&&!need&&'ffmpeg is not installed here'},async()=>{
  const dir=mkdtempSync(join(tmpdir(),'sarah-hdr-'));
  try{
   assert.equal(await videoHdr93(make(dir,'pq.mp4','smpte2084')),'PQ');assert.equal(await videoHdr93(make(dir,'hlg.mov','arib-std-b67')),'HLG');
