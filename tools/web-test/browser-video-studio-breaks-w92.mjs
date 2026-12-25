@@ -70,7 +70,16 @@ try{
    {const page=await open(['0.mp4','1.mp4']);await start(page);await moving(page);await hide(page,true);await page.evaluate(()=>document.querySelector('#cancel').click());await done(page);assert.match(await text(page),/Export cancelled/);await hide(page,false);assert.equal(await page.locator('#download').isVisible(),false);await page.close();}
    // 4. A real-time recording starts again after the page returns. Exact rendering
    // reports that it is unavailable until then, because some browsers prefer it.
-   {const page=await open(['0.mp4'],()=>{if(typeof VideoEncoder!=='function')return;const real=VideoEncoder.isConfigSupported.bind(VideoEncoder);window.__live=true;VideoEncoder.isConfigSupported=async c=>window.__live?{supported:false,config:c}:real(c);});await start(page);await moving(page);await hide(page,true);await page.waitForTimeout(500);assert.equal(await page.locator('#export-panel').isHidden(),false);await page.evaluate(()=>{window.__live=false;});await hide(page,false);
+   // A busy machine can skip playback before the page leaves. With exact rendering
+   // unavailable the only right answer is a refusal: check it, then try again.
+   {let page;for(let attempt=1;;attempt++){
+     page=await open(['0.mp4'],()=>{if(typeof VideoEncoder!=='function')return;const real=VideoEncoder.isConfigSupported.bind(VideoEncoder);window.__live=true;VideoEncoder.isConfigSupported=async c=>window.__live?{supported:false,config:c}:real(c);});await start(page);
+     try{await moving(page);break;}catch(e){
+      const said=await text(page);if(attempt===3||!await page.locator('#export-panel').isHidden()||!/^(Playback time jumped during export|This device plays the video slower than real time|Decoded playback was interrupted|Playback did not start in time|Playback advanced before capture could start|Audio and video clocks diverged)/.test(said))throw e;
+      assert.match(said,/No file was saved/);assert.equal(await page.locator('#download').isVisible(),false,'a refused recording is not offered');assert.deepEqual(page.errors,[]);console.log('INFO',name,'refused before the page left:',said.slice(0,120));await page.close();
+     }
+    }
+    await hide(page,true);await page.waitForTimeout(500);assert.equal(await page.locator('#export-panel').isHidden(),false);await page.evaluate(()=>{window.__live=false;});await hide(page,false);
     await page.waitForFunction(()=>/starts again/.test(document.querySelector('#status').textContent));await done(page);assert.equal(await page.locator('#download').isVisible(),true,await text(page));const path=await save(page,'again');assert.ok(Math.abs(frames(path)-60)<=20);assert.ok(loud(path)>.05);assert.deepEqual(page.errors,[]);await page.close();}
    console.log('PASS',name,'an export survives leaving the page');
    // 5. A recorder that gets no sound: rendered exactly instead, never saved silent.
