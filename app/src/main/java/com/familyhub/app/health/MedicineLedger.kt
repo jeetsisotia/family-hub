@@ -146,15 +146,15 @@ object MedicineLedger {
         if (hasLedger(doc)) emptyMap() else mapOf("ledgerBase" to big(doc["stock"])?.toDouble(), "ledgerSince" to nowMs, "ledgerUnit" to MedicineModel.unit(doc))   // null base = no stock count
 
     /**
-     * The time a new event is stored with: this phone's time, unless a stock count already known here has a later one (it was made after
-     * an event from a phone whose clock ran ahead). Then the new event sorts after everything known, because a count replaces whatever
-     * sorts before it and the dose or pack recorded now would be lost.
+     * The time anything new is stored with: this phone's time, or just after everything already known here when another phone's
+     * clock ran ahead. The replay follows these times, so a dose, undo, pack, count or change of unit recorded now must never sort
+     * before what it was made from: it would be dropped, or undone by an older event. With correct clocks nothing moves.
      */
     private fun orderedAt(doc: Map<String, Any?>, nowMs: Long): Long {
         if (!hasLedger(doc)) return nowMs
-        val stored = events(doc); val all = stored + external(doc, stored)
-        val lastCount = all.filterIsInstance<InvEvent.Adjust>().maxOfOrNull { it.at } ?: return nowMs
-        return if (lastCount < nowMs) nowMs else Math.addExact(all.maxOf { it.at }, 1L)
+        val stored = events(doc)
+        val last = (stored + external(doc, stored)).maxOfOrNull { it.at }
+        return maxOf(nowMs, epoch(doc), if (last == null) nowMs else Math.addExact(last, 1L))
     }
 
     private fun apply(doc: Map<String, Any?>, ev: InvEvent): InvState {
@@ -263,17 +263,14 @@ object MedicineLedger {
         if (hasLedger(existing) && !Units.compatible(ledgerUnit(existing), newUnit)) {
             // Unrelated units (tablet to mL, drops to mL, mg to mL): never converted. The caller has asked the person to confirm a new count.
             // The old events stay on the record, still replayed in their own unit when the person returns to a compatible one.
-            return mapOf("ledgerEpoch" to nowMs, "ledgerBase" to newStock, "ledgerMirror" to newStock, "ledgerUnit" to newUnit)
+            return mapOf("ledgerEpoch" to orderedAt(existing, nowMs), "ledgerBase" to newStock, "ledgerMirror" to newStock, "ledgerUnit" to newUnit)
         }
         if (!hasLedger(existing)) return emptyMap()
         if (newStock == null) return emptyMap()
         // The count is compared in the new unit: changing only the display unit keeps the real remaining quantity.
         val now = stockOf(existing)?.let { Units.convert(BigDecimal(it.toString()), oldUnit, newUnit)?.toDouble() }
         if (now != null && Math.abs(now - newStock) < 1e-9) return if (Qty.sameUnit(oldUnit, newUnit)) emptyMap() else mapOf("ledgerMirror" to newStock)
-        // A physical count replaces everything it was made from, so it sorts after every event known here even when another phone's clock ran ahead.
-        val stored = events(existing)
-        val lastAt = (stored + external(existing, stored)).maxOfOrNull { it.at } ?: 0L
-        val ev = InvEvent.Adjust(eventId, if (lastAt < nowMs) nowMs else Math.addExact(lastAt, 1L), newUnit, BigDecimal(newStock.toString()))
+        val ev = InvEvent.Adjust(eventId, orderedAt(existing, nowMs), newUnit, BigDecimal(newStock.toString()))
         return mapOf("ledger" to mapOf(eventId to ev.toMap()), "stock" to newStock, "ledgerMirror" to newStock)
     }
 }

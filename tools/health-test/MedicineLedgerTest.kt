@@ -375,6 +375,34 @@ fun main() {
         check("offline: the same dose taken on a mL phone and a L phone counts once", MedicineLedger.stockOf(both) == 0.085)
     }
 
+    // Two phones, one clock ahead: everything recorded later must still count (Claude Code review of 375).
+    run {
+        val min = 60_000L; val t0 = Instant0
+        val med: Map<String, Any?> = mapOf("type" to "medicine", "times" to "08:00, 20:00", "unit" to "tablet", "doseQty" to "1, 1", "stock" to 10.0)
+        val counted = applyUpdates(med, MedicineLedger.take(med, "20261218_0800", t0, "a0")!!.updates)
+        // the unit is changed on the phone that is 30 minutes ahead
+        val form = counted + mapOf("unit" to "mL", "stock" to 200.0, "doseQty" to "1, 1")
+        val changed = applyUpdates(form, MedicineLedger.onFormSave(counted, form, t0 + 30 * min, "a1"))
+        val dose = applyUpdates(changed, MedicineLedger.take(changed, "20261218_2000", t0 + 5 * min, "a2")!!.updates)
+        check("a dose after a unit change on a fast phone counts: 199 mL", MedicineLedger.stockOf(dose) == 199.0)
+        val pack = applyUpdates(dose, MedicineLedger.refill(dose, java.math.BigDecimal("50"), t0 + 6 * min, "a3")!!.updates)
+        check("a pack after it counts too: 249 mL", MedicineLedger.stockOf(pack) == 249.0)
+        val recount = pack + mapOf("stock" to 240.0)
+        check("a new count after it is kept: 240 mL", MedicineLedger.stockOf(applyUpdates(recount, MedicineLedger.onFormSave(pack, recount, t0 + 7 * min, "a4"))) == 240.0)
+        // taken, undone on the fast phone, taken again
+        val undone = applyUpdates(counted, MedicineLedger.undo(counted, "20261218_0800", t0 + 18 * min, "b1")!!.updates)
+        val again = applyUpdates(undone, MedicineLedger.take(undone, "20261218_0800", t0 + 6 * min, "b2")!!.updates)
+        check("taken, undone, taken again across clocks is one dose: 9 tablets", MedicineLedger.stockOf(undone) == 10.0 && MedicineLedger.stockOf(again) == 9.0)
+        // the unit is changed on a correct phone after a dose from the fast one: the old dose must not reach the new count
+        val fast = applyUpdates(med, MedicineLedger.take(med, "20261218_0800", t0 + 30 * min, "c0")!!.updates)
+        val form2 = fast + mapOf("unit" to "mL", "stock" to 200.0, "doseQty" to "1, 1")
+        val changed2 = applyUpdates(form2, MedicineLedger.onFormSave(fast, form2, t0 + min, "c1"))
+        check("an old dose with a later clock does not touch the new count: 200 mL", MedicineLedger.stockOf(changed2) == 200.0)
+        // correct clocks: times are stored as they are
+        val normal = MedicineLedger.take(counted, "20261218_2000", t0 + min, "d1")!!.updates["ledger.d1"] as Map<*, *>
+        check("with correct clocks the time is not moved", normal["at"] == (t0 + min).toString())
+    }
+
     println(if (fails == 0) "ALL PASSED ($n checks)" else "FAILURES: $fails")
     if (fails > 0) System.exit(1)
 }
