@@ -54,7 +54,7 @@ test('bounds, malformed keys, duplicate IDs and incompatible advanced grade are 
 });
 test('render path gates split on live preview, and stack precedes film finish and titles',async()=>{
  const s=await readFile(new URL('../../web/video-studio.mjs',import.meta.url),'utf8');
- assert.match(s,/drawColorStack49\(ctx,dest,video,clip,video===player&&dest===canvas/);
+ assert.match(s,/const live=dest===canvas&&video===player;/);assert.match(s,/drawColorStack49\(ctx,dest,video,clip,live&&/);
  const stack=s.indexOf('if(clip.effects42?.color49||clip.effects42?.color50)drawColorStack49');assert.ok(stack>=0&&stack<s.indexOf('editorCore.applyFinish48'));
  assert.match(s,/renderColorGpu49\(dest,layers,cut\):null/);assert.match(s,/editorCore\.applyColorStack49\(im.data,dest.width,dest.height,layers,cut\)/);
 });

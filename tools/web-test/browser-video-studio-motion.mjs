@@ -11,7 +11,7 @@ import {createRequire} from 'node:module';
 const {chromium,webkit}=createRequire(import.meta.url)('playwright');
 const temp=await mkdtemp(join(tmpdir(),'sarah-motion-'));
 const red=join(temp,'red.mp4'),blue=join(temp,'blue.mp4'),stripe=join(temp,'stripe.mp4');
-const assets=new Set(['video-studio.html','video-studio.css','video-studio.mjs','video-export-verify.mjs','video-offline-export.mjs','video-editor-core.mjs','video-draft.mjs','video-autosave.mjs','video-draft-fingerprint.mjs','video-grade-advanced.mjs','video-grade-preview.mjs','video-grade-worker.mjs','video-auto-edit.mjs','video-auto-edit-apply.mjs','video-auto-edit-sampler.mjs']);
+const assets=new Set(['video-studio.html','video-studio.css','video-studio.mjs','video-export-verify.mjs','video-offline-export.mjs','video-editor-core.mjs','video-turn-reverse.mjs','video-draft.mjs','video-autosave.mjs','video-draft-fingerprint.mjs','video-grade-advanced.mjs','video-grade-preview.mjs','video-grade-worker.mjs','video-auto-edit.mjs','video-auto-edit-apply.mjs','video-auto-edit-sampler.mjs']);
 const server=createServer(async(req,res)=>{
  const name=req.url.slice(1);if(req.method!=='GET'||!assets.has(name)){res.writeHead(404).end();return;}
  try{res.writeHead(200,{'Content-Type':name.endsWith('.html')?'text/html':name.endsWith('.css')?'text/css':'text/javascript','Cache-Control':'no-store'});res.end(await readFile(new URL('../../web/'+name,import.meta.url)));}
@@ -49,7 +49,7 @@ try{
        const download=async(label)=>{
          if(!await page.locator('#export').isEnabled()){console.log('SKIP',name,width,label,'recording unavailable');return null;}
          await page.locator('#export').click();
-         try{await page.locator('#download').waitFor({timeout:65000});}catch(error){throw Error('Motion export '+name+' '+width+' '+label+': '+JSON.stringify({status:await page.locator('#status').textContent(),diagnostics:await page.locator('#exportSpec51').textContent()}),{cause:error});}
+         try{await page.locator('#download').waitFor({timeout:65000});}catch(error){throw Error('Motion export '+name+' '+width+' '+label+': '+JSON.stringify({status:await page.locator('#status').textContent(),diagnostics:await page.locator('#exportSpec51').textContent(),progress:await page.evaluate(async()=>{const at=()=>document.querySelector('#progress').value,first=at();await new Promise(r=>setTimeout(r,3000));return [first,at()];})}),{cause:error});}
          await logExportPath82(page,name+' '+width+' '+label);
          const [d]=await Promise.all([page.waitForEvent('download'),page.locator('#download').click()]);const path=join(temp,label+'-'+name+'-'+width+'.'+d.suggestedFilename().split('.').pop());await d.saveAs(path);return path;
        };

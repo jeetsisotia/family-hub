@@ -87,6 +87,9 @@ try{
    page=await open(()=>{const estimate=async()=>({quota:100,usage:99});if(typeof StorageManager==='function')Object.defineProperty(StorageManager.prototype,'estimate',{value:estimate});else Object.defineProperty(navigator,'storage',{value:{estimate}});});
    await page.setInputFiles('#files',file('one.mp4'));await ready(page);await state(page,'1 file not kept');assert.match(await page.textContent('#autosaveWhy90'),/not enough space for one\.mp4/);
    left=await saved(page);assert.equal(left.media.length,0);assert.equal(left.projects[0].missing.length,1);
+   // A failed save, then Undo back to the stored edit: it still says that the file is not kept.
+   await page.evaluate(()=>{const put=IDBObjectStore.prototype.put;IDBObjectStore.prototype.put=function(...x){const r=put.apply(this,x);if(this.name==='projects')queueMicrotask(()=>this.transaction.abort());return r;};});
+   await change(page,'33');await state(page,'^not saved');await page.evaluate(()=>document.querySelector('#undo').click());await state(page,'1 file not kept');assert.match(await page.textContent('#autosaveWhy90'),/not enough space for one\.mp4/);
    await page.reload();await page.locator('#continue90').waitFor({state:'visible'});assert.match(await page.textContent('#continueInfo90'),/chosen again/);
    await page.click('#continueOpen90');await page.locator('#draftRelink').waitFor({state:'visible'});await page.setInputFiles('#draftRelink',file('one.mp4'));
    await page.waitForFunction(()=>!document.querySelector('#draftConfirm').disabled);await page.evaluate(()=>{document.querySelector('#draftConfirm').click();document.querySelector('#draftRestore').click();});await ready(page);

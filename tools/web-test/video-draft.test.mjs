@@ -70,7 +70,7 @@ test('document bounds are checked separately from media sizes and durations',()=
 
 test('parse rejects unsupported schema/version, fields, malformed data, unused/missing sources and duplicate IDs',()=>{
   const edits=[
-    d=>{d.schema='unrelated-draft';},d=>{d.version=2;},d=>{d.version='1';},d=>{d.aspect='2:1';},
+    d=>{d.schema='unrelated-draft';},d=>{d.version=2;},d=>{d.version='1';},d=>{d.aspect='7:2';},
     d=>{d.mediaUrl='https://example.test/video';},d=>{d.clips[0].advancedGrade={hsl:12};},
     d=>{d.clips[0].grade.texture=40;},d=>{delete d.clips[0].grade.whites;},d=>{d.clips[0].grade.tint='10';},
     d=>{d.clips[0].speed=.2;},d=>{d.clips[0].start=-1;},d=>{d.clips[0].end=20;},d=>{d.clips[0].end=.12;d.clips[0].speed=2;},

@@ -2,6 +2,7 @@
 // Source files remain local File references: there is no application byte or
 // ten-minute duration quota. Default recording is bounded in memory;
 // W54 adds an optional disk-backed real-time path.
+import {checkOrient93,isUpright93,orientedSize93,orient93} from './video-turn-reverse.mjs';
 import {ADVANCED_GRADE_KEYS,ADVANCED_GRADE_NEUTRAL,normalizeAdvancedGrade} from './video-grade-advanced.mjs';
 export {ADVANCED_GRADE_KEYS,ADVANCED_GRADE_NEUTRAL};
 export const LIMITS = Object.freeze({historyStates:31, recordingBytes:100*1024*1024,
@@ -1098,18 +1099,24 @@ export function renderSize(w,h,max) {
 // Keep source framing as the default (no added state, so exact-copy remains
 // possible). Presets apply to the entire timeline and are reversible in history.
 const FRAME_ASPECTS=Object.freeze({'16:9':[16,9],'9:16':[9,16],'1:1':[1,1],'4:5':[4,5]});
+// W93: any other whole-number shape from 1:3 to 3:1, such as 3:2 or 21:9.
+export function aspectPair93(aspect){
+  if(typeof aspect!=='string')return null;if(Object.hasOwn(FRAME_ASPECTS,aspect))return FRAME_ASPECTS[aspect];
+  const m=/^([1-9]\d?):([1-9]\d?)$/.exec(aspect);if(!m)return null;const w=Number(m[1]),h=Number(m[2]);
+  return w<=32&&h<=32&&w<=3*h&&h<=3*w?[w,h]:null;
+}
 export function setProjectAspect(p,aspect){
-  if(typeof aspect!=='string'||(aspect!=='source'&&!Object.hasOwn(FRAME_ASPECTS,aspect)))throw new Error('Invalid project aspect.');
+  if(aspect!=='source'&&!aspectPair93(aspect))throw new Error('Invalid project aspect.');
   if(aspect==='source'){if(!Object.hasOwn(p,'aspect'))return p;const {aspect:_,...rest}=p;return rest;}
   if(p.aspect===aspect)return p;
   return {...p,aspect};
 }
 export function projectFrameSize(p,clip,max){
-  const anchor=p.clips[0]?.source;if(!anchor)throw new Error('Choose a clip first.');
+  if(!p.clips[0]?.source)throw new Error('Choose a clip first.');const anchor=clipSize93(p.clips[0]);
   const upscale=!!p.clips[0]?.effects42?.enhance?.upscale;
   if(!Object.hasOwn(p,'aspect')||p.aspect==='source')return upscale?upscaledFrameSize(anchor.width,anchor.height,max):renderSize(anchor.width,anchor.height,max);
-  if(typeof p.aspect!=='string'||!Object.hasOwn(FRAME_ASPECTS,p.aspect))throw new Error('Invalid project aspect.');
-  const [w,h]=FRAME_ASPECTS[p.aspect];
+  const pair=aspectPair93(p.aspect);if(!pair)throw new Error('Invalid project aspect.');
+  const [w,h]=pair;
   finite(max,2,LIMITS.maxEdge,'output size');
   const unit=2*Math.max(w,h);
   if(max<unit)throw new Error('Output too small for selected aspect.');
@@ -1124,6 +1131,105 @@ export function fitFrame(width,height,outWidth,outHeight){
   const w=Math.min(outWidth,Math.max(1,Math.round(width*ratio)));
   const h=Math.min(outHeight,Math.max(1,Math.round(height*ratio)));
   return {width:w,height:h,left:Math.floor((outWidth-w)/2),top:Math.floor((outHeight-h)/2)};
+}
+
+// W93 framing of one clip inside the project shape. A clip without the record
+// fits whole with black around it, as before, so saved projects look the same.
+//  fill: covers the shape, cut at the edges; x and y choose which part stays.
+//  blur: whole picture in front of a blurred copy that covers the shape.
+//  crop: like fill, closer by zoom.
+// The preview, every export and the clip pictures use these same functions.
+export const FRAMING93=Object.freeze(['fit','fill','blur','crop']);
+export function validateFraming93(c){
+  if(!Object.hasOwn(c,'framing'))return null;
+  const d=Object.getOwnPropertyDescriptor(c,'framing');if(!d?.enumerable||!Object.hasOwn(d,'value'))throw new Error('Invalid framing.');
+  const v=d.value;if(!v||typeof v!=='object'||Array.isArray(v)||![Object.prototype,null].includes(Object.getPrototypeOf(v)))throw new Error('Invalid framing.');
+  const keys=v.mode==='blur'?['mode']:v.mode==='fill'?['mode','x','y']:v.mode==='crop'?['mode','x','y','zoom']:null;
+  if(!keys||Reflect.ownKeys(v).length!==keys.length||!keys.every(k=>Object.hasOwn(v,k)))throw new Error('Invalid framing.');
+  if(c.reframeKeys)throw new Error('Remove smart reframing before changing the framing.');
+  return Object.freeze(Object.fromEntries(keys.map(k=>[k,k==='mode'?v.mode:k==='zoom'?finite(v.zoom,1,4,'framing zoom'):finite(v[k],0,1,'framing position')])));
+}
+// W93 rotate and flip. A clip without the record is upright, as before. Results
+// that were measured on the picture (tracks, cutouts, smart crop) belong to the
+// position they were measured in, so they and a turned clip exclude each other.
+export function measuredPicture93(c){
+  const e=c.effects42;
+  return !!(c.reframeKeys||e&&(e.cutout||e.track||e.stabilize||e.repair||e.motionRestore?.followTrack||[...e.color49??[]].some(l=>l.mask?.points?.length)||/"(points|track)":[[{][^\]}]/.test(JSON.stringify(e.color50??null))));
+}
+export function validateOrient93(c){
+  if(!Object.hasOwn(c,'orient'))return null;
+  const d=Object.getOwnPropertyDescriptor(c,'orient');if(!d?.enumerable||!Object.hasOwn(d,'value')||d.value===undefined)throw new Error('Invalid clip rotation.');
+  const v=checkOrient93(d.value);if(isUpright93(v))throw new Error('Invalid clip rotation.');
+  if(measuredPicture93(c))throw new Error('Remove tracking, cutout and smart crop from this clip before turning it.');
+  return v;
+}
+export function turnClip93(p,id,action){
+  const i=locate(p,id),{orient:old,...rest}=p.clips[i],next=orient93(old,action);
+  if(isUpright93(next)&&!old)return p;
+  const clip=isUpright93(next)?rest:{...rest,orient:next};validateOrient93(clip);
+  return {...p,clips:p.clips.map((c,j)=>j===i?clip:c)};
+}
+// W93 reverse. No browser can play a video backwards, so the clip gets a copy
+// whose pictures and sound are stored in the opposite order. Everything after
+// that sees a normal video. What is tied to a moment in the clip would end up
+// on another picture, so it has to be added afterwards.
+export function reverseProblem93(c){
+  if(c.end-c.start<1)return 'Reversing needs at least 1 second.';
+  if(c.end-c.start>60)return 'Reversing works for up to 60 seconds. Shorten or split the clip first.';
+  if(c.advancedGrade)return 'Reset the advanced grade before reversing this clip.';
+  if(c.textCues||c.visualLayers||c.motionKeys||c.audio?.keyframes?.length||measuredPicture93(c)||c.effects42?.color49||c.effects42?.color50)
+    return 'Reverse the clip first, then add captions, overlays, zoom, tracking or sound changes over time.';
+  return null;
+}
+export function reversePlan93(c,fps,profile='uhd'){
+  const problem=reverseProblem93(c);if(problem)throw new Error(problem);
+  const p={clips:[{id:c.id,source:c.source,start:c.start,end:c.end,grade:{...NEUTRAL},volume:1,title:''}]},base=experimentalSequenceExportPlan(p),audioBitrate=192000;
+  // Better than an export, because this copy is encoded once more later.
+  const room=EXPORT51_LIMITS.queueBytes*.85*8/base.duration-audioBitrate,bitrate=Math.round(Math.max(500000,Math.min(EXPORT51_LIMITS.maxBitrate,EXPORT51_PROFILES[profile].bitrate*1.5*(fps===60?1.35:1),room)));
+  const plan=advancedExportPlan51(p,base,exportSettings51({profile,format:'auto',fps,bitrate,audioBitrate,mode:'encode',encoder:'auto'}));
+  return {...plan,offline52:true,offlineAudio53:true,blockAudio88:true,hardware52:'no-preference',reverse93:true,audioMix:[{id:c.id,source:c.source,start:c.start,end:c.end,offset:0,speed:1,volume:1,audio:NEUTRAL_AUDIO,nativeClip:true}],headroom:1};
+}
+// The copy takes the clip's place; its own settings stay.
+export function useReversed93(p,id,source){
+  const i=locate(p,id),c=p.clips[i],problem=reverseProblem93(c);if(problem)throw new Error(problem);
+  // A copy that lost its end would shorten the project and move everything after it.
+  if(source.duration<c.end-c.start-.1)throw new Error('The reversed copy came out too short. Nothing was changed.');
+  const next={...c,source:validateSource(source),start:0,end:Math.min(source.duration,c.end-c.start)};
+  return {...p,clips:p.clips.map((x,j)=>j===i?next:x)};
+}
+// The size a clip is seen in: its own, or on its side.
+export function clipSize93(c){return orientedSize93(c.source.width,c.source.height,c.orient);}
+export function setFraming93(p,ids,framing){
+  const wanted=new Set(Array.isArray(ids)?ids:[ids]);for(const id of wanted)locate(p,id);
+  const clips=p.clips.map(c=>{
+    if(!wanted.has(c.id))return c;const {framing:old,...rest}=c;
+    if(!framing||framing.mode==='fit')return old?rest:c;
+    const next={...rest,framing};next.framing=validateFraming93(next);
+    return JSON.stringify(old)===JSON.stringify(next.framing)?c:next;
+  });
+  return clips.every((c,i)=>c===p.clips[i])?p:{...p,clips};
+}
+function coverRect93(w,h,outW,outH,{x=.5,y=.5,zoom=1}={}){
+  const ratio=outW/outH,width=Math.min(w,h*ratio)/zoom,height=Math.min(h,w/ratio)/zoom;
+  return {x:(w-width)*x,y:(h-height)*y,width,height};
+}
+// Where the picture lands in the output, without knowing the moment in time.
+export function clipFit93(c,w,h,outW,outH){
+  if(c.reframeKeys||c.framing?.mode==='fill'||c.framing?.mode==='crop')return {width:outW,height:outH,left:0,top:0};
+  // A blurred surround leaves no reason to keep a small clip small.
+  if(c.framing?.mode==='blur'){const scale=Math.min(outW/w,outH/h),width=Math.min(outW,Math.max(1,Math.round(w*scale))),height=Math.min(outH,Math.max(1,Math.round(h*scale)));return {width,height,left:Math.floor((outW-width)/2),top:Math.floor((outH-height)/2)};}
+  return c.effects42?.enhance?.upscale?fitFrameUpscale(w,h,outW,outH):fitFrame(w,h,outW,outH);
+}
+// Which part of the source is shown at this moment.
+export function clipCrop93(c,time,w,h,outW,outH){
+  if(c.reframeKeys)return smartCropRect(c,time,w,h,outW,outH);
+  const base=c.framing&&c.framing.mode!=='blur'?coverRect93(w,h,outW,outH,c.framing):{x:0,y:0,width:w,height:h};
+  if(!c.motionKeys)return base;
+  const inner=motionCrop(c,time,base.width,base.height);
+  return {x:base.x+inner.x,y:base.y+inner.y,width:inner.width,height:inner.height};
+}
+export function backdropRect93(c,w,h,outW,outH){
+  return c.framing?.mode==='blur'?coverRect93(w,h,outW,outH):null;
 }
 
 // Exact equality is intentional: never silently save the original when a trim,
@@ -1174,7 +1280,7 @@ function validatedSequencePlan(p,allowSpeed,maxSeconds=LIMITS.exportSeconds) {
       clipAdvancedGrade(c);
       throw new Error('Advanced grade export is held until frame-rate and colour quality are verified.');
     }
-    if(!c||Reflect.ownKeys(c).length!==knownClipKeys.length+(hasSpeed?1:0)+['visualLayers','visualEffects','motionKeys','rampStep','textCues','reframeKeys','effects42'].filter(k=>Object.hasOwn(c,k)).length||!knownClipKeys.every(k=>Object.hasOwn(c,k)))
+    if(!c||Reflect.ownKeys(c).length!==knownClipKeys.length+(hasSpeed?1:0)+['visualLayers','visualEffects','motionKeys','rampStep','textCues','reframeKeys','framing','orient','effects42'].filter(k=>Object.hasOwn(c,k)).length||!knownClipKeys.every(k=>Object.hasOwn(c,k)))
       throw new Error('Unsupported clip edits.');
     identifier(c.id);const source=validateSource(c.source);
     const signature=JSON.stringify(source);
@@ -1188,13 +1294,13 @@ function validatedSequencePlan(p,allowSpeed,maxSeconds=LIMITS.exportSeconds) {
     const volume=finite(c.volume,0,1,'volume');
     if(typeof c.title!=='string'||c.title.length>120)throw new Error('Invalid title.');
     const speed=clipSpeed(c);if(Object.hasOwn(c,'rampStep')&&c.rampStep!==true)throw new Error('Invalid speed ramp marker.');
-    return {id:c.id,source,start:c.start,end:c.end,grade:adjustments,volume,title:c.title,...(speed===1?{}:{speed}),...(Object.hasOwn(c,'visualLayers')?{visualLayers:validateVisualLayers(c)}:{}),...(c.textCues?{textCues:validateTextCues(c)}:{}),...(Object.hasOwn(c,'visualEffects')?{visualEffects:clipVisualEffects(c)}:{}),...(Object.hasOwn(c,'motionKeys')?{motionKeys:validateMotionKeys(c)}:{}),...(Object.hasOwn(c,'reframeKeys')?{reframeKeys:validateReframeKeys(c)}:{}),...(Object.hasOwn(c,'effects42')?{effects42:validateClipTools(c)}:{}),...(c.rampStep?{rampStep:true}:{})};
+    return {id:c.id,source,start:c.start,end:c.end,grade:adjustments,volume,title:c.title,...(speed===1?{}:{speed}),...(Object.hasOwn(c,'visualLayers')?{visualLayers:validateVisualLayers(c)}:{}),...(c.textCues?{textCues:validateTextCues(c)}:{}),...(Object.hasOwn(c,'visualEffects')?{visualEffects:clipVisualEffects(c)}:{}),...(Object.hasOwn(c,'motionKeys')?{motionKeys:validateMotionKeys(c)}:{}),...(Object.hasOwn(c,'reframeKeys')?{reframeKeys:validateReframeKeys(c)}:{}),...(Object.hasOwn(c,'framing')?{framing:validateFraming93(c)}:{}),...(Object.hasOwn(c,'orient')?{orient:validateOrient93(c)}:{}),...(Object.hasOwn(c,'effects42')?{effects42:validateClipTools(c)}:{}),...(c.rampStep?{rampStep:true}:{})};
   });
   const snapshot={...p,clips},timeline=buildTimeline(snapshot);
   const duration=finite(timeline.duration,1,maxSeconds,'export duration (1–'+maxSeconds+'s)');
   const {width,height}=projectFrameSize(snapshot,clips[0],1280);
   return {duration,width,height,segments:timeline.segments.map((segment,i)=>({
-    ...segment,clip:clips[i],fit:clips[i].reframeKeys?{width,height,left:0,top:0}:clips[i].effects42?.enhance?.upscale?fitFrameUpscale(clips[i].source.width,clips[i].source.height,width,height):fitFrame(clips[i].source.width,clips[i].source.height,width,height)
+    ...segment,clip:clips[i],fit:clipFit93(clips[i],clipSize93(clips[i]).width,clipSize93(clips[i]).height,width,height)
   }))};
 }
 export function exportPlan(p) {
@@ -1784,6 +1890,7 @@ export const SMART_REFRAME_LIMIT=32;
 export function validateReframeKeys(c){
   if(!Object.hasOwn(c,'reframeKeys'))return [];
   if(c.motionKeys)throw new Error('Remove manual motion keys before smart reframing.');
+  if(c.orient)throw new Error('Turn this clip back before smart reframing.');
   const d=Object.getOwnPropertyDescriptor(c,'reframeKeys');if(!d?.enumerable||!Object.hasOwn(d,'value'))throw new Error('Invalid reframe keys.');
   let last=-1;return textArray(d.value,SMART_REFRAME_LIMIT).map(q=>{
     textRecord(q,['time','x','y']);const time=finite(q.time,0,c.source.duration,'reframe time');
@@ -1793,7 +1900,7 @@ export function validateReframeKeys(c){
 }
 export function setSmartReframe(p,clipId,keys){
   const i=locate(p,clipId),c=p.clips[i],next={...c};if(!keys?.length)delete next.reframeKeys;
-  else{next.reframeKeys=keys;next.reframeKeys=Object.freeze(validateReframeKeys(next));}
+  else{delete next.framing;next.reframeKeys=keys;next.reframeKeys=Object.freeze(validateReframeKeys(next));}
   return {...p,clips:p.clips.map((q,j)=>j===i?next:q)};
 }
 export function smartReframeAt(c,time){
@@ -1882,7 +1989,7 @@ export function optimizeExportPlan(p,plan,profile='standard'){
   if(!Object.hasOwn(EXPORT_PROFILES,profile))throw new Error('Invalid export profile.');
   if(profile==='standard')return plan;
   const {edge,bitrate}=EXPORT_PROFILES[profile],{width,height}=projectFrameSize(p,p.clips[0],edge);
-  return {...plan,width,height,videoBitrate:bitrate,...(plan.segments?{segments:plan.segments.map(s=>({...s,fit:s.clip.reframeKeys?{width,height,left:0,top:0}:s.clip.effects42?.enhance?.upscale?fitFrameUpscale(s.clip.source.width,s.clip.source.height,width,height):fitFrame(s.clip.source.width,s.clip.source.height,width,height)}))}:{})};
+  return {...plan,width,height,videoBitrate:bitrate,...(plan.segments?{segments:plan.segments.map(s=>({...s,fit:clipFit93(s.clip,clipSize93(s.clip).width,clipSize93(s.clip).height,width,height)}))}:{})};
 }
 
 // W42: immutable per-clip compositing, sampled tracking and stabilization.
@@ -1910,6 +2017,7 @@ export function validateClipTools(c){
   const d=Object.getOwnPropertyDescriptor(c,'effects42');if(!d?.enumerable||!Object.hasOwn(d,'value'))throw new Error('Invalid clip effects.');
   const e=d.value;textRecord(e,[],['mask','background','track','stabilize','refine','cutout','temporal','repair','enhance','motionRestore','color47','color48','color49','color50','composite58']);const next={};
   if(!Reflect.ownKeys(e).length)throw new Error('Empty clip effects.');
+  if(c.orient&&measuredPicture93(c))throw new Error('Turn this clip back before using tracking or cutout.');
   if(c.advancedGrade)throw new Error('Reset advanced grading before using W42 effects.');
   if(Object.hasOwn(e,'mask')){
     const m=e.mask;textRecord(m,Object.keys(EFFECTS42_DEFAULT_MASK));
@@ -1986,8 +2094,8 @@ function interpolateEffect(points,time,keys){
   return points.at(-1);
 }
 export function effectFrameGeometry(c,time,w,h,outW,outH){
-  const fit=c.reframeKeys?{left:0,top:0,width:outW,height:outH}:c.effects42?.enhance?.upscale?fitFrameUpscale(w,h,outW,outH):fitFrame(w,h,outW,outH);
-  let crop=c.reframeKeys?smartCropRect(c,time,w,h,outW,outH):c.motionKeys?motionCrop(c,time,w,h):{x:0,y:0,width:w,height:h};
+  const fit=clipFit93(c,w,h,outW,outH);
+  let crop=clipCrop93(c,time,w,h,outW,outH);
   const correction=interpolateEffect(c.effects42?.stabilize,time,['dx','dy']);
   if(correction){
     const width=crop.width/1.12,height=crop.height/1.12;
@@ -2804,7 +2912,7 @@ export function advancedExportPlan51(p,plan,settings){
   const {max,withinBudget}=exportBudget65({...plan,videoBitrate:bitrate,audioBitrate});
   if(!withinBudget)throw new Error('Estimated export exceeds the '+(max/1048576)+' MiB '+(plan.stream54?'disk':'buffer')+' limit. Reduce bitrate or duration.');
   return {...plan,width,height,fps:v.fps,videoBitrate:bitrate,audioBitrate,requirePowerEfficient:v.encoder==='efficient',export51:true,...(v.format==='auto'?{autoFormat87:true}:{}),
-    ...(plan.segments?{segments:plan.segments.map(s=>({...s,fit:s.clip.reframeKeys?{width,height,left:0,top:0}:s.clip.effects42?.enhance?.upscale?fitFrameUpscale(s.clip.source.width,s.clip.source.height,width,height):fitFrame(s.clip.source.width,s.clip.source.height,width,height)}))}:{})};
+    ...(plan.segments?{segments:plan.segments.map(s=>({...s,fit:clipFit93(s.clip,clipSize93(s.clip).width,clipSize93(s.clip).height,width,height)}))}:{})};
 }
 export function validateRecordingSize51(plan){
   const clips=plan.segments?.map(s=>s.clip)??(plan.clip?[plan.clip]:[]);
@@ -2998,7 +3106,18 @@ export function clipSelectionRange62(p,anchor,target){
 // Phones store portrait video sideways plus a rotation matrix. Read that
 // matrix from a local MP4/MOV: [a,b,c,d] of the first video track, or null
 // when the file has none we can read. Only small header slices are loaded.
-export async function videoMatrix86(file){
+export async function videoMatrix86(file){return videoTrack93(file,({v,tkhd})=>{const m=tkhd.from+(v.getUint8(tkhd.from)===1?52:40);return [0,4,12,16].map(o=>v.getInt32(m+o)/65536);});}
+// W93: 'PQ' or 'HLG' when an MP4/MOV says that its first video is HDR, else
+// null. Files that do not say so, and other formats, are never guessed at.
+export async function videoHdr93(file){
+  return videoTrack93(file,({v,mdia,boxes})=>{
+    const inside=(b,name)=>b&&boxes(v,b.from,b.to).find(x=>x.type===name),stsd=inside(inside(inside(mdia,'minf'),'stbl'),'stsd');
+    for(const entry of stsd?boxes(v,stsd.from+8,stsd.to):[])for(const b of boxes(v,entry.from+78,entry.to))
+      if(b.type==='colr'&&b.to-b.from>=10&&['nclx','nclc'].includes(String.fromCharCode(...[0,1,2,3].map(i=>v.getUint8(b.from+i)))))return {16:'PQ',18:'HLG'}[v.getUint16(b.from+6)]??null;
+    return null;
+  });
+}
+async function videoTrack93(file,use){
   try{
     const read=async(from,to)=>new DataView(await file.slice(from,to).arrayBuffer());
     const type=(v,at)=>String.fromCharCode(v.getUint8(at),v.getUint8(at+1),v.getUint8(at+2),v.getUint8(at+3));
@@ -3013,7 +3132,7 @@ export async function videoMatrix86(file){
         for(const trak of boxes(v,head,size).filter(b=>b.type==='trak')){
           const parts=boxes(v,trak.from,trak.to),mdia=parts.find(b=>b.type==='mdia'),tkhd=parts.find(b=>b.type==='tkhd');if(!mdia||!tkhd)continue;
           const hdlr=boxes(v,mdia.from,mdia.to).find(b=>b.type==='hdlr');if(!hdlr||type(v,hdlr.from+8)!=='vide')continue;
-          const m=tkhd.from+(v.getUint8(tkhd.from)===1?52:40);return [0,4,12,16].map(o=>v.getInt32(m+o)/65536);
+          return use({v,mdia,tkhd,boxes});
         }
         return null;
       }
@@ -3037,3 +3156,5 @@ export function uprightFrame86(frame,video,matrix,iso){
   const canvas=document.createElement('canvas');canvas.width=h;canvas.height=w;const ctx=canvas.getContext('2d');if(!ctx)return null;
   ctx.setTransform(a,b,c,d,c<0?h:0,b<0?w:0);ctx.drawImage(frame,0,0);return canvas;
 }
+
+export {drawOriented93,reversePull93} from './video-turn-reverse.mjs';

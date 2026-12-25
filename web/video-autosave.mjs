@@ -26,8 +26,12 @@ export function readAutosave90(row){
 export async function prepareAutosave90(project,{crypto=globalThis.crypto}={}){
   const body=serializeVideoDraft(project),parsed=parseVideoDraft(body);
   if(!parsed.project.clips.length)throw new Error('There are no clips to save.');
-  return {text:body,checksum:await digest(body,crypto),clips:parsed.project.clips.length,sources:parsed.sources};
+  return {text:body,checksum:await digest(body,crypto),clips:parsed.project.clips.length,seconds:parsed.project.clips.reduce((n,c)=>n+(c.end-c.start)/(c.speed??1),0),sources:parsed.sources};
 }
+// W93 gallery: what a project is called and looks like. Unknown or broken
+// values are dropped, so a saved edit always opens.
+export function projectName93(value){const name=typeof value==='string'?value.replace(/[\u0000-\u001f\u007f]/g,' ').replace(/\s+/g,' ').trim().slice(0,60).trim():'';return name||null;}
+export function projectCover93(value){return typeof value==='string'&&value.length<=24000&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(value)?value:null;}
 export async function verifyAutosave90(row,crypto=globalThis.crypto){
   if(!readAutosave90(row)||await digest(row.text,crypto)!==row.checksum)throw new Error('The saved edit is damaged and cannot be opened.');
   return parseVideoDraft(row.text).sources;
@@ -73,7 +77,7 @@ export function openAutosave90(factory=globalThis.indexedDB,{limits=AUTOSAVE90_L
       // files: Map(source id -> File). Returns {row,refused}: refused means the
       // browser would not store media although there was room, as Safari does in
       // Private Browsing.
-      async save(id,revision,prepared,files,{time=Date.now(),active=()=>true}={}){
+      async save(id,revision,prepared,files,{time=Date.now(),active=()=>true,cover=null}={}){
         const have=await mediaKeys(id),kept=[],missing=[];let used=null,mediaBytes=0,refused=false;
         for(const source of prepared.sources){
           if(!active())throw new DOMException('Saving stopped.','AbortError');
@@ -94,7 +98,7 @@ export function openAutosave90(factory=globalThis.indexedDB,{limits=AUTOSAVE90_L
             tx.objectStore(MEDIA).index('project').getAllKeys(IDBKeyRange90(id)).onsuccess=e=>{
               const stored=new Set(e.target.result.map(k=>k[1]));
               if(kept.some(k=>!stored.has(k))){fail(new AutosaveConflict90());return;}
-              const row={schema:SCHEMA,id,revision:revision+1,time,text:prepared.text,checksum:prepared.checksum,clips:prepared.clips,kept,missing,mediaBytes};
+              const row={schema:SCHEMA,id,revision:revision+1,time,text:prepared.text,checksum:prepared.checksum,clips:prepared.clips,kept,missing,mediaBytes,name:projectName93(old?.name),cover:projectCover93(cover)??projectCover93(old?.cover),seconds:prepared.seconds};
               projects.put(row);set({row,refused});dropMedia(tx,id,new Set(kept));
               for(const r of rows.filter(r=>r.id!==id).sort((a,b)=>b.time-a.time).slice(limits.projects-1)){projects.delete(r.id);dropMedia(tx,r.id);}
             };
@@ -103,6 +107,11 @@ export function openAutosave90(factory=globalThis.indexedDB,{limits=AUTOSAVE90_L
       },
       // Returns Map(source id -> File) for the media that is really there.
       media:id=>run('readonly',(tx,set)=>{tx.objectStore(MEDIA).index('project').getAll(IDBKeyRange90(id)).onsuccess=e=>set(new Map(e.target.result.filter(r=>r.file?.size===r.size).map(r=>[r.source,new File([r.file],r.name,{type:r.type,lastModified:r.modified})])));}),
+      // Name and picture only: never the edit, its media or its revision.
+      describe:(id,{name,cover}={})=>run('readwrite',(tx,set)=>{
+        const projects=tx.objectStore(PROJECTS);set(false);projects.get(id).onsuccess=e=>{const row=readAutosave90(e.target.result);if(!row)return;
+          const next={...row,...(name===undefined?{}:{name:projectName93(name)}),...(projectCover93(cover)?{cover}:{})};projects.put(next);set(true);};
+      }),
       remove:id=>run('readwrite',tx=>{tx.objectStore(PROJECTS).delete(id);dropMedia(tx,id);}),
       // WebKit keeps the files on disk after IDBObjectStore.clear(); deleting
       // each one frees the space and really removes the person's video.
@@ -125,5 +134,5 @@ export function openAutosave90(factory=globalThis.indexedDB,{limits=AUTOSAVE90_L
 // after changing it. Only these two words are stored, never media.
 export function savedLook93(){try{return localStorage.getItem('sarah-video-look')==='new'?'new':'current';}catch{return 'current';}}
 export function rememberLook93(value){try{localStorage.setItem('sarah-video-look',value==='new'?'new':'current');return true;}catch{return false;}}
-export function reopenNext93(id){try{sessionStorage.setItem('sarah-video-reopen',id);}catch{}}
+export function reopenNext93(id){try{sessionStorage.setItem('sarah-video-reopen',id);return true;}catch{return false;}}
 export function reopenNow93(){try{const id=sessionStorage.getItem('sarah-video-reopen');sessionStorage.removeItem('sarah-video-reopen');return id;}catch{return null;}}

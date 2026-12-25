@@ -110,17 +110,19 @@ test('W91 one plain clip, joins, added sound, 60 FPS, changed speed and frames a
  assert.equal(m.prefersExact91({width:3840,height:2160}),true);assert.equal(m.prefersExact91({width:1920,height:1080}),true);
 });
 test('W91 exact rendering never changes the format, and falls back once to the checked recorder',async()=>{
- const p=two(),plan=planOf(p),fn=()=>{},run=async({mime='video/mp4',available=['mp4'],fail=false,late=false,cancel=false}={})=>{
+ const p=two(),plan=planOf(p),fn=()=>{},run=async({as=plan,mime='video/mp4',available=['mp4'],fail=false,late=false,cancel=false}={})=>{
   const calls=[],c=new AbortController(),ctx={editorCore:m,document:{hidden:false},status:()=>{},errorText:e=>e.message,signalCheck:s=>{if(s.aborted)throw Error('cancelled');},explainExport82:x=>x,
    window:{VideoEncoder:fn,VideoFrame:fn,AudioEncoder:fn,AudioData:fn,OfflineAudioContext:fn},
    load:async()=>({supportedEncoder52:async()=>({}),supportedAudioEncoder53:async(_,f)=>available.includes(f)?{}:null}),
    recordSequence:async()=>{calls.push('realtime');if(late)throw Object.assign(new Error('Too slow. No file was saved.'),{realtimeTiming:true});return {blob:'recorded'};},
    recordOffline52:async(x,type)=>{calls.push(type);assert.equal(x.duration,plan.duration);assert.equal(x.offlineAudio53,true);if(cancel)c.abort();if(fail||cancel)throw Error('decode failed');return {blob:'exact'};}};
   runInNewContext(code.replace("import('./video-offline-export.mjs')",'load()'),ctx);
-  try{return {calls,result:await ctx.renderExport82(p,plan,mime,c.signal)};}catch(e){return {calls,error:e.message};}
+  try{return {calls,result:await ctx.renderExport82(p,as,mime,c.signal)};}catch(e){return {calls,error:e.message};}
  };
  const ok=await run();assert.deepEqual(ok.calls,['video/mp4']);assert.equal(ok.result.preferredExact91,true);
  assert.deepEqual((await run({mime:'video/mp4;codecs=avc1.64001F,mp4a.40.2',available:['webm']})).calls,['realtime'],'H.264 is kept, not swapped for WebM');
+ assert.deepEqual((await run({available:['webm']})).calls,['video/webm'],'automatic prefers exact timing to an MP4 without H.264 and AAC');
+ const chosen={...plan};delete chosen.autoFormat87;assert.deepEqual((await run({available:['webm'],as:chosen})).calls,['realtime'],'a chosen MP4 stays an MP4');
  assert.deepEqual((await run({fail:true})).calls,['video/mp4','realtime']);
  const both=await run({fail:true,late:true});assert.deepEqual(both.calls,['video/mp4','realtime'],'no second exact attempt');assert.match(both.error,/Too slow.*decode failed/);
  const stopped=await run({cancel:true});assert.deepEqual(stopped.calls,['video/mp4']);assert.equal(stopped.error,'cancelled');

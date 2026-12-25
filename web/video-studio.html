@@ -22,22 +22,26 @@
 <main class="workspace" id="studioMain66" tabindex="-1">
 <div class="editing-column">
 <section id="twoTabs93" class="twotabs93" role="status" hidden><p><b>Video Studio is open in another tab too.</b> Please close one of them. Two open tabs can freeze Safari.</p><button id="twoTabsClose93" type="button">OK</button></section>
+<section id="reverseJob93" class="twotabs93" aria-label="Reversing" hidden><p>Making a reversed copy… <progress id="reverseProgress93" max="1" value="0" aria-label="Reversing progress"></progress></p><button id="reverseCancel93" type="button">Cancel</button></section>
 <section id="continue90" class="continue90" aria-labelledby="continueTitle90" hidden>
   <div><h2 id="continueTitle90">Continue your last edit?</h2><p id="continueInfo90" role="status" aria-live="polite"></p></div>
   <div class="pair"><button id="continueOpen90" type="button" class="primary">Continue</button><button id="continueDelete90" type="button">Delete it</button><button id="continueLater90" type="button">Not now</button></div>
 </section>
 <section class="viewer" aria-label="Clip preview" id="preview66" tabindex="-1">
   <div class="panel-heading"><h2>Preview</h2><span class="local-indicator">Local media</span></div>
-  <label class="frame-control">Project aspect ratio <select id="projectAspect" aria-describedby="frameHint" disabled><option value="source">Original (first clip)</option><option value="16:9">Landscape · 16:9</option><option value="9:16">Portrait · 9:16</option><option value="1:1">Square · 1:1</option><option value="4:5">Portrait · 4:5</option></select></label>
-  <p id="frameHint" class="notice">Fit entire video; black padding if needed. First clip sets Original framing.</p>
+  <label class="frame-control">Project aspect ratio <select id="projectAspect" aria-describedby="frameHint" disabled><option value="source">Original (first clip)</option><option value="16:9">Landscape · 16:9</option><option value="9:16">Portrait · 9:16</option><option value="1:1">Square · 1:1</option><option value="4:5">Portrait · 4:5</option><option id="customAspect93" value="custom" hidden>Custom</option></select></label>
+  <fieldset id="customShapeBox93" class="frame-control"><legend>Custom shape</legend><div class="pair"><label>Width<input id="customWidth93" type="number" min="1" max="32" step="1" value="3"></label><label>Height<input id="customHeight93" type="number" min="1" max="32" step="1" value="2"></label></div><button id="customShape93" type="button">Use this shape</button></fieldset>
+  <p id="frameHint" class="notice">Original takes the shape of the first clip. Choose how each clip fills the shape under Framing.</p>
   <label class="frame-control preview-quality66">Preview quality <select id="previewQuality66" aria-describedby="previewInfo66"><option value="auto">Auto · mobile optimized</option><option value="detail">Detail</option><option value="eco">Save resources</option></select><span id="previewInfo66">Preview only</span></label>
   <div class="screen"><canvas id="preview" width="640" height="360" aria-label="Selected video frame"></canvas><div id="empty" class="empty">Select a local video to start.</div></div>
   <video id="player" playsinline preload="metadata" aria-hidden="true"></video>
   <div class="transport"><button id="play" disabled>Play</button><input id="seek" aria-label="Seek within selected clip" type="range" min="0" max="1" step=".01" value="0" disabled><output id="time">0:00 / 0:00</output></div>
   <div id="projectTransport" class="transport project-transport" hidden><button id="playProject" type="button" disabled>Play all</button><input id="projectSeek" aria-label="Seek through entire project" type="range" min="0" max="1" step="any" value="0" disabled><output id="projectTime" aria-label="Project time">0:00 / 0:00</output></div>
   <p id="status" role="status" aria-live="polite">Choose videos. Files stay on this device.</p>
-  <details id="autosave90"><summary>Automatic saving: <span id="autosaveState90">starting</span></summary><p id="autosaveWhy90" class="notice" hidden></p><p id="autosaveInfo90" class="notice">Your last 10 edits and their videos are kept in this browser, on this device only. Clearing browser data removes them, and Safari can remove them after 7 days without a visit. Anyone who can open this browser can open them.</p><label class="visual-snap-label"><input id="autosaveOn90" type="checkbox" checked disabled> Save my edit automatically</label><div class="pair"><button id="autosaveClear90" type="button" class="danger">Delete all saved edits</button></div></details>
+  <details id="gallery93"><summary>Your projects</summary><p id="galleryEmpty93" class="notice">No saved projects yet. Your first edit is kept here by itself.</p><button id="galleryNew93" type="button">＋ New project</button><ul id="galleryList93" class="gallery93" aria-label="Saved projects"></ul><p id="galleryInfo93" class="notice" role="status"></p></details>
+  <details id="autosave90"><summary>Automatic saving: <span id="autosaveState90">starting</span></summary><p id="autosaveWhy90" class="notice" hidden></p><p id="autosaveInfo90" class="notice">Your last 10 projects and their videos are kept in this browser, on this device only. Clearing browser data removes them, and Safari can remove them after 7 days without a visit. Anyone who can open this browser can open them.</p><label class="visual-snap-label"><input id="autosaveOn90" type="checkbox" checked disabled> Save my edit automatically</label><div class="pair"><button id="autosaveClear90" type="button" class="danger">Delete all saved edits</button></div></details>
   <details id="offlinePanel69"><summary>Offline access &amp; updates</summary><p id="offlineStatus69" class="notice" role="status" aria-live="polite">Check whether the static editor files are prepared for offline use.</p><div class="pair"><button id="offlineCheck69" type="button">Check offline access</button><button id="offlinePrepare69" type="button">Prepare or check for updates</button></div><p class="notice">Only application files are cached. Original media and active edits are not saved by offline access. Save drafts and export results before closing all SARAH tabs to apply an update.</p></details>
+  <p id="hdrNote93" class="notice" role="status" hidden></p>
   <p id="exportHint" class="notice" role="status" hidden></p>
   <details id="export51Controls">
     <summary>Advanced export &amp; queue</summary>
@@ -279,6 +283,7 @@
     </div>
     <label>Playback speed<select id="clipSpeed" aria-describedby="speedHint"><option value="0.5">0.5× · Slow</option><option value="0.75">0.75×</option><option value="1" selected>1× · Normal</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2× · Fast</option></select></label>
     <p id="speedHint" class="notice">Speed changes keep the original pitch when you export, also with added music. Large slow-motion exports take longer.</p>
+    <div id="reversePanel93"><button id="reverseClip93" type="button">Play this clip backwards</button><p class="notice">Makes a reversed copy on this device, picture and sound, up to 60 seconds. Do this before adding captions or zoom. The copy is kept with the saved project here, but not inside a project file you download.</p></div>
     <label>Volume <output id="volumeValue">100%</output><input aria-label="Volume" id="volume" type="range" min="0" max="100" value="100"></label>
     <div id="clipAudioControls" class="slip-controls" hidden>
       <p class="slip-heading">Clip audio</p>
@@ -541,6 +546,16 @@
       <p id="fxStatus" class="notice" role="status"></p><p id="fxGpu" class="notice"></p>
       <p class="notice">Sampled tracking can drift or lose a target. Stabilization estimates translation and crops slightly; it is not frame-by-frame optical stabilization. Review results before export.</p>
       <button id="fxReset" type="button">Remove all mask and tracking effects</button>
+    </section>
+    <section id="framingPanel93" class="slip-controls" hidden>
+      <h3>Framing</h3>
+      <label>How the clip fills the shape<select id="framingMode93" aria-describedby="framingHint93"><option value="fit">Fit · whole picture</option><option value="fill">Fill · no black bars</option><option value="blur">Blurred background</option><option value="crop">Crop · move and zoom</option></select></label>
+      <p id="framingHint93" class="notice"></p>
+      <label>Left to right<input id="framingX93" type="range" min="0" max="100" step="1" value="50"></label>
+      <label>Top to bottom<input id="framingY93" type="range" min="0" max="100" step="1" value="50"></label>
+      <label>Zoom<input id="framingZoom93" type="range" min="100" max="400" step="5" value="150"></label>
+      <button id="framingAll93" type="button">Use on every clip</button>
+      <div class="tool-group" role="group" aria-label="Rotate and flip"><button id="turnLeft93" type="button">Rotate left</button><button id="turnRight93" type="button">Rotate right</button><button id="flipAcross93" type="button">Flip left to right</button><button id="flipDown93" type="button">Flip top to bottom</button></div>
     </section>
     <section id="motionPanel" class="slip-controls" hidden>
       <h3>Transitions &amp; motion</h3>

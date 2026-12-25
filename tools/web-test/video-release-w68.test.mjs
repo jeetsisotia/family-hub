@@ -65,7 +65,7 @@ test('W68 CI partitions cover every fixture exactly once and reject invalid case
  const {GROUPS68,SPLIT68,result68,selectCases68}=await import('./video-browser-matrix-w68.mjs'),{selectedEngines}=await import('./video-browser-engines.mjs');
  const workflow=await readFile(new URL('../../.github/workflows/video-export-w55.yml',import.meta.url),'utf8');
  const entries=[...workflow.matchAll(/\{group: ([^,]+), os: ([^,]+), case: '([^']+)'(?:, engine: ([a-z]+))?\}/g)].map(m=>({group:m[1],os:m[2],index:m[3],engine:m[4]}));
- assert.equal(entries.length,32);assert.equal(entries.length,[...workflow.matchAll(/^\s+- \{group:/gm)].length);
+ assert.equal(entries.length,33);assert.equal(entries.length,[...workflow.matchAll(/^\s+- \{group:/gm)].length);
  for(const group of Object.keys(GROUPS68)){
    assert.deepEqual(selectCases68(group),GROUPS68[group]);
    if(group==='smoke')continue; // separate mandatory smoke job

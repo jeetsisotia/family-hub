@@ -171,7 +171,9 @@ test('source lifecycle is tied to retained history and manual clear retains curr
  assert.match(html,/id="import-panel" hidden/);
  assert.doesNotMatch(script,/LIMITS\.(files|clips)/);
  assert.match(script,/if\(sources.has\(id\)\)throw new Error\('Source ID collision/);
- assert.match(script,/loadVideo\(probe,url,controller.signal,\$\('cancelImport'\)\?null:12000\)/);
+ // With a Cancel button no deadline ends an import: the last try has none.
+ assert.match(script,/for\(const limit of \$\('cancelImport'\)\?\[8000,12000,null\]:\[12000\]\)\{\s*try\{await loadVideo\(probe,url,controller\.signal,limit\);break;\}/);
+ assert.match(script,/if\(controller\.signal\.aborted\|\|limit===null\|\|/);
 });
 test('project preview advances only in current run, stops at end or stale transition, and scrubs source offsets',async()=>{
  const {runInNewContext}=await import('node:vm');
@@ -261,7 +263,7 @@ test('project ratio controls use the same validated project state and frame fit 
  for(const v of ['source','16:9','9:16','1:1','4:5'])assert.ok(html.includes('value="'+v+'"'));
  assert.match(css,/\.frame-control select\s*\{[^}]*min-height:44px/);
  assert.match(script,/projectFrameSize\(p,c,/);
- assert.match(script,/fitFrame\(video.videoWidth,video.videoHeight,dest.width,dest.height\)/);
+ assert.match(script,/clipFit93\(clip,video.videoWidth,video.videoHeight,dest.width,dest.height\)/);
  const c={id:'c1',source:{id:'s1',type:'video/mp4',name:'sample',size:100,duration:2,width:320,height:180}};
  let p={clips:[c]},busy=false,committed=0,stopped=0,synced=0;
  const control={value:'9:16',addEventListener(event,handler){this[event]=handler;}};

@@ -70,7 +70,7 @@ test('application rejects stale projects even if structurally identical, allows 
 test('reject forged modes, aspects, hidden effects, invalid budgets, malformed data, inconsistent timing or score before allocating IDs',()=>{
  const p=project(),base=proposal(p,[['c1',1,2]]);
  const mutate=[
-   s=>s.mode='unknown',s=>s.mode='constructor',s=>s.aspect='2:3',s=>s.targetSeconds=0,
+   s=>s.mode='unknown',s=>s.mode='constructor',s=>s.aspect='7:2',s=>s.targetSeconds=0,
    s=>s.targetSeconds=3601,s=>s.analyzedClips=0,s=>s.analyzedClips=2,s=>s.analyzedFrames=0,s=>s.analyzedFrames=241,
    s=>s.upload=true,s=>s.variants=[],s=>s.variants.push(copy(s.variants[0])),
    s=>{const duplicate=copy(s.variants[0]);duplicate.style='detail';s.variants.push(duplicate);},

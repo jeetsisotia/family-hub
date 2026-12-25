@@ -10,6 +10,7 @@ export const TABS91=Object.freeze([['media','Media'],['edit','Edit'],['audio','A
 const CLIP91=[['edit','Edit'],['adjust','Adjust'],['clipfx','Effects']],inEdit=tab=>CLIP91.some(c=>c[0]===tab);
 const ICONS={
   menu:'M4 6h16M4 12h16M4 18h16',line:'M3 8h18v8H3zM9 8v8M15 8v8M12 3v3M12 18v3',prev:'M15 5l-7 7 7 7',next:'M9 5l7 7-7 7',
+  Framing:'M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M8 9h8v6H8z',
   Trim:'M7 4H4v16h3M17 4h3v16h-3M9.500 9v6M14.500 9v6',Split:'M12 3v18M5 7h3v10H5zM16 7h3v10h-3z',Speed:'M4 18a9 9 0 1 1 16 0M12 14l4-5',Order:'M7 4v16M4 7l3-3 3 3M17 20V4M14 17l3 3 3-3',
   media:'M4 5h16v14H4zM8 10.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM4 17l5-4 4 3 3-2 4 3',
   edit:'M6 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8.5 7.8 20 18M8.5 16.2 20 6',
@@ -17,6 +18,7 @@ const ICONS={
   text:'M5 7V4h14v3M12 4v16M9 20h6',effects:'M11 4l1.8 5.2L18 11l-5.2 1.8L11 18l-1.8-5.2L4 11l5.2-1.8zM18.500 3v4M16.500 5h4M19 16v4M17 18h4',
   adjust:'M4 7h9M17 7h3M15 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM4 17h3M11 17h9M9 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
   undo:'M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3',redo:'M15 14l5-5-5-5M20 9H10a6 6 0 0 0 0 12h3',
+  zoom:'M10.500 17a6.500 6.500 0 1 0 0-13 6.500 6.500 0 0 0 0 13zM15.500 15.500 20 20M8 10.500h5M10.500 8v5',
   full:'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',size:'M5 14l7-7 7 7',close:'M6 6l12 12M18 6 6 18',share:'M12 15V3M7.500 7.500 12 3l4.500 4.500M5 12v8h14v-8',back:'M19 12H5M11 6l-6 6 6 6'};
 const icon=name=>'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+ICONS[name]+'"/></svg>';
 const make=(tag,props={},...children)=>{const e=Object.assign(document.createElement(tag),props);e.append(...children);return e;};
@@ -28,12 +30,13 @@ const PARTS=()=>[
   ['media','Library',[$('mediaPanel61')]],
   ['media','Make it for me',[$('autoEditPanel')]],
   ['media','Make it for me',[$('smartPanel')]],
-  ['menu','Projects',[$('home91'),$('autosave90'),$('draftPanel'),$('recoveryPanel63'),document.querySelector('.project-footer')]],
-  ['menu','Shape',[label('projectAspect'),$('frameHint')]],
+  ['menu','Projects',[$('home91'),$('gallery93'),$('autosave90'),$('draftPanel'),$('recoveryPanel63'),document.querySelector('.project-footer')]],
+  ['menu','Shape',[label('projectAspect'),$('frameHint'),$('customShapeBox93')]],
   ['menu','Settings',[label('previewQuality66'),$('backLook93'),$('offlinePanel69'),$('timelineKeys62')]],
   ['edit','Trim',[$('start')?.closest('.pair'),$('trim')]],
-  ['edit','Speed',[label('clipSpeed'),$('speedHint')]],
+  ['edit','Speed',[label('clipSpeed'),$('speedHint'),$('reversePanel93')]],
   ['edit','Split, copy or remove',[$('split')?.closest('.tool-group')]],
+  ['edit','Framing',[$('framingPanel93')]],
   ['edit','Order',[$('earlier')?.closest('.tool-group'),$('visualMulti')?.closest('.visual-tools'),$('visualBatchActions'),$('visualReorderHint'),document.querySelector('.touch-cut-nav66')]],
   ['edit','Fine cuts',[$('rippleIn62')?.closest('.visual-tools'),$('slipControls'),$('rollControls'),$('slideControls')]],
   ['clipfx','Fades, zoom & pan',[$('motionPanel')]],
@@ -130,7 +133,7 @@ export function startWorkspace91(editor){
   const picker=$('quick-panels');
   if(picker&&!picker.hidden)for(const b of picker.querySelectorAll('button[data-panel]'))$(b.dataset.panel).hidden=false;
   // The export choices sit together on their own screen, the main button last.
-  const card=make('div',{id:'exportCard91',className:'exportcard91'},make('h2',{textContent:'Export'}),...[document.querySelector('.export-profile'),$('exportHint'),$('export'),$('export-panel'),$('result'),$('export51Controls')].filter(Boolean));
+  const card=make('div',{id:'exportCard91',className:'exportcard91'},make('h2',{textContent:'Export'}),...[document.querySelector('.export-profile'),$('hdrNote93'),$('exportHint'),$('export'),$('export-panel'),$('result'),$('export51Controls')].filter(Boolean));
   main.append(card,make('div',{id:'home91',className:'home91'},document.querySelector('.back')));
   if(editor?.back&&$('frameHint')){const back=make('button',{id:'backLook93',type:'button',textContent:'Back to the current look'});back.addEventListener('click',()=>editor.back());$('offlinePanel69')?.before(back);}
   words();sliders();const whole=wholeCards(editor);main.append(whole.parts.looks,whole.parts.ends);
@@ -144,7 +147,17 @@ export function startWorkspace91(editor){
   const button=(id,name,svg)=>{const b=make('button',{id,type:'button',className:'tool91',title:name,innerHTML:icon(svg)});b.setAttribute('aria-label',name);return b;};
   const lines=button('stageLine91','Hide timeline','line'),full=button('stageFull91','Full screen preview','full');
   for(const [id,name] of [['undo','Undo'],['redo','Redo']]){const b=$(id);b.innerHTML=icon(id);b.setAttribute('aria-label',name);b.title=name;b.classList.add('tool91');}
-  const controls=make('div',{className:'playbar91'},make('div',{className:'plays91'}),$('undo'),$('redo'),lines,full);
+  // Timeline zoom steps through the sizes the zoom list offers; both stay in step.
+  const zoom=button('zoom91','Timeline zoom','zoom'),sizes=$('visualZoom'),cuts=[['cutPrev91','Previous cut','prev','cutPrevious66'],['cutNext91','Next cut','next','cutNext66']].map(([id,name,svg,from])=>{
+    const b=button(id,name,svg),own=$(from);b.classList.add('wide93');b.addEventListener('click',()=>own.click());
+    const same=()=>{b.disabled=own.disabled;};same();new MutationObserver(same).observe(own,{attributes:true,attributeFilter:['disabled']});return b;});
+  const size=make('span',{className:'zoomsize93'});zoom.append(size);
+  const sized=()=>{const v=sizes.value;size.textContent=v==='1'?'':v+'×';zoom.setAttribute('aria-label','Timeline zoom, now '+(v==='1'?'the whole project':v+' times'));zoom.disabled=sizes.disabled;};
+  zoom.addEventListener('click',()=>{const all=[...sizes.options].map(o=>o.value);sizes.value=all[(all.indexOf(sizes.value)+1)%all.length];sizes.dispatchEvent(new Event('change',{bubbles:true}));sized();});
+  sizes.addEventListener('change',()=>setTimeout(sized));new MutationObserver(sized).observe(sizes,{attributes:true,attributeFilter:['disabled']});
+  // Clearing the project puts the size back without an event.
+  new MutationObserver(sized).observe($('visualRail'),{attributes:true,attributeFilter:['style']});sized();
+  const controls=make('div',{className:'playbar91'},make('div',{className:'plays91'}),...cuts,$('undo'),$('redo'),zoom,lines,full);
   const stage=make('section',{id:'stage91',className:'stage91'},screen,controls);stage.setAttribute('aria-label','Preview and timeline');
   // Timeline tools move to the panel, so only the timeline itself stays pinned.
   const tools=make('div',{id:'timelineTools91',className:'timelinetools91'});
@@ -165,12 +178,32 @@ export function startWorkspace91(editor){
   const swap=make('div',{id:'switch91',className:'switch91'});swap.setAttribute('role','group');swap.setAttribute('aria-label','Selected clip');
   for(const [id,name] of CLIP91){const b=make('button',{type:'button',textContent:name});b.dataset.tab=id;swap.append(b);}
   main.append(stage,make('div',{className:'panel91'},swap,sheet),tabs);
+  // Asked once, when the first videos arrive in an empty project.
+  const asked=make('section',{id:'shape93',className:'shape93',hidden:true},make('h3',{textContent:'Choose a shape'}));asked.setAttribute('aria-label','Choose a shape');
+  const shapes=make('div',{className:'shapes93'}),aspect=$('projectAspect');asked.append(shapes);let wish=null;
+  const useShape=()=>{if(wish===null||aspect.disabled)return;const value=wish;wish=null;if(!editor?.project().clips.length||aspect.value===value)return;aspect.value=value;aspect.dispatchEvent(new Event('change',{bubbles:true}));};
+  for(const [value,name,w,h] of [['source','As filmed',0,0],['9:16','Tall',9,16],['16:9','Wide',16,9],['1:1','Square',1,1],['4:5','Post',4,5]]){
+    const mark=make('i',{className:w?'':'any93'});if(w){const k=24/Math.max(w,h);mark.style.width=w*k+'px';mark.style.height=h*k+'px';}
+    const b=make('button',{type:'button'},mark,make('span',{textContent:name}));b.dataset.aspect=value;b.setAttribute('aria-label',name+(w?' '+value.replace(':',' by '):''));
+    b.addEventListener('click',()=>{asked.hidden=true;wish=value;useShape();});shapes.append(b);
+  }
+  // Chosen while a clip is still loading: used as soon as that is done.
+  if(aspect)new MutationObserver(useShape).observe(aspect,{attributes:true,attributeFilter:['disabled']});
+  if(aspect&&editor){
+    let asking=false;const ask=()=>{if(!asking||editor.busy()||!editor.project().clips.length)return;asking=false;asked.hidden=!!editor.project().aspect;};
+    $('files').addEventListener('change',()=>{asking=!editor.project().clips.length;},true);
+    new MutationObserver(ask).observe($('status'),{childList:true,characterData:true,subtree:true});
+    // Undoing back to an empty project, or clearing it, takes the question away.
+    new MutationObserver(()=>{if(!editor.project().clips.length)asked.hidden=true;}).observe($('clips'),{childList:true});
+    sheet.prepend(asked);
+  }
+  if($('gallery93'))$('gallery93').open=true;
   const menu=button('menu91','Projects and settings','menu');document.querySelector('.top-inner').prepend(menu);
   const heading=document.querySelector('.top h1');if(!/SARAH/.test(heading.textContent))heading.prepend(make('span',{className:'brand91',textContent:'SARAH AI '}));
   // Whether the edit is on this device, always in view. The reason is under Projects.
   const saved=make('span',{id:'saved93',className:'saved93'}),from=$('autosaveState90'),title=make('div',{className:'title93'});heading.replaceWith(title);title.append(heading,saved);
   const mirror=()=>{const t=from?.textContent??'';saved.textContent=/^saving/.test(t)?'Saving…':/^saved/.test(t)?'Saved'+t.slice(5):/^edit saved/.test(t)?'Saved without video':/^not saved/.test(t)?'Not saved':/^off/.test(t)?'Saving is off':'';saved.dataset.warn=String(/^(edit saved|not saved|off)/.test(t));};
-  if(from)new MutationObserver(mirror).observe(from,{childList:true,characterData:true,subtree:true});mirror();if($('twoTabs93'))screen.append($('twoTabs93'));
+  if(from)new MutationObserver(mirror).observe(from,{childList:true,characterData:true,subtree:true});mirror();for(const id of ['twoTabs93','reverseJob93'])if($(id))screen.append($(id));
   const open=make('button',{id:'openExport91',type:'button',className:'primary',innerHTML:icon('share')+'<span>Export</span>'});document.querySelector('.top-inner').append(open);
   // Messages appear over the preview instead of taking a line in every tab.
   // Only plain good news leaves by itself; anything else waits for a tap.
