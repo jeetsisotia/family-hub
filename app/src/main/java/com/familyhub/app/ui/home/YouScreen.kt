@@ -218,7 +218,7 @@ fun AppHubScreen(env: AppEnv, categoryFocus: String? = null, showBack: Boolean =
                 offered(item, category) && !com.familyhub.app.ui.navigation.RouteScopeRegistry.visibleIn(item.route, fam) &&
                     com.familyhub.app.ui.navigation.RouteScopeRegistry.visibleIn(item.route, !fam)
             } }
-        if (cats.isEmpty() && elsewhere.isEmpty()) item { Text("Nothing matches \"$q\".", Modifier.padding(8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        if (cats.isEmpty() && elsewhere.isEmpty()) item { Text(if (words.isEmpty()) "Everything here is hidden. Show items again in Customize." else "Nothing matches \"$q\".", Modifier.padding(8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
         items(cats, key = { it.title }) { c -> LibraryCategory(c, env, searching = q.isNotBlank(), familySpace = fam) }
         if (elsewhere.isNotEmpty()) item(key = "other-space") {
             val space = if (fam) "Personal" else env.family.name.ifBlank { "Family" }
