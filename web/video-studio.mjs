@@ -121,9 +121,20 @@ async function loadVideo(video,url,signal,timeout=12000,recoverRecordedDuration=
   if(!Number.isFinite(video.duration)||video.videoWidth<2||video.videoHeight<2)throw new Error('Unsupported video metadata.'+(video.duration>0&&!video.videoWidth?' This browser cannot show the picture in this file, which is common with HEVC (High Efficiency) video. Record or convert it as H.264, or open it in Safari on iPhone.':''));
   freshVideoDecoders73.add(video);
 }
+// Safari says "seeked" before it has the picture. Drawing in between makes its
+// shared graphics process wait, and two open tabs that do this together can
+// stop for good. So wait for the first picture of a video just opened there,
+// but never for long: a hidden page is not told. Later seeks do not wait, which
+// would slow exact exports.
+function pictureArrives93(video,fresh,limit=600){
+  if(!fresh||typeof video.webkitSetPresentationMode!=='function'||typeof video.requestVideoFrameCallback!=='function')return {wait:async()=>{},stop(){}};
+  let id,timer,arrived=false,go=null;
+  id=video.requestVideoFrameCallback(()=>{arrived=true;go?.();});
+  return {wait:()=>arrived?Promise.resolve():new Promise(resolve=>{go=resolve;timer=setTimeout(resolve,limit);}),stop(){clearTimeout(timer);if(!arrived)video.cancelVideoFrameCallback?.(id);}};
+}
 async function seekVideo(video,time,signal,tolerance=.005) {
   signalCheck(signal);
-  const seek=async target=>{const ready=waitFor(video,'seeked',signal);video.currentTime=target;await ready;signalCheck(signal);};
+  const seek=async target=>{const ready=waitFor(video,'seeked',signal),picture=pictureArrives93(video,freshVideoDecoders73.has(video));video.currentTime=target;try{await ready;await picture.wait();}finally{picture.stop();}signalCheck(signal);};
   // A just-opened paused decoder can report HAVE_ENOUGH_DATA at zero
   // without having a drawable frame. Force a real decode then return to
   // the exact requested boundary, without playback or a fake black frame.
