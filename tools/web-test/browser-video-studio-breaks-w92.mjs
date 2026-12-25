@@ -87,6 +87,9 @@ try{
    // 5. A recorder that gets no sound: rendered exactly instead, never saved silent.
    {const page=await open(['0.mp4'],()=>{const real=AudioNode.prototype.connect;AudioNode.prototype.connect=function(to,...rest){return typeof MediaStreamAudioDestinationNode==='function'&&to instanceof MediaStreamAudioDestinationNode?to:real.call(this,to,...rest);};},true);
     await start(page);await done(page);const visible=await page.locator('#download').isVisible();if(visible)assert.ok(loud(await save(page,'silent'))>.05,'the saved file has sound');else assert.match(await text(page),/No file was saved/);console.log('INFO',name,visible?'rendered exactly instead':'refused');await page.close();}
+   // 6. A recorder that never reports its end: rendered exactly instead, or refused with a reason.
+   {const page=await open(['0.mp4'],()=>{const real=MediaRecorder.prototype.stop;MediaRecorder.prototype.stop=function(){this.onstop=null;return real.call(this);};},true);
+    await start(page);await done(page);if(await page.locator('#download').isVisible()){assert.match(await page.locator('#result-details').textContent(),/frame by frame/);assert.equal(frames(await save(page,'unfinished')),60);}else assert.match(await text(page),/No file was saved/);assert.deepEqual(page.errors,[]);await page.close();}
    console.log('PASS',name,'a silent recording is not saved');
   }catch(e){failed++;console.log('FAIL',name,String(e.stack??e).slice(0,700));}finally{await browser?.close();}
  }

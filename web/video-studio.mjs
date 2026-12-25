@@ -4157,7 +4157,7 @@ async function recordSequence(plan,mime,signal,onProgress){
       checkLive('recording');
     }
     signalCheck(signal);editorCore.verifyFrameCadence51(plan,drawCount);if(recorder.state!=='inactive')recorder.stop();
-    await Promise.race([stopped,new Promise((_,reject)=>{timeout=setTimeout(()=>reject(new Error('Encoder did not finish.')),10000);})]);
+    await Promise.race([stopped,new Promise((_,reject)=>{timeout=setTimeout(()=>reject(Object.assign(new Error('The recorder did not finish. No file was saved.'),{realtimeTiming:true})),10000);})]);
     signalCheck(signal);if(recordingError)throw recordingError;
     const type=recorder.mimeType||recordedType||chunks[0]?.type||'';
     if(!/^video\/(mp4|webm)(;|$)/i.test(type)||type.split(';')[0].toLowerCase()!==mime.split(';')[0].toLowerCase())throw new Error('Unexpected recording format.');
