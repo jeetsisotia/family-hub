@@ -280,6 +280,22 @@ fun main() {
         check("offline: the same dose taken on a mL phone and a L phone counts once", MedicineLedger.stockOf(both) == 0.085)
     }
 
+    // Retry safety: the same tap tried again, late, or after the app was killed.
+    run {
+        val d0 = mapOf<String, Any?>("stock" to 10.0, "unit" to "tablet", "times" to "08:00"); val s = "20261218_0800"
+        val a = applyUpdates(d0, MedicineLedger.take(d0, s, Instant0, "tk-a")!!.updates)
+        check("retry: a recorded tap is recognised", MedicineLedger.recorded(a, "tk-a") && !MedicineLedger.recorded(a, "tk-b") && !MedicineLedger.recorded(d0, "tk-a"))
+        check("retry: the same take again changes nothing", MedicineLedger.take(a, s, Instant0, "tk-a") == null && MedicineLedger.stockOf(a) == 9.0)
+        val u = applyUpdates(a, MedicineLedger.undo(a, s, Instant0 + 1000, "ud-a")!!.updates)
+        check("retry: a late take does not bring back an undone dose", MedicineLedger.recorded(u, "tk-a") && MedicineLedger.stockOf(u) == 10.0)
+        val b = applyUpdates(u, MedicineLedger.take(u, s, Instant0 + 2000, "tk-b")!!.updates)
+        check("retry: a late undo is recognised after a newer take", MedicineLedger.recorded(b, "ud-a") && MedicineLedger.stockOf(b) == 9.0)
+        check("resume: an older tap gives way to a later decision", MedicineLedger.decidedAfter(b, s, Instant0 + 500) && MedicineLedger.decidedAfter(u, s, Instant0 + 500))
+        check("resume: a tap on an undecided dose goes ahead", !MedicineLedger.decidedAfter(d0, s, Instant0) && !MedicineLedger.decidedAfter(b, "20261219_0800", Instant0))
+        check("resume: an undo made after the take goes ahead", !MedicineLedger.decidedAfter(a, s, Instant0 + 1000))
+        val sk = applyUpdates(d0, MedicineLedger.skip(d0, s, Instant0 + 1000, "sk-a")!!.updates)
+        check("resume: a lost Taken does not override a later Skip", MedicineLedger.decidedAfter(sk, s, Instant0))
+    }
     println(if (fails == 0) "ALL PASSED ($n checks)" else "FAILURES: $fails")
     if (fails > 0) System.exit(1)
 }

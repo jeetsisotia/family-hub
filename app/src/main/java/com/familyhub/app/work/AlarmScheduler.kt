@@ -19,6 +19,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.workDataOf
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
 import com.familyhub.app.MainActivity
 import com.familyhub.app.data.remote.PRIVATE_FLAG
 import com.familyhub.app.data.remote.Rec
@@ -473,11 +474,16 @@ class AlarmActionReceiver : BroadcastReceiver() {
                     if (intent.getBooleanExtra(AlarmScheduler.EXTRA_REPEATING, false)) mapOf("lastDoneSlot" to slot)
                     else mapOf("done" to true, "doneAtMillis" to System.currentTimeMillis())
                 val pending = goAsync()
-                try {
-                    FirebaseFirestore.getInstance().document(path).update(updates)
-                        .addOnCompleteListener { pending.finish() }
-                } catch (e: Exception) {
-                    pending.finish()
+                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                    try {
+                        val ref = FirebaseFirestore.getInstance().document(path)
+                        // Without a connection the change is kept on the phone and this never answers, so the button must not wait for it.
+                        val saved = ref.update(updates)
+                        kotlinx.coroutines.withTimeoutOrNull(4_000L) { saved.await() }
+                            ?: runCatching { ref.get(com.google.firebase.firestore.Source.CACHE).await() }
+                    } catch (e: Exception) {
+                        Log.w("AlarmActionReceiver", "reminder not marked done: ${e.javaClass.simpleName}")
+                    } finally { pending.finish() }
                 }
             }
             ACTION_SNOOZE -> {

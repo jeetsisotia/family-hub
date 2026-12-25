@@ -52,6 +52,7 @@ class ReminderWorker(appContext: Context, params: WorkerParameters) : CoroutineW
         val user = FirebaseAuth.getInstance().currentUser ?: return Result.success()
         val ctx = applicationContext
         AiSession.start(ctx, user.uid)
+        com.familyhub.app.health.MedicineDoses.resume()      // a dose tap cut off when the app was killed
         val lease = AiSession.leaseFor(user.uid) ?: return Result.success()
         return try {
             val db = FirebaseFirestore.getInstance()
