@@ -57,7 +57,8 @@ public final class StorageHealth {
         }
     }
 
-    static Volume volume(long total, long usable) {
+    /** For a caller that already asked the phone another way. Impossible values are reported as unavailable. */
+    public static Volume volume(long total, long usable) {
         if (total <= 0 || usable < 0 || usable > total) return new Volume(0, 0, false);
         return new Volume(total, usable, true);
     }
