@@ -35,7 +35,6 @@ import com.familyhub.app.ui.modules.DAY_MS
 import com.familyhub.app.ui.modules.ModuleByRoute
 import com.familyhub.app.ui.modules.ModuleScreen
 import com.familyhub.app.ui.modules.noonToday
-import com.familyhub.app.ui.navigation.MoreHubGrid
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 
@@ -193,7 +192,7 @@ class DemoActivity : FragmentActivity() {
                 ) {
                     Box(modifier = Modifier.fillMaxSize().nestedScroll(titleCollapse.connection)) {
                         // "form:<module>" opens that module's add form (Health, Documents, Reminders…) for the screenshot check.
-                        val def = ModuleByRoute[route.removePrefix("form:")]
+                        val def = if (route == "finance_all") com.familyhub.app.ui.modules.FinanceModule.copy(title = "All ledger entries") else ModuleByRoute[route.removePrefix("form:")]
                         val financeOverview: @Composable () -> Unit = { com.familyhub.app.ui.money.FinanceOverview(env) }
                         when {
                             route == "assistant" -> AssistantScreen(
@@ -215,7 +214,7 @@ class DemoActivity : FragmentActivity() {
                                 com.familyhub.app.ui.money.ImportScreen(env)
                             }
                             route == "home" || route == "home_scrolled" -> com.familyhub.app.ui.home.HomeScreen(env, chatBadge = 2)
-                            route == "more" -> MoreHubGrid(onNavigate = {}, onEdit = {})
+                            route == "more" -> com.familyhub.app.ui.home.AppHubScreen(env)
                             // Settings → App updates with a newer release found (made-up release, no network).
                             route == "update_available" || route == "update_current" -> {
                                 androidx.compose.runtime.LaunchedEffect(route) {
@@ -359,7 +358,8 @@ class DemoActivity : FragmentActivity() {
                                 onBack = {},
                                 onOpen = {},
                                 onAskAi = {},
-                                overview = if (def.kind == "finance") financeOverview
+                                showModuleSummary = route != "finance_all",
+                                overview = if (def.kind == "finance" && route != "finance_all") financeOverview
                                     else if (def.route in com.familyhub.app.ui.family.ModuleOverviewRoutes) ({ com.familyhub.app.ui.family.ModuleOverview(def.route, env) }) else null,
                                 preview = if (liveModules) null else env.data[def.collection],
                                 previewState = if (route.startsWith("form:")) "form" else null
