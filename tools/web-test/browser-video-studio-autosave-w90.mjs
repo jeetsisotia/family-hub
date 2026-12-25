@@ -25,8 +25,8 @@ try{
  const all=[['Chromium',chromium],['WebKit',webkit]],engines=process.argv.includes('--webkit-only')?all.slice(1):process.argv.includes('--chromium-only')?all.slice(0,1):all;
  await Promise.all(engines.map(async([name,engine])=>{
   // WebKit stores files only outside Private Browsing, so use a real profile.
-  const headless=process.env.VIDEO_NATIVE_HEADED!=='1',phone={viewport:{width:390,height:844},isMobile:true,hasTouch:true};
-  const context=await engine.launchPersistentContext(file('profile-'+name),{headless,...phone});
+  const options={headless:process.env.VIDEO_NATIVE_HEADED!=='1'},phone={viewport:{width:390,height:844},isMobile:true,hasTouch:true};
+  const context=await engine.launchPersistentContext(file('profile-'+name),{...options,...phone});
   try{
    const errors=[];
    const open=async(setup)=>{const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>void d.accept());if(setup)await page.addInitScript(setup);await page.goto(origin+'/video-studio.html');return page;};
@@ -87,7 +87,7 @@ try{
    await page.close();
    // 7. Private Browsing in WebKit: the edit is kept and the reason is honest.
    if(name==='WebKit'){
-    const browser=await engine.launch({headless});
+    const browser=await engine.launch(options);
     try{const p=await(await browser.newContext(phone)).newPage();p.on('pageerror',e=>errors.push(e.message));await p.goto(origin+'/video-studio.html');await p.setInputFiles('#files',file('one.mp4'));await ready(p);await state(p,'would not keep one\\.mp4 .normal in Private Browsing');}finally{await browser.close();}
    }
    assert.deepEqual(errors,[]);console.log('PASS',name,'autosave: reload, two tabs, discard, delete all, off, no space'+(name==='WebKit'?', private window':''));
