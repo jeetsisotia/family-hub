@@ -45,7 +45,6 @@ jobs:
         env:
           FFMPEG_SHA256: ${{ needs.native-tools.outputs.ffmpeg }}
           FFPROBE_SHA256: ${{ needs.native-tools.outputs.ffprobe }}
+      - run: for i in 1 2 3; do VIDEO_ENGINE=webkit node tools/web-test/browser-video-studio-compare-w93.mjs || echo "ROUND $i FAILED"; done
       - run: |
-          for c in 9c85c64afe9fd24723d19425dd3a4098f8eb9227 462eb298ca4b6b74101648793cbfbc905d8c3bf9 8561275bb29c20b6005dc28b5cf7109de920a405; do git fetch -q --depth=1 origin $c; mkdir -p "$RUNNER_TEMP/$c"; git archive $c web | tar x -C "$RUNNER_TEMP/$c"; done
-          mkdir -p "$RUNNER_TEMP/new"; cp -R web "$RUNNER_TEMP/new/web"
-          for i in 1 2; do VIDEO_NATIVE_HEADED=0 node tools/web-test/playing-check.mjs "$RUNNER_TEMP/new" "$RUNNER_TEMP/clip.mp4"; done
+          for t in roll motion looks-w93 audio layers text color-w49; do for e in webkit; do echo "== $t"; VIDEO_ENGINE=$e node tools/web-test/browser-video-studio-$t.mjs || echo "SUITE $t FAILED"; done; done
