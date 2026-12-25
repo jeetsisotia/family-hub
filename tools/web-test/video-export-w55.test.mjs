@@ -79,3 +79,24 @@ test('W82 recovered duration is written for unindexed streaming WebM and indepen
  await assert.rejects(finalizeRecordedWebm82(original,NaN),/duration/);
  const ac=new AbortController();ac.abort();await assert.rejects(finalizeRecordedWebm82(original,1.008,{signal:ac.signal}),{name:'AbortError'});
 });
+test('W88 frame times are read from every container layout, and a sparse or frozen recording is refused',{skip:!available},async()=>{
+ const {recordedFrameTimes88,verifyRecordedFrames88}=await import('../../web/video-export-verify.mjs'),dir=await mkdtemp(join(tmpdir(),'w88-frames-'));
+ const video=['-f','lavfi','-i','testsrc=s=64x64:r=30:d=3','-f','lavfi','-i','sine=d=3'],h264=['-c:v','libx264','-pix_fmt','yuv420p','-c:a','aac'],vp8=['-c:v','libvpx','-c:a','libopus'];
+ try{
+  const make=async(name,args,verdict)=>{
+   const out=join(dir,name),run=spawnSync('ffmpeg',['-nostdin','-loglevel','error','-y',...video,...args,out],{timeout:30000});assert.equal(run.status,0,run.stderr?.toString());
+   const blob=new Blob([await readFile(out)]),times=await recordedFrameTimes88(blob,{format:name.endsWith('webm')?'webm':'mp4'});
+   if(!verdict){assert.equal(times.length,90,name);const v=verifyRecordedFrames88(times,{duration:3});assert.ok(v.gap<.04,name);}
+   else assert.throws(()=>verifyRecordedFrames88(times,{duration:3}),verdict,name);
+   if(name!=='live.webm')await assert.rejects(recordedFrameTimes88(blob.slice(0,blob.size-9),{format:name.endsWith('webm')?'webm':'mp4'}),/verification|truncated/,name);
+  };
+  await make('plain.mp4',h264);await make('fragments.mp4',[...h264,'-g','8','-movflags','frag_keyframe+empty_moov+default_base_moof']);
+  await make('plain.webm',vp8);await make('live.webm',[...vp8,'-live','1']);
+  await make('sparse.mp4',[...h264,'-r','8'],/lost pictures/);
+  await make('frozen.mp4',[...h264,'-vf',"select='lt(t,.5)+gt(t,1.0)'",'-fps_mode','vfr'],/longest freeze 0\.5/);
+  await make('late.mp4',[...h264,'-bf','0','-vf',"select='gt(t,1)'",'-fps_mode','vfr'],/lost pictures/);
+  await assert.rejects(recordedFrameTimes88(new Blob(['not a video file']),{format:'mp4'}),/verification/);
+  assert.throws(()=>verifyRecordedFrames88([],{duration:3}),/lost pictures/);
+  const ok=n=>Array.from({length:n},(_,i)=>i*3/n);verifyRecordedFrames88(ok(60),{duration:3});assert.throws(()=>verifyRecordedFrames88(ok(59),{duration:3}),/lost pictures/);
+ }finally{await rm(dir,{recursive:true,force:true});}
+});

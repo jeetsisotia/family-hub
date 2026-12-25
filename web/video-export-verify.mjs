@@ -119,6 +119,102 @@ export async function verifyContainer55(blob,{format,audio,signal}={}){
   check(signal);return {format,videoCodec:video[0].codec,audioCodec:sound[0]?.codec??null,readBytes};
 }
 
+// W88: when each picture in a recording starts, in seconds, read from the file
+// itself. A recorder that drops frames still writes the right length, sound
+// and first and last picture, so only the frame times show a frozen video.
+export async function recordedFrameTimes88(blob,{format,signal}={}){
+  let win=new Uint8Array(),base=0,reads=0,boxes=0;
+  const read=async(p,n)=>{
+    check(signal);if(p<0||n<0||p+n>blob.size||n>MAX_METADATA)fail('truncated recording.');
+    if(p<base||p+n>base+win.length){
+      if(++reads>40000)fail('recording read budget exceeded.');
+      base=p;win=new Uint8Array(await readBounded(blob.slice(p,Math.min(blob.size,p+Math.max(n,4096))).arrayBuffer(),signal));
+      if(n>win.length)fail('truncated recording.');
+    }
+    return win.subarray(p-base,p-base+n);
+  };
+  const step=()=>{if(++boxes>200000)fail('excessive recording metadata.');};
+  const times=[];
+  if(format==='mp4'){
+    let moov=null;const moofs=[];
+    for(let p=0;p<blob.size;){
+      step();const x=mp4Header(await read(p,Math.min(16,blob.size-p)),p,blob.size);
+      if(x.type==='moov')moov=(await read(x.start,x.end-x.start)).slice();else if(x.type==='moof')moofs.push((await read(x.start,x.end-x.start)).slice());
+      p=x.end;
+    }
+    if(!moov)fail('missing MP4 movie metadata.');
+    const kids=(b,x)=>mp4Children(b,x.start,x.end),pick=(list,type)=>list.find(x=>x.type===type);
+    const top=mp4Children(moov,0,moov.length),mvhd=pick(top,'mvhd');
+    for(const t of top.filter(x=>x.type==='trak')){
+      const trak=kids(moov,t),mdia=kids(moov,pick(trak,'mdia')),hdlr=pick(mdia,'hdlr');
+      if(str(moov,hdlr.start+8,4)!=='vide')continue;
+      const tkhd=pick(trak,'tkhd'),mdhd=pick(mdia,'mdhd');if(!tkhd||!mdhd||!mvhd)fail('invalid MP4 video track.');
+      const id=u32(moov,tkhd.start+(moov[tkhd.start]===1?20:12)),scale=u32(moov,mdhd.start+(moov[mdhd.start]===1?20:12));
+      const movieScale=u32(moov,mvhd.start+(moov[mvhd.start]===1?20:12));if(!scale||!movieScale)fail('invalid MP4 time scale.');
+      // A leading empty edit delays the whole picture track.
+      let shift=0;const edts=pick(trak,'edts'),elst=edts&&pick(kids(moov,edts),'elst');
+      if(elst&&u32(moov,elst.start+4)){const wide=moov[elst.start]===1,q=elst.start+8;if(u32(moov,q+(wide?8:4))===0xffffffff)shift=uint(moov,q,wide?8:4)/movieScale;}
+      const stts=pick(kids(moov,pick(kids(moov,pick(mdia,'minf')),'stbl')),'stts');let at=0;
+      const push=()=>{if(times.length>=100000)fail('too many recorded frames.');times.push(shift+at/scale);};
+      if(stts)for(let i=0,n=u32(moov,stts.start+4);i<n;i++){
+        const q=stts.start+8+i*8;if(q+8>stts.end)fail('invalid MP4 time table.');
+        const count=u32(moov,q),delta=u32(moov,q+4);for(let k=0;k<count;k++){push();at+=delta;}
+      }
+      const mvex=pick(top,'mvex'),trex=mvex&&kids(moov,mvex).find(x=>x.type==='trex'&&u32(moov,x.start+4)===id),usual=trex?u32(moov,trex.start+12):0;
+      for(const b of moofs)for(const f of mp4Children(b,0,b.length).filter(x=>x.type==='traf')){
+        const traf=kids(b,f),tfhd=pick(traf,'tfhd'),tfdt=pick(traf,'tfdt');if(!tfhd||u32(b,tfhd.start+4)!==id)continue;
+        const flags=u32(b,tfhd.start)&0xffffff,duration=flags&8?u32(b,tfhd.start+8+(flags&1?8:0)+(flags&2?4:0)):usual;
+        if(tfdt)at=b[tfdt.start]===1?uint(b,tfdt.start+4,8):u32(b,tfdt.start+4);
+        for(const run of traf.filter(x=>x.type==='trun')){
+          const rf=u32(b,run.start)&0xffffff,n=u32(b,run.start+4),size=[0x100,0x200,0x400,0x800].filter(bit=>rf&bit).length*4;
+          let q=run.start+8+(rf&1?4:0)+(rf&4?4:0);if(q+n*size>run.end)fail('invalid MP4 fragment.');
+          for(let k=0;k<n;k++,q+=size){push();at+=rf&0x100?u32(b,q):duration;}
+        }
+      }
+      break;
+    }
+  }else if(format==='webm'){
+    const header=async(p,end)=>{step();return ebmlHeader(await read(p,Math.min(12,end-p)),p,end);};
+    const segment=await header((await header(0,blob.size)).end,blob.size);if(segment.id!==0x18538067)fail('WebM segment missing.');
+    const level1=new Set([0x114d9b74,0x1549a966,0x1654ae6b,0x1f43b675,0x1c53bb6b,0x1254c367,0x1941a469,0x1043a770]);
+    let scale=1000000,track=0;
+    for(let p=segment.start;p<segment.end;){
+      const x=await header(p,segment.end);
+      if(x.id===0x1549a966||x.id===0x1654ae6b){
+        const b=(await read(x.start,x.end-x.start)).slice();
+        for(const f of ebmlChildren(b,0,b.length)){
+          if(f.id===0x2ad7b1)scale=uint(b,f.start,f.end-f.start);
+          if(f.id===0xae){const t=ebmlChildren(b,f.start,f.end),num=t.find(y=>y.id===0xd7),type=t.find(y=>y.id===0x83);
+            if(num&&type&&uint(b,type.start,type.end-type.start)===1)track=uint(b,num.start,num.end-num.start);}
+        }
+      }else if(x.id===0x1f43b675){
+        let cluster=0,q=x.start;
+        const block=async f=>{const b=await read(f.start,Math.min(11,f.end-f.start)),n=vint(b,0);
+          if(n.value===track){if(times.length>=100000)fail('too many recorded frames.');times.push((cluster+((b[n.n]<<8|b[n.n+1])<<16>>16))*scale/1e9);}};
+        while(q<x.end){
+          const f=await header(q,x.end);if(x.unknown&&level1.has(f.id))break;if(f.unknown)fail('unknown-sized recording cluster child.');
+          if(f.id===0xe7)cluster=uint(await read(f.start,f.end-f.start),0,f.end-f.start);
+          else if(f.id===0xa3)await block(f);
+          else if(f.id===0xa0)for(let r=f.start;r<f.end;){const g=await header(r,f.end);if(g.id===0xa1)await block(g);r=g.end;}
+          q=f.end;
+        }
+        p=q;continue;
+      }
+      if(x.unknown)fail('unknown-sized recording metadata.');
+      p=x.end;
+    }
+  }else fail('invalid output size or format.');
+  return times.sort((a,b)=>a-b);
+}
+// At least two thirds of the requested pictures, and no visible freeze.
+export function verifyRecordedFrames88(times,{duration,fps=30}){
+  let gap=0;for(let i=1;i<times.length;i++)gap=Math.max(gap,times[i]-times[i-1]);
+  const edge=times.length?Math.max(times[0],duration-times.at(-1)):duration;
+  if(times.length<Math.floor(duration*fps*2/3)||gap>.25||edge>.4)
+    throw new Error('The recording lost pictures ('+times.length+' of '+Math.round(duration*fps)+' frames, longest freeze '+Math.max(gap,edge).toFixed(2)+' s). No file was saved.');
+  return {frames:times.length,gap,edge};
+}
+
 // MediaRecorder can produce a streaming WebM without Info/Duration. The
 // browser may discover its true end on seek, but external players cannot
 // reliably report duration. Only add the independently decoded duration to

@@ -1,7 +1,7 @@
 import { LIMITS, newProject, validateSource, validateFileSize, advanceRecordingBytes, addClip, editClip, splitClip, moveClip, removeClip,
   clipSpeed, clipDuration, totalDuration, buildTimeline, locateTimelineTime, timelineTimeForClip, appendHistory, unreferencedSourceIds, gradeFilter, setProjectAspect, projectFrameSize, fitFrame, exportPlan, originalCopyPlan, originalCopyFile, mediaFileType, pickMime, BASIC_KEYS, TONE_KEYS, NEUTRAL, applyTone } from './video-editor-core.mjs';
 import * as editorCore from './video-editor-core.mjs';
-import {verifyContainer55,finalizeRecordedWebm82,compatibilityPreset55,verificationLabel55} from './video-export-verify.mjs';
+import {verifyContainer55,recordedFrameTimes88,verifyRecordedFrames88,finalizeRecordedWebm82,compatibilityPreset55,verificationLabel55} from './video-export-verify.mjs';
 
 const $ = id => document.getElementById(id), player=$('player'), canvas=$('preview');
 const sources=new Map();
@@ -4060,6 +4060,7 @@ async function recordSequence(plan,mime,signal,onProgress){
         throw new Error('The recorded ending could not be decoded. No file was saved.');
       signalCheck(signal);
       const decodedDuration=probe.duration;
+      verifyRecordedFrames88(await recordedFrameTimes88(blob,{format:verification.format,signal}),{duration:plan.duration,fps:plan.fps??30});signalCheck(signal);
       if(verification.format==='webm'){
         const finalized=await finalizeRecordedWebm82(blob,decodedDuration,{signal});
         if(finalized!==blob){

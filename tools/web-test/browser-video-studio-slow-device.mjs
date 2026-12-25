@@ -30,7 +30,7 @@ try{
    const browser=await engine.launch({headless:process.env.VIDEO_NATIVE_HEADED!=='1',...(system?{executablePath:'/usr/bin/chromium'}:{})});
    try{
      for(const width of [390,1280]){
-       for(const encoders of ['available','missing','unreadable','stalled']){
+       for(const encoders of ['available','missing','unreadable','stalled','sparse']){
          const page=await browser.newPage({viewport:{width,height:844},isMobile:width===390,hasTouch:width===390,acceptDownloads:true}),errors=[];
          page.on('pageerror',e=>errors.push(e.message));await page.route('**/*',r=>(r.request().url().startsWith(origin+'/')||r.request().url().startsWith('blob:'+origin+'/'))?r.continue():r.abort());
          await page.addInitScript(mode=>{
@@ -40,6 +40,12 @@ try{
                set ondataavailable(f){super.ondataavailable=f&&(e=>f({data:new Blob([new Uint8Array(e.data.size)],{type:e.data.type})}));}
                get ondataavailable(){return super.ondataavailable;}
              };
+             return;
+           }
+           if(mode==='sparse'){
+             // The recorder keeps about four pictures a second; length, sound, first and last picture stay right.
+             const native=HTMLCanvasElement.prototype.captureStream;
+             if(native)HTMLCanvasElement.prototype.captureStream=function(){return native.call(this,4);};
              return;
            }
            if(mode==='stalled'){
@@ -75,8 +81,8 @@ try{
            assert.equal(await page.locator('#download').isVisible(),true,'exact re-render expected: '+status);
            // A machine that is too slow fails on timing before the bad file is ever read; the log names the reason.
            const details=await page.locator('#result-details').textContent();
-           assert.match(details,encoders==='unreadable'?/Re-rendered frame by frame because (the real-time recording could not be verified|real-time recording could not keep up)/:/Re-rendered frame by frame because real-time recording could not keep up/);
-           if(encoders==='unreadable')console.log('INFO unreadable recording',name,width,/could not be verified/.test(details)?'replaced after its check failed':'NOT reached: recording was too slow first');
+           assert.match(details,['unreadable','sparse'].includes(encoders)?/Re-rendered frame by frame because (the real-time recording could not be verified|real-time recording could not keep up)/:/Re-rendered frame by frame because real-time recording could not keep up/);
+           if(['unreadable','sparse'].includes(encoders))console.log('INFO '+encoders+' recording',name,width,/could not be verified/.test(details)?'replaced after its check failed':'NOT reached: recording was too slow first');
            const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#download').click()]);
            const output=join(temp,'slow-'+name+'-'+width+'.'+download.suggestedFilename().split('.').pop());await download.saveAs(output);
            const info=JSON.parse(cmd('ffprobe',['-v','error','-count_frames','-show_streams','-show_format','-of','json',output]).toString()),video=info.streams.find(s=>s.codec_type==='video');
@@ -86,7 +92,7 @@ try{
          console.log('INFO slow device',JSON.stringify({engine:name,width,encoders,format,status}));
          assert.deepEqual(errors,[]);await page.close();
        }
-       console.log('PASS',name,width,'below-real-time, unreadable or stalled recording is re-rendered exactly or refused');
+       console.log('PASS',name,width,'below-real-time, unreadable, stalled or sparse recording is re-rendered exactly or refused');
      }
    }finally{await browser.close();}
  }

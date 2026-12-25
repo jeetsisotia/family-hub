@@ -169,7 +169,7 @@ try{
       const sample=(x,y,t)=>ff(['-v','error','-ss',String(t),'-i',portrait,'-frames:v','1','-vf','crop=8:8:'+x+':'+y+',scale=1:1','-pix_fmt','rgb24','-f','rawvideo','pipe:1']).stdout;
       const padding=sample(80,8,.5),red=sample(80,150,.5),blue=sample(80,150,2.5);
       assert.ok(padding.every(v=>v<25),'black letterbox required');
-      assert.ok(red[0]>red[2]+80&&blue[2]>blue[0]+80,'source colours preserved in fitted image');
+      assert.ok(red[0]>red[2]+80&&blue[2]>blue[0]+80,'source colours preserved in fitted image: '+JSON.stringify({red:[...red],blue:[...blue],frames:pv.nb_frames}));
       if(await page.locator('#exportEngine52').inputValue()==='offline-audio'){
         await page.locator('#exportEngine52').selectOption('realtime');
         await page.locator('#exportMode51').selectOption('auto');

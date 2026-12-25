@@ -337,6 +337,7 @@ test('recorder accepts verified advancing frames and rejects incomplete or inter
      window:{AudioContext:class extends Audio{constructor(){super();audio=this;}}},
      MediaRecorder:Recorder,sources:new Map([['src',{url:'input'}],...(mode==='sequence missing second'?[]:[['src2',{url:'second'}]])]),Blob,
      LIMITS:m.LIMITS,advanceRecordingBytes:m.advanceRecordingBytes,clipSpeed:m.clipSpeed,editorCore:m,
+     recordedFrameTimes88:async()=>[],verifyRecordedFrames88(){if(mode==='lost pictures')throw Error('The recording lost pictures. No file was saved.');},
      verifyContainer55:async(_blob,{format})=>{if(mode==='invalid container')throw Error('Export verification: invalid container.');assert.equal(format,'mp4');return {format,videoCodec:'avc1',audioCodec:'mp4a'};},
      URL:{createObjectURL(){urls.push('blob:probe');return 'blob:probe';},revokeObjectURL(url){events.push('revoked:'+url);}},
      async loadVideo(v){
@@ -427,12 +428,12 @@ test('recorder accepts verified advancing frames and rejects incomplete or inter
    ['backwards',/time jumped/],['waiting',/interrupted/],['not decoded',/interrupted/],
    ['seek during playback',/time jumped/],['audio suspended',/recording was interrupted/],
    ['track ended',/recording was interrupted/],['early recorder stop',/interrupted|stopped before/],['cancel',/cancelled/],
-   ['format mismatch',/Unexpected recording format/],['invalid container',/Export verification/],['60 target too slow',/could not sustain/],['60 track capped',/does not support the 60 FPS/],['queue byte cap',/available queue recording buffer/],['oversize',/temporary recording buffer/],['bad output duration',/duration or dimensions/],['nonfinite output duration',/duration or dimensions/],['undecoded output',/could not be decoded/],['undecoded ending',/ending could not be decoded/],['missing output audio',/audio stream could not be verified/]
+   ['format mismatch',/Unexpected recording format/],['invalid container',/Export verification/],['lost pictures',/lost pictures/],['60 target too slow',/could not sustain/],['60 track capped',/does not support the 60 FPS/],['queue byte cap',/available queue recording buffer/],['oversize',/temporary recording buffer/],['bad output duration',/duration or dimensions/],['nonfinite output duration',/duration or dimensions/],['undecoded output',/could not be decoded/],['undecoded ending',/ending could not be decoded/],['missing output audio',/audio stream could not be verified/]
  ]){
    const {result,error}=await simulate(mode);assert.equal(result,undefined,mode);assert.match(String(error?.message),expected,mode);
   // W88: only a finished recording that fails its read-back may be replaced by the exact render.
-  if(['invalid container','undecoded output','nonfinite output duration'].includes(mode)){assert.equal(error.realtimeTiming,true,mode);assert.match(error.message,/No file was saved/,mode);}
-  if(mode==='invalid container')assert.equal(error.unverified88,true);
+  if(['invalid container','lost pictures','undecoded output','nonfinite output duration'].includes(mode)){assert.equal(error.realtimeTiming,true,mode);assert.match(error.message,/No file was saved/,mode);}
+  if(['invalid container','lost pictures'].includes(mode))assert.equal(error.unverified88,true);
   if(['waiting','not decoded'].includes(mode))assert.equal(error.realtimeTiming,true,mode);
   if(['cancel','format mismatch','oversize','track ended'].includes(mode))assert.notEqual(error.realtimeTiming,true,mode);
  }
