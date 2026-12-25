@@ -21,7 +21,7 @@ const server=createServer(async(req,res)=>{
 });
 let failed=0;
 try{
- run('ffmpeg',['-nostdin','-loglevel','error','-y','-f','lavfi','-i','testsrc=s=640x360:r=30:d=3','-f','lavfi','-i','sine=440:r=48000:d=3','-c:v','libx264','-bf','0','-pix_fmt','yuv420p','-c:a','aac','-shortest','-movflags','+faststart',clip]);
+ run('ffmpeg',['-nostdin','-loglevel','error','-y','-f','lavfi','-i','testsrc=s=640x360:r=30:d=3,drawbox=x=0:y=0:w=64:h=64:color=black:t=fill,drawbox=x=64:y=0:w=64:h=64:color=white:t=fill,drawbox=x=128:y=0:w=64:h=64:color=0x404040:t=fill','-f','lavfi','-i','sine=440:r=48000:d=3','-c:v','libx264','-bf','0','-pix_fmt','yuv420p','-c:a','aac','-shortest','-movflags','+faststart',clip]);
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
  const origin='http://127.0.0.1:'+server.address().port;
  for(const [name,engine] of selectedEngines([['Chromium',chromium],['WebKit',webkit]])){
@@ -29,7 +29,8 @@ try{
   try{
    browser=await engine.launch({headless:process.env.VIDEO_NATIVE_HEADED!=='1',...(name==='Chromium'?{channel:'chrome'}:{})});
    console.log('INFO',name,'browser version',browser.version());
-   for(const speed of ['1','0.5','2']){
+   const wrong=[];
+   for(const speed of ['1','0.5','2'])try{
     const page=await browser.newPage({viewport:{width:390,height:844},acceptDownloads:true}),errors=[];page.on('pageerror',e=>errors.push(e.message));
     await page.addInitScript(()=>{const made=window.__made=new Map(),create=URL.createObjectURL;URL.createObjectURL=b=>{const u=create.call(URL,b);made.set(u,b);return u;};});
     await page.goto(origin+'/video-studio.html');await page.locator('#files').setInputFiles(clip);await page.waitForFunction(()=>!document.querySelector('#editor').disabled);
@@ -44,7 +45,16 @@ try{
     const info=JSON.parse(run('ffprobe',['-v','error','-count_frames','-show_streams','-show_format','-of','json',file])),v=info.streams.find(s=>s.codec_type==='video'),a=info.streams.find(s=>s.codec_type==='audio');
     const want=2/Number(speed),facts={speed,format:info.format.format_name,video:v?.codec_name,profile:v?.profile,level:v?.level,pixels:v?.pix_fmt,audio:a?.codec_name,seconds:Number(info.format.duration),frames:Number(v?.nb_read_frames)};
     console.log('INFO',name,JSON.stringify(facts));
-    assert.match(facts.format,/mp4/);assert.equal(facts.video,'h264');assert.equal(facts.pixels,'yuv420p');assert.equal(facts.audio,'aac');
+    assert.match(facts.format,/mp4/);assert.equal(facts.video,'h264');
+    // Phones and Windows play 8-bit 4:2:0. Chrome on a Mac stores it with full
+    // range (ffmpeg calls that yuvj420p), others with limited range. Either is
+    // fine only if the file says which one it is. A wrong label moves grey by 7
+    // or more, so the colours are checked too.
+    assert.match(facts.pixels,/^yuvj?420p$/);
+    const box=x=>[...spawnSync('ffmpeg',['-nostdin','-loglevel','error','-ss','0.5','-i',file,'-frames:v','1','-vf','crop=iw/20:ih/12:iw*'+x+':ih/24,scale=1:1:flags=area,format=rgb24','-f','rawvideo','-'],{timeout:30000}).stdout];
+    const tones={black:box(.025),white:box(.125),grey:box(.225)};console.log('INFO',name,speed,JSON.stringify(tones));
+    for(const [tone,want] of [['black',0],['white',255],['grey',64]])assert.ok(tones[tone].length===3&&tones[tone].every(v=>Math.abs(v-want)<=5),tone+' became '+tones[tone]);
+    assert.equal(facts.audio,'aac');
     assert.ok(Math.abs(facts.seconds-want)<.25,'length');assert.ok(facts.frames>want*20,'frames');
     // The sound keeps its pitch at every speed and is not silent.
     // A tool error must never read as silence, so its exit code is checked.
@@ -59,7 +69,8 @@ try{
     // Safari's engine must save the same bytes.
     const saving=async()=>{const [d]=await Promise.all([page.waitForEvent('download',{timeout:10000}),page.locator('#download').click({timeout:10000})]);const copy=join(temp,name+speed+'-saved.bin');await d.saveAs(copy);assert.ok((await readFile(copy)).equals(await readFile(file)),'saved bytes');};
     if(name==='WebKit')await saving();else await saving().then(()=>console.log('INFO',name,'Save button wrote the same bytes'),e=>console.log('INFO',name,'Save button NOT PROVEN here:',String(e.message).split('\n')[0]));await page.close();
-   }
+   }catch(e){wrong.push(speed+'x: '+String(e.message).slice(0,300));}
+   if(wrong.length)throw Error(wrong.join(' | '));
    console.log('PASS',name,'default export is H.264 and AAC at 1x, 0.5x and 2x');
   }catch(e){failed++;console.log('FAIL',name,String(e.message).slice(0,600));}
   finally{await browser?.close();}
