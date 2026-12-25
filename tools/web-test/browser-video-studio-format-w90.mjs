@@ -14,7 +14,7 @@ import {waitEditedExport80} from './video-browser-export-fallback.mjs';
 import {selectedEngines} from './video-browser-engines.mjs';
 const {chromium,webkit}=createRequire(import.meta.url)('playwright');
 const temp=await mkdtemp(join(tmpdir(),'sarah-format-')),clip=join(temp,'clip.mp4'),web=new URL('../../web/',import.meta.url);
-const run=(tool,args)=>{const r=spawnSync(tool,args,{encoding:'utf8',timeout:30000,maxBuffer:32*1024*1024});if(r.error||r.status!==0)throw Error(tool+': '+(r.error??r.stderr));return r.stdout;};
+const run=(tool,args)=>{const r=spawnSync(tool,args,{encoding:'utf8',timeout:30000,killSignal:'SIGKILL',maxBuffer:32*1024*1024});if(r.error||r.status!==0)throw Error(tool+': '+(r.error??r.stderr));return r.stdout;};
 const server=createServer(async(req,res)=>{
  const name=req.url.slice(1);if(!/^video-[\w-]+\.(html|css|mjs)$/.test(name)){res.writeHead(404).end();return;}
  try{const body=await readFile(new URL(name,web));res.writeHead(200,{'Content-Type':name.endsWith('.html')?'text/html':name.endsWith('.css')?'text/css':'text/javascript'});res.end(body);}catch{res.writeHead(404).end();}
@@ -57,7 +57,7 @@ try{
     // fine only if the file says which one it is. A wrong label moves grey by 7
     // or more, so the colours are checked too.
     assert.match(facts.pixels,/^yuvj?420p$/);
-    const box=x=>[...spawnSync('ffmpeg',['-nostdin','-loglevel','error','-ss','0.5','-i',file,'-frames:v','1','-vf','crop=iw/20:ih/12:iw*'+x+':ih/24,scale=1:1:flags=area,format=rgb24','-f','rawvideo','-'],{timeout:30000}).stdout];
+    const box=x=>[...spawnSync('ffmpeg',['-nostdin','-loglevel','error','-ss','0.5','-i',file,'-frames:v','1','-vf','crop=iw/20:ih/12:iw*'+x+':ih/24,scale=1:1:flags=area,format=rgb24','-f','rawvideo','-'],{timeout:30000,killSignal:'SIGKILL'}).stdout];
     const tones={black:box(.025),white:box(.125),grey:box(.225)};console.log('INFO',name,speed,JSON.stringify(tones));
     for(const [tone,want] of [['black',0],['white',255],['grey',64]])assert.ok(tones[tone].length===3&&tones[tone].every(v=>Math.abs(v-want)<=5),tone+' became '+tones[tone]);
     // The saved file must also look like the clip in this same browser.
@@ -67,7 +67,7 @@ try{
     assert.ok(Math.abs(facts.seconds-want)<.25,'length');assert.equal(facts.frames,want*30,'every picture is there');
     // The sound keeps its pitch at every speed and is not silent.
     // A tool error must never read as silence, so its exit code is checked.
-    const heard=spawnSync('ffmpeg',['-nostdin','-loglevel','error','-ss','0.2','-t','0.5','-i',file,'-map','0:a','-ac','1','-ar','48000','-f','f32le','-'],{timeout:30000,maxBuffer:32*1024*1024});
+    const heard=spawnSync('ffmpeg',['-nostdin','-loglevel','error','-ss','0.2','-t','0.5','-i',file,'-map','0:a','-ac','1','-ar','48000','-f','f32le','-'],{timeout:30000,killSignal:'SIGKILL',maxBuffer:32*1024*1024});
     if(heard.error||heard.status!==0)throw Error('ffmpeg: '+(heard.error??heard.stderr));
     const pcm=heard.stdout,s=new Float32Array(pcm.buffer.slice(pcm.byteOffset,pcm.byteOffset+pcm.length-pcm.length%4));assert.ok(s.length>12000,'decoded sound '+s.length);
     let crossings=0,energy=0;for(let i=1;i<s.length;i++){energy+=s[i]**2;if(s[i-1]<0&&s[i]>=0)crossings++;}
@@ -77,6 +77,7 @@ try{
     // answer the click within 30 seconds, so there it is reported, not required;
     // Safari's engine must save the same bytes.
     const saving=async()=>{const [d]=await Promise.all([page.waitForEvent('download',{timeout:10000}),page.locator('#download').click({timeout:10000})]);const copy=join(temp,name+speed+'-saved.bin');await d.saveAs(copy);assert.ok((await readFile(copy)).equals(await readFile(file)),'saved bytes');};
+    console.log('INFO',name,speed,'sound checked, now saving');
     if(name==='WebKit')await saving();else await saving().then(()=>console.log('INFO',name,'Save button wrote the same bytes'),e=>console.log('INFO',name,'Save button NOT PROVEN here:',String(e.message).split('\n')[0]));
    }catch(e){wrong.push(speed+'x'+(webm?' WebM':'')+': '+String(e.message).slice(0,300));}
    finally{await quit(browser);browser=null;}
