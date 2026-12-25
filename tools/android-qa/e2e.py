@@ -856,6 +856,27 @@ def delete_offline_recovery(c):
     c.step("after reconnect the delete reached the server exactly once and the entry is gone")
 
 
+def edit_survives_restart_offline(c):
+    """An edit saved while nothing reaches the server must be on the phone before the app is closed, and arrive once afterwards."""
+    seed_expense(c, "qa-edit-off", "QA Offline Edit")
+    open_entry(c, "QA Offline Edit")
+    c.tap_scrolling("Edit details")
+    c.fill("Amount", "77", clear=True)
+    c.net("down")
+    c.tap("Save", exact=True, wait=7)         # the app waits 4 s for the server, then keeps the change on the phone
+    amount = lambda: next((float(d.get("amountInr") or 0) for d in c.db("expenses", "family") if d["_id"] == "qa-edit-off"), None)
+    if amount() == 77:
+        raise Fail("server has the edit although the network is down (test setup wrong)")
+    c.launch("finance"); time.sleep(3)        # app restart while still offline
+    c.net("forward")
+    c.launch("finance")
+    wait_until(lambda: amount() == 77, 40, "the offline edit never reached the server after a restart (change lost)", c)
+    rows = [d for d in c.db("expenses", "family") if d.get("title") == "QA Offline Edit"]
+    if len(rows) != 1:
+        raise Fail(f"expected one document, found {len(rows)}")
+    c.step("the edit survived the restart and reached the server once")
+
+
 def delete_rejected_after_timeout(c):
     """The server refuses a delete, but only after the app has already been waiting past its 8 s timeout. The refusal must
     still reach the user (dialog with reason + Retry; or a notice if the sheet was closed) and nothing is removed."""
@@ -1093,6 +1114,7 @@ SCENARIOS = [
     ("offline_recovery", "Money", offline_recovery),
     ("delete_ack_delayed", "Money", delete_ack_delayed),
     ("delete_offline_recovery", "Money", delete_offline_recovery),
+    ("edit_survives_restart_offline", "Money", edit_survives_restart_offline),
     ("delete_rejected_after_timeout", "Money", delete_rejected_after_timeout),
     ("delete_rejected_after_restart", "Money", delete_rejected_after_restart),
     ("w1_delete_tap_probe", "Money", w1_delete_tap_probe),

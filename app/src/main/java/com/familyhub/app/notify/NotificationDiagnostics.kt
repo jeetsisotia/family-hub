@@ -1,5 +1,6 @@
 package com.familyhub.app.notify
 
+import com.familyhub.app.storage.AppHealth
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
@@ -24,9 +25,10 @@ import java.util.Calendar
 object NotificationDiagnostics {
     data class Row(val label: String, val channelId: String, val summary: String, val reasons: List<String>, val exists: Boolean)
     data class Notice(val text: String, val intent: Intent)
-    data class Overview(val rows: List<Row>, val notices: List<Notice>) {
-        /** Categories the person, or the phone, switched off. */
-        val turnedOff: List<Row> get() = rows.filter { it.exists && it.summary == TURNED_OFF }
+    /** [appMayPost] is false when the whole app's notifications are off: then no single category is the switch to change. */
+    data class Overview(val rows: List<Row>, val notices: List<Notice>, val appMayPost: Boolean = true) {
+        /** Categories switched off one by one in the phone's settings. */
+        val turnedOff: List<Row> get() = AppHealth.switchedOff(appMayPost, rows) { it.exists && it.summary == TURNED_OFF }
     }
     const val TURNED_OFF = "Turned off"
 
@@ -101,7 +103,7 @@ object NotificationDiagnostics {
         val power = ctx.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
         if (power != null && !runCatching { power.isIgnoringBatteryOptimizations(ctx.packageName) }.getOrDefault(true))
             notices += Notice("Battery limits may delay reminders. Review Battery in App info.", detailsIntent(ctx))
-        return Overview(rows, notices)
+        return Overview(rows, notices, appMayPost = postOk && enabled)
     }
 
     fun detailsIntent(ctx: Context): Intent =

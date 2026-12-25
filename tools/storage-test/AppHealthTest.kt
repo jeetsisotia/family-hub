@@ -24,6 +24,8 @@ fun main() {
     check("without a server check nothing claims every change is saved", "every change" !in AppHealth.sync(true, 0, ServerCheck.NOT_RUN).note)
     check("a finished server check says only that nothing is waiting", AppHealth.sync(true, 0, ServerCheck.ALL_SENT).let { it.level == Level.OK && "waiting to be sent" in it.note && "every change" !in it.note })
     check("a switched-off medicine category is named", AppHealth.alerts(emptyList(), listOf("Medicines and timed reminders")).let { it.level == Level.CHECK && "Medicines and timed reminders" in it.note })
+    check("with the whole app off no single category is blamed", AppHealth.switchedOff(false, listOf("Medicines", "Chat")) { true }.isEmpty() && AppHealth.switchedOff(true, listOf("Medicines", "Chat")) { it == "Chat" } == listOf("Chat"))
+    check("a refused change is not called saved", "Saved" !in AppHealth.sync(true, 0, ServerCheck.ALL_SENT).title)
     check("a category and a notice are both shown", AppHealth.alerts(listOf("Do Not Disturb is on."), listOf("Chat")).note.let { "Chat" in it && "Do Not Disturb" in it })
     check("alerts are fine only when nothing is off", AppHealth.alerts(emptyList(), emptyList()).level == Level.OK && AppHealth.alerts(null, emptyList()).level == Level.UNKNOWN)
     check("impossible space values are unknown", AppHealth.space(StorageHealth.volume(0, 0)).level == Level.UNKNOWN && AppHealth.space(StorageHealth.volume(10, 11)).level == Level.UNKNOWN)
