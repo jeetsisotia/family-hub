@@ -5,7 +5,7 @@
 import {COLOR47_LOOKS,COLOR47_DEFAULT,applyColor47Pixels} from './video-editor-core.mjs';
 import {wholeVideo93,setWholeVideo93} from './video-whole.mjs';
 const $=id=>document.getElementById(id);
-export const TABS91=Object.freeze([['media','Media'],['edit','Edit'],['audio','Audio'],['text','Text'],['effects','Effects']]);
+export const TABS91=Object.freeze([['media','Media'],['edit','Edit'],['audio','Audio'],['text','Text'],['layers','Layers'],['adjust','Colour'],['effects','Effects'],['smart','Smart']]);
 // The Edit tab works on the selected clip; the Effects tab on the whole video.
 const CLIP91=[['edit','Edit'],['adjust','Adjust'],['clipfx','Effects']],inEdit=tab=>CLIP91.some(c=>c[0]===tab);
 const ICONS={
@@ -16,6 +16,7 @@ const ICONS={
   edit:'M6 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8.5 7.8 20 18M8.5 16.2 20 6',
   audio:'M9 18V6l11-2v12M6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM17 19a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
   text:'M5 7V4h14v3M12 4v16M9 20h6',effects:'M11 4l1.8 5.2L18 11l-5.2 1.8L11 18l-1.8-5.2L4 11l5.2-1.8zM18.500 3v4M16.500 5h4M19 16v4M17 18h4',
+  layers:'M3 8l9-5 9 5-9 5-9-5M3 12l9 5 9-5M3 16l9 5 9-5',smart:'M12 3l2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5zM17 3v4M15 5h4',
   adjust:'M4 7h9M17 7h3M15 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM4 17h3M11 17h9M9 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
   undo:'M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3',redo:'M15 14l5-5-5-5M20 9H10a6 6 0 0 0 0 12h3',
   zoom:'M10.500 17a6.500 6.500 0 1 0 0-13 6.500 6.500 0 0 0 0 13zM15.500 15.500 20 20M8 10.500h5M10.500 8v5',
@@ -28,8 +29,8 @@ const label=id=>$(id)?.closest('label');
 const PARTS=()=>[
   ['media','Clips',[document.querySelector('.timeline>.bar'),$('import-panel'),$('clips')]],
   ['media','Library',[$('mediaPanel61')]],
-  ['media','Make it for me',[$('autoEditPanel')]],
-  ['media','Make it for me',[$('smartPanel')]],
+  ['smart','Auto edit',[$('autoEditPanel')]],
+  ['smart','Scenes & shorts',[$('smartPanel')]],
   ['menu','Projects',[$('home91'),$('gallery93'),$('autosave90'),$('draftPanel'),$('recoveryPanel63'),document.querySelector('.project-footer')]],
   ['menu','Shape',[label('projectAspect'),$('frameHint'),$('customShapeBox93')]],
   ['menu','Settings',[label('previewQuality66'),$('backLook93'),$('offlinePanel69'),$('timelineKeys62')]],
@@ -43,7 +44,7 @@ const PARTS=()=>[
   ['audio','Clip sound',[label('volume'),$('clipAudioControls')]],
   ['audio','Music & voice files',[$('audioPanel')]],
   ['text','Title',[label('title')]],
-  ['clipfx','Overlays',[$('visualLayerPanel')]],
+  ['layers','Overlays',[$('visualLayerPanel')]],
   ['adjust','Light & colour',[$('grades'),$('tone')]],['adjust','Advanced',[$('advanced')]],
   ['export','',[$('exportCard91')]]
 ];
@@ -218,18 +219,18 @@ export function startWorkspace91(editor){
   const offColour=()=>{colourNote.hidden=!($('grades').disabled&&!$('tone').disabled);};new MutationObserver(offColour).observe($('grades'),{attributes:true,attributeFilter:['disabled']});new MutationObserver(offColour).observe($('tone'),{attributes:true,attributeFilter:['disabled']});
   const slot=controls.firstChild,part=list.find(p=>p.tab==='edit'&&p.name==='Trim');
   new MutationObserver(()=>whole.paint()).observe($('undo'),{attributes:true,attributeFilter:['disabled']});new MutationObserver(()=>whole.paint()).observe($('status'),{childList:true,characterData:true,subtree:true});
-  const state={tab:'media',last:'media',part:{},scroll:{},clip:'edit'};
+  const state={tab:'media',last:'media',part:{},scroll:{}};
   const visible=e=>!e.closest('[hidden]');
   const usable=p=>p.items.some(visible);
   const pressed=()=>[...$('clips').querySelectorAll('button')];
   function show(tab,index){
-    state.tab=tab;if(tab!=='export'&&tab!=='menu')state.last=tab;if(inEdit(tab))state.clip=tab;
+    state.tab=tab;if(tab!=='export'&&tab!=='menu')state.last=tab;
     const own=list.filter(p=>p.tab===tab);if(index!==undefined)state.part[tab]=index;
     // Edit opens on a list of its tools; every other tab opens on its first tool.
     const picked=own.find(p=>p.index===state.part[tab]&&usable(p)),home=tab==='edit'&&!picked,chosen=home?null:picked??own.find(usable)??own[0];
     root.dataset.tab=tab;whole.paint();
     for(const p of list)for(const e of p.items)e.toggleAttribute('data-off91',p!==chosen);
-    for(const b of tabs.children)b.setAttribute('aria-pressed',String(b.dataset.tab===tab||b.dataset.tab==='edit'&&inEdit(tab)));
+    for(const b of tabs.children)b.setAttribute('aria-pressed',String(b.dataset.tab===tab||b.dataset.tab==='edit'&&tab==='clipfx'));
     for(const b of swap.children)b.setAttribute('aria-pressed',String(b.dataset.tab===tab));
     menu.setAttribute('aria-pressed',String(tab==='menu'));swap.hidden=!inEdit(tab);
     const all=pressed(),at=all.findIndex(b=>b.getAttribute('aria-pressed')==='true'),none=!all.length;
@@ -242,7 +243,7 @@ export function startWorkspace91(editor){
     const needs=none&&tab!=='export'&&tab!=='media'&&tab!=='menu';
     chips.hidden=needs||!home&&names.length<2&&tab!=='edit';empty.hidden=!needs;if(needs)empty.textContent='Add a video in Media first. Then these tools work here.';
     card91.hidden=none||!inEdit(tab)||!home;
-    scope.hidden=none||!['clipfx','effects'].includes(tab);scope.textContent=tab==='clipfx'?'This clip only':'Whole video';
+    scope.hidden=none||!['clipfx','layers','effects'].includes(tab);scope.textContent=tab==='effects'?'Whole video':'This clip only';
     if(!card91.hidden){const b=all[Math.max(0,at)],art=document.querySelector('#visualTrack .visual-clip[aria-pressed=true]');cardArt.style.backgroundImage=art?.style.backgroundImage??'';
       cardText.replaceChildren(make('b',{textContent:'Clip '+(Math.max(0,at)+1)+' of '+all.length}),make('span',{textContent:b.querySelector('.clip-range')?.textContent??''}));
       $('clipPrev91').disabled=at<1;$('clipNext91').disabled=at<0||at>=all.length-1;}
@@ -251,7 +252,7 @@ export function startWorkspace91(editor){
   // Each tool keeps its own scroll position.
   const place91=()=>state.tab+'/'+state.part[state.tab];
   const pick=(tab,index)=>{const before=place91();state.scroll[before]=sheet.scrollTop;show(tab,index);if(before!==place91())sheet.scrollTop=state.scroll[place91()]??0;};
-  tabs.addEventListener('click',e=>{const b=e.target.closest('button');if(b)pick(b.dataset.tab==='edit'&&!inEdit(state.tab)?state.clip:b.dataset.tab);});
+  tabs.addEventListener('click',e=>{const b=e.target.closest('button');if(b)pick(b.dataset.tab);});
   swap.addEventListener('click',e=>{const b=e.target.closest('button');if(b)pick(b.dataset.tab);});
   chips.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.id==='back91'){pick('edit',-1);chips.querySelector('button')?.focus({preventScroll:true});return;}pick(state.tab,Number(b.dataset.index));chips.querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'nearest'});});
   open.addEventListener('click',()=>pick(state.tab==='export'||state.tab==='menu'?state.last:'export'));
