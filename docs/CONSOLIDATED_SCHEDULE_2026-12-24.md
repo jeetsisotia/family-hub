@@ -186,14 +186,14 @@ Source for the feature counts, pace and dates: `docs/FEATURE_AUDIT_2026-12-25.md
 
 **Freeze rule:** a build's scope is fixed when its branch is declared frozen. After that only defect fixes for that scope enter. A slice that is not ready moves to the next build; the date does not move for it. Nothing moved leaves the roadmap.
 
-| Build | Target | Scope | State on 25 Dec, 03:45 IST |
+| Build | Target | Scope | State on 25 Dec, 11:30 IST |
 |---|---|---|---|
 | 370 | 27 Dec | Category chooser; loan credits | **Released 25 Dec** |
 | 371 | 31 Dec | Stale-edit guard; assistant expense receipts; alert sounds; signed-writer check | **Released 25 Dec** |
-| 372 | 5 Jan | Backup v4 and atomic restore | Review findings fixed at `b705d8f5`; waiting for re-review |
-| 373 | 8 Jan | One Explore catalogue, redirected hub links | PR #296; first device run |
-| 374 | 12 Jan | Twelve Settings sections; profile and contact saving; App health | on `build374`; device run comes with 375 |
-| 375 | 19 Jan | Labs, medicine packs, dose history | PR #297; first device run |
+| 372 | 5 Jan | Backup v4 and atomic restore | **Released 25 Dec** |
+| 373 | 8 Jan | One Explore catalogue, redirected hub links | PR #296 at `49c03fa9`; emulator checks and re-review in progress |
+| 374 | 12 Jan | Twelve Settings sections; profile and contact saving; App health; **medicine doses kept on a weak signal (high priority, moved forward from 375)** | PR #299 at `f2db5fc3`; first checks running |
+| 375 | 19 Jan | Labs, medicine packs, dose history | PR #297; checks running |
 | 376 | 26 Jan | Card rewards, claims and tax screens; app-icon shortcuts | engines tested; no screens yet |
 | 377 | 2 Feb | Report and prescription capture, each field confirmed | confirmation model only |
 
@@ -213,7 +213,13 @@ The planning dates add 30% to v2 for larger remaining items and count each later
 
 **What limits the pace:** independent review, not runners. Nobody approves their own work. The Health and audit lanes may review each other's exact heads and Primary's; Claude Code reviews money, security and release heads.
 
-**Video Studio** is separate from this roadmap. It has no date until its Mac gate has a route: see #289.
+**Stretch target (owner, 25 Dec):** v10 by 28 February 2027. It is not the planning date: at the measured pace v10 falls between April and mid-May 2027.
+
+**Known defect in released builds (up to 372):** a medicine dose is queued on the phone only when the server reports that it is unavailable. On a stalled connection, closing the app can lose it. Fixed in 374, not yet released.
+
+**Video Studio** is separate from this roadmap. Live since 25 Dec (`b0dab6a9`, #289). Its redesign plan is on #289.
+
+**Dependency alerts, 25 Dec:** all three are in `firebase/rules-test`, a development tool. No Studio or Android file uses it. `hono` is patched here. Both `minimatch` alerts stay open: forcing the patched version made file matching return nothing, and `firebase-tools` 15.40.0 still contains the old one. Recheck when `firebase-tools` updates.
 
 **Money Phase A:** no merge without architecture review, conflict resolution and full regression. In no date above.
 **Historical branches:** all 55 `codex/*` branches stay until integrated or formally dispositioned.
