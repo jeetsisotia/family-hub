@@ -2028,6 +2028,8 @@ async function generateVisualThumbnails(ui,p,revision){
     let video=null,loadedSrc=null;
     try{
       video=document.createElement('video');video.preload='auto';video.muted=true;video.playsInline=true;
+      // WebKit draws nothing from a video that is not on the page.
+      if(video.isConnected===false&&video.style&&document.body){video.setAttribute('aria-hidden','true');video.tabIndex=-1;video.style.cssText='position:fixed;left:-9999px;width:1px;height:1px';document.body.append(video);}
       const surface=document.createElement('canvas');surface.width=112;surface.height=64;
       const ctx=surface.getContext('2d',{alpha:false});if(!ctx)return;
       const active=()=>!controller.signal.aborted&&revision===thumbRevision&&visualThumbnailAllowed(p);
@@ -2041,17 +2043,11 @@ async function generateVisualThumbnails(ui,p,revision){
         try{
           if(loadedSrc!==src){if(loadedSrc)unload(video);loadedSrc=null;await loadVideo(video,src.url,controller.signal,4500);loadedSrc=src;}
           await seekVideo(video,item.time,controller.signal);
+          // WebKit can draw nothing here, which showed as a black clip picture.
+          if(video.isConnected&&!await drawableDecoder86(video,controller.signal))await waitForDrawablePreview85(video,src,item.time,controller.signal);
           if(active()&&sources.get(clip.source.id)===src){
             const f=fitFrame(video.videoWidth,video.videoHeight,surface.width,surface.height);
-            // WebKit reports a seek done before the picture can be drawn, and the
-            // clip would show a black thumbnail. Draw again until something is
-            // there; a clip that really is black stays black after half a second.
-            for(let tries=0;;tries++){
-              ctx.fillStyle='#000';ctx.fillRect(0,0,surface.width,surface.height);ctx.drawImage(video,f.left,f.top,f.width,f.height);
-              if(tries>=10||!active()||ctx.getImageData(0,0,surface.width,surface.height).data.some((v,i)=>i%4!==3&&v>8))break;
-              await new Promise(resolve=>setTimeout(resolve,50));
-            }
-            if(!active())break;
+            ctx.fillStyle='#000';ctx.fillRect(0,0,surface.width,surface.height);ctx.drawImage(video,f.left,f.top,f.width,f.height);
             const data=surface.toDataURL('image/jpeg',.65);
             if(data.startsWith('data:image/jpeg;')&&data.length<=24000)image=data;
           }
@@ -2061,7 +2057,7 @@ async function generateVisualThumbnails(ui,p,revision){
         const button=ui.track.children[segment.index];if(button)applyVisualThumbnail(button,entry);
       }
     }catch{}finally{
-      if(video)unload(video);
+      if(video){unload(video);video.remove?.();}
       if(thumbJob===job)thumbJob=null;
     }
   })();
