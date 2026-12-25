@@ -53,7 +53,7 @@ function splitPanel(panel,tab){
   if(!panel)return [];const parts=new Map();let current=null;
   for(const child of [...panel.children]){
     const title=(child.matches('h3')?child:child.matches('details')?child.querySelector('summary'):child.matches('section')?child.querySelector('h3'):null)?.textContent.trim();
-    if(title){const raw=NAMES[title]??title,to=raw.endsWith('*')?'adjust':tab,name=raw.replace('*',''),key=to+name;if(!parts.has(key))parts.set(key,[to,name,[]]);current=parts.get(key);}
+    if(title){const raw=NAMES[title]??title,to=raw.endsWith('*')?'adjust':tab,name=raw.replace(/\*$/,''),key=to+name;if(!parts.has(key))parts.set(key,[to,name,[]]);current=parts.get(key);}
     current?.[2].push(child);
   }
   return [...parts.values()];

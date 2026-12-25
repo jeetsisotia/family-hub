@@ -140,7 +140,7 @@ export function keyframes84(packets,codec,description){
   if(!checked[0]?.key)throw new Error('Offline video does not start with a keyframe.');
   return checked;
 }
-function mp4(plan,packets,description,total,audio,media,colour){
+function mp4(plan,packets,description,total,audio,media){
   if(!(description instanceof Uint8Array)||description.length<7||description[0]!==1||description.length>65536)throw new Error('Missing AVC decoder configuration.');
   packets=keyframes84(packets,'avc',description);
   const {width:w,height:h,fps}=plan,n=packets.length;
@@ -152,7 +152,7 @@ function mp4(plan,packets,description,total,audio,media,colour){
   const hdlr=full('hdlr',0,0,zero(4),ascii('vide'),zero(12),ascii('VideoHandler'),bytes(0));
   const vmhd=full('vmhd',0,1,zero(8));
   const dinf=box('dinf',full('dref',0,0,u32(1),full('url ',0,1)));
-  const avc1=box('avc1',zero(6),u16(1),zero(16),u16(w),u16(h),u32(0x00480000),u32(0x00480000),zero(4),u16(1),zero(32),u16(24),u16(65535),box('avcC',description),...(colour?[box('colr',ascii('nclx'),u16(colour.primaries),u16(colour.transfer),u16(colour.matrix),bytes(colour.full?0x80:0))]:[]));
+  const avc1=box('avc1',zero(6),u16(1),zero(16),u16(w),u16(h),u32(0x00480000),u32(0x00480000),zero(4),u16(1),zero(32),u16(24),u16(65535),box('avcC',description));
   const stsd=full('stsd',0,0,u32(1),avc1),stts=full('stts',0,0,u32(1),u32(n),u32(1)),stsc=full('stsc',0,0,u32(1),u32(1),u32(n),u32(1));
   const stsz=full('stsz',0,0,u32(0),u32(n),...packets.map(p=>u32(sizeOf(p)))),stco=full('stco',0,0,u32(1),u32(ftyp.length+8));
   const keys=packets.flatMap((p,i)=>p.key?[u32(i+1)]:[]),stss=full('stss',0,0,u32(keys.length),...keys);
@@ -166,8 +166,9 @@ const eb=(name,...p)=>concat(id(name),vint(p.reduce((n,a)=>n+a.length,0)),...p);
 const ei=(name,n)=>eb(name,integer(n)),es=(name,s)=>eb(name,ascii(s));
 const float=n=>{const b=new Uint8Array(8);new DataView(b.buffer).setFloat64(0,n);return b;};
 const ebHead=(name,size)=>concat(id(name),vint(size));
-// W93: newer Chrome encodes full-range colour, others limited. The encoder says
-// which; without that label players guess, and mid-tones come out too dark.
+// W93: newer Chrome encodes full-range colour in WebM, others limited. Without a
+// label players guess, and mid-tones come out too dark. MP4 needs none: H.264
+// carries it, and WebKit on macOS reports full range for limited pictures.
 function colour93(c){
   const primaries={bt709:1,bt470bg:5,smpte170m:6,bt2020:9}[c?.primaries],transfer={bt709:1,smpte170m:6,'iec61966-2-1':13}[c?.transfer],matrix={bt709:1,bt470bg:5,smpte170m:6,'bt2020-ncl':9}[c?.matrix];
   return primaries&&transfer&&matrix&&typeof c.fullRange==='boolean'?{primaries,transfer,matrix,full:c.fullRange}:null;
@@ -196,7 +197,7 @@ export function muxVideo52(plan,packets,{format,codec,description,limit=maxBytes
   const total=checkPackets(plan,packets,limit),a=audio?validateAudio53(plan,audio,format):null;
   if(media&&media.size!==total)throw new Error('Incomplete disk export. No file was saved.');
   if(total+(a?.total??0)>limit)throw new Error('Combined audio/video exceeds export buffer.');
-  const colour=colour93(color),blob=format==='mp4'?mp4(plan,packets,description,total,a,media,colour):format==='webm'?webm(plan,packets,codec,a,media,colour):null;
+  const colour=colour93(color),blob=format==='mp4'?mp4(plan,packets,description,total,a,media):format==='webm'?webm(plan,packets,codec,a,media,colour):null;
   if(!blob||blob.size>limit)throw new Error('Container exceeded the export buffer.');return blob;
 }
 export function encoderCandidates52(plan,format,hardware='no-preference'){
@@ -243,22 +244,29 @@ function toneFix93(width,height){
   const c=document.createElement('canvas');c.width=width;c.height=height;const g=c.getContext('2d',{willReadFrequently:true}),table=toneTable93();
   return {apply(source){g.drawImage(source,0,0,width,height);const image=g.getImageData(0,0,width,height),d=image.data;for(let i=0;i<d.length;i+=4){d[i]=table[d[i]];d[i+1]=table[d[i+1]];d[i+2]=table[d[i+2]];}g.putImageData(image,0,0);return c;},close(){c.width=c.height=1;}};
 }
-// Encodes one small grey picture to learn how this browser stores colour.
-async function fullRange93(config,Encoder,Frame){
-  if(typeof document==='undefined')return false;
-  let encoder,frame,full=false;const c=document.createElement('canvas');c.width=c.height=64;
+// Encodes one black picture and reads its stored brightness back: 0 means full
+// range, 16 limited. The encoder's own report is not trusted. null: not known.
+async function fullRange93(config,Encoder,Frame,Decoder=globalThis.VideoDecoder){
+  if(typeof document==='undefined'||typeof Decoder!=='function')return null;
+  let encoder,decoder,frame,chunk=null,out=null;const c=document.createElement('canvas');c.width=c.height=64;
   try{
-    c.getContext('2d').fillRect(0,0,64,64);encoder=new Encoder({error:()=>{},output:(chunk,meta)=>{if(meta?.decoderConfig?.colorSpace?.fullRange===true)full=true;}});
-    encoder.configure({...config,width:64,height:64,bitrate:1e5});frame=new Frame(c,{timestamp:0});encoder.encode(frame,{keyFrame:true});await bounded(encoder.flush(),null,3000);
-  }catch{}finally{frame?.close();try{encoder?.close();}catch{}c.width=c.height=1;}
-  return full;
+    c.getContext('2d').fillRect(0,0,64,64);
+    encoder=new Encoder({error:()=>{},output:x=>{chunk??=x;}});encoder.configure({...config,width:64,height:64,bitrate:1e5});
+    frame=new Frame(c,{timestamp:0});encoder.encode(frame,{keyFrame:true});await bounded(encoder.flush(),null,3000);if(!chunk)return null;
+    decoder=new Decoder({error:()=>{},output:x=>{if(out)x.close();else out=x;}});decoder.configure({codec:config.codec,codedWidth:64,codedHeight:64});
+    decoder.decode(chunk);await bounded(decoder.flush(),null,3000);if(!out||!/^(I4|NV12)/.test(out.format??''))return null;
+    const data=new Uint8Array(out.allocationSize()),[{offset,stride}]=await bounded(out.copyTo(data),null,3000),dark=data[offset+32*stride+32];
+    return dark<=4?true:dark>=12&&dark<=20?false:null;
+  }catch{return null;}
+  finally{frame?.close();out?.close();for(const x of [encoder,decoder])try{x?.close();}catch{}c.width=c.height=1;}
 }
 export async function encodeOffline52(plan,{format,hardware,signal,draw,onProgress=()=>{},Encoder=globalThis.VideoEncoder,Frame=globalThis.VideoFrame,audio=null,sink=null}){
   const frames=frameSchedule52(plan),limit=plan.recordingByteLimit??maxBytes(plan),audioBytes=audio?validateAudio53(plan,audio,format).total:0;check(signal);
   let config=await bounded(supportedEncoder52(plan,format,hardware,Encoder),signal);if(!config||typeof Frame!=='function')throw new Error('No compatible WebCodecs video encoder for these settings.');
   if(!!sink!==(plan.stream54===true))throw new Error('Invalid disk-backed render plan.');
   // VP8 cannot say that its colours are full range; VP9 can.
-  if(config.codec==='vp8'&&await fullRange93(config,Encoder,Frame)){
+  const full=format==='webm'?await fullRange93(config,Encoder,Frame):null;check(signal);
+  if(config.codec==='vp8'&&full){
     const vp9=encoderCandidates52(plan,format,hardware).find(c=>c.codec.startsWith('vp09'));
     try{if((await bounded(Encoder.isConfigSupported(vp9),signal))?.supported)config=vp9;}catch{check(signal);}
   }
@@ -288,7 +296,7 @@ export async function encodeOffline52(plan,{format,hardware,signal,draw,onProgre
     }
     await bounded(encoder.flush(),signal);check(signal);if(failure)throw failure;
     const media=sink?await sink.finish('application/octet-stream',signal):null;
-    const blob=muxVideo52(plan,packets,{format,codec,description,limit,audio,media,color});onProgress(1);
+    const blob=muxVideo52(plan,packets,{format,codec,description,limit,audio,media,color:full&&color?{...color,fullRange:true}:null});onProgress(1);
     return {blob,ext:format,duration:frames.length/plan.fps};
   }finally{try{encoder.close();}catch{}tone?.close();packets.length=0;}
 }
