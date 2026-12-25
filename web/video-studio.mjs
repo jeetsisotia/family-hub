@@ -309,10 +309,12 @@ function turned93(video,clip){
   if(c.width!==width||c.height!==height){c.width=width;c.height=height;}
   const g=c.getContext('2d');if(!g)throw new Error('Canvas rendering unavailable.');
   editorCore.drawOriented93(g,video,w,h,clip.orient,{x:0,y:0,width,height},{left:0,top:0,width,height});
-  return Object.assign(c,{videoWidth:width,videoHeight:height,currentTime:video.currentTime,readyState:video.readyState,seeking:video.seeking});
+  return Object.assign(c,{videoWidth:width,videoHeight:height,currentTime:video.currentTime,readyState:video.readyState,seeking:video.seeking,from93:video});
 }
 function drawFrame(video,dest,clip,transition=null,skipDissolve=false) {
   if(video.readyState<2||video.seeking)return false;
+  // Asked before a copy takes the player's place.
+  const live=dest===canvas&&video===player;
   if(typeof turned93==='function')video=turned93(video,clip);
   const ctx=dest===canvas?dest.getContext('2d',{willReadFrequently:true}):dest.getContext('2d'); if(!ctx)throw new Error('Canvas rendering unavailable.');
   ctx.save();
@@ -330,11 +332,11 @@ function drawFrame(video,dest,clip,transition=null,skipDissolve=false) {
       const area=whole?[0,0,dest.width,dest.height]:[left,top,w,h],image=ctx.getImageData(...area);if(basic)editorCore.applyBasic92(image.data,clip.grade);applyTone(image.data,clip.grade);ctx.putImageData(image,area[0],area[1]);
     }
     }
-    if(clip.effects42?.color49||clip.effects42?.color50)drawColorStack49(ctx,dest,video,clip,video===player&&dest===canvas&&!!$('fx49Compare')?.checked);
+    if(clip.effects42?.color49||clip.effects42?.color50)drawColorStack49(ctx,dest,video,clip,live&&!!$('fx49Compare')?.checked,false,live);
     const finish=clip.effects42?.color48,composite=clip.effects42?.composite58;
     const drawFinish=()=>{if(finish&&(finish.grain.amount||finish.vignette.amount)){const image=ctx.getImageData(0,0,dest.width,dest.height);editorCore.applyFinish48(image.data,dest.width,dest.height,finish,video.currentTime);ctx.putImageData(image,0,0);}};
     if(composite?.finish!=='graphics')drawFinish();
-    const textPreview=dest===canvas&&video===player;
+    const textPreview=live;
     let layerClip=clip.visualLayers&&textPreview&&typeof visualLayerPreviewClip==='function'?visualLayerPreviewClip(clip):clip;
     let shownText=textPreview&&clip.textCues?textPreviewClip(clip):clip;
     // Share the tracked geometry once unless a transient drag created a
@@ -350,7 +352,7 @@ function drawFrame(video,dest,clip,transition=null,skipDissolve=false) {
     let titleHits=[];const titles=()=>{drawTitle(ctx,dest.width,dest.height,clip);if(shownText.textCues)titleHits=drawTimedText(ctx,dest.width,dest.height,shownText,video.currentTime,'title');};
     if(composite?.order==='titles-first'){titles();overlays();}else{overlays();titles();}
     if(composite?.finish==='graphics')drawFinish();
-    if(clip.visualEffects)drawVisualFinish(ctx,dest.width,dest.height,clip,video.currentTime,transition??(dest===canvas&&video===player?previewDissolve:null),skipDissolve);
+    if(clip.visualEffects)drawVisualFinish(ctx,dest.width,dest.height,clip,video.currentTime,transition??(live?previewDissolve:null),skipDissolve);
     const captionHits=shownText.textCues&&!skipDissolve?drawTimedText(ctx,dest.width,dest.height,shownText,video.currentTime,'caption'):[];
     if(textPreview&&clip.textCues)textPreviewHits={owner:project(),clip,time:video.currentTime,hits:[...titleHits,...captionHits]};
   }finally{ctx.restore();}
@@ -428,15 +430,15 @@ function renderColorGpu49(dest,layers,cut){
     return surface;
   }catch{colorGpuFailed49=true;colorGpu49=null;return null;}
 }
-function drawColorStack49(ctx,dest,video,clip,compare=false,forceCPU=false){
+function drawColorStack49(ctx,dest,video,clip,compare=false,forceCPU=false,live=dest===canvas&&video===player){
   const layers=editorCore.colorStackFrame49(clip,video.currentTime,video.videoWidth,video.videoHeight,dest.width,dest.height);
-  if(!layers.length){if(dest===canvas&&video===player&&$('fx49Backend')){colorBackend49='Not used at this frame';$('fx49Backend').textContent='Renderer: '+colorBackend49+'.';}return;}
+  if(!layers.length){if(live&&$('fx49Backend')){colorBackend49='Not used at this frame';$('fx49Backend').textContent='Renderer: '+colorBackend49+'.';}return;}
   const cut=compare?Number($('fx49Split').value)/100:0;
   const enableGpu=!forceCPU&&!$('fx49CPU')?.checked;
   const gpu=enableGpu?renderColorGpu49(dest,layers,cut):null;
   if(gpu){ctx.drawImage(gpu,0,0);colorBackend49='WebGL';}
   else{const im=ctx.getImageData(0,0,dest.width,dest.height);editorCore.applyColorStack49(im.data,dest.width,dest.height,layers,cut);ctx.putImageData(im,0,0);colorBackend49='CPU';}
-  if(dest===canvas&&video===player&&$('fx49Backend'))$('fx49Backend').textContent='Renderer: '+colorBackend49+'. WebGL with CPU fallback.';
+  if(live&&$('fx49Backend'))$('fx49Backend').textContent='Renderer: '+colorBackend49+'. WebGL with CPU fallback.';
   if(compare&&cut>0&&cut<1){ctx.save();ctx.fillStyle='#fff';ctx.fillRect(Math.round(cut*dest.width)-1,0,2,dest.height);ctx.restore();}
 }
 
@@ -514,7 +516,7 @@ function drawEffectForeground(ctx,video,clip,w,h,deferSecondary=false){
   // W46: one shared pixel read/write, even when tone, enhancement and
   // restoration are all enabled. Order stays deterministic for export.
   const color=clip.effects42?.color47,v=clip.effects42?.enhance,tone=TONE_KEYS.some(k=>clip.grade[k]),basic=!canColour&&BASIC_KEYS.some(k=>clip.grade[k]),enhance=v&&(v.denoise||v.sharpen),motion=restore&&(restore.denoise||restore.chroma||restore.blur);
-  const secondary=clip.effects42?.color48,secondaryActive=!deferSecondary&&secondary&&editorCore.colorAdjust48Active(secondary),inspect=secondary&&typeof player!=='undefined'&&video===player&&typeof $==='function'&&$('fx48MaskPreview')?.checked;
+  const secondary=clip.effects42?.color48,secondaryActive=!deferSecondary&&secondary&&editorCore.colorAdjust48Active(secondary),inspect=secondary&&typeof player!=='undefined'&&(video===player||video.from93===player)&&typeof $==='function'&&$('fx48MaskPreview')?.checked;
   if(basic||tone||enhance||motion||color||secondaryActive||inspect){
     if(tone&&!canTone)throw new Error('Manual tone processing is unavailable in this browser.');
     const image=ctx.getImageData(fit.left,fit.top,fit.width,fit.height);
@@ -4239,7 +4241,7 @@ async function recordSequence(plan,mime,signal,onProgress){
       checkLive('recording');
     }
     signalCheck(signal);editorCore.verifyFrameCadence51(plan,drawCount);if(recorder.state!=='inactive')recorder.stop();
-    await Promise.race([stopped,new Promise((_,reject)=>{timeout=setTimeout(()=>reject(new Error('Encoder did not finish.')),10000);})]);
+    await Promise.race([stopped,new Promise((_,reject)=>{timeout=setTimeout(()=>reject(Object.assign(new Error('The recorder did not finish. No file was saved.'),{realtimeTiming:true})),10000);})]);
     signalCheck(signal);if(recordingError)throw recordingError;
     const type=recorder.mimeType||recordedType||chunks[0]?.type||'';
     if(!/^video\/(mp4|webm)(;|$)/i.test(type)||type.split(';')[0].toLowerCase()!==mime.split(';')[0].toLowerCase())throw new Error('Unexpected recording format.');
@@ -4336,10 +4338,10 @@ async function renderExport82(p,plan,mime,signal,onProgress){
     const exact={...editorCore.timingFallbackPlan82(p,plan),recordingByteLimit:plan.recordingByteLimit},m=await exactModule();
     return {exact,can:async f=>!!(await m.supportedEncoder52(exact,f,'no-preference')&&await m.supportedAudioEncoder53(exact,f))};
   };
-  // A recording runs against the clock, so joined clips, added sound, 60 FPS and
-  // large frames can drift. Render those exactly first, in the same format. Only
-  // Automatic may change it, and only where no H.264 and AAC MP4 is recorded: an
-  // exact file is then worth more than an MP4 few apps open anyway.
+  // A recording runs against the clock and can lose pictures. Render exactly
+  // first, in the same format only.
+  // Only Automatic may change the format, and only where no H.264 and AAC MP4 is
+  // recorded: an exact file is then worth more than an MP4 few apps open anyway.
   const plainMp4=/avc[13].*mp4a/i.test(mime);
   let tried=null;
   // Only exact rendering corrects a browser that reads tones lighter than stored.
@@ -5205,7 +5207,7 @@ function hideEffectsDiagnostic58(){
   if(el)el.hidden=true;if(info)info.textContent='';if(track)track.textContent='';
 }
 function beginEffectsDiagnostic58(dest,video,clip,mask){
-  if(dest!==canvas||video!==player)return;
+  if(dest!==canvas||video!==player&&video.from93!==player)return;
   diagnosticFrame58=null;
   if(!$('fx58Diagnostics')?.checked||!$('fx58Panel')?.open||document.hidden||busy()){if(diagnosticOwner58)hideEffectsDiagnostic58();return;}
   const now=performance.now();if(diagnosticOwner58===clip&&!video.paused&&now-diagnosticLast58<200)return;
@@ -6130,6 +6132,7 @@ function autosaveState90(text,why=''){
   if(why)text+=' · details';if(ui.state.textContent!==text)ui.state.textContent=text;
   if(text==='saving…')return;autosave90.shown=text;ui.why.textContent=why;ui.why.hidden=!why;
 }
+const savedAt90=time=>'saved '+new Date(time).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
 async function autosaveStore90(){
   const a=autosave90;if(a.store)return a.store;
   a.opening??=(async()=>{a.module??=await import('./video-autosave.mjs');a.store=await a.module.openAutosave90();return a.store;})().finally(()=>{a.opening=null;});
@@ -6168,7 +6171,7 @@ function flushAutosave90(){
       const names=row.missing.map(id=>prepared.sources.find(s=>s.id===id)?.name);
       const several=names.length>1;
       if(names.length)autosaveState90('edit saved, '+names.length+(several?' files':' file')+' not kept',(refused?'This browser would not keep ':'There is not enough space for ')+names[0]+(several?' and '+(names.length-1)+' more':'')+(refused?' (normal in Private Browsing)':'')+'. You will need to choose '+(several?'them':'it')+' again after a reload.'+(refused?'':' Deleting an older project makes room.'));
-      else autosaveState90('saved '+new Date(row.time).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}));
+      else autosaveState90(savedAt90(row.time));
       if(row.cover)void showGallery93();else setTimeout(()=>void lateCover93(row.id),1800);
       // Ask the browser not to evict saved edits. Firefox shows a prompt, so skip it there.
       if(!a.persisted&&!/Firefox/.test(navigator.userAgent)){a.persisted=true;void navigator.storage?.persist?.().catch?.(()=>{});}
@@ -6226,8 +6229,10 @@ async function continueAutosave90(){
     // These are this browser's own copies of the originals, checked above.
     $('draftConfirm').checked=true;restoreDraft();
     if(draftJob)throw new Error($('draftStatus').textContent);
-    if(empty){a.id=row.id;a.revision=row.revision;a.last=project();}
-    a.offer=null;ui.offer.hidden=true;autosaveState90('on');void showGallery93();
+    a.offer=null;ui.offer.hidden=true;
+    // Exactly what is stored: nothing waits to be saved.
+    if(empty){a.id=row.id;a.revision=row.revision;a.last=project();if(!a.saving){clearTimeout(a.timer);a.timer=null;a.pending=null;}}
+    autosaveState90(!empty?'on':row.missing.length?'edit saved, some files not kept':savedAt90(row.time));void showGallery93();
   }catch(e){if(draftJob)cancelDraft();ui.info.textContent=errorText(e);}
   finally{buttons.forEach(b=>b.disabled=false);}
 }
@@ -6309,6 +6314,30 @@ function initAutosave90(){
 }
 initRecovery63();
 initAutosave90();
+// A change is stored a moment after it is made. Leaving before that asks first.
+window.addEventListener('beforeunload',event=>{
+  const a=autosave90;if(a.left||!a.on||!a.pending&&!a.saving)return;
+  void flushAutosave90();event.preventDefault();event.returnValue='';
+});
+// Two open tabs share Safari's graphics process and can stop each other, so
+// say it when there is a second one. Only "I am here" is sent, on this device.
+{
+  const box=$('twoTabs93'),me=uuid(),others=new Set();let channel=null,closed=false;
+  try{channel=box&&typeof BroadcastChannel==='function'?new BroadcastChannel('sarah-video-tabs'):null;}catch{}
+  if(channel){
+    const show=()=>{if(!others.size)closed=false;box.hidden=closed||!others.size;},say=type=>{try{channel.postMessage({type,id:me});}catch{}};
+    channel.onmessage=({data})=>{
+      if(typeof data?.id!=='string'||data.id===me||!['hello','here','bye'].includes(data.type))return;
+      if(data.type==='bye')others.delete(data.id);else others.add(data.id);
+      if(data.type==='hello')say('here');show();
+    };
+    // A tab that crashed cannot say goodbye, so ask again on every return.
+    const ask=()=>{others.clear();say('hello');setTimeout(show,800);};
+    $('twoTabsClose93').onclick=()=>{closed=true;show();};
+    window.addEventListener('pagehide',()=>say('bye'));window.addEventListener('pageshow',e=>{if(e.persisted)ask();});
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden)ask();});ask();
+  }
+}
 initMedia61();
 initTimelineEdits();
 initVisualTimeline();
@@ -6329,6 +6358,7 @@ async function leaveNewLook93(){
   if(busy()||loading){status('Wait until the current task is finished.');return;}
   const a=autosave90,kept=await keptOnDevice93();
   if(!kept&&!confirm('This edit is not fully saved on this device. Going back now would lose it or ask for your videos again. Go back anyway?'))return;
+  a.left=true; // asked already
   a.module??=await import('./video-autosave.mjs');
   if(kept&&project().clips.length)a.module.reopenNext93(a.id);
   a.module.rememberLook93('current');const url=new URL(location.href);url.searchParams.delete('studio');location.replace(url.href);

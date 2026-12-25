@@ -35,10 +35,10 @@ test('W82 fallback refuses what the offline engine cannot reproduce',()=>{
  assert.throws(()=>m.experimentalSequenceExportPlan(slow),/Speed-adjusted export is held/);
 });
 test('W82 only a timing refusal re-renders; every other failure and cancellation stays a failure',async()=>{
- // One plain clip records first; see W91 for edits that are rendered exactly first.
- const p=m.addClip(m.newProject(),source('a'),'a'),plan=planOf(p);assert.equal(m.prefersExact91(plan),false);
+ // A long export records first; the others are rendered exactly first, see W91.
+ const p=m.addClip(m.newProject(),source('a'),'a'),plan=planOf(p),core={...m,prefersExact91:()=>false};
  const run=async(error,{abort=false,hidden=false,encoder=true}={})=>{
-   const calls=[],c=new AbortController(),fn=()=>{},ctx={editorCore:m,document:{hidden},status:()=>{},errorText:e=>e.message,signalCheck:s=>{if(s.aborted)throw Error('cancelled');},explainExport82:x=>x,
+   const calls=[],c=new AbortController(),fn=()=>{},ctx={editorCore:core,document:{hidden},status:()=>{},errorText:e=>e.message,signalCheck:s=>{if(s.aborted)throw Error('cancelled');},explainExport82:x=>x,
      window:encoder?{VideoEncoder:fn,VideoFrame:fn,AudioEncoder:fn,AudioData:fn,OfflineAudioContext:fn}:{},
      load:async()=>({supportedEncoder52:async()=>({}),supportedAudioEncoder53:async()=>({})}),
      recordClip:async()=>{calls.push('realtime');if(abort)c.abort();throw error;},recordSequence:async()=>{calls.push('realtime');if(abort)c.abort();throw error;},recordOffline52:async()=>{calls.push('offline');return {blob:'exact'};}};
@@ -101,13 +101,13 @@ test('W88 only the sound of a video clip falls back to its own index, and a fail
  const at=script.indexOf('buffer=await decodeSource88(');assert.ok(at>0);const text=script.slice(at-140,at+240);
  assert.match(text,/!includeNative\|\|!t\.nativeClip/);assert.match(text,/signalCheck\(signal\);throw new Error\('Audio export could not decode '/);
 });
-test('W91 joins, added sound, 60 FPS, changed speed and frames above Full HD are rendered exactly first',()=>{
+test('W91 one plain clip, joins, added sound, 60 FPS, changed speed and frames above Full HD are rendered exactly first',()=>{
  const one=m.addClip(m.newProject(),source('a'),'a'),of=(p,plan,extra={})=>m.advancedExportPlan51(p,plan,{...settings,...extra});
- assert.equal(m.prefersExact91(of(one,m.exportPlan(one))),false,'one plain clip records');
+ assert.equal(m.prefersExact91(of(one,m.exportPlan(one))),true,'one plain clip: a recording can lose its pictures');
  assert.equal(m.prefersExact91(planOf(two())),true,'a join');assert.equal(m.prefersExact91(of(one,m.exportPlan(one),{fps:60})),true,'60 FPS');
  const slow=m.editClip(one,'a',{speed:.5});assert.equal(m.prefersExact91(of(slow,m.steadySpeedExportPlan90(slow))),true,'speed');
  const join=planOf(two());for(const extra of [{offline52:true},{stream54:true},{requirePowerEfficient:true}])assert.equal(m.prefersExact91({...join,...extra}),false);
- assert.equal(m.prefersExact91({width:3840,height:2160}),true);assert.equal(m.prefersExact91({width:1920,height:1080}),false);
+ assert.equal(m.prefersExact91({width:3840,height:2160}),true);assert.equal(m.prefersExact91({width:1920,height:1080}),true);
 });
 test('W91 exact rendering never changes the format, and falls back once to the checked recorder',async()=>{
  const p=two(),plan=planOf(p),fn=()=>{},run=async({as=plan,mime='video/mp4',available=['mp4'],fail=false,late=false,cancel=false}={})=>{
