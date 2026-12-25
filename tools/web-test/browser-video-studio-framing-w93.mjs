@@ -70,6 +70,22 @@ try{
     assert.ok(early<late*.6,'paused preview shows no dissolve: '+kind+' '+early.toFixed(1)+' of '+late.toFixed(1));
    }
    await mix.close();
+   // The saved file, played in this same browser, shows the greys and colours of the preview.
+   {const file=join(temp,name+'-tones.mp4'),patches=['202020','404040','808080','c0c0c0','f95f00','c08060','4080a0','30a050'];
+    run('ffmpeg',['-nostdin','-loglevel','error','-y','-f','lavfi','-i','color=black:s=640x360:r=30:d=2,format=rgb24,'+patches.map((c,i)=>'drawbox=x='+i*80+':y=0:w=80:h=360:color=0x'+c+':t=fill').join(',')+',scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709','-c:v','libx264','-bf','0',file]);
+    const tones=await browser.newPage({viewport:{width:390,height:844}});await tones.goto(page.url().split('?')[0]);await tones.locator('#files').setInputFiles(file);await tones.waitForFunction(()=>!document.querySelector('#editor').disabled);
+    // Flipped, so that the file is really made anew and not the original handed back.
+    await tones.locator('#editor details:has(#flipAcross93)').evaluateAll(all=>all.forEach(e=>{e.open=true;}));await tones.locator('#flipAcross93').click();await tones.waitForFunction(()=>!document.querySelector('#editor').disabled);await tones.waitForTimeout(500);
+    if(!await tones.locator('#export').isEnabled())console.log('SKIP',name,'played tones: recording unavailable');
+    else{
+     const read=()=>{const c=document.createElement('canvas');c.width=640;c.height=360;const x=c.getContext('2d');x.drawImage(document.querySelector('#played93')??document.querySelector('#preview'),0,0,640,360);return [...Array(8).keys()].map(i=>[...x.getImageData(i*80+40,180,1,1).data].slice(0,3));};
+     const shown=await tones.evaluate(read);await tones.locator('#export').click();await tones.waitForFunction(()=>document.querySelector('#export-panel').hidden&&!document.querySelector('#download').closest('[hidden]'),null,{timeout:60000});
+     assert.doesNotMatch(await tones.locator('#result-details').textContent(),/Original bytes/);assert.ok(shown[7][0]<60&&shown[0][1]>140,'flipped '+shown);
+     await tones.evaluate(async()=>{const v=document.createElement('video');v.id='played93';v.muted=v.playsInline=true;v.style.cssText='position:fixed;left:0;top:0;width:64px';document.body.append(v);await new Promise((ok,no)=>{setTimeout(()=>no(Error('saved file does not load')),15000);v.onerror=()=>no(Error('saved file does not play'));v.onseeked=ok;v.onloadeddata=()=>{v.currentTime=1;};v.src=document.querySelector('#download').href;});await new Promise(r=>setTimeout(r,400));});
+     const played=await tones.evaluate(read),worst=Math.max(...played.flatMap((p,i)=>p.map((v,c)=>Math.abs(v-shown[i][c]))));
+     console.log('INFO',name,'played tones',played.join(' '),'preview',shown.join(' '),'largest difference',worst);assert.ok(worst<=9,'the saved file plays with other tones: '+worst);
+    }
+    await tones.close();}
    assert.deepEqual(errors,[]);console.log('PASS',name,'framing: preview and saved file agree in every shape and mode');
   }catch(e){failed++;console.log('FAIL',name,String(e.message).slice(0,700));}
   finally{await browser.close();}

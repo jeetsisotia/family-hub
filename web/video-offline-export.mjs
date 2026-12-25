@@ -344,7 +344,9 @@ export async function encodeOffline52(plan,{format,hardware,signal,draw,onProgre
     if(format==='mp4'&&color&&h264SaysColour93(description)===false){
       try{encoder.close();}catch{}
       const stored=await storedMatrix93(config,description,Encoder,Frame);check(signal);
-      if(stored&&stored===({bt709:'hd',smpte170m:'sd',bt470bg:'sd'})[color.matrix])label={primaries:color.primaries,transfer:color.transfer,matrix:color.matrix,fullRange:false};
+      if(stored&&stored===({bt709:'hd',smpte170m:'sd',bt470bg:'sd'})[color.matrix])// With the tones put back (see toneTable93), they are ordinary video
+        // tones again. Safari's word, sRGB, would show the file too dark.
+        label={primaries:color.primaries,transfer:tone?'bt709':color.transfer,matrix:color.matrix,fullRange:false};
     }
     const media=sink?await sink.finish('application/octet-stream',signal):null;
     const blob=muxVideo52(plan,packets,{format,codec,description,limit,audio,media,color:label});onProgress(1);
