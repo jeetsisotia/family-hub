@@ -20,6 +20,7 @@ const server=createServer(async(req,res)=>{
  try{const body=await readFile(new URL(name,web));res.writeHead(200,{'Content-Type':name.endsWith('.html')?'text/html':name.endsWith('.css')?'text/css':'text/javascript'});res.end(body);}catch{res.writeHead(404).end();}
 });
 let failed=0;
+const quit=b=>b&&Promise.race([b.close().catch(()=>{}),new Promise(resolve=>setTimeout(resolve,10000))]);
 try{
  run('ffmpeg',['-nostdin','-loglevel','error','-y','-f','lavfi','-i','testsrc=s=640x360:r=30:d=3,drawbox=x=0:y=0:w=64:h=64:color=black:t=fill,drawbox=x=64:y=0:w=64:h=64:color=white:t=fill,drawbox=x=128:y=0:w=64:h=64:color=0x404040:t=fill','-f','lavfi','-i','sine=440:r=48000:d=3','-c:v','libx264','-bf','0','-pix_fmt','yuv420p','-c:a','aac','-shortest','-movflags','+faststart',clip]);
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
@@ -27,10 +28,14 @@ try{
  for(const [name,engine] of selectedEngines([['Chromium',chromium],['WebKit',webkit]])){
   let browser;
   try{
-   browser=await engine.launch({headless:process.env.VIDEO_NATIVE_HEADED!=='1',...(name==='Chromium'?{channel:'chrome'}:{})});
+   // Google Chrome on the hosted Mac can stop answering after the automated Save
+   // click. Every check therefore gets its own browser, and closing is bounded.
+   const launch=()=>engine.launch({headless:process.env.VIDEO_NATIVE_HEADED!=='1',...(name==='Chromium'?{channel:'chrome'}:{})});
+   browser=await launch();
    console.log('INFO',name,'browser version',browser.version());
    const wrong=[];
    for(const speed of ['1'])try{
+    if(!browser)browser=await launch();
     const page=await browser.newPage({viewport:{width:390,height:844},acceptDownloads:true}),errors=[];page.on('pageerror',e=>errors.push(e.message));
     await page.addInitScript(()=>{const made=window.__made=new Map(),create=URL.createObjectURL;URL.createObjectURL=b=>{const u=create.call(URL,b);made.set(u,b);return u;};});
     await page.goto(origin+'/video-studio.html');await page.locator('#files').setInputFiles(clip);await page.waitForFunction(()=>!document.querySelector('#editor').disabled);
@@ -68,17 +73,19 @@ try{
     // answer the click within 30 seconds, so there it is reported, not required;
     // Safari's engine must save the same bytes.
     const saving=async()=>{const [d]=await Promise.all([page.waitForEvent('download',{timeout:10000}),page.locator('#download').click({timeout:10000})]);const copy=join(temp,name+speed+'-saved.bin');await d.saveAs(copy);assert.ok((await readFile(copy)).equals(await readFile(file)),'saved bytes');};
-    if(name==='WebKit')await saving();else await saving().then(()=>console.log('INFO',name,'Save button wrote the same bytes'),e=>console.log('INFO',name,'Save button NOT PROVEN here:',String(e.message).split('\n')[0]));await page.close();
+    if(name==='WebKit')await saving();else await saving().then(()=>console.log('INFO',name,'Save button wrote the same bytes'),e=>console.log('INFO',name,'Save button NOT PROVEN here:',String(e.message).split('\n')[0]));
    }catch(e){wrong.push(speed+'x: '+String(e.message).slice(0,300));}
+   finally{await quit(browser);browser=null;}
    if(wrong.length)throw Error(wrong.join(' | '));
    // A changed speed is on hold: the button is off and says why.
-   const held=await browser.newPage({viewport:{width:390,height:844}});await held.goto(origin+'/video-studio.html');await held.locator('#files').setInputFiles(clip);await held.waitForFunction(()=>!document.querySelector('#editor').disabled);
+   browser=await launch();const held=await browser.newPage({viewport:{width:390,height:844}});await held.goto(origin+'/video-studio.html');await held.locator('#files').setInputFiles(clip);await held.waitForFunction(()=>!document.querySelector('#editor').disabled);
    await held.locator('#clipSpeed').selectOption('0.5');await held.waitForFunction(()=>document.querySelector('.clip-range').textContent.includes('0.5×'));
    assert.equal(await held.locator('#export').isEnabled(),false);assert.match(await held.locator('#exportHint').textContent(),/^Speed-adjusted export is held .*set clips and tracks to 1x/);
    await held.locator('#clipSpeed').selectOption('1');await held.waitForFunction(()=>!document.querySelector('#export').disabled);await held.close();
    console.log('PASS',name,'default export is H.264 and AAC; a changed speed is refused with the reason');
   }catch(e){failed++;console.log('FAIL',name,String(e.message).slice(0,600));}
-  finally{await browser?.close();}
+  finally{await quit(browser);}
  }
 }finally{if(server.listening)await new Promise(resolve=>server.close(resolve));await rm(temp,{recursive:true,force:true});}
-process.exitCode=failed?1:0;
+// Ends a browser that did not close; the result is already decided.
+process.exit(failed?1:0);
