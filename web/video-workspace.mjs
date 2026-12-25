@@ -180,12 +180,15 @@ export function startWorkspace91(editor){
   main.append(stage,make('div',{className:'panel91'},swap,sheet),tabs);
   // Asked once, when the first videos arrive in an empty project.
   const asked=make('section',{id:'shape93',className:'shape93',hidden:true},make('h3',{textContent:'Choose a shape'}));asked.setAttribute('aria-label','Choose a shape');
-  const shapes=make('div',{className:'shapes93'}),aspect=$('projectAspect');asked.append(shapes);
+  const shapes=make('div',{className:'shapes93'}),aspect=$('projectAspect');asked.append(shapes);let wish=null;
+  const useShape=()=>{if(wish===null||aspect.disabled)return;const value=wish;wish=null;if(!editor?.project().clips.length||aspect.value===value)return;aspect.value=value;aspect.dispatchEvent(new Event('change',{bubbles:true}));};
   for(const [value,name,w,h] of [['source','As filmed',0,0],['9:16','Tall',9,16],['16:9','Wide',16,9],['1:1','Square',1,1],['4:5','Post',4,5]]){
     const mark=make('i',{className:w?'':'any93'});if(w){const k=24/Math.max(w,h);mark.style.width=w*k+'px';mark.style.height=h*k+'px';}
     const b=make('button',{type:'button'},mark,make('span',{textContent:name}));b.dataset.aspect=value;b.setAttribute('aria-label',name+(w?' '+value.replace(':',' by '):''));
-    b.addEventListener('click',()=>{if(aspect.disabled)return;asked.hidden=true;if(aspect.value!==value){aspect.value=value;aspect.dispatchEvent(new Event('change',{bubbles:true}));}});shapes.append(b);
+    b.addEventListener('click',()=>{asked.hidden=true;wish=value;useShape();});shapes.append(b);
   }
+  // Chosen while a clip is still loading: used as soon as that is done.
+  if(aspect)new MutationObserver(useShape).observe(aspect,{attributes:true,attributeFilter:['disabled']});
   if(aspect&&editor){
     let asking=false;const ask=()=>{if(!asking||editor.busy()||!editor.project().clips.length)return;asking=false;asked.hidden=!!editor.project().aspect;};
     $('files').addEventListener('change',()=>{asking=!editor.project().clips.length;},true);

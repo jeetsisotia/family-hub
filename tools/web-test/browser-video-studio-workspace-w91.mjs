@@ -77,7 +77,9 @@ try{
    const box=await page.locator('#stageGrip91').boundingBox();await page.mouse.move(box.x+box.width/2,box.y+12);await page.mouse.down();await page.mouse.move(box.x+box.width/2,box.y-48,{steps:4});await page.mouse.up();
    const small=await height();assert.ok(Math.abs(small-(normal-24-60))<=2,'dragged to '+small);
    // The shape is asked once, after the first videos, and never blocks the editor.
-   const shape=page.locator('#shape93'),was=await page.locator('html').getAttribute('data-tab');await page.locator('#tabs91 [data-tab=media]').click();await shape.waitFor({state:'visible'});await shape.locator('[data-aspect="1:1"]').click();await page.waitForFunction(()=>document.querySelector('#projectAspect').value==='1:1');assert.equal(await shape.isVisible(),false);
+   const shape=page.locator('#shape93'),was=await page.locator('html').getAttribute('data-tab');await page.locator('#tabs91 [data-tab=media]').click();await shape.waitFor({state:'visible'});
+   // Tapped while a clip is still loading: remembered, not lost.
+   assert.equal(await page.evaluate(()=>{const a=document.querySelector('#projectAspect'),was=a.disabled;a.disabled=true;document.querySelector('#shape93 [data-aspect="1:1"]').click();const kept=a.value;a.disabled=was;return kept;}),'source');await page.waitForFunction(()=>document.querySelector('#projectAspect').value==='1:1');assert.equal(await shape.isVisible(),false);
    await page.locator('#undo').click();await page.waitForFunction(()=>document.querySelector('#projectAspect').value==='source'&&!document.querySelector('#editor').disabled);assert.equal(await shape.isVisible(),false,'asked only once');
    if(was!=='media'){await page.locator('#tabs91 [data-tab='+(['adjust','clipfx'].includes(was)?'edit':was)+']').click();if(['adjust','clipfx'].includes(was))await page.locator('#switch91 [data-tab='+was+']').click();}
    // Zoom sits beside the timeline, keeps the zoom list in step and takes no room from the tools.

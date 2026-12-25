@@ -23,7 +23,7 @@ try{
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
  const origin='http://127.0.0.1:'+server.address().port,only=process.env.VIDEO_ENGINE;
  for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]].filter(([n])=>!only||only===n.toLowerCase())){
-  const browser=await engine.launch();
+  const browser=await engine.launch({headless:process.env.VIDEO_NATIVE_HEADED!=='1'});
   try{
    const page=await browser.newPage({viewport:{width:390,height:844},acceptDownloads:true}),errors=[];page.on('pageerror',e=>errors.push(e.message));
    await page.goto(origin+'/video-studio.html');await page.locator('#files').setInputFiles(clip);
