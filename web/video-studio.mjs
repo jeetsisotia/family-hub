@@ -68,9 +68,10 @@ const freshVideoDecoders73=new WeakSet(),mountedVideoDecoders80=new WeakSet();
 // attached to the document like the existing offscreen preview player.
 // Some WebKit builds draw no frames at all for a video outside the viewport,
 // so exports from one were black. There, and only there, keep decoders on
-// screen, all but invisible. Elsewhere it would slow real-time recording.
+// screen. Fully invisible: at .01 the compositor drew the video as well, and
+// WebKit crashed on tall ones. Elsewhere it would slow real-time recording.
 let offscreenBlank86=false;
-function showDecoder86(video){Object.assign(video.style,{left:'0',top:'0',width:'2px',height:'2px',opacity:'.01',zIndex:'2147483647',pointerEvents:'none'});}
+function showDecoder86(video){Object.assign(video.style,{left:'0',top:'0',width:'2px',height:'2px',opacity:'0',zIndex:'2147483647',pointerEvents:'none'});}
 function mountVideoDecoder80(video){
   if(video.isConnected!==false||!video.style||typeof document==='undefined'||!document.body)return;
   video.setAttribute('aria-hidden','true');video.tabIndex=-1;

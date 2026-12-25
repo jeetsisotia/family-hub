@@ -198,9 +198,9 @@ function clearResources(video,canvas,url,opened=false){
   if(failure)throw new Error('Auto Edit could not release a local analysis resource.');
 }
 // Some WebKit builds draw nothing for a video outside the viewport. Only
-// there, keep the decoder on screen, all but invisible.
+// there, keep the decoder on screen, fully invisible.
 let offscreenBlank86=false;
-function showDecoder86(video){Object.assign(video.style,{left:'0',top:'0',width:'2px',height:'2px',opacity:'.01',zIndex:'2147483647'});}
+function showDecoder86(video){Object.assign(video.style,{left:'0',top:'0',width:'2px',height:'2px',opacity:'0',zIndex:'2147483647'});}
 let facePending=false;
 async function detectSampleFaces(detector,canvas,signal){
   if(facePending)throw new Error('A previous face detection is still finishing. Try again.');
@@ -222,7 +222,7 @@ async function sampleClip(clip,times,file,signal,onSample,smart=false){
     video.setAttribute?.('data-video-analysis-decoder','');
     if(video.isConnected===false&&video.style&&document.body){
       video.setAttribute('aria-hidden','true');video.tabIndex=-1;
-      Object.assign(video.style,{position:'fixed',left:'0',top:'0',width:'2px',height:'2px',opacity:'.01',pointerEvents:'none'});
+      Object.assign(video.style,{position:'fixed',left:'0',top:'0',width:'2px',height:'2px',opacity:'0',pointerEvents:'none'});
       if(offscreenBlank86)showDecoder86(video);
       document.body.append(video);
     }
