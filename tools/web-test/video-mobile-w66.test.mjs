@@ -21,6 +21,11 @@ test('W93 a still preview is as sharp as the screen shows it, and lighter on a s
  assert.equal(core.sharpPreviewEdge93(wide,{width:410,height:266},3,640,800),800);assert.equal(core.sharpPreviewEdge93(wide,{width:0,height:0},3),640,'a hidden picture stays light');
  assert.equal(core.sharpPreviewLimit93(1200,20),1440);assert.equal(core.sharpPreviewLimit93(1200,150),1200);assert.ok(core.sharpPreviewLimit93(1200,800)<=600);
 });
+test('W93 no hidden video player is drawn by the compositor',async()=>{
+ const sampler=await readFile(new URL('../../web/video-auto-edit-sampler.mjs',import.meta.url),'utf8');
+ for(const code of [script,sampler]){assert.match(code,/function showDecoder86\(video\)\{Object\.assign\(video\.style,\{left:'0',top:'0',width:'2px',height:'2px',opacity:'0'/);assert.ok(!/opacity:'\.01'/.test(code));}
+ assert.match(css,/#player \{ position:fixed; left:0; top:0; width:2px; height:2px; opacity:0; pointer-events:none; \}/);
+});
 test('W66 touch cut navigation goes to boundaries and blocks during active drag',()=>{
  const t={segments:[{projectStart:0},{projectStart:4},{projectStart:8}],duration:12};
  const seek={value:'5'},calls=[];
