@@ -32,7 +32,7 @@ try{
    browser=await engine.launch({headless:process.env.VIDEO_NATIVE_HEADED!=='1'});
    const open=async(size,query)=>{const context=await browser.newContext({viewport:{width:size[0],height:size[1]},isMobile:size[0]<1000,hasTouch:size[0]<1000}),page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
      await page.goto(origin+query);if(query)await page.waitForSelector('#stage91');else await page.waitForFunction(()=>/Choose videos/.test(document.querySelector('#status').textContent));return {context,page,errors};};
-   const load=async page=>{await page.setInputFiles('#files',files);await page.waitForFunction(()=>document.querySelectorAll('#clips button').length===3&&!document.querySelector('#playProject').disabled&&!document.querySelector('#editor').disabled,null,{timeout:30000});};
+   const load=async page=>{await page.setInputFiles('#files',files);await page.waitForFunction(()=>document.querySelectorAll('#clips button').length===3&&!document.querySelector('#playProject').disabled&&!document.querySelector('#editor').disabled,null,{timeout:30000}).catch(async e=>{throw Error('Three videos did not open: '+JSON.stringify(await page.evaluate(()=>{const v=document.querySelector('#player');return {size:[innerWidth,innerHeight],status:document.querySelector('#status').textContent,clips:document.querySelectorAll('#clips button').length,progress:document.querySelector('#importProgress')?.value,ready:v.readyState,network:v.networkState,seeking:v.seeking,code:v.error?.code};})),{cause:e});});};
 
    // 1. The same controls, in the same on/off state, empty and with clips.
    const old=await open([390,844],''),now=await open([390,844],'?studio=new');

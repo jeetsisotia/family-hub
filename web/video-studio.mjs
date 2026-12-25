@@ -3313,7 +3313,11 @@ async function choose(id,{time=null,run=null}={}){
   const src=sources.get(c.source.id);if(!src){loading=false;status('Source missing. Re-import the video.');sync();return false;}
   try{
     const target=time===null?c.start:Math.max(c.start,Math.min(c.end,time));
-    if(!reuseDecoder)await loadVideo(player,src.url,controller.signal);
+    if(!reuseDecoder){
+      // One more try when the player never answers; a file it refuses fails at once.
+      try{await loadVideo(player,src.url,controller.signal);}
+      catch(e){if(previewAbort!==controller||controller.signal.aborted||!/did not become ready/.test(errorText(e)))throw e;unload(player);await loadVideo(player,src.url,controller.signal);}
+    }
     await seekVideo(player,target,controller.signal);
     if(typeof drawableDecoder86==='function')await drawableDecoder86(player,controller.signal);
     try{await waitForDrawablePreview85(player,c.source,target,controller.signal);}
@@ -3655,8 +3659,8 @@ $('files').onchange=async()=>{
   status('Importing '+files.length+' local video(s)…');
   for(const file of files){
     if(controller.signal.aborted)break;
-    const probe=document.createElement('video');probe.playsInline=true;probe.preload='metadata';
-    let url=null;
+    const player93=()=>{const v=document.createElement('video');v.playsInline=true;v.preload='metadata';return v;};
+    let probe=player93(),url=null;
     try{
       const id=uuid(),clipId=uuid();
       if(sources.has(id))throw new Error('Source ID collision. Please retry this file.');
@@ -3665,7 +3669,13 @@ $('files').onchange=async()=>{
       // Import metadata can be slow for huge local files; the cancel control
       // is the escape hatch instead of an arbitrary deadline. Stale HTML
       // without the cancel control retains the original timeout.
-      url=URL.createObjectURL(file);await loadVideo(probe,url,controller.signal,$('cancelImport')?null:12000);
+      // Safari's player sometimes never answers. Two more players get a try, and
+      // the last one has no deadline, so a slow file still opens.
+      url=URL.createObjectURL(file);
+      for(const limit of $('cancelImport')?[8000,12000,null]:[12000]){
+        try{await loadVideo(probe,url,controller.signal,limit);break;}
+        catch(e){if(controller.signal.aborted||limit===null||!$('cancelImport')||!/did not become ready/.test(errorText(e)))throw e;unload(probe);probe=player93();status('Opening '+file.name+' takes longer than usual. Trying again…');}
+      }
       const meta=validateSource({id,name:file.name,type,size:file.size,duration:probe.duration,width:probe.videoWidth,height:probe.videoHeight});
       const updated=addClip(next,meta,clipId);signalCheck(controller.signal);
       sources.set(id,{file,url});url=null;next=updated;last=clipId;ok++;

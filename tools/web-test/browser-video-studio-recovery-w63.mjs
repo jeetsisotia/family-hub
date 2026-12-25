@@ -23,7 +23,11 @@ try{
   try{
    for(const width of [390,1280]){
     const context=await browser.newContext({viewport:{width,height:844},isMobile:width===390,hasTouch:width===390}),errors=[];
-    const open=async()=>{const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));await page.route('**/*',r=>(r.request().url().startsWith(origin+'/')||r.request().url().startsWith('blob:'+origin+'/'))?r.continue():r.abort());await page.goto(origin+'/video-studio.html');await page.locator('#recoveryPanel63 summary').click();return page;};
+    const open=async()=>{const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));await page.route('**/*',r=>(r.request().url().startsWith(origin+'/')||r.request().url().startsWith('blob:'+origin+'/'))?r.continue():r.abort());await page.goto(origin+'/video-studio.html');
+     // Notices about a saved edit or a second tab arrive just after loading and move the page: tap once it is still.
+     await page.evaluate(async()=>{const at=()=>document.querySelector('#recoveryPanel63').getBoundingClientRect().top+scrollY,ready=()=>!/^starting/.test(document.querySelector('#autosaveState90').textContent);let y=at(),since=performance.now();
+      while(!ready()||performance.now()-since<600){await new Promise(requestAnimationFrame);if(at()!==y){y=at();since=performance.now();}}});
+     await page.locator('#recoveryPanel63 summary').click();return page;};
     const add=async page=>{await page.locator('#files').setInputFiles(clip);await page.waitForFunction(()=>!document.querySelector('#editor').disabled);};
     const title=async(page,text)=>{await page.locator('#title').fill(text);await page.locator('#title').dispatchEvent('change');};
     const waitSaved=async(page,n)=>page.waitForFunction(n=>document.querySelector('#recoveryStatus63').textContent.includes('Saved '+n+' local version'),n);

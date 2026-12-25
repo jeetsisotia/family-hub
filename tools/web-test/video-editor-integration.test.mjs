@@ -171,7 +171,9 @@ test('source lifecycle is tied to retained history and manual clear retains curr
  assert.match(html,/id="import-panel" hidden/);
  assert.doesNotMatch(script,/LIMITS\.(files|clips)/);
  assert.match(script,/if\(sources.has\(id\)\)throw new Error\('Source ID collision/);
- assert.match(script,/loadVideo\(probe,url,controller.signal,\$\('cancelImport'\)\?null:12000\)/);
+ // With a Cancel button no deadline ends an import: the last try has none.
+ assert.match(script,/for\(const limit of \$\('cancelImport'\)\?\[8000,12000,null\]:\[12000\]\)\{\s*try\{await loadVideo\(probe,url,controller\.signal,limit\);break;\}/);
+ assert.match(script,/if\(controller\.signal\.aborted\|\|limit===null\|\|/);
 });
 test('project preview advances only in current run, stops at end or stale transition, and scrubs source offsets',async()=>{
  const {runInNewContext}=await import('node:vm');
