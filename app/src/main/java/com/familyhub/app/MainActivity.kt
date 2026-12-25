@@ -207,6 +207,7 @@ class MainActivity : FragmentActivity() {
                     LaunchedEffect(uid) {
                         // This person's own AI key, decrypted on this phone (nobody else's).
                         com.familyhub.app.core.ai.AiSession.start(context, uid)
+                        launch { com.familyhub.app.health.MedicineDoses.resume() }      // a dose tap cut off when the app was killed
                         com.familyhub.app.safety.SafetyNotify.cancel(context, com.familyhub.app.money.SmsInbox.NOTIFICATION_ID); com.familyhub.app.money.SmsAuto.clearIfOtherAccount(context, uid)
                         // Ask for notifications first, before any network call: asking after a slow call could
                         // reach a screen that was already closed, which crashed the app on Android 16.
@@ -291,7 +292,7 @@ class MainActivity : FragmentActivity() {
                     val tasksRaw = remember(activeFamilyId, uid, recordsReady) { if (recordsReady) recordRepository.observeMerged(activeFamilyId, uid, "tasks") else kotlinx.coroutines.flow.flowOf(emptyList()) }
                     val tripsRaw = remember(activeFamilyId, uid, recordsReady) { if (recordsReady) recordRepository.observeMerged(activeFamilyId, uid, "trips") else kotlinx.coroutines.flow.flowOf(emptyList()) }
                     val userDocFlow = remember(uid) { recordRepository.observeUserDoc(uid) }
-                    val userDoc by userDocFlow.collectAsState(initial = emptyMap<String, Any?>())
+                    val userDoc by key(uid) { userDocFlow.collectAsState(initial = emptyMap<String, Any?>()) }
                     val itemRecsLoaded by key(activeFamilyId, recordsReady) { itemsRaw.collectAsState(initial = null as List<Rec>?) }
                     val itemRecs = itemRecsLoaded ?: emptyList()
                     val eventRecsLoaded by key(activeFamilyId, recordsReady) { eventsRaw.collectAsState(initial = null as List<Rec>?) }

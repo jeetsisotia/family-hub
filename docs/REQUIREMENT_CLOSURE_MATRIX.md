@@ -73,8 +73,8 @@ Missing functionality and missing acceptance evidence are counted apart.
 
 | ID | Journey and acceptance | Class | Depends on | Implementation and evidence | State |
 |---|---|---|---|---|---|
-| RQ-25-01 | Screen inventory; consistent navigation; five-vs-four evaluation after previews | existing-extended | UI-01..09 | Planned | planned |
-| RQ-25-02 | Category styling; dedicated Settings (12 sections) and Notifications | new | None | None | planned |
+| RQ-25-01 | All-route inventory and redesigned canonical hierarchy: one discovery parent per feature, direct subcategories in main category; no nested/repeated full directory; Money first, transaction details and all pages audited; preserve real contextual actions, legacy deep links, permissions, Back and search; five-vs-four evaluation after previews | existing-extended | UI-01..09, A04/A05/A11 | Initial source overlap inventory; see master blueprint navigation simplification; implementation and screen/route acceptance pending | planned |
+| RQ-25-02 | Category styling; dedicated Settings (12 sections) and Notifications | existing-extended | SettingsScreen, NotificationDiagnostics | Partial Android search and system handoff, local SettingsSearchTest. See NAVIGATION_REDESIGN_FIRST_SLICE. Full structure, rendered checks and N-CH-3 open | developed (partial) |
 | RQ-25-03 | Large fonts, small screens, regional-language layouts | new | A11y suites | None | planned |
 | RQ-25-04 | Visual regression and accessibility checks | existing-extended | QA matrix | Contrast/keyboard suites exist | designed |
 | RQ-25-05 | Privacy-preserving widgets | new | None | None | planned |

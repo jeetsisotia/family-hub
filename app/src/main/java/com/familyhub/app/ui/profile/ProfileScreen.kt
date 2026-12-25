@@ -2,6 +2,12 @@ package com.familyhub.app.ui.profile
 
 import com.familyhub.app.core.theme.GlassDialog
 import android.widget.Toast
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import kotlinx.coroutines.launch
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -39,7 +45,7 @@ private val TEXT_KEYS = listOf(
 private val NUMBER_KEYS = listOf("heightCm", "weightKg")
 private val DATE_KEYS = listOf("dobMillis", "anniversaryMillis", "idPassportExpiry", "idDlExpiry")
 private val SHARE_KEYS = mapOf(
-    "sharePhoto" to true, "shareContact" to true, "shareDob" to true, "shareBlood" to true, "shareBody" to false
+    "sharePhoto" to false, "shareContact" to false, "shareDob" to false, "shareBlood" to false, "shareBody" to false
 )
 
 private val ID_FIELDS = listOf(
@@ -70,34 +76,60 @@ fun ProfileScreen(
     repo: RecordRepository,
     onBack: () -> Unit
 ) {
+    if (userDoc.isEmpty() || uid.isBlank() || uid != profile.uid) {
+        Column {
+            ScreenTopBar(title = "My Profile", onBack = onBack)
+            Text("Waiting for your profile. Check your connection.", Modifier.padding(16.dp))
+        }
+        return
+    }
+    key(uid) { ProfileEditor(uid, profile, userDoc, familyIds, repo, onBack) }
+}
+
+@Composable
+private fun ProfileEditor(
+    uid: String, profile: UserProfile, userDoc: Rec, familyIds: List<String>,
+    repo: RecordRepository, onBack: () -> Unit
+) {
     val context = LocalContext.current
-    val loaded = userDoc.isNotEmpty()
+    val scope = rememberCoroutineScope()
+    var opened by remember { mutableStateOf(userDoc) }
+    val recipients = remember { familyIds.toList() }
+    var saveError by remember { mutableStateOf<String?>(null) }
 
     // Editable copy; starts from what is saved and is written only when Save is tapped.
-    val text = remember(loaded) {
+    val text = remember {
         mutableStateMapOf<String, String>().also { m ->
             for (k in TEXT_KEYS) m[k] = (userDoc[k] as? String).orEmpty()
             if (m["displayName"].isNullOrBlank()) m["displayName"] = profile.name
             for (k in NUMBER_KEYS) m[k] = numberText(userDoc[k])
         }
     }
-    val dates = remember(loaded) {
+    val dates = remember {
         mutableStateMapOf<String, Long?>().also { m -> for (k in DATE_KEYS) m[k] = (userDoc[k] as? Number)?.toLong() }
     }
-    val share = remember(loaded) {
+    val share = remember {
         mutableStateMapOf<String, Boolean>().also { m ->
             for ((k, def) in SHARE_KEYS) m[k] = (userDoc[k] as? Boolean) ?: def
         }
     }
-    var photo by remember(loaded) { mutableStateOf((userDoc["photoData"] as? String).orEmpty()) }
-    var photoThumb by remember(loaded) { mutableStateOf((userDoc["photoThumb"] as? String).orEmpty()) }
+    var photo by remember { mutableStateOf((userDoc["photoData"] as? String).orEmpty()) }
+    var photoThumb by remember { mutableStateOf((userDoc["photoThumb"] as? String).orEmpty()) }
     var idsUnlocked by remember { mutableStateOf(false) }
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(owner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) idsUnlocked = false
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
     var appLock by remember { mutableStateOf(AppLock.isEnabled(context)) }
     var saving by remember { mutableStateOf(false) }
 
     // What was last saved, to know whether there are changes to keep before leaving.
-    fun snapshot(): List<Any?> = listOf(text.toMap(), dates.toMap(), share.toMap(), photo)
-    var baseline by remember(loaded) { mutableStateOf(snapshot()) }
+    fun snapshot(): List<Any?> = listOf(text.toMap(), dates.toMap(), share.toMap(), photo, photoThumb)
+    var baseline by remember { mutableStateOf(snapshot()) }
     val dirty = snapshot() != baseline
     var askLeave by remember { mutableStateOf(false) }
 
@@ -114,9 +146,22 @@ fun ProfileScreen(
         }
     }
 
-    fun save() {
+    fun save(leave: Boolean = false) {
+        if (saving) return
+        if (text["displayName"].isNullOrBlank()) {
+            saveError = "Enter a name for your profile."
+            return
+        }
+        if (NUMBER_KEYS.any { key ->
+                val value = text[key].orEmpty()
+                value.isNotBlank() && parseNumber(value)?.let { it.isFinite() && it > 0 } != true
+            }) {
+            saveError = "Enter positive numbers for height and weight, or leave them blank."
+            return
+        }
+        saveError = null
         saving = true
-        baseline = snapshot()
+        val submitted = snapshot()
         val data = HashMap<String, Any?>()
         for (k in TEXT_KEYS) data[k] = text[k].orEmpty().trim()
         for (k in NUMBER_KEYS) data[k] = parseNumber(text[k].orEmpty())
@@ -143,14 +188,27 @@ fun ProfileScreen(
         card["heightCm"] = if (body && data["heightCm"] != null) data["heightCm"] else FieldValue.delete()
         card["weightKg"] = if (body && data["weightKg"] != null) data["weightKg"] else FieldValue.delete()
 
-        repo.updateUserDoc(uid, data) { ok ->
-            saving = false
-            Toast.makeText(context, if (ok) "Profile saved" else "Saved on this phone; it will sync when online.", Toast.LENGTH_SHORT).show()
+        scope.launch {
+            try {
+                repo.saveProfile(uid, opened, data, recipients, card)
+                opened = opened + data
+                baseline = submitted
+                if (leave && submitted == snapshot()) onBack()
+                else Toast.makeText(context, if (submitted == snapshot()) "Profile saved" else
+                    "Earlier changes saved. You have newer edits.", Toast.LENGTH_SHORT).show()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: IllegalArgumentException) {
+                saveError = "Your profile or family list changed. Review your edits before reopening the profile."
+            } catch (_: Exception) {
+                saveError = "Save not confirmed. Your edits are still here. Check your connection and try again."
+            } finally {
+                saving = false
+            }
         }
-        repo.updateMemberCards(uid, familyIds, card)
     }
 
-    androidx.activity.compose.BackHandler(enabled = dirty) { askLeave = true }
+    androidx.activity.compose.BackHandler(enabled = dirty || saving) { if (!saving) askLeave = true }
     if (askLeave) {
         GlassDialog(
             onDismissRequest = { askLeave = false },
@@ -159,8 +217,7 @@ fun ProfileScreen(
             confirmButton = {
                 TextButton(onClick = {
                     askLeave = false
-                    save()
-                    onBack()
+                    save(leave = true)
                 }) { Text("Save", fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
@@ -173,7 +230,7 @@ fun ProfileScreen(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        ScreenTopBar(title = "My Profile", onBack = { if (dirty) askLeave = true else onBack() }) {
+        ScreenTopBar(title = "My Profile", onBack = { if (!saving) { if (dirty) askLeave = true else onBack() } }) {
             Button(
                 onClick = { save() },
                 enabled = dirty && !saving,
@@ -181,6 +238,10 @@ fun ProfileScreen(
                 contentPadding = PaddingValues(horizontal = 18.dp, vertical = 6.dp),
                 modifier = Modifier.padding(end = 8.dp)
             ) { Text(if (saving) "Saving…" else "Save", fontWeight = FontWeight.Bold) }
+        }
+        saveError?.let { message ->
+            Text(message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite })
         }
         LazyColumn(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 40.dp),
@@ -205,7 +266,7 @@ fun ProfileScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(top = 8.dp)) {
                             FilledTonalButton(onClick = {
                                 picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                             }) {
@@ -360,6 +421,8 @@ fun ProfileScreen(
             item {
                 GlassCard(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
+                        Text("Your name appears on active family cards. Choose which other details to share. Switching a detail off removes it from those cards when you save.",
+                            style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 8.dp))
                         ShareRow("Profile photo", "sharePhoto", share)
                         ShareRow("Phone and emergency contact", "shareContact", share)
                         ShareRow("Birthday and anniversary", "shareDob", share)
@@ -402,11 +465,12 @@ fun ProfileScreen(
 
 @Composable
 private fun ShareRow(label: String, key: String, share: MutableMap<String, Boolean>) {
+    val checked = share[key] == true
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(checked, role = Role.Switch) { share[key] = it },
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(label, modifier = Modifier.weight(1f))
-        Switch(checked = share[key] == true, onCheckedChange = { share[key] = it })
+        Switch(checked = checked, onCheckedChange = null)
     }
 }
