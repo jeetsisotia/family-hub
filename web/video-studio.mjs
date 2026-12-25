@@ -2520,13 +2520,15 @@ function localAudioWork(operation,signal,timeout=30000){
 }
 
 // A cancelled export may have already released its UI while the native
-// decode is still settling. A new export can wait briefly for that exact
-// job, without starting a second decoder or reusing old audio samples.
+// decode is still settling. A new export waits for that exact job, says
+// so, and can be cancelled meanwhile. One decode may itself take 60 seconds. It waits
+// without starting a second decoder or reusing old audio samples.
 // Other local audio operations retain their existing fail-closed behavior.
-async function localExportAudioWork(operation,signal,drainTimeout=10000){
+async function localExportAudioWork(operation,signal,drainTimeout=60000){
   signalCheck(signal);
   const pending=localAudioPending;
   if(pending){
+    if(typeof status==='function')status('Finishing the sound work you stopped. The export starts right after it…');
     await new Promise((resolve,reject)=>{
       let done=false,timer;
       const finish=error=>{
@@ -2536,7 +2538,7 @@ async function localExportAudioWork(operation,signal,drainTimeout=10000){
       const ready=()=>finish(),cancel=()=>finish(aborted());
       signal?.addEventListener('abort',cancel,{once:true});
       if(signal?.aborted){cancel();return;}
-      timer=setTimeout(()=>finish(new Error('Previous local audio decoding did not finish. No file was saved. Try again shortly.')),drainTimeout);
+      timer=setTimeout(()=>finish(new Error('Previous local audio decoding did not finish. No file was saved. Reload the page and try again.')),drainTimeout);
       pending.waiters.add(ready);
     });
     signalCheck(signal);
@@ -4729,7 +4731,7 @@ $('export').onclick=async()=>{
     try{
       const src=sources.get(choice.original.source.id);
       let file=originalCopyFile(project(),src?.file),found=null;const token=generation,p=project();
-      if(/mp4|quicktime/i.test(file.type)){
+      if(/mp4|quicktime|m4v/i.test(file.type)){
         const controller=new AbortController();exportAbort=controller;sync();status('Checking the original for a saved location…');
         try{found=await inspectOriginal92(file,{signal:controller.signal});}catch{if(controller.signal.aborted)throw aborted();}
         finally{if(exportAbort===controller){exportAbort=null;sync();}}

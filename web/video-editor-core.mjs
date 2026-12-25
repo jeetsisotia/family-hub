@@ -29,8 +29,10 @@ export function createWeightedCache64(maxBytes,maxEntries){
 }
 const EXTENSIONS = Object.freeze({'video/mp4':'mp4','video/quicktime':'mov','video/webm':'webm','video/x-m4v':'m4v','video/m4v':'m4v'});
 const ALLOWED = new Set(Object.keys(EXTENSIONS));
+// Some phones and file apps hand over a file without its kind. Then the name decides.
+const named93=file=>!file.type||file.type==='application/octet-stream';
 export function mediaFileType(file){
-  if(file.type)return file.type;
+  if(!named93(file))return file.type;
   const ext=file.name.split('.').pop()?.toLowerCase();
   return ({mp4:'video/mp4',mov:'video/quicktime',m4v:'video/x-m4v',webm:'video/webm'})[ext]||'';
 }
@@ -70,7 +72,7 @@ export const VISUAL_LAYER_LIMITS=Object.freeze({perClip:4,sources:8,bytes:8*1024
 const IMAGE_TYPES=Object.freeze({'image/png':'png','image/jpeg':'jpg','image/webp':'webp'});
 export function isOverlayImageType(type){return Object.hasOwn(IMAGE_TYPES,type);}
 export function overlayImageType(file){
-  if(file.type)return isOverlayImageType(file.type)?file.type:'';
+  if(!named93(file))return isOverlayImageType(file.type)?file.type:'';
   return ({png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',webp:'image/webp'})[file.name.split('.').pop()?.toLowerCase()]||'';
 }
 export function validateOverlaySource(s){

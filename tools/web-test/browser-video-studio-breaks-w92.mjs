@@ -4,7 +4,7 @@
 // page is simulated: this is not proof for a physical phone.
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
-import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {mkdtemp,readFile,rm,copyFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
@@ -27,7 +27,9 @@ try{
  // A place at sea, written the way phones write it.
  run('ffmpeg',['-nostdin','-loglevel','error','-y','-i',join(temp,'0.mp4'),'-c','copy','-metadata','location=+00.0000+000.0000/',join(temp,'place.mov')]);
  run('ffmpeg',['-nostdin','-loglevel','error','-y','-i',join(temp,'0.mp4'),'-c','copy','-movflags','use_metadata_tags','-metadata','com.apple.quicktime.location.ISO6709=+00.0000+000.0000/','-metadata','com.apple.quicktime.model=Test phone',join(temp,'iphone.mp4')]);
- for(const f of ['place.mov','iphone.mp4'])assert.ok((await readFile(join(temp,f))).toString('latin1').includes('+00.0000+000.0000'),'the sample holds a place');
+ // The same film under the other name a phone uses, and one whose kind the phone did not say.
+ await copyFile(join(temp,'iphone.mp4'),join(temp,'camera.m4v'));
+ for(const f of ['place.mov','iphone.mp4','camera.m4v'])assert.ok((await readFile(join(temp,f))).toString('latin1').includes('+00.0000+000.0000'),'the sample holds a place');
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
  const origin='http://127.0.0.1:'+server.address().port;
  for(const [name,engine] of selectedEngines([['Chromium',chromium],['WebKit',webkit]])){
@@ -43,7 +45,7 @@ try{
    const hide=(page,on)=>page.evaluate(on=>{Object.defineProperty(document,'hidden',{configurable:true,get:()=>on});Object.defineProperty(document,'visibilityState',{configurable:true,get:()=>on?'hidden':'visible'});document.dispatchEvent(new Event('visibilitychange'));},on);
    const text=page=>page.locator('#status').textContent();
    // 1. The place is removed; picture and sound are the same bytes.
-   for(const f of ['place.mov','iphone.mp4']){
+   for(const f of ['place.mov','iphone.mp4','camera.m4v']){
     const page=await open([f]);await page.locator('#export').click();await page.locator('#result').waitFor({state:'visible'});
     assert.match(await page.locator('#result-details').textContent(),/place of filming and phone details were removed/);
     const saved=await save(page,f),bytes=await readFile(saved),original=await readFile(join(temp,f));
