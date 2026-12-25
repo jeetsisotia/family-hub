@@ -143,7 +143,30 @@ export function keyframes84(packets,codec,description){
   if(!checked[0]?.key)throw new Error('Offline video does not start with a keyframe.');
   return checked;
 }
-function mp4(plan,packets,description,total,audio,media){
+// W93: does the H.264 header itself say which colour formula was used? null when
+// it cannot be read. Safari's does not, and players then guess the older SD
+// formula for small pictures: reds and greens shift.
+export function h264SaysColour93(description){
+  try{
+    if(!(description instanceof Uint8Array)||!(description[5]&31))return null;
+    const n=description[6]*256+description[7],raw=description.subarray(8,8+n),d=[];if(!n||raw.length!==n||(raw[0]&31)!==7)return null;
+    for(let i=1;i<raw.length;i++)if(!(raw[i]===3&&i>2&&!raw[i-1]&&!raw[i-2]))d.push(raw[i]);
+    let at=24;const bit=()=>{if(at>=d.length*8)throw new Error('Short header.');const v=d[at>>3]>>7-(at&7)&1;at++;return v;},bits=k=>{let v=0;while(k--)v=v*2+bit();return v;};
+    const ue=()=>{let k=0;while(!bit())if(++k>31)throw new Error('Invalid header.');return 2**k-1+bits(k);},se=()=>{const v=ue();return v&1?(v+1)/2:-v/2;};
+    ue();
+    if([100,110,122,244,44,83,86,118,128,138,139,134,135].includes(d[0])){
+      const chroma=ue();if(chroma===3)bit();ue();ue();bit();
+      if(bit())for(let i=0;i<(chroma===3?12:8);i++)if(bit()){let last=8,next=8;for(let j=0;j<(i<6?16:64);j++){if(next)next=(last+se()+256)%256;last=next||last;}}
+    }
+    ue();const order=ue();if(order===0)ue();else if(order===1){bit();se();se();for(let i=ue();i>0;i--)se();}
+    ue();bit();ue();ue();if(!bit())bit();bit();if(bit()){ue();ue();ue();ue();}
+    if(!bit())return false;if(bit()&&bits(8)===255)bits(32);if(bit())bit();
+    if(!bit())return false;bits(3);
+    // Full range is the header's own word too: leave such a file alone.
+    return !!bit()||!!bit();
+  }catch{return null;}
+}
+function mp4(plan,packets,description,total,audio,media,colour){
   if(!(description instanceof Uint8Array)||description.length<7||description[0]!==1||description.length>65536)throw new Error('Missing AVC decoder configuration.');
   packets=keyframes84(packets,'avc',description);
   const {width:w,height:h,fps}=plan,n=packets.length;
@@ -155,7 +178,9 @@ function mp4(plan,packets,description,total,audio,media){
   const hdlr=full('hdlr',0,0,zero(4),ascii('vide'),zero(12),ascii('VideoHandler'),bytes(0));
   const vmhd=full('vmhd',0,1,zero(8));
   const dinf=box('dinf',full('dref',0,0,u32(1),full('url ',0,1)));
-  const avc1=box('avc1',zero(6),u16(1),zero(16),u16(w),u16(h),u32(0x00480000),u32(0x00480000),zero(4),u16(1),zero(32),u16(24),u16(65535),box('avcC',description));
+  const avc1=box('avc1',zero(6),u16(1),zero(16),u16(w),u16(h),u32(0x00480000),u32(0x00480000),zero(4),u16(1),zero(32),u16(24),u16(65535),box('avcC',description),
+    // Without a label in H.264 the range is limited, whatever Safari reports.
+    ...(colour&&h264SaysColour93(description)===false?[box('colr',ascii('nclx'),u16(colour.primaries),u16(colour.transfer),u16(colour.matrix),bytes(0))]:[]));
   const stsd=full('stsd',0,0,u32(1),avc1),stts=full('stts',0,0,u32(1),u32(n),u32(1)),stsc=full('stsc',0,0,u32(1),u32(1),u32(n),u32(1));
   const stsz=full('stsz',0,0,u32(0),u32(n),...packets.map(p=>u32(sizeOf(p)))),stco=full('stco',0,0,u32(1),u32(ftyp.length+8));
   const keys=packets.flatMap((p,i)=>p.key?[u32(i+1)]:[]),stss=full('stss',0,0,u32(keys.length),...keys);
@@ -170,8 +195,8 @@ const ei=(name,n)=>eb(name,integer(n)),es=(name,s)=>eb(name,ascii(s));
 const float=n=>{const b=new Uint8Array(8);new DataView(b.buffer).setFloat64(0,n);return b;};
 const ebHead=(name,size)=>concat(id(name),vint(size));
 // W93: newer Chrome encodes full-range colour in WebM, others limited. Without a
-// label players guess, and mid-tones come out too dark. MP4 needs none: H.264
-// carries it, and WebKit on macOS reports full range for limited pictures.
+// label players guess, and mid-tones come out too dark. In MP4, H.264 normally
+// carries it; Safari leaves it out (see h264SaysColour93).
 function colour93(c){
   const primaries={bt709:1,bt470bg:5,smpte170m:6,bt2020:9}[c?.primaries],transfer={bt709:1,smpte170m:6,'iec61966-2-1':13}[c?.transfer],matrix={bt709:1,bt470bg:5,smpte170m:6,'bt2020-ncl':9}[c?.matrix];
   return primaries&&transfer&&matrix&&typeof c.fullRange==='boolean'?{primaries,transfer,matrix,full:c.fullRange}:null;
@@ -200,7 +225,7 @@ export function muxVideo52(plan,packets,{format,codec,description,limit=maxBytes
   const total=checkPackets(plan,packets,limit),a=audio?validateAudio53(plan,audio,format):null;
   if(media&&media.size!==total)throw new Error('Incomplete disk export. No file was saved.');
   if(total+(a?.total??0)>limit)throw new Error('Combined audio/video exceeds export buffer.');
-  const colour=colour93(color),blob=format==='mp4'?mp4(plan,packets,description,total,a,media):format==='webm'?webm(plan,packets,codec,a,media,colour):null;
+  const colour=colour93(color),blob=format==='mp4'?mp4(plan,packets,description,total,a,media,colour):format==='webm'?webm(plan,packets,codec,a,media,colour):null;
   if(!blob||blob.size>limit)throw new Error('Container exceeded the export buffer.');return blob;
 }
 export function encoderCandidates52(plan,format,hardware='no-preference'){
@@ -263,6 +288,22 @@ async function fullRange93(config,Encoder,Frame,Decoder=globalThis.VideoDecoder)
   }catch{return null;}
   finally{frame?.close();out?.close();for(const x of [encoder,decoder])try{x?.close();}catch{}c.width=c.height=1;}
 }
+// Encodes one red picture and reads its stored brightness: the HD and the SD
+// formula give clearly different values, in either range. null: not known.
+async function storedMatrix93(config,description,Encoder,Frame,Decoder=globalThis.VideoDecoder){
+  if(typeof document==='undefined'||typeof Decoder!=='function')return null;
+  let encoder,decoder,frame,chunk=null,out=null,own=null;const c=document.createElement('canvas'),{width:w,height:h}=config;c.width=w;c.height=h;
+  try{
+    const g=c.getContext('2d');g.fillStyle='#f00';g.fillRect(0,0,w,h);
+    encoder=new Encoder({error:()=>{},output:(x,meta)=>{chunk??=x;own??=meta?.decoderConfig?.description;}});encoder.configure(config);
+    frame=new Frame(c,{timestamp:0});encoder.encode(frame,{keyFrame:true});await bounded(encoder.flush(),null,3000);if(!chunk)return null;
+    decoder=new Decoder({error:()=>{},output:x=>{if(out)x.close();else out=x;}});decoder.configure({codec:config.codec,codedWidth:w,codedHeight:h,description:own??description});
+    decoder.decode(chunk);await bounded(decoder.flush(),null,3000);if(!out||!/^(I4|NV12)/.test(out.format??''))return null;
+    const data=new Uint8Array(out.allocationSize()),[{offset,stride}]=await bounded(out.copyTo(data),null,3000),red=data[offset+(h>>1)*stride+(w>>1)];
+    return red>=50&&red<=67?'hd':red>=72&&red<=86?'sd':null;
+  }catch{return null;}
+  finally{frame?.close();out?.close();for(const x of [encoder,decoder])try{x?.close();}catch{}c.width=c.height=1;}
+}
 export async function encodeOffline52(plan,{format,hardware,signal,draw,onProgress=()=>{},Encoder=globalThis.VideoEncoder,Frame=globalThis.VideoFrame,audio=null,sink=null}){
   const frames=frameSchedule52(plan),limit=plan.recordingByteLimit??maxBytes(plan),audioBytes=audio?validateAudio53(plan,audio,format).total:0;check(signal);
   let config=await bounded(supportedEncoder52(plan,format,hardware,Encoder),signal);if(!config||typeof Frame!=='function')throw new Error('No compatible WebCodecs video encoder for these settings.');
@@ -298,8 +339,15 @@ export async function encodeOffline52(plan,{format,hardware,signal,draw,onProgre
       if(sink?.pendingChunks>=8)await bounded(sink.tail,signal);if(failure)throw failure;onProgress((i+1)/frames.length*.95);
     }
     await bounded(encoder.flush(),signal);check(signal);if(failure)throw failure;
+    // Label an MP4 only when the browser's word and the stored picture agree.
+    let label=full&&color?{...color,fullRange:true}:null;
+    if(format==='mp4'&&color&&h264SaysColour93(description)===false){
+      try{encoder.close();}catch{}
+      const stored=await storedMatrix93(config,description,Encoder,Frame);check(signal);
+      if(stored&&stored===({bt709:'hd',smpte170m:'sd',bt470bg:'sd'})[color.matrix])label={primaries:color.primaries,transfer:color.transfer,matrix:color.matrix,fullRange:false};
+    }
     const media=sink?await sink.finish('application/octet-stream',signal):null;
-    const blob=muxVideo52(plan,packets,{format,codec,description,limit,audio,media,color:full&&color?{...color,fullRange:true}:null});onProgress(1);
+    const blob=muxVideo52(plan,packets,{format,codec,description,limit,audio,media,color:label});onProgress(1);
     return {blob,ext:format,duration:frames.length/plan.fps};
   }finally{try{encoder.close();}catch{}tone?.close();packets.length=0;}
 }
