@@ -185,7 +185,7 @@ test('project preview advances only in current run, stops at end or stale transi
  const calls=[],messages=[],elements={play:{},playProject:{},projectSeek:{value:'0'},projectTime:{}};
  for(const id of ['playProject','projectSeek'])elements[id].addEventListener=function(event,fn){this[event]=fn;};
  let deferred=null;
- const ctx={
+ const ctx={setButtonText88:(el,text)=>{el.textContent=text;},
    $:id=>elements[id], project:()=>p, timeline:()=>timeline,
    locateTimelineTime:m.locateTimelineTime,clipSpeed:m.clipSpeed,current:()=>p.clips.find(c=>c.id===ctx.selected),
    selected:'a',busy:()=>false,loading:false,previewReady:true,document:{hidden:false},
@@ -246,7 +246,7 @@ test('project transport displays exact completed offset even when media ends sli
  const m=await import('../../web/video-editor-core.mjs'),script=file('video-studio.mjs');
  const t=m.buildTimeline({clips:[{id:'a',source:{duration:3.003},start:0,end:3.003}]});
  const elements={projectTransport:{},projectSeek:{},playProject:{},projectTime:{},play:{}};
- const ctx={$:id=>elements[id],project:()=>({clips:[]}),timeline:()=>t,timelineTimeForClip:m.timelineTimeForClip,selected:'a',
+ const ctx={setButtonText88:(el,text)=>{el.textContent=text;},$:id=>elements[id],project:()=>({clips:[]}),timeline:()=>t,timelineTimeForClip:m.timelineTimeForClip,selected:'a',
    player:{currentTime:2.999,pause(){}},sequenceCompleted:true,sequenceRun:null,playNonce:0,
    frame:0,cancelAnimationFrame(){},busy:()=>false,loading:false,stamp:s=>String(Math.floor(s))};
  runInNewContext(script.slice(script.indexOf('function syncProjectTransport(){'),script.indexOf('function updateClock(){')),ctx);

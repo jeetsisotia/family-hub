@@ -34,7 +34,18 @@ try{
        await page.locator('#export51Controls > summary').click();await page.locator('#exportEngine52').selectOption('offline-audio');
        const supported=await page.evaluate(async()=>{if(typeof VideoEncoder!=='function'||typeof VideoFrame!=='function'||typeof AudioEncoder!=='function'||typeof AudioData!=='function')return [];const m=await import('./video-offline-export.mjs'),p={width:640,height:360,fps:60,videoBitrate:3375000};const formats=[];for(const f of ['mp4','webm'])if(await m.supportedEncoder52(p,f,'no-preference')&&await m.supportedAudioEncoder53(p,f))formats.push(f);return formats;});
        if(!supported.length){console.log('SKIP offline codec unsupported',name,width);await page.close();continue;}
-       await page.locator('#exportProfile').selectOption('compact');await page.locator('#exportFPS51').selectOption('60');
+       await page.locator('#exportProfile').selectOption('compact');
+       // One press must start an export straight after typing in a field. Safari
+       // dropped it when the field's change event rewrote the pressed button.
+       const typed=page.locator('#exportBitrate51'),before=await typed.inputValue();
+       await page.evaluate(()=>{window.pressed88=0;window.stop88=e=>{if(e.target.closest('#export')){window.pressed88++;e.stopImmediatePropagation();}};window.addEventListener('click',window.stop88,true);});
+       for(const press of width===390?['click','tap']:['click']){
+         await typed.fill(press==='click'?'0.5':'0.6');await page.locator('#export')[press]();await page.waitForTimeout(100);
+         assert.equal(await page.evaluate(()=>{const n=window.pressed88;window.pressed88=0;return n;}),1,'one '+press+' on Export after typing a bitrate is one click');
+       }
+       await page.evaluate(()=>window.removeEventListener('click',window.stop88,true));
+       await typed.fill(before);await typed.dispatchEvent('change');
+       await page.locator('#exportFPS51').selectOption('60');
        for(const format of supported){
          await page.locator('#exportFormat51').selectOption(format);await page.locator('#exportEnqueue51').click();
        }

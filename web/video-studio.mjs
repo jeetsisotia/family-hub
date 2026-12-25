@@ -26,6 +26,13 @@ function timeline(){
 const uuid=()=>crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');
 const busy=()=>!!importAbort||!!exportAbort||!!analysisAbort||!!draftJob||(typeof queueRunning51!=='undefined'&&queueRunning51);
 const status=s=>{$('status').textContent=s;};
+// Changes a button's words without replacing the text node. Safari drops the
+// click when the pressed text is removed between press and release, which a
+// field's change event can cause.
+function setButtonText88(el,text){
+  const node=el.firstChild;
+  if(node?.nodeType===3&&!node.nextSibling){if(node.data!==text)node.data=text;}else if(el.textContent!==text)el.textContent=text;
+}
 function pruneSources(){
   for(const id of unreferencedSourceIds(typeof exportQueue51!=='undefined'&&exportQueue51?[...history,...exportQueue51.pins()]:history,sources.keys())){
     const src=sources.get(id);if(src){URL.revokeObjectURL(src.url);src.bitmap?.close();src.frames?.forEach(f=>f.close());}
@@ -606,7 +613,7 @@ function syncProjectTransport(){
   seek.disabled=busy()||loading||!t.segments.length;
   clock.textContent=stamp(time)+' / '+stamp(t.duration);if(typeof seek.setAttribute==='function')seek.setAttribute('aria-valuetext',stamp(time)+' of '+stamp(t.duration));
   button.disabled=!sequenceRun&&(busy()||loading||!t.segments.length||project().clips.some(clip=>Object.hasOwn(clip,'advancedGrade')));
-  button.textContent=sequenceRun?'Stop project':'Play all';
+  setButtonText88(button,sequenceRun?'Stop project':'Play all');
   if(typeof syncVisualTimeline==='function')syncVisualTimeline(t,time);
   if(typeof syncSubtitleTimeline==='function')syncSubtitleTimeline(t,time);
   if(typeof syncPreviewQuality66==='function')syncPreviewQuality66();
@@ -616,7 +623,7 @@ function previewStop(keepSequence=false){
   if(typeof cancelTextDrag==='function')cancelTextDrag(false);if(typeof cancelSubtitleTrim==='function')cancelSubtitleTrim();
   if(typeof visualLayerDrag!=='undefined')visualLayerDrag=null;
   sequenceCompleted=false;
-  playNonce++;cancelAnimationFrame(frame);frame=0;player.pause();if(typeof stopIndependentAudio==='function')stopIndependentAudio();$('play').textContent='Play';syncProjectTransport();
+  playNonce++;cancelAnimationFrame(frame);frame=0;player.pause();if(typeof stopIndependentAudio==='function')stopIndependentAudio();setButtonText88($('play'),'Play');syncProjectTransport();
 }
 function updateClock(){
   const c=current();if(!c)return;
@@ -1681,7 +1688,7 @@ function syncExportAvailability68(p=project(),block=busy()||loading){
     exportHint.textContent=typeof explainExport82==='function'?explainExport82(why,projectSeconds82(p)):why;
   }}
   if(typeof syncExport51==='function')syncExport51(choice,block);
-  $('export').textContent=choice?.mode==='original'?'Save original':choice?.mode==='audio'?'Export with audio':choice?.mode==='ramp'?'Export speed ramp (experimental)':choice?.mode==='sequence'?'Export project':choice?.mode==='disk'?'Export to local disk':choice?.mode==='offline'?'Export offline':'Export clip';
+  setButtonText88($('export'),choice?.mode==='original'?'Save original':choice?.mode==='audio'?'Export with audio':choice?.mode==='ramp'?'Export speed ramp (experimental)':choice?.mode==='sequence'?'Export project':choice?.mode==='disk'?'Export to local disk':choice?.mode==='offline'?'Export offline':'Export clip');
 }
 function sync(){
   const p=project(),c=current(),block=busy()||loading;
@@ -3605,7 +3612,7 @@ async function playCurrent(run=null){
     if(player.playbackRate!==clipSpeed(c))throw new Error('This browser cannot preview the selected speed.');
     if(typeof syncAudioPreview==='function'&&!syncAudioPreview())return false;
     if(typeof syncAudioUI==='function')syncAudioUI();
-    $('play').textContent='Pause';if(typeof syncPreviewQuality66==='function')syncPreviewQuality66();frame=requestAnimationFrame(tick);return true;
+    setButtonText88($('play'),'Pause');if(typeof syncPreviewQuality66==='function')syncPreviewQuality66();frame=requestAnimationFrame(tick);return true;
   }catch(e){if(active()){previewStop();status(errorText(e));}return false;}
 }
 async function playSequencePart(run,segment){
@@ -5362,7 +5369,7 @@ function syncTranslationUI(){
   const same=pair&&translationPair&&pair.sourceLanguage===translationPair.sourceLanguage&&pair.targetLanguage===translationPair.targetLanguage;
   const count=translationCandidates(project(),current(),$('translateScope').value).length,ready=same&&['available','downloadable','downloading'].includes(translationPair.state);
   $('translateRun').disabled=!T||blocked||!ready||count===0||count>editorCore.TRANSCRIPT_LIMITS.translationCues;
-  $('translateRun').textContent=ready&&translationPair.state!=='available'?'Download model & translate':'Translate captions';
+  setButtonText88($('translateRun'),ready&&translationPair.state!=='available'?'Download model & translate':'Translate captions');
   $('translateHint').textContent=!T?'On-device translation is unavailable in this browser. Import translated SRT/WebVTT or edit the captions manually.':!same?'Check the local model for the selected language pair. No caption data is sent to a cloud service.':translationPair.state==='available'?'Local model ready · '+count+' visible captions. Translation replaces text, keeps cue timing and styling, and re-estimates word intervals.':ready?'A browser language-model download may be required. Choose Download model & translate to authorize it.':translationPair.state==='unavailable'?'This language pair or device is unsupported. No cloud fallback.':'Model check failed. Try again.';
   if(count>editorCore.TRANSCRIPT_LIMITS.translationCues)$('translateHint').textContent+=' Limit: 100 captions per operation; choose a clip.';
 }

@@ -27,7 +27,7 @@ test('W68 invalid export settings are fail-closed and capability re-probes when 
 });
 test('W68 foreground export availability refresh restores controls and retains inspector form values',()=>{
  const elements={export:{},exportHint:{},title:{value:'unsaved input'}},owner={clips:[{}]},calls=[];
- const ctx={$:id=>elements[id],project:()=>owner,busy:()=>false,loading:false,previewReady:true,hidden:true,exportIssue51:'Keep the editor in the foreground to export.',editorCore:{hasAudioEdits:()=>false,audioExportPlan(){}},exportChoice:()=>ctx.hidden?null:{mode:'original'},syncExport51:(choice,blocked)=>calls.push([choice,blocked])};
+ const ctx={setButtonText88:(el,text)=>{el.textContent=text;},$:id=>elements[id],project:()=>owner,busy:()=>false,loading:false,previewReady:true,hidden:true,exportIssue51:'Keep the editor in the foreground to export.',editorCore:{hasAudioEdits:()=>false,audioExportPlan(){}},exportChoice:()=>ctx.hidden?null:{mode:'original'},syncExport51:(choice,blocked)=>calls.push([choice,blocked])};
  runInNewContext(script.slice(script.indexOf('function syncExportAvailability68('),script.indexOf('function sync(){')),ctx);
  ctx.syncExportAvailability68();assert.equal(elements.export.disabled,true);assert.equal(elements.exportHint.hidden,false);
  ctx.hidden=false;ctx.syncExportAvailability68();assert.equal(elements.export.disabled,false);assert.equal(elements.export.textContent,'Save original');assert.equal(elements.exportHint.hidden,true);
@@ -116,4 +116,11 @@ test('W68 fixture deadlines stop even when descendants retain the output pipes',
  assert.ok(performance.now()-started<5000,'descendant pipe must not block the release matrix');
  const noisy=await runFixture68(process.execPath,['-e','console.log("x".repeat(10000))'],{timeout:5000,maxBuffer:1024,relay:false});
  assert.match(noisy.error.message,/output limit/);assert.equal(result68('noisy',noisy).status,'failed');
+});
+test('W88 a button keeps its text node when its words change or stay the same, so Safari keeps the click',()=>{
+ const at=script.indexOf('function setButtonText88('),ctx={};runInNewContext(script.slice(at,script.indexOf('\n}',at)+2)+'\nthis.set=setButtonText88;',ctx);
+ const node={nodeType:3,nextSibling:null,data:'Export clip'},el={firstChild:node,set textContent(v){throw Error('replaced the pressed text');}};
+ ctx.set(el,'Export clip');ctx.set(el,'Export project');assert.equal(el.firstChild,node);assert.equal(node.data,'Export project');
+ const empty={firstChild:null,textContent:''};ctx.set(empty,'Play');assert.equal(empty.textContent,'Play');
+ assert.doesNotMatch(script,/\$\('(export|play|translateRun)'\)\.textContent=/);
 });
