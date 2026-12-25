@@ -4245,7 +4245,7 @@ async function recordSequence(plan,mime,signal,onProgress){
         throw new Error('The recorded ending could not be decoded. No file was saved.');
       signalCheck(signal);
       const decodedDuration=probe.duration;
-      verifyRecordedFrames88(await recordedFrameTimes88(blob,{format:verification.format,signal}),{duration:plan.duration,fps:plan.fps??30});signalCheck(signal);
+      const seen93=verifyRecordedFrames88(await recordedFrameTimes88(blob,{format:verification.format,signal}),{duration:plan.duration,fps:plan.fps??30});signalCheck(signal);
       if(verification.format==='webm'){
         const finalized=await finalizeRecordedWebm82(blob,decodedDuration,{signal});
         if(finalized!==blob){
@@ -4255,7 +4255,7 @@ async function recordSequence(plan,mime,signal,onProgress){
         }
       }
       await verifyRecordedSound92(blob,plan,signal);
-      signalCheck(signal);diskTransferred=!!disk;return {blob,ext:type.toLowerCase().startsWith('video/mp4')?'mp4':'webm',duration:decodedDuration,verification,...(disk?{release:()=>disk.dispose()}: {})};
+      signalCheck(signal);diskTransferred=!!disk;return {blob,ext:type.toLowerCase().startsWith('video/mp4')?'mp4':'webm',duration:decodedDuration,verification,...(seen93?.frames<plan.duration*(plan.fps??30)*.95?{rate93:Math.floor(seen93.frames/plan.duration)}:{}),...(disk?{release:()=>disk.dispose()}: {})};
     }finally{unload(probe);URL.revokeObjectURL(url);}
   }catch(error){
     // A finished recording this browser cannot read back is never offered. It
@@ -4675,7 +4675,7 @@ $('export').onclick=async()=>{
     if(token!==generation||controller.signal.aborted){if(r.release)resultCleanup54=r.release().catch(()=>{});return;}
     resultRelease54=r.release??null;
     const file=new File([r.blob],'sarah-video-edited.'+r.ext,{type:r.blob.type});
-    showResult(file,plan.width+' × '+plan.height+' · '+r.duration.toFixed(2)+' s · '+(r.blob.size/1048576).toFixed(1)+' MB · '+r.ext.toUpperCase()+' · '+(plan.fps??30)+(r.preferredExact91?' FPS fixed timestamps · mixed audio. Rendered frame by frame for exact timing. Review after saving.':r.timingFallback82?' FPS fixed timestamps · mixed audio. Re-rendered frame by frame because '+(r.unverified88?'the real-time recording could not be verified':'real-time recording could not keep up')+'. Review after saving.':plan.offline52?(plan.offlineAudio53?' FPS fixed timestamps · mixed audio. Review after saving.':' FPS fixed timestamps · video only. Review after saving.'):' FPS target. Audio and colour quality must be reviewed after saving.')+(r.verification?' '+verificationLabel55(r.verification)+'. '+compatibility90(r.verification):'')+(r.lighter93?' Dark colours may look slightly lighter than in your clip, because this browser recorded them live.':''));
+    showResult(file,plan.width+' × '+plan.height+' · '+r.duration.toFixed(2)+' s · '+(r.blob.size/1048576).toFixed(1)+' MB · '+r.ext.toUpperCase()+' · '+(plan.fps??30)+(r.preferredExact91?' FPS fixed timestamps · mixed audio. Rendered frame by frame for exact timing. Review after saving.':r.timingFallback82?' FPS fixed timestamps · mixed audio. Re-rendered frame by frame because '+(r.unverified88?'the real-time recording could not be verified':'real-time recording could not keep up')+'. Review after saving.':plan.offline52?(plan.offlineAudio53?' FPS fixed timestamps · mixed audio. Review after saving.':' FPS fixed timestamps · video only. Review after saving.'):' FPS target. Audio and colour quality must be reviewed after saving.')+(r.verification?' '+verificationLabel55(r.verification)+'. '+compatibility90(r.verification):'')+(r.rate93?' This device kept about '+r.rate93+' of the '+(plan.fps??30)+' pictures a second. Close other apps, or choose a smaller size, for smoother motion.':'')+(r.lighter93?' Dark colours may look slightly lighter than in your clip, because this browser recorded them live.':''));
     status(plan.stream54?'Disk recording ready. Save the video before editing, clearing or closing this page.':'Local recording ready to save. Source video unchanged.');
   }catch(e){if(token===generation){discardResult();status(controller.signal.aborted?'Export cancelled. No partial file saved.':errorText(e));}}
   finally{if(typeof releaseExportWake66==='function')releaseExportWake66(wake);if(exportAbort===controller){exportAbort=null;$('export-panel').hidden=true;sync();}}
