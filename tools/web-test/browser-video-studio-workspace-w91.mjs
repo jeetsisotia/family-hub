@@ -54,7 +54,8 @@ try{
      for(let i=0;i<n;i++){await page.locator('#chips91 button[data-index="'+ids[i]+'"]').click();await collect();const frame=await stage();assert.deepEqual(frame,still,'the preview moved: '+await page.evaluate(()=>document.documentElement.dataset.tab)+' '+i);if(await page.locator('#back91').count())await page.locator('#back91').click();}};
    const stage=()=>page.evaluate(()=>['.screen','.playbar91','#visualTimeline'].map(s=>{const r=document.querySelector(s).getBoundingClientRect();return [r.x,r.y,r.width,r.height].map(Math.round).join();}));
    await page.locator('#tabs91 [data-tab=edit]').click();const still=await stage();
-   for(const t of ['media','audio','text','effects']){await page.locator('#tabs91 [data-tab='+t+']').click();await parts();}
+   assert.deepEqual(await page.locator('#tabs91 button').allTextContents(),['Media','Edit','Audio','Text','Layers','Colour','Effects','Smart']);
+   for(const t of ['media','audio','text','layers','adjust','effects','smart']){await page.locator('#tabs91 [data-tab='+t+']').click();await parts();}
    await page.locator('#tabs91 [data-tab=edit]').click();for(const t of ['edit','adjust','clipfx']){await page.locator('#switch91 [data-tab='+t+']').click();await parts();}
    await page.locator('#menu91').click();await parts();await page.locator('#openExport91').click();await page.locator('#openExport91').click();await collect();
    assert.deepEqual(wanted.filter(id=>!seen.has(id)&&!['seek','projectSeek','advancedTab','tryLook93'].includes(id)),[],'controls that cannot be reached');assert.ok(seen.has('backLook93'),'the way back can be reached');
