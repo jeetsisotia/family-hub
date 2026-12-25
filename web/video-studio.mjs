@@ -739,7 +739,7 @@ function explainExport82(issue,seconds=0){
     [/^Offline audio source exceeds/,'Trimming does not reduce the original file. Use a shorter or smaller source, or choose Real-time with audio.'],
     [/^Offline audio exceeds the bounded decode budget/,'Use fewer or shorter audio sources, or choose Real-time with audio.'],
     [/^Changed clip speeds need/,'Set clips to 1x, or close other apps and retry the real-time export.'],
-    [/^A changed speed with added sound needs/,'Safari added it in version 26 (iOS 26). Update iOS, remove the added sound, or set clips and tracks to 1x.'],
+    [/^A changed speed needs/,'Safari added it in version 26 (iOS 26). Update iOS, or set clips and tracks to 1x. Your speed change still plays in the preview.'],
     [/^Speed-adjusted (audio )?export is/,'Choose Real-time with audio and up to 60 s for a changed speed with added sound, or set clips and tracks to 1x.'],
     [/^Disk-backed export requires/,'Update your browser, leave Private Browsing, or keep the project within 60 s and choose Real-time with audio.'],
     [/^Disk-backed export supports/,'Remove the added audio or speed ramps, or keep the project within 60 s and choose another engine.'],
@@ -748,6 +748,8 @@ function explainExport82(issue,seconds=0){
   const tip=tips.find(([pattern])=>pattern.test(issue))?.[1];return tip&&!issue.includes(tip)?issue+' '+tip:issue;
 }
 function projectSeconds82(p){try{return editorCore.buildTimeline(p).duration||0;}catch{return 0;}}
+const noExact92='A changed speed needs exact rendering, which this browser does not have.';
+const exactHere92=()=>[window.VideoEncoder,window.VideoFrame,window.AudioEncoder,window.AudioData,window.OfflineAudioContext||window.webkitOfflineAudioContext].every(x=>typeof x==='function');
 function exportChoice(){
   const reject=message=>{if(typeof exportIssue51!=='undefined')exportIssue51=message;return null;};
   if(typeof exportIssue51!=='undefined')exportIssue51='';
@@ -783,14 +785,16 @@ function exportChoice(){
   const fit=plan=>typeof editorCore.compatibleMime90==='function'?editorCore.compatibleMime90(mime,plan,t=>MediaRecorder.isTypeSupported(t)):mime;
   try{
     if(editorCore.hasSpeedMix92?.(p)){
-      if(typeof window.VideoEncoder!=='function'||typeof window.VideoFrame!=='function'||typeof window.AudioEncoder!=='function'||typeof window.AudioData!=='function'||!(window.OfflineAudioContext||window.webkitOfflineAudioContext))return reject('A changed speed with added sound needs exact rendering, which this browser does not have.');
+      if(!exactHere92())return reject(noExact92);
       const plan=optimize(editorCore.speedMixExportPlan92(p));
       if(!plan.audioMix.every(t=>sources.has(t.source.id))||!plan.segments.every(s=>sources.has(s.clip.source.id)))return reject('Missing video or audio source media. Relink the original files.');
-      if(plan.requirePowerEfficient)return reject('A changed speed with added sound cannot use power-efficient encoding. Choose Browser-managed.');
+      if(plan.requirePowerEfficient)return reject('A changed speed cannot use power-efficient encoding. Choose Browser-managed.');
       return {mode:'audio',plan,mime:fit(plan)};
     }
     if(typeof editorCore.steadySpeedExportPlan90==='function'&&!editorCore.hasAudioEdits(p)&&!p.clips.some(c=>c.rampStep)&&p.clips.some(c=>Object.hasOwn(c,'speed'))){
-      const plan=optimize(editorCore.steadySpeedExportPlan90(p));if(!plan.segments.every(s=>sources.has(s.clip.source.id)))return reject('Missing source media. Relink the original files.');
+      if(!exactHere92())return reject(noExact92);
+      const plan=optimize(editorCore.steadySpeedExportPlan90(p));if(plan.requirePowerEfficient)return reject('A changed speed cannot use power-efficient encoding. Choose Browser-managed.');
+      if(!plan.segments.every(s=>sources.has(s.clip.source.id)))return reject('Missing source media. Relink the original files.');
       return {mode:p.clips.length>1?'sequence':'speed',plan,mime:fit(plan)};
     }
     if(p.clips.some(c=>c.rampStep)){
@@ -4189,7 +4193,7 @@ async function renderExport82(p,plan,mime,signal,onProgress){
   if(!plan.offline52&&editorCore.prefersExact91(plan)&&!signal.aborted&&!document.hidden){
     let exact=null;try{const x=await exactPlan();if(await x.can(format))exact=x.exact;else if(plan.exactOnly92&&plan.autoFormat87&&await x.can(format==='mp4'?'webm':'mp4')){exact=x.exact;format=format==='mp4'?'webm':'mp4';}}catch{}
     signalCheck(signal);
-    if(plan.exactOnly92&&!exact)throw new Error('This device cannot export a changed speed with added sound in this format and size. Choose Automatic or a smaller size, remove the added sound, or set clips and tracks to 1x. No file was saved.');
+    if(plan.exactOnly92&&!exact)throw new Error('This device cannot export a changed speed in this format and size. Choose Automatic or a smaller size, or set clips and tracks to 1x. No file was saved.');
     if(exact){
       status('Rendering every picture with exact timing. This can take longer than the video. Keep this page open.');
       try{return {...await recordOffline52(exact,'video/'+format,signal,onProgress),preferredExact91:true};}
@@ -4197,7 +4201,7 @@ async function renderExport82(p,plan,mime,signal,onProgress){
     }
   }
   // Never record what only exact rendering can mix.
-  if(plan.exactOnly92)throw new Error('Keep this page open and visible to export a changed speed with added sound. No file was saved.');
+  if(plan.exactOnly92)throw new Error('Keep this page open and visible to export a changed speed. No file was saved.');
   try{return await render(plan,mime,signal,onProgress);}
   catch(error){
     if(signal.aborted||document.hidden||error?.realtimeTiming!==true)throw error;
@@ -4213,6 +4217,10 @@ async function renderExport82(p,plan,mime,signal,onProgress){
     return {...await recordOffline52(fallback,'video/'+target,signal,onProgress),timingFallback82:true,...(error.unverified88?{unverified88:true}:{})};
   }
 }
+// Browsers keep a seek time in whole microseconds, rounded down, so asking for
+// 2/30 s showed the picture before it: every third one was repeated and the next
+// lost. One millisecond later is the same picture at any supported frame rate.
+const inFrame92=(time,end)=>Math.min(end-1e-6,time+.001);
 async function recordOffline52(plan,mime,signal,onProgress){
   editorCore.validateRecordingSize51(plan);
   const mod=await import('./video-offline-export.mjs'),out=document.createElement('canvas');out.width=plan.width;out.height=plan.height;
@@ -4241,9 +4249,10 @@ async function recordOffline52(plan,mime,signal,onProgress){
         if(video.videoWidth!==clip.source.width||video.videoHeight!==clip.source.height||video.duration+.005<clip.end)throw new Error('Source metadata changed.');
         index=f.index;
       }
-      await offlineDecodeStep75('Offline source '+(f.index+1)+' frame '+f.timestamp+' µs',signal,()=>seekVideo(video,f.sourceTime,signal,.0005));
-      signalCheck(signal);if(video.seeking||Math.abs(video.currentTime-f.sourceTime)>.05)throw new Error('Offline frame could not be decoded.');
-      const decoded=await acquireDecoderFrame81(video,clip.source,f.sourceTime,signal);
+      const at=inFrame92(f.sourceTime,clip.end);
+      await offlineDecodeStep75('Offline source '+(f.index+1)+' frame '+f.timestamp+' µs',signal,()=>seekVideo(video,at,signal,.0005));
+      signalCheck(signal);if(video.seeking||Math.abs(video.currentTime-at)>.05)throw new Error('Offline frame could not be decoded.');
+      const decoded=await acquireDecoderFrame81(video,clip.source,at,signal);
       try{if(!(transition?drawFrame(decoded.source,out,clip,transition):drawFrame(decoded.source,out,clip)))throw new Error('Offline frame could not be decoded.');}finally{decoded.release();}
       return out;
     }});

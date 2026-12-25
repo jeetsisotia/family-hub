@@ -2754,14 +2754,14 @@ export function compatibleMime90(mime,plan,supported){
   for(const profile of ['6400','4D00','4200']){const type='video/mp4;codecs=avc1.'+profile+level+',mp4a.40.2';if(ok(type))return type;}
   return mime;
 }
-// One steady speed per clip uses the same renderer and checks as speed ramps:
-// recorded at the changed speed with its pitch kept, or re-rendered frame by
-// frame. Added or edited sound with a changed speed is still refused.
+// One steady speed per clip, rendered frame by frame with its pitch kept. A live
+// recording at a changed speed can run 0.1 s out of step, so it is never used.
+// Added or edited sound goes through speedMixExportPlan92.
 export function steadySpeedExportPlan90(p){
   if(hasAudioEdits(p))throw new Error('Speed-adjusted audio export is not supported with added or edited sound.');
   if(!p.clips.some(c=>Object.hasOwn(c,'speed')))throw new Error('No clip speed was changed.');
   const plan=sequenceRenderPlan(p);if(plan.segments.length>AUDIO_EXPORT_LIMITS.segments)throw new Error('Export supports up to 32 video clips.');
-  return plan;
+  return {...plan,exactOnly92:true};
 }
 // Changed speed together with added or edited sound. Every sound is stretched
 // at its own speed with its pitch kept, then mixed once. Only the exact
@@ -2837,7 +2837,7 @@ export function timingFallbackPlan82(p,plan){
   // The same reader covers speed ramps, and phone clips too large to decode whole.
   let base,blockAudio88=false;
   if(plan.stream54)base=longSequenceExportPlan54(p);
-  else if(plan.exactOnly92)base=speedMixExportPlan92(p);
+  else if(plan.exactOnly92&&hasSpeedMix92(p))base=speedMixExportPlan92(p);
   else if(p.clips.some(c=>c.rampStep)){base=experimentalRampExportPlan(p);blockAudio88=true;}
   // One steady speed per clip uses the same pitch-preserving reader.
   else if(!hasAudioEdits(p)&&p.clips.some(c=>Object.hasOwn(c,'speed'))){
