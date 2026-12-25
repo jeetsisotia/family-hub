@@ -131,7 +131,7 @@
       <ul id="audioKeyList" class="audio-key-list" aria-label="Volume keyframes"></ul>
       <div id="audioMixControls" hidden>
         <h3>Mix settings</h3>
-        <label>Stereo pan <output id="audioPanValue">Center</output><input id="audioPan" type="range" min="-100" max="100" value="0"></label>
+        <label>Stereo pan <output id="audioPanValue">Center</output><input aria-label="Stereo pan" id="audioPan" type="range" min="-100" max="100" value="0"></label>
         <div class="pair"><label>Fade in curve<select id="audioFadeInCurve"><option value="linear">Linear</option><option value="equal-power">Equal power</option></select></label><label>Fade out curve<select id="audioFadeOutCurve"><option value="linear">Linear</option><option value="equal-power">Equal power</option></select></label></div>
         <button id="audioApplyMix" type="button">Apply mix settings</button>
         <div id="audioProcessing" hidden>
@@ -277,7 +277,7 @@
     </div>
     <label>Playback speed<select id="clipSpeed" aria-describedby="speedHint"><option value="0.5">0.5× · Slow</option><option value="0.75">0.75×</option><option value="1" selected>1× · Normal</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2× · Fast</option></select></label>
     <p id="speedHint" class="notice">Ordinary speed edits are preview only. Use the stepped speed ramp for experimental export without audio edits.</p>
-    <label>Volume <output id="volumeValue">100%</output><input id="volume" type="range" min="0" max="100" value="100"></label>
+    <label>Volume <output id="volumeValue">100%</output><input aria-label="Volume" id="volume" type="range" min="0" max="100" value="100"></label>
     <div id="clipAudioControls" class="slip-controls" hidden>
       <p class="slip-heading">Clip audio</p>
       <label class="audio-check"><input id="clipMute" type="checkbox"> Mute clip</label>
@@ -589,44 +589,44 @@
   </fieldset>
   <fieldset id="grades" disabled>
     <legend>Basic colour correction</legend>
-    <label>Brightness <output id="brightnessValue">0</output><input id="brightness" type="range" min="-100" max="100" value="0"></label>
-    <label>Contrast <output id="contrastValue">0</output><input id="contrast" type="range" min="-100" max="100" value="0"></label>
-    <label>Saturation <output id="saturationValue">0</output><input id="saturation" type="range" min="-100" max="100" value="0"></label>
+    <label>Brightness <output id="brightnessValue">0</output><input aria-label="Brightness" id="brightness" type="range" min="-100" max="100" value="0"></label>
+    <label>Contrast <output id="contrastValue">0</output><input aria-label="Contrast" id="contrast" type="range" min="-100" max="100" value="0"></label>
+    <label>Saturation <output id="saturationValue">0</output><input aria-label="Saturation" id="saturation" type="range" min="-100" max="100" value="0"></label>
     <button id="neutral">Reset colour</button>
   </fieldset>
   <fieldset id="tone" disabled>
     <legend>Manual tone · SDR preview</legend>
     <p class="notice">Reduced-resolution preview only. Export with these adjustments is not yet available.</p>
-    <label>Exposure <output id="exposureValue">0</output><input id="exposure" type="range" min="-100" max="100" value="0"></label>
-    <label>Highlights <output id="highlightsValue">0</output><input id="highlights" type="range" min="-100" max="100" value="0"></label>
-    <label>Shadows <output id="shadowsValue">0</output><input id="shadows" type="range" min="-100" max="100" value="0"></label>
-    <label>Whites <output id="whitesValue">0</output><input id="whites" type="range" min="-100" max="100" value="0"></label>
-    <label>Blacks <output id="blacksValue">0</output><input id="blacks" type="range" min="-100" max="100" value="0"></label>
-    <label>Temperature / warmth <output id="warmthValue">0</output><input id="warmth" type="range" min="-100" max="100" value="0"></label>
-    <label>Tint <output id="tintValue">0</output><input id="tint" type="range" min="-100" max="100" value="0"></label>
-    <label>Vibrance <output id="vibranceValue">0</output><input id="vibrance" type="range" min="-100" max="100" value="0"></label>
+    <label>Exposure <output id="exposureValue">0</output><input aria-label="Exposure" id="exposure" type="range" min="-100" max="100" value="0"></label>
+    <label>Highlights <output id="highlightsValue">0</output><input aria-label="Highlights" id="highlights" type="range" min="-100" max="100" value="0"></label>
+    <label>Shadows <output id="shadowsValue">0</output><input aria-label="Shadows" id="shadows" type="range" min="-100" max="100" value="0"></label>
+    <label>Whites <output id="whitesValue">0</output><input aria-label="Whites" id="whites" type="range" min="-100" max="100" value="0"></label>
+    <label>Blacks <output id="blacksValue">0</output><input aria-label="Blacks" id="blacks" type="range" min="-100" max="100" value="0"></label>
+    <label>Temperature / warmth <output id="warmthValue">0</output><input aria-label="Temperature / warmth" id="warmth" type="range" min="-100" max="100" value="0"></label>
+    <label>Tint <output id="tintValue">0</output><input aria-label="Tint" id="tint" type="range" min="-100" max="100" value="0"></label>
+    <label>Vibrance <output id="vibranceValue">0</output><input aria-label="Vibrance" id="vibrance" type="range" min="-100" max="100" value="0"></label>
     <button id="neutralTone">Reset manual tone</button>
   </fieldset>
   <fieldset id="advanced" hidden disabled>
     <legend>Advanced colour · paused frame</legend>
     <p class="notice">Reduced resolution SDR preview, one paused frame at a time. Advanced grades disable clip playback and project playback; export remains unavailable for these edits.</p>
     <label>Colour range<select id="advancedBand"><option value="red">Red</option><option value="orange">Orange</option><option value="yellow">Yellow</option><option value="green">Green</option><option value="cyan">Cyan</option><option value="blue">Blue</option><option value="purple">Purple</option><option value="magenta">Magenta</option></select></label>
-    <label>Hue <output id="advancedHueValue">0</output><input id="advancedHue" type="range" min="-100" max="100" value="0"></label>
-    <label>Saturation <output id="advancedSaturationValue">0</output><input id="advancedSaturation" type="range" min="-100" max="100" value="0"></label>
-    <label>Luminance / lightness <output id="advancedLightnessValue">0</output><input id="advancedLightness" type="range" min="-100" max="100" value="0"></label>
+    <label>Hue <output id="advancedHueValue">0</output><input aria-label="Hue" id="advancedHue" type="range" min="-100" max="100" value="0"></label>
+    <label>Saturation <output id="advancedSaturationValue">0</output><input aria-label="Saturation" id="advancedSaturation" type="range" min="-100" max="100" value="0"></label>
+    <label>Luminance / lightness <output id="advancedLightnessValue">0</output><input aria-label="Luminance / lightness" id="advancedLightness" type="range" min="-100" max="100" value="0"></label>
     <details class="advanced-group">
       <summary>Detail &amp; noise</summary>
-      <label>Texture <output id="textureValue">0</output><input id="texture" type="range" min="-100" max="100" value="0"></label>
-      <label>Clarity <output id="clarityValue">0</output><input id="clarity" type="range" min="-100" max="100" value="0"></label>
-      <label>Noise reduction <output id="noiseReductionValue">0</output><input id="noiseReduction" type="range" min="0" max="100" value="0"></label>
+      <label>Texture <output id="textureValue">0</output><input aria-label="Texture" id="texture" type="range" min="-100" max="100" value="0"></label>
+      <label>Clarity <output id="clarityValue">0</output><input aria-label="Clarity" id="clarity" type="range" min="-100" max="100" value="0"></label>
+      <label>Noise reduction <output id="noiseReductionValue">0</output><input aria-label="Noise reduction" id="noiseReduction" type="range" min="0" max="100" value="0"></label>
     </details>
     <details class="advanced-group">
       <summary>Warm-colour correction / glow</summary>
       <p class="notice">Manual warm-colour selection only, not AI face or skin detection. Similar hues in clothing and backgrounds may also change. No face reshaping.</p>
-      <label>Warm hue <output id="skinHueValue">0</output><input id="skinHue" type="range" min="-100" max="100" value="0"></label>
-      <label>Warm saturation <output id="skinSaturationValue">0</output><input id="skinSaturation" type="range" min="-100" max="100" value="0"></label>
-      <label>Warm lightness <output id="skinLightnessValue">0</output><input id="skinLightness" type="range" min="-100" max="100" value="0"></label>
-      <label>Warm midtone glow <output id="skinGlowValue">0</output><input id="skinGlow" type="range" min="0" max="100" value="0"></label>
+      <label>Warm hue <output id="skinHueValue">0</output><input aria-label="Warm hue" id="skinHue" type="range" min="-100" max="100" value="0"></label>
+      <label>Warm saturation <output id="skinSaturationValue">0</output><input aria-label="Warm saturation" id="skinSaturation" type="range" min="-100" max="100" value="0"></label>
+      <label>Warm lightness <output id="skinLightnessValue">0</output><input aria-label="Warm lightness" id="skinLightness" type="range" min="-100" max="100" value="0"></label>
+      <label>Warm midtone glow <output id="skinGlowValue">0</output><input aria-label="Warm midtone glow" id="skinGlow" type="range" min="0" max="100" value="0"></label>
     </details>
     <div class="advanced-actions"><button type="button" id="resetAdvanced">Reset advanced grade</button><button type="button" id="retryAdvanced">Retry preview</button></div>
     <p id="advancedStatus" role="status" aria-live="polite">Select a clip and adjust a colour range.</p>

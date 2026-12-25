@@ -4138,21 +4138,39 @@ async function verifyOfflineDecode75(r,plan,signal){
 // equivalent offline render exists, the original refusal stands: no file.
 async function renderExport82(p,plan,mime,signal,onProgress){
   const render=plan.offline52?recordOffline52:plan.segments?recordSequence:recordClip;
+  const format=mime.toLowerCase().startsWith('video/mp4')?'mp4':'webm';
+  // The same edit as a frame-by-frame render with its sound, and which formats
+  // this browser can encode that way. Throws when it cannot be done.
+  const exactPlan=async()=>{
+    if(typeof window.VideoEncoder!=='function'||typeof window.VideoFrame!=='function'||typeof window.AudioEncoder!=='function'||typeof window.AudioData!=='function'||!(window.OfflineAudioContext||window.webkitOfflineAudioContext))throw new Error('Frame-accurate encoding is unavailable in this browser.');
+    const exact={...editorCore.timingFallbackPlan82(p,plan),recordingByteLimit:plan.recordingByteLimit},m=await import('./video-offline-export.mjs');
+    return {exact,can:async f=>!!(await m.supportedEncoder52(exact,f,'no-preference')&&await m.supportedAudioEncoder53(exact,f))};
+  };
+  // A recording runs against the clock, so joined clips, added sound, 60 FPS and
+  // large frames can drift. Render those exactly first, in the same format only.
+  let tried=null;
+  if(!plan.offline52&&editorCore.prefersExact91(plan)&&!signal.aborted&&!document.hidden){
+    let exact=null;try{const x=await exactPlan();if(await x.can(format))exact=x.exact;}catch{}
+    signalCheck(signal);
+    if(exact){
+      status('Rendering every picture with exact timing. This can take longer than the video. Keep this page open.');
+      try{return {...await recordOffline52(exact,'video/'+format,signal,onProgress),preferredExact91:true};}
+      catch(error){signalCheck(signal);if(document.hidden)throw error;tried=error;onProgress?.(0);status('Exact rendering did not work here. Trying a checked real-time recording.');}
+    }
+  }
   try{return await render(plan,mime,signal,onProgress);}
   catch(error){
     if(signal.aborted||document.hidden||error?.realtimeTiming!==true)throw error;
-    let fallback,format=mime.toLowerCase().startsWith('video/mp4')?'mp4':'webm';
+    let fallback,target=format;
     try{
-      if(typeof window.VideoEncoder!=='function'||typeof window.VideoFrame!=='function'||typeof window.AudioEncoder!=='function'||typeof window.AudioData!=='function'||!(window.OfflineAudioContext||window.webkitOfflineAudioContext))throw new Error('Frame-accurate encoding is unavailable in this browser.');
-      fallback={...editorCore.timingFallbackPlan82(p,plan),recordingByteLimit:plan.recordingByteLimit};
-      const m=await import('./video-offline-export.mjs');
-      const can=async f=>await m.supportedEncoder52(fallback,f,'no-preference')&&await m.supportedAudioEncoder53(fallback,f);
+      if(tried)throw tried;
+      const x=await exactPlan();fallback=x.exact;
       // Format "Automatic" lets the browser choose; a chosen format is never changed.
-      if(!await can(format)&&!(plan.autoFormat87&&await can(format==='mp4'?'webm':'mp4')&&(format=format==='mp4'?'webm':'mp4')))throw new Error('No frame-accurate '+format.toUpperCase()+' encoder with audio in this browser.');
+      if(!await x.can(target)&&!(plan.autoFormat87&&await x.can(target==='mp4'?'webm':'mp4')&&(target=target==='mp4'?'webm':'mp4')))throw new Error('No frame-accurate '+target.toUpperCase()+' encoder with audio in this browser.');
     }catch(reason){signalCheck(signal);throw new Error(errorText(error)+' Frame-accurate export cannot replace it: '+explainExport82(errorText(reason),plan.duration));}
     signalCheck(signal);onProgress?.(0);
     status((error.unverified88?'The real-time recording could not be verified.':'This device could not record in real time.')+' Re-rendering every frame with exact timing instead. Keep this page open.');
-    return {...await recordOffline52(fallback,'video/'+format,signal,onProgress),timingFallback82:true,...(error.unverified88?{unverified88:true}:{})};
+    return {...await recordOffline52(fallback,'video/'+target,signal,onProgress),timingFallback82:true,...(error.unverified88?{unverified88:true}:{})};
   }
 }
 async function recordOffline52(plan,mime,signal,onProgress){
@@ -4434,7 +4452,7 @@ $('export').onclick=async()=>{
     if(token!==generation||controller.signal.aborted){if(r.release)resultCleanup54=r.release().catch(()=>{});return;}
     resultRelease54=r.release??null;
     const file=new File([r.blob],'sarah-video-edited.'+r.ext,{type:r.blob.type});
-    showResult(file,plan.width+' × '+plan.height+' · '+r.duration.toFixed(2)+' s · '+(r.blob.size/1048576).toFixed(1)+' MB · '+r.ext.toUpperCase()+' · '+(plan.fps??30)+(r.timingFallback82?' FPS fixed timestamps · mixed audio. Re-rendered frame by frame because '+(r.unverified88?'the real-time recording could not be verified':'real-time recording could not keep up')+'. Review after saving.':plan.offline52?(plan.offlineAudio53?' FPS fixed timestamps · mixed audio. Review after saving.':' FPS fixed timestamps · video only. Review after saving.'):' FPS target. Audio and colour quality must be reviewed after saving.')+(r.verification?' '+verificationLabel55(r.verification)+'. '+compatibility90(r.verification):''));
+    showResult(file,plan.width+' × '+plan.height+' · '+r.duration.toFixed(2)+' s · '+(r.blob.size/1048576).toFixed(1)+' MB · '+r.ext.toUpperCase()+' · '+(plan.fps??30)+(r.preferredExact91?' FPS fixed timestamps · mixed audio. Rendered frame by frame for exact timing. Review after saving.':r.timingFallback82?' FPS fixed timestamps · mixed audio. Re-rendered frame by frame because '+(r.unverified88?'the real-time recording could not be verified':'real-time recording could not keep up')+'. Review after saving.':plan.offline52?(plan.offlineAudio53?' FPS fixed timestamps · mixed audio. Review after saving.':' FPS fixed timestamps · video only. Review after saving.'):' FPS target. Audio and colour quality must be reviewed after saving.')+(r.verification?' '+verificationLabel55(r.verification)+'. '+compatibility90(r.verification):''));
     status(plan.stream54?'Disk recording ready. Save the video before editing, clearing or closing this page.':'Local recording ready to save. Source video unchanged.');
   }catch(e){if(token===generation){discardResult();status(controller.signal.aborted?'Export cancelled. No partial file saved.':errorText(e));}}
   finally{if(typeof releaseExportWake66==='function')releaseExportWake66(wake);if(exportAbort===controller){exportAbort=null;$('export-panel').hidden=true;sync();}}

@@ -2797,6 +2797,12 @@ export function verifyFrameCadence51(plan,draws){
 // with fixed timestamps. Size, frame rate and bitrates are copied unchanged.
 // It throws (no fallback) whenever the offline engine cannot match the
 // request. Speed ramps keep their pitch (stretch88).
+// Edits whose recording can drift from the clock. Projects over 60 seconds and
+// power-saving exports keep the checked recorder; see timingFallbackPlan82.
+export function prefersExact91(plan){
+  return !plan.offline52&&!plan.stream54&&!plan.requirePowerEfficient&&
+    ((plan.fps??30)===60||plan.width*plan.height>1920*1088||plan.segments?.length>1||!!plan.audioMix||!!plan.segments?.some(s=>(s.speed??1)!==1));
+}
 export function timingFallbackPlan82(p,plan){
   if(plan.offline52||plan.requirePowerEfficient)throw new Error('No deterministic alternative for this engine.');
   // A long export keeps its own limits and is still written to disk. Its sound
