@@ -141,6 +141,11 @@ def verify():
     assert 'val savedHidden = env.userDoc.stringList("hiddenModules").toSet()' in you
     assert "item.route !in hiddenRoutes && routeVisible(item.route, access)" in you
     assert "fun expandExploreOrder" in you and "fun expandExploreHiddenRoutes" in you
+    # A hidden old hub tile must not hide the features that were inside it, and search must not call the other space's items missing.
+    assert "Set<String> = saved - legacyContainers" in you
+    assert all(f'"{hub}"' in you.split("val legacyContainers = setOf(")[1].split(")")[0]
+               for hub in ("money_features", "home_hub", "life_hub", "reminders_hub", "apps_hub", "more"))
+    assert "cats.isEmpty() && elsewhere.isEmpty()" in you and 'Text("Show in $space")' in you
     assert "if (showBack)" in you and "Icon(Icons.Outlined.ArrowBack, contentDescription = \"Back\")" in you
     home = (UI / "home/HomeScreen.kt").read_text()
     # The visible Chores shortcut must open the Chores destination, not the Household page.

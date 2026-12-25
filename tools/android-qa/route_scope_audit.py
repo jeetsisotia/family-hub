@@ -43,7 +43,10 @@ def verify_sources(library_source: str, registry_source: str) -> tuple[int, dict
     if missing or extra:
         raise AssertionError(f"Scope registry mismatch; missing={sorted(missing)}, extra={sorted(extra)}")
 
-    expected = "} && com.familyhub.app.ui.navigation.RouteScopeRegistry.visibleIn(item.route, fam)"
+    expected = "offered(item, category) && com.familyhub.app.ui.navigation.RouteScopeRegistry.visibleIn(item.route, fam)"
+    # The hint about the other space must pass the same permission, hidden and search check.
+    if library_source.count("offered(item, category) && ") != 2 or library_source.count("RouteScopeRegistry.visibleIn(item.route, ") != 3:
+        raise AssertionError("Every Explore listing must use the one shared check")
     if expected not in library_source or "item.route !in hiddenRoutes && routeVisible(item.route, access) && words.all" not in library_source:
         raise AssertionError("Explore discovery must apply scope, permissions, hidden state and search together")
     if "null -> false" not in registry_source:
@@ -59,9 +62,10 @@ def selftest(library: str, registry: str) -> None:
         ("overlapping classes", library, registry.replace('"transfer",', '"family",\n        "transfer",', 1)),
         ("missing classification", library, registry.replace('"transfer",', '', 1)),
         ("unknown extra classification", library, registry.replace('"transfer",', '"transfer",\n        "unknown-test-route",', 1)),
-        ("scope bypass", library.replace("} && com.familyhub.app.ui.navigation.RouteScopeRegistry.visibleIn", "} || com.familyhub.app.ui.navigation.RouteScopeRegistry.visibleIn", 1), registry),
+        ("scope bypass", library.replace("offered(item, category) && com.familyhub.app.ui.navigation.RouteScopeRegistry.visibleIn", "offered(item, category) || com.familyhub.app.ui.navigation.RouteScopeRegistry.visibleIn", 1), registry),
         ("permission bypass", library.replace("routeVisible(item.route, access) && words.all", "words.all", 1), registry),
         ("unknown allowed", library, registry.replace("null -> false", "null -> true", 1)),
+        ("other-space hint skips the check", library.replace("offered(item, category) && !com.familyhub", "!com.familyhub", 1), registry),
     ]
     for name, edited_library, edited_registry in cases:
         if (edited_library, edited_registry) == (library, registry):
