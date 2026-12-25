@@ -376,7 +376,7 @@ async function calibrateAac53(config,description,surplus,{Encoder,Data,Decoder,C
     seed=(Math.imul(seed,1664525)+1013904223)>>>0;
     low=.88*low+.12*(seed/2147483648-1);reference[i]=low*.8;
   }
-  let problem=null,desc=null;
+  let problem=null,desc=null,rested=false;
   const encoder=new Encoder({error:e=>{problem=e;},output:(chunk,meta)=>{try{
     if(problem)return;
     const raw=meta?.decoderConfig?.description;
@@ -388,8 +388,8 @@ async function calibrateAac53(config,description,surplus,{Encoder,Data,Decoder,C
     encoder.configure(config);
     for(let i=0;i<length;i+=step){check(signal);if(problem)throw problem;const pcm=new Float32Array(step*2);pcm.set(reference.subarray(i,i+step));pcm.set(reference.subarray(i,i+step),step);
       const frame=new Data({format:'f32-planar',sampleRate:48000,numberOfFrames:step,numberOfChannels:2,timestamp:Math.round(i*1e6/48000),data:pcm});try{encoder.encode(frame);}finally{frame.close();}}
-    await bounded(encoder.flush(),signal);check(signal);if(problem)throw problem;
-  }finally{try{encoder.close();}catch{}}
+    await bounded(encoder.flush(),signal);rested=true;check(signal);if(problem)throw problem;
+  }finally{problem??=Error('Finished.');closeEncoder93(encoder,rested);}
   if(!desc||probe.length-length/step!==surplus)throw Error('AAC encoder delay changed during calibration.');
   // A wrapped encoder cookie is accepted by older WebKit decoders.
   // Newer WebKit (bug 308322) expects the standard ASC instead. The
@@ -442,6 +442,15 @@ export function measureAacDelay53(reference,decoded,maxDelay,minDelay=1){
   const first=measure(2048),second=measure(7168);
   if(first!==second||first<minDelay||first>5760)throw Error('AAC encoder delay was inconsistent.');return first;
 }
+// Closing a sound encoder that is still busy makes WebKit on a Mac report a
+// failed encoding, although nothing is wrong. After a cancel, let it finish
+// the few blocks it holds, for at most two seconds, and only then close it.
+export function closeEncoder93(encoder,rested=false){
+  const close=()=>{try{encoder.close();}catch{}};
+  let rest=null;if(!rested&&encoder.state==='configured')try{rest=encoder.flush();}catch{}
+  if(!rest){close();return;}
+  const timer=setTimeout(close,2000);Promise.resolve(rest).catch(()=>{}).then(()=>{clearTimeout(timer);close();});
+}
 export async function encodeAudio53(plan,pcm,{format,signal,onProgress=()=>{},Encoder=globalThis.AudioEncoder,Data=globalThis.AudioData,Decoder=globalThis.AudioDecoder,Chunk=globalThis.EncodedAudioChunk,tail83=0}={}){
   const samples=Math.round(plan.duration*plan.fps)*48000/plan.fps,step=format==='mp4'?1024:960,limit=plan.recordingByteLimit??maxBytes(plan);
   if(!Number.isInteger(samples)||samples<48000||samples>maxSeconds(plan)*48000||pcm?.sampleRate!==48000||pcm.numberOfChannels!==2||
@@ -449,7 +458,7 @@ export async function encodeAudio53(plan,pcm,{format,signal,onProgress=()=>{},En
   check(signal);const config=await bounded(supportedAudioEncoder53(plan,format,Encoder),signal);
   if(!config||typeof Data!=='function')throw new Error('No compatible WebCodecs audio encoder for these settings.');
   // A long mix is read in blocks (pcm.read) and never held whole.
-  const left=pcm.read?null:pcm.getChannelData(0),right=pcm.read?null:pcm.getChannelData(1),packets=[];let description=null,failure=null,total=0;
+  const left=pcm.read?null:pcm.getChannelData(0),right=pcm.read?null:pcm.getChannelData(1),packets=[];let description=null,failure=null,total=0,rested=false;
   const encoder=new Encoder({error:e=>{failure=e;},output:(chunk,meta)=>{try{
     if(failure)return;const desc=meta?.decoderConfig?.description;
     if(desc){const a=new Uint8Array(desc instanceof ArrayBuffer?desc:desc.buffer,desc.byteOffset??0,desc.byteLength);
@@ -486,7 +495,7 @@ export async function encodeAudio53(plan,pcm,{format,signal,onProgress=()=>{},En
       while(encoder.encodeQueueSize>=8){check(signal);if(failure)throw failure;if(Date.now()>deadline)throw new Error('Offline audio encoder timed out.');await new Promise(resolve=>setTimeout(resolve,8));}
       onProgress(Math.max(0,Math.min(1,(source+n)/samples)));
     }
-    await bounded(encoder.flush(),signal);check(signal);if(failure)throw failure;
+    await bounded(encoder.flush(),signal);rested=true;check(signal);if(failure)throw failure;
     // Native AAC may emit complete leading priming frames without negative
     // timestamps. Correct only after an independent, same-config calibration.
     // Revalidate every original timestamp before normalizing the clock.
@@ -517,7 +526,7 @@ export async function encodeAudio53(plan,pcm,{format,signal,onProgress=()=>{},En
     }
     if(tail83)throw Error('AAC encoder delay changed between passes.');
     return done(plan,{description:muxDescription,packets:prefix?shift(prefix):packets},format,{trimSilentTail:format==='webm'});
-  }finally{try{encoder.close();}catch{}}
+  }finally{failure??=Error('Finished.');closeEncoder93(encoder,rested);}
 }
 
 // W92: is the sound that was mixed still there after encoding? Loudness of the
