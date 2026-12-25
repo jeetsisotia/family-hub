@@ -6,9 +6,28 @@ on:
 permissions:
   contents: read
 jobs:
+  native-tools:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      ffmpeg: ${{ steps.tools.outputs.ffmpeg }}
+      ffprobe: ${{ steps.tools.outputs.ffprobe }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - id: tools
+        run: bash tools/web-test/video-ci-ffmpeg-macos.sh fetch native-tools
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: video-native-tools
+          path: native-tools
+          if-no-files-found: error
+          retention-days: 3
   encoder-check-not-a-release:
+    needs: [native-tools]
     runs-on: macos-26-intel
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -21,7 +40,15 @@ jobs:
       - run: node tools/web-test/encoder-close-check.mjs
         env:
           VIDEO_NATIVE_HEADED: '1'
-      - run: brew install ffmpeg || true
-      - run: |
-          command -v ffmpeg || { echo 'no ffmpeg, reverse not checked'; exit 0; }
-          for i in 1 2 3 4 5 6; do VIDEO_ENGINE=webkit node tools/web-test/browser-video-studio-reverse-w93.mjs; done
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: video-native-tools
+          path: ${{ runner.temp }}/native-tools
+      - run: bash tools/web-test/video-ci-ffmpeg-macos.sh install "$RUNNER_TEMP/native-tools"
+        env:
+          FFMPEG_SHA256: ${{ needs.native-tools.outputs.ffmpeg }}
+          FFPROBE_SHA256: ${{ needs.native-tools.outputs.ffprobe }}
+      - run: for i in 1 2 3 4 5 6 7 8; do VIDEO_ENGINE=webkit node tools/web-test/browser-video-studio-reverse-w93.mjs; done
+      - run: for i in 1 2 3; do node tools/web-test/browser-video-studio-export-w54.mjs --width=1280; done
+        env:
+          VIDEO_ENGINE: webkit
