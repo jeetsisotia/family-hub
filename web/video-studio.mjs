@@ -1,7 +1,7 @@
 import { LIMITS, newProject, validateSource, validateFileSize, advanceRecordingBytes, addClip, editClip, splitClip, moveClip, removeClip,
   clipSpeed, clipDuration, totalDuration, buildTimeline, locateTimelineTime, timelineTimeForClip, appendHistory, unreferencedSourceIds, gradeFilter, setProjectAspect, projectFrameSize, fitFrame, exportPlan, originalCopyPlan, originalCopyFile, mediaFileType, pickMime, BASIC_KEYS, TONE_KEYS, NEUTRAL, applyTone } from './video-editor-core.mjs';
 import * as editorCore from './video-editor-core.mjs';
-import {verifyContainer55,longestPause92,recordedFrameTimes88,verifyRecordedFrames88,finalizeRecordedWebm82,compatibilityPreset55,verificationLabel55,compatibility90} from './video-export-verify.mjs';
+import {verifyContainer55,inspectOriginal92,longestPause92,recordedFrameTimes88,verifyRecordedFrames88,finalizeRecordedWebm82,compatibilityPreset55,verificationLabel55,compatibility90} from './video-export-verify.mjs';
 
 const $ = id => document.getElementById(id), player=$('player'), canvas=$('preview');
 const sources=new Map();
@@ -3755,8 +3755,38 @@ function clear(event){
   $('export-panel').hidden=true;$('files').value='';$('time').textContent='0:00 / 0:00';sync();status('Project discarded. Original files are untouched.');
 }
 $('clear').onclick=()=>{if((!sources.size&&!draftJob)||confirm('Discard the temporary project? Original files will not be changed.'))clear();};
+// A call, a locked screen or another app hides the page. An exact render waits
+// at the picture it had reached; a real-time recording starts again. If the
+// phone took the encoder away meanwhile, the exact render starts again too.
+let exportKeeps92=false,exportExact92=false,exportLeft92=false;
+function pageVisible92(signal){
+  return document.hidden?new Promise((resolve,reject)=>{
+    const done=()=>{if(document.hidden&&!signal.aborted)return;document.removeEventListener('visibilitychange',done);signal.removeEventListener('abort',done);signal.aborted?reject(aborted()):resolve();};
+    document.addEventListener('visibilitychange',done);signal.addEventListener('abort',done);
+  }):Promise.resolve();
+}
+async function exportThroughBreaks92(p,plan,mime,signal,onProgress){
+  exportKeeps92=true;let wake=null;
+  try{
+    for(let restarts=0;;restarts++){
+      const attempt=new AbortController(),cancel=()=>attempt.abort();exportLeft92=false;
+      const moved=()=>{
+        if(document.hidden){exportLeft92=true;if(!exportExact92)attempt.abort();}
+        else{if(typeof releaseExportWake66==='function')releaseExportWake66(wake);wake=typeof requestExportWake66==='function'?requestExportWake66():null;if(exportExact92)status('Export continues where it stopped. Keep this page open.');}
+      };
+      signal.addEventListener('abort',cancel,{once:true});if(signal.aborted)cancel();document.addEventListener('visibilitychange',moved);
+      try{return await renderExport82(p,plan,mime,attempt.signal,onProgress);}
+      catch(error){if(signal.aborted||!exportLeft92||restarts>=5)throw error;}
+      finally{signal.removeEventListener('abort',cancel);document.removeEventListener('visibilitychange',moved);}
+      await pageVisible92(signal);signalCheck(signal);onProgress?.(0);
+      status('The page was left, so the export starts again. Your edit is safe. Keep this page open.');
+    }
+  }finally{exportKeeps92=false;if(typeof releaseExportWake66==='function')releaseExportWake66(wake);}
+}
+// Closing the page would lose a running export.
+window.addEventListener('beforeunload',event=>{if(exportKeeps92){event.preventDefault();event.returnValue='';}});
 window.addEventListener('pagehide',clear);
-document.addEventListener('visibilitychange',()=>{if(document.hidden){if(typeof releaseExportWake66==='function'&&typeof exportWakeLease66!=='undefined')releaseExportWake66(exportWakeLease66);if(typeof flushRecovery63==='function')void flushRecovery63();if(typeof flushAutosave90==='function')void flushAutosave90();if(typeof effectsJob!=='undefined')effectsJob?.abort();if(typeof smartJob!=='undefined')smartJob?.abort();if(typeof transcriptJob!=='undefined')transcriptJob?.abort();if(typeof translationCheck!=='undefined'){translationCheck?.abort();translationCheck=null;}if(typeof captionRecognitionJob!=='undefined')captionRecognitionJob?.abort();if(typeof cancelSubtitleTrim==='function')cancelSubtitleTrim();invalidateAdvancedPreview();previewStop();exportAbort?.abort();if(analysisAbort||autoEditResult)interruptAutoEdit('Auto Edit cleared when page was hidden. Analyze again.');}else if(current()&&Object.hasOwn(current(),'advancedGrade'))paint();if(typeof syncExportAvailability68==='function')syncExportAvailability68();syncAutoEdit();syncAdvancedUI();syncTimelineEdits();if(typeof syncProjectTransport==='function')syncProjectTransport();if(typeof syncAudioUI==='function')syncAudioUI();if(typeof syncVisualLayerUI==='function')syncVisualLayerUI();if(typeof syncTranscriptUI==='function')syncTranscriptUI();if(typeof syncSmartUI==='function')syncSmartUI();if(typeof syncEffectsUI==='function')syncEffectsUI();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){if(typeof releaseExportWake66==='function'&&typeof exportWakeLease66!=='undefined')releaseExportWake66(exportWakeLease66);if(typeof flushRecovery63==='function')void flushRecovery63();if(typeof flushAutosave90==='function')void flushAutosave90();if(typeof effectsJob!=='undefined')effectsJob?.abort();if(typeof smartJob!=='undefined')smartJob?.abort();if(typeof transcriptJob!=='undefined')transcriptJob?.abort();if(typeof translationCheck!=='undefined'){translationCheck?.abort();translationCheck=null;}if(typeof captionRecognitionJob!=='undefined')captionRecognitionJob?.abort();if(typeof cancelSubtitleTrim==='function')cancelSubtitleTrim();invalidateAdvancedPreview();previewStop();if(!(typeof exportKeeps92!=='undefined'&&exportKeeps92))exportAbort?.abort();if(analysisAbort||autoEditResult)interruptAutoEdit('Auto Edit cleared when page was hidden. Analyze again.');}else if(current()&&Object.hasOwn(current(),'advancedGrade'))paint();if(typeof syncExportAvailability68==='function')syncExportAvailability68();syncAutoEdit();syncAdvancedUI();syncTimelineEdits();if(typeof syncProjectTransport==='function')syncProjectTransport();if(typeof syncAudioUI==='function')syncAudioUI();if(typeof syncVisualLayerUI==='function')syncVisualLayerUI();if(typeof syncTranscriptUI==='function')syncTranscriptUI();if(typeof syncSmartUI==='function')syncSmartUI();if(typeof syncEffectsUI==='function')syncEffectsUI();});
 
 // Real-time recording is not an offline renderer: fail closed on material
 // gaps or decoder interruptions instead of exporting a stretched/frozen frame.
@@ -4213,7 +4243,7 @@ async function renderExport82(p,plan,mime,signal,onProgress){
     if(exact){
       status('Rendering every picture with exact timing. This can take longer than the video. Keep this page open.');
       try{return {...await recordOffline52(exact,'video/'+format,signal,onProgress),preferredExact91:true};}
-      catch(error){signalCheck(signal);if(document.hidden||plan.exactOnly92)throw error;tried=error;onProgress?.(0);status('Exact rendering did not work here. Trying a checked real-time recording.');}
+      catch(error){signalCheck(signal);if(document.hidden||typeof exportLeft92!=='undefined'&&exportLeft92||plan.exactOnly92)throw error;tried=error;onProgress?.(0);status('Exact rendering did not work here. Trying a checked real-time recording.');}
     }
   }
   // Never record what only exact rendering can mix.
@@ -4262,7 +4292,7 @@ async function rightPicture92(video,times,at,signal){
 async function recordOffline52(plan,mime,signal,onProgress){
   editorCore.validateRecordingSize51(plan);
   const mod=await import('./video-offline-export.mjs'),out=document.createElement('canvas');out.width=plan.width;out.height=plan.height;
-  let video=null,index=-1,transition=null,disk=null,kept=false,times=null;const known=new Map();
+  let video=null,index=-1,transition=null,disk=null,kept=false,times=null;const known=new Map();exportExact92=true;
   const close=()=>{transition?.frames.forEach(f=>f.close());transition=null;if(video)unload(video);video=null;};
   try{
     let audio=null;
@@ -4278,7 +4308,7 @@ async function recordOffline52(plan,mime,signal,onProgress){
       disk=await storage.openDiskExport54({limit:plan.recordingByteLimit??editorCore.EXPORT54_LIMITS.bytes,signal});signalCheck(signal);
     }
     const r=await mod.encodeOffline52(plan,{format:mime.slice(6),hardware:plan.hardware52,signal,audio,sink:disk,onProgress:plan.offlineAudio53?x=>onProgress?.(.15+.85*x):onProgress,draw:async f=>{
-      signalCheck(signal);const clip=plan.segments[f.index].clip;
+      signalCheck(signal);if(document.hidden)await pageVisible92(signal);const clip=plan.segments[f.index].clip;
       if(index!==f.index){
         close();const src=sources.get(clip.source.id);if(!src)throw new Error('Source missing.');
         // A cross-dissolve blends generated outgoing frames over the first part of this clip. They are
@@ -4300,7 +4330,7 @@ async function recordOffline52(plan,mime,signal,onProgress){
     }});
     signalCheck(signal);const verification=await verifyContainer55(r.blob,{format:mime.slice(6),audio:!!plan.offlineAudio53,signal});
     await verifyOfflineDecode75(r,plan,signal);kept=true;return {...r,verification,...(disk?{release:()=>disk.dispose()}:{})};
-  }finally{close();out.width=out.height=1;if(disk&&!kept)resultCleanup54=disk.dispose().catch(()=>{});}
+  }finally{exportExact92=false;close();out.width=out.height=1;if(disk&&!kept)resultCleanup54=disk.dispose().catch(()=>{});}
 }
 
 async function probeEncoder51(plan,mime,signal){
@@ -4439,7 +4469,7 @@ async function runExportQueue51(){
       $('export-panel').hidden=false;$('progress').value=0;sync();status('Rendering queued export locally. Keep this page open.');
       try{
         const {plan,mime}=j.choice,available=budget.available;
-        const r=await renderExport82(j.project,{...plan,recordingByteLimit:available},mime,controller.signal,p=>{if(token===generation){j.progress=p;$('progress').value=p;const el=$('queueProgress51_'+j.id);if(el)el.value=p;}});
+        const r=await (typeof exportThroughBreaks92==='function'?exportThroughBreaks92:renderExport82)(j.project,{...plan,recordingByteLimit:available},mime,controller.signal,p=>{if(token===generation){j.progress=p;$('progress').value=p;const el=$('queueProgress51_'+j.id);if(el)el.value=p;}});
         if(token!==generation)return;signalCheck(controller.signal);
         q.complete(j,new File([r.blob],'sarah-queued-'+j.id.slice(0,8)+'.'+r.ext,{type:r.blob.type}));j.verification=r.verification??null;j.duration=r.duration;j.timingFallback82=r.timingFallback82===true;status(r.timingFallback82?'Queued video ready to save. It was re-rendered frame by frame because '+(r.unverified88?'the real-time recording could not be verified':'real-time recording could not keep up')+'.':'Queued video ready to save.');
       }catch(e){if(token!==generation)return;q.fail(j,controller.signal.aborted?'Export cancelled. No partial file saved.':errorText(e),controller.signal.aborted);status(j.error+' Queue paused.');break;}
@@ -4506,6 +4536,7 @@ function initExport51(){
 }
 
 function showResult(file,details){
+  if($('compatible92'))$('compatible92').hidden=true;
   resultFile=file;resultUrl=URL.createObjectURL(file);
   $('download').href=resultUrl;$('download').download=file.name;$('result').hidden=false;
   $('result-details').textContent=details;
@@ -4524,9 +4555,18 @@ $('export').onclick=async()=>{
   if(choice.mode==='original'){
     try{
       const src=sources.get(choice.original.source.id);
-      const file=originalCopyFile(project(),src?.file);
-      showResult(file,choice.original.source.width+' × '+choice.original.source.height+' · '+choice.original.source.duration.toFixed(2)+' s · '+(file.size/1048576).toFixed(1)+' MB. Original bytes and metadata retained, including location if present. Share only if you intend to disclose that metadata.');
-      status('Unchanged original ready to save. No re-encoding or quality loss from copying.');
+      let file=originalCopyFile(project(),src?.file),found=null;const token=generation,p=project();
+      if(/mp4|quicktime/i.test(file.type)){
+        const controller=new AbortController();exportAbort=controller;sync();status('Checking the original for a saved location…');
+        try{found=await inspectOriginal92(file,{signal:controller.signal});}catch{if(controller.signal.aborted)throw aborted();}
+        finally{if(exportAbort===controller){exportAbort=null;sync();}}
+        if(token!==generation||p!==project())return;
+        if(found?.location)file=new File([found.blob],file.name,{type:file.type,lastModified:file.lastModified});
+      }
+      const wide=found?.codec&&!/^avc[13]$/.test(found.codec)&&$('compatible92');
+      showResult(file,choice.original.source.width+' × '+choice.original.source.height+' · '+choice.original.source.duration.toFixed(2)+' s · '+(file.size/1048576).toFixed(1)+' MB. '+(found?.location?'The place of filming and phone details were removed. Picture and sound are unchanged, and your own file keeps them.':found?'No saved location was found. Original bytes and metadata retained.':'Original bytes and metadata retained, including location if present. Share only if you intend to disclose that metadata.')+(wide?' This video is not H.264, so some phones, WhatsApp and Windows apps may not open it.':''));
+      if(wide)wide.hidden=false;
+      status(found?.location?'Video ready to save, without its location.':'Unchanged original ready to save. No re-encoding or quality loss from copying.');
     }catch(e){discardResult();status(errorText(e));}
     return;
   }
@@ -4539,7 +4579,7 @@ $('export').onclick=async()=>{
     const budget=plan.export51?editorCore.exportBudget65(plan,stored):null;
     const available=budget?.available??LIMITS.recordingBytes-stored;
     if(available<1||budget&&!budget.withinBudget)throw new Error('Insufficient export buffer. Remove saved queue results or reduce bitrate.');
-    const r=await renderExport82(project(),{...plan,recordingByteLimit:available},mime,controller.signal,p=>{$('progress').value=p;});
+    const r=await (typeof exportThroughBreaks92==='function'?exportThroughBreaks92:renderExport82)(project(),{...plan,recordingByteLimit:available},mime,controller.signal,p=>{$('progress').value=p;});
     if(token!==generation||controller.signal.aborted){if(r.release)resultCleanup54=r.release().catch(()=>{});return;}
     resultRelease54=r.release??null;
     const file=new File([r.blob],'sarah-video-edited.'+r.ext,{type:r.blob.type});
@@ -4549,6 +4589,11 @@ $('export').onclick=async()=>{
   finally{if(typeof releaseExportWake66==='function')releaseExportWake66(wake);if(exportAbort===controller){exportAbort=null;$('export-panel').hidden=true;sync();}}
 };
 $('cancel').onclick=()=>exportAbort?.abort();
+if($('compatible92'))$('compatible92').onclick=()=>{
+  if(busy()||loading)return;const format=$('exportFormat51');if(!format)return;
+  format.value='mp4';format.dispatchEvent(new Event('change',{bubbles:true}));
+  if(exportChoice()?.plan)$('export').click();else{format.value='auto';format.dispatchEvent(new Event('change',{bubbles:true}));status('This browser cannot make an H.264 copy. Try Safari on iPhone, or Chrome on Android, Windows or Mac.');}
+};
 if($('discardExport54'))$('discardExport54').onclick=()=>{discardResult();status('Temporary export discarded. Original media is unchanged.');sync();};
 $('share').onclick=async()=>{if(!resultFile)return;try{await navigator.share({files:[resultFile],title:'SARAH AI video'});}catch(e){if(e.name!=='AbortError')status('Sharing unavailable. Use Save video.');}};
 function initInspector(){

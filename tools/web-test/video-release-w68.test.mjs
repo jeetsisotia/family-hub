@@ -135,5 +135,6 @@ test('W89 WebKit clip joining uses the production export route, Chromium the rec
  assert.ok(body.includes('\n    const evidence=verifySequence(path);\n'));
  assert.ok(text.includes('is NOT proof of native Safari real-time'));
  // The button people press reaches the same function.
- assert.match(script.slice(script.indexOf("$('export').onclick=async()=>{"),script.indexOf("$('cancel').onclick=")),/await renderExport82\(project\(\),/);
+ assert.match(script.slice(script.indexOf("$('export').onclick=async()=>{"),script.indexOf("$('cancel').onclick=")),/await \(typeof exportThroughBreaks92==='function'\?exportThroughBreaks92:renderExport82\)\(project\(\),/);
+ assert.match(script.slice(script.indexOf('async function exportThroughBreaks92(')),/^[\s\S]{0,1500}return await renderExport82\(p,plan,mime,attempt\.signal,onProgress\);/);
 });
