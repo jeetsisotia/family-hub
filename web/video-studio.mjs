@@ -6314,7 +6314,9 @@ async function showGallery93(){
   const box=$('gallery93'),list=$('galleryList93'),a=autosave90;if(!box||!list||!a.store)return;
   const run=++galleryRun93;let rows;try{rows=await a.store.list();}catch{return;}
   if(run!==galleryRun93||list.contains(document.activeElement)&&document.activeElement.matches('input'))return;
-  box.hidden=!rows.length;const size=n=>n>=1e9?(n/1e9).toFixed(1)+' GB':Math.max(1,Math.round(n/1e6))+' MB';
+  // Always in its place: a line that appears by itself moves the buttons below it
+  // away from the finger, and Safari does not correct the scroll position.
+  if($('galleryEmpty93'))$('galleryEmpty93').hidden=!!rows.length;const size=n=>n>=1e9?(n/1e9).toFixed(1)+' GB':Math.max(1,Math.round(n/1e6))+' MB';
   list.replaceChildren(...rows.map(row=>{
     const item=document.createElement('li'),cover=document.createElement('div'),name=document.createElement('input'),facts=document.createElement('p'),buttons=document.createElement('div'),now=row.id===a.id;
     const when=new Date(row.time).toLocaleString([],{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}),called=row.name??'Project of '+when,picture=a.module.projectCover93(row.cover);

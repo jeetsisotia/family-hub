@@ -22,8 +22,17 @@ try{
    const ready=()=>page.waitForFunction(()=>!document.querySelector('#play').disabled),rows=()=>page.evaluate(()=>[...document.querySelectorAll('#galleryList93 li')].map(li=>({open:li.dataset.open==='true',name:li.querySelector('input').value,facts:li.querySelector('p').textContent,cover:li.querySelector('.cover93').style.backgroundImage.startsWith('url("data:image/jpeg')})));
    const settle=async(want,what)=>{let got;for(let i=0;i<60;i++){got=await rows();if(want(got))return got;await page.waitForTimeout(150);}assert.fail(what+': '+JSON.stringify(got));};
    const show=()=>page.evaluate(()=>{for(let e=document.querySelector('#gallery93');e;e=e.parentElement)if(e.tagName==='DETAILS')e.open=true;}),rename=text=>page.evaluate(text=>{const e=document.querySelector('#galleryList93 li[data-open=true] input');e.value=text;e.dispatchEvent(new Event('change',{bubbles:true}));},text);
-   await page.goto(origin+'/video-studio.html');await page.waitForFunction(()=>document.querySelector('#autosaveState90').textContent==='on');assert.equal(await page.locator('#gallery93').isVisible(),false,'nothing to show at first');
-   await page.setInputFiles('#files',join(temp,'red.mp4'));await ready();await show();
+   await page.goto(origin+'/video-studio.html');await page.waitForFunction(()=>document.querySelector('#autosaveState90').textContent==='on');assert.equal(await page.locator('#galleryList93 li').count(),0);assert.equal(await page.locator('#galleryEmpty93').getAttribute('hidden'),null,'says that nothing is saved yet');
+   await page.setInputFiles('#files',join(temp,'red.mp4'));await ready();
+   // The first automatic save moves nothing: a button that jumps away from the finger is a missed tap.
+   for(const width of [390,1280]){
+    await page.setViewportSize({width,height:844});await page.evaluate(()=>{document.querySelector('#export51Controls').open=true;});await page.waitForTimeout(300);
+    const moved=await page.evaluate(async()=>{const ids=['exportRun51','trim','undo'],at=()=>ids.map(i=>Math.round(document.getElementById(i).getBoundingClientRect().top+scrollY)).join(),first=at(),seen=[];
+     const t=performance.now();while(performance.now()-t<(document.querySelectorAll('#galleryList93 li').length?700:12000)){if(at()!==first&&!seen.includes(at()))seen.push(at());await new Promise(requestAnimationFrame);}
+     return {first,seen,saved:document.querySelectorAll('#galleryList93 li').length};});
+    assert.deepEqual([moved.seen,moved.saved],[[],1],name+' '+width+' buttons moved from '+moved.first+' to '+moved.seen);
+   }
+   await page.setViewportSize({width:390,height:844});await page.evaluate(()=>{document.querySelector('#export51Controls').open=false;});await show();
    await settle(r=>r.length===1&&r[0].open&&r[0].cover,'the first project with its picture');await rename('Holiday <b>');await settle(r=>r[0].name==='Holiday <b>','the name');
    // A change afterwards keeps the name and the picture.
    await page.locator('#end').fill('1.5');await page.locator('#trim').click();const [first]=await settle(r=>/0:01/.test(r[0].facts),'the new length');assert.equal(first.name,'Holiday <b>');assert.equal(first.cover,true);
