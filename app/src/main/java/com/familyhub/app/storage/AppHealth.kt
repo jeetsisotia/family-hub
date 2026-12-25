@@ -35,7 +35,7 @@ object AppHealth {
     fun cache(c: StorageHealth.Cache): Line = when (c.coverage) {
         StorageHealth.Coverage.UNAVAILABLE -> Line("Temporary files", "Could not be measured.", Level.UNKNOWN)
         // A partial walk is a lower limit and is worded as one.
-        StorageHealth.Coverage.PARTIAL -> Line("Temporary files", "At least ${size(c.observedBytes)}. There are too many files to count fully.", if (c.observedBytes >= LARGE_CACHE) Level.CHECK else Level.UNKNOWN)
+        StorageHealth.Coverage.PARTIAL -> Line("Temporary files", "At least ${size(c.observedBytes)}. Not every file could be counted.", if (c.observedBytes >= LARGE_CACHE) Level.CHECK else Level.UNKNOWN)
         StorageHealth.Coverage.COMPLETE ->
             if (c.observedBytes >= LARGE_CACHE) Line("Temporary files", "${size(c.observedBytes)}. To clear them: app settings, Storage, Clear cache. Do not choose Clear data.", Level.CHECK)
             else Line("Temporary files", size(c.observedBytes), Level.OK)
@@ -45,11 +45,18 @@ object AppHealth {
     /** [waiting] counts only the lists that are open now, so zero is worded as that and not as "everything is saved". */
     fun sync(online: Boolean, waiting: Int, check: ServerCheck): Line = when {
         check == ServerCheck.RUNNING -> Line("Saved to your family's account", "Checking with the server…", Level.UNKNOWN)
-        check == ServerCheck.ALL_SENT && waiting <= 0 -> Line("Saved to your family's account", "The server has every change made on this phone.", Level.OK)
+        check == ServerCheck.ALL_SENT && waiting <= 0 -> Line("Saved to your family's account", "Nothing on this phone is waiting to be sent.", Level.OK)
         check == ServerCheck.FAILED -> Line("Saved to your family's account", "The check did not finish. Your changes stay on this phone. Try again later.", Level.CHECK)
         !online || check == ServerCheck.OFFLINE -> Line("Offline", if (waiting > 0) "${changes(waiting)} waiting on this phone. They are sent when you are back online." else "Showing what is saved on this phone. Changes are sent when you are back online.", Level.CHECK)
         check == ServerCheck.STILL_WAITING || waiting > 0 -> Line("Changes waiting", (if (waiting > 0) "${changes(waiting)} not on the server yet." else "Some changes are not on the server yet.") + " Keep the app open and online. Do not clear the app's data or uninstall it.", Level.CHECK)
         else -> Line("Saved to your family's account", "Nothing is waiting in the lists open now. Tap to check with the server.", Level.OK)
+    }
+
+    /** [notices] is null when the phone could not be asked. [turnedOff] names the alert categories switched off in the phone's settings. */
+    fun alerts(notices: List<String>?, turnedOff: List<String>): Line = when {
+        notices == null -> Line("Alerts", "Could not be checked.", Level.UNKNOWN)
+        notices.isEmpty() && turnedOff.isEmpty() -> Line("Alerts", "Nothing on this phone is blocking alerts.", Level.OK)
+        else -> Line("Alerts", ((if (turnedOff.isEmpty()) emptyList() else listOf("Turned off in phone settings: ${turnedOff.joinToString(", ")}.")) + notices).joinToString(" "), Level.CHECK)
     }
 
     private fun changes(n: Int) = if (n == 1) "1 change is" else "$n changes are"

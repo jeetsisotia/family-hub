@@ -24,7 +24,11 @@ import java.util.Calendar
 object NotificationDiagnostics {
     data class Row(val label: String, val channelId: String, val summary: String, val reasons: List<String>, val exists: Boolean)
     data class Notice(val text: String, val intent: Intent)
-    data class Overview(val rows: List<Row>, val notices: List<Notice>)
+    data class Overview(val rows: List<Row>, val notices: List<Notice>) {
+        /** Categories the person, or the phone, switched off. */
+        val turnedOff: List<Row> get() = rows.filter { it.exists && it.summary == TURNED_OFF }
+    }
+    const val TURNED_OFF = "Turned off"
 
     private val categories = listOf(
         Triple("Medicines and timed reminders", Notifier.CH_TIMED, Category.MEDICINE),
@@ -78,7 +82,7 @@ object NotificationDiagnostics {
                     Alert.SOUND_ONLY -> "Sound only"
                     Alert.VIBRATE_ONLY -> "Vibration only"
                     Alert.SILENT -> if (cat.actionable) "Silent right now" else "Silent by design"
-                    Alert.DO_NOT_POST -> "Turned off"
+                    Alert.DO_NOT_POST -> TURNED_OFF
                 }
             }
             Row(label, id, summary, d.reasons.filter { it != "default for an actionable alert" }, ch != null)

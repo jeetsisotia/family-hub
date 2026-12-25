@@ -59,20 +59,20 @@ fun AppHealthScreen(env: AppEnv) {
     val storage by produceState<List<AppHealth.Line>>(emptyList(), refresh) {
         value = withContext(Dispatchers.IO) {
             listOf(
-                AppHealth.space(StorageHealth.readVolume(ctx.filesDir.toPath())),
+                // Some phones refuse the file-store question; StatFs asks the same thing the way Android documents it.
+                AppHealth.space(StorageHealth.readVolume(ctx.filesDir.toPath()).takeIf { it.available }
+                    ?: runCatching { android.os.StatFs(ctx.filesDir.path).let { StorageHealth.volume(it.totalBytes, it.availableBytes) } }.getOrDefault(StorageHealth.volume(0, 0))),
                 AppHealth.cache(StorageHealth.readCache(ctx.cacheDir.toPath()))
             )
         }
     }
     val crash by produceState<String?>(null, refresh) { value = withContext(Dispatchers.IO) { CrashLog.read(ctx) } }
-    val alerts = remember(refresh) { runCatching { NotificationDiagnostics.read(ctx).notices.map { it.text } }.getOrNull() }
+    val alerts = remember(refresh) { runCatching { NotificationDiagnostics.read(ctx) }.getOrNull() }
+    // Coming back from the phone's settings shows what was changed there.
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { refresh++; onPauseOrDispose { } }
     val syncLine = AppHealth.sync(sync.online, sync.pending, server)
     val crashLine = AppHealth.crash(crash)
-    val alertLine = when {
-        alerts == null -> AppHealth.Line("Alerts", "Could not be checked.", AppHealth.Level.UNKNOWN)
-        alerts.isEmpty() -> AppHealth.Line("Alerts", "Nothing on this phone is blocking alerts.", AppHealth.Level.OK)
-        else -> AppHealth.Line("Alerts", alerts.joinToString(" "), AppHealth.Level.CHECK)
-    }
+    val alertLine = AppHealth.alerts(alerts?.notices?.map { it.text }, alerts?.turnedOff?.map { it.label }.orEmpty())
     val lines = listOf(syncLine) + storage + alertLine + crashLine
     val version = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
     val phone = "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}"
@@ -90,7 +90,8 @@ fun AppHealthScreen(env: AppEnv) {
                             if (!SyncStatus.flow.value.online) { server = AppHealth.ServerCheck.OFFLINE; return@launch }
                             server = AppHealth.ServerCheck.RUNNING
                             server = try {
-                                // Completes only when the server has accepted every write made on this phone so far.
+                                // Completes when the server has answered every write made on this phone so far. A refusal is an
+                                // answer too, so this proves only that nothing is still waiting, not that everything was accepted.
                                 val sent = withTimeoutOrNull(15_000L) { FirebaseFirestore.getInstance().waitForPendingWrites().await(); true }
                                 if (sent == true) AppHealth.ServerCheck.ALL_SENT else AppHealth.ServerCheck.STILL_WAITING
                             } catch (e: CancellationException) {
@@ -102,7 +103,9 @@ fun AppHealthScreen(env: AppEnv) {
                     }
                     storage.forEach { l -> GroupedRow(l.title, note = l.note, icon = Icons.Outlined.Folder, tile = tile(l)) }
                     GroupedRow(alertLine.title, note = alertLine.note, icon = Icons.Outlined.Notifications, tile = tile(alertLine)) {
-                        open(NotificationDiagnostics.appSettingsIntent(ctx))
+                        // Straight to the setting that needs attention: a switched-off category first, then the first notice.
+                        open(alerts?.turnedOff?.firstOrNull()?.let { NotificationDiagnostics.channelSettingsIntent(ctx, it.channelId) }
+                            ?: alerts?.notices?.firstOrNull()?.intent ?: NotificationDiagnostics.appSettingsIntent(ctx))
                     }
                     GroupedRow(crashLine.title, note = crashLine.note, icon = Icons.Outlined.BugReport, tile = tile(crashLine), divider = false)
                 }
