@@ -43,6 +43,15 @@ fun main() {
     check("verification uses scoped identities", RestorePlan.missingAfter(written, mapOf("items" to listOf(rec("n1"), rec("p2", false)))) == listOf("items/private:p2"))
     check("retry after success writes nothing new", RestorePlan.plan(backup, mapOf("items" to existing["items"]!! + listOf(rec("n1"), rec("p2", true))), src, "fam1", me, false).none { it.kind == Kind.NEW })
 
+    fun kindOf(server: Any?, file: Any?) = RestorePlan.plan(mapOf("expenses" to listOf(mapOf("id" to "n", "_private" to false, "v" to file))),
+        mapOf("expenses" to listOf(mapOf("id" to "n", "_private" to false, "v" to server))), src, "fam1", me, false).single().kind
+    for ((server, file) in listOf<Pair<Any?, Any?>>(100L to 100, 100.0 to 100, 100.0 to 100L, 99.5 to 99.5, -0.0 to 0, 1798143295958L to 1798143295958L,
+        mapOf("a" to listOf(1L, 2.0)) to mapOf("a" to listOf(1, 2)), null to null, true to true))
+        check("$server on the server and $file in the file are the same", kindOf(server, file) == Kind.IDENTICAL)
+    for ((server, file) in listOf<Pair<Any?, Any?>>(100L to 101, 100.5 to 100, 100L to "100", 1L to true, null to 0, listOf(1L) to listOf(1, 1),
+        mapOf("a" to 1L) to mapOf("b" to 1), mapOf("a" to null) to mapOf("b" to null), 9007199254740993L to 9007199254740992.0, listOf(1L, 2L) to listOf(2, 1)))
+        check("$server on the server and $file in the file differ", kindOf(server, file) == Kind.CONFLICT)
+
     check("transaction creates only when both exact scopes are absent",
         RestorePlan.writeDecision(destinationExists = false, otherScopeExists = false) == WriteDecision.CREATE)
     check("same-scope record created after planning is a conflict, never overwritten",

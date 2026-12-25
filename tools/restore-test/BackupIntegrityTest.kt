@@ -239,6 +239,12 @@ fun main() {
     ok(BackupIntegrity.preflight(BackupIntegrity.buildEnvelope(payload, BackupIntegrity.deriveInventory(records(), partial))) is BackupIntegrity.EnvelopeCheck.Verified, "a named absent picture does not stop a backup")
     fails<BackupIntegrity.InvalidBackup>("an unnamed absent picture is refused") { BackupIntegrity.deriveInventory(records(), partial.copy(absentLocalPhotos = emptySet())) }
     fails<BackupIntegrity.InvalidBackup>("a held picture cannot be named absent") { BackupIntegrity.deriveInventory(records(), media().copy(absentLocalPhotos = setOf("local:two"))) }
+    val noMemory = media().copy(memoryPhotos = emptyMap(), absentMemoryPhotos = setOf("photo-1"))
+    ok(BackupIntegrity.preflight(BackupIntegrity.buildEnvelope(payload, BackupIntegrity.deriveInventory(records(), noMemory))) is BackupIntegrity.EnvelopeCheck.Verified, "a named absent memory photo does not stop a backup")
+    fails<BackupIntegrity.InvalidBackup>("an unnamed absent memory photo is refused") { BackupIntegrity.deriveInventory(records(), noMemory.copy(absentMemoryPhotos = emptySet())) }
+    fails<BackupIntegrity.InvalidBackup>("a held memory photo cannot be named absent") { BackupIntegrity.deriveInventory(records(), media().copy(absentMemoryPhotos = setOf("photo-1"))) }
+    fails<BackupIntegrity.InvalidBackup>("an unknown memory photo cannot be named absent") { BackupIntegrity.deriveInventory(records(), media().copy(absentMemoryPhotos = setOf("zzz"))) }
+    fails<BackupIntegrity.InvalidBackup>("a memory photo with an empty part is still refused") { BackupIntegrity.deriveInventory(records(), media().copy(memoryPhotos = mapOf("photo-1" to listOf("a".toByteArray(), ByteArray(0))))) }
     fails<BackupIntegrity.InvalidBackup>("an unused picture cannot be named absent") { BackupIntegrity.deriveInventory(records(), media().copy(absentLocalPhotos = setOf("local:zzz"))) }
     val small = BackupIntegrity.Limits(maxPayloadBytes = 10, maxOuterBytes = 20)
     ok(BackupIntegrity.fitsVerified(10, small) && !BackupIntegrity.fitsVerified(11, small), "verified size limit is exact")

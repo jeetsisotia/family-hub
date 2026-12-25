@@ -54,6 +54,23 @@ object RestorePlan {
     private fun content(r: Map<String, Any?>) = r - PRIVATE
 
     /**
+     * The same stored value, whatever number type carries it: a file writes 100.0 as 100 and reads it back as an Int, while the
+     * server answers Long or Double. Whole numbers are compared exactly; nothing else is rounded or converted.
+     */
+    fun sameValue(a: Any?, b: Any?): Boolean = when {
+        a is Number && b is Number -> number(a) == number(b)
+        a is Map<*, *> && b is Map<*, *> -> a.size == b.size && a.all { (k, v) -> b.containsKey(k) && sameValue(v, b[k]) }
+        a is List<*> && b is List<*> -> a.size == b.size && a.indices.all { sameValue(a[it], b[it]) }
+        else -> a == b
+    }
+
+    private fun number(n: Number): Any = when (n) {
+        is Double, is Float -> n.toDouble().let { if (it % 1.0 == 0.0 && Math.abs(it) <= 9007199254740992.0) it.toLong() else it }
+        is Byte, is Short, is Int, is Long -> n.toLong()
+        else -> n
+    }
+
+    /**
      * Every backup entry with its decision. [restorerUid] is the person restoring. Nothing is planned when the family
      * check is OTHER_FAMILY, or UNKNOWN_SOURCE without [sourceConfirmed].
      */
@@ -77,7 +94,7 @@ object RestorePlan {
                 val kind = when {
                     !allowed -> Kind.REFUSED
                     r[PRIVATE] == true && (src.byUid.isNullOrBlank() || src.byUid != restorerUid) -> Kind.REFUSED
-                    here.containsKey(k) -> if (content(here.getValue(k)) == content(r)) Kind.IDENTICAL else Kind.CONFLICT
+                    here.containsKey(k) -> if (sameValue(content(here.getValue(k)), content(r))) Kind.IDENTICAL else Kind.CONFLICT
                     here.containsKey(otherKey(k)) -> Kind.OTHER_SCOPE
                     else -> Kind.NEW
                 }

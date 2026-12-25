@@ -73,7 +73,7 @@ internal object DebugFixtures {
         val family = if (kind == "other") "other-family" else "demo-family"
         val json = """{"app":"FamilyHub","version":3,"createdAt":$now,"familyId":"$family","familyName":"QA Family","byUid":"demo-user","collections":{"expenses":[""" +
             listOf(
-                rec("qa_r_new", 111.5), rec("qa_r_same", 222.5), rec("qa_r_conflict", 5.5),
+                rec("qa_r_new", 111.5), rec("qa_r_whole", 250.0), rec("qa_r_same", 222.5), rec("qa_r_conflict", 5.5),
                 rec("qa_r_priv", 77.5, ""","_private":true"""), rec("qa_r_scope", 8.5, ""","_private":true""")
             ).joinToString(",") + """],"items":[],"events":[],"tasks":[],"trips":[]},"photos":{},"memoryPhotos":{}}"""
         val file = java.io.File(ctx.cacheDir, "qa-restore.json").also { it.writeText(json) }

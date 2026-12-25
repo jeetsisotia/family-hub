@@ -101,7 +101,9 @@ data class Backup(
     val version: Int,
     val integrityVerified: Boolean,
     /** Pictures the entries use that were not on the phone that made the file. */
-    val absentPhotos: Set<String> = emptySet()
+    val absentPhotos: Set<String> = emptySet(),
+    /** Memory photos whose stored parts were not on the server when the file was made. */
+    val absentMemoryPhotos: Set<String> = emptySet()
 ) {
     val count get() = data.values.sumOf { it.size }
 }
@@ -136,7 +138,8 @@ private fun parseBackup(text: String, integrityVerified: Boolean = false): Backu
         o.optString("byUid").ifBlank { null }
     )
     val absent = o.optJSONArray("absentPhotos")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }.orEmpty()
-    return Backup(o.optString("familyName"), o.getLong("createdAt"), data, photos, mem, source, version, integrityVerified, absent)
+    val absentMemory = o.optJSONArray("absentMemoryPhotos")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }.orEmpty()
+    return Backup(o.optString("familyName"), o.getLong("createdAt"), data, photos, mem, source, version, integrityVerified, absent, absentMemory)
 }
 
 private fun payloadRecords(data: Map<String, List<Rec>>): List<BI.PayloadRecord> =
@@ -170,10 +173,10 @@ private fun expectedMemoryPhotos(data: Map<String, List<Rec>>): Map<String, Expe
 
 private fun backupInventory(backup: Backup): BI.Inventory {
     val expected = expectedMemoryPhotos(backup.data)
-    require(backup.memoryPhotos.keys == expected.keys) {
+    require(backup.memoryPhotos.keys == expected.keys - backup.absentMemoryPhotos) {
         "Backup memory-photo inventory does not match its memory records."
     }
-    expected.forEach { (photoId, want) ->
+    expected.filterKeys { it !in backup.absentMemoryPhotos }.forEach { (photoId, want) ->
         val actual = backup.memoryPhotos.getValue(photoId)
         require(actual.memoryId == want.memoryId && actual.private == want.private && actual.parts.size == want.parts) {
             "Backup memory photo $photoId does not match its memory record."
@@ -191,7 +194,8 @@ private fun backupInventory(backup: Backup): BI.Inventory {
             localPhotos = local,
             memoryPhotos = backup.memoryPhotos.mapValues { (_, p) -> p.parts.map { it.toByteArray(Charsets.UTF_8) } },
             expectedMemoryPartCounts = expected.mapValues { it.value.parts },
-            absentLocalPhotos = backup.absentPhotos
+            absentLocalPhotos = backup.absentPhotos,
+            absentMemoryPhotos = backup.absentMemoryPhotos
         )
     )
 }
@@ -240,6 +244,8 @@ fun DataToolsScreen(env: AppEnv) {
     }
 
     var pendingReset by remember { mutableStateOf<String?>(null) }
+    // A reset whose backup lacks some pictures of the entries it would delete: runs only after a second, explicit yes.
+    var incompleteReset by remember { mutableStateOf<Pair<Map<String, List<Rec>>, Int>?>(null) }
     var askSettings by remember { mutableStateOf(false) }
     val ctxR = androidx.compose.ui.platform.LocalContext.current
     if (askSettings) GlassDialog(onDismissRequest = { askSettings = false }, title = { Text("Reset app settings?") },
@@ -257,7 +263,7 @@ fun DataToolsScreen(env: AppEnv) {
     var confirmEmpty by remember { mutableStateOf(false) }
 
     /** The v4 payload and unreadable local-photo count. The outer integrity envelope is built afterwards. */
-    fun backupJson(records: Map<String, List<Rec>>, memoryPhotos: JSONObject, version: Int = BI.VERSION): Pair<String, Int> {
+    fun backupJson(records: Map<String, List<Rec>>, memoryPhotos: JSONObject, absentMemory: Set<String>, version: Int = BI.VERSION): Pair<String, Set<String>> {
         val cols = JSONObject()
         records.forEach { (c, l) -> cols.put(c, JSONArray().also { a -> l.forEach { a.put(toJson(it, legacy = version == BI.LEGACY_VERSION)) } }) }
         // Use the integrity engine's recursive, depth-bounded scanner so nested local refs cannot be omitted.
@@ -267,12 +273,12 @@ fun DataToolsScreen(env: AppEnv) {
         exported.forEach { (k, v) -> photos.put(k, v) }
         // A picture lives only on the phone that added it, so a family backup normally lacks some. They are named in the
         // file and in the message; they never stop the entries from being backed up.
-        val absent = refs.filter { it !in exported }
-        val unreadable = absent.size
+        val absent = refs.filter { it !in exported }.toSet()
         return JSONObject()
             .put("app", "FamilyHub").put("version", version).put("createdAt", System.currentTimeMillis())
             .put("familyId", env.familyId).put("familyName", env.family.name).put("byUid", env.uid)
-            .put("collections", cols).put("photos", photos).put("absentPhotos", JSONArray(absent)).put("memoryPhotos", memoryPhotos).toString() to unreadable
+            .put("collections", cols).put("photos", photos).put("absentPhotos", JSONArray(absent)).put("memoryPhotos", memoryPhotos)
+            .put("absentMemoryPhotos", JSONArray(absentMemory)).toString() to absent
     }
 
     /** Entries of one kind (one section of the app), deleted ones included. */
@@ -329,19 +335,26 @@ fun DataToolsScreen(env: AppEnv) {
             try {
                 // Memory photos are kept in Firestore parts; the backup carries them so a restore brings them back.
                 val memPhotos = JSONObject()
+                val absentMemory = LinkedHashMap<String, Rec>()
                 for (r in fresh["items"].orEmpty().filter { it["type"] == "memory" }) {
                     val priv = r[PRIVATE_FLAG] == true
                     for (p in com.familyhub.app.data.remote.MemoryRepository.photos(r)) {
                         val parts = com.familyhub.app.data.remote.MemoryRepository.fetchParts(env.familyId, env.uid, priv, p)
-                        memPhotos.put(p.id, JSONObject().put("memoryId", r["id"]).put("private", priv).put("parts", JSONArray(parts)))
+                        // A photo that is no longer stored must not stop every backup: its entry is kept and the photo is named.
+                        if (parts.size != p.parts || parts.any { it.isEmpty() }) absentMemory[p.id] = r
+                        else memPhotos.put(p.id, JSONObject().put("memoryId", r["id"]).put("private", priv).put("parts", JSONArray(parts)))
                     }
                 }
-                val (text, unreadable) = backupJson(fresh, memPhotos)
-                val payload = text.toByteArray(Charsets.UTF_8)
+                val noMemoryPhoto = if (absentMemory.isEmpty()) "" else " ${plural(absentMemory.size, "memory photo", "memory photos")} could not be found on the server and " +
+                    "${if (absentMemory.size == 1) "is" else "are"} not in the file (" + absentMemory.values.map { it.str("title").ifBlank { "untitled memory" } }.distinct().take(3).joinToString(", ") + ")."
+                // Large files are built off the main thread, so the screen keeps responding.
+                val (text, absentPictures) = withContext(Dispatchers.Default) { backupJson(fresh, memPhotos, absentMemory.keys) }
+                val unreadable = absentPictures.size
+                val payload = withContext(Dispatchers.Default) { text.toByteArray(Charsets.UTF_8) }
                 if (!BI.fitsVerified(payload.size)) {
                     // Too large to check on a phone. Save it the way earlier versions did instead of refusing it, say
                     // so, and never let such a file authorise a reset.
-                    val plain = backupJson(fresh, memPhotos, BI.LEGACY_VERSION).first.toByteArray(Charsets.UTF_8)
+                    val plain = withContext(Dispatchers.Default) { backupJson(fresh, memPhotos, absentMemory.keys, BI.LEGACY_VERSION).first.toByteArray(Charsets.UTF_8) }
                     require(BI.canReopen(plain.size)) { "it is too large for this phone to restore. Delete pictures you no longer need and try again." }
                     withContext(Dispatchers.IO) {
                         context.contentResolver.openOutputStream(uri)?.use { it.write(plain) } ?: error("Could not open the file")
@@ -353,12 +366,14 @@ fun DataToolsScreen(env: AppEnv) {
                     message = if (saved == null || !saved.contentEquals(plain)) "The backup file could not be read back exactly, so it may be damaged. Save it again." +
                             (if (reset != null) " Nothing was reset." else "")
                         else "Backup saved (${plural(fresh.values.sumOf { it.size }, "entry", "entries")}). It has too many pictures for the full integrity check. It includes your Only me records, so keep it somewhere safe." +
-                            (if (unreadable > 0) " ${plural(unreadable, "picture is", "pictures are")} not on this phone and not in the file." else "") +
+                            (if (unreadable > 0) " ${plural(unreadable, "picture is", "pictures are")} not on this phone and not in the file." else "") + noMemoryPhoto +
                             (if (reset != null) " Nothing was reset: a reset needs a fully checked backup." else "")
                     return@launch
                 }
-                val parsedPayload = parseBackup(text)
-                val envelope = BI.buildEnvelope(payload, backupInventory(parsedPayload))
+                val envelope = withContext(Dispatchers.Default) {
+                    val parsedPayload = parseBackup(text)
+                    BI.buildEnvelope(payload, backupInventory(parsedPayload))
+                }
                 withContext(Dispatchers.IO) {
                     context.contentResolver.openOutputStream(uri)?.use { it.write(envelope) }
                         ?: error("Could not open the file")
@@ -379,9 +394,23 @@ fun DataToolsScreen(env: AppEnv) {
                 message = "Backup saved and integrity checked (${plural(n, "entry", "entries")}" +
                     (if (memPhotos.length() > 0) ", ${plural(memPhotos.length(), "memory photo", "memory photos")}" else "") +
                     "). It includes your Only me records, so keep it somewhere safe." +
-                    (if (unreadable > 0) " ${plural(unreadable, "picture is", "pictures are")} not on this phone and not in the file: make a backup on the phone that added ${if (unreadable == 1) "it" else "them"} too." else "")
+                    (if (unreadable > 0) " ${plural(unreadable, "picture is", "pictures are")} not on this phone and not in the file: make a backup on the phone that added ${if (unreadable == 1) "it" else "them"} too." else "") + noMemoryPhoto
                 busy = false
-                if (reset != null) runReset(recordsToReset(reset, fresh))
+                if (reset != null) {
+                    val doomed = recordsToReset(reset, fresh)
+                    // What the reset would delete although the file does not hold it.
+                    val lostPictures = BI.localPhotoRefs(payloadRecords(doomed)).count { it in absentPictures }
+                    val doomedMemories = doomed["items"].orEmpty().map { (it[PRIVATE_FLAG] == true) to it["id"] }.toSet()
+                    val lostMemories = absentMemory.values.count { ((it[PRIVATE_FLAG] == true) to it["id"]) in doomedMemories }
+                    if (lostPictures + lostMemories == 0) runReset(doomed)
+                    else {
+                        message += " Nothing has been reset yet."
+                        incompleteReset = doomed to (lostPictures + lostMemories)
+                    }
+                }
+            } catch (e: OutOfMemoryError) {
+                busy = false
+                message = "Could not save the backup: it is too large for this phone's memory. Delete pictures you no longer need and try again." + if (reset != null) " Nothing was reset." else ""
             } catch (e: Exception) {
                 busy = false
                 message = "Could not save the backup: ${e.message}" + if (reset != null) ". Nothing was reset." else ""
@@ -492,7 +521,7 @@ fun DataToolsScreen(env: AppEnv) {
                                 account.uid == env.uid
                             // Even v3 must have a complete, internally consistent inventory before any side effect.
                             try {
-                                backupInventory(b)
+                                withContext(Dispatchers.Default) { backupInventory(b) }
                             } catch (x: Exception) {
                                 busy = false
                                 message = "Restore not started: ${x.message?.take(160)}"
@@ -737,6 +766,16 @@ fun DataToolsScreen(env: AppEnv) {
                 }
             },
             confirmButton = { TextButton(onClick = { pickKind = false }) { Text("Cancel") } }
+        )
+    }
+    incompleteReset?.let { (records, lost) ->
+        GlassDialog(
+            onDismissRequest = { incompleteReset = null; message = "Backup saved. Nothing was reset." },
+            title = { Text("${plural(lost, "picture is", "pictures are")} not in this backup") },
+            text = { Text("The reset would delete the entries that use ${if (lost == 1) "it" else "them"}, and this backup file cannot bring ${if (lost == 1) "it" else "them"} back. " +
+                "To keep ${if (lost == 1) "it" else "them"}, stop here and make a backup on the phone that added ${if (lost == 1) "it" else "them"}.") },
+            confirmButton = { TextButton(onClick = { incompleteReset = null; runReset(records) }) { Text("Reset without them", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { incompleteReset = null; message = "Backup saved. Nothing was reset." }) { Text("Don't reset", fontWeight = FontWeight.Bold) } }
         )
     }
     askReset?.let { kind ->
