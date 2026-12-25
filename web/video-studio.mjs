@@ -3713,7 +3713,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden){if(typeof 
 
 // Real-time recording is not an offline renderer: fail closed on material
 // gaps or decoder interruptions instead of exporting a stretched/frozen frame.
-const RECORD_END_EPSILON=.005, RECORD_MAX_FRAME_GAP=.25, RECORD_MAX_LAG87=1;
+const RECORD_END_EPSILON=.005, RECORD_MAX_FRAME_GAP=.25, RECORD_MAX_LAG87=1, RECORD_MAX_START88=5;
 // Native playback is the clock for the real-time recorder. For changed
 // rates require a readable, enabled pitch-preservation capability as well.
 // This is a capability check, not evidence of output pitch or fidelity.
@@ -3752,8 +3752,9 @@ function recordingPosition(video,plan,lastTime){
   if(video.ended&&time<end-epsilon)
     throw new Error('Source ended before the selected trim. No file was saved.');
   const complete=time>=end||(video.ended&&time>=end-epsilon);
+  // Same fault as the 'waiting' event, whichever is noticed first.
   if(!complete&&(video.paused||video.readyState<2))
-    throw new Error('Decoded playback was interrupted. No file was saved.');
+    throw Object.assign(new Error('Decoded playback was interrupted. No file was saved.'),{realtimeTiming:true});
   return {time,complete};
 }
 // Queue the actual encoder transition, not merely its synchronous state change.
@@ -3842,7 +3843,7 @@ async function recordSequence(plan,mime,signal,onProgress){
   const out=document.createElement('canvas');
   const Audio=window.AudioContext||window.webkitAudioContext;const audio=new Audio();
   let transition=null,video=null,stream=null,recorder=null,mediaNode=null,gain=null,automation=null,nativePan=null,nativeProcessing=null,dest=null,mixOutput=null,animation=0,mixedNode=null,mixClock=null,mixedBuffer=null,nativeMix=null;
-  const chunks=[];let timeout,finishPlayback=null,recordingError=null,acceptingChunks=true,drawCount=0,disk=null,diskTransferred=false,captureMs=0,startupMs=0;
+  const chunks=[];let timeout,finishPlayback=null,recordingError=null,acceptingChunks=true,drawCount=0,disk=null,diskTransferred=false,captureMs=0,startupMs=0,verifying=false;
   const stopMixed=()=>{
     if(mixedNode){try{mixedNode.stop();}catch{}try{mixedNode.disconnect();}catch{}mixedNode=null;}
   };
@@ -3952,9 +3953,9 @@ async function recordSequence(plan,mime,signal,onProgress){
       }
       const activeVideo=video;
       const ended=new Promise((resolve,reject)=>{
-        let done=false,lastTime=activeVideo.currentTime,lastDrawIndex=-1,progressFrame=false,playing=false,captureStart=null;
+        let startWatch,done=false,lastTime=activeVideo.currentTime,lastDrawIndex=-1,progressFrame=false,playing=false,captureStart=null;
         const finish=e=>{
-          if(done)return;done=true;cancelAnimationFrame(animation);clearTimeout(timeout);
+          if(done)return;done=true;cancelAnimationFrame(animation);clearTimeout(timeout);clearTimeout(startWatch);
           signal.removeEventListener('abort',cancel);activeVideo.removeEventListener('error',fail);
           activeVideo.removeEventListener('waiting',interrupt);activeVideo.removeEventListener('ended',onEnded);
           activeVideo.removeEventListener('ratechange',rateChange);
@@ -3970,7 +3971,7 @@ async function recordSequence(plan,mime,signal,onProgress){
           checkLive('recording');
           const {time,complete}=recordingPosition(activeVideo,segment,lastTime);
           if(plan.audioMix&&Math.abs((audio.currentTime-mixClock)-(time-clip.start)/segment.speed)>.20)
-            throw new Error('Audio and video clocks diverged. No file was saved.');
+            throw Object.assign(new Error('Audio and video clocks diverged. No file was saved.'),{realtimeTiming:true});
           // The recording runs on the wall clock. A second of lag can no longer
           // pass the final duration check, so stop now and re-render exactly.
           if(progressFrame&&captureStart!==null&&(performance.now()-captureStart)/1000-(time-clip.start)/segment.speed>RECORD_MAX_LAG87)
@@ -3996,6 +3997,8 @@ async function recordSequence(plan,mime,signal,onProgress){
         activeVideo.addEventListener('waiting',interrupt,{once:true});activeVideo.addEventListener('ended',onEnded,{once:true});
         activeVideo.addEventListener('ratechange',rateChange);
         timeout=setTimeout(()=>finish(Object.assign(new Error('Export timed out; no file was saved.'),{realtimeTiming:progressFrame})),Math.ceil((segmentDuration+15)*1000));
+        // Playback that never starts would otherwise hold the page for the whole clip length.
+        startWatch=setTimeout(()=>{if(!progressFrame)finish(Object.assign(new Error('Playback did not start in time. No file was saved.'),{realtimeTiming:true}));},RECORD_MAX_START88*1000);
         const requestedAt=performance.now();
         const beginCapture=async()=>{
           if(done){activeVideo.pause();return;}
@@ -4040,7 +4043,7 @@ async function recordSequence(plan,mime,signal,onProgress){
     const type=recorder.mimeType||recordedType||chunks[0]?.type||'';
     if(!/^video\/(mp4|webm)(;|$)/i.test(type)||type.split(';')[0].toLowerCase()!==mime.split(';')[0].toLowerCase())throw new Error('Unexpected recording format.');
     let blob=disk?await disk.finish(type,signal):new Blob(chunks,{type});if(!blob.size||blob.size>byteLimit)throw new Error('Empty or oversized recording.');
-    let verification=await verifyContainer55(blob,{format:type.toLowerCase().startsWith('video/mp4')?'mp4':'webm',audio:true,signal});
+    verifying=true;let verification=await verifyContainer55(blob,{format:type.toLowerCase().startsWith('video/mp4')?'mp4':'webm',audio:true,signal});
     const url=URL.createObjectURL(blob);const probe=document.createElement('video');probe.preload='auto';probe.muted=true;probe.playsInline=true;
     try{
       await loadVideo(probe,url,signal,12000,type.toLowerCase().startsWith('video/webm'));
@@ -4067,6 +4070,12 @@ async function recordSequence(plan,mime,signal,onProgress){
       }
       signalCheck(signal);diskTransferred=!!disk;return {blob,ext:type.toLowerCase().startsWith('video/mp4')?'mp4':'webm',duration:decodedDuration,verification,...(disk?{release:()=>disk.dispose()}: {})};
     }finally{unload(probe);URL.revokeObjectURL(url);}
+  }catch(error){
+    // A finished recording this browser cannot read back is never offered. It
+    // is a failure of real-time recording, so the exact render may replace it.
+    if(!verifying||signal.aborted||error?.name==='AbortError')throw error;
+    const message=String(error?.message||'unknown error');
+    throw Object.assign(new Error(/No file was saved/.test(message)?message:'The finished recording could not be verified ('+message+'). No file was saved.',{cause:error}),{realtimeTiming:true,unverified88:error?.realtimeTiming!==true});
   }finally{
     acceptingChunks=false;chunks.length=0;if(disk&&!diskTransferred)resultCleanup54=disk.dispose().catch(()=>{});finishPlayback?.(aborted());cancelAnimationFrame(animation);clearTimeout(timeout);
     if(recorder&&recorder.state!=='inactive')try{recorder.stop();}catch{}
@@ -4116,8 +4125,8 @@ async function renderExport82(p,plan,mime,signal,onProgress){
       if(!await can(format)&&!(plan.autoFormat87&&await can(format==='mp4'?'webm':'mp4')&&(format=format==='mp4'?'webm':'mp4')))throw new Error('No frame-accurate '+format.toUpperCase()+' encoder with audio in this browser.');
     }catch(reason){signalCheck(signal);throw new Error(errorText(error)+' Frame-accurate export cannot replace it: '+explainExport82(errorText(reason),plan.duration));}
     signalCheck(signal);onProgress?.(0);
-    status('This device could not record in real time. Re-rendering every frame with exact timing instead. Keep this page open.');
-    return {...await recordOffline52(fallback,'video/'+format,signal,onProgress),timingFallback82:true};
+    status((error.unverified88?'The real-time recording could not be verified.':'This device could not record in real time.')+' Re-rendering every frame with exact timing instead. Keep this page open.');
+    return {...await recordOffline52(fallback,'video/'+format,signal,onProgress),timingFallback82:true,...(error.unverified88?{unverified88:true}:{})};
   }
 }
 async function recordOffline52(plan,mime,signal,onProgress){
@@ -4297,7 +4306,7 @@ async function runExportQueue51(){
         const {plan,mime}=j.choice,available=budget.available;
         const r=await renderExport82(j.project,{...plan,recordingByteLimit:available},mime,controller.signal,p=>{if(token===generation){j.progress=p;$('progress').value=p;const el=$('queueProgress51_'+j.id);if(el)el.value=p;}});
         if(token!==generation)return;signalCheck(controller.signal);
-        q.complete(j,new File([r.blob],'sarah-queued-'+j.id.slice(0,8)+'.'+r.ext,{type:r.blob.type}));j.verification=r.verification??null;j.duration=r.duration;j.timingFallback82=r.timingFallback82===true;status(r.timingFallback82?'Queued video ready to save. It was re-rendered frame by frame because real-time recording could not keep up.':'Queued video ready to save.');
+        q.complete(j,new File([r.blob],'sarah-queued-'+j.id.slice(0,8)+'.'+r.ext,{type:r.blob.type}));j.verification=r.verification??null;j.duration=r.duration;j.timingFallback82=r.timingFallback82===true;status(r.timingFallback82?'Queued video ready to save. It was re-rendered frame by frame because '+(r.unverified88?'the real-time recording could not be verified':'real-time recording could not keep up')+'.':'Queued video ready to save.');
       }catch(e){if(token!==generation)return;q.fail(j,controller.signal.aborted?'Export cancelled. No partial file saved.':errorText(e),controller.signal.aborted);status(j.error+' Queue paused.');break;}
       finally{if(exportAbort===controller)exportAbort=null;if(token===generation){pruneSources();sync();}}
       if(document.hidden)break;
@@ -4399,7 +4408,7 @@ $('export').onclick=async()=>{
     if(token!==generation||controller.signal.aborted){if(r.release)resultCleanup54=r.release().catch(()=>{});return;}
     resultRelease54=r.release??null;
     const file=new File([r.blob],'sarah-video-edited.'+r.ext,{type:r.blob.type});
-    showResult(file,plan.width+' × '+plan.height+' · '+r.duration.toFixed(2)+' s · '+(r.blob.size/1048576).toFixed(1)+' MB · '+r.ext.toUpperCase()+' · '+(plan.fps??30)+(r.timingFallback82?' FPS fixed timestamps · mixed audio. Re-rendered frame by frame because real-time recording could not keep up. Review after saving.':plan.offline52?(plan.offlineAudio53?' FPS fixed timestamps · mixed audio. Review after saving.':' FPS fixed timestamps · video only. Review after saving.'):' FPS target. Audio and colour quality must be reviewed after saving.')+(r.verification?' '+verificationLabel55(r.verification)+'.':''));
+    showResult(file,plan.width+' × '+plan.height+' · '+r.duration.toFixed(2)+' s · '+(r.blob.size/1048576).toFixed(1)+' MB · '+r.ext.toUpperCase()+' · '+(plan.fps??30)+(r.timingFallback82?' FPS fixed timestamps · mixed audio. Re-rendered frame by frame because '+(r.unverified88?'the real-time recording could not be verified':'real-time recording could not keep up')+'. Review after saving.':plan.offline52?(plan.offlineAudio53?' FPS fixed timestamps · mixed audio. Review after saving.':' FPS fixed timestamps · video only. Review after saving.'):' FPS target. Audio and colour quality must be reviewed after saving.')+(r.verification?' '+verificationLabel55(r.verification)+'.':''));
     status(plan.stream54?'Disk recording ready. Save the video before editing, clearing or closing this page.':'Local recording ready to save. Source video unchanged.');
   }catch(e){if(token===generation){discardResult();status(controller.signal.aborted?'Export cancelled. No partial file saved.':errorText(e));}}
   finally{if(typeof releaseExportWake66==='function')releaseExportWake66(wake);if(exportAbort===controller){exportAbort=null;$('export-panel').hidden=true;sync();}}

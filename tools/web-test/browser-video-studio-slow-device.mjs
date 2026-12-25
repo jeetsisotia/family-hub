@@ -30,14 +30,28 @@ try{
    const browser=await engine.launch({headless:process.env.VIDEO_NATIVE_HEADED!=='1',...(system?{executablePath:'/usr/bin/chromium'}:{})});
    try{
      for(const width of [390,1280]){
-       for(const encoders of ['available','missing']){
+       for(const encoders of ['available','missing','unreadable','stalled']){
          const page=await browser.newPage({viewport:{width,height:844},isMobile:width===390,hasTouch:width===390,acceptDownloads:true}),errors=[];
          page.on('pageerror',e=>errors.push(e.message));await page.route('**/*',r=>(r.request().url().startsWith(origin+'/')||r.request().url().startsWith('blob:'+origin+'/'))?r.continue():r.abort());
-         await page.addInitScript(missing=>{
+         await page.addInitScript(mode=>{
+           if(mode==='unreadable'){
+             // Full-speed playback, but the recorder hands over bytes that no browser can read back.
+             if(window.MediaRecorder)window.MediaRecorder=class extends MediaRecorder{
+               set ondataavailable(f){super.ondataavailable=f&&(e=>f({data:new Blob([new Uint8Array(e.data.size)],{type:e.data.type})}));}
+               get ondataavailable(){return super.ondataavailable;}
+             };
+             return;
+           }
+           if(mode==='stalled'){
+             // The recorder's play() never settles, as when a decoder does not start.
+             const play=HTMLMediaElement.prototype.play;
+             HTMLMediaElement.prototype.play=function(){return document.querySelector('#export-panel').hidden?play.call(this):new Promise(()=>{});};
+             return;
+           }
            const native=Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype,'playbackRate'),asked=new WeakMap();
            Object.defineProperty(HTMLMediaElement.prototype,'playbackRate',{configurable:true,get(){return asked.get(this)??1;},set(v){asked.set(this,v);native.set.call(this,v*.7);}});
-           if(missing)delete window.AudioEncoder;
-         },encoders==='missing');
+           if(mode==='missing')delete window.AudioEncoder;
+         },encoders);
          await page.goto(origin+'/video-studio.html');
          const ready=()=>page.waitForFunction(()=>!document.querySelector('#visualEffectsApply').disabled);
          await page.locator('#files').setInputFiles([red,blue]);await page.waitForFunction(()=>document.querySelectorAll('#clips li').length===2);await ready();
@@ -48,7 +62,7 @@ try{
            if(typeof AudioEncoder!=='function')return 'webm';
            for(const f of ['mp4','webm'])if(await m.supportedEncoder52(p,f,'no-preference')&&await m.supportedAudioEncoder53(p,f)&&MediaRecorder.isTypeSupported('video/'+f))return f;return null;
          });
-         if(encoders==='available'&&!format){console.log('SKIP',name,width,'no frame-accurate encoder with audio');await page.close();continue;}
+         if(encoders!=='missing'&&!format){console.log('SKIP',name,width,'no frame-accurate encoder with audio');await page.close();continue;}
          if(format&&await page.evaluate(f=>MediaRecorder.isTypeSupported('video/'+f),format))await page.locator('#exportFormat51').selectOption(format);
          assert.equal(await page.locator('#export').isEnabled(),true,'real-time export is offered: '+await page.locator('#status').textContent());
          await page.locator('#export').click();
@@ -59,7 +73,10 @@ try{
            assert.match(status,/No file was saved\./);assert.match(status,/Frame-accurate export cannot replace it/);
          }else{
            assert.equal(await page.locator('#download').isVisible(),true,'exact re-render expected: '+status);
-           assert.match(await page.locator('#result-details').textContent(),/Re-rendered frame by frame because real-time recording could not keep up/);
+           // A machine that is too slow fails on timing before the bad file is ever read; the log names the reason.
+           const details=await page.locator('#result-details').textContent();
+           assert.match(details,encoders==='unreadable'?/Re-rendered frame by frame because (the real-time recording could not be verified|real-time recording could not keep up)/:/Re-rendered frame by frame because real-time recording could not keep up/);
+           if(encoders==='unreadable')console.log('INFO unreadable recording',name,width,/could not be verified/.test(details)?'replaced after its check failed':'NOT reached: recording was too slow first');
            const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#download').click()]);
            const output=join(temp,'slow-'+name+'-'+width+'.'+download.suggestedFilename().split('.').pop());await download.saveAs(output);
            const info=JSON.parse(cmd('ffprobe',['-v','error','-count_frames','-show_streams','-show_format','-of','json',output]).toString()),video=info.streams.find(s=>s.codec_type==='video');
@@ -69,7 +86,7 @@ try{
          console.log('INFO slow device',JSON.stringify({engine:name,width,encoders,format,status}));
          assert.deepEqual(errors,[]);await page.close();
        }
-       console.log('PASS',name,width,'below-real-time recording is re-rendered exactly or refused');
+       console.log('PASS',name,width,'below-real-time, unreadable or stalled recording is re-rendered exactly or refused');
      }
    }finally{await browser.close();}
  }

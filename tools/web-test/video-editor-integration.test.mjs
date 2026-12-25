@@ -430,6 +430,11 @@ test('recorder accepts verified advancing frames and rejects incomplete or inter
    ['format mismatch',/Unexpected recording format/],['invalid container',/Export verification/],['60 target too slow',/could not sustain/],['60 track capped',/does not support the 60 FPS/],['queue byte cap',/available queue recording buffer/],['oversize',/temporary recording buffer/],['bad output duration',/duration or dimensions/],['nonfinite output duration',/duration or dimensions/],['undecoded output',/could not be decoded/],['undecoded ending',/ending could not be decoded/],['missing output audio',/audio stream could not be verified/]
  ]){
    const {result,error}=await simulate(mode);assert.equal(result,undefined,mode);assert.match(String(error?.message),expected,mode);
+  // W88: only a finished recording that fails its read-back may be replaced by the exact render.
+  if(['invalid container','undecoded output','nonfinite output duration'].includes(mode)){assert.equal(error.realtimeTiming,true,mode);assert.match(error.message,/No file was saved/,mode);}
+  if(mode==='invalid container')assert.equal(error.unverified88,true);
+  if(['waiting','not decoded'].includes(mode))assert.equal(error.realtimeTiming,true,mode);
+  if(['cancel','format mismatch','oversize','track ended'].includes(mode))assert.notEqual(error.realtimeTiming,true,mode);
  }
  const delayed=await simulate('startup delay');assert.ifError(delayed.error);assert.ok(delayed.events.indexOf('started')>delayed.events.indexOf('play first'),'capture starts after the asynchronous playback startup');
  const missed=await simulate('startup missed prefix');assert.equal(missed.result,undefined);assert.match(missed.error.message,/advanced before capture/);assert.ok(!missed.events.includes('started'));

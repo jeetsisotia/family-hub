@@ -58,7 +58,8 @@ try{
        });
        const awaitCleanup=async()=>{for(let i=0;i<100;i++){if(await absent())return;await page.waitForTimeout(100);}throw new Error('Temporary recording was not removed.');};
        await page.locator('#export').click();
-       await page.waitForFunction(()=>document.querySelector('#progress').value>.02,null,{timeout:20000});
+       try{await page.waitForFunction(()=>document.querySelector('#progress').value>.02,null,{timeout:20000});}
+       catch(error){throw Error('Disk export start '+name+' '+width+': '+JSON.stringify(await page.evaluate(()=>({status:document.querySelector('#status').textContent,progress:document.querySelector('#progress').value,exporting:!document.querySelector('#export-panel').hidden,videos:[...document.querySelectorAll('video')].map(v=>({at:v.currentTime,ready:v.readyState,paused:v.paused}))}))),{cause:error});}
        // On a slow device, cancel inside the exact re-render instead.
        if(slow)await page.waitForFunction(()=>/Re-rendering every frame/.test(document.querySelector('#status').textContent)&&document.querySelector('#progress').value>.2,null,{timeout:90000});
        await page.locator('#cancel').click();await page.waitForFunction(()=>!document.querySelector('#export').disabled,null,{timeout:20000});
