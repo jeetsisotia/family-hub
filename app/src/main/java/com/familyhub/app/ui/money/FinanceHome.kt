@@ -176,7 +176,9 @@ private fun TxLine(r: Rec, items: List<Rec>, selected: Boolean? = null, onLongCl
 
 /** Opens the existing detail sheet (refunds, merchant rules, mark paid) and the shared form for editing. */
 @Composable
-internal fun TransactionDetails(env: AppEnv, rec: Rec, all: List<Rec>, onDismiss: () -> Unit, onEdit: (Rec) -> Unit) {
+internal fun TransactionDetails(env: AppEnv, opened: Rec, all: List<Rec>, onDismiss: () -> Unit, onEdit: (Rec) -> Unit) {
+    // The sheet stays open after a change, so it follows the stored entry: the next change starts from what is saved now.
+    val rec = Ledger.scopedRecord(all, Ledger.id(opened), Ledger.isPersonal(opened)) ?: opened
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var confirmDelete by remember { mutableStateOf(false) }
     // Three outcomes are never confused (W2): ACCEPTED (the server confirmed: the sheet closes), PENDING (the change is
@@ -185,11 +187,12 @@ internal fun TransactionDetails(env: AppEnv, rec: Rec, all: List<Rec>, onDismiss
     var deleting by remember { mutableStateOf(false) }
     var deletePending by remember { mutableStateOf(false) }
     var deleteError by remember { mutableStateOf<String?>(null) }
+    var changedMeanwhile by remember { mutableStateOf(false) }   // this sheet shows an old copy: Retry could never work
     var sheetGone by remember { mutableStateOf(false) }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { sheetGone = true } }
     fun refused(e: Exception) {
         val msg = "Could not delete: " + (e.message?.takeIf { it.isNotBlank() } ?: "the server refused the change.") + " Nothing was removed."
-        deleting = false; deletePending = false
+        deleting = false; deletePending = false; changedMeanwhile = e is com.familyhub.app.money.LoanPayments.ChangedMeanwhile
         if (sheetGone) android.widget.Toast.makeText(ctx, "Delete was not accepted: " + msg.removePrefix("Could not delete: "), android.widget.Toast.LENGTH_LONG).show()
         else deleteError = msg
     }
@@ -237,11 +240,11 @@ internal fun TransactionDetails(env: AppEnv, rec: Rec, all: List<Rec>, onDismiss
                 )
             },
             confirmButton = {
-                if (deletePending) TextButton(onClick = { confirmDelete = false; onDismiss() }) { Text("Close") }
+                if (deletePending || changedMeanwhile) TextButton(onClick = { confirmDelete = false; onDismiss() }) { Text("Close") }
                 else TextButton(enabled = !deleting, onClick = { runDelete() }) { Text(if (deleteError != null) "Retry" else "Delete", color = Red) }
             },
             dismissButton = {
-                if (!deletePending) TextButton(enabled = !deleting, onClick = { confirmDelete = false; deleteError = null }) { Text("Cancel") }
+                if (!deletePending && !changedMeanwhile) TextButton(enabled = !deleting, onClick = { confirmDelete = false; deleteError = null }) { Text("Cancel") }
             }
         )
     }
@@ -1098,6 +1101,12 @@ fun TransactionForm(
             data["createdByName"] = env.profile.name
             data["createdAt"] = System.currentTimeMillis()
         }
+        // Changed elsewhere while this form was open: say so here and keep what was typed, instead of closing and losing it.
+        val live = existing?.let { Ledger.scopedRecord(env.data["expenses"].orEmpty(), Ledger.id(it), Ledger.isPersonal(it)) }
+        if (existing != null && live != null && !com.familyhub.app.money.LoanPayments.isFresh(existing, live)) {
+            android.widget.Toast.makeText(appContext, "Not saved: this transaction changed while you were editing. Cancel, then open it again to see the current details.", android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
         // A category the person changed here is their choice: merchant-wide changes leave it alone unless picked.
         val catChanged = existing != null && (!existing.str("category").equals(cat, true) || com.familyhub.app.money.Recategorize.autoOther(existing))
         if (catChanged) data["categoryConfirmed"] = true
@@ -1107,7 +1116,7 @@ fun TransactionForm(
         val savedRec = HashMap<String, Any?>(target).apply { putAll(data) }
         val offer = catChanged && com.familyhub.app.money.MerchantRecategorize.eligible(savedRec) &&
             com.familyhub.app.money.MerchantRecategorize.rows(savedRec, env.data["expenses"].orEmpty(), cat).any { !it.alreadyCorrect }
-        // Firestore keeps the change on the phone at once and sends it when online, so the sheet closes now.
+        // The sheet closes now. Offline the change is queued on the phone at once; online it is checked and saved in one step.
         if (offer) merchantReview = savedRec to cat else onDismiss()
         env.scope.launch {
             try {

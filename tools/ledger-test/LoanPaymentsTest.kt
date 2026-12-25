@@ -236,6 +236,52 @@ fun main() {
     check("an entry without a refund is never locked", Ledger.refundLockReason(refunded - "refundAmount", null) == null)
     check("principal correction is not inferred from lender credit", runCatching { Ledger.refundChange(lenderPayment, mapOf("id" to "too-large", "type" to "INCOME", "amountInr" to 5001.0), false) }.isFailure)
 
+    // EDIT-1b persisted-state guard: stale forms must never overwrite a new link or resurrect a deleted expense.
+    val opened = mapOf<String, Any?>("id" to "fresh", "type" to "EXPENSE", "amountInr" to 1000.0, "dateMillis" to now, "updatedAt" to 1L)
+    check("same current expense passes the fresh guard", runCatching { LoanPayments.requireFreshExpense(opened, opened.toMap()) }.isSuccess)
+    check("family marker absence vs false is equivalent", runCatching { LoanPayments.requireFreshExpense(opened + ("_private" to false), opened) }.isSuccess)
+    check("private record has its own identity", runCatching { LoanPayments.requireFreshExpense(opened + ("_private" to true), opened) }.isFailure)
+    for (changed in listOf(
+        mapOf("id" to "other"), mapOf("isDeleted" to true), mapOf("amountInr" to 500.0), mapOf("updatedAt" to 2L),
+        mapOf("refundAmount" to 100.0), mapOf("refundOf" to "ref"), mapOf("pendingLoanCredit" to true),
+        mapOf("type" to "EMI", "loanId" to "L1", "principalPaise" to 100_000L), mapOf("importedRenewal" to true),
+        mapOf("reversed" to true), mapOf("title" to "Changed while open"), mapOf("unknownFutureField" to 1L)
+    )) {
+        check("fresh guard refuses stale ${changed.keys.joinToString()}", runCatching { LoanPayments.requireFreshExpense(opened, opened + changed) }.isFailure)
+    }
+    val del = LoanPayments::requireSameToDelete
+    for (k in listOf("title", "notes", "category", "tags", "updatedAt", "updatedByUid", "updatedByName"))
+        check("a changed $k does not block a delete", runCatching { del(opened, opened + (k to "other")) }.isSuccess)
+    for (changed in listOf(mapOf("amountInr" to 999.0), mapOf("dateMillis" to 5L), mapOf("type" to "INCOME"), mapOf("accountId" to "other"),
+        mapOf("loanId" to "other"), mapOf("cardId" to "other"), mapOf("isPaid" to "changed"), mapOf("isDeleted" to true), mapOf("id" to "other"), mapOf("_private" to true), mapOf("newField" to 1L)))
+        check("a delete is refused when ${changed.keys.first()} changed",
+            runCatching { del(opened, opened + changed) }.exceptionOrNull() is LoanPayments.ChangedMeanwhile)
+    // One open sheet, several changes: each write starts from the copy the sheet had before the first one arrived back.
+    val cat = mapOf("category" to "Food", "categoryConfirmed" to true, "updatedAt" to 9L)
+    val notExpense = mapOf("notExpense" to true)
+    val paidFrom = mapOf("account" to "HDFC", "accountId" to "A1", "card" to "None", "cardId" to "", "updatedAt" to 9L)
+    val taps = mapOf("category" to cat, "not an expense" to notExpense, "paid from" to paidFrom, "paid" to mapOf("isPaid" to true))
+    for ((first, a) in taps) {
+        for ((second, b) in taps) if (first != second)
+            check("$first, then $second in one sheet", runCatching { LoanPayments.requireFreshFields(opened, opened + a, b.keys) }.isSuccess)
+        check("$first changed elsewhere to another value refuses the same change", runCatching { LoanPayments.requireFreshFields(opened, opened + a, a.keys) }.isFailure)
+    }
+    check("category, then delete in one sheet", runCatching { del(opened, opened + cat) }.isSuccess)
+    for (changed in listOf(mapOf("amountInr" to 999.0), mapOf("dateMillis" to 5L), mapOf("type" to "INCOME"), mapOf("loanId" to "L"), mapOf("refundOf" to "r"),
+        mapOf("pendingLoanCredit" to true), mapOf("isDeleted" to true), mapOf("reversed" to true), mapOf("newField" to 1L)))
+        check("a one-tap change is refused when ${changed.keys.first()} changed", runCatching { LoanPayments.requireFreshFields(opened, opened + changed, cat.keys) }.isFailure)
+    check("an edit is still refused when only the title changed", runCatching { LoanPayments.requireFreshExpense(opened, opened + ("title" to "other")) }.isFailure)
+    check("marking deleted is recognised", LoanPayments.onlyMarksDeleted(mapOf("isDeleted" to true, "deletedAt" to 1L, "deletedByUid" to "u")))
+    check("a restore or a mixed edit is not a delete", !LoanPayments.onlyMarksDeleted(mapOf("isDeleted" to false)) &&
+        !LoanPayments.onlyMarksDeleted(mapOf("isDeleted" to true, "amountInr" to 1.0)))
+    check("path-only input is not a fresh opened expense", runCatching { LoanPayments.requireFreshExpense(mapOf("id" to "fresh"), opened) }.isFailure)
+    check("a new entry saved under its reserved id is not treated as an edit", LoanPayments.isReservedId(mapOf("id" to "n", "_private" to true)))
+    check("an opened expense is treated as an edit", !LoanPayments.isReservedId(opened))
+    check("unlinked deletion is allowed", runCatching { LoanPayments.requireUnlinkedDelete(opened) }.isSuccess)
+    for (linked in listOf(mapOf("refundAmount" to 100.0), mapOf("pendingLoanCredit" to true), mapOf("refundOf" to "p"), mapOf("refundAppliedPaise" to 100L), mapOf("importedRenewal" to true), mapOf("mergedInto" to "debit"), mapOf("loanLinkUndo" to emptyMap<String, Any?>()), mapOf("loanLinkMergedUndo" to emptyMap<String, Any?>()), mapOf("emiLinkUndo" to emptyMap<String, Any?>()), mapOf("emiLinkedAt" to now))) {
+        check("generic delete holds linked ${linked.keys.joinToString()}", runCatching { LoanPayments.requireUnlinkedDelete(opened + linked) }.isFailure)
+    }
+
     println(if (fails == 0) "ALL PASSED ($n checks)" else "FAILURES: $fails")
     if (fails > 0) System.exit(1)
 }
