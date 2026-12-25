@@ -58,6 +58,9 @@ jobs:
           python3 tools/ai-audit/check.py --self-test
           python3 tools/ai-audit/check.py
           python3 tools/android-qa/debug_fixture_gate.py
+          python3 tools/android-qa/navigation_audit.py
+          python3 tools/android-qa/route_scope_audit.py
+          python3 tools/android-qa/route_scope_audit.py --selftest
           python3 tools/release-gates/prod_gate.py
           python3 tools/release-gates/test_prod_gate.py
           python3 tools/release-notes/check.py --self-test

@@ -59,7 +59,6 @@ import com.familyhub.app.data.remote.Rec
 import com.familyhub.app.data.remote.RecordRepository
 import com.familyhub.app.ui.auth.LoginScreen
 import com.familyhub.app.ui.modules.*
-import com.familyhub.app.ui.navigation.MoreHubGrid
 import com.familyhub.app.ui.navigation.PrimaryTab
 import com.familyhub.app.ui.screens.FinanceReportExporter
 import com.familyhub.app.ui.screens.HomeDashboardScreen
@@ -451,7 +450,7 @@ class MainActivity : FragmentActivity() {
                             "finance" -> openDestination(PrimaryTab.FINANCE)
                             "family" -> openDestination(PrimaryTab.FAMILY)
                             "chats" -> openDestination(PrimaryTab.CHATS)
-                            "more" -> openDestination(PrimaryTab.MORE)
+                            "more" -> selectPrimary(PrimaryTab.EXPLORE)
                             "browse_tab" -> openDestination(PrimaryTab.BROWSE)
                             "ai_tab" -> selectPrimary(PrimaryTab.AI)
                             "apps_tab" -> selectPrimary(PrimaryTab.EXPLORE)
@@ -582,7 +581,7 @@ class MainActivity : FragmentActivity() {
                             val editParts = route?.takeIf { it.startsWith("edit:") }?.removePrefix("edit:")?.split(":", limit = 2)
                             val editKey = editParts?.getOrNull(1)
                             val moduleDef = if (editParts != null) ModuleByRoute[editParts[0]]
-                                else route?.let { if (it == "finance_all") FinanceModule else ModuleByRoute[it] }
+                                else route?.let { if (it == "finance_all") FinanceModule.copy(title = "All ledger entries") else ModuleByRoute[it] }
                             val openPageAi: (String) -> Unit = { title -> askAi(title, "") }
                             val pageAi: ((String) -> Unit)? = if (route?.startsWith("assistant") == true) null else openPageAi
                             androidx.compose.runtime.CompositionLocalProvider(com.familyhub.app.ui.ai.LocalPageAi provides pageAi) {
@@ -627,7 +626,8 @@ class MainActivity : FragmentActivity() {
                                 key(moduleDef.route, editKey) {
                                     ModuleScreen(
                                         editOnly = editKey,
-                                        overview = if (moduleDef.kind == "finance") financeOverview
+                                        showModuleSummary = route != "finance_all",
+                                        overview = if (moduleDef.kind == "finance" && route != "finance_all") financeOverview
                                             else if (moduleDef.route in com.familyhub.app.ui.family.ModuleOverviewRoutes) ({ com.familyhub.app.ui.family.ModuleOverview(moduleDef.route, envFor(currentFamily)) }) else null,
                                         def = moduleDef,
                                         familyId = activeFamilyId,
@@ -703,12 +703,8 @@ class MainActivity : FragmentActivity() {
                                     PrimaryTab.AI -> ExtraRoute(route = "ai_home", env = envFor(currentFamily))
                                     PrimaryTab.BROWSE -> ExtraRoute(route = "browser", env = envFor(currentFamily))
                                     PrimaryTab.YOU -> ExtraRoute(route = "you", env = envFor(currentFamily))
-                                    PrimaryTab.MORE -> MoreHubGrid(
-                                        onNavigate = navigate,
-                                        order = userDoc.stringList("moduleOrder"),
-                                        hidden = userDoc.stringList("hiddenModules").toSet(),
-                                        onEdit = { navigate("arrange") }
-                                    )
+                                    // Keep the legacy enum for saved state compatibility, but render the canonical library.
+                                    PrimaryTab.MORE -> com.familyhub.app.ui.home.AppHubScreen(envFor(currentFamily))
                                 }
                             }
                             }

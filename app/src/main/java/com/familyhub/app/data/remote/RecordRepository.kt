@@ -284,6 +284,9 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
         }
     }
 
+    /** How long a guarded change waits for the server before it is also kept on this phone. */
+    private val SERVER_ANSWER_MS = 4_000L
+
     /** What a guarded expense change writes once the current record has been checked. */
     private sealed interface ExpenseWrite {
         data class Merge(val fields: Map<String, Any?>) : ExpenseWrite
@@ -295,6 +298,8 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
      * Checks the opened record against the current one, then writes. Online the check and write share one
      * transaction. A transaction cannot run without a connection, so offline the same check uses this phone's
      * copy and the write is queued; the caller waits for the server's answer exactly as it did before.
+     * A phone can believe it is online while nothing reaches the server (weak signal, hotel Wi-Fi). Then the transaction
+     * holds the change only in memory, and closing the app would lose it: so after [SERVER_ANSWER_MS] it is queued too.
      */
     private suspend fun mutateFreshExpense(
         familyId: String, uid: String, opened: Rec,
@@ -314,11 +319,19 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
             check(auth.currentUser === account) { "The signed-in account changed." }
             return write
         }
-        suspend fun queueOffline() {
+        suspend fun queueOffline(afterAttempt: Boolean = false) {
+            // A slow delete may have arrived after all. The open record was on this phone, so if it is gone now, it was deleted.
+            val removing = afterAttempt && runCatching { plan(opened) }.getOrNull() == ExpenseWrite.Remove
             val cached = try { ref.get(com.google.firebase.firestore.Source.CACHE).await() }
             catch (x: com.google.firebase.firestore.FirebaseFirestoreException) {
+                if (removing) return
                 throw IllegalStateException("This transaction is not on the phone yet. Try again when online.")
             }
+            if (removing && !cached.exists()) return
+            // The slow attempt may have arrived after all. Then this phone already shows the change, and it is not a conflict.
+            val fields = if (afterAttempt) planned(plan, opened) else null
+            if (fields != null && com.familyhub.app.money.LoanPayments.alreadySaved(cached.data.orEmpty(),
+                    fields.filterValues { it !is FieldValue }, fields.filterValues { it is FieldValue }.keys)) return
             when (val w = checked(cached)) {
                 is ExpenseWrite.Merge -> ref.set(w.fields, SetOptions.merge())
                 is ExpenseWrite.Update -> ref.update(w.fields)
@@ -328,7 +341,8 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
         // Known to be offline: queue at once, so the change is on the phone before the app can be closed.
         if (!SyncStatus.flow.value.online) { queueOffline(); return }
         try {
-            firestore.runTransaction { tx ->
+            // The attempt itself is not cancelled. If it still arrives, it writes the same values once more, or is refused.
+            val answered = kotlinx.coroutines.withTimeoutOrNull(SERVER_ANSWER_MS) { firestore.runTransaction { tx ->
                 if (account != null) tx.checkFinanceScope(auth, account, familyId, personal)
                 when (val w = checked(tx.get(ref))) {
                     is ExpenseWrite.Merge -> tx.set(ref, w.fields, SetOptions.merge())
@@ -336,11 +350,19 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
                     ExpenseWrite.Remove -> tx.delete(ref)
                 }
                 null
-            }.await()
+            }.await(); true }
+            if (answered == null) queueOffline(afterAttempt = true)
         } catch (e: com.google.firebase.firestore.FirebaseFirestoreException) {
             if (e.code != com.google.firebase.firestore.FirebaseFirestoreException.Code.UNAVAILABLE) throw e
             queueOffline()
         }
+    }
+
+    /** The fields this change writes, or null when it removes the record or cannot be planned from the opened copy. */
+    private fun planned(plan: (Rec) -> ExpenseWrite, opened: Rec): Map<String, Any?>? = when (val w = runCatching { plan(opened) }.getOrNull()) {
+        is ExpenseWrite.Merge -> w.fields
+        is ExpenseWrite.Update -> w.fields
+        else -> null
     }
 
     private fun renewalClaims(raw: Any?): Map<String, String> = (raw as? Map<*, *>)?.mapNotNull { (key, value) ->

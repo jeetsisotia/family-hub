@@ -167,7 +167,9 @@ fun ModuleScreen(
      * Edit one record only: its exact scoped key ("private:<id>" or "family:<id>", as Ledger.instrumentRouteKey). Only
      * that record's editor opens; Cancel and a successful Save both return to the screen that opened it.
      */
-    editOnly: String? = null
+    editOnly: String? = null,
+    /** List-only destinations keep records and forms without a second dashboard. */
+    showModuleSummary: Boolean = true
 ) {
     // Section access set by a Family Admin (the security rules enforce the same levels).
     val access by com.familyhub.app.family.AccessState.flow.collectAsState()
@@ -490,14 +492,11 @@ fun ModuleScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(bottom = 10.dp)) {
                         overview?.invoke()
                         if (def.typeValue == "memory") MemoriesHeader(records, onOpen)
-                        ModuleHeader(def, records, monthlyBudget, isOwner, onSaveBudget)
+                        if (showModuleSummary) ModuleHeader(def, records, monthlyBudget, isOwner, onSaveBudget)
                         if (def.kind == "settle") {
                             key(uid, familyId) {
                                 SettleHeader(records, settlementRoster, ::recordSettlement, canRecordFamily = !viewOnly)
                             }
-                        }
-                        if (def.kind == "finance" && onOpen != null) {
-                            com.familyhub.app.ui.money.MoneyShortcuts(onOpen)
                         }
                     }
                 }

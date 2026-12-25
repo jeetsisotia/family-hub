@@ -6,6 +6,8 @@ import {RECORD_GROUPS, RECORD_SPECS} from "../../web/record-catalog.mjs";
 
 const webApp = readFileSync("web/app.js", "utf8");
 const android = readFileSync("app/src/main/java/com/familyhub/app/ui/home/YouScreen.kt", "utf8");
+const androidSettings = readFileSync("app/src/main/java/com/familyhub/app/ui/modules/FamilyScreens.kt", "utf8");
+const androidRoutes = readFileSync("app/src/main/java/com/familyhub/app/ui/ExtraRoutes.kt", "utf8");
 const androidHome = readFileSync("app/src/main/java/com/familyhub/app/ui/home/HomeScreen.kt", "utf8");
 const androidSections = android.split("val LIBRARY: List<LibCategory> = listOf(")[1]?.split("\n/**")[0];
 
@@ -31,11 +33,22 @@ test("Android hub groups are unique and retain original working routes", () => {
   assert.equal(routes.length, new Set(routes).size, "no duplicate direct routes");
   for (const required of [
     "assistant", "chats", "family", "finance", "health_hub", "browser", "services",
-    "connectors", "agent", "agent_cab", "agent_jobs", "planner", "meeting_notes", "calls", "omni", "ai_providers", "career_profile",
-    "money_intel", "home_hub", "life_hub", "app_design", "privacy", "approvals",
+    "agent", "agent_cab", "agent_jobs", "planner", "meeting_notes", "calls", "omni", "career_profile",
+    "money_intel", "approvals",
     "tools", "places", "wishlist", "orders", "agent_trip", "projects", "knowledge",
-    "research", "flashcards", "study", "capture_inbox", "model_lab", "plugins"
+    "research", "flashcards", "study", "capture_inbox", "model_lab"
   ]) assert.ok(routes.includes(required), `missing existing Android route: ${required}`);
+  // Build 373 moved these out of Explore. Each must stay one tap away in Settings or You.
+  for (const route of ["connectors", "ai_providers", "app_design", "plugins"]) {
+    assert.ok(!routes.includes(route), `duplicated between Explore and Settings: ${route}`);
+    assert.ok(androidSettings.includes(`onOpen("${route}")`), `missing Settings entry: ${route}`);
+  }
+  assert.ok(!routes.includes("privacy"), "duplicated between Explore and You: privacy");
+  assert.match(android, /Triple\("privacy", "Privacy & security"/, "missing You entry: privacy");
+  // The old hub pages have no tile, but saved links to them must still open Explore.
+  for (const route of ["home_hub", "life_hub"]) {
+    assert.match(androidRoutes, new RegExp(`"${route}"[^\\n]*-> com\\.familyhub\\.app\\.ui\\.home\\.AppHubScreen\\(`), `old link no longer opens: ${route}`);
+  }
   assert.match(android, /routeVisible\(item\.route, access\)/, "existing access filter preserved");
   assert.match(android, /env\.navigate\(item\.route\)/, "existing navigation preserved");
 });
