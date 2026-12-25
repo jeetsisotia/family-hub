@@ -2026,10 +2026,11 @@ test('W37 outgoing dissolve sampler uses previous playback clock and releases fr
  const ctx={editorCore:m,clipSpeed:m.clipSpeed,sources:new Map([['a',{url:'blob:a'}]]),AbortController,setTimeout,clearTimeout,
   document:{createElement:tag=>{if(tag==='video')return probe;const image={};images.push(image);return image;}},loadVideo:async()=>{},seekVideo:async(p,t)=>{p.currentTime=t;times.push(t);},
   signalCheck:s=>{if(s?.aborted)throw Error('cancelled');},acquireDecoderFrame81:async v=>({source:v,release(){}}),drawFrame:(v,_s,c,tr,skip)=>{assert.equal(c,previous);assert.equal(tr,null);assert.equal(skip,true);return true;},
+  inFrame92:(t,end)=>Math.min(end-1e-6,t+.001),pictureTimes92:async()=>null,rightPicture92:async()=>{},
   decodeOverlayImage:async()=>{throw Error('Generated dissolve must not require the image decoder.');},unload:()=>unloaded++};
  runInNewContext(script.slice(script.indexOf('async function prepareDissolveFrames('),script.indexOf('let layerSelection=')),ctx);
  const result=await ctx.prepareDissolveFrames(previous,incoming,640,360,new AbortController().signal);
- assert.equal(result.duration,1);assert.equal(result.frames.length,12);assert.equal(times[0],6);assert.ok(Math.abs(times.at(-1)-(6+11/6))<1e-9);assert.equal(unloaded,1);
+ assert.equal(result.duration,1);assert.equal(result.frames.length,12);assert.ok(Math.abs(times[0]-6.001)<1e-9);assert.ok(Math.abs(times.at(-1)-(6.001+11/6))<1e-9);assert.equal(unloaded,1);
  assert.equal(new Set(result.frames.map(f=>f.image)).size,12);
  assert.ok(result.frames.every(f=>f.image.width===320&&f.image.height===180));
  result.frames.forEach(f=>f.close());assert.ok(images.every(i=>i.width===1&&i.height===1));

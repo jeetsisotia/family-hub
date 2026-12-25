@@ -1,7 +1,7 @@
 import { LIMITS, newProject, validateSource, validateFileSize, advanceRecordingBytes, addClip, editClip, splitClip, moveClip, removeClip,
   clipSpeed, clipDuration, totalDuration, buildTimeline, locateTimelineTime, timelineTimeForClip, appendHistory, unreferencedSourceIds, gradeFilter, setProjectAspect, projectFrameSize, fitFrame, exportPlan, originalCopyPlan, originalCopyFile, mediaFileType, pickMime, BASIC_KEYS, TONE_KEYS, NEUTRAL, applyTone } from './video-editor-core.mjs';
 import * as editorCore from './video-editor-core.mjs';
-import {verifyContainer55,recordedFrameTimes88,verifyRecordedFrames88,finalizeRecordedWebm82,compatibilityPreset55,verificationLabel55,compatibility90} from './video-export-verify.mjs';
+import {verifyContainer55,inspectOriginal92,longestPause92,recordedFrameTimes88,verifyRecordedFrames88,finalizeRecordedWebm82,compatibilityPreset55,verificationLabel55,compatibility90} from './video-export-verify.mjs';
 
 const $ = id => document.getElementById(id), player=$('player'), canvas=$('preview');
 const sources=new Map();
@@ -798,7 +798,9 @@ function exportChoice(){
       return {mode:p.clips.length>1?'sequence':'speed',plan,mime:fit(plan)};
     }
     if(p.clips.some(c=>c.rampStep)){
-      const plan=optimize(editorCore.experimentalRampExportPlan(p));if(!plan.segments.every(s=>sources.has(s.clip.source.id)))return reject('Missing source media. Relink the original files.');
+      if(!exactHere92())return reject(noExact92);
+      const plan=optimize(editorCore.experimentalRampExportPlan(p));if(plan.requirePowerEfficient)return reject('A changed speed cannot use power-efficient encoding. Choose Browser-managed.');
+      if(!plan.segments.every(s=>sources.has(s.clip.source.id)))return reject('Missing source media. Relink the original files.');
       return {mode:'ramp',plan,mime:fit(plan)};
     }
     if(typeof editorCore.audioExportPlan==='function'&&editorCore.hasAudioEdits(p)){
@@ -3352,10 +3354,11 @@ async function prepareDissolveFrames(previous,incoming,width,height,signal){
     if(probe.duration!==previous.source.duration||probe.videoWidth!==previous.source.width||probe.videoHeight!==previous.source.height)throw new Error('Previous clip metadata changed.');
     const scale=Math.min(1,320/Math.max(width,height));
     const w=Math.max(2,Math.round(width*scale)),h=Math.max(2,Math.round(height*scale));
+    const times=await pictureTimes92(previous.source.id,controller.signal);
     const count=Math.max(1,Math.ceil(duration*12)),rate=clipSpeed(previous),start=previous.end-duration*rate;
     for(let i=0;i<count;i++){
-      const at=Math.max(previous.start,Math.min(previous.end-.001,start+i/count*duration*rate));
-      await seekVideo(probe,at,controller.signal);signalCheck(controller.signal);
+      const at=inFrame92(Math.max(previous.start,Math.min(previous.end-.001,start+i/count*duration*rate)),previous.end);
+      await seekVideo(probe,at,controller.signal,.0005);signalCheck(controller.signal);await rightPicture92(probe,times,at,controller.signal);
       // These are generated, bounded frames, not encoded image imports.
       // A private canvas per sample avoids optional native ImageBitmap
       // conversion and contention with the shared still-image decoder.
@@ -3752,8 +3755,38 @@ function clear(event){
   $('export-panel').hidden=true;$('files').value='';$('time').textContent='0:00 / 0:00';sync();status('Project discarded. Original files are untouched.');
 }
 $('clear').onclick=()=>{if((!sources.size&&!draftJob)||confirm('Discard the temporary project? Original files will not be changed.'))clear();};
+// A call, a locked screen or another app hides the page. An exact render waits
+// at the picture it had reached; a real-time recording starts again. If the
+// phone took the encoder away meanwhile, the exact render starts again too.
+let exportKeeps92=false,exportExact92=false,exportLeft92=false;
+function pageVisible92(signal){
+  return document.hidden?new Promise((resolve,reject)=>{
+    const done=()=>{if(document.hidden&&!signal.aborted)return;document.removeEventListener('visibilitychange',done);signal.removeEventListener('abort',done);signal.aborted?reject(aborted()):resolve();};
+    document.addEventListener('visibilitychange',done);signal.addEventListener('abort',done);
+  }):Promise.resolve();
+}
+async function exportThroughBreaks92(p,plan,mime,signal,onProgress){
+  exportKeeps92=true;let wake=null;
+  try{
+    for(let restarts=0;;restarts++){
+      const attempt=new AbortController(),cancel=()=>attempt.abort();exportLeft92=false;
+      const moved=()=>{
+        if(document.hidden){exportLeft92=true;if(!exportExact92)attempt.abort();}
+        else{if(typeof releaseExportWake66==='function')releaseExportWake66(wake);wake=typeof requestExportWake66==='function'?requestExportWake66():null;if(exportExact92)status('Export continues where it stopped. Keep this page open.');}
+      };
+      signal.addEventListener('abort',cancel,{once:true});if(signal.aborted)cancel();document.addEventListener('visibilitychange',moved);
+      try{return await renderExport82(p,plan,mime,attempt.signal,onProgress);}
+      catch(error){if(signal.aborted||!exportLeft92||restarts>=5)throw error;}
+      finally{signal.removeEventListener('abort',cancel);document.removeEventListener('visibilitychange',moved);}
+      await pageVisible92(signal);signalCheck(signal);onProgress?.(0);
+      status('The page was left, so the export starts again. Your edit is safe. Keep this page open.');
+    }
+  }finally{exportKeeps92=false;if(typeof releaseExportWake66==='function')releaseExportWake66(wake);}
+}
+// Closing the page would lose a running export.
+window.addEventListener('beforeunload',event=>{if(exportKeeps92){event.preventDefault();event.returnValue='';}});
 window.addEventListener('pagehide',clear);
-document.addEventListener('visibilitychange',()=>{if(document.hidden){if(typeof releaseExportWake66==='function'&&typeof exportWakeLease66!=='undefined')releaseExportWake66(exportWakeLease66);if(typeof flushRecovery63==='function')void flushRecovery63();if(typeof flushAutosave90==='function')void flushAutosave90();if(typeof effectsJob!=='undefined')effectsJob?.abort();if(typeof smartJob!=='undefined')smartJob?.abort();if(typeof transcriptJob!=='undefined')transcriptJob?.abort();if(typeof translationCheck!=='undefined'){translationCheck?.abort();translationCheck=null;}if(typeof captionRecognitionJob!=='undefined')captionRecognitionJob?.abort();if(typeof cancelSubtitleTrim==='function')cancelSubtitleTrim();invalidateAdvancedPreview();previewStop();exportAbort?.abort();if(analysisAbort||autoEditResult)interruptAutoEdit('Auto Edit cleared when page was hidden. Analyze again.');}else if(current()&&Object.hasOwn(current(),'advancedGrade'))paint();if(typeof syncExportAvailability68==='function')syncExportAvailability68();syncAutoEdit();syncAdvancedUI();syncTimelineEdits();if(typeof syncProjectTransport==='function')syncProjectTransport();if(typeof syncAudioUI==='function')syncAudioUI();if(typeof syncVisualLayerUI==='function')syncVisualLayerUI();if(typeof syncTranscriptUI==='function')syncTranscriptUI();if(typeof syncSmartUI==='function')syncSmartUI();if(typeof syncEffectsUI==='function')syncEffectsUI();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){if(typeof releaseExportWake66==='function'&&typeof exportWakeLease66!=='undefined')releaseExportWake66(exportWakeLease66);if(typeof flushRecovery63==='function')void flushRecovery63();if(typeof flushAutosave90==='function')void flushAutosave90();if(typeof effectsJob!=='undefined')effectsJob?.abort();if(typeof smartJob!=='undefined')smartJob?.abort();if(typeof transcriptJob!=='undefined')transcriptJob?.abort();if(typeof translationCheck!=='undefined'){translationCheck?.abort();translationCheck=null;}if(typeof captionRecognitionJob!=='undefined')captionRecognitionJob?.abort();if(typeof cancelSubtitleTrim==='function')cancelSubtitleTrim();invalidateAdvancedPreview();previewStop();if(!(typeof exportKeeps92!=='undefined'&&exportKeeps92))exportAbort?.abort();if(analysisAbort||autoEditResult)interruptAutoEdit('Auto Edit cleared when page was hidden. Analyze again.');}else if(current()&&Object.hasOwn(current(),'advancedGrade'))paint();if(typeof syncExportAvailability68==='function')syncExportAvailability68();syncAutoEdit();syncAdvancedUI();syncTimelineEdits();if(typeof syncProjectTransport==='function')syncProjectTransport();if(typeof syncAudioUI==='function')syncAudioUI();if(typeof syncVisualLayerUI==='function')syncVisualLayerUI();if(typeof syncTranscriptUI==='function')syncTranscriptUI();if(typeof syncSmartUI==='function')syncSmartUI();if(typeof syncEffectsUI==='function')syncEffectsUI();});
 
 // Real-time recording is not an offline renderer: fail closed on material
 // gaps or decoder interruptions instead of exporting a stretched/frozen frame.
@@ -4135,6 +4168,7 @@ async function recordSequence(plan,mime,signal,onProgress){
           blob=finalized;
         }
       }
+      await verifyRecordedSound92(blob,plan,signal);
       signalCheck(signal);diskTransferred=!!disk;return {blob,ext:type.toLowerCase().startsWith('video/mp4')?'mp4':'webm',duration:decodedDuration,verification,...(disk?{release:()=>disk.dispose()}: {})};
     }finally{unload(probe);URL.revokeObjectURL(url);}
   }catch(error){
@@ -4151,6 +4185,18 @@ async function recordSequence(plan,mime,signal,onProgress){
       closeSegment();try{mixOutput?.disconnect();}catch{}stream?.getTracks().forEach(t=>t.stop());dest?.stream.getTracks().forEach(t=>t.stop());
       out.width=out.height=1;await audio.close().catch(()=>{});
     }catch(e){if(disk&&diskTransferred)resultCleanup54=disk.dispose().catch(()=>{});throw e;}
+  }
+}
+// Refuse a silent recording of a project that has sound. Files over 64 MB are
+// not read back whole on a phone; exact rendering checks its sound at any size.
+async function verifyRecordedSound92(blob,plan,signal){
+  const Offline=window.OfflineAudioContext||window.webkitOfflineAudioContext;if(!Offline||blob.size>64*1024*1024)return;
+  const {audible92}=await import('./video-offline-export.mjs'),read=async file=>{const bytes=await file.arrayBuffer();signalCheck(signal);try{return await new Offline(2,1,44100).decodeAudioData(bytes);}catch{return null;}finally{signalCheck(signal);}};
+  const saved=await read(blob);if(!saved||audible92(saved,0,saved.duration,.001))return;
+  const heard=(plan.audioMix??(plan.segments??[{clip:plan.clip}]).map(s=>({source:s.clip.source,start:s.clip.start,end:s.clip.end,volume:s.clip.volume??1}))).filter(t=>t.volume>0&&!t.audio?.muted&&!t.audio?.keyframes?.length);
+  for(const id of new Set(heard.map(t=>t.source.id))){
+    const file=sources.get(id)?.file;if(!file||file.size>64*1024*1024)continue;const buffer=await read(file);
+    if(buffer&&heard.some(t=>t.source.id===id&&audible92(buffer,t.start,t.end,.02/t.volume)))throw new Error('The recording came out without sound. No file was saved.');
   }
 }
 // Preserve cancellation while identifying which native decoder operation
@@ -4197,7 +4243,7 @@ async function renderExport82(p,plan,mime,signal,onProgress){
     if(exact){
       status('Rendering every picture with exact timing. This can take longer than the video. Keep this page open.');
       try{return {...await recordOffline52(exact,'video/'+format,signal,onProgress),preferredExact91:true};}
-      catch(error){signalCheck(signal);if(document.hidden||plan.exactOnly92)throw error;tried=error;onProgress?.(0);status('Exact rendering did not work here. Trying a checked real-time recording.');}
+      catch(error){signalCheck(signal);if(document.hidden||typeof exportLeft92!=='undefined'&&exportLeft92||plan.exactOnly92)throw error;tried=error;onProgress?.(0);status('Exact rendering did not work here. Trying a checked real-time recording.');}
     }
   }
   // Never record what only exact rendering can mix.
@@ -4221,16 +4267,40 @@ async function renderExport82(p,plan,mime,signal,onProgress){
 // 2/30 s showed the picture before it: every third one was repeated and the next
 // lost. One millisecond later is the same picture at any supported frame rate.
 const inFrame92=(time,end)=>Math.min(end-1e-6,time+.001);
+// A busy device can report a finished seek while the player still shows the
+// picture before it. Each picture carries its own time, so an old one is known
+// by its age: older than the longest pause between pictures around there.
+async function pictureTimes92(id,signal){
+  const file=sources.get(id)?.file;if(!file)return null;
+  try{const times=await recordedFrameTimes88(file,{format:/webm/i.test(file.type)||/\.webm$/i.test(file.name)?'webm':'mp4',signal});return times.length>1?times:null;}
+  catch{signalCheck(signal);return null;}
+}
+async function rightPicture92(video,times,at,signal){
+  if(!times||typeof window.VideoFrame!=='function')return;
+  const longest=longestPause92(times,at);
+  const shown=()=>{let f;try{f=new window.VideoFrame(video);return f.timestamp/1e6;}catch{return null;}finally{f?.close();}};
+  const old=t=>t!==null&&at-t>longest+.0005;
+  const settle=async(ms,done)=>{const until=performance.now()+ms;let t=shown();while(!done(t)&&performance.now()<until){await new Promise(resolve=>setTimeout(resolve,4));signalCheck(signal);t=shown();}return t;};
+  const first=await settle(150,t=>!old(t));if(!old(first))return;
+  // Go elsewhere and come back. The same picture again means the file really
+  // has nothing newer there, for example when its sound runs longer.
+  const away=at>.5?at-.5:Math.min(video.duration-.001,at+.5);
+  await seekVideo(video,away,signal,.0005);const other=await settle(1000,t=>t===null||t!==first);
+  await seekVideo(video,at,signal,.0005);const again=await settle(1000,t=>!old(t));
+  if(old(again)&&(again!==first||other===first))throw new Error('The player kept showing an older picture. No file was saved. Close other apps and try again.');
+}
 async function recordOffline52(plan,mime,signal,onProgress){
   editorCore.validateRecordingSize51(plan);
   const mod=await import('./video-offline-export.mjs'),out=document.createElement('canvas');out.width=plan.width;out.height=plan.height;
-  let video=null,index=-1,transition=null,disk=null,kept=false;
+  let video=null,index=-1,transition=null,disk=null,kept=false,times=null;const known=new Map();exportExact92=true;
   const close=()=>{transition?.frames.forEach(f=>f.close());transition=null;if(video)unload(video);video=null;};
   try{
     let audio=null;
     if(plan.offlineAudio53){
       const pcm=plan.stream54||plan.blockAudio88?await mod.longAudio86(plan,id=>{const file=sources.get(id)?.file;if(!file)throw new Error('Source missing.');return file;},{signal}):await localExportAudioWork(inner=>renderExportAudio(plan,inner,true),signal);
-      audio=await mod.encodeAudio53(plan,pcm,{format:mime.slice(6),signal,onProgress:x=>onProgress?.(x*.15)});
+      const meter=mod.loudness92();
+      audio=await mod.encodeAudio53(plan,mod.meteredPcm92(pcm,meter),{format:mime.slice(6),signal,onProgress:x=>onProgress?.(x*.15)});
+      await mod.verifySound92(audio,meter,{format:mime.slice(6),signal});
     }
     if(plan.stream54){
       const storage=await import('./video-export-storage.mjs');
@@ -4238,7 +4308,7 @@ async function recordOffline52(plan,mime,signal,onProgress){
       disk=await storage.openDiskExport54({limit:plan.recordingByteLimit??editorCore.EXPORT54_LIMITS.bytes,signal});signalCheck(signal);
     }
     const r=await mod.encodeOffline52(plan,{format:mime.slice(6),hardware:plan.hardware52,signal,audio,sink:disk,onProgress:plan.offlineAudio53?x=>onProgress?.(.15+.85*x):onProgress,draw:async f=>{
-      signalCheck(signal);const clip=plan.segments[f.index].clip;
+      signalCheck(signal);if(document.hidden)await pageVisible92(signal);const clip=plan.segments[f.index].clip;
       if(index!==f.index){
         close();const src=sources.get(clip.source.id);if(!src)throw new Error('Source missing.');
         // A cross-dissolve blends generated outgoing frames over the first part of this clip. They are
@@ -4247,18 +4317,20 @@ async function recordOffline52(plan,mime,signal,onProgress){
         video=document.createElement('video');video.preload='auto';video.muted=true;video.playsInline=true;
         await offlineDecodeStep75('Offline source '+(f.index+1)+' metadata',signal,()=>loadVideo(video,src.url,signal));
         if(video.videoWidth!==clip.source.width||video.videoHeight!==clip.source.height||video.duration+.005<clip.end)throw new Error('Source metadata changed.');
+        if(!known.has(clip.source.id))known.set(clip.source.id,await pictureTimes92(clip.source.id,signal));times=known.get(clip.source.id);
         index=f.index;
       }
       const at=inFrame92(f.sourceTime,clip.end);
       await offlineDecodeStep75('Offline source '+(f.index+1)+' frame '+f.timestamp+' µs',signal,()=>seekVideo(video,at,signal,.0005));
       signalCheck(signal);if(video.seeking||Math.abs(video.currentTime-at)>.05)throw new Error('Offline frame could not be decoded.');
+      await rightPicture92(video,times,at,signal);
       const decoded=await acquireDecoderFrame81(video,clip.source,at,signal);
       try{if(!(transition?drawFrame(decoded.source,out,clip,transition):drawFrame(decoded.source,out,clip)))throw new Error('Offline frame could not be decoded.');}finally{decoded.release();}
       return out;
     }});
     signalCheck(signal);const verification=await verifyContainer55(r.blob,{format:mime.slice(6),audio:!!plan.offlineAudio53,signal});
     await verifyOfflineDecode75(r,plan,signal);kept=true;return {...r,verification,...(disk?{release:()=>disk.dispose()}:{})};
-  }finally{close();out.width=out.height=1;if(disk&&!kept)resultCleanup54=disk.dispose().catch(()=>{});}
+  }finally{exportExact92=false;close();out.width=out.height=1;if(disk&&!kept)resultCleanup54=disk.dispose().catch(()=>{});}
 }
 
 async function probeEncoder51(plan,mime,signal){
@@ -4397,7 +4469,7 @@ async function runExportQueue51(){
       $('export-panel').hidden=false;$('progress').value=0;sync();status('Rendering queued export locally. Keep this page open.');
       try{
         const {plan,mime}=j.choice,available=budget.available;
-        const r=await renderExport82(j.project,{...plan,recordingByteLimit:available},mime,controller.signal,p=>{if(token===generation){j.progress=p;$('progress').value=p;const el=$('queueProgress51_'+j.id);if(el)el.value=p;}});
+        const r=await (typeof exportThroughBreaks92==='function'?exportThroughBreaks92:renderExport82)(j.project,{...plan,recordingByteLimit:available},mime,controller.signal,p=>{if(token===generation){j.progress=p;$('progress').value=p;const el=$('queueProgress51_'+j.id);if(el)el.value=p;}});
         if(token!==generation)return;signalCheck(controller.signal);
         q.complete(j,new File([r.blob],'sarah-queued-'+j.id.slice(0,8)+'.'+r.ext,{type:r.blob.type}));j.verification=r.verification??null;j.duration=r.duration;j.timingFallback82=r.timingFallback82===true;status(r.timingFallback82?'Queued video ready to save. It was re-rendered frame by frame because '+(r.unverified88?'the real-time recording could not be verified':'real-time recording could not keep up')+'.':'Queued video ready to save.');
       }catch(e){if(token!==generation)return;q.fail(j,controller.signal.aborted?'Export cancelled. No partial file saved.':errorText(e),controller.signal.aborted);status(j.error+' Queue paused.');break;}
@@ -4464,6 +4536,7 @@ function initExport51(){
 }
 
 function showResult(file,details){
+  if($('compatible92'))$('compatible92').hidden=true;
   resultFile=file;resultUrl=URL.createObjectURL(file);
   $('download').href=resultUrl;$('download').download=file.name;$('result').hidden=false;
   $('result-details').textContent=details;
@@ -4482,9 +4555,18 @@ $('export').onclick=async()=>{
   if(choice.mode==='original'){
     try{
       const src=sources.get(choice.original.source.id);
-      const file=originalCopyFile(project(),src?.file);
-      showResult(file,choice.original.source.width+' × '+choice.original.source.height+' · '+choice.original.source.duration.toFixed(2)+' s · '+(file.size/1048576).toFixed(1)+' MB. Original bytes and metadata retained, including location if present. Share only if you intend to disclose that metadata.');
-      status('Unchanged original ready to save. No re-encoding or quality loss from copying.');
+      let file=originalCopyFile(project(),src?.file),found=null;const token=generation,p=project();
+      if(/mp4|quicktime/i.test(file.type)){
+        const controller=new AbortController();exportAbort=controller;sync();status('Checking the original for a saved location…');
+        try{found=await inspectOriginal92(file,{signal:controller.signal});}catch{if(controller.signal.aborted)throw aborted();}
+        finally{if(exportAbort===controller){exportAbort=null;sync();}}
+        if(token!==generation||p!==project())return;
+        if(found?.location)file=new File([found.blob],file.name,{type:file.type,lastModified:file.lastModified});
+      }
+      const wide=found?.codec&&!/^avc[13]$/.test(found.codec)&&$('compatible92');
+      showResult(file,choice.original.source.width+' × '+choice.original.source.height+' · '+choice.original.source.duration.toFixed(2)+' s · '+(file.size/1048576).toFixed(1)+' MB. '+(found?.location?'The place of filming and phone details were removed. Picture and sound are unchanged, and your own file keeps them.':found?'No saved location was found. Original bytes and metadata retained.':'Original bytes and metadata retained, including location if present. Share only if you intend to disclose that metadata.')+(wide?' This video is not H.264, so some phones, WhatsApp and Windows apps may not open it.':''));
+      if(wide)wide.hidden=false;
+      status(found?.location?'Video ready to save, without its location.':'Unchanged original ready to save. No re-encoding or quality loss from copying.');
     }catch(e){discardResult();status(errorText(e));}
     return;
   }
@@ -4497,7 +4579,7 @@ $('export').onclick=async()=>{
     const budget=plan.export51?editorCore.exportBudget65(plan,stored):null;
     const available=budget?.available??LIMITS.recordingBytes-stored;
     if(available<1||budget&&!budget.withinBudget)throw new Error('Insufficient export buffer. Remove saved queue results or reduce bitrate.');
-    const r=await renderExport82(project(),{...plan,recordingByteLimit:available},mime,controller.signal,p=>{$('progress').value=p;});
+    const r=await (typeof exportThroughBreaks92==='function'?exportThroughBreaks92:renderExport82)(project(),{...plan,recordingByteLimit:available},mime,controller.signal,p=>{$('progress').value=p;});
     if(token!==generation||controller.signal.aborted){if(r.release)resultCleanup54=r.release().catch(()=>{});return;}
     resultRelease54=r.release??null;
     const file=new File([r.blob],'sarah-video-edited.'+r.ext,{type:r.blob.type});
@@ -4507,6 +4589,11 @@ $('export').onclick=async()=>{
   finally{if(typeof releaseExportWake66==='function')releaseExportWake66(wake);if(exportAbort===controller){exportAbort=null;$('export-panel').hidden=true;sync();}}
 };
 $('cancel').onclick=()=>exportAbort?.abort();
+if($('compatible92'))$('compatible92').onclick=()=>{
+  if(busy()||loading)return;const format=$('exportFormat51');if(!format)return;
+  format.value='mp4';format.dispatchEvent(new Event('change',{bubbles:true}));
+  if(exportChoice()?.plan)$('export').click();else{format.value='auto';format.dispatchEvent(new Event('change',{bubbles:true}));status('This browser cannot make an H.264 copy. Try Safari on iPhone, or Chrome on Android, Windows or Mac.');}
+};
 if($('discardExport54'))$('discardExport54').onclick=()=>{discardResult();status('Temporary export discarded. Original media is unchanged.');sync();};
 $('share').onclick=async()=>{if(!resultFile)return;try{await navigator.share({files:[resultFile],title:'SARAH AI video'});}catch(e){if(e.name!=='AbortError')status('Sharing unavailable. Use Save video.');}};
 function initInspector(){

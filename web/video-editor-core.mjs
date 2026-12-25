@@ -1238,7 +1238,7 @@ export function experimentalSequenceExportPlan(p){
 export function experimentalRampExportPlan(p){
   if(!p.clips.some(c=>c.rampStep)||hasAudioEdits(p))throw new Error('Stepped ramp export requires no audio edits.');
   const plan=sequenceRenderPlan(p);if(plan.segments.length>AUDIO_EXPORT_LIMITS.segments)throw new Error('Export supports up to 32 video clips.');
-  return plan;
+  return {...plan,exactOnly92:true};
 }
 export function audioExportPlan(p){return mixedAudioPlan(p,false);}
 function mixedAudioPlan(p,allowSpeed){
@@ -2837,7 +2837,7 @@ export function timingFallbackPlan82(p,plan){
   // The same reader covers speed ramps, and phone clips too large to decode whole.
   let base,blockAudio88=false;
   if(plan.stream54)base=longSequenceExportPlan54(p);
-  else if(plan.exactOnly92&&hasSpeedMix92(p))base=speedMixExportPlan92(p);
+  else if(plan.exactOnly92&&plan.audioMix)base=speedMixExportPlan92(p);
   else if(p.clips.some(c=>c.rampStep)){base=experimentalRampExportPlan(p);blockAudio88=true;}
   // One steady speed per clip uses the same pitch-preserving reader.
   else if(!hasAudioEdits(p)&&p.clips.some(c=>Object.hasOwn(c,'speed'))){

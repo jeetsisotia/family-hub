@@ -62,6 +62,10 @@ try{
    [2,4.5].forEach((t,i)=>{near(r.flashes[i],t,'flash');near(r.own.found[i].at,t,'clip beep');near(r.own.found[i].seconds,[.4,.1][i],'clip beep length');});
    [0,1.5,3,4.5].forEach((t,i)=>{near(r.music.found[i].at,t,'music beep');near(r.music.found[i].seconds,.2,'music beep length');});
    assert.ok(r.own.top>.05&&r.music.top>.05,'both sounds are audible');assert.ok(Math.max(r.chipmunk,r.slowed)<r.own.top/5,'the clip keeps its pitch');
+   // The same project with an encoder that loses the sound must not be saved.
+   await page.evaluate(()=>{const Real=window.AudioData;window.AudioData=class{constructor(o){return new Real({...o,data:new Float32Array(o.data.length)});}};});
+   await page.locator('#export').click();await page.waitForFunction(()=>/No file was saved/.test(document.querySelector('#status').textContent)&&document.querySelector('#export-panel').hidden,null,{timeout:90000});
+   assert.match(await page.locator('#status').textContent(),/sound is missing or too quiet/);assert.equal(await page.locator('#download').isVisible(),false,'no file is offered');
    assert.deepEqual(errors,[]);console.log('PASS',name,'slow and fast clips with added music keep place, length and pitch');
   }catch(e){failed++;console.log('FAIL',name,String(e.message).slice(0,600));}finally{await browser?.close();}
  }
