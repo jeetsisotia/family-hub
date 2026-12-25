@@ -340,18 +340,21 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
         }
         // Known to be offline: queue at once, so the change is on the phone before the app can be closed.
         if (!SyncStatus.flow.value.online) { queueOffline(); return }
+        val givenUp = java.util.concurrent.atomic.AtomicBoolean(false)
         try {
-            // The attempt itself is not cancelled. If it still arrives, it writes the same values once more, or is refused.
             val answered = kotlinx.coroutines.withTimeoutOrNull(SERVER_ANSWER_MS) { firestore.runTransaction { tx ->
                 if (account != null) tx.checkFinanceScope(auth, account, familyId, personal)
-                when (val w = checked(tx.get(ref))) {
+                val stored = tx.get(ref)
+                // Handed over to the queue: a late retry must not write, or it could undo a newer change that put the old value back.
+                if (givenUp.get()) return@runTransaction null
+                when (val w = checked(stored)) {
                     is ExpenseWrite.Merge -> tx.set(ref, w.fields, SetOptions.merge())
                     is ExpenseWrite.Update -> tx.update(ref, w.fields)
                     ExpenseWrite.Remove -> tx.delete(ref)
                 }
                 null
             }.await(); true }
-            if (answered == null) queueOffline(afterAttempt = true)
+            if (answered == null) { givenUp.set(true); queueOffline(afterAttempt = true) }
         } catch (e: com.google.firebase.firestore.FirebaseFirestoreException) {
             if (e.code != com.google.firebase.firestore.FirebaseFirestoreException.Code.UNAVAILABLE) throw e
             queueOffline()

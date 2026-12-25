@@ -134,7 +134,8 @@ object MedicineDoses {
     private object Notes {
         class Note(val tap: Tap, val path: String)
         private const val KEEP_MS = 30L * 24 * 3_600_000L
-        private val started = System.currentTimeMillis()
+        /** When this run of the app began, so a tap still being saved now is never taken for one left behind. */
+        private val started = System.currentTimeMillis() - (android.os.SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime())
         private fun prefs() = FirebaseApp.getInstance().applicationContext.getSharedPreferences("medicine_taps", Context.MODE_PRIVATE)
 
         /** Written through to the phone's storage before the first attempt. */
