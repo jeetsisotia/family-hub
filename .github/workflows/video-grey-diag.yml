@@ -27,11 +27,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        round: [1, 2]
-        part: ['export 5-9', 'offline 5-7']
+        include:
+          - {round: 1, part: 'export 5-9', ref: video-studio-every-picture}
+          - {round: 2, part: 'export 5-9', ref: video-studio-every-picture}
+          - {round: 1, part: 'offline 5-7', ref: video-studio-every-picture}
+          - {round: 2, part: 'offline 5-7', ref: video-studio-every-picture}
+          - {round: 3, part: 'offline 5-7', ref: e61636ed7c60bb7f5b3e5b4ae2ba1192efe3224b}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with: {ref: video-studio-every-picture, persist-credentials: false}
+        with: {ref: '${{ matrix.ref }}', persist-credentials: false}
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with: {path: diag, persist-credentials: false}
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -44,5 +48,9 @@ jobs:
         run: bash tools/web-test/video-ci-ffmpeg-macos.sh install "$RUNNER_TEMP/native-tools"
       - run: npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright@1.62.1
       - run: npx playwright install chromium webkit
-      - run: node tools/web-test/video-browser-matrix-w68.mjs ${{ matrix.part }}
+      - run: |
+          (while sleep 45; do echo "== machine $(date +%T) $(uptime | sed 's/.*load/load/') free $(vm_stat | awk '/Pages free/{print $3}')"; ps -Ao pid,pcpu,rss,etime,comm -r | sed -n 2,6p | cut -c1-150; done) & w=$!
+          node tools/web-test/video-browser-matrix-w68.mjs ${{ matrix.part }}; code=$?
+          kill $w; exit $code
+        shell: bash --noprofile --norc {0}
         timeout-minutes: 38
