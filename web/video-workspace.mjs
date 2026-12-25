@@ -177,7 +177,8 @@ export function startWorkspace91(editor){
   for(const [id,name] of TABS91){const b=make('button',{type:'button',innerHTML:icon(id)+'<span>'+name+'</span>'});b.dataset.tab=id;tabs.append(b);}
   const swap=make('div',{id:'switch91',className:'switch91'});swap.setAttribute('role','group');swap.setAttribute('aria-label','Selected clip');
   for(const [id,name] of CLIP91){const b=make('button',{type:'button',textContent:name});b.dataset.tab=id;swap.append(b);}
-  main.append(stage,make('div',{className:'panel91'},swap,sheet),tabs);
+  // It scrolls with the tools: a small phone needs the height for the picture.
+  sheet.prepend(swap);main.append(stage,make('div',{className:'panel91'},sheet),tabs);
   // Asked once, when the first videos arrive in an empty project.
   const asked=make('section',{id:'shape93',className:'shape93',hidden:true},make('h3',{textContent:'Choose a shape'}));asked.setAttribute('aria-label','Choose a shape');
   const shapes=make('div',{className:'shapes93'}),aspect=$('projectAspect');asked.append(shapes);let wish=null;
@@ -253,7 +254,9 @@ export function startWorkspace91(editor){
   const pick=(tab,index)=>{const before=place91();state.scroll[before]=sheet.scrollTop;show(tab,index);if(before!==place91())sheet.scrollTop=state.scroll[place91()]??0;};
   tabs.addEventListener('click',e=>{const b=e.target.closest('button');if(b)pick(b.dataset.tab==='edit'&&!inEdit(state.tab)?state.clip:b.dataset.tab);});
   swap.addEventListener('click',e=>{const b=e.target.closest('button');if(b)pick(b.dataset.tab);});
-  chips.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.id==='back91'){pick('edit',-1);chips.querySelector('button')?.focus({preventScroll:true});return;}pick(state.tab,Number(b.dataset.index));chips.querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'nearest'});});
+  chips.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.id==='back91'){pick('edit',-1);chips.querySelector('button')?.focus({preventScroll:true});return;}pick(state.tab,Number(b.dataset.index));chips.querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'nearest'});
+    // On a small phone the chosen tool's own controls come up, below the row of tools.
+    if(sheet.clientHeight<200&&!state.scroll[place91()])sheet.scrollTop=chips.offsetTop-sheet.offsetTop;});
   open.addEventListener('click',()=>pick(state.tab==='export'||state.tab==='menu'?state.last:'export'));
   menu.addEventListener('click',()=>pick(state.tab==='menu'?state.last:'menu'));
   for(const [id,by] of [['clipPrev91',-1],['clipNext91',1]])$(id).addEventListener('click',()=>{const all=pressed();all[all.findIndex(b=>b.getAttribute('aria-pressed')==='true')+by]?.click();});
@@ -263,6 +266,9 @@ export function startWorkspace91(editor){
   lines.addEventListener('click',()=>fold(!stage.hasAttribute('data-noline')));
   const room=()=>Math.max(120,innerHeight-(stage.offsetHeight-screen.offsetHeight)-stage.getBoundingClientRect().top-tabs.offsetHeight-120);
   const resize=(px,save=true)=>{const h=Math.round(Math.min(room(),Math.max(72,px)));stage.style.setProperty('--want91',h+'px');stage.dataset.sized='';grip.setAttribute('aria-valuemin','72');grip.setAttribute('aria-valuemax',String(Math.round(room())));grip.setAttribute('aria-valuenow',String(h));grip.setAttribute('aria-valuetext',h+' pixels high');if(save)keep('height',h);};
+  // Turning the phone or a smaller window must not push the tools off the page. The chosen size is remembered.
+  let turned=0;window.addEventListener('resize',()=>{cancelAnimationFrame(turned);turned=requestAnimationFrame(()=>{
+    if(!('sized' in stage.dataset)||stage.hasAttribute('data-full'))return;const own=Number(kept('height'));resize(stage.dataset.step==='large'?room():own||screen.offsetHeight,false);});});
   const normal=()=>{delete stage.dataset.sized;stage.style.removeProperty('--want91');keep('height','');grip.setAttribute('aria-valuenow',String(screen.offsetHeight));grip.setAttribute('aria-valuetext','Normal');};
   const step=()=>{const now=stage.dataset.step;if(now==='large'){stage.dataset.step='small';resize(96);}else if(now==='small'){delete stage.dataset.step;normal();}else{stage.dataset.step='large';resize(room());}};
   let drag=null;

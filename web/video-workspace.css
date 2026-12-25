@@ -1,7 +1,7 @@
 /* The redesigned workspace. Every rule is under [data-studio=new], so the
    current layout is untouched. The page itself never scrolls: the preview,
    playback and timeline stay put and one panel scrolls beneath them. */
-html[data-studio=new]{--bg:#0b0b12;--panel:#15151f;--input:#1e1c2b;--border:#343046;--text:#f5f3fa;--muted:#b9b7ca;--accent:#c6a8ff;--accent-ink:#21123b;--danger:#ffb5c3;--selection:#2b2140;--stage-h:min(420px,max(88px,100vh - 600px));--stage-h:min(420px,max(88px,100svh - 600px));height:100%;overflow:hidden;}
+html[data-studio=new]{--bg:#0b0b12;--panel:#15151f;--input:#1e1c2b;--border:#343046;--text:#f5f3fa;--muted:#b9b7ca;--accent:#c6a8ff;--accent-ink:#21123b;--danger:#ffb5c3;--selection:#2b2140;--stage-h:min(480px,max(88px,100vh - 448px));--stage-h:min(480px,max(88px,100svh - 448px));--fold93:82px;height:100%;overflow:hidden;}
 [data-studio=new] body{height:100vh;height:100dvh;overflow:hidden;display:flex;flex-direction:column;}
 [data-studio=new] :is(.mobile-jump66,#quick-panels,.viewer>.panel-heading,.controls>.panel-heading,#editor>legend,[data-off91]){display:none!important;}
 [data-studio=new] .top{position:static;flex:none;border:0;}
@@ -10,6 +10,8 @@ html[data-studio=new]{--bg:#0b0b12;--panel:#15151f;--input:#1e1c2b;--border:#343
 [data-studio=new] #studioMain66{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto;gap:0;padding-block:0;max-width:none;align-items:stretch;}
 [data-studio=new] .stage91{min-width:0;border-bottom:1px solid var(--border);padding-bottom:6px;}
 [data-studio=new] .screen{height:min(var(--stage-h),calc((100vw - 20px)/var(--ratio91,1.778)));border:0;background:#000;margin-inline:auto;}
+/* A hidden timeline gives its room to a tall picture; a wide one is as wide as the page already. */
+[data-studio=new] .stage91[data-noline] .screen{height:min(calc(var(--stage-h) + var(--fold93)),calc((100vw - 20px)/var(--ratio91,1.778)));}
 [data-studio=new] .stage91[data-sized] .screen{height:var(--want91);}
 [data-studio=new] .grip91{height:24px;display:grid;place-items:center;cursor:ns-resize;touch-action:none;border-radius:8px;}
 [data-studio=new] .grip91::before{content:"";width:44px;height:5px;border-radius:3px;background:#5a5a6b;}
@@ -125,13 +127,15 @@ html[data-studio=new]{--bg:#0b0b12;--panel:#15151f;--input:#1e1c2b;--border:#343
 [data-studio=new] .stage91[data-full]{position:fixed;inset:0;z-index:20;background:#000;border:0;display:flex;flex-direction:column;padding:env(safe-area-inset-top) max(10px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));}
 [data-studio=new] .stage91[data-full] .screen{flex:1;min-height:0;height:auto;width:100%;}
 [data-studio=new] .stage91[data-full] :is(.visual-timeline,.grip91){display:none;}
-@media(max-height:700px){html[data-studio=new]{--stage-h:max(84px,100vh - 474px);--stage-h:max(84px,100svh - 474px);}[data-studio=new] .stage91{padding-bottom:0;}[data-studio=new] .playbar91{margin-top:1px;}[data-studio=new] .visual-ruler{display:none;}[data-studio=new] .visual-timeline-rail[data-ruler=true]{--row91:0px;}[data-studio=new] .top-inner{padding-block:3px;}[data-studio=new] .tabs91{padding:2px 0;}[data-studio=new] .tabs91 button{min-height:46px;}}
+/* Phones: tighter bars and no time ruler, so that the picture gets the room and never
+   jumps when the address bar hides. The tools keep 160 px. Above 955 px it is at its largest anyway. */
+@media(max-height:700px),(max-height:955px) and (max-width:899px){[data-studio=new] .stage91{padding-bottom:0;}[data-studio=new] .playbar91{margin-top:1px;}[data-studio=new] .top-inner{padding-block:3px;}[data-studio=new] .tabs91{padding:2px 0;}[data-studio=new] .tabs91 button{min-height:46px;}html[data-studio=new]{--fold93:52px;--stage-h:min(480px,max(84px,100vh - 418px));--stage-h:min(480px,max(84px,100svh - 418px));}[data-studio=new] .sheet91{padding-top:2px;}[data-studio=new] .switch91{padding:0;}[data-studio=new] .chips91{padding:4px 0 2px;}[data-studio=new] .sheet91 :is(legend,h2,h3){margin-block:2px;}[data-studio=new] .visual-ruler{display:none;}[data-studio=new] .visual-timeline-rail[data-ruler=true]{--row91:0px;}}
 @media(max-width:350px){[data-studio=new] .top-inner{column-gap:4px;}[data-studio=new] .tabs91 button{font-size:11px;}}
 /* Side by side: a phone on its side, a tablet or a computer. */
 @media(min-width:900px),(orientation:landscape) and (max-height:520px){
   [data-studio=new] #studioMain66{grid-template-columns:minmax(0,1fr) minmax(300px,400px);grid-template-rows:minmax(0,1fr) auto;column-gap:14px;}
   [data-studio=new] .stage91:not([data-full]){grid-row:1/3;display:flex;flex-direction:column;min-height:0;border:0;}
-  [data-studio=new] .stage91 .screen,[data-studio=new] .stage91[data-sized] .screen{flex:1;min-height:0;height:auto;width:100%;}
+  [data-studio=new] .stage91 .screen,[data-studio=new] .stage91[data-noline] .screen,[data-studio=new] .stage91[data-sized] .screen{flex:1;min-height:0;height:auto;width:100%;}
   [data-studio=new] .grip91{display:none;}
 }
 @media(prefers-reduced-motion:reduce){[data-studio=new] *{transition:none!important;animation:none!important;}}

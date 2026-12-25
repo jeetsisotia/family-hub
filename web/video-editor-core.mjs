@@ -2460,6 +2460,16 @@ export function previewEdge66(base,mode='auto',mobile=false){
   if(!Number.isFinite(base)||base<2||base>960||!['auto','detail','eco'].includes(mode))throw new Error('Invalid preview quality.');
   return Math.min(base,mode==='eco'?480:mode==='auto'&&mobile?640:960);
 }
+// A picture that stands still is drawn as large as this screen really shows it.
+// frame: its shape; box: its place on the page in CSS pixels. Never below low.
+export function sharpPreviewEdge93(frame,box,ratio=1,low=640,limit=1440){
+  const all=[frame?.width,frame?.height,box?.width,box?.height,ratio,low,limit];
+  if(!all.every(n=>Number.isFinite(n)&&n>0))return low;
+  const shown=Math.max(frame.width,frame.height)*Math.min(box.width/frame.width,box.height/frame.height)*Math.min(3,ratio),edge=2*Math.ceil(Math.min(1440,limit,shown)/2);
+  return edge>low*1.08?edge:low;
+}
+// How large the next still picture may be, from how long this one took.
+export function sharpPreviewLimit93(edge,ms){return ms>200?Math.max(320,Math.floor(edge*Math.sqrt(160/ms))):ms<80?Math.min(1440,Math.ceil(edge*1.5)):edge;}
 export function restorationPreviewEdge(p){
   // Pixel-heavy preview uses a smaller canvas; export retains its chosen cap.
   if(p.clips.some(c=>c.effects42?.color47||c.effects42?.color48||c.effects42?.color49||c.effects42?.color50))return 480;

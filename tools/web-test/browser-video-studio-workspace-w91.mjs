@@ -114,13 +114,38 @@ try{
    assert.deepEqual(await edit(page,true),await edit(old.page,false),'same edit, same project');
    assert.deepEqual([...now.errors,...old.errors],[]);await old.context.close();await now.context.close();
    // 5. Room to edit on real phone sizes, upright and on their side.
-   await Promise.all([[390,844],[390,664],[375,553],[360,640],[360,560],[412,780],[844,340],[750,320],[1440,860]].map(async size=>{
+   await Promise.all([[390,844],[390,664],[375,553],[360,640],[360,560],[384,725],[412,765],[412,781],[412,850],[844,340],[750,320],[1440,860]].map(async size=>{
     const {context,page,errors}=await open(size,'?studio=new');await load(page);await page.locator('#tabs91 [data-tab=edit]').click();await page.waitForTimeout(200);
-    for(const t of ['edit','adjust','clipfx'])for(const m of [1]){await page.locator('#switch91 [data-tab='+t+']').click();
+    for(const t of ['media','audio','text','effects','edit','adjust','clipfx']){await page.locator((['edit','adjust','clipfx'].includes(t)?(await page.locator('#tabs91 [data-tab=edit]').click(),'#switch91'):'#tabs91')+' [data-tab='+t+']').click();
      const f=await page.evaluate(()=>{const h=s=>document.querySelector(s).getBoundingClientRect(),d=document.documentElement,s=document.querySelector('#sheet91');return {preview:Math.round(h('.screen').height),tools:s.clientHeight,down:document.scrollingElement.scrollHeight-innerHeight,side:d.scrollWidth-innerWidth,inside:s.scrollWidth-s.clientWidth,small:[...document.querySelectorAll('#tabs91 button,#switch91 button,.playbar91 button,.top button,#chips91 button')].filter(b=>b.getClientRects().length&&(b.offsetHeight<44||b.offsetWidth<44)).map(b=>b.id||b.textContent)};});
      if(t==='edit')console.log('INFO',name,size.join('x'),JSON.stringify(f));
      assert.ok(f.tools>=160,size+' '+t+': only '+f.tools+' px of tools');assert.ok(f.preview>=80,size+': preview '+f.preview);assert.ok(f.down<=0&&f.side<=0&&f.inside<=0,size+' '+t+': the page scrolls '+JSON.stringify(f));assert.deepEqual(f.small,[],size+': small buttons');}
     assert.deepEqual(errors,[]);await context.close();}));
+   // 6. A tall video on phones: large, no jump between two nearly equal screens, and sharp once it stands still.
+   {const context=await browser.newContext({viewport:{width:430,height:740},isMobile:true,hasTouch:true,deviceScaleFactor:3}),page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
+    const tall=files[0]+'.large.mp4',made=spawnSync('ffmpeg',['-nostdin','-loglevel','error','-y','-f','lavfi','-i','testsrc=s=1080x1920:r=30:d=3','-c:v','libx264','-preset','ultrafast','-pix_fmt','yuv420p',tall],{timeout:60000});assert.equal(made.status,0,String(made.stderr));
+    await page.goto(origin+'?studio=new');await page.waitForSelector('#stage91');await page.setInputFiles('#files',tall);await page.waitForFunction(()=>!document.querySelector('#editor').disabled&&!document.querySelector('#play').disabled);await page.evaluate(()=>{const e=document.querySelector('#projectAspect');e.value='9:16';e.dispatchEvent(new Event('change',{bubbles:true}));});await page.waitForFunction(()=>!document.querySelector('#editor').disabled&&!document.querySelector('#play').disabled);
+    await page.locator('#tabs91 [data-tab=edit]').click();await page.locator('#switch91 [data-tab=adjust]').click();
+    const at=()=>page.evaluate(()=>{const c=document.querySelector('#preview'),r=c.getBoundingClientRect();return {tall:r.height,tools:document.querySelector('#sheet91').clientHeight,picture:c.height,wanted:Math.min(1440,Math.min(r.height,r.width*c.height/c.width)*devicePixelRatio)};});
+    const seen=[];for(const h of [664,700,701,740,765,781,850,740]){await page.setViewportSize({width:430,height:h});await page.waitForTimeout(80);const f=await at();seen.push(f.tall);assert.ok(f.tools>=160,h+': '+f.tools+' px of tools');}
+    // An address bar that hides makes the page taller with a project open: the picture only follows.
+    assert.ok(seen[0]>=240&&seen[3]>=320,'the picture is small: '+seen);for(let i=1;i<7;i++)assert.ok(seen[i]>=seen[i-1]&&seen[i]-seen[i-1]<=90,'the picture jumps: '+seen);assert.equal(seen[7],seen[3]);
+    // With little height left, as over a keyboard, the last control of a tool can still be reached.
+    await page.setViewportSize({width:430,height:400});await page.waitForTimeout(100);
+    assert.ok(await page.evaluate(()=>{const s=document.querySelector('#sheet91'),all=[...s.querySelectorAll('input,select,button')].filter(e=>e.getClientRects().length&&!e.disabled),last=all.at(-1);last.focus();last.scrollIntoView({block:'nearest'});const r=last.getBoundingClientRect(),b=s.getBoundingClientRect();return b.height>=44&&r.top>=b.top-1&&r.top<b.bottom;}),'the last control is out of reach');
+    // Hidden players sit inside the page and are never drawn (muted pictures; a WebKit compositor crash on tall videos).
+    assert.deepEqual(await page.evaluate(()=>{const s=getComputedStyle(document.querySelector('#player')),r=document.querySelector('#player').getBoundingClientRect();return [s.opacity,r.left>=0&&r.top>=0,s.pointerEvents];}),['0',true,'none']);
+    await page.setViewportSize({width:430,height:740});await page.waitForTimeout(700);
+    const sharp=async()=>{let f;for(let i=0;i<30;i++){f=await at();if(f.picture>=f.wanted*.95)return f;await page.waitForTimeout(100);}assert.fail('not sharp: '+JSON.stringify(f));};
+    const still=await sharp();await page.evaluate(()=>document.querySelector('#play').click());await page.waitForTimeout(400);const moving=await at();assert.ok(moving.picture<=640&&moving.picture<still.picture,'plays with the light picture: '+JSON.stringify([still,moving]));
+    await page.evaluate(()=>document.querySelector('#play').click());await sharp();
+    // The sharp picture is a drawn one, not an empty canvas.
+    assert.ok(await page.evaluate(()=>{const c=document.querySelector('#preview'),d=c.getContext('2d').getImageData(0,c.height/2|0,c.width,1).data;return d.some((v,i)=>i%4!==3&&v>60);}),'the sharp picture is empty');
+    await page.locator('#stageLine91').click();assert.ok((await at()).tall>=still.tall+40,'hiding the timeline enlarges a tall picture');await page.locator('#stageLine91').click();
+    // A size chosen by hand never pushes the tools off a smaller screen, and comes back.
+    await page.locator('#stageGrip91').focus();for(let i=0;i<4;i++)await page.keyboard.press('ArrowDown');const chosen=(await at()).tall;await page.setViewportSize({width:430,height:560});await page.waitForTimeout(150);assert.ok((await at()).tools>=60,'tools stay on the page');
+    await page.setViewportSize({width:430,height:740});await page.waitForTimeout(150);assert.ok(Math.abs((await at()).tall-chosen)<=1,'the chosen size is back');
+    assert.deepEqual(errors,[]);await context.close();}
    console.log('PASS',name,'workspace');
   }catch(e){failed++;console.log('FAIL',name,String(e.message).slice(0,900));}
   finally{await browser?.close();}
