@@ -15,5 +15,7 @@ checks = {
 home = (root / "ui/money/FinanceHome.kt").read_text()
 checks["an open sheet follows the stored entry"] = "val rec = Ledger.scopedRecord(all, Ledger.id(opened), Ledger.isPersonal(opened)) ?: opened" in home
 checks["known offline queues at once"] = "if (!SyncStatus.flow.value.online) { queueOffline(); return }" in guard
+checks["a phone that only thinks it is online keeps the change too"] = "withTimeoutOrNull(SERVER_ANSWER_MS)" in guard and "if (answered == null) queueOffline(afterAttempt = true)" in guard
+checks["a slow delete that arrived is not an error"] = "if (removing) return" in guard and "if (removing && !cached.exists()) return" in guard
 for name, ok in checks.items(): print("PASS" if ok else "FAIL", name)
 sys.exit(0 if all(checks.values()) else 1)

@@ -203,7 +203,7 @@ fun CategoryPickerSheet(
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 8.dp))
             GlassInputField(
                 value = query, onValueChange = { query = it }, singleLine = true,
-                placeholder = { Text("Search categories") },
+                label = { Text("Search categories") },
                 leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
                 trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Outlined.Close, contentDescription = "Clear search") } },
                 shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()
