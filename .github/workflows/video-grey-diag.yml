@@ -23,7 +23,12 @@ jobs:
   grey:
     needs: [tools]
     runs-on: macos-26-intel
-    timeout-minutes: 25
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        round: [1, 2]
+        part: ['timeline 4-8', 'export 5-9', 'export 2-4 webkit', 'offline 5-7']
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with: {ref: video-studio-picture-retry, persist-credentials: false}
@@ -39,5 +44,5 @@ jobs:
         run: bash tools/web-test/video-ci-ffmpeg-macos.sh install "$RUNNER_TEMP/native-tools"
       - run: npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright@1.62.1
       - run: npx playwright install chromium webkit
-      - run: bash diag/tools/diag/run.sh
-        timeout-minutes: 14
+      - run: node tools/web-test/video-browser-matrix-w68.mjs ${{ matrix.part }}
+        timeout-minutes: 38
