@@ -3778,7 +3778,7 @@ function syncFraming93(block){
   $('framingPanel93').hidden=!c;mode.value=f.mode;$('framingX93').value=String(Math.round((f.x??.5)*100));$('framingY93').value=String(Math.round((f.y??.5)*100));$('framingZoom93').value=String(Math.round((f.zoom??1.5)*100));
   const moves=f.mode==='fill'||f.mode==='crop';for(const id of FRAME_CONTROLS93){const row=$(id).closest('label');row.hidden=!moves||id==='framingZoom93'&&f.mode!=='crop';$(id).disabled=block||row.hidden;}
   const held=!!c?.reframeKeys;mode.disabled=block||held;$('framingAll93').disabled=block||held||project().clips.length<2;
-  for(const id of ['turnLeft93','turnRight93','flipAcross93','flipDown93'])$(id).disabled=block;
+  for(const id of ['turnLeft93','turnRight93','flipAcross93','flipDown93','reverseClip93'])if($(id))$(id).disabled=block;
   $('framingHint93').textContent=held?'Smart crop is following the subject here. Remove it to choose the framing yourself.':f.mode==='fit'?'The whole picture, with black where it does not fill the shape.':f.mode==='fill'?'Fills the shape. The edges are cut off.':f.mode==='blur'?'The whole picture in front of a soft copy of itself.':'Closer in. Choose which part stays.';
 }
 function applyFraming93(ids,framing){
@@ -4407,7 +4407,7 @@ async function recordOffline52(plan,mime,signal,onProgress){
   try{
     let audio=null;
     if(plan.offlineAudio53){
-      const pcm=plan.stream54||plan.blockAudio88?await mod.longAudio86(plan,id=>{const file=sources.get(id)?.file;if(!file)throw new Error('Source missing.');return file;},{signal}):await localExportAudioWork(inner=>renderExportAudio(plan,inner,true),signal);
+      const pcm=plan.reverse93?await reversedSound93(plan,mod,signal):plan.stream54||plan.blockAudio88?await mod.longAudio86(plan,id=>{const file=sources.get(id)?.file;if(!file)throw new Error('Source missing.');return file;},{signal}):await localExportAudioWork(inner=>renderExportAudio(plan,inner,true),signal);
       const meter=mod.loudness92();
       audio=await mod.encodeAudio53(plan,mod.meteredPcm92(pcm,meter),{format:mime.slice(6),signal,onProgress:x=>onProgress?.(x*.15)});
       await mod.verifySound92(audio,meter,{format:mime.slice(6),signal});
@@ -4699,6 +4699,54 @@ $('export').onclick=async()=>{
   finally{if(typeof releaseExportWake66==='function')releaseExportWake66(wake);if(exportAbort===controller){exportAbort=null;$('export-panel').hidden=true;sync();}}
 };
 $('cancel').onclick=()=>exportAbort?.abort();
+// The clip's sound, last sample first. A video without sound stays silent.
+async function reversedSound93(plan,mod,signal){
+  const length=Math.round(plan.duration*plan.fps)*48000/plan.fps;let read;
+  try{const pcm=await mod.longAudio86(plan,id=>{const file=sources.get(id)?.file;if(!file)throw new Error('Source missing.');return file;},{signal});read=(at,n)=>pcm.read(at,n);await read(0,Math.min(48000,length));}
+  catch{
+    signalCheck(signal);
+    try{
+      const buffer=await localExportAudioWork(inner=>renderExportAudio(plan,inner,true),signal),planes=[0,1].map(c=>buffer.getChannelData(c));
+      read=async(at,n)=>planes.map(p=>{const out=new Float32Array(n);out.set(p.subarray(at,Math.min(p.length,at+n)));return out;});
+    }catch{
+      signalCheck(signal);const c=current();if(c&&c.volume>0&&!c.audio?.muted)throw new Error('The sound of this video could not be read, or it has none. Mute the clip, then reverse it. Nothing was changed.');
+      read=async(at,n)=>[new Float32Array(n),new Float32Array(n)];
+    }
+  }
+  return {sampleRate:48000,numberOfChannels:2,length,read:editorCore.reversePull93(read,length)};
+}
+async function reverseClip93(){
+  if(busy()||loading||!previewReady||document.hidden)return;
+  const c=current(),box=$('reverseJob93'),bar=$('reverseProgress93'),token=generation;if(!c)return;
+  const problem=editorCore.reverseProblem93(c);if(problem){status(problem);return;}
+  if(typeof window.VideoEncoder!=='function'||typeof window.AudioEncoder!=='function'){status('This browser cannot make a reversed copy. Try a current Safari, Chrome or Edge.');return;}
+  previewStop();discardResult();const p=project(),controller=new AbortController(),signal=controller.signal;exportAbort=controller;
+  const wake=typeof requestExportWake66==='function'?requestExportWake66():null;let url=null,probe=null,next=null;
+  bar.value=0;box.hidden=false;sync();status('Making a reversed copy. This can take longer than the clip. Keep this page open.');
+  try{
+    const m=await import('./video-offline-export.mjs'),times=await pictureTimes92(c.source.id,signal),fps=times&&(times.length-1)/(times.at(-1)-times[0])>45?60:30;
+    let plan=null,format=null;
+    for(const profile of ['uhd','fullhd','standard']){
+      const at=editorCore.reversePlan93(c,fps,profile);
+      for(const f of ['mp4','webm'])if(!format&&await m.supportedEncoder52(at,f,'no-preference')&&await m.supportedAudioEncoder53(at,f)){plan=at;format=f;}
+      signalCheck(signal);if(format)break;
+    }
+    if(!format)throw new Error('This browser has no video encoder for a reversed copy. Nothing was changed.');
+    const r=await recordOffline52(plan,'video/'+format,signal,x=>{bar.value=x;});signalCheck(signal);
+    const id=uuid(),file=new File([r.blob],c.source.name.replace(/\.[^.]*$/,'').slice(0,150)+' (reversed).'+format,{type:'video/'+format});
+    probe=document.createElement('video');probe.playsInline=true;probe.preload='metadata';url=URL.createObjectURL(file);await loadVideo(probe,url,signal);
+    if(token!==generation||p!==project())return;
+    next=editorCore.useReversed93(p,c.id,{id,name:file.name,type:file.type,size:file.size,duration:probe.duration,width:probe.videoWidth,height:probe.videoHeight});
+    sources.set(id,{file,url});url=null;
+  }catch(e){next=null;if(token===generation)status(signal.aborted?'Reversing cancelled. Nothing was changed.':/Nothing was changed/.test(errorText(e))?errorText(e):'The reversed copy could not be made. Nothing was changed. '+errorText(e));}
+  finally{
+    if(probe)unload(probe);if(url)URL.revokeObjectURL(url);if(typeof releaseExportWake66==='function')releaseExportWake66(wake);
+    if(exportAbort===controller)exportAbort=null;box.hidden=true;sync();
+  }
+  if(next&&token===generation){const size=next.clips.find(x=>x.id===c.id).source,small=size.width*size.height<c.source.width*c.source.height*.9;if(await commit(next,c.id,true)!==false)status('The clip now plays backwards, with its sound.'+(small?' This device could make the copy at '+size.width+' × '+size.height+' only.':'')+' Undo brings the original back.');}
+}
+$('reverseClip93')?.addEventListener('click',()=>void reverseClip93());
+$('reverseCancel93')?.addEventListener('click',()=>exportAbort?.abort());
 if($('compatible92'))$('compatible92').onclick=()=>{
   if(busy()||loading)return;const format=$('exportFormat51');if(!format)return;
   format.value='mp4';format.dispatchEvent(new Event('change',{bubbles:true}));

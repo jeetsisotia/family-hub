@@ -22,7 +22,10 @@ export function frameSchedule52(plan){
   for(let i=0;i<count;i++){const time=i/fps;while(index+1<plan.segments.length&&time>=plan.segments[index].projectEnd)index++;
     const s=plan.segments[index],sourceTime=Math.max(s.clip.start,Math.min(s.clip.end-1e-6,s.clip.start+(time-s.projectStart)*s.speed));
     frames.push({index,sourceTime,timestamp:Math.round(i*1e6/fps),duration:Math.round((i+1)*1e6/fps)-Math.round(i*1e6/fps),key:i===0||i%(fps*2)===0});
-  }return frames;
+  }
+  // Backwards: the same pictures in the opposite order.
+  if(plan.reverse93){if(plan.segments.length!==1)throw new Error('Invalid reversed render plan.');const times=frames.map(f=>f.sourceTime).reverse();frames.forEach((f,i)=>{f.sourceTime=times[i];});}
+  return frames;
 }
 function checkPackets(plan,packets,limit){
   const count=Math.round(plan.duration*plan.fps);if(!Number.isSafeInteger(limit)||limit<1||limit>maxBytes(plan)||packets.length!==count||!packets[0]?.key)throw new Error('Incomplete offline video (expected '+count+' frames, received '+packets.length+').');

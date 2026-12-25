@@ -1169,6 +1169,32 @@ export function turnClip93(p,id,action){
   const clip=isUpright93(next)?rest:{...rest,orient:next};validateOrient93(clip);
   return {...p,clips:p.clips.map((c,j)=>j===i?clip:c)};
 }
+// W93 reverse. No browser can play a video backwards, so the clip gets a copy
+// whose pictures and sound are stored in the opposite order. Everything after
+// that sees a normal video. What is tied to a moment in the clip would end up
+// on another picture, so it has to be added afterwards.
+export function reverseProblem93(c){
+  if(c.end-c.start<1)return 'Reversing needs at least 1 second.';
+  if(c.end-c.start>60)return 'Reversing works for up to 60 seconds. Shorten or split the clip first.';
+  if(c.advancedGrade)return 'Reset the advanced grade before reversing this clip.';
+  if(c.textCues||c.visualLayers||c.motionKeys||c.audio?.keyframes?.length||measuredPicture93(c)||c.effects42?.color49||c.effects42?.color50)
+    return 'Reverse the clip first, then add captions, overlays, zoom, tracking or sound changes over time.';
+  return null;
+}
+export function reversePlan93(c,fps,profile='uhd'){
+  const problem=reverseProblem93(c);if(problem)throw new Error(problem);
+  const p={clips:[{id:c.id,source:c.source,start:c.start,end:c.end,grade:{...NEUTRAL},volume:1,title:''}]},base=experimentalSequenceExportPlan(p),audioBitrate=192000;
+  // Better than an export, because this copy is encoded once more later.
+  const room=EXPORT51_LIMITS.queueBytes*.85*8/base.duration-audioBitrate,bitrate=Math.round(Math.max(500000,Math.min(EXPORT51_LIMITS.maxBitrate,EXPORT51_PROFILES[profile].bitrate*1.5*(fps===60?1.35:1),room)));
+  const plan=advancedExportPlan51(p,base,exportSettings51({profile,format:'auto',fps,bitrate,audioBitrate,mode:'encode',encoder:'auto'}));
+  return {...plan,offline52:true,offlineAudio53:true,blockAudio88:true,hardware52:'no-preference',reverse93:true,audioMix:[{id:c.id,source:c.source,start:c.start,end:c.end,offset:0,speed:1,volume:1,audio:NEUTRAL_AUDIO,nativeClip:true}],headroom:1};
+}
+// The copy takes the clip's place; its own settings stay.
+export function useReversed93(p,id,source){
+  const i=locate(p,id),c=p.clips[i],problem=reverseProblem93(c);if(problem)throw new Error(problem);
+  const next={...c,source:validateSource(source),start:0,end:Math.min(source.duration,c.end-c.start)};
+  return {...p,clips:p.clips.map((x,j)=>j===i?next:x)};
+}
 // The size a clip is seen in: its own, or on its side.
 export function clipSize93(c){return orientedSize93(c.source.width,c.source.height,c.orient);}
 export function setFraming93(p,ids,framing){
@@ -3129,4 +3155,4 @@ export function uprightFrame86(frame,video,matrix,iso){
   ctx.setTransform(a,b,c,d,c<0?h:0,b<0?w:0);ctx.drawImage(frame,0,0);return canvas;
 }
 
-export {drawOriented93} from './video-turn-reverse.mjs';
+export {drawOriented93,reversePull93} from './video-turn-reverse.mjs';
