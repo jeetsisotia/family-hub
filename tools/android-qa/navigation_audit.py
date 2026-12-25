@@ -135,7 +135,7 @@ def verify():
     you = (UI / "home/YouScreen.kt").read_text()
     # Searching narrows results; it must never bypass the selected Personal/Family space.
     assert "words.isNotEmpty() || if (fam)" not in you
-    assert "} && com.familyhub.app.ui.navigation.RouteScopeRegistry.visibleIn(item.route, fam)" in you
+    assert "offered(item, category) && com.familyhub.app.ui.navigation.RouteScopeRegistry.visibleIn(item.route, fam)" in you
     assert "categoryFocus == null || category.title == categoryFocus" in you
     assert 'val savedOrder = env.userDoc.stringList("moduleOrder")' in you
     assert 'val savedHidden = env.userDoc.stringList("hiddenModules").toSet()' in you
