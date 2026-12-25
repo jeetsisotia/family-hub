@@ -10,7 +10,7 @@ import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url),{chromium,webkit}=require('playwright');
 const system=process.argv.includes('--system-chromium'),w62=process.argv.includes('--w62'),w64=process.argv.includes('--w64');
 const temp=await mkdtemp(join(tmpdir(),'sarah-roll-'));
-const assets=new Set(['video-studio.html','video-studio.css','video-studio.mjs','video-export-verify.mjs','video-offline-export.mjs','video-editor-core.mjs',
+const assets=new Set(['video-studio.html','video-studio.css','video-studio.mjs','video-export-verify.mjs','video-offline-export.mjs','video-editor-core.mjs','video-turn-reverse.mjs',
  'video-draft.mjs','video-autosave.mjs','video-draft-fingerprint.mjs','video-grade-advanced.mjs','video-grade-preview.mjs',
  'video-grade-worker.mjs','video-auto-edit.mjs','video-auto-edit-apply.mjs','video-auto-edit-sampler.mjs']);
 const server=createServer(async(req,res)=>{
@@ -37,6 +37,8 @@ try{
     const page=await browser.newPage({viewport:{width,height:844},isMobile:width===390,hasTouch:width===390}),errors=[];
     page.on('pageerror',e=>errors.push(e.message));
     await page.route('**/*',r=>(r.request().url().startsWith(origin+'/')||r.request().url().startsWith('blob:'+origin+'/'))?r.continue():r.abort());
+    // The first clip picture always fails once: it must come back by itself.
+    await page.addInitScript(()=>{const real=HTMLCanvasElement.prototype.toDataURL;window.__lostPictures=0;HTMLCanvasElement.prototype.toDataURL=function(...a){if(this.width===112&&this.height===64&&!window.__lostPictures){window.__lostPictures++;return 'data:,';}return real.apply(this,a);};});
     await page.goto(origin+'/video-studio.html');
     await page.locator('#files').setInputFiles(paths);
     const clips=page.locator('#clips button'),start=page.locator('#start'),end=page.locator('#end');

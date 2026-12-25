@@ -283,10 +283,12 @@ function drawBackdrop93(ctx,video,clip,w,h){
   return true;
 }
 // A turned clip is redrawn upright first; everything after that sees a picture
-// of the turned shape and needs to know nothing about it.
+// of the turned shape and needs to know nothing about it. A playing video can
+// move on between two draws, so whatever is drawn twice is copied once as well.
+const copied93=clip=>!!clip.orient||clip.framing?.mode==='blur'||!!clip.effects42?.background;
 let turnedPicture93=null;
 function turned93(video,clip){
-  if(!clip.orient||video===turnedPicture93)return video;
+  if(!copied93(clip)||video===turnedPicture93)return video;
   const c=turnedPicture93??=document.createElement('canvas'),w=video.videoWidth,h=video.videoHeight,{width,height}=editorCore.clipSize93({source:{width:w,height:h},orient:clip.orient});
   if(c.width!==width||c.height!==height){c.width=width;c.height=height;}
   const g=c.getContext('2d');if(!g)throw new Error('Canvas rendering unavailable.');
@@ -295,7 +297,7 @@ function turned93(video,clip){
 }
 function drawFrame(video,dest,clip,transition=null,skipDissolve=false) {
   if(video.readyState<2||video.seeking)return false;
-  if(clip.orient)video=turned93(video,clip);
+  if(typeof turned93==='function')video=turned93(video,clip);
   const ctx=dest===canvas?dest.getContext('2d',{willReadFrequently:true}):dest.getContext('2d'); if(!ctx)throw new Error('Canvas rendering unavailable.');
   ctx.save();
   try{
@@ -547,7 +549,7 @@ function drawObjectRepair(ctx,surface,matte,mask,clip,video,w,h){
   ctx.save();try{ctx.globalAlpha=strength;ctx.drawImage(chromaSurface(patch,mask,matte),0,0,w,h);}finally{ctx.restore();}
 }
 function drawEffectsBase(ctx,dest,video,clip){
-  if(clip.orient)video=turned93(video,clip);
+  if(typeof turned93==='function')video=turned93(video,clip);
   const e=clip.effects42,w=dest.width,h=dest.height,background=e.background,mask=editorCore.effectMaskRect(clip,video.currentTime,video.videoWidth,video.videoHeight,w,h);
   if(typeof beginEffectsDiagnostic58==='function')beginEffectsDiagnostic58(dest,video,clip,mask);
   if(!mask&&!background){if(canColour)ctx.filter=gradeFilter(clip.grade);if(clip.framing)drawBackdrop93(ctx,video,clip,w,h);if(canColour)ctx.filter='none';drawEffectForeground(ctx,video,clip,w,h);return;}
@@ -2070,7 +2072,10 @@ async function generateVisualThumbnails(ui,p,revision){
   for(const id of thumbCache.keys())if(!wanted.has(id))thumbCache.delete(id);
   for(const item of plan){const clip=p.clips[t.byId.get(item.clipId).index],entry=reusable.get(sources.get(clip.source.id))?.get(item.time+'/'+turnKey93(clip));if(entry)thumbCache.set(item.clipId,entry);}
   paintVisualThumbnails(ui,p);
-  const pending=plan.filter(item=>!thumbCache.has(item.clipId));if(!pending.length)return;
+  // A picture can fail once on a busy device. Try it twice more, then leave the
+  // plain colour; without this one bad moment left the clip blank for good.
+  const failed=id=>{const e=thumbCache.get(id);return !!e&&!e.image&&e.tries<3;};
+  const pending=plan.filter(item=>!thumbCache.has(item.clipId)||failed(item.clipId));if(!pending.length)return;
   const controller=new AbortController(),job={controller,done:null};thumbJob=job;
   job.done=(async()=>{
     let video=null,loadedSrc=null;
@@ -2089,7 +2094,7 @@ async function generateVisualThumbnails(ui,p,revision){
         if(reused){thumbCache.set(clip.id,reused);const button=ui.track.children[segment.index];if(button)applyVisualThumbnail(button,reused);continue;}
         let image=null;
         try{
-          if(loadedSrc!==src){if(loadedSrc)unload(video);loadedSrc=null;await loadVideo(video,src.url,controller.signal,4500);loadedSrc=src;}
+          if(loadedSrc!==src){if(loadedSrc)unload(video);loadedSrc=null;await loadVideo(video,src.url,controller.signal,4500*(1+(thumbCache.get(clip.id)?.tries??0)));loadedSrc=src;}
           await seekVideo(video,item.time,controller.signal);
           // WebKit can draw nothing here, which showed as a black clip picture.
           if(video.isConnected&&!await drawableDecoder86(video,controller.signal))await waitForDrawablePreview85(video,src,item.time,controller.signal);
@@ -2101,7 +2106,7 @@ async function generateVisualThumbnails(ui,p,revision){
           }
         }catch{unload(video);loadedSrc=null;}
         if(!active()||sources.get(clip.source.id)!==src)continue;
-        const entry={image,src,time:item.time,turn:turnKey93(clip)};thumbCache.set(clip.id,entry);remember(entry);
+        const entry={image,src,time:item.time,turn:turnKey93(clip),tries:(thumbCache.get(clip.id)?.tries??0)+1};thumbCache.set(clip.id,entry);remember(entry);
         const button=ui.track.children[segment.index];if(button)applyVisualThumbnail(button,entry);
       }
     }catch{}finally{
@@ -2110,6 +2115,7 @@ async function generateVisualThumbnails(ui,p,revision){
     }
   })();
   await job.done;
+  if(thumbTimer===null&&revision===thumbRevision&&visualThumbnailAllowed(p)&&pending.some(item=>failed(item.clipId)))thumbTimer=setTimeout(()=>{thumbTimer=null;void generateVisualThumbnails(ui,p,revision);},700);
 }
 function syncVisualExtras(ui,t,time,rebuilt){
   if(!visualExtras(ui))return;
@@ -4315,12 +4321,15 @@ async function renderExport82(p,plan,mime,signal,onProgress){
     return {exact,can:async f=>!!(await m.supportedEncoder52(exact,f,'no-preference')&&await m.supportedAudioEncoder53(exact,f))};
   };
   // A recording runs against the clock, so joined clips, added sound, 60 FPS and
-  // large frames can drift. Render those exactly first, in the same format only.
+  // large frames can drift. Render those exactly first, in the same format. Only
+  // Automatic may change it, and only where no H.264 and AAC MP4 is recorded: an
+  // exact file is then worth more than an MP4 few apps open anyway.
+  const plainMp4=/avc[13].*mp4a/i.test(mime);
   let tried=null;
   // Only exact rendering corrects a browser that reads tones lighter than stored.
   const lighter93=async()=>{try{return await(await exactModule()).readsLighter93?.()===true;}catch{return false;}};
   if(!plan.offline52&&!signal.aborted&&!document.hidden&&(editorCore.prefersExact91(plan)||await lighter93())){
-    let exact=null;try{const x=await exactPlan();if(await x.can(format))exact=x.exact;else if(plan.exactOnly92&&plan.autoFormat87&&await x.can(format==='mp4'?'webm':'mp4')){exact=x.exact;format=format==='mp4'?'webm':'mp4';}}catch{}
+    let exact=null;try{const x=await exactPlan();if(await x.can(format))exact=x.exact;else if(plan.autoFormat87&&(plan.exactOnly92||!plainMp4)&&await x.can(format==='mp4'?'webm':'mp4')){exact=x.exact;format=format==='mp4'?'webm':'mp4';}}catch{}
     signalCheck(signal);
     if(plan.exactOnly92&&!exact)throw new Error('This device cannot export a changed speed in this format and size. Choose Automatic or a smaller size, or set clips and tracks to 1x. No file was saved.');
     if(exact){

@@ -14,6 +14,7 @@ const assets=new Map([
   ['/video-studio.mjs','text/javascript; charset=utf-8'],
   ['/video-export-verify.mjs','text/javascript; charset=utf-8'],
   ['/video-editor-core.mjs','text/javascript; charset=utf-8'],
+  ['/video-turn-reverse.mjs','text/javascript; charset=utf-8'],
   ['/video-draft.mjs','text/javascript; charset=utf-8'],
   ['/video-autosave.mjs','text/javascript; charset=utf-8'],
   ['/video-draft-fingerprint.mjs','text/javascript; charset=utf-8'],

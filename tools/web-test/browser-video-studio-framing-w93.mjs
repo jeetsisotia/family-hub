@@ -8,7 +8,7 @@ import {join} from 'node:path';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 const {chromium,webkit}=createRequire(import.meta.url)('playwright');
-const web=new URL('../../web/',import.meta.url),temp=await mkdtemp(join(tmpdir(),'sarah-framing-')),clip=join(temp,'clip.mp4'),hdr=join(temp,'hdr.mp4');
+const web=new URL('../../web/',import.meta.url),temp=await mkdtemp(join(tmpdir(),'sarah-framing-')),clip=join(temp,'clip.mp4'),hdr=join(temp,'hdr.mp4'),steps=join(temp,'steps.mp4');
 const run=(c,a)=>{const r=spawnSync(c,a,{timeout:30000,maxBuffer:64*1024*1024});if(r.error||r.status!==0)throw Error(c+': '+(r.error??r.stderr));return r.stdout;};
 const server=createServer(async(req,res)=>{const name=req.url.slice(1);if(!/^video-[\w-]+\.(html|css|mjs)$/.test(name)){res.writeHead(404).end();return;}
  try{const body=await readFile(new URL(name,web));res.writeHead(200,{'Content-Type':name.endsWith('.html')?'text/html':name.endsWith('.css')?'text/css':'text/javascript'});res.end(body);}catch{res.writeHead(404).end();}});
@@ -17,6 +17,7 @@ const GRID=[4,4],preview=()=>{const c=document.querySelector('#preview'),t=docum
 let failed=0;
 try{
  run('ffmpeg',['-nostdin','-loglevel','error','-y','-f','lavfi','-i','testsrc2=s=640x360:r=30:d=2','-f','lavfi','-i','sine=440:r=48000:d=2','-vf','tpad=stop_mode=clone,select=eq(n\\,0),loop=59:1:0,setpts=N/30/TB','-frames:v','60','-c:v','libx264','-crf','12','-pix_fmt','yuv420p','-c:a','aac','-shortest','-movflags','+faststart',clip]);
+ run('ffmpeg',['-nostdin','-loglevel','error','-y','-f','lavfi','-i','color=black:s=640x360:r=30:d=2','-vf',"geq=lum='40+mod(N*24,192)':cb=128:cr=128",'-c:v','libx264','-crf','10','-pix_fmt','yuv420p',steps]);
  run('ffmpeg',['-nostdin','-loglevel','error','-y','-i',clip,'-t','1','-c:v','libx264','-pix_fmt','yuv420p','-color_primaries','bt2020','-color_trc','arib-std-b67','-colorspace','bt2020nc','-movflags','+write_colr','-c:a','copy',hdr]);
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
  const origin='http://127.0.0.1:'+server.address().port,only=process.env.VIDEO_ENGINE;
@@ -43,6 +44,18 @@ try{
      const gap=saved.reduce((n,v,i)=>n+Math.abs(v-shown.pixels[i]),0)/saved.length;console.log('INFO',name,aspect,mode,turn??'','average difference',gap.toFixed(1),'of 255');assert.ok(gap<14,aspect+' '+mode+' preview and file differ by '+gap.toFixed(1));
    }
    assert.equal(await page.locator('#hdrNote93').isHidden(),true,'a normal clip has no HDR note');await page.locator('#files').setInputFiles(hdr);await page.waitForFunction(()=>/hdr\.mp4 is an HDR video/.test(document.querySelector('#hdrNote93').textContent)&&!document.querySelector('#hdrNote93').hidden);
+   // Moving footage recorded live: the soft surround belongs to the same picture
+   // as the middle. Every picture has its own brightness, 24 steps apart.
+   const live=await browser.newPage({viewport:{width:390,height:844},acceptDownloads:true});await live.goto(origin+'/video-studio.html');await live.locator('#files').setInputFiles(steps);await live.waitForFunction(()=>!document.querySelector('#editor').disabled&&!document.querySelector('#projectAspect').disabled);
+   for(const [id,value] of [['projectAspect','9:16'],['framingMode93','blur']]){await live.locator('#'+id).evaluate((e,v)=>{e.value=v;e.dispatchEvent(new Event('change',{bubbles:true}));},value);await live.waitForFunction(()=>!document.querySelector('#editor').disabled&&!document.querySelector('#projectAspect').disabled);}
+   if(await live.locator('#export').isEnabled()){
+    await live.locator('#export').click();await live.waitForFunction(()=>document.querySelector('#export-panel').hidden,null,{timeout:60000});
+    const [d]=await Promise.all([live.waitForEvent('download'),live.locator('#download').click()]),file=join(temp,name+'steps.bin');await d.saveAs(file);
+    const raw=run('ffmpeg',['-nostdin','-loglevel','error','-i',file,'-vf','scale=16:32:flags=area,format=gray','-fps_mode','passthrough','-f','rawvideo','-']),late=[];let seen=0;
+    for(let i=0;i+512<=raw.length;i+=512){const middle=raw[i+16*16+8],around=raw[i+16*3+8];seen++;if(Math.abs(around-middle*.65)>9)late.push([i/512,middle,around]);}
+    console.log('INFO',name,'surround compared in',seen,'pictures,',late.length,'wrong');assert.ok(seen>20);assert.deepEqual(late.slice(0,5),[]);
+   }else console.log('SKIP',name,'live surround: recording unavailable');
+   await live.close();
    assert.deepEqual(errors,[]);console.log('PASS',name,'framing: preview and saved file agree in every shape and mode');
   }catch(e){failed++;console.log('FAIL',name,String(e.message).slice(0,700));}
   finally{await browser.close();}
