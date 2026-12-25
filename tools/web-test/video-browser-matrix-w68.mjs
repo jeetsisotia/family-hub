@@ -2,7 +2,7 @@
 // oracle-only runs, unsupported capabilities or process timeouts as passes.
 // Each case uses synthetic media only. No credentials or live site needed.
 import {engineFor} from './video-browser-engines.mjs';
-import {spawn} from 'node:child_process';
+import {spawn,spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {writeFileSync} from 'node:fs';
 export const GROUPS68=Object.freeze({
@@ -38,8 +38,23 @@ export function selectCases68(group,selection='all'){
 // Stream fixture output and enforce a deadline even if a browser descendant
 // keeps stdout/stderr open. spawnSync can remain blocked on inherited pipes
 // after killing its immediate child (observed two hour-long macOS jobs).
+// A browser is started in a group of its own, so stopping the case alone can
+// leave it running beside the next one. On a macOS CI machine Safari's helpers
+// belong to the system, not to the case; there, everything the case added is
+// found by the folder the test browsers live in.
+function processes93(){
+ const out=spawnSync('ps',['-Ao','pid=,ppid=,command='],{encoding:'utf8',maxBuffer:16*1024*1024}).stdout??'';
+ return [...out.matchAll(/^ *(\d+) +(\d+) +(.*)$/gm)].map(m=>({pid:+m[1],ppid:+m[2],browser:/[/\\]ms-playwright[/\\]/.test(m[3])}));
+}
+function leftovers93(root,before){
+ const all=processes93(),found=new Set([root]);
+ for(let size=0;size!==found.size;){size=found.size;for(const p of all)if(found.has(p.ppid))found.add(p.pid);}
+ if(process.platform==='darwin'&&process.env.CI)for(const p of all)if(p.browser&&!before.has(p.pid))found.add(p.pid);
+ found.delete(root);return [...found];
+}
 export function runFixture68(command,args,{timeout=300000,maxBuffer=10*1024*1024,relay=true}={}){
  return new Promise(resolve=>{
+  const before=new Set(process.platform==='win32'?[]:processes93().map(p=>p.pid));
   const group=process.platform!=='win32';
   const child=spawn(command,args,{detached:group,stdio:['ignore','pipe','pipe']});
   const buffers={stdout:[],stderr:[]},sizes={stdout:0,stderr:0};
@@ -52,7 +67,10 @@ export function runFixture68(command,args,{timeout=300000,maxBuffer=10*1024*1024
    if(done)return;
    // Kill the fixture's process group, not unrelated browser processes. Close
    // our own pipe handles even if a reparented descendant escaped the group.
+   const left=group&&child.pid?leftovers93(child.pid,before):[];
    try{if(group&&child.pid)process.kill(-child.pid,'SIGKILL');else child.kill('SIGKILL');}catch{try{child.kill('SIGKILL');}catch{}}
+   for(const pid of left)try{process.kill(pid,'SIGKILL');}catch{}
+   if(relay)console.log('STOPPED '+args.join(' ')+' with '+left.length+' other processes: '+error.message);
    child.stdout?.destroy();child.stderr?.destroy();child.unref();
    finish(null,'SIGKILL',error);
   };

@@ -121,9 +121,25 @@ async function loadVideo(video,url,signal,timeout=12000,recoverRecordedDuration=
   if(!Number.isFinite(video.duration)||video.videoWidth<2||video.videoHeight<2)throw new Error('Unsupported video metadata.'+(video.duration>0&&!video.videoWidth?' This browser cannot show the picture in this file, which is common with HEVC (High Efficiency) video. Record or convert it as H.264, or open it in Safari on iPhone.':''));
   freshVideoDecoders73.add(video);
 }
+// Safari says "seeked" before it has the picture. Drawing a newly opened video
+// in between makes its shared graphics process wait, and when two open tabs do
+// this together both stop for good. So wait for the first picture there. Later
+// seeks do not wait, which would slow exact exports. A hidden page is not told,
+// and a browser that never tells is not asked again.
+const pictureSignal93={came:false,missed:0};
+function pictureArrives93(video,fresh){
+  const none={wait:async()=>{},stop(){}},signal=pictureSignal93;
+  if(!fresh||!signal.came&&signal.missed>1||typeof video.webkitSetPresentationMode!=='function'||typeof video.requestVideoFrameCallback!=='function')return none;
+  let id,timer,arrived=false,go=null;
+  id=video.requestVideoFrameCallback(()=>{arrived=signal.came=true;go?.();});
+  return {
+    wait:()=>arrived?Promise.resolve():new Promise(resolve=>{go=resolve;const hidden=document.hidden;timer=setTimeout(()=>{if(!hidden)signal.missed++;resolve();},hidden?600:2500);}),
+    stop(){clearTimeout(timer);if(!arrived)video.cancelVideoFrameCallback?.(id);}
+  };
+}
 async function seekVideo(video,time,signal,tolerance=.005) {
   signalCheck(signal);
-  const seek=async target=>{const ready=waitFor(video,'seeked',signal);video.currentTime=target;await ready;signalCheck(signal);};
+  const seek=async target=>{const ready=waitFor(video,'seeked',signal),picture=pictureArrives93(video,freshVideoDecoders73.has(video));video.currentTime=target;try{await ready;await picture.wait();}finally{picture.stop();}signalCheck(signal);};
   // A just-opened paused decoder can report HAVE_ENOUGH_DATA at zero
   // without having a drawable frame. Force a real decode then return to
   // the exact requested boundary, without playback or a fake black frame.
