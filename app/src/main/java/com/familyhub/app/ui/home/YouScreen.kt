@@ -133,8 +133,13 @@ private fun legacyCatalogueRoutes(savedRoute: String): Set<String> = when (saved
     else -> setOf(savedRoute)
 }
 
-fun expandExploreHiddenRoutes(saved: Set<String>): Set<String> =
-    saved.flatMapTo(linkedSetOf()) { legacyCatalogueRoutes(it) }
+/**
+ * A hidden old hub tile named only that container, never the features inside it: hiding "Reminders" long ago must not hide
+ * Credit cards or Documents now. So the containers hide nothing; items hidden by their own name stay hidden.
+ */
+private val legacyContainers = setOf("money_features", "home_hub", "life_hub", "reminders_hub", "apps_hub", "more")
+
+fun expandExploreHiddenRoutes(saved: Set<String>): Set<String> = saved - legacyContainers
 
 private fun savedRouteRanks(saved: List<String>): Map<String, Int> {
     val ranks = linkedMapOf<String, Int>()
@@ -167,13 +172,16 @@ fun AppHubScreen(env: AppEnv, categoryFocus: String? = null, showBack: Boolean =
     val savedHidden = env.userDoc.stringList("hiddenModules").toSet()
     val hiddenRoutes = remember(savedHidden) { expandExploreHiddenRoutes(savedHidden) }
     val routeRanks = remember(savedOrder) { savedRouteRanks(savedOrder) }
+    // The one check for both spaces: not hidden, allowed for this person, and matching every typed word.
+    fun offered(item: LibItem, category: LibCategory): Boolean =
+        item.route !in hiddenRoutes && routeVisible(item.route, access) && words.all { word ->
+            item.label.contains(word, ignoreCase = true) || category.title.contains(word, ignoreCase = true)
+        }
     val cats = LIBRARY.withIndex().asSequence()
         .filter { (_, category) -> categoryFocus == null || category.title == categoryFocus }
         .mapNotNull { (categoryIndex, category) ->
             val items = category.items.filter { item ->
-                item.route !in hiddenRoutes && routeVisible(item.route, access) && words.all { word ->
-                    item.label.contains(word, ignoreCase = true) || category.title.contains(word, ignoreCase = true)
-                } && com.familyhub.app.ui.navigation.RouteScopeRegistry.visibleIn(item.route, fam)
+                offered(item, category) && com.familyhub.app.ui.navigation.RouteScopeRegistry.visibleIn(item.route, fam)
             }.withIndex().sortedWith(
                 compareBy<IndexedValue<LibItem>> { routeRanks[it.value.route] ?: Int.MAX_VALUE }
                     .thenBy { it.index }
@@ -203,8 +211,23 @@ fun AppHubScreen(env: AppEnv, categoryFocus: String? = null, showBack: Boolean =
                 FilterChip(fam, { Space.set(ctxY, true) }, label = { Text(env.family.name.ifBlank { "Family" }) }, leadingIcon = { Icon(Icons.Outlined.Groups, null, Modifier.size(16.dp)) })
             }
         }
-        if (cats.isEmpty()) item { Text("Nothing matches \"$q\".", Modifier.padding(8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        // Something that lives in the other space is never reported as missing: say where it is, with the switch beside it.
+        val elsewhere = if (words.isEmpty()) emptyList() else LIBRARY
+            .filter { categoryFocus == null || it.title == categoryFocus }
+            .flatMap { category -> category.items.filter { item ->
+                offered(item, category) && !com.familyhub.app.ui.navigation.RouteScopeRegistry.visibleIn(item.route, fam) &&
+                    com.familyhub.app.ui.navigation.RouteScopeRegistry.visibleIn(item.route, !fam)
+            } }
+        if (cats.isEmpty() && elsewhere.isEmpty()) item { Text("Nothing matches \"$q\".", Modifier.padding(8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
         items(cats, key = { it.title }) { c -> LibraryCategory(c, env, searching = q.isNotBlank(), familySpace = fam) }
+        if (elsewhere.isNotEmpty()) item(key = "other-space") {
+            val space = if (fam) "Personal" else env.family.name.ifBlank { "Family" }
+            Column(Modifier.fillMaxWidth().padding(8.dp)) {
+                Text("In $space: " + elsewhere.take(4).joinToString(", ") { it.label } + (if (elsewhere.size > 4) " and ${elsewhere.size - 4} more" else ""),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton(onClick = { Space.set(ctxY, !fam) }) { Text("Show in $space") }
+            }
+        }
     }
 }
 
