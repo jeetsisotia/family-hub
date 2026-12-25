@@ -76,10 +76,15 @@ try{
    await page.locator('#stageGrip91').focus();await page.keyboard.press('ArrowUp');assert.equal(await height(),normal-24);
    const box=await page.locator('#stageGrip91').boundingBox();await page.mouse.move(box.x+box.width/2,box.y+12);await page.mouse.down();await page.mouse.move(box.x+box.width/2,box.y-48,{steps:4});await page.mouse.up();
    const small=await height();assert.ok(Math.abs(small-(normal-24-60))<=2,'dragged to '+small);
+   // The shape is asked once, after the first videos, and never blocks the editor.
+   const shape=page.locator('#shape93'),was=await page.locator('html').getAttribute('data-tab');await page.locator('#tabs91 [data-tab=media]').click();await shape.waitFor({state:'visible'});await shape.locator('[data-aspect="1:1"]').click();await page.waitForFunction(()=>document.querySelector('#projectAspect').value==='1:1');assert.equal(await shape.isVisible(),false);
+   await page.locator('#undo').click();await page.waitForFunction(()=>document.querySelector('#projectAspect').value==='source'&&!document.querySelector('#editor').disabled);assert.equal(await shape.isVisible(),false,'asked only once');
+   if(was!=='media'){await page.locator('#tabs91 [data-tab='+(['adjust','clipfx'].includes(was)?'edit':was)+']').click();if(['adjust','clipfx'].includes(was))await page.locator('#switch91 [data-tab='+was+']').click();}
    // Zoom sits beside the timeline, keeps the zoom list in step and takes no room from the tools.
    const rail=()=>page.locator('#visualRail').evaluate(e=>e.style.width),room=await page.locator('#sheet91').evaluate(e=>e.clientHeight);
    for(const [value,width] of [['2','200%'],['4','400%'],['8','800%'],['1','100%']]){await page.locator('#zoom91').click();assert.equal(await page.locator('#visualZoom').inputValue(),value);assert.equal(await rail(),width);assert.match(await page.locator('#zoom91').getAttribute('aria-label'),value==='1'?/whole project/:new RegExp(value+' times'));}
    assert.equal(await page.locator('#sheet91').evaluate(e=>e.clientHeight),room);
+   assert.deepEqual(await page.evaluate(()=>[...document.querySelectorAll('input,select,textarea,button')].filter(e=>!(e.getAttribute('aria-label')||e.getAttribute('aria-labelledby')||[...e.labels??[]].some(l=>[...l.childNodes].some(n=>n!==e&&!n.matches?.('input,select')&&n.textContent.trim()))||e.tagName==='BUTTON'&&e.textContent.trim())).map(e=>e.id||e.outerHTML.slice(0,80))),[],'every control has a name');
    const sheet=()=>page.locator('#sheet91').evaluate(e=>e.clientHeight),before=await sheet();await page.locator('#stageLine91').click();const more=await sheet();assert.ok(more>before+50,'folding the timeline gives room: '+before+' to '+more);assert.equal(await page.locator('#visualSeek').isVisible(),true,'can still scrub');await page.locator('#stageLine91').click();
    await page.locator('#stageFull91').click();assert.ok(await height()>700,'full screen');assert.equal(await page.locator('#playProject').isVisible(),true);await page.keyboard.press('Escape');assert.equal(await height(),small);
    // Whole-video looks and transitions: every clip at once, one undo step.

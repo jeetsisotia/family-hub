@@ -73,7 +73,7 @@ function sliders(){
     const label=box.closest('label');if(!label||BOXES93.includes(box.id)||!(box.min!==''&&box.max!==''||SLIDE93[box.id]))continue;
     const min=()=>box.min===''?'0':box.min,max=()=>box.max===''?String(SLIDE93[box.id]):box.max,span=Number(max())-Number(min());
     const slide=make('input',{type:'range',min:min(),max:max(),step:Number(box.step)>0?box.step:span>20?'1':'.05'}),own=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value');
-    const name=[...label.childNodes].filter(n=>n.nodeType===3).map(n=>n.textContent).join('').trim();slide.setAttribute('aria-label',name+' slider');
+    const name=[...label.childNodes].filter(n=>n.nodeType===3).map(n=>n.textContent).join('').trim();slide.setAttribute('aria-label',name+' slider');if(!box.hasAttribute('aria-label'))box.setAttribute('aria-label',name);
     // The editor writes to the box directly, which fires no event.
     Object.defineProperty(box,'value',{configurable:true,enumerable:true,get(){return own.get.call(this);},set(v){own.set.call(this,v);slide.value=own.get.call(this)||min();}});
     slide.value=own.get.call(box)||min();
@@ -178,6 +178,22 @@ export function startWorkspace91(editor){
   const swap=make('div',{id:'switch91',className:'switch91'});swap.setAttribute('role','group');swap.setAttribute('aria-label','Selected clip');
   for(const [id,name] of CLIP91){const b=make('button',{type:'button',textContent:name});b.dataset.tab=id;swap.append(b);}
   main.append(stage,make('div',{className:'panel91'},swap,sheet),tabs);
+  // Asked once, when the first videos arrive in an empty project.
+  const asked=make('section',{id:'shape93',className:'shape93',hidden:true},make('h3',{textContent:'Choose a shape'}));asked.setAttribute('aria-label','Choose a shape');
+  const shapes=make('div',{className:'shapes93'}),aspect=$('projectAspect');asked.append(shapes);
+  for(const [value,name,w,h] of [['source','As filmed',0,0],['9:16','Tall',9,16],['16:9','Wide',16,9],['1:1','Square',1,1],['4:5','Post',4,5]]){
+    const mark=make('i',{className:w?'':'any93'});if(w){const k=24/Math.max(w,h);mark.style.width=w*k+'px';mark.style.height=h*k+'px';}
+    const b=make('button',{type:'button'},mark,make('span',{textContent:name}));b.dataset.aspect=value;b.setAttribute('aria-label',name+(w?' '+value.replace(':',' by '):''));
+    b.addEventListener('click',()=>{if(aspect.disabled)return;asked.hidden=true;if(aspect.value!==value){aspect.value=value;aspect.dispatchEvent(new Event('change',{bubbles:true}));}});shapes.append(b);
+  }
+  if(aspect&&editor){
+    let asking=false;const ask=()=>{if(!asking||editor.busy()||!editor.project().clips.length)return;asking=false;asked.hidden=!!editor.project().aspect;};
+    $('files').addEventListener('change',()=>{asking=!editor.project().clips.length;},true);
+    new MutationObserver(ask).observe($('status'),{childList:true,characterData:true,subtree:true});
+    // Undoing back to an empty project, or clearing it, takes the question away.
+    new MutationObserver(()=>{if(!editor.project().clips.length)asked.hidden=true;}).observe($('clips'),{childList:true});
+    sheet.prepend(asked);
+  }
   const menu=button('menu91','Projects and settings','menu');document.querySelector('.top-inner').prepend(menu);
   const heading=document.querySelector('.top h1');if(!/SARAH/.test(heading.textContent))heading.prepend(make('span',{className:'brand91',textContent:'SARAH AI '}));
   const open=make('button',{id:'openExport91',type:'button',className:'primary',innerHTML:icon('share')+'<span>Export</span>'});document.querySelector('.top-inner').append(open);
