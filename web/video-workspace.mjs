@@ -1,0 +1,183 @@
+// The redesigned workspace. It only arranges the editor's own elements: every
+// control keeps its id, its state and its code, so an edit behaves the same in
+// both layouts. The preview, playback and timeline stay in view; one panel at a
+// time scrolls beneath them. Loaded only when the new layout is asked for.
+const $=id=>document.getElementById(id);
+export const TABS91=Object.freeze([['media','Media'],['edit','Edit'],['audio','Audio'],['text','Text'],['effects','Effects']]);
+// The Edit tab works on the selected clip; the Effects tab on the whole video.
+const CLIP91=[['edit','Edit'],['adjust','Adjust'],['clipfx','Effects']],inEdit=tab=>CLIP91.some(c=>c[0]===tab);
+const ICONS={
+  menu:'M4 6h16M4 12h16M4 18h16',line:'M3 8h18v8H3zM9 8v8M15 8v8M12 3v3M12 18v3',prev:'M15 5l-7 7 7 7',next:'M9 5l7 7-7 7',
+  Trim:'M7 4H4v16h3M17 4h3v16h-3M9.500 9v6M14.500 9v6',Split:'M12 3v18M5 7h3v10H5zM16 7h3v10h-3z',Speed:'M4 18a9 9 0 1 1 16 0M12 14l4-5',Order:'M7 4v16M4 7l3-3 3 3M17 20V4M14 17l3 3 3-3',
+  media:'M4 5h16v14H4zM8 10.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM4 17l5-4 4 3 3-2 4 3',
+  edit:'M6 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8.5 7.8 20 18M8.5 16.2 20 6',
+  audio:'M9 18V6l11-2v12M6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM17 19a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
+  text:'M5 7V4h14v3M12 4v16M9 20h6',effects:'M11 4l1.8 5.2L18 11l-5.2 1.8L11 18l-1.8-5.2L4 11l5.2-1.8zM18.500 3v4M16.500 5h4M19 16v4M17 18h4',
+  adjust:'M4 7h9M17 7h3M15 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM4 17h3M11 17h9M9 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
+  undo:'M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3',redo:'M15 14l5-5-5-5M20 9H10a6 6 0 0 0 0 12h3',
+  full:'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',size:'M5 14l7-7 7 7',share:'M12 15V3M7.500 7.500 12 3l4.500 4.500M5 12v8h14v-8',back:'M19 12H5M11 6l-6 6 6 6'};
+const icon=name=>'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+ICONS[name]+'"/></svg>';
+const make=(tag,props={},...children)=>{const e=Object.assign(document.createElement(tag),props);e.append(...children);return e;};
+const label=id=>$(id)?.closest('label');
+// [tab, part name, elements]. Parts are shown one at a time; an element may be
+// missing in an older cached page.
+const PARTS=()=>[
+  ['media','Clips',[document.querySelector('.timeline>.bar'),$('import-panel'),$('clips')]],
+  ['media','Library',[$('mediaPanel61')]],
+  ['effects','Shape',[label('projectAspect'),$('frameHint')]],
+  ['effects','Auto edit',[$('autoEditPanel')]],
+  ['effects','Scenes & shorts',[$('smartPanel')]],
+  ['menu','Projects',[$('home91'),$('autosave90'),$('draftPanel'),$('recoveryPanel63'),document.querySelector('.project-footer')]],
+  ['menu','Settings',[label('previewQuality66'),$('offlinePanel69'),$('timelineKeys62')]],
+  ['edit','Trim',[$('start')?.closest('.pair'),$('trim')]],
+  ['edit','Speed',[label('clipSpeed'),$('speedHint')]],
+  ['edit','Split, copy or remove',[$('split')?.closest('.tool-group')]],
+  ['edit','Order',[$('earlier')?.closest('.tool-group'),$('visualMulti')?.closest('.visual-tools'),$('visualBatchActions'),$('visualReorderHint'),document.querySelector('.touch-cut-nav66')]],
+  ['edit','Fine cuts',[$('rippleIn62')?.closest('.visual-tools'),$('slipControls'),$('rollControls'),$('slideControls')]],
+  ['clipfx','Transitions, zoom & pan',[$('motionPanel')]],
+  ['audio','Clip sound',[label('volume'),$('clipAudioControls')]],
+  ['audio','Music & voice files',[$('audioPanel')]],
+  ['text','Title',[label('title')]],
+  ['clipfx','Overlays',[$('visualLayerPanel')]],
+  ['adjust','Light & colour',[$('grades'),$('tone')]],['adjust','Advanced',[$('advanced')]],
+  ['export','',[$('exportCard91')]]
+];
+// Long panels become one part per heading. A name ending in * joins the Adjust tab.
+const NAMES={'Text & captions':'Captions','Word timing':'Word timing','Automatic captions':'Auto captions','Transcript editing':'Transcript','Subtitle files':'Subtitle files',
+  'Background & object mask':'Mask','Compositing & diagnostics':'Blend','Subject cutout & mask refinement':'Cutout','AI matte import format':'Cutout','Local neural segmentation':'Cutout','Temporal mask consistency':'Cutout',
+  'Object removal':'Remove object','Video enhancement':'Enhance','Motion restoration':'Restore','Color grading & scopes':'Grading*','Secondary grading & finishing':'Grading*','Color grading layers':'Colour layers*','Automatic cinematic grading':'Auto colour*',
+  'Tracking & stabilization':'Track & steady','Tracking correction':'Track & steady'};
+function splitPanel(panel,tab){
+  if(!panel)return [];const parts=new Map();let current=null;
+  for(const child of [...panel.children]){
+    const title=(child.matches('h3')?child:child.matches('details')?child.querySelector('summary'):child.matches('section')?child.querySelector('h3'):null)?.textContent.trim();
+    if(title){const raw=NAMES[title]??title,to=raw.endsWith('*')?'adjust':tab,name=raw.replace('*',''),key=to+name;if(!parts.has(key))parts.set(key,[to,name,[]]);current=parts.get(key);}
+    current?.[2].push(child);
+  }
+  return [...parts.values()];
+}
+// Styles come with the layout, so the current page never loads or waits for them.
+function styles(){return new Promise((done,fail)=>{const l=make('link',{rel:'stylesheet',href:new URL('./video-workspace.css',import.meta.url).href});l.onload=done;l.onerror=()=>{l.remove();fail(Error('Layout styles did not load'));};document.head.append(l);});}
+export async function openWorkspace91(){await styles();return startWorkspace91();}
+export function startWorkspace91(){
+  const main=$('studioMain66'),screen=document.querySelector('.screen'),root=document.documentElement;
+  if(!main||!screen||root.dataset.studio==='new')return false;
+  root.dataset.studio='new';
+  // The old four-way picker hid these panels; the tabs decide now.
+  const picker=$('quick-panels');
+  if(picker&&!picker.hidden)for(const b of picker.querySelectorAll('button[data-panel]'))$(b.dataset.panel).hidden=false;
+  // The export choices sit together on their own screen, the main button last.
+  const card=make('div',{id:'exportCard91',className:'exportcard91'},make('h2',{textContent:'Export'}),...[document.querySelector('.export-profile'),$('exportHint'),$('export'),$('export-panel'),$('result'),$('export51Controls')].filter(Boolean));
+  main.append(card,make('div',{id:'home91',className:'home91'},document.querySelector('.back')));
+  const parts=[...PARTS(),...splitPanel($('textPanel'),'text'),...splitPanel($('effects42Panel'),'clipfx')]
+    .map(([tab,name,items])=>({tab,name,items:items.filter(Boolean)})).filter(p=>p.items.length);
+  // One entry per name, so a tab never lists the same tool twice.
+  const byKey=new Map();for(const p of parts){const key=p.tab+'/'+p.name;if(byKey.has(key))byKey.get(key).items.push(...p.items);else byKey.set(key,p);}
+  const list=[...byKey.values()];list.forEach((p,i)=>{p.index=i;p.items.forEach(e=>{e.dataset.part91=i;});});
+  // Pinned stage: preview, playback, timeline.
+  const clip=$('play').closest('.transport'),project=$('projectTransport'),timeline=$('visualTimeline');
+  const button=(id,name,svg)=>{const b=make('button',{id,type:'button',className:'tool91',title:name,innerHTML:icon(svg)});b.setAttribute('aria-label',name);return b;};
+  const lines=button('stageLine91','Hide timeline','line'),full=button('stageFull91','Full screen preview','full');
+  for(const [id,name] of [['undo','Undo'],['redo','Redo']]){const b=$(id);b.innerHTML=icon(id);b.setAttribute('aria-label',name);b.title=name;b.classList.add('tool91');}
+  const controls=make('div',{className:'playbar91'},make('div',{className:'plays91'}),$('undo'),$('redo'),lines,full);
+  const stage=make('section',{id:'stage91',className:'stage91'},screen,controls);stage.setAttribute('aria-label','Preview and timeline');
+  // Timeline tools move to the panel, so only the timeline itself stays pinned.
+  const tools=make('div',{id:'timelineTools91',className:'timelinetools91'});
+  if(timeline){tools.append(...list.flatMap(p=>p.items).filter(e=>timeline.contains(e)));stage.append(timeline);main.append(tools);}
+  // Drag to resize the preview, tap to step through small, normal and large.
+  const grip=make('div',{id:'stageGrip91',className:'grip91',tabIndex:0});
+  for(const [k,v] of [['role','slider'],['aria-label','Preview size'],['aria-orientation','vertical']])grip.setAttribute(k,v);
+  stage.append(grip);
+  const chips=make('div',{id:'chips91',className:'chips91'});chips.setAttribute('role','group');chips.setAttribute('aria-label','Tools');
+  const status=$('status'),empty=make('p',{id:'empty91',className:'empty91',hidden:true});
+  // The selected clip, with the previous and next one a tap away.
+  const cardArt=make('span',{className:'cardart91'}),cardText=make('span',{className:'cardtext91'});
+  const card91=make('div',{id:'clipCard91',className:'clipcard91'},button('clipPrev91','Previous clip','prev'),cardArt,cardText,button('clipNext91','Next clip','next'));
+  const scope=make('p',{id:'scope91',className:'scope91'});
+  const sheet=make('div',{id:'sheet91',className:'sheet91',tabIndex:-1},status,empty,card91,scope,chips,...main.children);
+  const tabs=make('nav',{id:'tabs91',className:'tabs91'});tabs.setAttribute('aria-label','Editing categories');
+  for(const [id,name] of TABS91){const b=make('button',{type:'button',innerHTML:icon(id)+'<span>'+name+'</span>'});b.dataset.tab=id;tabs.append(b);}
+  const swap=make('div',{id:'switch91',className:'switch91'});swap.setAttribute('role','group');swap.setAttribute('aria-label','Selected clip');
+  for(const [id,name] of CLIP91){const b=make('button',{type:'button',textContent:name});b.dataset.tab=id;swap.append(b);}
+  main.append(stage,make('div',{className:'panel91'},swap,sheet),tabs);
+  const menu=button('menu91','Projects and settings','menu');document.querySelector('.top-inner').prepend(menu);
+  const heading=document.querySelector('.top h1');if(!/SARAH/.test(heading.textContent))heading.prepend(make('span',{className:'brand91',textContent:'SARAH AI '}));
+  const open=make('button',{id:'openExport91',type:'button',className:'primary',innerHTML:icon('share')+'<span>Export</span>'});document.querySelector('.top-inner').append(open);
+  const slot=controls.firstChild,part=list.find(p=>p.tab==='edit'&&p.name==='Trim');
+  const state={tab:'media',last:'media',part:{},scroll:{},clip:'edit'};
+  const visible=e=>!e.closest('[hidden]');
+  const usable=p=>p.items.some(visible);
+  const pressed=()=>[...$('clips').querySelectorAll('button')];
+  function show(tab,index){
+    state.tab=tab;if(tab!=='export'&&tab!=='menu')state.last=tab;if(inEdit(tab))state.clip=tab;
+    const own=list.filter(p=>p.tab===tab);if(index!==undefined)state.part[tab]=index;
+    // Edit opens on a list of its tools; every other tab opens on its first tool.
+    const picked=own.find(p=>p.index===state.part[tab]&&usable(p)),home=tab==='edit'&&!picked,chosen=home?null:picked??own.find(usable)??own[0];
+    root.dataset.tab=tab;
+    for(const p of list)for(const e of p.items)e.toggleAttribute('data-off91',p!==chosen);
+    for(const b of tabs.children)b.setAttribute('aria-pressed',String(b.dataset.tab===tab||b.dataset.tab==='edit'&&inEdit(tab)));
+    for(const b of swap.children)b.setAttribute('aria-pressed',String(b.dataset.tab===tab));
+    menu.setAttribute('aria-pressed',String(tab==='menu'));swap.hidden=!inEdit(tab);
+    const all=pressed(),at=all.findIndex(b=>b.getAttribute('aria-pressed')==='true'),none=!all.length;
+    const names=own.filter(p=>p.name&&usable(p)),key=[tab,home,none,...names.map(p=>p.index)].join();
+    if(chips.dataset.for!==key){chips.dataset.for=key;chips.className=home?'rows91':'chips91';
+      chips.replaceChildren(...(tab==='edit'&&!home?[Object.assign(button('back91','All edit tools','prev'),{className:'back91'})]:[]),...names.map(p=>{const b=make('button',{type:'button'},make('span',{textContent:p.name}));b.dataset.index=p.index;
+        if(home){b.insertAdjacentHTML('afterbegin',icon(ICONS[p.name.split(/[ ,]/)[0]]?p.name.split(/[ ,]/)[0]:'edit'));b.append(make('span',{className:'value91'}));b.insertAdjacentHTML('beforeend',icon('next'));}return b;}));}
+    for(const b of chips.children)if(b.dataset.index)b.setAttribute('aria-pressed',String(Number(b.dataset.index)===chosen?.index));
+    if(home){const row=[...chips.children].find(b=>b.textContent.startsWith('Speed'));if(row)row.querySelector('.value91').textContent=Number($('clipSpeed').value||1).toFixed(2)+'×';}
+    const needs=none&&tab!=='export'&&tab!=='media'&&tab!=='menu';
+    chips.hidden=needs||!home&&names.length<2&&tab!=='edit';empty.hidden=!needs;if(needs)empty.textContent='Add a video in Media first. Then these tools work here.';
+    card91.hidden=none||!inEdit(tab)||!home;
+    scope.hidden=none||!['clipfx','effects'].includes(tab);scope.textContent=tab==='clipfx'?'This clip only':'Whole video';
+    if(!card91.hidden){const b=all[Math.max(0,at)],art=document.querySelector('#visualTrack .visual-clip[aria-pressed=true]');cardArt.style.backgroundImage=art?.style.backgroundImage??'';
+      cardText.replaceChildren(make('b',{textContent:'Clip '+(Math.max(0,at)+1)+' of '+all.length}),make('span',{textContent:b.querySelector('.clip-range')?.textContent??''}));
+      $('clipPrev91').disabled=at<1;$('clipNext91').disabled=at<0||at>=all.length-1;}
+    const other=tab==='export'||tab==='menu';open.innerHTML=other?icon('back')+'<span>Back</span>':icon('share')+'<span>Export</span>';
+  }
+  // Each tool keeps its own scroll position.
+  const place91=()=>state.tab+'/'+state.part[state.tab];
+  const pick=(tab,index)=>{const before=place91();state.scroll[before]=sheet.scrollTop;show(tab,index);if(before!==place91())sheet.scrollTop=state.scroll[place91()]??0;};
+  tabs.addEventListener('click',e=>{const b=e.target.closest('button');if(b)pick(b.dataset.tab==='edit'&&!inEdit(state.tab)?state.clip:b.dataset.tab);});
+  swap.addEventListener('click',e=>{const b=e.target.closest('button');if(b)pick(b.dataset.tab);});
+  chips.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.id==='back91'){pick('edit',-1);chips.querySelector('button')?.focus({preventScroll:true});return;}pick(state.tab,Number(b.dataset.index));chips.querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'nearest'});});
+  open.addEventListener('click',()=>pick(state.tab==='export'||state.tab==='menu'?state.last:'export'));
+  menu.addEventListener('click',()=>pick(state.tab==='menu'?state.last:'menu'));
+  for(const [id,by] of [['clipPrev91',-1],['clipNext91',1]])$(id).addEventListener('click',()=>{const all=pressed();all[all.findIndex(b=>b.getAttribute('aria-pressed')==='true')+by]?.click();});
+  // Layout choices are remembered on this device; they never touch the project.
+  const keep=(k,v)=>{try{localStorage.setItem('sarah-studio91-'+k,v);}catch{}},kept=k=>{try{return localStorage.getItem('sarah-studio91-'+k);}catch{return null;}};
+  const fold=off=>{stage.toggleAttribute('data-noline',off);const name=off?'Show timeline':'Hide timeline';lines.setAttribute('aria-label',name);lines.title=name;lines.setAttribute('aria-pressed',String(off));keep('line',off?'0':'1');};
+  lines.addEventListener('click',()=>fold(!stage.hasAttribute('data-noline')));
+  const room=()=>Math.max(120,innerHeight-(stage.offsetHeight-screen.offsetHeight)-stage.getBoundingClientRect().top-tabs.offsetHeight-120);
+  const resize=(px,save=true)=>{const h=Math.round(Math.min(room(),Math.max(72,px)));stage.style.setProperty('--want91',h+'px');stage.dataset.sized='';grip.setAttribute('aria-valuemin','72');grip.setAttribute('aria-valuemax',String(Math.round(room())));grip.setAttribute('aria-valuenow',String(h));grip.setAttribute('aria-valuetext',h+' pixels high');if(save)keep('height',h);};
+  const normal=()=>{delete stage.dataset.sized;stage.style.removeProperty('--want91');keep('height','');grip.setAttribute('aria-valuenow',String(screen.offsetHeight));grip.setAttribute('aria-valuetext','Normal');};
+  const step=()=>{const now=stage.dataset.step;if(now==='large'){stage.dataset.step='small';resize(96);}else if(now==='small'){delete stage.dataset.step;normal();}else{stage.dataset.step='large';resize(room());}};
+  let drag=null;
+  grip.addEventListener('pointerdown',e=>{if(e.button)return;drag={y:e.clientY,h:screen.offsetHeight,moved:false};grip.setPointerCapture(e.pointerId);});
+  grip.addEventListener('pointermove',e=>{if(!drag)return;const by=e.clientY-drag.y;if(!drag.moved&&Math.abs(by)<5)return;drag.moved=true;delete stage.dataset.step;resize(drag.h+by,false);});
+  grip.addEventListener('pointerup',()=>{if(!drag)return;if(drag.moved)keep('height',screen.offsetHeight);else step();drag=null;});
+  grip.addEventListener('pointercancel',()=>{drag=null;});
+  grip.addEventListener('keydown',e=>{const by={ArrowDown:24,ArrowRight:24,ArrowUp:-24,ArrowLeft:-24}[e.key];if(by){e.preventDefault();delete stage.dataset.step;resize(screen.offsetHeight+by);}else if(e.key==='Enter'||e.key===' '){e.preventDefault();step();}});
+  // Works on iPhone too, where only a video element may use the system's own full screen.
+  const setFull=on=>{stage.toggleAttribute('data-full',on);root.toggleAttribute('data-full91',on);const name=on?'Close full screen':'Full screen preview';full.setAttribute('aria-label',name);full.title=name;full.setAttribute('aria-pressed',String(on));};
+  full.addEventListener('click',()=>setFull(!stage.hasAttribute('data-full')));
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&stage.hasAttribute('data-full')){setFull(false);full.focus();}});
+  // One playback row: the whole project when it has several clips, else the clip.
+  function place(){
+    const many=!!project&&!project.hidden,main=many?project:clip;
+    if(slot.firstElementChild!==main)slot.replaceChildren(main);
+    if(many&&clip.parentElement!==part.items[0].parentElement){part.items[0].before(clip);clip.dataset.part91=part.index;}
+    if(!many){delete clip.dataset.part91;clip.removeAttribute('data-off91');}
+    if(many&&!part.items.includes(clip))part.items.push(clip);else if(!many&&part.items.includes(clip))part.items.splice(part.items.indexOf(clip),1);
+  }
+  const canvas=$('preview');
+  function shape(){const r=canvas.width/Math.max(1,canvas.height);stage.style.setProperty('--ratio91',r.toFixed(4));stage.dataset.shape=r<.95?'tall':r>1.05?'wide':'square';}
+  for(const b of [$('play'),$('playProject')]){const paint=()=>{const on=/pause|stop/i.test(b.textContent);b.dataset.playing=String(on);};new MutationObserver(paint).observe(b,{childList:true,characterData:true,subtree:true});paint();}
+  let queued=false;const refresh=()=>{if(queued)return;queued=true;queueMicrotask(()=>{queued=false;place();show(state.tab);});};
+  const watch=new MutationObserver(refresh);for(const e of new Set([project,...list.flatMap(p=>p.items),$('textPanel'),$('effects42Panel')]))if(e)watch.observe(e,{attributes:true,attributeFilter:['hidden']});
+  watch.observe($('clips'),{childList:true,subtree:true,attributes:true,attributeFilter:['aria-pressed']});
+  if($('visualTrack'))watch.observe($('visualTrack'),{childList:true,subtree:true,attributes:true,attributeFilter:['style']});
+  $('clipSpeed').addEventListener('change',refresh);
+  new MutationObserver(shape).observe(canvas,{attributes:true,attributeFilter:['width','height']});
+  shape();place();show('media');fold(kept('line')==='0');if(Number(kept('height'))>=72)resize(Number(kept('height')),false);else normal();
+  return true;
+}

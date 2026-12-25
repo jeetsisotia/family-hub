@@ -2043,7 +2043,15 @@ async function generateVisualThumbnails(ui,p,revision){
           await seekVideo(video,item.time,controller.signal);
           if(active()&&sources.get(clip.source.id)===src){
             const f=fitFrame(video.videoWidth,video.videoHeight,surface.width,surface.height);
-            ctx.fillStyle='#000';ctx.fillRect(0,0,surface.width,surface.height);ctx.drawImage(video,f.left,f.top,f.width,f.height);
+            // WebKit reports a seek done before the picture can be drawn, and the
+            // clip would show a black thumbnail. Draw again until something is
+            // there; a clip that really is black stays black after half a second.
+            for(let tries=0;;tries++){
+              ctx.fillStyle='#000';ctx.fillRect(0,0,surface.width,surface.height);ctx.drawImage(video,f.left,f.top,f.width,f.height);
+              if(tries>=10||!active()||ctx.getImageData(0,0,surface.width,surface.height).data.some((v,i)=>i%4!==3&&v>8))break;
+              await new Promise(resolve=>setTimeout(resolve,50));
+            }
+            if(!active())break;
             const data=surface.toDataURL('image/jpeg',.65);
             if(data.startsWith('data:image/jpeg;')&&data.length<=24000)image=data;
           }
@@ -6008,3 +6016,5 @@ initVisualLayers();
 initMotionUI();
 initTextUI();
 sync();
+// The redesigned layout, while it is being completed: add ?studio=new.
+if(new URLSearchParams(globalThis.location?.search??'').get('studio')==='new')void import('./video-workspace.mjs').then(m=>m.openWorkspace91()).catch(()=>{});
