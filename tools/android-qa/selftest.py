@@ -40,11 +40,15 @@ check("rewired route is selected", "families" in impact.analyse(table, routes, R
 new = base_copy(lambda s: s.replace('        "profile" -> ProfileScreen(', '        "profile_old" -> ProfileScreen(', 1))
 check("new route (absent from base) is selected", "profile" in impact.analyse(table, routes, ROOT, new)["routes"])
 check("route table without a base widens (never narrows)", bool(impact.analyse(table, routes, ROOT, None)["shared"]))
+r = impact.analyse([f"{APP}/ui/money/InsightsScreen.kt"], routes, ROOT, None)
+check("narrow screen file selects its own route", "insights" in r["routes"] and 0 < len(r["routes"]) < 40 and not r["shared"], len(r["routes"]))
+# FinanceHome is now used by more than SCREEN_FANIN files. Its conservative shared classification
+# protects the broader transaction form dependencies; do not increase the cap just to make this pass.
 r = impact.analyse([f"{APP}/ui/money/FinanceHome.kt"], routes, ROOT, None)
-check("screen file selects only its routes", 0 < len(r["routes"]) < 40 and not r["shared"], len(r["routes"]))
+check("widely used FinanceHome widens selection", bool(r["shared"]))
 r = impact.analyse([f"{APP}/ui/money/TransactionUi.kt"], routes, ROOT, None)
 check("foundation file is shared (widened tier)", bool(r["shared"]))
-for shard_check in (("docs/X.md", "e2e=skip"), (f"{APP}/ui/money/FinanceHome.kt", "e2e=Money"), (f"{APP}/ui/health/HealthScreen.kt", "e2e=skip"),
+for shard_check in (("docs/X.md", "e2e=skip"), (f"{APP}/ui/money/InsightsScreen.kt", "e2e=Money"), (f"{APP}/ui/money/FinanceHome.kt", "e2e=all"), (f"{APP}/ui/health/HealthScreen.kt", "e2e=skip"),
                     ("app/src/main/res/values/strings.xml", "e2e=all")):
     f = pathlib.Path(tempfile.mkdtemp()) / "c.txt"
     f.write_text(shard_check[0] + "\n")
