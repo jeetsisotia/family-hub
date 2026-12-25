@@ -686,14 +686,31 @@ function still93(c){
   return !!c&&typeof editorCore.sharpPreviewEdge93==='function'&&previewQuality66!=='eco'&&previewReady&&!loading&&!busy()&&!sequenceRun&&!document.hidden&&player.paused&&!player.seeking&&player.readyState>=2&&
     !Object.hasOwn(c,'advancedGrade')&&!previewDissolve;
 }
-function settle93(){
+// Brightest value of a tiny copy; 0 is an empty or black picture.
+function glow93(from){
+  const c=glow93.canvas??=Object.assign(document.createElement('canvas'),{width:16,height:16}),x=c.getContext('2d',{willReadFrequently:true});if(!x)return 0;
+  x.fillStyle='#000';x.fillRect(0,0,16,16);try{x.drawImage(from,0,0,16,16);}catch{return 0;}
+  return x.getImageData(0,0,16,16).data.reduce((m,v,i)=>i%4===3?m:Math.max(m,v),0);
+}
+function settle93(again=0){
+  if(typeof again!=='number')again=0;
   clearTimeout(sharp93.timer);sharp93.timer=null;if(!still93(current())||canvas.hidden)return;
   sharp93.timer=setTimeout(()=>{
     sharp93.timer=null;if(!still93(current())||canvas.hidden)return;if(dragging93()){settle93();return;}
+    // Safari can hand over an empty picture although the video says it is ready.
+    // Never replace a good picture with it: wait, and otherwise keep the light one.
+    if(glow93(player)<=2&&glow93(canvas)>4){if(again<20)settle93(again+1);return;}
     sharp93.on=sharp93.settling=true;
-    try{paint();
+    try{
+      const size=previewSize93(project(),current(),previewLowEdge93(project()));
+      if(size.width===canvas.width&&size.height===canvas.height){sharp93.cost=0;return;}
+      paint();
     }finally{sharp93.settling=false;}
   },180);
+}
+function previewLowEdge93(p){
+  const base=p.clips.some(clip=>TONE_KEYS.some(k=>clip.grade[k]))?480:editorCore.restorationPreviewEdge?.(p)??960;
+  return typeof previewQualityEdge66==='function'?previewQualityEdge66(base):base;
 }
 function previewSize93(p,c,low){
   const small=projectFrameSize(p,c,low),edge=editorCore.sharpPreviewEdge93(small,canvas.getBoundingClientRect(),window.devicePixelRatio||1,low,Math.max(low,sharp93.limit));
@@ -2134,7 +2151,7 @@ async function generateVisualThumbnails(ui,p,revision){
     try{
       video=document.createElement('video');video.preload='auto';video.muted=true;video.playsInline=true;
       // WebKit draws nothing from a video that is not on the page.
-      if(video.isConnected===false&&video.style&&document.body){video.setAttribute('aria-hidden','true');video.tabIndex=-1;video.style.cssText='position:fixed;left:-9999px;width:1px;height:1px';document.body.append(video);}
+      if(video.isConnected===false&&video.style&&document.body){video.setAttribute('aria-hidden','true');video.tabIndex=-1;video.style.position='fixed';showDecoder86(video);document.body.append(video);}
       const surface=document.createElement('canvas');surface.width=112;surface.height=64;
       const ctx=surface.getContext('2d',{alpha:false});if(!ctx)return;
       const active=()=>!controller.signal.aborted&&revision===thumbRevision&&visualThumbnailAllowed(p);

@@ -222,7 +222,7 @@ async function sampleClip(clip,times,file,signal,onSample,smart=false){
     video.setAttribute?.('data-video-analysis-decoder','');
     if(video.isConnected===false&&video.style&&document.body){
       video.setAttribute('aria-hidden','true');video.tabIndex=-1;
-      Object.assign(video.style,{position:'fixed',left:'-9999px',top:'0',width:'1px',height:'1px',pointerEvents:'none'});
+      Object.assign(video.style,{position:'fixed',left:'0',top:'0',width:'2px',height:'2px',opacity:'.01',pointerEvents:'none'});
       if(offscreenBlank86)showDecoder86(video);
       document.body.append(video);
     }
