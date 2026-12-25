@@ -309,7 +309,7 @@ function turned93(video,clip){
   if(c.width!==width||c.height!==height){c.width=width;c.height=height;}
   const g=c.getContext('2d');if(!g)throw new Error('Canvas rendering unavailable.');
   editorCore.drawOriented93(g,video,w,h,clip.orient,{x:0,y:0,width,height},{left:0,top:0,width,height});
-  return Object.assign(c,{videoWidth:width,videoHeight:height,currentTime:video.currentTime,readyState:video.readyState,seeking:video.seeking,from93:video});
+  return Object.assign(c,{videoWidth:width,videoHeight:height,currentTime:video.currentTime,readyState:video.readyState,seeking:video.seeking,paused:video.paused,from93:video});
 }
 function drawFrame(video,dest,clip,transition=null,skipDissolve=false) {
   if(video.readyState<2||video.seeking)return false;
@@ -5270,7 +5270,7 @@ function beginEffectsDiagnostic58(dest,video,clip,mask){
   }catch{hideEffectsDiagnostic58();}
 }
 function paintEffectsDiagnostic58(dest,video,clip,mask,matte,label){
-  if(dest!==canvas||video!==player||diagnosticFrame58?.clip!==clip||diagnosticFrame58.time!==video.currentTime)return;
+  if(dest!==canvas||video!==player&&video.from93!==player||diagnosticFrame58?.clip!==clip||diagnosticFrame58.time!==video.currentTime)return;
   diagnosticFrame58=null;
   const el=$('fx58MaskCanvas'),info=$('fx58DiagnosticInfo');if(!el||!info)return;
   try{
