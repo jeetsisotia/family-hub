@@ -45,4 +45,6 @@ jobs:
         env:
           FFMPEG_SHA256: ${{ needs.native-tools.outputs.ffmpeg }}
           FFPROBE_SHA256: ${{ needs.native-tools.outputs.ffprobe }}
-      - run: for i in 1 2 3 4; do VIDEO_ENGINE=webkit node tools/web-test/browser-video-studio-compare-w93.mjs || echo "ROUND $i FAILED"; done
+      - run: |
+          L=462eb298ca4b6b74101648793cbfbc905d8c3bf9; git fetch -q --depth=1 origin $L; mkdir -p "$RUNNER_TEMP/$L" "$RUNNER_TEMP/new"; git archive $L web | tar x -C "$RUNNER_TEMP/$L"; cp -R web "$RUNNER_TEMP/new/web"
+          for m in plain colour comparing; do for c in $L new; do [ $m$c = comparing$L ] || VIDEO_NATIVE_HEADED=0 node tools/web-test/playing-check.mjs "$RUNNER_TEMP/$c" "$RUNNER_TEMP/clip.mp4" $m; done; done
