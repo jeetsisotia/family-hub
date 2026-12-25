@@ -3,10 +3,12 @@ package com.familyhub.app.ui.settings
 import com.familyhub.app.core.theme.GlassDialog
 import com.familyhub.app.core.theme.GlassInputField
 import android.net.Uri
+import android.util.Base64
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -19,9 +21,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.familyhub.app.data.remote.BackupIntegrity as BI
 import com.familyhub.app.data.remote.RestorePlan as RP
 import com.familyhub.app.core.theme.GlassCard
 import com.familyhub.app.data.remote.PRIVATE_FLAG
@@ -32,6 +36,7 @@ import com.familyhub.app.ui.common.formatDate
 import com.familyhub.app.ui.common.plural
 import com.familyhub.app.ui.modules.str
 import com.google.firebase.Timestamp
+import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
@@ -49,54 +54,171 @@ private val HEALTH_TYPES = setOf("medicine", "vital", "period", "habit", "health
 
 // ---------- backup file format ----------
 
-private fun toJson(v: Any?): Any = when (v) {
+/** [legacy] writes the v3 timestamp form, which every earlier app version can read. */
+private fun toJson(v: Any?, legacy: Boolean = false): Any = when (v) {
     null -> JSONObject.NULL
-    is Timestamp -> JSONObject().put("__ts", v.toDate().time)
-    is Map<*, *> -> JSONObject().also { o -> v.forEach { (k, x) -> if (k is String) o.put(k, toJson(x)) } }
-    is List<*> -> JSONArray().also { a -> v.forEach { a.put(toJson(it)) } }
-    is Number, is String, is Boolean -> v
-    else -> v.toString()
+    is Timestamp -> if (legacy) JSONObject().put("__ts", v.toDate().time) else JSONObject()
+        .put("__type", "timestamp")
+        .put("seconds", v.seconds)
+        .put("nanoseconds", v.nanoseconds)
+    is Map<*, *> -> JSONObject().also { o ->
+        v.forEach { (k, x) ->
+            require(k is String) { "Backup stopped: a record contains a non-text field name." }
+            o.put(k, toJson(x, legacy))
+        }
+    }
+    is List<*> -> JSONArray().also { a -> v.forEach { a.put(toJson(it, legacy)) } }
+    is Byte, is Short, is Int, is Long, is Float, is Double, is String, is Boolean -> v
+    else -> error("Backup stopped: unsupported record value type ${v::class.java.simpleName}.")
 }
 
 private fun fromJson(v: Any?): Any? = when (v) {
     null, JSONObject.NULL -> null
-    is JSONObject -> if (v.length() == 1 && v.has("__ts")) Timestamp(Date(v.getLong("__ts")))
-    else HashMap<String, Any?>().also { m -> v.keys().forEach { k -> m[k] = fromJson(v.get(k)) } }
+    is JSONObject -> when {
+        // v4 keeps Firestore Timestamp precision exactly.
+        v.length() == 3 && v.optString("__type") == "timestamp" && v.has("seconds") && v.has("nanoseconds") -> {
+            val nanos = v.getInt("nanoseconds")
+            require(nanos in 0..999_999_999) { "Backup contains an invalid timestamp." }
+            Timestamp(v.getLong("seconds"), nanos)
+        }
+        // v3 compatibility is explicit and remains unverified.
+        v.length() == 1 && v.has("__ts") -> Timestamp(Date(v.getLong("__ts")))
+        else -> HashMap<String, Any?>().also { m -> v.keys().forEach { k -> m[k] = fromJson(v.get(k)) } }
+    }
     is JSONArray -> (0 until v.length()).map { fromJson(v.get(it)) }
-    else -> v
+    is Number, is String, is Boolean -> v
+    else -> error("Backup contains an unsupported JSON value.")
 }
 
 data class MemPhoto(val memoryId: String, val private: Boolean, val parts: List<String>)
 
-data class Backup(val familyName: String, val createdAt: Long, val data: Map<String, List<Rec>>, val photos: Map<String, String> = emptyMap(),
-                  val memoryPhotos: Map<String, MemPhoto> = emptyMap(),
-                  /** Where the file came from (older files do not say): checked before anything is restored. */
-                  val source: com.familyhub.app.data.remote.RestorePlan.Source = com.familyhub.app.data.remote.RestorePlan.Source(null, null, null)) {
+data class Backup(
+    val familyName: String,
+    val createdAt: Long,
+    val data: Map<String, List<Rec>>,
+    val photos: Map<String, String> = emptyMap(),
+    val memoryPhotos: Map<String, MemPhoto> = emptyMap(),
+    /** Where the file came from (older files do not say): checked before anything is restored. */
+    val source: RP.Source = RP.Source(null, null, null),
+    val version: Int,
+    val integrityVerified: Boolean,
+    /** Pictures the entries use that were not on the phone that made the file. */
+    val absentPhotos: Set<String> = emptySet(),
+    /** Memory photos whose stored parts were not on the server when the file was made. */
+    val absentMemoryPhotos: Set<String> = emptySet()
+) {
     val count get() = data.values.sumOf { it.size }
 }
 
-private fun parseBackup(text: String): Backup {
+private fun parseBackup(text: String, integrityVerified: Boolean = false): Backup {
     val o = JSONObject(text)
     require(o.optString("app") == "FamilyHub") { "This is not a Sarah AI backup file." }
+    val version = o.optInt("version", -1)
+    require(version == BI.VERSION || version == BI.LEGACY_VERSION) { "Unsupported backup version: $version" }
     val cols = o.getJSONObject("collections")
     val data = COLLECTIONS.associateWith { c ->
         val arr = cols.optJSONArray(c) ?: JSONArray()
-        (0 until arr.length()).mapNotNull { i -> @Suppress("UNCHECKED_CAST") (fromJson(arr.getJSONObject(i)) as? Map<String, Any?>) }
+        (0 until arr.length()).map { i ->
+            @Suppress("UNCHECKED_CAST")
+            (fromJson(arr.getJSONObject(i)) as? Map<String, Any?>)
+                ?: error("Backup record in $c is not an object.")
+        }
     }
-    // Pictures kept on the phone (receipts, payment proofs), by their reference.
     val photos = HashMap<String, String>()
-    o.optJSONObject("photos")?.let { p -> p.keys().forEach { k -> photos[k] = p.optString(k) } }
+    o.optJSONObject("photos")?.let { p -> p.keys().forEach { k -> photos[k] = p.getString(k) } }
     val mem = HashMap<String, MemPhoto>()
     o.optJSONObject("memoryPhotos")?.let { m ->
         m.keys().forEach { k ->
-            val e = m.optJSONObject(k) ?: return@forEach
-            val arr = e.optJSONArray("parts") ?: return@forEach
-            mem[k] = MemPhoto(e.optString("memoryId"), e.optBoolean("private"), (0 until arr.length()).map { arr.optString(it) })
+            val e = m.getJSONObject(k)
+            val arr = e.getJSONArray("parts")
+            mem[k] = MemPhoto(e.getString("memoryId"), e.getBoolean("private"), (0 until arr.length()).map { arr.getString(it) })
         }
     }
-    val source = com.familyhub.app.data.remote.RestorePlan.Source(
-        o.optString("familyId").ifBlank { null }, o.optString("familyName").ifBlank { null }, o.optString("byUid").ifBlank { null })
-    return Backup(o.optString("familyName"), o.optLong("createdAt"), data, photos, mem, source)
+    val source = RP.Source(
+        o.optString("familyId").ifBlank { null },
+        o.optString("familyName").ifBlank { null },
+        o.optString("byUid").ifBlank { null }
+    )
+    val absent = o.optJSONArray("absentPhotos")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }.orEmpty()
+    val absentMemory = o.optJSONArray("absentMemoryPhotos")?.let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }.orEmpty()
+    return Backup(o.optString("familyName"), o.getLong("createdAt"), data, photos, mem, source, version, integrityVerified, absent, absentMemory)
+}
+
+private fun payloadRecords(data: Map<String, List<Rec>>): List<BI.PayloadRecord> =
+    data.flatMap { (collection, rows) ->
+        rows.map { row ->
+            val id = (row["id"] as? String)?.takeIf { it.isNotBlank() }
+                ?: error("Backup stopped: a $collection record has no id.")
+            BI.PayloadRecord(
+                collection,
+                if (row[PRIVATE_FLAG] == true) BI.Scope.PERSONAL else BI.Scope.FAMILY,
+                id,
+                row
+            )
+        }
+    }
+
+private data class ExpectedMemory(val memoryId: String, val private: Boolean, val parts: Int)
+
+private fun expectedMemoryPhotos(data: Map<String, List<Rec>>): Map<String, ExpectedMemory> {
+    val expected = linkedMapOf<String, ExpectedMemory>()
+    data["items"].orEmpty().filter { it["type"] == "memory" }.forEach { memory ->
+        val memoryId = memory["id"] as? String ?: error("Backup stopped: a memory has no id.")
+        val private = memory[PRIVATE_FLAG] == true
+        com.familyhub.app.data.remote.MemoryRepository.photos(memory).forEach { photo ->
+            val value = ExpectedMemory(memoryId, private, photo.parts)
+            require(expected.put(photo.id, value) == null) { "Backup contains duplicate memory photo id ${photo.id}." }
+        }
+    }
+    return expected
+}
+
+private fun backupInventory(backup: Backup): BI.Inventory {
+    val expected = expectedMemoryPhotos(backup.data)
+    require(backup.memoryPhotos.keys == expected.keys - backup.absentMemoryPhotos) {
+        "Backup memory-photo inventory does not match its memory records."
+    }
+    expected.filterKeys { it !in backup.absentMemoryPhotos }.forEach { (photoId, want) ->
+        val actual = backup.memoryPhotos.getValue(photoId)
+        require(actual.memoryId == want.memoryId && actual.private == want.private && actual.parts.size == want.parts) {
+            "Backup memory photo $photoId does not match its memory record."
+        }
+    }
+    val local = backup.photos.mapValues { (ref, encoded) ->
+        require(ref.startsWith("local:")) { "Backup contains an invalid local photo reference." }
+        Base64.decode(encoded, Base64.DEFAULT).also {
+            require(it.isNotEmpty()) { "Backup contains an empty local photo." }
+        }
+    }
+    return BI.deriveInventory(
+        payloadRecords(backup.data),
+        BI.MediaInput(
+            localPhotos = local,
+            memoryPhotos = backup.memoryPhotos.mapValues { (_, p) -> p.parts.map { it.toByteArray(Charsets.UTF_8) } },
+            expectedMemoryPartCounts = expected.mapValues { it.value.parts },
+            absentLocalPhotos = backup.absentPhotos,
+            absentMemoryPhotos = backup.absentMemoryPhotos
+        )
+    )
+}
+
+private fun readBackup(bytes: ByteArray): Backup = when (val version = BI.classifyVersion(bytes)) {
+    BI.VersionStatus.Current -> {
+        var parsed: Backup? = null
+        when (val checked = BI.verifyThen(
+            bytes,
+            inventoryReader = { payload ->
+                parseBackup(payload.decodeToString()).also { parsed = it }.let(::backupInventory)
+            },
+            action = { parsed!!.copy(integrityVerified = true) }
+        )) {
+            is BI.Checked.Success -> checked.value
+            is BI.Checked.Rejected -> error(checked.reason)
+        }
+    }
+    is BI.VersionStatus.LegacyUnverified ->
+        parseBackup(bytes.decodeToString(), integrityVerified = false)
+    is BI.VersionStatus.Unsupported -> error(version.reason)
 }
 
 /**
@@ -124,6 +246,8 @@ fun DataToolsScreen(env: AppEnv) {
     }
 
     var pendingReset by remember { mutableStateOf<String?>(null) }
+    // A reset whose backup lacks some pictures of the entries it would delete: runs only after a second, explicit yes.
+    var incompleteReset by remember { mutableStateOf<Pair<Map<String, List<Rec>>, Int>?>(null) }
     var askSettings by remember { mutableStateOf(false) }
     val ctxR = androidx.compose.ui.platform.LocalContext.current
     if (askSettings) GlassDialog(onDismissRequest = { askSettings = false }, title = { Text("Reset app settings?") },
@@ -140,21 +264,23 @@ fun DataToolsScreen(env: AppEnv) {
     var confirmPurge by remember { mutableStateOf<Pair<String, Rec>?>(null) }
     var confirmEmpty by remember { mutableStateOf(false) }
 
-    /** The backup text and how many pictures the entries refer to that could not be read from this phone. */
-    fun backupJson(records: Map<String, List<Rec>>, memoryPhotos: JSONObject): Pair<String, Int> {
+    /** The v4 payload and unreadable local-photo count. The outer integrity envelope is built afterwards. */
+    fun backupJson(records: Map<String, List<Rec>>, memoryPhotos: JSONObject, absentMemory: Set<String>, version: Int = BI.VERSION): Pair<String, Set<String>> {
         val cols = JSONObject()
-        records.forEach { (c, l) -> cols.put(c, JSONArray().also { a -> l.forEach { a.put(toJson(it)) } }) }
-        // Pictures saved on this phone that the entries refer to go into the file too, so a backup moved to a
-        // new phone brings them along. The file stays wherever you save it; nothing is uploaded by the app.
-        val refs = records.values.flatten().flatMap { r -> r.values.mapNotNull { v -> (v as? String)?.takeIf { com.familyhub.app.ui.common.LocalPhotos.isLocal(it) } } }
+        records.forEach { (c, l) -> cols.put(c, JSONArray().also { a -> l.forEach { a.put(toJson(it, legacy = version == BI.LEGACY_VERSION)) } }) }
+        // Use the integrity engine's recursive, depth-bounded scanner so nested local refs cannot be omitted.
+        val refs = BI.localPhotoRefs(payloadRecords(records))
         val photos = JSONObject()
         val exported = com.familyhub.app.ui.common.LocalPhotos.export(context, refs)
         exported.forEach { (k, v) -> photos.put(k, v) }
-        val unreadable = refs.distinct().count { it !in exported }
+        // A picture lives only on the phone that added it, so a family backup normally lacks some. They are named in the
+        // file and in the message; they never stop the entries from being backed up.
+        val absent = refs.filter { it !in exported }.toSet()
         return JSONObject()
-            .put("app", "FamilyHub").put("version", 3).put("createdAt", System.currentTimeMillis())
+            .put("app", "FamilyHub").put("version", version).put("createdAt", System.currentTimeMillis())
             .put("familyId", env.familyId).put("familyName", env.family.name).put("byUid", env.uid)
-            .put("collections", cols).put("photos", photos).put("memoryPhotos", memoryPhotos).toString() to unreadable
+            .put("collections", cols).put("photos", photos).put("absentPhotos", JSONArray(absent)).put("memoryPhotos", memoryPhotos)
+            .put("absentMemoryPhotos", JSONArray(absentMemory)).toString() to absent
     }
 
     /** Entries of one kind (one section of the app), deleted ones included. */
@@ -211,31 +337,82 @@ fun DataToolsScreen(env: AppEnv) {
             try {
                 // Memory photos are kept in Firestore parts; the backup carries them so a restore brings them back.
                 val memPhotos = JSONObject()
+                val absentMemory = LinkedHashMap<String, Rec>()
                 for (r in fresh["items"].orEmpty().filter { it["type"] == "memory" }) {
                     val priv = r[PRIVATE_FLAG] == true
                     for (p in com.familyhub.app.data.remote.MemoryRepository.photos(r)) {
                         val parts = com.familyhub.app.data.remote.MemoryRepository.fetchParts(env.familyId, env.uid, priv, p)
-                        memPhotos.put(p.id, JSONObject().put("memoryId", r["id"]).put("private", priv).put("parts", JSONArray(parts)))
+                        // A photo that is no longer stored must not stop every backup: its entry is kept and the photo is named.
+                        if (parts.size != p.parts || parts.any { it.isEmpty() }) absentMemory[p.id] = r
+                        else memPhotos.put(p.id, JSONObject().put("memoryId", r["id"]).put("private", priv).put("parts", JSONArray(parts)))
                     }
                 }
-                val (text, unreadable) = backupJson(fresh, memPhotos)
-                withContext(Dispatchers.IO) { context.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) } ?: error("Could not open the file") }
-                val n = fresh.values.sumOf { it.size }
-                // Read the saved file back: a reset only follows a backup that opens and holds every entry.
-                val readBack = withContext(Dispatchers.IO) {
-                    runCatching { context.contentResolver.openInputStream(uri)?.use { parseBackup(it.readBytes().decodeToString()) } }.getOrNull()
-                }
-                if (readBack == null || readBack.count != n) {
+                val noMemoryPhoto = if (absentMemory.isEmpty()) "" else " ${plural(absentMemory.size, "memory photo", "memory photos")} could not be found on the server and " +
+                    "${if (absentMemory.size == 1) "is" else "are"} not in the file (" + absentMemory.values.map { it.str("title").ifBlank { "untitled memory" } }.distinct().take(3).joinToString(", ") + ")."
+                // Large files are built off the main thread, so the screen keeps responding.
+                val (text, absentPictures) = withContext(Dispatchers.Default) { backupJson(fresh, memPhotos, absentMemory.keys) }
+                val unreadable = absentPictures.size
+                val payload = withContext(Dispatchers.Default) { text.toByteArray(Charsets.UTF_8) }
+                if (!BI.fitsVerified(payload.size)) {
+                    // Too large to check on a phone. Save it the way earlier versions did instead of refusing it, say
+                    // so, and never let such a file authorise a reset.
+                    val plain = withContext(Dispatchers.Default) { backupJson(fresh, memPhotos, absentMemory.keys, BI.LEGACY_VERSION).first.toByteArray(Charsets.UTF_8) }
+                    require(BI.canReopen(plain.size)) { "it is too large for this phone to restore. Delete pictures you no longer need and try again." }
+                    withContext(Dispatchers.IO) {
+                        context.contentResolver.openOutputStream(uri)?.use { it.write(plain) } ?: error("Could not open the file")
+                    }
+                    val saved = withContext(Dispatchers.IO) {
+                        runCatching { context.contentResolver.openInputStream(uri)?.use { BI.readBounded(it) } }.getOrNull()
+                    }
                     busy = false
-                    message = "The backup file could not be read back completely, so it may be damaged. Save it again" +
+                    message = if (saved == null || !saved.contentEquals(plain)) "The backup file could not be read back exactly, so it may be damaged. Save it again." +
+                            (if (reset != null) " Nothing was reset." else "")
+                        else "Backup saved (${plural(fresh.values.sumOf { it.size }, "entry", "entries")}). It has too many pictures for the full integrity check. It includes your Only me records, so keep it somewhere safe." +
+                            (if (unreadable > 0) " ${plural(unreadable, "picture is", "pictures are")} not on this phone and not in the file." else "") + noMemoryPhoto +
+                            (if (reset != null) " Nothing was reset: a reset needs a fully checked backup." else "")
+                    return@launch
+                }
+                val envelope = withContext(Dispatchers.Default) {
+                    val parsedPayload = parseBackup(text)
+                    BI.buildEnvelope(payload, backupInventory(parsedPayload))
+                }
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.use { it.write(envelope) }
+                        ?: error("Could not open the file")
+                }
+                val n = fresh.values.sumOf { it.size }
+                // A destructive reset is authorized only by an exact, bounded v4 read-back and manifest verification.
+                val readBack = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openInputStream(uri)?.use { readBackup(BI.readBounded(it)) }
+                    }.getOrNull()
+                }
+                if (readBack == null || !readBack.integrityVerified || readBack.version != BI.VERSION || readBack.count != n) {
+                    busy = false
+                    message = "The backup file could not be verified exactly, so it may be damaged. Save it again" +
                         (if (reset != null) ". Nothing was reset." else ".")
                     return@launch
                 }
-                message = "Backup saved and checked (${plural(n, "entry", "entries")}" + (if (memPhotos.length() > 0) ", ${plural(memPhotos.length(), "memory photo", "memory photos")}" else "") +
+                message = "Backup saved and integrity checked (${plural(n, "entry", "entries")}" +
+                    (if (memPhotos.length() > 0) ", ${plural(memPhotos.length(), "memory photo", "memory photos")}" else "") +
                     "). It includes your Only me records, so keep it somewhere safe." +
-                    (if (unreadable > 0) " ${plural(unreadable, "picture", "pictures")} could not be read from this phone and are not in it." else "")
+                    (if (unreadable > 0) " ${plural(unreadable, "picture is", "pictures are")} not on this phone and not in the file: make a backup on the phone that added ${if (unreadable == 1) "it" else "them"} too." else "") + noMemoryPhoto
                 busy = false
-                if (reset != null) runReset(recordsToReset(reset, fresh))
+                if (reset != null) {
+                    val doomed = recordsToReset(reset, fresh)
+                    // What the reset would delete although the file does not hold it.
+                    val lostPictures = BI.localPhotoRefs(payloadRecords(doomed)).count { it in absentPictures }
+                    val doomedMemories = doomed["items"].orEmpty().map { (it[PRIVATE_FLAG] == true) to it["id"] }.toSet()
+                    val lostMemories = absentMemory.values.count { ((it[PRIVATE_FLAG] == true) to it["id"]) in doomedMemories }
+                    if (lostPictures + lostMemories == 0) runReset(doomed)
+                    else {
+                        message += " Nothing has been reset yet."
+                        incompleteReset = doomed to (lostPictures + lostMemories)
+                    }
+                }
+            } catch (e: OutOfMemoryError) {
+                busy = false
+                message = "Could not save the backup: it is too large for this phone's memory. Delete pictures you no longer need and try again." + if (reset != null) " Nothing was reset." else ""
             } catch (e: Exception) {
                 busy = false
                 message = "Could not save the backup: ${e.message}" + if (reset != null) ". Nothing was reset." else ""
@@ -247,8 +424,11 @@ fun DataToolsScreen(env: AppEnv) {
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             try {
-                val text = withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)?.use { String(it.readBytes()) } } ?: error("empty file")
-                restoreFile = withContext(Dispatchers.Default) { parseBackup(text) }
+                val bytes = withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.use { BI.readBounded(it) }
+                } ?: error("empty file")
+                // For v4, readBackup completes exact envelope and derived-manifest verification before preview exists.
+                restoreFile = withContext(Dispatchers.Default) { readBackup(bytes) }
             } catch (e: Exception) {
                 message = "Could not read that backup: ${e.message}"
             }
@@ -260,22 +440,52 @@ fun DataToolsScreen(env: AppEnv) {
     restoreFile?.let { b ->
         val check = RP.familyCheck(b.source, env.familyId)
         var confirmedSource by remember(b) { mutableStateOf(false) }
+        var confirmedLegacy by remember(b) { mutableStateOf(false) }
         // Planned on what this phone shows now; planned again on the server's copy just before writing.
-        val preview = remember(b, raw, confirmedSource) { RP.counts(RP.plan(b.data, raw, b.source, env.familyId, env.uid, confirmedSource)) }
+        val preview = remember(b, raw, confirmedSource) {
+            RP.counts(RP.plan(b.data, raw, b.source, env.familyId, env.uid, confirmedSource))
+        }
         val toRestore = preview.getValue(RP.Kind.NEW)
         GlassDialog(
             onDismissRequest = { restoreFile = null },
-            title = { Text(if (check == RP.FamilyCheck.OTHER_FAMILY) "This backup is from another family" else "Restore from backup?") },
+            title = {
+                Text(
+                    when {
+                        check == RP.FamilyCheck.OTHER_FAMILY -> "This backup is from another family"
+                        !b.integrityVerified -> "Restore legacy backup?"
+                        else -> "Restore from backup?"
+                    }
+                )
+            },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Backup of ${b.familyName.ifBlank { "a family" }} from ${formatDate(b.createdAt)}, ${plural(b.count, "entry", "entries")}.")
+                    if (!b.integrityVerified) {
+                        Text(
+                            "Legacy v3 backup — integrity cannot be verified. It can never authorize a reset. " +
+                                "Only continue if you trust this file and reviewed its source.",
+                            color = MaterialTheme.colorScheme.error,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        // The sentence is part of the control, so tapping it ticks the box too.
+                        Row(Modifier.fillMaxWidth().toggleable(confirmedLegacy, role = Role.Checkbox) { confirmedLegacy = it }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(confirmedLegacy, null, Modifier.padding(end = 10.dp))
+                            Text("I understand this legacy restore remains unverified.", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
                     when (check) {
-                        RP.FamilyCheck.OTHER_FAMILY -> Text("It was made for ${b.source.familyName ?: "another family"}, not ${env.family.name}. " +
-                            "It can only be restored into the family it came from, so nothing will be restored here.", color = MaterialTheme.colorScheme.error)
+                        RP.FamilyCheck.OTHER_FAMILY -> Text(
+                            "It was made for ${b.source.familyName ?: "another family"}, not ${env.family.name}. " +
+                                "It can only be restored into the family it came from, so nothing will be restored here.",
+                            color = MaterialTheme.colorScheme.error
+                        )
                         RP.FamilyCheck.UNKNOWN_SOURCE -> Row(verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(confirmedSource, { confirmedSource = it })
-                            Text("This older file does not say which family it is from. Tick only if it is a backup of ${env.family.name}. " +
-                                "\"Only me\" entries in it are not restored.", style = MaterialTheme.typography.bodySmall)
+                            Text(
+                                "This older file does not say which family it is from. Tick only if it is a backup of ${env.family.name}. " +
+                                    "\"Only me\" entries in it are not restored.",
+                                style = MaterialTheme.typography.bodySmall
+                            )
                         }
                         RP.FamilyCheck.SAME_FAMILY -> Unit
                     }
@@ -283,64 +493,256 @@ fun DataToolsScreen(env: AppEnv) {
                         "Adds ${plural(toRestore, "missing entry", "missing entries")}. Entries already here are left exactly as they are" +
                             (preview.getValue(RP.Kind.CONFLICT).let { if (it > 0) " ($it differ from the backup and are kept as they are now)" else "" }) + ". " +
                             listOfNotNull(
-                                preview.getValue(RP.Kind.OTHER_SCOPE).takeIf { it > 0 }?.let { "$it now kept in the other space (Only me or shared) are skipped so they are not copied twice." },
-                                preview.getValue(RP.Kind.REFUSED).takeIf { it > 0 && (check == RP.FamilyCheck.SAME_FAMILY || confirmedSource) }?.let { "$it \"Only me\" entries belong to someone else and are not restored." }
-                            ).joinToString(" "))
+                                preview.getValue(RP.Kind.OTHER_SCOPE).takeIf { it > 0 }?.let {
+                                    "$it now kept in the other space (Only me or shared) are skipped so they are not copied twice."
+                                },
+                                preview.getValue(RP.Kind.REFUSED).takeIf {
+                                    it > 0 && (check == RP.FamilyCheck.SAME_FAMILY || confirmedSource)
+                                }?.let { "$it \"Only me\" entries belong to someone else and are not restored." }
+                            ).joinToString(" ")
+                    )
                 }
             },
             confirmButton = {
-                TextButton(enabled = check != RP.FamilyCheck.OTHER_FAMILY && (check == RP.FamilyCheck.SAME_FAMILY || confirmedSource) &&
-                    (toRestore > 0 || b.photos.isNotEmpty() || b.memoryPhotos.isNotEmpty()), onClick = {
-                    val sourceOk = confirmedSource
-                    restoreFile = null
-                    busy = true
-                    scope.launch {
-                        // What already exists is checked on the server, so an entry that only looked missing (phone
-                        // cache, lost connection) is never written over with an older copy from the backup.
-                        val fresh = try {
-                            COLLECTIONS.associateWith { c -> env.repo.fetchFromServer(env.familyId, env.uid, c) }
-                        } catch (e: Exception) {
+                TextButton(
+                    enabled = check != RP.FamilyCheck.OTHER_FAMILY &&
+                        (check == RP.FamilyCheck.SAME_FAMILY || confirmedSource) &&
+                        (b.integrityVerified || confirmedLegacy) &&
+                        (toRestore > 0 || b.photos.isNotEmpty() || b.memoryPhotos.isNotEmpty()),
+                    onClick = {
+                        val sourceOk = confirmedSource
+                        val account = FirebaseAuth.getInstance().currentUser
+                        if (account == null || account.uid != env.uid) {
+                            restoreFile = null
+                            message = "Restore not started: the signed-in account changed. Reopen the backup."
+                            return@TextButton
+                        }
+                        restoreFile = null
+                        busy = true
+                        scope.launch {
+                            fun sameSession() = FirebaseAuth.getInstance().currentUser === account &&
+                                account.uid == env.uid
+                            // Even v3 must have a complete, internally consistent inventory before any side effect.
+                            try {
+                                withContext(Dispatchers.Default) { backupInventory(b) }
+                            } catch (x: Exception) {
+                                busy = false
+                                message = "Restore not started: ${x.message?.take(160)}"
+                                return@launch
+                            }
+                            if (!sameSession()) {
+                                busy = false
+                                message = "Restore not started: the signed-in account changed. Reopen the backup."
+                                return@launch
+                            }
+                            // Fresh server state is the authorization and collision preflight; cached preview is never trusted.
+                            val fresh = try {
+                                COLLECTIONS.associateWith { c -> env.repo.fetchFromServer(env.familyId, env.uid, c) }
+                            } catch (e: Exception) {
+                                busy = false
+                                message = "Restore not started: could not check the server (${e.message?.take(80)}). Connect to the internet and try again."
+                                return@launch
+                            }
+                            if (!sameSession()) {
+                                busy = false
+                                message = "Restore not started: the signed-in account changed during preflight. Reopen the backup."
+                                return@launch
+                            }
+                            raw = fresh
+                            val finalPreview = RP.plan(b.data, fresh, b.source, env.familyId, env.uid, sourceOk)
+                            val toAdd = finalPreview.filter { it.kind == RP.Kind.NEW }
+                            var created = 0
+                            var transactionConflicts = 0
+                            var otherScope = 0
+                            var failed = 0
+                            var firstProblem: String? = null
+                            val written = ArrayList<RP.Entry>()
+                            for (e in toAdd) {
+                                val id = e.rec["id"] as? String
+                                if (id == null) {
+                                    failed++
+                                    continue
+                                }
+                                try {
+                                    when (env.repo.putScopedIfMissing(
+                                        env.familyId,
+                                        env.uid,
+                                        e.collection,
+                                        id,
+                                        e.rec,
+                                        e.rec[PRIVATE_FLAG] == true
+                                    )) {
+                                        RP.WriteDecision.CREATE -> {
+                                            created++
+                                            written += e
+                                        }
+                                        RP.WriteDecision.CONFLICT -> transactionConflicts++
+                                        RP.WriteDecision.OTHER_SCOPE -> otherScope++
+                                    }
+                                } catch (x: Exception) {
+                                    failed++
+                                    if (firstProblem == null) firstProblem = x.message?.take(120)
+                                }
+                                if (!sameSession()) break
+                            }
+                            if (!sameSession()) {
+                                busy = false
+                                message = "Restore stopped: the signed-in account changed. ${plural(created, "entry was", "entries were")} created, but nothing is claimed verified. Reopen the backup to check the remainder."
+                                reload++
+                                return@launch
+                            }
+
+                            // Server read-back must show exact backup values before media for those records is eligible.
+                            val afterRecords = try {
+                                COLLECTIONS.associateWith { c -> env.repo.fetchFromServer(env.familyId, env.uid, c) }
+                            } catch (_: Exception) {
+                                busy = false
+                                message = "Restore pending verification: ${plural(created, "entry was", "entries were")} created, but the server could not be read back. No pictures were imported."
+                                reload++
+                                return@launch
+                            }
+                            // A picture comes back if any entry this person can see on the server still uses it, also when
+                            // that entry was edited after the backup. Pictures already on the phone are never replaced.
+                            val allowedLocalRefs = BI.localPhotoRefs(payloadRecords(afterRecords))
+                            val serverMemory = runCatching { expectedMemoryPhotos(afterRecords) }.getOrDefault(emptyMap())
+                            val localToImport = b.photos.filterKeys { it in allowedLocalRefs }
+                            val beforeLocal = withContext(Dispatchers.IO) {
+                                com.familyhub.app.ui.common.LocalPhotos.export(context, localToImport.keys)
+                            }
+                            if (!sameSession()) {
+                                busy = false
+                                message = "Restore stopped before pictures: the signed-in account changed. No full-success claim was made."
+                                reload++
+                                return@launch
+                            }
+
+                            withContext(Dispatchers.IO) {
+                                com.familyhub.app.ui.common.LocalPhotos.import(context, localToImport)
+                            }
+                            val localReadBack = withContext(Dispatchers.IO) {
+                                com.familyhub.app.ui.common.LocalPhotos.export(context, localToImport.keys)
+                            }
+                            fun samePhoto(ref: String): Boolean = runCatching {
+                                Base64.decode(localToImport.getValue(ref), Base64.DEFAULT).contentEquals(
+                                    Base64.decode(localReadBack.getValue(ref), Base64.DEFAULT)
+                                )
+                            }.getOrDefault(false)
+                            var exactLocal = localToImport.keys.count(::samePhoto)
+                            val newlyImported = localReadBack.keys - beforeLocal.keys
+
+                            val expectedMemory = expectedMemoryPhotos(b.data)
+                            var exactMemory = 0
+                            var memoryPending = 0
+                            var newlyWrittenMemory = 0
+                            for ((photoId, mp) in b.memoryPhotos) {
+                                val expected = expectedMemory[photoId]
+                                if (expected == null || serverMemory[photoId] != expected || !sameSession()) {
+                                    memoryPending++
+                                    continue
+                                }
+                                try {
+                                    val wrote = com.familyhub.app.data.remote.MemoryRepository.restoreParts(
+                                        env.familyId, env.uid, mp.private, mp.memoryId, photoId, mp.parts
+                                    )
+                                    if (wrote) newlyWrittenMemory++
+                                    val fetched = com.familyhub.app.data.remote.MemoryRepository.fetchParts(
+                                        env.familyId,
+                                        env.uid,
+                                        mp.private,
+                                        com.familyhub.app.data.remote.MemoryRepository.Photo(photoId, expected.parts, 0, 0, "")
+                                    )
+                                    if (fetched == mp.parts) exactMemory++ else memoryPending++
+                                } catch (_: Exception) {
+                                    memoryPending++
+                                }
+                            }
+
+                            // Recheck both account identity and exact record values after media work. A changed/deleted
+                            // record cannot leave a newly imported local file presented as successfully restored.
+                            val finalRecords = if (sameSession()) runCatching {
+                                COLLECTIONS.associateWith { c -> env.repo.fetchFromServer(env.familyId, env.uid, c) }
+                            }.getOrNull() else null
+                            val finalPlan = finalRecords?.let {
+                                RP.plan(b.data, it, b.source, env.familyId, env.uid, sourceOk)
+                            }
+                            val finalExact = finalPlan?.filter { it.kind == RP.Kind.IDENTICAL }.orEmpty()
+                            val finalExactKeys = finalExact.map { it.collection to it.key }.toSet()
+                            val finalWrittenExact = written.count { (it.collection to it.key) in finalExactKeys }
+                            val finalAllowedRefs = if (finalRecords != null) {
+                                BI.localPhotoRefs(payloadRecords(finalRecords))
+                            } else emptySet()
+                            // Without a final server answer nothing is known to be unused, so nothing is removed.
+                            val orphanLocal = if (finalRecords == null) emptySet() else newlyImported - finalAllowedRefs
+                            if (orphanLocal.isNotEmpty()) {
+                                withContext(Dispatchers.IO) {
+                                    orphanLocal.forEach { com.familyhub.app.ui.common.LocalPhotos.delete(context, it) }
+                                }
+                            }
+                            val finalLocalReadBack = withContext(Dispatchers.IO) {
+                                com.familyhub.app.ui.common.LocalPhotos.export(context, b.photos.keys)
+                            }
+                            exactLocal = b.photos.keys.count { ref ->
+                                ref in finalAllowedRefs && runCatching {
+                                    Base64.decode(b.photos.getValue(ref), Base64.DEFAULT).contentEquals(
+                                        Base64.decode(finalLocalReadBack.getValue(ref), Base64.DEFAULT)
+                                    )
+                                }.getOrDefault(false)
+                            }
+
+                            // restoreParts=false only means part zero already existed. Re-fetch every expected part
+                            // after the final record check and compare exact values before calling a memory photo verified.
+                            exactMemory = 0
+                            if (finalRecords != null && sameSession()) {
+                                val finalMemory = runCatching { expectedMemoryPhotos(finalRecords) }.getOrDefault(emptyMap())
+                                for ((photoId, mp) in b.memoryPhotos) {
+                                    val expected = expectedMemory[photoId]
+                                    if (expected == null || finalMemory[photoId] != expected) continue
+                                    val fetched = runCatching {
+                                        com.familyhub.app.data.remote.MemoryRepository.fetchParts(
+                                            env.familyId,
+                                            env.uid,
+                                            mp.private,
+                                            com.familyhub.app.data.remote.MemoryRepository.Photo(photoId, expected.parts, 0, 0, "")
+                                        )
+                                    }.getOrNull()
+                                    if (fetched == mp.parts) exactMemory++
+                                }
+                            }
+                            memoryPending = b.memoryPhotos.size - exactMemory
+                            // Pictures of entries that no longer exist are not waiting for anything.
+                            val localPending = (if (finalRecords == null) b.photos.size else b.photos.keys.count { it in finalAllowedRefs }) - exactLocal
+                            val totalPending = failed + transactionConflicts + otherScope +
+                                (written.size - finalWrittenExact) + localPending + memoryPending
+                            val sessionOk = sameSession()
                             busy = false
-                            message = "Restore not started: could not check the server (${e.message?.take(80)}). Connect to the internet and try again."
-                            return@launch
+                            message = when {
+                                !b.integrityVerified ->
+                                    "Legacy v3 restore remains unverified: ${plural(created, "entry was", "entries were")} created; " +
+                                        "$exactLocal phone pictures and $exactMemory memory pictures matched read-back. " +
+                                        "Integrity cannot be verified" +
+                                        (if (totalPending > 0 || !sessionOk) "; $totalPending items are pending or conflicted. Restore again after checking the account and connection." else ".") +
+                                        (firstProblem?.let { " First problem: ${it.trimEnd('.')}." } ?: "")
+                                sessionOk && totalPending == 0 && finalRecords != null ->
+                                    "Restore verified: ${plural(finalWrittenExact, "new entry", "new entries")} matched exact server values; " +
+                                        "$exactLocal phone pictures and $exactMemory memory pictures matched exact read-back."
+                                else ->
+                                    "Restore incomplete: ${plural(created, "entry was", "entries were")} created, but $totalPending items are pending, conflicted, or unverified. " +
+                                        "$exactLocal phone pictures and $exactMemory memory pictures matched read-back." +
+                                        (if (newlyWrittenMemory > exactMemory) " Some newly written memory parts may be orphaned; cleanup can remove them after review." else "") +
+                                        (firstProblem?.let { " First problem: ${it.trimEnd('.')}." } ?: "") +
+                                        " Reopen Restore to safely retry."
+                            }
+                            raw = finalRecords ?: afterRecords
+                            reload++
                         }
-                        raw = fresh
-                        val toAdd = RP.plan(b.data, fresh, b.source, env.familyId, env.uid, sourceOk).filter { it.kind == RP.Kind.NEW }
-                        val pics = withContext(Dispatchers.IO) { com.familyhub.app.ui.common.LocalPhotos.import(context, b.photos) }
-                        var ok = 0
-                        var failed = 0
-                        val written = ArrayList<RP.Entry>()
-                        for (e in toAdd) {
-                            val id = e.rec["id"] as? String ?: continue
-                            try {
-                                env.repo.putScoped(env.familyId, env.uid, e.collection, id, e.rec, e.rec[PRIVATE_FLAG] == true); ok++; written.add(e)
-                            } catch (x: Exception) { failed++ }
-                        }
-                        // Memory photos whose parts are missing on the server are written back (never over existing ones),
-                        // and only for memories that belong to this family and this person's scope.
-                        var memPics = 0
-                        val memKeys = written.filter { it.collection == "items" }.map { it.key }.toSet() + fresh["items"].orEmpty().mapNotNull(RP::key)
-                        for ((photoId, mp) in b.memoryPhotos) {
-                            if ((if (mp.private) "private:" else "family:") + mp.memoryId !in memKeys) continue
-                            try {
-                                if (com.familyhub.app.data.remote.MemoryRepository.restoreParts(env.familyId, env.uid, mp.private, mp.memoryId, photoId, mp.parts)) memPics++
-                            } catch (x: Exception) { failed++ }
-                        }
-                        // Check on the server that every restored entry is really there, by its scoped identity.
-                        val verify = if (written.isEmpty()) "" else try {
-                            val after = written.map { it.collection }.distinct().associateWith { c -> env.repo.fetchFromServer(env.familyId, env.uid, c) }
-                            val missing = RP.missingAfter(written, after).size
-                            if (missing == 0) " Verified on the server." else " $missing not found on the server yet; try Restore again."
-                        } catch (x: Exception) { " Could not check the server yet (offline?); they will sync when you're online." }
-                        busy = false
-                        message = "Restored ${plural(ok, "entry", "entries")}" + (if (pics > 0) " and ${plural(pics, "picture", "pictures")}" else "") +
-                            (if (memPics > 0) " and ${plural(memPics, "memory photo", "memory photos")}" else "") +
-                            (if (failed > 0) "; $failed could not be restored (Restore again retries only those)." else ".") + verify
-                        reload++
                     }
-                }) { Text("Restore", fontWeight = FontWeight.Bold) }
+                ) { Text("Restore", fontWeight = FontWeight.Bold) }
             },
-            dismissButton = { TextButton(onClick = { restoreFile = null }) { Text(if (check == RP.FamilyCheck.OTHER_FAMILY) "Close" else "Cancel") } }
+            dismissButton = {
+                TextButton(onClick = { restoreFile = null }) {
+                    Text(if (check == RP.FamilyCheck.OTHER_FAMILY) "Close" else "Cancel")
+                }
+            }
         )
     }
 
@@ -371,6 +773,16 @@ fun DataToolsScreen(env: AppEnv) {
                 }
             },
             confirmButton = { TextButton(onClick = { pickKind = false }) { Text("Cancel") } }
+        )
+    }
+    incompleteReset?.let { (records, lost) ->
+        GlassDialog(
+            onDismissRequest = { incompleteReset = null; message = "Backup saved. Nothing was reset." },
+            title = { Text("${plural(lost, "picture is", "pictures are")} not in this backup") },
+            text = { Text("The reset would delete the entries that use ${if (lost == 1) "it" else "them"}, and this backup file cannot bring ${if (lost == 1) "it" else "them"} back. " +
+                "To keep ${if (lost == 1) "it" else "them"}, stop here and make a backup on the phone that added ${if (lost == 1) "it" else "them"}.") },
+            confirmButton = { TextButton(onClick = { incompleteReset = null; runReset(records) }) { Text("Reset without them", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = { incompleteReset = null; message = "Backup saved. Nothing was reset." }) { Text("Don't reset", fontWeight = FontWeight.Bold) } }
         )
     }
     askReset?.let { kind ->

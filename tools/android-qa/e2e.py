@@ -1330,15 +1330,25 @@ def restore_fixture(kind):
         """Restore from a synthetic backup file through the real Restore screen (picker answered by the debug registry)."""
         now = int(time.time() * 1000)
         base = {"type": "EXPENSE", "isDeleted": False, "dateMillis": now, "updatedAt": now, "createdAt": now, "createdByUid": UID}
+        for rid in ("qa_r_new", "qa_r_whole", "qa_r_priv", "qa_r_scope"):   # an earlier restore scenario may have added these
+            c.rest("DELETE", f"families/{FAMILY}/expenses/{rid}"); c.rest("DELETE", f"users/{UID}/expenses/{rid}")
         c.rest("PATCH", f"families/{FAMILY}/expenses/qa_r_same", {**base, "title": "QA restore qa_r_same", "amountInr": 222.5})
         c.rest("PATCH", f"families/{FAMILY}/expenses/qa_r_conflict", {**base, "title": "QA restore qa_r_conflict", "amountInr": 9.5})
         c.rest("PATCH", f"families/{FAMILY}/expenses/qa_r_scope", {**base, "title": "QA restore qa_r_scope", "amountInr": 8.5})
+        # A restore writes only while this family is still the person's active one on the server, as the real app stores it.
+        if c.rest("PATCH", f"users/{UID}", {"activeFamilyId": FAMILY}) != 200:
+            raise Fail("harness: could not seed the user's active family")
         before = {sc: sorted(d["_id"] for d in c.db("expenses", sc)) for sc in ("family", "private")}
         c.launch("data_tools", extra=AUTH + ("--es", "restore_fixture", kind)); time.sleep(3)
         if not c.screen().find("Choose backup file"):
             raise Fail("BLOCKED (not a product defect): Restore screen/picker not reachable in this build", c.screen())
         c.tap("Choose backup file", wait=4); c.snap("after picking the synthetic backup")
         if kind == "same":
+            c.tap("Restore", exact=True, wait=2)          # an old file must not restore before the warning is accepted
+            if not c.screen().find("Restore legacy backup?") or any(d["_id"] == "qa_r_new" for d in c.db("expenses", "family")):
+                raise Fail("restore: an unverified old backup was restored without the person's confirmation", c.screen())
+            c.tap("I understand this legacy restore remains unverified.", exact=True)
+        if kind != "other":
             c.tap_scrolling("Restore", exact=True, wait=6)
         time.sleep(6)
         fam = {d["_id"]: d for d in c.db("expenses", "family")}; prv = {d["_id"]: d for d in c.db("expenses", "private")}
@@ -1350,6 +1360,22 @@ def restore_fixture(kind):
             return
         if "qa_r_new" not in fam or float(fam["qa_r_new"].get("amountInr") or 0) != 111.5:
             raise Fail("restore: the NEW family record was not persisted with 111.5", c.screen())
+        if "qa_r_whole" not in fam or float(fam["qa_r_whole"].get("amountInr") or 0) != 250:
+            raise Fail("restore: the NEW family record with a whole amount was not persisted with 250", c.screen())
+        # Every new entry, the whole amount included, must be recognised as restored: nothing may be called pending.
+        text = ""
+        for _ in range(8):
+            text = next((nd["text"] for nd in c.screen().nodes if re.match(r"(Legacy v3 restore|Restore (verified|incomplete|pending|stopped|not started))", nd["text"] or "")), "")
+            if text:
+                break
+            adb("shell", "input", "swipe", "540", "700", "540", "1700", "300"); time.sleep(1)
+        if not text:
+            raise Fail("restore: the final result message was not found", c.screen())
+        if kind == "same_v4" and not text.startswith("Restore verified: 3 new entries"):
+            raise Fail(f"restore: a checked backup was not reported as verified: {text}", c.screen())
+        if "pending" in text or "incomplete" in text:
+            raise Fail(f"restore: a complete restore was reported as incomplete: {text}", c.screen())
+        c.step("final message: " + text)
         if "qa_r_priv" not in prv:
             raise Fail("restore: the NEW private record was not persisted", c.screen())
         if float(fam["qa_r_conflict"].get("amountInr") or 0) != 9.5:
@@ -1403,6 +1429,7 @@ FIXTURES = [
     ("fixture_search_no_egress", "Life", search_no_egress),
     ("fixture_h2_taken", "Health", h2_taken),
     ("fixture_restore_same", "Life", restore_fixture("same")),
+    ("fixture_restore_same_v4", "Life", restore_fixture("same_v4")),
     ("fixture_restore_other_family", "Life", restore_fixture("other")),
 ]
 

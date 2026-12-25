@@ -1,5 +1,6 @@
 package com.familyhub.app
 
+import com.familyhub.app.data.remote.BackupIntegrity
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
@@ -64,19 +65,29 @@ internal object DebugFixtures {
     /**
      * Restore: a synthetic backup file made here (no real data) and an ActivityResultRegistry that answers the "Choose backup file"
      * picker with it, so the real Restore screen and write path run without the system file picker. [kind] "same" is a backup of the
-     * demo family, "other" claims to be from another family (the screen must refuse it and write nothing).
+     * demo family in the old format, "same_v4" the same entries in the checked format, "other" claims to be from another family (the screen must refuse it and write nothing).
      */
     fun restoreOwner(ctx: Context, kind: String): androidx.activity.result.ActivityResultRegistryOwner {
         val now = System.currentTimeMillis()
         fun rec(id: String, amount: Double, extra: String = "") =
             """{"id":"$id","type":"EXPENSE","title":"QA restore $id","amountInr":$amount,"dateMillis":$now,"isDeleted":false$extra}"""
         val family = if (kind == "other") "other-family" else "demo-family"
-        val json = """{"app":"FamilyHub","version":3,"createdAt":$now,"familyId":"$family","familyName":"QA Family","byUid":"demo-user","collections":{"expenses":[""" +
+        val checked = kind == "same_v4"
+        val json = """{"app":"FamilyHub","version":${if (checked) 4 else 3},"createdAt":$now,"familyId":"$family","familyName":"QA Family","byUid":"demo-user","collections":{"expenses":[""" +
             listOf(
-                rec("qa_r_new", 111.5), rec("qa_r_same", 222.5), rec("qa_r_conflict", 5.5),
+                rec("qa_r_new", 111.5), rec("qa_r_whole", 250.0), rec("qa_r_same", 222.5), rec("qa_r_conflict", 5.5),
                 rec("qa_r_priv", 77.5, ""","_private":true"""), rec("qa_r_scope", 8.5, ""","_private":true""")
             ).joinToString(",") + """],"items":[],"events":[],"tasks":[],"trips":[]},"photos":{},"memoryPhotos":{}}"""
-        val file = java.io.File(ctx.cacheDir, "qa-restore.json").also { it.writeText(json) }
+        val file = java.io.File(ctx.cacheDir, "qa-restore.json").also {
+            if (!checked) it.writeText(json)
+            else {
+                val rows = listOf("qa_r_new" to false, "qa_r_whole" to false, "qa_r_same" to false, "qa_r_conflict" to false, "qa_r_priv" to true, "qa_r_scope" to true)
+                val inventory = BackupIntegrity.deriveInventory(rows.map { (id, own) ->
+                    BackupIntegrity.PayloadRecord("expenses", if (own) BackupIntegrity.Scope.PERSONAL else BackupIntegrity.Scope.FAMILY, id, emptyMap())
+                }, BackupIntegrity.MediaInput(expectedMemoryPartCounts = emptyMap()))
+                it.writeBytes(BackupIntegrity.buildEnvelope(json.toByteArray(Charsets.UTF_8), inventory))
+            }
+        }
         val uri = android.net.Uri.fromFile(file)
         val registry = object : androidx.activity.result.ActivityResultRegistry() {
             override fun <I, O> onLaunch(
