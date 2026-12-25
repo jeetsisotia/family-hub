@@ -106,14 +106,15 @@ jobs:
       # The matrix is derived from the source on every run: a route added by a roadmap change is tested automatically
       # (no hand-edited list to forget, no failed plan). The regenerated matrix travels in the qa-plan artifact.
       - name: Regenerate the QA matrix from the source
+        shell: bash
         run: python3 tools/android-qa/build_matrix.py --refresh | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Debug-fixture gate (every QA flag stays behind BuildConfig.DEBUG; receiver stays non-exported)
-        run: |
-          if [ -f tools/android-qa/debug_fixture_gate.py ]; then python3 tools/android-qa/debug_fixture_gate.py | tee -a "$GITHUB_STEP_SUMMARY"
-          else echo "debug_fixture_gate.py not present on this ref (PR #277 not merged): skipped" | tee -a "$GITHUB_STEP_SUMMARY"; fi
+        shell: bash
+        run: python3 tools/android-qa/debug_fixture_gate.py | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Self-test the change-based selection (new and rewired routes, widening rules)
+        shell: bash
         run: python3 tools/android-qa/selftest.py | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Cost guard (Actions usage)
@@ -124,6 +125,7 @@ jobs:
 
       - name: Choose the screens to test
         id: scope
+        shell: bash
         run: |
           if [ "${{ steps.mode.outputs.mode }}" = full ]; then
             python3 tools/android-qa/scope.py full --shards ${{ steps.mode.outputs.shards }} | tee scope.log
@@ -192,9 +194,12 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Production-rules authorization tests (Personal / Family / permissions)
         working-directory: firebase/rules-test
+        shell: bash
         run: |
           cp ../../tools/android-qa/rules/*.test.mjs .
-          npx firebase emulators:exec --only firestore --project demo-familyhub "node --test qa-personal-family.test.mjs qa-sections-documents-location.test.mjs qa-restore-scope.test.mjs" | tee ../../rules.out
+          # Each suite clears and reseeds the same synthetic project before every case. Running files
+          # concurrently can erase another suite's fixtures or contend on clearFirestore's transaction.
+          npx firebase emulators:exec --only firestore --project demo-familyhub "node --test --test-concurrency=1 qa-personal-family.test.mjs qa-sections-documents-location.test.mjs qa-restore-scope.test.mjs" | tee ../../rules.out
           { echo "### Production-rules authorization tests (emulator, synthetic accounts)"; echo; grep -E "^# (tests|pass|fail)" ../../rules.out | sed 's/^# /- /'; } >> "$GITHUB_STEP_SUMMARY"
 
   build:

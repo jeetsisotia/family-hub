@@ -423,9 +423,9 @@ fun UniversalChatScreen(env: AppEnv, previewConnected: Boolean = false) {
 
     fun accountActive() = previewConnected || com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid == env.uid
 
-    fun persist(c: Conversation) {
+    fun persist(c: Conversation, select: Boolean = true) {
         if (!accountActive()) return
-        current = c
+        if (select || current?.id == c.id) current = c
         conversations = listOf(c) + conversations.filter { it.id != c.id }
         if (ChatStore.keepHistory(context, env.uid)) ChatStore.save(context, env.uid, conversations)
         if (syncOn) try { ChatCloud.push(env.uid, c) } catch (_: Exception) { }
@@ -590,9 +590,30 @@ fun UniversalChatScreen(env: AppEnv, previewConnected: Boolean = false) {
         val c = current ?: return
         persist(c.copy(messages = c.messages + UMsg(false, text, local = true), updatedAt = System.currentTimeMillis()))
     }
+    // Persist the outcome only into the original, still-existing conversation. A switch,
+    // deletion, account change or newer unrelated message must not be overwritten.
+    fun persistExpenseOutcome(origin: String?, lease: AiSession.Lease?, action: AiAction) {
+        if (origin == null || lease == null || lease.uid != env.uid ||
+            runCatching { AiSession.requireActive(lease) }.isFailure || !accountActive() ||
+            deletedHere.containsKey(origin)) return
+        val c = current?.takeIf { it.id == origin } ?: conversations.firstOrNull { it.id == origin } ?: return
+        var found = false
+        val updated = c.messages.map { msg ->
+            msg.copy(actions = msg.actions.map { other ->
+                if (other.kind == action.kind && other.attemptId == action.attemptId &&
+                    !(other.state == "undone" && action.state != "undone")) {
+                    found = true
+                    action
+                } else other
+            })
+        }
+        if (found) persist(c.copy(messages = updated, updatedAt = System.currentTimeMillis()), select = false)
+    }
     fun runCard(m: UMsg, a: AiAction) {
         if (a.state == "saving") return
         if (a.kind == "open") { a.state = "failed"; a.error = "Open this from FamilyHub actions."; cardsRefresh++; return }
+        val origin = current?.id
+        val lease = if (a.isExpenseCreation()) runCatching { AiSession.lease() }.getOrNull() else null
         a.state = "saving"; cardsRefresh++
         scope.launch {
             val ok = runAiAction(env, context, a)
@@ -600,12 +621,18 @@ fun UniversalChatScreen(env: AppEnv, previewConnected: Boolean = false) {
                 m.actions.forEach { o -> if (o !== a && o.state == "new") o.state = "dismissed" }
                 addResult(FinanceActions.resultText(a))
             }
+            if (ok && a.isExpenseCreation()) persistExpenseOutcome(origin, lease, a)
             cardsRefresh++
         }
     }
     fun undoCard(a: AiAction) {
+        val origin = current?.id
+        val expense = a.isExpenseCreation() || a.created?.collection == "expenses"
+        val lease = if (expense) runCatching { AiSession.lease() }.getOrNull() else null
         scope.launch {
-            if (undoAiAction(env, context, a) && a.kind == FinanceActions.KIND) addResult("Undone: \"${a.title}\" is back in ${a.category}. The server confirmed it.")
+            val ok = undoAiAction(env, context, a)
+            if (ok && a.kind == FinanceActions.KIND) addResult("Undone: \"${a.title}\" is back in ${a.category}. The server confirmed it.")
+            if (ok && expense) persistExpenseOutcome(origin, lease, a)
             cardsRefresh++
         }
     }

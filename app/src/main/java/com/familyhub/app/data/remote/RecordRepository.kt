@@ -15,6 +15,7 @@ import com.familyhub.app.family.AccessState
 import com.familyhub.app.money.Ledger
 import com.familyhub.app.money.Duplicates
 import com.familyhub.app.money.StatementImport
+import com.familyhub.app.money.scope.AiExpenseProof
 import java.security.MessageDigest
 import com.familyhub.app.family.Permissions
 import com.google.firebase.firestore.FieldValue
@@ -267,9 +268,7 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
         if (record["importedRenewal"] == true) require(keys != null && keys.none {
             it in setOf("isDeleted", "amountInr", "dateMillis", "type", "isPaid", "notExpense", "dueKey", "dueDateMillis", "dueKind", "subscriptionId", "importedRenewal")
         }) { "Unlink the subscription renewal before changing this entry." }
-        if (Ledger.hasRefundLink(record)) require(keys != null && keys.none {
-            it in setOf("isDeleted", "amountInr", "type", "isPaid", "notExpense", "refundAmount", "refundOf", "refundAppliedPaise", "isRefund")
-        }) { "Unlink refunds before changing this transaction." }
+        Ledger.refundLockReason(record, keys)?.let { throw IllegalArgumentException(it) }
     }
 
     enum class ImportResult { SAVED, LINKED, ALREADY_SAVED, NEEDS_REVIEW }
@@ -282,6 +281,65 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
             check(familyId.isNotBlank() && get(userRef(account.uid)).getString("activeFamilyId") == familyId) {
                 "The active family changed."
             }
+        }
+    }
+
+    /** What a guarded expense change writes once the current record has been checked. */
+    private sealed interface ExpenseWrite {
+        data class Merge(val fields: Map<String, Any?>) : ExpenseWrite
+        data class Update(val fields: Map<String, Any?>) : ExpenseWrite
+        data object Remove : ExpenseWrite
+    }
+
+    /**
+     * Checks the opened record against the current one, then writes. Online the check and write share one
+     * transaction. A transaction cannot run without a connection, so offline the same check uses this phone's
+     * copy and the write is queued; the caller waits for the server's answer exactly as it did before.
+     */
+    private suspend fun mutateFreshExpense(
+        familyId: String, uid: String, opened: Rec,
+        same: (Rec, Rec) -> Unit = com.familyhub.app.money.LoanPayments::requireFreshExpense, plan: (Rec) -> ExpenseWrite
+    ) {
+        val auth = FirebaseAuth.getInstance()
+        // Never write for another account. Being signed in at all is the server's rule to enforce, as for every other save.
+        val account = auth.currentUser
+        check(account == null || account.uid == uid) { "The signed-in account changed." }
+        require(Ledger.id(opened).isNotBlank()) { "Reopen this transaction before changing it." }
+        val personal = Ledger.isPersonal(opened)
+        val ref = target(familyId, uid, "expenses", personal).document(Ledger.id(opened))
+        fun checked(snapshot: com.google.firebase.firestore.DocumentSnapshot): ExpenseWrite {
+            val current = SyncMath.documentRecord(snapshot.id, checkNotNull(snapshot.data) { "Transaction not found." }, personal)
+            same(opened, current)
+            val write = plan(current)
+            check(auth.currentUser === account) { "The signed-in account changed." }
+            return write
+        }
+        suspend fun queueOffline() {
+            val cached = try { ref.get(com.google.firebase.firestore.Source.CACHE).await() }
+            catch (x: com.google.firebase.firestore.FirebaseFirestoreException) {
+                throw IllegalStateException("This transaction is not on the phone yet. Try again when online.")
+            }
+            when (val w = checked(cached)) {
+                is ExpenseWrite.Merge -> ref.set(w.fields, SetOptions.merge())
+                is ExpenseWrite.Update -> ref.update(w.fields)
+                ExpenseWrite.Remove -> ref.delete()
+            }.await()
+        }
+        // Known to be offline: queue at once, so the change is on the phone before the app can be closed.
+        if (!SyncStatus.flow.value.online) { queueOffline(); return }
+        try {
+            firestore.runTransaction { tx ->
+                if (account != null) tx.checkFinanceScope(auth, account, familyId, personal)
+                when (val w = checked(tx.get(ref))) {
+                    is ExpenseWrite.Merge -> tx.set(ref, w.fields, SetOptions.merge())
+                    is ExpenseWrite.Update -> tx.update(ref, w.fields)
+                    ExpenseWrite.Remove -> tx.delete(ref)
+                }
+                null
+            }.await()
+        } catch (e: com.google.firebase.firestore.FirebaseFirestoreException) {
+            if (e.code != com.google.firebase.firestore.FirebaseFirestoreException.Code.UNAVAILABLE) throw e
+            queueOffline()
         }
     }
 
@@ -598,6 +656,83 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
         }.await()
     }
 
+    /** The assistant's receipts need the server. Without a connection say so plainly; the same card can be tried again safely. */
+    private suspend fun <T> confirmed(work: suspend () -> T): T = try { work() }
+        catch (e: com.google.firebase.firestore.FirebaseFirestoreException) {
+            if (e.code != com.google.firebase.firestore.FirebaseFirestoreException.Code.UNAVAILABLE) throw e
+            throw IllegalStateException("No connection, so this is not confirmed. Try again when you are online; it cannot happen twice.")
+        }
+
+    /**
+     * An AI card can create exactly once. The private receipt and expense are committed together,
+     * including on a retry after a lost acknowledgement. Never overwrite an existing expense.
+     */
+    suspend fun createAiExpense(familyId: String, uid: String, personal: Boolean, attempt: String,
+                                id: String, original: Rec): Created {
+        AiExpenseProof.requireAttempt(attempt, id)
+        val auth = FirebaseAuth.getInstance()
+        val account = checkNotNull(auth.currentUser?.takeIf { it.uid == uid }) { "Sign in to add a transaction." }
+        val ref = target(familyId, uid, "expenses", personal).document(id)
+        val receipt = privateCol(uid, AiExpenseProof.RECEIPTS).document(attempt)
+        val payload = clean(original).apply { put(AiExpenseProof.NONCE, attempt) }
+        val proof = AiExpenseProof.proof(uid, ref.path, attempt, payload)
+        val created = confirmed { firestore.runTransaction { tx ->
+            tx.checkFinanceScope(auth, account, familyId, personal)
+            val prior = tx.get(receipt).data
+            val current = tx.get(ref).data
+            val write = AiExpenseProof.shouldCreate(prior, current, uid, ref.path, attempt, proof)
+            check(auth.currentUser === account) { "The signed-in account changed." }
+            if (write) {
+                tx.set(ref, payload)
+                tx.set(receipt, AiExpenseProof.receipt(proof))
+            }
+            check(auth.currentUser === account) { "The signed-in account changed." }
+            write
+        }.await() }
+        // Side effects only on the actual creation, not on an exact replay.
+        if (created && auth.currentUser === account) {
+            com.familyhub.app.core.platform.EventBus.publish(com.familyhub.app.core.platform.AppEvent(
+                "created", "expenses", payload["type"]?.toString().orEmpty(), id,
+                payload["title"]?.toString().orEmpty(), payload["source"]?.toString().orEmpty()))
+            if (!personal) PushHooks.announce(familyId, "expense", id)
+        }
+        return Created("expenses", id, personal, proof, attempt)
+    }
+
+    /** Reverse only this card's unchanged persisted creation, never an ID-only legacy action. */
+    suspend fun undoAiExpense(familyId: String, uid: String, created: Created) {
+        require(created.collection == "expenses")
+        val attempt = requireNotNull(created.expenseAttempt) { "This older card has no verified creation. Review it in Money." }
+        val proof = requireNotNull(created.expenseProof) { "This older card has no verified creation. Review it in Money." }
+        AiExpenseProof.requireAttempt(attempt, created.id)
+        val auth = FirebaseAuth.getInstance()
+        val account = checkNotNull(auth.currentUser?.takeIf { it.uid == uid }) { "Sign in to undo this transaction." }
+        val ref = target(familyId, uid, "expenses", created.private).document(created.id)
+        val receipt = privateCol(uid, AiExpenseProof.RECEIPTS).document(attempt)
+        val now = System.currentTimeMillis()
+        confirmed { firestore.runTransaction { tx ->
+            tx.checkFinanceScope(auth, account, familyId, created.private)
+            val prior = tx.get(receipt).data
+            val snapshot = tx.get(ref)
+            val persisted = snapshot.data
+            val write = AiExpenseProof.shouldUndo(prior, persisted, uid, ref.path, attempt, proof)
+            check(auth.currentUser === account) { "The signed-in account changed." }
+            if (write) {
+                val original = checkNotNull(persisted)
+                val current = SyncMath.documentRecord(snapshot.id, original, created.private)
+                guardRefundEdit("expenses", current)
+                com.familyhub.app.money.LoanPayments.requireUnlinkedDelete(current)
+                val deletion = mapOf("isDeleted" to true, "deletedAt" to now, "deletedByUid" to uid)
+                if (created.private) tx.delete(ref)
+                else tx.update(ref, deletion)
+                // Only opaque proof/state: block delayed recreation and allow an exact acknowledgement retry.
+                tx.set(receipt, AiExpenseProof.reversedReceipt(proof, uid, ref.path, attempt,
+                    if (created.private) null else original + deletion))
+            }
+            check(auth.currentUser === account) { "The signed-in account changed." }
+        }.await() }
+    }
+
     /** Saves a record for the family or privately. Moving it between the two keeps the same id. */
     suspend fun saveScoped(
         familyId: String,
@@ -621,7 +756,16 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
         val ref = if (!id.isNullOrBlank()) dest.document(id) else if (existing == null && !newId.isNullOrBlank()) dest.document(newId) else dest.document()
         // Remembered so the assistant can offer Undo on a record it has just added.
         if (existing == null) lastCreated = Created(collection, ref.id, private)
-        if (existing != null && !id.isNullOrBlank() && wasPrivate != private) {
+        if (collection == "expenses" && existing != null && wasPrivate == private && !com.familyhub.app.money.LoanPayments.isReservedId(existing)) {
+            mutateFreshExpense(familyId, uid, existing) { current ->
+                guardRefundEdit(collection, current)
+                if (data["isDeleted"] == true) com.familyhub.app.money.LoanPayments.requireUnlinkedDelete(current)
+                val (writes, removes) = com.familyhub.app.money.StoredMerge.split(clean(data))
+                val payload = HashMap<String, Any?>(writes)
+                removes.forEach { payload[it] = FieldValue.delete() }
+                ExpenseWrite.Merge(payload)
+            }
+        } else if (existing != null && !id.isNullOrBlank() && wasPrivate != private) {
             require((existing["renewalClaims"] as? Map<*, *>).isNullOrEmpty()) {
                 "Unlink recorded renewals before moving this subscription."
             }
@@ -652,9 +796,7 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
     }
 
     suspend fun setFieldScoped(familyId: String, uid: String, collection: String, rec: Rec, key: String, value: Any?) {
-        val id = rec["id"] as? String ?: return
-        guardRefundEdit(collection, rec, setOf(key))
-        target(familyId, uid, collection, rec[PRIVATE_FLAG] == true).document(id).update(key, value).await()
+        setFieldsScoped(familyId, uid, collection, rec, mapOf(key to value))
     }
 
     /** Updates several fields of one record in a single write. */
@@ -662,7 +804,17 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
         val id = rec["id"] as? String ?: return
         if (fields.isEmpty()) return
         guardRefundEdit(collection, rec, fields.keys)
-        target(familyId, uid, collection, rec[PRIVATE_FLAG] == true).document(id).update(fields).await()
+        if (collection == "expenses") {
+            val marksDeleted = com.familyhub.app.money.LoanPayments.onlyMarksDeleted(fields)
+            mutateFreshExpense(familyId, uid, rec, { opened, current ->
+                if (marksDeleted) com.familyhub.app.money.LoanPayments.requireSameToDelete(opened, current)
+                else com.familyhub.app.money.LoanPayments.requireFreshFields(opened, current, fields.keys)
+            }) { current ->
+                guardRefundEdit(collection, current, fields.keys)
+                if (fields["isDeleted"] == true) com.familyhub.app.money.LoanPayments.requireUnlinkedDelete(current)
+                ExpenseWrite.Update(fields)
+            }
+        } else target(familyId, uid, collection, rec[PRIVATE_FLAG] == true).document(id).update(fields).await()
     }
 
     /**
@@ -938,6 +1090,19 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
         }.await()
     }
 
+    /** "Not a lender credit": the waiting credit counts as ordinary income again. Checked and written against the current entry. */
+    suspend fun releaseLoanCredit(familyId: String, uid: String, credit: Rec) {
+        val auth = FirebaseAuth.getInstance()
+        val account = checkNotNull(auth.currentUser?.takeIf { it.uid == uid }) { "Sign in to change a transaction." }
+        val personal = credit[PRIVATE_FLAG] == true
+        val ref = target(familyId, uid, "expenses", personal).document(credit["id"] as String)
+        firestore.runTransaction { tx ->
+            tx.checkFinanceScope(auth, account, familyId, personal)
+            val current = checkNotNull(tx.get(ref).data) { "Transaction not found." }
+            tx.update(ref, Ledger.releaseLoanCredit(current) + ("updatedAt" to System.currentTimeMillis()))
+        }.await()
+    }
+
     suspend fun applyRefund(familyId: String, uid: String, purchase: Rec, credit: Rec, unlink: Boolean) {
         val auth = FirebaseAuth.getInstance()
         val account = auth.currentUser
@@ -979,7 +1144,15 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
     suspend fun deleteScoped(familyId: String, uid: String, collection: String, rec: Rec) {
         guardRefundEdit(collection, rec)
         val id = rec["id"] as? String ?: return
-        if (rec[PRIVATE_FLAG] == true) {
+        if (collection == "expenses") {
+            val now = System.currentTimeMillis()
+            mutateFreshExpense(familyId, uid, rec) { current ->
+                guardRefundEdit(collection, current)
+                com.familyhub.app.money.LoanPayments.requireUnlinkedDelete(current)
+                if (Ledger.isPersonal(current)) ExpenseWrite.Remove
+                else ExpenseWrite.Update(mapOf("isDeleted" to true, "deletedAt" to now, "deletedByUid" to uid))
+            }
+        } else if (rec[PRIVATE_FLAG] == true) {
             privateCol(uid, collection).document(id).delete().await()
         } else {
             col(familyId, collection).document(id)
@@ -1006,7 +1179,8 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
     }
 
     /** The last record this phone created (collection, id, "Only me"), for Undo of AI actions. */
-    data class Created(val collection: String, val id: String, val private: Boolean)
+    data class Created(val collection: String, val id: String, val private: Boolean,
+                       val expenseProof: String? = null, val expenseAttempt: String? = null)
     @Volatile var lastCreated: Created? = null
 
     /**

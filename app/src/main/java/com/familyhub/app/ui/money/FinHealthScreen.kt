@@ -29,7 +29,7 @@ fun FinHealthScreen(env: AppEnv) {
     LaunchedEffect(r) {
         val res = r ?: return@LaunchedEffect
         if (res.assets <= 0.0 && res.debts <= 0.0) return@LaunchedEffect
-        val fresh = NW.data(res.assets, res.debts, now)
+        val fresh = NW.data(res.assets, res.debts, now, res.pendingCredits)
         val id = NW.id(now)
         val existing = env.data["items"].orEmpty().firstOrNull { it["id"] == id && it[com.familyhub.app.data.remote.PRIVATE_FLAG] == true }
         if (NW.needsWrite(existing, fresh)) try {
@@ -79,9 +79,10 @@ fun FinHealthScreen(env: AppEnv) {
             item {
                 GlassCard {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Net worth", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text(if (res.pendingCredits > 0) "Net worth (provisional)" else "Net worth", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         Text(inr(res.netWorth), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                        Row2("Bank, cash and savings goals", inr(res.assets))
+                        Row2("Bank, cash, savings goals and lender receivables", inr(res.assets))
+                        if (res.pendingCredits > 0) Row2("Credits awaiting allocation", "− " + inr(res.pendingCredits))
                         Row2("Card balances and loans", "− " + inr(res.debts))
                         Text("Property, gold and investments are not counted unless saved as accounts or goals.",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

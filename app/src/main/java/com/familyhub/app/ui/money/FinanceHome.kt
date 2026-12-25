@@ -176,7 +176,9 @@ private fun TxLine(r: Rec, items: List<Rec>, selected: Boolean? = null, onLongCl
 
 /** Opens the existing detail sheet (refunds, merchant rules, mark paid) and the shared form for editing. */
 @Composable
-internal fun TransactionDetails(env: AppEnv, rec: Rec, all: List<Rec>, onDismiss: () -> Unit, onEdit: (Rec) -> Unit) {
+internal fun TransactionDetails(env: AppEnv, opened: Rec, all: List<Rec>, onDismiss: () -> Unit, onEdit: (Rec) -> Unit) {
+    // The sheet stays open after a change, so it follows the stored entry: the next change starts from what is saved now.
+    val rec = Ledger.scopedRecord(all, Ledger.id(opened), Ledger.isPersonal(opened)) ?: opened
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var confirmDelete by remember { mutableStateOf(false) }
     // Three outcomes are never confused (W2): ACCEPTED (the server confirmed: the sheet closes), PENDING (the change is
@@ -185,11 +187,12 @@ internal fun TransactionDetails(env: AppEnv, rec: Rec, all: List<Rec>, onDismiss
     var deleting by remember { mutableStateOf(false) }
     var deletePending by remember { mutableStateOf(false) }
     var deleteError by remember { mutableStateOf<String?>(null) }
+    var changedMeanwhile by remember { mutableStateOf(false) }   // this sheet shows an old copy: Retry could never work
     var sheetGone by remember { mutableStateOf(false) }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { sheetGone = true } }
     fun refused(e: Exception) {
         val msg = "Could not delete: " + (e.message?.takeIf { it.isNotBlank() } ?: "the server refused the change.") + " Nothing was removed."
-        deleting = false; deletePending = false
+        deleting = false; deletePending = false; changedMeanwhile = e is com.familyhub.app.money.LoanPayments.ChangedMeanwhile
         if (sheetGone) android.widget.Toast.makeText(ctx, "Delete was not accepted: " + msg.removePrefix("Could not delete: "), android.widget.Toast.LENGTH_LONG).show()
         else deleteError = msg
     }
@@ -237,11 +240,11 @@ internal fun TransactionDetails(env: AppEnv, rec: Rec, all: List<Rec>, onDismiss
                 )
             },
             confirmButton = {
-                if (deletePending) TextButton(onClick = { confirmDelete = false; onDismiss() }) { Text("Close") }
+                if (deletePending || changedMeanwhile) TextButton(onClick = { confirmDelete = false; onDismiss() }) { Text("Close") }
                 else TextButton(enabled = !deleting, onClick = { runDelete() }) { Text(if (deleteError != null) "Retry" else "Delete", color = Red) }
             },
             dismissButton = {
-                if (!deletePending) TextButton(enabled = !deleting, onClick = { confirmDelete = false; deleteError = null }) { Text("Cancel") }
+                if (!deletePending && !changedMeanwhile) TextButton(enabled = !deleting, onClick = { confirmDelete = false; deleteError = null }) { Text("Cancel") }
             }
         )
     }
@@ -367,6 +370,16 @@ internal fun TransactionDetails(env: AppEnv, rec: Rec, all: List<Rec>, onDismiss
                     onDismiss()
                 } catch (e: Exception) {
                     android.widget.Toast.makeText(ctx, e.message ?: "Could not unlink this renewal.", android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+        },
+        onReleaseCredit = {
+            env.scope.launch {
+                try {
+                    env.repo.releaseLoanCredit(env.familyId, env.uid, rec)
+                    onDismiss()
+                } catch (e: Exception) {
+                    android.widget.Toast.makeText(ctx, e.message ?: "Could not change this credit. Try again online.", android.widget.Toast.LENGTH_LONG).show()
                 }
             }
         },
@@ -1002,6 +1015,7 @@ fun TransactionForm(
     var kind by remember { mutableStateOf(if (oldType == "INCOME") FinanceMonth.Kind.INCOME else if (oldType == null) initialKind else FinanceMonth.Kind.EXPENSE) }
     var amount by remember { mutableStateOf(existing?.num("amountInr")?.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() }.orEmpty()) }
     var category by remember { mutableStateOf(existing?.str("category").orEmpty()) }
+    var pickCategory by remember { mutableStateOf(false) }
     var merchantReview by remember { mutableStateOf<Pair<Rec, String>?>(null) }
     var title by remember { mutableStateOf(existing?.str("title").orEmpty()) }
     // Spending in another currency: kept beside the rupee amount, never converted by guess.
@@ -1037,7 +1051,6 @@ fun TransactionForm(
     var pickSource by remember { mutableStateOf(false) }
     var newCategory by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    val cats = remember(items, kind) { categoriesFor(items, kind) }
     val fmt = remember { SimpleDateFormat("EEE, d MMM yyyy", Locale.getDefault()) }
     // A new entry gets its id now, so saving twice (or again while offline) updates the same record, never a copy.
     val newId = remember { UUID.randomUUID().toString().replace("-", "").take(20) }
@@ -1088,6 +1101,12 @@ fun TransactionForm(
             data["createdByName"] = env.profile.name
             data["createdAt"] = System.currentTimeMillis()
         }
+        // Changed elsewhere while this form was open: say so here and keep what was typed, instead of closing and losing it.
+        val live = existing?.let { Ledger.scopedRecord(env.data["expenses"].orEmpty(), Ledger.id(it), Ledger.isPersonal(it)) }
+        if (existing != null && live != null && !com.familyhub.app.money.LoanPayments.isFresh(existing, live)) {
+            android.widget.Toast.makeText(appContext, "Not saved: this transaction changed while you were editing. Cancel, then open it again to see the current details.", android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
         // A category the person changed here is their choice: merchant-wide changes leave it alone unless picked.
         val catChanged = existing != null && (!existing.str("category").equals(cat, true) || com.familyhub.app.money.Recategorize.autoOther(existing))
         if (catChanged) data["categoryConfirmed"] = true
@@ -1097,7 +1116,7 @@ fun TransactionForm(
         val savedRec = HashMap<String, Any?>(target).apply { putAll(data) }
         val offer = catChanged && com.familyhub.app.money.MerchantRecategorize.eligible(savedRec) &&
             com.familyhub.app.money.MerchantRecategorize.rows(savedRec, env.data["expenses"].orEmpty(), cat).any { !it.alreadyCorrect }
-        // Firestore keeps the change on the phone at once and sends it when online, so the sheet closes now.
+        // The sheet closes now. Offline the change is queued on the phone at once; online it is checked and saved in one step.
         if (offer) merchantReview = savedRec to cat else onDismiss()
         env.scope.launch {
             try {
@@ -1149,15 +1168,17 @@ fun TransactionForm(
                 Text("The rupee amount was not in the bank message. Enter what your statement shows in the box above, then save.", style = MaterialTheme.typography.bodySmall)
             }
             Text("Category", style = MaterialTheme.typography.labelMedium)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                (cats + listOfNotNull(category.takeIf { it.isNotBlank() && cats.none { c -> c.equals(it, true) } })).forEach { c ->
-                    GlassFilterChip(
-                        selected = category.equals(c, true), onClick = { category = c },
-                        leadingIcon = { CategoryBadge(c, items, 22) }, label = { Text(c) }
-                    )
-                }
-                AssistChip(onClick = { newCategory = true }, label = { Text("New") }, leadingIcon = { Icon(Icons.Outlined.Add, contentDescription = null) })
+            // One searchable chooser instead of a wall of chips: the same sheet used everywhere else (recent, your own, built in, search, New).
+            OutlinedButton(onClick = { pickCategory = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                if (category.isNotBlank()) { CategoryBadge(category, items, 22); Spacer(Modifier.width(10.dp)) }
+                Text(category.ifBlank { "Choose a category" }, modifier = Modifier.weight(1f), maxLines = 1)
+                Icon(Icons.Outlined.Search, contentDescription = "Search categories")
             }
+            if (pickCategory) CategoryPickerSheet(
+                items, kind, "Category", current = category, recentFrom = items,
+                onDismiss = { pickCategory = false },
+                onNew = { pickCategory = false; newCategory = true }
+            ) { category = it; pickCategory = false }
             GlassInputField(
                 value = title, onValueChange = { title = it.take(120) }, label = { Text("Description (optional)") },
                 singleLine = true, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()

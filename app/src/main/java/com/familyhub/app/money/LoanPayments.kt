@@ -56,6 +56,66 @@ object LoanPayments {
 
     fun isEvent(r: Map<String, Any?>): Boolean = r.str("loanEvent") in Ledger.LOAN_EVENTS
 
+    /** The form saves a new entry under an id it reserved, so it passes only that id and the space: there is no earlier record to compare. */
+    fun isReservedId(existing: Map<String, Any?>): Boolean = existing.keys.all { it == "id" || it == "_private" }
+
+    /** The opened record is not authority for a mutation. Compare it with the current transaction read. */
+    fun requireFreshExpense(opened: Map<String, Any?>, current: Map<String, Any?>) = requireSame(opened, current, IDENTITY)
+
+    fun isFresh(opened: Map<String, Any?>, current: Map<String, Any?>): Boolean = runCatching { requireFreshExpense(opened, current) }.isSuccess
+
+    /**
+     * For moving an entry to Recently deleted, which writes nothing else and can be restored. Someone renaming or
+     * categorising the entry meanwhile does not make it another entry; any other difference (amount, date, account,
+     * loan link, status...) does, so the person must look again.
+     */
+    fun requireSameToDelete(opened: Map<String, Any?>, current: Map<String, Any?>) = requireSame(opened, current, IDENTITY + DESCRIPTIVE)
+
+    /**
+     * For a one-tap change of a few fields (category, paid from, not an expense...). These touch nothing else, so another
+     * such change made meanwhile, often by the same person a moment ago in the same sheet, does not matter. It is refused
+     * when a field being written, or anything else about the entry (amount, date, type, loan or refund link...), changed.
+     */
+    fun requireFreshFields(opened: Map<String, Any?>, current: Map<String, Any?>, written: Set<String>) =
+        requireSame(opened, current, IDENTITY + UPDATED + (DESCRIPTIVE + ONE_TAP - written))
+
+    /** The record is no longer what the person saw. Trying again with the same copy can never succeed. */
+    class ChangedMeanwhile : IllegalArgumentException("This transaction changed. Reopen it and review the current details.")
+
+    private val IDENTITY = setOf("id", "_private")
+    private val UPDATED = setOf("updatedAt", "updatedByUid", "updatedByName")
+    private val DESCRIPTIVE = setOf("title", "notes", "category", "subcategory", "categoryConfirmed", "tags") + UPDATED
+    /** Each of these is set on its own from the open sheet and says nothing about the others. */
+    private val ONE_TAP = setOf("notExpense", "isPaid", "account", "accountId", "card", "cardId", "cardKind", "paymentMethod")
+
+    /** Fields that only mark an entry as deleted. */
+    fun onlyMarksDeleted(fields: Map<String, Any?>): Boolean =
+        fields["isDeleted"] == true && fields.keys.all { it == "isDeleted" || it == "deletedAt" || it == "deletedByUid" }
+
+    private fun requireSame(opened: Map<String, Any?>, current: Map<String, Any?>, ignored: Set<String>) {
+        val same = Ledger.id(opened).isNotBlank() && Ledger.id(opened) == Ledger.id(current) &&
+            Ledger.isPersonal(opened) == Ledger.isPersonal(current) && Ledger.live(current) &&
+            opened.filterKeys { it !in ignored } == current.filterKeys { it !in ignored }
+        if (!same) throw ChangedMeanwhile()
+    }
+
+    /** A generic delete cannot discard one side of a bank/loan/EMI relationship. */
+    fun requireUnlinkedDelete(record: Map<String, Any?>) {
+        require(!Ledger.hasRefundLink(record) && record["importedRenewal"] != true && record["refundAppliedPaise"] == null &&
+            record.str("mergedInto").isBlank() && record["loanLinkUndo"] == null &&
+            record["loanLinkMergedUndo"] == null && record["emiLinkUndo"] == null && record["emiLinkedAt"] == null) {
+            "Unlink the payment or refund before deleting this transaction."
+        }
+    }
+
+    /** History includes a reversed, formerly posted payment so Restore remains reachable. Accounting never uses this filter. */
+    fun history(loanId: String, records: List<Map<String, Any?>>, personal: Boolean): List<Map<String, Any?>> =
+        if (loanId.isBlank()) emptyList() else records.filter { r ->
+            Ledger.live(r) && Ledger.type(r) == "EMI" && isEvent(r) && Ledger.id(r).isNotBlank() &&
+                r.str("mergedInto").isBlank() && r.str("loanId") == loanId && Ledger.isPersonal(r) == personal &&
+                (Ledger.isPosted(r) || (r["reversed"] == true && Ledger.isPosted(r + ("reversed" to false))))
+        }.sortedByDescending { it.num("dateMillis") ?: 0L }
+
     /** The principal part of a saved payment, in paise; 0 when it was saved without a split. Never more than the payment itself. */
     fun principalOf(r: Map<String, Any?>): Long = Ledger.loanPrincipalPaise(r)
 
@@ -217,21 +277,24 @@ object LoanPayments {
         return EmiLink.Plan(changes)
     }
 
-    /** Totals for the loan screen: what left the accounts, what cleared the liability, what counted as spending, what is due back, what is unclassified. */
+    /** Loan-screen totals: original cash out and split parts, excess still due, and spending after linked refunds. */
     data class Summary(
         val cashOut: Long, val principal: Long, val interest: Long, val fees: Long,
-        val penalties: Long = 0L, val foreclosureCharges: Long = 0L, val excess: Long = 0L, val unallocated: Long = 0L
+        val penalties: Long = 0L, val foreclosureCharges: Long = 0L, val excess: Long = 0L, val unallocated: Long = 0L,
+        val netSpend: Long = 0L
     ) { val expense: Long get() = interest + fees + penalties + foreclosureCharges + unallocated }
 
     fun summary(loanId: String, records: List<Map<String, Any?>>, personal: Boolean): Summary {
-        var cash = 0L; var p = 0L; var i = 0L; var f = 0L; var pen = 0L; var fc = 0L; var x = 0L; var u = 0L
+        var cash = 0L; var p = 0L; var i = 0L; var f = 0L; var pen = 0L; var fc = 0L; var x = 0L; var u = 0L; var net = 0L
         for (r in records) {
             if (!Ledger.isPosted(r) || Ledger.type(r) != "EMI" || r.str("mergedInto").isNotBlank() || r.str("loanId") != loanId || Ledger.isPersonal(r) != personal || r["reversed"] == true) continue
             cash += Ledger.paiseOf(r)
-            val sp = splitOf(r) ?: continue // saved before the split: shown as cash only
-            p += principalOf(r); i += sp.interest; f += sp.fee; pen += sp.penalty; fc += sp.foreclosureCharge; x += Ledger.loanExcessPaise(r); u += sp.unallocated
+            x += excessDue(listOf(r))
+            if (Ledger.isSpend(r)) net += Ledger.paise(Ledger.spendAmount(r))
+            val sp = splitOf(r) ?: continue // saved before the split: no fabricated allocation
+            p += principalOf(r); i += sp.interest; f += sp.fee; pen += sp.penalty; fc += sp.foreclosureCharge; u += sp.unallocated
         }
-        return Summary(cash, p, i, f, pen, fc, x, u)
+        return Summary(cash, p, i, f, pen, fc, x, u, net)
     }
 
     /** Refundable excess still due back from lenders, in paise (declared excess on posted, live, unreversed payments, less what has been refunded to it). */
