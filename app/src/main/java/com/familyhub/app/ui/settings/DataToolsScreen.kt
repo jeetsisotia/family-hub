@@ -8,6 +8,7 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -20,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -465,8 +467,9 @@ fun DataToolsScreen(env: AppEnv) {
                             color = MaterialTheme.colorScheme.error,
                             fontWeight = FontWeight.SemiBold
                         )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(confirmedLegacy, { confirmedLegacy = it })
+                        // The sentence is part of the control, so tapping it ticks the box too.
+                        Row(Modifier.fillMaxWidth().toggleable(confirmedLegacy, role = Role.Checkbox) { confirmedLegacy = it }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(confirmedLegacy, null, Modifier.padding(end = 10.dp))
                             Text("I understand this legacy restore remains unverified.", style = MaterialTheme.typography.bodySmall)
                         }
                     }
