@@ -62,7 +62,9 @@ object BackupIntegrity {
         /** Exact photo ids and part counts derived from memory record metadata. Never inferred from fetched parts. */
         val expectedMemoryPartCounts: Map<String, Int>,
         /** Referenced pictures that are not on this phone (each is kept only on the phone that added it). The file names them. */
-        val absentLocalPhotos: Set<String> = emptySet()
+        val absentLocalPhotos: Set<String> = emptySet(),
+        /** Memory photos whose stored parts could not be found on the server. The file names them; it never holds part of one. */
+        val absentMemoryPhotos: Set<String> = emptySet()
     )
 
     data class AttachmentDigest(
@@ -289,7 +291,9 @@ object BackupIntegrity {
         }
         val expectedMemory = media.expectedMemoryPartCounts.keys.toSortedSet()
         val actualMemory = media.memoryPhotos.keys.toSortedSet()
-        val missingMemory = expectedMemory - actualMemory
+        val misdeclaredMemory = media.absentMemoryPhotos.filter { it in actualMemory || it !in expectedMemory }
+        if (misdeclaredMemory.isNotEmpty()) throw InvalidBackup("Backup lists a memory photo as absent that it holds or does not use.")
+        val missingMemory = expectedMemory - actualMemory - media.absentMemoryPhotos
         if (missingMemory.isNotEmpty()) throw InvalidBackup("Backup is incomplete: missing memory photo ${missingMemory.first()}.")
         val extraMemory = actualMemory - expectedMemory
         if (extraMemory.isNotEmpty()) throw InvalidBackup("Backup contains unreferenced memory photo ${extraMemory.first()}.")

@@ -1350,6 +1350,20 @@ def restore_fixture(kind):
             return
         if "qa_r_new" not in fam or float(fam["qa_r_new"].get("amountInr") or 0) != 111.5:
             raise Fail("restore: the NEW family record was not persisted with 111.5", c.screen())
+        if "qa_r_whole" not in fam or float(fam["qa_r_whole"].get("amountInr") or 0) != 250:
+            raise Fail("restore: the NEW family record with a whole amount was not persisted with 250", c.screen())
+        # Every new entry, the whole amount included, must be recognised as restored: nothing may be called pending.
+        text = ""
+        for _ in range(8):
+            text = next((nd["text"] for nd in c.screen().nodes if (nd["text"] or "").startswith("Legacy v3 restore")), "")
+            if text:
+                break
+            adb("shell", "input", "swipe", "540", "700", "540", "1700", "300"); time.sleep(1)
+        if not text:
+            raise Fail("restore: the final result message was not found", c.screen())
+        if "pending" in text:
+            raise Fail(f"restore: a complete restore was reported as incomplete: {text}", c.screen())
+        c.step("final message: " + text)
         if "qa_r_priv" not in prv:
             raise Fail("restore: the NEW private record was not persisted", c.screen())
         if float(fam["qa_r_conflict"].get("amountInr") or 0) != 9.5:

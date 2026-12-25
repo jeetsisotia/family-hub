@@ -55,4 +55,11 @@ require("success requires current session and no pending work", "sessionOk && to
 require("pictures follow the entries on the server, edited or not", "BI.localPhotoRefs(payloadRecords(afterRecords))" in source)
 require("memory photos follow the memory as it is on the server", "serverMemory[photoId] != expected" in source)
 require("no picture is removed without a final server answer", "if (finalRecords == null) emptySet() else newlyImported - finalAllowedRefs" in source)
+# Audit review of 372: one missing memory photo must not block every backup, and a reset must not delete what the file lacks.
+require("missing memory photos are named, not fatal", "absentMemory[p.id] = r" in save and '.put("absentMemoryPhotos", JSONArray(absentMemory))' in backup)
+require("missing memory photos are reported to the person", save.count("noMemoryPhoto") >= 3)
+gate = save[save.index("val doomed = recordsToReset"):]
+ordered(gate, "lostPictures + lostMemories == 0", "runReset(doomed)", "incompleteReset = doomed")
+require("only one automatic reset", save.count("runReset(") == 1)
+require("large files are built off the main thread", save.count("withContext(Dispatchers.Default)") >= 4 and "OutOfMemoryError" in save)
 print("PASS Android backup DataTools integration source guard")
