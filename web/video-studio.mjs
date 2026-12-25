@@ -278,15 +278,16 @@ function drawFrame(video,dest,clip,transition=null,skipDissolve=false) {
     ctx.fillStyle='#000';ctx.fillRect(0,0,dest.width,dest.height);
     if(clip.effects42)drawEffectsBase(ctx,dest,video,clip);else{
     if(canColour)ctx.filter=gradeFilter(clip.grade);
-    else if(BASIC_KEYS.some(k=>clip.grade[k]))throw new Error('Basic colour filters are unavailable in this browser.');
+    else if(!canTone&&BASIC_KEYS.some(k=>clip.grade[k]))throw new Error('Basic colour filters are unavailable in this browser.');
     const {width:w,height:h,left,top}=clip.reframeKeys?{width:dest.width,height:dest.height,left:0,top:0}:fitFrame(video.videoWidth,video.videoHeight,dest.width,dest.height);
     if(clip.reframeKeys){const crop=editorCore.smartCropRect(clip,video.currentTime,video.videoWidth,video.videoHeight,dest.width,dest.height);ctx.drawImage(video,crop.x,crop.y,crop.width,crop.height,0,0,w,h);}
     else if(clip.motionKeys){const crop=editorCore.motionCrop(clip,video.currentTime,video.videoWidth,video.videoHeight);ctx.drawImage(video,crop.x,crop.y,crop.width,crop.height,left,top,w,h);}
     else ctx.drawImage(video,left,top,w,h);
     if(canColour)ctx.filter='none';
-    if(TONE_KEYS.some(k=>clip.grade[k])){
+    const basic=!canColour&&BASIC_KEYS.some(k=>clip.grade[k]);
+    if(basic||TONE_KEYS.some(k=>clip.grade[k])){
       if(!canTone)throw new Error('Manual tone processing is unavailable in this browser.');
-      const image=ctx.getImageData(left,top,w,h);applyTone(image.data,clip.grade);ctx.putImageData(image,left,top);
+      const image=ctx.getImageData(left,top,w,h);if(basic)editorCore.applyBasic92(image.data,clip.grade);applyTone(image.data,clip.grade);ctx.putImageData(image,left,top);
     }
     }
     if(clip.effects42?.color49||clip.effects42?.color50)drawColorStack49(ctx,dest,video,clip,video===player&&dest===canvas&&!!$('fx49Compare')?.checked);
@@ -466,17 +467,18 @@ function drawRollingImage(ctx,source,crop,fit,amount=0){
 function drawEffectForeground(ctx,video,clip,w,h,deferSecondary=false){
   const g=editorCore.effectFrameGeometry(clip,video.currentTime,video.videoWidth,video.videoHeight,w,h),{fit,crop}=g;
   if(canColour)ctx.filter=gradeFilter(clip.grade);
-  else if(BASIC_KEYS.some(k=>clip.grade[k]))throw new Error('Basic colour filters are unavailable in this browser.');
+  else if(!canTone&&BASIC_KEYS.some(k=>clip.grade[k]))throw new Error('Basic colour filters are unavailable in this browser.');
   if(clip.effects42?.enhance?.upscale){ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';}
   const restore=clip.effects42?.motionRestore;
   drawRollingImage(ctx,video,crop,fit,restore?.rolling);if(canColour)ctx.filter='none';
   // W46: one shared pixel read/write, even when tone, enhancement and
   // restoration are all enabled. Order stays deterministic for export.
-  const color=clip.effects42?.color47,v=clip.effects42?.enhance,tone=TONE_KEYS.some(k=>clip.grade[k]),enhance=v&&(v.denoise||v.sharpen),motion=restore&&(restore.denoise||restore.chroma||restore.blur);
+  const color=clip.effects42?.color47,v=clip.effects42?.enhance,tone=TONE_KEYS.some(k=>clip.grade[k]),basic=!canColour&&BASIC_KEYS.some(k=>clip.grade[k]),enhance=v&&(v.denoise||v.sharpen),motion=restore&&(restore.denoise||restore.chroma||restore.blur);
   const secondary=clip.effects42?.color48,secondaryActive=!deferSecondary&&secondary&&editorCore.colorAdjust48Active(secondary),inspect=secondary&&typeof player!=='undefined'&&video===player&&typeof $==='function'&&$('fx48MaskPreview')?.checked;
-  if(tone||enhance||motion||color||secondaryActive||inspect){
+  if(basic||tone||enhance||motion||color||secondaryActive||inspect){
     if(tone&&!canTone)throw new Error('Manual tone processing is unavailable in this browser.');
     const image=ctx.getImageData(fit.left,fit.top,fit.width,fit.height);
+    if(basic)editorCore.applyBasic92(image.data,clip.grade);
     if(tone)applyTone(image.data,clip.grade);
     if(enhance)editorCore.enhanceVideoPixels(image.data,fit.width,fit.height,v);
     if(motion)editorCore.restoreMotionPixels(image.data,fit.width,fit.height,restore,editorCore.motionRestoreVector(clip,video.currentTime,fit.width,fit.height,video.videoWidth,video.videoHeight));
@@ -517,7 +519,8 @@ function drawObjectRepair(ctx,surface,matte,mask,clip,video,w,h){
     const {crop,fit}=editorCore.effectFrameGeometry(clip,video.currentTime,video.videoWidth,video.videoHeight,w,h);
     const ps=effectsPlateScratch??(effectsPlateScratch=document.createElement('canvas'));if(ps.width!==mw)ps.width=mw;if(ps.height!==mh)ps.height=mh;const pg=ps.getContext('2d',{willReadFrequently:true});if(!pg)throw new Error('Plate canvas unavailable.');
     pg.clearRect(0,0,mw,mh);pg.save();try{if(canColour)pg.filter=gradeFilter(clip.grade);drawRollingImage(pg,bitmap,{x:crop.x/video.videoWidth*bitmap.width,y:crop.y/video.videoHeight*bitmap.height,width:crop.width/video.videoWidth*bitmap.width,height:crop.height/video.videoHeight*bitmap.height},{left:fit.left/w*mw,top:fit.top/h*mh,width:fit.width/w*mw,height:fit.height/h*mh},clip.effects42.motionRestore?.rolling);}finally{pg.restore();}
-    if(TONE_KEYS.some(k=>clip.grade[k])||clip.effects42.color47||editorCore.colorAdjust48Active(clip.effects42.color48)){const pd=pg.getImageData(0,0,mw,mh);if(TONE_KEYS.some(k=>clip.grade[k]))applyTone(pd.data,clip.grade);if(clip.effects42.color47)editorCore.applyColor47Pixels(pd.data,clip.effects42.color47);if(editorCore.colorAdjust48Active(clip.effects42.color48))editorCore.applyColor48Pixels(pd.data,clip.effects42.color48);pg.putImageData(pd,0,0);}g.drawImage(ps,0,0);
+    const plateBasic=!canColour&&BASIC_KEYS.some(k=>clip.grade[k]);
+    if(plateBasic||TONE_KEYS.some(k=>clip.grade[k])||clip.effects42.color47||editorCore.colorAdjust48Active(clip.effects42.color48)){const pd=pg.getImageData(0,0,mw,mh);if(plateBasic)editorCore.applyBasic92(pd.data,clip.grade);if(TONE_KEYS.some(k=>clip.grade[k]))applyTone(pd.data,clip.grade);if(clip.effects42.color47)editorCore.applyColor47Pixels(pd.data,clip.effects42.color47);if(editorCore.colorAdjust48Active(clip.effects42.color48))editorCore.applyColor48Pixels(pd.data,clip.effects42.color48);pg.putImageData(pd,0,0);}g.drawImage(ps,0,0);
   }
   ctx.save();try{ctx.globalAlpha=strength;ctx.drawImage(chromaSurface(patch,mask,matte),0,0,w,h);}finally{ctx.restore();}
 }
@@ -736,7 +739,8 @@ function explainExport82(issue,seconds=0){
     [/^Offline audio source exceeds/,'Trimming does not reduce the original file. Use a shorter or smaller source, or choose Real-time with audio.'],
     [/^Offline audio exceeds the bounded decode budget/,'Use fewer or shorter audio sources, or choose Real-time with audio.'],
     [/^Changed clip speeds need/,'Set clips to 1x, or close other apps and retry the real-time export.'],
-    [/^Speed-adjusted (audio )?export is/,'A changed speed exports with the clip\'s own sound. Remove the added sound and sound edits, or set clips and tracks to 1x.'],
+    [/^A changed speed with added sound needs/,'Safari added it in version 26 (iOS 26). Update iOS, remove the added sound, or set clips and tracks to 1x.'],
+    [/^Speed-adjusted (audio )?export is/,'Choose Real-time with audio and up to 60 s for a changed speed with added sound, or set clips and tracks to 1x.'],
     [/^Disk-backed export requires/,'Update your browser, leave Private Browsing, or keep the project within 60 s and choose Real-time with audio.'],
     [/^Disk-backed export supports/,'Remove the added audio or speed ramps, or keep the project within 60 s and choose another engine.'],
     [/^The requested recording format is unavailable/,(typeof MediaRecorder==='function'?'Set the format to Automatic or MP4.':'This browser cannot record video. Choose an offline engine under Export settings, or open the editor in Safari on iPhone.')]
@@ -778,6 +782,13 @@ function exportChoice(){
   const optimize=plan=>settings?editorCore.advancedExportPlan51(p,plan,settings):typeof editorCore.optimizeExportPlan==='function'&&typeof $==='function'&&$('exportProfile')?editorCore.optimizeExportPlan(p,plan,$('exportProfile').value):plan;
   const fit=plan=>typeof editorCore.compatibleMime90==='function'?editorCore.compatibleMime90(mime,plan,t=>MediaRecorder.isTypeSupported(t)):mime;
   try{
+    if(editorCore.hasSpeedMix92?.(p)){
+      if(typeof window.VideoEncoder!=='function'||typeof window.VideoFrame!=='function'||typeof window.AudioEncoder!=='function'||typeof window.AudioData!=='function'||!(window.OfflineAudioContext||window.webkitOfflineAudioContext))return reject('A changed speed with added sound needs exact rendering, which this browser does not have.');
+      const plan=optimize(editorCore.speedMixExportPlan92(p));
+      if(!plan.audioMix.every(t=>sources.has(t.source.id))||!plan.segments.every(s=>sources.has(s.clip.source.id)))return reject('Missing video or audio source media. Relink the original files.');
+      if(plan.requirePowerEfficient)return reject('A changed speed with added sound cannot use power-efficient encoding. Choose Browser-managed.');
+      return {mode:'audio',plan,mime:fit(plan)};
+    }
     if(typeof editorCore.steadySpeedExportPlan90==='function'&&!editorCore.hasAudioEdits(p)&&!p.clips.some(c=>c.rampStep)&&p.clips.some(c=>Object.hasOwn(c,'speed'))){
       const plan=optimize(editorCore.steadySpeedExportPlan90(p));if(!plan.segments.every(s=>sources.has(s.clip.source.id)))return reject('Missing source media. Relink the original files.');
       return {mode:p.clips.length>1?'sequence':'speed',plan,mime:fit(plan)};
@@ -1224,7 +1235,7 @@ async function openDraftFile(file){
       if(!advancedUIAvailable())throw new Error('Advanced-grade draft preview is not available in this editor or browser.');
       await verifyAdvancedPreviewSupport(job.controller.signal);if(!activeDraft(job))return;
     }
-    if(parsed.project.clips.some(clip=>(!canColour&&BASIC_KEYS.some(key=>clip.grade[key]))||(!canTone&&TONE_KEYS.some(key=>clip.grade[key]))))
+    if(parsed.project.clips.some(clip=>(!canColour&&!canTone&&BASIC_KEYS.some(key=>clip.grade[key]))||(!canTone&&TONE_KEYS.some(key=>clip.grade[key]))))
       throw new Error('This browser cannot preview the saved colour adjustments.');
     job.parsed=parsed;job.module=module;job.working=false;
     ui.status.textContent=job.fingerprints?
@@ -1707,7 +1718,7 @@ function sync(){
   for(const id of ['split','play','seek'])$(id).disabled=block||!c||!previewReady;
   if(c&&Object.hasOwn(c,'advancedGrade'))$('play').disabled=true;
   $('remove').disabled=busy()||!c;
-  $('editor').disabled=block||!c||!previewReady;$('grades').disabled=block||!c||!previewReady||!canColour;$('tone').disabled=block||!c||!previewReady||!canTone;
+  $('editor').disabled=block||!c||!previewReady;$('grades').disabled=block||!c||!previewReady||!(canColour||canTone);$('tone').disabled=block||!c||!previewReady||!canTone;
   $('files').disabled=busy();if($('import-panel'))$('import-panel').hidden=!importAbort;
   if($('clearHistory'))$('clearHistory').disabled=block||history.length<=1;
   syncExportAvailability68(p,block);$('clear').disabled=false;
@@ -1723,7 +1734,7 @@ function sync(){
     for(const key of [...BASIC_KEYS,...TONE_KEYS]){$(key).value=String(c.grade[key]);$(key+'Value').textContent=String(c.grade[key]);}
   }
   syncAdvancedUI();syncAdvancedPreviewDisplay();syncTimelineEdits();if(typeof syncAudioUI==='function')syncAudioUI();if(typeof syncVisualLayerUI==='function')syncVisualLayerUI();if(typeof syncMotionUI==='function')syncMotionUI();if(typeof syncTextUI==='function')syncTextUI();if(typeof syncTranscriptUI==='function')syncTranscriptUI();if(typeof syncSmartUI==='function')syncSmartUI();if(typeof syncEffectsUI==='function')syncEffectsUI();
-  $('limits').textContent='The active project is temporary; save a separate metadata draft to resume later. Clear or leave this page to remove local media. '+(!canColour?'Basic colour rendering is unsupported here. ':'')+(!canTone?'Manual tone rendering is unsupported here. ':'')+
+  $('limits').textContent='The active project is temporary; save a separate metadata draft to resume later. Clear or leave this page to remove local media. '+(!canColour&&!canTone?'Basic colour rendering is unsupported here. ':'')+(!canTone?'Manual tone rendering is unsupported here. ':'')+
     'No fixed video import byte, duration, source-count or clip-count quota; image layers have separate limits. Device resources and decoding still apply (4096 px source edge). Undo/redo retains 30 edit steps; clear edit history to release removed media. An unchanged single clip can be saved without re-encoding or a fixed byte quota; original metadata is retained. '+(!exportSupport()?'The current settings or browser cannot record the edited canvas with audio. ': 'Experimental edited export: 1–60 sec, up to 32 clips, up to 4K and 60 FPS targets where supported; effects and dissolves use lower resolution limits. Temporary 100 MiB recording buffer for memory safety. Advanced disk mode supports up to 180 sec / 256 MiB without independent audio edits. Preview volume control may vary by browser. ')+
     'Manual tone uses a reduced-resolution preview; export with manual tone is disabled pending frame-rate and colour-quality verification. Advanced grading offers paused-frame SDR preview only; playback and export with advanced grades are disabled. Ordinary speed edits remain preview-only; stepped ramps have a separate experimental export without audio edits. Multi-clip and mixed-audio exports are experimental; review the saved file.';
 }
@@ -3823,14 +3834,35 @@ async function decodeSource88(file,source,context,signal){
   for(let at=0;at<pcm.length;at+=rate){const block=await pcm.read(at,Math.min(rate,pcm.length-at));signalCheck(signal);for(let c=0;c<2;c++)buffer.copyToChannel(block[c],c,at);}
   return buffer;
 }
+// One sound at its changed speed and original pitch, trimmed to its own length.
+// A video clip's sound is read in blocks, so a large phone clip is not decoded
+// whole. Anything else is decoded first, within the usual limits.
+async function speedAudio92(t,context,signal,decode){
+  const {longAudio86,stretch88}=await import('./video-offline-export.mjs'),rate=48000,duration=editorCore.audioTrackDuration(t),total=Math.round(duration*rate);
+  let read=null;
+  if(t.nativeClip)try{
+    const file=sources.get(t.source.id)?.file;if(!file||file.size!==t.source.size)throw new Error('Audio source is missing or changed.');
+    const pcm=await longAudio86({duration,fps:rate,segments:[{clip:{source:t.source,start:t.start,end:t.end,volume:1},speed:t.speed,projectStart:0,projectEnd:duration}]},()=>file,{signal});read=(at,n)=>pcm.read(at,n);
+  }catch(error){signalCheck(signal);const l=editorCore.AUDIO_EXPORT_LIMITS;if(t.source.size>l.sourceBytes||t.source.duration>l.sourceSeconds)throw error;}
+  if(!read){
+    const buffer=await decode(),first=Math.round(t.start*rate),span=Math.round((t.end-t.start)*rate),planes=[0,1].map(c=>buffer.getChannelData(Math.min(c,buffer.numberOfChannels-1)));
+    if(buffer.sampleRate!==rate||buffer.duration+.05<t.end)throw new Error('Audio source is shorter than the saved range.');
+    const pull=async(from,n)=>planes.map(p=>{const out=new Float32Array(n),lo=Math.max(0,first+from),hi=Math.min(p.length,first+from+n);if(hi>lo)out.set(p.subarray(lo,hi),lo-first-from);return out;});
+    read=t.speed===1?pull:stretch88(pull,span,t.speed);
+  }
+  const out=context.createBuffer(2,Math.max(1,total),rate);
+  for(let at=0;at<total;at+=rate){const block=await read(at,Math.min(rate,total-at));signalCheck(signal);for(let c=0;c<2;c++)out.copyToChannel(block[c],c,at);}
+  return out;
+}
 async function renderExportAudio(plan,signal,includeNative=false){
   const sampleRate=includeNative?48000:editorCore.AUDIO_EXPORT_LIMITS.sampleRate,Offline=window.OfflineAudioContext||window.webkitOfflineAudioContext;
   const offline=new Offline(2,Math.ceil(plan.duration*sampleRate),sampleRate),decoded=new Map();
   const finalPeak=includeNative&&needsPeakControl(plan.audioMix)?peakControlNode(offline):null;
   if(finalPeak)finalPeak.connect(offline.destination);
   for(const t of plan.audioMix){
-    signalCheck(signal);if(t.nativeClip&&!includeNative)continue;let buffer=decoded.get(t.source.id);
-    if(!buffer){
+    signalCheck(signal);if(t.nativeClip&&!includeNative)continue;if(t.speed!==1&&!includeNative)throw new Error('Speed-adjusted audio export is not supported here.');
+    const decode=async()=>{
+    let buffer=decoded.get(t.source.id);if(!buffer){
       const src=sources.get(t.source.id),file=src?.file;
       if(!file||file.size!==t.source.size)throw new Error('Audio source is missing or changed.');
       const bytes=await file.arrayBuffer();signalCheck(signal);
@@ -3841,10 +3873,11 @@ async function renderExportAudio(plan,signal,includeNative=false){
       if(buffer.duration>editorCore.AUDIO_EXPORT_LIMITS.sourceSeconds+.1||buffer.numberOfChannels>2)
         throw new Error('Audio source exceeds the supported stereo decode range.');
       decoded.set(t.source.id,buffer);
-    }
-    const length=Math.min(t.end-t.start,plan.duration-t.offset);
+    }return buffer;};
+    const length=Math.min(editorCore.audioTrackDuration(t),plan.duration-t.offset);
     if(length<=0)continue;
-    if(buffer.duration+.05<t.start+length)throw new Error('Audio source is shorter than the saved range.');
+    const ready=plan.exactOnly92&&(t.nativeClip||t.speed!==1),buffer=ready?await speedAudio92(t,offline,signal,decode):await decode();
+    if(!ready&&buffer.duration+.05<t.start+length)throw new Error('Audio source is shorter than the saved range.');
     const node=offline.createBufferSource(),gain=offline.createGain();node.buffer=buffer;
     if(t.audio.normalization||t.audio.eq||t.audio.compress)connectProcessed(offline,node,gain,t.audio);else node.connect(gain);
     let tail=gain;
@@ -3859,7 +3892,7 @@ async function renderExportAudio(plan,signal,includeNative=false){
     tail.connect(finalPeak??offline.destination);
     const envelope=editorCore.audioExportEnvelope(t,plan.duration),headroom=plan.headroom??Math.max(1,plan.audioMix.length);
     envelope.forEach((point,i)=>{if(i===0)gain.gain.setValueAtTime(point.gain/headroom,point.time);else gain.gain.linearRampToValueAtTime(point.gain/headroom,point.time);});
-    node.start(t.offset,t.start,length);
+    node.start(t.offset,ready?0:t.start,length);
   }
   const buffer=await offline.startRendering();signalCheck(signal);return buffer;
 }
@@ -4142,7 +4175,7 @@ async function verifyOfflineDecode75(r,plan,signal){
 // equivalent offline render exists, the original refusal stands: no file.
 async function renderExport82(p,plan,mime,signal,onProgress){
   const render=plan.offline52?recordOffline52:plan.segments?recordSequence:recordClip;
-  const format=mime.toLowerCase().startsWith('video/mp4')?'mp4':'webm';
+  let format=mime.toLowerCase().startsWith('video/mp4')?'mp4':'webm';
   // The same edit as a frame-by-frame render with its sound, and which formats
   // this browser can encode that way. Throws when it cannot be done.
   const exactPlan=async()=>{
@@ -4154,14 +4187,17 @@ async function renderExport82(p,plan,mime,signal,onProgress){
   // large frames can drift. Render those exactly first, in the same format only.
   let tried=null;
   if(!plan.offline52&&editorCore.prefersExact91(plan)&&!signal.aborted&&!document.hidden){
-    let exact=null;try{const x=await exactPlan();if(await x.can(format))exact=x.exact;}catch{}
+    let exact=null;try{const x=await exactPlan();if(await x.can(format))exact=x.exact;else if(plan.exactOnly92&&plan.autoFormat87&&await x.can(format==='mp4'?'webm':'mp4')){exact=x.exact;format=format==='mp4'?'webm':'mp4';}}catch{}
     signalCheck(signal);
+    if(plan.exactOnly92&&!exact)throw new Error('This device cannot export a changed speed with added sound in this format and size. Choose Automatic or a smaller size, remove the added sound, or set clips and tracks to 1x. No file was saved.');
     if(exact){
       status('Rendering every picture with exact timing. This can take longer than the video. Keep this page open.');
       try{return {...await recordOffline52(exact,'video/'+format,signal,onProgress),preferredExact91:true};}
-      catch(error){signalCheck(signal);if(document.hidden)throw error;tried=error;onProgress?.(0);status('Exact rendering did not work here. Trying a checked real-time recording.');}
+      catch(error){signalCheck(signal);if(document.hidden||plan.exactOnly92)throw error;tried=error;onProgress?.(0);status('Exact rendering did not work here. Trying a checked real-time recording.');}
     }
   }
+  // Never record what only exact rendering can mix.
+  if(plan.exactOnly92)throw new Error('Keep this page open and visible to export a changed speed with added sound. No file was saved.');
   try{return await render(plan,mime,signal,onProgress);}
   catch(error){
     if(signal.aborted||document.hidden||error?.realtimeTiming!==true)throw error;
