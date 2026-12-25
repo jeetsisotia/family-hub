@@ -18,7 +18,9 @@ try{
  await Promise.all([['Chromium',chromium],['WebKit',webkit]].filter(([n])=>!only||only===n.toLowerCase()).map(async([name,engine])=>{
   const context=await engine.launchPersistentContext(join(temp,'profile-'+name),{headless:process.env.VIDEO_NATIVE_HEADED!=='1',viewport:{width:390,height:844}});
   try{
-   const page=await context.newPage(),errors=[],asked=[];page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>{asked.push(d.message());void d.accept();});
+   const page=await context.newPage(),errors=[],asked=[];page.on('pageerror',e=>errors.push(e.message));let answer=true;page.on('dialog',d=>{asked.push(d.type()==='beforeunload'?'leaving':d.message());void(answer?d.accept():d.dismiss());});
+   // Lets a test make this browser refuse to store projects, as a full or failing disk does.
+   await page.addInitScript(()=>{const put=IDBObjectStore.prototype.put;IDBObjectStore.prototype.put=function(...x){const r=put.apply(this,x);if(window.refuse93&&this.name==='projects')queueMicrotask(()=>this.transaction.abort());return r;};});
    const ready=()=>page.waitForFunction(()=>!document.querySelector('#play').disabled),rows=()=>page.evaluate(()=>[...document.querySelectorAll('#galleryList93 li')].map(li=>({open:li.dataset.open==='true',name:li.querySelector('input').value,facts:li.querySelector('p').textContent,cover:li.querySelector('.cover93').style.backgroundImage.startsWith('url("data:image/jpeg')})));
    const settle=async(want,what)=>{let got;for(let i=0;i<60;i++){got=await rows();if(want(got))return got;await page.waitForTimeout(150);}assert.fail(what+': '+JSON.stringify(got));};
    const show=()=>page.evaluate(()=>{for(let e=document.querySelector('#gallery93');e;e=e.parentElement)if(e.tagName==='DETAILS')e.open=true;}),rename=text=>page.evaluate(text=>{const e=document.querySelector('#galleryList93 li[data-open=true] input');e.value=text;e.dispatchEvent(new Event('change',{bubbles:true}));},text);
@@ -44,6 +46,17 @@ try{
    await Promise.all([page.waitForNavigation(),page.locator('#galleryList93 li[data-open=false] button',{hasText:'Open'}).click()]);await ready();
    assert.match(await page.locator('#clips').textContent(),/red\.mp4/);await show();await settle(r=>r.length===2&&r.find(x=>x.open)?.name==='Holiday <b>','the older one is open');
    assert.deepEqual(asked,[],'nothing had to be confirmed, because everything was saved');
+   // A save that failed is not a saved edit, also when an older copy of it is complete:
+   // opening another project asks, "no" stays, and leaving the page asks too.
+   const word=()=>page.locator('#autosaveState90').textContent(),until=async(re,what)=>{for(let i=0;i<120;i++){if(re.test(await word()))return;await page.waitForTimeout(100);}assert.fail(what+': '+await word());};
+   await until(/^saved/,'saved before the test');await page.evaluate(()=>{window.refuse93=true;window.stay93=true;});
+   await page.locator('#end').fill('1');await page.locator('#trim').click();await until(/^not saved/,'the failed save is shown');
+   answer=false;await page.locator('#galleryList93 li[data-open=false] button',{hasText:'Open'}).click();await page.waitForTimeout(1500);
+   assert.deepEqual([asked.length,/not fully saved/.test(asked[0]),await page.evaluate(()=>window.stay93)],[1,true,true],'an unsaved edit was left without asking');
+   const left=()=>page.evaluate(()=>!dispatchEvent(new Event('beforeunload',{cancelable:true})));assert.equal(await left(),true,'leaving the page did not ask');
+   // It is tried again by itself, without another change.
+   await page.evaluate(()=>{window.refuse93=false;});await until(/^saved/,'the save is tried again');assert.equal(await left(),false);await settle(r=>/0:01/.test(r.find(x=>x.open).facts),'the newest edit is stored');
+   answer=true;asked.length=0;
    // Deleting the other one keeps the open project.
    await page.locator('#galleryList93 li[data-open=false] button',{hasText:'Delete'}).click();await settle(r=>r.length===1&&r[0].open,'only the open one');assert.equal(asked.length,1);
    await page.reload();await page.locator('#continue90').waitFor({state:'visible'});await page.locator('#continueOpen90').click();await ready();assert.match(await page.locator('#clips').textContent(),/red\.mp4/);

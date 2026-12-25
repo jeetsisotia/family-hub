@@ -1192,6 +1192,8 @@ export function reversePlan93(c,fps,profile='uhd'){
 // The copy takes the clip's place; its own settings stay.
 export function useReversed93(p,id,source){
   const i=locate(p,id),c=p.clips[i],problem=reverseProblem93(c);if(problem)throw new Error(problem);
+  // A copy that lost its end would shorten the project and move everything after it.
+  if(source.duration<c.end-c.start-.1)throw new Error('The reversed copy came out too short. Nothing was changed.');
   const next={...c,source:validateSource(source),start:0,end:Math.min(source.duration,c.end-c.start)};
   return {...p,clips:p.clips.map((x,j)=>j===i?next:x)};
 }

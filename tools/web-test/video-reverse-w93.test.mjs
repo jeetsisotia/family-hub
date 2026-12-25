@@ -16,6 +16,8 @@ test('W93 reverse: refuses what is tied to a moment, and keeps every other setti
  assert.match(core.reverseProblem93(clip({end:2.5})),/1 second/);assert.match(core.reverseProblem93(clip({start:0,end:61,source:{...source,duration:90}})),/60 seconds/);
  assert.match(core.reverseProblem93(clip({textCues:[{}]})),/Reverse the clip first/);assert.match(core.reverseProblem93(clip({motionKeys:[{}]})),/Reverse the clip first/);
  const c=clip({speed:2,orient:{turn:90,mirror:false},title:'Hi',volume:.5}),copy={...source,id:'r',name:'a (reversed).mp4',duration:3.01},p=core.useReversed93({clips:[c]},'c',copy),n=p.clips[0];
+ // A copy that lost its end is refused instead of shortening the project.
+ assert.throws(()=>core.useReversed93({clips:[c]},'c',{...copy,duration:c.end-c.start-.2}),/too short/);
  assert.deepEqual([n.source.id,n.start,n.end,n.speed,n.title,n.volume,n.orient.turn],['r',0,3,2,'Hi',.5,90]);assert.equal(c.source.id,'s','the project before it is untouched, so Undo works');
 });
 test('W93 reverse: waits for a picture that has not changed yet',async()=>{

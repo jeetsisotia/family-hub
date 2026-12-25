@@ -6173,7 +6173,7 @@ initEffectsUI();
 initDraft();
 // Automatic saving: the edit and its media stay in this browser. The offer to
 // continue reuses the draft reader, so every file is decoded and checked again.
-const autosave90={module:null,store:null,opening:null,on:false,id:null,revision:0,last:null,pending:null,saving:null,timer:null,offer:null,epoch:0,persisted:false};
+const autosave90={module:null,store:null,opening:null,on:false,id:null,revision:0,last:null,failed:null,tries:0,retry:null,pending:null,saving:null,timer:null,offer:null,epoch:0,persisted:false};
 const autosaveUI90=()=>$('continue90')&&$('autosave90')?{offer:$('continue90'),info:$('continueInfo90'),open:$('continueOpen90'),remove:$('continueDelete90'),later:$('continueLater90'),on:$('autosaveOn90'),state:$('autosaveState90'),why:$('autosaveWhy90'),clear:$('autosaveClear90')}:null;
 // The status stays on one line, so saving never moves the page under a finger.
 // The reason, when there is one, is shown inside the panel.
@@ -6188,14 +6188,20 @@ async function autosaveStore90(){
   a.opening??=(async()=>{a.module??=await import('./video-autosave.mjs');a.store=await a.module.openAutosave90();return a.store;})().finally(()=>{a.opening=null;});
   return a.opening;
 }
+// a.last is only ever what the device really holds. An edit it refused waits in
+// a.failed, so nothing takes it for saved.
+function forgetFailed90(){const a=autosave90;clearTimeout(a.retry);a.retry=a.failed=null;}
+function retryAutosave90(){const a=autosave90;if(!a.failed||a.saving)return;if(busy()){a.retry=setTimeout(retryAutosave90,3000);return;}forgetFailed90();observeAutosave90();}
 function observeAutosave90(){
   const a=autosave90,p=project();
   if(!a.on||!autosaveUI90()||busy()||!p.clips.length||p===a.pending)return;
   if(p===a.last){
     // Undone before it was stored: what is on the device is right again.
-    if(a.pending&&!a.saving){clearTimeout(a.timer);a.timer=null;a.pending=null;autosaveUI90().state.textContent=a.shown??'on';}
+    if((a.pending||a.failed)&&!a.saving){const failed=a.failed;forgetFailed90();clearTimeout(a.timer);a.timer=null;a.pending=null;if(failed)autosaveState90('saved');else autosaveUI90().state.textContent=a.shown??'on';}
     return;
   }
+  // This one could not be stored; it is tried again a little later, not at once.
+  if(p===a.failed)return;
   // Never show "saved" while the newest change is not.
   autosaveState90('saving…');
   a.pending=p;clearTimeout(a.timer);a.timer=setTimeout(()=>void flushAutosave90(),650);
@@ -6217,7 +6223,7 @@ function flushAutosave90(){
         a.id=uuid();a.revision=0;result=await store.save(a.id,0,prepared,files,{active:()=>epoch===a.epoch,cover:cover93(snapshot)});
       }
       const {row,refused}=result;if(epoch!==a.epoch){await store.remove(row.id);return;}
-      a.revision=row.revision;a.last=snapshot;
+      a.revision=row.revision;a.last=snapshot;forgetFailed90();a.tries=0;
       const names=row.missing.map(id=>prepared.sources.find(s=>s.id===id)?.name);
       const several=names.length>1;
       if(names.length)autosaveState90('edit saved, '+names.length+(several?' files':' file')+' not kept',(refused?'This browser would not keep ':'There is not enough space for ')+names[0]+(several?' and '+(names.length-1)+' more':'')+(refused?' (normal in Private Browsing)':'')+'. You will need to choose '+(several?'them':'it')+' again after a reload.'+(refused?'':' Deleting an older project makes room.'));
@@ -6225,8 +6231,13 @@ function flushAutosave90(){
       if(row.cover)void showGallery93();else setTimeout(()=>void lateCover93(row.id),1800);
       // Ask the browser not to evict saved edits. Firefox shows a prompt, so skip it there.
       if(!a.persisted&&!/Firefox/.test(navigator.userAgent)){a.persisted=true;void navigator.storage?.persist?.().catch?.(()=>{});}
-    }catch(e){if(epoch===a.epoch&&e?.name!=='AbortError'){a.last=snapshot;autosaveState90('not saved',errorText(e));}}
-    finally{a.saving=null;if(a.pending)a.timer??=setTimeout(()=>void flushAutosave90(),0);else if(epoch===a.epoch&&a.id)observeAutosave90();}
+    }catch(e){
+      if(epoch===a.epoch){
+        forgetFailed90();a.failed=snapshot;autosaveState90('not saved',errorText(e)+' Your edit is still open here. Saving is tried again by itself.');
+        if(a.on)a.retry=setTimeout(retryAutosave90,Math.min(60000,3000*2**a.tries++));
+      }
+    }
+    finally{a.saving=null;if(!a.on&&epoch===a.epoch){forgetFailed90();autosaveState90('off','Edits already saved stay until you delete them.');}if(a.pending)a.timer??=setTimeout(()=>void flushAutosave90(),0);else if(epoch===a.epoch&&a.id)observeAutosave90();}
   })();
   return a.saving;
 }
@@ -6236,7 +6247,7 @@ function releaseAutosave90(leaving){
   if(leaving){void flushAutosave90();a.offer=null;}
   else{const id=a.id,saving=a.saving;a.epoch++;clearTimeout(a.timer);a.timer=null;a.pending=null;
     if(id)void Promise.resolve(saving).then(()=>autosaveStore90()).then(s=>s.remove(id)).then(()=>showGallery93()).catch(()=>{});autosaveState90(a.on?'on':'off');}
-  a.id=null;a.revision=0;a.last=null;
+  forgetFailed90();a.tries=0;a.id=null;a.revision=0;a.last=null;
 }
 async function offerAutosave90(){
   const a=autosave90,ui=autosaveUI90();if(!ui)return;
@@ -6290,7 +6301,7 @@ async function continueAutosave90(){
 async function keptOnDevice93(){
   const a=autosave90;let kept=!project().clips.length;
   if(!kept&&a.on){
-    observeAutosave90();for(let i=0;i<3&&(a.pending||a.saving);i++)await flushAutosave90();
+    forgetFailed90();observeAutosave90();for(let i=0;i<3&&(a.pending||a.saving);i++)await flushAutosave90();
     try{const row=a.id&&(await a.store.list()).find(r=>r.id===a.id);kept=!!row&&!row.missing.length&&a.last===project();}catch{}
   }
   return kept;
@@ -6307,7 +6318,9 @@ async function lateCover93(id){
 async function switchProject93(id){
   if(busy()||loading){status('Wait until the current task is finished.');return;}
   if(!await keptOnDevice93()&&!confirm('The open project is not fully saved on this device. Leaving it now would lose it or ask for its videos again. Leave it anyway?'))return;
-  autosave90.module.reopenNext93(id);location.reload();
+  if(!autosave90.module.reopenNext93(id)){status('This browser does not let the page remember which project to open. Nothing was changed.');return;}
+  autosave90.left=true; // asked already
+  location.reload();
 }
 let galleryRun93=0;
 async function showGallery93(){
@@ -6346,7 +6359,7 @@ async function deleteAutosave90(all){
   if(!confirm(all?'Delete all saved edits from this device? The edit open now stays open but is no longer saved until you change it. Original files are not touched.':'Delete this saved edit from this device? Original files are not touched.'))return;
   try{
     const store=await autosaveStore90();
-    if(all){a.epoch++;clearTimeout(a.timer);a.timer=null;a.pending=null;await a.saving;await store.clear();a.id=null;a.revision=0;a.last=project();ui.offer.hidden=true;a.offer=null;autosaveState90('all saved edits deleted');}
+    if(all){a.epoch++;clearTimeout(a.timer);a.timer=null;a.pending=null;forgetFailed90();await a.saving;await store.clear();a.id=null;a.revision=0;a.last=project();ui.offer.hidden=true;a.offer=null;autosaveState90('all saved edits deleted');}
     else{await store.remove(row.id);await offerAutosave90();}
     void showGallery93();
   }catch(e){ui.info.textContent=errorText(e);autosaveState90('not deleted',errorText(e));}
@@ -6355,7 +6368,7 @@ function initAutosave90(){
   const a=autosave90,ui=autosaveUI90();if(!ui)return;
   ui.on.addEventListener('change',()=>{
     a.on=ui.on.checked;const kept=a.module.rememberAutosave90(a.on);
-    clearTimeout(a.timer);a.timer=null;a.pending=null;autosaveState90(a.on?'on':'off',a.on?'':'Edits already saved stay until you delete them.'+(kept?'':' This choice lasts for this visit only.'));if(a.on)observeAutosave90();
+    clearTimeout(a.timer);a.timer=null;a.pending=null;forgetFailed90();a.tries=0;autosaveState90(a.on?'on':'off',a.on?'':'Edits already saved stay until you delete them.'+(kept?'':' This choice lasts for this visit only.'));if(a.on)observeAutosave90();
   });
   ui.open.addEventListener('click',()=>void continueAutosave90());
   ui.remove.addEventListener('click',()=>void deleteAutosave90(false));
@@ -6368,7 +6381,7 @@ initRecovery63();
 initAutosave90();
 // A change is stored a moment after it is made. Leaving before that asks first.
 window.addEventListener('beforeunload',event=>{
-  const a=autosave90;if(a.left||!a.on||!a.pending&&!a.saving)return;
+  const a=autosave90;if(a.left||!a.on||!a.pending&&!a.saving&&!(a.failed&&a.failed===project()))return;
   void flushAutosave90();event.preventDefault();event.returnValue='';
 });
 // Two open tabs share Safari's graphics process and can stop each other, so
