@@ -54,6 +54,11 @@ try{
    console.log('PASS',name,'an untouched original is saved without its place');
    if(!await (async()=>{const p=await browser.newPage();await p.goto(origin+'/video-studio.html');const yes=await p.evaluate(()=>typeof MediaRecorder==='function');await p.close();return yes;})()){console.log('SKIP',name,'has no recorder on this system');continue;}
    const start=async(page,values={})=>{await page.evaluate(values=>{for(const [id,value] of Object.entries(values)){const e=document.getElementById(id);e.value=value;e.dispatchEvent(new Event('change',{bubbles:true}));}},{exportProfile:'compact',exportFormat51:name==='WebKit'?'mp4':'webm',...values});await page.waitForFunction(()=>!document.querySelector('#export').disabled);await page.locator('#export').click();};
+   // An export that ended instead of moving on says why at once.
+   const moving=async page=>{
+    await page.waitForFunction(()=>document.querySelector('#progress').value>.2||document.querySelector('#export-panel').hidden).catch(async e=>{throw Error('The export did not move: '+JSON.stringify(await page.evaluate(()=>({status:document.querySelector('#status').textContent,progress:document.querySelector('#progress').value,videos:[...document.querySelectorAll('video')].map(v=>[v.currentTime,v.readyState,v.paused,v.seeking])}))),{cause:e});});
+    assert.equal(await page.locator('#export-panel').isHidden(),false,'the export ended early: '+await text(page));
+   };
    const done=page=>page.waitForFunction(()=>document.querySelector('#export-panel').hidden,null,{timeout:90000});
    // 2. Exact rendering waits while the page is away and then goes on.
    {const page=await open(['0.mp4','1.mp4']);await start(page);await page.waitForFunction(()=>document.querySelector('#progress').value>.3);await hide(page,true);await page.waitForTimeout(600);
@@ -62,10 +67,10 @@ try{
     await hide(page,false);assert.match(await text(page),/continues where it stopped/);await done(page);const path=await save(page,'waited');assert.equal(frames(path),120);assert.ok(loud(path)>.05);
     assert.equal(await page.evaluate(()=>{const e=new Event('beforeunload',{cancelable:true});window.dispatchEvent(e);return e.defaultPrevented;}),false);assert.deepEqual(page.errors,[]);await page.close();}
    // 3. Cancelling while away still cancels.
-   {const page=await open(['0.mp4','1.mp4']);await start(page);await page.waitForFunction(()=>document.querySelector('#progress').value>.2);await hide(page,true);await page.evaluate(()=>document.querySelector('#cancel').click());await done(page);assert.match(await text(page),/Export cancelled/);await hide(page,false);assert.equal(await page.locator('#download').isVisible(),false);await page.close();}
+   {const page=await open(['0.mp4','1.mp4']);await start(page);await moving(page);await hide(page,true);await page.evaluate(()=>document.querySelector('#cancel').click());await done(page);assert.match(await text(page),/Export cancelled/);await hide(page,false);assert.equal(await page.locator('#download').isVisible(),false);await page.close();}
    // 4. A real-time recording starts again after the page returns. Exact rendering
    // reports that it is unavailable until then, because some browsers prefer it.
-   {const page=await open(['0.mp4'],()=>{if(typeof VideoEncoder!=='function')return;const real=VideoEncoder.isConfigSupported.bind(VideoEncoder);window.__live=true;VideoEncoder.isConfigSupported=async c=>window.__live?{supported:false,config:c}:real(c);});await start(page);await page.waitForFunction(()=>document.querySelector('#progress').value>.2);await hide(page,true);await page.waitForTimeout(500);assert.equal(await page.locator('#export-panel').isHidden(),false);await page.evaluate(()=>{window.__live=false;});await hide(page,false);
+   {const page=await open(['0.mp4'],()=>{if(typeof VideoEncoder!=='function')return;const real=VideoEncoder.isConfigSupported.bind(VideoEncoder);window.__live=true;VideoEncoder.isConfigSupported=async c=>window.__live?{supported:false,config:c}:real(c);});await start(page);await moving(page);await hide(page,true);await page.waitForTimeout(500);assert.equal(await page.locator('#export-panel').isHidden(),false);await page.evaluate(()=>{window.__live=false;});await hide(page,false);
     await page.waitForFunction(()=>/starts again/.test(document.querySelector('#status').textContent));await done(page);assert.equal(await page.locator('#download').isVisible(),true,await text(page));const path=await save(page,'again');assert.ok(Math.abs(frames(path)-60)<=20);assert.ok(loud(path)>.05);assert.deepEqual(page.errors,[]);await page.close();}
    console.log('PASS',name,'an export survives leaving the page');
    // 5. A recorder that gets no sound: rendered exactly instead, never saved silent.
