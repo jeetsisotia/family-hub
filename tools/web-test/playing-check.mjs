@@ -19,7 +19,7 @@ for(let n=0;n<8;n++){
   let last=sum(),at=[],clock=null;const T=performance.now();document.querySelector('#play').click();
   while(performance.now()-T<3600){await new Promise(r=>setTimeout(r,40));const now=Math.round(performance.now()-T);if(clock===null&&v.currentTime>.02)clock=now;if(v.paused&&now>500)break;const q=sum();if(q!==last){last=q;at.push(now);}}
   let gap=0;for(let i=1;i<at.length;i++)gap=Math.max(gap,at[i]-at[i-1]);drift.sort((a,b)=>a-b);
-  return {clockRunsAfter:clock,firstPicture:at[0]??null,pictures:at.length,perSecond:at.length>1?+((at.length-1)/(at.at(-1)-at[0])*1000).toFixed(1):0,longestGapAfterStart:gap,driftMs:[drift[0],drift[drift.length>>1],drift.at(-1)]};});
+  return {width:document.querySelector('#preview').width,clockRunsAfter:clock,firstPicture:at[0]??null,pictures:at.length,perSecond:at.length>1?+((at.length-1)/(at.at(-1)-at[0])*1000).toFixed(1):0,longestGapAfterStart:gap,driftMs:[drift[0],drift[drift.length>>1],drift.at(-1)]};});
  console.log('START',dir.split('/').pop(),mode,n,JSON.stringify(r));await page.close();
 }
 await browser.close();server.close();
