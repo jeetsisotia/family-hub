@@ -30,9 +30,6 @@ jobs:
         include:
           - {round: 1, part: 'export 5-9', ref: video-studio-every-picture}
           - {round: 2, part: 'export 5-9', ref: video-studio-every-picture}
-          - {round: 1, part: 'offline 5-7', ref: video-studio-every-picture}
-          - {round: 2, part: 'offline 5-7', ref: video-studio-every-picture}
-          - {round: 3, part: 'offline 5-7', ref: e61636ed7c60bb7f5b3e5b4ae2ba1192efe3224b}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with: {ref: '${{ matrix.ref }}', persist-credentials: false}
