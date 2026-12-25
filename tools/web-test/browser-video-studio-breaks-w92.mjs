@@ -58,13 +58,13 @@ try{
    if(!await (async()=>{const p=await browser.newPage();await p.goto(origin+'/video-studio.html');const yes=await p.evaluate(()=>typeof MediaRecorder==='function');await p.close();return yes;})()){console.log('SKIP',name,'has no recorder on this system');continue;}
    const start=async(page,values={})=>{await page.evaluate(values=>{for(const [id,value] of Object.entries(values)){const e=document.getElementById(id);e.value=value;e.dispatchEvent(new Event('change',{bubbles:true}));}},{exportProfile:'compact',exportFormat51:name==='WebKit'?'mp4':'webm',...values});await page.waitForFunction(()=>!document.querySelector('#export').disabled);await page.locator('#export').click();};
    // An export that ended instead of moving on says why at once.
-   const moving=async page=>{
-    await page.waitForFunction(()=>document.querySelector('#progress').value>.2||document.querySelector('#export-panel').hidden).catch(async e=>{throw Error('The export did not move: '+JSON.stringify(await page.evaluate(()=>({status:document.querySelector('#status').textContent,progress:document.querySelector('#progress').value,videos:[...document.querySelectorAll('video')].map(v=>[v.currentTime,v.readyState,v.paused,v.seeking])}))),{cause:e});});
+   const moving=async(page,share=.2)=>{
+    await page.waitForFunction(share=>document.querySelector('#progress').value>share||document.querySelector('#export-panel').hidden,share).catch(async e=>{throw Error('The export did not move: '+JSON.stringify(await page.evaluate(()=>({status:document.querySelector('#status').textContent,progress:document.querySelector('#progress').value,shown:document.querySelector('#progressText')?.textContent,hidden:document.hidden,errors:null,videos:[...document.querySelectorAll('video')].map(v=>[v.currentTime,v.readyState,v.paused,v.seeking])}))),{cause:e});});
     assert.equal(await page.locator('#export-panel').isHidden(),false,'the export ended early: '+await text(page));
    };
    const done=page=>page.waitForFunction(()=>document.querySelector('#export-panel').hidden,null,{timeout:90000});
    // 2. Exact rendering waits while the page is away and then goes on.
-   {const page=await open(['0.mp4','1.mp4']);await start(page);await page.waitForFunction(()=>document.querySelector('#progress').value>.3);await hide(page,true);await page.waitForTimeout(600);
+   {const page=await open(['0.mp4','1.mp4']);await start(page);await moving(page,.3);await hide(page,true);await page.waitForTimeout(600);
     const at=await page.locator('#progress').evaluate(e=>e.value);await page.waitForTimeout(1200);assert.equal(await page.locator('#progress').evaluate(e=>e.value),at,'nothing moves while the page is away');assert.equal(await page.locator('#export-panel').isHidden(),false,'the export is still there');
     assert.equal(await page.evaluate(()=>{const e=new Event('beforeunload',{cancelable:true});window.dispatchEvent(e);return e.defaultPrevented;}),true,'leaving asks first');
     await hide(page,false);assert.match(await text(page),/continues where it stopped/);await done(page);const path=await save(page,'waited');assert.equal(frames(path),120);assert.ok(loud(path)>.05);
@@ -83,8 +83,9 @@ try{
       assert.match(said,/No file was saved/);assert.equal(await page.locator('#download').isVisible(),false,'a refused recording is not offered');assert.deepEqual(page.errors,[]);console.log('INFO',name,'refused before the page left:',said.slice(0,120));await page.close();
      }
     }
-    await page.waitForTimeout(500);assert.equal(await page.locator('#export-panel').isHidden(),false);await page.evaluate(()=>{window.__live=false;});await hide(page,false);
-    await page.waitForFunction(()=>/starts again/.test(document.querySelector('#status').textContent));await done(page);assert.equal(await page.locator('#download').isVisible(),true,await text(page));const path=await save(page,'again');assert.ok(Math.abs(frames(path)-60)<=20);assert.ok(loud(path)>.05);assert.deepEqual(page.errors,[]);await page.close();}
+    await page.waitForTimeout(500);assert.equal(await page.locator('#export-panel').isHidden(),false);// Every message is written down: a fast export can replace it before the test looks.
+    await page.evaluate(()=>{window.__live=false;const at=performance.now(),said=window.__said=[];new MutationObserver(()=>{const text=document.querySelector('#status').textContent;if(said.at(-1)?.[1]!==text)said.push([Math.round(performance.now()-at),text]);}).observe(document.querySelector('#status'),{childList:true,characterData:true,subtree:true});});await hide(page,false);
+    await page.waitForFunction(()=>window.__said.some(x=>/starts again/.test(x[1]))).catch(async e=>{throw Error('No new start: '+JSON.stringify(await page.evaluate(()=>window.__said)),{cause:e});});await done(page);assert.equal(await page.locator('#download').isVisible(),true,await text(page));const path=await save(page,'again');assert.ok(Math.abs(frames(path)-60)<=20);assert.ok(loud(path)>.05);assert.deepEqual(page.errors,[]);{const said=await page.evaluate(()=>window.__said);assert.match(said.at(-2)[1],/starts again/,'the reason stays until the video is ready');}console.log('INFO',name,'messages after coming back',JSON.stringify(await page.evaluate(()=>window.__said)));await page.close();}
    console.log('PASS',name,'an export survives leaving the page');
    // 5. A recorder that gets no sound: rendered exactly instead, never saved silent.
    {const page=await open(['0.mp4'],()=>{const real=AudioNode.prototype.connect;AudioNode.prototype.connect=function(to,...rest){return typeof MediaStreamAudioDestinationNode==='function'&&to instanceof MediaStreamAudioDestinationNode?to:real.call(this,to,...rest);};},true);

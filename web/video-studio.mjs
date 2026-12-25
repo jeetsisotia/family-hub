@@ -769,7 +769,7 @@ function syncCompare93(){
   b.title=ready?'Hold to see the original, or tap to switch':changed?'Available when the current task ends':'This clip has no changes to compare yet';
   placeCompare93();
   $('split93').hidden=!x.on;$('split93').setAttribute('aria-pressed',String(x.split));
-  const visible=shown&&!!x.drawn;$('before93').hidden=$('tagBefore93').hidden=!visible;$('line93').hidden=$('tagAfter93').hidden=!visible||!split;
+  const visible=shown&&!!x.drawn;$('before93').hidden=$('tagBefore93').hidden=!visible;$('line93').hidden=$('tagAfter93').hidden=!visible||!split;if(visible)layCompare93();
   if(shown&&!x.frame)x.frame=requestAnimationFrame(drawCompare93);
 }
 // Where people compare, nothing may lie over the picture: the buttons go beside
@@ -792,15 +792,18 @@ function drawCompare93(){
       if(forScreen93(()=>drawFrame(player,top,editorCore.plainClip93(c),null,true))){const first=!x.drawn;x.drawn=held;if(first)syncCompare93();}
     }catch(e){stopCompare93();status(errorText(e));return;}
   }
-  // Exactly over the picture, wherever the stage puts it.
-  const r=canvas.getBoundingClientRect(),s=top.offsetParent?.getBoundingClientRect()??canvas.parentElement.getBoundingClientRect(),k=Math.min(r.width/canvas.width,r.height/canvas.height),w=canvas.width*k,h=canvas.height*k,
+  layCompare93();
+  if(!x.frame)x.frame=requestAnimationFrame(drawCompare93);
+}
+// Exactly over the picture, wherever the stage puts it.
+function layCompare93(){
+  const x=compare93,top=$('before93'),line=$('line93'),r=canvas.getBoundingClientRect(),s=top.offsetParent?.getBoundingClientRect()??canvas.parentElement.getBoundingClientRect(),k=Math.min(r.width/canvas.width,r.height/canvas.height),w=canvas.width*k,h=canvas.height*k,
     left=r.left-s.left-canvas.parentElement.clientLeft+(r.width-w)/2,at=r.top-s.top-canvas.parentElement.clientTop+(r.height-h)/2,split=x.split&&!x.hold;
   Object.assign(top.style,{left:left+'px',top:at+'px',width:w+'px',height:h+'px',clipPath:split?'inset(0 '+(100-x.cut)+'% 0 0)':'none'});
   Object.assign(line.style,{left:left+w*x.cut/100+'px',top:at+'px',height:h+'px'});
-  x.frame=requestAnimationFrame(drawCompare93);
 }
 function initCompare93(){
-  if(typeof ResizeObserver==='function')new ResizeObserver(()=>placeCompare93()).observe(canvas.parentElement);
+  if(typeof ResizeObserver==='function')new ResizeObserver(()=>{placeCompare93();if(compare93.on&&!$('before93').hidden)layCompare93();}).observe(canvas.parentElement);
   const b=$('beforeAfter93'),line=$('line93'),x=compare93;let press=null,tapped=0;
   const allowed=()=>{const c=current();if(c&&!busy()&&editorCore.lookChanged93(c))return true;status(c&&editorCore.lookChanged93(c)?'You can compare when the current task ends.':'This clip has no changes to compare yet.');return false;};
   const start=()=>{const c=current();if(x.clip!==c.id)x.drawn='';x.clip=c.id;if(/no changes to compare|You can compare|opened locally/.test($('status').textContent))status('');};
@@ -4023,6 +4026,8 @@ function pageVisible92(signal){
     document.addEventListener('visibilitychange',done);signal.addEventListener('abort',done);
   }):Promise.resolve();
 }
+// The next message would replace the reason within a blink: it repeats it.
+let exportAgain93=false;
 async function exportThroughBreaks92(p,plan,mime,signal,onProgress){
   exportKeeps92=true;let wake=null;
   try{
@@ -4037,9 +4042,9 @@ async function exportThroughBreaks92(p,plan,mime,signal,onProgress){
       catch(error){if(signal.aborted||!exportLeft92||restarts>=5)throw error;}
       finally{signal.removeEventListener('abort',cancel);document.removeEventListener('visibilitychange',moved);}
       await pageVisible92(signal);signalCheck(signal);onProgress?.(0);
-      status('The page was left, so the export starts again. Your edit is safe. Keep this page open.');
+      exportAgain93=true;status('The page was left, so the export starts again. Your edit is safe. Keep this page open.');
     }
-  }finally{exportKeeps92=false;if(typeof releaseExportWake66==='function')releaseExportWake66(wake);}
+  }finally{exportKeeps92=exportAgain93=false;if(typeof releaseExportWake66==='function')releaseExportWake66(wake);}
 }
 // Closing the page would lose a running export.
 window.addEventListener('beforeunload',event=>{if(exportKeeps92){event.preventDefault();event.returnValue='';}});
@@ -4505,7 +4510,7 @@ async function renderExport82(p,plan,mime,signal,onProgress){
     signalCheck(signal);
     if(plan.exactOnly92&&!exact)throw new Error('This device cannot export a changed speed in this format and size. Choose Automatic or a smaller size, or set clips and tracks to 1x. No file was saved.');
     if(exact){
-      status('Rendering every picture with exact timing. This can take longer than the video. Keep this page open.');
+      status((typeof exportAgain93!=='undefined'&&exportAgain93?'The page was left, so the export starts again. ':'')+'Rendering every picture with exact timing. This can take longer than the video. Keep this page open.');
       try{return {...await recordOffline52(exact,'video/'+format,signal,onProgress),preferredExact91:true};}
       catch(error){signalCheck(signal);if(document.hidden||typeof exportLeft92!=='undefined'&&exportLeft92||plan.exactOnly92)throw error;tried=error;onProgress?.(0);status('Exact rendering did not work here. Trying a checked real-time recording.');}
     }
