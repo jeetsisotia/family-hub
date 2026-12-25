@@ -1,0 +1,24 @@
+.sh{height:100dvh;overflow:hidden;display:grid;grid-template-rows:auto minmax(0,1fr)}
+.sh .mobile-jump66{display:none}.sh .top>label,.sh .top .frame-control{display:none}
+.sh main{padding:0!important;margin:0;max-width:none!important;display:block!important;height:100%;min-height:0}
+.sh-app{height:100%;display:grid;grid-template-rows:var(--sh-view) auto auto auto minmax(0,1fr) auto;--sh-view:min(33dvh,320px)}
+.sh-app[data-preview=large]{--sh-view:min(52dvh,560px)}.sh-app[data-preview=small]{--sh-view:18dvh}
+.sh-stage{min-height:0;background:#07070c;display:grid;place-items:center;overflow:hidden}.sh-stage .screen{height:100%;width:100%;border:0;border-radius:0;display:grid;place-items:center;aspect-ratio:auto;min-height:0;max-height:none}
+.sh-stage canvas{max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain}
+.sh-bar{display:flex;gap:6px;align-items:center;padding:4px 10px;overflow-x:auto;border-bottom:1px solid var(--border)}.sh-bar button{min-height:44px;flex:none}.sh-bar .transport{flex:1 0 190px;margin:0;padding:0;border:0}
+.sh-app>#status{margin:0;padding:2px 12px;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sh-line{border-bottom:1px solid var(--border);padding:0 10px;overflow:hidden}.sh-line .visual-timeline{margin:0;border:0;padding:0}.sh-line .visual-timeline>*:not(#visualViewport){display:none}
+.sh-panel{overflow-y:auto;overscroll-behavior:contain;padding:10px 14px;min-height:0;scroll-padding-top:12px}
+.sh-group{border:0;padding:0;margin:0;min-width:0}
+.sh-tabs{display:flex;gap:4px;padding:6px 8px calc(6px + env(safe-area-inset-bottom));border-top:1px solid var(--border);background:#14141d}.sh-tab{flex:1;min-height:48px;padding:0 2px;border:0;background:none;border-radius:12px;font-size:13px}.sh-tab[aria-selected=true]{background:var(--accent);color:var(--accent-ink)}
+.sh-full .sh-line,.sh-full .sh-panel,.sh-full .sh-tabs,.sh-full>#status{display:none}.sh-app.sh-full{grid-template-rows:minmax(0,1fr) auto}
+@media(orientation:landscape) and (max-height:520px),(min-width:900px){.sh-app{grid-template-columns:minmax(0,1fr) minmax(300px,38%);grid-template-rows:minmax(0,1fr) auto auto auto auto}.sh-app>*{grid-column:1}.sh-panel{grid-column:2!important;grid-row:1/5;border-left:1px solid var(--border)}.sh-tabs{grid-column:1/-1}}
+.sh .top-inner{min-height:48px!important;padding-block:2px!important}.sh .top button{min-height:44px}
+.sh-bar>button{width:44px;padding:0;font-size:0;border:0;background:none}.sh-bar>button::before{font-size:20px;content:attr(data-i)}.sh-bar>.sh-mode{font-size:20px}#undo::before{content:"↶"!important}#redo::before{content:"↷"!important}
+.sh-bar .transport button{min-width:44px;padding:0 10px}
+#sh-Adjust>fieldset,#sh-Edit>#editor{display:block!important}
+.sh-line .visual-timeline-rail{--sh:1}
+.sh-line .visual-handle-row{height:0;z-index:3}.sh-line .visual-handle{width:18px;font-size:0;height:48px;min-height:48px;border-radius:8px;left:var(--handle-pos,0%);transform:none}.sh-line .visual-handle::before{content:"❙❙";font-size:9px}.sh-line .visual-handle::after{content:"";position:absolute;inset:0 -13px}
+.sh-line .visual-track~.visual-handle-row .visual-handle{top:-48px;transform:translateX(-100%)}
+.sh-line .visual-timeline-rail[data-ruler="true"] .visual-playhead,.sh-line .visual-timeline-rail[data-ruler="true"] .visual-ghost,.sh-line .visual-timeline-rail[data-ruler="true"] .visual-drop-line{top:30px;bottom:0}
+@media(orientation:landscape) and (max-height:520px){.sh .top-inner{min-height:44px!important}.sh-line,.sh-app>#status{display:none}}
