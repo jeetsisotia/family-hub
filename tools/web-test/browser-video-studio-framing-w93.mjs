@@ -18,7 +18,7 @@ let failed=0;
 try{
  run('ffmpeg',['-nostdin','-loglevel','error','-y','-f','lavfi','-i','testsrc2=s=640x360:r=30:d=2','-f','lavfi','-i','sine=440:r=48000:d=2','-vf','tpad=stop_mode=clone,select=eq(n\\,0),loop=59:1:0,setpts=N/30/TB','-frames:v','60','-c:v','libx264','-crf','12','-pix_fmt','yuv420p','-c:a','aac','-shortest','-movflags','+faststart',clip]);
  run('ffmpeg',['-nostdin','-loglevel','error','-y','-f','lavfi','-i','color=black:s=640x360:r=30:d=2','-vf',"geq=lum='40+mod(N*24,192)':cb=128:cr=128",'-c:v','libx264','-crf','10','-pix_fmt','yuv420p',steps]);
- run('ffmpeg',['-nostdin','-loglevel','error','-y','-i',clip,'-t','1','-c:v','libx264','-pix_fmt','yuv420p','-color_primaries','bt2020','-color_trc','arib-std-b67','-colorspace','bt2020nc','-movflags','+write_colr','-c:a','copy',hdr]);
+ run('ffmpeg',['-nostdin','-loglevel','error','-y','-i',clip,'-t','1','-vf','setparams=color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc','-c:v','libx264','-pix_fmt','yuv420p','-color_primaries','bt2020','-color_trc','arib-std-b67','-colorspace','bt2020nc','-movflags','+write_colr','-c:a','copy',hdr]);
  run('ffmpeg',['-nostdin','-loglevel','error','-y','-f','lavfi','-i','color=black:s=640x360:r=30:d=2','-c:v','libx264','-pix_fmt','yuv420p',dark]);
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
  const origin='http://127.0.0.1:'+server.address().port,only=process.env.VIDEO_ENGINE;

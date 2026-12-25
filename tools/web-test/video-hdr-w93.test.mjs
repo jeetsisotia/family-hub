@@ -5,7 +5,10 @@ import {mkdtempSync,readFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {videoHdr93,videoMatrix86} from '../../web/video-editor-core.mjs';
-const make=(dir,name,transfer)=>{const file=join(dir,name),r=spawnSync('ffmpeg',['-nostdin','-loglevel','error','-y','-f','lavfi','-i','color=red:s=64x32:r=10:d=1','-c:v','libx264','-pix_fmt','yuv420p',...(transfer?['-color_primaries','bt2020','-color_trc',transfer,'-colorspace','bt2020nc','-movflags','+write_colr']:[]),file]);assert.equal(r.status,0,String(r.stderr));return new Blob([readFileSync(file)]);};
+const make=(dir,name,transfer)=>{const file=join(dir,name),r=spawnSync('ffmpeg',['-nostdin','-loglevel','error','-y','-f','lavfi','-i','color=red:s=64x32:r=10:d=1','-c:v','libx264','-pix_fmt','yuv420p',...(transfer?['-vf','setparams=color_primaries=bt2020:color_trc='+transfer+':colorspace=bt2020nc','-color_primaries','bt2020','-color_trc',transfer,'-colorspace','bt2020nc','-movflags','+write_colr']:[]),file]);assert.equal(r.status,0,String(r.stderr));
+ // Newer ffmpeg takes these labels from the pictures only; without them the sample is not HDR.
+ if(transfer)assert.match(String(spawnSync('ffprobe',['-v','error','-show_entries','stream=color_transfer','-of','csv=p=0',file]).stdout),new RegExp('^'+transfer),'the sample carries its label');
+ return new Blob([readFileSync(file)]);};
 test('W93 HDR is told from the file, never guessed',async()=>{
  const dir=mkdtempSync(join(tmpdir(),'sarah-hdr-'));
  try{
