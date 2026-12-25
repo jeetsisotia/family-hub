@@ -1429,7 +1429,7 @@ def add_medicine_and_pack(c):
     if float(found()[0].get("stock") or 0) != 10:
         raise Fail(f"the count was saved as {found()[0].get('stock')}, not 10")
     c.step("medicine added once, count 10")
-    c.launch("health", extra=AUTH + LIVE_MODULES)
+    c.launch("health_hub", extra=AUTH + LIVE_MODULES)
     for _ in range(12):
         if c.screen().find("Bought more", True):
             break
@@ -1441,7 +1441,7 @@ def add_medicine_and_pack(c):
     packs = json.dumps(found()[0].get("packs") or {})
     if packs.count('"exp"') != 1 or "2028" not in packs:
         raise Fail(f"expected one pack with its expiry date, found {packs}")
-    c.launch("health", extra=AUTH + LIVE_MODULES); time.sleep(4)
+    c.launch("health_hub", extra=AUTH + LIVE_MODULES); time.sleep(4)
     if float(found()[0].get("stock") or 0) != 40 or len(found()) != 1:
         raise Fail("the count or the record changed after a restart")
     c.step("pack added once: 10 + 30 = 40, expiry kept, unchanged after a restart")
