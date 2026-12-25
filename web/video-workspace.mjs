@@ -133,7 +133,7 @@ export function startWorkspace91(editor){
   const picker=$('quick-panels');
   if(picker&&!picker.hidden)for(const b of picker.querySelectorAll('button[data-panel]'))$(b.dataset.panel).hidden=false;
   // The export choices sit together on their own screen, the main button last.
-  const card=make('div',{id:'exportCard91',className:'exportcard91'},make('h2',{textContent:'Export'}),...[document.querySelector('.export-profile'),$('exportHint'),$('export'),$('export-panel'),$('result'),$('export51Controls')].filter(Boolean));
+  const card=make('div',{id:'exportCard91',className:'exportcard91'},make('h2',{textContent:'Export'}),...[document.querySelector('.export-profile'),$('hdrNote93'),$('exportHint'),$('export'),$('export-panel'),$('result'),$('export51Controls')].filter(Boolean));
   main.append(card,make('div',{id:'home91',className:'home91'},document.querySelector('.back')));
   if(editor?.back&&$('frameHint')){const back=make('button',{id:'backLook93',type:'button',textContent:'Back to the current look'});back.addEventListener('click',()=>editor.back());$('offlinePanel69')?.before(back);}
   words();sliders();const whole=wholeCards(editor);main.append(whole.parts.looks,whole.parts.ends);

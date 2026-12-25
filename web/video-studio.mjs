@@ -1746,6 +1746,7 @@ function sync(){
     aspect.value=p.aspect??'source';aspect.disabled=block||!p.clips.length;
   }
   if(typeof syncFraming93==='function')syncFraming93(block);
+  if(typeof syncHdr93==='function')syncHdr93(p);
   $('undo').disabled=busy()||cursor===0;$('redo').disabled=busy()||cursor===history.length-1;
   const i=p.clips.findIndex(x=>x.id===selected);
   $('earlier').disabled=block||i<=0;$('later').disabled=block||i<0||i===p.clips.length-1;
@@ -3728,6 +3729,18 @@ player.addEventListener('seeked',paint);player.addEventListener('ended',finishCl
 player.addEventListener('loadeddata',()=>{if(!loading&&previewReady&&current())paint();});
 player.addEventListener('timeupdate',()=>{if(current()&&Object.hasOwn(current(),'advancedGrade'))syncAdvancedPreviewDisplay();});
 player.addEventListener('play',()=>{visualLayerDrag=null;syncVisualLayerUI();if(current()&&Object.hasOwn(current(),'advancedGrade')){previewStop();paint();}});
+// Every browser canvas, and so every export here, has normal range. Say so when
+// a clip in the project is HDR; the answer is kept with the opened file.
+const hdr93=new WeakMap();
+function syncHdr93(p){
+  const note=$('hdrNote93');if(!note)return;const names=new Set();
+  for(const c of p.clips){
+    const src=sources.get(c.source.id);if(!src?.file)continue;
+    if(!hdr93.has(src)){hdr93.set(src,null);void editorCore.videoHdr93(src.file).then(kind=>{if(kind){hdr93.set(src,kind);syncHdr93(project());}});}
+    else if(hdr93.get(src))names.add(c.source.name);
+  }
+  note.hidden=!names.size;const list=[...names],text=!list.length?'':(list.length===1?list[0]+' is an HDR video.':list.length+' of your videos are HDR.')+' The edited video is saved in standard range, so very bright parts can look different. Your original is not changed.';if(note.textContent!==text)note.textContent=text;
+}
 // Framing of the selected clip. Moving a slider shows the result at once and is
 // one undo step when it is let go.
 const FRAME_CONTROLS93=['framingX93','framingY93','framingZoom93'];

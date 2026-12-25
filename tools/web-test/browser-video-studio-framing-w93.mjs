@@ -8,7 +8,7 @@ import {join} from 'node:path';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 const {chromium,webkit}=createRequire(import.meta.url)('playwright');
-const web=new URL('../../web/',import.meta.url),temp=await mkdtemp(join(tmpdir(),'sarah-framing-')),clip=join(temp,'clip.mp4');
+const web=new URL('../../web/',import.meta.url),temp=await mkdtemp(join(tmpdir(),'sarah-framing-')),clip=join(temp,'clip.mp4'),hdr=join(temp,'hdr.mp4');
 const run=(c,a)=>{const r=spawnSync(c,a,{timeout:30000,maxBuffer:64*1024*1024});if(r.error||r.status!==0)throw Error(c+': '+(r.error??r.stderr));return r.stdout;};
 const server=createServer(async(req,res)=>{const name=req.url.slice(1);if(!/^video-[\w-]+\.(html|css|mjs)$/.test(name)){res.writeHead(404).end();return;}
  try{const body=await readFile(new URL(name,web));res.writeHead(200,{'Content-Type':name.endsWith('.html')?'text/html':name.endsWith('.css')?'text/css':'text/javascript'});res.end(body);}catch{res.writeHead(404).end();}});
@@ -17,6 +17,7 @@ const GRID=[4,4],preview=()=>{const c=document.querySelector('#preview'),t=docum
 let failed=0;
 try{
  run('ffmpeg',['-nostdin','-loglevel','error','-y','-f','lavfi','-i','testsrc2=s=640x360:r=30:d=2','-f','lavfi','-i','sine=440:r=48000:d=2','-vf','tpad=stop_mode=clone,select=eq(n\\,0),loop=59:1:0,setpts=N/30/TB','-frames:v','60','-c:v','libx264','-crf','12','-pix_fmt','yuv420p','-c:a','aac','-shortest','-movflags','+faststart',clip]);
+ run('ffmpeg',['-nostdin','-loglevel','error','-y','-i',clip,'-t','1','-c:v','libx264','-pix_fmt','yuv420p','-color_primaries','bt2020','-color_trc','arib-std-b67','-colorspace','bt2020nc','-movflags','+write_colr','-c:a','copy',hdr]);
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
  const origin='http://127.0.0.1:'+server.address().port,only=process.env.VIDEO_ENGINE;
  for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]].filter(([n])=>!only||only===n.toLowerCase())){
@@ -41,6 +42,7 @@ try{
      const saved=[...run('ffmpeg',['-nostdin','-loglevel','error','-ss','1','-i',file,'-frames:v','1','-vf','scale=32:32:flags=area,format=rgb24','-f','rawvideo','-'])];
      const gap=saved.reduce((n,v,i)=>n+Math.abs(v-shown.pixels[i]),0)/saved.length;console.log('INFO',name,aspect,mode,turn??'','average difference',gap.toFixed(1),'of 255');assert.ok(gap<14,aspect+' '+mode+' preview and file differ by '+gap.toFixed(1));
    }
+   assert.equal(await page.locator('#hdrNote93').isHidden(),true,'a normal clip has no HDR note');await page.locator('#files').setInputFiles(hdr);await page.waitForFunction(()=>/hdr\.mp4 is an HDR video/.test(document.querySelector('#hdrNote93').textContent)&&!document.querySelector('#hdrNote93').hidden);
    assert.deepEqual(errors,[]);console.log('PASS',name,'framing: preview and saved file agree in every shape and mode');
   }catch(e){failed++;console.log('FAIL',name,String(e.message).slice(0,700));}
   finally{await browser.close();}

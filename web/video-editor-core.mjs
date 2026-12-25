@@ -3077,7 +3077,18 @@ export function clipSelectionRange62(p,anchor,target){
 // Phones store portrait video sideways plus a rotation matrix. Read that
 // matrix from a local MP4/MOV: [a,b,c,d] of the first video track, or null
 // when the file has none we can read. Only small header slices are loaded.
-export async function videoMatrix86(file){
+export async function videoMatrix86(file){return videoTrack93(file,({v,tkhd})=>{const m=tkhd.from+(v.getUint8(tkhd.from)===1?52:40);return [0,4,12,16].map(o=>v.getInt32(m+o)/65536);});}
+// W93: 'PQ' or 'HLG' when an MP4/MOV says that its first video is HDR, else
+// null. Files that do not say so, and other formats, are never guessed at.
+export async function videoHdr93(file){
+  return videoTrack93(file,({v,mdia,boxes})=>{
+    const inside=(b,name)=>b&&boxes(v,b.from,b.to).find(x=>x.type===name),stsd=inside(inside(inside(mdia,'minf'),'stbl'),'stsd');
+    for(const entry of stsd?boxes(v,stsd.from+8,stsd.to):[])for(const b of boxes(v,entry.from+78,entry.to))
+      if(b.type==='colr'&&b.to-b.from>=10&&['nclx','nclc'].includes(String.fromCharCode(...[0,1,2,3].map(i=>v.getUint8(b.from+i)))))return {16:'PQ',18:'HLG'}[v.getUint16(b.from+6)]??null;
+    return null;
+  });
+}
+async function videoTrack93(file,use){
   try{
     const read=async(from,to)=>new DataView(await file.slice(from,to).arrayBuffer());
     const type=(v,at)=>String.fromCharCode(v.getUint8(at),v.getUint8(at+1),v.getUint8(at+2),v.getUint8(at+3));
@@ -3092,7 +3103,7 @@ export async function videoMatrix86(file){
         for(const trak of boxes(v,head,size).filter(b=>b.type==='trak')){
           const parts=boxes(v,trak.from,trak.to),mdia=parts.find(b=>b.type==='mdia'),tkhd=parts.find(b=>b.type==='tkhd');if(!mdia||!tkhd)continue;
           const hdlr=boxes(v,mdia.from,mdia.to).find(b=>b.type==='hdlr');if(!hdlr||type(v,hdlr.from+8)!=='vide')continue;
-          const m=tkhd.from+(v.getUint8(tkhd.from)===1?52:40);return [0,4,12,16].map(o=>v.getInt32(m+o)/65536);
+          return use({v,mdia,tkhd,boxes});
         }
         return null;
       }
