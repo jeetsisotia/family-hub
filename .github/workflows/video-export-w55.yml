@@ -21,3 +21,7 @@ jobs:
       - run: node tools/web-test/encoder-close-check.mjs
         env:
           VIDEO_NATIVE_HEADED: '1'
+      - run: brew install ffmpeg || true
+      - run: |
+          command -v ffmpeg || { echo 'no ffmpeg, reverse not checked'; exit 0; }
+          for i in 1 2 3 4 5 6; do VIDEO_ENGINE=webkit node tools/web-test/browser-video-studio-reverse-w93.mjs; done
