@@ -76,6 +76,21 @@ try{
    const small=await height();assert.ok(Math.abs(small-(normal-24-60))<=2,'dragged to '+small);
    const sheet=()=>page.locator('#sheet91').evaluate(e=>e.clientHeight),before=await sheet();await page.locator('#stageLine91').click();const more=await sheet();assert.ok(more>before+50,'folding the timeline gives room: '+before+' to '+more);assert.equal(await page.locator('#visualSeek').isVisible(),true,'can still scrub');await page.locator('#stageLine91').click();
    await page.locator('#stageFull91').click();assert.ok(await height()>700,'full screen');assert.equal(await page.locator('#playProject').isVisible(),true);await page.keyboard.press('Escape');assert.equal(await height(),small);
+   // Whole-video looks and transitions: every clip at once, one undo step.
+   const tab=async(t,chip)=>{await page.locator('#tabs91 [data-tab='+t+']').click();await page.locator('#chips91 button',{hasText:chip}).click();};
+   await tab('effects','Looks');await page.waitForTimeout(300);
+   const art=await page.locator('.tile93 canvas').evaluateAll(cs=>cs.map(c=>{const d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let sum=0,dull=0;for(let i=0;i<d.length;i+=4){sum+=d[i]+d[i+1]+d[i+2];dull+=Math.max(d[i],d[i+1],d[i+2])-Math.min(d[i],d[i+1],d[i+2]);}return {id:c.parentElement.dataset.look,sum,dull};}));
+   assert.equal(art.length,5);assert.ok(art.every(a=>a.sum>0),'look pictures are drawn');assert.ok(art.find(a=>a.id==='monochrome').dull*20<art[0].dull,'black and white looks it');
+   const saturation=()=>page.evaluate(()=>{const c=document.querySelector('#preview'),d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let n=0;for(let i=0;i<d.length;i+=4)n+=Math.max(d[i],d[i+1],d[i+2])-Math.min(d[i],d[i+1],d[i+2]);return n/(d.length/4);});
+   assert.ok(await saturation()>40);await page.locator('[data-look=monochrome]').click();await page.waitForFunction(()=>document.querySelector('[data-look=monochrome]').getAttribute('aria-pressed')==='true');
+   for(let i=0;i<3;i++){await page.locator('#clips button').nth(i).evaluate(b=>b.click());await page.waitForFunction(i=>document.querySelectorAll('#clips button')[i].getAttribute('aria-pressed')==='true'&&!document.querySelector('#editor').disabled,i);await page.waitForTimeout(150);assert.ok(await saturation()<4,'clip '+(i+1)+' is black and white');}
+   await page.locator('#undo').click();await page.waitForFunction(()=>document.querySelector('[data-look=none]').getAttribute('aria-pressed')==='true');await page.waitForTimeout(200);assert.ok(await saturation()>40,'one undo step');
+   // A slider and its number box always agree, whichever is used.
+   await page.locator('#switch91,#tabs91 [data-tab=edit]').last().click();await page.locator('#switch91 [data-tab=clipfx]').click();await page.locator('#chips91 button',{hasText:'Transitions'}).click();
+   const both=()=>page.evaluate(()=>{const n=document.querySelector('#visualFadeIn');return [n.value,n.previousElementSibling.value];});
+   await page.evaluate(()=>{const r=document.querySelector('#visualFadeIn').previousElementSibling;r.value='1.5';r.dispatchEvent(new Event('input',{bubbles:true}));});assert.deepEqual(await both(),['1.5','1.5']);
+   await page.locator('#visualFadeIn').fill('0.75');assert.deepEqual(await both(),['0.75','0.75']);await page.locator('#visualEffectsApply').click();
+   await tab('effects','Fades');assert.match(await page.locator('.whole93 output').nth(3).textContent(),/Off|0\.8 s/);await page.locator('#undo').click();
    // 4. The same edit in both layouts gives the same project.
    const edit=async(p,isNew)=>{if(isNew){await p.locator('#tabs91 [data-tab=edit]').click();await p.locator('#switch91 [data-tab=edit]').click();}
      await p.locator('#clips button').nth(1).evaluate(b=>b.click());await p.waitForFunction(()=>document.querySelectorAll('#clips button')[1].getAttribute('aria-pressed')==='true');

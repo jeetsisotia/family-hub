@@ -6049,4 +6049,4 @@ initMotionUI();
 initTextUI();
 sync();
 // The redesigned layout, while it is being completed: add ?studio=new.
-if(new URLSearchParams(globalThis.location?.search??'').get('studio')==='new')void import('./video-workspace.mjs').then(m=>m.openWorkspace91()).catch(()=>{});
+if(new URLSearchParams(globalThis.location?.search??'').get('studio')==='new')void import('./video-workspace.mjs').then(m=>m.openWorkspace91({project,busy:()=>busy()||loading||!previewReady,status,errorText,commit:next=>{previewStop();return commit(next);}})).catch(()=>{});

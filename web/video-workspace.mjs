@@ -2,6 +2,8 @@
 // control keeps its id, its state and its code, so an edit behaves the same in
 // both layouts. The preview, playback and timeline stay in view; one panel at a
 // time scrolls beneath them. Loaded only when the new layout is asked for.
+import {COLOR47_LOOKS,COLOR47_DEFAULT,applyColor47Pixels} from './video-editor-core.mjs';
+import {wholeVideo93,setWholeVideo93} from './video-whole.mjs';
 const $=id=>document.getElementById(id);
 export const TABS91=Object.freeze([['media','Media'],['edit','Edit'],['audio','Audio'],['text','Text'],['effects','Effects']]);
 // The Edit tab works on the selected clip; the Effects tab on the whole video.
@@ -24,9 +26,9 @@ const label=id=>$(id)?.closest('label');
 const PARTS=()=>[
   ['media','Clips',[document.querySelector('.timeline>.bar'),$('import-panel'),$('clips')]],
   ['media','Library',[$('mediaPanel61')]],
-  ['effects','Shape',[label('projectAspect'),$('frameHint')]],
-  ['effects','Auto edit',[$('autoEditPanel')]],
-  ['effects','Scenes & shorts',[$('smartPanel')]],
+  ['media','Shape',[label('projectAspect'),$('frameHint')]],
+  ['media','Auto edit',[$('autoEditPanel')]],
+  ['media','Highlights',[$('smartPanel')]],
   ['menu','Projects',[$('home91'),$('autosave90'),$('draftPanel'),$('recoveryPanel63'),document.querySelector('.project-footer')]],
   ['menu','Settings',[label('previewQuality66'),$('offlinePanel69'),$('timelineKeys62')]],
   ['edit','Trim',[$('start')?.closest('.pair'),$('trim')]],
@@ -58,8 +60,53 @@ function splitPanel(panel,tab){
 }
 // Styles come with the layout, so the current page never loads or waits for them.
 function styles(){return new Promise((done,fail)=>{const l=make('link',{rel:'stylesheet',href:new URL('./video-workspace.css',import.meta.url).href});l.onload=done;l.onerror=()=>{l.remove();fail(Error('Layout styles did not load'));};document.head.append(l);});}
-export async function openWorkspace91(){await styles();return startWorkspace91();}
-export function startWorkspace91(){
+export async function openWorkspace91(editor){await styles();return startWorkspace91(editor);}
+// A slider beside a number box. The box keeps its id, value and events, so the
+// editor reads the same number whichever of the two was used.
+const SLIDE93={audioVolume:100,clipFadeIn:5,clipFadeOut:5,audioTrackFadeIn:5,audioTrackFadeOut:5,audioCrossfadeSeconds:5},
+  BOXES93=['exportBitrate51','autoEditTarget','smartTarget','slipStart','captionNudgeStep60','transcriptSilence','transcriptPadding'];
+function sliders(){
+  for(const box of document.querySelectorAll('input[type=number]')){
+    const label=box.closest('label');if(!label||BOXES93.includes(box.id)||!(box.min!==''&&box.max!==''||SLIDE93[box.id]))continue;
+    const min=()=>box.min===''?'0':box.min,max=()=>box.max===''?String(SLIDE93[box.id]):box.max,span=Number(max())-Number(min());
+    const slide=make('input',{type:'range',min:min(),max:max(),step:Number(box.step)>0?box.step:span>20?'1':'.05'}),own=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value');
+    const name=[...label.childNodes].filter(n=>n.nodeType===3).map(n=>n.textContent).join('').trim();slide.setAttribute('aria-label',name+' slider');
+    // The editor writes to the box directly, which fires no event.
+    Object.defineProperty(box,'value',{configurable:true,enumerable:true,get(){return own.get.call(this);},set(v){own.set.call(this,v);slide.value=own.get.call(this)||min();}});
+    slide.value=own.get.call(box)||min();
+    const same=()=>{slide.min=min();slide.max=max();slide.disabled=box.disabled;slide.value=own.get.call(box)||min();};
+    new MutationObserver(same).observe(box,{attributes:true,attributeFilter:['min','max','disabled']});same();
+    box.addEventListener('input',()=>{slide.value=own.get.call(box)||min();});
+    for(const type of ['input','change'])slide.addEventListener(type,e=>{e.stopPropagation();own.set.call(box,String(Number(Number(slide.value).toFixed(3))));box.dispatchEvent(new Event(type,{bubbles:true}));});
+    label.classList.add('slide93');box.before(slide);
+  }
+}
+const LOOKS93={none:'Original','warm-film':'Warm film','cool-teal':'Cool teal','soft-film':'Soft film',monochrome:'Black & white'};
+// Looks, finish, fades and transitions for every clip at once.
+function wholeCards(editor){
+  const parts={looks:make('div',{className:'whole93'}),ends:make('div',{className:'whole93'})},tiles=make('div',{className:'tiles93'}),notes=[],fields=new Map();
+  tiles.setAttribute('role','group');tiles.setAttribute('aria-label','Look');
+  const apply=patch=>{if(!editor||editor.busy())return;try{const next=setWholeVideo93(editor.project(),patch);if(next!==editor.project()&&editor.commit(next)!==false)editor.status('Applied to the whole video.');}catch(e){editor.status(editor.errorText(e));}paint();};
+  for(const look of COLOR47_LOOKS){const c=make('canvas',{width:160,height:90}),b=make('button',{type:'button',className:'tile93'},c,make('span',{textContent:LOOKS93[look]??look}));b.dataset.look=look;b.addEventListener('click',()=>apply({look}));tiles.append(b);}
+  const field=(host,key,name,max,step,show)=>{const i=make('input',{type:'range',min:0,max,step,value:0}),o=make('output'),l=make('label',{className:'slide93'},name,i,o);i.addEventListener('input',()=>{o.textContent=show(Number(i.value));});i.addEventListener('change',()=>apply({[key]:Number(i.value)}));fields.set(key,{i,o,show,l});host.append(l);};
+  const part=v=>Math.round(v*100)+'%',time=v=>v?v.toFixed(1)+' s':'Off',note=host=>{const n=make('p',{className:'notice',hidden:true});notes.push(n);host.append(n);};
+  parts.looks.append(tiles);field(parts.looks,'mix','Strength',1,.05,part);field(parts.looks,'vignette','Dark edges',1,.05,part);field(parts.looks,'grain','Film grain',1,.05,part);
+  parts.looks.append(make('p',{className:'notice',textContent:'Videos with a look, dark edges or grain export at up to 1280 pixels on the long side.'}));note(parts.looks);
+  field(parts.ends,'fadeIn','Fade in at start',5,.1,time);field(parts.ends,'fadeOut','Fade out at end',5,.1,time);field(parts.ends,'dissolve','Blend between clips',2,.1,time);note(parts.ends);
+  let art='';
+  function paint(){
+    if(!editor)return;const p=editor.project(),v=wholeVideo93(p),off=!p.clips.length||editor.busy();
+    for(const b of tiles.children){b.setAttribute('aria-pressed',String(b.dataset.look===v.look));b.disabled=off;}
+    for(const [key,f] of fields){if(document.activeElement!==f.i||f.i.disabled)f.i.value=String(v[key]);f.o.textContent=f.show(Number(f.i.value));f.i.disabled=off||key==='mix'&&v.look==='none'||key==='dissolve'&&p.clips.length<2;}
+    for(const n of notes){n.hidden=!v.own;n.textContent=v.own+(v.own===1?' clip keeps':' clips keep')+' its own setting because it was changed in Edit.';}
+    // Each tile shows this look on the selected clip's own picture.
+    const now=(document.querySelector('#visualTrack .visual-clip[aria-pressed=true]')??document.querySelector('#visualTrack .visual-clip'))?.style.backgroundImage.match(/url\("?([^")]+)/)?.[1]??'';
+    if(!now||now===art)return;art=now;const image=new Image();image.onload=()=>{if(now!==art)return;for(const b of tiles.children){const c=b.firstChild,x=c.getContext('2d',{willReadFrequently:true}),k=Math.max(c.width/image.width,c.height/image.height);
+      x.drawImage(image,(c.width-image.width*k)/2,(c.height-image.height*k)/2,image.width*k,image.height*k);const d=x.getImageData(0,0,c.width,c.height);applyColor47Pixels(d.data,{...COLOR47_DEFAULT,look:b.dataset.look});x.putImageData(d,0,0);}};image.src=now;
+  }
+  return {parts,paint};
+}
+export function startWorkspace91(editor){
   const main=$('studioMain66'),screen=document.querySelector('.screen'),root=document.documentElement;
   if(!main||!screen||root.dataset.studio==='new')return false;
   root.dataset.studio='new';
@@ -69,7 +116,8 @@ export function startWorkspace91(){
   // The export choices sit together on their own screen, the main button last.
   const card=make('div',{id:'exportCard91',className:'exportcard91'},make('h2',{textContent:'Export'}),...[document.querySelector('.export-profile'),$('exportHint'),$('export'),$('export-panel'),$('result'),$('export51Controls')].filter(Boolean));
   main.append(card,make('div',{id:'home91',className:'home91'},document.querySelector('.back')));
-  const parts=[...PARTS(),...splitPanel($('textPanel'),'text'),...splitPanel($('effects42Panel'),'clipfx')]
+  sliders();const whole=wholeCards(editor);main.append(whole.parts.looks,whole.parts.ends);
+  const parts=[['effects','Looks',[whole.parts.looks]],['effects','Fades & transitions',[whole.parts.ends]],...PARTS(),...splitPanel($('textPanel'),'text'),...splitPanel($('effects42Panel'),'clipfx')]
     .map(([tab,name,items])=>({tab,name,items:items.filter(Boolean)})).filter(p=>p.items.length);
   // One entry per name, so a tab never lists the same tool twice.
   const byKey=new Map();for(const p of parts){const key=p.tab+'/'+p.name;if(byKey.has(key))byKey.get(key).items.push(...p.items);else byKey.set(key,p);}
@@ -114,6 +162,7 @@ export function startWorkspace91(){
   list.find(p=>p.items.includes($('grades')))?.items.push(colourNote);
   const offColour=()=>{colourNote.hidden=!($('grades').disabled&&!$('tone').disabled);};new MutationObserver(offColour).observe($('grades'),{attributes:true,attributeFilter:['disabled']});new MutationObserver(offColour).observe($('tone'),{attributes:true,attributeFilter:['disabled']});
   const slot=controls.firstChild,part=list.find(p=>p.tab==='edit'&&p.name==='Trim');
+  new MutationObserver(()=>whole.paint()).observe($('undo'),{attributes:true,attributeFilter:['disabled']});new MutationObserver(()=>whole.paint()).observe($('status'),{childList:true,characterData:true,subtree:true});
   const state={tab:'media',last:'media',part:{},scroll:{},clip:'edit'};
   const visible=e=>!e.closest('[hidden]');
   const usable=p=>p.items.some(visible);
@@ -123,7 +172,7 @@ export function startWorkspace91(){
     const own=list.filter(p=>p.tab===tab);if(index!==undefined)state.part[tab]=index;
     // Edit opens on a list of its tools; every other tab opens on its first tool.
     const picked=own.find(p=>p.index===state.part[tab]&&usable(p)),home=tab==='edit'&&!picked,chosen=home?null:picked??own.find(usable)??own[0];
-    root.dataset.tab=tab;
+    root.dataset.tab=tab;whole.paint();
     for(const p of list)for(const e of p.items)e.toggleAttribute('data-off91',p!==chosen);
     for(const b of tabs.children)b.setAttribute('aria-pressed',String(b.dataset.tab===tab||b.dataset.tab==='edit'&&inEdit(tab)));
     for(const b of swap.children)b.setAttribute('aria-pressed',String(b.dataset.tab===tab));
