@@ -1413,6 +1413,40 @@ def dose_survives_kill(c):
     c.step("three killed saves: every dose arrived and was counted once")
 
 
+def add_medicine_and_pack(c):
+    """Add a medicine in the real form, then a bought pack on Health: one record, the count grows once, the pack keeps its expiry date."""
+    name = "QA Pack Medicine"
+    for d in c.db("items", "private"):
+        if d.get("title") == name:
+            c.rest("DELETE", f"users/{UID}/items/{d['_id']}")
+    found = lambda: [d for d in c.db("items", "private") if d.get("title") == name]
+    c.launch("medicines", extra=AUTH + LIVE_MODULES)
+    c.tap("Add", exact=True); c.fill("Medicine name", name)
+    c.tap_scrolling("Every day"); c.tap("As needed", exact=True); c.snap("as needed: no times required")
+    c.fill("Tablets or doses left", "10")
+    c.tap("Save", exact=True, wait=3)
+    wait_until(lambda: len(found()) == 1, 20, "the new medicine was not saved", c)
+    if float(found()[0].get("stock") or 0) != 10:
+        raise Fail(f"the count was saved as {found()[0].get('stock')}, not 10")
+    c.step("medicine added once, count 10")
+    c.launch("health", extra=AUTH + LIVE_MODULES)
+    for _ in range(12):
+        if c.screen().find("Bought more", True):
+            break
+        adb("shell", "input", "swipe", "500", "1500", "500", "700", "400"); time.sleep(0.8)
+    c.tap("Bought more", exact=True, wait=2)
+    c.fill("How much you bought", "30"); c.fill("Expiry on the pack", "08/2028"); c.snap("bought pack")
+    c.tap("Add", exact=True, wait=2)
+    wait_until(lambda: float(found()[0].get("stock") or 0) == 40, 20, "the bought pack was not added to the count", c)
+    packs = json.dumps(found()[0].get("packs") or {})
+    if packs.count('"exp"') != 1 or "2028" not in packs:
+        raise Fail(f"expected one pack with its expiry date, found {packs}")
+    c.launch("health", extra=AUTH + LIVE_MODULES); time.sleep(4)
+    if float(found()[0].get("stock") or 0) != 40 or len(found()) != 1:
+        raise Fail("the count or the record changed after a restart")
+    c.step("pack added once: 10 + 30 = 40, expiry kept, unchanged after a restart")
+
+
 def restore_fixture(kind):
     def run(c):
         """Restore from a synthetic backup file through the real Restore screen (picker answered by the debug registry)."""
@@ -1518,6 +1552,7 @@ FIXTURES = [
     ("fixture_h2_taken", "Health", h2_taken),
     ("fixture_dose_offline_restart", "Health", dose_survives_restart_offline),
     ("fixture_dose_killed", "Health", dose_survives_kill),
+    ("fixture_add_medicine_pack", "Health", add_medicine_and_pack),
     ("fixture_restore_same", "Life", restore_fixture("same")),
     ("fixture_restore_same_v4", "Life", restore_fixture("same_v4")),
     ("fixture_restore_other_family", "Life", restore_fixture("other")),

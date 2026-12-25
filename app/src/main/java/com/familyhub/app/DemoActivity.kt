@@ -150,12 +150,13 @@ class DemoActivity : FragmentActivity() {
                 val baseEnv = androidx.compose.runtime.remember { DemoData.env(recordRepository, familyRepository, scope, testUid()) }
                 // With the test database, Finance entries come live from it (the same listener the app uses).
                 val liveExpenses = if (store == "emulator") DemoStore.liveExpenses(recordRepository, baseEnv) else null
+                val liveItems = if (liveModules) DemoStore.liveItems() else null      // Health follows the test database too
                 val previewRoutes = androidx.compose.runtime.remember {
                     androidx.compose.runtime.mutableStateListOf(initialRoute)
                 }
                 val route = previewRoutes.last()
                 val env = baseEnv.copy(
-                    data = if (liveExpenses == null) baseEnv.data else baseEnv.data + ("expenses" to liveExpenses),
+                    data = baseEnv.data + listOfNotNull(liveExpenses?.let { "expenses" to it }, liveItems?.let { "items" to it }),
                     navigate = { next ->
                         if (next in setOf("settings", "appearance", "app_design") && next != route) previewRoutes.add(next)
                     },
@@ -674,6 +675,25 @@ object DemoData {
 
 /** Test database support for the emulator check (debug builds only). */
 object DemoStore {
+    /** The items (medicines, vitals and so on) of the test family and the test person, straight from the test database. */
+    @Composable
+    fun liveItems(): List<Rec> {
+        val state = androidx.compose.runtime.produceState(initialValue = emptyList<Rec>()) {
+            val db = com.google.firebase.firestore.FirebaseFirestore.getInstance()
+            val parts = HashMap<Boolean, List<Rec>>()
+            fun follow(ref: com.google.firebase.firestore.CollectionReference, private: Boolean) = ref.addSnapshotListener { snapshot, _ ->
+                snapshot?.documents?.let { docs ->
+                    parts[private] = docs.map { com.familyhub.app.data.remote.SyncMath.documentRecord(it.id, it.data, private = private) }.filter { it["isDeleted"] != true }
+                    value = parts.values.flatten()
+                }
+            }
+            val family = follow(db.collection("families").document(DemoData.FAMILY).collection("items"), false)
+            val personal = follow(db.collection("users").document(DemoData.UID).collection("items"), true)
+            awaitDispose { family.remove(); personal.remove() }
+        }
+        return state.value
+    }
+
     /** Seeds the sample Finance entries into the empty test database once, then follows them live. */
     @Composable
     fun liveExpenses(repo: RecordRepository, env: AppEnv): List<Rec> {
