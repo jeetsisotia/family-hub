@@ -1378,6 +1378,41 @@ def dose_survives_restart_offline(c):
     c.step("the dose survived the restart and was counted once")
 
 
+def dose_survives_kill(c):
+    """The app process is killed while a Taken tap is still being saved, at three different moments. Each dose must arrive, once."""
+    now = int(time.time() * 1000)
+    ids = {"qa_dose_kill_1": 1.5, "qa_dose_kill_2": 3.0, "qa_dose_kill_3": 6.0}
+    for mid in ids:
+        c.rest("DELETE", f"users/{UID}/items/{mid}")
+        if c.rest("PATCH", f"users/{UID}/items/{mid}", {"type": "medicine", "name": mid, "title": mid, "stock": 10, "isDeleted": False,
+                                                        "updatedAt": now, "createdAt": now, "createdByUid": UID, "_private": True}) != 200:
+            raise Fail("harness: could not seed the medicine")
+    stock = lambda mid: next((float(d.get("stock") or 0) for d in c.db("items", "private") if d["_id"] == mid), None)
+    c.launch("health", extra=AUTH + LIVE_MODULES)
+    wait_until(lambda: c.screen().has("qa_dose_kill_1"), 25, "BLOCKED (not a product defect): the medicines never reached the phone before going offline", c)
+    for mid, delay in ids.items():
+        c.net("down")
+        adb("shell", "am", "force-stop", PKG)       # also clears the earlier notification
+        adb("shell", "am", "start", "-W", "-n", f"{PKG}/.DemoActivity", "--es", "route", "home", "--es", "store", "emulator", *AUTH,
+            "--es", "h2", f"users/{UID}/items/{mid}", "--es", "h2_slot", H2_SLOT, timeout=90)
+        wait_until(_notif_present, 20, "BLOCKED (not a product defect): the synthetic dose notification never appeared", c)
+        time.sleep(delay)
+        pid = adb("shell", "pidof", PKG).strip()
+        adb("shell", "run-as", PKG, "kill", "-9", *pid.split())
+        if adb("shell", "pidof", PKG).strip() == pid:
+            raise Fail("BLOCKED (not a product defect): the app process could not be killed")
+        c.step(f"killed {delay} s after Taken; notification {'still shown' if _notif_present() else 'cleared'}")
+        if stock(mid) != 10:
+            raise Fail("server has the dose although the network is down (test setup wrong)")
+        c.net("forward")
+        c.launch("home", extra=AUTH)
+        wait_until(lambda: stock(mid) == 9, 45, f"dose lost: the app was killed {delay} s after Taken", c)
+        time.sleep(6); c.launch("home", extra=AUTH); time.sleep(4)
+        if stock(mid) != 9:
+            raise Fail(f"the dose was counted more than once (stock {stock(mid)})")
+    c.step("three killed saves: every dose arrived and was counted once")
+
+
 def restore_fixture(kind):
     def run(c):
         """Restore from a synthetic backup file through the real Restore screen (picker answered by the debug registry)."""
@@ -1482,6 +1517,7 @@ FIXTURES = [
     ("fixture_search_no_egress", "Life", search_no_egress),
     ("fixture_h2_taken", "Health", h2_taken),
     ("fixture_dose_offline_restart", "Health", dose_survives_restart_offline),
+    ("fixture_dose_killed", "Health", dose_survives_kill),
     ("fixture_restore_same", "Life", restore_fixture("same")),
     ("fixture_restore_same_v4", "Life", restore_fixture("same_v4")),
     ("fixture_restore_other_family", "Life", restore_fixture("other")),

@@ -516,6 +516,8 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                                                 val out = com.familyhub.app.health.MedicineDoses.set(ref, d.slot, !d.taken)
                                                 if (out == com.familyhub.app.health.MedicineDoses.Outcome.QUEUED_OFFLINE)
                                                     Toast.makeText(context, "Saved on this phone; it syncs when you are online.", Toast.LENGTH_SHORT).show()
+                                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                                throw e      // the screen closed; the dose is still being saved
                                             } catch (e: Exception) {
                                                 Toast.makeText(context, "Could not save: " + (e.message ?: "check the internet"), Toast.LENGTH_SHORT).show()
                                             }
@@ -548,6 +550,8 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                                                 try {
                                                     val ref = env.repo.docRef(env.familyId, env.uid, "items", d.med) ?: error("This medicine has no saved record.")
                                                     com.familyhub.app.health.MedicineDoses.skip(ref, d.slot)
+                                                } catch (e: kotlinx.coroutines.CancellationException) {
+                                                    throw e      // the screen closed; the dose is still being saved
                                                 } catch (e: Exception) {
                                                     Toast.makeText(context, "Could not save: " + (e.message ?: "check the internet"), Toast.LENGTH_SHORT).show()
                                                 }

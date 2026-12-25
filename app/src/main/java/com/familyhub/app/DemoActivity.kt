@@ -138,6 +138,7 @@ class DemoActivity : FragmentActivity() {
         val aiScript = if (BuildConfig.DEBUG && store == "emulator") intent.getStringExtra("ai_script") else null
         if (BuildConfig.DEBUG && store == "emulator" && aiScript == "expense40") DebugFixtures.scriptedExpenseCard()
         val restoreOwner = if (BuildConfig.DEBUG && store == "emulator") intent.getStringExtra("restore_fixture")?.let { DebugFixtures.restoreOwner(this, it) } else null
+        if (BuildConfig.DEBUG && store == "emulator") lifecycleScope.launch { com.familyhub.app.health.MedicineDoses.resume() }     // as MainActivity does
         val h2Path = if (BuildConfig.DEBUG && store == "emulator") intent.getStringExtra("h2") else null
         if (BuildConfig.DEBUG && store == "emulator" && !h2Path.isNullOrBlank()) DebugFixtures.h2Taken(this, h2Path, intent.getStringExtra("h2_slot") ?: "20000101_0800")
         val ask = intent.getStringExtra("ask")?.replace('_', ' ')?.takeIf { it.isNotBlank() }
