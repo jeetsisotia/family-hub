@@ -63,6 +63,7 @@ try{
 
    // 2. The same edit open in two tabs: neither overwrites the other.
    const second=await open();await second.locator('#continue90').waitFor({state:'visible'});await second.click('#continueOpen90');await ready(second);
+   await second.locator('#twoTabs93').waitFor();await page.locator('#twoTabs93').waitFor();await second.click('#twoTabsClose93');assert.equal(await second.locator('#twoTabs93').isVisible(),false);
    const change=(p,v)=>p.evaluate(v=>{const e=document.querySelector('#highlights');if(e.closest('fieldset:disabled'))throw Error('highlights is off');e.value=v;for(const t of['input','change'])e.dispatchEvent(new Event(t,{bubbles:true}));},v);
    await change(second,'11');await settled(second,s=>s.projects.some(p=>/"highlights":11/.test(p.text)));
    await page.bringToFront();await change(page,'22');
