@@ -681,15 +681,14 @@ object DemoStore {
         val state = androidx.compose.runtime.produceState(initialValue = emptyList<Rec>()) {
             val db = com.google.firebase.firestore.FirebaseFirestore.getInstance()
             val parts = HashMap<Boolean, List<Rec>>()
-            fun follow(ref: com.google.firebase.firestore.CollectionReference, private: Boolean) = ref.addSnapshotListener { snapshot, _ ->
-                snapshot?.documents?.let { docs ->
-                    parts[private] = docs.map { com.familyhub.app.data.remote.SyncMath.documentRecord(it.id, it.data, private = private) }.filter { it["isDeleted"] != true }
-                    value = parts.values.flatten()
-                }
+            fun show(snapshot: com.google.firebase.firestore.QuerySnapshot?, private: Boolean) {
+                val docs = snapshot?.documents ?: return
+                parts[private] = docs.map { com.familyhub.app.data.remote.SyncMath.documentRecord(it.id, it.data, private = private) }.filter { it["isDeleted"] != true }
+                value = parts.values.flatten()
             }
-            val family = follow(db.collection("families").document(DemoData.FAMILY).collection("items"), false)
-            val personal = follow(db.collection("users").document(DemoData.UID).collection("items"), true)
-            awaitDispose { family.remove(); personal.remove() }
+            val familyItems = db.collection("families").document(DemoData.FAMILY).collection("items").addSnapshotListener { snapshot, _ -> show(snapshot, false) }
+            val personalItems = db.collection("users").document(DemoData.UID).collection("items").addSnapshotListener { snapshot, _ -> show(snapshot, true) }
+            awaitDispose { familyItems.remove(); personalItems.remove() }
         }
         return state.value
     }

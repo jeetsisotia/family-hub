@@ -1423,7 +1423,7 @@ def add_medicine_and_pack(c):
     c.launch("medicines", extra=AUTH + LIVE_MODULES)
     c.tap("Add", exact=True); c.fill("Medicine name", name)
     c.tap_scrolling("Every day"); c.tap("As needed", exact=True); c.snap("as needed: no times required")
-    c.fill("Tablets or doses left", "10")
+    c.fill("Left in stock", "10")
     c.tap("Save", exact=True, wait=3)
     wait_until(lambda: len(found()) == 1, 20, "the new medicine was not saved", c)
     if float(found()[0].get("stock") or 0) != 10:
