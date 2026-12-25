@@ -28,7 +28,7 @@ jobs:
       fail-fast: false
       matrix:
         round: [1, 2]
-        part: ['export 5-9']
+        part: ['export 5-9', 'offline 5-7']
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with: {ref: video-studio-picture-retry, persist-credentials: false}
