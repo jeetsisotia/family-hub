@@ -20,7 +20,8 @@
       {"emoji": "🧭", "text": "Explore is now the one full list of features, grouped and searchable. Money, Health and the old hub pages no longer repeat their own copies of it."},
       {"emoji": "🏠", "text": "Explore shows only what belongs to the space you are in, and a search tells you when something is in the other one. Your saved order and hidden items are kept."},
       {"emoji": "💰", "text": "The Money page stays a monthly summary. Tapping the budget opens Budgets, where the family owner can now change the monthly amount."},
-      {"emoji": "🧹", "text": "The category chooser suggests recent categories from the current space only."}
+      {"emoji": "🧹", "text": "The category chooser suggests recent categories from the current space only."},
+      {"emoji": "📶", "text": "With a weak signal, a changed or deleted transaction is now kept on the phone within seconds, so closing the app no longer loses it."}
     ]},
     {"id": 43, "build": 372, "web": false, "date": "Dec 2026", "title": "Backups that check themselves", "items": [
       {"emoji": "🗄️", "text": "Every backup is now checked piece by piece after saving. A damaged file is refused before anything is restored, and a reset needs a backup that passed the check."},

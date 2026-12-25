@@ -88,6 +88,13 @@ object LoanPayments {
     /** Each of these is set on its own from the open sheet and says nothing about the others. */
     private val ONE_TAP = setOf("notExpense", "isPaid", "account", "accountId", "card", "cardId", "cardKind", "paymentMethod")
 
+    /** Every written value is already in the record and every removed field is gone. Whole numbers match whatever type holds them. */
+    fun alreadySaved(current: Map<String, Any?>, written: Map<String, Any?>, removed: Set<String>): Boolean =
+        current.isNotEmpty() && written.isNotEmpty() && removed.none { it in current } && written.all { (k, v) ->
+            val now = current[k]
+            k in current && if (v is Number && now is Number) v.toDouble() == now.toDouble() && v.toLong() == now.toLong() else v == now
+        }
+
     /** Fields that only mark an entry as deleted. */
     fun onlyMarksDeleted(fields: Map<String, Any?>): Boolean =
         fields["isDeleted"] == true && fields.keys.all { it == "isDeleted" || it == "deletedAt" || it == "deletedByUid" }
