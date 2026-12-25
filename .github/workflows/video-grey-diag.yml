@@ -28,9 +28,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {round: 1, part: 'timeline 8', ref: video-studio-framing}
-          - {round: 2, part: 'timeline 8', ref: video-studio-framing}
-          - {round: 1, part: 'offline 8-9', ref: video-studio-framing}
+          - {round: 1, part: 'framing', ref: video-studio-framing}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with: {ref: '${{ matrix.ref }}', persist-credentials: false}
@@ -47,8 +45,9 @@ jobs:
       - run: npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright@1.62.1
       - run: npx playwright install chromium webkit
       - run: |
-          (while sleep 45; do echo "== machine $(date +%T) $(uptime | sed 's/.*load/load/') free $(vm_stat | awk '/Pages free/{print $3}')"; ps -Ao pid,pcpu,rss,etime,comm -r | sed -n 2,6p | cut -c1-150; done) & w=$!
-          node tools/web-test/video-browser-matrix-w68.mjs ${{ matrix.part }}; code=$?
-          kill $w; exit $code
-        shell: bash --noprofile --norc {0}
-        timeout-minutes: 38
+          python3 diag/tools/diag/framing.py
+          VIDEO_ENGINE=webkit node tools/web-test/browser-video-studio-framing-w93.mjs
+        timeout-minutes: 10
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with: {name: framing-shots, path: 'shots-*.png', retention-days: 1}
