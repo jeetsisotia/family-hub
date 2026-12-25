@@ -3,7 +3,7 @@
 // fingerprints, not media bytes, media URLs, credentials or a history.
 // They are not encrypted; all metadata (including fingerprints) may be
 // personal. No storage, file reading, hashing or network I/O here.
-import {validateFraming93,NEUTRAL,ADVANCED_GRADE_KEYS,validateClipAdvancedGrade,validateSource,clipSpeed,buildTimeline,setProjectAspect,mediaFileType,audioFileType,validateAudioSource,validateAudioTrack,clipAudioState,AUDIO_KEYFRAME_LIMIT,AUDIO_MIX_KEYS,AUDIO_PROCESS_KEYS,VISUAL_LAYER_LIMITS,VISUAL_LAYER_KEYS,validateVisualLayers,validateOverlaySource,visualLayerSources,isOverlayImageType,overlayImageType,MOVING_LAYER_KEYS,isMovingVisualLayer,clipVisualEffects,validateMotionKeys,MOTION_KEY_LIMIT,VISUAL_EFFECT_KEYS,validateTextCues,validateTextProject,hasWordTextEdits,validateReframeKeys,validateClipTools,hasW43Effects,hasW44Effects,hasW45Effects,hasW46Effects,hasW47Effects,hasW48Effects,hasW49Effects,hasW50Effects,hasGraphicMotion,hasW58Effects,hasAudioRepair59,hasCaptionMetadata60,mediaBinName61} from './video-editor-core.mjs';
+import {validateFraming93,validateOrient93,NEUTRAL,ADVANCED_GRADE_KEYS,validateClipAdvancedGrade,validateSource,clipSpeed,buildTimeline,setProjectAspect,mediaFileType,audioFileType,validateAudioSource,validateAudioTrack,clipAudioState,AUDIO_KEYFRAME_LIMIT,AUDIO_MIX_KEYS,AUDIO_PROCESS_KEYS,VISUAL_LAYER_LIMITS,VISUAL_LAYER_KEYS,validateVisualLayers,validateOverlaySource,visualLayerSources,isOverlayImageType,overlayImageType,MOVING_LAYER_KEYS,isMovingVisualLayer,clipVisualEffects,validateMotionKeys,MOTION_KEY_LIMIT,VISUAL_EFFECT_KEYS,validateTextCues,validateTextProject,hasWordTextEdits,validateReframeKeys,validateClipTools,hasW43Effects,hasW44Effects,hasW45Effects,hasW46Effects,hasW47Effects,hasW48Effects,hasW49Effects,hasW50Effects,hasGraphicMotion,hasW58Effects,hasAudioRepair59,hasCaptionMetadata60,mediaBinName61} from './video-editor-core.mjs';
 import {isVideoDraftFingerprint} from './video-draft-fingerprint.mjs';
 
 export const VIDEO_DRAFT_FRAMING_VERSION=52;
@@ -228,7 +228,7 @@ function draftDocument(project){
   const values=array(input.clips,VIDEO_DRAFT_LIMITS.clips,'clip list'),aspect=checkAspect(input);
   const sources=new Map(),ids=new Set(),clips=[];
   for(const value of values){
-    const clipRecord=record(value,CLIP_KEYS,['speed','advancedGrade','audio','visualLayers','visualEffects','motionKeys','rampStep','textCues','reframeKeys','framing','effects42'],'clip');
+    const clipRecord=record(value,CLIP_KEYS,['speed','advancedGrade','audio','visualLayers','visualEffects','motionKeys','rampStep','textCues','reframeKeys','framing','orient','effects42'],'clip');
     const source=checkedSource(clipRecord.source),clip=checkedClip(clipRecord,source);
     if(ids.has(clip.id))fail('duplicate clip ID');ids.add(clip.id);
     const previous=sources.get(source.id);
@@ -248,7 +248,9 @@ function draftDocument(project){
     if(own(clipRecord,'textCues'))clip.textCues=validateTextCues({...clip,textCues:clipRecord.textCues});
     if(own(clipRecord,'reframeKeys'))clip.reframeKeys=validateReframeKeys({...clip,reframeKeys:clipRecord.reframeKeys});
     if(own(clipRecord,'framing'))clip.framing=validateFraming93({...clip,framing:clipRecord.framing});
+    if(own(clipRecord,'orient'))clip.orient=clipRecord.orient;
     if(own(clipRecord,'effects42'))clip.effects42=validateClipTools({...clip,effects42:clipRecord.effects42});
+    if(own(clip,'orient'))clip.orient=validateOrient93(clip);
     clips.push(clip);
   }
   const tracks=[];
@@ -276,7 +278,7 @@ function draftDocument(project){
   const motion=clips.some(c=>own(c,'visualEffects')||own(c,'motionKeys')||own(c,'rampStep'));
   validateTextProject({clips});
   const mediaBins=own(input,'mediaBins')?checkedMediaBins61(input.mediaBins,sources):null;
-  const version=clips.some(c=>own(c,'framing'))?VIDEO_DRAFT_FRAMING_VERSION:mediaBins?VIDEO_DRAFT_MEDIA_BINS_VERSION:clips.some(hasCaptionMetadata60)?VIDEO_DRAFT_CAPTION_METADATA_VERSION:[...clips,...tracks].some(hasAudioRepair59)?VIDEO_DRAFT_AUDIO_REPAIR_VERSION:clips.some(hasW58Effects)?VIDEO_DRAFT_COMPOSITE_VERSION:clips.some(hasGraphicMotion)?VIDEO_DRAFT_GRAPHICS_VERSION:clips.some(hasW50Effects)?VIDEO_DRAFT_ADAPTIVE_COLOR_VERSION:clips.some(hasW49Effects)?VIDEO_DRAFT_STACK_VERSION:clips.some(hasW48Effects)?VIDEO_DRAFT_SECONDARY_VERSION:clips.some(hasW47Effects)?VIDEO_DRAFT_COLOR_VERSION:clips.some(hasW46Effects)?VIDEO_DRAFT_MOTION_RESTORE_VERSION:clips.some(hasW45Effects)?VIDEO_DRAFT_ENHANCE_VERSION:clips.some(hasW44Effects)?VIDEO_DRAFT_REPAIR_VERSION:clips.some(hasW43Effects)?VIDEO_DRAFT_MASK_VERSION:clips.some(c=>c.effects42)?VIDEO_DRAFT_EFFECTS_VERSION:clips.some(c=>c.reframeKeys)?VIDEO_DRAFT_REFRAME_VERSION:clips.some(hasWordTextEdits)?VIDEO_DRAFT_WORD_TEXT_VERSION:clips.some(c=>c.textCues)?VIDEO_DRAFT_TEXT_VERSION:motion?VIDEO_DRAFT_MOTION_VERSION:moving?VIDEO_DRAFT_MOVING_LAYER_VERSION:layers?VIDEO_DRAFT_LAYER_VERSION:processing?VIDEO_DRAFT_PROCESS_VERSION:mix?VIDEO_DRAFT_MIX_VERSION:keys?VIDEO_DRAFT_KEYFRAME_VERSION:audio?VIDEO_DRAFT_AUDIO_VERSION:clips.some(c=>own(c,'advancedGrade'))?VIDEO_DRAFT_ADVANCED_VERSION:VIDEO_DRAFT_VERSION;
+  const version=clips.some(c=>own(c,'framing')||own(c,'orient'))?VIDEO_DRAFT_FRAMING_VERSION:mediaBins?VIDEO_DRAFT_MEDIA_BINS_VERSION:clips.some(hasCaptionMetadata60)?VIDEO_DRAFT_CAPTION_METADATA_VERSION:[...clips,...tracks].some(hasAudioRepair59)?VIDEO_DRAFT_AUDIO_REPAIR_VERSION:clips.some(hasW58Effects)?VIDEO_DRAFT_COMPOSITE_VERSION:clips.some(hasGraphicMotion)?VIDEO_DRAFT_GRAPHICS_VERSION:clips.some(hasW50Effects)?VIDEO_DRAFT_ADAPTIVE_COLOR_VERSION:clips.some(hasW49Effects)?VIDEO_DRAFT_STACK_VERSION:clips.some(hasW48Effects)?VIDEO_DRAFT_SECONDARY_VERSION:clips.some(hasW47Effects)?VIDEO_DRAFT_COLOR_VERSION:clips.some(hasW46Effects)?VIDEO_DRAFT_MOTION_RESTORE_VERSION:clips.some(hasW45Effects)?VIDEO_DRAFT_ENHANCE_VERSION:clips.some(hasW44Effects)?VIDEO_DRAFT_REPAIR_VERSION:clips.some(hasW43Effects)?VIDEO_DRAFT_MASK_VERSION:clips.some(c=>c.effects42)?VIDEO_DRAFT_EFFECTS_VERSION:clips.some(c=>c.reframeKeys)?VIDEO_DRAFT_REFRAME_VERSION:clips.some(hasWordTextEdits)?VIDEO_DRAFT_WORD_TEXT_VERSION:clips.some(c=>c.textCues)?VIDEO_DRAFT_TEXT_VERSION:motion?VIDEO_DRAFT_MOTION_VERSION:moving?VIDEO_DRAFT_MOVING_LAYER_VERSION:layers?VIDEO_DRAFT_LAYER_VERSION:processing?VIDEO_DRAFT_PROCESS_VERSION:mix?VIDEO_DRAFT_MIX_VERSION:keys?VIDEO_DRAFT_KEYFRAME_VERSION:audio?VIDEO_DRAFT_AUDIO_VERSION:clips.some(c=>own(c,'advancedGrade'))?VIDEO_DRAFT_ADVANCED_VERSION:VIDEO_DRAFT_VERSION;
   return {schema:VIDEO_DRAFT_SCHEMA,version,sources:Array.from(sources.values()),
     ...(mediaBins?{mediaBins}:{}),clips:clips.map(({id,source,visualLayers,...rest})=>({id,sourceId:source.id,...rest,...(visualLayers?{visualLayers:visualLayers.map(({source,...layer})=>({...layer,sourceId:source.id}))}:{})})),...aspect,
     ...(own(input,'audioTracks')?{audioTracks:tracks.map(({source,...rest})=>({...rest,sourceId:source.id}))}:{})};
@@ -363,7 +365,7 @@ function parseDraft(text,portable){
   }
   const used=new Set(),ids=new Set(),clips=[];
   for(const value of clipRecords){
-    const info=record(value,DRAFT_CLIP_KEYS,input.version===VIDEO_DRAFT_VERSION?['speed']:effects?['speed','advancedGrade','audio','visualLayers','visualEffects','motionKeys','rampStep','textCues','reframeKeys',...(framed?['framing']:[]),'effects42']:reframe?['speed','advancedGrade','audio','visualLayers','visualEffects','motionKeys','rampStep','textCues','reframeKeys']:timed?['speed','advancedGrade','audio','visualLayers','visualEffects','motionKeys','rampStep','textCues']:motion?['speed','advancedGrade','audio','visualLayers','visualEffects','motionKeys','rampStep']:layers?['speed','advancedGrade','audio','visualLayers']:audio?['speed','advancedGrade','audio']:['speed','advancedGrade'],'clip');
+    const info=record(value,DRAFT_CLIP_KEYS,input.version===VIDEO_DRAFT_VERSION?['speed']:effects?['speed','advancedGrade','audio','visualLayers','visualEffects','motionKeys','rampStep','textCues','reframeKeys',...(framed?['framing','orient']:[]),'effects42']:reframe?['speed','advancedGrade','audio','visualLayers','visualEffects','motionKeys','rampStep','textCues','reframeKeys']:timed?['speed','advancedGrade','audio','visualLayers','visualEffects','motionKeys','rampStep','textCues']:motion?['speed','advancedGrade','audio','visualLayers','visualEffects','motionKeys','rampStep']:layers?['speed','advancedGrade','audio','visualLayers']:audio?['speed','advancedGrade','audio']:['speed','advancedGrade'],'clip');
     const sourceId=id(info.sourceId),source=bySource.get(sourceId);
     if(!source||!own(source,'width')||isOverlayImageType(source.type))fail('missing source reference');
     const clip=checkedClip(info,source,keys,mix,processing);
@@ -373,7 +375,9 @@ function parseDraft(text,portable){
     if(own(info,'textCues'))clip.textCues=validateTextCues({...clip,textCues:info.textCues});
     if(own(info,'reframeKeys'))clip.reframeKeys=validateReframeKeys({...clip,reframeKeys:info.reframeKeys});
     if(own(info,'framing'))clip.framing=validateFraming93({...clip,framing:info.framing});
+    if(own(info,'orient'))clip.orient=info.orient;
     if(own(info,'effects42'))clip.effects42=validateClipTools({...clip,effects42:info.effects42});
+    if(own(clip,'orient'))clip.orient=validateOrient93(clip);
     clips.push(clip);
   }
   validateTextProject({clips});if(!audioRepair&&(composite!==clips.some(hasW58Effects)||!composite&&graphics!==clips.some(hasGraphicMotion)))fail('schema/version');if(!graphics&&(adaptiveColor!==clips.some(hasW50Effects)||!adaptiveColor&&stack!==clips.some(hasW49Effects)||!stack&&secondary!==clips.some(hasW48Effects)||!secondary&&(color!==clips.some(hasW47Effects)||!color&&(restore!==clips.some(hasW46Effects)||!restore&&(enhance!==clips.some(hasW45Effects)||!enhance&&(repair!==clips.some(hasW44Effects)||masks!==clips.some(hasW43Effects)))))||effects!==clips.some(c=>Boolean(c.effects42))||!effects&&(reframe!==clips.some(c=>Boolean(c.reframeKeys))||!reframe&&(timed&&!clips.some(c=>c.textCues)||wordText!==clips.some(hasWordTextEdits)))))fail('schema/version');
@@ -386,7 +390,7 @@ function parseDraft(text,portable){
       tracks.push(checkedTrack(info,source,ids,keys,mix,processing));used.add(sourceId);
     }
   }
-  if(framed!==clips.some(c=>own(c,'framing')))fail('schema/version');
+  if(framed!==clips.some(c=>own(c,'framing')||own(c,'orient')))fail('schema/version');
   if(!bins&&!framed&&(captionMetadata!==clips.some(hasCaptionMetadata60)||!captionMetadata&&audioRepair!==[...clips,...tracks].some(hasAudioRepair59)))fail('schema/version');
   if(keys&&!mix&&![...clips,...tracks].some(t=>t.audio?.keyframes?.length))fail('schema/version');
   if(mix&&!processing&&![...clips,...tracks].some(t=>t.audio&&AUDIO_MIX_KEYS.some(k=>own(t.audio,k))))fail('schema/version');
