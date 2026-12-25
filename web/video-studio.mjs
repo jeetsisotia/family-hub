@@ -270,6 +270,18 @@ function toneSupported(){
   }catch{return false;}
 }
 const canTone=toneSupported();
+// W93: a soft copy of the picture behind it. Two fixed small sizes make it look
+// the same in the preview and in every export size, without a canvas filter.
+let backdrop93=null;
+function drawBackdrop93(ctx,video,clip,w,h){
+  const rect=editorCore.backdropRect93(clip,video.videoWidth,video.videoHeight,w,h);if(!rect)return false;
+  backdrop93??=[document.createElement('canvas'),document.createElement('canvas')];
+  const [small,middle]=backdrop93,size=edge=>[Math.max(2,Math.round(w*edge/Math.max(w,h))),Math.max(2,Math.round(h*edge/Math.max(w,h)))];
+  const step=(c,edge,source,r)=>{const [cw,ch]=size(edge);if(c.width!==cw)c.width=cw;if(c.height!==ch)c.height=ch;const g=c.getContext('2d');g.imageSmoothingEnabled=true;g.imageSmoothingQuality='high';g.drawImage(source,r.x,r.y,r.width,r.height,0,0,cw,ch);return {x:0,y:0,width:cw,height:ch};};
+  let from=step(small,20,video,rect);from=step(middle,120,small,from);
+  ctx.save();try{ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';ctx.drawImage(middle,0,0,from.width,from.height,0,0,w,h);ctx.filter='none';ctx.fillStyle='rgba(0,0,0,.35)';ctx.fillRect(0,0,w,h);}finally{ctx.restore();}
+  return true;
+}
 function drawFrame(video,dest,clip,transition=null,skipDissolve=false) {
   if(video.readyState<2||video.seeking)return false;
   const ctx=dest===canvas?dest.getContext('2d',{willReadFrequently:true}):dest.getContext('2d'); if(!ctx)throw new Error('Canvas rendering unavailable.');
@@ -279,15 +291,13 @@ function drawFrame(video,dest,clip,transition=null,skipDissolve=false) {
     if(clip.effects42)drawEffectsBase(ctx,dest,video,clip);else{
     if(canColour)ctx.filter=gradeFilter(clip.grade);
     else if(!canTone&&BASIC_KEYS.some(k=>clip.grade[k]))throw new Error('Basic colour filters are unavailable in this browser.');
-    const {width:w,height:h,left,top}=clip.reframeKeys?{width:dest.width,height:dest.height,left:0,top:0}:fitFrame(video.videoWidth,video.videoHeight,dest.width,dest.height);
-    if(clip.reframeKeys){const crop=editorCore.smartCropRect(clip,video.currentTime,video.videoWidth,video.videoHeight,dest.width,dest.height);ctx.drawImage(video,crop.x,crop.y,crop.width,crop.height,0,0,w,h);}
-    else if(clip.motionKeys){const crop=editorCore.motionCrop(clip,video.currentTime,video.videoWidth,video.videoHeight);ctx.drawImage(video,crop.x,crop.y,crop.width,crop.height,left,top,w,h);}
-    else ctx.drawImage(video,left,top,w,h);
+    const whole=!!clip.framing&&drawBackdrop93(ctx,video,clip,dest.width,dest.height),place=editorCore.clipFit93(clip,video.videoWidth,video.videoHeight,dest.width,dest.height),{width:w,height:h,left,top}=place;
+    {const crop=editorCore.clipCrop93(clip,video.currentTime,video.videoWidth,video.videoHeight,dest.width,dest.height);ctx.drawImage(video,crop.x,crop.y,crop.width,crop.height,left,top,w,h);}
     if(canColour)ctx.filter='none';
     const basic=!canColour&&BASIC_KEYS.some(k=>clip.grade[k]);
     if(basic||TONE_KEYS.some(k=>clip.grade[k])){
       if(!canTone)throw new Error('Manual tone processing is unavailable in this browser.');
-      const image=ctx.getImageData(left,top,w,h);if(basic)editorCore.applyBasic92(image.data,clip.grade);applyTone(image.data,clip.grade);ctx.putImageData(image,left,top);
+      const area=whole?[0,0,dest.width,dest.height]:[left,top,w,h],image=ctx.getImageData(...area);if(basic)editorCore.applyBasic92(image.data,clip.grade);applyTone(image.data,clip.grade);ctx.putImageData(image,area[0],area[1]);
     }
     }
     if(clip.effects42?.color49||clip.effects42?.color50)drawColorStack49(ctx,dest,video,clip,video===player&&dest===canvas&&!!$('fx49Compare')?.checked);
@@ -527,7 +537,7 @@ function drawObjectRepair(ctx,surface,matte,mask,clip,video,w,h){
 function drawEffectsBase(ctx,dest,video,clip){
   const e=clip.effects42,w=dest.width,h=dest.height,background=e.background,mask=editorCore.effectMaskRect(clip,video.currentTime,video.videoWidth,video.videoHeight,w,h);
   if(typeof beginEffectsDiagnostic58==='function')beginEffectsDiagnostic58(dest,video,clip,mask);
-  if(!mask&&!background){drawEffectForeground(ctx,video,clip,w,h);return;}
+  if(!mask&&!background){if(canColour)ctx.filter=gradeFilter(clip.grade);if(clip.framing)drawBackdrop93(ctx,video,clip,w,h);if(canColour)ctx.filter='none';drawEffectForeground(ctx,video,clip,w,h);return;}
   if(background?.mode==='color'){ctx.fillStyle=background.color;ctx.fillRect(0,0,w,h);}
   else if(background?.mode==='image'){
     const layer=clip.visualLayers?.find(l=>l.id===background.layerId),bitmap=layer&&sources.get(layer.source.id)?.bitmap;
@@ -679,7 +689,7 @@ function initPreviewQuality66(){
   syncPreviewQuality66();
 }
 function paint(){
-  const c=current();if(!c||loading||!previewReady)return false;
+  let c=current();if(c&&typeof framingDraft93!=='undefined'&&framingDraft93)c={...c,framing:framingDraft93};if(!c||loading||!previewReady)return false;
   if(Object.hasOwn(c,'advancedGrade')){scheduleAdvancedPreview(c);updateClock();return true;}
   cancelAdvancedPreview();
   try{if(canvas.hidden)canvas.width=canvas.width;resizePreview(c);if(!drawFrame(player,canvas,c))return true;lastPaintedPreviewTime85=player.currentTime;canvas.hidden=false;updateClock();if(typeof paintMattePreview==='function')paintMattePreview(c);if(typeof paintScope47==='function')paintScope47(c);return true;}
@@ -839,7 +849,7 @@ function syncAutoEdit(){
   const ui=autoEditUI();if(!ui)return;
   const running=!!analysisAbort,block=busy()||loading||document.hidden;
   ui.mode.disabled=block;ui.targetLabel.hidden=ui.mode.value!=='custom';ui.target.disabled=block||ui.targetLabel.hidden;
-  ui.analyze.disabled=block||!project().clips.length||!!project().audioTracks||project().clips.some(c=>Object.hasOwn(c,'audio')||Object.hasOwn(c,'visualLayers')||Object.hasOwn(c,'visualEffects')||Object.hasOwn(c,'motionKeys')||c.rampStep||c.textCues||c.reframeKeys||c.effects42);
+  ui.analyze.disabled=block||!project().clips.length||!!project().audioTracks||project().clips.some(c=>Object.hasOwn(c,'audio')||Object.hasOwn(c,'visualLayers')||Object.hasOwn(c,'visualEffects')||Object.hasOwn(c,'motionKeys')||c.rampStep||c.textCues||c.reframeKeys||c.framing||c.effects42);
   ui.progressRow.hidden=!running;ui.cancel.disabled=!running||analysisAbort.signal.aborted;
   ui.discard.disabled=block||!autoEditResult;
   for(const button of ui.results.querySelectorAll('button[data-auto-edit-apply]'))button.disabled=block||!autoEditResult||!autoEditResult.selections[Number(button.dataset.autoEditApply)]?.some(Boolean);
@@ -927,7 +937,7 @@ function renderAutoEdit(result){
   ui.status.textContent=cards.length+' editable draft(s) · '+suggestions.aspect+' · '+suggestions.analyzedFrames+' sampled frames. Review proposed cuts or choose a draft to apply; project unchanged.';
 }
 async function analyzeAutoEdit(){
-  if(project().audioTracks||project().clips.some(c=>Object.hasOwn(c,'audio')||Object.hasOwn(c,'visualLayers')||Object.hasOwn(c,'visualEffects')||Object.hasOwn(c,'motionKeys')||c.rampStep||c.textCues||c.reframeKeys||c.effects42))return;
+  if(project().audioTracks||project().clips.some(c=>Object.hasOwn(c,'audio')||Object.hasOwn(c,'visualLayers')||Object.hasOwn(c,'visualEffects')||Object.hasOwn(c,'motionKeys')||c.rampStep||c.textCues||c.reframeKeys||c.framing||c.effects42))return;
   const ui=autoEditUI();if(!ui||busy()||loading||document.hidden||!project().clips.length)return;
   const options={mode:ui.mode.value};
   if(options.mode==='custom'){
@@ -1465,7 +1475,7 @@ async function renderAdvancedPreview(task){
     const ctx=scratch.getContext('2d');if(!ctx||!drawFrame(player,scratch,{...baseClip,title:''}))throw new Error('Frame unavailable.');
     // Grade the video pixels, not the letterbox or overlay. The same basic
     // colour/tone renderer runs first; titles are composited after grading.
-    const {left,top,width,height}=clip.reframeKeys?{left:0,top:0,width:size.width,height:size.height}:fitFrame(player.videoWidth,player.videoHeight,size.width,size.height);
+    const {left,top,width,height}=editorCore.clipFit93(clip,player.videoWidth,player.videoHeight,size.width,size.height);
     const image=ctx.getImageData(left,top,width,height);
     task.processor=module.createAdvancedGradePreview();
     const pixels=await task.processor.process(image.data,width,height,grade,{signal:controller.signal});
@@ -1717,7 +1727,12 @@ function sync(){
   syncClipList64(p);
   $('duration').textContent=stamp(totalDuration(p))+' total';
   syncProjectTransport();syncAutoEdit();syncDraft();if(typeof syncMedia61==='function')syncMedia61();if(typeof observeRecovery63==='function')observeRecovery63();if(typeof observeAutosave90==='function')observeAutosave90();
-  const aspect=$('projectAspect');if(aspect){aspect.value=p.aspect??'source';aspect.disabled=block||!p.clips.length;}
+  const aspect=$('projectAspect');if(aspect){
+    const own=$('customAspect93'),known=!p.aspect||[...aspect.options].some(o=>o!==own&&o.value===p.aspect);
+    if(own){own.hidden=known;own.value=known?'custom':p.aspect;own.textContent=known?'Custom':'Custom · '+p.aspect;}
+    aspect.value=p.aspect??'source';aspect.disabled=block||!p.clips.length;
+  }
+  if(typeof syncFraming93==='function')syncFraming93(block);
   $('undo').disabled=busy()||cursor===0;$('redo').disabled=busy()||cursor===history.length-1;
   const i=p.clips.findIndex(x=>x.id===selected);
   $('earlier').disabled=block||i<=0;$('later').disabled=block||i<0||i===p.clips.length-1;
@@ -3698,8 +3713,40 @@ player.addEventListener('seeked',paint);player.addEventListener('ended',finishCl
 player.addEventListener('loadeddata',()=>{if(!loading&&previewReady&&current())paint();});
 player.addEventListener('timeupdate',()=>{if(current()&&Object.hasOwn(current(),'advancedGrade'))syncAdvancedPreviewDisplay();});
 player.addEventListener('play',()=>{visualLayerDrag=null;syncVisualLayerUI();if(current()&&Object.hasOwn(current(),'advancedGrade')){previewStop();paint();}});
+// Framing of the selected clip. Moving a slider shows the result at once and is
+// one undo step when it is let go.
+const FRAME_CONTROLS93=['framingX93','framingY93','framingZoom93'];
+let framingDraft93=null;
+const framingFrom93=()=>{
+  const mode=$('framingMode93').value,x=Number($('framingX93').value)/100,y=Number($('framingY93').value)/100;
+  return mode==='fit'?null:mode==='blur'?{mode}:mode==='fill'?{mode,x,y}:{mode,x,y,zoom:Number($('framingZoom93').value)/100};
+};
+function syncFraming93(block){
+  const mode=$('framingMode93');if(!mode)return;const c=current(),f=framingDraft93??c?.framing??{mode:'fit'};
+  $('framingPanel93').hidden=!c;mode.value=f.mode;$('framingX93').value=String(Math.round((f.x??.5)*100));$('framingY93').value=String(Math.round((f.y??.5)*100));$('framingZoom93').value=String(Math.round((f.zoom??1.5)*100));
+  const moves=f.mode==='fill'||f.mode==='crop';for(const id of FRAME_CONTROLS93){const row=$(id).closest('label');row.hidden=!moves||id==='framingZoom93'&&f.mode!=='crop';$(id).disabled=block||row.hidden;}
+  const held=!!c?.reframeKeys;mode.disabled=block||held;$('framingAll93').disabled=block||held||project().clips.length<2;
+  $('framingHint93').textContent=held?'Smart crop is following the subject here. Remove it to choose the framing yourself.':f.mode==='fit'?'The whole picture, with black where it does not fill the shape.':f.mode==='fill'?'Fills the shape. The edges are cut off.':f.mode==='blur'?'The whole picture in front of a soft copy of itself.':'Closer in. Choose which part stays.';
+}
+function applyFraming93(ids,framing){
+  if(busy()||loading||!current())return;
+  try{framingDraft93=null;const next=editorCore.setFraming93(project(),ids,framing);if(next!==project()){previewStop();commit(next);}else sync();}
+  catch(e){status(errorText(e));sync();}
+}
+$('framingMode93')?.addEventListener('change',()=>applyFraming93(current()?.id,framingFrom93()));
+$('framingAll93')?.addEventListener('click',()=>applyFraming93(project().clips.filter(c=>!c.reframeKeys).map(c=>c.id),framingFrom93()));
+for(const id of FRAME_CONTROLS93){
+  $(id)?.addEventListener('input',()=>{if(busy()||loading||!current())return;framingDraft93=framingFrom93();if(player.paused)paint();});
+  $(id)?.addEventListener('change',()=>applyFraming93(current()?.id,framingFrom93()));
+}
+$('customShape93')?.addEventListener('click',()=>{
+  if(busy()||loading||!project().clips.length)return;
+  try{const next=setProjectAspect(project(),Number($('customWidth93').value)+':'+Number($('customHeight93').value));if(next!==project()){previewStop();commit(next);}}
+  catch{status('Use whole numbers from 1 to 32, and no shape narrower than 1:3 or wider than 3:1.');}
+});
 $('projectAspect')?.addEventListener('change',()=>{
   if(busy()||loading||!project().clips.length)return;
+  if($('projectAspect').value==='custom')return;
   try{const next=setProjectAspect(project(),$('projectAspect').value);if(next!==project()){previewStop();commit(next);}}
   catch(e){status(errorText(e));sync();}
 });

@@ -27,8 +27,9 @@
 </section>
 <section class="viewer" aria-label="Clip preview" id="preview66" tabindex="-1">
   <div class="panel-heading"><h2>Preview</h2><span class="local-indicator">Local media</span></div>
-  <label class="frame-control">Project aspect ratio <select id="projectAspect" aria-describedby="frameHint" disabled><option value="source">Original (first clip)</option><option value="16:9">Landscape · 16:9</option><option value="9:16">Portrait · 9:16</option><option value="1:1">Square · 1:1</option><option value="4:5">Portrait · 4:5</option></select></label>
-  <p id="frameHint" class="notice">Fit entire video; black padding if needed. First clip sets Original framing.</p>
+  <label class="frame-control">Project aspect ratio <select id="projectAspect" aria-describedby="frameHint" disabled><option value="source">Original (first clip)</option><option value="16:9">Landscape · 16:9</option><option value="9:16">Portrait · 9:16</option><option value="1:1">Square · 1:1</option><option value="4:5">Portrait · 4:5</option><option id="customAspect93" value="custom" hidden>Custom</option></select></label>
+  <fieldset id="customShapeBox93" class="frame-control"><legend>Custom shape</legend><div class="pair"><label>Width<input id="customWidth93" type="number" min="1" max="32" step="1" value="3"></label><label>Height<input id="customHeight93" type="number" min="1" max="32" step="1" value="2"></label></div><button id="customShape93" type="button">Use this shape</button></fieldset>
+  <p id="frameHint" class="notice">Original takes the shape of the first clip. Choose how each clip fills the shape under Framing.</p>
   <label class="frame-control preview-quality66">Preview quality <select id="previewQuality66" aria-describedby="previewInfo66"><option value="auto">Auto · mobile optimized</option><option value="detail">Detail</option><option value="eco">Save resources</option></select><span id="previewInfo66">Preview only</span></label>
   <div class="screen"><canvas id="preview" width="640" height="360" aria-label="Selected video frame"></canvas><div id="empty" class="empty">Select a local video to start.</div></div>
   <video id="player" playsinline preload="metadata" aria-hidden="true"></video>
@@ -540,6 +541,15 @@
       <p id="fxStatus" class="notice" role="status"></p><p id="fxGpu" class="notice"></p>
       <p class="notice">Sampled tracking can drift or lose a target. Stabilization estimates translation and crops slightly; it is not frame-by-frame optical stabilization. Review results before export.</p>
       <button id="fxReset" type="button">Remove all mask and tracking effects</button>
+    </section>
+    <section id="framingPanel93" class="slip-controls" hidden>
+      <h3>Framing</h3>
+      <label>How the clip fills the shape<select id="framingMode93" aria-describedby="framingHint93"><option value="fit">Fit · whole picture</option><option value="fill">Fill · no black bars</option><option value="blur">Blurred background</option><option value="crop">Crop · move and zoom</option></select></label>
+      <p id="framingHint93" class="notice"></p>
+      <label>Left to right<input id="framingX93" type="range" min="0" max="100" step="1" value="50"></label>
+      <label>Top to bottom<input id="framingY93" type="range" min="0" max="100" step="1" value="50"></label>
+      <label>Zoom<input id="framingZoom93" type="range" min="100" max="400" step="5" value="150"></label>
+      <button id="framingAll93" type="button">Use on every clip</button>
     </section>
     <section id="motionPanel" class="slip-controls" hidden>
       <h3>Transitions &amp; motion</h3>

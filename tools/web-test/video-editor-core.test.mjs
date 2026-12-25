@@ -220,7 +220,7 @@ test('project aspect is reversible, immutable and cannot bypass edited export',(
    assert.ok(m.originalCopyPlan(m.setProjectAspect(q,'source')));
    const split=m.splitClip(q,'c1',5,'c2');assert.equal(split.aspect,aspect);assert.throws(()=>m.exportPlan(split),/Multi-clip/);
  }
- for(const invalid of ['__proto__','constructor','',null,undefined,'3:2',['9:16'],{toString:()=> '9:16'}])assert.throws(()=>m.setProjectAspect(p,invalid),/Invalid project aspect/);
+ for(const invalid of ['__proto__','constructor','',null,undefined,'7:2','33:20','3:0','03:2','3:2 ',['9:16'],{toString:()=> '9:16'}])assert.throws(()=>m.setProjectAspect(p,invalid),/Invalid project aspect/);
  for(const bad of ['',null,['9:16'],{toString:()=> '9:16'}])assert.throws(()=>m.exportPlan({...p,aspect:bad}),/Invalid project aspect/);
  assert.deepEqual(m.setProjectAspect({...p,aspect:'source'},'source'),p);assert.deepEqual(m.setProjectAspect({...p,aspect:null},'source'),p);
 });

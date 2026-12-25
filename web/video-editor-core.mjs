@@ -1098,8 +1098,14 @@ export function renderSize(w,h,max) {
 // Keep source framing as the default (no added state, so exact-copy remains
 // possible). Presets apply to the entire timeline and are reversible in history.
 const FRAME_ASPECTS=Object.freeze({'16:9':[16,9],'9:16':[9,16],'1:1':[1,1],'4:5':[4,5]});
+// W93: any other whole-number shape from 1:3 to 3:1, such as 3:2 or 21:9.
+export function aspectPair93(aspect){
+  if(typeof aspect!=='string')return null;if(Object.hasOwn(FRAME_ASPECTS,aspect))return FRAME_ASPECTS[aspect];
+  const m=/^([1-9]\d?):([1-9]\d?)$/.exec(aspect);if(!m)return null;const w=Number(m[1]),h=Number(m[2]);
+  return w<=32&&h<=32&&w<=3*h&&h<=3*w?[w,h]:null;
+}
 export function setProjectAspect(p,aspect){
-  if(typeof aspect!=='string'||(aspect!=='source'&&!Object.hasOwn(FRAME_ASPECTS,aspect)))throw new Error('Invalid project aspect.');
+  if(aspect!=='source'&&!aspectPair93(aspect))throw new Error('Invalid project aspect.');
   if(aspect==='source'){if(!Object.hasOwn(p,'aspect'))return p;const {aspect:_,...rest}=p;return rest;}
   if(p.aspect===aspect)return p;
   return {...p,aspect};
@@ -1108,8 +1114,8 @@ export function projectFrameSize(p,clip,max){
   const anchor=p.clips[0]?.source;if(!anchor)throw new Error('Choose a clip first.');
   const upscale=!!p.clips[0]?.effects42?.enhance?.upscale;
   if(!Object.hasOwn(p,'aspect')||p.aspect==='source')return upscale?upscaledFrameSize(anchor.width,anchor.height,max):renderSize(anchor.width,anchor.height,max);
-  if(typeof p.aspect!=='string'||!Object.hasOwn(FRAME_ASPECTS,p.aspect))throw new Error('Invalid project aspect.');
-  const [w,h]=FRAME_ASPECTS[p.aspect];
+  const pair=aspectPair93(p.aspect);if(!pair)throw new Error('Invalid project aspect.');
+  const [w,h]=pair;
   finite(max,2,LIMITS.maxEdge,'output size');
   const unit=2*Math.max(w,h);
   if(max<unit)throw new Error('Output too small for selected aspect.');
@@ -1124,6 +1130,55 @@ export function fitFrame(width,height,outWidth,outHeight){
   const w=Math.min(outWidth,Math.max(1,Math.round(width*ratio)));
   const h=Math.min(outHeight,Math.max(1,Math.round(height*ratio)));
   return {width:w,height:h,left:Math.floor((outWidth-w)/2),top:Math.floor((outHeight-h)/2)};
+}
+
+// W93 framing of one clip inside the project shape. A clip without the record
+// fits whole with black around it, as before, so saved projects look the same.
+//  fill: covers the shape, cut at the edges; x and y choose which part stays.
+//  blur: whole picture in front of a blurred copy that covers the shape.
+//  crop: like fill, closer by zoom.
+// The preview, every export and the clip pictures use these same functions.
+export const FRAMING93=Object.freeze(['fit','fill','blur','crop']);
+export function validateFraming93(c){
+  if(!Object.hasOwn(c,'framing'))return null;
+  const d=Object.getOwnPropertyDescriptor(c,'framing');if(!d?.enumerable||!Object.hasOwn(d,'value'))throw new Error('Invalid framing.');
+  const v=d.value;if(!v||typeof v!=='object'||Array.isArray(v)||![Object.prototype,null].includes(Object.getPrototypeOf(v)))throw new Error('Invalid framing.');
+  const keys=v.mode==='blur'?['mode']:v.mode==='fill'?['mode','x','y']:v.mode==='crop'?['mode','x','y','zoom']:null;
+  if(!keys||Reflect.ownKeys(v).length!==keys.length||!keys.every(k=>Object.hasOwn(v,k)))throw new Error('Invalid framing.');
+  if(c.reframeKeys)throw new Error('Remove smart reframing before changing the framing.');
+  return Object.freeze(Object.fromEntries(keys.map(k=>[k,k==='mode'?v.mode:k==='zoom'?finite(v.zoom,1,4,'framing zoom'):finite(v[k],0,1,'framing position')])));
+}
+export function setFraming93(p,ids,framing){
+  const wanted=new Set(Array.isArray(ids)?ids:[ids]);for(const id of wanted)locate(p,id);
+  const clips=p.clips.map(c=>{
+    if(!wanted.has(c.id))return c;const {framing:old,...rest}=c;
+    if(!framing||framing.mode==='fit')return old?rest:c;
+    const next={...rest,framing};next.framing=validateFraming93(next);
+    return JSON.stringify(old)===JSON.stringify(next.framing)?c:next;
+  });
+  return clips.every((c,i)=>c===p.clips[i])?p:{...p,clips};
+}
+function coverRect93(w,h,outW,outH,{x=.5,y=.5,zoom=1}={}){
+  const ratio=outW/outH,width=Math.min(w,h*ratio)/zoom,height=Math.min(h,w/ratio)/zoom;
+  return {x:(w-width)*x,y:(h-height)*y,width,height};
+}
+// Where the picture lands in the output, without knowing the moment in time.
+export function clipFit93(c,w,h,outW,outH){
+  if(c.reframeKeys||c.framing?.mode==='fill'||c.framing?.mode==='crop')return {width:outW,height:outH,left:0,top:0};
+  // A blurred surround leaves no reason to keep a small clip small.
+  if(c.framing?.mode==='blur'){const scale=Math.min(outW/w,outH/h),width=Math.min(outW,Math.max(1,Math.round(w*scale))),height=Math.min(outH,Math.max(1,Math.round(h*scale)));return {width,height,left:Math.floor((outW-width)/2),top:Math.floor((outH-height)/2)};}
+  return c.effects42?.enhance?.upscale?fitFrameUpscale(w,h,outW,outH):fitFrame(w,h,outW,outH);
+}
+// Which part of the source is shown at this moment.
+export function clipCrop93(c,time,w,h,outW,outH){
+  if(c.reframeKeys)return smartCropRect(c,time,w,h,outW,outH);
+  const base=c.framing&&c.framing.mode!=='blur'?coverRect93(w,h,outW,outH,c.framing):{x:0,y:0,width:w,height:h};
+  if(!c.motionKeys)return base;
+  const inner=motionCrop(c,time,base.width,base.height);
+  return {x:base.x+inner.x,y:base.y+inner.y,width:inner.width,height:inner.height};
+}
+export function backdropRect93(c,w,h,outW,outH){
+  return c.framing?.mode==='blur'?coverRect93(w,h,outW,outH):null;
 }
 
 // Exact equality is intentional: never silently save the original when a trim,
@@ -1174,7 +1229,7 @@ function validatedSequencePlan(p,allowSpeed,maxSeconds=LIMITS.exportSeconds) {
       clipAdvancedGrade(c);
       throw new Error('Advanced grade export is held until frame-rate and colour quality are verified.');
     }
-    if(!c||Reflect.ownKeys(c).length!==knownClipKeys.length+(hasSpeed?1:0)+['visualLayers','visualEffects','motionKeys','rampStep','textCues','reframeKeys','effects42'].filter(k=>Object.hasOwn(c,k)).length||!knownClipKeys.every(k=>Object.hasOwn(c,k)))
+    if(!c||Reflect.ownKeys(c).length!==knownClipKeys.length+(hasSpeed?1:0)+['visualLayers','visualEffects','motionKeys','rampStep','textCues','reframeKeys','framing','effects42'].filter(k=>Object.hasOwn(c,k)).length||!knownClipKeys.every(k=>Object.hasOwn(c,k)))
       throw new Error('Unsupported clip edits.');
     identifier(c.id);const source=validateSource(c.source);
     const signature=JSON.stringify(source);
@@ -1188,13 +1243,13 @@ function validatedSequencePlan(p,allowSpeed,maxSeconds=LIMITS.exportSeconds) {
     const volume=finite(c.volume,0,1,'volume');
     if(typeof c.title!=='string'||c.title.length>120)throw new Error('Invalid title.');
     const speed=clipSpeed(c);if(Object.hasOwn(c,'rampStep')&&c.rampStep!==true)throw new Error('Invalid speed ramp marker.');
-    return {id:c.id,source,start:c.start,end:c.end,grade:adjustments,volume,title:c.title,...(speed===1?{}:{speed}),...(Object.hasOwn(c,'visualLayers')?{visualLayers:validateVisualLayers(c)}:{}),...(c.textCues?{textCues:validateTextCues(c)}:{}),...(Object.hasOwn(c,'visualEffects')?{visualEffects:clipVisualEffects(c)}:{}),...(Object.hasOwn(c,'motionKeys')?{motionKeys:validateMotionKeys(c)}:{}),...(Object.hasOwn(c,'reframeKeys')?{reframeKeys:validateReframeKeys(c)}:{}),...(Object.hasOwn(c,'effects42')?{effects42:validateClipTools(c)}:{}),...(c.rampStep?{rampStep:true}:{})};
+    return {id:c.id,source,start:c.start,end:c.end,grade:adjustments,volume,title:c.title,...(speed===1?{}:{speed}),...(Object.hasOwn(c,'visualLayers')?{visualLayers:validateVisualLayers(c)}:{}),...(c.textCues?{textCues:validateTextCues(c)}:{}),...(Object.hasOwn(c,'visualEffects')?{visualEffects:clipVisualEffects(c)}:{}),...(Object.hasOwn(c,'motionKeys')?{motionKeys:validateMotionKeys(c)}:{}),...(Object.hasOwn(c,'reframeKeys')?{reframeKeys:validateReframeKeys(c)}:{}),...(Object.hasOwn(c,'framing')?{framing:validateFraming93(c)}:{}),...(Object.hasOwn(c,'effects42')?{effects42:validateClipTools(c)}:{}),...(c.rampStep?{rampStep:true}:{})};
   });
   const snapshot={...p,clips},timeline=buildTimeline(snapshot);
   const duration=finite(timeline.duration,1,maxSeconds,'export duration (1–'+maxSeconds+'s)');
   const {width,height}=projectFrameSize(snapshot,clips[0],1280);
   return {duration,width,height,segments:timeline.segments.map((segment,i)=>({
-    ...segment,clip:clips[i],fit:clips[i].reframeKeys?{width,height,left:0,top:0}:clips[i].effects42?.enhance?.upscale?fitFrameUpscale(clips[i].source.width,clips[i].source.height,width,height):fitFrame(clips[i].source.width,clips[i].source.height,width,height)
+    ...segment,clip:clips[i],fit:clipFit93(clips[i],clips[i].source.width,clips[i].source.height,width,height)
   }))};
 }
 export function exportPlan(p) {
@@ -1793,7 +1848,7 @@ export function validateReframeKeys(c){
 }
 export function setSmartReframe(p,clipId,keys){
   const i=locate(p,clipId),c=p.clips[i],next={...c};if(!keys?.length)delete next.reframeKeys;
-  else{next.reframeKeys=keys;next.reframeKeys=Object.freeze(validateReframeKeys(next));}
+  else{delete next.framing;next.reframeKeys=keys;next.reframeKeys=Object.freeze(validateReframeKeys(next));}
   return {...p,clips:p.clips.map((q,j)=>j===i?next:q)};
 }
 export function smartReframeAt(c,time){
@@ -1882,7 +1937,7 @@ export function optimizeExportPlan(p,plan,profile='standard'){
   if(!Object.hasOwn(EXPORT_PROFILES,profile))throw new Error('Invalid export profile.');
   if(profile==='standard')return plan;
   const {edge,bitrate}=EXPORT_PROFILES[profile],{width,height}=projectFrameSize(p,p.clips[0],edge);
-  return {...plan,width,height,videoBitrate:bitrate,...(plan.segments?{segments:plan.segments.map(s=>({...s,fit:s.clip.reframeKeys?{width,height,left:0,top:0}:s.clip.effects42?.enhance?.upscale?fitFrameUpscale(s.clip.source.width,s.clip.source.height,width,height):fitFrame(s.clip.source.width,s.clip.source.height,width,height)}))}:{})};
+  return {...plan,width,height,videoBitrate:bitrate,...(plan.segments?{segments:plan.segments.map(s=>({...s,fit:clipFit93(s.clip,s.clip.source.width,s.clip.source.height,width,height)}))}:{})};
 }
 
 // W42: immutable per-clip compositing, sampled tracking and stabilization.
@@ -1986,8 +2041,8 @@ function interpolateEffect(points,time,keys){
   return points.at(-1);
 }
 export function effectFrameGeometry(c,time,w,h,outW,outH){
-  const fit=c.reframeKeys?{left:0,top:0,width:outW,height:outH}:c.effects42?.enhance?.upscale?fitFrameUpscale(w,h,outW,outH):fitFrame(w,h,outW,outH);
-  let crop=c.reframeKeys?smartCropRect(c,time,w,h,outW,outH):c.motionKeys?motionCrop(c,time,w,h):{x:0,y:0,width:w,height:h};
+  const fit=clipFit93(c,w,h,outW,outH);
+  let crop=clipCrop93(c,time,w,h,outW,outH);
   const correction=interpolateEffect(c.effects42?.stabilize,time,['dx','dy']);
   if(correction){
     const width=crop.width/1.12,height=crop.height/1.12;
@@ -2804,7 +2859,7 @@ export function advancedExportPlan51(p,plan,settings){
   const {max,withinBudget}=exportBudget65({...plan,videoBitrate:bitrate,audioBitrate});
   if(!withinBudget)throw new Error('Estimated export exceeds the '+(max/1048576)+' MiB '+(plan.stream54?'disk':'buffer')+' limit. Reduce bitrate or duration.');
   return {...plan,width,height,fps:v.fps,videoBitrate:bitrate,audioBitrate,requirePowerEfficient:v.encoder==='efficient',export51:true,...(v.format==='auto'?{autoFormat87:true}:{}),
-    ...(plan.segments?{segments:plan.segments.map(s=>({...s,fit:s.clip.reframeKeys?{width,height,left:0,top:0}:s.clip.effects42?.enhance?.upscale?fitFrameUpscale(s.clip.source.width,s.clip.source.height,width,height):fitFrame(s.clip.source.width,s.clip.source.height,width,height)}))}:{})};
+    ...(plan.segments?{segments:plan.segments.map(s=>({...s,fit:clipFit93(s.clip,s.clip.source.width,s.clip.source.height,width,height)}))}:{})};
 }
 export function validateRecordingSize51(plan){
   const clips=plan.segments?.map(s=>s.clip)??(plan.clip?[plan.clip]:[]);
