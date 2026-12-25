@@ -90,15 +90,16 @@ object MedicineDoses {
     private suspend fun save(ref: DocumentReference, plan: (Map<String, Any?>) -> MedicineLedger.Plan?): Outcome {
         if (!SyncStatus.flow.value.online) return queue(ref, plan)
         val givenUp = AtomicBoolean(false)
+        val attempt = FirebaseFirestore.getInstance().runTransaction { tr ->
+            val doc = tr.get(ref).data.orEmpty()
+            val p = if (givenUp.get()) null else plan(doc)
+            if (p != null) tr.update(ref, p.updates)
+            p != null
+        }
         val changed = try {
-            withTimeoutOrNull(SERVER_ANSWER_MS) {
-                FirebaseFirestore.getInstance().runTransaction { tr ->
-                    val doc = tr.get(ref).data.orEmpty()
-                    val p = if (givenUp.get()) null else plan(doc)
-                    if (p != null) tr.update(ref, p.updates)
-                    p != null
-                }.await()
-            }
+            withTimeoutOrNull(SERVER_ANSWER_MS) { attempt.await() }
+                // Not stored on this phone, so it cannot be queued: the attempt is the only way, and it gets a little longer.
+                ?: if (onPhone(ref)) null else withTimeoutOrNull(SERVER_ANSWER_MS) { attempt.await() }
         } catch (e: FirebaseFirestoreException) {
             if (e.code != FirebaseFirestoreException.Code.UNAVAILABLE) throw e
             return queue(ref, plan)
@@ -106,6 +107,9 @@ object MedicineDoses {
         if (changed == null) { givenUp.set(true); return queue(ref, plan) }
         return if (changed) Outcome.CHANGED else Outcome.ALREADY
     }
+
+    private suspend fun onPhone(ref: DocumentReference): Boolean =
+        try { ref.get(Source.CACHE).await().exists() } catch (e: FirebaseFirestoreException) { false }
 
     private suspend fun queue(ref: DocumentReference, plan: (Map<String, Any?>) -> MedicineLedger.Plan?): Outcome {
         val doc = try { ref.get(Source.CACHE).await().data.orEmpty() }
