@@ -1018,6 +1018,23 @@ export function gradeFilter(g) {
   if(!BASIC_KEYS.some(k=>x[k]!==0))return 'none';
   return 'brightness('+f(x.brightness)+') contrast('+f(x.contrast)+') saturate('+f(x.saturation)+')';
 }
+// Brightness, contrast and saturation for browsers whose canvas has no filter
+// (Safari). Same formulas, order and 8-bit steps as the filter string above:
+// https://www.w3.org/TR/filter-effects-1/
+export function applyBasic92(pixels,g){
+  if(!(pixels instanceof Uint8ClampedArray)||pixels.length%4)throw new Error('Invalid RGBA buffer.');
+  const x=grade(g);if(!BASIC_KEYS.some(k=>x[k]!==0))return pixels;
+  const step=v=>Math.round((1+v/100)*100)/100,bright=step(x.brightness),contrast=step(x.contrast),s=step(x.saturation);
+  const lut=Uint8ClampedArray.from({length:256},(_,i)=>Math.floor((Math.min(255,Math.floor(i*bright))-127.5)*contrast+127.5)); // Chrome rounds down here
+  for(let i=0;i<pixels.length;i+=4){
+    if(!pixels[i+3])continue;
+    const r=lut[pixels[i]],green=lut[pixels[i+1]],b=lut[pixels[i+2]];
+    if(s===1){pixels[i]=r;pixels[i+1]=green;pixels[i+2]=b;continue;}
+    const luma=(.213*r+.715*green+.072*b)*(1-s);
+    pixels[i]=luma+r*s;pixels[i+1]=luma+green*s;pixels[i+2]=luma+b*s;
+  }
+  return pixels;
+}
 // Deterministic SDR 8-bit tone correction. All values are bounded and zero is
 // byte-identical. No spatial smoothing, geometry changes, or face detection.
 export function applyTone(pixels, g) {
