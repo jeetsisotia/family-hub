@@ -6,6 +6,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Source
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 
 /**
@@ -18,49 +19,50 @@ import java.util.UUID
 object MedicineDoses {
     enum class Outcome { CHANGED, ALREADY, QUEUED_OFFLINE }
 
-    private fun plan(doc: Map<String, Any?>, slot: String, take: Boolean, id: String): MedicineLedger.Plan? =
-        if (take) MedicineLedger.take(doc, slot, System.currentTimeMillis(), id) else MedicineLedger.undo(doc, slot, System.currentTimeMillis(), id)
+    /** How long a change waits for the server before it is also kept on this phone. A notification button has about ten seconds in all. */
+    private const val SERVER_ANSWER_MS = 4_000L
 
     suspend fun set(ref: DocumentReference, slot: String, take: Boolean): Outcome {
         val id = (if (take) "tk-" else "ud-") + UUID.randomUUID().toString().take(12)
-        return try {
-            val changed = FirebaseFirestore.getInstance().runTransaction { tr ->
-                val p = plan(tr.get(ref).data.orEmpty(), slot, take, id) ?: return@runTransaction false
-                tr.update(ref, p.updates)
-                true
-            }.await()
-            if (changed) Outcome.CHANGED else Outcome.ALREADY
-        } catch (e: FirebaseFirestoreException) {
-            if (e.code != FirebaseFirestoreException.Code.UNAVAILABLE) throw e
-            offline(ref, slot, take, id)
-        }
-    }
-
-    private suspend fun offline(ref: DocumentReference, slot: String, take: Boolean, id: String): Outcome {
-        val doc = try { ref.get(Source.CACHE).await().data.orEmpty() }
-        catch (e: Exception) { throw IllegalStateException("This medicine is not on the phone yet. Try again when online.") }
-        val p = plan(doc, slot, take, id) ?: return Outcome.ALREADY
-        // Not awaited: an offline write completes when it reaches the server. The phone's copy changes at once, so a
-        // second tap reads the new state and changes nothing. Plain values only (no increments): the stock is derived.
-        ref.update(p.updates).addOnFailureListener { Log.w("MedicineDoses", "queued dose update refused: ${it.message}") }
-        return Outcome.QUEUED_OFFLINE
+        val now = System.currentTimeMillis()
+        return save(ref) { doc -> if (take) MedicineLedger.take(doc, slot, now, id) else MedicineLedger.undo(doc, slot, now, id) }
     }
 
     /** Skip a dose on purpose (H10): recorded in history, no stock change, no reminder repeats. */
     suspend fun skip(ref: DocumentReference, slot: String): Outcome {
         val id = "sk-" + UUID.randomUUID().toString().take(12)
-        return try {
-            val changed = FirebaseFirestore.getInstance().runTransaction { tr ->
-                val p = MedicineLedger.skip(tr.get(ref).data.orEmpty(), slot, System.currentTimeMillis(), id) ?: return@runTransaction false
-                tr.update(ref, p.updates); true
-            }.await()
-            if (changed) Outcome.CHANGED else Outcome.ALREADY
+        val now = System.currentTimeMillis()
+        return save(ref) { doc -> MedicineLedger.skip(doc, slot, now, id) }
+    }
+
+    /**
+     * One transaction when the server answers. With no connection, or no answer in time, the same change is decided from this phone's
+     * copy and queued, so closing the app or the end of a notification button cannot lose it. The slow attempt is not cancelled: the
+     * event's id is fixed before the first attempt, so if both arrive they are the same event, never a second dose.
+     */
+    private suspend fun save(ref: DocumentReference, plan: (Map<String, Any?>) -> MedicineLedger.Plan?): Outcome {
+        val changed = try {
+            withTimeoutOrNull(SERVER_ANSWER_MS) {
+                FirebaseFirestore.getInstance().runTransaction { tr ->
+                    val p = plan(tr.get(ref).data.orEmpty()) ?: return@runTransaction false
+                    tr.update(ref, p.updates)
+                    true
+                }.await()
+            } ?: return queue(ref, plan)
         } catch (e: FirebaseFirestoreException) {
             if (e.code != FirebaseFirestoreException.Code.UNAVAILABLE) throw e
-            val doc = try { ref.get(Source.CACHE).await().data.orEmpty() } catch (x: Exception) { throw IllegalStateException("This medicine is not on the phone yet. Try again when online.") }
-            val p = MedicineLedger.skip(doc, slot, System.currentTimeMillis(), id) ?: return Outcome.ALREADY
-            ref.update(p.updates).addOnFailureListener { Log.w("MedicineDoses", "queued skip refused: ${it.message}") }
-            Outcome.QUEUED_OFFLINE
+            return queue(ref, plan)
         }
+        return if (changed) Outcome.CHANGED else Outcome.ALREADY
+    }
+
+    private suspend fun queue(ref: DocumentReference, plan: (Map<String, Any?>) -> MedicineLedger.Plan?): Outcome {
+        val doc = try { ref.get(Source.CACHE).await().data.orEmpty() }
+        catch (e: FirebaseFirestoreException) { throw IllegalStateException("This medicine is not on the phone yet. Try again when online.") }
+        val p = plan(doc) ?: return Outcome.ALREADY
+        // Not awaited: an offline write completes when it reaches the server. The phone's copy changes at once, so a
+        // second tap reads the new state and changes nothing. Plain values only (no increments): the stock is derived.
+        ref.update(p.updates).addOnFailureListener { Log.w("MedicineDoses", "queued medicine change refused: ${it.message}") }
+        return Outcome.QUEUED_OFFLINE
     }
 }
