@@ -23,13 +23,16 @@ function marks(path){
  assert.equal(grey.length,times.length*144,'every picture decodes');for(let i=1;i<times.length;i++)assert.ok(times[i]>times[i-1],'picture times increase');
  const light=times.map((_,i)=>grey.subarray(i*144,i*144+144).reduce((a,b)=>a+b,0)/144),picture=[];
  for(let i=1;i<light.length;i++)if(light[i]>140&&light[i-1]<=140)picture.push(times[i]);
+ // The small marker moves 8 pixels with every source picture, so it names it.
+ const strip=run('ffmpeg',['-nostdin','-loglevel','error','-i',path,'-fps_mode','passthrough','-vf','scale=640:360,crop=640:10:0:330,scale=640:1:flags=area,format=gray','-f','rawvideo','-']),shown=times.map((_,i)=>{let sum=0,at=0;for(let x=0;x<640;x++){const v=Math.max(0,strip[i*640+x]-150);sum+=v;at+=v*(x+.5);}return Math.round((at/sum-12)/8);});
  const raw=run('ffmpeg',['-nostdin','-loglevel','error','-i',path,'-map','0:a','-ac','1','-af','aresample=48000:async=1:first_pts=0','-f','f32le','-']),pcm=new Float32Array(raw.buffer.slice(raw.byteOffset,raw.byteOffset+raw.length)),sound=[];
  let quiet=Infinity;for(let i=0;i<pcm.length;i++)if(Math.abs(pcm[i])>.15){if(quiet>9600)sound.push(i/48000);quiet=0;}else quiet++;
- return {frames:times.length,picture,sound};
+ return {frames:times.length,picture,sound,shown};
 }
 let failed=0;
 try{
- for(const [i,colour] of ['navy','darkgreen','maroon'].entries())run('ffmpeg',['-nostdin','-loglevel','error','-y','-f','lavfi','-i',`color=${colour}:s=640x360:r=30:d=2,drawbox=c=white:t=fill:enable='between(t,1,1.0999)'`,'-f','lavfi','-i',"aevalsrc='if(between(t,1,1.1),0.7*sin(2*PI*1000*t),0)':s=48000:d=2",'-c:v','libx264','-bf','0','-pix_fmt','yuv420p','-c:a','aac','-movflags','+faststart',join(temp,i+'.mp4')]);
+ for(const [i,colour] of ['navy','darkgreen','maroon'].entries())run('ffmpeg',['-nostdin','-loglevel','error','-y','-f','lavfi','-i',`color=${colour}:s=640x360:r=30:d=2,drawbox=c=white:h=300:t=fill:enable='between(t,1,1.0999)'[a];color=white:s=8x30:r=30:d=2[b];[a][b]overlay=x=8*n+8:y=320:eval=frame`,'-f','lavfi','-i',"aevalsrc='if(between(t,1,1.1),0.7*sin(2*PI*1000*t),0)':s=48000:d=2",'-c:v','libx264','-bf','0','-pix_fmt','yuv420p','-c:a','aac','-movflags','+faststart',join(temp,i+'.mp4')]);
+ const source=marks(join(temp,'0.mp4')).shown,first=source[0];assert.ok(source.length===60&&source.every((n,i)=>n===first+i),'the source names every picture '+source.slice(0,6));
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
  const origin='http://127.0.0.1:'+server.address().port;
  for(const [name,engine] of selectedEngines([['Chromium',chromium],['WebKit',webkit]])){
@@ -45,9 +48,11 @@ try{
     await page.waitForFunction(()=>!document.querySelector('#export').disabled);await page.locator('#export').click();await page.waitForFunction(()=>document.querySelector('#export-panel').hidden,null,{timeout:90000});
     assert.equal(await page.locator('#download').isVisible(),true,await page.locator('#status').textContent());assert.match(await page.locator('#result-details').textContent(),/Rendered frame by frame for exact timing/);
     const event=page.waitForEvent('download');await page.locator('#download').click();const path=join(temp,name+speed+fps);await(await event).saveAs(path);
-    const {frames,picture,sound}=marks(path),frame=1/Number(fps),offsets=picture.map((v,i)=>Math.round((v-sound[i])*1000));console.log('INFO',name,JSON.stringify({speed,fps,frames,picture,offsetMs:offsets}));
+    const {frames,picture,sound,shown}=marks(path),frame=1/Number(fps),offsets=picture.map((v,i)=>Math.round((v-sound[i])*1000));console.log('INFO',name,JSON.stringify({speed,fps,frames,picture,offsetMs:offsets}));
+    const per=60/Number(speed)*Number(fps)/30,wrong=shown.filter((n,i)=>n!==first+Math.floor((i%per)*Number(speed)*30/Number(fps)+1e-6)).length;console.log('INFO',name,speed+'x',fps+' FPS wrong pictures',wrong,'of',shown.length,'first',shown.slice(0,10).join());
     assert.equal(frames,Math.round(6/Number(speed)*Number(fps)));assert.equal(picture.length,3);assert.equal(sound.length,3);
     picture.forEach((t,i)=>{assert.ok(Math.abs(t-(2*i+1)/Number(speed))<=frame,'flash '+i+' at '+t);assert.ok(Math.abs(t-sound[i])<=frame,'sound '+i+' is '+offsets[i]+' ms from its picture');});
+    assert.equal(wrong,0,'every saved picture is the right one');
     assert.deepEqual(errors,[]);await page.close();
     if(fps==='60')console.log('PASS',name,'picture and sound stay within one frame at every join, at 1x, 2x and 60 FPS');
    }
