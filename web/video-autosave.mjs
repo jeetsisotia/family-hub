@@ -4,7 +4,7 @@
 // that also confirms every media file it says is kept, so a half-finished
 // save is never offered.
 import {serializeVideoDraft,parseVideoDraft} from './video-draft.mjs';
-export const AUTOSAVE90_LIMITS=Object.freeze({projects:3,headroom:64*1024*1024,mediaBytes:4*1024*1024*1024});
+export const AUTOSAVE90_LIMITS=Object.freeze({projects:3,headroom:64*1024*1024,mediaBytes:4*1024*1024*1024,strayMs:10*60*1000});
 const DB='sarah-video-autosave90',PROJECTS='projects',MEDIA='media',SCHEMA='sarah-video-autosave90';
 // The on/off choice is remembered here. Storage may be blocked; then it is on
 // for this visit only and nothing can be saved anyway.
@@ -80,7 +80,7 @@ export function openAutosave90(factory=globalThis.indexedDB,{limits=AUTOSAVE90_L
           if(!have.has(source.id)){
             const file=files.get(source.id);used??=await usedBytes();
             if(!file||!roomFor90(file.size,used,await Promise.resolve(estimate()).catch(()=>null),limits)){missing.push(source.id);continue;}
-            try{await run('readwrite',tx=>{tx.objectStore(MEDIA).put({project:id,source:source.id,name:file.name,type:file.type,modified:file.lastModified,size:file.size,file});});used+=file.size;}
+            try{await run('readwrite',tx=>{tx.objectStore(MEDIA).put({project:id,source:source.id,name:file.name,type:file.type,modified:file.lastModified,size:file.size,stored:Date.now(),file});});used+=file.size;}
             catch(e){if(e?.name!=='QuotaExceededError')refused=true;missing.push(source.id);continue;}
           }
           kept.push(source.id);mediaBytes+=source.size;
@@ -104,7 +104,19 @@ export function openAutosave90(factory=globalThis.indexedDB,{limits=AUTOSAVE90_L
       // Returns Map(source id -> File) for the media that is really there.
       media:id=>run('readonly',(tx,set)=>{tx.objectStore(MEDIA).index('project').getAll(IDBKeyRange90(id)).onsuccess=e=>set(new Map(e.target.result.filter(r=>r.file?.size===r.size).map(r=>[r.source,new File([r.file],r.name,{type:r.type,lastModified:r.modified})])));}),
       remove:id=>run('readwrite',tx=>{tx.objectStore(PROJECTS).delete(id);dropMedia(tx,id);}),
-      clear:()=>run('readwrite',tx=>{tx.objectStore(PROJECTS).clear();tx.objectStore(MEDIA).clear();}),
+      // WebKit keeps the files on disk after IDBObjectStore.clear(); deleting
+      // each one frees the space and really removes the person's video.
+      clear:()=>run('readwrite',tx=>{
+        for(const name of [PROJECTS,MEDIA])tx.objectStore(name).openKeyCursor().onsuccess=e=>{const c=e.target.result;if(c){tx.objectStore(name).delete(c.primaryKey);c.continue();}};
+      }),
+      // A tab closed in the middle of a first save leaves files that belong to
+      // no edit. Remove them, except recent ones: another tab may be saving.
+      sweep:(now=Date.now())=>run('readwrite',(tx,set)=>{
+        const media=tx.objectStore(MEDIA);let removed=0;set(0);
+        tx.objectStore(PROJECTS).getAllKeys().onsuccess=e=>{const owned=new Set(e.target.result);
+          media.getAllKeys().onsuccess=e=>{for(const key of e.target.result.filter(k=>!owned.has(k[0])))media.get(key).onsuccess=e=>{
+            if(now-e.target.result?.stored<limits.strayMs)return;media.delete(key);set(++removed);};};};
+      }),
       close:()=>db.close()
     };
   }

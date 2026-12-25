@@ -5860,8 +5860,14 @@ initDraft();
 // Automatic saving: the edit and its media stay in this browser. The offer to
 // continue reuses the draft reader, so every file is decoded and checked again.
 const autosave90={module:null,store:null,opening:null,on:false,id:null,revision:0,last:null,pending:null,saving:null,timer:null,offer:null,epoch:0,persisted:false};
-const autosaveUI90=()=>$('continue90')&&$('autosave90')?{offer:$('continue90'),info:$('continueInfo90'),open:$('continueOpen90'),remove:$('continueDelete90'),later:$('continueLater90'),on:$('autosaveOn90'),state:$('autosaveState90'),clear:$('autosaveClear90')}:null;
-function autosaveState90(text){const ui=autosaveUI90();if(ui&&ui.state.textContent!==text)ui.state.textContent=text;}
+const autosaveUI90=()=>$('continue90')&&$('autosave90')?{offer:$('continue90'),info:$('continueInfo90'),open:$('continueOpen90'),remove:$('continueDelete90'),later:$('continueLater90'),on:$('autosaveOn90'),state:$('autosaveState90'),why:$('autosaveWhy90'),clear:$('autosaveClear90')}:null;
+// The status stays on one line, so saving never moves the page under a finger.
+// The reason, when there is one, is shown inside the panel.
+function autosaveState90(text,why=''){
+  const ui=autosaveUI90();if(!ui)return;
+  if(why)text+=' · details';if(ui.state.textContent!==text)ui.state.textContent=text;
+  if(text==='saving…')return;ui.why.textContent=why;ui.why.hidden=!why;
+}
 async function autosaveStore90(){
   const a=autosave90;if(a.store)return a.store;
   a.opening??=(async()=>{a.module??=await import('./video-autosave.mjs');a.store=await a.module.openAutosave90();return a.store;})().finally(()=>{a.opening=null;});
@@ -5891,10 +5897,12 @@ function flushAutosave90(){
       const {row,refused}=result;if(epoch!==a.epoch){await store.remove(row.id);return;}
       a.revision=row.revision;a.last=snapshot;
       const names=row.missing.map(id=>prepared.sources.find(s=>s.id===id)?.name);
-      autosaveState90(names.length?(refused?'edit saved, but this browser would not keep ':'edit saved, but not enough space for ')+names[0]+(names.length>1?' and '+(names.length-1)+' more':'')+(refused?' (normal in Private Browsing)':'')+'. You will need to choose '+(names.length>1?'them':'it')+' again.':'saved '+new Date(row.time).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}));
+      const several=names.length>1;
+      if(names.length)autosaveState90('edit saved, '+names.length+(several?' files':' file')+' not kept',(refused?'This browser would not keep ':'There is not enough space for ')+names[0]+(several?' and '+(names.length-1)+' more':'')+(refused?' (normal in Private Browsing)':'')+'. You will need to choose '+(several?'them':'it')+' again after a reload.');
+      else autosaveState90('saved '+new Date(row.time).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}));
       // Ask the browser not to evict saved edits. Firefox shows a prompt, so skip it there.
       if(!a.persisted&&!/Firefox/.test(navigator.userAgent)){a.persisted=true;void navigator.storage?.persist?.().catch?.(()=>{});}
-    }catch(e){if(epoch===a.epoch&&e?.name!=='AbortError'){a.last=snapshot;autosaveState90('not saved. '+errorText(e));}}
+    }catch(e){if(epoch===a.epoch&&e?.name!=='AbortError'){a.last=snapshot;autosaveState90('not saved',errorText(e));}}
     finally{a.saving=null;if(a.pending)a.timer??=setTimeout(()=>void flushAutosave90(),0);}
   })();
   return a.saving;
@@ -5913,11 +5921,12 @@ async function offerAutosave90(){
     // The saved on/off choice is read before anything can be stored.
     a.module??=await import('./video-autosave.mjs');
     if(a.choice===undefined){a.choice=a.on=a.module.autosaveChoice90();ui.on.checked=a.on;ui.on.disabled=false;autosaveState90(a.on?'on':'off');if(a.on)observeAutosave90();}
-    const rows=await(await autosaveStore90()).list();
+    const store=await autosaveStore90();void store.sweep().catch(()=>{});
+    const rows=await store.list();
     if(project().clips.length||draftJob){return;}
     a.offer=rows[0]??null;ui.offer.hidden=!a.offer;
     if(a.offer)ui.info.textContent=a.offer.clips+(a.offer.clips===1?' clip':' clips')+', saved '+new Date(a.offer.time).toLocaleString([],{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})+(a.offer.missing.length?'. '+a.offer.missing.length+' file(s) could not be kept and must be chosen again.':'.');
-  }catch(e){autosaveState90('not available. '+errorText(e));}
+  }catch(e){autosaveState90('not available',errorText(e));}
 }
 async function continueAutosave90(){
   const a=autosave90,ui=autosaveUI90(),row=a.offer;if(!ui||!row||busy()||loading)return;
@@ -5928,14 +5937,17 @@ async function continueAutosave90(){
     if(token!==generation||busy())throw new Error('The editor is busy. Try again.');
     await openDraftFile(new File([row.text],'saved-edit.json',{type:'application/json'}));
     if(!draftJob?.parsed)throw new Error($('draftStatus').textContent);
-    let ready=0;
+    let ready=0,problem='';
     for(const [i,s] of needed.entries()){
       ui.info.textContent='Checking file '+(i+1)+' of '+needed.length+'…';
-      if(files.has(s.id)&&await relinkDraftFile(files.get(s.id),s.id))ready++;
+      // A busy phone can fail to open a large video once; try it again.
+      const open=async()=>files.has(s.id)&&!!draftJob&&token===generation&&await relinkDraftFile(files.get(s.id),s.id);
+      if(await open()||await open())ready++;
+      else if(files.has(s.id)&&draftJob)problem=s.name+': '+$('draftStatus').textContent+' ';
     }
     if(token!==generation||!draftJob)throw new Error('Opening was cancelled. Your saved edit is still here.');
     if(ready<needed.length){
-      ui.offer.hidden=true;$('draftStatus').textContent=ready+' of '+needed.length+' files found. Choose the missing original file(s) below, then restore.';
+      ui.offer.hidden=true;$('draftStatus').textContent=problem+ready+' of '+needed.length+' files found. Choose the missing original file(s) below, then restore.';
       $('draftHeading')?.scrollIntoView({block:'start'});return;
     }
     // These are this browser's own copies of the originals, checked above.
@@ -5953,13 +5965,13 @@ async function deleteAutosave90(all){
     const store=await autosaveStore90();
     if(all){a.epoch++;clearTimeout(a.timer);a.timer=null;a.pending=null;await a.saving;await store.clear();a.id=null;a.revision=0;a.last=project();ui.offer.hidden=true;a.offer=null;autosaveState90('all saved edits deleted');}
     else{await store.remove(row.id);await offerAutosave90();}
-  }catch(e){ui.info.textContent=errorText(e);autosaveState90(errorText(e));}
+  }catch(e){ui.info.textContent=errorText(e);autosaveState90('not deleted',errorText(e));}
 }
 function initAutosave90(){
   const a=autosave90,ui=autosaveUI90();if(!ui)return;
   ui.on.addEventListener('change',()=>{
     a.on=ui.on.checked;const kept=a.module.rememberAutosave90(a.on);
-    clearTimeout(a.timer);a.timer=null;a.pending=null;autosaveState90(a.on?'on':'off. Edits already saved stay until you delete them.'+(kept?'':' This choice lasts for this visit only.'));if(a.on)observeAutosave90();
+    clearTimeout(a.timer);a.timer=null;a.pending=null;autosaveState90(a.on?'on':'off',a.on?'':'Edits already saved stay until you delete them.'+(kept?'':' This choice lasts for this visit only.'));if(a.on)observeAutosave90();
   });
   ui.open.addEventListener('click',()=>void continueAutosave90());
   ui.remove.addEventListener('click',()=>void deleteAutosave90(false));
