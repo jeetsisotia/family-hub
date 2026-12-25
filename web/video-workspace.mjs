@@ -70,7 +70,7 @@ function sliders(){
     const label=box.closest('label');if(!label||BOXES93.includes(box.id)||!(box.min!==''&&box.max!==''||SLIDE93[box.id]))continue;
     const min=()=>box.min===''?'0':box.min,max=()=>box.max===''?String(SLIDE93[box.id]):box.max,span=Number(max())-Number(min());
     const slide=make('input',{type:'range',min:min(),max:max(),step:Number(box.step)>0?box.step:span>20?'1':'.05'}),own=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value');
-    const name=[...label.childNodes].filter(n=>n.nodeType===3).map(n=>n.textContent).join('').trim();slide.setAttribute('aria-label',name+' slider');
+    const name=[...label.childNodes].filter(n=>n.nodeType===3).map(n=>n.textContent).join('').trim();slide.setAttribute('aria-label',name+' slider');if(!box.hasAttribute('aria-label'))box.setAttribute('aria-label',name);
     // The editor writes to the box directly, which fires no event.
     Object.defineProperty(box,'value',{configurable:true,enumerable:true,get(){return own.get.call(this);},set(v){own.set.call(this,v);slide.value=own.get.call(this)||min();}});
     slide.value=own.get.call(box)||min();
