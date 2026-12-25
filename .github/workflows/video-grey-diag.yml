@@ -27,9 +27,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        round: [1, 2, 3]
-        part: ['timeline 4-8', 'export 5-9']
-        exclude: [{round: 3, part: 'timeline 4-8'}]
+        round: [1, 2]
+        part: ['export 5-9']
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with: {ref: video-studio-picture-retry, persist-credentials: false}
