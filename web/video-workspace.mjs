@@ -18,6 +18,7 @@ const ICONS={
   text:'M5 7V4h14v3M12 4v16M9 20h6',effects:'M11 4l1.8 5.2L18 11l-5.2 1.8L11 18l-1.8-5.2L4 11l5.2-1.8zM18.500 3v4M16.500 5h4M19 16v4M17 18h4',
   adjust:'M4 7h9M17 7h3M15 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM4 17h3M11 17h9M9 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
   undo:'M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3',redo:'M15 14l5-5-5-5M20 9H10a6 6 0 0 0 0 12h3',
+  zoom:'M10.500 17a6.500 6.500 0 1 0 0-13 6.500 6.500 0 0 0 0 13zM15.500 15.500 20 20M8 10.500h5M10.500 8v5',
   full:'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',size:'M5 14l7-7 7 7',close:'M6 6l12 12M18 6 6 18',share:'M12 15V3M7.500 7.500 12 3l4.500 4.500M5 12v8h14v-8',back:'M19 12H5M11 6l-6 6 6 6'};
 const icon=name=>'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+ICONS[name]+'"/></svg>';
 const make=(tag,props={},...children)=>{const e=Object.assign(document.createElement(tag),props);e.append(...children);return e;};
@@ -146,7 +147,17 @@ export function startWorkspace91(editor){
   const button=(id,name,svg)=>{const b=make('button',{id,type:'button',className:'tool91',title:name,innerHTML:icon(svg)});b.setAttribute('aria-label',name);return b;};
   const lines=button('stageLine91','Hide timeline','line'),full=button('stageFull91','Full screen preview','full');
   for(const [id,name] of [['undo','Undo'],['redo','Redo']]){const b=$(id);b.innerHTML=icon(id);b.setAttribute('aria-label',name);b.title=name;b.classList.add('tool91');}
-  const controls=make('div',{className:'playbar91'},make('div',{className:'plays91'}),$('undo'),$('redo'),lines,full);
+  // Timeline zoom steps through the sizes the zoom list offers; both stay in step.
+  const zoom=button('zoom91','Timeline zoom','zoom'),sizes=$('visualZoom'),cuts=[['cutPrev91','Previous cut','prev','cutPrevious66'],['cutNext91','Next cut','next','cutNext66']].map(([id,name,svg,from])=>{
+    const b=button(id,name,svg),own=$(from);b.classList.add('wide93');b.addEventListener('click',()=>own.click());
+    const same=()=>{b.disabled=own.disabled;};same();new MutationObserver(same).observe(own,{attributes:true,attributeFilter:['disabled']});return b;});
+  const size=make('span',{className:'zoomsize93'});zoom.append(size);
+  const sized=()=>{const v=sizes.value;size.textContent=v==='1'?'':v+'×';zoom.setAttribute('aria-label','Timeline zoom, now '+(v==='1'?'the whole project':v+' times'));zoom.disabled=sizes.disabled;};
+  zoom.addEventListener('click',()=>{const all=[...sizes.options].map(o=>o.value);sizes.value=all[(all.indexOf(sizes.value)+1)%all.length];sizes.dispatchEvent(new Event('change',{bubbles:true}));sized();});
+  sizes.addEventListener('change',()=>setTimeout(sized));new MutationObserver(sized).observe(sizes,{attributes:true,attributeFilter:['disabled']});
+  // Clearing the project puts the size back without an event.
+  new MutationObserver(sized).observe($('visualRail'),{attributes:true,attributeFilter:['style']});sized();
+  const controls=make('div',{className:'playbar91'},make('div',{className:'plays91'}),...cuts,$('undo'),$('redo'),zoom,lines,full);
   const stage=make('section',{id:'stage91',className:'stage91'},screen,controls);stage.setAttribute('aria-label','Preview and timeline');
   // Timeline tools move to the panel, so only the timeline itself stays pinned.
   const tools=make('div',{id:'timelineTools91',className:'timelinetools91'});
