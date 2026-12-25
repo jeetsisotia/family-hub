@@ -8,7 +8,7 @@ test('standalone page has unique controls, local assets and direct separate dest
  for(const m of script.matchAll(/\$\('([^']+)'\)/g))assert.ok(ids.includes(m[1]),'Missing element '+m[1]);
  assert.match(html,/src="\.\/video-studio\.mjs"/);
  assert.match(html,/href="\.\/video-studio\.css"/);
- assert.match(file('local-studio.mjs'),/href="\.\/video-studio\.html"/);
+ assert.match(file('local-studio.mjs'),/href="\.\/video-studio\.html\?studio=new"/);
  assert.match(file('local-studio.mjs'),/mountLocalMedia\(container\)/);
  assert.doesNotMatch(html,/https?:\/\//);
 });
