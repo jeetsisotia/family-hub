@@ -1,7 +1,7 @@
 import { LIMITS, newProject, validateSource, validateFileSize, advanceRecordingBytes, addClip, editClip, splitClip, moveClip, removeClip,
   clipSpeed, clipDuration, totalDuration, buildTimeline, locateTimelineTime, timelineTimeForClip, appendHistory, unreferencedSourceIds, gradeFilter, setProjectAspect, projectFrameSize, fitFrame, exportPlan, originalCopyPlan, originalCopyFile, mediaFileType, pickMime, BASIC_KEYS, TONE_KEYS, NEUTRAL, applyTone } from './video-editor-core.mjs';
 import * as editorCore from './video-editor-core.mjs';
-import {verifyContainer55,recordedFrameTimes88,verifyRecordedFrames88,finalizeRecordedWebm82,compatibilityPreset55,verificationLabel55,compatibility90} from './video-export-verify.mjs';
+import {verifyContainer55,longestPause92,recordedFrameTimes88,verifyRecordedFrames88,finalizeRecordedWebm82,compatibilityPreset55,verificationLabel55,compatibility90} from './video-export-verify.mjs';
 
 const $ = id => document.getElementById(id), player=$('player'), canvas=$('preview');
 const sources=new Map();
@@ -798,7 +798,9 @@ function exportChoice(){
       return {mode:p.clips.length>1?'sequence':'speed',plan,mime:fit(plan)};
     }
     if(p.clips.some(c=>c.rampStep)){
-      const plan=optimize(editorCore.experimentalRampExportPlan(p));if(!plan.segments.every(s=>sources.has(s.clip.source.id)))return reject('Missing source media. Relink the original files.');
+      if(!exactHere92())return reject(noExact92);
+      const plan=optimize(editorCore.experimentalRampExportPlan(p));if(plan.requirePowerEfficient)return reject('A changed speed cannot use power-efficient encoding. Choose Browser-managed.');
+      if(!plan.segments.every(s=>sources.has(s.clip.source.id)))return reject('Missing source media. Relink the original files.');
       return {mode:'ramp',plan,mime:fit(plan)};
     }
     if(typeof editorCore.audioExportPlan==='function'&&editorCore.hasAudioEdits(p)){
@@ -3352,10 +3354,11 @@ async function prepareDissolveFrames(previous,incoming,width,height,signal){
     if(probe.duration!==previous.source.duration||probe.videoWidth!==previous.source.width||probe.videoHeight!==previous.source.height)throw new Error('Previous clip metadata changed.');
     const scale=Math.min(1,320/Math.max(width,height));
     const w=Math.max(2,Math.round(width*scale)),h=Math.max(2,Math.round(height*scale));
+    const times=await pictureTimes92(previous.source.id,controller.signal);
     const count=Math.max(1,Math.ceil(duration*12)),rate=clipSpeed(previous),start=previous.end-duration*rate;
     for(let i=0;i<count;i++){
-      const at=Math.max(previous.start,Math.min(previous.end-.001,start+i/count*duration*rate));
-      await seekVideo(probe,at,controller.signal);signalCheck(controller.signal);
+      const at=inFrame92(Math.max(previous.start,Math.min(previous.end-.001,start+i/count*duration*rate)),previous.end);
+      await seekVideo(probe,at,controller.signal,.0005);signalCheck(controller.signal);await rightPicture92(probe,times,at,controller.signal);
       // These are generated, bounded frames, not encoded image imports.
       // A private canvas per sample avoids optional native ImageBitmap
       // conversion and contention with the shared still-image decoder.
@@ -4135,6 +4138,7 @@ async function recordSequence(plan,mime,signal,onProgress){
           blob=finalized;
         }
       }
+      await verifyRecordedSound92(blob,plan,signal);
       signalCheck(signal);diskTransferred=!!disk;return {blob,ext:type.toLowerCase().startsWith('video/mp4')?'mp4':'webm',duration:decodedDuration,verification,...(disk?{release:()=>disk.dispose()}: {})};
     }finally{unload(probe);URL.revokeObjectURL(url);}
   }catch(error){
@@ -4151,6 +4155,18 @@ async function recordSequence(plan,mime,signal,onProgress){
       closeSegment();try{mixOutput?.disconnect();}catch{}stream?.getTracks().forEach(t=>t.stop());dest?.stream.getTracks().forEach(t=>t.stop());
       out.width=out.height=1;await audio.close().catch(()=>{});
     }catch(e){if(disk&&diskTransferred)resultCleanup54=disk.dispose().catch(()=>{});throw e;}
+  }
+}
+// Refuse a silent recording of a project that has sound. Files over 64 MB are
+// not read back whole on a phone; exact rendering checks its sound at any size.
+async function verifyRecordedSound92(blob,plan,signal){
+  const Offline=window.OfflineAudioContext||window.webkitOfflineAudioContext;if(!Offline||blob.size>64*1024*1024)return;
+  const {audible92}=await import('./video-offline-export.mjs'),read=async file=>{const bytes=await file.arrayBuffer();signalCheck(signal);try{return await new Offline(2,1,44100).decodeAudioData(bytes);}catch{return null;}finally{signalCheck(signal);}};
+  const saved=await read(blob);if(!saved||audible92(saved,0,saved.duration,.001))return;
+  const heard=(plan.audioMix??(plan.segments??[{clip:plan.clip}]).map(s=>({source:s.clip.source,start:s.clip.start,end:s.clip.end,volume:s.clip.volume??1}))).filter(t=>t.volume>0&&!t.audio?.muted&&!t.audio?.keyframes?.length);
+  for(const id of new Set(heard.map(t=>t.source.id))){
+    const file=sources.get(id)?.file;if(!file||file.size>64*1024*1024)continue;const buffer=await read(file);
+    if(buffer&&heard.some(t=>t.source.id===id&&audible92(buffer,t.start,t.end,.02/t.volume)))throw new Error('The recording came out without sound. No file was saved.');
   }
 }
 // Preserve cancellation while identifying which native decoder operation
@@ -4221,16 +4237,40 @@ async function renderExport82(p,plan,mime,signal,onProgress){
 // 2/30 s showed the picture before it: every third one was repeated and the next
 // lost. One millisecond later is the same picture at any supported frame rate.
 const inFrame92=(time,end)=>Math.min(end-1e-6,time+.001);
+// A busy device can report a finished seek while the player still shows the
+// picture before it. Each picture carries its own time, so an old one is known
+// by its age: older than the longest pause between pictures around there.
+async function pictureTimes92(id,signal){
+  const file=sources.get(id)?.file;if(!file)return null;
+  try{const times=await recordedFrameTimes88(file,{format:/webm/i.test(file.type)||/\.webm$/i.test(file.name)?'webm':'mp4',signal});return times.length>1?times:null;}
+  catch{signalCheck(signal);return null;}
+}
+async function rightPicture92(video,times,at,signal){
+  if(!times||typeof window.VideoFrame!=='function')return;
+  const longest=longestPause92(times,at);
+  const shown=()=>{let f;try{f=new window.VideoFrame(video);return f.timestamp/1e6;}catch{return null;}finally{f?.close();}};
+  const old=t=>t!==null&&at-t>longest+.0005;
+  const settle=async(ms,done)=>{const until=performance.now()+ms;let t=shown();while(!done(t)&&performance.now()<until){await new Promise(resolve=>setTimeout(resolve,4));signalCheck(signal);t=shown();}return t;};
+  const first=await settle(150,t=>!old(t));if(!old(first))return;
+  // Go elsewhere and come back. The same picture again means the file really
+  // has nothing newer there, for example when its sound runs longer.
+  const away=at>.5?at-.5:Math.min(video.duration-.001,at+.5);
+  await seekVideo(video,away,signal,.0005);const other=await settle(1000,t=>t===null||t!==first);
+  await seekVideo(video,at,signal,.0005);const again=await settle(1000,t=>!old(t));
+  if(old(again)&&(again!==first||other===first))throw new Error('The player kept showing an older picture. No file was saved. Close other apps and try again.');
+}
 async function recordOffline52(plan,mime,signal,onProgress){
   editorCore.validateRecordingSize51(plan);
   const mod=await import('./video-offline-export.mjs'),out=document.createElement('canvas');out.width=plan.width;out.height=plan.height;
-  let video=null,index=-1,transition=null,disk=null,kept=false;
+  let video=null,index=-1,transition=null,disk=null,kept=false,times=null;const known=new Map();
   const close=()=>{transition?.frames.forEach(f=>f.close());transition=null;if(video)unload(video);video=null;};
   try{
     let audio=null;
     if(plan.offlineAudio53){
       const pcm=plan.stream54||plan.blockAudio88?await mod.longAudio86(plan,id=>{const file=sources.get(id)?.file;if(!file)throw new Error('Source missing.');return file;},{signal}):await localExportAudioWork(inner=>renderExportAudio(plan,inner,true),signal);
-      audio=await mod.encodeAudio53(plan,pcm,{format:mime.slice(6),signal,onProgress:x=>onProgress?.(x*.15)});
+      const meter=mod.loudness92();
+      audio=await mod.encodeAudio53(plan,mod.meteredPcm92(pcm,meter),{format:mime.slice(6),signal,onProgress:x=>onProgress?.(x*.15)});
+      await mod.verifySound92(audio,meter,{format:mime.slice(6),signal});
     }
     if(plan.stream54){
       const storage=await import('./video-export-storage.mjs');
@@ -4247,11 +4287,13 @@ async function recordOffline52(plan,mime,signal,onProgress){
         video=document.createElement('video');video.preload='auto';video.muted=true;video.playsInline=true;
         await offlineDecodeStep75('Offline source '+(f.index+1)+' metadata',signal,()=>loadVideo(video,src.url,signal));
         if(video.videoWidth!==clip.source.width||video.videoHeight!==clip.source.height||video.duration+.005<clip.end)throw new Error('Source metadata changed.');
+        if(!known.has(clip.source.id))known.set(clip.source.id,await pictureTimes92(clip.source.id,signal));times=known.get(clip.source.id);
         index=f.index;
       }
       const at=inFrame92(f.sourceTime,clip.end);
       await offlineDecodeStep75('Offline source '+(f.index+1)+' frame '+f.timestamp+' µs',signal,()=>seekVideo(video,at,signal,.0005));
       signalCheck(signal);if(video.seeking||Math.abs(video.currentTime-at)>.05)throw new Error('Offline frame could not be decoded.');
+      await rightPicture92(video,times,at,signal);
       const decoded=await acquireDecoderFrame81(video,clip.source,at,signal);
       try{if(!(transition?drawFrame(decoded.source,out,clip,transition):drawFrame(decoded.source,out,clip)))throw new Error('Offline frame could not be decoded.');}finally{decoded.release();}
       return out;

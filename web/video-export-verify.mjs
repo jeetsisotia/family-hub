@@ -206,11 +206,18 @@ export async function recordedFrameTimes88(blob,{format,signal}={}){
   }else fail('invalid output size or format.');
   return times.sort((a,b)=>a-b);
 }
-// At least two thirds of the requested pictures, and no visible freeze.
+// Longest time one picture stays up within half a second of a moment.
+export function longestPause92(times,at){
+  let longest=0;for(let i=1;i<times.length;i++)if(times[i]>=at-.5&&times[i-1]<=at+.5)longest=Math.max(longest,times[i]-times[i-1]);
+  return longest||Math.max(0,times.at(-1)-times.at(-2));
+}
+// At least two thirds of the requested pictures, and no visible freeze. A file
+// called 60 FPS must hold 95% of them, or it is rendered exactly or refused.
 export function verifyRecordedFrames88(times,{duration,fps=30}){
   let gap=0;for(let i=1;i<times.length;i++)gap=Math.max(gap,times[i]-times[i-1]);
   const edge=times.length?Math.max(times[0],duration-times.at(-1)):duration;
-  if(times.length<Math.floor(duration*fps*2/3)||gap>.25||edge>.4)
+  const fast=fps>30;
+  if(times.length<Math.floor(duration*fps*(fast?.95:2/3))||gap>(fast?.1:.25)||edge>.4)
     throw new Error('The recording lost pictures ('+times.length+' of '+Math.round(duration*fps)+' frames, longest freeze '+Math.max(gap,edge).toFixed(2)+' s). No file was saved.');
   return {frames:times.length,gap,edge};
 }

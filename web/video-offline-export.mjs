@@ -377,7 +377,7 @@ export async function encodeAudio53(plan,pcm,{format,signal,onProgress=()=>{},En
     const muxDescription=format==='mp4'?aacSpecificConfig53(description):description;
     // Count native surplus relative to the actual input, not the
     // project duration: the explicit prefix is not encoder priming.
-    const surplus=packets.length-Math.ceil((samples+prefix)/step)-tail83;
+    const surplus=packets.length-Math.ceil((samples+prefix)/step)-tail83,done=(...args)=>({...validateAudio53(...args),...(description?{cookie92:description}:{})});
     const first=packets[0]?.timestamp;
     if(format==='mp4'&&(!Number.isSafeInteger(first)||first>0||first< -120000))throw Error('Invalid audio encoder start timestamp.');
     const shift=offset=>packets.map(p=>({...p,timestamp:p.timestamp-Math.round(offset*1e6/48000)}));
@@ -387,7 +387,7 @@ export async function encodeAudio53(plan,pcm,{format,signal,onProgress=()=>{},En
       // Calibrate using the verified native cookie and, if the decoder
       // rejects that wrapper, the validated standards-compliant ASC.
       const delay=await calibrateAac53(config,description,surplus,{Encoder,Data,Decoder,Chunk,signal});check(signal);
-      return validateAudio53(plan,{description:muxDescription,packets:shift(delay+prefix)},format,{trimSilentTail:true});
+      return done(plan,{description:muxDescription,packets:shift(delay+prefix)},format,{trimSilentTail:true});
     }
     // Some encoders delay the sound yet emit no extra packet and report no
     // delay (WebKit on Linux: 1600 samples). Assuming zero would save a file
@@ -397,13 +397,73 @@ export async function encodeAudio53(plan,pcm,{format,signal,onProgress=()=>{},En
       // The first pass already filled the bar; the second must not move it back.
       if(!tail83)return encodeAudio53(plan,pcm,{format,signal,Encoder,Data,Decoder,Chunk,tail83:AAC_TAIL83});
       const delay=await calibrateAac53(config,description,0,{Encoder,Data,Decoder,Chunk,signal});check(signal);
-      return validateAudio53(plan,{description:muxDescription,packets:shift(delay+prefix)},format,{trimSilentTail:true,tailBlocks:AAC_TAIL83});
+      return done(plan,{description:muxDescription,packets:shift(delay+prefix)},format,{trimSilentTail:true,tailBlocks:AAC_TAIL83});
     }
     if(tail83)throw Error('AAC encoder delay changed between passes.');
-    return validateAudio53(plan,{description:muxDescription,packets:prefix?shift(prefix):packets},format,{trimSilentTail:format==='webm'});
+    return done(plan,{description:muxDescription,packets:prefix?shift(prefix):packets},format,{trimSilentTail:format==='webm'});
   }finally{try{encoder.close();}catch{}}
 }
 
+// W92: is the sound that was mixed still there after encoding? Loudness of the
+// mix is noted while it is read, in 50 ms steps, and compared with the encoded
+// sound decoded again. Only loudness is kept, so length does not cost memory.
+const BIN92=2400;
+export function loudness92(){
+  const bins=[];
+  const add=(at,left,right)=>{for(let i=0;i<left.length;i++){const k=Math.floor((at+i)/BIN92);if(k<0)continue;const b=bins[k]??=[0,0,0,0,0];b[0]++;b[1]+=left[i];b[2]+=left[i]*left[i];b[3]+=right[i];b[4]+=right[i]*right[i];}};
+  // Power around the mean: a constant offset is not sound and codecs remove it.
+  const power=(from,to)=>{let n=0,sum=0;for(let k=Math.max(0,from);k<to;k++){const b=bins[k];if(!b)continue;n+=b[0];sum+=Math.max(0,b[2]-b[1]*b[1]/b[0])+Math.max(0,b[4]-b[3]*b[3]/b[0]);}return n?sum/(2*n):0;};
+  return {add,power,reset(){bins.length=0;},get length(){return bins.length;}};
+}
+export function meteredPcm92(pcm,meter){
+  const at=async(start,n)=>pcm.read?await pcm.read(start,n):[0,1].map(c=>pcm.getChannelData(c).subarray(start,start+n));
+  // A second encoding pass starts again at zero.
+  return {sampleRate:pcm.sampleRate,numberOfChannels:pcm.numberOfChannels,length:pcm.length,read:async(start,n)=>{const got=await at(start,n);if(start===0)meter.reset();meter.add(start,got[0],got[1]);return got;}};
+}
+// Every half second that is audible in the mix must be audible in the file, and
+// nowhere may the file be much louder. 0.1 s of slack covers codec delay.
+export function compareLoudness92(mix,file){
+  const span=10,best=(x,k,to)=>Math.max(...[-2,-1,0,1,2].map(d=>x.power(k+d,to+d)));
+  for(let k=0;k<mix.length;k+=span){
+    const to=Math.min(mix.length,k+span),want=mix.power(k,to);
+    if(want>1e-5&&best(file,k,to)<want/4)throw new Error('The sound is missing or too quiet at '+(k*BIN92/48000).toFixed(1)+' s in the finished file. No file was saved.');
+    const got=file.power(k,to);
+    if(got>1e-3&&got>best(mix,k,to)*10)throw new Error('The sound is wrong at '+(k*BIN92/48000).toFixed(1)+' s in the finished file. No file was saved.');
+  }
+}
+export async function verifySound92(audio,meter,{format,signal,Decoder=globalThis.AudioDecoder,Chunk=globalThis.EncodedAudioChunk}={}){
+  if(typeof Decoder!=='function'||typeof Chunk!=='function')return false;
+  const step=format==='mp4'?1024:960,first=Math.round((audio.packets[0]?.timestamp??0)*48000/1e6);
+  const decode=async description=>{
+    const file=loudness92();let at=first,problem=null;
+    const decoder=new Decoder({error:e=>{problem??=e;},output:frame=>{try{
+      if(problem)return;const n=frame.numberOfFrames,ch=[new Float32Array(n),new Float32Array(n)];
+      if(frame.sampleRate!==48000||frame.numberOfChannels!==2)throw new Error('Unexpected decoded sound.');
+      for(let c=0;c<2;c++)frame.copyTo(ch[c],{planeIndex:c,format:'f32-planar'});file.add(at,ch[0],ch[1]);at+=n;
+    }catch(e){problem=e;}finally{frame.close();}}});
+    try{
+      decoder.configure({codec:format==='mp4'?'mp4a.40.2':'opus',sampleRate:48000,numberOfChannels:2,...(description?{description}:{})});
+      for(let i=0;i<audio.packets.length;i++){
+        check(signal);if(problem)throw problem;decoder.decode(new Chunk({type:'key',timestamp:Math.round(i*step*1e6/48000),data:audio.packets[i].data}));
+        const deadline=Date.now()+12000;while(decoder.decodeQueueSize>=32){check(signal);if(problem)throw problem;if(Date.now()>deadline)throw new Error('Sound check timed out.');await new Promise(resolve=>setTimeout(resolve,4));}
+      }
+      await bounded(decoder.flush(),signal);check(signal);if(problem)throw problem;return file;
+    }finally{try{decoder.close();}catch{}}
+  };
+  // Older WebKit reads only its own wrapped cookie, newer only the standard one.
+  const cookies=[audio.description,audio.cookie92].filter((x,i,all)=>x&&all.indexOf(x)===i);let file=null;
+  for(const description of cookies.length?cookies:[null])try{file=await decode(description);break;}catch(error){check(signal);}
+  // A browser that cannot decode its own sound proves nothing either way.
+  if(!file)return false;
+  compareLoudness92(meter,file);return true;
+}
+// W92: a real-time recording can come out silent when the browser stops its
+// sound clock. Say so only when a source is proven to have sound there.
+export function audible92(buffer,start=0,end=buffer.duration,floor=.01){
+  const from=Math.max(0,Math.floor(start*buffer.sampleRate)),to=Math.min(buffer.length,Math.ceil(end*buffer.sampleRate));
+  for(let c=0;c<buffer.numberOfChannels;c++){const x=buffer.getChannelData(c);for(let i=from;i<to;i++)if(Math.abs(x[i])>floor)return true;}
+  return false;
+}
 // W86: sound for long exports, straight from the source file. decodeAudioData
 // needs the whole recording in memory, too much for a phone. Read the MP4/MOV
 // sample table, decode AAC-LC in short blocks, and place it by the file's own
