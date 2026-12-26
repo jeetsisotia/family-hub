@@ -7,16 +7,16 @@ import {fileURLToPath} from 'node:url';
 import {writeFileSync} from 'node:fs';
 export const GROUPS68=Object.freeze({
  smoke:[['release-w68'],['layout'],['service-worker-w69']],
- timeline:[['roll'],['roll','--w62'],['roll','--w64'],['motion'],['media-w61'],['recovery-w63'],['autosave-w90'],['gallery-w93'],['workspace-w91'],['looks-w93'],['compare-w93'],['notices-w94'],['jump-w94'],['accuracy-w95'],['light-w95'],['dissolve-w95'],['photos-w95'],['overlay-w95']],
+ timeline:[['roll'],['roll','--w62'],['roll','--w64'],['motion'],['media-w61'],['recovery-w63'],['autosave-w90'],['gallery-w93'],['workspace-w91'],['looks-w93'],['compare-w93'],['notices-w94'],['jump-w94'],['accuracy-w95'],['light-w95'],['dissolve-w95'],['photos-w95'],['overlay-w95'],['colour-w96']],
  audioText:[['audio'],['audio','--w59'],['text'],['text','--w57'],['text-w39'],['text-w39','--w60'],['transcript-w40']],
  effects:[['grade'],['auto-edit'],['smart-w41'],['effects-w42'],['effects-w42','--w58'],['mask-w43'],['repair-w44'],['layers'],['stall-recovery']],
  color:[['enhance-w45'],['restore-w46'],['color-w47'],['color-w48'],['color-w49'],['color-w50'],['basic-colour-w92']],
  export:[['export'],['export-w51'],['export-w54','--width=390'],['export-w54','--width=1280'],['export-w54','--slow'],['export-w55'],['format-w90'],['sync-w91'],['speed-mix-w92'],['breaks-w92']],
- offline:[['offline-w52'],['offline-w53'],['sequence'],['sequence','--speed'],['offline-dissolve'],['slow-device','--width=390'],['slow-device','--width=1280'],['offline-iphone-w86'],['reverse-w93'],['framing-w93']]
+ offline:[['offline-w52'],['offline-w53'],['sequence'],['sequence','--speed'],['offline-dissolve'],['slow-device','--width=390'],['slow-device','--width=1280'],['offline-iphone-w86'],['reverse-w93'],['framing-w93','--shapes'],['framing-w93','--rest']]
 });
 // These fixtures can run one engine per job. A half passes only for the engine
 // it was asked to run; the workflow must require both halves of every case.
-export const SPLIT68=Object.freeze(['sequence','motion','offline-dissolve','export-w54','slow-device','compare-w93','notices-w94','jump-w94','accuracy-w95','light-w95','dissolve-w95','photos-w95','overlay-w95','reverse-w93','framing-w93']);
+export const SPLIT68=Object.freeze(['sequence','motion','offline-dissolve','export-w54','slow-device','compare-w93','notices-w94','jump-w94','accuracy-w95','light-w95','dissolve-w95','photos-w95','overlay-w95','colour-w96','reverse-w93','framing-w93']);
 export function result68(caseName,result,engine=null){
  const output=String(result.stdout??'')+'\n'+String(result.stderr??'');
  const skips=output.split(/\r?\n/).filter(line=>/^SKIP\b/i.test(line));
@@ -42,8 +42,9 @@ export function selectCases68(group,selection='all'){
 // leave it running beside the next one. On a macOS CI machine Safari's helpers
 // belong to the system, not to the case; there, everything the case added is
 // found by the folder the test browsers live in.
+// The list has a limit of its own: the deadline below must never wait for it.
 function processes93(){
- const out=spawnSync('ps',['-Ao','pid=,ppid=,command='],{encoding:'utf8',maxBuffer:16*1024*1024}).stdout??'';
+ const out=spawnSync('ps',['-Ao','pid=,ppid=,command='],{encoding:'utf8',maxBuffer:16*1024*1024,timeout:10000,killSignal:'SIGKILL'}).stdout??'';
  return [...out.matchAll(/^ *(\d+) +(\d+) +(.*)$/gm)].map(m=>({pid:+m[1],ppid:+m[2],browser:/[/\\]ms-playwright[/\\]/.test(m[3])}));
 }
 function leftovers93(root,before){

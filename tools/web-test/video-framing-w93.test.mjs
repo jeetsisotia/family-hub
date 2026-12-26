@@ -53,3 +53,16 @@ test('a small clip keeps the share it has in the saved file at every preview siz
  // The size is the one the export itself would choose.
  for(const profile of ['compact','balanced','standard','fullhd']){const {width,height}=m.fileSize93(p,profile);assert.deepEqual({width,height},m.projectFrameSize(p,c,m.EXPORT51_PROFILES[profile].edge));}
 });
+test('W96 a small video can be enlarged up to the edges; plain Fit keeps its size',()=>{
+ const big=c=>place(c,640,360,1920,1080);
+ assert.deepEqual(big({}).fit,{width:640,height:360,left:640,top:360},'saved projects look as before');
+ assert.deepEqual(big({framing:{mode:'enlarge'}}),{fit:{width:1920,height:1080,left:0,top:0},crop:{x:0,y:0,width:640,height:360}});
+ assert.deepEqual(place({framing:{mode:'enlarge'}},320,180).fit,{width:720,height:405,left:0,top:437});
+ for(const [w,h] of [[1280,720],[1920,1080],[1080,1920]])assert.deepEqual(place({framing:{mode:'enlarge'}},w,h).fit,m.fitFrame(w,h,720,1280),'a large video stays as with Fit');
+ assert.equal(m.backdropRect93({framing:{mode:'enlarge'}},320,180,720,1280),null);
+ // The preview is drawn smaller than the file and must show the same share.
+ assert.deepEqual(m.asInFile93({width:1920,height:1080},()=>m.clipFit93({framing:{mode:'enlarge'}},640,360,960,540)),{width:960,height:540,left:0,top:0});
+ const p=m.setFraming93(project(),'b',{mode:'enlarge'}),text=serializeVideoDraft(p);assert.deepEqual(parseVideoDraft(text).project.clips[1].framing,{mode:'enlarge'});
+ assert.equal(m.sequenceRenderPlan(p).segments[1].clip.framing.mode,'enlarge');assert.throws(()=>m.setFraming93(p,'a',{mode:'enlarge',x:0}));
+ assert.equal(Object.hasOwn(m.setFraming93(p,'b',{mode:'fit'}).clips[1],'framing'),false);
+});

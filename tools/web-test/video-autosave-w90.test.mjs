@@ -32,3 +32,9 @@ test('W95 a copied project gets a name that is free',async()=>{
  assert.equal(name('Trip'),'Trip copy');assert.equal(name('Trip',['Trip copy']),'Trip copy 2');assert.equal(name('Trip copy 2',['Trip copy','Trip copy 2']),'Trip copy 3');
  assert.equal(name(null),'Project copy');assert.ok(name('x'.repeat(60)).length<=60);
 });
+
+test('help texts agree that edits are saved automatically',()=>{
+  const html=readFileSync(new URL('../../web/video-studio.html',import.meta.url),'utf8');
+  assert.doesNotMatch(html,/projects are temporary on this page|Autosave is off on every new page|active edits are not saved/);
+  assert.match(html,/id="limits">With automatic saving on, your last 10 projects stay in this browser/);
+});

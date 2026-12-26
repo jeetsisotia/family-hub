@@ -3,8 +3,8 @@
 // ten-minute duration quota. Default recording is bounded in memory;
 // W54 adds an optional disk-backed real-time path.
 import {checkOrient93,isUpright93,orientedSize93,orient93} from './video-turn-reverse.mjs';
-import {ADVANCED_GRADE_KEYS,ADVANCED_GRADE_NEUTRAL,normalizeAdvancedGrade} from './video-grade-advanced.mjs';
-export {ADVANCED_GRADE_KEYS,ADVANCED_GRADE_NEUTRAL};
+import {ADVANCED_GRADE_KEYS,ADVANCED_GRADE_NEUTRAL,applyAdvancedGrade,normalizeAdvancedGrade} from './video-grade-advanced.mjs';
+export {ADVANCED_GRADE_KEYS,ADVANCED_GRADE_NEUTRAL,applyAdvancedGrade};
 export const LIMITS = Object.freeze({historyStates:31, recordingBytes:100*1024*1024,
   exportSeconds:60, maxEdge:4096, minClip:0.1});
 // W64: deterministic, weighted LRU for disposable derived media data.
@@ -1175,15 +1175,16 @@ export function fitFrame(width,height,outWidth,outHeight){
 // W93 framing of one clip inside the project shape. A clip without the record
 // fits whole with black around it, as before, so saved projects look the same.
 //  fill: covers the shape, cut at the edges; x and y choose which part stays.
+//  enlarge: whole picture, and a small one grows until it touches an edge pair.
 //  blur: whole picture in front of a blurred copy that covers the shape.
 //  crop: like fill, closer by zoom.
 // The preview, every export and the clip pictures use these same functions.
-export const FRAMING93=Object.freeze(['fit','fill','blur','crop']);
+export const FRAMING93=Object.freeze(['fit','enlarge','fill','blur','crop']);
 export function validateFraming93(c){
   if(!Object.hasOwn(c,'framing'))return null;
   const d=Object.getOwnPropertyDescriptor(c,'framing');if(!d?.enumerable||!Object.hasOwn(d,'value'))throw new Error('Invalid framing.');
   const v=d.value;if(!v||typeof v!=='object'||Array.isArray(v)||![Object.prototype,null].includes(Object.getPrototypeOf(v)))throw new Error('Invalid framing.');
-  const keys=v.mode==='blur'?['mode']:v.mode==='fill'?['mode','x','y']:v.mode==='crop'?['mode','x','y','zoom']:null;
+  const keys=v.mode==='blur'||v.mode==='enlarge'?['mode']:v.mode==='fill'?['mode','x','y']:v.mode==='crop'?['mode','x','y','zoom']:null;
   if(!keys||Reflect.ownKeys(v).length!==keys.length||!keys.every(k=>Object.hasOwn(v,k)))throw new Error('Invalid framing.');
   if(c.reframeKeys)throw new Error('Remove smart reframing before changing the framing.');
   return Object.freeze(Object.fromEntries(keys.map(k=>[k,k==='mode'?v.mode:k==='zoom'?finite(v.zoom,1,4,'framing zoom'):finite(v[k],0,1,'framing position')])));
@@ -1274,14 +1275,14 @@ function fitAsInFile93(w,h,outW,outH,most){
 export function clipFit93(c,w,h,outW,outH){
   if(c.reframeKeys||c.framing?.mode==='fill'||c.framing?.mode==='crop')return {width:outW,height:outH,left:0,top:0};
   // A blurred surround leaves no reason to keep a small clip small.
-  if(c.framing?.mode==='blur'){const scale=Math.min(outW/w,outH/h),width=Math.min(outW,Math.max(1,Math.round(w*scale))),height=Math.min(outH,Math.max(1,Math.round(h*scale)));return {width,height,left:Math.floor((outW-width)/2),top:Math.floor((outH-height)/2)};}
+  if(c.framing?.mode==='blur'||c.framing?.mode==='enlarge'){const scale=Math.min(outW/w,outH/h),width=Math.min(outW,Math.max(1,Math.round(w*scale))),height=Math.min(outH,Math.max(1,Math.round(h*scale)));return {width,height,left:Math.floor((outW-width)/2),top:Math.floor((outH-height)/2)};}
   if(fileFrame93)return fitAsInFile93(w,h,outW,outH,c.effects42?.enhance?.upscale?2:1);
   return c.effects42?.enhance?.upscale?fitFrameUpscale(w,h,outW,outH):fitFrame(w,h,outW,outH);
 }
 // Which part of the source is shown at this moment.
 export function clipCrop93(c,time,w,h,outW,outH){
   if(c.reframeKeys)return smartCropRect(c,time,w,h,outW,outH);
-  const base=c.framing&&c.framing.mode!=='blur'?coverRect93(w,h,outW,outH,c.framing):{x:0,y:0,width:w,height:h};
+  const base=c.framing&&!['blur','enlarge'].includes(c.framing.mode)?coverRect93(w,h,outW,outH,c.framing):{x:0,y:0,width:w,height:h};
   if(!c.motionKeys)return base;
   const inner=motionCrop(c,time,base.width,base.height);
   return {x:base.x+inner.x,y:base.y+inner.y,width:inner.width,height:inner.height};
@@ -1325,9 +1326,9 @@ export function sequenceExportPlan(p) {
 export function sequenceRenderPlan(p) {
   return validatedSequencePlan(p,true);
 }
-// Light sliders are calculated point by point. A recording runs against the
+// Light sliders and advanced colours are calculated point by point. A recording runs against the
 // clock and would lose pictures, so such a project is only rendered exactly.
-function light95(clips){return clips.some(c=>TONE_KEYS.some(k=>c.grade[k]))?{light95:true}:{};}
+function light95(clips){return clips.some(c=>c.advancedGrade||TONE_KEYS.some(k=>c.grade[k]))?{light95:true}:{};}
 function validatedSequencePlan(p,allowSpeed,maxSeconds=LIMITS.exportSeconds) {
   if(!Array.isArray(p?.clips)||!p.clips.length||Reflect.ownKeys(p).some(k=>!['clips','aspect','mediaBins'].includes(k)))
     throw new Error('Invalid project for export.');
@@ -1337,11 +1338,9 @@ function validatedSequencePlan(p,allowSpeed,maxSeconds=LIMITS.exportSeconds) {
   const clips=p.clips.map(c=>{
     const hasSpeed=c&&Object.hasOwn(c,'speed');
     if(hasSpeed&&!allowSpeed)throw new Error('Speed-adjusted export is held until playback and audio quality are verified.');
-    if(c&&(Object.hasOwn(c,'advancedGrade')||'advancedGrade' in c)){
-      clipAdvancedGrade(c);
-      throw new Error('Advanced grade export is held until frame-rate and colour quality are verified.');
-    }
-    if(!c||Reflect.ownKeys(c).length!==knownClipKeys.length+(hasSpeed?1:0)+['visualLayers','visualEffects','motionKeys','rampStep','textCues','reframeKeys','framing','orient','effects42'].filter(k=>Object.hasOwn(c,k)).length||!knownClipKeys.every(k=>Object.hasOwn(c,k)))
+    // Refuses a broken record before anything is drawn with it.
+    if(c&&(Object.hasOwn(c,'advancedGrade')||'advancedGrade' in c))clipAdvancedGrade(c);
+    if(!c||Reflect.ownKeys(c).length!==knownClipKeys.length+(hasSpeed?1:0)+['advancedGrade','visualLayers','visualEffects','motionKeys','rampStep','textCues','reframeKeys','framing','orient','effects42'].filter(k=>Object.hasOwn(c,k)).length||!knownClipKeys.every(k=>Object.hasOwn(c,k)))
       throw new Error('Unsupported clip edits.');
     identifier(c.id);const source=validateSource(c.source);
     const signature=JSON.stringify(source);
@@ -1354,7 +1353,7 @@ function validatedSequencePlan(p,allowSpeed,maxSeconds=LIMITS.exportSeconds) {
     const volume=finite(c.volume,0,1,'volume');
     if(typeof c.title!=='string'||c.title.length>120)throw new Error('Invalid title.');
     const speed=clipSpeed(c);if(Object.hasOwn(c,'rampStep')&&c.rampStep!==true)throw new Error('Invalid speed ramp marker.');
-    return {id:c.id,source,start:c.start,end:c.end,grade:adjustments,volume,title:c.title,...(speed===1?{}:{speed}),...(Object.hasOwn(c,'visualLayers')?{visualLayers:validateVisualLayers(c)}:{}),...(c.textCues?{textCues:validateTextCues(c)}:{}),...(Object.hasOwn(c,'visualEffects')?{visualEffects:clipVisualEffects(c)}:{}),...(Object.hasOwn(c,'motionKeys')?{motionKeys:validateMotionKeys(c)}:{}),...(Object.hasOwn(c,'reframeKeys')?{reframeKeys:validateReframeKeys(c)}:{}),...(Object.hasOwn(c,'framing')?{framing:validateFraming93(c)}:{}),...(Object.hasOwn(c,'orient')?{orient:validateOrient93(c)}:{}),...(Object.hasOwn(c,'effects42')?{effects42:validateClipTools(c)}:{}),...(c.rampStep?{rampStep:true}:{})};
+    return {id:c.id,source,start:c.start,end:c.end,grade:adjustments,volume,title:c.title,...(speed===1?{}:{speed}),...(Object.hasOwn(c,'advancedGrade')?{advancedGrade:clipAdvancedGrade(c)}:{}),...(Object.hasOwn(c,'visualLayers')?{visualLayers:validateVisualLayers(c)}:{}),...(c.textCues?{textCues:validateTextCues(c)}:{}),...(Object.hasOwn(c,'visualEffects')?{visualEffects:clipVisualEffects(c)}:{}),...(Object.hasOwn(c,'motionKeys')?{motionKeys:validateMotionKeys(c)}:{}),...(Object.hasOwn(c,'reframeKeys')?{reframeKeys:validateReframeKeys(c)}:{}),...(Object.hasOwn(c,'framing')?{framing:validateFraming93(c)}:{}),...(Object.hasOwn(c,'orient')?{orient:validateOrient93(c)}:{}),...(Object.hasOwn(c,'effects42')?{effects42:validateClipTools(c)}:{}),...(c.rampStep?{rampStep:true}:{})};
   });
   const snapshot={...p,clips},timeline=buildTimeline(snapshot);
   const duration=finite(timeline.duration,1,maxSeconds,'export duration (1–'+maxSeconds+'s)');
