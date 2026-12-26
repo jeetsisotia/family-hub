@@ -36,7 +36,8 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright@1.62.1
-      - run: npx playwright install chromium webkit
+      - run: |
+          for i in 1 2 3 4; do node -e 'const c=require("child_process").spawn("npx",["playwright","install","webkit"],{stdio:"inherit",detached:true});const t=setTimeout(()=>{process.kill(-c.pid,"SIGKILL");process.exit(1)},120000);c.on("exit",x=>{clearTimeout(t);process.exit(x??1)})' && exit 0; echo "again"; done; exit 1
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: video-native-tools
