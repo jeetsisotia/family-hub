@@ -19,7 +19,7 @@ import { splitParties, splitMemberFields, splitPartyName, splitBalance, splitPay
 import { financePlan, withFinanceDocuments, categoryMergePlan, normCategory, orderCategories, reorderCategories, purchaseNetAmount, isPosted, canChangePostingStatus, postingStatusChange, touchesAccount, touchesCard, refundChange, hasRefundLink, recurringSuggestions, matchImportedRenewal, generatedDueId, renewalRefundPurchase, renewalReviewOptions, subscriptionPayments, reconcileTransfer, duplicateReferenceCandidates, duplicateReviewChange, transactionNotesFields, transactionTagChange, transactionReviewGroups, merchantHistory, recordKey, instrumentHasHistory, paise, endOfDay } from "./finance-tools.mjs";
 import { loadReceipt, receiptKey, removeReceipt, saveReceipt } from "./transaction-receipt.mjs";
 import { mountFinancePanel } from "./finance-panel.mjs";
-import { healthPlan, withHealthDocuments, medicineFrequency } from "./health-tools.mjs";
+import { healthPlan, withHealthDocuments, medicineFrequency, medicineHistoryPatch } from "./health-tools.mjs";
 import { mountHealthPanel } from "./health-panel.mjs";
 import { createDataAdapter, mountDataPanel } from "./data-panel.mjs";
 import { lifePlan, withLifeDocuments } from "./life-tools.mjs";
@@ -5549,7 +5549,8 @@ function openRecord(type, rec, suggestion = null) {
   const selectedPrivate = suggestion ? suggestion._private : rec ? !!rec._private : !S.familyId || sp.privateDefault || S.space === "personal" || !canWriteRecord(false, type);
   const choices = panelState().items.filter(item => !!item._private === !!selectedPrivate);
   $("recFields").innerHTML = sp.fields.map(([key, label, kind, required]) => {
-    const value = draft[key], meta = sp.fieldMeta?.[key] || {};
+    // A saved medicine without a food instruction shows "—": the first choice would be saved as one nobody entered.
+    const value = type === "medicine" && key === "food" && rec ? draft[key] ?? "" : draft[key], meta = sp.fieldMeta?.[key] || {};
     const attributes = [meta.min != null ? `min="${meta.min}"` : "", meta.max != null ? `max="${meta.max}"` : "", meta.maxLength != null ? `maxlength="${meta.maxLength}"` : "", meta.pattern ? `pattern="${esc(meta.pattern)}"` : "", meta.inputMode ? `inputmode="${meta.inputMode}"` : "", required ? "required" : ""].join(" ");
     let input;
     if (Array.isArray(kind)) input = `<select data-k="${key}" ${required ? "required" : ""}>${resolveFieldOptions(type, key, { items: choices, currentValue: value }).map(option => `<option ${String(value ?? "") === option ? "selected" : ""} value="${esc(option)}">${esc(option || "—")}</option>`).join("")}</select>`;
@@ -5640,6 +5641,8 @@ async function saveCatalogRecord(editor, values, privateScope) {
     if (rec) {
       const fresh = sourceSnap.exists() ? sourceSnap.data() : null;
       assertUnchangedRecord(type, rec, fresh);
+      // Earlier days keep the schedule they were taken under; a change applies from today (as in ModuleScreen on Android).
+      if (type === "medicine") values = { ...values, ...medicineHistoryPatch(fresh, values) };
       if (privateScope !== !!rec._private) {
         if (Object.keys(fresh.renewalClaims || {}).length) throw new Error("Unlink recorded renewals before moving this subscription.");
         const targetSnap = await transaction.get(destination); assertMutationScope(scope);
