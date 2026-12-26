@@ -565,13 +565,11 @@ export function compareLoudness92(mix,file){
 }
 export async function verifySound92(audio,meter,{format,signal,Decoder=globalThis.AudioDecoder,Chunk=globalThis.EncodedAudioChunk}={}){
   if(audio.own99){// Our own sound must be proven by the browser's decoder, or no file is saved.
-    const Context=globalThis.OfflineAudioContext??globalThis.webkitOfflineAudioContext,own=await import('./video-aac.mjs');check(signal);
-    let heard;try{heard=await bounded(new Context(2,1,48000).decodeAudioData(own.adts99(audio.packets).buffer),signal,30000);}
-    catch{check(signal);throw new Error('The finished sound could not be decoded. No file was saved.');}
-    // A decoder may drop the silent first block, or more, by itself.
-    if(heard.sampleRate!==48000||heard.length<audio.samples-4800)throw new Error('The finished sound is too short. No file was saved.');
-    const file=loudness92(),dropped=Math.max(0,audio.packets.length*audio.step-heard.length);
-    file.add(dropped-audio.priming,heard.getChannelData(0),heard.getChannelData(Math.min(1,heard.numberOfChannels-1)));
+    const own=await import('./video-aac.mjs'),file=loudness92(),data=audio.packets.map(p=>p.data);
+    try{
+      // In pieces of 21 seconds, so that a long one does not fill the memory.
+      for(let i=0;i<data.length;i+=1000){const from=Math.max(0,i-4),n=Math.min(1000,data.length-i),pcm=await own.decodeAac99(data.slice(from,i+n+2),i-from,n,{signal});file.add(i*audio.step-audio.priming,pcm[0],pcm[1]);}
+    }catch{check(signal);throw new Error('The finished sound could not be decoded. No file was saved.');}
     compareLoudness92(meter,file);return true;
   }
   if(typeof Decoder!=='function'||typeof Chunk!=='function')return false;
@@ -671,14 +669,24 @@ export async function sourceAudio86(file){
     if(list.length){skip=list[0].media;if(list[0].span>0)end=skip+Math.round(list[0].span*rate);}}
   return {file,config:{codec:'mp4a.40.2',sampleRate:rate,numberOfChannels:channels,description:d.slice(q,q+2)},rate,channels,count,offsets,sizes,skip,delay,end:Math.min(end,count*AAC86)};
 }
+async function readPackets86(a,from,to,signal,use){
+  for(let i=from;i<to;){// Read neighbouring samples together; skip long video runs.
+    let j=i+1;while(j<to&&a.offsets[j]>=a.offsets[j-1]&&a.offsets[j]-a.offsets[i]<262144)j++;
+    const base=a.offsets[i],bytes=new Uint8Array(await a.file.slice(base,a.offsets[j-1]+a.sizes[j-1]).arrayBuffer());check(signal);
+    for(;i<j;i++)use(i,bytes.subarray(a.offsets[i]-base,a.offsets[i]-base+a.sizes[i]));
+  }
+}
 // 48 kHz stereo reader over the clips of a long plan. Holds two short decoded
 // blocks per source at most.
 export async function longAudio86(plan,sourceFile,{signal,Decoder=globalThis.AudioDecoder,Chunk=globalThis.EncodedAudioChunk}={}){
-  if(typeof Decoder!=='function'||typeof Chunk!=='function')throw new Error('Block audio decoding is unavailable in this browser.');
+  // Safari before 26 has no sound decoder either. decodeAudioData then reads the
+  // same short blocks, at the place measured in video-aac.mjs.
+  const own=Decoder===undefined&&typeof (globalThis.OfflineAudioContext??globalThis.webkitOfflineAudioContext)==='function'?await import('./video-aac.mjs'):null;
+  if(!own&&(typeof Decoder!=='function'||typeof Chunk!=='function'))throw new Error('Block audio decoding is unavailable in this browser.');
   const tracks=new Map(),length=Math.round(plan.duration*plan.fps)*48000/plan.fps;
   for(const s of plan.segments){const id=s.clip.source.id;if(!(s.speed>=.25&&s.speed<=4))throw new Error('Unsupported clip speed.');if(s.clip.volume>0&&!tracks.has(id)){
     const a=await sourceAudio86(sourceFile(id));check(signal);
-    if(a){if(typeof Decoder.isConfigSupported==='function'&&!(await bounded(Decoder.isConfigSupported(a.config),signal))?.supported)throw noAudio86('unsupported AAC');
+    if(a){if(typeof Decoder?.isConfigSupported==='function'&&!(await bounded(Decoder.isConfigSupported(a.config),signal))?.supported)throw noAudio86('unsupported AAC');
       let g=48000,h=a.rate;while(h)[g,h]=[h,g%h];a.up=48000/g;a.down=a.rate/g;a.blocks=new Map();
       if(a.rate!==48000){// Windowed-sinc filter bank, one row per output phase.
         a.bank=new Float32Array(a.up*2*TAPS86);for(let p=0;p<a.up;p++){let sum=0;for(let k=0;k<2*TAPS86;k++){const x=k-TAPS86+1-p/a.up,w=.42+.5*Math.cos(Math.PI*x/TAPS86)+.08*Math.cos(2*Math.PI*x/TAPS86),y=x?Math.sin(Math.PI*x)/(Math.PI*x)*w:1;a.bank[p*2*TAPS86+k]=y;sum+=y;}for(let k=0;k<2*TAPS86;k++)a.bank[p*2*TAPS86+k]/=sum;}}}
@@ -686,6 +694,13 @@ export async function longAudio86(plan,sourceFile,{signal,Decoder=globalThis.Aud
   const block=async(a,index)=>{
     const have=a.blocks.get(index);if(have)return have;
     const first=index*BLOCK86,from=Math.max(0,first-2),to=Math.min(a.count,first+BLOCK86),pcm=[0,1].map(()=>new Float32Array(BLOCK86*AAC86)),seen=new Set();let problem=null;
+    if(own){
+      const lead=Math.max(0,first-4),stop=Math.min(a.count,to+2),packets=[];
+      await readPackets86(a,lead,stop,signal,(i,data)=>packets.push(data.slice()));
+      const got=await own.decodeAac99(packets,first-lead,to-first,{rate:a.rate,channels:a.channels,signal});check(signal);
+      for(let c=0;c<2;c++)pcm[c].set(got[Math.min(c,a.channels-1)]);
+      if(a.blocks.size>1)a.blocks.delete(a.blocks.keys().next().value);a.blocks.set(index,pcm);return pcm;
+    }
     const decoder=new Decoder({error:e=>{problem??=e;},output:frame=>{try{
       if(problem)return;const at=Math.round(frame.timestamp*a.rate/1e6/AAC86);
       if(frame.sampleRate!==a.rate||frame.numberOfChannels!==a.channels||frame.numberOfFrames!==AAC86||at<from||at>=to||seen.has(at))throw noAudio86('unexpected decoder output');seen.add(at);
@@ -693,11 +708,7 @@ export async function longAudio86(plan,sourceFile,{signal,Decoder=globalThis.Aud
     }catch(e){problem=e;}finally{frame.close();}}});
     try{
       decoder.configure(a.config);
-      for(let i=from;i<to;){// Read neighbouring samples together; skip long video runs.
-        let j=i+1;while(j<to&&a.offsets[j]>=a.offsets[j-1]&&a.offsets[j]-a.offsets[i]<262144)j++;
-        const base=a.offsets[i],bytes=new Uint8Array(await a.file.slice(base,a.offsets[j-1]+a.sizes[j-1]).arrayBuffer());check(signal);
-        for(;i<j;i++)decoder.decode(new Chunk({type:'key',timestamp:Math.round(i*AAC86*1e6/a.rate),data:bytes.subarray(a.offsets[i]-base,a.offsets[i]-base+a.sizes[i])}));
-      }
+      await readPackets86(a,from,to,signal,(i,data)=>decoder.decode(new Chunk({type:'key',timestamp:Math.round(i*AAC86*1e6/a.rate),data})));
       await bounded(decoder.flush(),signal);check(signal);if(problem)throw problem;
     }catch(e){check(signal);throw problem??e;}finally{try{decoder.close();}catch{}}
     for(let i=first;i<to;i++)if(!seen.has(i))throw noAudio86('missing decoder output');

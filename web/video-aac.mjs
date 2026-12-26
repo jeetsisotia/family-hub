@@ -244,7 +244,40 @@ export async function encodeAac99(pcm,samples,{bitrate=128000,signal,onProgress=
   onProgress(1);return {description:CONFIG99.slice(),packets};
 }
 // The same packets with a small header each, as a file a browser can decode.
-export function adts99(packets){
-  const parts=[];for(const {data} of packets){const n=data.length+7;parts.push(Uint8Array.of(0xff,0xf1,0x4c,0x80|n>>11,n>>3&255,(n&7)<<5|0x1f,0xfc),data);}
+const RATES=[96000,88200,64000,48000,44100,32000,24000,22050,16000,12000,11025,8000];
+export function adts99(packets,rate=48000,channels=2){
+  const index=RATES.indexOf(rate);if(index<0||channels!==1&&channels!==2)throw new Error('Unsupported AAC sound.');
+  const parts=[];for(const data of packets){const n=data.length+7;parts.push(Uint8Array.of(0xff,0xf1,0x40|index<<2,channels<<6|n>>11,n>>3&255,(n&7)<<5|0x1f,0xfc),data);}
   const out=new Uint8Array(parts.reduce((n,p)=>n+p.length,0));let at=0;for(const p of parts){out.set(p,at);at+=p.length;}return out;
+}
+// One silent block: no bands at all, for one or two channels.
+const SILENT=[null,Uint8Array.of(0,0xc8,0,7),Uint8Array.of(0x21,0,0x03,0x20,0x64,0x1c)];
+const LEAD=4;let lost=null;
+const contexts=()=>globalThis.OfflineAudioContext??globalThis.webkitOfflineAudioContext;
+async function decode(packets,rate,channels,signal){
+  const Context=contexts();if(typeof Context!=='function')throw new Error('Sound decoding is unavailable in this browser.');
+  let timer;const file=adts99(packets,rate,channels).buffer,work=new Context(channels,1,rate).decodeAudioData(file);
+  const buffer=await Promise.race([work,new Promise((_,no)=>{timer=setTimeout(()=>no(new Error('Sound decoding timed out.')),15000);})]).finally(()=>clearTimeout(timer));
+  if(signal?.aborted)throw new DOMException('Offline export cancelled.','AbortError');
+  if(buffer.sampleRate!==rate)throw new Error('Unexpected decoded sound.');return buffer;
+}
+// Some decoders leave out the start of such a file, each its own number of
+// samples. Measure it once with a known noise instead of assuming it.
+async function measure(){
+  const n=12*N,pcm=new Float32Array(n);let seed=0x46713781,low=0;
+  for(let i=0;i<n;i++){seed=(Math.imul(seed,1664525)+1013904223)>>>0;low=.8*low+.2*(seed/2147483648-1);pcm[i]=low*.8;}
+  const {packets}=await encodeAac99({length:n,getChannelData:()=>pcm},n,{bitrate:192000}),heard=(await decode(packets.map(p=>p.data),48000,2)).getChannelData(0);
+  let best=-1,second=-1,drop=0;
+  for(let d=0;d<=3*N;d++){let xy=0,xx=0,yy=0;for(let i=6*N;i<8*N;i++){const x=pcm[i],y=heard[i+PRIMING99-d];xy+=x*y;xx+=x*x;yy+=y*y;}
+    const score=xy/Math.sqrt(xx*yy||1);if(score>best){if(Math.abs(d-drop)>64)second=best;best=score;drop=d;}else if(Math.abs(d-drop)>64&&score>second)second=score;}
+  if(!(best>.9&&second<.5))throw new Error('The delay of the sound decoder could not be measured.');return drop;
+}
+// Packets skip to skip+count of a list, decoded in their exact place. Packets
+// before them only warm the decoder up; give one more after them if there is one.
+export async function decodeAac99(packets,skip,count,{rate=48000,channels=2,signal}={}){
+  lost??=measure().catch(error=>{lost=null;throw error;});const drop=await lost,lead=Math.max(0,LEAD-skip);
+  const buffer=await decode([...Array(lead).fill(SILENT[channels]),...packets],rate,channels,signal),from=(lead+skip)*N-drop,to=from+count*N;
+  // A decoder may keep back the end of the very last block; that is never more than its delay.
+  if(buffer.length<to-(skip+count===packets.length?2*N+drop:0))throw new Error('Missing decoded sound.');
+  return Array.from({length:channels},(_,c)=>{const out=new Float32Array(count*N);out.set(buffer.getChannelData(Math.min(c,buffer.numberOfChannels-1)).subarray(from,Math.min(to,buffer.length)));return out;});
 }
