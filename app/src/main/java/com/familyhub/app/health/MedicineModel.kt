@@ -1,6 +1,7 @@
 package com.familyhub.app.health
 
 import com.familyhub.app.health.inventory.Qty
+import com.familyhub.app.health.schedule.CourseDay
 import com.familyhub.app.health.schedule.LegacyMigration
 import com.familyhub.app.health.schedule.Recurrence
 import com.familyhub.app.health.schedule.RowVersion
@@ -110,7 +111,7 @@ object MedicineModel {
     }
 
     private fun recurrence(doc: Map<String, Any?>, zone: ZoneId): Recurrence {
-        val start = (doc["startMillis"] as? Number)?.toLong()?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }
+        val start = (doc["startMillis"] as? Number)?.toLong()?.let { CourseDay.of(it, zone) }
         return when (frequency(doc)) {
             "Every other day" -> Recurrence.EveryNDays(2, start ?: LocalDate.of(1970, 1, 5))
             "Weekdays (Mon–Fri)" -> Recurrence.Weekdays(setOf(DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY, DayOfWeek.THURSDAY, DayOfWeek.FRIDAY))
@@ -126,8 +127,8 @@ object MedicineModel {
      */
     fun versions(doc: Map<String, Any?>, zone: ZoneId): List<RowVersion> {
         if (!isActive(doc) || isAsNeeded(doc)) return emptyList()
-        val start = (doc["startMillis"] as? Number)?.toLong()?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }
-        val end = (doc["endMillis"] as? Number)?.toLong()?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }
+        val start = (doc["startMillis"] as? Number)?.toLong()?.let { CourseDay.of(it, zone) }
+        val end = (doc["endMillis"] as? Number)?.toLong()?.let { CourseDay.of(it, zone) }
         if (start != null && end != null && end.isBefore(start)) return emptyList()
         val rec = recurrence(doc, zone); val unit = unit(doc)
         return rows(doc).map { RowVersion(it.rowId, LocalDate.of(1970, 1, 1), it.time, it.effectiveQty, unit, it.food, rec, start, end) }
@@ -205,9 +206,10 @@ object MedicineModel {
      */
     fun adherenceTimesOn(doc: Map<String, Any?>, zone: ZoneId, date: LocalDate, nowMs: Long): List<Pair<Int, Int>> {
         val then = scheduleOn(doc, date, zone) ?: return emptyList()
-        val start = (then["startMillis"] as? Number)?.toLong()
-            ?: (doc["createdAtMillis"] as? Number)?.toLong() ?: nowMs
-        if (date.isBefore(Instant.ofEpochMilli(start).atZone(zone).toLocalDate())) return emptyList()
+        // A picked start day is a calendar day; the time a record was made (or now) is a real moment.
+        val start = (then["startMillis"] as? Number)?.toLong()?.let { CourseDay.of(it, zone) }
+            ?: Instant.ofEpochMilli((doc["createdAtMillis"] as? Number)?.toLong() ?: nowMs).atZone(zone).toLocalDate()
+        if (date.isBefore(start)) return emptyList()
         return dueOn(then, zone, date).map { it.time.hour to it.time.minute }
     }
 
@@ -234,7 +236,7 @@ object MedicineModel {
         val stock = MedicineLedger.stockOf(doc) ?: return Supply(null, false)
         val end = (doc["endMillis"] as? Number)?.toLong()
         val today = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
-        if (end != null && Instant.ofEpochMilli(end).atZone(zone).toLocalDate().isBefore(today)) return Supply(null, false)
+        if (end != null && CourseDay.of(end, zone).isBefore(today)) return Supply(null, false)
         if (status(doc) != "Active") return Supply(null, false)
         val v = versions(doc, zone)
         if (v.isEmpty()) return if (stock <= 0.0) Supply("Out of stock", true) else if (stock <= 5 && !isAsNeeded(doc)) Supply("${stock.toInt()} left", false) else Supply(null, false)

@@ -245,6 +245,10 @@ jobs:
           run "Bought medicine packs and their expiry dates (MedicinePacksTest)" $W/packs.jar
           (cd tools/health-test && kotlinc $A/health/labs/LabResults.kt $A/health/labs/LabRecords.kt $A/health/capture/CapturedReport.kt CapturedReportTest.kt -include-runtime -d $W/captured.jar 2>&1 | grep -v warning || true)
           run "Values read from a report are confirmed one by one (CapturedReportTest)" $W/captured.jar
+          (cd tools/health-test && kotlinc $A/health/inventory/InventoryEngine.kt $A/health/schedule/MedicineSchedule.kt $A/health/schedule/LegacyMigration.kt $A/health/TimeText.kt $A/health/DoseRules.kt $A/health/MedicineModel.kt $A/health/MedicineLedger.kt MedicineTravelTest.kt -include-runtime -d $W/travel.jar 2>&1 | grep -v warning || true)
+          run "Medicine course days stay the same while travelling (MedicineTravelTest)" $W/travel.jar
+          (cd tools/health-test && kotlinc $A/health/inventory/InventoryEngine.kt $A/health/schedule/MedicineSchedule.kt $A/health/schedule/LegacyMigration.kt $A/health/TimeText.kt $A/health/DoseRules.kt $A/health/MedicineModel.kt $A/health/MedicineLedger.kt $A/health/labs/LabResults.kt $A/health/labs/LabRecords.kt $A/health/export/HealthSummaryText.kt HealthSummaryTest.kt -include-runtime -d $W/summary.jar 2>&1 | grep -v warning || true)
+          run "Health summary for a doctor (HealthSummaryTest)" $W/summary.jar
           (cd tools/health-test && kotlinc $A/health/inventory/InventoryEngine.kt QaInventoryEngineTest.kt -include-runtime -d $W/qa-inv.jar 2>&1 | grep -v warning || true)
           run "QA medicine inventory engine (QaInventoryEngineTest)" $W/qa-inv.jar
           (cd tools/health-test && kotlinc $A/health/inventory/InventoryEngine.kt $A/health/schedule/MedicineSchedule.kt $A/health/schedule/LegacyMigration.kt QaMedicineScheduleTest.kt -include-runtime -d $W/qa-sched.jar 2>&1 | grep -v warning || true)
@@ -308,6 +312,10 @@ jobs:
 
           (cd tools/fitness-test && kotlinc $A/fitness/FitnessCoachLogic.kt FitnessCoachTest.kt -include-runtime -d $W/fitness.jar 2>&1 | grep -v warning || true)
           run "Private offline fitness coach (fitness-test)" $W/fitness.jar
+          (cd tools/fitness-test && kotlinc $A/fitness/IntervalTimer.kt IntervalTimerTest.kt -include-runtime -d $W/interval.jar 2>&1 | grep -v warning || true)
+          run "Interval timer for HIIT and Tabata (IntervalTimerTest)" $W/interval.jar
+          (cd tools/fitness-test && kotlinc $A/fitness/Breathing.kt BreathingTest.kt -include-runtime -d $W/breathing.jar 2>&1 | grep -v warning || true)
+          run "Guided breathing pace (BreathingTest)" $W/breathing.jar
 
           (cd tools/reminder-test && kotlinc $A/work/ReminderRules.kt ReminderTest.kt -include-runtime -d $W/rem.jar 2>&1 | grep -v warning || true)
           run "Reminder rules (reminder-test)" $W/rem.jar

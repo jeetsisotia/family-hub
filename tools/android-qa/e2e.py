@@ -1447,6 +1447,61 @@ def add_medicine_and_pack(c):
     c.step("pack added once: 10 + 30 = 40, expiry kept, unchanged after a restart")
 
 
+def doctor_summary_two_people(c):
+    """A summary for a doctor holds only the chosen person's records, and an old allergy entry is never left out by the date limit."""
+    now, day = int(time.time() * 1000), 86400000
+    base = {"isDeleted": False, "createdAt": now, "updatedAt": now, "createdByUid": UID, "_private": True}
+    seed = {
+        "qa_sum_med_a": {"type": "medicine", "title": "QA Sum Medicine A", "memberName": "QA Asha", "active": True, "status": "Active"},
+        "qa_sum_med_b": {"type": "medicine", "title": "QA Sum Medicine B", "memberName": "QA Ravi", "active": True, "status": "Active"},
+        "qa_sum_profile": {"type": "health", "category": "Health profile", "title": "QA Sum Profile", "memberName": "QA Asha",
+                           "notes": "Allergic to QA penicillin", "dateMillis": now - 400 * day},
+    }
+    try:
+        for rid, f in seed.items():
+            if c.rest("PATCH", f"users/{UID}/items/{rid}", {**base, **f}) != 200:
+                raise Fail("harness: could not seed the health records")
+        c.launch("health_hub", extra=AUTH + LIVE_MODULES)
+        c.tap_scrolling("Make a summary", swipes=25, wait=2)
+        c.snap("summary form")
+        c.tap("QA Asha", exact=True); c.tap("Show", exact=True, wait=2)
+        s = c.expect("Health summary for QA Asha", wait=8); c.snap("summary text")
+        if not s.has("QA Sum Medicine A"):
+            raise Fail("the chosen person's medicine is missing from the summary", s)
+        if s.has("QA Sum Medicine B") or s.has("QA Ravi"):
+            raise Fail("PRIVACY: another person's record is in the summary", s)
+        if not s.has("Allergic to QA penicillin"):
+            raise Fail("SAFETY: an old allergy entry is missing from the summary", s)
+        c.step("only the chosen person's records, with the old allergy entry")
+    finally:
+        for rid in seed:
+            c.rest("DELETE", f"users/{UID}/items/{rid}")
+
+
+def interval_timer_saved_once(c):
+    """Leaving the app pauses the interval timer; a finished one is saved as exactly one private workout."""
+    mine = lambda scope=None: [d for d in c.db("items", scope) if d["_id"].startswith("hiit_")]
+    for d in mine("private"):
+        c.rest("DELETE", f"users/{UID}/items/{d['_id']}")
+    c.launch("gym", extra=AUTH + LIVE_MODULES)
+    c.tap("Plans", exact=True); c.tap_scrolling("Interval timer (HIIT, Tabata)", wait=2)
+    c.tap("Tabata", exact=True); c.tap("Start", exact=True, wait=2)
+    adb("shell", "input", "keyevent", "KEYCODE_HOME"); time.sleep(3)
+    # NEW_TASK | SINGLE_TOP brings the same screen back instead of starting a new one.
+    adb("shell", "am", "start", "-W", "-f", "0x30000000", "-n", f"{PKG}/.DemoActivity", timeout=60); time.sleep(2)
+    c.expect("(paused)", wait=8)
+    c.tap("Start again", exact=True)
+    for label in ("Work, s", "Rest, s", "Rounds"):
+        c.fill(label, "1", clear=True)
+    c.tap("Start", exact=True, wait=9)
+    c.expect("All 1 rounds", wait=10); c.snap("done")
+    c.tap("Save to my workouts", exact=True, wait=3)
+    wait_until(lambda: len(mine()) == 1, 20, "the finished workout was not saved exactly once", c)
+    if mine()[0]["_scope"] != "private":
+        raise Fail("PRIVACY: the workout was saved for the whole family")
+    c.step("paused after leaving; one private workout saved")
+
+
 def restore_fixture(kind):
     def run(c):
         """Restore from a synthetic backup file through the real Restore screen (picker answered by the debug registry)."""
@@ -1553,6 +1608,8 @@ FIXTURES = [
     ("fixture_dose_offline_restart", "Health", dose_survives_restart_offline),
     ("fixture_dose_killed", "Health", dose_survives_kill),
     ("fixture_add_medicine_pack", "Health", add_medicine_and_pack),
+    ("fixture_doctor_summary", "Health", doctor_summary_two_people),
+    ("fixture_interval_timer", "Health", interval_timer_saved_once),
     ("fixture_restore_same", "Life", restore_fixture("same")),
     ("fixture_restore_same_v4", "Life", restore_fixture("same_v4")),
     ("fixture_restore_other_family", "Life", restore_fixture("other")),
