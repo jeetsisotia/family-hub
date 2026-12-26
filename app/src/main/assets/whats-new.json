@@ -9,6 +9,13 @@
     {"id": "privacy", "emoji": "🔒", "title": "Your data stays yours", "text": "SARAH asks before it books, pays or sends anything. It uses free services only, so it won't charge you. Change permissions any time in Settings."}
   ],
   "releases": [
+    {"id": 49, "build": 379, "web": false, "date": "Jan 2027", "title": "Break reminders and your week of goals", "items": [
+      {"emoji": "🧘", "text": "Break reminders: choose the days, the hours and how often. Tap Not today to stop them for a day. They stay on this phone."},
+      {"emoji": "🎯", "text": "Goals, last 7 days: see on which days you reached your step and water goals. A day without a record is not counted as missed."},
+      {"emoji": "💧", "text": "The water goal now belongs to each account. A second person on the same phone no longer gets the first person's goal."},
+      {"emoji": "🩺", "text": "If the summary for a doctor is about you, the allergies in your own profile are added. The SOS card is never read for it."},
+      {"emoji": "🧳", "text": "About medicine days while you travel: they stay right in almost all time zones. On a few long journeys a day can still show one day late."}
+    ]},
     {"id": 48, "build": 378, "web": false, "date": "Jan 2027", "title": "A summary for your doctor, and timers", "items": [
       {"emoji": "🩺", "text": "Make a summary for a doctor: one person's medicines, readings and lab results as text. You see all of it before you save or share it."},
       {"emoji": "🧳", "text": "Medicine days stay right when you travel: a weekly medicine keeps its weekday, and a course ends on the day you chose."},
