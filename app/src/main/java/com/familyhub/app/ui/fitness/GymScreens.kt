@@ -96,6 +96,8 @@ fun GymScreen(env: AppEnv) {
     var tab by remember { mutableIntStateOf(0) }
     var plan by remember { mutableStateOf<Plan?>(null) }
     var logging by remember { mutableStateOf(false) }
+    var intervals by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    if (intervals) { IntervalTimerScreen(env) { intervals = false }; return }
     Column(Modifier.fillMaxSize()) {
         ScreenTopBar(if (logging) "Workout" else "Gym & fitness", { if (logging) logging = false else env.onBack() })
         if (logging) { SessionLogger(env, plan) { logging = false; tab = 3 }; return@Column }
@@ -107,6 +109,7 @@ fun GymScreen(env: AppEnv) {
             1 -> LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 item {
                     Button(onClick = { plan = null; logging = true }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Outlined.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text("Start an empty workout") }
+                    OutlinedButton(onClick = { intervals = true }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Outlined.Timer, null); Spacer(Modifier.width(6.dp)); Text("Interval timer (HIIT, Tabata)") }
                 }
                 items(PLANS, key = { it.name }) { p ->
                     GlassCard(onClick = { plan = p; logging = true }) {
@@ -166,10 +169,14 @@ private fun SessionLogger(env: AppEnv, plan: Plan?, done: () -> Unit) {
     }
     var saving by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }
-    var restLeft by remember { mutableLongStateOf(0L) }
+    // The rest ends at a point in time, so a sleeping phone cannot make it longer.
+    var restEnds by androidx.compose.runtime.saveable.rememberSaveable { mutableLongStateOf(0L) }
+    var tick by remember { mutableLongStateOf(android.os.SystemClock.elapsedRealtime()) }
+    val restLeft = if (restEnds == 0L) 0L else (restEnds - tick).coerceIn(0L, 180_000L)
+    fun rest(ms: Long) { tick = android.os.SystemClock.elapsedRealtime(); restEnds = if (ms == 0L) 0L else tick + ms }
     var restLength by remember { mutableLongStateOf(90_000L) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) { while (true) { delay(1000); now = System.currentTimeMillis(); if (restLeft > 0) { restLeft -= 1000; if (restLeft <= 0) beep() } } }
+    LaunchedEffect(Unit) { while (true) { delay(1000); now = System.currentTimeMillis(); tick = android.os.SystemClock.elapsedRealtime(); if (restEnds != 0L && tick >= restEnds) { restEnds = 0L; beep() } } }
 
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
@@ -184,17 +191,17 @@ private fun SessionLogger(env: AppEnv, plan: Plan?, done: () -> Unit) {
                         Text(if (restLeft > 0) "Rest " + ToolMath.clock(restLeft) else "Rest timer", fontWeight = FontWeight.SemiBold)
                         Row {
                             listOf(60_000L, 90_000L, 120_000L, 180_000L).forEach { ms ->
-                                TextButton(onClick = { restLength = ms; restLeft = ms }, contentPadding = PaddingValues(4.dp)) { Text("${ms / 1000}s") }
+                                TextButton(onClick = { restLength = ms; rest(ms) }, contentPadding = PaddingValues(4.dp)) { Text("${ms / 1000}s") }
                             }
                         }
-                        if (restLeft > 0) TextButton(onClick = { restLeft = 0 }) { Text("Skip rest") }
+                        if (restLeft > 0) TextButton(onClick = { rest(0L) }) { Text("Skip rest") }
                     }
                 }
             }
         }
         items(exercises.toList(), key = { it }) { ex ->
             ExerciseCard(ex, plan?.items?.firstOrNull { it.first == ex }?.second, sets.filter { it.exercise == ex }, previousBest(env, ex)) { w, r ->
-                sets.add(LoggedSet(ex, w, r)); restLeft = restLength
+                sets.add(LoggedSet(ex, w, r)); rest(restLength)
             }
         }
         item {
@@ -293,4 +300,9 @@ private fun GymHistory(env: AppEnv) {
     }
 }
 
-private fun beep() = runCatching { ToneGenerator(AudioManager.STREAM_NOTIFICATION, 90).startTone(ToneGenerator.TONE_PROP_BEEP2, 600) }
+/** One tone, then the generator is given back: a phone has only a few, and later sounds fail when they are all kept. */
+private fun beep() = runCatching {
+    val tone = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 90)
+    tone.startTone(ToneGenerator.TONE_PROP_BEEP2, 600)
+    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ tone.release() }, 1_000L)
+}

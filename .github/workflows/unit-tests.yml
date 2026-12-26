@@ -312,6 +312,8 @@ jobs:
 
           (cd tools/fitness-test && kotlinc $A/fitness/FitnessCoachLogic.kt FitnessCoachTest.kt -include-runtime -d $W/fitness.jar 2>&1 | grep -v warning || true)
           run "Private offline fitness coach (fitness-test)" $W/fitness.jar
+          (cd tools/fitness-test && kotlinc $A/fitness/IntervalTimer.kt IntervalTimerTest.kt -include-runtime -d $W/interval.jar 2>&1 | grep -v warning || true)
+          run "Interval timer for HIIT and Tabata (IntervalTimerTest)" $W/interval.jar
 
           (cd tools/reminder-test && kotlinc $A/work/ReminderRules.kt ReminderTest.kt -include-runtime -d $W/rem.jar 2>&1 | grep -v warning || true)
           run "Reminder rules (reminder-test)" $W/rem.jar
