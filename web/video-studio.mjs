@@ -3957,13 +3957,18 @@ player.addEventListener('seeked',()=>{
   const x=jump93;if(x.away){x.away=false;player.currentTime=x.to;return;}
   clearTimeout(x.timer);if(!player.paused||typeof player.webkitSetPresentationMode!=='function'){paint();return;}
   // Never an empty picture over a good one: a really black one comes with its report.
-  x.owed=x.shown===null&&restJump93()&&glow93(player)<=2&&glow93(canvas)>4;if(!x.owed)paint();
-  x.timer=setTimeout(checkJump93,600);
+  // Nor the picture of the detour: it can still stand for a moment after the way
+  // back, even when the right one was already reported.
+  const early=x.shown!==null;
+  x.owed=x.to!==null||!early&&restJump93()&&glow93(player)<=2&&glow93(canvas)>4;if(!x.owed){paint();x.owed=early;}
+  x.timer=setTimeout(checkJump93,early?150:600);
 });
 function restJump93(){return player.paused&&!player.seeking&&player.readyState>=2&&previewReady&&!loading&&!busy()&&!sequenceRun&&!document.hidden&&!Object.hasOwn(current()??{},'advancedGrade');}
 function checkJump93(wait=0){
   const x=jump93,done=()=>{x.to=null;if(x.owed){x.owed=false;if(player.paused&&!player.seeking)paint();}};if(loading&&wait<20){x.timer=setTimeout(checkJump93,300,wait+1);return;}
   if(!restJump93()||typeof player.requestVideoFrameCallback!=='function'){done();return;}
+  // By now the picture of the detour is gone, reported or not.
+  if(x.owed&&x.tries&&glow93(player)>2){x.owed=false;paint();}
   const off=x.shown===null?Infinity:Math.abs(x.shown-player.currentTime);
   // Few pictures a second: the same answer twice is the right picture.
   if(off<=.05||x.tries&&off<.5&&x.shown===x.before){done();return;}

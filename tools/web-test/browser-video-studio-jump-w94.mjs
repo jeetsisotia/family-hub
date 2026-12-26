@@ -66,6 +66,27 @@ try{
       await seek(4);await page.waitForFunction(()=>window.__stuck.jumps.length>1,null,{polling:5});const time=await page.evaluate(()=>{window.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));return document.querySelector('#player').currentTime;});assert.ok(Math.abs(time-4)<.01,at+': a tap acts at the wrong time '+time);
       await page.waitForTimeout(900);assert.ok(Math.abs(await number()-120)<=1,at+': wrong picture after a tap');
     }
+    // Safari only: the right picture is reported while the way back still runs, and for 0.1 s the detour's one is drawn.
+    if(NAME==='WebKit')for(const silent of [false,true]){
+      const later=await browser.newPage({viewport:{width:w,height:h},isMobile:touch,hasTouch:touch});
+      await later.addInitScript(()=>{
+        const P=CanvasRenderingContext2D.prototype,draw=P.drawImage,V=HTMLVideoElement.prototype,ask=V.requestVideoFrameCallback;if(typeof V.webkitSetPresentationMode!=='function')V.webkitSetPresentationMode=()=>{};
+        const T=window.__late2={on:false,jumps:0,until:0,old:document.createElement('canvas'),first:null,calls:[]};T.old.width=640;T.old.height=360;
+        const mine=v=>T.on&&v.id==='player';
+        document.addEventListener('seeking',e=>{if(!mine(e.target))return;T.jumps++;},true);
+        document.addEventListener('seeked',e=>{if(!mine(e.target))return;if(T.jumps===2)draw.call(T.old.getContext('2d'),e.target,0,0,640,360);if(T.jumps===3)T.until=performance.now()+100;},true);
+        P.drawImage=function(x,...a){const v=x?.id==='player'&&T.on,old=v&&(T.jumps===1?T.first:T.jumps===3&&performance.now()<T.until?T.old:null);return draw.call(this,old||x,...a);};
+        V.requestVideoFrameCallback=function(f){if(!mine(this))return ask.call(this,f);T.calls=[f];return 1;};
+      });
+      await later.goto(url+query);if(query)await later.waitForSelector('#stage91');await later.setInputFiles('#files',clip);await later.waitForFunction(()=>!document.querySelector('#play').disabled);await later.waitForTimeout(900);
+      const number=()=>later.evaluate(()=>{const t=document.createElement('canvas');t.width=8;t.height=1;const g=t.getContext('2d');g.drawImage(document.querySelector('#preview'),0,0,8,1);const d=g.getImageData(0,0,8,1).data;let n=0;for(let k=0;k<8;k++)if(d[k*4]>127)n+=2**k;return n;});
+      await later.evaluate(silent=>{const T=window.__late2;T.first=document.createElement('canvas');T.first.width=640;T.first.height=360;CanvasRenderingContext2D.prototype.drawImage.call(T.first.getContext('2d'),document.querySelector('#preview'),0,0,640,360);T.on=true;
+        // The third jump is the way back: report it at once, as Safari can. `silent`: never.
+        document.querySelector('#player').addEventListener('seeking',e=>{if(T.jumps===3&&!silent)for(const f of T.calls.splice(0))f(performance.now(),{mediaTime:e.target.currentTime});});
+        const e=document.querySelector('#seek');e.value='3';for(const q of ['input','change'])e.dispatchEvent(new Event(q,{bubbles:true}));},silent);
+      const seen=new Set(),from=Date.now();while(Date.now()-from<1800)seen.add(await number());const jumps=await later.evaluate(()=>window.__late2.jumps);
+      console.log('INFO',at,silent?'no report: jumps':'early report: jumps',jumps,'pictures seen',[...seen].join(' '));assert.ok(silent?jumps>=3:jumps===3,at+': jumps '+jumps);assert.ok(Math.abs(await number()-90)<=1,at+': the picture of the detour stays');assert.ok(![...seen].includes(75),at+': the detour is visible');await later.close();
+    }
     assert.deepEqual(errors,[],at);await page.close();
   }
   console.log('PASS',NAME,'the preview shows the moment it jumped to');
