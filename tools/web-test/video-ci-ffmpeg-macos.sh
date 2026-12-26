@@ -5,11 +5,25 @@ set -euo pipefail
 # Usage: "fetch DIR" downloads and verifies once per workflow run, on any
 # platform; "install DIR" runs on each Intel Mac and accepts only the exact
 # files that job recorded, passed separately as FFMPEG_SHA256/FFPROBE_SHA256.
+# "arrived DIR" only tells whether those files came through whole, so that a
+# broken download can be fetched again. It accepts nothing: install decides.
 mode="${1:-}" share="${2:-}"
-[[ ( "$mode" == fetch || "$mode" == install ) && -n "$share" ]] || { echo 'Usage: fetch|install DIR' >&2; exit 2; }
+[[ ( "$mode" == fetch || "$mode" == install || "$mode" == arrived ) && -n "$share" ]] || { echo 'Usage: fetch|install|arrived DIR' >&2; exit 2; }
 digest() {
   if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | awk '{print $1}'
 }
+if [[ "$mode" == arrived ]]; then
+  : "${GITHUB_OUTPUT:?GitHub runner output file required}"
+  whole=true
+  for tool in ffmpeg ffprobe; do
+    if [[ "$tool" == ffmpeg ]]; then expected="${FFMPEG_SHA256:-}"; else expected="${FFPROBE_SHA256:-}"; fi
+    [[ -s "$share/$tool" && "$(digest "$share/$tool")" == "$expected" ]] || { whole=false; echo "Not whole: $tool"; }
+  done
+  # Nothing of a broken download may mix with the next one.
+  if [[ "$whole" == false ]]; then rm -f "$share/ffmpeg" "$share/ffprobe"; fi
+  printf 'whole=%s\n' "$whole" >> "$GITHUB_OUTPUT"
+  exit 0
+fi
 : "${RUNNER_TEMP:?GitHub runner temporary directory required}"
 if [[ "$mode" == install ]]; then
   if [[ "$(uname -s)" != Darwin || "$(uname -m)" != x86_64 ]]; then

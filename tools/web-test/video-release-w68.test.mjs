@@ -92,6 +92,11 @@ test('W68 CI partitions cover every fixture exactly once and reject invalid case
  assert.match(workflow,/run: bash tools\/web-test\/video-ci-ffmpeg-macos\.sh fetch native-tools/);
  assert.match(workflow,/FFMPEG_SHA256: \$\{\{ needs\.native-tools\.outputs\.ffmpeg \}\}\n\s+FFPROBE_SHA256: \$\{\{ needs\.native-tools\.outputs\.ffprobe \}\}\n\s+run: bash tools\/web-test\/video-ci-ffmpeg-macos\.sh install /);
  assert.match(workflow,/\n  browser:\n    needs: \[native-tools\]\n/);
+ // A broken download is fetched again, twice at most; the strict install follows, without a way around it.
+ {const steps=workflow.slice(workflow.indexOf('\n  browser:\n'),workflow.indexOf('\n  release-gate:'));
+  assert.equal(steps.match(/actions\/download-artifact@/g).length,3);assert.equal(steps.match(/continue-on-error: true\n\s+uses: actions\/download-artifact@/g).length,2);assert.equal(steps.match(/continue-on-error/g).length,2);
+  assert.ok(steps.lastIndexOf('download-artifact@')<steps.indexOf('Install signature-verified native fixture tools'));
+  assert.match(steps,/- if: runner\.os == 'macOS' && runner\.arch == 'X64'\n\s+name: Install signature-verified native fixture tools/);}
  assert.match(workflow,/brew install --force-bottle ffmpeg/);
  assert.match(workflow,/browser-smoke:[\s\S]*?runs-on: ubuntu-24\.04/);
  // WebKit records only on macOS: no native WebKit case may move to Linux.

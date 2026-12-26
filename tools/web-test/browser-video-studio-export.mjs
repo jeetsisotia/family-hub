@@ -100,8 +100,8 @@ try{
       }
       const copy=await downloadTo(name+'-original');
       assert.equal(sha(await readFile(copy)),originalHash,'original bytes must match');
-      // Actual editor advanced-grade paused frame: selectively neutralize red,
-      // keep blue at the next seek, then reset without enabling graded export.
+      // Actual editor advanced colour: selectively neutralize red, keep blue at
+      // the next seek, stay playable and exportable, then reset.
       const centre=()=>page.locator('#preview').evaluate(el=>{
         const ctx=el.getContext('2d');return Array.from(ctx.getImageData(Math.floor(el.width/2),Math.floor(el.height/2),1,1).data);
       });
@@ -109,12 +109,8 @@ try{
       assert.ok(originalRed[0]>originalRed[1]+80&&originalRed[0]>originalRed[2]+80,'source preview should be red initially');
       await page.locator('#advancedTab').click();
       await page.locator('#advancedBand').selectOption('red');
-      const pending=await page.locator('#advancedSaturation').evaluate(el=>{
-        el.value='-100';el.dispatchEvent(new Event('change',{bubbles:true}));
-        return document.querySelector('#preview').hidden;
-      });
-      assert.equal(pending,true,'old ungraded frame must be hidden before worker completion');
-      const ready=()=>page.waitForFunction(()=>!document.querySelector('#preview').hidden&&document.querySelector('#advancedStatus').textContent.startsWith('Paused preview ready'));
+      await page.locator('#advancedSaturation').evaluate(el=>{el.value='-100';el.dispatchEvent(new Event('change',{bubbles:true}));});
+      const ready=async()=>{await page.waitForFunction(()=>!document.querySelector('#preview').hidden&&!document.querySelector('#play').disabled&&document.querySelector('#advancedStatus').textContent.startsWith('These colours are saved'));await page.waitForTimeout(700);};
       await ready();
       const neutralRed=await centre();
       // Native YUV/colour management can decode the nominal red as a
@@ -128,10 +124,11 @@ try{
       assert.ok(neutralRed.slice(0,3).every((v,i)=>Math.abs(v-expected[i])<=5)&&neutralRed[3]===255,
         'red band saturation must match smooth hue weighting: '+JSON.stringify({source:originalRed,graded:neutralRed,expected}));
       assert.ok(Math.max(...neutralRed.slice(0,3))-Math.min(...neutralRed.slice(0,3))<=chroma*.5+5,'red band must substantially desaturate source');
-      assert.ok(await page.locator('#preview').evaluate(el=>el.width<=320&&el.height<=320&&el.width*el.height<=57600));
-      assert.equal(await page.locator('#play').isDisabled(),true,'advanced clip playback gated');
-      assert.equal(await page.locator('#playProject').isDisabled(),true,'advanced sequence playback gated');
-      assert.equal(await page.locator('#export').isDisabled(),true,'advanced export gated');
+      assert.equal(await page.locator('#playProject').isEnabled(),true,'a project with advanced colours plays');
+      // Offered exactly where the browser can render picture by picture.
+      const exact=await page.evaluate(()=>[window.VideoEncoder,window.VideoFrame,window.AudioEncoder,window.AudioData].every(x=>typeof x==='function'));
+      if(exact)await page.waitForFunction(()=>!document.querySelector('#export').disabled||/recording format is unavailable/.test(document.querySelector('#exportHint').textContent),null,{timeout:15000});
+      else{assert.equal(await page.locator('#export').isDisabled(),true);assert.match(await page.locator('#exportHint').textContent(),/Advanced colours need exact rendering|recording format is unavailable/);}
       await page.locator('#seek').evaluate(el=>{el.value='2';el.dispatchEvent(new Event('input',{bubbles:true}));});
       await page.waitForFunction(()=>{const v=document.querySelector('#player');return v.paused&&!v.seeking&&Math.abs(v.currentTime-2)<.05;});
       await ready();

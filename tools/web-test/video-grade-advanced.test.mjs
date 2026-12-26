@@ -134,7 +134,7 @@ test('strict grade validation rejects unsupported fields, values, inherited, acc
 
 test('strict image shape, resource bounds, typed-array and shared-buffer validation even for neutral grade',()=>{
   const data=rgba(p(1,2,3));
-  for(const [w,h] of [[0,1],[1,0],[-2,1],[1.5,1],['1',1],[1,2],[NaN,1],[Infinity,1],[ADVANCED_GRADE_LIMITS.maxEdge+1,1],[1280,721]]){
+  for(const [w,h] of [[0,1],[1,0],[-2,1],[1.5,1],['1',1],[1,2],[NaN,1],[Infinity,1],[ADVANCED_GRADE_LIMITS.maxEdge+1,1],[1,ADVANCED_GRADE_LIMITS.maxEdge+1]]){
     assert.throws(()=>applyAdvancedGrade(data,w,h,{}),/Invalid bounded/);
   }
   assert.throws(()=>applyAdvancedGrade(new Uint8Array(data),1,1,{}),/Invalid bounded/);
@@ -145,8 +145,9 @@ test('strict image shape, resource bounds, typed-array and shared-buffer validat
   const detached=new Uint8ClampedArray(4);structuredClone(detached.buffer,{transfer:[detached.buffer]});
   assert.throws(()=>applyAdvancedGrade(detached,1,1,{}),/Invalid bounded/);
   const exact=new Uint8ClampedArray(ADVANCED_GRADE_LIMITS.maxPixels*4);
-  assert.equal(applyAdvancedGrade(exact,1280,720,{}),exact);
-  assert.throws(()=>applyAdvancedGrade(exact,1280,721,{}),/Invalid bounded/);
+  const edge=ADVANCED_GRADE_LIMITS.maxEdge;assert.ok(edge>=1280&&ADVANCED_GRADE_LIMITS.maxPixels>=1280*1280,'the largest saved file, square included');
+  assert.equal(applyAdvancedGrade(exact,edge,edge,{}),exact);
+  assert.throws(()=>applyAdvancedGrade(exact,edge,edge-1,{}),/Invalid bounded/);
 });
 
 // Freeze byte-for-byte reference behaviour from W22, commit ee5ad3668b7d7ee10197663ce86adfd62831c651

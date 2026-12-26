@@ -80,3 +80,18 @@ test('native fixture download retries throttling and rejects a success response 
  const missing=fixture('missing');assert.notEqual(missing.run.status,0);assert.equal(missing.output,'');assert.doesNotMatch(missing.events,/import|verify |extract /);
  assert.match(missing.run.stderr,/download failed after bounded retries: 0x1A660874\.asc/);
 });
+
+test('a broken download is noticed and cleared away so it can be fetched again, and never accepted',()=>{
+ fixture('',({go,share,read,pathFile,output})=>{
+  const says=()=>read(output).match(/whole=(\w+)\n$/)?.[1],there=t=>existsSync(join(share,t));
+  assert.equal(go('fetch').status,0);const sums=Object.fromEntries(['ffmpeg','ffprobe'].map(t=>[t.toUpperCase()+'_SHA256',createHash('sha256').update(readFileSync(join(share,t))).digest('hex')])),file=readFileSync(join(share,'ffmpeg'));
+  assert.equal(go('arrived',sums).status,0);assert.equal(says(),'true');assert.ok(there('ffmpeg')&&there('ffprobe'));
+  // Cut short: said, both removed, and installing now fails.
+  writeFileSync(join(share,'ffmpeg'),file.subarray(0,5));const cut=go('arrived',sums);assert.equal(cut.status,0);assert.equal(says(),'false');assert.match(cut.stdout,/Not whole: ffmpeg/);assert.equal(there('ffmpeg')||there('ffprobe'),false);
+  assert.notEqual(go('install',sums).status,0);assert.equal(read(pathFile),'');
+  // Nothing came at all, or no sums were recorded: not whole either.
+  assert.equal(go('arrived',sums).status,0);assert.equal(says(),'false');
+  writeFileSync(join(share,'ffmpeg'),file);writeFileSync(join(share,'ffprobe'),file);assert.equal(go('arrived',{}).status,0);assert.equal(says(),'false');
+  assert.equal(read(pathFile),'','telling is not installing');
+ });
+});

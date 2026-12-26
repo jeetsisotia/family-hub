@@ -199,7 +199,7 @@ test('advanced edits survive cuts, speed and undo; malformed captured state is r
  const h=appendHistory([p],0,next);assert.equal(h.history[0],p);
  const single=editClip(project(),'c1',{advancedGrade:{noiseReduction:10}});
  const q=applyAutoEditSuggestion(single,single,proposal(single,[['c1',0,20]],{aspect:'source'}),0);
- assert.equal(originalCopyPlan(q),null);assert.throws(()=>exportPlan(q),/Advanced grade export is held/);
+ assert.equal(originalCopyPlan(q),null);assert.equal(exportPlan(q).light95,true);assert.deepEqual(exportPlan(q).clip.advancedGrade,q.clips[0].advancedGrade);
  let reads=0;const getter={};Object.defineProperty(getter,'texture',{enumerable:true,get(){reads++;return 12;}});
  for(const value of [undefined,{},null,{texture:12},getter,{...single.clips[0].advancedGrade,texture:Infinity}]){
    const bad={clips:[{...single.clips[0],advancedGrade:value}]};

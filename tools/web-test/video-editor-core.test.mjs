@@ -372,14 +372,13 @@ test('advanced model rejects malformed partial patches and noncanonical captured
  assert.equal(reads,0);
 });
 
-test('every advanced control holds original-copy, public edited and internal render exports until verified',()=>{
+test('every advanced control refuses an exact copy and reaches every export plan, rendered exactly and never recorded',()=>{
  const p=m.addClip(m.newProject(),src,'a');
  for(const key of m.ADVANCED_GRADE_KEYS){
    const q=m.editClip(p,'a',{advancedGrade:{[key]:.001}});
    assert.equal(m.originalCopyPlan(q),null);
-   assert.throws(()=>m.exportPlan(q),/Advanced grade export is held/);
-   assert.throws(()=>m.sequenceExportPlan(q),/Advanced grade export is held/);
-   assert.throws(()=>m.sequenceRenderPlan(q),/Advanced grade export is held/);
+   for(const plan of [m.exportPlan(q),m.sequenceExportPlan(q),m.sequenceRenderPlan(q)]){assert.equal(plan.light95,true);assert.deepEqual((plan.clip??plan.segments[0].clip).advancedGrade,q.clips[0].advancedGrade);}
+   assert.throws(()=>m.sequenceRenderPlan({clips:[{...q.clips[0],advancedGrade:{[key]:5}}]}),/Invalid advanced clip grade/);
    assert.throws(()=>m.originalCopyFile(q,new File(['x'],'clip.mp4',{type:'video/mp4'})));
    const clean=m.editClip(q,'a',{advancedGrade:{[key]:0}});
    assert.ok(m.originalCopyPlan(clean));assert.deepEqual(clean,p);
@@ -956,4 +955,11 @@ test('W95 a moving layer tells which moment of its own video is shown',()=>{
  assert.equal(m.movingLayerTime95(layer,.49),null);assert.equal(m.movingLayerTime95(layer,.5),.5);assert.equal(m.movingLayerTime95(layer,1.5),1.5);assert.equal(m.movingLayerTime95(layer,2),.5,'repeats from where it starts');assert.equal(m.movingLayerTime95(layer,5),null);
  assert.equal(m.movingLayerTime95({...layer,loop:false},2),null,'over, not repeated');assert.equal(m.movingLayerTime95({...layer,source:{type:'image/png'}},1),null);
  for(const t of [.5,.9,1.99,2,3.3])assert.equal(m.movingLayerFrameIndex(layer,t),Math.floor(m.movingLayerTime95(layer,t)*12+1e-8));
+});
+
+test('no layer movement grows past the picture prepared for the saved file',async()=>{
+  const {readFile}=await import('node:fs/promises'),{GRAPHIC_MOTION_TEMPLATES,graphicMotionAt}=await import('../../web/video-editor-core.mjs');
+  const room=Number((await readFile(new URL('../../web/video-studio.mjs',import.meta.url),'utf8')).match(/g\.width\*([\d.]+)\/layer\.source\.width/)[1]);
+  for(const [name,motion] of Object.entries(GRAPHIC_MOTION_TEMPLATES))for(const speed of [.25,1,4])for(let i=0;i<=600;i++)
+    assert.ok(graphicMotionAt({start:0,end:3,motion},i/200,speed).scale<=room,name+' grows past '+room);
 });
