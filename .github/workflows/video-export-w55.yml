@@ -45,11 +45,9 @@ jobs:
         env:
           FFMPEG_SHA256: ${{ needs.native-tools.outputs.ffmpeg }}
           FFPROBE_SHA256: ${{ needs.native-tools.outputs.ffprobe }}
-      - run: |
-          L=462eb298ca4b6b74101648793cbfbc905d8c3bf9; git fetch -q --depth=1 origin $L; mkdir -p "$RUNNER_TEMP/$L" "$RUNNER_TEMP/new"; git archive $L web | tar x -C "$RUNNER_TEMP/$L"; cp -R web "$RUNNER_TEMP/new/web"
-          ffmpeg -nostdin -loglevel error -y -f lavfi -i testsrc=s=640x360:r=30:d=4 -f lavfi -i sine=440:d=4 -c:v libx264 -bf 0 -pix_fmt yuv420p -c:a aac -shortest "$RUNNER_TEMP/clip.mp4"
-          for i in 1 2; do for d in $L new; do node tools/web-test/rest-check.mjs "$RUNNER_TEMP/$d" "$RUNNER_TEMP/clip.mp4"; done; done
-      - run: |
-          O=8561275bb29c20b6005dc28b5cf7109de920a405; git fetch -q --depth=1 origin $O; git checkout -q $O -- web
-          python3 -c "p='tools/web-test/browser-video-studio-compare-w93.mjs';s=open(p).read();a='assert.match(await page.locator(\'#before93\').evaluate(e=>e.style.clipPath)';assert s.count(a)==1;open(p,'w').write(s.replace(a,'await page.waitForTimeout(300);'+a))"
-          for i in 1 2; do VIDEO_ENGINE=webkit node tools/web-test/browser-video-studio-compare-w93.mjs || echo "OLD CODE $i FAILED"; done
+      - env:
+          VIDEO_NATIVE_HEADED: 0
+          VIDEO_WEBKIT_WATCHDOG: 1
+        run: |
+          N=04959aa47c12a939278eb90ce61576bb4c84f8a3; L=462eb298ca4b6b74101648793cbfbc905d8c3bf9; O=8561275bb29c20b6005dc28b5cf7109de920a405; for c in $N $L $O; do git fetch -q --depth=1 origin $c; done
+          for c in $O $N $L $N $O; do git checkout -q $c -- web; t=$(date +%s); r=ok; node --import "$PWD/tools/web-test/browser-webkit-watchdog.mjs" tools/web-test/browser-video-studio-slow-device.mjs --width=390 > "$RUNNER_TEMP/o.txt" 2>&1 || r=failed; echo "TIMED ${c:0:8} $(( $(date +%s)-t )) s $r $(grep -c 'INFO slow device' "$RUNNER_TEMP/o.txt")"; tail -2 "$RUNNER_TEMP/o.txt" | cut -c1-200; done
