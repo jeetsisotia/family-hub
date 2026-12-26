@@ -46,10 +46,22 @@ try{
     if(off)throw Error('Export is off: '+off);
     await page.evaluate(()=>document.querySelector('#export').click());await page.waitForFunction(()=>!document.querySelector('#result').hidden,null,{timeout:120000});
     assert.match(await page.locator('#result-details').textContent(),/fixed timestamps|frame by frame|exact/i,'not rendered exactly');
+    // The saved file in this browser's own player, as the preview is: a Mac shows
+    // both a little brighter than the plain values in the file.
+    const played=await page.evaluate(async times=>{
+     const v=document.createElement('video');v.muted=v.playsInline=true;v.style.cssText='position:fixed;left:0;top:0;width:160px;height:90px;z-index:2147483647';document.body.append(v);
+     const once=type=>new Promise((ok,no)=>{const t=setTimeout(()=>no(Error('saved file: no '+type+' in 15 s')),15000);v.addEventListener(type,()=>{clearTimeout(t);ok();},{once:true});});
+     try{
+      const open=once('loadeddata');v.src=document.querySelector('#download').href;v.load();await open;const out=[];
+      for(const at of times){const there=once('seeked');v.currentTime=at;await there;await new Promise(r=>setTimeout(r,300));
+       const c=document.createElement('canvas');c.width=v.videoWidth;c.height=v.videoHeight;const g=c.getContext('2d');g.drawImage(v,0,0);const d=g.getImageData(c.width>>2,c.height>>2,c.width>>1,c.height>>1).data,sum=[0,0,0];for(let k=0;k<d.length;k+=4)for(let q=0;q<3;q++)sum[q]+=d[k+q];out.push(sum.map(x=>x/(d.length/4)));}
+      return out;
+     }finally{v.removeAttribute('src');v.load();v.remove();}
+    },[.5,2.5]);
     const event=page.waitForEvent('download');await page.evaluate(()=>document.querySelector('#download').click());const saved=f(name+'.'+(await event).suggestedFilename().split('.').pop());await (await event).saveAs(saved);
     const info=JSON.parse(run('ffprobe',['-v','error','-show_streams','-show_format','-of','json',saved]).stdout);assert.ok(Math.abs(Number(info.format.duration)-3)<.12,'length '+info.format.duration);
     // One second of the first clip at double speed, then two of the second.
-    for(const [i,at] of [[0,.5],[1,2.5]]){const px=ff('-ss',String(at),'-i',saved,'-frames:v','1','-vf','crop=iw/2:ih/2,scale=1:1','-f','rawvideo','-pix_fmt','rgb24','-'),gap=Math.max(...[...px].slice(0,3).map((v,c)=>Math.abs(v-seen[i][c])));console.log('INFO',name,'clip',i+1,'preview',seen[i].map(Math.round).join(' '),'file',[...px].slice(0,3).join(' '));assert.ok(gap<=5,'clip '+(i+1)+' was saved in another colour, by '+gap.toFixed(1));}
+    for(const i of [0,1]){const gap=Math.max(...played[i].map((v,c)=>Math.abs(v-seen[i][c])));console.log('INFO',name,'clip',i+1,'preview',seen[i].map(Math.round).join(' '),'file',played[i].map(Math.round).join(' '));assert.ok(gap<=5,'clip '+(i+1)+' was saved in another colour, by '+gap.toFixed(1));}
     for(const hz of [990,440]){const out=String(run('ffmpeg',['-nostdin','-i',saved,'-af','bandpass=f='+hz+':width_type=h:w=40,volumedetect','-vn','-f','null','-']).stderr),db=Number(out.match(/mean_volume: ([-\d.]+)/)?.[1]);console.log('INFO',name,hz,'Hz',db,'dB');assert.ok(db>-45,hz+' Hz is missing: '+db);}
    }
    // A browser that cannot render exactly must not record light in real time.
