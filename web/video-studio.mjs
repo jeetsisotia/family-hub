@@ -4745,6 +4745,9 @@ async function recordOffline52(plan,mime,signal,onProgress){
 async function recordExact97(plan,mime,signal,onProgress,report){
   editorCore.validateRecordingSize51(plan);
   const mod=await import('./video-offline-export.mjs'),out=document.createElement('canvas');out.width=plan.width;out.height=plan.height;
+  // Light changes read every picture back. Safari's engine is faster when the
+  // picture stays in memory, as in the preview; Chrome is not.
+  if(plan.light95&&!canColour)out.getContext('2d',{willReadFrequently:true});
   let video=null,index=-1,transition=null,disk=null,kept=false,times=null,reader=null,checked=null;const files=new Map(),known=new Map(),back=plan.reverse93?{shown:null}:null;exportExact92=true;
   liveLayers95=plan.segments.some(s=>s.clip.visualLayers?.some(l=>editorCore.isMovingVisualLayer(l)))?openLayers95(plan.width,plan.height,signal):null;
   const close=()=>{reader?.close();reader=null;checked=null;transition?.frames.forEach(f=>f.close());transition=null;if(video)unload(video);video=null;};

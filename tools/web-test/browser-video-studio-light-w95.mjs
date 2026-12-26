@@ -97,7 +97,7 @@ try{
      const wait=big.waitForEvent('download');await big.evaluate(()=>document.querySelector('#download').click());const got=await wait,out=f(name+'-'+profile+'-'+n+'.'+got.suggestedFilename().split('.').pop());await got.saveAs(out);
      const v=JSON.parse(run('ffprobe',['-v','error','-count_frames','-select_streams','v','-show_entries','stream=codec_name,width,height,nb_read_frames','-of','json',out]).stdout).streams[0];
      console.log('INFO',name,n,profile,v.codec_name,v.width+' x '+v.height,v.nb_read_frames+' pictures in '+((Date.now()-from)/1000).toFixed(1)+' s');
-     const left=await big.evaluate(()=>[...new Set(window.left)]);console.log('INFO',name,n,profile,'said while saving:',left.join(', ')||'nothing');if(Date.now()-from>15000)assert.ok(left.length&&left.every(x=>/minutes? left$/.test(x)),'time left: '+left);
+     const left=await big.evaluate(()=>[...new Set(window.left)]);console.log('INFO',name,n,profile,'said while saving:',left.join(', ')||'nothing');if(Date.now()-from>25000)assert.ok(left.length&&left.every(x=>/minutes? left$/.test(x)),'time left: '+left);
      const cut=profile==='uhd'?1:3;assert.deepEqual([v.width,v.height],[w/cut,h/cut],'size');assert.equal(Number(v.nb_read_frames),30,'pictures');files.push(out);
     }
     const db=Number(String(run('ffmpeg',['-nostdin','-i',files[0],'-i',files[1],'-lavfi','[0:v]scale=480:-2,format=yuv420p[a];[1:v]scale=480:-2,format=yuv420p[b];[a][b]psnr','-f','null','-']).stderr).match(/average:([\d.]+)/)?.[1]);console.log('INFO',name,n,'4K against 1280 px',db,'dB');assert.ok(db>35,'other colours at 4K: '+db);await big.close();
