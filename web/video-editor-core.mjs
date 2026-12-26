@@ -2993,7 +2993,9 @@ export function speedMixExportPlan92(p){
   return {...mixedAudioPlan(p,true),exactOnly92:true};
 }
 export function exportFrameLimit51(clips){
-  return clips.some(c=>c.effects42||c.visualEffects?.dissolve||c.advancedGrade||TONE_KEYS.some(k=>c.grade?.[k]))?1280:EXPORT51_LIMITS.maxEdge;
+  // Light sliders change each pixel by itself and are only saved by exact
+  // rendering, so they take longer at 4K but lose no picture.
+  return clips.some(c=>c.effects42||c.visualEffects?.dissolve||c.advancedGrade)?1280:EXPORT51_LIMITS.maxEdge;
 }
 // W54 is intentionally distinct from the in-memory and offline encoding
 // paths. Native clip audio is streamed by MediaRecorder; edited audio requiring
@@ -3019,7 +3021,10 @@ export function advancedExportPlan51(p,plan,settings){
   const v=exportSettings51(settings),profile=EXPORT51_PROFILES[v.profile];
   let {width,height}=projectFrameSize(p,p.clips[0],profile.edge);
   if(width*height>EXPORT51_LIMITS.maxPixels){const edge=Math.floor(Math.max(width,height)*Math.sqrt(EXPORT51_LIMITS.maxPixels/(width*height)));({width,height}=projectFrameSize(p,p.clips[0],edge));}
-  if(Math.max(width,height)>exportFrameLimit51(p.clips))throw new Error('This project uses effects that require a 1280 px export cap. Choose Standard or lower.');
+  if(Math.max(width,height)>exportFrameLimit51(p.clips)){
+    const why=[[c=>c.visualEffects?.dissolve,'a cross-dissolve'],[c=>c.advancedGrade,'texture, clarity, noise or colour ranges'],[c=>c.effects42,'a look, mask, overlay or other effect']].filter(([has])=>p.clips.some(has)).map(x=>x[1]).join(', ');
+    throw new Error('This project has '+why+'. These are saved at up to 1280 px. Choose Standard or a smaller size.');
+  }
   const bitrate=v.bitrate||Math.round(profile.bitrate*(v.fps===60?1.35:1));
   const audioBitrate=plan.offline52&&!plan.offlineAudio53?0:v.audioBitrate;
   const {max,withinBudget}=exportBudget65({...plan,videoBitrate:bitrate,audioBitrate});

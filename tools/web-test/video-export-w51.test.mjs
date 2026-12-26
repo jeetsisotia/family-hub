@@ -20,6 +20,12 @@ test('4K effect safety gate and estimated recording memory reject unsafe request
  assert.throws(()=>plan(p(source(3840,2160,60)),{profile:'uhd',fps:60}),/100 MiB/);
  assert.throws(()=>plan(p(),{bitrate:50_000_001}));assert.throws(()=>plan(p(),{fps:59}));assert.throws(()=>plan(p(),{bitrate:10000}));
 });
+test('light sliders keep the chosen size, in both directions; what still needs a smaller file is named',()=>{
+ const lit=x=>({...x,clips:x.clips.map(c=>({...c,grade:{...c.grade,exposure:20,shadows:-30,vibrance:10}}))});
+ for(const [w,h] of [[3840,2160],[2160,3840]]){const out=plan(lit(p(source(w,h))),{profile:'uhd'});assert.deepEqual([out.width,out.height],[w,h]);assert.equal(out.light95,true);assert.equal(m.fileSize93(lit(p(source(w,h))),'uhd').width,w);}
+ const both=m.setClipTools(lit(p()),'c',{color50:{mix:1,autoExposure:false,autoWhiteBalance:false,look:'natural',scenes:[{time:0,exposure:0,gain:[1,1,1],confidence:0}]}});
+ assert.throws(()=>plan(both,{profile:'uhd'}),e=>/a look, mask, overlay/.test(e.message)&&/1280 px/.test(e.message)&&!/cross-dissolve/.test(e.message));
+});
 test('explicit containers never silently substitute; default exact-copy remains intact',()=>{
  const onlyWebm=x=>x.startsWith('video/webm');
  assert.equal(m.pickExportMime51(onlyWebm,'mp4'),null);
