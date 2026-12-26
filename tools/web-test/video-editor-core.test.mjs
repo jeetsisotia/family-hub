@@ -951,3 +951,9 @@ test('W95 a clip that fades out plays on after its cut, then holds its last pict
  assert.equal(m.dissolveFrames95(.4,640,360,12).count,5);
  const big=m.dissolveFrames95(2,3840,2160);assert.equal(big.count,60);assert.ok(big.count*big.width*big.height*4<=64.5*1048576);assert.ok(big.width>=640);
 });
+test('W95 a moving layer tells which moment of its own video is shown',()=>{
+ const layer={source:{type:'video/mp4',duration:2},start:.5,end:5,mediaStart:.5,loop:true};
+ assert.equal(m.movingLayerTime95(layer,.49),null);assert.equal(m.movingLayerTime95(layer,.5),.5);assert.equal(m.movingLayerTime95(layer,1.5),1.5);assert.equal(m.movingLayerTime95(layer,2),.5,'repeats from where it starts');assert.equal(m.movingLayerTime95(layer,5),null);
+ assert.equal(m.movingLayerTime95({...layer,loop:false},2),null,'over, not repeated');assert.equal(m.movingLayerTime95({...layer,source:{type:'image/png'}},1),null);
+ for(const t of [.5,.9,1.99,2,3.3])assert.equal(m.movingLayerFrameIndex(layer,t),Math.floor(m.movingLayerTime95(layer,t)*12+1e-8));
+});

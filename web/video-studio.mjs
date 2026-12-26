@@ -617,15 +617,18 @@ function drawVisualFinish(ctx,width,height,clip,time,transition,skipDissolve=fal
   const alpha=editorCore.visualFadeAlpha(clip,time);
   if(alpha>0){ctx.save();try{ctx.globalAlpha=alpha;ctx.fillStyle='#000';ctx.fillRect(0,0,width,height);}finally{ctx.restore();}}
 }
+// While an exact file is made: the overlay pictures of this moment in full
+// quality. The preview keeps its small prepared ones. See openLayers95.
+let liveLayers95=null;
 function drawVisualLayers(ctx,width,height,clip,time,opacityFactor=1){
   const t=Math.min(time,clip.end-1e-6);
   for(const layer of editorCore.activeVisualLayers(clip,t)){
     const item=sources.get(layer.source.id),moving=editorCore.isMovingVisualLayer?.(layer);
     const index=moving?editorCore.movingLayerFrameIndex(layer,t):-1;
     if(moving&&index<0)continue;
-    const bitmap=moving?item?.frames?.[index]:item?.bitmap;
+    const live=moving&&typeof liveLayers95!=='undefined'?liveLayers95?.shown.get(layer.id):null,bitmap=live??(moving?item?.frames?.[index]:item?.bitmap);
     const size=moving?editorCore.movingLayerFrameSize(layer.source):layer.source;
-    if(!bitmap||bitmap.width!==size.width||bitmap.height!==size.height)throw new Error('A visual overlay source is missing. Relink the original media.');
+    if(!bitmap||!live&&(bitmap.width!==size.width||bitmap.height!==size.height))throw new Error('A visual overlay source is missing. Relink the original media.');
     const animated=layer.motion?editorCore.animatedVisualLayer(layer,t,clipSpeed(clip)):layer;
     if(animated.opacity<=0)continue;
     const g=editorCore.visualLayerGeometry(animated,width,height);
@@ -779,8 +782,11 @@ function syncCompare93(){
 // it, or under it when it fills the width. A button that is only held stays put.
 function placeCompare93(){
   const box=$('compare93'),screen=canvas.parentElement,b=$('beforeAfter93');if(box.hidden||!canvas.width||!screen.clientWidth)return;
-  const W=screen.clientWidth,H=Math.min(screen.clientHeight,W*canvas.height/canvas.width),side=(W-H*canvas.width/canvas.height)/2,ready=editorCore.lookChanged93(current());
-  const place=!ready?'corner':side>=b.offsetWidth+4?'side':compare93.on?'under':'corner';
+  const W=screen.clientWidth,H=Math.min(screen.clientHeight,W*canvas.height/canvas.width),tall=canvas.height/canvas.width,side=(W-H/tall)/2,ready=editorCore.lookChanged93(current());
+  if(screen.dataset.compare93!=='beside')compare93.room=b.offsetWidth+4;
+  // On a phone held sideways height is short: narrow buttons beside the picture then leave it larger.
+  const low=typeof matchMedia==='function'&&matchMedia('(orientation:landscape) and (max-height:520px)').matches&&Math.min(screen.clientHeight,(W-70)*tall)>Math.min(screen.clientHeight-52,W*tall);
+  const place=!ready?'corner':side>=compare93.room?'side':!compare93.on?'corner':low?'beside':'under';
   if(screen.dataset.compare93!==place)screen.dataset.compare93=place;
 }
 function drawOriginal93(c){
@@ -1487,6 +1493,8 @@ async function relinkDraftFile(file,sourceId=null,batch=false){
   job.working=true;ui.status.textContent='Checking the selected local media…';sync();
   let probe=null,url=null,bitmap=null,frames=null;
   try{
+    // A photo that was made smaller when it was added is made smaller the same way again.
+    if(isImage&&file.size!==expected.size&&typeof smallPhoto95==='function'){file=await smallPhoto95(file,job.controller.signal);if(!activeDraft(job))return;if(file.size!==expected.size&&file.name.slice(0,200)===expected.name)throw new Error('This photo was made smaller when it was added, and this browser makes it differently. Open the draft in the browser that saved it.');}
     if(typeof File!=='function'||!(file instanceof File)||file.name.slice(0,200)!==expected.name||file.size!==expected.size||(isImage?editorCore.overlayImageType(file):isAudio?editorCore.audioFileType(file):mediaFileType(file))!==expected.type)
       throw new Error('File metadata does not match this source.');
     url=URL.createObjectURL(file);
@@ -3570,6 +3578,30 @@ function decodeOverlayImage(file,signal){
     if(signal?.aborted)cancel();
   });
 }
+// Gives back the same file when it fits, else a smaller copy the right way up.
+async function smallPhoto95(file,signal){
+  const type=editorCore.photoType95(file),L=editorCore.VISUAL_LAYER_LIMITS;if(!type||typeof Blob!=='function'||!(file instanceof Blob))return file;
+  if(file.size<1||file.size>editorCore.PHOTO_LIMITS95.bytes)throw new Error('Choose a photo of up to 48 MiB.');
+  const head=editorCore.photoHeader95(new Uint8Array(await file.arrayBuffer()),type);signalCheck(signal);
+  if(type!=='image/heic'&&file.size<=L.bytes&&Math.max(head.width,head.height)<=L.maxEdge&&head.width*head.height<=L.pixels)return file;
+  const url=URL.createObjectURL(file),img=new Image(),area=document.createElement('canvas');
+  try{
+    await new Promise((resolve,reject)=>{
+      const timer=setTimeout(()=>reject(new Error('Opening the photo took too long. Try again.')),20000),stop=()=>reject(aborted());
+      signal?.addEventListener('abort',stop,{once:true});const end=f=>{clearTimeout(timer);signal?.removeEventListener('abort',stop);f();};
+      img.onload=()=>end(resolve);img.onerror=()=>end(()=>reject(new Error(type==='image/heic'?'This browser cannot open HEIC photos. Share or save the photo as JPEG and add that.':'This photo could not be opened.')));img.src=url;
+    });
+    signalCheck(signal);
+    const jpeg=type==='image/jpeg'||type==='image/heic',kind=jpeg?'image/jpeg':'image/png',name=(file.name||'photo').replace(/\.[^.]*$/,'')+(jpeg?'.jpg':'.png');
+    let {width,height}=editorCore.photoFit95(img.naturalWidth,img.naturalHeight);
+    for(let i=0;i<4;i++,width=Math.max(1,Math.floor(width*.8)),height=Math.max(1,Math.floor(height*.8))){
+      area.width=width;area.height=height;const g=area.getContext('2d');g.imageSmoothingQuality='high';g.drawImage(img,0,0,width,height);
+      const blob=await new Promise(done=>area.toBlob(done,kind,.92));signalCheck(signal);
+      if(blob?.type===kind&&blob.size<=L.bytes)return new File([blob],name,{type:kind,lastModified:file.lastModified});
+    }
+    throw new Error('This photo could not be made small enough.');
+  }finally{img.onload=img.onerror=null;img.removeAttribute('src');URL.revokeObjectURL(url);area.width=area.height=1;}
+}
 async function sampleMovingLayer(probe,source,signal,progress=()=>{}){
   const meta=editorCore.validateMovingLayerSource(source),size=editorCore.movingLayerFrameSize(meta),count=editorCore.movingLayerFrameCount(meta);
   const controller=new AbortController(),cancel=()=>controller.abort();signal?.addEventListener('abort',cancel,{once:true});if(signal?.aborted)cancel();
@@ -3591,6 +3623,45 @@ async function sampleMovingLayer(probe,source,signal,progress=()=>{}){
   }catch(e){frames.forEach(f=>f.close());if(expired)throw new Error('Moving overlay preparation timed out. Try a shorter video.');throw e;}
   finally{clearTimeout(timeout);signal?.removeEventListener('abort',cancel);if(scratch)scratch.width=scratch.height=1;}
 }
+// One player per overlay video, asked for the exact picture each time. A
+// picture is drawn at the size it has in the file, never larger than it is.
+function openLayers95(width,height,signal){
+  const players=new Map(),kept=new Map(),shown=new Map();
+  const player95=async source=>{
+    let p=players.get(source.id);if(p)return p;
+    const item=sources.get(source.id);if(!item)throw new Error('A visual overlay source is missing. Relink the original media.');
+    const probe=document.createElement('video');p={probe,back:{shown:null},times:null};players.set(source.id,p);
+    probe.playsInline=true;probe.muted=true;probe.preload='auto';await loadVideo(probe,item.url,signal);
+    if(probe.videoWidth!==source.width||probe.videoHeight!==source.height||Math.abs(probe.duration-source.duration)>.005)throw new Error('Overlay video metadata changed.');
+    p.times=await pictureTimes92(source.id,signal);return p;
+  };
+  return {shown,
+    async at(clip,time){
+      shown.clear();const t=Math.min(time,clip.end-1e-6);
+      for(const layer of editorCore.activeVisualLayers(clip,t)){
+        const media=editorCore.movingLayerTime95(layer,t);if(media===null)continue;
+        const p=await player95(layer.source),id=clip.id+'/'+layer.id;
+        // The picture that is on screen then; unchanged ones need no work.
+        const key=p.times?p.times.reduce((a,b)=>b<=media&&b>a?b:a,-1):media;
+        // Its middle is asked for, so rounding never brings the one beside it.
+        const next=key<0||!p.times?null:p.times.reduce((a,b)=>b>key&&b<a?b:a,layer.source.duration),at=next>key?(key+Math.min(next,key+.06))/2:Math.min(media,layer.source.duration-1e-6);
+        let own=kept.get(id);
+        if(own?.key!==key){
+          const g=editorCore.visualLayerGeometry(layer,width,height),k=Math.min(1,g.width*1.15/layer.source.width);
+          own??={canvas:document.createElement('canvas'),key:null};kept.set(id,own);own.key=null;
+          const w=Math.max(1,Math.ceil(layer.source.width*k)),h=Math.max(1,Math.ceil(layer.source.height*k));if(own.canvas.width!==w||own.canvas.height!==h){own.canvas.width=w;own.canvas.height=h;}
+          await seekVideo(p.probe,at,signal,.0005);signalCheck(signal);await rightPicture92(p.probe,p.times,at,signal,p.back);
+          if(Math.abs(p.probe.currentTime-at)>.04)throw new Error('An overlay frame could not be decoded at the requested time.');
+          const decoded=await acquireDecoderFrame81(p.probe,layer.source,at,signal);
+          try{const ctx=own.canvas.getContext('2d');ctx.imageSmoothingQuality='high';ctx.clearRect(0,0,w,h);ctx.drawImage(decoded.source,0,0,w,h);}finally{decoded.release();}
+          signalCheck(signal);own.key=key;
+        }
+        shown.set(layer.id,own.canvas);
+      }
+    },
+    close(){shown.clear();for(const p of players.values())unload(p.probe);for(const o of kept.values())o.canvas.width=o.canvas.height=1;players.clear();kept.clear();}
+  };
+}
 // The outgoing clip plays on past its cut during the blend, with the material
 // the cut left unused; where there is none, its last picture stands still.
 async function openOutgoing95(previous,signal){
@@ -3607,6 +3678,7 @@ async function openOutgoing95(previous,signal){
         const at=editorCore.outgoingTime95(previous,local,last);
         await seekVideo(probe,at,signal,.0005);signalCheck(signal);await rightPicture92(probe,times,at,signal);
         if(Math.abs(probe.currentTime-at)>.04)throw new Error('An outgoing dissolve frame was unavailable.');
+        if(typeof liveLayers95!=='undefined')await liveLayers95?.at(previous,at);
         const decoded=await acquireDecoderFrame81(probe,previous.source,at,signal),draw=()=>drawFrame(decoded.source,image,previous,null,true);
         try{if(!(fit?fit(draw):draw()))throw new Error('An outgoing dissolve frame was unavailable.');}finally{decoded.release();}
         signalCheck(signal);
@@ -3676,7 +3748,7 @@ function syncVisualLayerUI(){
   layerOwner=c;
   u.file.disabled=blocked||!c||typeof window.createImageBitmap!=='function'||layers.length>=editorCore.VISUAL_LAYER_LIMITS.perClip||[...sources.values()].filter(s=>s.bitmap||s.frames).length>=editorCore.VISUAL_LAYER_LIMITS.sources;
   u.list.disabled=blocked||!layers.length;u.editor.hidden=!layer;u.editor.disabled=blocked||!layer;
-  u.hint.textContent=typeof window.createImageBitmap!=='function'?'Layer decoding is unavailable in this browser.':'4 layers per clip; 8 retained sources (2 moving). Images ≤8 MiB / 2 MP. Videos ≤8 sec / 24 MiB, silent 12 fps proxy (320 px edge). Clear unused edit history to release removed media.';
+  u.hint.textContent=typeof window.createImageBitmap!=='function'?'Layer decoding is unavailable in this browser.':'4 layers per clip; 8 retained sources (2 moving). Large photos are made smaller (2 megapixels) on this device. Videos up to 8 seconds and 24 MiB, without sound: shown small at 12 pictures a second here, saved in full quality with exact rendering. Clear unused edit history to release removed media.';
   const videoFields=$('visualLayerVideoFields'),mediaStart=$('visualLayerMediaStart'),loop=$('visualLayerLoop');
   if(videoFields){const moving=editorCore.isMovingVisualLayer?.(layer);videoFields.hidden=!moving;videoFields.disabled=blocked||!moving;if(moving&&changed){mediaStart.value=String(layer.mediaStart);mediaStart.max=String(Math.max(0,layer.source.duration-.1));loop.checked=layer.loop;}}
   if(typeof canvas!=='undefined')canvas.classList?.toggle('layer-draggable',!!layers.length&&!blocked&&player.paused&&!c?.advancedGrade);
@@ -3689,15 +3761,16 @@ async function importVisualLayer(file,{repairPlate=false,coverage=0}={}){
   const u=layerUI(),c=current(),owner=project();
   if(!u||!file||!c||busy()||loading||!previewReady||document.hidden)return;
   if((c.visualLayers??[]).length>=editorCore.VISUAL_LAYER_LIMITS.perClip||[...sources.values()].filter(s=>s.bitmap||s.frames).length>=editorCore.VISUAL_LAYER_LIMITS.sources){status('Image layer limit reached. Remove a layer or clear unused history.');return;}
-  const imageType=editorCore.overlayImageType(file),type=imageType||editorCore.mediaFileType(file),moving=!!type&&!imageType&&editorCore.isMovingVisualLayer?.({source:{type}});
-  if((!imageType&&!moving)||file.size<1||file.size>(moving?editorCore.MOVING_LAYER_LIMITS.bytes:editorCore.VISUAL_LAYER_LIMITS.bytes)){status('Choose an image up to 8 MiB or a supported video up to 24 MiB.');return;}
+  const imageType=editorCore.photoType95?.(file)??editorCore.overlayImageType(file),type=imageType||editorCore.mediaFileType(file),moving=!!type&&!imageType&&editorCore.isMovingVisualLayer?.({source:{type}});
+  if((!imageType&&!moving)||file.size<1||file.size>(moving?editorCore.MOVING_LAYER_LIMITS.bytes:(editorCore.PHOTO_LIMITS95??editorCore.VISUAL_LAYER_LIMITS).bytes)){status('Choose a photo up to 48 MiB (JPEG, PNG, WebP or HEIC) or a video up to 24 MiB.');return;}
   if(moving&&(!$('visualLayerMediaStart')||!$('visualLayerLoop'))){status('Moving overlay controls need a refresh.');return;}
   if(moving&&[...sources.values()].filter(s=>s.frames).length>=editorCore.MOVING_LAYER_LIMITS.sourceCount){status('Two retained moving overlays allowed. Remove unused history to release one.');return;}
   previewStop();const controller=new AbortController(),token=generation;importAbort=controller;
   if($('cancelImport'))$('cancelImport').disabled=false;
   if($('importProgress')){$('importProgress').max=1;$('importProgress').value=0;}
-  sync();status(moving?'Preparing local moving overlay…':'Decoding local image…');let bitmap=null,url=null,probe=null,frames=null;
+  sync();status(moving?'Preparing local moving overlay…':'Decoding local image…');let bitmap=null,url=null,probe=null,frames=null,smaller=false;
   try{
+    if(!moving&&typeof smallPhoto95==='function'){const small=await smallPhoto95(file,controller.signal);signalCheck(controller.signal);smaller=small!==file;file=small;}
     const id=uuid(),layerId=uuid();if(sources.has(id))throw new Error('Overlay source ID collision. Retry importing.');
     let source;
     if(moving){
@@ -3705,13 +3778,13 @@ async function importVisualLayer(file,{repairPlate=false,coverage=0}={}){
       await loadVideo(probe,url,controller.signal);
       source=editorCore.validateMovingLayerSource({id,name:file.name,type,size:file.size,duration:probe.duration,width:probe.videoWidth,height:probe.videoHeight});
       frames=await sampleMovingLayer(probe,source,controller.signal,(done,total)=>{const p=$('importProgress');if(p){p.max=total;p.value=done;}if(done===total||done%12===0)status('Preparing moving overlay '+done+' / '+total+' frames…');});
-    }else{bitmap=await decodeOverlayImage(file,controller.signal);source=editorCore.validateOverlaySource({id,name:file.name,type,size:file.size,duration:0,width:bitmap.width,height:bitmap.height});}
+    }else{bitmap=await decodeOverlayImage(file,controller.signal);source=editorCore.validateOverlaySource({id,name:file.name,type:smaller?file.type:type,size:file.size,duration:0,width:bitmap.width,height:bitmap.height});}
     signalCheck(controller.signal);
     if(importAbort!==controller||generation!==token||project()!==owner||current()!==c)return;
     let next=editorCore.addVisualLayer(owner,c.id,source,layerId);
     if(repairPlate){next=editorCore.editVisualLayer(next,c.id,layerId,{visible:false});next=editorCore.setClipTools(next,c.id,{repair:{strength:c.effects42?.repair?.strength??1,plateId:layerId}});}
     if(!url)url=URL.createObjectURL(file);sources.set(id,{file,url,...(bitmap?{bitmap}:{}),...(frames?{frames}:{})});bitmap=null;frames=null;url=null;
-    importAbort=null;layerSelection=layerId;commit(next);status(repairPlate?'Temporal clean plate added ('+Math.round(coverage*100)+'% consistent coverage). Save the PNG for draft relinking.':moving?'Moving overlay added. Drag it in preview or edit its timing.':'Image layer added. Drag it in preview or edit its placement.');
+    importAbort=null;layerSelection=layerId;commit(next);status(repairPlate?'Temporal clean plate added ('+Math.round(coverage*100)+'% consistent coverage). Save the PNG for draft relinking.':moving?'Moving overlay added. Drag it in preview or edit its timing.':(smaller?'Photo added in a smaller size ('+source.width+' × '+source.height+'). ':'Image layer added. ')+'Drag it in preview or edit its placement.');
   }catch(e){if(importAbort===controller&&!controller.signal.aborted)status(errorText(e));}
   finally{if(probe)unload(probe);bitmap?.close();frames?.forEach(f=>f.close());if(url)URL.revokeObjectURL(url);if(importAbort===controller){importAbort=null;sync();}}
 }
@@ -3987,7 +4060,12 @@ player.addEventListener('seeking',()=>{
 });
 player.addEventListener('seeked',()=>{
   const x=jump93;if(x.away){x.away=false;player.currentTime=x.to;return;}
-  clearTimeout(x.timer);if(!player.paused||typeof player.webkitSetPresentationMode!=='function'){paint();return;}
+  clearTimeout(x.timer);if(!player.paused||typeof player.webkitSetPresentationMode!=='function'){
+    paint();
+    // Chrome does not report every new picture. Without a report, look once more.
+    if(player.paused&&x.shown===null)x.timer=setTimeout(()=>{if(x.shown===null&&restJump93())paint();},600);
+    return;
+  }
   // Never an empty picture over a good one: a really black one comes with its report.
   // Nor the picture of the detour: it can still stand for a moment after the way
   // back, even when the right one was already reported.
@@ -4673,6 +4751,7 @@ async function recordOffline52(plan,mime,signal,onProgress){
   editorCore.validateRecordingSize51(plan);
   const mod=await import('./video-offline-export.mjs'),out=document.createElement('canvas');out.width=plan.width;out.height=plan.height;
   let video=null,index=-1,transition=null,disk=null,kept=false,times=null;const known=new Map(),back=plan.reverse93?{shown:null}:null;exportExact92=true;
+  liveLayers95=plan.segments.some(s=>s.clip.visualLayers?.some(l=>editorCore.isMovingVisualLayer(l)))?openLayers95(plan.width,plan.height,signal):null;
   const close=()=>{transition?.frames.forEach(f=>f.close());transition=null;if(video)unload(video);video=null;};
   try{
     let audio=null;
@@ -4705,13 +4784,14 @@ async function recordOffline52(plan,mime,signal,onProgress){
       signalCheck(signal);if(video.seeking||Math.abs(video.currentTime-at)>.05)throw new Error('Offline frame could not be decoded.');
       await rightPicture92(video,times,at,signal,back);
       await transition?.at(f.sourceTime);
+      await liveLayers95?.at(clip,at);
       const decoded=await acquireDecoderFrame81(video,clip.source,at,signal);
       try{if(!(transition?drawFrame(decoded.source,out,clip,transition):drawFrame(decoded.source,out,clip)))throw new Error('Offline frame could not be decoded.');}finally{decoded.release();}
       return out;
     }});
     signalCheck(signal);const verification=await verifyContainer55(r.blob,{format:mime.slice(6),audio:!!plan.offlineAudio53,signal});
     await verifyOfflineDecode75(r,plan,signal);kept=true;return {...r,verification,...(disk?{release:()=>disk.dispose()}:{})};
-  }finally{exportExact92=false;close();out.width=out.height=1;if(disk&&!kept)resultCleanup54=disk.dispose().catch(()=>{});}
+  }finally{exportExact92=false;liveLayers95?.close();liveLayers95=null;close();out.width=out.height=1;if(disk&&!kept)resultCleanup54=disk.dispose().catch(()=>{});}
 }
 
 async function probeEncoder51(plan,mime,signal){
@@ -6516,12 +6596,12 @@ function flushAutosave90(){
 // Leaving the page keeps the saved edit. Discarding the project deletes it.
 function releaseAutosave90(leaving){
   const a=autosave90;
-  if(leaving){void flushAutosave90();a.offer=null;}
+  if(leaving){a.left=a.on?a.id:null;void flushAutosave90();a.offer=null;}
   else{const id=a.id,saving=a.saving;a.epoch++;clearTimeout(a.timer);a.timer=null;a.pending=null;
     if(id)void Promise.resolve(saving).then(()=>autosaveStore90()).then(s=>s.remove(id)).then(()=>showGallery93()).catch(()=>{});autosaveState90(a.on?'on':'off');}
   forgetFailed90();a.tries=0;a.id=null;a.revision=0;a.last=null;
 }
-async function offerAutosave90(){
+async function offerAutosave90(back=null){
   const a=autosave90,ui=autosaveUI90();if(!ui)return;
   try{
     // The saved on/off choice is read before anything can be stored.
@@ -6530,7 +6610,7 @@ async function offerAutosave90(){
     const store=await autosaveStore90();void store.sweep().catch(()=>{});
     const rows=await store.list();void showGallery93();
     if(project().clips.length||draftJob){return;}
-    const reopen=a.module.reopenNow93?.();
+    const reopen=a.module.reopenNow93?.()??back;
     if(reopen==='new'){a.offer=null;ui.offer.hidden=true;return;}
     a.offer=(reopen&&rows.find(r=>r.id===reopen))||rows[0]||null;ui.offer.hidden=!a.offer;
     if(reopen&&a.offer?.id===reopen){ui.info.textContent='Opening your edit…';void continueAutosave90();return;}
@@ -6594,6 +6674,18 @@ async function switchProject93(id){
   autosave90.left=true; // asked already
   location.reload();
 }
+// A copy to try something else on. The open project is stored first, so its
+// copy has the newest change too.
+async function copyProject93(id,button){
+  const a=autosave90,info=$('galleryInfo93');if(busy()||loading){info.textContent='Wait until the current task is finished.';return;}
+  button.disabled=true;info.textContent='Copying…';
+  try{
+    if(id===a.id&&!await keptOnDevice93())throw new Error('The open project is not fully saved yet, so it was not copied.');
+    const row=await a.store.copy(id,uuid(),{open:a.id});info.textContent='“'+row.name+'” added.';
+  }catch(e){info.textContent=e?.name==='QuotaExceededError'?'There is not enough space for a copy. Deleting an older project makes room.':errorText(e);}
+  finally{button.disabled=false;}
+  void showGallery93();
+}
 let galleryRun93=0;
 async function showGallery93(){
   const box=$('gallery93'),list=$('galleryList93'),a=autosave90;if(!box||!list||!a.store)return;
@@ -6610,9 +6702,11 @@ async function showGallery93(){
     name.addEventListener('change',async()=>{const ok=await a.store.describe(row.id,{name:name.value}).catch(()=>false);$('galleryInfo93').textContent=ok?'Name saved.':'The name could not be saved.';name.blur();void showGallery93();});
     const length=Number.isFinite(row.seconds)?' · '+Math.floor(row.seconds/60)+':'+String(Math.floor(row.seconds%60)).padStart(2,'0'):'';
     facts.textContent=(now?'Open now · ':'')+row.clips+(row.clips===1?' clip':' clips')+length+' · '+size(row.mediaBytes??0)+' · '+when+(row.missing.length?' · '+row.missing.length+' file(s) not kept':'');
-    item.append(cover,name,facts);
-    if(!now){
-      const open=document.createElement('button'),remove=document.createElement('button');buttons.className='pair';open.type=remove.type='button';open.textContent='Open';remove.textContent='Delete';remove.className='danger';
+    const copy=document.createElement('button');copy.type='button';copy.textContent='Copy';copy.setAttribute('aria-label','Copy '+called);copy.addEventListener('click',()=>void copyProject93(row.id,copy));
+    buttons.className='tool-group';item.append(cover,name,facts,buttons);
+    if(now)buttons.append(copy);
+    else{
+      const open=document.createElement('button'),remove=document.createElement('button');open.type=remove.type='button';open.textContent='Open';remove.textContent='Delete';remove.className='danger';
       open.setAttribute('aria-label','Open '+called);remove.setAttribute('aria-label','Delete '+called);
       open.addEventListener('click',()=>void switchProject93(row.id));
       remove.addEventListener('click',async()=>{
@@ -6620,7 +6714,7 @@ async function showGallery93(){
         try{await a.store.remove(row.id);if(a.offer?.id===row.id){a.offer=null;autosaveUI90().offer.hidden=true;}$('galleryInfo93').textContent='Project deleted.';}catch(e){$('galleryInfo93').textContent=errorText(e);}
         void showGallery93();
       });
-      buttons.append(open,remove);item.append(buttons);
+      buttons.append(open,copy,remove);
     }
     return item;
   }));
@@ -6646,7 +6740,12 @@ function initAutosave90(){
   ui.remove.addEventListener('click',()=>void deleteAutosave90(false));
   ui.later.addEventListener('click',()=>{ui.offer.hidden=true;});
   ui.clear.addEventListener('click',()=>void deleteAutosave90(true));
-  window.addEventListener('pageshow',e=>{if(e.persisted)void offerAutosave90();});
+  window.addEventListener('pageshow',e=>{
+    if(!e.persisted)return;const left=a.left;a.left=null;
+    // The project was closed to free memory, not thrown away: open it again.
+    if(/^Project discarded/.test($('status').textContent))status(left?'Opening your edit again…':'The page was left, so the edit was closed. Original files are untouched.');
+    void Promise.resolve(a.saving).catch(()=>{}).then(()=>offerAutosave90(left));
+  });
   void offerAutosave90();
 }
 initRecovery63();

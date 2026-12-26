@@ -42,12 +42,14 @@ try{
       v.addEventListener('seeking',()=>{if(performance.now()>until)draw.call(old.getContext('2d'),document.querySelector('#preview'),0,0,640,360);until=Infinity;},true);
       v.addEventListener('seeked',()=>{until=window.__late===false?0:performance.now()+400;},true);
       P.drawImage=function(x,...a){return draw.call(this,x===v&&performance.now()<until?old:x,...a);};
-      V.requestVideoFrameCallback=function(f){return ask.call(this,(...a)=>{const wait=()=>performance.now()<until?setTimeout(wait,20):f(...a);wait();});};
+      V.requestVideoFrameCallback=function(f){return ask.call(this,(...a)=>{if(window.__silent)return;const wait=()=>performance.now()<until?setTimeout(wait,20):f(...a);wait();});};
     });
-    for(const to of [3,1.2]){
+    // The last two jumps in Chrome come without any report, which it skips now and then by itself.
+    for(const [to,silent] of [[3],[1.2],...(NAME==='WebKit'?[]:[[2.2,true],[.4,true]])]){
+      await page.evaluate(v=>{window.__silent=v;},!!silent);
       const shown=()=>page.evaluate(()=>{const t=document.createElement('canvas');t.width=8;t.height=1;const g=t.getContext('2d');g.drawImage(document.querySelector('#preview'),0,0,8,1);const d=g.getImageData(0,0,8,1).data;let n=0;for(let k=0;k<8;k++)if(d[k*4]>127)n+=2**k;return n;});
       await page.evaluate(t=>{const e=document.querySelector('#seek');e.value=String(t);for(const q of ['input','change'])e.dispatchEvent(new Event(q,{bubbles:true}));},to);
-      await page.waitForFunction(()=>!document.querySelector('#player').seeking);const until=Date.now()+5000;let n=await shown();while(Math.abs(n-to*30)>1&&Date.now()<until){await page.waitForTimeout(50);n=await shown();}await page.waitForTimeout(600);n=await shown();assert.ok(Math.abs(n-to*30)<=1,at+': a late picture is never shown: '+n+' instead of '+to*30);
+      await page.waitForFunction(()=>!document.querySelector('#player').seeking);const until=Date.now()+5000;let n=await shown();while(Math.abs(n-to*30)>1&&Date.now()<until){await page.waitForTimeout(50);n=await shown();}await page.waitForTimeout(600);n=await shown();assert.ok(Math.abs(n-to*30)<=1,at+': a late picture is never shown'+(silent?' without a report':'')+': '+n+' instead of '+to*30);
     }
     // Safari only: it never hands the picture over. The page jumps away and back by itself, shows nothing of that, and a tap stops it at the right time.
     if(NAME==='WebKit'){
