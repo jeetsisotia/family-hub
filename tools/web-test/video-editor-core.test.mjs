@@ -957,3 +957,10 @@ test('W95 a moving layer tells which moment of its own video is shown',()=>{
  assert.equal(m.movingLayerTime95({...layer,loop:false},2),null,'over, not repeated');assert.equal(m.movingLayerTime95({...layer,source:{type:'image/png'}},1),null);
  for(const t of [.5,.9,1.99,2,3.3])assert.equal(m.movingLayerFrameIndex(layer,t),Math.floor(m.movingLayerTime95(layer,t)*12+1e-8));
 });
+
+test('no layer movement grows past the picture prepared for the saved file',async()=>{
+  const {readFile}=await import('node:fs/promises'),{GRAPHIC_MOTION_TEMPLATES,graphicMotionAt}=await import('../../web/video-editor-core.mjs');
+  const room=Number((await readFile(new URL('../../web/video-studio.mjs',import.meta.url),'utf8')).match(/g\.width\*([\d.]+)\/layer\.source\.width/)[1]);
+  for(const [name,motion] of Object.entries(GRAPHIC_MOTION_TEMPLATES))for(const speed of [.25,1,4])for(let i=0;i<=600;i++)
+    assert.ok(graphicMotionAt({start:0,end:3,motion},i/200,speed).scale<=room,name+' grows past '+room);
+});
