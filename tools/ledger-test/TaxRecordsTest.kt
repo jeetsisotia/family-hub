@@ -41,6 +41,16 @@ fun main() {
     check("CSV quotes text with a comma", T.csv(listOf(T.Entry("x", d(2026, 5, 1), 100, Category.INCOME, note = "a, b")), 2026).contains("\"a, b\""))
     check("empty year: totals are zero and export has only headers", T.totals(emptyList(), 2026).taxPaidPaise == 0L && T.csv(emptyList(), 2026).lines().count { it.startsWith("20") } == 0)
 
+    // Stored records
+    fun rec(vararg p: Pair<String, Any?>) = mapOf<String, Any?>("id" to "r", "title" to "Employer", "category" to "TDS deducted", "amountInr" to 1200.5, "dateMillis" to d(2026, 8, 10), *p)
+    check("a stored record becomes an entry, to the paisa", T.entryOf(rec())!!.let { it.amountPaise == 120_050L && it.category == Category.TDS && it.source == "Employer" })
+    check("a deleted, undated or unknown kind of record is never added up", listOf(rec("isDeleted" to true), rec("dateMillis" to null), rec("category" to "Other")).all { T.entryOf(it) == null })
+    check("money without an amount is a gap, not zero", T.entryOf(rec("amountInr" to null)) == null && T.entryOf(rec("amountInr" to -5.0)) == null && T.entryOf(rec("amountInr" to Double.NaN)) == null)
+    check("a proof needs no amount", T.entryOf(rec("category" to "Proof or document", "amountInr" to null))!!.amountPaise == 0L)
+    check("a photo counts as a document", T.entryOf(rec("receiptPhoto" to "photo-1"))!!.documentRef.isNotBlank() && T.entryOf(rec())!!.documentRef.isBlank())
+    check("a whole number from the database works", T.entryOf(rec("amountInr" to 500L))!!.amountPaise == 50_000L)
+    check("years: newest first, with this year even when empty", T.years(rows, d(2028, 6, 1)) == listOf(2028, 2027, 2026) && T.years(emptyList(), d(2027, 3, 31)) == listOf(2026))
+
     println(if (fails == 0) "ALL PASSED ($n checks)" else "FAILURES: $fails")
     if (fails > 0) System.exit(1)
 }

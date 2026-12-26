@@ -17,6 +17,22 @@ object TaxRecords {
         val section: String = "", val source: String = "", val documentRef: String = "", val note: String = ""
     )
 
+    /** A stored record as an entry, or null when it is deleted, has no date or no usable amount: such a row is listed but never added up. */
+    fun entryOf(r: Map<String, Any?>): Entry? {
+        if (r["isDeleted"] == true) return null
+        fun text(k: String) = (r[k] as? String).orEmpty().trim()
+        val date = (r["dateMillis"] as? Number)?.toLong() ?: return null
+        val amount = (r["amountInr"] as? Number)?.toDouble()
+        val category = Category.entries.firstOrNull { it.label == text("category") } ?: return null
+        // A document has no amount of its own; money without an amount is a gap, not a zero.
+        if (amount == null && category != Category.PROOF) return null
+        if (amount != null && (!amount.isFinite() || amount < 0)) return null
+        return Entry(text("id"), date, Ledger.paise(amount ?: 0.0), category, text("section"), text("title"), text("documentRef").ifBlank { if (text("receiptPhoto").isNotBlank()) "Photo in the app" else "" }, text("notes"))
+    }
+
+    /** Years with records, newest first; always holds the year [now] falls in. */
+    fun years(entries: List<Entry>, now: Long): List<Int> = (entries.map { fyStartYear(it.dateMillis) } + fyStartYear(now)).distinct().sortedDescending()
+
     /** The financial year a date falls in, as its starting calendar year (1 Apr 2026 to 31 Mar 2027 -> 2026). */
     fun fyStartYear(millis: Long): Int {
         val c = java.util.Calendar.getInstance().apply { timeInMillis = millis }

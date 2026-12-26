@@ -935,6 +935,7 @@ private fun ModuleHeader(
             }
         }
         "travel" -> TripHeader(records)
+        "tax" -> com.familyhub.app.ui.money.TaxYearCard(records)
         "food" -> if (records.isNotEmpty()) {
             val s = com.familyhub.app.health.HealthMath.foodSummary(
                 records.mapNotNull { r -> r.lng("dateMillis")?.let { com.familyhub.app.health.HealthMath.FoodEntry(it, r.num("kcal")) } },

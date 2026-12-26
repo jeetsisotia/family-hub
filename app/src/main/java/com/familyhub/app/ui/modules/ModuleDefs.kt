@@ -836,6 +836,26 @@ val PoliciesModule = ModuleDef(
     emptyText = "Add your insurance policies, or find them in SMS and Gmail from Import, to be reminded before premiums and renewals."
 )
 
+/** Tax papers and amounts by financial year. Records only: the app never computes tax. */
+val TaxRecordsModule = ModuleDef(
+    route = "tax_records", title = "Tax records", icon = Icons.Outlined.ReceiptLong,
+    collection = "items", typeValue = "taxRecord",
+    subtitleKeys = listOf("category", "section", "documentRef"),
+    fields = listOf(
+        FieldDef("category", "Kind", FieldType.CHOICE, com.familyhub.app.money.TaxRecords.Category.entries.map { it.label }, required = true),
+        FieldDef("title", "From or to (for example employer, bank, LIC)", required = true),
+        FieldDef("amountInr", "Amount (₹)", FieldType.NUMBER),
+        FieldDef("dateMillis", "Date", FieldType.DATE, required = true),
+        FieldDef("section", "Section (for example 80C, 80D, salary)"),
+        FieldDef("documentRef", "Document (for example Form 16, receipt number)"),
+        FieldDef("receiptPhoto", "Photo of the document", FieldType.PHOTO),
+        FieldDef("notes", "Notes", FieldType.MULTILINE)
+    ),
+    amountKey = "amountInr", dateKeys = listOf(DateKey("dateMillis", "Dated")), newestFirst = true, alerts = false,
+    privateByDefault = true, kind = "tax",
+    emptyText = "Keep salary, TDS, tax-saving investments and proofs together by financial year. SARAH adds them up and never works out your tax."
+)
+
 val AccountsModule = ModuleDef(
     route = "accounts", title = "Bank accounts", icon = Icons.Outlined.AccountBalance,
     collection = "items", typeValue = "account",
@@ -892,7 +912,7 @@ val AllModules: List<ModuleDef> = listOf(
     MaintenanceModule, NotesModule, MealsModule, ChoresModule, BirthdaysModule,
     PetsModule, SchoolModule, GoalsModule, ChallengesModule,
     MedicinesModule, RemindersModule, VitalsModule, HabitsModule, CardsModule, WorkoutsModule, FoodModule,
-    PoliciesModule, AccountsModule, DebitCardsModule, CategoriesModule
+    PoliciesModule, AccountsModule, DebitCardsModule, CategoriesModule, TaxRecordsModule
 ) + SuperModules
 
 /** Modules reached from inside other screens rather than from the More grid. */
