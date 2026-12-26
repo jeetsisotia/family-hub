@@ -1594,7 +1594,7 @@ def report_pdf_read(c):
         c.tap("Choose a PDF", exact=True, wait=4)
         if not c.screen().has(name):
             c.tap("Show roots", wait=2); c.tap("Downloads", exact=True, wait=3)
-        c.tap(name, wait=4)
+        c.tap(name, exact=True, wait=4)      # the file's name; "Preview the file ..." beside it opens a viewer instead
         s = c.expect("2 lines look like results", wait=20); c.snap("results found")
         if not (s.has("QA HbA1c") and s.has("QA Creatinine")):
             raise Fail("a result of the report was not found", s)
@@ -1615,6 +1615,8 @@ def report_pdf_read(c):
             raise Fail("PRIVACY: the result was saved for the whole family")
         c.expect("Saved", wait=5)
     finally:
+        for p in ("com.google.android.documentsui", "com.android.documentsui"):
+            adb("shell", "am", "force-stop", p)      # a file picker left open would cover the app in the next scenarios
         adb("shell", "rm", "-f", f"/sdcard/Download/{name}")
         for d in mine():
             c.rest("DELETE", f"users/{UID}/items/{d['_id']}")
