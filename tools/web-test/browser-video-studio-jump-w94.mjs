@@ -19,6 +19,8 @@ const browser=await engine.launch({headless:process.env.VIDEO_NATIVE_HEADED!=='1
 try{
   for(const [w,h,query] of [[1280,860,''],[390,664,'?studio=new']]){
     const touch=w<900,at=NAME+' '+w+(query||' classic'),page=await browser.newPage({viewport:{width:w,height:h},isMobile:touch,hasTouch:touch}),errors=[];page.on('pageerror',e=>errors.push(e.message));
+    // The engine on Linux lacks what the page knows Safari by; its wrong pictures are the same.
+    if(NAME==='WebKit')await page.addInitScript(()=>{const P=HTMLVideoElement.prototype;if(typeof P.webkitSetPresentationMode!=='function')P.webkitSetPresentationMode=()=>{};});
     await page.goto(url+query);if(query)await page.waitForSelector('#stage91');await page.setInputFiles('#files',clip);await page.waitForFunction(()=>!document.querySelector('#play').disabled);await page.waitForTimeout(500);
     const off={edit:[],engine:[]};
     for(const to of [1,2.5,.5,4,3.2,1.7,4.4,.8]){
@@ -36,7 +38,7 @@ try{
       const v=document.querySelector('#player'),old=document.createElement('canvas');old.width=640;old.height=360;let until=0;
       const P=CanvasRenderingContext2D.prototype,draw=P.drawImage,V=HTMLVideoElement.prototype,ask=V.requestVideoFrameCallback;
       v.addEventListener('seeking',()=>{if(performance.now()>until)draw.call(old.getContext('2d'),document.querySelector('#preview'),0,0,640,360);until=Infinity;},true);
-      v.addEventListener('seeked',()=>{until=performance.now()+400;},true);
+      v.addEventListener('seeked',()=>{until=window.__late===false?0:performance.now()+400;},true);
       P.drawImage=function(x,...a){return draw.call(this,x===v&&performance.now()<until?old:x,...a);};
       V.requestVideoFrameCallback=function(f){return ask.call(this,(...a)=>{const wait=()=>performance.now()<until?setTimeout(wait,20):f(...a);wait();});};
     });
@@ -44,6 +46,25 @@ try{
       const shown=()=>page.evaluate(()=>{const t=document.createElement('canvas');t.width=8;t.height=1;const g=t.getContext('2d');g.drawImage(document.querySelector('#preview'),0,0,8,1);const d=g.getImageData(0,0,8,1).data;let n=0;for(let k=0;k<8;k++)if(d[k*4]>127)n+=2**k;return n;});
       await page.evaluate(t=>{const e=document.querySelector('#seek');e.value=String(t);for(const q of ['input','change'])e.dispatchEvent(new Event(q,{bubbles:true}));},to);
       await page.waitForFunction(()=>!document.querySelector('#player').seeking);await page.waitForTimeout(1200);const n=await shown();assert.ok(Math.abs(n-to*30)<=1,at+': a late picture is never shown: '+n+' instead of '+to*30);
+    }
+    // Safari only: it never hands the picture over. The page jumps away and back by itself, shows nothing of that, and a tap stops it at the right time.
+    if(NAME==='WebKit'){
+      await page.evaluate(()=>{
+        const v=document.querySelector('#player'),old=document.createElement('canvas');old.width=640;old.height=360;const P=CanvasRenderingContext2D.prototype,draw=P.drawImage,V=HTMLVideoElement.prototype,ask=V.requestVideoFrameCallback;
+        window.__late=false;window.__stuck={on:false,jumps:[]};const T=window.__stuck;
+        window.__stick=()=>{draw.call(old.getContext('2d'),document.querySelector('#preview'),0,0,640,360);T.on=true;T.jumps=[];};
+        v.addEventListener('seeking',()=>{T.jumps.push(+v.currentTime.toFixed(2));if(T.jumps.length>1)T.on=false;},true);
+        P.drawImage=function(x,...a){return draw.call(this,x===v&&T.on?old:x,...a);};V.requestVideoFrameCallback=function(f){return ask.call(this,(...a)=>{if(!T.on)f(...a);});};
+      });
+      const number=()=>page.evaluate(()=>{const t=document.createElement('canvas');t.width=8;t.height=1;const g=t.getContext('2d');g.drawImage(document.querySelector('#preview'),0,0,8,1);const d=g.getImageData(0,0,8,1).data;let n=0;for(let k=0;k<8;k++)if(d[k*4]>127)n+=2**k;return n;});
+      const seek=to=>page.evaluate(t=>{window.__stick();const e=document.querySelector('#seek');e.value=String(t);for(const q of ['input','change'])e.dispatchEvent(new Event(q,{bubbles:true}));},to);
+      for(const to of [3,.2]){
+        await seek(to);const seen=new Set(),slider=new Set(),from=Date.now();while(Date.now()-from<1800){seen.add(await number());slider.add(await page.evaluate(()=>Number(document.querySelector('#seek').value)));}
+        const n=await number(),jumps=await page.evaluate(()=>window.__stuck.jumps);console.log('INFO',at,'stuck picture: jumps',jumps.join(' '),'pictures seen',[...seen].join(' '));
+        assert.ok(Math.abs(n-to*30)<=1,at+': the picture stays wrong: '+n);assert.ok([3,5,7].includes(jumps.length),at+': three tries at most: '+jumps);assert.ok(seen.size<=2,at+': the way there and back is visible: '+[...seen]);assert.deepEqual([...slider],[to],at+': the slider moved');
+      }
+      await seek(4);await page.waitForFunction(()=>window.__stuck.jumps.length>1,null,{polling:5});const time=await page.evaluate(()=>{window.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));return document.querySelector('#player').currentTime;});assert.ok(Math.abs(time-4)<.01,at+': a tap acts at the wrong time '+time);
+      await page.waitForTimeout(900);assert.ok(Math.abs(await number()-120)<=1,at+': wrong picture after a tap');
     }
     assert.deepEqual(errors,[],at);await page.close();
   }

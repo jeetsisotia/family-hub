@@ -140,7 +140,9 @@ function pictureArrives93(video,fresh){
 }
 async function seekVideo(video,time,signal,tolerance=.005) {
   signalCheck(signal);
-  const seek=async target=>{const ready=waitFor(video,'seeked',signal),picture=pictureArrives93(video,freshVideoDecoders73.has(video));video.currentTime=target;try{await ready;await picture.wait();}finally{picture.stop();}signalCheck(signal);};
+  const jump=async target=>{const ready=waitFor(video,'seeked',signal),picture=pictureArrives93(video,freshVideoDecoders73.has(video));video.currentTime=target;try{await ready;await picture.wait();}finally{picture.stop();}signalCheck(signal);};
+  // Safari's engine now and then reports a jump as done and stands where it was.
+  const seek=async target=>{for(let n=0;n<3;n++){await jump(target);if(!(Math.abs(video.currentTime-target)>.02)||target>=video.duration)return;}};
   // A just-opened paused decoder can report HAVE_ENOUGH_DATA at zero
   // without having a drawable frame. Force a real decode then return to
   // the exact requested boundary, without playback or a fake black frame.
@@ -684,7 +686,7 @@ function updateClock(){
 const sharp93={on:false,settling:false,timer:null,cost:Infinity,limit:1440,edge:0,frame:false};
 function dragging93(){return typeof visualLayerDrag!=='undefined'&&!!visualLayerDrag||typeof textLayerDrag!=='undefined'&&!!textLayerDrag;}
 function still93(c){
-  return !!c&&typeof editorCore.sharpPreviewEdge93==='function'&&previewQuality66!=='eco'&&previewReady&&!loading&&!busy()&&!sequenceRun&&!document.hidden&&player.paused&&!player.seeking&&player.readyState>=2&&
+  return !!c&&!(typeof jump93!=='undefined'&&jump93.away)&&typeof editorCore.sharpPreviewEdge93==='function'&&previewQuality66!=='eco'&&previewReady&&!loading&&!busy()&&!sequenceRun&&!document.hidden&&player.paused&&!player.seeking&&player.readyState>=2&&
     !Object.hasOwn(c,'advancedGrade')&&!previewDissolve;
 }
 // Brightest value of a tiny copy; 0 is an empty or black picture.
@@ -797,7 +799,7 @@ function drawCompare93(){
   const c=current();
   if(!c||busy()){stopCompare93();return;}
   // While the video plays, paint() draws the original together with the edit.
-  if(player.paused&&!drawOriginal93(c))return;
+  if(player.paused&&!jump93.away&&!drawOriginal93(c))return;
   layCompare93();
   if(!x.frame)x.frame=requestAnimationFrame(drawCompare93);
 }
@@ -860,6 +862,7 @@ function initPreviewQuality66(){
   if(typeof ResizeObserver==='function')new ResizeObserver(settle93).observe(canvas);
 }
 function paint(){
+  if(typeof jump93!=='undefined'&&jump93.away)return true;
   let c=current();if(c&&typeof framingDraft93!=='undefined'&&framingDraft93)c={...c,framing:framingDraft93};if(!c||loading||!previewReady)return false;
   if(Object.hasOwn(c,'advancedGrade')){scheduleAdvancedPreview(c);updateClock();return true;}
   cancelAdvancedPreview();
@@ -3935,15 +3938,39 @@ $('projectSeek')?.addEventListener('change',()=>{
 });
 $('seek').oninput=()=>{if(!current()||busy()||loading||!previewReady)return;invalidateAdvancedPreview();previewStop();player.currentTime=Number($('seek').value);if(!player.seeking&&Object.hasOwn(current(),'advancedGrade'))paint();};
 player.addEventListener('pause',()=>{if(player.paused){stopIndependentAudio();syncAudioUI();syncVisualLayerUI();}});
-player.addEventListener('seeking',()=>{visualLayerDrag=null;stopIndependentAudio();if(current()&&Object.hasOwn(current(),'advancedGrade'))invalidateAdvancedPreview();});
+const jump93={id:0,shown:null,before:null,to:null,out:0,away:false,tries:0,timer:null};
+player.addEventListener('seeking',()=>{if(jump93.to===null)visualLayerDrag=null;stopIndependentAudio();if(current()&&Object.hasOwn(current(),'advancedGrade'))invalidateAdvancedPreview();});
 // Safari can say that a jump is done before it hands over the new picture. Drawn
 // only then, the preview would keep showing the old moment: draw again when the
-// picture is really there.
+// picture is really there. Now and then it never comes, or comes from the wrong
+// moment, and only a real jump away and back brings the right one.
 player.addEventListener('seeking',()=>{
+  const x=jump93,own=x.to!==null&&Math.abs(player.currentTime-(x.away?x.out:x.to))<.001;
+  clearTimeout(x.timer);if(!own){x.to=null;x.away=false;x.tries=0;}x.shown=null;
   if(typeof player.requestVideoFrameCallback!=='function'||!player.paused)return;
-  player.requestVideoFrameCallback(()=>{if(player.paused&&!player.seeking&&previewReady&&!loading&&!busy()&&!sequenceRun&&!document.hidden)paint();});
+  const id=++x.id;player.requestVideoFrameCallback((now,info)=>{
+    if(id!==x.id)return;x.shown=info.mediaTime;
+    if(!x.away&&restJump93())paint();
+  });
 });
-player.addEventListener('seeked',paint);player.addEventListener('ended',finishClip);
+player.addEventListener('seeked',()=>{
+  const x=jump93;if(x.away){x.away=false;player.currentTime=x.to;return;}
+  paint();clearTimeout(x.timer);if(player.paused&&typeof player.webkitSetPresentationMode==='function')x.timer=setTimeout(checkJump93,300);
+});
+function restJump93(){return player.paused&&!player.seeking&&player.readyState>=2&&previewReady&&!loading&&!busy()&&!sequenceRun&&!document.hidden&&!Object.hasOwn(current()??{},'advancedGrade');}
+function checkJump93(wait=0){
+  const x=jump93;if(loading&&wait<20){x.timer=setTimeout(checkJump93,300,wait+1);return;}
+  if(!restJump93()||typeof player.requestVideoFrameCallback!=='function'){x.to=null;return;}
+  const off=x.shown===null?Infinity:Math.abs(x.shown-player.currentTime);
+  // Few pictures a second: the same answer twice is the right picture.
+  if(off<=.05||x.tries&&off<.5&&x.shown===x.before){x.to=null;return;}
+  if(x.tries>=3){x.to=null;return;}
+  x.before=x.shown;x.tries++;x.to=player.currentTime;x.out=x.to>=.5?x.to-.5:Math.min(x.to+.5,player.duration||x.to);
+  if(Math.abs(x.out-x.to)<.05){x.to=null;return;}x.away=true;player.currentTime=x.out;
+}
+// Whoever acts in that moment acts at the right time: back at once.
+for(const type of ['pointerdown','keydown','click'])window.addEventListener(type,()=>{const x=jump93;clearTimeout(x.timer);if(x.away){x.away=false;player.currentTime=x.to;}},true);
+player.addEventListener('ended',finishClip);
 player.addEventListener('loadeddata',()=>{if(!loading&&previewReady&&current())paint();});
 player.addEventListener('timeupdate',()=>{if(current()&&Object.hasOwn(current(),'advancedGrade'))syncAdvancedPreviewDisplay();});
 player.addEventListener('play',()=>{visualLayerDrag=null;syncVisualLayerUI();if(current()&&Object.hasOwn(current(),'advancedGrade')){previewStop();paint();}});
