@@ -21,7 +21,6 @@ import com.familyhub.app.core.theme.GlassCard
 import com.familyhub.app.core.theme.GlassDialog
 import com.familyhub.app.data.remote.Rec
 import com.familyhub.app.health.export.HealthSummaryText
-import com.familyhub.app.safety.SafetyStore
 import com.familyhub.app.ui.AppEnv
 import com.familyhub.app.ui.common.ChoiceChips
 import kotlinx.coroutines.CancellationException
@@ -122,7 +121,7 @@ private fun SummaryDialog(env: AppEnv, records: List<Rec>, zone: ZoneId, onDismi
                 Tick("My notes on these records", withNotes) { withNotes = it }
                 Text("Readings, results and visits from", fontWeight = FontWeight.SemiBold)
                 ChoiceChips(listOf("1 month", "6 months", "1 year", "All"), months, { if (it.isNotEmpty()) months = it })
-                Text("Health profile records are always included with their details, such as allergies and blood group. If the summary is about you, the allergies on your SOS card and in your profile are added too; other people's are not, and neither are notes on the Emergency page. " +
+                Text("Health profile records are always included with their details, such as allergies and blood group. If the summary is about you, the allergies in your profile are added too; other people's are not. The SOS card and the Emergency page are never read: add an allergy that is only there to a Health profile record too. " +
                     "Period records are never included. Two people with the same name cannot be told apart.", style = MaterialTheme.typography.bodySmall)
             }
         },
@@ -132,8 +131,6 @@ private fun SummaryDialog(env: AppEnv, records: List<Rec>, zone: ZoneId, onDismi
                 val from = when (months) { "1 month" -> today.minusMonths(1); "6 months" -> today.minusMonths(6); "1 year" -> today.minusYears(1); else -> null }
                 val own = HealthSummaryText.Own(
                     HealthSummaryText.whose(person, listOf(env.profile.name, env.userDoc["displayName"] as? String ?: ""), env.members.map { it.name }),
-                    // The card on this phone counts only while it belongs to the signed-in account.
-                    sosCard = if (SafetyStore.myUid(context) == uid) SafetyStore.card(context).allergies else "",
                     profile = env.userDoc["allergies"] as? String ?: ""
                 )
                 preview = HealthSummaryText.build(records, HealthSummaryText.Request(person, parts, from, withUnnamed, withNotes, own), zone, today)

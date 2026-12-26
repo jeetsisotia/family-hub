@@ -37,8 +37,11 @@ object HealthSummaryText {
 
     enum class Whose { MINE, SOMEONE_ELSE, UNCLEAR }
 
-    /** Allergies the signed-in person entered outside the health records. They are used only when the summary is surely about that person. */
-    data class Own(val whose: Whose, val sosCard: String = "", val profile: String = "")
+    /**
+     * Allergies from the signed-in person's own profile, used only when the summary is surely about that person. The SOS card is not read
+     * on purpose: it never goes into an export.
+     */
+    data class Own(val whose: Whose, val profile: String = "")
 
     /**
      * Is the chosen name the signed-in person? Never guessed from a part of a name, and unclear when two family members have it.
@@ -82,14 +85,9 @@ object HealthSummaryText {
 
         val profiles = mine.filter { it["type"] == "health" && key(text(it, "category")) == key(PROFILE) }
         out.append('\n').append(PROFILE.uppercase()).append('\n')
-        val sos = line(q.own.sosCard).takeIf { q.own.whose == Whose.MINE }.orEmpty()
         val own = line(q.own.profile).takeIf { q.own.whose == Whose.MINE }.orEmpty()
-        if (profiles.isEmpty() && sos.isEmpty() && own.isEmpty()) out.append("None entered.\n")
-        if (sos.isNotEmpty() && key(sos) == key(own)) out.append("- Allergies, from the SOS card and the person's own profile: ").append(sos).append('\n')
-        else {
-            if (sos.isNotEmpty()) out.append("- Allergies, from the SOS card: ").append(sos).append('\n')
-            if (own.isNotEmpty()) out.append("- Allergies, from the person's own profile: ").append(own).append('\n')
-        }
+        if (profiles.isEmpty() && own.isEmpty()) out.append("None entered.\n")
+        if (own.isNotEmpty()) out.append("- Allergies, from the person's own profile: ").append(own).append('\n')
         profiles.sortedByDescending { day(it, "dateMillis", zone) ?: LocalDate.MIN }.forEach { r ->
             out.append("- ").append(date(day(r, "dateMillis", zone))).append(": ").append(text(r, "title")).append(mark(r))
             text(r, "notes").takeIf { it.isNotEmpty() }?.let { out.append("\n  Details: ").append(it) }
@@ -140,8 +138,8 @@ object HealthSummaryText {
 
         older(Part.OTHER, others.count { !since(it.second) }, "visit, vaccine or report", "visits, vaccines or reports")
 
-        if (q.own.whose == Whose.UNCLEAR && (q.own.sosCard.isNotBlank() || q.own.profile.isNotBlank()))
-            left.add("allergies on an SOS card or in an own profile, because two family members have this name")
+        if (q.own.whose == Whose.UNCLEAR && q.own.profile.isNotBlank())
+            left.add("allergies in an own profile, because two family members have this name")
 
         Part.entries.filter { it !in q.parts }.forEach { left.add(it.title.lowercase()) }
         if (!q.withUnnamed) unnamed(records).let { if (it > 0) left.add("$it " + (if (it == 1) "record that does" else "records that do") + " not say whose " + (if (it == 1) "it is" else "they are")) }
