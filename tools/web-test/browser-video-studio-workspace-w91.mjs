@@ -173,11 +173,14 @@ try{
       shown.forEach(([id,b],i)=>{if(b.top<-1||b.bottom>innerHeight+1||b.left<-1||b.right>innerWidth+1)bad.push(id+' outside');if(b.width<43.5||b.height<43.5)bad.push(id+' small');for(const [o,c] of shown.slice(i+1))if(b.left<c.right-1&&c.left<b.right-1&&b.top<c.bottom-1&&c.top<b.bottom-1)bad.push(id+' on '+o);});
       const seek=r('#visualSeek');return {picture:Math.round(Math.min(pic.bottom,innerHeight)-Math.max(pic.top,0)),screen:Math.round(screen.height),tools:sheet.clientHeight,scroll:Math.max(d.scrollHeight-innerHeight,d.scrollWidth-innerWidth),bad,seek:seek.height>0&&seek.bottom<=innerHeight+1&&seek.top>=screen.bottom-1};});
     assert.equal(await folded(),false);
-    for(const [w,h,least] of [[780,200,110],[844,220,130],[667,200,110],[844,280,190],[844,390,230]])for(const tab of ['media','edit','adjust','effects']){
+    for(const [w,h,least] of [[780,200,110],[844,220,130],[667,200,110],[844,280,190],[844,320,150],[844,390,230]])for(const tab of ['media','edit','adjust','effects']){
      await turn(w,h);if(['edit','adjust'].includes(tab)){await page.locator('#tabs91 [data-tab=edit]').click();await page.locator('#switch91 [data-tab='+tab+']').click();}else await page.locator('#tabs91 [data-tab='+tab+']').click();
      const f=await look();if(tab==='adjust')console.log('INFO',name,'sideways',w+'x'+h,JSON.stringify(f));
      assert.ok(f.picture>=least&&f.screen>=least,w+'x'+h+' '+tab+': the picture is small '+JSON.stringify(f));assert.ok(f.tools>=(h<=300?90:160),w+'x'+h+' '+tab+': no room for the tools '+JSON.stringify(f));assert.ok(f.scroll<=0&&f.seek,w+'x'+h+' '+tab+': '+JSON.stringify(f));
      assert.deepEqual(f.bad,[],w+'x'+h+' '+tab);assert.equal(await folded(),h<=300);}
+    // The same while it plays.
+    for(const [w,h,least] of [[780,200,110],[844,220,130],[844,320,150]]){await turn(w,h);await page.locator('#playProject').click();await page.waitForFunction(()=>document.querySelector('#playProject').dataset.playing==='true');await page.waitForTimeout(300);const f=await look();
+     assert.ok(f.picture>=least&&f.scroll<=0&&f.seek,w+'x'+h+' playing '+JSON.stringify(f));assert.deepEqual(f.bad,[],w+'x'+h+' playing');await page.evaluate(()=>{const b=document.querySelector('#playProject');if(b.dataset.playing==='true')b.click();});await page.waitForFunction(()=>document.querySelector('#playProject').dataset.playing==='false');}
     // The last control of a tool can be reached, and the timeline comes back with one tap without taking the picture away.
     await turn(844,220);await page.locator('#tabs91 [data-tab=edit]').click();await page.locator('#switch91 [data-tab=adjust]').click();
     assert.ok(await page.evaluate(()=>{const s=document.querySelector('#sheet91'),last=[...s.querySelectorAll('input,select,button')].filter(e=>e.getClientRects().length&&!e.disabled&&!e.closest('#switch91')).at(-1);last.scrollIntoView({block:'nearest'});const r=last.getBoundingClientRect(),b=s.getBoundingClientRect();return r.top>=b.top-1&&r.bottom<=b.bottom+1;}),'the last control is out of reach sideways');
