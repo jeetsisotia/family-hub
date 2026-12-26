@@ -84,10 +84,31 @@ export function validateOverlaySource(s){
   if(typeof s.name!=='string')throw new Error('Invalid overlay name.');
   return {id:s.id,name:s.name.slice(0,200),type:s.type,size:s.size,duration:0,width:s.width,height:s.height};
 }
+// A phone photo is far larger than a layer may be. It is made smaller on the
+// device when it is added; only what no phone camera makes is refused.
+export const PHOTO_LIMITS95=Object.freeze({bytes:48*1024*1024,maxEdge:12288,pixels:50*1000*1000});
+export function photoType95(file){
+  if(/^image\/hei[cf]$/.test(file?.type)||/\.hei[cf]$/i.test(typeof file?.name==='string'?file.name:''))return 'image/heic';
+  return overlayImageType(file);
+}
+export function photoFit95(width,height){
+  const L=VISUAL_LAYER_LIMITS,k=Math.min(1,L.maxEdge/Math.max(width,height),Math.sqrt(L.pixels/(width*height)));
+  return {width:Math.max(1,Math.floor(width*k)),height:Math.max(1,Math.floor(height*k))};
+}
+export function photoHeader95(bytes,type){
+  if(type!=='image/heic')return overlayImageHeader67(bytes,type,PHOTO_LIMITS95);
+  // The largest declared picture: a phone stores the photo in tiles, and a small one beside it.
+  let width=0,height=0;const v=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength),is=(at,name)=>[...name].every((c,i)=>bytes[at+i]===c.charCodeAt(0));
+  if(bytes.length<32||!is(4,'ftyp'))throw new Error('Invalid or mismatched overlay image header.');
+  for(let i=8;i+16<=Math.min(bytes.length,1024*1024);i++)if(bytes[i]===0x69&&is(i,'ispe')){const w=v.getUint32(i+8),h=v.getUint32(i+12);if(w*h>width*height){width=w;height=h;}}
+  if(!width)throw new Error('Invalid or mismatched overlay image header.');
+  if(Math.max(width,height)>PHOTO_LIMITS95.maxEdge||width*height>PHOTO_LIMITS95.pixels)throw new Error('This photo is larger than 50 megapixels.');
+  return {width,height};
+}
 // Validate declared image dimensions before invoking a native decoder.
 // These checks are a resource guard, not a replacement for codec validation.
-export function overlayImageHeader67(bytes,type){
-  if(!(bytes instanceof Uint8Array)||bytes.byteLength<12||bytes.byteLength>VISUAL_LAYER_LIMITS.bytes||!isOverlayImageType(type))throw new Error('Invalid overlay image header.');
+export function overlayImageHeader67(bytes,type,limits=VISUAL_LAYER_LIMITS){
+  if(!(bytes instanceof Uint8Array)||bytes.byteLength<12||bytes.byteLength>limits.bytes||!isOverlayImageType(type))throw new Error('Invalid overlay image header.');
   const v=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength),n=bytes.length;
   const tag=(at,name)=>at+name.length<=n&&[...name].every((ch,i)=>bytes[at+i]===ch.charCodeAt(0));
   const invalid=()=>new Error('Invalid or mismatched overlay image header.');
@@ -121,7 +142,7 @@ export function overlayImageHeader67(bytes,type){
     }else throw invalid();
   }
   if(!Number.isInteger(width)||!Number.isInteger(height)||width<1||height<1)throw invalid();
-  if(width>VISUAL_LAYER_LIMITS.maxEdge||height>VISUAL_LAYER_LIMITS.maxEdge||width*height>VISUAL_LAYER_LIMITS.pixels)throw new Error('Overlay image header exceeds the 2048 px / 2 megapixel limit.');
+  if(width>limits.maxEdge||height>limits.maxEdge||width*height>limits.pixels)throw new Error(limits===PHOTO_LIMITS95?'This photo is larger than 50 megapixels.':'Overlay image header exceeds the 2048 px / 2 megapixel limit.');
   return {width,height};
 }
 // Moving overlays use a small deterministic frame cache shared by preview

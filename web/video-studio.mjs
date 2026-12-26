@@ -1490,6 +1490,8 @@ async function relinkDraftFile(file,sourceId=null,batch=false){
   job.working=true;ui.status.textContent='Checking the selected local media…';sync();
   let probe=null,url=null,bitmap=null,frames=null;
   try{
+    // A photo that was made smaller when it was added is made smaller the same way again.
+    if(isImage&&file.size!==expected.size&&typeof smallPhoto95==='function'){file=await smallPhoto95(file,job.controller.signal);if(!activeDraft(job))return;if(file.size!==expected.size&&file.name.slice(0,200)===expected.name)throw new Error('This photo was made smaller when it was added, and this browser makes it differently. Open the draft in the browser that saved it.');}
     if(typeof File!=='function'||!(file instanceof File)||file.name.slice(0,200)!==expected.name||file.size!==expected.size||(isImage?editorCore.overlayImageType(file):isAudio?editorCore.audioFileType(file):mediaFileType(file))!==expected.type)
       throw new Error('File metadata does not match this source.');
     url=URL.createObjectURL(file);
@@ -3573,6 +3575,30 @@ function decodeOverlayImage(file,signal){
     if(signal?.aborted)cancel();
   });
 }
+// Gives back the same file when it fits, else a smaller copy the right way up.
+async function smallPhoto95(file,signal){
+  const type=editorCore.photoType95(file),L=editorCore.VISUAL_LAYER_LIMITS;if(!type||typeof Blob!=='function'||!(file instanceof Blob))return file;
+  if(file.size<1||file.size>editorCore.PHOTO_LIMITS95.bytes)throw new Error('Choose a photo of up to 48 MiB.');
+  const head=editorCore.photoHeader95(new Uint8Array(await file.arrayBuffer()),type);signalCheck(signal);
+  if(type!=='image/heic'&&file.size<=L.bytes&&Math.max(head.width,head.height)<=L.maxEdge&&head.width*head.height<=L.pixels)return file;
+  const url=URL.createObjectURL(file),img=new Image(),area=document.createElement('canvas');
+  try{
+    await new Promise((resolve,reject)=>{
+      const timer=setTimeout(()=>reject(new Error('Opening the photo took too long. Try again.')),20000),stop=()=>reject(aborted());
+      signal?.addEventListener('abort',stop,{once:true});const end=f=>{clearTimeout(timer);signal?.removeEventListener('abort',stop);f();};
+      img.onload=()=>end(resolve);img.onerror=()=>end(()=>reject(new Error(type==='image/heic'?'This browser cannot open HEIC photos. Share or save the photo as JPEG and add that.':'This photo could not be opened.')));img.src=url;
+    });
+    signalCheck(signal);
+    const jpeg=type==='image/jpeg'||type==='image/heic',kind=jpeg?'image/jpeg':'image/png',name=(file.name||'photo').replace(/\.[^.]*$/,'')+(jpeg?'.jpg':'.png');
+    let {width,height}=editorCore.photoFit95(img.naturalWidth,img.naturalHeight);
+    for(let i=0;i<4;i++,width=Math.max(1,Math.floor(width*.8)),height=Math.max(1,Math.floor(height*.8))){
+      area.width=width;area.height=height;const g=area.getContext('2d');g.imageSmoothingQuality='high';g.drawImage(img,0,0,width,height);
+      const blob=await new Promise(done=>area.toBlob(done,kind,.92));signalCheck(signal);
+      if(blob?.type===kind&&blob.size<=L.bytes)return new File([blob],name,{type:kind,lastModified:file.lastModified});
+    }
+    throw new Error('This photo could not be made small enough.');
+  }finally{img.onload=img.onerror=null;img.removeAttribute('src');URL.revokeObjectURL(url);area.width=area.height=1;}
+}
 async function sampleMovingLayer(probe,source,signal,progress=()=>{}){
   const meta=editorCore.validateMovingLayerSource(source),size=editorCore.movingLayerFrameSize(meta),count=editorCore.movingLayerFrameCount(meta);
   const controller=new AbortController(),cancel=()=>controller.abort();signal?.addEventListener('abort',cancel,{once:true});if(signal?.aborted)cancel();
@@ -3679,7 +3705,7 @@ function syncVisualLayerUI(){
   layerOwner=c;
   u.file.disabled=blocked||!c||typeof window.createImageBitmap!=='function'||layers.length>=editorCore.VISUAL_LAYER_LIMITS.perClip||[...sources.values()].filter(s=>s.bitmap||s.frames).length>=editorCore.VISUAL_LAYER_LIMITS.sources;
   u.list.disabled=blocked||!layers.length;u.editor.hidden=!layer;u.editor.disabled=blocked||!layer;
-  u.hint.textContent=typeof window.createImageBitmap!=='function'?'Layer decoding is unavailable in this browser.':'4 layers per clip; 8 retained sources (2 moving). Images ≤8 MiB / 2 MP. Videos ≤8 sec / 24 MiB, silent 12 fps proxy (320 px edge). Clear unused edit history to release removed media.';
+  u.hint.textContent=typeof window.createImageBitmap!=='function'?'Layer decoding is unavailable in this browser.':'4 layers per clip; 8 retained sources (2 moving). Large photos are made smaller (2 megapixels) on this device. Videos ≤8 sec / 24 MiB, silent 12 fps proxy (320 px edge). Clear unused edit history to release removed media.';
   const videoFields=$('visualLayerVideoFields'),mediaStart=$('visualLayerMediaStart'),loop=$('visualLayerLoop');
   if(videoFields){const moving=editorCore.isMovingVisualLayer?.(layer);videoFields.hidden=!moving;videoFields.disabled=blocked||!moving;if(moving&&changed){mediaStart.value=String(layer.mediaStart);mediaStart.max=String(Math.max(0,layer.source.duration-.1));loop.checked=layer.loop;}}
   if(typeof canvas!=='undefined')canvas.classList?.toggle('layer-draggable',!!layers.length&&!blocked&&player.paused&&!c?.advancedGrade);
@@ -3692,15 +3718,16 @@ async function importVisualLayer(file,{repairPlate=false,coverage=0}={}){
   const u=layerUI(),c=current(),owner=project();
   if(!u||!file||!c||busy()||loading||!previewReady||document.hidden)return;
   if((c.visualLayers??[]).length>=editorCore.VISUAL_LAYER_LIMITS.perClip||[...sources.values()].filter(s=>s.bitmap||s.frames).length>=editorCore.VISUAL_LAYER_LIMITS.sources){status('Image layer limit reached. Remove a layer or clear unused history.');return;}
-  const imageType=editorCore.overlayImageType(file),type=imageType||editorCore.mediaFileType(file),moving=!!type&&!imageType&&editorCore.isMovingVisualLayer?.({source:{type}});
-  if((!imageType&&!moving)||file.size<1||file.size>(moving?editorCore.MOVING_LAYER_LIMITS.bytes:editorCore.VISUAL_LAYER_LIMITS.bytes)){status('Choose an image up to 8 MiB or a supported video up to 24 MiB.');return;}
+  const imageType=editorCore.photoType95?.(file)??editorCore.overlayImageType(file),type=imageType||editorCore.mediaFileType(file),moving=!!type&&!imageType&&editorCore.isMovingVisualLayer?.({source:{type}});
+  if((!imageType&&!moving)||file.size<1||file.size>(moving?editorCore.MOVING_LAYER_LIMITS.bytes:(editorCore.PHOTO_LIMITS95??editorCore.VISUAL_LAYER_LIMITS).bytes)){status('Choose a photo up to 48 MiB (JPEG, PNG, WebP or HEIC) or a video up to 24 MiB.');return;}
   if(moving&&(!$('visualLayerMediaStart')||!$('visualLayerLoop'))){status('Moving overlay controls need a refresh.');return;}
   if(moving&&[...sources.values()].filter(s=>s.frames).length>=editorCore.MOVING_LAYER_LIMITS.sourceCount){status('Two retained moving overlays allowed. Remove unused history to release one.');return;}
   previewStop();const controller=new AbortController(),token=generation;importAbort=controller;
   if($('cancelImport'))$('cancelImport').disabled=false;
   if($('importProgress')){$('importProgress').max=1;$('importProgress').value=0;}
-  sync();status(moving?'Preparing local moving overlay…':'Decoding local image…');let bitmap=null,url=null,probe=null,frames=null;
+  sync();status(moving?'Preparing local moving overlay…':'Decoding local image…');let bitmap=null,url=null,probe=null,frames=null,smaller=false;
   try{
+    if(!moving&&typeof smallPhoto95==='function'){const small=await smallPhoto95(file,controller.signal);signalCheck(controller.signal);smaller=small!==file;file=small;}
     const id=uuid(),layerId=uuid();if(sources.has(id))throw new Error('Overlay source ID collision. Retry importing.');
     let source;
     if(moving){
@@ -3708,13 +3735,13 @@ async function importVisualLayer(file,{repairPlate=false,coverage=0}={}){
       await loadVideo(probe,url,controller.signal);
       source=editorCore.validateMovingLayerSource({id,name:file.name,type,size:file.size,duration:probe.duration,width:probe.videoWidth,height:probe.videoHeight});
       frames=await sampleMovingLayer(probe,source,controller.signal,(done,total)=>{const p=$('importProgress');if(p){p.max=total;p.value=done;}if(done===total||done%12===0)status('Preparing moving overlay '+done+' / '+total+' frames…');});
-    }else{bitmap=await decodeOverlayImage(file,controller.signal);source=editorCore.validateOverlaySource({id,name:file.name,type,size:file.size,duration:0,width:bitmap.width,height:bitmap.height});}
+    }else{bitmap=await decodeOverlayImage(file,controller.signal);source=editorCore.validateOverlaySource({id,name:file.name,type:smaller?file.type:type,size:file.size,duration:0,width:bitmap.width,height:bitmap.height});}
     signalCheck(controller.signal);
     if(importAbort!==controller||generation!==token||project()!==owner||current()!==c)return;
     let next=editorCore.addVisualLayer(owner,c.id,source,layerId);
     if(repairPlate){next=editorCore.editVisualLayer(next,c.id,layerId,{visible:false});next=editorCore.setClipTools(next,c.id,{repair:{strength:c.effects42?.repair?.strength??1,plateId:layerId}});}
     if(!url)url=URL.createObjectURL(file);sources.set(id,{file,url,...(bitmap?{bitmap}:{}),...(frames?{frames}:{})});bitmap=null;frames=null;url=null;
-    importAbort=null;layerSelection=layerId;commit(next);status(repairPlate?'Temporal clean plate added ('+Math.round(coverage*100)+'% consistent coverage). Save the PNG for draft relinking.':moving?'Moving overlay added. Drag it in preview or edit its timing.':'Image layer added. Drag it in preview or edit its placement.');
+    importAbort=null;layerSelection=layerId;commit(next);status(repairPlate?'Temporal clean plate added ('+Math.round(coverage*100)+'% consistent coverage). Save the PNG for draft relinking.':moving?'Moving overlay added. Drag it in preview or edit its timing.':(smaller?'Photo added in a smaller size ('+source.width+' × '+source.height+'). ':'Image layer added. ')+'Drag it in preview or edit its placement.');
   }catch(e){if(importAbort===controller&&!controller.signal.aborted)status(errorText(e));}
   finally{if(probe)unload(probe);bitmap?.close();frames?.forEach(f=>f.close());if(url)URL.revokeObjectURL(url);if(importAbort===controller){importAbort=null;sync();}}
 }
@@ -6519,12 +6546,12 @@ function flushAutosave90(){
 // Leaving the page keeps the saved edit. Discarding the project deletes it.
 function releaseAutosave90(leaving){
   const a=autosave90;
-  if(leaving){void flushAutosave90();a.offer=null;}
+  if(leaving){a.left=a.on?a.id:null;void flushAutosave90();a.offer=null;}
   else{const id=a.id,saving=a.saving;a.epoch++;clearTimeout(a.timer);a.timer=null;a.pending=null;
     if(id)void Promise.resolve(saving).then(()=>autosaveStore90()).then(s=>s.remove(id)).then(()=>showGallery93()).catch(()=>{});autosaveState90(a.on?'on':'off');}
   forgetFailed90();a.tries=0;a.id=null;a.revision=0;a.last=null;
 }
-async function offerAutosave90(){
+async function offerAutosave90(back=null){
   const a=autosave90,ui=autosaveUI90();if(!ui)return;
   try{
     // The saved on/off choice is read before anything can be stored.
@@ -6533,7 +6560,7 @@ async function offerAutosave90(){
     const store=await autosaveStore90();void store.sweep().catch(()=>{});
     const rows=await store.list();void showGallery93();
     if(project().clips.length||draftJob){return;}
-    const reopen=a.module.reopenNow93?.();
+    const reopen=a.module.reopenNow93?.()??back;
     if(reopen==='new'){a.offer=null;ui.offer.hidden=true;return;}
     a.offer=(reopen&&rows.find(r=>r.id===reopen))||rows[0]||null;ui.offer.hidden=!a.offer;
     if(reopen&&a.offer?.id===reopen){ui.info.textContent='Opening your edit…';void continueAutosave90();return;}
@@ -6663,7 +6690,12 @@ function initAutosave90(){
   ui.remove.addEventListener('click',()=>void deleteAutosave90(false));
   ui.later.addEventListener('click',()=>{ui.offer.hidden=true;});
   ui.clear.addEventListener('click',()=>void deleteAutosave90(true));
-  window.addEventListener('pageshow',e=>{if(e.persisted)void offerAutosave90();});
+  window.addEventListener('pageshow',e=>{
+    if(!e.persisted)return;const left=a.left;a.left=null;
+    // The project was closed to free memory, not thrown away: open it again.
+    if(/^Project discarded/.test($('status').textContent))status(left?'Opening your edit again…':'The page was left, so the edit was closed. Original files are untouched.');
+    void Promise.resolve(a.saving).catch(()=>{}).then(()=>offerAutosave90(left));
+  });
   void offerAutosave90();
 }
 initRecovery63();

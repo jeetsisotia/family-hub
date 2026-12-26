@@ -7,7 +7,7 @@ import {fileURLToPath} from 'node:url';
 import {writeFileSync} from 'node:fs';
 export const GROUPS68=Object.freeze({
  smoke:[['release-w68'],['layout'],['service-worker-w69']],
- timeline:[['roll'],['roll','--w62'],['roll','--w64'],['motion'],['media-w61'],['recovery-w63'],['autosave-w90'],['gallery-w93'],['workspace-w91'],['looks-w93'],['compare-w93'],['notices-w94'],['jump-w94'],['accuracy-w95'],['light-w95'],['dissolve-w95']],
+ timeline:[['roll'],['roll','--w62'],['roll','--w64'],['motion'],['media-w61'],['recovery-w63'],['autosave-w90'],['gallery-w93'],['workspace-w91'],['looks-w93'],['compare-w93'],['notices-w94'],['jump-w94'],['accuracy-w95'],['light-w95'],['dissolve-w95'],['photos-w95']],
  audioText:[['audio'],['audio','--w59'],['text'],['text','--w57'],['text-w39'],['text-w39','--w60'],['transcript-w40']],
  effects:[['grade'],['auto-edit'],['smart-w41'],['effects-w42'],['effects-w42','--w58'],['mask-w43'],['repair-w44'],['layers'],['stall-recovery']],
  color:[['enhance-w45'],['restore-w46'],['color-w47'],['color-w48'],['color-w49'],['color-w50'],['basic-colour-w92']],
@@ -16,7 +16,7 @@ export const GROUPS68=Object.freeze({
 });
 // These fixtures can run one engine per job. A half passes only for the engine
 // it was asked to run; the workflow must require both halves of every case.
-export const SPLIT68=Object.freeze(['sequence','motion','offline-dissolve','export-w54','slow-device','compare-w93','notices-w94','jump-w94','accuracy-w95','light-w95','dissolve-w95','reverse-w93','framing-w93']);
+export const SPLIT68=Object.freeze(['sequence','motion','offline-dissolve','export-w54','slow-device','compare-w93','notices-w94','jump-w94','accuracy-w95','light-w95','dissolve-w95','photos-w95','reverse-w93','framing-w93']);
 export function result68(caseName,result,engine=null){
  const output=String(result.stdout??'')+'\n'+String(result.stderr??'');
  const skips=output.split(/\r?\n/).filter(line=>/^SKIP\b/i.test(line));
