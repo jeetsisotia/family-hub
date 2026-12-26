@@ -356,7 +356,10 @@ export async function encodeOffline52(plan,{format,hardware,signal,draw,onProgre
 
 // W53: PCM is already mixed by the editor. Encode bounded stereo chunks
 // without retaining AudioData or relying on wall-clock playback.
+// Safari before version 26 has no sound encoder at all; an MP4 then gets its
+// sound from video-aac.mjs. One that exists and says no is believed.
 export async function supportedAudioEncoder53(plan,format,Encoder=globalThis.AudioEncoder){
+  if(Encoder===undefined&&format==='mp4'&&typeof globalThis.VideoEncoder==='function')return {codec:'mp4a.40.2',sampleRate:48000,numberOfChannels:2,bitrate:plan.audioBitrate??128000,own99:true};
   if(typeof Encoder?.isConfigSupported!=='function'||!['mp4','webm'].includes(format))return null;
   const config={codec:format==='mp4'?'mp4a.40.2':'opus',sampleRate:48000,numberOfChannels:2,bitrate:plan.audioBitrate??128000};
   try{return (await bounded(Encoder.isConfigSupported(config)))?.supported?config:null;}catch{return null;}
@@ -456,6 +459,10 @@ export async function encodeAudio53(plan,pcm,{format,signal,onProgress=()=>{},En
   if(!Number.isInteger(samples)||samples<48000||samples>maxSeconds(plan)*48000||pcm?.sampleRate!==48000||pcm.numberOfChannels!==2||
      Math.abs(pcm.length-samples)>800||!Number.isSafeInteger(limit)||limit<1||limit>maxBytes(plan))throw new Error('Invalid bounded offline PCM.');
   check(signal);const config=await bounded(supportedAudioEncoder53(plan,format,Encoder),signal);
+  if(config?.own99){
+    const own=await import('./video-aac.mjs'),made=await own.encodeAac99(pcm,samples,{bitrate:config.bitrate,signal,onProgress});
+    return {...validateAudio53(plan,made,format,{trimSilentTail:true}),own99:true};
+  }
   if(!config||typeof Data!=='function')throw new Error('No compatible WebCodecs audio encoder for these settings.');
   // A long mix is read in blocks (pcm.read) and never held whole.
   const left=pcm.read?null:pcm.getChannelData(0),right=pcm.read?null:pcm.getChannelData(1),packets=[];let description=null,failure=null,total=0,rested=false;
@@ -557,6 +564,16 @@ export function compareLoudness92(mix,file){
   }
 }
 export async function verifySound92(audio,meter,{format,signal,Decoder=globalThis.AudioDecoder,Chunk=globalThis.EncodedAudioChunk}={}){
+  if(audio.own99){// Our own sound must be proven by the browser's decoder, or no file is saved.
+    const Context=globalThis.OfflineAudioContext??globalThis.webkitOfflineAudioContext,own=await import('./video-aac.mjs');check(signal);
+    let heard;try{heard=await bounded(new Context(2,1,48000).decodeAudioData(own.adts99(audio.packets).buffer),signal,30000);}
+    catch{check(signal);throw new Error('The finished sound could not be decoded. No file was saved.');}
+    // A decoder may drop the silent first block, or more, by itself.
+    if(heard.sampleRate!==48000||heard.length<audio.samples-4800)throw new Error('The finished sound is too short. No file was saved.');
+    const file=loudness92(),dropped=Math.max(0,audio.packets.length*audio.step-heard.length);
+    file.add(dropped-audio.priming,heard.getChannelData(0),heard.getChannelData(Math.min(1,heard.numberOfChannels-1)));
+    compareLoudness92(meter,file);return true;
+  }
   if(typeof Decoder!=='function'||typeof Chunk!=='function')return false;
   const step=format==='mp4'?1024:960,first=Math.round((audio.packets[0]?.timestamp??0)*48000/1e6);
   const decode=async description=>{
