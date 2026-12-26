@@ -27,3 +27,8 @@ test('W90 the off choice is remembered, and blocked storage does not break the e
  assert.equal(a.autosaveChoice90(store),true);assert.equal(a.rememberAutosave90(false,store),true);assert.equal(a.autosaveChoice90(store),false);
  a.rememberAutosave90(true,store);assert.equal(a.autosaveChoice90(store),true);assert.equal(a.autosaveChoice90(blocked),true);assert.equal(a.rememberAutosave90(false,blocked),false);
 });
+test('W95 a copied project gets a name that is free',async()=>{
+ const {copyName93:name}=await import('../../web/video-autosave.mjs');
+ assert.equal(name('Trip'),'Trip copy');assert.equal(name('Trip',['Trip copy']),'Trip copy 2');assert.equal(name('Trip copy 2',['Trip copy','Trip copy 2']),'Trip copy 3');
+ assert.equal(name(null),'Project copy');assert.ok(name('x'.repeat(60)).length<=60);
+});
