@@ -5,6 +5,7 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -14,8 +15,8 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 /**
- * Break reminders. The settings stay on this phone, separately for each account. One alarm is set at a time, for the next break; it is not
- * an exact alarm, so Android may join it with other work to save battery.
+ * Break reminders. The settings stay on this phone, separately for each account. One alarm is set at a time, for the next break,
+ * exact like the medicine alarms: Android may hold back other alarms by an hour, which is longer than most breaks are apart.
  */
 object BreakReminders {
     private const val NOTE_ID = 4501
@@ -49,7 +50,11 @@ object BreakReminders {
             val am = ctx.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
             val pi = PendingIntent.getBroadcast(ctx, NOTE_ID, Intent(ctx, BreakReceiver::class.java).setAction(ACTION_DUE), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             val at = if (uid.isBlank()) null else plan(ctx, uid).alarm(prefs(ctx, uid).getLong(KEY_HANDLED, 0L), System.currentTimeMillis(), ZoneId.systemDefault(), skipped(ctx, uid))
-            if (at == null) am.cancel(pi) else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+            when {
+                at == null -> am.cancel(pi)
+                Build.VERSION.SDK_INT >= 31 && !am.canScheduleExactAlarms() -> am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+                else -> am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+            }
         } catch (e: Exception) {
             Log.w("BreakReminders", "Alarm not set: ${e.javaClass.simpleName}")
         }

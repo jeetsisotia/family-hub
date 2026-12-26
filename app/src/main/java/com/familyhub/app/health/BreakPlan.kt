@@ -43,23 +43,34 @@ data class BreakPlan(val on: Boolean = false, val days: Set<DayOfWeek> = WEEKDAY
         return null
     }
 
-    /**
-     * The break to show now, or null. An alarm can come late, but a reminder older than [LATE_MS] (phone was off) is not shown at all.
-     * [handled] = up to when breaks have been dealt with.
-     */
-    fun due(handled: Long, now: Long, zone: ZoneId, skip: LocalDate? = null): Slot? = next(from(handled, now), zone, skip)?.takeIf { it.at <= now }
+    /** The break to show now, or null. A late alarm still shows it while it is useful: see [current]. [handled] = up to when breaks have been dealt with. */
+    fun due(handled: Long, now: Long, zone: ZoneId, skip: LocalDate? = null): Slot? = current(handled, now, zone, skip)?.takeIf { it.at <= now }
 
     /** What to set the alarm for. A break that is due but not shown yet stays the next one, so setting the alarm again cannot lose it. */
-    fun alarm(handled: Long, now: Long, zone: ZoneId, skip: LocalDate? = null): Long? = next(from(handled, now), zone, skip)?.at
+    fun alarm(handled: Long, now: Long, zone: ZoneId, skip: LocalDate? = null): Long? = current(handled, now, zone, skip)?.at
 
-    /** A clock that was put back must not silence the reminders until it catches up. */
-    private fun from(handled: Long, now: Long) = if (handled > now) now else maxOf(handled, now - LATE_MS)
+    /**
+     * The next break that still matters. One that is late (Android held the alarm back, or the phone was off) counts until the next one is
+     * due, at most an hour, and never after the end time.
+     */
+    private fun current(handled: Long, now: Long, zone: ZoneId, skip: LocalDate?): Slot? {
+        // A clock that was put back must not silence the reminders until it catches up.
+        val from = if (handled > now) now else maxOf(handled, now - minOf(every, 60) * 60_000L)
+        val slot = next(from, zone, skip) ?: return null
+        return if (slot.at <= now && now >= endOf(slot.day, zone)) next(now, zone, skip) else slot
+    }
+
+    private fun endOf(day: LocalDate, zone: ZoneId) = day.atStartOfDay().plusMinutes((start + length).toLong()).atZone(zone).toInstant().toEpochMilli()
+
+    /** Is the stretch that starts on [skip] left out right now? A night shift stays paused after midnight, until it ends. */
+    fun paused(skip: LocalDate?, now: Long, zone: ZoneId): Boolean =
+        skip != null && !Instant.ofEpochMilli(now).atZone(zone).toLocalDate().isBefore(skip) &&
+            (Instant.ofEpochMilli(now).atZone(zone).toLocalDate() == skip || now < endOf(skip, zone))
 
     fun encode(): String = listOf(if (on) 1 else 0, days.map { it.value }.sorted().joinToString("."), start, end, every).joinToString(";")
 
     companion object {
         private const val DAY = 24 * 60
-        const val LATE_MS = 10 * 60_000L
         val EVERY = listOf(30, 45, 60, 90, 120)
         val WEEKDAYS: Set<DayOfWeek> = DayOfWeek.entries.filter { it.value <= 5 }.toSet()
 
