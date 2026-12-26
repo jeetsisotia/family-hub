@@ -260,13 +260,17 @@ export function moveVisualLayer(p,clipId,id,delta){
 export function activeVisualLayers(clip,time){
   return (clip.visualLayers??[]).filter(l=>l.visible&&l.opacity>0&&time>=l.start&&time<l.end);
 }
-export function movingLayerFrameIndex(layer,time){
-  if(!isMovingVisualLayer(layer)||!Number.isFinite(time)||time<layer.start||time>=layer.end)return -1;
+// The moment of a moving layer's own video that is shown at a clip's source time, or null.
+export function movingLayerTime95(layer,time){
+  if(!isMovingVisualLayer(layer)||!Number.isFinite(time)||time<layer.start||time>=layer.end)return null;
   const length=layer.source.duration-layer.mediaStart,delta=time-layer.start;
   let elapsed=layer.loop?delta%length:delta;
   if(layer.loop&&length-elapsed<1e-8)elapsed=0;
-  if(elapsed>=length)return -1;
-  return Math.min(movingLayerFrameCount(layer.source)-1,Math.floor((layer.mediaStart+elapsed)*MOVING_LAYER_LIMITS.fps+1e-8));
+  return elapsed>=length?null:layer.mediaStart+elapsed;
+}
+export function movingLayerFrameIndex(layer,time){
+  const at=movingLayerTime95(layer,time);
+  return at===null?-1:Math.min(movingLayerFrameCount(layer.source)-1,Math.floor(at*MOVING_LAYER_LIMITS.fps+1e-8));
 }
 export function visualLayerGeometry(layer,width,height){
   const fit=Math.min(width/layer.source.width,height/layer.source.height)*layer.scale;

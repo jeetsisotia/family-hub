@@ -617,15 +617,18 @@ function drawVisualFinish(ctx,width,height,clip,time,transition,skipDissolve=fal
   const alpha=editorCore.visualFadeAlpha(clip,time);
   if(alpha>0){ctx.save();try{ctx.globalAlpha=alpha;ctx.fillStyle='#000';ctx.fillRect(0,0,width,height);}finally{ctx.restore();}}
 }
+// While an exact file is made: the overlay pictures of this moment in full
+// quality. The preview keeps its small prepared ones. See openLayers95.
+let liveLayers95=null;
 function drawVisualLayers(ctx,width,height,clip,time,opacityFactor=1){
   const t=Math.min(time,clip.end-1e-6);
   for(const layer of editorCore.activeVisualLayers(clip,t)){
     const item=sources.get(layer.source.id),moving=editorCore.isMovingVisualLayer?.(layer);
     const index=moving?editorCore.movingLayerFrameIndex(layer,t):-1;
     if(moving&&index<0)continue;
-    const bitmap=moving?item?.frames?.[index]:item?.bitmap;
+    const live=moving&&typeof liveLayers95!=='undefined'?liveLayers95?.shown.get(layer.id):null,bitmap=live??(moving?item?.frames?.[index]:item?.bitmap);
     const size=moving?editorCore.movingLayerFrameSize(layer.source):layer.source;
-    if(!bitmap||bitmap.width!==size.width||bitmap.height!==size.height)throw new Error('A visual overlay source is missing. Relink the original media.');
+    if(!bitmap||!live&&(bitmap.width!==size.width||bitmap.height!==size.height))throw new Error('A visual overlay source is missing. Relink the original media.');
     const animated=layer.motion?editorCore.animatedVisualLayer(layer,t,clipSpeed(clip)):layer;
     if(animated.opacity<=0)continue;
     const g=editorCore.visualLayerGeometry(animated,width,height);
@@ -3620,6 +3623,45 @@ async function sampleMovingLayer(probe,source,signal,progress=()=>{}){
   }catch(e){frames.forEach(f=>f.close());if(expired)throw new Error('Moving overlay preparation timed out. Try a shorter video.');throw e;}
   finally{clearTimeout(timeout);signal?.removeEventListener('abort',cancel);if(scratch)scratch.width=scratch.height=1;}
 }
+// One player per overlay video, asked for the exact picture each time. A
+// picture is drawn at the size it has in the file, never larger than it is.
+function openLayers95(width,height,signal){
+  const players=new Map(),kept=new Map(),shown=new Map();
+  const player95=async source=>{
+    let p=players.get(source.id);if(p)return p;
+    const item=sources.get(source.id);if(!item)throw new Error('A visual overlay source is missing. Relink the original media.');
+    const probe=document.createElement('video');p={probe,back:{shown:null},times:null};players.set(source.id,p);
+    probe.playsInline=true;probe.muted=true;probe.preload='auto';await loadVideo(probe,item.url,signal);
+    if(probe.videoWidth!==source.width||probe.videoHeight!==source.height||Math.abs(probe.duration-source.duration)>.005)throw new Error('Overlay video metadata changed.');
+    p.times=await pictureTimes92(source.id,signal);return p;
+  };
+  return {shown,
+    async at(clip,time){
+      shown.clear();const t=Math.min(time,clip.end-1e-6);
+      for(const layer of editorCore.activeVisualLayers(clip,t)){
+        const media=editorCore.movingLayerTime95(layer,t);if(media===null)continue;
+        const p=await player95(layer.source),id=clip.id+'/'+layer.id;
+        // The picture that is on screen then; unchanged ones need no work.
+        const key=p.times?p.times.reduce((a,b)=>b<=media&&b>a?b:a,-1):media;
+        // Its middle is asked for, so rounding never brings the one beside it.
+        const next=key<0||!p.times?null:p.times.reduce((a,b)=>b>key&&b<a?b:a,layer.source.duration),at=next>key?(key+Math.min(next,key+.06))/2:Math.min(media,layer.source.duration-1e-6);
+        let own=kept.get(id);
+        if(own?.key!==key){
+          const g=editorCore.visualLayerGeometry(layer,width,height),k=Math.min(1,g.width*1.15/layer.source.width);
+          own??={canvas:document.createElement('canvas'),key:null};kept.set(id,own);own.key=null;
+          const w=Math.max(1,Math.ceil(layer.source.width*k)),h=Math.max(1,Math.ceil(layer.source.height*k));if(own.canvas.width!==w||own.canvas.height!==h){own.canvas.width=w;own.canvas.height=h;}
+          await seekVideo(p.probe,at,signal,.0005);signalCheck(signal);await rightPicture92(p.probe,p.times,at,signal,p.back);
+          if(Math.abs(p.probe.currentTime-at)>.04)throw new Error('An overlay frame could not be decoded at the requested time.');
+          const decoded=await acquireDecoderFrame81(p.probe,layer.source,at,signal);
+          try{const ctx=own.canvas.getContext('2d');ctx.imageSmoothingQuality='high';ctx.clearRect(0,0,w,h);ctx.drawImage(decoded.source,0,0,w,h);}finally{decoded.release();}
+          signalCheck(signal);own.key=key;
+        }
+        shown.set(layer.id,own.canvas);
+      }
+    },
+    close(){shown.clear();for(const p of players.values())unload(p.probe);for(const o of kept.values())o.canvas.width=o.canvas.height=1;players.clear();kept.clear();}
+  };
+}
 // The outgoing clip plays on past its cut during the blend, with the material
 // the cut left unused; where there is none, its last picture stands still.
 async function openOutgoing95(previous,signal){
@@ -3636,6 +3678,7 @@ async function openOutgoing95(previous,signal){
         const at=editorCore.outgoingTime95(previous,local,last);
         await seekVideo(probe,at,signal,.0005);signalCheck(signal);await rightPicture92(probe,times,at,signal);
         if(Math.abs(probe.currentTime-at)>.04)throw new Error('An outgoing dissolve frame was unavailable.');
+        if(typeof liveLayers95!=='undefined')await liveLayers95?.at(previous,at);
         const decoded=await acquireDecoderFrame81(probe,previous.source,at,signal),draw=()=>drawFrame(decoded.source,image,previous,null,true);
         try{if(!(fit?fit(draw):draw()))throw new Error('An outgoing dissolve frame was unavailable.');}finally{decoded.release();}
         signalCheck(signal);
@@ -3705,7 +3748,7 @@ function syncVisualLayerUI(){
   layerOwner=c;
   u.file.disabled=blocked||!c||typeof window.createImageBitmap!=='function'||layers.length>=editorCore.VISUAL_LAYER_LIMITS.perClip||[...sources.values()].filter(s=>s.bitmap||s.frames).length>=editorCore.VISUAL_LAYER_LIMITS.sources;
   u.list.disabled=blocked||!layers.length;u.editor.hidden=!layer;u.editor.disabled=blocked||!layer;
-  u.hint.textContent=typeof window.createImageBitmap!=='function'?'Layer decoding is unavailable in this browser.':'4 layers per clip; 8 retained sources (2 moving). Large photos are made smaller (2 megapixels) on this device. Videos ≤8 sec / 24 MiB, silent 12 fps proxy (320 px edge). Clear unused edit history to release removed media.';
+  u.hint.textContent=typeof window.createImageBitmap!=='function'?'Layer decoding is unavailable in this browser.':'4 layers per clip; 8 retained sources (2 moving). Large photos are made smaller (2 megapixels) on this device. Videos up to 8 seconds and 24 MiB, without sound: shown small at 12 pictures a second here, saved in full quality with exact rendering. Clear unused edit history to release removed media.';
   const videoFields=$('visualLayerVideoFields'),mediaStart=$('visualLayerMediaStart'),loop=$('visualLayerLoop');
   if(videoFields){const moving=editorCore.isMovingVisualLayer?.(layer);videoFields.hidden=!moving;videoFields.disabled=blocked||!moving;if(moving&&changed){mediaStart.value=String(layer.mediaStart);mediaStart.max=String(Math.max(0,layer.source.duration-.1));loop.checked=layer.loop;}}
   if(typeof canvas!=='undefined')canvas.classList?.toggle('layer-draggable',!!layers.length&&!blocked&&player.paused&&!c?.advancedGrade);
@@ -4703,6 +4746,7 @@ async function recordOffline52(plan,mime,signal,onProgress){
   editorCore.validateRecordingSize51(plan);
   const mod=await import('./video-offline-export.mjs'),out=document.createElement('canvas');out.width=plan.width;out.height=plan.height;
   let video=null,index=-1,transition=null,disk=null,kept=false,times=null;const known=new Map(),back=plan.reverse93?{shown:null}:null;exportExact92=true;
+  liveLayers95=plan.segments.some(s=>s.clip.visualLayers?.some(l=>editorCore.isMovingVisualLayer(l)))?openLayers95(plan.width,plan.height,signal):null;
   const close=()=>{transition?.frames.forEach(f=>f.close());transition=null;if(video)unload(video);video=null;};
   try{
     let audio=null;
@@ -4735,13 +4779,14 @@ async function recordOffline52(plan,mime,signal,onProgress){
       signalCheck(signal);if(video.seeking||Math.abs(video.currentTime-at)>.05)throw new Error('Offline frame could not be decoded.');
       await rightPicture92(video,times,at,signal,back);
       await transition?.at(f.sourceTime);
+      await liveLayers95?.at(clip,at);
       const decoded=await acquireDecoderFrame81(video,clip.source,at,signal);
       try{if(!(transition?drawFrame(decoded.source,out,clip,transition):drawFrame(decoded.source,out,clip)))throw new Error('Offline frame could not be decoded.');}finally{decoded.release();}
       return out;
     }});
     signalCheck(signal);const verification=await verifyContainer55(r.blob,{format:mime.slice(6),audio:!!plan.offlineAudio53,signal});
     await verifyOfflineDecode75(r,plan,signal);kept=true;return {...r,verification,...(disk?{release:()=>disk.dispose()}:{})};
-  }finally{exportExact92=false;close();out.width=out.height=1;if(disk&&!kept)resultCleanup54=disk.dispose().catch(()=>{});}
+  }finally{exportExact92=false;liveLayers95?.close();liveLayers95=null;close();out.width=out.height=1;if(disk&&!kept)resultCleanup54=disk.dispose().catch(()=>{});}
 }
 
 async function probeEncoder51(plan,mime,signal){
