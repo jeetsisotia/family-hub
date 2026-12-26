@@ -1,3 +1,4 @@
+const P97=globalThis.P97={},T97=(k,t)=>{P97[k]=(P97[k]??0)+performance.now()-t;};
 import { LIMITS, newProject, validateSource, validateFileSize, advanceRecordingBytes, addClip, editClip, splitClip, moveClip, removeClip,
   clipSpeed, clipDuration, totalDuration, buildTimeline, locateTimelineTime, timelineTimeForClip, appendHistory, unreferencedSourceIds, gradeFilter, setProjectAspect, projectFrameSize, fitFrame, exportPlan, originalCopyPlan, originalCopyFile, mediaFileType, pickMime, BASIC_KEYS, TONE_KEYS, NEUTRAL, applyTone } from './video-editor-core.mjs';
 import * as editorCore from './video-editor-core.mjs';
@@ -331,9 +332,9 @@ function drawFrame(video,dest,clip,transition=null,skipDissolve=false) {
     const basic=!canColour&&BASIC_KEYS.some(k=>clip.grade[k]);
     if(basic||clip.advancedGrade||TONE_KEYS.some(k=>clip.grade[k])){
       if(!canTone)throw new Error('Manual tone processing is unavailable in this browser.');
-      const area=whole?[0,0,dest.width,dest.height]:[left,top,w,h],image=ctx.getImageData(...area);if(basic)editorCore.applyBasic92(image.data,clip.grade);applyTone(image.data,clip.grade);
+      const area=whole?[0,0,dest.width,dest.height]:[left,top,w,h],g97=performance.now(),image=ctx.getImageData(...area),h97=T97('  read back',g97),i97=performance.now();if(basic)editorCore.applyBasic92(image.data,clip.grade);applyTone(image.data,clip.grade);T97('  light sums',i97);
       if(clip.advancedGrade)editorCore.applyAdvancedGrade(image.data,image.width,image.height,clip.advancedGrade);
-      ctx.putImageData(image,area[0],area[1]);
+      {const t=performance.now();ctx.putImageData(image,area[0],area[1]);T97('  put',t);}
     }
     }
     if(clip.effects42?.color49||clip.effects42?.color50)drawColorStack49(ctx,dest,video,clip,live&&!!$('fx49Compare')?.checked,false,live);
@@ -4307,7 +4308,7 @@ async function recordSequence(plan,mime,signal,onProgress){
     if(!Array.isArray(plan.segments)||!plan.segments.length||!Number.isFinite(plan.duration)||
        plan.duration<1||plan.duration>(plan.stream54?editorCore.EXPORT54_LIMITS.seconds:LIMITS.exportSeconds))
       throw new Error('Invalid bounded render sequence.');
-    editorCore.validateRecordingSize51(plan);out.width=plan.width;out.height=plan.height;
+    editorCore.validateRecordingSize51(plan);out.width=plan.width;out.height=plan.height;if(globalThis.WR97)out.getContext('2d',{willReadFrequently:true});
     const maxBytes=plan.stream54?editorCore.EXPORT54_LIMITS.bytes:LIMITS.recordingBytes;
     const byteLimit=plan.recordingByteLimit??maxBytes;if(!Number.isSafeInteger(byteLimit)||byteLimit<1||byteLimit>maxBytes)throw new Error('Invalid export buffer budget.');
     if(plan.stream54&&(plan.audioMix||plan.segments.length>editorCore.AUDIO_EXPORT_LIMITS.segments))throw new Error('Invalid disk-backed render plan.');
@@ -4651,7 +4652,7 @@ async function recordOffline52(plan,mime,signal,onProgress){
 async function recordExact97(plan,mime,signal,onProgress,report){
   editorCore.validateRecordingSize51(plan);
   const mod=await import('./video-offline-export.mjs'),out=document.createElement('canvas');out.width=plan.width;out.height=plan.height;
-  let video=null,index=-1,transition=null,disk=null,kept=false,times=null,reader=null,checked=null;const files=new Map(),known=new Map(),names=new Map(),back=plan.reverse93?{shown:null}:null;exportExact92=true;
+  let video=null,index=-1,transition=null,disk=null,kept=false,times=null,reader=null,checked=null;const files=new Map(),known=new Map(),back=plan.reverse93?{shown:null}:null;exportExact92=true;
   liveLayers95=plan.segments.some(s=>s.clip.visualLayers?.some(l=>editorCore.isMovingVisualLayer(l)))?openLayers95(plan.width,plan.height,signal):null;
   const close=()=>{reader?.close();reader=null;checked=null;transition?.frames.forEach(f=>f.close());transition=null;if(video)unload(video);video=null;};
   try{
@@ -4686,49 +4687,42 @@ async function recordExact97(plan,mime,signal,onProgress,report){
       }
       const at=inFrame92(f.sourceTime,clip.end);
       const jump=async()=>{
-        await offlineDecodeStep75('Offline source '+(f.index+1)+' frame '+f.timestamp+' µs',signal,()=>seekVideo(video,at,signal,.0005));
+        await offlineDecodeStep75('Offline source '+(f.index+1)+' frame '+f.timestamp+' µs',signal,async()=>{const t=performance.now();const x=await seekVideo(video,at,signal,.0005);T97('seek',t);return x;});
         signalCheck(signal);if(video.seeking||Math.abs(video.currentTime-at)>.05)throw new Error('Offline frame could not be decoded.');
-        await rightPicture92(video,times,at,signal,back);
+        {const t=performance.now();await rightPicture92(video,times,at,signal,back);T97('right picture',t);}
       };
       // The player's own picture, or the one read in order.
-      let own=null;const id=clip.source.id;
-      const take=async name=>{
-        const frame=await reader.at(at),pictures=files.get(id),matrix=pictures.matrix??=await editorCore.videoMatrix86(pictures.file),shown=await mod.named97(frame,name),drop=()=>{if(shown!==frame)shown.close();};let upright=null;
-        try{upright=mod.upright97(shown,matrix,video.videoWidth,video.videoHeight);if(!upright)throw new Error('turned');}catch(error){drop();throw error;}
-        return {names:mod.names97(frame),source:Object.assign(upright,{videoWidth:video.videoWidth,videoHeight:video.videoHeight,currentTime:at,readyState:2,seeking:false,paused:true}),release(){if(upright!==shown)upright.width=upright.height=1;drop();}};
-      };
-      const giveUp=error=>{signalCheck(signal);report.why??=errorText(error);reader.close();reader=null;};
-      if(reader)try{own=await take(names.get(id)??null);}catch(error){giveUp(error);}
+      let own=null;
+      if(reader){
+        try{
+          const frame=await reader.at(at),pictures=files.get(clip.source.id);
+          // Safari on Apple devices names these colours wrongly and draws them too dark. Under their right
+          // name they fit, but measured on a Mac nothing was gained by reading in order, so it jumps as before.
+          if(frame.colorSpace?.fullRange&&frame.colorSpace.transfer==='iec61966-2-1')throw new Error('colours');
+          const upright=mod.upright97(frame,pictures.matrix??=await editorCore.videoMatrix86(pictures.file),video.videoWidth,video.videoHeight);
+          if(!upright)throw new Error('turned');
+          own={source:Object.assign(upright,{videoWidth:video.videoWidth,videoHeight:video.videoHeight,currentTime:at,readyState:2,seeking:false,paused:true}),release(){if(upright!==frame)upright.width=upright.height=1;}};
+        }catch(error){signalCheck(signal);report.why??=errorText(error);reader.close();reader=null;}
+      }
       const last=(f.timestamp+f.duration)/1e6>=plan.segments[f.index].projectEnd-1e-4;
       if(own&&(checked===null||Math.abs(at-checked)>=1||last)){
-        const first=checked===null;let same=null,best=null;
-        for(let n=0;n<2&&!same&&own;n++){
+        const first=checked===null;let same=null;
+        for(let n=0;n<2&&!same;n++){
           if(n)await seekVideo(video,at>.5?at-.5:Math.min(video.duration-.001,at+.5),signal,.0005);
           await jump();const shown=await acquireDecoderFrame81(video,clip.source,at,signal);
-          try{
-            // Later pictures keep the name of the first one; only that one may look for it.
-            const now=names.get(id)??null,others=first?own.names.filter(x=>x!==now):[];
-            for(const name of [now,...others]){
-              if(name!==now||others.length&&n){own.release();own=null;try{own=await take(name);}catch(error){giveUp(error);break;}}
-              const d=samePicture97(own.source,shown.source,video.videoWidth,video.videoHeight);if(!best||d.average<best.average)best=d;
-              if(d.average<=1.5&&d.worst<=16){same=d;names.set(id,name);break;}
-            }
-          }finally{shown.release();}
+          try{const d=samePicture97(own.source,shown.source,video.videoWidth,video.videoHeight);report.compared++;report.average=Math.max(report.average,d.average);report.worst=Math.max(report.worst,d.worst);if(d.average<=1.5&&d.worst<=16)same=d;}finally{shown.release();}
         }
-        if(best){report.compared++;report.average=Math.max(report.average,best.average);report.worst=Math.max(report.worst,best.worst);}
-        if(own){
-          if(!same){
-            own.release();own=null;report.why='different picture';
-            if(!first)throw Object.assign(new Error('The pictures of this video could not be confirmed.'),{differs97:true});
-            reader.close();reader=null;
-          }else{checked=at;report.name=names.get(id);}
-        }
+        if(!same){
+          own.release();own=null;report.why='different picture';
+          if(!first)throw Object.assign(new Error('The pictures of this video could not be confirmed.'),{differs97:true});
+          reader.close();reader=null;
+        }else checked=at;
       }
       if(own)report.read++;else await jump();
       await transition?.at(f.sourceTime);
       await liveLayers95?.at(clip,at);
-      const decoded=own??await acquireDecoderFrame81(video,clip.source,at,signal);
-      try{if(!(transition?drawFrame(decoded.source,out,clip,transition):drawFrame(decoded.source,out,clip)))throw new Error('Offline frame could not be decoded.');}finally{decoded.release();}
+      const t97=performance.now();const decoded=own??await acquireDecoderFrame81(video,clip.source,at,signal);T97('take',t97);const d97=performance.now();
+      try{if(!(transition?drawFrame(decoded.source,out,clip,transition):drawFrame(decoded.source,out,clip)))throw new Error('Offline frame could not be decoded.');}finally{decoded.release();}T97('draw all',d97);
       return out;
     }});
     signalCheck(signal);const verification=await verifyContainer55(r.blob,{format:mime.slice(6),audio:!!plan.offlineAudio53,signal});

@@ -1,3 +1,4 @@
+const T97=(k,t)=>{const P=globalThis.P97??={};P[k]=(P[k]??0)+performance.now()-t;};
 // W52/W53 bounded WebCodecs export. No dependencies or remote media.
 // MP4 uses AVC length-prefixed samples without reordered timestamps; WebM
 // uses VP8/VP9 blocks and keyframe cues. W53 adds AAC and Opus.
@@ -332,9 +333,9 @@ export async function encodeOffline52(plan,{format,hardware,signal,draw,onProgre
     encoder.configure(config);
     for(const [i,f] of frames.entries()){
       check(signal);if(failure)throw failure;
-      const drawn=await draw(f);check(signal);const canvas=tone?tone.apply(drawn):drawn,frame=new Frame(canvas,{timestamp:f.timestamp,duration:f.duration});
-      try{encoder.encode(frame,{keyFrame:f.key});}finally{frame.close();}
-      if(encoder.encodeQueueSize>=8)await bounded(encoder.flush(),signal);if(failure)throw failure;
+      const drawn=await draw(f);check(signal);const a97=performance.now(),canvas=tone?tone.apply(drawn):drawn,b97=T97(tone?'tone table':'no tone',a97),c97=performance.now(),frame=new Frame(canvas,{timestamp:f.timestamp,duration:f.duration});
+      try{encoder.encode(frame,{keyFrame:f.key});}finally{frame.close();}T97('hand to encoder',c97);const f97=performance.now();
+      if(encoder.encodeQueueSize>=8)await bounded(encoder.flush(),signal);T97('wait for encoder',f97);if(failure)throw failure;
       // Let storage catch up, so pending video never piles up in memory.
       if(sink?.pendingChunks>=8)await bounded(sink.tail,signal);if(failure)throw failure;onProgress((i+1)/frames.length*.95);
     }
@@ -836,15 +837,6 @@ export function pictureReader97(index,{signal,Decoder=globalThis.VideoDecoder,Ch
     },
     close(){closed=true;drop();shown?.close();shown=null;if(decoder&&decoder.state!=='closed')decoder.close();}
   };
-}
-// Safari on Apple devices hands over ordinary video colours but calls them sRGB,
-// and then draws them too dark. The same picture under its right name is drawn
-// like the player draws it. Which name is right, HD or the older TV one, shows in
-// the comparison with the player.
-export function names97(frame){const c=frame.colorSpace;return c?.fullRange===true&&c.transfer==='iec61966-2-1'&&frame.format?[null,'bt709','smpte170m']:[null];}
-export async function named97(frame,name,{Frame=globalThis.VideoFrame}={}){
-  if(!name)return frame;const data=new Uint8Array(frame.allocationSize()),layout=await frame.copyTo(data),r=frame.visibleRect;
-  return new Frame(data,{format:frame.format,codedWidth:r.width,codedHeight:r.height,displayWidth:frame.displayWidth,displayHeight:frame.displayHeight,timestamp:frame.timestamp,layout,colorSpace:{primaries:name,matrix:name,transfer:'bt709',fullRange:true}});
 }
 // A decoder knows nothing of how the phone was held; the player does. Turned
 // the way the file says, or null when that is anything but a quarter turn.
