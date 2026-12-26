@@ -331,7 +331,9 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
             // The slow attempt may have arrived after all. Then this phone already shows the change, and it is not a conflict.
             val fields = if (afterAttempt) planned(plan, opened) else null
             if (fields != null && com.familyhub.app.money.LoanPayments.alreadySaved(cached.data.orEmpty(),
-                    fields.filterValues { it !is FieldValue }, fields.filterValues { it is FieldValue }.keys)) return
+                    // A person taken out of a split is marked inside the map; what is stored afterwards is the map without that mark.
+                    fields.filterValues { it !is FieldValue }.mapValues { (_, v) -> if (v is Map<*, *>) v.filterValues { it !is FieldValue } else v },
+                    fields.filterValues { it is FieldValue }.keys)) return
             when (val w = checked(cached)) {
                 is ExpenseWrite.Merge -> ref.set(w.fields, SetOptions.merge())
                 is ExpenseWrite.Update -> ref.update(w.fields)
