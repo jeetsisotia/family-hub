@@ -5,7 +5,7 @@ spawnSync('ffmpeg',['-nostdin','-loglevel','error','-y','-f','lavfi','-i','tests
 let variant='now';const put=(s,a,b)=>{if(!s.includes(a))throw Error('missing '+a.slice(0,60));return s.replace(a,b);};
 const change=s=>{
  s=put(s,"const now=performance.now();if(!x.fresh&&","const now=performance.now();window.wasFresh=x.fresh;if(!x.fresh&&");
- if(variant!=='now')s=put(s,"now-x.at<Math.min(250,Math.max(33,4*x.cost))","now-x.at<250");
+ if(variant==='now'){s=put(s,"(movesBetween93(current())?Math.min(250,Math.max(33,4*x.cost)):250)","Math.min(250,Math.max(33,4*x.cost))");s=put(s,"x.slow+(cost>40?2:1)","x.slow+1");}
  s=put(s,"const draw=()=>drawFrame(player,canvas,c),show","const mark=performance.now();const draw=()=>drawFrame(player,canvas,c),show");
  s=put(s,"if(typeof compare93!=='undefined'&&(compare93.on||compare93.hold)&&!player.paused&&!busy())drawOriginal93(c);","const mid=performance.now();if(typeof compare93!=='undefined'&&(compare93.on||compare93.hold)&&!player.paused&&!busy())drawOriginal93(c);if(!player.paused)(window.marks??=[]).push([Math.round(mark),window.wasFresh?1:0,Math.round(mid-mark),Math.round(performance.now()-mid),+player.currentTime.toFixed(3),canvas.width]);");
  return s;};
