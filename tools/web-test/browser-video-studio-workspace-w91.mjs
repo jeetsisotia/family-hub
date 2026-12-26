@@ -38,7 +38,9 @@ try{
    const old=await open([390,844],''),now=await open([390,844],'?studio=new');
    assert.equal(await old.page.locator('#stage91').count(),0,'the current layout stays the default');
    for(const step of ['empty','three clips']){
-    if(step!=='empty'){await Promise.all([load(old.page),load(now.page)]);await now.page.waitForTimeout(400);}
+    if(step!=='empty'){await Promise.all([load(old.page),load(now.page)]);await now.page.waitForTimeout(400);
+     // Each page saves by itself; the row of the saved project, with its Copy button, comes when that is done.
+     for(const {page} of [old,now])await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>b.textContent==='Copy'),null,{timeout:20000});}
     const had=await controls(old.page),has=new Set(await controls(now.page));assert.ok(had.length>400,'controls '+had.length);
     assert.deepEqual(had.map(c=>RENAMED[c]||c).filter(c=>!has.has(c)&&!/Jump|^A:(Preview|Timeline|Settings)$/.test(c)),[],step+': lost controls');
     const extra=(await off(now.page)).filter(i=>!/91$/.test(i));assert.deepEqual(extra,await off(old.page),step+': on/off state');
@@ -178,6 +180,8 @@ try{
      const f=await look();if(tab==='adjust')console.log('INFO',name,'sideways',w+'x'+h,JSON.stringify(f));
      assert.ok(f.picture>=least&&f.screen>=least,w+'x'+h+' '+tab+': the picture is small '+JSON.stringify(f));assert.ok(f.tools>=(h<=300?90:160),w+'x'+h+' '+tab+': no room for the tools '+JSON.stringify(f));assert.ok(f.scroll<=0&&f.seek,w+'x'+h+' '+tab+': '+JSON.stringify(f));
      assert.deepEqual(f.bad,[],w+'x'+h+' '+tab);assert.equal(await folded(),h<=300);}
+    // Nothing below the edge, and no script or focus can push the menu and Export away.
+    for(const [w,h] of [[844,220],[844,390],[390,700]]){await turn(w,h);const push=await page.evaluate(()=>{const top=document.querySelector('.top'),all=[document.scrollingElement];for(let e=top.parentElement;e;e=e.parentElement)all.push(e);const spare=document.body.scrollHeight-document.body.clientHeight;for(const e of all)e.scrollTop=300;document.querySelector('#stage91').scrollIntoView({block:'end'});const y=top.getBoundingClientRect().top;for(const e of all)e.scrollTop=0;return {y,spare};});assert.ok(Math.abs(push.y)<=1&&push.spare<=1,w+'x'+h+' the page can be pushed '+JSON.stringify(push));}
     // The same while it plays.
     for(const [w,h,least] of [[780,200,110],[844,220,130],[844,320,150]]){await turn(w,h);await page.locator('#playProject').click();await page.waitForFunction(()=>document.querySelector('#playProject').dataset.playing==='true');await page.waitForTimeout(300);const f=await look();
      assert.ok(f.picture>=least&&f.scroll<=0&&f.seek,w+'x'+h+' playing '+JSON.stringify(f));assert.deepEqual(f.bad,[],w+'x'+h+' playing');await page.evaluate(()=>{const b=document.querySelector('#playProject');if(b.dataset.playing==='true')b.click();});await page.waitForFunction(()=>document.querySelector('#playProject').dataset.playing==='false');}
