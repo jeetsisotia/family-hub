@@ -44,12 +44,13 @@ try{
    const grab=(page,id)=>page.evaluate(id=>{const c=document.querySelector(id),W=160,H=90,w=c.width,h=c.height,d=c.getContext('2d').getImageData(0,0,w,h).data;
     const share=(n,N)=>Array.from({length:N},(_,i)=>{const from=i*n/N,to=(i+1)*n/N,all=[];for(let p=Math.floor(from);p<Math.min(n,Math.ceil(to));p++)all.push([p,Math.min(to,p+1)-Math.max(from,p)]);return all;});
     const xs=share(w,W).slice(1,-1),ys=share(h,H).slice(1,-1),out=[];for(const Y of ys)for(const X of xs){const s=[0,0,0];let k=0;for(const [y,a] of Y)for(const [x,b] of X){const i=(y*w+x)*4,q=a*b;k+=q;for(let c=0;c<3;c++)s[c]+=d[i+c]*q;}out.push(...s.map(v=>v/k));}return out;},id);
-   // The picture at a moment, once it has stopped changing.
+   // The picture at a moment, once it has stopped changing. Paused, the page first draws a light one,
+   // 480 wide, and then a sharp one; on a busy machine the second comes late, and only it is final.
    const at=async(page,time)=>{
     await page.evaluate(v=>{const e=document.querySelector('#seek');e.step='any';e.value=String(v);for(const t of ['input','change'])e.dispatchEvent(new Event(t,{bubbles:true}));},time);
     await page.waitForFunction(()=>{const v=document.querySelector('#player');return v.paused&&!v.seeking;});
-    let last=null;for(let n=0;n<16;n++){await page.waitForTimeout(400);const now=await grab(page,'#preview');if(last&&n>1&&psnr(last,now)>60)return now;last=now;}
-    throw Error('The paused preview does not come to rest.');
+    let last=null;for(let n=0;n<16;n++){await page.waitForTimeout(400);const now=await grab(page,'#preview');if(last&&n>1&&psnr(last,now)>60&&await page.evaluate(()=>document.querySelector('#preview').width>=800))return now;last=now;}
+    throw Error('The paused preview does not become sharp and come to rest.');
    };
    const page=await open(EDITS.map(()=>clip)),shown=[];
    for(const [i,edit] of EDITS.entries()){

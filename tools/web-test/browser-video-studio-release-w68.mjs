@@ -11,11 +11,11 @@ import {createHash} from 'node:crypto';
 import {createRequire} from 'node:module';
 const {chromium,webkit}=createRequire(import.meta.url)('playwright');
 const web=new URL('../../web/',import.meta.url);
-const assets=new Set((await readdir(web)).filter(name=>/^video-[\w-]+\.(mjs|css|html)$/.test(name)));
+const assets=new Set((await readdir(web)).filter(name=>/^video-[\w-]+\.(mjs|css|html|webmanifest|png)$/.test(name)));
 const server=createServer(async(req,res)=>{
  const name=req.url.slice(1);
  if(req.method!=='GET'||!assets.has(name)){res.writeHead(404).end();return;}
- try{res.writeHead(200,{'Content-Type':name.endsWith('.html')?'text/html; charset=utf-8':name.endsWith('.css')?'text/css':'text/javascript','Cache-Control':'no-store'});res.end(await readFile(new URL(name,web)));}
+ try{res.writeHead(200,{'Content-Type':name.endsWith('.html')?'text/html; charset=utf-8':name.endsWith('.css')?'text/css':name.endsWith('.webmanifest')?'application/manifest+json':name.endsWith('.png')?'image/png':'text/javascript','Cache-Control':'no-store'});res.end(await readFile(new URL(name,web)));}
  catch{res.writeHead(500).end();}
 });
 const work=await mkdtemp(join(tmpdir(),'sarah-release-w68-'));

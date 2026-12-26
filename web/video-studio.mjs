@@ -4630,12 +4630,30 @@ async function rightPicture92(video,times,at,signal,back=null){
   await seekVideo(video,at,signal,.0005);const again=await settle(1000,t=>!old(t));if(back)back.shown=again;
   if(old(again)&&(again!==first||other===first))throw new Error('The player kept showing an older picture. No file was saved. Close other apps and try again.');
 }
+// Pictures read in order are used only while the player shows the same ones: at
+// the start of every clip, once a second and at its end both are compared.
+function samePicture97(a,b,w,h){
+  const cw=64,ch=Math.max(2,Math.round(64*h/w)),c=document.createElement('canvas');c.width=cw;c.height=ch;const g=c.getContext('2d',{willReadFrequently:true});
+  const read=x=>{g.fillStyle='#000';g.fillRect(0,0,cw,ch);g.imageSmoothingQuality='high';g.drawImage(x,0,0,w,h,0,0,cw,ch);return g.getImageData(0,0,cw,ch).data;};
+  const p=read(a),q=read(b);let sum=0,worst=0;for(let i=0;i<p.length;i++)if(i%4!==3){const d=Math.abs(p[i]-q[i]);sum+=d;if(d>worst)worst=d;}
+  c.width=c.height=1;return {average:sum/(cw*ch*3),worst};
+}
 async function recordOffline52(plan,mime,signal,onProgress){
+  const report={read:0,compared:0,average:0,worst:0,why:null,ms:performance.now()};
+  try{return await recordExact97(plan,mime,signal,onProgress,!plan.reverse93?report:null);}
+  catch(error){
+    // Nothing made from pictures that turned out different may stay.
+    if(error?.differs97!==true||signal.aborted)throw error;
+    onProgress?.(0);status('Checking found a different picture. Starting again the careful way. Keep this page open.');
+    return await recordExact97(plan,mime,signal,onProgress,null);
+  }finally{report.ms=Math.round(performance.now()-report.ms);try{performance.clearMarks('pictures97');performance.mark('pictures97',{detail:report});}catch{}}
+}
+async function recordExact97(plan,mime,signal,onProgress,report){
   editorCore.validateRecordingSize51(plan);
   const mod=await import('./video-offline-export.mjs'),out=document.createElement('canvas');out.width=plan.width;out.height=plan.height;
-  let video=null,index=-1,transition=null,disk=null,kept=false,times=null;const known=new Map(),back=plan.reverse93?{shown:null}:null;exportExact92=true;
+  let video=null,index=-1,transition=null,disk=null,kept=false,times=null,reader=null,checked=null;const files=new Map(),known=new Map(),back=plan.reverse93?{shown:null}:null;exportExact92=true;
   liveLayers95=plan.segments.some(s=>s.clip.visualLayers?.some(l=>editorCore.isMovingVisualLayer(l)))?openLayers95(plan.width,plan.height,signal):null;
-  const close=()=>{transition?.frames.forEach(f=>f.close());transition=null;if(video)unload(video);video=null;};
+  const close=()=>{reader?.close();reader=null;checked=null;transition?.frames.forEach(f=>f.close());transition=null;if(video)unload(video);video=null;};
   try{
     let audio=null;
     if(plan.offlineAudio53){
@@ -4660,15 +4678,49 @@ async function recordOffline52(plan,mime,signal,onProgress){
         await offlineDecodeStep75('Offline source '+(f.index+1)+' metadata',signal,()=>loadVideo(video,src.url,signal));
         if(video.videoWidth!==clip.source.width||video.videoHeight!==clip.source.height||video.duration+.005<clip.end)throw new Error('Source metadata changed.');
         if(!known.has(clip.source.id))known.set(clip.source.id,await pictureTimes92(clip.source.id,signal));times=known.get(clip.source.id);
+        if(report){
+          if(!files.has(clip.source.id))files.set(clip.source.id,src.file?await mod.openPictures97(src.file):null);
+          const pictures=files.get(clip.source.id);reader=pictures?mod.pictureReader97(pictures,{signal}):null;if(!pictures)report.why??='format';signalCheck(signal);
+        }
         index=f.index;
       }
       const at=inFrame92(f.sourceTime,clip.end);
-      await offlineDecodeStep75('Offline source '+(f.index+1)+' frame '+f.timestamp+' µs',signal,()=>seekVideo(video,at,signal,.0005));
-      signalCheck(signal);if(video.seeking||Math.abs(video.currentTime-at)>.05)throw new Error('Offline frame could not be decoded.');
-      await rightPicture92(video,times,at,signal,back);
+      const jump=async()=>{
+        await offlineDecodeStep75('Offline source '+(f.index+1)+' frame '+f.timestamp+' µs',signal,()=>seekVideo(video,at,signal,.0005));
+        signalCheck(signal);if(video.seeking||Math.abs(video.currentTime-at)>.05)throw new Error('Offline frame could not be decoded.');
+        await rightPicture92(video,times,at,signal,back);
+      };
+      // The player's own picture, or the one read in order.
+      let own=null;
+      if(reader){
+        try{
+          const frame=await reader.at(at),pictures=files.get(clip.source.id);
+          // Safari on Apple devices names these colours wrongly and draws them too dark. Under their right
+          // name they fit, but measured on a Mac nothing was gained by reading in order, so it jumps as before.
+          if(frame.colorSpace?.fullRange&&frame.colorSpace.transfer==='iec61966-2-1')throw new Error('colours');
+          const upright=mod.upright97(frame,pictures.matrix??=await editorCore.videoMatrix86(pictures.file),video.videoWidth,video.videoHeight);
+          if(!upright)throw new Error('turned');
+          own={source:Object.assign(upright,{videoWidth:video.videoWidth,videoHeight:video.videoHeight,currentTime:at,readyState:2,seeking:false,paused:true}),release(){if(upright!==frame)upright.width=upright.height=1;}};
+        }catch(error){signalCheck(signal);report.why??=errorText(error);reader.close();reader=null;}
+      }
+      const last=(f.timestamp+f.duration)/1e6>=plan.segments[f.index].projectEnd-1e-4;
+      if(own&&(checked===null||Math.abs(at-checked)>=1||last)){
+        const first=checked===null;let same=null;
+        for(let n=0;n<2&&!same;n++){
+          if(n)await seekVideo(video,at>.5?at-.5:Math.min(video.duration-.001,at+.5),signal,.0005);
+          await jump();const shown=await acquireDecoderFrame81(video,clip.source,at,signal);
+          try{const d=samePicture97(own.source,shown.source,video.videoWidth,video.videoHeight);report.compared++;report.average=Math.max(report.average,d.average);report.worst=Math.max(report.worst,d.worst);if(d.average<=1.5&&d.worst<=16)same=d;}finally{shown.release();}
+        }
+        if(!same){
+          own.release();own=null;report.why='different picture';
+          if(!first)throw Object.assign(new Error('The pictures of this video could not be confirmed.'),{differs97:true});
+          reader.close();reader=null;
+        }else checked=at;
+      }
+      if(own)report.read++;else await jump();
       await transition?.at(f.sourceTime);
       await liveLayers95?.at(clip,at);
-      const decoded=await acquireDecoderFrame81(video,clip.source,at,signal);
+      const decoded=own??await acquireDecoderFrame81(video,clip.source,at,signal);
       try{if(!(transition?drawFrame(decoded.source,out,clip,transition):drawFrame(decoded.source,out,clip)))throw new Error('Offline frame could not be decoded.');}finally{decoded.release();}
       return out;
     }});
@@ -6395,8 +6447,19 @@ function initOffline69(){
   for(const event of ['online','offline'])window.addEventListener(event,()=>{if(panel.open)void refresh();});
 }
 
+// The editor installs on its own, next to SARAH AI, and starts right here. Some browsers let the page ask.
+function initInstall98(){
+  const box=$('install98'),go=$('installStudio98'),note=$('installNote98');if(!box||!go||!note)return;
+  if(window.matchMedia?.('(display-mode: standalone)').matches||navigator.standalone===true){box.hidden=true;return;}
+  let ask=null;
+  window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();ask=e;go.hidden=false;});
+  window.addEventListener('appinstalled',()=>{ask=null;go.hidden=true;note.textContent='Installed. Open Video Studio from your home screen or app list.';});
+  go.onclick=async()=>{const now=ask;ask=null;go.hidden=true;try{await now?.prompt();}catch{note.textContent='The browser did not open its question. Use its menu: Install app or Add to Home screen.';}};
+}
+
 initInspector();
 initOffline69();
+initInstall98();
 initPreviewQuality66();
 initCompare93();
 initAdvancedUI();

@@ -15,7 +15,7 @@ test('W68 all editor assets are in the service worker allowlist and local module
    const text=await read(asset);
    for(const match of text.matchAll(/(?:\bfrom\s+|\bimport\s*\(\s*|\bnew URL\(\s*)['"]\.\/(video-[^'"]+\.mjs)['"]/g))assert.ok(assets.includes(match[1]),asset+' depends on '+match[1]);
  }
- for(const match of html.matchAll(/(?:src|href)="\.\/(video-[^"]+)"/g))assert.ok(assets.includes(match[1]),match[1]);
+ for(const match of html.matchAll(/(?:src|href)="\.\/(video-[^"]+)"/g))assert.ok(assets.includes(match[1])||/\.(webmanifest|png)$/.test(match[1])&&shell.includes(match[1]),match[1]);
  const ids=[...html.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]);assert.equal(new Set(ids).size,ids.length,'unique HTML IDs');
  for(const match of html.matchAll(/(?:aria-controls|aria-describedby|aria-labelledby|for)="([^"]+)"/g))for(const id of match[1].split(/\s+/))assert.ok(ids.includes(id),'missing ID '+id);
 });
