@@ -1671,6 +1671,75 @@ def diary_private(c):
         wipe()
 
 
+def route_recorded(c):
+    """A run recorded from the GPS, also with the screen off; what happens during a pause does not count; totals survive a killed app; one private workout, no position kept."""
+    mine = lambda: [d for d in c.db("items") if d["_id"].startswith("route_")]
+    wipe = lambda: [c.rest("DELETE", f"{'users/' + UID if d['_scope'] == 'private' else 'families/' + FAMILY}/items/{d['_id']}") for d in mine()]
+    speed, place = 3.0, {"m": 0.0}
+
+    def fix(v):
+        out = adb("emu", "geo", "fix", "70.000000", f"{20 + place['m'] / 111195:.7f}", "10", "9", f"{v * 1.94384:.2f}")
+        if "OK" not in out:
+            raise Fail(f"BLOCKED (not a product defect): the emulator did not take a position: {out.strip()[:120]!r}")
+
+    def go(seconds):
+        t0, m0 = time.time(), place["m"]
+        while time.time() - t0 < seconds:
+            place["m"] = m0 + (time.time() - t0) * speed; fix(speed); time.sleep(0.7)
+
+    def pause():
+        """The Pause action of the notification: a page that changes every half second cannot be read or tapped by its label."""
+        adb("shell", "su", "0", "am", "startservice", "-n", f"{PKG}/com.familyhub.app.fitness.RouteService", "-a", "com.familyhub.app.fitness.PAUSE_ROUTE"); time.sleep(2)
+        c.expect("Run (paused)", wait=8)
+
+    def shown():
+        s = c.screen(); hit = [re.fullmatch(r"(\d+\.\d\d) km", n["text"]) for n in s.nodes]
+        got = [float(h.group(1)) * 1000 for h in hit if h]
+        if not got:
+            raise Fail("no distance on the page", s)
+        return got[0]
+
+    wipe()
+    adb("shell", "settings", "put", "secure", "location_mode", "3")
+    for p in ("ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION", "POST_NOTIFICATIONS"):
+        adb("shell", "pm", "grant", PKG, f"android.permission.{p}")
+    try:
+        c.launch("gym", extra=AUTH + LIVE_MODULES)
+        c.tap("Plans", exact=True); c.tap_scrolling("Record a walk, run or ride", wait=2)
+        c.tap("Run", exact=True); c.tap("Start", exact=True, wait=1); go(15)
+        adb("shell", "input", "keyevent", "KEYCODE_SLEEP"); go(60)
+        if "Recording your run" not in adb("shell", "dumpsys", "notification", "--noredact"):
+            raise Fail("no notification while it records")
+        adb("shell", "input", "keyevent", "KEYCODE_WAKEUP"); adb("shell", "wm", "dismiss-keyguard"); go(3)
+        way = place["m"]; pause(); before = shown(); c.snap("after a minute with the screen off")
+        c.step(f"{way:.0f} m made, most of it with the screen off; {before:.0f} m counted")
+        if abs(before - way) > 40:
+            raise Fail(f"the distance is wrong: {way:.0f} m made, {before:.0f} m counted")
+        for _ in range(4):
+            place["m"] += 200; fix(20); time.sleep(1)
+        c.tap("Go on", exact=True, wait=1); go(20); pause(); after = shown()
+        c.step(f"800 m during the pause, then about 60 m: {before:.0f} -> {after:.0f}")
+        if not before + 20 <= after <= before + 130:
+            raise Fail(f"the pause is not left out: {before:.0f} m before, {after:.0f} m after")
+        # The totals are written when it pauses; the app is then killed.
+        stored = adb("shell", "run-as", PKG, "cat", "shared_prefs/route_recording.xml")
+        # kind; metres; ms without GPS; ms recorded; time of each km: nothing else may be in it.
+        if not re.search(r">RUN;[\d.]+;\d+;\d+;[\d,]*<", stored) or re.search(r"\blat|\blng|\blon", stored):
+            raise Fail(f"PRIVACY or loss: unexpected stored recording: {stored[:300]!r}")
+        c.launch("gym", extra=AUTH + LIVE_MODULES); c.tap("Plans", exact=True); c.tap_scrolling("Go on with your recording", wait=2)
+        c.expect("Run (paused)")
+        if shown() != after:
+            raise Fail(f"the recording changed when the app was killed: {after} -> {shown()}")
+        c.tap_scrolling("Finish and save", wait=3)
+        wait_until(lambda: len(mine()) == 1, 20, "the run was not saved exactly once", c)
+        d = mine()[0]; c.step(f"saved: {json.dumps({k: d.get(k) for k in ('activity', 'minutes', 'notes', '_scope')})}")
+        if d["_scope"] != "private" or d.get("activity") != "Run" or f"{after / 1000:.2f} km" not in d.get("notes", "") or {"lat", "lng"} & set(d):
+            raise Fail("the saved run is not what was shown, or not private")
+        c.launch("gym", extra=AUTH + LIVE_MODULES); c.tap("Plans", exact=True); c.expect("Record a walk, run or ride")
+    finally:
+        adb("shell", "input", "keyevent", "KEYCODE_WAKEUP"); wipe()
+
+
 def restore_fixture(kind):
     def run(c):
         """Restore from a synthetic backup file through the real Restore screen (picker answered by the debug registry)."""
@@ -1782,6 +1851,7 @@ FIXTURES = [
     ("fixture_report_pdf", "Health", report_pdf_read),
     ("fixture_as_needed", "Health", as_needed_dose),
     ("fixture_diary", "Health", diary_private),
+    ("fixture_route", "Health", route_recorded),
     ("fixture_restore_same", "Life", restore_fixture("same")),
     ("fixture_restore_same_v4", "Life", restore_fixture("same_v4")),
     ("fixture_restore_other_family", "Life", restore_fixture("other")),

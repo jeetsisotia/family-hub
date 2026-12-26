@@ -258,6 +258,12 @@
             android:exported="false"
             android:foregroundServiceType="location" />
 
+        <!-- Distance of a walk, run or ride while the person records one; started only from its screen, positions are not kept. -->
+        <service
+            android:name=".fitness.RouteService"
+            android:exported="false"
+            android:foregroundServiceType="location" />
+
         <!-- Quick Settings tile "Family SOS": opens the SOS screen (nothing is sent without its countdown). -->
         <service
             android:name=".safety.SosTileService"

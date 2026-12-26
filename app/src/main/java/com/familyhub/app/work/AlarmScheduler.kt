@@ -48,6 +48,7 @@ object Notifier {
     const val CH_RING = "incoming_calls"
     const val CH_MISSED = "missed_calls"
     const val CH_ACTIVITY = "family_activity"
+    const val CH_WORKOUT = "workout_recording"
 
     fun ensureChannels(ctx: Context) {
         if (Build.VERSION.SDK_INT < 26) return
@@ -87,6 +88,10 @@ object Notifier {
         nm.registerIfAbsent(
             NotificationChannel(CH_ACTIVITY, "Family expenses and approvals", NotificationManager.IMPORTANCE_DEFAULT),
             AlertCategory.EXPENSE_APPROVAL
+        )
+        nm.registerIfAbsent(
+            NotificationChannel(CH_WORKOUT, "Recording a walk, run or ride", NotificationManager.IMPORTANCE_LOW),
+            null
         )
     }
 

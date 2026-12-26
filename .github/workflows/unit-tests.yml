@@ -326,6 +326,8 @@ jobs:
           run "Private offline fitness coach (fitness-test)" $W/fitness.jar
           (cd tools/fitness-test && kotlinc $A/fitness/IntervalTimer.kt IntervalTimerTest.kt -include-runtime -d $W/interval.jar 2>&1 | grep -v warning || true)
           run "Interval timer for HIIT and Tabata (IntervalTimerTest)" $W/interval.jar
+          (cd tools/fitness-test && kotlinc $A/safety/SafetyLogic.kt $A/fitness/RouteTrack.kt RouteTrackTest.kt -include-runtime -d $W/route.jar 2>&1 | grep -v warning || true)
+          run "Distance of a walk, run or ride from GPS (RouteTrackTest)" $W/route.jar
           (cd tools/fitness-test && kotlinc $A/fitness/Breathing.kt BreathingTest.kt -include-runtime -d $W/breathing.jar 2>&1 | grep -v warning || true)
           run "Guided breathing pace (BreathingTest)" $W/breathing.jar
 
