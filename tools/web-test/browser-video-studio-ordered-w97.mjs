@@ -64,15 +64,16 @@ try{
     for(const clip of ['clip-reordered.mp4','clip-phone.mp4','clip-over.mp4','clip-cut.mp4']){
      const fast=await save(clip),slow=await save(clip,careful),gap=apart(fast,slow),r=fast.report;console.log('INFO',name,clip,'pictures read in order',r.read,'compared',r.compared,'time',r.ms,'instead of',slow.report.ms,'ms, largest difference in the file',gap,r.why??'');
      assert.ok(gap<=4,'the saved video differs by '+gap);assert.equal(slow.report.read,0);
+     if(name==='Chromium'&&process.platform==='linux')assert.equal(r.why,null,'pictures were not read in order');
      if(r.why===null)assert.ok(r.read>=60&&r.compared>=3,'checked too seldom: '+JSON.stringify(r));
      else if(name==='Chromium')assert.fail('not read in order: '+r.why);
     }
     // A decoder that goes wrong half way: the file is made again the careful way.
-    const bad=await save('clip-reordered.mp4',()=>{const Real=window.VideoDecoder;window.VideoDecoder=class extends Real{constructor(o){let n=0;super({...o,output:x=>{if(++n<=35){o.output(x);return;}const c=new OffscreenCanvas(x.displayWidth,x.displayHeight),g=c.getContext('2d');g.fillStyle='#777';g.fillRect(0,0,c.width,c.height);const wrong=new VideoFrame(c,{timestamp:x.timestamp});x.close();o.output(wrong);}});}};});
-    const seen=numbers(bad.raw);console.log('INFO',name,'decoder gone wrong:',bad.report.why,'and the file has',seen.length,'pictures');assert.equal(bad.report.why,'different picture');assert.deepEqual(seen,[...Array(90).keys()]);
+    const bad=await save('clip-reordered.mp4',()=>{const Real=window.VideoDecoder;window.VideoDecoder=class extends Real{constructor(o){let n=0;super({...o,output:x=>{if(++n<=35){o.output(x);return;}const c=new OffscreenCanvas(x.displayWidth,x.displayHeight),g=c.getContext('2d');g.fillStyle='#777';g.fillRect(0,0,c.width,c.height);const wrong=new VideoFrame(c,{timestamp:x.timestamp});Object.defineProperty(wrong,'colorSpace',{value:x.colorSpace});x.close();o.output(wrong);}});}};});
+    const seen=numbers(bad.raw);console.log('INFO',name,'decoder gone wrong:',bad.report.why,'and the file has',seen.length,'pictures');assert.match(bad.report.why,/^(different picture|colours)$/);assert.deepEqual(seen,[...Array(90).keys()]);
     // One that stops: what was read is right, the rest comes from the player.
     const stopped=await save('clip-reordered.mp4',()=>{const Real=window.VideoDecoder;window.VideoDecoder=class extends Real{constructor(o){let n=0;super({...o,output:x=>{if(++n<=35)o.output(x);else{x.close();if(n===36)o.error(new Error('gone'));}}});}};});
-    console.log('INFO',name,'decoder stopped:',stopped.report.why,'after',stopped.report.read);assert.match(stopped.report.why,/gone|different/);assert.deepEqual(numbers(stopped.raw),[...Array(90).keys()]);
+    console.log('INFO',name,'decoder stopped:',stopped.report.why,'after',stopped.report.read);assert.match(stopped.report.why,/gone|different|colours/);assert.deepEqual(numbers(stopped.raw),[...Array(90).keys()]);
    }
    console.log('PASS',name,'pictures read in order');
   }catch(e){failed++;console.log('FAIL',name,e.stack);}finally{await browser.close();}

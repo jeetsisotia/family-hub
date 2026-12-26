@@ -4694,7 +4694,11 @@ async function recordExact97(plan,mime,signal,onProgress,report){
       let own=null;
       if(reader){
         try{
-          const frame=await reader.at(at),pictures=files.get(clip.source.id),upright=mod.upright97(frame,pictures.matrix??=await editorCore.videoMatrix86(pictures.file),video.videoWidth,video.videoHeight);
+          const frame=await reader.at(at),pictures=files.get(clip.source.id);
+          // Safari on Apple devices names these colours wrongly and draws them too dark. Under their right
+          // name they fit, but measured on a Mac nothing was gained by reading in order, so it jumps as before.
+          if(frame.colorSpace?.fullRange&&frame.colorSpace.transfer==='iec61966-2-1')throw new Error('colours');
+          const upright=mod.upright97(frame,pictures.matrix??=await editorCore.videoMatrix86(pictures.file),video.videoWidth,video.videoHeight);
           if(!upright)throw new Error('turned');
           own={source:Object.assign(upright,{videoWidth:video.videoWidth,videoHeight:video.videoHeight,currentTime:at,readyState:2,seeking:false,paused:true}),release(){if(upright!==frame)upright.width=upright.height=1;}};
         }catch(error){signalCheck(signal);report.why??=errorText(error);reader.close();reader=null;}
