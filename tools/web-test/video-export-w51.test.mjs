@@ -36,9 +36,9 @@ test('what a chosen size or 60 FPS cannot add is said before saving, only when i
 });
 test('the time left comes from the speed of the pictures, and only once that is known',()=>{
  let mark=null;const at=(progress,now)=>{const r=m.exportLeft99(mark,progress,now);mark=r.mark;return r.text;};
- assert.equal(at(0,0),'');assert.equal(at(.14,900),'','sound does not count');assert.equal(at(.15,1000),'');assert.equal(at(.16,3000),'','too early');
- assert.equal(at(.25,41000),'About 5 minutes left');assert.equal(at(.85,281000),'About a minute left');assert.equal(at(.95,321000),'Less than a minute left');assert.equal(at(1,341000),'');
- at(.5,0);at(.6,60000);assert.equal(at(.2,61000),'','started again: measured anew');
+ assert.equal(at(0,0),'');assert.equal(at(.14,900),'','sound does not count');assert.equal(at(.15,1000),'');assert.equal(at(.151,6900),'','slow start');assert.equal(at(.16,8000),'','too early');
+ assert.equal(at(.251,46900),'About 5 minutes left');assert.equal(at(.85,281000),'About a minute left');assert.equal(at(.95,321000),'Less than a minute left');assert.equal(at(1,341000),'');
+ mark=null;at(.5,0);at(.5,5999);assert.equal(at(.6,60000),'About 4 minutes left');assert.equal(at(.2,61000),'','started again: measured anew');
 });
 test('explicit containers never silently substitute; default exact-copy remains intact',()=>{
  const onlyWebm=x=>x.startsWith('video/webm');

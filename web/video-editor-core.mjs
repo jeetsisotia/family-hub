@@ -3010,10 +3010,12 @@ export function exportNotes99(p,plan,profile,rates=new Map()){
   return notes;
 }
 // How long an export still takes, from its own speed. mark holds where measuring
-// began: the sound is done first and much faster, so the first 15% do not count.
+// began: the sound is done first and much faster, so the first 15% do not count,
+// and the first pictures are slow, so neither do they.
 export function exportLeft99(mark,progress,now){
   if(!(progress>=.15)||progress>=1)return {mark:null,text:''};
-  if(!mark||progress<mark.progress)return {mark:{progress,now},text:''};
+  if(!mark||progress<mark.progress)return {mark:{progress,now,start:now},text:''};
+  if(now-mark.start<6000)return {mark:{...mark,progress,now},text:''};
   const done=progress-mark.progress,ms=now-mark.now;if(ms<4000||done<.02)return {mark,text:''};
   const seconds=(1-progress)*ms/done/1000,minutes=Math.round(seconds/60);
   return {mark,text:seconds<50?'Less than a minute left':minutes<=1?'About a minute left':'About '+minutes+' minutes left'};
