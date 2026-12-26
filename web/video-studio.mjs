@@ -957,6 +957,7 @@ function explainExport82(issue,seconds=0){
     [/^Offline audio exceeds the bounded decode budget/,'Use fewer or shorter audio sources, or choose Real-time with audio.'],
     [/^Changed clip speeds need/,'Set clips to 1x, or close other apps and retry the real-time export.'],
     [/^A changed speed needs/,'Safari added it in version 26 (iOS 26). Update iOS, or set clips and tracks to 1x. Your speed change still plays in the preview.'],
+    [/^Light changes need/,'Safari added it in version 26 (iOS 26). Update iOS, or reset the light sliders. Your light changes still show in the preview.'],
     [/^Speed-adjusted (audio )?export is/,'Choose Real-time with audio and up to 60 s for a changed speed with added sound, or set clips and tracks to 1x.'],
     [/^Disk-backed export requires/,'Update your browser, leave Private Browsing, or keep the project within 60 s and choose Real-time with audio.'],
     [/^Disk-backed export supports/,'Remove the added audio or speed ramps, or keep the project within 60 s and choose another engine.'],
@@ -967,7 +968,14 @@ function explainExport82(issue,seconds=0){
 function projectSeconds82(p){try{return editorCore.buildTimeline(p).duration||0;}catch{return 0;}}
 const noExact92='A changed speed needs exact rendering, which this browser does not have.';
 const exactHere92=()=>[window.VideoEncoder,window.VideoFrame,window.AudioEncoder,window.AudioData,window.OfflineAudioContext||window.webkitOfflineAudioContext].every(x=>typeof x==='function');
+const noLight95='Light changes need exact rendering, which this browser does not have.';
 function exportChoice(){
+  const choice=exportChoice95();if(!choice?.plan?.light95||choice.plan.offline52)return choice;
+  const issue=!exactHere92()?noLight95:choice.plan.requirePowerEfficient?'Light changes cannot use power-efficient encoding. Choose Browser-managed.':'';
+  if(!issue)return choice;
+  if(typeof exportIssue51!=='undefined')exportIssue51=issue;return null;
+}
+function exportChoice95(){
   const reject=message=>{if(typeof exportIssue51!=='undefined')exportIssue51=message;return null;};
   if(typeof exportIssue51!=='undefined')exportIssue51='';
   if(typeof document!=='undefined'&&document.hidden)return reject('Keep the editor in the foreground to export.');
@@ -1967,7 +1975,7 @@ function sync(){
   syncAdvancedUI();syncAdvancedPreviewDisplay();syncTimelineEdits();if(typeof syncAudioUI==='function')syncAudioUI();if(typeof syncVisualLayerUI==='function')syncVisualLayerUI();if(typeof syncMotionUI==='function')syncMotionUI();if(typeof syncTextUI==='function')syncTextUI();if(typeof syncTranscriptUI==='function')syncTranscriptUI();if(typeof syncSmartUI==='function')syncSmartUI();if(typeof syncEffectsUI==='function')syncEffectsUI();
   $('limits').textContent='The active project is temporary; save a separate metadata draft to resume later. Clear or leave this page to remove local media. '+(!canColour&&!canTone?'Basic colour rendering is unsupported here. ':'')+(!canTone?'Manual tone rendering is unsupported here. ':'')+
     'No fixed video import byte, duration, source-count or clip-count quota; image layers have separate limits. Device resources and decoding still apply (4096 px source edge). Undo/redo retains 30 edit steps; clear edit history to release removed media. An unchanged single clip can be saved without re-encoding or a fixed byte quota; original metadata is retained. '+(!exportSupport()?'The current settings or browser cannot record the edited canvas with audio. ': 'Experimental edited export: 1–60 sec, up to 32 clips, up to 4K and 60 FPS targets where supported; effects and dissolves use lower resolution limits. Temporary 100 MiB recording buffer for memory safety. Advanced disk mode supports up to 180 sec / 256 MiB without independent audio edits. Preview volume control may vary by browser. ')+
-    'Manual tone uses a reduced-resolution preview; export with manual tone is disabled pending frame-rate and colour-quality verification. Advanced grading offers paused-frame SDR preview only; playback and export with advanced grades are disabled. Ordinary speed edits remain preview-only; stepped ramps have a separate experimental export without audio edits. Multi-clip and mixed-audio exports are experimental; review the saved file.';
+    'Light sliders are saved by exact rendering, up to 1280 px on the long side. Advanced grading offers paused-frame SDR preview only; playback and export with advanced grades are disabled. Ordinary speed edits remain preview-only; stepped ramps have a separate experimental export without audio edits. Multi-clip and mixed-audio exports are experimental; review the saved file.';
 }
 // Visual timeline state is transient and tied to the exact project and selection.
 let visualOwner=null,visualSelected=null,visualBlocked=null,visualDrag=null,visualScrub=null,visualHandleState=null;
@@ -4565,6 +4573,7 @@ async function verifyOfflineDecode75(r,plan,signal){
 async function renderExport82(p,plan,mime,signal,onProgress){
   const render=plan.offline52?recordOffline52:plan.segments?recordSequence:recordClip;
   let format=mime.toLowerCase().startsWith('video/mp4')?'mp4':'webm';
+  const onlyExact=plan.exactOnly92||plan.light95;
   const exactModule=()=>import('./video-offline-export.mjs');
   // The same edit as a frame-by-frame render with its sound, and which formats
   // this browser can encode that way. Throws when it cannot be done.
@@ -4581,17 +4590,19 @@ async function renderExport82(p,plan,mime,signal,onProgress){
   let tried=null;
   // Only exact rendering corrects a browser that reads tones lighter than stored.
   const lighter93=async()=>{try{return await(await exactModule()).readsLighter93?.()===true;}catch{return false;}};
-  if(!plan.offline52&&!signal.aborted&&!document.hidden&&(editorCore.prefersExact91(plan)||await lighter93())){
-    let exact=null;try{const x=await exactPlan();if(await x.can(format))exact=x.exact;else if(plan.autoFormat87&&(plan.exactOnly92||!plainMp4)&&await x.can(format==='mp4'?'webm':'mp4')){exact=x.exact;format=format==='mp4'?'webm':'mp4';}}catch{}
+  if(!plan.offline52&&!signal.aborted&&!document.hidden&&(editorCore.prefersExact91(plan)||plan.light95||await lighter93())){
+    let exact=null;try{const x=await exactPlan();if(await x.can(format))exact=x.exact;else if(plan.autoFormat87&&(onlyExact||!plainMp4)&&await x.can(format==='mp4'?'webm':'mp4')){exact=x.exact;format=format==='mp4'?'webm':'mp4';}}catch{}
     signalCheck(signal);
+    if(plan.light95&&!exact)throw new Error('This device cannot save light changes in this format and size. Choose Automatic or a smaller size, or reset the light sliders. No file was saved.');
     if(plan.exactOnly92&&!exact)throw new Error('This device cannot export a changed speed in this format and size. Choose Automatic or a smaller size, or set clips and tracks to 1x. No file was saved.');
     if(exact){
       status((typeof exportAgain93!=='undefined'&&exportAgain93?'The page was left, so the export starts again. ':'')+'Rendering every picture with exact timing. This can take longer than the video. Keep this page open.');
       try{return {...await recordOffline52(exact,'video/'+format,signal,onProgress),preferredExact91:true};}
-      catch(error){signalCheck(signal);if(document.hidden||typeof exportLeft92!=='undefined'&&exportLeft92||plan.exactOnly92)throw error;tried=error;onProgress?.(0);status('Exact rendering did not work here. Trying a checked real-time recording.');}
+      catch(error){signalCheck(signal);if(document.hidden||typeof exportLeft92!=='undefined'&&exportLeft92||onlyExact)throw error;tried=error;onProgress?.(0);status('Exact rendering did not work here. Trying a checked real-time recording.');}
     }
   }
-  // Never record what only exact rendering can mix.
+  // Never record what only exact rendering can mix or draw in time.
+  if(plan.light95&&!plan.offline52)throw new Error('Keep this page open and visible to save light changes. No file was saved.');
   if(plan.exactOnly92)throw new Error('Keep this page open and visible to export a changed speed. No file was saved.');
   try{const done=await render(plan,mime,signal,onProgress);return !plan.offline52&&await lighter93()?{...done,lighter93:true}:done;}
   catch(error){

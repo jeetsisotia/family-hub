@@ -32,7 +32,7 @@ try{
    browser=await engine.launch({headless:process.env.VIDEO_NATIVE_HEADED!=='1'});
    const open=async(size,query)=>{const context=await browser.newContext({viewport:{width:size[0],height:size[1]},isMobile:size[0]<1000,hasTouch:size[0]<1000}),page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
      await page.goto(origin+query);if(query)await page.waitForSelector('#stage91');else await page.waitForFunction(()=>/Choose videos/.test(document.querySelector('#status').textContent));return {context,page,errors};};
-   const load=async page=>{await page.setInputFiles('#files',files);await page.waitForFunction(()=>document.querySelectorAll('#clips button').length===3&&!document.querySelector('#playProject').disabled&&!document.querySelector('#editor').disabled,null,{timeout:30000}).catch(async e=>{throw Error('Three videos did not open: '+JSON.stringify(await page.evaluate(()=>{const v=document.querySelector('#player');return {size:[innerWidth,innerHeight],status:document.querySelector('#status').textContent,clips:document.querySelectorAll('#clips button').length,progress:document.querySelector('#importProgress')?.value,ready:v.readyState,network:v.networkState,seeking:v.seeking,code:v.error?.code};})),{cause:e});});};
+   const load=async page=>{await page.setInputFiles('#files',files);await page.waitForFunction(()=>document.querySelectorAll('#clips button').length===3&&!document.querySelector('#playProject').disabled&&!document.querySelector('#editor').disabled,null,{timeout:30000}).catch(async e=>{throw Error('Three videos did not open: '+JSON.stringify(await page.evaluate(()=>{const v=document.querySelector('#player');return {size:[innerWidth,innerHeight],status:document.querySelector('#status').textContent,clips:document.querySelectorAll('#clips button').length,progress:document.querySelector('#importProgress')?.value,locked:['#playProject','#editor'].map(s=>document.querySelector(s).disabled),ready:v.readyState,network:v.networkState,seeking:v.seeking,code:v.error?.code};})),{cause:e});});};
 
    // 1. The same controls, in the same on/off state, empty and with clips.
    const old=await open([390,844],''),now=await open([390,844],'?studio=new');
@@ -113,8 +113,10 @@ try{
      await p.waitForFunction(()=>/2×/.test(document.querySelectorAll('.clip-range')[1].textContent));return p.locator('.clip-range').allTextContents();};
    assert.deepEqual(await edit(page,true),await edit(old.page,false),'same edit, same project');
    assert.deepEqual([...now.errors,...old.errors],[]);await old.context.close();await now.context.close();
-   // 5. Room to edit on real phone sizes, upright and on their side.
-   await Promise.all([[390,844],[390,664],[375,553],[360,640],[360,560],[384,725],[412,765],[412,781],[412,850],[844,340],[750,320],[1440,860]].map(async size=>{
+   // 5. Room to edit on real phone sizes, upright and on their side. Three pages
+   // at a time: twelve opening three videos each at once kept a slow Mac past 30 s.
+   const sizes=[[390,844],[390,664],[375,553],[360,640],[360,560],[384,725],[412,765],[412,781],[412,850],[844,340],[750,320],[1440,860]];
+   for(let i=0;i<sizes.length;i+=3)await Promise.all(sizes.slice(i,i+3).map(async size=>{
     const {context,page,errors}=await open(size,'?studio=new');await load(page);await page.locator('#tabs91 [data-tab=edit]').click();await page.waitForTimeout(200);
     for(const t of ['media','audio','text','effects','edit','adjust','clipfx']){await page.locator((['edit','adjust','clipfx'].includes(t)?(await page.locator('#tabs91 [data-tab=edit]').click(),'#switch91'):'#tabs91')+' [data-tab='+t+']').click();
      const f=await page.evaluate(()=>{const h=s=>document.querySelector(s).getBoundingClientRect(),d=document.documentElement,s=document.querySelector('#sheet91');return {preview:Math.round(h('.screen').height),tools:s.clientHeight,down:document.scrollingElement.scrollHeight-innerHeight,side:d.scrollWidth-innerWidth,inside:s.scrollWidth-s.clientWidth,small:[...document.querySelectorAll('#tabs91 button,#switch91 button,.playbar91 button,.top button,#chips91 button')].filter(b=>b.getClientRects().length&&(b.offsetHeight<44||b.offsetWidth<44)).map(b=>b.id||b.textContent)};});
