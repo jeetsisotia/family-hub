@@ -9,6 +9,7 @@ import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createRequire} from 'node:module';
 import {recorderFirst93} from './video-browser-export-fallback.mjs';
+import {selectedEngines} from './video-browser-engines.mjs';
 const {chromium,webkit}=createRequire(import.meta.url)('playwright');
 const temp=await mkdtemp(join(tmpdir(),'sarah-slow-'));
 const red=join(temp,'red.mp4'),blue=join(temp,'blue.mp4');
@@ -29,7 +30,7 @@ try{
    ff(['-f','lavfi','-i','color=c='+c+':s=320x180:r=30:d=3','-f','lavfi','-i','sine=frequency='+hz+':duration=3','-c:v','libx264','-pix_fmt','yuv420p','-c:a','aac','-threads','1','-shortest','-movflags','+faststart',path]);
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
  const origin='http://127.0.0.1:'+server.address().port,system=process.argv.includes('--system-chromium');
- for(const [name,engine] of system?[['Chromium',chromium]]:process.argv.includes('--webkit-only')?[['WebKit',webkit]]:[['Chromium',chromium],['WebKit',webkit]]){
+ for(const [name,engine] of system?[['Chromium',chromium]]:process.argv.includes('--webkit-only')?[['WebKit',webkit]]:selectedEngines([['Chromium',chromium],['WebKit',webkit]])){
    const browser=await engine.launch({headless:process.env.VIDEO_NATIVE_HEADED!=='1',...(system?{executablePath:'/usr/bin/chromium'}:{})});
    try{
      for(const width of only?[only]:[390,1280]){

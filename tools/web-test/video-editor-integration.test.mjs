@@ -38,7 +38,9 @@ test('manual grade controls have unique labels and use one renderer for preview/
  assert.match(script,/drawFrame\(video,out,clip\)/);assert.match(script,/drawFrame\(activeVideo,out,clip\)/);assert.match(script,/TONE_KEYS.some\(k=>clip.grade\[k\]\)/);
  assert.match(script,/\$\('tone'\).disabled=.*!canTone/);
  assert.match(script,/TONE_KEYS.some\(k=>clip.grade\[k\]\)\)\?480:editorCore.restorationPreviewEdge/);
- assert.match(html,/Export with these adjustments is not yet available/);
+ assert.doesNotMatch(html,/Export with these adjustments is not yet available/);assert.match(html,/Every picture is drawn one by one, so saving can take longer/);
+ // Light is only rendered exactly, and the message speaks of light, not of speed.
+ assert.match(script,/if\(plan\.light95&&!plan\.offline52\)throw new Error\('Keep this page open and visible to save light changes/);
 });
 
 test('inspector options control exactly one existing fieldset, preserve disabled states and handle stale HTML', async()=>{

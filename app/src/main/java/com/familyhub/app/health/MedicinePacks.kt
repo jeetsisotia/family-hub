@@ -23,6 +23,12 @@ object MedicinePacks {
     const val OPEN = "open"
     const val GONE = "gone"
 
+    /** Written only by doses, packs, counts and reminders, never typed in the medicine form. */
+    private val DOSE_FIELDS = listOf(
+        "taken", "skipped", "markedBy", "stockUsed", "stockShort", "stockDeducted", "snoozedUntilMillis",
+        "ledger", "ledgerSince", "ledgerBase", "ledgerEpoch", "ledgerUnit"
+    )
+
     data class Pack(val id: String, val expiry: String, val quantity: String, val unit: String, val at: Long)
 
     /** Unopened packs, the one to use first at the top: earliest date, then packs without a date. Unreadable entries are left out. */
@@ -72,12 +78,15 @@ object MedicinePacks {
      * What the medicine form may write for an existing record. Packs are changed only from Health, and the date of the pack in use is
      * written only when the person changed it in this form: a form opened earlier must not bring back a removed pack or an old pack's date.
      * The same holds for the count: left as it was, it is not written, so a dose or pack recorded while the form was open stays counted.
+     * And for every dose mark: the form has no field for them, so its older copy must never turn a dose taken meanwhile back into an
+     * open one, or an undone dose back into a taken one.
      */
     fun formFields(opened: Map<String, Any?>, saved: Map<String, Any?>): Map<String, Any?> {
         fun date(m: Map<String, Any?>) = (m[MedicineExpiry.FIELD] as? String).orEmpty().trim()
         fun count(m: Map<String, Any?>) = (m["stock"] as? Number)?.toDouble()
-        val sameCount = count(opened) == count(saved) && Qty.sameUnit(MedicineModel.unit(opened), MedicineModel.unit(saved))
-        val fields = if (date(opened) == date(saved)) saved - FIELD - MedicineExpiry.FIELD else saved - FIELD
+        val sameCount = (count(opened) == count(saved) || count(saved) != null && MedicineLedger.stockOf(opened) == count(saved)) && Qty.sameUnit(MedicineModel.unit(opened), MedicineModel.unit(saved))
+        val untouched = DOSE_FIELDS.filterTo(HashSet()) { saved[it] == opened[it] }
+        val fields = (if (date(opened) == date(saved)) saved - FIELD - MedicineExpiry.FIELD else saved - FIELD) - untouched
         return if (sameCount) fields - "stock" - "ledgerMirror" else fields
     }
 

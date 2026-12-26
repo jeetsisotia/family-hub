@@ -47,7 +47,8 @@ test('serialization is deterministic over property order, preserves signed zero 
   assert.deepEqual(speedRestored,speedOnly);assert.equal(core.originalCopyPlan(speedRestored),null);
   assert.throws(()=>core.exportPlan(speedRestored),/Speed-adjusted export is held/);
   const manual=core.editClip(p,'c1',{grade:{exposure:12}});
-  assert.throws(()=>core.exportPlan(parseVideoDraft(serializeVideoDraft(manual)).project),/Manual tone export is held/);
+  // An older saved project with light sliders opens and can be saved.
+  const lightPlan=core.exportPlan(parseVideoDraft(serializeVideoDraft(manual)).project);assert.equal(lightPlan.light95,true);assert.equal(lightPlan.clip.grade.exposure,12);
 });
 
 test('document bounds are checked separately from media sizes and durations',()=>{

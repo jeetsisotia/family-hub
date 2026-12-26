@@ -42,7 +42,7 @@ test('export size limits landscape portrait and never upscales', () => {
 test('bounded export plan refuses split/merged sequence until supported', () => {
  const p=m.addClip(m.newProject(),src,'c1');
  assert.equal(m.exportPlan(p).duration,10);
- assert.throws(()=>m.exportPlan(m.editClip(p,'c1',{grade:{exposure:20}})),/Manual tone export is held/);
+ assert.equal(m.exportPlan(m.editClip(p,'c1',{grade:{exposure:20}})).light95,true);assert.equal(Object.hasOwn(m.exportPlan(p),'light95'),false);
  assert.throws(()=>m.exportPlan(m.splitClip(p,'c1',5,'c2')));
  assert.throws(()=>m.exportPlan(m.addClip(m.newProject(),{...src,duration:61},'c1')));
  assert.throws(()=>m.exportPlan(m.editClip(p,'c1',{end:.5})));
@@ -264,7 +264,7 @@ test('sequence render plan rejects unsafe/unsupported states while retaining spl
  assert.throws(()=>m.sequenceExportPlan({...q,clips:[q.clips[0],{...q.clips[1],source:{...src,width:640}}]}),/Conflicting source/);
  assert.throws(()=>m.sequenceExportPlan({...q,clips:[q.clips[0],{...q.clips[1],speed:2}]}),/Speed-adjusted export/);
  assert.throws(()=>m.sequenceExportPlan({...q,clips:[q.clips[0],{...q.clips[1],grade:{...q.clips[1].grade,contrast:undefined}}]}),/Invalid contrast/);
- assert.throws(()=>m.sequenceExportPlan(m.editClip(q,'b',{grade:{exposure:10}})),/Manual tone/);
+ assert.equal(m.sequenceExportPlan(m.editClip(q,'b',{grade:{exposure:10}})).light95,true);
  assert.throws(()=>m.sequenceExportPlan({...q,clips:[q.clips[0],{...q.clips[1],end:11}]}),/clip end/);
  assert.throws(()=>m.sequenceExportPlan({...q,extra:true}),/Invalid project/);
  assert.throws(()=>m.sequenceExportPlan(m.addClip(m.newProject(),{...src,duration:61},'a')),/export duration/);
@@ -313,7 +313,7 @@ test('internal sequence render plan supports bounded mixed speeds without enabli
    assert.throws(()=>m.sequenceRenderPlan({clips:[{...p.clips[0],speed:bad}]}),/Invalid clip speed/);
  }
  assert.throws(()=>m.sequenceRenderPlan({clips:[{...p.clips[1],end:2.15}]}),/Invalid timeline/);
- assert.throws(()=>m.sequenceRenderPlan(m.editClip(single,'a',{grade:{exposure:1}})),/Manual tone/);
+ assert.equal(m.sequenceRenderPlan(m.editClip(single,'a',{grade:{exposure:1}})).light95,true);
  const long=m.addClip(m.newProject(),{...src,duration:45},'long');
  assert.throws(()=>m.sequenceRenderPlan(m.editClip(long,'long',{speed:.5})),/export duration/);
  const longer=m.addClip(m.newProject(),{...src,duration:80},'long');
@@ -697,7 +697,7 @@ test('W32 audio export plan retains mute, detachment, trim and bounded independe
  assert.equal(plan.audioMix[0].source.id,src.id);assert.equal(plan.duration,10);
  const sequence=m.audioExportPlan(m.duplicateClip(p,'a','b'));assert.equal(sequence.segments.length,2);assert.equal(sequence.duration,20);
  assert.throws(()=>m.audioExportPlan(m.editClip(p,'a',{speed:.75})),/Speed-adjusted/);
- assert.throws(()=>m.audioExportPlan(m.editClip(p,'a',{grade:{exposure:10}})),/Manual tone/);
+ {const lit=m.audioExportPlan(m.editClip(p,'a',{grade:{exposure:10}}));assert.equal(lit.light95,true);assert.equal(lit.exactOnly92,undefined,'light does not change how sound is read');}
  let oversize=m.addImportedAudio(p,{...sound,id:'big',size:13*1024*1024},'large',0);
  assert.throws(()=>m.audioExportPlan(oversize),/12 MiB/);
  oversize=m.editIndependentAudio(oversize,'large',{audio:{muted:true}});

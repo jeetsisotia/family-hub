@@ -140,7 +140,9 @@ function pictureArrives93(video,fresh){
 }
 async function seekVideo(video,time,signal,tolerance=.005) {
   signalCheck(signal);
-  const seek=async target=>{const ready=waitFor(video,'seeked',signal),picture=pictureArrives93(video,freshVideoDecoders73.has(video));video.currentTime=target;try{await ready;await picture.wait();}finally{picture.stop();}signalCheck(signal);};
+  const jump=async target=>{const ready=waitFor(video,'seeked',signal),picture=pictureArrives93(video,freshVideoDecoders73.has(video));video.currentTime=target;try{await ready;await picture.wait();}finally{picture.stop();}signalCheck(signal);};
+  // Safari's engine now and then reports a jump as done and stands where it was.
+  const seek=async target=>{for(let n=0;n<3;n++){await jump(target);if(!(Math.abs(video.currentTime-target)>.02)||target>=video.duration)return;}};
   // A just-opened paused decoder can report HAVE_ENOUGH_DATA at zero
   // without having a drawable frame. Force a real decode then return to
   // the exact requested boundary, without playback or a fake black frame.
@@ -684,7 +686,7 @@ function updateClock(){
 const sharp93={on:false,settling:false,timer:null,cost:Infinity,limit:1440,edge:0,frame:false};
 function dragging93(){return typeof visualLayerDrag!=='undefined'&&!!visualLayerDrag||typeof textLayerDrag!=='undefined'&&!!textLayerDrag;}
 function still93(c){
-  return !!c&&typeof editorCore.sharpPreviewEdge93==='function'&&previewQuality66!=='eco'&&previewReady&&!loading&&!busy()&&!sequenceRun&&!document.hidden&&player.paused&&!player.seeking&&player.readyState>=2&&
+  return !!c&&!(typeof jump93!=='undefined'&&jump93.away)&&typeof editorCore.sharpPreviewEdge93==='function'&&previewQuality66!=='eco'&&previewReady&&!loading&&!busy()&&!sequenceRun&&!document.hidden&&player.paused&&!player.seeking&&player.readyState>=2&&
     !Object.hasOwn(c,'advancedGrade')&&!previewDissolve;
 }
 // Brightest value of a tiny copy; 0 is an empty or black picture.
@@ -704,7 +706,7 @@ function settle93(again=0){
     sharp93.on=sharp93.settling=true;
     try{
       const size=previewSize93(project(),current(),previewLowEdge93(project()));
-      if(size.width===canvas.width&&size.height===canvas.height){sharp93.cost=0;return;}
+      if(size.width===canvas.width&&size.height===canvas.height){paint();sharp93.cost=0;return;}
       paint();
     }finally{sharp93.settling=false;}
   },180);
@@ -797,7 +799,7 @@ function drawCompare93(){
   const c=current();
   if(!c||busy()){stopCompare93();return;}
   // While the video plays, paint() draws the original together with the edit.
-  if(player.paused&&!drawOriginal93(c))return;
+  if(player.paused&&!jump93.away&&!drawOriginal93(c))return;
   layCompare93();
   if(!x.frame)x.frame=requestAnimationFrame(drawCompare93);
 }
@@ -860,6 +862,7 @@ function initPreviewQuality66(){
   if(typeof ResizeObserver==='function')new ResizeObserver(settle93).observe(canvas);
 }
 function paint(){
+  if(typeof jump93!=='undefined'&&jump93.away)return true;
   let c=current();if(c&&typeof framingDraft93!=='undefined'&&framingDraft93)c={...c,framing:framingDraft93};if(!c||loading||!previewReady)return false;
   if(Object.hasOwn(c,'advancedGrade')){scheduleAdvancedPreview(c);updateClock();return true;}
   cancelAdvancedPreview();
@@ -954,6 +957,7 @@ function explainExport82(issue,seconds=0){
     [/^Offline audio exceeds the bounded decode budget/,'Use fewer or shorter audio sources, or choose Real-time with audio.'],
     [/^Changed clip speeds need/,'Set clips to 1x, or close other apps and retry the real-time export.'],
     [/^A changed speed needs/,'Safari added it in version 26 (iOS 26). Update iOS, or set clips and tracks to 1x. Your speed change still plays in the preview.'],
+    [/^Light changes need/,'Safari added it in version 26 (iOS 26). Update iOS, or reset the light sliders. Your light changes still show in the preview.'],
     [/^Speed-adjusted (audio )?export is/,'Choose Real-time with audio and up to 60 s for a changed speed with added sound, or set clips and tracks to 1x.'],
     [/^Disk-backed export requires/,'Update your browser, leave Private Browsing, or keep the project within 60 s and choose Real-time with audio.'],
     [/^Disk-backed export supports/,'Remove the added audio or speed ramps, or keep the project within 60 s and choose another engine.'],
@@ -964,7 +968,14 @@ function explainExport82(issue,seconds=0){
 function projectSeconds82(p){try{return editorCore.buildTimeline(p).duration||0;}catch{return 0;}}
 const noExact92='A changed speed needs exact rendering, which this browser does not have.';
 const exactHere92=()=>[window.VideoEncoder,window.VideoFrame,window.AudioEncoder,window.AudioData,window.OfflineAudioContext||window.webkitOfflineAudioContext].every(x=>typeof x==='function');
+const noLight95='Light changes need exact rendering, which this browser does not have.';
 function exportChoice(){
+  const choice=exportChoice95();if(!choice?.plan?.light95||choice.plan.offline52)return choice;
+  const issue=!exactHere92()?noLight95:choice.plan.requirePowerEfficient?'Light changes cannot use power-efficient encoding. Choose Browser-managed.':'';
+  if(!issue)return choice;
+  if(typeof exportIssue51!=='undefined')exportIssue51=issue;return null;
+}
+function exportChoice95(){
   const reject=message=>{if(typeof exportIssue51!=='undefined')exportIssue51=message;return null;};
   if(typeof exportIssue51!=='undefined')exportIssue51='';
   if(typeof document!=='undefined'&&document.hidden)return reject('Keep the editor in the foreground to export.');
@@ -1964,7 +1975,7 @@ function sync(){
   syncAdvancedUI();syncAdvancedPreviewDisplay();syncTimelineEdits();if(typeof syncAudioUI==='function')syncAudioUI();if(typeof syncVisualLayerUI==='function')syncVisualLayerUI();if(typeof syncMotionUI==='function')syncMotionUI();if(typeof syncTextUI==='function')syncTextUI();if(typeof syncTranscriptUI==='function')syncTranscriptUI();if(typeof syncSmartUI==='function')syncSmartUI();if(typeof syncEffectsUI==='function')syncEffectsUI();
   $('limits').textContent='The active project is temporary; save a separate metadata draft to resume later. Clear or leave this page to remove local media. '+(!canColour&&!canTone?'Basic colour rendering is unsupported here. ':'')+(!canTone?'Manual tone rendering is unsupported here. ':'')+
     'No fixed video import byte, duration, source-count or clip-count quota; image layers have separate limits. Device resources and decoding still apply (4096 px source edge). Undo/redo retains 30 edit steps; clear edit history to release removed media. An unchanged single clip can be saved without re-encoding or a fixed byte quota; original metadata is retained. '+(!exportSupport()?'The current settings or browser cannot record the edited canvas with audio. ': 'Experimental edited export: 1–60 sec, up to 32 clips, up to 4K and 60 FPS targets where supported; effects and dissolves use lower resolution limits. Temporary 100 MiB recording buffer for memory safety. Advanced disk mode supports up to 180 sec / 256 MiB without independent audio edits. Preview volume control may vary by browser. ')+
-    'Manual tone uses a reduced-resolution preview; export with manual tone is disabled pending frame-rate and colour-quality verification. Advanced grading offers paused-frame SDR preview only; playback and export with advanced grades are disabled. Ordinary speed edits remain preview-only; stepped ramps have a separate experimental export without audio edits. Multi-clip and mixed-audio exports are experimental; review the saved file.';
+    'Light sliders are saved by exact rendering, up to 1280 px on the long side. Advanced grading offers paused-frame SDR preview only; playback and export with advanced grades are disabled. Ordinary speed edits remain preview-only; stepped ramps have a separate experimental export without audio edits. Multi-clip and mixed-audio exports are experimental; review the saved file.';
 }
 // Visual timeline state is transient and tied to the exact project and selection.
 let visualOwner=null,visualSelected=null,visualBlocked=null,visualDrag=null,visualScrub=null,visualHandleState=null;
@@ -3935,8 +3946,51 @@ $('projectSeek')?.addEventListener('change',()=>{
 });
 $('seek').oninput=()=>{if(!current()||busy()||loading||!previewReady)return;invalidateAdvancedPreview();previewStop();player.currentTime=Number($('seek').value);if(!player.seeking&&Object.hasOwn(current(),'advancedGrade'))paint();};
 player.addEventListener('pause',()=>{if(player.paused){stopIndependentAudio();syncAudioUI();syncVisualLayerUI();}});
-player.addEventListener('seeking',()=>{visualLayerDrag=null;stopIndependentAudio();if(current()&&Object.hasOwn(current(),'advancedGrade'))invalidateAdvancedPreview();});
-player.addEventListener('seeked',paint);player.addEventListener('ended',finishClip);
+const jump93={id:0,shown:null,before:null,to:null,out:0,away:false,owed:false,tries:0,timer:null,last:null};
+player.addEventListener('seeking',()=>{if(jump93.to===null)visualLayerDrag=null;stopIndependentAudio();if(current()&&Object.hasOwn(current(),'advancedGrade'))invalidateAdvancedPreview();});
+// Safari can say that a jump is done before it hands over the new picture. Drawn
+// only then, the preview would keep showing the old moment: draw again when the
+// picture is really there. Now and then it never comes, or comes from the wrong
+// moment, and only a real jump away and back brings the right one.
+player.addEventListener('seeking',()=>{
+  const x=jump93,own=x.to!==null&&Math.abs(player.currentTime-(x.away?x.out:x.to))<.001;
+  clearTimeout(x.timer);clearTimeout(x.last);if(!own){x.to=null;x.away=false;x.tries=0;}x.shown=null;
+  if(typeof player.requestVideoFrameCallback!=='function'||!player.paused)return;
+  const id=++x.id;player.requestVideoFrameCallback((now,info)=>{
+    if(id!==x.id)return;x.shown=info.mediaTime;
+    if(x.away||!restJump93())return;
+    if(x.to!==null){clearTimeout(x.timer);x.timer=setTimeout(checkJump93,150);return;}
+    x.owed=false;paint();
+  });
+});
+player.addEventListener('seeked',()=>{
+  const x=jump93;if(x.away){x.away=false;player.currentTime=x.to;return;}
+  clearTimeout(x.timer);if(!player.paused||typeof player.webkitSetPresentationMode!=='function'){paint();return;}
+  // Never an empty picture over a good one: a really black one comes with its report.
+  // Nor the picture of the detour: it can still stand for a moment after the way
+  // back, even when the right one was already reported.
+  const early=x.shown!==null;
+  x.owed=x.to!==null||!early&&restJump93()&&glow93(player)<=2&&glow93(canvas)>4;if(!x.owed){paint();x.owed=early;}
+  x.timer=setTimeout(checkJump93,early?150:600);
+});
+function restJump93(){return player.paused&&!player.seeking&&player.readyState>=2&&previewReady&&!loading&&!busy()&&!sequenceRun&&!document.hidden&&!Object.hasOwn(current()??{},'advancedGrade');}
+function checkJump93(wait=0){
+  const x=jump93,done=()=>{x.to=null;if(x.owed){x.owed=false;if(player.paused&&!player.seeking)paint();}
+    // The detour's picture can outlast the report of the right one.
+    if(x.tries)x.last=setTimeout(()=>{if(restJump93())paint();},400);};if(loading&&wait<20){x.timer=setTimeout(checkJump93,300,wait+1);return;}
+  if(!restJump93()||typeof player.requestVideoFrameCallback!=='function'){done();return;}
+  // By now the picture of the detour is gone, reported or not.
+  if(x.owed&&x.tries&&glow93(player)>2){x.owed=false;paint();}
+  const off=x.shown===null?Infinity:Math.abs(x.shown-player.currentTime);
+  // Few pictures a second: the same answer twice is the right picture.
+  if(off<=.05||x.tries&&off<.5&&x.shown===x.before){done();return;}
+  if(x.tries>=3){done();return;}
+  x.before=x.shown;x.tries++;x.to=player.currentTime;x.out=x.to>=.5?x.to-.5:Math.min(x.to+.5,player.duration||x.to);
+  if(Math.abs(x.out-x.to)<.05){done();return;}x.away=true;player.currentTime=x.out;
+}
+// Whoever acts in that moment acts at the right time: back at once.
+for(const type of ['pointerdown','keydown','click'])window.addEventListener(type,()=>{const x=jump93;clearTimeout(x.timer);if(x.away){x.away=false;player.currentTime=x.to;}},true);
+player.addEventListener('ended',finishClip);
 player.addEventListener('loadeddata',()=>{if(!loading&&previewReady&&current())paint();});
 player.addEventListener('timeupdate',()=>{if(current()&&Object.hasOwn(current(),'advancedGrade'))syncAdvancedPreviewDisplay();});
 player.addEventListener('play',()=>{visualLayerDrag=null;syncVisualLayerUI();if(current()&&Object.hasOwn(current(),'advancedGrade')){previewStop();paint();}});
@@ -4519,6 +4573,7 @@ async function verifyOfflineDecode75(r,plan,signal){
 async function renderExport82(p,plan,mime,signal,onProgress){
   const render=plan.offline52?recordOffline52:plan.segments?recordSequence:recordClip;
   let format=mime.toLowerCase().startsWith('video/mp4')?'mp4':'webm';
+  const onlyExact=plan.exactOnly92||plan.light95;
   const exactModule=()=>import('./video-offline-export.mjs');
   // The same edit as a frame-by-frame render with its sound, and which formats
   // this browser can encode that way. Throws when it cannot be done.
@@ -4535,17 +4590,19 @@ async function renderExport82(p,plan,mime,signal,onProgress){
   let tried=null;
   // Only exact rendering corrects a browser that reads tones lighter than stored.
   const lighter93=async()=>{try{return await(await exactModule()).readsLighter93?.()===true;}catch{return false;}};
-  if(!plan.offline52&&!signal.aborted&&!document.hidden&&(editorCore.prefersExact91(plan)||await lighter93())){
-    let exact=null;try{const x=await exactPlan();if(await x.can(format))exact=x.exact;else if(plan.autoFormat87&&(plan.exactOnly92||!plainMp4)&&await x.can(format==='mp4'?'webm':'mp4')){exact=x.exact;format=format==='mp4'?'webm':'mp4';}}catch{}
+  if(!plan.offline52&&!signal.aborted&&!document.hidden&&(editorCore.prefersExact91(plan)||plan.light95||await lighter93())){
+    let exact=null;try{const x=await exactPlan();if(await x.can(format))exact=x.exact;else if(plan.autoFormat87&&(onlyExact||!plainMp4)&&await x.can(format==='mp4'?'webm':'mp4')){exact=x.exact;format=format==='mp4'?'webm':'mp4';}}catch{}
     signalCheck(signal);
+    if(plan.light95&&!exact)throw new Error('This device cannot save light changes in this format and size. Choose Automatic or a smaller size, or reset the light sliders. No file was saved.');
     if(plan.exactOnly92&&!exact)throw new Error('This device cannot export a changed speed in this format and size. Choose Automatic or a smaller size, or set clips and tracks to 1x. No file was saved.');
     if(exact){
       status((typeof exportAgain93!=='undefined'&&exportAgain93?'The page was left, so the export starts again. ':'')+'Rendering every picture with exact timing. This can take longer than the video. Keep this page open.');
       try{return {...await recordOffline52(exact,'video/'+format,signal,onProgress),preferredExact91:true};}
-      catch(error){signalCheck(signal);if(document.hidden||typeof exportLeft92!=='undefined'&&exportLeft92||plan.exactOnly92)throw error;tried=error;onProgress?.(0);status('Exact rendering did not work here. Trying a checked real-time recording.');}
+      catch(error){signalCheck(signal);if(document.hidden||typeof exportLeft92!=='undefined'&&exportLeft92||onlyExact)throw error;tried=error;onProgress?.(0);status('Exact rendering did not work here. Trying a checked real-time recording.');}
     }
   }
-  // Never record what only exact rendering can mix.
+  // Never record what only exact rendering can mix or draw in time.
+  if(plan.light95&&!plan.offline52)throw new Error('Keep this page open and visible to save light changes. No file was saved.');
   if(plan.exactOnly92)throw new Error('Keep this page open and visible to export a changed speed. No file was saved.');
   try{const done=await render(plan,mime,signal,onProgress);return !plan.offline52&&await lighter93()?{...done,lighter93:true}:done;}
   catch(error){
