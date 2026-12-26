@@ -707,6 +707,18 @@ export function addClip(p,s,id) {
   if(p.clips.some(c=>c.id===id)||trackList(p).some(t=>t.id===id)) throw new Error('Duplicate clip ID.');
   return {...p,clips:[...p.clips,{id,source,start:0,end:source.duration,grade:{...NEUTRAL},volume:1,title:''}]};
 }
+// A video with fewer pixels than the project would sit in a wide black border.
+// It is enlarged when it is added, unless the project already keeps a small one
+// at its own size. Clips that are in the project are never changed here.
+export function addClipFitted98(p,s,id){
+  const next=addClip(p,s,id),added=next.clips.at(-1);
+  if(!small98(next,added)||p.clips.some(c=>!c.framing&&!c.reframeKeys&&small98(p,c)))return next;
+  return setFraming93(next,[id],{mode:'enlarge'});
+}
+function small98(p,c){
+  const {width,height}=projectFrameSize(p,p.clips[0],LIMITS.maxEdge),size=clipSize93(c);
+  return size.width<width&&size.height<height;
+}
 function locate(p,id) {
   const i=p.clips.findIndex(c=>c.id===id);
   if(i<0) throw new Error('Choose a clip first.');

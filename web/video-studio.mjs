@@ -1078,7 +1078,7 @@ function syncAutoEdit(){
   const ui=autoEditUI();if(!ui)return;
   const running=!!analysisAbort,block=busy()||loading||document.hidden;
   ui.mode.disabled=block;ui.targetLabel.hidden=ui.mode.value!=='custom';ui.target.disabled=block||ui.targetLabel.hidden;
-  ui.analyze.disabled=block||!project().clips.length||!!project().audioTracks||project().clips.some(c=>Object.hasOwn(c,'audio')||Object.hasOwn(c,'visualLayers')||Object.hasOwn(c,'visualEffects')||Object.hasOwn(c,'motionKeys')||c.rampStep||c.textCues||c.reframeKeys||c.framing||c.orient||c.effects42);
+  ui.analyze.disabled=block||!project().clips.length||!!project().audioTracks||project().clips.some(c=>Object.hasOwn(c,'audio')||Object.hasOwn(c,'visualLayers')||Object.hasOwn(c,'visualEffects')||Object.hasOwn(c,'motionKeys')||c.rampStep||c.textCues||c.reframeKeys||c.framing&&c.framing.mode!=='enlarge'||c.orient||c.effects42);
   ui.progressRow.hidden=!running;ui.cancel.disabled=!running||analysisAbort.signal.aborted;
   ui.discard.disabled=block||!autoEditResult;
   for(const button of ui.results.querySelectorAll('button[data-auto-edit-apply]'))button.disabled=block||!autoEditResult||!autoEditResult.selections[Number(button.dataset.autoEditApply)]?.some(Boolean);
@@ -1166,7 +1166,7 @@ function renderAutoEdit(result){
   ui.status.textContent=cards.length+' editable draft(s) · '+suggestions.aspect+' · '+suggestions.analyzedFrames+' sampled frames. Review proposed cuts or choose a draft to apply; project unchanged.';
 }
 async function analyzeAutoEdit(){
-  if(project().audioTracks||project().clips.some(c=>Object.hasOwn(c,'audio')||Object.hasOwn(c,'visualLayers')||Object.hasOwn(c,'visualEffects')||Object.hasOwn(c,'motionKeys')||c.rampStep||c.textCues||c.reframeKeys||c.framing||c.orient||c.effects42))return;
+  if(project().audioTracks||project().clips.some(c=>Object.hasOwn(c,'audio')||Object.hasOwn(c,'visualLayers')||Object.hasOwn(c,'visualEffects')||Object.hasOwn(c,'motionKeys')||c.rampStep||c.textCues||c.reframeKeys||c.framing&&c.framing.mode!=='enlarge'||c.orient||c.effects42))return;
   const ui=autoEditUI();if(!ui||busy()||loading||document.hidden||!project().clips.length)return;
   const options={mode:ui.mode.value};
   if(options.mode==='custom'){
@@ -3880,7 +3880,7 @@ $('files').onchange=async()=>{
         catch(e){if(controller.signal.aborted||limit===null||!$('cancelImport')||!/did not become ready/.test(errorText(e)))throw e;unload(probe);probe=player93();status('Opening '+file.name+' takes longer than usual. Trying again…');}
       }
       const meta=validateSource({id,name:file.name,type,size:file.size,duration:probe.duration,width:probe.videoWidth,height:probe.videoHeight});
-      const updated=addClip(next,meta,clipId);signalCheck(controller.signal);
+      const updated=editorCore.addClipFitted98(next,meta,clipId);signalCheck(controller.signal);
       sources.set(id,{file,url});url=null;next=updated;last=clipId;ok++;
     }catch(e){if(!controller.signal.aborted)failures.push(errorText(e));}
     finally{
@@ -6250,7 +6250,7 @@ function initMedia61(){
   for(const id of ['mediaSearch61','mediaKind61','mediaIssues61','mediaBinFilter61','mediaList61'])$(id).addEventListener(id==='mediaSearch61'?'input':'change',syncMedia61);
   $('mediaBinApply61').onclick=()=>{if(busy()||loading)return;try{const id=$('mediaList61').value;const next=editorCore.assignMediaBin61(project(),id,$('mediaBinName61').value);mediaBinField80=null;commit(next);syncMedia61();status('Media bin updated.');}catch(e){status(errorText(e));}};
   $('mediaGo61').onclick=()=>{if(busy()||loading)return;const row=editorCore.mediaInventory61(project(),sources).find(r=>r.source.id===$('mediaList61').value);if(row?.clipIds.length&&!row.missing)void choose(row.clipIds[0]);};
-  $('mediaReuse61').onclick=()=>{if(busy()||loading)return;const source=project().clips.find(c=>c.source.id===$('mediaList61').value)?.source;if(!source||!sources.get(source.id)?.file)return;try{const id=uuid();previewStop();commit(addClip(project(),source,id),id,true);status('Added another full-length clip using existing media.');}catch(e){status(errorText(e));}};
+  $('mediaReuse61').onclick=()=>{if(busy()||loading)return;const source=project().clips.find(c=>c.source.id===$('mediaList61').value)?.source;if(!source||!sources.get(source.id)?.file)return;try{const id=uuid();previewStop();commit(editorCore.addClipFitted98(project(),source,id),id,true);status('Added another full-length clip using existing media.');}catch(e){status(errorText(e));}};
 }
 
 // W63 local journal is optional and lazy. Each page requires fresh consent;

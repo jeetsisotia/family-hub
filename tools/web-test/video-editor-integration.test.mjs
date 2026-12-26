@@ -141,7 +141,7 @@ test('import cancellation preserves completed clips and prior project, clear-rac
      loadVideo:async(_,url,signal)=>{
        if(url==='url:second.mp4'){entered();await new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(new Error('cancel')),{once:true}));}
      },
-     unload(){},validateFileSize:m.validateFileSize,mediaFileType:m.mediaFileType,validateSource:m.validateSource,addClip:m.addClip,
+     unload(){},validateFileSize:m.validateFileSize,mediaFileType:m.mediaFileType,validateSource:m.validateSource,addClip:m.addClip,editorCore:m,
      signalCheck:s=>{if(s.aborted)throw new Error('cancel');},errorText:e=>e.message,
      commit:async(next,id)=>{p=next;ctx.selected=id;},choose:async()=>{}
    };
