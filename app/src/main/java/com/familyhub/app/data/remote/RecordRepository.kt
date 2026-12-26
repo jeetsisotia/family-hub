@@ -786,15 +786,15 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
                 guardRefundEdit(collection, current)
                 if (data["isDeleted"] == true) com.familyhub.app.money.LoanPayments.requireUnlinkedDelete(current)
                 val (writes, removes) = com.familyhub.app.money.StoredMerge.split(clean(data))
-                val payload = HashMap<String, Any?>(writes)
+                val payload = HashMap<String, Any?>(com.familyhub.app.money.StoredMerge.withoutLeftOut(current, writes, FieldValue.delete()))
                 removes.forEach { payload[it] = FieldValue.delete() }
                 ExpenseWrite.Merge(payload)
             }
         } else if (existing != null && !id.isNullOrBlank() && wasPrivate != private) {
             val old = target(familyId, uid, collection, wasPrivate).document(id)
             // The form may have been open for a while: the copy that moves is the newest one, not the one the form opened.
-            val stored = old.get().await().data ?: existing
-            check(stored["isDeleted"] != true || existing["isDeleted"] == true) { "This entry was deleted or moved meanwhile. Nothing was changed." }
+            val stored = old.get().await().data
+            check(stored != null && (stored["isDeleted"] != true || existing["isDeleted"] == true)) { "This entry was deleted or moved meanwhile. Nothing was changed." }
             require((stored["renewalClaims"] as? Map<*, *>).isNullOrEmpty()) {
                 "Unlink recorded renewals before moving this subscription."
             }

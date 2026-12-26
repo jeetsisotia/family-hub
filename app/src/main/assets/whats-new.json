@@ -14,7 +14,8 @@
       {"emoji": "💊", "text": "Bought more? Add the pack to your count with its own expiry date, and say which pack is open. You are warned before a pack expires."},
       {"emoji": "📅", "text": "Changing a course's dates or unit no longer changes your past dose history."},
       {"emoji": "↩️", "text": "Undoing an old half dose puts back exactly what was taken, not a whole one."},
-      {"emoji": "🔢", "text": "A dose or pack recorded while someone else is editing the same medicine now stays marked and counted."}
+      {"emoji": "🔢", "text": "A dose or pack recorded while someone else is editing the same medicine now stays marked and counted."},
+      {"emoji": "🤝", "text": "Taking someone out of a shared expense now removes their share, so the balances add up."}
     ]},
     {"id": 45, "build": 375, "web": false, "date": "Dec 2026", "title": "Settings you can find", "items": [
       {"emoji": "⚙️", "text": "Settings is now twelve clear sections with one search. Try sound, backup or AI memory and it goes straight to the right place."},
