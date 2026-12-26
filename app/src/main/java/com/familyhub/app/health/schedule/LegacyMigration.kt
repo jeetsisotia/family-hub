@@ -90,7 +90,7 @@ object LegacyMigration {
         val n = doc[key] as? Number ?: return null to "$key is not a number"
         val d = n.toDouble()
         if (!d.isFinite()) return null to "$key is not a finite number"
-        val date = runCatching { Instant.ofEpochMilli(n.toLong()).atZone(zone).toLocalDate() }.getOrNull() ?: return null to "$key is out of range"
+        val date = runCatching { CourseDay.of(n.toLong(), zone) }.getOrNull() ?: return null to "$key is out of range"
         if (date.isBefore(MIN_DATE) || date.isAfter(MAX_DATE)) return null to "$key ($date) is outside 2000..2100"
         return date to null
     }
