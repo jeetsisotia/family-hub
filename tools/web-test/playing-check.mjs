@@ -8,7 +8,7 @@ if(spawnSync('ffmpeg',['-nostdin','-loglevel','error','-y','-f','lavfi','-i','te
 const server=createServer(async(q,r)=>{try{const n=new URL(q.url,'http://x').pathname.slice(1);const b=await readFile(dir+'/web/'+n);r.writeHead(200,{'content-type':n.endsWith('.html')?'text/html':n.endsWith('.css')?'text/css':'text/javascript'});r.end(b);}catch{r.writeHead(404).end();}});await new Promise(k=>server.listen(0,'127.0.0.1',k));
 const browser=await pw[engine].launch({headless:process.env.VIDEO_NATIVE_HEADED!=='1'});
 const mode=process.argv[4];
-for(let n=0;n<8;n++){
+for(let n=0;n<Number(process.env.PAGES||8);n++){
  const page=await browser.newPage({viewport:{width:390,height:664},isMobile:true,hasTouch:true});await page.goto('http://127.0.0.1:'+server.address().port+'/video-studio.html?studio=new');await page.waitForSelector('#stage91');
  await page.setInputFiles('#files',clip);await page.waitForFunction(()=>!document.querySelector('#play').disabled);await page.waitForTimeout(500);
  if(mode!=='plain'){await page.evaluate(()=>{for(const [id,v] of [['#contrast','35'],['#saturation','-60']]){const e=document.querySelector(id);e.value=v;for(const t of ['input','change'])e.dispatchEvent(new Event(t,{bubbles:true}));}});await page.waitForTimeout(500);}
