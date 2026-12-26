@@ -1844,19 +1844,31 @@ function syncFormatNote98(choice){
 }
 // Says before saving what the chosen size or 60 FPS cannot add. The real rate is
 // read from the file once, and only when 60 FPS is chosen.
-const rates99=new Map();
+// One file at a time, never while saving, and stopped when 60 FPS or the clip is gone.
+const rates99=new Map();let rateRead99=null;
+function readRate99(files){
+  const off=typeof busy==='function'&&busy();
+  if(rateRead99&&(off||files.get(rateRead99.id)!==rateRead99.file))rateRead99.controller.abort();
+  if(rateRead99||off)return;
+  const next=[...files].find(([id,file])=>rates99.get(id)?.file!==file);if(!next)return;
+  const [id,file]=next,read=rateRead99={id,file,controller:new AbortController()};
+  const done=times=>{
+    rateRead99=null;
+    if(!read.controller.signal.aborted&&sources.get(id)?.file===file){
+      let first=Infinity,last=-Infinity;for(const t of times??[]){first=Math.min(first,t);last=Math.max(last,t);}
+      rates99.set(id,{file,rate:last>first?(times.length-1)/(last-first):0});
+    }
+    syncSizeNote99(exportChoice());
+  };
+  void pictureTimes92(id,read.controller.signal).then(done,()=>done(null));
+}
 function syncSizeNote99(choice){
   const note=$('sizeNote99');if(!note||typeof editorCore.exportNotes99!=='function')return;
-  const plan=choice?.plan,p=project(),known=new Map();
-  if(plan?.fps===60)for(const c of p.clips){
-    const id=c.source.id,file=sources.get(id)?.file;if(!file)continue;
-    if(rates99.get(id)?.file!==file){
-      const entry={file,rate:0};rates99.set(id,entry);
-      void pictureTimes92(id,new AbortController().signal).then(times=>{if(!times)return;let first=Infinity,last=-Infinity;for(const t of times){first=Math.min(first,t);last=Math.max(last,t);}if(last>first)entry.rate=(times.length-1)/(last-first);if(rates99.get(id)===entry)syncSizeNote99(exportChoice());}).catch(()=>{});
-    }
-    known.set(id,rates99.get(id).rate);
-  }
+  const plan=choice?.plan,p=project(),known=new Map(),files=new Map();
+  if(plan?.fps===60)for(const c of p.clips){const id=c.source.id,file=sources.get(id)?.file;if(file)files.set(id,file);}
   for(const id of rates99.keys())if(!sources.has(id))rates99.delete(id);
+  readRate99(files);
+  for(const [id,file] of files){const rate=rates99.get(id);if(rate?.file===file)known.set(id,rate.rate);}
   const text=plan?editorCore.exportNotes99(p,plan,$('exportProfile')?.value,known).join(' '):'';
   if(note.textContent!==text)note.textContent=text;note.hidden=!text;
 }
