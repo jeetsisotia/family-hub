@@ -2,7 +2,8 @@
    current layout is untouched. The page itself never scrolls: the preview,
    playback and timeline stay put and one panel scrolls beneath them. */
 html[data-studio=new]{--bg:#0b0b12;--panel:#15151f;--input:#1e1c2b;--border:#343046;--text:#f5f3fa;--muted:#b9b7ca;--accent:#c6a8ff;--accent-ink:#21123b;--danger:#ffb5c3;--selection:#2b2140;--stage-h:min(480px,max(88px,100vh - 448px));--stage-h:min(480px,max(88px,100svh - 448px));--fold93:82px;height:100%;overflow:hidden;}
-[data-studio=new] body{height:100vh;height:100dvh;overflow:hidden;display:flex;flex-direction:column;}
+/* Hidden still scrolls when a script or the keyboard asks for it, which pushed the menu and Export away. */
+[data-studio=new] body{height:100vh;height:100dvh;overflow:hidden;overflow:clip;display:flex;flex-direction:column;}
 [data-studio=new] :is(.mobile-jump66,#quick-panels,.viewer>.panel-heading,.controls>.panel-heading,#editor>legend,[data-off91]){display:none!important;}
 [data-studio=new] .top{position:static;flex:none;border:0;}
 [data-studio=new] .top-inner{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);column-gap:8px;padding-block:6px;}
@@ -17,6 +18,7 @@ html[data-studio=new]{--bg:#0b0b12;--panel:#15151f;--input:#1e1c2b;--border:#343
 [data-studio=new] .grip91::before{content:"";width:44px;height:5px;border-radius:3px;background:#5a5a6b;}
 [data-studio=new] .grip91:focus-visible{outline:3px solid #e1d0ff;outline-offset:-3px;}
 [data-studio=new] .visual-seek{min-height:28px;height:28px;}
+[data-studio=new] .visual-trim-hint{top:0;}
 [data-studio=new] .stage91[data-noline] .visual-viewport{display:none;}
 [data-studio=new] .visual-viewport{max-height:140px;overflow:auto;overscroll-behavior:contain;}
 [data-studio=new] .brand91{color:var(--accent);}
@@ -144,10 +146,26 @@ html[data-studio=new]{--bg:#0b0b12;--panel:#15151f;--input:#1e1c2b;--border:#343
   [data-studio=new] .stage91 .screen,[data-studio=new] .stage91[data-noline] .screen,[data-studio=new] .stage91[data-sized] .screen{flex:1;min-height:0;height:auto;width:100%;}
   [data-studio=new] .grip91{display:none;}
 }
-/* A phone on its side: one row of buttons under the picture, so that the picture gets the height. */
+/* A phone on its side. The title bar sits over the tools only, so that the picture starts at the
+   very top, and one row of buttons lies under it. Browser bars can leave as little as 200 px. */
 @media(orientation:landscape) and (max-height:520px){
-  [data-studio=new] #studioMain66{grid-template-columns:minmax(0,1fr) minmax(300px,min(400px,44vw));}
-  [data-studio=new] .playbar91{gap:0;}[data-studio=new] .plays91 .transport{gap:6px;}[data-studio=new] .plays91 output{font-size:12px;white-space:nowrap;}[data-studio=new] .plays91 :is(#play,#playProject){width:44px;min-width:44px;}
+  [data-studio=new]{--side93:clamp(300px,44vw,400px);}
+  [data-studio=new] body{position:relative;}
+  [data-studio=new] #studioMain66{grid-template-columns:minmax(0,1fr) var(--side93);}
+  [data-studio=new] .top{position:absolute;z-index:2;top:env(safe-area-inset-top,0px);right:max(env(safe-area-inset-right,0px),calc((100% - var(--workspace-max))/2));width:calc(var(--side93) + 2*var(--gutter));background:none;pointer-events:none;}
+  [data-studio=new] .top :is(button,a){pointer-events:auto;}
+  [data-studio=new] .top-inner{grid-template-columns:auto minmax(0,1fr) auto;}
+  [data-studio=new] .top h1{font-size:clamp(12px,1.75vw,14px);white-space:nowrap;}
+  [data-studio=new] .panel91{padding-top:50px;}
+  [data-studio=new] .stage91:not([data-full]) .screen{min-height:72px;}
+  [data-studio=new] .stage91:not([data-full]) :is(.playbar91,.visual-timeline){flex:none;}
+  [data-studio=new] .playbar91{gap:0;}[data-studio=new] .plays91 .transport{gap:6px;flex-wrap:nowrap;}[data-studio=new] .plays91 output{font-size:12px;white-space:nowrap;}[data-studio=new] .plays91 :is(#play,#playProject){width:44px;min-width:44px;}
 }
-@media(orientation:landscape) and (max-height:520px) and (max-width:799px){[data-studio=new] .wide93{display:none;}}
+@media(orientation:landscape) and (max-height:520px) and (max-width:899px){[data-studio=new] .wide93{display:none;}}
+/* Very little height: many tracks scroll in their own row and never take the picture's place. */
+@media(orientation:landscape) and (max-height:300px){[data-studio=new] .visual-viewport{max-height:54px;}[data-studio=new] .tabs91{padding:1px 0;}[data-studio=new] .tabs91 button{min-height:44px;padding:0;gap:0;line-height:1.25;}[data-studio=new] .panel91{padding-top:48px;}[data-studio=new] .toast91{right:auto;max-width:calc(100% - 16px);}
+  /* Edit, Adjust and Effects take the place of the title there; the tools get their row. */
+  [data-studio=new]:is([data-tab=edit],[data-tab=adjust],[data-tab=clipfx]) .title93{visibility:hidden;}
+  [data-studio=new] .panel91{position:relative;}[data-studio=new] .switch91{position:absolute;z-index:3;top:3px;left:46px;right:104px;gap:0;}[data-studio=new] .switch91 button{min-width:0;padding-inline:0;white-space:nowrap;font-size:clamp(12px,1.75vw,14px);}
+}
 @media(prefers-reduced-motion:reduce){[data-studio=new] *{transition:none!important;animation:none!important;}}

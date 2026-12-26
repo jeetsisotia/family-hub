@@ -29,6 +29,7 @@ const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const assets=new Map([
   ['/video-studio.html','text/html; charset=utf-8'],
   ['/video-studio.css','text/css; charset=utf-8'],
+  ['/video-studio.webmanifest','application/manifest+json'],['/video-studio-icon-192.png','image/png'],['/video-studio-touch-icon.png','image/png'],
   ['/video-studio.mjs','text/javascript; charset=utf-8'],
   ['/video-export-verify.mjs','text/javascript; charset=utf-8'],
   ['/video-offline-export.mjs','text/javascript; charset=utf-8'],
