@@ -779,8 +779,11 @@ function syncCompare93(){
 // it, or under it when it fills the width. A button that is only held stays put.
 function placeCompare93(){
   const box=$('compare93'),screen=canvas.parentElement,b=$('beforeAfter93');if(box.hidden||!canvas.width||!screen.clientWidth)return;
-  const W=screen.clientWidth,H=Math.min(screen.clientHeight,W*canvas.height/canvas.width),side=(W-H*canvas.width/canvas.height)/2,ready=editorCore.lookChanged93(current());
-  const place=!ready?'corner':side>=b.offsetWidth+4?'side':compare93.on?'under':'corner';
+  const W=screen.clientWidth,H=Math.min(screen.clientHeight,W*canvas.height/canvas.width),tall=canvas.height/canvas.width,side=(W-H/tall)/2,ready=editorCore.lookChanged93(current());
+  if(screen.dataset.compare93!=='beside')compare93.room=b.offsetWidth+4;
+  // On a phone held sideways height is short: narrow buttons beside the picture then leave it larger.
+  const low=typeof matchMedia==='function'&&matchMedia('(orientation:landscape) and (max-height:520px)').matches&&Math.min(screen.clientHeight,(W-70)*tall)>Math.min(screen.clientHeight-52,W*tall);
+  const place=!ready?'corner':side>=compare93.room?'side':!compare93.on?'corner':low?'beside':'under';
   if(screen.dataset.compare93!==place)screen.dataset.compare93=place;
 }
 function drawOriginal93(c){

@@ -268,6 +268,10 @@ progress { accent-color:var(--accent); flex:1; min-width:60px; }
 .screen[data-compare93=under] { padding-bottom:52px; --under93:52px; }
 .screen[data-compare93=under] .compare93 { top:auto; bottom:4px; }
 .screen[data-compare93=under] .tag93.after93 { top:8px; }
+.screen[data-compare93=beside] { padding-right:70px; }
+.screen[data-compare93=beside] .compare93 { flex-direction:column-reverse; right:2px; width:66px; }
+.screen[data-compare93=beside] .compare93 button { width:66px; font-size:12px; justify-content:center; text-align:center; }
+.screen[data-compare93=beside] .tag93.after93 { top:8px; right:78px; }
 .compare93 button[aria-pressed=true] { background:#c6a8ff; color:#21123b; }
 .compare93 button[aria-disabled=true] { opacity:.55; }
 #preview.layer-draggable { touch-action:none; cursor:grab; }

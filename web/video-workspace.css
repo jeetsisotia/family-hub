@@ -144,4 +144,10 @@ html[data-studio=new]{--bg:#0b0b12;--panel:#15151f;--input:#1e1c2b;--border:#343
   [data-studio=new] .stage91 .screen,[data-studio=new] .stage91[data-noline] .screen,[data-studio=new] .stage91[data-sized] .screen{flex:1;min-height:0;height:auto;width:100%;}
   [data-studio=new] .grip91{display:none;}
 }
+/* A phone on its side: one row of buttons under the picture, so that the picture gets the height. */
+@media(orientation:landscape) and (max-height:520px){
+  [data-studio=new] #studioMain66{grid-template-columns:minmax(0,1fr) minmax(300px,min(400px,44vw));}
+  [data-studio=new] .playbar91{gap:0;}[data-studio=new] .plays91 .transport{gap:6px;}[data-studio=new] .plays91 output{font-size:12px;white-space:nowrap;}[data-studio=new] .plays91 :is(#play,#playProject){width:44px;min-width:44px;}
+}
+@media(orientation:landscape) and (max-height:520px) and (max-width:799px){[data-studio=new] .wide93{display:none;}}
 @media(prefers-reduced-motion:reduce){[data-studio=new] *{transition:none!important;animation:none!important;}}

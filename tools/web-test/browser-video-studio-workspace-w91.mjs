@@ -115,13 +115,23 @@ try{
    assert.deepEqual([...now.errors,...old.errors],[]);await old.context.close();await now.context.close();
    // 5. Room to edit on real phone sizes, upright and on their side. Three pages
    // at a time: twelve opening three videos each at once kept a slow Mac past 30 s.
-   const sizes=[[390,844],[390,664],[375,553],[360,640],[360,560],[384,725],[412,765],[412,781],[412,850],[844,340],[750,320],[1440,860]];
+   const sizes=[[390,844],[390,664],[375,553],[360,640],[360,560],[384,725],[412,765],[412,781],[412,850],[844,340],[750,320],[667,375],[844,390],[932,430],[1440,860]];
    for(let i=0;i<sizes.length;i+=3)await Promise.all(sizes.slice(i,i+3).map(async size=>{
     const {context,page,errors}=await open(size,'?studio=new');await load(page);await page.locator('#tabs91 [data-tab=edit]').click();await page.waitForTimeout(200);
     for(const t of ['media','audio','text','effects','edit','adjust','clipfx']){await page.locator((['edit','adjust','clipfx'].includes(t)?(await page.locator('#tabs91 [data-tab=edit]').click(),'#switch91'):'#tabs91')+' [data-tab='+t+']').click();
      const f=await page.evaluate(()=>{const h=s=>document.querySelector(s).getBoundingClientRect(),d=document.documentElement,s=document.querySelector('#sheet91');return {preview:Math.round(h('.screen').height),tools:s.clientHeight,down:document.scrollingElement.scrollHeight-innerHeight,side:d.scrollWidth-innerWidth,inside:s.scrollWidth-s.clientWidth,small:[...document.querySelectorAll('#tabs91 button,#switch91 button,.playbar91 button,.top button,#chips91 button')].filter(b=>b.getClientRects().length&&(b.offsetHeight<44||b.offsetWidth<44)).map(b=>b.id||b.textContent)};});
      if(t==='edit')console.log('INFO',name,size.join('x'),JSON.stringify(f));
      assert.ok(f.tools>=160,size+' '+t+': only '+f.tools+' px of tools');assert.ok(f.preview>=80,size+': preview '+f.preview);assert.ok(f.down<=0&&f.side<=0&&f.inside<=0,size+' '+t+': the page scrolls '+JSON.stringify(f));assert.deepEqual(f.small,[],size+': small buttons');}
+    // No button of the bar under the picture lies on another one or outside its column.
+    const clash=await page.evaluate(()=>{const b=[...document.querySelectorAll('.playbar91 button')].filter(e=>e.getClientRects().length).map(e=>[e.id,e.getBoundingClientRect()]),s=document.querySelector('.stage91').getBoundingClientRect(),out=[];
+     b.forEach(([id,r],i)=>{if(r.left<s.left-1||r.right>s.right+1)out.push(id+' outside');for(const [other,q] of b.slice(i+1))if(r.left<q.right-1&&q.left<r.right-1&&r.top<q.bottom-1&&q.top<r.bottom-1)out.push(id+' on '+other);});return out;});assert.deepEqual(clash,[],size+': buttons in each other’s way');
+    // Held sideways, comparing leaves the picture its height, and no button lies over it.
+    if(size[0]>size[1]&&size[1]<=520){
+     await page.evaluate(()=>{const e=document.querySelector('#brightness');e.value=30;for(const t of ['input','change'])e.dispatchEvent(new Event(t,{bubbles:true}));});await page.waitForFunction(()=>document.querySelector('#beforeAfter93').getAttribute('aria-disabled')==='false');
+     await page.evaluate(()=>document.querySelector('#beforeAfter93').click());await page.waitForFunction(()=>!document.querySelector('#before93').hidden);await page.waitForTimeout(200);
+     const c=await page.evaluate(()=>{const h=s=>document.querySelector(s).getBoundingClientRect(),v=h('.screen'),p=h('#before93'),b=h('#compare93');return {screen:Math.round(v.height),picture:Math.round(p.height),over:p.left<b.right-1&&b.left<p.right-1&&p.top<b.bottom-1&&b.top<p.bottom-1};});console.log('INFO',name,size.join('x'),'comparing',JSON.stringify(c));
+     assert.equal(c.over,false,size+': a button lies over the compared picture');assert.ok(c.picture>=c.screen*.8,size+': the compared picture is small '+JSON.stringify(c));
+    }
     assert.deepEqual(errors,[]);await context.close();}));
    // 6. A tall video on phones: large, no jump between two nearly equal screens, and sharp once it stands still.
    {const context=await browser.newContext({viewport:{width:430,height:740},isMobile:true,hasTouch:true,deviceScaleFactor:3}),page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
