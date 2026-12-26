@@ -43,6 +43,7 @@ try{
     if(speed!=='1'){await page.locator('#clipSpeed').selectOption(speed);await page.waitForFunction(s=>document.querySelector('.clip-range').textContent.includes(s+'×'),speed);}
     assert.equal(await page.locator('#export').isEnabled(),true,await page.locator('#exportHint').textContent());
     if(webm){await page.locator('#export51Controls').evaluate(e=>{e.open=true;});await page.locator('#exportFormat51').selectOption('webm');}
+    await page.waitForTimeout(300);assert.equal(await page.locator('#formatNote98').isVisible(),false,'no warning where H.264 and AAC can be made');
     await page.locator('#export').click();await waitEditedExport80(page);
     const details=await page.locator('#result-details').textContent(),file=join(temp,name+speed+(webm?'webm':'')+'.bin');
     // The exact bytes behind the Save button.
