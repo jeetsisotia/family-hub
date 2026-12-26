@@ -483,6 +483,8 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                 }
             }
 
+            item { GoalWeekCard(env.uid, goal, waterGoal, water, now, activity.revision, zone) }
+
             // Medicines
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -712,7 +714,7 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                 }
             }
 
-            item { HealthSummaryCard(items, env.uid, zone) }
+            item { HealthSummaryCard(env, items, zone) }
 
             // Family health comparison (only what each person chose to share)
             if (healthMembers.size > 1) {
@@ -750,6 +752,8 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                     }
                 }
             }
+
+            item { BreakReminderCard(env.uid) }
 
             // Habits
             item {

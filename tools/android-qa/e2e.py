@@ -1494,12 +1494,70 @@ def interval_timer_saved_once(c):
     for label in ("Work, s", "Rest, s", "Rounds"):
         c.fill(label, "1", clear=True)
     c.tap("Start", exact=True, wait=9)
-    c.expect("All 1 rounds", wait=10); c.snap("done")
+    c.expect("Save to my workouts", wait=10); c.expect("1 round", wait=5); c.snap("done")
     c.tap("Save to my workouts", exact=True, wait=3)
     wait_until(lambda: len(mine()) == 1, 20, "the finished workout was not saved exactly once", c)
     if mine()[0]["_scope"] != "private":
         raise Fail("PRIVACY: the workout was saved for the whole family")
     c.step("paused after leaving; one private workout saved")
+
+
+def _clock(local=None):
+    """Set the emulator's clock (yyyy-mm-dd hh:mm:ss, its own time zone); None = back to the real time. The change is checked."""
+    if local is None:
+        adb("shell", "su", "0", "date", f"@{int(time.time())}"); adb("shell", "settings", "put", "global", "auto_time", "1"); return
+    adb("shell", "settings", "put", "global", "auto_time", "0")
+    d, t = local.split(" "); y, mo, da = d.split("-"); h, mi, se = t.split(":")
+    adb("shell", "su", "0", "date", f"{mo}{da}{h}{mi}{y}.{se}")
+    got = adb("shell", "date", "+%Y-%m-%d_%H:%M").strip()
+    if got != f"{d}_{h}:{mi}":
+        raise Fail(f"BLOCKED (not a product defect): the emulator's clock could not be set to {local} (it says {got})")
+
+
+def break_reminder_arrives(c):
+    """A break reminder set in Health really arrives, "Not today" ends that day only, and switching off ends them all."""
+    import datetime
+    note = lambda: _notif_present("Time for a break")
+    day = datetime.date.fromisoformat(adb("shell", "date", "+%Y-%m-%d").strip()) + datetime.timedelta(days=1)
+    while day.weekday() != 0:
+        day += datetime.timedelta(days=1)
+    tuesday = day + datetime.timedelta(days=1)
+    front = lambda: (adb("shell", "am", "start", "-W", "-f", "0x30000000", "-n", f"{PKG}/.DemoActivity", timeout=60), time.sleep(2))
+    def quiet(what, seconds=45):
+        end = time.time() + seconds
+        while time.time() < end:
+            if note():
+                raise Fail(what, c.screen())
+            time.sleep(3)
+    try:
+        _clock(f"{day} 10:20:00")
+        c.launch("health_hub", extra=AUTH)
+        c.tap_scrolling("Change times", swipes=25, wait=2)
+        c.tap("30 min", exact=True); c.snap("break settings"); c.tap("Save and turn on", exact=True, wait=2)
+        c.expect("Every 30 minutes, Mon to Fri", wait=5)
+        if note():
+            raise Fail("a reminder appeared before its time")
+        # The app is left, not stopped: a stopped app gets no alarms from Android.
+        adb("shell", "input", "keyevent", "KEYCODE_HOME"); time.sleep(1)
+        _clock(f"{day} 10:31:00")
+        wait_until(note, 120, "no break reminder arrived within two minutes of its time", c)
+        c.step("Monday 10:30: the reminder arrived")
+        adb("shell", "cmd", "statusbar", "expand-notifications"); time.sleep(2)
+        c.tap("Not today", exact=True, wait=2); adb("shell", "cmd", "statusbar", "collapse")
+        wait_until(lambda: not note(), 15, "the reminder stayed after Not today", c)
+        _clock(f"{day} 11:01:00"); quiet("another reminder came on the same day after Not today")
+        front(); c.expect("Paused for today.", wait=8); c.step("Monday 11:00: quiet, and the screen says so")
+        adb("shell", "input", "keyevent", "KEYCODE_HOME")
+        _clock(f"{tuesday} 10:31:00")
+        wait_until(note, 120, "Not today also silenced the next day", c)
+        c.step("Tuesday 10:30: the reminder arrived again")
+        front(); c.tap("Break reminders", exact=True, wait=2)
+        wait_until(lambda: not note(), 15, "the reminder stayed after switching off", c)
+        adb("shell", "input", "keyevent", "KEYCODE_HOME")
+        _clock(f"{tuesday} 11:01:00"); quiet("a reminder came although they are switched off")
+        c.step("switched off: quiet")
+    finally:
+        adb("shell", "cmd", "statusbar", "collapse"); _clock()
 
 
 def restore_fixture(kind):
@@ -1610,6 +1668,7 @@ FIXTURES = [
     ("fixture_add_medicine_pack", "Health", add_medicine_and_pack),
     ("fixture_doctor_summary", "Health", doctor_summary_two_people),
     ("fixture_interval_timer", "Health", interval_timer_saved_once),
+    ("fixture_break_reminder", "Health", break_reminder_arrives),      # last: it moves the emulator's clock
     ("fixture_restore_same", "Life", restore_fixture("same")),
     ("fixture_restore_same_v4", "Life", restore_fixture("same_v4")),
     ("fixture_restore_other_family", "Life", restore_fixture("other")),
