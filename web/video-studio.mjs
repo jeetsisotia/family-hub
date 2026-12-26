@@ -704,7 +704,7 @@ function settle93(again=0){
     sharp93.on=sharp93.settling=true;
     try{
       const size=previewSize93(project(),current(),previewLowEdge93(project()));
-      if(size.width===canvas.width&&size.height===canvas.height){sharp93.cost=0;return;}
+      if(size.width===canvas.width&&size.height===canvas.height){paint();sharp93.cost=0;return;}
       paint();
     }finally{sharp93.settling=false;}
   },180);
@@ -3936,6 +3936,13 @@ $('projectSeek')?.addEventListener('change',()=>{
 $('seek').oninput=()=>{if(!current()||busy()||loading||!previewReady)return;invalidateAdvancedPreview();previewStop();player.currentTime=Number($('seek').value);if(!player.seeking&&Object.hasOwn(current(),'advancedGrade'))paint();};
 player.addEventListener('pause',()=>{if(player.paused){stopIndependentAudio();syncAudioUI();syncVisualLayerUI();}});
 player.addEventListener('seeking',()=>{visualLayerDrag=null;stopIndependentAudio();if(current()&&Object.hasOwn(current(),'advancedGrade'))invalidateAdvancedPreview();});
+// Safari can say that a jump is done before it hands over the new picture. Drawn
+// only then, the preview would keep showing the old moment: draw again when the
+// picture is really there.
+player.addEventListener('seeking',()=>{
+  if(typeof player.requestVideoFrameCallback!=='function'||!player.paused)return;
+  player.requestVideoFrameCallback(()=>{if(player.paused&&!player.seeking&&previewReady&&!loading&&!busy()&&!sequenceRun&&!document.hidden)paint();});
+});
 player.addEventListener('seeked',paint);player.addEventListener('ended',finishClip);
 player.addEventListener('loadeddata',()=>{if(!loading&&previewReady&&current())paint();});
 player.addEventListener('timeupdate',()=>{if(current()&&Object.hasOwn(current(),'advancedGrade'))syncAdvancedPreviewDisplay();});
