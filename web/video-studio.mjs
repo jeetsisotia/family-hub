@@ -975,6 +975,7 @@ function explainExport82(issue,seconds=0){
 }
 function projectSeconds82(p){try{return editorCore.buildTimeline(p).duration||0;}catch{return 0;}}
 const noExact92='A changed speed needs exact rendering, which this browser does not have.';
+const noLarge99='A cross-dissolve above 1280 px needs exact rendering, which this browser does not have. Choose Standard or a smaller size.';
 const exactHere92=()=>[window.VideoEncoder,window.VideoFrame,window.AudioEncoder,window.AudioData,window.OfflineAudioContext||window.webkitOfflineAudioContext].every(x=>typeof x==='function');
 // Names what is in the way: the light sliders, or only the advanced colours.
 const lightWord95=()=>project().clips.some(c=>TONE_KEYS.some(k=>c.grade[k]))?['Light changes','the light sliders']:['Advanced colours','Advanced colour'];
@@ -984,6 +985,7 @@ function exportChoice(){
   const choice=exportChoice95();
   // "Long export" would not help a project with light changes, so do not name it.
   if(!choice&&typeof exportIssue51!=='undefined'&&/^Invalid export duration/.test(exportIssue51)&&project().clips.some(c=>c.advancedGrade||TONE_KEYS.some(k=>c.grade[k]))&&projectSeconds82(project())>editorCore.LIMITS.exportSeconds)exportIssue51=longLight95();
+  if(choice?.plan?.large99&&!choice.plan.offline52&&!exactHere92()){if(typeof exportIssue51!=='undefined')exportIssue51=noLarge99;return null;}
   if(!choice?.plan?.light95||choice.plan.offline52)return choice;
   const issue=!exactHere92()?noLight95():choice.plan.duration>editorCore.LIMITS.exportSeconds?longLight95():choice.plan.requirePowerEfficient?lightWord95()[0]+' cannot use power-efficient encoding. Choose Browser-managed.':'';
   if(!issue)return choice;
@@ -4650,7 +4652,7 @@ async function verifyOfflineDecode75(r,plan,signal){
 async function renderExport82(p,plan,mime,signal,onProgress){
   const render=plan.offline52?recordOffline52:plan.segments?recordSequence:recordClip;
   let format=mime.toLowerCase().startsWith('video/mp4')?'mp4':'webm';
-  const onlyExact=plan.exactOnly92||plan.light95;
+  const onlyExact=plan.exactOnly92||plan.light95||plan.large99;
   const exactModule=()=>import('./video-offline-export.mjs');
   // The same edit as a frame-by-frame render with its sound, and which formats
   // this browser can encode that way. Throws when it cannot be done.
@@ -4667,10 +4669,11 @@ async function renderExport82(p,plan,mime,signal,onProgress){
   let tried=null;
   // Only exact rendering corrects a browser that reads tones lighter than stored.
   const lighter93=async()=>{try{return await(await exactModule()).readsLighter93?.()===true;}catch{return false;}};
-  if(!plan.offline52&&!signal.aborted&&!document.hidden&&(editorCore.prefersExact91(plan)||plan.light95||await lighter93())){
+  if(!plan.offline52&&!signal.aborted&&!document.hidden&&(editorCore.prefersExact91(plan)||plan.light95||plan.large99||await lighter93())){
     let exact=null;try{const x=await exactPlan();if(await x.can(format))exact=x.exact;else if(plan.autoFormat87&&(onlyExact||!plainMp4)&&await x.can(format==='mp4'?'webm':'mp4')){exact=x.exact;format=format==='mp4'?'webm':'mp4';}}catch{}
     signalCheck(signal);
     if(plan.light95&&!exact)throw new Error('This device cannot save light changes or advanced colours in this format and size. Choose Automatic or a smaller size, or reset them. No file was saved.');
+    if(plan.large99&&!exact)throw new Error('This device cannot save a cross-dissolve in this format and size. Choose Automatic, or Standard or a smaller size. No file was saved.');
     if(plan.exactOnly92&&!exact)throw new Error('This device cannot export a changed speed in this format and size. Choose Automatic or a smaller size, or set clips and tracks to 1x. No file was saved.');
     if(exact){
       status((typeof exportAgain93!=='undefined'&&exportAgain93?'The page was left, so the export starts again. ':'')+'Rendering every picture with exact timing. This can take longer than the video. Keep this page open.');
@@ -4680,6 +4683,7 @@ async function renderExport82(p,plan,mime,signal,onProgress){
   }
   // Never record what only exact rendering can mix or draw in time.
   if(plan.light95&&!plan.offline52)throw new Error('Keep this page open and visible to save light changes or advanced colours. No file was saved.');
+  if(plan.large99&&!plan.offline52)throw new Error('Keep this page open and visible to save a cross-dissolve at this size. No file was saved.');
   if(plan.exactOnly92)throw new Error('Keep this page open and visible to export a changed speed. No file was saved.');
   try{const done=await render(plan,mime,signal,onProgress);return !plan.offline52&&await lighter93()?{...done,lighter93:true}:done;}
   catch(error){
