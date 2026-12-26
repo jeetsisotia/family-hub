@@ -31,7 +31,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        side: [now, main]
+        side: [both]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -52,5 +52,6 @@ jobs:
           FFPROBE_SHA256: ${{ needs.native-tools.outputs.ffprobe }}
       - run: git fetch --depth=1 origin 5a9953ef4fb2c77b8bb339da0e6099c9a3e49ae5 && git worktree add --detach "$RUNNER_TEMP/base" FETCH_HEAD
       - run: |
-          D="$PWD"; if [ "${{ matrix.side }}" = main ]; then D="$RUNNER_TEMP/base"; cp tools/web-test/browser-video-studio-autosave-w90.mjs "$D/tools/web-test/"; ln -s "$PWD/node_modules" "$D/node_modules"; fi
-          cd "$D"; for i in $(seq 1 20); do echo "ROUND $i ${{ matrix.side }} $(date +%T)"; node tools/web-test/browser-video-studio-autosave-w90.mjs 2>&1 | grep -E "BIG|STUCK|^Error|PASS|FAIL" | cut -c1-1200; done
+          git fetch -q origin video-studio-timeline-pictures main
+          for v in now:origin/video-studio-timeline-pictures main:origin/main; do mkdir -p "$RUNNER_TEMP/w-${v%%:*}"; git archive "${v#*:}" web | tar x -C "$RUNNER_TEMP/w-${v%%:*}"; done
+          for i in 1 2 3; do date +%T; NOW="$RUNNER_TEMP/w-now/web" BASE="$RUNNER_TEMP/w-main/web" ROUNDS=6 ENGINES=webkit node tools/web-test/resize-check.mjs; done
