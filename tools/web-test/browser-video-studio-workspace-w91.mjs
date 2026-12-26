@@ -125,12 +125,14 @@ try{
     // No button of the bar under the picture lies on another one or outside its column.
     const clash=await page.evaluate(()=>{const b=[...document.querySelectorAll('.playbar91 button')].filter(e=>e.getClientRects().length).map(e=>[e.id,e.getBoundingClientRect()]),s=document.querySelector('.stage91').getBoundingClientRect(),out=[];
      b.forEach(([id,r],i)=>{if(r.left<s.left-1||r.right>s.right+1)out.push(id+' outside');for(const [other,q] of b.slice(i+1))if(r.left<q.right-1&&q.left<r.right-1&&r.top<q.bottom-1&&q.top<r.bottom-1)out.push(id+' on '+other);});return out;});assert.deepEqual(clash,[],size+': buttons in each other’s way');
-    // Held sideways, comparing leaves the picture its height, and no button lies over it.
+    // Held sideways, comparing shows the largest picture that leaves room for the buttons
+    // (70 beside it or 52 under it), and no button lies over it. The height of the screen is no
+    // measure: a narrower font puts the bar on one row, and the screen, not the picture, grows.
     if(size[0]>size[1]&&size[1]<=520){
      await page.evaluate(()=>{const e=document.querySelector('#brightness');e.value=30;for(const t of ['input','change'])e.dispatchEvent(new Event(t,{bubbles:true}));});await page.waitForFunction(()=>document.querySelector('#beforeAfter93').getAttribute('aria-disabled')==='false');
      await page.evaluate(()=>document.querySelector('#beforeAfter93').click());await page.waitForFunction(()=>!document.querySelector('#before93').hidden);await page.waitForTimeout(200);
-     const c=await page.evaluate(()=>{const h=s=>document.querySelector(s).getBoundingClientRect(),v=h('.screen'),p=h('#before93'),b=h('#compare93');return {screen:Math.round(v.height),picture:Math.round(p.height),over:p.left<b.right-1&&b.left<p.right-1&&p.top<b.bottom-1&&b.top<p.bottom-1};});console.log('INFO',name,size.join('x'),'comparing',JSON.stringify(c));
-     assert.equal(c.over,false,size+': a button lies over the compared picture');assert.ok(c.picture>=c.screen*.8,size+': the compared picture is small '+JSON.stringify(c));
+     const c=await page.evaluate(()=>{const h=s=>document.querySelector(s).getBoundingClientRect(),v=h('.screen'),p=h('#before93'),b=h('#compare93');const w=document.querySelector('.screen').clientWidth,k=9/16;return {screen:Math.round(v.height),picture:Math.round(p.height),best:Math.round(Math.max(Math.min(v.height,(w-70)*k),Math.min(v.height-52,w*k))),over:p.left<b.right-1&&b.left<p.right-1&&p.top<b.bottom-1&&b.top<p.bottom-1};});console.log('INFO',name,size.join('x'),'comparing',JSON.stringify(c));
+     assert.equal(c.over,false,size+': a button lies over the compared picture');assert.ok(c.picture>=c.best*.95,size+': the compared picture is small '+JSON.stringify(c));
     }
     assert.deepEqual(errors,[]);await context.close();}));
    // 6. A tall video on phones: large, no jump between two nearly equal screens, and sharp once it stands still.
