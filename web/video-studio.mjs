@@ -4112,7 +4112,7 @@ const FRAME_CONTROLS93=['framingX93','framingY93','framingZoom93'];
 let framingDraft93=null;
 const framingFrom93=()=>{
   const mode=$('framingMode93').value,x=Number($('framingX93').value)/100,y=Number($('framingY93').value)/100;
-  return mode==='fit'?null:mode==='blur'?{mode}:mode==='fill'?{mode,x,y}:{mode,x,y,zoom:Number($('framingZoom93').value)/100};
+  return mode==='fit'?null:mode==='blur'||mode==='enlarge'?{mode}:mode==='fill'?{mode,x,y}:{mode,x,y,zoom:Number($('framingZoom93').value)/100};
 };
 function syncFraming93(block){
   const mode=$('framingMode93');if(!mode)return;const c=current(),f=framingDraft93??c?.framing??{mode:'fit'};
@@ -4120,7 +4120,7 @@ function syncFraming93(block){
   const moves=f.mode==='fill'||f.mode==='crop';for(const id of FRAME_CONTROLS93){const row=$(id).closest('label');row.hidden=!moves||id==='framingZoom93'&&f.mode!=='crop';$(id).disabled=block||row.hidden;}
   const held=!!c?.reframeKeys;mode.disabled=block||held;$('framingAll93').disabled=block||held||project().clips.length<2;
   for(const id of ['turnLeft93','turnRight93','flipAcross93','flipDown93','reverseClip93'])if($(id))$(id).disabled=block;
-  $('framingHint93').textContent=held?'Smart crop is following the subject here. Remove it to choose the framing yourself.':f.mode==='fit'?'The whole picture, with black where it does not fill the shape.':f.mode==='fill'?'Fills the shape. The edges are cut off.':f.mode==='blur'?'The whole picture in front of a soft copy of itself.':'Closer in. Choose which part stays.';
+  $('framingHint93').textContent=held?'Smart crop is following the subject here. Remove it to choose the framing yourself.':f.mode==='fit'?'The whole picture, with black where it does not fill the shape. A small video keeps its size.':f.mode==='enlarge'?'The whole picture. A small video is made larger until it reaches the edges, and looks a little softer.':f.mode==='fill'?'Fills the shape. The edges are cut off.':f.mode==='blur'?'The whole picture in front of a soft copy of itself.':'Closer in. Choose which part stays.';
 }
 function applyFraming93(ids,framing){
   if(busy()||loading||!current())return;

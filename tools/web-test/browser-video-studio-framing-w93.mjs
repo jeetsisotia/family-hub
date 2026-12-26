@@ -45,6 +45,22 @@ try{
      const saved=[...run('ffmpeg',['-nostdin','-loglevel','error','-ss','1','-i',file,'-frames:v','1','-vf','scale=32:32:flags=area,format=rgb24','-f','rawvideo','-'])];
      const gap=saved.reduce((n,v,i)=>n+Math.abs(v-shown.pixels[i]),0)/saved.length;console.log('INFO',name,aspect,mode,turn??'','average difference',gap.toFixed(1),'of 255');assert.ok(gap<14,aspect+' '+mode+' preview and file differ by '+gap.toFixed(1));
    }
+   // A small video in a larger project: Fit leaves it small, enlarging takes it
+   // to the edges, and the saved file shows what the preview showed.
+   {const small=await browser.newPage({viewport:{width:390,height:844},acceptDownloads:true}),tiny=join(temp,'tiny.mp4');
+    run('ffmpeg',['-nostdin','-loglevel','error','-y','-f','lavfi','-i','color=white:s=160x90:r=30:d=2','-c:v','libx264','-pix_fmt','yuv420p',tiny]);
+    const rest=()=>small.waitForFunction(()=>!document.querySelector('#editor').disabled&&!document.querySelector('#projectAspect').disabled&&!document.querySelector('#preview').hidden&&!document.querySelector('#play').disabled);
+    await small.goto(origin+'/video-studio.html');await small.locator('#files').setInputFiles([clip,tiny]);await small.waitForFunction(()=>document.querySelectorAll('#clips li').length===2);await rest();await small.evaluate(()=>document.querySelectorAll('#clips li button')[1].click());await small.waitForFunction(()=>document.querySelectorAll('#clips li button')[1].getAttribute('aria-pressed')==='true');await rest();
+    const lit=pixels=>pixels.filter((v,i)=>i%3===0&&v>128).length/1024;
+    for(const [mode,least,most] of [['fit',.03,.1],['enlarge',.99,1]]){
+     await small.locator('#framingMode93').evaluate((e,v)=>{e.value=v;e.dispatchEvent(new Event('change',{bubbles:true}));},mode);await rest();await small.waitForTimeout(600);
+     const share=lit((await small.evaluate(preview)).pixels);console.log('INFO',name,'small video',mode,'covers',share.toFixed(3),'of the preview');assert.ok(share>=least&&share<=most,mode+' covers '+share);
+     if(!await small.locator('#export').isEnabled()){console.log('SKIP',name,'small video',mode,'recording unavailable');continue;}
+     await small.locator('#export').click();await small.waitForFunction(()=>document.querySelector('#export-panel').hidden&&!document.querySelector('#download').closest('[hidden]'),null,{timeout:60000});
+     const [d]=await Promise.all([small.waitForEvent('download'),small.locator('#download').click()]),file=join(temp,name+'small'+mode+'.bin');await d.saveAs(file);
+     const saved=lit([...run('ffmpeg',['-nostdin','-loglevel','error','-ss','3','-i',file,'-frames:v','1','-vf','scale=32:32:flags=area,format=rgb24','-f','rawvideo','-'])]);console.log('INFO',name,'small video',mode,'covers',saved.toFixed(3),'of the file');assert.ok(Math.abs(saved-share)<=.03,mode+': file '+saved+', preview '+share);
+    }
+    await small.close();}
    assert.equal(await page.locator('#hdrNote93').isHidden(),true,'a normal clip has no HDR note');await page.locator('#files').setInputFiles(hdr);await page.waitForFunction(()=>/hdr\.mp4 is an HDR video/.test(document.querySelector('#hdrNote93').textContent)&&!document.querySelector('#hdrNote93').hidden);
    // Moving footage recorded live: the soft surround belongs to the same picture
    // as the middle. Every picture has its own brightness, 24 steps apart.

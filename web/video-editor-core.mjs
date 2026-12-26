@@ -1175,15 +1175,16 @@ export function fitFrame(width,height,outWidth,outHeight){
 // W93 framing of one clip inside the project shape. A clip without the record
 // fits whole with black around it, as before, so saved projects look the same.
 //  fill: covers the shape, cut at the edges; x and y choose which part stays.
+//  enlarge: whole picture, and a small one grows until it touches an edge pair.
 //  blur: whole picture in front of a blurred copy that covers the shape.
 //  crop: like fill, closer by zoom.
 // The preview, every export and the clip pictures use these same functions.
-export const FRAMING93=Object.freeze(['fit','fill','blur','crop']);
+export const FRAMING93=Object.freeze(['fit','enlarge','fill','blur','crop']);
 export function validateFraming93(c){
   if(!Object.hasOwn(c,'framing'))return null;
   const d=Object.getOwnPropertyDescriptor(c,'framing');if(!d?.enumerable||!Object.hasOwn(d,'value'))throw new Error('Invalid framing.');
   const v=d.value;if(!v||typeof v!=='object'||Array.isArray(v)||![Object.prototype,null].includes(Object.getPrototypeOf(v)))throw new Error('Invalid framing.');
-  const keys=v.mode==='blur'?['mode']:v.mode==='fill'?['mode','x','y']:v.mode==='crop'?['mode','x','y','zoom']:null;
+  const keys=v.mode==='blur'||v.mode==='enlarge'?['mode']:v.mode==='fill'?['mode','x','y']:v.mode==='crop'?['mode','x','y','zoom']:null;
   if(!keys||Reflect.ownKeys(v).length!==keys.length||!keys.every(k=>Object.hasOwn(v,k)))throw new Error('Invalid framing.');
   if(c.reframeKeys)throw new Error('Remove smart reframing before changing the framing.');
   return Object.freeze(Object.fromEntries(keys.map(k=>[k,k==='mode'?v.mode:k==='zoom'?finite(v.zoom,1,4,'framing zoom'):finite(v[k],0,1,'framing position')])));
@@ -1274,14 +1275,14 @@ function fitAsInFile93(w,h,outW,outH,most){
 export function clipFit93(c,w,h,outW,outH){
   if(c.reframeKeys||c.framing?.mode==='fill'||c.framing?.mode==='crop')return {width:outW,height:outH,left:0,top:0};
   // A blurred surround leaves no reason to keep a small clip small.
-  if(c.framing?.mode==='blur'){const scale=Math.min(outW/w,outH/h),width=Math.min(outW,Math.max(1,Math.round(w*scale))),height=Math.min(outH,Math.max(1,Math.round(h*scale)));return {width,height,left:Math.floor((outW-width)/2),top:Math.floor((outH-height)/2)};}
+  if(c.framing?.mode==='blur'||c.framing?.mode==='enlarge'){const scale=Math.min(outW/w,outH/h),width=Math.min(outW,Math.max(1,Math.round(w*scale))),height=Math.min(outH,Math.max(1,Math.round(h*scale)));return {width,height,left:Math.floor((outW-width)/2),top:Math.floor((outH-height)/2)};}
   if(fileFrame93)return fitAsInFile93(w,h,outW,outH,c.effects42?.enhance?.upscale?2:1);
   return c.effects42?.enhance?.upscale?fitFrameUpscale(w,h,outW,outH):fitFrame(w,h,outW,outH);
 }
 // Which part of the source is shown at this moment.
 export function clipCrop93(c,time,w,h,outW,outH){
   if(c.reframeKeys)return smartCropRect(c,time,w,h,outW,outH);
-  const base=c.framing&&c.framing.mode!=='blur'?coverRect93(w,h,outW,outH,c.framing):{x:0,y:0,width:w,height:h};
+  const base=c.framing&&!['blur','enlarge'].includes(c.framing.mode)?coverRect93(w,h,outW,outH,c.framing):{x:0,y:0,width:w,height:h};
   if(!c.motionKeys)return base;
   const inner=motionCrop(c,time,base.width,base.height);
   return {x:base.x+inner.x,y:base.y+inner.y,width:inner.width,height:inner.height};
