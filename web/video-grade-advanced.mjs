@@ -1,7 +1,9 @@
 // Local, deterministic 8-bit SDR colour-processing foundation. Processing bounds
 // are not source-import or export limits. No HDR/LUT, geometry changes, face
 // detection, temporal denoising, segmentation or identity inference occur here.
-export const ADVANCED_GRADE_LIMITS=Object.freeze({maxEdge:1280,maxPixels:1280*720});
+// The largest saved file (1280 on its long side, square included) and the sharp
+// still preview (1440).
+export const ADVANCED_GRADE_LIMITS=Object.freeze({maxEdge:1440,maxPixels:1440*1440});
 const bands=Object.freeze(['red','orange','yellow','green','cyan','blue','purple','magenta']);
 const centers=Object.freeze([0,30,60,120,180,240,275,315]);
 const channels=Object.freeze(['Hue','Saturation','Lightness']);

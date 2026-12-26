@@ -3,8 +3,8 @@
 // ten-minute duration quota. Default recording is bounded in memory;
 // W54 adds an optional disk-backed real-time path.
 import {checkOrient93,isUpright93,orientedSize93,orient93} from './video-turn-reverse.mjs';
-import {ADVANCED_GRADE_KEYS,ADVANCED_GRADE_NEUTRAL,normalizeAdvancedGrade} from './video-grade-advanced.mjs';
-export {ADVANCED_GRADE_KEYS,ADVANCED_GRADE_NEUTRAL};
+import {ADVANCED_GRADE_KEYS,ADVANCED_GRADE_NEUTRAL,applyAdvancedGrade,normalizeAdvancedGrade} from './video-grade-advanced.mjs';
+export {ADVANCED_GRADE_KEYS,ADVANCED_GRADE_NEUTRAL,applyAdvancedGrade};
 export const LIMITS = Object.freeze({historyStates:31, recordingBytes:100*1024*1024,
   exportSeconds:60, maxEdge:4096, minClip:0.1});
 // W64: deterministic, weighted LRU for disposable derived media data.
@@ -1326,9 +1326,9 @@ export function sequenceExportPlan(p) {
 export function sequenceRenderPlan(p) {
   return validatedSequencePlan(p,true);
 }
-// Light sliders are calculated point by point. A recording runs against the
+// Light sliders and advanced colours are calculated point by point. A recording runs against the
 // clock and would lose pictures, so such a project is only rendered exactly.
-function light95(clips){return clips.some(c=>TONE_KEYS.some(k=>c.grade[k]))?{light95:true}:{};}
+function light95(clips){return clips.some(c=>c.advancedGrade||TONE_KEYS.some(k=>c.grade[k]))?{light95:true}:{};}
 function validatedSequencePlan(p,allowSpeed,maxSeconds=LIMITS.exportSeconds) {
   if(!Array.isArray(p?.clips)||!p.clips.length||Reflect.ownKeys(p).some(k=>!['clips','aspect','mediaBins'].includes(k)))
     throw new Error('Invalid project for export.');
@@ -1338,11 +1338,9 @@ function validatedSequencePlan(p,allowSpeed,maxSeconds=LIMITS.exportSeconds) {
   const clips=p.clips.map(c=>{
     const hasSpeed=c&&Object.hasOwn(c,'speed');
     if(hasSpeed&&!allowSpeed)throw new Error('Speed-adjusted export is held until playback and audio quality are verified.');
-    if(c&&(Object.hasOwn(c,'advancedGrade')||'advancedGrade' in c)){
-      clipAdvancedGrade(c);
-      throw new Error('Advanced grade export is held until frame-rate and colour quality are verified.');
-    }
-    if(!c||Reflect.ownKeys(c).length!==knownClipKeys.length+(hasSpeed?1:0)+['visualLayers','visualEffects','motionKeys','rampStep','textCues','reframeKeys','framing','orient','effects42'].filter(k=>Object.hasOwn(c,k)).length||!knownClipKeys.every(k=>Object.hasOwn(c,k)))
+    // Refuses a broken record before anything is drawn with it.
+    if(c&&(Object.hasOwn(c,'advancedGrade')||'advancedGrade' in c))clipAdvancedGrade(c);
+    if(!c||Reflect.ownKeys(c).length!==knownClipKeys.length+(hasSpeed?1:0)+['advancedGrade','visualLayers','visualEffects','motionKeys','rampStep','textCues','reframeKeys','framing','orient','effects42'].filter(k=>Object.hasOwn(c,k)).length||!knownClipKeys.every(k=>Object.hasOwn(c,k)))
       throw new Error('Unsupported clip edits.');
     identifier(c.id);const source=validateSource(c.source);
     const signature=JSON.stringify(source);
@@ -1355,7 +1353,7 @@ function validatedSequencePlan(p,allowSpeed,maxSeconds=LIMITS.exportSeconds) {
     const volume=finite(c.volume,0,1,'volume');
     if(typeof c.title!=='string'||c.title.length>120)throw new Error('Invalid title.');
     const speed=clipSpeed(c);if(Object.hasOwn(c,'rampStep')&&c.rampStep!==true)throw new Error('Invalid speed ramp marker.');
-    return {id:c.id,source,start:c.start,end:c.end,grade:adjustments,volume,title:c.title,...(speed===1?{}:{speed}),...(Object.hasOwn(c,'visualLayers')?{visualLayers:validateVisualLayers(c)}:{}),...(c.textCues?{textCues:validateTextCues(c)}:{}),...(Object.hasOwn(c,'visualEffects')?{visualEffects:clipVisualEffects(c)}:{}),...(Object.hasOwn(c,'motionKeys')?{motionKeys:validateMotionKeys(c)}:{}),...(Object.hasOwn(c,'reframeKeys')?{reframeKeys:validateReframeKeys(c)}:{}),...(Object.hasOwn(c,'framing')?{framing:validateFraming93(c)}:{}),...(Object.hasOwn(c,'orient')?{orient:validateOrient93(c)}:{}),...(Object.hasOwn(c,'effects42')?{effects42:validateClipTools(c)}:{}),...(c.rampStep?{rampStep:true}:{})};
+    return {id:c.id,source,start:c.start,end:c.end,grade:adjustments,volume,title:c.title,...(speed===1?{}:{speed}),...(Object.hasOwn(c,'advancedGrade')?{advancedGrade:clipAdvancedGrade(c)}:{}),...(Object.hasOwn(c,'visualLayers')?{visualLayers:validateVisualLayers(c)}:{}),...(c.textCues?{textCues:validateTextCues(c)}:{}),...(Object.hasOwn(c,'visualEffects')?{visualEffects:clipVisualEffects(c)}:{}),...(Object.hasOwn(c,'motionKeys')?{motionKeys:validateMotionKeys(c)}:{}),...(Object.hasOwn(c,'reframeKeys')?{reframeKeys:validateReframeKeys(c)}:{}),...(Object.hasOwn(c,'framing')?{framing:validateFraming93(c)}:{}),...(Object.hasOwn(c,'orient')?{orient:validateOrient93(c)}:{}),...(Object.hasOwn(c,'effects42')?{effects42:validateClipTools(c)}:{}),...(c.rampStep?{rampStep:true}:{})};
   });
   const snapshot={...p,clips},timeline=buildTimeline(snapshot);
   const duration=finite(timeline.duration,1,maxSeconds,'export duration (1–'+maxSeconds+'s)');

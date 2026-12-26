@@ -372,14 +372,13 @@ test('advanced model rejects malformed partial patches and noncanonical captured
  assert.equal(reads,0);
 });
 
-test('every advanced control holds original-copy, public edited and internal render exports until verified',()=>{
+test('every advanced control refuses an exact copy and reaches every export plan, rendered exactly and never recorded',()=>{
  const p=m.addClip(m.newProject(),src,'a');
  for(const key of m.ADVANCED_GRADE_KEYS){
    const q=m.editClip(p,'a',{advancedGrade:{[key]:.001}});
    assert.equal(m.originalCopyPlan(q),null);
-   assert.throws(()=>m.exportPlan(q),/Advanced grade export is held/);
-   assert.throws(()=>m.sequenceExportPlan(q),/Advanced grade export is held/);
-   assert.throws(()=>m.sequenceRenderPlan(q),/Advanced grade export is held/);
+   for(const plan of [m.exportPlan(q),m.sequenceExportPlan(q),m.sequenceRenderPlan(q)]){assert.equal(plan.light95,true);assert.deepEqual((plan.clip??plan.segments[0].clip).advancedGrade,q.clips[0].advancedGrade);}
+   assert.throws(()=>m.sequenceRenderPlan({clips:[{...q.clips[0],advancedGrade:{[key]:5}}]}),/Invalid advanced clip grade/);
    assert.throws(()=>m.originalCopyFile(q,new File(['x'],'clip.mp4',{type:'video/mp4'})));
    const clean=m.editClip(q,'a',{advancedGrade:{[key]:0}});
    assert.ok(m.originalCopyPlan(clean));assert.deepEqual(clean,p);

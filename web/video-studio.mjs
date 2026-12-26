@@ -12,7 +12,6 @@ let generation=0, frame=0, resultUrl=null, resultFile=null, loading=false, previ
 let resultRelease54=null,resultCleanup54=Promise.resolve();
 let analysisAbort=null,autoEditResult=null,autoEditRevision=0,autoEditModules=null;
 let draftJob=null,draftDownloadUrl=null;
-let advancedTask=null,advancedState='idle',advancedRendered=null;
 let previewDissolve=null,previewDissolveError=null;
 let sequenceRun=null,sequenceCompleted=false,timelineOwner=null,timelineCache=null,previewFrameOwner=null,previewFrameSize=null;
 let exportWakeLease66=null,diskPurgeBusy67=false;
@@ -330,9 +329,11 @@ function drawFrame(video,dest,clip,transition=null,skipDissolve=false) {
     {const crop=editorCore.clipCrop93(clip,video.currentTime,video.videoWidth,video.videoHeight,dest.width,dest.height);ctx.drawImage(video,crop.x,crop.y,crop.width,crop.height,left,top,w,h);}
     if(canColour)ctx.filter='none';
     const basic=!canColour&&BASIC_KEYS.some(k=>clip.grade[k]);
-    if(basic||TONE_KEYS.some(k=>clip.grade[k])){
+    if(basic||clip.advancedGrade||TONE_KEYS.some(k=>clip.grade[k])){
       if(!canTone)throw new Error('Manual tone processing is unavailable in this browser.');
-      const area=whole?[0,0,dest.width,dest.height]:[left,top,w,h],image=ctx.getImageData(...area);if(basic)editorCore.applyBasic92(image.data,clip.grade);applyTone(image.data,clip.grade);ctx.putImageData(image,area[0],area[1]);
+      const area=whole?[0,0,dest.width,dest.height]:[left,top,w,h],image=ctx.getImageData(...area);if(basic)editorCore.applyBasic92(image.data,clip.grade);applyTone(image.data,clip.grade);
+      if(clip.advancedGrade)editorCore.applyAdvancedGrade(image.data,image.width,image.height,clip.advancedGrade);
+      ctx.putImageData(image,area[0],area[1]);
     }
     }
     if(clip.effects42?.color49||clip.effects42?.color50)drawColorStack49(ctx,dest,video,clip,live&&!!$('fx49Compare')?.checked,false,live);
@@ -664,7 +665,7 @@ function syncProjectTransport(){
   bar.hidden=false;seek.max=String(t.duration||1);seek.value=String(time);
   seek.disabled=busy()||loading||!t.segments.length;
   clock.textContent=stamp(time)+' / '+stamp(t.duration);if(typeof seek.setAttribute==='function')seek.setAttribute('aria-valuetext',stamp(time)+' of '+stamp(t.duration));
-  button.disabled=!sequenceRun&&(busy()||loading||!t.segments.length||project().clips.some(clip=>Object.hasOwn(clip,'advancedGrade')));
+  button.disabled=!sequenceRun&&(busy()||loading||!t.segments.length);
   setButtonText88(button,sequenceRun?'Stop project':'Play all');
   if(typeof syncVisualTimeline==='function')syncVisualTimeline(t,time);
   if(typeof syncSubtitleTimeline==='function')syncSubtitleTimeline(t,time);
@@ -689,8 +690,7 @@ function updateClock(){
 const sharp93={on:false,settling:false,timer:null,cost:Infinity,limit:1440,edge:0,frame:false};
 function dragging93(){return typeof visualLayerDrag!=='undefined'&&!!visualLayerDrag||typeof textLayerDrag!=='undefined'&&!!textLayerDrag;}
 function still93(c){
-  return !!c&&!(typeof jump93!=='undefined'&&jump93.away)&&typeof editorCore.sharpPreviewEdge93==='function'&&previewQuality66!=='eco'&&previewReady&&!loading&&!busy()&&!sequenceRun&&!document.hidden&&player.paused&&!player.seeking&&player.readyState>=2&&
-    !Object.hasOwn(c,'advancedGrade')&&!previewDissolve;
+  return !!c&&!(typeof jump93!=='undefined'&&jump93.away)&&typeof editorCore.sharpPreviewEdge93==='function'&&previewQuality66!=='eco'&&previewReady&&!loading&&!busy()&&!sequenceRun&&!document.hidden&&player.paused&&!player.seeking&&player.readyState>=2&&!previewDissolve;
 }
 // Brightest value of a tiny copy; 0 is an empty or black picture.
 function glow93(from){
@@ -857,7 +857,7 @@ function initPreviewQuality66(){
     if(busy()||loading||sequenceRun||!player.paused||!['auto','detail','eco'].includes(el.value)){el.value=previewQuality66;return;}
     previewQuality66=el.value;previewFrameOwner=null;
     if(current()&&previewReady&&!document.hidden){
-      if(!current().advancedGrade)resizePreview(current());
+      resizePreview(current());
       paint();
     }
     syncPreviewQuality66();
@@ -870,8 +870,6 @@ function initPreviewQuality66(){
 function paint(){
   if(typeof jump93!=='undefined'&&jump93.away)return true;
   let c=current();if(c&&typeof framingDraft93!=='undefined'&&framingDraft93)c={...c,framing:framingDraft93};if(!c||loading||!previewReady)return false;
-  if(Object.hasOwn(c,'advancedGrade')){scheduleAdvancedPreview(c);updateClock();return true;}
-  cancelAdvancedPreview();
   try{
     const keen=typeof sharp93!=='undefined';
     // Direct sharp drawing only where the last one was quick enough to follow a finger.
@@ -931,7 +929,6 @@ function pictureDue93(){
 }
 function tick(){
   const c=current();if(!c||loading||!previewReady)return;
-  if(Object.hasOwn(c,'advancedGrade')){previewStop();paint();return;}
   if(player.playbackRate!==clipSpeed(c)){previewStop();status('Selected preview speed was interrupted.');return;}
   if(player.currentTime>=c.end||player.ended){finishClip();return;}
   if(player.paused){if(typeof stopIndependentAudio==='function')stopIndependentAudio();return;}
@@ -963,6 +960,7 @@ function explainExport82(issue,seconds=0){
     [/^Offline audio exceeds the bounded decode budget/,'Use fewer or shorter audio sources, or choose Real-time with audio.'],
     [/^Changed clip speeds need/,'Set clips to 1x, or close other apps and retry the real-time export.'],
     [/^A changed speed needs/,'Safari added it in version 26 (iOS 26). Update iOS, or set clips and tracks to 1x. Your speed change still plays in the preview.'],
+    [/^Advanced colours need/,'Safari added it in version 26 (iOS 26). Update iOS, or reset Advanced colour. Your colours still show in the preview.'],
     [/^Light changes need/,'Safari added it in version 26 (iOS 26). Update iOS, or reset the light sliders. Your light changes still show in the preview.'],
     [/^Speed-adjusted (audio )?export is/,'Choose Real-time with audio and up to 60 s for a changed speed with added sound, or set clips and tracks to 1x.'],
     [/^Disk-backed export requires/,'Update your browser, leave Private Browsing, or keep the project within 60 s and choose Real-time with audio.'],
@@ -974,14 +972,16 @@ function explainExport82(issue,seconds=0){
 function projectSeconds82(p){try{return editorCore.buildTimeline(p).duration||0;}catch{return 0;}}
 const noExact92='A changed speed needs exact rendering, which this browser does not have.';
 const exactHere92=()=>[window.VideoEncoder,window.VideoFrame,window.AudioEncoder,window.AudioData,window.OfflineAudioContext||window.webkitOfflineAudioContext].every(x=>typeof x==='function');
-const longLight95=()=>'Light changes can be saved in projects of up to '+editorCore.LIMITS.exportSeconds+' seconds for now. Shorten the project or reset the light sliders.';
-const noLight95='Light changes need exact rendering, which this browser does not have.';
+// Names what is in the way: the light sliders, or only the advanced colours.
+const lightWord95=()=>project().clips.some(c=>TONE_KEYS.some(k=>c.grade[k]))?['Light changes','the light sliders']:['Advanced colours','Advanced colour'];
+const longLight95=()=>lightWord95()[0]+' can be saved in projects of up to '+editorCore.LIMITS.exportSeconds+' seconds for now. Shorten the project or reset '+lightWord95()[1]+'.';
+const noLight95=()=>lightWord95()[0]+' need exact rendering, which this browser does not have.';
 function exportChoice(){
   const choice=exportChoice95();
   // "Long export" would not help a project with light changes, so do not name it.
-  if(!choice&&typeof exportIssue51!=='undefined'&&/^Invalid export duration/.test(exportIssue51)&&project().clips.some(c=>TONE_KEYS.some(k=>c.grade[k]))&&projectSeconds82(project())>editorCore.LIMITS.exportSeconds)exportIssue51=longLight95();
+  if(!choice&&typeof exportIssue51!=='undefined'&&/^Invalid export duration/.test(exportIssue51)&&project().clips.some(c=>c.advancedGrade||TONE_KEYS.some(k=>c.grade[k]))&&projectSeconds82(project())>editorCore.LIMITS.exportSeconds)exportIssue51=longLight95();
   if(!choice?.plan?.light95||choice.plan.offline52)return choice;
-  const issue=!exactHere92()?noLight95:choice.plan.duration>editorCore.LIMITS.exportSeconds?longLight95():choice.plan.requirePowerEfficient?'Light changes cannot use power-efficient encoding. Choose Browser-managed.':'';
+  const issue=!exactHere92()?noLight95():choice.plan.duration>editorCore.LIMITS.exportSeconds?longLight95():choice.plan.requirePowerEfficient?lightWord95()[0]+' cannot use power-efficient encoding. Choose Browser-managed.':'';
   if(!issue)return choice;
   if(typeof exportIssue51!=='undefined')exportIssue51=issue;return null;
 }
@@ -1185,7 +1185,7 @@ async function analyzeAutoEdit(){
   ui.progress.max=1;ui.progress.value=0;ui.progressText.textContent='0 / 0';
   ui.status.textContent='Analyzing local footage…';
   try{
-    pauseAdvancedWork();previewStop();sync();
+    previewStop();sync();
     const modules=await loadAutoEditModules(controller.signal);if(!active())return;
     if(!Object.hasOwn(modules.planner.AUTO_EDIT_PRESETS??{},options.mode))throw new Error('Choose an Auto Edit format.');
     const analyses=await modules.sampler.sampleAutoEditProject(captured,files,{signal:controller.signal,onProgress:({completed,total})=>{
@@ -1298,7 +1298,7 @@ function beginDraft(mode){
   if(busy()||loading)return null;
   const ui=draftUI();if(!ui)return null;
   discardDraftDownload();ui.confirm.checked=false;
-  pauseAdvancedWork();previewStop();
+  previewStop();
   const job={mode,captured:project(),token:generation,controller:new AbortController(),parsed:null,staged:new Map(),working:true,hashing:false,fingerprints:null,hashModule:null};
   draftJob=job;sync();return job;
 }
@@ -1473,8 +1473,7 @@ async function openDraftFile(file){
     if(parsed.project.clips.some(c=>c.visualEffects||c.motionKeys||c.rampStep)&&typeof editorCore.motionAt!=='function')throw new Error('Motion tools need a refresh.');
     if(!parsed.project.clips.length)throw new Error('This draft contains no video clips.');
     if(parsed.project.clips.some(clip=>Object.hasOwn(clip,'advancedGrade'))){
-      if(!advancedUIAvailable())throw new Error('Advanced-grade draft preview is not available in this editor or browser.');
-      await verifyAdvancedPreviewSupport(job.controller.signal);if(!activeDraft(job))return;
+      if(!advancedUIAvailable())throw new Error('Advanced colour is not available in this editor or browser.');
     }
     if(parsed.project.clips.some(clip=>(!canColour&&!canTone&&BASIC_KEYS.some(key=>clip.grade[key]))||(!canTone&&TONE_KEYS.some(key=>clip.grade[key]))))
       throw new Error('This browser cannot preview the saved colour adjustments.');
@@ -1605,126 +1604,20 @@ const advancedChannels=['Hue','Saturation','Lightness'];
 const advancedOther=['texture','clarity','noiseReduction','skinHue','skinSaturation','skinLightness','skinGlow'];
 const advancedKeys=[...advancedBands.flatMap(band=>advancedChannels.map(ch=>band+ch)),...advancedOther];
 function advancedUI(){
-  const panel=$('advanced'),tab=$('advancedTab'),band=$('advancedBand'),reset=$('resetAdvanced'),retry=$('retryAdvanced'),message=$('advancedStatus');
+  const panel=$('advanced'),tab=$('advancedTab'),band=$('advancedBand'),reset=$('resetAdvanced'),message=$('advancedStatus');
   const inputs=[...advancedChannels.map(ch=>'advanced'+ch),...advancedOther].map(id=>({id,input:$(id),value:$(id+'Value')}));
-  return panel&&tab&&band&&reset&&retry&&message&&inputs.every(x=>x.input&&x.value)?{panel,tab,band,reset,retry,message,inputs}:null;
+  return panel&&tab&&band&&reset&&message&&inputs.every(x=>x.input&&x.value)?{panel,tab,band,reset,message,inputs}:null;
 }
 function advancedUIAvailable(){
-  return !!advancedUI()&&typeof Worker==='function'&&typeof editorCore.clipAdvancedGrade==='function'&&
+  return !!advancedUI()&&canTone&&typeof editorCore.applyAdvancedGrade==='function'&&typeof editorCore.clipAdvancedGrade==='function'&&
     Array.isArray(editorCore.ADVANCED_GRADE_KEYS)&&editorCore.ADVANCED_GRADE_KEYS.length===advancedKeys.length&&
     advancedKeys.every(k=>editorCore.ADVANCED_GRADE_KEYS.includes(k));
 }
 function syncAdvancedPreviewDisplay(){
-  const clip=current(),graded=!!clip&&Object.hasOwn(clip,'advancedGrade');
   const ui=advancedUI();
-  if(!graded){
-    if(canvas.hidden){canvas.width=canvas.width;canvas.hidden=false;}
-    if(ui)ui.message.textContent=advancedUIAvailable()?'Adjust a colour range, detail or warm colour.':'Advanced grading is unavailable in this browser or cached editor.';
-    return;
-  }
-  const ready=advancedState==='ready'&&advancedRendered?.snapshot===project()&&advancedRendered.clip===clip&&
-    advancedRendered.token===generation&&Math.abs(advancedRendered.time-player.currentTime)<=.001&&!player.seeking&&player.paused&&!loading&&previewReady&&!document.hidden;
-  canvas.hidden=!ready;
-  $('empty').hidden=ready;
-  $('empty').textContent=loading?'Opening video…':advancedState==='failed'
-    ?'Advanced preview unavailable. Retry or reset the advanced grade.'
-    :!previewReady?'No decoded preview. Try another clip.':advancedState==='waiting'?'Advanced preview paused. Retry when ready.':'Preparing paused advanced preview…';
-  if(ui)ui.retry.disabled=busy()||loading||!previewReady||document.hidden||!advancedUIAvailable()||!!advancedTask;
-  if(ui)ui.message.textContent=ready?'Paused preview ready, reduced-resolution SDR. Playback and export with advanced grades are disabled.'
-    :advancedState==='failed'?'Advanced preview unavailable. Your settings are retained. Retry or reset.'
-    :advancedState==='waiting'?'Waiting for a decoded paused frame. Retry when ready.':'Preparing a single paused frame…';
-}
-function cancelAdvancedPreview(){
-  if(advancedTask){
-    const task=advancedTask;advancedTask=null;
-    clearTimeout(task.timer);task.controller.abort();task.processor?.dispose();task.processor=null;
-  }
-  advancedState='idle';advancedRendered=null;
-}
-function pauseAdvancedWork(){
-  if(!advancedTask)return;
-  cancelAdvancedPreview();advancedState='waiting';syncAdvancedPreviewDisplay();
-}
-function invalidateAdvancedPreview(){
-  cancelAdvancedPreview();
-  if(current()&&Object.hasOwn(current(),'advancedGrade'))syncAdvancedPreviewDisplay();
-}
-async function loadAdvancedPreviewModule(signal){
-  return new Promise((resolve,reject)=>{
-    let done=false,timer;
-    const finish=(error,value)=>{if(done)return;done=true;clearTimeout(timer);signal.removeEventListener('abort',cancel);error?reject(error):resolve(value);};
-    const cancel=()=>finish(aborted());
-    signal.addEventListener('abort',cancel,{once:true});
-    timer=setTimeout(()=>finish(new Error('Advanced preview module unavailable.')),12000);
-    import('./video-grade-preview.mjs').then(m=>{
-      if(typeof m.createAdvancedGradePreview!=='function'||m.ADVANCED_GRADE_PREVIEW_LIMITS?.maxPixels!==57600||m.ADVANCED_GRADE_PREVIEW_LIMITS?.maxEdge!==320)
-        finish(new Error('Advanced preview module mismatch.'));
-      else finish(null,m);
-    },()=>finish(new Error('Advanced preview module unavailable.')));
-    if(signal.aborted)cancel();
-  });
-}
-async function verifyAdvancedPreviewSupport(signal){
-  // Exercise the actual local module-worker path with one synthetic neutral
-  // pixel before accepting an advanced draft. A cached adapter alone cannot
-  // prove its worker script is available. No source video is read here.
-  const module=await loadAdvancedPreviewModule(signal);signalCheck(signal);
-  const processor=module.createAdvancedGradePreview();
-  try{
-    const input=new Uint8ClampedArray([123,90,70,255]);
-    const result=await processor.process(input,1,1,{}, {signal});signalCheck(signal);
-    if(result.length!==input.length||input.some((value,index)=>result[index]!==value))throw new Error('Advanced preview worker could not be verified.');
-  }finally{processor.dispose();}
-}
-function scheduleAdvancedPreview(clip){
-  cancelAdvancedPreview();advancedState='pending';syncAdvancedPreviewDisplay();
-  if(busy()||document.hidden||loading||!previewReady||player.seeking||player.readyState<2){advancedState='waiting';syncAdvancedPreviewDisplay();return;}
-  if(!advancedUIAvailable()||!player.paused){advancedState='failed';syncAdvancedPreviewDisplay();return;}
-  const task={controller:new AbortController(),timer:null,processor:null,snapshot:project(),clip,time:player.currentTime,token:generation};
-  advancedTask=task;syncAdvancedPreviewDisplay();
-  // Debounce touch scrubs and changes instead of building a frame queue.
-  task.timer=setTimeout(()=>void renderAdvancedPreview(task),100);
-}
-async function renderAdvancedPreview(task){
-  const {controller,snapshot,clip,time,token}=task;
-  const active=()=>advancedTask===task&&!controller.signal.aborted&&generation===token&&snapshot===project()&&clip===current()&&
-    !busy()&&!loading&&previewReady&&!document.hidden&&player.paused&&!player.seeking&&player.readyState>=2&&Number.isFinite(time)&&Math.abs(player.currentTime-time)<=.001;
-  let scratch=null;
-  try{
-    if(!active())return;
-    const module=await loadAdvancedPreviewModule(controller.signal);if(!active())return;
-    const grade=editorCore.clipAdvancedGrade(clip);
-    let size=projectFrameSize(snapshot,clip,320);
-    if(size.width*size.height>57600)size=projectFrameSize(snapshot,clip,240);
-    if(size.width>320||size.height>320||size.width*size.height>57600)throw new Error('Invalid advanced preview dimensions.');
-    scratch=document.createElement('canvas');scratch.width=size.width;scratch.height=size.height;
-    const {visualLayers:overlayLayers,visualEffects,textCues,...baseClip}=clip;
-    const ctx=scratch.getContext('2d');const screen=typeof forScreen93==='function'?forScreen93:work=>work();if(!ctx||!screen(()=>drawFrame(player,scratch,{...baseClip,title:''})))throw new Error('Frame unavailable.');
-    // Grade the video pixels, not the letterbox or overlay. The same basic
-    // colour/tone renderer runs first; titles are composited after grading.
-    const {left,top,width,height}=screen(()=>editorCore.clipFit93(clip,editorCore.clipSize93(clip).width,editorCore.clipSize93(clip).height,size.width,size.height));
-    const image=ctx.getImageData(left,top,width,height);
-    task.processor=module.createAdvancedGradePreview();
-    const pixels=await task.processor.process(image.data,width,height,grade,{signal:controller.signal});
-    if(!active())return;
-    image.data.set(pixels);ctx.putImageData(image,left,top);
-    ctx.save();try{if(overlayLayers)drawVisualLayers(ctx,size.width,size.height,clip,time);drawTitle(ctx,size.width,size.height,clip);if(textCues)drawTimedText(ctx,size.width,size.height,clip,time,'title');if(visualEffects)drawVisualFinish(ctx,size.width,size.height,clip,time,previewDissolve);if(textCues)drawTimedText(ctx,size.width,size.height,clip,time,'caption');}finally{ctx.restore();}
-    canvas.width=size.width;canvas.height=size.height;
-    const visible=canvas.getContext('2d');if(!visible)throw new Error('Canvas unavailable.');
-    visible.drawImage(scratch,0,0);
-    advancedRendered={snapshot,clip,time,token};advancedState='ready';syncAdvancedPreviewDisplay();
-  }catch{
-    if(active()){advancedState='failed';syncAdvancedPreviewDisplay();}
-  }finally{
-    task.processor?.dispose();task.processor=null;
-    if(scratch)scratch.width=scratch.height=1;
-    if(advancedTask===task){
-      advancedTask=null;
-      // A silent decoder/time change is never displayed as the requested grade.
-      if(advancedState==='pending')advancedState='failed';
-      syncAdvancedPreviewDisplay();
-    }
-  }
+  if(canvas.hidden){canvas.width=canvas.width;canvas.hidden=false;}
+  if(ui)ui.message.textContent=!advancedUIAvailable()?'Advanced colour is unavailable in this browser or cached editor.':current()?.advancedGrade
+    ?'These colours are saved with your video.':'Adjust a colour range, detail or warm colour.';
 }
 function syncAdvancedUI(){
   const ui=advancedUI();if(!ui)return;
@@ -1739,7 +1632,6 @@ function syncAdvancedUI(){
     item.input.disabled=blocked||!available;item.input.value=String(value);item.value.textContent=String(value);
   }
   ui.reset.disabled=blocked||!graded;
-  ui.retry.disabled=blocked||!graded||!available||!!advancedTask;
   syncAdvancedPreviewDisplay();
 }
 function initAdvancedUI(){
@@ -1756,9 +1648,6 @@ function initAdvancedUI(){
   ui.reset.addEventListener('click',()=>{
     if(!current()||busy()||loading||!previewReady||document.hidden||!Object.hasOwn(current(),'advancedGrade'))return;
     previewStop();edit({advancedGrade:Object.fromEntries(advancedKeys.map(k=>[k,0]))});
-  });
-  ui.retry.addEventListener('click',()=>{
-    const c=current();if(c&&!busy()&&!loading&&previewReady&&!document.hidden&&advancedUIAvailable()&&Object.hasOwn(c,'advancedGrade'))scheduleAdvancedPreview(c);
   });
 }
 // Timeline editing controls are optional across cached HTML/core versions.
@@ -1967,7 +1856,6 @@ function sync(){
   const i=p.clips.findIndex(x=>x.id===selected);
   $('earlier').disabled=block||i<=0;$('later').disabled=block||i<0||i===p.clips.length-1;
   for(const id of ['split','play','seek'])$(id).disabled=block||!c||!previewReady;
-  if(c&&Object.hasOwn(c,'advancedGrade'))$('play').disabled=true;
   $('remove').disabled=busy()||!c;
   $('editor').disabled=block||!c||!previewReady;$('grades').disabled=block||!c||!previewReady||!(canColour||canTone);$('tone').disabled=block||!c||!previewReady||!canTone;
   $('files').disabled=busy();if($('import-panel'))$('import-panel').hidden=!importAbort;
@@ -1987,7 +1875,7 @@ function sync(){
   syncAdvancedUI();syncAdvancedPreviewDisplay();syncTimelineEdits();if(typeof syncAudioUI==='function')syncAudioUI();if(typeof syncVisualLayerUI==='function')syncVisualLayerUI();if(typeof syncMotionUI==='function')syncMotionUI();if(typeof syncTextUI==='function')syncTextUI();if(typeof syncTranscriptUI==='function')syncTranscriptUI();if(typeof syncSmartUI==='function')syncSmartUI();if(typeof syncEffectsUI==='function')syncEffectsUI();
   $('limits').textContent='The active project is temporary; save a separate metadata draft to resume later. Clear or leave this page to remove local media. '+(!canColour&&!canTone?'Basic colour rendering is unsupported here. ':'')+(!canTone?'Manual tone rendering is unsupported here. ':'')+
     'No fixed video import byte, duration, source-count or clip-count quota; image layers have separate limits. Device resources and decoding still apply (4096 px source edge). Undo/redo retains 30 edit steps; clear edit history to release removed media. An unchanged single clip can be saved without re-encoding or a fixed byte quota; original metadata is retained. '+(!exportSupport()?'The current settings or browser cannot record the edited canvas with audio. ': 'Experimental edited export: 1–60 sec, up to 32 clips, up to 4K and 60 FPS targets where supported; effects and dissolves use lower resolution limits. Temporary 100 MiB recording buffer for memory safety. Advanced disk mode supports up to 180 sec / 256 MiB without independent audio edits. Preview volume control may vary by browser. ')+
-    'Light sliders are saved by exact rendering, up to 1280 px on the long side. Advanced grading offers paused-frame SDR preview only; playback and export with advanced grades are disabled. Ordinary speed edits remain preview-only; stepped ramps have a separate experimental export without audio edits. Multi-clip and mixed-audio exports are experimental; review the saved file.';
+    'Light sliders and advanced colours are saved by exact rendering, up to 1280 px on the long side. Ordinary speed edits remain preview-only; stepped ramps have a separate experimental export without audio edits. Multi-clip and mixed-audio exports are experimental; review the saved file.';
 }
 // Visual timeline state is transient and tied to the exact project and selection.
 let visualOwner=null,visualSelected=null,visualBlocked=null,visualDrag=null,visualScrub=null,visualHandleState=null;
@@ -3504,7 +3392,7 @@ async function choose(id,{time=null,run=null}={}){
   if(busy()||(run&&sequenceRun!==run))return false;
   const next=project().clips.find(c=>c.id===id),nextSource=next&&sources.get(next.source.id);
   const reuseDecoder=!!nextSource&&previewReady&&!loading&&player.readyState>=2&&!player.seeking&&player.src===nextSource.url;
-  invalidateAdvancedPreview();previewStop(!!run);previewAbort?.abort();if(typeof previewDissolve!=='undefined'){previewDissolve?.frames.forEach(f=>f.close());previewDissolve=null;previewDissolveError=null;}const controller=new AbortController();previewAbort=controller;
+  previewStop(!!run);previewAbort?.abort();if(typeof previewDissolve!=='undefined'){previewDissolve?.frames.forEach(f=>f.close());previewDissolve=null;previewDissolveError=null;}const controller=new AbortController();previewAbort=controller;
   selected=id;loading=!!current();previewReady=false;lastPaintedPreviewTime85=null;if(!reuseDecoder)unload(player);canvas.width=640;canvas.height=360;discardResult();sync();
   const c=current();
   if(!c){unload(player);canvas.width=640;canvas.height=360;loading=false;sync();return false;}
@@ -3665,7 +3553,6 @@ function openLayers95(width,height,signal){
 // The outgoing clip plays on past its cut during the blend, with the material
 // the cut left unused; where there is none, its last picture stands still.
 async function openOutgoing95(previous,signal){
-  if(previous.advancedGrade)throw new Error('Cross-dissolves from advanced-grade clips are not supported. Reset that grade or remove the dissolve.');
   const item=sources.get(previous.source.id);if(!item)throw new Error('Previous clip source is missing.');
   const probe=document.createElement('video');
   try{
@@ -3751,7 +3638,7 @@ function syncVisualLayerUI(){
   u.hint.textContent=typeof window.createImageBitmap!=='function'?'Layer decoding is unavailable in this browser.':'4 layers per clip; 8 retained sources (2 moving). Large photos are made smaller (2 megapixels) on this device. Videos up to 8 seconds and 24 MiB, without sound: shown small at 12 pictures a second here, saved in full quality with exact rendering. Clear unused edit history to release removed media.';
   const videoFields=$('visualLayerVideoFields'),mediaStart=$('visualLayerMediaStart'),loop=$('visualLayerLoop');
   if(videoFields){const moving=editorCore.isMovingVisualLayer?.(layer);videoFields.hidden=!moving;videoFields.disabled=blocked||!moving;if(moving&&changed){mediaStart.value=String(layer.mediaStart);mediaStart.max=String(Math.max(0,layer.source.duration-.1));loop.checked=layer.loop;}}
-  if(typeof canvas!=='undefined')canvas.classList?.toggle('layer-draggable',!!layers.length&&!blocked&&player.paused&&!c?.advancedGrade);
+  if(typeof canvas!=='undefined')canvas.classList?.toggle('layer-draggable',!!layers.length&&!blocked&&player.paused);
   if(!layer)return;
   if(changed&&$('visualLayerMotion'))syncGraphicFields('visualLayer',layer.motion,blocked);
   if(changed){u.start.value=String(layer.start);u.end.value=String(layer.end);u.x.value=String(layer.x*100);u.y.value=String(layer.y*100);u.scale.value=String(layer.scale*100);u.rotation.value=String(layer.rotation);u.opacity.value=String(layer.opacity*100);u.visible.checked=layer.visible;}
@@ -3795,7 +3682,7 @@ function visualLayerPreviewClip(clip){
 }
 function initVisualLayerDrag(){
   const valid=d=>!busy()&&!loading&&previewReady&&!document.hidden&&player.paused&&!player.seeking&&
-    current()===d.clip&&project()===d.owner&&Math.abs(player.currentTime-d.time)<=.01&&canvas.width===d.width&&canvas.height===d.height&&!d.clip.advancedGrade;
+    current()===d.clip&&project()===d.owner&&Math.abs(player.currentTime-d.time)<=.01&&canvas.width===d.width&&canvas.height===d.height;
   const sameRect=(a,b)=>['left','top','width','height'].every(k=>Math.abs(a[k]-b[k])<=1);
   const cancel=()=>{
     if(!visualLayerDrag)return;visualLayerDrag=null;
@@ -3877,7 +3764,6 @@ function initMotionUI(){
     try{const next=fn(project(),c);if(next!==project()){previewStop();commit(next);}}catch(e){status(errorText(e));}};
   u.effects.addEventListener('click',()=>apply((p,c)=>{
     const dissolve=number(u.dissolve),previous=p.clips[p.clips.indexOf(c)-1];
-    if(dissolve&&previous?.advancedGrade)throw new Error('Reset the previous clip’s advanced grade before applying a cross-dissolve.');
     return editorCore.editVisualEffects(p,c.id,{fadeIn:number(u.fadeIn),fadeOut:number(u.fadeOut),dissolve});
   }));
   const loadAt=time=>{const c=current();if(!c)return;const m=editorCore.motionAt(c,time);u.time.value=String(time);u.zoom.value=String(m.zoom*100);u.x.value=String(m.x*100);u.y.value=String(m.y*100);};
@@ -3892,7 +3778,7 @@ function commit(next,id=selected,reload=false){
   if(typeof editorCore!=='undefined'&&editorCore.pruneMediaBins61)next=editorCore.pruneMediaBins61(next);
   const retainAudioPreview=canRetainAudioPreview85(next,id);
   if(typeof duplicateReview61!=='undefined')duplicateReview61=null;
-  invalidateAdvancedPreview();
+  
   discardDraftDownload();invalidateAutoEdit('Project changed. Analyze for new suggestions.');
   if(!sequenceRun&&typeof stopIndependentAudio==='function')stopIndependentAudio();
   if(sequenceRun)previewStop();
@@ -3934,7 +3820,7 @@ function edit(patch){if(!current()||busy()||loading||!previewReady)return;try{co
 $('files').onchange=async()=>{
   const files=Array.from($('files').files||[]);$('files').value='';
   if(!files.length||busy())return;
-  invalidateAdvancedPreview();previewStop();previewAbort?.abort();loading=false;previewReady=false;
+  previewStop();previewAbort?.abort();loading=false;previewReady=false;
   const controller=new AbortController();importAbort=controller;const token=generation;
   sync();let next=project(),last=null,ok=0,attempted=0,failures=[];
   if($('importProgress')){$('importProgress').max=files.length;$('importProgress').value=0;}
@@ -3985,7 +3871,6 @@ $('cancelImport')?.addEventListener('click',()=>{
 async function playCurrent(run=null){
   if(busy()||loading||!previewReady||!current()||document.hidden||(run&&sequenceRun!==run))return false;
   if(typeof previewDissolveError!=='undefined'&&previewDissolveError){status('Playback held: '+previewDissolveError+' Remove the dissolve or select the clip again.');return false;}
-  if(Object.hasOwn(current(),'advancedGrade')){status('Advanced grade is paused-frame preview only. Reset it to play.');return false;}
   if(typeof waveJob!=='undefined'&&waveJob)resetWaveform(audioUI(),'Waveform inspection cancelled for playback.');
   sequenceCompleted=false;syncProjectTransport();
   const c=current(),controller=previewAbort,nonce=++playNonce;
@@ -3995,7 +3880,7 @@ async function playCurrent(run=null){
     if(audioReady&&!await audioReady)throw new Error('Audio mixing is unavailable in this browser.');
     if(player.currentTime<c.start||player.currentTime>=c.end-.01)await seekVideo(player,c.start,controller?.signal);
     if(!active())return false;applyPreviewRate(clipSpeed(c));await player.play();
-    if(!active()){if(nonce===playNonce||document.hidden||!previewReady||Object.hasOwn(current()||{},'advancedGrade'))player.pause();return false;}
+    if(!active()){if(nonce===playNonce||document.hidden||!previewReady)player.pause();return false;}
     if(player.playbackRate!==clipSpeed(c))throw new Error('This browser cannot preview the selected speed.');
     if(typeof syncAudioPreview==='function'&&!syncAudioPreview())return false;
     if(typeof syncAudioUI==='function')syncAudioUI();
@@ -4018,7 +3903,6 @@ $('play').onclick=()=>{
 $('playProject')?.addEventListener('click',()=>{
   if(sequenceRun){previewStop();return;}
   if(busy()||loading||document.hidden)return;
-  if(project().clips.some(clip=>Object.hasOwn(clip,'advancedGrade'))){status('Project playback is unavailable with advanced grades.');return;}
   const first=timeline().segments[0];if(!first)return;
   previewStop();const run={project:project(),transitioning:true};if(typeof primeAudioPreview==='function')run.audioReady=primeAudioPreview();sequenceRun=run;syncProjectTransport();
   void playSequencePart(run,first);
@@ -4039,10 +3923,10 @@ $('projectSeek')?.addEventListener('change',()=>{
     if(position)void choose(position.segment.clipId,{time:position.sourceTime});
   }catch(e){status(errorText(e));syncProjectTransport();}
 });
-$('seek').oninput=()=>{if(!current()||busy()||loading||!previewReady)return;invalidateAdvancedPreview();previewStop();player.currentTime=Number($('seek').value);if(!player.seeking&&Object.hasOwn(current(),'advancedGrade'))paint();};
+$('seek').oninput=()=>{if(!current()||busy()||loading||!previewReady)return;previewStop();player.currentTime=Number($('seek').value);};
 player.addEventListener('pause',()=>{if(player.paused){stopIndependentAudio();syncAudioUI();syncVisualLayerUI();}});
 const jump93={id:0,shown:null,before:null,to:null,out:0,away:false,owed:false,tries:0,timer:null,last:null};
-player.addEventListener('seeking',()=>{if(jump93.to===null)visualLayerDrag=null;stopIndependentAudio();if(current()&&Object.hasOwn(current(),'advancedGrade'))invalidateAdvancedPreview();});
+player.addEventListener('seeking',()=>{if(jump93.to===null)visualLayerDrag=null;stopIndependentAudio();});
 // Safari can say that a jump is done before it hands over the new picture. Drawn
 // only then, the preview would keep showing the old moment: draw again when the
 // picture is really there. Now and then it never comes, or comes from the wrong
@@ -4073,7 +3957,7 @@ player.addEventListener('seeked',()=>{
   x.owed=x.to!==null||!early&&restJump93()&&glow93(player)<=2&&glow93(canvas)>4;if(!x.owed){paint();x.owed=early;}
   x.timer=setTimeout(checkJump93,early?150:600);
 });
-function restJump93(){return player.paused&&!player.seeking&&player.readyState>=2&&previewReady&&!loading&&!busy()&&!sequenceRun&&!document.hidden&&!Object.hasOwn(current()??{},'advancedGrade');}
+function restJump93(){return player.paused&&!player.seeking&&player.readyState>=2&&previewReady&&!loading&&!busy()&&!sequenceRun&&!document.hidden;}
 function checkJump93(wait=0){
   const x=jump93,done=()=>{x.to=null;if(x.owed){x.owed=false;if(player.paused&&!player.seeking)paint();}
     // The detour's picture can outlast the report of the right one.
@@ -4092,8 +3976,7 @@ function checkJump93(wait=0){
 for(const type of ['pointerdown','keydown','click'])window.addEventListener(type,()=>{const x=jump93;clearTimeout(x.timer);if(x.away){x.away=false;player.currentTime=x.to;}},true);
 player.addEventListener('ended',finishClip);
 player.addEventListener('loadeddata',()=>{if(!loading&&previewReady&&current())paint();});
-player.addEventListener('timeupdate',()=>{if(current()&&Object.hasOwn(current(),'advancedGrade'))syncAdvancedPreviewDisplay();});
-player.addEventListener('play',()=>{visualLayerDrag=null;syncVisualLayerUI();if(current()&&Object.hasOwn(current(),'advancedGrade')){previewStop();paint();}});
+player.addEventListener('play',()=>{visualLayerDrag=null;syncVisualLayerUI();});
 // Every browser canvas, and so every export here, has normal range. Say so when
 // a clip in the project is HDR; the answer is kept with the opened file.
 const hdr93=new WeakMap();
@@ -4170,7 +4053,7 @@ function browseHistory(delta){
   const next=history[cursor+delta],id=next.clips.some(c=>c.id===selected)?selected:next.clips[0]?.id??null;
   const retainAudioPreview=canRetainAudioPreview85(next,id);
   discardDraftDownload();invalidateAutoEdit('Project history changed. Analyze again.');
-  if(retainAudioPreview){previewStop();invalidateAdvancedPreview();discardResult();cursor+=delta;refreshRetainedAudioPreview85();return;}
+  if(retainAudioPreview){previewStop();discardResult();cursor+=delta;refreshRetainedAudioPreview85();return;}
   cursor+=delta;void choose(id);
 }
 $('undo').onclick=()=>browseHistory(-1);$('redo').onclick=()=>browseHistory(1);
@@ -4193,7 +4076,7 @@ function clear(event){
   if(typeof releaseEffectsRender==='function')releaseEffectsRender();if(typeof effectsAnalysis!=='undefined')effectsAnalysis=null;
   if(typeof translationCheck!=='undefined'){translationCheck?.abort();translationCheck=null;}
   if(typeof previewDissolve!=='undefined'){previewDissolve?.frames.forEach(f=>f.close());previewDissolve=null;previewDissolveError=null;}
-  invalidateAdvancedPreview();cancelDraft('Draft operation discarded.');discardDraftDownload();interruptAutoEdit('Project discarded.');generation++;if(typeof releaseExportWake66==='function'&&typeof exportWakeLease66!=='undefined')releaseExportWake66(exportWakeLease66);previewAbort?.abort();importAbort?.abort();exportAbort?.abort();previewAbort=importAbort=exportAbort=null;
+  cancelDraft('Draft operation discarded.');discardDraftDownload();interruptAutoEdit('Project discarded.');generation++;if(typeof releaseExportWake66==='function'&&typeof exportWakeLease66!=='undefined')releaseExportWake66(exportWakeLease66);previewAbort?.abort();importAbort?.abort();exportAbort?.abort();previewAbort=importAbort=exportAbort=null;
   previewStop();if(typeof resetWaveform==='function')resetWaveform(audioUI());unload(player);for(const s of sources.values()){URL.revokeObjectURL(s.url);s.bitmap?.close();s.frames?.forEach(f=>f.close());}sources.clear();
   if(typeof audioWaveCache!=='undefined'){audioWaveCache.clear();audioWaveRevision++;}
   history=[newProject()];cursor=0;selected=null;loading=false;previewReady=false;lastPaintedPreviewTime85=null;previewFrameOwner=previewFrameSize=null;discardResult();canvas.width=640;canvas.height=360;
@@ -4233,7 +4116,7 @@ async function exportThroughBreaks92(p,plan,mime,signal,onProgress){
 // Closing the page would lose a running export.
 window.addEventListener('beforeunload',event=>{if(exportKeeps92){event.preventDefault();event.returnValue='';}});
 window.addEventListener('pagehide',clear);
-document.addEventListener('visibilitychange',()=>{if(document.hidden){if(typeof releaseExportWake66==='function'&&typeof exportWakeLease66!=='undefined')releaseExportWake66(exportWakeLease66);if(typeof flushRecovery63==='function')void flushRecovery63();if(typeof flushAutosave90==='function')void flushAutosave90();if(typeof effectsJob!=='undefined')effectsJob?.abort();if(typeof smartJob!=='undefined')smartJob?.abort();if(typeof transcriptJob!=='undefined')transcriptJob?.abort();if(typeof translationCheck!=='undefined'){translationCheck?.abort();translationCheck=null;}if(typeof captionRecognitionJob!=='undefined')captionRecognitionJob?.abort();if(typeof cancelSubtitleTrim==='function')cancelSubtitleTrim();invalidateAdvancedPreview();previewStop();if(!(typeof exportKeeps92!=='undefined'&&exportKeeps92))exportAbort?.abort();if(analysisAbort||autoEditResult)interruptAutoEdit('Auto Edit cleared when page was hidden. Analyze again.');}else if(current()&&Object.hasOwn(current(),'advancedGrade'))paint();if(typeof syncExportAvailability68==='function')syncExportAvailability68();syncAutoEdit();syncAdvancedUI();syncTimelineEdits();if(typeof syncProjectTransport==='function')syncProjectTransport();if(typeof syncAudioUI==='function')syncAudioUI();if(typeof syncVisualLayerUI==='function')syncVisualLayerUI();if(typeof syncTranscriptUI==='function')syncTranscriptUI();if(typeof syncSmartUI==='function')syncSmartUI();if(typeof syncEffectsUI==='function')syncEffectsUI();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){if(typeof releaseExportWake66==='function'&&typeof exportWakeLease66!=='undefined')releaseExportWake66(exportWakeLease66);if(typeof flushRecovery63==='function')void flushRecovery63();if(typeof flushAutosave90==='function')void flushAutosave90();if(typeof effectsJob!=='undefined')effectsJob?.abort();if(typeof smartJob!=='undefined')smartJob?.abort();if(typeof transcriptJob!=='undefined')transcriptJob?.abort();if(typeof translationCheck!=='undefined'){translationCheck?.abort();translationCheck=null;}if(typeof captionRecognitionJob!=='undefined')captionRecognitionJob?.abort();if(typeof cancelSubtitleTrim==='function')cancelSubtitleTrim();previewStop();if(!(typeof exportKeeps92!=='undefined'&&exportKeeps92))exportAbort?.abort();if(analysisAbort||autoEditResult)interruptAutoEdit('Auto Edit cleared when page was hidden. Analyze again.');}else if(current()&&Object.hasOwn(current(),'advancedGrade'))paint();if(typeof syncExportAvailability68==='function')syncExportAvailability68();syncAutoEdit();syncAdvancedUI();syncTimelineEdits();if(typeof syncProjectTransport==='function')syncProjectTransport();if(typeof syncAudioUI==='function')syncAudioUI();if(typeof syncVisualLayerUI==='function')syncVisualLayerUI();if(typeof syncTranscriptUI==='function')syncTranscriptUI();if(typeof syncSmartUI==='function')syncSmartUI();if(typeof syncEffectsUI==='function')syncEffectsUI();});
 
 // Real-time recording is not an offline renderer: fail closed on material
 // gaps or decoder interruptions instead of exporting a stretched/frozen frame.
@@ -4693,7 +4576,7 @@ async function renderExport82(p,plan,mime,signal,onProgress){
   if(!plan.offline52&&!signal.aborted&&!document.hidden&&(editorCore.prefersExact91(plan)||plan.light95||await lighter93())){
     let exact=null;try{const x=await exactPlan();if(await x.can(format))exact=x.exact;else if(plan.autoFormat87&&(onlyExact||!plainMp4)&&await x.can(format==='mp4'?'webm':'mp4')){exact=x.exact;format=format==='mp4'?'webm':'mp4';}}catch{}
     signalCheck(signal);
-    if(plan.light95&&!exact)throw new Error('This device cannot save light changes in this format and size. Choose Automatic or a smaller size, or reset the light sliders. No file was saved.');
+    if(plan.light95&&!exact)throw new Error('This device cannot save light changes or advanced colours in this format and size. Choose Automatic or a smaller size, or reset them. No file was saved.');
     if(plan.exactOnly92&&!exact)throw new Error('This device cannot export a changed speed in this format and size. Choose Automatic or a smaller size, or set clips and tracks to 1x. No file was saved.');
     if(exact){
       status((typeof exportAgain93!=='undefined'&&exportAgain93?'The page was left, so the export starts again. ':'')+'Rendering every picture with exact timing. This can take longer than the video. Keep this page open.');
@@ -4702,7 +4585,7 @@ async function renderExport82(p,plan,mime,signal,onProgress){
     }
   }
   // Never record what only exact rendering can mix or draw in time.
-  if(plan.light95&&!plan.offline52)throw new Error('Keep this page open and visible to save light changes. No file was saved.');
+  if(plan.light95&&!plan.offline52)throw new Error('Keep this page open and visible to save light changes or advanced colours. No file was saved.');
   if(plan.exactOnly92)throw new Error('Keep this page open and visible to export a changed speed. No file was saved.');
   try{const done=await render(plan,mime,signal,onProgress);return !plan.offline52&&await lighter93()?{...done,lighter93:true}:done;}
   catch(error){
@@ -5187,7 +5070,7 @@ function syncTextUI(force=false){
   if(!$('textPanel')||typeof editorCore.setTextCue!=='function')return;
   const c=current(),p=project(),blocked=busy()||loading||!previewReady;
   if(subtitleDownloadOwner&&subtitleDownloadOwner!==p)releaseSubtitleDownload();
-  canvas.classList.toggle('text-draggable',!!c?.textCues?.length&&!blocked&&!c.advancedGrade);
+  canvas.classList.toggle('text-draggable',!!c?.textCues?.length&&!blocked);
   $('textPanel').hidden=!c;if(!c){textOwner=null;textSelection=null;if($('captionReview60'))syncCaptionReview60();return;}
   if(force||textOwner!==c){
     const same=textOwner?.id===c.id;textOwner=c;
@@ -5226,7 +5109,7 @@ function cancelTextDrag(repaint=true){
   if(repaint&&d&&textCanEdit()&&player.paused)paint();
 }
 function initTextDrag(){
-  const valid=d=>textCanEdit()&&player.paused&&!player.seeking&&current()===d.clip&&project()===d.owner&&!d.clip.advancedGrade&&Math.abs(player.currentTime-d.time)<=.01&&canvas.width===d.width&&canvas.height===d.height;
+  const valid=d=>textCanEdit()&&player.paused&&!player.seeking&&current()===d.clip&&project()===d.owner&&Math.abs(player.currentTime-d.time)<=.01&&canvas.width===d.width&&canvas.height===d.height;
   const rectEqual=(a,b)=>['left','top','width','height'].every(k=>Math.abs(a[k]-b[k])<=1);
   canvas.addEventListener('pointerdown',e=>{
     const c=current(),h=textPreviewHits;if(e.button!==0||e.isPrimary===false||textLayerDrag||!c||!h||h.owner!==project()||h.clip!==c||Math.abs(h.time-player.currentTime)>.01||canvas.hidden)return;
@@ -5394,7 +5277,7 @@ function colorSample47(source,w,h){
   g.clearRect(0,0,sw,sh);g.drawImage(source,0,0,sw,sh);return {pixels:g.getImageData(0,0,sw,sh).data,width:sw,height:sh};
 }
 function paintScope47(c,force=false){
-  const el=$('fxScopeCanvas');if(!el)return;const enabled=$('fxScopeEnabled').checked&&!!c&&!c.advancedGrade&&!canvas.hidden&&!loading&&previewReady&&!busy();el.hidden=!enabled;
+  const el=$('fxScopeCanvas');if(!el)return;const enabled=$('fxScopeEnabled').checked&&!!c&&!canvas.hidden&&!loading&&previewReady&&!busy();el.hidden=!enabled;
   if(!enabled||!force&&!player.paused&&performance.now()-scopeLast47<250)return;
   scopeLast47=performance.now();const g=el.getContext('2d');if(!g)return;
   try{

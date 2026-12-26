@@ -156,7 +156,7 @@ test('advanced grade draft v2 preserves canonical nonneutral grade and v1 remain
  assert.ok(restored.clips.every(c=>Object.isFrozen(c.advancedGrade)));
  assert.notEqual(restored.clips[0].advancedGrade,restored.clips[1].advancedGrade);
  const single=core.editClip(p,'c1',{speed:1}),roundtrip=parseVideoDraft(serializeVideoDraft(single)).project;
- assert.equal(core.originalCopyPlan(roundtrip),null);assert.throws(()=>core.sequenceRenderPlan(roundtrip),/Advanced grade export is held/);
+ assert.equal(core.originalCopyPlan(roundtrip),null);assert.deepEqual(core.sequenceRenderPlan(roundtrip).segments.map(s=>s.clip.advancedGrade),roundtrip.clips.map(c=>c.advancedGrade));
  const clean=core.editClip(p,'c1',{speed:1,grade:core.NEUTRAL,advancedGrade:core.ADVANCED_GRADE_NEUTRAL});
  assert.equal(serializeVideoDraft(clean),legacy);
 });
