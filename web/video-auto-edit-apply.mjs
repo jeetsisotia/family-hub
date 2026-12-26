@@ -3,7 +3,7 @@
 // a more recent edit, even if its values happen to be equal. No rendering,
 // storage, upload, hidden effects or changes to source files occur here.
 import {AUTO_EDIT_LIMITS,AUTO_EDIT_PRESETS} from './video-auto-edit.mjs';
-import {NEUTRAL,validateSource,clipSpeed,clipAdvancedGrade,editClip,buildTimeline,setProjectAspect,mediaBinName61,pruneMediaBins61} from './video-editor-core.mjs';
+import {NEUTRAL,validateSource,clipSpeed,clipAdvancedGrade,editClip,buildTimeline,setProjectAspect,mediaBinName61,pruneMediaBins61,validateFraming93} from './video-editor-core.mjs';
 
 const EPS=1e-9;
 const PROJECT_KEYS=['clips'],CLIP_KEYS=['id','source','start','end','grade','volume','title'];
@@ -58,7 +58,7 @@ function captureClips(project){
   if(Object.hasOwn(project,'aspect'))setProjectAspect(project,project.aspect);
   const clips=new Map(),sources=new Map();
   for(const [index,value] of project.clips.entries()){
-    const clip=exactObject(value,CLIP_KEYS,['speed','advancedGrade'],'clip');
+    const clip=exactObject(value,CLIP_KEYS,['speed','advancedGrade','framing'],'clip');
     project.clips[index]=clip;
     const id=identifier(clip.id);
     if(clips.has(id))fail('duplicate clip ID');
@@ -71,6 +71,8 @@ function captureClips(project){
     clip.grade=exactObject(clip.grade,Object.keys(NEUTRAL),[],'grade');
     for(const value of Object.values(clip.grade))number(value,-100,100,'grade');
     if(Object.hasOwn(clip,'advancedGrade'))clip.advancedGrade=clipAdvancedGrade(clip);
+    // Only the whole picture, enlarged: other framings depend on the shape, which Auto Edit may change.
+    if(Object.hasOwn(clip,'framing')&&(clip.framing=validateFraming93(clip)).mode!=='enlarge')fail('framing');
     number(clip.volume,0,1,'volume');
     if(typeof clip.title!=='string'||clip.title.length>120)fail('title');
     const speed=clipSpeed(clip);

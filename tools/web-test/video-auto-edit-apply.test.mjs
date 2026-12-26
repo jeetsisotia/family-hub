@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  addClip,editClip,splitClip,newProject,setProjectAspect,appendHistory,
+  addClip,addClipFitted98,setFraming93,editClip,splitClip,newProject,setProjectAspect,appendHistory,
   unreferencedSourceIds,buildTimeline,exportPlan,sequenceExportPlan,originalCopyPlan,
 } from '../../web/video-editor-core.mjs';
 import {analyzeClipFrames,suggestAutoEdits} from '../../web/video-auto-edit.mjs';
@@ -224,4 +224,12 @@ test('W56 reviewed subset validates, closes timeline gaps, preserves optional fr
  for(const invalid of [[false,false,false],[true],['true',false,true],new Array(3)])assert.throws(()=>reviewAutoEdit56(p,p,draft,0,invalid));
  assert.throws(()=>reviewAutoEdit56(copy(p),p,draft,0,selection),/stale/);
  const bad=copy(draft);bad.variants[0].segments[0].sourceId='wrong';assert.throws(()=>reviewAutoEdit56(p,p,bad,0,selection));
+});
+
+test('W98 Auto Edit keeps an enlarged small video enlarged and still refuses other framings',()=>{
+ let p=addClipFitted98(project(),{...source,id:'small',width:640,height:360},'c2');assert.equal(p.clips[1].framing.mode,'enlarge');
+ deepFreeze(p);const intervals=[['c1',1,3],['c2',2,4]];
+ const next=applyAutoEditSuggestion(p,p,proposal(p,intervals),0);
+ assert.deepEqual(next.clips.map(c=>c.framing?.mode),[undefined,'enlarge']);assert.equal(Object.hasOwn(next.clips[0],'framing'),false);
+ for(const framing of [{mode:'fill',x:.5,y:.5},{mode:'blur'}]){const other=setFraming93(p,'c2',framing);assert.throws(()=>applyAutoEditSuggestion(other,other,proposal(other,intervals),0),/framing/);}
 });

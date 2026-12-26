@@ -78,6 +78,7 @@ output { font-variant-numeric:tabular-nums; font-size:13px; color:var(--muted); 
 .visual-track .visual-clip { flex:0 0 auto; min-width:0; max-width:100%; padding:0; border-radius:0; border:0; box-shadow:inset 0 0 0 1px #514860; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; display:block; background:#353049; color:var(--text); font-size:12px; }
 .visual-track .visual-clip[aria-pressed="true"] { background:#5d4385; box-shadow:inset 0 0 0 2px var(--accent); }
 .visual-track .visual-clip[data-thumbnail] { background-size:cover; background-position:center; background-repeat:no-repeat; text-shadow:0 1px 3px #000; }
+.visual-track .visual-clip[data-strip98] { background-size:100% 100%; }
 .visual-track .visual-clip:focus-visible { outline:3px solid #fff; outline-offset:-3px; }
 .visual-handle-row { position:relative; height:46px; }
 .visual-handle { position:absolute; left:clamp(22px,var(--handle-pos,0%),calc(100% - 22px)); transform:translateX(-50%); width:44px; height:44px; min-height:44px; padding:0; background:var(--accent); color:var(--accent-ink); border-color:var(--accent); touch-action:none; cursor:ew-resize; z-index:1; }
