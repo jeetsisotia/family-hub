@@ -1023,6 +1023,9 @@ export function getRecordDefaults(type, { now = Date.now(), userName = "" } = {}
 }
 
 /** Hidden fields are neither required nor overwritten, as in Android buildRecord. */
+/** An entry of the phone's diary of symptoms and mood. The browser has no page for it, and its general form could share it. */
+export const isDiaryRecord = (row) => row?.type === "health" && String(row.category ?? "").trim() === "Diary";
+
 export function isRecordFieldVisible(type, key, values = {}) {
   const condition = specFor(type).fieldMeta?.[key]?.when;
   if (!condition) return true;

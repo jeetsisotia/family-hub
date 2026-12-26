@@ -14,8 +14,9 @@ import java.time.ZoneId
  */
 object LabReportText {
     data class Row(val line: String, val name: String, val found: Map<String, List<Reading>>) {
-        /** The line has a limit such as "<130" that is not one plain number: the person has to enter it. */
-        val limitToType: Boolean get() = Regex("[<>≤≥]\\d").containsMatchIn(line)
+        /** The line has a limit such as "<130" that was not taken as a range: the person has to enter it. */
+        val limitToType: Boolean get() = Regex("[<>≤≥]\\d").containsMatchIn(line) ||
+            Regex("[<>≤≥]\\s?=?\\s?\\d").containsMatchIn(line) && found[LabRecords.LOW].isNullOrEmpty() && found[LabRecords.HIGH].isNullOrEmpty()
     }
     data class Report(val name: String, val dates: List<Reading>, val rows: List<Row>)
 
@@ -31,6 +32,7 @@ object LabReportText {
     private val UNIT_WORDS = setOf("%", "fl", "pg", "ratio", "index", "sec", "secs", "seconds", "mm", "iu", "u", "cells", "g%", "gm%", "mg%")
     private val NOT_A_TEST = Regex("^(page|age|phone|mobile|tel|fax|pin|date|time|sample|specimen|id|reg|registration|ref|reference|uhid|barcode|address|patient|name|bill|invoice|collected|reported|received|printed|dob|sex|gender|doctor|dr)\\b", RegexOption.IGNORE_CASE)
 
+    private val ESR = Regex("mm\\s?/\\s?1\\s?st\\s?(?:hour|hr|h)\\b", RegexOption.IGNORE_CASE)
     private val SHORT_NAME = Regex("[A-Z]\\d{1,2}")      // T3, T4
     private val AFTER = Regex("\\)?\\s*(?:(?:[HL]|\\*(?!\\s?10)|High|Low)(?=\\s|$)\\s*)?", RegexOption.IGNORE_CASE)
 
@@ -73,14 +75,20 @@ object LabReportText {
         // A name can end in a number (CA 125), so with numbers side by side the name is a choice too.
         val names = numbers.subList(start, withUnit + 1).map(::nameBefore).filter { n -> (n.count { it.isLetter() } >= 2 || SHORT_NAME.matches(n)) && n.length <= 60 && !DATE.containsMatchIn(n) }.distinct()
         if (names.isEmpty()) return null
+        // "Base Excess - 2.5": the dash can be a minus.
+        if (names.any { Regex("\\bexcess\\b", RegexOption.IGNORE_CASE).containsMatchIn(it) } && Regex("[-–—]\\s?$").containsMatchIn(line.substring(0, first.range.first))) return null
         val tail = line.substring(first.range.last + 1)
-        val units = (FACTOR.findAll(tail).map { it.groupValues[1] } + FACTOR.replace(tail, " ").split(' ').map { it.trim('(', ')', '[', ']', ',', ';') }.filter(::isUnit)).toList().distinctBy { it.lowercase() }
+        val esr = ESR.find(tail)?.value
+        val units = if (esr != null) listOf(esr) else (FACTOR.findAll(tail).map { it.groupValues[1] } + FACTOR.replace(tail, " ").split(' ').map { it.trim('(', ')', '[', ']', ',', ';') }.filter(::isUnit)).toList().distinctBy { it.lowercase() }
         fun of(values: List<String>) = values.map { Reading(it, line) }
         val single = if (ranges.isEmpty()) tail else ""
+        // "< 100 Optimal 100 - 129 Near optimal": steps, not one range. A good value would count as too low, so the person enters it.
+        val steps = ranges.isNotEmpty() && (UP_TO.containsMatchIn(tail) || FROM.containsMatchIn(tail))
+        val range = if (steps) emptyList() else ranges
         return Row(line, names.first(), mapOf(
             CapturedLabResult.NAME to of(names), LabRecords.VALUE to of(candidates.map { it.value }), LabRecords.UNIT to of(units),
-            LabRecords.LOW to of(ranges.map { it.groupValues[1] } + FROM.findAll(single).map { it.groupValues[1] }),
-            LabRecords.HIGH to of(ranges.map { it.groupValues[2] } + UP_TO.findAll(single).map { it.groupValues[1] }),
+            LabRecords.LOW to of(range.map { it.groupValues[1] } + FROM.findAll(single).map { it.groupValues[1] }),
+            LabRecords.HIGH to of(range.map { it.groupValues[2] } + UP_TO.findAll(single).map { it.groupValues[1] }),
         ))
     }
 
