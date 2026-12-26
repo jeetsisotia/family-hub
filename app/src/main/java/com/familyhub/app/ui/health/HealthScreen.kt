@@ -262,7 +262,7 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
     val board = env.members.filter { it.status == "ACTIVE" && it.dailyStepDate == today && (it.dailyStepCount ?: 0L) > 0 }
         .sortedByDescending { it.dailyStepCount ?: 0L }
 
-    var readingReport by remember(env.uid) { mutableStateOf(false) }
+    var readingReport by reportWork(env.uid).active
     if (readingReport) { ReportCaptureScreen(env, items, zone) { readingReport = false }; return }
 
     Column(modifier = Modifier.fillMaxSize()) {

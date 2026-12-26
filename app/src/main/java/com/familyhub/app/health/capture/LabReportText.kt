@@ -20,15 +20,23 @@ object LabReportText {
     data class Report(val name: String, val dates: List<Reading>, val rows: List<Row>)
 
     private const val NUM = "\\d[\\d,]*(?:\\.\\d+)?"
-    private val VALUE = Regex("(?<=\\s)$NUM(?=\\s|%|$)")
+    /** "x 10^3/uL": the factor is a part of the unit. Without it the number is wrong by a thousand. */
+    private val FACTOR = Regex("[x×*]\\s?((?:1,?000|10\\s?(?:\\^|\\*\\*?|e)?\\s?[\\d³⁶⁹]{1,2})\\s?/\\s?[a-zµμ]+[\\d³]?)(?=\\s|$|[,;)\\]])", RegexOption.IGNORE_CASE)
+    private val VALUE = Regex("(?<=[\\s(])$NUM(?=[\\s%)]|$)")
+    /** A result with a sign directly before the next number: "<0.5 1.2 mg/L". The plain number may be the older one, so the line is left to the person. */
+    private val SIGNED_BEFORE = Regex("[<>≤≥]\\s?=?\\s?$NUM\\s*\\(?$")
     private val RANGE = Regex("(?<![\\d.,/<>≤≥-])($NUM)\\s*(?:-|–|—|to)\\s*($NUM)(?![\\d.,/-]*\\d)", RegexOption.IGNORE_CASE)
     private val UP_TO = Regex("(?:<|≤|\\bup\\s?to\\b|\\bless than\\b|\\bbelow\\b)\\s*=?\\s*($NUM)", RegexOption.IGNORE_CASE)
     private val FROM = Regex("(?:>|≥|\\bmore than\\b|\\babove\\b)\\s*=?\\s*($NUM)", RegexOption.IGNORE_CASE)
     private val UNIT_WORDS = setOf("%", "fl", "pg", "ratio", "index", "sec", "secs", "seconds", "mm", "iu", "u", "cells", "g%", "gm%", "mg%")
     private val NOT_A_TEST = Regex("^(page|age|phone|mobile|tel|fax|pin|date|time|sample|specimen|id|reg|registration|ref|reference|uhid|barcode|address|patient|name|bill|invoice|collected|reported|received|printed|dob|sex|gender|doctor|dr)\\b", RegexOption.IGNORE_CASE)
 
+    private val SHORT_NAME = Regex("[A-Z]\\d{1,2}")      // T3, T4
+    private val AFTER = Regex("\\)?\\s*(?:(?:[HL]|\\*(?!\\s?10)|High|Low)(?=\\s|$)\\s*)?", RegexOption.IGNORE_CASE)
+
     private fun isUnit(token: String): Boolean {
         val t = token.trim('(', ')', '[', ']', ',', ';')
+        if (Regex("/[a-zµμ]{2,10}\\d?", RegexOption.IGNORE_CASE).matches(t)) return !t.contains("male", true)      // "/cumm", "/HPF"
         return t.lowercase() in UNIT_WORDS || (t.length <= 20 && '/' in t && t.any { it.isLetter() } && !t.startsWith('/') && !t.endsWith('/'))
     }
 
@@ -37,23 +45,36 @@ object LabReportText {
         return Report(names(lines), dates(lines, today), lines.mapNotNull(::row).distinctBy { it.line }.take(200))
     }
 
-    /** One result line, or null. */
+    /**
+     * One result line, or null. Reports can print an older result beside the current one, in either order. So every plain number that could
+     * be the result is offered, and none is chosen: numbers standing next to each other, and any number after the first.
+     */
     fun row(line: String): Row? {
         if (line.length > 200 || !line.first().isLetterOrDigit() || NOT_A_TEST.containsMatchIn(line)) return null
         val ranges = RANGE.findAll(line).toList()
-        val candidates = VALUE.findAll(line).filter { v ->
-            if (ranges.any { v.range.first in it.range }) return@filter false
-            val rest = line.substring(v.range.last + 1).trim()
-            // "H", "L" or "*" may stand between the number and what follows.
-            val after = rest.replace(Regex("^(?:[HL*]|High|Low)(?=\\s|$)\\s*", RegexOption.IGNORE_CASE), "")
-            after.isNotEmpty() && (isUnit(after.substringBefore(' ')) || ranges.any { it.range.first == line.length - after.length } || UP_TO.matchesAt(after, 0) || FROM.matchesAt(after, 0))
-        }.toList()
-        val first = candidates.firstOrNull() ?: return null
-        fun nameBefore(v: MatchResult) = line.substring(0, v.range.first).trim().replace(Regex("(?:\\s+(?:[HL*]|High|Low))$"), "").trim(' ', ':', '-', '*', '.')
-        val names = candidates.map(::nameBefore).filter { n -> n.count { it.isLetter() } >= 2 && n.length <= 60 }.distinct()
+        val factors = FACTOR.findAll(line).toList()
+        val taken = ranges.map { it.range } + factors.map { it.range } + DATE.findAll(line).map { it.range } +
+            UP_TO.findAll(line).map { it.range } + FROM.findAll(line).map { it.range }
+        val numbers = VALUE.findAll(line).filter { v -> taken.none { v.range.first in it } }.toList()
+        // Where the text after a number starts. "H", "L", "*" or a bracket may stand between the number and what follows.
+        fun next(v: MatchResult) = AFTER.matchAt(line, v.range.last + 1)?.let { it.range.last + 1 } ?: (v.range.last + 1)
+        fun hasUnitOrRange(v: MatchResult): Boolean {
+            val at = next(v)
+            return at < line.length && (isUnit(line.substring(at).substringBefore(' ')) || (ranges + factors).any { it.range.first == at } || UP_TO.matchesAt(line, at) || FROM.matchesAt(line, at))
+        }
+        var start = numbers.indexOfFirst(::hasUnitOrRange)
+        if (start < 0) return null
+        val withUnit = start
+        while (start > 0 && next(numbers[start - 1]).let { at -> at == numbers[start].range.first || at + 1 == numbers[start].range.first && line[at] == '(' }) start--
+        val candidates = numbers.drop(start)
+        val first = candidates.first()
+        if (SIGNED_BEFORE.containsMatchIn(line.substring(0, first.range.first))) return null
+        fun nameBefore(v: MatchResult) = line.substring(0, v.range.first).replace(DATE_AT_END, "").trim(' ', '(').replace(Regex("(?:\\s+(?:[HL*]|High|Low))$"), "").trim(' ', ':', '-', '*', '.')
+        // A name can end in a number (CA 125), so with numbers side by side the name is a choice too.
+        val names = numbers.subList(start, withUnit + 1).map(::nameBefore).filter { n -> (n.count { it.isLetter() } >= 2 || SHORT_NAME.matches(n)) && n.length <= 60 && !DATE.containsMatchIn(n) }.distinct()
         if (names.isEmpty()) return null
         val tail = line.substring(first.range.last + 1)
-        val units = tail.split(' ').map { it.trim('(', ')', '[', ']', ',', ';') }.filter(::isUnit).distinctBy { it.lowercase() }
+        val units = (FACTOR.findAll(tail).map { it.groupValues[1] } + FACTOR.replace(tail, " ").split(' ').map { it.trim('(', ')', '[', ']', ',', ';') }.filter(::isUnit)).toList().distinctBy { it.lowercase() }
         fun of(values: List<String>) = values.map { Reading(it, line) }
         val single = if (ranges.isEmpty()) tail else ""
         return Row(line, names.first(), mapOf(
@@ -78,6 +99,7 @@ object LabReportText {
 
     private const val MONTHS = "jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec"
     private val DATE = Regex("(?<!\\d)(?:(\\d{4})-(\\d{2})-(\\d{2})|(\\d{1,2})[/.-](\\d{1,2})[/.-](\\d{4}|\\d{2})|(\\d{1,2})[\\s/-]?($MONTHS)[a-z]*[\\s,/-]{0,2}(\\d{4}|\\d{2}))(?!\\d)", RegexOption.IGNORE_CASE)
+    private val DATE_AT_END = Regex("[\\s(]*(?:${DATE.pattern})[\\s)]*$", RegexOption.IGNORE_CASE)
     private val TAKEN = Regex("collect|sample|specimen|drawn", RegexOption.IGNORE_CASE)
     private val REPORTED = Regex("report|received|registered|registration|test date|^date", RegexOption.IGNORE_CASE)
 

@@ -38,12 +38,33 @@ fun main() {
     // Unclear stays open, with the choices
     check(fields("LDL Cholesterol 131 mg/dL <130") == listOf("LDL Cholesterol", "131", "mg/dL", "", "") && LabReportText.row("LDL 131 mg/dL <130")!!.limitToType, "\"<130\" is left for the person")
     check(fields("Glucose 5.8 mmol/L 104 mg/dL 70 - 100")!!.let { it[1] == "?5.8|104" && it[2] == "?mmol/L|mg/dL" }, "two numbers with units: the person chooses " + fields("Glucose 5.8 mmol/L 104 mg/dL 70 - 100"))
-    check(fields("Platelet Count 1,50,000 /cumm 150000 - 410000")?.get(1).let { it == null || it == "1,50,000" }, "commas are never taken out silently")
+    check(fields("Platelet Count 1,50,000 /cumm 150000-450000") == listOf("Platelet Count", "1,50,000", "/cumm", "150000", "450000"), "a unit that starts with /, and commas are never taken out silently")
+    // An older result beside the current one: never one of them alone
+    for ((line, name, value) in listOf(
+        Triple("Glucose 110 95 mg/dL 70-100", "?Glucose|Glucose 110", "?110|95"),
+        Triple("Glucose (12/11/2026) 110 95 mg/dL", "Glucose", "?110|95"),
+        Triple("Glucose 12/11/2026 110 H 95 mg/dL 70 - 100", "Glucose", "?110|95"),
+        Triple("Glucose 110 95 70 - 100", "?Glucose|Glucose 110", "?110|95"),
+        Triple("Glucose 110 95 102 mg/dL", "?Glucose|Glucose 110|Glucose 110 95", "?110|95|102"),
+        Triple("Glucose 110 (95) mg/dL", "?Glucose|Glucose 110", "?110|95"),
+        Triple("Glucose 110 mg/dL 70 - 100 95", "Glucose", "?110|95"),
+        Triple("Glucose 110 mg/dL 70 - 100 95 GOD-POD", "Glucose", "?110|95"),
+        Triple("Glucose 110 mg/dL 95 mg/dL", "Glucose", "?110|95"),
+        Triple("CA 125 12 U/mL", "?CA|CA 125", "?125|12"),
+        Triple("CA 125 12 U/mL 0 - 35", "?CA|CA 125", "?125|12"),
+    )) check(fields(line)?.let { it[0] == name && it[1] == value } == true, "$line -> ${fields(line)}")
+    check(fields("Glucose 110 mg/dL 12/11/2026")?.get(1) == "110" && fields("T3 1.2 ng/mL")?.get(0) == "T3", "a date is no older result, T3 is a name")
+    check(fields("CRP <0.5 1.2 mg/L") == null && fields("CRP < 0.5 1.2 mg/L 0 - 5") == null, "after \"<0.5\" the plain number is not offered alone " + fields("CRP < 0.5 1.2 mg/L 0 - 5"))
+    // The factor stays in the unit
+    for ((unit, want) in listOf("x 10^3/uL" to "10^3/uL", "x10^3/uL" to "10^3/uL", "x 10³/µL" to "10³/µL", "* 10^3 /uL" to "10^3 /uL", "x 1000/cumm" to "1000/cumm", "10*3/uL" to "10*3/uL", "X 10^9/L" to "10^9/L"))
+        check(fields("Platelets 150 $unit 150-450") == listOf("Platelets", "150", want, "150", "450"), "$unit -> ${fields("Platelets 150 $unit 150-450")}")
+    check(fields("Platelets 150 150-450 x 10^3/uL")?.get(2) == "10^3/uL", "the factor after the range")
+    check(fields("Platelets 1.5 lakh /cumm") == null && fields("Platelets 150 x 10^3") == null, "a factor that is not understood gives no number")
     // Vitamin D 25 OH: the 25 belongs to the name
     check(fields("Vitamin D 25 OH 30.1 ng/mL 30 - 100") == listOf("Vitamin D 25 OH", "30.1", "ng/mL", "30", "100"), "a number in the name " + fields("Vitamin D 25 OH 30.1 ng/mL 30 - 100"))
 
     // Not a result
-    for (line in listOf("Page 1 of 3", "Age 45 Years", "Prediabetes 5.7 - 6.4 %", "Blood Pressure 120/80 mmHg", "CRP <0.5 mg/L", "Culture Negative", "Mobile 98200 - 12345", "Sample ID 12345 mg/dL",
+    for (line in listOf("Page 1 of 3", "Age 45 Years", "Sita Rao 45 /F", "Sita Rao 45 /Female", "Pus Cells 2-3 /HPF", "Prediabetes 5.7 - 6.4 %", "Blood Pressure 120/80 mmHg", "CRP <0.5 mg/L", "Culture Negative", "Mobile 98200 - 12345", "Sample ID 12345 mg/dL",
         "Reported 20/12/2026 10:30", "Remarks: repeat after 3 months", "4.0 - 5.6 %", "7.1 %", "", "Glucose", "Ref 4 mg/dL"))
         check(LabReportText.read(line, today).rows.isEmpty(), "\"$line\" is not a result: ${LabReportText.read(line, today).rows}")
     check(LabReportText.row("x".repeat(180) + " 5 mg/dL 4 - 6 and more text here") == null, "long text is not a result")

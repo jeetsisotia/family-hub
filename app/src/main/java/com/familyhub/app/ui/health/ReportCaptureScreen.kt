@@ -1,7 +1,9 @@
 package com.familyhub.app.ui.health
 
+import android.content.ContextWrapper
 import android.net.Uri
 import android.widget.Toast
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -18,6 +20,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import com.familyhub.app.core.theme.GlassCard
 import com.familyhub.app.data.remote.Rec
 import com.familyhub.app.health.capture.CapturedField
@@ -40,6 +44,35 @@ private const val MAX_BYTES = 15 * 1024 * 1024
 private const val MAX_PAGES = 30
 
 /**
+ * What is being read and checked. It lives as long as the app's window, so it survives a change of theme, text size or language, but only
+ * in memory: nothing of the report is written to storage, and it is gone when Android closes the app or the person closes the page.
+ */
+internal class ReportWork : ViewModel() {
+    var uid = ""
+    val active = mutableStateOf(false)
+    val message = mutableStateOf("")
+    val locked = mutableStateOf<ByteArray?>(null)
+    val report = mutableStateOf<LabReportText.Report?>(null)
+    // One draft per line, made once: opening a line again continues it, and saving it twice writes one record.
+    val drafts = mutableStateOf<Map<LabReportText.Row, CapturedLabResult>>(emptyMap())
+    val saved = mutableStateOf<Set<LabReportText.Row>>(emptySet())
+    val openRow = mutableStateOf<LabReportText.Row?>(null)
+    val saving = mutableStateOf(false)
+
+    fun clear() {
+        active.value = false; message.value = ""; locked.value = null; report.value = null
+        drafts.value = emptyMap(); saved.value = emptySet(); openRow.value = null; saving.value = false
+    }
+}
+
+/** The work of this account. Another account on the same phone never sees it. */
+@Composable
+internal fun reportWork(uid: String): ReportWork {
+    val ctx = LocalContext.current
+    return remember(ctx, uid) { ViewModelProvider(generateSequence(ctx) { (it as? ContextWrapper)?.baseContext }.first { it is ComponentActivity } as ComponentActivity)[ReportWork::class.java].also { if (it.uid != uid) { it.clear(); it.uid = uid } } }
+}
+
+/**
  * Lab results from a report PDF. The file is read on the phone and is not kept or sent. Each result is checked value by value beside its
  * line on the report, and only then saved, as a private record.
  */
@@ -47,16 +80,16 @@ private const val MAX_PAGES = 30
 internal fun ReportCaptureScreen(env: AppEnv, records: List<Rec>, zone: ZoneId, onClose: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
+    val work = reportWork(env.uid)
     var busy by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf("") }
-    var locked by remember { mutableStateOf<ByteArray?>(null) }
+    var message by work.message
+    var locked by work.locked
     var password by remember { mutableStateOf("") }
-    var report by remember { mutableStateOf<LabReportText.Report?>(null) }
-    // One draft per line, made once: opening a line again continues it, and saving it twice writes one record.
-    var drafts by remember { mutableStateOf<Map<LabReportText.Row, CapturedLabResult>>(emptyMap()) }
-    var saved by remember { mutableStateOf<Set<LabReportText.Row>>(emptySet()) }
-    var openRow by remember { mutableStateOf<LabReportText.Row?>(null) }
-    var saving by remember { mutableStateOf(false) }
+    var report by work.report
+    var drafts by work.drafts
+    var saved by work.saved
+    var openRow by work.openRow
+    var saving by work.saving
 
     fun read(bytes: ByteArray, typed: String) {
         if (busy) return
@@ -117,7 +150,7 @@ internal fun ReportCaptureScreen(env: AppEnv, records: List<Rec>, zone: ZoneId, 
         }
     }
 
-    fun back() { if (saving) return; if (openRow != null) openRow = null else onClose() }
+    fun back() { if (saving) return; if (openRow != null) openRow = null else { work.clear(); onClose() } }
     BackHandler { back() }
 
     Column(Modifier.fillMaxSize()) {
@@ -153,7 +186,7 @@ internal fun ReportCaptureScreen(env: AppEnv, records: List<Rec>, zone: ZoneId, 
                                 }
                             }
                         }
-                        Text("Results in words, such as Negative, or like \"<0.5\" are not in this list. Up to $MAX_PAGES pages are read, so compare it with your report.", style = MaterialTheme.typography.bodySmall)
+                        Text("Results in words, such as Negative, or like \"<0.5\" are not in this list. Up to $MAX_PAGES pages are read, so compare it with your report. A report can also show older results: check that you save the new one.", style = MaterialTheme.typography.bodySmall)
                     }
                     if (report != null || message.isNotEmpty()) TextButton(onClick = { env.navigate("health") }) { Text("Type a result in") }
                 }
@@ -171,6 +204,7 @@ private fun ReviewResult(
         Column(Modifier.padding(14.dp)) {
             Text("On the report", style = MaterialTheme.typography.labelMedium)
             Text(row.line, fontWeight = FontWeight.SemiBold)
+            if (draft.field(LabRecords.VALUE)?.options.orEmpty().isNotEmpty()) Text("More than one number could be the result. Reports can show an older result beside the new one, so look at the column headings.", style = MaterialTheme.typography.bodySmall)
             if (row.limitToType) Text("The limit on this line has a sign, such as <130. Enter it yourself as Range from or Range to.", style = MaterialTheme.typography.bodySmall)
         }
     }
