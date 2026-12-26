@@ -913,7 +913,8 @@ function finishClip(){
 // standing still it is as sharp as ever. A chosen quality is left alone.
 const picture93={asked:false,fresh:true,at:0,cost:0,slow:0,small:0};
 function pictureCost93(cost){
-  const x=picture93;x.cost=cost;x.slow=cost>20?x.slow+1:0;
+  // Far too slow counts double, so the start of a comparison does not stutter for long.
+  const x=picture93;x.cost=cost;x.slow=cost>20?x.slow+(cost>40?2:1):0;
   if(x.slow<3||x.small===360||previewQuality66!=='auto')return;
   x.slow=0;x.small=x.small||Math.max(canvas.width,canvas.height)<=480?360:480;previewFrameOwner=null;
 }
@@ -921,10 +922,13 @@ function pictureRest93(){
   const x=picture93;x.slow=0;if(!x.small||!player.paused)return;
   x.small=0;previewFrameOwner=null;if(!still93(current())&&!sequenceRun&&!busy())paint();
 }
+// Only these change without a new picture. Drawing the same picture again takes
+// time from the player: comparing in Safari it stuttered at the start.
+function movesBetween93(c){return !c||!!(c.motionKeys||c.reframeKeys||c.effects42||c.visualEffects||c.visualLayers||c.textCues||typeof previewDissolve!=='undefined'&&previewDissolve);}
 function pictureDue93(){
   const x=picture93;if(typeof player.requestVideoFrameCallback!=='function')return true;
   if(!x.asked){x.asked=true;player.requestVideoFrameCallback(()=>{x.asked=false;x.fresh=true;});}
-  const now=performance.now();if(!x.fresh&&now-x.at<Math.min(250,Math.max(33,4*x.cost)))return false;
+  const now=performance.now();if(!x.fresh&&now-x.at<(movesBetween93(current())?Math.min(250,Math.max(33,4*x.cost)):250))return false;
   x.fresh=false;x.at=now;return true;
 }
 function tick(){
@@ -1074,7 +1078,7 @@ function syncAutoEdit(){
   const ui=autoEditUI();if(!ui)return;
   const running=!!analysisAbort,block=busy()||loading||document.hidden;
   ui.mode.disabled=block;ui.targetLabel.hidden=ui.mode.value!=='custom';ui.target.disabled=block||ui.targetLabel.hidden;
-  ui.analyze.disabled=block||!project().clips.length||!!project().audioTracks||project().clips.some(c=>Object.hasOwn(c,'audio')||Object.hasOwn(c,'visualLayers')||Object.hasOwn(c,'visualEffects')||Object.hasOwn(c,'motionKeys')||c.rampStep||c.textCues||c.reframeKeys||c.framing||c.orient||c.effects42);
+  ui.analyze.disabled=block||!project().clips.length||!!project().audioTracks||project().clips.some(c=>Object.hasOwn(c,'audio')||Object.hasOwn(c,'visualLayers')||Object.hasOwn(c,'visualEffects')||Object.hasOwn(c,'motionKeys')||c.rampStep||c.textCues||c.reframeKeys||c.framing&&c.framing.mode!=='enlarge'||c.orient||c.effects42);
   ui.progressRow.hidden=!running;ui.cancel.disabled=!running||analysisAbort.signal.aborted;
   ui.discard.disabled=block||!autoEditResult;
   for(const button of ui.results.querySelectorAll('button[data-auto-edit-apply]'))button.disabled=block||!autoEditResult||!autoEditResult.selections[Number(button.dataset.autoEditApply)]?.some(Boolean);
@@ -1162,7 +1166,7 @@ function renderAutoEdit(result){
   ui.status.textContent=cards.length+' editable draft(s) · '+suggestions.aspect+' · '+suggestions.analyzedFrames+' sampled frames. Review proposed cuts or choose a draft to apply; project unchanged.';
 }
 async function analyzeAutoEdit(){
-  if(project().audioTracks||project().clips.some(c=>Object.hasOwn(c,'audio')||Object.hasOwn(c,'visualLayers')||Object.hasOwn(c,'visualEffects')||Object.hasOwn(c,'motionKeys')||c.rampStep||c.textCues||c.reframeKeys||c.framing||c.orient||c.effects42))return;
+  if(project().audioTracks||project().clips.some(c=>Object.hasOwn(c,'audio')||Object.hasOwn(c,'visualLayers')||Object.hasOwn(c,'visualEffects')||Object.hasOwn(c,'motionKeys')||c.rampStep||c.textCues||c.reframeKeys||c.framing&&c.framing.mode!=='enlarge'||c.orient||c.effects42))return;
   const ui=autoEditUI();if(!ui||busy()||loading||document.hidden||!project().clips.length)return;
   const options={mode:ui.mode.value};
   if(options.mode==='custom'){
@@ -1824,6 +1828,20 @@ function syncClipList64(p){
     clipListSelected64=selected;clipListBlocked64=blocked;
   }
 }
+// Can this browser save H.264 and AAC in any way? Asked once, at a small size, so
+// "no" is certain. The person hears it before a long export, not after it.
+let plainMp4Here98=null;
+async function askPlainMp4_98(w=window){
+  if(typeof w.MediaRecorder?.isTypeSupported==='function'&&w.MediaRecorder.isTypeSupported('video/mp4;codecs="avc1.42E01E,mp4a.40.2"'))return true;
+  const can=async(E,config)=>{try{return !!(await E.isConfigSupported(config)).supported;}catch{return false;}};
+  return await can(w.VideoEncoder,{codec:'avc1.42E01E',width:640,height:360,bitrate:1e6,framerate:30})&&await can(w.AudioEncoder,{codec:'mp4a.40.2',sampleRate:48000,numberOfChannels:2,bitrate:128000});
+}
+function syncFormatNote98(choice){
+  const note=$('formatNote98');if(!note)return;
+  if(choice&&plainMp4Here98===null){plainMp4Here98=true;void askPlainMp4_98().then(ok=>{plainMp4Here98=ok;if(!ok)syncFormatNote98(exportChoice());});}
+  // An untouched copy keeps its own format, and WebM can be somebody's choice.
+  note.hidden=plainMp4Here98!==false||!choice||choice.mode==='original'||$('exportFormat51')?.value==='webm';
+}
 // Refresh capability controls independently of the inspector fields.
 function syncExportAvailability68(p=project(),block=busy()||loading){
   const choice=exportChoice();$('export').disabled=!choice;
@@ -1835,6 +1853,7 @@ function syncExportAvailability68(p=project(),block=busy()||loading){
     if(!why){try{if(p.clips.length>1)editorCore.experimentalSequenceExportPlan(p);else exportPlan(p);why='Recording is unavailable in this browser.';}catch(e){why=errorText(e);}}
     exportHint.textContent=typeof explainExport82==='function'?explainExport82(why,projectSeconds82(p)):why;
   }}
+  if(typeof syncFormatNote98==='function')syncFormatNote98(choice);
   if(typeof syncExport51==='function')syncExport51(choice,block);
   setButtonText88($('export'),choice?.mode==='original'?'Save original':choice?.mode==='audio'?'Export with audio':choice?.mode==='ramp'?'Export speed ramp (experimental)':choice?.mode==='sequence'?'Export project':choice?.mode==='disk'?'Export to local disk':choice?.mode==='offline'?'Export offline':'Export clip');
 }
@@ -2121,12 +2140,25 @@ function centerVisualTime(ui,t,time,onlyOutside=false){
 }
 function applyVisualThumbnail(button,entry){
   if(entry?.image){
-    button.style.backgroundImage='linear-gradient(transparent,rgba(10,8,17,.85)),url("'+entry.image+'")';
-    button.setAttribute('data-thumbnail','true');
+    button.style.backgroundImage='linear-gradient(transparent,var(--clip-shade98,rgba(10,8,17,.85))),url("'+(entry.strip||entry.image)+'")';
+    button.setAttribute('data-thumbnail','true');if(entry.strip)button.setAttribute('data-strip98','true');else button.removeAttribute('data-strip98');
   }else{
     if(button.style.backgroundImage)button.style.backgroundImage='';
-    button.removeAttribute('data-thumbnail');
+    button.removeAttribute('data-thumbnail');button.removeAttribute('data-strip98');
   }
+}
+const stripKey98=x=>x.tiles+'/'+x.times.join(',');
+// Reading many moments of a large video takes all the power a slow device has, and
+// the page then answers late. So these pictures wait while somebody is working or the
+// page changes its size, and leave a short rest between two of them.
+let touched98=-Infinity;
+if(typeof window!=='undefined'&&typeof window.addEventListener==='function'){
+  const note=e=>{if(e.type!=='pointermove'||e.buttons)touched98=performance.now();};
+  for(const type of ['pointerdown','pointermove','pointerup','keydown','input','wheel','touchmove','resize'])window.addEventListener(type,note,{capture:true,passive:true});
+}
+async function quiet98(active){
+  await new Promise(r=>setTimeout(r,40));
+  for(let left;active()&&(left=600-(performance.now()-touched98))>0;)await new Promise(r=>setTimeout(r,Math.min(left,150)));
 }
 const turnKey93=c=>c?.orient?c.orient.turn+(c.orient.mirror?'m':''):'';
 function thumbnailMatch64(entry,clip){
@@ -2172,12 +2204,19 @@ async function generateVisualThumbnails(ui,p,revision){
   const remember=entry=>{if(entry?.src&&entry.image){let times=reusable.get(entry.src);if(!times)reusable.set(entry.src,times=new Map());times.set(entry.time+'/'+(entry.turn??''),entry);}};
   for(const entry of thumbCache.values())remember(entry);
   for(const id of thumbCache.keys())if(!wanted.has(id))thumbCache.delete(id);
-  for(const item of plan){const clip=p.clips[t.byId.get(item.clipId).index],entry=reusable.get(sources.get(clip.source.id))?.get(item.time+'/'+turnKey93(clip));if(entry)thumbCache.set(item.clipId,entry);}
+  for(const item of plan){const clip=p.clips[t.byId.get(item.clipId).index],entry=reusable.get(sources.get(clip.source.id))?.get(item.time+'/'+turnKey93(clip));if(entry&&!thumbnailMatch64(thumbCache.get(item.clipId),clip))thumbCache.set(item.clipId,{...entry});}
   paintVisualThumbnails(ui,p);
   // A picture can fail once on a busy device. Try it twice more, then leave the
   // plain colour; without this one bad moment left the clip blank for good.
   const failed=id=>{const e=thumbCache.get(id);return !!e&&!e.image&&e.tries<3;};
-  const pending=plan.filter(item=>!thumbCache.has(item.clipId)||failed(item.clipId));if(!pending.length)return;
+  const pending=plan.filter(item=>!thumbCache.has(item.clipId)||failed(item.clipId));
+  // The second step: a wide clip shows several moments side by side instead of one stretched picture.
+  const box=ui.track.getBoundingClientRect(),tall=box.height||0,strips=()=>{
+    if(!document.body||tall<8||typeof editorCore.timelineStripPlan98!=='function')return [];
+    const shape=id=>{const c=p.clips[t.byId.get(id).index],w=c.source.width,h=c.source.height;return thumbCache.get(id)?.image&&w>0&&h>0?(c.orient&&c.orient.turn%180?h/w:w/h):0;};
+    return editorCore.timelineStripPlan98(t,[...wanted],width,tall,shape).filter(x=>{const e=thumbCache.get(x.clipId);return e.stripKey!==stripKey98(x)&&(e.stripTries??0)<3;});
+  };
+  if(!pending.length&&!strips().length)return;
   const controller=new AbortController(),job={controller,done:null};thumbJob=job;
   job.done=(async()=>{
     let video=null,loadedSrc=null;
@@ -2193,7 +2232,7 @@ async function generateVisualThumbnails(ui,p,revision){
         const segment=t.byId.get(item.clipId),clip=p.clips[segment.index],src=sources.get(clip.source.id);
         if(!src)continue;
         const reused=reusable.get(src)?.get(item.time+'/'+turnKey93(clip));
-        if(reused){thumbCache.set(clip.id,reused);const button=ui.track.children[segment.index];if(button)applyVisualThumbnail(button,reused);continue;}
+        if(reused){thumbCache.set(clip.id,{...reused});const button=ui.track.children[segment.index];if(button)applyVisualThumbnail(button,reused);continue;}
         let image=null;
         try{
           if(loadedSrc!==src){if(loadedSrc)unload(video);loadedSrc=null;await loadVideo(video,src.url,controller.signal,4500*(1+(thumbCache.get(clip.id)?.tries??0)));loadedSrc=src;}
@@ -2211,13 +2250,43 @@ async function generateVisualThumbnails(ui,p,revision){
         const entry={image,src,time:item.time,turn:turnKey93(clip),tries:(thumbCache.get(clip.id)?.tries??0)+1};thumbCache.set(clip.id,entry);remember(entry);
         const button=ui.track.children[segment.index];if(button)applyVisualThumbnail(button,entry);
       }
+      // Saving the edit comes first: reading a large video a second time meanwhile
+      // could hold it up on a slow disk. The single picture stays until then.
+      const saving=()=>typeof autosave90!=='undefined'&&autosave90.on&&!!(autosave90.pending||autosave90.saving);
+      const saved=async()=>{if(!saving())return;if(loadedSrc)unload(video);loadedSrc=null;while(active()&&saving())await new Promise(r=>setTimeout(r,120));};
+      await saved();
+      const quiet=async()=>{if(typeof quiet98==='function')await quiet98(active);};
+      for(const plan of strips()){
+        if(!active())break;
+        await saved();await quiet();if(!active())break;
+        const segment=t.byId.get(plan.clipId),clip=p.clips[segment.index],src=sources.get(clip.source.id),entry=thumbCache.get(plan.clipId);if(!src||!entry)continue;
+        const scale=Math.min(2,4096/plan.width),sheet=document.createElement('canvas');sheet.width=Math.max(2,Math.round(plan.width*scale));sheet.height=Math.max(2,Math.round(tall*scale));
+        const pen=sheet.getContext('2d',{alpha:false});if(!pen)break;
+        let drawn=0;const step=sheet.width/plan.tiles;
+        try{
+          if(loadedSrc!==src){if(loadedSrc)unload(video);loadedSrc=null;await loadVideo(video,src.url,controller.signal,4500);loadedSrc=src;}
+          for(let i=0;i<plan.times.length&&active();i++){
+            await quiet();if(!active())break;
+            await seekVideo(video,plan.times[i],controller.signal);
+            if(video.isConnected&&!await drawableDecoder86(video,controller.signal))await waitForDrawablePreview85(video,src,plan.times[i],controller.signal);
+            if(!active())break;
+            const seen=clip.orient?turned93(video,clip):video,w=seen.videoWidth,h=seen.videoHeight,f=Math.max(step/w,sheet.height/h),cw=step/f,ch=sheet.height/f;
+            for(let n=0;n<plan.tiles;n++)if(Math.floor((n+.5)/plan.tiles*plan.times.length)===i)pen.drawImage(seen,(w-cw)/2,(h-ch)/2,cw,ch,n*step,0,step,sheet.height);
+            drawn++;
+          }
+        }catch{unload(video);loadedSrc=null;}
+        if(!active()||sources.get(clip.source.id)!==src||thumbCache.get(plan.clipId)!==entry)continue;
+        const data=drawn===plan.times.length?sheet.toDataURL('image/jpeg',.7):'';sheet.width=sheet.height=1;
+        if(data.startsWith('data:image/jpeg;')&&data.length<=1500000){entry.strip=data;entry.stripKey=stripKey98(plan);const button=ui.track.children[segment.index];if(button)applyVisualThumbnail(button,entry);}
+        else entry.stripTries=(entry.stripTries??0)+1;
+      }
     }catch{}finally{
       if(video){unload(video);video.remove?.();}
       if(thumbJob===job)thumbJob=null;
     }
   })();
   await job.done;
-  if(thumbTimer===null&&revision===thumbRevision&&visualThumbnailAllowed(p)&&pending.some(item=>failed(item.clipId)))thumbTimer=setTimeout(()=>{thumbTimer=null;void generateVisualThumbnails(ui,p,revision);},700);
+  if(thumbTimer===null&&revision===thumbRevision&&visualThumbnailAllowed(p)&&(pending.some(item=>failed(item.clipId))||strips().length))thumbTimer=setTimeout(()=>{thumbTimer=null;void generateVisualThumbnails(ui,p,revision);},700);
 }
 function syncVisualExtras(ui,t,time,rebuilt){
   if(!visualExtras(ui))return;
@@ -3846,7 +3915,7 @@ $('files').onchange=async()=>{
         catch(e){if(controller.signal.aborted||limit===null||!$('cancelImport')||!/did not become ready/.test(errorText(e)))throw e;unload(probe);probe=player93();status('Opening '+file.name+' takes longer than usual. Trying again…');}
       }
       const meta=validateSource({id,name:file.name,type,size:file.size,duration:probe.duration,width:probe.videoWidth,height:probe.videoHeight});
-      const updated=addClip(next,meta,clipId);signalCheck(controller.signal);
+      const updated=editorCore.addClipFitted98(next,meta,clipId);signalCheck(controller.signal);
       sources.set(id,{file,url});url=null;next=updated;last=clipId;ok++;
     }catch(e){if(!controller.signal.aborted)failures.push(errorText(e));}
     finally{
@@ -6216,7 +6285,7 @@ function initMedia61(){
   for(const id of ['mediaSearch61','mediaKind61','mediaIssues61','mediaBinFilter61','mediaList61'])$(id).addEventListener(id==='mediaSearch61'?'input':'change',syncMedia61);
   $('mediaBinApply61').onclick=()=>{if(busy()||loading)return;try{const id=$('mediaList61').value;const next=editorCore.assignMediaBin61(project(),id,$('mediaBinName61').value);mediaBinField80=null;commit(next);syncMedia61();status('Media bin updated.');}catch(e){status(errorText(e));}};
   $('mediaGo61').onclick=()=>{if(busy()||loading)return;const row=editorCore.mediaInventory61(project(),sources).find(r=>r.source.id===$('mediaList61').value);if(row?.clipIds.length&&!row.missing)void choose(row.clipIds[0]);};
-  $('mediaReuse61').onclick=()=>{if(busy()||loading)return;const source=project().clips.find(c=>c.source.id===$('mediaList61').value)?.source;if(!source||!sources.get(source.id)?.file)return;try{const id=uuid();previewStop();commit(addClip(project(),source,id),id,true);status('Added another full-length clip using existing media.');}catch(e){status(errorText(e));}};
+  $('mediaReuse61').onclick=()=>{if(busy()||loading)return;const source=project().clips.find(c=>c.source.id===$('mediaList61').value)?.source;if(!source||!sources.get(source.id)?.file)return;try{const id=uuid();previewStop();commit(editorCore.addClipFitted98(project(),source,id),id,true);status('Added another full-length clip using existing media.');}catch(e){status(errorText(e));}};
 }
 
 // W63 local journal is optional and lazy. Each page requires fresh consent;

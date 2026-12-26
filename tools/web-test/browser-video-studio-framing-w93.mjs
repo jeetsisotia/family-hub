@@ -55,12 +55,16 @@ try{
     const rest=()=>small.waitForFunction(()=>!document.querySelector('#editor').disabled&&!document.querySelector('#projectAspect').disabled&&!document.querySelector('#preview').hidden&&!document.querySelector('#play').disabled);
     await small.goto(origin+'/video-studio.html');await small.locator('#files').setInputFiles([clip,tiny]);await small.waitForFunction(()=>document.querySelectorAll('#clips li').length===2);await rest();await small.evaluate(()=>document.querySelectorAll('#clips li button')[1].click());await small.waitForFunction(()=>document.querySelectorAll('#clips li button')[1].getAttribute('aria-pressed')==='true');await rest();
     const lit=pixels=>pixels.filter((v,i)=>i%3===0&&v>128).length/1024;
+    assert.equal(await small.locator('#framingMode93').inputValue(),'enlarge','a small video fills the frame when it is added');assert.equal(await small.locator('#autoEditAnalyze').isEnabled(),true,'Auto Edit stays available');
     for(const [mode,least,most] of [['fit',.03,.1],['enlarge',.99,1]]){
      await small.locator('#framingMode93').evaluate((e,v)=>{e.value=v;e.dispatchEvent(new Event('change',{bubbles:true}));},mode);await rest();await small.waitForTimeout(600);
      const share=lit((await small.evaluate(preview)).pixels);console.log('INFO',name,'small video',mode,'covers',share.toFixed(3),'of the preview');assert.ok(share>=least&&share<=most,mode+' covers '+share);
      if(!await small.locator('#export').isEnabled()){console.log('SKIP',name,'small video',mode,'recording unavailable');continue;}
+     await small.waitForTimeout(300);const warned=await small.locator('#formatNote98').isVisible();
      await small.locator('#export').click();await small.waitForFunction(()=>document.querySelector('#export-panel').hidden&&!document.querySelector('#download').closest('[hidden]'),null,{timeout:60000});
      const [d]=await Promise.all([small.waitForEvent('download'),small.locator('#download').click()]),file=join(temp,name+'small'+mode+'.bin');await d.saveAs(file);
+     // The note before saving tells the truth about the file that comes out.
+     const kinds=String(run('ffprobe',['-v','error','-show_entries','stream=codec_name','-of','csv=p=0',file])).trim().split(/\s+/).sort().join();console.log('INFO',name,'warned',warned,'saved',kinds);assert.equal(warned,kinds!=='aac,h264');
      const saved=lit([...run('ffmpeg',['-nostdin','-loglevel','error','-ss','3','-i',file,'-frames:v','1','-vf','scale=32:32:flags=area,format=rgb24','-f','rawvideo','-'])]);console.log('INFO',name,'small video',mode,'covers',saved.toFixed(3),'of the file');assert.ok(Math.abs(saved-share)<=.03,mode+': file '+saved+', preview '+share);
     }
     await small.close();}
@@ -119,7 +123,7 @@ try{
     for(const [i,f] of [big,small,big].entries()){await tiny.locator('#files').setInputFiles(f);await tiny.waitForFunction(n=>document.querySelectorAll('#clips li').length===n,i+1);await calm();}
     const pick=async i=>{await tiny.evaluate(i=>document.querySelectorAll('#clips li')[i].querySelector('button').click(),i);await calm();await tiny.waitForTimeout(700);},put=async(id,value)=>{await tiny.evaluate(([id,v])=>{const e=document.querySelector('#'+id);e.value=v;for(const t of ['input','change'])e.dispatchEvent(new Event(t,{bubbles:true}));},[id,value]);await calm();await tiny.waitForTimeout(500);};
     const share=()=>tiny.evaluate(()=>{const c=document.querySelector('#preview'),d=c.getContext('2d').getImageData(0,c.height>>1,c.width,1).data;let n=0;for(let i=0;i<d.length;i+=4)n+=d[i+2]>60;return [Math.round(1000*n/c.width)/10,c.width];});
-    await pick(1);const calmShare=await share();await tiny.evaluate(()=>document.querySelector('#play').click());await tiny.waitForFunction(()=>document.querySelector('#player').currentTime>.3);const moving=await share();await tiny.evaluate(()=>{if(!document.querySelector('#player').paused)document.querySelector('#play').click();});await calm();
+    await pick(1);await put('framingMode93','fit');const calmShare=await share();await tiny.evaluate(()=>document.querySelector('#play').click());await tiny.waitForFunction(()=>document.querySelector('#player').currentTime>.3);const moving=await share();await tiny.evaluate(()=>{if(!document.querySelector('#player').paused)document.querySelector('#play').click();});await calm();
     console.log('INFO',name,'small clip fills',calmShare[0]+'% still,',moving[0]+'% playing, drawn',calmShare[1],'and',moving[1],'wide');
     assert.ok(calmShare[1]>moving[1],'the still picture is the sharper one');assert.ok(Math.abs(calmShare[0]-25)<1&&Math.abs(moving[0]-25)<1,'a quarter of 1280, as in the file');
     await put('exportProfile','compact');await pick(1);assert.ok(Math.abs((await share())[0]-50)<1,'half of 640, as in the smaller file');await put('exportProfile','standard');await pick(1);assert.ok(Math.abs((await share())[0]-25)<1);

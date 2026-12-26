@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import vm from 'node:vm';
 import * as m from '../../web/video-editor-core.mjs';
 import {compatibility90} from '../../web/video-export-verify.mjs';
 const source=(id,duration=6)=>({id,name:id+'.mp4',type:'video/mp4',size:1000,duration,width:1280,height:720});
@@ -36,4 +38,18 @@ test('W90 the saved file is described by what it contains',()=>{
  assert.match(compatibility90({videoCodec:'avc1',audioCodec:'mp4a'}),/^H\.264 and AAC/);assert.match(compatibility90({videoCodec:'avc1',audioCodec:null}),/^H\.264:/);
  for(const r of [{videoCodec:'vp09',audioCodec:'Opus'},{videoCodec:'avc1',audioCodec:'Opus'},{videoCodec:'V_VP8',audioCodec:'A_OPUS'}])assert.match(compatibility90(r),/may not open/);
  assert.equal(compatibility90(null),'');
+});
+
+test('W98 the note about a less common format appears before saving, only when it is certain',async()=>{
+ const js=await readFile(new URL('../../web/video-studio.mjs',import.meta.url),'utf8'),part=js.slice(js.indexOf('let plainMp4Here98'),js.indexOf('// Refresh capability controls'));
+ const make=(window,choice,format='auto')=>{const note={hidden:true},asks=[];const ctx=vm.createContext({window,$:id=>id==='formatNote98'?note:{value:format},exportChoice:()=>{asks.push(1);return choice;}});vm.runInContext(part,ctx);return {note,ctx,run:async()=>{ctx.syncFormatNote98(choice);assert.equal(note.hidden,true,'never before the answer');await new Promise(r=>setTimeout(r,5));ctx.syncFormatNote98(choice);return note.hidden;}};};
+ const E=ok=>({isConfigSupported:async()=>({supported:ok})}),recorder=ok=>({isTypeSupported:()=>ok}),clip={mode:'sequence'};
+ assert.equal(await make({MediaRecorder:recorder(false),VideoEncoder:E(false),AudioEncoder:E(false)},clip).run(),false);
+ assert.equal(await make({MediaRecorder:recorder(false),VideoEncoder:E(true),AudioEncoder:E(false)},clip).run(),false,'H.264 without AAC');
+ assert.equal(await make({},clip).run(),false);
+ assert.equal(await make({MediaRecorder:recorder(true)},clip).run(),true);
+ assert.equal(await make({MediaRecorder:recorder(false),VideoEncoder:E(true),AudioEncoder:E(true)},clip).run(),true);
+ assert.equal(await make({},{mode:'original'}).run(),true,'an untouched copy');
+ assert.equal(await make({},clip,'webm').run(),true,'WebM chosen by hand');
+ assert.equal(await make({},null).run(),true,'nothing to save');
 });

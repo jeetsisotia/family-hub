@@ -66,3 +66,19 @@ test('W96 a small video can be enlarged up to the edges; plain Fit keeps its siz
  assert.equal(m.sequenceRenderPlan(p).segments[1].clip.framing.mode,'enlarge');assert.throws(()=>m.setFraming93(p,'a',{mode:'enlarge',x:0}));
  assert.equal(Object.hasOwn(m.setFraming93(p,'b',{mode:'fit'}).clips[1],'framing'),false);
 });
+test('W98 a small video fills the frame when it is added, and nothing that is already in a project changes',()=>{
+ const mode=(p,i)=>p.clips[i].framing?.mode??'fit',add=(p,id,w,h)=>m.addClipFitted98(p,source(id,w,h),id);
+ let p=add(m.newProject(),'big',1920,1080);assert.equal(mode(p,0),'fit','the first video sets the size');
+ p=add(p,'small',640,360);p=add(p,'same',1920,1080);p=add(p,'tall',1080,1920);p=add(p,'small2',320,240);
+ assert.deepEqual(p.clips.map((c,i)=>mode(p,i)),['fit','enlarge','fit','fit','enlarge']);
+ {const plan=m.sequenceRenderPlan(p);assert.deepEqual(plan.segments[1].fit,{width:plan.width,height:plan.height,left:0,top:0},'it covers the whole picture');}
+ // A saved project with a small video at its own size keeps it, and a new one looks the same.
+ const saved=m.addClip(m.addClip(m.newProject(),source('big',1920,1080),'big'),source('old',640,360),'old'),later=add(saved,'new',640,360);
+ assert.equal(later.clips[1],saved.clips[1]);assert.deepEqual([mode(later,1),mode(later,2)],['fit','fit']);
+ // Choosing Fit by hand is kept for the next one too.
+ assert.equal(mode(add(m.setFraming93(add(add(m.newProject(),'a',1920,1080),'b',640,360),'b',null),'c',640,360),2),'fit');
+ // In an upright project the shape decides, not the first video.
+ const upright=m.setProjectAspect(add(m.newProject(),'wide',1920,1080),'9:16');
+ assert.equal(mode(add(upright,'phone',720,1280),1),'enlarge');assert.equal(mode(add(upright,'wide2',1920,1080),1),'fit');
+ assert.deepEqual(parseVideoDraft(serializeVideoDraft(p)).project.clips.map(c=>c.framing?.mode??'fit'),['fit','enlarge','fit','fit','enlarge']);
+});
