@@ -45,7 +45,4 @@ jobs:
         env:
           FFMPEG_SHA256: ${{ needs.native-tools.outputs.ffmpeg }}
           FFPROBE_SHA256: ${{ needs.native-tools.outputs.ffprobe }}
-      - run: |
-          L=462eb298ca4b6b74101648793cbfbc905d8c3bf9; M=f0c8c8911c899f3e6575da99b4823852895cd992; N=dddab6f10a2bb132125509c0103db6a80700a99c
-          for c in $M $N; do git fetch -q --depth=1 origin $c; mkdir -p "$RUNNER_TEMP/$c"; git archive $c web | tar x -C "$RUNNER_TEMP/$c"; done
-          for c in $M $N $M $N; do node tools/web-test/jump-check.mjs "$RUNNER_TEMP/$c" "$RUNNER_TEMP/clip.mp4" 12; done
+      - run: for i in 1 2; do node tools/web-test/engine-jump.mjs "$RUNNER_TEMP/clip.mp4" 40; done
