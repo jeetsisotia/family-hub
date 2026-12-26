@@ -262,6 +262,9 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
     val board = env.members.filter { it.status == "ACTIVE" && it.dailyStepDate == today && (it.dailyStepCount ?: 0L) > 0 }
         .sortedByDescending { it.dailyStepCount ?: 0L }
 
+    var readingReport by remember(env.uid) { mutableStateOf(false) }
+    if (readingReport) { ReportCaptureScreen(env, items, zone) { readingReport = false }; return }
+
     Column(modifier = Modifier.fillMaxSize()) {
         ScreenTopBar(title = "Health & Fitness", onBack = if (showBack) env.onBack else null)
         LazyColumn(
@@ -709,6 +712,7 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                                 if (outside) Text(com.familyhub.app.health.labs.LabResults.message(l.flag), style = MaterialTheme.typography.bodySmall)
                             }
                         }
+                        TextButton(onClick = { readingReport = true }) { Text("Read a report (PDF)") }
                         if (labLines.size > 8) Text("${labLines.size - 8} more in your health records", style = MaterialTheme.typography.labelSmall)
                     }
                 }

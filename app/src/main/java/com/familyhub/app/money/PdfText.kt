@@ -12,10 +12,11 @@ import com.tom_roush.pdfbox.text.PDFTextStripper
 object PdfText {
     sealed class Result { data class Ok(val text: String) : Result(); object Locked : Result(); data class Failed(val why: String) : Result() }
 
-    fun read(ctx: Context, bytes: ByteArray, passwords: List<String>): Result {
+    /** [byPosition] keeps what stands on one printed line together, as a table needs. */
+    fun read(ctx: Context, bytes: ByteArray, passwords: List<String>, pages: Int = 4, byPosition: Boolean = false): Result {
         runCatching { PDFBoxResourceLoader.init(ctx.applicationContext) }
         for (pw in listOf("") + passwords.filter { it.isNotBlank() }) {
-            val r = runCatching { PDDocument.load(bytes, pw).use { d -> PDFTextStripper().apply { endPage = 4 }.getText(d) } }
+            val r = runCatching { PDDocument.load(bytes, pw).use { d -> PDFTextStripper().apply { endPage = pages; sortByPosition = byPosition }.getText(d) } }
             r.getOrNull()?.let { return Result.Ok(it.replace(Regex("[ \\t]+"), " ")) }
             val e = r.exceptionOrNull()
             if (e != null && e.javaClass.simpleName != "InvalidPasswordException") return Result.Failed(e.message ?: "Couldn't read the PDF")

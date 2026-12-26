@@ -245,6 +245,8 @@ jobs:
           run "Bought medicine packs and their expiry dates (MedicinePacksTest)" $W/packs.jar
           (cd tools/health-test && kotlinc $A/health/labs/LabResults.kt $A/health/labs/LabRecords.kt $A/health/capture/CapturedReport.kt CapturedReportTest.kt -include-runtime -d $W/captured.jar 2>&1 | grep -v warning || true)
           run "Values read from a report are confirmed one by one (CapturedReportTest)" $W/captured.jar
+          (cd tools/health-test && kotlinc $A/health/labs/LabResults.kt $A/health/labs/LabRecords.kt $A/health/capture/CapturedReport.kt $A/health/capture/LabReportText.kt LabReportTextTest.kt -include-runtime -d $W/labtext.jar 2>&1 | grep -v warning || true)
+          run "Lab results found in the text of a report (LabReportTextTest)" $W/labtext.jar
           (cd tools/health-test && kotlinc $A/health/inventory/InventoryEngine.kt $A/health/schedule/MedicineSchedule.kt $A/health/schedule/LegacyMigration.kt $A/health/TimeText.kt $A/health/DoseRules.kt $A/health/MedicineModel.kt $A/health/MedicineLedger.kt MedicineTravelTest.kt -include-runtime -d $W/travel.jar 2>&1 | grep -v warning || true)
           run "Medicine course days stay the same while travelling (MedicineTravelTest)" $W/travel.jar
           (cd tools/health-test && kotlinc $A/health/inventory/InventoryEngine.kt $A/health/schedule/MedicineSchedule.kt $A/health/schedule/LegacyMigration.kt $A/health/TimeText.kt $A/health/DoseRules.kt $A/health/MedicineModel.kt $A/health/MedicineLedger.kt $A/health/labs/LabResults.kt $A/health/labs/LabRecords.kt $A/health/export/HealthSummaryText.kt HealthSummaryTest.kt -include-runtime -d $W/summary.jar 2>&1 | grep -v warning || true)
