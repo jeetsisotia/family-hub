@@ -249,6 +249,8 @@ jobs:
           run "Medicine course days stay the same while travelling (MedicineTravelTest)" $W/travel.jar
           (cd tools/health-test && kotlinc $A/health/inventory/InventoryEngine.kt $A/health/schedule/MedicineSchedule.kt $A/health/schedule/LegacyMigration.kt $A/health/TimeText.kt $A/health/DoseRules.kt $A/health/MedicineModel.kt $A/health/MedicineLedger.kt $A/health/labs/LabResults.kt $A/health/labs/LabRecords.kt $A/health/export/HealthSummaryText.kt HealthSummaryTest.kt -include-runtime -d $W/summary.jar 2>&1 | grep -v warning || true)
           run "Health summary for a doctor (HealthSummaryTest)" $W/summary.jar
+          (cd tools/health-test && kotlinc $A/health/BreakPlan.kt BreakPlanTest.kt -include-runtime -d $W/breaks.jar 2>&1 | grep -v warning || true)
+          run "Break reminders (BreakPlanTest)" $W/breaks.jar
           (cd tools/health-test && kotlinc $A/health/inventory/InventoryEngine.kt QaInventoryEngineTest.kt -include-runtime -d $W/qa-inv.jar 2>&1 | grep -v warning || true)
           run "QA medicine inventory engine (QaInventoryEngineTest)" $W/qa-inv.jar
           (cd tools/health-test && kotlinc $A/health/inventory/InventoryEngine.kt $A/health/schedule/MedicineSchedule.kt $A/health/schedule/LegacyMigration.kt QaMedicineScheduleTest.kt -include-runtime -d $W/qa-sched.jar 2>&1 | grep -v warning || true)

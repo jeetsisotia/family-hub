@@ -751,6 +751,8 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                 }
             }
 
+            item { BreakReminderCard(env.uid) }
+
             // Habits
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
