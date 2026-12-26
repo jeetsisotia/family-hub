@@ -40,7 +40,7 @@ test('W99 own AAC: used only for MP4 and only where the browser has no sound enc
  assert.equal(await supportedAudioEncoder53(plan,'mp4'),null,'no picture encoder, no exact export');
 });
 test('W99 own AAC: the header of every packet names its length',async()=>{
- const n=48000,{packets}=await encodeAac99(mix(n,song),n,{pause:async()=>{}}),d=adts99(packets);let at=0,count=0;
+ const n=48000,{packets}=await encodeAac99(mix(n,song),n,{pause:async()=>{}}),d=adts99(packets.map(p=>p.data));let at=0,count=0;
  while(at<d.length){assert.equal(d[at],0xff);assert.equal(d[at+1],0xf1);assert.equal(d[at+2]>>2&15,3,'48 kHz');at+=(d[at+3]&3)<<11|d[at+4]<<3|d[at+5]>>5;count++;}
  assert.equal(at,d.length);assert.equal(count,packets.length);
 });
