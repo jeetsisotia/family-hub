@@ -145,6 +145,10 @@ try{
     // A size chosen by hand never pushes the tools off a smaller screen, and comes back.
     await page.locator('#stageGrip91').focus();for(let i=0;i<4;i++)await page.keyboard.press('ArrowDown');const chosen=(await at()).tall;await page.setViewportSize({width:430,height:560});await page.waitForTimeout(150);assert.ok((await at()).tools>=60,'tools stay on the page');
     await page.setViewportSize({width:430,height:740});await page.waitForTimeout(150);assert.ok(Math.abs((await at()).tall-chosen)<=1,'the chosen size is back');
+    // The same after full screen on a page that became smaller, and when the timeline comes back.
+    await page.locator('#stageFull91').click();await page.setViewportSize({width:430,height:560});await page.waitForTimeout(150);await page.locator('#stageFull91').click();await page.waitForTimeout(80);assert.ok((await at()).tools>=60,'full screen left no room for the tools: '+(await at()).tools);
+    await page.setViewportSize({width:430,height:740});await page.waitForTimeout(150);assert.ok(Math.abs((await at()).tall-chosen)<=1,'the chosen size is back after full screen');
+    await page.locator('#stageLine91').click();await page.locator('#stageGrip91').focus();for(let i=0;i<12;i++)await page.keyboard.press('ArrowDown');await page.locator('#stageLine91').click();await page.waitForTimeout(80);assert.ok((await at()).tools>=60,'showing the timeline left no room for the tools: '+(await at()).tools);
     assert.deepEqual(errors,[]);await context.close();}
    console.log('PASS',name,'workspace');
   }catch(e){failed++;console.log('FAIL',name,String(e.message).slice(0,900));}

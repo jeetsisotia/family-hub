@@ -39,3 +39,17 @@ test('W93 custom shapes keep their ratio',()=>{
  for(const [a,r] of [['3:2',1.5],['21:9',21/9],['1:3',1/3],['2:3',2/3]]){const p=m.setProjectAspect(project(),a),s=m.projectFrameSize(p,p.clips[0],1280);assert.ok(Math.abs(s.width/s.height-r)<1e-9);assert.equal(s.width%2+s.height%2,0);}
  for(const a of ['4:1','1:4','0:1','33:32','3.5:2','__proto__'])assert.throws(()=>m.setProjectAspect(project(),a));
 });
+test('a small clip keeps the share it has in the saved file at every preview size',()=>{
+ const p=project(),c=p.clips[0],share=(w,h)=>m.clipFit93(c,320,180,w,h).width/w;
+ for(const [w,h] of [[640,360],[960,540],[1174,660],[320,180]])m.asInFile93({width:1280,height:720},()=>assert.ok(Math.abs(share(w,h)-.25)<.002,w+': '+share(w,h)));
+ // A clip that fills the file is placed exactly as before, and nothing stays set afterwards, also after an error.
+ for(const [w,h] of [[640,360],[540,960]]){const plain=m.clipFit93(c,1920,1080,w,h);assert.deepEqual(m.asInFile93({width:1280,height:720},()=>m.clipFit93(c,1920,1080,w,h)),plain);}
+ assert.throws(()=>m.asInFile93({width:1280,height:720},()=>{throw Error('x');}));assert.deepEqual(m.clipFit93(c,320,180,640,360),m.fitFrame(320,180,640,360));
+ // Small, middle and tall clips in wide and tall projects: the same share and place as in the file.
+ for(const [W,H] of [[1280,720],[720,1280]])for(const [cw,ch] of [[320,180],[640,360],[1080,1920]]){
+  const file=m.clipFit93(c,cw,ch,W,H);
+  for(const k of [.5,.75,1.1]){const w=W*k,h=H*k,seen=m.asInFile93({width:W,height:H},()=>m.clipFit93(c,cw,ch,w,h));for(const key of ['width','height','left','top'])assert.ok(Math.abs(seen[key]/k-file[key])<=2,[W,H,cw,ch,k,key,seen[key]/k,file[key]].join(' '));}
+ }
+ // The size is the one the export itself would choose.
+ for(const profile of ['compact','balanced','standard','fullhd']){const {width,height}=m.fileSize93(p,profile);assert.deepEqual({width,height},m.projectFrameSize(p,c,m.EXPORT51_PROFILES[profile].edge));}
+});

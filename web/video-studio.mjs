@@ -717,6 +717,18 @@ function previewSize93(p,c,low){
   const small=projectFrameSize(p,c,low),edge=editorCore.sharpPreviewEdge93(small,canvas.getBoundingClientRect(),window.devicePixelRatio||1,low,Math.max(low,sharp93.limit));
   sharp93.edge=edge;return edge===low?small:projectFrameSize(p,c,edge);
 }
+// Draws for the screen, with every clip as large as in the saved file.
+function forScreen93(work){
+  if(typeof editorCore.asInFile93!=='function')return work();
+  let frame=null;try{frame=editorCore.fileSize93(project(),$('exportProfile')?.value);}catch{}
+  return editorCore.asInFile93(frame,work);
+}
+// Another export size can change how large a small clip is.
+let shownSize93='';
+function syncFileSize93(){
+  const size=$('exportProfile')?.value??'';if(size===shownSize93)return;const first=!shownSize93;shownSize93=size;
+  if(!first&&current()&&previewReady&&!loading&&!busy()&&!sequenceRun&&player.paused&&!document.hidden)paint();
+}
 function resizePreview(c){
   const p=project(),keen=typeof sharp93!=='undefined',sharp=keen&&sharp93.on&&still93(c);
   // A drag measures against the picture it started on.
@@ -724,7 +736,8 @@ function resizePreview(c){
   if(p!==previewFrameOwner||sharp||keen&&sharp93.frame){
     const base=p.clips.some(clip=>TONE_KEYS.some(k=>clip.grade[k]))?480:editorCore.restorationPreviewEdge?.(p)??960;
     const edge=typeof previewQualityEdge66==='function'?previewQualityEdge66(base):base;
-    previewFrameSize=sharp?previewSize93(p,c,edge):projectFrameSize(p,c,edge);
+    const small=!sharp&&typeof picture93!=='undefined'&&!player.paused&&picture93.small||edge;
+    previewFrameSize=sharp?previewSize93(p,c,edge):projectFrameSize(p,c,Math.min(edge,small));
     previewFrameOwner=p;if(keen)sharp93.frame=sharp;
   }
   const size=previewFrameSize;
@@ -741,6 +754,87 @@ function syncPreviewQuality66(){
   el.disabled=busy()||loading||!!sequenceRun||!player.paused||typeof editorCore.previewEdge66!=='function';
   const value=current()&&previewReady?canvas.width+' × '+canvas.height+' preview':'Preview only';
   if(info.textContent!==value)info.textContent=value;
+}
+// Before / After. The original is drawn on its own canvas above the preview, so
+// the preview, the project, undo, saving and export never notice it.
+const compare93={on:false,hold:false,split:false,cut:50,clip:null,frame:0,drawn:''};
+function stopCompare93(){
+  const x=compare93;x.on=x.hold=false;x.clip=null;x.drawn='';cancelAnimationFrame(x.frame);x.frame=0;syncCompare93();
+}
+function syncCompare93(){
+  const box=typeof document==='undefined'?null:document.getElementById('compare93');if(!box||typeof editorCore.plainClip93!=='function')return;
+  const x=compare93,c=current(),shown=x.on||x.hold;
+  if(shown&&(!c||busy()||!sequenceRun&&(c.id!==x.clip||!editorCore.lookChanged93(c)))){stopCompare93();return;}
+  const changed=editorCore.lookChanged93(c),ready=changed&&!busy(),b=$('beforeAfter93'),split=shown&&x.split&&!x.hold;
+  box.hidden=!c;b.setAttribute('aria-pressed',String(shown));b.setAttribute('aria-disabled',String(!ready));
+  b.title=ready?'Hold to see the original, or tap to switch':changed?'Available when the current task ends':'This clip has no changes to compare yet';
+  placeCompare93();
+  $('split93').hidden=!x.on;$('split93').setAttribute('aria-pressed',String(x.split));
+  const visible=shown&&!!x.drawn;$('before93').hidden=$('tagBefore93').hidden=!visible;$('line93').hidden=$('tagAfter93').hidden=!visible||!split;if(visible)layCompare93();
+  if(shown&&!x.frame)x.frame=requestAnimationFrame(drawCompare93);
+}
+// Where people compare, nothing may lie over the picture: the buttons go beside
+// it, or under it when it fills the width. A button that is only held stays put.
+function placeCompare93(){
+  const box=$('compare93'),screen=canvas.parentElement,b=$('beforeAfter93');if(box.hidden||!canvas.width||!screen.clientWidth)return;
+  const W=screen.clientWidth,H=Math.min(screen.clientHeight,W*canvas.height/canvas.width),side=(W-H*canvas.width/canvas.height)/2,ready=editorCore.lookChanged93(current());
+  const place=!ready?'corner':side>=b.offsetWidth+4?'side':compare93.on?'under':'corner';
+  if(screen.dataset.compare93!==place)screen.dataset.compare93=place;
+}
+function drawOriginal93(c){
+  const x=compare93,top=$('before93'),held=c.id+'/'+canvas.width+'x'+canvas.height+'/'+player.currentTime+'/'+JSON.stringify([c.orient,c.framing]);
+  if(previewReady&&!loading&&!canvas.hidden&&(held!==x.drawn||!player.paused)&&player.readyState>=2&&!player.seeking&&!(glow93(player)<=2&&glow93(canvas)>4)){
+    try{
+      if(top.width!==canvas.width||top.height!==canvas.height){top.width=canvas.width;top.height=canvas.height;}
+      top.getContext('2d',{willReadFrequently:true});
+      if(forScreen93(()=>drawFrame(player,top,editorCore.plainClip93(c),null,true))){const first=!x.drawn;x.drawn=held;if(first)syncCompare93();}
+    }catch(e){stopCompare93();status(errorText(e));return false;}
+  }
+  return true;
+}
+function drawCompare93(){
+  const x=compare93;x.frame=0;if(!x.on&&!x.hold)return;placeCompare93();
+  const c=current();
+  if(!c||busy()){stopCompare93();return;}
+  // While the video plays, paint() draws the original together with the edit.
+  if(player.paused&&!drawOriginal93(c))return;
+  layCompare93();
+  if(!x.frame)x.frame=requestAnimationFrame(drawCompare93);
+}
+// Exactly over the picture, wherever the stage puts it.
+function layCompare93(){
+  const x=compare93,top=$('before93'),line=$('line93'),r=canvas.getBoundingClientRect(),s=top.offsetParent?.getBoundingClientRect()??canvas.parentElement.getBoundingClientRect(),k=Math.min(r.width/canvas.width,r.height/canvas.height),w=canvas.width*k,h=canvas.height*k,
+    left=r.left-s.left-canvas.parentElement.clientLeft+(r.width-w)/2,at=r.top-s.top-canvas.parentElement.clientTop+(r.height-h)/2,split=x.split&&!x.hold;
+  Object.assign(top.style,{left:left+'px',top:at+'px',width:w+'px',height:h+'px',clipPath:split?'inset(0 '+(100-x.cut)+'% 0 0)':'none'});
+  Object.assign(line.style,{left:left+w*x.cut/100+'px',top:at+'px',height:h+'px'});
+}
+function initCompare93(){
+  if(typeof ResizeObserver==='function')new ResizeObserver(()=>{placeCompare93();if(compare93.on&&!$('before93').hidden)layCompare93();}).observe(canvas.parentElement);
+  const b=$('beforeAfter93'),line=$('line93'),x=compare93;let press=null,tapped=0;
+  const allowed=()=>{const c=current();if(c&&!busy()&&editorCore.lookChanged93(c))return true;status(c&&editorCore.lookChanged93(c)?'You can compare when the current task ends.':'This clip has no changes to compare yet.');return false;};
+  const start=()=>{const c=current();if(x.clip!==c.id)x.drawn='';x.clip=c.id;if(/no changes to compare|You can compare|opened locally/.test($('status').textContent))status('');};
+  const toggle=()=>{if(x.on){stopCompare93();return;}start();x.on=true;syncCompare93();};
+  b.addEventListener('pointerdown',e=>{
+    if(e.button||!allowed())return;press={id:e.pointerId,at:performance.now()};start();x.hold=true;syncCompare93();
+  });
+  // Released anywhere: a short tap switches, a longer press only looked.
+  const end=e=>{
+    if(!press||e.pointerId!==press.id)return;const short=e.type==='pointerup'&&performance.now()-press.at<300;press=null;x.hold=false;tapped=performance.now();
+    if(short)toggle();else if(!x.on)stopCompare93();else syncCompare93();
+  };
+  window.addEventListener('pointerup',end);window.addEventListener('pointercancel',end);
+  window.addEventListener('blur',()=>{if(press)end({pointerId:press.id,type:'pointercancel'});});
+  b.addEventListener('contextmenu',e=>e.preventDefault());
+  // Keyboard and screen readers send a click without a pointer.
+  b.addEventListener('click',()=>{if(performance.now()-tapped<700)return;if(allowed())toggle();});
+  $('split93').addEventListener('click',()=>{x.split=!x.split;syncCompare93();});
+  const move=v=>{x.cut=Math.round(Math.min(100,Math.max(0,v)));line.setAttribute('aria-valuenow',String(x.cut));line.setAttribute('aria-valuetext',x.cut+'% original');if(!$('before93').hidden)layCompare93();};
+  let drag=null;
+  line.addEventListener('pointerdown',e=>{if(e.button)return;drag=e.pointerId;line.setPointerCapture(drag);e.preventDefault();line.focus({preventScroll:true});});
+  line.addEventListener('pointermove',e=>{if(drag!==e.pointerId)return;const r=canvas.getBoundingClientRect(),w=canvas.width*Math.min(r.width/canvas.width,r.height/canvas.height);move(100*(e.clientX-r.left-(r.width-w)/2)/w);});
+  for(const n of ['pointerup','pointercancel'])line.addEventListener(n,()=>{drag=null;});
+  line.addEventListener('keydown',e=>{const by={ArrowLeft:-5,ArrowDown:-5,ArrowRight:5,ArrowUp:5}[e.key];const to=by?x.cut+by:e.key==='Home'?0:e.key==='End'?100:null;if(to===null)return;e.preventDefault();e.stopPropagation();move(to);});
+  syncCompare93();
 }
 function initPreviewQuality66(){
   const el=$('previewQuality66');if(!el||!editorCore.previewEdge66)return;
@@ -762,7 +856,7 @@ function initPreviewQuality66(){
   });
   syncPreviewQuality66();
   // Stopping, turning the phone or resizing the stage: draw for the new size.
-  player.addEventListener('pause',settle93);
+  player.addEventListener('pause',pictureRest93);player.addEventListener('pause',settle93);
   if(typeof ResizeObserver==='function')new ResizeObserver(settle93).observe(canvas);
 }
 function paint(){
@@ -775,8 +869,10 @@ function paint(){
     if(keen&&!sharp93.settling&&!dragging93()&&(!still93(c)||sharp93.cost>30))sharp93.on=false;
     const from=performance.now();
     if(canvas.hidden)canvas.width=canvas.width;resizePreview(c);
-    if(!drawFrame(player,canvas,c)){if(keen&&sharp93.on){sharp93.on=false;sharp93.cost=Infinity;resizePreview(c);drawFrame(player,canvas,c);}return true;}
+    const draw=()=>drawFrame(player,canvas,c),show=()=>typeof forScreen93==='function'?forScreen93(draw):draw();
+    if(!show()){if(keen&&sharp93.on){sharp93.on=false;sharp93.cost=Infinity;resizePreview(c);show();}return true;}
     if(keen){if(sharp93.on&&!dragging93()){sharp93.cost=performance.now()-from;if(sharp93.settling)sharp93.limit=editorCore.sharpPreviewLimit93(sharp93.edge,sharp93.cost);}else if(!sharp93.on)settle93();}
+    if(typeof compare93!=='undefined'&&(compare93.on||compare93.hold)&&!player.paused&&!busy())drawOriginal93(c);
     lastPaintedPreviewTime85=player.currentTime;canvas.hidden=false;updateClock();if(typeof paintMattePreview==='function')paintMattePreview(c);if(typeof paintScope47==='function')paintScope47(c);return true;}
   catch(e){previewStop();status(errorText(e));return false;}
 }
@@ -802,6 +898,28 @@ function finishClip(){
   if(!next){previewStop();sequenceCompleted=true;updateClock();status('Project preview finished.');return;}
   run.transitioning=true;previewStop(true);void playSequencePart(run,next);
 }
+// Drawing on every screen refresh, new picture or not, can use up a slow
+// machine: Safari then never gets to deliver the next picture, and the preview
+// freezes while the sound goes on. So draw when a picture arrives. Without one,
+// moving titles still go on, the more rarely the longer one drawing takes.
+// Where drawing is slow, the playing picture gets smaller, in two steps at most;
+// standing still it is as sharp as ever. A chosen quality is left alone.
+const picture93={asked:false,fresh:true,at:0,cost:0,slow:0,small:0};
+function pictureCost93(cost){
+  const x=picture93;x.cost=cost;x.slow=cost>20?x.slow+1:0;
+  if(x.slow<3||x.small===360||previewQuality66!=='auto')return;
+  x.slow=0;x.small=x.small||Math.max(canvas.width,canvas.height)<=480?360:480;previewFrameOwner=null;
+}
+function pictureRest93(){
+  const x=picture93;x.slow=0;if(!x.small||!player.paused)return;
+  x.small=0;previewFrameOwner=null;if(!still93(current())&&!sequenceRun&&!busy())paint();
+}
+function pictureDue93(){
+  const x=picture93;if(typeof player.requestVideoFrameCallback!=='function')return true;
+  if(!x.asked){x.asked=true;player.requestVideoFrameCallback(()=>{x.asked=false;x.fresh=true;});}
+  const now=performance.now();if(!x.fresh&&now-x.at<Math.min(250,Math.max(33,4*x.cost)))return false;
+  x.fresh=false;x.at=now;return true;
+}
 function tick(){
   const c=current();if(!c||loading||!previewReady)return;
   if(Object.hasOwn(c,'advancedGrade')){previewStop();paint();return;}
@@ -809,7 +927,8 @@ function tick(){
   if(player.currentTime>=c.end||player.ended){finishClip();return;}
   if(player.paused){if(typeof stopIndependentAudio==='function')stopIndependentAudio();return;}
   if(typeof syncAudioPreview==='function'&&!syncAudioPreview())return;
-  if(paint())frame=requestAnimationFrame(tick);
+  if(!pictureDue93()){frame=requestAnimationFrame(tick);return;}
+  if(paint()){pictureCost93(performance.now()-picture93.at);picture93.at=performance.now();frame=requestAnimationFrame(tick);}
 }
 function readExportSettings51(){
   if(!$('exportMode51')||typeof editorCore.exportSettings51!=='function')return null;
@@ -1557,10 +1676,10 @@ async function renderAdvancedPreview(task){
     if(size.width>320||size.height>320||size.width*size.height>57600)throw new Error('Invalid advanced preview dimensions.');
     scratch=document.createElement('canvas');scratch.width=size.width;scratch.height=size.height;
     const {visualLayers:overlayLayers,visualEffects,textCues,...baseClip}=clip;
-    const ctx=scratch.getContext('2d');if(!ctx||!drawFrame(player,scratch,{...baseClip,title:''}))throw new Error('Frame unavailable.');
+    const ctx=scratch.getContext('2d');const screen=typeof forScreen93==='function'?forScreen93:work=>work();if(!ctx||!screen(()=>drawFrame(player,scratch,{...baseClip,title:''})))throw new Error('Frame unavailable.');
     // Grade the video pixels, not the letterbox or overlay. The same basic
     // colour/tone renderer runs first; titles are composited after grading.
-    const {left,top,width,height}=editorCore.clipFit93(clip,editorCore.clipSize93(clip).width,editorCore.clipSize93(clip).height,size.width,size.height);
+    const {left,top,width,height}=screen(()=>editorCore.clipFit93(clip,editorCore.clipSize93(clip).width,editorCore.clipSize93(clip).height,size.width,size.height));
     const image=ctx.getImageData(left,top,width,height);
     task.processor=module.createAdvancedGradePreview();
     const pixels=await task.processor.process(image.data,width,height,grade,{signal:controller.signal});
@@ -1809,6 +1928,8 @@ function syncExportAvailability68(p=project(),block=busy()||loading){
 }
 function sync(){
   const p=project(),c=current(),block=busy()||loading;
+  if(typeof syncCompare93==='function')syncCompare93();
+  if(typeof syncFileSize93==='function')syncFileSize93();
   syncClipList64(p);
   $('duration').textContent=stamp(totalDuration(p))+' total';
   syncProjectTransport();syncAutoEdit();syncDraft();if(typeof syncMedia61==='function')syncMedia61();if(typeof observeRecovery63==='function')observeRecovery63();if(typeof observeAutosave90==='function')observeAutosave90();
@@ -2521,13 +2642,15 @@ function localAudioWork(operation,signal,timeout=30000){
 }
 
 // A cancelled export may have already released its UI while the native
-// decode is still settling. A new export can wait briefly for that exact
-// job, without starting a second decoder or reusing old audio samples.
+// decode is still settling. A new export waits for that exact job, says
+// so, and can be cancelled meanwhile. One decode may itself take 60 seconds. It waits
+// without starting a second decoder or reusing old audio samples.
 // Other local audio operations retain their existing fail-closed behavior.
-async function localExportAudioWork(operation,signal,drainTimeout=10000){
+async function localExportAudioWork(operation,signal,drainTimeout=60000){
   signalCheck(signal);
   const pending=localAudioPending;
   if(pending){
+    if(typeof status==='function')status('Finishing the sound work you stopped. The export starts right after it…');
     await new Promise((resolve,reject)=>{
       let done=false,timer;
       const finish=error=>{
@@ -2537,7 +2660,7 @@ async function localExportAudioWork(operation,signal,drainTimeout=10000){
       const ready=()=>finish(),cancel=()=>finish(aborted());
       signal?.addEventListener('abort',cancel,{once:true});
       if(signal?.aborted){cancel();return;}
-      timer=setTimeout(()=>finish(new Error('Previous local audio decoding did not finish. No file was saved. Try again shortly.')),drainTimeout);
+      timer=setTimeout(()=>finish(new Error('Previous local audio decoding did not finish. No file was saved. Reload the page and try again.')),drainTimeout);
       pending.waiters.add(ready);
     });
     signalCheck(signal);
@@ -3388,7 +3511,7 @@ async function choose(id,{time=null,run=null}={}){
     if(c.visualEffects?.dissolve){
       const p=project(),previous=p.clips[p.clips.indexOf(c)-1];status('Preparing cross-dissolve preview…');
       try{
-        const prepared=await prepareDissolveFrames(previous,c,canvas.width,canvas.height,controller.signal);
+        const prepared=await prepareDissolveFrames(previous,c,canvas.width,canvas.height,controller.signal,true);
         if(previewAbort!==controller||controller.signal.aborted||project()!==p){prepared?.frames.forEach(f=>f.close());return false;}
         previewDissolve=prepared;
       }catch(e){
@@ -3453,7 +3576,7 @@ async function sampleMovingLayer(probe,source,signal,progress=()=>{}){
   }catch(e){frames.forEach(f=>f.close());if(expired)throw new Error('Moving overlay preparation timed out. Try a shorter video.');throw e;}
   finally{clearTimeout(timeout);signal?.removeEventListener('abort',cancel);if(scratch)scratch.width=scratch.height=1;}
 }
-async function prepareDissolveFrames(previous,incoming,width,height,signal){
+async function prepareDissolveFrames(previous,incoming,width,height,signal,screen=false){
   const duration=editorCore.visualDissolveDuration(previous,incoming);if(!duration)return null;
   if(previous.advancedGrade)throw new Error('Cross-dissolves from advanced-grade clips are not supported. Reset that grade or remove the dissolve.');
   const item=sources.get(previous.source.id);if(!item)throw new Error('Previous clip source is missing.');
@@ -3477,7 +3600,9 @@ async function prepareDissolveFrames(previous,incoming,width,height,signal){
       frames.push({image,close(){image.width=image.height=1;}});
       if(Math.abs(probe.currentTime-at)>.04)throw new Error('An outgoing dissolve frame was unavailable.');
       const decoded=await acquireDecoderFrame81(probe,previous.source,at,controller.signal);
-      try{if(!drawFrame(decoded.source,image,previous,null,true))throw new Error('An outgoing dissolve frame was unavailable.');}finally{decoded.release();}
+      // These pictures are small: place the clip as at full size.
+      const draw=()=>drawFrame(decoded.source,image,previous,null,true),done=()=>typeof editorCore.asInFile93!=='function'?draw():screen?forScreen93(draw):editorCore.asInFile93({width,height},draw);
+      try{if(!done())throw new Error('An outgoing dissolve frame was unavailable.');}finally{decoded.release();}
       signalCheck(controller.signal);
     }
     return {duration,frames};
@@ -3768,7 +3893,7 @@ async function playCurrent(run=null){
     if(player.playbackRate!==clipSpeed(c))throw new Error('This browser cannot preview the selected speed.');
     if(typeof syncAudioPreview==='function'&&!syncAudioPreview())return false;
     if(typeof syncAudioUI==='function')syncAudioUI();
-    setButtonText88($('play'),'Pause');if(typeof syncPreviewQuality66==='function')syncPreviewQuality66();frame=requestAnimationFrame(tick);return true;
+    setButtonText88($('play'),'Pause');if(typeof syncPreviewQuality66==='function')syncPreviewQuality66();if(typeof picture93!=='undefined')picture93.fresh=true;frame=requestAnimationFrame(tick);return true;
   }catch(e){if(active()){previewStop();status(errorText(e));}return false;}
 }
 async function playSequencePart(run,segment){
@@ -3931,6 +4056,8 @@ function pageVisible92(signal){
     document.addEventListener('visibilitychange',done);signal.addEventListener('abort',done);
   }):Promise.resolve();
 }
+// The next message would replace the reason within a blink: it repeats it.
+let exportAgain93=false;
 async function exportThroughBreaks92(p,plan,mime,signal,onProgress){
   exportKeeps92=true;let wake=null;
   try{
@@ -3945,9 +4072,9 @@ async function exportThroughBreaks92(p,plan,mime,signal,onProgress){
       catch(error){if(signal.aborted||!exportLeft92||restarts>=5)throw error;}
       finally{signal.removeEventListener('abort',cancel);document.removeEventListener('visibilitychange',moved);}
       await pageVisible92(signal);signalCheck(signal);onProgress?.(0);
-      status('The page was left, so the export starts again. Your edit is safe. Keep this page open.');
+      exportAgain93=true;status('The page was left, so the export starts again. Your edit is safe. Keep this page open.');
     }
-  }finally{exportKeeps92=false;if(typeof releaseExportWake66==='function')releaseExportWake66(wake);}
+  }finally{exportKeeps92=exportAgain93=false;if(typeof releaseExportWake66==='function')releaseExportWake66(wake);}
 }
 // Closing the page would lose a running export.
 window.addEventListener('beforeunload',event=>{if(exportKeeps92){event.preventDefault();event.returnValue='';}});
@@ -4413,7 +4540,7 @@ async function renderExport82(p,plan,mime,signal,onProgress){
     signalCheck(signal);
     if(plan.exactOnly92&&!exact)throw new Error('This device cannot export a changed speed in this format and size. Choose Automatic or a smaller size, or set clips and tracks to 1x. No file was saved.');
     if(exact){
-      status('Rendering every picture with exact timing. This can take longer than the video. Keep this page open.');
+      status((typeof exportAgain93!=='undefined'&&exportAgain93?'The page was left, so the export starts again. ':'')+'Rendering every picture with exact timing. This can take longer than the video. Keep this page open.');
       try{return {...await recordOffline52(exact,'video/'+format,signal,onProgress),preferredExact91:true};}
       catch(error){signalCheck(signal);if(document.hidden||typeof exportLeft92!=='undefined'&&exportLeft92||plan.exactOnly92)throw error;tried=error;onProgress?.(0);status('Exact rendering did not work here. Trying a checked real-time recording.');}
     }
@@ -4730,7 +4857,7 @@ $('export').onclick=async()=>{
     try{
       const src=sources.get(choice.original.source.id);
       let file=originalCopyFile(project(),src?.file),found=null;const token=generation,p=project();
-      if(/mp4|quicktime/i.test(file.type)){
+      if(/mp4|quicktime|m4v/i.test(file.type)){
         const controller=new AbortController();exportAbort=controller;sync();status('Checking the original for a saved location…');
         try{found=await inspectOriginal92(file,{signal:controller.signal});}catch{if(controller.signal.aborted)throw aborted();}
         finally{if(exportAbort===controller){exportAbort=null;sync();}}
@@ -6228,6 +6355,7 @@ function initOffline69(){
 initInspector();
 initOffline69();
 initPreviewQuality66();
+initCompare93();
 initAdvancedUI();
 initAutoEdit();
 initSmartUI();

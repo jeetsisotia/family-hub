@@ -29,8 +29,10 @@ export function createWeightedCache64(maxBytes,maxEntries){
 }
 const EXTENSIONS = Object.freeze({'video/mp4':'mp4','video/quicktime':'mov','video/webm':'webm','video/x-m4v':'m4v','video/m4v':'m4v'});
 const ALLOWED = new Set(Object.keys(EXTENSIONS));
+// Some phones and file apps hand over a file without its kind. Then the name decides.
+const named93=file=>!file.type||file.type==='application/octet-stream';
 export function mediaFileType(file){
-  if(file.type)return file.type;
+  if(!named93(file))return file.type;
   const ext=file.name.split('.').pop()?.toLowerCase();
   return ({mp4:'video/mp4',mov:'video/quicktime',m4v:'video/x-m4v',webm:'video/webm'})[ext]||'';
 }
@@ -70,7 +72,7 @@ export const VISUAL_LAYER_LIMITS=Object.freeze({perClip:4,sources:8,bytes:8*1024
 const IMAGE_TYPES=Object.freeze({'image/png':'png','image/jpeg':'jpg','image/webp':'webp'});
 export function isOverlayImageType(type){return Object.hasOwn(IMAGE_TYPES,type);}
 export function overlayImageType(file){
-  if(file.type)return isOverlayImageType(file.type)?file.type:'';
+  if(!named93(file))return isOverlayImageType(file.type)?file.type:'';
   return ({png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',webp:'image/webp'})[file.name.split('.').pop()?.toLowerCase()]||'';
 }
 export function validateOverlaySource(s){
@@ -1214,10 +1216,29 @@ function coverRect93(w,h,outW,outH,{x=.5,y=.5,zoom=1}={}){
   return {x:(w-width)*x,y:(h-height)*y,width,height};
 }
 // Where the picture lands in the output, without knowing the moment in time.
+// A small clip is never enlarged, so its share of the picture depends on the
+// size of the saved file. The preview is drawn at other sizes: inside this
+// call every clip is placed as in a file of that size, then scaled.
+let fileFrame93=null;
+export function asInFile93(frame,draw){
+  const before=fileFrame93;fileFrame93=frame?.width>0&&frame?.height>0?frame:null;
+  try{return draw();}finally{fileFrame93=before;}
+}
+// The size a file of this project would have with this export choice.
+export function fileSize93(p,profile='standard'){
+  const wanted=EXPORT51_PROFILES[profile]?.edge??EXPORT51_PROFILES.standard.edge,edge=Math.min(wanted,exportFrameLimit51(p.clips)),size=projectFrameSize(p,p.clips[0],edge),area=size.width*size.height;
+  return area>EXPORT51_LIMITS.maxPixels?projectFrameSize(p,p.clips[0],Math.floor(Math.max(size.width,size.height)*Math.sqrt(EXPORT51_LIMITS.maxPixels/area))):size;
+}
+function fitAsInFile93(w,h,outW,outH,most){
+  const share=Math.min(1,most/Math.min(fileFrame93.width/w,fileFrame93.height/h)),scale=Math.min(outW/w,outH/h)*share;
+  const width=Math.min(outW,Math.max(1,Math.round(w*scale))),height=Math.min(outH,Math.max(1,Math.round(h*scale)));
+  return {width,height,left:Math.floor((outW-width)/2),top:Math.floor((outH-height)/2)};
+}
 export function clipFit93(c,w,h,outW,outH){
   if(c.reframeKeys||c.framing?.mode==='fill'||c.framing?.mode==='crop')return {width:outW,height:outH,left:0,top:0};
   // A blurred surround leaves no reason to keep a small clip small.
   if(c.framing?.mode==='blur'){const scale=Math.min(outW/w,outH/h),width=Math.min(outW,Math.max(1,Math.round(w*scale))),height=Math.min(outH,Math.max(1,Math.round(h*scale)));return {width,height,left:Math.floor((outW-width)/2),top:Math.floor((outH-height)/2)};}
+  if(fileFrame93)return fitAsInFile93(w,h,outW,outH,c.effects42?.enhance?.upscale?2:1);
   return c.effects42?.enhance?.upscale?fitFrameUpscale(w,h,outW,outH):fitFrame(w,h,outW,outH);
 }
 // Which part of the source is shown at this moment.
@@ -2470,6 +2491,13 @@ export function sharpPreviewEdge93(frame,box,ratio=1,low=640,limit=1440){
 }
 // How large the next still picture may be, from how long this one took.
 export function sharpPreviewLimit93(edge,ms){return ms>200?Math.max(320,Math.floor(edge*Math.sqrt(160/ms))):ms<80?Math.min(1440,Math.ceil(edge*1.5)):edge;}
+// Before / After: the clip's own picture, cut, turned and framed as now, and nothing else.
+const PLAIN93=Object.freeze(['id','source','start','end','volume','speed','orient','framing','reframeKeys','motionKeys']);
+export function plainClip93(c){return {...Object.fromEntries(PLAIN93.filter(k=>Object.hasOwn(c,k)).map(k=>[k,c[k]])),grade:NEUTRAL,title:''};}
+export function lookChanged93(c){
+  return !!c&&(Object.keys(NEUTRAL).some(k=>c.grade?.[k])||!!c.title?.trim()||!!c.textCues?.length||!!c.visualLayers?.length||
+    ['advancedGrade','effects42','visualEffects'].some(k=>Object.hasOwn(c,k)));
+}
 export function restorationPreviewEdge(p){
   // Pixel-heavy preview uses a smaller canvas; export retains its chosen cap.
   if(p.clips.some(c=>c.effects42?.color47||c.effects42?.color48||c.effects42?.color49||c.effects42?.color50))return 480;

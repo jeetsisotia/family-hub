@@ -10,7 +10,7 @@ import {createRequire} from 'node:module';
 const {chromium,webkit}=createRequire(import.meta.url)('playwright');
 const web=new URL('../../web/',import.meta.url),temp=await mkdtemp(join(tmpdir(),'sarah-framing-')),clip=join(temp,'clip.mp4'),hdr=join(temp,'hdr.mp4'),steps=join(temp,'steps.mp4'),dark=join(temp,'dark.mp4');
 const run=(c,a)=>{const r=spawnSync(c,a,{timeout:30000,maxBuffer:64*1024*1024});if(r.error||r.status!==0)throw Error(c+': '+(r.error??r.stderr));return r.stdout;};
-const server=createServer(async(req,res)=>{const name=req.url.slice(1);if(!/^video-[\w-]+\.(html|css|mjs)$/.test(name)){res.writeHead(404).end();return;}
+const server=createServer(async(req,res)=>{const name=req.url.slice(1).split('?')[0];if(!/^video-[\w-]+\.(html|css|mjs)$/.test(name)){res.writeHead(404).end();return;}
  try{const body=await readFile(new URL(name,web));res.writeHead(200,{'Content-Type':name.endsWith('.html')?'text/html':name.endsWith('.css')?'text/css':'text/javascript'});res.end(body);}catch{res.writeHead(404).end();}});
 // Colour squares in a landscape picture: every crop shows different ones.
 const GRID=[4,4],preview=()=>{const c=document.querySelector('#preview'),t=document.createElement('canvas');t.width=t.height=32;const g=t.getContext('2d');g.imageSmoothingQuality='high';g.drawImage(c,0,0,32,32);return {size:[c.width,c.height],pixels:[...g.getImageData(0,0,32,32).data].filter((_,i)=>i%4!==3)};};
@@ -86,6 +86,27 @@ try{
      console.log('INFO',name,'played tones',played.join(' '),'preview',shown.join(' '),'largest difference',worst);assert.ok(worst<=9,'the saved file plays with other tones: '+worst);
     }
     await tones.close();}
+   // A small clip is as large in the preview as in the saved file: playing,
+   // standing still on a sharp phone screen, and leaving in a dissolve.
+   {const [big,small]=['0x003000:s=1920x1080','0x0000ff:s=320x180'].map((c,i)=>{const f=join(temp,name+(i?'small':'big')+'.mp4');run('ffmpeg',['-nostdin','-loglevel','error','-y','-f','lavfi','-i','color='+c+':r=30:d=2','-c:v','libx264','-bf','0','-pix_fmt','yuv420p',f]);return f;});
+    const context=await browser.newContext({viewport:{width:412,height:765},deviceScaleFactor:3,isMobile:true,hasTouch:true,acceptDownloads:true}),tiny=await context.newPage();tiny.on('pageerror',e=>errors.push(e.message));await tiny.goto(origin+'/video-studio.html?studio=new');await tiny.waitForSelector('#stage91');
+    const calm=()=>tiny.waitForFunction(()=>!document.querySelector('#editor').disabled&&!document.querySelector('#play').disabled);
+    for(const [i,f] of [big,small,big].entries()){await tiny.locator('#files').setInputFiles(f);await tiny.waitForFunction(n=>document.querySelectorAll('#clips li').length===n,i+1);await calm();}
+    const pick=async i=>{await tiny.evaluate(i=>document.querySelectorAll('#clips li')[i].querySelector('button').click(),i);await calm();await tiny.waitForTimeout(700);},put=async(id,value)=>{await tiny.evaluate(([id,v])=>{const e=document.querySelector('#'+id);e.value=v;for(const t of ['input','change'])e.dispatchEvent(new Event(t,{bubbles:true}));},[id,value]);await calm();await tiny.waitForTimeout(500);};
+    const share=()=>tiny.evaluate(()=>{const c=document.querySelector('#preview'),d=c.getContext('2d').getImageData(0,c.height>>1,c.width,1).data;let n=0;for(let i=0;i<d.length;i+=4)n+=d[i+2]>60;return [Math.round(1000*n/c.width)/10,c.width];});
+    await pick(1);const calmShare=await share();await tiny.evaluate(()=>document.querySelector('#play').click());await tiny.waitForFunction(()=>document.querySelector('#player').currentTime>.3);const moving=await share();await tiny.evaluate(()=>{if(!document.querySelector('#player').paused)document.querySelector('#play').click();});await calm();
+    console.log('INFO',name,'small clip fills',calmShare[0]+'% still,',moving[0]+'% playing, drawn',calmShare[1],'and',moving[1],'wide');
+    assert.ok(calmShare[1]>moving[1],'the still picture is the sharper one');assert.ok(Math.abs(calmShare[0]-25)<1&&Math.abs(moving[0]-25)<1,'a quarter of 1280, as in the file');
+    await put('exportProfile','compact');await pick(1);assert.ok(Math.abs((await share())[0]-50)<1,'half of 640, as in the smaller file');await put('exportProfile','standard');await pick(1);assert.ok(Math.abs((await share())[0]-25)<1);
+    await pick(2);await put('visualDissolve','1');await tiny.evaluate(()=>document.querySelector('#visualEffectsApply').click());await calm();
+    if(!await tiny.locator('#export').isEnabled())console.log('SKIP',name,'small clip in a file: recording unavailable');
+    else{
+     await tiny.evaluate(()=>document.querySelector('#export').click());await tiny.waitForFunction(()=>document.querySelector('#export-panel').hidden&&!document.querySelector('#download').closest('[hidden]'),null,{timeout:60000});
+     const [d]=await Promise.all([tiny.waitForEvent('download'),tiny.evaluate(()=>document.querySelector('#download').click())]),file=join(temp,name+'tiny.bin');await d.saveAs(file);
+     const row=at=>{const raw=run('ffmpeg',['-nostdin','-loglevel','error','-ss',String(at),'-i',file,'-frames:v','1','-vf','scale=1280:720,format=rgb24','-f','rawvideo','-']);let n=0;for(let x=0;x<1280;x++)n+=raw[(360*1280+x)*3+2]>60;return Math.round(1000*n/1280)/10;},alone=row(3),leaving=row(4.2);
+     console.log('INFO',name,'small clip fills',alone+'% of the file,',leaving+'% while it leaves');assert.ok(Math.abs(alone-25)<1.5,'file '+alone);assert.ok(Math.abs(leaving-25)<2.5,'in the dissolve '+leaving);
+    }
+    await context.close();}
    assert.deepEqual(errors,[]);console.log('PASS',name,'framing: preview and saved file agree in every shape and mode');
   }catch(e){failed++;console.log('FAIL',name,String(e.message).slice(0,700));}
   finally{await browser.close();}

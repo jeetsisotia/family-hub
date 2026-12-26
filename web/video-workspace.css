@@ -9,9 +9,9 @@ html[data-studio=new]{--bg:#0b0b12;--panel:#15151f;--input:#1e1c2b;--border:#343
 [data-studio=new] #openExport91{justify-self:end;gap:6px;border-radius:12px;padding:8px 12px;font-size:14px;white-space:nowrap;}
 [data-studio=new] #studioMain66{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto;gap:0;padding-block:0;max-width:none;align-items:stretch;}
 [data-studio=new] .stage91{min-width:0;border-bottom:1px solid var(--border);padding-bottom:6px;}
-[data-studio=new] .screen{height:min(var(--stage-h),calc((100vw - 20px)/var(--ratio91,1.778)));border:0;background:#000;margin-inline:auto;}
+[data-studio=new] .screen{height:min(var(--stage-h),calc((100vw - 20px)/var(--ratio91,1.778) + var(--under93,0px)));border:0;background:#000;margin-inline:auto;}
 /* A hidden timeline gives its room to a tall picture; a wide one is as wide as the page already. */
-[data-studio=new] .stage91[data-noline] .screen{height:min(calc(var(--stage-h) + var(--fold93)),calc((100vw - 20px)/var(--ratio91,1.778)));}
+[data-studio=new] .stage91[data-noline] .screen{height:min(calc(var(--stage-h) + var(--fold93)),calc((100vw - 20px)/var(--ratio91,1.778) + var(--under93,0px)));}
 [data-studio=new] .stage91[data-sized] .screen{height:var(--want91);}
 [data-studio=new] .grip91{height:24px;display:grid;place-items:center;cursor:ns-resize;touch-action:none;border-radius:8px;}
 [data-studio=new] .grip91::before{content:"";width:44px;height:5px;border-radius:3px;background:#5a5a6b;}
@@ -108,6 +108,7 @@ html[data-studio=new]{--bg:#0b0b12;--panel:#15151f;--input:#1e1c2b;--border:#343
 [data-studio=new] .saved93{font-size:12px;line-height:14px;color:var(--muted);white-space:nowrap;}[data-studio=new] .saved93:empty{display:none;}[data-studio=new] .saved93[data-warn=true]{color:var(--accent);}
 [data-studio=new] .twotabs93{position:absolute;inset:8px 8px auto;z-index:4;padding:8px 8px 8px 12px;}
 [data-studio=new] .toast91{position:absolute;inset:auto 8px 8px;z-index:3;display:flex;align-items:center;gap:6px;padding:2px 2px 2px 12px;border-radius:12px;background:#15151cf2;border:1px solid var(--border);max-height:calc(100% - 16px);overflow:auto;}
+[data-studio=new] .screen[data-compare93=under] .toast91{bottom:58px;max-height:calc(100% - 66px);}
 [data-studio=new] .toast91 #status{flex:1;margin:0;min-height:0;color:var(--text);}
 [data-studio=new] .sheet91 :is(.editing-column,.viewer,.timeline,.controls,#editor,#textPanel,#effects42Panel){display:block;padding:0;margin:0;border:0;background:transparent;}
 [data-studio=new] .sheet91 :is(#textPanel,#effects42Panel)[hidden]{display:none!important;}

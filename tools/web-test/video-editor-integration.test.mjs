@@ -1743,8 +1743,9 @@ test('cancelled native audio export drains before new export without overlapping
  const old=ctx.localAudioWork(()=>{track();return new Promise(resolve=>{release=()=>{active--;resolve('old private audio');};});},first.signal);
  const cancelled=assert.rejects(old,/cancelled/);
  await new Promise(resolve=>setImmediate(resolve));first.abort();await cancelled;
+ const said=[];ctx.status=text=>said.push(text);assert.match(script,/localExportAudioWork\(operation,signal,drainTimeout=60000\)/);
  const fresh=ctx.localExportAudioWork(()=>{track();active--;return 'new audio';},second.signal);
- await new Promise(resolve=>setImmediate(resolve));assert.equal(created,1);assert.equal(active,1);
+ await new Promise(resolve=>setImmediate(resolve));assert.equal(created,1);assert.equal(active,1);assert.match(said.join(),/starts right after/,'the wait is explained');
  release();assert.equal(await fresh,'new audio');assert.equal(created,2);assert.equal(max,1);assert.equal(active,0);
 });
 
