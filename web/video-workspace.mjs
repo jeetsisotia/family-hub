@@ -262,8 +262,15 @@ export function startWorkspace91(editor){
   for(const [id,by] of [['clipPrev91',-1],['clipNext91',1]])$(id).addEventListener('click',()=>{const all=pressed();all[all.findIndex(b=>b.getAttribute('aria-pressed')==='true')+by]?.click();});
   // Layout choices are remembered on this device; they never touch the project.
   const keep=(k,v)=>{try{localStorage.setItem('sarah-studio91-'+k,v);}catch{}},kept=k=>{try{return localStorage.getItem('sarah-studio91-'+k);}catch{return null;}};
-  const fold=off=>{stage.toggleAttribute('data-noline',off);const name=off?'Show timeline':'Hide timeline';lines.setAttribute('aria-label',name);lines.title=name;lines.setAttribute('aria-pressed',String(off));keep('line',off?'0':'1');refit();};
-  lines.addEventListener('click',()=>fold(!stage.hasAttribute('data-noline')));
+  // A very short landscape viewport cannot fit the timeline and a useful preview.
+  // Automatic folding is temporary; it must not overwrite the user's portrait choice.
+  const shortLandscape=window.matchMedia('(orientation:landscape) and (max-height:300px)');
+  let shortChoice=null,normalFold=kept('line')==='0';
+  const applyFold=off=>{stage.toggleAttribute('data-noline',off);const name=off?'Show timeline':'Hide timeline';lines.setAttribute('aria-label',name);lines.title=name;lines.setAttribute('aria-pressed',String(off));if(off)stage.scrollTop=0;refit();};
+  const syncFold=()=>applyFold(shortLandscape.matches?(shortChoice??true):normalFold);
+  const orientationChanged=()=>{shortChoice=null;syncFold();};
+  if(shortLandscape.addEventListener)shortLandscape.addEventListener('change',orientationChanged);else shortLandscape.addListener(orientationChanged);
+  lines.addEventListener('click',()=>{const off=!stage.hasAttribute('data-noline');if(shortLandscape.matches)shortChoice=off;else{normalFold=off;keep('line',off?'0':'1');}applyFold(off);});
   const room=()=>Math.max(120,innerHeight-(stage.offsetHeight-screen.offsetHeight)-stage.getBoundingClientRect().top-tabs.offsetHeight-120);
   const resize=(px,save=true)=>{const h=Math.round(Math.min(room(),Math.max(72,px)));stage.style.setProperty('--want91',h+'px');stage.dataset.sized='';grip.setAttribute('aria-valuemin','72');grip.setAttribute('aria-valuemax',String(Math.round(room())));grip.setAttribute('aria-valuenow',String(h));grip.setAttribute('aria-valuetext',h+' pixels high');if(save)keep('height',h);};
   // Turning the phone or a smaller window must not push the tools off the page. The chosen size is remembered.
@@ -298,6 +305,6 @@ export function startWorkspace91(editor){
   if($('visualTrack'))watch.observe($('visualTrack'),{childList:true,subtree:true,attributes:true,attributeFilter:['style']});
   $('clipSpeed').addEventListener('change',refresh);
   new MutationObserver(shape).observe(canvas,{attributes:true,attributeFilter:['width','height']});
-  shape();place();show('media');fold(kept('line')==='0');if(Number(kept('height'))>=72)resize(Number(kept('height')),false);else normal();
+  shape();place();show('media');syncFold();if(Number(kept('height'))>=72)resize(Number(kept('height')),false);else normal();
   return true;
 }
