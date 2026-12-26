@@ -39,6 +39,11 @@ fun main() {
     check(fields("LDL Cholesterol 131 mg/dL <130") == listOf("LDL Cholesterol", "131", "mg/dL", "", "") && LabReportText.row("LDL 131 mg/dL <130")!!.limitToType, "\"<130\" is left for the person")
     check(fields("Glucose 5.8 mmol/L 104 mg/dL 70 - 100")!!.let { it[1] == "?5.8|104" && it[2] == "?mmol/L|mg/dL" }, "two numbers with units: the person chooses " + fields("Glucose 5.8 mmol/L 104 mg/dL 70 - 100"))
     check(fields("Platelet Count 1,50,000 /cumm 150000-450000") == listOf("Platelet Count", "1,50,000", "/cumm", "150000", "450000"), "a unit that starts with /, and commas are never taken out silently")
+    for (line in listOf("LDL 130 mg/dL < 100 Optimal 100 - 129 Near optimal", "LDL 130 mg/dL 100 - 129 Near optimal > 190 Very high", "Vitamin D 32 ng/mL 20 - 29 low, above 30 enough"))
+        check(fields(line)!!.let { it[3] == "" && it[4] == "" }, "steps are not one range: $line -> ${fields(line)}")
+    check(LabReportText.row("LDL 130 mg/dL < 100 Optimal 100 - 129 Near optimal")!!.limitToType && !LabReportText.row("LDL 131 mg/dL < 130")!!.limitToType, "the note about limits, only when none was taken")
+    check(fields("Base Excess - 2.5 mmol/L") == null && fields("Base Excess 2.5 mmol/L")?.get(1) == "2.5" && fields("Hemoglobin - 13.5 g/dL")?.get(1) == "13.5", "a dash that can be a minus")
+    check(fields("ESR 12 mm/1st hr 0 - 20") == listOf("ESR", "12", "mm/1st hr", "0", "20"), "the whole unit: " + fields("ESR 12 mm/1st hr 0 - 20"))
     // An older result beside the current one: never one of them alone
     for ((line, name, value) in listOf(
         Triple("Glucose 110 95 mg/dL 70-100", "?Glucose|Glucose 110", "?110|95"),

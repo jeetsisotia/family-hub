@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import {
   RECORD_SPECS, SPECIALIZED_RECORDS, getRecordDefaults, isRecordFieldVisible,
   resolveFieldOptions, recordDateToMillis, recordDateInput, normalizeRecordTime, serializeRecordValues,
-  mergeRecordValues, RecordValidationError,
+  mergeRecordValues, RecordValidationError, isDiaryRecord,
 } from "../../web/record-catalog.mjs";
 
 const root = new URL("../../", import.meta.url);
@@ -239,5 +239,20 @@ assert.equal(serializeRecordValues("medicine", { title: "A", times: "08:00 20:00
 assert.throws(() => serializeRecordValues("medicine", { title: "A", times: "08:00, soon" }), RecordValidationError);
 assert.throws(() => serializeRecordValues("medicine", { title: "A", times: "0800" }), RecordValidationError);
 assert.equal(serializeRecordValues("medicine", { title: "A2", times: "08:00 20:00" }, { existing: { type: "medicine", title: "A", times: "08:00 20:00" } }).times, "08:00 20:00");
+
+// The phone's private diary: no list, search or form of the browser gets it, and it cannot be saved for a family.
+assert.ok(isDiaryRecord({ type: "health", category: " Diary" }) && !isDiaryRecord({ type: "health", category: "Lab report" }) && !isDiaryRecord({ type: "note", category: "Diary" }) && !isDiaryRecord(null));
+{
+  const app = read("web/app.js"), kotlin = read("app/src/main/java/com/familyhub/app/health/HealthDiary.kt");
+  assert.match(kotlin, /const val CATEGORY = "Diary"/);
+  const part = app.slice(app.indexOf("const scopedRows = "), app.indexOf("const allExpenses"));
+  const diary = { id: "d", type: "health", category: "Diary", title: "Mood: Low" }, report = { id: "r", type: "health", category: "Lab report" };
+  const { scopedRows, merged } = new Function("S", "isDiaryRecord", "inSpace", part + "; return { scopedRows, merged };")(
+    { shared: { items: [{ ...diary, id: "shared" }] }, mine: { items: [diary, report] } }, isDiaryRecord, () => true);
+  assert.deepEqual(scopedRows("items").map((row) => row.id), ["shared", "r"], "a shared entry stays visible, so it can be deleted");
+  assert.deepEqual(merged("items").map((row) => row.id), ["shared", "r"]);
+  const save = app.slice(app.indexOf("async function saveCatalogRecord"), app.indexOf('$("recForm").addEventListener("submit"'));
+  assert.ok(save.indexOf("!privateScope && isDiaryRecord({ ...rec, ...values, type })") > 0 && save.indexOf("isDiaryRecord") < save.indexOf("runTransaction"));
+}
 
 console.log(`record-catalog: ${Object.keys(RECORD_SPECS).length} browser schemas, ${nativeFieldCount} native fields, specialist exclusions and serialization contracts passed (${fileURLToPath(root)})`);
