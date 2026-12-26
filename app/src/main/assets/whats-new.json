@@ -9,6 +9,13 @@
     {"id": "privacy", "emoji": "🔒", "title": "Your data stays yours", "text": "SARAH asks before it books, pays or sends anything. It uses free services only, so it won't charge you. Change permissions any time in Settings."}
   ],
   "releases": [
+    {"id": 48, "build": 378, "web": false, "date": "Jan 2027", "title": "A summary for your doctor, and timers", "items": [
+      {"emoji": "🩺", "text": "Make a summary for a doctor: one person's medicines, readings and lab results as text. You see all of it before you save or share it."},
+      {"emoji": "🧳", "text": "Medicine days stay right when you travel: a weekly medicine keeps its weekday, and a course ends on the day you chose."},
+      {"emoji": "⏱️", "text": "An interval timer for HIIT and Tabata, under Gym & fitness, Plans. It pauses when you leave the app."},
+      {"emoji": "🌬️", "text": "Guided breathing: a calm pace to follow for 1, 3 or 5 minutes. Nothing is measured or saved."},
+      {"emoji": "🔔", "text": "The rest timer between sets keeps the right time while your phone sleeps, and its sound no longer stops working."}
+    ]},
     {"id": 47, "build": 377, "web": false, "date": "Jan 2027", "title": "Claims, tax records and card rewards", "items": [
       {"emoji": "🛡️", "text": "Follow an insurance claim from filing to payment: each step with its date, what was approved or deducted, and what is still to come. Only you see it."},
       {"emoji": "💳", "text": "Card rewards: enter what your card gives back and see an estimate for each month, with the reason for every spend. Compare it with your statement."},
