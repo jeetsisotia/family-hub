@@ -1288,6 +1288,9 @@ export function sequenceExportPlan(p) {
 export function sequenceRenderPlan(p) {
   return validatedSequencePlan(p,true);
 }
+// Light sliders are calculated point by point. A recording runs against the
+// clock and would lose pictures, so such a project is only rendered exactly.
+function light95(clips){return clips.some(c=>TONE_KEYS.some(k=>c.grade[k]))?{light95:true}:{};}
 function validatedSequencePlan(p,allowSpeed,maxSeconds=LIMITS.exportSeconds) {
   if(!Array.isArray(p?.clips)||!p.clips.length||Reflect.ownKeys(p).some(k=>!['clips','aspect','mediaBins'].includes(k)))
     throw new Error('Invalid project for export.');
@@ -1311,7 +1314,6 @@ function validatedSequencePlan(p,allowSpeed,maxSeconds=LIMITS.exportSeconds) {
     if(!c.grade||Object.keys(c.grade).length!==Object.keys(NEUTRAL).length||
        !Object.keys(NEUTRAL).every(k=>Object.hasOwn(c.grade,k)))throw new Error('Unsupported clip grade.');
     const adjustments=Object.fromEntries(Object.keys(NEUTRAL).map(k=>[k,finite(c.grade[k],-100,100,k)]));
-    if(TONE_KEYS.some(k=>adjustments[k]))throw new Error('Manual tone export is held until frame-rate and colour quality are verified.');
     const volume=finite(c.volume,0,1,'volume');
     if(typeof c.title!=='string'||c.title.length>120)throw new Error('Invalid title.');
     const speed=clipSpeed(c);if(Object.hasOwn(c,'rampStep')&&c.rampStep!==true)throw new Error('Invalid speed ramp marker.');
@@ -1320,7 +1322,7 @@ function validatedSequencePlan(p,allowSpeed,maxSeconds=LIMITS.exportSeconds) {
   const snapshot={...p,clips},timeline=buildTimeline(snapshot);
   const duration=finite(timeline.duration,1,maxSeconds,'export duration (1–'+maxSeconds+'s)');
   const {width,height}=projectFrameSize(snapshot,clips[0],1280);
-  return {duration,width,height,segments:timeline.segments.map((segment,i)=>({
+  return {duration,width,height,...light95(clips),segments:timeline.segments.map((segment,i)=>({
     ...segment,clip:clips[i],fit:clipFit93(clips[i],clipSize93(clips[i]).width,clipSize93(clips[i]).height,width,height)
   }))};
 }
@@ -1328,7 +1330,7 @@ export function exportPlan(p) {
   if(hasAudioEdits(p))throw new Error('Audio edits are preview-only until audio rendering is verified.');
   if(p.clips.length!==1) throw new Error('This build exports one clip. Multi-clip export is not ready.');
   const {duration,width,height,segments}=sequenceExportPlan(p);
-  return {clip:segments[0].clip,duration,width,height};
+  return {clip:segments[0].clip,duration,width,height,...light95([segments[0].clip])};
 }
 export function pickMime(supported) {
   for(const mime of ['video/mp4','video/mp4;codecs=avc1.42001F,mp4a.40.2','video/webm;codecs=vp8,opus','video/webm'])

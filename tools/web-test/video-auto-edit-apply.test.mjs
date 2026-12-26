@@ -142,7 +142,7 @@ test('malformed captured records and unsupported edits cannot be silently normal
  const untouched=applyAutoEditSuggestion(valid,valid,s,0);assert.ok(originalCopyPlan(untouched));
  const tone=editClip(valid,'c1',{grade:{exposure:12}});
  const toneApplied=applyAutoEditSuggestion(tone,tone,proposal(tone,[['c1',0,20]],{aspect:'source'}),0);
- assert.equal(originalCopyPlan(toneApplied),null);assert.throws(()=>exportPlan(toneApplied),/Manual tone/);
+ assert.equal(originalCopyPlan(toneApplied),null);assert.equal(exportPlan(toneApplied).light95,true);
  const speed=editClip(valid,'c1',{speed:2});
  const speedApplied=applyAutoEditSuggestion(speed,speed,proposal(speed,[['c1',0,20]],{aspect:'source'}),0);
  assert.equal(originalCopyPlan(speedApplied),null);assert.throws(()=>exportPlan(speedApplied),/Speed-adjusted export/);
