@@ -6395,8 +6395,19 @@ function initOffline69(){
   for(const event of ['online','offline'])window.addEventListener(event,()=>{if(panel.open)void refresh();});
 }
 
+// The editor installs on its own, next to SARAH AI, and starts right here. Some browsers let the page ask.
+function initInstall98(){
+  const box=$('install98'),go=$('installStudio98'),note=$('installNote98');if(!box||!go||!note)return;
+  if(window.matchMedia?.('(display-mode: standalone)').matches||navigator.standalone===true){box.hidden=true;return;}
+  let ask=null;
+  window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();ask=e;go.hidden=false;});
+  window.addEventListener('appinstalled',()=>{ask=null;go.hidden=true;note.textContent='Installed. Open Video Studio from your home screen or app list.';});
+  go.onclick=async()=>{const now=ask;ask=null;go.hidden=true;try{await now?.prompt();}catch{note.textContent='The browser did not open its question. Use its menu: Install app or Add to Home screen.';}};
+}
+
 initInspector();
 initOffline69();
+initInstall98();
 initPreviewQuality66();
 initCompare93();
 initAdvancedUI();

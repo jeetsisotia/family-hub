@@ -2,9 +2,10 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src blob:; worker-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src blob:; worker-src 'self'; manifest-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#14131c"><title>Video Studio · SARAH AI</title>
+<link rel="manifest" href="./video-studio.webmanifest"><link rel="apple-touch-icon" href="./video-studio-touch-icon.png"><meta name="apple-mobile-web-app-title" content="Video Studio">
 <link rel="stylesheet" href="./video-studio.css">
 </head>
 <body>
@@ -43,6 +44,7 @@
   <details id="gallery93"><summary>Your projects</summary><p id="galleryEmpty93" class="notice">No saved projects yet. Your first edit is kept here by itself.</p><button id="galleryNew93" type="button">＋ New project</button><ul id="galleryList93" class="gallery93" aria-label="Saved projects"></ul><p id="galleryInfo93" class="notice" role="status"></p></details>
   <details id="autosave90"><summary>Automatic saving: <span id="autosaveState90">starting</span></summary><p id="autosaveWhy90" class="notice" hidden></p><p id="autosaveInfo90" class="notice">Your last 10 projects and their videos are kept in this browser, on this device only. Clearing browser data removes them, and Safari can remove them after 7 days without a visit. Anyone who can open this browser can open them.</p><label class="visual-snap-label"><input id="autosaveOn90" type="checkbox" checked disabled> Save my edit automatically</label><div class="pair"><button id="autosaveClear90" type="button" class="danger">Delete all saved edits</button></div></details>
   <details id="offlinePanel69"><summary>Offline access &amp; updates</summary><p id="offlineStatus69" class="notice" role="status" aria-live="polite">Check whether the static editor files are prepared for offline use.</p><div class="pair"><button id="offlineCheck69" type="button">Check offline access</button><button id="offlinePrepare69" type="button">Prepare or check for updates</button></div><p class="notice">Only application files are cached. Offline access does not save your videos or edits; automatic saving does that. Save your exports, and with automatic saving off also a draft, before closing all SARAH tabs to apply an update.</p></details>
+  <details id="install98"><summary>Install as an app</summary><button id="installStudio98" type="button" hidden>Install Video Studio</button><p id="installNote98" class="notice" role="status">Android and computer: open the browser menu and choose Install app or Add to Home screen. iPhone: Share, then Add to Home Screen.</p><p class="notice">On an iPhone the installed editor keeps its own storage. Projects saved in Safari stay in Safari, so finish or export them there first.</p></details>
   <p id="hdrNote93" class="notice" role="status" hidden></p>
   <p id="exportHint" class="notice" role="status" hidden></p>
   <details id="export51Controls">

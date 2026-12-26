@@ -14,8 +14,8 @@ import {selectedEngines} from './video-browser-engines.mjs';
 const {chromium,webkit}=createRequire(import.meta.url)('playwright');
 const temp=await mkdtemp(join(tmpdir(),'sarah-workspace-')),web=new URL('../../web/',import.meta.url);
 const server=createServer(async(req,res)=>{
- const name=req.url.slice(1).split('?')[0];if(!/^video-[\w-]+\.(html|css|mjs)$/.test(name)){res.writeHead(404).end();return;}
- try{const body=await readFile(new URL(name,web));res.writeHead(200,{'Content-Type':name.endsWith('.html')?'text/html':name.endsWith('.css')?'text/css':'text/javascript'});res.end(body);}catch{res.writeHead(404).end();}
+ const name=req.url.slice(1).split('?')[0];if(!/^video-[\w-]+\.(html|css|mjs|webmanifest|png)$/.test(name)){res.writeHead(404).end();return;}
+ try{const body=await readFile(new URL(name,web));res.writeHead(200,{'Content-Type':name.endsWith('.html')?'text/html':name.endsWith('.css')?'text/css':name.endsWith('.webmanifest')?'application/manifest+json':name.endsWith('.png')?'image/png':'text/javascript'});res.end(body);}catch{res.writeHead(404).end();}
 });
 const files=['one','two','three'].map(n=>join(temp,n+'.mp4'));let failed=0;
 // The new workspace gives this section a plainer title; it must still be there.
@@ -164,6 +164,38 @@ try{
     await page.setViewportSize({width:430,height:740});await page.waitForTimeout(150);assert.ok(Math.abs((await at()).tall-chosen)<=1,'the chosen size is back after full screen');
     await page.locator('#stageLine91').click();await page.locator('#stageGrip91').focus();for(let i=0;i<12;i++)await page.keyboard.press('ArrowDown');await page.locator('#stageLine91').click();await page.waitForTimeout(80);assert.ok((await at()).tools>=60,'showing the timeline left no room for the tools: '+(await at()).tools);
     assert.deepEqual(errors,[]);await context.close();}
+   // 7. Browser bars leave a phone held sideways 200 to 300 px. The picture stays, the tools too,
+   // the timeline folds away for that moment, and the choice made upright is not touched.
+   {const {context,page,errors}=await open([390,700],'?studio=new');await load(page);
+    const folded=()=>page.evaluate(()=>document.querySelector('#stage91').hasAttribute('data-noline')),turn=async(w,h)=>{await page.setViewportSize({width:w,height:h});await page.waitForTimeout(200);};
+    const look=()=>page.evaluate(()=>{const r=s=>document.querySelector(s).getBoundingClientRect(),d=document.documentElement,sheet=document.querySelector('#sheet91'),stage=r('.stage91'),pic=r('#preview'),screen=r('.screen');
+      const shown=[...document.querySelectorAll('.playbar91 button,.top button,#tabs91 button,#switch91 button')].filter(e=>e.getClientRects().length&&getComputedStyle(e).visibility!=='hidden').map(e=>[e.id||e.textContent.trim(),e.getBoundingClientRect()]),bad=[];
+      shown.forEach(([id,b],i)=>{if(b.top<-1||b.bottom>innerHeight+1||b.left<-1||b.right>innerWidth+1)bad.push(id+' outside');if(b.width<43.5||b.height<43.5)bad.push(id+' small');for(const [o,c] of shown.slice(i+1))if(b.left<c.right-1&&c.left<b.right-1&&b.top<c.bottom-1&&c.top<b.bottom-1)bad.push(id+' on '+o);});
+      const seek=r('#visualSeek');return {picture:Math.round(Math.min(pic.bottom,innerHeight)-Math.max(pic.top,0)),screen:Math.round(screen.height),tools:sheet.clientHeight,scroll:Math.max(d.scrollHeight-innerHeight,d.scrollWidth-innerWidth),bad,seek:seek.height>0&&seek.bottom<=innerHeight+1&&seek.top>=screen.bottom-1};});
+    assert.equal(await folded(),false);
+    for(const [w,h,least] of [[780,200,110],[844,220,130],[667,200,110],[844,280,190],[844,390,230]])for(const tab of ['media','edit','adjust','effects']){
+     await turn(w,h);if(['edit','adjust'].includes(tab)){await page.locator('#tabs91 [data-tab=edit]').click();await page.locator('#switch91 [data-tab='+tab+']').click();}else await page.locator('#tabs91 [data-tab='+tab+']').click();
+     const f=await look();if(tab==='adjust')console.log('INFO',name,'sideways',w+'x'+h,JSON.stringify(f));
+     assert.ok(f.picture>=least&&f.screen>=least,w+'x'+h+' '+tab+': the picture is small '+JSON.stringify(f));assert.ok(f.tools>=(h<=300?90:160),w+'x'+h+' '+tab+': no room for the tools '+JSON.stringify(f));assert.ok(f.scroll<=0&&f.seek,w+'x'+h+' '+tab+': '+JSON.stringify(f));
+     assert.deepEqual(f.bad,[],w+'x'+h+' '+tab);assert.equal(await folded(),h<=300);}
+    // The last control of a tool can be reached, and the timeline comes back with one tap without taking the picture away.
+    await turn(844,220);await page.locator('#tabs91 [data-tab=edit]').click();await page.locator('#switch91 [data-tab=adjust]').click();
+    assert.ok(await page.evaluate(()=>{const s=document.querySelector('#sheet91'),last=[...s.querySelectorAll('input,select,button')].filter(e=>e.getClientRects().length&&!e.disabled&&!e.closest('#switch91')).at(-1);last.scrollIntoView({block:'nearest'});const r=last.getBoundingClientRect(),b=s.getBoundingClientRect();return r.top>=b.top-1&&r.bottom<=b.bottom+1;}),'the last control is out of reach sideways');
+    await page.locator('#stageLine91').click();const open91=await look();assert.equal(await folded(),false);assert.ok(open91.screen>=72&&open91.scroll<=0,'timeline shown sideways '+JSON.stringify(open91));
+    await page.locator('#stageFull91').click();assert.ok(await page.evaluate(()=>document.querySelector('.screen').offsetHeight)>=140,'full screen sideways');await page.locator('#stageFull91').click();
+    await turn(390,700);assert.equal(await folded(),false);assert.equal(await page.locator('#clips button').count(),3);
+    await page.locator('#stageLine91').click();await turn(844,220);await page.locator('#stageLine91').click();assert.equal(await folded(),false);await turn(390,700);assert.equal(await folded(),true,'the choice made upright was lost');
+    assert.deepEqual(errors,[]);await context.close();}
+   // 8. The editor installs as an app of its own: its own name, start and pages, none of SARAH AI's.
+   {const m=JSON.parse(await readFile(new URL('video-studio.webmanifest',web),'utf8')),main=JSON.parse(await readFile(new URL('manifest.webmanifest',web),'utf8')),at='https://example.org/family-hub/',full=(x,k)=>new URL(x[k],k==='id'?new URL(x.start_url,at).origin:at).href;
+    assert.notEqual(full(m,'id'),full(main,'id'));assert.ok(full(m,'start_url').startsWith(full(m,'scope')));assert.ok(!new URL('./',at).href.startsWith(full(m,'scope')),'it would take over SARAH AI’s own pages');
+    for(const i of m.icons){const png=await readFile(new URL(i.src,web));assert.equal(png.readUInt32BE(16)+'x'+png.readUInt32BE(20),i.sizes);}
+    if(name==='Chromium'){const {context,page,errors}=await open([412,800],'?studio=new'),cdp=await context.newCDPSession(page),seen=await cdp.send('Page.getAppManifest');
+     assert.deepEqual(seen.errors,[]);assert.match(seen.url,/video-studio\.webmanifest$/);assert.deepEqual((await cdp.send('Page.getInstallabilityErrors')).installabilityErrors,[]);
+     // The page's own button appears only when the browser offers to install.
+     await page.locator('#menu91').click();await page.locator('#chips91 button',{hasText:'Settings'}).click();await page.locator('#install98 summary').click();assert.equal(await page.locator('#installNote98').isVisible(),true);
+     await page.evaluate(()=>{const e=new Event('beforeinstallprompt',{cancelable:true});e.prompt=()=>{window.asked=true;};window.dispatchEvent(e);});await page.locator('#installStudio98').click();assert.equal(await page.evaluate(()=>window.asked),true);assert.equal(await page.locator('#installStudio98').isVisible(),false);
+     assert.deepEqual(errors,[]);await context.close();}}
    console.log('PASS',name,'workspace');
   }catch(e){failed++;console.log('FAIL',name,String(e.message).slice(0,900));}
   finally{await browser?.close();}
