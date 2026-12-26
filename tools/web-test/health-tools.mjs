@@ -6,8 +6,10 @@ import {
   healthDayKey, healthDayMillis, medicineTimes, medicineDoses, medicineAdherence,
   habitStreak, foodSummary, periodPrediction, periodDayKind, currentPeriod,
   gymHistory, gymVolume, oneRepMax, healthOverview, healthPlan, withHealthDocuments,
-  GYM_EXERCISES, GYM_PLANS, PERIOD_FLOWS, PERIOD_SYMPTOMS,
+  GYM_EXERCISES, GYM_PLANS, PERIOD_FLOWS, PERIOD_SYMPTOMS, medicineFrequency, MEDICINE_FREQUENCIES,
+  medicineHistoryPatch, medicineScheduleChanged, medicineScheduleOn,
 } from "../../web/health-tools.mjs";
+import { pickedDateInput, serializeRecordValues, recordDateInput } from "../../web/record-catalog.mjs";
 
 process.env.TZ = "Asia/Kolkata";
 const at = (year, month, day, hour = 12, minute = 0) => new Date(year, month - 1, day, hour, minute).getTime();
@@ -49,7 +51,11 @@ test("matches existing Kotlin HealthTest adherence fixture (6 due, 5 taken, 83%)
   assert.deepEqual(medicineAdherence([med({ taken })], now), { scheduled: 6, taken: 5, missed: 1, percent: 83 });
   assert.deepEqual(medicineAdherence([med({ startMillis: at(2026, 11, 27), taken: { "20261127_0800": true } })], at(2026, 11, 27, 21, 30)), { scheduled: 1, taken: 1, missed: 0, percent: 100 });
   assert.equal(medicineAdherence([med({ endMillis: at(2026, 11, 19) })], now).percent, null);
-  assert.equal(medicineAdherence([med({ times: "09:00, 09:00", startMillis: null })], now).scheduled, 7);
+  // No start date: counted from the day it was added; when that is not known, from today (MedicineHistoryTest.kt).
+  assert.equal(medicineAdherence([med({ times: "09:00, 09:00", startMillis: null, createdAtMillis: at(2026, 11, 1, 15, 20) })], now).scheduled, 7);
+  assert.equal(medicineAdherence([med({ times: "09:00, 09:00", startMillis: null })], now).scheduled, 1);
+  // A dose marked skipped on the phone is not counted as missed.
+  assert.deepEqual(medicineAdherence([med({ taken, skipped: { "20261126_2100": true } })], now), { scheduled: 5, taken: 5, missed: 0, percent: 100 });
 });
 
 test("food sums match native fixtures and distinguish missing calories", () => {
@@ -315,4 +321,93 @@ test("WEB-2b: undoing a short dose with no recorded amount gives back nothing, a
   assert.equal(undo(short).stock, 0.5, "no amount was recorded, so none is invented");
   const withAmount = med({ times: "08:00", doseQty: "2", stock: 0.5, taken: { [slot]: true }, stockUsed: { [slot]: true }, stockShort: { [slot]: true }, stockDeducted: { [slot]: 1.5 } });
   assert.equal(undo(withAmount).stock, 2, "with the amount Android recorded, the undo gives back exactly 1.5");
+});
+
+const listed = (row, year, month, first, count) => Array.from({ length: count }, (_, i) => at(year, month, first + i)).filter((day) => medicineDoses([row], day).length).map(recordDateInput);
+test("a medicine is listed only on the days of its frequency, as in the Android app", () => {
+  const days = (frequency, startMillis = at(2026, 12, 7)) => listed(med({ times: "08:00", frequency, startMillis }), 2026, 12, 14, 14).map((day) => Number(day.slice(8)));      // 7 and 14 December are Mondays
+  assert.deepEqual(days("Once a week"), [14, 21]);
+  assert.deepEqual(days("Once a week", at(2026, 12, 9)), [16, 23]);
+  assert.deepEqual(days("Once a week", null), [14, 21]);                 // without a start: Mondays, as on Android
+  assert.deepEqual(days("Every other day"), [15, 17, 19, 21, 23, 25, 27]);
+  assert.deepEqual(days("Weekdays (Mon–Fri)"), [14, 15, 16, 17, 18, 21, 22, 23, 24, 25]);
+  assert.deepEqual(days("weekends "), [19, 20, 26, 27]);
+  assert.deepEqual(days("As needed"), []);
+  for (const text of [undefined, "", "Daily", "something else"]) assert.equal(days(text).length, 14);
+  const kotlin = readFileSync(new URL("../../app/src/main/java/com/familyhub/app/health/MedicineModel.kt", import.meta.url), "utf8");
+  assert.deepEqual([...kotlin.match(/val FREQUENCIES = listOf\((.*)\)/)[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]), MEDICINE_FREQUENCIES);
+  assert.equal(medicineFrequency({ frequency: "ONCE A WEEK" }), "Once a week");
+});
+test("adherence counts only the days a medicine is due, and a dose cannot be recorded on another day", () => {
+  const weekly = med({ times: "08:00", frequency: "Once a week", startMillis: at(2026, 11, 2), stock: 4, taken: { "20261123_0800": true } });
+  assert.deepEqual(medicineAdherence([weekly], now), { scheduled: 1, taken: 1, missed: 0, percent: 100 });
+  const intent = (day) => ({ kind: "medicine-taken", record: select(weekly), day, time: "08:00", taken: true });
+  assert.throws(() => healthPlan(intent("20261127"), base([weekly])), /not scheduled/);
+  assert.equal(apply(base([{ ...weekly, taken: {} }]), healthPlan(intent("20261123"), base([{ ...weekly, taken: {} }]))).items[0].stock, 3);
+});
+test("a course day picked in India is the same day in a browser abroad, and saving there does not move it", () => {
+  const home = process.env.TZ, start = at(2026, 12, 21), end = at(2027, 1, 11);
+  const row = med({ times: "08:00", frequency: "Once a week", startMillis: start, endMillis: end });
+  try {
+    for (const zone of ["Asia/Kolkata", "Asia/Dubai", "Europe/London", "America/New_York", "America/Los_Angeles", "Pacific/Honolulu", "Asia/Tokyo", "Australia/Sydney", "Pacific/Auckland"]) {
+      process.env.TZ = zone;
+      assert.deepEqual(listed(row, 2026, 12, 16, 41), ["2026-12-21", "2026-12-28", "2027-01-04", "2027-01-11"], zone);
+      assert.deepEqual([pickedDateInput(start), pickedDateInput(end), pickedDateInput(null), pickedDateInput("")], ["2026-12-21", "2027-01-11", "", ""], zone);
+      const saved = serializeRecordValues("medicine", { startMillis: pickedDateInput(start), endMillis: pickedDateInput(end) }, { existing: row });
+      process.env.TZ = home;
+      assert.deepEqual([pickedDateInput(saved.startMillis), pickedDateInput(saved.endMillis)], ["2026-12-21", "2027-01-11"], "saved in " + zone);
+    }
+    // A real moment (with seconds) stays a moment of this place.
+    assert.equal(pickedDateInput(Date.parse("2026-12-21T20:15:31Z")), "2026-12-22");
+  } finally { process.env.TZ = home; }
+});
+
+test("a medicine changed in the browser keeps the schedule of the days before (same cases as MedicineHistoryTest.kt)", () => {
+  const day = (value) => Math.floor(Date.UTC(new Date(value).getFullYear(), new Date(value).getMonth(), new Date(value).getDate()) / 86400000);
+  const hours = (medicine, value) => { const then = medicineScheduleOn(medicine, day(value)); return then ? medicineDoses([then], value).map((dose) => dose.time) : null; };
+  const change = (before, values, when = now) => ({ ...before, ...values, ...medicineHistoryPatch(before, values, when) });
+  const taken = { "20261124_0800": true, "20261125_0800": true, "20261126_0800": true };
+  const syrup = med({ times: "08:00", doseQty: "5", unit: "mL", startMillis: at(2026, 11, 24), taken });
+  assert.equal(medicineAdherence([syrup], now).taken, 3);
+  // 08:00 moved to 09:00 today: the three earlier doses stay taken. Before this change the web counted all of them as missed.
+  const moved = change(syrup, { times: "09:00" });
+  assert.deepEqual(Object.keys(moved.scheduleHistory), ["0000-00-00", "2026-11-27"]);
+  assert.deepEqual(moved.scheduleHistory["2026-11-27"], { times: "09:00", doseQty: "5", doseFood: "", food: "", frequency: "Every day", status: "Active", startMillis: at(2026, 11, 24), endMillis: -1, unit: "mL" });
+  assert.deepEqual(medicineAdherence([moved], now), { scheduled: 4, taken: 3, missed: 1, percent: 75 });
+  assert.deepEqual([hours(moved, at(2026, 11, 26)), hours(moved, now)], [["08:00"], ["09:00"]]);
+  // Another change keeps every earlier entry and adds its own day.
+  const third = change(moved, { times: "08:00, 20:00" }, at(2026, 11, 28));
+  assert.deepEqual([hours(third, at(2026, 11, 26)), hours(third, now), hours(third, at(2026, 11, 28))], [["08:00"], ["09:00"], ["08:00", "20:00"]]);
+  // A shorter course does not remove doses already taken.
+  assert.deepEqual(medicineAdherence([change(syrup, { endMillis: at(2026, 11, 24) })], now), { scheduled: 3, taken: 3, missed: 0, percent: 100 });
+  // Paused on the phone: the days before still count, today has no dose.
+  const paused = change(syrup, { status: "Paused" });
+  assert.deepEqual(medicineAdherence([paused], now), { scheduled: 3, taken: 3, missed: 0, percent: 100 });
+  // Name, notes or stock are no schedule.
+  assert.deepEqual(medicineHistoryPatch(syrup, { title: "Syrup B", notes: "x", stock: 4 }, now), {});
+  // An old cut-off: the days before it stay unknown and get no invented schedule.
+  const old = { ...syrup, scheduleFrom: at(2026, 11, 26) }, oldChanged = change(old, { times: "10:00" });
+  assert.equal(hours(old, at(2026, 11, 25)), null);
+  assert.deepEqual([Object.keys(oldChanged.scheduleHistory), hours(oldChanged, at(2026, 11, 26))], [["2026-11-27"], null]);
+  // An entry without last day and unit (earlier app versions) keeps those known before the edit and is not changed in place.
+  const early = { ...syrup, endMillis: at(2026, 11, 28), scheduleHistory: { "0000-00-00": { times: "08:00" } } }, edited = change(early, { endMillis: null });
+  assert.deepEqual(edited.scheduleHistory["0000-00-00"], { times: "08:00", endMillis: at(2026, 11, 28), unit: "mL" });
+  assert.deepEqual(early.scheduleHistory["0000-00-00"], { times: "08:00" });
+});
+
+test("saving the medicine form without a change is no new schedule, and a new medicine records when it was added", () => {
+  for (const start of [at(2026, 11, 20), at(2026, 11, 20, 9, 41) + 12345]) {
+    const row = med({ startMillis: start, endMillis: null, food: "", stock: 4 });
+    const values = serializeRecordValues("medicine", { title: row.title, times: row.times, food: "", startMillis: pickedDateInput(start), endMillis: "", stock: "4" }, { existing: row });
+    assert.equal(values.startMillis, start);
+    assert.equal(medicineScheduleChanged(row, { ...row, ...values }), false);
+    assert.equal("createdAtMillis" in values, false);
+  }
+  assert.equal(serializeRecordValues("medicine", { title: "New", times: "08:00" }, { now }).createdAtMillis, now);
+});
+
+test("the medicine form saves the history and never fills in a food instruction", () => {
+  const app = readFileSync(new URL("../../web/app.js", import.meta.url), "utf8");
+  assert.match(app, /if \(type === "medicine"\) values = \{ \.\.\.values, \.\.\.medicineHistoryPatch\(fresh, values\) \};/);
+  assert.match(app, /type === "medicine" && key === "food" && rec \? draft\[key\] \?\? "" : draft\[key\]/);
 });

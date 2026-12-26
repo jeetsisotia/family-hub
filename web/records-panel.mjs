@@ -1,4 +1,4 @@
-import { RECORD_SPECS, recordDateToMillis } from "./record-catalog.mjs";
+import { RECORD_SPECS, recordDateToMillis, pickedDateInput } from "./record-catalog.mjs";
 import { APP_DIRECTORY } from "./app-sections.mjs";
 import { occasionsFromCalendar } from "./calendar-events.mjs";
 import { splitBalance, splitPartyName } from "./split-settlement.mjs";
@@ -78,7 +78,7 @@ export function mountRecordsPanel(container, adapter) {
     container.querySelector("[data-record-list]").innerHTML = rows.length ? rows.map(record => {
       const title = record[spec.titleKey || "title"] || spec.title;
       const subtitle = (spec.subtitleKeys || []).map(key => record[key]).filter(value => value !== undefined && value !== null && value !== "").join(" · ");
-      const details = (spec.dateKeys || []).filter(({ key }) => millis(record[key])).map(({ key, label }) => `<div><dt>${escape(label)}</dt><dd>${escape(date(record[key]))}</dd></div>`);
+      const details = (spec.dateKeys || []).filter(({ key }) => millis(record[key])).map(({ key, label }) => `<div><dt>${escape(label)}</dt><dd>${escape(date(activeType === "medicine" ? recordDateToMillis(pickedDateInput(millis(record[key]))) : record[key]))}</dd></div>`);
       if (spec.amountKey && record[spec.amountKey] != null) details.unshift(`<div><dt>Amount</dt><dd>${escape(money(record[spec.amountKey]))}</dd></div>`);
       if (record.status) details.push(`<div><dt>Status</dt><dd>${escape(record.status)}</dd></div>`);
       const complete = spec.doneKey ? Boolean(record[spec.doneKey]) : false;

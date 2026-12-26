@@ -974,6 +974,24 @@ export function recordDateInput(value) {
   return `${String(date.getFullYear()).padStart(4, "0")}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
+/**
+ * The calendar day picked for a medicine's start or last day, as a day number. It is stored as noon where the person was. Same rule as
+ * CourseDay on Android: a stored noon is read as the day it was picked, wherever this browser is now.
+ */
+export function pickedDayNumber(millis) {
+  const here = new Date(millis), local = Math.floor(Date.UTC(here.getFullYear(), here.getMonth(), here.getDate()) / 86400000);
+  const clock = here.getHours() * 60 + here.getMinutes(), whole = here.getSeconds() === 0 && here.getMilliseconds() === 0;
+  // Noon or midnight here: picked in this time zone. A moment with seconds is no picked day.
+  if ((whole && (clock === 0 || clock === 720)) || millis % 60000 !== 0) return local;
+  // Noon somewhere else: the same date in UTC, or, east of UTC+12, still the evening before.
+  const utc = Math.floor(millis / 86400000), hour = here.getUTCHours();
+  return hour === 23 || (hour === 22 && here.getUTCMinutes() !== 0) ? utc + 1 : utc;
+}
+export function pickedDateInput(value) {
+  if (value === "" || value == null || recordDateInput(value) === "") return "";
+  return new Date(pickedDayNumber(Number(value)) * 86400000).toISOString().slice(0, 10);
+}
+
 /** Accept the same saved time forms as ReminderRules.normalizeTime on Android. */
 export function normalizeRecordTime(value) {
   const text = String(value ?? "").trim().toLowerCase().split(/[,;]/)[0].trim();
@@ -1105,12 +1123,15 @@ export function serializeRecordValues(type, values, { existing = null, now = Dat
       if (bad.length || !times.length) throw new RecordValidationError(key, `${label}: "${bad[0] ?? out[key]}" is not a time. Use 24-hour times such as 08:00, 20:00.`);
       out[key] = times.join(", ");
     }
+    // The same day picked again keeps the saved moment; otherwise every save would count as a new schedule.
+    if (type === "medicine" && kind === "date" && out[key] != null && Number.isFinite(existing?.[key]) && pickedDayNumber(existing[key]) === pickedDayNumber(out[key])) out[key] = existing[key];
   }
   for (const [key, value] of Object.entries(spec.constants || {})) {
     if (!has(draft, key)) out[key] = value;
     else if (!existing && !has(out, key)) out[key] = draft[key];
   }
-  if (!existing && spec.autoCreatedAt) out.createdAtMillis = now;
+  // As on Android, a new medicine records when it was added: without a start date its doses count from then.
+  if (!existing && (spec.autoCreatedAt || type === "medicine")) out.createdAtMillis = now;
   const merged = { ...existing, ...out };
   if (type === "food" && has(out, "kcal")) {
     out.kcalText = merged.kcal != null && Math.trunc(merged.kcal) > 0 ? `${Math.trunc(merged.kcal)} kcal` : "";

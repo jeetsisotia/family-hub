@@ -103,7 +103,10 @@ try{
    }
    // 8. A large file is kept, comes back, and deleting it frees the disk.
    const disk=()=>Number(spawnSync('du',['-sm',file('profile-'+name)],{encoding:'utf8'}).stdout.split(/\s/)[0]),freed=async(p,below)=>{let mb;for(let i=0;i<40;i++){mb=disk();if(mb<below)return;await p.waitForTimeout(250);}assert.fail('Deleted media still uses '+mb+' MB of disk');};
-   const start=disk();page=await open();await page.setInputFiles('#files',file('large.mp4'));await ready(page);await state(page,'^saved');assert.ok(disk()>=start+LARGE-5,'the large file is on disk');
+   const start=disk();page=await open();
+   // Timeline pictures read the file again, so they wait until it is saved.
+   await page.evaluate(()=>{window.__early=0;new MutationObserver(()=>{if(document.querySelector('[data-strip98]')&&!/^saved/.test(document.querySelector('#autosaveState90').textContent))window.__early++;}).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['data-strip98']});});
+   await page.setInputFiles('#files',file('large.mp4'));await ready(page);await state(page,'^saved');await page.waitForTimeout(1500);assert.equal(await page.evaluate(()=>window.__early),0,'timeline pictures were made before the edit was saved');assert.ok(disk()>=start+LARGE-5,'the large file is on disk');
    await page.reload();await page.locator('#continue90').waitFor({state:'visible'});
    // The saved copy is the same file, byte for byte.
    const kept=await page.evaluate(async()=>{const s=await(await import('/video-autosave.mjs')).openAutosave90(),[row]=await s.list(),[f]=(await s.media(row.id)).values(),out=[f.size];s.close();

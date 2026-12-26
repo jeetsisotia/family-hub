@@ -1,6 +1,6 @@
 /** Manual-health contracts from HealthScreen, PeriodScreen/PeriodMath, HealthMath
  * and GymScreens. Pure bookkeeping only: no sensors, network, AI or advice. */
-import { recordDateToMillis, recordDateInput, normalizeRecordTime, canonicalMedicineTimes } from "./record-catalog.mjs";
+import { recordDateToMillis, recordDateInput, normalizeRecordTime, canonicalMedicineTimes, pickedDayNumber } from "./record-catalog.mjs";
 
 export const HEALTH_DAY = 86400000;
 export const PERIOD_FLOWS = ["Light", "Medium", "Heavy"];
@@ -49,11 +49,31 @@ export function medicineDoseMicros(medicine, time) {
   return micros > 0 ? micros : 1_000_000;
 }
 
+export const MEDICINE_FREQUENCIES = ["Every day", "Every other day", "Weekdays (Mon–Fri)", "Weekends", "Once a week", "As needed"];
+/** An unknown or missing text means every day, as in MedicineModel.frequency on Android. */
+export function medicineFrequency(medicine) {
+  const text = String(medicine?.frequency ?? "").trim().toLowerCase();
+  return MEDICINE_FREQUENCIES.find((name) => name.toLowerCase() === text) || "Every day";
+}
+const MONDAY_1970 = 4;                              // 5 January 1970, the day number Android counts from without a start date
+/** Same days as MedicineModel.versions on Android. [day] is a day number (calendarDay). */
+export function medicineDueOn(medicine, day) {
+  const start = finite(medicine?.startMillis) ? pickedDayNumber(medicine.startMillis) : null, end = finite(medicine?.endMillis) ? pickedDayNumber(medicine.endMillis) : null;
+  if ((start !== null && day < start) || (end !== null && day > end)) return false;
+  const from = start ?? MONDAY_1970, weekday = (((day - MONDAY_1970) % 7) + 7) % 7;       // 0 = Monday
+  switch (medicineFrequency(medicine)) {
+    case "Every other day": return Math.abs(day - from) % 2 === 0;
+    case "Weekdays (Mon–Fri)": return weekday < 5;
+    case "Weekends": return weekday > 4;
+    case "Once a week": return Math.abs(day - from) % 7 === 0;
+    default: return true;
+  }
+}
+
 export function medicineDoses(items, now = Date.now()) {
   const day = healthDayKey(now), today = startOfDay(now), out = [];
   for (const medicine of items.filter((row) => active(row) && row.type === "medicine" && medicineScheduled(row))) {
-    if ((finite(medicine.startMillis) && today < startOfDay(medicine.startMillis)) ||
-        (finite(medicine.endMillis) && today > startOfDay(medicine.endMillis))) continue;
+    if (!medicineDueOn(medicine, calendarDay(now))) continue;
     for (const time of medicineTimes(medicine.times)) {
       const [hour, minute] = time.split(":").map(Number), due = new Date(today);
       due.setHours(hour, minute, 0, 0);
@@ -64,15 +84,69 @@ export function medicineDoses(items, now = Date.now()) {
   return out.sort((a, b) => a.dueMillis - b.dueMillis || String(a.medicine.title).localeCompare(String(b.medicine.title)));
 }
 
-/** Same one-hour grace and denominator as native HealthMath.adherence. */
+// ---- schedule history: an earlier day is judged by the schedule in force on it. Same rules as MedicineModel on Android. ----
+const MEDICINE_STATUSES = ["Active", "Paused", "Discontinued", "Archived"], HISTORY_BASE = "0000-00-00";
+const text = (value) => typeof value === "string" ? value : "";
+const moment = (value) => finite(value) ? Math.trunc(value) : null;
+const plainMap = (value) => !!value && typeof value === "object" && !Array.isArray(value);
+const dateKey = (day) => new Date(day * 86400000).toISOString().slice(0, 10);
+const medicineStatus = (medicine) => MEDICINE_STATUSES.find((name) => name.toLowerCase() === text(medicine?.status).trim().toLowerCase()) || "Active";
+const medicineUnit = (medicine) => text(medicine?.unit).trim() || "dose";
+/** Each time with its quantity and food instruction; lists count only when they have one part for each time. */
+function medicineRows(medicine) {
+  const times = medicineTimes(medicine?.times), parts = (value) => value.split(",").map((part) => part.trim());
+  const qty = text(medicine?.doseQty).trim() ? parts(medicine.doseQty) : [], food = typeof medicine?.doseFood === "string" ? parts(medicine.doseFood) : [];
+  const one = text(medicine?.food).trim(), general = one.toLowerCase() === "any time" ? "" : one;
+  const amount = (value) => /^\d{1,12}(\.\d{1,6})?$/.test(value) && Number(value) > 0 ? value : null;
+  return times.map((time, i) => [time, qty.length === times.length ? amount(qty[i]) : null, food.length === times.length ? food[i] : general]);
+}
+function medicineSnapshot(medicine) {
+  return {
+    times: text(medicine?.times), doseQty: text(medicine?.doseQty), doseFood: text(medicine?.doseFood), food: text(medicine?.food),
+    frequency: medicineFrequency(medicine), status: medicineStatus(medicine), startMillis: moment(medicine?.startMillis) ?? -1, endMillis: moment(medicine?.endMillis) ?? -1, unit: medicineUnit(medicine),
+  };
+}
+export function medicineScheduleChanged(before, after) {
+  const parts = (medicine) => JSON.stringify([medicineRows(medicine), medicineFrequency(medicine), medicineStatus(medicine), medicineUnit(medicine), moment(medicine?.startMillis), moment(medicine?.endMillis)]);
+  return parts(before) !== parts(after);
+}
+/** What to save with an edited medicine so that earlier days keep their schedule; nothing when the schedule is the same. */
+export function medicineHistoryPatch(before, values, now = Date.now()) {
+  const after = { ...before, ...values };
+  if (!medicineScheduleChanged(before, after)) return {};
+  const history = {};
+  for (const [key, entry] of Object.entries(plainMap(before.scheduleHistory) ? before.scheduleHistory : {})) {
+    // Entries of earlier app versions have no last day and no unit: they keep the ones known just before this edit.
+    if (plainMap(entry)) history[key] = { endMillis: moment(before.endMillis) ?? -1, unit: medicineUnit(before), ...entry };
+  }
+  if (!Object.keys(history).length && before.scheduleFrom == null) history[HISTORY_BASE] = medicineSnapshot(before);
+  history[dateKey(calendarDay(now))] = medicineSnapshot(after);
+  return { scheduleHistory: history };
+}
+/** The medicine as it was scheduled on a day number, or null when that is not known: then no dose is counted. */
+export function medicineScheduleOn(medicine, day) {
+  const history = Object.entries(plainMap(medicine.scheduleHistory) ? medicine.scheduleHistory : {}).filter(([, entry]) => plainMap(entry));
+  if (!history.length) return finite(medicine.scheduleFrom) && day < calendarDay(medicine.scheduleFrom) ? null : medicine;
+  const key = dateKey(day), entry = history.filter(([from]) => from <= key).sort(([a], [b]) => a < b ? 1 : -1)[0]?.[1];
+  if (!entry) return null;
+  const then = { ...medicine, ...entry };
+  for (const bound of ["startMillis", "endMillis"]) if (then[bound] === -1) then[bound] = null;
+  return then;
+}
+
+/** Same one-hour grace, skipped doses and denominator as native HealthMath.adherence with MedicineModel.adherenceTimesOn. */
 export function medicineAdherence(items, now = Date.now(), days = 7) {
   let scheduled = 0, taken = 0;
-  for (let i = 0; i < days; i++) {
-    const day = addDays(now, -i);
-    for (const dose of medicineDoses(items, day)) {
-      if (dose.dueMillis + 3600000 > now) continue;
-      scheduled++;
-      if (dose.taken) taken++;
+  for (const medicine of items.filter((row) => active(row) && row.type === "medicine")) {
+    for (let i = 0; i < days; i++) {
+      const date = addDays(now, -i), day = calendarDay(date), then = medicineScheduleOn(medicine, day);
+      // Without a start date a medicine counts from the day it was added; when that is not known either, from today.
+      if (!then || day < (finite(then.startMillis) ? pickedDayNumber(then.startMillis) : calendarDay(finite(medicine.createdAtMillis) ? medicine.createdAtMillis : now))) continue;
+      for (const dose of medicineDoses([then], date)) {
+        if (dose.dueMillis + 3600000 > now || medicine.skipped?.[dose.slot] === true && !dose.taken) continue;
+        scheduled++;
+        if (dose.taken) taken++;
+      }
     }
   }
   return { scheduled, taken, missed: scheduled - taken, percent: scheduled ? Math.floor((taken * 100 + scheduled / 2) / scheduled) : null };

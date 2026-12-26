@@ -13,13 +13,13 @@ import { createAccountSession, attachmentMime, attachmentPartCount, mediaCacheKe
 import { availablePrivateChats, memberForPrivateChat } from "./chat-conversations.mjs";
 import { safeChatVideoMime, chatFileProblem } from "./chat-media.mjs";
 import { buildBackupReadPlan, ITEM_TYPES_BY_SECTION, COLLECTION_SECTIONS } from "./data-portability.mjs";
-import { RECORD_SPECS, getRecordDefaults, resolveFieldOptions, isRecordFieldVisible, serializeRecordValues, recordDateInput, normalizeRecordTime } from "./record-catalog.mjs";
+import { RECORD_SPECS, getRecordDefaults, resolveFieldOptions, isRecordFieldVisible, serializeRecordValues, recordDateInput, pickedDateInput, normalizeRecordTime } from "./record-catalog.mjs";
 import { mountRecordsPanel, recordShortcutMarkup, homeQuickToolsMarkup } from "./records-panel.mjs";
 import { splitParties, splitMemberFields, splitPartyName, splitBalance, splitPaymentIdentity } from "./split-settlement.mjs";
 import { financePlan, withFinanceDocuments, categoryMergePlan, normCategory, orderCategories, reorderCategories, purchaseNetAmount, isPosted, canChangePostingStatus, postingStatusChange, touchesAccount, touchesCard, refundChange, hasRefundLink, recurringSuggestions, matchImportedRenewal, generatedDueId, renewalRefundPurchase, renewalReviewOptions, subscriptionPayments, reconcileTransfer, duplicateReferenceCandidates, duplicateReviewChange, transactionNotesFields, transactionTagChange, transactionReviewGroups, merchantHistory, recordKey, instrumentHasHistory, paise, endOfDay } from "./finance-tools.mjs";
 import { loadReceipt, receiptKey, removeReceipt, saveReceipt } from "./transaction-receipt.mjs";
 import { mountFinancePanel } from "./finance-panel.mjs";
-import { healthPlan, withHealthDocuments } from "./health-tools.mjs";
+import { healthPlan, withHealthDocuments, medicineFrequency, medicineHistoryPatch } from "./health-tools.mjs";
 import { mountHealthPanel } from "./health-panel.mjs";
 import { createDataAdapter, mountDataPanel } from "./data-panel.mjs";
 import { lifePlan, withLifeDocuments } from "./life-tools.mjs";
@@ -1917,7 +1917,7 @@ $("btnCopyInvite").addEventListener("click", () => { const c = $("inviteCode").t
 function renderHealth() {
   if (!$("medList")) return;
   const meds = itemsOf(["medicine"]).filter((m) => !m.archived && String(m.status ?? "").trim().toLowerCase() !== "archived");
-  $("medList").innerHTML = meds.map((m) => `<li><div><b>${esc(m.title)}</b><div class="small muted">${[m.dose, m.times, /^(paused|discontinued)$/i.test(String(m.status ?? "").trim()) ? String(m.status).trim() : "", /^as[ -]?needed$/i.test(String(m.frequency ?? "").trim()) ? "As needed" : "", m.memberName, num(m.stock) ? num(m.stock) + " left" : "", m._private ? "Only me" : ""].filter(Boolean).map(esc).join(" · ")}</div></div></li>`).join("") || `<li class="muted small">No medicines.</li>`;
+  $("medList").innerHTML = meds.map((m) => `<li><div><b>${esc(m.title)}</b><div class="small muted">${[m.dose, m.times, /^(paused|discontinued)$/i.test(String(m.status ?? "").trim()) ? String(m.status).trim() : "", /^as[ -]?needed$/i.test(String(m.frequency ?? "").trim()) ? "As needed" : medicineFrequency(m) === "Every day" ? "" : medicineFrequency(m), m.memberName, num(m.stock) ? num(m.stock) + " left" : "", m._private ? "Only me" : ""].filter(Boolean).map(esc).join(" · ")}</div></div></li>`).join("") || `<li class="muted small">No medicines.</li>`;
   const vit = itemsOf(["vital"]).sort((a, b) => num(b.dateMillis) - num(a.dateMillis));
   const latest = new Map(); vit.forEach((v) => { const k = (v.memberName || "") + "|" + (v.kind || v.title || ""); if (!latest.has(k)) latest.set(k, v); });
   $("vitalList").innerHTML = [...latest.values()].slice(0, 20).map((v) => `<li><div><b>${esc(v.kind || v.title || "Reading")}: ${esc(v.value || "")}</b><div class="small muted">${[v.memberName, fmtDate(num(v.dateMillis))].filter(Boolean).map(esc).join(" · ")}</div></div></li>`).join("") || `<li class="muted small">No readings yet.</li>`;
@@ -5549,7 +5549,8 @@ function openRecord(type, rec, suggestion = null) {
   const selectedPrivate = suggestion ? suggestion._private : rec ? !!rec._private : !S.familyId || sp.privateDefault || S.space === "personal" || !canWriteRecord(false, type);
   const choices = panelState().items.filter(item => !!item._private === !!selectedPrivate);
   $("recFields").innerHTML = sp.fields.map(([key, label, kind, required]) => {
-    const value = draft[key], meta = sp.fieldMeta?.[key] || {};
+    // A saved medicine without a food instruction shows "—": the first choice would be saved as one nobody entered.
+    const value = type === "medicine" && key === "food" && rec ? draft[key] ?? "" : draft[key], meta = sp.fieldMeta?.[key] || {};
     const attributes = [meta.min != null ? `min="${meta.min}"` : "", meta.max != null ? `max="${meta.max}"` : "", meta.maxLength != null ? `maxlength="${meta.maxLength}"` : "", meta.pattern ? `pattern="${esc(meta.pattern)}"` : "", meta.inputMode ? `inputmode="${meta.inputMode}"` : "", required ? "required" : ""].join(" ");
     let input;
     if (Array.isArray(kind)) input = `<select data-k="${key}" ${required ? "required" : ""}>${resolveFieldOptions(type, key, { items: choices, currentValue: value }).map(option => `<option ${String(value ?? "") === option ? "selected" : ""} value="${esc(option)}">${esc(option || "—")}</option>`).join("")}</select>`;
@@ -5558,7 +5559,7 @@ function openRecord(type, rec, suggestion = null) {
       input = `<select data-k="${key}" required>${names.map(option => `<option value="${esc(option)}"${option === value ? " selected" : ""}>${esc(option)}</option>`).join("")}</select>`;
     }
     else if (kind === "member") input = `<input data-k="${key}" list="recMemberNames" value="${esc(value ?? "")}" ${attributes}>`;
-    else if (kind === "date") input = `<input data-k="${key}" type="date" value="${recordDateInput(value)}" ${attributes}>`;
+    else if (kind === "date") input = `<input data-k="${key}" type="date" value="${(type === "medicine" ? pickedDateInput : recordDateInput)(value)}" ${attributes}>`;
     else if (kind === "area") input = `<textarea data-k="${key}" rows="3" ${attributes}>${esc(value ?? "")}</textarea>`;
     else if (kind === "boolean") input = `<input data-k="${key}" type="checkbox" ${value === true ? "checked" : ""}>`;
     else input = `<input data-k="${key}" type="${kind === "number" ? "number" : kind === "time" ? "time" : "text"}" ${kind === "number" ? `step="${meta.step ?? "any"}"` : ""} value="${esc(kind === "time" ? normalizeRecordTime(value) : value ?? "")}" ${attributes}>`;
@@ -5640,6 +5641,8 @@ async function saveCatalogRecord(editor, values, privateScope) {
     if (rec) {
       const fresh = sourceSnap.exists() ? sourceSnap.data() : null;
       assertUnchangedRecord(type, rec, fresh);
+      // Earlier days keep the schedule they were taken under; a change applies from today (as in ModuleScreen on Android).
+      if (type === "medicine") values = { ...values, ...medicineHistoryPatch(fresh, values) };
       if (privateScope !== !!rec._private) {
         if (Object.keys(fresh.renewalClaims || {}).length) throw new Error("Unlink recorded renewals before moving this subscription.");
         const targetSnap = await transaction.get(destination); assertMutationScope(scope);

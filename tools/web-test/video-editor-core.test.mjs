@@ -963,3 +963,11 @@ test('no layer movement grows past the picture prepared for the saved file',asyn
   for(const [name,motion] of Object.entries(GRAPHIC_MOTION_TEMPLATES))for(const speed of [.25,1,4])for(let i=0;i<=600;i++)
     assert.ok(graphicMotionAt({start:0,end:3,motion},i/200,speed).scale<=room,name+' grows past '+room);
 });
+test('timeline strips are bounded, keep the shape of the picture and follow the kept part',()=>{
+ const src={id:'s',name:'a.mp4',size:9,type:'video/mp4',duration:100,width:1600,height:900};
+ let p=m.addClip(m.newProject(),src,'a');p=m.editClip(p,'a',{start:10,end:90});p=m.addClip(p,{...src,id:'n',duration:20},'b');
+ const t=m.buildTimeline(p),plan=m.timelineStripPlan98(t,['a','b'],1000,50,()=>16/9);
+ assert.equal(plan.length,2);assert.equal(plan[0].tiles,9);assert.equal(plan[1].tiles,2);assert.equal(plan[0].times.length,9);assert.ok(plan[0].times[0]>10&&plan[0].times.at(-1)<90);
+ assert.deepEqual(m.timelineStripPlan98(t,['b'],1000,50,()=>0),[]);assert.deepEqual(m.timelineStripPlan98(t,['b'],300,50,()=>2.4),[]);
+ assert.ok(m.timelineStripPlan98(t,['a','b'],20000,50,()=>.5).reduce((n,x)=>n+x.times.length,0)<=m.TIMELINE_THUMB_LIMIT);
+});
