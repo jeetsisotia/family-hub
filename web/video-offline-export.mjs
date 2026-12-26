@@ -745,3 +745,109 @@ export function stretch88(pull,length,speed){
     }return got;
   };
 }
+
+// W97: the pictures of an MP4 or MOV in order, without a jump of the player for
+// each. Every picture is named by its own time in the file. Anything unusual in
+// the file gives null, and the caller goes on with the player.
+const plain97=why=>new Error('These pictures cannot be read in order ('+why+').');
+export function videoCodec97(type,d,box){
+  const hex=n=>n.toString(16).padStart(2,'0'),c=d.subarray(box.start,box.end);
+  if(box.type==='avcC'&&type==='avc1'&&c.length>6&&c[0]===1)return 'avc1.'+hex(c[1])+hex(c[2])+hex(c[3]);
+  if(box.type!=='hvcC'||!['hvc1','hev1'].includes(type)||c.length<23||c[0]!==1)return null;
+  let flags=0;for(let i=0;i<32;i++)if(c[2+(i>>3)]>>(7-(i&7))&1)flags+=2**i;
+  const limits=[...c.subarray(6,12)];while(limits.length&&!limits.at(-1))limits.pop();
+  return [type,['','A','B','C'][c[1]>>6]+(c[1]&31),flags.toString(16),(c[1]&32?'H':'L')+c[12],...limits.map(x=>x.toString(16))].join('.');
+}
+export async function pictureIndex97(file){
+  let moov=null;
+  for(let p=0,n=0;p+8<=file.size;){
+    if(++n>1024)throw plain97('invalid file');
+    const h=new DataView(await file.slice(p,p+16).arrayBuffer());let size=h.getUint32(0);const type=String.fromCharCode(...[4,5,6,7].map(i=>h.getUint8(i)));
+    if(size===1){if(h.byteLength<16)throw plain97('invalid file');size=h.getUint32(8)*2**32+h.getUint32(12);}if(size===0)size=file.size-p;
+    if(size<8||p+size>file.size||n===1&&!['ftyp','wide','mdat','moov','free','skip'].includes(type)||type==='moof')throw plain97('not a plain MP4 or MOV');
+    if(type==='moov'){if(moov||size>32*1024*1024)throw plain97('index');moov=new Uint8Array(await file.slice(p+8,p+size).arrayBuffer());}
+    p+=size;
+  }
+  if(!moov)throw plain97('no index');
+  const d=moov,v=new DataView(d.buffer,d.byteOffset,d.byteLength),kids=b=>boxes86(d,b.start,b.end),find=(b,type)=>kids(b).find(k=>k.type===type),need=(b,type)=>{const x=find(b,type);if(!x)throw plain97('no '+type);return x;};
+  const top=boxes86(d),mvhd=top.find(b=>b.type==='mvhd');if(!mvhd||top.some(b=>b.type==='mvex'))throw plain97('fragments');
+  const films=top.filter(b=>b.type==='trak').filter(t=>{const h=need(need(t,'mdia'),'hdlr');return String.fromCharCode(...d.subarray(h.start+8,h.start+12))==='vide';});
+  if(films.length!==1)throw plain97('several pictures');
+  const trak=films[0],mdia=need(trak,'mdia'),scaleOf=b=>v.getUint32(b.start+(d[b.start]===1?20:12)),scale=scaleOf(need(mdia,'mdhd')),movie=scaleOf(mvhd),stbl=need(need(mdia,'minf'),'stbl');
+  if(!scale||!movie)throw plain97('time scale');
+  const stsd=need(stbl,'stsd'),entries=boxes86(d,stsd.start+8,stsd.end);if(entries.length!==1)throw plain97('several formats');
+  const e=entries[0],setup=boxes86(d,e.start+78,e.end).find(b=>b.type==='avcC'||b.type==='hvcC'),codec=setup&&videoCodec97(e.type,d,setup);if(!codec)throw plain97('format '+e.type);
+  const table=(b,width)=>{const n=v.getUint32(b.start+4);if(b.start+8+n*width>b.end)throw plain97('index');return {n,at:i=>b.start+8+i*width};};
+  const sz=need(stbl,'stsz'),fixed=v.getUint32(sz.start+4),count=v.getUint32(sz.start+8);if(!count||count>1e6||!fixed&&sz.start+12+count*4>sz.end)throw plain97('index');
+  const runs=(b,read)=>{const t=table(b,8),out=new Float64Array(count);let n=0;for(let i=0;i<t.n;i++){const k=v.getUint32(t.at(i)),value=read(t.at(i)+4);if(n+k>count)throw plain97('index');out.fill(value,n,n+k);n+=k;}if(n!==count)throw plain97('index');return out;};
+  const steps=runs(need(stbl,'stts'),p=>v.getUint32(p)),ctts=find(stbl,'ctts'),later=ctts?runs(ctts,p=>v.getInt32(p)):null;
+  // One edit at normal speed, after an optional empty one.
+  let skip=0,delay=0;const edts=find(trak,'edts');
+  if(edts){const elst=need(edts,'elst'),long=d[elst.start]===1,t=table(elst,long?20:12),list=[];if(t.n>2)throw plain97('several edits');
+    for(let i=0;i<t.n;i++){const p=t.at(i);list.push({span:(long?Number(v.getBigUint64(p)):v.getUint32(p))/movie,media:long?Number(v.getBigInt64(p+8)):v.getInt32(p+4),speed:v.getUint32(p+(long?16:8))});}
+    if(list[0]?.media===-1)delay=list.shift().span;if(list.length>1||list.some(x=>x.media<0||x.speed!==65536))throw plain97('several edits');skip=list[0]?.media??0;}
+  const co64=find(stbl,'co64'),chunks=table(co64??need(stbl,'stco'),co64?8:4),stsc=table(need(stbl,'stsc'),12),offsets=new Float64Array(count),sizes=new Uint32Array(count),times=new Float64Array(count),keys=new Uint8Array(count);
+  let n=0;for(let i=0;i<stsc.n;i++){const first=v.getUint32(stsc.at(i)),per=v.getUint32(stsc.at(i)+4),next=i+1<stsc.n?v.getUint32(stsc.at(i+1)):chunks.n+1;if(v.getUint32(stsc.at(i)+8)!==1)throw plain97('index');
+    for(let c=first;c<next&&n<count;c++){if(c<1||c>chunks.n)throw plain97('index');let at=co64?Number(v.getBigUint64(chunks.at(c-1))):v.getUint32(chunks.at(c-1));
+      for(let k=0;k<per&&n<count;k++){const size=fixed||v.getUint32(sz.start+12+n*4);if(!size||size>64*1024*1024||at+size>file.size)throw plain97('index');offsets[n]=at;sizes[n++]=size;at+=size;}}}
+  if(n!==count)throw plain97('index');
+  let clock=0;for(let i=0;i<count;i++){times[i]=Math.round(((clock+(later?.[i]??0)-skip)/scale+delay)*1e6);clock+=steps[i];}
+  const stss=find(stbl,'stss');if(stss){const t=table(stss,4);for(let i=0;i<t.n;i++){const k=v.getUint32(t.at(i));if(k<1||k>count)throw plain97('index');keys[k-1]=1;}}else keys.fill(1);
+  const order=Array.from({length:count},(_,i)=>i).sort((a,b)=>times[a]-times[b]);if(!keys[0]||order.some((i,k)=>k&&times[i]===times[order[k-1]]))throw plain97('times');
+  // A decoder is only given times from zero on: Safari's engine loses earlier ones.
+  return {file,codec,description:d.slice(setup.start,setup.end),count,offsets,sizes,times,keys,order,base:Math.min(0,times[order[0]])};
+}
+// at(seconds) gives the picture on screen at that moment, owned by the reader
+// and good until the next call.
+export function pictureReader97(index,{signal,Decoder=globalThis.VideoDecoder,Chunk=globalThis.EncodedVideoChunk,patience=5000}={}){
+  const {file,times,keys,order,count,offsets,sizes,base}=index,wait=ms=>new Promise(resolve=>{const t=setTimeout(resolve,ms);wake=()=>{clearTimeout(t);resolve();};});
+  let wake=null;
+  let decoder=null,ready=[],shown=null,fed=0,from=0,failed=null,ended=false,closed=false;
+  const drop=()=>{for(const f of ready)f.close();ready=[];};
+  const start=key=>{
+    drop();shown?.close();shown=null;if(decoder&&decoder.state!=='closed')decoder.close();
+    const mine=decoder=new Decoder({output:f=>{if(mine!==decoder||closed)f.close();else{ready.push(f);wake?.();}},error:e=>{if(mine===decoder)failed=e;}});
+    decoder.configure({codec:index.codec,description:index.description});fed=key;from=times[key];ended=false;
+  };
+  const feed=async()=>{
+    const i=fed++;if(times[i]<from)return; // belongs to pictures before this starting point
+    const data=await file.slice(offsets[i],offsets[i]+sizes[i]).arrayBuffer();if(closed||failed||data.byteLength!==sizes[i])throw failed??plain97('data');
+    decoder.decode(new Chunk({type:keys[i]?'key':'delta',timestamp:times[i]-base,data}));
+  };
+  return {
+    async at(seconds){
+      const wanted=seconds*1e6;let lo=0,hi=count-1;while(lo<hi){const m=(lo+hi+1)>>1;if(times[order[m]]<=wanted)lo=m;else hi=m-1;}
+      const i=order[lo],time=times[i],stamp=time-base;if(shown?.timestamp===stamp)return shown;
+      let key=i;while(key&&!(keys[key]&&times[key]<=time))key--;
+      if(!decoder||shown&&stamp<shown.timestamp||time<from||key>=fed)start(key);
+      let since=performance.now(),last=since;
+      for(;;){
+        if(signal?.aborted||closed)throw new DOMException('Cancelled.','AbortError');if(failed)throw failed;
+        const now=performance.now();
+        while(ready.length&&ready[0].timestamp<stamp)ready.shift().close(),since=last=now;
+        if(ready.length){if(ready[0].timestamp!==stamp)throw plain97('a picture is missing');shown?.close();return shown=ready.shift();}
+        if(now-since>patience)throw plain97('the decoder stopped');
+        if(fed<count){
+          // A little ahead only: the pictures of a decoder are few and large.
+          if(decoder.decodeQueueSize<2&&(fed<=i+2||now-last>12)){await feed();last=performance.now();continue;}
+        }else if(!ended){ended=true;const mine=decoder;mine.flush().catch(e=>{if(mine===decoder&&!closed)failed??=e;});}
+        await wait(4);
+      }
+    },
+    close(){closed=true;drop();shown?.close();shown=null;if(decoder&&decoder.state!=='closed')decoder.close();}
+  };
+}
+// A decoder knows nothing of how the phone was held; the player does. Turned
+// the way the file says, or null when that is anything but a quarter turn.
+export function upright97(frame,matrix,width,height,makeCanvas=()=>document.createElement('canvas')){
+  const w=frame.displayWidth,h=frame.displayHeight;if(!matrix||frame.rotation||frame.flip)return null;const [a,b,c,d]=matrix;
+  if(a===1&&d===1&&b===0&&c===0)return w===width&&h===height?frame:null;
+  const half=a===-1&&d===-1&&b===0&&c===0,side=a===0&&d===0&&Math.abs(b)===1&&c===-b;
+  if(!half&&!side||width!==(half?w:h)||height!==(half?h:w))return null;
+  const canvas=makeCanvas();canvas.width=width;canvas.height=height;const g=canvas.getContext('2d');if(!g)return null;
+  g.setTransform(a,b,c,d,a<0||c<0?width:0,d<0||b<0?height:0);g.drawImage(frame,0,0);return canvas;
+}
+export async function openPictures97(file,options={}){
+  const Decoder=options.Decoder??globalThis.VideoDecoder;if(typeof Decoder!=='function'||typeof (options.Chunk??globalThis.EncodedVideoChunk)!=='function')return null;
+  try{const index=await pictureIndex97(file),s=await Decoder.isConfigSupported({codec:index.codec,description:index.description});return s.supported===true?index:null;}catch{return null;}
+}
