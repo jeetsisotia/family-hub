@@ -976,7 +976,10 @@ function explainExport82(issue,seconds=0){
 function projectSeconds82(p){try{return editorCore.buildTimeline(p).duration||0;}catch{return 0;}}
 const noExact92='A changed speed needs exact rendering, which this browser does not have.';
 const noLarge99='A look, colour layer or cross-dissolve above 1280 px needs exact rendering, which this browser does not have. Choose Standard or a smaller size.';
-const exactHere92=()=>[window.VideoEncoder,window.VideoFrame,window.AudioEncoder,window.AudioData,window.OfflineAudioContext||window.webkitOfflineAudioContext].every(x=>typeof x==='function');
+const exactHere92=()=>[window.VideoEncoder,window.VideoFrame,window.OfflineAudioContext||window.webkitOfflineAudioContext].every(x=>typeof x==='function')&&soundHere99();
+// A browser without any sound encoder (Safari before 26) uses the one in
+// video-aac.mjs, for MP4 only; supportedAudioEncoder53 decides per format.
+function soundHere99(){return typeof window.AudioEncoder==='undefined'||typeof window.AudioEncoder==='function'&&typeof window.AudioData==='function';}
 // Names what is in the way: the light sliders, or only the advanced colours.
 const lightWord95=()=>project().clips.some(c=>TONE_KEYS.some(k=>c.grade[k]))?['Light changes','the light sliders']:['Advanced colours','Advanced colour'];
 const longLight95=()=>lightWord95()[0]+' can be saved in projects of up to '+editorCore.LIMITS.exportSeconds+' seconds for now. Shorten the project or reset '+lightWord95()[1]+'.';
@@ -1006,7 +1009,7 @@ function exportChoice95(){
   if(offline){try{
     if(!settings||typeof window.VideoEncoder!=='function'||typeof window.VideoFrame!=='function')throw new Error('Offline WebCodecs is unavailable in this browser.');
     if(!offlineAudio&&editorCore.hasAudioEdits(p))throw new Error('This offline mode does not support these audio edits. Choose Offline WebCodecs (mixed audio) or real-time export.');
-    if(offlineAudio&&(!(window.OfflineAudioContext||window.webkitOfflineAudioContext)||typeof window.AudioEncoder!=='function'||typeof window.AudioData!=='function'))throw new Error('Offline audio encoding is unavailable in this browser.');
+    if(offlineAudio&&(!(window.OfflineAudioContext||window.webkitOfflineAudioContext)||!soundHere99()||typeof window.AudioEncoder!=='function'&&settings.format==='webm'))throw new Error('Offline audio encoding is unavailable in this browser.');
     if(settings.encoder==='efficient')throw new Error('Power-efficient reporting is for real-time encoding. Choose Browser-managed and an offline hardware preference.');
     const base=offlineAudio?editorCore.offlineAudioPlan53(p):editorCore.sequenceRenderPlan(p);
     if(base.segments.length>editorCore.AUDIO_EXPORT_LIMITS.segments)throw new Error('Export supports up to 32 video clips.');
@@ -1836,7 +1839,7 @@ let plainMp4Here98=null;
 async function askPlainMp4_98(w=window){
   if(typeof w.MediaRecorder?.isTypeSupported==='function'&&w.MediaRecorder.isTypeSupported('video/mp4;codecs="avc1.42E01E,mp4a.40.2"'))return true;
   const can=async(E,config)=>{try{return !!(await E.isConfigSupported(config)).supported;}catch{return false;}};
-  return await can(w.VideoEncoder,{codec:'avc1.42E01E',width:640,height:360,bitrate:1e6,framerate:30})&&await can(w.AudioEncoder,{codec:'mp4a.40.2',sampleRate:48000,numberOfChannels:2,bitrate:128000});
+  return await can(w.VideoEncoder,{codec:'avc1.42E01E',width:640,height:360,bitrate:1e6,framerate:30})&&(w.AudioEncoder===undefined||await can(w.AudioEncoder,{codec:'mp4a.40.2',sampleRate:48000,numberOfChannels:2,bitrate:128000}));
 }
 function syncFormatNote98(choice){
   const note=$('formatNote98');if(!note)return;
@@ -4669,7 +4672,7 @@ async function renderExport82(p,plan,mime,signal,onProgress){
   // The same edit as a frame-by-frame render with its sound, and which formats
   // this browser can encode that way. Throws when it cannot be done.
   const exactPlan=async()=>{
-    if(typeof window.VideoEncoder!=='function'||typeof window.VideoFrame!=='function'||typeof window.AudioEncoder!=='function'||typeof window.AudioData!=='function'||!(window.OfflineAudioContext||window.webkitOfflineAudioContext))throw new Error('Frame-accurate encoding is unavailable in this browser.');
+    if(typeof window.VideoEncoder!=='function'||typeof window.VideoFrame!=='function'||window.AudioEncoder!==undefined&&(typeof window.AudioEncoder!=='function'||typeof window.AudioData!=='function')||!(window.OfflineAudioContext||window.webkitOfflineAudioContext))throw new Error('Frame-accurate encoding is unavailable in this browser.');
     const exact={...editorCore.timingFallbackPlan82(p,plan),recordingByteLimit:plan.recordingByteLimit},m=await exactModule();
     return {exact,can:async f=>!!(await m.supportedEncoder52(exact,f,'no-preference')&&await m.supportedAudioEncoder53(exact,f))};
   };
@@ -5011,7 +5014,7 @@ function initExport51(){
       const disk=typeof window.navigator?.storage?.getDirectory==='function'&&typeof window.navigator?.locks?.request==='function';
       const duration=timeline().duration;
       let preset=compatibilityPreset55({duration,recording,disk});
-      if(!preset&&duration<=60&&typeof window.VideoEncoder==='function'&&typeof window.VideoFrame==='function'&&typeof window.AudioEncoder==='function'&&typeof window.AudioData==='function'&&(window.OfflineAudioContext||window.webkitOfflineAudioContext)){
+      if(!preset&&duration<=60&&typeof window.VideoEncoder==='function'&&typeof window.VideoFrame==='function'&&soundHere99()&&(window.OfflineAudioContext||window.webkitOfflineAudioContext)){
         // Probe both encoders against the actual bounded render plan before
         // modifying settings. The compatibility action never drops audio.
         const settings=editorCore.exportSettings51({profile:'compact',format:'auto',fps:30,bitrate:0,audioBitrate:128000,encoder:'auto',mode:'encode'});
@@ -5118,7 +5121,7 @@ async function reverseClip93(){
   if(busy()||loading||!previewReady||document.hidden)return;
   const c=current(),box=$('reverseJob93'),bar=$('reverseProgress93'),token=generation;if(!c)return;
   const problem=editorCore.reverseProblem93(c);if(problem){status(problem);return;}
-  if(typeof window.VideoEncoder!=='function'||typeof window.AudioEncoder!=='function'){status('This browser cannot make a reversed copy. Try a current Safari, Chrome or Edge.');return;}
+  if(typeof window.VideoEncoder!=='function'||!soundHere99()){status('This browser cannot make a reversed copy. Try a current Safari, Chrome or Edge.');return;}
   previewStop();discardResult();const p=project(),controller=new AbortController(),signal=controller.signal;exportAbort=controller;
   const wake=typeof requestExportWake66==='function'?requestExportWake66():null;let url=null,probe=null,next=null;
   bar.value=0;box.hidden=false;sync();status('Making a reversed copy. This can take longer than the clip. Keep this page open.');

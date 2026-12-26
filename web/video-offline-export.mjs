@@ -356,7 +356,10 @@ export async function encodeOffline52(plan,{format,hardware,signal,draw,onProgre
 
 // W53: PCM is already mixed by the editor. Encode bounded stereo chunks
 // without retaining AudioData or relying on wall-clock playback.
+// Safari before version 26 has no sound encoder at all; an MP4 then gets its
+// sound from video-aac.mjs. One that exists and says no is believed.
 export async function supportedAudioEncoder53(plan,format,Encoder=globalThis.AudioEncoder){
+  if(Encoder===undefined&&format==='mp4'&&typeof globalThis.VideoEncoder==='function')return {codec:'mp4a.40.2',sampleRate:48000,numberOfChannels:2,bitrate:plan.audioBitrate??128000,own99:true};
   if(typeof Encoder?.isConfigSupported!=='function'||!['mp4','webm'].includes(format))return null;
   const config={codec:format==='mp4'?'mp4a.40.2':'opus',sampleRate:48000,numberOfChannels:2,bitrate:plan.audioBitrate??128000};
   try{return (await bounded(Encoder.isConfigSupported(config)))?.supported?config:null;}catch{return null;}
@@ -456,6 +459,10 @@ export async function encodeAudio53(plan,pcm,{format,signal,onProgress=()=>{},En
   if(!Number.isInteger(samples)||samples<48000||samples>maxSeconds(plan)*48000||pcm?.sampleRate!==48000||pcm.numberOfChannels!==2||
      Math.abs(pcm.length-samples)>800||!Number.isSafeInteger(limit)||limit<1||limit>maxBytes(plan))throw new Error('Invalid bounded offline PCM.');
   check(signal);const config=await bounded(supportedAudioEncoder53(plan,format,Encoder),signal);
+  if(config?.own99){
+    const own=await import('./video-aac.mjs'),made=await own.encodeAac99(pcm,samples,{bitrate:config.bitrate,signal,onProgress});
+    return {...validateAudio53(plan,made,format,{trimSilentTail:true}),own99:true};
+  }
   if(!config||typeof Data!=='function')throw new Error('No compatible WebCodecs audio encoder for these settings.');
   // A long mix is read in blocks (pcm.read) and never held whole.
   const left=pcm.read?null:pcm.getChannelData(0),right=pcm.read?null:pcm.getChannelData(1),packets=[];let description=null,failure=null,total=0,rested=false;
@@ -557,6 +564,14 @@ export function compareLoudness92(mix,file){
   }
 }
 export async function verifySound92(audio,meter,{format,signal,Decoder=globalThis.AudioDecoder,Chunk=globalThis.EncodedAudioChunk}={}){
+  if(audio.own99){// Our own sound must be proven by the browser's decoder, or no file is saved.
+    const own=await import('./video-aac.mjs'),file=loudness92(),data=audio.packets.map(p=>p.data);
+    try{
+      // In pieces of 21 seconds, so that a long one does not fill the memory.
+      for(let i=0;i<data.length;i+=1000){const from=Math.max(0,i-4),n=Math.min(1000,data.length-i),pcm=await own.decodeAac99(data.slice(from,i+n+2),i-from,n,{signal});file.add(i*audio.step-audio.priming,pcm[0],pcm[1]);}
+    }catch{check(signal);throw new Error('The finished sound could not be decoded. No file was saved.');}
+    compareLoudness92(meter,file);return true;
+  }
   if(typeof Decoder!=='function'||typeof Chunk!=='function')return false;
   const step=format==='mp4'?1024:960,first=Math.round((audio.packets[0]?.timestamp??0)*48000/1e6);
   const decode=async description=>{
@@ -654,14 +669,24 @@ export async function sourceAudio86(file){
     if(list.length){skip=list[0].media;if(list[0].span>0)end=skip+Math.round(list[0].span*rate);}}
   return {file,config:{codec:'mp4a.40.2',sampleRate:rate,numberOfChannels:channels,description:d.slice(q,q+2)},rate,channels,count,offsets,sizes,skip,delay,end:Math.min(end,count*AAC86)};
 }
+async function readPackets86(a,from,to,signal,use){
+  for(let i=from;i<to;){// Read neighbouring samples together; skip long video runs.
+    let j=i+1;while(j<to&&a.offsets[j]>=a.offsets[j-1]&&a.offsets[j]-a.offsets[i]<262144)j++;
+    const base=a.offsets[i],bytes=new Uint8Array(await a.file.slice(base,a.offsets[j-1]+a.sizes[j-1]).arrayBuffer());check(signal);
+    for(;i<j;i++)use(i,bytes.subarray(a.offsets[i]-base,a.offsets[i]-base+a.sizes[i]));
+  }
+}
 // 48 kHz stereo reader over the clips of a long plan. Holds two short decoded
 // blocks per source at most.
 export async function longAudio86(plan,sourceFile,{signal,Decoder=globalThis.AudioDecoder,Chunk=globalThis.EncodedAudioChunk}={}){
-  if(typeof Decoder!=='function'||typeof Chunk!=='function')throw new Error('Block audio decoding is unavailable in this browser.');
+  // Safari before 26 has no sound decoder either. decodeAudioData then reads the
+  // same short blocks, at the place measured in video-aac.mjs.
+  const own=Decoder===undefined&&typeof (globalThis.OfflineAudioContext??globalThis.webkitOfflineAudioContext)==='function'?await import('./video-aac.mjs'):null;
+  if(!own&&(typeof Decoder!=='function'||typeof Chunk!=='function'))throw new Error('Block audio decoding is unavailable in this browser.');
   const tracks=new Map(),length=Math.round(plan.duration*plan.fps)*48000/plan.fps;
   for(const s of plan.segments){const id=s.clip.source.id;if(!(s.speed>=.25&&s.speed<=4))throw new Error('Unsupported clip speed.');if(s.clip.volume>0&&!tracks.has(id)){
     const a=await sourceAudio86(sourceFile(id));check(signal);
-    if(a){if(typeof Decoder.isConfigSupported==='function'&&!(await bounded(Decoder.isConfigSupported(a.config),signal))?.supported)throw noAudio86('unsupported AAC');
+    if(a){if(typeof Decoder?.isConfigSupported==='function'&&!(await bounded(Decoder.isConfigSupported(a.config),signal))?.supported)throw noAudio86('unsupported AAC');
       let g=48000,h=a.rate;while(h)[g,h]=[h,g%h];a.up=48000/g;a.down=a.rate/g;a.blocks=new Map();
       if(a.rate!==48000){// Windowed-sinc filter bank, one row per output phase.
         a.bank=new Float32Array(a.up*2*TAPS86);for(let p=0;p<a.up;p++){let sum=0;for(let k=0;k<2*TAPS86;k++){const x=k-TAPS86+1-p/a.up,w=.42+.5*Math.cos(Math.PI*x/TAPS86)+.08*Math.cos(2*Math.PI*x/TAPS86),y=x?Math.sin(Math.PI*x)/(Math.PI*x)*w:1;a.bank[p*2*TAPS86+k]=y;sum+=y;}for(let k=0;k<2*TAPS86;k++)a.bank[p*2*TAPS86+k]/=sum;}}}
@@ -669,6 +694,13 @@ export async function longAudio86(plan,sourceFile,{signal,Decoder=globalThis.Aud
   const block=async(a,index)=>{
     const have=a.blocks.get(index);if(have)return have;
     const first=index*BLOCK86,from=Math.max(0,first-2),to=Math.min(a.count,first+BLOCK86),pcm=[0,1].map(()=>new Float32Array(BLOCK86*AAC86)),seen=new Set();let problem=null;
+    if(own){
+      const lead=Math.max(0,first-4),stop=Math.min(a.count,to+2),packets=[];
+      await readPackets86(a,lead,stop,signal,(i,data)=>packets.push(data.slice()));
+      const got=await own.decodeAac99(packets,first-lead,to-first,{rate:a.rate,channels:a.channels,signal});check(signal);
+      for(let c=0;c<2;c++)pcm[c].set(got[Math.min(c,a.channels-1)]);
+      if(a.blocks.size>1)a.blocks.delete(a.blocks.keys().next().value);a.blocks.set(index,pcm);return pcm;
+    }
     const decoder=new Decoder({error:e=>{problem??=e;},output:frame=>{try{
       if(problem)return;const at=Math.round(frame.timestamp*a.rate/1e6/AAC86);
       if(frame.sampleRate!==a.rate||frame.numberOfChannels!==a.channels||frame.numberOfFrames!==AAC86||at<from||at>=to||seen.has(at))throw noAudio86('unexpected decoder output');seen.add(at);
@@ -676,11 +708,7 @@ export async function longAudio86(plan,sourceFile,{signal,Decoder=globalThis.Aud
     }catch(e){problem=e;}finally{frame.close();}}});
     try{
       decoder.configure(a.config);
-      for(let i=from;i<to;){// Read neighbouring samples together; skip long video runs.
-        let j=i+1;while(j<to&&a.offsets[j]>=a.offsets[j-1]&&a.offsets[j]-a.offsets[i]<262144)j++;
-        const base=a.offsets[i],bytes=new Uint8Array(await a.file.slice(base,a.offsets[j-1]+a.sizes[j-1]).arrayBuffer());check(signal);
-        for(;i<j;i++)decoder.decode(new Chunk({type:'key',timestamp:Math.round(i*AAC86*1e6/a.rate),data:bytes.subarray(a.offsets[i]-base,a.offsets[i]-base+a.sizes[i])}));
-      }
+      await readPackets86(a,from,to,signal,(i,data)=>decoder.decode(new Chunk({type:'key',timestamp:Math.round(i*AAC86*1e6/a.rate),data})));
       await bounded(decoder.flush(),signal);check(signal);if(problem)throw problem;
     }catch(e){check(signal);throw problem??e;}finally{try{decoder.close();}catch{}}
     for(let i=first;i<to;i++)if(!seen.has(i))throw noAudio86('missing decoder output');
