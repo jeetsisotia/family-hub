@@ -1502,6 +1502,148 @@ def interval_timer_saved_once(c):
     c.step("paused after leaving; one private workout saved")
 
 
+def _clock(local=None):
+    """Set the emulator's clock (yyyy-mm-dd hh:mm:ss, its own time zone); None = back to the real time. The change is checked."""
+    if local is None:
+        adb("shell", "su", "0", "date", f"@{int(time.time())}"); adb("shell", "settings", "put", "global", "auto_time", "1"); return
+    adb("shell", "settings", "put", "global", "auto_time", "0")
+    d, t = local.split(" "); y, mo, da = d.split("-"); h, mi, se = t.split(":")
+    adb("shell", "su", "0", "date", f"{mo}{da}{h}{mi}{y}.{se}")
+    got = adb("shell", "date", "+%Y-%m-%d_%H:%M").strip()
+    if got != f"{d}_{h}:{mi}":
+        raise Fail(f"BLOCKED (not a product defect): the emulator's clock could not be set to {local} (it says {got})")
+
+
+def break_reminder_arrives(c):
+    """A break reminder set in Health really arrives, "Not today" ends that day only, and switching off ends them all."""
+    import datetime
+    note = lambda: _notif_present("Time for a break")
+    day = datetime.date.fromisoformat(adb("shell", "date", "+%Y-%m-%d").strip()) + datetime.timedelta(days=1)
+    while day.weekday() != 0:
+        day += datetime.timedelta(days=1)
+    tuesday = day + datetime.timedelta(days=1)
+    front = lambda: (adb("shell", "am", "start", "-W", "-f", "0x30000000", "-n", f"{PKG}/.DemoActivity", timeout=60), time.sleep(2))
+    def quiet(what, seconds=45):
+        end = time.time() + seconds
+        while time.time() < end:
+            if note():
+                raise Fail(what, c.screen())
+            time.sleep(3)
+    try:
+        _clock(f"{day} 10:20:00")
+        c.launch("health_hub", extra=AUTH)
+        c.tap_scrolling("Change times", swipes=25, wait=2)
+        c.tap("30 min", exact=True); c.snap("break settings"); c.tap("Save and turn on", exact=True, wait=2)
+        c.expect("Every 30 minutes, Mon to Fri", wait=5)
+        if note():
+            raise Fail("a reminder appeared before its time")
+        # The app is left, not stopped: a stopped app gets no alarms from Android.
+        adb("shell", "input", "keyevent", "KEYCODE_HOME"); time.sleep(1)
+        _clock(f"{day} 10:31:00")
+        wait_until(note, 120, "no break reminder arrived within two minutes of its time", c)
+        c.step("Monday 10:30: the reminder arrived")
+        adb("shell", "cmd", "statusbar", "expand-notifications"); time.sleep(2)
+        c.tap("Not today", exact=True, wait=2); adb("shell", "cmd", "statusbar", "collapse")
+        wait_until(lambda: not note(), 15, "the reminder stayed after Not today", c)
+        _clock(f"{day} 11:01:00"); quiet("another reminder came on the same day after Not today")
+        front(); c.expect("Paused for today.", wait=8); c.step("Monday 11:00: quiet, and the screen says so")
+        adb("shell", "input", "keyevent", "KEYCODE_HOME")
+        _clock(f"{tuesday} 10:31:00")
+        wait_until(note, 120, "Not today also silenced the next day", c)
+        c.step("Tuesday 10:30: the reminder arrived again")
+        front(); c.tap("Break reminders", exact=True, wait=2)
+        wait_until(lambda: not note(), 15, "the reminder stayed after switching off", c)
+        adb("shell", "input", "keyevent", "KEYCODE_HOME")
+        _clock(f"{tuesday} 11:01:00"); quiet("a reminder came although they are switched off")
+        c.step("switched off: quiet")
+    finally:
+        adb("shell", "cmd", "statusbar", "collapse"); _clock()
+
+
+def _report_pdf():
+    """A one-page lab report with a text layer: made-up person and values, columns at fixed places as labs print them."""
+    rows = [(60, 760, "QA TEST LAB (not a real report)"), (60, 730, "Patient Name : Demo User"), (330, 730, "Collected : 20/11/2026"),
+            (60, 690, "Test"), (250, 690, "Result"), (330, 690, "Unit"), (420, 690, "Range"),
+            (60, 665, "QA HbA1c"), (250, 665, "7.1"), (330, 665, "%"), (420, 665, "4.0 - 5.6"),
+            (60, 645, "QA Creatinine"), (250, 645, "0.9"), (330, 645, "mg/dL"), (420, 645, "0.6 - 1.2"), (60, 60, "Page 1 of 1")]
+    esc = lambda t: t.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+    body = "".join(f"BT /F1 11 Tf {x} {y} Td ({esc(t)}) Tj ET\n" for x, y, t in rows).encode("latin-1")
+    objs = [b"<< /Type /Catalog /Pages 2 0 R >>", b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
+            b"<< /Length %d >>\nstream\n" % len(body) + body + b"endstream", b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+    out, at = b"%PDF-1.4\n", []
+    for i, o in enumerate(objs, 1):
+        at.append(len(out)); out += b"%d 0 obj\n" % i + o + b"\nendobj\n"
+    start = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1) + b"".join(b"%010d 00000 n \n" % a for a in at)
+    return out + b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, start)
+
+
+def report_pdf_read(c):
+    """A lab report PDF is chosen in Android's own file picker; one result is checked value by value and saved once, for this person only."""
+    name = "qa-lab-report.pdf"
+    mine = lambda: [d for d in c.db("items") if str(d.get("title", "")).startswith("QA HbA1c") or str(d.get("title", "")).startswith("QA Creatinine")]
+    for d in mine():
+        c.rest("DELETE", f"users/{UID}/items/{d['_id']}")
+    p = pathlib.Path("/tmp") / name; p.write_bytes(_report_pdf())
+    adb("push", str(p), f"/sdcard/Download/{name}")
+    adb("shell", "content", "call", "--uri", "content://media", "--method", "scan_volume", "--arg", "external_primary"); time.sleep(2)
+    try:
+        c.launch("health_hub", extra=AUTH + LIVE_MODULES)
+        c.tap_scrolling("Read a report (PDF)", swipes=25, wait=2)
+        c.tap("Choose a PDF", exact=True, wait=4)
+        if not c.screen().has(name):
+            c.tap("Show roots", wait=2); c.tap("Downloads", exact=True, wait=3)
+        c.tap(name, wait=4)
+        s = c.expect("2 lines look like results", wait=20); c.snap("results found")
+        if not (s.has("QA HbA1c") and s.has("QA Creatinine")):
+            raise Fail("a result of the report was not found", s)
+        c.tap("QA HbA1c", wait=2); c.expect("Whose report is this?", wait=5)
+        if mine():
+            raise Fail("something was saved before it was checked", c.screen())
+        c.tap("Demo User", exact=True)
+        for i in range(6):
+            c.tap_scrolling("Correct", swipes=6, wait=1)
+        c.tap_scrolling("Save this result", swipes=6, wait=3)
+        wait_until(lambda: len(mine()) == 1, 20, "the checked result was not saved exactly once", c)
+        d = mine()[0]; c.step(f"saved: {json.dumps({k: d.get(k) for k in ('title', 'labValue', 'labUnit', 'labLow', 'labHigh', 'category', 'memberName', '_scope')})}")
+        want = {"title": "QA HbA1c", "labValue": "7.1", "labUnit": "%", "labLow": "4.0", "labHigh": "5.6", "category": "Medical report", "memberName": "Demo User"}
+        wrong = {k: d.get(k) for k, v in want.items() if d.get(k) != v}
+        if wrong:
+            raise Fail(f"the saved result differs from the report: {wrong}", c.screen())
+        if d["_scope"] != "private":
+            raise Fail("PRIVACY: the result was saved for the whole family")
+        c.expect("Saved", wait=5)
+    finally:
+        adb("shell", "rm", "-f", f"/sdcard/Download/{name}")
+        for d in mine():
+            c.rest("DELETE", f"users/{UID}/items/{d['_id']}")
+
+
+def as_needed_dose(c):
+    """A medicine taken when needed: one tap and Save is one dose and one off the count; removing it gives it back."""
+    now, path = int(time.time() * 1000), f"users/{UID}/items/qa_needed"
+    doc = lambda: next((d for d in c.db("items", "private") if d["_id"] == "qa_needed"), {})
+    try:
+        if c.rest("PATCH", path, {"type": "medicine", "title": "QA Needed Medicine", "frequency": "As needed", "unit": "tablet", "status": "Active", "stock": 10,
+                                  "memberName": "Demo User", "isDeleted": False, "updatedAt": now, "createdAt": now, "createdByUid": UID, "_private": True}) != 200:
+            raise Fail("harness: could not seed the medicine")
+        c.launch("health_hub", extra=AUTH + LIVE_MODULES)
+        c.tap_scrolling("Took one", swipes=25, wait=2)
+        c.expect("No dose marked yet", wait=5); c.expect("How much was taken (tablet)", wait=3); c.snap("dose form")
+        c.tap("Save", exact=True, wait=3)
+        wait_until(lambda: float(doc().get("stock") or 0) == 9, 20, "the dose did not reach the count", c)
+        taken = json.dumps(doc().get("taken") or {}).lower()
+        if taken.count("true") != 1 or not doc().get("takenAt"):
+            raise Fail(f"expected one marked dose with its moment, found {taken}")
+        c.expect("1 marked in the last 24 hours", wait=8); c.snap("marked")
+        c.tap("Remove", exact=True, wait=2); c.expect("Remove this dose?", wait=5); c.tap("Remove", exact=True, wait=3, nth=-1)
+        wait_until(lambda: float(doc().get("stock") or 0) == 10, 20, "removing the dose did not give it back", c)
+        c.expect("No dose marked yet", wait=8); c.step("one dose: 10, 9, and 10 again after removing it")
+    finally:
+        c.rest("DELETE", path)
+
+
 def restore_fixture(kind):
     def run(c):
         """Restore from a synthetic backup file through the real Restore screen (picker answered by the debug registry)."""
@@ -1610,9 +1752,12 @@ FIXTURES = [
     ("fixture_add_medicine_pack", "Health", add_medicine_and_pack),
     ("fixture_doctor_summary", "Health", doctor_summary_two_people),
     ("fixture_interval_timer", "Health", interval_timer_saved_once),
+    ("fixture_report_pdf", "Health", report_pdf_read),
+    ("fixture_as_needed", "Health", as_needed_dose),
     ("fixture_restore_same", "Life", restore_fixture("same")),
     ("fixture_restore_same_v4", "Life", restore_fixture("same_v4")),
     ("fixture_restore_other_family", "Life", restore_fixture("other")),
+    ("fixture_break_reminder", "Health", break_reminder_arrives),      # last: it moves the emulator's clock
 ]
 
 if os.environ.get("QA_RELEASE_APK"):
