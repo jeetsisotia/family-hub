@@ -97,7 +97,9 @@ fun GymScreen(env: AppEnv) {
     var plan by remember { mutableStateOf<Plan?>(null) }
     var logging by remember { mutableStateOf(false) }
     var intervals by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var breathing by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     if (intervals) { IntervalTimerScreen(env) { intervals = false }; return }
+    if (breathing) { BreathingScreen { breathing = false }; return }
     Column(Modifier.fillMaxSize()) {
         ScreenTopBar(if (logging) "Workout" else "Gym & fitness", { if (logging) logging = false else env.onBack() })
         if (logging) { SessionLogger(env, plan) { logging = false; tab = 3 }; return@Column }
@@ -110,6 +112,7 @@ fun GymScreen(env: AppEnv) {
                 item {
                     Button(onClick = { plan = null; logging = true }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Outlined.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text("Start an empty workout") }
                     OutlinedButton(onClick = { intervals = true }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Outlined.Timer, null); Spacer(Modifier.width(6.dp)); Text("Interval timer (HIIT, Tabata)") }
+                    OutlinedButton(onClick = { breathing = true }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Outlined.SelfImprovement, null); Spacer(Modifier.width(6.dp)); Text("Guided breathing") }
                 }
                 items(PLANS, key = { it.name }) { p ->
                     GlassCard(onClick = { plan = p; logging = true }) {

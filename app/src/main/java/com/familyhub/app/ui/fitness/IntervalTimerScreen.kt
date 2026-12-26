@@ -84,17 +84,7 @@ internal fun IntervalTimerScreen(env: AppEnv, onClose: () -> Unit) {
             }
             set(clock().pause(SystemClock.elapsedRealtime()))
         }
-        // The screen stays on while the timer runs, and leaving the app (or locking the phone) pauses it. Turning the phone does not.
-        val view = LocalView.current
-        DisposableEffect(since != null) { view.keepScreenOn = since != null; onDispose { view.keepScreenOn = false } }
-        val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-        DisposableEffect(owner) {
-            val observer = LifecycleEventObserver { _, e ->
-                if (e == Lifecycle.Event.ON_STOP && (ctx as? android.app.Activity)?.isChangingConfigurations != true) set(clock().pause(SystemClock.elapsedRealtime()))
-            }
-            owner.lifecycle.addObserver(observer)
-            onDispose { owner.lifecycle.removeObserver(observer) }
-        }
+        OnlyWhileVisible(running = since != null) { set(clock().pause(SystemClock.elapsedRealtime())) }
     }
 
     fun save(p: IntervalPlan) {
@@ -166,6 +156,23 @@ internal fun IntervalTimerScreen(env: AppEnv, onClose: () -> Unit) {
         confirmButton = { TextButton(onClick = { leaving = false; onClose() }) { Text("Leave") } },
         dismissButton = { TextButton(onClick = { leaving = false }) { Text("Stay") } }
     )
+}
+
+/** Keeps the screen on while a timer runs; leaving the app or locking the phone pauses it. Turning the phone does not. */
+@Composable
+internal fun OnlyWhileVisible(running: Boolean, pause: () -> Unit) {
+    val view = LocalView.current
+    val ctx = LocalContext.current
+    val onStop by rememberUpdatedState(pause)
+    DisposableEffect(running) { view.keepScreenOn = running; onDispose { view.keepScreenOn = false } }
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(owner) {
+        val observer = LifecycleEventObserver { _, e ->
+            if (e == Lifecycle.Event.ON_STOP && (ctx as? android.app.Activity)?.isChangingConfigurations != true) onStop()
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
 }
 
 @Composable
