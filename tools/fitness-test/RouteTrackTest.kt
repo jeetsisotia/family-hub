@@ -1,3 +1,4 @@
+import com.familyhub.app.fitness.RouteClimb
 import com.familyhub.app.fitness.RouteFix
 import com.familyhub.app.fitness.RouteKind
 import com.familyhub.app.fitness.RouteTrack
@@ -79,10 +80,32 @@ fun main() {
     // Kept over a restart without any place
     val again = RouteTrack.decode(walk.encode())!!
     check(again.meters == walk.meters && again.splits == walk.splits && again.lostMs == walk.lostMs && again.lastFixAt == null, "totals are kept")
-    check("20." !in t0.encode() && "70." !in t0.encode() && t0.encode().split(";").size == 5, "no place in the stored text: ${t0.encode()}")
+    check("20." !in t0.encode() && "70." !in t0.encode() && t0.encode().split(";").size == 6, "no place in the stored text: ${t0.encode()}")
     val goesOn = run(RouteKind.WALK, 100, again, from = 3600) { 50_000 + it * 1.4 to 0.0 }
     check(near(goesOn.meters - walk.meters, 140.0, 0.12) && goesOn.lostMs == 0L, "goes on from there: ${goesOn.meters - walk.meters}, lost ${goesOn.lostMs}")
-    for (bad in listOf(null, "", "WALK", "FLY;1;0;0;", "WALK;-1;0;0;", "WALK;NaN;0;0;", "WALK;1;0;0;x", "WALK;1;x;0;", "WALK;1;0;0;1;2")) check(RouteTrack.decode(bad) == null, "unreadable: $bad")
+    for (bad in listOf(null, "", "WALK", "FLY;1;0;0;", "WALK;1;0;0;", "WALK;-1;0;0;;", "WALK;NaN;0;0;;", "WALK;1;0;0;x;", "WALK;1;x;0;;", "WALK;1;0;0;1;2", "WALK;1;0;0;;-1,2", "WALK;1;0;0;;1,2,3", "WALK;1;0;0;;;")) check(RouteTrack.decode(bad) == null, "unreadable: $bad")
+
+    // Metres up and down, from the air pressure only
+    fun hpa(m: Double) = 1013.25 * Math.pow(1 - m / 44_330.0, 5.255)
+    fun hill(seed: Long, wind: Double, seconds: Int = 3600, m: (Int) -> Double): RouteTrack { val r = Random(seed); return (0..seconds).fold(RouteTrack(RouteKind.WALK)) { t, s ->
+        t.add(fix(s * 1.4, 0.0, s.toDouble()).copy(hpa = hpa(m(s) + r.nextGaussian() * wind)), s * 1000L) } }
+    check(abs(RouteClimb.height(hpa(850.0)) - 850) < 0.01, "height")
+    for (seed in 1L..20L) {
+        val flat = hill(seed, 0.6) { 216.0 }
+        check(flat.climb!!.up < 4 && flat.climb!!.down < 4, "a flat walk in the wind, seed $seed: ${flat.climb}")
+        val up = hill(seed, 0.6) { s -> 216 + (if (s < 1800) s else 3600 - s) / 18.0 }      // 100 m up and down again
+        check(abs(up.climb!!.up - 100) < 6 && abs(up.climb!!.down - 100) < 6, "one hill, seed $seed: ${up.climb}")
+        val waves = hill(seed, 0.6) { s -> 216 + 10 * sin(s * 2 * Math.PI / 600) }          // six times 20 m
+        check(abs(waves.climb!!.up - 120) < 25 && abs(waves.climb!!.down - 120) < 25, "six small hills, seed $seed: ${waves.climb}")
+    }
+    check(walk.climb == null && "up" !in walk.note(3_600_000), "a phone without the sensor says nothing")
+    val lift = hill(1, 0.0, 100) { 0.0 }.pause(100_000).let { p -> (0..100).fold(p) { t, s -> t.add(fix(140 + s * 1.4, 0.0, 400.0 + s).copy(hpa = hpa(60.0)), 100_000L + s * 1000) } }
+    check(lift.climb!!.up == 0.0, "a lift during a pause is not climbed: ${lift.climb}")
+    val stop = hill(1, 0.0, 100) { 0.0 }.let { p -> (0..100).fold(p) { t, s -> t.add(fix(140 + s * 1.4, 0.0, 400.0 + s).copy(hpa = hpa(60.0)), 400_000L + s * 1000) } }
+    check(stop.climb!!.up == 0.0, "nor without a signal")
+    check(RouteClimb().add(Double.NaN, 1.0) == RouteClimb() && RouteClimb().add(0.0, 1.0) == RouteClimb(), "damaged readings")
+    val hills = hill(3, 0.6) { s -> 216 + s / 36.0 }
+    check(RouteTrack.decode(hills.encode())!!.climb!!.let { it.up == hills.climb!!.up && it.down == hills.climb!!.down } && "m up" in hills.note(3_600_000), "kept and noted: " + hills.note(3_600_000))
 
     // Texts
     check(RouteTrack(RouteKind.RUN).note(30_000) == "0.00 km in 0:30" && RouteTrack.km(999.9) == "0.99 km" && RouteTrack.clock(3_725_000) == "1:02:05", "short texts")

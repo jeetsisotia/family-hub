@@ -3,8 +3,8 @@ package com.familyhub.app.fitness
 import com.familyhub.app.safety.SafetyLogic
 import java.util.Locale
 
-/** One position from the phone's GPS. [at] is on the clock that keeps counting while the phone sleeps. [speed] = metres per second as the GPS measured it, if it did. */
-data class RouteFix(val lat: Double, val lng: Double, val accuracyM: Double, val at: Long, val speed: Double? = null)
+/** One position from the phone's GPS. [at] is on the clock that keeps counting while the phone sleeps. [speed] = metres per second as the GPS measured it, if it did. [hpa] = air pressure at that moment, on phones with the sensor. */
+data class RouteFix(val lat: Double, val lng: Double, val accuracyM: Double, val at: Long, val speed: Double? = null, val hpa: Double? = null)
 
 /** [stored] = the activity name in the workout log. [maxSpeed] = metres per second that nobody passes; a faster jump is a GPS error. */
 enum class RouteKind(val stored: String, val maxSpeed: Double) { WALK("Walk", 4.0), RUN("Run", 10.0), RIDE("Cycling", 25.0) }
@@ -20,6 +20,8 @@ data class RouteTrack(
     val splits: List<Long> = emptyList(),
     /** Time without a usable position while recording. */
     val lostMs: Long = 0L,
+    /** Null = this phone did not measure it. */
+    val climb: RouteClimb? = null,
     private val anchor: RouteFix? = null,
     private val last: RouteFix? = null,
     private val lastActive: Long = 0L,
@@ -40,6 +42,15 @@ data class RouteTrack(
 
     /** [active] = time recorded so far, without pauses. */
     fun add(fix: RouteFix, active: Long): RouteTrack {
+        val next = way(fix, active)
+        if (next === this || next.last !== fix) return next
+        val before = last
+        val whole = before != null && fix.at - before.at <= GAP_MS && !tooFast(before, fix)
+        val climbed = if (whole) climb else climb?.cut()
+        return next.copy(climb = if (fix.hpa == null) climbed else (climbed ?: RouteClimb()).add(fix.hpa, if (whole) (fix.at - before!!.at) / 1000.0 else 0.0))
+    }
+
+    private fun way(fix: RouteFix, active: Long): RouteTrack {
         if (!fix.lat.isFinite() || !fix.lng.isFinite() || !(fix.accuracyM > 0 && fix.accuracyM <= MAX_ERROR_M)) return this
         val before = last ?: return from(fix, active, lostMs + active - lastActive)
         val since = fix.at - before.at
@@ -68,7 +79,7 @@ data class RouteTrack(
     }
 
     /** At a pause: the way made until recording goes on is not counted. */
-    fun pause(active: Long): RouteTrack = copy(anchor = null, last = null, lastActive = active, odd = null, oddCount = 0, moving = false, bySpeed = 0.0,
+    fun pause(active: Long): RouteTrack = copy(anchor = null, last = null, lastActive = active, odd = null, oddCount = 0, moving = false, bySpeed = 0.0, climb = climb?.cut(),
         lostMs = lostMs + last.let { if (it == null) active - lastActive else (active - lastActive).takeIf { gap -> gap > GAP_MS } ?: 0L }.coerceAtLeast(0L))
 
     private fun from(fix: RouteFix, active: Long, lost: Long) = copy(anchor = fix, last = fix, anchorActive = active, lastActive = active, lostMs = lost.coerceAtLeast(0L), odd = null, oddCount = 0, moving = false, bySpeed = 0.0)
@@ -86,11 +97,12 @@ data class RouteTrack(
     fun note(active: Long): String = listOfNotNull(
         km(meters) + " in " + clock(active) + (paceText(active)?.let { ", $it" } ?: ""),
         splits.takeIf { it.isNotEmpty() }?.let { s -> "Each km: " + s.mapIndexed { i, t -> clock(t - (if (i == 0) 0L else s[i - 1])) }.joinToString(", ") },
+        climb?.text,
         lostMs.takeIf { it >= 60_000 }?.let { "No GPS for ${it / 60_000} min; that part is not in the distance" },
     ).joinToString(". ")
 
     /** Totals only: no position is ever written. */
-    fun encode(): String = listOf(kind.name, meters, lostMs, lastActive, splits.joinToString(",")).joinToString(";")
+    fun encode(): String = listOf(kind.name, meters, lostMs, lastActive, splits.joinToString(","), climb?.let { "${it.up},${it.down}" }.orEmpty()).joinToString(";")
 
     companion object {
         const val MAX_ERROR_M = 30.0
@@ -101,11 +113,12 @@ data class RouteTrack(
         const val STANDING = 0.3
 
         fun decode(text: String?): RouteTrack? {
-            val p = text?.split(";")?.takeIf { it.size == 5 } ?: return null
+            val p = text?.split(";")?.takeIf { it.size == 6 } ?: return null
             val kind = RouteKind.entries.firstOrNull { it.name == p[0] } ?: return null
             val meters = p[1].toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0 } ?: return null
             val splits = if (p[4].isEmpty()) emptyList() else p[4].split(",").map { it.toLongOrNull() ?: return null }
-            return RouteTrack(kind, meters, splits, p[2].toLongOrNull()?.takeIf { it >= 0 } ?: return null, lastActive = p[3].toLongOrNull()?.takeIf { it >= 0 } ?: return null)
+            val climb = if (p[5].isEmpty()) null else p[5].split(",").map { it.toDoubleOrNull()?.takeIf { m -> m.isFinite() && m >= 0 } ?: return null }.takeIf { it.size == 2 }?.let { RouteClimb(it[0], it[1]) } ?: return null
+            return RouteTrack(kind, meters, splits, p[2].toLongOrNull()?.takeIf { it >= 0 } ?: return null, climb, lastActive = p[3].toLongOrNull()?.takeIf { it >= 0 } ?: return null)
         }
 
         fun km(meters: Double): String = String.format(Locale.ENGLISH, "%.2f km", Math.floor(meters / 10) / 100)

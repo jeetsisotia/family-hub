@@ -96,7 +96,7 @@ internal fun RouteScreen(env: AppEnv, onClose: () -> Unit) {
                 ChoiceChips(KINDS.map { it.first }, kind, { kind = it })
                 Button(modifier = Modifier.fillMaxWidth(), onClick = { startOrAsk() }) { Text("Start") }
                 Text("The phone's GPS measures the distance, also with the screen off. That uses more battery. A notification stays while it records.", style = MaterialTheme.typography.bodySmall)
-                Text("The distance and times are saved in your own workouts. Stop if you feel unwell.", style = MaterialTheme.typography.bodySmall)
+                Text("The distance and times are saved in your own workouts. Metres up and down are shown only if this phone has an air pressure sensor. Stop if you feel unwell.", style = MaterialTheme.typography.bodySmall)
                 KeptRoutes(env.uid) { opened = it }
             } else {
                 val time = r.clock.elapsed(now)
@@ -108,6 +108,7 @@ internal fun RouteScreen(env: AppEnv, onClose: () -> Unit) {
                         Text(RouteTrack.km(r.track.meters), style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.Bold)
                         Text(RouteTrack.clock(time), style = MaterialTheme.typography.headlineMedium, modifier = Modifier.clearAndSetSemantics { contentDescription = "Time " + RouteTrack.clock(time) })
                         r.track.paceText(time)?.let { Text("Average $it") }
+                        r.track.climb?.let { Text(it.text) }
                     }
                 }
                 if (running && r.gpsOff) Text("Location is switched off on this phone. The distance does not count until you switch it on.", color = MaterialTheme.colorScheme.error)

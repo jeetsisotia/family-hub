@@ -9,6 +9,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
@@ -32,7 +36,7 @@ data class RouteRecording(val uid: String, val id: Long, val track: RouteTrack, 
     val keep: Boolean = false, val routeLost: Boolean = false)
 
 /**
- * The walk, run or ride being recorded. It is separate from family location sharing: nothing is sent, and only totals (distance, time,
+ * The walk, run or ride being recorded. It is separate from family location sharing: nothing is sent, and only totals (distance, time, climb,
  * time per kilometre) are kept on this phone until the person saves or deletes the recording. Positions are written only if the person switched that on; see RouteStore.
  * All calls come from the main thread.
  */
@@ -113,7 +117,7 @@ object RouteRecorder {
         val at = l.elapsedRealtimeNanos / 1_000_000
         // A position from before the start is not part of the way.
         if (at < since || !l.hasAccuracy()) return
-        val f = RouteFix(l.latitude, l.longitude, l.accuracy.toDouble(), at, if (l.hasSpeed()) l.speed.toDouble() else null)
+        val f = RouteFix(l.latitude, l.longitude, l.accuracy.toDouble(), at, if (l.hasSpeed()) l.speed.toDouble() else null, hpa(at))
         val active = r.clock.elapsed(at)
         val track = r.track.add(f, active)
         val place = track.place
@@ -123,6 +127,12 @@ object RouteRecorder {
         // The totals keep up with the written places, also if the app is killed.
         if (fresh) save(ctx)
     }
+
+    private var pressure = 0.0
+    private var pressureAt = 0L
+    internal fun pressure(hpa: Double, at: Long) { pressure = hpa; pressureAt = at }
+    /** Only a reading from the same moment: the sensor is silent while the phone sleeps. */
+    private fun hpa(at: Long): Double? = pressure.takeIf { it > 0 && kotlin.math.abs(at - pressureAt) <= 5_000L }
 
     internal fun gps(off: Boolean) { current.value = current.value?.copy(gpsOff = off) }
 
@@ -151,6 +161,10 @@ class RouteService : Service() {
         override fun onProviderDisabled(provider: String) = RouteRecorder.gps(off = true)
         @Deprecated("Deprecated in Java")
         override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
+    }
+    private val air = object : SensorEventListener {
+        override fun onSensorChanged(e: SensorEvent) = RouteRecorder.pressure(e.values[0].toDouble(), e.timestamp / 1_000_000)
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
     }
     private val tick = object : Runnable {
         override fun run() {
@@ -191,13 +205,16 @@ class RouteService : Service() {
         return try {
             // Only the GPS: positions from mobile masts and Wi-Fi are too rough to measure a way.
             getSystemService(LocationManager::class.java)!!.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1_000L, 0f, listener, Looper.getMainLooper())
-            listening = true; true
+            listening = true
+            getSystemService(SensorManager::class.java)?.let { sm -> sm.getDefaultSensor(Sensor.TYPE_PRESSURE)?.let { sm.registerListener(air, it, 1_000_000) } }
+            true
         } catch (e: Exception) { Log.w("RouteService", "No GPS on this phone", e); false }
     }
 
     override fun onDestroy() {
         handler.removeCallbacks(tick)
         try { getSystemService(LocationManager::class.java)?.removeUpdates(listener) } catch (_: Exception) { }
+        getSystemService(SensorManager::class.java)?.unregisterListener(air)
         // Android stopped the service itself: the clock must not run on without a distance.
         // (After a pause it is already "not up"; a new start then belongs to the next service.)
         if (RouteRecorder.up) { RouteRecorder.up = false; RouteRecorder.pause(this) }

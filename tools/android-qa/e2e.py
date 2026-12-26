@@ -1701,7 +1701,7 @@ def route_recorded(c):
 
     kept = lambda: [x for x in adb("shell", "run-as", PKG, "find", "no_backup/routes", "-name", "*.txt").split() if x.endswith(".txt")]
     clean = lambda: (adb("shell", "am", "force-stop", PKG), adb("shell", "run-as", PKG, "rm", "-rf", "no_backup/routes", "shared_prefs/route_recording.xml"))
-    wipe(); clean()
+    wipe(); clean(); adb("emu", "sensor", "set", "pressure", "1013.25")
     adb("shell", "settings", "put", "secure", "location_mode", "3")
     for p in ("ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION", "POST_NOTIFICATIONS"):
         adb("shell", "pm", "grant", PKG, f"android.permission.{p}")
@@ -1709,11 +1709,15 @@ def route_recorded(c):
         c.launch("gym", extra=AUTH + LIVE_MODULES)
         c.tap("Plans", exact=True); c.tap_scrolling("Record a walk, run or ride", wait=2)
         c.tap("Run", exact=True); c.tap("Start", exact=True, wait=1); go(15)
-        adb("shell", "input", "keyevent", "KEYCODE_SLEEP"); go(60)
+        adb("shell", "input", "keyevent", "KEYCODE_SLEEP"); go(30)
+        adb("emu", "sensor", "set", "pressure", "1009.65"); go(30)      # 30 m higher
         if "Recording your run" not in adb("shell", "dumpsys", "notification", "--noredact"):
             raise Fail("no notification while it records")
         adb("shell", "input", "keyevent", "KEYCODE_WAKEUP"); adb("shell", "wm", "dismiss-keyguard"); go(3)
         way = place["m"]; pause(); before = shown(); c.snap("after a minute with the screen off")
+        s = c.screen(); up = [int(m.group(1)) for m in (re.fullmatch(r"About (\d+) m up, 0 m down", n["text"]) for n in s.nodes) if m]
+        if not up or not 24 <= up[0] <= 36:
+            raise Fail(f"30 m up were shown as {up}", s)
         c.step(f"{way:.0f} m made, most of it with the screen off; {before:.0f} m counted")
         if abs(before - way) > 40:
             raise Fail(f"the distance is wrong: {way:.0f} m made, {before:.0f} m counted")
@@ -1725,8 +1729,8 @@ def route_recorded(c):
             raise Fail(f"the pause is not left out: {before:.0f} m before, {after:.0f} m after")
         # The totals are written when it pauses; the app is then killed.
         stored = adb("shell", "run-as", PKG, "cat", "shared_prefs/route_recording.xml")
-        # kind; metres; ms without GPS; ms recorded; time of each km: nothing else may be in it.
-        if not re.search(r">RUN;[\d.]+;\d+;\d+;[\d,]*<", stored) or re.search(r"\b(lat|lng|lon)\b", stored):
+        # kind; metres; ms without GPS; ms recorded; time of each km; metres up and down: nothing else may be in it.
+        if not re.search(r">RUN;[\d.]+;\d+;\d+;[\d,]*;[\d.,]*<", stored) or re.search(r"\b(lat|lng|lon)\b", stored):
             raise Fail(f"PRIVACY or loss: unexpected stored recording: {stored[:300]!r}")
         c.launch("gym", extra=AUTH + LIVE_MODULES); c.tap("Plans", exact=True); c.tap_scrolling("Go on with your recording", wait=2)
         c.expect("Run (paused)")
