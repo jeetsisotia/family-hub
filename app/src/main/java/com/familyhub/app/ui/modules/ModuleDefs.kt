@@ -883,6 +883,26 @@ val InsuranceClaimsModule = ModuleDef(
     emptyText = "Follow a health or motor claim from filing to payment: dates, documents asked for, and what is still to come."
 )
 
+/** What a card gives back, as the person knows it from the bank. Used only for the estimate on Card rewards. */
+val RewardRulesModule = ModuleDef(
+    route = "reward_rules", title = "Reward rules", icon = Icons.Outlined.CreditCard,
+    collection = "items", typeValue = "rewardRule",
+    subtitleKeys = listOf("card", "category", "merchant"),
+    fields = listOf(
+        FieldDef("title", "Name (for example 5% on dining)", required = true),
+        FieldDef("card", "Card", FieldType.CHOICE, listOf("None"), required = true, dynamic = "cards"),
+        FieldDef("category", "On category", FieldType.CHOICE, listOf(com.familyhub.app.money.CardRewards.ANY_CATEGORY), dynamic = "categories"),
+        FieldDef("merchant", "Only at this shop (optional)"),
+        FieldDef("excluded", "Earns nothing (for example fuel or rent)", FieldType.BOOL),
+        FieldDef("ratePercent", "Reward as % of the spend", FieldType.NUMBER, showIf = { m -> m["excluded"] != true }),
+        FieldDef("capInr", "Most it can earn (₹, empty = no limit)", FieldType.NUMBER, showIf = { m -> m["excluded"] != true }),
+        FieldDef("capPeriod", "Limit counts for", FieldType.CHOICE, listOf("Each month", "Each year"), showIf = { m -> m["excluded"] != true }),
+        FieldDef("notes", "Notes", FieldType.MULTILINE)
+    ),
+    alerts = false, privateByDefault = true, privateOnly = true,
+    emptyText = "Add what your card gives back, for example 1% on everything and 5% on dining up to ₹500 a month."
+)
+
 val AccountsModule = ModuleDef(
     route = "accounts", title = "Bank accounts", icon = Icons.Outlined.AccountBalance,
     collection = "items", typeValue = "account",
@@ -940,11 +960,11 @@ val AllModules: List<ModuleDef> = listOf(
     PetsModule, SchoolModule, GoalsModule, ChallengesModule,
     MedicinesModule, RemindersModule, VitalsModule, HabitsModule, CardsModule, WorkoutsModule, FoodModule,
     PoliciesModule, AccountsModule, DebitCardsModule, CategoriesModule, TaxRecordsModule,
-    InsuranceClaimsModule
+    InsuranceClaimsModule, RewardRulesModule
 ) + SuperModules
 
 /** Modules reached from inside other screens rather than from the More grid. */
-val HiddenFromMore: Set<String> = setOf("card_list", "habits", "workouts", "debit_cards", "categories", "food")
+val HiddenFromMore: Set<String> = setOf("card_list", "habits", "workouts", "debit_cards", "categories", "food", "reward_rules")
 
 val ModuleByRoute: Map<String, ModuleDef> = AllModules.associateBy { it.route }
 

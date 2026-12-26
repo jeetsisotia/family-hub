@@ -67,6 +67,8 @@ object RouteScopeRegistry {
         "recurring",
         "policies",
         "tax_records",
+        "card_rewards",
+        "reward_rules",
         "insurance_claims",
         "money_plans",
         "insights",

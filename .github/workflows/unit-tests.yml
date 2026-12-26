@@ -131,6 +131,8 @@ jobs:
           run "Tax records: financial-year boundary, totals, 26AS comparison, exact CSV (TaxRecordsTest)" $W/tax-records.jar
           (cd tools/ledger-test && kotlinc $W/Ledger.kt $A/money/InsuranceClaims.kt InsuranceClaimsTest.kt -include-runtime -d $W/insurance-claims.jar 2>&1 | grep -v warning || true)
           run "Insurance claims: dated steps, amounts kept apart, what is still to come (InsuranceClaimsTest)" $W/insurance-claims.jar
+          (cd tools/ledger-test && kotlinc $W/Ledger.kt $W/MerchantRules.kt $A/money/CardRewards.kt CardRewardsTest.kt -include-runtime -d $W/card-rewards.jar 2>&1 | grep -v warning || true)
+          run "Card rewards: own rules, limits, exclusions, refund reversal, estimate against statement (CardRewardsTest)" $W/card-rewards.jar
 
           (cd tools/import-test && \
             kotlinc $A/money/TxnParser.kt $A/money/AlertParser.kt $A/money/SmsText.kt $A/money/StatementImport.kt $A/money/StatementParser.kt $A/money/Ledger.kt TxnTest.kt -include-runtime -d $W/txn.jar 2>&1 | grep -v warning || true; \
