@@ -118,7 +118,8 @@ private fun SummaryDialog(records: List<Rec>, uid: String, zone: ZoneId, onDismi
                 Tick("My notes on these records", withNotes) { withNotes = it }
                 Text("Readings, results and visits from", fontWeight = FontWeight.SemiBold)
                 ChoiceChips(listOf("1 month", "6 months", "1 year", "All"), months, { if (it.isNotEmpty()) months = it })
-                Text("Period records are never included.", style = MaterialTheme.typography.bodySmall)
+                Text("Health profile records are always included with their details, such as allergies and blood group. Allergies on the SOS card or in a person's own profile are not. " +
+                    "Period records are never included. Two people with the same name cannot be told apart.", style = MaterialTheme.typography.bodySmall)
             }
         },
         confirmButton = {

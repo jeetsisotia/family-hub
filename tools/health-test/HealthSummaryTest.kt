@@ -58,10 +58,31 @@ fun main() {
     check("None entered for this time." in recent, "an empty part says so")
     val few = HealthSummaryText.build(records, q.copy(parts = setOf(Part.LABS)), zone, today)
     check("MEDICINES" !in few && "Not included: medicines; readings; visits, vaccines and reports" in few, "parts left out are named")
+    // An allergy is never missing without a word: every choice of parts, dates and notes
+    val profile = mapOf<String, Any?>("type" to "health", "category" to "Health profile", "title" to "Basics", "memberName" to "Sita Rao", "dateMillis" to ms("2025-12-26"), "notes" to "Allergic to penicillin, B+")
+    val shot = mapOf<String, Any?>("type" to "health", "category" to "Vaccination", "title" to "Old shot", "memberName" to "Sita Rao", "dateMillis" to ms("2024-01-01"))
+    val withProfile = records + profile + shot
+    for (from in listOf(null, LocalDate.parse("2026-06-26"), LocalDate.parse("2026-11-26"))) for (n in listOf(true, false)) for (bits in 0 until 16) {
+        val parts = Part.entries.filterIndexed { i, _ -> bits shr i and 1 == 1 }.toSet()
+        val s = HealthSummaryText.build(withProfile, q.copy(parts = parts, from = from, withNotes = n), zone, today)
+        check(s.split("Allergic to penicillin, B+").size == 2 && HealthSummaryText.ALLERGY_LINE in s, "the allergy, once: from $from, notes $n, $parts")
+        val missing = s.substringAfter("Not included:", "")
+        check("Old shot" in s || "older visit" in missing || "visits, vaccines and reports" in missing, "an old vaccination is shown or counted: from $from, $parts")
+        check(!n || "notes" !in missing, "notes are not called missing when they are there")
+    }
+    val half = HealthSummaryText.build(withProfile, q.copy(from = LocalDate.parse("2026-06-26")), zone, today)
+    check("1 older reading;" in half && "1 older visit, vaccine or report" in half, "what the date limit left out is counted: " + half.lines().last { it.startsWith("Not") })
+    check(HealthSummaryText.ALLERGY_LINE in t && "older" !in t, "the allergy line is there without a profile; nothing older without a limit")
+    check("penicillin" !in HealthSummaryText.build(withProfile, q.copy(person = "Ravi Rao"), zone, today), "never on another person's summary")
+    check("penicillin" in HealthSummaryText.build(listOf(profile + ("category" to " health  Profile")), q, zone, today), "however the category is written")
+    check("result as typed: AB?" in HealthSummaryText.build(listOf(profile + mapOf("labValue" to "AB?")), q, zone, today), "a result typed on a profile stays too")
+    val lost = HealthSummaryText.build(listOf(profile + ("memberName" to "")), q, zone, today)
+    check("penicillin" !in lost && "1 record that does not say whose it is" in lost, "an unnamed profile is not guessed, but is mentioned")
+
     // Safety of the words, and the same days abroad
     check(!Regex("(?i)\\b(normal|abnormal|good|bad|danger|should|safe|diagnos)").containsMatchIn(t), "no judgement or advice")
     check(HealthSummaryText.build(records, q, ZoneId.of("America/Los_Angeles"), today) == t, "the same summary on a phone in Los Angeles")
-    check(HealthSummaryText.build(emptyList(), q, zone, today).lines().count { it == "None entered." } == 4, "no records")
+    check(HealthSummaryText.build(emptyList(), q, zone, today).lines().count { it == "None entered." } == 5, "no records")
     check(HealthSummaryText.build(listOf(mapOf("type" to "vital", "memberName" to "Sita Rao", "value" to 5, "dateMillis" to "x"), mapOf("type" to "medicine", "memberName" to "Sita Rao", "times" to 7)), q, zone, today).isNotEmpty(), "damaged records do not stop it")
     check("a b" in HealthSummaryText.build(listOf(medicine + ("title" to "a\n\nb")), q, zone, today), "a line break in a name cannot fake a line")
 

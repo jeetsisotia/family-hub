@@ -16,6 +16,8 @@ import java.util.Locale
  * person decides where it goes). Everything is copied as it was entered. Nothing is judged, averaged or advised.
  *
  * What is left out is said in the text, so nobody takes a part for the whole. Period records are never included.
+ * "Health profile" records hold allergies and blood group in their details, so they are always listed in full, whatever is ticked or
+ * however old they are.
  */
 object HealthSummaryText {
     enum class Part(val title: String) {
@@ -31,6 +33,9 @@ object HealthSummaryText {
         val withUnnamed: Boolean = false,
         val withNotes: Boolean = false,
     )
+
+    const val PROFILE = "Health profile"
+    const val ALLERGY_LINE = "Allergies: only if entered in these records. Please ask."
 
     private val DAY = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
 
@@ -58,6 +63,17 @@ object HealthSummaryText {
         out.append("Made on ").append(DAY.format(today)).append(" from entries in SARAH AI. Copied as entered, not checked by a clinician.\n")
         if (q.from != null) out.append("Readings, results and visits since ").append(DAY.format(q.from)).append(".\n")
 
+        val profiles = mine.filter { it["type"] == "health" && key(text(it, "category")) == key(PROFILE) }
+        out.append('\n').append(PROFILE.uppercase()).append('\n')
+        if (profiles.isEmpty()) out.append("None entered.\n")
+        profiles.sortedByDescending { day(it, "dateMillis", zone) ?: LocalDate.MIN }.forEach { r ->
+            out.append("- ").append(date(day(r, "dateMillis", zone))).append(": ").append(text(r, "title")).append(mark(r))
+            text(r, "notes").takeIf { it.isNotEmpty() }?.let { out.append("\n  Details: ").append(it) }
+            out.append('\n')
+        }
+        out.append(ALLERGY_LINE).append('\n')
+        fun older(part: Part, n: Int, one: String, many: String) { if (part in q.parts && n > 0) left.add("$n older " + if (n == 1) one else many) }
+
         fun section(part: Part, lines: List<String>) {
             if (part !in q.parts) return
             out.append('\n').append(part.title.uppercase()).append('\n')
@@ -76,6 +92,8 @@ object HealthSummaryText {
         section(Part.READINGS, readings.filter { since(it.second) }.sortedWith(compareByDescending<Pair<Map<String, Any?>, LocalDate?>> { it.second ?: LocalDate.MIN }.thenBy { text(it.first, "kind") })
             .map { (r, d) -> "${date(d)}: ${text(r, "kind")} ${text(r, "value")}" + mark(r) + notes(r) })
 
+        older(Part.READINGS, readings.count { !since(it.second) }, "reading", "readings")
+
         val reports = mine.filter { it["type"] == "health" }
         val labs = reports.mapNotNull { r -> LabRecords.from(r, zone)?.let { r to it.copy(on = day(r, LabRecords.DATE, zone) ?: it.on) } }
         section(Part.LABS, labs.filter { since(it.second.on) }.sortedWith(compareByDescending<Pair<Map<String, Any?>, com.familyhub.app.health.labs.LabResult>> { it.second.on }.thenBy { key(it.second.test) }).map { (r, l) ->
@@ -83,8 +101,10 @@ object HealthSummaryText {
             "${date(l.on)}: ${l.test} ${l.value.toPlainString()} ${l.unit}" + (LabRecords.range(l)?.let { " (range on the report: $it)" } ?: " (no range entered)") + flag + mark(r) + notes(r)
         })
 
+        older(Part.LABS, labs.count { !since(it.second.on) }, "lab result", "lab results")
+
         val labRecords = labs.map { it.first }
-        val others = reports.filter { r -> labRecords.none { it === r } }.map { r ->
+        val others = reports.filter { r -> labRecords.none { it === r } && (profiles.none { it === r } || text(r, LabRecords.VALUE).isNotEmpty()) }.map { r ->
             // A result that cannot be read as a number still has the day of its test.
             r to ((if (text(r, LabRecords.VALUE).isNotEmpty()) day(r, LabRecords.DATE, zone) else null) ?: day(r, "dateMillis", zone))
         }
@@ -94,9 +114,11 @@ object HealthSummaryText {
                 text(r, LabRecords.VALUE).let { if (it.isEmpty()) "" else ", result as typed: $it ${text(r, LabRecords.UNIT)}".trimEnd() } + mark(r) + notes(r)
         })
 
+        older(Part.OTHER, others.count { !since(it.second) }, "visit, vaccine or report", "visits, vaccines or reports")
+
         Part.entries.filter { it !in q.parts }.forEach { left.add(it.title.lowercase()) }
         if (!q.withUnnamed) unnamed(records).let { if (it > 0) left.add("$it " + (if (it == 1) "record that does" else "records that do") + " not say whose " + (if (it == 1) "it is" else "they are")) }
-        if (!q.withNotes && mine.any { text(it, "notes").isNotEmpty() }) left.add("notes")
+        if (!q.withNotes && mine.any { r -> text(r, "notes").isNotEmpty() && profiles.none { it === r } }) left.add("notes")
         if (left.isNotEmpty()) out.append("\nNot included: ").append(left.joinToString("; ")).append(".\n")
         return out.toString()
     }
