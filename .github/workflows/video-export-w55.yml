@@ -46,4 +46,4 @@ jobs:
         env:
           FFMPEG_SHA256: ${{ needs.native-tools.outputs.ffmpeg }}
           FFPROBE_SHA256: ${{ needs.native-tools.outputs.ffprobe }}
-      - run: ROUNDS=4 node tools/web-test/start-check.mjs 2>&1 | cut -c1-900
+      - run: ROUNDS=6 node tools/web-test/start-check.mjs 2>&1 | cut -c1-900
