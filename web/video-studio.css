@@ -30,7 +30,9 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,.a
 .screen { background:#050507; position:relative; height:clamp(190px,44vh,490px); border:1px solid #2b2b38; border-radius:12px; display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr); place-items:center; overflow:hidden; }
 #preview { display:block; min-width:0; min-height:0; width:100%; height:100%; object-fit:contain; }
 .empty { position:absolute; inset:0; display:grid; place-items:center; text-align:center; color:var(--muted); padding:20px; pointer-events:none; }
-#player { position:fixed; left:-9999px; width:1px; height:1px; }
+/* Inside the page, or Safari's engine gives no pictures for a muted video. Fully
+   invisible, or its compositor draws the video too, and can crash on a tall one. */
+#player { position:fixed; left:0; top:0; width:2px; height:2px; opacity:0; pointer-events:none; }
 .transport,.bar,.pair,#import-panel,#export-panel,#result { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
 .transport { margin-top:10px; display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:8px; }
 .transport input { min-width:0; }
@@ -250,6 +252,24 @@ progress { accent-color:var(--accent); flex:1; min-width:60px; }
 #visualLayerPanel h3 { margin:0; font-size:15px; }
 #visualLayerFile,#visualLayerList { min-width:0; max-width:100%; }
 
+/* Before / After: a second picture above the preview. It never reaches a saved file. */
+#before93 { position:absolute; z-index:1; }
+#before93[hidden],.line93[hidden],.tag93[hidden],.compare93[hidden],.compare93 [hidden] { display:none; }
+.line93 { position:absolute; z-index:2; width:44px; margin-left:-22px; cursor:ew-resize; touch-action:none; }
+.line93::before { content:""; position:absolute; inset:0 auto 0 21px; width:2px; background:#fff; box-shadow:0 0 3px #000; }
+.line93::after { content:"↔"; position:absolute; left:7px; top:calc(50% - 15px); width:30px; height:30px; border-radius:50%; background:#fff; color:#17131f; display:grid; place-items:center; font-size:17px; }
+.line93:focus-visible { outline:3px solid #e1d0ff; outline-offset:-3px; }
+.tag93 { position:absolute; z-index:2; left:8px; top:8px; padding:3px 9px; border-radius:9px; background:#000b; color:#fff; font-size:13px; pointer-events:none; }
+.tag93.after93 { left:auto; right:8px; top:58px; }
+.compare93 { position:absolute; z-index:3; right:8px; top:8px; display:flex; gap:6px; }
+.compare93 button { min-height:44px; min-width:44px; padding:6px 8px; border-radius:12px; font-size:13px; background:#15151cd9; color:#fff; border:1px solid #ffffff40; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; touch-action:manipulation; }
+.screen[data-compare93=side] .compare93 { flex-direction:column-reverse; right:2px; }
+.screen[data-compare93=side] .tag93.after93 { top:108px; }
+.screen[data-compare93=under] { padding-bottom:52px; --under93:52px; }
+.screen[data-compare93=under] .compare93 { top:auto; bottom:4px; }
+.screen[data-compare93=under] .tag93.after93 { top:8px; }
+.compare93 button[aria-pressed=true] { background:#c6a8ff; color:#21123b; }
+.compare93 button[aria-disabled=true] { opacity:.55; }
 #preview.layer-draggable { touch-action:none; cursor:grab; }
 #preview.layer-draggable:active { cursor:grabbing; }
 #visualLayerVideoFields:not([hidden]) { display:grid; gap:8px; min-width:0; }
@@ -393,3 +413,23 @@ summary{min-height:44px;cursor:pointer;padding-block:8px;}
 .controls label:has(> select) {overflow:hidden;}
 .controls label > select {contain:inline-size paint;overflow:hidden;text-overflow:ellipsis;}
 .controls label > select:focus-visible {outline-offset:-3px;}
+/* Offer to continue the last automatically saved edit. */
+.continue90 { background:var(--selection); border:1px solid var(--accent); border-radius:16px; padding:14px; display:grid; gap:12px; min-width:0; }
+.continue90[hidden], .twotabs93[hidden] { display:none; }
+.twotabs93 { display:flex; align-items:center; gap:12px; background:var(--selection); border:1px solid var(--accent); border-radius:16px; padding:10px 14px; min-width:0; }
+.twotabs93 p { margin:0; flex:1; font-size:14px; }
+.continue90 p { margin:6px 0 0; font-size:14px; overflow-wrap:anywhere; }
+#autosaveOn90 { width:22px; height:22px; accent-color:var(--accent); }
+#autosave90>summary{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.look93 { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; width:min(calc(100% - 2*var(--gutter)),calc(var(--workspace-max) - 2*var(--gutter))); margin:12px auto 0; padding:10px 14px; border:1px solid var(--border); border-radius:16px; }
+.look93[hidden] { display:none; }
+.look93 p { flex:1 1 220px; margin:0; font-size:14px; }
+.look93 button { min-height:44px; }
+
+.gallery93{list-style:none;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:10px;margin:12px 0;padding:0;}
+.gallery93 li{display:grid;grid-template-columns:112px minmax(0,1fr);gap:6px 12px;align-items:center;padding:10px;border:1px solid var(--border);border-radius:12px;background:var(--panel);min-width:0;}
+.gallery93 li[data-open=true]{border-color:var(--accent);}
+.gallery93 .cover93{grid-row:span 2;width:112px;height:64px;border-radius:8px;background:var(--input) center/cover no-repeat;}
+.gallery93 input{width:100%;min-width:0;min-height:44px;font-size:16px;}
+.gallery93 p{margin:0;font-size:13px;color:var(--muted);}
+.gallery93 .pair{grid-column:1/-1;margin:0;}

@@ -22,7 +22,10 @@ export function frameSchedule52(plan){
   for(let i=0;i<count;i++){const time=i/fps;while(index+1<plan.segments.length&&time>=plan.segments[index].projectEnd)index++;
     const s=plan.segments[index],sourceTime=Math.max(s.clip.start,Math.min(s.clip.end-1e-6,s.clip.start+(time-s.projectStart)*s.speed));
     frames.push({index,sourceTime,timestamp:Math.round(i*1e6/fps),duration:Math.round((i+1)*1e6/fps)-Math.round(i*1e6/fps),key:i===0||i%(fps*2)===0});
-  }return frames;
+  }
+  // Backwards: the same pictures in the opposite order.
+  if(plan.reverse93){if(plan.segments.length!==1)throw new Error('Invalid reversed render plan.');const times=frames.map(f=>f.sourceTime).reverse();frames.forEach((f,i)=>{f.sourceTime=times[i];});}
+  return frames;
 }
 function checkPackets(plan,packets,limit){
   const count=Math.round(plan.duration*plan.fps);if(!Number.isSafeInteger(limit)||limit<1||limit>maxBytes(plan)||packets.length!==count||!packets[0]?.key)throw new Error('Incomplete offline video (expected '+count+' frames, received '+packets.length+').');
@@ -140,7 +143,30 @@ export function keyframes84(packets,codec,description){
   if(!checked[0]?.key)throw new Error('Offline video does not start with a keyframe.');
   return checked;
 }
-function mp4(plan,packets,description,total,audio,media){
+// W93: does the H.264 header itself say which colour formula was used? null when
+// it cannot be read. Safari's does not, and players then guess the older SD
+// formula for small pictures: reds and greens shift.
+export function h264SaysColour93(description){
+  try{
+    if(!(description instanceof Uint8Array)||!(description[5]&31))return null;
+    const n=description[6]*256+description[7],raw=description.subarray(8,8+n),d=[];if(!n||raw.length!==n||(raw[0]&31)!==7)return null;
+    for(let i=1;i<raw.length;i++)if(!(raw[i]===3&&i>2&&!raw[i-1]&&!raw[i-2]))d.push(raw[i]);
+    let at=24;const bit=()=>{if(at>=d.length*8)throw new Error('Short header.');const v=d[at>>3]>>7-(at&7)&1;at++;return v;},bits=k=>{let v=0;while(k--)v=v*2+bit();return v;};
+    const ue=()=>{let k=0;while(!bit())if(++k>31)throw new Error('Invalid header.');return 2**k-1+bits(k);},se=()=>{const v=ue();return v&1?(v+1)/2:-v/2;};
+    ue();
+    if([100,110,122,244,44,83,86,118,128,138,139,134,135].includes(d[0])){
+      const chroma=ue();if(chroma===3)bit();ue();ue();bit();
+      if(bit())for(let i=0;i<(chroma===3?12:8);i++)if(bit()){let last=8,next=8;for(let j=0;j<(i<6?16:64);j++){if(next)next=(last+se()+256)%256;last=next||last;}}
+    }
+    ue();const order=ue();if(order===0)ue();else if(order===1){bit();se();se();for(let i=ue();i>0;i--)se();}
+    ue();bit();ue();ue();if(!bit())bit();bit();if(bit()){ue();ue();ue();ue();}
+    if(!bit())return false;if(bit()&&bits(8)===255)bits(32);if(bit())bit();
+    if(!bit())return false;bits(3);
+    // Full range is the header's own word too: leave such a file alone.
+    return !!bit()||!!bit();
+  }catch{return null;}
+}
+function mp4(plan,packets,description,total,audio,media,colour){
   if(!(description instanceof Uint8Array)||description.length<7||description[0]!==1||description.length>65536)throw new Error('Missing AVC decoder configuration.');
   packets=keyframes84(packets,'avc',description);
   const {width:w,height:h,fps}=plan,n=packets.length;
@@ -152,7 +178,9 @@ function mp4(plan,packets,description,total,audio,media){
   const hdlr=full('hdlr',0,0,zero(4),ascii('vide'),zero(12),ascii('VideoHandler'),bytes(0));
   const vmhd=full('vmhd',0,1,zero(8));
   const dinf=box('dinf',full('dref',0,0,u32(1),full('url ',0,1)));
-  const avc1=box('avc1',zero(6),u16(1),zero(16),u16(w),u16(h),u32(0x00480000),u32(0x00480000),zero(4),u16(1),zero(32),u16(24),u16(65535),box('avcC',description));
+  const avc1=box('avc1',zero(6),u16(1),zero(16),u16(w),u16(h),u32(0x00480000),u32(0x00480000),zero(4),u16(1),zero(32),u16(24),u16(65535),box('avcC',description),
+    // Without a label in H.264 the range is limited, whatever Safari reports.
+    ...(colour&&h264SaysColour93(description)===false?[box('colr',ascii('nclx'),u16(colour.primaries),u16(colour.transfer),u16(colour.matrix),bytes(0))]:[]));
   const stsd=full('stsd',0,0,u32(1),avc1),stts=full('stts',0,0,u32(1),u32(n),u32(1)),stsc=full('stsc',0,0,u32(1),u32(1),u32(n),u32(1));
   const stsz=full('stsz',0,0,u32(0),u32(n),...packets.map(p=>u32(sizeOf(p)))),stco=full('stco',0,0,u32(1),u32(ftyp.length+8));
   const keys=packets.flatMap((p,i)=>p.key?[u32(i+1)]:[]),stss=full('stss',0,0,u32(keys.length),...keys);
@@ -166,12 +194,19 @@ const eb=(name,...p)=>concat(id(name),vint(p.reduce((n,a)=>n+a.length,0)),...p);
 const ei=(name,n)=>eb(name,integer(n)),es=(name,s)=>eb(name,ascii(s));
 const float=n=>{const b=new Uint8Array(8);new DataView(b.buffer).setFloat64(0,n);return b;};
 const ebHead=(name,size)=>concat(id(name),vint(size));
-function webm(plan,packets,codec,audio,media){
+// W93: newer Chrome encodes full-range colour in WebM, others limited. Without a
+// label players guess, and mid-tones come out too dark. In MP4, H.264 normally
+// carries it; Safari leaves it out (see h264SaysColour93).
+function colour93(c){
+  const primaries={bt709:1,bt470bg:5,smpte170m:6,bt2020:9}[c?.primaries],transfer={bt709:1,smpte170m:6,'iec61966-2-1':13}[c?.transfer],matrix={bt709:1,bt470bg:5,smpte170m:6,'bt2020-ncl':9}[c?.matrix];
+  return primaries&&transfer&&matrix&&typeof c.fullRange==='boolean'?{primaries,transfer,matrix,full:c.fullRange}:null;
+}
+function webm(plan,packets,codec,audio,media,colour){
   if(!['vp8','vp9'].includes(codec))throw new Error('Unsupported WebM codec.');
   packets=keyframes84(packets,codec);
   const header=eb('1a45dfa3',ei('4286',1),ei('42f7',1),ei('42f2',4),ei('42f3',8),es('4282','webm'),ei('4287',4),ei('4285',2));
   const info=eb('1549a966',ei('2ad7b1',1000000),eb('4489',float(packets.length*1000/plan.fps)),es('4d80','SARAH'),es('5741','SARAH'));
-  const tracks=eb('1654ae6b',eb('ae',ei('d7',1),ei('73c5',1),ei('83',1),ei('9c',0),es('86',codec==='vp8'?'V_VP8':'V_VP9'),ei('23e383',Math.round(1e9/plan.fps)),eb('e0',ei('b0',plan.width),ei('ba',plan.height))),...(audio?[eb('ae',ei('d7',2),ei('73c5',2),ei('83',2),ei('9c',0),es('86','A_OPUS'),eb('63a2',audio.description),
+  const tracks=eb('1654ae6b',eb('ae',ei('d7',1),ei('73c5',1),ei('83',1),ei('9c',0),es('86',codec==='vp8'?'V_VP8':'V_VP9'),ei('23e383',Math.round(1e9/plan.fps)),eb('e0',ei('b0',plan.width),ei('ba',plan.height),...(colour?[eb('55b0',ei('55b1',colour.matrix),ei('55b9',colour.full?2:1),ei('55ba',colour.transfer),ei('55bb',colour.primaries))]:[]))),...(audio?[eb('ae',ei('d7',2),ei('73c5',2),ei('83',2),ei('9c',0),es('86','A_OPUS'),eb('63a2',audio.description),
     ei('56aa',Math.round(audio.priming*1e9/48000)),ei('56bb',80000000),eb('e1',eb('b5',float(48000)),ei('9f',2)))]:[]));
   const clusters=[],cues=[],length=p=>p.size??p.length;let pos=info.length+tracks.length,group=[];
   const flush=()=>{if(!group.length)return;const t=Math.round(group[0].timestamp/1000),parts=[ei('e7',t)];
@@ -185,12 +220,12 @@ function webm(plan,packets,codec,audio,media){
   const cue=eb('1c53bb6b',...cues),segment=ebHead('18538067',pos+cue.length);
   return new Blob([header,segment,info,tracks,...clusters,cue],{type:'video/webm'});
 }
-export function muxVideo52(plan,packets,{format,codec,description,limit=maxBytes(plan),audio=null,media=null}){
+export function muxVideo52(plan,packets,{format,codec,description,limit=maxBytes(plan),audio=null,media=null,color=null}){
   if(![30,60].includes(plan.fps)||![plan.width,plan.height].every(x=>Number.isInteger(x)&&x>=2&&x<=3840&&x%2===0)||plan.duration<1||plan.duration>maxSeconds(plan))throw new Error('Invalid offline container plan.');
   const total=checkPackets(plan,packets,limit),a=audio?validateAudio53(plan,audio,format):null;
   if(media&&media.size!==total)throw new Error('Incomplete disk export. No file was saved.');
   if(total+(a?.total??0)>limit)throw new Error('Combined audio/video exceeds export buffer.');
-  const blob=format==='mp4'?mp4(plan,packets,description,total,a,media):format==='webm'?webm(plan,packets,codec,a,media):null;
+  const colour=colour93(color),blob=format==='mp4'?mp4(plan,packets,description,total,a,media,colour):format==='webm'?webm(plan,packets,codec,a,media,colour):null;
   if(!blob||blob.size>limit)throw new Error('Container exceeded the export buffer.');return blob;
 }
 export function encoderCandidates52(plan,format,hardware='no-preference'){
@@ -204,13 +239,85 @@ export async function supportedEncoder52(plan,format,hardware,Encoder=globalThis
 }
 function check(signal){if(signal?.aborted)throw new DOMException('Offline export cancelled.','AbortError');}
 function bounded(work,signal,ms=12000){return new Promise((resolve,reject)=>{let done=false,timer;const cancel=()=>finish(new DOMException('Offline export cancelled.','AbortError'));const finish=(err,v)=>{if(done)return;done=true;clearTimeout(timer);signal?.removeEventListener('abort',cancel);err?reject(err):resolve(v);};timer=setTimeout(()=>finish(new Error('Offline encoder timed out.')),ms);signal?.addEventListener('abort',cancel,{once:true});Promise.resolve(work).then(v=>finish(null,v),finish);if(signal?.aborted)cancel();});}
+// W93: Safari on Apple devices reads video with a 1.961 gamma and hands out sRGB:
+// grey 64 arrives as 73. The preview then looks as Safari's own player shows it,
+// but a file made from those pictures is lightened again wherever it plays.
+// This small clip (greys 32, 64, 128, 192) shows whether this browser does it.
+const TONES93='AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAL+bW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6AAAAfQAAQAAAQAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAk10cmFrAAAAXHRraGQAAAADAAAAAAAAAAAAAAABAAAAAAAAAfQAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAKAAAABgAAAAAAAkZWR0cwAAABxlbHN0AAAAAAAAAAEAAAH0AAAAAAABAAAAAAHFbWRpYQAAACBtZGhkAAAAAAAAAAAAAAAAAAAoAAAAFABVxAAAAAAALWhkbHIAAAAAAAAAAHZpZGUAAAAAAAAAAAAAAABWaWRlb0hhbmRsZXIAAAABcG1pbmYAAAAUdm1oZAAAAAEAAAAAAAAAAAAAACRkaW5mAAAAHGRyZWYAAAAAAAAAAQAAAAx1cmwgAAAAAQAAATBzdGJsAAAAuHN0c2QAAAAAAAAAAQAAAKhhdmMxAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAKAAYABIAAAASAAAAAAAAAABDExhdmMgbGlieDI2NAAAAAAAAAAAAAAAAAAAAAAAAAAAGP//AAAALmF2Y0MBQsAK/+EAFmdCwArcKNsBEAAAAwAQAAADAUDxIngBAAVozg8sgAAAABBwYXNwAAAAAQAAAAEAAAAUYnRydAAAAAAAABuQAAAbkAAAABhzdHRzAAAAAAAAAAEAAAAFAAAEAAAAABxzdHNjAAAAAAAAAAEAAAABAAAABQAAAAEAAAAoc3RzegAAAAAAAAAAAAAABQAAAFUAAABZAAAAWQAAAFkAAABZAAAAFHN0Y28AAAAAAAAAAQAAAy4AAAA9dWR0YQAAADVtZXRhAAAAAAAAACFoZGxyAAAAAAAAAABtZGlyYXBwbAAAAAAAAAAAAAAAAAhpbHN0AAAACGZyZWUAAAHBbWRhdAAAAFFliIQEvJigADKjJ/4f+HwQCgAHvJBDJyYoAAr9SckEgOAAIIIAAgSckEsnXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXgAAABVZYiCAX///8PRQABQf8n/h/4fBAKAAIC3kghk5MUAAa3pP/D/w+CYUAAQLvJBPJ111111111111111111111111111111111111111111111111114AAAAFVliIQF////D0UAAUH/J/4f+HwQCgACAt5IIZOTFAAGt6T/w/8PgmFAAEC7yQTyddddddddddddddddddddddddddddddddddddddddddddddddddeAAAAAVWWIggF////D0UAAUH/J/4f+HwQCgACAt5IIZOTFAAGt6T/w/8PgmFAAEC7yQTyddddddddddddddddddddddddddddddddddddddddddddddddddeAAAABVZYiEBf///w9FAAFB/yf+H/h8EAoAAgLeSCGTkxQABrek/8P/D4JhQABAu8kE8nXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXgA==';
+export const toneTable93=()=>Uint8ClampedArray.from({length:256},(_,v)=>{const x=v/255,light=x<=.04045?x/12.92:((x+.055)/1.055)**2.4;return Math.round(255*light**(1/1.961));});
+export function shifted93(greys){return greys.length===4&&[35,73,140,200].every((v,i)=>Math.abs(greys[i]-v)<=2);}
+let tones93=null;
+export function readsLighter93(){
+  return tones93??=(async()=>{
+    if(typeof document==='undefined'||typeof document.createElement!=='function')return false;
+    const video=document.createElement('video'),c=document.createElement('canvas');let url;
+    try{
+      video.muted=true;video.playsInline=true;video.preload='auto';
+      const ready=new Promise((resolve,reject)=>{video.onseeked=resolve;video.onerror=()=>reject(new Error('Tone check clip'));video.onloadeddata=()=>{video.currentTime=.25;};});
+      url=URL.createObjectURL(new Blob([Uint8Array.from(atob(TONES93),x=>x.charCodeAt(0))],{type:'video/mp4'}));video.src=url;video.load();await bounded(ready,null,4000);
+      c.width=160;c.height=96;const g=c.getContext('2d',{willReadFrequently:true});
+      // The new picture can arrive a moment after the seek has ended.
+      for(let i=0;i<10;i++){
+        let frame=null;try{if(typeof VideoFrame==='function')frame=new VideoFrame(video);}catch{}
+        try{g.drawImage(frame??video,0,0,160,96);}finally{frame?.close();}const row=g.getImageData(0,48,160,1).data,greys=[20,60,100,140].map(x=>row[x*4]);
+        if(greys.some(Boolean))return shifted93(greys);await new Promise(resolve=>setTimeout(resolve,50));
+      }
+      return false;
+    }catch{return false;}
+    finally{video.onseeked=video.onerror=video.onloadeddata=null;video.removeAttribute?.('src');try{video.load();}catch{}if(url)URL.revokeObjectURL(url);c.width=c.height=1;}
+  })();
+}
+// Returns the picture with the tones the clip was stored with.
+function toneFix93(width,height){
+  const c=document.createElement('canvas');c.width=width;c.height=height;const g=c.getContext('2d',{willReadFrequently:true}),table=toneTable93();
+  return {apply(source){g.drawImage(source,0,0,width,height);const image=g.getImageData(0,0,width,height),d=image.data;for(let i=0;i<d.length;i+=4){d[i]=table[d[i]];d[i+1]=table[d[i+1]];d[i+2]=table[d[i+2]];}g.putImageData(image,0,0);return c;},close(){c.width=c.height=1;}};
+}
+// Encodes one black picture and reads its stored brightness back: 0 means full
+// range, 16 limited. The encoder's own report is not trusted. null: not known.
+async function fullRange93(config,Encoder,Frame,Decoder=globalThis.VideoDecoder){
+  if(typeof document==='undefined'||typeof Decoder!=='function')return null;
+  let encoder,decoder,frame,chunk=null,out=null;const c=document.createElement('canvas');c.width=c.height=64;
+  try{
+    c.getContext('2d').fillRect(0,0,64,64);
+    encoder=new Encoder({error:()=>{},output:x=>{chunk??=x;}});encoder.configure({...config,width:64,height:64,bitrate:1e5});
+    frame=new Frame(c,{timestamp:0});encoder.encode(frame,{keyFrame:true});await bounded(encoder.flush(),null,3000);if(!chunk)return null;
+    decoder=new Decoder({error:()=>{},output:x=>{if(out)x.close();else out=x;}});decoder.configure({codec:config.codec,codedWidth:64,codedHeight:64});
+    decoder.decode(chunk);await bounded(decoder.flush(),null,3000);if(!out||!/^(I4|NV12)/.test(out.format??''))return null;
+    const data=new Uint8Array(out.allocationSize()),[{offset,stride}]=await bounded(out.copyTo(data),null,3000),dark=data[offset+32*stride+32];
+    return dark<=4?true:dark>=12&&dark<=20?false:null;
+  }catch{return null;}
+  finally{frame?.close();out?.close();for(const x of [encoder,decoder])try{x?.close();}catch{}c.width=c.height=1;}
+}
+// Encodes one red picture and reads its stored brightness: the HD and the SD
+// formula give clearly different values, in either range. null: not known.
+async function storedMatrix93(config,description,Encoder,Frame,Decoder=globalThis.VideoDecoder){
+  if(typeof document==='undefined'||typeof Decoder!=='function')return null;
+  let encoder,decoder,frame,chunk=null,out=null,own=null;const c=document.createElement('canvas'),{width:w,height:h}=config;c.width=w;c.height=h;
+  try{
+    const g=c.getContext('2d');g.fillStyle='#f00';g.fillRect(0,0,w,h);
+    encoder=new Encoder({error:()=>{},output:(x,meta)=>{chunk??=x;own??=meta?.decoderConfig?.description;}});encoder.configure(config);
+    frame=new Frame(c,{timestamp:0});encoder.encode(frame,{keyFrame:true});await bounded(encoder.flush(),null,3000);if(!chunk)return null;
+    decoder=new Decoder({error:()=>{},output:x=>{if(out)x.close();else out=x;}});decoder.configure({codec:config.codec,codedWidth:w,codedHeight:h,description:own??description});
+    decoder.decode(chunk);await bounded(decoder.flush(),null,3000);if(!out||!/^(I4|NV12)/.test(out.format??''))return null;
+    const data=new Uint8Array(out.allocationSize()),[{offset,stride}]=await bounded(out.copyTo(data),null,3000),red=data[offset+(h>>1)*stride+(w>>1)];
+    return red>=50&&red<=67?'hd':red>=72&&red<=86?'sd':null;
+  }catch{return null;}
+  finally{frame?.close();out?.close();for(const x of [encoder,decoder])try{x?.close();}catch{}c.width=c.height=1;}
+}
 export async function encodeOffline52(plan,{format,hardware,signal,draw,onProgress=()=>{},Encoder=globalThis.VideoEncoder,Frame=globalThis.VideoFrame,audio=null,sink=null}){
   const frames=frameSchedule52(plan),limit=plan.recordingByteLimit??maxBytes(plan),audioBytes=audio?validateAudio53(plan,audio,format).total:0;check(signal);
-  const config=await bounded(supportedEncoder52(plan,format,hardware,Encoder),signal);if(!config||typeof Frame!=='function')throw new Error('No compatible WebCodecs video encoder for these settings.');
+  let config=await bounded(supportedEncoder52(plan,format,hardware,Encoder),signal);if(!config||typeof Frame!=='function')throw new Error('No compatible WebCodecs video encoder for these settings.');
   if(!!sink!==(plan.stream54===true))throw new Error('Invalid disk-backed render plan.');
+  // VP8 cannot say that its colours are full range; VP9 can.
+  const full=format==='webm'?await fullRange93(config,Encoder,Frame):null;check(signal);
+  if(config.codec==='vp8'&&full){
+    const vp9=encoderCandidates52(plan,format,hardware).find(c=>c.codec.startsWith('vp09'));
+    try{if((await bounded(Encoder.isConfigSupported(vp9),signal))?.supported)config=vp9;}catch{check(signal);}
+  }
   const codec=format==='mp4'?'avc':config.codec==='vp8'?'vp8':'vp9';
-  let failure=null,description=null,total=0,isKey=null;const packets=[];
-  const encoder=new Encoder({error:e=>{failure=e;},output:(chunk,meta)=>{try{if(failure)return;const desc=meta?.decoderConfig?.description;if(desc&&format==='mp4'){const a=new Uint8Array(desc instanceof ArrayBuffer?desc:desc.buffer,desc.byteOffset??0,desc.byteLength);if(description&&(a.length!==description.length||a.some((v,i)=>v!==description[i])))throw new Error('Encoder changed AVC configuration.');description=a.slice();}
+  const tone=await readsLighter93()?toneFix93(plan.width,plan.height):null;check(signal);
+  let failure=null,description=null,total=0,isKey=null,color=null;const packets=[];
+  const encoder=new Encoder({error:e=>{failure=e;},output:(chunk,meta)=>{try{if(failure)return;color??=meta?.decoderConfig?.colorSpace??null;const desc=meta?.decoderConfig?.description;if(desc&&format==='mp4'){const a=new Uint8Array(desc instanceof ArrayBuffer?desc:desc.buffer,desc.byteOffset??0,desc.byteLength);if(description&&(a.length!==description.length||a.some((v,i)=>v!==description[i])))throw new Error('Encoder changed AVC configuration.');description=a.slice();}
     // Some native encoders round rational timestamps by a microsecond.
     // Require one in-order packet per scheduled frame; normalize only
     // sub-frame rounding, never missing, duplicate or reordered frames.
@@ -225,17 +332,26 @@ export async function encodeOffline52(plan,{format,hardware,signal,draw,onProgre
     encoder.configure(config);
     for(const [i,f] of frames.entries()){
       check(signal);if(failure)throw failure;
-      const canvas=await draw(f);check(signal);const frame=new Frame(canvas,{timestamp:f.timestamp,duration:f.duration});
+      const drawn=await draw(f);check(signal);const canvas=tone?tone.apply(drawn):drawn,frame=new Frame(canvas,{timestamp:f.timestamp,duration:f.duration});
       try{encoder.encode(frame,{keyFrame:f.key});}finally{frame.close();}
       if(encoder.encodeQueueSize>=8)await bounded(encoder.flush(),signal);if(failure)throw failure;
       // Let storage catch up, so pending video never piles up in memory.
       if(sink?.pendingChunks>=8)await bounded(sink.tail,signal);if(failure)throw failure;onProgress((i+1)/frames.length*.95);
     }
     await bounded(encoder.flush(),signal);check(signal);if(failure)throw failure;
+    // Label an MP4 only when the browser's word and the stored picture agree.
+    let label=full&&color?{...color,fullRange:true}:null;
+    if(format==='mp4'&&color&&h264SaysColour93(description)===false){
+      try{encoder.close();}catch{}
+      const stored=await storedMatrix93(config,description,Encoder,Frame);check(signal);
+      if(stored&&stored===({bt709:'hd',smpte170m:'sd',bt470bg:'sd'})[color.matrix])// With the tones put back (see toneTable93), they are ordinary video
+        // tones again. Safari's word, sRGB, would show the file too dark.
+        label={primaries:color.primaries,transfer:tone?'bt709':color.transfer,matrix:color.matrix,fullRange:false};
+    }
     const media=sink?await sink.finish('application/octet-stream',signal):null;
-    const blob=muxVideo52(plan,packets,{format,codec,description,limit,audio,media});onProgress(1);
+    const blob=muxVideo52(plan,packets,{format,codec,description,limit,audio,media,color:label});onProgress(1);
     return {blob,ext:format,duration:frames.length/plan.fps};
-  }finally{try{encoder.close();}catch{}packets.length=0;}
+  }finally{try{encoder.close();}catch{}tone?.close();packets.length=0;}
 }
 
 // W53: PCM is already mixed by the editor. Encode bounded stereo chunks
@@ -260,7 +376,7 @@ async function calibrateAac53(config,description,surplus,{Encoder,Data,Decoder,C
     seed=(Math.imul(seed,1664525)+1013904223)>>>0;
     low=.88*low+.12*(seed/2147483648-1);reference[i]=low*.8;
   }
-  let problem=null,desc=null;
+  let problem=null,desc=null,rested=false;
   const encoder=new Encoder({error:e=>{problem=e;},output:(chunk,meta)=>{try{
     if(problem)return;
     const raw=meta?.decoderConfig?.description;
@@ -272,8 +388,8 @@ async function calibrateAac53(config,description,surplus,{Encoder,Data,Decoder,C
     encoder.configure(config);
     for(let i=0;i<length;i+=step){check(signal);if(problem)throw problem;const pcm=new Float32Array(step*2);pcm.set(reference.subarray(i,i+step));pcm.set(reference.subarray(i,i+step),step);
       const frame=new Data({format:'f32-planar',sampleRate:48000,numberOfFrames:step,numberOfChannels:2,timestamp:Math.round(i*1e6/48000),data:pcm});try{encoder.encode(frame);}finally{frame.close();}}
-    await bounded(encoder.flush(),signal);check(signal);if(problem)throw problem;
-  }finally{try{encoder.close();}catch{}}
+    await bounded(encoder.flush(),signal);rested=true;check(signal);if(problem)throw problem;
+  }finally{problem??=Error('Finished.');closeEncoder93(encoder,rested);}
   if(!desc||probe.length-length/step!==surplus)throw Error('AAC encoder delay changed during calibration.');
   // A wrapped encoder cookie is accepted by older WebKit decoders.
   // Newer WebKit (bug 308322) expects the standard ASC instead. The
@@ -326,6 +442,15 @@ export function measureAacDelay53(reference,decoded,maxDelay,minDelay=1){
   const first=measure(2048),second=measure(7168);
   if(first!==second||first<minDelay||first>5760)throw Error('AAC encoder delay was inconsistent.');return first;
 }
+// Closing a sound encoder that is still busy makes WebKit on a Mac report a
+// failed encoding, although nothing is wrong. After a cancel, let it finish
+// the few blocks it holds, for at most two seconds, and only then close it.
+export function closeEncoder93(encoder,rested=false){
+  const close=()=>{try{encoder.close();}catch{}};
+  let rest=null;if(!rested&&encoder.state==='configured')try{rest=encoder.flush();}catch{}
+  if(!rest){close();return;}
+  const timer=setTimeout(close,2000);Promise.resolve(rest).catch(()=>{}).then(()=>{clearTimeout(timer);close();});
+}
 export async function encodeAudio53(plan,pcm,{format,signal,onProgress=()=>{},Encoder=globalThis.AudioEncoder,Data=globalThis.AudioData,Decoder=globalThis.AudioDecoder,Chunk=globalThis.EncodedAudioChunk,tail83=0}={}){
   const samples=Math.round(plan.duration*plan.fps)*48000/plan.fps,step=format==='mp4'?1024:960,limit=plan.recordingByteLimit??maxBytes(plan);
   if(!Number.isInteger(samples)||samples<48000||samples>maxSeconds(plan)*48000||pcm?.sampleRate!==48000||pcm.numberOfChannels!==2||
@@ -333,7 +458,7 @@ export async function encodeAudio53(plan,pcm,{format,signal,onProgress=()=>{},En
   check(signal);const config=await bounded(supportedAudioEncoder53(plan,format,Encoder),signal);
   if(!config||typeof Data!=='function')throw new Error('No compatible WebCodecs audio encoder for these settings.');
   // A long mix is read in blocks (pcm.read) and never held whole.
-  const left=pcm.read?null:pcm.getChannelData(0),right=pcm.read?null:pcm.getChannelData(1),packets=[];let description=null,failure=null,total=0;
+  const left=pcm.read?null:pcm.getChannelData(0),right=pcm.read?null:pcm.getChannelData(1),packets=[];let description=null,failure=null,total=0,rested=false;
   const encoder=new Encoder({error:e=>{failure=e;},output:(chunk,meta)=>{try{
     if(failure)return;const desc=meta?.decoderConfig?.description;
     if(desc){const a=new Uint8Array(desc instanceof ArrayBuffer?desc:desc.buffer,desc.byteOffset??0,desc.byteLength);
@@ -370,14 +495,14 @@ export async function encodeAudio53(plan,pcm,{format,signal,onProgress=()=>{},En
       while(encoder.encodeQueueSize>=8){check(signal);if(failure)throw failure;if(Date.now()>deadline)throw new Error('Offline audio encoder timed out.');await new Promise(resolve=>setTimeout(resolve,8));}
       onProgress(Math.max(0,Math.min(1,(source+n)/samples)));
     }
-    await bounded(encoder.flush(),signal);check(signal);if(failure)throw failure;
+    await bounded(encoder.flush(),signal);rested=true;check(signal);if(failure)throw failure;
     // Native AAC may emit complete leading priming frames without negative
     // timestamps. Correct only after an independent, same-config calibration.
     // Revalidate every original timestamp before normalizing the clock.
     const muxDescription=format==='mp4'?aacSpecificConfig53(description):description;
     // Count native surplus relative to the actual input, not the
     // project duration: the explicit prefix is not encoder priming.
-    const surplus=packets.length-Math.ceil((samples+prefix)/step)-tail83;
+    const surplus=packets.length-Math.ceil((samples+prefix)/step)-tail83,done=(...args)=>({...validateAudio53(...args),...(description?{cookie92:description}:{})});
     const first=packets[0]?.timestamp;
     if(format==='mp4'&&(!Number.isSafeInteger(first)||first>0||first< -120000))throw Error('Invalid audio encoder start timestamp.');
     const shift=offset=>packets.map(p=>({...p,timestamp:p.timestamp-Math.round(offset*1e6/48000)}));
@@ -387,7 +512,7 @@ export async function encodeAudio53(plan,pcm,{format,signal,onProgress=()=>{},En
       // Calibrate using the verified native cookie and, if the decoder
       // rejects that wrapper, the validated standards-compliant ASC.
       const delay=await calibrateAac53(config,description,surplus,{Encoder,Data,Decoder,Chunk,signal});check(signal);
-      return validateAudio53(plan,{description:muxDescription,packets:shift(delay+prefix)},format,{trimSilentTail:true});
+      return done(plan,{description:muxDescription,packets:shift(delay+prefix)},format,{trimSilentTail:true});
     }
     // Some encoders delay the sound yet emit no extra packet and report no
     // delay (WebKit on Linux: 1600 samples). Assuming zero would save a file
@@ -397,13 +522,73 @@ export async function encodeAudio53(plan,pcm,{format,signal,onProgress=()=>{},En
       // The first pass already filled the bar; the second must not move it back.
       if(!tail83)return encodeAudio53(plan,pcm,{format,signal,Encoder,Data,Decoder,Chunk,tail83:AAC_TAIL83});
       const delay=await calibrateAac53(config,description,0,{Encoder,Data,Decoder,Chunk,signal});check(signal);
-      return validateAudio53(plan,{description:muxDescription,packets:shift(delay+prefix)},format,{trimSilentTail:true,tailBlocks:AAC_TAIL83});
+      return done(plan,{description:muxDescription,packets:shift(delay+prefix)},format,{trimSilentTail:true,tailBlocks:AAC_TAIL83});
     }
     if(tail83)throw Error('AAC encoder delay changed between passes.');
-    return validateAudio53(plan,{description:muxDescription,packets:prefix?shift(prefix):packets},format,{trimSilentTail:format==='webm'});
-  }finally{try{encoder.close();}catch{}}
+    return done(plan,{description:muxDescription,packets:prefix?shift(prefix):packets},format,{trimSilentTail:format==='webm'});
+  }finally{failure??=Error('Finished.');closeEncoder93(encoder,rested);}
 }
 
+// W92: is the sound that was mixed still there after encoding? Loudness of the
+// mix is noted while it is read, in 50 ms steps, and compared with the encoded
+// sound decoded again. Only loudness is kept, so length does not cost memory.
+const BIN92=2400;
+export function loudness92(){
+  const bins=[];
+  const add=(at,left,right)=>{for(let i=0;i<left.length;i++){const k=Math.floor((at+i)/BIN92);if(k<0)continue;const b=bins[k]??=[0,0,0,0,0];b[0]++;b[1]+=left[i];b[2]+=left[i]*left[i];b[3]+=right[i];b[4]+=right[i]*right[i];}};
+  // Power around the mean: a constant offset is not sound and codecs remove it.
+  const power=(from,to)=>{let n=0,sum=0;for(let k=Math.max(0,from);k<to;k++){const b=bins[k];if(!b)continue;n+=b[0];sum+=Math.max(0,b[2]-b[1]*b[1]/b[0])+Math.max(0,b[4]-b[3]*b[3]/b[0]);}return n?sum/(2*n):0;};
+  return {add,power,reset(){bins.length=0;},get length(){return bins.length;}};
+}
+export function meteredPcm92(pcm,meter){
+  const at=async(start,n)=>pcm.read?await pcm.read(start,n):[0,1].map(c=>pcm.getChannelData(c).subarray(start,start+n));
+  // A second encoding pass starts again at zero.
+  return {sampleRate:pcm.sampleRate,numberOfChannels:pcm.numberOfChannels,length:pcm.length,read:async(start,n)=>{const got=await at(start,n);if(start===0)meter.reset();meter.add(start,got[0],got[1]);return got;}};
+}
+// Every half second that is audible in the mix must be audible in the file, and
+// nowhere may the file be much louder. 0.1 s of slack covers codec delay.
+export function compareLoudness92(mix,file){
+  const span=10,best=(x,k,to)=>Math.max(...[-2,-1,0,1,2].map(d=>x.power(k+d,to+d)));
+  for(let k=0;k<mix.length;k+=span){
+    const to=Math.min(mix.length,k+span),want=mix.power(k,to);
+    if(want>1e-5&&best(file,k,to)<want/4)throw new Error('The sound is missing or too quiet at '+(k*BIN92/48000).toFixed(1)+' s in the finished file. No file was saved.');
+    const got=file.power(k,to);
+    if(got>1e-3&&got>best(mix,k,to)*10)throw new Error('The sound is wrong at '+(k*BIN92/48000).toFixed(1)+' s in the finished file. No file was saved.');
+  }
+}
+export async function verifySound92(audio,meter,{format,signal,Decoder=globalThis.AudioDecoder,Chunk=globalThis.EncodedAudioChunk}={}){
+  if(typeof Decoder!=='function'||typeof Chunk!=='function')return false;
+  const step=format==='mp4'?1024:960,first=Math.round((audio.packets[0]?.timestamp??0)*48000/1e6);
+  const decode=async description=>{
+    const file=loudness92();let at=first,problem=null;
+    const decoder=new Decoder({error:e=>{problem??=e;},output:frame=>{try{
+      if(problem)return;const n=frame.numberOfFrames,ch=[new Float32Array(n),new Float32Array(n)];
+      if(frame.sampleRate!==48000||frame.numberOfChannels!==2)throw new Error('Unexpected decoded sound.');
+      for(let c=0;c<2;c++)frame.copyTo(ch[c],{planeIndex:c,format:'f32-planar'});file.add(at,ch[0],ch[1]);at+=n;
+    }catch(e){problem=e;}finally{frame.close();}}});
+    try{
+      decoder.configure({codec:format==='mp4'?'mp4a.40.2':'opus',sampleRate:48000,numberOfChannels:2,...(description?{description}:{})});
+      for(let i=0;i<audio.packets.length;i++){
+        check(signal);if(problem)throw problem;decoder.decode(new Chunk({type:'key',timestamp:Math.round(i*step*1e6/48000),data:audio.packets[i].data}));
+        const deadline=Date.now()+12000;while(decoder.decodeQueueSize>=32){check(signal);if(problem)throw problem;if(Date.now()>deadline)throw new Error('Sound check timed out.');await new Promise(resolve=>setTimeout(resolve,4));}
+      }
+      await bounded(decoder.flush(),signal);check(signal);if(problem)throw problem;return file;
+    }finally{try{decoder.close();}catch{}}
+  };
+  // Older WebKit reads only its own wrapped cookie, newer only the standard one.
+  const cookies=[audio.description,audio.cookie92].filter((x,i,all)=>x&&all.indexOf(x)===i);let file=null;
+  for(const description of cookies.length?cookies:[null])try{file=await decode(description);break;}catch(error){check(signal);}
+  // A browser that cannot decode its own sound proves nothing either way.
+  if(!file)return false;
+  compareLoudness92(meter,file);return true;
+}
+// W92: a real-time recording can come out silent when the browser stops its
+// sound clock. Say so only when a source is proven to have sound there.
+export function audible92(buffer,start=0,end=buffer.duration,floor=.01){
+  const from=Math.max(0,Math.floor(start*buffer.sampleRate)),to=Math.min(buffer.length,Math.ceil(end*buffer.sampleRate));
+  for(let c=0;c<buffer.numberOfChannels;c++){const x=buffer.getChannelData(c);for(let i=from;i<to;i++)if(Math.abs(x[i])>floor)return true;}
+  return false;
+}
 // W86: sound for long exports, straight from the source file. decodeAudioData
 // needs the whole recording in memory, too much for a phone. Read the MP4/MOV
 // sample table, decode AAC-LC in short blocks, and place it by the file's own

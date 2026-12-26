@@ -8,10 +8,11 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createRequire} from 'node:module';
+import {recorderFirst93} from './video-browser-export-fallback.mjs';
 const {chromium,webkit}=createRequire(import.meta.url)('playwright');
 const temp=await mkdtemp(join(tmpdir(),'sarah-slow-'));
 const red=join(temp,'red.mp4'),blue=join(temp,'blue.mp4');
-const assets=new Set(['video-studio.html','video-studio.css','video-studio.mjs','video-export-verify.mjs','video-offline-export.mjs','video-editor-core.mjs','video-draft.mjs','video-draft-fingerprint.mjs','video-grade-advanced.mjs','video-grade-preview.mjs','video-grade-worker.mjs','video-auto-edit.mjs','video-auto-edit-apply.mjs','video-auto-edit-sampler.mjs']);
+const assets=new Set(['video-studio.html','video-studio.css','video-studio.mjs','video-export-verify.mjs','video-offline-export.mjs','video-editor-core.mjs','video-turn-reverse.mjs','video-draft.mjs','video-autosave.mjs','video-draft-fingerprint.mjs','video-grade-advanced.mjs','video-grade-preview.mjs','video-grade-worker.mjs','video-auto-edit.mjs','video-auto-edit-apply.mjs','video-auto-edit-sampler.mjs']);
 const server=createServer(async(req,res)=>{
  const name=req.url.slice(1);if(req.method!=='GET'||!assets.has(name)){res.writeHead(404).end();return;}
  try{res.writeHead(200,{'Content-Type':name.endsWith('.html')?'text/html':name.endsWith('.css')?'text/css':'text/javascript','Cache-Control':'no-store'});res.end(await readFile(new URL('../../web/'+name,import.meta.url)));}
@@ -32,7 +33,7 @@ try{
    const browser=await engine.launch({headless:process.env.VIDEO_NATIVE_HEADED!=='1',...(system?{executablePath:'/usr/bin/chromium'}:{})});
    try{
      for(const width of only?[only]:[390,1280]){
-       for(const encoders of ['available','missing','unreadable','stalled','sparse']){
+       for(const encoders of ['exact-first','available','missing','unreadable','stalled','sparse','thin']){
          const page=await browser.newPage({viewport:{width,height:844},isMobile:width===390,hasTouch:width===390,acceptDownloads:true}),errors=[];
          page.on('pageerror',e=>errors.push(e.message));await page.route('**/*',r=>(r.request().url().startsWith(origin+'/')||r.request().url().startsWith('blob:'+origin+'/'))?r.continue():r.abort());
          await page.addInitScript(mode=>{
@@ -50,6 +51,12 @@ try{
              if(native)HTMLCanvasElement.prototype.captureStream=function(){return native.call(this,4);};
              return;
            }
+           if(mode==='thin'){
+             // A recorder that loses some pictures, but few enough to keep the file. Exact rendering is not available.
+             const native=HTMLCanvasElement.prototype.captureStream;
+             if(native)HTMLCanvasElement.prototype.captureStream=function(){return native.call(this,25);};
+             delete window.AudioEncoder;return;
+           }
            if(mode==='stalled'){
              // The recorder's play() never settles, as when a decoder does not start.
              const play=HTMLMediaElement.prototype.play;
@@ -60,6 +67,7 @@ try{
            Object.defineProperty(HTMLMediaElement.prototype,'playbackRate',{configurable:true,get(){return asked.get(this)??1;},set(v){asked.set(this,v);native.set.call(this,v*.7);}});
            if(mode==='missing')delete window.AudioEncoder;
          },encoders);
+         if(encoders!=='exact-first')await recorderFirst93(page);
          await page.goto(origin+'/video-studio.html');
          const ready=()=>page.waitForFunction(()=>!document.querySelector('#visualEffectsApply').disabled);
          await page.locator('#files').setInputFiles([red,blue]);await page.waitForFunction(()=>document.querySelectorAll('#clips li').length===2);await ready();
@@ -70,20 +78,28 @@ try{
            if(typeof AudioEncoder!=='function')return 'webm';
            for(const f of ['mp4','webm'])if(await m.supportedEncoder52(p,f,'no-preference')&&await m.supportedAudioEncoder53(p,f)&&MediaRecorder.isTypeSupported('video/'+f))return f;return null;
          });
-         if(encoders!=='missing'&&!format){console.log('SKIP',name,width,'no frame-accurate encoder with audio');await page.close();continue;}
+         if(!['missing','thin'].includes(encoders)&&!format){console.log('SKIP',name,width,'no frame-accurate encoder with audio');await page.close();continue;}
          if(format&&await page.evaluate(f=>MediaRecorder.isTypeSupported('video/'+f),format))await page.locator('#exportFormat51').selectOption(format);
          assert.equal(await page.locator('#export').isEnabled(),true,'real-time export is offered: '+await page.locator('#status').textContent());
          await page.locator('#export').click();
          await page.waitForFunction(()=>!document.querySelector('#export-panel').getClientRects().length,null,{timeout:90000});
          const status=await page.locator('#status').textContent();
-         if(encoders==='missing'){
+         if(encoders==='thin'){
+           if(await page.locator('#download').isVisible()){
+             // What the page says about lost pictures must agree with the file.
+             const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#download').click()]),output=join(temp,'thin-'+name+'-'+width);await download.saveAs(output);
+             const kept=Number(JSON.parse(cmd('ffprobe',['-v','error','-count_frames','-select_streams','v:0','-show_streams','-of','json',output]).toString()).streams[0].nb_read_frames),details=await page.locator('#result-details').textContent(),said=Number(/kept about (\d+) of the 30 pictures a second/.exec(details)?.[1]);
+             console.log('INFO recording with lost pictures',name,width,kept,'of 180; page says',said||'nothing');
+             if(kept<168)assert.ok(Math.abs(said-kept/6)<=1.5,'the real rate is shown: '+details);else if(kept>174)assert.ok(!said,'no warning without loss: '+details);
+           }else{assert.match(status,/No file was saved\./);console.log('INFO recording with lost pictures',name,width,'refused:',status.slice(0,120));}
+         }else if(encoders==='missing'){
            assert.equal(await page.locator('#download').isVisible(),false,'no stretched file may be offered');
            assert.match(status,/No file was saved\./);assert.match(status,/Frame-accurate export cannot replace it/);
          }else{
            assert.equal(await page.locator('#download').isVisible(),true,'exact re-render expected: '+status);
            // A machine that is too slow fails on timing before the bad file is ever read; the log names the reason.
            const details=await page.locator('#result-details').textContent();
-           assert.match(details,['unreadable','sparse'].includes(encoders)?/Re-rendered frame by frame because (the real-time recording could not be verified|real-time recording could not keep up)/:/Re-rendered frame by frame because real-time recording could not keep up/);
+           assert.match(details,encoders==='exact-first'?/Rendered frame by frame for exact timing/:['unreadable','sparse'].includes(encoders)?/Re-rendered frame by frame because (the real-time recording could not be verified|real-time recording could not keep up)/:/Re-rendered frame by frame because real-time recording could not keep up/);
            if(['unreadable','sparse'].includes(encoders))console.log('INFO '+encoders+' recording',name,width,/could not be verified/.test(details)?'replaced after its check failed':'NOT reached: recording was too slow first');
            const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#download').click()]);
            const output=join(temp,'slow-'+name+'-'+width+'.'+download.suggestedFilename().split('.').pop());await download.saveAs(output);

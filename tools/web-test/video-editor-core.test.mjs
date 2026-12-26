@@ -121,11 +121,16 @@ test('MIME fallback retains the correct MOV, WebM and M4V extensions',()=>{
   const p=m.addClip(m.newProject(),{...src,type},'c1');
   const file=new File([new Uint8Array(1000)],'original.'+ext);
   assert.equal(m.mediaFileType(file),type);
+  assert.equal(m.mediaFileType(new File([new Uint8Array(1000)],'IMG_1.'+ext.toUpperCase(),{type:'application/octet-stream'})),type,'a phone that does not say the kind');
   const result=m.originalCopyFile(p,file);
   assert.equal(result.name,'sarah-video-original.'+ext);assert.equal(result.type,type);
  }
 });
 
+test('a photo without its kind is known by its name, and a wrong kind still is not',()=>{
+ assert.equal(m.overlayImageType({name:'a.JPG',type:'application/octet-stream'}),'image/jpeg');assert.equal(m.overlayImageType({name:'a.jpg',type:'text/html'}),'');
+ assert.equal(m.mediaFileType({name:'a.exe',type:'application/octet-stream'}),'');assert.equal(m.mediaFileType({name:'a.mp4',type:'text/html'}),'text/html');
+});
 test('large file and long source metadata have no artificial byte or ten-minute quota',()=>{
  for(const size of [100*1024*1024+1,400*1024*1024,5*1024**3,100*1024**3]){
    const source={...src,size,duration:2*3600,width:3840,height:2160};
@@ -220,7 +225,7 @@ test('project aspect is reversible, immutable and cannot bypass edited export',(
    assert.ok(m.originalCopyPlan(m.setProjectAspect(q,'source')));
    const split=m.splitClip(q,'c1',5,'c2');assert.equal(split.aspect,aspect);assert.throws(()=>m.exportPlan(split),/Multi-clip/);
  }
- for(const invalid of ['__proto__','constructor','',null,undefined,'3:2',['9:16'],{toString:()=> '9:16'}])assert.throws(()=>m.setProjectAspect(p,invalid),/Invalid project aspect/);
+ for(const invalid of ['__proto__','constructor','',null,undefined,'7:2','33:20','3:0','03:2','3:2 ',['9:16'],{toString:()=> '9:16'}])assert.throws(()=>m.setProjectAspect(p,invalid),/Invalid project aspect/);
  for(const bad of ['',null,['9:16'],{toString:()=> '9:16'}])assert.throws(()=>m.exportPlan({...p,aspect:bad}),/Invalid project aspect/);
  assert.deepEqual(m.setProjectAspect({...p,aspect:'source'},'source'),p);assert.deepEqual(m.setProjectAspect({...p,aspect:null},'source'),p);
 });

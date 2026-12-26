@@ -34,6 +34,14 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
+      # The website's deployment runs its own list of tests on a machine without
+      # ffmpeg. Run exactly that list here first, before ffmpeg is installed.
+      - name: Check the web app as the deployment does
+        run: |
+          if command -v ffmpeg; then echo 'ffmpeg is here already, so this would prove nothing.'; exit 1; fi
+          awk '/- name: Check the web app/{on=1;next} on&&/^      - /{exit} on&&/^          /{print substr($0,11)}' .github/workflows/pages.yml > "$RUNNER_TEMP/deploy-check.sh"
+          grep -q 'node "$suite"' "$RUNNER_TEMP/deploy-check.sh"
+          GITHUB_WORKFLOW='Deploy web app' bash -e "$RUNNER_TEMP/deploy-check.sh"
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
@@ -138,17 +146,18 @@ jobs:
           - {group: timeline, os: macos-26-intel, case: '0-2'}
           - {group: timeline, os: macos-26-intel, case: '3', engine: webkit}
           - {group: timeline, os: ubuntu-24.04, case: '3', engine: chromium}
-          - {group: timeline, os: macos-26-intel, case: '4-5'}
+          - {group: timeline, os: macos-26-intel, case: '4-10'}
           - {group: export, os: macos-26-intel, case: '0'}
           - {group: export, os: macos-26-intel, case: '1'}
           - {group: export, os: macos-26-intel, case: '2-4', engine: webkit}
           - {group: export, os: ubuntu-24.04, case: '2-4', engine: chromium}
-          - {group: export, os: macos-26-intel, case: '5'}
+          - {group: export, os: macos-26-intel, case: '5-9'}
           - {group: offline, os: macos-26-intel, case: '2', engine: webkit}
           - {group: offline, os: macos-26-intel, case: '3', engine: webkit}
           - {group: offline, os: macos-26-intel, case: '4', engine: webkit}
           - {group: offline, os: ubuntu-24.04, case: '2-4', engine: chromium}
           - {group: offline, os: macos-26-intel, case: '5-7'}
+          - {group: offline, os: macos-26-intel, case: '8-9'}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:

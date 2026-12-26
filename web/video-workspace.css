@@ -1,0 +1,142 @@
+/* The redesigned workspace. Every rule is under [data-studio=new], so the
+   current layout is untouched. The page itself never scrolls: the preview,
+   playback and timeline stay put and one panel scrolls beneath them. */
+html[data-studio=new]{--bg:#0b0b12;--panel:#15151f;--input:#1e1c2b;--border:#343046;--text:#f5f3fa;--muted:#b9b7ca;--accent:#c6a8ff;--accent-ink:#21123b;--danger:#ffb5c3;--selection:#2b2140;--stage-h:min(480px,max(88px,100vh - 448px));--stage-h:min(480px,max(88px,100svh - 448px));--fold93:82px;height:100%;overflow:hidden;}
+[data-studio=new] body{height:100vh;height:100dvh;overflow:hidden;display:flex;flex-direction:column;}
+[data-studio=new] :is(.mobile-jump66,#quick-panels,.viewer>.panel-heading,.controls>.panel-heading,#editor>legend,[data-off91]){display:none!important;}
+[data-studio=new] .top{position:static;flex:none;border:0;}
+[data-studio=new] .top-inner{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);column-gap:8px;padding-block:6px;}
+[data-studio=new] #openExport91{justify-self:end;gap:6px;border-radius:12px;padding:8px 12px;font-size:14px;white-space:nowrap;}
+[data-studio=new] #studioMain66{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto;gap:0;padding-block:0;max-width:none;align-items:stretch;}
+[data-studio=new] .stage91{min-width:0;border-bottom:1px solid var(--border);padding-bottom:6px;}
+[data-studio=new] .screen{height:min(var(--stage-h),calc((100vw - 20px)/var(--ratio91,1.778) + var(--under93,0px)));border:0;background:#000;margin-inline:auto;}
+/* A hidden timeline gives its room to a tall picture; a wide one is as wide as the page already. */
+[data-studio=new] .stage91[data-noline] .screen{height:min(calc(var(--stage-h) + var(--fold93)),calc((100vw - 20px)/var(--ratio91,1.778) + var(--under93,0px)));}
+[data-studio=new] .stage91[data-sized] .screen{height:var(--want91);}
+[data-studio=new] .grip91{height:24px;display:grid;place-items:center;cursor:ns-resize;touch-action:none;border-radius:8px;}
+[data-studio=new] .grip91::before{content:"";width:44px;height:5px;border-radius:3px;background:#5a5a6b;}
+[data-studio=new] .grip91:focus-visible{outline:3px solid #e1d0ff;outline-offset:-3px;}
+[data-studio=new] .visual-seek{min-height:28px;height:28px;}
+[data-studio=new] .stage91[data-noline] .visual-viewport{display:none;}
+[data-studio=new] .visual-viewport{max-height:140px;overflow:auto;overscroll-behavior:contain;}
+[data-studio=new] .brand91{color:var(--accent);}
+[data-studio=new] #menu91[aria-pressed=true]{background:var(--selection);}
+[data-studio=new] .switch91{flex:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:3px;border-radius:14px;background:var(--panel);}
+[data-studio=new] .switch91 button{min-height:44px;border-color:transparent;background:transparent;justify-content:center;}
+[data-studio=new] .switch91 button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink);}
+[data-studio=new] .clipcard91{display:flex;align-items:center;gap:8px;margin-top:8px;padding:6px;border:1px solid var(--border);border-radius:14px;background:var(--panel);}
+[data-studio=new] .cardart91{flex:none;width:84px;height:48px;border-radius:8px;border:2px solid var(--accent);background:#252532 center/cover no-repeat;}
+[data-studio=new] .cardtext91{flex:1;min-width:0;display:grid;font-size:14px;}
+[data-studio=new] .cardtext91 span{color:var(--muted);font-size:13px;}
+[data-studio=new] .rows91{margin-top:8px;border:1px solid var(--border);border-radius:14px;overflow:hidden;background:var(--panel);}
+[data-studio=new] .rows91 button{width:100%;min-height:50px;gap:14px;border:0;border-radius:0;background:transparent;align-items:center;justify-content:flex-start;text-align:start;}
+[data-studio=new] .rows91 button+button{border-top:1px solid var(--border);}
+[data-studio=new] .value91{margin-inline-start:auto;color:var(--muted);font-variant-numeric:tabular-nums;}
+[data-studio=new] .scope91{margin:8px 0 0;font-size:13px;color:var(--accent);font-weight:650;}
+[data-studio=new] .chips91 .back91{padding:0 10px;}
+/* Icon, name, slider and value on one line. */
+[data-studio=new] :is(#grades,#tone,#advanced) label:has(>input[type=range]){display:grid;grid-template-columns:minmax(92px,28%) minmax(0,1fr) 40px;align-items:center;gap:8px;margin:0;}
+[data-studio=new] :is(#grades,#tone,#advanced) label>input[type=range]{order:2;}
+[data-studio=new] :is(#grades,#tone,#advanced) label>output{order:3;float:none;text-align:end;}
+[data-studio=new] .slide93{display:grid;grid-template-columns:minmax(92px,28%) minmax(0,1fr) 66px;align-items:center;gap:8px;margin:0;min-height:44px;}
+[data-studio=new] .slide93>input[type=range]{min-width:0;margin:0;}
+[data-studio=new] .slide93>input[type=number]{width:66px;min-width:0;min-height:40px;padding:4px 6px;text-align:end;font-variant-numeric:tabular-nums;background:transparent;}
+[data-studio=new] .slide93>output{text-align:end;color:var(--muted);font-variant-numeric:tabular-nums;}
+[data-studio=new] .pair:has(>.slide93){grid-template-columns:minmax(0,1fr);gap:2px;}
+[data-studio=new] .tip93{border:0;margin:0;padding:0;background:none;}
+[data-studio=new] .tip93>summary{display:inline-flex;align-items:center;gap:6px;min-height:44px;color:var(--muted);font-size:13px;list-style:none;cursor:pointer;}
+[data-studio=new] .tip93>summary::-webkit-details-marker{display:none;}
+[data-studio=new] .tip93>summary::before{content:"i";display:grid;place-items:center;width:18px;height:18px;border:1.5px solid currentColor;border-radius:50%;font:700 12px/1 system-ui;}
+[data-studio=new] .sheet91 .notice{border:0;background:none;padding:0;color:var(--muted);font-size:13px;}
+[data-studio=new] .sheet91 :is(label,legend,button,select,input){font-size:15px;}
+[data-studio=new] .sheet91 :is(h2,h3,legend){font-size:17px;}
+[data-studio=new] .sheet91 .local-indicator{display:none;}
+[data-studio=new] select{appearance:none;-webkit-appearance:none;min-height:48px;width:100%;padding:8px 40px 8px 14px;border:1px solid var(--border);border-radius:12px;color:var(--text);background-color:var(--input);background-image:linear-gradient(45deg,transparent 50%,var(--accent) 50%),linear-gradient(-45deg,transparent 50%,var(--accent) 50%);background-position:calc(100% - 21px) 50%,calc(100% - 14px) 50%;background-size:7px 7px;background-repeat:no-repeat;}
+[data-studio=new] .visual-track .visual-clip{font-size:0;}
+[data-studio=new] .audio-meters label{white-space:nowrap;}
+/* The chosen sound keeps one row: its wave, with a handle at each end. */
+[data-studio=new] .visual-audio-lane[data-trimming]{height:46px;}
+[data-studio=new] .visual-audio-lane[data-trimming] .visual-audio-strip{top:1px;bottom:1px;padding-inline:50px;}
+[data-studio=new] .audio-trim-handle{top:1px!important;bottom:1px!important;height:auto!important;opacity:.94;}
+[data-studio=new] .whole93{display:grid;gap:4px;padding-top:8px;}
+[data-studio=new] .tiles93{display:grid;grid-template-columns:repeat(auto-fill,minmax(98px,1fr));gap:8px;margin-bottom:6px;}
+[data-studio=new] .tile93{display:grid;gap:4px;padding:4px 4px 6px;border-radius:12px;background:var(--panel);font-size:13px;justify-items:center;}
+[data-studio=new] .tile93 canvas{width:100%;aspect-ratio:16/9;border-radius:8px;background:#252532;display:block;}
+[data-studio=new] .tile93[aria-pressed=true]{border-color:var(--accent);background:var(--selection);color:var(--text);box-shadow:0 0 0 1px var(--accent);}
+[data-studio=new] .playbar91{display:flex;align-items:center;gap:2px;margin-top:6px;}
+[data-studio=new] .plays91{flex:1;min-width:0;}
+[data-studio=new] .plays91 .transport{display:flex;align-items:center;gap:10px;margin:0;padding:0;border:0;}
+[data-studio=new] .plays91 input{display:none;}
+[data-studio=new] .plays91 output{text-align:start;font-size:14px;color:var(--text);}
+[data-studio=new] .plays91 :is(#play,#playProject){font-size:0;width:48px;min-width:48px;height:44px;padding:0;justify-content:center;}
+[data-studio=new] .plays91 button::before{content:"";width:15px;height:17px;background:currentColor;clip-path:polygon(0 0,100% 50%,0 100%);}
+[data-studio=new] .plays91 button[data-playing=true]::before{clip-path:polygon(0 0,35% 0,35% 100%,0 100%,0 0,65% 0,100% 0,100% 100%,65% 100%,65% 0);}
+[data-studio=new] .tool91{width:44px;min-width:44px;height:44px;padding:0;justify-content:center;align-items:center;background:transparent;border-color:transparent;}
+[data-studio=new]:not([data-tab=media]) .shape93{display:none;}
+[data-studio=new] .shape93{margin:0 0 12px;padding:12px;border:1px solid var(--border);border-radius:14px;}
+[data-studio=new] .shape93 h3{margin:0 0 8px;font-size:15px;}
+[data-studio=new] .shapes93{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;}
+[data-studio=new] .shapes93 button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:64px;padding:6px 0;font-size:12px;}
+[data-studio=new] .shapes93 i{display:block;border:2px solid var(--accent);border-radius:4px;box-sizing:border-box;}[data-studio=new] .shapes93 .any93{width:24px;height:18px;border-style:dashed;}
+[data-studio=new] #zoom91{position:relative;}[data-studio=new] .zoomsize93{position:absolute;right:2px;bottom:2px;font-size:12px;line-height:1;color:var(--accent);}
+[data-studio=new] .stage91[data-noline] #zoom91{display:none;}
+@media(max-width:599px){[data-studio=new] .wide93{display:none;}}
+@media(max-width:385px){[data-studio=new] .playbar91{gap:0;}[data-studio=new] .plays91 .transport{gap:6px;}[data-studio=new] .plays91 output{font-size:12px;}[data-studio=new] .plays91 :is(#play,#playProject){width:44px;min-width:44px;}}
+@media(max-width:345px){[data-studio=new] #zoom91{display:none;}}
+[data-studio=new] .stage91 .visual-timeline{margin-top:2px;padding:0;border:0;background:transparent;position:relative;}
+[data-studio=new] .stage91 :is(.visual-timeline-header,.visual-trim-hint){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);}
+[data-studio=new] .visual-viewport{padding-bottom:0;}
+[data-studio=new] .visual-track{height:52px;border-radius:10px;}
+/* Both trim handles sit on the clip row, whatever lanes are below it. */
+[data-studio=new] .visual-timeline-rail{--row91:0px;}[data-studio=new] .visual-timeline-rail[data-ruler=true]{--row91:30px;}
+[data-studio=new] .visual-handle-row:has(>:is(#visualTrimStart,#visualTrimEnd)){position:static;height:0;}
+[data-studio=new] :is(#visualTrimStart,#visualTrimEnd){width:26px;height:52px;min-height:52px;font-size:0;transform:none;touch-action:none;}
+[data-studio=new] :is(#visualTrimStart,#visualTrimEnd)::before{content:"";width:8px;height:18px;border-inline:2px solid currentColor;}
+/* Finger area 44 px wide, reaching away from the clip. */
+[data-studio=new] :is(#visualTrimStart,#visualTrimEnd)::after{content:"";position:absolute;inset:0 -9px;}
+[data-studio=new] :is(#visualTrimStart,#visualTrimEnd){top:var(--row91);z-index:2;}
+[data-studio=new] #visualTrimStart{left:clamp(0px,calc(var(--handle-pos,0%) - 26px),calc(100% - 52px));border-radius:9px 0 0 9px;}
+[data-studio=new] #visualTrimEnd{left:clamp(26px,var(--handle-pos,0%),calc(100% - 26px));border-radius:0 9px 9px 0;}
+[data-studio=new] .visual-timeline-rail :is(.visual-playhead,.visual-ghost,.visual-drop-line){top:0!important;bottom:0;}
+/* Panel: tools on one line, one tool's controls below. */
+[data-studio=new] .panel91{min-height:0;min-width:0;display:flex;flex-direction:column;}
+[data-studio=new] .chips91{flex:none;display:flex;gap:6px;overflow-x:auto;padding:8px 0 4px;scrollbar-width:none;overscroll-behavior-x:contain;}
+[data-studio=new] .chips91 button{flex:none;border-radius:22px;padding:8px 14px;background:var(--panel);border-color:var(--border);color:var(--muted);}
+[data-studio=new] .chips91 button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);}
+[data-studio=new] .sheet91{flex:1;min-height:0;overflow:hidden auto;overscroll-behavior:contain;padding:4px 2px 16px;}
+[data-studio=new] .title93{display:grid;justify-items:center;min-width:0;}
+[data-studio=new] .saved93{font-size:12px;line-height:14px;color:var(--muted);white-space:nowrap;}[data-studio=new] .saved93:empty{display:none;}[data-studio=new] .saved93[data-warn=true]{color:var(--accent);}
+[data-studio=new] .twotabs93{position:absolute;inset:8px 8px auto;z-index:4;padding:8px 8px 8px 12px;}
+[data-studio=new] .toast91{position:absolute;inset:auto 8px 8px;z-index:3;display:flex;align-items:center;gap:6px;padding:2px 2px 2px 12px;border-radius:12px;background:#15151cf2;border:1px solid var(--border);max-height:calc(100% - 16px);overflow:auto;}
+[data-studio=new] .screen[data-compare93=under] .toast91{bottom:58px;max-height:calc(100% - 66px);}
+[data-studio=new] .toast91 #status{flex:1;margin:0;min-height:0;color:var(--text);}
+[data-studio=new] .sheet91 :is(.editing-column,.viewer,.timeline,.controls,#editor,#textPanel,#effects42Panel){display:block;padding:0;margin:0;border:0;background:transparent;}
+[data-studio=new] .sheet91 :is(#textPanel,#effects42Panel)[hidden]{display:none!important;}
+[data-studio=new] .home91{margin:4px 0;}
+[data-studio=new] .empty91{color:var(--muted);text-align:center;padding:14px;margin:0;}
+[data-studio=new] .timelinetools91{display:contents;}
+[data-studio=new] #clips{margin:8px 0 0;}
+[data-studio=new] .tabs91{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px;padding:6px 0;border-top:1px solid var(--border);}
+[data-studio=new] .tabs91 button{flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:0;min-height:52px;padding:4px 0;font-size:12px;border-color:transparent;background:transparent;color:var(--muted);}
+[data-studio=new] .tabs91 button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink);}
+[data-studio=new] .exportcard91{display:grid;gap:12px;padding-top:8px;}
+[data-studio=new] .exportcard91 .export-profile{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;}
+[data-studio=new] .exportcard91 .export-profile select{max-width:none;}
+[data-studio=new] #exportCard91 #export{width:100%;min-height:54px;justify-content:center;font-size:17px;justify-self:stretch;}
+/* On the Export screen the panel needs the room more than the timeline does. */
+[data-studio=new][data-tab=export] .stage91 .visual-timeline{display:none;}
+[data-studio=new] .stage91[data-full]{position:fixed;inset:0;z-index:20;background:#000;border:0;display:flex;flex-direction:column;padding:env(safe-area-inset-top) max(10px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));}
+[data-studio=new] .stage91[data-full] .screen{flex:1;min-height:0;height:auto;width:100%;}
+[data-studio=new] .stage91[data-full] :is(.visual-timeline,.grip91){display:none;}
+/* Phones: tighter bars and no time ruler, so that the picture gets the room and never
+   jumps when the address bar hides. The tools keep 160 px. Above 955 px it is at its largest anyway. */
+@media(max-height:700px),(max-height:955px) and (max-width:899px){[data-studio=new] .stage91{padding-bottom:0;}[data-studio=new] .playbar91{margin-top:1px;}[data-studio=new] .top-inner{padding-block:3px;}[data-studio=new] .tabs91{padding:2px 0;}[data-studio=new] .tabs91 button{min-height:46px;}html[data-studio=new]{--fold93:52px;--stage-h:min(480px,max(84px,100vh - 418px));--stage-h:min(480px,max(84px,100svh - 418px));}[data-studio=new] .sheet91{padding-top:2px;}[data-studio=new] .switch91{padding:0;}[data-studio=new] .chips91{padding:4px 0 2px;}[data-studio=new] .sheet91 :is(legend,h2,h3){margin-block:2px;}[data-studio=new] .visual-ruler{display:none;}[data-studio=new] .visual-timeline-rail[data-ruler=true]{--row91:0px;}}
+@media(max-width:350px){[data-studio=new] .top-inner{column-gap:4px;}[data-studio=new] .tabs91 button{font-size:11px;}}
+/* Side by side: a phone on its side, a tablet or a computer. */
+@media(min-width:900px),(orientation:landscape) and (max-height:520px){
+  [data-studio=new] #studioMain66{grid-template-columns:minmax(0,1fr) minmax(300px,400px);grid-template-rows:minmax(0,1fr) auto;column-gap:14px;}
+  [data-studio=new] .stage91:not([data-full]){grid-row:1/3;display:flex;flex-direction:column;min-height:0;border:0;}
+  [data-studio=new] .stage91 .screen,[data-studio=new] .stage91[data-noline] .screen,[data-studio=new] .stage91[data-sized] .screen{flex:1;min-height:0;height:auto;width:100%;}
+  [data-studio=new] .grip91{display:none;}
+}
+@media(prefers-reduced-motion:reduce){[data-studio=new] *{transition:none!important;animation:none!important;}}

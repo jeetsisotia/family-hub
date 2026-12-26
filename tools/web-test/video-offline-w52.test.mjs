@@ -5,7 +5,7 @@ import {mkdtemp,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {frameSchedule52,muxVideo52,encodeOffline52,encoderCandidates52,keyframes84} from '../../web/video-offline-export.mjs';
+import {frameSchedule52,muxVideo52,encodeOffline52,encoderCandidates52,keyframes84,h264SaysColour93,toneTable93,shifted93} from '../../web/video-offline-export.mjs';
 const plan=(fps=30)=>({width:64,height:48,duration:1,fps,videoBitrate:500000,segments:[{clip:{start:0,end:1},speed:1,projectStart:0,projectEnd:1}]});
 test('fixed timestamp schedule respects source trims, rates and sequence boundaries',()=>{
  const p={...plan(60),duration:2,segments:[{clip:{start:1,end:3},speed:2,projectStart:0,projectEnd:1},{clip:{start:4,end:4.5},speed:.5,projectStart:1,projectEnd:2}]};
@@ -22,9 +22,9 @@ for(const format of ['mp4','webm'])test('W52 '+format+' muxer produces decodable
   const packets=s.packets.map((q,i)=>({data:parseHex(q.data),timestamp:Math.round(i*1e6/p.fps),key:q.flags.includes('K')}));
   assert.equal(packets.length,60);assert.ok(packets.every((q,i)=>q.data.length===Number(s.packets[i].size)));
   const description=format==='mp4'?parseHex(s.streams[0].extradata):null;
-  const blob=muxVideo52(p,packets,{format,codec:'vp8',description});assert.equal((await verifyContainer55(blob,{format,audio:false})).format,format);await writeFile(output,new Uint8Array(await blob.arrayBuffer()));
+  const color={primaries:'bt709',transfer:'bt709',matrix:'bt709',fullRange:true},blob=muxVideo52(p,packets,{format,codec:'vp8',description,color});assert.equal((await verifyContainer55(blob,{format,audio:false})).format,format);await writeFile(output,new Uint8Array(await blob.arrayBuffer()));
   const info=JSON.parse(cmd('ffprobe',['-v','error','-count_frames','-show_streams','-show_format','-of','json',output]).toString());
-  assert.equal(info.streams.length,1);assert.equal(info.streams[0].width,64);assert.equal(info.streams[0].height,48);assert.equal(info.streams[0].nb_read_frames,'60');assert.equal(info.streams[0].r_frame_rate,'60/1');
+  assert.equal(info.streams.length,1);assert.equal(info.streams[0].width,64);assert.equal(info.streams[0].height,48);assert.equal(info.streams[0].nb_read_frames,'60');assert.equal(info.streams[0].r_frame_rate,'60/1');assert.equal(info.streams[0].color_range,format==='webm'?'pc':'tv','WebM says that its colours are full range; an MP4 label says limited');
   assert.ok(Math.abs(Number(info.format.duration)-1)<.03);cmd('ffmpeg',['-v','error','-i',output,'-f','null','-']);cmd('ffmpeg',['-v','error','-ss','0.8','-i',output,'-frames:v','1','-f','null','-']);
   assert.throws(()=>muxVideo52(p,packets.slice(1),{format,codec:'vp8',description}));
   assert.throws(()=>muxVideo52(p,packets,{format,codec:'vp8',description,limit:1}));
@@ -84,5 +84,30 @@ test('W84 only frames that decode on their own are listed as keyframes, whatever
   }
   const avcc=Uint8Array.of(1,100,0,40,255,225,0);
   for(const bad of [[0,0,0,9,0x65],[0,0,0,0],[0,0]])assert.throws(()=>keyframes84([{data:Uint8Array.from(bad)}],'avc',avcc),/Invalid AVC frame/);
+ }finally{await rm(dir,{recursive:true,force:true});}
+});
+
+test('W93 tones: the correction undoes the lighter greys Safari reads, and nothing else triggers it',()=>{
+  const table=toneTable93();
+  // Measured in WebKit 26.5 on macOS: stored 0,31,64,128,192,255 was read as 0,35,73,140,200,255.
+  for(const [read,stored] of [[0,0],[35,31],[73,64],[140,128],[200,192],[255,255]])assert.ok(Math.abs(table[read]-stored)<=1,read+' became '+table[read]);
+  assert.equal(shifted93([35,73,140,200]),true);
+  for(const greys of [[32,64,128,192],[29,62,126,189],[0,0,0,0],[25,56,119,185],[]])assert.equal(shifted93(greys),false);
+});
+
+test('W93 MP4 names the colour formula only when H.264 does not',{skip:!available},async()=>{
+ const dir=await mkdtemp(join(tmpdir(),'sarah-colr-'));try{
+  const p={...plan(30)},color={primaries:'bt709',transfer:'bt709',matrix:'bt709',fullRange:true};
+  for(const [name,extra,says] of [['none',[],false],['high',['-profile:v','high'],false],['baseline',['-profile:v','baseline'],false],['matrices',['-profile:v','high','-x264-params','cqm=jvt'],false],['range',['-x264-params','fullrange=on'],true],['labelled',['-x264-params','colorprim=smpte170m:transfer=smpte170m:colormatrix=smpte170m'],true]]){
+   const input=join(dir,name+'.mp4'),output=join(dir,name+'-out.mp4');
+   cmd('ffmpeg',['-v','error','-f','lavfi','-i','color=red:s=64x48:r=30:d=1','-an','-c:v','libx264','-bf','0','-g','30','-pix_fmt','yuv420p',...extra,'-y',input]);
+   const s=JSON.parse(cmd('ffprobe',['-v','error','-select_streams','v:0','-show_streams','-show_packets','-show_data','-of','json',input]).toString()),description=parseHex(s.streams[0].extradata);
+   assert.equal(h264SaysColour93(description),says,name);
+   const packets=s.packets.map((q,i)=>({data:parseHex(q.data),timestamp:Math.round(i*1e6/30),key:q.flags.includes('K')}));
+   const read=async color=>{const blob=muxVideo52(p,packets,{format:'mp4',description,color});assert.equal((await verifyContainer55(blob,{format:'mp4',audio:false})).format,'mp4');await writeFile(output,new Uint8Array(await blob.arrayBuffer()));return JSON.parse(cmd('ffprobe',['-v','error','-count_frames','-show_streams','-of','json',output]).toString()).streams[0];};
+   const got=await read(color);assert.equal(got.nb_read_frames,'30');assert.equal(got.color_space,name==='range'?undefined:says?'smpte170m':'bt709',name);if(name==='range')assert.equal(got.color_range,'pc');
+   if(name==='none')assert.equal((await read(null)).color_space,undefined,'no label without evidence');
+  }
+  for(const bad of [null,new Uint8Array(7),Uint8Array.from([1,100,0,40,255,225,0,4,103,100,0,40])])assert.equal(h264SaysColour93(bad),null);
  }finally{await rm(dir,{recursive:true,force:true});}
 });

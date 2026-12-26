@@ -22,7 +22,9 @@ const assets=new Map([
   ['/video-export-verify.mjs','text/javascript; charset=utf-8'],
   ['/video-offline-export.mjs','text/javascript; charset=utf-8'],
   ['/video-editor-core.mjs','text/javascript; charset=utf-8'],
+  ['/video-turn-reverse.mjs','text/javascript; charset=utf-8'],
   ['/video-draft.mjs','text/javascript; charset=utf-8'],
+  ['/video-autosave.mjs','text/javascript; charset=utf-8'],
   ['/video-draft-fingerprint.mjs','text/javascript; charset=utf-8'],
   ['/video-grade-advanced.mjs','text/javascript; charset=utf-8'],
   ['/video-grade-preview.mjs','text/javascript; charset=utf-8'],
@@ -140,10 +142,10 @@ try{
       await page.locator('#seek').evaluate(el=>{el.value='0';el.dispatchEvent(new Event('input',{bubbles:true}));});
       await page.waitForFunction(()=>{const v=document.querySelector('#player');return v.paused&&!v.seeking&&v.currentTime<.05;});
 
-      // Reversible preview-only slow/fast speed. Exact project-time seek still
-      // maps to original source coordinates, and edited export stays disabled.
+      // Reversible slow/fast speed. Exact project-time seek still
+      // maps to original source coordinates.
       await page.locator('#clipSpeed').selectOption('0.5');
-      assert.equal(await page.locator('#export').isDisabled(),true);
+      assert.equal(await page.locator('#export').isEnabled(),await page.evaluate(()=>typeof HTMLCanvasElement.prototype.captureStream==='function'&&typeof window.MediaRecorder?.isTypeSupported==='function'&&['video/mp4','video/webm'].some(t=>MediaRecorder.isTypeSupported(t))),'a steady speed exports wherever the browser can record');
       assert.equal(Number(await page.locator('#projectSeek').getAttribute('max')),6);
       await page.locator('#play').click();
       await page.waitForFunction(()=>{const v=document.querySelector('#player');return !v.paused&&v.playbackRate===.5&&v.currentTime>.15;});

@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {readFile,readdir} from 'node:fs/promises';
 import {runInNewContext} from 'node:vm';
@@ -64,7 +65,7 @@ test('W68 CI partitions cover every fixture exactly once and reject invalid case
  const {GROUPS68,SPLIT68,result68,selectCases68}=await import('./video-browser-matrix-w68.mjs'),{selectedEngines}=await import('./video-browser-engines.mjs');
  const workflow=await readFile(new URL('../../.github/workflows/video-export-w55.yml',import.meta.url),'utf8');
  const entries=[...workflow.matchAll(/\{group: ([^,]+), os: ([^,]+), case: '([^']+)'(?:, engine: ([a-z]+))?\}/g)].map(m=>({group:m[1],os:m[2],index:m[3],engine:m[4]}));
- assert.equal(entries.length,32);assert.equal(entries.length,[...workflow.matchAll(/^\s+- \{group:/gm)].length);
+ assert.equal(entries.length,33);assert.equal(entries.length,[...workflow.matchAll(/^\s+- \{group:/gm)].length);
  for(const group of Object.keys(GROUPS68)){
    assert.deepEqual(selectCases68(group),GROUPS68[group]);
    if(group==='smoke')continue; // separate mandatory smoke job
@@ -102,6 +103,8 @@ test('W68 CI partitions cover every fixture exactly once and reject invalid case
    assert.match(source,/headless:process\.env\.VIDEO_NATIVE_HEADED!=='1'/,name);
  }
  assert.match(workflow,/needs: \[regression, browser-smoke, browser\]/);
+ // The deployment's own list runs without ffmpeg, before it is installed.
+ assert.ok(workflow.indexOf('Check the web app as the deployment does')>0&&workflow.indexOf('Check the web app as the deployment does')<workflow.indexOf('install -y ffmpeg'));
  assert.match(workflow,/test "\$MATRIX" = success/);
 });
 
@@ -114,6 +117,11 @@ test('W68 fixture deadlines stop even when descendants retain the output pipes',
  const stalled=await runFixture68(process.execPath,['-e','const {spawn}=require("node:child_process");spawn(process.execPath,["-e","setTimeout(()=>{},8000)"],{stdio:"inherit"}).unref();console.log("fixture started");process.exit(0)'],{timeout:500,relay:false});
  assert.equal(result68('stalled',stalled).status,'failed');assert.match(stalled.error.message,/deadline exceeded/);assert.match(stalled.stdout,/fixture started/);
  assert.ok(performance.now()-started<5000,'descendant pipe must not block the release matrix');
+ // A browser runs in a group of its own. It must not go on beside the next case.
+ const apart=await runFixture68(process.execPath,['-e','const {spawn}=require("node:child_process");const c=spawn(process.execPath,["-e","setTimeout(()=>{},20000)"],{detached:true,stdio:"ignore"});console.log("apart "+c.pid);setTimeout(()=>{},20000)'],{timeout:700,relay:false});
+ const pid=Number(/apart (\d+)/.exec(apart.stdout)[1]);assert.equal(apart.signal,'SIGKILL');
+ let alive=true;for(let i=0;i<40&&alive;i++){try{process.kill(pid,0);const state=process.platform==='linux'?readFileSync('/proc/'+pid+'/stat','utf8'):'';alive=!/\) Z /.test(state);}catch{alive=false;}if(alive)await new Promise(r=>setTimeout(r,50));}
+ assert.equal(alive,false,'the separate process was stopped too');
  const noisy=await runFixture68(process.execPath,['-e','console.log("x".repeat(10000))'],{timeout:5000,maxBuffer:1024,relay:false});
  assert.match(noisy.error.message,/output limit/);assert.equal(result68('noisy',noisy).status,'failed');
 });
@@ -127,7 +135,7 @@ test('W88 a button keeps its text node when its words change or stay the same, s
 
 test('W89 WebKit clip joining uses the production export route, Chromium the recorder alone, with one set of file checks',async()=>{
  const text=await readFile(new URL('./browser-video-studio-sequence.mjs',import.meta.url),'utf8'),body=text.slice(text.indexOf('async function browserCheck('));
- assert.ok(body.includes("production=name==='WebKit',button=production&&!speedCase;bridged=!button;"));
+ assert.ok(body.includes("production=name==='WebKit',button=production||speedCase;bridged=!button;"));
  assert.ok(body.includes("if(button){\n      assert.equal(await page.locator('#fixtureSequence').count(),0,'the editor must be unmodified');\n      await page.locator('#export').click();"));
  assert.ok(text.includes("dataset.route==='production'\n      ?await renderExport82(")&&text.includes(':await recordSequence(plan,mime,'));
  assert.ok(body.includes("if(production)await page.locator('#fixtureSequence').evaluate(el=>{el.dataset.route='production';});"));
@@ -135,5 +143,6 @@ test('W89 WebKit clip joining uses the production export route, Chromium the rec
  assert.ok(body.includes('\n    const evidence=verifySequence(path);\n'));
  assert.ok(text.includes('is NOT proof of native Safari real-time'));
  // The button people press reaches the same function.
- assert.match(script.slice(script.indexOf("$('export').onclick=async()=>{"),script.indexOf("$('cancel').onclick=")),/await renderExport82\(project\(\),/);
+ assert.match(script.slice(script.indexOf("$('export').onclick=async()=>{"),script.indexOf("$('cancel').onclick=")),/await \(typeof exportThroughBreaks92==='function'\?exportThroughBreaks92:renderExport82\)\(project\(\),/);
+ assert.match(script.slice(script.indexOf('async function exportThroughBreaks92(')),/^[\s\S]{0,1500}return await renderExport82\(p,plan,mime,attempt\.signal,onProgress\);/);
 });

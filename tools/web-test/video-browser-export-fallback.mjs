@@ -24,3 +24,17 @@ export async function logExportPath82(page,label,{realtimeOnly=false}={}){
   const rows=realtimeOnly?['real time (no fallback on this route)']:[...(found.direct?[path(found.direct)]:[]),...found.queue.map((t,i)=>'queue '+(i+1)+': '+path(t))];
   console.log('EXPORT PATH',label,rows.length?rows.join(' | '):'nothing exported');return rows;
 }
+// Exact rendering normally goes first, so a slow or broken recording is never
+// made. These fixtures test the checks on that recording: until the recorder
+// takes its picture stream, the browser reports no exact sound encoder.
+export async function recorderFirst93(page){
+  await page.addInitScript(()=>{
+    let waiting=false;
+    addEventListener('click',e=>{if(e.target?.closest?.('#export'))waiting=true;},true);
+    const capture=HTMLCanvasElement.prototype.captureStream;
+    if(capture)HTMLCanvasElement.prototype.captureStream=function(...a){waiting=false;return capture.apply(this,a);};
+    if(typeof AudioEncoder!=='function')return;
+    const real=AudioEncoder.isConfigSupported.bind(AudioEncoder);
+    AudioEncoder.isConfigSupported=async config=>waiting?{supported:false,config}:real(config);
+  });
+}

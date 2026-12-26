@@ -206,11 +206,57 @@ export async function recordedFrameTimes88(blob,{format,signal}={}){
   }else fail('invalid output size or format.');
   return times.sort((a,b)=>a-b);
 }
-// At least two thirds of the requested pictures, and no visible freeze.
+// W92: what an untouched original gives away. Phones write the place of filming
+// into the movie description. Such boxes are renamed to 'free' at the same size,
+// so no picture or sound byte moves and players skip them.
+export async function inspectOriginal92(blob,{signal}={}){
+  const u32at=(b,p)=>((b[p]<<24)|(b[p+1]<<16)|(b[p+2]<<8)|b[p+3])>>>0,name=(b,p)=>String.fromCharCode(b[p],b[p+1],b[p+2],b[p+3]);
+  const has=b=>{const text=new TextDecoder('latin1').decode(b);return /\u00a9xyz|location\.ISO6709|loci|GPSL(atitude|ongitude)/.test(text);};
+  const edits=[];let codec=null,location=false,moov=null,steps=0;
+  for(let p=0;p+8<=blob.size;){
+    if(++steps>10000)fail('excessive original metadata.');
+    const x=mp4Header(new Uint8Array(await readBounded(blob.slice(p,Math.min(blob.size,p+16)).arrayBuffer(),signal)),p,blob.size);check(signal);
+    if(['moov','uuid','meta','udta'].includes(x.type)&&x.end-p<=MAX_METADATA){
+      const bytes=new Uint8Array(await readBounded(blob.slice(p,x.end).arrayBuffer(),signal));check(signal);
+      if(has(bytes))location=true;
+      if(x.type==='moov')moov={at:p,end:x.end,bytes,start:x.start-p};else edits.push({at:p,end:x.end,bytes,hide:[0]});
+    }else if(x.type==='moov')fail('oversized original metadata.');
+    p=x.end;
+  }
+  if(!moov)fail('missing original metadata.');
+  const b=moov.bytes,hide=[];
+  for(let p=moov.start;p+8<=b.length;){
+    const n=u32at(b,p),type=name(b,p+4);if(n<8||p+n>b.length)fail('invalid original metadata.');
+    if(['udta','meta','uuid'].includes(type))hide.push(p);
+    else if(type==='trak'){
+      for(let q=p+8;q+8<=p+n;){const k=u32at(b,q),t=name(b,q+4);if(k<8||q+k>p+n)fail('invalid original track.');if(['udta','meta','uuid'].includes(t))hide.push(q);q+=k;}
+      const track=b.subarray(p,p+n),text=new TextDecoder('latin1').decode(track),stsd=text.indexOf('stsd');
+      if(/hdlr[\s\S]{8}vide/.test(text)&&stsd>0)codec??=name(track,stsd+16);
+    }
+    p+=n;
+  }
+  if(!location)return {location,codec,blob};
+  edits.push({at:moov.at,end:moov.end,bytes:b,hide});edits.sort((x,y)=>x.at-y.at);
+  const parts=[];let from=0;
+  for(const e of edits){for(const p of e.hide)e.bytes.set([0x66,0x72,0x65,0x65],p+4);
+    // A renamed box still holds the words, so blank them too.
+    for(const p of e.hide)e.bytes.fill(0,p+8,p+u32at(e.bytes,p)||e.bytes.length);
+    if(has(e.bytes))fail('location could not be removed.');parts.push(blob.slice(from,e.at),e.bytes);from=e.end;}
+  parts.push(blob.slice(from));const clean=new Blob(parts,{type:blob.type});if(clean.size!==blob.size)fail('original size changed.');
+  return {location,codec,blob:clean};
+}
+// Longest time one picture stays up within half a second of a moment.
+export function longestPause92(times,at){
+  let longest=0;for(let i=1;i<times.length;i++)if(times[i]>=at-.5&&times[i-1]<=at+.5)longest=Math.max(longest,times[i]-times[i-1]);
+  return longest||Math.max(0,times.at(-1)-times.at(-2));
+}
+// At least two thirds of the requested pictures, and no visible freeze. A file
+// called 60 FPS must hold 95% of them, or it is rendered exactly or refused.
 export function verifyRecordedFrames88(times,{duration,fps=30}){
   let gap=0;for(let i=1;i<times.length;i++)gap=Math.max(gap,times[i]-times[i-1]);
   const edge=times.length?Math.max(times[0],duration-times.at(-1)):duration;
-  if(times.length<Math.floor(duration*fps*2/3)||gap>.25||edge>.4)
+  const fast=fps>30;
+  if(times.length<Math.floor(duration*fps*(fast?.95:2/3))||gap>(fast?.1:.25)||edge>.4)
     throw new Error('The recording lost pictures ('+times.length+' of '+Math.round(duration*fps)+' frames, longest freeze '+Math.max(gap,edge).toFixed(2)+' s). No file was saved.');
   return {frames:times.length,gap,edge};
 }
@@ -298,6 +344,13 @@ export function compatibilityPreset55({duration,recording,disk,offlineAudioForma
   // Only a caller-verified video AND audio encoder combination is eligible.
   if(duration<=60&&['mp4','webm'].includes(offlineAudioFormat))return {engine:'offline-audio',profile:'compact',format:offlineAudioFormat,fps:30,bitrate:0,audioBitrate:128000,encoder:'auto',mode:'encode'};
   return null;
+}
+// What the saved file really contains decides this, not what was asked for.
+export function compatibility90(report){
+  if(!report)return '';
+  const video=String(report.videoCodec),audio=report.audioCodec==null?null:String(report.audioCodec);
+  if(/^(avc1|avc3|h\.?264)/i.test(video)&&(audio===null||/^(mp4a|aac)/i.test(audio)))return 'H.264'+(audio?' and AAC':'')+': the most widely supported format.';
+  return 'This browser could not make an H.264 and AAC video. iPhone Photos, WhatsApp and some Windows apps may not open this file. Play it where you need it before deleting anything.';
 }
 export function verificationLabel55(report){
   return report?'Verified container · '+report.videoCodec+' · '+(report.audioCodec??'no audio')+' · start/end seek checked':'';

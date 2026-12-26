@@ -13,7 +13,7 @@ import {spawnSync} from 'node:child_process';
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url),{chromium,webkit}=require('playwright');
 const w59=process.argv.includes('--w59'),system=process.argv.includes('--system-chromium'),temp=await mkdtemp(join(tmpdir(),'sarah-audio-'));
-const assets=new Set(['video-studio.html','video-studio.css','video-studio.mjs','video-export-verify.mjs','video-offline-export.mjs','video-editor-core.mjs','video-draft.mjs',
+const assets=new Set(['video-studio.html','video-studio.css','video-studio.mjs','video-export-verify.mjs','video-offline-export.mjs','video-editor-core.mjs','video-turn-reverse.mjs','video-draft.mjs','video-autosave.mjs',
  'video-draft-fingerprint.mjs','video-grade-advanced.mjs','video-grade-preview.mjs','video-grade-worker.mjs',
  'video-auto-edit.mjs','video-auto-edit-apply.mjs','video-auto-edit-sampler.mjs']);
 const server=createServer(async(req,res)=>{
@@ -74,6 +74,12 @@ try{
     const clipReady=async()=>{try{await page.waitForFunction(()=>!document.querySelector('#clipApplyAudio').matches(':disabled'));}
        catch(error){const info=await page.evaluate(()=>{const v=document.querySelector('#player');return {status:document.querySelector('#status').textContent,ready:v.readyState,time:v.currentTime,seeking:v.seeking,editorDisabled:document.querySelector('#editor').disabled};});throw Error('Audio edit preview unavailable: '+JSON.stringify({engine:name,width,...info}),{cause:error});}};
     await clipReady();await assertBluePreview();
+    // A muted clip keeps its picture: when an edit draws it again, and while it plays.
+    {const lit=async n=>{await page.waitForTimeout(400);try{await assertBluePreview();}catch(error){throw Error('Muted clip, '+n+', '+name+' '+width+': '+error.message);}};
+     assert.equal(await page.locator('#player').evaluate(v=>v.muted),true);
+     for(const v of ['5','0'])await page.evaluate(v=>{const e=document.querySelector('#exposure');e.value=v;for(const t of ['input','change'])e.dispatchEvent(new Event(t,{bubbles:true}));},v);
+     await lit('after a colour change');await page.evaluate(()=>document.querySelector('#play').click());await lit('playing');await page.evaluate(()=>document.querySelector('#play').click());await lit('stopped');
+     await page.locator('#undo').click();await clipReady();await page.locator('#undo').click();await clipReady();}
     if(w59){
       await clipReady();await page.locator('#clipMute').uncheck();await page.locator('#clipApplyAudio').click();
       await page.locator('#audioTracks button').nth(1).click();

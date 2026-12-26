@@ -9,7 +9,7 @@ import {createRequire} from 'node:module';
 const {chromium,webkit}=createRequire(import.meta.url)('playwright');
 const tmp=await mkdtemp(join(tmpdir(),'sarah-media-w61-'));
 const a=join(tmp,'camera.mp4'),b=join(tmp,'copy.mp4');
-const assets=new Set(['video-studio.html','video-studio.css','video-studio.mjs','video-editor-core.mjs','video-export-verify.mjs','video-offline-export.mjs','video-draft.mjs','video-draft-fingerprint.mjs','video-grade-advanced.mjs','video-grade-preview.mjs','video-grade-worker.mjs','video-auto-edit.mjs','video-auto-edit-apply.mjs','video-auto-edit-sampler.mjs']);
+const assets=new Set(['video-studio.html','video-studio.css','video-studio.mjs','video-editor-core.mjs','video-turn-reverse.mjs','video-export-verify.mjs','video-offline-export.mjs','video-draft.mjs','video-autosave.mjs','video-draft-fingerprint.mjs','video-grade-advanced.mjs','video-grade-preview.mjs','video-grade-worker.mjs','video-auto-edit.mjs','video-auto-edit-apply.mjs','video-auto-edit-sampler.mjs']);
 const server=createServer(async(req,res)=>{
  const name=req.url.slice(1);if(req.method!=='GET'||!assets.has(name)){res.writeHead(404).end();return;}
  try{res.writeHead(200,{'Content-Type':name.endsWith('.html')?'text/html':name.endsWith('.css')?'text/css':'text/javascript','Cache-Control':'no-store'});res.end(await readFile(new URL('../../web/'+name,import.meta.url)));}catch{res.end();}
@@ -25,8 +25,14 @@ try{
    for(const width of [390,1280]){
     const page=await browser.newPage({viewport:{width,height:844},isMobile:width===390,hasTouch:width===390,acceptDownloads:true}),errors=[];
     page.on('pageerror',e=>errors.push(e.message));await page.route('**/*',r=>(r.request().url().startsWith(origin+'/')||r.request().url().startsWith('blob:'+origin+'/'))?r.continue():r.abort());
+    // The first player for the import and the first for the preview never answer, as
+    // Safari's sometimes does: the app tries again by itself. Only on the phone size.
+    if(width===390)await page.addInitScript(()=>{const src=Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype,'src'),load=HTMLMediaElement.prototype.load,silent=new WeakSet(),kinds=new Set();window.stalled93=kinds;
+      Object.defineProperty(HTMLMediaElement.prototype,'src',{...src,set(url){const kind=this.id==='player'?'preview':'import';if(this.tagName==='VIDEO'&&url&&!kinds.has(kind)){kinds.add(kind);silent.add(this);return;}silent.delete(this);src.set.call(this,url);}});
+      HTMLMediaElement.prototype.load=function(){if(!silent.has(this))load.call(this);};});
     await page.goto(origin+'/video-studio.html');await page.locator('#files').setInputFiles([a,b]);
-    await page.waitForFunction(()=>!document.querySelector('#editor').disabled&&document.querySelectorAll('#clips li').length===2);
+    await page.waitForFunction(()=>!document.querySelector('#editor').disabled&&document.querySelectorAll('#clips li').length===2,null,{timeout:45000});
+    if(width===390){await page.waitForFunction(()=>!document.querySelector('#play').disabled,null,{timeout:30000});assert.deepEqual(await page.evaluate(()=>[...stalled93].sort()),['import','preview'],'both players were silent once');}
     await page.locator('#mediaPanel61 summary').click();await page.locator('#mediaSearch61').fill('camera');
     assert.match(await page.locator('#mediaSummary61').innerText(),/1 of 2 sources/);
     await page.locator('#mediaBinName61').fill('Camera A');await page.locator('#mediaBinApply61').click();

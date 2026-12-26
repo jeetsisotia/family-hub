@@ -1,0 +1,72 @@
+// W93 project gallery: several kept projects with a picture and a name; opening,
+// renaming, starting and deleting them never loses or mixes the others.
+import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {spawnSync} from 'node:child_process';
+import {createRequire} from 'node:module';
+const {chromium,webkit}=createRequire(import.meta.url)('playwright'),temp=await mkdtemp(join(tmpdir(),'sarah-gallery-')),web=new URL('../../web/',import.meta.url);
+const server=createServer(async(req,res)=>{const name=req.url.slice(1).split('?')[0];if(!/^video-[\w-]+\.(html|css|mjs)$/.test(name)){res.writeHead(404).end();return;}
+ try{const body=await readFile(new URL(name,web));res.writeHead(200,{'Content-Type':name.endsWith('.html')?'text/html':name.endsWith('.css')?'text/css':'text/javascript','Cache-Control':'no-store'});res.end(body);}catch{res.writeHead(404).end();}});
+let failed=0;
+try{
+ for(const [name,source] of [['red','color=red'],['blue','color=blue']]){const r=spawnSync('ffmpeg',['-nostdin','-loglevel','error','-y','-f','lavfi','-i',source+':s=320x180:r=30:d=2','-c:v','libx264','-bf','0','-pix_fmt','yuv420p',join(temp,name+'.mp4')]);assert.equal(r.status,0,String(r.stderr));}
+ await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
+ const origin='http://127.0.0.1:'+server.address().port,only=process.env.VIDEO_ENGINE;
+ await Promise.all([['Chromium',chromium],['WebKit',webkit]].filter(([n])=>!only||only===n.toLowerCase()).map(async([name,engine])=>{
+  const context=await engine.launchPersistentContext(join(temp,'profile-'+name),{headless:process.env.VIDEO_NATIVE_HEADED!=='1',viewport:{width:390,height:844}});
+  try{
+   const page=await context.newPage(),errors=[],asked=[];page.on('pageerror',e=>errors.push(e.message));let answer=true;page.on('dialog',d=>{asked.push(d.type()==='beforeunload'?'leaving':d.message());void(answer?d.accept():d.dismiss());});
+   // Lets a test make this browser refuse to store projects, as a full or failing disk does.
+   await page.addInitScript(()=>{const put=IDBObjectStore.prototype.put;IDBObjectStore.prototype.put=function(...x){const r=put.apply(this,x);if(window.refuse93&&this.name==='projects')queueMicrotask(()=>this.transaction.abort());return r;};});
+   const ready=()=>page.waitForFunction(()=>!document.querySelector('#play').disabled),rows=()=>page.evaluate(()=>[...document.querySelectorAll('#galleryList93 li')].map(li=>({open:li.dataset.open==='true',name:li.querySelector('input').value,facts:li.querySelector('p').textContent,cover:li.querySelector('.cover93').style.backgroundImage.startsWith('url("data:image/jpeg')})));
+   const settle=async(want,what)=>{let got;for(let i=0;i<60;i++){got=await rows();if(want(got))return got;await page.waitForTimeout(150);}assert.fail(what+': '+JSON.stringify(got));};
+   const show=()=>page.evaluate(()=>{for(let e=document.querySelector('#gallery93');e;e=e.parentElement)if(e.tagName==='DETAILS')e.open=true;}),rename=text=>page.evaluate(text=>{const e=document.querySelector('#galleryList93 li[data-open=true] input');e.value=text;e.dispatchEvent(new Event('change',{bubbles:true}));},text);
+   await page.goto(origin+'/video-studio.html');await page.waitForFunction(()=>document.querySelector('#autosaveState90').textContent==='on');assert.equal(await page.locator('#galleryList93 li').count(),0);assert.equal(await page.locator('#galleryEmpty93').getAttribute('hidden'),null,'says that nothing is saved yet');
+   await page.setInputFiles('#files',join(temp,'red.mp4'));await ready();
+   // The first automatic save moves nothing: a button that jumps away from the finger is a missed tap.
+   for(const width of [390,1280]){
+    await page.setViewportSize({width,height:844});await page.evaluate(()=>{document.querySelector('#export51Controls').open=true;});await page.waitForTimeout(300);
+    const moved=await page.evaluate(async()=>{const ids=['exportRun51','trim','undo'],at=()=>ids.map(i=>Math.round(document.getElementById(i).getBoundingClientRect().top+scrollY)).join(),first=at(),seen=[];
+     const t=performance.now();while(performance.now()-t<(document.querySelectorAll('#galleryList93 li').length?700:12000)){if(at()!==first&&!seen.includes(at()))seen.push(at());await new Promise(requestAnimationFrame);}
+     return {first,seen,saved:document.querySelectorAll('#galleryList93 li').length};});
+    assert.deepEqual([moved.seen,moved.saved],[[],1],name+' '+width+' buttons moved from '+moved.first+' to '+moved.seen);
+   }
+   await page.setViewportSize({width:390,height:844});await page.evaluate(()=>{document.querySelector('#export51Controls').open=false;});await show();
+   await settle(r=>r.length===1&&r[0].open&&r[0].cover,'the first project with its picture');await rename('Holiday <b>');await settle(r=>r[0].name==='Holiday <b>','the name');
+   // A change afterwards keeps the name and the picture.
+   await page.locator('#end').fill('1.5');await page.locator('#trim').click();const [first]=await settle(r=>/0:01/.test(r[0].facts),'the new length');assert.equal(first.name,'Holiday <b>');assert.equal(first.cover,true);
+   // A new project leaves the first one alone.
+   await Promise.all([page.waitForNavigation(),page.locator('#galleryNew93').click()]);await settle(r=>r.length===1&&!r[0].open,'an empty editor');
+   assert.equal(await page.locator('#continue90').isVisible(),false,'a new project is not interrupted');assert.equal(await page.locator('#duration').textContent(),'0:00 total');
+   await page.setInputFiles('#files',join(temp,'blue.mp4'));await ready();await show();await settle(r=>r.length===2&&r[0].open&&r[0].cover&&!r[1].open,'two projects');
+   // The older one opens, not the newest.
+   await Promise.all([page.waitForNavigation(),page.locator('#galleryList93 li[data-open=false] button',{hasText:'Open'}).click()]);await ready();
+   assert.match(await page.locator('#clips').textContent(),/red\.mp4/);await show();await settle(r=>r.length===2&&r.find(x=>x.open)?.name==='Holiday <b>','the older one is open');
+   assert.deepEqual(asked,[],'nothing had to be confirmed, because everything was saved');
+   // A save that failed is not a saved edit, also when an older copy of it is complete:
+   // opening another project asks, "no" stays, and leaving the page asks too.
+   const word=()=>page.locator('#autosaveState90').textContent(),until=async(re,what)=>{for(let i=0;i<120;i++){if(re.test(await word()))return;await page.waitForTimeout(100);}assert.fail(what+': '+await word());};
+   await until(/^saved/,'saved before the test');await page.evaluate(()=>{window.refuse93=true;window.stay93=true;});
+   await page.locator('#end').fill('1');await page.locator('#trim').click();await until(/^not saved/,'the failed save is shown');
+   answer=false;await page.locator('#galleryList93 li[data-open=false] button',{hasText:'Open'}).click();await page.waitForTimeout(1500);
+   assert.deepEqual([asked.length,/not fully saved/.test(asked[0]),await page.evaluate(()=>window.stay93)],[1,true,true],'an unsaved edit was left without asking');
+   const left=()=>page.evaluate(()=>!dispatchEvent(new Event('beforeunload',{cancelable:true})));assert.equal(await left(),true,'leaving the page did not ask');
+   // It is tried again by itself, without another change.
+   await page.evaluate(()=>{window.refuse93=false;});await until(/^saved/,'the save is tried again');assert.equal(await left(),false);await settle(r=>/0:01/.test(r.find(x=>x.open).facts),'the newest edit is stored');
+   // Another tab stored a newer version over this one: what is open here is not on the device any more.
+   const store=change=>page.evaluate(change=>new Promise((yes,no)=>{const r=indexedDB.open('sarah-video-autosave90');r.onerror=no;r.onsuccess=()=>{const db=r.result,tx=db.transaction('projects','readwrite'),all=tx.objectStore('projects');
+    all.getAll().onsuccess=e=>{const row=e.target.result.sort((a,b)=>b.time-a.time)[0];row.revision+=change;all.put(row);};tx.oncomplete=()=>{db.close();yes();};};}),change);
+   asked.length=0;await store(1);await page.locator('#galleryList93 li[data-open=false] button',{hasText:'Open'}).click();await page.waitForTimeout(1500);
+   assert.deepEqual([asked.length,await page.evaluate(()=>window.stay93)],[1,true],'a version replaced by another tab was left without asking');await store(-1);
+   answer=true;asked.length=0;
+   // Deleting the other one keeps the open project.
+   await page.locator('#galleryList93 li[data-open=false] button',{hasText:'Delete'}).click();await settle(r=>r.length===1&&r[0].open,'only the open one');assert.equal(asked.length,1);
+   await page.reload();await page.locator('#continue90').waitFor({state:'visible'});await page.locator('#continueOpen90').click();await ready();assert.match(await page.locator('#clips').textContent(),/red\.mp4/);
+   assert.deepEqual(errors,[]);console.log('PASS',name,'project gallery');
+  }catch(e){failed++;console.log('FAIL',engine===webkit?'WebKit':'Chromium',String(e.stack??e).slice(0,700));}finally{await context.close();}
+ }));
+}finally{if(server.listening)await new Promise(resolve=>server.close(resolve));await rm(temp,{recursive:true,force:true});}
+process.exitCode=failed?1:0;

@@ -171,7 +171,9 @@ test('source lifecycle is tied to retained history and manual clear retains curr
  assert.match(html,/id="import-panel" hidden/);
  assert.doesNotMatch(script,/LIMITS\.(files|clips)/);
  assert.match(script,/if\(sources.has\(id\)\)throw new Error\('Source ID collision/);
- assert.match(script,/loadVideo\(probe,url,controller.signal,\$\('cancelImport'\)\?null:12000\)/);
+ // With a Cancel button no deadline ends an import: the last try has none.
+ assert.match(script,/for\(const limit of \$\('cancelImport'\)\?\[8000,12000,null\]:\[12000\]\)\{\s*try\{await loadVideo\(probe,url,controller\.signal,limit\);break;\}/);
+ assert.match(script,/if\(controller\.signal\.aborted\|\|limit===null\|\|/);
 });
 test('project preview advances only in current run, stops at end or stale transition, and scrubs source offsets',async()=>{
  const {runInNewContext}=await import('node:vm');
@@ -261,7 +263,7 @@ test('project ratio controls use the same validated project state and frame fit 
  for(const v of ['source','16:9','9:16','1:1','4:5'])assert.ok(html.includes('value="'+v+'"'));
  assert.match(css,/\.frame-control select\s*\{[^}]*min-height:44px/);
  assert.match(script,/projectFrameSize\(p,c,/);
- assert.match(script,/fitFrame\(video.videoWidth,video.videoHeight,dest.width,dest.height\)/);
+ assert.match(script,/clipFit93\(clip,video.videoWidth,video.videoHeight,dest.width,dest.height\)/);
  const c={id:'c1',source:{id:'s1',type:'video/mp4',name:'sample',size:100,duration:2,width:320,height:180}};
  let p={clips:[c]},busy=false,committed=0,stopped=0,synced=0;
  const control={value:'9:16',addEventListener(event,handler){this[event]=handler;}};
@@ -1741,8 +1743,9 @@ test('cancelled native audio export drains before new export without overlapping
  const old=ctx.localAudioWork(()=>{track();return new Promise(resolve=>{release=()=>{active--;resolve('old private audio');};});},first.signal);
  const cancelled=assert.rejects(old,/cancelled/);
  await new Promise(resolve=>setImmediate(resolve));first.abort();await cancelled;
+ const said=[];ctx.status=text=>said.push(text);assert.match(script,/localExportAudioWork\(operation,signal,drainTimeout=60000\)/);
  const fresh=ctx.localExportAudioWork(()=>{track();active--;return 'new audio';},second.signal);
- await new Promise(resolve=>setImmediate(resolve));assert.equal(created,1);assert.equal(active,1);
+ await new Promise(resolve=>setImmediate(resolve));assert.equal(created,1);assert.equal(active,1);assert.match(said.join(),/starts right after/,'the wait is explained');
  release();assert.equal(await fresh,'new audio');assert.equal(created,2);assert.equal(max,1);assert.equal(active,0);
 });
 
@@ -2026,10 +2029,11 @@ test('W37 outgoing dissolve sampler uses previous playback clock and releases fr
  const ctx={editorCore:m,clipSpeed:m.clipSpeed,sources:new Map([['a',{url:'blob:a'}]]),AbortController,setTimeout,clearTimeout,
   document:{createElement:tag=>{if(tag==='video')return probe;const image={};images.push(image);return image;}},loadVideo:async()=>{},seekVideo:async(p,t)=>{p.currentTime=t;times.push(t);},
   signalCheck:s=>{if(s?.aborted)throw Error('cancelled');},acquireDecoderFrame81:async v=>({source:v,release(){}}),drawFrame:(v,_s,c,tr,skip)=>{assert.equal(c,previous);assert.equal(tr,null);assert.equal(skip,true);return true;},
+  inFrame92:(t,end)=>Math.min(end-1e-6,t+.001),pictureTimes92:async()=>null,rightPicture92:async()=>{},
   decodeOverlayImage:async()=>{throw Error('Generated dissolve must not require the image decoder.');},unload:()=>unloaded++};
  runInNewContext(script.slice(script.indexOf('async function prepareDissolveFrames('),script.indexOf('let layerSelection=')),ctx);
  const result=await ctx.prepareDissolveFrames(previous,incoming,640,360,new AbortController().signal);
- assert.equal(result.duration,1);assert.equal(result.frames.length,12);assert.equal(times[0],6);assert.ok(Math.abs(times.at(-1)-(6+11/6))<1e-9);assert.equal(unloaded,1);
+ assert.equal(result.duration,1);assert.equal(result.frames.length,12);assert.ok(Math.abs(times[0]-6.001)<1e-9);assert.ok(Math.abs(times.at(-1)-(6.001+11/6))<1e-9);assert.equal(unloaded,1);
  assert.equal(new Set(result.frames.map(f=>f.image)).size,12);
  assert.ok(result.frames.every(f=>f.image.width===320&&f.image.height===180));
  result.frames.forEach(f=>f.close());assert.ok(images.every(i=>i.width===1&&i.height===1));
