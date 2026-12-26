@@ -45,4 +45,4 @@ jobs:
         env:
           FFMPEG_SHA256: ${{ needs.native-tools.outputs.ffmpeg }}
           FFPROBE_SHA256: ${{ needs.native-tools.outputs.ffprobe }}
-      - run: for i in 1 2; do node tools/web-test/engine-jump.mjs "$RUNNER_TEMP/clip.mp4" 40; done
+      - run: for i in 1 2; do node tools/web-test/engine-jump.mjs "$RUNNER_TEMP/clip.mp4" 80; done
