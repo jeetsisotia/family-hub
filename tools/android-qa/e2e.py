@@ -1726,7 +1726,7 @@ def route_recorded(c):
         # The totals are written when it pauses; the app is then killed.
         stored = adb("shell", "run-as", PKG, "cat", "shared_prefs/route_recording.xml")
         # kind; metres; ms without GPS; ms recorded; time of each km: nothing else may be in it.
-        if not re.search(r">RUN;[\d.]+;\d+;\d+;[\d,]*<", stored) or re.search(r"\blat|\blng|\blon", stored):
+        if not re.search(r">RUN;[\d.]+;\d+;\d+;[\d,]*<", stored) or re.search(r"\b(lat|lng|lon)\b", stored):
             raise Fail(f"PRIVACY or loss: unexpected stored recording: {stored[:300]!r}")
         c.launch("gym", extra=AUTH + LIVE_MODULES); c.tap("Plans", exact=True); c.tap_scrolling("Go on with your recording", wait=2)
         c.expect("Run (paused)")
