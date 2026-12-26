@@ -18,6 +18,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.MetadataChanges
+import kotlinx.coroutines.tasks.await
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -132,8 +133,27 @@ object StepTracker {
         return true
     }
 
-    fun waterGoal(ctx: Context): Int = prefs(ctx).getInt(KEY_WATER_GOAL, 8)
-    fun setWaterGoal(ctx: Context, glasses: Int) = prefs(ctx).edit().putInt(KEY_WATER_GOAL, glasses.coerceIn(1, 20)).apply()
+    /**
+     * The goal belongs to the account. Up to Build 378 one goal was kept for the whole phone; it goes to the account that was signed in at
+     * the first start after the update, and nobody else gets it.
+     */
+    @Synchronized
+    fun waterGoal(ctx: Context): Int {
+        val uid = session(ctx)?.uid ?: return 8
+        val p = accountPrefs(ctx, uid)
+        if (!p.contains(KEY_WATER_GOAL)) {
+            val old = prefs(ctx)
+            val inherited = if (old.contains(KEY_WATER_GOAL) && !old.contains("waterGoalOwner")) old.getInt(KEY_WATER_GOAL, 8).coerceIn(1, 20) else 8
+            old.edit().putString("waterGoalOwner", old.getString("waterGoalOwner", uid)).apply()
+            p.edit().putInt(KEY_WATER_GOAL, inherited).apply()
+        }
+        return p.getInt(KEY_WATER_GOAL, 8)
+    }
+
+    fun setWaterGoal(ctx: Context, glasses: Int) {
+        waterGoal(ctx)      // settles first whose the old goal was
+        currentPrefs(ctx)?.edit()?.putInt(KEY_WATER_GOAL, glasses.coerceIn(1, 20))?.apply()
+    }
 
     fun showInBar(ctx: Context): Boolean = currentPrefs(ctx)?.getBoolean(KEY_IN_BAR, false) == true
     fun setShowInBar(ctx: Context, on: Boolean) {
@@ -356,6 +376,32 @@ object StepTracker {
         if (uid.isBlank()) return 0
         val cached = cachedWater(ctx, uid, day)
         return WaterSync.merge(uid, day, cached.water, cached.operations, waterQueue(ctx, uid)).water
+    }
+
+    /** [glasses] per day, null = nothing recorded. [complete] is false when a day could only be read from this phone. */
+    data class WaterDays(val glasses: List<Long?>, val complete: Boolean)
+
+    /** Earlier days of the private water log, one small read each. Changes still waiting on this phone are included. */
+    suspend fun waterOn(ctx: Context, uid: String, dates: List<java.time.LocalDate>): WaterDays {
+        val app = ctx.applicationContext
+        val log = FirebaseFirestore.getInstance().collection("users").document(uid.ifBlank { return WaterDays(dates.map { null }, false) }).collection("activity")
+        var complete = true
+        val glasses = dates.map { date ->
+            val day = date.format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE)
+            val saved: WaterSync.Result = try {
+                val row = kotlinx.coroutines.withTimeout(8_000L) { log.document(day).get().await() }
+                if (row.metadata.isFromCache) complete = false
+                val done = (row.get("_waterOperations") as? Map<*, *>).orEmpty().entries.mapNotNull { (k, v) -> if (k is String && v is Number) k to v.toLong() else null }.toMap()
+                WaterSync.Result((row.get("water") as? Number)?.toInt() ?: 0, done)
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException && e !is kotlinx.coroutines.TimeoutCancellationException) throw e
+                complete = false
+                cachedWater(app, uid, day)
+            }
+            // A count of 0 means that the glasses were taken back: nothing is recorded then.
+            WaterSync.merge(uid, day, saved.water, saved.operations, waterQueue(app, uid)).water.toLong().takeIf { it > 0 }
+        }
+        return WaterDays(glasses, complete)
     }
 
     @Synchronized

@@ -1494,7 +1494,7 @@ def interval_timer_saved_once(c):
     for label in ("Work, s", "Rest, s", "Rounds"):
         c.fill(label, "1", clear=True)
     c.tap("Start", exact=True, wait=9)
-    c.expect("All 1 rounds", wait=10); c.snap("done")
+    c.expect("Save to my workouts", wait=10); c.expect("1 round", wait=5); c.snap("done")
     c.tap("Save to my workouts", exact=True, wait=3)
     wait_until(lambda: len(mine()) == 1, 20, "the finished workout was not saved exactly once", c)
     if mine()[0]["_scope"] != "private":

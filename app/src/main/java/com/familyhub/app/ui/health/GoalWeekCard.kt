@@ -1,0 +1,67 @@
+package com.familyhub.app.ui.health
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.familyhub.app.core.theme.GlassCard
+import com.familyhub.app.health.GoalWeek
+import com.familyhub.app.health.StepTracker
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.TextStyle
+import java.util.Locale
+
+/** Which of the last seven days reached the step and the water goal. */
+@Composable
+internal fun GoalWeekCard(uid: String, stepGoal: Int, waterGoal: Int, waterToday: Int, now: Long, revision: Long, zone: ZoneId) {
+    val ctx = LocalContext.current
+    val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    val dates = remember(today) { (6 downTo 0).map { today.minusDays(it.toLong()) } }
+    val steps = remember(uid, today, zone, revision) { StepTracker.recordedDays(ctx, 7, now, uid).map { it.second } }
+    // Read once per day and account; today's glasses come live from the counter above.
+    var earlier by remember(uid, today) { mutableStateOf<List<Long?>?>(null) }
+    var incomplete by remember(uid, today) { mutableStateOf(false) }
+    LaunchedEffect(uid, today) {
+        val result = StepTracker.waterOn(ctx, uid, dates.dropLast(1))
+        earlier = result.glasses; incomplete = !result.complete
+    }
+    GlassCard(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Goals, last 7 days", style = MaterialTheme.typography.titleMedium)
+            WeekRow("Steps", GoalWeek(stepGoal.toLong(), steps), dates)
+            earlier?.let { WeekRow("Water", GoalWeek(waterGoal.toLong(), it + waterToday.toLong().takeIf { n -> n > 0 }), dates) }
+            if (incomplete) Text("Water from other devices could not be read now.", style = MaterialTheme.typography.labelSmall)
+            Text("✓ reached   · below   – nothing recorded   ○ today. Compared with your goals as they are now.", style = MaterialTheme.typography.labelSmall)
+        }
+    }
+}
+
+@Composable
+private fun WeekRow(name: String, week: GoalWeek, dates: List<LocalDate>) {
+    if (week.days.size != dates.size) return
+    Column(Modifier.clearAndSetSemantics { contentDescription = "$name goal reached on ${week.text()}" }) {
+        Text("$name: ${week.text()}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+            dates.forEachIndexed { i, d ->
+                val mark = week.marks[i]
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(d.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.ENGLISH), style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                    Text(
+                        when (mark) { GoalWeek.Mark.REACHED -> "✓"; GoalWeek.Mark.BELOW -> "·"; GoalWeek.Mark.NONE -> "–"; GoalWeek.Mark.TODAY_OPEN -> "○" },
+                        fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+                        color = if (mark == GoalWeek.Mark.REACHED) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+        }
+    }
+}

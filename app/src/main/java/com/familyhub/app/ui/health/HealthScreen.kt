@@ -483,6 +483,8 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                 }
             }
 
+            item { GoalWeekCard(env.uid, goal, waterGoal, water, now, activity.revision, zone) }
+
             // Medicines
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
