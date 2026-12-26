@@ -13,6 +13,40 @@ object StoredMerge {
         for ((k, v) in data) if (v === Removed) out.remove(k) else out[k] = v
         return out
     }
+    /**
+     * The whole record written when it moves between "Family" and "Only me": the newest stored copy with the save joined into it.
+     * Maps are joined key by key, as a merge save does, so a dose, a pack or a date recorded by someone else while the form was
+     * open is kept and not replaced by the older map the form still holds. The shares of a split are one answer: replaced whole.
+     */
+    fun moved(stored: Map<String, Any?>, data: Map<String, Any?>): Map<String, Any?> {
+        fun join(a: Map<*, *>, b: Map<*, *>): Map<String, Any?> {
+            val out = LinkedHashMap<String, Any?>()
+            for ((k, v) in a) out[k.toString()] = v
+            for ((k, v) in b) {
+                val key = k.toString(); val old = out[key]
+                if (v === Removed) out.remove(key) else out[key] = if (old is Map<*, *> && v is Map<*, *>) join(old, v) else v
+            }
+            return out
+        }
+        return join(stored - WHOLE.filter { data[it] is Map<*, *> }.toSet(), data)
+    }
+
+    /** Who shares an expense and how much. A person left out of the new split must leave the stored one too. */
+    private val WHOLE = setOf("splitSharesPaise", "splitPartyNames")
+
+    /**
+     * A merge save joins maps, so someone taken out of a split would keep the old share and the shares would add up to too much.
+     * Marks each such person with [delete] in the maps of [writes], compared with the [stored] record.
+     */
+    fun withoutLeftOut(stored: Map<String, Any?>, writes: Map<String, Any?>, delete: Any): Map<String, Any?> {
+        val out = LinkedHashMap(writes)
+        for (k in WHOLE) {
+            val new = writes[k] as? Map<*, *> ?: continue
+            val gone = (stored[k] as? Map<*, *>).orEmpty().keys - new.keys
+            if (gone.isNotEmpty()) out[k] = new + gone.associateWith { delete }
+        }
+        return out
+    }
     /** (fields to write, keys to delete) from a save's data. */
     fun split(data: Map<String, Any?>): Pair<Map<String, Any?>, Set<String>> =
         data.filterValues { it !== Removed } to data.filterValues { it === Removed }.keys

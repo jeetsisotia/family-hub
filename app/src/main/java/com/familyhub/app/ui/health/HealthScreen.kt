@@ -237,6 +237,11 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
         }
     }.sortedBy { it.hour * 60 + it.minute }
 
+    // Packs that are past or near the date the person copied from them, including as-needed medicines, which have no dose row above.
+    val activeMeds = meds.filter { it["isDeleted"] != true && com.familyhub.app.health.MedicineModel.isActive(it) }
+    val expiring = activeMeds.flatMap { m -> com.familyhub.app.health.MedicinePacks.warnings(m, todayDate).map { Triple(m.str("title"), it.expiry, it.text) } }
+    val labLines = remember(items, zone) { com.familyhub.app.health.labs.LabRecords.lines(items, zone) }
+
     val periods = items.filter { it.str("type") == "period" && it["_private"] == true }
     val prediction = PeriodMath.predict(periods, now)
     val showPeriod = periods.isNotEmpty() || env.userDoc["gender"] == "Female"
@@ -560,6 +565,24 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                 }
             }
 
+            if (expiring.isNotEmpty()) {
+                item {
+                    GlassCard(modifier = Modifier.fillMaxWidth(), onClick = { env.navigate("medicines") }) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Check the pack", fontWeight = FontWeight.SemiBold)
+                            expiring.forEach { (title, date, message) ->
+                                Column {
+                                    Text("$title • expiry $date", style = MaterialTheme.typography.bodyMedium)
+                                    Text(message, style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (activeMeds.isNotEmpty()) item { MedicinePacksCard(env, activeMeds) }
+
             // Period
             if (showPeriod) {
                 item {
@@ -646,6 +669,45 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                             )
                         }
+                    }
+                }
+            }
+
+            // Lab results: each value beside the range printed on its own report. No built-in "normal" ranges and no advice.
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    SectionTitle("Lab results", modifier = Modifier.weight(1f))
+                    TextButton(onClick = { env.navigate("health") }) { Text(if (labLines.isEmpty()) "Add" else "Manage") }
+                }
+            }
+            item {
+                GlassCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (labLines.isEmpty()) {
+                            Text("Add a record of type Medical report with the result, unit and range printed on it to compare your results over time.",
+                                style = MaterialTheme.typography.bodyMedium)
+                        }
+                        labLines.take(8).forEach { l ->
+                            val labs = com.familyhub.app.health.labs.LabRecords
+                            val outside = l.flag == com.familyhub.app.health.labs.LabFlag.LOW || l.flag == com.familyhub.app.health.labs.LabFlag.HIGH
+                            Column {
+                                Row {
+                                    Text(l.latest.test, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                                    Text("${l.latest.value.toPlainString()} ${l.latest.unit}", fontWeight = FontWeight.SemiBold)
+                                }
+                                Text(
+                                    listOfNotNull(
+                                        l.person.takeIf { it.isNotBlank() },
+                                        shortDate(l.latest.on.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()),
+                                        labs.range(l.latest)?.let { "report range $it" },
+                                        labs.change(l)
+                                    ).joinToString(" • "),
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                if (outside) Text(com.familyhub.app.health.labs.LabResults.message(l.flag), style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                        if (labLines.size > 8) Text("${labLines.size - 8} more in your health records", style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }

@@ -147,12 +147,24 @@ object MedicineLedger {
     }
 
     /** Fields to write, and what happened. */
-    class Plan(val updates: Map<String, Any?>, val short: Boolean = false)
+    class Plan(val updates: Map<String, Any?>, val short: Boolean = false, val requiresOnline: Boolean = false)
 
     private fun mirror(doc: Map<String, Any?>, s: InvState): Map<String, Any?> = if (s.tracked) shown(doc, s.stock).toDouble().let { mapOf("stock" to it, "ledgerMirror" to it) } else emptyMap()
 
     private fun starting(doc: Map<String, Any?>, nowMs: Long): Map<String, Any?> =
         if (hasLedger(doc)) emptyMap() else mapOf("ledgerBase" to big(doc["stock"])?.toDouble(), "ledgerSince" to nowMs, "ledgerUnit" to MedicineModel.unit(doc))   // null base = no stock count
+
+    /**
+     * The time anything new is stored with: this phone's time, or just after everything already known here when another phone's
+     * clock ran ahead. The replay follows these times, so a dose, undo, pack, count or change of unit recorded now must never sort
+     * before what it was made from: it would be dropped, or undone by an older event. With correct clocks nothing moves.
+     */
+    private fun orderedAt(doc: Map<String, Any?>, nowMs: Long): Long {
+        if (!hasLedger(doc)) return nowMs
+        val stored = events(doc)
+        val last = (stored + external(doc, stored)).maxOfOrNull { it.at }
+        return maxOf(nowMs, epoch(doc), if (last == null) nowMs else Math.addExact(last, 1L))
+    }
 
     private fun apply(doc: Map<String, Any?>, ev: InvEvent): InvState {
         val start = if (hasLedger(doc)) state(doc) else InventoryEngine.initial(MedicineModel.unit(doc), base(doc))
@@ -168,7 +180,7 @@ object MedicineLedger {
         if ((doc["taken"] as? Map<*, *>)?.get(slot) == true) return null
         val hhmm = slot.takeLast(4)
         val row = MedicineModel.rows(doc).firstOrNull { it.time.hour == hhmm.take(2).toInt() && it.time.minute == hhmm.takeLast(2).toInt() }
-        val ev = InvEvent.Take(eventId, nowMs, occ, MedicineModel.unit(doc), row?.effectiveQty ?: BigDecimal.ONE, taken)
+        val ev = InvEvent.Take(eventId, orderedAt(doc, nowMs), occ, MedicineModel.unit(doc), row?.effectiveQty ?: BigDecimal.ONE, taken)
         val after = apply(doc, ev)
         val rec = after.taken[occ]?.takeIf { it.takeId == eventId } ?: return null
         val u = LinkedHashMap<String, Any?>(starting(doc, nowMs) + withExternal(doc))
@@ -190,22 +202,46 @@ object MedicineLedger {
         if ((doc["taken"] as? Map<*, *>)?.get(slot) != true) return null
         val active = if (hasLedger(doc)) state(doc).taken[occ] else null
         if (active != null) {
-            val after = apply(doc, InvEvent.Undo(eventId, nowMs, active.takeId))
-            return Plan(withExternal(doc) + mapOf("ledger.$eventId" to InvEvent.Undo(eventId, nowMs, active.takeId).toMap(), "taken.$slot" to false, "markedBy.$slot" to eventId, "stockUsed.$slot" to false, "stockShort.$slot" to false, "stockDeducted.$slot" to 0.0) + mirror(doc, after))
+            val ev = InvEvent.Undo(eventId, orderedAt(doc, nowMs), active.takeId)
+            val after = apply(doc, ev)
+            return Plan(withExternal(doc) + mapOf("ledger.$eventId" to ev.toMap(), "taken.$slot" to false, "markedBy.$slot" to eventId, "stockUsed.$slot" to false, "stockShort.$slot" to false, "stockDeducted.$slot" to 0.0) + mirror(doc, after))
         }
-        // A dose ticked before the ledger existed: the old rule restores what it took off, and the ledger records that as a refill.
+        // A historical marker without a surviving take event. Use the recorded deduction, not the old one-unit assumption
+        // or the difference between two mirror values. Do not add an old quantity to a new/incompatible stock count.
         val c = DoseRules.change(doc, slot, false) ?: return null
-        val u = LinkedHashMap<String, Any?>(DoseRules.updates(slot, c))
-        if (hasLedger(doc) && c.stock != null) {
-            val before = stockOf(doc)
-            val restored = (before != null && state(doc).tracked)
-            if (restored) {
-                val ev = InvEvent.Refill("lu-$eventId", nowMs, MedicineModel.unit(doc), BigDecimal.ONE)
-                val after = apply(doc, ev)
-                u["ledger.${ev.id}"] = ev.toMap(); u.remove("stock"); u.putAll(mirror(doc, after))
+        if (!hasLedger(doc)) return Plan(DoseRules.updates(slot, c))
+        val stored = events(doc)
+        val derived = external(doc, stored)
+        val all = stored + derived
+        val before = InventoryEngine.replay(InventoryEngine.initial(ledgerUnit(doc), base(doc)), all)
+        val back = DoseRules.legacyRestoreAmount(doc, slot)
+        val u = LinkedHashMap<String, Any?>(derived.associate { "ledger.${it.id}" to it.toMap() } + DoseRules.updates(slot, c))
+        u.remove("stock")
+        // An absolute count supersedes historical deductions (InventoryEngine C6). A marker whose take was
+        // already undone/rejected must also not manufacture a new refill.
+        val superseded = all.any { it is InvEvent.Adjust && it.id !in before.rejected } ||
+            all.any { it is InvEvent.Take && it.occurrenceId == occ }
+        if (before.tracked && back.signum() > 0 && !superseded) {
+            check(epoch(doc) == 0L && Qty.sameUnit(ledgerUnit(doc), MedicineModel.unit(doc))) {
+                "This historical dose's stock unit cannot be verified after a unit change. No changes were saved."
             }
+            check(Qty.parse(Qty.text(back)) != null) {
+                "This historical stock amount cannot be restored exactly. No changes were saved."
+            }
+            // Match full persisted replay: this online restoration follows all events in the fresh snapshot even if
+            // this phone's clock is behind an existing or synthetic adjustment.
+            val lastAt = all.maxOfOrNull { it.at }
+            val at = maxOf(nowMs, if (lastAt == null) nowMs else Math.addExact(lastAt, 1L))
+            val ev = InvEvent.Refill("lu-$eventId", at, MedicineModel.unit(doc), back)
+            val after = InventoryEngine.replay(before, listOf(ev))
+            u["ledger.${ev.id}"] = ev.toMap()
+            u.putAll(mirror(doc, after))
+        } else {
+            u.putAll(mirror(doc, before))
         }
-        return Plan(u)
+        // Unlike an ordinary Undo, this historical marker has no surviving active take id. Require a fresh online
+        // transaction even for a history-only correction, so a queued stale write cannot clear a newer marker.
+        return Plan(u, requiresOnline = true)
     }
 
     /** The dose was skipped on purpose (no stock change). Null when it was already taken or skipped. */
@@ -213,13 +249,13 @@ object MedicineLedger {
         val occ = LegacyMigration.slotToOccurrence(slot) ?: throw IllegalArgumentException("Not a dose slot: $slot")
         if ((doc["taken"] as? Map<*, *>)?.get(slot) == true) return null
         if (hasLedger(doc) && occ in state(doc).skipped) return null
-        val ev = InvEvent.Skip(eventId, nowMs, occ)
+        val ev = InvEvent.Skip(eventId, orderedAt(doc, nowMs), occ)
         return Plan(starting(doc, nowMs) + withExternal(doc) + mapOf("ledger.$eventId" to ev.toMap(), "skipped.$slot" to true, "markedBy.$slot" to eventId))
     }
 
     /** Medicine bought or received: adds to the count. Needs a count to exist (set it first). */
     fun refill(doc: Map<String, Any?>, quantity: BigDecimal, nowMs: Long, eventId: String): Plan? {
-        val ev = InvEvent.Refill(eventId, nowMs, MedicineModel.unit(doc), quantity)
+        val ev = InvEvent.Refill(eventId, orderedAt(doc, nowMs), MedicineModel.unit(doc), quantity)
         val after = apply(doc, ev)
         if (!after.tracked || eventId in after.rejected) return null
         return Plan(starting(doc, nowMs) + withExternal(doc) + mapOf("ledger.$eventId" to ev.toMap()) + mirror(doc, after))
@@ -236,14 +272,14 @@ object MedicineLedger {
         if (hasLedger(existing) && !Units.compatible(ledgerUnit(existing), newUnit)) {
             // Unrelated units (tablet to mL, drops to mL, mg to mL): never converted. The caller has asked the person to confirm a new count.
             // The old events stay on the record, still replayed in their own unit when the person returns to a compatible one.
-            return mapOf("ledgerEpoch" to nowMs, "ledgerBase" to newStock, "ledgerMirror" to newStock, "ledgerUnit" to newUnit)
+            return mapOf("ledgerEpoch" to orderedAt(existing, nowMs), "ledgerBase" to newStock, "ledgerMirror" to newStock, "ledgerUnit" to newUnit)
         }
         if (!hasLedger(existing)) return emptyMap()
         if (newStock == null) return emptyMap()
         // The count is compared in the new unit: changing only the display unit keeps the real remaining quantity.
         val now = stockOf(existing)?.let { Units.convert(BigDecimal(it.toString()), oldUnit, newUnit)?.toDouble() }
         if (now != null && Math.abs(now - newStock) < 1e-9) return if (Qty.sameUnit(oldUnit, newUnit)) emptyMap() else mapOf("ledgerMirror" to newStock)
-        val ev = InvEvent.Adjust(eventId, nowMs, newUnit, BigDecimal(newStock.toString()))
+        val ev = InvEvent.Adjust(eventId, orderedAt(existing, nowMs), newUnit, BigDecimal(newStock.toString()))
         return mapOf("ledger" to mapOf(eventId to ev.toMap()), "stock" to newStock, "ledgerMirror" to newStock)
     }
 }

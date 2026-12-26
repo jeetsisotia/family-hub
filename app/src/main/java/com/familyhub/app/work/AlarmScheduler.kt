@@ -459,7 +459,7 @@ class AlarmActionReceiver : BroadcastReceiver() {
                     } catch (e: Exception) {
                         Log.w("AlarmActionReceiver", "dose not saved: ${e.javaClass.simpleName}")
                         android.os.Handler(android.os.Looper.getMainLooper()).post {
-                            android.widget.Toast.makeText(ctx, "The dose was not recorded. Tap Taken again or open Health.", android.widget.Toast.LENGTH_LONG).show()
+                            android.widget.Toast.makeText(ctx, "This dose may not be saved yet. Open Health to check it before you tap again.", android.widget.Toast.LENGTH_LONG).show()
                         }
                     }
                     finally { pending.finish() }

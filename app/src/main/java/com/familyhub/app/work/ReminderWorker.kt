@@ -141,8 +141,7 @@ class ReminderWorker(appContext: Context, params: WorkerParameters) : CoroutineW
         Notifier.ensureChannels(ctx)
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val first = alerts.first()
-        // Documents are named only by kind on the lock screen: their titles can hold numbers or personal details.
-        fun line(a: AlertItem) = if (a.route == "documents") "A document: ${a.label.lowercase()} soon" else "${a.title}: ${a.label}"
+        fun line(a: AlertItem) = ReminderText.line(a.route, a.title, a.label)
         val lines = alerts.take(6).joinToString("\n") { line(it) }
         val notification = NotificationCompat.Builder(ctx, Notifier.CH_GENERAL)
             .setSmallIcon(android.R.drawable.ic_popup_reminder)
