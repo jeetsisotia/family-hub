@@ -968,10 +968,14 @@ function explainExport82(issue,seconds=0){
 function projectSeconds82(p){try{return editorCore.buildTimeline(p).duration||0;}catch{return 0;}}
 const noExact92='A changed speed needs exact rendering, which this browser does not have.';
 const exactHere92=()=>[window.VideoEncoder,window.VideoFrame,window.AudioEncoder,window.AudioData,window.OfflineAudioContext||window.webkitOfflineAudioContext].every(x=>typeof x==='function');
+const longLight95=()=>'Light changes can be saved in projects of up to '+editorCore.LIMITS.exportSeconds+' seconds for now. Shorten the project or reset the light sliders.';
 const noLight95='Light changes need exact rendering, which this browser does not have.';
 function exportChoice(){
-  const choice=exportChoice95();if(!choice?.plan?.light95||choice.plan.offline52)return choice;
-  const issue=!exactHere92()?noLight95:choice.plan.requirePowerEfficient?'Light changes cannot use power-efficient encoding. Choose Browser-managed.':'';
+  const choice=exportChoice95();
+  // "Long export" would not help a project with light changes, so do not name it.
+  if(!choice&&typeof exportIssue51!=='undefined'&&/^Invalid export duration/.test(exportIssue51)&&project().clips.some(c=>TONE_KEYS.some(k=>c.grade[k]))&&projectSeconds82(project())>editorCore.LIMITS.exportSeconds)exportIssue51=longLight95();
+  if(!choice?.plan?.light95||choice.plan.offline52)return choice;
+  const issue=!exactHere92()?noLight95:choice.plan.duration>editorCore.LIMITS.exportSeconds?longLight95():choice.plan.requirePowerEfficient?'Light changes cannot use power-efficient encoding. Choose Browser-managed.':'';
   if(!issue)return choice;
   if(typeof exportIssue51!=='undefined')exportIssue51=issue;return null;
 }
@@ -3587,38 +3591,56 @@ async function sampleMovingLayer(probe,source,signal,progress=()=>{}){
   }catch(e){frames.forEach(f=>f.close());if(expired)throw new Error('Moving overlay preparation timed out. Try a shorter video.');throw e;}
   finally{clearTimeout(timeout);signal?.removeEventListener('abort',cancel);if(scratch)scratch.width=scratch.height=1;}
 }
-async function prepareDissolveFrames(previous,incoming,width,height,signal,screen=false){
-  const duration=editorCore.visualDissolveDuration(previous,incoming);if(!duration)return null;
+// The outgoing clip plays on past its cut during the blend, with the material
+// the cut left unused; where there is none, its last picture stands still.
+async function openOutgoing95(previous,signal){
   if(previous.advancedGrade)throw new Error('Cross-dissolves from advanced-grade clips are not supported. Reset that grade or remove the dissolve.');
   const item=sources.get(previous.source.id);if(!item)throw new Error('Previous clip source is missing.');
-  const controller=new AbortController(),cancel=()=>controller.abort();signal?.addEventListener('abort',cancel,{once:true});if(signal?.aborted)cancel();
-  const timeout=setTimeout(()=>controller.abort(),30000),frames=[];let probe;
+  const probe=document.createElement('video');
   try{
-    signalCheck(controller.signal);probe=document.createElement('video');probe.playsInline=true;probe.muted=true;probe.preload='auto';
-    await loadVideo(probe,item.url,controller.signal);
+    probe.playsInline=true;probe.muted=true;probe.preload='auto';await loadVideo(probe,item.url,signal);
     if(probe.duration!==previous.source.duration||probe.videoWidth!==previous.source.width||probe.videoHeight!==previous.source.height)throw new Error('Previous clip metadata changed.');
-    const scale=Math.min(1,320/Math.max(width,height));
-    const w=Math.max(2,Math.round(width*scale)),h=Math.max(2,Math.round(height*scale));
-    const times=await pictureTimes92(previous.source.id,controller.signal);
-    const count=Math.max(1,Math.ceil(duration*12)),rate=clipSpeed(previous),start=previous.end-duration*rate;
+    const times=await pictureTimes92(previous.source.id,signal),last=times?times.reduce((a,b)=>Math.max(a,b)):Infinity;
+    return {
+      // local: seconds since the cut, in project time. fit places the clip as in a file of that size.
+      async draw(image,local,fit=null){
+        const at=editorCore.outgoingTime95(previous,local,last);
+        await seekVideo(probe,at,signal,.0005);signalCheck(signal);await rightPicture92(probe,times,at,signal);
+        if(Math.abs(probe.currentTime-at)>.04)throw new Error('An outgoing dissolve frame was unavailable.');
+        const decoded=await acquireDecoderFrame81(probe,previous.source,at,signal),draw=()=>drawFrame(decoded.source,image,previous,null,true);
+        try{if(!(fit?fit(draw):draw()))throw new Error('An outgoing dissolve frame was unavailable.');}finally{decoded.release();}
+        signalCheck(signal);
+      },
+      close(){unload(probe);}
+    };
+  }catch(e){unload(probe);throw e;}
+}
+// For exact files: each outgoing picture is made when it is needed, at full size.
+async function liveDissolve95(previous,incoming,width,height,signal){
+  const duration=editorCore.visualDissolveDuration(previous,incoming);if(!duration)return null;
+  const outgoing=await openOutgoing95(previous,signal),image=document.createElement('canvas');image.width=width;image.height=height;
+  const frame={image,close(){outgoing.close();image.width=image.height=1;}};
+  return {duration,frames:[frame],async at(time){const local=(time-incoming.start)/clipSpeed(incoming);if(local<duration)await outgoing.draw(image,Math.max(0,local));}};
+}
+async function prepareDissolveFrames(previous,incoming,width,height,signal,screen=false){
+  const duration=editorCore.visualDissolveDuration(previous,incoming);if(!duration)return null;
+  const controller=new AbortController(),cancel=()=>controller.abort();signal?.addEventListener('abort',cancel,{once:true});if(signal?.aborted)cancel();
+  const timeout=setTimeout(()=>controller.abort(),30000),frames=[];let outgoing;
+  try{
+    signalCheck(controller.signal);outgoing=await openOutgoing95(previous,controller.signal);
+    const {count,width:w,height:h}=editorCore.dissolveFrames95(duration,width,height,screen?12:30);
     for(let i=0;i<count;i++){
-      const at=inFrame92(Math.max(previous.start,Math.min(previous.end-.001,start+i/count*duration*rate)),previous.end);
-      await seekVideo(probe,at,controller.signal,.0005);signalCheck(controller.signal);await rightPicture92(probe,times,at,controller.signal);
       // These are generated, bounded frames, not encoded image imports.
       // A private canvas per sample avoids optional native ImageBitmap
       // conversion and contention with the shared still-image decoder.
       const image=document.createElement('canvas');image.width=w;image.height=h;
       frames.push({image,close(){image.width=image.height=1;}});
-      if(Math.abs(probe.currentTime-at)>.04)throw new Error('An outgoing dissolve frame was unavailable.');
-      const decoded=await acquireDecoderFrame81(probe,previous.source,at,controller.signal);
-      // These pictures are small: place the clip as at full size.
-      const draw=()=>drawFrame(decoded.source,image,previous,null,true),done=()=>typeof editorCore.asInFile93!=='function'?draw():screen?forScreen93(draw):editorCore.asInFile93({width,height},draw);
-      try{if(!done())throw new Error('An outgoing dissolve frame was unavailable.');}finally{decoded.release();}
-      signalCheck(controller.signal);
+      // These pictures may be small: place the clip as at full size.
+      await outgoing.draw(image,i/count*duration,typeof editorCore.asInFile93!=='function'?null:screen?forScreen93:draw=>editorCore.asInFile93({width,height},draw));
     }
     return {duration,frames};
   }catch(e){frames.forEach(f=>f.close());if(controller.signal.aborted&&!signal?.aborted)throw new Error('Cross-dissolve preparation timed out.');throw e;}
-  finally{clearTimeout(timeout);signal?.removeEventListener('abort',cancel);if(probe)unload(probe);}
+  finally{clearTimeout(timeout);signal?.removeEventListener('abort',cancel);outgoing?.close();}
 }
 let layerSelection=null,layerOwner=null,visualLayerDrag=null;
 function syncGraphicFields(prefix,motion,blocked=false){
@@ -3773,7 +3795,7 @@ function syncMotionUI(){
   }
   u.time.max=String(c.source.duration);u.keys.disabled=blocked||!c.motionKeys?.length;u.remove.disabled=u.keys.disabled;
   u.ramp.disabled=blocked||editorCore.hasAudioEdits(p)||!!c.advancedGrade;
-  u.hint.textContent=(typeof previewDissolveError!=='undefined'&&previewDissolveError)?'Dissolve unavailable: '+previewDissolveError:p.clips.indexOf(c)===0?'Cross-dissolve needs a preceding clip; first-clip dissolve is inactive.':'Cross-dissolve repeats the preceding tail over this clip’s opening; duration and audio cuts stay unchanged.';
+  u.hint.textContent=(typeof previewDissolveError!=='undefined'&&previewDissolveError)?'Dissolve unavailable: '+previewDissolveError:p.clips.indexOf(c)===0?'Cross-dissolve needs a preceding clip; first-clip dissolve is inactive.':'The clip before plays on past its cut while it fades out. If nothing is left after the cut, its last picture stands still. Length and sound stay the same.';
 }
 function initMotionUI(){
   const u=motionUI();if(!u||typeof editorCore.editVisualEffects!=='function')return;
@@ -4669,9 +4691,9 @@ async function recordOffline52(plan,mime,signal,onProgress){
       signalCheck(signal);if(document.hidden)await pageVisible92(signal);const clip=plan.segments[f.index].clip;
       if(index!==f.index){
         close();const src=sources.get(clip.source.id);if(!src)throw new Error('Source missing.');
-        // A cross-dissolve blends generated outgoing frames over the first part of this clip. They are
-        // indexed by source time (visualDissolveFrame), so the result does not depend on processing speed.
-        if(f.index>0&&clip.visualEffects?.dissolve)transition=await prepareDissolveFrames(plan.segments[f.index-1].clip,clip,plan.width,plan.height,signal);
+        // A cross-dissolve blends the outgoing clip over the first part of this one. Its pictures follow
+        // the project time, so the result does not depend on processing speed.
+        if(f.index>0&&clip.visualEffects?.dissolve)transition=await liveDissolve95(plan.segments[f.index-1].clip,clip,plan.width,plan.height,signal);
         video=document.createElement('video');video.preload='auto';video.muted=true;video.playsInline=true;
         await offlineDecodeStep75('Offline source '+(f.index+1)+' metadata',signal,()=>loadVideo(video,src.url,signal));
         if(video.videoWidth!==clip.source.width||video.videoHeight!==clip.source.height||video.duration+.005<clip.end)throw new Error('Source metadata changed.');
@@ -4682,6 +4704,7 @@ async function recordOffline52(plan,mime,signal,onProgress){
       await offlineDecodeStep75('Offline source '+(f.index+1)+' frame '+f.timestamp+' µs',signal,()=>seekVideo(video,at,signal,.0005));
       signalCheck(signal);if(video.seeking||Math.abs(video.currentTime-at)>.05)throw new Error('Offline frame could not be decoded.');
       await rightPicture92(video,times,at,signal,back);
+      await transition?.at(f.sourceTime);
       const decoded=await acquireDecoderFrame81(video,clip.source,at,signal);
       try{if(!(transition?drawFrame(decoded.source,out,clip,transition):drawFrame(decoded.source,out,clip)))throw new Error('Offline frame could not be decoded.');}finally{decoded.release();}
       return out;

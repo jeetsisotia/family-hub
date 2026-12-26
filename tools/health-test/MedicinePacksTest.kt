@@ -131,6 +131,12 @@ fun main() {
     check(saved(takenDoc, againDoc).let { it["notes"] == "after food" && mark(it) == true && MedicineLedger.stockOf(it) == 9.0 }, "the note is still saved")
     val oldApp = takenDoc + ("stock" to 7.0)   // an older app version changed the count without the ledger
     check(MedicineLedger.stockOf(saved(oldApp, oldApp)) == MedicineLedger.stockOf(oldApp), "a count shown by the form and left alone is not a new count")
+    // Two phones took different doses at once: each wrote its own stock, so the stored number is 9 and the real count is 8
+    val one8 = checkNotNull(MedicineLedger.take(fresh, "20261225_0800", t, "p1")).updates; val other = checkNotNull(MedicineLedger.take(fresh, "20261224_0800", t, "p2")).updates
+    val both = apply(apply(fresh, one8), other)
+    fun typed(n: Double): Double? { val d = MedicinePacks.formFields(both, MedicineLedger.forEdit(both) + ("stock" to n)); return MedicineLedger.stockOf(join(join(both, d), MedicineLedger.onFormSave(both, d, t + 60_000, "adj-4"))) }
+    check(both["stock"] == 9.0 && MedicineLedger.stockOf(both) == 8.0, "two phones leave the stored number behind")
+    check(listOf(9.0, 7.0, 12.0, 8.0).all { typed(it) == it }, "every typed count is saved, also one equal to the stored number")
     val newUnit = MedicinePacks.formFields(takenDoc, MedicineLedger.forEdit(takenDoc) + mapOf("unit" to "mL", "stock" to 200.0))
     check(MedicineLedger.stockOf(join(join(takenDoc, newUnit), MedicineLedger.onFormSave(takenDoc, newUnit, t + 60_000, "adj-3"))) == 200.0, "a new unit still starts a new count")
 

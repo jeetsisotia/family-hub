@@ -84,7 +84,8 @@ object MedicinePacks {
     fun formFields(opened: Map<String, Any?>, saved: Map<String, Any?>): Map<String, Any?> {
         fun date(m: Map<String, Any?>) = (m[MedicineExpiry.FIELD] as? String).orEmpty().trim()
         fun count(m: Map<String, Any?>) = (m["stock"] as? Number)?.toDouble()
-        val sameCount = (count(opened) == count(saved) || count(saved) != null && MedicineLedger.stockOf(opened) == count(saved)) && Qty.sameUnit(MedicineModel.unit(opened), MedicineModel.unit(saved))
+        // The count the form showed, never the raw stored number: two phones can leave that one behind the real count.
+        val sameCount = count(MedicineLedger.forEdit(opened)) == count(saved) && Qty.sameUnit(MedicineModel.unit(opened), MedicineModel.unit(saved))
         val untouched = DOSE_FIELDS.filterTo(HashSet()) { saved[it] == opened[it] }
         val fields = (if (date(opened) == date(saved)) saved - FIELD - MedicineExpiry.FIELD else saved - FIELD) - untouched
         return if (sameCount) fields - "stock" - "ledgerMirror" else fields
