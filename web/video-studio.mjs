@@ -968,10 +968,14 @@ function explainExport82(issue,seconds=0){
 function projectSeconds82(p){try{return editorCore.buildTimeline(p).duration||0;}catch{return 0;}}
 const noExact92='A changed speed needs exact rendering, which this browser does not have.';
 const exactHere92=()=>[window.VideoEncoder,window.VideoFrame,window.AudioEncoder,window.AudioData,window.OfflineAudioContext||window.webkitOfflineAudioContext].every(x=>typeof x==='function');
+const longLight95=()=>'Light changes can be saved in projects of up to '+editorCore.LIMITS.exportSeconds+' seconds for now. Shorten the project or reset the light sliders.';
 const noLight95='Light changes need exact rendering, which this browser does not have.';
 function exportChoice(){
-  const choice=exportChoice95();if(!choice?.plan?.light95||choice.plan.offline52)return choice;
-  const issue=!exactHere92()?noLight95:choice.plan.requirePowerEfficient?'Light changes cannot use power-efficient encoding. Choose Browser-managed.':'';
+  const choice=exportChoice95();
+  // "Long export" would not help a project with light changes, so do not name it.
+  if(!choice&&typeof exportIssue51!=='undefined'&&/^Invalid export duration/.test(exportIssue51)&&project().clips.some(c=>TONE_KEYS.some(k=>c.grade[k]))&&projectSeconds82(project())>editorCore.LIMITS.exportSeconds)exportIssue51=longLight95();
+  if(!choice?.plan?.light95||choice.plan.offline52)return choice;
+  const issue=!exactHere92()?noLight95:choice.plan.duration>editorCore.LIMITS.exportSeconds?longLight95():choice.plan.requirePowerEfficient?'Light changes cannot use power-efficient encoding. Choose Browser-managed.':'';
   if(!issue)return choice;
   if(typeof exportIssue51!=='undefined')exportIssue51=issue;return null;
 }
