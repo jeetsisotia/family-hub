@@ -280,7 +280,7 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                     }, modifier = Modifier.fillMaxWidth()) { Text("Also read sleep, heart rate, weight and workouts") }
                 }
             }
-            item { HealthTrends(env.uid, goal, now, activity.revision) }
+            item { HealthTrends(env, items, goal, now, activity.revision) }
             // Use Explore to discover health tools; this is the health dashboard.
             item {
                 GlassCard(modifier = Modifier.fillMaxWidth()) {
