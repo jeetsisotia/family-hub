@@ -29,10 +29,12 @@ object HealthDay {
 
     /** [mine] decides whose record it is, by the same rule as the readings in Health. */
     fun build(records: Collection<Map<String, Any?>>, date: LocalDate, zone: ZoneId, now: Long, mine: (Map<String, Any?>) -> Boolean): Day {
-        val all = records.filter { it["isDeleted"] != true && it["type"] in TYPES }
+        val all = records.filter { it["isDeleted"] != true && it["type"] in TYPES && !HealthDiary.isDiary(it) }
         val (own, others) = all.partition(mine)
         val shared = others.filter { text(it, "memberName").isEmpty() && text(it, "memberUid").isEmpty() }
-        return Day(sections(own, date, zone, now), shared.count { r -> sections(listOf(r), date, zone, now).isNotEmpty() })
+        val diary = HealthDiary.entries(records.filter(mine)).map { it to Instant.ofEpochMilli(it.at).atZone(zone) }.filter { it.second.toLocalDate() == date }.reversed()
+            .map { (e, t) -> String.format(Locale.US, "%02d:%02d ", t.hour, t.minute) + e.text + (if (e.notes.isEmpty()) "" else ". Notes: " + e.notes.replace(Regex("\\s+"), " ")) }
+        return Day(sections(own, date, zone, now) + listOf(Section("Symptoms and mood", diary)).filter { it.lines.isNotEmpty() }, shared.count { r -> sections(listOf(r), date, zone, now).isNotEmpty() })
     }
 
     private fun sections(records: List<Map<String, Any?>>, date: LocalDate, zone: ZoneId, now: Long): List<Section> {

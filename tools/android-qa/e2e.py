@@ -1644,6 +1644,31 @@ def as_needed_dose(c):
         c.rest("DELETE", path)
 
 
+def diary_private(c):
+    """The diary of symptoms and mood: one private entry with what was chosen, kept out of Doctors & records and the summary for a doctor."""
+    mine = lambda: [d for d in c.db("items") if d["_id"].startswith("diary_")]
+    wipe = lambda: [c.rest("DELETE", f"{'users/' + UID if d['_scope'] == 'private' else 'families/' + FAMILY}/items/{d['_id']}") for d in mine()]
+    wipe()
+    try:
+        c.launch("health_hub", extra=AUTH + LIVE_MODULES)
+        c.tap_scrolling("Write today", swipes=25, wait=2)
+        c.tap("Low", exact=True); c.tap("Headache", exact=True); c.snap("diary entry")
+        c.tap("Save", exact=True, wait=3)
+        wait_until(lambda: len(mine()) == 1, 20, "the diary entry was not saved exactly once", c)
+        d = mine()[0]; c.step(f"saved: {json.dumps({k: d.get(k) for k in ('title', 'diaryMood', 'category', 'memberName', '_scope')})}")
+        if d["_scope"] != "private" or d.get("diaryMood") != "Low" or "Headache" not in json.dumps(d.get("diarySymptoms")) or d.get("memberName"):
+            raise Fail("the saved entry is not what was chosen, or not private", c.screen())
+        s, hits = c.find_scrolling(r"Mood: Low, Headache", swipes=3)
+        if not hits:
+            raise Fail("the entry is not shown on Health", s)
+        c.launch("health", extra=AUTH + LIVE_MODULES); s = c.snap("doctors and records")
+        if s.has("Mood: Low"):
+            raise Fail("PRIVACY: the diary is listed under Doctors & records, where it could be shared", s)
+        c.step("one private entry, not in Doctors & records")
+    finally:
+        wipe()
+
+
 def restore_fixture(kind):
     def run(c):
         """Restore from a synthetic backup file through the real Restore screen (picker answered by the debug registry)."""
@@ -1754,6 +1779,7 @@ FIXTURES = [
     ("fixture_interval_timer", "Health", interval_timer_saved_once),
     ("fixture_report_pdf", "Health", report_pdf_read),
     ("fixture_as_needed", "Health", as_needed_dose),
+    ("fixture_diary", "Health", diary_private),
     ("fixture_restore_same", "Life", restore_fixture("same")),
     ("fixture_restore_same_v4", "Life", restore_fixture("same_v4")),
     ("fixture_restore_other_family", "Life", restore_fixture("other")),

@@ -39,6 +39,9 @@ fun main() {
     val odd = all.last() + mapOf("labValue" to "<0.5", "labUnit" to "", "dateMillis" to null)
     check(lines(listOf(odd)) == listOf("Lab results | HbA1c: <0.5") && lines(listOf(odd - "labDateMillis" + ("dateMillis" to ms("2026-12-20")))) == listOf("Health records | Medical report: HbA1c"), "a result that cannot be read as a number is still shown: ${lines(listOf(odd))}")
     check(lines(listOf(all.last()), z = ZoneId.of("America/Los_Angeles")).single().startsWith("Lab results"), "the day of the test abroad")
+    val diary = rec("id" to "d", "type" to "health", "category" to "Diary", "title" to "x", "memberUid" to "me", "diaryAtMillis" to ms("2026-12-20", 21, 5), "diaryMood" to "Low", "diarySymptoms" to listOf("Headache|Strong"), "notes" to "long\nday")
+    check(lines(listOf(diary)) == listOf("Symptoms and mood | 21:05 Mood: Low, Headache (Strong). Notes: long day"), "the diary on its day: ${lines(listOf(diary))}")
+    check(day(listOf(diary + ("memberUid" to "ravi"))).let { it.sections.isEmpty() && it.unnamed == 0 } && day(listOf(diary - "memberUid" + ("_private" to false))).let { it.sections.isEmpty() && it.unnamed == 0 }, "somebody else's or a shared diary is not shown or counted")
     check(day(all, "2026-11-20").sections.isEmpty(), "nothing before anything was recorded")
 
     // Today: a dose is open until an hour after its time, and never called missed

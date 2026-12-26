@@ -681,6 +681,8 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                 }
             }
 
+            item { HealthDiaryCard(env, items, zone) }
+
             // Lab results: each value beside the range printed on its own report. No built-in "normal" ranges and no advice.
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {

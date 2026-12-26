@@ -997,7 +997,8 @@ fun recordsFor(def: ModuleDef, all: List<Rec>): List<Rec> {
         }
         // Anything in Recently deleted is hidden everywhere.
         val notDeleted = (softKey == null || !r.bool(softKey)) && !r.bool("isDeleted")
-        typeOk && notDeleted
+        // The diary of symptoms and mood has its own place in Health; the general form could share it or drop its fields.
+        typeOk && notDeleted && !com.familyhub.app.health.HealthDiary.isDiary(r)
     }
 }
 

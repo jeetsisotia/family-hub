@@ -433,6 +433,8 @@ object DemoData {
             rec("type" to "vital", "kind" to "Weight (kg)", "value" to "63.1", "dateMillis" to now - 1 * d, private = true),
             rec("type" to "vital", "kind" to "Blood pressure", "value" to "118/78", "dateMillis" to now - 2 * d, private = true),
             rec("type" to "vital", "kind" to "Sleep (hours)", "value" to "7.5", "dateMillis" to now - 1 * d, private = true),
+            rec("type" to "health", "category" to "Diary", "title" to "Mood: Okay, Headache (Mild)", "memberUid" to UID, "diaryAtMillis" to now - d, "diaryMood" to "Okay",
+                "diarySymptoms" to listOf("Headache|Mild"), "notes" to "Better after lunch", private = true),
             rec("type" to "habit", "title" to "Morning walk", "doneDays" to listOf(yesterday, dayKey(now - 2 * d)), private = true),
             rec("type" to "habit", "title" to "No sugar", "doneDays" to listOf(today), private = true),
             rec("type" to "workout", "activity" to "Yoga", "minutes" to 40.0, "minutesText" to "40 min", "dateMillis" to now - d, private = true),
