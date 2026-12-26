@@ -26,6 +26,14 @@ test('light sliders keep the chosen size, in both directions; what still needs a
  const both=m.setClipTools(lit(p()),'c',{color50:{mix:1,autoExposure:false,autoWhiteBalance:false,look:'natural',scenes:[{time:0,exposure:0,gain:[1,1,1],confidence:0}]}});
  assert.throws(()=>plan(both,{profile:'uhd'}),e=>/a look, mask, overlay/.test(e.message)&&/1280 px/.test(e.message)&&!/cross-dissolve/.test(e.message));
 });
+test('what a chosen size or 60 FPS cannot add is said before saving, only when it is known',()=>{
+ const small=p(source(1280,720)),say=(x,v,rate)=>m.exportNotes99(x,plan(x,v),v.profile,new Map(rate?[['s',rate]]:[]));const id=small.clips[0].source.id,rated=(x,v,r)=>m.exportNotes99(x,plan(x,v),v.profile,new Map([[id,r]]));
+ assert.match(say(small,{profile:'uhd'})[0],/1280 × 720, not 4K/);assert.match(say(small,{profile:'fullhd'})[0],/not Full HD/);
+ assert.deepEqual(say(small,{profile:'standard'}),[]);assert.deepEqual(say(p(source(3840,2160)),{profile:'uhd'}),[]);assert.deepEqual(say(p(source(4096,2160)),{profile:'uhd'}),[]);
+ assert.match(rated(small,{profile:'standard',fps:60},29.97)[0],/about 30 pictures.*repeated/);assert.deepEqual(rated(small,{profile:'standard',fps:60},59.94),[]);
+ assert.deepEqual(rated(small,{profile:'standard',fps:60},0),[],'rate not known');assert.deepEqual(rated(small,{profile:'standard'},30),[],'30 FPS chosen');
+ const fast={...small,clips:small.clips.map(c=>({...c,speed:2}))};assert.deepEqual(m.exportNotes99(fast,plan(small,{profile:'standard',fps:60}),'standard',new Map([[id,30]])),[],'double speed shows 60 different pictures');
+});
 test('explicit containers never silently substitute; default exact-copy remains intact',()=>{
  const onlyWebm=x=>x.startsWith('video/webm');
  assert.equal(m.pickExportMime51(onlyWebm,'mp4'),null);

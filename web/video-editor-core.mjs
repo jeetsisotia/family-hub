@@ -2997,6 +2997,17 @@ export function exportFrameLimit51(clips){
   // rendering, so they take longer at 4K but lose no picture.
   return clips.some(c=>c.effects42||c.visualEffects?.dissolve||c.advancedGrade)?1280:EXPORT51_LIMITS.maxEdge;
 }
+// What a chosen size or rate cannot add. rates holds the real pictures a second
+// of each source file, where they are known; a faster clip shows more of them.
+export function exportNotes99(p,plan,profile,rates=new Map()){
+  const notes=[],edge=EXPORT51_PROFILES[profile]?.edge??0,name={fullhd:'Full HD',uhd:'4K'}[profile];
+  if(name&&Math.max(plan.width,plan.height)<edge*.95)notes.push('The file will be '+plan.width+' × '+plan.height+', not '+name+': the first video has no more detail than that.');
+  if(plan.fps===60){
+    const known=p.clips.filter(c=>rates.get(c.source.id)>0),low=known.filter(c=>rates.get(c.source.id)*clipSpeed(c)<45),fps=low.length?Math.round(rates.get(low[0].source.id)):0;
+    if(low.length)notes.push(low.length===p.clips.length?'Your video has about '+fps+' pictures a second. At 60 FPS pictures are repeated: the file gets larger, not smoother.':low.length+' of '+p.clips.length+' clips have fewer than 60 pictures a second. Theirs are repeated, which does not make them smoother.');
+  }
+  return notes;
+}
 // W54 is intentionally distinct from the in-memory and offline encoding
 // paths. Native clip audio is streamed by MediaRecorder; edited audio requiring
 // a whole timeline PCM mix keeps the original 60-second guard.

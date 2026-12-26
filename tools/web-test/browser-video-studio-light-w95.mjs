@@ -75,6 +75,14 @@ try{
     const put=(id,v)=>long.evaluate(([id,v])=>{const e=document.getElementById(id);e.value=v;for(const t of ['input','change'])e.dispatchEvent(new Event(t,{bubbles:true}));},[id,v]);await put('tint','20');
     for(const way of ['auto',await long.evaluate(()=>[...document.querySelector('#exportEngine52').options].find(o=>/long/i.test(o.textContent)).value)]){if(way!=='auto')await put('exportEngine52',way);await long.waitForTimeout(400);assert.equal(await long.locator('#export').isDisabled(),true);const why=await long.locator('#exportHint').textContent();assert.match(why,/Light changes can be saved in projects of up to 60 seconds/,way);assert.doesNotMatch(why,/Long export/);}
    }
+   // What the size and 60 FPS cannot add is said, and goes when it no longer holds.
+   if(!off){
+    const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));await page.goto(url);await page.waitForSelector('#stage91');await page.setInputFiles('#files',f('one.mp4'));await page.waitForFunction(()=>!document.querySelector('#play').disabled&&!document.querySelector('#editor').disabled);
+    const put=(id,v)=>page.evaluate(([id,v])=>{const e=document.getElementById(id);e.value=v;for(const t of ['input','change'])e.dispatchEvent(new Event(t,{bubbles:true}));},[id,v]);
+    const says=want=>page.waitForFunction(w=>{const e=document.querySelector('#sizeNote99');return w?!e.hidden&&new RegExp(w).test(e.textContent):e.hidden;},want,{timeout:8000}).catch(async()=>{throw Error('note, wanted '+want+': '+await page.locator('#sizeNote99').textContent()+' / '+await page.locator('#exportHint').textContent());});
+    await put('exposure','20');await says('');await put('exportProfile','uhd');await says('640 × 360, not 4K');await put('exportProfile','standard');await says('');
+    await put('exportFPS51','60');await says('about 30 pictures a second');await put('exportFPS51','30');await says('');await page.close();
+   }
    // A light change is saved in the full 4K size, wide and tall, with every
    // picture. Its colours are those of the 1280 px file.
    if(!off)for(const [n,w,h] of [['wide4k.mp4',3840,2160],['tall4k.mp4',2160,3840]]){

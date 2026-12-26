@@ -1842,6 +1842,24 @@ function syncFormatNote98(choice){
   // An untouched copy keeps its own format, and WebM can be somebody's choice.
   note.hidden=plainMp4Here98!==false||!choice||choice.mode==='original'||$('exportFormat51')?.value==='webm';
 }
+// Says before saving what the chosen size or 60 FPS cannot add. The real rate is
+// read from the file once, and only when 60 FPS is chosen.
+const rates99=new Map();
+function syncSizeNote99(choice){
+  const note=$('sizeNote99');if(!note||typeof editorCore.exportNotes99!=='function')return;
+  const plan=choice?.plan,p=project(),known=new Map();
+  if(plan?.fps===60)for(const c of p.clips){
+    const id=c.source.id,file=sources.get(id)?.file;if(!file)continue;
+    if(rates99.get(id)?.file!==file){
+      const entry={file,rate:0};rates99.set(id,entry);
+      void pictureTimes92(id,new AbortController().signal).then(times=>{if(!times)return;let first=Infinity,last=-Infinity;for(const t of times){first=Math.min(first,t);last=Math.max(last,t);}if(last>first)entry.rate=(times.length-1)/(last-first);if(rates99.get(id)===entry)syncSizeNote99(exportChoice());}).catch(()=>{});
+    }
+    known.set(id,rates99.get(id).rate);
+  }
+  for(const id of rates99.keys())if(!sources.has(id))rates99.delete(id);
+  const text=plan?editorCore.exportNotes99(p,plan,$('exportProfile')?.value,known).join(' '):'';
+  if(note.textContent!==text)note.textContent=text;note.hidden=!text;
+}
 // Refresh capability controls independently of the inspector fields.
 function syncExportAvailability68(p=project(),block=busy()||loading){
   const choice=exportChoice();$('export').disabled=!choice;
@@ -1854,6 +1872,7 @@ function syncExportAvailability68(p=project(),block=busy()||loading){
     exportHint.textContent=typeof explainExport82==='function'?explainExport82(why,projectSeconds82(p)):why;
   }}
   if(typeof syncFormatNote98==='function')syncFormatNote98(choice);
+  if(typeof syncSizeNote99==='function')syncSizeNote99(choice);
   if(typeof syncExport51==='function')syncExport51(choice,block);
   setButtonText88($('export'),choice?.mode==='original'?'Save original':choice?.mode==='audio'?'Export with audio':choice?.mode==='ramp'?'Export speed ramp (experimental)':choice?.mode==='sequence'?'Export project':choice?.mode==='disk'?'Export to local disk':choice?.mode==='offline'?'Export offline':'Export clip');
 }
