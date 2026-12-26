@@ -9,6 +9,33 @@ The roadmap text was split into 325 features. Every "built" or "partly built" cl
 
 **Released and physically verified.** Everything in the first three columns is in the source of published Build 370. Branch work is not released. Physically verified: none.
 
+## Count of 27 Dec 2026, Build 378 (`5a9953ef`) and web `0f7c5db5`
+Nine rows changed since the section below. The dates there stay until the recalculation on 2 January.
+
+| Row | Was | Now | Test |
+|---|---|---|---|
+| Computed card rewards | Partly built | Built and tested | `CardRewardsTest` |
+| Insurance claims | Partly built | Built and tested | `InsuranceClaimsTest` |
+| Tax records | Partly built | Built and tested | `TaxRecordsTest` |
+| Medicine batches and expiry | On a branch | Built and tested | `MedicinePacksTest` |
+| Lab results and ranges | On a branch | Built and tested | `LabRecordsTest` |
+| Adherence across course changes | On a branch | Built and tested | `MedicineHistoryTest` |
+| HIIT timer | Not built | Built and tested | `IntervalTimerTest` |
+| Health export | Not built | Built and tested | `HealthSummaryTest` |
+| Breathing and break reminders | Not built | Partly built | Breathing is released; break reminders are planned for Build 379 |
+
+| Measure | v2 (251) | v2 to v10 (325) |
+|---|---|---|
+| Built and released | 143 (57%) | 144 (44%) |
+| Of these, with an own test | 84 (33%) | 84 (26%) |
+| Partly built | 62 | 84 |
+| On a branch | 1 | 1 |
+| Not built | 42 | 77 |
+| Conditional | 3 | 19 |
+| Accepted on a phone | 0 | 0 |
+
+Six of the eight newly built features had tested engines before; the pace of these two days should not be used for the dates.
+
 ## Update of 26 Dec 2026, Build 375 (`f0c8c891`)
 This section replaces the totals and dates below. The method and the register rows stay as they were unless listed here.
 
