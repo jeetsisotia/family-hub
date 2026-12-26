@@ -46,7 +46,7 @@ jobs:
           FFMPEG_SHA256: ${{ needs.native-tools.outputs.ffmpeg }}
           FFPROBE_SHA256: ${{ needs.native-tools.outputs.ffprobe }}
       - run: |
-          M=f0c8c8911c899f3e6575da99b4823852895cd992; N=542c8911cfdb2d6991ceb97bdcfe2f71c735f977
+          M=f0c8c8911c899f3e6575da99b4823852895cd992; N=7c28dd29118da14c3f5883b9d32f3f0516235855
           for c in $M $N; do git fetch -q --depth=1 origin $c; mkdir -p "$RUNNER_TEMP/$c"; git archive $c web tools | tar x -C "$RUNNER_TEMP/$c"; done
           for c in $N $M $N $N $N; do node tools/web-test/jump-check.mjs "$RUNNER_TEMP/$c" "$RUNNER_TEMP/clip.mp4" 24; done
           P=$(node -p "require('path').dirname(require('path').dirname(require.resolve('playwright',{paths:[process.cwd()+'/tools/web-test',process.cwd()]})))"); ln -s "$P" "$RUNNER_TEMP/node_modules" || true
