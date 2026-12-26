@@ -204,7 +204,7 @@ export function startWorkspace91(editor){
   // Whether the edit is on this device, always in view. The reason is under Projects.
   const saved=make('span',{id:'saved93',className:'saved93'}),from=$('autosaveState90'),title=make('div',{className:'title93'});heading.replaceWith(title);title.append(heading,saved);
   const mirror=()=>{const t=from?.textContent??'';saved.textContent=/^saving/.test(t)?'Saving…':/^saved/.test(t)?'Saved'+t.slice(5):/^edit saved/.test(t)?'Saved without video':/^not saved/.test(t)?'Not saved':/^off/.test(t)?'Saving is off':'';saved.dataset.warn=String(/^(edit saved|not saved|off)/.test(t));};
-  if(from)new MutationObserver(mirror).observe(from,{childList:true,characterData:true,subtree:true});mirror();for(const id of ['twoTabs93','reverseJob93'])if($(id))screen.append($(id));
+  if(from)new MutationObserver(mirror).observe(from,{childList:true,characterData:true,subtree:true});mirror();if($('notices93'))stage.append($('notices93'));
   const open=make('button',{id:'openExport91',type:'button',className:'primary',innerHTML:icon('share')+'<span>Export</span>'});document.querySelector('.top-inner').append(open);
   // Messages appear over the preview instead of taking a line in every tab.
   // Only plain good news leaves by itself; anything else waits for a tap.
