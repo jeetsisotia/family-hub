@@ -300,6 +300,18 @@ export function visualFadeAlpha(c,time){
 export function visualDissolveDuration(previous,c){
   return previous?Math.min(clipVisualEffects(c).dissolve,clipDuration(previous),clipDuration(c)):0;
 }
+// Where the outgoing clip is, local seconds after its cut. picture: the time
+// of the last picture in the file, when known.
+export function outgoingTime95(previous,local,picture=Infinity){
+  const last=Math.min(previous.source.duration-.001,picture+.001);
+  return Math.max(previous.start,Math.min(last,previous.end+local*clipSpeed(previous)+.001));
+}
+// Pictures prepared before a dissolve plays, together 64 MiB at most. The
+// preview takes 12 a second: more would delay it at every cut.
+export function dissolveFrames95(duration,width,height,rate=30){
+  const count=Math.max(1,Math.ceil(duration*rate-1e-9)),scale=Math.min(1,Math.sqrt(64*1048576/(count*width*height*4)));
+  return {count,width:Math.max(2,Math.round(width*scale)),height:Math.max(2,Math.round(height*scale))};
+}
 export function visualDissolveFrame(c,time,duration,count){
   const local=(time-c.start)/clipSpeed(c);
   if(!duration||!count||local<0||local>=duration)return null;

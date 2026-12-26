@@ -943,3 +943,11 @@ test('W37 stepped ramp creates three contiguous source ranges, preserves outer f
  assert.throws(()=>m.experimentalRampExportPlan(m.editClip(p,'a',{speed:2})));
  assert.throws(()=>m.applySteppedSpeedRamp(m.editClipAudio(p,'a',{fadeIn:1}),'a',[.5,1,2],['b','c']),/audio edits/);
 });
+test('W95 a clip that fades out plays on after its cut, then holds its last picture',()=>{
+ const c={source:{duration:5},start:0,end:2,speed:2},near=(a,b)=>assert.ok(Math.abs(a-b)<1e-9,a+' '+b);
+ near(m.outgoingTime95(c,0),2.001);near(m.outgoingTime95(c,1),4.001);near(m.outgoingTime95(c,2),4.999);
+ near(m.outgoingTime95(c,2,4.5),4.501);near(m.outgoingTime95({...c,end:5},.5,4.9667),4.9677);
+ assert.deepEqual(m.dissolveFrames95(1,640,360),{count:30,width:640,height:360});
+ assert.equal(m.dissolveFrames95(.4,640,360,12).count,5);
+ const big=m.dissolveFrames95(2,3840,2160);assert.equal(big.count,60);assert.ok(big.count*big.width*big.height*4<=64.5*1048576);assert.ok(big.width>=640);
+});
