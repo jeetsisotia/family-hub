@@ -90,7 +90,7 @@ object Notifier {
             AlertCategory.EXPENSE_APPROVAL
         )
         nm.registerIfAbsent(
-            NotificationChannel(CH_WORKOUT, "Recording a walk, run or ride", NotificationManager.IMPORTANCE_LOW),
+            NotificationChannel(CH_WORKOUT, "Workout recording", NotificationManager.IMPORTANCE_LOW),
             null
         )
     }
