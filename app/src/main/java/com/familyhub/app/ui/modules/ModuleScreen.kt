@@ -265,6 +265,7 @@ fun ModuleScreen(
             if (def.autoCreatedAt || tv == "medicine") data["createdAtMillis"] = System.currentTimeMillis()
         }
         def.postProcess?.invoke(data, uid, userName)
+        if (def.privateOnly) data["visibility"] = VIS_PRIVATE
         if (tv == "medicine" && existing != null) {
             data.keys.retainAll(com.familyhub.app.health.MedicinePacks.formFields(existing, data).keys)
             // A stock count typed in the form becomes an adjustment event; a changed unit starts a new count (history is kept).
@@ -497,7 +498,9 @@ fun ModuleScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(bottom = 10.dp)) {
                         overview?.invoke()
                         if (def.typeValue == "memory") MemoriesHeader(records, onOpen)
-                        if (showModuleSummary) ModuleHeader(def, records, monthlyBudget, isOwner, onSaveBudget)
+                        if (showModuleSummary) ModuleHeader(def, records, monthlyBudget, isOwner, onSaveBudget) { rec, fields ->
+                            repo.setFieldsScoped(familyId, uid, def.collection, rec, fields)
+                        }
                         if (def.kind == "settle") {
                             key(uid, familyId) {
                                 SettleHeader(records, settlementRoster, ::recordSettlement, canRecordFamily = !viewOnly)
@@ -916,7 +919,9 @@ private fun ModuleHeader(
     records: List<Rec>,
     monthlyBudget: Double,
     isOwner: Boolean,
-    onSaveBudget: (Double) -> Unit
+    onSaveBudget: (Double) -> Unit,
+    /** Writes single fields of one record, for steps that are added outside the form. */
+    onFields: suspend (Rec, Map<String, Any?>) -> Unit = { _, _ -> }
 ) {
     when (def.kind) {
         "finance" -> FinanceHeader(records, monthlyBudget, isOwner, onSaveBudget)
@@ -935,6 +940,8 @@ private fun ModuleHeader(
             }
         }
         "travel" -> TripHeader(records)
+        "tax" -> com.familyhub.app.ui.money.TaxYearCard(records)
+        "claim" -> com.familyhub.app.ui.money.ClaimCards(records, onFields)
         "food" -> if (records.isNotEmpty()) {
             val s = com.familyhub.app.health.HealthMath.foodSummary(
                 records.mapNotNull { r -> r.lng("dateMillis")?.let { com.familyhub.app.health.HealthMath.FoodEntry(it, r.num("kcal")) } },
@@ -1260,6 +1267,7 @@ private fun RecordForm(
             it.putAll(initialDraft(def, initial, userName))
             // Where the record lives decides who can see it.
             it["visibility"] = when {
+                def.privateOnly -> VIS_PRIVATE
                 initial != null -> if (initial[PRIVATE_FLAG] == true) VIS_PRIVATE else VIS_FAMILY
                 def.privateByDefault -> VIS_PRIVATE
                 else -> VIS_FAMILY
@@ -1286,7 +1294,8 @@ private fun RecordForm(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                VisibilityPicker(
+                if (def.privateOnly) Text("Only you can see this.", style = MaterialTheme.typography.bodySmall)
+                else VisibilityPicker(
                     value = (draft["visibility"] as? String) ?: VIS_FAMILY,
                     onChange = { draft["visibility"] = it }
                 )

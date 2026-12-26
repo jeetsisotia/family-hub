@@ -66,6 +66,9 @@ object RouteScopeRegistry {
         "challenges",
         "recurring",
         "policies",
+        "tax_records",
+        "card_rewards",
+        "insurance_claims",
         "money_plans",
         "insights",
         "money_intel",
@@ -116,7 +119,7 @@ object RouteScopeRegistry {
     val familyVisible: Set<String> = familyOnly + both
 
     init {
-        check(directRoutes.size == 93) { "Every direct Explore destination must be classified exactly once." }
+        check(directRoutes.size == 96) { "Every direct Explore destination must be classified exactly once." }
         check(familyOnly.intersect(both).isEmpty())
         check(familyOnly.intersect(personalOnly).isEmpty())
         check(both.intersect(personalOnly).isEmpty())

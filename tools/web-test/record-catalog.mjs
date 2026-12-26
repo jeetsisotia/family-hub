@@ -102,6 +102,8 @@ const seen = new Set();
 // Medicine redesign: the unit the amounts and stock are counted in, how often, and the status (paused / stopped / archived).
 // Health labs: the optional result, unit, range and test date of a medical report, and the expiry date on a medicine pack.
 const ANDROID_ONLY_FIELDS = { medicine: ["unit", "frequency", "status", "expiry"], health: ["labValue", "labUnit", "labLow", "labHigh", "labDateMillis"] };
+// Whole record types that exist only in the Android app under the same rule. The browser app does not offer them.
+const ANDROID_ONLY_TYPES = new Set(["taxRecord", "insuranceClaim", "rewardRule"]);
 let nativeFieldCount = 0;
 for (const path of moduleFiles) {
   const source = withoutComments(read(path));
@@ -110,6 +112,7 @@ for (const path of moduleFiles) {
     if (module.collection !== '"items"') continue;
     const type = JSON.parse(module.typeValue);
     seen.add(type);
+    if (ANDROID_ONLY_TYPES.has(type)) { assert.ok(!RECORD_SPECS[type] && !SPECIALIZED_RECORDS[type], `${type} is Android-only: do not half-add it to the browser`); continue; }
     if (SPECIALIZED_RECORDS[type]) continue;
     const spec = RECORD_SPECS[type];
     assert.ok(spec, `Android module ${type} needs a browser schema or documented specialist mapping`);

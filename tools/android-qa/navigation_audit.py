@@ -37,6 +37,7 @@ SETTINGS = {
 CONTEXT = {
     "accounts": "Money / Accounts / Manage all", "debit_cards": "Money / Accounts / debit cards",
     "loans": "Money / Loans / Manage all", "card_list": "Money / Credit cards / Manage all",
+    "reward_rules": "Money / Card rewards / Reward rules",
     "duplicates": "Money / Accuracy check", "transactions_untagged": "Money / Accuracy check",
     "transactions_uncategorised": "Money / Accuracy check", "transactions_other": "Money / Accuracy check",
     "transactions_emi_doubles": "Money / Accuracy check", "sos": "Family / Safety + Home SOS",

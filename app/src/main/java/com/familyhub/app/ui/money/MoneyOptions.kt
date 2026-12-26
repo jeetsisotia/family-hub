@@ -7,7 +7,7 @@ import com.familyhub.app.ui.modules.str
 
 /**
  * Choices for the money fields of the add/edit form, from the person's own records:
- * "cards" (credit and debit), "accounts", "categories" (built-in plus custom main categories) and
+ * "cards" (credit and debit), "accounts", "policies", "categories" (built-in plus custom main categories) and
  * "sub:<category>" for the subcategories inside each category.
  */
 fun moneyFieldOptions(items: List<Rec>): Map<String, List<String>> {
@@ -19,6 +19,7 @@ fun moneyFieldOptions(items: List<Rec>): Map<String, List<String>> {
     val out = HashMap<String, List<String>>()
     out["cards"] = listOf("None") + titles("card") + titles("debit_card")
     out["accounts"] = listOf("None") + titles("account")
+    out["policies"] = listOf("None") + titles("policy")
     out["categories"] = (financeCategories + main).distinct()
     cats.mapNotNull { r -> parentOf(r)?.let { it to r.str("title").trim() } }
         .filter { it.second.isNotBlank() }

@@ -108,7 +108,9 @@ data class ModuleDef(
     val postProcess: ((MutableMap<String, Any?>, String, String) -> Unit)? = null,
     val kind: String = "generic",
     /** New entries start as "Only me" (health and other personal records). */
-    val privateByDefault: Boolean = false
+    val privateByDefault: Boolean = false,
+    /** Always "Only me": the record type is not covered by the family's section permissions, so it is never shared. */
+    val privateOnly: Boolean = false
 )
 
 val PAYMENT_METHODS = listOf("UPI", "Credit card", "Debit card", "Net banking", "Wallet", "FASTag", "Cash", "EMI", "Pay later", "Cheque", "Auto-debit", "Other")
@@ -836,6 +838,71 @@ val PoliciesModule = ModuleDef(
     emptyText = "Add your insurance policies, or find them in SMS and Gmail from Import, to be reminded before premiums and renewals."
 )
 
+/** Tax papers and amounts by financial year. Records only: the app never computes tax. */
+val TaxRecordsModule = ModuleDef(
+    route = "tax_records", title = "Tax records", icon = Icons.Outlined.ReceiptLong,
+    collection = "items", typeValue = "taxRecord",
+    subtitleKeys = listOf("category", "section", "documentRef"),
+    fields = listOf(
+        FieldDef("category", "Kind", FieldType.CHOICE, com.familyhub.app.money.TaxRecords.Category.entries.map { it.label }, required = true),
+        FieldDef("title", "From or to (for example employer, bank, LIC)", required = true),
+        FieldDef("amountInr", "Amount (₹)", FieldType.NUMBER),
+        FieldDef("dateMillis", "Date", FieldType.DATE, required = true),
+        FieldDef("section", "Section (for example 80C, 80D, salary)"),
+        FieldDef("documentRef", "Document (for example Form 16, receipt number)"),
+        FieldDef("receiptPhoto", "Photo of the document", FieldType.PHOTO),
+        FieldDef("notes", "Notes", FieldType.MULTILINE)
+    ),
+    amountKey = "amountInr", dateKeys = listOf(DateKey("dateMillis", "Dated")), newestFirst = true, alerts = false,
+    privateByDefault = true, privateOnly = true, kind = "tax",
+    emptyText = "Keep salary, TDS, tax-saving investments and proofs together by financial year. SARAH adds them up and never works out your tax."
+)
+
+/** Claims on an insurance policy. Their dated steps are added on the claim's card, never edited in this form. */
+val InsuranceClaimsModule = ModuleDef(
+    route = "insurance_claims", title = "Insurance claims", icon = Icons.Outlined.Shield,
+    collection = "items", typeValue = "insuranceClaim",
+    subtitleKeys = listOf("policyTitle", "insuredPerson", "claimRef"),
+    fields = listOf(
+        FieldDef("title", "What the claim is for (for example Hospital stay)", required = true),
+        FieldDef("policyTitle", "Policy", FieldType.CHOICE, listOf("None"), dynamic = "policies"),
+        FieldDef("insuredPerson", "Who is insured", FieldType.MEMBER, required = true),
+        FieldDef("claimKind", "Kind", FieldType.CHOICE, listOf("Reimbursement", "Cashless")),
+        FieldDef("insurer", "Insurer"),
+        FieldDef("tpa", "TPA (if any)"),
+        FieldDef("claimRef", "Claim number"),
+        FieldDef("grievanceRef", "Complaint number"),
+        FieldDef("claimedInr", "Amount claimed (₹)", FieldType.NUMBER),
+        FieldDef("approvedInr", "Amount approved (₹)", FieldType.NUMBER),
+        FieldDef("deductedInr", "Deducted from the approved amount (₹)", FieldType.NUMBER),
+        FieldDef("settledInr", "Received so far (₹)", FieldType.NUMBER),
+        FieldDef("receiptPhoto", "Photo of a claim document", FieldType.PHOTO),
+        FieldDef("notes", "Notes, documents given", FieldType.MULTILINE)
+    ),
+    amountKey = "claimedInr", alerts = false, privateByDefault = true, privateOnly = true, kind = "claim",
+    emptyText = "Follow a health or motor claim from filing to payment: dates, documents asked for, and what is still to come."
+)
+
+/** What a card gives back, as the person knows it from the bank. Used only for the estimate on Card rewards. */
+val RewardRulesModule = ModuleDef(
+    route = "reward_rules", title = "Reward rules", icon = Icons.Outlined.CreditCard,
+    collection = "items", typeValue = "rewardRule",
+    subtitleKeys = listOf("card", "category", "merchant"),
+    fields = listOf(
+        FieldDef("title", "Name (for example 5% on dining)", required = true),
+        FieldDef("card", "Card", FieldType.CHOICE, listOf("None"), required = true, dynamic = "cards"),
+        FieldDef("category", "On category", FieldType.CHOICE, listOf(com.familyhub.app.money.CardRewards.ANY_CATEGORY), dynamic = "categories"),
+        FieldDef("merchant", "Only at this shop (optional)"),
+        FieldDef("excluded", "Earns nothing (for example fuel or rent)", FieldType.BOOL),
+        FieldDef("ratePercent", "Reward as % of the spend", FieldType.NUMBER, showIf = { m -> m["excluded"] != true }),
+        FieldDef("capInr", "Most it can earn (₹, empty = no limit)", FieldType.NUMBER, showIf = { m -> m["excluded"] != true }),
+        FieldDef("capPeriod", "Limit counts for", FieldType.CHOICE, listOf("Each month", "Each year"), showIf = { m -> m["excluded"] != true }),
+        FieldDef("notes", "Notes", FieldType.MULTILINE)
+    ),
+    alerts = false, privateByDefault = true, privateOnly = true,
+    emptyText = "Add what your card gives back, for example 1% on everything and 5% on dining up to ₹500 a month."
+)
+
 val AccountsModule = ModuleDef(
     route = "accounts", title = "Bank accounts", icon = Icons.Outlined.AccountBalance,
     collection = "items", typeValue = "account",
@@ -892,11 +959,12 @@ val AllModules: List<ModuleDef> = listOf(
     MaintenanceModule, NotesModule, MealsModule, ChoresModule, BirthdaysModule,
     PetsModule, SchoolModule, GoalsModule, ChallengesModule,
     MedicinesModule, RemindersModule, VitalsModule, HabitsModule, CardsModule, WorkoutsModule, FoodModule,
-    PoliciesModule, AccountsModule, DebitCardsModule, CategoriesModule
+    PoliciesModule, AccountsModule, DebitCardsModule, CategoriesModule, TaxRecordsModule,
+    InsuranceClaimsModule, RewardRulesModule
 ) + SuperModules
 
 /** Modules reached from inside other screens rather than from the More grid. */
-val HiddenFromMore: Set<String> = setOf("card_list", "habits", "workouts", "debit_cards", "categories", "food")
+val HiddenFromMore: Set<String> = setOf("card_list", "habits", "workouts", "debit_cards", "categories", "food", "reward_rules")
 
 val ModuleByRoute: Map<String, ModuleDef> = AllModules.associateBy { it.route }
 
