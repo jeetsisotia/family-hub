@@ -26,6 +26,14 @@ test('light sliders keep the chosen size, in both directions; what still needs a
  const both=m.setClipTools(lit(p()),'c',{color50:{mix:1,autoExposure:false,autoWhiteBalance:false,look:'natural',scenes:[{time:0,exposure:0,gain:[1,1,1],confidence:0}]}});
  assert.throws(()=>plan(both,{profile:'uhd'}),e=>/a look, mask, overlay/.test(e.message)&&/1280 px/.test(e.message)&&!/cross-dissolve/.test(e.message));
 });
+test('a cross-dissolve keeps the chosen size, but only for exact rendering',()=>{
+ let two=p(source(3840,2160));two=m.editVisualEffects({...two,clips:[two.clips[0],{...two.clips[0],id:'d'}]},'d',{dissolve:.5});
+ const seq=v=>m.advancedExportPlan51(two,m.experimentalSequenceExportPlan(two),settings(v)),big=seq({profile:'uhd'});
+ assert.deepEqual([big.width,big.height,big.large99],[3840,2160,true]);assert.equal(m.fileSize93(two,'uhd').width,3840);assert.equal('large99' in seq({profile:'standard'}),false);
+ const exact=m.timingFallbackPlan82(two,big);assert.deepEqual([exact.width,exact.height,exact.offline52],[3840,2160,true]);
+ assert.throws(()=>seq({profile:'fullhd',encoder:'efficient'}),/power-efficient/);
+ assert.throws(()=>m.advancedExportPlan51(two,m.longSequenceExportPlan54(two),settings({profile:'uhd'})),/Long export saves cross-dissolves at up to 1280 px/);
+});
 test('what a chosen size or 60 FPS cannot add is said before saving, only when it is known',()=>{
  const small=p(source(1280,720)),say=(x,v,rate)=>m.exportNotes99(x,plan(x,v),v.profile,new Map(rate?[['s',rate]]:[]));const id=small.clips[0].source.id,rated=(x,v,r)=>m.exportNotes99(x,plan(x,v),v.profile,new Map([[id,r]]));
  assert.match(say(small,{profile:'uhd'})[0],/1280 × 720, not 4K/);assert.match(say(small,{profile:'fullhd'})[0],/not Full HD/);
