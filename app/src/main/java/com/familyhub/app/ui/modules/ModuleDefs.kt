@@ -108,7 +108,9 @@ data class ModuleDef(
     val postProcess: ((MutableMap<String, Any?>, String, String) -> Unit)? = null,
     val kind: String = "generic",
     /** New entries start as "Only me" (health and other personal records). */
-    val privateByDefault: Boolean = false
+    val privateByDefault: Boolean = false,
+    /** Always "Only me": the record type is not covered by the family's section permissions, so it is never shared. */
+    val privateOnly: Boolean = false
 )
 
 val PAYMENT_METHODS = listOf("UPI", "Credit card", "Debit card", "Net banking", "Wallet", "FASTag", "Cash", "EMI", "Pay later", "Cheque", "Auto-debit", "Other")
@@ -852,8 +854,33 @@ val TaxRecordsModule = ModuleDef(
         FieldDef("notes", "Notes", FieldType.MULTILINE)
     ),
     amountKey = "amountInr", dateKeys = listOf(DateKey("dateMillis", "Dated")), newestFirst = true, alerts = false,
-    privateByDefault = true, kind = "tax",
+    privateByDefault = true, privateOnly = true, kind = "tax",
     emptyText = "Keep salary, TDS, tax-saving investments and proofs together by financial year. SARAH adds them up and never works out your tax."
+)
+
+/** Claims on an insurance policy. Their dated steps are added on the claim's card, never edited in this form. */
+val InsuranceClaimsModule = ModuleDef(
+    route = "insurance_claims", title = "Insurance claims", icon = Icons.Outlined.Shield,
+    collection = "items", typeValue = "insuranceClaim",
+    subtitleKeys = listOf("policyTitle", "insuredPerson", "claimRef"),
+    fields = listOf(
+        FieldDef("title", "What the claim is for (for example Hospital stay)", required = true),
+        FieldDef("policyTitle", "Policy", FieldType.CHOICE, listOf("None"), dynamic = "policies"),
+        FieldDef("insuredPerson", "Who is insured", FieldType.MEMBER, required = true),
+        FieldDef("claimKind", "Kind", FieldType.CHOICE, listOf("Reimbursement", "Cashless")),
+        FieldDef("insurer", "Insurer"),
+        FieldDef("tpa", "TPA (if any)"),
+        FieldDef("claimRef", "Claim number"),
+        FieldDef("grievanceRef", "Complaint number"),
+        FieldDef("claimedInr", "Amount claimed (₹)", FieldType.NUMBER),
+        FieldDef("approvedInr", "Amount approved (₹)", FieldType.NUMBER),
+        FieldDef("deductedInr", "Deducted from the approved amount (₹)", FieldType.NUMBER),
+        FieldDef("settledInr", "Received so far (₹)", FieldType.NUMBER),
+        FieldDef("receiptPhoto", "Photo of a claim document", FieldType.PHOTO),
+        FieldDef("notes", "Notes, documents given", FieldType.MULTILINE)
+    ),
+    amountKey = "claimedInr", alerts = false, privateByDefault = true, privateOnly = true, kind = "claim",
+    emptyText = "Follow a health or motor claim from filing to payment: dates, documents asked for, and what is still to come."
 )
 
 val AccountsModule = ModuleDef(
@@ -912,7 +939,8 @@ val AllModules: List<ModuleDef> = listOf(
     MaintenanceModule, NotesModule, MealsModule, ChoresModule, BirthdaysModule,
     PetsModule, SchoolModule, GoalsModule, ChallengesModule,
     MedicinesModule, RemindersModule, VitalsModule, HabitsModule, CardsModule, WorkoutsModule, FoodModule,
-    PoliciesModule, AccountsModule, DebitCardsModule, CategoriesModule, TaxRecordsModule
+    PoliciesModule, AccountsModule, DebitCardsModule, CategoriesModule, TaxRecordsModule,
+    InsuranceClaimsModule
 ) + SuperModules
 
 /** Modules reached from inside other screens rather than from the More grid. */

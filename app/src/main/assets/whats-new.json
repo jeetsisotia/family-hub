@@ -9,8 +9,9 @@
     {"id": "privacy", "emoji": "🔒", "title": "Your data stays yours", "text": "SARAH asks before it books, pays or sends anything. It uses free services only, so it won't charge you. Change permissions any time in Settings."}
   ],
   "releases": [
-    {"id": 47, "build": 377, "web": false, "date": "Jan 2027", "title": "Tax records by year", "items": [
-      {"emoji": "🧾", "text": "Keep salary, TDS, tax-saving investments and proofs by financial year, 1 April to 31 March. Only you see them unless you choose to share."},
+    {"id": 47, "build": 377, "web": false, "date": "Jan 2027", "title": "Insurance claims and tax records", "items": [
+      {"emoji": "🛡️", "text": "Follow an insurance claim from filing to payment: each step with its date, what was approved or deducted, and what is still to come. Only you see it."},
+      {"emoji": "🧾", "text": "Keep salary, TDS, tax-saving investments and proofs by financial year, 1 April to 31 March. Only you see them."},
       {"emoji": "🔍", "text": "Compare your TDS total with Form 26AS, see which entries have no document, and export the year as CSV. SARAH adds up your records and never works out your tax."}
     ]},
     {"id": 46, "build": 376, "web": false, "date": "Dec 2026", "title": "Lab results and medicine packs", "items": [

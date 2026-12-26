@@ -50,6 +50,7 @@ val LIBRARY: List<LibCategory> = listOf(
         LibItem("subscriptions", "Subscriptions", Icons.Outlined.Subscriptions),
         LibItem("recurring", "Recurring payments", Icons.Outlined.EventRepeat),
         LibItem("policies", "Insurance policies", Icons.Outlined.Shield),
+        LibItem("insurance_claims", "Insurance claims", Icons.Outlined.Shield),
         LibItem("tax_records", "Tax records", Icons.Outlined.ReceiptLong),
         LibItem("money_plans", "Plans & reviews", Icons.Outlined.EventNote),
         LibItem("insights", "Insights", Icons.Outlined.Insights),

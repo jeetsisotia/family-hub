@@ -103,7 +103,7 @@ const seen = new Set();
 // Health labs: the optional result, unit, range and test date of a medical report, and the expiry date on a medicine pack.
 const ANDROID_ONLY_FIELDS = { medicine: ["unit", "frequency", "status", "expiry"], health: ["labValue", "labUnit", "labLow", "labHigh", "labDateMillis"] };
 // Whole record types that exist only in the Android app under the same rule. The browser app does not offer them.
-const ANDROID_ONLY_TYPES = new Set(["taxRecord"]);
+const ANDROID_ONLY_TYPES = new Set(["taxRecord", "insuranceClaim"]);
 let nativeFieldCount = 0;
 for (const path of moduleFiles) {
   const source = withoutComments(read(path));
