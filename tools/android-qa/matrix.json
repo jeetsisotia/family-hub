@@ -1,6 +1,6 @@
 {
  "generated_from": "app sources",
- "count": 206,
+ "count": 204,
  "routes": [
   {
    "id": "access_sheet",
@@ -845,13 +845,6 @@
    "kind": "screen"
   },
   {
-   "id": "form_tax_records",
-   "route": "form:tax_records",
-   "group": "Other",
-   "source": "modules/ModuleDefs.kt",
-   "kind": "screen"
-  },
-  {
    "id": "form_travel",
    "route": "form:travel",
    "group": "Travel & Vehicles",
@@ -1652,19 +1645,6 @@
    "group": "Settings & You",
    "source": "DemoActivity.kt",
    "kind": "hook"
-  },
-  {
-   "id": "tax_records",
-   "route": "tax_records",
-   "group": "Other",
-   "source": "modules/ModuleDefs.kt",
-   "kind": "screen",
-   "form": {
-    "collection": "items",
-    "type": "taxRecord",
-    "supported": false,
-    "fill": []
-   }
   },
   {
    "id": "tools",
