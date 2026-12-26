@@ -27,7 +27,6 @@ import com.familyhub.app.health.BreakReminders
 import com.familyhub.app.ui.common.ChoiceChips
 import com.familyhub.app.work.ReminderRules
 import java.time.DayOfWeek
-import java.time.LocalDate
 import java.time.format.TextStyle
 import java.util.Locale
 
@@ -67,7 +66,7 @@ internal fun BreakReminderCard(uid: String) {
             }
             Text("Every ${plan.every} minutes, ${dayText(plan.days)}, ${timeText(plan.start)} to ${timeText(plan.end)}. Only on this phone.", style = MaterialTheme.typography.bodySmall)
             if (plan.on && !allowed) Text("Notifications are off for this app, so no reminder can appear. Allow them in the phone's settings.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-            else if (plan.on && skipped != null && skipped == LocalDate.now()) Text("Paused for today.", style = MaterialTheme.typography.bodySmall)
+            else if (plan.on && plan.paused(skipped, System.currentTimeMillis(), java.time.ZoneId.systemDefault())) Text("Paused for today.", style = MaterialTheme.typography.bodySmall)
             TextButton(onClick = { editing = true }) { Text("Change times") }
         }
     }
@@ -101,7 +100,7 @@ private fun BreakDialog(saved: BreakPlan, onDismiss: () -> Unit, onSave: (BreakP
                 val problem = p.problem
                 Text(problem ?: (if (p.perDay == 1) "1 reminder a day" else "${p.perDay} reminders a day") + if (p.end < p.start) ", until the next morning. The chosen days are the days it starts." else ".",
                     style = MaterialTheme.typography.bodySmall, color = if (problem != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
-                Text("Android may show a reminder a few minutes late to save battery.", style = MaterialTheme.typography.bodySmall)
+                Text("A reminder can come late when the phone is saving battery. A very late one is left out.", style = MaterialTheme.typography.bodySmall)
             }
         },
         confirmButton = { TextButton(enabled = p.problem == null, onClick = { onSave(p) }) { Text("Save and turn on") } },

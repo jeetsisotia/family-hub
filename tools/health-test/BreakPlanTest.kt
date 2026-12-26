@@ -34,7 +34,30 @@ fun main() {
     // Late, early and repeated alarms
     val eleven = ms("2026-12-25T11:00"); val before = ms("2026-12-25T09:30")
     check(p.due(before, eleven - 1, india) == null && p.due(before, eleven, india)?.at == eleven, "never early")
-    check(p.due(before, eleven + 9 * MIN, india)?.at == eleven && p.due(before, eleven + 11 * MIN, india) == null, "a little late is shown, an old one is not")
+    check(p.due(before, eleven + 9 * MIN, india)?.at == eleven && p.due(before, eleven + 59 * MIN, india)?.at == eleven, "a late one is shown until the next is due")
+    check(txt(p.due(before, eleven + 61 * MIN, india)?.at) == "2026-12-25T12:00", "then only the newest one, not both")
+    val slow = p.copy(every = 120)
+    check(txt(slow.due(before, ms("2026-12-25T12:59"), india)?.at) == "2026-12-25T12:00" && slow.due(before, ms("2026-12-25T13:01"), india) == null, "never more than an hour late")
+    val five = ms("2026-12-25T17:00")
+    check(p.copy(end = 17 * 60 + 20).due(five - MIN, five + 19 * MIN, india)?.at == five && p.copy(end = 17 * 60 + 20).due(five - MIN, five + 20 * MIN, india) == null, "none after the end time")
+    check(txt(p.copy(end = 17 * 60 + 20).alarm(five - MIN, five + 20 * MIN, india)) == "2026-12-28T11:00", "and the alarm moves on to the next day")
+    check(p.due(before, eleven + 20 * MIN, india, LocalDate.parse("2026-12-25")) == null, "a late one respects not today")
+    // A whole day of alarms that are held back: every break is shown unless its hour is over, and none twice
+    for (every in BreakPlan.EVERY) for (late in listOf(0L, 5L, 12L, 25L, 29L)) {
+        val q = p.copy(every = every); var handled = ms("2026-12-25T09:00"); var now = handled; val seen = mutableListOf<Long>()
+        while (true) {
+            val at = q.alarm(handled, now, india) ?: break
+            if (at >= ms("2026-12-26T00:00")) break
+            now = maxOf(at, now) + late * MIN
+            q.due(handled, now, india)?.let { seen += it.at; handled = now }
+        }
+        check(seen.size == q.perDay && seen.toSet().size == seen.size, "every $every, $late late: ${seen.size} of ${q.perDay}")
+    }
+    // "Paused for today" on the card
+    val friday = LocalDate.parse("2026-12-25")
+    fun paused(q: BreakPlan, t: String) = q.paused(friday, ms(t), india)
+    check(paused(p, "2026-12-25T23:59") && !paused(p, "2026-12-26T00:01") && !p.paused(null, eleven, india) && !paused(p, "2026-12-24T12:00"), "a day shift is paused for that day")
+    check(paused(night, "2026-12-26T05:59") && !paused(night, "2026-12-26T06:00"), "a night shift stays paused until it ends")
     check(p.due(eleven + MIN, eleven + 2 * MIN, india) == null, "never twice")
     check(p.alarm(before, eleven + 5 * MIN, india) == eleven, "setting the alarm again does not lose a break that is due")
     check(txt(p.alarm(eleven + 5 * MIN, eleven + 5 * MIN, india)) == "2026-12-25T12:00", "after it was shown the next one is set")

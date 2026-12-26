@@ -44,12 +44,13 @@ object HealthSummaryText {
     data class Own(val whose: Whose, val profile: String = "")
 
     /**
-     * Is the chosen name the signed-in person? Never guessed from a part of a name, and unclear when two family members have it.
-     * [memberNames] = everyone in the family, the signed-in person included.
+     * Is the chosen name the signed-in person? Never guessed from a part of a name, and unclear when anyone else in the family has it.
+     * [otherNames] = the members with another account. They are told apart by account, not by counting names: the signed-in person can be
+     * "Ravi K" in the family and "Ravi" in the profile, while "Ravi" is somebody else.
      */
-    fun whose(person: String, myNames: List<String>, memberNames: List<String>): Whose = when {
+    fun whose(person: String, myNames: List<String>, otherNames: List<String>): Whose = when {
         key(person).isEmpty() || myNames.none { key(it) == key(person) } -> Whose.SOMEONE_ELSE
-        memberNames.count { key(it) == key(person) } > 1 -> Whose.UNCLEAR
+        otherNames.any { key(it) == key(person) } -> Whose.UNCLEAR
         else -> Whose.MINE
     }
 

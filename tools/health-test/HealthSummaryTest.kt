@@ -83,10 +83,11 @@ fun main() {
 
     // The signed-in person's own allergies: on their own summary, with the source, and on nobody else's
     val family = listOf("Sita Rao", "Ravi Rao")
-    fun whose(person: String, me: List<String> = listOf("Sita Rao", ""), members: List<String> = family) = HealthSummaryText.whose(person, me, members)
+    fun whose(person: String, me: List<String> = listOf("Sita Rao", ""), members: List<String> = family - "Sita Rao") = HealthSummaryText.whose(person, me, members)
     check(whose(" sita  RAO") == Whose.MINE && whose("Ravi Rao") == Whose.SOMEONE_ELSE && whose("Sita") == Whose.SOMEONE_ELSE && whose("Rao") == Whose.SOMEONE_ELSE, "only the whole name")
     check(whose("") == Whose.SOMEONE_ELSE && whose("Sita Rao", me = listOf("", "")) == Whose.SOMEONE_ELSE, "no name is nobody")
     check(whose("Sita Rao", members = family + "sita rao") == Whose.UNCLEAR && whose("Sita Rao", members = emptyList()) == Whose.MINE, "two of the same name are unclear")
+    check(whose("Ravi", me = listOf("Ravi K", "Ravi"), members = listOf("Ravi")) == Whose.UNCLEAR && whose("Ravi K", me = listOf("Ravi K", "Ravi"), members = listOf("Ravi")) == Whose.MINE, "my other name belongs to another member: never mine")
     for (w in Whose.entries) for (own in listOf("", "  ", "Latex", "Peanuts\n- Fake line")) {
         val s = HealthSummaryText.build(withProfile, q.copy(own = Own(w, own), parts = setOf(Part.READINGS), from = LocalDate.parse("2026-12-20")), zone, today)
         val seen = own.trim().replace(Regex("\\s+"), " ")

@@ -130,7 +130,7 @@ private fun SummaryDialog(env: AppEnv, records: List<Rec>, zone: ZoneId, onDismi
                 val today = LocalDate.now(zone)
                 val from = when (months) { "1 month" -> today.minusMonths(1); "6 months" -> today.minusMonths(6); "1 year" -> today.minusYears(1); else -> null }
                 val own = HealthSummaryText.Own(
-                    HealthSummaryText.whose(person, listOf(env.profile.name, env.userDoc["displayName"] as? String ?: ""), env.members.map { it.name }),
+                    HealthSummaryText.whose(person, listOf(env.profile.name, env.userDoc["displayName"] as? String ?: ""), env.members.filter { it.uid != env.uid }.map { it.name }),
                     profile = env.userDoc["allergies"] as? String ?: ""
                 )
                 preview = HealthSummaryText.build(records, HealthSummaryText.Request(person, parts, from, withUnnamed, withNotes, own), zone, today)
