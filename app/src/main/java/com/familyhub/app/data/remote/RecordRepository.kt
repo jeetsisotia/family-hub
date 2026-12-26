@@ -791,15 +791,14 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
                 ExpenseWrite.Merge(payload)
             }
         } else if (existing != null && !id.isNullOrBlank() && wasPrivate != private) {
-            require((existing["renewalClaims"] as? Map<*, *>).isNullOrEmpty()) {
+            val old = target(familyId, uid, collection, wasPrivate).document(id)
+            // The form may have been open for a while: the copy that moves is the newest one, not the one the form opened.
+            val stored = old.get().await().data ?: existing
+            check(stored["isDeleted"] != true || existing["isDeleted"] == true) { "This entry was deleted or moved meanwhile. Nothing was changed." }
+            require((stored["renewalClaims"] as? Map<*, *>).isNullOrEmpty()) {
                 "Unlink recorded renewals before moving this subscription."
             }
-            val merged = HashMap<String, Any?>(clean(existing))
-            val (writes, removes) = com.familyhub.app.money.StoredMerge.split(clean(data))
-            merged.putAll(writes)
-            removes.forEach { merged.remove(it) }
-            ref.set(merged).await()
-            val old = target(familyId, uid, collection, wasPrivate).document(id)
+            ref.set(com.familyhub.app.money.StoredMerge.moved(clean(stored), clean(data))).await()
             try {
                 old.delete().await()
             } catch (e: Exception) {

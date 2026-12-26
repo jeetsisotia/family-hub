@@ -94,12 +94,12 @@ fun main() {
     check(form.contains("MedicinePacks.formFields(existing, data)"), "the form uses this rule")
 
     // A pack or a dose recorded by someone else while the form is open, on a medicine without any recorded history yet
+    // The database joins maps when a form is saved, it does not replace them.
+    fun join(a: Map<*, *>, b: Map<*, *>): Map<String, Any?> = (a.keys + b.keys).associate { k ->
+        val x = a[k]; val y = b[k]; k.toString() to if (x is Map<*, *> && y is Map<*, *>) join(x, y) else if (b.containsKey(k)) y else x
+    }
     fun saveForm(opened: Map<String, Any?>, typed: Map<String, Any?>, server: Map<String, Any?>): Double? {
         val data = MedicinePacks.formFields(opened, opened + typed)
-        // The database joins maps when a form is saved, it does not replace them.
-        fun join(a: Map<*, *>, b: Map<*, *>): Map<String, Any?> = (a.keys + b.keys).associate { k ->
-            val x = a[k]; val y = b[k]; k.toString() to if (x is Map<*, *> && y is Map<*, *>) join(x, y) else if (b.containsKey(k)) y else x
-        }
         return MedicineLedger.stockOf(join(join(server, data), MedicineLedger.onFormSave(opened, data, t + 60_000, "adj-1")))
     }
     val fresh = med + mapOf("unit" to "tablet", "doseQty" to "1", "stock" to 10.0)
@@ -113,6 +113,26 @@ fun main() {
     check(saveForm(fresh, mapOf("stock" to 12.0), fresh) == 12.0, "a count typed on a medicine without history is still saved")
     check("stock" in MedicinePacks.formFields(fresh, fresh + mapOf("unit" to "mL")), "a changed unit keeps its count")
     check(MedicinePacks.formFields(fresh, fresh + mapOf("stock" to null)).let { "stock" in it && it["stock"] == null }, "a cleared count is cleared")
+
+    // Dose marks: a form opened earlier never writes its older copy of them
+    val at8 = "20261225_0800"
+    val takenDoc = apply(fresh, checkNotNull(MedicineLedger.take(fresh, at8, t, "d1")).updates)
+    val undoneDoc = apply(takenDoc, checkNotNull(MedicineLedger.undo(takenDoc, at8, t + 1, "d2")).updates)
+    val againDoc = apply(undoneDoc, checkNotNull(MedicineLedger.take(undoneDoc, at8, t + 2, "d3")).updates)
+    fun mark(doc: Map<String, Any?>) = (doc["taken"] as? Map<*, *>)?.get(at8)
+    fun saved(opened: Map<String, Any?>, server: Map<String, Any?>): Map<String, Any?> {
+        val form = MedicineLedger.forEdit(opened)
+        val data = MedicinePacks.formFields(opened, form + ("notes" to "after food"))
+        return join(join(server, data), MedicineLedger.onFormSave(opened, data, t + 60_000, "adj-2"))
+    }
+    check(mark(undoneDoc) == false && mark(saved(undoneDoc, againDoc)) == true, "a dose taken while the form was open is not shown as open again")
+    check(MedicineLedger.stockOf(saved(undoneDoc, againDoc)) == 9.0, "and it stays counted")
+    check(mark(saved(takenDoc, undoneDoc)) == false && MedicineLedger.stockOf(saved(takenDoc, undoneDoc)) == 10.0, "a dose undone while the form was open stays undone")
+    check(saved(takenDoc, againDoc).let { it["notes"] == "after food" && mark(it) == true && MedicineLedger.stockOf(it) == 9.0 }, "the note is still saved")
+    val oldApp = takenDoc + ("stock" to 7.0)   // an older app version changed the count without the ledger
+    check(MedicineLedger.stockOf(saved(oldApp, oldApp)) == MedicineLedger.stockOf(oldApp), "a count shown by the form and left alone is not a new count")
+    val newUnit = MedicinePacks.formFields(takenDoc, MedicineLedger.forEdit(takenDoc) + mapOf("unit" to "mL", "stock" to 200.0))
+    check(MedicineLedger.stockOf(join(join(takenDoc, newUnit), MedicineLedger.onFormSave(takenDoc, newUnit, t + 60_000, "adj-3"))) == 200.0, "a new unit still starts a new count")
 
     // General reminder: private things by kind only
     val line = com.familyhub.app.work.ReminderText::line
