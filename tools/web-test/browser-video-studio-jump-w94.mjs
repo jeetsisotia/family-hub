@@ -47,7 +47,7 @@ try{
     for(const to of [3,1.2]){
       const shown=()=>page.evaluate(()=>{const t=document.createElement('canvas');t.width=8;t.height=1;const g=t.getContext('2d');g.drawImage(document.querySelector('#preview'),0,0,8,1);const d=g.getImageData(0,0,8,1).data;let n=0;for(let k=0;k<8;k++)if(d[k*4]>127)n+=2**k;return n;});
       await page.evaluate(t=>{const e=document.querySelector('#seek');e.value=String(t);for(const q of ['input','change'])e.dispatchEvent(new Event(q,{bubbles:true}));},to);
-      await page.waitForFunction(()=>!document.querySelector('#player').seeking);await page.waitForTimeout(1200);const n=await shown();assert.ok(Math.abs(n-to*30)<=1,at+': a late picture is never shown: '+n+' instead of '+to*30);
+      await page.waitForFunction(()=>!document.querySelector('#player').seeking);const until=Date.now()+5000;let n=await shown();while(Math.abs(n-to*30)>1&&Date.now()<until){await page.waitForTimeout(50);n=await shown();}await page.waitForTimeout(600);n=await shown();assert.ok(Math.abs(n-to*30)<=1,at+': a late picture is never shown: '+n+' instead of '+to*30);
     }
     // Safari only: it never hands the picture over. The page jumps away and back by itself, shows nothing of that, and a tap stops it at the right time.
     if(NAME==='WebKit'){

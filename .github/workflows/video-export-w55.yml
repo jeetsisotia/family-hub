@@ -162,7 +162,8 @@ jobs:
           - {group: offline, os: ubuntu-24.04, case: '5-6', engine: chromium}
           - {group: offline, os: macos-26-intel, case: '5-6', engine: webkit}
           - {group: offline, os: macos-26-intel, case: '7'}
-          - {group: offline, os: macos-26-intel, case: '8-9'}
+          - {group: offline, os: ubuntu-24.04, case: '8-9', engine: chromium}
+          - {group: offline, os: macos-26-intel, case: '8-9', engine: webkit}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
