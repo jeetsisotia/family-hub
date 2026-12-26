@@ -189,6 +189,16 @@ try{
     await turn(390,700);assert.equal(await folded(),false);assert.equal(await page.locator('#clips button').count(),3);
     await page.locator('#stageLine91').click();await turn(844,220);await page.locator('#stageLine91').click();assert.equal(await folded(),false);await turn(390,700);assert.equal(await folded(),true,'the choice made upright was lost');
     assert.deepEqual(errors,[]);await context.close();}
+   // 7b. A wide clip shows several of its moments along the timeline, each in the picture's own shape.
+   {const long=files[0]+'.strip.mp4',made=spawnSync('ffmpeg',['-nostdin','-loglevel','error','-y','-f','lavfi','-i','color=red:s=640x360:r=30:d=2','-f','lavfi','-i','color=lime:s=640x360:r=30:d=2','-f','lavfi','-i','color=blue:s=640x360:r=30:d=2','-filter_complex','[0][1][2]concat=n=3','-g','30','-c:v','libx264','-preset','ultrafast','-pix_fmt','yuv420p',long],{timeout:60000});assert.equal(made.status,0,String(made.stderr));
+    const {context,page,errors}=await open([1280,800],'?studio=new');await page.setInputFiles('#files',long);
+    const strip=()=>page.evaluate(async()=>{const e=document.querySelector('#visualTrack [data-strip98]');if(!e)return null;const i=new Image();i.src=/url\("?([^")]+)/.exec(e.style.backgroundImage)[1];await i.decode();const c=document.createElement('canvas');c.width=i.width;c.height=i.height;const x=c.getContext('2d');x.drawImage(i,0,0);const r=e.getBoundingClientRect();
+      return {shape:(i.width/i.height)/(r.width/r.height),at:[.1,.5,.9].map(f=>{const d=x.getImageData(Math.round(i.width*f),i.height>>1,1,1).data;return ['red','lime','blue'][[d[0],d[1],d[2]].indexOf(Math.max(d[0],d[1],d[2]))];})};});
+    await page.waitForSelector('#visualTrack [data-strip98]',{timeout:30000});const s=await strip();assert.deepEqual(s.at,['red','lime','blue'],'the strip follows the clip');assert.ok(Math.abs(s.shape-1)<.05,'stretched '+JSON.stringify(s));
+    // Cut to the last third: the strip follows, and playing is never held up by it.
+    await page.evaluate(()=>{document.querySelector('#start').value='4.1';document.querySelector('#trim').click();});
+    await page.waitForFunction(()=>Number(document.querySelector('#projectSeek').max)<2.2,null,{timeout:10000});let cut=null;for(let i=0;i<60;i++){cut=await strip();if(cut?.at.every(v=>v==='blue'))break;await page.waitForTimeout(250);}assert.deepEqual(cut?.at,['blue','blue','blue'],'the strip after cutting');
+    await page.locator('#playProject').click();await page.waitForFunction(()=>document.querySelector('#playProject').dataset.playing==='true',null,{timeout:5000});assert.deepEqual(errors,[]);await context.close();}
    // 8. The editor installs as an app of its own: its own name, start and pages, none of SARAH AI's.
    {const m=JSON.parse(await readFile(new URL('video-studio.webmanifest',web),'utf8')),main=JSON.parse(await readFile(new URL('manifest.webmanifest',web),'utf8')),at='https://example.org/family-hub/',full=(x,k)=>new URL(x[k],k==='id'?new URL(x.start_url,at).origin:at).href;
     assert.notEqual(full(m,'id'),full(main,'id'));assert.ok(full(m,'start_url').startsWith(full(m,'scope')));assert.ok(!new URL('./',at).href.startsWith(full(m,'scope')),'it would take over SARAH AI’s own pages');

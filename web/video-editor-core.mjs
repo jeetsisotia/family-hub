@@ -1030,6 +1030,20 @@ export function timelineThumbnailPlan(t,from,to,selectedId=null){
   for(let i=first;indexes.size<limit;i++)indexes.add(i);
   return [...indexes].map(i=>{const s=t.segments[i];return {clipId:s.clipId,time:s.sourceStart+(s.sourceEnd-s.sourceStart)/2};});
 }
+// Which moments a wide clip shows along the timeline. Tiles keep the shape of
+// the picture; with more tiles than moments, neighbours share one. The number
+// of moments is bounded for the whole view, so many clips cost no more than one.
+export function timelineStripPlan98(t,clipIds,width,height,ratios,limit=TIMELINE_THUMB_LIMIT){
+  finite(width,1,1e6,'timeline width');finite(height,1,1e4,'timeline height');
+  const wide=[];
+  for(const id of clipIds){
+    const s=t.byId.get(id),ratio=ratios(id);if(!s||!(ratio>0))continue;
+    const w=(s.projectEnd-s.projectStart)/t.duration*width,tile=height*Math.min(2.4,Math.max(.5,ratio)),tiles=Math.min(400,Math.round(w/tile));
+    if(tiles>=2)wide.push({s,w,tiles});
+  }
+  const each=Math.min(16,Math.floor(limit/Math.max(1,wide.length)));if(each<2)return [];
+  return wide.map(({s,w,tiles})=>{const count=Math.min(tiles,each);return {clipId:s.clipId,width:w,tiles,times:Array.from({length:count},(v,i)=>s.sourceStart+(s.sourceEnd-s.sourceStart)*(i+.5)/count)};});
+}
 export function timelineTimeForClip(timeline,clipId,sourceTime){
   const segment=timeline.byId.get(clipId);if(!segment)throw new Error('Clip is not on the timeline.');
   if(!Number.isFinite(sourceTime))throw new Error('Invalid source time.');

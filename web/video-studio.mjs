@@ -2121,13 +2121,14 @@ function centerVisualTime(ui,t,time,onlyOutside=false){
 }
 function applyVisualThumbnail(button,entry){
   if(entry?.image){
-    button.style.backgroundImage='linear-gradient(transparent,rgba(10,8,17,.85)),url("'+entry.image+'")';
-    button.setAttribute('data-thumbnail','true');
+    button.style.backgroundImage='linear-gradient(transparent,var(--clip-shade98,rgba(10,8,17,.85))),url("'+(entry.strip||entry.image)+'")';
+    button.setAttribute('data-thumbnail','true');if(entry.strip)button.setAttribute('data-strip98','true');else button.removeAttribute('data-strip98');
   }else{
     if(button.style.backgroundImage)button.style.backgroundImage='';
-    button.removeAttribute('data-thumbnail');
+    button.removeAttribute('data-thumbnail');button.removeAttribute('data-strip98');
   }
 }
+const stripKey98=x=>x.tiles+'/'+x.times.join(',');
 const turnKey93=c=>c?.orient?c.orient.turn+(c.orient.mirror?'m':''):'';
 function thumbnailMatch64(entry,clip){
   if(entry&&(entry.turn??'')!==turnKey93(clip))return false;
@@ -2172,12 +2173,19 @@ async function generateVisualThumbnails(ui,p,revision){
   const remember=entry=>{if(entry?.src&&entry.image){let times=reusable.get(entry.src);if(!times)reusable.set(entry.src,times=new Map());times.set(entry.time+'/'+(entry.turn??''),entry);}};
   for(const entry of thumbCache.values())remember(entry);
   for(const id of thumbCache.keys())if(!wanted.has(id))thumbCache.delete(id);
-  for(const item of plan){const clip=p.clips[t.byId.get(item.clipId).index],entry=reusable.get(sources.get(clip.source.id))?.get(item.time+'/'+turnKey93(clip));if(entry)thumbCache.set(item.clipId,entry);}
+  for(const item of plan){const clip=p.clips[t.byId.get(item.clipId).index],entry=reusable.get(sources.get(clip.source.id))?.get(item.time+'/'+turnKey93(clip));if(entry&&!thumbnailMatch64(thumbCache.get(item.clipId),clip))thumbCache.set(item.clipId,{...entry});}
   paintVisualThumbnails(ui,p);
   // A picture can fail once on a busy device. Try it twice more, then leave the
   // plain colour; without this one bad moment left the clip blank for good.
   const failed=id=>{const e=thumbCache.get(id);return !!e&&!e.image&&e.tries<3;};
-  const pending=plan.filter(item=>!thumbCache.has(item.clipId)||failed(item.clipId));if(!pending.length)return;
+  const pending=plan.filter(item=>!thumbCache.has(item.clipId)||failed(item.clipId));
+  // The second step: a wide clip shows several moments side by side instead of one stretched picture.
+  const box=ui.track.getBoundingClientRect(),tall=box.height||0,strips=()=>{
+    if(!document.body||tall<8||typeof editorCore.timelineStripPlan98!=='function')return [];
+    const shape=id=>{const c=p.clips[t.byId.get(id).index],w=c.source.width,h=c.source.height;return thumbCache.get(id)?.image&&w>0&&h>0?(c.orient&&c.orient.turn%180?h/w:w/h):0;};
+    return editorCore.timelineStripPlan98(t,[...wanted],width,tall,shape).filter(x=>{const e=thumbCache.get(x.clipId);return e.stripKey!==stripKey98(x)&&(e.stripTries??0)<3;});
+  };
+  if(!pending.length&&!strips().length)return;
   const controller=new AbortController(),job={controller,done:null};thumbJob=job;
   job.done=(async()=>{
     let video=null,loadedSrc=null;
@@ -2193,7 +2201,7 @@ async function generateVisualThumbnails(ui,p,revision){
         const segment=t.byId.get(item.clipId),clip=p.clips[segment.index],src=sources.get(clip.source.id);
         if(!src)continue;
         const reused=reusable.get(src)?.get(item.time+'/'+turnKey93(clip));
-        if(reused){thumbCache.set(clip.id,reused);const button=ui.track.children[segment.index];if(button)applyVisualThumbnail(button,reused);continue;}
+        if(reused){thumbCache.set(clip.id,{...reused});const button=ui.track.children[segment.index];if(button)applyVisualThumbnail(button,reused);continue;}
         let image=null;
         try{
           if(loadedSrc!==src){if(loadedSrc)unload(video);loadedSrc=null;await loadVideo(video,src.url,controller.signal,4500*(1+(thumbCache.get(clip.id)?.tries??0)));loadedSrc=src;}
@@ -2211,13 +2219,35 @@ async function generateVisualThumbnails(ui,p,revision){
         const entry={image,src,time:item.time,turn:turnKey93(clip),tries:(thumbCache.get(clip.id)?.tries??0)+1};thumbCache.set(clip.id,entry);remember(entry);
         const button=ui.track.children[segment.index];if(button)applyVisualThumbnail(button,entry);
       }
+      for(const plan of strips()){
+        if(!active())break;
+        const segment=t.byId.get(plan.clipId),clip=p.clips[segment.index],src=sources.get(clip.source.id),entry=thumbCache.get(plan.clipId);if(!src||!entry)continue;
+        const scale=Math.min(2,4096/plan.width),sheet=document.createElement('canvas');sheet.width=Math.max(2,Math.round(plan.width*scale));sheet.height=Math.max(2,Math.round(tall*scale));
+        const pen=sheet.getContext('2d',{alpha:false});if(!pen)break;
+        let drawn=0;const step=sheet.width/plan.tiles;
+        try{
+          if(loadedSrc!==src){if(loadedSrc)unload(video);loadedSrc=null;await loadVideo(video,src.url,controller.signal,4500);loadedSrc=src;}
+          for(let i=0;i<plan.times.length&&active();i++){
+            await seekVideo(video,plan.times[i],controller.signal);
+            if(video.isConnected&&!await drawableDecoder86(video,controller.signal))await waitForDrawablePreview85(video,src,plan.times[i],controller.signal);
+            if(!active())break;
+            const seen=clip.orient?turned93(video,clip):video,w=seen.videoWidth,h=seen.videoHeight,f=Math.max(step/w,sheet.height/h),cw=step/f,ch=sheet.height/f;
+            for(let n=0;n<plan.tiles;n++)if(Math.floor((n+.5)/plan.tiles*plan.times.length)===i)pen.drawImage(seen,(w-cw)/2,(h-ch)/2,cw,ch,n*step,0,step,sheet.height);
+            drawn++;
+          }
+        }catch{unload(video);loadedSrc=null;}
+        if(!active()||sources.get(clip.source.id)!==src||thumbCache.get(plan.clipId)!==entry)continue;
+        const data=drawn===plan.times.length?sheet.toDataURL('image/jpeg',.7):'';sheet.width=sheet.height=1;
+        if(data.startsWith('data:image/jpeg;')&&data.length<=1500000){entry.strip=data;entry.stripKey=stripKey98(plan);const button=ui.track.children[segment.index];if(button)applyVisualThumbnail(button,entry);}
+        else entry.stripTries=(entry.stripTries??0)+1;
+      }
     }catch{}finally{
       if(video){unload(video);video.remove?.();}
       if(thumbJob===job)thumbJob=null;
     }
   })();
   await job.done;
-  if(thumbTimer===null&&revision===thumbRevision&&visualThumbnailAllowed(p)&&pending.some(item=>failed(item.clipId)))thumbTimer=setTimeout(()=>{thumbTimer=null;void generateVisualThumbnails(ui,p,revision);},700);
+  if(thumbTimer===null&&revision===thumbRevision&&visualThumbnailAllowed(p)&&(pending.some(item=>failed(item.clipId))||strips().length))thumbTimer=setTimeout(()=>{thumbTimer=null;void generateVisualThumbnails(ui,p,revision);},700);
 }
 function syncVisualExtras(ui,t,time,rebuilt){
   if(!visualExtras(ui))return;
