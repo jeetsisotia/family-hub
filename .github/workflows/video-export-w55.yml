@@ -1,91 +1,12 @@
+# Diagnostic branch only. This file must never reach main: it contains one
+# short Mac job and none of the release checks.
 name: Video Studio release compatibility
 on:
   workflow_dispatch:
-  push:
-    branches: [codex/iphone-video-studio-w1]
-    paths:
-      - 'web/video-*'
-      - 'web/sw.js'
-      - 'tools/video/**'
-      - 'tools/web-test/*video*'
-      # These two helpers are imported by the required browser fixtures.
-      - 'tools/web-test/browser-webkit-watchdog.mjs'
-      - 'tools/web-test/browser-stall-evidence.mjs'
-      - '.github/workflows/video-export-w55.yml'
-  pull_request:
-    paths:
-      - 'web/video-*'
-      - 'web/sw.js'
-      - 'tools/video/**'
-      - 'tools/web-test/*video*'
-      - 'tools/web-test/browser-webkit-watchdog.mjs'
-      - 'tools/web-test/browser-stall-evidence.mjs'
-      - '.github/workflows/video-export-w55.yml'
 permissions:
   contents: read
 jobs:
-  regression:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: '22'
-      # The website's deployment runs its own list of tests on a machine without
-      # ffmpeg. Run exactly that list here first, before ffmpeg is installed.
-      - name: Check the web app as the deployment does
-        run: |
-          if command -v ffmpeg; then echo 'ffmpeg is here already, so this would prove nothing.'; exit 1; fi
-          awk '/- name: Check the web app/{on=1;next} on&&/^      - /{exit} on&&/^          /{print substr($0,11)}' .github/workflows/pages.yml > "$RUNNER_TEMP/deploy-check.sh"
-          grep -q 'node "$suite"' "$RUNNER_TEMP/deploy-check.sh"
-          GITHUB_WORKFLOW='Deploy web app' bash -e "$RUNNER_TEMP/deploy-check.sh"
-      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
-        with:
-          python-version: '3.11'
-      - run: python -m pip install numpy==2.3.5
-      - run: node tools/web-test/video-release-w70.mjs --local-only --require-shell
-        env:
-          VIDEO_RELEASE_REPORT: video-release-local.json
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
-        with:
-          name: video-release-local
-          path: video-release-local.json
-  browser-smoke:
-    # Same supported image as audio/effects: 26.04 intermittently lost
-    # WebKit input acknowledgements and even the worker registration.
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: '22'
-      - run: sudo apt-get update && sudo apt-get install -y ffmpeg xvfb xauth gdb
-      - run: npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright@1.62.1
-      - run: npx playwright install --with-deps chromium webkit
-      # Run the Chromium service-worker fixture in a normal headed browser
-      # with a virtual display; all controller and offline assertions remain.
-      - run: xvfb-run -a node tools/web-test/video-browser-matrix-w68.mjs smoke
-        env:
-          VIDEO_WEBKIT_WATCHDOG: '1'
-          VIDEO_MATRIX_REPORT: video-matrix-smoke.json
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
-        with:
-          name: video-matrix-smoke
-          path: video-matrix-smoke.json
-  # One verified download per run: the vendor returned HTTP 429 when each
-  # native job fetched its own copy. If this fails, the matrix is skipped
-  # and the release gate fails.
   native-tools:
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
@@ -103,67 +24,10 @@ jobs:
           path: native-tools
           if-no-files-found: error
           retention-days: 3
-  browser:
+  order-check-not-a-release:
     needs: [native-tools]
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      # Queued native jobs must not hold back the Linux cases.
-      max-parallel: 8
-      matrix:
-        include:
-          # Each of the seven audio/text cases is required on the same
-          # commit. Retry a failed job without discarding unrelated passes.
-          - {group: audioText, os: ubuntu-24.04, case: '0'}
-          - {group: audioText, os: ubuntu-24.04, case: '1'}
-          - {group: audioText, os: ubuntu-24.04, case: '2'}
-          - {group: audioText, os: ubuntu-24.04, case: '3'}
-          - {group: audioText, os: ubuntu-24.04, case: '4'}
-          - {group: audioText, os: ubuntu-24.04, case: '5'}
-          - {group: audioText, os: ubuntu-24.04, case: '6'}
-          # Independently retry the effect fixtures for the same reason.
-          - {group: effects, os: ubuntu-24.04, case: '0'}
-          - {group: effects, os: ubuntu-24.04, case: '1'}
-          - {group: effects, os: ubuntu-24.04, case: '2'}
-          - {group: effects, os: ubuntu-24.04, case: '3'}
-          - {group: effects, os: ubuntu-24.04, case: '4'}
-          - {group: effects, os: ubuntu-24.04, case: '5'}
-          - {group: effects, os: ubuntu-24.04, case: '6'}
-          - {group: effects, os: ubuntu-24.04, case: '7'}
-          - {group: effects, os: ubuntu-24.04, case: '8'}
-          - {group: color, os: ubuntu-latest, case: 'all'}
-          # WebKit records only on macOS, so every native case needs the free
-          # Intel image; the ARM pools never assigned a runner. Cases that
-          # must record in real time run their Chromium half on Linux. Both
-          # halves are required. Intel records slower than real time: exports that can be re-rendered exactly
-          # are, and the case log says so. sequence calls the recorder itself,
-          # has no such route, and stays just as strict here.
-          # One job per slow case, so a dropped runner costs only that case.
-          # Light cases share a job to use fewer scarce runners.
-          - {group: offline, os: macos-26-intel, case: '0-1'}
-          - {group: timeline, os: macos-26-intel, case: '0-2'}
-          - {group: timeline, os: macos-26-intel, case: '3', engine: webkit}
-          - {group: timeline, os: ubuntu-24.04, case: '3', engine: chromium}
-          - {group: timeline, os: macos-26-intel, case: '4-9'}
-          - {group: timeline, os: ubuntu-24.04, case: '10-19', engine: chromium}
-          - {group: timeline, os: macos-26-intel, case: '10-19', engine: webkit}
-          - {group: export, os: macos-26-intel, case: '0'}
-          - {group: export, os: macos-26-intel, case: '1'}
-          - {group: export, os: macos-26-intel, case: '2-4', engine: webkit}
-          - {group: export, os: ubuntu-24.04, case: '2-4', engine: chromium}
-          - {group: export, os: macos-26-intel, case: '5-9'}
-          - {group: offline, os: macos-26-intel, case: '2', engine: webkit}
-          - {group: offline, os: macos-26-intel, case: '3', engine: webkit}
-          - {group: offline, os: macos-26-intel, case: '4', engine: webkit}
-          - {group: offline, os: ubuntu-24.04, case: '2-4', engine: chromium}
-          # Both engines together came close to the 300 s limit of a case.
-          - {group: offline, os: ubuntu-24.04, case: '5-6', engine: chromium}
-          - {group: offline, os: macos-26-intel, case: '5-6', engine: webkit}
-          - {group: offline, os: macos-26-intel, case: '7'}
-          - {group: offline, os: ubuntu-24.04, case: '8-10', engine: chromium}
-          - {group: offline, os: macos-26-intel, case: '8-10', engine: webkit}
+    runs-on: macos-26-intel
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -171,91 +35,26 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
-      # The ubuntu-latest image (26.04 in the failed job logs) repeatedly
-      # stalled at varying real WebKit input commands. Pin audioText/effects
-      # to the supported 24.04 image to isolate runner/runtime instability.
-      # Native recording, disk and offline sequence still require macOS.
-      # A runner that is never assigned remains a gate failure; no
-      # capability skip, larger or paid runner.
-      - if: runner.os == 'Linux'
-        # gdb only records where WebKit is stuck when a page stops answering.
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg gdb
-      # A download sometimes breaks off and still reports success. Fetch it again,
-      # twice at most. The install step below checks the sums as strictly as ever.
-      - if: runner.os == 'macOS' && runner.arch == 'X64'
-        continue-on-error: true
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: video-native-tools
-          path: ${{ runner.temp }}/native-tools
-      - if: runner.os == 'macOS' && runner.arch == 'X64'
-        id: tools1
-        env:
-          FFMPEG_SHA256: ${{ needs.native-tools.outputs.ffmpeg }}
-          FFPROBE_SHA256: ${{ needs.native-tools.outputs.ffprobe }}
-        run: bash tools/web-test/video-ci-ffmpeg-macos.sh arrived "$RUNNER_TEMP/native-tools"
-      - if: runner.os == 'macOS' && runner.arch == 'X64' && steps.tools1.outputs.whole != 'true'
-        continue-on-error: true
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: video-native-tools
-          path: ${{ runner.temp }}/native-tools
-      - if: runner.os == 'macOS' && runner.arch == 'X64' && steps.tools1.outputs.whole != 'true'
-        id: tools2
-        env:
-          FFMPEG_SHA256: ${{ needs.native-tools.outputs.ffmpeg }}
-          FFPROBE_SHA256: ${{ needs.native-tools.outputs.ffprobe }}
-        run: bash tools/web-test/video-ci-ffmpeg-macos.sh arrived "$RUNNER_TEMP/native-tools"
-      - if: runner.os == 'macOS' && runner.arch == 'X64' && steps.tools1.outputs.whole != 'true' && steps.tools2.outputs.whole != 'true'
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: video-native-tools
-          path: ${{ runner.temp }}/native-tools
-      - if: runner.os == 'macOS' && runner.arch == 'X64'
-        name: Install signature-verified native fixture tools
-        env:
-          FFMPEG_SHA256: ${{ needs.native-tools.outputs.ffmpeg }}
-          FFPROBE_SHA256: ${{ needs.native-tools.outputs.ffprobe }}
-        run: bash tools/web-test/video-ci-ffmpeg-macos.sh install "$RUNNER_TEMP/native-tools"
-      - if: runner.os == 'macOS' && runner.arch == 'ARM64'
-        name: Install Homebrew bottle native fixture tools
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: '1'
-        run: |
-          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
-            brew install --force-bottle ffmpeg
-          fi
-          ffmpeg -version
-          ffprobe -version
       - run: npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright@1.62.1
-      - if: runner.os == 'Linux'
-        run: npx playwright install --with-deps chromium webkit
-      - if: runner.os == 'macOS'
-        run: npx playwright install chromium webkit
-      - run: node tools/web-test/video-browser-matrix-w68.mjs "${{ matrix.group }}" "${{ matrix.case }}" "${{ matrix.engine }}"
-        env:
-          # Headed Chrome never finished even the first case on the hosted
-          # Intel VM. Restore the executable headless mode; the synthetic
-          # native clock control still measures visible/offscreen capture.
-          VIDEO_NATIVE_HEADED: '0'
-          VIDEO_WEBKIT_WATCHDOG: '1'
-          VIDEO_MATRIX_REPORT: video-matrix-${{ matrix.group }}-${{ matrix.case }}${{ matrix.engine && format('-{0}', matrix.engine) }}.json
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
+      - run: npx playwright install chromium webkit
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: video-matrix-${{ matrix.group }}-${{ matrix.case }}${{ matrix.engine && format('-{0}', matrix.engine) }}
-          path: video-matrix-${{ matrix.group }}-${{ matrix.case }}${{ matrix.engine && format('-{0}', matrix.engine) }}.json
-
-  release-gate:
-    if: always() && (github.event_name == 'workflow_dispatch' || github.event_name == 'push')
-    needs: [regression, browser-smoke, browser]
-    runs-on: ubuntu-latest
-    steps:
-      - name: Require every automated gate
+          name: video-native-tools
+          path: ${{ runner.temp }}/native-tools
+      - run: bash tools/web-test/video-ci-ffmpeg-macos.sh install "$RUNNER_TEMP/native-tools"
         env:
-          REGRESSION: ${{ needs.regression.result }}
-          SMOKE: ${{ needs.browser-smoke.result }}
-          MATRIX: ${{ needs.browser.result }}
-        run: |
-          test "$REGRESSION" = success && test "$SMOKE" = success && test "$MATRIX" = success || exit 1
-          echo "Automated gates passed; production host and physical-device acceptance are still required."
+          FFMPEG_SHA256: ${{ needs.native-tools.outputs.ffmpeg }}
+          FFPROBE_SHA256: ${{ needs.native-tools.outputs.ffprobe }}
+      - run: |
+          cd "$RUNNER_TEMP"; ff="ffmpeg -nostdin -loglevel error -y"; W="$GITHUB_WORKSPACE"
+          src="-f lavfi -i gradients=s=1280x720:r=30:d=4:c0=0x2a4d7a:c1=0xd9a07a:c2=0x4f7a45:c3=0xe8e2d4:nb_colors=4:speed=0.02:seed=7 -f lavfi -i testsrc2=s=480x270:r=30:d=4 -filter_complex [0][1]overlay=x=80+t*100:y=200,noise=alls=12:allf=t,format=yuv420p"
+          tag="-color_primaries bt709 -color_trc bt709 -colorspace bt709"
+          $ff $src -c:v libx264 -crf 16 -bf 3 $tag h264.mp4
+          $ff $src -c:v libx264 -crf 16 -bf 2 plain.mp4
+          $ff -display_rotation 90 -i h264.mp4 -c copy turned.mp4
+          $ff $src -c:v hevc_videotoolbox -b:v 12M -tag:v hvc1 $tag hevc.mov || $ff $src -c:v libx265 -crf 18 -tag:v hvc1 $tag hevc.mov || true
+          $ff -i h264.mp4 -vf format=p010le,setparams=color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc -c:v hevc_videotoolbox -profile:v main10 -b:v 12M -tag:v hvc1 -color_primaries bt2020 -color_trc arib-std-b67 -colorspace bt2020nc hlg.mov || true
+          ls -l *.mp4 *.mov
+          for c in h264.mp4 plain.mp4 turned.mp4 hevc.mov hlg.mov; do [ -s $c ] || { echo "NOCLIP $c"; continue; }
+            for old in "" 1; do echo "MEASURE $c old=$old $(E=webkit OLD=$old node "$W/tools/web-test/order-check.mjs" "$W" "$RUNNER_TEMP/$c" '[["light",{"exposure":12}]]' 2>&1 | grep -E "light|rror" | head -2 | cut -c1-400)"; done; done
+          cd "$W"; for t in ordered-w97 colour-w96 light-w95 accuracy-w95; do VIDEO_ENGINE=webkit VIDEO_NATIVE_HEADED=0 node tools/web-test/browser-video-studio-$t.mjs 2>&1 | sed "s/^/$t: /" | cut -c1-400 || true; done
