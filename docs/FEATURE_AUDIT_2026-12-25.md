@@ -9,7 +9,58 @@ The roadmap text was split into 325 features. Every "built" or "partly built" cl
 
 **Released and physically verified.** Everything in the first three columns is in the source of published Build 370. Branch work is not released. Physically verified: none.
 
-## Result
+## Update of 26 Dec 2026, Build 375 (`f0c8c891`)
+This section replaces the totals and dates below. The method and the register rows stay as they were unless listed here.
+
+**Re-check of the old 41%.** A script confirmed again that every "built" row names a file that is in the released source. It also looked for "built and tested" rows whose test never names their code; those ten were read by hand. Two were moved down.
+
+| Row | Was | Now | Why |
+|---|---|---|---|
+| Self-checking backup v4 and atomic restore | On a branch | Built and tested | Build 372, `BackupIntegrityTest` |
+| Settings in twelve sections | On a branch | Built and tested | Build 375, `SettingsSearchTest`; the test covers the search |
+| Storage health and cleanup advice | On a branch | Built and tested | Build 375, `AppHealthTest` |
+| Crash log and app diagnostics | Partly built | Built and tested | App health page, Build 375 |
+| Canonical navigation and four tabs | On a branch | Partly built | One Explore catalogue in Build 373; the rest is open |
+| Private, family and group chat | Built and tested | Built, no own test | The test covers mentions, media and keys, not sending messages |
+| Smart Day planner | Built and tested | Built, no own test | The test covers the focus list only |
+
+| Measure | v2 (251) | v2 to v10 (325) |
+|---|---|---|
+| Built and released | 135 (54%) | 136 (42%) |
+| Of these, with an own test | 76 (30%) | 76 (23%) |
+| Partly built | 64 | 86 |
+| On a branch | 4 | 4 |
+| Not built | 45 | 80 |
+| Conditional | 3 | 19 |
+| Accepted on a phone | 0 | 0 |
+
+The four on a branch are labs, medicine packs, dose history (all in Build 376) and FASTag. Video Studio is a separate product and is not counted.
+
+**Pace.** 24 v2 features in the 10 days from 17 to 26 December, 2.4 a day. 110 v2 features remain before final acceptance.
+
+| Part | Planned finish | Part | Planned finish |
+|---|---|---|---|
+| 376: labs, packs, dose history | 30 Dec 2026 | 2.9 final candidate | 1 Mar 2027 |
+| 2.1 and 2.2 | 7 Jan 2027 | v3 | 16 Mar 2027 |
+| 2.3 | 14 Jan 2027 | v4 | 1 Apr 2027 |
+| 2.4 | 22 Jan 2027 | v5 | 14 Apr 2027 |
+| 2.5 | 1 Feb 2027 | v6 | 24 Apr 2027 |
+| 2.6 | 5 Feb 2027 | v7, the two that need no device | 26 Apr 2027 |
+| 2.7 | 14 Feb 2027 | v9 | 2 May 2027 |
+| 2.8 | 24 Feb 2027 | v10 | 11 May 2027 |
+
+v8 and the other conditional features have no date. v2 adds 30% for harder work and 5 days for the final candidate; each later feature counts as three. Both are judgements. v3 also waits for the owner's phone acceptance.
+
+**Earliest possible:** 19 March 2027 for everything without a condition. That needs 3.75 features a day, 1.6 times the measured pace, with no rework and no waiting. v10 by 28 February would need about 4.4 a day.
+
+**Parallel work that saves time**
+1. Card rewards, insurance claims and tax records have tested engines and need screens only. They touch no health file.
+2. Browser tools, widgets and shortcuts (2.8) are independent of the assistant and the redesign.
+3. v4 can start after 2.4 and v6 after 2.7; neither needs v3.
+4. Redesign previews (2.5) can be prepared now, because they wait for the owner's approval.
+5. Review by a session that did not write the change stays required. It limits the pace more than the test machines do.
+
+## Result of 25 Dec (Build 370)
 | Family | Features | Built and tested | Built, no dedicated test | Partly built | Built on a branch, not merged | Not built | Conditional |
 |---|---|---|---|---|---|---|---|
 | 2.1 Stability and recovery | 24 | 8 | 0 | 9 | 2 | 5 | 0 |
