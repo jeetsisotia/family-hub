@@ -16,7 +16,7 @@ export const GROUPS68=Object.freeze({
 });
 // These fixtures can run one engine per job. A half passes only for the engine
 // it was asked to run; the workflow must require both halves of every case.
-export const SPLIT68=Object.freeze(['sequence','motion','offline-dissolve','export-w54','slow-device']);
+export const SPLIT68=Object.freeze(['sequence','motion','offline-dissolve','export-w54','slow-device','compare-w93','notices-w94','jump-w94']);
 export function result68(caseName,result,engine=null){
  const output=String(result.stdout??'')+'\n'+String(result.stderr??'');
  const skips=output.split(/\r?\n/).filter(line=>/^SKIP\b/i.test(line));

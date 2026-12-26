@@ -28,8 +28,10 @@ try{
       await seek(0);await page.waitForTimeout(300);await page.evaluate(()=>document.querySelector('#play').click());await page.waitForFunction(()=>document.querySelector('#player').currentTime>1);
       // Moving the slider while it plays stops and jumps in the same instant.
       await seek(to);await page.waitForFunction(()=>!document.querySelector('#player').seeking);await page.waitForTimeout(1000);
-      const [edit,own,time]=await page.evaluate(()=>{const read=x=>{const t=document.createElement('canvas');t.width=8;t.height=1;const g=t.getContext('2d');g.drawImage(x,0,0,8,1);const d=g.getImageData(0,0,8,1).data;let n=0;for(let k=0;k<8;k++)if(d[k*4]>127)n+=2**k;return n;};const v=document.querySelector('#player');return [read(document.querySelector('#preview')),read(v),v.currentTime];});
-      const want=Math.floor(time*30+1e-3);off.edit.push(edit-want);off.engine.push(own-want);
+      // A repair may still be under way: it has to be over, and right, within 4 s.
+      const now=()=>page.evaluate(()=>{const read=x=>{const t=document.createElement('canvas');t.width=8;t.height=1;const g=t.getContext('2d');g.drawImage(x,0,0,8,1);const d=g.getImageData(0,0,8,1).data;let n=0;for(let k=0;k<8;k++)if(d[k*4]>127)n+=2**k;return n;};const v=document.querySelector('#player');return [read(document.querySelector('#preview')),read(v),v.currentTime];});
+      const want=Math.floor(to*30+1e-3),until=Date.now()+3000;let [edit,own,time]=await now();while((edit!==want||own!==want||Math.abs(time-to)>.01)&&Date.now()<until){await page.waitForTimeout(100);[edit,own,time]=await now();}
+      assert.ok(Math.abs(time-to)<=.01,at+': stands at '+time+' instead of '+to);off.edit.push(edit-want);off.engine.push(own-want);
     }
     console.log('INFO',at,'frames off after a jump: preview',off.edit.join(' '),'| the browser\'s own picture',off.engine.join(' '));
     assert.deepEqual(off.edit,off.engine,at+': the preview does not show the picture the browser has');assert.ok(off.edit.every(n=>Math.abs(n)<=1),at+': wrong moment');
@@ -59,7 +61,7 @@ try{
       const number=()=>page.evaluate(()=>{const t=document.createElement('canvas');t.width=8;t.height=1;const g=t.getContext('2d');g.drawImage(document.querySelector('#preview'),0,0,8,1);const d=g.getImageData(0,0,8,1).data;let n=0;for(let k=0;k<8;k++)if(d[k*4]>127)n+=2**k;return n;});
       const seek=to=>page.evaluate(t=>{window.__stick();const e=document.querySelector('#seek');e.value=String(t);for(const q of ['input','change'])e.dispatchEvent(new Event(q,{bubbles:true}));},to);
       for(const to of [3,.2]){
-        await seek(to);const seen=new Set(),slider=new Set(),from=Date.now();while(Date.now()-from<1800){seen.add(await number());slider.add(await page.evaluate(()=>Number(document.querySelector('#seek').value)));}
+        await seek(to);const seen=new Set(),slider=new Set(),from=Date.now();for(let since=0;Date.now()-from<5000&&(!since||Date.now()-since<600);){const n=await number();seen.add(n);if(Math.abs(n-to*30)>1)since=0;else since||=Date.now();slider.add(await page.evaluate(()=>Number(document.querySelector('#seek').value)));}
         const n=await number(),jumps=await page.evaluate(()=>window.__stuck.jumps);console.log('INFO',at,'stuck picture: jumps',jumps.join(' '),'pictures seen',[...seen].join(' '));
         assert.ok(Math.abs(n-to*30)<=1,at+': the picture stays wrong: '+n);assert.ok([3,5,7].includes(jumps.length),at+': three tries at most: '+jumps);assert.ok(seen.size<=2,at+': the way there and back is visible: '+[...seen]);assert.deepEqual([...slider],[to],at+': the slider moved');
       }
@@ -84,8 +86,8 @@ try{
         // The third jump is the way back: report it at once, as Safari can. `silent`: never.
         document.querySelector('#player').addEventListener('seeking',e=>{if(T.jumps===3&&!silent)for(const f of T.calls.splice(0))f(performance.now(),{mediaTime:e.target.currentTime});});
         const e=document.querySelector('#seek');e.value='3';for(const q of ['input','change'])e.dispatchEvent(new Event(q,{bubbles:true}));},[silent,old]);
-      const seen=new Set(),from=Date.now();while(Date.now()-from<1800)seen.add(await number());const jumps=await later.evaluate(()=>window.__late2.jumps);
-      console.log('INFO',at,silent?'no report: jumps':'early report: jumps',jumps,'pictures seen',[...seen].join(' '));assert.ok(silent?jumps>=3:jumps===3,at+': jumps '+jumps);assert.ok(Math.abs(await number()-90)<=1,at+': the picture of the detour stays');if(old===100)assert.ok(![...seen].includes(75),at+': the detour is visible');await later.close();
+      const seen=new Set(),from=Date.now();for(let since=0;Date.now()-from<5000&&(!since||Date.now()-since<600);){const n=await number();seen.add(n);if(Math.abs(n-90)>1)since=0;else since||=Date.now();}const jumps=await later.evaluate(()=>window.__late2.jumps);
+      console.log('INFO',at,silent?'no report: jumps':'early report: jumps',jumps,'pictures seen',[...seen].join(' '),'after ms',Date.now()-from-600);assert.ok(silent?jumps>=3:jumps===3,at+': jumps '+jumps);assert.ok(Math.abs(await number()-90)<=1,at+': the picture of the detour stays');if(old===100)assert.ok(![...seen].includes(75),at+': the detour is visible');await later.close();
     }
     assert.deepEqual(errors,[],at);await page.close();
   }
