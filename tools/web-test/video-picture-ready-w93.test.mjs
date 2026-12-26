@@ -23,3 +23,12 @@ test('W93 a browser that never reports a picture is not waited for again and aga
  // One that has reported before is only slow today.
  out.signal.came=true;v=video(true);out.make(v,true);assert.equal(v.asked,1);
 });
+test('W94 a jump that is reported as done but never happened is made again',async()=>{
+ const from=studio.indexOf('async function seekVideo('),got={};
+ runInNewContext(studio.slice(from,studio.indexOf('\n}\n',from)+3)+';got.seek=seekVideo;',{got,signalCheck(){},freshVideoDecoders73:new Set(),pictureArrives93:()=>({wait:async()=>{},stop(){}}),waitFor:async()=>{}});
+ const make=(ignored,duration=6)=>{const sets=[];let at=.05;return {sets,duration,readyState:4,seeking:false,get currentTime(){return at;},set currentTime(t){sets.push(t);if(ignored-->0)return;at=Math.min(t,duration);}};};
+ let v=make(0);await got.seek(v,3);assert.deepEqual(v.sets,[3],'a jump that worked is made once');
+ v=make(1);await got.seek(v,0);assert.deepEqual(v.sets,[0,0]);assert.equal(v.currentTime,0);
+ v=make(99);await got.seek(v,2);assert.equal(v.sets.length,3,'never without end');
+ v=make(0);await got.seek(v,7);assert.deepEqual(v.sets,[7],'past the end is where it can go');
+});
