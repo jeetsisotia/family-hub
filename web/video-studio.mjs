@@ -913,7 +913,8 @@ function finishClip(){
 // standing still it is as sharp as ever. A chosen quality is left alone.
 const picture93={asked:false,fresh:true,at:0,cost:0,slow:0,small:0};
 function pictureCost93(cost){
-  const x=picture93;x.cost=cost;x.slow=cost>20?x.slow+1:0;
+  // Far too slow counts double, so the start of a comparison does not stutter for long.
+  const x=picture93;x.cost=cost;x.slow=cost>20?x.slow+(cost>40?2:1):0;
   if(x.slow<3||x.small===360||previewQuality66!=='auto')return;
   x.slow=0;x.small=x.small||Math.max(canvas.width,canvas.height)<=480?360:480;previewFrameOwner=null;
 }
@@ -921,10 +922,13 @@ function pictureRest93(){
   const x=picture93;x.slow=0;if(!x.small||!player.paused)return;
   x.small=0;previewFrameOwner=null;if(!still93(current())&&!sequenceRun&&!busy())paint();
 }
+// Only these change without a new picture. Drawing the same picture again takes
+// time from the player: comparing in Safari it stuttered at the start.
+function movesBetween93(c){return !c||!!(c.motionKeys||c.reframeKeys||c.effects42||c.visualEffects||c.visualLayers||c.textCues||typeof previewDissolve!=='undefined'&&previewDissolve);}
 function pictureDue93(){
   const x=picture93;if(typeof player.requestVideoFrameCallback!=='function')return true;
   if(!x.asked){x.asked=true;player.requestVideoFrameCallback(()=>{x.asked=false;x.fresh=true;});}
-  const now=performance.now();if(!x.fresh&&now-x.at<Math.min(250,Math.max(33,4*x.cost)))return false;
+  const now=performance.now();if(!x.fresh&&now-x.at<(movesBetween93(current())?Math.min(250,Math.max(33,4*x.cost)):250))return false;
   x.fresh=false;x.at=now;return true;
 }
 function tick(){
