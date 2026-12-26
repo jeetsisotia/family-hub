@@ -65,6 +65,7 @@ object HealthDay {
     /** The doses of the schedule that was in force on [date], and any dose that was marked at another time. */
     private fun doses(m: Map<String, Any?>, date: LocalDate, zone: ZoneId, now: Long): List<Pair<String, String>> {
         val day = slotDay(date); val taken = marked(m, "taken", day); val skipped = marked(m, "skipped", day)
+        val needed = m[AsNeeded.TAKEN_AT] as? Map<*, *>
         val due = MedicineModel.adherenceTimesOn(m, zone, date, now).distinct().associateBy { (h, min) -> String.format(Locale.US, "%s_%02d%02d", day, h, min) }
         return (due.keys + taken + skipped).mapNotNull { slot ->
             val clock = slot.substringAfter('_')
@@ -76,7 +77,11 @@ object HealthDay {
                 Instant.ofEpochMilli(now).isBefore(date.atTime(time).atZone(zone).toInstant().plusMillis(HealthMath.GRACE_MS)) -> "not marked yet"
                 else -> "not marked"
             }
-            clock to "${clock.take(2)}:${clock.drop(2)} ${text(m, "title")}: $state" + if (slot !in due) " (not a time of this schedule)" else ""
+            clock to "${clock.take(2)}:${clock.drop(2)} ${text(m, "title")}: $state" + when {
+                slot in taken && needed?.get(slot) is Number -> AsNeeded.amount(m, slot)?.let { ", $it" }.orEmpty() + " (when needed)"
+                slot !in due -> " (not a time of this schedule)"
+                else -> ""
+            }
         }
     }
 }

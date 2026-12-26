@@ -25,7 +25,7 @@ object MedicinePacks {
 
     /** Written only by doses, packs, counts and reminders, never typed in the medicine form. */
     private val DOSE_FIELDS = listOf(
-        "taken", "skipped", "markedBy", "stockUsed", "stockShort", "stockDeducted", "snoozedUntilMillis",
+        "taken", "skipped", "markedBy", "stockUsed", "stockShort", "stockDeducted", AsNeeded.TAKEN_AT, "snoozedUntilMillis",
         "ledger", "ledgerSince", "ledgerBase", "ledgerEpoch", "ledgerUnit"
     )
 

@@ -71,7 +71,7 @@ internal fun HealthDayDialog(env: AppEnv, records: List<Rec>, first: LocalDate, 
                     if (day.unnamed == 1) "1 shared record of this day does not say whose it is, so it is not shown." else "${day.unnamed} shared records of this day do not say whose they are, so they are not shown.",
                     style = MaterialTheme.typography.bodySmall
                 )
-                Text("Only your own records. Doses of as-needed medicines are not recorded in the app, and period records stay in their own screen.", style = MaterialTheme.typography.bodySmall)
+                Text("Only your own records. Period records stay in their own screen.", style = MaterialTheme.typography.bodySmall)
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } }

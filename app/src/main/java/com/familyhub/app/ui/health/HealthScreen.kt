@@ -570,6 +570,9 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                 }
             }
 
+            val whenNeeded = activeMeds.filter { com.familyhub.app.health.MedicineModel.isAsNeeded(it) }
+            if (whenNeeded.isNotEmpty()) item { AsNeededCard(env, whenNeeded, zone) }
+
             if (expiring.isNotEmpty()) {
                 item {
                     GlassCard(modifier = Modifier.fillMaxWidth(), onClick = { env.navigate("medicines") }) {

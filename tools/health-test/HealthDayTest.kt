@@ -1,3 +1,4 @@
+import com.familyhub.app.health.AsNeeded
 import com.familyhub.app.health.HealthDay
 import com.familyhub.app.health.HealthMath
 import com.familyhub.app.health.MedicineModel
@@ -5,6 +6,12 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 // Everything one person recorded on one day. Synthetic records only. Run line: see unit-tests.yml.
+/** Dotted field names written into a copy of the record, as the database does. */
+private object AsNeededTestApply {
+    fun apply(doc: Map<String, Any?>, u: Map<String, Any?>): Map<String, Any?> = HashMap(doc).also { d ->
+        for ((k, v) in u) if ('.' in k) d[k.substringBefore('.')] = ((d[k.substringBefore('.')] as? Map<*, *>).orEmpty().entries.associate { it.key as String to it.value }) + (k.substringAfter('.') to v) else d[k] = v
+    }
+}
 private var checks = 0
 private var fails = 0
 private fun check(ok: Boolean, what: String) { checks++; if (!ok) { fails++; println("FAIL $what") } }
@@ -46,6 +53,10 @@ fun main() {
     check(lines(listOf(moved)) == listOf("Medicines | 08:00 Tablet A: marked taken (not a time of this schedule)", "Medicines | 09:00 Tablet A: not marked"), "marked at another time: ${lines(listOf(moved))}")
     check(lines(listOf(med + ("status" to "Paused"))).size == 2 && lines(listOf(med + mapOf("status" to "Paused", "taken" to null, "skipped" to null))).isEmpty(), "a paused medicine shows only what was marked")
     check(lines(listOf(med + mapOf("frequency" to "As needed", "taken" to null, "skipped" to null))).isEmpty(), "as needed has no due dose")
+
+    val now = ms("2026-12-20", 14, 20); val needed = rec("type" to "medicine", "title" to "Tablet B", "frequency" to "As needed", "times" to "08:00", "unit" to "tablet")
+    val plan = AsNeeded.take(needed, "20261220_1420", now, java.math.BigDecimal(2), "tablet", now, "tk-1")!!
+    check(lines(listOf(AsNeededTestApply.apply(needed, plan.updates))) == listOf("Medicines | 14:20 Tablet B: marked taken, 2 tablet (when needed)"), "taken when needed")
 
     // Whose: another person's records are neither shown nor hinted at; unnamed shared ones are counted only for their day
     val shared = rec("type" to "vital", "kind" to "Weight (kg)", "value" to "60", "dateMillis" to ms("2026-12-20"), "_private" to false)
