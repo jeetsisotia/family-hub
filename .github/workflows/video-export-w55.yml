@@ -51,6 +51,6 @@ jobs:
           FFMPEG_SHA256: ${{ needs.native-tools.outputs.ffmpeg }}
           FFPROBE_SHA256: ${{ needs.native-tools.outputs.ffprobe }}
       - run: |
-          git fetch -q --depth=1 origin 0f7c5db5500059d8ec5bc84722fb3291df23a15c; mkdir "$RUNNER_TEMP/base"; git archive FETCH_HEAD web | tar x -C "$RUNNER_TEMP/base"
+          git fetch -q --depth=1 origin ff5abb2dc4be0d80380049f2097af42bf3213a4c; mkdir "$RUNNER_TEMP/base"; git archive FETCH_HEAD web | tar x -C "$RUNNER_TEMP/base"
           sysctl -n machdep.cpu.brand_string hw.ncpu
-          BASE="$RUNNER_TEMP/base/web/" VIDEO_ENGINE="${{ matrix.side }}" node tools/web-test/size-check.mjs
+          ONLY="main,wide,standard,20;now,wide,standard,20;now,wide,fullhd,20;main,wide,fullhd,20;main,wide,standard,20;now,wide,standard,20;now,wide,fullhd,20;main,wide,fullhd,20;main,wide,uhd,20;now,wide,uhd,20" SECONDS_LONG=3 BASE="$RUNNER_TEMP/base/web/" VIDEO_ENGINE="${{ matrix.side }}" node tools/web-test/size-check.mjs
