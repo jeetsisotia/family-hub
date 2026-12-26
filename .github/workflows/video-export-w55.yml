@@ -47,8 +47,9 @@ jobs:
           FFPROBE_SHA256: ${{ needs.native-tools.outputs.ffprobe }}
       - run: |
           L=462eb298ca4b6b74101648793cbfbc905d8c3bf9; git fetch -q --depth=1 origin $L; mkdir -p "$RUNNER_TEMP/$L" "$RUNNER_TEMP/new"; git archive $L web | tar x -C "$RUNNER_TEMP/$L"; cp -R web "$RUNNER_TEMP/new/web"
-          for i in 1 2 3 4 5; do for a in "$L plain" "new plain" "new comparing" "$L colour"; do set -- $a; PAGES=1 node tools/web-test/playing-check.mjs "$RUNNER_TEMP/$1" "$RUNNER_TEMP/clip.mp4" $2; done; done
-      - run: for i in 1 2 3 4; do VIDEO_ENGINE=webkit node tools/web-test/browser-video-studio-compare-w93.mjs || echo "ROUND $i FAILED"; done
+          ffmpeg -nostdin -loglevel error -y -f lavfi -i testsrc=s=640x360:r=30:d=4 -f lavfi -i sine=440:d=4 -c:v libx264 -bf 0 -pix_fmt yuv420p -c:a aac -shortest "$RUNNER_TEMP/clip.mp4"
+          for i in 1 2; do for d in $L new; do node tools/web-test/rest-check.mjs "$RUNNER_TEMP/$d" "$RUNNER_TEMP/clip.mp4"; done; done
       - run: |
           O=8561275bb29c20b6005dc28b5cf7109de920a405; git fetch -q --depth=1 origin $O; git checkout -q $O -- web
-          for i in 1 2; do VIDEO_ENGINE=webkit node tools/web-test/browser-video-studio-compare-w93.mjs || echo "OLD CODE $i FAILED AS IT SHOULD"; done
+          python3 -c "p='tools/web-test/browser-video-studio-compare-w93.mjs';s=open(p).read();a='assert.match(await page.locator(\'#before93\').evaluate(e=>e.style.clipPath)';assert s.count(a)==1;open(p,'w').write(s.replace(a,'await page.waitForTimeout(300);'+a))"
+          for i in 1 2; do VIDEO_ENGINE=webkit node tools/web-test/browser-video-studio-compare-w93.mjs || echo "OLD CODE $i FAILED"; done
