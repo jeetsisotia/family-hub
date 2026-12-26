@@ -1123,12 +1123,15 @@ export function serializeRecordValues(type, values, { existing = null, now = Dat
       if (bad.length || !times.length) throw new RecordValidationError(key, `${label}: "${bad[0] ?? out[key]}" is not a time. Use 24-hour times such as 08:00, 20:00.`);
       out[key] = times.join(", ");
     }
+    // The same day picked again keeps the saved moment; otherwise every save would count as a new schedule.
+    if (type === "medicine" && kind === "date" && out[key] != null && Number.isFinite(existing?.[key]) && pickedDayNumber(existing[key]) === pickedDayNumber(out[key])) out[key] = existing[key];
   }
   for (const [key, value] of Object.entries(spec.constants || {})) {
     if (!has(draft, key)) out[key] = value;
     else if (!existing && !has(out, key)) out[key] = draft[key];
   }
-  if (!existing && spec.autoCreatedAt) out.createdAtMillis = now;
+  // As on Android, a new medicine records when it was added: without a start date its doses count from then.
+  if (!existing && (spec.autoCreatedAt || type === "medicine")) out.createdAtMillis = now;
   const merged = { ...existing, ...out };
   if (type === "food" && has(out, "kcal")) {
     out.kcalText = merged.kcal != null && Math.trunc(merged.kcal) > 0 ? `${Math.trunc(merged.kcal)} kcal` : "";
