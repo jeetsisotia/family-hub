@@ -2238,8 +2238,14 @@ async function generateVisualThumbnails(ui,p,revision){
         const entry={image,src,time:item.time,turn:turnKey93(clip),tries:(thumbCache.get(clip.id)?.tries??0)+1};thumbCache.set(clip.id,entry);remember(entry);
         const button=ui.track.children[segment.index];if(button)applyVisualThumbnail(button,entry);
       }
+      // Saving the edit comes first: reading a large video a second time meanwhile
+      // could hold it up on a slow disk. The single picture stays until then.
+      const saving=()=>typeof autosave90!=='undefined'&&autosave90.on&&!!(autosave90.pending||autosave90.saving);
+      const saved=async()=>{if(!saving())return;if(loadedSrc)unload(video);loadedSrc=null;while(active()&&saving())await new Promise(r=>setTimeout(r,120));};
+      await saved();
       for(const plan of strips()){
         if(!active())break;
+        await saved();if(!active())break;
         const segment=t.byId.get(plan.clipId),clip=p.clips[segment.index],src=sources.get(clip.source.id),entry=thumbCache.get(plan.clipId);if(!src||!entry)continue;
         const scale=Math.min(2,4096/plan.width),sheet=document.createElement('canvas');sheet.width=Math.max(2,Math.round(plan.width*scale));sheet.height=Math.max(2,Math.round(tall*scale));
         const pen=sheet.getContext('2d',{alpha:false});if(!pen)break;
