@@ -34,9 +34,9 @@ try{
   const context=await engine.launchPersistentContext(file('profile-'+name),{...options,...phone});
   try{
    const errors=[];
-   const open=async(setup)=>{const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>void d.accept());if(setup)await page.addInitScript(setup);await page.goto(origin+'/video-studio.html');return page;};
+   const open=async(setup)=>{const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>void d.accept());await page.addInitScript(()=>{const w=window.__w={t0:Date.now(),log:[],gap:0,frames:0,vis:[]};const go=()=>{const e=document.querySelector('#autosaveState90');if(!e)return;new MutationObserver(()=>w.log.push([Date.now()-w.t0,e.textContent])).observe(e,{childList:true,characterData:true,subtree:true});};addEventListener('DOMContentLoaded',go);document.addEventListener('visibilitychange',()=>w.vis.push([Date.now()-w.t0,document.visibilityState]));let last=Date.now();const tick=()=>{const n=Date.now();if(n-last>w.gap){w.gap=n-last;w.gapAt=n-w.t0;}last=n;w.last=n-w.t0;w.frames++;requestAnimationFrame(tick);};requestAnimationFrame(tick);});if(setup)await page.addInitScript(setup);await page.goto(origin+'/video-studio.html');return page;};
    const ready=page=>page.waitForFunction(()=>!document.querySelector('#play').disabled,null,{timeout:20000}).catch(async()=>{throw Error('Preview not ready: '+JSON.stringify(await page.evaluate(()=>[...['#status','#draftStatus','#continueInfo90','#autosaveState90','#duration'].map(q=>document.querySelector(q).textContent),document.hidden,document.querySelector('#player').error?.message??null])));});
-   const state=(page,pattern)=>page.waitForFunction(p=>new RegExp(p).test(document.querySelector('#autosaveState90').textContent),pattern,{timeout:15000}).catch(async()=>{throw Error('state is "'+await page.textContent('#autosaveState90')+'", wanted '+pattern);});
+   const state=(page,pattern)=>page.waitForFunction(p=>new RegExp(p).test(document.querySelector('#autosaveState90').textContent),pattern,{timeout:15000}).catch(async()=>{console.log('STUCK',name,JSON.stringify(await page.evaluate(()=>({...window.__w,now:Date.now()-window.__w.t0,hidden:document.hidden,status:document.querySelector('#status')?.textContent}))));throw Error('state is "'+await page.textContent('#autosaveState90')+'", wanted '+pattern);});
    const settled=async(page,want)=>{for(let i=0;i<60;i++){const s=await saved(page);if(s.projects.length&&want(s))return s;await page.waitForTimeout(150);}assert.fail('Edit was not saved: '+JSON.stringify((await saved(page)).projects.map(p=>[p.revision,p.clips,p.kept.length,p.missing.length])));};
    const parts=text=>{const d=JSON.parse(text);delete d.createdAt;return d;};
 
@@ -103,7 +103,7 @@ try{
    }
    // 8. A large file is kept, comes back, and deleting it frees the disk.
    const disk=()=>Number(spawnSync('du',['-sm',file('profile-'+name)],{encoding:'utf8'}).stdout.split(/\s/)[0]),freed=async(p,below)=>{let mb;for(let i=0;i<40;i++){mb=disk();if(mb<below)return;await p.waitForTimeout(250);}assert.fail('Deleted media still uses '+mb+' MB of disk');};
-   const start=disk();page=await open();await page.setInputFiles('#files',file('large.mp4'));await ready(page);await state(page,'^saved');assert.ok(disk()>=start+LARGE-5,'the large file is on disk');
+   const start=disk();page=await open();await page.setInputFiles('#files',file('large.mp4'));await ready(page);const big0=Date.now();await state(page,'^saved');console.log('BIG',name,Date.now()-big0,JSON.stringify(await page.evaluate(()=>window.__w)).slice(0,500));assert.ok(disk()>=start+LARGE-5,'the large file is on disk');
    await page.reload();await page.locator('#continue90').waitFor({state:'visible'});
    // The saved copy is the same file, byte for byte.
    const kept=await page.evaluate(async()=>{const s=await(await import('/video-autosave.mjs')).openAutosave90(),[row]=await s.list(),[f]=(await s.media(row.id)).values(),out=[f.size];s.close();
