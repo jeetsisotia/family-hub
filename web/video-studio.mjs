@@ -1828,6 +1828,20 @@ function syncClipList64(p){
     clipListSelected64=selected;clipListBlocked64=blocked;
   }
 }
+// Can this browser save H.264 and AAC in any way? Asked once, at a small size, so
+// "no" is certain. The person hears it before a long export, not after it.
+let plainMp4Here98=null;
+async function askPlainMp4_98(w=window){
+  if(typeof w.MediaRecorder?.isTypeSupported==='function'&&w.MediaRecorder.isTypeSupported('video/mp4;codecs="avc1.42E01E,mp4a.40.2"'))return true;
+  const can=async(E,config)=>{try{return !!(await E.isConfigSupported(config)).supported;}catch{return false;}};
+  return await can(w.VideoEncoder,{codec:'avc1.42E01E',width:640,height:360,bitrate:1e6,framerate:30})&&await can(w.AudioEncoder,{codec:'mp4a.40.2',sampleRate:48000,numberOfChannels:2,bitrate:128000});
+}
+function syncFormatNote98(choice){
+  const note=$('formatNote98');if(!note)return;
+  if(choice&&plainMp4Here98===null){plainMp4Here98=true;void askPlainMp4_98().then(ok=>{plainMp4Here98=ok;if(!ok)syncFormatNote98(exportChoice());});}
+  // An untouched copy keeps its own format, and WebM can be somebody's choice.
+  note.hidden=plainMp4Here98!==false||!choice||choice.mode==='original'||$('exportFormat51')?.value==='webm';
+}
 // Refresh capability controls independently of the inspector fields.
 function syncExportAvailability68(p=project(),block=busy()||loading){
   const choice=exportChoice();$('export').disabled=!choice;
@@ -1839,6 +1853,7 @@ function syncExportAvailability68(p=project(),block=busy()||loading){
     if(!why){try{if(p.clips.length>1)editorCore.experimentalSequenceExportPlan(p);else exportPlan(p);why='Recording is unavailable in this browser.';}catch(e){why=errorText(e);}}
     exportHint.textContent=typeof explainExport82==='function'?explainExport82(why,projectSeconds82(p)):why;
   }}
+  if(typeof syncFormatNote98==='function')syncFormatNote98(choice);
   if(typeof syncExport51==='function')syncExport51(choice,block);
   setButtonText88($('export'),choice?.mode==='original'?'Save original':choice?.mode==='audio'?'Export with audio':choice?.mode==='ramp'?'Export speed ramp (experimental)':choice?.mode==='sequence'?'Export project':choice?.mode==='disk'?'Export to local disk':choice?.mode==='offline'?'Export offline':'Export clip');
 }

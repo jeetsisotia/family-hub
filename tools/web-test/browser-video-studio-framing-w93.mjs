@@ -60,8 +60,11 @@ try{
      await small.locator('#framingMode93').evaluate((e,v)=>{e.value=v;e.dispatchEvent(new Event('change',{bubbles:true}));},mode);await rest();await small.waitForTimeout(600);
      const share=lit((await small.evaluate(preview)).pixels);console.log('INFO',name,'small video',mode,'covers',share.toFixed(3),'of the preview');assert.ok(share>=least&&share<=most,mode+' covers '+share);
      if(!await small.locator('#export').isEnabled()){console.log('SKIP',name,'small video',mode,'recording unavailable');continue;}
+     await small.waitForTimeout(300);const warned=await small.locator('#formatNote98').isVisible();
      await small.locator('#export').click();await small.waitForFunction(()=>document.querySelector('#export-panel').hidden&&!document.querySelector('#download').closest('[hidden]'),null,{timeout:60000});
      const [d]=await Promise.all([small.waitForEvent('download'),small.locator('#download').click()]),file=join(temp,name+'small'+mode+'.bin');await d.saveAs(file);
+     // The note before saving tells the truth about the file that comes out.
+     const kinds=String(run('ffprobe',['-v','error','-show_entries','stream=codec_name','-of','csv=p=0',file])).trim().split(/\s+/).sort().join();console.log('INFO',name,'warned',warned,'saved',kinds);assert.equal(warned,kinds!=='aac,h264');
      const saved=lit([...run('ffmpeg',['-nostdin','-loglevel','error','-ss','3','-i',file,'-frames:v','1','-vf','scale=32:32:flags=area,format=rgb24','-f','rawvideo','-'])]);console.log('INFO',name,'small video',mode,'covers',saved.toFixed(3),'of the file');assert.ok(Math.abs(saved-share)<=.03,mode+': file '+saved+', preview '+share);
     }
     await small.close();}
