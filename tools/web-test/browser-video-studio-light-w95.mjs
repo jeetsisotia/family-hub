@@ -17,7 +17,7 @@ const ff=(...args)=>run('ffmpeg',['-nostdin','-loglevel','error','-y',...args]).
 const server=createServer(async(q,r)=>{try{const n=new URL(q.url,'http://x').pathname.slice(1);if(!/^[a-z0-9.-]+$/i.test(n))throw 0;const b=await readFile(new URL(n,root));r.writeHead(200,{'content-type':n.endsWith('.html')?'text/html':n.endsWith('.css')?'text/css':'text/javascript'});r.end(b);}catch{r.writeHead(404).end();}});
 try{
  for(const [n,c] of [['one.mp4','0x506c84'],['two.mp4','0x8a7460']])ff('-f','lavfi','-i','color=c='+c+':s=640x360:r=30:d=2','-f','lavfi','-i','sine=440:d=2','-vf','format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709','-c:v','libx264','-bf','0','-color_primaries','bt709','-color_trc','bt709','-colorspace','bt709','-c:a','aac','-shortest',f(n));
- ff('-f','lavfi','-i','sine=990:d=2',f('music.wav'));
+ ff('-f','lavfi','-i','sine=990:d=2',f('music.wav'));ff('-f','lavfi','-i','testsrc=s=160x90:r=30:d=66','-f','lavfi','-i','sine=440:d=66','-c:v','libx264','-preset','ultrafast','-bf','0','-pix_fmt','yuv420p','-c:a','aac','-shortest',f('long.mp4'));
  await new Promise((ok,no)=>{server.once('error',no);server.listen(0,'127.0.0.1',ok);});
  const url='http://127.0.0.1:'+server.address().port+'/video-studio.html?studio=new';
  for(const [name,engine] of selectedEngines([['Chromium',chromium],['WebKit',webkit]])){
@@ -46,16 +46,34 @@ try{
     if(off)throw Error('Export is off: '+off);
     await page.evaluate(()=>document.querySelector('#export').click());await page.waitForFunction(()=>!document.querySelector('#result').hidden,null,{timeout:120000});
     assert.match(await page.locator('#result-details').textContent(),/fixed timestamps|frame by frame|exact/i,'not rendered exactly');
+    // The saved file in this browser's own player, as the preview is: a Mac shows
+    // both a little brighter than the plain values in the file.
+    const played=await page.evaluate(async times=>{
+     const v=document.createElement('video');v.muted=v.playsInline=true;v.style.cssText='position:fixed;left:0;top:0;width:160px;height:90px;z-index:2147483647';document.body.append(v);
+     const once=type=>new Promise((ok,no)=>{const t=setTimeout(()=>no(Error('saved file: no '+type+' in 15 s')),15000);v.addEventListener(type,()=>{clearTimeout(t);ok();},{once:true});});
+     try{
+      const open=once('loadeddata');v.src=document.querySelector('#download').href;v.load();await open;const out=[];
+      for(const at of times){const there=once('seeked');v.currentTime=at;await there;await new Promise(r=>setTimeout(r,300));
+       const c=document.createElement('canvas');c.width=v.videoWidth;c.height=v.videoHeight;const g=c.getContext('2d');g.drawImage(v,0,0);const d=g.getImageData(c.width>>2,c.height>>2,c.width>>1,c.height>>1).data,sum=[0,0,0];for(let k=0;k<d.length;k+=4)for(let q=0;q<3;q++)sum[q]+=d[k+q];out.push(sum.map(x=>x/(d.length/4)));}
+      return out;
+     }finally{v.removeAttribute('src');v.load();v.remove();}
+    },[.5,2.5]);
     const event=page.waitForEvent('download');await page.evaluate(()=>document.querySelector('#download').click());const saved=f(name+'.'+(await event).suggestedFilename().split('.').pop());await (await event).saveAs(saved);
     const info=JSON.parse(run('ffprobe',['-v','error','-show_streams','-show_format','-of','json',saved]).stdout);assert.ok(Math.abs(Number(info.format.duration)-3)<.12,'length '+info.format.duration);
     // One second of the first clip at double speed, then two of the second.
-    for(const [i,at] of [[0,.5],[1,2.5]]){const px=ff('-ss',String(at),'-i',saved,'-frames:v','1','-vf','crop=iw/2:ih/2,scale=1:1','-f','rawvideo','-pix_fmt','rgb24','-'),gap=Math.max(...[...px].slice(0,3).map((v,c)=>Math.abs(v-seen[i][c])));console.log('INFO',name,'clip',i+1,'preview',seen[i].map(Math.round).join(' '),'file',[...px].slice(0,3).join(' '));assert.ok(gap<=5,'clip '+(i+1)+' was saved in another colour, by '+gap.toFixed(1));}
+    for(const i of [0,1]){const gap=Math.max(...played[i].map((v,c)=>Math.abs(v-seen[i][c])));console.log('INFO',name,'clip',i+1,'preview',seen[i].map(Math.round).join(' '),'file',played[i].map(Math.round).join(' '));assert.ok(gap<=5,'clip '+(i+1)+' was saved in another colour, by '+gap.toFixed(1));}
     for(const hz of [990,440]){const out=String(run('ffmpeg',['-nostdin','-i',saved,'-af','bandpass=f='+hz+':width_type=h:w=40,volumedetect','-vn','-f','null','-']).stderr),db=Number(out.match(/mean_volume: ([-\d.]+)/)?.[1]);console.log('INFO',name,hz,'Hz',db,'dB');assert.ok(db>-45,hz+' Hz is missing: '+db);}
    }
    // A browser that cannot render exactly must not record light in real time.
    const old=await context.newPage();await old.addInitScript(()=>{delete window.VideoEncoder;});await old.goto(url);await old.waitForSelector('#stage91');await old.setInputFiles('#files',f('one.mp4'));await old.waitForFunction(()=>!document.querySelector('#play').disabled);
    await old.evaluate(()=>{const e=document.querySelector('#tint');e.value='20';for(const t of ['input','change'])e.dispatchEvent(new Event(t,{bubbles:true}));});await old.waitForTimeout(400);
    if(name==='Chromium'||!off){assert.equal(await old.locator('#export').isDisabled(),true);assert.match(await old.locator('#exportHint').textContent(),/Light changes need exact rendering/);}
+   // Over 60 seconds the reason is light, with and without Long export.
+   if(!off){
+    const long=await context.newPage();await long.goto(url);await long.waitForSelector('#stage91');await long.setInputFiles('#files',f('long.mp4'));await long.waitForFunction(()=>!document.querySelector('#play').disabled);
+    const put=(id,v)=>long.evaluate(([id,v])=>{const e=document.getElementById(id);e.value=v;for(const t of ['input','change'])e.dispatchEvent(new Event(t,{bubbles:true}));},[id,v]);await put('tint','20');
+    for(const way of ['auto',await long.evaluate(()=>[...document.querySelector('#exportEngine52').options].find(o=>/long/i.test(o.textContent)).value)]){if(way!=='auto')await put('exportEngine52',way);await long.waitForTimeout(400);assert.equal(await long.locator('#export').isDisabled(),true);const why=await long.locator('#exportHint').textContent();assert.match(why,/Light changes can be saved in projects of up to 60 seconds/,way);assert.doesNotMatch(why,/Long export/);}
+   }
    assert.deepEqual(errors,[]);console.log('PASS',name,'light with speed, dissolve, sound and a reopened project');
   }catch(e){failed++;console.log('FAIL',name,e.stack);}finally{await context?.close();}
  }
