@@ -45,9 +45,7 @@ jobs:
         env:
           FFMPEG_SHA256: ${{ needs.native-tools.outputs.ffmpeg }}
           FFPROBE_SHA256: ${{ needs.native-tools.outputs.ffprobe }}
-      - env:
-          VIDEO_NATIVE_HEADED: 0
-          VIDEO_WEBKIT_WATCHDOG: 1
-        run: |
-          N=04959aa47c12a939278eb90ce61576bb4c84f8a3; L=462eb298ca4b6b74101648793cbfbc905d8c3bf9; O=8561275bb29c20b6005dc28b5cf7109de920a405; for c in $N $L $O; do git fetch -q --depth=1 origin $c; done
-          for c in $O $N $L $N $O; do git checkout -q $c -- web; t=$(date +%s); r=ok; node --import "$PWD/tools/web-test/browser-webkit-watchdog.mjs" tools/web-test/browser-video-studio-slow-device.mjs --width=390 > "$RUNNER_TEMP/o.txt" 2>&1 || r=failed; echo "TIMED ${c:0:8} $(( $(date +%s)-t )) s $r $(grep -c 'INFO slow device' "$RUNNER_TEMP/o.txt")"; tail -2 "$RUNNER_TEMP/o.txt" | cut -c1-200; done
+      - run: |
+          L=462eb298ca4b6b74101648793cbfbc905d8c3bf9; M=f0c8c8911c899f3e6575da99b4823852895cd992; N=dddab6f10a2bb132125509c0103db6a80700a99c
+          for c in $M $N; do git fetch -q --depth=1 origin $c; mkdir -p "$RUNNER_TEMP/$c"; git archive $c web | tar x -C "$RUNNER_TEMP/$c"; done
+          for c in $M $N $M $N; do node tools/web-test/jump-check.mjs "$RUNNER_TEMP/$c" "$RUNNER_TEMP/clip.mp4" 12; done
