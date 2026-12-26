@@ -1,4 +1,3 @@
-const P97=globalThis.P97={},T97=(k,t)=>{P97[k]=(P97[k]??0)+performance.now()-t;};
 import { LIMITS, newProject, validateSource, validateFileSize, advanceRecordingBytes, addClip, editClip, splitClip, moveClip, removeClip,
   clipSpeed, clipDuration, totalDuration, buildTimeline, locateTimelineTime, timelineTimeForClip, appendHistory, unreferencedSourceIds, gradeFilter, setProjectAspect, projectFrameSize, fitFrame, exportPlan, originalCopyPlan, originalCopyFile, mediaFileType, pickMime, BASIC_KEYS, TONE_KEYS, NEUTRAL, applyTone } from './video-editor-core.mjs';
 import * as editorCore from './video-editor-core.mjs';
@@ -332,9 +331,9 @@ function drawFrame(video,dest,clip,transition=null,skipDissolve=false) {
     const basic=!canColour&&BASIC_KEYS.some(k=>clip.grade[k]);
     if(basic||clip.advancedGrade||TONE_KEYS.some(k=>clip.grade[k])){
       if(!canTone)throw new Error('Manual tone processing is unavailable in this browser.');
-      const area=whole?[0,0,dest.width,dest.height]:[left,top,w,h],g97=performance.now(),image=ctx.getImageData(...area),h97=T97('  read back',g97),i97=performance.now();if(basic)editorCore.applyBasic92(image.data,clip.grade);applyTone(image.data,clip.grade);T97('  light sums',i97);
+      const area=whole?[0,0,dest.width,dest.height]:[left,top,w,h],image=ctx.getImageData(...area);if(basic)editorCore.applyBasic92(image.data,clip.grade);applyTone(image.data,clip.grade);
       if(clip.advancedGrade)editorCore.applyAdvancedGrade(image.data,image.width,image.height,clip.advancedGrade);
-      {const t=performance.now();ctx.putImageData(image,area[0],area[1]);T97('  put',t);}
+      ctx.putImageData(image,area[0],area[1]);
     }
     }
     if(clip.effects42?.color49||clip.effects42?.color50)drawColorStack49(ctx,dest,video,clip,live&&!!$('fx49Compare')?.checked,false,live);
@@ -4308,7 +4307,7 @@ async function recordSequence(plan,mime,signal,onProgress){
     if(!Array.isArray(plan.segments)||!plan.segments.length||!Number.isFinite(plan.duration)||
        plan.duration<1||plan.duration>(plan.stream54?editorCore.EXPORT54_LIMITS.seconds:LIMITS.exportSeconds))
       throw new Error('Invalid bounded render sequence.');
-    editorCore.validateRecordingSize51(plan);out.width=plan.width;out.height=plan.height;if(globalThis.WR97)out.getContext('2d',{willReadFrequently:true});
+    editorCore.validateRecordingSize51(plan);out.width=plan.width;out.height=plan.height;
     const maxBytes=plan.stream54?editorCore.EXPORT54_LIMITS.bytes:LIMITS.recordingBytes;
     const byteLimit=plan.recordingByteLimit??maxBytes;if(!Number.isSafeInteger(byteLimit)||byteLimit<1||byteLimit>maxBytes)throw new Error('Invalid export buffer budget.');
     if(plan.stream54&&(plan.audioMix||plan.segments.length>editorCore.AUDIO_EXPORT_LIMITS.segments))throw new Error('Invalid disk-backed render plan.');
@@ -4687,9 +4686,9 @@ async function recordExact97(plan,mime,signal,onProgress,report){
       }
       const at=inFrame92(f.sourceTime,clip.end);
       const jump=async()=>{
-        await offlineDecodeStep75('Offline source '+(f.index+1)+' frame '+f.timestamp+' µs',signal,async()=>{const t=performance.now();const x=await seekVideo(video,at,signal,.0005);T97('seek',t);return x;});
+        await offlineDecodeStep75('Offline source '+(f.index+1)+' frame '+f.timestamp+' µs',signal,()=>seekVideo(video,at,signal,.0005));
         signalCheck(signal);if(video.seeking||Math.abs(video.currentTime-at)>.05)throw new Error('Offline frame could not be decoded.');
-        {const t=performance.now();await rightPicture92(video,times,at,signal,back);T97('right picture',t);}
+        await rightPicture92(video,times,at,signal,back);
       };
       // The player's own picture, or the one read in order.
       let own=null;
@@ -4721,8 +4720,8 @@ async function recordExact97(plan,mime,signal,onProgress,report){
       if(own)report.read++;else await jump();
       await transition?.at(f.sourceTime);
       await liveLayers95?.at(clip,at);
-      const t97=performance.now();const decoded=own??await acquireDecoderFrame81(video,clip.source,at,signal);T97('take',t97);const d97=performance.now();
-      try{if(!(transition?drawFrame(decoded.source,out,clip,transition):drawFrame(decoded.source,out,clip)))throw new Error('Offline frame could not be decoded.');}finally{decoded.release();}T97('draw all',d97);
+      const decoded=own??await acquireDecoderFrame81(video,clip.source,at,signal);
+      try{if(!(transition?drawFrame(decoded.source,out,clip,transition):drawFrame(decoded.source,out,clip)))throw new Error('Offline frame could not be decoded.');}finally{decoded.release();}
       return out;
     }});
     signalCheck(signal);const verification=await verifyContainer55(r.blob,{format:mime.slice(6),audio:!!plan.offlineAudio53,signal});
@@ -6448,8 +6447,19 @@ function initOffline69(){
   for(const event of ['online','offline'])window.addEventListener(event,()=>{if(panel.open)void refresh();});
 }
 
+// The editor installs on its own, next to SARAH AI, and starts right here. Some browsers let the page ask.
+function initInstall98(){
+  const box=$('install98'),go=$('installStudio98'),note=$('installNote98');if(!box||!go||!note)return;
+  if(window.matchMedia?.('(display-mode: standalone)').matches||navigator.standalone===true){box.hidden=true;return;}
+  let ask=null;
+  window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();ask=e;go.hidden=false;});
+  window.addEventListener('appinstalled',()=>{ask=null;go.hidden=true;note.textContent='Installed. Open Video Studio from your home screen or app list.';});
+  go.onclick=async()=>{const now=ask;ask=null;go.hidden=true;try{await now?.prompt();}catch{note.textContent='The browser did not open its question. Use its menu: Install app or Add to Home screen.';}};
+}
+
 initInspector();
 initOffline69();
+initInstall98();
 initPreviewQuality66();
 initCompare93();
 initAdvancedUI();

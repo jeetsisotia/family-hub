@@ -1,4 +1,3 @@
-const T97=(k,t)=>{const P=globalThis.P97??={};P[k]=(P[k]??0)+performance.now()-t;};
 // W52/W53 bounded WebCodecs export. No dependencies or remote media.
 // MP4 uses AVC length-prefixed samples without reordered timestamps; WebM
 // uses VP8/VP9 blocks and keyframe cues. W53 adds AAC and Opus.
@@ -333,9 +332,9 @@ export async function encodeOffline52(plan,{format,hardware,signal,draw,onProgre
     encoder.configure(config);
     for(const [i,f] of frames.entries()){
       check(signal);if(failure)throw failure;
-      const drawn=await draw(f);check(signal);const a97=performance.now(),canvas=tone?tone.apply(drawn):drawn,b97=T97(tone?'tone table':'no tone',a97),c97=performance.now(),frame=new Frame(canvas,{timestamp:f.timestamp,duration:f.duration});
-      try{encoder.encode(frame,{keyFrame:f.key});}finally{frame.close();}T97('hand to encoder',c97);const f97=performance.now();
-      if(encoder.encodeQueueSize>=8)await bounded(encoder.flush(),signal);T97('wait for encoder',f97);if(failure)throw failure;
+      const drawn=await draw(f);check(signal);const canvas=tone?tone.apply(drawn):drawn,frame=new Frame(canvas,{timestamp:f.timestamp,duration:f.duration});
+      try{encoder.encode(frame,{keyFrame:f.key});}finally{frame.close();}
+      if(encoder.encodeQueueSize>=8)await bounded(encoder.flush(),signal);if(failure)throw failure;
       // Let storage catch up, so pending video never piles up in memory.
       if(sink?.pendingChunks>=8)await bounded(sink.tail,signal);if(failure)throw failure;onProgress((i+1)/frames.length*.95);
     }

@@ -46,13 +46,4 @@ jobs:
         env:
           FFMPEG_SHA256: ${{ needs.native-tools.outputs.ffmpeg }}
           FFPROBE_SHA256: ${{ needs.native-tools.outputs.ffprobe }}
-      - run: |
-          cd "$RUNNER_TEMP"; ff="ffmpeg -nostdin -loglevel error -y"; W="$GITHUB_WORKSPACE"
-          src="-f lavfi -i gradients=s=1280x720:r=30:d=4:c0=0x2a4d7a:c1=0xd9a07a:c2=0x4f7a45:c3=0xe8e2d4:nb_colors=4:speed=0.02:seed=7 -f lavfi -i testsrc2=s=480x270:r=30:d=4 -filter_complex [0][1]overlay=x=80+t*100:y=200,noise=alls=12:allf=t,format=yuv420p"
-          tag="-color_primaries bt709 -color_trc bt709 -colorspace bt709"
-          $ff $src -t 4 -c:v libx264 -crf 16 -bf 3 $tag h264.mp4
-          $ff -display_rotation 90 -i h264.mp4 -c copy turned.mp4
-          $ff -i h264.mp4 -vf scale=640:360 -c:v libx264 -crf 16 -color_primaries 2 -color_trc 2 -colorspace 2 small.mp4
-          $ff -i h264.mp4 -c:v hevc_videotoolbox -b:v 12M -tag:v hvc1 $tag hevc.mov || $ff -i h264.mp4 -c:v libx265 -crf 18 -tag:v hvc1 $tag hevc.mov || true
-          $ff -i h264.mp4 -pix_fmt yuv420p10le -c:v libx265 -crf 18 -tag:v hvc1 -x265-params colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc -color_primaries bt2020 -color_trc arib-std-b67 -colorspace bt2020nc hlg.mov || true
-          for n in 1 2; do for c in h264.mp4 small.mp4; do for wr in "" 1; do echo "MEASURE $n $c software=$wr"; E=webkit WR=$wr node "$W/tools/web-test/order-check.mjs" "$W" "$RUNNER_TEMP/$c" '[["light",{"exposure":12}]]' 2>&1 | cut -c1-600; done; done; done
+      - run: ROUNDS=4 node tools/web-test/start-check.mjs 2>&1 | cut -c1-900
