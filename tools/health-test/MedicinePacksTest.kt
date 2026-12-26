@@ -93,6 +93,27 @@ fun main() {
     val form = listOf("app/src/main", "../../app/src/main").map { java.io.File(it, "java/com/familyhub/app/ui/modules/ModuleScreen.kt") }.first { it.isFile }.readText()
     check(form.contains("MedicinePacks.formFields(existing, data)"), "the form uses this rule")
 
+    // A pack or a dose recorded by someone else while the form is open, on a medicine without any recorded history yet
+    fun saveForm(opened: Map<String, Any?>, typed: Map<String, Any?>, server: Map<String, Any?>): Double? {
+        val data = MedicinePacks.formFields(opened, opened + typed)
+        // The database joins maps when a form is saved, it does not replace them.
+        fun join(a: Map<*, *>, b: Map<*, *>): Map<String, Any?> = (a.keys + b.keys).associate { k ->
+            val x = a[k]; val y = b[k]; k.toString() to if (x is Map<*, *> && y is Map<*, *>) join(x, y) else if (b.containsKey(k)) y else x
+        }
+        return MedicineLedger.stockOf(join(join(server, data), MedicineLedger.onFormSave(opened, data, t + 60_000, "adj-1")))
+    }
+    val fresh = med + mapOf("unit" to "tablet", "doseQty" to "1", "stock" to 10.0)
+    val withPack = apply(fresh, checkNotNull(MedicinePacks.bought(fresh, "30", "08/2027", "tablet", t, "pk-9")))
+    val withDose = apply(fresh, checkNotNull(MedicineLedger.take(fresh, "20261225_0800", t, "tk-9")).updates)
+    check(saveForm(fresh, mapOf("notes" to "after food"), withPack) == 40.0, "a pack added while the form was open stays counted")
+    check(saveForm(fresh, mapOf("notes" to "after food"), withDose) == 9.0, "a dose taken while the form was open stays counted")
+    val history = apply(withPack, checkNotNull(MedicineLedger.refill(withPack, java.math.BigDecimal("5"), t + 1, "rf-9")).updates)
+    check(saveForm(withPack, mapOf("notes" to "after food"), history) == 45.0, "the same with a recorded history")
+    check(saveForm(withPack, mapOf("stock" to 12.0), withPack) == 12.0, "a count typed in the form is still saved")
+    check(saveForm(fresh, mapOf("stock" to 12.0), fresh) == 12.0, "a count typed on a medicine without history is still saved")
+    check("stock" in MedicinePacks.formFields(fresh, fresh + mapOf("unit" to "mL")), "a changed unit keeps its count")
+    check(MedicinePacks.formFields(fresh, fresh + mapOf("stock" to null)).let { "stock" in it && it["stock"] == null }, "a cleared count is cleared")
+
     // General reminder: private things by kind only
     val line = com.familyhub.app.work.ReminderText::line
     check(line("medicines", "Metformin", "About 2 days left") == "A medicine: About 2 days left", "medicine not named")

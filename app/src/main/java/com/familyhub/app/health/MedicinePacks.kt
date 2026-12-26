@@ -71,10 +71,14 @@ object MedicinePacks {
     /**
      * What the medicine form may write for an existing record. Packs are changed only from Health, and the date of the pack in use is
      * written only when the person changed it in this form: a form opened earlier must not bring back a removed pack or an old pack's date.
+     * The same holds for the count: left as it was, it is not written, so a dose or pack recorded while the form was open stays counted.
      */
     fun formFields(opened: Map<String, Any?>, saved: Map<String, Any?>): Map<String, Any?> {
         fun date(m: Map<String, Any?>) = (m[MedicineExpiry.FIELD] as? String).orEmpty().trim()
-        return if (date(opened) == date(saved)) saved - FIELD - MedicineExpiry.FIELD else saved - FIELD
+        fun count(m: Map<String, Any?>) = (m["stock"] as? Number)?.toDouble()
+        val sameCount = count(opened) == count(saved) && Qty.sameUnit(MedicineModel.unit(opened), MedicineModel.unit(saved))
+        val fields = if (date(opened) == date(saved)) saved - FIELD - MedicineExpiry.FIELD else saved - FIELD
+        return if (sameCount) fields - "stock" - "ledgerMirror" else fields
     }
 
     data class Warning(val expiry: String, val on: LocalDate, val state: ExpiryState, val spare: Boolean) {
