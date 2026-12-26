@@ -4060,7 +4060,12 @@ player.addEventListener('seeking',()=>{
 });
 player.addEventListener('seeked',()=>{
   const x=jump93;if(x.away){x.away=false;player.currentTime=x.to;return;}
-  clearTimeout(x.timer);if(!player.paused||typeof player.webkitSetPresentationMode!=='function'){paint();return;}
+  clearTimeout(x.timer);if(!player.paused||typeof player.webkitSetPresentationMode!=='function'){
+    paint();
+    // Chrome does not report every new picture. Without a report, look once more.
+    if(player.paused&&x.shown===null)x.timer=setTimeout(()=>{if(x.shown===null&&restJump93())paint();},600);
+    return;
+  }
   // Never an empty picture over a good one: a really black one comes with its report.
   // Nor the picture of the detour: it can still stand for a moment after the way
   // back, even when the right one was already reported.
