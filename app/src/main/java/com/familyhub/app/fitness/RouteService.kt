@@ -27,11 +27,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /** One recording of one account. [id] is also the id of the saved workout, so saving twice writes one record. */
-data class RouteRecording(val uid: String, val id: Long, val track: RouteTrack, val clock: RunClock = RunClock(), val gpsOff: Boolean = false)
+data class RouteRecording(val uid: String, val id: Long, val track: RouteTrack, val clock: RunClock = RunClock(), val gpsOff: Boolean = false,
+    /** The person chose to keep the route on this phone. [routeLost] = part of it could not be written. */
+    val keep: Boolean = false, val routeLost: Boolean = false)
 
 /**
  * The walk, run or ride being recorded. It is separate from family location sharing: nothing is sent, and only totals (distance, time,
- * time per kilometre) are kept on this phone until the person saves or deletes the recording. No position is ever written.
+ * time per kilometre) are kept on this phone until the person saves or deletes the recording. Positions are written only if the person switched that on; see RouteStore.
  * All calls come from the main thread.
  */
 object RouteRecorder {
@@ -54,13 +56,20 @@ object RouteRecorder {
         val p = prefs(ctx)
         val track = RouteTrack.decode(p.getString("t_$uid", null))
         val id = p.getLong("i_$uid", 0L)
-        current.value = if (track == null || id == 0L) null else RouteRecording(uid, id, track, RunClock(null, p.getLong("ms_$uid", 0L)))
+        current.value = if (track == null || id == 0L) null else {
+            val keep = RouteStore.keeps(ctx, uid, id)
+            // The time never goes back behind a place that is already written.
+            val end = if (keep) RouteStore.end(ctx, uid, id) else 0L
+            RouteRecording(uid, id, track, RunClock(null, maxOf(p.getLong("ms_$uid", 0L), end)), keep = keep)
+        }
     }
 
     /** Starts or goes on. Call only while the app is on screen (Android requires that for location). False = Android refused. */
     fun start(ctx: Context, uid: String, kind: RouteKind): Boolean {
         load(ctx, uid)
-        val r = current.value ?: RouteRecording(uid, System.currentTimeMillis(), RouteTrack(kind))
+        val r = current.value ?: RouteRecording(uid, System.currentTimeMillis(), RouteTrack(kind)).let { n ->
+            if (!RouteStore.on(ctx, uid)) n else RouteStore.begin(ctx, uid, n.id, kind).let { ok -> n.copy(keep = ok, routeLost = !ok) }
+        }
         if (r.clock.running) return true
         login = FirebaseAuth.getInstance().currentUser?.uid
         current.value = r.copy(clock = r.clock.start(now()), gpsOff = false)
@@ -83,24 +92,36 @@ object RouteRecorder {
         stopService(ctx)
     }
 
-    /** After saving, or when the person deletes the recording. */
-    fun clear(ctx: Context, uid: String) {
+    /** After saving, or when the person deletes the recording; then its route goes too. False = the route file is still there. */
+    fun clear(ctx: Context, uid: String, saved: Boolean): Boolean {
         val r = current.value
+        if (r != null && r.uid == uid) {
+            if (!saved) { if (!RouteStore.delete(ctx, uid, r.id)) return false }
+            else if (r.keep) RouteStore.finish(ctx, uid, r.id, r.track.meters, r.clock.banked)
+        }
         if (r != null && r.uid == uid) { current.value = null; stopService(ctx) }
         prefs(ctx).edit().remove("t_$uid").remove("i_$uid").remove("ms_$uid").apply()
+        return true
     }
 
     /** Not up yet: it sees by itself that nothing is running and ends. */
     private fun stopService(ctx: Context) { if (up) { up = false; ctx.stopService(Intent(ctx, RouteService::class.java)) } }
 
-    internal fun fix(l: Location) {
+    internal fun fix(ctx: Context, l: Location) {
         val r = current.value ?: return
         val since = r.clock.since ?: return
         val at = l.elapsedRealtimeNanos / 1_000_000
         // A position from before the start is not part of the way.
         if (at < since || !l.hasAccuracy()) return
         val f = RouteFix(l.latitude, l.longitude, l.accuracy.toDouble(), at, if (l.hasSpeed()) l.speed.toDouble() else null)
-        current.value = r.copy(track = r.track.add(f, r.clock.elapsed(at)), gpsOff = false)
+        val active = r.clock.elapsed(at)
+        val track = r.track.add(f, active)
+        val place = track.place
+        val fresh = r.keep && place != null && place != r.track.place
+        val written = !fresh || RouteStore.add(ctx, r.uid, r.id, RoutePoint(place!!.lat, place.lng, active, track.meters > r.track.meters))
+        current.value = r.copy(track = track, gpsOff = false, routeLost = r.routeLost || !written)
+        // The totals keep up with the written places, also if the app is killed.
+        if (fresh) save(ctx)
     }
 
     internal fun gps(off: Boolean) { current.value = current.value?.copy(gpsOff = off) }
@@ -125,7 +146,7 @@ class RouteService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private var listening = false
     private val listener = object : LocationListener {
-        override fun onLocationChanged(location: Location) = RouteRecorder.fix(location)
+        override fun onLocationChanged(location: Location) = RouteRecorder.fix(this@RouteService, location)
         override fun onProviderEnabled(provider: String) = RouteRecorder.gps(off = false)
         override fun onProviderDisabled(provider: String) = RouteRecorder.gps(off = true)
         @Deprecated("Deprecated in Java")

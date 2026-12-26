@@ -1699,7 +1699,9 @@ def route_recorded(c):
             raise Fail("no distance on the page", s)
         return got[0]
 
-    wipe()
+    kept = lambda: [x for x in adb("shell", "run-as", PKG, "find", "no_backup/routes", "-name", "*.txt").split() if x.endswith(".txt")]
+    clean = lambda: (adb("shell", "am", "force-stop", PKG), adb("shell", "run-as", PKG, "rm", "-rf", "no_backup/routes", "shared_prefs/route_recording.xml"))
+    wipe(); clean()
     adb("shell", "settings", "put", "secure", "location_mode", "3")
     for p in ("ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION", "POST_NOTIFICATIONS"):
         adb("shell", "pm", "grant", PKG, f"android.permission.{p}")
@@ -1735,9 +1737,27 @@ def route_recorded(c):
         d = mine()[0]; c.step(f"saved: {json.dumps({k: d.get(k) for k in ('activity', 'minutes', 'notes', '_scope')})}")
         if d["_scope"] != "private" or d.get("activity") != "Run" or f"{after / 1000:.2f} km" not in d.get("notes", "") or {"lat", "lng"} & set(d):
             raise Fail("the saved run is not what was shown, or not private")
-        c.launch("gym", extra=AUTH + LIVE_MODULES); c.tap("Plans", exact=True); c.expect("Record a walk, run or ride")
+        if kept():
+            raise Fail(f"PRIVACY: a route was kept although that is off: {kept()}")
+        c.launch("gym", extra=AUTH + LIVE_MODULES); c.tap("Plans", exact=True); c.tap_scrolling("Record a walk, run or ride", wait=2)
+        # The same again with the route kept on the phone.
+        c.tap("Keep my route on this phone", wait=1); c.tap("Run", exact=True); c.tap("Start", exact=True, wait=1); go(30); pause()
+        c.expect("The route is kept on this phone only"); c.tap_scrolling("Finish and save", wait=3)
+        wait_until(lambda: len(mine()) == 2, 20, "the second run was not saved exactly once", c)
+        if len(kept()) != 1 or len(adb("shell", "run-as", PKG, "cat", kept()[0]).splitlines()) < 5:
+            raise Fail(f"the route was not kept: {kept()}")
+        # The names of all fields, and any made-up coordinate in a value
+        for d in mine():
+            if {"lat", "lng", "points", "route"} & set(d) or re.search(r"\b(20\.0\d{3,}|70\.0\d*)", json.dumps(d)):
+                raise Fail(f"PRIVACY: the saved workout holds a place: {sorted(d)}")
+        c.launch("gym", extra=AUTH + LIVE_MODULES); c.tap("Plans", exact=True); c.tap_scrolling("Record a walk, run or ride", wait=2)
+        c.tap_scrolling("Run, ", exact=False, wait=2); c.expect("Replay"); c.snap("kept route")
+        c.tap_scrolling("Delete this route", wait=2); c.tap("Delete", exact=True, wait=2)
+        if kept():
+            raise Fail("the deleted route is still on the phone")
+        c.step("off: no route kept; on: one route, only on the phone; deleted when asked")
     finally:
-        adb("shell", "input", "keyevent", "KEYCODE_WAKEUP"); wipe()
+        adb("shell", "input", "keyevent", "KEYCODE_WAKEUP"); wipe(); clean()
 
 
 def restore_fixture(kind):

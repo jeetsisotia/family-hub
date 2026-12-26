@@ -52,7 +52,9 @@ internal fun RouteScreen(env: AppEnv, onClose: () -> Unit) {
     val r = recording?.takeIf { it.uid == env.uid }
     val running = r?.clock?.running == true
     LaunchedEffect(running) { now = SystemClock.elapsedRealtime(); while (running) { delay(500); now = SystemClock.elapsedRealtime() } }
-    BackHandler { onClose() }
+    var opened by rememberSaveable { mutableStateOf<Long?>(null) }
+    BackHandler { if (opened != null) opened = null else onClose() }
+    opened?.let { id -> RouteView(env.uid, id) { opened = null }; return }
 
     fun begin() {
         problem = if (!RouteRecorder.precise(ctx)) "Recording needs the precise location. You can allow it in the phone's Settings → Apps → Sarah AI → Permissions → Location."
@@ -79,7 +81,7 @@ internal fun RouteScreen(env: AppEnv, onClose: () -> Unit) {
         env.scope.launch {
             try {
                 env.repo.saveScoped(env.familyId, env.uid, "items", mapOf("id" to "route_${r.id}", "_private" to true), data, private = true)
-                RouteRecorder.clear(ctx, env.uid)
+                RouteRecorder.clear(ctx, env.uid, saved = true)
                 Toast.makeText(ctx, "Workout saved", Toast.LENGTH_SHORT).show(); onClose()
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { Toast.makeText(ctx, "Not saved: ${e.message}", Toast.LENGTH_LONG).show() }
@@ -94,7 +96,8 @@ internal fun RouteScreen(env: AppEnv, onClose: () -> Unit) {
                 ChoiceChips(KINDS.map { it.first }, kind, { kind = it })
                 Button(modifier = Modifier.fillMaxWidth(), onClick = { startOrAsk() }) { Text("Start") }
                 Text("The phone's GPS measures the distance, also with the screen off. That uses more battery. A notification stays while it records.", style = MaterialTheme.typography.bodySmall)
-                Text("Your route is not kept or sent to anyone. Only the distance and times are saved, in your own workouts. Stop if you feel unwell.", style = MaterialTheme.typography.bodySmall)
+                Text("The distance and times are saved in your own workouts. Stop if you feel unwell.", style = MaterialTheme.typography.bodySmall)
+                KeptRoutes(env.uid) { opened = it }
             } else {
                 val time = r.clock.elapsed(now)
                 val waiting = running && r.track.lastFixAt.let { it == null || now - it > RouteTrack.GAP_MS }
@@ -109,6 +112,8 @@ internal fun RouteScreen(env: AppEnv, onClose: () -> Unit) {
                 }
                 if (running && r.gpsOff) Text("Location is switched off on this phone. The distance does not count until you switch it on.", color = MaterialTheme.colorScheme.error)
                 else if (waiting) Text("Waiting for the GPS. Outdoors it usually takes less than a minute; the way until then is not counted.")
+                if (r.routeLost) Text("Part of the route could not be kept on this phone. The distance and time are not affected.", color = MaterialTheme.colorScheme.error)
+                else if (r.keep) Text("The route is kept on this phone only.", style = MaterialTheme.typography.bodySmall)
                 if (r.track.splits.isNotEmpty()) GlassCard(modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp)) {
                         Text("Each kilometre", fontWeight = FontWeight.Bold)
@@ -128,8 +133,8 @@ internal fun RouteScreen(env: AppEnv, onClose: () -> Unit) {
     if (deleting) GlassDialog(
         onDismissRequest = { deleting = false },
         title = { Text("Delete this recording?") },
-        text = { Text("The distance and time are not saved.") },
-        confirmButton = { TextButton(onClick = { deleting = false; RouteRecorder.clear(ctx, env.uid) }) { Text("Delete") } },
+        text = { Text(if (r?.keep == true) "The distance, time and route are not saved." else "The distance and time are not saved.") },
+        confirmButton = { TextButton(onClick = { deleting = false; if (!RouteRecorder.clear(ctx, env.uid, saved = false)) problem = "The route could not be deleted. Try again." }) { Text("Delete") } },
         dismissButton = { TextButton(onClick = { deleting = false }) { Text("Keep") } }
     )
 }

@@ -11,7 +11,7 @@ enum class RouteKind(val stored: String, val maxSpeed: Double) { WALK("Walk", 4.
 
 /**
  * Distance of a walk, run or ride from GPS positions (pure Kotlin). It counts only what was measured: poor positions, impossible jumps and
- * the way made without a signal are left out, never guessed. Only the last positions are held, in memory; no route is kept.
+ * the way made without a signal are left out, never guessed. Only the last positions are held, in memory.
  */
 data class RouteTrack(
     val kind: RouteKind,
@@ -34,6 +34,9 @@ data class RouteTrack(
 ) {
     /** When the last usable position came, or null before the first one. */
     val lastFixAt: Long? get() = last?.at
+
+    /** The last place the way was measured to. */
+    val place: RouteFix? get() = anchor
 
     /** [active] = time recorded so far, without pauses. */
     fun add(fix: RouteFix, active: Long): RouteTrack {
