@@ -1107,52 +1107,63 @@ export function applyTone(pixels, g) {
   if (!(pixels instanceof Uint8ClampedArray) || pixels.length % 4) throw new Error('Invalid RGBA buffer.');
   const x=grade(g);
   if(!TONE_KEYS.some(k=>x[k]!==0))return pixels;
-  const clamp=v=>Math.min(255,Math.max(0,v));
-  const exposure=2**(x.exposure/50);
+  const exposure=2**(x.exposure/50),n=pixels.length;
   const toLinear=v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4;
   const toSrgb=v=>v<=.0031308?12.92*v:1.055*v**(1/2.4)-.055;
-  const lut=Array.from({length:256},(_,i)=>255*toSrgb(Math.min(1,toLinear(i/255)*exposure)));
+  const lut=new Float64Array(256);for(let i=0;i<256;i++)lut[i]=255*toSrgb(Math.min(1,toLinear(i/255)*exposure));
   const shadows=x.shadows*.45,highlights=x.highlights*.45,whites=x.whites*.4,blacks=x.blacks*.4;
   const warm=x.warmth*.35,tint=x.tint*.25,vibrance=x.vibrance/100;
-  // Exposure/vibrance-only edits have no tonal or chroma displacement. Keep
-  // the exact prior luma/strength/channel arithmetic (including rounding) but
-  // skip two lookup tables, per-pixel mask interpolation and zero additions.
+  // Both loops run for every pixel of every saved picture. Plain comparisons
+  // take about half the time of Math.min and Math.max; the order of the sums
+  // stays, so every byte stays (golden digests in the tests).
+  // Exposure/vibrance-only edits have no tonal or chroma displacement: skip the
+  // two lookup tables. The table already lies between 0 and 255.
   if(!shadows&&!highlights&&!whites&&!blacks&&!warm&&!tint){
-    for(let i=0;i<pixels.length;i+=4){
+    for(let i=0;i<n;i+=4){
       if(!pixels[i+3])continue;
-      const r=clamp(lut[pixels[i]]),green=clamp(lut[pixels[i+1]]),b=clamp(lut[pixels[i+2]]);
-      const luma=.2126*r+.7152*green+.0722*b,hi=Math.max(r,green,b),lo=Math.min(r,green,b);
-      const sat=hi?(hi-lo)/hi:0,strength=1+vibrance*(vibrance>0?1-sat:1);
-      pixels[i]=clamp(luma+(r-luma)*strength);
-      pixels[i+1]=clamp(luma+(green-luma)*strength);
-      pixels[i+2]=clamp(luma+(b-luma)*strength);
+      const r=lut[pixels[i]],green=lut[pixels[i+1]],b=lut[pixels[i+2]],luma=.2126*r+.7152*green+.0722*b;
+      let strength=1+vibrance;
+      if(vibrance>0){
+        let hi=r,lo=r;if(green>hi)hi=green;else if(green<lo)lo=green;if(b>hi)hi=b;else if(b<lo)lo=b;
+        strength=1+vibrance*(1-(hi?(hi-lo)/hi:0));
+      }
+      pixels[i]=luma+(r-luma)*strength;
+      pixels[i+1]=luma+(green-luma)*strength;
+      pixels[i+2]=luma+(b-luma)*strength;
     }
     return pixels;
   }
   // Precompute smooth tonal weights (linear interpolation below avoids a
   // banded 8-bit mask). The per-pixel path has no exponentiation.
   const tone=new Float64Array(257),chromaWeights=new Float64Array(257);
-  for(let n=0;n<=256;n++){
-    const y=n/256,z=1-y,y2=y*y,z2=z*z;
-    tone[n]=shadows*4*y*z*z2+highlights*4*y*y2*z+whites*y2*y2+blacks*z2*z2;
-    chromaWeights[n]=4*y*z;
+  for(let k=0;k<=256;k++){
+    const y=k/256,z=1-y,y2=y*y,z2=z*z;
+    tone[k]=shadows*4*y*z*z2+highlights*4*y*y2*z+whites*y2*y2+blacks*z2*z2;
+    chromaWeights[k]=4*y*z;
   }
-  for(let i=0;i<pixels.length;i+=4){
+  const toRed=warm+tint*.5,toBlue=-warm+tint*.5;
+  for(let i=0;i<n;i+=4){
     if(!pixels[i+3])continue;
     let r=lut[pixels[i]],green=lut[pixels[i+1]],b=lut[pixels[i+2]];
-    const y=(.2126*r+.7152*green+.0722*b)*256/255,bin=Math.min(255,Math.floor(y)),fraction=Math.max(0,Math.min(1,y-bin));
+    const y=(.2126*r+.7152*green+.0722*b)*256/255;
+    let bin=y|0;if(bin>255)bin=255;let fraction=y-bin;if(fraction>1)fraction=1;
     const delta=tone[bin]+(tone[bin+1]-tone[bin])*fraction;
     // Midtone-biased temperature/tint avoids tinting neutral end points.
     const chroma=chromaWeights[bin]+(chromaWeights[bin+1]-chromaWeights[bin])*fraction;
-    r=clamp(r+delta+chroma*(warm+tint*.5));
-    green=clamp(green+delta-chroma*tint);
-    b=clamp(b+delta+chroma*(-warm+tint*.5));
-    const luma=.2126*r+.7152*green+.0722*b,hi=Math.max(r,green,b),lo=Math.min(r,green,b);
-    const sat=hi?(hi-lo)/hi:0;
-    const strength=1+vibrance*(vibrance>0?1-sat:1);
-    pixels[i]=clamp(luma+(r-luma)*strength);
-    pixels[i+1]=clamp(luma+(green-luma)*strength);
-    pixels[i+2]=clamp(luma+(b-luma)*strength);
+    r=r+delta+chroma*toRed;green=green+delta-chroma*tint;b=b+delta+chroma*toBlue;
+    if(r<0)r=0;else if(r>255)r=255;
+    if(green<0)green=0;else if(green>255)green=255;
+    if(b<0)b=0;else if(b>255)b=255;
+    const luma=.2126*r+.7152*green+.0722*b;
+    let strength=1+vibrance;
+    if(vibrance>0){
+      let hi=r,lo=r;if(green>hi)hi=green;else if(green<lo)lo=green;if(b>hi)hi=b;else if(b<lo)lo=b;
+      strength=1+vibrance*(1-(hi?(hi-lo)/hi:0));
+    }
+    // The array itself limits to 0-255 and rounds.
+    pixels[i]=luma+(r-luma)*strength;
+    pixels[i+1]=luma+(green-luma)*strength;
+    pixels[i+2]=luma+(b-luma)*strength;
   }
   return pixels;
 }
