@@ -3001,11 +3001,17 @@ export function exportFrameLimit51(clips){
 // of each source file, where they are known; a faster clip shows more of them.
 export function exportNotes99(p,plan,profile,rates=new Map()){
   const notes=[],edge=EXPORT51_PROFILES[profile]?.edge??0,name={fullhd:'Full HD',uhd:'4K'}[profile];
-  if(name&&Math.max(plan.width,plan.height)<edge*.95)notes.push('The file will be '+plan.width+' × '+plan.height+', not '+name+': the first video has no more detail than that.');
+  if(name&&Math.max(plan.width,plan.height)<edge*.95){
+    // A square picture reaches the limit on all its pixels before its edge does.
+    const full=projectFrameSize(p,p.clips[0],edge);
+    notes.push('The file will be '+plan.width+' × '+plan.height+', '+(full.width*full.height>EXPORT51_LIMITS.maxPixels?'the largest size possible in this shape.':'not '+name+': the first video has no more detail than that.'));
+  }
   if(plan.light95&&Math.max(plan.width,plan.height)>1920)notes.push('Light changes at this size can take several times as long to save as at 1280 px. The time left is shown while saving.');
   if(plan.fps===60){
-    const known=p.clips.filter(c=>rates.get(c.source.id)>0),low=known.filter(c=>rates.get(c.source.id)*clipSpeed(c)<45),fps=low.length?Math.round(rates.get(low[0].source.id)):0;
-    if(low.length)notes.push(low.length===p.clips.length?'Your video has about '+fps+' pictures a second. At 60 FPS pictures are repeated: the file gets larger, not smoother.':low.length+' of '+p.clips.length+' clips have fewer than 60 pictures a second. Theirs are repeated, which does not make them smoother.');
+    // A slower clip shows fewer different pictures a second, a faster one more.
+    // Phones film "60" with small gaps, so only clearly lower rates count.
+    const low=p.clips.map(c=>(rates.get(c.source.id)??0)*clipSpeed(c)).filter(rate=>rate>0&&rate<55).map(Math.round),same=low.every(rate=>Math.abs(rate-low[0])<=1);
+    if(low.length)notes.push(low.length===p.clips.length&&same?'Your video shows about '+low[0]+' different pictures a second. At 60 FPS some are repeated: the file gets larger, not smoother.':(low.length===p.clips.length?'All clips':low.length+' of '+p.clips.length+' clips')+' show fewer than 60 different pictures a second. Some are repeated, which does not make them smoother.');
   }
   return notes;
 }

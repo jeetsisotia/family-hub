@@ -30,8 +30,11 @@ test('what a chosen size or 60 FPS cannot add is said before saving, only when i
  const small=p(source(1280,720)),say=(x,v,rate)=>m.exportNotes99(x,plan(x,v),v.profile,new Map(rate?[['s',rate]]:[]));const id=small.clips[0].source.id,rated=(x,v,r)=>m.exportNotes99(x,plan(x,v),v.profile,new Map([[id,r]]));
  assert.match(say(small,{profile:'uhd'})[0],/1280 × 720, not 4K/);assert.match(say(small,{profile:'fullhd'})[0],/not Full HD/);
  assert.deepEqual(say(small,{profile:'standard'}),[]);assert.deepEqual(say(p(source(3840,2160)),{profile:'uhd'}),[]);assert.deepEqual(say(p(source(4096,2160)),{profile:'uhd'}),[]);
- assert.match(rated(small,{profile:'standard',fps:60},29.97)[0],/about 30 pictures.*repeated/);assert.deepEqual(rated(small,{profile:'standard',fps:60},59.94),[]);
+ assert.match(rated(small,{profile:'standard',fps:60},29.97)[0],/about 30 different pictures.*repeated/);assert.deepEqual(rated(small,{profile:'standard',fps:60},59.94),[]);
  assert.deepEqual(rated(small,{profile:'standard',fps:60},0),[],'rate not known');assert.deepEqual(rated(small,{profile:'standard'},30),[],'30 FPS chosen');
+ const at=(speed,rate)=>m.exportNotes99({...small,clips:small.clips.map(c=>({...c,speed}))},plan(small,{profile:'standard',fps:60}),'standard',new Map([[id,rate]]));assert.match(at(.5,60)[0],/about 30 different/);assert.match(at(1,50)[0],/about 50 different/);assert.deepEqual(at(1,58.5),[]);
+ const two={...small,clips:[small.clips[0],{...small.clips[0],id:'d',speed:.5}]};assert.match(m.exportNotes99(two,plan(small,{profile:'standard',fps:60}),'standard',new Map([[id,30]]))[0],/^All clips show fewer than 60/);
+ const square=p(source(3840,3840));assert.deepEqual(rated(square,{profile:'uhd'},30),['The file will be 2880 × 2880, the largest size possible in this shape.']);
  const fast={...small,clips:small.clips.map(c=>({...c,speed:2}))};assert.deepEqual(m.exportNotes99(fast,plan(small,{profile:'standard',fps:60}),'standard',new Map([[id,30]])),[],'double speed shows 60 different pictures');
 });
 test('the time left comes from the speed of the pictures, and only once that is known',()=>{

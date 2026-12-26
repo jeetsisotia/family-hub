@@ -81,7 +81,7 @@ try{
     const put=(id,v)=>page.evaluate(([id,v])=>{const e=document.getElementById(id);e.value=v;for(const t of ['input','change'])e.dispatchEvent(new Event(t,{bubbles:true}));},[id,v]);
     const says=want=>page.waitForFunction(w=>{const e=document.querySelector('#sizeNote99');return w?!e.hidden&&new RegExp(w).test(e.textContent):e.hidden;},want,{timeout:8000}).catch(async()=>{throw Error('note, wanted '+want+': '+await page.locator('#sizeNote99').textContent()+' / '+await page.locator('#exportHint').textContent());});
     await put('exposure','20');await says('');await put('exportProfile','uhd');await says('640 × 360, not 4K');await put('exportProfile','standard');await says('');
-    await put('exportFPS51','60');await says('about 30 pictures a second');await put('exportFPS51','30');await says('');await page.close();
+    await put('exportFPS51','60');await says('about 30 different pictures a second');await put('exportFPS51','30');await says('');await page.close();
    }
    // A light change is saved in the full 4K size, wide and tall, with every
    // picture. Its colours are those of the 1280 px file.
