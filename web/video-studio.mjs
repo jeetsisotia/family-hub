@@ -3938,7 +3938,7 @@ $('projectSeek')?.addEventListener('change',()=>{
 });
 $('seek').oninput=()=>{if(!current()||busy()||loading||!previewReady)return;invalidateAdvancedPreview();previewStop();player.currentTime=Number($('seek').value);if(!player.seeking&&Object.hasOwn(current(),'advancedGrade'))paint();};
 player.addEventListener('pause',()=>{if(player.paused){stopIndependentAudio();syncAudioUI();syncVisualLayerUI();}});
-const jump93={id:0,shown:null,before:null,to:null,out:0,away:false,tries:0,timer:null};
+const jump93={id:0,shown:null,before:null,to:null,out:0,away:false,owed:false,tries:0,timer:null};
 player.addEventListener('seeking',()=>{if(jump93.to===null)visualLayerDrag=null;stopIndependentAudio();if(current()&&Object.hasOwn(current(),'advancedGrade'))invalidateAdvancedPreview();});
 // Safari can say that a jump is done before it hands over the new picture. Drawn
 // only then, the preview would keep showing the old moment: draw again when the
@@ -3950,23 +3950,26 @@ player.addEventListener('seeking',()=>{
   if(typeof player.requestVideoFrameCallback!=='function'||!player.paused)return;
   const id=++x.id;player.requestVideoFrameCallback((now,info)=>{
     if(id!==x.id)return;x.shown=info.mediaTime;
-    if(!x.away&&restJump93())paint();
+    if(!x.away&&restJump93()){x.owed=false;paint();}
   });
 });
 player.addEventListener('seeked',()=>{
   const x=jump93;if(x.away){x.away=false;player.currentTime=x.to;return;}
-  paint();clearTimeout(x.timer);if(player.paused&&typeof player.webkitSetPresentationMode==='function')x.timer=setTimeout(checkJump93,300);
+  clearTimeout(x.timer);if(!player.paused||typeof player.webkitSetPresentationMode!=='function'){paint();return;}
+  // Never an empty picture over a good one: a really black one comes with its report.
+  x.owed=x.shown===null&&restJump93()&&glow93(player)<=2&&glow93(canvas)>4;if(!x.owed)paint();
+  x.timer=setTimeout(checkJump93,600);
 });
 function restJump93(){return player.paused&&!player.seeking&&player.readyState>=2&&previewReady&&!loading&&!busy()&&!sequenceRun&&!document.hidden&&!Object.hasOwn(current()??{},'advancedGrade');}
 function checkJump93(wait=0){
-  const x=jump93;if(loading&&wait<20){x.timer=setTimeout(checkJump93,300,wait+1);return;}
-  if(!restJump93()||typeof player.requestVideoFrameCallback!=='function'){x.to=null;return;}
+  const x=jump93,done=()=>{x.to=null;if(x.owed){x.owed=false;if(player.paused&&!player.seeking)paint();}};if(loading&&wait<20){x.timer=setTimeout(checkJump93,300,wait+1);return;}
+  if(!restJump93()||typeof player.requestVideoFrameCallback!=='function'){done();return;}
   const off=x.shown===null?Infinity:Math.abs(x.shown-player.currentTime);
   // Few pictures a second: the same answer twice is the right picture.
-  if(off<=.05||x.tries&&off<.5&&x.shown===x.before){x.to=null;return;}
-  if(x.tries>=3){x.to=null;return;}
+  if(off<=.05||x.tries&&off<.5&&x.shown===x.before){done();return;}
+  if(x.tries>=3){done();return;}
   x.before=x.shown;x.tries++;x.to=player.currentTime;x.out=x.to>=.5?x.to-.5:Math.min(x.to+.5,player.duration||x.to);
-  if(Math.abs(x.out-x.to)<.05){x.to=null;return;}x.away=true;player.currentTime=x.out;
+  if(Math.abs(x.out-x.to)<.05){done();return;}x.away=true;player.currentTime=x.out;
 }
 // Whoever acts in that moment acts at the right time: back at once.
 for(const type of ['pointerdown','keydown','click'])window.addEventListener(type,()=>{const x=jump93;clearTimeout(x.timer);if(x.away){x.away=false;player.currentTime=x.to;}},true);
