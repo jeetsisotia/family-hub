@@ -42,8 +42,9 @@ export function selectCases68(group,selection='all'){
 // leave it running beside the next one. On a macOS CI machine Safari's helpers
 // belong to the system, not to the case; there, everything the case added is
 // found by the folder the test browsers live in.
+// The list has a limit of its own: the deadline below must never wait for it.
 function processes93(){
- const out=spawnSync('ps',['-Ao','pid=,ppid=,command='],{encoding:'utf8',maxBuffer:16*1024*1024}).stdout??'';
+ const out=spawnSync('ps',['-Ao','pid=,ppid=,command='],{encoding:'utf8',maxBuffer:16*1024*1024,timeout:10000,killSignal:'SIGKILL'}).stdout??'';
  return [...out.matchAll(/^ *(\d+) +(\d+) +(.*)$/gm)].map(m=>({pid:+m[1],ppid:+m[2],browser:/[/\\]ms-playwright[/\\]/.test(m[3])}));
 }
 function leftovers93(root,before){
