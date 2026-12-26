@@ -133,6 +133,8 @@ private fun buildRecord(
     }
     com.familyhub.app.ui.common.DateRules.orderProblem(out) { k -> def.fields.firstOrNull { it.key == k }?.label ?: k }
         ?.let { return Pair(null, it) }
+    if (def.typeValue == "medicine") com.familyhub.app.health.inventory.MedicineExpiry.run { problem(out[FIELD] as? String) }?.let { return Pair(null, it) }
+    if (def.typeValue == "health") com.familyhub.app.health.labs.LabRecords.problem(out)?.let { return Pair(null, it) }
     out.remove("unitConfirm")   // a form-only tick, never saved
     return Pair(out, null)
 }
@@ -258,10 +260,13 @@ fun ModuleScreen(
         if (existing == null) {
             data["createdByUid"] = uid
             data["createdByName"] = userName
-            if (def.autoCreatedAt) data["createdAtMillis"] = System.currentTimeMillis()
+            // Even an ongoing medicine without a start date needs a known creation boundary for adherence.
+            // Do not backfill legacy records; this branch runs only for new Android form records.
+            if (def.autoCreatedAt || tv == "medicine") data["createdAtMillis"] = System.currentTimeMillis()
         }
         def.postProcess?.invoke(data, uid, userName)
         if (tv == "medicine" && existing != null) {
+            data.keys.retainAll(com.familyhub.app.health.MedicinePacks.formFields(existing, data).keys)
             // A stock count typed in the form becomes an adjustment event; a changed unit starts a new count (history is kept).
             val mm = com.familyhub.app.health.MedicineModel
             if (mm.scheduleChanged(existing, data)) {
@@ -949,12 +954,12 @@ private fun ModuleHeader(
                 // Each past day is judged by the schedule in force on it (kept in the history), so a change or a pause never re-judges it.
                 com.familyhub.app.health.HealthMath.MedPlan(
                     times = emptyList(),
-                    // Without a start date only today is counted, so earlier days are never shown as missed.
-                    start = r.lng("startMillis") ?: r.lng("createdAtMillis") ?: now,
-                    end = r.lng("endMillis"),
+                    // The historical schedule supplies each day's own course bounds and creation fallback.
+                    start = null,
+                    end = null,
                     taken = (r["taken"] as? Map<*, *>).orEmpty().filter { it.value == true }.keys.mapNotNull { it as? String }.toSet(),
                     skipped = (r["skipped"] as? Map<*, *>).orEmpty().filter { it.value == true }.keys.mapNotNull { it as? String }.toSet(),
-                    timesOn = { y, mo, d -> com.familyhub.app.health.MedicineModel.dueOnThen(r, zone, java.time.LocalDate.of(y, mo, d)).map { it.time.hour to it.time.minute } }
+                    timesOn = { y, mo, d -> com.familyhub.app.health.MedicineModel.adherenceTimesOn(r, zone, java.time.LocalDate.of(y, mo, d), now) }
                 )
             }
             val a = com.familyhub.app.health.HealthMath.adherence(plans, now)
@@ -1309,7 +1314,11 @@ private fun RecordForm(
                 }
                 def.fields.forEach { f ->
                     if (f.showIf?.invoke(draft) == false) return@forEach
-                    val shown = if (def.typeValue == "medicine" && f.key == "stock") "Left in stock (counted in the unit above; leave empty if not tracked)" else f.label
+                    val shown = if (def.typeValue == "medicine" && f.key == "stock") "Left in stock (counted in the unit above; leave empty if not tracked)"
+                        // For a report, the title is the test's name and the general date is when to go back.
+                        else if (def.typeValue == "health" && draft["category"] == com.familyhub.app.health.labs.LabRecords.CATEGORY && f.key == "title") "Test or report name (for example HbA1c)"
+                        else if (def.typeValue == "health" && draft["category"] == com.familyhub.app.health.labs.LabRecords.CATEGORY && f.key == "dateMillis") "Follow-up date (optional, reminds you a week before)"
+                        else f.label
                     val label = if (f.required) "$shown *" else shown
                     when (f.type) {
                         FieldType.TEXT -> GlassInputField(

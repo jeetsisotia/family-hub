@@ -75,6 +75,101 @@ fun main() {
     val lu = MedicineLedger.undo(ticked, "20261218_2000", 200L, "lu").let { it!!.updates }
     check("legacy-ticked dose undone: stock restored by the old rule", MedicineLedger.stockOf(applyUpdates(ticked, lu)) == 4.0)
 
+    // H11e: a historical short take pre-dating ledger creation must restore its actual recorded deduction.
+    // The no-ledger fix already shipped; this covers the adjacent ledger-backed migration path.
+    val historicSlot = "20261217_0800"
+    val historic = mapOf<String, Any?>("type" to "medicine", "unit" to "tablet", "times" to "08:00",
+        "stock" to 2.0, "taken" to mapOf(historicSlot to true), "stockUsed" to mapOf(historicSlot to true),
+        "stockShort" to mapOf(historicSlot to true), "stockDeducted" to mapOf(historicSlot to 0.5))
+    val historicLedger = historic + mapOf("ledgerBase" to 2.0, "ledgerUnit" to "tablet", "ledgerSince" to Instant1, "ledgerMirror" to 2.0)
+    val legacyOnly = MedicineLedger.undo(historic, historicSlot, Instant2, "old-no-ledger")!!
+    check("H11e no-ledger legacy restore remains 0.5", legacyOnly.updates["stock"] == 2.5 && !legacyOnly.requiresOnline)
+    for ((name, original) in listOf("with mirror" to historicLedger, "missing raw stock" to historicLedger.minus("stock"))) {
+        val restore = MedicineLedger.undo(original, historicSlot, Instant2, "historic-undo")!!
+        val result = applyUpdates(original, restore.updates)
+        check("H11e $name restores exactly 0.5 and clears marker", MedicineLedger.stockOf(result) == 2.5 &&
+            result["stock"] == 2.5 && (result["taken"] as Map<*, *>)[historicSlot] == false &&
+            (result["stockDeducted"] as Map<*, *>)[historicSlot] == 0.0)
+        check("H11e $name historical positive restore requires fresh online transaction", restore.requiresOnline)
+        check("H11e $name repeating online undo does nothing", MedicineLedger.undo(result, historicSlot, Instant3, "retry") == null)
+    }
+    val externallyAdjusted = historicLedger + ("stock" to 4.0)
+    val adjustedRestore = MedicineLedger.undo(externallyAdjusted, historicSlot, Instant2, "historic-adjusted")!!
+    check("H11e external physical count supersedes historical deduction",
+        MedicineLedger.stockOf(applyUpdates(externallyAdjusted, adjustedRestore.updates)) == 4.0)
+    val lateCount = historicLedger + mapOf("stock" to 4.0, "ledgerMirror" to 4.0,
+        "ledger" to mapOf("future-count" to com.familyhub.app.health.inventory.InvEvent.Adjust("future-count", Instant3, "tablet", BigDecimal("4")).toMap()))
+    val countUndo = MedicineLedger.undo(lateCount, historicSlot, Instant2, "historic-count")!!
+    check("H11e future-dated physical count supersedes legacy deduction despite clock skew",
+        MedicineLedger.stockOf(applyUpdates(lateCount, countUndo.updates)) == 4.0)
+    val lateTake = historicLedger + mapOf("stock" to 0.0, "ledgerMirror" to 0.0,
+        "ledger" to mapOf("future-take" to com.familyhub.app.health.inventory.InvEvent.Take("future-take", Instant3, "20261220/t0800", "tablet", BigDecimal("3"), null).toMap()))
+    val lateRestore = MedicineLedger.undo(lateTake, historicSlot, Instant2, "historic-clock-skew")!!
+    val lateResult = applyUpdates(lateTake, lateRestore.updates)
+    check("H11e fresh historic restoration follows later-timestamped take despite clock skew",
+        lateResult["stock"] == 0.5 && MedicineLedger.stockOf(lateResult) == 0.5)
+    val zeroHistory = historicLedger + ("stockDeducted" to mapOf(historicSlot to 0.0))
+    val zeroRestore = MedicineLedger.undo(zeroHistory, historicSlot, Instant2, "historic-zero")!!
+    check("H11e zero deduction is not turned into stock", MedicineLedger.stockOf(applyUpdates(zeroHistory, zeroRestore.updates)) == 2.0 &&
+        zeroRestore.requiresOnline)
+    val unknownShort = historicLedger.minus("stockDeducted")
+    val unknownRestore = MedicineLedger.undo(unknownShort, historicSlot, Instant2, "historic-unknown")!!
+    check("H11e unknown short deduction never guessed", MedicineLedger.stockOf(applyUpdates(unknownShort, unknownRestore.updates)) == 2.0)
+    val badAmount = historicLedger + mapOf("stockShort" to mapOf(historicSlot to false), "stockDeducted" to mapOf(historicSlot to -0.5))
+    val badUndo = MedicineLedger.undo(badAmount, historicSlot, Instant2, "historic-invalid")!!
+    check("H11e corrupt explicit quantity is not guessed as one", MedicineLedger.stockOf(applyUpdates(badAmount, badUndo.updates)) == 2.0)
+    val alreadyUndone = applyUpdates(t1, un)
+    val staleMarker = applyUpdates(alreadyUndone, mapOf("taken.$s1" to true, "stockUsed.$s1" to true,
+        "markedBy.$s1" to "tk1", "stockDeducted.$s1" to 1.0))
+    val staleUndo = MedicineLedger.undo(staleMarker, s1, 9300L, "stale-historic")!!
+    check("H11e stale marker for an already reversed take cannot credit stock twice",
+        MedicineLedger.stockOf(applyUpdates(staleMarker, staleUndo.updates)) == 10.0)
+    val untrackedHistory = historicLedger.minus("stock").minus("ledgerMirror") + mapOf("ledgerBase" to null,
+        "ledger" to mapOf("skip" to com.familyhub.app.health.inventory.InvEvent.Skip("skip", Instant1, "20261219/t0800").toMap()))
+    val untrackedUndo = MedicineLedger.undo(untrackedHistory, historicSlot, Instant2, "historic-untracked")!!
+    check("H11e untracked historical undo keeps unknown count", MedicineLedger.stockOf(applyUpdates(untrackedHistory, untrackedUndo.updates)) == null)
+    check("H11e unknown original stock unit after reset refuses before writing",
+        runCatching { MedicineLedger.undo(historicLedger + ("ledgerEpoch" to Instant1), historicSlot, Instant2, "reset-undo") }.isFailure)
+    check("H11e changed display unit without historic unit provenance refuses before writing",
+        runCatching { MedicineLedger.undo(historicLedger + ("unit" to "mL"), historicSlot, Instant2, "changed-unit-undo") }.isFailure)
+    check("H11e active ledger undo still supports offline", !MedicineLedger.undo(t1, s1, 9100L, "normal-undo")!!.requiresOnline)
+
+    // A physical count is the last word over everything it was made from, even when another phone's clock ran ahead.
+    run {
+        val ahead = Instant3 + 86_400_000L * 365
+        val fast = historicLedger + mapOf("stock" to 1.0, "ledgerMirror" to 1.0,
+            "ledger" to mapOf("fast-take" to com.familyhub.app.health.inventory.InvEvent.Take("fast-take", ahead, "20261220/t0800", "tablet", BigDecimal.ONE, null).toMap()))
+        val undone = applyUpdates(fast, MedicineLedger.undo(fast, historicSlot, Instant2, "hist")!!.updates)
+        fun count(doc: Map<String, Any?>, id: String): Map<String, Any?> {
+            val f = MedicineLedger.onFormSave(doc, doc + ("stock" to 7.0), Instant3, id)
+            return doc + f + ("ledger" to ((doc["ledger"] as Map<*, *>) + (f["ledger"] as Map<*, *>)))
+        }
+        val counted = count(undone, "count-1")
+        check("a manual count after a restored old dose on a fast clock is exactly what was typed", MedicineLedger.stockOf(counted) == 7.0)
+        val takenNow = MedicineLedger.stockOf(count(fast, "count-2"))
+        check("a manual count after a take on a fast clock is exactly what was typed", takenNow == 7.0)
+        // Everything recorded after that count, by phones with the right time, still changes it.
+        fun step(name: String, doc: Map<String, Any?>, want: Double, p: MedicineLedger.Plan?): Map<String, Any?> {
+            val d = applyUpdates(doc, p!!.updates)
+            check("$name (got ${MedicineLedger.stockOf(d)}, saved number ${d["stock"]})", MedicineLedger.stockOf(d) == want && d["stock"] == want)
+            return d
+        }
+        val now = Instant3 + 60_000L; val slot = "20261221_0800"
+        val t1 = step("a dose after the count is deducted", counted, 6.0, MedicineLedger.take(counted, slot, now, "after-take"))
+        val r1 = step("a pack after the count is added", t1, 16.0, MedicineLedger.refill(t1, BigDecimal.TEN, now + 1, "after-refill"))
+        val u1 = step("undoing that dose gives it back", r1, 17.0, MedicineLedger.undo(r1, slot, now + 2, "after-undo"))
+        val t2 = step("taking it again is deducted once", u1, 16.0, MedicineLedger.take(u1, slot, now + 3, "after-retake"))
+        val c2 = count(t2, "count-3")
+        check("a second count is again exactly what was typed", MedicineLedger.stockOf(c2) == 7.0)
+        // A count typed in the browser is placed after every known event in the same way.
+        val web = fast + ("stock" to 9.0)
+        check("browser count read", MedicineLedger.stockOf(web) == 9.0)
+        step("a dose after a browser count on a fast clock is deducted", web, 8.0, MedicineLedger.take(web, slot, now, "web-after"))
+        // With correct clocks nothing is moved: the event keeps the phone's own time.
+        val plain = MedicineLedger.take(historicLedger, slot, now, "plain")!!.updates["ledger.plain"] as Map<*, *>
+        check("a normal dose keeps its own time", plain["at"] == now.toString())
+    }
+
     // shortage: less than the dose left deducts what exists, shown as short, never negative
     val low = mapOf<String, Any?>("type" to "medicine", "unit" to "mL", "times" to "08:00", "doseQty" to "10", "stock" to 4.0)
     val sp = MedicineLedger.take(low, s1, 10L, "sh")!!
@@ -278,6 +373,34 @@ fun main() {
         val b = MedicineLedger.take(inL, "20261219_0800", Instant1, "pb")!!.updates
         val both = merge(inL, a, b)
         check("offline: the same dose taken on a mL phone and a L phone counts once", MedicineLedger.stockOf(both) == 0.085)
+    }
+
+    // Two phones, one clock ahead: everything recorded later must still count (Claude Code review of 375).
+    run {
+        val min = 60_000L; val t0 = Instant0
+        val med: Map<String, Any?> = mapOf("type" to "medicine", "times" to "08:00, 20:00", "unit" to "tablet", "doseQty" to "1, 1", "stock" to 10.0)
+        val counted = applyUpdates(med, MedicineLedger.take(med, "20261218_0800", t0, "a0")!!.updates)
+        // the unit is changed on the phone that is 30 minutes ahead
+        val form = counted + mapOf("unit" to "mL", "stock" to 200.0, "doseQty" to "1, 1")
+        val changed = applyUpdates(form, MedicineLedger.onFormSave(counted, form, t0 + 30 * min, "a1"))
+        val dose = applyUpdates(changed, MedicineLedger.take(changed, "20261218_2000", t0 + 5 * min, "a2")!!.updates)
+        check("a dose after a unit change on a fast phone counts: 199 mL", MedicineLedger.stockOf(dose) == 199.0)
+        val pack = applyUpdates(dose, MedicineLedger.refill(dose, java.math.BigDecimal("50"), t0 + 6 * min, "a3")!!.updates)
+        check("a pack after it counts too: 249 mL", MedicineLedger.stockOf(pack) == 249.0)
+        val recount = pack + mapOf("stock" to 240.0)
+        check("a new count after it is kept: 240 mL", MedicineLedger.stockOf(applyUpdates(recount, MedicineLedger.onFormSave(pack, recount, t0 + 7 * min, "a4"))) == 240.0)
+        // taken, undone on the fast phone, taken again
+        val undone = applyUpdates(counted, MedicineLedger.undo(counted, "20261218_0800", t0 + 18 * min, "b1")!!.updates)
+        val again = applyUpdates(undone, MedicineLedger.take(undone, "20261218_0800", t0 + 6 * min, "b2")!!.updates)
+        check("taken, undone, taken again across clocks is one dose: 9 tablets", MedicineLedger.stockOf(undone) == 10.0 && MedicineLedger.stockOf(again) == 9.0)
+        // the unit is changed on a correct phone after a dose from the fast one: the old dose must not reach the new count
+        val fast = applyUpdates(med, MedicineLedger.take(med, "20261218_0800", t0 + 30 * min, "c0")!!.updates)
+        val form2 = fast + mapOf("unit" to "mL", "stock" to 200.0, "doseQty" to "1, 1")
+        val changed2 = applyUpdates(form2, MedicineLedger.onFormSave(fast, form2, t0 + min, "c1"))
+        check("an old dose with a later clock does not touch the new count: 200 mL", MedicineLedger.stockOf(changed2) == 200.0)
+        // correct clocks: times are stored as they are
+        val normal = MedicineLedger.take(counted, "20261218_2000", t0 + min, "d1")!!.updates["ledger.d1"] as Map<*, *>
+        check("with correct clocks the time is not moved", normal["at"] == (t0 + min).toString())
     }
 
     // Retry safety: the same tap tried again, late, or after the app was killed.

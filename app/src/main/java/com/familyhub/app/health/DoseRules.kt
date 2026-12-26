@@ -1,5 +1,7 @@
 package com.familyhub.app.health
 
+import java.math.BigDecimal
+
 /**
  * One canonical rule for marking a medicine dose taken or not taken (A02): the dose identity is the medicine record plus
  * its slot "yyyyMMdd_HHmm", the same in Health, notifications and SARAH. Stock is taken off once per dose, only when a
@@ -31,16 +33,25 @@ object DoseRules {
             // Give back exactly what this dose took. A recorded amount (written by this app or the browser, in the shown unit) wins; a dose
             // flagged short with no recorded amount gives back nothing rather than a guessed whole unit; a dose ticked before any marker
             // existed keeps the old one-unit rule.
-            val recorded = ((doc["stockDeducted"] as? Map<*, *>)?.get(slot) as? Number)?.toDouble()?.takeIf { it.isFinite() && it >= 0.0 }
-            val short = (doc["stockShort"] as? Map<*, *>)?.get(slot) == true
-            val marker = (doc["stockUsed"] as? Map<*, *>)?.get(slot)
-            val back = when {
-                recorded != null -> recorded
-                short -> 0.0
-                marker == true || marker == null -> 1.0
-                else -> 0.0
-            }
+            val back = legacyRestoreAmount(doc, slot).toDouble()
             Change(false, false, if (stock != null && back > 0.0) stock + back else null)
+        }
+    }
+
+    /** Historical deduction, independent of a possibly missing or stale stock mirror. */
+    fun legacyRestoreAmount(doc: Map<String, Any?>, slot: String): BigDecimal {
+        val deductions = (doc["stockDeducted"] as? Map<*, *>).orEmpty()
+        val recorded = (deductions[slot] as? Number)
+            ?.let { runCatching { BigDecimal(it.toString()) }.getOrNull() }
+            ?.takeIf { it.signum() >= 0 }
+        val short = flag(doc, "stockShort", slot)
+        val marker = (doc["stockUsed"] as? Map<*, *>)?.get(slot)
+        return when {
+            recorded != null -> recorded
+            deductions.containsKey(slot) -> BigDecimal.ZERO // corrupt explicit amount is not a legacy missing marker
+            short -> BigDecimal.ZERO
+            marker == true || marker == null -> BigDecimal.ONE
+            else -> BigDecimal.ZERO
         }
     }
 

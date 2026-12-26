@@ -111,6 +111,21 @@ fun main() {
     check("reference rate is stored under its own keys, never in the transaction's own rate", rf.fields.keys == setOf("fxRefRate", "fxRefRateDateMillis", "fxRefSource") && !rf.fields.containsKey("fxRate"))
     check("reference rate needs a date and a positive number", ForeignMoney.referenceFields("79.5", null, "").error != null && ForeignMoney.referenceFields("-1", 1L, "").error != null && ForeignMoney.referenceFields("", null, "").fields.isEmpty())
 
+    // A record moved between "Family" and "Only me" while someone else changed it
+    val newest = mapOf("title" to "Syrup", "stock" to 9.0, "taken" to mapOf("a" to true, "b" to true), "ledger" to mapOf("e1" to mapOf("k" to "take"), "e2" to mapOf("k" to "take")), "note" to "old")
+    val moved = StoredMerge.moved(newest, mapOf("title" to "Syrup 2", "visibility" to "Only me", "ledger" to mapOf("e1" to mapOf("k" to "take")), "note" to Removed))
+    check("a move keeps what was recorded meanwhile", moved["stock"] == 9.0 && moved["taken"] == newest["taken"] && moved["ledger"] == newest["ledger"])
+    check("a move still saves the form and clears what was cleared", moved["title"] == "Syrup 2" && moved["visibility"] == "Only me" && "note" !in moved)
+
+    // Bala leaves a split and Chitra joins
+    val split = mapOf("amountInr" to 1000.0, "splitSharesPaise" to mapOf("asha" to 50_000L, "bala" to 50_000L), "splitPartyNames" to mapOf("asha" to "Asha", "bala" to "Bala"))
+    val changed = mapOf("splitSharesPaise" to mapOf("asha" to 50_000L, "chitra" to 50_000L), "splitPartyNames" to mapOf("asha" to "Asha", "chitra" to "Chitra"))
+    check("a moved expense has only the new shares", StoredMerge.moved(split, changed).let { it["splitSharesPaise"] == changed["splitSharesPaise"] && it["splitPartyNames"] == changed["splitPartyNames"] && it["amountInr"] == 1000.0 })
+    check("a move that does not touch the split keeps it", StoredMerge.moved(split, mapOf("notes" to "x"))["splitSharesPaise"] == split["splitSharesPaise"])
+    val w = StoredMerge.withoutLeftOut(split, changed, Removed)
+    check("an ordinary save removes who left the split", (w["splitSharesPaise"] as Map<*, *>)["bala"] === Removed && (w["splitPartyNames"] as Map<*, *>)["bala"] === Removed && (w["splitSharesPaise"] as Map<*, *>)["chitra"] == 50_000L)
+    check("nothing is added when nobody left", StoredMerge.withoutLeftOut(split, mapOf("splitSharesPaise" to split["splitSharesPaise"], "notes" to "x"), Removed) == mapOf("splitSharesPaise" to split["splitSharesPaise"], "notes" to "x"))
+
     println(if (fails == 0) "ALL PASSED ($n checks)" else "FAILURES: $fails")
     if (fails > 0) System.exit(1)
 }

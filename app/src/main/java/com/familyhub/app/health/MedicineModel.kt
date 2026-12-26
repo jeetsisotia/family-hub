@@ -147,11 +147,16 @@ object MedicineModel {
         "food" to ((doc["food"] as? String).orEmpty()),
         "frequency" to frequency(doc),
         "status" to status(doc),
-        "startMillis" to ((doc["startMillis"] as? Number)?.toLong() ?: -1L)
+        "startMillis" to ((doc["startMillis"] as? Number)?.toLong() ?: -1L),
+        "endMillis" to ((doc["endMillis"] as? Number)?.toLong() ?: -1L),
+        "unit" to unit(doc)
     )
 
     fun scheduleChanged(old: Map<String, Any?>, new: Map<String, Any?>): Boolean =
-        rows(old) != rows(new) || frequency(old) != frequency(new) || status(old) != status(new)
+        rows(old) != rows(new) || frequency(old) != frequency(new) || status(old) != status(new) ||
+            unit(old) != unit(new) ||
+            (old["startMillis"] as? Number)?.toLong() != (new["startMillis"] as? Number)?.toLong() ||
+            (old["endMillis"] as? Number)?.toLong() != (new["endMillis"] as? Number)?.toLong()
 
     /**
      * The history to save when a schedule changes on [today]: everything already recorded, the schedule as it was (once, when nothing
@@ -159,7 +164,16 @@ object MedicineModel {
      */
     fun historyAfterChange(old: Map<String, Any?>, new: Map<String, Any?>, today: LocalDate): Map<String, Any?> {
         val out = LinkedHashMap<String, Any?>()
-        (old[HISTORY] as? Map<*, *>)?.forEach { (k, v) -> if (k is String && v is Map<*, *>) out[k] = v }
+        (old[HISTORY] as? Map<*, *>)?.forEach { (k, v) ->
+            if (k is String && v is Map<*, *>) {
+                // Earlier app versions omitted end and unit. Keep the interpretation as it was immediately
+                // before this edit; the original historical values cannot be reconstructed from that data.
+                val prior = v.entries.filter { it.key is String }.associate { it.key as String to it.value }.toMutableMap()
+                if (!prior.containsKey("endMillis")) prior["endMillis"] = (old["endMillis"] as? Number)?.toLong() ?: -1L
+                if (!prior.containsKey("unit")) prior["unit"] = unit(old)
+                out[k] = prior
+            }
+        }
         if (out.isEmpty() && old["scheduleFrom"] == null) out[BASE_KEY] = snapshot(old)
         out[today.toString()] = snapshot(new)
         return out
@@ -178,12 +192,24 @@ object MedicineModel {
         }
         val pick = h.filter { it.first <= date.toString() }.maxByOrNull { it.first }?.second ?: return null
         val out = HashMap<String, Any?>(doc)
-        for ((k, v) in pick) if (k is String) out[k] = if (k == "startMillis" && (v as? Number)?.toLong() == -1L) null else v
+        for ((k, v) in pick) if (k is String) out[k] = if ((k == "startMillis" || k == "endMillis") && (v as? Number)?.toLong() == -1L) null else v
         return out
     }
 
     /** The rows due on [date] by the schedule that was in force then. */
     fun dueOnThen(doc: Map<String, Any?>, zone: ZoneId, date: LocalDate): List<Row> = scheduleOn(doc, date, zone)?.let { dueOn(it, zone, date) }.orEmpty()
+
+    /** Adherence uses the date-specific course, never the current course's bounds on every historical day.
+     * Preserve the old no-start fallback: start at creation if known, otherwise count only from today.
+     * The fallback is for reporting only; reminders still use [dueOn].
+     */
+    fun adherenceTimesOn(doc: Map<String, Any?>, zone: ZoneId, date: LocalDate, nowMs: Long): List<Pair<Int, Int>> {
+        val then = scheduleOn(doc, date, zone) ?: return emptyList()
+        val start = (then["startMillis"] as? Number)?.toLong()
+            ?: (doc["createdAtMillis"] as? Number)?.toLong() ?: nowMs
+        if (date.isBefore(Instant.ofEpochMilli(start).atZone(zone).toLocalDate())) return emptyList()
+        return dueOn(then, zone, date).map { it.time.hour to it.time.minute }
+    }
 
     /** Is this row due on [date]? (Reminders, today's list and adherence all use this one answer.) */
     fun dueOn(doc: Map<String, Any?>, zone: ZoneId, date: LocalDate): List<Row> {

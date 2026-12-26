@@ -331,7 +331,9 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
             // The slow attempt may have arrived after all. Then this phone already shows the change, and it is not a conflict.
             val fields = if (afterAttempt) planned(plan, opened) else null
             if (fields != null && com.familyhub.app.money.LoanPayments.alreadySaved(cached.data.orEmpty(),
-                    fields.filterValues { it !is FieldValue }, fields.filterValues { it is FieldValue }.keys)) return
+                    // A person taken out of a split is marked inside the map; what is stored afterwards is the map without that mark.
+                    fields.filterValues { it !is FieldValue }.mapValues { (_, v) -> if (v is Map<*, *>) v.filterValues { it !is FieldValue } else v },
+                    fields.filterValues { it is FieldValue }.keys)) return
             when (val w = checked(cached)) {
                 is ExpenseWrite.Merge -> ref.set(w.fields, SetOptions.merge())
                 is ExpenseWrite.Update -> ref.update(w.fields)
@@ -786,20 +788,19 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
                 guardRefundEdit(collection, current)
                 if (data["isDeleted"] == true) com.familyhub.app.money.LoanPayments.requireUnlinkedDelete(current)
                 val (writes, removes) = com.familyhub.app.money.StoredMerge.split(clean(data))
-                val payload = HashMap<String, Any?>(writes)
+                val payload = HashMap<String, Any?>(com.familyhub.app.money.StoredMerge.withoutLeftOut(current, writes, FieldValue.delete()))
                 removes.forEach { payload[it] = FieldValue.delete() }
                 ExpenseWrite.Merge(payload)
             }
         } else if (existing != null && !id.isNullOrBlank() && wasPrivate != private) {
-            require((existing["renewalClaims"] as? Map<*, *>).isNullOrEmpty()) {
+            val old = target(familyId, uid, collection, wasPrivate).document(id)
+            // The form may have been open for a while: the copy that moves is the newest one, not the one the form opened.
+            val stored = old.get().await().data
+            check(stored != null && (stored["isDeleted"] != true || existing["isDeleted"] == true)) { "This entry was deleted or moved meanwhile. Nothing was changed." }
+            require((stored["renewalClaims"] as? Map<*, *>).isNullOrEmpty()) {
                 "Unlink recorded renewals before moving this subscription."
             }
-            val merged = HashMap<String, Any?>(clean(existing))
-            val (writes, removes) = com.familyhub.app.money.StoredMerge.split(clean(data))
-            merged.putAll(writes)
-            removes.forEach { merged.remove(it) }
-            ref.set(merged).await()
-            val old = target(familyId, uid, collection, wasPrivate).document(id)
+            ref.set(com.familyhub.app.money.StoredMerge.moved(clean(stored), clean(data))).await()
             try {
                 old.delete().await()
             } catch (e: Exception) {

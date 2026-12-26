@@ -319,6 +319,12 @@ val HealthModule = ModuleDef(
         FieldDef("category", "Type", FieldType.CHOICE,
             listOf("Health profile", "Medicine", "Appointment", "Vaccination", "Medical report", "Health insurance")),
         FieldDef("title", "Title (for example BP tablet, Dr Sharma visit)", required = true),
+        // Android-only optional lab result of a medical report (see health/labs/LabRecords and tools/web-test/record-catalog.mjs).
+        FieldDef("labValue", "Test result, number only (optional, for example 5.8)", showIf = { it["category"] == "Medical report" }),
+        FieldDef("labUnit", "Unit on the report (for example mg/dL)", showIf = { it["category"] == "Medical report" }),
+        FieldDef("labLow", "Range on the report, from", showIf = { it["category"] == "Medical report" }),
+        FieldDef("labHigh", "Range on the report, to", showIf = { it["category"] == "Medical report" }),
+        FieldDef("labDateMillis", "Date of the test", FieldType.DATE, showIf = { it["category"] == "Medical report" }),
         FieldDef("dateMillis", "Date or next due", FieldType.DATE),
         FieldDef("notes", "Details: dose, doctor, blood group, allergies", FieldType.MULTILINE)
     ),
@@ -680,6 +686,7 @@ val MedicinesModule = ModuleDef(
         FieldDef("startMillis", "Start date", FieldType.DATE),
         FieldDef("endMillis", "Last day (leave empty if ongoing)", FieldType.DATE),
         FieldDef("stock", "Tablets or doses left", FieldType.NUMBER),
+        FieldDef("expiry", "Expiry on the pack in use, month/year (for example 08/2027)"),
         FieldDef("status", "Status", FieldType.CHOICE, com.familyhub.app.health.MedicineModel.STATUSES),
         FieldDef("notes", "Notes (doctor, purpose)", FieldType.MULTILINE)
     ),
