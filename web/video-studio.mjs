@@ -1860,6 +1860,12 @@ function syncSizeNote99(choice){
   const text=plan?editorCore.exportNotes99(p,plan,$('exportProfile')?.value,known).join(' '):'';
   if(note.textContent!==text)note.textContent=text;note.hidden=!text;
 }
+let left99=null;
+function showLeft99(progress){
+  const note=$('exportLeft99');if(!note||typeof editorCore.exportLeft99!=='function')return;
+  const next=editorCore.exportLeft99(left99,progress,performance.now());left99=next.mark;
+  if(note.textContent!==next.text)note.textContent=next.text;note.hidden=!next.text;
+}
 // Refresh capability controls independently of the inspector fields.
 function syncExportAvailability68(p=project(),block=busy()||loading){
   const choice=exportChoice();$('export').disabled=!choice;
@@ -4950,10 +4956,10 @@ async function runExportQueue51(){
       if(!budget.withinBudget){status('Queue paused: free completed result storage or remove the queued job. The snapshot is retained.');break;}
       j=q.next();if(!j)break;
       const controller=new AbortController();exportAbort=controller;
-      $('export-panel').hidden=false;$('progress').value=0;sync();status('Rendering queued export locally. Keep this page open.');
+      $('export-panel').hidden=false;$('progress').value=0;if(typeof showLeft99==='function')showLeft99(0);sync();status('Rendering queued export locally. Keep this page open.');
       try{
         const {plan,mime}=j.choice,available=budget.available;
-        const r=await (typeof exportThroughBreaks92==='function'?exportThroughBreaks92:renderExport82)(j.project,{...plan,recordingByteLimit:available},mime,controller.signal,p=>{if(token===generation){j.progress=p;$('progress').value=p;const el=$('queueProgress51_'+j.id);if(el)el.value=p;}});
+        const r=await (typeof exportThroughBreaks92==='function'?exportThroughBreaks92:renderExport82)(j.project,{...plan,recordingByteLimit:available},mime,controller.signal,p=>{if(token===generation){j.progress=p;$('progress').value=p;if(typeof showLeft99==='function')showLeft99(p);const el=$('queueProgress51_'+j.id);if(el)el.value=p;}});
         if(token!==generation)return;signalCheck(controller.signal);
         q.complete(j,new File([r.blob],'sarah-queued-'+j.id.slice(0,8)+'.'+r.ext,{type:r.blob.type}));j.verification=r.verification??null;j.duration=r.duration;j.timingFallback82=r.timingFallback82===true;status(r.timingFallback82?'Queued video ready to save. It was re-rendered frame by frame because '+(r.unverified88?'the real-time recording could not be verified':'real-time recording could not keep up')+'.':'Queued video ready to save.');
       }catch(e){if(token!==generation)return;q.fail(j,controller.signal.aborted?'Export cancelled. No partial file saved.':errorText(e),controller.signal.aborted);status(j.error+' Queue paused.');break;}
@@ -5057,13 +5063,13 @@ $('export').onclick=async()=>{
   const controller=new AbortController();exportAbort=controller;const token=generation;
   const wake=typeof requestExportWake66==='function'?requestExportWake66():null;
   const {plan,mime}=choice;
-  $('export-panel').hidden=false;$('progress').value=0;sync();status(choice.mode==='disk'?'Recording directly to temporary local storage. Keep this page open.':choice.mode==='offline'?(plan.offlineAudio53?'Encoding mixed audio and video locally. Keep this page open.':'Encoding video-only frames locally. Keep this page open.'):choice.mode==='audio'?'Mixing and recording audio locally. Keep this page open.':'Recording the video locally. Keep this page open.');
+  $('export-panel').hidden=false;$('progress').value=0;if(typeof showLeft99==='function')showLeft99(0);sync();status(choice.mode==='disk'?'Recording directly to temporary local storage. Keep this page open.':choice.mode==='offline'?(plan.offlineAudio53?'Encoding mixed audio and video locally. Keep this page open.':'Encoding video-only frames locally. Keep this page open.'):choice.mode==='audio'?'Mixing and recording audio locally. Keep this page open.':'Recording the video locally. Keep this page open.');
   try{
     const stored=typeof exportQueue51!=='undefined'&&exportQueue51?exportQueue51.bytes():0;
     const budget=plan.export51?editorCore.exportBudget65(plan,stored):null;
     const available=budget?.available??LIMITS.recordingBytes-stored;
     if(available<1||budget&&!budget.withinBudget)throw new Error('Insufficient export buffer. Remove saved queue results or reduce bitrate.');
-    const r=await (typeof exportThroughBreaks92==='function'?exportThroughBreaks92:renderExport82)(project(),{...plan,recordingByteLimit:available},mime,controller.signal,p=>{$('progress').value=p;});
+    const r=await (typeof exportThroughBreaks92==='function'?exportThroughBreaks92:renderExport82)(project(),{...plan,recordingByteLimit:available},mime,controller.signal,p=>{$('progress').value=p;if(typeof showLeft99==='function')showLeft99(p);});
     if(token!==generation||controller.signal.aborted){if(r.release)resultCleanup54=r.release().catch(()=>{});return;}
     resultRelease54=r.release??null;
     const file=new File([r.blob],'sarah-video-edited.'+r.ext,{type:r.blob.type});
