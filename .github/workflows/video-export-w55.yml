@@ -31,7 +31,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        side: [chromium, webkit]
+        side: [webkit]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -53,4 +53,4 @@ jobs:
       - run: |
           git fetch -q --depth=1 origin ff5abb2dc4be0d80380049f2097af42bf3213a4c; mkdir "$RUNNER_TEMP/base"; git archive FETCH_HEAD web | tar x -C "$RUNNER_TEMP/base"
           sysctl -n machdep.cpu.brand_string hw.ncpu
-          ONLY="main,wide,standard,20;now,wide,standard,20;now,wide,fullhd,20;main,wide,fullhd,20;main,wide,standard,20;now,wide,standard,20;now,wide,fullhd,20;main,wide,fullhd,20;main,wide,uhd,20;now,wide,uhd,20" SECONDS_LONG=3 BASE="$RUNNER_TEMP/base/web/" VIDEO_ENGINE="${{ matrix.side }}" node tools/web-test/size-check.mjs
+          ONLY="now,tall,uhd,20;now,wide,uhd,20" SECONDS_LONG=5 BASE="$RUNNER_TEMP/base/web/" VIDEO_ENGINE="${{ matrix.side }}" node tools/web-test/size-check.mjs

@@ -20,12 +20,12 @@ for(const E of (process.env.VIDEO_ENGINE??'chromium,webkit').split(','))for(cons
   const put=(id,v)=>p.evaluate(([id,v])=>{const e=document.getElementById(id);e.value=v;for(const t of ['input','change'])e.dispatchEvent(new Event(t,{bubbles:true}));},[id,String(v)]);
   if(light!=='0')for(const id of ['exposure','shadows','vibrance'])await put(id,light);await put('exportProfile',profile);await p.waitForTimeout(2500);
   if(await p.evaluate(()=>document.querySelector('#export').disabled)){console.log(label,'OFF',await p.locator('#exportHint').textContent());continue;}
-  const a=Date.now();await p.evaluate(()=>document.querySelector('#export').click());
-  const end=await p.waitForFunction(()=>!document.querySelector('#result').hidden?'saved':/No file was saved|failed/i.test(document.querySelector('#status').textContent)?document.querySelector('#status').textContent:null,null,{timeout:120000}).then(x=>x.jsonValue()),s=((Date.now()-a)/1000).toFixed(1);
+  await p.evaluate(()=>{const e=document.querySelector('#exportLeft99');window.left=[];const t=performance.now();if(e)new MutationObserver(()=>{if(!e.hidden&&window.left.at(-1)?.[1]!==e.textContent)window.left.push([Math.round((performance.now()-t)/1000),e.textContent]);}).observe(e,{childList:true,attributes:true});});const a=Date.now();await p.evaluate(()=>document.querySelector('#export').click());
+  const end=await p.waitForFunction(()=>!document.querySelector('#result').hidden?'saved':/No file was saved|failed/i.test(document.querySelector('#status').textContent)?document.querySelector('#status').textContent:null,null,{timeout:400000}).then(x=>x.jsonValue()),s=((Date.now()-a)/1000).toFixed(1);
   if(end!=='saved'){console.log(label,'REFUSED',s,end);continue;}
   const w=p.waitForEvent('download');await p.evaluate(()=>document.querySelector('#download').click());const g=await w,out=join(t,'x.'+g.suggestedFilename().split('.').pop());await g.saveAs(out);const key=[E,shape,profile,light].join(),mine=f(d+'-'+key.replaceAll(',','-')+'.bin');await copyFile(out,mine);const other=f((d==='now'?'main':'now')+'-'+key.replaceAll(',','-')+'.bin');let db='';if(existsSync(other))db=' equal '+(String(run('ffmpeg',['-nostdin','-i',mine,'-i',other,'-lavfi','psnr','-f','null','-']).stderr).match(/average:(\S+)/)?.[1])+' dB';
   const v=JSON.parse(run('ffprobe',['-v','error','-count_frames','-show_entries','stream=codec_name,profile,level,width,height,nb_read_frames','-of','json',out]).stdout).streams;
-  console.log(label,s+' s for '+sec+' s'+db,v.map(x=>[x.codec_name,x.profile,x.level,x.width,x.height,x.nb_read_frames].filter(y=>y!=null).join(' ')).join(' | '),(await p.locator('#result-details').textContent()).slice(0,140));
+  console.log(label,s+' s for '+sec+' s'+db,v.map(x=>[x.codec_name,x.profile,x.level,x.width,x.height,x.nb_read_frames].filter(y=>y!=null).join(' ')).join(' | '),JSON.stringify(await p.evaluate(()=>window.left)));
  }catch(e){console.log(label,'ERROR',e.message.slice(0,250));}finally{await c.close();await rm(t,{recursive:true,force:true});}
 }
 srv.close();await rm(temp,{recursive:true,force:true});

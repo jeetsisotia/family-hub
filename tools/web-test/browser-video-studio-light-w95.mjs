@@ -75,6 +75,14 @@ try{
     const put=(id,v)=>long.evaluate(([id,v])=>{const e=document.getElementById(id);e.value=v;for(const t of ['input','change'])e.dispatchEvent(new Event(t,{bubbles:true}));},[id,v]);await put('tint','20');
     for(const way of ['auto',await long.evaluate(()=>[...document.querySelector('#exportEngine52').options].find(o=>/long/i.test(o.textContent)).value)]){if(way!=='auto')await put('exportEngine52',way);await long.waitForTimeout(400);assert.equal(await long.locator('#export').isDisabled(),true);const why=await long.locator('#exportHint').textContent();assert.match(why,/Light changes can be saved in projects of up to 60 seconds/,way);assert.doesNotMatch(why,/Long export/);}
    }
+   // What the size and 60 FPS cannot add is said, and goes when it no longer holds.
+   if(!off){
+    const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));await page.goto(url);await page.waitForSelector('#stage91');await page.setInputFiles('#files',f('one.mp4'));await page.waitForFunction(()=>!document.querySelector('#play').disabled&&!document.querySelector('#editor').disabled);
+    const put=(id,v)=>page.evaluate(([id,v])=>{const e=document.getElementById(id);e.value=v;for(const t of ['input','change'])e.dispatchEvent(new Event(t,{bubbles:true}));},[id,v]);
+    const says=want=>page.waitForFunction(w=>{const e=document.querySelector('#sizeNote99');return w?!e.hidden&&new RegExp(w).test(e.textContent):e.hidden;},want,{timeout:8000}).catch(async()=>{throw Error('note, wanted '+want+': '+await page.locator('#sizeNote99').textContent()+' / '+await page.locator('#exportHint').textContent());});
+    await put('exposure','20');await says('');await put('exportProfile','uhd');await says('640 × 360, not 4K');await put('exportProfile','standard');await says('');
+    await put('exportFPS51','60');await says('about 30 pictures a second');await put('exportFPS51','30');await says('');await page.close();
+   }
    // A light change is saved in the full 4K size, wide and tall, with every
    // picture. Its colours are those of the 1280 px file.
    if(!off)for(const [n,w,h] of [['wide4k.mp4',3840,2160],['tall4k.mp4',2160,3840]]){
@@ -82,11 +90,14 @@ try{
     const put=(id,v)=>big.evaluate(([id,v])=>{const e=document.getElementById(id);e.value=v;for(const t of ['input','change'])e.dispatchEvent(new Event(t,{bubbles:true}));},[id,v]);await put('exposure','20');const files=[];
     for(const profile of ['uhd','standard']){
      await put('exportProfile',profile);await big.waitForFunction(()=>!document.querySelector('#export').disabled,null,{timeout:15000}).catch(async()=>{throw Error(n+' '+profile+': '+await big.locator('#exportHint').textContent());});
+     if(profile==='uhd')assert.match(await big.locator('#sizeNote99').textContent(),/several times as long/);
+     await big.evaluate(()=>{const e=document.querySelector('#exportLeft99');window.left=[];window.leftWatch?.disconnect();window.leftWatch=new MutationObserver(()=>{if(!e.hidden&&e.textContent)window.left.push(e.textContent);});window.leftWatch.observe(e,{childList:true,attributes:true});});
      const from=Date.now();await big.evaluate(()=>document.querySelector('#export').click());
      const end=await big.waitForFunction(()=>!document.querySelector('#result').hidden?'saved':/No file was saved|failed/i.test(document.querySelector('#status').textContent)?document.querySelector('#status').textContent:null,null,{timeout:120000}).then(x=>x.jsonValue());assert.equal(end,'saved',n+' '+profile);
      const wait=big.waitForEvent('download');await big.evaluate(()=>document.querySelector('#download').click());const got=await wait,out=f(name+'-'+profile+'-'+n+'.'+got.suggestedFilename().split('.').pop());await got.saveAs(out);
      const v=JSON.parse(run('ffprobe',['-v','error','-count_frames','-select_streams','v','-show_entries','stream=codec_name,width,height,nb_read_frames','-of','json',out]).stdout).streams[0];
      console.log('INFO',name,n,profile,v.codec_name,v.width+' x '+v.height,v.nb_read_frames+' pictures in '+((Date.now()-from)/1000).toFixed(1)+' s');
+     const left=await big.evaluate(()=>[...new Set(window.left)]);console.log('INFO',name,n,profile,'said while saving:',left.join(', ')||'nothing');if(Date.now()-from>15000)assert.ok(left.length&&left.every(x=>/minutes? left$/.test(x)),'time left: '+left);
      const cut=profile==='uhd'?1:3;assert.deepEqual([v.width,v.height],[w/cut,h/cut],'size');assert.equal(Number(v.nb_read_frames),30,'pictures');files.push(out);
     }
     const db=Number(String(run('ffmpeg',['-nostdin','-i',files[0],'-i',files[1],'-lavfi','[0:v]scale=480:-2,format=yuv420p[a];[1:v]scale=480:-2,format=yuv420p[b];[a][b]psnr','-f','null','-']).stderr).match(/average:([\d.]+)/)?.[1]);console.log('INFO',name,n,'4K against 1280 px',db,'dB');assert.ok(db>35,'other colours at 4K: '+db);await big.close();
