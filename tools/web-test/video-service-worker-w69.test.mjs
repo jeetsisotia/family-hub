@@ -10,7 +10,7 @@ const studio=JSON.parse(source.match(/^const STUDIO_SHA256 = (.*);$/m)[1]);
 const assets=new Map(await Promise.all(Object.keys(studio).map(async name=>[name,await readFile(new URL(name,web))])));
 const scope='https://editor.test/app/',scopeTag=':'+encodeURIComponent(scope);
 const cacheName=source.match(/^const CACHE = "([^"]+)";$/m)[1]+scopeTag;
-const mime=name=>name.endsWith('.html')||name===''?'text/html':name.endsWith('.css')?'text/css':/\.m?js$/.test(name)?'text/javascript':'application/octet-stream';
+const mime=name=>name.endsWith('.html')||name===''?'text/html':name.endsWith('.css')?'text/css':name.endsWith('.webmanifest')?'application/manifest+json':/\.m?js$/.test(name)?'text/javascript':'application/octet-stream';
 const key=request=>typeof request==='string'?request:request.url;
 function harness(){
  const handlers={},stores=new Map(),calls=[],wrong=new Map();let online=true,installError=false;
@@ -98,4 +98,15 @@ test('W69 unresponsive service worker controls time out and malformed status rep
  assert.equal((await ctx.offlineWorkerStatus69(worker(valid),1000)).ready,true);
  assert.equal(await ctx.offlineWorkerStatus69(worker({...valid,ready:'true'}),1000),null);
  assert.equal(await ctx.offlineWorkerStatus69({postMessage(){}},10),null);
+});
+
+test('Studio has its own standalone manifest without relaxing media privacy', async()=>{
+ const html=await readFile(new URL('video-studio.html',web),'utf8'), manifest=JSON.parse(await readFile(new URL('video-studio.webmanifest',web),'utf8'));
+ assert.match(html, /rel="manifest" href="\.\/video-studio\.webmanifest"/);
+ assert.match(html, /manifest-src 'self'/); assert.match(html, /connect-src 'none'/);
+ assert.equal(manifest.id,'./video-studio.html'); assert.equal(manifest.start_url,'./video-studio.html?studio=new');
+ assert.equal(manifest.scope,'./'); assert.equal(manifest.display,'standalone');
+ assert.ok(manifest.icons.some(x=>x.sizes==='192x192')); assert.ok(manifest.icons.some(x=>x.sizes==='512x512'));
+ assert.ok(studio['video-studio.webmanifest']);
+ const h=harness();await h.lifecycle('install');h.offline();const r=await h.request('video-studio.webmanifest'); assert.equal(r.status,200);assert.equal((await r.json()).start_url,manifest.start_url);
 });

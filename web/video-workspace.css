@@ -150,4 +150,18 @@ html[data-studio=new]{--bg:#0b0b12;--panel:#15151f;--input:#1e1c2b;--border:#343
   [data-studio=new] .playbar91{gap:0;}[data-studio=new] .plays91 .transport{gap:6px;}[data-studio=new] .plays91 output{font-size:12px;white-space:nowrap;}[data-studio=new] .plays91 :is(#play,#playProject){width:44px;min-width:44px;}
 }
 @media(orientation:landscape) and (max-height:520px) and (max-width:799px){[data-studio=new] .wide93{display:none;}}
+/* Browser chrome can leave less than 300 CSS px in landscape. Keep the
+   preview and transport first; opening the timeline scrolls this column,
+   never shrinks the picture to zero. The inspector scrolls independently. */
+@media(orientation:landscape) and (max-height:300px){
+  [data-studio=new] .stage91:not([data-full]){overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;align-self:stretch;}
+  [data-studio=new] .stage91:not([data-full]) .screen{flex:0 0 auto;min-height:80px;height:calc(100% - 46px);width:100%;}
+  [data-studio=new] .stage91:not([data-full]) :is(.playbar91,.visual-timeline){flex:none;}
+  [data-studio=new] .stage91:not([data-full])[data-noline] .visual-timeline{display:none;}
+  [data-studio=new] .playbar91{min-height:44px;overflow-x:auto;flex-wrap:nowrap;}
+  [data-studio=new] .plays91{min-width:max-content;}
+  [data-studio=new] .plays91 .transport{flex-wrap:nowrap;}
+  [data-studio=new] .playbar91 .tool91{flex:none;}
+  [data-studio=new] .wide93{display:none;}
+}
 @media(prefers-reduced-motion:reduce){[data-studio=new] *{transition:none!important;animation:none!important;}}

@@ -14,8 +14,8 @@ import {selectedEngines} from './video-browser-engines.mjs';
 const {chromium,webkit}=createRequire(import.meta.url)('playwright');
 const temp=await mkdtemp(join(tmpdir(),'sarah-workspace-')),web=new URL('../../web/',import.meta.url);
 const server=createServer(async(req,res)=>{
- const name=req.url.slice(1).split('?')[0];if(!/^video-[\w-]+\.(html|css|mjs)$/.test(name)){res.writeHead(404).end();return;}
- try{const body=await readFile(new URL(name,web));res.writeHead(200,{'Content-Type':name.endsWith('.html')?'text/html':name.endsWith('.css')?'text/css':'text/javascript'});res.end(body);}catch{res.writeHead(404).end();}
+ const name=req.url.slice(1).split('?')[0];if(!/^video-[\w-]+\.(html|css|mjs|webmanifest)$/.test(name)){res.writeHead(404).end();return;}
+ try{const body=await readFile(new URL(name,web));res.writeHead(200,{'Content-Type':name.endsWith('.html')?'text/html':name.endsWith('.css')?'text/css':name.endsWith('.webmanifest')?'application/manifest+json':'text/javascript'});res.end(body);}catch{res.writeHead(404).end();}
 });
 const files=['one','two','three'].map(n=>join(temp,n+'.mp4'));let failed=0;
 // The new workspace gives this section a plainer title; it must still be there.
@@ -135,6 +135,30 @@ try{
      assert.equal(c.over,false,size+': a button lies over the compared picture');assert.ok(c.picture>=c.best*.95,size+': the compared picture is small '+JSON.stringify(c));
     }
     assert.deepEqual(errors,[]);await context.close();}));
+   // Browser bars can leave far less than the 320-430 CSS px tested above.
+   // Rotate a loaded project; temporary folding must not change its portrait preference.
+   {const {context,page,errors}=await open([390,844],'?studio=new');await load(page);
+    const folded=()=>page.locator('#stageLine91').getAttribute('aria-pressed');
+    assert.equal(await folded(),'false');
+    await page.locator('#tabs91 [data-tab=edit]').click();await page.locator('#switch91 [data-tab=adjust]').click();
+    for(const [width,height] of [[780,200],[844,220],[844,280]]){
+     await page.setViewportSize({width,height});
+     await page.waitForFunction(()=>document.querySelector('#stage91').hasAttribute('data-noline'));
+     const box=await page.evaluate(()=>{const rect=s=>document.querySelector(s).getBoundingClientRect(),s=rect('#stage91'),p=rect('.screen'),v=rect('#preview'),b=rect('.playbar91'),tools=rect('#sheet91');return {preview:p.height,picture:v.height,bar:b.height,barInside:b.bottom<=s.bottom+2,tools:tools.height,rootOverflow:document.documentElement.scrollWidth>innerWidth};});
+     assert.ok(box.preview>=80&&box.picture>=60&&box.bar>=44&&box.barInside&&box.tools>=44&&!box.rootOverflow,'short landscape '+JSON.stringify({width,height,box}));
+     assert.equal(await folded(),'true');
+    }
+    // The timeline can be opened and reached without shrinking the picture.
+    await page.locator('#stageLine91').click();assert.equal(await folded(),'false');
+    await page.locator('#visualSeek').scrollIntoViewIfNeeded();
+    assert.ok(await page.evaluate(()=>{const s=document.querySelector('#stage91'),r=document.querySelector('#visualSeek').getBoundingClientRect(),b=s.getBoundingClientRect();return s.scrollHeight>s.clientHeight&&r.bottom>b.top&&r.top<b.bottom;}),'timeline not reachable');
+    await page.setViewportSize({width:390,height:844});await page.waitForFunction(()=>!document.querySelector('#stage91').hasAttribute('data-noline'));
+    assert.equal(await folded(),'false');assert.equal(await page.locator('#clips button').count(),3);
+    await page.locator('#stageLine91').click();assert.equal(await folded(),'true');
+    await page.setViewportSize({width:844,height:220});await page.waitForTimeout(100);
+    await page.locator('#stageLine91').click();assert.equal(await folded(),'false');
+    await page.setViewportSize({width:390,height:844});await page.waitForFunction(()=>document.querySelector('#stage91').hasAttribute('data-noline'));
+    assert.equal(await folded(),'true','portrait choice was overwritten');assert.deepEqual(errors,[]);await context.close();}
    // 6. A tall video on phones: large, no jump between two nearly equal screens, and sharp once it stands still.
    {const context=await browser.newContext({viewport:{width:430,height:740},isMobile:true,hasTouch:true,deviceScaleFactor:3}),page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
     const tall=files[0]+'.large.mp4',made=spawnSync('ffmpeg',['-nostdin','-loglevel','error','-y','-f','lavfi','-i','testsrc=s=1080x1920:r=30:d=3','-c:v','libx264','-preset','ultrafast','-pix_fmt','yuv420p',tall],{timeout:60000});assert.equal(made.status,0,String(made.stderr));

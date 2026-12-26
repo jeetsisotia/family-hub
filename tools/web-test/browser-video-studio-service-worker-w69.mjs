@@ -19,7 +19,7 @@ const css=Buffer.concat([assets.get('video-studio.css'),Buffer.from('\n:root{--w
 const updated={...manifest,'video-studio.css':hash(css)};
 const secondBody=worker.replace(/^const STUDIO_SHA256 = .*;$/m,'const STUDIO_SHA256 = '+JSON.stringify(updated)+';').replace(/^const CACHE = "[^"]+";$/m,'const CACHE = "<release>";');
 const secondWorker=secondBody.replace('const CACHE = "<release>";','const CACHE = "sara-web-v197-'+hash(secondBody).slice(0,20)+'";');
-const mime=name=>name.endsWith('.html')||name===''?'text/html':name.endsWith('.css')?'text/css':/\.m?js$/.test(name)?'text/javascript':'application/octet-stream';
+const mime=name=>name.endsWith('.html')||name===''?'text/html':name.endsWith('.css')?'text/css':name.endsWith('.webmanifest')?'application/manifest+json':/\.m?js$/.test(name)?'text/javascript':'application/octet-stream';
 let deployed=false,networkUnavailable=false,requests=0,workerRequests=0;
 const allowed=new Set(shell.map(name=>new URL(name,'http://local.invalid/').pathname+new URL(name,'http://local.invalid/').search));
 const server=createServer((req,res)=>{
