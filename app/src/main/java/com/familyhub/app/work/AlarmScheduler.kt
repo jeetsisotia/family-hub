@@ -302,6 +302,8 @@ object AlarmScheduler {
         events: List<Rec> = emptyList(), myName: String = ""
     ) {
         if (uid.isBlank()) return
+        // Also after signing in again: the break alarm belongs to the account that is signed in.
+        com.familyhub.app.health.BreakReminders.arm(ctx, uid)
         try {
             val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
             val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -526,6 +528,8 @@ class BootReceiver : BroadcastReceiver() {
             Log.w("BootReceiver", "Could not queue refresh", e)
         }
         if (StepTracker.isEnabled(ctx)) StepService.start(ctx)
+        // Break reminders follow the new clock or zone at once, without waiting for the internet.
+        try { com.familyhub.app.health.BreakReminders.arm(ctx, com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid.orEmpty()) } catch (e: Exception) { Log.w("BootReceiver", "Break reminders not restored", e) }
         // A safe-arrival timer that was running keeps its alarm after a restart.
         try { com.familyhub.app.safety.ArrivalTimer.rearm(ctx) } catch (e: Exception) { Log.w("BootReceiver", "Arrival timer not restored", e) }
     }
