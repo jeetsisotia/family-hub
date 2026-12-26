@@ -198,6 +198,8 @@ try{
     const {context,page,errors}=await open([1280,800],'?studio=new');await page.setInputFiles('#files',long);
     const strip=()=>page.evaluate(async()=>{const e=document.querySelector('#visualTrack [data-strip98]');if(!e)return null;const i=new Image();i.src=/url\("?([^")]+)/.exec(e.style.backgroundImage)[1];await i.decode();const c=document.createElement('canvas');c.width=i.width;c.height=i.height;const x=c.getContext('2d');x.drawImage(i,0,0);const r=e.getBoundingClientRect();
       return {shape:(i.width/i.height)/(r.width/r.height),at:[.1,.5,.9].map(f=>{const d=x.getImageData(Math.round(i.width*f),i.height>>1,1,1).data;return ['red','lime','blue'][[d[0],d[1],d[2]].indexOf(Math.max(d[0],d[1],d[2]))];})};});
+    // They wait while the page changes: reading many moments of a video would hold up its answer.
+    const early=await page.evaluate(async()=>{for(let i=0;i<30;i++){window.dispatchEvent(new Event('resize'));await new Promise(r=>setTimeout(r,100));if(document.querySelector('#visualTrack [data-strip98]'))return i;}return null;});assert.equal(early,null,'timeline pictures were made while the page was changing');
     await page.waitForSelector('#visualTrack [data-strip98]',{timeout:30000});const s=await strip();assert.deepEqual(s.at,['red','lime','blue'],'the strip follows the clip');assert.ok(Math.abs(s.shape-1)<.05,'stretched '+JSON.stringify(s));
     // Cut to the last third: the strip follows, and playing is never held up by it.
     await page.evaluate(()=>{document.querySelector('#start').value='4.1';document.querySelector('#trim').click();});

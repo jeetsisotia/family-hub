@@ -2148,6 +2148,18 @@ function applyVisualThumbnail(button,entry){
   }
 }
 const stripKey98=x=>x.tiles+'/'+x.times.join(',');
+// Reading many moments of a large video takes all the power a slow device has, and
+// the page then answers late. So these pictures wait while somebody is working or the
+// page changes its size, and leave a short rest between two of them.
+let touched98=-Infinity;
+if(typeof window!=='undefined'&&typeof window.addEventListener==='function'){
+  const note=e=>{if(e.type!=='pointermove'||e.buttons)touched98=performance.now();};
+  for(const type of ['pointerdown','pointermove','pointerup','keydown','input','wheel','touchmove','resize'])window.addEventListener(type,note,{capture:true,passive:true});
+}
+async function quiet98(active){
+  await new Promise(r=>setTimeout(r,40));
+  for(let left;active()&&(left=600-(performance.now()-touched98))>0;)await new Promise(r=>setTimeout(r,Math.min(left,150)));
+}
 const turnKey93=c=>c?.orient?c.orient.turn+(c.orient.mirror?'m':''):'';
 function thumbnailMatch64(entry,clip){
   if(entry&&(entry.turn??'')!==turnKey93(clip))return false;
@@ -2243,9 +2255,10 @@ async function generateVisualThumbnails(ui,p,revision){
       const saving=()=>typeof autosave90!=='undefined'&&autosave90.on&&!!(autosave90.pending||autosave90.saving);
       const saved=async()=>{if(!saving())return;if(loadedSrc)unload(video);loadedSrc=null;while(active()&&saving())await new Promise(r=>setTimeout(r,120));};
       await saved();
+      const quiet=async()=>{if(typeof quiet98==='function')await quiet98(active);};
       for(const plan of strips()){
         if(!active())break;
-        await saved();if(!active())break;
+        await saved();await quiet();if(!active())break;
         const segment=t.byId.get(plan.clipId),clip=p.clips[segment.index],src=sources.get(clip.source.id),entry=thumbCache.get(plan.clipId);if(!src||!entry)continue;
         const scale=Math.min(2,4096/plan.width),sheet=document.createElement('canvas');sheet.width=Math.max(2,Math.round(plan.width*scale));sheet.height=Math.max(2,Math.round(tall*scale));
         const pen=sheet.getContext('2d',{alpha:false});if(!pen)break;
@@ -2253,6 +2266,7 @@ async function generateVisualThumbnails(ui,p,revision){
         try{
           if(loadedSrc!==src){if(loadedSrc)unload(video);loadedSrc=null;await loadVideo(video,src.url,controller.signal,4500);loadedSrc=src;}
           for(let i=0;i<plan.times.length&&active();i++){
+            await quiet();if(!active())break;
             await seekVideo(video,plan.times[i],controller.signal);
             if(video.isConnected&&!await drawableDecoder86(video,controller.signal))await waitForDrawablePreview85(video,src,plan.times[i],controller.signal);
             if(!active())break;

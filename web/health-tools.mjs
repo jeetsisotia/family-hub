@@ -1,6 +1,6 @@
 /** Manual-health contracts from HealthScreen, PeriodScreen/PeriodMath, HealthMath
  * and GymScreens. Pure bookkeeping only: no sensors, network, AI or advice. */
-import { recordDateToMillis, recordDateInput, normalizeRecordTime, canonicalMedicineTimes } from "./record-catalog.mjs";
+import { recordDateToMillis, recordDateInput, normalizeRecordTime, canonicalMedicineTimes, pickedDayNumber } from "./record-catalog.mjs";
 
 export const HEALTH_DAY = 86400000;
 export const PERIOD_FLOWS = ["Light", "Medium", "Heavy"];
@@ -49,11 +49,31 @@ export function medicineDoseMicros(medicine, time) {
   return micros > 0 ? micros : 1_000_000;
 }
 
+export const MEDICINE_FREQUENCIES = ["Every day", "Every other day", "Weekdays (Mon–Fri)", "Weekends", "Once a week", "As needed"];
+/** An unknown or missing text means every day, as in MedicineModel.frequency on Android. */
+export function medicineFrequency(medicine) {
+  const text = String(medicine?.frequency ?? "").trim().toLowerCase();
+  return MEDICINE_FREQUENCIES.find((name) => name.toLowerCase() === text) || "Every day";
+}
+const MONDAY_1970 = 4;                              // 5 January 1970, the day number Android counts from without a start date
+/** Same days as MedicineModel.versions on Android. [day] is a day number (calendarDay). */
+export function medicineDueOn(medicine, day) {
+  const start = finite(medicine?.startMillis) ? pickedDayNumber(medicine.startMillis) : null, end = finite(medicine?.endMillis) ? pickedDayNumber(medicine.endMillis) : null;
+  if ((start !== null && day < start) || (end !== null && day > end)) return false;
+  const from = start ?? MONDAY_1970, weekday = (((day - MONDAY_1970) % 7) + 7) % 7;       // 0 = Monday
+  switch (medicineFrequency(medicine)) {
+    case "Every other day": return Math.abs(day - from) % 2 === 0;
+    case "Weekdays (Mon–Fri)": return weekday < 5;
+    case "Weekends": return weekday > 4;
+    case "Once a week": return Math.abs(day - from) % 7 === 0;
+    default: return true;
+  }
+}
+
 export function medicineDoses(items, now = Date.now()) {
   const day = healthDayKey(now), today = startOfDay(now), out = [];
   for (const medicine of items.filter((row) => active(row) && row.type === "medicine" && medicineScheduled(row))) {
-    if ((finite(medicine.startMillis) && today < startOfDay(medicine.startMillis)) ||
-        (finite(medicine.endMillis) && today > startOfDay(medicine.endMillis))) continue;
+    if (!medicineDueOn(medicine, calendarDay(now))) continue;
     for (const time of medicineTimes(medicine.times)) {
       const [hour, minute] = time.split(":").map(Number), due = new Date(today);
       due.setHours(hour, minute, 0, 0);
