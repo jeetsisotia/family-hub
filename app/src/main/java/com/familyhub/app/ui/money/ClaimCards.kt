@@ -28,8 +28,9 @@ fun ClaimCards(records: List<Rec>, onFields: suspend (Rec, Map<String, Any?>) ->
     val claims = live.map { it to InsuranceClaims.claimOf(it) }.sortedByDescending { it.second.last?.atMillis ?: Long.MAX_VALUE }
     val waiting = InsuranceClaims.needsAction(claims.map { it.second }, System.currentTimeMillis()).map { it.id }.toSet()
     var stepFor by remember { mutableStateOf<Rec?>(null) }
+    var mistakeFor by remember { mutableStateOf<Rec?>(null) }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        claims.filter { it.second.status != InsuranceClaims.Status.CLOSED }.forEach { (rec, c) ->
+        claims.forEach { (rec, c) ->
             GlassCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(rec.str("title").ifBlank { "Claim" }, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
@@ -45,10 +46,45 @@ fun ClaimCards(records: List<Rec>, onFields: suspend (Rec, Map<String, Any?>) ->
                     c.history.forEach { e ->
                         Text("${formatDate(e.atMillis)}: ${e.status.label}" + if (e.note.isNotBlank()) " (${e.note})" else "", style = MaterialTheme.typography.bodySmall)
                     }
-                    OutlinedButton(onClick = { stepFor = rec }, modifier = Modifier.fillMaxWidth()) { Text("Add the next step") }
+                    InsuranceClaims.withdrawnOf(rec).forEach { e ->
+                        Text("${formatDate(e.atMillis)}: ${e.status.label}, marked as a mistake", style = MaterialTheme.typography.bodySmall, textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough)
+                    }
+                    if (c.status != InsuranceClaims.Status.CLOSED) OutlinedButton(onClick = { stepFor = rec }, modifier = Modifier.fillMaxWidth()) { Text("Add the next step") }
+                    if (c.last != null) TextButton(onClick = { mistakeFor = rec }) { Text("The last step was a mistake") }
                 }
             }
         }
+    }
+    mistakeFor?.let { opened ->
+        val rec = live.firstOrNull { it["id"] == opened["id"] } ?: opened
+        val last = InsuranceClaims.claimOf(rec).last
+        val scope = rememberCoroutineScope()
+        var error by remember { mutableStateOf<String?>(null) }
+        var saving by remember { mutableStateOf(false) }
+        AlertDialog(
+            onDismissRequest = { mistakeFor = null }, title = { Text("Correct the last step") },
+            text = {
+                Column {
+                    Text(if (last == null) "There is no step to correct." else "\"${last.status.label}\" of ${formatDate(last.atMillis)} no longer counts. It stays visible, crossed out. Then add the right step.")
+                    error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = last != null && !saving, onClick = {
+                    val fields = InsuranceClaims.withdrawLast(rec, System.currentTimeMillis())
+                    if (fields == null) error = "This step could not be found."
+                    else {
+                        saving = true
+                        scope.launch {
+                            try { onFields(rec, fields + ("updatedAt" to System.currentTimeMillis())); mistakeFor = null }
+                            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                            catch (e: Exception) { error = "Not saved: " + (e.message ?: "try again"); saving = false }
+                        }
+                    }
+                }) { Text("Mark as a mistake") }
+            },
+            dismissButton = { TextButton(onClick = { mistakeFor = null }) { Text("Cancel") } }
+        )
     }
     stepFor?.let { opened ->
         // The newest copy of the claim, so a step added on another phone counts.

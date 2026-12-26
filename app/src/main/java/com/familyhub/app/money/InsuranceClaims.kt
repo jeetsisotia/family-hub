@@ -27,14 +27,30 @@ object InsuranceClaims {
 
     /**
      * The dated steps of a stored claim, oldest first: `claimEvents.<id>` = { s status, at ms text, r recorded ms text, n note }.
-     * Steps of one day follow the order they were recorded in. Unreadable ones are left out.
+     * Steps of one day follow the order they were recorded in. Unreadable ones, and steps marked as a mistake (`x`), are left out.
      */
     fun historyOf(r: Map<String, Any?>): List<Event> = (r["claimEvents"] as? Map<*, *>).orEmpty().mapNotNull { (id, v) ->
         val m = v as? Map<*, *> ?: return@mapNotNull null
+        if (m["x"] != null) return@mapNotNull null
         val status = Status.entries.firstOrNull { it.name == m["s"] } ?: return@mapNotNull null
         val at = (m["at"] as? String)?.toLongOrNull() ?: return@mapNotNull null
         Triple((m["r"] as? String)?.toLongOrNull() ?: 0L, id.toString(), Event(status, at, (m["n"] as? String).orEmpty()))
     }.sortedWith(compareBy({ it.third.atMillis }, { it.first }, { it.second })).map { it.third }
+
+    /** Steps marked as a mistake, for showing: they stay readable but no longer count. */
+    fun withdrawnOf(r: Map<String, Any?>): List<Event> {
+        val all = (r["claimEvents"] as? Map<*, *>).orEmpty().mapNotNull { (id, v) -> (v as? Map<*, *>)?.takeIf { it["x"] != null }?.let { id to (it - "x") } }.toMap()
+        return historyOf(mapOf("claimEvents" to all))
+    }
+
+    /** Marks the latest step as a mistake. The step itself is kept as it was written; the claim stands where it stood before. */
+    fun withdrawLast(r: Map<String, Any?>, nowMs: Long): Map<String, Any?>? {
+        val last = claimOf(r).last ?: return null
+        val id = (r["claimEvents"] as? Map<*, *>).orEmpty().entries.filter { (_, v) ->
+            v is Map<*, *> && v["x"] == null && v["s"] == last.status.name && v["at"] == last.atMillis.toString() && (v["n"] as? String).orEmpty() == last.note
+        }.maxByOrNull { ((it.value as Map<*, *>)["r"] as? String)?.toLongOrNull() ?: 0L }?.key ?: return null
+        return mapOf("claimEvents.$id.x" to nowMs.toString())
+    }
 
     /** A stored record as a claim. */
     fun claimOf(r: Map<String, Any?>): Claim {
@@ -55,16 +71,16 @@ object InsuranceClaims {
         else mapOf("claimEvents.$id" to mapOf("s" to to.name, "at" to atMillis.toString(), "r" to recordedMs.toString(), "n" to note.trim().take(200))) to null
     }
 
-    /** Allowed next statuses. Nothing goes back: a rejected claim can only move to reconsideration, a paid one only to closed. */
+    /** Allowed next statuses. A paid claim can still be disputed: people often accept a part payment and ask for the rest. */
     fun next(from: Status?): Set<Status> = when (from) {
         null -> setOf(Status.FILED)
         Status.FILED -> setOf(Status.DOCUMENTS_REQUESTED, Status.UNDER_REVIEW, Status.APPROVED, Status.PART_APPROVED, Status.REJECTED)
-        Status.DOCUMENTS_REQUESTED -> setOf(Status.UNDER_REVIEW, Status.REJECTED)
+        Status.DOCUMENTS_REQUESTED -> setOf(Status.UNDER_REVIEW, Status.APPROVED, Status.PART_APPROVED, Status.REJECTED)
         Status.UNDER_REVIEW -> setOf(Status.DOCUMENTS_REQUESTED, Status.APPROVED, Status.PART_APPROVED, Status.REJECTED)
         Status.APPROVED, Status.PART_APPROVED -> setOf(Status.PAID, Status.RECONSIDERATION)
         Status.REJECTED -> setOf(Status.RECONSIDERATION, Status.CLOSED)
-        Status.RECONSIDERATION -> setOf(Status.UNDER_REVIEW, Status.APPROVED, Status.PART_APPROVED, Status.REJECTED)
-        Status.PAID -> setOf(Status.CLOSED)
+        Status.RECONSIDERATION -> setOf(Status.DOCUMENTS_REQUESTED, Status.UNDER_REVIEW, Status.APPROVED, Status.PART_APPROVED, Status.REJECTED)
+        Status.PAID -> setOf(Status.CLOSED, Status.RECONSIDERATION)
         Status.CLOSED -> emptySet()
     }
 

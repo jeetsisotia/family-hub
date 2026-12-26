@@ -72,6 +72,21 @@ fun main() {
     check("figures that contradict each other are explained", InsuranceClaims.amountProblems(InsuranceClaims.claimOf(doc + ("approvedInr" to 60000.0))).isNotEmpty() && InsuranceClaims.amountProblems(InsuranceClaims.claimOf(doc)).isEmpty())
     check("waiting for payment is flagged after 30 days", InsuranceClaims.needsAction(listOf(InsuranceClaims.claimOf(doc)), t0 + 40 * aDay).size == 1 && InsuranceClaims.needsAction(listOf(InsuranceClaims.claimOf(doc)), t0 + 10 * aDay).isEmpty())
 
+    // A part payment accepted, the rest disputed and paid later
+    check("part paid, disputed, papers asked again, approved and paid a second time",
+        add(InsuranceClaims.Status.PAID, t0 + 3 * aDay, 10, "e1") == null && add(InsuranceClaims.Status.RECONSIDERATION, t0 + 4 * aDay, 11, "e2") == null &&
+        add(InsuranceClaims.Status.DOCUMENTS_REQUESTED, t0 + 5 * aDay, 12, "e3") == null && add(InsuranceClaims.Status.APPROVED, t0 + 6 * aDay, 13, "e4") == null && add(InsuranceClaims.Status.PAID, t0 + 7 * aDay, 14, "e5") == null)
+    // A wrong step
+    add(InsuranceClaims.Status.CLOSED, t0 + 8 * aDay, 15, "e6")
+    val before = InsuranceClaims.historyOf(doc).size
+    val fix = InsuranceClaims.withdrawLast(doc, 99)!!
+    check("only a mark is written, on the latest step", fix == mapOf<String, Any?>("claimEvents.e6.x" to "99"))
+    @Suppress("UNCHECKED_CAST") val events = doc["claimEvents"] as Map<String, Map<String, Any?>>
+    val corrected = doc + ("claimEvents" to events + ("e6" to events.getValue("e6") + ("x" to "99")))
+    check("the claim stands where it stood before, and the mistake stays readable", InsuranceClaims.claimOf(corrected).status == InsuranceClaims.Status.PAID && InsuranceClaims.historyOf(corrected).size == before - 1 && InsuranceClaims.withdrawnOf(corrected).single().status == InsuranceClaims.Status.CLOSED)
+    check("then the right step can follow, also from a closed claim", InsuranceClaims.step(corrected, InsuranceClaims.Status.RECONSIDERATION, t0 + 8 * aDay, "", 16, "e7").first != null)
+    check("nothing to correct on a new claim", InsuranceClaims.withdrawLast(mapOf("id" to "n"), 1) == null)
+
     println(if (fails == 0) "ALL PASSED ($n checks)" else "FAILURES: $fails")
     if (fails > 0) System.exit(1)
 }
