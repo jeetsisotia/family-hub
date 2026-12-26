@@ -74,6 +74,8 @@ fun main() {
     val dec = CardRewards.between(CardRewards.estimate(spends, own), spends, "HDFC Millennia", d(12, 1), d(12, 31))
     check("the month: refunded spend earns 0, dining stops at 100, fuel nothing", dec.associate { it.first["id"] to it.second.paise } == mapOf<Any?, Long>("a" to 0L, "b" to 10_000L, "c" to 0L))
 
+    check("rules of a renamed card are named, not lost silently", CardRewards.rulesWithoutCard(recs, cards).isEmpty() && CardRewards.rulesWithoutCard(recs, listOf(cards[0] + ("title" to "Millennia 2"))) == listOf("HDFC Millennia"))
+
     println(if (fails == 0) "ALL PASSED ($n checks)" else "FAILURES: $fails")
     if (fails > 0) System.exit(1)
 }

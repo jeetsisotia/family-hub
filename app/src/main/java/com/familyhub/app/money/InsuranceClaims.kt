@@ -107,8 +107,8 @@ object InsuranceClaims {
         return out
     }
 
-    /** What the insurer still owes: approved minus deductions minus what has been received. Zero until something is approved. */
-    fun pendingPaise(c: Claim): Long = (c.amounts.approvedPaise - c.amounts.deductedPaise - c.amounts.settledPaise).coerceAtLeast(0L)
+    /** What the insurer still owes: approved minus deductions minus what has been received. Zero until something is approved, and once the claim is closed or rejected. */
+    fun pendingPaise(c: Claim): Long = if (c.status in setOf(Status.CLOSED, Status.REJECTED)) 0L else (c.amounts.approvedPaise - c.amounts.deductedPaise - c.amounts.settledPaise).coerceAtLeast(0L)
 
     /** Claimed money not coming back: claimed minus approved (plus nothing is guessed). Null until a decision exists. */
     fun notCoveredPaise(c: Claim): Long? = if (c.status in setOf(Status.APPROVED, Status.PART_APPROVED, Status.PAID, Status.CLOSED, Status.REJECTED))

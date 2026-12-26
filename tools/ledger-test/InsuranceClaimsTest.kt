@@ -85,6 +85,8 @@ fun main() {
     val corrected = doc + ("claimEvents" to events + ("e6" to events.getValue("e6") + ("x" to "99")))
     check("the claim stands where it stood before, and the mistake stays readable", InsuranceClaims.claimOf(corrected).status == InsuranceClaims.Status.PAID && InsuranceClaims.historyOf(corrected).size == before - 1 && InsuranceClaims.withdrawnOf(corrected).single().status == InsuranceClaims.Status.CLOSED)
     check("then the right step can follow, also from a closed claim", InsuranceClaims.step(corrected, InsuranceClaims.Status.RECONSIDERATION, t0 + 8 * aDay, "", 16, "e7").first != null)
+    fun status(s: String) = InsuranceClaims.claimOf(mapOf("id" to "p", "approvedInr" to 100000, "settledInr" to 60000, "claimEvents" to mapOf("a" to mapOf("s" to s, "at" to "1"))))
+    check("a closed or rejected claim has nothing to come, a disputed one has", InsuranceClaims.pendingPaise(status("CLOSED")) == 0L && InsuranceClaims.pendingPaise(status("REJECTED")) == 0L && InsuranceClaims.pendingPaise(status("RECONSIDERATION")) == 4_000_000L)
     check("nothing to correct on a new claim", InsuranceClaims.withdrawLast(mapOf("id" to "n"), 1) == null)
 
     println(if (fails == 0) "ALL PASSED ($n checks)" else "FAILURES: $fails")

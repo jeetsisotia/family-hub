@@ -39,6 +39,11 @@ object CardRewards {
         else Rule(cardKey(card), text("category").takeIf { it.isNotBlank() && it != ANY_CATEGORY }, text("merchant").takeIf { it.isNotBlank() },
             Math.round((rate ?: 0.0) * 100).toInt(), excluded, number("capInr")?.let(Ledger::paise), if (text("capPeriod") == "Each year") Period.YEAR else Period.MONTH)
     }
+    /** Cards named in rules that are not among the saved cards, for example after a card was renamed. Their rules count for nothing until changed. */
+    fun rulesWithoutCard(records: List<Map<String, Any?>>, cards: List<Map<String, Any?>>): List<String> {
+        val known = cards.map { cardKey(str(it, "title")) }.toSet()
+        return records.filter { live(it) }.map { str(it, "card") }.filter { it.isNotBlank() && it != "None" && cardKey(it) !in known }.distinctBy(::cardKey)
+    }
     const val ANY_CATEGORY = "Everything else"
 
     /**

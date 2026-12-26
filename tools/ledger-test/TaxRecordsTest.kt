@@ -51,6 +51,8 @@ fun main() {
     check("a whole number from the database works", T.entryOf(rec("amountInr" to 500L))!!.amountPaise == 50_000L)
     check("years: newest first, with this year even when empty", T.years(rows, d(2028, 6, 1)) == listOf(2028, 2027, 2026) && T.years(emptyList(), d(2027, 3, 31)) == listOf(2026))
 
+    check("a text that looks like a formula stays text", T.csv(listOf(T.entryOf(rec("title" to "=1+2", "notes" to "-x, y"))!!), 2026).let { "'=1+2" in it && "\"'-x, y\"" in it })
+
     println(if (fails == 0) "ALL PASSED ($n checks)" else "FAILURES: $fails")
     if (fails > 0) System.exit(1)
 }

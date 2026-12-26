@@ -81,7 +81,11 @@ object TaxRecords {
     }
 
     private fun rupees(p: Long) = String.format(java.util.Locale.US, "%s%d.%02d", if (p < 0) "-" else "", Math.abs(p) / 100, Math.abs(p) % 100)
-    private fun csvText(s: String) = if (s.any { it == ',' || it == '"' || it == '\n' }) "\"" + s.replace("\"", "\"\"") + "\"" else s
+    /** Text that a spreadsheet would run as a formula gets a leading apostrophe, so it stays text. */
+    private fun csvText(raw: String): String {
+        val s = if (raw.firstOrNull() in setOf('=', '+', '-', '@', '\t', '\r')) "'" + raw else raw
+        return if (s.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) "\"" + s.replace("\"", "\"\"") + "\"" else s
+    }
 
     /** The year's records as CSV, same figures as the screen: one row per entry, then totals per category. */
     fun csv(entries: List<Entry>, startYear: Int): String {

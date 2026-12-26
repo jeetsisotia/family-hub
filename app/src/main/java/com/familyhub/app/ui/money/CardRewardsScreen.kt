@@ -31,7 +31,8 @@ private fun monthStart(back: Int): Long = Calendar.getInstance().apply {
 @Composable
 fun CardRewardsScreen(env: AppEnv) {
     val items = env.data["items"].orEmpty()
-    val rules = remember(items) { CardRewards.rulesOf(items.filter { it.str("type") == "rewardRule" }) }
+    val ruleRecords = remember(items) { items.filter { it.str("type") == "rewardRule" } }
+    val rules = remember(ruleRecords) { CardRewards.rulesOf(ruleRecords) }
     val cards = remember(items) { items.filter { Ledger.live(it) && it.str("type") in setOf("card", "debit_card") } }
     val spends = remember(env.data) { CardRewards.spendsOf(env.data["expenses"].orEmpty(), cards) }
     val estimate = remember(spends, rules) { CardRewards.estimate(spends, rules) }
@@ -52,6 +53,11 @@ fun CardRewardsScreen(env: AppEnv) {
             }
             items(shown, key = { it.lowercase() + back }) { card ->
                 RewardCard(card, CardRewards.between(estimate, spends, card, monthStart(back), monthStart(back - 1)))
+            }
+            val lost = CardRewards.rulesWithoutCard(ruleRecords, cards)
+            if (lost.isNotEmpty()) item {
+                Text("Some rules belong to a card that is no longer saved under that name: ${lost.joinToString()}. Open the rule and choose the card again.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             }
             item {
                 OutlinedButton(onClick = { env.navigate("reward_rules") }, modifier = Modifier.fillMaxWidth()) { Text(if (rules.isEmpty()) "Add a reward rule" else "Reward rules") }
@@ -79,12 +85,13 @@ private fun RewardCard(card: String, rows: List<Pair<Rec, CardRewards.Earned>>) 
             }
             OutlinedTextField(value = statement, onValueChange = { v -> statement = v.filter { it.isDigit() || it == '.' }.take(12) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                 label = { Text("Reward on your statement (₹)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+            Text("The estimate covers the calendar month. Your statement may cover other days.", style = MaterialTheme.typography.bodySmall)
             statement.toBigDecimalOrNull()?.let { typed ->
                 val r = CardRewards.reconcile(total, typed.movePointRight(2).setScale(0, java.math.RoundingMode.HALF_UP).toLong())
                 Text(when {
                     r.differencePaise == 0L -> "Matches the estimate."
                     r.differencePaise > 0 -> "Your bank gave ${rupees(r.differencePaise)} more than estimated."
-                    else -> "Your bank gave ${rupees(-r.differencePaise)} less than estimated. Check the rules and the limit."
+                    else -> "Your bank gave ${rupees(-r.differencePaise)} less than estimated. Check the statement dates, the rules and the limit."
                 }, style = MaterialTheme.typography.bodySmall)
             }
         }
