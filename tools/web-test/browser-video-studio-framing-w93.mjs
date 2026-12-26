@@ -15,6 +15,8 @@ const server=createServer(async(req,res)=>{const name=req.url.slice(1).split('?'
  try{const body=await readFile(new URL(name,web));res.writeHead(200,{'Content-Type':name.endsWith('.html')?'text/html':name.endsWith('.css')?'text/css':'text/javascript'});res.end(body);}catch{res.writeHead(404).end();}});
 // Colour squares in a landscape picture: every crop shows different ones.
 const GRID=[4,4],preview=()=>{const c=document.querySelector('#preview'),t=document.createElement('canvas');t.width=t.height=32;const g=t.getContext('2d');g.imageSmoothingQuality='high';g.drawImage(c,0,0,32,32);return {size:[c.width,c.height],pixels:[...g.getImageData(0,0,32,32).data].filter((_,i)=>i%4!==3)};};
+// One half per matrix case: together they came close to the limit of a case. Without an argument both run.
+const half=process.argv[2]??'';assert.ok(['','--shapes','--rest'].includes(half),'unknown half');
 let failed=0;
 try{
  run('ffmpeg',['-nostdin','-loglevel','error','-y','-f','lavfi','-i','testsrc2=s=640x360:r=30:d=2','-f','lavfi','-i','sine=440:r=48000:d=2','-vf','tpad=stop_mode=clone,select=eq(n\\,0),loop=59:1:0,setpts=N/30/TB','-frames:v','60','-c:v','libx264','-crf','12','-pix_fmt','yuv420p','-c:a','aac','-shortest','-movflags','+faststart',clip]);
@@ -30,6 +32,7 @@ try{
    await page.goto(origin+'/video-studio.html');await page.locator('#files').setInputFiles(clip);
    const ready=()=>page.waitForFunction(()=>!document.querySelector('#editor').disabled&&!document.querySelector('#projectAspect').disabled&&!document.querySelector('#preview').hidden);await ready();
    const choose=async(id,value)=>{await page.locator('#'+id).evaluate((e,v)=>{e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));},value);await ready();await page.waitForTimeout(250);};
+   if(half!=='--rest'){
    assert.equal(await page.locator('#framingMode93').inputValue(),'fit');
    const seen=new Map();
    for(const [aspect,mode,turn] of [['9:16','fit'],['9:16','fill'],['9:16','blur'],['9:16','crop'],['1:1','fill'],['4:5','blur'],['3:2','crop'],['9:16','fit','turnRight93'],['1:1','blur','flipAcross93'],['source','fit','flipDown93']]){
@@ -74,13 +77,18 @@ try{
     console.log('INFO',name,'surround compared in',seen,'pictures,',late.length,'wrong');assert.ok(seen>20);assert.deepEqual(late.slice(0,5),[]);
    }else console.log('SKIP',name,'live surround: recording unavailable');
    await live.close();
+   }
+   if(half!=='--shapes'){
    // Paused inside a dissolve, the preview shows it for every kind of clip.
    const mix=await browser.newPage({viewport:{width:390,height:844},acceptDownloads:true});mix.on('pageerror',e=>errors.push(e.message));await mix.goto(origin+'/video-studio.html');
    const still=()=>mix.waitForFunction(()=>!document.querySelector('#editor').disabled&&!document.querySelector('#projectAspect').disabled&&!document.querySelector('#play').disabled);
    for(const [i,f] of [dark,clip].entries()){await mix.locator('#files').setInputFiles(f);await mix.waitForFunction(n=>document.querySelectorAll('#clips li').length===n,i+1);await still();}
    const put=async(id,value)=>{await mix.locator('#'+id).evaluate((e,v)=>{e.value=v;for(const t of ['input','change'])e.dispatchEvent(new Event(t,{bubbles:true}));},value);await still();},press=async id=>{await mix.locator('#'+id).evaluate(e=>e.click());await still();};
    await mix.locator('#clips button').nth(1).click();await still();await put('projectAspect','9:16');await put('visualDissolve','0.5');await press('visualEffectsApply');
-   const at=async time=>{await mix.locator('#seek').evaluate((e,v)=>{e.value=v;for(const t of ['input','change'])e.dispatchEvent(new Event(t,{bubbles:true}));},String(time));await mix.waitForTimeout(400);await still();return (await mix.evaluate(preview)).pixels;};
+   // Safari can keep the old picture after a jump; the page looks after 0.6 s and
+   // fetches the right one (jump-w94 holds it to that). So a picture that has not
+   // changed at all is looked at again, for 2.5 s at most.
+   const at=async time=>{const old=(await mix.evaluate(preview)).pixels.join();await mix.locator('#seek').evaluate((e,v)=>{e.value=v;for(const t of ['input','change'])e.dispatchEvent(new Event(t,{bubbles:true}));},String(time));const from=Date.now();for(;;){await mix.waitForTimeout(400);await still();const now=(await mix.evaluate(preview)).pixels,ms=Date.now()-from;if(now.join()!==old||ms>2500){if(ms>900)console.log('INFO',name,'the picture at',time,'s took',ms,'ms');return now;}}};
    const level=p=>p.reduce((n,v)=>n+v,0)/p.length;
    for(const [kind,set] of [['fit',async()=>{}],['blur',()=>put('framingMode93','blur')],['turned',async()=>{await put('framingMode93','fit');await press('turnRight93');}],['flipped',async()=>{await press('turnLeft93');await press('flipAcross93');}],['background',async()=>{await press('flipAcross93');await put('fxMask','rect');await put('fxBackground','blur');await press('fxApply');}]]){
     await set();const early=level(await at(.1)),late=level(await at(1.2));console.log('INFO',name,'dissolve',kind,'level',early.toFixed(1),'to',late.toFixed(1));
@@ -124,6 +132,7 @@ try{
      console.log('INFO',name,'small clip fills',alone+'% of the file,',leaving+'% while it leaves');assert.ok(Math.abs(alone-25)<1.5,'file '+alone);assert.ok(Math.abs(leaving-25)<2.5,'in the dissolve '+leaving);
     }
     await context.close();}
+   }
    assert.deepEqual(errors,[]);console.log('PASS',name,'framing: preview and saved file agree in every shape and mode');
   }catch(e){failed++;console.log('FAIL',name,String(e.message).slice(0,700));}
   finally{await browser.close();}

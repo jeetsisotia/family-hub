@@ -12,7 +12,7 @@ export const GROUPS68=Object.freeze({
  effects:[['grade'],['auto-edit'],['smart-w41'],['effects-w42'],['effects-w42','--w58'],['mask-w43'],['repair-w44'],['layers'],['stall-recovery']],
  color:[['enhance-w45'],['restore-w46'],['color-w47'],['color-w48'],['color-w49'],['color-w50'],['basic-colour-w92']],
  export:[['export'],['export-w51'],['export-w54','--width=390'],['export-w54','--width=1280'],['export-w54','--slow'],['export-w55'],['format-w90'],['sync-w91'],['speed-mix-w92'],['breaks-w92']],
- offline:[['offline-w52'],['offline-w53'],['sequence'],['sequence','--speed'],['offline-dissolve'],['slow-device','--width=390'],['slow-device','--width=1280'],['offline-iphone-w86'],['reverse-w93'],['framing-w93']]
+ offline:[['offline-w52'],['offline-w53'],['sequence'],['sequence','--speed'],['offline-dissolve'],['slow-device','--width=390'],['slow-device','--width=1280'],['offline-iphone-w86'],['reverse-w93'],['framing-w93','--shapes'],['framing-w93','--rest']]
 });
 // These fixtures can run one engine per job. A half passes only for the engine
 // it was asked to run; the workflow must require both halves of every case.
