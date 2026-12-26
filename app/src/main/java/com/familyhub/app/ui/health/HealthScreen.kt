@@ -712,6 +712,8 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                 }
             }
 
+            item { HealthSummaryCard(items, env.uid, zone) }
+
             // Family health comparison (only what each person chose to share)
             if (healthMembers.size > 1) {
                 item { SectionTitle("Family health") }
