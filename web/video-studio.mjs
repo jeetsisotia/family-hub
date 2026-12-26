@@ -3938,7 +3938,7 @@ $('projectSeek')?.addEventListener('change',()=>{
 });
 $('seek').oninput=()=>{if(!current()||busy()||loading||!previewReady)return;invalidateAdvancedPreview();previewStop();player.currentTime=Number($('seek').value);if(!player.seeking&&Object.hasOwn(current(),'advancedGrade'))paint();};
 player.addEventListener('pause',()=>{if(player.paused){stopIndependentAudio();syncAudioUI();syncVisualLayerUI();}});
-const jump93={id:0,shown:null,before:null,to:null,out:0,away:false,owed:false,tries:0,timer:null};
+const jump93={id:0,shown:null,before:null,to:null,out:0,away:false,owed:false,tries:0,timer:null,last:null};
 player.addEventListener('seeking',()=>{if(jump93.to===null)visualLayerDrag=null;stopIndependentAudio();if(current()&&Object.hasOwn(current(),'advancedGrade'))invalidateAdvancedPreview();});
 // Safari can say that a jump is done before it hands over the new picture. Drawn
 // only then, the preview would keep showing the old moment: draw again when the
@@ -3946,11 +3946,13 @@ player.addEventListener('seeking',()=>{if(jump93.to===null)visualLayerDrag=null;
 // moment, and only a real jump away and back brings the right one.
 player.addEventListener('seeking',()=>{
   const x=jump93,own=x.to!==null&&Math.abs(player.currentTime-(x.away?x.out:x.to))<.001;
-  clearTimeout(x.timer);if(!own){x.to=null;x.away=false;x.tries=0;}x.shown=null;
+  clearTimeout(x.timer);clearTimeout(x.last);if(!own){x.to=null;x.away=false;x.tries=0;}x.shown=null;
   if(typeof player.requestVideoFrameCallback!=='function'||!player.paused)return;
   const id=++x.id;player.requestVideoFrameCallback((now,info)=>{
     if(id!==x.id)return;x.shown=info.mediaTime;
-    if(!x.away&&restJump93()){x.owed=false;paint();}
+    if(x.away||!restJump93())return;
+    if(x.to!==null){clearTimeout(x.timer);x.timer=setTimeout(checkJump93,150);return;}
+    x.owed=false;paint();
   });
 });
 player.addEventListener('seeked',()=>{
@@ -3965,7 +3967,9 @@ player.addEventListener('seeked',()=>{
 });
 function restJump93(){return player.paused&&!player.seeking&&player.readyState>=2&&previewReady&&!loading&&!busy()&&!sequenceRun&&!document.hidden&&!Object.hasOwn(current()??{},'advancedGrade');}
 function checkJump93(wait=0){
-  const x=jump93,done=()=>{x.to=null;if(x.owed){x.owed=false;if(player.paused&&!player.seeking)paint();}};if(loading&&wait<20){x.timer=setTimeout(checkJump93,300,wait+1);return;}
+  const x=jump93,done=()=>{x.to=null;if(x.owed){x.owed=false;if(player.paused&&!player.seeking)paint();}
+    // The detour's picture can outlast the report of the right one.
+    if(x.tries)x.last=setTimeout(()=>{if(restJump93())paint();},400);};if(loading&&wait<20){x.timer=setTimeout(checkJump93,300,wait+1);return;}
   if(!restJump93()||typeof player.requestVideoFrameCallback!=='function'){done();return;}
   // By now the picture of the detour is gone, reported or not.
   if(x.owed&&x.tries&&glow93(player)>2){x.owed=false;paint();}
