@@ -62,6 +62,21 @@ try{
    asked.length=0;await store(1);await page.locator('#galleryList93 li[data-open=false] button',{hasText:'Open'}).click();await page.waitForTimeout(1500);
    assert.deepEqual([asked.length,await page.evaluate(()=>window.stay93)],[1,true],'a version replaced by another tab was left without asking');await store(-1);
    answer=true;asked.length=0;
+   // A copy of the open project and of the other one: own name, own files.
+   const press=async(open,word)=>page.locator('#galleryList93 li[data-open='+open+'] button',{hasText:word}).first().click(),info=()=>page.locator('#galleryInfo93').textContent(),keys=()=>page.evaluate(()=>new Promise(yes=>{const r=indexedDB.open('sarah-video-autosave90');r.onsuccess=()=>{const db=r.result,q=db.transaction('media').objectStore('media').getAll();q.onsuccess=()=>{db.close();yes(q.result.map(m=>[m.project,m.file.size]));};};}));
+   await press(true,'Copy');let copies=await settle(r=>r.length===3,'a copy of the open project');assert.deepEqual([copies[0].open,copies[1].name,copies[1].cover,copies[1].facts.replace('Open now · ','').split(' · ').slice(0,3).join()],[true,'Holiday <b> copy',true,copies[0].facts.replace('Open now · ','').split(' · ').slice(0,3).join()],'the copy lies behind the open project');
+   assert.match(await info(),/Holiday <b> copy” added/);await press(true,'Copy');await settle(r=>r.length===4&&r.some(x=>x.name==='Holiday <b> copy 2'),'a second copy');
+   const held=await keys();assert.equal(new Set(held.map(k=>k[0])).size,4,'every project has its own files');assert.ok(held.every(k=>k[1]>500),'copied files are empty');
+   // Changing the open one leaves its copy as it was.
+   await page.locator('#end').fill('.7');await page.locator('#trim').click();await until(/^saved/,'saved after the copy');copies=await settle(r=>/0:00/.test(r.find(x=>x.open).facts),'the shorter edit');assert.match(copies.find(x=>x.name==='Holiday <b> copy').facts,/0:01/,'the copy changed too');
+   // Ten are kept. An eleventh is refused instead of pushing the oldest out.
+   for(let n=5;n<=10;n++){await press(false,'Copy');await settle(r=>r.length===n,n+' projects');}
+   const names=(await rows()).map(r=>r.name).sort();await press(false,'Copy');await page.waitForFunction(()=>/keeps 10 projects/.test(document.querySelector('#galleryInfo93').textContent));assert.deepEqual((await rows()).map(r=>r.name).sort(),names,'a project was lost');
+   // A copy opens by itself, also when its original is gone.
+   await Promise.all([page.waitForNavigation(),page.locator('#galleryList93 li',{has:page.getByLabel('Open Holiday <b> copy',{exact:true})}).locator('button',{hasText:'Open'}).click()]);await ready();await show();await settle(r=>r.find(x=>x.open)?.name==='Holiday <b> copy','the copy is open');
+   const drop=async exact=>{const n=(await rows()).length;await page.getByLabel('Delete '+exact,{exact:true}).click();await settle(r=>r.length===n-1,'deleted '+exact);};await drop('Holiday <b>');await page.locator('#end').fill('.9');await page.locator('#trim').click();await until(/^saved/,'the copy is saved');await page.reload();await page.locator('#continueOpen90').click();await ready();assert.match(await page.locator('#clips').textContent(),/red\.mp4/);await show();
+   while((await rows()).length>2){const n=(await rows()).length;await press(false,'Delete');await settle(r=>r.length===n-1,'one less');}
+   asked.length=0;
    // Deleting the other one keeps the open project.
    await page.locator('#galleryList93 li[data-open=false] button',{hasText:'Delete'}).click();await settle(r=>r.length===1&&r[0].open,'only the open one');assert.equal(asked.length,1);
    await page.reload();await page.locator('#continue90').waitFor({state:'visible'});await page.locator('#continueOpen90').click();await ready();assert.match(await page.locator('#clips').textContent(),/red\.mp4/);

@@ -6590,6 +6590,18 @@ async function switchProject93(id){
   autosave90.left=true; // asked already
   location.reload();
 }
+// A copy to try something else on. The open project is stored first, so its
+// copy has the newest change too.
+async function copyProject93(id,button){
+  const a=autosave90,info=$('galleryInfo93');if(busy()||loading){info.textContent='Wait until the current task is finished.';return;}
+  button.disabled=true;info.textContent='Copying…';
+  try{
+    if(id===a.id&&!await keptOnDevice93())throw new Error('The open project is not fully saved yet, so it was not copied.');
+    const row=await a.store.copy(id,uuid(),{open:a.id});info.textContent='“'+row.name+'” added.';
+  }catch(e){info.textContent=e?.name==='QuotaExceededError'?'There is not enough space for a copy. Deleting an older project makes room.':errorText(e);}
+  finally{button.disabled=false;}
+  void showGallery93();
+}
 let galleryRun93=0;
 async function showGallery93(){
   const box=$('gallery93'),list=$('galleryList93'),a=autosave90;if(!box||!list||!a.store)return;
@@ -6606,9 +6618,11 @@ async function showGallery93(){
     name.addEventListener('change',async()=>{const ok=await a.store.describe(row.id,{name:name.value}).catch(()=>false);$('galleryInfo93').textContent=ok?'Name saved.':'The name could not be saved.';name.blur();void showGallery93();});
     const length=Number.isFinite(row.seconds)?' · '+Math.floor(row.seconds/60)+':'+String(Math.floor(row.seconds%60)).padStart(2,'0'):'';
     facts.textContent=(now?'Open now · ':'')+row.clips+(row.clips===1?' clip':' clips')+length+' · '+size(row.mediaBytes??0)+' · '+when+(row.missing.length?' · '+row.missing.length+' file(s) not kept':'');
-    item.append(cover,name,facts);
-    if(!now){
-      const open=document.createElement('button'),remove=document.createElement('button');buttons.className='pair';open.type=remove.type='button';open.textContent='Open';remove.textContent='Delete';remove.className='danger';
+    const copy=document.createElement('button');copy.type='button';copy.textContent='Copy';copy.setAttribute('aria-label','Copy '+called);copy.addEventListener('click',()=>void copyProject93(row.id,copy));
+    buttons.className='tool-group';item.append(cover,name,facts,buttons);
+    if(now)buttons.append(copy);
+    else{
+      const open=document.createElement('button'),remove=document.createElement('button');open.type=remove.type='button';open.textContent='Open';remove.textContent='Delete';remove.className='danger';
       open.setAttribute('aria-label','Open '+called);remove.setAttribute('aria-label','Delete '+called);
       open.addEventListener('click',()=>void switchProject93(row.id));
       remove.addEventListener('click',async()=>{
@@ -6616,7 +6630,7 @@ async function showGallery93(){
         try{await a.store.remove(row.id);if(a.offer?.id===row.id){a.offer=null;autosaveUI90().offer.hidden=true;}$('galleryInfo93').textContent='Project deleted.';}catch(e){$('galleryInfo93').textContent=errorText(e);}
         void showGallery93();
       });
-      buttons.append(open,remove);item.append(buttons);
+      buttons.append(open,copy,remove);
     }
     return item;
   }));

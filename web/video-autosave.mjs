@@ -31,6 +31,10 @@ export async function prepareAutosave90(project,{crypto=globalThis.crypto}={}){
 // W93 gallery: what a project is called and looks like. Unknown or broken
 // values are dropped, so a saved edit always opens.
 export function projectName93(value){const name=typeof value==='string'?value.replace(/[\u0000-\u001f\u007f]/g,' ').replace(/\s+/g,' ').trim().slice(0,60).trim():'';return name||null;}
+export function copyName93(name,taken=[]){
+  const base=(projectName93(name)??'Project').replace(/ copy(?: \d+)?$/,'').slice(0,50).trim();
+  for(let n=1;;n++){const next=base+' copy'+(n>1?' '+n:'');if(!taken.includes(next))return next;}
+}
 export function projectCover93(value){return typeof value==='string'&&value.length<=24000&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(value)?value:null;}
 export async function verifyAutosave90(row,crypto=globalThis.crypto){
   if(!readAutosave90(row)||await digest(row.text,crypto)!==row.checksum)throw new Error('The saved edit is damaged and cannot be opened.');
@@ -112,6 +116,28 @@ export function openAutosave90(factory=globalThis.indexedDB,{limits=AUTOSAVE90_L
         const projects=tx.objectStore(PROJECTS);set(false);projects.get(id).onsuccess=e=>{const row=readAutosave90(e.target.result);if(!row)return;
           const next={...row,...(name===undefined?{}:{name:projectName93(name)}),...(projectCover93(cover)?{cover}:{})};projects.put(next);set(true);};
       }),
+      // A second project with its own files, so changing or deleting one never
+      // touches the other. It never pushes an older project out. Placed right
+      // behind the open project, which stays the one offered after a reload.
+      async copy(id,newId,{open=null,time=Date.now()}={}){
+        const rows=await list(),row=rows.find(r=>r.id===id);if(!row)throw new Error('This project is no longer on the device.');
+        if(!roomFor90(row.mediaBytes??0,await usedBytes(),await Promise.resolve(estimate()).catch(()=>null),limits))throw new Error('There is not enough space for a copy. Deleting an older project makes room.');
+        return run('readwrite',(tx,set,fail)=>{
+          const projects=tx.objectStore(PROJECTS),media=tx.objectStore(MEDIA);
+          projects.getAll().onsuccess=e=>{
+            const all=e.target.result,now=all.find(r=>r.id===id);
+            if(!readAutosave90(now)){fail(new Error('This project is no longer on the device.'));return;}
+            if(all.length>=limits.projects){fail(new Error('This browser keeps '+limits.projects+' projects. Delete one first, then copy.'));return;}
+            media.index('project').getAll(IDBKeyRange90(id)).onsuccess=e=>{
+              const files=e.target.result.filter(f=>now.kept.includes(f.source));
+              if(files.length!==now.kept.length){fail(new Error('Some files of this project are missing. Nothing was copied.'));return;}
+              for(const f of files)media.put({...f,project:newId,stored:Date.now()});
+              const near=all.find(r=>r.id===open)?.time,next={...now,id:newId,revision:1,time:near?Math.min(time,near-1):time,name:copyName93(now.name,all.map(r=>r.name))};
+              projects.put(next);set(next);
+            };
+          };
+        });
+      },
       remove:id=>run('readwrite',tx=>{tx.objectStore(PROJECTS).delete(id);dropMedia(tx,id);}),
       // WebKit keeps the files on disk after IDBObjectStore.clear(); deleting
       // each one frees the space and really removes the person's video.
