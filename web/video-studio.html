@@ -63,7 +63,7 @@
     <button id="exportPurge67" type="button">Delete abandoned temporary exports</button><p id="exportPurgeStatus67" class="notice" role="status">If an export was interrupted by a crash, temporary video may remain in private browser storage until cleanup. Active disk results are protected.</p>
     <div class="pair"><button id="exportEnqueue51" type="button">Add to export queue</button><button id="exportRun51" type="button">Run queue</button></div>
     <p id="exportQueueInfo51" class="notice"></p><div id="exportQueue51"></div>
-    <p class="notice">4K needs a 4K source. Light changes are saved at every size; cross-dissolves too, where the browser can render exactly; looks, effects and advanced colours at up to 1280 px. FPS and bitrates are encoder targets. Queue jobs are local snapshots; save results before clearing or closing the page.</p>
+    <p class="notice">4K needs a 4K source. Light changes are saved at every size; where the browser can render exactly, cross-dissolves too, and looks, curves and colour layers up to Full HD; other effects and advanced colours at up to 1280 px. FPS and bitrates are encoder targets. Queue jobs are local snapshots; save results before clearing or closing the page.</p>
   </details>
   <div id="export-panel" hidden><progress id="progress" max="1" value="0" aria-label="Export progress"></progress><p id="exportLeft99" class="notice" aria-live="off" hidden></p><button id="cancel">Cancel export</button></div>
   <div id="result" hidden><p id="result-details"></p><a id="download" class="primary" download>Save video</a><button id="share" hidden>Share</button><button id="compatible92" type="button" hidden>Make a compatible MP4</button><button id="discardExport54" type="button" hidden>Discard export result</button></div>
@@ -619,7 +619,7 @@
   </fieldset>
   <fieldset id="tone" disabled>
     <legend>Light and warmth</legend>
-    <p class="notice">Saved like the preview shows it, up to 1280 px on the long side. Every picture is drawn one by one, so saving can take longer than the video.</p>
+    <p class="notice">Saved like the preview shows it, at every size up to 4K. Every picture is drawn one by one, so saving can take longer than the video.</p>
     <label>Exposure <output id="exposureValue">0</output><input aria-label="Exposure" id="exposure" type="range" min="-100" max="100" value="0"></label>
     <label>Highlights <output id="highlightsValue">0</output><input aria-label="Highlights" id="highlights" type="range" min="-100" max="100" value="0"></label>
     <label>Shadows <output id="shadowsValue">0</output><input aria-label="Shadows" id="shadows" type="range" min="-100" max="100" value="0"></label>

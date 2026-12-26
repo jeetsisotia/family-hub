@@ -975,7 +975,7 @@ function explainExport82(issue,seconds=0){
 }
 function projectSeconds82(p){try{return editorCore.buildTimeline(p).duration||0;}catch{return 0;}}
 const noExact92='A changed speed needs exact rendering, which this browser does not have.';
-const noLarge99='A cross-dissolve above 1280 px needs exact rendering, which this browser does not have. Choose Standard or a smaller size.';
+const noLarge99='A look, colour layer or cross-dissolve above 1280 px needs exact rendering, which this browser does not have. Choose Standard or a smaller size.';
 const exactHere92=()=>[window.VideoEncoder,window.VideoFrame,window.AudioEncoder,window.AudioData,window.OfflineAudioContext||window.webkitOfflineAudioContext].every(x=>typeof x==='function');
 // Names what is in the way: the light sliders, or only the advanced colours.
 const lightWord95=()=>project().clips.some(c=>TONE_KEYS.some(k=>c.grade[k]))?['Light changes','the light sliders']:['Advanced colours','Advanced colour'];
@@ -1846,19 +1846,31 @@ function syncFormatNote98(choice){
 }
 // Says before saving what the chosen size or 60 FPS cannot add. The real rate is
 // read from the file once, and only when 60 FPS is chosen.
-const rates99=new Map();
+// One file at a time, never while saving, and stopped when 60 FPS or the clip is gone.
+const rates99=new Map();let rateRead99=null;
+function readRate99(files){
+  const off=typeof busy==='function'&&busy();
+  if(rateRead99&&(off||files.get(rateRead99.id)!==rateRead99.file))rateRead99.controller.abort();
+  if(rateRead99||off)return;
+  const next=[...files].find(([id,file])=>rates99.get(id)?.file!==file);if(!next)return;
+  const [id,file]=next,read=rateRead99={id,file,controller:new AbortController()};
+  const done=times=>{
+    rateRead99=null;
+    if(!read.controller.signal.aborted&&sources.get(id)?.file===file){
+      let first=Infinity,last=-Infinity;for(const t of times??[]){first=Math.min(first,t);last=Math.max(last,t);}
+      rates99.set(id,{file,rate:last>first?(times.length-1)/(last-first):0});
+    }
+    syncSizeNote99(exportChoice());
+  };
+  void pictureTimes92(id,read.controller.signal).then(done,()=>done(null));
+}
 function syncSizeNote99(choice){
   const note=$('sizeNote99');if(!note||typeof editorCore.exportNotes99!=='function')return;
-  const plan=choice?.plan,p=project(),known=new Map();
-  if(plan?.fps===60)for(const c of p.clips){
-    const id=c.source.id,file=sources.get(id)?.file;if(!file)continue;
-    if(rates99.get(id)?.file!==file){
-      const entry={file,rate:0};rates99.set(id,entry);
-      void pictureTimes92(id,new AbortController().signal).then(times=>{if(!times)return;let first=Infinity,last=-Infinity;for(const t of times){first=Math.min(first,t);last=Math.max(last,t);}if(last>first)entry.rate=(times.length-1)/(last-first);if(rates99.get(id)===entry)syncSizeNote99(exportChoice());}).catch(()=>{});
-    }
-    known.set(id,rates99.get(id).rate);
-  }
+  const plan=choice?.plan,p=project(),known=new Map(),files=new Map();
+  if(plan?.fps===60)for(const c of p.clips){const id=c.source.id,file=sources.get(id)?.file;if(file)files.set(id,file);}
   for(const id of rates99.keys())if(!sources.has(id))rates99.delete(id);
+  readRate99(files);
+  for(const [id,file] of files){const rate=rates99.get(id);if(rate?.file===file)known.set(id,rate.rate);}
   const text=plan?editorCore.exportNotes99(p,plan,$('exportProfile')?.value,known).join(' '):'';
   if(note.textContent!==text)note.textContent=text;note.hidden=!text;
 }
@@ -4673,7 +4685,7 @@ async function renderExport82(p,plan,mime,signal,onProgress){
     let exact=null;try{const x=await exactPlan();if(await x.can(format))exact=x.exact;else if(plan.autoFormat87&&(onlyExact||!plainMp4)&&await x.can(format==='mp4'?'webm':'mp4')){exact=x.exact;format=format==='mp4'?'webm':'mp4';}}catch{}
     signalCheck(signal);
     if(plan.light95&&!exact)throw new Error('This device cannot save light changes or advanced colours in this format and size. Choose Automatic or a smaller size, or reset them. No file was saved.');
-    if(plan.large99&&!exact)throw new Error('This device cannot save a cross-dissolve in this format and size. Choose Automatic, or Standard or a smaller size. No file was saved.');
+    if(plan.large99&&!exact)throw new Error('This device cannot save a look, colour layer or cross-dissolve in this format and size. Choose Automatic, or Standard or a smaller size. No file was saved.');
     if(plan.exactOnly92&&!exact)throw new Error('This device cannot export a changed speed in this format and size. Choose Automatic or a smaller size, or set clips and tracks to 1x. No file was saved.');
     if(exact){
       status((typeof exportAgain93!=='undefined'&&exportAgain93?'The page was left, so the export starts again. ':'')+'Rendering every picture with exact timing. This can take longer than the video. Keep this page open.');
@@ -4683,7 +4695,7 @@ async function renderExport82(p,plan,mime,signal,onProgress){
   }
   // Never record what only exact rendering can mix or draw in time.
   if(plan.light95&&!plan.offline52)throw new Error('Keep this page open and visible to save light changes or advanced colours. No file was saved.');
-  if(plan.large99&&!plan.offline52)throw new Error('Keep this page open and visible to save a cross-dissolve at this size. No file was saved.');
+  if(plan.large99&&!plan.offline52)throw new Error('Keep this page open and visible to save a look, colour layer or cross-dissolve at this size. No file was saved.');
   if(plan.exactOnly92)throw new Error('Keep this page open and visible to export a changed speed. No file was saved.');
   try{const done=await render(plan,mime,signal,onProgress);return !plan.offline52&&await lighter93()?{...done,lighter93:true}:done;}
   catch(error){

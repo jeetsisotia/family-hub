@@ -136,7 +136,7 @@ internal fun IntervalTimerScreen(env: AppEnv, onClose: () -> Unit) {
                             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite; contentDescription = "$title, round ${state.round} of ${plan.rounds}" + if (paused) ", paused" else "" })
                         if (!done) Text(ToolMath.clock(state.left * 1000L), style = MaterialTheme.typography.displayLarge, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
                             modifier = Modifier.semantics { contentDescription = "${state.left} seconds left" })
-                        Text(if (done) "All ${plan.rounds} rounds" else "Round ${state.round} of ${plan.rounds}", modifier = if (done) Modifier else Modifier.clearAndSetSemantics { })
+                        Text(if (done) (if (plan.rounds == 1) "1 round" else "All ${plan.rounds} rounds") else "Round ${state.round} of ${plan.rounds}", modifier = if (done) Modifier else Modifier.clearAndSetSemantics { })
                     }
                 }
                 if (!done) Button(modifier = Modifier.fillMaxWidth(), onClick = {
