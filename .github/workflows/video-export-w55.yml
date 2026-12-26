@@ -51,4 +51,4 @@ jobs:
           FFMPEG_SHA256: ${{ needs.native-tools.outputs.ffmpeg }}
           FFPROBE_SHA256: ${{ needs.native-tools.outputs.ffprobe }}
       - run: |
-          VIDEO_NATIVE_HEADED=0 VIDEO_ENGINE="${{ matrix.side }}" node tools/web-test/browser-video-studio-dissolve-w95.mjs
+          VIDEO_NATIVE_HEADED=0 VIDEO_ENGINE="${{ matrix.side }}" node tools/web-test/browser-video-studio-fullhd-w99.mjs

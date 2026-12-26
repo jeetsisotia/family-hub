@@ -2583,6 +2583,8 @@ export function restorationPreviewEdge(p){
 
 // W47 SDR color pipeline. LUTs store a bounded 16-bit quantized cube, red
 // fastest, in draft-safe hex. No code, source pixels, or remote URLs.
+// Colour work on whole pictures goes up to Full HD, also square and upright.
+const COLOUR99_PIXELS=1920*1920;
 export const COLOR47_LOOKS=Object.freeze(['none','warm-film','cool-teal','soft-film','monochrome']);
 export const COLOR47_DEFAULT=Object.freeze({look:'none',mix:1,gain:Object.freeze([1,1,1]),offset:Object.freeze([0,0,0])});
 export const LUT47_LIMITS=Object.freeze({size:33,textBytes:4*1024*1024});
@@ -2642,7 +2644,7 @@ function transformColor47(r0,g0,b0,v,table,out){
   out[0]=r+(x-r)*mix;out[1]=g+(y-g)*mix;out[2]=b+(z-b)*mix;return out;
 }
 export function applyColor47Pixels(data,v){
-  if(!(data instanceof Uint8ClampedArray)||data.length%4||data.length>1280*1280*4)throw new Error('Invalid color frame.');
+  if(!(data instanceof Uint8ClampedArray)||data.length%4||data.length>COLOUR99_PIXELS*4)throw new Error('Invalid color frame.');
   const table=v.lut?decodedCube47(v.lut):null,out=[0,0,0];
   for(let i=0;i<data.length;i+=4){transformColor47(data[i]/255,data[i+1]/255,data[i+2]/255,v,table,out);data[i]=out[0]*255;data[i+1]=out[1]*255;data[i+2]=out[2]*255;}
   return data;
@@ -2749,7 +2751,7 @@ function compile48(v){
 }
 export function colorAdjust48Active(v){return !!(v&&(v.secondary.enabled||v.skin.amount||CURVE48_CHANNELS.some(k=>v.curves[k].some((q,i)=>q!==curveDefault48[i]))||WHEEL48_TONES.some(k=>v.wheels[k].amount||v.wheels[k].lift)));}
 export function applyColor48Pixels(data,v){
-  if(!(data instanceof Uint8ClampedArray)||data.length%4||data.length>1280*1280*4)throw new Error('Invalid secondary color frame.');
+  if(!(data instanceof Uint8ClampedArray)||data.length%4||data.length>COLOUR99_PIXELS*4)throw new Error('Invalid secondary color frame.');
   if(!colorAdjust48Active(v))return data;
   const {curves,wheels,wheelActive}=compile48(v),origin=[0,0,0],hsl=[0,0,0],rgb=[0,0,0],sec=v.secondary,skin=v.skin,selective=sec.enabled||skin.amount;
   for(let i=0;i<data.length;i+=4){
@@ -2780,7 +2782,7 @@ export function secondaryMask48(data,w,h,v,kind='secondary'){
 }
 function noise48(x,y,frame){let seed=Math.imul(x+1,0x1f123bb5)^Math.imul(y+1,0x5f356495)^Math.imul(frame+1,0x2c1b3c6d);seed=Math.imul(seed^(seed>>>16),0x45d9f3b);seed=Math.imul(seed^(seed>>>16),0x45d9f3b);return ((seed^(seed>>>16))>>>0)/4294967295*2-1;}
 export function applyFinish48(data,w,h,v,time){
-  if(!(data instanceof Uint8ClampedArray)||!Number.isInteger(w)||!Number.isInteger(h)||w<1||h<1||w*h>1280*1280||data.length!==w*h*4)throw new Error('Invalid finishing frame.');
+  if(!(data instanceof Uint8ClampedArray)||!Number.isInteger(w)||!Number.isInteger(h)||w<1||h<1||w*h>COLOUR99_PIXELS||data.length!==w*h*4)throw new Error('Invalid finishing frame.');
   const grain=v.grain,vig=v.vignette;if(!grain.amount&&!vig.amount)return data;const frame=Math.floor(time*30+1e-7),step=640/(Math.max(w,h)*grain.size);
   for(let y=0;y<h;y++){const ny=(y+.5)/h*2-1,gy=Math.floor(y*step);for(let x=0;x<w;x++){
     const i=4*(y*w+x),nx=(x+.5)/w*2-1,edge=vig.amount?1-vig.amount*smooth48(vig.radius,vig.radius+vig.feather,Math.hypot(nx,ny)/Math.SQRT2):1;
@@ -2835,7 +2837,7 @@ export function colorMaskWeight49(r,g,b,x,y,m,hsl=[0,0,0],selection=null){
   return weight;
 }
 export function applyColorStack49(data,w,h,layers,cut=0){
-  if(!(data instanceof Uint8ClampedArray)||!Number.isInteger(w)||!Number.isInteger(h)||w<1||h<1||w*h>1280*1280||data.length!==w*h*4||layers.length>COLOR49_LIMITS.layers+1)throw new Error('Invalid color stack frame.');
+  if(!(data instanceof Uint8ClampedArray)||!Number.isInteger(w)||!Number.isInteger(h)||w<1||h<1||w*h>COLOUR99_PIXELS||data.length!==w*h*4||layers.length>COLOR49_LIMITS.layers+1)throw new Error('Invalid color stack frame.');
   const hsl=[0,0,0],startX=Math.max(0,Math.min(w,Math.ceil(cut*w-.5)));
   for(const v of layers){
     const m=v.mask,selection=m.selective?selective49(m):null;
@@ -2995,10 +2997,14 @@ export function speedMixExportPlan92(p){
 export function exportFrameLimit51(clips){
   // Light sliders change each pixel by itself and are only saved by exact
   // rendering, so they take longer at 4K but lose no picture.
-  // A cross-dissolve only lays one picture over another: above 1280 px it is
-  // left to exact rendering too, see large99.
-  return clips.some(c=>c.effects42||c.advancedGrade)?1280:EXPORT51_LIMITS.maxEdge;
+  // A cross-dissolve only lays one picture over another. Looks, curves and
+  // colour layers also change each pixel by itself, but cost much more, so
+  // Full HD is their limit. Above 1280 px both need exact rendering: large99.
+  if(clips.some(c=>c.advancedGrade||c.effects42&&!colourOnly99(c)))return 1280;
+  return clips.some(c=>c.effects42)?1920:EXPORT51_LIMITS.maxEdge;
 }
+// Effects that only change colours and their order: no masks, matte or neighbours.
+export function colourOnly99(c){return !!c.effects42&&Object.keys(c.effects42).every(k=>['color47','color48','color49','color50','composite58'].includes(k));}
 // What a chosen size or rate cannot add. rates holds the real pictures a second
 // of each source file, where they are known; a faster clip shows more of them.
 export function exportNotes99(p,plan,profile,rates=new Map()){
@@ -3052,15 +3058,16 @@ export function advancedExportPlan51(p,plan,settings){
   const v=exportSettings51(settings),profile=EXPORT51_PROFILES[v.profile];
   let {width,height}=projectFrameSize(p,p.clips[0],profile.edge);
   if(width*height>EXPORT51_LIMITS.maxPixels){const edge=Math.floor(Math.max(width,height)*Math.sqrt(EXPORT51_LIMITS.maxPixels/(width*height)));({width,height}=projectFrameSize(p,p.clips[0],edge));}
-  if(Math.max(width,height)>exportFrameLimit51(p.clips)){
-    const why=[[c=>c.advancedGrade,'texture, clarity, noise or colour ranges'],[c=>c.effects42,'a look, mask, overlay or other effect']].filter(([has])=>p.clips.some(has)).map(x=>x[1]).join(', ');
-    throw new Error('This project has '+why+'. These are saved at up to 1280 px. Choose Standard or a smaller size.');
+  const cap=exportFrameLimit51(p.clips);
+  if(Math.max(width,height)>cap){
+    const why=[[c=>c.advancedGrade,'texture, clarity, noise or colour ranges'],[c=>c.effects42&&(cap>1280||!colourOnly99(c)),cap>1280?'a look, curves or colour layers':'a mask, background, sharpening or other effect']].filter(([has])=>p.clips.some(has)).map(x=>x[1]).join(', ');
+    throw new Error('This project has '+why+'. These are saved at up to '+cap+' px. Choose '+(cap>1280?'Full HD':'Standard')+' or a smaller size.');
   }
-  // Live recording keeps its pictures of a dissolve ready in memory, too many at
-  // these sizes. Only exact rendering may save them.
-  const large99=Math.max(width,height)>1280&&p.clips.some(c=>c.visualEffects?.dissolve);
-  if(large99&&plan.stream54)throw new Error('Long export saves cross-dissolves at up to 1280 px. Choose Standard or a smaller size.');
-  if(large99&&v.encoder==='efficient')throw new Error('A cross-dissolve above 1280 px cannot use power-efficient encoding. Choose Browser-managed or Standard.');
+  // Live recording cannot keep up with these at such sizes, and would hold too
+  // many pictures of a dissolve in memory. Only exact rendering may save them.
+  const large99=Math.max(width,height)>1280&&p.clips.some(c=>c.effects42||c.visualEffects?.dissolve);
+  if(large99&&plan.stream54)throw new Error('Long export saves looks, colour layers and cross-dissolves at up to 1280 px. Choose Standard or a smaller size.');
+  if(large99&&v.encoder==='efficient')throw new Error('Looks, colour layers and cross-dissolves above 1280 px cannot use power-efficient encoding. Choose Browser-managed or Standard.');
   const bitrate=v.bitrate||Math.round(profile.bitrate*(v.fps===60?1.35:1));
   const audioBitrate=plan.offline52&&!plan.offlineAudio53?0:v.audioBitrate;
   const {max,withinBudget}=exportBudget65({...plan,videoBitrate:bitrate,audioBitrate});
