@@ -21,6 +21,8 @@ import com.familyhub.app.core.theme.GlassCard
 import com.familyhub.app.core.theme.GlassDialog
 import com.familyhub.app.data.remote.Rec
 import com.familyhub.app.health.export.HealthSummaryText
+import com.familyhub.app.safety.SafetyStore
+import com.familyhub.app.ui.AppEnv
 import com.familyhub.app.ui.common.ChoiceChips
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -34,7 +36,8 @@ private const val MAX_SHARED_CHARS = 100_000
 
 /** Makes a summary for a doctor. It stays on the phone until the person has seen the whole text and chosen where it goes. */
 @Composable
-internal fun HealthSummaryCard(records: List<Rec>, uid: String, zone: ZoneId) {
+internal fun HealthSummaryCard(env: AppEnv, records: List<Rec>, zone: ZoneId) {
+    val uid = env.uid
     var open by remember(uid) { mutableStateOf(false) }
     GlassCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -43,11 +46,12 @@ internal fun HealthSummaryCard(records: List<Rec>, uid: String, zone: ZoneId) {
             TextButton(onClick = { open = true }) { Text("Make a summary") }
         }
     }
-    if (open) SummaryDialog(records, uid, zone) { open = false }
+    if (open) SummaryDialog(env, records, zone) { open = false }
 }
 
 @Composable
-private fun SummaryDialog(records: List<Rec>, uid: String, zone: ZoneId, onDismiss: () -> Unit) {
+private fun SummaryDialog(env: AppEnv, records: List<Rec>, zone: ZoneId, onDismiss: () -> Unit) {
+    val uid = env.uid
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val people = remember(records) { HealthSummaryText.people(records) }
@@ -118,7 +122,7 @@ private fun SummaryDialog(records: List<Rec>, uid: String, zone: ZoneId, onDismi
                 Tick("My notes on these records", withNotes) { withNotes = it }
                 Text("Readings, results and visits from", fontWeight = FontWeight.SemiBold)
                 ChoiceChips(listOf("1 month", "6 months", "1 year", "All"), months, { if (it.isNotEmpty()) months = it })
-                Text("Health profile records are always included with their details, such as allergies and blood group. Allergies on the SOS card or in a person's own profile are not. " +
+                Text("Health profile records are always included with their details, such as allergies and blood group. If the summary is about you, the allergies on your SOS card and in your profile are added too; other people's are not, and neither are notes on the Emergency page. " +
                     "Period records are never included. Two people with the same name cannot be told apart.", style = MaterialTheme.typography.bodySmall)
             }
         },
@@ -126,7 +130,13 @@ private fun SummaryDialog(records: List<Rec>, uid: String, zone: ZoneId, onDismi
             TextButton(enabled = parts.isNotEmpty() && (person.isNotEmpty() || people.isEmpty()), onClick = {
                 val today = LocalDate.now(zone)
                 val from = when (months) { "1 month" -> today.minusMonths(1); "6 months" -> today.minusMonths(6); "1 year" -> today.minusYears(1); else -> null }
-                preview = HealthSummaryText.build(records, HealthSummaryText.Request(person, parts, from, withUnnamed, withNotes), zone, today)
+                val own = HealthSummaryText.Own(
+                    HealthSummaryText.whose(person, listOf(env.profile.name, env.userDoc["displayName"] as? String ?: ""), env.members.map { it.name }),
+                    // The card on this phone counts only while it belongs to the signed-in account.
+                    sosCard = if (SafetyStore.myUid(context) == uid) SafetyStore.card(context).allergies else "",
+                    profile = env.userDoc["allergies"] as? String ?: ""
+                )
+                preview = HealthSummaryText.build(records, HealthSummaryText.Request(person, parts, from, withUnnamed, withNotes, own), zone, today)
             }) { Text("Show") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }

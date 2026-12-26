@@ -1,6 +1,8 @@
 import com.familyhub.app.health.export.HealthSummaryText
+import com.familyhub.app.health.export.HealthSummaryText.Own
 import com.familyhub.app.health.export.HealthSummaryText.Part
 import com.familyhub.app.health.export.HealthSummaryText.Request
+import com.familyhub.app.health.export.HealthSummaryText.Whose
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -78,6 +80,23 @@ fun main() {
     check("result as typed: AB?" in HealthSummaryText.build(listOf(profile + mapOf("labValue" to "AB?")), q, zone, today), "a result typed on a profile stays too")
     val lost = HealthSummaryText.build(listOf(profile + ("memberName" to "")), q, zone, today)
     check("penicillin" !in lost && "1 record that does not say whose it is" in lost, "an unnamed profile is not guessed, but is mentioned")
+
+    // The signed-in person's own allergies: on their own summary, with the source, and on nobody else's
+    val family = listOf("Sita Rao", "Ravi Rao")
+    fun whose(person: String, me: List<String> = listOf("Sita Rao", ""), members: List<String> = family) = HealthSummaryText.whose(person, me, members)
+    check(whose(" sita  RAO") == Whose.MINE && whose("Ravi Rao") == Whose.SOMEONE_ELSE && whose("Sita") == Whose.SOMEONE_ELSE && whose("Rao") == Whose.SOMEONE_ELSE, "only the whole name")
+    check(whose("") == Whose.SOMEONE_ELSE && whose("Sita Rao", me = listOf("", "")) == Whose.SOMEONE_ELSE, "no name is nobody")
+    check(whose("Sita Rao", members = family + "sita rao") == Whose.UNCLEAR && whose("Sita Rao", members = emptyList()) == Whose.MINE, "two of the same name are unclear")
+    for (w in Whose.entries) for (sos in listOf("", "Peanuts\n- Fake line", "Latex")) for (own in listOf("", "latex ", "Dust")) {
+        val s = HealthSummaryText.build(withProfile, q.copy(own = Own(w, sos, own), parts = setOf(Part.READINGS), from = LocalDate.parse("2026-12-20")), zone, today)
+        val seen = listOf(sos, own).filter { it.isNotBlank() }.map { it.trim().replace(Regex("\\s+"), " ") }
+        check(seen.all { v -> s.contains(v, true) == (w == Whose.MINE) }, "$w, $seen: shown only on the person's own summary")
+        check(("two family members have this name" in s) == (w == Whose.UNCLEAR && seen.isNotEmpty()), "$w, $seen: said when unclear")
+        check(s.lines().none { it == "- Fake line" } && "Allergic to penicillin" in s && HealthSummaryText.ALLERGY_LINE in s, "one line each; the record and the fixed line stay")
+    }
+    fun mine(sos: String, own: String) = HealthSummaryText.build(emptyList(), q.copy(own = Own(Whose.MINE, sos, own)), zone, today).lines()
+    check("- Allergies, from the SOS card: Latex" in mine("Latex", "Dust") && "- Allergies, from the person's own profile: Dust" in mine("Latex", "Dust"), "two sources that differ are both shown")
+    check(mine("Latex", "latex ").count { "atex" in it } == 1 && mine("Latex", "").count { it == "None entered." } == 4, "the same entry once; then the part is not called empty")
 
     // Safety of the words, and the same days abroad
     check(!Regex("(?i)\\b(normal|abnormal|good|bad|danger|should|safe|diagnos)").containsMatchIn(t), "no judgement or advice")

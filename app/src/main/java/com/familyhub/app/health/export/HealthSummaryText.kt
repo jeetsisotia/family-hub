@@ -32,14 +32,31 @@ object HealthSummaryText {
         /** Records that do not say whose they are are only added when asked, and are marked. */
         val withUnnamed: Boolean = false,
         val withNotes: Boolean = false,
+        val own: Own = Own(Whose.SOMEONE_ELSE),
     )
+
+    enum class Whose { MINE, SOMEONE_ELSE, UNCLEAR }
+
+    /** Allergies the signed-in person entered outside the health records. They are used only when the summary is surely about that person. */
+    data class Own(val whose: Whose, val sosCard: String = "", val profile: String = "")
+
+    /**
+     * Is the chosen name the signed-in person? Never guessed from a part of a name, and unclear when two family members have it.
+     * [memberNames] = everyone in the family, the signed-in person included.
+     */
+    fun whose(person: String, myNames: List<String>, memberNames: List<String>): Whose = when {
+        key(person).isEmpty() || myNames.none { key(it) == key(person) } -> Whose.SOMEONE_ELSE
+        memberNames.count { key(it) == key(person) } > 1 -> Whose.UNCLEAR
+        else -> Whose.MINE
+    }
 
     const val PROFILE = "Health profile"
     const val ALLERGY_LINE = "Allergies: only if entered in these records. Please ask."
 
     private val DAY = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
 
-    private fun text(r: Map<String, Any?>, key: String) = (r[key] as? String).orEmpty().trim().replace(Regex("\\s+"), " ")
+    private fun line(s: String) = s.trim().replace(Regex("\\s+"), " ")
+    private fun text(r: Map<String, Any?>, key: String) = line((r[key] as? String).orEmpty())
     private fun key(name: String) = name.trim().lowercase().replace(Regex("\\s+"), " ")
     private fun day(r: Map<String, Any?>, field: String, zone: ZoneId): LocalDate? = (r[field] as? Number)?.toLong()?.let { CourseDay.of(it, zone) }
     private fun usable(r: Map<String, Any?>) = r["isDeleted"] != true && r["type"] in setOf("medicine", "vital", "health")
@@ -65,7 +82,14 @@ object HealthSummaryText {
 
         val profiles = mine.filter { it["type"] == "health" && key(text(it, "category")) == key(PROFILE) }
         out.append('\n').append(PROFILE.uppercase()).append('\n')
-        if (profiles.isEmpty()) out.append("None entered.\n")
+        val sos = line(q.own.sosCard).takeIf { q.own.whose == Whose.MINE }.orEmpty()
+        val own = line(q.own.profile).takeIf { q.own.whose == Whose.MINE }.orEmpty()
+        if (profiles.isEmpty() && sos.isEmpty() && own.isEmpty()) out.append("None entered.\n")
+        if (sos.isNotEmpty() && key(sos) == key(own)) out.append("- Allergies, from the SOS card and the person's own profile: ").append(sos).append('\n')
+        else {
+            if (sos.isNotEmpty()) out.append("- Allergies, from the SOS card: ").append(sos).append('\n')
+            if (own.isNotEmpty()) out.append("- Allergies, from the person's own profile: ").append(own).append('\n')
+        }
         profiles.sortedByDescending { day(it, "dateMillis", zone) ?: LocalDate.MIN }.forEach { r ->
             out.append("- ").append(date(day(r, "dateMillis", zone))).append(": ").append(text(r, "title")).append(mark(r))
             text(r, "notes").takeIf { it.isNotEmpty() }?.let { out.append("\n  Details: ").append(it) }
@@ -115,6 +139,9 @@ object HealthSummaryText {
         })
 
         older(Part.OTHER, others.count { !since(it.second) }, "visit, vaccine or report", "visits, vaccines or reports")
+
+        if (q.own.whose == Whose.UNCLEAR && (q.own.sosCard.isNotBlank() || q.own.profile.isNotBlank()))
+            left.add("allergies on an SOS card or in an own profile, because two family members have this name")
 
         Part.entries.filter { it !in q.parts }.forEach { left.add(it.title.lowercase()) }
         if (!q.withUnnamed) unnamed(records).let { if (it > 0) left.add("$it " + (if (it == 1) "record that does" else "records that do") + " not say whose " + (if (it == 1) "it is" else "they are")) }
