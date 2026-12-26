@@ -4651,7 +4651,7 @@ async function recordOffline52(plan,mime,signal,onProgress){
 async function recordExact97(plan,mime,signal,onProgress,report){
   editorCore.validateRecordingSize51(plan);
   const mod=await import('./video-offline-export.mjs'),out=document.createElement('canvas');out.width=plan.width;out.height=plan.height;
-  let video=null,index=-1,transition=null,disk=null,kept=false,times=null,reader=null,checked=null;const files=new Map(),known=new Map(),back=plan.reverse93?{shown:null}:null;exportExact92=true;
+  let video=null,index=-1,transition=null,disk=null,kept=false,times=null,reader=null,checked=null;const files=new Map(),known=new Map(),names=new Map(),back=plan.reverse93?{shown:null}:null;exportExact92=true;
   liveLayers95=plan.segments.some(s=>s.clip.visualLayers?.some(l=>editorCore.isMovingVisualLayer(l)))?openLayers95(plan.width,plan.height,signal):null;
   const close=()=>{reader?.close();reader=null;checked=null;transition?.frames.forEach(f=>f.close());transition=null;if(video)unload(video);video=null;};
   try{
@@ -4691,27 +4691,38 @@ async function recordExact97(plan,mime,signal,onProgress,report){
         await rightPicture92(video,times,at,signal,back);
       };
       // The player's own picture, or the one read in order.
-      let own=null;
-      if(reader){
-        try{
-          const frame=await reader.at(at),pictures=files.get(clip.source.id),upright=mod.upright97(frame,pictures.matrix??=await editorCore.videoMatrix86(pictures.file),video.videoWidth,video.videoHeight);
-          if(!upright)throw new Error('turned');
-          own={source:Object.assign(upright,{videoWidth:video.videoWidth,videoHeight:video.videoHeight,currentTime:at,readyState:2,seeking:false,paused:true}),release(){if(upright!==frame)upright.width=upright.height=1;}};
-        }catch(error){signalCheck(signal);report.why??=errorText(error);reader.close();reader=null;}
-      }
+      let own=null;const id=clip.source.id;
+      const take=async name=>{
+        const frame=await reader.at(at),pictures=files.get(id),matrix=pictures.matrix??=await editorCore.videoMatrix86(pictures.file),shown=await mod.named97(frame,name),drop=()=>{if(shown!==frame)shown.close();};let upright=null;
+        try{upright=mod.upright97(shown,matrix,video.videoWidth,video.videoHeight);if(!upright)throw new Error('turned');}catch(error){drop();throw error;}
+        return {names:mod.names97(frame),source:Object.assign(upright,{videoWidth:video.videoWidth,videoHeight:video.videoHeight,currentTime:at,readyState:2,seeking:false,paused:true}),release(){if(upright!==shown)upright.width=upright.height=1;drop();}};
+      };
+      const giveUp=error=>{signalCheck(signal);report.why??=errorText(error);reader.close();reader=null;};
+      if(reader)try{own=await take(names.get(id)??null);}catch(error){giveUp(error);}
       const last=(f.timestamp+f.duration)/1e6>=plan.segments[f.index].projectEnd-1e-4;
       if(own&&(checked===null||Math.abs(at-checked)>=1||last)){
-        const first=checked===null;let same=null;
-        for(let n=0;n<2&&!same;n++){
+        const first=checked===null;let same=null,best=null;
+        for(let n=0;n<2&&!same&&own;n++){
           if(n)await seekVideo(video,at>.5?at-.5:Math.min(video.duration-.001,at+.5),signal,.0005);
           await jump();const shown=await acquireDecoderFrame81(video,clip.source,at,signal);
-          try{const d=samePicture97(own.source,shown.source,video.videoWidth,video.videoHeight);report.compared++;report.average=Math.max(report.average,d.average);report.worst=Math.max(report.worst,d.worst);if(d.average<=1.5&&d.worst<=16)same=d;}finally{shown.release();}
+          try{
+            // Later pictures keep the name of the first one; only that one may look for it.
+            const now=names.get(id)??null,others=first?own.names.filter(x=>x!==now):[];
+            for(const name of [now,...others]){
+              if(name!==now||others.length&&n){own.release();own=null;try{own=await take(name);}catch(error){giveUp(error);break;}}
+              const d=samePicture97(own.source,shown.source,video.videoWidth,video.videoHeight);if(!best||d.average<best.average)best=d;
+              if(d.average<=1.5&&d.worst<=16){same=d;names.set(id,name);break;}
+            }
+          }finally{shown.release();}
         }
-        if(!same){
-          own.release();own=null;report.why='different picture';
-          if(!first)throw Object.assign(new Error('The pictures of this video could not be confirmed.'),{differs97:true});
-          reader.close();reader=null;
-        }else checked=at;
+        if(best){report.compared++;report.average=Math.max(report.average,best.average);report.worst=Math.max(report.worst,best.worst);}
+        if(own){
+          if(!same){
+            own.release();own=null;report.why='different picture';
+            if(!first)throw Object.assign(new Error('The pictures of this video could not be confirmed.'),{differs97:true});
+            reader.close();reader=null;
+          }else{checked=at;report.name=names.get(id);}
+        }
       }
       if(own)report.read++;else await jump();
       await transition?.at(f.sourceTime);

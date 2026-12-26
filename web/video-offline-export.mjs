@@ -837,6 +837,15 @@ export function pictureReader97(index,{signal,Decoder=globalThis.VideoDecoder,Ch
     close(){closed=true;drop();shown?.close();shown=null;if(decoder&&decoder.state!=='closed')decoder.close();}
   };
 }
+// Safari on Apple devices hands over ordinary video colours but calls them sRGB,
+// and then draws them too dark. The same picture under its right name is drawn
+// like the player draws it. Which name is right, HD or the older TV one, shows in
+// the comparison with the player.
+export function names97(frame){const c=frame.colorSpace;return c?.fullRange===true&&c.transfer==='iec61966-2-1'&&frame.format?[null,'bt709','smpte170m']:[null];}
+export async function named97(frame,name,{Frame=globalThis.VideoFrame}={}){
+  if(!name)return frame;const data=new Uint8Array(frame.allocationSize()),layout=await frame.copyTo(data),r=frame.visibleRect;
+  return new Frame(data,{format:frame.format,codedWidth:r.width,codedHeight:r.height,displayWidth:frame.displayWidth,displayHeight:frame.displayHeight,timestamp:frame.timestamp,layout,colorSpace:{primaries:name,matrix:name,transfer:'bt709',fullRange:true}});
+}
 // A decoder knows nothing of how the phone was held; the player does. Turned
 // the way the file says, or null when that is anything but a quarter turn.
 export function upright97(frame,matrix,width,height,makeCanvas=()=>document.createElement('canvas')){
