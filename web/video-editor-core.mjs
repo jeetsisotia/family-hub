@@ -1311,7 +1311,6 @@ function validatedSequencePlan(p,allowSpeed,maxSeconds=LIMITS.exportSeconds) {
     if(!c.grade||Object.keys(c.grade).length!==Object.keys(NEUTRAL).length||
        !Object.keys(NEUTRAL).every(k=>Object.hasOwn(c.grade,k)))throw new Error('Unsupported clip grade.');
     const adjustments=Object.fromEntries(Object.keys(NEUTRAL).map(k=>[k,finite(c.grade[k],-100,100,k)]));
-    if(TONE_KEYS.some(k=>adjustments[k]))throw new Error('Manual tone export is held until frame-rate and colour quality are verified.');
     const volume=finite(c.volume,0,1,'volume');
     if(typeof c.title!=='string'||c.title.length>120)throw new Error('Invalid title.');
     const speed=clipSpeed(c);if(Object.hasOwn(c,'rampStep')&&c.rampStep!==true)throw new Error('Invalid speed ramp marker.');
