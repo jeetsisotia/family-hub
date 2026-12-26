@@ -159,3 +159,23 @@ object MedicineSchedule {
             if (courseEnds && excluded.isEmpty()) stock >= needed else null, hasPrn, excluded.toList(), horizonReached = !courseEnds && first == null)
     }
 }
+
+/**
+ * The calendar day a person picked for a course start or last day (S5). The app and the browser store it as noon of that day where the
+ * person was. Read in another time zone that moment can fall on the day before or after, which would move a weekly medicine to another
+ * weekday and end a course a day early. So a stored noon is read as the day it was picked, wherever the phone is now.
+ */
+object CourseDay {
+    fun of(millis: Long, zone: ZoneId): LocalDate {
+        val instant = Instant.ofEpochMilli(millis)
+        val here = instant.atZone(zone).toLocalDateTime()
+        // Noon (or midnight) here: picked in this time zone, by far the usual case. A moment with seconds is no picked day.
+        if (here.toLocalTime() == LocalTime.NOON || here.toLocalTime() == LocalTime.MIDNIGHT) return here.toLocalDate()
+        if (millis % 60_000L != 0L) return here.toLocalDate()
+        // Noon somewhere else. From UTC-10 to UTC+12 it is the same date in UTC; further east it is still the evening before: 23:00 for
+        // New Zealand in summer (UTC+13), 23:15 or 22:15 for the Chatham Islands. UTC-11 and UTC+14 (a few Pacific islands) look the same
+        // as UTC+13 and UTC-10 and are read as those.
+        val utc = instant.atZone(ZoneId.of("UTC"))
+        return if (utc.hour == 23 || (utc.hour == 22 && utc.minute != 0)) utc.toLocalDate().plusDays(1) else utc.toLocalDate()
+    }
+}
