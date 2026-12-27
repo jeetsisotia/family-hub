@@ -262,6 +262,9 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
     val board = env.members.filter { it.status == "ACTIVE" && it.dailyStepDate == today && (it.dailyStepCount ?: 0L) > 0 }
         .sortedByDescending { it.dailyStepCount ?: 0L }
 
+    var readingReport by reportWork(env.uid).active
+    if (readingReport) { ReportCaptureScreen(env, items, zone) { readingReport = false }; return }
+
     Column(modifier = Modifier.fillMaxSize()) {
         ScreenTopBar(title = "Health & Fitness", onBack = if (showBack) env.onBack else null)
         LazyColumn(
@@ -277,7 +280,7 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                     }, modifier = Modifier.fillMaxWidth()) { Text("Also read sleep, heart rate, weight and workouts") }
                 }
             }
-            item { HealthTrends(env.uid, goal, now, activity.revision) }
+            item { HealthTrends(env, items, goal, now, activity.revision) }
             // Use Explore to discover health tools; this is the health dashboard.
             item {
                 GlassCard(modifier = Modifier.fillMaxWidth()) {
@@ -567,6 +570,9 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                 }
             }
 
+            val whenNeeded = activeMeds.filter { com.familyhub.app.health.MedicineModel.isAsNeeded(it) }
+            if (whenNeeded.isNotEmpty()) item { AsNeededCard(env, whenNeeded, zone) }
+
             if (expiring.isNotEmpty()) {
                 item {
                     GlassCard(modifier = Modifier.fillMaxWidth(), onClick = { env.navigate("medicines") }) {
@@ -675,6 +681,8 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                 }
             }
 
+            item { HealthDiaryCard(env, items, zone) }
+
             // Lab results: each value beside the range printed on its own report. No built-in "normal" ranges and no advice.
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -709,6 +717,7 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                                 if (outside) Text(com.familyhub.app.health.labs.LabResults.message(l.flag), style = MaterialTheme.typography.bodySmall)
                             }
                         }
+                        TextButton(onClick = { readingReport = true }) { Text("Read a report (PDF)") }
                         if (labLines.size > 8) Text("${labLines.size - 8} more in your health records", style = MaterialTheme.typography.labelSmall)
                     }
                 }

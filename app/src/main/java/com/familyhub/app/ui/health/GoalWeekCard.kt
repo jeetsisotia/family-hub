@@ -20,6 +20,9 @@ import java.time.ZoneId
 import java.time.format.TextStyle
 import java.util.Locale
 
+/** The earlier days' glasses as last read completely, for one account and day. Main thread only. */
+private var readWater: Pair<Pair<String, LocalDate>, List<Long?>>? = null
+
 /** Which of the last seven days reached the step and the water goal. */
 @Composable
 internal fun GoalWeekCard(uid: String, stepGoal: Int, waterGoal: Int, waterToday: Int, now: Long, revision: Long, zone: ZoneId) {
@@ -27,12 +30,14 @@ internal fun GoalWeekCard(uid: String, stepGoal: Int, waterGoal: Int, waterToday
     val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
     val dates = remember(today) { (6 downTo 0).map { today.minusDays(it.toLong()) } }
     val steps = remember(uid, today, zone, revision) { StepTracker.recordedDays(ctx, 7, now, uid).map { it.second } }
-    // Read once per day and account; today's glasses come live from the counter above.
-    var earlier by remember(uid, today) { mutableStateOf<List<Long?>?>(null) }
+    // Read once per day and account, also when the card is scrolled away and back; today's glasses come live from the counter above.
+    var earlier by remember(uid, today) { mutableStateOf(readWater?.takeIf { it.first == uid to today }?.second) }
     var incomplete by remember(uid, today) { mutableStateOf(false) }
     LaunchedEffect(uid, today) {
+        if (earlier != null) return@LaunchedEffect
         val result = StepTracker.waterOn(ctx, uid, dates.dropLast(1))
         earlier = result.glasses; incomplete = !result.complete
+        if (result.complete) readWater = (uid to today) to result.glasses
     }
     GlassCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

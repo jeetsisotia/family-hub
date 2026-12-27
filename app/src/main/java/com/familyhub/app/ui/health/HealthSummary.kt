@@ -36,6 +36,7 @@ import com.familyhub.app.ui.modules.str
 import com.familyhub.app.ui.money.BarChart
 import java.text.NumberFormat
 import java.time.Instant
+import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -175,11 +176,13 @@ fun Rings(rings: List<Pair<Double, Color>>, modifier: Modifier = Modifier) {
     }
 }
 
-private data class TrendPoint(val label: String, val date: String, val value: Double?)
+/** [day] = the day shown, or the last day of the month shown. */
+private data class TrendPoint(val label: String, val date: String, val value: Double?, val day: LocalDate)
 
 /** Personal readings only. Missing readings stay distinct from recorded zeros. */
 @Composable
-fun HealthTrends(uid: String, stepGoal: Int, now: Long, revision: Long) {
+fun HealthTrends(env: AppEnv, records: List<Rec>, stepGoal: Int, now: Long, revision: Long) {
+    val uid = env.uid
     val context = LocalContext.current
     val zone = ZoneId.systemDefault()
     var pickedEnd by rememberSaveable(uid, zone.id) { mutableStateOf<Long?>(null) }
@@ -201,7 +204,7 @@ fun HealthTrends(uid: String, stepGoal: Int, now: Long, revision: Long) {
             (11 downTo 0).map { offset ->
                 val period = month.minusMonths(offset.toLong())
                 val valid = readings[period].orEmpty().mapNotNull { it.second }
-                TrendPoint(period.format(shortMonth), period.format(monthFormat), valid.takeIf { it.isNotEmpty() }?.sum()?.toDouble())
+                TrendPoint(period.format(shortMonth), period.format(monthFormat), valid.takeIf { it.isNotEmpty() }?.sum()?.toDouble(), period.atEndOfMonth())
             }
         } else {
             steps.map { (time, recorded) ->
@@ -215,12 +218,16 @@ fun HealthTrends(uid: String, stepGoal: Int, now: Long, revision: Long) {
                     "Calories" -> HealthConnectSync.day(context, dayKey(time), uid).activeKcal
                     else -> recorded?.toDouble()
                 }
-                TrendPoint(label, day.format(dayFormat), value)
+                TrendPoint(label, day.format(dayFormat), value, day)
             }
         }
     }
     val active = selected.takeIf { it in data.indices } ?: data.indexOfLast { it.value != null }.coerceAtLeast(0)
     val count = data.count { it.value != null }
+    // Without any reading there is no chart to choose from; the day is then the one the period ends on.
+    val shownDay = if (count == 0) endDate else data[active].day
+    var openDay by remember(uid) { mutableStateOf<LocalDate?>(null) }
+    openDay?.let { HealthDayDialog(env, records, it, zone, now, revision) { openDay = null } }
     fun valueLabel(value: Double): String = when (metric) {
         "Sleep" -> "%.1f h of sleep".format(value)
         "Calories" -> "${value.toInt()} active kcal"
@@ -255,6 +262,10 @@ fun HealthTrends(uid: String, stepGoal: Int, now: Long, revision: Long) {
                 Text("$count of ${data.size} ${if (span == "Year") "months" else "days"} with readings",
                     style = MaterialTheme.typography.labelMedium)
             }
+            if (span != "Year") TextButton(onClick = { openDay = shownDay }) { Text("Everything on ${shownDay.format(dayFormat)}") }
+            else if (count > 0) TextButton(onClick = {
+                pickedEnd = shownDay.atTime(12, 0).atZone(zone).toInstant().toEpochMilli().coerceAtMost(now); span = "Month"
+            }) { Text("Show 30 days up to ${minOf(shownDay, Instant.ofEpochMilli(now).atZone(zone).toLocalDate()).format(dayFormat)}") }
         }
     }
 }
