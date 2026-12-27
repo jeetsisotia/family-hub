@@ -52,8 +52,29 @@ fun main() {
     check("EMI notice matches the one loan by lender and amount", AutoSmsLogic.loanMatch(AlertParser.bankName("", "HDFC Bank"), 25000.0, loans, bankOf)?.get("id") == "L1")
     check("EMI notice with another amount matches none", AutoSmsLogic.loanMatch(AlertParser.bankName("", "HDFC Bank"), 26000.0, loans, bankOf) == null)
     val dueAt = 1_800_000_000_000L
-    check("EMI already paid before the due date", AutoSmsLogic.emiAlreadyPaid(25000.0, dueAt, listOf(25000.0 to dueAt - 2 * 86_400_000L)))
-    check("last month's EMI does not count", !AutoSmsLogic.emiAlreadyPaid(25000.0, dueAt, listOf(25000.0 to dueAt - 31 * 86_400_000L)))
+    val personalLoan = loans.first() + ("_private" to true)
+    val personalLoans = loans.map { it + ("_private" to true) }
+    val payment = mapOf("id" to "E1", "_private" to true, "type" to "EMI", "loanId" to "L1",
+        "amountInr" to 25000.0, "dateMillis" to dueAt - 2 * 86_400_000L, "isPaid" to true)
+    fun alreadyPaid(row: Map<String, Any?>, candidates: List<Map<String, Any?>> = personalLoans) =
+        AutoSmsLogic.emiAlreadyPaid(personalLoan, 25000.0, dueAt, listOf(row), candidates)
+    check("same private posted EMI paid before the due date", alreadyPaid(payment))
+    check("amount tolerance still applies", alreadyPaid(payment + ("amountInr" to 24999.5)))
+    check("last month's EMI does not count", !alreadyPaid(payment + ("dateMillis" to dueAt - 31 * 86_400_000L)))
+    check("equal unrelated purchase is not an EMI payment", !alreadyPaid(payment - "loanId" + ("type" to "EXPENSE")))
+    check("equal transfer is not an EMI payment", !alreadyPaid(payment + ("type" to "TRANSFER")))
+    check("family EMI with same loan id cannot hide a private EMI", !alreadyPaid(payment + ("_private" to false)))
+    check("different loan id cannot hide an EMI", !alreadyPaid(payment + mapOf("loanId" to "L2", "loan" to "Kia Seltos")))
+    check("unlinked EMI is not enough", !alreadyPaid(payment - "loanId"))
+    val legacy = payment - "loanId" + ("loan" to "Kia Seltos")
+    check("unambiguous legacy title link still counts", alreadyPaid(legacy))
+    check("legacy title shared by two private loans is ambiguous", !alreadyPaid(legacy,
+        personalLoans + (personalLoan + ("id" to "L3"))))
+    check("same legacy title in another space does not make private link ambiguous", alreadyPaid(legacy,
+        personalLoans + (personalLoan + mapOf("id" to "L3", "_private" to false))))
+    for (bad in listOf("status" to "PENDING", "status" to "FAILED", "isPaid" to false, "reversed" to true,
+        "isDeleted" to true, "mergedInto" to "bank-payment", "loanEvent" to "PREPAY", "loanEvent" to "FORECLOSE", "isRefund" to true))
+        check("non-installment or non-posted row does not hide EMI: ${bad.first}=${bad.second}", !alreadyPaid(payment + bad))
     check("EMI debit is still a transaction", SmsText.parseInbox(listOf(sms("Rs.25000.00 debited from A/c XX1234 towards EMI for loan a/c XX9876"))).txns.size == 1)
     val nowT = 1_800_000_000_000L; val dueT = nowT + 5 * 86_400_000L
     check("named bill with amount and future due is saved", AutoSmsLogic.billDueAccept("Airtel Postpaid bill", 799.0, dueT, nowT, emptyList()))

@@ -219,9 +219,8 @@ class SmsAutoWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
                     val loan = AutoSmsLogic.loanMatch(a.bank, a.amount, items) { AlertParser.bankName("", it).ifBlank { it } }
                     val due = a.dueMillis ?: if (a.kind == "emi_overdue") now else null
                     if (loan != null && due != null) {
-                        val debits = history.filter { Ledger.live(it) && Ledger.type(it) != "INCOME" }
-                            .mapNotNull { r -> (r["dateMillis"] as? Number)?.toLong()?.let { Ledger.amount(r) to it } }
-                        if (!AutoSmsLogic.emiAlreadyPaid(a.amount ?: 0.0, due, debits)) emis.add(Triple(a, loan, due))
+                        if (!AutoSmsLogic.emiAlreadyPaid(loan, a.amount ?: 0.0, due, history, items))
+                            emis.add(Triple(a, loan, due))
                         continue
                     }
                     review++; continue
