@@ -36,7 +36,7 @@ try{
      await set('exportProfile',profile);const off=await state();
      if(/recording format is unavailable/.test(off)||/exact rendering, which this browser does not have/.test(off)){without=off;continue;}
      assert.equal(off,'',n+' '+profile);const from=Date.now();await page.evaluate(()=>document.querySelector('#export').click());
-     const end=await page.waitForFunction(()=>!document.querySelector('#result').hidden?'saved':/No file was saved|failed/i.test(document.querySelector('#status').textContent)?document.querySelector('#status').textContent:null,null,{timeout:900000}).then(x=>x.jsonValue(),async()=>'not finished after 900 s: '+await page.locator('#status').textContent());assert.equal(end,'saved',n+' '+profile);
+     const end=await page.waitForFunction(()=>!document.querySelector('#result').hidden?'saved':/No file was saved|failed/i.test(document.querySelector('#status').textContent)?document.querySelector('#status').textContent:null,null,{timeout:120000}).then(x=>x.jsonValue(),async()=>'not finished after 120 s: '+await page.locator('#status').textContent());assert.equal(end,'saved',n+' '+profile);
      if(profile===large&&most)assert.match(await page.locator('#sizeNote99').textContent(),/Colour changes.*several times as long/);
      if(profile===large)assert.match(await page.locator('#result-details').textContent(),/fixed timestamps|frame by frame|exact/i,'not rendered exactly');
      const wait=page.waitForEvent('download');await page.evaluate(()=>document.querySelector('#download').click());const got=await wait,out=f(name+'-'+profile+'-'+n+'.'+got.suggestedFilename().split('.').pop());await got.saveAs(out);files.push(out);saved++;
