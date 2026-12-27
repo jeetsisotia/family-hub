@@ -76,6 +76,18 @@ object ReminderRules {
         set(Calendar.HOUR_OF_DAY, h); set(Calendar.MINUTE, m); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
     }.timeInMillis
 
+    /** All local calendar dates intersecting an alarm window, including DST changes and a third date. */
+    fun calendarDates(now: Long, horizon: Long, zone: java.time.ZoneId): List<java.time.LocalDate> {
+        if (horizon < now) return emptyList()
+        val first = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+        val last = java.time.Instant.ofEpochMilli(horizon).atZone(zone).toLocalDate()
+        return generateSequence(first) { it.plusDays(1) }.takeWhile { !it.isAfter(last) }.toList()
+    }
+
+    /** New alarms have an explicit owner. Legacy alarms did not carry scope and remain compatible. */
+    fun notificationOwnerMatches(uid: String?, familyId: String?, hasScope: Boolean, currentUid: String?): Boolean =
+        !hasScope || (!uid.isNullOrBlank() && familyId != null && uid == currentUid)
+
     /** "20261127" for the day that contains [t]. */
     fun dayKey(t: Long): String {
         val c = Calendar.getInstance().apply { timeInMillis = t }
@@ -172,6 +184,8 @@ object ReminderRules {
         // This occurrence and, for repeats, the next few (an early alert can be due before an on-time one).
         for (i in 0 until 4) {
             val day = nextOccurrence(date, rep, from, everyDays)
+            // Unknown legacy repeat values return the original date; never emit that date again.
+            if (i > 0 && day < startOfDay(from)) break
             val at = atTime(day, h, m)
             val slot = dayKey(at) + "_" + String.format(Locale.US, "%02d%02d", h, m)
             if (slot != doneSlot) {
@@ -183,7 +197,10 @@ object ReminderRules {
             }
             if (rep == "NONE" || at - earlyMinutes * 60_000L > horizon) break
             // The day after this occurrence; the next date is again counted from the original date.
-            from = startOfDay(day) + DAY_MS
+            from = Calendar.getInstance().apply {
+                timeInMillis = startOfDay(day)
+                add(Calendar.DAY_OF_YEAR, 1)
+            }.timeInMillis
         }
         return out.sortedBy { it.at }
     }

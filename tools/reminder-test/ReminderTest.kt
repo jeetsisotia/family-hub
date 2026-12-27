@@ -45,6 +45,25 @@ private fun oldNextOccurrence(start: Long, repeat: String, now: Long): Long {
 
 fun main() {
     TimeZone.setDefault(TimeZone.getTimeZone("Asia/Kolkata"))
+    // Alarm enumeration uses local calendar dates, not fixed 24-hour offsets.
+    val zone = java.time.ZoneId.of("America/New_York")
+    fun local(y: Int, mo: Int, d: Int, h: Int) =
+        java.time.LocalDateTime.of(y, mo, d, h, 0).atZone(zone).toInstant().toEpochMilli()
+    val autumn = local(2026, 11, 1, 0)
+    check("fall DST adds the next calendar day once", ReminderRules.calendarDates(autumn, autumn + 36 * 3_600_000L, zone).map { it.toString() } ==
+        listOf("2026-11-01", "2026-11-02"))
+    val spring = local(2026, 3, 7, 23)
+    check("spring DST 36-hour window contains three calendar dates", ReminderRules.calendarDates(spring, spring + 36 * 3_600_000L, zone).map { it.toString() } ==
+        listOf("2026-03-07", "2026-03-08", "2026-03-09"))
+    check("zero-length window stays on its date", ReminderRules.calendarDates(spring, spring, zone).size == 1)
+    check("backwards window has no dates", ReminderRules.calendarDates(spring, spring - 1, zone).isEmpty())
+    check("scoped alarm belongs to its owner", ReminderRules.notificationOwnerMatches("a", "family", true, "a"))
+    check("scoped personal alarm can have an empty family", ReminderRules.notificationOwnerMatches("a", "", true, "a"))
+    check("stale account alarm is rejected", !ReminderRules.notificationOwnerMatches("a", "family", true, "b"))
+    check("scoped alarm while signed out is rejected", !ReminderRules.notificationOwnerMatches("a", "family", true, null))
+    check("partial malformed scope is rejected", !ReminderRules.notificationOwnerMatches("a", null, true, "a"))
+    check("legacy alarm behavior is preserved", ReminderRules.notificationOwnerMatches(null, null, false, null))
+
     val jan31 = noon(2026, 1, 31)
 
     // ---- the month-end bug, reproduced with the old code ----
@@ -158,6 +177,21 @@ fun main() {
             t += 3_600_000L
         }
         check("hourly re-planning for 10 days: 11 distinct daily slots", seen.size == 11, seen.size)
+    }
+
+    run {
+        val oldZone = TimeZone.getDefault()
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("America/New_York"))
+            val start = at(2026, 11, 1, 0, 0)
+            val end = start + 36 * 3_600_000L
+            val days = ReminderRules.occurrences(noon(2026, 10, 20), "09:00", "Daily", 0, 15, "", start, end)
+            check("fall DST daily and early alerts occur once per date",
+                days.map { it.slot to it.early } == listOf("20261101_0900" to true, "20261101_0900" to false,
+                    "20261102_0900" to true, "20261102_0900" to false), days)
+            val unknown = ReminderRules.occurrences(noon(2026, 11, 1), "09:00", "Unknown legacy", 0, 0, "", start, end)
+            check("unknown legacy repeat schedules original date once", unknown.map { it.slot } == listOf("20261101_0900"), unknown)
+        } finally { TimeZone.setDefault(oldZone) }
     }
 
     println(if (failures == 0) "ALL PASSED ($checks checks)" else "$failures of $checks FAILED")

@@ -29,12 +29,10 @@ import com.familyhub.app.health.StepTracker
 import com.familyhub.app.ui.common.atTime
 import com.familyhub.app.ui.common.dayKey
 import com.familyhub.app.ui.common.parseTimes
-import com.familyhub.app.ui.modules.DAY_MS
 import com.familyhub.app.ui.modules.bool
 import com.familyhub.app.ui.modules.lng
 import com.familyhub.app.ui.modules.nextOccurrence
 import com.familyhub.app.ui.modules.num
-import com.familyhub.app.ui.modules.startOfDay
 import com.familyhub.app.ui.modules.str
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -179,7 +177,9 @@ object AlarmScheduler {
         val slot: String,
         val hasStock: Boolean,
         /** A repeating reminder: "Done" skips this occurrence only. */
-        val repeating: Boolean = false
+        val repeating: Boolean = false,
+        /** Originating account and active family; preserved when snoozed. */
+        val scope: NavigationScope? = null
     )
 
     private fun docPath(r: Rec, familyId: String, uid: String): String {
@@ -193,9 +193,8 @@ object AlarmScheduler {
     ): List<Planned> {
         val horizon = now + 36 * 3_600_000L
         val out = ArrayList<Planned>()
-        val today = startOfDay(now)
-
         val zone = java.time.ZoneId.systemDefault()
+        val dates = ReminderRules.calendarDates(now, horizon, zone)
         for (m in items.filter { it.str("type") == "medicine" && it["isDeleted"] != true }) {
             // Paused, discontinued and archived medicines never ring (their records and history stay); as-needed ones have no times.
             if (!com.familyhub.app.health.MedicineModel.isActive(m) || com.familyhub.app.health.MedicineModel.isAsNeeded(m)) continue
@@ -203,9 +202,8 @@ object AlarmScheduler {
             val skipped = m["skipped"] as? Map<*, *>
             val path = docPath(m, familyId, uid)
             val unit = com.familyhub.app.health.MedicineModel.unit(m)
-            for (dayOffset in 0..1) {
-                val day = today + dayOffset * DAY_MS
-                val date = java.time.Instant.ofEpochMilli(day).atZone(zone).toLocalDate()
+            for (date in dates) {
+                val day = date.atStartOfDay(zone).toInstant().toEpochMilli()
                 // The start day, last day and repeat pattern (every other day, weekdays, ...) decide which rows are due today.
                 for (row in com.familyhub.app.health.MedicineModel.dueOn(m, zone, date)) {
                     val h = row.time.hour; val min = row.time.minute
@@ -308,7 +306,8 @@ object AlarmScheduler {
                 )
             }
         }
-        return out.sortedBy { it.at }.take(80)
+        val scope = NavigationScope(uid, familyId)
+        return out.sortedBy { it.at }.take(80).map { it.copy(scope = scope) }
     }
 
     fun scheduleAll(
@@ -344,6 +343,19 @@ object AlarmScheduler {
         }
     }
 
+    internal fun scopeOf(intent: Intent): NavigationScope? {
+        val uid = intent.getStringExtra(MainActivity.EXTRA_ROUTE_UID)
+        val family = intent.getStringExtra(MainActivity.EXTRA_ROUTE_FAMILY)
+        return if (!uid.isNullOrBlank() && family != null) NavigationScope(uid, family) else null
+    }
+
+    internal fun ownerMatches(intent: Intent): Boolean = ReminderRules.notificationOwnerMatches(
+        intent.getStringExtra(MainActivity.EXTRA_ROUTE_UID),
+        intent.getStringExtra(MainActivity.EXTRA_ROUTE_FAMILY),
+        intent.hasExtra(MainActivity.EXTRA_ROUTE_UID) || intent.hasExtra(MainActivity.EXTRA_ROUTE_FAMILY),
+        com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid
+    )
+
     private fun pending(ctx: Context, code: Int, p: Planned?): PendingIntent {
         val intent = Intent(ctx, AlarmReceiver::class.java).apply {
             action = "com.familyhub.app.ALARM_$code"
@@ -356,6 +368,10 @@ object AlarmScheduler {
                 putExtra(EXTRA_CODE, code)
                 putExtra(EXTRA_HAS_STOCK, p.hasStock)
                 putExtra(EXTRA_REPEATING, p.repeating)
+                p.scope?.let {
+                    putExtra(MainActivity.EXTRA_ROUTE_UID, it.uid)
+                    putExtra(MainActivity.EXTRA_ROUTE_FAMILY, it.familyId)
+                }
             }
         }
         return PendingIntent.getBroadcast(ctx, code, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -365,7 +381,7 @@ object AlarmScheduler {
 /** Shows the notification when a medicine dose or a reminder is due. */
 class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
-        if (!Notifier.canPost(ctx)) return
+        if (!Notifier.canPost(ctx) || !AlarmScheduler.ownerMatches(intent)) return
         val kind = intent.getStringExtra(AlarmScheduler.EXTRA_KIND).orEmpty()
         if (kind == "medicine_check") {
             // Only remind again if the dose still is not marked as taken.
@@ -378,7 +394,9 @@ class AlarmReceiver : BroadcastReceiver() {
                     try {
                         val doc = if (task.isSuccessful) task.result else null
                         val taken = (doc?.get("taken") as? Map<*, *>)?.get(slot) == true
-                        if (doc != null && doc.exists() && !taken) show(ctx, intent)
+                        val skipped = (doc?.get("skipped") as? Map<*, *>)?.get(slot) == true
+                        if (doc != null && doc.exists() && !taken && !skipped && doc.getBoolean("isDeleted") != true &&
+                            com.familyhub.app.health.MedicineModel.isActive(doc.data.orEmpty())) show(ctx, intent)
                     } finally {
                         pending.finish()
                     }
@@ -392,6 +410,7 @@ class AlarmReceiver : BroadcastReceiver() {
     }
 
     private fun show(ctx: Context, intent: Intent) {
+        if (!AlarmScheduler.ownerMatches(intent)) return
         Notifier.ensureChannels(ctx)
         val code = intent.getIntExtra(AlarmScheduler.EXTRA_CODE, 0)
         val kind = intent.getStringExtra(AlarmScheduler.EXTRA_KIND).orEmpty()
@@ -410,7 +429,7 @@ class AlarmReceiver : BroadcastReceiver() {
                 isMedicine -> "health_hub"
                 kind == "event" -> "calendar"
                 else -> "reminders"
-            }, code))
+            }, code, AlarmScheduler.scopeOf(intent)))
             .setAutoCancel(true)
 
         if (isMedicine) {
@@ -443,6 +462,12 @@ class AlarmReceiver : BroadcastReceiver() {
         val i = Intent(ctx, AlarmActionReceiver::class.java).apply {
             this.action = action
             source.extras?.let { putExtras(it) }
+            AlarmScheduler.scopeOf(source)?.let {
+                // Extras are not part of PendingIntent identity, so an action from another account
+                // using the same alarm code cannot overwrite the scope of an old notification action.
+                data = android.net.Uri.Builder().scheme("sarah-notification").authority("alarm-action")
+                    .appendPath(it.uid).appendPath(it.familyId).appendPath(action).build()
+            }
         }
         return PendingIntent.getBroadcast(ctx, requestCode, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }
@@ -457,6 +482,7 @@ class AlarmActionReceiver : BroadcastReceiver() {
     }
 
     override fun onReceive(ctx: Context, intent: Intent) {
+        if (!AlarmScheduler.ownerMatches(intent)) return
         val code = intent.getIntExtra(AlarmScheduler.EXTRA_CODE, 0)
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         // Taken clears its notification only once the dose is recorded; a failed write leaves it to tap again (H2).
@@ -470,6 +496,7 @@ class AlarmActionReceiver : BroadcastReceiver() {
                 // The same idempotent dose operation as Health and SARAH: a replayed or repeated Taken changes nothing.
                 kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
                     try {
+                        if (!AlarmScheduler.ownerMatches(intent)) return@launch
                         com.familyhub.app.health.MedicineDoses.set(FirebaseFirestore.getInstance().document(path), slot, true)
                         nm.cancel(code)
                     } catch (e: Exception) {
@@ -492,6 +519,7 @@ class AlarmActionReceiver : BroadcastReceiver() {
                 val pending = goAsync()
                 kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
                     try {
+                        if (!AlarmScheduler.ownerMatches(intent)) return@launch
                         val ref = FirebaseFirestore.getInstance().document(path)
                         // Without a connection the change is kept on the phone and this never answers, so the button must not wait for it.
                         val saved = ref.update(updates)
@@ -513,7 +541,8 @@ class AlarmActionReceiver : BroadcastReceiver() {
                     path = intent.getStringExtra(AlarmScheduler.EXTRA_PATH).orEmpty(),
                     slot = intent.getStringExtra(AlarmScheduler.EXTRA_SLOT).orEmpty(),
                     hasStock = intent.getBooleanExtra(AlarmScheduler.EXTRA_HAS_STOCK, false),
-                    repeating = intent.getBooleanExtra(AlarmScheduler.EXTRA_REPEATING, false)
+                    repeating = intent.getBooleanExtra(AlarmScheduler.EXTRA_REPEATING, false),
+                    scope = AlarmScheduler.scopeOf(intent)
                 )
                 try {
                     AlarmScheduler.schedule(ctx, am, p)
