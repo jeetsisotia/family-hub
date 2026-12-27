@@ -11,8 +11,8 @@ fun main() {
     val files = root.walkTopDown().filter { it.extension == "kt" }.toList()
     val sched = File(root, "work/AlarmScheduler.kt").readText()
     val chanDef = Regex("NotificationChannel\\(\\s*(CH_\\w+),[^,]+,\\s*NotificationManager\\.(IMPORTANCE_\\w+)").findAll(sched).associate { it.groupValues[1] to it.groupValues[2] }
-    check("nine app channels are defined in one place (Notifier.ensureChannels)", chanDef.size == 9, chanDef.keys)
-    check("actionable channels are HIGH/DEFAULT (alert by default); routine ones LOW/MIN", chanDef["CH_TIMED"] == "IMPORTANCE_HIGH" && chanDef["CH_SAFETY"] == "IMPORTANCE_HIGH" && chanDef["CH_RING"] == "IMPORTANCE_HIGH" && chanDef["CH_ACTIVITY"] == "IMPORTANCE_DEFAULT" && chanDef["CH_STEPS"] == "IMPORTANCE_MIN" && chanDef["CH_LOCATION"] == "IMPORTANCE_LOW")
+    check("ten app channels are defined in one place (Notifier.ensureChannels)", chanDef.size == 10, chanDef.keys)
+    check("actionable channels are HIGH/DEFAULT (alert by default); routine ones LOW/MIN", chanDef["CH_TIMED"] == "IMPORTANCE_HIGH" && chanDef["CH_SAFETY"] == "IMPORTANCE_HIGH" && chanDef["CH_RING"] == "IMPORTANCE_HIGH" && chanDef["CH_ACTIVITY"] == "IMPORTANCE_DEFAULT" && chanDef["CH_STEPS"] == "IMPORTANCE_MIN" && chanDef["CH_LOCATION"] == "IMPORTANCE_LOW" && chanDef["CH_WORKOUT"] == "IMPORTANCE_LOW")
     // channels are not created at application start
     val app = File(root, "FamilyHubApplication.kt").readText() + File(root, "MainActivity.kt").readText()
     println("INFO channels are created lazily by each posting path, not at app start (Application/MainActivity call ensureChannels: ${app.contains("ensureChannels")}); acceptable while every poster ensures them (N-CH-2)")

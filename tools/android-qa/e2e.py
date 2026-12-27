@@ -1671,6 +1671,105 @@ def diary_private(c):
         wipe()
 
 
+def route_recorded(c):
+    """A run recorded from the GPS, also with the screen off; what happens during a pause does not count; totals survive a killed app; one private workout, no position kept."""
+    mine = lambda: [d for d in c.db("items") if d["_id"].startswith("route_")]
+    wipe = lambda: [c.rest("DELETE", f"{'users/' + UID if d['_scope'] == 'private' else 'families/' + FAMILY}/items/{d['_id']}") for d in mine()]
+    speed, place = 3.0, {"m": 0.0}
+
+    def fix(v):
+        out = adb("emu", "geo", "fix", "70.000000", f"{20 + place['m'] / 111195:.7f}", "10", "9", f"{v * 1.94384:.2f}")
+        if "OK" not in out:
+            raise Fail(f"BLOCKED (not a product defect): the emulator did not take a position: {out.strip()[:120]!r}")
+
+    def go(seconds):
+        t0, m0 = time.time(), place["m"]
+        while time.time() - t0 < seconds:
+            place["m"] = m0 + (time.time() - t0) * speed; fix(speed); time.sleep(0.7)
+
+    def pause():
+        """The Pause action of the notification: a page that changes every half second cannot be read or tapped by its label."""
+        adb("shell", "su", "0", "am", "startservice", "-n", f"{PKG}/com.familyhub.app.fitness.RouteService", "-a", "com.familyhub.app.fitness.PAUSE_ROUTE"); time.sleep(2)
+        c.expect("Run (paused)", wait=8)
+
+    def shown():
+        s = c.screen(); hit = [re.fullmatch(r"(\d+\.\d\d) km", n["text"]) for n in s.nodes]
+        got = [float(h.group(1)) * 1000 for h in hit if h]
+        if not got:
+            raise Fail("no distance on the page", s)
+        return got[0]
+
+    kept = lambda: [x for x in adb("shell", "run-as", PKG, "find", "no_backup/routes", "-name", "*.txt").split() if x.endswith(".txt")]
+    clean = lambda: (adb("shell", "am", "force-stop", PKG), adb("shell", "run-as", PKG, "rm", "-rf", "no_backup/routes", "shared_prefs/route_recording.xml"))
+    wipe(); clean(); adb("emu", "sensor", "set", "pressure", "1013.25")
+    adb("shell", "settings", "put", "secure", "location_mode", "3")
+    for p in ("ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION", "POST_NOTIFICATIONS"):
+        adb("shell", "pm", "grant", PKG, f"android.permission.{p}")
+    try:
+        c.launch("gym", extra=AUTH + LIVE_MODULES)
+        c.tap("Plans", exact=True); c.tap_scrolling("Record a walk, run or ride", wait=2)
+        c.tap("Run", exact=True); c.tap("Start", exact=True, wait=1); go(15)
+        adb("shell", "input", "keyevent", "KEYCODE_SLEEP"); go(30)
+        adb("emu", "sensor", "set", "pressure", "1009.65"); go(30)      # 30 m higher
+        if "Recording your run" not in adb("shell", "dumpsys", "notification", "--noredact"):
+            raise Fail("no notification while it records")
+        adb("shell", "input", "keyevent", "KEYCODE_WAKEUP"); adb("shell", "wm", "dismiss-keyguard"); go(3)
+        way = place["m"]; pause(); before = shown(); c.snap("after a minute with the screen off")
+        s = c.screen(); up = [int(m.group(1)) for m in (re.fullmatch(r"About (\d+) m up, 0 m down", n["text"]) for n in s.nodes) if m]
+        if not up or not 24 <= up[0] <= 36:
+            raise Fail(f"30 m up were shown as {up}", s)
+        c.step(f"{way:.0f} m made, most of it with the screen off; {before:.0f} m counted")
+        if abs(before - way) > 40:
+            raise Fail(f"the distance is wrong: {way:.0f} m made, {before:.0f} m counted")
+        for _ in range(4):
+            place["m"] += 200; fix(20); time.sleep(1)
+        c.tap("Go on", exact=True, wait=1); go(20); pause(); after = shown()
+        c.step(f"800 m during the pause, then about 60 m: {before:.0f} -> {after:.0f}")
+        if not before + 20 <= after <= before + 130:
+            raise Fail(f"the pause is not left out: {before:.0f} m before, {after:.0f} m after")
+        # The totals are written when it pauses; the app is then killed.
+        stored = adb("shell", "run-as", PKG, "cat", "shared_prefs/route_recording.xml")
+        # kind; metres; ms without GPS; ms recorded; time of each km; metres up and down: nothing else may be in it.
+        if not re.search(r">RUN;[\d.]+;\d+;\d+;[\d,]*;[\d.,]*<", stored) or re.search(r"\b(lat|lng|lon)\b", stored):
+            raise Fail(f"PRIVACY or loss: unexpected stored recording: {stored[:300]!r}")
+        c.launch("gym", extra=AUTH + LIVE_MODULES); c.tap("Plans", exact=True); c.tap_scrolling("Go on with your recording", wait=2)
+        c.expect("Run (paused)")
+        if shown() != after:
+            raise Fail(f"the recording changed when the app was killed: {after} -> {shown()}")
+        c.tap_scrolling("Finish and save", wait=3)
+        wait_until(lambda: len(mine()) == 1, 20, "the run was not saved exactly once", c)
+        d = mine()[0]; c.step(f"saved: {json.dumps({k: d.get(k) for k in ('activity', 'minutes', 'notes', '_scope')})}")
+        if d["_scope"] != "private" or d.get("activity") != "Run" or f"{after / 1000:.2f} km" not in d.get("notes", "") or {"lat", "lng"} & set(d):
+            raise Fail("the saved run is not what was shown, or not private")
+        if kept():
+            raise Fail(f"PRIVACY: a route was kept although that is off: {kept()}")
+        c.launch("gym", extra=AUTH + LIVE_MODULES); c.tap("Plans", exact=True); c.tap_scrolling("Record a walk, run or ride", wait=2)
+        # Routes are kept only once the owner has decided. RouteLineTest holds the constant; here the page itself is asked.
+        if not c.screen().has("Keep my route on this phone"):
+            c.expect("not where you were", wait=5)
+            if {"lat", "lng", "points", "route"} & set(d) or re.search(r"\b(20\.0\d{3,}|70\.0\d*)", json.dumps(d)):
+                raise Fail(f"PRIVACY: the saved workout holds a place: {sorted(d)}")
+            c.step("no switch, no route file, no place in the saved run"); return
+        # The same again with the route kept on the phone.
+        c.tap("Keep my route on this phone", wait=1); c.tap("Run", exact=True); c.tap("Start", exact=True, wait=1); go(30); pause()
+        c.expect("The route is kept on this phone only"); c.tap_scrolling("Finish and save", wait=3)
+        wait_until(lambda: len(mine()) == 2, 20, "the second run was not saved exactly once", c)
+        if len(kept()) != 1 or len(adb("shell", "run-as", PKG, "cat", kept()[0]).splitlines()) < 5:
+            raise Fail(f"the route was not kept: {kept()}")
+        # The names of all fields, and any made-up coordinate in a value
+        for d in mine():
+            if {"lat", "lng", "points", "route"} & set(d) or re.search(r"\b(20\.0\d{3,}|70\.0\d*)", json.dumps(d)):
+                raise Fail(f"PRIVACY: the saved workout holds a place: {sorted(d)}")
+        c.launch("gym", extra=AUTH + LIVE_MODULES); c.tap("Plans", exact=True); c.tap_scrolling("Record a walk, run or ride", wait=2)
+        c.tap_scrolling("Run, ", exact=False, wait=2); c.expect("Replay"); c.snap("kept route")
+        c.tap_scrolling("Delete this route", wait=2); c.tap("Delete", exact=True, wait=2)
+        if kept():
+            raise Fail("the deleted route is still on the phone")
+        c.step("off: no route kept; on: one route, only on the phone; deleted when asked")
+    finally:
+        adb("shell", "input", "keyevent", "KEYCODE_WAKEUP"); wipe(); clean()
+
+
 def restore_fixture(kind):
     def run(c):
         """Restore from a synthetic backup file through the real Restore screen (picker answered by the debug registry)."""
@@ -1782,6 +1881,7 @@ FIXTURES = [
     ("fixture_report_pdf", "Health", report_pdf_read),
     ("fixture_as_needed", "Health", as_needed_dose),
     ("fixture_diary", "Health", diary_private),
+    ("fixture_route", "Health", route_recorded),
     ("fixture_restore_same", "Life", restore_fixture("same")),
     ("fixture_restore_same_v4", "Life", restore_fixture("same_v4")),
     ("fixture_restore_other_family", "Life", restore_fixture("other")),

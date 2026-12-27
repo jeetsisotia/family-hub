@@ -62,6 +62,18 @@ fun main() {
     check(AsNeeded.doses(mapOf("taken" to mapOf("20261220_0800" to true, "20261221_0800" to false, "bad" to true, "20261399_9999" to true, "20260231_0800" to true)), india) == listOf(AsNeeded.Dose("20261220_0800", ms("2026-12-20T08:00"), null)), "earlier fixed times count, damaged marks do not")
     check(AsNeeded.doses(mapOf("taken" to "x", "takenAt" to 5), india).isEmpty(), "damaged record")
 
+    // The same clock time twice in one day: both doses are kept, each with its own moment
+    val london = ZoneId.of("Europe/London")
+    val home = ms("2026-12-20T10:30"); val there = ms("2026-12-20T10:30", london)
+    val both = take(take(med, home)!!, there, z = london)
+    check(both != null && AsNeeded.doses(both, london).map { it.at } == listOf(there, home), "10:30 in India and 10:30 in London: " + both?.let { AsNeeded.doses(it, london) })
+    check(take(both!!, there, z = london) == null && take(both, home) == null, "the same dose twice is still refused")
+    val second = ms("2026-11-01T01:30", ny) + 3_600_000L
+    check(take(take(med, second - 3_600_000L, z = ny)!!, second, z = ny)?.let { AsNeeded.doses(it, ny).size } == 2, "1:30 twice when the clocks go back")
+    val late = take(take(med, ms("2026-12-20T23:59"))!!, ms("2026-12-20T23:59", london), z = london)
+    check(late != null && (late["taken"] as Map<*, *>).keys == setOf("20261220_2359", "20261221_0000"), "over midnight: ${late?.get("taken")}")
+    check(take(med + ("taken" to mapOf("20261220_1030" to true)), there, z = london) == null, "a mark without a moment is not doubled")
+
     // What is said
     val now = ms("2026-12-20T20:00")
     for ((min, want) in listOf(0L to "just now", 1L to "1 min ago", 59L to "59 min ago", 60L to "1 h ago", 190L to "3 h 10 min ago", 1439L to "23 h 59 min ago", 1440L to "1 day ago", 2880L to "2 days ago", -5L to ""))
