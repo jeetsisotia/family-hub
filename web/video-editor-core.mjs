@@ -2627,7 +2627,7 @@ export function validateColor47(v){
   return Object.freeze({look:v.look,mix:finite(v.mix,0,1,'color mix'),gain:colorTriple(v.gain,.5,2,'color gain'),offset:colorTriple(v.offset,-.25,.25,'color offset'),...(Object.hasOwn(v,'lut')?{lut:validateLut47(v.lut)}:{})});
 }
 const cubeCache47=createWeightedCache64(DECODE_CACHE64_LIMITS.cubeBytes,DECODE_CACHE64_LIMITS.cubeEntries);
-export function clearDecodedCaches64(){matteBytes.clear();cubeCache47.clear();memo99.look=memo99.selective=null;}
+export function clearDecodedCaches64(){matteBytes.clear();cubeCache47.clear();memo99.look=memo99.selective=memo99.layers=null;}
 export function decodedCacheStats64(){return {matte:{bytes:matteBytes.bytes,entries:matteBytes.size},cube:{bytes:cubeCache47.bytes,entries:cubeCache47.size}};}
 function decodedCube47(lut){let a=cubeCache47.get(lut);if(!a){a=new Uint16Array(lut.data.length/4);for(let i=0;i<a.length;i++)a[i]=parseInt(lut.data.slice(i*4,i*4+4),16);if(Object.isFrozen(lut))cubeCache47.set(lut,a,a.byteLength+2*lut.data.length+2*lut.title.length);}return a;}
 export function sampleCube47(lut,r,g,b,decoded=decodedCube47(lut),out=[0,0,0]){
@@ -2653,9 +2653,10 @@ function transformColor47(r0,g0,b0,v,table,out){
 // under its complete input colour: the same bytes as before, only sooner. A
 // colour that lands on a used place replaces it. Each kind keeps one set of
 // changes at a time, and only settings that can no longer change.
-const MEMO99_BITS=20,memo99={look:null,selective:null};
+const MEMO99_BITS=20,memo99={look:null,selective:null,layers:null};
 function colourMemo99(kind,v,pixels){
-  if(!Object.isFrozen(v)||pixels<65536)return null;
+  // A text names its settings completely, so it cannot change either.
+  if(typeof v!=='string'&&!Object.isFrozen(v)||pixels<65536)return null;
   const m=memo99[kind]??(memo99[kind]={v:null,keys:new Int32Array(1<<MEMO99_BITS),values:new Int32Array(1<<MEMO99_BITS)});
   if(m.v!==v){m.keys.fill(-1);m.v=v;}
   return m;
@@ -2873,24 +2874,38 @@ export function colorMaskWeight49(r,g,b,x,y,m,hsl=[0,0,0],selection=null){
   if(m.region){const d=Math.hypot((x-m.x)/m.rx,(y-m.y)/m.ry);weight*=m.feather?1-smooth48(1-m.feather,1,d):d<=1?1:0;}
   return weight;
 }
+// Without a region the place in the picture does not matter, only the colour.
+export function wholeStack99(layers){return layers.length>0&&layers.every(l=>!l.mask.region);}
 export function applyColorStack49(data,w,h,layers,cut=0){
   if(!(data instanceof Uint8ClampedArray)||!Number.isInteger(w)||!Number.isInteger(h)||w<1||h<1||w*h>COLOUR99_PIXELS||data.length!==w*h*4||layers.length>COLOR49_LIMITS.layers+1)throw new Error('Invalid color stack frame.');
   const hsl=[0,0,0],startX=Math.max(0,Math.min(w,Math.ceil(cut*w-.5)));
-  for(const v of layers){
+  const work=layers.map(v=>{
     const m=v.mask,selection=m.selective?selective49(m):null;
-    if(!m.selective&&!m.region&&v.saturation===1){
-      const lut=v.gain.map((gain,k)=>Uint8ClampedArray.from({length:256},(_,i)=>Math.round(255*(i/255+(clampColor47(i/255*gain*v.exposure+v.offset[k])-i/255)*v.mix))));
-      for(let y=0;y<h;y++)for(let x=startX;x<w;x++){const i=4*(y*w+x);if(data[i+3])for(let k=0;k<3;k++)data[i+k]=lut[k][data[i+k]];}continue;
-    }
+    return {v,m,selection,lut:!m.selective&&!m.region&&v.saturation===1?v.gain.map((gain,k)=>Uint8ClampedArray.from({length:256},(_,i)=>Math.round(255*(i/255+(clampColor47(i/255*gain*v.exposure+v.offset[k])-i/255)*v.mix)))):null};
+  });
+  const change=(i,x,y,{v,m,selection,lut})=>{
+    if(lut){data[i]=lut[0][data[i]];data[i+1]=lut[1][data[i+1]];data[i+2]=lut[2][data[i+2]];return;}
+    const r=data[i]/255,g=data[i+1]/255,b=data[i+2]/255,weight=v.mix*colorMaskWeight49(r,g,b,(x+.5)/w,(y+.5)/h,m,hsl,selection);
+    if(!weight)return;
+    const rr=r*v.gain[0]*v.exposure+v.offset[0],gg=g*v.gain[1]*v.exposure+v.offset[1],bb=b*v.gain[2]*v.exposure+v.offset[2],l=.2126*rr+.7152*gg+.0722*bb;
+    data[i]=Math.round(255*(r+(clampColor47(l+(rr-l)*v.saturation)-r)*weight));
+    data[i+1]=Math.round(255*(g+(clampColor47(l+(gg-l)*v.saturation)-g)*weight));
+    data[i+2]=Math.round(255*(b+(clampColor47(l+(bb-l)*v.saturation)-b)*weight));
+  };
+  const memo=wholeStack99(layers)&&work.some(q=>!q.lut)?colourMemo99('layers',JSON.stringify(layers),w*h):null;
+  if(memo){
+    const {keys,values}=memo;
     for(let y=0;y<h;y++)for(let x=startX;x<w;x++){
       const i=4*(y*w+x);if(!data[i+3])continue;
-      const r=data[i]/255,g=data[i+1]/255,b=data[i+2]/255,weight=v.mix*colorMaskWeight49(r,g,b,(x+.5)/w,(y+.5)/h,m,hsl,selection);
-      if(!weight)continue;
-      const rr=r*v.gain[0]*v.exposure+v.offset[0],gg=g*v.gain[1]*v.exposure+v.offset[1],bb=b*v.gain[2]*v.exposure+v.offset[2],l=.2126*rr+.7152*gg+.0722*bb;
-      data[i]=Math.round(255*(r+(clampColor47(l+(rr-l)*v.saturation)-r)*weight));
-      data[i+1]=Math.round(255*(g+(clampColor47(l+(gg-l)*v.saturation)-g)*weight));
-      data[i+2]=Math.round(255*(b+(clampColor47(l+(bb-l)*v.saturation)-b)*weight));
+      const colour=data[i]|data[i+1]<<8|data[i+2]<<16,place=Math.imul(colour,0x9E3779B1)>>>32-MEMO99_BITS;
+      if(keys[place]===colour){const known=values[place];data[i]=known&255;data[i+1]=known>>8&255;data[i+2]=known>>16&255;continue;}
+      for(const step of work)change(i,x,y,step);
+      keys[place]=colour;values[place]=data[i]|data[i+1]<<8|data[i+2]<<16;
     }
+    return data;
+  }
+  for(const step of work)for(let y=0;y<h;y++)for(let x=startX;x<w;x++){
+    const i=4*(y*w+x);if(data[i+3])change(i,x,y,step);
   }return data;
 }
 

@@ -124,6 +124,14 @@ test('remembered selective colours are the calculated ones, also after another c
   for(let i=0;i<parts.length;i+=40000)m.applyColor48Pixels(parts.subarray(i,i+40000),v);
   assert.ok(Buffer.from(whole.buffer).equals(Buffer.from(parts.buffer)));
  }
+ // Colour layers and looks, the same way. A layer with a region depends on the place.
+ const mask={selective:true,hue:30,width:35,softness:.3,satMin:.15,region:false,x:.5,y:.5,rx:.25,ry:.25,feather:.3},layer={gain:[1.1,1,.9],offset:[.02,0,-.01],mix:.8,exposure:1.2,saturation:1.4,mask};
+ const look=m.validateColor47({...m.COLOR47_DEFAULT,look:'warm-film',mix:.7});pixels[43]=0;
+ for(const change of [(d,w,h)=>m.applyColorStack49(d,w,h,[layer,{...layer,saturation:1,mask:{...mask,selective:false}}]),(d,w,h)=>m.applyColorStack49(d,w,h,[{...layer,exposure:.7}]),d=>m.applyColor47Pixels(d,look)])for(let again=0;again<2;again++){
+  const whole=change(pixels.slice(),n*20,n),parts=pixels.slice();for(let i=0;i<parts.length;i+=40000)change(parts.subarray(i,i+40000),100,100);
+  assert.ok(Buffer.from(whole.buffer).equals(Buffer.from(parts.buffer)));
+ }
+ assert.equal(m.wholeStack99([layer]),true);assert.equal(m.wholeStack99([layer,{...layer,mask:{...mask,region:true}}]),false);
  // Settings that can still change are never remembered.
  const open=structuredClone(a);m.applyColor48Pixels(pixels.slice(),open);open.secondary.shift=-90;
  const x=m.applyColor48Pixels(pixels.slice(),open),y=m.applyColor48Pixels(pixels.slice(),m.validateColor48(structuredClone(open)));assert.ok(Buffer.from(x.buffer).equals(Buffer.from(y.buffer)));
