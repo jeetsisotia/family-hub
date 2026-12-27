@@ -687,7 +687,7 @@ function updateClock(){
 }
 // Playing and dragging use the small, quick picture. As soon as it stands still it
 // is drawn again as sharp as this screen shows it. Export is not affected.
-const sharp93={on:false,settling:false,timer:null,cost:Infinity,limit:1440,edge:0,frame:false};
+const sharp93={on:false,settling:false,timer:null,cost:Infinity,limit:1440,edge:0,frame:false,own:1440,refused:null,tried:0,of:null};
 function dragging93(){return typeof visualLayerDrag!=='undefined'&&!!visualLayerDrag||typeof textLayerDrag!=='undefined'&&!!textLayerDrag;}
 function still93(c){
   return !!c&&!(typeof jump93!=='undefined'&&jump93.away)&&typeof editorCore.sharpPreviewEdge93==='function'&&previewQuality66!=='eco'&&previewReady&&!loading&&!busy()&&!sequenceRun&&!document.hidden&&player.paused&&!player.seeking&&player.readyState>=2&&!previewDissolve;
@@ -697,6 +697,16 @@ function glow93(from){
   const c=glow93.canvas??=Object.assign(document.createElement('canvas'),{width:16,height:16}),x=c.getContext('2d',{willReadFrequently:true});if(!x)return 0;
   x.fillStyle='#000';x.fillRect(0,0,16,16);try{x.drawImage(from,0,0,16,16);}catch{return 0;}
   return x.getImageData(0,0,16,16).data.reduce((m,v,i)=>i%4===3?m:Math.max(m,v),0);
+}
+// How large the next picture may be, from how long this one took.
+function judge99(){const x=sharp93;x.of=project();x.tried=x.edge;x.own=editorCore.originalPreviewLimit99(x.edge,x.cost);}
+// One more step towards the original size, when it will not hold up the page.
+// Asked after every drawing: a jump in time can stop the step before it is drawn,
+// and Safari's engine jumps by itself to correct its picture.
+function step99(){
+  if(typeof original99!=='function'||!original99()||!sharp93.on||sharp93.refused===project())return;
+  if(sharp93.of===project()&&sharp93.tried===sharp93.edge&&sharp93.own<=sharp93.edge*1.08)return;
+  const own=projectFrameSize(project(),current(),3840);if(Math.max(own.width,own.height)>sharp93.edge+2)settle93();
 }
 function settle93(again=0){
   if(typeof again!=='number')again=0;
@@ -709,16 +719,24 @@ function settle93(again=0){
     sharp93.on=sharp93.settling=true;
     try{
       const size=previewSize93(project(),current(),previewLowEdge93(project()));
-      if(size.width===canvas.width&&size.height===canvas.height){paint();sharp93.cost=0;return;}
+      if(size.width===canvas.width&&size.height===canvas.height){paint();sharp93.cost=0;step99();return;}
       paint();
-    }finally{sharp93.settling=false;}
+    }finally{sharp93.settling=false;if(typeof syncPreviewQuality66==='function')syncPreviewQuality66();}
+    step99();
   },180);
 }
 function previewLowEdge93(p){
   const base=p.clips.some(clip=>TONE_KEYS.some(k=>clip.grade[k]))?480:editorCore.restorationPreviewEdge?.(p)??960;
   return typeof previewQualityEdge66==='function'?previewQualityEdge66(base):base;
 }
+// Original size: the largest this project allows, and 1440 px where a larger picture was refused.
+// After every change it starts there again: how long the new picture takes is not known yet.
+const original99=()=>typeof previewQuality66!=='undefined'&&previewQuality66==='original'&&typeof editorCore.originalPreviewEdge99==='function';
 function previewSize93(p,c,low){
+  if(original99()){
+    const own=projectFrameSize(p,c,3840),edge=editorCore.originalPreviewEdge99(Math.max(own.width,own.height),low,sharp93.refused===p?1440:Math.max(low,sharp93.of===p?sharp93.own:Math.min(1440,sharp93.own)));
+    sharp93.edge=edge;return projectFrameSize(p,c,edge);
+  }
   const small=projectFrameSize(p,c,low),edge=editorCore.sharpPreviewEdge93(small,canvas.getBoundingClientRect(),window.devicePixelRatio||1,low,Math.max(low,sharp93.limit));
   sharp93.edge=edge;return edge===low?small:projectFrameSize(p,c,edge);
 }
@@ -746,7 +764,7 @@ function resizePreview(c){
     previewFrameOwner=p;if(keen)sharp93.frame=sharp;
   }
   const size=previewFrameSize;
-  if(canvas.width!==size.width||canvas.height!==size.height){canvas.width=size.width;canvas.height=size.height;}
+  if(canvas.width!==size.width||canvas.height!==size.height){canvas.width=size.width;canvas.height=size.height;if(typeof $==='function'&&typeof syncPreviewQuality66==='function')syncPreviewQuality66();}
 }
 function previewQualityEdge66(base){
   if(typeof editorCore.previewEdge66!=='function')return base;
@@ -759,6 +777,10 @@ function syncPreviewQuality66(){
   el.disabled=busy()||loading||!!sequenceRun||!player.paused||typeof editorCore.previewEdge66!=='function';
   const value=current()&&previewReady?canvas.width+' × '+canvas.height+' preview':'Preview only';
   if(info.textContent!==value)info.textContent=value;
+  // Original size says on the picture what is really shown.
+  const tag=$('previewSize99');if(!tag||typeof editorCore.previewSizeText99!=='function')return;
+  const c=current(),own=c&&previewReady&&previewQuality66==='original'?editorCore.previewSizeText99(canvas.width,canvas.height,{width:c.source.width,height:c.source.height},!player.paused):'';
+  if(tag.textContent!==own)tag.textContent=own;tag.hidden=!own;
 }
 // Before / After. The original is drawn on its own canvas above the preview, so
 // the preview, the project, undo, saving and export never notice it.
@@ -854,11 +876,11 @@ function initPreviewQuality66(){
     if(current()&&previewReady&&!loading&&!busy()&&player.paused&&!document.hidden)paint();
   });
   el.addEventListener('change',()=>{
-    if(busy()||loading||sequenceRun||!player.paused||!['auto','detail','eco'].includes(el.value)){el.value=previewQuality66;return;}
+    if(busy()||loading||sequenceRun||!player.paused||!['auto','detail','original','eco'].includes(el.value)){el.value=previewQuality66;return;}
     previewQuality66=el.value;previewFrameOwner=null;
     if(current()&&previewReady&&!document.hidden){
       resizePreview(current());
-      paint();
+      paint();if(previewQuality66==='original')settle93();
     }
     syncPreviewQuality66();
   });
@@ -877,11 +899,14 @@ function paint(){
     const from=performance.now();
     if(canvas.hidden)canvas.width=canvas.width;resizePreview(c);
     const draw=()=>drawFrame(player,canvas,c),show=()=>typeof forScreen93==='function'?forScreen93(draw):draw();
-    if(!show()){if(keen&&sharp93.on){sharp93.on=false;sharp93.cost=Infinity;resizePreview(c);show();}return true;}
-    if(keen){if(sharp93.on&&!dragging93()){sharp93.cost=performance.now()-from;if(sharp93.settling)sharp93.limit=editorCore.sharpPreviewLimit93(sharp93.edge,sharp93.cost);}else if(!sharp93.on)settle93();}
+    if(!show()){if(keen&&sharp93.on){if(typeof original99==='function'&&original99()&&sharp93.edge>1440)sharp93.refused=project();sharp93.on=false;sharp93.cost=Infinity;resizePreview(c);show();}return true;}
+    if(keen){if(sharp93.on&&!dragging93()){sharp93.cost=performance.now()-from;if(sharp93.settling){if(typeof original99==='function'&&original99())judge99();else sharp93.limit=editorCore.sharpPreviewLimit93(sharp93.edge,sharp93.cost);}}else if(!sharp93.on)settle93();if(!sharp93.settling&&typeof step99==='function')step99();}
     if(typeof compare93!=='undefined'&&(compare93.on||compare93.hold)&&!player.paused&&!busy())drawOriginal93(c);
     lastPaintedPreviewTime85=player.currentTime;canvas.hidden=false;updateClock();if(typeof paintMattePreview==='function')paintMattePreview(c);if(typeof paintScope47==='function')paintScope47(c);return true;}
-  catch(e){previewStop();status(errorText(e));return false;}
+  catch(e){
+    // Some effects end below 4K. The picture is then shown at 1440 px, as in the other settings.
+    if(typeof sharp93!=='undefined'&&sharp93.on&&sharp93.edge>1440&&typeof original99==='function'&&original99()&&sharp93.refused!==project()){sharp93.refused=project();return paint();}
+    previewStop();status(errorText(e));return false;}
 }
 function applyPreviewRate(rate){
   // Native pitch preservation where supported; not a guarantee of audio
@@ -915,7 +940,7 @@ const picture93={asked:false,fresh:true,at:0,cost:0,slow:0,small:0};
 function pictureCost93(cost){
   // Far too slow counts double, so the start of a comparison does not stutter for long.
   const x=picture93;x.cost=cost;x.slow=cost>20?x.slow+(cost>40?2:1):0;
-  if(x.slow<3||x.small===360||previewQuality66!=='auto')return;
+  if(x.slow<3||x.small===360||previewQuality66!=='auto'&&previewQuality66!=='original')return;
   x.slow=0;x.small=x.small||Math.max(canvas.width,canvas.height)<=480?360:480;previewFrameOwner=null;
 }
 function pictureRest93(){
@@ -975,6 +1000,7 @@ function explainExport82(issue,seconds=0){
 }
 function projectSeconds82(p){try{return editorCore.buildTimeline(p).duration||0;}catch{return 0;}}
 const noExact92='A changed speed needs exact rendering, which this browser does not have.';
+const noLarge99='A look, colour layer or cross-dissolve above 1280 px needs exact rendering, which this browser does not have. Choose Standard or a smaller size.';
 const exactHere92=()=>[window.VideoEncoder,window.VideoFrame,window.OfflineAudioContext||window.webkitOfflineAudioContext].every(x=>typeof x==='function')&&soundHere99();
 // A browser without any sound encoder (Safari before 26) uses the one in
 // video-aac.mjs, for MP4 only; supportedAudioEncoder53 decides per format.
@@ -987,6 +1013,7 @@ function exportChoice(){
   const choice=exportChoice95();
   // "Long export" would not help a project with light changes, so do not name it.
   if(!choice&&typeof exportIssue51!=='undefined'&&/^Invalid export duration/.test(exportIssue51)&&project().clips.some(c=>c.advancedGrade||TONE_KEYS.some(k=>c.grade[k]))&&projectSeconds82(project())>editorCore.LIMITS.exportSeconds)exportIssue51=longLight95();
+  if(choice?.plan?.large99&&!choice.plan.offline52&&!exactHere92()){if(typeof exportIssue51!=='undefined')exportIssue51=noLarge99;return null;}
   if(!choice?.plan?.light95||choice.plan.offline52)return choice;
   const issue=!exactHere92()?noLight95():choice.plan.duration>editorCore.LIMITS.exportSeconds?longLight95():choice.plan.requirePowerEfficient?lightWord95()[0]+' cannot use power-efficient encoding. Choose Browser-managed.':'';
   if(!issue)return choice;
@@ -4665,7 +4692,7 @@ async function verifyOfflineDecode75(r,plan,signal){
 async function renderExport82(p,plan,mime,signal,onProgress){
   const render=plan.offline52?recordOffline52:plan.segments?recordSequence:recordClip;
   let format=mime.toLowerCase().startsWith('video/mp4')?'mp4':'webm';
-  const onlyExact=plan.exactOnly92||plan.light95;
+  const onlyExact=plan.exactOnly92||plan.light95||plan.large99;
   const exactModule=()=>import('./video-offline-export.mjs');
   // The same edit as a frame-by-frame render with its sound, and which formats
   // this browser can encode that way. Throws when it cannot be done.
@@ -4682,10 +4709,11 @@ async function renderExport82(p,plan,mime,signal,onProgress){
   let tried=null;
   // Only exact rendering corrects a browser that reads tones lighter than stored.
   const lighter93=async()=>{try{return await(await exactModule()).readsLighter93?.()===true;}catch{return false;}};
-  if(!plan.offline52&&!signal.aborted&&!document.hidden&&(editorCore.prefersExact91(plan)||plan.light95||await lighter93())){
+  if(!plan.offline52&&!signal.aborted&&!document.hidden&&(editorCore.prefersExact91(plan)||plan.light95||plan.large99||await lighter93())){
     let exact=null;try{const x=await exactPlan();if(await x.can(format))exact=x.exact;else if(plan.autoFormat87&&(onlyExact||!plainMp4)&&await x.can(format==='mp4'?'webm':'mp4')){exact=x.exact;format=format==='mp4'?'webm':'mp4';}}catch{}
     signalCheck(signal);
     if(plan.light95&&!exact)throw new Error('This device cannot save light changes or advanced colours in this format and size. Choose Automatic or a smaller size, or reset them. No file was saved.');
+    if(plan.large99&&!exact)throw new Error('This device cannot save a look, colour layer or cross-dissolve in this format and size. Choose Automatic, or Standard or a smaller size. No file was saved.');
     if(plan.exactOnly92&&!exact)throw new Error('This device cannot export a changed speed in this format and size. Choose Automatic or a smaller size, or set clips and tracks to 1x. No file was saved.');
     if(exact){
       status((typeof exportAgain93!=='undefined'&&exportAgain93?'The page was left, so the export starts again. ':'')+'Rendering every picture with exact timing. This can take longer than the video. Keep this page open.');
@@ -4695,6 +4723,7 @@ async function renderExport82(p,plan,mime,signal,onProgress){
   }
   // Never record what only exact rendering can mix or draw in time.
   if(plan.light95&&!plan.offline52)throw new Error('Keep this page open and visible to save light changes or advanced colours. No file was saved.');
+  if(plan.large99&&!plan.offline52)throw new Error('Keep this page open and visible to save a look, colour layer or cross-dissolve at this size. No file was saved.');
   if(plan.exactOnly92)throw new Error('Keep this page open and visible to export a changed speed. No file was saved.');
   try{const done=await render(plan,mime,signal,onProgress);return !plan.offline52&&await lighter93()?{...done,lighter93:true}:done;}
   catch(error){

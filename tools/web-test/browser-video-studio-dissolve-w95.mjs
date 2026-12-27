@@ -25,6 +25,7 @@ let at0=0;const cuts=plan.map(([,a,b,s])=>{const t=at0;at0+=(b-a)/s;return t;}),
 const wanted=(i,local)=>{const [,,end,speed]=plan[i-1];return Math.min(149,Math.floor((end+local*speed)*30+.03));};
 try{
  for(const [n,x] of [['left.mp4',0],['right.mp4',324]])ff('-f','lavfi','-i','color=black:s=648x360:r=30:d=5','-f','lavfi','-i','sine=440:d=5','-vf',`format=yuv420p,geq=lum='if(between(X,${x},${x+323}),if(lt(X-${x},36),235,if(bitand(N,pow(2,floor((X-${x})/36)-1)),235,16)),16)':cb=128:cr=128`,'-c:v','libx264','-bf','0','-g','30','-crf','14','-c:a','aac','-shortest',f(n));
+ for(const n of ['left','right'])ff('-i',f(n+'.mp4'),'-t','1.2','-vf','scale=3840:2160:flags=neighbor,setsar=1','-c:v','libx264','-preset','ultrafast','-bf','0','-g','30','-pix_fmt','yuv420p','-c:a','aac',f(n+'4k.mp4'));
  await new Promise((ok,no)=>{server.once('error',no);server.listen(0,'127.0.0.1',ok);});
  const url='http://127.0.0.1:'+server.address().port+'/video-studio.html?studio=new';
  for(const [name,engine] of selectedEngines([['Chromium',chromium],['WebKit',webkit]])){
@@ -70,6 +71,23 @@ try{
      }
      console.log('INFO',name,'file cut',i,row.join(' '));assert.ok(read>=plan[i][4]*30*.6,'too few readable pictures in the file: '+read);
     }
+   }
+   // In 4K: the full size, every picture, and the same pictures of the clip that leaves.
+   if(!off){
+    const big=await page.context().newPage();big.on('pageerror',e=>errors.push(e.message));await big.goto(url);await big.waitForSelector('#stage91');
+    const calm=()=>big.waitForFunction(()=>!document.querySelector('#play').disabled&&!document.querySelector('#editor').disabled,null,{timeout:30000}),put=(id,v)=>big.evaluate(([id,v])=>{const e=document.getElementById(id);if(e.disabled)throw Error(id+' is off');e.value=v;for(const t of ['input','change'])e.dispatchEvent(new Event(t,{bubbles:true}));},[id,String(v)]),tap=id=>big.evaluate(id=>document.getElementById(id).click(),id);
+    for(const [i,n] of ['left4k.mp4','right4k.mp4'].entries()){await big.setInputFiles('#files',f(n));await big.waitForFunction(n=>document.querySelectorAll('#clips li').length===n,i+1);await calm();await put('end',1);await tap('trim');await calm();}
+    await put('visualDissolve',.4);await tap('visualEffectsApply');await calm();
+    await put('exportProfile','uhd');const long=await big.evaluate(()=>[...document.querySelector('#exportEngine52').options].find(o=>/long/i.test(o.textContent)).value);
+    await put('exportEngine52',long);await big.waitForTimeout(400);assert.equal(await big.locator('#export').isDisabled(),true);assert.match(await big.locator('#exportHint').textContent(),/cross-dissolves at up to 1280 px|requires|unavailable/);
+    await put('exportEngine52','realtime');await big.waitForFunction(()=>!document.querySelector('#export').disabled,null,{timeout:15000}).catch(async()=>{throw Error('4K: '+await big.locator('#exportHint').textContent());});
+    const begun=Date.now();await tap('export');const end=await big.waitForFunction(()=>!document.querySelector('#result').hidden?'saved':/No file was saved|failed/i.test(document.querySelector('#status').textContent)?document.querySelector('#status').textContent:null,null,{timeout:150000}).then(x=>x.jsonValue());assert.equal(end,'saved');
+    const wait=big.waitForEvent('download');await tap('download');const got=await wait,saved=f(name+'-4k.'+got.suggestedFilename().split('.').pop());await got.saveAs(saved);
+    const v=JSON.parse(run('ffprobe',['-v','error','-count_frames','-select_streams','v','-show_entries','stream=codec_name,width,height,nb_read_frames','-of','json',saved]).toString()).streams[0];console.log('INFO',name,'4K dissolve',v.codec_name,v.width+' x '+v.height,v.nb_read_frames+' pictures in '+((Date.now()-begun)/1000).toFixed(1)+' s');
+    assert.deepEqual([v.width,v.height,Number(v.nb_read_frames)],[3840,2160,60]);
+    const raw=ff('-i',saved,'-vf','crop=iw:ih/3,scale=18:1:flags=area','-f','rawvideo','-pix_fmt','gray','-'),row=[];
+    for(let k=0;k<12;k++){const n=30+k,seen=number(raw.subarray(n*18,n*18+18),false);if(seen===null)continue;const want=Math.min(35,30+k);row.push(seen);if(Math.abs(seen-want)>1)wrong.push('4K file, picture '+k+': '+seen+' instead of '+want);}
+    console.log('INFO',name,'4K cut',row.join(' '));assert.ok(row.length>=7,'too few readable pictures at 4K: '+row.length);await big.close();
    }
    assert.deepEqual(wrong,[]);assert.deepEqual(errors,[]);console.log('PASS',name,'a clip that fades out plays on and never jumps back');
   }catch(e){failed++;console.log('FAIL',name,String(e.stack).slice(0,1500));}finally{await browser.close();}

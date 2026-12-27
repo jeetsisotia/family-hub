@@ -2,7 +2,7 @@
 // middle of an edit must bring back clips, cuts, titles, sound and pictures.
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
-import {appendFile,copyFile,mkdtemp,readFile,rm} from 'node:fs/promises';
+import {open as openFile,appendFile,copyFile,mkdtemp,readFile,rm} from 'node:fs/promises';
 import {createHash,randomBytes} from 'node:crypto';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -28,15 +28,21 @@ try{
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
  const origin='http://127.0.0.1:'+server.address().port;
  const all=[['Chromium',chromium],['WebKit',webkit]],engines=process.argv.includes('--webkit-only')?all.slice(1):process.argv.includes('--chromium-only')?all.slice(0,1):all;
+ // Two browsers never write the large file to the same disk at the same moment.
+ let turn=Promise.resolve();const alone=async work=>{const before=turn;let done;turn=new Promise(ok=>{done=ok;});await before;try{return await work();}finally{done();}};
  await Promise.all(engines.map(async([name,engine])=>{
   // WebKit stores files only outside Private Browsing, so use a real profile.
   const options={headless:process.env.VIDEO_NATIVE_HEADED!=='1'},phone={viewport:{width:390,height:844},isMobile:true,hasTouch:true};
   const context=await engine.launchPersistentContext(file('profile-'+name),{...options,...phone});
   try{
    const errors=[];
-   const open=async(setup)=>{const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>void d.accept());if(setup)await page.addInitScript(setup);await page.goto(origin+'/video-studio.html');return page;};
+   // Only read when a wait fails: when each write to storage ended and whether pictures were still drawn.
+   const watch=()=>{const w=window.__saves={at:Date.now(),log:[],frames:0,gap:0},T=IDBDatabase.prototype.transaction;let last=w.at;const tick=()=>{const n=Date.now();w.gap=Math.max(w.gap,n-last);last=n;w.frames++;requestAnimationFrame(tick);};requestAnimationFrame(tick);
+    IDBDatabase.prototype.transaction=function(...a){const t=T.apply(this,a),from=Date.now()-w.at;if(a[1]==='readwrite')t.addEventListener('complete',()=>w.log.push([from,Date.now()-w.at]));return t;};};
+   const diskSpeed=async()=>{const t=Date.now(),f=await openFile(file('speed-'+name),'w');try{await f.write(randomBytes(104857600));await f.sync();}finally{await f.close();}return Math.round(1e5/(Date.now()-t));};
+   const open=async(setup)=>{const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>void d.accept());await page.addInitScript(watch);if(setup)await page.addInitScript(setup);await page.goto(origin+'/video-studio.html');return page;};
    const ready=page=>page.waitForFunction(()=>!document.querySelector('#play').disabled,null,{timeout:20000}).catch(async()=>{throw Error('Preview not ready: '+JSON.stringify(await page.evaluate(()=>[...['#status','#draftStatus','#continueInfo90','#autosaveState90','#duration'].map(q=>document.querySelector(q).textContent),document.hidden,document.querySelector('#player').error?.message??null])));});
-   const state=(page,pattern)=>page.waitForFunction(p=>new RegExp(p).test(document.querySelector('#autosaveState90').textContent),pattern,{timeout:15000}).catch(async()=>{throw Error('state is "'+await page.textContent('#autosaveState90')+'", wanted '+pattern);});
+   const state=(page,pattern)=>page.waitForFunction(p=>new RegExp(p).test(document.querySelector('#autosaveState90').textContent),pattern,{timeout:15000}).catch(async()=>{throw Error('state is "'+await page.textContent('#autosaveState90')+'", wanted '+pattern+'; storage writes (from, to ms), frames, longest gap: '+JSON.stringify(await page.evaluate(()=>({...window.__saves,now:Date.now()-window.__saves.at})).catch(()=>null))+'; disk now '+await diskSpeed().catch(e=>e.message)+' MB/s');});
    const settled=async(page,want)=>{for(let i=0;i<60;i++){const s=await saved(page);if(s.projects.length&&want(s))return s;await page.waitForTimeout(150);}assert.fail('Edit was not saved: '+JSON.stringify((await saved(page)).projects.map(p=>[p.revision,p.clips,p.kept.length,p.missing.length])));};
    const parts=text=>{const d=JSON.parse(text);delete d.createdAt;return d;};
 
@@ -106,7 +112,7 @@ try{
    const start=disk();page=await open();
    // Timeline pictures read the file again, so they wait until it is saved.
    await page.evaluate(()=>{window.__early=0;new MutationObserver(()=>{if(document.querySelector('[data-strip98]')&&!/^saved/.test(document.querySelector('#autosaveState90').textContent))window.__early++;}).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['data-strip98']});});
-   await page.setInputFiles('#files',file('large.mp4'));await ready(page);await state(page,'^saved');await page.waitForTimeout(1500);assert.equal(await page.evaluate(()=>window.__early),0,'timeline pictures were made before the edit was saved');assert.ok(disk()>=start+LARGE-5,'the large file is on disk');
+   await alone(async()=>{await page.setInputFiles('#files',file('large.mp4'));await ready(page);await state(page,'^saved');});await page.waitForTimeout(1500);assert.equal(await page.evaluate(()=>window.__early),0,'timeline pictures were made before the edit was saved');assert.ok(disk()>=start+LARGE-5,'the large file is on disk');
    await page.reload();await page.locator('#continue90').waitFor({state:'visible'});
    // The saved copy is the same file, byte for byte.
    const kept=await page.evaluate(async()=>{const s=await(await import('/video-autosave.mjs')).openAutosave90(),[row]=await s.list(),[f]=(await s.media(row.id)).values(),out=[f.size];s.close();
