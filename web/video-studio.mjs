@@ -975,7 +975,10 @@ function explainExport82(issue,seconds=0){
 }
 function projectSeconds82(p){try{return editorCore.buildTimeline(p).duration||0;}catch{return 0;}}
 const noExact92='A changed speed needs exact rendering, which this browser does not have.';
-const exactHere92=()=>[window.VideoEncoder,window.VideoFrame,window.AudioEncoder,window.AudioData,window.OfflineAudioContext||window.webkitOfflineAudioContext].every(x=>typeof x==='function');
+const exactHere92=()=>[window.VideoEncoder,window.VideoFrame,window.OfflineAudioContext||window.webkitOfflineAudioContext].every(x=>typeof x==='function')&&soundHere99();
+// A browser without any sound encoder (Safari before 26) uses the one in
+// video-aac.mjs, for MP4 only; supportedAudioEncoder53 decides per format.
+function soundHere99(){return typeof window.AudioEncoder==='undefined'||typeof window.AudioEncoder==='function'&&typeof window.AudioData==='function';}
 // Names what is in the way: the light sliders, or only the advanced colours.
 const lightWord95=()=>project().clips.some(c=>TONE_KEYS.some(k=>c.grade[k]))?['Light changes','the light sliders']:['Advanced colours','Advanced colour'];
 const longLight95=()=>lightWord95()[0]+' can be saved in projects of up to '+editorCore.LIMITS.exportSeconds+' seconds for now. Shorten the project or reset '+lightWord95()[1]+'.';
@@ -1004,7 +1007,7 @@ function exportChoice95(){
   if(offline){try{
     if(!settings||typeof window.VideoEncoder!=='function'||typeof window.VideoFrame!=='function')throw new Error('Offline WebCodecs is unavailable in this browser.');
     if(!offlineAudio&&editorCore.hasAudioEdits(p))throw new Error('This offline mode does not support these audio edits. Choose Offline WebCodecs (mixed audio) or real-time export.');
-    if(offlineAudio&&(!(window.OfflineAudioContext||window.webkitOfflineAudioContext)||typeof window.AudioEncoder!=='function'||typeof window.AudioData!=='function'))throw new Error('Offline audio encoding is unavailable in this browser.');
+    if(offlineAudio&&(!(window.OfflineAudioContext||window.webkitOfflineAudioContext)||!soundHere99()||typeof window.AudioEncoder!=='function'&&settings.format==='webm'))throw new Error('Offline audio encoding is unavailable in this browser.');
     if(settings.encoder==='efficient')throw new Error('Power-efficient reporting is for real-time encoding. Choose Browser-managed and an offline hardware preference.');
     const base=offlineAudio?editorCore.offlineAudioPlan53(p):editorCore.sequenceRenderPlan(p);
     if(base.segments.length>editorCore.AUDIO_EXPORT_LIMITS.segments)throw new Error('Export supports up to 32 video clips.');
@@ -1834,13 +1837,49 @@ let plainMp4Here98=null;
 async function askPlainMp4_98(w=window){
   if(typeof w.MediaRecorder?.isTypeSupported==='function'&&w.MediaRecorder.isTypeSupported('video/mp4;codecs="avc1.42E01E,mp4a.40.2"'))return true;
   const can=async(E,config)=>{try{return !!(await E.isConfigSupported(config)).supported;}catch{return false;}};
-  return await can(w.VideoEncoder,{codec:'avc1.42E01E',width:640,height:360,bitrate:1e6,framerate:30})&&await can(w.AudioEncoder,{codec:'mp4a.40.2',sampleRate:48000,numberOfChannels:2,bitrate:128000});
+  return await can(w.VideoEncoder,{codec:'avc1.42E01E',width:640,height:360,bitrate:1e6,framerate:30})&&(w.AudioEncoder===undefined||await can(w.AudioEncoder,{codec:'mp4a.40.2',sampleRate:48000,numberOfChannels:2,bitrate:128000}));
 }
 function syncFormatNote98(choice){
   const note=$('formatNote98');if(!note)return;
   if(choice&&plainMp4Here98===null){plainMp4Here98=true;void askPlainMp4_98().then(ok=>{plainMp4Here98=ok;if(!ok)syncFormatNote98(exportChoice());});}
   // An untouched copy keeps its own format, and WebM can be somebody's choice.
   note.hidden=plainMp4Here98!==false||!choice||choice.mode==='original'||$('exportFormat51')?.value==='webm';
+}
+// Says before saving what the chosen size or 60 FPS cannot add. The real rate is
+// read from the file once, and only when 60 FPS is chosen.
+// One file at a time, never while saving, and stopped when 60 FPS or the clip is gone.
+const rates99=new Map();let rateRead99=null;
+function readRate99(files){
+  const off=typeof busy==='function'&&busy();
+  if(rateRead99&&(off||files.get(rateRead99.id)!==rateRead99.file))rateRead99.controller.abort();
+  if(rateRead99||off)return;
+  const next=[...files].find(([id,file])=>rates99.get(id)?.file!==file);if(!next)return;
+  const [id,file]=next,read=rateRead99={id,file,controller:new AbortController()};
+  const done=times=>{
+    rateRead99=null;
+    if(!read.controller.signal.aborted&&sources.get(id)?.file===file){
+      let first=Infinity,last=-Infinity;for(const t of times??[]){first=Math.min(first,t);last=Math.max(last,t);}
+      rates99.set(id,{file,rate:last>first?(times.length-1)/(last-first):0});
+    }
+    syncSizeNote99(exportChoice());
+  };
+  void pictureTimes92(id,read.controller.signal).then(done,()=>done(null));
+}
+function syncSizeNote99(choice){
+  const note=$('sizeNote99');if(!note||typeof editorCore.exportNotes99!=='function')return;
+  const plan=choice?.plan,p=project(),known=new Map(),files=new Map();
+  if(plan?.fps===60)for(const c of p.clips){const id=c.source.id,file=sources.get(id)?.file;if(file)files.set(id,file);}
+  for(const id of rates99.keys())if(!sources.has(id))rates99.delete(id);
+  readRate99(files);
+  for(const [id,file] of files){const rate=rates99.get(id);if(rate?.file===file)known.set(id,rate.rate);}
+  const text=plan?editorCore.exportNotes99(p,plan,$('exportProfile')?.value,known).join(' '):'';
+  if(note.textContent!==text)note.textContent=text;note.hidden=!text;
+}
+let left99=null;
+function showLeft99(progress){
+  const note=$('exportLeft99');if(!note||typeof editorCore.exportLeft99!=='function')return;
+  const next=editorCore.exportLeft99(left99,progress,performance.now());left99=next.mark;
+  if(note.textContent!==next.text)note.textContent=next.text;note.hidden=!next.text;
 }
 // Refresh capability controls independently of the inspector fields.
 function syncExportAvailability68(p=project(),block=busy()||loading){
@@ -1854,6 +1893,7 @@ function syncExportAvailability68(p=project(),block=busy()||loading){
     exportHint.textContent=typeof explainExport82==='function'?explainExport82(why,projectSeconds82(p)):why;
   }}
   if(typeof syncFormatNote98==='function')syncFormatNote98(choice);
+  if(typeof syncSizeNote99==='function')syncSizeNote99(choice);
   if(typeof syncExport51==='function')syncExport51(choice,block);
   setButtonText88($('export'),choice?.mode==='original'?'Save original':choice?.mode==='audio'?'Export with audio':choice?.mode==='ramp'?'Export speed ramp (experimental)':choice?.mode==='sequence'?'Export project':choice?.mode==='disk'?'Export to local disk':choice?.mode==='offline'?'Export offline':'Export clip');
 }
@@ -1894,7 +1934,7 @@ function sync(){
   syncAdvancedUI();syncAdvancedPreviewDisplay();syncTimelineEdits();if(typeof syncAudioUI==='function')syncAudioUI();if(typeof syncVisualLayerUI==='function')syncVisualLayerUI();if(typeof syncMotionUI==='function')syncMotionUI();if(typeof syncTextUI==='function')syncTextUI();if(typeof syncTranscriptUI==='function')syncTranscriptUI();if(typeof syncSmartUI==='function')syncSmartUI();if(typeof syncEffectsUI==='function')syncEffectsUI();
   $('limits').textContent='The active project is temporary; save a separate metadata draft to resume later. Clear or leave this page to remove local media. '+(!canColour&&!canTone?'Basic colour rendering is unsupported here. ':'')+(!canTone?'Manual tone rendering is unsupported here. ':'')+
     'No fixed video import byte, duration, source-count or clip-count quota; image layers have separate limits. Device resources and decoding still apply (4096 px source edge). Undo/redo retains 30 edit steps; clear edit history to release removed media. An unchanged single clip can be saved without re-encoding or a fixed byte quota; original metadata is retained. '+(!exportSupport()?'The current settings or browser cannot record the edited canvas with audio. ': 'Experimental edited export: 1–60 sec, up to 32 clips, up to 4K and 60 FPS targets where supported; effects and dissolves use lower resolution limits. Temporary 100 MiB recording buffer for memory safety. Advanced disk mode supports up to 180 sec / 256 MiB without independent audio edits. Preview volume control may vary by browser. ')+
-    'Light sliders and advanced colours are saved by exact rendering, up to 1280 px on the long side. Ordinary speed edits remain preview-only; stepped ramps have a separate experimental export without audio edits. Multi-clip and mixed-audio exports are experimental; review the saved file.';
+    'Light sliders are saved by exact rendering at every size up to 4K; advanced colours up to 1280 px on the long side. Ordinary speed edits remain preview-only; stepped ramps have a separate experimental export without audio edits. Multi-clip and mixed-audio exports are experimental; review the saved file.';
 }
 // Visual timeline state is transient and tied to the exact project and selection.
 let visualOwner=null,visualSelected=null,visualBlocked=null,visualDrag=null,visualScrub=null,visualHandleState=null;
@@ -4630,7 +4670,7 @@ async function renderExport82(p,plan,mime,signal,onProgress){
   // The same edit as a frame-by-frame render with its sound, and which formats
   // this browser can encode that way. Throws when it cannot be done.
   const exactPlan=async()=>{
-    if(typeof window.VideoEncoder!=='function'||typeof window.VideoFrame!=='function'||typeof window.AudioEncoder!=='function'||typeof window.AudioData!=='function'||!(window.OfflineAudioContext||window.webkitOfflineAudioContext))throw new Error('Frame-accurate encoding is unavailable in this browser.');
+    if(typeof window.VideoEncoder!=='function'||typeof window.VideoFrame!=='function'||window.AudioEncoder!==undefined&&(typeof window.AudioEncoder!=='function'||typeof window.AudioData!=='function')||!(window.OfflineAudioContext||window.webkitOfflineAudioContext))throw new Error('Frame-accurate encoding is unavailable in this browser.');
     const exact={...editorCore.timingFallbackPlan82(p,plan),recordingByteLimit:plan.recordingByteLimit},m=await exactModule();
     return {exact,can:async f=>!!(await m.supportedEncoder52(exact,f,'no-preference')&&await m.supportedAudioEncoder53(exact,f))};
   };
@@ -4720,6 +4760,9 @@ async function recordOffline52(plan,mime,signal,onProgress){
 async function recordExact97(plan,mime,signal,onProgress,report){
   editorCore.validateRecordingSize51(plan);
   const mod=await import('./video-offline-export.mjs'),out=document.createElement('canvas');out.width=plan.width;out.height=plan.height;
+  // Light changes read every picture back. Safari's engine is faster when the
+  // picture stays in memory, as in the preview; Chrome is not.
+  if(plan.light95&&!canColour)out.getContext('2d',{willReadFrequently:true});
   let video=null,index=-1,transition=null,disk=null,kept=false,times=null,reader=null,checked=null;const files=new Map(),known=new Map(),back=plan.reverse93?{shown:null}:null;exportExact92=true;
   liveLayers95=plan.segments.some(s=>s.clip.visualLayers?.some(l=>editorCore.isMovingVisualLayer(l)))?openLayers95(plan.width,plan.height,signal):null;
   const close=()=>{reader?.close();reader=null;checked=null;transition?.frames.forEach(f=>f.close());transition=null;if(video)unload(video);video=null;};
@@ -4931,10 +4974,10 @@ async function runExportQueue51(){
       if(!budget.withinBudget){status('Queue paused: free completed result storage or remove the queued job. The snapshot is retained.');break;}
       j=q.next();if(!j)break;
       const controller=new AbortController();exportAbort=controller;
-      $('export-panel').hidden=false;$('progress').value=0;sync();status('Rendering queued export locally. Keep this page open.');
+      $('export-panel').hidden=false;$('progress').value=0;if(typeof showLeft99==='function')showLeft99(0);sync();status('Rendering queued export locally. Keep this page open.');
       try{
         const {plan,mime}=j.choice,available=budget.available;
-        const r=await (typeof exportThroughBreaks92==='function'?exportThroughBreaks92:renderExport82)(j.project,{...plan,recordingByteLimit:available},mime,controller.signal,p=>{if(token===generation){j.progress=p;$('progress').value=p;const el=$('queueProgress51_'+j.id);if(el)el.value=p;}});
+        const r=await (typeof exportThroughBreaks92==='function'?exportThroughBreaks92:renderExport82)(j.project,{...plan,recordingByteLimit:available},mime,controller.signal,p=>{if(token===generation){j.progress=p;$('progress').value=p;if(typeof showLeft99==='function')showLeft99(p);const el=$('queueProgress51_'+j.id);if(el)el.value=p;}});
         if(token!==generation)return;signalCheck(controller.signal);
         q.complete(j,new File([r.blob],'sarah-queued-'+j.id.slice(0,8)+'.'+r.ext,{type:r.blob.type}));j.verification=r.verification??null;j.duration=r.duration;j.timingFallback82=r.timingFallback82===true;status(r.timingFallback82?'Queued video ready to save. It was re-rendered frame by frame because '+(r.unverified88?'the real-time recording could not be verified':'real-time recording could not keep up')+'.':'Queued video ready to save.');
       }catch(e){if(token!==generation)return;q.fail(j,controller.signal.aborted?'Export cancelled. No partial file saved.':errorText(e),controller.signal.aborted);status(j.error+' Queue paused.');break;}
@@ -4967,7 +5010,7 @@ function initExport51(){
       const disk=typeof window.navigator?.storage?.getDirectory==='function'&&typeof window.navigator?.locks?.request==='function';
       const duration=timeline().duration;
       let preset=compatibilityPreset55({duration,recording,disk});
-      if(!preset&&duration<=60&&typeof window.VideoEncoder==='function'&&typeof window.VideoFrame==='function'&&typeof window.AudioEncoder==='function'&&typeof window.AudioData==='function'&&(window.OfflineAudioContext||window.webkitOfflineAudioContext)){
+      if(!preset&&duration<=60&&typeof window.VideoEncoder==='function'&&typeof window.VideoFrame==='function'&&soundHere99()&&(window.OfflineAudioContext||window.webkitOfflineAudioContext)){
         // Probe both encoders against the actual bounded render plan before
         // modifying settings. The compatibility action never drops audio.
         const settings=editorCore.exportSettings51({profile:'compact',format:'auto',fps:30,bitrate:0,audioBitrate:128000,encoder:'auto',mode:'encode'});
@@ -5038,13 +5081,13 @@ $('export').onclick=async()=>{
   const controller=new AbortController();exportAbort=controller;const token=generation;
   const wake=typeof requestExportWake66==='function'?requestExportWake66():null;
   const {plan,mime}=choice;
-  $('export-panel').hidden=false;$('progress').value=0;sync();status(choice.mode==='disk'?'Recording directly to temporary local storage. Keep this page open.':choice.mode==='offline'?(plan.offlineAudio53?'Encoding mixed audio and video locally. Keep this page open.':'Encoding video-only frames locally. Keep this page open.'):choice.mode==='audio'?'Mixing and recording audio locally. Keep this page open.':'Recording the video locally. Keep this page open.');
+  $('export-panel').hidden=false;$('progress').value=0;if(typeof showLeft99==='function')showLeft99(0);sync();status(choice.mode==='disk'?'Recording directly to temporary local storage. Keep this page open.':choice.mode==='offline'?(plan.offlineAudio53?'Encoding mixed audio and video locally. Keep this page open.':'Encoding video-only frames locally. Keep this page open.'):choice.mode==='audio'?'Mixing and recording audio locally. Keep this page open.':'Recording the video locally. Keep this page open.');
   try{
     const stored=typeof exportQueue51!=='undefined'&&exportQueue51?exportQueue51.bytes():0;
     const budget=plan.export51?editorCore.exportBudget65(plan,stored):null;
     const available=budget?.available??LIMITS.recordingBytes-stored;
     if(available<1||budget&&!budget.withinBudget)throw new Error('Insufficient export buffer. Remove saved queue results or reduce bitrate.');
-    const r=await (typeof exportThroughBreaks92==='function'?exportThroughBreaks92:renderExport82)(project(),{...plan,recordingByteLimit:available},mime,controller.signal,p=>{$('progress').value=p;});
+    const r=await (typeof exportThroughBreaks92==='function'?exportThroughBreaks92:renderExport82)(project(),{...plan,recordingByteLimit:available},mime,controller.signal,p=>{$('progress').value=p;if(typeof showLeft99==='function')showLeft99(p);});
     if(token!==generation||controller.signal.aborted){if(r.release)resultCleanup54=r.release().catch(()=>{});return;}
     resultRelease54=r.release??null;
     const file=new File([r.blob],'sarah-video-edited.'+r.ext,{type:r.blob.type});
@@ -5074,7 +5117,7 @@ async function reverseClip93(){
   if(busy()||loading||!previewReady||document.hidden)return;
   const c=current(),box=$('reverseJob93'),bar=$('reverseProgress93'),token=generation;if(!c)return;
   const problem=editorCore.reverseProblem93(c);if(problem){status(problem);return;}
-  if(typeof window.VideoEncoder!=='function'||typeof window.AudioEncoder!=='function'){status('This browser cannot make a reversed copy. Try a current Safari, Chrome or Edge.');return;}
+  if(typeof window.VideoEncoder!=='function'||!soundHere99()){status('This browser cannot make a reversed copy. Try a current Safari, Chrome or Edge.');return;}
   previewStop();discardResult();const p=project(),controller=new AbortController(),signal=controller.signal;exportAbort=controller;
   const wake=typeof requestExportWake66==='function'?requestExportWake66():null;let url=null,probe=null,next=null;
   bar.value=0;box.hidden=false;sync();status('Making a reversed copy. This can take longer than the clip. Keep this page open.');
