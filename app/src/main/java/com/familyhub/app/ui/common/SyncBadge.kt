@@ -21,7 +21,7 @@ import com.familyhub.app.data.remote.SyncMath
 import com.familyhub.app.data.remote.SyncStatus
 
 /**
- * Offline or still-syncing notice. Hidden when everything is saved, unless [always] (Settings shows it always).
+ * Offline or still-syncing notice. Hidden when no open list reports pending changes, unless [always] (Settings shows it always).
  */
 @Composable
 fun SyncBadge(modifier: Modifier = Modifier, always: Boolean = false) {

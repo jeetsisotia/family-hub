@@ -122,7 +122,7 @@ fun HomeDashboardScreen(
             }
         }
 
-        // Offline or changes still on their way to the server (hidden when everything is saved).
+        // Offline or pending changes reported by open lists (hidden when no pending changes are reported).
         item { com.familyhub.app.ui.common.SyncBadge() }
 
         item {
