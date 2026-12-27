@@ -2588,8 +2588,8 @@ export function restorationPreviewEdge(p){
 
 // W47 SDR color pipeline. LUTs store a bounded 16-bit quantized cube, red
 // fastest, in draft-safe hex. No code, source pixels, or remote URLs.
-// Colour work on whole pictures goes up to Full HD, also square and upright.
-const COLOUR99_PIXELS=1920*1920;
+// Colour work on whole pictures goes up to 4K, also square and upright.
+const COLOUR99_PIXELS=3840*2160;
 export const COLOR47_LOOKS=Object.freeze(['none','warm-film','cool-teal','soft-film','monochrome']);
 export const COLOR47_DEFAULT=Object.freeze({look:'none',mix:1,gain:Object.freeze([1,1,1]),offset:Object.freeze([0,0,0])});
 export const LUT47_LIMITS=Object.freeze({size:33,textBytes:4*1024*1024});
@@ -2627,7 +2627,7 @@ export function validateColor47(v){
   return Object.freeze({look:v.look,mix:finite(v.mix,0,1,'color mix'),gain:colorTriple(v.gain,.5,2,'color gain'),offset:colorTriple(v.offset,-.25,.25,'color offset'),...(Object.hasOwn(v,'lut')?{lut:validateLut47(v.lut)}:{})});
 }
 const cubeCache47=createWeightedCache64(DECODE_CACHE64_LIMITS.cubeBytes,DECODE_CACHE64_LIMITS.cubeEntries);
-export function clearDecodedCaches64(){matteBytes.clear();cubeCache47.clear();}
+export function clearDecodedCaches64(){matteBytes.clear();cubeCache47.clear();memo99.v=memo99.key=memo99.value=null;}
 export function decodedCacheStats64(){return {matte:{bytes:matteBytes.bytes,entries:matteBytes.size},cube:{bytes:cubeCache47.bytes,entries:cubeCache47.size}};}
 function decodedCube47(lut){let a=cubeCache47.get(lut);if(!a){a=new Uint16Array(lut.data.length/4);for(let i=0;i<a.length;i++)a[i]=parseInt(lut.data.slice(i*4,i*4+4),16);if(Object.isFrozen(lut))cubeCache47.set(lut,a,a.byteLength+2*lut.data.length+2*lut.title.length);}return a;}
 export function sampleCube47(lut,r,g,b,decoded=decodedCube47(lut),out=[0,0,0]){
@@ -2755,11 +2755,28 @@ function compile48(v){
   c={curves,wheels,wheelActive};if(Object.isFrozen(v))cache48.set(v,c);return c;
 }
 export function colorAdjust48Active(v){return !!(v&&(v.secondary.enabled||v.skin.amount||CURVE48_CHANNELS.some(k=>v.curves[k].some((q,i)=>q!==curveDefault48[i]))||WHEEL48_TONES.some(k=>v.wheels[k].amount||v.wheels[k].lift)));}
+// Selective colour and skin tone cost far more than any other colour change, and
+// a video repeats its colours from picture to picture. So each result is kept
+// under its complete input colour: the same bytes as before, only sooner. A colour
+// that lands on a used place replaces it. One set of changes is kept at a time.
+const MEMO99_BITS=20,memo99={v:null,key:null,value:null};
+function colourMemo99(v,pixels){
+  if(!Object.isFrozen(v)||pixels<65536)return null;
+  if(!memo99.key){memo99.key=new Int32Array(1<<MEMO99_BITS);memo99.value=new Int32Array(1<<MEMO99_BITS);memo99.v=null;}
+  if(memo99.v!==v){memo99.key.fill(-1);memo99.v=v;}
+  return memo99;
+}
 export function applyColor48Pixels(data,v){
   if(!(data instanceof Uint8ClampedArray)||data.length%4||data.length>COLOUR99_PIXELS*4)throw new Error('Invalid secondary color frame.');
   if(!colorAdjust48Active(v))return data;
   const {curves,wheels,wheelActive}=compile48(v),origin=[0,0,0],hsl=[0,0,0],rgb=[0,0,0],sec=v.secondary,skin=v.skin,selective=sec.enabled||skin.amount;
+  const memo=selective?colourMemo99(v,data.length/4):null,keys=memo?.key,values=memo?.value;
   for(let i=0;i<data.length;i+=4){
+    let colour=0,place=0;
+    if(memo){
+      colour=data[i]|data[i+1]<<8|data[i+2]<<16;place=Math.imul(colour,0x9E3779B1)>>>32-MEMO99_BITS;
+      if(keys[place]===colour){const known=values[place];data[i]=known&255;data[i+1]=known>>8&255;data[i+2]=known>>16&255;continue;}
+    }
     if(selective)rgbToHsl48(data[i]/255,data[i+1]/255,data[i+2]/255,origin);
     let r=curves[0][data[i]],g=curves[1][data[i+1]],b=curves[2][data[i+2]];
     if(wheelActive){const l=.2126*r+.7152*g+.0722*b,sh=Math.max(0,1-2*l),hi=Math.max(0,2*l-1),mid=1-Math.abs(2*l-1);
@@ -2775,6 +2792,7 @@ export function applyColor48Pixels(data,v){
       hslToRgb48(hsl[0],hsl[1],hsl[2],rgb);r=rgb[0];g=rgb[1];b=rgb[2];
     }}
     data[i]=r*255;data[i+1]=g*255;data[i+2]=b*255;
+    if(memo){keys[place]=colour;values[place]=data[i]|data[i+1]<<8|data[i+2]<<16;}
   }return data;
 }
 // Diagnostic mask is from the same input to secondary grading, not the
@@ -3003,10 +3021,10 @@ export function exportFrameLimit51(clips){
   // Light sliders change each pixel by itself and are only saved by exact
   // rendering, so they take longer at 4K but lose no picture.
   // A cross-dissolve only lays one picture over another. Looks, curves and
-  // colour layers also change each pixel by itself, but cost much more, so
-  // Full HD is their limit. Above 1280 px both need exact rendering: large99.
+  // colour layers also change each pixel by itself. Above 1280 px all of them
+  // need exact rendering: large99.
   if(clips.some(c=>c.advancedGrade||c.effects42&&!colourOnly99(c)))return 1280;
-  return clips.some(c=>c.effects42)?1920:EXPORT51_LIMITS.maxEdge;
+  return EXPORT51_LIMITS.maxEdge;
 }
 // Effects that only change colours and their order: no masks, matte or neighbours.
 export function colourOnly99(c){return !!c.effects42&&Object.keys(c.effects42).every(k=>['color47','color48','color49','color50','composite58'].includes(k));}
@@ -3020,7 +3038,8 @@ export function exportNotes99(p,plan,profile,rates=new Map()){
     notes.push('The file will be '+plan.width+' × '+plan.height+', '+(full.width*full.height>EXPORT51_LIMITS.maxPixels?'the largest size possible in this shape.':'not '+name+': the first video has no more detail than that.'));
   }
   if(plan.stream54)notes.push('Longer than 60 seconds: the video is first kept in private storage on this device. Save it before you close or change the project.');
-  if(plan.light95&&Math.max(plan.width,plan.height)>1920)notes.push('Light changes at this size can take several times as long to save as at 1280 px. The time left is shown while saving.');
+  const colours=p.clips.some(c=>c.effects42);
+  if((plan.light95||colours)&&Math.max(plan.width,plan.height)>1920)notes.push((colours?'Colour changes':'Light changes')+' at this size can take several times as long to save as at 1280 px. The time left is shown while saving.');
   if(plan.fps===60){
     // A slower clip shows fewer different pictures a second, a faster one more.
     // Phones film "60" with small gaps, so only clearly lower rates count.
@@ -3066,8 +3085,8 @@ export function advancedExportPlan51(p,plan,settings){
   if(width*height>EXPORT51_LIMITS.maxPixels){const edge=Math.floor(Math.max(width,height)*Math.sqrt(EXPORT51_LIMITS.maxPixels/(width*height)));({width,height}=projectFrameSize(p,p.clips[0],edge));}
   const cap=exportFrameLimit51(p.clips);
   if(Math.max(width,height)>cap){
-    const why=[[c=>c.advancedGrade,'texture, clarity, noise or colour ranges'],[c=>c.effects42&&(cap>1280||!colourOnly99(c)),cap>1280?'a look, curves or colour layers':'a mask, background, sharpening or other effect']].filter(([has])=>p.clips.some(has)).map(x=>x[1]).join(', ');
-    throw new Error('This project has '+why+'. These are saved at up to '+cap+' px. Choose '+(cap>1280?'Full HD':'Standard')+' or a smaller size.');
+    const why=[[c=>c.advancedGrade,'texture, clarity, noise or colour ranges'],[c=>c.effects42&&!colourOnly99(c),'a mask, background, sharpening or other effect']].filter(([has])=>p.clips.some(has)).map(x=>x[1]).join(', ');
+    throw new Error('This project has '+why+'. These are saved at up to '+cap+' px. Choose Standard or a smaller size.');
   }
   // Live recording cannot keep up with these at such sizes, and would hold too
   // many pictures of a dissolve in memory. Only exact rendering may save them.
