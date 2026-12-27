@@ -2553,7 +2553,7 @@ export function restoreMotionPixels(pixels,w,h,v,vector={x:0,y:0}){
 // W66 preview-only policy. Existing effect-specific caps always win;
 // viewport and input modality do not alter the project or export plan.
 export function previewEdge66(base,mode='auto',mobile=false){
-  if(!Number.isFinite(base)||base<2||base>960||!['auto','detail','eco'].includes(mode))throw new Error('Invalid preview quality.');
+  if(!Number.isFinite(base)||base<2||base>960||!['auto','detail','original','eco'].includes(mode))throw new Error('Invalid preview quality.');
   return Math.min(base,mode==='eco'?480:mode==='auto'&&mobile?640:960);
 }
 // A picture that stands still is drawn as large as this screen really shows it.
@@ -2564,6 +2564,11 @@ export function sharpPreviewEdge93(frame,box,ratio=1,low=640,limit=1440){
   const shown=Math.max(frame.width,frame.height)*Math.min(box.width/frame.width,box.height/frame.height)*Math.min(3,ratio),edge=2*Math.ceil(Math.min(1440,limit,shown)/2);
   return edge>low*1.08?edge:low;
 }
+// Original size, chosen by hand: the picture's own size up to 4K, reached in steps,
+// each only when the last one says that the next stays under most milliseconds.
+export function originalPreviewEdge99(own,low,limit){return Number.isFinite(own)&&own>low?Math.max(low,2*Math.floor(Math.min(own,limit)/2)):low;}
+export function originalPreviewLimit99(edge,ms,most=700){return Math.min(3840,Math.max(480,Math.floor(edge*Math.min(2,Math.sqrt(most/Math.max(1,ms))))));}
+export function previewSizeText99(width,height,clip,playing){return (playing?'Playing ':'Shown ')+width+' × '+height+(clip?' · clip '+clip.width+' × '+clip.height:'');}
 // How large the next still picture may be, from how long this one took.
 export function sharpPreviewLimit93(edge,ms){return ms>200?Math.max(320,Math.floor(edge*Math.sqrt(160/ms))):ms<80?Math.min(1440,Math.ceil(edge*1.5)):edge;}
 // Before / After: the clip's own picture, cut, turned and framed as now, and nothing else.

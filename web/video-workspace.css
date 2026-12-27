@@ -150,6 +150,9 @@ html[data-studio=new]{--bg:#0b0b12;--panel:#15151f;--input:#1e1c2b;--border:#343
    very top, and one row of buttons lies under it. Browser bars can leave as little as 200 px. */
 @media(orientation:landscape) and (max-height:520px){
   [data-studio=new]{--side93:clamp(300px,44vw,400px);}
+  /* Without the timeline the picture may be higher, so it also gets the width for it. */
+  [data-studio=new]:has(.stage91[data-noline]){--side93:300px;}
+  [data-studio=new]:has(.stage91[data-noline]) .brand91{display:none;}
   [data-studio=new] body{position:relative;}
   [data-studio=new] #studioMain66{grid-template-columns:minmax(0,1fr) var(--side93);}
   [data-studio=new] .top{position:absolute;z-index:2;top:env(safe-area-inset-top,0px);right:max(env(safe-area-inset-right,0px),calc((100% - var(--workspace-max))/2));width:calc(var(--side93) + 2*var(--gutter));background:none;pointer-events:none;}

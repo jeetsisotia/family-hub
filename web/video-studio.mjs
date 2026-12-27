@@ -687,7 +687,7 @@ function updateClock(){
 }
 // Playing and dragging use the small, quick picture. As soon as it stands still it
 // is drawn again as sharp as this screen shows it. Export is not affected.
-const sharp93={on:false,settling:false,timer:null,cost:Infinity,limit:1440,edge:0,frame:false};
+const sharp93={on:false,settling:false,timer:null,cost:Infinity,limit:1440,edge:0,frame:false,own:1440,refused:null};
 function dragging93(){return typeof visualLayerDrag!=='undefined'&&!!visualLayerDrag||typeof textLayerDrag!=='undefined'&&!!textLayerDrag;}
 function still93(c){
   return !!c&&!(typeof jump93!=='undefined'&&jump93.away)&&typeof editorCore.sharpPreviewEdge93==='function'&&previewQuality66!=='eco'&&previewReady&&!loading&&!busy()&&!sequenceRun&&!document.hidden&&player.paused&&!player.seeking&&player.readyState>=2&&!previewDissolve;
@@ -697,6 +697,11 @@ function glow93(from){
   const c=glow93.canvas??=Object.assign(document.createElement('canvas'),{width:16,height:16}),x=c.getContext('2d',{willReadFrequently:true});if(!x)return 0;
   x.fillStyle='#000';x.fillRect(0,0,16,16);try{x.drawImage(from,0,0,16,16);}catch{return 0;}
   return x.getImageData(0,0,16,16).data.reduce((m,v,i)=>i%4===3?m:Math.max(m,v),0);
+}
+// One more step towards the original size, when it will not hold up the page.
+function step99(){
+  if(typeof original99!=='function'||!original99()||!sharp93.on||sharp93.refused===project()||sharp93.own<=sharp93.edge*1.08)return;
+  const own=projectFrameSize(project(),current(),3840);if(Math.max(own.width,own.height)>sharp93.edge+2)settle93();
 }
 function settle93(again=0){
   if(typeof again!=='number')again=0;
@@ -709,16 +714,23 @@ function settle93(again=0){
     sharp93.on=sharp93.settling=true;
     try{
       const size=previewSize93(project(),current(),previewLowEdge93(project()));
-      if(size.width===canvas.width&&size.height===canvas.height){paint();sharp93.cost=0;return;}
+      if(size.width===canvas.width&&size.height===canvas.height){paint();sharp93.cost=0;step99();return;}
       paint();
-    }finally{sharp93.settling=false;}
+    }finally{sharp93.settling=false;if(typeof syncPreviewQuality66==='function')syncPreviewQuality66();}
+    step99();
   },180);
 }
 function previewLowEdge93(p){
   const base=p.clips.some(clip=>TONE_KEYS.some(k=>clip.grade[k]))?480:editorCore.restorationPreviewEdge?.(p)??960;
   return typeof previewQualityEdge66==='function'?previewQualityEdge66(base):base;
 }
+// Original size: the largest this project allows, and 1440 px where a larger picture was refused.
+const original99=()=>typeof previewQuality66!=='undefined'&&previewQuality66==='original'&&typeof editorCore.originalPreviewEdge99==='function';
 function previewSize93(p,c,low){
+  if(original99()){
+    const own=projectFrameSize(p,c,3840),edge=editorCore.originalPreviewEdge99(Math.max(own.width,own.height),low,sharp93.refused===p?1440:Math.max(low,sharp93.own));
+    sharp93.edge=edge;return projectFrameSize(p,c,edge);
+  }
   const small=projectFrameSize(p,c,low),edge=editorCore.sharpPreviewEdge93(small,canvas.getBoundingClientRect(),window.devicePixelRatio||1,low,Math.max(low,sharp93.limit));
   sharp93.edge=edge;return edge===low?small:projectFrameSize(p,c,edge);
 }
@@ -746,7 +758,7 @@ function resizePreview(c){
     previewFrameOwner=p;if(keen)sharp93.frame=sharp;
   }
   const size=previewFrameSize;
-  if(canvas.width!==size.width||canvas.height!==size.height){canvas.width=size.width;canvas.height=size.height;}
+  if(canvas.width!==size.width||canvas.height!==size.height){canvas.width=size.width;canvas.height=size.height;if(typeof $==='function'&&typeof syncPreviewQuality66==='function')syncPreviewQuality66();}
 }
 function previewQualityEdge66(base){
   if(typeof editorCore.previewEdge66!=='function')return base;
@@ -759,6 +771,10 @@ function syncPreviewQuality66(){
   el.disabled=busy()||loading||!!sequenceRun||!player.paused||typeof editorCore.previewEdge66!=='function';
   const value=current()&&previewReady?canvas.width+' × '+canvas.height+' preview':'Preview only';
   if(info.textContent!==value)info.textContent=value;
+  // Original size says on the picture what is really shown.
+  const tag=$('previewSize99');if(!tag||typeof editorCore.previewSizeText99!=='function')return;
+  const c=current(),own=c&&previewReady&&previewQuality66==='original'?editorCore.previewSizeText99(canvas.width,canvas.height,{width:c.source.width,height:c.source.height},!player.paused):'';
+  if(tag.textContent!==own)tag.textContent=own;tag.hidden=!own;
 }
 // Before / After. The original is drawn on its own canvas above the preview, so
 // the preview, the project, undo, saving and export never notice it.
@@ -854,11 +870,11 @@ function initPreviewQuality66(){
     if(current()&&previewReady&&!loading&&!busy()&&player.paused&&!document.hidden)paint();
   });
   el.addEventListener('change',()=>{
-    if(busy()||loading||sequenceRun||!player.paused||!['auto','detail','eco'].includes(el.value)){el.value=previewQuality66;return;}
+    if(busy()||loading||sequenceRun||!player.paused||!['auto','detail','original','eco'].includes(el.value)){el.value=previewQuality66;return;}
     previewQuality66=el.value;previewFrameOwner=null;
     if(current()&&previewReady&&!document.hidden){
       resizePreview(current());
-      paint();
+      paint();if(previewQuality66==='original')settle93();
     }
     syncPreviewQuality66();
   });
@@ -877,11 +893,14 @@ function paint(){
     const from=performance.now();
     if(canvas.hidden)canvas.width=canvas.width;resizePreview(c);
     const draw=()=>drawFrame(player,canvas,c),show=()=>typeof forScreen93==='function'?forScreen93(draw):draw();
-    if(!show()){if(keen&&sharp93.on){sharp93.on=false;sharp93.cost=Infinity;resizePreview(c);show();}return true;}
-    if(keen){if(sharp93.on&&!dragging93()){sharp93.cost=performance.now()-from;if(sharp93.settling)sharp93.limit=editorCore.sharpPreviewLimit93(sharp93.edge,sharp93.cost);}else if(!sharp93.on)settle93();}
+    if(!show()){if(keen&&sharp93.on){if(typeof original99==='function'&&original99()&&sharp93.edge>1440)sharp93.refused=project();sharp93.on=false;sharp93.cost=Infinity;resizePreview(c);show();}return true;}
+    if(keen){if(sharp93.on&&!dragging93()){sharp93.cost=performance.now()-from;if(sharp93.settling){if(typeof original99==='function'&&original99())sharp93.own=editorCore.originalPreviewLimit99(sharp93.edge,sharp93.cost);else sharp93.limit=editorCore.sharpPreviewLimit93(sharp93.edge,sharp93.cost);}}else if(!sharp93.on)settle93();if(!sharp93.settling&&typeof step99==='function')step99();}
     if(typeof compare93!=='undefined'&&(compare93.on||compare93.hold)&&!player.paused&&!busy())drawOriginal93(c);
     lastPaintedPreviewTime85=player.currentTime;canvas.hidden=false;updateClock();if(typeof paintMattePreview==='function')paintMattePreview(c);if(typeof paintScope47==='function')paintScope47(c);return true;}
-  catch(e){previewStop();status(errorText(e));return false;}
+  catch(e){
+    // Some effects end below 4K. The picture is then shown at 1440 px, as in the other settings.
+    if(typeof sharp93!=='undefined'&&sharp93.on&&sharp93.edge>1440&&typeof original99==='function'&&original99()&&sharp93.refused!==project()){sharp93.refused=project();return paint();}
+    previewStop();status(errorText(e));return false;}
 }
 function applyPreviewRate(rate){
   // Native pitch preservation where supported; not a guarantee of audio
@@ -915,7 +934,7 @@ const picture93={asked:false,fresh:true,at:0,cost:0,slow:0,small:0};
 function pictureCost93(cost){
   // Far too slow counts double, so the start of a comparison does not stutter for long.
   const x=picture93;x.cost=cost;x.slow=cost>20?x.slow+(cost>40?2:1):0;
-  if(x.slow<3||x.small===360||previewQuality66!=='auto')return;
+  if(x.slow<3||x.small===360||previewQuality66!=='auto'&&previewQuality66!=='original')return;
   x.slow=0;x.small=x.small||Math.max(canvas.width,canvas.height)<=480?360:480;previewFrameOwner=null;
 }
 function pictureRest93(){
