@@ -219,6 +219,8 @@ jobs:
           run "Vitals changes between readings (VitalsTrendTest)" $W/vtrend.jar
           (cd tools/health-test && kotlinc $A/health/WorkoutRecords.kt WorkoutRecordsTest.kt -include-runtime -d $W/wrec.jar 2>&1 | grep -v warning || true)
           run "Gym personal records (WorkoutRecordsTest)" $W/wrec.jar
+          (kotlinc $A/health/FoodBarcode.kt tools/health-test/FoodBarcodeTest.kt -include-runtime -d $W/foodbc.jar 2>&1 | grep -v warning || true)
+          run "Food by barcode (FoodBarcodeTest)" $W/foodbc.jar
           (cd tools/safety-test && kotlinc $A/safety/SafetyLogic.kt QaEmergencyCardTest.kt -include-runtime -d $W/qa-ecard.jar 2>&1 | grep -v warning || true)
           run "QA emergency card privacy rules (QaEmergencyCardTest)" $W/qa-ecard.jar
           (cd tools/safety-test && kotlinc QaSafetyAccountIsolationTest.kt -include-runtime -d $W/qa-iso.jar 2>&1 | grep -v warning || true)

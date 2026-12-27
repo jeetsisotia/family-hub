@@ -498,9 +498,9 @@ fun ModuleScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(bottom = 10.dp)) {
                         overview?.invoke()
                         if (def.typeValue == "memory") MemoriesHeader(records, onOpen)
-                        if (showModuleSummary) ModuleHeader(def, records, monthlyBudget, isOwner, onSaveBudget) { rec, fields ->
+                        if (showModuleSummary) ModuleHeader(def, records, monthlyBudget, isOwner, onSaveBudget, { rec, fields ->
                             repo.setFieldsScoped(familyId, uid, def.collection, rec, fields)
-                        }
+                        }) { fields -> save(fields + ("memberName" to userName), null) }
                         if (def.kind == "settle") {
                             key(uid, familyId) {
                                 SettleHeader(records, settlementRoster, ::recordSettlement, canRecordFamily = !viewOnly)
@@ -921,7 +921,9 @@ private fun ModuleHeader(
     isOwner: Boolean,
     onSaveBudget: (Double) -> Unit,
     /** Writes single fields of one record, for steps that are added outside the form. */
-    onFields: suspend (Rec, Map<String, Any?>) -> Unit = { _, _ -> }
+    onFields: suspend (Rec, Map<String, Any?>) -> Unit = { _, _ -> },
+    /** Adds a new record from the fields of a header step, the same way the form does. */
+    onAdd: (Map<String, Any?>) -> Unit = {}
 ) {
     when (def.kind) {
         "finance" -> FinanceHeader(records, monthlyBudget, isOwner, onSaveBudget)
@@ -942,7 +944,14 @@ private fun ModuleHeader(
         "travel" -> TripHeader(records)
         "tax" -> com.familyhub.app.ui.money.TaxYearCard(records)
         "claim" -> com.familyhub.app.ui.money.ClaimCards(records, onFields)
-        "food" -> if (records.isNotEmpty()) {
+        "food" -> {
+          com.familyhub.app.ui.health.FoodBarcodeButton { title, meal, kcal, notes ->
+              onAdd(mapOf("title" to title, "meal" to meal, "kcal" to kcal?.toDouble(), "notes" to notes,
+                  "dateMillis" to java.time.LocalDate.now().atTime(12, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli(),
+                  // Only the person's own, like the form's starting choice.
+                  "visibility" to VIS_PRIVATE))
+          }
+          if (records.isNotEmpty()) {
             val s = com.familyhub.app.health.HealthMath.foodSummary(
                 records.mapNotNull { r -> r.lng("dateMillis")?.let { com.familyhub.app.health.HealthMath.FoodEntry(it, r.num("kcal")) } },
                 System.currentTimeMillis()
@@ -953,6 +962,7 @@ private fun ModuleHeader(
                     (if (s.todayWithoutKcal > 0) " (${s.todayWithoutKcal} item" + (if (s.todayWithoutKcal == 1) "" else "s") + " today without calories)" else "") +
                     ". Not medical or diet advice."
             )
+          }
         }
         "medicine" -> if (records.isNotEmpty()) {
             val now = System.currentTimeMillis()

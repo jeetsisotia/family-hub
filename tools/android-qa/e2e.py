@@ -1775,6 +1775,41 @@ def route_recorded(c):
         adb("shell", "input", "keyevent", "KEYCODE_WAKEUP"); wipe(); clean()
 
 
+def food_barcode(c):
+    """A packaged food by its barcode: a wrong number asks for nothing; the real lookup is saved only after Add, private, with the calories of the amount eaten."""
+    mine = lambda: [d for d in c.db("items") if "Barcode 3017620422003" in str(d.get("notes"))]
+    wipe = lambda: [c.rest("DELETE", f"{'users/' + UID if d['_scope'] == 'private' else 'families/' + FAMILY}/items/{d['_id']}") for d in mine()]
+    wipe()
+    try:
+        c.launch("food", extra=AUTH + LIVE_MODULES); c.tap("Add from a barcode", exact=True, wait=2)
+        c.expect("Only the barcode number is sent", wait=5); c.snap("barcode dialog")
+        c.fill("Barcode number", "3017620422004"); c.tap("Look up", exact=True, wait=2)
+        c.expect("not a complete barcode number", wait=5)
+        c.fill("Barcode number", "3017620422003", clear=True); c.tap("Look up", exact=True, wait=4)
+        found = lambda: c.screen().has("How much you ate")
+        for _ in range(10):
+            if found() or c.screen().has("Could not reach") or c.screen().has("does not know"):
+                break
+            time.sleep(2)
+        if not found():
+            # A public service outside our control: said in the log, not a failure of the app.
+            c.snap("no answer"); c.step("NOT CHECKED: Open Food Facts did not answer from this runner; only the checks before the request ran")
+            return
+        c.snap("found"); c.expect("Data from Open Food Facts")
+        if mine():
+            raise Fail("saved before Add was tapped")
+        per100 = next((int(m.group(1)) for n in c.screen().nodes for m in [re.match(r"(\d+) kcal in 100", n["text"] or "")] if m), None)
+        c.fill("How much you ate (g or ml)", "200"); c.snap("amount"); c.tap("Add to diary", exact=True, wait=3)
+        wait_until(lambda: len(mine()) == 1, 20, "the food was not saved exactly once", c)
+        d = mine()[0]; c.step(f"saved: {json.dumps({k: d.get(k) for k in ('title', 'meal', 'kcal', 'notes', '_scope')})} (screen: {per100} kcal in 100)")
+        if d["_scope"] != "private" or not d.get("title"):
+            raise Fail("the entry is not private, or has no name")
+        if per100 is not None and abs(float(d.get("kcal") or -10) - per100 * 2) > 2:
+            raise Fail(f"the calories are not those of 200: {d.get('kcal')} for {per100} in 100")
+    finally:
+        wipe()
+
+
 def restore_fixture(kind):
     def run(c):
         """Restore from a synthetic backup file through the real Restore screen (picker answered by the debug registry)."""
@@ -1887,6 +1922,7 @@ FIXTURES = [
     ("fixture_as_needed", "Health", as_needed_dose),
     ("fixture_diary", "Health", diary_private),
     ("fixture_route", "Health", route_recorded),
+    ("fixture_food_barcode", "Health", food_barcode),
     ("fixture_restore_same", "Life", restore_fixture("same")),
     ("fixture_restore_same_v4", "Life", restore_fixture("same_v4")),
     ("fixture_restore_other_family", "Life", restore_fixture("other")),
