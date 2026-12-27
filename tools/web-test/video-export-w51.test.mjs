@@ -111,9 +111,9 @@ test('queue runner processes serial snapshots, stops on cancellation, and retain
  q.add('first',project,choice);q.add('second',project,choice);q.add('third',project,choice);
  const events=[],elements=new Map(),ctx={editorCore:m,queue51:()=>q,queueRunning51:false,generation:1,document:{hidden:false},loading:false,exportAbort:null,busy:()=>false,previewStop(){},discardResult(){},pruneSources(){},sync(){},status:v=>events.push(v),
    $:id=>{if(!elements.has(id))elements.set(id,{});return elements.get(id);},LIMITS:m.LIMITS,AbortController,File,signalCheck:s=>{if(s.aborted)throw Error('cancelled');},errorText:e=>e.message,
-   recordClip:async(_plan,_mime,signal,onProgress)=>{events.push('render');onProgress(.5);if(events.filter(e=>e==='render').length===2){ctx.exportAbort.abort();throw Error('cancelled');}return {blob:new Blob(['result'],{type:'video/webm'}),ext:'webm'};}};
+   recordClip:async(_plan,_mime,signal,onProgress)=>{events.push('render');onProgress(.5);if(events.filter(e=>e==='render').length===2){ctx.exportAbort.abort();throw Error('cancelled');}return {blob:new Blob(['result'],{type:'video/mp4'}),ext:'mp4',rate93:25,lost99:' 15 of 90 pictures are missing.'};}};
  runInNewContext(code,ctx);await ctx.runExportQueue51();
- assert.deepEqual(q.jobs.map(j=>j.state),['done','cancelled','queued']);assert.equal(q.jobs[0].result.size,6);assert.equal(q.jobs[1].result,null);assert.equal(q.pins().length,1);assert.equal(ctx.queueRunning51,false);assert.equal(ctx.exportAbort,null);assert.equal(elements.get('export-panel').hidden,true);
+ assert.deepEqual(q.jobs.map(j=>j.state),['done','cancelled','queued']);assert.equal(q.jobs[0].result.size,6);assert.equal(q.jobs[0].actualFormat100,'MP4');assert.match(q.jobs[0].pictureNotice100,/15 of 90 pictures are missing.*25 of the 30 pictures a second/);assert.equal(q.jobs[1].result,null);assert.equal(q.pins().length,1);assert.equal(ctx.queueRunning51,false);assert.equal(ctx.exportAbort,null);assert.equal(elements.get('export-panel').hidden,true);
 });
 test('remembered selective colours are the calculated ones, also after another change was used in between',()=>{
  const set=f=>{const v=structuredClone(m.COLOR48_DEFAULT);f(v);return m.validateColor48(v);},n=300;
