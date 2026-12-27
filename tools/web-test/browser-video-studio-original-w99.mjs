@@ -26,11 +26,11 @@ try{
     const set=(id,v)=>page.evaluate(([id,v])=>{const e=document.getElementById(id);if(e.disabled)throw Error(id+' is off');e.value=String(v);for(const t of ['input','change'])e.dispatchEvent(new Event(t,{bubbles:true}));},[id,v]);
     // How far neighbouring pixels in the middle of the picture lie apart, 0 to 255.
     const now=()=>page.evaluate(()=>{const c=document.querySelector('#preview'),t=document.querySelector('#previewSize99'),d=c.getContext('2d').getImageData(c.width/2-32,c.height/2,64,1).data;let s=0;for(let i=0;i<63;i++)s+=Math.abs(d[i*4]-d[i*4+4]);return {w:c.width,h:c.height,tag:t.hidden?'':t.textContent,fine:Math.round(s/63),status:document.querySelector('#status').textContent};});
-    const until=async(what,ok)=>{let x;for(let i=0;i<80;i++){x=await now();if(ok(x))return x;await page.waitForTimeout(100);}assert.fail(name+' '+n+': '+what+' '+JSON.stringify(x));};
+    const drawn=async what=>console.log('DRAWN',name,n,what,JSON.stringify(await page.evaluate(()=>(window.__p??[]).splice(0))));const until=async(what,ok)=>{await drawn('before '+what);let x;for(let i=0;i<80;i++){x=await now();if(ok(x))return x;await page.waitForTimeout(100);}await drawn('at the end of '+what);assert.fail(name+' '+n+': '+what+' '+JSON.stringify(x));};
     await page.goto(url);await page.waitForSelector('#stage91');await page.setInputFiles('#files',f(n));await page.waitForFunction(()=>!document.querySelector('#play').disabled,null,{timeout:30000});await page.waitForTimeout(700);
     const auto=await now();assert.equal(auto.tag,'','the usual preview carries no numbers');
     await set('previewQuality66','original');const full=await until('not in original size',x=>x.w===w&&x.h===h);
-    assert.equal(full.tag,`Shown ${w} × ${h} · clip ${w} × ${h}`);assert.ok(full.fine>150,'the finest detail is missing: '+full.fine);
+    await drawn('original');assert.equal(full.tag,`Shown ${w} × ${h} · clip ${w} × ${h}`);assert.ok(full.fine>150,'the finest detail is missing: '+full.fine);
     if(w>1920)assert.ok(auto.fine<full.fine-50&&auto.w<w,'the usual preview is smaller: '+JSON.stringify(auto));
     // The numbers lie clear of messages and of the Before / After button.
     const clear=()=>page.evaluate(()=>{const t=document.querySelector('#previewSize99').getBoundingClientRect();return ['#toast91','#compare93'].every(q=>{const r=document.querySelector(q).getBoundingClientRect();return !r.width||r.left>=t.right||r.right<=t.left||r.top>=t.bottom||r.bottom<=t.top;});});
