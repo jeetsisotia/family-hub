@@ -438,7 +438,10 @@ function drawColorStack49(ctx,dest,video,clip,compare=false,forceCPU=false,live=
   const layers=editorCore.colorStackFrame49(clip,video.currentTime,video.videoWidth,video.videoHeight,dest.width,dest.height);
   if(!layers.length){if(live&&$('fx49Backend')){colorBackend49='Not used at this frame';$('fx49Backend').textContent='Renderer: '+colorBackend49+'.';}return;}
   const cut=compare?Number($('fx49Split').value)/100:0;
-  const enableGpu=!forceCPU&&!$('fx49CPU')?.checked;
+  // Above Full HD, reading a picture back from WebGL can cost more than
+  // calculating it here, where repeated colours are remembered.
+  const direct=dest.width*dest.height>1920*1920&&editorCore.wholeStack99?.(layers);
+  const enableGpu=!forceCPU&&!direct&&!$('fx49CPU')?.checked;
   const gpu=enableGpu?renderColorGpu49(dest,layers,cut):null;
   if(gpu){ctx.drawImage(gpu,0,0);colorBackend49='WebGL';}
   else{const im=ctx.getImageData(0,0,dest.width,dest.height);editorCore.applyColorStack49(im.data,dest.width,dest.height,layers,cut);ctx.putImageData(im,0,0);colorBackend49='CPU';}
