@@ -1736,6 +1736,15 @@ def route_recorded(c):
         c.expect("Run (paused)")
         if shown() != after:
             raise Fail(f"the recording changed when the app was killed: {after} -> {shown()}")
+        if c.screen().has("stopped this recording by itself"):
+            raise Fail("a pause made by the person is called a stop by the phone", c.screen())
+        # Closed while it records: at most the last 15 seconds are lost, and the page says who stopped it.
+        c.tap("Go on", exact=True, wait=1); go(20); adb("shell", "am", "force-stop", PKG); time.sleep(1)
+        c.launch("gym", extra=AUTH + LIVE_MODULES); c.tap("Plans", exact=True); c.tap_scrolling("Go on with your recording", wait=2)
+        c.expect("Run (paused)"); c.expect("stopped this recording by itself"); c.snap("stopped by the phone")
+        if shown() < after:
+            raise Fail(f"closing the app took metres away: {after} -> {shown()}")
+        after = shown(); c.step(f"closed while recording: {after:.0f} m are still there, and the page says so")
         c.tap_scrolling("Finish and save", wait=3)
         wait_until(lambda: len(mine()) == 1, 20, "the run was not saved exactly once", c)
         d = mine()[0]; c.step(f"saved: {json.dumps({k: d.get(k) for k in ('activity', 'minutes', 'notes', '_scope')})}")

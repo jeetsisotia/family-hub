@@ -49,6 +49,12 @@ fun main() {
     // A late answer to a save must not wipe a recording that went on, or a new one.
     val service = File(root, "fitness/RouteService.kt").readText(); val late = service.substringAfter("fun saved(").substringBefore("fun delete(")
     check("r.id == saved.id && r.clock == saved.clock" in late && late.indexOf("if (!same) return false") in 1 until late.indexOf("forget("), "a late save checks which recording it was")
+    // Deleting takes a started save out of the log too, and the stored marks go with the recording.
+    val page = File(root, "ui/fitness/RouteScreen.kt").readText(); val del = page.substringAfter("fun delete() {").substringBefore("if (deleting)")
+    check(del.indexOf("RouteRecorder.inLog(") in 0 until del.indexOf("RouteRecorder.delete(") && "deleteScoped" in del, "asked before the marks go, then taken out of the log")
+    check(page.indexOf("RouteRecorder.saving(ctx, r)") in 1 until page.indexOf("env.repo.saveScoped("), "marked before the save is sent")
+    check(listOf("t_", "i_", "ms_", "run_", "s_").all { "remove(\"$it${'$'}uid\")" in service.substringAfter("private fun forget(") }, "every stored mark is removed")
+    check("pause(this, byPhone = true)" in service.substringAfter("override fun onDestroy()") && service.split("byPhone = true").size == 2, "only the phone's own stop is called that")
     // Until the owner decides: no switch, and every write goes through one gate that is shut.
     val writes = Regex("writeText|appendText|mkdirs").findAll(store).count()
     check("const val ALLOWED = false" in store && "= ALLOWED && prefs" in store && "Boolean = if (!ALLOWED) false else try" in store, "routes are not kept yet")

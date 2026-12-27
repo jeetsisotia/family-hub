@@ -33,7 +33,9 @@ import kotlinx.coroutines.flow.StateFlow
 /** One recording of one account. [id] is also the id of the saved workout, so saving twice writes one record. */
 data class RouteRecording(val uid: String, val id: Long, val track: RouteTrack, val clock: RunClock = RunClock(), val gpsOff: Boolean = false,
     /** The person chose to keep the route on this phone. [routeLost] = part of it could not be written. */
-    val keep: Boolean = false, val routeLost: Boolean = false)
+    val keep: Boolean = false, val routeLost: Boolean = false,
+    /** Not paused by the person: the phone closed the app or its service while it recorded. */
+    val stopped: Boolean = false)
 
 /**
  * The walk, run or ride being recorded. It is separate from family location sharing: nothing is sent, and only totals (distance, time, climb,
@@ -51,6 +53,8 @@ object RouteRecorder {
     private fun now() = SystemClock.elapsedRealtime()
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     fun running(uid: String) = current.value?.let { it.uid == uid && it.clock.running } == true
+    /** Some tablets have no GPS receiver; then there is nothing to measure with. */
+    fun hasGps(ctx: Context) = runCatching { LocationManager.GPS_PROVIDER in ctx.getSystemService(LocationManager::class.java)!!.allProviders }.getOrDefault(false)
     fun precise(ctx: Context) = ctx.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
     /** Brings back an unfinished recording, paused. The time while the app was not running is not in it. */
@@ -64,7 +68,7 @@ object RouteRecorder {
             val keep = RouteStore.keeps(ctx, uid, id)
             // The time never goes back behind a place that is already written.
             val end = if (keep) RouteStore.end(ctx, uid, id) else 0L
-            RouteRecording(uid, id, track, RunClock(null, maxOf(p.getLong("ms_$uid", 0L), end)), keep = keep)
+            RouteRecording(uid, id, track, RunClock(null, maxOf(p.getLong("ms_$uid", 0L), end)), keep = keep, stopped = p.getBoolean("run_$uid", false))
         }
     }
 
@@ -76,7 +80,7 @@ object RouteRecorder {
         }
         if (r.clock.running) return true
         login = FirebaseAuth.getInstance().currentUser?.uid
-        current.value = r.copy(clock = r.clock.start(now()), gpsOff = false)
+        current.value = r.copy(clock = r.clock.start(now()), gpsOff = false, stopped = false)
         save(ctx)
         return try {
             ContextCompat.startForegroundService(ctx, Intent(ctx, RouteService::class.java)); true
@@ -86,15 +90,25 @@ object RouteRecorder {
         }
     }
 
-    fun pause(ctx: Context) {
+    fun pause(ctx: Context, byPhone: Boolean = false) {
         val r = current.value ?: return
         if (r.clock.running) {
             val c = r.clock.pause(now())
-            current.value = r.copy(clock = c, track = r.track.pause(c.banked), gpsOff = false)
+            current.value = r.copy(clock = c, track = r.track.pause(c.banked), gpsOff = false, stopped = byPhone)
             save(ctx)
         }
         stopService(ctx)
     }
+
+    /** The newest save that was started; an older one that ends later says nothing. */
+    private var newestSave: RouteRecording? = null
+    fun newest(r: RouteRecording) = newestSave === r
+
+    /** A save has started. It can wait for a connection for days, also after the app was closed, so this is remembered. */
+    fun saving(ctx: Context, r: RouteRecording) { newestSave = r; prefs(ctx).edit().putLong("s_${r.uid}", r.id).apply() }
+
+    /** This recording is, or will be, in the workout log. Deleting it must take it out there too. */
+    fun inLog(ctx: Context, r: RouteRecording) = prefs(ctx).getLong("s_${r.uid}", 0L) == r.id
 
     /**
      * [saved] is in the workout log. Without a connection that answer can come much later, when the person has gone on recording or
@@ -121,7 +135,7 @@ object RouteRecorder {
 
     private fun forget(ctx: Context, uid: String) {
         if (current.value?.uid == uid) { current.value = null; stopService(ctx) }
-        prefs(ctx).edit().remove("t_$uid").remove("i_$uid").remove("ms_$uid").apply()
+        prefs(ctx).edit().remove("t_$uid").remove("i_$uid").remove("ms_$uid").remove("run_$uid").remove("s_$uid").apply()
     }
 
     /** Not up yet: it sees by itself that nothing is running and ends. */
@@ -157,7 +171,8 @@ object RouteRecorder {
 
     internal fun save(ctx: Context) {
         val r = current.value ?: return
-        prefs(ctx).edit().putString("t_${r.uid}", r.track.encode()).putLong("i_${r.uid}", r.id).putLong("ms_${r.uid}", r.clock.elapsed(now())).apply()
+        prefs(ctx).edit().putString("t_${r.uid}", r.track.encode()).putLong("i_${r.uid}", r.id).putLong("ms_${r.uid}", r.clock.elapsed(now()))
+            .putBoolean("run_${r.uid}", r.clock.running || r.stopped).apply()
     }
 }
 
@@ -233,7 +248,7 @@ class RouteService : Service() {
         getSystemService(SensorManager::class.java)?.unregisterListener(air)
         // Android stopped the service itself: the clock must not run on without a distance.
         // (After a pause it is already "not up"; a new start then belongs to the next service.)
-        if (RouteRecorder.up) { RouteRecorder.up = false; RouteRecorder.pause(this) }
+        if (RouteRecorder.up) { RouteRecorder.up = false; RouteRecorder.pause(this, byPhone = true) }
         super.onDestroy()
     }
 
