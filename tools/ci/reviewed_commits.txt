@@ -9,3 +9,4 @@ commit b51d0224c6d796db032a8c628b97bc9cac63463e  # W105-W107; exact diff read by
 commit 9ca9b70ce6e9f4a3793fb90f693a26ca6189c97b  # W108-W109 original; exact diff reviewed by ChatGPT Primary and independent QA, owner-authorized #172; cumulative corrections in b25f89b
 commit c856a43eb2ca899223fa7c1d72bff1cd54aa58ad  # W108-W110 hardening; exact diff reviewed by ChatGPT Primary and independent QA; corrected by b25f89b
 commit b25f89bf95516958b570c2eef3fd19b0ef1f8604  # W108-W110 final cumulative; exact diff reviewed by ChatGPT Primary and independent QA, owner-authorized #172
+commit 40848e323a465a5c57e2de335459ecc1faf3fa83  # Cross-browser poster fixture and CSS; exact diff reviewed by ChatGPT Primary and independent QA, owner-authorized #172
