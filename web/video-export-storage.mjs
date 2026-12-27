@@ -4,6 +4,15 @@ export const EXPORT54_STORAGE=Object.freeze({bytes:256*1024*1024,pendingBytes:8*
 const LOCK='sarah-video-export54',DIRECTORY='sarah-video-export54',FILENAME='recording.tmp';
 const cancelled=()=>new DOMException('Export cancelled.','AbortError');
 const check=signal=>{if(signal?.aborted)throw cancelled();};
+// A browser can expose OPFS yet reject it at runtime in a private or
+// temporary window. Report the failed operation and a safe next step instead
+// of showing an opaque native "unknown transient reason". Never publish a
+// partial output or change the selected export format/size on this path.
+function storageFailure102(stage,error,signal){
+  if(signal?.aborted)return cancelled();
+  const remedy=error?.name==='QuotaExceededError'?'Free browser storage or lower the bitrate and retry.':'Try a normal browser window (not Private Browsing), or for projects up to 60 seconds choose Real-time with audio.';
+  return new Error('Local export storage '+stage+' failed. No file was saved. '+remedy,{cause:error});
+}
 export function waitForStorage54(promise,signal,ms=15000){
   return new Promise((resolve,reject)=>{
     let done=false,timer;
@@ -40,7 +49,7 @@ export class ChunkSpool54{
       await this.writer.write(blob);
     }).catch(error=>{
       if(this.state==='disposed')return;
-      this.failure=new Error('Local export storage write failed. No file was saved.',{cause:error});
+      this.failure=storageFailure102('write',error);
       try{this.onError(this.failure);}catch{}
     }).finally(()=>{this.pendingBytes-=blob.size;this.pendingChunks--;});
   }
@@ -49,10 +58,11 @@ export class ChunkSpool54{
     this.state='finishing';await waitForStorage54(this.tail,signal);check(signal);
     if(this.failure)throw this.failure;if(this.state!=='finishing'||!this.total)throw new Error('Empty or cancelled disk export.');
     // A close in progress must settle before deleting its temporary file.
-    this.closing=Promise.resolve().then(()=>this.writer.close());
+    this.closing=Promise.resolve().then(()=>this.writer.close()).catch(error=>{throw storageFailure102('close',error,signal);});
     await waitForStorage54(this.closing,signal);check(signal);
     if(this.state!=='finishing')throw cancelled();
-    const file=await waitForStorage54(this.handle.getFile(),signal);check(signal);
+    const reading=Promise.resolve().then(()=>this.handle.getFile()).catch(error=>{throw storageFailure102('read',error,signal);});
+    const file=await waitForStorage54(reading,signal);check(signal);
     if(this.state!=='finishing'||file.size!==this.total)throw new Error('Incomplete disk export. No file was saved.');
     this.state='finished';return file.slice(0,file.size,type);
   }
@@ -75,7 +85,8 @@ export async function openDiskExport54({limit,signal,onError,nav=globalThis.navi
   let ready,failed,unlock;
   const opened=new Promise((resolve,reject)=>{ready=resolve;failed=reject;});
   const hold=new Promise(resolve=>{unlock=resolve;});
-  const lockTask=nav.locks.request(LOCK,{ifAvailable:true},async lock=>{
+  let lockTask;
+  try{lockTask=nav.locks.request(LOCK,{ifAvailable:true},async lock=>{
     if(!lock){failed(new Error('Another tab has an active disk export. Save and discard that result first.'));return;}
     let dir,writer,spool;
     const cleanup=async()=>{try{if(dir)await dir.removeEntry(FILENAME);}catch(e){if(e?.name!=='NotFoundError')throw e;}finally{unlock();}};
@@ -90,10 +101,10 @@ export async function openDiskExport54({limit,signal,onError,nav=globalThis.navi
     }catch(error){
       if(writer&&!spool)await Promise.resolve().then(()=>writer.abort()).catch(()=>{});
       try{await cleanup();}catch{}
-      failed(error);
+      failed(storageFailure102('open',error,signal));
     }
-  });
-  Promise.resolve(lockTask).catch(failed);
+  });}catch(error){failed(storageFailure102('lock',error,signal));}
+  Promise.resolve(lockTask).catch(error=>failed(storageFailure102('lock',error,signal)));
   // If cancellation happens before native storage startup finishes, never
   // hand the resulting writer to the caller; clean it when startup settles.
   try{return await waitForStorage54(opened,signal);}catch(error){opened.then(spool=>spool.dispose(),()=>{}).catch(()=>{});throw error;}

@@ -16,7 +16,7 @@ function mockDisk(){
   };
   const dir={async removeEntry(){removed++;if(stored===null)throw new DOMException('missing','NotFoundError');stored=null;},async getFileHandle(){stored=new Blob();return handle;}};
   const nav={storage:{async getDirectory(){return {async getDirectoryHandle(){return dir}};}},locks:{async request(_name,_opts,cb){if(held)return cb(null);held=true;try{return await cb({});}finally{held=false;}}}};
-  return {nav,stats:()=>({held,stored,maxWrites,aborted,removed,closed}),delay:()=>gate=defer(),fail:()=>error=Error('Quota exceeded'),incomplete:()=>shrink=true,orphan:()=>stored=blob('orphan')};
+  return {nav,stats:()=>({held,stored,maxWrites,aborted,removed,closed}),delay:()=>gate=defer(),fail:(cause=Error('Quota exceeded'))=>error=cause,incomplete:()=>shrink=true,orphan:()=>stored=blob('orphan')};
 }
 const flush=()=>new Promise(r=>setImmediate(r));
 test('disk spool serializes chunks, keeps result alive under its lock, and recovers an orphan',async()=>{
@@ -44,8 +44,8 @@ test('backpressure, per-result cap, quota error and incomplete output fail close
   const chunk=new Blob([new Uint8Array(EXPORT54_STORAGE.pendingBytes)]);
   spool.append(chunk);assert.throws(()=>spool.append(blob('x')),/could not keep up/);await spool.dispose();gate.resolve();await flush();
   const capped=await openDiskExport54({nav:fs.nav,limit:2});assert.throws(()=>capped.append(blob('abc')),/limit/);await capped.dispose();await flush();
-  let notified=0;const failed=await openDiskExport54({nav:fs.nav,limit:40,onError:()=>notified++});fs.fail();failed.append(blob('a'));
-  await assert.rejects(failed.finish('video/webm'),/write failed/);assert.equal(notified,1);await failed.dispose();
+  let notified=0;const failed=await openDiskExport54({nav:fs.nav,limit:40,onError:()=>notified++});fs.fail(new DOMException('native quota error','QuotaExceededError'));failed.append(blob('a'));
+  await assert.rejects(failed.finish('video/webm'),/write failed.*Free browser storage/);assert.equal(notified,1);await failed.dispose();
   const other=mockDisk();other.incomplete();const partial=await openDiskExport54({nav:other.nav,limit:40});partial.append(blob('abc'));
   await assert.rejects(partial.finish('video/mp4'),/Incomplete/);await partial.dispose();assert.equal(other.stats().stored,null);
 });
@@ -111,4 +111,47 @@ test('a project over 60 seconds takes the storage way by itself, and only when i
   assert.equal(ask(project(60)),false,'up to 60 seconds nothing changes');assert.equal(ask(project(181)),false);
   assert.equal(ask(project(90),{engine:'offline-audio'}),false,'a chosen engine is never changed');assert.equal(ask(project(90),{storage:false}),false);assert.equal(ask(project(90),{settings:null}),false);
   assert.equal(ask(project(150,{speed:2})),false,'a changed speed');assert.equal(ask(project(90,{},{audioTracks:[]})),false,'added sound');
+});
+
+test('W102 storage API presence does not hide a private-window startup failure; retry releases the lock',async()=>{
+  const fs=mockDisk(),get=fs.nav.storage.getDirectory;
+  const transient=new DOMException('The operation failed for an unknown transient reason','UnknownError');
+  // Safari can report support but deny an operation at any startup step.
+  for(const stage of ['root','directory','writable']){
+    fs.nav.storage.getDirectory=async()=>{
+      if(stage==='root')throw transient;
+      const root=await get();
+      if(stage==='directory')return {getDirectoryHandle:async()=>{throw transient;}};
+      const directory=await root.getDirectoryHandle();
+      return {getDirectoryHandle:async()=>({...directory,getFileHandle:async()=>{
+        const handle=await directory.getFileHandle();
+        return {...handle,createWritable:async()=>{throw transient;}};
+      }})};
+    };
+    await assert.rejects(openDiskExport54({nav:fs.nav,limit:40}),e=>
+      /storage open failed\. No file was saved.*normal browser window.*up to 60 seconds/.test(e.message)&&e.cause===transient);
+    await flush();assert.equal(fs.stats().held,false);assert.equal(fs.stats().stored,null);
+  }
+  fs.nav.storage.getDirectory=get;
+  const spool=await openDiskExport54({nav:fs.nav,limit:40});spool.append(blob('retry'));
+  assert.equal(await (await spool.finish('video/mp4')).text(),'retry');await spool.dispose();
+});
+test('W102 close/read/lock failures are actionable and still reject every partial export',async()=>{
+  const transient=new DOMException('native transient error','UnknownError'),quota=new DOMException('native quota error','QuotaExceededError');
+  for(const stage of ['close','read']){
+    let cleaned=0;
+    const writer={write:async()=>{},close:async()=>{if(stage==='close')throw quota;},abort:async()=>{}};
+    const handle={getFile:async()=>{throw transient;}};
+    const spool=new ChunkSpool54({writer,handle,cleanup:async()=>cleaned++,limit:40});
+    spool.append(blob('abc'));
+    await assert.rejects(spool.finish('video/mp4'),e=>
+      e.cause===(stage==='close'?quota:transient)&&e.message.includes('storage '+stage+' failed. No file was saved.')&&
+      (stage==='close'?/Free browser storage/.test(e.message):/normal browser window/.test(e.message)));
+    await spool.dispose();assert.equal(cleaned,1);
+  }
+  const nav=mockDisk().nav;
+  for(const request of [()=>{throw transient;},()=>Promise.reject(transient)]){
+    nav.locks.request=request;
+    await assert.rejects(openDiskExport54({nav,limit:40}),/storage lock failed\. No file was saved/);
+  }
 });
