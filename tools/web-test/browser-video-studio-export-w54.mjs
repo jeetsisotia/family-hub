@@ -48,10 +48,13 @@ try{
        await page.locator('#export51Controls > summary').click();
        const supported=await page.evaluate(()=>typeof navigator.storage?.getDirectory==='function'&&typeof navigator.locks?.request==='function');
        if(!supported){console.log('SKIP persistent storage or Web Locks unavailable',name,width);await page.close();continue;}
-       await page.locator('#exportEngine52').selectOption('disk');
+       // Wide: nobody chooses the engine, the page takes this way by itself. Narrow: chosen by hand.
+       const byItself=width===1280;if(!byItself)await page.locator('#exportEngine52').selectOption('disk');
+       assert.equal(await page.locator('#exportEngine52').inputValue(),byItself?'realtime':'disk');
        await page.locator('#exportProfile').selectOption('compact');
        await page.locator('#exportBitrate51').fill('0.5');
        await page.locator('#exportBitrate51').dispatchEvent('change');
+       await page.waitForFunction(own=>document.querySelector('#export').textContent.trim()===(own?'Export project':'Export to local disk')&&!document.querySelector('#sizeNote99').hidden&&/Longer than 60 seconds/.test(document.querySelector('#sizeNote99').textContent),byItself,{timeout:10000});
        assert.equal(await page.locator('#exportEnqueue51').isDisabled(),true);
        const absent=()=>page.evaluate(async()=>{
          try{const root=await navigator.storage.getDirectory(),dir=await root.getDirectoryHandle('sarah-video-export54');await dir.getFileHandle('recording.tmp');return false;}
