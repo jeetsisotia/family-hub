@@ -31,7 +31,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        side: [one]
+        side: [390, 1280]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -40,4 +40,14 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright@1.62.1
-      - run: for w in 390 1280; do VIDEO_ENGINE=webkit node tools/web-test/browser-video-studio-export-w54.mjs --width=$w; done
+      - run: |
+          for i in 1 2 3 4; do node -e 'const c=require("child_process").spawn("npx",["playwright","install","chromium","webkit"],{stdio:"inherit",detached:true});const t=setTimeout(()=>{process.kill(-c.pid,"SIGKILL");process.exit(1)},120000);c.on("exit",x=>{clearTimeout(t);process.exit(x??1)})' && exit 0; echo "again"; done; exit 1
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: video-native-tools
+          path: ${{ runner.temp }}/native-tools
+      - run: bash tools/web-test/video-ci-ffmpeg-macos.sh install "$RUNNER_TEMP/native-tools"
+        env:
+          FFMPEG_SHA256: ${{ needs.native-tools.outputs.ffmpeg }}
+          FFPROBE_SHA256: ${{ needs.native-tools.outputs.ffprobe }}
+      - run: VIDEO_ENGINE=webkit node tools/web-test/browser-video-studio-export-w54.mjs --width=${{ matrix.side }}
