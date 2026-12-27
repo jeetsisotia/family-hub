@@ -150,7 +150,49 @@ try{
      const before=[...(await s.media('existing')).keys()].sort(),recent=await s.sweep(),stale=await s.sweep(Date.now()+m.AUTOSAVE90_LIMITS.strayMs+1),after=[...(await s.media('existing')).keys()],revision=(await s.list())[0].revision;
      await s.clear();later.close();s.close();return {cancelled,before,recent,stale,after,revision};
    });
-   assert.deepEqual(later,{cancelled:true,before:['kept','new','second'],recent:0,stale:2,after:['kept'],revision:1});await page.close();
+   assert.deepEqual(later,{cancelled:true,before:['kept','new','second'],recent:0,stale:2,after:['kept'],revision:1});
+   // W105: delay one writer at its estimate, let another store and commit
+   // the same source ID, then ensure the stale writer leaves winning bytes.
+   // Also verify that two in-flight writes cannot overwrite a shared key.
+   const guarded=await page.evaluate(async()=>{const m=await import('/video-autosave.mjs'),s=await m.openAutosave90(indexedDB,{estimate:()=>null});
+     const draft=(...names)=>({text:'t',checksum:'a'.repeat(64),clips:1,sources:names.map(id=>({id,size:3}))}),files=(...pairs)=>new Map(pairs.map(([id,data])=>[id,new File([data],id+'.mp4')]));
+     const stall=()=>{let ready,resume;const entered=new Promise(r=>ready=r),wait=new Promise(r=>resume=r);return {entered,resume,estimate:()=>{ready();return wait;}};};
+     const outcome=p=>p.then(r=>r.row.revision,e=>e.name);
+     await s.save('edit',0,draft('old'),files(['old','old']));
+     const a=stall(),stale=await m.openAutosave90(indexedDB,{estimate:a.estimate});
+     const staleResult=outcome(stale.save('edit',1,draft('old','new'),files(['old','old'],['new','BAD'])));await a.entered;
+     await s.save('edit',1,draft('old','new'),files(['old','old'],['new','WIN']));
+     a.resume(null);const rejected=await staleResult,oldData=await (await s.media('edit')).get('old').text(),newData=await (await s.media('edit')).get('new').text();
+     const b=stall(),c=stall();let n=0;
+     const first=await m.openAutosave90(indexedDB,{estimate:()=>++n===2?b.estimate():null}),second=await m.openAutosave90(indexedDB,{estimate:c.estimate});
+     const secondResult=outcome(second.save('same',0,draft('shared'),files(['shared','BAD'])));await c.entered;
+     const firstResult=outcome(first.save('same',0,draft('shared','other'),files(['shared','WIN'],['other','two'])));await b.entered;
+     c.resume(null);const collision=await secondResult;b.resume(null);const committed=await firstResult;
+     const shared=await (await s.media('same')).get('shared').text(),other=await (await s.media('same')).get('other').text();
+     await s.clear();for(const store of [s,stale,first,second])store.close();return {rejected,oldData,newData,collision,committed,shared,other};
+   });
+   assert.deepEqual(guarded,{rejected:'AutosaveConflict90',oldData:'old',newData:'WIN',collision:'AutosaveConflict90',committed:1,shared:'WIN',other:'two'});
+   // W106: an existing staged key is not the committed file, even when
+   // a previous revision recorded that source as missing.
+   const staged=await page.evaluate(async()=>{const m=await import('/video-autosave.mjs'),s=await m.openAutosave90(indexedDB,{estimate:()=>null}),stores=[s];
+     const draft=(...ids)=>({text:'t',checksum:'a'.repeat(64),clips:1,sources:ids.map(id=>({id,size:3}))}),files=(...pairs)=>new Map(pairs.map(([id,data])=>[id,new File([data],id+'.mp4')]));
+     const outcome=p=>p.then(r=>r.row.revision,e=>e.name),future=()=>Date.now()+m.AUTOSAVE90_LIMITS.strayMs+1;
+     const abandon=async(id,revision,p,f)=>{let active=true;const t=await m.openAutosave90(indexedDB,{estimate:()=>{active=false;return null;}});stores.push(t);return outcome(t.save(id,revision,p,f,{active:()=>active}));};
+     await s.save('edit',0,draft('old','new'),files(['old','old']));
+     const aborted=await abandon('edit',1,draft('old','new'),files(['old','old'],['new','BAD']));
+     const restored=[...(await s.media('edit',{revision:1})).keys()];
+     const conflict=await outcome(s.save('edit',1,draft('old','new'),files(['old','old'],['new','WIN'])));
+     const swept=await s.sweep(future());await s.save('edit',1,draft('old','new'),files(['old','old'],['new','WIN']));
+     const fresh=await (await s.media('edit',{revision:2})).get('new').text();
+     const stale=await s.media('edit',{revision:1}).then(()=>null,e=>e.name);
+     let ready,resume;const entered=new Promise(r=>ready=r),gate=new Promise(r=>resume=r);let n=0;
+     const slow=await m.openAutosave90(indexedDB,{estimate:()=>++n===2?(ready(),gate):null});stores.push(slow);
+     const pending=outcome(slow.save('same',0,draft('shared','other'),files(['shared','WIN'],['other','two'])));await entered;
+     const sweptAgain=await s.sweep(future()),replacement=await abandon('same',0,draft('shared'),files(['shared','BAD']));
+     resume(null);const rejected=await pending,committed=(await s.list()).some(r=>r.id==='same');
+     await s.clear();for(const store of stores)store.close();return {aborted,restored,conflict,swept,fresh,stale,sweptAgain,replacement,rejected,committed};
+   });
+   assert.deepEqual(staged,{aborted:'AbortError',restored:['old'],conflict:'AutosaveConflict90',swept:1,fresh:'WIN',stale:'AutosaveConflict90',sweptAgain:1,replacement:'AbortError',rejected:'AutosaveConflict90',committed:false});await page.close();
    assert.deepEqual(errors,[]);console.log('PASS',name,'autosave: reload, two tabs, discard, delete all, off, no space, large file, cut-off save'+(name==='WebKit'?', private window':''));
   }finally{await context.close();}
  }));

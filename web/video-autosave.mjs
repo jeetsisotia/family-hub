@@ -81,7 +81,19 @@ export function openAutosave90(factory=globalThis.indexedDB,{limits=AUTOSAVE90_L
     };
     const IDBKeyRange90=id=>globalThis.IDBKeyRange.only(id);
     const list=()=>run('readonly',(tx,set)=>{tx.objectStore(PROJECTS).getAll().onsuccess=e=>set(e.target.result.filter(readAutosave90).sort((a,b)=>b.time-a.time));});
-    const mediaKeys=id=>run('readonly',(tx,set)=>{tx.objectStore(MEDIA).index('project').getAllKeys(IDBKeyRange90(id)).onsuccess=e=>set(new Set(e.target.result.map(k=>k[1])));});
+    // Read the committed revision and its file keys together. A key alone
+    // may belong to a different, incomplete save and must not be adopted.
+    const mediaKeys=(id,revision)=>run('readonly',(tx,set,fail)=>{
+      tx.objectStore(PROJECTS).get(id).onsuccess=e=>{
+        const row=e.target.result;
+        if((row?.revision??0)!==revision||row&&!readAutosave90(row)){fail(new AutosaveConflict90());return;}
+        const committed=new Set(row?.kept??[]);
+        tx.objectStore(MEDIA).index('project').getAllKeys(IDBKeyRange90(id)).onsuccess=e=>{
+          const have=new Set(e.target.result.map(k=>k[1]));
+          set({have,committed});
+        };
+      };
+    });
     const usedBytes=()=>run('readonly',(tx,set)=>{let n=0;set(0);tx.objectStore(PROJECTS).getAll().onsuccess=e=>{for(const p of e.target.result)n+=count(p.mediaBytes)?p.mediaBytes:0;set(n);};});
     return {
       list,
@@ -89,14 +101,37 @@ export function openAutosave90(factory=globalThis.indexedDB,{limits=AUTOSAVE90_L
       // browser would not store media although there was room, as Safari does in
       // Private Browsing.
       async save(id,revision,prepared,files,{time=Date.now(),active=()=>true,cover=null}={}){
-        const have=await mediaKeys(id),kept=[],missing=[];let used=null,mediaBytes=0,refused=false;
+        const {have,committed}=await mediaKeys(id,revision),kept=[],missing=[],added=[];
+        // A nonce is stored beside each new file. The final metadata
+        // transaction verifies the exact staging lease even if a sweep and
+        // another writer have replaced a very old, unfinished file.
+        const lease=hex(globalThis.crypto.getRandomValues(new Uint8Array(16)));let used=null,mediaBytes=0,refused=false;
         for(const source of prepared.sources){
           if(!active())throw new DOMException('Saving stopped.','AbortError');
+          if(have.has(source.id)&&!committed.has(source.id))throw new AutosaveConflict90();
+          // If an existing committed file vanished, do not let a replacement
+          // masquerade as an old committed file for a concurrent reader.
+          if(committed.has(source.id)&&!have.has(source.id)&&files.has(source.id))throw new AutosaveConflict90();
           if(!have.has(source.id)){
             const file=files.get(source.id);used??=await usedBytes();
             if(!file||!roomFor90(file.size,used,await Promise.resolve(estimate()).catch(()=>null),limits)){missing.push(source.id);continue;}
-            try{await run('readwrite',tx=>{tx.objectStore(MEDIA).put({project:id,source:source.id,name:file.name,type:file.type,modified:file.lastModified,size:file.size,stored:Date.now(),file});});used+=file.size;}
-            catch(e){if(e?.name!=='QuotaExceededError')refused=true;missing.push(source.id);continue;}
+            try{
+              // A slow file write can resume after another tab has committed
+              // a newer revision. Check the lease in this same transaction,
+              // before storing bytes, not only at the later metadata commit.
+              // add() also refuses a same-key write from another in-flight
+              // save; never replace the other tab's media with this File.
+              await run('readwrite',(tx,set,fail)=>{
+                tx.objectStore(PROJECTS).get(id).onsuccess=e=>{
+                  if((e.target.result?.revision??0)!==revision){fail(new AutosaveConflict90());return;}
+                  try{tx.objectStore(MEDIA).add({project:id,source:source.id,name:file.name,type:file.type,modified:file.lastModified,size:file.size,stored:Date.now(),lease,file});}catch(e){fail(e);}
+                };
+              });used+=file.size;added.push(source.id);
+            }catch(e){
+              if(e?.name==='AutosaveConflict90')throw e;
+              if(e?.name==='ConstraintError')throw new AutosaveConflict90();
+              if(e?.name!=='QuotaExceededError')refused=true;missing.push(source.id);continue;
+            }
           }
           kept.push(source.id);mediaBytes+=source.size;
         }
@@ -109,15 +144,34 @@ export function openAutosave90(factory=globalThis.indexedDB,{limits=AUTOSAVE90_L
             tx.objectStore(MEDIA).index('project').getAllKeys(IDBKeyRange90(id)).onsuccess=e=>{
               const stored=new Set(e.target.result.map(k=>k[1]));
               if(kept.some(k=>!stored.has(k))){fail(new AutosaveConflict90());return;}
-              const row={schema:SCHEMA,id,revision:revision+1,time,text:prepared.text,checksum:prepared.checksum,clips:prepared.clips,kept,missing,mediaBytes,name:projectName93(old?.name),cover:projectCover93(cover)??projectCover93(old?.cover),seconds:prepared.seconds};
-              projects.put(row);set({row,refused});dropMedia(tx,id,new Set(kept));
-              for(const r of rows.filter(r=>r.id!==id).sort((a,b)=>b.time-a.time).slice(limits.projects-1)){projects.delete(r.id);dropMedia(tx,r.id);}
+              const commit=()=>{
+                const row={schema:SCHEMA,id,revision:revision+1,time,text:prepared.text,checksum:prepared.checksum,clips:prepared.clips,kept,missing,mediaBytes,name:projectName93(old?.name),cover:projectCover93(cover)??projectCover93(old?.cover),seconds:prepared.seconds};
+                projects.put(row);set({row,refused});dropMedia(tx,id,new Set(kept));
+                for(const r of rows.filter(r=>r.id!==id).sort((a,b)=>b.time-a.time).slice(limits.projects-1)){projects.delete(r.id);dropMedia(tx,r.id);}
+              };
+              const confirm=i=>{
+                if(i===added.length){commit();return;}
+                // Read only new files, one at a time; never read their bytes.
+                tx.objectStore(MEDIA).get([id,added[i]]).onsuccess=e=>{
+                  if(e.target.result?.lease!==lease){fail(new AutosaveConflict90());return;}
+                  confirm(i+1);
+                };
+              };confirm(0);
             };
           };
         });
       },
-      // Returns Map(source id -> File) for the media that is really there.
-      media:id=>run('readonly',(tx,set)=>{tx.objectStore(MEDIA).index('project').getAll(IDBKeyRange90(id)).onsuccess=e=>set(new Map(e.target.result.filter(r=>r.file?.size===r.size).map(r=>[r.source,new File([r.file],r.name,{type:r.type,lastModified:r.modified})])));}),
+      // Restoring an edit requires its exact committed revision. Internal
+      // diagnostics may omit the revision to inspect raw, unfinished media.
+      media:(id,{revision}={})=>run('readonly',(tx,set,fail)=>{
+        const read=kept=>{tx.objectStore(MEDIA).index('project').getAll(IDBKeyRange90(id)).onsuccess=e=>set(new Map(e.target.result.filter(r=>(!kept||kept.has(r.source))&&r.file?.size===r.size).map(r=>[r.source,new File([r.file],r.name,{type:r.type,lastModified:r.modified})])));};
+        if(revision===undefined){read(null);return;}
+        tx.objectStore(PROJECTS).get(id).onsuccess=e=>{
+          const row=readAutosave90(e.target.result);
+          if(!row||row.revision!==revision){fail(new AutosaveConflict90());return;}
+          read(new Set(row.kept));
+        };
+      }),
       // Name and picture only: never the edit, its media or its revision.
       describe:(id,{name,cover}={})=>run('readwrite',(tx,set)=>{
         const projects=tx.objectStore(PROJECTS);set(false);projects.get(id).onsuccess=e=>{const row=readAutosave90(e.target.result);if(!row)return;

@@ -802,7 +802,7 @@ test('draft download is a local metadata snapshot; stale markup and unsupported 
 
 test('draft relink stages every candidate before explicit confirmation, restores one history step with safe source ID collisions',async()=>{
  const h=await draftHarness(),{ctx,elements,prior,initialItem,saved,files,manifest,urls,probes,seeks}=h;
- await ctx.openDraftFile(manifest());assert.equal(ctx.project(),prior);assert.equal(ctx.busy(),true);
+ const opened=await ctx.openDraftFile(manifest());assert.equal(opened,ctx.draftJob);assert.equal(ctx.project(),prior);assert.equal(ctx.busy(),true);
  assert.equal(elements.draftOpen.disabled,true);assert.equal(elements.draftRestore.hidden,true);assert.match(elements.draftSource.textContent,/Source 1 of 2: same.mp4/);
  await ctx.relinkDraftFile(files[1]);assert.equal(ctx.draftJob.staged.size,0);assert.equal(ctx.sources.size,1);
  await ctx.relinkDraftFile(files[0]);assert.equal(ctx.draftJob.staged.size,1);assert.equal(ctx.sources.size,1);assert.equal(ctx.project(),prior);

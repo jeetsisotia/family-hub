@@ -1522,7 +1522,7 @@ async function openDraftFile(file){
     job.parsed=parsed;job.module=module;job.working=false;
     ui.status.textContent=job.fingerprints?
       'Choose the original file for each source. Every byte will be read locally to match its saved fingerprint and decoded metadata. You can cancel.':
-      'Choose the original file for each source. Names and decoded metadata must match; matching metadata alone does not verify identity.';sync();
+      'Choose the original file for each source. Names and decoded metadata must match; matching metadata alone does not verify identity.';sync();return job;
   }catch(error){if(activeDraft(job))finishDraft(job,errorText(error)+' Existing project unchanged.');}
 }
 async function relinkDraftFile(file,sourceId=null,batch=false){
@@ -6739,23 +6739,30 @@ async function offerAutosave90(back=null){
   }catch(e){autosaveState90('not available',errorText(e));}
 }
 async function continueAutosave90(){
-  const a=autosave90,ui=autosaveUI90(),row=a.offer;if(!ui||!row||busy()||loading)return;
+  const a=autosave90,ui=autosaveUI90(),row=a.offer;if(!ui||!row||a.continuing||busy()||loading)return;
+  a.continuing=true;
   const buttons=[ui.open,ui.remove,ui.later];buttons.forEach(b=>b.disabled=true);ui.info.textContent='Opening your edit…';
-  const empty=!project().clips.length,token=generation;
+  const owner=project(),empty=!owner.clips.length,token=generation;
+  let job=null;
+  const selected=()=>token===generation&&project()===owner&&a.offer===row;
+  // An asynchronous restore may only use the exact draft operation it created.
+  // A cancellation, another draft or an edit during storage reads invalidates it.
+  const check=()=>{if(!selected()||!job||!activeDraft(job))throw new Error('Opening was cancelled. Your saved edit is still here.');};
   try{
-    const needed=await a.module.verifyAutosave90(row),files=await a.store.media(row.id);
-    if(token!==generation||busy())throw new Error('The editor is busy. Try again.');
-    await openDraftFile(new File([row.text],'saved-edit.json',{type:'application/json'}));
-    if(!draftJob?.parsed)throw new Error($('draftStatus').textContent);
+    const needed=await a.module.verifyAutosave90(row),files=await a.store.media(row.id,{revision:row.revision});
+    if(!selected()||busy()||loading)throw new Error('The editor has changed or is busy. Try opening your saved edit again.');
+    job=await openDraftFile(new File([row.text],'saved-edit.json',{type:'application/json'}));
+    if(!job?.parsed)throw new Error($('draftStatus').textContent);
+    check();
     let ready=0,problem='';
     for(const [i,s] of needed.entries()){
-      ui.info.textContent='Checking file '+(i+1)+' of '+needed.length+'…';
+      check();ui.info.textContent='Checking file '+(i+1)+' of '+needed.length+'…';
       // A busy phone can fail to open a large video once; try it again.
-      const open=async()=>files.has(s.id)&&!!draftJob&&token===generation&&await relinkDraftFile(files.get(s.id),s.id);
+      const open=async()=>{check();return files.has(s.id)&&await relinkDraftFile(files.get(s.id),s.id);};
       if(await open()||await open())ready++;
-      else if(files.has(s.id)&&draftJob)problem=s.name+': '+$('draftStatus').textContent+' ';
+      else if(files.has(s.id)&&draftJob===job)problem=s.name+': '+$('draftStatus').textContent+' ';
     }
-    if(token!==generation||!draftJob)throw new Error('Opening was cancelled. Your saved edit is still here.');
+    check();
     if(ready<needed.length){
       ui.offer.hidden=true;$('draftStatus').textContent=problem+ready+' of '+needed.length+' files found. Choose the missing original file(s) below, then restore.';
       $('draftHeading')?.scrollIntoView({block:'start'});return;
@@ -6767,8 +6774,8 @@ async function continueAutosave90(){
     // Exactly what is stored: nothing waits to be saved.
     if(empty){a.id=row.id;a.revision=row.revision;a.last=project();if(!a.saving){clearTimeout(a.timer);a.timer=null;a.pending=null;}}
     autosaveState90(!empty?'on':row.missing.length?'edit saved, some files not kept':savedAt90(row.time));void showGallery93();
-  }catch(e){if(draftJob)cancelDraft();ui.info.textContent=errorText(e);}
-  finally{buttons.forEach(b=>b.disabled=false);}
+  }catch(e){if(job&&draftJob===job)cancelDraft();ui.info.textContent=errorText(e);}
+  finally{a.continuing=false;buttons.forEach(b=>b.disabled=false);}
 }
 // Is the open edit, with all of its media, really saved?
 async function keptOnDevice93(){
