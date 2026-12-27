@@ -9,6 +9,11 @@
     {"id": "privacy", "emoji": "🔒", "title": "Your data stays yours", "text": "SARAH asks before it books, pays or sends anything. It uses free services only, so it won't charge you. Change permissions any time in Settings."}
   ],
   "releases": [
+    {"id": 52, "build": 382, "web": false, "date": "Jan 2027", "title": "Clearer walk and run recording", "items": [
+      {"emoji": "🔋", "text": "If the phone stops a recording by itself, for example to save battery, the page now says so. You can go on, or save what is there."},
+      {"emoji": "🗑️", "text": "Deleting a recording also takes it out of your workouts if you had already saved it, also without a connection."},
+      {"emoji": "📡", "text": "A device without a GPS receiver now says that it cannot measure a way."}
+    ]},
     {"id": 51, "build": 381, "web": false, "date": "Jan 2027", "title": "Record a walk, run or ride", "items": [
       {"emoji": "🏃", "text": "Record a walk, run or ride with GPS, under Gym & fitness, Plans. It goes on with the screen off. Pause and go on when you like."},
       {"emoji": "📏", "text": "You see the distance, the time and each kilometre. Metres up and down appear if your phone can measure them."},
