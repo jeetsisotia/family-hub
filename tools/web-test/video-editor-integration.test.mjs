@@ -882,11 +882,11 @@ async function advancedHarness({neutral=false,tones=true,missingMarkup=false}={}
  if(missingMarkup)delete elements.skinGlow;
  const canvas={hidden:false,width:640,height:360};
  const ctx={
-   $:id=>elements[id],editorCore:m,canTone:tones,
+   $:id=>elements[id],editorCore:{...m,editClip:(p,id,patch)=>m.editClip(p,id,JSON.parse(JSON.stringify(patch)))},canTone:tones,errorText:e=>e.message,status:message=>{throw Error(message);},
    project:()=>snapshot,current:()=>snapshot.clips[0],generation:0,loading:false,previewReady:true,
    busy:()=>false,canvas,
    player:{paused:true,seeking:false,currentTime:1,readyState:2,videoWidth:640,videoHeight:360},
-   document:{hidden:false},
+   document:{hidden:false},requestAnimationFrame:()=>1,cancelAnimationFrame(){},
    previewStop(){ctx.player.paused=true;},edit(patch){snapshot=m.editClip(snapshot,'c',JSON.parse(JSON.stringify(patch)));ctx.syncAdvancedUI();}
  };
  runInNewContext(file('video-studio.mjs').slice(file('video-studio.mjs').indexOf('const advancedBands='),file('video-studio.mjs').indexOf('function sync(){')),ctx);
@@ -901,12 +901,12 @@ test('advanced HSL range controls edit all 31 settings independently and reset w
  for(const band of ['red','orange','yellow','green','cyan','blue','purple','magenta']){
    elements.advancedBand.value=band;elements.advancedBand.events.change();
    for(const channel of ['Hue','Saturation','Lightness']){
-     const input=elements['advanced'+channel];input.value=String(n++);input.events.change();
+     const input=elements['advanced'+channel];input.value=String(n++);input.events.input();input.events.change();
      assert.equal(h.snapshot().clips[0].advancedGrade[band+channel],n-1);
    }
  }
  for(const key of ['texture','clarity','noiseReduction','skinHue','skinSaturation','skinLightness','skinGlow']){
-   elements[key].value=String(n++);elements[key].events.change();
+   elements[key].value=String(n++);elements[key].events.input();elements[key].events.change();
    assert.equal(h.snapshot().clips[0].advancedGrade[key],n-1);
  }
  const clip=h.snapshot().clips[0];assert.equal(Object.keys(clip.advancedGrade).length,31);
@@ -2190,12 +2190,53 @@ test('W108 grade sliders preview continuously, commit one history edit, and pres
  send('brightnessLabel110','dblclick',undefined,{sourceCapabilities:{firesTouchEvents:true}});assert.equal(saves.length,13);
  send('brightnessPlus110','click');tap(500);tap(650,100);assert.equal(current().grade.brightness,1);assert.equal(saves.length,14);
  tap(900,100);assert.equal(current().grade.brightness,0);assert.equal(saves.length,15);
+ const interrupt=()=>{ctx.document.hidden=true;ctx.sliderVisibility108();ctx.document.hidden=false;ctx.sliderVisibility108();};
+ // A keyboard or assistive input has the same owner and cancellation rules as a pointer.
+ send('brightness','keydown',undefined,{key:'ArrowRight'});send('brightness','input',53);interrupt();
+ send('brightness','change',53);send('brightness','input',53);send('brightness','change',53);
+ assert.equal(current().grade.brightness,0,'late keyboard input/change must not create history');assert.equal(saves.length,15);
+ send('brightness','pointerdown');send('brightness','input',45);send('brightness','pointercancel');interrupt();
+ send('brightness','change',45);send('brightness','change',45);
+ assert.equal(current().grade.brightness,0,'repeated late change must stay cancelled');assert.equal(saves.length,15);
+ send('brightness','focus');send('brightness','input',25);interrupt();send('brightness','change',25);
+ assert.equal(current().grade.brightness,0,'implicit assistive input must retain ownership');assert.equal(saves.length,15);
+ send('brightness','keydown',undefined,{key:'ArrowRight'});send('brightness','input',1);send('brightness','change',1);
+ assert.equal(current().grade.brightness,1);assert.equal(saves.length,16);
+ send('brightness','input',3);send('brightness','change',3);
+ assert.equal(current().grade.brightness,3,'assistive input/change can start without a pointer');assert.equal(saves.length,17);
+ send('brightness','change',47);assert.equal(current().grade.brightness,3,'ownerless change must not commit');assert.equal(saves.length,17);
+ send('brightness','pointerdown');send('brightness','input',55);send('exposure','change',70);
+ assert.equal(element('brightnessValue').textContent,'55');send('brightness','change',55);
+ assert.equal(current().grade.brightness,55);assert.equal(current().grade.exposure,0);assert.equal(saves.length,18);
+ send('brightness','pointerdown');send('brightness','input',60);
+ send('brightness','pointerdown',undefined,{isPrimary:false});send('brightness','input',80);send('brightness','change',80);
+ assert.equal(current().grade.brightness,55,'multi-touch must not commit an unintended adjustment');assert.equal(saves.length,18);
+ send('brightness','pointerdown');send('brightness','input',56);send('brightness','change',56);
+ assert.equal(current().grade.brightness,56);assert.equal(saves.length,19);
+ // Away and back cannot restore a once-cancelled owner, even when immutable
+ // project/clip identity and the HSL band are the same again.
+ send('brightness','pointerdown');send('brightness','input',65);
+ cursor--;sync();cursor++;sync();send('brightness','input',65);send('brightness','change',65);
+ assert.equal(current().grade.brightness,56);assert.equal(saves.length,19);
+ send('advancedHue','pointerdown');send('advancedHue','input',20);
+ element('advancedBand').value='red';send('advancedBand','change');
+ element('advancedBand').value='blue';send('advancedBand','change');
+ send('advancedHue','input',20);send('advancedHue','change',20);
+ assert.equal(current().advancedGrade,undefined);assert.equal(saves.length,19);
+ // New explicit focus or keyboard actions remain accessible after cancellation.
+ send('advancedHue','focus');send('advancedHue','input',1);send('advancedHue','change',1);
+ assert.equal(current().advancedGrade.blueHue,1);assert.equal(saves.length,20);
+ send('brightnessValue','click');send('brightnessExact108','change',99.5);
+ assert.equal(current().grade.brightness,99.5);assert.equal(element('brightnessValue').textContent,'99.5');assert.equal(saves.length,21);
+ send('brightnessPlus110','click');assert.equal(current().grade.brightness,100);assert.equal(element('brightnessPlus110').disabled,true);assert.equal(saves.length,22);
+ send('brightnessValue','click');send('brightnessExact108','change',-12.5);
+ send('brightnessMinus110','click');assert.equal(current().grade.brightness,-13.5);assert.equal(saves.length,24);
 });
 
 test('W108 signed exact input, vertical swipe and focus-aware portrait scrolling retain accessible controls',()=>{
  const html=file('video-studio.html'),css=file('video-studio.css'),workspace=file('video-workspace.css');
  const fields=[...html.matchAll(/<input type="number" hidden id="([^"]+Exact108)"[^>]*min="(-?\d+)"[^>]*inputmode="([^"]+)"/g)];
- assert.equal(fields.length,21);for(const [,id,min,mode] of fields)assert.equal(mode,Number(min)<0?'text':'numeric',id);
+ assert.equal(fields.length,21);for(const [,id,min,mode] of fields)assert.equal(mode,Number(min)<0?'text':'decimal',id);
  for(const [,id] of fields){const key=id.replace('Exact108','');for(const suffix of ['Minus110','Plus110','Label110'])assert.ok(html.includes('id="'+key+suffix+'"'),key+suffix);}
  assert.match(css,/\.grade-step110\s*\{[^}]*44px minmax\(0,1fr\) 44px/);
  assert.match(css,/input\[type=range\]\s*\{[^}]*min-height:44px[^}]*touch-action:pan-y/);

@@ -1652,7 +1652,7 @@ const advancedOther=['texture','clarity','noiseReduction','skinHue','skinSaturat
 const advancedKeys=[...advancedBands.flatMap(band=>advancedChannels.map(ch=>band+ch)),...advancedOther];
 // A slider gesture is preview-only until native change commits it. Keep
 // its owner immutable so a clip/band change, undo or load cannot reuse it.
-let sliderDraft108=null,sliderFrame108=null,sliderNumber108=null,sliderEpoch108=0;
+let sliderDraft108=null,sliderFrame108=null,sliderNumber108=null,sliderEpoch108=0,sliderContext108=null;
 const sliderOwned108=d=>!!d&&!d.cancelled&&d.epoch===sliderEpoch108&&d.owner===project()&&d.clip===current()&&(!d.advanced||d.key===sliderKey108(d.id,true));
 function sliderKey108(id,advanced){return advanced&&id.startsWith('advanced')?$('advancedBand').value+id.slice('advanced'.length):id;}
 function sliderLive108(){const d=sliderDraft108;return sliderOwned108(d)&&!busy()&&!loading&&previewReady&&!document.hidden?d:null;}
@@ -1673,12 +1673,21 @@ function clearSlider108(repaint=false){
 function closeSliderNumber108(){
   if(sliderNumber108){const input=sliderNumber108.input;sliderNumber108=null;input.hidden=true;}
 }
+function syncSliderContext108(){
+  const next={owner:project(),clip:current(),band:$('advancedBand')?.value};
+  if(sliderContext108&&(sliderContext108.owner!==next.owner||sliderContext108.clip!==next.clip||sliderContext108.band!==next.band)){
+    // Invalidate even if an undo/redo or band round-trip restores the same object.
+    sliderEpoch108++;clearSlider108(true);closeSliderNumber108();
+  }
+  sliderContext108=next;
+}
 function syncStep110(id,input,value,blocked){
   const minus=$(id+'Minus110'),plus=$(id+'Plus110');
   if(minus)minus.disabled=blocked||value<=Number(input.min);
   if(plus)plus.disabled=blocked||value>=Number(input.max);
 }
 function syncSlider108(id,advanced,value,blocked){
+  syncSliderContext108();
   const input=$(id),output=$(id+'Value'),exact=$(id+'Exact108'),reset=$(id+'Reset108');
   if(sliderDraft108&&(!sliderOwned108(sliderDraft108)||blocked&&sliderDraft108.id===id))clearSlider108();
   if(sliderNumber108&&!sliderOwned108(sliderNumber108))closeSliderNumber108();
@@ -1694,24 +1703,35 @@ function bindSlider108(id,advanced=false){
   const input=$(id),output=$(id+'Value'),exact=$(id+'Exact108'),reset=$(id+'Reset108');
   if(!input||!output)return;
   let gesture=null;
-  const read=field=>{
+  const read=(field,precise=false)=>{
     const text=field.value;if(!String(text).trim())return null;const value=Number(text);
-    if(!Number.isInteger(value)||input.min!==undefined&&value<Number(input.min)||input.max!==undefined&&value>Number(input.max))return null;
+    if(!Number.isFinite(value)||!precise&&!Number.isInteger(value)||input.min!==undefined&&value<Number(input.min)||input.max!==undefined&&value>Number(input.max))return null;
     return value;
   };
   const refresh=()=>syncSlider108(id,advanced,sliderCommitted108(id,advanced),!sliderReady108(id,advanced));
-  const commitValue=value=>{
-    const old=sliderDraft108,owned=(!old||sliderOwned108(old))&&(!gesture||sliderOwned108(gesture));
-    gesture=null;clearSlider108();
-    if(!owned||!sliderReady108(id,advanced)||value===null){refresh();if(old)sliderPaint108();return;}
+  const ownerNow=()=>({epoch:sliderEpoch108,id,advanced,key:sliderKey108(id,advanced),owner:project(),clip:current()});
+  const begin=()=>{
+    syncSliderContext108();
+    if(sliderDraft108?.id===id)clearSlider108(true);
+    gesture=sliderReady108(id,advanced)?ownerNow():{cancelled:true};
+  };
+  const commitValue=(value,range=false)=>{
+    const old=sliderDraft108;
+    gesture=range?null:{cancelled:true};clearSlider108();
+    if(!sliderReady108(id,advanced)||value===null){refresh();if(old)sliderPaint108();return;}
     if(value===sliderCommitted108(id,advanced)){refresh();if(old)sliderPaint108();return;}
     if(advanced)previewStop();edit(sliderPatch108(id,advanced,value));
   };
-  input.addEventListener('pointerdown',e=>{if(e.isPrimary===false){gesture={cancelled:true};return;}if(sliderReady108(id,advanced))gesture={epoch:sliderEpoch108,id,advanced,key:sliderKey108(id,advanced),owner:project(),clip:current()};});
-  input.addEventListener('keydown',()=>{gesture=null;});
+  input.addEventListener('pointerdown',e=>{if(e.isPrimary===false){gesture={cancelled:true};if(sliderDraft108?.id===id)clearSlider108(true);refresh();return;}begin();});
+  input.addEventListener('keydown',e=>{if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End','PageUp','PageDown'].includes(e.key))begin();});
+  // A new focus is also a recovery path for accessibility range actions.
+  input.addEventListener('focus',()=>{syncSliderContext108();if(gesture&&!sliderOwned108(gesture)&&sliderReady108(id,advanced))gesture=null;});
   input.addEventListener('input',()=>{
+    syncSliderContext108();
     if(!sliderReady108(id,advanced)||gesture&&!sliderOwned108(gesture)){refresh();return;}
     const value=read(input);if(value===null)return;
+    // Accessibility actions may emit input/change without a pointer or keydown.
+    if(!gesture)gesture=ownerNow();
     const c=current(),owner=project();
     output.textContent=String(value); // Update before building the preview candidate.
     try{
@@ -1719,9 +1739,19 @@ function bindSlider108(id,advanced=false){
       const candidate=editorCore.editClip(owner,c.id,sliderPatch108(id,advanced,value)).clips.find(x=>x.id===c.id);
       sliderDraft108={epoch:sliderEpoch108,id,advanced,key:sliderKey108(id,advanced),owner,clip:c,candidate,value};
       if(reset)reset.disabled=value===0;syncStep110(id,input,value,false);sliderPaint108();
-    }catch(e){clearSlider108(true);refresh();status(errorText(e));}
+    }catch(e){gesture={cancelled:true};clearSlider108(true);refresh();status(errorText(e));}
   });
-  input.addEventListener('change',()=>commitValue(read(input)));
+  input.addEventListener('change',()=>{
+    syncSliderContext108();
+    const draft=sliderDraft108?.id===id?sliderDraft108:null,value=read(input);
+    // Never commit a change without its validated input preview. An interrupted
+    // keyboard/assistive gesture can deliver multiple late changes after resume.
+    if(!sliderOwned108(gesture)||!sliderOwned108(draft)||!sliderReady108(id,advanced)){
+      if(gesture||draft)gesture={cancelled:true};if(draft)clearSlider108(true);refresh();return;
+    }
+    if(value!==draft.value){refresh();return;}
+    commitValue(value,true);
+  });
   input.addEventListener('pointercancel',()=>{gesture={cancelled:true};if(sliderDraft108?.id===id){clearSlider108(true);}refresh();});
   const discrete=value=>{
     if(!sliderReady108(id,advanced))return;
@@ -1730,8 +1760,8 @@ function bindSlider108(id,advanced=false){
   if(reset)reset.addEventListener('click',()=>discrete(0));
   for(const [suffix,delta] of [['Minus110',-1],['Plus110',1]]){
     $(id+suffix)?.addEventListener('click',()=>{
-      const value=sliderCommitted108(id,advanced)+delta;
-      if(value>=Number(input.min)&&value<=Number(input.max))discrete(value);
+      const value=Math.min(Number(input.max),Math.max(Number(input.min),sliderCommitted108(id,advanced)+delta));
+      if(Number.isFinite(value))discrete(value);
     });
   }
   // Double-tap the label, not the track: the latter has native seek semantics
@@ -1758,9 +1788,9 @@ function bindSlider108(id,advanced=false){
     });
     const finish=()=>{
       if(sliderNumber108?.input!==exact)return;
-      const owned=sliderOwned108(sliderNumber108),value=read(exact);closeSliderNumber108();
+      const owned=sliderOwned108(sliderNumber108),value=read(exact,true);closeSliderNumber108();
       if(!owned)return;
-      if(value===null){refresh();status('Enter a whole number inside the slider range.');return;}
+      if(value===null){refresh();status('Enter a finite number inside the slider range.');return;}
       commitValue(value);
     };
     exact.addEventListener('change',finish);exact.addEventListener('blur',finish);

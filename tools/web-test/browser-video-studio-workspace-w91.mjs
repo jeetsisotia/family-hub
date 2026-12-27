@@ -169,6 +169,8 @@ try{
     await page.locator('#shadowsPlus110').tap();await page.locator('#shadowsLabel110').dblclick();
     await page.waitForFunction(()=>document.querySelector('#shadowsValue').textContent==='0');
     const range=page.locator('#shadows');await range.scrollIntoViewIfNeeded();
+    await range.press('ArrowRight');await page.waitForFunction(()=>document.querySelector('#shadowsValue').textContent==='1');
+    await range.press('ArrowLeft');await page.waitForFunction(()=>document.querySelector('#shadowsValue').textContent==='0');
     const box=await range.boundingBox();assert.ok(box,'visible slider');
     await page.mouse.move(box.x+box.width*.5,box.y+box.height*.5);await page.mouse.down();
     try{
