@@ -549,8 +549,7 @@ def sms_import_dedupe(c):
     c.launch("import", extra=AUTH); time.sleep(4)
     s = c.snap("import again")
     def offered():
-        sc = c.screen()
-        t = [nd for nd in sc.nodes if re.fullmatch(r"Transactions \(\d+\)", nd["text"] or "")]
+        sc, t = c.find_scrolling(r"Transactions \(\d+\)")
         if t:
             c.tap(t[0]["text"], exact=True, wait=2)
         sc, hits = c.find_scrolling(r"Add \d+ to Finance")
@@ -945,7 +944,10 @@ def delete_rejected_after_timeout(c):
     else:
         c.warn("refusal after the sheet was closed: notice (toast) not visible in the UI hierarchy; entry visibility checked instead")
     c.expect("QA Locked B", wait=10)
-    c.step("the refused entry is back in the list")
+    locked_b = next((d for d in c.db("expenses", "family", strict=True) if d["_id"] == "qa-lock-b"), None)
+    if not locked_b or locked_b.get("isDeleted") in (True, "true"):
+        raise Fail("entry was removed on the server after its delete was refused (variant B)", c.screen())
+    c.step("the refused entry is back in the list; server entry remains undeleted")
 
 
 def delete_rejected_after_restart(c):

@@ -13,6 +13,18 @@ object AppHealth {
     /** What a direct check with the server said. */
     enum class ServerCheck { NOT_RUN, RUNNING, ALL_SENT, STILL_WAITING, OFFLINE, FAILED }
 
+    /** Each tap starts a new attempt; refreshing invalidates any previous asynchronous result. */
+    data class CheckAttempt(val generation: Long = 0, val status: ServerCheck = ServerCheck.NOT_RUN) {
+        fun start(online: Boolean): CheckAttempt =
+            if (status == ServerCheck.RUNNING) this
+            else CheckAttempt(generation + 1, if (online) ServerCheck.RUNNING else ServerCheck.OFFLINE)
+
+        fun reset(): CheckAttempt = CheckAttempt(generation + 1)
+
+        fun finish(started: Long, result: ServerCheck): CheckAttempt =
+            if (generation == started && status == ServerCheck.RUNNING) copy(status = result) else this
+    }
+
     private const val MB = 1024L * 1024L
     /** Below this, saving photos, backups and updates can fail. */
     const val LOW_SPACE = 500L * MB
@@ -46,11 +58,14 @@ object AppHealth {
     fun sync(online: Boolean, waiting: Int, check: ServerCheck): Line = when {
         // Connectivity is live, whereas ServerCheck records a prior attempt. A previous success
         // must not hide a disconnection; a previous offline attempt must not imply the phone is still offline.
-        !online -> Line("Offline", if (waiting > 0) "${changes(waiting)} waiting on this phone. They are sent when you are back online." else "Showing what is saved on this phone. Changes are sent when you are back online.", Level.CHECK)
+        !online -> Line("Offline", if (waiting > 0) "${changes(waiting)} reported waiting on this phone. The app will try to send them when the connection returns." else "Showing what is saved on this phone. The app will try to send pending changes when the connection returns.", Level.CHECK)
         check == ServerCheck.RUNNING -> Line("Sync with server", "Checking with the server…", Level.UNKNOWN)
         check == ServerCheck.ALL_SENT && waiting <= 0 -> Line("Last sync check finished", "At the last server check, no earlier writes were still waiting to be sent. Nothing is waiting in the lists open now. This does not confirm that all changes were accepted.", Level.OK)
-        check == ServerCheck.FAILED -> Line("Sync with server", "The check did not finish. Your changes stay on this phone. Try again later.", Level.CHECK)
-        check == ServerCheck.STILL_WAITING || waiting > 0 -> Line("Changes waiting", (if (waiting > 0) "${changes(waiting)} not on the server yet." else "Some changes are not on the server yet.") + " Keep the app open and online. Do not clear the app's data or uninstall it.", Level.CHECK)
+        check == ServerCheck.FAILED -> Line("Sync with server", "The last check failed. It could not confirm which earlier writes the server answered." +
+            (if (waiting > 0) " ${changes(waiting)} reported waiting by the lists open now." else "") +
+            " Try again later. Do not clear the app's data or uninstall it.", Level.CHECK)
+        waiting > 0 -> Line("Changes waiting", "${changes(waiting)} reported waiting by the lists open now. Keep the app open and online. Do not clear the app's data or uninstall it.", Level.CHECK)
+        check == ServerCheck.STILL_WAITING -> Line("Last sync check timed out", "At the last check, not all earlier writes had been answered. The lists open now report no pending changes. Tap to check again. Do not clear the app's data or uninstall it.", Level.CHECK)
         check == ServerCheck.OFFLINE -> Line("Sync with server", "The connection is back. Nothing is waiting in the lists open now. Tap to check with the server.", Level.UNKNOWN)
         else -> Line("Sync with server", "Nothing is waiting in the lists open now. Tap to check with the server.", Level.OK)
     }

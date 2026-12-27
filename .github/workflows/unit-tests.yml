@@ -311,6 +311,28 @@ jobs:
             fails=$((fails+1))
           fi
 
+          # Exercise production sync status with Android-only stubs and the same real coroutines jar as record scope.
+          if test -s "$COROUTINES" &&
+            kotlinc "$A/data/remote/SyncStatus.kt" "$A/data/remote/SyncMath.kt" tools/sync-test/Stub.kt tools/sync-test/sync-status-stubs/*.kt tools/sync-test/SyncStatusRaceTest.kt -cp "$COROUTINES" -include-runtime -d "$W/sync-status-race.jar" &&
+            java -cp "$W/sync-status-race.jar:$COROUTINES" SyncStatusRaceTestKt; then
+            echo "PASS Android sync status listener and connectivity races"
+          else
+            echo "FAIL Android sync status listener and connectivity races"
+            fails=$((fails+1))
+          fi
+          if python3 -B tools/android-qa/finance_view_only_fixture_test.py; then
+            echo "PASS Finance view-only QA fixture"
+          else
+            echo "FAIL Finance view-only QA fixture"
+            fails=$((fails+1))
+          fi
+          if python3 -B tools/android-qa/delete_timeout_fixture_test.py; then
+            echo "PASS late-delete timeout QA fixture"
+          else
+            echo "FAIL late-delete timeout QA fixture"
+            fails=$((fails+1))
+          fi
+
           (cd tools/health-test && kotlinc $A/health/HealthMath.kt $A/core/ai/AiLimiter.kt HealthTest.kt -include-runtime -d $W/health.jar 2>&1 | grep -v warning || true)
           run "Health and AI limits (health-test)" $W/health.jar
           (cd tools/health-test && kotlinc $A/health/DoseRules.kt DoseRulesTest.kt -include-runtime -d $W/dose.jar 2>&1 | grep -v warning || true)
