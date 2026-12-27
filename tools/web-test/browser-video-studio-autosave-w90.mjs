@@ -136,7 +136,21 @@ try{
     const s=await m.openAutosave90(indexedDB,{estimate:()=>++n===2?new Promise(()=>{}):null}),f=i=>new File([new Uint8Array(1000)],i+'.mp4');
     void s.save('cut',0,{text:'t',checksum:'a'.repeat(64),clips:1,sources:[{id:'a',size:1000},{id:'b',size:1000}]},new Map([['a',f('a')],['b',f('b')]]));
     while(n<2)await new Promise(r=>setTimeout(r,20));const other=await m.openAutosave90();return [await other.sweep(),await other.sweep(Date.now()+m.AUTOSAVE90_LIMITS.strayMs+1)];});
-   assert.deepEqual(left9,[0,1]);assert.equal((await saved(page)).media.length,0);await page.close();
+   assert.deepEqual(left9,[0,1]);assert.equal((await saved(page)).media.length,0);
+   // W104: a later interrupted save must not strand media on an existing edit.
+   // Keep the committed picture and recent writes; remove only stale additions.
+   const later=await page.evaluate(async()=>{const m=await import('/video-autosave.mjs'),s=await m.openAutosave90(),f=id=>new File([new Uint8Array(1000)],id+'.mp4');
+     const ids=(...names)=>names.map(id=>({id,size:1000})),files=(...names)=>new Map(names.map(id=>[id,f(id)])),draft=(...names)=>({text:'t',checksum:'a'.repeat(64),clips:1,sources:ids(...names)});
+     await s.save('existing',0,draft('kept'),files('kept'));
+     let active=true,estimates=0;
+     const later=await m.openAutosave90(indexedDB,{estimate:()=>{if(++estimates===2)active=false;return null;}});
+     // Abort at the second new file; the previous committed revision survives.
+     let cancelled=false;
+     try{await later.save('existing',1,draft('kept','new','second'),files('kept','new','second'),{active:()=>active});}catch(e){cancelled=e.name==='AbortError';}
+     const before=[...(await s.media('existing')).keys()].sort(),recent=await s.sweep(),stale=await s.sweep(Date.now()+m.AUTOSAVE90_LIMITS.strayMs+1),after=[...(await s.media('existing')).keys()],revision=(await s.list())[0].revision;
+     await s.clear();later.close();s.close();return {cancelled,before,recent,stale,after,revision};
+   });
+   assert.deepEqual(later,{cancelled:true,before:['kept','new','second'],recent:0,stale:2,after:['kept'],revision:1});await page.close();
    assert.deepEqual(errors,[]);console.log('PASS',name,'autosave: reload, two tabs, discard, delete all, off, no space, large file, cut-off save'+(name==='WebKit'?', private window':''));
   }finally{await context.close();}
  }));
