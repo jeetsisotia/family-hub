@@ -2231,6 +2231,16 @@ test('W108 grade sliders preview continuously, commit one history edit, and pres
  send('brightnessPlus110','click');assert.equal(current().grade.brightness,100);assert.equal(element('brightnessPlus110').disabled,true);assert.equal(saves.length,22);
  send('brightnessValue','click');send('brightnessExact108','change',-12.5);
  send('brightnessMinus110','click');assert.equal(current().grade.brightness,-13.5);assert.equal(saves.length,24);
+ // A final change that disagrees with its validated preview is not a commit.
+ // Do not leave an unsaved look on screen or let repeated late events commit it.
+ send('brightness','pointerdown');send('brightness','input',20);draw();assert.equal(paints.at(-1).grade.brightness,20);
+ send('brightness','change',21);draw();
+ assert.equal(element('brightnessValue').textContent,'-13.5','a mismatched final event must restore the committed number');
+ assert.equal(paints.at(-1).grade.brightness,-13.5,'the committed preview must be restored');
+ assert.equal(current().grade.brightness,-13.5);assert.equal(saves.length,24);
+ send('brightness','input',21);send('brightness','change',21);assert.equal(current().grade.brightness,-13.5);assert.equal(saves.length,24);
+ send('brightness','pointerdown');send('brightness','input',22);send('brightness','change',22);
+ assert.equal(current().grade.brightness,22,'a new genuine gesture must remain usable');assert.equal(saves.length,25);
 });
 
 test('W108 signed exact input, vertical swipe and focus-aware portrait scrolling retain accessible controls',()=>{
@@ -2242,4 +2252,39 @@ test('W108 signed exact input, vertical swipe and focus-aware portrait scrolling
  assert.match(css,/input\[type=range\]\s*\{[^}]*min-height:44px[^}]*touch-action:pan-y/);
  assert.match(workspace,/\.sheet91:has\(\.grade-slider108 input:focus\)\{scroll-snap-type:none;\}/);
  assert.match(workspace,/\.grade-slider108\{scroll-snap-align:start;scroll-margin-block:4px;\}/);
+});
+
+test('Preview grip ignores secondary pointers and restores the committed layout on interrupted drags',async()=>{
+ const {runInNewContext}=await import('node:vm');
+ const source=file('video-workspace.mjs'),start=source.indexOf('  const room=()=>'),end=source.indexOf('  // One playback row',start);
+ assert.ok(start>=0&&end>start);
+ const listeners=new Map(),windowListeners=new Map(),attrs=new Map([['aria-valuenow','300'],['aria-valuetext','Normal']]),css=new Map(),saved=new Map();let frame,fullscreen=false;const fullListeners=new Map();
+ const stage={dataset:{},get offsetHeight(){return screen.offsetHeight+160;},style:{setProperty:(k,v)=>css.set(k,v),getPropertyValue:k=>css.get(k)??'',removeProperty:k=>css.delete(k)},getBoundingClientRect:()=>({top:0}),hasAttribute:k=>k==='data-full'&&fullscreen,toggleAttribute:(k,v)=>{if(k==='data-full')fullscreen=v;}};
+ const screen={get offsetHeight(){return fullscreen?800:Number.parseInt(css.get('--want91'))||300;}};
+ const grip={addEventListener:(k,v)=>listeners.set(k,v),setPointerCapture(){},setAttribute:(k,v)=>attrs.set(k,v),getAttribute:k=>attrs.get(k)??null,removeAttribute:k=>attrs.delete(k)};
+ const ctx={stage,screen,grip,root:{toggleAttribute(){}},full:{addEventListener:(k,v)=>fullListeners.set(k,v),setAttribute(){},focus(){}},document:{addEventListener(){}},tabs:{offsetHeight:44},innerHeight:900,kept:k=>saved.get(k),keep:(k,v)=>saved.set(k,v),window:{addEventListener:(k,v)=>windowListeners.set(k,v)},cancelAnimationFrame(){},requestAnimationFrame:f=>{frame=f;return 1;}};runInNewContext(source.slice(start,end),ctx);
+ const fire=(type,id,y,primary=true)=>listeners.get(type)?.({pointerId:id,clientY:y,isPrimary:primary,button:0});
+ fire('pointerdown',1,200);fire('pointerdown',2,200,false);fire('pointermove',2,280,false);fire('pointerup',2,280,false);
+ assert.equal(screen.offsetHeight,300,'secondary finger must not resize or finish the primary gesture');
+ assert.equal(saved.has('height'),false);
+ fire('pointermove',1,240);assert.equal(screen.offsetHeight,340);
+ fire('pointercancel',1,240);assert.equal(screen.offsetHeight,300);assert.equal('sized' in stage.dataset,false);assert.equal(attrs.get('aria-valuetext'),'Normal');assert.equal(saved.has('height'),false);
+ fire('pointerdown',3,200);fire('pointermove',3,260);fire('pointerup',3,260);
+ assert.equal(screen.offsetHeight,360);assert.equal(saved.get('height'),360);
+ fire('pointerdown',4,200);fire('pointermove',4,150);assert.equal(screen.offsetHeight,310);
+ fire('lostpointercapture',4,150);assert.equal(screen.offsetHeight,360);assert.equal(saved.get('height'),360);assert.equal(attrs.get('aria-valuenow'),'360');
+ fire('pointermove',4,300);assert.equal(screen.offsetHeight,360,'late events must not resize after capture loss');
+ fire('pointerdown',5,200);fire('pointermove',5,150);assert.equal(screen.offsetHeight,310);
+ ctx.innerHeight=450;windowListeners.get('resize')();frame();assert.equal(screen.offsetHeight,126);
+ fire('pointercancel',5,150);assert.equal(screen.offsetHeight,126,'cancel after rotation must not undo the viewport clamp');
+ assert.equal(attrs.get('aria-valuemax'),'126');assert.equal(saved.get('height'),360,'retain the user preference despite temporary clamp');
+ ctx.innerHeight=900;windowListeners.get('resize')();frame();assert.equal(screen.offsetHeight,360);
+ fire('pointerdown',6,200);fire('pointermove',6,250);assert.equal(screen.offsetHeight,410);
+ ctx.innerHeight=450;windowListeners.get('resize')();fire('pointerup',6,250);frame();
+ assert.equal(screen.offsetHeight,126);assert.equal(saved.get('height'),360,'release before the refit frame must not persist an interrupted size');
+ ctx.innerHeight=900;windowListeners.get('resize')();frame();assert.equal(screen.offsetHeight,360);
+ fire('pointerdown',7,200);fire('pointermove',7,250);assert.equal(screen.offsetHeight,410);
+ fullListeners.get('click')();assert.equal(screen.offsetHeight,800);fire('pointerup',7,250);
+ fullListeners.get('click')();assert.equal(saved.get('height'),360,'fullscreen height must never become a resize preference');
+ assert.equal(screen.offsetHeight,360);
 });

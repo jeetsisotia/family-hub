@@ -1749,7 +1749,7 @@ function bindSlider108(id,advanced=false){
     if(!sliderOwned108(gesture)||!sliderOwned108(draft)||!sliderReady108(id,advanced)){
       if(gesture||draft)gesture={cancelled:true};if(draft)clearSlider108(true);refresh();return;
     }
-    if(value!==draft.value){refresh();return;}
+    if(value!==draft.value){gesture={cancelled:true};clearSlider108(true);refresh();return;}
     commitValue(value,true);
   });
   input.addEventListener('pointercancel',()=>{gesture={cancelled:true};if(sliderDraft108?.id===id){clearSlider108(true);}refresh();});

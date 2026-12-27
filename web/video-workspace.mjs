@@ -271,18 +271,31 @@ export function startWorkspace91(editor){
   const room=()=>Math.max(120,innerHeight-(stage.offsetHeight-screen.offsetHeight)-stage.getBoundingClientRect().top-tabs.offsetHeight-120);
   const resize=(px,save=true)=>{const h=Math.round(Math.min(room(),Math.max(72,px)));stage.style.setProperty('--want91',h+'px');stage.dataset.sized='';grip.setAttribute('aria-valuemin','72');grip.setAttribute('aria-valuemax',String(Math.round(room())));grip.setAttribute('aria-valuenow',String(h));grip.setAttribute('aria-valuetext',h+' pixels high');if(save)keep('height',h);};
   // Turning the phone or a smaller window must not push the tools off the page. The chosen size is remembered.
-  function refit(){if(!('sized' in stage.dataset)||stage.hasAttribute('data-full'))return;const own=Number(kept('height'));resize(stage.dataset.step==='large'?room():own||screen.offsetHeight,false);}
-  let turned=0;window.addEventListener('resize',()=>{cancelAnimationFrame(turned);turned=requestAnimationFrame(refit);});
+  function refit(){if(drag)cancelGrip({pointerId:drag.id});if(!('sized' in stage.dataset)||stage.hasAttribute('data-full'))return;const own=Number(kept('height'));resize(stage.dataset.step==='large'?room():own||screen.offsetHeight,false);}
+  let turned=0;window.addEventListener('resize',()=>{if(drag)cancelGrip({pointerId:drag.id});cancelAnimationFrame(turned);turned=requestAnimationFrame(refit);});
   const normal=()=>{delete stage.dataset.sized;stage.style.removeProperty('--want91');keep('height','');grip.setAttribute('aria-valuenow',String(screen.offsetHeight));grip.setAttribute('aria-valuetext','Normal');};
   const step=()=>{const now=stage.dataset.step;if(now==='large'){stage.dataset.step='small';resize(96);}else if(now==='small'){delete stage.dataset.step;normal();}else{stage.dataset.step='large';resize(room());}};
   let drag=null;
-  grip.addEventListener('pointerdown',e=>{if(e.button)return;drag={y:e.clientY,h:screen.offsetHeight,moved:false};grip.setPointerCapture(e.pointerId);});
-  grip.addEventListener('pointermove',e=>{if(!drag)return;const by=e.clientY-drag.y;if(!drag.moved&&Math.abs(by)<5)return;drag.moved=true;delete stage.dataset.step;resize(drag.h+by,false);});
-  grip.addEventListener('pointerup',()=>{if(!drag)return;if(drag.moved)keep('height',screen.offsetHeight);else step();drag=null;});
-  grip.addEventListener('pointercancel',()=>{drag=null;});
-  grip.addEventListener('keydown',e=>{const by={ArrowDown:24,ArrowRight:24,ArrowUp:-24,ArrowLeft:-24}[e.key];if(by){e.preventDefault();delete stage.dataset.step;resize(screen.offsetHeight+by);}else if(e.key==='Enter'||e.key===' '){e.preventDefault();step();}});
+  const gripAria=['aria-valuemin','aria-valuemax','aria-valuenow','aria-valuetext'];
+  grip.addEventListener('pointerdown',e=>{
+    if(drag||e.button||e.isPrimary===false)return;
+    drag={id:e.pointerId,y:e.clientY,h:screen.offsetHeight,moved:false,sized:stage.dataset.sized,step:stage.dataset.step,want:stage.style.getPropertyValue('--want91'),aria:gripAria.map(k=>grip.getAttribute(k))};
+    try{grip.setPointerCapture(e.pointerId);}catch{drag=null;}
+  });
+  grip.addEventListener('pointermove',e=>{if(!drag||e.pointerId!==drag.id)return;const by=e.clientY-drag.y;if(!drag.moved&&Math.abs(by)<5)return;drag.moved=true;delete stage.dataset.step;resize(drag.h+by,false);});
+  grip.addEventListener('pointerup',e=>{if(!drag||e.pointerId!==drag.id)return;const moved=drag.moved;drag=null;if(moved)keep('height',screen.offsetHeight);else step();});
+  const cancelGrip=e=>{
+    if(!drag||e.pointerId!==drag.id)return;
+    const previous=drag;drag=null;if(!previous.moved)return;
+    for(const key of ['sized','step']){if(previous[key]===undefined)delete stage.dataset[key];else stage.dataset[key]=previous[key];}
+    if(previous.want)stage.style.setProperty('--want91',previous.want);else stage.style.removeProperty('--want91');
+    gripAria.forEach((key,i)=>{const v=previous.aria[i];if(v===null)grip.removeAttribute(key);else grip.setAttribute(key,v);});
+  };
+  grip.addEventListener('pointercancel',cancelGrip);
+  grip.addEventListener('lostpointercapture',cancelGrip);
+  grip.addEventListener('keydown',e=>{if(drag)return;const by={ArrowDown:24,ArrowRight:24,ArrowUp:-24,ArrowLeft:-24}[e.key];if(by){e.preventDefault();delete stage.dataset.step;resize(screen.offsetHeight+by);}else if(e.key==='Enter'||e.key===' '){e.preventDefault();step();}});
   // Works on iPhone too, where only a video element may use the system's own full screen.
-  const setFull=on=>{stage.toggleAttribute('data-full',on);root.toggleAttribute('data-full91',on);const name=on?'Close full screen':'Full screen preview';full.setAttribute('aria-label',name);full.title=name;full.setAttribute('aria-pressed',String(on));if(!on)refit();};
+  const setFull=on=>{if(drag)cancelGrip({pointerId:drag.id});stage.toggleAttribute('data-full',on);root.toggleAttribute('data-full91',on);const name=on?'Close full screen':'Full screen preview';full.setAttribute('aria-label',name);full.title=name;full.setAttribute('aria-pressed',String(on));if(!on)refit();};
   full.addEventListener('click',()=>setFull(!stage.hasAttribute('data-full')));
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&stage.hasAttribute('data-full')){setFull(false);full.focus();}});
   // One playback row: the whole project when it has several clips, else the clip.
