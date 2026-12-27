@@ -85,6 +85,18 @@ fun main() {
     check("2+3*4 = 14", ToolMath.eval("2+3×4") == 14.0)
     check("brackets", ToolMath.eval("(2+3)*4") == 20.0)
     check("power right-assoc", ToolMath.eval("2^3^2") == 512.0)
+    check("power before leading minus", ToolMath.eval("-2^2") == -4.0)
+    check("explicit negative base", ToolMath.eval("(-2)^2") == 4.0)
+    check("negative exponent", near(ToolMath.eval("2^-2"), 0.25))
+    check("signed right-associative exponent", near(ToolMath.eval("2^-2^2"), 0.0625))
+    check("signed factors keep normal multiplication and division", ToolMath.eval("-2^2*3") == -12.0 &&
+        ToolMath.eval("8/-2^2") == -2.0)
+    check("factorial binds before sign and power", ToolMath.eval("-3!^2") == -36.0)
+    check("lowercase signed scientific exponent", near(ToolMath.eval("2e+3"), 2000.0) &&
+        near(ToolMath.eval("2e-3"), 0.002))
+    val largeResult = ToolMath.format(ToolMath.eval("10^20"))
+    check("formatted large result can be chained", near(ToolMath.eval("$largeResult*2"), 2e20))
+    check("incomplete positive exponent remains an error", runCatching { ToolMath.eval("2e+") }.isFailure)
     check("percent", ToolMath.eval("50%") == 0.5)
     check("sin 30 deg", near(ToolMath.eval("sin(30)"), 0.5))
     check("sin pi rad", ToolMath.eval("sin(π)", radians = true) == 0.0)

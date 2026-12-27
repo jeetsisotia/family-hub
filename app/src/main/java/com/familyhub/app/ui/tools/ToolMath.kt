@@ -34,21 +34,23 @@ object ToolMath {
             }
         }
         fun term(): Double {
-            var v = power()
+            var v = unary()
             while (true) when (peek()) {
-                '*' -> { i++; v *= power() }
-                '/' -> { i++; val d = power(); if (d == 0.0) throw CalcError("Cannot divide by zero"); v /= d }
+                '*' -> { i++; v *= unary() }
+                '/' -> { i++; val d = unary(); if (d == 0.0) throw CalcError("Cannot divide by zero"); v /= d }
                 else -> return v
             }
         }
+        // Exponentiation binds more tightly than a leading sign, while the exponent may itself be signed.
+        // Parsing the right operand through unary also preserves right-associativity (2^3^2 = 2^(3^2)).
         fun power(): Double {
-            val b = unary()
-            return if (peek() == '^') { i++; b.pow(power()) } else b
+            val b = postfix(atom())
+            return if (peek() == '^') { i++; b.pow(unary()) } else b
         }
         fun unary(): Double = when (peek()) {
             '-' -> { i++; -unary() }
             '+' -> { i++; unary() }
-            else -> postfix(atom())
+            else -> power()
         }
         fun postfix(v0: Double): Double {
             var v = v0
@@ -68,7 +70,7 @@ object ToolMath {
             if (c.isDigit() || c == '.') {
                 val st = i
                 while (peek().isDigit() || peek() == '.') i++
-                if (peek() == 'E' || (peek() == 'e' && i + 1 < s.length && (s[i + 1].isDigit() || s[i + 1] == '-'))) {
+                if (peek() == 'E' || (peek() == 'e' && i + 1 < s.length && (s[i + 1].isDigit() || s[i + 1] == '-' || s[i + 1] == '+'))) {
                     i++; if (peek() == '-' || peek() == '+') i++; while (peek().isDigit()) i++
                 }
                 return s.substring(st, i).toDoubleOrNull() ?: throw CalcError("Bad number")
