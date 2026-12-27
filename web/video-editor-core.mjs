@@ -3085,6 +3085,11 @@ export function exportNotes99(p,plan,profile,rates=new Map()){
 }
 // A live recording may lose a few pictures and still be worth keeping. It says so.
 export function lostPictures99(seen,duration,fps=30){const all=Math.round(duration*fps),lost=all-seen;return lost>1?' '+lost+' of '+all+' pictures are missing, because this browser had to record live.':'';}
+// Keep the exact loss count even when the slower average also needs a warning.
+// Both direct and queued downloads use the verified output, not the target rate.
+export function exportPictureNotice100(result,fps=30){
+  return (result.lost99??'')+(Number.isFinite(result.rate93)?' This device kept about '+result.rate93+' of the '+fps+' pictures a second. Close other apps, or choose a smaller size, for smoother motion.':'');
+}
 // How long an export still takes, from its own speed. mark holds where measuring
 // began: the sound is done first and much faster, so the first 15% do not count,
 // and the first pictures are slow, so neither do they.

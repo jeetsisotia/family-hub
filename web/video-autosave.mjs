@@ -45,6 +45,13 @@ export function roomFor90(size,used,estimate,limits=AUTOSAVE90_LIMITS){
   const {quota,usage}=estimate??{};
   return !(Number.isFinite(quota)&&Number.isFinite(usage))||quota-usage-limits.headroom>=size;
 }
+// Include unfinished additions to an existing edit, not just failed first
+// saves. Preserve every committed source. If a project record cannot be read,
+// keep its media for explicit recovery/deletion rather than guessing.
+export function strayMediaKeys104(rows,keys){
+  const owned=new Map(rows.map(row=>[row.id,readAutosave90(row)?new Set(row.kept):null]));
+  return keys.filter(([id,source])=>!owned.has(id)||owned.get(id)?.has(source)===false);
+}
 export function openAutosave90(factory=globalThis.indexedDB,{limits=AUTOSAVE90_LIMITS,estimate=()=>globalThis.navigator?.storage?.estimate?.()}={}){
   if(typeof factory?.open!=='function')return Promise.reject(new Error('This browser cannot save edits on the device.'));
   return new Promise((resolve,reject)=>{
@@ -144,13 +151,15 @@ export function openAutosave90(factory=globalThis.indexedDB,{limits=AUTOSAVE90_L
       clear:()=>run('readwrite',tx=>{
         for(const name of [PROJECTS,MEDIA])tx.objectStore(name).openKeyCursor().onsuccess=e=>{const c=e.target.result;if(c){tx.objectStore(name).delete(c.primaryKey);c.continue();}};
       }),
-      // A tab closed in the middle of a first save leaves files that belong to
-      // no edit. Remove them, except recent ones: another tab may be saving.
+      // Interrupted first and subsequent saves can leave media not referenced
+      // by any committed revision. Recent writes may belong to a live tab;
+      // compare the committed rows and media keys in the same transaction.
       sweep:(now=Date.now())=>run('readwrite',(tx,set)=>{
         const media=tx.objectStore(MEDIA);let removed=0;set(0);
-        tx.objectStore(PROJECTS).getAllKeys().onsuccess=e=>{const owned=new Set(e.target.result);
-          media.getAllKeys().onsuccess=e=>{for(const key of e.target.result.filter(k=>!owned.has(k[0])))media.get(key).onsuccess=e=>{
-            if(now-e.target.result?.stored<limits.strayMs)return;media.delete(key);set(++removed);};};};
+        tx.objectStore(PROJECTS).getAll().onsuccess=e=>{const rows=e.target.result;
+          media.getAllKeys().onsuccess=e=>{for(const key of strayMediaKeys104(rows,e.target.result))media.get(key).onsuccess=e=>{
+            const stored=e.target.result?.stored;
+            if(!count(stored)||now-stored<limits.strayMs)return;media.delete(key);set(++removed);};};};
       }),
       close:()=>db.close()
     };

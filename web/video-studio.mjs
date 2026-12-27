@@ -1932,6 +1932,13 @@ function syncExportAvailability68(p=project(),block=busy()||loading){
   if(typeof syncExport51==='function')syncExport51(choice,block);
   setButtonText88($('export'),choice?.mode==='original'?'Save original':choice?.mode==='audio'?'Export with audio':choice?.mode==='ramp'?'Export speed ramp (experimental)':choice?.mode==='sequence'?'Export project':choice?.mode==='disk'?(choice.auto99?'Export project':'Export to local disk'):choice?.mode==='offline'?'Export offline':'Export clip');
 }
+// The static footer describes retention and export limits; never overwrite it
+// with stale copy. Only append the changing capabilities of this browser.
+function syncLimits101(){
+  const note=$('limitsCapability101');if(!note)return;
+  const text=(!canColour&&!canTone?'Basic colour rendering is unsupported here. ':'')+(!canTone?'Manual tone rendering is unsupported here. ':'')+(!exportSupport()?'Live recording is unavailable for these settings. Check Export for supported choices.':'');
+  note.textContent=text;note.hidden=!text;
+}
 function sync(){
   const p=project(),c=current(),block=busy()||loading;
   if(typeof syncCompare93==='function')syncCompare93();
@@ -1967,9 +1974,7 @@ function sync(){
     for(const key of [...BASIC_KEYS,...TONE_KEYS]){$(key).value=String(c.grade[key]);$(key+'Value').textContent=String(c.grade[key]);}
   }
   syncAdvancedUI();syncAdvancedPreviewDisplay();syncTimelineEdits();if(typeof syncAudioUI==='function')syncAudioUI();if(typeof syncVisualLayerUI==='function')syncVisualLayerUI();if(typeof syncMotionUI==='function')syncMotionUI();if(typeof syncTextUI==='function')syncTextUI();if(typeof syncTranscriptUI==='function')syncTranscriptUI();if(typeof syncSmartUI==='function')syncSmartUI();if(typeof syncEffectsUI==='function')syncEffectsUI();
-  $('limits').textContent='The active project is temporary; save a separate metadata draft to resume later. Clear or leave this page to remove local media. '+(!canColour&&!canTone?'Basic colour rendering is unsupported here. ':'')+(!canTone?'Manual tone rendering is unsupported here. ':'')+
-    'No fixed video import byte, duration, source-count or clip-count quota; image layers have separate limits. Device resources and decoding still apply (4096 px source edge). Undo/redo retains 30 edit steps; clear edit history to release removed media. An unchanged single clip can be saved without re-encoding or a fixed byte quota; original metadata is retained. '+(!exportSupport()?'The current settings or browser cannot record the edited canvas with audio. ': 'Experimental edited export: 1–60 sec, up to 32 clips, up to 4K and 60 FPS targets where supported; effects and dissolves use lower resolution limits. Temporary 100 MiB recording buffer for memory safety. Advanced disk mode supports up to 180 sec / 256 MiB without independent audio edits. Preview volume control may vary by browser. ')+
-    'Light sliders are saved by exact rendering at every size up to 4K; advanced colours up to 1280 px on the long side. Ordinary speed edits remain preview-only; stepped ramps have a separate experimental export without audio edits. Multi-clip and mixed-audio exports are experimental; review the saved file.';
+  syncLimits101();
 }
 // Visual timeline state is transient and tied to the exact project and selection.
 let visualOwner=null,visualSelected=null,visualBlocked=null,visualDrag=null,visualScrub=null,visualHandleState=null;
@@ -4226,7 +4231,7 @@ function clear(event){
   history=[newProject()];cursor=0;selected=null;loading=false;previewReady=false;lastPaintedPreviewTime85=null;previewFrameOwner=previewFrameSize=null;discardResult();canvas.width=640;canvas.height=360;
   $('export-panel').hidden=true;$('files').value='';$('time').textContent='0:00 / 0:00';sync();status('Project discarded. Original files are untouched.');
 }
-$('clear').onclick=()=>{if((!sources.size&&!draftJob)||confirm('Discard the temporary project? Original files will not be changed.'))clear();};
+$('clear').onclick=()=>{if((!sources.size&&!draftJob)||confirm('Discard the temporary project and its saved copy on this device? Other saved projects and original files will not be changed.'))clear();};
 // A call, a locked screen or another app hides the page. An exact render waits
 // at the picture it had reached; a real-time recording starts again. If the
 // phone took the encoder away meanwhile, the exact render starts again too.
@@ -4801,9 +4806,19 @@ async function recordExact97(plan,mime,signal,onProgress,report){
   // picture stays in memory, as in the preview; Chrome is not.
   if(plan.light95&&!canColour)out.getContext('2d',{willReadFrequently:true});
   let video=null,index=-1,transition=null,disk=null,kept=false,times=null,reader=null,checked=null;const files=new Map(),known=new Map(),back=plan.reverse93?{shown:null}:null;exportExact92=true;
-  liveLayers95=plan.segments.some(s=>s.clip.visualLayers?.some(l=>editorCore.isMovingVisualLayer(l)))?openLayers95(plan.width,plan.height,signal):null;
-  const close=()=>{reader?.close();reader=null;checked=null;transition?.frames.forEach(f=>f.close());transition=null;if(video)unload(video);video=null;};
+  const close=()=>{
+    const oldReader=reader,oldTransition=transition,oldVideo=video;
+    reader=transition=video=null;checked=null;
+    try{oldReader?.close();}finally{try{oldTransition?.frames.forEach(f=>f.close());}finally{if(oldVideo)unload(oldVideo);}}
+  };
+  // Render-only resources are large at 4K. The verification decoder should
+  // not compete with them once encoding and muxing have finished.
+  const releaseRender103=()=>{
+    const layers=liveLayers95;liveLayers95=null;
+    try{layers?.close();}finally{try{close();}finally{out.width=out.height=1;}}
+  };
   try{
+    liveLayers95=plan.segments.some(s=>s.clip.visualLayers?.some(l=>editorCore.isMovingVisualLayer(l)))?openLayers95(plan.width,plan.height,signal):null;
     let audio=null;
     if(plan.offlineAudio53){
       const pcm=plan.reverse93?await reversedSound93(plan,mod,signal):plan.stream54||plan.blockAudio88?await mod.longAudio86(plan,id=>{const file=sources.get(id)?.file;if(!file)throw new Error('Source missing.');return file;},{signal}):await localExportAudioWork(inner=>renderExportAudio(plan,inner,true),signal);
@@ -4840,42 +4855,45 @@ async function recordExact97(plan,mime,signal,onProgress,report){
         await rightPicture92(video,times,at,signal,back);
       };
       // The player's own picture, or the one read in order.
-      let own=null;
-      if(reader){
-        try{
-          const frame=await reader.at(at),pictures=files.get(clip.source.id);
-          // Safari on Apple devices names these colours wrongly and draws them too dark. Under their right
-          // name they fit, but measured on a Mac nothing was gained by reading in order, so it jumps as before.
-          if(frame.colorSpace?.fullRange&&frame.colorSpace.transfer==='iec61966-2-1')throw new Error('colours');
-          const upright=mod.upright97(frame,pictures.matrix??=await editorCore.videoMatrix86(pictures.file),video.videoWidth,video.videoHeight);
-          if(!upright)throw new Error('turned');
-          own={source:Object.assign(upright,{videoWidth:video.videoWidth,videoHeight:video.videoHeight,currentTime:at,readyState:2,seeking:false,paused:true}),release(){if(upright!==frame)upright.width=upright.height=1;}};
-        }catch(error){signalCheck(signal);report.why??=errorText(error);reader.close();reader=null;}
-      }
-      const last=(f.timestamp+f.duration)/1e6>=plan.segments[f.index].projectEnd-1e-4;
-      if(own&&(checked===null||Math.abs(at-checked)>=1||last)){
-        const first=checked===null;let same=null;
-        for(let n=0;n<2&&!same;n++){
-          if(n)await seekVideo(video,at>.5?at-.5:Math.min(video.duration-.001,at+.5),signal,.0005);
-          await jump();const shown=await acquireDecoderFrame81(video,clip.source,at,signal);
-          try{const d=samePicture97(own.source,shown.source,video.videoWidth,video.videoHeight);report.compared++;report.average=Math.max(report.average,d.average);report.worst=Math.max(report.worst,d.worst);if(d.average<=1.5&&d.worst<=16)same=d;}finally{shown.release();}
+      let own=null,decoded=null;
+      try{
+        if(reader){
+          try{
+            const frame=await reader.at(at),pictures=files.get(clip.source.id);
+            // Safari on Apple devices names these colours wrongly and draws them too dark. Under their right
+            // name they fit, but measured on a Mac nothing was gained by reading in order, so it jumps as before.
+            if(frame.colorSpace?.fullRange&&frame.colorSpace.transfer==='iec61966-2-1')throw new Error('colours');
+            const upright=mod.upright97(frame,pictures.matrix??=await editorCore.videoMatrix86(pictures.file),video.videoWidth,video.videoHeight);
+            if(!upright)throw new Error('turned');
+            own={source:Object.assign(upright,{videoWidth:video.videoWidth,videoHeight:video.videoHeight,currentTime:at,readyState:2,seeking:false,paused:true}),release(){if(upright!==frame)upright.width=upright.height=1;}};
+          }catch(error){signalCheck(signal);report.why??=errorText(error);reader.close();reader=null;}
         }
-        if(!same){
-          own.release();own=null;report.why='different picture';
-          if(!first)throw Object.assign(new Error('The pictures of this video could not be confirmed.'),{differs97:true});
-          reader.close();reader=null;
-        }else checked=at;
-      }
-      if(own)report.read++;else await jump();
-      await transition?.at(f.sourceTime);
-      await liveLayers95?.at(clip,at);
-      const decoded=own??await acquireDecoderFrame81(video,clip.source,at,signal);
-      try{if(!(transition?drawFrame(decoded.source,out,clip,transition):drawFrame(decoded.source,out,clip)))throw new Error('Offline frame could not be decoded.');}finally{decoded.release();}
+        const last=(f.timestamp+f.duration)/1e6>=plan.segments[f.index].projectEnd-1e-4;
+        if(own&&(checked===null||Math.abs(at-checked)>=1||last)){
+          const first=checked===null;let same=null;
+          for(let n=0;n<2&&!same;n++){
+            if(n)await seekVideo(video,at>.5?at-.5:Math.min(video.duration-.001,at+.5),signal,.0005);
+            await jump();const shown=await acquireDecoderFrame81(video,clip.source,at,signal);
+            try{const d=samePicture97(own.source,shown.source,video.videoWidth,video.videoHeight);report.compared++;report.average=Math.max(report.average,d.average);report.worst=Math.max(report.worst,d.worst);if(d.average<=1.5&&d.worst<=16)same=d;}finally{shown.release();}
+          }
+          if(!same){
+            own.release();own=null;report.why='different picture';
+            if(!first)throw Object.assign(new Error('The pictures of this video could not be confirmed.'),{differs97:true});
+            reader.close();reader=null;
+          }else checked=at;
+        }
+        if(own)report.read++;else await jump();
+        await transition?.at(f.sourceTime);
+        await liveLayers95?.at(clip,at);
+        decoded=own??await acquireDecoderFrame81(video,clip.source,at,signal);
+        if(!(transition?drawFrame(decoded.source,out,clip,transition):drawFrame(decoded.source,out,clip)))throw new Error('Offline frame could not be decoded.');
+      }finally{try{if(decoded!==own)decoded?.release();}finally{own?.release();}}
       return out;
     }});
+    releaseRender103();
     signalCheck(signal);const verification=await verifyContainer55(r.blob,{format:mime.slice(6),audio:!!plan.offlineAudio53,signal});
     await verifyOfflineDecode75(r,plan,signal);kept=true;return {...r,verification,...(disk?{release:()=>disk.dispose()}:{})};
-  }finally{exportExact92=false;liveLayers95?.close();liveLayers95=null;close();out.width=out.height=1;if(disk&&!kept)resultCleanup54=disk.dispose().catch(()=>{});}
+  }finally{exportExact92=false;try{releaseRender103();}finally{if(disk&&!kept)resultCleanup54=disk.dispose().catch(()=>{});}}
 }
 
 async function probeEncoder51(plan,mime,signal){
@@ -4984,12 +5002,13 @@ function syncExport51(choice,blocked){
   const host=$('exportQueue51');
   host.replaceChildren(...q.jobs.map(j=>{
     const row=document.createElement('div');row.className='export-queue-row';
-    const p=j.choice.plan,label=document.createElement('span');label.textContent=p.width+' × '+p.height+' · '+(p.fps??30)+' FPS · '+j.choice.mime.split(';')[0].slice(6).toUpperCase()+(p.offline52?(p.offlineAudio53?' · mixed audio':' · video only'):'')+' · '+j.state;
+    const p=j.choice.plan,label=document.createElement('span');label.textContent=p.width+' × '+p.height+' · '+(p.fps??30)+(j.result&&!j.preferredExact91&&!j.timingFallback82&&!p.offline52?' FPS target':' FPS')+' · '+(j.actualFormat100??j.choice.mime.split(';')[0].slice(6).toUpperCase())+(p.offline52?(p.offlineAudio53?' · mixed audio':' · video only'):'')+' · '+j.state;
     const progress=document.createElement('progress');progress.id='queueProgress51_'+j.id;progress.max=1;progress.value=j.progress;progress.hidden=j.state!=='running';progress.setAttribute('aria-label','Queued export progress');
     const b=document.createElement('button');b.type='button';b.textContent=j.state==='running'?'Cancel':'Remove';b.disabled=blocked&&j.state!=='running';b.onclick=()=>j.state==='running'?exportAbort?.abort():removeExportJob51(j.id);
     row.append(label,progress);
     if(j.result){let url=queueUrls51.get(j.id);if(!url){url=URL.createObjectURL(j.result);queueUrls51.set(j.id,url);}const a=document.createElement('a');a.href=url;a.download=j.result.name;a.textContent='Save video';a.className='primary';row.append(a);}
-    if(j.verification){const report=document.createElement('span');report.className='notice';report.textContent=verificationLabel55(j.verification)+(Number.isFinite(j.duration)?' · '+j.duration.toFixed(2)+' s':'')+(j.result?' · '+(j.result.size/1048576).toFixed(1)+' MiB':'')+(j.timingFallback82?' · re-rendered frame by frame':'');row.append(report);}
+    if(j.verification){const report=document.createElement('span');report.className='notice';report.textContent=verificationLabel55(j.verification)+(Number.isFinite(j.duration)?' · '+j.duration.toFixed(2)+' s':'')+(j.result?' · '+(j.result.size/1048576).toFixed(1)+' MiB':'')+(j.timingFallback82?' · re-rendered frame by frame':j.preferredExact91?' · rendered frame by frame':'');row.append(report);}
+    if(j.pictureNotice100){const notice=document.createElement('span');notice.className='notice';notice.textContent=j.pictureNotice100.trim();row.append(notice);}
     if(j.error){const error=document.createElement('span');error.className='notice';error.textContent=j.error;row.append(error);}
     row.append(b);return row;
   }));
@@ -5016,7 +5035,7 @@ async function runExportQueue51(){
         const {plan,mime}=j.choice,available=budget.available;
         const r=await (typeof exportThroughBreaks92==='function'?exportThroughBreaks92:renderExport82)(j.project,{...plan,recordingByteLimit:available},mime,controller.signal,p=>{if(token===generation){j.progress=p;$('progress').value=p;if(typeof showLeft99==='function')showLeft99(p);const el=$('queueProgress51_'+j.id);if(el)el.value=p;}});
         if(token!==generation)return;signalCheck(controller.signal);
-        q.complete(j,new File([r.blob],'sarah-queued-'+j.id.slice(0,8)+'.'+r.ext,{type:r.blob.type}));j.verification=r.verification??null;j.duration=r.duration;j.timingFallback82=r.timingFallback82===true;status(r.timingFallback82?'Queued video ready to save. It was re-rendered frame by frame because '+(r.unverified88?'the real-time recording could not be verified':'real-time recording could not keep up')+'.':'Queued video ready to save.');
+        q.complete(j,new File([r.blob],'sarah-queued-'+j.id.slice(0,8)+'.'+r.ext,{type:r.blob.type}));j.verification=r.verification??null;j.duration=r.duration;j.timingFallback82=r.timingFallback82===true;j.preferredExact91=r.preferredExact91===true;j.pictureNotice100=editorCore.exportPictureNotice100(r,plan.fps??30);j.actualFormat100=r.ext.toUpperCase();status(r.timingFallback82?'Queued video ready to save. It was re-rendered frame by frame because '+(r.unverified88?'the real-time recording could not be verified':'real-time recording could not keep up')+'.':'Queued video ready to save.');
       }catch(e){if(token!==generation)return;q.fail(j,controller.signal.aborted?'Export cancelled. No partial file saved.':errorText(e),controller.signal.aborted);status(j.error+' Queue paused.');break;}
       finally{if(exportAbort===controller)exportAbort=null;if(token===generation){pruneSources();sync();}}
       if(document.hidden)break;
@@ -5128,7 +5147,7 @@ $('export').onclick=async()=>{
     if(token!==generation||controller.signal.aborted){if(r.release)resultCleanup54=r.release().catch(()=>{});return;}
     resultRelease54=r.release??null;
     const file=new File([r.blob],'sarah-video-edited.'+r.ext,{type:r.blob.type});
-    showResult(file,plan.width+' × '+plan.height+' · '+r.duration.toFixed(2)+' s · '+(r.blob.size/1048576).toFixed(1)+' MB · '+r.ext.toUpperCase()+' · '+(plan.fps??30)+(r.preferredExact91?' FPS fixed timestamps · mixed audio. Rendered frame by frame for exact timing. Review after saving.':r.timingFallback82?' FPS fixed timestamps · mixed audio. Re-rendered frame by frame because '+(r.unverified88?'the real-time recording could not be verified':'real-time recording could not keep up')+'. Review after saving.':plan.offline52?(plan.offlineAudio53?' FPS fixed timestamps · mixed audio. Review after saving.':' FPS fixed timestamps · video only. Review after saving.'):' FPS target. Audio and colour quality must be reviewed after saving.')+(r.verification?' '+verificationLabel55(r.verification)+'. '+compatibility90(r.verification):'')+(r.rate93?' This device kept about '+r.rate93+' of the '+(plan.fps??30)+' pictures a second. Close other apps, or choose a smaller size, for smoother motion.':r.lost99??'')+(r.lighter93?' Dark colours may look slightly lighter than in your clip, because this browser recorded them live.':''));
+    showResult(file,plan.width+' × '+plan.height+' · '+r.duration.toFixed(2)+' s · '+(r.blob.size/1048576).toFixed(1)+' MB · '+r.ext.toUpperCase()+' · '+(plan.fps??30)+(r.preferredExact91?' FPS fixed timestamps · mixed audio. Rendered frame by frame for exact timing. Review after saving.':r.timingFallback82?' FPS fixed timestamps · mixed audio. Re-rendered frame by frame because '+(r.unverified88?'the real-time recording could not be verified':'real-time recording could not keep up')+'. Review after saving.':plan.offline52?(plan.offlineAudio53?' FPS fixed timestamps · mixed audio. Review after saving.':' FPS fixed timestamps · video only. Review after saving.'):' FPS target. Audio and colour quality must be reviewed after saving.')+(r.verification?' '+verificationLabel55(r.verification)+'. '+compatibility90(r.verification):'')+editorCore.exportPictureNotice100(r,plan.fps??30)+(r.lighter93?' Dark colours may look slightly lighter than in your clip, because this browser recorded them live.':''));
     status(plan.stream54?'Disk recording ready. Save the video before editing, clearing or closing this page.':'Local recording ready to save. Source video unchanged.');
   }catch(e){if(token===generation){discardResult();status(controller.signal.aborted?'Export cancelled. No partial file saved.':errorText(e));}}
   finally{if(typeof releaseExportWake66==='function')releaseExportWake66(wake);if(exportAbort===controller){exportAbort=null;$('export-panel').hidden=true;sync();}}
@@ -6690,11 +6709,18 @@ function flushAutosave90(){
 }
 // Leaving the page keeps the saved edit. Discarding the project deletes it.
 function releaseAutosave90(leaving){
-  const a=autosave90;
+  const a=autosave90;let deletion;
   if(leaving){a.left=a.on?a.id:null;void flushAutosave90();a.offer=null;}
-  else{const id=a.id,saving=a.saving;a.epoch++;clearTimeout(a.timer);a.timer=null;a.pending=null;
-    if(id)void Promise.resolve(saving).then(()=>autosaveStore90()).then(s=>s.remove(id)).then(()=>showGallery93()).catch(()=>{});autosaveState90(a.on?'on':'off');}
+  else{const id=a.id,saving=a.saving,epoch=++a.epoch;clearTimeout(a.timer);a.timer=null;a.pending=null;
+    if(id)deletion=Promise.resolve(saving).catch(()=>{}).then(()=>autosaveStore90()).then(s=>s.remove(id)).then(()=>showGallery93()).catch(()=>{
+      // Clearing the live editor is not evidence that its stored files were
+      // deleted. Keep this warning even if a new project is already open.
+      const why='The discarded project may still be saved on this device. Delete it under Your projects or use Delete all saved edits.';
+      const info=$('galleryInfo93');if(info)info.textContent=why;
+      if(a.epoch===epoch&&!a.id){autosaveState90('not deleted',why);status('Project discarded, but saved files could not be confirmed deleted. '+why);}
+    });autosaveState90(a.on?'on':'off');}
   forgetFailed90();a.tries=0;a.id=null;a.revision=0;a.last=null;
+  return deletion;
 }
 async function offerAutosave90(back=null){
   const a=autosave90,ui=autosaveUI90();if(!ui)return;
