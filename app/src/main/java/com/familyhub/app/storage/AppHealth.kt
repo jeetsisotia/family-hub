@@ -44,12 +44,15 @@ object AppHealth {
 
     /** [waiting] counts only the lists that are open now, so zero is worded as that and not as "everything is saved". */
     fun sync(online: Boolean, waiting: Int, check: ServerCheck): Line = when {
-        check == ServerCheck.RUNNING -> Line("Saved to your family's account", "Checking with the server…", Level.UNKNOWN)
-        check == ServerCheck.ALL_SENT && waiting <= 0 -> Line("Nothing waiting", "Nothing on this phone is waiting to be sent.", Level.OK)
-        check == ServerCheck.FAILED -> Line("Saved to your family's account", "The check did not finish. Your changes stay on this phone. Try again later.", Level.CHECK)
-        !online || check == ServerCheck.OFFLINE -> Line("Offline", if (waiting > 0) "${changes(waiting)} waiting on this phone. They are sent when you are back online." else "Showing what is saved on this phone. Changes are sent when you are back online.", Level.CHECK)
+        // Connectivity is live, whereas ServerCheck records a prior attempt. A previous success
+        // must not hide a disconnection; a previous offline attempt must not imply the phone is still offline.
+        !online -> Line("Offline", if (waiting > 0) "${changes(waiting)} waiting on this phone. They are sent when you are back online." else "Showing what is saved on this phone. Changes are sent when you are back online.", Level.CHECK)
+        check == ServerCheck.RUNNING -> Line("Sync with server", "Checking with the server…", Level.UNKNOWN)
+        check == ServerCheck.ALL_SENT && waiting <= 0 -> Line("Last sync check finished", "At the last server check, no earlier writes were still waiting to be sent. Nothing is waiting in the lists open now. This does not confirm that all changes were accepted.", Level.OK)
+        check == ServerCheck.FAILED -> Line("Sync with server", "The check did not finish. Your changes stay on this phone. Try again later.", Level.CHECK)
         check == ServerCheck.STILL_WAITING || waiting > 0 -> Line("Changes waiting", (if (waiting > 0) "${changes(waiting)} not on the server yet." else "Some changes are not on the server yet.") + " Keep the app open and online. Do not clear the app's data or uninstall it.", Level.CHECK)
-        else -> Line("Saved to your family's account", "Nothing is waiting in the lists open now. Tap to check with the server.", Level.OK)
+        check == ServerCheck.OFFLINE -> Line("Sync with server", "The connection is back. Nothing is waiting in the lists open now. Tap to check with the server.", Level.UNKNOWN)
+        else -> Line("Sync with server", "Nothing is waiting in the lists open now. Tap to check with the server.", Level.OK)
     }
 
     /** With the whole app switched off every category is silent, but the switch to change is the app's own: none is named. */
