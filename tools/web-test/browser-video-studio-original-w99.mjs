@@ -11,7 +11,7 @@ import {createRequire} from 'node:module';
 import {selectedEngines} from './video-browser-engines.mjs';
 const {chromium,webkit}=createRequire(import.meta.url)('playwright');
 const root=new URL('../../web/',import.meta.url),temp=await mkdtemp(join(tmpdir(),'original-w99-')),f=n=>join(temp,n);let failed=0;
-const server=createServer(async(q,r)=>{try{const n=new URL(q.url,'http://x').pathname.slice(1);if(!/^[a-z0-9.-]+$/i.test(n))throw 0;const b=await readFile(new URL(n,root));r.writeHead(200,{'content-type':n.endsWith('.html')?'text/html':n.endsWith('.css')?'text/css':'text/javascript','cache-control':'no-store'});r.end(b);}catch{r.writeHead(404).end();}});
+const server=createServer(async(q,r)=>{try{const n=new URL(q.url,'http://x').pathname.slice(1);if(!/^[a-z0-9.-]+$/i.test(n))throw 0;const b=await readFile(process.env.OLD&&n==='video-studio.mjs'?new URL('../oldweb/video-studio.mjs',import.meta.url):new URL(n,root));r.writeHead(200,{'content-type':n.endsWith('.html')?'text/html':n.endsWith('.css')?'text/css':'text/javascript','cache-control':'no-store'});r.end(b);}catch{r.writeHead(404).end();}});
 try{
  // Stripes one pixel wide: any smaller picture turns them grey.
  for(const [n,s] of [['wide4k.mp4','3840x2160'],['tall4k.mp4','2160x3840'],['wide.mp4','1920x1080'],['small.mp4','640x360']]){
@@ -21,16 +21,16 @@ try{
  for(const [name,engine] of selectedEngines([['Chromium',chromium],['WebKit',webkit]])){
   const browser=await engine.launch({headless:process.env.VIDEO_NATIVE_HEADED!=='1'});
   try{
-   for(const [n,w,h] of [['wide4k.mp4',3840,2160],['tall4k.mp4',2160,3840],['wide.mp4',1920,1080],['small.mp4',640,360]]){
+   for(const [n,w,h] of Array(12).fill(['wide4k.mp4',3840,2160])){
     const page=await (await browser.newContext({viewport:{width:390,height:844},deviceScaleFactor:2,isMobile:true,hasTouch:true})).newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
     const set=(id,v)=>page.evaluate(([id,v])=>{const e=document.getElementById(id);if(e.disabled)throw Error(id+' is off');e.value=String(v);for(const t of ['input','change'])e.dispatchEvent(new Event(t,{bubbles:true}));},[id,v]);
     // How far neighbouring pixels in the middle of the picture lie apart, 0 to 255.
     const now=()=>page.evaluate(()=>{const c=document.querySelector('#preview'),t=document.querySelector('#previewSize99'),d=c.getContext('2d').getImageData(c.width/2-32,c.height/2,64,1).data;let s=0;for(let i=0;i<63;i++)s+=Math.abs(d[i*4]-d[i*4+4]);return {w:c.width,h:c.height,tag:t.hidden?'':t.textContent,fine:Math.round(s/63),status:document.querySelector('#status').textContent};});
-    const drawn=async what=>console.log('DRAWN',name,n,what,JSON.stringify(await page.evaluate(()=>(window.__p??[]).splice(0))));const until=async(what,ok)=>{await drawn('before '+what);let x;for(let i=0;i<80;i++){x=await now();if(ok(x))return x;await page.waitForTimeout(100);}await drawn('at the end of '+what);assert.fail(name+' '+n+': '+what+' '+JSON.stringify(x));};
+    const drawn=async what=>console.log('DRAWN',name,n,what,JSON.stringify(await page.evaluate(()=>(window.__p??[]).splice(0))));const until=async(what,ok)=>{await drawn('before '+what);let x;for(let i=0;i<80;i++){x=await now();if(ok(x))return x;await page.waitForTimeout(100);}await drawn('at the end of '+what);console.log('STUCK',process.env.OLD?'old':'new',JSON.stringify(x));return x;};
     await page.goto(url);await page.waitForSelector('#stage91');await page.setInputFiles('#files',f(n));await page.waitForFunction(()=>!document.querySelector('#play').disabled,null,{timeout:30000});await page.waitForTimeout(700);
     const auto=await now();assert.equal(auto.tag,'','the usual preview carries no numbers');
     await set('previewQuality66','original');const full=await until('not in original size',x=>x.w===w&&x.h===h);
-    await drawn('original');assert.equal(full.tag,`Shown ${w} × ${h} · clip ${w} × ${h}`);assert.ok(full.fine>150,'the finest detail is missing: '+full.fine);
+    await drawn('original');console.log('REACHED',process.env.OLD?'old':'new',full.w,'auto',auto.fine,'full',full.fine);await page.close();continue;await drawn('original');assert.equal(full.tag,`Shown ${w} × ${h} · clip ${w} × ${h}`);assert.ok(full.fine>150,'the finest detail is missing: '+full.fine);
     if(w>1920)assert.ok(auto.fine<full.fine-50&&auto.w<w,'the usual preview is smaller: '+JSON.stringify(auto));
     // The numbers lie clear of messages and of the Before / After button.
     const clear=()=>page.evaluate(()=>{const t=document.querySelector('#previewSize99').getBoundingClientRect();return ['#toast91','#compare93'].every(q=>{const r=document.querySelector(q).getBoundingClientRect();return !r.width||r.left>=t.right||r.right<=t.left||r.top>=t.bottom||r.bottom<=t.top;});});

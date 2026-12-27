@@ -711,12 +711,12 @@ function step99(){
 }
 function settle93(again=0){
   if(typeof again!=='number')again=0;
-  clearTimeout(sharp93.timer);sharp93.timer=null;if(!still93(current())||canvas.hidden)return;
+  clearTimeout(sharp93.timer);sharp93.timer=null;if(!still93(current())||canvas.hidden){(window.__p??=[]).push(['notstill',player.paused,player.seeking,player.readyState,loading,busy(),jump93.away,canvas.hidden]);return;}
   sharp93.timer=setTimeout(()=>{
-    sharp93.timer=null;if(!still93(current())||canvas.hidden)return;if(dragging93()){settle93();return;}
+    sharp93.timer=null;if(!still93(current())||canvas.hidden){(window.__p??=[]).push(['notstill later',player.paused,player.seeking,player.readyState,loading,busy(),jump93.away,canvas.hidden]);return;}if(dragging93()){settle93();return;}
     // Safari can hand over an empty picture although the video says it is ready.
     // Never replace a good picture with it: wait, and otherwise keep the light one.
-    if(glow93(player)<=2&&glow93(canvas)>4){if(again<20)settle93(again+1);return;}
+    if(glow93(player)<=2&&glow93(canvas)>4){(window.__p??=[]).push(['empty picture',again]);if(again<20)settle93(again+1);return;}
     sharp93.on=sharp93.settling=true;
     try{
       const size=previewSize93(project(),current(),previewLowEdge93(project()));

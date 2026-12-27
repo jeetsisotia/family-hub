@@ -31,7 +31,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        side: [one, two]
+        side: [one, two, three]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -50,4 +50,5 @@ jobs:
         env:
           FFMPEG_SHA256: ${{ needs.native-tools.outputs.ffmpeg }}
           FFPROBE_SHA256: ${{ needs.native-tools.outputs.ffprobe }}
-      - run: for i in 1 2 3; do for e in webkit chromium; do echo "ROUND $i $e $(date -u +%T)"; VIDEO_ENGINE=$e node tools/web-test/browser-video-studio-original-w99.mjs || true; done; done
+      - run: |
+          for i in 1 2 3; do for o in 1 ""; do echo "ROUND $i old=$o $(date -u +%T)"; OLD=$o VIDEO_ENGINE=webkit node tools/web-test/browser-video-studio-original-w99.mjs || true; done; done
