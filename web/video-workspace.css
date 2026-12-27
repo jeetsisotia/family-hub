@@ -14,8 +14,10 @@ html[data-studio=new]{--bg:#0b0b12;--panel:#15151f;--input:#1e1c2b;--border:#343
 /* A hidden timeline gives its room to a tall picture; a wide one is as wide as the page already. */
 [data-studio=new] .stage91[data-noline] .screen{height:min(calc(var(--stage-h) + var(--fold93)),calc((100vw - 20px)/var(--ratio91,1.778) + var(--under93,0px)));}
 [data-studio=new] .stage91[data-sized] .screen{height:var(--want91);}
-[data-studio=new] .grip91{height:24px;display:grid;place-items:center;cursor:ns-resize;touch-action:none;border-radius:8px;}
-[data-studio=new] .grip91::before{content:"";width:44px;height:5px;border-radius:3px;background:#5a5a6b;}
+[data-studio=new] .grip91{height:24px;display:flex;align-items:center;justify-content:center;gap:8px;cursor:ns-resize;touch-action:none;border-radius:8px;color:var(--muted);font-size:12px;line-height:1.2;}
+[data-studio=new] .grip91::before{content:"";width:32px;height:5px;border-radius:3px;background:#5a5a6b;}
+/* The resize handle is discoverable even when a portrait clip cannot fill the screen without cropping. */
+[data-studio=new] .grip91::after{content:"Resize preview · tap or drag";}
 [data-studio=new] .grip91:focus-visible{outline:3px solid #e1d0ff;outline-offset:-3px;}
 [data-studio=new] .visual-seek{min-height:28px;height:28px;}
 [data-studio=new] .visual-trim-hint{top:0;}
@@ -55,6 +57,8 @@ html[data-studio=new]{--bg:#0b0b12;--panel:#15151f;--input:#1e1c2b;--border:#343
 [data-studio=new] .sheet91 .local-indicator{display:none;}
 [data-studio=new] select{appearance:none;-webkit-appearance:none;min-height:48px;width:100%;padding:8px 40px 8px 14px;border:1px solid var(--border);border-radius:12px;color:var(--text);background-color:var(--input);background-image:linear-gradient(45deg,transparent 50%,var(--accent) 50%),linear-gradient(-45deg,transparent 50%,var(--accent) 50%);background-position:calc(100% - 21px) 50%,calc(100% - 14px) 50%;background-size:7px 7px;background-repeat:no-repeat;}
 [data-studio=new] .visual-track .visual-clip{font-size:0;--clip-shade98:transparent;}
+/* A single small, letterboxed poster is not a filmstrip. Never blow it up to fill a wide clip while real timeline pictures are waiting. */
+[data-studio=new] .visual-track .visual-clip[data-thumbnail]:not([data-strip98]){background-size:100% 100%,auto 100%;}
 [data-studio=new] .audio-meters label{white-space:nowrap;}
 /* The chosen sound keeps one row: its wave, with a handle at each end. */
 [data-studio=new] .visual-audio-lane[data-trimming]{height:46px;}
@@ -138,6 +142,16 @@ html[data-studio=new]{--bg:#0b0b12;--panel:#15151f;--input:#1e1c2b;--border:#343
 /* Phones: tighter bars and no time ruler, so that the picture gets the room and never
    jumps when the address bar hides. The tools keep 160 px. Above 955 px it is at its largest anyway. */
 @media(max-height:700px),(max-height:955px) and (max-width:899px){[data-studio=new] .stage91{padding-bottom:0;}[data-studio=new] .playbar91{margin-top:1px;}[data-studio=new] .top-inner{padding-block:3px;}[data-studio=new] .tabs91{padding:2px 0;}[data-studio=new] .tabs91 button{min-height:46px;}html[data-studio=new]{--fold93:52px;--stage-h:min(480px,max(84px,100vh - 418px));--stage-h:min(480px,max(84px,100svh - 418px));}[data-studio=new] .sheet91{padding-top:2px;}[data-studio=new] .switch91{padding:0;}[data-studio=new] .chips91{padding:4px 0 2px;}[data-studio=new] .sheet91 :is(legend,h2,h3){margin-block:2px;}[data-studio=new] .visual-ruler{display:none;}[data-studio=new] .visual-timeline-rail[data-ruler=true]{--row91:0px;}}
+/* The Adjust panel should settle on a whole row instead of leaving half its label
+   above the pinned stage. Proximity, rather than mandatory snapping, keeps long
+   notes and advanced sections freely scrollable. Focus scrolling also reserves
+   a margin for the label on narrow touch screens. */
+@media(orientation:portrait) and (max-width:899px){
+  [data-studio=new][data-tab=adjust] .sheet91{scroll-snap-type:y proximity;scroll-padding-block:8px;}
+  [data-studio=new][data-tab=adjust] :is(#grades,#tone,#advanced) :is(label,summary,button,.notice):not(.grade-slider108 *),
+  [data-studio=new][data-tab=adjust] :is(#grades,#tone,#advanced) .grade-slider108{scroll-snap-align:start;scroll-margin-block:4px;}
+  [data-studio=new][data-tab=adjust] :is(#grades,#tone,#advanced) :is(input,select,button,summary){scroll-margin-block:8px;}
+}
 @media(max-width:350px){[data-studio=new] .top-inner{column-gap:4px;}[data-studio=new] .tabs91 button{font-size:11px;}}
 /* Side by side: a phone on its side, a tablet or a computer. */
 @media(min-width:900px),(orientation:landscape) and (max-height:520px){

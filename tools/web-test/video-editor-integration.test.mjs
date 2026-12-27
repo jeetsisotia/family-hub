@@ -2128,3 +2128,43 @@ test('W74 early independent audio end replaces decoder once and fails closed if 
  replacement.media.ended=true;replacement.media.currentTime=5;assert.equal(ctx.syncAudioPreview(),false);assert.match(calls.status.at(-1),/ended early after resynchronizing/);
  assert.equal(player.paused,true);assert.equal(ctx.audioState().nodes.size,0);
 });
+
+test('W108 grade sliders preview continuously, commit one history edit, and preserve exact/reset and stale gesture safety',async()=>{
+ const {runInNewContext}=await import('node:vm'),m=await import('../../web/video-editor-core.mjs'),script=file('video-studio.mjs');
+ const src={id:'src',name:'fixture.mp4',type:'video/mp4',size:1000,duration:12,width:640,height:360};
+ let history=[m.addClip(m.newProject(),src,'c')],cursor=0,selected='c',saves=[],paints=[],frames=new Map(),nextFrame=0;
+ const project=()=>history[cursor],current=()=>project().clips.find(c=>c.id===selected),elements=new Map();
+ const element=(id)=>{if(!elements.has(id))elements.set(id,{id,value:'0',min:'-100',max:'100',textContent:'0',hidden:false,disabled:false,events:{},addEventListener(name,fn){this.events[name]=fn;},focus(){},select(){}});return elements.get(id);};
+ const ctx={$:element,editorCore:{...m,editClip:(p,id,patch)=>m.editClip(p,id,JSON.parse(JSON.stringify(patch)))},project,current,busy:()=>false,loading:false,previewReady:true,document:{hidden:false},player:{paused:true},canvas:{hidden:false},canTone:true,canColour:true,BASIC_KEYS:m.BASIC_KEYS,TONE_KEYS:m.TONE_KEYS,errorText:e=>e.message,
+  requestAnimationFrame:fn=>{frames.set(++nextFrame,fn);return nextFrame;},cancelAnimationFrame:id=>frames.delete(id),
+  paint:()=>paints.push(ctx.sliderPreview108(current())),previewStop:()=>{},status:()=>{},
+  edit:patch=>{({history,cursor}=m.appendHistory(history,cursor,m.editClip(project(),selected,JSON.parse(JSON.stringify(patch)))));saves.push(project());sync();}
+ };
+ runInNewContext(script.slice(script.indexOf('const advancedBands='),script.indexOf('function sync(){')),ctx);
+ element('advancedBand').value='red';
+ const sync=()=>{for(const id of ['brightness','exposure'])ctx.syncSlider108(id,false,current().grade[id],false);ctx.syncAdvancedUI();};
+ for(const id of ['brightness','exposure'])ctx.bindSlider108(id);ctx.initAdvancedUI();sync();
+ const send=(id,event,value)=>{const node=element(id);if(value!==undefined)node.value=String(value);node.events[event]({preventDefault(){}});};
+ const draw=()=>{for(const [id,fn] of [...frames]){frames.delete(id);fn();}};
+ send('brightness','pointerdown');send('brightness','input',12);send('brightness','input',28);
+ assert.equal(element('brightnessValue').textContent,'28');assert.equal(current().grade.brightness,0);assert.equal(saves.length,0);assert.equal(history.length,1);assert.equal(frames.size,1);
+ draw();assert.equal(paints.at(-1).grade.brightness,28);
+ sync();assert.equal(element('brightness').value,'28');
+ send('brightness','change');assert.equal(current().grade.brightness,28);assert.equal(history.length,2);assert.equal(saves.length,1);
+ cursor--;sync();assert.equal(element('brightnessValue').textContent,'0');cursor++;sync();assert.equal(element('brightnessValue').textContent,'28');
+ send('brightnessValue','click');assert.equal(element('brightnessExact108').hidden,false);
+ send('brightnessExact108','change',-17);send('brightnessExact108','blur');assert.equal(current().grade.brightness,-17);assert.equal(saves.length,2);
+ send('brightnessReset108','click');assert.equal(current().grade.brightness,0);assert.equal(saves.length,3);
+ send('exposure','pointerdown');send('exposure','input',40);send('exposure','pointercancel');draw();
+ assert.equal(element('exposureValue').textContent,'0');assert.equal(paints.at(-1).grade.exposure,0);send('exposure','change');assert.equal(saves.length,3);
+ send('advancedHue','pointerdown');send('advancedHue','input',30);draw();assert.equal(paints.at(-1).advancedGrade.redHue,30);assert.equal(current().advancedGrade,undefined);
+ element('advancedBand').value='blue';send('advancedBand','change');send('advancedHue','input',31);send('advancedHue','change');
+ assert.equal(current().advancedGrade,undefined,'stale red gesture must not affect blue');assert.equal(saves.length,3);
+ send('advancedHue','pointerdown');send('advancedHue','input',15);send('advancedHue','change');assert.equal(current().advancedGrade.blueHue,15);assert.equal(saves.length,4);
+ send('advancedHueReset108','click');assert.equal(current().advancedGrade,undefined);assert.equal(saves.length,5);
+ send('brightness','pointerdown');send('brightness','input',53);draw();assert.equal(paints.at(-1).grade.brightness,53);
+ ctx.document.hidden=true;ctx.sliderVisibility108();assert.equal(element('brightnessValue').textContent,'0');
+ ctx.document.hidden=false;ctx.sliderVisibility108();assert.equal(paints.at(-1).grade.brightness,0);
+ send('brightness','change',53);assert.equal(current().grade.brightness,0);assert.equal(saves.length,5);
+ send('exposure','pointerdown');send('exposure','input',90);cursor--;sync();send('exposure','input',80);send('exposure','change');assert.equal(current().grade.exposure,0);assert.equal(saves.length,5);
+});

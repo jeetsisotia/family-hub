@@ -142,6 +142,23 @@ try{
     const tall=files[0]+'.large.mp4',made=spawnSync('ffmpeg',['-nostdin','-loglevel','error','-y','-f','lavfi','-i','testsrc=s=1080x1920:r=30:d=3','-c:v','libx264','-preset','ultrafast','-pix_fmt','yuv420p',tall],{timeout:60000});assert.equal(made.status,0,String(made.stderr));
     await page.goto(origin+'?studio=new');await page.waitForSelector('#stage91');await page.setInputFiles('#files',tall);await page.waitForFunction(()=>!document.querySelector('#editor').disabled&&!document.querySelector('#play').disabled);await page.evaluate(()=>{const e=document.querySelector('#projectAspect');e.value='9:16';e.dispatchEvent(new Event('change',{bubbles:true}));});await page.waitForFunction(()=>!document.querySelector('#editor').disabled&&!document.querySelector('#play').disabled);
     await page.locator('#tabs91 [data-tab=edit]').click();await page.locator('#switch91 [data-tab=adjust]').click();
+    // On portrait phones, the stage resize affordance is visible, the preview remains
+    // uncropped, and the scrolling Adjust pane aligns whole control rows.
+    await page.locator('#chips91 button',{hasText:'Light & colour'}).click();
+    const mobileStyle=await page.evaluate(()=>{
+      const sheet=document.querySelector('#sheet91'),label=document.querySelector('#shadows').closest('.grade-slider108, label'),grip=document.querySelector('#stageGrip91');
+      return {fit:getComputedStyle(document.querySelector('#preview')).objectFit,grip:getComputedStyle(grip,'::after').content,
+        snap:getComputedStyle(sheet).scrollSnapType,align:getComputedStyle(label).scrollSnapAlign,padding:getComputedStyle(sheet).scrollPaddingTop};
+    });
+    assert.equal(mobileStyle.fit,'contain');assert.match(mobileStyle.grip,/Resize preview/);
+    assert.match(mobileStyle.snap,/^y(?: proximity)?$/);assert.match(mobileStyle.align,/^start/);assert.equal(mobileStyle.padding,'8px');
+    // Scroll the label, not just its slider, into view in the short Adjust pane.
+    await page.evaluate(()=>document.querySelector('#shadows').closest('.grade-slider108, label').scrollIntoView({block:'start',behavior:'auto'}));
+    assert.ok(await page.evaluate(()=>{const b=document.querySelector('#sheet91').getBoundingClientRect(),r=document.querySelector('#shadows').closest('.grade-slider108, label').getBoundingClientRect();return r.top>=b.top-1&&r.bottom<=b.bottom+1;}),'portrait Shadows row is clipped');
+    // Use a CSS-only sample element so the live thumbnail job is not interrupted.
+    const sizes=await page.evaluate(()=>{const track=document.createElement('div'),e=document.createElement('button');track.className='visual-track';track.style.cssText='position:absolute;visibility:hidden';e.className='visual-clip';e.dataset.thumbnail='true';track.append(e);document.body.append(track);const poster=getComputedStyle(e).backgroundSize;e.dataset.strip98='true';const strip=getComputedStyle(e).backgroundSize;track.remove();return {poster,strip};});
+    assert.match(sizes.poster,/auto 100%$/,'the initial poster must not be enlarged to fill the clip');
+    assert.doesNotMatch(sizes.strip,/auto 100%/,'a real filmstrip fills its own width');
     const at=()=>page.evaluate(()=>{const c=document.querySelector('#preview'),r=c.getBoundingClientRect();return {tall:r.height,tools:document.querySelector('#sheet91').clientHeight,picture:c.height,wanted:Math.min(1440,Math.min(r.height,r.width*c.height/c.width)*devicePixelRatio)};});
     const seen=[];for(const h of [664,700,701,740,765,781,850,740]){await page.setViewportSize({width:430,height:h});await page.waitForTimeout(80);const f=await at();seen.push(f.tall);assert.ok(f.tools>=160,h+': '+f.tools+' px of tools');}
     // An address bar that hides makes the page taller with a project open: the picture only follows.

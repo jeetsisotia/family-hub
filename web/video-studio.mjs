@@ -894,7 +894,7 @@ function initPreviewQuality66(){
 }
 function paint(){
   if(typeof jump93!=='undefined'&&jump93.away)return true;
-  let c=current();if(c&&typeof framingDraft93!=='undefined'&&framingDraft93)c={...c,framing:framingDraft93};if(!c||loading||!previewReady)return false;
+  let c=current();if(c&&typeof sliderPreview108==='function')c=sliderPreview108(c);if(c&&typeof framingDraft93!=='undefined'&&framingDraft93)c={...c,framing:framingDraft93};if(!c||loading||!previewReady)return false;
   try{
     const keen=typeof sharp93!=='undefined';
     // Direct sharp drawing only where the last one was quick enough to follow a finger.
@@ -1614,7 +1614,7 @@ function restoreDraft(){
     if(!activeDraft(job))return;
     // Publish the fully checked snapshot and file map together, with exactly
     // one history state. No decoder or async work can interleave this change.
-    discardResult();invalidateAutoEdit('Project restored. Analyze for new suggestions.');sequenceCompleted=false;
+    copiedCorrection109=null;discardResult();invalidateAutoEdit('Project restored. Analyze for new suggestions.');sequenceCompleted=false;
     for(const [id,item] of additions)sources.set(id,item);
     job.staged.clear();draftJob=null;job.controller.abort();
     ({history,cursor}=nextHistory);pruneSources();
@@ -1645,6 +1645,99 @@ const advancedBands=['red','orange','yellow','green','cyan','blue','purple','mag
 const advancedChannels=['Hue','Saturation','Lightness'];
 const advancedOther=['texture','clarity','noiseReduction','skinHue','skinSaturation','skinLightness','skinGlow'];
 const advancedKeys=[...advancedBands.flatMap(band=>advancedChannels.map(ch=>band+ch)),...advancedOther];
+// A slider gesture is preview-only until native change commits it. Keep
+// its owner immutable so a clip/band change, undo or load cannot reuse it.
+let sliderDraft108=null,sliderFrame108=null,sliderNumber108=null,sliderEpoch108=0;
+const sliderOwned108=d=>!!d&&d.epoch===sliderEpoch108&&d.owner===project()&&d.clip===current()&&(!d.advanced||d.key===sliderKey108(d.id,true));
+function sliderKey108(id,advanced){return advanced&&id.startsWith('advanced')?$('advancedBand').value+id.slice('advanced'.length):id;}
+function sliderPreview108(c){const d=sliderDraft108;return sliderOwned108(d)&&d.clip===c?d.candidate:c;}
+function sliderCommitted108(id,advanced){const c=current(),key=sliderKey108(id,advanced);return advanced?c?.advancedGrade?.[key]??0:c?.grade?.[key]??0;}
+function sliderReady108(id,advanced){
+  return !!current()&&!busy()&&!loading&&previewReady&&!document.hidden&&(advanced?advancedUIAvailable():TONE_KEYS.includes(id)?canTone:canColour||canTone);
+}
+function sliderPatch108(id,advanced,value){return {[advanced?'advancedGrade':'grade']:{[sliderKey108(id,advanced)]:value}};}
+function sliderPaint108(){
+  if(!player.paused||sliderFrame108!==null)return;
+  sliderFrame108=requestAnimationFrame(()=>{sliderFrame108=null;if(current()&&!busy()&&!loading&&previewReady&&!document.hidden)paint();});
+}
+function clearSlider108(repaint=false){
+  const had=!!sliderDraft108;sliderDraft108=null;if(sliderFrame108!==null){cancelAnimationFrame(sliderFrame108);sliderFrame108=null;}
+  if(repaint&&had)sliderPaint108();
+}
+function closeSliderNumber108(){
+  if(sliderNumber108){const input=sliderNumber108.input;sliderNumber108=null;input.hidden=true;}
+}
+function syncSlider108(id,advanced,value,blocked){
+  const input=$(id),output=$(id+'Value'),exact=$(id+'Exact108'),reset=$(id+'Reset108');
+  if(sliderDraft108&&(!sliderOwned108(sliderDraft108)||blocked&&sliderDraft108.id===id))clearSlider108();
+  if(sliderNumber108&&!sliderOwned108(sliderNumber108))closeSliderNumber108();
+  if(blocked&&sliderNumber108?.id===id)closeSliderNumber108();
+  const live=sliderDraft108?.id===id?sliderDraft108.value:value;
+  input.value=String(live);if(output.textContent!==String(live))output.textContent=String(live);
+  if(exact){output.disabled=blocked;exact.disabled=blocked;}
+  if(reset)reset.disabled=blocked||live===0;
+}
+function bindSlider108(id,advanced=false){
+  const input=$(id),output=$(id+'Value'),exact=$(id+'Exact108'),reset=$(id+'Reset108');
+  if(!input||!output)return;
+  let gesture=null;
+  const read=field=>{
+    const text=field.value;if(!String(text).trim())return null;const value=Number(text);
+    if(!Number.isInteger(value)||input.min!==undefined&&value<Number(input.min)||input.max!==undefined&&value>Number(input.max))return null;
+    return value;
+  };
+  const refresh=()=>syncSlider108(id,advanced,sliderCommitted108(id,advanced),!sliderReady108(id,advanced));
+  const commitValue=value=>{
+    const old=sliderDraft108,owned=(!old||sliderOwned108(old))&&(!gesture||sliderOwned108(gesture));
+    gesture=null;clearSlider108();
+    if(!owned||!sliderReady108(id,advanced)||value===null){refresh();if(old)sliderPaint108();return;}
+    if(value===sliderCommitted108(id,advanced)){refresh();if(old)sliderPaint108();return;}
+    if(advanced)previewStop();edit(sliderPatch108(id,advanced,value));
+  };
+  input.addEventListener('pointerdown',()=>{if(sliderReady108(id,advanced))gesture={epoch:sliderEpoch108,id,advanced,key:sliderKey108(id,advanced),owner:project(),clip:current()};});
+  input.addEventListener('keydown',()=>{gesture=null;});
+  input.addEventListener('input',()=>{
+    if(!sliderReady108(id,advanced)||gesture&&!sliderOwned108(gesture)){refresh();return;}
+    const value=read(input);if(value===null)return;
+    const c=current(),owner=project();
+    try{
+      // Reuse the validated clip edit operation without publishing its project.
+      const candidate=editorCore.editClip(owner,c.id,sliderPatch108(id,advanced,value)).clips.find(x=>x.id===c.id);
+      sliderDraft108={epoch:sliderEpoch108,id,advanced,key:sliderKey108(id,advanced),owner,clip:c,candidate,value};
+      output.textContent=String(value);if(reset)reset.disabled=value===0;sliderPaint108();
+    }catch(e){clearSlider108(true);status(errorText(e));}
+  });
+  input.addEventListener('change',()=>commitValue(read(input)));
+  input.addEventListener('pointercancel',()=>{gesture=null;if(sliderDraft108?.id===id){clearSlider108(true);refresh();}});
+  if(reset)reset.addEventListener('click',()=>{if(sliderReady108(id,advanced)){closeSliderNumber108();gesture=null;commitValue(0);}});
+  if(exact){
+    output.addEventListener('click',()=>{
+      if(!sliderReady108(id,advanced))return;
+      gesture=null;closeSliderNumber108();exact.value=String(sliderCommitted108(id,advanced));exact.hidden=false;
+      sliderNumber108={epoch:sliderEpoch108,input:exact,id,advanced,key:sliderKey108(id,advanced),owner:project(),clip:current()};
+      exact.focus();exact.select?.();
+    });
+    const finish=()=>{
+      if(sliderNumber108?.input!==exact)return;
+      const owned=sliderOwned108(sliderNumber108),value=read(exact);closeSliderNumber108();
+      if(!owned)return;
+      if(value===null){refresh();status('Enter a whole number inside the slider range.');return;}
+      commitValue(value);
+    };
+    exact.addEventListener('change',finish);exact.addEventListener('blur',finish);
+    exact.addEventListener('keydown',e=>{
+      if(e.key==='Enter'){e.preventDefault();finish();}
+      else if(e.key==='Escape'){e.preventDefault();closeSliderNumber108();output.focus();}
+    });
+  }
+}
+// Mobile interruption cancels uncommitted values and invalidates any delayed
+// native change event belonging to the previous foreground gesture.
+function sliderVisibility108(){
+  if(document.hidden){sliderEpoch108++;clearSlider108();closeSliderNumber108();}
+  if(current())for(const id of [...BASIC_KEYS,...TONE_KEYS])syncSlider108(id,false,sliderCommitted108(id,false),!sliderReady108(id,false));
+  if(!document.hidden&&current()&&!busy()&&!loading&&previewReady)paint();
+}
 function advancedUI(){
   const panel=$('advanced'),tab=$('advancedTab'),band=$('advancedBand'),reset=$('resetAdvanced'),message=$('advancedStatus');
   const inputs=[...advancedChannels.map(ch=>'advanced'+ch),...advancedOther].map(id=>({id,input:$(id),value:$(id+'Value')}));
@@ -1671,26 +1764,59 @@ function syncAdvancedUI(){
   for(const item of ui.inputs){
     const key=item.id.startsWith('advanced')?band+item.id.slice('advanced'.length):item.id;
     const value=c?.advancedGrade?.[key]??0;
-    item.input.disabled=blocked||!available;item.input.value=String(value);item.value.textContent=String(value);
+    item.input.disabled=blocked||!available;syncSlider108(item.id,true,value,blocked||!available);
   }
   ui.reset.disabled=blocked||!graded;
   syncAdvancedPreviewDisplay();
 }
 function initAdvancedUI(){
   const ui=advancedUI();if(!ui)return;
-  ui.tab.hidden=false;ui.band.addEventListener('change',syncAdvancedUI);
-  for(const item of ui.inputs)item.input.addEventListener('change',()=>{
-    const c=current();if(!c||busy()||loading||!previewReady||document.hidden||!advancedUIAvailable())return;
-    const band=ui.band.value,key=item.id.startsWith('advanced')?band+item.id.slice('advanced'.length):item.id;
-    if(!advancedKeys.includes(key))return;
-    const value=Number(item.input.value);
-    if(value===(c.advancedGrade?.[key]??0))return;
-    previewStop();edit({advancedGrade:{[key]:value}});
-  });
+  ui.tab.hidden=false;ui.band.addEventListener('change',()=>{clearSlider108(true);closeSliderNumber108();syncAdvancedUI();});
+  for(const item of ui.inputs)bindSlider108(item.id,true);
   ui.reset.addEventListener('click',()=>{
     if(!current()||busy()||loading||!previewReady||document.hidden||!Object.hasOwn(current(),'advancedGrade'))return;
     previewStop();edit({advancedGrade:Object.fromEntries(advancedKeys.map(k=>[k,0]))});
   });
+}
+// Clipboard is local to this open page, and only holds numeric corrections.
+let copiedCorrection109=null;
+function syncCorrection109(){
+  const copy=$('copyCorrection109'),paste=$('pasteCorrection109'),all=$('pasteAllCorrection109'),hint=$('correction109Status');
+  if(!copy||!paste||!all||!hint)return;
+  const blocked=busy()||loading||!current()||!previewReady||document.hidden||!canTone||typeof editorCore.copyCorrection109!=='function'||typeof editorCore.pasteCorrection109!=='function';
+  copy.disabled=blocked;paste.disabled=blocked||!copiedCorrection109;all.disabled=paste.disabled||project().clips.length<2;
+  hint.textContent=copiedCorrection109?'Correction copied. Paste to the current clip or all clips.':'Copies basic, light and advanced colour values, not effect layers.';
+}
+function syncSwatches109(){
+  const root=$('colourSwatches109'),band=$('advancedBand');if(!root||!band)return;
+  for(const b of root.querySelectorAll('button[data-band109]')){
+    b.disabled=band.disabled;b.setAttribute('aria-pressed',String(b.dataset.band109===band.value));
+  }
+}
+function initCorrection109(){
+  const copy=$('copyCorrection109'),paste=$('pasteCorrection109'),all=$('pasteAllCorrection109');
+  document.addEventListener('visibilitychange',()=>{syncCorrection109();syncSwatches109();});
+  copy?.addEventListener('click',()=>{
+    if(copy.disabled||!current())return;
+    try{copiedCorrection109=editorCore.copyCorrection109(current());syncCorrection109();status('Colour correction copied.');}
+    catch(e){status(errorText(e));}
+  });
+  const apply=every=>{
+    if((every?all:paste)?.disabled||!copiedCorrection109||!current())return;
+    try{const p=project(),next=editorCore.pasteCorrection109(p,every?p.clips.map(c=>c.id):[current().id],copiedCorrection109);
+      if(next!==p){previewStop();commit(next);status(every?'Correction applied to all clips.':'Correction pasted.');}
+      else status('The selected corrections already match.');
+    }catch(e){status(errorText(e));}
+  };
+  paste?.addEventListener('click',()=>apply(false));all?.addEventListener('click',()=>apply(true));
+  const root=$('colourSwatches109'),band=$('advancedBand');
+  if(root&&band){
+    for(const b of root.querySelectorAll('button[data-band109]'))b.addEventListener('click',()=>{
+      if(b.disabled||band.disabled)return;band.value=b.dataset.band109;band.dispatchEvent(new Event('change',{bubbles:true}));syncSwatches109();
+    });
+    band.addEventListener('change',syncSwatches109);
+    syncSwatches109();
+  }
 }
 // Timeline editing controls are optional across cached HTML/core versions.
 // Bind pending timeline inputs to the immutable project and selected clip; a
@@ -1971,10 +2097,10 @@ function sync(){
     $('volume').value=String(Math.round(c.volume*100));$('volumeValue').textContent=$('volume').value+'%';
     $('title').value=c.title;
     if($('clipSpeed'))$('clipSpeed').value=String(clipSpeed(c));
-    for(const key of [...BASIC_KEYS,...TONE_KEYS]){$(key).value=String(c.grade[key]);$(key+'Value').textContent=String(c.grade[key]);}
+    for(const key of [...BASIC_KEYS,...TONE_KEYS])syncSlider108(key,false,c.grade[key],block||!previewReady||document.hidden||(TONE_KEYS.includes(key)?!canTone:!(canColour||canTone)));
   }
   syncAdvancedUI();syncAdvancedPreviewDisplay();syncTimelineEdits();if(typeof syncAudioUI==='function')syncAudioUI();if(typeof syncVisualLayerUI==='function')syncVisualLayerUI();if(typeof syncMotionUI==='function')syncMotionUI();if(typeof syncTextUI==='function')syncTextUI();if(typeof syncTranscriptUI==='function')syncTranscriptUI();if(typeof syncSmartUI==='function')syncSmartUI();if(typeof syncEffectsUI==='function')syncEffectsUI();
-  syncLimits101();
+  syncLimits101();syncCorrection109();syncSwatches109();
 }
 // Visual timeline state is transient and tied to the exact project and selection.
 let visualOwner=null,visualSelected=null,visualBlocked=null,visualDrag=null,visualScrub=null,visualHandleState=null;
@@ -4191,7 +4317,7 @@ $('clipSpeed')?.addEventListener('change',()=>{
 $('trim').onclick=()=>{if($('start').value===''||$('end').value===''){status('Enter start and end times.');return;}previewStop();edit({start:Number($('start').value),end:Number($('end').value)});};
 $('volume').onchange=()=>edit({volume:Number($('volume').value)/100});
 $('title').onchange=()=>edit({title:$('title').value});
-for(const key of [...BASIC_KEYS,...TONE_KEYS])$(key).onchange=()=>edit({grade:{[key]:Number($(key).value)}});
+for(const key of [...BASIC_KEYS,...TONE_KEYS])bindSlider108(key);
 $('neutral').onclick=()=>edit({grade:Object.fromEntries(BASIC_KEYS.map(k=>[k,0]))});
 $('neutralTone').onclick=()=>edit({grade:Object.fromEntries(TONE_KEYS.map(k=>[k,NEUTRAL[k]]))});
 $('split').onclick=()=>{if(!current()||busy()||loading||!previewReady)return;try{previewStop();commit(splitClip(project(),selected,player.currentTime,uuid()),selected,true);}catch(e){status(errorText(e));}};
@@ -4213,6 +4339,7 @@ $('clearHistory')?.addEventListener('click',()=>{
   status('Undo and redo history cleared. Current project preserved.');
 });
 function clear(event){
+  copiedCorrection109=null;
   if(typeof suspendRecovery63==='function')suspendRecovery63(event?.type==='pagehide');
   if(typeof releaseAutosave90==='function')releaseAutosave90(event?.type==='pagehide');
   if(typeof editorCore!=='undefined')editorCore.clearDecodedCaches64?.();
@@ -4265,7 +4392,7 @@ async function exportThroughBreaks92(p,plan,mime,signal,onProgress){
 // Closing the page would lose a running export.
 window.addEventListener('beforeunload',event=>{if(exportKeeps92){event.preventDefault();event.returnValue='';}});
 window.addEventListener('pagehide',clear);
-document.addEventListener('visibilitychange',()=>{if(document.hidden){if(typeof releaseExportWake66==='function'&&typeof exportWakeLease66!=='undefined')releaseExportWake66(exportWakeLease66);if(typeof flushRecovery63==='function')void flushRecovery63();if(typeof flushAutosave90==='function')void flushAutosave90();if(typeof effectsJob!=='undefined')effectsJob?.abort();if(typeof smartJob!=='undefined')smartJob?.abort();if(typeof transcriptJob!=='undefined')transcriptJob?.abort();if(typeof translationCheck!=='undefined'){translationCheck?.abort();translationCheck=null;}if(typeof captionRecognitionJob!=='undefined')captionRecognitionJob?.abort();if(typeof cancelSubtitleTrim==='function')cancelSubtitleTrim();previewStop();if(!(typeof exportKeeps92!=='undefined'&&exportKeeps92))exportAbort?.abort();if(analysisAbort||autoEditResult)interruptAutoEdit('Auto Edit cleared when page was hidden. Analyze again.');}else if(current()&&Object.hasOwn(current(),'advancedGrade'))paint();if(typeof syncExportAvailability68==='function')syncExportAvailability68();syncAutoEdit();syncAdvancedUI();syncTimelineEdits();if(typeof syncProjectTransport==='function')syncProjectTransport();if(typeof syncAudioUI==='function')syncAudioUI();if(typeof syncVisualLayerUI==='function')syncVisualLayerUI();if(typeof syncTranscriptUI==='function')syncTranscriptUI();if(typeof syncSmartUI==='function')syncSmartUI();if(typeof syncEffectsUI==='function')syncEffectsUI();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){sliderVisibility108();if(typeof releaseExportWake66==='function'&&typeof exportWakeLease66!=='undefined')releaseExportWake66(exportWakeLease66);if(typeof flushRecovery63==='function')void flushRecovery63();if(typeof flushAutosave90==='function')void flushAutosave90();if(typeof effectsJob!=='undefined')effectsJob?.abort();if(typeof smartJob!=='undefined')smartJob?.abort();if(typeof transcriptJob!=='undefined')transcriptJob?.abort();if(typeof translationCheck!=='undefined'){translationCheck?.abort();translationCheck=null;}if(typeof captionRecognitionJob!=='undefined')captionRecognitionJob?.abort();if(typeof cancelSubtitleTrim==='function')cancelSubtitleTrim();previewStop();if(!(typeof exportKeeps92!=='undefined'&&exportKeeps92))exportAbort?.abort();if(analysisAbort||autoEditResult)interruptAutoEdit('Auto Edit cleared when page was hidden. Analyze again.');}else sliderVisibility108();if(typeof syncExportAvailability68==='function')syncExportAvailability68();syncAutoEdit();syncAdvancedUI();syncTimelineEdits();if(typeof syncProjectTransport==='function')syncProjectTransport();if(typeof syncAudioUI==='function')syncAudioUI();if(typeof syncVisualLayerUI==='function')syncVisualLayerUI();if(typeof syncTranscriptUI==='function')syncTranscriptUI();if(typeof syncSmartUI==='function')syncSmartUI();if(typeof syncEffectsUI==='function')syncEffectsUI();});
 
 // Real-time recording is not an offline renderer: fail closed on material
 // gaps or decoder interruptions instead of exporting a stretched/frozen frame.
@@ -6631,6 +6758,7 @@ initInstall98();
 initPreviewQuality66();
 initCompare93();
 initAdvancedUI();
+initCorrection109();
 initAutoEdit();
 initSmartUI();
 initEffectsUI();

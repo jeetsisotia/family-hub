@@ -738,6 +738,31 @@ export function editClip(p,id,patch) {
   if(speed===1)delete next.speed;else next.speed=speed;
   return {...p,clips:p.clips.map((x,n)=>n===i?next:x)};
 }
+// Correction clipboard is deliberately numeric only: no source media, masks,
+// tracking paths or time-dependent colour layers are copied.
+export function copyCorrection109(clip){
+  return Object.freeze({grade:Object.freeze(grade(clip.grade)),advancedGrade:Object.freeze({...clipAdvancedGrade(clip)})});
+}
+export function pasteCorrection109(p,ids,correction){
+  if(!Array.isArray(ids)||!ids.length||new Set(ids).size!==ids.length)throw new Error('Select clips for colour correction.');
+  const exact=(record,keys)=>{
+    if(!record||typeof record!=='object'||![Object.prototype,null].includes(Object.getPrototypeOf(record))||Reflect.ownKeys(record).length!==keys.length||keys.some(k=>{const d=Object.getOwnPropertyDescriptor(record,k);return !d?.enumerable||!Object.hasOwn(d,'value');}))throw new Error('Invalid colour correction.');
+    return Object.fromEntries(keys.map(k=>[k,record[k]]));
+  };
+  const gradeKeys=Object.keys(NEUTRAL),fields=exact(correction,['grade','advancedGrade']);
+  const basic=exact(fields.grade,gradeKeys),advanced=exact(fields.advancedGrade,ADVANCED_GRADE_KEYS);
+  for(const k of gradeKeys)finite(basic[k],-100,100,k);
+  const patch={grade:grade(basic),advancedGrade:normalizeAdvancedGrade(advanced)};
+  let next=p;
+  for(const id of ids){
+    const c=p.clips[locate(p,id)],a=clipAdvancedGrade(c);
+    if(gradeKeys.every(k=>c.grade[k]===patch.grade[k])&&ADVANCED_GRADE_KEYS.every(k=>a[k]===patch.advancedGrade[k]))continue;
+    // The immutable intermediate projects never escape on failure. Incompatible
+    // advanced corrections fail atomically, without stripping existing effects.
+    next=editClip(next,id,patch);
+  }
+  return next;
+}
 export function splitClip(p,id,t,newId) {
   const i=locate(p,id),c=p.clips[i]; identifier(newId);
   if(p.clips.some(x=>x.id===newId)||trackList(p).some(t=>t.id===newId)) throw new Error('Duplicate clip ID.');
