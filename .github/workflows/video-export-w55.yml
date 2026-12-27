@@ -50,4 +50,4 @@ jobs:
         env:
           FFMPEG_SHA256: ${{ needs.native-tools.outputs.ffmpeg }}
           FFPROBE_SHA256: ${{ needs.native-tools.outputs.ffprobe }}
-      - run: for a in --4k ''; do VIDEO_ENGINE=${{ matrix.side }} node tools/web-test/browser-video-studio-fullhd-w99.mjs $a || true; done
+      - run: if [ ${{ matrix.side }} = chromium ]; then ROOT=$PWD node tools/web-test/diag-4k.mjs || true; fi; sysctl -n hw.ncpu hw.memsize machdep.cpu.brand_string; VIDEO_ENGINE=${{ matrix.side }} node tools/web-test/browser-video-studio-fullhd-w99.mjs --4k || true
