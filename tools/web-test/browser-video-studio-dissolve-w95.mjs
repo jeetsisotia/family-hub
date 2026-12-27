@@ -29,7 +29,7 @@ try{
  await new Promise((ok,no)=>{server.once('error',no);server.listen(0,'127.0.0.1',ok);});
  const url='http://127.0.0.1:'+server.address().port+'/video-studio.html?studio=new';
  for(const [name,engine] of selectedEngines([['Chromium',chromium],['WebKit',webkit]])){
-  const browser=await engine.launch({headless:process.env.VIDEO_NATIVE_HEADED!=='1'});
+  const browser=await engine.launch({headless:process.env.VIDEO_NATIVE_HEADED!=='1'});let keep=null;
   try{
    const page=await (await browser.newContext({viewport:{width:1280,height:860},acceptDownloads:true})).newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
    const ready=()=>page.waitForFunction(()=>!document.querySelector('#play').disabled&&!document.querySelector('#editor').disabled,null,{timeout:30000});
@@ -74,7 +74,9 @@ try{
    }
    // In 4K: the full size, every picture, and the same pictures of the clip that leaves.
    if(!off){
-    const big=await page.context().newPage();big.on('pageerror',e=>errors.push(e.message));await big.goto(url);await big.waitForSelector('#stage91');
+    // Safari's engine cannot write private storage in a temporary window.
+    keep=await engine.launchPersistentContext(f('profile-'+name),{headless:process.env.VIDEO_NATIVE_HEADED!=='1',viewport:{width:1280,height:860},acceptDownloads:true});
+    const big=await keep.newPage();big.on('pageerror',e=>errors.push(e.message));await big.goto(url);await big.waitForSelector('#stage91');
     const calm=()=>big.waitForFunction(()=>!document.querySelector('#play').disabled&&!document.querySelector('#editor').disabled,null,{timeout:30000}),put=(id,v)=>big.evaluate(([id,v])=>{const e=document.getElementById(id);if(e.disabled)throw Error(id+' is off');e.value=v;for(const t of ['input','change'])e.dispatchEvent(new Event(t,{bubbles:true}));},[id,String(v)]),tap=id=>big.evaluate(id=>document.getElementById(id).click(),id);
     for(const [i,n] of ['left4k.mp4','right4k.mp4'].entries()){await big.setInputFiles('#files',f(n));await big.waitForFunction(n=>document.querySelectorAll('#clips li').length===n,i+1);await calm();await put('end',1);await tap('trim');await calm();}
     await put('visualDissolve',.4);await tap('visualEffectsApply');await calm();
@@ -96,7 +98,7 @@ try{
     await big.close();
    }
    assert.deepEqual(wrong,[]);assert.deepEqual(errors,[]);console.log('PASS',name,'a clip that fades out plays on and never jumps back');
-  }catch(e){failed++;console.log('FAIL',name,String(e.stack).slice(0,1500));}finally{await browser.close();}
+  }catch(e){failed++;console.log('FAIL',name,String(e.stack).slice(0,1500));}finally{await keep?.close();await browser.close();}
  }
 }finally{server.close();await rm(temp,{recursive:true,force:true});}
 process.exitCode=failed?1:0;
