@@ -28,6 +28,8 @@ try{
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
  const origin='http://127.0.0.1:'+server.address().port;
  const all=[['Chromium',chromium],['WebKit',webkit]],engines=process.argv.includes('--webkit-only')?all.slice(1):process.argv.includes('--chromium-only')?all.slice(0,1):all;
+ // Two browsers never write the large file to the same disk at the same moment.
+ let turn=Promise.resolve();const alone=async work=>{const before=turn;let done;turn=new Promise(ok=>{done=ok;});await before;try{return await work();}finally{done();}};
  await Promise.all(engines.map(async([name,engine])=>{
   // WebKit stores files only outside Private Browsing, so use a real profile.
   const options={headless:process.env.VIDEO_NATIVE_HEADED!=='1'},phone={viewport:{width:390,height:844},isMobile:true,hasTouch:true};
@@ -110,7 +112,7 @@ try{
    const start=disk();page=await open();
    // Timeline pictures read the file again, so they wait until it is saved.
    await page.evaluate(()=>{window.__early=0;new MutationObserver(()=>{if(document.querySelector('[data-strip98]')&&!/^saved/.test(document.querySelector('#autosaveState90').textContent))window.__early++;}).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['data-strip98']});});
-   await page.setInputFiles('#files',file('large.mp4'));await ready(page);await state(page,'^saved');await page.waitForTimeout(1500);assert.equal(await page.evaluate(()=>window.__early),0,'timeline pictures were made before the edit was saved');assert.ok(disk()>=start+LARGE-5,'the large file is on disk');
+   await alone(async()=>{await page.setInputFiles('#files',file('large.mp4'));await ready(page);await state(page,'^saved');});await page.waitForTimeout(1500);assert.equal(await page.evaluate(()=>window.__early),0,'timeline pictures were made before the edit was saved');assert.ok(disk()>=start+LARGE-5,'the large file is on disk');
    await page.reload();await page.locator('#continue90').waitFor({state:'visible'});
    // The saved copy is the same file, byte for byte.
    const kept=await page.evaluate(async()=>{const s=await(await import('/video-autosave.mjs')).openAutosave90(),[row]=await s.list(),[f]=(await s.media(row.id)).values(),out=[f.size];s.close();

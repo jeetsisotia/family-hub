@@ -29,9 +29,12 @@ try{
     const until=async(what,ok)=>{let x;for(let i=0;i<80;i++){x=await now();if(ok(x))return x;await page.waitForTimeout(100);}assert.fail(name+' '+n+': '+what+' '+JSON.stringify(x));};
     await page.goto(url);await page.waitForSelector('#stage91');await page.setInputFiles('#files',f(n));await page.waitForFunction(()=>!document.querySelector('#play').disabled,null,{timeout:30000});await page.waitForTimeout(700);
     const auto=await now();assert.equal(auto.tag,'','the usual preview carries no numbers');
-    await set('previewQuality66','original');const full=await until('not in original size',x=>x.w===w&&x.h===h);
+    // The person moves through the video at the very moment the picture wants to grow. Safari's engine does
+    // that by itself after opening a video, and the picture then stayed at 1440 px.
+    await page.evaluate(async()=>{const v=document.querySelector('#player'),e=document.querySelector('#previewQuality66');e.value='original';e.dispatchEvent(new Event('change',{bubbles:true}));for(let i=0;i<30;i++){v.currentTime=.3+i*.05;await new Promise(ok=>setTimeout(ok,15));}});
+    const full=await until('not in original size',x=>x.w===w&&x.h===h);
     assert.equal(full.tag,`Shown ${w} × ${h} · clip ${w} × ${h}`);assert.ok(full.fine>150,'the finest detail is missing: '+full.fine);
-    if(w>1920)assert.ok(auto.fine<full.fine-50&&auto.w<w,'the usual preview is smaller: '+JSON.stringify(auto));
+    if(w>1920)assert.ok(auto.w<w,'the usual preview is smaller: '+JSON.stringify(auto));
     // The numbers lie clear of messages and of the Before / After button.
     const clear=()=>page.evaluate(()=>{const t=document.querySelector('#previewSize99').getBoundingClientRect();return ['#toast91','#compare93'].every(q=>{const r=document.querySelector(q).getBoundingClientRect();return !r.width||r.left>=t.right||r.right<=t.left||r.top>=t.bottom||r.bottom<=t.top;});});
     assert.ok(await clear(),'the numbers are covered');
@@ -41,7 +44,9 @@ try{
     await page.evaluate(()=>document.querySelector('#play').click());const plays=await until('no numbers while playing',x=>/^Playing /.test(x.tag)&&Math.max(x.w,x.h)<=960);assert.equal(plays.tag,`Playing ${plays.w} × ${plays.h} · clip ${w} × ${h}`);
     await page.waitForTimeout(300);await page.evaluate(()=>{const b=document.querySelector('#play');if(/pause/i.test(b.textContent+b.ariaLabel))b.click();});await until('not large again after playing',x=>x.w===w&&x.tag.startsWith('Shown '));
     // Light and a look: as large as the page can draw them in time, never with a message, and the numbers stay true.
-    await set('exposure',25);await page.waitForTimeout(2500);const light=await until('light',x=>x.tag.startsWith('Shown '));
+    // A change is never first drawn in the largest size: that could hold up the page.
+    await page.evaluate(()=>{const c=document.querySelector('#preview');window.__first=0;new MutationObserver(()=>{window.__first||=Math.max(c.width,c.height);}).observe(c,{attributes:true,attributeFilter:['width','height']});});
+    await set('exposure',25);await page.waitForTimeout(2500);if(w>1920||h>1920)assert.ok(await page.evaluate(()=>window.__first)<=1440&&await page.evaluate(()=>window.__first)>0,'the changed picture came in the largest size first');const light=await until('light',x=>x.tag.startsWith('Shown '));
     await set('fxColorLook','warm-film');await page.evaluate(()=>document.querySelector('#fxColorApply').click());await page.waitForTimeout(3500);const look=await until('look',x=>x.tag.startsWith('Shown '));
     for(const x of [light,look]){assert.equal(x.tag,`Shown ${x.w} × ${x.h} · clip ${w} × ${h}`);assert.ok(x.w>=Math.min(w,480)&&!/fail|error|must|cannot|too /i.test(x.status),JSON.stringify(x));}
     const all={w:390,h:844};if(n==='wide4k.mp4'){

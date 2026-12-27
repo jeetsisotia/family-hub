@@ -687,7 +687,7 @@ function updateClock(){
 }
 // Playing and dragging use the small, quick picture. As soon as it stands still it
 // is drawn again as sharp as this screen shows it. Export is not affected.
-const sharp93={on:false,settling:false,timer:null,cost:Infinity,limit:1440,edge:0,frame:false,own:1440,refused:null};
+const sharp93={on:false,settling:false,timer:null,cost:Infinity,limit:1440,edge:0,frame:false,own:1440,refused:null,tried:0,of:null};
 function dragging93(){return typeof visualLayerDrag!=='undefined'&&!!visualLayerDrag||typeof textLayerDrag!=='undefined'&&!!textLayerDrag;}
 function still93(c){
   return !!c&&!(typeof jump93!=='undefined'&&jump93.away)&&typeof editorCore.sharpPreviewEdge93==='function'&&previewQuality66!=='eco'&&previewReady&&!loading&&!busy()&&!sequenceRun&&!document.hidden&&player.paused&&!player.seeking&&player.readyState>=2&&!previewDissolve;
@@ -698,9 +698,14 @@ function glow93(from){
   x.fillStyle='#000';x.fillRect(0,0,16,16);try{x.drawImage(from,0,0,16,16);}catch{return 0;}
   return x.getImageData(0,0,16,16).data.reduce((m,v,i)=>i%4===3?m:Math.max(m,v),0);
 }
+// How large the next picture may be, from how long this one took.
+function judge99(){const x=sharp93;x.of=project();x.tried=x.edge;x.own=editorCore.originalPreviewLimit99(x.edge,x.cost);}
 // One more step towards the original size, when it will not hold up the page.
+// Asked after every drawing: a jump in time can stop the step before it is drawn,
+// and Safari's engine jumps by itself to correct its picture.
 function step99(){
-  if(typeof original99!=='function'||!original99()||!sharp93.on||sharp93.refused===project()||sharp93.own<=sharp93.edge*1.08)return;
+  if(typeof original99!=='function'||!original99()||!sharp93.on||sharp93.refused===project())return;
+  if(sharp93.of===project()&&sharp93.tried===sharp93.edge&&sharp93.own<=sharp93.edge*1.08)return;
   const own=projectFrameSize(project(),current(),3840);if(Math.max(own.width,own.height)>sharp93.edge+2)settle93();
 }
 function settle93(again=0){
@@ -725,10 +730,11 @@ function previewLowEdge93(p){
   return typeof previewQualityEdge66==='function'?previewQualityEdge66(base):base;
 }
 // Original size: the largest this project allows, and 1440 px where a larger picture was refused.
+// After every change it starts there again: how long the new picture takes is not known yet.
 const original99=()=>typeof previewQuality66!=='undefined'&&previewQuality66==='original'&&typeof editorCore.originalPreviewEdge99==='function';
 function previewSize93(p,c,low){
   if(original99()){
-    const own=projectFrameSize(p,c,3840),edge=editorCore.originalPreviewEdge99(Math.max(own.width,own.height),low,sharp93.refused===p?1440:Math.max(low,sharp93.own));
+    const own=projectFrameSize(p,c,3840),edge=editorCore.originalPreviewEdge99(Math.max(own.width,own.height),low,sharp93.refused===p?1440:Math.max(low,sharp93.of===p?sharp93.own:Math.min(1440,sharp93.own)));
     sharp93.edge=edge;return projectFrameSize(p,c,edge);
   }
   const small=projectFrameSize(p,c,low),edge=editorCore.sharpPreviewEdge93(small,canvas.getBoundingClientRect(),window.devicePixelRatio||1,low,Math.max(low,sharp93.limit));
@@ -894,7 +900,7 @@ function paint(){
     if(canvas.hidden)canvas.width=canvas.width;resizePreview(c);
     const draw=()=>drawFrame(player,canvas,c),show=()=>typeof forScreen93==='function'?forScreen93(draw):draw();
     if(!show()){if(keen&&sharp93.on){if(typeof original99==='function'&&original99()&&sharp93.edge>1440)sharp93.refused=project();sharp93.on=false;sharp93.cost=Infinity;resizePreview(c);show();}return true;}
-    if(keen){if(sharp93.on&&!dragging93()){sharp93.cost=performance.now()-from;if(sharp93.settling){if(typeof original99==='function'&&original99())sharp93.own=editorCore.originalPreviewLimit99(sharp93.edge,sharp93.cost);else sharp93.limit=editorCore.sharpPreviewLimit93(sharp93.edge,sharp93.cost);}}else if(!sharp93.on)settle93();if(!sharp93.settling&&typeof step99==='function')step99();}
+    if(keen){if(sharp93.on&&!dragging93()){sharp93.cost=performance.now()-from;if(sharp93.settling){if(typeof original99==='function'&&original99())judge99();else sharp93.limit=editorCore.sharpPreviewLimit93(sharp93.edge,sharp93.cost);}}else if(!sharp93.on)settle93();if(!sharp93.settling&&typeof step99==='function')step99();}
     if(typeof compare93!=='undefined'&&(compare93.on||compare93.hold)&&!player.paused&&!busy())drawOriginal93(c);
     lastPaintedPreviewTime85=player.currentTime;canvas.hidden=false;updateClock();if(typeof paintMattePreview==='function')paintMattePreview(c);if(typeof paintScope47==='function')paintScope47(c);return true;}
   catch(e){
