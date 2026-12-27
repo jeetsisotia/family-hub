@@ -96,13 +96,21 @@ class MainActivity : FragmentActivity() {
     companion object {
         /** Screen to open, set by notifications (for example "health_hub" or "import"). */
         const val EXTRA_ROUTE = "open_route"
-        val pendingRoute = androidx.compose.runtime.mutableStateOf<String?>(null)
+        val pendingRoute = androidx.compose.runtime.mutableStateOf<com.familyhub.app.ui.navigation.PendingNavigationRequest?>(null)
+    }
+
+    private var activeNavigationScope: com.familyhub.app.ui.navigation.NavigationScope? = null
+
+    private fun enqueueRoute(route: String) {
+        pendingRoute.value = com.familyhub.app.ui.navigation.PendingNavigationRequest(
+            route, activeNavigationScope, System.nanoTime()
+        )
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        intent.getStringExtra(EXTRA_ROUTE)?.let { pendingRoute.value = it }
+        intent.getStringExtra(EXTRA_ROUTE)?.let(::enqueueRoute)
         takeSharedText(intent)
     }
 
@@ -112,7 +120,7 @@ class MainActivity : FragmentActivity() {
         val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.take(com.familyhub.app.money.SmsText.MAX_CHARS) ?: return
         if (text.isBlank()) return
         com.familyhub.app.ui.money.SharedText.pending.value = text
-        pendingRoute.value = "import"
+        enqueueRoute("import")
     }
 
     @Inject lateinit var authRepository: AuthRepository
@@ -138,7 +146,7 @@ class MainActivity : FragmentActivity() {
         if (savedInstanceState == null) com.familyhub.app.core.theme.Haptics.tick(this)
         enableEdgeToEdge()
         if (savedInstanceState == null) {
-            intent?.getStringExtra(EXTRA_ROUTE)?.let { pendingRoute.value = it }
+            intent?.getStringExtra(EXTRA_ROUTE)?.let(::enqueueRoute)
             takeSharedText(intent)
         }
         com.familyhub.app.ui.home.Space.load(this)
@@ -169,16 +177,13 @@ class MainActivity : FragmentActivity() {
                 val firebaseUser = authState?.user
                 var isLoading by remember { mutableStateOf(false) }
                 var errorMessage by remember { mutableStateOf<String?>(null) }
-                var selectedTab by remember(firebaseUser?.uid) { mutableStateOf(PrimaryTab.HOME) }
-                var subRoute by remember(firebaseUser?.uid) { mutableStateOf<String?>(null) }
-                // One fixed, page-specific theme on web and Android. Old device preferences do not override it.
-                val pageRoute = com.familyhub.app.core.theme.PageStyles.routeFor(
-                    selectedTab.name, subRoute)
-                androidx.compose.runtime.SideEffect {
-                    com.familyhub.app.core.theme.PageStyles.active.value = pageRoute
-                }
                 val fbUser = firebaseUser
                 if (fbUser == null) {
+                    SideEffect {
+                        activeNavigationScope = null
+                        com.familyhub.app.core.theme.PageStyles.active.value =
+                            com.familyhub.app.core.theme.PageStyles.routeFor(PrimaryTab.HOME.name, null)
+                    }
                     LaunchedEffect(Unit) { com.familyhub.app.widget.HomeWidgets.setScope(context, null, null) }
                     LoginScreen(
                         enterDelayMillis = if (showIntro) 1100 else 0,
@@ -247,37 +252,28 @@ class MainActivity : FragmentActivity() {
                     // than 2 s, so an offline start with no saved profile still shows this person's own records.
                     var profileWaiting by remember(uid) { mutableStateOf(true) }
                     LaunchedEffect(uid) { kotlinx.coroutines.delay(2000); profileWaiting = false }
-                    val recordsReady = storedProfile != null || !profileWaiting
-                    val backStack = remember(uid, activeFamilyId) { mutableStateListOf<Pair<PrimaryTab, String?>>() }
+                    val profileResolved = storedProfile != null
+                    val recordsReady = profileResolved || !profileWaiting
+                    // Current route and Back history must share the same account/family lifetime. In particular,
+                    // never reopen an old edit/chat route against a different family's identically named record.
+                    val navScope = com.familyhub.app.ui.navigation.NavigationScope(uid, activeFamilyId)
+                    var navigation by remember(navScope) {
+                        mutableStateOf(com.familyhub.app.ui.navigation.NavigationTrail(PrimaryTab.HOME))
+                    }
+                    val selectedTab = navigation.current.first
+                    val subRoute = navigation.current.second
+                    val pageRoute = com.familyhub.app.core.theme.PageStyles.routeFor(selectedTab.name, subRoute)
+                    SideEffect {
+                        activeNavigationScope = navScope.takeIf { profileResolved }
+                        com.familyhub.app.core.theme.PageStyles.active.value = pageRoute
+                    }
                     fun openDestination(tab: PrimaryTab, route: String? = null) {
-                        val current = selectedTab to subRoute
-                        val destination = tab to route
-                        if (current == destination) return
-                        val previous = backStack.indexOf(destination)
-                        if (previous >= 0) {
-                            backStack.subList(previous, backStack.size).clear()
-                        } else {
-                            backStack.add(current)
-                        }
-                        selectedTab = tab
-                        subRoute = route
+                        navigation = navigation.open(tab, route)
                     }
                     fun selectPrimary(tab: PrimaryTab) {
-                        backStack.clear()
-                        selectedTab = tab
-                        subRoute = null
+                        navigation = navigation.select(tab)
                     }
-                    val goBack: () -> Unit = {
-                        val previous = backStack.removeLastOrNull()
-                        when {
-                            previous != null -> {
-                                selectedTab = previous.first
-                                subRoute = previous.second
-                            }
-                            subRoute != null -> subRoute = null
-                            else -> selectPrimary(PrimaryTab.HOME)
-                        }
-                    }
+                    val goBack: () -> Unit = { navigation = navigation.back() }
 
                     val familyFlow = remember(activeFamilyId) { familyRepository.observeFamily(activeFamilyId) }
                     val membersFlow = remember(activeFamilyId) { familyRepository.observeMembers(activeFamilyId) }
@@ -457,7 +453,7 @@ class MainActivity : FragmentActivity() {
                             "apps_tab" -> selectPrimary(PrimaryTab.EXPLORE)
                             "spaces", "profile_tab", "you" -> selectPrimary(PrimaryTab.YOU)
                             "home" -> selectPrimary(PrimaryTab.HOME)
-                            else -> openDestination(selectedTab, r)
+                            else -> openDestination(navigation.current.first, r)
                         }
                     }
                     // Families this person belongs to, for "share with which family".
@@ -475,6 +471,9 @@ class MainActivity : FragmentActivity() {
                         navigate("assistant_family")
                     }
                     val signOut: () -> Unit = {
+                        // Pending navigation belonging to the departing account must not open for the next account.
+                        pendingRoute.value = null
+                        activeNavigationScope = null
                         CallSessions.invalidateAccount()
                         com.familyhub.app.widget.HomeWidgets.setScope(context, null, null)
                         com.familyhub.app.core.ai.AiSession.signOut()
@@ -491,7 +490,7 @@ class MainActivity : FragmentActivity() {
                         }
                     }
 
-                    BackHandler(enabled = subRoute != null || selectedTab != PrimaryTab.HOME || backStack.isNotEmpty()) {
+                    BackHandler(enabled = navigation.canGoBack) {
                         goBack()
                     }
 
@@ -501,13 +500,24 @@ class MainActivity : FragmentActivity() {
                     // That first delivery can still be an empty cache result: screens that open a record follow the records themselves.
                     val recordsLoaded = recordsReady && itemRecsLoaded != null && eventRecsLoaded != null &&
                         expenseRecsLoaded != null && taskRecsLoaded != null && tripRecsLoaded != null
-                    LaunchedEffect(pending, recordsLoaded) {
-                        val r = pending
-                        if (r != null) {
-                            if (!recordsLoaded) { kotlinx.coroutines.delay(3000) }
-                            pendingRoute.value = null
-                            navigate(r)
+                    LaunchedEffect(pending, recordsLoaded, profileResolved, navScope) {
+                        val request = pending ?: return@LaunchedEffect
+                        // Even after the records fallback timer, a queued route must not bind to the
+                        // temporary blank-family profile. The ordinary Home screen remains usable offline.
+                        if (!profileResolved) return@LaunchedEffect
+                        if (request.scope == null) {
+                            if (pendingRoute.value == request) pendingRoute.value = request.bind(navScope)
+                            return@LaunchedEffect
                         }
+                        if (!request.canOpen(navScope)) {
+                            if (pendingRoute.value == request) pendingRoute.value = null
+                            return@LaunchedEffect
+                        }
+                        if (!recordsLoaded) kotlinx.coroutines.delay(3000)
+                        // A newer intent, sign-out or family switch invalidates this delayed dispatch.
+                        if (pendingRoute.value != request || activeNavigationScope != navScope) return@LaunchedEffect
+                        pendingRoute.value = null
+                        navigate(request.route)
                     }
 
                     fun envFor(fam: FamilyGroup) = AppEnv(

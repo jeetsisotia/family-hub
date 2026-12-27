@@ -1093,6 +1093,24 @@ def chat_live(c):
     if not s.has("QA dm to me"):
         raise Fail("my own direct chat is missing from my chat list", s)
     c.step("list shows the family chat and my direct chat; the chat between Asha and Ravi is not listed")
+    # A04: confirm filtering and clearing from the edge of a full-size accessible touch target.
+    c.fill("Search chats", "QA hello from Asha", first_edit_ok=True)
+    c.expect("QA hello from Asha", wait=5)
+    c.expect("QA dm to me", present=False, wait=5)
+    c.expect("Family", wait=5)  # actual matching chat row, not just the query text in the input
+    s = c.expect("Clear search", wait=5)
+    buttons = s.find("Clear search", exact=True, clickable=True)
+    if len(buttons) != 1:
+        raise Fail("search must expose exactly one clickable Clear search control", s)
+    x1, y1, x2, y2 = buttons[0]["b"]
+    dp = int(re.findall(r"\d+", adb("shell", "wm", "density"))[-1]) / 160
+    if min(x2 - x1, y2 - y1) / dp < 47:
+        raise Fail(f"Clear search target is smaller than 48 dp: {buttons[0]['b']}", s)
+    adb("shell", "input", "tap", str(x2 - round(4 * dp)), str((y1 + y2) // 2))
+    c.expect("Clear search", present=False, wait=5)
+    c.expect("QA dm to me", wait=5)
+    c.expect("QA SECRET", present=False, wait=5)
+    c.step("48 dp clear-search target activates at its edge and restores only authorized chats")
     # open the family chat: delivered message from another person, then send
     c.launch("chat:family", extra=LIVE_CHAT); c.expect("QA hello from Asha", wait=15)
     s = c.screen()
@@ -1125,6 +1143,58 @@ def chat_live(c):
     c.step("a message sent by someone else while the chat is open appears without reopening")
 
 
+def water_goal_touch_target(c):
+    """The Health water-goal editor must expose a full-sized and independently tappable control."""
+    c.launch("health_hub", store="none")
+    dp = int(re.findall(r"\d+", adb("shell", "wm", "density"))[-1]) / 160
+    s, _ = c.find_scrolling(r"Water: .*glasses.*", swipes=12)
+    target = []
+    for _ in range(3):
+        target = s.find("Water:", clickable=True)
+        if len(target) == 1:
+            x1, y1, x2, y2 = target[0]["b"]
+            if min(x2 - x1, y2 - y1) / dp >= 47:
+                break
+        # A partially visible row is not proof of an undersized control.
+        adb("shell", "input", "swipe", "500", "1500", "500", "1200", "350"); time.sleep(0.8)
+        s = c.screen()
+    if len(target) != 1 or min(target[0]["b"][2] - target[0]["b"][0],
+                               target[0]["b"][3] - target[0]["b"][1]) / dp < 47:
+        raise Fail("water-goal action not visible as a unique 48 dp control", s)
+    x1, y1, x2, y2 = target[0]["b"]
+    adb("shell", "input", "tap", str(x2 - round(4 * dp)), str((y1 + y2) // 2))
+    c.expect("Daily water goal", wait=5)
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    c.expect("Daily water goal", present=False, wait=5)
+    c.step("48 dp water-goal target opens its own editor at the edge without changing the goal")
+
+
+def explore_search_aliases(c):
+    """Canonical synonyms stay searchable without offering Personal-only routes in Family space."""
+    c.launch("more", store="none")
+    c.tap("Personal", exact=True)
+    try:
+        c.fill("Search workspaces", "UPI-payment", first_edit_ok=True)
+        c.expect("Transactions", wait=5)
+        c.tap("Clear workspace search", exact=True)
+        c.fill("Search workspaces", "BP", first_edit_ok=True)
+        c.expect("Vitals", wait=5)
+        c.tap("Demo Family", exact=True)
+        s = c.expect("Show in Personal", wait=5)
+        if s.find("Vitals", exact=True, clickable=True):
+            raise Fail("Personal-only Vitals is actionable in Family Explore", s)
+        c.tap("Show in Personal", exact=True)
+        s = c.expect("Vitals", wait=5)
+        if not s.find("Vitals", exact=True, clickable=True):
+            raise Fail("switching to Personal did not restore the canonical result", s)
+        c.tap("Clear workspace search", exact=True)
+        c.expect("Clear workspace search", present=False, wait=5)
+        c.step("synonyms find canonical destinations, Family cannot open Personal Vitals, and clear restores the catalogue")
+    finally:
+        if c.screen().find("Personal", exact=True):
+            c.tap("Personal", exact=True)
+
+
 SCENARIOS = [
     ("calendar_tap_targets", "Life", calendar_targets),
     ("crud_notes", "Life", crud("notes", "items", [("Title", "QA Note Alpha")], "QA Note Alpha", "Life")),
@@ -1139,6 +1209,8 @@ SCENARIOS = [
     ("w3_row_icon_touch", "Life", w3_row_icon_touch),
     ("chat_send", "Family", chat_send),
     ("chat_live", "Family", chat_live),
+    ("water_goal_touch_target", "Health", water_goal_touch_target),
+    ("explore_search_aliases", "Settings & You", explore_search_aliases),
     ("offline_recovery", "Money", offline_recovery),
     ("delete_ack_delayed", "Money", delete_ack_delayed),
     ("delete_offline_recovery", "Money", delete_offline_recovery),

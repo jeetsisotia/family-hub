@@ -8,6 +8,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -21,6 +23,7 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -154,7 +157,7 @@ fun SegmentedControl(
     val index = options.indexOf(selected).coerceAtLeast(0)
     var widthPx by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
-    val segmentDp = with(density) { (widthPx / options.size).toDp() }
+    val segmentDp = with(density) { (widthPx.toFloat() / options.size).toDp() }
     val thumbX by animateDpAsState(
         targetValue = segmentDp * index,
         animationSpec = if (reducedMotion()) spring(stiffness = 100_000f) else spring(dampingRatio = 0.8f, stiffness = 500f),
@@ -169,23 +172,31 @@ fun SegmentedControl(
             .onSizeChanged { widthPx = it.width }
     ) {
         if (widthPx > 0) {
-            Box(
-                modifier = Modifier
-                    .offset(x = thumbX)
-                    .width(segmentDp)
-                    .height(32.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(thumb)
-            )
+            // The selected background follows the measured row height, including large text.
+            Box(Modifier.matchParentSize()) {
+                Box(
+                    modifier = Modifier
+                        .offset(x = thumbX)
+                        .width(segmentDp)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(thumb)
+                )
+            }
         }
-        Row(modifier = Modifier.fillMaxWidth()) {
+        Row(modifier = Modifier.fillMaxWidth().selectableGroup()) {
             options.forEachIndexed { i, label ->
                 val interaction = remember { MutableInteractionSource() }
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .height(32.dp)
-                        .clickable(interactionSource = interaction, indication = null) {
+                        .heightIn(min = 48.dp)
+                        .selectable(
+                            selected = i == index,
+                            role = androidx.compose.ui.semantics.Role.Tab,
+                            interactionSource = interaction,
+                            indication = null
+                        ) {
                             if (i != index) {
                                 tick()
                                 onSelect(label)
@@ -198,9 +209,9 @@ fun SegmentedControl(
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = if (i == index) FontWeight.SemiBold else FontWeight.Normal,
                         color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 6.dp)
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp)
                     )
                 }
             }
@@ -351,12 +362,13 @@ fun GlassSearchField(
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .background(fill)
-            .padding(horizontal = 10.dp, vertical = 9.dp),
+            .heightIn(min = 48.dp)
+            .padding(start = 10.dp, end = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(Icons.Outlined.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f), modifier = Modifier.size(20.dp))
         Spacer(modifier = Modifier.width(6.dp))
-        Box(modifier = Modifier.weight(1f)) {
+        Box(modifier = Modifier.weight(1f).padding(vertical = 9.dp)) {
             if (value.isEmpty()) {
                 Text(placeholder, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f), maxLines = 1)
             }
@@ -370,12 +382,15 @@ fun GlassSearchField(
             )
         }
         if (value.isNotEmpty()) {
-            Icon(
-                Icons.Outlined.Close,
-                contentDescription = "Clear search",
-                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
-                modifier = Modifier.size(20.dp).clip(CircleShape).clickable { onValueChange("") }
-            )
+            // Keep the visual icon compact while providing a real, non-overlapping touch target.
+            IconButton(onClick = { onValueChange("") }, modifier = Modifier.size(48.dp)) {
+                Icon(
+                    Icons.Outlined.Close,
+                    contentDescription = "Clear search",
+                    tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                    modifier = Modifier.size(20.dp)
+                )
+            }
         }
     }
 }

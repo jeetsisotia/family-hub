@@ -459,10 +459,17 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                         Icon(Icons.Outlined.WaterDrop, contentDescription = null, tint = Color(0xFF0A84FF))
                         Spacer(modifier = Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                "Water: $water of $waterGoal glasses ✎", fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.clickable { editWater = true }
-                            )
+                            // The edit action is independent of the adjacent add/remove-glass controls.
+                            Box(
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                    .clickable(
+                                        onClickLabel = "Edit daily water goal",
+                                        role = androidx.compose.ui.semantics.Role.Button
+                                    ) { editWater = true },
+                                contentAlignment = Alignment.CenterStart
+                            ) {
+                                Text("Water: $water of $waterGoal glasses ✎", fontWeight = FontWeight.SemiBold)
+                            }
                             LinearProgressIndicator(
                                 progress = { (water / waterGoal.toFloat()).coerceIn(0f, 1f) },
                                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
