@@ -22,5 +22,8 @@ in a timed thread stress test. Explicit callback ordering checks the stale
 old-network loss after the replacement becomes available. Registration and
 capability-read hooks simulate a transition before subscription, a callback
 overlapping the initial snapshot (in both directions), and registration
-failure. The fixture does not establish real-device network validation or reachability. The existing
+failure. Subscription-lifetime checks simulate a callback that already entered when its
+listener was closed, closure before a first report, and repeated close; they also verify
+that a live listener can report again after a zero snapshot. The fixture does not establish
+real-device network validation or reachability. The existing
 flow's connectivity criterion (availability / Internet capability) is unchanged.

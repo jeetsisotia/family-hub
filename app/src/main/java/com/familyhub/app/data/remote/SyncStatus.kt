@@ -16,13 +16,38 @@ object SyncStatus {
         val text get() = SyncMath.text(online, pending)
         val level get() = SyncMath.level(online, pending)
     }
-    private val pendingByList = HashMap<String, Int>()
+    private val pendingByList = HashMap<PendingListener, Int>()
     private val state = MutableStateFlow(State())
     val flow: StateFlow<State> = state
 
     private var demo = false
 
-    @Synchronized fun reportPending(listener: String, count: Int) {
+    /** A report belongs to one actual subscription, not its collection name or a reusable hash.
+     * Closing and reporting share the SyncStatus monitor so an already-running callback cannot
+     * resurrect a closed subscription's count.
+     */
+    class PendingListener internal constructor() {
+        private var closed = false
+
+        fun report(count: Int) {
+            synchronized(SyncStatus) {
+                if (closed) return
+                SyncStatus.reportPending(this, count)
+            }
+        }
+
+        fun close() {
+            synchronized(SyncStatus) {
+                if (closed) return
+                closed = true
+                SyncStatus.reportPending(this, 0)
+            }
+        }
+    }
+
+    fun openPendingListener() = PendingListener()
+
+    @Synchronized private fun reportPending(listener: PendingListener, count: Int) {
         if (demo) return
         if (count == 0) pendingByList.remove(listener) else pendingByList[listener] = count
         state.value = state.value.copy(pending = pendingByList.values.sum())
