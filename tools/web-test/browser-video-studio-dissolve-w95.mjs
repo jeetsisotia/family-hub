@@ -79,15 +79,21 @@ try{
     for(const [i,n] of ['left4k.mp4','right4k.mp4'].entries()){await big.setInputFiles('#files',f(n));await big.waitForFunction(n=>document.querySelectorAll('#clips li').length===n,i+1);await calm();await put('end',1);await tap('trim');await calm();}
     await put('visualDissolve',.4);await tap('visualEffectsApply');await calm();
     await put('exportProfile','uhd');const long=await big.evaluate(()=>[...document.querySelector('#exportEngine52').options].find(o=>/long/i.test(o.textContent)).value);
-    await put('exportEngine52',long);await big.waitForTimeout(400);assert.equal(await big.locator('#export').isDisabled(),true);assert.match(await big.locator('#exportHint').textContent(),/cross-dissolves at up to 1280 px|requires|unavailable/);
-    await put('exportEngine52','realtime');await big.waitForFunction(()=>!document.querySelector('#export').disabled,null,{timeout:15000}).catch(async()=>{throw Error('4K: '+await big.locator('#exportHint').textContent());});
+    // Both ways of saving keep 4K through a cross-dissolve: the one long
+    // projects take, through private storage, and the ordinary one.
+    for(const way of [long,'realtime']){
+    await put('exportEngine52',way);
+    const ready4=await big.waitForFunction(()=>!document.querySelector('#export').disabled,null,{timeout:15000}).then(()=>true,()=>false);
+    if(!ready4){const why=await big.locator('#exportHint').textContent();assert.ok(name==='WebKit'&&way===long,'4K '+way+': '+why);console.log('SKIP',name,'4K',way,why);continue;}
     const begun=Date.now();await tap('export');const end=await big.waitForFunction(()=>!document.querySelector('#result').hidden?'saved':/No file was saved|failed/i.test(document.querySelector('#status').textContent)?document.querySelector('#status').textContent:null,null,{timeout:150000}).then(x=>x.jsonValue());assert.equal(end,'saved');
-    const wait=big.waitForEvent('download');await tap('download');const got=await wait,saved=f(name+'-4k.'+got.suggestedFilename().split('.').pop());await got.saveAs(saved);
-    const v=JSON.parse(run('ffprobe',['-v','error','-count_frames','-select_streams','v','-show_entries','stream=codec_name,width,height,nb_read_frames','-of','json',saved]).toString()).streams[0];console.log('INFO',name,'4K dissolve',v.codec_name,v.width+' x '+v.height,v.nb_read_frames+' pictures in '+((Date.now()-begun)/1000).toFixed(1)+' s');
+    const wait=big.waitForEvent('download');await tap('download');const got=await wait,saved=f(name+'-4k-'+way+'.'+got.suggestedFilename().split('.').pop());await got.saveAs(saved);
+    const v=JSON.parse(run('ffprobe',['-v','error','-count_frames','-select_streams','v','-show_entries','stream=codec_name,width,height,nb_read_frames','-of','json',saved]).toString()).streams[0];console.log('INFO',name,'4K dissolve',way,v.codec_name,v.width+' x '+v.height,v.nb_read_frames+' pictures in '+((Date.now()-begun)/1000).toFixed(1)+' s');
     assert.deepEqual([v.width,v.height,Number(v.nb_read_frames)],[3840,2160,60]);
     const raw=ff('-i',saved,'-vf','crop=iw:ih/3,scale=18:1:flags=area','-f','rawvideo','-pix_fmt','gray','-'),row=[];
-    for(let k=0;k<12;k++){const n=30+k,seen=number(raw.subarray(n*18,n*18+18),false);if(seen===null)continue;const want=Math.min(35,30+k);row.push(seen);if(Math.abs(seen-want)>1)wrong.push('4K file, picture '+k+': '+seen+' instead of '+want);}
-    console.log('INFO',name,'4K cut',row.join(' '));assert.ok(row.length>=7,'too few readable pictures at 4K: '+row.length);await big.close();
+    for(let k=0;k<12;k++){const n=30+k,seen=number(raw.subarray(n*18,n*18+18),false);if(seen===null)continue;const want=Math.min(35,30+k);row.push(seen);if(Math.abs(seen-want)>1)wrong.push('4K '+way+' file, picture '+k+': '+seen+' instead of '+want);}
+    console.log('INFO',name,'4K cut',way,row.join(' '));assert.ok(row.length>=7,'too few readable pictures at 4K: '+row.length);
+    }
+    await big.close();
    }
    assert.deepEqual(wrong,[]);assert.deepEqual(errors,[]);console.log('PASS',name,'a clip that fades out plays on and never jumps back');
   }catch(e){failed++;console.log('FAIL',name,String(e.stack).slice(0,1500));}finally{await browser.close();}

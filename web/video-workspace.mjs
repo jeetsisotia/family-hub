@@ -110,7 +110,7 @@ function wholeCards(editor){
   const field=(host,key,name,max,step,show)=>{const i=make('input',{type:'range',min:0,max,step,value:0}),o=make('output'),l=make('label',{className:'slide93'},name,i,o);i.addEventListener('input',()=>{o.textContent=show(Number(i.value));});i.addEventListener('change',()=>apply({[key]:Number(i.value)}));fields.set(key,{i,o,show,l});host.append(l);};
   const part=v=>Math.round(v*100)+'%',time=v=>v?v.toFixed(1)+' s':'Off',note=host=>{const n=make('p',{className:'notice',hidden:true});notes.push(n);host.append(n);};
   parts.looks.append(tiles);field(parts.looks,'mix','Strength',1,.05,part);field(parts.looks,'vignette','Dark edges',1,.05,part);field(parts.looks,'grain','Film grain',1,.05,part);
-  parts.looks.append(make('p',{className:'notice',textContent:'Videos with a look, dark edges or grain export at up to 1280 pixels on the long side.'}));note(parts.looks);
+  parts.looks.append(make('p',{className:'notice',textContent:'With a look, dark edges or grain, Full HD and 4K need a browser that can render exactly, and saving takes longer. Elsewhere the video is saved at up to 1280 pixels on the long side.'}));note(parts.looks);
   field(parts.ends,'fadeIn','Fade in',5,.1,time);field(parts.ends,'fadeOut','Fade out',5,.1,time);field(parts.ends,'dissolve','Blend clips',2,.1,time);note(parts.ends);
   let art='';
   function paint(){
