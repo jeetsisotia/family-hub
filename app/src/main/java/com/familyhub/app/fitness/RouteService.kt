@@ -96,16 +96,32 @@ object RouteRecorder {
         stopService(ctx)
     }
 
-    /** After saving, or when the person deletes the recording; then its route goes too. False = the route file is still there. */
-    fun clear(ctx: Context, uid: String, saved: Boolean): Boolean {
-        val r = current.value
-        if (r != null && r.uid == uid) {
-            if (!saved) { if (!RouteStore.delete(ctx, uid, r.id)) return false }
-            else if (r.keep) RouteStore.finish(ctx, uid, r.id, r.track.meters, r.clock.banked)
-        }
-        if (r != null && r.uid == uid) { current.value = null; stopService(ctx) }
-        prefs(ctx).edit().remove("t_$uid").remove("i_$uid").remove("ms_$uid").apply()
+    /**
+     * [saved] is in the workout log. Without a connection that answer can come much later, when the person has gone on recording or
+     * has started something new: then nothing is touched. False = the recording has moved on; its next save writes the same workout.
+     */
+    fun saved(ctx: Context, saved: RouteRecording): Boolean {
+        val r = current.value?.takeIf { it.uid == saved.uid }
+        val p = prefs(ctx)
+        val same = if (r != null) r.id == saved.id && r.clock == saved.clock
+            else p.getLong("i_${saved.uid}", 0L) == saved.id && p.getLong("ms_${saved.uid}", 0L) == saved.clock.banked
+        if (!same) return false
+        if (saved.keep) RouteStore.finish(ctx, saved.uid, saved.id, saved.track.meters, saved.clock.banked)
+        forget(ctx, saved.uid)
         return true
+    }
+
+    /** The person deletes the recording; its route goes too. False = the route file is still there. */
+    fun delete(ctx: Context, uid: String): Boolean {
+        val r = current.value?.takeIf { it.uid == uid }
+        if (r != null && !RouteStore.delete(ctx, uid, r.id)) return false
+        forget(ctx, uid)
+        return true
+    }
+
+    private fun forget(ctx: Context, uid: String) {
+        if (current.value?.uid == uid) { current.value = null; stopService(ctx) }
+        prefs(ctx).edit().remove("t_$uid").remove("i_$uid").remove("ms_$uid").apply()
     }
 
     /** Not up yet: it sees by itself that nothing is running and ends. */

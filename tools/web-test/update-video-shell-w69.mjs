@@ -5,7 +5,7 @@ import {readFile,readdir,writeFile} from 'node:fs/promises';
 const web=new URL('../../web/',import.meta.url),worker=new URL('sw.js',web);
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const source=await readFile(worker,'utf8');
-const files=(await readdir(web)).filter(n=>/^video-[\w-]+\.(mjs|css|html)$/.test(n)).sort();
+const files=(await readdir(web)).filter(n=>/^video-[\w-]+\.(mjs|css|html|webmanifest)$/.test(n)).sort();
 const manifest=Object.fromEntries(await Promise.all(files.map(async name=>[name,hash(await readFile(new URL(name,web)))])));
 const manifestLine='const STUDIO_SHA256 = '+JSON.stringify(manifest)+';';
 if(!/^const STUDIO_SHA256 = .*;$/m.test(source)||!/^const CACHE = "[^"]+";$/m.test(source))throw Error('Service worker manifest markers missing.');

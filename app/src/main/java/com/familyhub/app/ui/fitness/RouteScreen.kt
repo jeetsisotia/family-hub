@@ -25,6 +25,7 @@ import com.familyhub.app.core.theme.GlassDialog
 import com.familyhub.app.fitness.RouteKind
 import com.familyhub.app.fitness.RouteRecorder
 import com.familyhub.app.fitness.RouteRecording
+import com.familyhub.app.fitness.RouteStore
 import com.familyhub.app.fitness.RouteTrack
 import com.familyhub.app.ui.AppEnv
 import com.familyhub.app.ui.common.ChoiceChips
@@ -81,8 +82,9 @@ internal fun RouteScreen(env: AppEnv, onClose: () -> Unit) {
         env.scope.launch {
             try {
                 env.repo.saveScoped(env.familyId, env.uid, "items", mapOf("id" to "route_${r.id}", "_private" to true), data, private = true)
-                RouteRecorder.clear(ctx, env.uid, saved = true)
-                Toast.makeText(ctx, "Workout saved", Toast.LENGTH_SHORT).show(); onClose()
+                val done = RouteRecorder.saved(ctx, r)
+                Toast.makeText(ctx, if (done) "Workout saved" else "Workout saved up to your pause", Toast.LENGTH_SHORT).show()
+                if (done) onClose()
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { Toast.makeText(ctx, "Not saved: ${e.message}", Toast.LENGTH_LONG).show() }
             finally { saving = false }
@@ -97,7 +99,8 @@ internal fun RouteScreen(env: AppEnv, onClose: () -> Unit) {
                 Button(modifier = Modifier.fillMaxWidth(), onClick = { startOrAsk() }) { Text("Start") }
                 Text("The phone's GPS measures the distance, also with the screen off. That uses more battery. A notification stays while it records.", style = MaterialTheme.typography.bodySmall)
                 Text("The distance and times are saved in your own workouts. Metres up and down are shown only if this phone has an air pressure sensor. Stop if you feel unwell.", style = MaterialTheme.typography.bodySmall)
-                KeptRoutes(env.uid) { opened = it }
+                if (RouteStore.ALLOWED) KeptRoutes(env.uid) { opened = it }
+                else Text("Only the distance and times are kept, not where you were.", style = MaterialTheme.typography.bodySmall)
             } else {
                 val time = r.clock.elapsed(now)
                 val waiting = running && r.track.lastFixAt.let { it == null || now - it > RouteTrack.GAP_MS }
@@ -126,6 +129,11 @@ internal fun RouteScreen(env: AppEnv, onClose: () -> Unit) {
                     Button(modifier = Modifier.fillMaxWidth(), enabled = !saving, onClick = { save(r) }) { Text("Finish and save") }
                     OutlinedButton(modifier = Modifier.fillMaxWidth(), enabled = !saving, onClick = { deleting = true }) { Text("Delete this recording") }
                 }
+                if (saving) {
+                    var slow by remember { mutableStateOf(false) }
+                    LaunchedEffect(Unit) { delay(5_000); slow = true }
+                    if (slow) Text("No answer yet, perhaps there is no connection. The recording stays on this phone until the workout is saved. You can leave this page.")
+                }
                 if (r.track.lostMs >= 60_000) Text("No GPS for ${r.track.lostMs / 60_000} min; that part is not in the distance.", style = MaterialTheme.typography.bodySmall)
             }
             problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -135,7 +143,7 @@ internal fun RouteScreen(env: AppEnv, onClose: () -> Unit) {
         onDismissRequest = { deleting = false },
         title = { Text("Delete this recording?") },
         text = { Text(if (r?.keep == true) "The distance, time and route are not saved." else "The distance and time are not saved.") },
-        confirmButton = { TextButton(onClick = { deleting = false; if (!RouteRecorder.clear(ctx, env.uid, saved = false)) problem = "The route could not be deleted. Try again." }) { Text("Delete") } },
+        confirmButton = { TextButton(onClick = { deleting = false; if (!RouteRecorder.delete(ctx, env.uid)) problem = "The route could not be deleted. Try again." }) { Text("Delete") } },
         dismissButton = { TextButton(onClick = { deleting = false }) { Text("Keep") } }
     )
 }

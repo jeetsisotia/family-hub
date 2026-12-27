@@ -9,6 +9,12 @@
     {"id": "privacy", "emoji": "🔒", "title": "Your data stays yours", "text": "SARAH asks before it books, pays or sends anything. It uses free services only, so it won't charge you. Change permissions any time in Settings."}
   ],
   "releases": [
+    {"id": 51, "build": 381, "web": false, "date": "Jan 2027", "title": "Record a walk, run or ride", "items": [
+      {"emoji": "🏃", "text": "Record a walk, run or ride with GPS, under Gym & fitness, Plans. It goes on with the screen off. Pause and go on when you like."},
+      {"emoji": "📏", "text": "You see the distance, the time and each kilometre. Metres up and down appear if your phone can measure them."},
+      {"emoji": "🔒", "text": "It is saved as one private workout. Where you were is not kept and not sent."},
+      {"emoji": "💊", "text": "Medicines taken when needed: two doses at the same clock time, after a journey or a clock change, are both kept."}
+    ]},
     {"id": 50, "build": 380, "web": false, "date": "Jan 2027", "title": "Read lab reports, and your health diary", "items": [
       {"emoji": "📄", "text": "Read a lab report from a PDF: open Health, Lab results. It is read on your phone, not kept or sent. You check every value before it is saved."},
       {"emoji": "💊", "text": "Medicines taken when needed: mark a dose with its amount and time, and see when the last one was. The app does not say how much is safe."},
