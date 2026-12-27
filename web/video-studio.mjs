@@ -1010,7 +1010,6 @@ const exactHere92=()=>[window.VideoEncoder,window.VideoFrame,window.OfflineAudio
 function soundHere99(){return typeof window.AudioEncoder==='undefined'||typeof window.AudioEncoder==='function'&&typeof window.AudioData==='function';}
 // Names what is in the way: the light sliders, or only the advanced colours.
 const lightWord95=()=>project().clips.some(c=>TONE_KEYS.some(k=>c.grade[k]))?['Light changes','the light sliders']:['Advanced colours','Advanced colour'];
-const longLight95=()=>lightWord95()[0]+' can be saved in projects of up to '+editorCore.LIMITS.exportSeconds+' seconds for now. Shorten the project or reset '+lightWord95()[1]+'.';
 const noLight95=()=>lightWord95()[0]+' need exact rendering, which this browser does not have.';
 // A project over 60 seconds is saved through private storage by itself: nobody
 // should have to find the engine for it. What that way cannot save keeps its reason.
@@ -1021,11 +1020,9 @@ function longAuto99(p,settings){
 }
 function exportChoice(){
   const choice=exportChoice95();
-  // "Long export" would not help a project with light changes, so do not name it.
-  if(!choice&&typeof exportIssue51!=='undefined'&&/^Invalid export duration/.test(exportIssue51)&&project().clips.some(c=>c.advancedGrade||TONE_KEYS.some(k=>c.grade[k]))&&projectSeconds82(project())>editorCore.LIMITS.exportSeconds)exportIssue51=longLight95();
   if(choice?.plan?.large99&&!choice.plan.offline52&&!exactHere92()){if(typeof exportIssue51!=='undefined')exportIssue51=noLarge99;return null;}
   if(!choice?.plan?.light95||choice.plan.offline52)return choice;
-  const issue=!exactHere92()?noLight95():choice.plan.duration>editorCore.LIMITS.exportSeconds?longLight95():choice.plan.requirePowerEfficient?lightWord95()[0]+' cannot use power-efficient encoding. Choose Browser-managed.':'';
+  const issue=!exactHere92()?noLight95():choice.plan.requirePowerEfficient?lightWord95()[0]+' cannot use power-efficient encoding. Choose Browser-managed.':'';
   if(!issue)return choice;
   if(typeof exportIssue51!=='undefined')exportIssue51=issue;return null;
 }

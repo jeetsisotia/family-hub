@@ -3122,7 +3122,6 @@ export function advancedExportPlan51(p,plan,settings){
   // Live recording cannot keep up with these at such sizes, and would hold too
   // many pictures of a dissolve in memory. Only exact rendering may save them.
   const large99=Math.max(width,height)>1280&&p.clips.some(c=>c.effects42||c.visualEffects?.dissolve);
-  if(large99&&plan.stream54)throw new Error('Long export saves looks, colour layers and cross-dissolves at up to 1280 px. Choose Standard or a smaller size.');
   if(large99&&v.encoder==='efficient')throw new Error('Looks, colour layers and cross-dissolves above 1280 px cannot use power-efficient encoding. Choose Browser-managed or Standard.');
   const bitrate=v.bitrate||Math.round(profile.bitrate*(v.fps===60?1.35:1));
   const audioBitrate=plan.offline52&&!plan.offlineAudio53?0:v.audioBitrate;

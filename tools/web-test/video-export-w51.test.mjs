@@ -39,7 +39,9 @@ test('a cross-dissolve keeps the chosen size, but only for exact rendering',()=>
  assert.deepEqual([big.width,big.height,big.large99],[3840,2160,true]);assert.equal(m.fileSize93(two,'uhd').width,3840);assert.equal('large99' in seq({profile:'standard'}),false);
  const exact=m.timingFallbackPlan82(two,big);assert.deepEqual([exact.width,exact.height,exact.offline52],[3840,2160,true]);
  assert.throws(()=>seq({profile:'fullhd',encoder:'efficient'}),/power-efficient/);
- assert.throws(()=>m.advancedExportPlan51(two,m.longSequenceExportPlan54(two),settings({profile:'uhd'})),/Long export saves looks, colour layers and cross-dissolves at up to 1280 px/);
+ // Over 60 seconds too: written to disk, and still only by exact rendering.
+ const long=m.advancedExportPlan51(two,m.longSequenceExportPlan54(two),settings({profile:'uhd'}));assert.deepEqual([long.width,long.large99,long.stream54],[3840,true,true]);
+ const longExact=m.timingFallbackPlan82(two,long);assert.deepEqual([longExact.width,longExact.offline52,longExact.stream54],[3840,true,true]);
 });
 test('the rate behind the 60 FPS note is read one file at a time and stopped when nobody needs it',async()=>{
  const code=await readFile(new URL('../../web/video-studio.mjs',import.meta.url),'utf8'),part=code.slice(code.indexOf('const rates99=new Map();'),code.indexOf('let left99=null;'));

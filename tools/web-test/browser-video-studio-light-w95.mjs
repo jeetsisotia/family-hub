@@ -69,11 +69,11 @@ try{
    const old=await context.newPage();await old.addInitScript(()=>{delete window.VideoEncoder;});await old.goto(url);await old.waitForSelector('#stage91');await old.setInputFiles('#files',f('one.mp4'));await old.waitForFunction(()=>!document.querySelector('#play').disabled);
    await old.evaluate(()=>{const e=document.querySelector('#tint');e.value='20';for(const t of ['input','change'])e.dispatchEvent(new Event(t,{bubbles:true}));});await old.waitForTimeout(400);
    if(name==='Chromium'||!off){assert.equal(await old.locator('#export').isDisabled(),true);assert.match(await old.locator('#exportHint').textContent(),/Light changes need exact rendering/);}
-   // Over 60 seconds the reason is light, with and without Long export.
+   // Over 60 seconds light can be saved too, with and without Long export.
    if(!off){
     const long=await context.newPage();await long.goto(url);await long.waitForSelector('#stage91');await long.setInputFiles('#files',f('long.mp4'));await long.waitForFunction(()=>!document.querySelector('#play').disabled);
     const put=(id,v)=>long.evaluate(([id,v])=>{const e=document.getElementById(id);e.value=v;for(const t of ['input','change'])e.dispatchEvent(new Event(t,{bubbles:true}));},[id,v]);await put('tint','20');
-    for(const way of ['auto',await long.evaluate(()=>[...document.querySelector('#exportEngine52').options].find(o=>/long/i.test(o.textContent)).value)]){if(way!=='auto')await put('exportEngine52',way);await long.waitForTimeout(400);assert.equal(await long.locator('#export').isDisabled(),true);const why=await long.locator('#exportHint').textContent();assert.match(why,/Light changes can be saved in projects of up to 60 seconds/,way);assert.doesNotMatch(why,/Long export/);}
+    for(const way of ['auto',await long.evaluate(()=>[...document.querySelector('#exportEngine52').options].find(o=>/long/i.test(o.textContent)).value)]){if(way!=='auto')await put('exportEngine52',way);await long.waitForTimeout(400);assert.equal(await long.locator('#export').isDisabled(),false,way+': '+await long.locator('#exportHint').textContent());assert.match(await long.locator('#sizeNote99').textContent(),/Longer than 60 seconds/,way);}
    }
    // What the size and 60 FPS cannot add is said, and goes when it no longer holds.
    if(!off){
