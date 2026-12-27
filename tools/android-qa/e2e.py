@@ -934,15 +934,11 @@ def delete_rejected_after_timeout(c):
     c.expect("Waiting to sync", wait=14)
     c.tap("Close", exact=True, wait=1.5)
     c.net("forward")
-    end = time.time() + 20; seen = False
-    while time.time() < end:
-        if c.screen().has("Delete was not accepted"):
-            seen = True; break
-        time.sleep(1)
-    if seen:
-        c.step("sheet closed before the refusal: the app showed a 'Delete was not accepted' notice")
-    else:
-        c.warn("refusal after the sheet was closed: notice (toast) not visible in the UI hierarchy; entry visibility checked instead")
+    s = c.expect("Delete not completed", wait=35)
+    if not s.has("QA Locked B") or not s.has("not deleted"):
+        raise Fail("late refusal notice did not name the undeleted entry", s)
+    c.step("closed sheet: durable refusal notice identifies the entry")
+    c.tap("OK", exact=True, wait=1.5)
     c.expect("QA Locked B", wait=10)
     locked_b = next((d for d in c.db("expenses", "family", strict=True) if d["_id"] == "qa-lock-b"), None)
     if not locked_b or locked_b.get("isDeleted") in (True, "true"):
@@ -973,6 +969,10 @@ def delete_rejected_after_restart(c):
     c.step("after restart: persistent 'Delete not completed' dialog names the entry")
     if server_deleted(c, "qa-lock-r"):
         raise Fail("entry deleted on the server although it refused the change")
+    c.launch("finance")                                  # restart again before acknowledging: notice must survive
+    s = c.expect("Delete not completed", wait=30)
+    if not s.has("QA Locked Restart"):
+        raise Fail("unacknowledged refusal was lost or changed after another restart", s)
     c.tap("OK", exact=True, wait=1.5)
     s, hits = c.find_scrolling(r"QA Locked Restart")
     if len(hits) != 1:
@@ -1941,7 +1941,7 @@ def thumb(name):
 
 # Scenarios allowed to end as WARNING (a recorded, visible observation that is not a confirmed defect). Every other
 # scenario must pass cleanly: a warning from one of them fails the gate, so warnings cannot hide a P0/P1 failure.
-WARNABLE = {"fixture_f6_assistant_retry", "delete_rejected_after_timeout", "sms_import_dedupe",
+WARNABLE = {"fixture_f6_assistant_retry", "sms_import_dedupe",
             "chat_send", "w3_row_icon_touch"}
 
 

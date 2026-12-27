@@ -538,6 +538,11 @@ class MainActivity : FragmentActivity() {
                         com.familyhub.app.ui.chat.ChatPrefs.unreadChats(context, chatList, uid, activeFamilyId)
                     }
 
+                    if (myStatus == "ACTIVE" && activeFamilyId.isNotBlank()) {
+                        val canSeeFamilyFinance = members.any { it.uid == uid } &&
+                            com.familyhub.app.family.Permissions.canSee(currentMember.perms, "finance", isAdmin)
+                        com.familyhub.app.ui.money.PendingDeleteNotices(uid, activeFamilyId, canSeeFamilyFinance)
+                    }
                     Scaffold(
                         containerColor = Color.Transparent,
                         topBar = {

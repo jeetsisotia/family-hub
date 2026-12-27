@@ -162,6 +162,9 @@ class DemoActivity : FragmentActivity() {
                     },
                     onBack = { if (previewRoutes.size > 1) previewRoutes.removeAt(previewRoutes.lastIndex) }
                 )
+                if (BuildConfig.DEBUG && store == "emulator") {
+                    com.familyhub.app.ui.money.PendingDeleteNotices(env.uid, env.familyId, canSeeFamilyFinance = true)
+                }
                 // "brandbar": the signed-in app's top bar, edge to edge as in MainActivity, so the emulator suite
                 // can check that it starts below the status bar.
                 if (route == "brandbar") {
