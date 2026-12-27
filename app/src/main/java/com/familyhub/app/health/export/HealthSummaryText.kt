@@ -1,5 +1,6 @@
 package com.familyhub.app.health.export
 
+import com.familyhub.app.health.HealthDiary
 import com.familyhub.app.health.MedicineModel
 import com.familyhub.app.health.inventory.Qty
 import com.familyhub.app.health.labs.LabFlag
@@ -15,7 +16,8 @@ import java.util.Locale
  * A plain-text summary of one person's health records to show a doctor (pure Kotlin: it only makes the text; the screen shows it and the
  * person decides where it goes). Everything is copied as it was entered. Nothing is judged, averaged or advised.
  *
- * What is left out is said in the text, so nobody takes a part for the whole. Period records are never included.
+ * What is left out is said in the text, so nobody takes a part for the whole. Period records and the diary of symptoms and mood are never
+ * included; the diary says so on its own card.
  * "Health profile" records hold allergies and blood group in their details, so they are always listed in full, whatever is ticked or
  * however old they are.
  */
@@ -63,7 +65,7 @@ object HealthSummaryText {
     private fun text(r: Map<String, Any?>, key: String) = line((r[key] as? String).orEmpty())
     private fun key(name: String) = name.trim().lowercase().replace(Regex("\\s+"), " ")
     private fun day(r: Map<String, Any?>, field: String, zone: ZoneId): LocalDate? = (r[field] as? Number)?.toLong()?.let { CourseDay.of(it, zone) }
-    private fun usable(r: Map<String, Any?>) = r["isDeleted"] != true && r["type"] in setOf("medicine", "vital", "health")
+    private fun usable(r: Map<String, Any?>) = r["isDeleted"] != true && r["type"] in setOf("medicine", "vital", "health") && !HealthDiary.isDiary(r)
 
     /** Everyone these records name, once each, as written on the first record. */
     fun people(records: Collection<Map<String, Any?>>): List<String> =

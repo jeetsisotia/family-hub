@@ -477,12 +477,20 @@ suspend fun applyAction(env: AppEnv, context: Context, a: AiAction) {
             val med = com.familyhub.app.health.DoseRules.pickMedicine(meds, a.title, env.profile.name)
                 ?: throw IllegalStateException(if (meds.count { it.str("title").trim().equals(a.title.trim(), true) } > 1)
                     "More than one medicine is called ${a.title}. Mark it in Health." else "Medicine not found.")
-            val times = parseTimes(med.str("times"))
-            val nowMin = ((now - startOfDay(now)) / 60_000L).toInt()
-            val (h, m) = times.minByOrNull { (hh, mm) -> kotlin.math.abs(hh * 60 + mm - nowMin) } ?: (nowMin / 60 to nowMin % 60)
-            val slot = dayKey(now) + "_" + "%02d%02d".format(h, m)
             val ref = repo.docRef(env.familyId, env.uid, "items", med) ?: throw IllegalStateException("Medicine not found.")
-            com.familyhub.app.health.MedicineDoses.set(ref, slot, true)
+            if (com.familyhub.app.health.MedicineModel.isAsNeeded(med)) {
+                // No fixed times: the dose belongs to this minute, never to a time left over from an earlier schedule.
+                if (dayKey(day) != dayKey(now)) throw IllegalStateException("Mark an earlier dose of ${med.str("title")} in Health, with its time.")
+                val done = com.familyhub.app.health.MedicineDoses.takeAsNeeded(ref, now, java.time.ZoneId.systemDefault())
+                if (done == com.familyhub.app.health.MedicineDoses.Outcome.ALREADY)
+                    throw IllegalStateException("A dose of ${med.str("title")} is already marked at this minute. Nothing was added.")
+            } else {
+                val times = parseTimes(med.str("times"))
+                val nowMin = ((now - startOfDay(now)) / 60_000L).toInt()
+                val (h, m) = times.minByOrNull { (hh, mm) -> kotlin.math.abs(hh * 60 + mm - nowMin) } ?: (nowMin / 60 to nowMin % 60)
+                val slot = dayKey(now) + "_" + "%02d%02d".format(h, m)
+                com.familyhub.app.health.MedicineDoses.set(ref, slot, true)
+            }
         }
         "delete_dups" -> {
             if (a.collection == "expenses") {

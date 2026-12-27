@@ -1,0 +1,79 @@
+package com.familyhub.app.ui.health
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.familyhub.app.core.theme.GlassDialog
+import com.familyhub.app.data.remote.Rec
+import com.familyhub.app.health.HealthConnectSync
+import com.familyhub.app.health.HealthDay
+import com.familyhub.app.health.HealthMath
+import com.familyhub.app.health.StepTracker
+import com.familyhub.app.ui.AppEnv
+import com.familyhub.app.ui.common.dayKey
+import java.text.NumberFormat
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+/** Everything the signed-in person recorded on one day, opened from the trends. Read only. */
+@Composable
+internal fun HealthDayDialog(env: AppEnv, records: List<Rec>, first: LocalDate, zone: ZoneId, now: Long, revision: Long, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    var date by remember(env.uid) { mutableStateOf(minOf(first, today)) }
+    val others = env.members.filter { it.uid != env.uid }.map { it.name }
+    val day = remember(records, date, zone, now, env.uid, env.profile.name, others) {
+        HealthDay.build(records, date, zone, now) { HealthMath.isPersonalMeasurement(it, env.uid, env.profile.name, others) }
+    }
+    val activity = remember(env.uid, date, zone, revision) {
+        val noon = date.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+        val read = HealthConnectSync.day(context, dayKey(noon), env.uid)
+        listOfNotNull(
+            StepTracker.recordedDays(context, 1, noon, env.uid).lastOrNull()?.second?.let { "${NumberFormat.getIntegerInstance().format(it)} steps" },
+            read.sleepMin?.let { "Sleep: ${it / 60} h ${it % 60} min" },
+            read.activeKcal?.let { "${it.toInt()} active kcal" },
+            read.exerciseMin?.let { "$it min of exercise" },
+            read.restingHr?.let { "Resting heart rate: $it" },
+            read.avgHr?.let { "Average heart rate: $it" },
+        )
+    }
+    // A new state for each day, so the glasses of another day are never shown under this one.
+    val water = remember(env.uid, date) { mutableStateOf<StepTracker.WaterDays?>(null) }
+    LaunchedEffect(env.uid, date) { water.value = StepTracker.waterOn(context, env.uid, listOf(date)) }
+    val glasses = water.value?.glasses?.singleOrNull()
+
+    GlassDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(date.format(DateTimeFormatter.ofPattern("EEE, d MMM yyyy", Locale.getDefault()))) },
+        text = {
+            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row {
+                    TextButton(onClick = { date = date.minusDays(1) }) { Text("Day before") }
+                    TextButton(onClick = { date = date.plusDays(1) }, enabled = date.isBefore(today)) { Text("Day after") }
+                }
+                val body = activity + listOfNotNull(glasses?.let { if (it == 1L) "1 glass of water" else "$it glasses of water" })
+                (listOf(HealthDay.Section("Activity", body)).filter { it.lines.isNotEmpty() } + day.sections).forEach { s ->
+                    Text(s.title, fontWeight = FontWeight.SemiBold)
+                    s.lines.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                }
+                if (body.isEmpty() && day.sections.isEmpty() && water.value != null) Text("Nothing recorded on this day.")
+                if (water.value?.complete == false) Text("Water could only be read from this phone just now.", style = MaterialTheme.typography.bodySmall)
+                if (day.unnamed > 0) Text(
+                    if (day.unnamed == 1) "1 shared record of this day does not say whose it is, so it is not shown." else "${day.unnamed} shared records of this day do not say whose they are, so they are not shown.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Text("Only your own records. Period records stay in their own screen.", style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } }
+    )
+}

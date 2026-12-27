@@ -88,6 +88,13 @@ fun main() {
     check(whose("") == Whose.SOMEONE_ELSE && whose("Sita Rao", me = listOf("", "")) == Whose.SOMEONE_ELSE, "no name is nobody")
     check(whose("Sita Rao", members = family + "sita rao") == Whose.UNCLEAR && whose("Sita Rao", members = emptyList()) == Whose.MINE, "two of the same name are unclear")
     check(whose("Ravi", me = listOf("Ravi K", "Ravi"), members = listOf("Ravi")) == Whose.UNCLEAR && whose("Ravi K", me = listOf("Ravi K", "Ravi"), members = listOf("Ravi")) == Whose.MINE, "my other name belongs to another member: never mine")
+    // The diary never goes into a summary, whoever it names and whatever is ticked
+    for (extra in listOf(mapOf("memberUid" to "me"), mapOf("memberName" to "Sita Rao"), emptyMap()))
+        for (flag in listOf(true, false)) {
+            val diary = mapOf<String, Any?>("id" to "d", "type" to "health", "category" to "Diary", "title" to "Mood: Very low", "notes" to "secret words", "_private" to true, "diaryAtMillis" to 1766000000000) + extra
+            val with = HealthSummaryText.build(records + diary, q.copy(withUnnamed = flag, withNotes = flag), zone, today)
+            check(with == HealthSummaryText.build(records, q.copy(withUnnamed = flag, withNotes = flag), zone, today) && HealthSummaryText.unnamed(listOf(diary)) == 0 && HealthSummaryText.people(listOf(diary)).isEmpty(), "no trace of the diary")
+        }
     for (w in Whose.entries) for (own in listOf("", "  ", "Latex", "Peanuts\n- Fake line")) {
         val s = HealthSummaryText.build(withProfile, q.copy(own = Own(w, own), parts = setOf(Part.READINGS), from = LocalDate.parse("2026-12-20")), zone, today)
         val seen = own.trim().replace(Regex("\\s+"), " ")

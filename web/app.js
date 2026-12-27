@@ -13,7 +13,7 @@ import { createAccountSession, attachmentMime, attachmentPartCount, mediaCacheKe
 import { availablePrivateChats, memberForPrivateChat } from "./chat-conversations.mjs";
 import { safeChatVideoMime, chatFileProblem } from "./chat-media.mjs";
 import { buildBackupReadPlan, ITEM_TYPES_BY_SECTION, COLLECTION_SECTIONS } from "./data-portability.mjs";
-import { RECORD_SPECS, getRecordDefaults, resolveFieldOptions, isRecordFieldVisible, serializeRecordValues, recordDateInput, pickedDateInput, normalizeRecordTime } from "./record-catalog.mjs";
+import { RECORD_SPECS, getRecordDefaults, resolveFieldOptions, isRecordFieldVisible, isDiaryRecord, serializeRecordValues, recordDateInput, pickedDateInput, normalizeRecordTime } from "./record-catalog.mjs";
 import { mountRecordsPanel, recordShortcutMarkup, homeQuickToolsMarkup } from "./records-panel.mjs";
 import { splitParties, splitMemberFields, splitPartyName, splitBalance, splitPaymentIdentity } from "./split-settlement.mjs";
 import { financePlan, withFinanceDocuments, categoryMergePlan, normCategory, orderCategories, reorderCategories, purchaseNetAmount, isPosted, canChangePostingStatus, postingStatusChange, touchesAccount, touchesCard, refundChange, hasRefundLink, recurringSuggestions, matchImportedRenewal, generatedDueId, renewalRefundPurchase, renewalReviewOptions, subscriptionPayments, reconcileTransfer, duplicateReferenceCandidates, duplicateReviewChange, transactionNotesFields, transactionTagChange, transactionReviewGroups, merchantHistory, recordKey, instrumentHasHistory, paise, endOfDay } from "./finance-tools.mjs";
@@ -132,7 +132,8 @@ const S = {
 const inSpace = (r) => S.space === "all" || (S.space === "personal") === !!r._private;
 const scopedRows = (k) => [
   ...(S.shared[k] || []).map(row => ({ ...row, _private: false })),
-  ...(S.mine[k] || []).map(row => ({ ...row, _private: true }))
+  // The private diary stays out of every list, search and form here; the backup reads S and keeps it.
+  ...(S.mine[k] || []).filter(row => !isDiaryRecord(row)).map(row => ({ ...row, _private: true }))
 ];
 const merged = (k) => scopedRows(k).filter((r) => !r.isDeleted && inSpace(r));
 const allExpenses = () => merged("expenses").sort((a, b) => num(b.dateMillis) - num(a.dateMillis));
@@ -5624,6 +5625,7 @@ async function saveCatalogRecord(editor, values, privateScope) {
   const { type, rec } = editor, scope = editor.scope || captureMutationScope(), spec = SPECS[type];
   assertMutationScope(scope);
   if (!canWriteRecord(privateScope, type) || rec && !canWriteRecord(!!rec._private, type)) throw new Error("You do not have edit access to this record.");
+  if (!privateScope && isDiaryRecord({ ...rec, ...values, type })) throw new Error("A diary entry is only for its owner and cannot be shared.");
   if (editor.suggestion && (!canTrackRecurring(editor.suggestion) || privateScope !== editor.suggestion._private || !inSpace(editor.suggestion) ||
       !visibleRecurring().some(row => row.scopedKey === editor.suggestion.scopedKey))) {
     throw new Error("This suggestion changed or is no longer visible. Reopen recurring payments.");

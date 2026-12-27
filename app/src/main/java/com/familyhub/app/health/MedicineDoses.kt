@@ -9,6 +9,11 @@ import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Source
+import com.familyhub.app.health.inventory.Qty
+import java.math.BigDecimal
+import java.net.URLDecoder
+import java.net.URLEncoder
+import java.time.ZoneId
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
@@ -35,10 +40,14 @@ object MedicineDoses {
 
     private enum class Kind(val prefix: String) { TAKE("tk-"), UNDO("ud-"), SKIP("sk-") }
 
+    /** What a dose taken when needed adds: the real moment, and the amount in the unit the person saw. */
+    private class Needed(val at: Long, val amount: BigDecimal?, val unit: String)
+
     /** One tap. [id] and [at] are fixed before the first attempt, so however often it is tried it is the same event. */
-    private class Tap(val id: String, val kind: Kind, val slot: String, val at: Long) {
+    private class Tap(val id: String, val kind: Kind, val slot: String, val at: Long, val needed: Needed? = null) {
         fun plan(doc: Map<String, Any?>): MedicineLedger.Plan? = when {
             MedicineLedger.recorded(doc, id) -> null
+            needed != null -> AsNeeded.take(doc, slot, needed.at, needed.amount, needed.unit, at, id)
             kind == Kind.TAKE -> MedicineLedger.take(doc, slot, at, id)
             kind == Kind.UNDO -> MedicineLedger.undo(doc, slot, at, id)
             else -> MedicineLedger.skip(doc, slot, at, id)
@@ -46,6 +55,10 @@ object MedicineDoses {
     }
 
     suspend fun set(ref: DocumentReference, slot: String, take: Boolean): Outcome = mark(ref, slot, if (take) Kind.TAKE else Kind.UNDO)
+
+    /** A dose of a medicine without fixed times, taken at [at]. ALREADY = that minute is marked. */
+    suspend fun takeAsNeeded(ref: DocumentReference, at: Long, zone: ZoneId, amount: BigDecimal? = null, unit: String = ""): Outcome =
+        mark(ref, AsNeeded.slotAt(at, zone), Kind.TAKE, Needed(at, amount, unit))
 
     /** Skip a dose on purpose (H10): recorded in history, no stock change, no reminder repeats. */
     suspend fun skip(ref: DocumentReference, slot: String): Outcome = mark(ref, slot, Kind.SKIP)
@@ -57,8 +70,8 @@ object MedicineDoses {
     suspend fun update(ref: DocumentReference, change: (Map<String, Any?>) -> Map<String, Any?>?): Outcome =
         lasting { save(ref) { doc -> change(doc)?.let { MedicineLedger.Plan(it) } } }
 
-    private suspend fun mark(ref: DocumentReference, slot: String, kind: Kind): Outcome = lasting {
-        val tap = Tap(kind.prefix + UUID.randomUUID().toString().take(12), kind, slot, System.currentTimeMillis())
+    private suspend fun mark(ref: DocumentReference, slot: String, kind: Kind, needed: Needed? = null): Outcome = lasting {
+        val tap = Tap(kind.prefix + UUID.randomUUID().toString().take(12), kind, slot, System.currentTimeMillis(), needed)
         Notes.add(tap, ref.path)
         // Saved, queued or refused with a message: in each case the person or the phone has the answer. Only a killed app leaves the note.
         try { save(ref, tap::plan) } finally { Notes.remove(tap.id) }
@@ -148,7 +161,13 @@ object MedicineDoses {
         /** Written through to the phone's storage before the first attempt. */
         fun add(tap: Tap, path: String) {
             val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return
-            prefs().edit().putString(tap.id, listOf(uid, tap.kind.name, tap.slot, tap.at.toString(), path).joinToString("|")).commit()
+            prefs().edit().putString(tap.id, listOf(uid, tap.kind.name, slotNote(tap), tap.at.toString(), path).joinToString("|")).commit()
+        }
+
+        /** The slot, and for a dose taken when needed "~moment~amount~unit" (the unit is the person's own text, so it is encoded). */
+        private fun slotNote(tap: Tap) = tap.slot + tap.needed?.let { "~${it.at}~${it.amount?.let(Qty::text).orEmpty()}~${URLEncoder.encode(it.unit, "UTF-8")}" }.orEmpty()
+        private fun needed(note: String): Needed? = note.split("~").takeIf { it.size == 4 }?.let { p ->
+            p[1].toLongOrNull()?.let { Needed(it, Qty.parse(p[2]), URLDecoder.decode(p[3], "UTF-8")) }
         }
 
         fun remove(id: String) { prefs().edit().remove(id).commit() }
@@ -160,7 +179,7 @@ object MedicineDoses {
             val at = f?.get(3)?.toLongOrNull()
             if (f == null || kind == null || at == null || at < started - KEEP_MS) { remove(id); null }
             else if (f[0] != uid || at >= started) null
-            else Note(Tap(id, kind, f[2], at), f[4])
+            else Note(Tap(id, kind, f[2].substringBefore('~'), at, needed(f[2])), f[4])
         }.sortedBy { it.tap.at }
     }
 }
