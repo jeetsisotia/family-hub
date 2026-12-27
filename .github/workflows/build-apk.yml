@@ -704,7 +704,7 @@ jobs:
           # ---- Offline and sync (28 Nov) ----
           sect offline-and-sync
           srch sync_offline none sync_off; seen '2 changes will sync' sync_off "sync: offline notice with waiting changes"
-          srch sync_saved none sync_ok; seen 'All changes saved' sync_ok "sync: all changes saved"
+          srch sync_saved none sync_ok; seen 'No pending changes reported by open lists' sync_ok "sync: zero reported pending changes"
           # ---- Bank SMS by share or paste; inbox access remains opt-in ----
           sect bank-sms-by-share-or-paste-inbox-access-
           srch import none imp_screen
