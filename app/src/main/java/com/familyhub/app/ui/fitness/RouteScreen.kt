@@ -25,6 +25,7 @@ import com.familyhub.app.core.theme.GlassDialog
 import com.familyhub.app.fitness.RouteKind
 import com.familyhub.app.fitness.RouteRecorder
 import com.familyhub.app.fitness.RouteRecording
+import com.familyhub.app.fitness.RouteStore
 import com.familyhub.app.fitness.RouteTrack
 import com.familyhub.app.ui.AppEnv
 import com.familyhub.app.ui.common.ChoiceChips
@@ -97,7 +98,8 @@ internal fun RouteScreen(env: AppEnv, onClose: () -> Unit) {
                 Button(modifier = Modifier.fillMaxWidth(), onClick = { startOrAsk() }) { Text("Start") }
                 Text("The phone's GPS measures the distance, also with the screen off. That uses more battery. A notification stays while it records.", style = MaterialTheme.typography.bodySmall)
                 Text("The distance and times are saved in your own workouts. Metres up and down are shown only if this phone has an air pressure sensor. Stop if you feel unwell.", style = MaterialTheme.typography.bodySmall)
-                KeptRoutes(env.uid) { opened = it }
+                if (RouteStore.ALLOWED) KeptRoutes(env.uid) { opened = it }
+                else Text("Only the distance and times are kept, not where you were.", style = MaterialTheme.typography.bodySmall)
             } else {
                 val time = r.clock.elapsed(now)
                 val waiting = running && r.track.lastFixAt.let { it == null || now - it > RouteTrack.GAP_MS }

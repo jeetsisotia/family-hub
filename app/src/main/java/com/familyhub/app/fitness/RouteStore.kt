@@ -11,11 +11,14 @@ import java.io.File
  * (checked by RouteLineTest).
  */
 object RouteStore {
+    /** Keeping routes waits for the owner's decision. While this is false there is no switch, and no position is ever written. */
+    const val ALLOWED = false
+
     private const val PREFS = "route_recording"
     data class Kept(val id: Long, val line: RouteLine)
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-    fun on(ctx: Context, uid: String) = prefs(ctx).getBoolean("keep_$uid", false)
+    fun on(ctx: Context, uid: String) = ALLOWED && prefs(ctx).getBoolean("keep_$uid", false)
     fun setOn(ctx: Context, uid: String, on: Boolean) = prefs(ctx).edit().putBoolean("keep_$uid", on).apply()
 
     private fun dir(ctx: Context, uid: String): File? = AccountScope.key(uid)?.let { File(ctx.noBackupFilesDir, "routes/$it") }
@@ -43,5 +46,6 @@ object RouteStore {
     /** False = the file is still there. */
     fun delete(ctx: Context, uid: String, id: Long): Boolean = file(ctx, uid, id)?.let { !it.exists() || it.delete() } ?: true
 
-    private inline fun write(what: String, block: () -> Unit): Boolean = try { block(); true } catch (e: Exception) { Log.w("RouteStore", "Route not written: $what (${e.javaClass.simpleName})"); false }
+    /** The only way to a file. */
+    private inline fun write(what: String, block: () -> Unit): Boolean = if (!ALLOWED) false else try { block(); true } catch (e: Exception) { Log.w("RouteStore", "Route not written: $what (${e.javaClass.simpleName})"); false }
 }

@@ -10,7 +10,7 @@ const studio=JSON.parse(source.match(/^const STUDIO_SHA256 = (.*);$/m)[1]);
 const assets=new Map(await Promise.all(Object.keys(studio).map(async name=>[name,await readFile(new URL(name,web))])));
 const scope='https://editor.test/app/',scopeTag=':'+encodeURIComponent(scope);
 const cacheName=source.match(/^const CACHE = "([^"]+)";$/m)[1]+scopeTag;
-const mime=name=>name.endsWith('.html')||name===''?'text/html':name.endsWith('.css')?'text/css':/\.m?js$/.test(name)?'text/javascript':'application/octet-stream';
+const mime=name=>name.endsWith('.html')||name===''?'text/html':name.endsWith('.css')?'text/css':name.endsWith('.webmanifest')?'application/manifest+json':/\.m?js$/.test(name)?'text/javascript':'application/octet-stream';
 const key=request=>typeof request==='string'?request:request.url;
 function harness(){
  const handlers={},stores=new Map(),calls=[],wrong=new Map();let online=true,installError=false;
@@ -53,6 +53,15 @@ test('W69 partial or mismatched installation fails closed without deleting previ
   const h=harness(),old='sara-web-v197-prior'+scopeTag;h.stores.set(old,new Map());h.wrong.set('video-studio.mjs',bad);
   await assert.rejects(h.lifecycle('install'));assert.ok(h.stores.has(old));assert.equal(h.stores.has(cacheName),false);
  }
+});
+test('the install description of Video Studio is checked like its code: at install, when ready is asked, and later',async()=>{
+ const name='video-studio.webmanifest',type={headers:{'Content-Type':'application/manifest+json'}};
+ for(const bad of [()=>new Response('<html>fallback</html>',{headers:{'Content-Type':'text/html'}}),()=>new Response('{}',type)]){
+  const h=harness();h.wrong.set(name,bad);await assert.rejects(h.lifecycle('install'),/Invalid Video Studio release asset/);assert.equal(h.stores.has(cacheName),false);
+ }
+ const h=harness();await h.lifecycle('install');h.wrong.set(name,()=>new Response('{}',type));assert.equal(await (await h.request(name)).text(),assets.get(name).toString(),'a later answer does not replace it');
+ h.stores.get(cacheName).delete(scope+name);assert.equal((await h.status()).ready,false);assert.equal((await h.request(name)).type,'error');
+ h.wrong.delete(name);assert.equal(await (await h.request(name)).text(),assets.get(name).toString());assert.ok((await h.status()).ready);h.offline();assert.equal((await h.request(name)).status,200);
 });
 test('W69 parent shell installation rejects host HTML fallback for JavaScript',async()=>{
  const h=harness();h.wrong.set('app.js',()=>new Response('<html>fallback</html>',{headers:{'Content-Type':'text/html'}}));

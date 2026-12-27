@@ -8,7 +8,7 @@ const root=new URL('../../web/',import.meta.url);
 const read=name=>readFile(new URL(name,root),'utf8');
 const script=await read('video-studio.mjs'),html=await read('video-studio.html'),sw=await read('sw.js');
 test('W68 all editor assets are in the service worker allowlist and local module graph',async()=>{
- const assets=(await readdir(root)).filter(n=>/^video-.*\.(mjs|css|html)$/.test(n));
+ const assets=(await readdir(root)).filter(n=>/^video-.*\.(mjs|css|html|webmanifest)$/.test(n));
  const shell=JSON.parse(sw.match(/const SHELL = (\[.*?\]);/)?.[1]);
  for(const asset of assets)assert.equal(shell.filter(s=>s===asset).length,1,'shell '+asset);
  for(const asset of assets.filter(n=>n.endsWith('.mjs'))){

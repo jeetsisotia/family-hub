@@ -46,6 +46,11 @@ fun main() {
     check(files.size > 100 && users.isNotEmpty() && users.all { it.startsWith("fitness/Route") || it.startsWith("ui/fitness/Route") }, "used elsewhere: $users")
     val store = File(root, "fitness/RouteStore.kt").readText()
     check("noBackupFilesDir" in store && """getBoolean("keep_${'$'}uid", false)""" in store, "outside backups, off by default")
+    // Until the owner decides: no switch, and every write goes through one gate that is shut.
+    val writes = Regex("writeText|appendText|mkdirs").findAll(store).count()
+    check("const val ALLOWED = false" in store && "= ALLOWED && prefs" in store && "Boolean = if (!ALLOWED) false else try" in store, "routes are not kept yet")
+    check(writes == 4 && store.lines().filter { "writeText" in it || "appendText" in it }.all { "write(" in it || "f.parentFile" in it }, "a write beside the gate: $writes")
+    check("if (RouteStore.ALLOWED) KeptRoutes" in File(root, "ui/fitness/RouteScreen.kt").readText(), "no switch while it is off")
     for (f in users) {
         val code = File(root, f).readText()
         check(!Regex("http|FirebaseFirestore|FirebaseStorage|FileProvider|ACTION_SEND|LocationShares|clipboard", RegexOption.IGNORE_CASE).containsMatchIn(code), "$f must not send or share")
