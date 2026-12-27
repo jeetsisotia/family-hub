@@ -20,6 +20,43 @@ test('4K effect safety gate and estimated recording memory reject unsafe request
  assert.throws(()=>plan(p(source(3840,2160,60)),{profile:'uhd',fps:60}),/100 MiB/);
  assert.throws(()=>plan(p(),{bitrate:50_000_001}));assert.throws(()=>plan(p(),{fps:59}));assert.throws(()=>plan(p(),{bitrate:10000}));
 });
+test('light sliders keep the chosen size, in both directions; what still needs a smaller file is named',()=>{
+ const lit=x=>({...x,clips:x.clips.map(c=>({...c,grade:{...c.grade,exposure:20,shadows:-30,vibrance:10}}))});
+ for(const [w,h] of [[3840,2160],[2160,3840]]){const out=plan(lit(p(source(w,h))),{profile:'uhd'});assert.deepEqual([out.width,out.height],[w,h]);assert.equal(out.light95,true);assert.equal(m.fileSize93(lit(p(source(w,h))),'uhd').width,w);}
+ const both=m.setClipTools(lit(p()),'c',{color50:{mix:1,autoExposure:false,autoWhiteBalance:false,look:'natural',scenes:[{time:0,exposure:0,gain:[1,1,1],confidence:0}]}});
+ assert.throws(()=>plan(both,{profile:'uhd'}),e=>/a look, mask, overlay/.test(e.message)&&/1280 px/.test(e.message)&&!/cross-dissolve/.test(e.message));
+});
+test('the rate behind the 60 FPS note is read one file at a time and stopped when nobody needs it',async()=>{
+ const code=await readFile(new URL('../../web/video-studio.mjs',import.meta.url),'utf8'),part=code.slice(code.indexOf('const rates99=new Map();'),code.indexOf('let left99=null;'));
+ const ids=Array.from({length:32},(_,i)=>'s'+i),sources=new Map(ids.map(id=>[id,{file:{id}}])),reads=[],note={textContent:'',hidden:true};let fps=60,seen=null,saving=false;
+ const vm={$:id=>id==='sizeNote99'?note:{value:'standard'},sources,busy:()=>saving,project:()=>({clips:[...sources.keys()].map(id=>({source:{id}}))}),exportChoice:()=>({plan:{fps}}),editorCore:{exportNotes99:(p,plan,profile,known)=>{seen=known;return[];}},
+  pictureTimes92:(id,signal)=>new Promise((ok,no)=>{reads.push({id,ok,signal});signal.addEventListener('abort',()=>no(Error('stopped')));})};
+ const sync=new Function(...Object.keys(vm),part+'return ()=>syncSizeNote99(exportChoice());')(...Object.values(vm)),rest=()=>new Promise(ok=>setTimeout(ok));
+ const open=()=>reads.filter(r=>!r.done&&!r.signal.aborted).length,end=async r=>{r.done=true;r.ok([0,1/30,2/30]);await rest();};
+ sync();sync();assert.equal(reads.length,1);await end(reads[0]);assert.equal(reads.length,2);assert.ok(Math.abs(seen.get('s0')-30)<.01);
+ fps=30;sync();await rest();assert.equal(open(),0);assert.equal(reads.length,2,'30 FPS stops it');
+ fps=60;sync();assert.equal(reads.length,3);assert.equal(reads[2].id,'s1');sources.delete('s1');sync();await rest();assert.ok(reads[2].signal.aborted);assert.equal(reads[3].id,'s2');
+ saving=true;sync();await rest();assert.equal(open(),0,'saving stops it');saving=false;sync();assert.equal(open(),1);assert.equal(reads.at(-1).id,'s2');
+ sources.set('s0',{file:{id:'new'}});await end(reads.at(-1));assert.equal(reads.at(-1).id,'s0','a replaced file is read again');assert.equal(seen.has('s0'),false);
+ while(open())await end(reads.find(r=>!r.done&&!r.signal.aborted));assert.equal(seen.size,31);const n=reads.length;sync();assert.equal(reads.length,n,'each file once');
+});
+test('what a chosen size or 60 FPS cannot add is said before saving, only when it is known',()=>{
+ const small=p(source(1280,720)),say=(x,v,rate)=>m.exportNotes99(x,plan(x,v),v.profile,new Map(rate?[['s',rate]]:[]));const id=small.clips[0].source.id,rated=(x,v,r)=>m.exportNotes99(x,plan(x,v),v.profile,new Map([[id,r]]));
+ assert.match(say(small,{profile:'uhd'})[0],/1280 × 720, not 4K/);assert.match(say(small,{profile:'fullhd'})[0],/not Full HD/);
+ assert.deepEqual(say(small,{profile:'standard'}),[]);assert.deepEqual(say(p(source(3840,2160)),{profile:'uhd'}),[]);assert.deepEqual(say(p(source(4096,2160)),{profile:'uhd'}),[]);
+ assert.match(rated(small,{profile:'standard',fps:60},29.97)[0],/about 30 different pictures.*repeated/);assert.deepEqual(rated(small,{profile:'standard',fps:60},59.94),[]);
+ assert.deepEqual(rated(small,{profile:'standard',fps:60},0),[],'rate not known');assert.deepEqual(rated(small,{profile:'standard'},30),[],'30 FPS chosen');
+ const at=(speed,rate)=>m.exportNotes99({...small,clips:small.clips.map(c=>({...c,speed}))},plan(small,{profile:'standard',fps:60}),'standard',new Map([[id,rate]]));assert.match(at(.5,60)[0],/about 30 different/);assert.match(at(1,50)[0],/about 50 different/);assert.deepEqual(at(1,58.5),[]);
+ const two={...small,clips:[small.clips[0],{...small.clips[0],id:'d',speed:.5}]};assert.match(m.exportNotes99(two,plan(small,{profile:'standard',fps:60}),'standard',new Map([[id,30]]))[0],/^All clips show fewer than 60/);
+ const square=p(source(3840,3840));assert.deepEqual(rated(square,{profile:'uhd'},30),['The file will be 2880 × 2880, the largest size possible in this shape.']);
+ const fast={...small,clips:small.clips.map(c=>({...c,speed:2}))};assert.deepEqual(m.exportNotes99(fast,plan(small,{profile:'standard',fps:60}),'standard',new Map([[id,30]])),[],'double speed shows 60 different pictures');
+});
+test('the time left comes from the speed of the pictures, and only once that is known',()=>{
+ let mark=null;const at=(progress,now)=>{const r=m.exportLeft99(mark,progress,now);mark=r.mark;return r.text;};
+ assert.equal(at(0,0),'');assert.equal(at(.14,900),'','sound does not count');assert.equal(at(.15,1000),'');assert.equal(at(.151,6900),'','slow start');assert.equal(at(.16,8000),'','too early');
+ assert.equal(at(.251,46900),'About 5 minutes left');assert.equal(at(.85,281000),'About a minute left');assert.equal(at(.95,321000),'Less than a minute left');assert.equal(at(1,341000),'');
+ mark=null;at(.5,0);at(.5,5999);assert.equal(at(.6,60000),'About 4 minutes left');assert.equal(at(.2,61000),'','started again: measured anew');
+});
 test('explicit containers never silently substitute; default exact-copy remains intact',()=>{
  const onlyWebm=x=>x.startsWith('video/webm');
  assert.equal(m.pickExportMime51(onlyWebm,'mp4'),null);

@@ -434,6 +434,14 @@ test('exposure/vibrance-only fast path preserves W24 exact SDR bytes over fracti
  assert.equal(digest.digest('hex'),'11417892a557c0865b47f722f067ecc5ed6d6c01230387760d48768c00a27a7b');
 });
 
+test('W99 the faster light sums give the bytes of the version before them, for 160 settings of all eight sliders',()=>{
+ // Golden digest from the core at 9070c3d4, before the loops were rewritten.
+ const grid=new Uint8ClampedArray(256*256*4);for(let r=0;r<256;r++)for(let g=0;g<256;g++){const i=(r*256+g)*4;grid[i]=r;grid[i+1]=g;grid[i+2]=(r*71+g*113)&255;grid[i+3]=(r+g)%7?255:0;}
+ const keys=['exposure','highlights','shadows','whites','blacks','warmth','tint','vibrance'],digest=createHash('sha256');let s=11;const next=()=>(s=(s*48271)%2147483647)/2147483647;
+ for(let n=0;n<160;n++){const g={};for(const k of keys){const v=next(),pick=next();g[k]=pick<.25?0:pick<.35?100:pick<.45?-100:Math.round((v*200-100)*(pick<.8?1:1000))/(pick<.8?1:1000);}digest.update(m.applyTone(grid.slice(),g));}
+ assert.equal(digest.digest('hex'),'e840d319e86b2c2b73ebefafea8091f9f94b928319d7675b9f3ea2b506f103bc');
+});
+
 test('roll edit changes only a neighboring cut, in project seconds even at mixed speeds',()=>{
  const src2={...src,id:'s2'};
  let p=m.addClip(m.addClip(m.addClip(m.newProject(),src,'a'),src2,'b'),src,'c');

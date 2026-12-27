@@ -47,6 +47,7 @@
   <details id="install98"><summary>Install as an app</summary><button id="installStudio98" type="button" hidden>Install Video Studio</button><p id="installNote98" class="notice" role="status">Android and computer: open the browser menu and choose Install app or Add to Home screen. iPhone: Share, then Add to Home Screen.</p><p class="notice">On an iPhone the installed editor keeps its own storage. Projects saved in Safari stay in Safari, so finish or export them there first.</p></details>
   <p id="hdrNote93" class="notice" role="status" hidden></p>
   <p id="exportHint" class="notice" role="status" hidden></p>
+  <p id="sizeNote99" class="notice" role="status" hidden></p>
   <p id="formatNote98" class="notice" role="status" hidden>This browser cannot make an H.264 and AAC video. The saved file may not open in iPhone Photos, WhatsApp and some Windows apps. For a video that opens almost everywhere, use Safari on iPhone, or Chrome on Android, Windows or Mac.</p>
   <details id="export51Controls">
     <summary>Advanced export &amp; queue</summary>
@@ -62,9 +63,9 @@
     <button id="exportPurge67" type="button">Delete abandoned temporary exports</button><p id="exportPurgeStatus67" class="notice" role="status">If an export was interrupted by a crash, temporary video may remain in private browser storage until cleanup. Active disk results are protected.</p>
     <div class="pair"><button id="exportEnqueue51" type="button">Add to export queue</button><button id="exportRun51" type="button">Run queue</button></div>
     <p id="exportQueueInfo51" class="notice"></p><div id="exportQueue51"></div>
-    <p class="notice">4K is source-capped; effects and dissolves remain capped at 1280 px. FPS and bitrates are encoder targets. Queue jobs are local snapshots; save results before clearing or closing the page.</p>
+    <p class="notice">4K needs a 4K source. Light changes are saved at every size; looks, effects, advanced colours and dissolves at up to 1280 px. FPS and bitrates are encoder targets. Queue jobs are local snapshots; save results before clearing or closing the page.</p>
   </details>
-  <div id="export-panel" hidden><progress id="progress" max="1" value="0" aria-label="Export progress"></progress><button id="cancel">Cancel export</button></div>
+  <div id="export-panel" hidden><progress id="progress" max="1" value="0" aria-label="Export progress"></progress><p id="exportLeft99" class="notice" aria-live="off" hidden></p><button id="cancel">Cancel export</button></div>
   <div id="result" hidden><p id="result-details"></p><a id="download" class="primary" download>Save video</a><button id="share" hidden>Share</button><button id="compatible92" type="button" hidden>Make a compatible MP4</button><button id="discardExport54" type="button" hidden>Discard export result</button></div>
 </section>
 <section class="timeline" aria-label="Edit timeline" id="timeline66" tabindex="-1">
@@ -618,7 +619,7 @@
   </fieldset>
   <fieldset id="tone" disabled>
     <legend>Light and warmth</legend>
-    <p class="notice">Saved like the preview shows it, up to 1280 px on the long side. Every picture is drawn one by one, so saving can take longer than the video.</p>
+    <p class="notice">Saved like the preview shows it, at every size up to 4K. Every picture is drawn one by one, so saving can take longer than the video.</p>
     <label>Exposure <output id="exposureValue">0</output><input aria-label="Exposure" id="exposure" type="range" min="-100" max="100" value="0"></label>
     <label>Highlights <output id="highlightsValue">0</output><input aria-label="Highlights" id="highlights" type="range" min="-100" max="100" value="0"></label>
     <label>Shadows <output id="shadowsValue">0</output><input aria-label="Shadows" id="shadows" type="range" min="-100" max="100" value="0"></label>
