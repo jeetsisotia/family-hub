@@ -2,7 +2,7 @@
 // middle of an edit must bring back clips, cuts, titles, sound and pictures.
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
-import {appendFile,copyFile,mkdtemp,readFile,rm} from 'node:fs/promises';
+import {open as openFile,appendFile,copyFile,mkdtemp,readFile,rm} from 'node:fs/promises';
 import {createHash,randomBytes} from 'node:crypto';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -34,9 +34,13 @@ try{
   const context=await engine.launchPersistentContext(file('profile-'+name),{...options,...phone});
   try{
    const errors=[];
-   const open=async(setup)=>{const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>void d.accept());if(setup)await page.addInitScript(setup);await page.goto(origin+'/video-studio.html');return page;};
+   // Only read when a wait fails: when each write to storage ended and whether pictures were still drawn.
+   const watch=()=>{const w=window.__saves={at:Date.now(),log:[],frames:0,gap:0},T=IDBDatabase.prototype.transaction;let last=w.at;const tick=()=>{const n=Date.now();w.gap=Math.max(w.gap,n-last);last=n;w.frames++;requestAnimationFrame(tick);};requestAnimationFrame(tick);
+    IDBDatabase.prototype.transaction=function(...a){const t=T.apply(this,a),from=Date.now()-w.at;if(a[1]==='readwrite')t.addEventListener('complete',()=>w.log.push([from,Date.now()-w.at]));return t;};};
+   const diskSpeed=async()=>{const t=Date.now(),f=await openFile(file('speed-'+name),'w');try{await f.write(randomBytes(104857600));await f.sync();}finally{await f.close();}return Math.round(1e5/(Date.now()-t));};
+   const open=async(setup)=>{const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>void d.accept());await page.addInitScript(watch);if(setup)await page.addInitScript(setup);await page.goto(origin+'/video-studio.html');return page;};
    const ready=page=>page.waitForFunction(()=>!document.querySelector('#play').disabled,null,{timeout:20000}).catch(async()=>{throw Error('Preview not ready: '+JSON.stringify(await page.evaluate(()=>[...['#status','#draftStatus','#continueInfo90','#autosaveState90','#duration'].map(q=>document.querySelector(q).textContent),document.hidden,document.querySelector('#player').error?.message??null])));});
-   const state=(page,pattern)=>page.waitForFunction(p=>new RegExp(p).test(document.querySelector('#autosaveState90').textContent),pattern,{timeout:15000}).catch(async()=>{throw Error('state is "'+await page.textContent('#autosaveState90')+'", wanted '+pattern);});
+   const state=(page,pattern)=>page.waitForFunction(p=>new RegExp(p).test(document.querySelector('#autosaveState90').textContent),pattern,{timeout:15000}).catch(async()=>{throw Error('state is "'+await page.textContent('#autosaveState90')+'", wanted '+pattern+'; storage writes (from, to ms), frames, longest gap: '+JSON.stringify(await page.evaluate(()=>({...window.__saves,now:Date.now()-window.__saves.at})).catch(()=>null))+'; disk now '+await diskSpeed().catch(e=>e.message)+' MB/s');});
    const settled=async(page,want)=>{for(let i=0;i<60;i++){const s=await saved(page);if(s.projects.length&&want(s))return s;await page.waitForTimeout(150);}assert.fail('Edit was not saved: '+JSON.stringify((await saved(page)).projects.map(p=>[p.revision,p.clips,p.kept.length,p.missing.length])));};
    const parts=text=>{const d=JSON.parse(text);delete d.createdAt;return d;};
 
