@@ -106,7 +106,9 @@ test('W91 one plain clip, joins, added sound, 60 FPS, changed speed and frames a
  assert.equal(m.prefersExact91(of(one,m.exportPlan(one))),true,'one plain clip: a recording can lose its pictures');
  assert.equal(m.prefersExact91(planOf(two())),true,'a join');assert.equal(m.prefersExact91(of(one,m.exportPlan(one),{fps:60})),true,'60 FPS');
  const slow=m.editClip(one,'a',{speed:.5});assert.equal(m.prefersExact91(of(slow,m.steadySpeedExportPlan90(slow))),true,'speed');
- const join=planOf(two());for(const extra of [{offline52:true},{stream54:true},{requirePowerEfficient:true}])assert.equal(m.prefersExact91({...join,...extra}),false);
+ const join=planOf(two());for(const extra of [{offline52:true},{requirePowerEfficient:true}])assert.equal(m.prefersExact91({...join,...extra}),false);
+ assert.equal(m.prefersExact91({...join,stream54:true}),true,'over 60 seconds');
+ assert.match(m.lostPictures99(2245,75),/ 5 of 2250 pictures are missing/);assert.equal(m.lostPictures99(2249,75),'');assert.equal(m.lostPictures99(2251,75),'');assert.match(m.lostPictures99(118,2,60),/ 2 of 120 /);
  assert.equal(m.prefersExact91({width:3840,height:2160}),true);assert.equal(m.prefersExact91({width:1920,height:1080}),true);
 });
 test('W91 exact rendering never changes the format, and falls back once to the checked recorder',async()=>{

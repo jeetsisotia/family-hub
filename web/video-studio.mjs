@@ -438,7 +438,10 @@ function drawColorStack49(ctx,dest,video,clip,compare=false,forceCPU=false,live=
   const layers=editorCore.colorStackFrame49(clip,video.currentTime,video.videoWidth,video.videoHeight,dest.width,dest.height);
   if(!layers.length){if(live&&$('fx49Backend')){colorBackend49='Not used at this frame';$('fx49Backend').textContent='Renderer: '+colorBackend49+'.';}return;}
   const cut=compare?Number($('fx49Split').value)/100:0;
-  const enableGpu=!forceCPU&&!$('fx49CPU')?.checked;
+  // Above Full HD, reading a picture back from WebGL can cost more than
+  // calculating it here, where repeated colours are remembered.
+  const direct=dest.width*dest.height>1920*1920&&editorCore.wholeStack99?.(layers);
+  const enableGpu=!forceCPU&&!direct&&!$('fx49CPU')?.checked;
   const gpu=enableGpu?renderColorGpu49(dest,layers,cut):null;
   if(gpu){ctx.drawImage(gpu,0,0);colorBackend49='WebGL';}
   else{const im=ctx.getImageData(0,0,dest.width,dest.height);editorCore.applyColorStack49(im.data,dest.width,dest.height,layers,cut);ctx.putImageData(im,0,0);colorBackend49='CPU';}
@@ -779,7 +782,7 @@ function syncPreviewQuality66(){
   if(info.textContent!==value)info.textContent=value;
   // Original size says on the picture what is really shown.
   const tag=$('previewSize99');if(!tag||typeof editorCore.previewSizeText99!=='function')return;
-  const c=current(),own=c&&previewReady&&previewQuality66==='original'?editorCore.previewSizeText99(canvas.width,canvas.height,{width:c.source.width,height:c.source.height},!player.paused):'';
+  const c=current(),own=c&&previewReady&&previewQuality66==='original'?editorCore.previewSizeText99(canvas.width,canvas.height,{width:c.source.width,height:c.source.height},!player.paused,projectFrameSize(project(),c,3840)):'';
   if(tag.textContent!==own)tag.textContent=own;tag.hidden=!own;
 }
 // Before / After. The original is drawn on its own canvas above the preview, so
@@ -1007,7 +1010,6 @@ const exactHere92=()=>[window.VideoEncoder,window.VideoFrame,window.OfflineAudio
 function soundHere99(){return typeof window.AudioEncoder==='undefined'||typeof window.AudioEncoder==='function'&&typeof window.AudioData==='function';}
 // Names what is in the way: the light sliders, or only the advanced colours.
 const lightWord95=()=>project().clips.some(c=>TONE_KEYS.some(k=>c.grade[k]))?['Light changes','the light sliders']:['Advanced colours','Advanced colour'];
-const longLight95=()=>lightWord95()[0]+' can be saved in projects of up to '+editorCore.LIMITS.exportSeconds+' seconds for now. Shorten the project or reset '+lightWord95()[1]+'.';
 const noLight95=()=>lightWord95()[0]+' need exact rendering, which this browser does not have.';
 // A project over 60 seconds is saved through private storage by itself: nobody
 // should have to find the engine for it. What that way cannot save keeps its reason.
@@ -1018,11 +1020,9 @@ function longAuto99(p,settings){
 }
 function exportChoice(){
   const choice=exportChoice95();
-  // "Long export" would not help a project with light changes, so do not name it.
-  if(!choice&&typeof exportIssue51!=='undefined'&&/^Invalid export duration/.test(exportIssue51)&&project().clips.some(c=>c.advancedGrade||TONE_KEYS.some(k=>c.grade[k]))&&projectSeconds82(project())>editorCore.LIMITS.exportSeconds)exportIssue51=longLight95();
   if(choice?.plan?.large99&&!choice.plan.offline52&&!exactHere92()){if(typeof exportIssue51!=='undefined')exportIssue51=noLarge99;return null;}
   if(!choice?.plan?.light95||choice.plan.offline52)return choice;
-  const issue=!exactHere92()?noLight95():choice.plan.duration>editorCore.LIMITS.exportSeconds?longLight95():choice.plan.requirePowerEfficient?lightWord95()[0]+' cannot use power-efficient encoding. Choose Browser-managed.':'';
+  const issue=!exactHere92()?noLight95():choice.plan.requirePowerEfficient?lightWord95()[0]+' cannot use power-efficient encoding. Choose Browser-managed.':'';
   if(!issue)return choice;
   if(typeof exportIssue51!=='undefined')exportIssue51=issue;return null;
 }
@@ -4643,7 +4643,7 @@ async function recordSequence(plan,mime,signal,onProgress){
         }
       }
       await verifyRecordedSound92(blob,plan,signal);
-      signalCheck(signal);diskTransferred=!!disk;return {blob,ext:type.toLowerCase().startsWith('video/mp4')?'mp4':'webm',duration:decodedDuration,verification,...(seen93?.frames<plan.duration*(plan.fps??30)*.95?{rate93:Math.floor(seen93.frames/plan.duration)}:{}),...(disk?{release:()=>disk.dispose()}: {})};
+      signalCheck(signal);diskTransferred=!!disk;return {blob,ext:type.toLowerCase().startsWith('video/mp4')?'mp4':'webm',duration:decodedDuration,verification,...(seen93?.frames<plan.duration*(plan.fps??30)*.95?{rate93:Math.floor(seen93.frames/plan.duration)}:{}),...(seen93?{lost99:editorCore.lostPictures99?.(seen93.frames,plan.duration,plan.fps??30)}:{}),...(disk?{release:()=>disk.dispose()}: {})};
     }finally{unload(probe);URL.revokeObjectURL(url);}
   }catch(error){
     // A finished recording this browser cannot read back is never offered. It
@@ -5128,7 +5128,7 @@ $('export').onclick=async()=>{
     if(token!==generation||controller.signal.aborted){if(r.release)resultCleanup54=r.release().catch(()=>{});return;}
     resultRelease54=r.release??null;
     const file=new File([r.blob],'sarah-video-edited.'+r.ext,{type:r.blob.type});
-    showResult(file,plan.width+' × '+plan.height+' · '+r.duration.toFixed(2)+' s · '+(r.blob.size/1048576).toFixed(1)+' MB · '+r.ext.toUpperCase()+' · '+(plan.fps??30)+(r.preferredExact91?' FPS fixed timestamps · mixed audio. Rendered frame by frame for exact timing. Review after saving.':r.timingFallback82?' FPS fixed timestamps · mixed audio. Re-rendered frame by frame because '+(r.unverified88?'the real-time recording could not be verified':'real-time recording could not keep up')+'. Review after saving.':plan.offline52?(plan.offlineAudio53?' FPS fixed timestamps · mixed audio. Review after saving.':' FPS fixed timestamps · video only. Review after saving.'):' FPS target. Audio and colour quality must be reviewed after saving.')+(r.verification?' '+verificationLabel55(r.verification)+'. '+compatibility90(r.verification):'')+(r.rate93?' This device kept about '+r.rate93+' of the '+(plan.fps??30)+' pictures a second. Close other apps, or choose a smaller size, for smoother motion.':'')+(r.lighter93?' Dark colours may look slightly lighter than in your clip, because this browser recorded them live.':''));
+    showResult(file,plan.width+' × '+plan.height+' · '+r.duration.toFixed(2)+' s · '+(r.blob.size/1048576).toFixed(1)+' MB · '+r.ext.toUpperCase()+' · '+(plan.fps??30)+(r.preferredExact91?' FPS fixed timestamps · mixed audio. Rendered frame by frame for exact timing. Review after saving.':r.timingFallback82?' FPS fixed timestamps · mixed audio. Re-rendered frame by frame because '+(r.unverified88?'the real-time recording could not be verified':'real-time recording could not keep up')+'. Review after saving.':plan.offline52?(plan.offlineAudio53?' FPS fixed timestamps · mixed audio. Review after saving.':' FPS fixed timestamps · video only. Review after saving.'):' FPS target. Audio and colour quality must be reviewed after saving.')+(r.verification?' '+verificationLabel55(r.verification)+'. '+compatibility90(r.verification):'')+(r.rate93?' This device kept about '+r.rate93+' of the '+(plan.fps??30)+' pictures a second. Close other apps, or choose a smaller size, for smoother motion.':r.lost99??'')+(r.lighter93?' Dark colours may look slightly lighter than in your clip, because this browser recorded them live.':''));
     status(plan.stream54?'Disk recording ready. Save the video before editing, clearing or closing this page.':'Local recording ready to save. Source video unchanged.');
   }catch(e){if(token===generation){discardResult();status(controller.signal.aborted?'Export cancelled. No partial file saved.':errorText(e));}}
   finally{if(typeof releaseExportWake66==='function')releaseExportWake66(wake);if(exportAbort===controller){exportAbort=null;$('export-panel').hidden=true;sync();}}
