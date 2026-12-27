@@ -3,7 +3,8 @@
 
 Without it, tapping Retry after a save that failed or was cancelled part-way could add the same vital, workout, expense
 or task twice. Scans applyAction in ui/ai/AiActions.kt for saveScoped(... null, ...) calls without newId.
-Run: python3 tools/ai-audit/check.py [--self-test]
+Also checks the G2 task-history serializer never truncates its supplied rows.
+Run: python3 tools/ai-audit/check.py [--self-test|--history-self-test|--history]
 """
 import pathlib, re, sys
 
@@ -40,17 +41,58 @@ def scan(text):
     return bad
 
 
+HISTORY_SRC = SRC.parent.parent / "platform/AgentRouting.kt"
+
+
+def scan_agent_history(text):
+    """Source contract, not an Android storage test: the actual save iterates the full list."""
+    match = re.search(r"object AgentTaskStore\s*\{.*?private fun save\([^\n]*list: List<Task>\)\s*\{(.*?)\n    \}", text, re.S)
+    if not match:
+        return ["AgentTaskStore.save not found: the history audit needs updating"]
+    body = match.group(1)
+    if len(re.findall(r"\blist\b", body)) != 1 or not re.search(r"\blist\.forEach\s*\{\s*a\.put\(", body):
+        return ["AgentTaskStore.save must serialize every task, without an implicit history limit"]
+    if not re.search(r'write\(c,\s*uid,\s*"t",\s*a\.toString\(\)\)', body):
+        return ["AgentTaskStore.save must write the serialized task array to this account"]
+    return []
+
+
+def test_agent_history_contract():
+    fixture = """object AgentTaskStore {
+    private fun save(c: Context, uid: String, list: List<Task>) {
+        val a = JSONArray(); list.forEach { a.put(JSONObject()) }
+        write(c, uid, "t", a.toString())
+    }
+}"""
+    assert not scan_agent_history(fixture)
+    assert scan_agent_history(fixture.replace("list.forEach", "list.take(60).forEach")), "G2 regression silently evicts the 61st task"
+    assert scan_agent_history(fixture.replace("list.forEach", "list.filter { it.status == \"done\" }.forEach")), "filtering would lose tasks"
+    assert scan_agent_history(fixture.replace('write(c, uid, "t", a.toString())', 'write(c, "", "t", a.toString())')), "must preserve account scope"
+    assert scan_agent_history(""), "missing source is not a pass"
+
+
 def main():
+    if "--history-self-test" in sys.argv:
+        test_agent_history_contract()
+        print("agent history source-contract self-test OK")
+        return 0
+    if "--history" in sys.argv:
+        bad = scan_agent_history(HISTORY_SRC.read_text())
+        for b in bad:
+            print("FAIL", b)
+        print("agent history source contract: " + ("FAILED" if bad else "all supplied task rows serialized in account scope"))
+        return 1 if bad else 0
     if "--self-test" in sys.argv:
         assert scan('suspend fun applyAction(){ repo.saveScoped(f, u, "items", null, mapOf("a" to 1), true) }\nsuspend fun runAiAction'), "missing newId must be flagged"
         assert not scan('suspend fun applyAction(){ repo.saveScoped(f, u, "items", null, mapOf("a" to 1), true, newId = a.recordId()) }\nsuspend fun runAiAction')
         assert not scan('suspend fun applyAction(){ repo.saveScoped(f, u, "items", cur, upd, true) }\nsuspend fun runAiAction'), "edits are not creates"
-        print("ai-audit self-test OK")
+        test_agent_history_contract()
+        print("ai-audit self-test OK (including agent history source contract)")
         return 0
-    bad = scan(SRC.read_text())
+    bad = scan(SRC.read_text()) + scan_agent_history(HISTORY_SRC.read_text())
     for b in bad:
         print("FAIL", b)
-    print("ai-audit: " + ("FAILED" if bad else "every assistant create keeps one record id per card"))
+    print("ai-audit: " + ("FAILED" if bad else "every assistant create keeps one record id per card; full activity history serialized"))
     return 1 if bad else 0
 
 

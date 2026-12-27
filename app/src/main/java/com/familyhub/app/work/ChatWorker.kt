@@ -18,6 +18,7 @@ import androidx.work.WorkerParameters
 import com.familyhub.app.data.remote.ChatRepository
 import com.familyhub.app.ui.chat.ChatLocalKeys
 import com.familyhub.app.ui.chat.ChatLocalPreferences
+import com.familyhub.app.ui.navigation.NavigationScope
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -102,7 +103,7 @@ class ChatWorker(appContext: Context, params: WorkerParameters) : CoroutineWorke
                     .setContentTitle(title)
                     .setContentText(com.familyhub.app.core.chat.Stickers.preview(d.getString("lastText").orEmpty()).take(120))
                     .setAutoCancel(true)
-                    .setContentIntent(Notifier.openApp(ctx, "chats", d.id.hashCode()))
+                    .setContentIntent(Notifier.openApp(ctx, "chats", d.id.hashCode(), NavigationScope(uid, familyId)))
                     .build()
                 try { NotificationManagerCompat.from(ctx).notify("chat", d.id.hashCode(), n) } catch (e: SecurityException) { }
             }

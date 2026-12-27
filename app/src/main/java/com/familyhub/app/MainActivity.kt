@@ -96,6 +96,8 @@ class MainActivity : FragmentActivity() {
     companion object {
         /** Screen to open, set by notifications (for example "health_hub" or "import"). */
         const val EXTRA_ROUTE = "open_route"
+        const val EXTRA_ROUTE_UID = "open_route_uid"
+        const val EXTRA_ROUTE_FAMILY = "open_route_family"
         val pendingRoute = androidx.compose.runtime.mutableStateOf<com.familyhub.app.ui.navigation.PendingNavigationRequest?>(null)
     }
 
@@ -107,10 +109,21 @@ class MainActivity : FragmentActivity() {
         )
     }
 
+    private fun enqueueExternalRoute(source: Intent?) {
+        val intent = source ?: return
+        val route = intent.getStringExtra(EXTRA_ROUTE) ?: return
+        val request = com.familyhub.app.ui.navigation.PendingNavigationRequest.fromExternal(
+            route, intent.getStringExtra(EXTRA_ROUTE_UID), intent.getStringExtra(EXTRA_ROUTE_FAMILY),
+            intent.hasExtra(EXTRA_ROUTE_UID) || intent.hasExtra(EXTRA_ROUTE_FAMILY),
+            activeNavigationScope, System.nanoTime()
+        ) ?: return
+        pendingRoute.value = request
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        intent.getStringExtra(EXTRA_ROUTE)?.let(::enqueueRoute)
+        enqueueExternalRoute(intent)
         takeSharedText(intent)
     }
 
@@ -146,7 +159,7 @@ class MainActivity : FragmentActivity() {
         if (savedInstanceState == null) com.familyhub.app.core.theme.Haptics.tick(this)
         enableEdgeToEdge()
         if (savedInstanceState == null) {
-            intent?.getStringExtra(EXTRA_ROUTE)?.let(::enqueueRoute)
+            enqueueExternalRoute(intent)
             takeSharedText(intent)
         }
         com.familyhub.app.ui.home.Space.load(this)

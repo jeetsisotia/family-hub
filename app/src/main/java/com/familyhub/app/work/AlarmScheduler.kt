@@ -21,6 +21,7 @@ import androidx.work.workDataOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import com.familyhub.app.MainActivity
+import com.familyhub.app.ui.navigation.NavigationScope
 import com.familyhub.app.data.remote.PRIVATE_FLAG
 import com.familyhub.app.data.remote.Rec
 import com.familyhub.app.health.StepService
@@ -134,10 +135,18 @@ object Notifier {
             ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
     /** Opens the app on a given screen (for example "medicines"). */
-    fun openApp(ctx: Context, route: String?, requestCode: Int): PendingIntent {
+    fun openApp(ctx: Context, route: String?, requestCode: Int, scope: NavigationScope? = null): PendingIntent {
         val intent = Intent(ctx, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             if (route != null) putExtra(MainActivity.EXTRA_ROUTE, route)
+            if (scope != null) {
+                putExtra(MainActivity.EXTRA_ROUTE_UID, scope.uid)
+                putExtra(MainActivity.EXTRA_ROUTE_FAMILY, scope.familyId)
+                // Extras alone do not distinguish PendingIntents. Do not let a new account/family
+                // update the old notification's intent when it reuses the same request code.
+                data = android.net.Uri.Builder().scheme("sarah-notification").authority("route")
+                    .appendPath(scope.uid).appendPath(scope.familyId).appendPath(route.orEmpty()).build()
+            }
         }
         return PendingIntent.getActivity(ctx, requestCode, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }

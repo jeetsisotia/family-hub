@@ -41,5 +41,21 @@ fun main() {
     check(!bound.canOpen(NavigationScope("b", "family-1")))
     check(bound != PendingNavigationRequest("chats", scopeA, 2L))
 
+    // Cold and warm taps carry the original producer scope, not the account on screen.
+    val coldScoped = checkNotNull(PendingNavigationRequest.fromExternal("chats", "a", "family-1", true, null, 3L))
+    val warmScoped = checkNotNull(PendingNavigationRequest.fromExternal("chats", "a", "family-1", true, scopeB, 4L))
+    for (request in listOf(coldScoped, warmScoped)) {
+        check(request.canOpen(scopeA))
+        check(!request.canOpen(scopeB))
+        check(!request.canOpen(NavigationScope("b", "family-1")))
+        check(request.bind(scopeB) == request)
+    }
+    check(PendingNavigationRequest.fromExternal("chats", "a", null, true, scopeA, 5L) == null)
+    check(PendingNavigationRequest.fromExternal("chats", "", "family-1", true, scopeA, 5L) == null)
+    check(PendingNavigationRequest.fromExternal("chats", null, "family-1", true, scopeA, 5L) == null)
+    check(PendingNavigationRequest.fromExternal("home", "a", "", true, null, 6L)?.canOpen(NavigationScope("a", "")) == true)
+    check(PendingNavigationRequest.fromExternal("chats", null, null, false, scopeA, 7L)?.canOpen(scopeA) == true)
+    check(PendingNavigationRequest.fromExternal("chats", null, null, false, null, 8L)?.scope == null)
+
     println("ALL PASSED: four primary destinations, direct chat routes, Back trail and distinct navigation scopes")
 }
