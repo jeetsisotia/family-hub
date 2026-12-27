@@ -180,10 +180,12 @@ try{
     }finally{await page.mouse.up();}
     await page.waitForFunction(()=>Number(document.querySelector('#shadowsValue').textContent)>20);
     await page.locator('#shadowsReset108').tap();await page.waitForFunction(()=>document.querySelector('#shadowsValue').textContent==='0');
-    // Use a CSS-only sample element so the live thumbnail job is not interrupted.
-    const sizes=await page.evaluate(()=>{const track=document.createElement('div'),e=document.createElement('button');track.className='visual-track';track.style.cssText='position:absolute;visibility:hidden';e.className='visual-clip';e.dataset.thumbnail='true';track.append(e);document.body.append(track);const poster=getComputedStyle(e).backgroundSize;e.dataset.strip98='true';const strip=getComputedStyle(e).backgroundSize;track.remove();return {poster,strip};});
-    assert.match(sizes.poster,/auto 100%$/,'the initial poster must not be enlarged to fill the clip');
-    assert.doesNotMatch(sizes.strip,/auto 100%/,'a real filmstrip fills its own width');
+    // Mirror applyVisualThumbnail's two layers, without disturbing the live thumbnail job.
+    // Chromium omits unused background-size layers when no background-image is specified.
+    const sizes=await page.evaluate(()=>{const track=document.createElement('div'),e=document.createElement('button');track.className='visual-track';track.style.cssText='position:absolute;visibility:hidden';e.className='visual-clip';e.dataset.thumbnail='true';const canvas=document.createElement('canvas');canvas.width=224;canvas.height=128;e.style.backgroundImage='linear-gradient(transparent,var(--clip-shade98,rgba(10,8,17,.85))),url("'+canvas.toDataURL()+'")';track.append(e);document.body.append(track);const poster=getComputedStyle(e).backgroundSize,layers=getComputedStyle(e).backgroundImage;e.dataset.strip98='true';const strip=getComputedStyle(e).backgroundSize;track.remove();return {poster,strip,layers};});
+    assert.match(sizes.layers,/^linear-gradient.+url\(/,'the sample must use the same two layers as the live thumbnail');
+    assert.ok(sizes.poster.split(',').every(v=>v.trim()==='auto 100%'),'the initial poster must not be enlarged to fill the clip: '+sizes.poster);
+    assert.ok(sizes.strip.split(',').every(v=>v.trim()==='100% 100%'),'a real filmstrip fills its own width: '+sizes.strip);
     const at=()=>page.evaluate(()=>{const c=document.querySelector('#preview'),r=c.getBoundingClientRect();return {tall:r.height,tools:document.querySelector('#sheet91').clientHeight,picture:c.height,wanted:Math.min(1440,Math.min(r.height,r.width*c.height/c.width)*devicePixelRatio)};});
     const seen=[];for(const h of [664,700,701,740,765,781,850,740]){await page.setViewportSize({width:430,height:h});await page.waitForTimeout(80);const f=await at();seen.push(f.tall);assert.ok(f.tools>=160,h+': '+f.tools+' px of tools');}
     // An address bar that hides makes the page taller with a project open: the picture only follows.
