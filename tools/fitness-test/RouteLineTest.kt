@@ -48,12 +48,12 @@ fun main() {
     check("noBackupFilesDir" in store && """getBoolean("keep_${'$'}uid", false)""" in store, "outside backups, off by default")
     // A late answer to a save must not wipe a recording that went on, or a new one.
     val service = File(root, "fitness/RouteService.kt").readText(); val late = service.substringAfter("fun saved(").substringBefore("fun delete(")
-    check("r.id == saved.id && r.clock == saved.clock" in late && late.indexOf("if (!same) return false") in 1 until late.indexOf("forget("), "a late save checks which recording it was")
-    // Until the owner decides: no switch, and every write goes through one gate that is shut.
+    check("r.id == saved.id && r.clock == saved.clock" in late && late.indexOf("if (!same) return answer") in 1 until late.indexOf("forget("), "a late save checks which recording it was")
+    // The owner agreed to it. One constant still shuts the switch and every write.
     val writes = Regex("writeText|appendText|mkdirs").findAll(store).count()
-    check("const val ALLOWED = false" in store && "= ALLOWED && prefs" in store && "Boolean = if (!ALLOWED) false else try" in store, "routes are not kept yet")
+    check("const val ALLOWED = true" in store && "= ALLOWED && prefs" in store && "Boolean = if (!ALLOWED) false else try" in store, "one constant shuts it")
     check(writes == 4 && store.lines().filter { "writeText" in it || "appendText" in it }.all { "write(" in it || "f.parentFile" in it }, "a write beside the gate: $writes")
-    check("if (RouteStore.ALLOWED) KeptRoutes" in File(root, "ui/fitness/RouteScreen.kt").readText(), "no switch while it is off")
+    check("if (RouteStore.ALLOWED) KeptRoutes" in File(root, "ui/fitness/RouteScreen.kt").readText(), "no switch while it is shut")
     for (f in users) {
         val code = File(root, f).readText()
         check(!Regex("http|FirebaseFirestore|FirebaseStorage|FileProvider|ACTION_SEND|LocationShares|clipboard", RegexOption.IGNORE_CASE).containsMatchIn(code), "$f must not send or share")

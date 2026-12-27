@@ -11,8 +11,8 @@ import java.io.File
  * (checked by RouteLineTest).
  */
 object RouteStore {
-    /** Keeping routes waits for the owner's decision. While this is false there is no switch, and no position is ever written. */
-    const val ALLOWED = false
+    /** The owner agreed to keeping routes, off by default and only on the phone. While this is false there is no switch, and no position is ever written. */
+    const val ALLOWED = true
 
     private const val PREFS = "route_recording"
     data class Kept(val id: Long, val line: RouteLine)

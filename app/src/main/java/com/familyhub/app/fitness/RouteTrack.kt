@@ -6,6 +6,28 @@ import java.util.Locale
 /** One position from the phone's GPS. [at] is on the clock that keeps counting while the phone sleeps. [speed] = metres per second as the GPS measured it, if it did. [hpa] = air pressure at that moment, on phones with the sensor. */
 data class RouteFix(val lat: Double, val lng: Double, val accuracyM: Double, val at: Long, val speed: Double? = null, val hpa: Double? = null)
 
+/** What the answer to a save means. It can come much later when there is no connection. */
+enum class SaveAnswer {
+    /** The recording as it was saved: it is cleared. */
+    CLEARED,
+    /** The person went on: the recording stays, and its next save writes the same workout. */
+    PART,
+    /** The person deleted the recording, but the save was already on its way. */
+    DELETED,
+    /** An earlier save had cleared it. */
+    ALREADY;
+
+    companion object {
+        /** [same] = nothing changed since the save. [openId] and [deletedId] = the recording there is now and the one last deleted, 0 if none. */
+        fun of(same: Boolean, savedId: Long, openId: Long, deletedId: Long) = when {
+            same -> CLEARED
+            deletedId == savedId -> DELETED
+            openId == savedId -> PART
+            else -> ALREADY
+        }
+    }
+}
+
 /** [stored] = the activity name in the workout log. [maxSpeed] = metres per second that nobody passes; a faster jump is a GPS error. */
 enum class RouteKind(val stored: String, val maxSpeed: Double) { WALK("Walk", 4.0), RUN("Run", 10.0), RIDE("Cycling", 25.0) }
 

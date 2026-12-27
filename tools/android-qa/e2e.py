@@ -1766,6 +1766,11 @@ def route_recorded(c):
         if kept():
             raise Fail("the deleted route is still on the phone")
         c.step("off: no route kept; on: one route, only on the phone; deleted when asked")
+        # The app ends while it records: it says so afterwards.
+        c.launch("gym", extra=AUTH + LIVE_MODULES); c.tap("Plans", exact=True); c.tap_scrolling("Record a walk, run or ride", wait=2)
+        c.tap("Run", exact=True); c.tap("Start", exact=True, wait=1); go(20)
+        c.launch("gym", extra=AUTH + LIVE_MODULES); c.tap("Plans", exact=True); c.tap_scrolling("Go on with your recording", wait=2)
+        c.expect("Recording stopped when the app was closed", wait=8)
     finally:
         adb("shell", "input", "keyevent", "KEYCODE_WAKEUP"); wipe(); clean()
 
