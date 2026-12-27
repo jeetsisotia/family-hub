@@ -2627,7 +2627,7 @@ export function validateColor47(v){
   return Object.freeze({look:v.look,mix:finite(v.mix,0,1,'color mix'),gain:colorTriple(v.gain,.5,2,'color gain'),offset:colorTriple(v.offset,-.25,.25,'color offset'),...(Object.hasOwn(v,'lut')?{lut:validateLut47(v.lut)}:{})});
 }
 const cubeCache47=createWeightedCache64(DECODE_CACHE64_LIMITS.cubeBytes,DECODE_CACHE64_LIMITS.cubeEntries);
-export function clearDecodedCaches64(){matteBytes.clear();cubeCache47.clear();memo99.v=memo99.key=memo99.value=null;}
+export function clearDecodedCaches64(){matteBytes.clear();cubeCache47.clear();memo99.look=memo99.selective=null;}
 export function decodedCacheStats64(){return {matte:{bytes:matteBytes.bytes,entries:matteBytes.size},cube:{bytes:cubeCache47.bytes,entries:cubeCache47.size}};}
 function decodedCube47(lut){let a=cubeCache47.get(lut);if(!a){a=new Uint16Array(lut.data.length/4);for(let i=0;i<a.length;i++)a[i]=parseInt(lut.data.slice(i*4,i*4+4),16);if(Object.isFrozen(lut))cubeCache47.set(lut,a,a.byteLength+2*lut.data.length+2*lut.title.length);}return a;}
 export function sampleCube47(lut,r,g,b,decoded=decodedCube47(lut),out=[0,0,0]){
@@ -2648,10 +2648,30 @@ function transformColor47(r0,g0,b0,v,table,out){
   if(table){sampleCube47(v.lut,x,y,z,table,out);x=out[0];y=out[1];z=out[2];}
   out[0]=r+(x-r)*mix;out[1]=g+(y-g)*mix;out[2]=b+(z-b)*mix;return out;
 }
+// Looks, selective colour and skin tone cost most of all colour changes, and a
+// video repeats its colours from picture to picture. So each result is kept
+// under its complete input colour: the same bytes as before, only sooner. A
+// colour that lands on a used place replaces it. Each kind keeps one set of
+// changes at a time, and only settings that can no longer change.
+const MEMO99_BITS=20,memo99={look:null,selective:null};
+function colourMemo99(kind,v,pixels){
+  if(!Object.isFrozen(v)||pixels<65536)return null;
+  const m=memo99[kind]??(memo99[kind]={v:null,keys:new Int32Array(1<<MEMO99_BITS),values:new Int32Array(1<<MEMO99_BITS)});
+  if(m.v!==v){m.keys.fill(-1);m.v=v;}
+  return m;
+}
 export function applyColor47Pixels(data,v){
   if(!(data instanceof Uint8ClampedArray)||data.length%4||data.length>COLOUR99_PIXELS*4)throw new Error('Invalid color frame.');
-  const table=v.lut?decodedCube47(v.lut):null,out=[0,0,0];
-  for(let i=0;i<data.length;i+=4){transformColor47(data[i]/255,data[i+1]/255,data[i+2]/255,v,table,out);data[i]=out[0]*255;data[i+1]=out[1]*255;data[i+2]=out[2]*255;}
+  const table=v.lut?decodedCube47(v.lut):null,out=[0,0,0],memo=colourMemo99('look',v,data.length/4),keys=memo?.keys,values=memo?.values;
+  for(let i=0;i<data.length;i+=4){
+    let colour=0,place=0;
+    if(memo){
+      colour=data[i]|data[i+1]<<8|data[i+2]<<16;place=Math.imul(colour,0x9E3779B1)>>>32-MEMO99_BITS;
+      if(keys[place]===colour){const known=values[place];data[i]=known&255;data[i+1]=known>>8&255;data[i+2]=known>>16&255;continue;}
+    }
+    transformColor47(data[i]/255,data[i+1]/255,data[i+2]/255,v,table,out);data[i]=out[0]*255;data[i+1]=out[1]*255;data[i+2]=out[2]*255;
+    if(memo){keys[place]=colour;values[place]=data[i]|data[i+1]<<8|data[i+2]<<16;}
+  }
   return data;
 }
 export function bakeColor47(settings,size=17){
@@ -2755,22 +2775,11 @@ function compile48(v){
   c={curves,wheels,wheelActive};if(Object.isFrozen(v))cache48.set(v,c);return c;
 }
 export function colorAdjust48Active(v){return !!(v&&(v.secondary.enabled||v.skin.amount||CURVE48_CHANNELS.some(k=>v.curves[k].some((q,i)=>q!==curveDefault48[i]))||WHEEL48_TONES.some(k=>v.wheels[k].amount||v.wheels[k].lift)));}
-// Selective colour and skin tone cost far more than any other colour change, and
-// a video repeats its colours from picture to picture. So each result is kept
-// under its complete input colour: the same bytes as before, only sooner. A colour
-// that lands on a used place replaces it. One set of changes is kept at a time.
-const MEMO99_BITS=20,memo99={v:null,key:null,value:null};
-function colourMemo99(v,pixels){
-  if(!Object.isFrozen(v)||pixels<65536)return null;
-  if(!memo99.key){memo99.key=new Int32Array(1<<MEMO99_BITS);memo99.value=new Int32Array(1<<MEMO99_BITS);memo99.v=null;}
-  if(memo99.v!==v){memo99.key.fill(-1);memo99.v=v;}
-  return memo99;
-}
 export function applyColor48Pixels(data,v){
   if(!(data instanceof Uint8ClampedArray)||data.length%4||data.length>COLOUR99_PIXELS*4)throw new Error('Invalid secondary color frame.');
   if(!colorAdjust48Active(v))return data;
   const {curves,wheels,wheelActive}=compile48(v),origin=[0,0,0],hsl=[0,0,0],rgb=[0,0,0],sec=v.secondary,skin=v.skin,selective=sec.enabled||skin.amount;
-  const memo=selective?colourMemo99(v,data.length/4):null,keys=memo?.key,values=memo?.value;
+  const memo=selective?colourMemo99('selective',v,data.length/4):null,keys=memo?.keys,values=memo?.values;
   for(let i=0;i<data.length;i+=4){
     let colour=0,place=0;
     if(memo){
@@ -2807,10 +2816,15 @@ function noise48(x,y,frame){let seed=Math.imul(x+1,0x1f123bb5)^Math.imul(y+1,0x5
 export function applyFinish48(data,w,h,v,time){
   if(!(data instanceof Uint8ClampedArray)||!Number.isInteger(w)||!Number.isInteger(h)||w<1||h<1||w*h>COLOUR99_PIXELS||data.length!==w*h*4)throw new Error('Invalid finishing frame.');
   const grain=v.grain,vig=v.vignette;if(!grain.amount&&!vig.amount)return data;const frame=Math.floor(time*30+1e-7),step=640/(Math.max(w,h)*grain.size);
-  for(let y=0;y<h;y++){const ny=(y+.5)/h*2-1,gy=Math.floor(y*step);for(let x=0;x<w;x++){
-    const i=4*(y*w+x),nx=(x+.5)/w*2-1,edge=vig.amount?1-vig.amount*smooth48(vig.radius,vig.radius+vig.feather,Math.hypot(nx,ny)/Math.SQRT2):1;
-    const l=(.2126*data[i]+.7152*data[i+1]+.0722*data[i+2])/255,n=grain.amount?noise48(Math.floor(x*step),gy,frame)*grain.amount*24*(.35+.65*(1-Math.abs(2*l-1)))*Math.min(1,l*12,(1-l)*12):0;
-    for(let k=0;k<3;k++)data[i+k]=(data[i+k]+n)*edge;
+  // Each column's part of the distance is the same in every row, and inside the
+  // clear middle, or where no change is left, nothing needs to be calculated.
+  const across=Float64Array.from({length:w},(_,x)=>((x+.5)/w*2-1)**2),clear=vig.radius*.999999,end=vig.radius+vig.feather;
+  for(let y=0;y<h;y++){const ny=((y+.5)/h*2-1)**2,gy=Math.floor(y*step);let gx=-1,noise=0;for(let x=0;x<w;x++){
+    const i=4*(y*w+x),d=vig.amount?Math.sqrt(across[x]+ny)/Math.SQRT2:0,edge=vig.amount&&d>clear?1-vig.amount*smooth48(vig.radius,end,d):1;
+    if(!grain.amount){if(edge!==1){data[i]*=edge;data[i+1]*=edge;data[i+2]*=edge;}continue;}
+    const column=Math.floor(x*step);if(column!==gx){gx=column;noise=noise48(column,gy,frame);}
+    const l=(.2126*data[i]+.7152*data[i+1]+.0722*data[i+2])/255,n=noise*grain.amount*24*(.35+.65*(1-Math.abs(2*l-1)))*Math.min(1,l*12,(1-l)*12);
+    data[i]=(data[i]+n)*edge;data[i+1]=(data[i+1]+n)*edge;data[i+2]=(data[i+2]+n)*edge;
   }}return data;
 }
 
