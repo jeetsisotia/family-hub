@@ -33,7 +33,10 @@ try{
     assert.equal(full.tag,`Shown ${w} × ${h} · clip ${w} × ${h}`);assert.ok(full.fine>150,'the finest detail is missing: '+full.fine);
     if(w>1920)assert.ok(auto.fine<full.fine-50&&auto.w<w,'the usual preview is smaller: '+JSON.stringify(auto));
     // The numbers lie clear of messages and of the Before / After button.
-    assert.ok(await page.evaluate(()=>{const t=document.querySelector('#previewSize99').getBoundingClientRect();return ['#toast91','#compare93'].every(q=>{const r=document.querySelector(q).getBoundingClientRect();return !r.width||r.left>=t.right||r.right<=t.left||r.top>=t.bottom||r.bottom<=t.top;});}),'the numbers are covered');
+    const clear=()=>page.evaluate(()=>{const t=document.querySelector('#previewSize99').getBoundingClientRect();return ['#toast91','#compare93'].every(q=>{const r=document.querySelector(q).getBoundingClientRect();return !r.width||r.left>=t.right||r.right<=t.left||r.top>=t.bottom||r.bottom<=t.top;});});
+    assert.ok(await clear(),'the numbers are covered');
+    // Also with a wider font, which a phone or a person can have.
+    const wide=await page.addStyleTag({content:'.screen *{font-family:monospace!important;letter-spacing:.06em}'});assert.ok(await clear(),'the numbers are covered with a wide font');await wide.evaluate(e=>e.remove());
     // Playing is the lighter picture, and says so. Then it is large again.
     await page.evaluate(()=>document.querySelector('#play').click());const plays=await until('no numbers while playing',x=>/^Playing /.test(x.tag)&&Math.max(x.w,x.h)<=960);assert.equal(plays.tag,`Playing ${plays.w} × ${plays.h} · clip ${w} × ${h}`);
     await page.waitForTimeout(300);await page.evaluate(()=>{const b=document.querySelector('#play');if(/pause/i.test(b.textContent+b.ariaLabel))b.click();});await until('not large again after playing',x=>x.w===w&&x.tag.startsWith('Shown '));

@@ -261,9 +261,9 @@ progress { accent-color:var(--accent); flex:1; min-width:60px; }
 .line93::after { content:"↔"; position:absolute; left:7px; top:calc(50% - 15px); width:30px; height:30px; border-radius:50%; background:#fff; color:#17131f; display:grid; place-items:center; font-size:17px; }
 .line93:focus-visible { outline:3px solid #e1d0ff; outline-offset:-3px; }
 .tag93 { position:absolute; z-index:2; left:8px; top:8px; padding:3px 9px; border-radius:9px; background:#000b; color:#fff; font-size:13px; pointer-events:none; }
-.size99 { position:absolute; z-index:2; left:8px; top:8px; max-width:calc(100% - 132px); padding:3px 9px; border-radius:9px; background:#000b; color:#fff; font-size:12px; pointer-events:none; }
+.size99 { position:absolute; z-index:2; left:8px; top:8px; max-width:calc(50% - 8px); text-wrap:balance; padding:3px 9px; border-radius:9px; background:#000b; color:#fff; font-size:12px; pointer-events:none; }
 .size99[hidden] { display:none; }
-#tagBefore93:not([hidden])~.size99 { top:40px; }
+#tagBefore93:not([hidden])~.size99 { top:60px; }
 .tag93.after93 { left:auto; right:8px; top:58px; }
 .compare93 { position:absolute; z-index:3; right:8px; top:8px; display:flex; gap:6px; }
 .compare93 button { min-height:44px; min-width:44px; padding:6px 8px; border-radius:12px; font-size:13px; background:#15151cd9; color:#fff; border:1px solid #ffffff40; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; touch-action:manipulation; }
