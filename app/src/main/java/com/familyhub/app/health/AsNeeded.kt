@@ -71,14 +71,33 @@ object AsNeeded {
     }
 
     /**
-     * Marks a dose at [at]. Null when that minute is already marked. [amount] is in [shownUnit]; it is refused when the medicine was
+     * Marks a dose at [at]. Null when that dose is already marked. [amount] is in [shownUnit]; it is refused when the medicine was
      * changed to another unit meanwhile. Null amount = not said, counted as one unit like any dose without an amount.
      */
     fun take(doc: Map<String, Any?>, slot: String, at: Long, amount: BigDecimal?, shownUnit: String?, nowMs: Long, eventId: String): MedicineLedger.Plan? {
         check(amount == null || Qty.sameUnit(shownUnit.orEmpty(), MedicineModel.unit(doc))) {
             "This medicine is now counted in ${MedicineModel.unit(doc)}. Open it again and check the amount."
         }
-        val p = MedicineLedger.take(doc, slot, nowMs, eventId, amount) ?: return null
-        return MedicineLedger.Plan(p.updates + ("$TAKEN_AT.$slot" to at), p.short, p.requiresOnline)
+        val free = freeSlot(doc, slot, at) ?: return null
+        val p = MedicineLedger.take(doc, free, nowMs, eventId, amount) ?: return null
+        return MedicineLedger.Plan(p.updates + ("$TAKEN_AT.$free" to at), p.short, p.requiresOnline)
+    }
+
+    /**
+     * [slot], or null when this dose is already marked. After a journey, or when the clocks go back, the same clock time comes twice in a
+     * day: another real dose then gets the next free minute. The moment that is shown stays right, it is kept in [TAKEN_AT].
+     */
+    private fun freeSlot(doc: Map<String, Any?>, slot: String, at: Long): String? {
+        val taken = doc["taken"] as? Map<*, *>; val moments = doc[TAKEN_AT] as? Map<*, *>
+        var s = slot
+        repeat(10) {
+            if (taken?.get(s) != true) return s
+            // Without a moment nobody can tell that it is another dose.
+            val other = (moments?.get(s) as? Number)?.toLong() ?: return null
+            if (kotlin.math.abs(other - at) < 60_000L) return null
+            s = slotAt(LocalDateTime.of(s.take(4).toInt(), s.substring(4, 6).toInt(), s.substring(6, 8).toInt(), s.substring(9, 11).toInt(), s.substring(11, 13).toInt())
+                .plusMinutes(1).toInstant(java.time.ZoneOffset.UTC).toEpochMilli(), java.time.ZoneOffset.UTC)
+        }
+        return null
     }
 }

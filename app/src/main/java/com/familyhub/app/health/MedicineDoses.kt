@@ -74,7 +74,12 @@ object MedicineDoses {
         val tap = Tap(kind.prefix + UUID.randomUUID().toString().take(12), kind, slot, System.currentTimeMillis(), needed)
         Notes.add(tap, ref.path)
         // Saved, queued or refused with a message: in each case the person or the phone has the answer. Only a killed app leaves the note.
-        try { save(ref, tap::plan) } finally { Notes.remove(tap.id) }
+        // An attempt whose answer came too late may have saved it: then this tap finds its own event, and that is "saved", not "already marked".
+        val own = AtomicBoolean(false)
+        try {
+            val done = save(ref) { doc -> if (MedicineLedger.recorded(doc, tap.id)) own.set(true); tap.plan(doc) }
+            if (done == Outcome.ALREADY && own.get()) Outcome.CHANGED else done
+        } finally { Notes.remove(tap.id) }
     }
 
     /** Leaving the screen must not stop a save half way: it runs to its end whoever asked for it. */
