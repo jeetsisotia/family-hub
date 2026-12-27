@@ -22,7 +22,13 @@ fun main() {
     check("one change reads correctly", AppHealth.sync(true, 1, ServerCheck.NOT_RUN).note.startsWith("1 change is"))
     check("waiting changes warn against clearing data", "Do not clear" in AppHealth.sync(true, 3, ServerCheck.NOT_RUN).note)
     check("without a server check nothing claims every change is saved", "every change" !in AppHealth.sync(true, 0, ServerCheck.NOT_RUN).note)
-    check("a finished server check says only that nothing is waiting", AppHealth.sync(true, 0, ServerCheck.ALL_SENT).let { it.level == Level.OK && "waiting to be sent" in it.note && "every change" !in it.note })
+    check("a finished server check describes the prior result and current open lists, not acceptance of every write", AppHealth.sync(true, 0, ServerCheck.ALL_SENT).let { it.level == Level.OK && "At the last server check" in it.note && "lists open now" in it.note && "does not confirm" in it.note && "waiting to be sent" in it.note })
+    check("current disconnection overrides every earlier or running check result", ServerCheck.values().all { result ->
+        AppHealth.sync(false, 0, result).let { it.title == "Offline" && it.level == Level.CHECK } &&
+            AppHealth.sync(false, 2, result).let { it.title == "Offline" && it.level == Level.CHECK && it.note.startsWith("2 changes are") }
+    })
+    check("reconnection after an offline attempt asks for a fresh server check", AppHealth.sync(true, 0, ServerCheck.OFFLINE).let { it.title == "Sync with server" && it.level == Level.UNKNOWN && "connection is back" in it.note && "Tap to check" in it.note })
+    check("known pending changes after reconnection are not hidden by the stale offline attempt", AppHealth.sync(true, 1, ServerCheck.OFFLINE).let { it.title == "Changes waiting" && it.level == Level.CHECK && it.note.startsWith("1 change is") })
     check("a switched-off medicine category is named", AppHealth.alerts(emptyList(), listOf("Medicines and timed reminders")).let { it.level == Level.CHECK && "Medicines and timed reminders" in it.note })
     check("with the whole app off no single category is blamed", AppHealth.switchedOff(false, listOf("Medicines", "Chat")) { true }.isEmpty() && AppHealth.switchedOff(true, listOf("Medicines", "Chat")) { it == "Chat" } == listOf("Chat"))
     check("a refused change is not called saved", "Saved" !in AppHealth.sync(true, 0, ServerCheck.ALL_SENT).title)

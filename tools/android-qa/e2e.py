@@ -250,7 +250,7 @@ class Ctx:
             f["_id"] = doc["name"].rsplit("/", 1)[-1]; out.append(f)
         return out
 
-    def db(self, collection, scope=None):
+    def db(self, collection, scope=None, strict=False):
         """Documents of a collection in the test database (the persisted truth, independent of the UI).
         Each document carries _scope: 'family' (families/<id>/<c>) or 'private' (users/<uid>/<c>, the Personal space)."""
         paths = {"family": f"families/{FAMILY}/{collection}", "private": f"users/{UID}/{collection}"}
@@ -261,8 +261,12 @@ class Ctx:
             try:
                 d = json.load(urllib.request.urlopen(urllib.request.Request(f"{FS}/{path}?pageSize=200", headers=OWNER), timeout=10))
             except Exception as e:
+                if strict:
+                    raise Fail(f"harness: could not read {path}: {e}") from e
                 print(f"  [db] read of {path} failed: {e}")
                 continue
+            if strict and d.get("nextPageToken"):
+                raise Fail(f"harness: incomplete snapshot of {path}; additional pages remain")
             for doc in d.get("documents", []):
                 f = {k: next(iter(v.values())) for k, v in doc.get("fields", {}).items()}
                 f["_id"] = doc["name"].rsplit("/", 1)[-1]; f["_scope"] = sc; out.append(f)
@@ -615,24 +619,46 @@ def finance_private_isolation(c):
 
 
 def finance_view_only(c):
-    """Permissions: a member a Family Admin limited to view-only Finance cannot add an entry."""
-    before_family = len(c.db("expenses", "family")); before_private = len(c.db("expenses", "private"))
-    c.launch("limited:finance"); c.space(True)              # the Family view: new entries default to Family
+    """Permissions: view-only Family Finance cannot be changed; saving a Personal entry is allowed."""
+    # DemoStore populates both scopes when launched against an empty emulator database. A cold
+    # standalone run must not count those sample writes as a restricted member's mutation.
+    anchor_id = "qa-finance-view-only-anchor"
+    anchor_title = "QA Finance permission fixture anchor"
+    seed_expense(c, anchor_id, anchor_title)
+    def snapshot(scope):
+        return {d["_id"]: d for d in c.db("expenses", scope, strict=True)}
+    family_before = snapshot("family")
+    if family_before.get(anchor_id, {}).get("title") != anchor_title:
+        raise Fail("harness: Finance permission fixture seed is missing")
+    private_before = snapshot("private")
+    key = f"QA Should Not Save {time.time_ns()}"
+    c.launch("limited:finance"); c.space(True)
     s = c.snap("view-only finance")
+    attempted = False
     if s.find("Add transaction", True):
         c.tap("Add transaction", exact=True, wait=2)
         s = c.snap("after tapping add")
         if s.has("Save") and not s.has("view-only"):
-            c.fill("Amount", "11"); c.fill("Description", "QA Should Not Save")
+            c.fill("Amount", "11"); c.fill("Description", key)
             c.tap("Save", exact=True, wait=3)
-    time.sleep(3)
-    fam = [d for d in c.db("expenses", "family") if d.get("title") == "QA Should Not Save"]
-    if fam or len(c.db("expenses", "family")) != before_family:
-        raise Fail("a view-only member added to FAMILY Finance from the Family view (production rules would refuse it; "
+            attempted = True
+    if attempted:
+        wait_until(lambda: any(d.get("title") == key for d in snapshot("private").values())
+                   or snapshot("family") != family_before,
+                   15, "view-only add did not reach Personal or Family Finance", c)
+    family_after = snapshot("family")
+    if anchor_id not in family_after:
+        raise Fail("harness: Finance permission fixture seed disappeared", c.screen())
+    if any(d.get("title") == key for d in family_after.values()) or family_after != family_before:
+        raise Fail("a view-only member changed FAMILY Finance from the Family view (production rules would refuse it; "
                    "the app must not offer it)", c.screen())
-    priv = len(c.db("expenses", "private")) - before_private
-    c.step("no change reached Family Finance as a view-only member" + (f"; {priv} Personal entry saved (own space, allowed)" if priv else ""))
-
+    private_after = snapshot("private")
+    added = [d for ident, d in private_after.items() if ident not in private_before and d.get("title") == key]
+    if attempted and len(added) != 1:
+        raise Fail("view-only add must save exactly one Personal entry, not zero or duplicates", c.screen())
+    if not attempted and added:
+        raise Fail("unexpected Personal entry without a save action", c.screen())
+    c.step("no change reached Family Finance as a view-only member" + ("; one Personal entry saved (own space, allowed)" if attempted else ""))
 
 def w3_row_icon_touch(c):
     """W3 measurement: the module row Delete icon is declared 36 dp. Measure its *effective* touch area on the device:
