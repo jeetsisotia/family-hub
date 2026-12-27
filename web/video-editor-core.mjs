@@ -3077,6 +3077,8 @@ export function exportNotes99(p,plan,profile,rates=new Map()){
   }
   return notes;
 }
+// A live recording may lose a few pictures and still be worth keeping. It says so.
+export function lostPictures99(seen,duration,fps=30){const all=Math.round(duration*fps),lost=all-seen;return lost>1?' '+lost+' of '+all+' pictures are missing, because this browser had to record live.':'';}
 // How long an export still takes, from its own speed. mark holds where measuring
 // began: the sound is done first and much faster, so the first 15% do not count,
 // and the first pictures are slow, so neither do they.
@@ -3149,10 +3151,10 @@ export function verifyFrameCadence51(plan,draws){
 // request. Speed ramps keep their pitch (stretch88).
 // A recording runs against the clock: on a busy device even one plain clip can
 // lose a third of its pictures. So render every picture first wherever this
-// browser can. Projects over 60 seconds and power-saving exports keep the
+// browser can, also above 60 seconds. Only power-saving exports keep the
 // checked recorder; see timingFallbackPlan82.
 export function prefersExact91(plan){
-  return !plan.offline52&&!plan.stream54&&!plan.requirePowerEfficient;
+  return !plan.offline52&&!plan.requirePowerEfficient;
 }
 export function timingFallbackPlan82(p,plan){
   if(plan.offline52||plan.requirePowerEfficient)throw new Error('No deterministic alternative for this engine.');

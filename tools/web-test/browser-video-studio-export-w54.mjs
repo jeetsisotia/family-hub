@@ -78,7 +78,7 @@ try{
          if(await page.locator('#result').isHidden())throw Error('refused');
        }
        catch(error){throw Error('Disk export '+name+' '+width+': '+JSON.stringify({status:await page.locator('#status').textContent(),progress:await page.locator('#progress').evaluate(el=>el.value),diagnostics:await page.locator('#exportSpec51').textContent(),errors}),{cause:error});}
-       const [path]=await logExportPath82(page,name+' '+width+' disk'+(slow?' slow':''));if(slow)assert.match(path,/^re-rendered/);
+       const [path]=await logExportPath82(page,name+' '+width+' disk'+(slow?' slow':''));if(slow)assert.match(path,/^re-rendered/);else assert.equal(path,'offline engine','a long project must be rendered exactly first');
        const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#download').click()]);
        const output=join(temp,'long-'+width+'-'+download.suggestedFilename());await download.saveAs(output);
        const info=JSON.parse(cmd('ffprobe',['-v','error','-show_streams','-show_format','-of','json',output]).toString());
