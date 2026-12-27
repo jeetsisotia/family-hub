@@ -82,8 +82,9 @@ internal fun RouteScreen(env: AppEnv, onClose: () -> Unit) {
         env.scope.launch {
             try {
                 env.repo.saveScoped(env.familyId, env.uid, "items", mapOf("id" to "route_${r.id}", "_private" to true), data, private = true)
-                RouteRecorder.clear(ctx, env.uid, saved = true)
-                Toast.makeText(ctx, "Workout saved", Toast.LENGTH_SHORT).show(); onClose()
+                val done = RouteRecorder.saved(ctx, r)
+                Toast.makeText(ctx, if (done) "Workout saved" else "Workout saved up to your pause", Toast.LENGTH_SHORT).show()
+                if (done) onClose()
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { Toast.makeText(ctx, "Not saved: ${e.message}", Toast.LENGTH_LONG).show() }
             finally { saving = false }
@@ -128,6 +129,11 @@ internal fun RouteScreen(env: AppEnv, onClose: () -> Unit) {
                     Button(modifier = Modifier.fillMaxWidth(), enabled = !saving, onClick = { save(r) }) { Text("Finish and save") }
                     OutlinedButton(modifier = Modifier.fillMaxWidth(), enabled = !saving, onClick = { deleting = true }) { Text("Delete this recording") }
                 }
+                if (saving) {
+                    var slow by remember { mutableStateOf(false) }
+                    LaunchedEffect(Unit) { delay(5_000); slow = true }
+                    if (slow) Text("No answer yet, perhaps there is no connection. The recording stays on this phone until the workout is saved. You can leave this page.")
+                }
                 if (r.track.lostMs >= 60_000) Text("No GPS for ${r.track.lostMs / 60_000} min; that part is not in the distance.", style = MaterialTheme.typography.bodySmall)
             }
             problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -137,7 +143,7 @@ internal fun RouteScreen(env: AppEnv, onClose: () -> Unit) {
         onDismissRequest = { deleting = false },
         title = { Text("Delete this recording?") },
         text = { Text(if (r?.keep == true) "The distance, time and route are not saved." else "The distance and time are not saved.") },
-        confirmButton = { TextButton(onClick = { deleting = false; if (!RouteRecorder.clear(ctx, env.uid, saved = false)) problem = "The route could not be deleted. Try again." }) { Text("Delete") } },
+        confirmButton = { TextButton(onClick = { deleting = false; if (!RouteRecorder.delete(ctx, env.uid)) problem = "The route could not be deleted. Try again." }) { Text("Delete") } },
         dismissButton = { TextButton(onClick = { deleting = false }) { Text("Keep") } }
     )
 }

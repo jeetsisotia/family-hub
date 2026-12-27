@@ -1744,10 +1744,9 @@ def route_recorded(c):
         if kept():
             raise Fail(f"PRIVACY: a route was kept although that is off: {kept()}")
         c.launch("gym", extra=AUTH + LIVE_MODULES); c.tap("Plans", exact=True); c.tap_scrolling("Record a walk, run or ride", wait=2)
-        if "const val ALLOWED = false" in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../app/src/main/java/com/familyhub/app/fitness/RouteStore.kt")).read():
+        # Routes are kept only once the owner has decided. RouteLineTest holds the constant; here the page itself is asked.
+        if not c.screen().has("Keep my route on this phone"):
             c.expect("not where you were", wait=5)
-            if c.screen().has("Keep my route on this phone"):
-                raise Fail("PRIVACY: the switch for keeping routes is there although it is not decided", c.screen())
             if {"lat", "lng", "points", "route"} & set(d) or re.search(r"\b(20\.0\d{3,}|70\.0\d*)", json.dumps(d)):
                 raise Fail(f"PRIVACY: the saved workout holds a place: {sorted(d)}")
             c.step("no switch, no route file, no place in the saved run"); return

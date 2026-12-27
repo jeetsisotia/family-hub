@@ -46,6 +46,9 @@ fun main() {
     check(files.size > 100 && users.isNotEmpty() && users.all { it.startsWith("fitness/Route") || it.startsWith("ui/fitness/Route") }, "used elsewhere: $users")
     val store = File(root, "fitness/RouteStore.kt").readText()
     check("noBackupFilesDir" in store && """getBoolean("keep_${'$'}uid", false)""" in store, "outside backups, off by default")
+    // A late answer to a save must not wipe a recording that went on, or a new one.
+    val service = File(root, "fitness/RouteService.kt").readText(); val late = service.substringAfter("fun saved(").substringBefore("fun delete(")
+    check("r.id == saved.id && r.clock == saved.clock" in late && late.indexOf("if (!same) return false") in 1 until late.indexOf("forget("), "a late save checks which recording it was")
     // Until the owner decides: no switch, and every write goes through one gate that is shut.
     val writes = Regex("writeText|appendText|mkdirs").findAll(store).count()
     check("const val ALLOWED = false" in store && "= ALLOWED && prefs" in store && "Boolean = if (!ALLOWED) false else try" in store, "routes are not kept yet")
