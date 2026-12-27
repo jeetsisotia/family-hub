@@ -2568,7 +2568,12 @@ export function sharpPreviewEdge93(frame,box,ratio=1,low=640,limit=1440){
 // each only when the last one says that the next stays under most milliseconds.
 export function originalPreviewEdge99(own,low,limit){return Number.isFinite(own)&&own>low?Math.max(low,2*Math.floor(Math.min(own,limit)/2)):low;}
 export function originalPreviewLimit99(edge,ms,most=700){return Math.min(3840,Math.max(480,Math.floor(edge*Math.min(2,Math.sqrt(most/Math.max(1,ms))))));}
-export function previewSizeText99(width,height,clip,playing){return (playing?'Playing ':'Shown ')+width+' × '+height+(clip?' · clip '+clip.width+' × '+clip.height:'');}
+// The first video sets the project's size. Where the shown clip has another
+// size, name the project's too, or a small picture of a large clip is a riddle.
+export function previewSizeText99(width,height,clip,playing,project){
+  const other=project&&clip&&(Math.max(project.width,project.height)!==Math.max(clip.width,clip.height)||Math.min(project.width,project.height)!==Math.min(clip.width,clip.height));
+  return (playing?'Playing ':'Shown ')+width+' × '+height+(other?' · project '+project.width+' × '+project.height:'')+(clip?' · clip '+clip.width+' × '+clip.height:'');
+}
 // How large the next still picture may be, from how long this one took.
 export function sharpPreviewLimit93(edge,ms){return ms>200?Math.max(320,Math.floor(edge*Math.sqrt(160/ms))):ms<80?Math.min(1440,Math.ceil(edge*1.5)):edge;}
 // Before / After: the clip's own picture, cut, turned and framed as now, and nothing else.
@@ -3064,7 +3069,8 @@ export function exportNotes99(p,plan,profile,rates=new Map()){
   if(name&&Math.max(plan.width,plan.height)<edge*.95){
     // A square picture reaches the limit on all its pixels before its edge does.
     const full=projectFrameSize(p,p.clips[0],edge);
-    notes.push('The file will be '+plan.width+' × '+plan.height+', '+(full.width*full.height>EXPORT51_LIMITS.maxPixels?'the largest size possible in this shape.':'not '+name+': the first video has no more detail than that.'));
+    const most=clip=>Math.max(clip.source.width,clip.source.height),larger=p.clips.some(c=>most(c)>most(p.clips[0]));
+    notes.push('The file will be '+plan.width+' × '+plan.height+', '+(full.width*full.height>EXPORT51_LIMITS.maxPixels?'the largest size possible in this shape.':'not '+name+': the first video has no more detail than that.'+(larger?' It sets the size for the whole project, so put the largest video first to keep its detail.':'')));
   }
   if(plan.stream54)notes.push('Longer than 60 seconds: the video is first kept in private storage on this device. Save it before you close or change the project.');
   const colours=p.clips.some(c=>c.effects42);

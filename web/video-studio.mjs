@@ -782,7 +782,7 @@ function syncPreviewQuality66(){
   if(info.textContent!==value)info.textContent=value;
   // Original size says on the picture what is really shown.
   const tag=$('previewSize99');if(!tag||typeof editorCore.previewSizeText99!=='function')return;
-  const c=current(),own=c&&previewReady&&previewQuality66==='original'?editorCore.previewSizeText99(canvas.width,canvas.height,{width:c.source.width,height:c.source.height},!player.paused):'';
+  const c=current(),own=c&&previewReady&&previewQuality66==='original'?editorCore.previewSizeText99(canvas.width,canvas.height,{width:c.source.width,height:c.source.height},!player.paused,projectFrameSize(project(),c,3840)):'';
   if(tag.textContent!==own)tag.textContent=own;tag.hidden=!own;
 }
 // Before / After. The original is drawn on its own canvas above the preview, so

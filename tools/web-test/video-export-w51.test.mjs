@@ -139,3 +139,14 @@ test('remembered selective colours are the calculated ones, also after another c
  const x=m.applyColor48Pixels(pixels.slice(),open),y=m.applyColor48Pixels(pixels.slice(),m.validateColor48(structuredClone(open)));assert.ok(Buffer.from(x.buffer).equals(Buffer.from(y.buffer)));
  m.clearDecodedCaches64();
 });
+test('the first video sets the size, and both the preview numbers and the export note say so',()=>{
+ const size=(w,h)=>({width:w,height:h});
+ assert.equal(m.previewSizeText99(640,360,size(3840,2160),false,size(640,360)),'Shown 640 × 360 · project 640 × 360 · clip 3840 × 2160');
+ assert.equal(m.previewSizeText99(3840,2160,size(3840,2160),false,size(3840,2160)),'Shown 3840 × 2160 · clip 3840 × 2160');
+ assert.equal(m.previewSizeText99(960,540,size(2160,3840),true,size(3840,2160)),'Playing 960 × 540 · clip 2160 × 3840','a turned picture of the same size needs no project');
+ const two=(a,b)=>{const x=p(source(...a));return {...x,clips:[x.clips[0],{...x.clips[0],id:'d',source:{...source(...b),id:'other'}}]};};
+ const note=project=>m.exportNotes99(project,{width:640,height:360},'uhd').join(' ');
+ assert.match(note(two([640,360],[3840,2160])),/put the largest video first/);
+ assert.doesNotMatch(note(two([640,360],[640,360])),/largest video first/);
+ assert.doesNotMatch(note(p(source(640,360))),/largest video first/);
+});
