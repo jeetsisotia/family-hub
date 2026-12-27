@@ -129,3 +129,17 @@ test('W91 exact rendering never changes the format, and falls back once to the c
  const both=await run({fail:true,late:true});assert.deepEqual(both.calls,['video/mp4','realtime'],'no second exact attempt');assert.match(both.error,/Too slow.*decode failed/);
  const stopped=await run({cancel:true});assert.deepEqual(stopped.calls,['video/mp4']);assert.equal(stopped.error,'cancelled');
 });
+
+
+test('W100 verified frame-loss count is not replaced by the slower average and is retained for queued exports',()=>{
+ const notice=m.exportPictureNotice100,loss=m.lostPictures99(2100,75);
+ assert.match(notice({lost99:loss,rate93:28},30),/150 of 2250 pictures are missing.*28 of the 30 pictures a second/);
+ assert.equal(notice({lost99:m.lostPictures99(2245,75)},30),m.lostPictures99(2245,75));
+ assert.match(notice({lost99:m.lostPictures99(118,2,60)},60),/2 of 120/);
+ assert.equal(notice({preferredExact91:true}), '');
+ assert.match(script,/j\.pictureNotice100=editorCore\.exportPictureNotice100\(r,plan\.fps\?\?30\)/);
+ assert.match(script,/notice\.textContent=j\.pictureNotice100\.trim\(\)/);
+ assert.match(script,/j\.actualFormat100=r\.ext\.toUpperCase\(\)/);
+ assert.match(script,/j\.actualFormat100\?\?j\.choice\.mime/);
+ assert.match(script,/\+editorCore\.exportPictureNotice100\(r,plan\.fps\?\?30\)/);
+});
