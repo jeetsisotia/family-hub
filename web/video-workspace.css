@@ -148,6 +148,8 @@ html[data-studio=new]{--bg:#0b0b12;--panel:#15151f;--input:#1e1c2b;--border:#343
    a margin for the label on narrow touch screens. */
 @media(orientation:portrait) and (max-width:899px){
   [data-studio=new][data-tab=adjust] .sheet91{scroll-snap-type:y proximity;scroll-padding-block:8px;}
+  /* Do not snap the pane away from an active range/number or the on-screen keyboard. */
+  [data-studio=new][data-tab=adjust] .sheet91:has(.grade-slider108 input:focus){scroll-snap-type:none;}
   [data-studio=new][data-tab=adjust] :is(#grades,#tone,#advanced) :is(label,summary,button,.notice):not(.grade-slider108 *),
   [data-studio=new][data-tab=adjust] :is(#grades,#tone,#advanced) .grade-slider108{scroll-snap-align:start;scroll-margin-block:4px;}
   [data-studio=new][data-tab=adjust] :is(#grades,#tone,#advanced) :is(input,select,button,summary){scroll-margin-block:8px;}

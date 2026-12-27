@@ -155,6 +155,29 @@ try{
     // Scroll the label, not just its slider, into view in the short Adjust pane.
     await page.evaluate(()=>document.querySelector('#shadows').closest('.grade-slider108, label').scrollIntoView({block:'start',behavior:'auto'}));
     assert.ok(await page.evaluate(()=>{const b=document.querySelector('#sheet91').getBoundingClientRect(),r=document.querySelector('#shadows').closest('.grade-slider108, label').getBoundingClientRect();return r.top>=b.top-1&&r.bottom<=b.bottom+1;}),'portrait Shadows row is clipped');
+    // Trusted touch opens exact entry. A focused field must not snap the
+    // scroll pane away, including when the editor has an on-screen keyboard.
+    await page.locator('#shadowsValue').tap();
+    const exact=page.locator('#shadowsExact108');await exact.waitFor({state:'visible'});
+    assert.equal(await exact.getAttribute('inputmode'),'text','signed keypad must provide minus');
+    assert.equal(await page.locator('#sheet91').evaluate(e=>getComputedStyle(e).scrollSnapType),'none','no scroll snap while exact value has focus');
+    await exact.fill('-35');await exact.press('Enter');
+    await page.waitForFunction(()=>document.querySelector('#shadowsValue').textContent==='-35');
+    await page.locator('#shadowsReset108').tap();await page.waitForFunction(()=>document.querySelector('#shadowsValue').textContent==='0');
+    await page.locator('#shadowsPlus110').tap();await page.waitForFunction(()=>document.querySelector('#shadowsValue').textContent==='1');
+    await page.locator('#shadowsMinus110').tap();await page.waitForFunction(()=>document.querySelector('#shadowsValue').textContent==='0');
+    await page.locator('#shadowsPlus110').tap();await page.locator('#shadowsLabel110').dblclick();
+    await page.waitForFunction(()=>document.querySelector('#shadowsValue').textContent==='0');
+    const range=page.locator('#shadows');await range.scrollIntoViewIfNeeded();
+    const box=await range.boundingBox();assert.ok(box,'visible slider');
+    await page.mouse.move(box.x+box.width*.5,box.y+box.height*.5);await page.mouse.down();
+    try{
+      await page.mouse.move(box.x+box.width*.85,box.y+box.height*.5,{steps:5});
+      await page.waitForFunction(()=>Number(document.querySelector('#shadowsValue').textContent)>20&&Math.max(document.querySelector('#preview').width,document.querySelector('#preview').height)<=480);
+      assert.equal(await range.evaluate(e=>getComputedStyle(e).touchAction),'pan-y','vertical swipe can scroll the pane');
+    }finally{await page.mouse.up();}
+    await page.waitForFunction(()=>Number(document.querySelector('#shadowsValue').textContent)>20);
+    await page.locator('#shadowsReset108').tap();await page.waitForFunction(()=>document.querySelector('#shadowsValue').textContent==='0');
     // Use a CSS-only sample element so the live thumbnail job is not interrupted.
     const sizes=await page.evaluate(()=>{const track=document.createElement('div'),e=document.createElement('button');track.className='visual-track';track.style.cssText='position:absolute;visibility:hidden';e.className='visual-clip';e.dataset.thumbnail='true';track.append(e);document.body.append(track);const poster=getComputedStyle(e).backgroundSize;e.dataset.strip98='true';const strip=getComputedStyle(e).backgroundSize;track.remove();return {poster,strip};});
     assert.match(sizes.poster,/auto 100%$/,'the initial poster must not be enlarged to fill the clip');

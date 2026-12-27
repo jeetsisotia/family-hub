@@ -713,9 +713,9 @@ function step99(){
 }
 function settle93(again=0){
   if(typeof again!=='number')again=0;
-  clearTimeout(sharp93.timer);sharp93.timer=null;if(!still93(current())||canvas.hidden)return;
+  clearTimeout(sharp93.timer);sharp93.timer=null;if(!still93(current())||canvas.hidden||sliderLive108())return;
   sharp93.timer=setTimeout(()=>{
-    sharp93.timer=null;if(!still93(current())||canvas.hidden)return;if(dragging93()){settle93();return;}
+    sharp93.timer=null;if(!still93(current())||canvas.hidden||sliderLive108())return;if(dragging93()){settle93();return;}
     // Safari can hand over an empty picture although the video says it is ready.
     // Never replace a good picture with it: wait, and otherwise keep the light one.
     if(glow93(player)<=2&&glow93(canvas)>4){if(again<20)settle93(again+1);return;}
@@ -756,10 +756,15 @@ function syncFileSize93(){
   if(!first&&current()&&previewReady&&!loading&&!busy()&&!sequenceRun&&player.paused&&!document.hidden)paint();
 }
 function resizePreview(c){
-  const p=project(),keen=typeof sharp93!=='undefined',sharp=keen&&sharp93.on&&still93(c);
+  const p=project(),keen=typeof sharp93!=='undefined',slider=typeof sliderLive108==='function'&&sliderLive108(),sharp=keen&&!slider&&sharp93.on&&still93(c);
   // A drag measures against the picture it started on.
   if(sharp&&dragging93()&&!canvas.hidden)return;
-  if(p!==previewFrameOwner||sharp||keen&&sharp93.frame){
+  if(slider){
+    // Interactive grading is bounded independently of the selected export and
+    // resting preview quality. Recompute the normal size after release/cancel.
+    previewFrameSize=projectFrameSize(p,c,Math.min(previewLowEdge93(p),slider.advanced?360:480));
+    previewFrameOwner=null;if(keen)sharp93.frame=false;
+  }else if(p!==previewFrameOwner||sharp||keen&&sharp93.frame){
     const base=p.clips.some(clip=>TONE_KEYS.some(k=>clip.grade[k]))?480:editorCore.restorationPreviewEdge?.(p)??960;
     const edge=typeof previewQualityEdge66==='function'?previewQualityEdge66(base):base;
     const small=!sharp&&typeof picture93!=='undefined'&&!player.paused&&picture93.small||edge;
@@ -898,7 +903,7 @@ function paint(){
   try{
     const keen=typeof sharp93!=='undefined';
     // Direct sharp drawing only where the last one was quick enough to follow a finger.
-    if(keen&&!sharp93.settling&&!dragging93()&&(!still93(c)||sharp93.cost>30))sharp93.on=false;
+    if(keen&&(sliderLive108()||!sharp93.settling&&!dragging93()&&(!still93(c)||sharp93.cost>30)))sharp93.on=false;
     const from=performance.now();
     if(canvas.hidden)canvas.width=canvas.width;resizePreview(c);
     const draw=()=>drawFrame(player,canvas,c),show=()=>typeof forScreen93==='function'?forScreen93(draw):draw();
@@ -1648,9 +1653,10 @@ const advancedKeys=[...advancedBands.flatMap(band=>advancedChannels.map(ch=>band
 // A slider gesture is preview-only until native change commits it. Keep
 // its owner immutable so a clip/band change, undo or load cannot reuse it.
 let sliderDraft108=null,sliderFrame108=null,sliderNumber108=null,sliderEpoch108=0;
-const sliderOwned108=d=>!!d&&d.epoch===sliderEpoch108&&d.owner===project()&&d.clip===current()&&(!d.advanced||d.key===sliderKey108(d.id,true));
+const sliderOwned108=d=>!!d&&!d.cancelled&&d.epoch===sliderEpoch108&&d.owner===project()&&d.clip===current()&&(!d.advanced||d.key===sliderKey108(d.id,true));
 function sliderKey108(id,advanced){return advanced&&id.startsWith('advanced')?$('advancedBand').value+id.slice('advanced'.length):id;}
-function sliderPreview108(c){const d=sliderDraft108;return sliderOwned108(d)&&d.clip===c?d.candidate:c;}
+function sliderLive108(){const d=sliderDraft108;return sliderOwned108(d)&&!busy()&&!loading&&previewReady&&!document.hidden?d:null;}
+function sliderPreview108(c){const d=sliderLive108();return d&&d.clip===c?d.candidate:c;}
 function sliderCommitted108(id,advanced){const c=current(),key=sliderKey108(id,advanced);return advanced?c?.advancedGrade?.[key]??0:c?.grade?.[key]??0;}
 function sliderReady108(id,advanced){
   return !!current()&&!busy()&&!loading&&previewReady&&!document.hidden&&(advanced?advancedUIAvailable():TONE_KEYS.includes(id)?canTone:canColour||canTone);
@@ -1667,15 +1673,22 @@ function clearSlider108(repaint=false){
 function closeSliderNumber108(){
   if(sliderNumber108){const input=sliderNumber108.input;sliderNumber108=null;input.hidden=true;}
 }
+function syncStep110(id,input,value,blocked){
+  const minus=$(id+'Minus110'),plus=$(id+'Plus110');
+  if(minus)minus.disabled=blocked||value<=Number(input.min);
+  if(plus)plus.disabled=blocked||value>=Number(input.max);
+}
 function syncSlider108(id,advanced,value,blocked){
   const input=$(id),output=$(id+'Value'),exact=$(id+'Exact108'),reset=$(id+'Reset108');
   if(sliderDraft108&&(!sliderOwned108(sliderDraft108)||blocked&&sliderDraft108.id===id))clearSlider108();
   if(sliderNumber108&&!sliderOwned108(sliderNumber108))closeSliderNumber108();
   if(blocked&&sliderNumber108?.id===id)closeSliderNumber108();
+  if(!input||!output)return; // Older cached markup may omit individual controls.
   const live=sliderDraft108?.id===id?sliderDraft108.value:value;
-  input.value=String(live);if(output.textContent!==String(live))output.textContent=String(live);
+  input.disabled=blocked;input.value=String(live);if(output.textContent!==String(live))output.textContent=String(live);
   if(exact){output.disabled=blocked;exact.disabled=blocked;}
   if(reset)reset.disabled=blocked||live===0;
+  syncStep110(id,input,live,blocked);
 }
 function bindSlider108(id,advanced=false){
   const input=$(id),output=$(id+'Value'),exact=$(id+'Exact108'),reset=$(id+'Reset108');
@@ -1694,22 +1707,48 @@ function bindSlider108(id,advanced=false){
     if(value===sliderCommitted108(id,advanced)){refresh();if(old)sliderPaint108();return;}
     if(advanced)previewStop();edit(sliderPatch108(id,advanced,value));
   };
-  input.addEventListener('pointerdown',()=>{if(sliderReady108(id,advanced))gesture={epoch:sliderEpoch108,id,advanced,key:sliderKey108(id,advanced),owner:project(),clip:current()};});
+  input.addEventListener('pointerdown',e=>{if(e.isPrimary===false){gesture={cancelled:true};return;}if(sliderReady108(id,advanced))gesture={epoch:sliderEpoch108,id,advanced,key:sliderKey108(id,advanced),owner:project(),clip:current()};});
   input.addEventListener('keydown',()=>{gesture=null;});
   input.addEventListener('input',()=>{
     if(!sliderReady108(id,advanced)||gesture&&!sliderOwned108(gesture)){refresh();return;}
     const value=read(input);if(value===null)return;
     const c=current(),owner=project();
+    output.textContent=String(value); // Update before building the preview candidate.
     try{
       // Reuse the validated clip edit operation without publishing its project.
       const candidate=editorCore.editClip(owner,c.id,sliderPatch108(id,advanced,value)).clips.find(x=>x.id===c.id);
       sliderDraft108={epoch:sliderEpoch108,id,advanced,key:sliderKey108(id,advanced),owner,clip:c,candidate,value};
-      output.textContent=String(value);if(reset)reset.disabled=value===0;sliderPaint108();
-    }catch(e){clearSlider108(true);status(errorText(e));}
+      if(reset)reset.disabled=value===0;syncStep110(id,input,value,false);sliderPaint108();
+    }catch(e){clearSlider108(true);refresh();status(errorText(e));}
   });
   input.addEventListener('change',()=>commitValue(read(input)));
-  input.addEventListener('pointercancel',()=>{gesture=null;if(sliderDraft108?.id===id){clearSlider108(true);refresh();}});
-  if(reset)reset.addEventListener('click',()=>{if(sliderReady108(id,advanced)){closeSliderNumber108();gesture=null;commitValue(0);}});
+  input.addEventListener('pointercancel',()=>{gesture={cancelled:true};if(sliderDraft108?.id===id){clearSlider108(true);}refresh();});
+  const discrete=value=>{
+    if(!sliderReady108(id,advanced))return;
+    closeSliderNumber108();gesture=null;commitValue(value);
+  };
+  if(reset)reset.addEventListener('click',()=>discrete(0));
+  for(const [suffix,delta] of [['Minus110',-1],['Plus110',1]]){
+    $(id+suffix)?.addEventListener('click',()=>{
+      const value=sliderCommitted108(id,advanced)+delta;
+      if(value>=Number(input.min)&&value<=Number(input.max))discrete(value);
+    });
+  }
+  // Double-tap the label, not the track: the latter has native seek semantics
+  // and could otherwise create two extra undo records before resetting.
+  const label=$(id+'Label110');let touchStart=null,lastTap=null;
+  label?.addEventListener('dblclick',e=>{if(e.pointerType==='touch'||e.sourceCapabilities?.firesTouchEvents)return;lastTap=null;discrete(0);});
+  label?.addEventListener('pointerdown',e=>{
+    touchStart=e.pointerType==='touch'&&e.isPrimary!==false?{x:e.clientX,y:e.clientY,id:e.pointerId,epoch:sliderEpoch108,owner:project(),clip:current(),key:sliderKey108(id,advanced)}:null;
+  });
+  label?.addEventListener('pointercancel',()=>{touchStart=null;lastTap=null;});
+  label?.addEventListener('pointerup',e=>{
+    const start=touchStart;touchStart=null;
+    if(!start||start.id!==e.pointerId||start.epoch!==sliderEpoch108||start.owner!==project()||start.clip!==current()||start.key!==sliderKey108(id,advanced)||Math.hypot(e.clientX-start.x,e.clientY-start.y)>12){lastTap=null;return;}
+    const tap={...start,time:e.timeStamp};
+    if(lastTap&&tap.epoch===lastTap.epoch&&tap.owner===lastTap.owner&&tap.clip===lastTap.clip&&tap.key===lastTap.key&&tap.time-lastTap.time<=350&&Math.hypot(tap.x-lastTap.x,tap.y-lastTap.y)<=24){lastTap=null;discrete(0);}
+    else lastTap=tap;
+  });
   if(exact){
     output.addEventListener('click',()=>{
       if(!sliderReady108(id,advanced))return;
@@ -1735,7 +1774,7 @@ function bindSlider108(id,advanced=false){
 // native change event belonging to the previous foreground gesture.
 function sliderVisibility108(){
   if(document.hidden){sliderEpoch108++;clearSlider108();closeSliderNumber108();}
-  if(current())for(const id of [...BASIC_KEYS,...TONE_KEYS])syncSlider108(id,false,sliderCommitted108(id,false),!sliderReady108(id,false));
+  if(current())for(const id of [...BASIC_KEYS,...TONE_KEYS])if($(id)&&$(id+'Value'))syncSlider108(id,false,sliderCommitted108(id,false),!sliderReady108(id,false));
   if(!document.hidden&&current()&&!busy()&&!loading&&previewReady)paint();
 }
 function advancedUI(){

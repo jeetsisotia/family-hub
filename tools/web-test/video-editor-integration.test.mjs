@@ -475,10 +475,15 @@ test('recorder accepts verified advancing frames and rejects incomplete or inter
 test('preview caches a fixed canvas per immutable project, including mixed tone clips',async()=>{
  const {runInNewContext}=await import('node:vm'),m=await import('../../web/video-editor-core.mjs'),script=file('video-studio.mjs');
  let p=m.addClip(m.addClip(m.newProject(),{id:'a',name:'landscape',type:'video/mp4',size:100,duration:2,width:1920,height:1080},'a'),{id:'b',name:'portrait',type:'video/mp4',size:100,duration:2,width:1080,height:1920},'b');
- const canvas={width:0,height:0},ctx={project:()=>p,canvas,TONE_KEYS:m.TONE_KEYS,projectFrameSize:m.projectFrameSize,editorCore:m,previewFrameOwner:null,previewFrameSize:null};
+ const canvas={width:0,height:0};let draft=null;
+ const ctx={project:()=>p,canvas,TONE_KEYS:m.TONE_KEYS,projectFrameSize:m.projectFrameSize,editorCore:m,previewFrameOwner:null,previewFrameSize:null,
+  sliderLive108:()=>draft,previewLowEdge93:()=>960};
  runInNewContext(script.slice(script.indexOf('function resizePreview(c){'),script.indexOf('function paint(){')),ctx);
  ctx.resizePreview(p.clips[0]);assert.deepEqual(canvas,{width:960,height:540});
  ctx.resizePreview(p.clips[1]);assert.deepEqual(canvas,{width:960,height:540});
+ const original=p;draft={advanced:false};ctx.resizePreview(p.clips[0]);assert.deepEqual(canvas,{width:480,height:270});
+ draft={advanced:true};ctx.resizePreview(p.clips[0]);assert.deepEqual(canvas,{width:360,height:202});
+ draft=null;ctx.resizePreview(p.clips[0]);assert.deepEqual(canvas,{width:960,height:540});assert.equal(p,original);
  p=m.editClip(p,'b',{grade:{exposure:10}});ctx.resizePreview(p.clips[0]);assert.deepEqual(canvas,{width:480,height:270});
  ctx.resizePreview(p.clips[1]);assert.deepEqual(canvas,{width:480,height:270});
  p=m.moveClip(p,'b',-1);ctx.resizePreview(p.clips[1]);assert.deepEqual(canvas,{width:270,height:480});
@@ -551,6 +556,7 @@ async function autoEditHarness({missingMarkup=false,seedProject}={}){
  };
  const ctx={
    $:id=>elements[id],document,window:{events:{},addEventListener(name,fn){this.events[name]=fn;}},
+   BASIC_KEYS:m.BASIC_KEYS,TONE_KEYS:m.TONE_KEYS,canTone:true,canColour:true,
    sources:new Map(Array.from(fileRefs,([id,file])=>[id,{file,url:'blob:'+id}])),
    history:[initial],cursor:0,selected:initial.clips[0]?.id??null,generation:0,loading:false,previewReady:true,
    analysisAbort:null,autoEditRevision:0,autoEditResult:null,autoEditModules:null,importAbort:null,exportAbort:null,previewAbort:null,draftJob:null,draftDownloadUrl:null,
@@ -687,7 +693,9 @@ test('Auto Edit options, edit/undo cycles, source replacement, visibility and pa
  h.resultButtons()[0].events.click();assert.equal(h.commitCalls(),1);assert.match(elements.autoEditStatus.textContent,/stale/);
  ctx.sources.get('s1').file=h.fileRef;
  await ctx.analyzeAutoEdit();document.hidden=true;document.events.visibilitychange();
- assert.equal(ctx.autoEditResult,null);assert.equal(elements.autoEditResults.hidden,true);document.hidden=false;document.events.visibilitychange();
+ assert.equal(ctx.autoEditResult,null);assert.equal(elements.autoEditResults.hidden,true);
+ assert.equal(elements.brightness,undefined,'Auto Edit fixture intentionally lacks grade markup');
+ document.hidden=false;document.events.visibilitychange();assert.equal(ctx.project(),initial);
  let entered,release;const ready=new Promise(resolve=>entered=resolve);
  h.setSample(async()=>{entered();return new Promise(resolve=>release=resolve);});
  const job=ctx.analyzeAutoEdit();await ready;ctx.window.events.pagehide();
@@ -2141,10 +2149,10 @@ test('W108 grade sliders preview continuously, commit one history edit, and pres
   edit:patch=>{({history,cursor}=m.appendHistory(history,cursor,m.editClip(project(),selected,JSON.parse(JSON.stringify(patch)))));saves.push(project());sync();}
  };
  runInNewContext(script.slice(script.indexOf('const advancedBands='),script.indexOf('function sync(){')),ctx);
- element('advancedBand').value='red';
+ element('advancedBand').value='red';element('noiseReduction').min='0';
  const sync=()=>{for(const id of ['brightness','exposure'])ctx.syncSlider108(id,false,current().grade[id],false);ctx.syncAdvancedUI();};
  for(const id of ['brightness','exposure'])ctx.bindSlider108(id);ctx.initAdvancedUI();sync();
- const send=(id,event,value)=>{const node=element(id);if(value!==undefined)node.value=String(value);node.events[event]({preventDefault(){}});};
+ const send=(id,event,value,details={})=>{const node=element(id);if(value!==undefined)node.value=String(value);node.events[event]({preventDefault(){},...details});};
  const draw=()=>{for(const [id,fn] of [...frames]){frames.delete(id);fn();}};
  send('brightness','pointerdown');send('brightness','input',12);send('brightness','input',28);
  assert.equal(element('brightnessValue').textContent,'28');assert.equal(current().grade.brightness,0);assert.equal(saves.length,0);assert.equal(history.length,1);assert.equal(frames.size,1);
@@ -2156,7 +2164,7 @@ test('W108 grade sliders preview continuously, commit one history edit, and pres
  send('brightnessExact108','change',-17);send('brightnessExact108','blur');assert.equal(current().grade.brightness,-17);assert.equal(saves.length,2);
  send('brightnessReset108','click');assert.equal(current().grade.brightness,0);assert.equal(saves.length,3);
  send('exposure','pointerdown');send('exposure','input',40);send('exposure','pointercancel');draw();
- assert.equal(element('exposureValue').textContent,'0');assert.equal(paints.at(-1).grade.exposure,0);send('exposure','change');assert.equal(saves.length,3);
+ assert.equal(element('exposureValue').textContent,'0');assert.equal(paints.at(-1).grade.exposure,0);send('exposure','change',40);assert.equal(current().grade.exposure,0);assert.equal(saves.length,3);
  send('advancedHue','pointerdown');send('advancedHue','input',30);draw();assert.equal(paints.at(-1).advancedGrade.redHue,30);assert.equal(current().advancedGrade,undefined);
  element('advancedBand').value='blue';send('advancedBand','change');send('advancedHue','input',31);send('advancedHue','change');
  assert.equal(current().advancedGrade,undefined,'stale red gesture must not affect blue');assert.equal(saves.length,3);
@@ -2167,4 +2175,30 @@ test('W108 grade sliders preview continuously, commit one history edit, and pres
  ctx.document.hidden=false;ctx.sliderVisibility108();assert.equal(paints.at(-1).grade.brightness,0);
  send('brightness','change',53);assert.equal(current().grade.brightness,0);assert.equal(saves.length,5);
  send('exposure','pointerdown');send('exposure','input',90);cursor--;sync();send('exposure','input',80);send('exposure','change');assert.equal(current().grade.exposure,0);assert.equal(saves.length,5);
+ cursor++;sync();
+ send('brightnessPlus110','click');assert.equal(current().grade.brightness,1);assert.equal(saves.length,6);
+ send('brightnessMinus110','click');assert.equal(current().grade.brightness,0);assert.equal(saves.length,7);
+ send('brightnessValue','click');send('brightnessExact108','change',100);assert.equal(element('brightnessPlus110').disabled,true);
+ send('brightnessPlus110','click');assert.equal(current().grade.brightness,100);assert.equal(saves.length,8);
+ send('brightnessLabel110','dblclick');assert.equal(current().grade.brightness,0);assert.equal(saves.length,9);
+ send('noiseReductionMinus110','click');assert.equal(current().advancedGrade,undefined);assert.equal(saves.length,9);
+ send('advancedHuePlus110','click');assert.equal(current().advancedGrade.blueHue,1);assert.equal(saves.length,10);
+ send('advancedHueLabel110','dblclick');assert.equal(current().advancedGrade,undefined);assert.equal(saves.length,11);
+ send('brightnessPlus110','click');assert.equal(saves.length,12);
+ const tap=(time,x=10)=>{const e={pointerType:'touch',pointerId:1,isPrimary:true,clientX:x,clientY:20,timeStamp:time};send('brightnessLabel110','pointerdown',undefined,e);send('brightnessLabel110','pointerup',undefined,e);};
+ tap(100);assert.equal(current().grade.brightness,1);tap(250);assert.equal(current().grade.brightness,0);assert.equal(saves.length,13);
+ send('brightnessLabel110','dblclick',undefined,{sourceCapabilities:{firesTouchEvents:true}});assert.equal(saves.length,13);
+ send('brightnessPlus110','click');tap(500);tap(650,100);assert.equal(current().grade.brightness,1);assert.equal(saves.length,14);
+ tap(900,100);assert.equal(current().grade.brightness,0);assert.equal(saves.length,15);
+});
+
+test('W108 signed exact input, vertical swipe and focus-aware portrait scrolling retain accessible controls',()=>{
+ const html=file('video-studio.html'),css=file('video-studio.css'),workspace=file('video-workspace.css');
+ const fields=[...html.matchAll(/<input type="number" hidden id="([^"]+Exact108)"[^>]*min="(-?\d+)"[^>]*inputmode="([^"]+)"/g)];
+ assert.equal(fields.length,21);for(const [,id,min,mode] of fields)assert.equal(mode,Number(min)<0?'text':'numeric',id);
+ for(const [,id] of fields){const key=id.replace('Exact108','');for(const suffix of ['Minus110','Plus110','Label110'])assert.ok(html.includes('id="'+key+suffix+'"'),key+suffix);}
+ assert.match(css,/\.grade-step110\s*\{[^}]*44px minmax\(0,1fr\) 44px/);
+ assert.match(css,/input\[type=range\]\s*\{[^}]*min-height:44px[^}]*touch-action:pan-y/);
+ assert.match(workspace,/\.sheet91:has\(\.grade-slider108 input:focus\)\{scroll-snap-type:none;\}/);
+ assert.match(workspace,/\.grade-slider108\{scroll-snap-align:start;scroll-margin-block:4px;\}/);
 });
