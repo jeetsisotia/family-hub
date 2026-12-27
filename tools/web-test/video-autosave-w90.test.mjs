@@ -38,3 +38,42 @@ test('help texts agree that edits are saved automatically',()=>{
   assert.doesNotMatch(html,/projects are temporary on this page|Autosave is off on every new page|active edits are not saved/);
   assert.match(html,/id="limits">With automatic saving on, your last 10 projects stay in this browser/);
 });
+
+// Runtime refresh must leave the static retention notice intact. This covers
+// the text the editor shows after importing or editing, not only the HTML.
+test('W101 retention and export guidance stays truthful after capability refresh',async()=>{
+ const {runInNewContext}=await import('node:vm');
+ const script=readFileSync(new URL('../../web/video-studio.mjs',import.meta.url),'utf8');
+ const footer=html.match(/<p id="limits">([\s\S]*?)<\/p>/)[1];
+ assert.match(footer,/Leaving this page keeps saved edits and videos/);
+ assert.match(footer,/Turning automatic saving off does not delete previous saves/);
+ assert.match(footer,/Anyone sharing this browser profile can open them/);
+ assert.match(footer,/Discard project removes the open project and its saved copy/);
+ assert.match(footer,/Light changes, looks, colour layers and cross-dissolves can use exact rendering at up to 4K/);
+ assert.match(footer,/Speed changes require exact rendering/);
+ assert.doesNotMatch(script,/Clear or leave this page to remove local media|Ordinary speed edits remain preview-only/);
+ const fixed={textContent:footer},note={textContent:'',hidden:true},ctx={
+   $:id=>id==='limitsCapability101'?note:fixed,canColour:false,canTone:false,exportSupport:()=>null
+ };
+ runInNewContext(script.slice(script.indexOf('function syncLimits101(){'),script.indexOf('function sync(){')),ctx);
+ ctx.syncLimits101();assert.match(note.textContent,/Live recording is unavailable/);assert.equal(note.hidden,false);assert.equal(fixed.textContent,footer);
+ Object.assign(ctx,{canColour:true,canTone:true,exportSupport:()=>'video/mp4'});
+ ctx.syncLimits101();assert.equal(note.textContent,'');assert.equal(note.hidden,true);assert.equal(fixed.textContent,footer);
+ assert.match(script,/confirm\('Discard the temporary project and its saved copy on this device\?/);
+});
+test('W101 discarding reports a saved-copy deletion failure and never deletes on page leave',async()=>{
+ const {runInNewContext}=await import('node:vm');
+ const script=readFileSync(new URL('../../web/video-studio.mjs',import.meta.url),'utf8');
+ const simulate=({fails=false,leaving=false,startsAnother=false}={})=>{
+  const removed=[],states=[],notices=[],gallery={textContent:''},a={on:true,id:'open-edit',saving:Promise.resolve(),epoch:0,pending:{},timer:null};
+  const ctx={autosave90:a,clearTimeout,forgetFailed90(){},flushAutosave90:()=>Promise.resolve(),autosaveState90:(...x)=>states.push(x),autosaveStore90:async()=>({remove:async id=>{removed.push(id);if(fails)throw Error('storage unavailable');}}),showGallery93:async()=>{},status:value=>notices.push(value),$:()=>gallery};
+  runInNewContext(script.slice(script.indexOf('function releaseAutosave90('),script.indexOf('async function offerAutosave90(')),ctx);
+  const task=ctx.releaseAutosave90(leaving);
+  if(startsAnother)a.id='new-edit';
+  return Promise.resolve(task).then(()=>({removed,states,notices,gallery}));
+ };
+ const left=await simulate({leaving:true});assert.deepEqual(left.removed,[]);assert.equal(left.gallery.textContent,'');
+ const discarded=await simulate();assert.deepEqual(discarded.removed,['open-edit']);assert.equal(discarded.gallery.textContent,'');
+ const failed=await simulate({fails:true});assert.deepEqual(failed.removed,['open-edit']);assert.equal(failed.states.at(-1)[0],'not deleted');assert.match(failed.gallery.textContent,/may still be saved/);assert.match(failed.notices[0],/could not be confirmed deleted/);
+ const later=await simulate({fails:true,startsAnother:true});assert.equal(later.states.at(-1)[0],'on');assert.deepEqual(later.notices,[]);assert.match(later.gallery.textContent,/may still be saved/);
+});

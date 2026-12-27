@@ -1932,6 +1932,13 @@ function syncExportAvailability68(p=project(),block=busy()||loading){
   if(typeof syncExport51==='function')syncExport51(choice,block);
   setButtonText88($('export'),choice?.mode==='original'?'Save original':choice?.mode==='audio'?'Export with audio':choice?.mode==='ramp'?'Export speed ramp (experimental)':choice?.mode==='sequence'?'Export project':choice?.mode==='disk'?(choice.auto99?'Export project':'Export to local disk'):choice?.mode==='offline'?'Export offline':'Export clip');
 }
+// The static footer describes retention and export limits; never overwrite it
+// with stale copy. Only append the changing capabilities of this browser.
+function syncLimits101(){
+  const note=$('limitsCapability101');if(!note)return;
+  const text=(!canColour&&!canTone?'Basic colour rendering is unsupported here. ':'')+(!canTone?'Manual tone rendering is unsupported here. ':'')+(!exportSupport()?'Live recording is unavailable for these settings. Check Export for supported choices.':'');
+  note.textContent=text;note.hidden=!text;
+}
 function sync(){
   const p=project(),c=current(),block=busy()||loading;
   if(typeof syncCompare93==='function')syncCompare93();
@@ -1967,9 +1974,7 @@ function sync(){
     for(const key of [...BASIC_KEYS,...TONE_KEYS]){$(key).value=String(c.grade[key]);$(key+'Value').textContent=String(c.grade[key]);}
   }
   syncAdvancedUI();syncAdvancedPreviewDisplay();syncTimelineEdits();if(typeof syncAudioUI==='function')syncAudioUI();if(typeof syncVisualLayerUI==='function')syncVisualLayerUI();if(typeof syncMotionUI==='function')syncMotionUI();if(typeof syncTextUI==='function')syncTextUI();if(typeof syncTranscriptUI==='function')syncTranscriptUI();if(typeof syncSmartUI==='function')syncSmartUI();if(typeof syncEffectsUI==='function')syncEffectsUI();
-  $('limits').textContent='The active project is temporary; save a separate metadata draft to resume later. Clear or leave this page to remove local media. '+(!canColour&&!canTone?'Basic colour rendering is unsupported here. ':'')+(!canTone?'Manual tone rendering is unsupported here. ':'')+
-    'No fixed video import byte, duration, source-count or clip-count quota; image layers have separate limits. Device resources and decoding still apply (4096 px source edge). Undo/redo retains 30 edit steps; clear edit history to release removed media. An unchanged single clip can be saved without re-encoding or a fixed byte quota; original metadata is retained. '+(!exportSupport()?'The current settings or browser cannot record the edited canvas with audio. ': 'Experimental edited export: 1–60 sec, up to 32 clips, up to 4K and 60 FPS targets where supported; effects and dissolves use lower resolution limits. Temporary 100 MiB recording buffer for memory safety. Advanced disk mode supports up to 180 sec / 256 MiB without independent audio edits. Preview volume control may vary by browser. ')+
-    'Light sliders are saved by exact rendering at every size up to 4K; advanced colours up to 1280 px on the long side. Ordinary speed edits remain preview-only; stepped ramps have a separate experimental export without audio edits. Multi-clip and mixed-audio exports are experimental; review the saved file.';
+  syncLimits101();
 }
 // Visual timeline state is transient and tied to the exact project and selection.
 let visualOwner=null,visualSelected=null,visualBlocked=null,visualDrag=null,visualScrub=null,visualHandleState=null;
@@ -4226,7 +4231,7 @@ function clear(event){
   history=[newProject()];cursor=0;selected=null;loading=false;previewReady=false;lastPaintedPreviewTime85=null;previewFrameOwner=previewFrameSize=null;discardResult();canvas.width=640;canvas.height=360;
   $('export-panel').hidden=true;$('files').value='';$('time').textContent='0:00 / 0:00';sync();status('Project discarded. Original files are untouched.');
 }
-$('clear').onclick=()=>{if((!sources.size&&!draftJob)||confirm('Discard the temporary project? Original files will not be changed.'))clear();};
+$('clear').onclick=()=>{if((!sources.size&&!draftJob)||confirm('Discard the temporary project and its saved copy on this device? Other saved projects and original files will not be changed.'))clear();};
 // A call, a locked screen or another app hides the page. An exact render waits
 // at the picture it had reached; a real-time recording starts again. If the
 // phone took the encoder away meanwhile, the exact render starts again too.
@@ -6691,11 +6696,18 @@ function flushAutosave90(){
 }
 // Leaving the page keeps the saved edit. Discarding the project deletes it.
 function releaseAutosave90(leaving){
-  const a=autosave90;
+  const a=autosave90;let deletion;
   if(leaving){a.left=a.on?a.id:null;void flushAutosave90();a.offer=null;}
-  else{const id=a.id,saving=a.saving;a.epoch++;clearTimeout(a.timer);a.timer=null;a.pending=null;
-    if(id)void Promise.resolve(saving).then(()=>autosaveStore90()).then(s=>s.remove(id)).then(()=>showGallery93()).catch(()=>{});autosaveState90(a.on?'on':'off');}
+  else{const id=a.id,saving=a.saving,epoch=++a.epoch;clearTimeout(a.timer);a.timer=null;a.pending=null;
+    if(id)deletion=Promise.resolve(saving).catch(()=>{}).then(()=>autosaveStore90()).then(s=>s.remove(id)).then(()=>showGallery93()).catch(()=>{
+      // Clearing the live editor is not evidence that its stored files were
+      // deleted. Keep this warning even if a new project is already open.
+      const why='The discarded project may still be saved on this device. Delete it under Your projects or use Delete all saved edits.';
+      const info=$('galleryInfo93');if(info)info.textContent=why;
+      if(a.epoch===epoch&&!a.id){autosaveState90('not deleted',why);status('Project discarded, but saved files could not be confirmed deleted. '+why);}
+    });autosaveState90(a.on?'on':'off');}
   forgetFailed90();a.tries=0;a.id=null;a.revision=0;a.last=null;
+  return deletion;
 }
 async function offerAutosave90(back=null){
   const a=autosave90,ui=autosaveUI90();if(!ui)return;
