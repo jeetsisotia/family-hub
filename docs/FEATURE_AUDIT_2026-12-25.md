@@ -9,6 +9,28 @@ The roadmap text was split into 325 features. Every "built" or "partly built" cl
 
 **Released and physically verified.** Everything in the first three columns is in the source of published Build 370. Branch work is not released. Physically verified: none.
 
+## Count of 27 Dec 2026, Build 381 (`74b44507`) and web `3c081400`
+Four rows changed since Build 378. The dates stay until the recalculation on 2 January.
+
+| Row | Was | Now | Test |
+|---|---|---|---|
+| Breathing and break reminders | Partly built | Built and tested | `BreathingTest`, `BreakPlanTest` (Build 379) |
+| Symptom and mood diary | Partly built | Built and tested | `HealthDiaryTest` (Build 380) |
+| Day, week, month and year charts | Partly built | Built and tested | A day opens from the charts, `HealthDayTest` (Build 380) |
+| GPS walks, runs and rides | Not built | Built and tested | `RouteTrackTest` (Build 381). The route itself is not kept: the owner has not decided |
+
+Not moved: "Health goals" (still steps and water only), "Prescription and report capture" (lab report PDFs are read, prescriptions are not), "Temporary and travel schedules" (a day can still be one late on a few long journeys).
+
+| Measure | v2 (251) | v2 to v10 (325) |
+|---|---|---|
+| Built and released | 147 (59%) | 148 (46%) |
+| Of these, with an own test | 88 (35%) | 88 (27%) |
+| Partly built | 59 | 81 |
+| On a branch | 1 | 1 |
+| Not built | 41 | 76 |
+| Conditional | 3 | 19 |
+| Accepted on a phone | 0 | 0 |
+
 ## Count of 27 Dec 2026, Build 378 (`5a9953ef`) and web `0f7c5db5`
 Nine rows changed since the section below. The dates there stay until the recalculation on 2 January.
 
