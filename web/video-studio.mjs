@@ -981,7 +981,7 @@ function exportSupport(){
 // reason is always kept; nothing here changes what is allowed.
 function explainExport82(issue,seconds=0){
   const tips=[
-    [/^Invalid export duration/,seconds<1?'Exports need at least 1 second of video.':'This project is '+seconds.toFixed(1)+' s long. Standard and offline exports allow up to 60 s. Shorten it, or choose Long export (local disk) for up to 180 s without added audio tracks or speed ramps.'],
+    [/^Invalid export duration/,seconds<1?'Exports need at least 1 second of video.':'This project is '+seconds.toFixed(1)+' s long. '+(seconds>180?'Up to 180 s can be saved for now. Shorten it.':typeof $==='function'&&/^offline/.test($('exportEngine52')?.value)?'This render engine allows up to 60 s. Choose Real-time with audio for up to 180 s.':'From 60 s up to 180 s, a project cannot have added sound, changed clip sound or a changed speed yet, and the browser needs private storage, which Private Browsing may not give. Shorten it, or reset those changes.')],
     [/^Offline WebCodecs is unavailable/,'Choose Real-time with audio. On iPhone, updating iOS may add exact-timing export.'],
     [/^(Offline audio encoding|Frame-accurate encoding) is unavailable/,'Exact timing with sound needs audio encoding, which Safari added in version 26 (iOS 26). Update iOS, or choose Real-time with audio.'],
     [/^No (compatible WebCodecs|frame-accurate)/,'Try MP4, 30 FPS and a smaller size, or Real-time with audio.'],
@@ -1009,6 +1009,13 @@ function soundHere99(){return typeof window.AudioEncoder==='undefined'||typeof w
 const lightWord95=()=>project().clips.some(c=>TONE_KEYS.some(k=>c.grade[k]))?['Light changes','the light sliders']:['Advanced colours','Advanced colour'];
 const longLight95=()=>lightWord95()[0]+' can be saved in projects of up to '+editorCore.LIMITS.exportSeconds+' seconds for now. Shorten the project or reset '+lightWord95()[1]+'.';
 const noLight95=()=>lightWord95()[0]+' need exact rendering, which this browser does not have.';
+// A project over 60 seconds is saved through private storage by itself: nobody
+// should have to find the engine for it. What that way cannot save keeps its reason.
+const storageHere99=()=>typeof window.navigator?.storage?.getDirectory==='function'&&typeof window.navigator?.locks?.request==='function';
+function longAuto99(p,settings){
+  if(!settings||$('exportEngine52')?.value!=='realtime'||!storageHere99()||editorCore.hasAudioEdits(p)||p.clips.some(c=>c.rampStep||Object.hasOwn(c,'speed')))return false;
+  const seconds=projectSeconds82(p);return seconds>editorCore.LIMITS.exportSeconds&&seconds<=editorCore.EXPORT54_LIMITS.seconds;
+}
 function exportChoice(){
   const choice=exportChoice95();
   // "Long export" would not help a project with light changes, so do not name it.
@@ -1042,12 +1049,13 @@ function exportChoice95(){
     if(!plan.segments.every(s=>sources.has(s.clip.source.id))||offlineAudio&&!plan.audioMix.every(t=>sources.has(t.source.id)))throw new Error('Missing source media.');
     return {mode:'offline',plan:{...plan,offline52:true,offlineAudio53:offlineAudio,audioBitrate:offlineAudio?plan.audioBitrate:0,hardware52:$('exportHardware52').value},mime:'video/'+format};
   }catch(e){if(typeof exportIssue51!=='undefined')exportIssue51=errorText(e);return null;}}
-  if(diskMode){try{
+  const auto=typeof longAuto99==='function'&&longAuto99(p,settings);
+  if(diskMode||auto){try{
     if(!settings||typeof window.navigator?.storage?.getDirectory!=='function'||typeof window.navigator?.locks?.request!=='function')throw new Error('Disk-backed export requires browser local private storage and Web Locks.');
     const mime=exportSupport();if(!mime)throw new Error('The requested recording format is unavailable.');
     const plan=editorCore.advancedExportPlan51(p,editorCore.longSequenceExportPlan54(p),settings);
     if(!plan.segments.every(s=>sources.has(s.clip.source.id)))throw new Error('Missing source media.');
-    return {mode:'disk',plan,mime:typeof editorCore.compatibleMime90==='function'?editorCore.compatibleMime90(mime,plan,t=>MediaRecorder.isTypeSupported(t)):mime};
+    return {mode:'disk',...(auto?{auto99:true}:{}),plan,mime:typeof editorCore.compatibleMime90==='function'?editorCore.compatibleMime90(mime,plan,t=>MediaRecorder.isTypeSupported(t)):mime};
   }catch(e){exportIssue51=errorText(e);return null;}}
   const mime=exportSupport();if(!mime){if(typeof exportIssue51!=='undefined')exportIssue51='The requested recording format is unavailable in this browser.';return null;}
   const optimize=plan=>settings?editorCore.advancedExportPlan51(p,plan,settings):typeof editorCore.optimizeExportPlan==='function'&&typeof $==='function'&&$('exportProfile')?editorCore.optimizeExportPlan(p,plan,$('exportProfile').value):plan;
@@ -1922,7 +1930,7 @@ function syncExportAvailability68(p=project(),block=busy()||loading){
   if(typeof syncFormatNote98==='function')syncFormatNote98(choice);
   if(typeof syncSizeNote99==='function')syncSizeNote99(choice);
   if(typeof syncExport51==='function')syncExport51(choice,block);
-  setButtonText88($('export'),choice?.mode==='original'?'Save original':choice?.mode==='audio'?'Export with audio':choice?.mode==='ramp'?'Export speed ramp (experimental)':choice?.mode==='sequence'?'Export project':choice?.mode==='disk'?'Export to local disk':choice?.mode==='offline'?'Export offline':'Export clip');
+  setButtonText88($('export'),choice?.mode==='original'?'Save original':choice?.mode==='audio'?'Export with audio':choice?.mode==='ramp'?'Export speed ramp (experimental)':choice?.mode==='sequence'?'Export project':choice?.mode==='disk'?(choice.auto99?'Export project':'Export to local disk'):choice?.mode==='offline'?'Export offline':'Export clip');
 }
 function sync(){
   const p=project(),c=current(),block=busy()||loading;

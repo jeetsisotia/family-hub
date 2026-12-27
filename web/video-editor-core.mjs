@@ -3019,6 +3019,7 @@ export function exportNotes99(p,plan,profile,rates=new Map()){
     const full=projectFrameSize(p,p.clips[0],edge);
     notes.push('The file will be '+plan.width+' × '+plan.height+', '+(full.width*full.height>EXPORT51_LIMITS.maxPixels?'the largest size possible in this shape.':'not '+name+': the first video has no more detail than that.'));
   }
+  if(plan.stream54)notes.push('Longer than 60 seconds: the video is first kept in private storage on this device. Save it before you close or change the project.');
   if(plan.light95&&Math.max(plan.width,plan.height)>1920)notes.push('Light changes at this size can take several times as long to save as at 1280 px. The time left is shown while saving.');
   if(plan.fps===60){
     // A slower clip shows fewer different pictures a second, a faster one more.

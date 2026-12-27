@@ -99,3 +99,16 @@ test('W67 privacy cleanup removes only an abandoned spool, never an active or re
  await assert.rejects(purgeDiskExport67(fs.nav),/active/);assert.equal(await result.text(),'keep');
  await spool.dispose();assert.equal(await purgeDiskExport67(fs.nav),false);
 });
+test('a project over 60 seconds takes the storage way by itself, and only when it can be saved that way',async()=>{
+  const {readFileSync}=await import('node:fs'),{runInNewContext}=await import('node:vm');
+  const script=readFileSync(new URL('../../web/video-studio.mjs',import.meta.url),'utf8');
+  const project=(seconds,extra={},more={})=>{const p=core.addClip(core.newProject(),{id:'s',name:'s.mp4',type:'video/mp4',size:9,duration:seconds,width:1280,height:720},'c');return {...p,...more,clips:p.clips.map(c=>({...c,...extra}))};};
+  const ask=(p,{engine='realtime',settings={},storage=true}={})=>{
+    const ctx={editorCore:core,window:{navigator:storage?{storage:{getDirectory(){}},locks:{request(){}}}:{}},$:id=>id==='exportEngine52'?{value:engine}:null};
+    runInNewContext(script.slice(script.indexOf('function projectSeconds82('),script.indexOf('const noExact92='))+script.slice(script.indexOf('const storageHere99='),script.indexOf('function exportChoice(){'))+';this.ask=longAuto99;',ctx);return ctx.ask(p,settings);
+  };
+  assert.equal(ask(project(90)),true);assert.equal(ask(project(180)),true);
+  assert.equal(ask(project(60)),false,'up to 60 seconds nothing changes');assert.equal(ask(project(181)),false);
+  assert.equal(ask(project(90),{engine:'offline-audio'}),false,'a chosen engine is never changed');assert.equal(ask(project(90),{storage:false}),false);assert.equal(ask(project(90),{settings:null}),false);
+  assert.equal(ask(project(150,{speed:2})),false,'a changed speed');assert.equal(ask(project(90,{},{audioTracks:[]})),false,'added sound');
+});

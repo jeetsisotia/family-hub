@@ -72,10 +72,12 @@ try{
          else assert.match(await text('exportHint'),/Offline WebCodecs is unavailable.*Real-time with audio/);
          assert.equal(await page.locator('#export').isDisabled(),true);
          await page.locator('#exportEngine52').selectOption('realtime');await page.locator('#exportFormat51').selectOption('auto');
+         // Without private storage a project over 60 seconds cannot be saved, and says so.
+         await page.evaluate(()=>{if(navigator.storage)Object.defineProperty(navigator.storage,'getDirectory',{configurable:true,value:undefined});});
          await page.locator('#files').setInputFiles(long);await page.waitForFunction(()=>document.querySelectorAll('#clips li').length===2&&!document.querySelector('#visualEffectsApply').disabled);
          // Linux WebKit has no recorder at all, so it gives that reason instead.
          if(await page.evaluate(()=>typeof MediaRecorder!=='function'))assert.match(await text('exportHint'),/This browser cannot record video.*offline engine/);
-         else assert.match(await text('exportHint'),/Invalid export duration.*This project is 73\.\d s long.*Long export \(local disk\) for up to 180 s/);
+         else assert.match(await text('exportHint'),/Invalid export duration.*This project is 73\.\d s long.*up to 180 s.*private storage/);
          assert.equal(await page.locator('#export').isDisabled(),true);
          assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'long explanations must wrap');
          // 4. Rapid edits cancel timeline thumbnails while their decoders are
