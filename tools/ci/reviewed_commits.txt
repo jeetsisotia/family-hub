@@ -16,3 +16,4 @@ commit 25c3d50f1f5030988f2e0dde45da0170e287c8e1  # PR #336 accessibility and act
 commit 49ed7611b7299ebd7956689e825b4b7ac1cd4159  # PR #336 review-record-only commit; exact additive diff reviewed by ChatGPT Primary and independent QA, owner-authorized #172, 28 Dec 2026
 commit 0d69f1dcaf12cee0c60f9af17ae11b7432e2f665  # PR #336 physical touch target correction; exact diff reviewed by ChatGPT Primary and independent QA, owner-authorized #172, 28 Dec 2026
 commit 8facdc2b369ac86274eed91911e3a5f3dd3fa212  # PR #336 water-goal accessibility ancestry and exact dialog proof; exact diff reviewed by ChatGPT Primary and independent QA, owner-authorized #172, 28 Dec 2026
+commit c662d7fdd172e973f16d587c310a52fe991bc484  # A04 water spacing reviewed by ChatGPT Primary and independent QA, owner-authorized #172, 28 Dec 2026
