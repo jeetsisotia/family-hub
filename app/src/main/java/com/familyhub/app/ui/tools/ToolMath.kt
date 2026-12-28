@@ -155,3 +155,15 @@ object ToolMath {
         return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%02d:%02d".format(m, sec)
     }
 }
+
+/** A scanned value stays text unless it is an ordinary, unambiguous web URL.
+ * This checks only the URI form, not the trustworthiness of the destination.
+ */
+object QrHandoff {
+    fun canOpenWeb(value: String): Boolean {
+        val uri = runCatching { java.net.URI(value) }.getOrNull() ?: return false
+        return (uri.scheme.equals("http", ignoreCase = true) || uri.scheme.equals("https", ignoreCase = true)) &&
+            !uri.isOpaque && !uri.host.isNullOrBlank() && uri.rawUserInfo == null &&
+            (uri.port == -1 || uri.port in 1..65535)
+    }
+}

@@ -14,6 +14,7 @@ import com.familyhub.app.core.agent.AgentLogic.Task
 import com.familyhub.app.core.agent.AgentLogic.Cab
 import com.familyhub.app.core.agent.AgentLogic.Job
 import com.familyhub.app.ui.tools.ToolMath
+import com.familyhub.app.ui.tools.QrHandoff
 
 var fails = 0
 fun check(name: String, ok: Boolean) { println("CHECK $name: " + if (ok) "PASS" else "FAIL"); if (!ok) fails++ }
@@ -101,6 +102,17 @@ fun main() {
     check("captcha page hands over", AgentLogic.handOver("https://x.com", "Please complete the CAPTCHA") != null)
     check("checkout hands over", AgentLogic.handOver("https://shop.in/checkout", "") != null)
     check("ordinary page does not hand over", AgentLogic.handOver("https://news.in/a", "hello") == null)
+
+    // QR web handoff only exposes an explicitly chosen, syntactically valid HTTP(S) link.
+    check("QR HTTP(S) web links accepted", QrHandoff.canOpenWeb("https://example.org/path?a=1#top") &&
+        QrHandoff.canOpenWeb("HTTP://example.org:8080/a") && QrHandoff.canOpenWeb("http://[::1]/"))
+    check("QR custom schemes cannot masquerade as web links", listOf("httpsfake:payload", "http+app://example.org",
+        "intent://example.org", "upi://pay?pa=example", "javascript:alert(1)", "file:///tmp/a").none(QrHandoff::canOpenWeb))
+    check("QR malformed links are not offered", listOf("https", "https://", "http:example.org", "https:///path",
+        "https://example.org/invalid space", "https://example.org:99999", "https://example.org:0").none(QrHandoff::canOpenWeb))
+    check("QR URL userinfo that can obscure the actual host is refused",
+        !QrHandoff.canOpenWeb("https://trusted.example@other.example/path") &&
+        !QrHandoff.canOpenWeb("https://user:password@example.org/"))
 
     // Calculator
     check("2+3*4 = 14", ToolMath.eval("2+3×4") == 14.0)
