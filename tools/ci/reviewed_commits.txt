@@ -14,3 +14,4 @@ commit f8d8df87aa102fd565538fcb75b0338fa5591896  # A04/A05 accessibility and sco
 commit 679e1adaef66ed5d3d17e95cfb19ab5577009724  # PR #336 CI fixture alignment and exact main reconciliation; diff reviewed by ChatGPT Primary and independent QA, owner-authorized #172, 28 Dec 2026
 commit 25c3d50f1f5030988f2e0dde45da0170e287c8e1  # PR #336 accessibility and actionable ancestor QA fixes; exact diff reviewed by ChatGPT Primary and independent QA, owner-authorized #172, 28 Dec 2026
 commit 49ed7611b7299ebd7956689e825b4b7ac1cd4159  # PR #336 review-record-only commit; exact additive diff reviewed by ChatGPT Primary and independent QA, owner-authorized #172, 28 Dec 2026
+commit 0d69f1dcaf12cee0c60f9af17ae11b7432e2f665  # PR #336 physical touch target correction; exact diff reviewed by ChatGPT Primary and independent QA, owner-authorized #172, 28 Dec 2026
