@@ -72,6 +72,19 @@ fun main() {
     expect(!WidgetPrivacy.canShow(null, null, "Aa"), "Legacy scope-free snapshots on disk never render")
     expect(!WidgetPrivacy.canShow(smsOwner, null, "Aa"), "An inactive family cannot expose an older summary")
 
+    val ready = List(5) { true }
+    expect(WidgetPrivacy.summaryReady(true, true, "family", ready), "All initial emissions permit an available-record summary")
+    expect(!WidgetPrivacy.summaryReady(false, true, "family", ready), "Unresolved profile blocks publication")
+    expect(!WidgetPrivacy.summaryReady(true, false, "family", ready), "Inactive membership blocks publication")
+    expect(!WidgetPrivacy.summaryReady(true, true, "", ready), "Blank family blocks publication")
+    expect(!WidgetPrivacy.summaryReady(true, true, "family", ready.dropLast(1)), "Missing collection blocks publication")
+    expect(!WidgetPrivacy.summaryReady(true, true, "family", ready.dropLast(1) + false), "Missing emission blocks publication")
+    expect(setOf("periods", "gym", "vitals", "medicines").all { it in WidgetPrivacy.healthRoutes }, "Sensitive health routes are excluded")
+    expect(WidgetPrivacy.overviewHeading(0, 0, false) == "No due items shown", "No false all-clear on partial data")
+    expect(WidgetPrivacy.shoppingHeading(0) == "No shopping items shown", "No false empty shopping assertion")
+    expect(WidgetPrivacy.overviewHeading(1, 2, true).startsWith("Available:"), "Due count qualifies available data")
+    expect(WidgetPrivacy.shoppingHeading(2).startsWith("Available:"), "Shopping count qualifies available data")
+
     val gate = AccountSessionGate()
     expect(!gate.permits("Aa"), "A fresh process must not expose an unverified browser profile")
     val firstA = gate.begin("Aa")

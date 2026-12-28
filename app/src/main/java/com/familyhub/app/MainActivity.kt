@@ -380,11 +380,17 @@ class MainActivity : FragmentActivity() {
                         }
                     }
                     // Invalidate the launcher summary before another account or family becomes visible.
-                    LaunchedEffect(uid, activeFamilyId, myStatus) {
-                        com.familyhub.app.widget.HomeWidgets.setScope(context, uid, activeFamilyId.takeIf { myStatus == "ACTIVE" })
+                    val widgetReady = com.familyhub.app.widget.WidgetPrivacy.summaryReady(
+                        profileResolved, myStatus == "ACTIVE", activeFamilyId,
+                        listOf(itemRecsLoaded != null, eventRecsLoaded != null, expenseRecsLoaded != null,
+                            taskRecsLoaded != null, tripRecsLoaded != null)
+                    )
+                    // Initial merged emissions are not proof of server completeness; headings qualify available data.
+                    LaunchedEffect(uid, activeFamilyId, myStatus, profileResolved) {
+                        com.familyhub.app.widget.HomeWidgets.setScope(context, uid, activeFamilyId.takeIf { profileResolved && myStatus == "ACTIVE" })
                     }
-                    LaunchedEffect(uid, activeFamilyId, myStatus, recordData) {
-                        if (myStatus != "ACTIVE" || activeFamilyId.isBlank()) return@LaunchedEffect
+                    LaunchedEffect(uid, activeFamilyId, widgetReady, recordData) {
+                        if (!widgetReady) return@LaunchedEffect
                         kotlinx.coroutines.delay(1_500)
                         runCatching { com.familyhub.app.widget.HomeWidgets.publish(context, uid, activeFamilyId, recordData) }
                     }

@@ -25,15 +25,17 @@ import java.util.Locale
  */
 object HomeWidgets {
     private const val PREFS = "home_widgets"
-    private val HEALTH = setOf("medicines", "vitals", "health", "period", "health_hub", "food", "workouts")
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private fun signedInUid() = FirebaseAuth.getInstance().currentUser?.uid
-    private const val OWNER = "owner_v2"
-    private const val FAMILY = "family_v2"
+    // Invalidate older summaries that may contain health routes or definitive zero counts.
+    private const val OWNER = "owner_v3"
+    private const val FAMILY = "family_v3"
     private val SUMMARY = listOf("overviewHead", "overview", "shopHead", "shop", "at")
 
-    fun isPrivate(ctx: Context): Boolean = signedInUid()?.let(WidgetPrivacy::owner)?.let { owner ->
+    fun isPrivate(ctx: Context): Boolean = isPrivate(ctx, signedInUid())
+
+    private fun isPrivate(ctx: Context, uid: String?): Boolean = uid?.let(WidgetPrivacy::owner)?.let { owner ->
         prefs(ctx).getBoolean("private:$owner", true)
     } ?: true
 
@@ -58,22 +60,18 @@ object HomeWidgets {
 
     /** Lines for the family overview: overdue first, then what is due soonest (health excluded). */
     fun overviewLines(alerts: List<AlertItem>, now: Long, max: Int = 4): Pair<String, List<String>> {
-        val list = alerts.filter { it.route !in HEALTH }.sortedWith(compareBy<AlertItem>({ !it.overdue }, { it.dateMillis }))
+        val list = alerts.filter { it.route !in WidgetPrivacy.healthRoutes }.sortedWith(compareBy<AlertItem>({ !it.overdue }, { it.dateMillis }))
         val overdue = list.count { it.overdue }
         val week = list.count { !it.overdue && it.dateMillis - now <= 7 * 86_400_000L }
         val fmt = SimpleDateFormat("d MMM", Locale.getDefault())
-        val head = when {
-            list.isEmpty() -> "Nothing due. All clear."
-            overdue > 0 -> "$overdue overdue · $week due this week"
-            else -> "$week due this week"
-        }
+        val head = WidgetPrivacy.overviewHeading(overdue, week, list.isNotEmpty())
         return head to list.take(max).map { a -> (if (a.overdue) "⚠ " else "• ") + a.title.take(40) + " · " + fmt.format(Date(a.dateMillis)) }
     }
 
     /** Shopping items still to buy (not bought, not marked unavailable). */
     fun shoppingLines(items: List<Map<String, Any?>>, max: Int = 6): Pair<String, List<String>> {
         val pending = items.filter { com.familyhub.app.family.ShoppingLists.state(it) == com.familyhub.app.family.ShoppingLists.State.PENDING }
-        val head = if (pending.isEmpty()) "Nothing to buy" else "${pending.size} to buy"
+        val head = WidgetPrivacy.shoppingHeading(pending.size)
         return head to pending.take(max).map { r ->
             val q = (r["quantity"] as? String).orEmpty().ifBlank { (r["quantity"] as? Number)?.toString().orEmpty() }
             "• " + (r["title"] as? String).orEmpty().take(36) + if (q.isNotBlank()) " ($q)" else ""
@@ -103,17 +101,20 @@ object HomeWidgets {
         m.getAppWidgetIds(ComponentName(ctx, ShoppingWidget::class.java)).forEach { render(ctx, m, it, shopping = true) }
     }
 
+    @Synchronized
     fun render(ctx: Context, m: AppWidgetManager, id: Int, shopping: Boolean) {
         val p = prefs(ctx)
-        val permitted = WidgetPrivacy.canShow(p.getString(OWNER, null), p.getString(FAMILY, null), signedInUid())
+        val uid = signedInUid()
+        val permitted = WidgetPrivacy.canShow(p.getString(OWNER, null), p.getString(FAMILY, null), uid)
         val head = (if (permitted) p.getString(if (shopping) "shopHead" else "overviewHead", null) else null)
             ?: "Open SARAH AI"
-        val body = if (!permitted || isPrivate(ctx)) "" else p.getString(if (shopping) "shop" else "overview", "").orEmpty()
+        val body = if (!permitted || isPrivate(ctx, uid)) "" else p.getString(if (shopping) "shop" else "overview", "").orEmpty()
         val v = RemoteViews(ctx.packageName, R.layout.widget_family)
         v.setTextViewText(R.id.widget_title, if (shopping) "Shopping" else com.familyhub.app.core.brand.Brand.NAME)
-        v.setTextViewText(R.id.widget_head, head)
-        v.setTextViewText(R.id.widget_body, body)
-        v.setViewVisibility(R.id.widget_body, if (body.isBlank()) View.GONE else View.VISIBLE)
+        val stillCurrent = signedInUid() == uid
+        v.setTextViewText(R.id.widget_head, if (stillCurrent) head else "Open SARAH AI")
+        v.setTextViewText(R.id.widget_body, if (stillCurrent) body else "")
+        v.setViewVisibility(R.id.widget_body, if (!stillCurrent || body.isBlank()) View.GONE else View.VISIBLE)
         val open = Intent(ctx, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra(MainActivity.EXTRA_ROUTE, if (shopping) "shopping" else "alerts")
