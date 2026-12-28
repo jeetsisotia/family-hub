@@ -480,6 +480,8 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                                 Text("Water: $water of $waterGoal glasses ✎", fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier.clearAndSetSemantics { })
                             }
+                            // Keep the progress indicator's expanded accessibility bounds clear of the edit action.
+                            Spacer(modifier = Modifier.height(12.dp))
                             LinearProgressIndicator(
                                 progress = { (water / waterGoal.toFloat()).coerceIn(0f, 1f) },
                                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
