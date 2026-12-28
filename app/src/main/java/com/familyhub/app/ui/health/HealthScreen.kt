@@ -25,6 +25,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -462,13 +465,15 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                             // The edit action is independent of the adjacent add/remove-glass controls.
                             Box(
                                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                    .semantics { contentDescription = "Water: $water of $waterGoal glasses. Edit daily water goal" }
                                     .clickable(
                                         onClickLabel = "Edit daily water goal",
                                         role = androidx.compose.ui.semantics.Role.Button
                                     ) { editWater = true },
                                 contentAlignment = Alignment.CenterStart
                             ) {
-                                Text("Water: $water of $waterGoal glasses ✎", fontWeight = FontWeight.SemiBold)
+                                Text("Water: $water of $waterGoal glasses ✎", fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.clearAndSetSemantics { })
                             }
                             LinearProgressIndicator(
                                 progress = { (water / waterGoal.toFloat()).coerceIn(0f, 1f) },

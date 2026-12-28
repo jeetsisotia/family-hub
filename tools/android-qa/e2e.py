@@ -60,6 +60,7 @@ class Screen:
             except Exception:
                 root = None
                 time.sleep(1)
+        self._xml_root = root
         self.nodes = []
         for n in (root.iter("node") if root is not None else []):
             m = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", n.get("bounds", ""))
@@ -76,6 +77,43 @@ class Screen:
                     if clickable is None or n["click"] == clickable:
                         out.append(n); break
         return out
+
+    def find_actionable(self, label):
+        """An exact label can be a child TextView of an enabled clickable Compose tile.
+        Use XML ancestry, not overlapping screen bounds or a neighbouring button.
+        """
+        if self._xml_root is None:
+            return []
+        root = self._xml_root
+        parents = {child: parent for parent in root.iter() for child in parent}
+        actions = set()
+        lo = label.lower()
+        for node in root.iter("node"):
+            if not any(node.get(attr, "").lower() == lo for attr in ("text", "content-desc")):
+                continue
+            pkg = node.get("package", "")
+            if pkg != PKG:
+                continue
+            bounds = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.get("bounds", ""))
+            if not bounds:
+                continue
+            x1, y1, x2, y2 = map(int, bounds.groups())
+            if x1 >= x2 or y1 >= y2:
+                continue
+            x, y = (x1 + x2) // 2, (y1 + y2) // 2
+            candidate = node
+            while candidate is not None and candidate.tag == "node":
+                if candidate.get("package") != pkg or candidate.get("enabled") != "true":
+                    break
+                if candidate.get("clickable") == "true":
+                    b = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", candidate.get("bounds", ""))
+                    if b:
+                        a, c, d, e = map(int, b.groups())
+                        if a <= x < d and c <= y < e:
+                            actions.add(candidate)
+                    break
+                candidate = parents.get(candidate)
+        return list(actions)
 
     def has(self, label, exact=False):
         return bool(self.find(label, exact))
@@ -1147,17 +1185,28 @@ def water_goal_touch_target(c):
     """The Health water-goal editor must expose a full-sized and independently tappable control."""
     c.launch("health_hub", store="none")
     dp = int(re.findall(r"\d+", adb("shell", "wm", "density"))[-1]) / 160
-    s, _ = c.find_scrolling(r"Water: .*glasses.*", swipes=12)
+    # Use the actual window size; the first appearance may be clipped at either edge of the lazy list.
+    w, h = map(int, re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size"))[-1])
     target = []
-    for _ in range(3):
-        target = s.find("Water:", clickable=True)
+    for attempt in range(16):
+        s = c.screen()
+        labelled = [n for n in s.find("Edit daily water goal")
+                    if re.fullmatch(r"Water: \d+ of \d+ glasses\. Edit daily water goal", n["desc"])]
+        if len(labelled) > 1:
+            raise Fail("water-goal editor has duplicate accessible labels", s)
+        target = [n for n in labelled if n["click"]]
         if len(target) == 1:
             x1, y1, x2, y2 = target[0]["b"]
             if min(x2 - x1, y2 - y1) / dp >= 47:
                 break
-        # A partially visible row is not proof of an undersized control.
-        adb("shell", "input", "swipe", "500", "1500", "500", "1200", "350"); time.sleep(0.8)
-        s = c.screen()
+            # Centre a partially visible target before deciding its physical size.
+            down = (y1 + y2) // 2 < h // 2
+            a, b = (0.45, 0.60) if down else (0.60, 0.45)
+        else:
+            a, b = 0.75, 0.40
+        if attempt < 15:
+            adb("shell", "input", "swipe", str(w // 2), str(int(h * a)),
+                str(w // 2), str(int(h * b)), "350"); time.sleep(0.8)
     if len(target) != 1 or min(target[0]["b"][2] - target[0]["b"][0],
                                target[0]["b"][3] - target[0]["b"][1]) / dp < 47:
         raise Fail("water-goal action not visible as a unique 48 dp control", s)
@@ -1181,12 +1230,12 @@ def explore_search_aliases(c):
         c.expect("Vitals", wait=5)
         c.tap("Demo Family", exact=True)
         s = c.expect("Show in Personal", wait=5)
-        if s.find("Vitals", exact=True, clickable=True):
+        if s.find_actionable("Vitals"):
             raise Fail("Personal-only Vitals is actionable in Family Explore", s)
         c.tap("Show in Personal", exact=True)
         s = c.expect("Vitals", wait=5)
-        if not s.find("Vitals", exact=True, clickable=True):
-            raise Fail("switching to Personal did not restore the canonical result", s)
+        if len(s.find_actionable("Vitals")) != 1:
+            raise Fail("switching to Personal did not restore a unique actionable canonical result", s)
         c.tap("Clear workspace search", exact=True)
         c.expect("Clear workspace search", present=False, wait=5)
         c.step("synonyms find canonical destinations, Family cannot open Personal Vitals, and clear restores the catalogue")
