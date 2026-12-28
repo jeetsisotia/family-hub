@@ -44,6 +44,8 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -383,10 +385,13 @@ fun GlassSearchField(
         }
         if (value.isNotEmpty()) {
             // Keep the visual icon compact while providing a real, non-overlapping touch target.
-            IconButton(onClick = { onValueChange("") }, modifier = Modifier.size(48.dp)) {
+            IconButton(
+                onClick = { onValueChange("") },
+                modifier = Modifier.size(48.dp).semantics { contentDescription = "Clear search" }
+            ) {
                 Icon(
                     Icons.Outlined.Close,
-                    contentDescription = "Clear search",
+                    contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
                     modifier = Modifier.size(20.dp)
                 )

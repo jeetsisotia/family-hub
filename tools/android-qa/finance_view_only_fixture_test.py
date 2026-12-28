@@ -1,8 +1,10 @@
-"""Host-only regression of the permission fixture logic; no emulator or network needed."""
+"""Host-only regressions of Android QA fixture logic; no emulator or network needed."""
 import ast
 import io
 import json
 import pathlib
+import re
+import xml.etree.ElementTree as ET
 import types
 import unittest
 
@@ -126,6 +128,50 @@ class FinanceFixtureTest(unittest.TestCase):
         url.urlopen = lambda *a, **k: io.StringIO('{"nextPageToken":"next"}')
         with self.assertRaisesRegex(Fail, "incomplete snapshot"):
             db(None, "expenses", "family", strict=True)
+
+
+class ExploreActionabilityTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        node = next(n for n in TREE.body if isinstance(n, ast.ClassDef) and n.name == "Screen")
+        ns = {"ET": ET, "re": re, "PKG": "com.familyhub.app"}
+        exec(compile(ast.Module(body=[node], type_ignores=[]), "e2e.py", "exec"), ns)
+        cls.screen_type = ns["Screen"]
+
+    def screen(self, xml):
+        screen = self.screen_type.__new__(self.screen_type)
+        screen._xml_root = ET.fromstring("<hierarchy>" + xml + "</hierarchy>")
+        return screen
+
+    def node(self, text="", children="", *, click=False, enabled=True, bounds="[0,0][100,100]", pkg="com.familyhub.app"):
+        return (f'<node text="{text}" content-desc="" package="{pkg}" class="android.view.View" '
+                f'clickable="{str(click).lower()}" enabled="{str(enabled).lower()}" bounds="{bounds}">'
+                f'{children}</node>')
+
+    def test_compose_child_label_maps_to_unique_clickable_parent(self):
+        # Exact XML shape in failed run 52164474757: tile clickable, label not.
+        label = self.node("Vitals", bounds="[135,765][214,804]")
+        tile = self.node(children=label, click=True, bounds="[53,639][296,823]")
+        s = self.screen(tile)
+        self.assertEqual(len(s.find_actionable("Vitals")), 1)
+        self.assertEqual(s.find_actionable("Vitals")[0].get("bounds"), "[53,639][296,823]")
+        self.assertEqual(len(self.screen(self.node("Vitals", click=True)).find_actionable("Vitals")), 1)
+
+    def test_family_negative_rejects_clickable_tile_but_not_notice_or_sibling(self):
+        label = self.node("Vitals", bounds="[25,25][50,50]")
+        # An unrelated clickable sibling can overlap the label; it is NOT an ancestor.
+        shortcut = self.node("Show in Personal", click=True)
+        self.assertFalse(self.screen(label + shortcut).find_actionable("Vitals"))
+        self.assertFalse(self.screen(self.node("Vitals is only available in Personal", click=True)).find_actionable("Vitals"))
+        self.assertFalse(self.screen(self.node(children=label, click=True, enabled=False)).find_actionable("Vitals"))
+        self.assertFalse(self.screen(self.node(children=label, click=True, pkg="android")).find_actionable("Vitals"))
+        self.assertFalse(self.screen(self.node(children=label, click=True, bounds="[0,0][10,10]")).find_actionable("Vitals"))
+        self.assertTrue(self.screen(self.node(children=label, click=True)).find_actionable("Vitals"))
+
+    def test_duplicate_routes_are_not_unique(self):
+        label = self.node("Vitals", bounds="[25,25][50,50]")
+        tile = self.node(children=label, click=True)
+        self.assertEqual(len(self.screen(tile + tile).find_actionable("Vitals")), 2)
 
 
 if __name__ == "__main__":
