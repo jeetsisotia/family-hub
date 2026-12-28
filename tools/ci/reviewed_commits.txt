@@ -12,3 +12,4 @@ commit b56a3054d330077576a153dfaa50c47cc4aa6939  # A02 durable scoped delete not
 commit 8a3ddcca43a4c0640fb82a8ad3bc329915536109  # A02 review-record-only commit; exact additive diff reviewed by ChatGPT Primary and independent QA, owner-authorized #172, 28 Dec 2026
 commit f8d8df87aa102fd565538fcb75b0338fa5591896  # A04/A05 accessibility and scoped navigation; exact diff reviewed by ChatGPT Primary and independent QA, owner-authorized #172, 28 Dec 2026
 commit 679e1adaef66ed5d3d17e95cfb19ab5577009724  # PR #336 CI fixture alignment and exact main reconciliation; diff reviewed by ChatGPT Primary and independent QA, owner-authorized #172, 28 Dec 2026
+commit 25c3d50f1f5030988f2e0dde45da0170e287c8e1  # PR #336 accessibility and actionable ancestor QA fixes; exact diff reviewed by ChatGPT Primary and independent QA, owner-authorized #172, 28 Dec 2026
