@@ -41,5 +41,6 @@ commit a3021b95d564b200c3238815bc99d25cbc012128  # A05-A14 through 5096dc93 only
 commit 062ef810cdcbb48ecfc91b449930f07fd2ad20b2  # A05-A14 through 5096dc93 only, reviewed by ChatGPT Primary and independent QA, owner-authorized #172, 28 Dec 2026
 commit 5096dc93eafad79d0891a978ed2872bd0550d690  # A05-A14 through 5096dc93 only, reviewed by ChatGPT Primary and independent QA, owner-authorized #172, 28 Dec 2026
 commit 84ac976d57cddf76e42df88164f2ca13b588be54  # Call isolation test locals reviewed by ChatGPT Primary and independent QA, owner-authorized #172, 28 Dec 2026
+commit 6df516f2764ee94ee9885e74559d37300ebef9cb  # Agent Hub favourite size reviewed by ChatGPT Primary and independent QA, owner-authorized #172, 29 Dec 2026
 commit aa726c3f3ba3ddd54cdfcae5c76d33633789d5a0  # A05-A14 integration on #336 reviewed by ChatGPT Primary and independent QA, owner-authorized #172, 28 Dec 2026
 commit bb1245a3911f6adb1e5da06cdd5f9e11e04f76e7  # Android touch targets reviewed by ChatGPT Primary and independent QA, owner-authorized #172, 28 Dec 2026
