@@ -2257,18 +2257,25 @@ test('W108 signed exact input, vertical swipe and focus-aware portrait scrolling
 test('Preview grip ignores secondary pointers and restores the committed layout on interrupted drags',async()=>{
  const {runInNewContext}=await import('node:vm');
  const source=file('video-workspace.mjs'),start=source.indexOf('  const room=()=>'),end=source.indexOf('  // One playback row',start);
- assert.ok(start>=0&&end>start);
- const listeners=new Map(),windowListeners=new Map(),attrs=new Map([['aria-valuenow','300'],['aria-valuetext','Normal']]),css=new Map(),saved=new Map();let frame,fullscreen=false;const fullListeners=new Map();
+ const shapeStart=source.indexOf('  function shape(){'),shapeEnd=source.indexOf('  for(const b of',shapeStart);
+ assert.ok(start>=0&&end>start&&shapeStart>=0&&shapeEnd>shapeStart);
+ const listeners=new Map(),windowListeners=new Map(),attrs=new Map([['aria-valuenow','300'],['aria-valuetext','Normal']]),css=new Map(),saved=new Map();let frame,fullscreen=false,normalHeight=300;const fullListeners=new Map();
  const stage={dataset:{},get offsetHeight(){return screen.offsetHeight+160;},style:{setProperty:(k,v)=>css.set(k,v),getPropertyValue:k=>css.get(k)??'',removeProperty:k=>css.delete(k)},getBoundingClientRect:()=>({top:0}),hasAttribute:k=>k==='data-full'&&fullscreen,toggleAttribute:(k,v)=>{if(k==='data-full')fullscreen=v;}};
- const screen={get offsetHeight(){return fullscreen?800:Number.parseInt(css.get('--want91'))||300;}};
+ const screen={get offsetHeight(){return fullscreen?800:Number.parseInt(css.get('--want91'))||normalHeight;}};
  const grip={addEventListener:(k,v)=>listeners.set(k,v),setPointerCapture(){},setAttribute:(k,v)=>attrs.set(k,v),getAttribute:k=>attrs.get(k)??null,removeAttribute:k=>attrs.delete(k)};
- const ctx={stage,screen,grip,root:{toggleAttribute(){}},full:{addEventListener:(k,v)=>fullListeners.set(k,v),setAttribute(){},focus(){}},document:{addEventListener(){}},tabs:{offsetHeight:44},innerHeight:900,kept:k=>saved.get(k),keep:(k,v)=>saved.set(k,v),window:{addEventListener:(k,v)=>windowListeners.set(k,v)},cancelAnimationFrame(){},requestAnimationFrame:f=>{frame=f;return 1;}};runInNewContext(source.slice(start,end),ctx);
+ const ctx={stage,screen,grip,canvas:{width:16,height:9},root:{toggleAttribute(){}},full:{addEventListener:(k,v)=>fullListeners.set(k,v),setAttribute(){},focus(){}},document:{addEventListener(){}},tabs:{offsetHeight:44},innerHeight:900,kept:k=>saved.get(k),keep:(k,v)=>saved.set(k,v),window:{addEventListener:(k,v)=>windowListeners.set(k,v)},cancelAnimationFrame(){},requestAnimationFrame:f=>{frame=f;return 1;}};runInNewContext(source.slice(start,end)+source.slice(shapeStart,shapeEnd),ctx);
  const fire=(type,id,y,primary=true)=>listeners.get(type)?.({pointerId:id,clientY:y,isPrimary:primary,button:0});
+ const key=key=>listeners.get('keydown')({key,preventDefault(){}});
+ const normalShape=(height,width)=>{normalHeight=height;ctx.canvas.width=width;ctx.shape();};
+ ctx.shape();
+ assert.equal(attrs.get('aria-valuemin'),'72');assert.equal(attrs.get('aria-valuemax'),'576');assert.equal(attrs.get('aria-valuenow'),'300');
+ assert.equal(attrs.get('aria-valuetext'),'Normal, 300 pixels high');assert.equal(saved.has('height'),false);
+
  fire('pointerdown',1,200);fire('pointerdown',2,200,false);fire('pointermove',2,280,false);fire('pointerup',2,280,false);
  assert.equal(screen.offsetHeight,300,'secondary finger must not resize or finish the primary gesture');
  assert.equal(saved.has('height'),false);
  fire('pointermove',1,240);assert.equal(screen.offsetHeight,340);
- fire('pointercancel',1,240);assert.equal(screen.offsetHeight,300);assert.equal('sized' in stage.dataset,false);assert.equal(attrs.get('aria-valuetext'),'Normal');assert.equal(saved.has('height'),false);
+ fire('pointercancel',1,240);assert.equal(screen.offsetHeight,300);assert.equal('sized' in stage.dataset,false);assert.equal(attrs.get('aria-valuetext'),'Normal, 300 pixels high');assert.equal(saved.has('height'),false);
  fire('pointerdown',3,200);fire('pointermove',3,260);fire('pointerup',3,260);
  assert.equal(screen.offsetHeight,360);assert.equal(saved.get('height'),360);
  fire('pointerdown',4,200);fire('pointermove',4,150);assert.equal(screen.offsetHeight,310);
@@ -2287,4 +2294,23 @@ test('Preview grip ignores secondary pointers and restores the committed layout 
  fullListeners.get('click')();assert.equal(screen.offsetHeight,800);fire('pointerup',7,250);
  fullListeners.get('click')();assert.equal(saved.get('height'),360,'fullscreen height must never become a resize preference');
  assert.equal(screen.offsetHeight,360);
+ key('Home');assert.equal(screen.offsetHeight,72);assert.equal(attrs.get('aria-valuenow'),'72');
+ key('End');assert.equal(screen.offsetHeight,576);assert.equal(attrs.get('aria-valuenow'),'576');
+ for(let id=8;id<=10;id++){fire('pointerdown',id,200);fire('pointerup',id,200);}
+ assert.equal(saved.get('height'),'');assert.equal(screen.offsetHeight,300);
+ normalShape(42,80);assert.equal(attrs.get('aria-valuemin'),'72');assert.equal(attrs.get('aria-valuemax'),'576');
+ assert.equal(attrs.get('aria-valuenow'),'72');assert.equal(attrs.get('aria-valuetext'),'Normal, 42 pixels high');assert.equal(saved.get('height'),'');
+ key('ArrowRight');assert.equal(screen.offsetHeight,96);key('Home');assert.equal(screen.offsetHeight,72);
+ for(let id=11;id<=13;id++){fire('pointerdown',id,200);fire('pointerup',id,200);}
+ normalShape(650,4);assert.equal(attrs.get('aria-valuenow'),'576');assert.equal(attrs.get('aria-valuetext'),'Normal, 650 pixels high');
+ key('ArrowLeft');assert.equal(screen.offsetHeight,552);key('End');assert.equal(screen.offsetHeight,576);
+ for(let id=14;id<=16;id++){fire('pointerdown',id,200);fire('pointerup',id,200);}
+ normalShape(300,16);fire('pointerdown',17,200);fire('pointermove',17,240);
+ assert.equal(screen.offsetHeight,340);
+ normalShape(420,8);fire('pointercancel',17,240);
+ assert.equal(screen.offsetHeight,420);assert.equal('sized' in stage.dataset,false);assert.equal(attrs.get('aria-valuenow'),'420');assert.equal(attrs.get('aria-valuetext'),'Normal, 420 pixels high');assert.equal(saved.get('height'),'');
+ fire('pointerdown',18,200);fire('pointermove',18,150);normalShape(42,80);fire('lostpointercapture',18,150);
+ assert.equal(screen.offsetHeight,42);assert.equal(attrs.get('aria-valuenow'),'72');assert.equal(attrs.get('aria-valuetext'),'Normal, 42 pixels high');assert.equal(saved.get('height'),'');
+ ctx.innerHeight=450;windowListeners.get('resize')();frame();
+ assert.equal(attrs.get('aria-valuemax'),'126');assert.equal(saved.get('height'),'');
 });
