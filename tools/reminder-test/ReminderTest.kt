@@ -62,7 +62,21 @@ fun main() {
     check("stale account alarm is rejected", !ReminderRules.notificationOwnerMatches("a", "family", true, "b"))
     check("scoped alarm while signed out is rejected", !ReminderRules.notificationOwnerMatches("a", "family", true, null))
     check("partial malformed scope is rejected", !ReminderRules.notificationOwnerMatches("a", null, true, "a"))
-    check("legacy alarm behavior is preserved", ReminderRules.notificationOwnerMatches(null, null, false, null))
+    check("legacy alarms ring generically signed out or signed in",
+        ReminderRules.notificationAccess(null, null, false, null) == ReminderRules.NotificationAccess.LEGACY_GENERIC &&
+        ReminderRules.notificationAccess(null, null, false, "a") == ReminderRules.NotificationAccess.LEGACY_GENERIC)
+    check("legacy alarms cannot authorize private details or record actions",
+        !ReminderRules.notificationOwnerMatches(null, null, false, null) &&
+        !ReminderRules.notificationOwnerMatches(null, null, false, "a"))
+    check("only matching scoped alarms permit content and actions",
+        ReminderRules.notificationAccess("a", "family", true, "a") == ReminderRules.NotificationAccess.SCOPED &&
+        ReminderRules.notificationAccess("a", "", true, "a") == ReminderRules.NotificationAccess.SCOPED)
+    check("other owners and malformed scopes never ring as generic",
+        ReminderRules.notificationAccess("a", "family", true, "b") == ReminderRules.NotificationAccess.REJECT &&
+        ReminderRules.notificationAccess("a", "family", true, null) == ReminderRules.NotificationAccess.REJECT &&
+        ReminderRules.notificationAccess("a", null, true, "a") == ReminderRules.NotificationAccess.REJECT &&
+        ReminderRules.notificationAccess(null, null, true, "a") == ReminderRules.NotificationAccess.REJECT &&
+        ReminderRules.notificationAccess("a", "family", false, "a") == ReminderRules.NotificationAccess.REJECT)
 
     val jan31 = noon(2026, 1, 31)
 

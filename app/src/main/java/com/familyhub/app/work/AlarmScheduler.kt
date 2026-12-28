@@ -349,12 +349,15 @@ object AlarmScheduler {
         return if (!uid.isNullOrBlank() && family != null) NavigationScope(uid, family) else null
     }
 
-    internal fun ownerMatches(intent: Intent): Boolean = ReminderRules.notificationOwnerMatches(
+    internal fun notificationAccess(intent: Intent): ReminderRules.NotificationAccess = ReminderRules.notificationAccess(
         intent.getStringExtra(MainActivity.EXTRA_ROUTE_UID),
         intent.getStringExtra(MainActivity.EXTRA_ROUTE_FAMILY),
         intent.hasExtra(MainActivity.EXTRA_ROUTE_UID) || intent.hasExtra(MainActivity.EXTRA_ROUTE_FAMILY),
         com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid
     )
+
+    internal fun ownerMatches(intent: Intent): Boolean =
+        notificationAccess(intent) == ReminderRules.NotificationAccess.SCOPED
 
     private fun pending(ctx: Context, code: Int, p: Planned?): PendingIntent {
         val intent = Intent(ctx, AlarmReceiver::class.java).apply {
@@ -381,7 +384,15 @@ object AlarmScheduler {
 /** Shows the notification when a medicine dose or a reminder is due. */
 class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
-        if (!Notifier.canPost(ctx) || !AlarmScheduler.ownerMatches(intent)) return
+        if (!Notifier.canPost(ctx)) return
+        when (AlarmScheduler.notificationAccess(intent)) {
+            ReminderRules.NotificationAccess.REJECT -> return
+            ReminderRules.NotificationAccess.LEGACY_GENERIC -> {
+                showLegacy(ctx, intent.getIntExtra(AlarmScheduler.EXTRA_CODE, 0))
+                return
+            }
+            ReminderRules.NotificationAccess.SCOPED -> Unit
+        }
         val kind = intent.getStringExtra(AlarmScheduler.EXTRA_KIND).orEmpty()
         if (kind == "medicine_check") {
             // Only remind again if the dose still is not marked as taken.
@@ -407,6 +418,20 @@ class AlarmReceiver : BroadcastReceiver() {
             return
         }
         show(ctx, intent)
+    }
+
+    /** Old alarms have no verifiable owner: ring without reading their stored path or showing private details. */
+    private fun showLegacy(ctx: Context, code: Int) {
+        Notifier.ensureChannels(ctx)
+        val builder = NotificationCompat.Builder(ctx, Notifier.CH_TIMED)
+            .setSmallIcon(android.R.drawable.ic_popup_reminder)
+            .setContentTitle("Timed reminder")
+            .setContentText("Open SARAH AI to check your reminders.")
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setContentIntent(Notifier.openApp(ctx, null, code))
+            .setAutoCancel(true)
+        post(ctx, code, builder)
     }
 
     private fun show(ctx: Context, intent: Intent) {
@@ -451,6 +476,10 @@ class AlarmReceiver : BroadcastReceiver() {
         }
         builder.addAction(0, "Snooze 10 min", actionIntent(ctx, intent, AlarmActionReceiver.ACTION_SNOOZE, code + 2))
 
+        post(ctx, code, builder)
+    }
+
+    private fun post(ctx: Context, code: Int, builder: NotificationCompat.Builder) {
         try {
             (ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(code, builder.build())
         } catch (e: SecurityException) {
@@ -482,6 +511,7 @@ class AlarmActionReceiver : BroadcastReceiver() {
     }
 
     override fun onReceive(ctx: Context, intent: Intent) {
+        // A legacy action may still be present on a notification displayed before this upgrade.
         if (!AlarmScheduler.ownerMatches(intent)) return
         val code = intent.getIntExtra(AlarmScheduler.EXTRA_CODE, 0)
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager

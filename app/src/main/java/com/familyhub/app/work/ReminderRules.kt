@@ -84,9 +84,19 @@ object ReminderRules {
         return generateSequence(first) { it.plusDays(1) }.takeWhile { !it.isAfter(last) }.toList()
     }
 
-    /** New alarms have an explicit owner. Legacy alarms did not carry scope and remain compatible. */
+    enum class NotificationAccess { SCOPED, LEGACY_GENERIC, REJECT }
+
+    /** Legacy alarms keep ringing, but cannot reveal record content or authorize record actions. */
+    fun notificationAccess(uid: String?, familyId: String?, hasScope: Boolean, currentUid: String?): NotificationAccess =
+        when {
+            !hasScope && uid == null && familyId == null -> NotificationAccess.LEGACY_GENERIC
+            hasScope && !uid.isNullOrBlank() && familyId != null && uid == currentUid -> NotificationAccess.SCOPED
+            else -> NotificationAccess.REJECT
+        }
+
+    /** Only a matching scoped alarm may read a record, show its details or perform an action. */
     fun notificationOwnerMatches(uid: String?, familyId: String?, hasScope: Boolean, currentUid: String?): Boolean =
-        !hasScope || (!uid.isNullOrBlank() && familyId != null && uid == currentUid)
+        notificationAccess(uid, familyId, hasScope, currentUid) == NotificationAccess.SCOPED
 
     /** "20261127" for the day that contains [t]. */
     fun dayKey(t: Long): String {
