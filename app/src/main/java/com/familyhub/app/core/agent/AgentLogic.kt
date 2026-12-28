@@ -80,6 +80,7 @@ object AgentLogic {
     }
 
     fun approve(t: Task, now: Long = 0L): Task {
+        if (t.state != TaskState.NEEDS_YOU) return t
         val i = t.current
         val s = t.steps.getOrNull(i) ?: return t
         if (s.state != StepState.NEEDS_APPROVAL) return t
@@ -88,6 +89,7 @@ object AgentLogic {
 
     /** The current step finished. A confirmation step only finishes with the person's own words about the service. */
     fun complete(t: Task, note: String = "", now: Long = 0L): Task {
+        if (t.state != TaskState.RUNNING) return t
         val i = t.current
         val s = t.steps.getOrNull(i) ?: return t
         if (s.state != StepState.RUNNING) return t
@@ -98,8 +100,10 @@ object AgentLogic {
     }
 
     fun fail(t: Task, why: String, now: Long = 0L): Task {
+        if (t.state != TaskState.RUNNING) return t
         val i = t.current
         val s = t.steps.getOrNull(i) ?: return t
+        if (s.state != StepState.RUNNING) return t
         return t.copy(steps = t.steps.toMutableList().also { it[i] = s.copy(state = StepState.FAILED, note = why) },
             state = TaskState.FAILED, updatedAt = now, result = why)
     }
@@ -114,7 +118,12 @@ object AgentLogic {
     }
 
     fun pause(t: Task, now: Long = 0L) = if (t.state in setOf(TaskState.RUNNING, TaskState.NEEDS_YOU, TaskState.DRAFT)) t.copy(state = TaskState.PAUSED, updatedAt = now) else t
-    fun resume(t: Task, now: Long = 0L) = if (t.state == TaskState.PAUSED) t.copy(state = TaskState.RUNNING, blocked = "", updatedAt = now) else t
+    fun resume(t: Task, now: Long = 0L): Task {
+        if (t.state != TaskState.PAUSED) return t
+        // Pausing does not grant approval. Restore the task state required to show its approval card.
+        val state = if (t.currentStep?.state == StepState.NEEDS_APPROVAL) TaskState.NEEDS_YOU else TaskState.RUNNING
+        return t.copy(state = state, blocked = "", updatedAt = now)
+    }
     fun cancel(t: Task, now: Long = 0L) = if (t.state == TaskState.DONE) t else t.copy(state = TaskState.CANCELLED, updatedAt = now)
 
     /** The ten task-centre statuses from the master spec (§D.21), derived from the stored state; nothing is invented. */

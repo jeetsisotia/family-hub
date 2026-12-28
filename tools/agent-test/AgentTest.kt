@@ -14,6 +14,7 @@ import com.familyhub.app.core.agent.AgentLogic.Task
 import com.familyhub.app.core.agent.AgentLogic.Cab
 import com.familyhub.app.core.agent.AgentLogic.Job
 import com.familyhub.app.ui.tools.ToolMath
+import com.familyhub.app.ui.tools.QrHandoff
 
 var fails = 0
 fun check(name: String, ok: Boolean) { println("CHECK $name: " + if (ok) "PASS" else "FAIL"); if (!ok) fails++ }
@@ -40,8 +41,29 @@ fun main() {
     check("trusted: book step waits for you", t.state == TaskState.NEEDS_YOU && t.currentStep?.kind == StepKind.BOOK)
     val paused = AgentLogic.pause(t)
     check("pause holds the task", AgentLogic.advance(paused, Mode.TRUSTED).state == TaskState.PAUSED)
-    check("resume continues", AgentLogic.resume(paused).state == TaskState.RUNNING)
-    t = AgentLogic.approve(t); t = AgentLogic.complete(t); t = AgentLogic.advance(t, Mode.TRUSTED)
+    check("paused task cannot be approved", AgentLogic.approve(paused) == paused)
+    val cancelledApproval = AgentLogic.cancel(paused)
+    check("cancelled task cannot be approved or resumed", AgentLogic.approve(cancelledApproval) == cancelledApproval &&
+        AgentLogic.resume(cancelledApproval) == cancelledApproval)
+    val resumedApproval = AgentLogic.resume(paused, 10L)
+    check("resume restores approval prompt and preserves the step", resumedApproval.state == TaskState.NEEDS_YOU &&
+        resumedApproval.steps == paused.steps && resumedApproval.updatedAt == 10L &&
+        AgentLogic.status(resumedApproval) == AgentLogic.TaskStatus.AWAITING_APPROVAL)
+    val blockedApproval = AgentLogic.block(t, "Paused by the emergency stop")
+    val resumedBlocked = AgentLogic.resume(blockedApproval)
+    check("resume from block clears reason but still requires approval", resumedBlocked.blocked.isEmpty() &&
+        resumedBlocked.state == TaskState.NEEDS_YOU && resumedBlocked.steps == t.steps)
+    check("advance cannot bypass resumed approval", AgentLogic.advance(resumedApproval, Mode.TRUSTED) == resumedApproval)
+    t = AgentLogic.approve(resumedApproval)
+    check("explicit approval allows progress", t.state == TaskState.RUNNING && t.currentStep?.state == StepState.RUNNING)
+    val pausedRunning = AgentLogic.pause(t)
+    val cancelledRunning = AgentLogic.cancel(t)
+    check("paused and cancelled running steps reject completion and failure",
+        AgentLogic.complete(pausedRunning, "done") == pausedRunning && AgentLogic.fail(pausedRunning, "failed") == pausedRunning &&
+        AgentLogic.complete(cancelledRunning, "done") == cancelledRunning && AgentLogic.fail(cancelledRunning, "failed") == cancelledRunning)
+    t = AgentLogic.resume(pausedRunning)
+    check("resume returns an approved running step to running", t.state == TaskState.RUNNING && t.steps == pausedRunning.steps)
+    t = AgentLogic.complete(t); t = AgentLogic.advance(t, Mode.TRUSTED)
     check("not done before you confirm the result", t.state != TaskState.DONE)
     t = AgentLogic.approve(t); t = AgentLogic.complete(t, "Uber showed: driver on the way")
     check("done only after confirmation step", t.state == TaskState.DONE && t.progress == 1f)
@@ -81,10 +103,33 @@ fun main() {
     check("checkout hands over", AgentLogic.handOver("https://shop.in/checkout", "") != null)
     check("ordinary page does not hand over", AgentLogic.handOver("https://news.in/a", "hello") == null)
 
+    // QR web handoff only exposes an explicitly chosen, syntactically valid HTTP(S) link.
+    check("QR HTTP(S) web links accepted", QrHandoff.canOpenWeb("https://example.org/path?a=1#top") &&
+        QrHandoff.canOpenWeb("HTTP://example.org:8080/a") && QrHandoff.canOpenWeb("http://[::1]/"))
+    check("QR custom schemes cannot masquerade as web links", listOf("httpsfake:payload", "http+app://example.org",
+        "intent://example.org", "upi://pay?pa=example", "javascript:alert(1)", "file:///tmp/a").none(QrHandoff::canOpenWeb))
+    check("QR malformed links are not offered", listOf("https", "https://", "http:example.org", "https:///path",
+        "https://example.org/invalid space", "https://example.org:99999", "https://example.org:0").none(QrHandoff::canOpenWeb))
+    check("QR URL userinfo that can obscure the actual host is refused",
+        !QrHandoff.canOpenWeb("https://trusted.example@other.example/path") &&
+        !QrHandoff.canOpenWeb("https://user:password@example.org/"))
+
     // Calculator
     check("2+3*4 = 14", ToolMath.eval("2+3×4") == 14.0)
     check("brackets", ToolMath.eval("(2+3)*4") == 20.0)
     check("power right-assoc", ToolMath.eval("2^3^2") == 512.0)
+    check("power before leading minus", ToolMath.eval("-2^2") == -4.0)
+    check("explicit negative base", ToolMath.eval("(-2)^2") == 4.0)
+    check("negative exponent", near(ToolMath.eval("2^-2"), 0.25))
+    check("signed right-associative exponent", near(ToolMath.eval("2^-2^2"), 0.0625))
+    check("signed factors keep normal multiplication and division", ToolMath.eval("-2^2*3") == -12.0 &&
+        ToolMath.eval("8/-2^2") == -2.0)
+    check("factorial binds before sign and power", ToolMath.eval("-3!^2") == -36.0)
+    check("lowercase signed scientific exponent", near(ToolMath.eval("2e+3"), 2000.0) &&
+        near(ToolMath.eval("2e-3"), 0.002))
+    val largeResult = ToolMath.format(ToolMath.eval("10^20"))
+    check("formatted large result can be chained", near(ToolMath.eval("$largeResult*2"), 2e20))
+    check("incomplete positive exponent remains an error", runCatching { ToolMath.eval("2e+") }.isFailure)
     check("percent", ToolMath.eval("50%") == 0.5)
     check("sin 30 deg", near(ToolMath.eval("sin(30)"), 0.5))
     check("sin pi rad", ToolMath.eval("sin(π)", radians = true) == 0.0)

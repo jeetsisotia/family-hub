@@ -130,10 +130,39 @@ for R in alerts insights import shopping health_hub transactions acct:none ccard
 # The tapped transaction is still what a cold start of the Transactions list shows (records follow, no fallback needed).
 deeplink transactions
 # The list opens in the Family space, where a private ("Only me") SMS record must NOT appear; Personal must show it.
-grep -q '1,234' d.xml && r=FAIL || r=PASS
+# Numeric bounds can contain "1,234" even on an empty list. Check UI text and accessibility labels.
+transaction_scope() {
+  python3 - "$1" <<'PY'
+import sys
+import xml.etree.ElementTree as ET
+
+def check_scope(root, scope):
+    # FinanceHome uses a single Family FilterChip. Its label never changes.
+    parents = {child: parent for parent in root.iter() for child in parent}
+    chips = [node for node in root.iter() if node.get("text") == "Family"]
+    if len(chips) != 1 or scope not in ("Family", "Personal"):
+        return False
+    chip = chips[0]
+    while chip is not None and chip.get("clickable") != "true":
+        chip = parents.get(chip)
+    if chip is None or chip.get("enabled") != "true":
+        return False
+    state = chip.get("checked") if chip.get("checkable") == "true" else chip.get("selected")
+    labels = [node.get(key, "").strip() for node in root.iter()
+              for key in ("text", "content-desc", "hint", "state-description")]
+    amount = any("1,234" in label for label in labels)
+    empty = "0 entries" in labels
+    print(f"INFO transactions: scope={scope} family={state} empty={empty} amount={amount}")
+    return ("Transactions" in labels and
+            (state == "true" and empty and not amount if scope == "Family"
+             else state == "false" and not empty and amount))
+
+sys.exit(0 if check_scope(ET.parse("d.xml").getroot(), sys.argv[1]) else 1)
+PY
+}
+transaction_scope Family && r=PASS || r=FAIL
 check "a cold-started Transactions list in the Family space does not show the private SMS record" $r
-tapfirst Family && sleep 4 && dump
-grep -q '1,234' d.xml && r=PASS || r=FAIL
+tapfirst Family && sleep 4 && dump && transaction_scope Personal && r=PASS || r=FAIL
 check "switching the cold-started Transactions list to Personal shows the persisted record (1,234)" $r
 adb shell input keyevent KEYCODE_HOME; adb shell input keyevent KEYCODE_SLEEP; sleep 2
 
@@ -173,6 +202,106 @@ sys.exit(0 if set(bi.split(","))<=set(ai.split(",")) and abs(float(at)-float(bt)
 PY
 check "financial consistency after offline recovery: earlier record ids kept, total rose by exactly ₹250.00 (before $LB, after $LA)" $r
 n8=$nba
+
+# A07: real native EMI reminders must not be canceled by another loan's equal-amount debit.
+# These two records live only in the throwaway SMS emulator account.
+loan_seed() {
+  curl -fsS -X PATCH -H "Authorization: Bearer owner" -H "Content-Type: application/json" \
+    -d "{\"fields\":{\"type\":{\"stringValue\":\"loan\"},\"title\":{\"stringValue\":\"$2\"},\"lender\":{\"stringValue\":\"$3\"},\"emiAmount\":{\"doubleValue\":8765},\"isDeleted\":{\"booleanValue\":false}}}" \
+    "http://localhost:8080/v1/projects/$PROJECT/databases/(default)/documents/users/$A/items/$1" >/dev/null
+}
+emi_active() {
+  # Only the current notification list (never posted/enqueued history); exact package and Java notification ID.
+  adb shell dumpsys notification --noredact 2>/dev/null | python3 -c '
+import re,sys
+mode=sys.argv[1]
+raw=sys.stdin.read()
+active=re.search(r"(?m)^[ \t]*Notification List:[ \t]*$",raw)
+if not active: sys.exit(1)
+section=raw[active.end():]
+boundary=re.search(r"(?m)^ {0,2}\S[^\n]*:[ \t]*$",section)
+if boundary: section=section[:boundary.start()]
+ident=0
+for c in "emi_due_qa_emi_b": ident=(31*ident+ord(c)) & 0xffffffff
+if ident>=2**31: ident-=2**32
+records=[]
+for rec in re.split(r"(?m)(?=^[ \t]*NotificationRecord\()",section):
+    header=rec.splitlines()[0] if rec else ""
+    if not re.search(r"\bpkg=com\.familyhub\.app(?:\s|,)",header) or "bank_transactions" not in rec: continue
+    if mode=="due":
+        if re.search(rf"\bid={ident}(?:\s|,)",header) and re.search(r"\btag=null(?:\s|,)",header) and "QA SBI loan EMI due" in rec: records.append(rec)
+    elif mode=="paid" and "EMI paid" in rec and "8,765" in rec: records.append(rec)
+if len(records)!=1: sys.exit(1)
+if mode=="due":
+    rec=records[0]
+    key=re.search(r"\bkey=([^\s,]+)",rec.splitlines()[0])
+    # Creation time identifies the original active record even on dumps without postTime.
+    stamp=re.search(r"\bpostTime=(\d+)\b",rec) or re.search(r"\bmCreationTimeMs=(\d+)\b",rec)
+    if not key or not stamp: sys.exit(1)
+    print(key.group(1)+"|"+stamp.group(0))' "$1"
+}
+sms_watermark() {
+  # Local debug emulator only: inspect the persisted current account mark, never modify preferences.
+  adb shell run-as "$PKG" cat shared_prefs/fh_sms.xml 2>/dev/null | python3 -c '
+import hashlib,sys,xml.etree.ElementTree as ET
+try:
+    root=ET.parse(sys.stdin).getroot()
+    owner=hashlib.sha256(sys.argv[1].encode()).hexdigest()
+    if root.findtext("./string[@name=\"owner_v2\"]")!=owner: sys.exit(1)
+    mark=root.find("./long[@name=\"last_v2:"+owner+"\"]")
+    if mark is None: sys.exit(1)
+    print(int(mark.get("value","")))
+except (ET.ParseError,ValueError): sys.exit(1)' "$A"
+}
+if loan_seed qa_emi_a "QA HDFC loan" "HDFC Bank" && loan_seed qa_emi_b "QA SBI loan" "SBI"; then
+  emibefore=$(docs "$A")
+  sms VM-SBIBNK "Dear Customer, EMI of Rs.8,765 for your loan a/c XX8765 is due on $DUE. Please maintain sufficient balance."
+  for i in $(seq 1 12); do emi_active due >/dev/null && break; sleep 3; done
+  emi_active due >/dev/null && [ "$emibefore" -ge 0 ] && [ "$(docs "$A")" = "$emibefore" ] && r=PASS || r=FAIL
+  check "a real loan B due SMS posts its own active native reminder without recording an expense" $r
+  due_seen=$(adb shell date +%s | tr -d '\r')
+  # The inbox rereads lastRead minus 60s, NOT wall time minus 60s. Advance a real worker
+  # beyond the previous due message using a harmless OTP; verify its persisted owner watermark.
+  # The OTP produces no expense. Normal replay during this worker is allowed.
+  if [[ "$due_seen" =~ ^[0-9]+$ ]]; then
+    min_mark=$(( (due_seen + 61) * 1000 ))
+    sleep 70
+    sms VM-HDFCBK "849216 is your OTP for a transaction of Rs.543.00. Do not share it."
+    watermark=""
+    for i in $(seq 1 12); do
+      watermark=$(sms_watermark) || watermark=""
+      [[ "$watermark" =~ ^[0-9]+$ ]] && [ "$watermark" -ge "$min_mark" ] && break
+      sleep 3
+    done
+    if [[ "$watermark" =~ ^[0-9]+$ ]] && [ "$watermark" -ge "$min_mark" ] && [ "$(docs "$A")" = "$emibefore" ]; then
+      check "owner SMS watermark advanced beyond original due message and 60s replay window without an expense" PASS
+      # Capture only after the earlier replay window has closed. Require an unchanged live
+      # record identity, not merely the same notification ID that cancel+repost could reuse.
+      previous=$(emi_active due) || previous=""
+      sleep 3
+      stable=$(emi_active due) || stable=""
+      if [ -n "$previous" ] && [ "$stable" = "$previous" ]; then
+        sms VM-HDFCBK "Rs.8765.00 debited from A/c XX4567 towards EMI for loan a/c XX4568"
+        for i in $(seq 1 12); do emi_active paid && [ "$(docs "$A")" = $((emibefore + 1)) ] && break; sleep 3; done
+        # The fresh native EMI-paid announcement proves the worker processed the debit through its notification phase.
+        emi_active paid && [ "$(docs "$A")" = $((emibefore + 1)) ] && r=PASS || r=FAIL
+        check "equal EMI debit produced exactly one persisted private transaction and native payment notification" $r
+        sleep 5
+        after=$(emi_active due) || after=""
+        [ -n "$after" ] && [ "$after" = "$previous" ] && r=PASS || r=FAIL
+        check "same-amount EMI debit from another bank preserved loan B original native due reminder" $r
+      else
+        check "loan B live reminder identity stable before debit" FAIL
+      fi
+    else
+      check "owner SMS watermark advanced beyond original due message and 60s replay window without an expense" FAIL
+    fi
+  else
+    check "device clock available for SMS replay-window verification" FAIL
+  fi
+else
+  check "seed two independent synthetic private loans with the same EMI" FAIL
+fi
 
 # Reboot: after the phone restarts (no app opened), a new bank SMS is still added once, and nothing earlier is duplicated.
 # The test install is marked by the SMS e2e setup, so every process start uses the local emulators (FamilyHubApplication).

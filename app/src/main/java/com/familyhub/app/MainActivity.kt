@@ -96,6 +96,8 @@ class MainActivity : FragmentActivity() {
     companion object {
         /** Screen to open, set by notifications (for example "health_hub" or "import"). */
         const val EXTRA_ROUTE = "open_route"
+        const val EXTRA_ROUTE_UID = "open_route_uid"
+        const val EXTRA_ROUTE_FAMILY = "open_route_family"
         val pendingRoute = androidx.compose.runtime.mutableStateOf<com.familyhub.app.ui.navigation.PendingNavigationRequest?>(null)
     }
 
@@ -107,10 +109,21 @@ class MainActivity : FragmentActivity() {
         )
     }
 
+    private fun enqueueExternalRoute(source: Intent?) {
+        val intent = source ?: return
+        val route = intent.getStringExtra(EXTRA_ROUTE) ?: return
+        val request = com.familyhub.app.ui.navigation.PendingNavigationRequest.fromExternal(
+            route, intent.getStringExtra(EXTRA_ROUTE_UID), intent.getStringExtra(EXTRA_ROUTE_FAMILY),
+            intent.hasExtra(EXTRA_ROUTE_UID) || intent.hasExtra(EXTRA_ROUTE_FAMILY),
+            activeNavigationScope, System.nanoTime()
+        ) ?: return
+        pendingRoute.value = request
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        intent.getStringExtra(EXTRA_ROUTE)?.let(::enqueueRoute)
+        enqueueExternalRoute(intent)
         takeSharedText(intent)
     }
 
@@ -146,7 +159,7 @@ class MainActivity : FragmentActivity() {
         if (savedInstanceState == null) com.familyhub.app.core.theme.Haptics.tick(this)
         enableEdgeToEdge()
         if (savedInstanceState == null) {
-            intent?.getStringExtra(EXTRA_ROUTE)?.let(::enqueueRoute)
+            enqueueExternalRoute(intent)
             takeSharedText(intent)
         }
         com.familyhub.app.ui.home.Space.load(this)
@@ -367,13 +380,21 @@ class MainActivity : FragmentActivity() {
                         }
                     }
                     // Invalidate the launcher summary before another account or family becomes visible.
-                    LaunchedEffect(uid, activeFamilyId, myStatus) {
-                        com.familyhub.app.widget.HomeWidgets.setScope(context, uid, activeFamilyId.takeIf { myStatus == "ACTIVE" })
+                    val widgetScope = CallSessions.widgetScopes.collectAsState().value
+                    val widgetReady = widgetScope?.uid == uid && widgetScope?.familyId == activeFamilyId &&
+                        com.familyhub.app.widget.WidgetPrivacy.summaryReady(
+                        profileResolved, myStatus == "ACTIVE", activeFamilyId,
+                        listOf(itemRecsLoaded != null, eventRecsLoaded != null, expenseRecsLoaded != null,
+                            taskRecsLoaded != null, tripRecsLoaded != null)
+                    )
+                    // Initial merged emissions are not proof of server completeness; headings qualify available data.
+                    LaunchedEffect(uid, activeFamilyId, myStatus, profileResolved) {
+                        com.familyhub.app.widget.HomeWidgets.setScope(context, uid, activeFamilyId.takeIf { profileResolved && myStatus == "ACTIVE" })
                     }
-                    LaunchedEffect(uid, activeFamilyId, myStatus, recordData) {
-                        if (myStatus != "ACTIVE" || activeFamilyId.isBlank()) return@LaunchedEffect
+                    LaunchedEffect(uid, activeFamilyId, widgetScope, widgetReady, recordData) {
+                        if (!widgetReady) return@LaunchedEffect
                         kotlinx.coroutines.delay(1_500)
-                        runCatching { com.familyhub.app.widget.HomeWidgets.publish(context, uid, activeFamilyId, recordData) }
+                        runCatching { com.familyhub.app.widget.HomeWidgets.publish(context, uid, activeFamilyId, recordData, widgetScope) }
                     }
 
                     // Exact-time alarms for medicines and reminders follow the records.

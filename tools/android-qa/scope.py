@@ -49,7 +49,7 @@ def targeted(changed, base_src):
     if not app:
         return [], set(), "no Android code changed: nothing to test"
     shared = [c for c in app if c.startswith(SHARED_TOOLS)] + [c for c in app if SHARED.match(c) and not c.startswith(APP_KT)]
-    other_native = [c for c in app if not c.startswith(APP_KT) and c not in shared]   # resources, assets, gradle...: widen
+    other_native = [c for c in app if (not c.startswith(APP_KT) or not c.endswith(".kt")) and c not in shared]  # resources, Java, assets, gradle: widen
     shared += other_native
     kt = [c for c in app if c.startswith(APP_KT) and c.endswith(".kt")]
     routes, why, quiet = set(), {}, []
@@ -61,8 +61,12 @@ def targeted(changed, base_src):
         impacted = set(res["routes"])
     except Exception as e:   # analysis failure never narrows the run: use the folder rules
         print(f"impact analysis unavailable ({type(e).__name__}: {e}); falling back to workspace-group rules")
-        groups = {g for c in kt for f, g in FOLDER_GROUP.items() if f"/{f}/" in c}
-        shared += [] if groups else kt
+        groups = set()
+        for c in kt:
+            matched = {g for f, g in FOLDER_GROUP.items() if c.startswith(APP_KT + f + "/")}
+            groups |= matched
+            if not matched:
+                shared.append(c)
         impacted = {r["route"] for r in M if r["group"] in groups}
         routes |= impacted
     if kt and not (impacted or quiet or shared):
@@ -74,6 +78,22 @@ def targeted(changed, base_src):
     areas = {"*"} if shared else groups_hit
     note = f"targeted: {len(impacted)} route(s) reached by the change, shared={'yes (' + str(len(shared)) + ' file(s))' if shared else 'no'}, quiet={len(quiet)}"
     return sorted(routes), areas, note
+
+
+def e2e_selection(areas):
+    if "*" in areas:
+        return "all"
+    if not areas:
+        return "skip"
+    import subprocess
+    joined = ",".join(sorted(areas))
+    listed = subprocess.run([sys.executable, str(HERE / "e2e.py"), "--list", "--areas", joined],
+                            capture_output=True, text=True)
+    # An empty successful listing means no scenarios. A failed listing is NOT
+    # proof that no tests are needed; fail the planning job rather than skip.
+    if listed.returncode != 0:
+        raise RuntimeError(f"E2E scenario listing failed (exit {listed.returncode}): {listed.stderr.strip()}")
+    return joined if listed.stdout.split() else "skip"
 
 
 def main():
@@ -92,14 +112,7 @@ def main():
     for i in range(shards):
         (HERE / f"routes-{i+1}.txt").write_text("\n".join(routes[i::shards]) + ("\n" if routes[i::shards] else ""))
     print(f"count={len(routes)}")
-    if "*" in areas:
-        print("e2e=all")
-    elif areas:
-        import subprocess
-        listed = subprocess.run([sys.executable, str(HERE / "e2e.py"), "--list", "--areas", ",".join(sorted(areas))], capture_output=True, text=True).stdout.split()
-        print("e2e=" + ",".join(sorted(areas)) if listed else "e2e=skip")
-    else:
-        print("e2e=skip")
+    print("e2e=" + e2e_selection(areas))
 
 
 if __name__ == "__main__":

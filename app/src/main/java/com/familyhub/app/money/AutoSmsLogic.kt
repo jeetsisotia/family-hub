@@ -150,9 +150,41 @@ object AutoSmsLogic {
         }.singleOrNull()
     }
 
-    /** An EMI of [amount] is already paid when a matching debit falls in the 25 days before its due date (or after). */
-    fun emiAlreadyPaid(amount: Double, dueMillis: Long, debits: List<Pair<Double, Long>>): Boolean =
-        debits.any { (a, at) -> kotlin.math.abs(a - amount) <= 1.0 && at in (dueMillis - 25L * 86_400_000L)..(dueMillis + 5L * 86_400_000L) }
+    /**
+     * Suppress a due reminder only for a posted installment payment of this saved loan, in the same space.
+     * Preserve the existing amount tolerance and date window; an equal unrelated debit is not payment evidence.
+     */
+    fun emiAlreadyPaid(
+        loan: Map<String, Any?>, amount: Double, dueMillis: Long,
+        history: List<Map<String, Any?>>, savedLoans: List<Map<String, Any?>>
+    ): Boolean {
+        val loanId = Ledger.id(loan)
+        val title = (loan["title"] as? String).orEmpty()
+        val personal = Ledger.isPersonal(loan)
+        if (loanId.isBlank() || !amount.isFinite() || amount <= 0.0) return false
+        // Older EMI entries may use the loan title instead of its id. Only accept that link when unambiguous.
+        val legacyTitleMatch = title.isNotBlank() && savedLoans.singleOrNull {
+            Ledger.live(it) && Ledger.type(it) == "LOAN" && Ledger.isPersonal(it) == personal && it["title"] == title
+        }?.let(Ledger::id) == loanId
+        return history.any { payment ->
+            val linkedId = (payment["loanId"] as? String).orEmpty()
+            val sameLoan = if (linkedId.isNotBlank()) linkedId == loanId
+                else legacyTitleMatch && payment["loan"] == title
+            val at = (payment["dateMillis"] as? Number)?.toLong() ?: return@any false
+            sameLoan && Ledger.isPersonal(payment) == personal && Ledger.type(payment) == "EMI" &&
+                Ledger.isPosted(payment) && (payment["mergedInto"] as? String).isNullOrBlank() &&
+                (payment["loanEvent"] as? String).isNullOrBlank() && payment["isRefund"] != true &&
+                kotlin.math.abs(Ledger.amount(payment) - amount) <= 1.0 &&
+                at in (dueMillis - 25L * 86_400_000L)..(dueMillis + 5L * 86_400_000L)
+        }
+    }
+
+    /** A queued SMS notice is suppressed only by linked posted payment proof for its real due date.
+     * An overdue SMS with no due date may still warn, but today's date cannot establish its installment.
+     */
+    fun shouldNotifyEmiDue(loan: Map<String, Any?>, amount: Double, knownDueMillis: Long?,
+                           persistedHistory: List<Map<String, Any?>>, savedLoans: List<Map<String, Any?>>): Boolean =
+        knownDueMillis == null || !emiAlreadyPaid(loan, amount, knownDueMillis, persistedHistory, savedLoans)
 
     fun emiNotificationId(loanId: String) = ("emi_due_" + loanId).hashCode()
 

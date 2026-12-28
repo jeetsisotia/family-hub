@@ -50,6 +50,20 @@ data class PendingNavigationRequest(
         if (scope == null) copy(scope = current) else this
 
     fun canOpen(current: NavigationScope): Boolean = scope == current
+
+    companion object {
+        /** A producer-scoped intent never falls back to the viewer's account/family.
+         * Legacy shortcuts without scope retain their existing behavior; malformed scope is rejected.
+         * Scope matching is a navigation guard, not record authorization.
+         */
+        fun fromExternal(route: String, uid: String?, familyId: String?, hasScope: Boolean,
+                         current: NavigationScope?, requestId: Long): PendingNavigationRequest? {
+            if (route.isBlank()) return null
+            if (!hasScope) return PendingNavigationRequest(route, current, requestId)
+            if (uid.isNullOrBlank() || familyId == null) return null
+            return PendingNavigationRequest(route, NavigationScope(uid, familyId), requestId)
+        }
+    }
 }
 
 /** One immutable trail for the visible destination and its Back history. */

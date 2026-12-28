@@ -66,13 +66,18 @@ class AuthRepository @Inject constructor(
             observedCallFamily = null
             if (account != null) {
                 callProfileListener = firestore.collection("users").document(account.uid)
-                    .addSnapshotListener { snapshot, error ->
+                    .addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
                         synchronized(callObservationLock) {
                             if (observedCallAccount !== account || !CallSessions.isCurrentAccount(account)) return@addSnapshotListener
-                            val familyId = if (error == null) {
-                                runCatching { snapshot?.getString("activeFamilyId").orEmpty() }.getOrDefault("")
-                            } else ""
+                            val selectedFamily = if (error == null) {
+                                runCatching { snapshot?.getString("activeFamilyId") }.getOrNull()
+                            } else null
+                            val familyId = selectedFamily.orEmpty()
                             val observation = CallSessions.observeFamily(account, familyId)
+                            CallSessions.observeNotificationProfile(account, selectedFamily.takeIf {
+                                snapshot != null && snapshot.exists() && !snapshot.metadata.isFromCache &&
+                                    !snapshot.metadata.hasPendingWrites()
+                            })
                             if (observedCallFamily !== observation) {
                                 callMemberListener?.remove()
                                 callMemberListener = null
