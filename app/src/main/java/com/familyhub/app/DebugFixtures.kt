@@ -47,18 +47,15 @@ internal object DebugFixtures {
      * existing, NON-exported [AlarmActionReceiver] (an app may always call its own receivers). [path] is the synthetic medicine
      * document (a missing one makes the write fail, so the notification must stay).
      */
-    private var preparedDose: Intent? = null
-
     /** Test identity and scope must be genuinely observed by the production account/family observer. */
-    private suspend fun awaitH2Scope(uid: String, familyId: String) {
-        withTimeout(20_000L) {
+    private suspend fun awaitH2Scope(uid: String, familyId: String, timeoutMillis: Long = 20_000L) {
+        withTimeout(timeoutMillis) {
             while (CallSessions.notificationFamilyId(uid) != familyId) delay(100)
         }
     }
 
     /** Prepare one real producer-scoped action without sending it (allows QA to switch family first). */
-    suspend fun h2Prepare(ctx: Context, path: String, slot: String, uid: String, familyId: String) {
-        preparedDose = null
+    private suspend fun h2Prepare(ctx: Context, path: String, slot: String, uid: String, familyId: String): Intent {
         val prefix = "users/$uid/items/qa_"
         require(path.startsWith(prefix) && '/' !in path.removePrefix(prefix)) { "Synthetic medicine path required" }
         awaitH2Scope(uid, familyId)
@@ -81,22 +78,29 @@ internal object DebugFixtures {
             .addAction(0, "QA fixture Taken", action)
             .build()
         nm.notify(H2_CODE, n)
-        preparedDose = actionIntent
         android.util.Log.i("QA-H2", "QA_H2_PREPARED")
+        return actionIntent
     }
 
-    /** Wait for the intended current real scope, then replay the originally captured producer intent unchanged. */
-    suspend fun h2Fire(ctx: Context, uid: String, currentFamily: String) {
-        awaitH2Scope(uid, currentFamily)
-        val intent = checkNotNull(preparedDose) { "No staged synthetic dose in this process" }
-        preparedDose = null
-        ctx.sendBroadcast(intent)
+    private fun h2Fire(ctx: Context, original: Intent) {
+        ctx.sendBroadcast(original)
         android.util.Log.i("QA-H2", "QA_H2_FIRED")
     }
 
     suspend fun h2Taken(ctx: Context, path: String, slot: String, uid: String, familyId: String) {
-        h2Prepare(ctx, path, slot, uid, familyId)
-        h2Fire(ctx, uid, familyId)
+        val original = h2Prepare(ctx, path, slot, uid, familyId)
+        awaitH2Scope(uid, familyId)
+        h2Fire(ctx, original)
+    }
+
+    /** Stay in the original activity/process while the harness changes the real emulator profile. */
+    suspend fun h2FamilySwitch(ctx: Context, path: String, slot: String, uid: String, familyId: String, switchTo: String) {
+        require(switchTo != familyId && switchTo.isNotBlank()) { "A different synthetic family is required" }
+        val original = h2Prepare(ctx, path, slot, uid, familyId)
+        android.util.Log.i("QA-H2", "QA_H2_SWITCH_WAIT")
+        awaitH2Scope(uid, switchTo, 75_000L)
+        android.util.Log.i("QA-H2", "QA_H2_SWITCH_VERIFIED")
+        h2Fire(ctx, original) // original producer extras are never rewritten
     }
 
     /**

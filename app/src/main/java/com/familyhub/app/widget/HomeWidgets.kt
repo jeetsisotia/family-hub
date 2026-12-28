@@ -10,6 +10,7 @@ import android.view.View
 import android.widget.RemoteViews
 import com.familyhub.app.MainActivity
 import com.familyhub.app.R
+import com.familyhub.app.calling.CallSessions
 import com.familyhub.app.ui.modules.AlertItem
 import com.familyhub.app.ui.hub.homeSpaceRecords
 import com.familyhub.app.ui.modules.allAlerts
@@ -39,19 +40,18 @@ object HomeWidgets {
         prefs(ctx).getBoolean("private:$owner", true)
     } ?: true
 
-    fun setPrivate(ctx: Context, on: Boolean) {
-        val owner = signedInUid()?.let(WidgetPrivacy::owner) ?: return
+    fun setPrivate(ctx: Context, on: Boolean) = CallSessions.withNotificationLock {
+        val owner = signedInUid()?.let(WidgetPrivacy::owner) ?: return@withNotificationLock
         prefs(ctx).edit().putBoolean("private:$owner", on).apply()
         refresh(ctx)
     }
 
-    @Synchronized
-    fun setScope(ctx: Context, uid: String?, familyId: String?) {
+    fun setScope(ctx: Context, uid: String?, familyId: String?) = CallSessions.withNotificationLock {
         val p = prefs(ctx)
         val owner = uid?.takeIf { it == signedInUid() }?.let(WidgetPrivacy::owner)
         val family = familyId?.takeIf { owner != null }?.let(WidgetPrivacy::family)
         val hasLegacy = p.contains("overviewHead") && p.getString(OWNER, null) == null
-        if (!hasLegacy && p.getString(OWNER, null) == owner && p.getString(FAMILY, null) == family) return
+        if (!hasLegacy && p.getString(OWNER, null) == owner && p.getString(FAMILY, null) == family) return@withNotificationLock
         val edit = p.edit().putString(OWNER, owner).putString(FAMILY, family)
         SUMMARY.forEach { edit.remove(it) }
         edit.apply()
@@ -79,45 +79,68 @@ object HomeWidgets {
     }
 
     /** Writes only the active family's shared snapshot. Widgets never fetch records themselves. */
-    @Synchronized
-    fun publish(ctx: Context, uid: String, familyId: String, data: Map<String, List<Map<String, Any?>>>) {
-        val owner = WidgetPrivacy.owner(uid) ?: return
-        val family = WidgetPrivacy.family(familyId) ?: return
+    fun publish(ctx: Context, uid: String, familyId: String, data: Map<String, List<Map<String, Any?>>>,
+                expectedScope: CallSessions.WidgetScope?) = CallSessions.withNotificationLock {
         val p = prefs(ctx)
-        if (signedInUid() != uid || p.getString(OWNER, null) != owner || p.getString(FAMILY, null) != family) return
+        val verifiedFamily = CallSessions.notificationFamilyId(uid)
+        if (expectedScope == null || expectedScope.uid != uid || expectedScope.familyId != familyId ||
+            CallSessions.widgetScopes.value != expectedScope || signedInUid() != uid || verifiedFamily != familyId ||
+            !WidgetPrivacy.canShow(p.getString(OWNER, null), p.getString(FAMILY, null), uid, verifiedFamily)) return@withNotificationLock
         val shared = homeSpaceRecords(data, familyView = true)
         val (oh, ol) = overviewLines(allAlerts(shared), System.currentTimeMillis())
         val shop = com.familyhub.app.ui.modules.ShoppingModule
         val (sh, sl) = shoppingLines(com.familyhub.app.ui.modules.recordsFor(shop, shared[shop.collection].orEmpty()))
+        // Account replacement can precede its auth listener callback; fail closed before committing.
+        if (signedInUid() != uid || CallSessions.notificationFamilyId(uid) != familyId ||
+            CallSessions.widgetScopes.value != expectedScope) return@withNotificationLock
         p.edit().putString("overviewHead", oh).putString("overview", ol.joinToString("\n"))
             .putString("shopHead", sh).putString("shop", sl.joinToString("\n"))
             .putLong("at", System.currentTimeMillis()).apply()
         refresh(ctx)
     }
 
-    fun refresh(ctx: Context) {
+    /** Scope transition or process restart: old summaries are not carried into a new proof lifetime. */
+    fun refreshForScopeChange(ctx: Context) = CallSessions.withNotificationLock {
+        val edit = prefs(ctx).edit()
+        SUMMARY.forEach { edit.remove(it) }
+        edit.apply()
+        refresh(ctx)
+    }
+
+    fun refresh(ctx: Context) = CallSessions.withNotificationLock {
         val m = AppWidgetManager.getInstance(ctx)
         m.getAppWidgetIds(ComponentName(ctx, FamilyOverviewWidget::class.java)).forEach { render(ctx, m, it, shopping = false) }
         m.getAppWidgetIds(ComponentName(ctx, ShoppingWidget::class.java)).forEach { render(ctx, m, it, shopping = true) }
     }
 
-    @Synchronized
-    fun render(ctx: Context, m: AppWidgetManager, id: Int, shopping: Boolean) {
+    fun render(ctx: Context, m: AppWidgetManager, id: Int, shopping: Boolean) = CallSessions.withNotificationLock {
         val p = prefs(ctx)
         val uid = signedInUid()
-        val permitted = WidgetPrivacy.canShow(p.getString(OWNER, null), p.getString(FAMILY, null), uid)
+        val verifiedFamily = uid?.let { CallSessions.notificationFamilyId(it) }
+        val permitted = WidgetPrivacy.canShow(p.getString(OWNER, null), p.getString(FAMILY, null), uid, verifiedFamily)
         val head = (if (permitted) p.getString(if (shopping) "shopHead" else "overviewHead", null) else null)
             ?: "Open SARAH AI"
         val body = if (!permitted || isPrivate(ctx, uid)) "" else p.getString(if (shopping) "shop" else "overview", "").orEmpty()
         val v = RemoteViews(ctx.packageName, R.layout.widget_family)
         v.setTextViewText(R.id.widget_title, if (shopping) "Shopping" else com.familyhub.app.core.brand.Brand.NAME)
-        val stillCurrent = signedInUid() == uid
+        val stillCurrent = permitted && signedInUid() == uid && uid != null &&
+            CallSessions.notificationFamilyId(uid) == verifiedFamily
         v.setTextViewText(R.id.widget_head, if (stillCurrent) head else "Open SARAH AI")
         v.setTextViewText(R.id.widget_body, if (stillCurrent) body else "")
         v.setViewVisibility(R.id.widget_body, if (!stillCurrent || body.isBlank()) View.GONE else View.VISIBLE)
+        val route = if (shopping) "shopping" else "alerts"
         val open = Intent(ctx, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            putExtra(MainActivity.EXTRA_ROUTE, if (shopping) "shopping" else "alerts")
+            val identity = android.net.Uri.Builder().scheme("sarah-widget").authority("open").appendPath(route)
+            if (stillCurrent && uid != null && verifiedFamily != null) {
+                putExtra(MainActivity.EXTRA_ROUTE, route)
+                putExtra(MainActivity.EXTRA_ROUTE_UID, uid)
+                putExtra(MainActivity.EXTRA_ROUTE_FAMILY, verifiedFamily)
+                identity.appendPath(uid).appendPath(verifiedFamily)
+            } else {
+                identity.appendPath("generic")
+            }
+            data = identity.build()
         }
         v.setOnClickPendingIntent(R.id.widget_root, PendingIntent.getActivity(ctx, if (shopping) 5102 else 5101, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
         m.updateAppWidget(id, v)

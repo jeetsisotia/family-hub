@@ -63,11 +63,42 @@ object CallSessions {
         redactNotificationContents() // Existing notifications after process restart have no live proof.
     }
 
-    /** Serialize the final notification decision/post against observed auth/family invalidation. */
+    /** Serialize final scoped notification and launcher publication against observed invalidation. */
     fun withNotificationLock(block: () -> Unit) = synchronized(lock) { block() }
 
+    data class WidgetScope(val uid: String, val familyId: String, val generation: Long)
+    private var widgetGeneration = 0L
+    private val _widgetScopes = MutableStateFlow<WidgetScope?>(null)
+    val widgetScopes: StateFlow<WidgetScope?> = _widgetScopes.asStateFlow()
+    private var widgetRefresher: (() -> Unit)? = null
+
+    /** Process-owned refresh also masks launcher RemoteViews left behind by an earlier process. */
+    fun installWidgetRefresher(refresher: () -> Unit) = synchronized(lock) {
+        widgetRefresher = refresher
+        updateWidgetScope()
+        runCatching { refresher() }
+        Unit
+    }
+
+    private fun updateWidgetScope() {
+        val uid = accountToken?.uid
+        val family = uid?.let { notificationFamilyId(it) }?.takeIf { it.isNotBlank() }
+        val previous = _widgetScopes.value
+        if (uid == null || family == null) {
+            if (previous == null) return
+            _widgetScopes.value = null
+        } else {
+            if (previous != null && previous.uid == uid && previous.familyId == family) return
+            // A revoke and re-grant of the same family must request fresh publication even if UI
+            // collection conflates the intervening null state.
+            _widgetScopes.value = WidgetScope(uid, family, ++widgetGeneration)
+        }
+        runCatching { widgetRefresher?.invoke() }
+    }
+
     private fun redactNotificationContents() {
-        // A platform failure must not prevent account or family invalidation.
+        // Platform failures must not prevent account or family invalidation.
+        updateWidgetScope()
         runCatching { notificationRedactor?.invoke() }
     }
 
@@ -164,6 +195,7 @@ object CallSessions {
             val previous = verifiedNotificationFamily
             verifiedNotificationFamily = confirmedFamilyId?.takeIf { pendingChange == null && it == familyId }
             if (previous != null && previous != verifiedNotificationFamily) redactNotificationContents()
+            updateWidgetScope()
         }
     }
 
@@ -206,6 +238,7 @@ object CallSessions {
         } else {
             accessAllowed = true
             if (current == null && pendingChange == null && familyId.isNotBlank()) current = Lease(account, familyId)
+            updateWidgetScope()
         }
     }
 

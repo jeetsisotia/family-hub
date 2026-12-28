@@ -135,7 +135,7 @@ class DemoActivity : FragmentActivity() {
         // QA only (debug builds, store=emulator, opt-in extras; see DebugFixtures): live_modules=1 makes the generic module screens follow
         // the test database instead of sample data (S1); ai_script=expense40 shows one fixed expense card with no AI service (F6);
         // h2=<medicine path> + h2_slot presses the real "Taken" action on a made-up dose notification (H2);
-        // h2_prepare and h2_fire retain the original scoped action across a synthetic family switch. Never reachable in release:
+        // h2_prepare and h2_switch_to retain the original scoped action in one activity across a synthetic family switch. Never reachable in release:
         // every flag needs BuildConfig.DEBUG, and this activity can be started only by the test shell (DUMP permission).
         val liveModules = BuildConfig.DEBUG && store == "emulator" && intent.getStringExtra("live_modules") == "1"
         val aiScript = if (BuildConfig.DEBUG && store == "emulator") intent.getStringExtra("ai_script") else null
@@ -145,8 +145,8 @@ class DemoActivity : FragmentActivity() {
         if (BuildConfig.DEBUG && store == "emulator" && intent.getStringExtra("auth") == "emulator") {
             val h2Path = if (BuildConfig.DEBUG && store == "emulator") intent.getStringExtra("h2") else null
             val h2Prepare = if (BuildConfig.DEBUG && store == "emulator") intent.getStringExtra("h2_prepare") else null
-            val h2Fire = BuildConfig.DEBUG && store == "emulator" && intent.getStringExtra("h2_fire") == "1"
-            if (!h2Path.isNullOrBlank() || !h2Prepare.isNullOrBlank() || h2Fire) {
+            val h2SwitchTo = if (BuildConfig.DEBUG && store == "emulator") intent.getStringExtra("h2_switch_to") else null
+            if (!h2Path.isNullOrBlank() || !h2Prepare.isNullOrBlank()) {
                 val uid = testUid()
                 val family = (if (BuildConfig.DEBUG && store == "emulator") intent.getStringExtra("h2_family") else null) ?: DemoData.FAMILY
                 val slot = (if (BuildConfig.DEBUG && store == "emulator") intent.getStringExtra("h2_slot") else null) ?: "20000101_0800"
@@ -156,8 +156,8 @@ class DemoActivity : FragmentActivity() {
                     try {
                         when {
                             BuildConfig.DEBUG && !h2Path.isNullOrBlank() -> DebugFixtures.h2Taken(this@DemoActivity, h2Path, slot, uid, family)
-                            BuildConfig.DEBUG && !h2Prepare.isNullOrBlank() -> DebugFixtures.h2Prepare(this@DemoActivity, h2Prepare, slot, uid, family)
-                            BuildConfig.DEBUG && h2Fire -> DebugFixtures.h2Fire(this@DemoActivity, uid, family)
+                            BuildConfig.DEBUG && !h2Prepare.isNullOrBlank() && !h2SwitchTo.isNullOrBlank() -> DebugFixtures.h2FamilySwitch(this@DemoActivity, h2Prepare, slot, uid, family, h2SwitchTo)
+                            else -> error("A different synthetic family is required for H2 prepare")
                         }
                     } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
                         android.util.Log.e("QA-H2", "QA_H2_FAILED: verified scope timeout")

@@ -66,11 +66,15 @@ fun main() {
     expect(!SmsConsent.canRead(null, "Aa", null, "original"), "Revoking access ends an in-progress SMS read")
 
     val widgetFamily = WidgetPrivacy.family("selected-family")
-    expect(WidgetPrivacy.canShow(smsOwner, widgetFamily, "Aa"), "The launcher can show the current owner's scoped summary")
-    expect(!WidgetPrivacy.canShow(smsOwner, widgetFamily, "BB"), "A different account never sees a previous launcher summary")
-    expect(!WidgetPrivacy.canShow(smsOwner, widgetFamily, null), "The launcher masks family data at sign-out")
-    expect(!WidgetPrivacy.canShow(null, null, "Aa"), "Legacy scope-free snapshots on disk never render")
-    expect(!WidgetPrivacy.canShow(smsOwner, null, "Aa"), "An inactive family cannot expose an older summary")
+    expect(WidgetPrivacy.canShow(smsOwner, widgetFamily, "Aa", "selected-family"), "The launcher can show the current owner's verified family summary")
+    expect(!WidgetPrivacy.canShow(smsOwner, widgetFamily, "BB", "selected-family"), "A different account never sees a previous launcher summary")
+    expect(!WidgetPrivacy.canShow(smsOwner, widgetFamily, null, "selected-family"), "The launcher masks family data at sign-out")
+    expect(!WidgetPrivacy.canShow(null, null, "Aa", "selected-family"), "Legacy scope-free snapshots on disk never render")
+    expect(!WidgetPrivacy.canShow(smsOwner, null, "Aa", "selected-family"), "An inactive family cannot expose an older summary")
+    expect(!WidgetPrivacy.canShow(smsOwner, widgetFamily, "Aa", "other-family"), "Same account switching families masks the old summary")
+    expect(!WidgetPrivacy.canShow(smsOwner, widgetFamily, "Aa", null), "Cold start or lost proof masks persisted details")
+    expect(!WidgetPrivacy.canShow(smsOwner, widgetFamily, "Aa", ""), "Verified personal scope is not family-widget authorization")
+    expect(WidgetPrivacy.canShow(smsOwner, WidgetPrivacy.family("other-family"), "Aa", "other-family"), "New family snapshot renders only once its proof matches")
 
     val ready = List(5) { true }
     expect(WidgetPrivacy.summaryReady(true, true, "family", ready), "All initial emissions permit an available-record summary")

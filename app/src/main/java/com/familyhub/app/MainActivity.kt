@@ -380,7 +380,9 @@ class MainActivity : FragmentActivity() {
                         }
                     }
                     // Invalidate the launcher summary before another account or family becomes visible.
-                    val widgetReady = com.familyhub.app.widget.WidgetPrivacy.summaryReady(
+                    val widgetScope = CallSessions.widgetScopes.collectAsState().value
+                    val widgetReady = widgetScope?.uid == uid && widgetScope?.familyId == activeFamilyId &&
+                        com.familyhub.app.widget.WidgetPrivacy.summaryReady(
                         profileResolved, myStatus == "ACTIVE", activeFamilyId,
                         listOf(itemRecsLoaded != null, eventRecsLoaded != null, expenseRecsLoaded != null,
                             taskRecsLoaded != null, tripRecsLoaded != null)
@@ -389,10 +391,10 @@ class MainActivity : FragmentActivity() {
                     LaunchedEffect(uid, activeFamilyId, myStatus, profileResolved) {
                         com.familyhub.app.widget.HomeWidgets.setScope(context, uid, activeFamilyId.takeIf { profileResolved && myStatus == "ACTIVE" })
                     }
-                    LaunchedEffect(uid, activeFamilyId, widgetReady, recordData) {
+                    LaunchedEffect(uid, activeFamilyId, widgetScope, widgetReady, recordData) {
                         if (!widgetReady) return@LaunchedEffect
                         kotlinx.coroutines.delay(1_500)
-                        runCatching { com.familyhub.app.widget.HomeWidgets.publish(context, uid, activeFamilyId, recordData) }
+                        runCatching { com.familyhub.app.widget.HomeWidgets.publish(context, uid, activeFamilyId, recordData, widgetScope) }
                     }
 
                     // Exact-time alarms for medicines and reminders follow the records.

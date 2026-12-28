@@ -1590,23 +1590,23 @@ def h2_family_switch(c):
     try:
         _seed_h2_scope(c, H2_OTHER_FAMILY)
         _seed_h2_scope(c, FAMILY)
-        c.launch("home", extra=_h2_extras(path, prepare=True))
-        wait_until(lambda: _h2_marker("QA_H2_PREPARED"), 30, "old family action was not prepared", c)
+        c.launch("home", extra=_h2_extras(path, prepare=True) + ("--es", "h2_switch_to", H2_OTHER_FAMILY))
+        wait_until(lambda: _h2_marker("QA_H2_PREPARED") and _h2_marker("QA_H2_SWITCH_WAIT"), 30,
+                   "old family action was not prepared and waiting for a verified switch", c)
         wait_until(lambda: _h2_notification_is(False), 15,
                    "old family notification did not show exact private title, body and Taken action", c)
         pid = adb("shell", "pidof", PKG).strip()
         if not pid:
             raise Fail("harness: no app process after preparing action")
         before = _dose_row(c, mid)
+        if _h2_marker("QA_H2_SWITCH_VERIFIED") or _h2_marker("QA_H2_FIRED"):
+            raise Fail("harness: stale action replayed before the synthetic family switch")
         _seed_h2_scope(c, H2_OTHER_FAMILY)
-        # Launch a fresh activity in the same process; the fixture must replay the old captured intent unchanged.
-        adb("logcat", "-c")
-        adb("shell", "am", "start", "-W", "--activity-new-task", "--activity-multiple-task",
-            "-n", f"{PKG}/.DemoActivity", "--es", "route", "home", "--es", "store", "emulator",
-            *AUTH, "--es", "h2_fire", "1", "--es", "h2_family", H2_OTHER_FAMILY, timeout=90)
+        # The original activity coroutine waits for real profile AND membership proof. No second activity or log clearing.
+        wait_until(lambda: _h2_marker("QA_H2_SWITCH_VERIFIED"), 55, "new family proof was never observed", c)
+        wait_until(lambda: _h2_marker("QA_H2_FIRED"), 15, "old action did not replay after verified family switch", c)
         if adb("shell", "pidof", PKG).strip() != pid:
             raise Fail("harness: process changed and the original action could not be replayed")
-        wait_until(lambda: _h2_marker("QA_H2_FIRED"), 30, "old action did not replay after verified family switch", c)
         wait_until(lambda: _h2_notification_is(True), 15,
                    "PRIVACY: old notification was not replaced at the same id by an action-free generic reminder", c)
         time.sleep(8)
@@ -2144,7 +2144,7 @@ def release_inert(c):
         raise Fail(f"BLOCKED (not a product defect): run-as gave an answer this check does not recognise: {ra[:160]!r}")
     out = adb("shell", "am", "start", "-W", "-n", f"{PKG}/.DemoActivity", "--es", "route", "home", "--es", "store", "emulator",
               "--es", "live_modules", "1", "--es", "ai_script", "expense40", "--es", "h2", f"users/{UID}/items/qa_h2_x",
-              "--es", "h2_prepare", f"users/{UID}/items/qa_h2_x", "--es", "h2_fire", "1",
+              "--es", "h2_prepare", f"users/{UID}/items/qa_h2_x", "--es", "h2_switch_to", H2_OTHER_FAMILY,
               "--es", "h2_family", FAMILY, "--es", "auth", "emulator", "--es", "restore_fixture", "same", timeout=60)
     time.sleep(8)
     c.step(f"release DemoActivity start: {out.strip()[:160]!r}")
