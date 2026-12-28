@@ -1188,25 +1188,33 @@ def water_goal_touch_target(c):
     # Use the actual window size; the first appearance may be clipped at either edge of the lazy list.
     w, h = map(int, re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size"))[-1])
     target = []
-    for attempt in range(16):
+    for attempt in range(24):
         s = c.screen()
-        labelled = [n for n in s.find("Edit daily water goal")
-                    if re.fullmatch(r"Water: \d+ of \d+ glasses\. Edit daily water goal", n["desc"])]
+        labelled = s.find("Edit daily water goal", exact=True)
         if len(labelled) > 1:
             raise Fail("water-goal editor has duplicate accessible labels", s)
-        target = [n for n in labelled if n["click"]]
+        if labelled and not labelled[0]["click"]:
+            raise Fail("labelled water-goal editor is not independently clickable", s)
+        target = labelled
         if len(target) == 1:
             x1, y1, x2, y2 = target[0]["b"]
-            if min(x2 - x1, y2 - y1) / dp >= 47:
+            size_dp = ((x2 - x1) / dp, (y2 - y1) / dp)
+            c.step(f"water-goal scan {attempt + 1}: {target[0]['b']} = {size_dp[0]:.1f} × {size_dp[1]:.1f} dp")
+            if min(size_dp) >= 47:
                 break
-            # Centre a partially visible target before deciding its physical size.
+            # Width is not vertically clipped; a short target well inside the viewport is an actual failure.
+            if size_dp[0] < 47 or (y1 > h * 0.20 and y2 < h * 0.85):
+                raise Fail(f"fully visible water-goal target is smaller than 48 dp: {target[0]['b']}", s)
             down = (y1 + y2) // 2 < h // 2
             a, b = (0.45, 0.60) if down else (0.60, 0.45)
         else:
-            a, b = 0.75, 0.40
-        if attempt < 15:
+            labels = [n["text"][:40] for n in s.nodes if n["text"] and n["pkg"].startswith("com.familyhub")]
+            c.step(f"water-goal scan {attempt + 1}: label absent; viewport {labels[:3]} … {labels[-3:]}")
+            # Small, slow swipes retain overlap across captures instead of flinging past the water card.
+            a, b = 0.67, 0.45
+        if attempt < 23:
             adb("shell", "input", "swipe", str(w // 2), str(int(h * a)),
-                str(w // 2), str(int(h * b)), "350"); time.sleep(0.8)
+                str(w // 2), str(int(h * b)), "650"); time.sleep(0.8)
     if len(target) != 1 or min(target[0]["b"][2] - target[0]["b"][0],
                                target[0]["b"][3] - target[0]["b"][1]) / dp < 47:
         raise Fail("water-goal action not visible as a unique 48 dp control", s)
