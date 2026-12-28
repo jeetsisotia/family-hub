@@ -2210,6 +2210,53 @@ def _widget_body_matches(c, expected=None):
             and all(other not in body for _, other in WIDGET_FAMILIES if other != expected))
 
 
+def _widget_consent_button(screen):
+    """Recognize only the exact AOSP widget consent dialog, with persistent consent unchecked."""
+    root = screen._xml_root
+    if root is None:
+        return None
+    settings = [n for n in root.iter("node") if n.get("package") == "com.android.settings"]
+    if not any(n.get("text", "").strip().lower() == "create widget and allow access?" for n in settings):
+        return None
+    always_allow = [n for n in settings if n.get("checkable") == "true"]
+    if len(always_allow) != 1 or always_allow[0].get("checked") != "false":
+        raise Fail("harness: widget consent must offer unchecked, non-persistent binding", screen)
+    create = [n for n in settings if n.get("text", "").strip().lower() == "create"
+              and n.get("class") == "android.widget.Button" and n.get("clickable") == "true"
+              and n.get("enabled") == "true"]
+    if len(create) != 1:
+        raise Fail("harness: trusted widget consent Create button missing or ambiguous", screen)
+    b = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", create[0].get("bounds", ""))
+    if b is None:
+        raise Fail("harness: widget consent Create button has no bounds", screen)
+    x1, y1, x2, y2 = map(int, b.groups())
+    if not (x1 < x2 and y1 < y2):
+        raise Fail("harness: widget consent Create button has empty bounds", screen)
+    return (x1 + x2) // 2, (y1 + y2) // 2
+
+
+def _bind_widget_with_consent(c):
+    """Await the real host's OS provider ID; approve at most one widget in Android Settings."""
+    end = time.monotonic() + 60
+    consented = False
+    while time.monotonic() < end:
+        screen = c.screen()
+        owned = [n["text"] for n in screen.nodes if n["pkg"] == PKG]
+        if any(re.fullmatch(r"QA widget bound id [1-9][0-9]*", text) for text in owned):
+            c.step("actual OS widget provider/id verified in the host")
+            return
+        failures = [text for text in owned if text.startswith("QA widget FAILED:")]
+        if failures:
+            raise Fail("harness: " + failures[0], screen)
+        coords = _widget_consent_button(screen)
+        if coords is not None and not consented:
+            adb("shell", "input", "tap", str(coords[0]), str(coords[1]))
+            consented = True
+            c.step("approved exactly one widget in Android Settings; persistent consent left unchecked")
+        time.sleep(0.5)
+    raise Fail("harness: no verified OS widget binding after consent", c.screen())
+
+
 def shopping_widget_scope(c):
     """Bind a real ShoppingWidget on the emulator and observe the actual RemoteViews after family switch/revoke."""
     uid = WIDGET_FIXTURE_UID
@@ -2231,14 +2278,9 @@ def shopping_widget_scope(c):
             raise Fail("harness: failed to seed widget profile")
         if c.rest("PATCH", private_path, {"type": "SHOPPING", "title": "QA widget private groceries", "status": "Pending", "isCompleted": False, "isDeleted": False, "_private": True}) != 200:
             raise Fail("harness: failed to seed private negative-control row")
-        grant = subprocess.run(["adb", "shell", "appwidget", "grantbind", "--package", PKG, "--user", "current"],
-                               capture_output=True, text=True, timeout=30)
-        c.step(f"local emulator widget bind command: exit {grant.returncode}, {(grant.stdout + grant.stderr).strip()[:160]!r}")
-        if grant.returncode:
-            raise Fail("harness: this emulator does not allow the test widget host to bind")
         c.launch("home", extra=AUTH + ("--es", "auth_uid", uid, "--es", "widget_fixture", "shopping"))
         opened = True
-        c.expect("QA widget bound id", wait=30)
+        _bind_widget_with_consent(c)
         wait_until(lambda: _widget_body_matches(c), 20, "bound widget did not start with a generic provider view", c)
         pid = adb("shell", "pidof", PKG).strip()
         if not pid:
@@ -2264,17 +2306,33 @@ def shopping_widget_scope(c):
         c.expect("QA widget cleaned up", wait=8)
         opened = False
     finally:
+        primary = sys.exc_info()[1]
+        cleanup_errors = []
         if opened:
             try:
                 c.tap("Clean up test widget", exact=True)
-            except Exception:
-                pass  # next setup deletes this dedicated host, even after process loss
-        adb("shell", "am", "force-stop", PKG)
-        revoke = subprocess.run(["adb", "shell", "appwidget", "revokebind", "--package", PKG, "--user", "current"],
-                                capture_output=True, text=True, timeout=30)
-        cleanup_codes = [(path, c.rest("DELETE", path)) for path in reversed(paths)]
-        if revoke.returncode or any(code not in (200, 204, 404) for _, code in cleanup_codes):
-            raise Fail("harness: synthetic widget binding or fixture cleanup failed")
+                c.expect("QA widget cleaned up", wait=8)
+            except Exception as error:
+                cleanup_errors.append(f"OS widget host: {error}")
+        try:
+            stopped = subprocess.run(["adb", "shell", "am", "force-stop", PKG],
+                                     capture_output=True, text=True, timeout=30)
+            if stopped.returncode:
+                cleanup_errors.append(f"force-stop exit {stopped.returncode}: {stopped.stderr.strip()[:160]}")
+        except Exception as error:
+            cleanup_errors.append(f"force-stop: {error}")
+        for path in reversed(paths):
+            try:
+                code = c.rest("DELETE", path)
+                if code not in (200, 204, 404):
+                    cleanup_errors.append(f"DELETE {path}: HTTP {code}")
+            except Exception as error:
+                cleanup_errors.append(f"DELETE {path}: {error}")
+        if cleanup_errors:
+            c.step("fixture cleanup failures: " + "; ".join(cleanup_errors))
+            if primary is None:
+                raise Fail("harness: synthetic widget fixture cleanup failed")
+            c.step(f"preserving original fixture failure: {primary}")
 
 
 FIXTURES = [

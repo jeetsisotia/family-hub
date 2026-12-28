@@ -55,7 +55,7 @@ for pat in (r"exported", r"https?://", r"GeminiClient", r"FirebaseAuth", r"setCo
         bad.append(f"DebugFixtures.kt contains '{pat}'")
 
 man = (APP / "AndroidManifest.xml").read_text()
-# The actual test widget uses only a shell grant on the synthetic emulator. No app manifest privilege.
+# The actual test widget uses the synthetic emulator’s one-widget OS consent. No app manifest privilege.
 if "android.permission.BIND_APPWIDGET" in man:
     bad.append("Widget fixture must not request BIND_APPWIDGET in the app manifest")
 widget_read = [l for l in demo if 'getStringExtra("widget_fixture")' in l]

@@ -146,11 +146,7 @@ internal object DebugFixtures {
             override fun onDestroy(owner: androidx.lifecycle.LifecycleOwner) { cleanup() }
         })
         close.setOnClickListener { label.text = if (cleanup()) "QA widget cleaned up" else "QA widget FAILED: bound id remains" }
-        try {
-            host.deleteHost() // orphan of this dedicated test host after a killed fixture
-            val id = host.allocateAppWidgetId()
-            boundId = id
-            check(manager.bindAppWidgetIdIfAllowed(id, provider)) { "Test shell did not grant AppWidget binding" }
+        fun attachBoundWidget(id: Int) {
             val info = checkNotNull(manager.getAppWidgetInfo(id)) { "No bound OS widget info" }
             check(info.provider == provider) { "Incorrect bound provider" }
             val view = host.createView(activity, id, info)
@@ -160,9 +156,43 @@ internal object DebugFixtures {
             label.text = "QA widget bound id $id"
             publish.isEnabled = true
             com.familyhub.app.widget.HomeWidgets.refresh(activity)
-        } catch (e: Exception) {
-            cleanup()
-            label.text = "QA widget FAILED: ${e.javaClass.simpleName}: ${e.message}"
+        }
+        fun bindingFailed(error: Exception) {
+            val detail = "${error.javaClass.simpleName}: ${error.message}"
+            val cleanupResult = runCatching { cleanup() }
+            if (cleanupResult.getOrNull() != true) {
+                android.util.Log.e("QA-Widget", "Binding cleanup failed: ${cleanupResult.exceptionOrNull()?.message ?: "bound id remains"}")
+            }
+            label.text = "QA widget FAILED: $detail"
+            android.util.Log.e("QA-Widget", "Widget binding failed", error)
+        }
+        // Register before DemoActivity reaches STARTED. A one-widget OS consent is enough;
+        // the synthetic host does not need a shell or manifest binding grant.
+        val consent = activity.registerForActivityResult(
+            androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+        ) { result ->
+            if (!closed) {
+                try {
+                    check(result.resultCode == android.app.Activity.RESULT_OK) { "OS widget consent denied" }
+                    attachBoundWidget(checkNotNull(boundId)) // verify actual provider/id, not just RESULT_OK
+                } catch (error: Exception) { bindingFailed(error) }
+            }
+        }
+        try {
+            host.deleteHost() // orphan of this dedicated test host after a killed fixture
+            val id = host.allocateAppWidgetId()
+            boundId = id
+            if (manager.bindAppWidgetIdIfAllowed(id, provider)) {
+                attachBoundWidget(id)
+            } else {
+                label.text = "QA widget consent required"
+                consent.launch(Intent(android.appwidget.AppWidgetManager.ACTION_APPWIDGET_BIND)
+                    .setPackage("com.android.settings") // standard consent UI on the QA Android emulator
+                    .putExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+                    .putExtra(android.appwidget.AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, provider))
+            }
+        } catch (error: Exception) {
+            bindingFailed(error)
             return
         }
         publish.setOnClickListener {
