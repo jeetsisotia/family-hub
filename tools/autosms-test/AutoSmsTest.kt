@@ -89,6 +89,23 @@ fun main() {
     check("replayed persisted payment still suppresses only the same known installment", !notice(personalLoan, listOf(payment, payment)) &&
         notice(sameAmountLoan, listOf(payment, payment)) && notice(personalLoan, listOf(payment), dueAt + 31 * 86_400_000L))
     check("unknown overdue date cannot be treated as today's installment", notice(personalLoan, listOf(payment), null))
+    // Exercise the real parsed alert through loan selection and persisted payment suppression, not just hand-built due dates.
+    val parsedDue = due.alerts.single { it.kind == "emi_due" }
+    val actualDue = requireNotNull(parsedDue.dueMillis) { "Dated EMI SMS lost its due date" }
+    val matched = AutoSmsLogic.loanMatch(parsedDue.bank, parsedDue.amount, sameAmountLoans, bankOf)
+    check("parsed EMI notice selects its lender despite another equal EMI", matched?.get("id") == "L1")
+    val sameLender = sameAmountLoan + ("lender" to "HDFC Bank")
+    check("parsed notice with two indistinguishable active loans must await review",
+        AutoSmsLogic.loanMatch(parsedDue.bank, parsedDue.amount, listOf(personalLoan, sameLender), bankOf) == null)
+    if (matched != null) {
+        val otherPayment = payment + mapOf("dateMillis" to actualDue, "loanId" to "L2")
+        val ownPayment = payment + ("dateMillis" to actualDue)
+        val wrongSpace = ownPayment + ("_private" to false)
+        fun parsedNotice(rows: List<Map<String, Any?>>) =
+            AutoSmsLogic.shouldNotifyEmiDue(matched, requireNotNull(parsedDue.amount), parsedDue.dueMillis, rows, sameAmountLoans)
+        check("parsed dated notice survives another equal EMI and same-id family payment but not its own posted installment",
+            parsedNotice(listOf(otherPayment, wrongSpace)) && !parsedNotice(listOf(otherPayment, wrongSpace, ownPayment)))
+    }
     check("EMI debit is still a transaction", SmsText.parseInbox(listOf(sms("Rs.25000.00 debited from A/c XX1234 towards EMI for loan a/c XX9876"))).txns.size == 1)
     val nowT = 1_800_000_000_000L; val dueT = nowT + 5 * 86_400_000L
     check("named bill with amount and future due is saved", AutoSmsLogic.billDueAccept("Airtel Postpaid bill", 799.0, dueT, nowT, emptyList()))
