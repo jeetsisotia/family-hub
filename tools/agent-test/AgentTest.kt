@@ -40,8 +40,29 @@ fun main() {
     check("trusted: book step waits for you", t.state == TaskState.NEEDS_YOU && t.currentStep?.kind == StepKind.BOOK)
     val paused = AgentLogic.pause(t)
     check("pause holds the task", AgentLogic.advance(paused, Mode.TRUSTED).state == TaskState.PAUSED)
-    check("resume continues", AgentLogic.resume(paused).state == TaskState.RUNNING)
-    t = AgentLogic.approve(t); t = AgentLogic.complete(t); t = AgentLogic.advance(t, Mode.TRUSTED)
+    check("paused task cannot be approved", AgentLogic.approve(paused) == paused)
+    val cancelledApproval = AgentLogic.cancel(paused)
+    check("cancelled task cannot be approved or resumed", AgentLogic.approve(cancelledApproval) == cancelledApproval &&
+        AgentLogic.resume(cancelledApproval) == cancelledApproval)
+    val resumedApproval = AgentLogic.resume(paused, 10L)
+    check("resume restores approval prompt and preserves the step", resumedApproval.state == TaskState.NEEDS_YOU &&
+        resumedApproval.steps == paused.steps && resumedApproval.updatedAt == 10L &&
+        AgentLogic.status(resumedApproval) == AgentLogic.TaskStatus.AWAITING_APPROVAL)
+    val blockedApproval = AgentLogic.block(t, "Paused by the emergency stop")
+    val resumedBlocked = AgentLogic.resume(blockedApproval)
+    check("resume from block clears reason but still requires approval", resumedBlocked.blocked.isEmpty() &&
+        resumedBlocked.state == TaskState.NEEDS_YOU && resumedBlocked.steps == t.steps)
+    check("advance cannot bypass resumed approval", AgentLogic.advance(resumedApproval, Mode.TRUSTED) == resumedApproval)
+    t = AgentLogic.approve(resumedApproval)
+    check("explicit approval allows progress", t.state == TaskState.RUNNING && t.currentStep?.state == StepState.RUNNING)
+    val pausedRunning = AgentLogic.pause(t)
+    val cancelledRunning = AgentLogic.cancel(t)
+    check("paused and cancelled running steps reject completion and failure",
+        AgentLogic.complete(pausedRunning, "done") == pausedRunning && AgentLogic.fail(pausedRunning, "failed") == pausedRunning &&
+        AgentLogic.complete(cancelledRunning, "done") == cancelledRunning && AgentLogic.fail(cancelledRunning, "failed") == cancelledRunning)
+    t = AgentLogic.resume(pausedRunning)
+    check("resume returns an approved running step to running", t.state == TaskState.RUNNING && t.steps == pausedRunning.steps)
+    t = AgentLogic.complete(t); t = AgentLogic.advance(t, Mode.TRUSTED)
     check("not done before you confirm the result", t.state != TaskState.DONE)
     t = AgentLogic.approve(t); t = AgentLogic.complete(t, "Uber showed: driver on the way")
     check("done only after confirmation step", t.state == TaskState.DONE && t.progress == 1f)
