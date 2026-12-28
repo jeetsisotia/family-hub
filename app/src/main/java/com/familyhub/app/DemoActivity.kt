@@ -107,6 +107,12 @@ class DemoActivity : FragmentActivity() {
         // end. The emulator accepts an unsigned token; no real account, key or Google sign-in is involved.
         if (store == "emulator" && intent.getStringExtra("auth") == "emulator") signInTestUser()
         super.onCreate(savedInstanceState)
+        val widgetFixture = if (BuildConfig.DEBUG && store == "emulator" && intent.getStringExtra("auth") == "emulator") intent.getStringExtra("widget_fixture") else null
+        if (BuildConfig.DEBUG && widgetFixture == "shopping" && testUid() == "qa-user-w") {
+            qaAuthRepository.get()
+            if (BuildConfig.DEBUG) DebugFixtures.shoppingWidgetHost(this, recordRepository, testUid())
+            return
+        }
         enableEdgeToEdge()
         // The emulator test names each screen by its real route; "dark:" and "solid:" prefixes are allowed.
         val asked = intent.getStringExtra("route") ?: "health_hub"

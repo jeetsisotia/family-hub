@@ -11,6 +11,8 @@ import com.familyhub.app.ui.ai.ChatMsg
 import com.familyhub.app.work.AlarmActionReceiver
 import com.familyhub.app.work.AlarmScheduler
 import com.familyhub.app.calling.CallSessions
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeout
 
@@ -101,6 +103,95 @@ internal object DebugFixtures {
         awaitH2Scope(uid, switchTo, 75_000L)
         android.util.Log.i("QA-H2", "QA_H2_SWITCH_VERIFIED")
         h2Fire(ctx, original) // original producer extras are never rewritten
+    }
+
+    /** Real OS widget host in the existing emulator-only DemoActivity; no production binding grant. */
+    fun shoppingWidgetHost(activity: androidx.fragment.app.FragmentActivity,
+                           repo: com.familyhub.app.data.remote.RecordRepository, uid: String) {
+        require(uid == "qa-user-w") { "Synthetic widget account required" }
+        val manager = android.appwidget.AppWidgetManager.getInstance(activity)
+        val host = android.appwidget.AppWidgetHost(activity, 91_013)
+        val provider = android.content.ComponentName(activity, com.familyhub.app.widget.ShoppingWidget::class.java)
+        val column = android.widget.LinearLayout(activity).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            val padding = (24 * resources.displayMetrics.density).toInt()
+            setPadding(padding, padding * 2, padding, padding)
+        }
+        val label = android.widget.TextView(activity).apply { text = "QA widget binding" }
+        val publish = android.widget.Button(activity).apply { text = "Publish verified family widget"; isEnabled = false }
+        val close = android.widget.Button(activity).apply { text = "Clean up test widget" }
+        column.addView(label)
+        column.addView(publish)
+        column.addView(close)
+        activity.setContentView(column)
+        var previousPrivate: Boolean? = null
+        var boundId: Int? = null
+        var closed = false
+        var publication: kotlinx.coroutines.Job? = null
+        fun cleanup(): Boolean {
+            if (!closed) {
+                closed = true
+                publish.isEnabled = false
+                publication?.cancel()
+                if (CallSessions.currentAccount()?.uid == uid) {
+                    previousPrivate?.let { com.familyhub.app.widget.HomeWidgets.setPrivate(activity, it) }
+                    com.familyhub.app.widget.HomeWidgets.setScope(activity, uid, null)
+                }
+                runCatching { host.stopListening() }
+                runCatching { host.deleteHost() } // dedicated test host only
+            }
+            return boundId?.let { manager.getAppWidgetInfo(it) == null } ?: true
+        }
+        activity.lifecycle.addObserver(object : androidx.lifecycle.DefaultLifecycleObserver {
+            override fun onDestroy(owner: androidx.lifecycle.LifecycleOwner) { cleanup() }
+        })
+        close.setOnClickListener { label.text = if (cleanup()) "QA widget cleaned up" else "QA widget FAILED: bound id remains" }
+        try {
+            host.deleteHost() // orphan of this dedicated test host after a killed fixture
+            val id = host.allocateAppWidgetId()
+            boundId = id
+            check(manager.bindAppWidgetIdIfAllowed(id, provider)) { "Test shell did not grant AppWidget binding" }
+            val info = checkNotNull(manager.getAppWidgetInfo(id)) { "No bound OS widget info" }
+            check(info.provider == provider) { "Incorrect bound provider" }
+            val view = host.createView(activity, id, info)
+            column.addView(view, android.widget.LinearLayout.LayoutParams(-1,
+                (260 * activity.resources.displayMetrics.density).toInt()))
+            host.startListening()
+            label.text = "QA widget bound id $id"
+            publish.isEnabled = true
+            com.familyhub.app.widget.HomeWidgets.refresh(activity)
+        } catch (e: Exception) {
+            cleanup()
+            label.text = "QA widget FAILED: ${e.javaClass.simpleName}: ${e.message}"
+            return
+        }
+        publish.setOnClickListener {
+            publish.isEnabled = false
+            publication = activity.lifecycleScope.launch {
+                try {
+                    val scope = withTimeout(30_000L) {
+                        while (CallSessions.widgetScopes.value?.uid != uid) delay(100)
+                        checkNotNull(CallSessions.widgetScopes.value)
+                    }
+                    require(scope.uid == uid && scope.familyId in setOf("qa-widget-a", "qa-widget-b"))
+                    val rows = repo.fetchFromServer(scope.familyId, uid, "tasks")
+                    CallSessions.withNotificationLock {
+                        check(CallSessions.widgetScopes.value == scope && CallSessions.notificationFamilyId(uid) == scope.familyId)
+                        if (previousPrivate == null) previousPrivate = com.familyhub.app.widget.HomeWidgets.isPrivate(activity)
+                        com.familyhub.app.widget.HomeWidgets.setScope(activity, uid, scope.familyId)
+                        com.familyhub.app.widget.HomeWidgets.setPrivate(activity, false)
+                        val data = mapOf("tasks" to rows, "items" to emptyList(), "events" to emptyList(),
+                            "expenses" to emptyList(), "trips" to emptyList())
+                        com.familyhub.app.widget.HomeWidgets.publish(activity, uid, scope.familyId, data, scope)
+                    }
+                    label.text = "QA widget published ${scope.familyId}"
+                } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+                    label.text = "QA widget FAILED: verified scope timeout"
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (e: Exception) { label.text = "QA widget FAILED: ${e.javaClass.simpleName}" }
+                finally { if (!closed) publish.isEnabled = true }
+            }
+        }
     }
 
     /**

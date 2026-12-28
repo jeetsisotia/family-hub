@@ -2153,17 +2153,113 @@ def release_inert(c):
     out = adb("shell", "am", "start", "-W", "-n", f"{PKG}/.DemoActivity", "--es", "route", "home", "--es", "store", "emulator",
               "--es", "live_modules", "1", "--es", "ai_script", "expense40", "--es", "h2", f"users/{UID}/items/qa_h2_x",
               "--es", "h2_prepare", f"users/{UID}/items/qa_h2_x", "--es", "h2_switch_to", H2_OTHER_FAMILY,
-              "--es", "h2_family", FAMILY, "--es", "auth", "emulator", "--es", "restore_fixture", "same", timeout=60)
+              "--es", "h2_family", FAMILY, "--es", "auth", "emulator", "--es", "restore_fixture", "same",
+              "--es", "auth_uid", "qa-user-w", "--es", "widget_fixture", "shopping", timeout=60)
     time.sleep(8)
     c.step(f"release DemoActivity start: {out.strip()[:160]!r}")
     if _notif_present():
         raise Fail("release build posted the QA dose notification")
+    if c.screen().has("QA widget bound id") or c.screen().has("Publish verified family widget"):
+        raise Fail("release build exposed the QA widget host")
     if snap() != before:
         raise Fail("release build wrote to the emulator database through a debug flag")
 
 
+WIDGET_FIXTURE_UID = "qa-user-w"
+WIDGET_FAMILIES = (("qa-widget-a", "QA widget Alpha groceries"), ("qa-widget-b", "QA widget Beta groceries"))
+
+
+def _widget_body_matches(c, expected=None):
+    """Actual AppWidgetHostView's provider-owned RemoteViews, not the host's status label or prefs."""
+    screen = c.screen()
+    if screen.has("QA widget FAILED"):
+        raise Fail("widget host reported binding/publication failure", screen)
+    root = screen._xml_root
+    if root is None:
+        return False
+    def views(name):
+        return [n for n in root.iter("node") if n.get("package") == PKG and n.get("resource-id") == f"{PKG}:id/{name}"]
+    heads, bodies = views("widget_head"), views("widget_body")
+    if len(heads) != 1 or len(bodies) > 1:
+        return False
+    body = bodies[0].get("text", "") if bodies else ""
+    head = heads[0].get("text", "")
+    if expected is None:
+        return head == "Open SARAH AI" and not body
+    return (head == "Available: 1 to buy" and expected in body and "QA widget private groceries" not in body
+            and all(other not in body for _, other in WIDGET_FAMILIES if other != expected))
+
+
+def shopping_widget_scope(c):
+    """Bind a real ShoppingWidget on the emulator and observe the actual RemoteViews after family switch/revoke."""
+    uid = WIDGET_FIXTURE_UID
+    profile = f"users/{uid}"
+    task = "qa_widget_item"
+    private_path = f"{profile}/tasks/qa_widget_private"
+    paths = [private_path, profile]
+    opened = False
+    try:
+        for family, title in WIDGET_FAMILIES:
+            table = f"families/{family}"
+            for path, fields in ((table, {"name": "QA widget family", "ownerUid": uid}),
+                                 (f"{table}/members/{uid}", {"uid": uid, "status": "ACTIVE", "role": "ADULT"}),
+                                 (f"{table}/tasks/{task}", {"type": "SHOPPING", "title": title, "status": "Pending", "isCompleted": False, "isDeleted": False, "visibility": "Family"})):
+                paths.append(path)
+                if c.rest("PATCH", path, fields) != 200:
+                    raise Fail("harness: failed to seed synthetic family/widget row")
+        if c.rest("PATCH", profile, {"uid": uid, "name": "QA Widget", "activeFamilyId": WIDGET_FAMILIES[0][0]}) != 200:
+            raise Fail("harness: failed to seed widget profile")
+        if c.rest("PATCH", private_path, {"type": "SHOPPING", "title": "QA widget private groceries", "status": "Pending", "isCompleted": False, "isDeleted": False, "_private": True}) != 200:
+            raise Fail("harness: failed to seed private negative-control row")
+        grant = subprocess.run(["adb", "shell", "appwidget", "grantbind", "--package", PKG, "--user", "current"],
+                               capture_output=True, text=True, timeout=30)
+        c.step(f"local emulator widget bind command: exit {grant.returncode}, {(grant.stdout + grant.stderr).strip()[:160]!r}")
+        if grant.returncode:
+            raise Fail("harness: this emulator does not allow the test widget host to bind")
+        c.launch("home", extra=AUTH + ("--es", "auth_uid", uid, "--es", "widget_fixture", "shopping"))
+        opened = True
+        c.expect("QA widget bound id", wait=30)
+        wait_until(lambda: _widget_body_matches(c), 20, "bound widget did not start with a generic provider view", c)
+        pid = adb("shell", "pidof", PKG).strip()
+        if not pid:
+            raise Fail("harness: no host process")
+        c.tap("Publish verified family widget", exact=True)
+        c.expect("QA widget published qa-widget-a", wait=45)
+        wait_until(lambda: _widget_body_matches(c, WIDGET_FAMILIES[0][1]), 20, "real widget did not show verified family A only", c)
+        c.step("bound OS provider shows family A title/count, no private or family B row")
+        if c.rest("PATCH", profile + "?updateMask.fieldPaths=activeFamilyId", {"activeFamilyId": WIDGET_FAMILIES[1][0]}) != 200:
+            raise Fail("harness: family switch failed")
+        wait_until(lambda: _widget_body_matches(c), 30, "PRIVACY: old widget view not automatically masked on switch", c)
+        # No new activity or manual refresh: the actual listener masks existing provider RemoteViews.
+        c.tap("Publish verified family widget", exact=True)
+        c.expect("QA widget published qa-widget-b", wait=45)
+        wait_until(lambda: _widget_body_matches(c, WIDGET_FAMILIES[1][1]), 20, "real widget did not show verified family B only", c)
+        if c.rest("DELETE", f"families/{WIDGET_FAMILIES[1][0]}/members/{uid}") not in (200, 204):
+            raise Fail("harness: membership revocation failed")
+        wait_until(lambda: _widget_body_matches(c), 30, "PRIVACY: existing widget not automatically masked on revoke", c)
+        if adb("shell", "pidof", PKG).strip() != pid:
+            raise Fail("harness: widget host process changed during scope transition")
+        c.step("same OS widget switched to generic, displayed only family B on verified publication, then masked on revoked membership")
+        c.tap("Clean up test widget", exact=True)
+        c.expect("QA widget cleaned up", wait=8)
+        opened = False
+    finally:
+        if opened:
+            try:
+                c.tap("Clean up test widget", exact=True)
+            except Exception:
+                pass  # next setup deletes this dedicated host, even after process loss
+        adb("shell", "am", "force-stop", PKG)
+        revoke = subprocess.run(["adb", "shell", "appwidget", "revokebind", "--package", PKG, "--user", "current"],
+                                capture_output=True, text=True, timeout=30)
+        cleanup_codes = [(path, c.rest("DELETE", path)) for path in reversed(paths)]
+        if revoke.returncode or any(code not in (200, 204, 404) for _, code in cleanup_codes):
+            raise Fail("harness: synthetic widget binding or fixture cleanup failed")
+
+
 FIXTURES = [
     ("fixture_f6_assistant_retry", "Money", f6_assistant_retry),
+    ("fixture_shopping_widget_scope", "Life", shopping_widget_scope),
     ("fixture_s1_concurrent_edit", "Life", s1_concurrent_edit),
     ("fixture_f6_expense_total", "Money", f6_expense_total),
     ("fixture_search_no_egress", "Life", search_no_egress),
