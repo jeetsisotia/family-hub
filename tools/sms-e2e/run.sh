@@ -137,13 +137,25 @@ import sys
 import xml.etree.ElementTree as ET
 
 def check_scope(root, scope):
+    # FinanceHome uses a single Family FilterChip. Its label never changes.
+    parents = {child: parent for parent in root.iter() for child in parent}
+    chips = [node for node in root.iter() if node.get("text") == "Family"]
+    if len(chips) != 1 or scope not in ("Family", "Personal"):
+        return False
+    chip = chips[0]
+    while chip is not None and chip.get("clickable") != "true":
+        chip = parents.get(chip)
+    if chip is None or chip.get("enabled") != "true":
+        return False
+    state = chip.get("checked") if chip.get("checkable") == "true" else chip.get("selected")
     labels = [node.get(key, "").strip() for node in root.iter()
               for key in ("text", "content-desc", "hint", "state-description")]
     amount = any("1,234" in label for label in labels)
     empty = "0 entries" in labels
-    print(f"INFO transactions: scope={scope} selected={scope in labels} empty={empty} amount={amount}")
-    return ("Transactions" in labels and scope in labels and
-            (empty and not amount if scope == "Family" else not empty and amount))
+    print(f"INFO transactions: scope={scope} family={state} empty={empty} amount={amount}")
+    return ("Transactions" in labels and
+            (state == "true" and empty and not amount if scope == "Family"
+             else state == "false" and not empty and amount))
 
 sys.exit(0 if check_scope(ET.parse("d.xml").getroot(), sys.argv[1]) else 1)
 PY
