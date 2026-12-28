@@ -359,12 +359,13 @@ fun GlassSearchField(
 ) {
     val dark = LocalGlassDark.current
     val fill = if (dark) Color(0x3D767680) else Color(0x1F767680)
+    val touchTarget = physicalMinTouchTarget()
     Row(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .background(fill)
-            .heightIn(min = 48.dp)
+            .heightIn(min = touchTarget)
             .padding(start = 10.dp, end = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -387,7 +388,7 @@ fun GlassSearchField(
             // Keep the visual icon compact while providing a real, non-overlapping touch target.
             IconButton(
                 onClick = { onValueChange("") },
-                modifier = Modifier.size(48.dp).semantics { contentDescription = "Clear search" }
+                modifier = Modifier.size(touchTarget).semantics { contentDescription = "Clear search" }
             ) {
                 Icon(
                     Icons.Outlined.Close,
