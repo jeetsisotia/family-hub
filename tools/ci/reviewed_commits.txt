@@ -11,3 +11,4 @@ commit c856a43eb2ca899223fa7c1d72bff1cd54aa58ad  # W108-W110 hardening; exact di
 commit b25f89bf95516958b570c2eef3fd19b0ef1f8604  # W108-W110 final cumulative; exact diff reviewed by ChatGPT Primary and independent QA, owner-authorized #172
 commit 40848e323a465a5c57e2de335459ecc1faf3fa83  # Cross-browser poster fixture and CSS; exact diff reviewed by ChatGPT Primary and independent QA, owner-authorized #172
 commit 2ffd0368a6de605f70f59298c61a7d1244f30cca  # Interrupted preview resize and mismatched slider rollback; exact diff approved by two owner-authorized independent QA reviewers, 28 Dec 2026
+commit 637e188fc2f7e9d058254469b13ce12a881dcfa9  # Accessible preview bounds and interrupted resize; exact source approved by two owner-authorized independent QA reviewers, 28 Dec 2026
