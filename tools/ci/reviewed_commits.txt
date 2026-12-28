@@ -17,3 +17,27 @@ commit 49ed7611b7299ebd7956689e825b4b7ac1cd4159  # PR #336 review-record-only co
 commit 0d69f1dcaf12cee0c60f9af17ae11b7432e2f665  # PR #336 physical touch target correction; exact diff reviewed by ChatGPT Primary and independent QA, owner-authorized #172, 28 Dec 2026
 commit 8facdc2b369ac86274eed91911e3a5f3dd3fa212  # PR #336 water-goal accessibility ancestry and exact dialog proof; exact diff reviewed by ChatGPT Primary and independent QA, owner-authorized #172, 28 Dec 2026
 commit c662d7fdd172e973f16d587c310a52fe991bc484  # A04 water spacing reviewed by ChatGPT Primary and independent QA, owner-authorized #172, 28 Dec 2026
+commit 758d783f8a27fac921311a441e8015a65133e012  # A05-A14 cumulative corrected candidate only; exact diff reviewed by ChatGPT Primary and independent QA, owner-authorized #172, 28 Dec 2026
+commit 142eb37d9c738f88c7fedd3d4b7ad1dec42b10e5  # A05-A14 cumulative corrected candidate only; exact diff reviewed by ChatGPT Primary and independent QA, owner-authorized #172, 28 Dec 2026
+commit 9e7b47dd91c9b6cfb420211015ccc355abc08201  # A05-A14 cumulative corrected candidate only; exact diff reviewed by ChatGPT Primary and independent QA, owner-authorized #172, 28 Dec 2026
+commit f9d24329e458c4d47f5a72a5bce12c5b0246ab8d  # A05-A14 cumulative corrected candidate only; exact diff reviewed by ChatGPT Primary and independent QA, owner-authorized #172, 28 Dec 2026
+commit 2ed1dbb61aa78b257af1a948f52ed06d8f679bea  # A05-A14 cumulative corrected candidate only; exact diff reviewed by ChatGPT Primary and independent QA, owner-authorized #172, 28 Dec 2026
+commit ae1d0c38b00be92200aee2e6e171aa4ca4b66411  # A05-A14 cumulative corrected candidate only; exact diff reviewed by ChatGPT Primary and independent QA, owner-authorized #172, 28 Dec 2026
+commit a169c9d0a85755455cc024e015f7e91490403b47  # A05-A14 cumulative corrected candidate only; exact diff reviewed by ChatGPT Primary and independent QA, owner-authorized #172, 28 Dec 2026
+commit 58173e980f274c39f9ea3387252f8761cc08655b  # A05-A14 cumulative corrected candidate only; exact diff reviewed by ChatGPT Primary and independent QA, owner-authorized #172, 28 Dec 2026
+commit 6c4dd197ab41fc88c7692281af648c28d4f8a741  # A05-A14 cumulative corrected candidate only; exact diff reviewed by ChatGPT Primary and independent QA, owner-authorized #172, 28 Dec 2026
+commit 8ecfc5db8020649bdcf4e68ba1c1e0b7b5ac7cd9  # A05-A14 cumulative corrected candidate only; exact diff reviewed by ChatGPT Primary and independent QA, owner-authorized #172, 28 Dec 2026
+commit 22a830f651f2956130d8167d907fc17cef25d60a  # A05-A14 cumulative corrected candidate only; exact diff reviewed by ChatGPT Primary and independent QA, owner-authorized #172, 28 Dec 2026
+commit 40751952a27e07c89b6e292b81d2ee679be43c1f  # A05-A14 cumulative corrected candidate only; exact diff reviewed by ChatGPT Primary and independent QA, owner-authorized #172, 28 Dec 2026
+commit eae41d8c41e81f4a7aa3b5732480ede78c514357  # A05-A14 cumulative corrected candidate only; exact diff reviewed by ChatGPT Primary and independent QA, owner-authorized #172, 28 Dec 2026
+commit c2637a874b5ba565a273da06c89728721f23381a  # A05-A14 cumulative corrected candidate only; exact diff reviewed by ChatGPT Primary and independent QA, owner-authorized #172, 28 Dec 2026
+commit 918866859de4d8c50ece95067c6bfe86d70d3b07  # A05-A14 cumulative corrected candidate only; exact diff reviewed by ChatGPT Primary and independent QA, owner-authorized #172, 28 Dec 2026
+commit 3d1317547395b13c5fd1a27ddd3cbbf4c791c2ec  # A05-A14 cumulative corrected candidate only; exact diff reviewed by ChatGPT Primary and independent QA, owner-authorized #172, 28 Dec 2026
+commit 63fcee6ff9c793620bf252e979698b078f56ee0b  # A05-A14 cumulative corrected candidate only; exact diff reviewed by ChatGPT Primary and independent QA, owner-authorized #172, 28 Dec 2026
+commit a6a5b86987e25eea94dd46cd04d31b568035f321  # A05-A14 cumulative corrected candidate only; exact diff reviewed by ChatGPT Primary and independent QA, owner-authorized #172, 28 Dec 2026
+commit 5504d85ba114098b663b48a5c556b5db65ac930a  # A05-A14 cumulative corrected candidate only; exact diff reviewed by ChatGPT Primary and independent QA, owner-authorized #172, 28 Dec 2026
+commit 074deafc22d4b4b0cb7e3e6b1bdfd5e148fc2bcf  # A05-A14 through 5096dc93 only, reviewed by ChatGPT Primary and independent QA, owner-authorized #172, 28 Dec 2026
+commit a3021b95d564b200c3238815bc99d25cbc012128  # A05-A14 through 5096dc93 only, reviewed by ChatGPT Primary and independent QA, owner-authorized #172, 28 Dec 2026
+commit 062ef810cdcbb48ecfc91b449930f07fd2ad20b2  # A05-A14 through 5096dc93 only, reviewed by ChatGPT Primary and independent QA, owner-authorized #172, 28 Dec 2026
+commit 5096dc93eafad79d0891a978ed2872bd0550d690  # A05-A14 through 5096dc93 only, reviewed by ChatGPT Primary and independent QA, owner-authorized #172, 28 Dec 2026
+commit 84ac976d57cddf76e42df88164f2ca13b588be54  # Call isolation test locals reviewed by ChatGPT Primary and independent QA, owner-authorized #172, 28 Dec 2026

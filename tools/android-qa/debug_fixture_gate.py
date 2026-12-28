@@ -13,7 +13,7 @@ import pathlib, re, sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 APP = ROOT / "app/src/main"
-FLAGS = ["live_modules", "ai_script", "h2", "h2_slot", "restore_fixture", "auth_uid"]
+FLAGS = ["live_modules", "ai_script", "h2", "h2_slot", "h2_prepare", "h2_switch_to", "h2_family", "restore_fixture", "auth_uid", "widget_fixture"]
 bad = []
 
 demo = (APP / "java/com/familyhub/app/DemoActivity.kt").read_text().splitlines()
@@ -55,6 +55,15 @@ for pat in (r"exported", r"https?://", r"GeminiClient", r"FirebaseAuth", r"setCo
         bad.append(f"DebugFixtures.kt contains '{pat}'")
 
 man = (APP / "AndroidManifest.xml").read_text()
+# The actual test widget uses the synthetic emulator’s one-widget OS consent. No app manifest privilege.
+if "android.permission.BIND_APPWIDGET" in man:
+    bad.append("Widget fixture must not request BIND_APPWIDGET in the app manifest")
+widget_read = [l for l in demo if 'getStringExtra("widget_fixture")' in l]
+if len(widget_read) != 1 or not all(t in widget_read[0] for t in ("BuildConfig.DEBUG", 'store == "emulator"', 'getStringExtra("auth") == "emulator"')):
+    bad.append("widget_fixture requires the local debug Auth and Firestore emulators")
+widget_branch = [l for l in demo if 'widgetFixture == "shopping"' in l]
+if len(widget_branch) != 1 or not all(t in widget_branch[0] for t in ("BuildConfig.DEBUG", 'testUid() == "qa-user-w"')):
+    bad.append("widget fixture must use only the fixed synthetic account")
 m = re.search(r'<receiver\s+android:name="\.work\.AlarmActionReceiver"(.*?)/>', man, re.S)
 if not m or 'android:exported="false"' not in m.group(1):
     bad.append("AlarmActionReceiver must stay android:exported=\"false\"")

@@ -54,6 +54,54 @@ object CallSessions {
     private var pendingChange: FamilyChange? = null
     private var blockedAccount: Account? = null
     private var accessAllowed: Boolean? = null
+    private var verifiedNotificationFamily: String? = null
+    private var notificationRedactor: (() -> Unit)? = null
+
+    /** The application supplies a local, bounded tray redactor; no Compose or Activity lifetime. */
+    fun installNotificationRedactor(redactor: () -> Unit) = synchronized(lock) {
+        notificationRedactor = redactor
+        redactNotificationContents() // Existing notifications after process restart have no live proof.
+    }
+
+    /** Serialize final scoped notification and launcher publication against observed invalidation. */
+    fun withNotificationLock(block: () -> Unit) = synchronized(lock) { block() }
+
+    data class WidgetScope(val uid: String, val familyId: String, val generation: Long)
+    private var widgetGeneration = 0L
+    private val _widgetScopes = MutableStateFlow<WidgetScope?>(null)
+    val widgetScopes: StateFlow<WidgetScope?> = _widgetScopes.asStateFlow()
+    private var widgetRefresher: (() -> Unit)? = null
+
+    /** Process-owned refresh also masks launcher RemoteViews left behind by an earlier process. */
+    fun installWidgetRefresher(refresher: () -> Unit) = synchronized(lock) {
+        widgetRefresher = refresher
+        updateWidgetScope()
+        runCatching { refresher() }
+        Unit
+    }
+
+    private fun updateWidgetScope() {
+        val uid = accountToken?.uid
+        val family = uid?.let { notificationFamilyId(it) }?.takeIf { it.isNotBlank() }
+        val previous = _widgetScopes.value
+        if (uid == null || family == null) {
+            if (previous == null) return
+            _widgetScopes.value = null
+        } else {
+            if (previous != null && previous.uid == uid && previous.familyId == family) return
+            // A revoke and re-grant of the same family must request fresh publication even if UI
+            // collection conflates the intervening null state.
+            _widgetScopes.value = WidgetScope(uid, family, ++widgetGeneration)
+        }
+        runCatching { widgetRefresher?.invoke() }
+    }
+
+    private fun redactNotificationContents() {
+        // Platform failures must not prevent account or family invalidation.
+        updateWidgetScope()
+        runCatching { notificationRedactor?.invoke() }
+    }
+
     private var authIdentityProvider: (() -> Pair<String?, Any?>)? = null
 
     /** Installed by AuthRepository; absent or failing auth authority always fails closed. */
@@ -77,6 +125,7 @@ object CallSessions {
         val live = liveIdentity() ?: return@synchronized null
         if (live.first?.takeIf { it.isNotBlank() } != validUid || live.second !== identity) return@synchronized null
         if (validUid == null || identity == null) {
+            val changed = accountToken != null
             blockedAccount = null
             accountToken = null
             familyId = ""
@@ -84,6 +133,8 @@ object CallSessions {
             current = null
             pendingChange = null
             accessAllowed = null
+            verifiedNotificationFamily = null
+            if (changed) redactNotificationContents()
             resetManagers()
         } else if (blockedAccount?.uid == validUid && blockedAccount?.identity === identity) {
             return@synchronized null
@@ -94,7 +145,9 @@ object CallSessions {
             familyId = ""
             familyObservation = null
             accessAllowed = null
+            verifiedNotificationFamily = null
             accountToken = Account(validUid, identity)
+            redactNotificationContents()
             resetManagers()
         }
         accountToken
@@ -113,6 +166,8 @@ object CallSessions {
         current = null
         pendingChange = null
         accessAllowed = null
+        verifiedNotificationFamily = null
+        redactNotificationContents()
         resetManagers()
     }
 
@@ -121,14 +176,35 @@ object CallSessions {
         // A repeated old profile while a selection is pending is not permission to reopen it.
         if (pendingChange?.familyId == nextFamilyId) return@synchronized familyObservation
         if (familyId != nextFamilyId || familyObservation == null) {
+            val changed = familyId != nextFamilyId
             current = null
             pendingChange = null
             familyId = nextFamilyId
             accessAllowed = null
+            if (changed) verifiedNotificationFamily = null
             familyObservation = if (nextFamilyId.isBlank()) null else FamilyObservation(account, nextFamilyId)
+            if (changed) redactNotificationContents()
             resetManagers()
         }
         familyObservation
+    }
+
+    /** The existing profile observer supplies server-confirmed metadata, not cached/pending UI state. */
+    fun observeNotificationProfile(account: Account, confirmedFamilyId: String?) = synchronized(lock) {
+        if (accountToken === account && liveAccount(account)) {
+            val previous = verifiedNotificationFamily
+            verifiedNotificationFamily = confirmedFamilyId?.takeIf { pendingChange == null && it == familyId }
+            if (previous != null && previous != verifiedNotificationFamily) redactNotificationContents()
+            updateWidgetScope()
+        }
+    }
+
+    /** A known empty family is a valid personal scope. Null means unverified, including after process restart. */
+    fun notificationFamilyId(uid: String): String? = synchronized(lock) {
+        val account = accountToken ?: return@synchronized null
+        if (account.uid != uid || !liveAccount(account) || pendingChange != null) return@synchronized null
+        val verified = verifiedNotificationFamily ?: return@synchronized null
+        if (verified != familyId || (verified.isNotBlank() && current?.isCurrent() != true)) null else verified
     }
 
     fun captureFamily(account: Account?, observedFamilyId: String): FamilyObservation? = synchronized(lock) {
@@ -154,12 +230,15 @@ object CallSessions {
         val account = observation.account
         if (familyObservation !== observation || accountToken !== account || !liveAccount(account)) return@synchronized
         if (!active) {
+            val hadAccess = current != null
             accessAllowed = false
             current = null
+            if (hadAccess) redactNotificationContents()
             resetManagers()
         } else {
             accessAllowed = true
             if (current == null && pendingChange == null && familyId.isNotBlank()) current = Lease(account, familyId)
+            updateWidgetScope()
         }
     }
 
@@ -168,6 +247,8 @@ object CallSessions {
         val change = FamilyChange(account, familyId)
         current = null
         pendingChange = change
+        verifiedNotificationFamily = null
+        redactNotificationContents()
         resetManagers()
         change
     }

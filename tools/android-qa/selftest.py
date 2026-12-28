@@ -54,4 +54,6 @@ for shard_check in (("docs/X.md", "e2e=skip"), (f"{APP}/ui/money/InsightsScreen.
     f.write_text(shard_check[0] + "\n")
     out = subprocess.run([sys.executable, str(HERE / "scope.py"), "targeted", str(f), "--base-src", str(same)], capture_output=True, text=True).stdout
     check(f"{shard_check[0].split('/')[-1]} -> {shard_check[1]}", shard_check[1] in out.split(), out.strip().splitlines()[-1:] )
+from selection_guard_test import run as selection_guard
+selection_guard()
 sys.exit(1 if bad else 0)

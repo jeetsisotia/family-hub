@@ -34,21 +34,23 @@ object ToolMath {
             }
         }
         fun term(): Double {
-            var v = power()
+            var v = unary()
             while (true) when (peek()) {
-                '*' -> { i++; v *= power() }
-                '/' -> { i++; val d = power(); if (d == 0.0) throw CalcError("Cannot divide by zero"); v /= d }
+                '*' -> { i++; v *= unary() }
+                '/' -> { i++; val d = unary(); if (d == 0.0) throw CalcError("Cannot divide by zero"); v /= d }
                 else -> return v
             }
         }
+        // Exponentiation binds more tightly than a leading sign, while the exponent may itself be signed.
+        // Parsing the right operand through unary also preserves right-associativity (2^3^2 = 2^(3^2)).
         fun power(): Double {
-            val b = unary()
-            return if (peek() == '^') { i++; b.pow(power()) } else b
+            val b = postfix(atom())
+            return if (peek() == '^') { i++; b.pow(unary()) } else b
         }
         fun unary(): Double = when (peek()) {
             '-' -> { i++; -unary() }
             '+' -> { i++; unary() }
-            else -> postfix(atom())
+            else -> power()
         }
         fun postfix(v0: Double): Double {
             var v = v0
@@ -68,7 +70,7 @@ object ToolMath {
             if (c.isDigit() || c == '.') {
                 val st = i
                 while (peek().isDigit() || peek() == '.') i++
-                if (peek() == 'E' || (peek() == 'e' && i + 1 < s.length && (s[i + 1].isDigit() || s[i + 1] == '-'))) {
+                if (peek() == 'E' || (peek() == 'e' && i + 1 < s.length && (s[i + 1].isDigit() || s[i + 1] == '-' || s[i + 1] == '+'))) {
                     i++; if (peek() == '-' || peek() == '+') i++; while (peek().isDigit()) i++
                 }
                 return s.substring(st, i).toDoubleOrNull() ?: throw CalcError("Bad number")
@@ -151,5 +153,17 @@ object ToolMath {
         val t = (ms / 1000).coerceAtLeast(0)
         val h = t / 3600; val m = (t % 3600) / 60; val sec = t % 60
         return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%02d:%02d".format(m, sec)
+    }
+}
+
+/** A scanned value stays text unless it is an ordinary, unambiguous web URL.
+ * This checks only the URI form, not the trustworthiness of the destination.
+ */
+object QrHandoff {
+    fun canOpenWeb(value: String): Boolean {
+        val uri = runCatching { java.net.URI(value) }.getOrNull() ?: return false
+        return (uri.scheme.equals("http", ignoreCase = true) || uri.scheme.equals("https", ignoreCase = true)) &&
+            !uri.isOpaque && !uri.host.isNullOrBlank() && uri.rawUserInfo == null &&
+            (uri.port == -1 || uri.port in 1..65535)
     }
 }

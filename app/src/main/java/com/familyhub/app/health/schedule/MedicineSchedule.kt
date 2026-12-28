@@ -64,7 +64,7 @@ data class DatedForecast(
     val fullyCoveredDays: Int,
     /** Total scheduled quantity (in the inventory unit) over the examined period. */
     val neededInPeriod: BigDecimal,
-    /** True if every active row has a course end: the period is then the whole course and [stockEnoughToFinish] is meaningful. */
+    /** True if all remaining scheduled periods are bounded. A truncated forecast cannot confirm enough stock to finish. */
     val courseEnds: Boolean, val stockEnoughToFinish: Boolean?,
     val hasAsNeeded: Boolean, val excludedRowIds: List<String>, val horizonReached: Boolean,
 )
@@ -90,7 +90,18 @@ object MedicineSchedule {
     fun versionOn(versions: List<RowVersion>, rowId: String, date: LocalDate): RowVersion? =
         versions.filter { it.rowId == rowId && !it.effectiveFrom.isAfter(date) }.maxWithOrNull(ORDER)
 
-    private fun latest(versions: List<RowVersion>): List<RowVersion> = versions.groupBy { it.rowId }.values.map { it.maxWith(ORDER) }
+    private data class ForecastPeriod(val version: RowVersion, val end: LocalDate?)
+
+    /** Determine the future interval of every version, including doses before a future edit, stop or PRN change. */
+    private fun futurePeriods(versions: List<RowVersion>, today: LocalDate): List<ForecastPeriod> =
+        versions.groupBy { it.rowId }.values.flatMap { row ->
+            val ordered = row.groupBy { it.effectiveFrom }.values.map { it.maxWith(ORDER) }.sortedBy { it.effectiveFrom }
+            ordered.mapIndexedNotNull { index, v ->
+                val start = maxOf(today, v.effectiveFrom, v.courseStart ?: today)
+                val end = listOfNotNull(v.courseEnd, ordered.getOrNull(index + 1)?.effectiveFrom?.minusDays(1)).minOrNull()
+                if (v.stopped || (end != null && end.isBefore(start))) null else ForecastPeriod(v, end)
+            }
+        }
 
     private fun recursOn(v: RowVersion, date: LocalDate): Boolean {
         if (v.stopped || v.asNeeded) return false
@@ -138,12 +149,14 @@ object MedicineSchedule {
     /** S4. [resolved] = occurrence ids already taken or skipped (only today's can matter). Exact; units never converted. */
     fun forecast(versions: List<RowVersion>, stock: BigDecimal, unit: String, today: LocalDate, resolved: Set<String>, horizonDays: Int = 400): DatedForecast {
         require(stock.signum() >= 0 && horizonDays in 1..3650)
-        val lat = latest(versions).filter { !it.stopped }
-        val hasPrn = lat.any { it.asNeeded }
-        val scheduled = lat.filter { !it.asNeeded }
-        val courseEnds = scheduled.isNotEmpty() && scheduled.all { it.courseEnd != null }
-        val lastDay = if (courseEnds) scheduled.maxOf { it.courseEnd!! } else null
-        val span = if (lastDay != null) (ChronoUnit.DAYS.between(today, lastDay) + 1).coerceIn(0, 3650).toInt() else horizonDays
+        val periods = futurePeriods(versions, today)
+        val hasPrn = periods.any { it.version.asNeeded }
+        val scheduled = periods.filter { !it.version.asNeeded }
+        val courseEnds = scheduled.isNotEmpty() && scheduled.all { it.end != null }
+        val lastDay = if (courseEnds) scheduled.maxOf { it.end!! } else null
+        val courseDays = lastDay?.let { ChronoUnit.DAYS.between(today, it) + 1 }
+        val wholeCourse = courseDays != null && courseDays <= 3650L
+        val span = courseDays?.coerceIn(0L, 3650L)?.toInt() ?: horizonDays
         val excluded = LinkedHashSet<String>()
         var left = stock; var needed = BigDecimal.ZERO; var first: Occurrence? = null; var shortBy: BigDecimal? = null
         for (i in 0 until span) {
@@ -155,8 +168,14 @@ object MedicineSchedule {
                 if (first == null) { if (left >= o.quantity) left -= o.quantity else { first = o; shortBy = o.quantity - left; left = BigDecimal.ZERO } }
             }
         }
+        val enoughToFinish = when {
+            !courseEnds || excluded.isNotEmpty() -> null
+            first != null -> false
+            wholeCourse -> true
+            else -> null // the unexamined remainder is unknown, never "enough to finish"
+        }
         return DatedForecast(first, shortBy, if (first == null) span else ChronoUnit.DAYS.between(today, first.date).toInt(), needed, courseEnds,
-            if (courseEnds && excluded.isEmpty()) stock >= needed else null, hasPrn, excluded.toList(), horizonReached = !courseEnds && first == null)
+            enoughToFinish, hasPrn, excluded.toList(), horizonReached = !wholeCourse && first == null)
     }
 }
 

@@ -107,7 +107,7 @@ def analyse(changed, routes, head_src, base_src=None):
     Per changed Kotlin file F (rules, in order):
       route table (ExtraRoutes/DemoActivity): routes whose branch is new or differs from the base version;
       screen file: F is an entry file of some routes -> exactly those routes (if F is not foundation code);
-      helper: routes of the screens that directly use F's symbols, if that is at most HELPER_CAP routes;
+      helper: routes of screens reachable through F's users, if that is at most HELPER_CAP routes;
       otherwise (foundation, or a helper used almost everywhere): "shared", the caller runs its sampled tier;
       F is used by nothing and renders nothing: "quiet" (smoke only).
     Non-Kotlin app files (resources, manifest, Gradle) are shared by nature and are decided by the caller.
@@ -116,9 +116,11 @@ def analyse(changed, routes, head_src, base_src=None):
     decl = declarations(files)
     edges = graph(files, decl)
     fanin = {}
+    reverse = {}
     for f, out in edges.items():
         for g in out:
             fanin[g] = fanin.get(g, 0) + 1
+            reverse.setdefault(g, set()).add(f)
     ent_files, ent_syms = entries(files, decl, routes)
     by_entry = {}
     for r, fs in ent_files.items():
@@ -142,18 +144,28 @@ def analyse(changed, routes, head_src, base_src=None):
                 out["shared"][f] = "route table changed and there is no base to compare with"
             continue
         if f not in files:
+            out["shared"][f] = "deleted or unmapped Kotlin source"
             continue
         direct = by_entry.get(f, set())
-        users = sorted(g for g, es in edges.items() if f in es and g not in HUBS)
+        users = reverse.get(f, set())
         if direct and fanin.get(f, 0) <= SCREEN_FANIN:
             add(direct, f"renders {pathlib.Path(f).name}")
             continue
         via = set(direct)
-        for u in users:
+        # Helpers may be consumed through another helper. Walk reverse dependencies
+        # once (cycles are common), retaining the existing conservative shared-tier cap.
+        seen = {f}
+        pending = list(users)
+        while pending and len(via) <= HELPER_CAP:
+            u = pending.pop()
+            if u in seen:
+                continue
+            seen.add(u)
             via |= by_entry.get(u, set())
+            pending.extend(reverse.get(u, set()) - seen)
         if not via and not users:
             out["quiet"].append(f)
-        elif len(via) <= HELPER_CAP and fanin.get(f, 0) <= SCREEN_FANIN:
+        elif via and len(via) <= HELPER_CAP and fanin.get(f, 0) <= SCREEN_FANIN:
             add(via, f"used by screens of {pathlib.Path(f).name}")
         else:
             out["shared"][f] = f"foundation or widely used ({fanin.get(f, 0)} files, {len(via)} routes)"
