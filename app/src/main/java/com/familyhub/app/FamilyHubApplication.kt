@@ -16,6 +16,9 @@ class FamilyHubApplication : Application() {
         com.familyhub.app.data.remote.PushHooks.beforeSignOut = { com.familyhub.app.push.Push.unregister(this) }
         CrashLog.install(this)
         FirebaseApp.initializeApp(this)
+        com.familyhub.app.calling.CallSessions.installNotificationRedactor {
+            com.familyhub.app.work.Notifier.redactScopedTray(this)
+        }
         com.familyhub.app.core.security.BrowserSessions.install(this)
         val settings = FirebaseFirestoreSettings.Builder()
             .setLocalCacheSettings(com.google.firebase.firestore.PersistentCacheSettings.newBuilder().build())

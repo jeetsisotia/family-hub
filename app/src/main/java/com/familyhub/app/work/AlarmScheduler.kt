@@ -13,6 +13,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Bundle
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -133,9 +134,63 @@ object Notifier {
         Build.VERSION.SDK_INT < 33 ||
             ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
+    private const val TRAY_MASKED = "sarah_scope_masked_v1"
+
+    /** Redact only our exact timed/chat/due notification identities. Keep the reminder itself. */
+    fun redactScopedTray(ctx: Context) {
+        if (!canPost(ctx)) return
+        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val active = runCatching { nm.activeNotifications }.getOrElse {
+            Log.w("NotificationPrivacy", "Could not inspect notifications", it)
+            return
+        }
+        for (entry in active) {
+            if (entry.packageName != ctx.packageName) continue
+            val old = entry.notification
+            val channel = old.channelId ?: continue
+            val target = ReminderRules.trayRedaction(channel, entry.tag, entry.id) ?: continue
+            if (old.extras?.getBoolean(TRAY_MASKED) == true) continue
+            try {
+                // A fresh builder deliberately retains no original extras, title, content, route, or actions.
+                val replacement = NotificationCompat.Builder(ctx, channel)
+                    .setSmallIcon(if (target == ReminderRules.TrayRedaction.CHAT) android.R.drawable.sym_action_chat else android.R.drawable.ic_popup_reminder)
+                    .setContentTitle(target.title)
+                    .setContentText("Open SARAH AI to review.")
+                    .setContentIntent(openRedactedApp(ctx, channel, entry.tag, entry.id))
+                    .setCategory(if (target == ReminderRules.TrayRedaction.CHAT) NotificationCompat.CATEGORY_MESSAGE else NotificationCompat.CATEGORY_REMINDER)
+                    .setPriority(if (target == ReminderRules.TrayRedaction.TIMED) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
+                    .setAutoCancel(true)
+                    .setOnlyAlertOnce(true)
+                    .addExtras(Bundle().apply { putBoolean(TRAY_MASKED, true) })
+                    .build()
+                nm.notify(entry.tag, entry.id, replacement)
+            } catch (e: Exception) {
+                Log.w("NotificationPrivacy", "Could not replace scoped notification", e)
+            }
+        }
+    }
+
+    /** A redacted notice cannot overwrite another unscoped PendingIntent reusing this numeric ID. */
+    private fun openRedactedApp(ctx: Context, channel: String, tag: String?, id: Int): PendingIntent {
+        val intent = Intent(ctx, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            data = android.net.Uri.Builder().scheme("sarah-notification").authority("masked-tray")
+                .appendPath(channel).appendPath(tag.orEmpty()).appendPath(id.toString()).build()
+        }
+        return PendingIntent.getActivity(ctx, id, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    }
+
     /** Workers may have read a cached or superseded profile; keep the alert without any record details. */
-    fun scopedOrGeneric(ctx: Context, scope: NavigationScope, channel: String, code: Int, icon: Int,
-                        detailed: Notification, genericTitle: String): Notification? {
+    fun postScopedOrGeneric(ctx: Context, scope: NavigationScope, channel: String, code: Int, icon: Int,
+                            detailed: Notification, genericTitle: String, tag: String? = null) {
+        com.familyhub.app.calling.CallSessions.withNotificationLock {
+            val visible = scopedOrGeneric(ctx, scope, channel, code, icon, detailed, genericTitle) ?: return@withNotificationLock
+            (ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(tag, code, visible)
+        }
+    }
+
+    private fun scopedOrGeneric(ctx: Context, scope: NavigationScope, channel: String, code: Int, icon: Int,
+                                detailed: Notification, genericTitle: String): Notification? {
         if (com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid != scope.uid) return null
         if (com.familyhub.app.calling.CallSessions.notificationFamilyId(scope.uid) == scope.familyId) return detailed
         val generic = NotificationCompat.Builder(ctx, channel)
@@ -511,10 +566,12 @@ class AlarmReceiver : BroadcastReceiver() {
         }
         builder.addAction(0, "Snooze 10 min", actionIntent(ctx, intent, AlarmActionReceiver.ACTION_SNOOZE, code + 2))
 
-        when (AlarmScheduler.notificationAccess(intent)) {
-            ReminderRules.NotificationAccess.SCOPED -> post(ctx, code, builder)
-            ReminderRules.NotificationAccess.SCOPE_GENERIC, ReminderRules.NotificationAccess.LEGACY_GENERIC -> showLegacy(ctx, code)
-            ReminderRules.NotificationAccess.REJECT -> Unit
+        com.familyhub.app.calling.CallSessions.withNotificationLock {
+            when (AlarmScheduler.notificationAccess(intent)) {
+                ReminderRules.NotificationAccess.SCOPED -> post(ctx, code, builder)
+                ReminderRules.NotificationAccess.SCOPE_GENERIC, ReminderRules.NotificationAccess.LEGACY_GENERIC -> showLegacy(ctx, code)
+                ReminderRules.NotificationAccess.REJECT -> Unit
+            }
         }
     }
 

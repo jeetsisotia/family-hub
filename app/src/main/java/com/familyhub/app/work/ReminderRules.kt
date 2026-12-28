@@ -84,6 +84,20 @@ object ReminderRules {
         return generateSequence(first) { it.plusDays(1) }.takeWhile { !it.isAfter(last) }.toList()
     }
 
+    /** Exact tray identities owned by timed alarms and the two reminder/chat workers.
+     * The general reminders channel also hosts unrelated tools, so its IDs must be allowlisted.
+     */
+    enum class TrayRedaction(val title: String) {
+        TIMED("Timed reminder"), CHAT("New chat activity"), DUE("Reminder")
+    }
+
+    fun trayRedaction(channel: String?, tag: String?, id: Int): TrayRedaction? = when {
+        channel == "timed_reminders" && tag == null -> TrayRedaction.TIMED
+        channel == "family_chat" && tag == "chat" -> TrayRedaction.CHAT
+        channel == "family_reminders" && tag == null && id in setOf(1001, 1003, 1004) -> TrayRedaction.DUE
+        else -> null
+    }
+
     enum class NotificationAccess { SCOPED, LEGACY_GENERIC, SCOPE_GENERIC, REJECT }
 
     /** Unknown or changed family for the same account keeps the reminder, never its details or actions. */

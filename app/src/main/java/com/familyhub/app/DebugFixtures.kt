@@ -2,6 +2,7 @@ package com.familyhub.app
 
 import com.familyhub.app.data.remote.BackupIntegrity
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import com.familyhub.app.ui.ai.AiAction
@@ -63,13 +64,7 @@ internal object DebugFixtures {
         awaitH2Scope(uid, familyId)
         com.familyhub.app.work.Notifier.ensureChannels(ctx)
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val n = androidx.core.app.NotificationCompat.Builder(ctx, com.familyhub.app.work.Notifier.CH_TIMED)
-            .setSmallIcon(android.R.drawable.ic_popup_reminder)
-            .setContentTitle("QA dose fixture")
-            .setContentText("Synthetic medicine, made-up data")
-            .build()
-        nm.notify(H2_CODE, n)
-        preparedDose = Intent(ctx, AlarmActionReceiver::class.java).apply {
+        val actionIntent = Intent(ctx, AlarmActionReceiver::class.java).apply {
             action = AlarmActionReceiver.ACTION_TAKEN
             putExtra(AlarmScheduler.EXTRA_PATH, path)
             putExtra(AlarmScheduler.EXTRA_SLOT, slot)
@@ -77,6 +72,16 @@ internal object DebugFixtures {
             putExtra(MainActivity.EXTRA_ROUTE_UID, uid)
             putExtra(MainActivity.EXTRA_ROUTE_FAMILY, familyId)
         }
+        val action = PendingIntent.getBroadcast(ctx, H2_CODE, actionIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val n = androidx.core.app.NotificationCompat.Builder(ctx, com.familyhub.app.work.Notifier.CH_TIMED)
+            .setSmallIcon(android.R.drawable.ic_popup_reminder)
+            .setContentTitle("QA dose fixture")
+            .setContentText("Synthetic medicine, made-up data")
+            .addAction(0, "QA fixture Taken", action)
+            .build()
+        nm.notify(H2_CODE, n)
+        preparedDose = actionIntent
         android.util.Log.i("QA-H2", "QA_H2_PREPARED")
     }
 

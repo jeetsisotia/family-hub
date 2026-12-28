@@ -7,7 +7,6 @@ import android.app.NotificationManager
 import android.content.Context
 import android.os.Build
 import androidx.core.app.NotificationCompat
-import androidx.core.app.NotificationManagerCompat
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -108,9 +107,10 @@ class ChatWorker(appContext: Context, params: WorkerParameters) : CoroutineWorke
                     .setContentIntent(Notifier.openApp(ctx, "chats", d.id.hashCode(), NavigationScope(uid, familyId)))
                     .build()
                 if (auth.currentUser !== user) return Result.success()
-                val visible = Notifier.scopedOrGeneric(ctx, NavigationScope(uid, familyId), if (sos) Notifier.CH_SAFETY else CHANNEL,
-                    d.id.hashCode(), android.R.drawable.sym_action_chat, n, if (sos) "Urgent alert" else "New chat activity") ?: return Result.success()
-                try { NotificationManagerCompat.from(ctx).notify("chat", d.id.hashCode(), visible) } catch (e: SecurityException) { }
+                try {
+                    Notifier.postScopedOrGeneric(ctx, NavigationScope(uid, familyId), if (sos) Notifier.CH_SAFETY else CHANNEL,
+                        d.id.hashCode(), android.R.drawable.sym_action_chat, n, if (sos) "Urgent alert" else "New chat activity", tag = "chat")
+                } catch (e: SecurityException) { }
             }
             if (auth.currentUser === user) prefs.edit().putLong(marker, maxOf(newest, since)).apply()
             Result.success()

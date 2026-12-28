@@ -1462,10 +1462,44 @@ def s1_concurrent_edit(c):
 
 H2_SLOT = "20261218_0800"
 H2_OTHER_FAMILY = "qa-notification-other"
+H2_NOTIFICATION_ID = 91001
 
 
 def _notif_present(text="QA dose fixture"):
     return text in adb("shell", "dumpsys", "notification", "--noredact", timeout=30)
+
+
+def _h2_active_notification(dump):
+    """Only inspect the live H2 record, not historical/enqueued notifications or other packages."""
+    active = re.search(r"(?m)^[ \t]*Notification List:[ \t]*$", dump)
+    if not active:
+        raise Fail("harness: dumpsys does not expose its live Notification List")
+    rest = dump[active.end():]
+    boundary = re.search(r"(?m)^ {0,2}\S[^\n]*:[ \t]*$", rest)
+    section = rest[:boundary.start()] if boundary else rest
+    records = re.split(r"(?m)(?=^[ \t]*NotificationRecord\()", section)
+    matches = []
+    for record in records:
+        header = record.splitlines()[0] if record else ""
+        if (re.search(rf"\bpkg={re.escape(PKG)}(?:\s|,)", header)
+                and re.search(rf"\bid={H2_NOTIFICATION_ID}(?:\s|,)", header)
+                and re.search(r"\btag=null(?:\s|,)", header)):
+            matches.append(record)
+    if len(matches) > 1:
+        raise Fail("harness: duplicate active H2 notification identity")
+    return matches[0] if matches else ""
+
+
+def _h2_notification_is(redacted):
+    record = _h2_active_notification(adb("shell", "dumpsys", "notification", "--noredact", timeout=30))
+    if not record or "timed_reminders" not in record:
+        return False
+    details = ("QA dose fixture", "Synthetic medicine, made-up data", "QA fixture Taken")
+    if not redacted:
+        return all(value in record for value in details)
+    return ("Timed reminder" in record and "Open SARAH AI to review." in record
+            and not any(value in record for value in details)
+            and not re.search(r"(?mi)^[ \t]*Action\[\d+\]", record))
 
 
 def _h2_marker(marker):
@@ -1558,8 +1592,8 @@ def h2_family_switch(c):
         _seed_h2_scope(c, FAMILY)
         c.launch("home", extra=_h2_extras(path, prepare=True))
         wait_until(lambda: _h2_marker("QA_H2_PREPARED"), 30, "old family action was not prepared", c)
-        if not _notif_present():
-            raise Fail("old family notification was not posted")
+        wait_until(lambda: _h2_notification_is(False), 15,
+                   "old family notification did not show exact private title, body and Taken action", c)
         pid = adb("shell", "pidof", PKG).strip()
         if not pid:
             raise Fail("harness: no app process after preparing action")
@@ -1573,10 +1607,14 @@ def h2_family_switch(c):
         if adb("shell", "pidof", PKG).strip() != pid:
             raise Fail("harness: process changed and the original action could not be replayed")
         wait_until(lambda: _h2_marker("QA_H2_FIRED"), 30, "old action did not replay after verified family switch", c)
+        wait_until(lambda: _h2_notification_is(True), 15,
+                   "PRIVACY: old notification was not replaced at the same id by an action-free generic reminder", c)
         time.sleep(8)
+        if not _h2_notification_is(True):
+            raise Fail("PRIVACY: detailed notification returned after stale action replay")
         if _dose_row(c, mid) != before:
             raise Fail("PRIVACY: old-family notification action mutated the private dose")
-        c.step("old action was rejected after verified family switch; entire stored row unchanged")
+        c.step("same timed notification id retained with generic title/body, no old detail or action; old action rejected; entire stored row unchanged")
         # Positive control: new genuine scope on the same document must still record one dose.
         c.launch("home", extra=_h2_extras(path, family=H2_OTHER_FAMILY))
         wait_until(lambda: _h2_marker("QA_H2_FIRED"), 30, "new-family positive control did not dispatch", c)

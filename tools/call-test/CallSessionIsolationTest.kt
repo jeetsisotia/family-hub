@@ -164,6 +164,43 @@ fun main() {
     CallSessions.invalidateAccount()
     expect(CallSessions.notificationFamilyId("a") == null, "sign-out invalidates proof before Firebase auth changes")
 
+    reset("notification tray transitions and duplicate profile events")
+    var redactions = 0
+    var familyAtRedaction: String? = null
+    CallSessions.installNotificationRedactor {
+        redactions++
+        familyAtRedaction = CallSessions.notificationFamilyId("a")
+    }
+    expect(redactions == 1, "cold process masks old unverified displayed notices")
+    val tray = activate()
+    CallSessions.observeNotificationProfile(tray.account, "f1")
+    val verifiedRedactions = redactions
+    CallSessions.observeFamily(tray.account, "f1")
+    CallSessions.observeNotificationProfile(tray.account, "f1")
+    expect(redactions == verifiedRedactions, "routine unchanged family/profile does not redact")
+    CallSessions.observeNotificationProfile(tray.account, null)
+    expect(redactions == verifiedRedactions + 1 && familyAtRedaction == null, "profile proof loss masks displayed details synchronously")
+    CallSessions.observeNotificationProfile(tray.account, null)
+    expect(redactions == verifiedRedactions + 1, "duplicate loss of proof does not repeat masking")
+    CallSessions.observeNotificationProfile(tray.account, "f1")
+    val beforeSwitch = redactions
+    CallSessions.withNotificationLock { expect(CallSessions.notificationFamilyId("a") == "f1", "post lock is reentrant for scope decision") }
+    checkNotNull(CallSessions.invalidateFamily(tray.account))
+    expect(redactions == beforeSwitch + 1 && familyAtRedaction == null, "switch initiation masks before profile write")
+    CallSessions.observeFamily(tray.account, "")
+    CallSessions.observeNotificationProfile(tray.account, "")
+    val personalRedactions = redactions
+    CallSessions.observeFamily(tray.account, "")
+    CallSessions.observeNotificationProfile(tray.account, "")
+    expect(redactions == personalRedactions, "repeated confirmed personal profile does not redact")
+    CallSessions.observeFamily(tray.account, "")
+    CallSessions.observeNotificationProfile(tray.account, null)
+    expect(redactions == personalRedactions + 1 && familyAtRedaction == null, "personal profile cache/error loss also masks details")
+    val beforeSignout = redactions
+    CallSessions.invalidateAccount()
+    expect(redactions == beforeSignout + 1 && familyAtRedaction == null, "sign-out masks tray before auth changes")
+    CallSessions.installNotificationRedactor {} // No test callback retained in later scenarios.
+
     reset("live auth listener lag")
     val lag = activate()
     oneStart(lag)

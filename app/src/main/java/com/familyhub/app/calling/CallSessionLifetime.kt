@@ -55,6 +55,22 @@ object CallSessions {
     private var blockedAccount: Account? = null
     private var accessAllowed: Boolean? = null
     private var verifiedNotificationFamily: String? = null
+    private var notificationRedactor: (() -> Unit)? = null
+
+    /** The application supplies a local, bounded tray redactor; no Compose or Activity lifetime. */
+    fun installNotificationRedactor(redactor: () -> Unit) = synchronized(lock) {
+        notificationRedactor = redactor
+        redactNotificationContents() // Existing notifications after process restart have no live proof.
+    }
+
+    /** Serialize the final notification decision/post against observed auth/family invalidation. */
+    fun withNotificationLock(block: () -> Unit) = synchronized(lock) { block() }
+
+    private fun redactNotificationContents() {
+        // A platform failure must not prevent account or family invalidation.
+        runCatching { notificationRedactor?.invoke() }
+    }
+
     private var authIdentityProvider: (() -> Pair<String?, Any?>)? = null
 
     /** Installed by AuthRepository; absent or failing auth authority always fails closed. */
@@ -78,6 +94,7 @@ object CallSessions {
         val live = liveIdentity() ?: return@synchronized null
         if (live.first?.takeIf { it.isNotBlank() } != validUid || live.second !== identity) return@synchronized null
         if (validUid == null || identity == null) {
+            val changed = accountToken != null
             blockedAccount = null
             accountToken = null
             familyId = ""
@@ -86,6 +103,7 @@ object CallSessions {
             pendingChange = null
             accessAllowed = null
             verifiedNotificationFamily = null
+            if (changed) redactNotificationContents()
             resetManagers()
         } else if (blockedAccount?.uid == validUid && blockedAccount?.identity === identity) {
             return@synchronized null
@@ -98,6 +116,7 @@ object CallSessions {
             accessAllowed = null
             verifiedNotificationFamily = null
             accountToken = Account(validUid, identity)
+            redactNotificationContents()
             resetManagers()
         }
         accountToken
@@ -117,6 +136,7 @@ object CallSessions {
         pendingChange = null
         accessAllowed = null
         verifiedNotificationFamily = null
+        redactNotificationContents()
         resetManagers()
     }
 
@@ -125,12 +145,14 @@ object CallSessions {
         // A repeated old profile while a selection is pending is not permission to reopen it.
         if (pendingChange?.familyId == nextFamilyId) return@synchronized familyObservation
         if (familyId != nextFamilyId || familyObservation == null) {
+            val changed = familyId != nextFamilyId
             current = null
             pendingChange = null
             familyId = nextFamilyId
             accessAllowed = null
-            verifiedNotificationFamily = null
+            if (changed) verifiedNotificationFamily = null
             familyObservation = if (nextFamilyId.isBlank()) null else FamilyObservation(account, nextFamilyId)
+            if (changed) redactNotificationContents()
             resetManagers()
         }
         familyObservation
@@ -139,7 +161,9 @@ object CallSessions {
     /** The existing profile observer supplies server-confirmed metadata, not cached/pending UI state. */
     fun observeNotificationProfile(account: Account, confirmedFamilyId: String?) = synchronized(lock) {
         if (accountToken === account && liveAccount(account)) {
+            val previous = verifiedNotificationFamily
             verifiedNotificationFamily = confirmedFamilyId?.takeIf { pendingChange == null && it == familyId }
+            if (previous != null && previous != verifiedNotificationFamily) redactNotificationContents()
         }
     }
 
@@ -174,8 +198,10 @@ object CallSessions {
         val account = observation.account
         if (familyObservation !== observation || accountToken !== account || !liveAccount(account)) return@synchronized
         if (!active) {
+            val hadAccess = current != null
             accessAllowed = false
             current = null
+            if (hadAccess) redactNotificationContents()
             resetManagers()
         } else {
             accessAllowed = true
@@ -189,6 +215,7 @@ object CallSessions {
         current = null
         pendingChange = change
         verifiedNotificationFamily = null
+        redactNotificationContents()
         resetManagers()
         change
     }

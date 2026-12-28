@@ -1,6 +1,5 @@
 package com.familyhub.app.work
 
-import android.app.NotificationManager
 import android.content.Context
 import androidx.core.app.NotificationCompat
 import androidx.work.CoroutineWorker
@@ -141,7 +140,6 @@ class ReminderWorker(appContext: Context, params: WorkerParameters) : CoroutineW
         val ctx = applicationContext
         if (!Notifier.canPost(ctx)) return
         Notifier.ensureChannels(ctx)
-        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val first = alerts.first()
         fun line(a: AlertItem) = ReminderText.line(a.route, a.title, a.label)
         val lines = alerts.take(6).joinToString("\n") { line(it) }
@@ -154,9 +152,8 @@ class ReminderWorker(appContext: Context, params: WorkerParameters) : CoroutineW
             .setAutoCancel(true)
             .build()
         com.familyhub.app.money.GmailReader.requireActive(lease)
-        val visible = Notifier.scopedOrGeneric(ctx, scope, Notifier.CH_GENERAL, NOTIFICATION_ID,
-            android.R.drawable.ic_popup_reminder, notification, "Reminder") ?: return
-        nm.notify(NOTIFICATION_ID, visible)
+        Notifier.postScopedOrGeneric(ctx, scope, Notifier.CH_GENERAL, NOTIFICATION_ID,
+            android.R.drawable.ic_popup_reminder, notification, "Reminder")
     }
 
     /** Warns once a month when spending passes 80% and 100% of the family budget, and when a category budget is used up. */
@@ -205,9 +202,8 @@ class ReminderWorker(appContext: Context, params: WorkerParameters) : CoroutineW
             .setAutoCancel(true)
             .build()
         com.familyhub.app.money.GmailReader.requireActive(lease)
-        val visible = Notifier.scopedOrGeneric(ctx, scope, Notifier.CH_GENERAL, BUDGET_NOTIFICATION_ID,
-            android.R.drawable.ic_dialog_alert, n, "Reminder") ?: return
-        (ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(BUDGET_NOTIFICATION_ID, visible)
+        Notifier.postScopedOrGeneric(ctx, scope, Notifier.CH_GENERAL, BUDGET_NOTIFICATION_ID,
+            android.R.drawable.ic_dialog_alert, n, "Reminder")
     }
 
     /**
@@ -253,9 +249,8 @@ class ReminderWorker(appContext: Context, params: WorkerParameters) : CoroutineW
             .setAutoCancel(true)
             .build()
         com.familyhub.app.money.GmailReader.requireActive(lease)
-        val visible = Notifier.scopedOrGeneric(ctx, scope, Notifier.CH_GENERAL, ALERTS_NOTIFICATION_ID,
-            android.R.drawable.ic_popup_reminder, n, "Reminder") ?: return
-        (ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(ALERTS_NOTIFICATION_ID, visible)
+        Notifier.postScopedOrGeneric(ctx, scope, Notifier.CH_GENERAL, ALERTS_NOTIFICATION_ID,
+            android.R.drawable.ic_popup_reminder, n, "Reminder")
     }
 
 }

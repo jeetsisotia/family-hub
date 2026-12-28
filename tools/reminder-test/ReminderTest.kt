@@ -82,6 +82,20 @@ fun main() {
         ReminderRules.notificationAccess(null, null, true, "a", "family") == ReminderRules.NotificationAccess.REJECT &&
         ReminderRules.notificationAccess("a", "family", false, "a", "family") == ReminderRules.NotificationAccess.REJECT)
 
+    // The tray scrubber targets only exact worker/alarm identities, never shared-channel neighbours.
+    check("timed alarms keep a generic reminder", ReminderRules.trayRedaction("timed_reminders", null, 618) == ReminderRules.TrayRedaction.TIMED)
+    check("chat worker tag and channel both required", ReminderRules.trayRedaction("family_chat", "chat", 818) == ReminderRules.TrayRedaction.CHAT &&
+        ReminderRules.trayRedaction("family_chat", null, 818) == null &&
+        ReminderRules.trayRedaction("family_chat", "different", 818) == null)
+    check("only exact due worker IDs on general channel redact", listOf(1001, 1003, 1004).all {
+        ReminderRules.trayRedaction("family_reminders", null, it) == ReminderRules.TrayRedaction.DUE
+    } && ReminderRules.trayRedaction("family_reminders", null, 1002) == null &&
+        ReminderRules.trayRedaction("family_reminders", "other", 1001) == null)
+    check("call, safety including SOS, SMS and unknown notifications excluded",
+        listOf("incoming_calls", "missed_calls", "calls", "safety_alerts", "sms", null).all {
+            ReminderRules.trayRedaction(it, null, 1001) == null && ReminderRules.trayRedaction(it, "chat", 818) == null
+        } && ReminderRules.trayRedaction("timed_reminders", "other", 618) == null)
+
     val jan31 = noon(2026, 1, 31)
 
     // ---- the month-end bug, reproduced with the old code ----
