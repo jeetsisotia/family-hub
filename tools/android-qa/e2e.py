@@ -1461,105 +1461,195 @@ def s1_concurrent_edit(c):
 
 
 H2_SLOT = "20261218_0800"
+H2_OTHER_FAMILY = "qa-notification-other"
 
 
 def _notif_present(text="QA dose fixture"):
     return text in adb("shell", "dumpsys", "notification", "--noredact", timeout=30)
 
 
-def h2_taken(c):
-    """H2: the 'Taken' button clears the dose notification ONLY after the dose write succeeded. Debug-only mechanism: DemoActivity posts a
-    synthetic notification and sends the same explicit in-app broadcast the button sends (the receiver stays non-exported).
-    Case 1: medicine document missing -> write fails -> notification must stay, nothing created.
-    Case 2: document present -> notification cleared, taken.<slot> true, stock 9, replay idempotent."""
-    mpath = f"users/{UID}/items/qa_h2_ok"
-    c.rest("DELETE", mpath)
-    extra = lambda path: AUTH + ("--es", "h2", path, "--es", "h2_slot", H2_SLOT)
-    c.launch("home", extra=extra(f"users/{UID}/items/qa_h2_missing")); time.sleep(6)
-    if not _notif_present():
-        raise Fail("BLOCKED (not a product defect): no synthetic dose notification; needs the debug flags h2/h2_slot from PR #277 in the installed build")
-    if any(d["_id"] == "qa_h2_missing" for d in c.db("items", "private")):
-        raise Fail("H2: a document was created for a missing medicine")
-    if not _notif_present():
-        raise Fail("H2 reproduced: the notification was cleared although the dose write failed")
-    c.step("missing medicine: notification kept, nothing written")
+def _h2_marker(marker):
+    log = adb("logcat", "-d", "-s", "QA-H2:I", timeout=30)
+    if "QA_H2_FAILED" in log:
+        raise Fail("H2 fixture could not obtain verified synthetic account/family scope")
+    return marker in log
+
+
+def _seed_h2_scope(c, family=FAMILY):
+    # Use genuine test-database user profile and membership; never inject a scope grant.
+    # A field mask preserves unrelated emulator fixture data.
+    changes = []
+    if family == H2_OTHER_FAMILY:
+        changes.append((f"families/{family}", {"name": "QA Notification Family", "ownerUid": UID}))
+        changes.append((f"families/{family}/members/{UID}", {"uid": UID, "status": "ACTIVE", "role": "ADULT"}))
+    else:
+        # The demo family's existing role/name and other state are not modified.
+        changes.append((f"families/{family}/members/{UID}", {"uid": UID, "status": "ACTIVE"}))
+    changes.append((f"users/{UID}", {"activeFamilyId": family}))
+    for path, fields in changes:
+        mask = "&".join("updateMask.fieldPaths=" + key for key in fields)
+        if c.rest("PATCH", path + "?" + mask, fields) != 200:
+            raise Fail("harness: could not seed synthetic account/family scope")
+
+
+def _h2_extras(path, family=FAMILY, prepare=False):
+    return AUTH + ("--es", "h2_prepare" if prepare else "h2", path,
+                   "--es", "h2_slot", H2_SLOT, "--es", "h2_family", family)
+
+
+def _dose_row(c, mid):
+    rows = [d for d in c.db("items", "private", strict=True) if d["_id"] == mid]
+    if len(rows) != 1:
+        raise Fail(f"expected exactly one synthetic medicine {mid}, got {len(rows)}")
+    return rows[0]
+
+
+def _h2_saved(c, mid):
+    row = _dose_row(c, mid)
+    taken = row.get("taken", {}).get("fields", {}).get(H2_SLOT, {}).get("booleanValue")
+    return float(row.get("stock") or 0) == 9 and taken is True
+
+
+def _seed_dose(c, mid, title, scheduled=False):
+    path = f"users/{UID}/items/{mid}"
     now = int(time.time() * 1000)
-    if c.rest("PATCH", mpath, {"type": "medicine", "name": "QA H2 Med", "stock": 10, "isDeleted": False, "updatedAt": now, "createdAt": now,
-                               "createdByUid": UID, "_private": True}) != 200:
+    fields = {"type": "medicine", "name": title, "title": title, "stock": 10, "isDeleted": False,
+              "updatedAt": now, "createdAt": now, "createdByUid": UID, "_private": True}
+    if scheduled:
+        fields.update({"times": "08:00", "doseQty": "1", "status": "Active"})
+    c.rest("DELETE", path)
+    if c.rest("PATCH", path, fields) != 200:
         raise Fail("harness: could not seed the medicine")
-    c.launch("home", extra=extra(mpath)); time.sleep(8)
-    doc = [d for d in c.db("items", "private") if d["_id"] == "qa_h2_ok"]
-    c.step(f"persisted after Taken: {json.dumps(doc[0]) if doc else None}")
-    if not doc or "true" not in json.dumps(doc[0]).lower() or float(doc[0].get("stock") or 0) != 9:
-        raise Fail("H2: dose not recorded or stock not 9 after Taken", c.screen())
-    if _notif_present():
-        raise Fail("H2: the notification stayed after a successful dose write")
-    c.launch("home", extra=extra(mpath)); time.sleep(8)
-    doc2 = [d for d in c.db("items", "private") if d["_id"] == "qa_h2_ok"]
-    if not doc2 or float(doc2[0].get("stock") or 0) != 9:
-        raise Fail(f"H2: replaying Taken changed the stock to {doc2[0].get('stock') if doc2 else None} (must stay 9)")
+    return path
+
+
+def h2_taken(c):
+    """The real scoped Taken action clears its notification only after the dose is saved, once."""
+    _seed_h2_scope(c)
+    mpath = _seed_dose(c, "qa_h2_ok", "QA H2 Med")
+    missing = f"users/{UID}/items/qa_h2_missing"
+    c.rest("DELETE", missing)
+    c.launch("home", extra=_h2_extras(missing))
+    wait_until(lambda: _h2_marker("QA_H2_FIRED"), 30, "scoped missing-dose test did not dispatch", c)
+    time.sleep(6)
+    if not _notif_present():
+        raise Fail("H2: the notification was cleared although the dose write failed")
+    if any(d["_id"] == "qa_h2_missing" for d in c.db("items", "private", strict=True)):
+        raise Fail("H2: a document was created for a missing medicine")
+    c.step("verified scoped missing medicine: notification kept, nothing written")
+    c.launch("home", extra=_h2_extras(mpath))
+    wait_until(lambda: _h2_marker("QA_H2_FIRED"), 30, "scoped dose test did not dispatch", c)
+    wait_until(lambda: _h2_saved(c, "qa_h2_ok"),
+               30, "H2: exact dose slot not recorded or stock not 9 after Taken", c)
+    wait_until(lambda: not _notif_present(), 15, "H2: notification stayed after successful dose write", c)
+    c.launch("home", extra=_h2_extras(mpath))
+    wait_until(lambda: _h2_marker("QA_H2_FIRED"), 30, "scoped replay did not dispatch", c)
+    time.sleep(8)
+    if not _h2_saved(c, "qa_h2_ok"):
+        raise Fail("H2: replaying Taken changed the stock or recorded dose")
+
+
+def h2_family_switch(c):
+    """A genuine producer-scoped action cannot mutate a private dose after a same-account family switch."""
+    mid = "qa_h2_scope_switch"
+    path = _seed_dose(c, mid, "QA H2 Family Switch")
+    try:
+        _seed_h2_scope(c, H2_OTHER_FAMILY)
+        _seed_h2_scope(c, FAMILY)
+        c.launch("home", extra=_h2_extras(path, prepare=True))
+        wait_until(lambda: _h2_marker("QA_H2_PREPARED"), 30, "old family action was not prepared", c)
+        if not _notif_present():
+            raise Fail("old family notification was not posted")
+        pid = adb("shell", "pidof", PKG).strip()
+        if not pid:
+            raise Fail("harness: no app process after preparing action")
+        before = _dose_row(c, mid)
+        _seed_h2_scope(c, H2_OTHER_FAMILY)
+        # Launch a fresh activity in the same process; the fixture must replay the old captured intent unchanged.
+        adb("logcat", "-c")
+        adb("shell", "am", "start", "-W", "--activity-new-task", "--activity-multiple-task",
+            "-n", f"{PKG}/.DemoActivity", "--es", "route", "home", "--es", "store", "emulator",
+            *AUTH, "--es", "h2_fire", "1", "--es", "h2_family", H2_OTHER_FAMILY, timeout=90)
+        if adb("shell", "pidof", PKG).strip() != pid:
+            raise Fail("harness: process changed and the original action could not be replayed")
+        wait_until(lambda: _h2_marker("QA_H2_FIRED"), 30, "old action did not replay after verified family switch", c)
+        time.sleep(8)
+        if _dose_row(c, mid) != before:
+            raise Fail("PRIVACY: old-family notification action mutated the private dose")
+        c.step("old action was rejected after verified family switch; entire stored row unchanged")
+        # Positive control: new genuine scope on the same document must still record one dose.
+        c.launch("home", extra=_h2_extras(path, family=H2_OTHER_FAMILY))
+        wait_until(lambda: _h2_marker("QA_H2_FIRED"), 30, "new-family positive control did not dispatch", c)
+        wait_until(lambda: _h2_saved(c, mid),
+                   30, "new-family positive scope must still save the exact dose once", c)
+        wait_until(lambda: not _notif_present(), 15, "positive control notification did not clear", c)
+    finally:
+        _seed_h2_scope(c, FAMILY)
+        c.rest("DELETE", path)
+        c.rest("DELETE", f"families/{H2_OTHER_FAMILY}/members/{UID}")
+        c.rest("DELETE", f"families/{H2_OTHER_FAMILY}")
+
+
+def _open_scheduled_dose(c, title):
+    """The real signed-in Health row invokes the same dose persistence operation, without notification proof."""
+    c.launch("health_hub", extra=AUTH + LIVE_MODULES)
+    _, labels = c.find_scrolling(re.escape(title), swipes=18)
+    if not labels:
+        raise Fail(f"scheduled medicine dose {title} never appeared in Health", c.screen())
 
 
 def dose_survives_restart_offline(c):
-    """Taken on the notification while nothing reaches the server: the dose must be on the phone before the app is closed, and count once."""
-    mpath, mid = f"users/{UID}/items/qa_dose_off", "qa_dose_off"
-    c.rest("DELETE", mpath)
-    now = int(time.time() * 1000)
-    if c.rest("PATCH", mpath, {"type": "medicine", "name": "QA Offline Dose", "title": "QA Offline Dose", "stock": 10, "isDeleted": False,
-                               "updatedAt": now, "createdAt": now, "createdByUid": UID, "_private": True}) != 200:
-        raise Fail("harness: could not seed the medicine")
-    stock = lambda: next((float(d.get("stock") or 0) for d in c.db("items", "private") if d["_id"] == mid), None)
-    c.launch("medicines", extra=AUTH + LIVE_MODULES)      # follows the database, so the record is stored on the phone
-    wait_until(lambda: c.screen().has("QA Offline Dose"), 25, "BLOCKED (not a product defect): the medicine never reached the phone before going offline", c)
-    c.net("down")
-    c.launch("home", extra=AUTH + ("--es", "h2", mpath, "--es", "h2_slot", H2_SLOT)); time.sleep(10)
-    if stock() != 10:
-        raise Fail("server has the dose although the network is down (test setup wrong)")
-    if _notif_present():
-        raise Fail("the dose was not kept on the phone: its notification is still there", c.screen())
-    c.launch("home"); time.sleep(3)           # app restart while still offline
-    c.net("forward")
-    c.launch("home")
-    wait_until(lambda: stock() == 9, 40, "the offline dose never reached the server after a restart (dose lost)", c)
+    """In-app Taken while offline persists across restart; unverified notification actions must not bypass scope."""
+    mid, title = "qa_dose_off", "QA Offline Dose"
+    _seed_h2_scope(c)
+    _seed_dose(c, mid, title, scheduled=True)
+    stock = lambda: float(_dose_row(c, mid).get("stock") or 0)
+    _open_scheduled_dose(c, title)
+    try:
+        c.net("down")
+        c.tap(title, exact=True, wait=0); time.sleep(10)
+        if stock() != 10:
+            raise Fail("server has the dose although the network is down (test setup wrong)")
+        c.launch("home", extra=AUTH); time.sleep(3)
+    finally:
+        c.net("forward")
+    c.launch("home", extra=AUTH)
+    wait_until(lambda: stock() == 9, 40, "the offline in-app dose never reached the server after restart", c)
     time.sleep(6)
     if stock() != 9:
         raise Fail(f"the dose was counted more than once (stock {stock()})")
-    c.step("the dose survived the restart and was counted once")
+    c.step("an authenticated in-app dose survived the restart and was counted once")
 
 
 def dose_survives_kill(c):
-    """The app process is killed while a Taken tap is still being saved, at three different moments. Each dose must arrive, once."""
-    now = int(time.time() * 1000)
+    """Kill the process after a real in-app Taken tap at three times; every offline dose arrives once."""
+    _seed_h2_scope(c)
     ids = {"qa_dose_kill_1": 1.5, "qa_dose_kill_2": 3.0, "qa_dose_kill_3": 6.0}
     for mid in ids:
-        c.rest("DELETE", f"users/{UID}/items/{mid}")
-        if c.rest("PATCH", f"users/{UID}/items/{mid}", {"type": "medicine", "name": mid, "title": mid, "stock": 10, "isDeleted": False,
-                                                        "updatedAt": now, "createdAt": now, "createdByUid": UID, "_private": True}) != 200:
-            raise Fail("harness: could not seed the medicine")
-    stock = lambda mid: next((float(d.get("stock") or 0) for d in c.db("items", "private") if d["_id"] == mid), None)
-    c.launch("medicines", extra=AUTH + LIVE_MODULES)      # follows the database, so the record is stored on the phone
-    wait_until(lambda: c.screen().has("qa_dose_kill_1"), 25, "BLOCKED (not a product defect): the medicines never reached the phone before going offline", c)
+        _seed_dose(c, mid, mid, scheduled=True)
+    stock = lambda mid: float(_dose_row(c, mid).get("stock") or 0)
     for mid, delay in ids.items():
-        c.net("down")
-        adb("shell", "am", "force-stop", PKG)       # also clears the earlier notification
-        adb("shell", "am", "start", "-W", "-n", f"{PKG}/.DemoActivity", "--es", "route", "home", "--es", "store", "emulator", *AUTH,
-            "--es", "h2", f"users/{UID}/items/{mid}", "--es", "h2_slot", H2_SLOT, timeout=90)
-        wait_until(_notif_present, 20, "BLOCKED (not a product defect): the synthetic dose notification never appeared", c)
-        time.sleep(delay)
-        pid = adb("shell", "pidof", PKG).strip()
-        adb("shell", "run-as", PKG, "kill", "-9", *pid.split())
-        if adb("shell", "pidof", PKG).strip() == pid:
-            raise Fail("BLOCKED (not a product defect): the app process could not be killed")
-        c.step(f"killed {delay} s after Taken; notification {'still shown' if _notif_present() else 'cleared'}")
-        if stock(mid) != 10:
-            raise Fail("server has the dose although the network is down (test setup wrong)")
-        c.net("forward")
+        _open_scheduled_dose(c, mid)
+        try:
+            c.net("down")
+            c.tap(mid, exact=True, wait=0)
+            time.sleep(delay)
+            pid = adb("shell", "pidof", PKG).strip()
+            if not pid:
+                raise Fail("harness: the app process was already gone before kill")
+            adb("shell", "run-as", PKG, "kill", "-9", *pid.split())
+            if adb("shell", "pidof", PKG).strip() == pid:
+                raise Fail("harness: the app process could not be killed")
+            if stock(mid) != 10:
+                raise Fail("server has the dose although the network is down (test setup wrong)")
+        finally:
+            c.net("forward")
         c.launch("home", extra=AUTH)
-        wait_until(lambda: stock(mid) == 9, 45, f"dose lost: the app was killed {delay} s after Taken", c)
+        wait_until(lambda: stock(mid) == 9, 45, f"dose lost after killing the app {delay} s after in-app Taken", c)
         time.sleep(6); c.launch("home", extra=AUTH); time.sleep(4)
         if stock(mid) != 9:
             raise Fail(f"the dose was counted more than once (stock {stock(mid)})")
-    c.step("three killed saves: every dose arrived and was counted once")
+    c.step("three killed in-app saves: every dose arrived and was counted once")
 
 
 def add_medicine_and_pack(c):
@@ -2016,7 +2106,8 @@ def release_inert(c):
         raise Fail(f"BLOCKED (not a product defect): run-as gave an answer this check does not recognise: {ra[:160]!r}")
     out = adb("shell", "am", "start", "-W", "-n", f"{PKG}/.DemoActivity", "--es", "route", "home", "--es", "store", "emulator",
               "--es", "live_modules", "1", "--es", "ai_script", "expense40", "--es", "h2", f"users/{UID}/items/qa_h2_x",
-              "--es", "restore_fixture", "same", timeout=60)
+              "--es", "h2_prepare", f"users/{UID}/items/qa_h2_x", "--es", "h2_fire", "1",
+              "--es", "h2_family", FAMILY, "--es", "auth", "emulator", "--es", "restore_fixture", "same", timeout=60)
     time.sleep(8)
     c.step(f"release DemoActivity start: {out.strip()[:160]!r}")
     if _notif_present():
@@ -2031,6 +2122,7 @@ FIXTURES = [
     ("fixture_f6_expense_total", "Money", f6_expense_total),
     ("fixture_search_no_egress", "Life", search_no_egress),
     ("fixture_h2_taken", "Health", h2_taken),
+    ("fixture_h2_family_switch", "Health", h2_family_switch),
     ("fixture_dose_offline_restart", "Health", dose_survives_restart_offline),
     ("fixture_dose_killed", "Health", dose_survives_kill),
     ("fixture_add_medicine_pack", "Health", add_medicine_and_pack),

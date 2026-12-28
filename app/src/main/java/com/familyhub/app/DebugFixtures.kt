@@ -9,6 +9,9 @@ import com.familyhub.app.ui.ai.AssistantMemory
 import com.familyhub.app.ui.ai.ChatMsg
 import com.familyhub.app.work.AlarmActionReceiver
 import com.familyhub.app.work.AlarmScheduler
+import com.familyhub.app.calling.CallSessions
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeout
 
 /**
  * QA-only fixtures for the emulator checks (S1, F6, H2). They are reachable ONLY from [DemoActivity], and DemoActivity asks for
@@ -43,23 +46,52 @@ internal object DebugFixtures {
      * existing, NON-exported [AlarmActionReceiver] (an app may always call its own receivers). [path] is the synthetic medicine
      * document (a missing one makes the write fail, so the notification must stay).
      */
-    fun h2Taken(ctx: Context, path: String, slot: String) {
+    private var preparedDose: Intent? = null
+
+    /** Test identity and scope must be genuinely observed by the production account/family observer. */
+    private suspend fun awaitH2Scope(uid: String, familyId: String) {
+        withTimeout(20_000L) {
+            while (CallSessions.notificationFamilyId(uid) != familyId) delay(100)
+        }
+    }
+
+    /** Prepare one real producer-scoped action without sending it (allows QA to switch family first). */
+    suspend fun h2Prepare(ctx: Context, path: String, slot: String, uid: String, familyId: String) {
+        preparedDose = null
+        val prefix = "users/$uid/items/qa_"
+        require(path.startsWith(prefix) && '/' !in path.removePrefix(prefix)) { "Synthetic medicine path required" }
+        awaitH2Scope(uid, familyId)
         com.familyhub.app.work.Notifier.ensureChannels(ctx)
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        try {
-            val n = androidx.core.app.NotificationCompat.Builder(ctx, com.familyhub.app.work.Notifier.CH_TIMED)
-                .setSmallIcon(android.R.drawable.ic_popup_reminder)
-                .setContentTitle("QA dose fixture")
-                .setContentText("Synthetic medicine, made-up data")
-                .build()
-            nm.notify(H2_CODE, n)
-        } catch (e: SecurityException) { android.util.Log.w("DebugFixtures", "notification blocked: ${e.message}") }
-        ctx.sendBroadcast(Intent(ctx, AlarmActionReceiver::class.java).apply {
+        val n = androidx.core.app.NotificationCompat.Builder(ctx, com.familyhub.app.work.Notifier.CH_TIMED)
+            .setSmallIcon(android.R.drawable.ic_popup_reminder)
+            .setContentTitle("QA dose fixture")
+            .setContentText("Synthetic medicine, made-up data")
+            .build()
+        nm.notify(H2_CODE, n)
+        preparedDose = Intent(ctx, AlarmActionReceiver::class.java).apply {
             action = AlarmActionReceiver.ACTION_TAKEN
             putExtra(AlarmScheduler.EXTRA_PATH, path)
             putExtra(AlarmScheduler.EXTRA_SLOT, slot)
             putExtra(AlarmScheduler.EXTRA_CODE, H2_CODE)
-        })
+            putExtra(MainActivity.EXTRA_ROUTE_UID, uid)
+            putExtra(MainActivity.EXTRA_ROUTE_FAMILY, familyId)
+        }
+        android.util.Log.i("QA-H2", "QA_H2_PREPARED")
+    }
+
+    /** Wait for the intended current real scope, then replay the originally captured producer intent unchanged. */
+    suspend fun h2Fire(ctx: Context, uid: String, currentFamily: String) {
+        awaitH2Scope(uid, currentFamily)
+        val intent = checkNotNull(preparedDose) { "No staged synthetic dose in this process" }
+        preparedDose = null
+        ctx.sendBroadcast(intent)
+        android.util.Log.i("QA-H2", "QA_H2_FIRED")
+    }
+
+    suspend fun h2Taken(ctx: Context, path: String, slot: String, uid: String, familyId: String) {
+        h2Prepare(ctx, path, slot, uid, familyId)
+        h2Fire(ctx, uid, familyId)
     }
 
     /**
