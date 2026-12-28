@@ -179,6 +179,13 @@ object AutoSmsLogic {
         }
     }
 
+    /** A queued SMS notice is suppressed only by linked posted payment proof for its real due date.
+     * An overdue SMS with no due date may still warn, but today's date cannot establish its installment.
+     */
+    fun shouldNotifyEmiDue(loan: Map<String, Any?>, amount: Double, knownDueMillis: Long?,
+                           persistedHistory: List<Map<String, Any?>>, savedLoans: List<Map<String, Any?>>): Boolean =
+        knownDueMillis == null || !emiAlreadyPaid(loan, amount, knownDueMillis, persistedHistory, savedLoans)
+
     fun emiNotificationId(loanId: String) = ("emi_due_" + loanId).hashCode()
 
     /**

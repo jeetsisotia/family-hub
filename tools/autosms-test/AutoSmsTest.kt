@@ -75,6 +75,20 @@ fun main() {
     for (bad in listOf("status" to "PENDING", "status" to "FAILED", "isPaid" to false, "reversed" to true,
         "isDeleted" to true, "mergedInto" to "bank-payment", "loanEvent" to "PREPAY", "loanEvent" to "FORECLOSE", "isRefund" to true))
         check("non-installment or non-posted row does not hide EMI: ${bad.first}=${bad.second}", !alreadyPaid(payment + bad))
+    // Queued notices are re-evaluated after import, with persisted links rather than debit amount.
+    val sameAmountLoan = personalLoans[1] + ("emiAmount" to 25000.0)
+    val sameAmountLoans = listOf(personalLoan, sameAmountLoan)
+    fun notice(loan: Map<String, Any?>, rows: List<Map<String, Any?>>, due: Long? = dueAt) =
+        AutoSmsLogic.shouldNotifyEmiDue(loan, 25000.0, due, rows, sameAmountLoans)
+    check("same amount two loans: persisted link suppresses only its own due notice",
+        !notice(personalLoan, listOf(payment)) && notice(sameAmountLoan, listOf(payment)))
+    check("unlinked debit cannot suppress either loan", notice(personalLoan, listOf(payment - "loanId")) &&
+        notice(sameAmountLoan, listOf(payment - "loanId")))
+    check("pending or refunded linked row cannot suppress", notice(personalLoan, listOf(payment + ("status" to "PENDING"))) &&
+        notice(personalLoan, listOf(payment + ("isRefund" to true))))
+    check("replayed persisted payment still suppresses only the same known installment", !notice(personalLoan, listOf(payment, payment)) &&
+        notice(sameAmountLoan, listOf(payment, payment)) && notice(personalLoan, listOf(payment), dueAt + 31 * 86_400_000L))
+    check("unknown overdue date cannot be treated as today's installment", notice(personalLoan, listOf(payment), null))
     check("EMI debit is still a transaction", SmsText.parseInbox(listOf(sms("Rs.25000.00 debited from A/c XX1234 towards EMI for loan a/c XX9876"))).txns.size == 1)
     val nowT = 1_800_000_000_000L; val dueT = nowT + 5 * 86_400_000L
     check("named bill with amount and future due is saved", AutoSmsLogic.billDueAccept("Airtel Postpaid bill", 799.0, dueT, nowT, emptyList()))
