@@ -60,6 +60,7 @@ class Screen:
             except Exception:
                 root = None
                 time.sleep(1)
+        self._xml_root = root
         self.nodes = []
         for n in (root.iter("node") if root is not None else []):
             m = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", n.get("bounds", ""))
@@ -76,6 +77,43 @@ class Screen:
                     if clickable is None or n["click"] == clickable:
                         out.append(n); break
         return out
+
+    def find_actionable(self, label):
+        """An exact label can be a child TextView of an enabled clickable Compose tile.
+        Use XML ancestry, not overlapping screen bounds or a neighbouring button.
+        """
+        if self._xml_root is None:
+            return []
+        root = self._xml_root
+        parents = {child: parent for parent in root.iter() for child in parent}
+        actions = set()
+        lo = label.lower()
+        for node in root.iter("node"):
+            if not any(node.get(attr, "").lower() == lo for attr in ("text", "content-desc")):
+                continue
+            pkg = node.get("package", "")
+            if pkg != PKG:
+                continue
+            bounds = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.get("bounds", ""))
+            if not bounds:
+                continue
+            x1, y1, x2, y2 = map(int, bounds.groups())
+            if x1 >= x2 or y1 >= y2:
+                continue
+            x, y = (x1 + x2) // 2, (y1 + y2) // 2
+            candidate = node
+            while candidate is not None and candidate.tag == "node":
+                if candidate.get("package") != pkg or candidate.get("enabled") != "true":
+                    break
+                if candidate.get("clickable") == "true":
+                    b = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", candidate.get("bounds", ""))
+                    if b:
+                        a, c, d, e = map(int, b.groups())
+                        if a <= x < d and c <= y < e:
+                            actions.add(candidate)
+                    break
+                candidate = parents.get(candidate)
+        return list(actions)
 
     def has(self, label, exact=False):
         return bool(self.find(label, exact))
@@ -934,15 +972,11 @@ def delete_rejected_after_timeout(c):
     c.expect("Waiting to sync", wait=14)
     c.tap("Close", exact=True, wait=1.5)
     c.net("forward")
-    end = time.time() + 20; seen = False
-    while time.time() < end:
-        if c.screen().has("Delete was not accepted"):
-            seen = True; break
-        time.sleep(1)
-    if seen:
-        c.step("sheet closed before the refusal: the app showed a 'Delete was not accepted' notice")
-    else:
-        c.warn("refusal after the sheet was closed: notice (toast) not visible in the UI hierarchy; entry visibility checked instead")
+    s = c.expect("Delete not completed", wait=35)
+    if not s.has("QA Locked B") or not s.has("not deleted"):
+        raise Fail("late refusal notice did not name the undeleted entry", s)
+    c.step("closed sheet: durable refusal notice identifies the entry")
+    c.tap("OK", exact=True, wait=1.5)
     c.expect("QA Locked B", wait=10)
     locked_b = next((d for d in c.db("expenses", "family", strict=True) if d["_id"] == "qa-lock-b"), None)
     if not locked_b or locked_b.get("isDeleted") in (True, "true"):
@@ -973,6 +1007,10 @@ def delete_rejected_after_restart(c):
     c.step("after restart: persistent 'Delete not completed' dialog names the entry")
     if server_deleted(c, "qa-lock-r"):
         raise Fail("entry deleted on the server although it refused the change")
+    c.launch("finance")                                  # restart again before acknowledging: notice must survive
+    s = c.expect("Delete not completed", wait=30)
+    if not s.has("QA Locked Restart"):
+        raise Fail("unacknowledged refusal was lost or changed after another restart", s)
     c.tap("OK", exact=True, wait=1.5)
     s, hits = c.find_scrolling(r"QA Locked Restart")
     if len(hits) != 1:
@@ -1093,6 +1131,24 @@ def chat_live(c):
     if not s.has("QA dm to me"):
         raise Fail("my own direct chat is missing from my chat list", s)
     c.step("list shows the family chat and my direct chat; the chat between Asha and Ravi is not listed")
+    # A04: confirm filtering and clearing from the edge of a full-size accessible touch target.
+    c.fill("Search chats", "QA hello from Asha", first_edit_ok=True)
+    c.expect("QA hello from Asha", wait=5)
+    c.expect("QA dm to me", present=False, wait=5)
+    c.expect("Family", wait=5)  # actual matching chat row, not just the query text in the input
+    s = c.expect("Clear search", wait=5)
+    buttons = s.find("Clear search", exact=True, clickable=True)
+    if len(buttons) != 1:
+        raise Fail("search must expose exactly one clickable Clear search control", s)
+    x1, y1, x2, y2 = buttons[0]["b"]
+    dp = int(re.findall(r"\d+", adb("shell", "wm", "density"))[-1]) / 160
+    if min(x2 - x1, y2 - y1) / dp < 47:
+        raise Fail(f"Clear search target is smaller than 48 dp: {buttons[0]['b']}", s)
+    adb("shell", "input", "tap", str(x2 - round(4 * dp)), str((y1 + y2) // 2))
+    c.expect("Clear search", present=False, wait=5)
+    c.expect("QA dm to me", wait=5)
+    c.expect("QA SECRET", present=False, wait=5)
+    c.step("48 dp clear-search target activates at its edge and restores only authorized chats")
     # open the family chat: delivered message from another person, then send
     c.launch("chat:family", extra=LIVE_CHAT); c.expect("QA hello from Asha", wait=15)
     s = c.screen()
@@ -1125,6 +1181,97 @@ def chat_live(c):
     c.step("a message sent by someone else while the chat is open appears without reopening")
 
 
+def water_goal_touch_target(c):
+    """The Health water-goal editor must expose a full-sized and independently tappable control."""
+    c.launch("health_hub", store="none")
+    dp = int(re.findall(r"\d+", adb("shell", "wm", "density"))[-1]) / 160
+    # Use the actual window size; the first appearance may be clipped at either edge of the lazy list.
+    w, h = map(int, re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size"))[-1])
+    target = []
+    for attempt in range(24):
+        s = c.screen()
+        labelled = s.find("Edit daily water goal", exact=True)
+        if len(labelled) > 1:
+            raise Fail("water-goal editor has duplicate accessible labels", s)
+        target = []
+        if labelled:
+            # Compose can expose the accessible name on a clipped semantic child of the
+            # enabled clickable layout. Resolve real XML ancestry, never nearby geometry.
+            actions = s.find_actionable("Edit daily water goal")
+            if len(actions) != 1:
+                raise Fail("labelled water-goal editor has no unique enabled clickable action", s)
+            bounds = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", actions[0].get("bounds", ""))
+            if not bounds:
+                raise Fail("water-goal action has no physical bounds", s)
+            ax1, ay1, ax2, ay2 = map(int, bounds.groups())
+            lx1, ly1, lx2, ly2 = labelled[0]["b"]
+            # Require the full action AND label region to be visible; clickable Android
+            # containers may report unclipped bounds even when the lazy list clips their child.
+            visible = (max(ax1, lx1), max(ay1, ly1), min(ax2, lx2), min(ay2, ly2))
+            target = [{"b": visible}]
+        if len(target) == 1:
+            x1, y1, x2, y2 = target[0]["b"]
+            size_dp = ((x2 - x1) / dp, (y2 - y1) / dp)
+            c.step(f"water-goal scan {attempt + 1}: {target[0]['b']} = {size_dp[0]:.1f} × {size_dp[1]:.1f} dp")
+            if min(size_dp) >= 47:
+                break
+            # Width is not vertically clipped; a short target well inside the viewport is an actual failure.
+            if size_dp[0] < 47 or (y1 > h * 0.20 and y2 < h * 0.85):
+                raise Fail(f"fully visible water-goal target is smaller than 48 dp: {target[0]['b']}", s)
+            down = (y1 + y2) // 2 < h // 2
+            a, b = (0.45, 0.60) if down else (0.60, 0.45)
+        else:
+            labels = [n["text"][:40] for n in s.nodes if n["text"] and n["pkg"].startswith("com.familyhub")]
+            c.step(f"water-goal scan {attempt + 1}: label absent; viewport {labels[:3]} … {labels[-3:]}")
+            # Small, slow swipes retain overlap across captures instead of flinging past the water card.
+            a, b = 0.67, 0.45
+        if attempt < 23:
+            adb("shell", "input", "swipe", str(w // 2), str(int(h * a)),
+                str(w // 2), str(int(h * b)), "650"); time.sleep(0.8)
+    if len(target) != 1 or min(target[0]["b"][2] - target[0]["b"][0],
+                               target[0]["b"][3] - target[0]["b"][1]) / dp < 47:
+        raise Fail("water-goal action not visible as a unique 48 dp control", s)
+    x1, y1, x2, y2 = target[0]["b"]
+    adb("shell", "input", "tap", str(x2 - round(4 * dp)), str((y1 + y2) // 2))
+    # A substring match here would also match "Edit daily water goal" behind a missed tap.
+    wait_until(lambda: c.screen().has("Daily water goal", exact=True), 5,
+               "edge tap did not open the water-goal dialog", c)
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    def returned_to_health():
+        current = c.screen()
+        return (not current.has("Daily water goal", exact=True)
+                and current.has("Health & Fitness", exact=True)
+                and len(current.find_actionable("Edit daily water goal")) == 1)
+    wait_until(returned_to_health, 5, "water-goal dialog did not dismiss back to its own screen", c)
+    c.step("48 dp water-goal target opens its own editor at the edge without changing the goal")
+
+
+def explore_search_aliases(c):
+    """Canonical synonyms stay searchable without offering Personal-only routes in Family space."""
+    c.launch("more", store="none")
+    c.tap("Personal", exact=True)
+    try:
+        c.fill("Search workspaces", "UPI-payment", first_edit_ok=True)
+        c.expect("Transactions", wait=5)
+        c.tap("Clear workspace search", exact=True)
+        c.fill("Search workspaces", "BP", first_edit_ok=True)
+        c.expect("Vitals", wait=5)
+        c.tap("Demo Family", exact=True)
+        s = c.expect("Show in Personal", wait=5)
+        if s.find_actionable("Vitals"):
+            raise Fail("Personal-only Vitals is actionable in Family Explore", s)
+        c.tap("Show in Personal", exact=True)
+        s = c.expect("Vitals", wait=5)
+        if len(s.find_actionable("Vitals")) != 1:
+            raise Fail("switching to Personal did not restore a unique actionable canonical result", s)
+        c.tap("Clear workspace search", exact=True)
+        c.expect("Clear workspace search", present=False, wait=5)
+        c.step("synonyms find canonical destinations, Family cannot open Personal Vitals, and clear restores the catalogue")
+    finally:
+        if c.screen().find("Personal", exact=True):
+            c.tap("Personal", exact=True)
+
+
 SCENARIOS = [
     ("calendar_tap_targets", "Life", calendar_targets),
     ("crud_notes", "Life", crud("notes", "items", [("Title", "QA Note Alpha")], "QA Note Alpha", "Life")),
@@ -1139,6 +1286,8 @@ SCENARIOS = [
     ("w3_row_icon_touch", "Life", w3_row_icon_touch),
     ("chat_send", "Family", chat_send),
     ("chat_live", "Family", chat_live),
+    ("water_goal_touch_target", "Health", water_goal_touch_target),
+    ("explore_search_aliases", "Settings & You", explore_search_aliases),
     ("offline_recovery", "Money", offline_recovery),
     ("delete_ack_delayed", "Money", delete_ack_delayed),
     ("delete_offline_recovery", "Money", delete_offline_recovery),
@@ -1941,7 +2090,7 @@ def thumb(name):
 
 # Scenarios allowed to end as WARNING (a recorded, visible observation that is not a confirmed defect). Every other
 # scenario must pass cleanly: a warning from one of them fails the gate, so warnings cannot hide a P0/P1 failure.
-WARNABLE = {"fixture_f6_assistant_retry", "delete_rejected_after_timeout", "sms_import_dedupe",
+WARNABLE = {"fixture_f6_assistant_retry", "sms_import_dedupe",
             "chat_send", "w3_row_icon_touch"}
 
 

@@ -25,6 +25,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -456,13 +460,28 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
             item {
                 GlassCard(modifier = Modifier.fillMaxWidth()) {
                     Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        val touchTarget = com.familyhub.app.core.theme.physicalMinTouchTarget()
                         Icon(Icons.Outlined.WaterDrop, contentDescription = null, tint = Color(0xFF0A84FF))
                         Spacer(modifier = Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                "Water: $water of $waterGoal glasses ✎", fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.clickable { editWater = true }
-                            )
+                            // The edit action is independent of the adjacent add/remove-glass controls.
+                            Box(
+                                modifier = Modifier.fillMaxWidth().heightIn(min = touchTarget)
+                                    .semantics {
+                                        contentDescription = "Edit daily water goal"
+                                        stateDescription = "$water of $waterGoal glasses"
+                                    }
+                                    .clickable(
+                                        onClickLabel = "Edit daily water goal",
+                                        role = androidx.compose.ui.semantics.Role.Button
+                                    ) { editWater = true },
+                                contentAlignment = Alignment.CenterStart
+                            ) {
+                                Text("Water: $water of $waterGoal glasses ✎", fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.clearAndSetSemantics { })
+                            }
+                            // Keep the progress indicator's expanded accessibility bounds clear of the edit action.
+                            Spacer(modifier = Modifier.height(12.dp))
                             LinearProgressIndicator(
                                 progress = { (water / waterGoal.toFloat()).coerceIn(0f, 1f) },
                                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
@@ -473,13 +492,13 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                         IconButton(onClick = {
                             StepTracker.addWater(context, -1)
                             com.familyhub.app.health.HealthNotification.refresh(context)
-                        }) {
+                        }, modifier = Modifier.size(touchTarget)) {
                             Icon(Icons.Outlined.Remove, contentDescription = "One glass less")
                         }
                         FilledIconButton(onClick = {
                             StepTracker.addWater(context, 1)
                             com.familyhub.app.health.HealthNotification.refresh(context)
-                        }) {
+                        }, modifier = Modifier.size(touchTarget)) {
                             Icon(Icons.Outlined.Add, contentDescription = "One more glass")
                         }
                     }

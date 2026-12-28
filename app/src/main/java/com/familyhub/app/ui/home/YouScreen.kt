@@ -170,16 +170,18 @@ fun AppHubScreen(env: AppEnv, categoryFocus: String? = null, showBack: Boolean =
     remember { Space.load(ctxY); 0 }
     val fam = Space.family.value
     val access by com.familyhub.app.family.AccessState.flow.collectAsState()
-    val words = q.trim().split(Regex("\\s+")).filter(String::isNotBlank)
+    val words = remember(q) { com.familyhub.app.ui.navigation.ExploreSearch.words(q) }
     val savedOrder = env.userDoc.stringList("moduleOrder")
     val savedHidden = env.userDoc.stringList("hiddenModules").toSet()
     val hiddenRoutes = remember(savedHidden) { expandExploreHiddenRoutes(savedHidden) }
     val routeRanks = remember(savedOrder) { savedRouteRanks(savedOrder) }
     // The one check for both spaces: not hidden, allowed for this person, and matching every typed word.
     fun offered(item: LibItem, category: LibCategory): Boolean =
-        item.route !in hiddenRoutes && routeVisible(item.route, access) && words.all { word ->
-            item.label.contains(word, ignoreCase = true) || category.title.contains(word, ignoreCase = true)
-        }
+        item.route !in hiddenRoutes && routeVisible(item.route, access) &&
+            com.familyhub.app.ui.navigation.ExploreSearch.matches(
+                item.route, item.label, category.title, words,
+                com.familyhub.app.core.theme.Lang.w(item.label), com.familyhub.app.core.theme.Lang.w(category.title)
+            )
     val cats = LIBRARY.withIndex().asSequence()
         .filter { (_, category) -> categoryFocus == null || category.title == categoryFocus }
         .mapNotNull { (categoryIndex, category) ->
@@ -208,7 +210,13 @@ fun AppHubScreen(env: AppEnv, categoryFocus: String? = null, showBack: Boolean =
                 }
             }
             OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Search workspaces") },
-                leadingIcon = { Icon(Icons.Outlined.Search, null) }, shape = RoundedCornerShape(14.dp))
+                leadingIcon = { Icon(Icons.Outlined.Search, null) },
+                trailingIcon = if (q.isNotEmpty()) {
+                    { IconButton(onClick = { q = "" }, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Outlined.Close, contentDescription = "Clear workspace search")
+                    } }
+                } else null,
+                shape = RoundedCornerShape(14.dp))
             Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(!fam, { Space.set(ctxY, false) }, label = { Text("Personal") }, leadingIcon = { Icon(Icons.Outlined.Person, null, Modifier.size(16.dp)) })
                 FilterChip(fam, { Space.set(ctxY, true) }, label = { Text(env.family.name.ifBlank { "Family" }) }, leadingIcon = { Icon(Icons.Outlined.Groups, null, Modifier.size(16.dp)) })
