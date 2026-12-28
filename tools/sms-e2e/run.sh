@@ -130,10 +130,27 @@ for R in alerts insights import shopping health_hub transactions acct:none ccard
 # The tapped transaction is still what a cold start of the Transactions list shows (records follow, no fallback needed).
 deeplink transactions
 # The list opens in the Family space, where a private ("Only me") SMS record must NOT appear; Personal must show it.
-grep -q '1,234' d.xml && r=FAIL || r=PASS
+# Numeric bounds can contain "1,234" even on an empty list. Check UI text and accessibility labels.
+transaction_scope() {
+  python3 - "$1" <<'PY'
+import sys
+import xml.etree.ElementTree as ET
+
+def check_scope(root, scope):
+    labels = [node.get(key, "").strip() for node in root.iter()
+              for key in ("text", "content-desc", "hint", "state-description")]
+    amount = any("1,234" in label for label in labels)
+    empty = "0 entries" in labels
+    print(f"INFO transactions: scope={scope} selected={scope in labels} empty={empty} amount={amount}")
+    return ("Transactions" in labels and scope in labels and
+            (empty and not amount if scope == "Family" else not empty and amount))
+
+sys.exit(0 if check_scope(ET.parse("d.xml").getroot(), sys.argv[1]) else 1)
+PY
+}
+transaction_scope Family && r=PASS || r=FAIL
 check "a cold-started Transactions list in the Family space does not show the private SMS record" $r
-tapfirst Family && sleep 4 && dump
-grep -q '1,234' d.xml && r=PASS || r=FAIL
+tapfirst Family && sleep 4 && dump && transaction_scope Personal && r=PASS || r=FAIL
 check "switching the cold-started Transactions list to Personal shows the persisted record (1,234)" $r
 adb shell input keyevent KEYCODE_HOME; adb shell input keyevent KEYCODE_SLEEP; sleep 2
 
