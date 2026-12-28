@@ -716,7 +716,7 @@ jobs:
           fi
           seen 'Paste SMS' imp_screen "import: paste bank SMS button"
           seen 'Read bank SMS' imp_screen "import: offers opt-in bank SMS access"
-          srch import_shared none imp_shared; seen 'new transaction' imp_shared "import: shared SMS text finds transactions"
+          srch import_shared none imp_shared; seen 'text="2 transactions found[.] Review the results below[.]' imp_shared "import: shared SMS text finds transactions"
           # ---- Super-app screens (browser, services, AI tasks, gym, tools, planner, shopping) ----
           sect super-app-screens
           # ---- App Hub smoke fixture: search the visible, grouped list without stopping its activity. ----
