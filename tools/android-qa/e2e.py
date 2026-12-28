@@ -1193,9 +1193,22 @@ def water_goal_touch_target(c):
         labelled = s.find("Edit daily water goal", exact=True)
         if len(labelled) > 1:
             raise Fail("water-goal editor has duplicate accessible labels", s)
-        if labelled and not labelled[0]["click"]:
-            raise Fail("labelled water-goal editor is not independently clickable", s)
-        target = labelled
+        target = []
+        if labelled:
+            # Compose can expose the accessible name on a clipped semantic child of the
+            # enabled clickable layout. Resolve real XML ancestry, never nearby geometry.
+            actions = s.find_actionable("Edit daily water goal")
+            if len(actions) != 1:
+                raise Fail("labelled water-goal editor has no unique enabled clickable action", s)
+            bounds = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", actions[0].get("bounds", ""))
+            if not bounds:
+                raise Fail("water-goal action has no physical bounds", s)
+            ax1, ay1, ax2, ay2 = map(int, bounds.groups())
+            lx1, ly1, lx2, ly2 = labelled[0]["b"]
+            # Require the full action AND label region to be visible; clickable Android
+            # containers may report unclipped bounds even when the lazy list clips their child.
+            visible = (max(ax1, lx1), max(ay1, ly1), min(ax2, lx2), min(ay2, ly2))
+            target = [{"b": visible}]
         if len(target) == 1:
             x1, y1, x2, y2 = target[0]["b"]
             size_dp = ((x2 - x1) / dp, (y2 - y1) / dp)
@@ -1220,9 +1233,16 @@ def water_goal_touch_target(c):
         raise Fail("water-goal action not visible as a unique 48 dp control", s)
     x1, y1, x2, y2 = target[0]["b"]
     adb("shell", "input", "tap", str(x2 - round(4 * dp)), str((y1 + y2) // 2))
-    c.expect("Daily water goal", wait=5)
+    # A substring match here would also match "Edit daily water goal" behind a missed tap.
+    wait_until(lambda: c.screen().has("Daily water goal", exact=True), 5,
+               "edge tap did not open the water-goal dialog", c)
     adb("shell", "input", "keyevent", "KEYCODE_BACK")
-    c.expect("Daily water goal", present=False, wait=5)
+    def returned_to_health():
+        current = c.screen()
+        return (not current.has("Daily water goal", exact=True)
+                and current.has("Health & Fitness", exact=True)
+                and len(current.find_actionable("Edit daily water goal")) == 1)
+    wait_until(returned_to_health, 5, "water-goal dialog did not dismiss back to its own screen", c)
     c.step("48 dp water-goal target opens its own editor at the edge without changing the goal")
 
 
