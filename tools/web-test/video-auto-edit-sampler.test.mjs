@@ -19,7 +19,7 @@ function fakeBrowser(t,config={}){
   const state={videos:[],canvases:[],created:[],revoked:[],urls:new Map(),draws:[],seeks:[],live:0,maxLive:0};
   class Video extends EventTarget{
     constructor(){
-      super();this.readyState=0;this.duration=NaN;this.videoWidth=0;this.videoHeight=0;this.seeking=false;
+      super();this.networkState=0;this.readyState=0;this.duration=NaN;this.videoWidth=0;this.videoHeight=0;this.seeking=false;
       this.paused=true;this.muted=false;this._currentTime=0;this.src='';this.error=null;this.released=false;
       state.videos.push(this);state.live++;state.maxLive=Math.max(state.live,state.maxLive);
     }
@@ -28,10 +28,11 @@ function fakeBrowser(t,config={}){
     removeAttribute(name){assert.equal(name,'src');this.src='';}
     load(){
       if(!this.src){
-        this.readyState=0;this.seeking=false;
+        this.readyState=0;this.networkState=0;this.seeking=false;
         if(!this.released){this.released=true;state.live--;}
         return;
       }
+      if(config.deferredOpening)this.networkState=2; // NETWORK_LOADING + HAVE_NOTHING
       if(config.metadataHold)return;
       queueMicrotask(()=>{
         if(this.released)return;
@@ -39,7 +40,7 @@ function fakeBrowser(t,config={}){
         const source=metadata.get(state.urls.get(this.src));
         assert.ok(source,'only mapped local files should be loaded');
         this.duration=config.transientMetadata?Infinity:source.duration+(config.metadataMismatch??0);
-        this.videoWidth=source.width;this.videoHeight=source.height;this.readyState=1;
+        this.videoWidth=source.width;this.videoHeight=source.height;this.readyState=1;this.networkState=1;
         this.dispatchEvent(new Event('loadedmetadata'));
         if(config.transientMetadata)queueMicrotask(()=>{this.duration=source.duration+(config.metadataMismatch??0);this.dispatchEvent(new Event('durationchange'));});
       });
@@ -204,6 +205,82 @@ test('single active detached decoder job and cancellation while metadata is pend
   await assert.rejects(sampleAutoEditProject(p1,files),/already running/);
   assert.equal(state.maxLive,1);controller.abort();await rejected;
   released(state);
+});
+
+test('W82 deferred-opening cancellation excludes replacement decoders until metadata closes the old one',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const config={metadataHold:true,deferredOpening:true},state=fakeBrowser(t,config);
+  const controller=new AbortController(),pending=sampleAutoEditProject(p1,files,{signal:controller.signal});
+  const rejected=assert.rejects(pending,{name:'AbortError'});
+  const old=state.videos[0];assert.equal(old.networkState,2);assert.equal(old.readyState,0);
+  controller.abort();await rejected;
+  // Cancellation must settle now, not after the deferred WebKit close.
+  assert.equal(state.live,1);assert.equal(state.urls.size,1);
+  assert.ok(state.canvases.every(c=>c.width===0&&c.height===0));
+  config.metadataHold=false;
+  const retryErrors=await Promise.all([
+    ()=>sampleSmartEditProject(p1,files),
+    ()=>sampleColorProject50(p1,files),
+    ()=>sampleEffectsProject(p1,files,{mode:'saliency'})
+  ].map(start=>start().then(()=>null,e=>e)));
+  const createdBeforeClose=state.created.length,maxBeforeClose=state.maxLive;
+  // Finish cleanup first so the old-source negative control leaves no timers.
+  old.readyState=1;old.networkState=1;old.dispatchEvent(new Event('loadedmetadata'));
+  old.dispatchEvent(new Event('error'));old.dispatchEvent(new Event('emptied'));t.mock.timers.tick(10000);
+  released(state);
+  assert.equal(maxBeforeClose,1,'deferred old decoder must exclude a concurrent replacement');
+  assert.equal(createdBeforeClose,1,'pending cleanup must not create another decoder or URL');
+  assert.ok(retryErrors.every(e=>e instanceof Error&&/previous.*decoder.*clos/i.test(e.message)),
+    'replacement jobs must be rejected while deferred opening is closing');
+  const result=await sampleAutoEditProject(p1,files);
+  assert.equal(result.length,1);assert.equal(state.maxLive,1);
+  assert.deepEqual(state.revoked,['blob:synthetic/0','blob:synthetic/1']);released(state);
+});
+
+test('W82 metadata timeout retains the deferred close lock until the bounded cleanup timer',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const config={metadataHold:true,deferredOpening:true},state=fakeBrowser(t,config);
+  const pending=sampleAutoEditProject(p1,files),rejected=assert.rejects(pending,/metadata timed out/);
+  t.mock.timers.tick(AUTO_EDIT_SAMPLER_LIMITS.operationTimeoutMs);
+  await rejected;
+  const old=state.videos[0];assert.equal(state.live,1);assert.equal(state.revoked.length,0);
+  config.metadataHold=false;
+  await assert.rejects(sampleAutoEditProject(p1,files),/previous.*decoder.*clos/i);
+  t.mock.timers.tick(9999);
+  assert.equal(state.live,1);assert.equal(state.created.length,1);
+  await assert.rejects(sampleAutoEditProject(p1,files),/previous.*decoder.*clos/i);
+  t.mock.timers.tick(1);
+  old.dispatchEvent(new Event('loadedmetadata'));old.dispatchEvent(new Event('error'));
+  released(state);
+  const result=await sampleAutoEditProject(p1,files);
+  assert.equal(result.length,1);assert.equal(state.maxLive,1);
+  assert.deepEqual(state.revoked,['blob:synthetic/0','blob:synthetic/1']);released(state);
+});
+
+test('W82 deferred error close is idempotent during reentrant events and cleanup exceptions',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const config={metadataHold:true,deferredOpening:true},state=fakeBrowser(t,config);
+  const controller=new AbortController(),pending=sampleAutoEditProject(p1,files,{signal:controller.signal});
+  const rejected=assert.rejects(pending,{name:'AbortError'});
+  const old=state.videos[0];controller.abort();await rejected;
+  config.metadataHold=false;
+  const remove=old.removeEventListener.bind(old),load=old.load.bind(old);let nested;
+  // A cleanup listener left attached by a throwing host removal must remain inert.
+  old.removeEventListener=(name,...args)=>{if(name==='error')throw new Error('Synthetic remove failure');return remove(name,...args);};
+  old.load=()=>{
+    nested=sampleAutoEditProject(p1,files).then(()=>null,e=>e);
+    old.dispatchEvent(new Event('error'));
+    load();
+    throw new Error('Synthetic load cleanup failure');
+  };
+  old.dispatchEvent(new Event('error'));
+  assert.match((await nested)?.message??'',/previous.*decoder.*clos/i);
+  old.dispatchEvent(new Event('error'));t.mock.timers.tick(10000);
+  released(state);
+  assert.equal(state.revoked.length,1);assert.equal(state.created.length,1);
+  const result=await sampleAutoEditProject(p1,files);
+  assert.equal(result.length,1);assert.equal(state.maxLive,1);
+  assert.deepEqual(state.revoked,['blob:synthetic/0','blob:synthetic/1']);released(state);
 });
 
 test('cancellation during pending seek rejects without drawing or keeping the source',async t=>{
