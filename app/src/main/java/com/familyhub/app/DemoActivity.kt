@@ -48,6 +48,8 @@ class DemoActivity : FragmentActivity() {
 
     @Inject lateinit var familyRepository: FamilyRepository
     @Inject lateinit var recordRepository: RecordRepository
+    // Lazy: only the emulator-only H2 fixture needs the real account/family observer here.
+    @Inject lateinit var qaAuthRepository: javax.inject.Provider<com.familyhub.app.data.remote.AuthRepository>
 
     /** Debug-only (BuildConfig.DEBUG and store=emulator): lets the QA two-account fixture sign in a second synthetic user, e.g. --es auth_uid qa-user-b. */
     private fun testUid(): String = intent.getStringExtra("auth_uid")?.takeIf { BuildConfig.DEBUG && intent.getStringExtra("store") == "emulator" && Regex("qa-user-[a-z0-9]{1,8}").matches(it) } ?: DemoData.UID
@@ -105,6 +107,12 @@ class DemoActivity : FragmentActivity() {
         // end. The emulator accepts an unsigned token; no real account, key or Google sign-in is involved.
         if (store == "emulator" && intent.getStringExtra("auth") == "emulator") signInTestUser()
         super.onCreate(savedInstanceState)
+        val widgetFixture = if (BuildConfig.DEBUG && store == "emulator" && intent.getStringExtra("auth") == "emulator") intent.getStringExtra("widget_fixture") else null
+        if (BuildConfig.DEBUG && widgetFixture == "shopping" && testUid() == "qa-user-w") {
+            qaAuthRepository.get()
+            if (BuildConfig.DEBUG) DebugFixtures.shoppingWidgetHost(this, recordRepository, testUid())
+            return
+        }
         enableEdgeToEdge()
         // The emulator test names each screen by its real route; "dark:" and "solid:" prefixes are allowed.
         val asked = intent.getStringExtra("route") ?: "health_hub"
@@ -132,15 +140,38 @@ class DemoActivity : FragmentActivity() {
         if (!liveChat) com.familyhub.app.data.remote.DemoChats.seed(DemoData.FAMILY, DemoData.UID, "Demo User", listOf("asha" to "Asha", "ravi" to "Ravi"))
         // QA only (debug builds, store=emulator, opt-in extras; see DebugFixtures): live_modules=1 makes the generic module screens follow
         // the test database instead of sample data (S1); ai_script=expense40 shows one fixed expense card with no AI service (F6);
-        // h2=<medicine path> + h2_slot presses the real "Taken" action on a made-up dose notification (H2). Never reachable in release:
+        // h2=<medicine path> + h2_slot presses the real "Taken" action on a made-up dose notification (H2);
+        // h2_prepare and h2_switch_to retain the original scoped action in one activity across a synthetic family switch. Never reachable in release:
         // every flag needs BuildConfig.DEBUG, and this activity can be started only by the test shell (DUMP permission).
         val liveModules = BuildConfig.DEBUG && store == "emulator" && intent.getStringExtra("live_modules") == "1"
         val aiScript = if (BuildConfig.DEBUG && store == "emulator") intent.getStringExtra("ai_script") else null
         if (BuildConfig.DEBUG && store == "emulator" && aiScript == "expense40") DebugFixtures.scriptedExpenseCard()
         val restoreOwner = if (BuildConfig.DEBUG && store == "emulator") intent.getStringExtra("restore_fixture")?.let { DebugFixtures.restoreOwner(this, it) } else null
         if (BuildConfig.DEBUG && store == "emulator") lifecycleScope.launch { com.familyhub.app.health.MedicineDoses.resume() }     // as MainActivity does
-        val h2Path = if (BuildConfig.DEBUG && store == "emulator") intent.getStringExtra("h2") else null
-        if (BuildConfig.DEBUG && store == "emulator" && !h2Path.isNullOrBlank()) DebugFixtures.h2Taken(this, h2Path, intent.getStringExtra("h2_slot") ?: "20000101_0800")
+        if (BuildConfig.DEBUG && store == "emulator" && intent.getStringExtra("auth") == "emulator") {
+            val h2Path = if (BuildConfig.DEBUG && store == "emulator") intent.getStringExtra("h2") else null
+            val h2Prepare = if (BuildConfig.DEBUG && store == "emulator") intent.getStringExtra("h2_prepare") else null
+            val h2SwitchTo = if (BuildConfig.DEBUG && store == "emulator") intent.getStringExtra("h2_switch_to") else null
+            if (!h2Path.isNullOrBlank() || !h2Prepare.isNullOrBlank()) {
+                val uid = testUid()
+                val family = (if (BuildConfig.DEBUG && store == "emulator") intent.getStringExtra("h2_family") else null) ?: DemoData.FAMILY
+                val slot = (if (BuildConfig.DEBUG && store == "emulator") intent.getStringExtra("h2_slot") else null) ?: "20000101_0800"
+                // Ensure the actual singleton observes Auth and server profile/membership metadata.
+                qaAuthRepository.get()
+                lifecycleScope.launch {
+                    try {
+                        when {
+                            BuildConfig.DEBUG && !h2Path.isNullOrBlank() -> DebugFixtures.h2Taken(this@DemoActivity, h2Path, slot, uid, family)
+                            BuildConfig.DEBUG && !h2Prepare.isNullOrBlank() && !h2SwitchTo.isNullOrBlank() -> DebugFixtures.h2FamilySwitch(this@DemoActivity, h2Prepare, slot, uid, family, h2SwitchTo)
+                            else -> error("A different synthetic family is required for H2 prepare")
+                        }
+                    } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+                        android.util.Log.e("QA-H2", "QA_H2_FAILED: verified scope timeout")
+                    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (e: Exception) { android.util.Log.e("QA-H2", "QA_H2_FAILED: ${e.javaClass.simpleName}") }
+                }
+            }
+        }
         val ask = intent.getStringExtra("ask")?.replace('_', ' ')?.takeIf { it.isNotBlank() }
         com.familyhub.app.ui.home.Space.load(this)
         if (route0 == "call_service_stress") com.familyhub.app.calling.CallServiceStress.run(this)
@@ -162,6 +193,9 @@ class DemoActivity : FragmentActivity() {
                     },
                     onBack = { if (previewRoutes.size > 1) previewRoutes.removeAt(previewRoutes.lastIndex) }
                 )
+                if (BuildConfig.DEBUG && store == "emulator") {
+                    com.familyhub.app.ui.money.PendingDeleteNotices(env.uid, env.familyId, canSeeFamilyFinance = true)
+                }
                 // "brandbar": the signed-in app's top bar, edge to edge as in MainActivity, so the emulator suite
                 // can check that it starts below the status bar.
                 if (route == "brandbar") {

@@ -162,8 +162,16 @@ private val DarkSolidColors = DarkColors.copy(
     secondaryContainer = Color(0xFF3A2F17)
 )
 
-/** Density factor on phones; 48 dp targets become 44 dp physical, the minimum the design system allows. */
+/** Density factor for compact phone layouts. Critical controls can keep a physical 48 dp target. */
 const val COMPACT_PHONE_SCALE = 0.92f
+
+/** Compensate for the compact LocalDensity without making a larger accessibility scale smaller. */
+@Composable
+fun physicalMinTouchTarget(): androidx.compose.ui.unit.Dp {
+    val platformDensity = androidx.compose.ui.platform.LocalContext.current.resources.displayMetrics.density
+    val layoutDensity = androidx.compose.ui.platform.LocalDensity.current.density
+    return (48f * platformDensity / layoutDensity).coerceAtLeast(48f).dp
+}
 
 @Composable
 fun FamilyHubTheme(darkTheme: Boolean = themeIsDark(), content: @Composable () -> Unit) {

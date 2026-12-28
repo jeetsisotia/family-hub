@@ -220,7 +220,11 @@ fun MemoriesHeader(records: List<Rec>, onOpen: ((String) -> Unit)?) {
             if (otd.isNotEmpty()) {
                 Text("On this day", fontWeight = FontWeight.SemiBold)
                 otd.take(3).forEach { (m, y) ->
-                    Text("${m.title} · ${MemoryMath.yearsAgoText(y)}", modifier = Modifier.clickable(enabled = onOpen != null) { onOpen?.invoke("memory:${m.id}") })
+                    Text("${m.title} · ${MemoryMath.yearsAgoText(y)}", modifier = Modifier
+                        .then(if (onOpen == null) Modifier else Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = com.familyhub.app.core.theme.physicalMinTouchTarget())
+                            .clickable { onOpen("memory:${m.id}") }))
                 }
             }
             if (albums.isNotEmpty()) {

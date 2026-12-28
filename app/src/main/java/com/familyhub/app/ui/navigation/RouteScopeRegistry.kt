@@ -140,3 +140,51 @@ object RouteScopeRegistry {
         null -> false
     }
 }
+
+
+/** Search names for canonical Explore routes; discovery permissions remain the caller's responsibility. */
+object ExploreSearch {
+    // Alternatives refer only to existing destinations, never to a new action or a different permission scope.
+    internal val aliases: Map<String, List<String>> = mapOf(
+        "finance" to listOf("money dashboard", "spending overview"),
+        "transactions" to listOf("expense", "income", "payment", "purchase", "upi payment"),
+        "finance_all" to listOf("all transactions", "ledger", "expense history"),
+        "accounts_home" to listOf("bank account", "bank balance"),
+        "cards" to listOf("credit card", "card statement"),
+        "loans_home" to listOf("instalment", "installment", "emi"),
+        "due_calendar" to listOf("bill reminder", "due date"),
+        "settle" to listOf("split expense", "settlement"),
+        "import" to listOf("sms import", "bank message", "bank alert"),
+        "statement_import" to listOf("bank statement", "statement upload"),
+        "health_hub" to listOf("steps", "water goal", "body mass index", "bmi"),
+        "medicines" to listOf("medication", "medicine reminder", "prescription"),
+        "vitals" to listOf("blood pressure", "bp", "heart rate"),
+        "gym" to listOf("exercise", "fitness"),
+        "workouts" to listOf("exercise", "training"),
+        "planner" to listOf("my day", "daily tasks", "to do"),
+        "chats" to listOf("messenger", "messages", "conversation"),
+        "safety" to listOf("sos", "check in", "live location"),
+        "vehicles" to listOf("car", "vehicle", "fuel"),
+        "agent_cab" to listOf("taxi", "ride"),
+        "documents" to listOf("files", "records"),
+        "agent_jobs" to listOf("jobs", "career", "job search"),
+        "assistant" to listOf("ai assistant", "ask sarah", "ai chat")
+    )
+
+    private val separator = Regex("[^\\p{L}\\p{M}\\p{N}]+")
+    private fun normalize(text: String): String =
+        separator.replace(java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFKC)
+            .lowercase(java.util.Locale.ROOT), " ").trim()
+
+    fun words(query: String): List<String> =
+        normalize(query).split(' ').filter(String::isNotBlank).distinct()
+
+    /** Every typed word must match; punctuation and casing do not make a real destination disappear. */
+    fun matches(route: String, label: String, category: String, tokens: List<String>,
+                localizedLabel: String = label, localizedCategory: String = category): Boolean {
+        if (tokens.isEmpty()) return true
+        val searchable = (listOf(route, label, category, localizedLabel, localizedCategory) + aliases[route].orEmpty())
+            .map(::normalize)
+        return tokens.all { token -> searchable.any { it.contains(token) } }
+    }
+}
