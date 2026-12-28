@@ -84,19 +84,20 @@ object ReminderRules {
         return generateSequence(first) { it.plusDays(1) }.takeWhile { !it.isAfter(last) }.toList()
     }
 
-    enum class NotificationAccess { SCOPED, LEGACY_GENERIC, REJECT }
+    enum class NotificationAccess { SCOPED, LEGACY_GENERIC, SCOPE_GENERIC, REJECT }
 
-    /** Legacy alarms keep ringing, but cannot reveal record content or authorize record actions. */
-    fun notificationAccess(uid: String?, familyId: String?, hasScope: Boolean, currentUid: String?): NotificationAccess =
+    /** Unknown or changed family for the same account keeps the reminder, never its details or actions. */
+    fun notificationAccess(uid: String?, familyId: String?, hasScope: Boolean, currentUid: String?, verifiedFamilyId: String?): NotificationAccess =
         when {
             !hasScope && uid == null && familyId == null -> NotificationAccess.LEGACY_GENERIC
-            hasScope && !uid.isNullOrBlank() && familyId != null && uid == currentUid -> NotificationAccess.SCOPED
-            else -> NotificationAccess.REJECT
+            !hasScope || uid.isNullOrBlank() || familyId == null || uid != currentUid -> NotificationAccess.REJECT
+            verifiedFamilyId != null && familyId == verifiedFamilyId -> NotificationAccess.SCOPED
+            else -> NotificationAccess.SCOPE_GENERIC
         }
 
-    /** Only a matching scoped alarm may read a record, show its details or perform an action. */
-    fun notificationOwnerMatches(uid: String?, familyId: String?, hasScope: Boolean, currentUid: String?): Boolean =
-        notificationAccess(uid, familyId, hasScope, currentUid) == NotificationAccess.SCOPED
+    /** Only a matching, verified scoped alarm may read a record, show its details or perform an action. */
+    fun notificationOwnerMatches(uid: String?, familyId: String?, hasScope: Boolean, currentUid: String?, verifiedFamilyId: String?): Boolean =
+        notificationAccess(uid, familyId, hasScope, currentUid, verifiedFamilyId) == NotificationAccess.SCOPED
 
     /** "20261127" for the day that contains [t]. */
     fun dayKey(t: Long): String {

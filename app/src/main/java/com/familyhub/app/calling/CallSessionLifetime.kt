@@ -54,6 +54,7 @@ object CallSessions {
     private var pendingChange: FamilyChange? = null
     private var blockedAccount: Account? = null
     private var accessAllowed: Boolean? = null
+    private var verifiedNotificationFamily: String? = null
     private var authIdentityProvider: (() -> Pair<String?, Any?>)? = null
 
     /** Installed by AuthRepository; absent or failing auth authority always fails closed. */
@@ -84,6 +85,7 @@ object CallSessions {
             current = null
             pendingChange = null
             accessAllowed = null
+            verifiedNotificationFamily = null
             resetManagers()
         } else if (blockedAccount?.uid == validUid && blockedAccount?.identity === identity) {
             return@synchronized null
@@ -94,6 +96,7 @@ object CallSessions {
             familyId = ""
             familyObservation = null
             accessAllowed = null
+            verifiedNotificationFamily = null
             accountToken = Account(validUid, identity)
             resetManagers()
         }
@@ -113,6 +116,7 @@ object CallSessions {
         current = null
         pendingChange = null
         accessAllowed = null
+        verifiedNotificationFamily = null
         resetManagers()
     }
 
@@ -125,10 +129,26 @@ object CallSessions {
             pendingChange = null
             familyId = nextFamilyId
             accessAllowed = null
+            verifiedNotificationFamily = null
             familyObservation = if (nextFamilyId.isBlank()) null else FamilyObservation(account, nextFamilyId)
             resetManagers()
         }
         familyObservation
+    }
+
+    /** The existing profile observer supplies server-confirmed metadata, not cached/pending UI state. */
+    fun observeNotificationProfile(account: Account, confirmedFamilyId: String?) = synchronized(lock) {
+        if (accountToken === account && liveAccount(account)) {
+            verifiedNotificationFamily = confirmedFamilyId?.takeIf { pendingChange == null && it == familyId }
+        }
+    }
+
+    /** A known empty family is a valid personal scope. Null means unverified, including after process restart. */
+    fun notificationFamilyId(uid: String): String? = synchronized(lock) {
+        val account = accountToken ?: return@synchronized null
+        if (account.uid != uid || !liveAccount(account) || pendingChange != null) return@synchronized null
+        val verified = verifiedNotificationFamily ?: return@synchronized null
+        if (verified != familyId || (verified.isNotBlank() && current?.isCurrent() != true)) null else verified
     }
 
     fun captureFamily(account: Account?, observedFamilyId: String): FamilyObservation? = synchronized(lock) {
@@ -168,6 +188,7 @@ object CallSessions {
         val change = FamilyChange(account, familyId)
         current = null
         pendingChange = change
+        verifiedNotificationFamily = null
         resetManagers()
         change
     }

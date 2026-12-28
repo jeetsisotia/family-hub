@@ -4,6 +4,7 @@ import com.familyhub.app.notify.registerIfAbsent
 import com.familyhub.app.notify.policy.Category as AlertCategory
 import android.Manifest
 import android.app.AlarmManager
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -131,6 +132,18 @@ object Notifier {
     fun canPost(ctx: Context): Boolean =
         Build.VERSION.SDK_INT < 33 ||
             ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+    /** Workers may have read a cached or superseded profile; keep the alert without any record details. */
+    fun scopedOrGeneric(ctx: Context, scope: NavigationScope, channel: String, code: Int, icon: Int,
+                        detailed: Notification, genericTitle: String): Notification? {
+        if (com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid != scope.uid) return null
+        if (com.familyhub.app.calling.CallSessions.notificationFamilyId(scope.uid) == scope.familyId) return detailed
+        val generic = NotificationCompat.Builder(ctx, channel)
+            .setSmallIcon(icon).setContentTitle(genericTitle)
+            .setContentText("Open SARAH AI to review.")
+            .setContentIntent(openApp(ctx, null, code)).setAutoCancel(true).build()
+        return generic.takeIf { com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid == scope.uid }
+    }
 
     /** Opens the app on a given screen (for example "medicines"). */
     fun openApp(ctx: Context, route: String?, requestCode: Int, scope: NavigationScope? = null): PendingIntent {
@@ -349,12 +362,15 @@ object AlarmScheduler {
         return if (!uid.isNullOrBlank() && family != null) NavigationScope(uid, family) else null
     }
 
-    internal fun notificationAccess(intent: Intent): ReminderRules.NotificationAccess = ReminderRules.notificationAccess(
-        intent.getStringExtra(MainActivity.EXTRA_ROUTE_UID),
-        intent.getStringExtra(MainActivity.EXTRA_ROUTE_FAMILY),
-        intent.hasExtra(MainActivity.EXTRA_ROUTE_UID) || intent.hasExtra(MainActivity.EXTRA_ROUTE_FAMILY),
-        com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid
-    )
+    internal fun notificationAccess(intent: Intent): ReminderRules.NotificationAccess {
+        val uid = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid
+        return ReminderRules.notificationAccess(
+            intent.getStringExtra(MainActivity.EXTRA_ROUTE_UID),
+            intent.getStringExtra(MainActivity.EXTRA_ROUTE_FAMILY),
+            intent.hasExtra(MainActivity.EXTRA_ROUTE_UID) || intent.hasExtra(MainActivity.EXTRA_ROUTE_FAMILY),
+            uid, uid?.let { com.familyhub.app.calling.CallSessions.notificationFamilyId(it) }
+        )
+    }
 
     internal fun ownerMatches(intent: Intent): Boolean =
         notificationAccess(intent) == ReminderRules.NotificationAccess.SCOPED
@@ -387,7 +403,7 @@ class AlarmReceiver : BroadcastReceiver() {
         if (!Notifier.canPost(ctx)) return
         when (AlarmScheduler.notificationAccess(intent)) {
             ReminderRules.NotificationAccess.REJECT -> return
-            ReminderRules.NotificationAccess.LEGACY_GENERIC -> {
+            ReminderRules.NotificationAccess.LEGACY_GENERIC, ReminderRules.NotificationAccess.SCOPE_GENERIC -> {
                 showLegacy(ctx, intent.getIntExtra(AlarmScheduler.EXTRA_CODE, 0))
                 return
             }
@@ -403,17 +419,29 @@ class AlarmReceiver : BroadcastReceiver() {
             try {
                 FirebaseFirestore.getInstance().document(path).get().addOnCompleteListener { task ->
                     try {
-                        val doc = if (task.isSuccessful) task.result else null
-                        val taken = (doc?.get("taken") as? Map<*, *>)?.get(slot) == true
-                        val skipped = (doc?.get("skipped") as? Map<*, *>)?.get(slot) == true
-                        if (doc != null && doc.exists() && !taken && !skipped && doc.getBoolean("isDeleted") != true &&
-                            com.familyhub.app.health.MedicineModel.isActive(doc.data.orEmpty())) show(ctx, intent)
+                        when (AlarmScheduler.notificationAccess(intent)) {
+                            ReminderRules.NotificationAccess.REJECT -> Unit
+                            ReminderRules.NotificationAccess.LEGACY_GENERIC, ReminderRules.NotificationAccess.SCOPE_GENERIC ->
+                                showLegacy(ctx, intent.getIntExtra(AlarmScheduler.EXTRA_CODE, 0))
+                            ReminderRules.NotificationAccess.SCOPED -> {
+                                val doc = if (task.isSuccessful) task.result else null
+                                val taken = (doc?.get("taken") as? Map<*, *>)?.get(slot) == true
+                                val skipped = (doc?.get("skipped") as? Map<*, *>)?.get(slot) == true
+                                if (doc != null && doc.exists() && !taken && !skipped && doc.getBoolean("isDeleted") != true &&
+                                    com.familyhub.app.health.MedicineModel.isActive(doc.data.orEmpty())) show(ctx, intent)
+                            }
+                        }
                     } finally {
                         pending.finish()
                     }
                 }
             } catch (e: Exception) {
-                pending.finish()
+                try {
+                    if (AlarmScheduler.notificationAccess(intent) == ReminderRules.NotificationAccess.SCOPE_GENERIC)
+                        showLegacy(ctx, intent.getIntExtra(AlarmScheduler.EXTRA_CODE, 0))
+                } finally {
+                    pending.finish()
+                }
             }
             return
         }
@@ -435,9 +463,16 @@ class AlarmReceiver : BroadcastReceiver() {
     }
 
     private fun show(ctx: Context, intent: Intent) {
-        if (!AlarmScheduler.ownerMatches(intent)) return
-        Notifier.ensureChannels(ctx)
         val code = intent.getIntExtra(AlarmScheduler.EXTRA_CODE, 0)
+        when (AlarmScheduler.notificationAccess(intent)) {
+            ReminderRules.NotificationAccess.REJECT -> return
+            ReminderRules.NotificationAccess.LEGACY_GENERIC, ReminderRules.NotificationAccess.SCOPE_GENERIC -> {
+                showLegacy(ctx, code)
+                return
+            }
+            ReminderRules.NotificationAccess.SCOPED -> Unit
+        }
+        Notifier.ensureChannels(ctx)
         val kind = intent.getStringExtra(AlarmScheduler.EXTRA_KIND).orEmpty()
         val isMedicine = kind == "medicine" || kind == "medicine_check"
         val title = intent.getStringExtra(AlarmScheduler.EXTRA_TITLE).orEmpty()
@@ -476,7 +511,11 @@ class AlarmReceiver : BroadcastReceiver() {
         }
         builder.addAction(0, "Snooze 10 min", actionIntent(ctx, intent, AlarmActionReceiver.ACTION_SNOOZE, code + 2))
 
-        post(ctx, code, builder)
+        when (AlarmScheduler.notificationAccess(intent)) {
+            ReminderRules.NotificationAccess.SCOPED -> post(ctx, code, builder)
+            ReminderRules.NotificationAccess.SCOPE_GENERIC, ReminderRules.NotificationAccess.LEGACY_GENERIC -> showLegacy(ctx, code)
+            ReminderRules.NotificationAccess.REJECT -> Unit
+        }
     }
 
     private fun post(ctx: Context, code: Int, builder: NotificationCompat.Builder) {

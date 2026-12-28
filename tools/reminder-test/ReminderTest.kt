@@ -57,26 +57,30 @@ fun main() {
         listOf("2026-03-07", "2026-03-08", "2026-03-09"))
     check("zero-length window stays on its date", ReminderRules.calendarDates(spring, spring, zone).size == 1)
     check("backwards window has no dates", ReminderRules.calendarDates(spring, spring - 1, zone).isEmpty())
-    check("scoped alarm belongs to its owner", ReminderRules.notificationOwnerMatches("a", "family", true, "a"))
-    check("scoped personal alarm can have an empty family", ReminderRules.notificationOwnerMatches("a", "", true, "a"))
-    check("stale account alarm is rejected", !ReminderRules.notificationOwnerMatches("a", "family", true, "b"))
-    check("scoped alarm while signed out is rejected", !ReminderRules.notificationOwnerMatches("a", "family", true, null))
-    check("partial malformed scope is rejected", !ReminderRules.notificationOwnerMatches("a", null, true, "a"))
+    check("scoped alarm belongs to its verified owner and family", ReminderRules.notificationOwnerMatches("a", "family", true, "a", "family"))
+    check("scoped personal alarm can have an explicitly verified empty family", ReminderRules.notificationOwnerMatches("a", "", true, "a", ""))
+    check("stale account alarm is rejected", !ReminderRules.notificationOwnerMatches("a", "family", true, "b", "family"))
+    check("scoped alarm while signed out is rejected", !ReminderRules.notificationOwnerMatches("a", "family", true, null, null))
+    check("partial malformed scope is rejected", !ReminderRules.notificationOwnerMatches("a", null, true, "a", "family"))
     check("legacy alarms ring generically signed out or signed in",
-        ReminderRules.notificationAccess(null, null, false, null) == ReminderRules.NotificationAccess.LEGACY_GENERIC &&
-        ReminderRules.notificationAccess(null, null, false, "a") == ReminderRules.NotificationAccess.LEGACY_GENERIC)
+        ReminderRules.notificationAccess(null, null, false, null, null) == ReminderRules.NotificationAccess.LEGACY_GENERIC &&
+        ReminderRules.notificationAccess(null, null, false, "a", "family") == ReminderRules.NotificationAccess.LEGACY_GENERIC)
     check("legacy alarms cannot authorize private details or record actions",
-        !ReminderRules.notificationOwnerMatches(null, null, false, null) &&
-        !ReminderRules.notificationOwnerMatches(null, null, false, "a"))
+        !ReminderRules.notificationOwnerMatches(null, null, false, null, null) &&
+        !ReminderRules.notificationOwnerMatches(null, null, false, "a", "family"))
     check("only matching scoped alarms permit content and actions",
-        ReminderRules.notificationAccess("a", "family", true, "a") == ReminderRules.NotificationAccess.SCOPED &&
-        ReminderRules.notificationAccess("a", "", true, "a") == ReminderRules.NotificationAccess.SCOPED)
+        ReminderRules.notificationAccess("a", "family", true, "a", "family") == ReminderRules.NotificationAccess.SCOPED &&
+        ReminderRules.notificationAccess("a", "", true, "a", "") == ReminderRules.NotificationAccess.SCOPED)
+    check("changed or unverified family for the same owner rings generically without actions",
+        listOf(null, "", "other").all { ReminderRules.notificationAccess("a", "family", true, "a", it) == ReminderRules.NotificationAccess.SCOPE_GENERIC &&
+            !ReminderRules.notificationOwnerMatches("a", "family", true, "a", it) } &&
+        ReminderRules.notificationAccess("a", "", true, "a", null) == ReminderRules.NotificationAccess.SCOPE_GENERIC)
     check("other owners and malformed scopes never ring as generic",
-        ReminderRules.notificationAccess("a", "family", true, "b") == ReminderRules.NotificationAccess.REJECT &&
-        ReminderRules.notificationAccess("a", "family", true, null) == ReminderRules.NotificationAccess.REJECT &&
-        ReminderRules.notificationAccess("a", null, true, "a") == ReminderRules.NotificationAccess.REJECT &&
-        ReminderRules.notificationAccess(null, null, true, "a") == ReminderRules.NotificationAccess.REJECT &&
-        ReminderRules.notificationAccess("a", "family", false, "a") == ReminderRules.NotificationAccess.REJECT)
+        ReminderRules.notificationAccess("a", "family", true, "b", "family") == ReminderRules.NotificationAccess.REJECT &&
+        ReminderRules.notificationAccess("a", "family", true, null, null) == ReminderRules.NotificationAccess.REJECT &&
+        ReminderRules.notificationAccess("a", null, true, "a", "family") == ReminderRules.NotificationAccess.REJECT &&
+        ReminderRules.notificationAccess(null, null, true, "a", "family") == ReminderRules.NotificationAccess.REJECT &&
+        ReminderRules.notificationAccess("a", "family", false, "a", "family") == ReminderRules.NotificationAccess.REJECT)
 
     val jan31 = noon(2026, 1, 31)
 
