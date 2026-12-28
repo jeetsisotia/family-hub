@@ -45,10 +45,10 @@ test('W83 reusing a decoder that is still opening waits, and a cancelled reuse n
  v.opened();await ready;
 });
 test('W83 Auto Edit keeps an opening decoder and its file until the open finishes',async()=>{
- const revoked=[],code=cut(sampler,'function releaseOpening82(','let facePending=');
- const {clearResources}=runInNewContext(code+'\n({clearResources})',{Error,setTimeout:()=>1,clearTimeout(){},URL:{revokeObjectURL:u=>revoked.push(u)}});
+ const revoked=[],code=cut(sampler,'let active=false,openingCloses=0;','const abortError=')+cut(sampler,'function releaseOpening82(','let facePending=');
+ const {clearResources,closing}=runInNewContext(code+'\n({clearResources,closing:()=>openingCloses})',{Error,setTimeout:()=>1,clearTimeout(){},URL:{revokeObjectURL:u=>revoked.push(u)}});
  const v=new Media(2,0),canvas={width:9,height:9};v.url='blob:a';clearResources(v,canvas,'blob:a');
- assert.deepEqual(v.calls,['pause']);assert.deepEqual(revoked,[]);assert.equal(canvas.width,0,'pixels are dropped at once');
- v.opened();assert.deepEqual(v.calls,['pause','pause','remove src','load@14','detach']);assert.deepEqual(revoked,['blob:a']);
+ assert.deepEqual(v.calls,['pause']);assert.deepEqual(revoked,[]);assert.equal(closing(),1,'opening decoder retains its slot');assert.equal(canvas.width,0,'pixels are dropped at once');
+ v.opened();assert.deepEqual(v.calls,['pause','pause','remove src','load@14','detach']);assert.deepEqual(revoked,['blob:a']);assert.equal(closing(),0,'settled decoder releases its slot');
  const open=new Media(1,4);clearResources(open,null,'blob:b');assert.deepEqual(open.calls,['pause','remove src','load@14','detach']);assert.deepEqual(revoked,['blob:a','blob:b']);
 });

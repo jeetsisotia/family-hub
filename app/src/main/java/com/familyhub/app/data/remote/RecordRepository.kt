@@ -73,17 +73,20 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
         val verified = owner?.takeUnless { private }?.let {
             FamilyReadGate(it, keepVerifiedCache) { FirebaseAuth.getInstance().currentUser }
         }
-        val syncKey = tag + "#" + System.identityHashCode(this)
+        val pending = SyncStatus.openPendingListener()
         // Metadata changes included so the sync status sees when offline changes reach the server.
         val reg = ref.addSnapshotListener(com.google.firebase.firestore.MetadataChanges.INCLUDE) { snap, e ->
             if (!active.get()) return@addSnapshotListener
             if (owner != null && FirebaseAuth.getInstance().currentUser !== owner) {
                 if (BuildConfig.DEBUG) Log.d("RecordRepository", "$tag: session changed (same uid=${FirebaseAuth.getInstance().currentUser?.uid == owner.uid}), showing nothing")
+                pending.close()
                 verified?.failure()
                 trySend(emptyList())
                 return@addSnapshotListener
             }
             if (e != null) {
+                // Snapshot listener errors are terminal; this subscription can no longer report pending rows.
+                pending.close()
                 Log.w("RecordRepository", "$tag listener failed", e)
                 // Never leave screens waiting forever; an empty list is better than a spinner.
                 val denied = (e as? com.google.firebase.firestore.FirebaseFirestoreException)?.code ==
@@ -95,7 +98,7 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
                 }
                 return@addSnapshotListener
             }
-            SyncStatus.reportPending(syncKey, snap?.documents.orEmpty().count { it.metadata.hasPendingWrites() })
+            pending.report(snap?.documents.orEmpty().count { it.metadata.hasPendingWrites() })
             if (verified != null) {
                 when (if (snap == null) verified.failure() else verified.snapshot(snap.metadata.isFromCache,
                     snap.metadata.hasPendingWrites(), snap.documentChanges.isNotEmpty())) {
@@ -111,7 +114,7 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
             sent = true
             trySend(list)
         }
-        awaitClose { active.set(false); verified?.close(); reg.remove(); SyncStatus.reportPending(syncKey, 0) }
+        awaitClose { active.set(false); pending.close(); verified?.close(); reg.remove() }
     }
 
     private fun accountUser(uid: String): Flow<FirebaseUser?> = callbackFlow {

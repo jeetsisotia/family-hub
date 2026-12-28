@@ -25,7 +25,9 @@ fun main() {
     val cm = ConnectivityManager(first)
     SyncStatus.watch(Context(cm))
     expect("initial connected default network", SyncStatus.flow.value.online)
-    SyncStatus.reportPending("list-a", 2)
+    val listA = SyncStatus.openPendingListener()
+    val listB = SyncStatus.openPendingListener()
+    listA.report(2)
     expect("pending count appears", SyncStatus.flow.value.pending == 2)
 
     cm.available(replacement)
@@ -34,13 +36,26 @@ fun main() {
     expect("network handoff retains pending count", SyncStatus.flow.value.pending == 2)
     cm.lost(replacement)
     expect("loss of current default network marks offline", !SyncStatus.flow.value.online)
-    SyncStatus.reportPending("list-b", 1)
+    listB.report(1)
     expect("pending list updates preserve offline state", !SyncStatus.flow.value.online && SyncStatus.flow.value.pending == 3)
     cm.available(first)
     expect("reconnection resumes online with pending count retained", SyncStatus.flow.value.online && SyncStatus.flow.value.pending == 3)
-    SyncStatus.reportPending("list-a", 0)
-    SyncStatus.reportPending("list-b", 0)
+    listA.close()
+    expect("closing one listener preserves the other count", SyncStatus.flow.value.pending == 1)
+    listA.report(5) // The callback already passed the repository's active check when close happened.
+    expect("a queued callback after close cannot resurrect a pending count", SyncStatus.flow.value.pending == 1)
+    listA.close()
+    expect("repeated close does not remove another live listener's count", SyncStatus.flow.value.pending == 1)
+    listB.report(0)
+    expect("a confirmed snapshot clears the count but keeps its subscription open", SyncStatus.flow.value.pending == 0)
+    listB.report(4)
+    expect("an open subscription can report new pending rows after zero", SyncStatus.flow.value.pending == 4)
+    listB.close()
     expect("closing listeners clears their counts without disconnecting", SyncStatus.flow.value.online && SyncStatus.flow.value.pending == 0)
+    val neverReported = SyncStatus.openPendingListener()
+    neverReported.close()
+    neverReported.report(1)
+    expect("a listener closed before its first report cannot add a pending row", SyncStatus.flow.value.pending == 0)
 
     // Each of these independent service simulations has no further callbacks after its assertion.
     // The production application still registers its process-lifetime watcher only once.
@@ -71,7 +86,7 @@ fun main() {
     // Demo mode is terminal for this process, so exercise it last.
     SyncStatus.showForDemo(false, 7)
     cm.available(replacement)
-    SyncStatus.reportPending("late-list", 5)
+    SyncStatus.openPendingListener().report(5)
     expect("late real updates cannot replace demo state", !SyncStatus.flow.value.online && SyncStatus.flow.value.pending == 7)
     println("ALL PASSED ($checks checks)")
 }
