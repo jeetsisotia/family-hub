@@ -32,6 +32,20 @@ fun main() {
     check("hand-selecting a protected exception writes it", plan.changes.any { it.rec["id"] == "c" })
     check("plan writes only category fields (category, subcategory, confirmed, updatedAt)", plan.changes.all { c -> c.fields.keys.all { it in setOf("category", "subcategory", "categoryConfirmed", "updatedAt") } }, plan.changes.map { it.fields.keys })
     check("each change carries Undo values", plan.changes.all { it.undo.isNotEmpty() })
+    val personal = plan.changes.single { it.rec["id"] == "g" && Ledger.isPersonal(it.rec) }
+    val written = personal.rec + personal.fields
+    val family = written - "_private"
+    fun restore(vararg records: Map<String, Any?>) = Recategorize.safeUndo(listOf(personal), records.toList(), 9L)
+    val restored = restore(written, family).single()
+    check("Undo restores the exact previous fields with a fresh timestamp", restored.first == written &&
+        restored.second == personal.undo + ("updatedAt" to 9L))
+    check("Undo rejects missing, wrong scope and ambiguous records", restore().isEmpty() &&
+        restore(family).isEmpty() && restore(written, written).isEmpty())
+    check("Undo skips later edits, deletions and transfers", listOf(
+        "category" to "Travel", "subcategory" to "Tea", "categoryConfirmed" to false,
+        "updatedAt" to 6L, "isDeleted" to true, "type" to "TRANSFER"
+    ).all { restore(written + it).isEmpty() })
+    check("Undo cannot be replayed", restore(written + restored.second).isEmpty())
     val tot = MR.totals(rows, sel)
     check("selected total is exact paise and skips already-correct", tot.paise == rows.filter { it.key in sel && !it.alreadyCorrect }.sumOf { Ledger.paiseOf(it.rec) }, tot)
     val big = (1..1203).map { t("x$it", "Other", it + 0.07) }

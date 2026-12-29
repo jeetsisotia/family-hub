@@ -38,6 +38,7 @@ import kotlinx.coroutines.launch
  */
 @Composable
 fun MerchantCategoryReview(
+    auditKey: String,
     original: Rec,
     originalSaved: Boolean,
     category: String,
@@ -47,7 +48,7 @@ fun MerchantCategoryReview(
     onRemember: (merchant: String, category: String) -> Unit,
     write: suspend (List<Pair<Rec, Map<String, Any?>>>) -> Unit,
     onDone: () -> Unit
-) {
+): Unit = key(auditKey) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val merchant = MerchantRules.merchantOf(original)
@@ -66,7 +67,10 @@ fun MerchantCategoryReview(
     var failed by remember { mutableStateOf(listOf<Recategorize.Change>()) }
     var applied by remember { mutableStateOf(listOf<Recategorize.Change>()) }
     var total by remember { mutableIntStateOf(0) }
-    var undone by remember { mutableStateOf(false) }
+    var undoCount by remember { mutableIntStateOf(-1) }
+    val undone = undoCount >= 0
+    val latestRows by rememberUpdatedState(all)
+    val logIds = remember { mutableListOf<Long>() }
 
     var reviewed by remember { mutableStateOf(Recategorize.Plan(emptyList(), 0)) }
     var skipped by remember { mutableIntStateOf(0) }
@@ -90,7 +94,7 @@ fun MerchantCategoryReview(
             try { write(b.map { it.rec to it.fields }); good += b; ok += b.size } catch (e: Exception) { bad += b }
         }
         applied = applied + good; failed = bad
-        if (good.isNotEmpty()) CategoryAudit.add(ctx, "${good.size} from $name to $category", Recategorize.Plan(good, 0))
+        if (good.isNotEmpty()) logIds += CategoryAudit.add(ctx, auditKey, "${good.size} from $name to $category", Recategorize.Plan(good, 0))
         stage = "done"
     }
 
@@ -107,7 +111,10 @@ fun MerchantCategoryReview(
                         LinearProgressIndicator(progress = { if (total > 0) ok.toFloat() / total else 0f }, modifier = Modifier.fillMaxWidth())
                     }
                     "done" -> {
-                        Text(if (undone) "Changes put back." else "Updated ${applied.size} transaction${if (applied.size == 1) "" else "s"}." +
+                        Text(if (undone) {
+                            "Put back $undoCount of ${applied.size}. " +
+                                if (undoCount < applied.size) "Skipped changed or unavailable transactions." else ""
+                        } else "Updated ${applied.size} transaction${if (applied.size == 1) "" else "s"}." +
                             if (failed.isNotEmpty()) " ${failed.size} could not be saved." else "")
                         if (skipped > 0) Text("$skipped skipped on retry because the records changed or are no longer available.")
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -117,9 +124,25 @@ fun MerchantCategoryReview(
                                 scope.launch { run(retry) }
                             }) { Text("Retry ${failed.size}") }
                             if (applied.isNotEmpty() && !undone) OutlinedButton(onClick = {
-                                scope.launch {
-                                    try { applied.chunked(200).forEach { b -> write(b.map { it.rec to it.undo }) }; undone = true }
-                                    catch (e: Exception) { android.widget.Toast.makeText(ctx, "Undo failed: ${e.message?.take(80)}", android.widget.Toast.LENGTH_LONG).show() }
+                                if (stage == "done") {
+                                    stage = "applying"
+                                    ok = 0
+                                    total = applied.size
+                                    scope.launch {
+                                        try {
+                                            for (batch in applied.chunked(200)) {
+                                                val safe = Recategorize.safeUndo(batch, latestRows)
+                                                if (safe.isNotEmpty()) write(safe)
+                                                ok += safe.size
+                                            }
+                                            undoCount = ok
+                                            if (ok == total) logIds.forEach { CategoryAudit.markUndone(ctx, auditKey, it) }
+                                        } catch (e: kotlinx.coroutines.CancellationException) {
+                                            throw e
+                                        } catch (e: Exception) {
+                                            android.widget.Toast.makeText(ctx, "Put back $ok of $total. Check Recent changes before retrying.", android.widget.Toast.LENGTH_LONG).show()
+                                        } finally { stage = "done" }
+                                    }
                                 }
                             }) { Text("Undo") }
                             TextButton(onClick = onDone) { Text("Close") }
