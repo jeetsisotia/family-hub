@@ -49,3 +49,4 @@ commit 1e15335c05c5f8d7825f185e3cd9e2a9183c2db0  # A15 merchant review reviewed 
 commit f3a95d3b23f83198f7fdf9f7adee63932f039b05  # A15 dialog focus reviewed by ChatGPT Primary and independent QA, owner-authorized #172, 29 Dec 2026
 commit e19abb27d70f431b9053efc24709688c68da18f6  # A15 Android notes reviewed by ChatGPT Primary and independent QA, owner-authorized #172, 29 Dec 2026
 commit 02e6e82776c32ce98a6b78005eac5240eee64295  # A15 safe category undo reviewed by ChatGPT Primary and independent QA, owner-authorized #172, 29 Dec 2026
+commit c857089d08b353999f6570c54dc8012304b683a0  # A15 remote category checks reviewed by ChatGPT Primary and independent QA, owner-authorized #172, 29 Dec 2026

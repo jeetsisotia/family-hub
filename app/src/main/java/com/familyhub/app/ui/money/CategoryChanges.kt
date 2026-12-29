@@ -65,7 +65,7 @@ object CategoryAudit {
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(key, arr.toString()).apply()
     }
 
-    fun add(ctx: Context, key: String, label: String, plan: Recategorize.Plan): Long {
+    fun add(ctx: Context, key: String, label: String, plan: Recategorize.Plan, cardId: String? = null): Long {
         val previous = list(ctx, key)
         val at = maxOf(System.currentTimeMillis(), (previous.firstOrNull()?.at ?: 0L) + 1)
         val rows = JSONArray()
@@ -81,6 +81,7 @@ object CategoryAudit {
             })
         }
         val o = JSONObject().put("at", at).put("label", label).put("rows", rows)
+        if (cardId != null) o.put("cardId", cardId)
         save(ctx, key, previous.map { it.json } + o)
         return at
     }
@@ -150,11 +151,14 @@ fun undoCategoryChange(env: AppEnv, ctx: Context, entry: CategoryAudit.Entry, fi
     val app = ctx.applicationContext
     env.scope.launch {
         try {
-            val n = env.repo.setFieldsMany(env.familyId, env.uid, "expenses", changes)
+            var n = 0
+            for (batch in changes.chunked(Recategorize.CHECKED_BATCH)) {
+                n += env.repo.commitReviewedCategories(env.familyId, env.uid, batch).size
+            }
             if (n == entry.count) CategoryAudit.markUndone(app, key, entry.at)
-            Toast.makeText(app, "Put back $n of ${entry.count}.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(app, "Put back $n of ${entry.count}." + if (n < entry.count) " Skipped changed or unavailable transactions." else "", Toast.LENGTH_SHORT).show()
         } catch (e: Exception) {
-            Toast.makeText(app, "Undo failed: ${e.message?.take(80)}", Toast.LENGTH_LONG).show()
+            Toast.makeText(app, "Undo incomplete. Check Finance before retrying. ${e.message?.take(60)}", Toast.LENGTH_LONG).show()
         } finally { finished() }
     }
 }

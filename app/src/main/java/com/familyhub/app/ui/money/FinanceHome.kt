@@ -352,7 +352,7 @@ internal fun TransactionDetails(env: AppEnv, opened: Rec, all: List<Rec>, onDism
         onEdit = { onDismiss(); onEdit(rec) },
         onSet = { r, f -> env.scope.launch { try { env.repo.setFieldsScoped(env.familyId, env.uid, "expenses", r, f) } catch (e: Exception) { android.widget.Toast.makeText(ctx, "Not saved: " + (e.message ?: "try again"), android.widget.Toast.LENGTH_LONG).show() } } },
         // D08: the EMI link changes the bank payment and the entry it replaces together, in one batch.
-        writeMany = { changes -> env.repo.setFieldsMany(env.familyId, env.uid, "expenses", changes) },
+        writeMany = { changes -> env.repo.commitReviewedCategories(env.familyId, env.uid, changes) },
         onSetMany = { changes ->
             env.scope.launch {
                 try { env.repo.setFieldsMany(env.familyId, env.uid, "expenses", changes) }
@@ -1138,7 +1138,7 @@ fun TransactionForm(
                     catch (e: Exception) { android.widget.Toast.makeText(appContext, "Rule not saved: " + (e.message ?: "try again"), android.widget.Toast.LENGTH_LONG).show() }
                 }
             },
-            write = { changes -> env.repo.setFieldsMany(env.familyId, env.uid, "expenses", changes) },
+            write = { changes -> env.repo.commitReviewedCategories(env.familyId, env.uid, changes) },
             onDone = { merchantReview = null; onDismiss() }
         )
         return

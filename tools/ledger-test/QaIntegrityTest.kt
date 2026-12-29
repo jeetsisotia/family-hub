@@ -36,6 +36,17 @@ fun main() {
     val written = personal.rec + personal.fields
     val family = written - "_private"
     fun restore(vararg records: Map<String, Any?>) = Recategorize.safeUndo(listOf(personal), records.toList(), 9L)
+    check("Server review accepts an unchanged row independent of field order",
+        Recategorize.matchesReview(written, written.entries.reversed().associate { it.toPair() }))
+    check("Server review rejects absent or differently scoped records",
+        !Recategorize.matchesReview(written, null) && !Recategorize.matchesReview(written, family))
+    check("Server review rejects unstamped edits and changed versions", listOf(
+        "category" to "Travel", "subcategory" to "Cafe", "amountInr" to 71.0,
+        "categoryConfirmed" to false, "updatedAt" to 6L, "isDeleted" to true
+    ).none { Recategorize.matchesReview(written, written + it) })
+    val future = orig + ("updatedAt" to 50L)
+    check("Category write advances a future revision despite clock skew",
+        Recategorize.forIds(listOf(future), setOf("o"), "Dining", 3L).changes.single().fields["updatedAt"] == 51L)
     val restored = restore(written, family).single()
     check("Undo restores the exact previous fields with a fresh timestamp", restored.first == written &&
         restored.second == personal.undo + ("updatedAt" to 9L))

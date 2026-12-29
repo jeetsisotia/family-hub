@@ -26,6 +26,13 @@ object Recategorize {
     fun categorisable(r: Map<String, Any?>): Boolean =
         Ledger.live(r) && Ledger.type(r) !in setOf("TRANSFER", "CARD_PAYMENT")
 
+    // Android Firestore reads transaction documents sequentially. Bound each round of checks.
+    const val CHECKED_BATCH = 25
+
+    /** Fail closed on missing or changed records, even if another client did not update the timestamp. */
+    fun matchesReview(reviewed: Map<String, Any?>, server: Map<String, Any?>?): Boolean =
+        !(reviewed["id"] as? String).isNullOrBlank() && reviewed == server && categorisable(reviewed)
+
     /** Compare the scoped row and every field we wrote against the latest local snapshot.
      * Reject ambiguous routes, including duplicate listener rows during a refresh. */
     fun safeUndo(changes: List<Change>, current: List<Map<String, Any?>>, now: Long = System.currentTimeMillis()):
@@ -107,7 +114,7 @@ object Recategorize {
     private fun change(r: Map<String, Any?>, category: String, now: Long): Change =
         Change(
             rec = r,
-            fields = mapOf("category" to category, "subcategory" to "None", "categoryConfirmed" to true, "updatedAt" to now),
+            fields = mapOf("category" to category, "subcategory" to "None", "categoryConfirmed" to true, "updatedAt" to maxOf(now, ((r["updatedAt"] as? Long) ?: 0L) + 1)),
             undo = mapOf(
                 "category" to (r["category"] as? String),
                 "subcategory" to (r["subcategory"] as? String),
