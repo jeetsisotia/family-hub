@@ -9,6 +9,10 @@
     {"id": "privacy", "emoji": "🔒", "title": "Your data stays yours", "text": "SARAH asks before it books, pays or sends anything. It uses free services only, so it won't charge you. Change permissions any time in Settings."}
   ],
   "releases": [
+    {"id": 54, "build": 387, "web": false, "date": "Dec 2026", "title": "Review category changes more easily", "items": [
+      {"emoji": "📱", "text": "Scroll through matching transactions while the review and cancel buttons stay in reach."},
+      {"emoji": "🔄", "text": "When you retry a category change, the app skips transactions that have changed or disappeared from your list."}
+    ]},
     {"id": 53, "build": 385, "web": false, "date": "Dec 2026", "title": "Clearer updates and easier taps", "items": [
       {"emoji": "🔄", "text": "You can see when changes are still waiting to sync after your phone loses its connection."},
       {"emoji": "📊", "text": "Tap a month in an interactive chart to see its details. When the months do not fit, swipe sideways to see more."},

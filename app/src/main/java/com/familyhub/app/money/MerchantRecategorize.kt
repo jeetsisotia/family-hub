@@ -82,12 +82,13 @@ object MerchantRecategorize {
     /** Batches for writing (each one atomic in the database), so progress and partial failures are exact. */
     fun batches(plan: Recategorize.Plan, size: Int = 200): List<List<Recategorize.Change>> = plan.changes.chunked(size.coerceIn(1, 450))
 
-    /** What is left to do on Retry: changes whose entries are not yet in the new category (nothing is written twice). */
+    /** Only retry the exact scoped records reviewed. A newer edit must not inherit an old write or Undo. */
     fun remaining(plan: Recategorize.Plan, fresh: List<Map<String, Any?>>, category: String): List<Recategorize.Change> {
         val now = fresh.associateBy { Ledger.instrumentRouteKey(it) }
         val target = FinanceMonth.normName(category)
         return plan.changes.filter { c ->
             val cur = now[Ledger.instrumentRouteKey(c.rec)] ?: return@filter false
+            if (cur != c.rec || !Recategorize.categorisable(cur)) return@filter false
             !(cur["categoryConfirmed"] == true && FinanceMonth.normName(FinanceMonth.categoryOf(cur)) == target)
         }
     }
