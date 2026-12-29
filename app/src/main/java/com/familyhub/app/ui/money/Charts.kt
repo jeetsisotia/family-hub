@@ -5,6 +5,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
@@ -113,7 +115,7 @@ fun DonutLegend(slices: List<Pair<String, Double>>, onClick: ((String) -> Unit)?
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
                     .background(if (selected == name) chartColor(i).copy(alpha = 0.14f) else Color.Transparent)
-                    .then(if (onClick != null) Modifier.clickable { onClick(name) } else Modifier)
+                    .then(if (onClick != null) Modifier.heightIn(min = com.familyhub.app.core.theme.physicalMinTouchTarget()).clickable { onClick(name) } else Modifier)
                     .padding(horizontal = 6.dp, vertical = 4.dp)
             ) {
                 Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(chartColor(i)))
@@ -152,10 +154,7 @@ fun BarChart(
     LaunchedEffect(values) { if (still) progress.snapTo(1f) else progress.animateTo(1f, tween(600)) }
     // The bars share whatever height is left after the value above and the day below, so the tallest bar can never
     // run past its label, whatever the text size.
-    Row(
-        modifier = modifier.fillMaxWidth().height(height),
-        verticalAlignment = Alignment.Bottom
-    ) {
+    val bars: @Composable RowScope.() -> Unit = {
         values.forEachIndexed { i, v ->
             val isSel = selected == i
             Column(
@@ -199,6 +198,34 @@ fun BarChart(
                     modifier = Modifier.padding(top = 3.dp)
                 )
             }
+        }
+    }
+    if (onClick == null || values.isEmpty()) {
+        Row(modifier.fillMaxWidth().height(height), verticalAlignment = Alignment.Bottom, content = bars)
+        return
+    }
+    val target = com.familyhub.app.core.theme.physicalMinTouchTarget()
+    BoxWithConstraints(modifier.fillMaxWidth().height(maxOf(height, target))) {
+        val required = target * values.size
+        if (maxWidth >= required && constraints.hasBoundedWidth) {
+            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.Bottom, content = bars)
+        } else if (!constraints.hasBoundedWidth) {
+            Row(Modifier.width(required).fillMaxHeight(), verticalAlignment = Alignment.Bottom, content = bars)
+        } else {
+            // Give the weighted row a finite width inside the scroll viewport.
+            val scroll = rememberScrollState()
+            val barPx = with(androidx.compose.ui.platform.LocalDensity.current) { target.toPx() }
+            val viewport = constraints.maxWidth
+            LaunchedEffect(selected, viewport, barPx, values.size) {
+                if (selected != null && selected in values.indices) {
+                    scroll.scrollTo(((selected + 0.5f) * barPx - viewport / 2f).toInt().coerceAtLeast(0))
+                }
+            }
+            Row(
+                Modifier.horizontalScroll(scroll).width(required).fillMaxHeight(),
+                verticalAlignment = Alignment.Bottom,
+                content = bars
+            )
         }
     }
 }

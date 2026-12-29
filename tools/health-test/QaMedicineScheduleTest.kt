@@ -66,6 +66,29 @@ fun main() {
     check("same course with 29 ml: not enough to finish, short on 20 Dec", MedicineSchedule.forecast(listOf(rv("k", "2026-12-01", "08:00", "10", end = "2026-12-20")), d("29"), "ml", t0, emptySet()).let { it.stockEnoughToFinish == false && it.firstShort!!.date == ld("2026-12-20") })
     val fChange = MedicineSchedule.forecast(listOf(rv("a", "2026-12-01", "08:00", "10"), rv("a", "2026-12-20", "08:00", "20", created = 1)), d("50"), "ml", t0, emptySet())
     check("a future schedule change is honoured: 10 ml on 18, 19 then 20 ml from 20 Dec; 50 ml: short on 21 Dec", fChange.firstShort!!.date == ld("2026-12-21") && fChange.shortBy!!.compareTo(d("10")) == 0, fChange)
+    // A future version is not active yet. Course bounds must include the earlier version's remaining dates.
+    val untilStop = listOf(rv("a", "2026-12-01", "08:00", "0.3"), rv("a", "2026-12-23", "08:00", "0.3", stopped = true),
+        rv("b", "2026-12-01", "14:00", "0.2", end = "2026-12-20"))
+    val fStop = MedicineSchedule.forecast(untilStop, d("2.0"), "ml", t0, emptySet())
+    check("future stop does not truncate this week's daily quantities; first short 22 Dec by exact 0.1", fStop.neededInPeriod.compareTo(d("2.1")) == 0 &&
+        fStop.firstShort?.date == ld("2026-12-22") && fStop.shortBy?.compareTo(d("0.1")) == 0 && fStop.stockEnoughToFinish == false, fStop)
+    val untilPrn = untilStop.map { if (it.stopped) it.copy(stopped = false, asNeeded = true) else it }
+    val fFuturePrn = MedicineSchedule.forecast(untilPrn, d("2.1"), "ml", t0, emptySet())
+    check("future PRN change still includes preceding scheduled doses", fFuturePrn.hasAsNeeded && fFuturePrn.stockEnoughToFinish == true &&
+        fFuturePrn.neededInPeriod.compareTo(d("2.1")) == 0 && fFuturePrn.firstShort == null, fFuturePrn)
+    val fFutureResume = MedicineSchedule.forecast(untilStop + rv("a", "2026-12-25", "08:00", "0.3", end = "2026-12-26"), d("2.6"), "ml", t0, emptySet())
+    check("future resume after a stop includes its newly scheduled dates; gap needs nothing", fFutureResume.neededInPeriod.compareTo(d("2.7")) == 0 &&
+        fFutureResume.firstShort?.date == ld("2026-12-26") && fFutureResume.shortBy?.compareTo(d("0.1")) == 0 && fFutureResume.stockEnoughToFinish == false, fFutureResume)
+    val longCourse = listOf(rv("z", "2026-12-18", "08:00", "0.1", end = t0.plusDays(3650).toString()))
+    val atLimit = MedicineSchedule.forecast(longCourse, d("365"), "ml", t0, emptySet())
+    check("course beyond the 3650-day cap cannot certify enough stock to finish", atLimit.courseEnds && atLimit.horizonReached &&
+        atLimit.stockEnoughToFinish == null && atLimit.neededInPeriod.compareTo(d("365")) == 0 && atLimit.fullyCoveredDays == 3650, atLimit)
+    val knownShort = MedicineSchedule.forecast(longCourse, d("0.05"), "ml", t0, emptySet())
+    check("known shortfall stays false despite truncated finite course", knownShort.stockEnoughToFinish == false &&
+        knownShort.shortBy?.compareTo(d("0.05")) == 0 && knownShort.firstShort?.date == t0, knownShort)
+    val exactLimit = MedicineSchedule.forecast(longCourse.map { it.copy(courseEnd = t0.plusDays(3649)) }, d("365"), "ml", t0, emptySet())
+    check("exactly 3650 days is a complete finite course; decimal stock equals scheduled total", exactLimit.stockEnoughToFinish == true &&
+        !exactLimit.horizonReached && exactLimit.neededInPeriod.compareTo(d("365")) == 0, exactLimit)
     val fPrn = MedicineSchedule.forecast(listOf(rv("a", "2026-12-01", "08:00", "10"), rv("p", "2026-12-01", "08:00", "1", prn = true)), d("100"), "ml", t0, emptySet())
     check("PRN rows are reported and never forecast", fPrn.hasAsNeeded && fPrn.fullyCoveredDays == 10)
     val fUnit = MedicineSchedule.forecast(listOf(rv("a", "2026-12-01", "08:00", "10"), rv("t", "2026-12-01", "09:00", "1", unit = "tablet")), d("100"), "ml", t0, emptySet())

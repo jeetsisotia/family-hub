@@ -60,6 +60,7 @@ class Screen:
             except Exception:
                 root = None
                 time.sleep(1)
+        self._xml_root = root
         self.nodes = []
         for n in (root.iter("node") if root is not None else []):
             m = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", n.get("bounds", ""))
@@ -76,6 +77,43 @@ class Screen:
                     if clickable is None or n["click"] == clickable:
                         out.append(n); break
         return out
+
+    def find_actionable(self, label):
+        """An exact label can be a child TextView of an enabled clickable Compose tile.
+        Use XML ancestry, not overlapping screen bounds or a neighbouring button.
+        """
+        if self._xml_root is None:
+            return []
+        root = self._xml_root
+        parents = {child: parent for parent in root.iter() for child in parent}
+        actions = set()
+        lo = label.lower()
+        for node in root.iter("node"):
+            if not any(node.get(attr, "").lower() == lo for attr in ("text", "content-desc")):
+                continue
+            pkg = node.get("package", "")
+            if pkg != PKG:
+                continue
+            bounds = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.get("bounds", ""))
+            if not bounds:
+                continue
+            x1, y1, x2, y2 = map(int, bounds.groups())
+            if x1 >= x2 or y1 >= y2:
+                continue
+            x, y = (x1 + x2) // 2, (y1 + y2) // 2
+            candidate = node
+            while candidate is not None and candidate.tag == "node":
+                if candidate.get("package") != pkg or candidate.get("enabled") != "true":
+                    break
+                if candidate.get("clickable") == "true":
+                    b = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", candidate.get("bounds", ""))
+                    if b:
+                        a, c, d, e = map(int, b.groups())
+                        if a <= x < d and c <= y < e:
+                            actions.add(candidate)
+                    break
+                candidate = parents.get(candidate)
+        return list(actions)
 
     def has(self, label, exact=False):
         return bool(self.find(label, exact))
@@ -250,7 +288,7 @@ class Ctx:
             f["_id"] = doc["name"].rsplit("/", 1)[-1]; out.append(f)
         return out
 
-    def db(self, collection, scope=None):
+    def db(self, collection, scope=None, strict=False):
         """Documents of a collection in the test database (the persisted truth, independent of the UI).
         Each document carries _scope: 'family' (families/<id>/<c>) or 'private' (users/<uid>/<c>, the Personal space)."""
         paths = {"family": f"families/{FAMILY}/{collection}", "private": f"users/{UID}/{collection}"}
@@ -261,8 +299,12 @@ class Ctx:
             try:
                 d = json.load(urllib.request.urlopen(urllib.request.Request(f"{FS}/{path}?pageSize=200", headers=OWNER), timeout=10))
             except Exception as e:
+                if strict:
+                    raise Fail(f"harness: could not read {path}: {e}") from e
                 print(f"  [db] read of {path} failed: {e}")
                 continue
+            if strict and d.get("nextPageToken"):
+                raise Fail(f"harness: incomplete snapshot of {path}; additional pages remain")
             for doc in d.get("documents", []):
                 f = {k: next(iter(v.values())) for k, v in doc.get("fields", {}).items()}
                 f["_id"] = doc["name"].rsplit("/", 1)[-1]; f["_scope"] = sc; out.append(f)
@@ -545,8 +587,7 @@ def sms_import_dedupe(c):
     c.launch("import", extra=AUTH); time.sleep(4)
     s = c.snap("import again")
     def offered():
-        sc = c.screen()
-        t = [nd for nd in sc.nodes if re.fullmatch(r"Transactions \(\d+\)", nd["text"] or "")]
+        sc, t = c.find_scrolling(r"Transactions \(\d+\)")
         if t:
             c.tap(t[0]["text"], exact=True, wait=2)
         sc, hits = c.find_scrolling(r"Add \d+ to Finance")
@@ -615,24 +656,46 @@ def finance_private_isolation(c):
 
 
 def finance_view_only(c):
-    """Permissions: a member a Family Admin limited to view-only Finance cannot add an entry."""
-    before_family = len(c.db("expenses", "family")); before_private = len(c.db("expenses", "private"))
-    c.launch("limited:finance"); c.space(True)              # the Family view: new entries default to Family
+    """Permissions: view-only Family Finance cannot be changed; saving a Personal entry is allowed."""
+    # DemoStore populates both scopes when launched against an empty emulator database. A cold
+    # standalone run must not count those sample writes as a restricted member's mutation.
+    anchor_id = "qa-finance-view-only-anchor"
+    anchor_title = "QA Finance permission fixture anchor"
+    seed_expense(c, anchor_id, anchor_title)
+    def snapshot(scope):
+        return {d["_id"]: d for d in c.db("expenses", scope, strict=True)}
+    family_before = snapshot("family")
+    if family_before.get(anchor_id, {}).get("title") != anchor_title:
+        raise Fail("harness: Finance permission fixture seed is missing")
+    private_before = snapshot("private")
+    key = f"QA Should Not Save {time.time_ns()}"
+    c.launch("limited:finance"); c.space(True)
     s = c.snap("view-only finance")
+    attempted = False
     if s.find("Add transaction", True):
         c.tap("Add transaction", exact=True, wait=2)
         s = c.snap("after tapping add")
         if s.has("Save") and not s.has("view-only"):
-            c.fill("Amount", "11"); c.fill("Description", "QA Should Not Save")
+            c.fill("Amount", "11"); c.fill("Description", key)
             c.tap("Save", exact=True, wait=3)
-    time.sleep(3)
-    fam = [d for d in c.db("expenses", "family") if d.get("title") == "QA Should Not Save"]
-    if fam or len(c.db("expenses", "family")) != before_family:
-        raise Fail("a view-only member added to FAMILY Finance from the Family view (production rules would refuse it; "
+            attempted = True
+    if attempted:
+        wait_until(lambda: any(d.get("title") == key for d in snapshot("private").values())
+                   or snapshot("family") != family_before,
+                   15, "view-only add did not reach Personal or Family Finance", c)
+    family_after = snapshot("family")
+    if anchor_id not in family_after:
+        raise Fail("harness: Finance permission fixture seed disappeared", c.screen())
+    if any(d.get("title") == key for d in family_after.values()) or family_after != family_before:
+        raise Fail("a view-only member changed FAMILY Finance from the Family view (production rules would refuse it; "
                    "the app must not offer it)", c.screen())
-    priv = len(c.db("expenses", "private")) - before_private
-    c.step("no change reached Family Finance as a view-only member" + (f"; {priv} Personal entry saved (own space, allowed)" if priv else ""))
-
+    private_after = snapshot("private")
+    added = [d for ident, d in private_after.items() if ident not in private_before and d.get("title") == key]
+    if attempted and len(added) != 1:
+        raise Fail("view-only add must save exactly one Personal entry, not zero or duplicates", c.screen())
+    if not attempted and added:
+        raise Fail("unexpected Personal entry without a save action", c.screen())
+    c.step("no change reached Family Finance as a view-only member" + ("; one Personal entry saved (own space, allowed)" if attempted else ""))
 
 def w3_row_icon_touch(c):
     """W3 measurement: the module row Delete icon is declared 36 dp. Measure its *effective* touch area on the device:
@@ -909,17 +972,16 @@ def delete_rejected_after_timeout(c):
     c.expect("Waiting to sync", wait=14)
     c.tap("Close", exact=True, wait=1.5)
     c.net("forward")
-    end = time.time() + 20; seen = False
-    while time.time() < end:
-        if c.screen().has("Delete was not accepted"):
-            seen = True; break
-        time.sleep(1)
-    if seen:
-        c.step("sheet closed before the refusal: the app showed a 'Delete was not accepted' notice")
-    else:
-        c.warn("refusal after the sheet was closed: notice (toast) not visible in the UI hierarchy; entry visibility checked instead")
+    s = c.expect("Delete not completed", wait=35)
+    if not s.has("QA Locked B") or not s.has("not deleted"):
+        raise Fail("late refusal notice did not name the undeleted entry", s)
+    c.step("closed sheet: durable refusal notice identifies the entry")
+    c.tap("OK", exact=True, wait=1.5)
     c.expect("QA Locked B", wait=10)
-    c.step("the refused entry is back in the list")
+    locked_b = next((d for d in c.db("expenses", "family", strict=True) if d["_id"] == "qa-lock-b"), None)
+    if not locked_b or locked_b.get("isDeleted") in (True, "true"):
+        raise Fail("entry was removed on the server after its delete was refused (variant B)", c.screen())
+    c.step("the refused entry is back in the list; server entry remains undeleted")
 
 
 def delete_rejected_after_restart(c):
@@ -945,6 +1007,10 @@ def delete_rejected_after_restart(c):
     c.step("after restart: persistent 'Delete not completed' dialog names the entry")
     if server_deleted(c, "qa-lock-r"):
         raise Fail("entry deleted on the server although it refused the change")
+    c.launch("finance")                                  # restart again before acknowledging: notice must survive
+    s = c.expect("Delete not completed", wait=30)
+    if not s.has("QA Locked Restart"):
+        raise Fail("unacknowledged refusal was lost or changed after another restart", s)
     c.tap("OK", exact=True, wait=1.5)
     s, hits = c.find_scrolling(r"QA Locked Restart")
     if len(hits) != 1:
@@ -1065,6 +1131,24 @@ def chat_live(c):
     if not s.has("QA dm to me"):
         raise Fail("my own direct chat is missing from my chat list", s)
     c.step("list shows the family chat and my direct chat; the chat between Asha and Ravi is not listed")
+    # A04: confirm filtering and clearing from the edge of a full-size accessible touch target.
+    c.fill("Search chats", "QA hello from Asha", first_edit_ok=True)
+    c.expect("QA hello from Asha", wait=5)
+    c.expect("QA dm to me", present=False, wait=5)
+    c.expect("Family", wait=5)  # actual matching chat row, not just the query text in the input
+    s = c.expect("Clear search", wait=5)
+    buttons = s.find("Clear search", exact=True, clickable=True)
+    if len(buttons) != 1:
+        raise Fail("search must expose exactly one clickable Clear search control", s)
+    x1, y1, x2, y2 = buttons[0]["b"]
+    dp = int(re.findall(r"\d+", adb("shell", "wm", "density"))[-1]) / 160
+    if min(x2 - x1, y2 - y1) / dp < 47:
+        raise Fail(f"Clear search target is smaller than 48 dp: {buttons[0]['b']}", s)
+    adb("shell", "input", "tap", str(x2 - round(4 * dp)), str((y1 + y2) // 2))
+    c.expect("Clear search", present=False, wait=5)
+    c.expect("QA dm to me", wait=5)
+    c.expect("QA SECRET", present=False, wait=5)
+    c.step("48 dp clear-search target activates at its edge and restores only authorized chats")
     # open the family chat: delivered message from another person, then send
     c.launch("chat:family", extra=LIVE_CHAT); c.expect("QA hello from Asha", wait=15)
     s = c.screen()
@@ -1097,6 +1181,97 @@ def chat_live(c):
     c.step("a message sent by someone else while the chat is open appears without reopening")
 
 
+def water_goal_touch_target(c):
+    """The Health water-goal editor must expose a full-sized and independently tappable control."""
+    c.launch("health_hub", store="none")
+    dp = int(re.findall(r"\d+", adb("shell", "wm", "density"))[-1]) / 160
+    # Use the actual window size; the first appearance may be clipped at either edge of the lazy list.
+    w, h = map(int, re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size"))[-1])
+    target = []
+    for attempt in range(24):
+        s = c.screen()
+        labelled = s.find("Edit daily water goal", exact=True)
+        if len(labelled) > 1:
+            raise Fail("water-goal editor has duplicate accessible labels", s)
+        target = []
+        if labelled:
+            # Compose can expose the accessible name on a clipped semantic child of the
+            # enabled clickable layout. Resolve real XML ancestry, never nearby geometry.
+            actions = s.find_actionable("Edit daily water goal")
+            if len(actions) != 1:
+                raise Fail("labelled water-goal editor has no unique enabled clickable action", s)
+            bounds = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", actions[0].get("bounds", ""))
+            if not bounds:
+                raise Fail("water-goal action has no physical bounds", s)
+            ax1, ay1, ax2, ay2 = map(int, bounds.groups())
+            lx1, ly1, lx2, ly2 = labelled[0]["b"]
+            # Require the full action AND label region to be visible; clickable Android
+            # containers may report unclipped bounds even when the lazy list clips their child.
+            visible = (max(ax1, lx1), max(ay1, ly1), min(ax2, lx2), min(ay2, ly2))
+            target = [{"b": visible}]
+        if len(target) == 1:
+            x1, y1, x2, y2 = target[0]["b"]
+            size_dp = ((x2 - x1) / dp, (y2 - y1) / dp)
+            c.step(f"water-goal scan {attempt + 1}: {target[0]['b']} = {size_dp[0]:.1f} × {size_dp[1]:.1f} dp")
+            if min(size_dp) >= 47:
+                break
+            # Width is not vertically clipped; a short target well inside the viewport is an actual failure.
+            if size_dp[0] < 47 or (y1 > h * 0.20 and y2 < h * 0.85):
+                raise Fail(f"fully visible water-goal target is smaller than 48 dp: {target[0]['b']}", s)
+            down = (y1 + y2) // 2 < h // 2
+            a, b = (0.45, 0.60) if down else (0.60, 0.45)
+        else:
+            labels = [n["text"][:40] for n in s.nodes if n["text"] and n["pkg"].startswith("com.familyhub")]
+            c.step(f"water-goal scan {attempt + 1}: label absent; viewport {labels[:3]} … {labels[-3:]}")
+            # Small, slow swipes retain overlap across captures instead of flinging past the water card.
+            a, b = 0.67, 0.45
+        if attempt < 23:
+            adb("shell", "input", "swipe", str(w // 2), str(int(h * a)),
+                str(w // 2), str(int(h * b)), "650"); time.sleep(0.8)
+    if len(target) != 1 or min(target[0]["b"][2] - target[0]["b"][0],
+                               target[0]["b"][3] - target[0]["b"][1]) / dp < 47:
+        raise Fail("water-goal action not visible as a unique 48 dp control", s)
+    x1, y1, x2, y2 = target[0]["b"]
+    adb("shell", "input", "tap", str(x2 - round(4 * dp)), str((y1 + y2) // 2))
+    # A substring match here would also match "Edit daily water goal" behind a missed tap.
+    wait_until(lambda: c.screen().has("Daily water goal", exact=True), 5,
+               "edge tap did not open the water-goal dialog", c)
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    def returned_to_health():
+        current = c.screen()
+        return (not current.has("Daily water goal", exact=True)
+                and current.has("Health & Fitness", exact=True)
+                and len(current.find_actionable("Edit daily water goal")) == 1)
+    wait_until(returned_to_health, 5, "water-goal dialog did not dismiss back to its own screen", c)
+    c.step("48 dp water-goal target opens its own editor at the edge without changing the goal")
+
+
+def explore_search_aliases(c):
+    """Canonical synonyms stay searchable without offering Personal-only routes in Family space."""
+    c.launch("more", store="none")
+    c.tap("Personal", exact=True)
+    try:
+        c.fill("Search workspaces", "UPI-payment", first_edit_ok=True)
+        c.expect("Transactions", wait=5)
+        c.tap("Clear workspace search", exact=True)
+        c.fill("Search workspaces", "BP", first_edit_ok=True)
+        c.expect("Vitals", wait=5)
+        c.tap("Demo Family", exact=True)
+        s = c.expect("Show in Personal", wait=5)
+        if s.find_actionable("Vitals"):
+            raise Fail("Personal-only Vitals is actionable in Family Explore", s)
+        c.tap("Show in Personal", exact=True)
+        s = c.expect("Vitals", wait=5)
+        if len(s.find_actionable("Vitals")) != 1:
+            raise Fail("switching to Personal did not restore a unique actionable canonical result", s)
+        c.tap("Clear workspace search", exact=True)
+        c.expect("Clear workspace search", present=False, wait=5)
+        c.step("synonyms find canonical destinations, Family cannot open Personal Vitals, and clear restores the catalogue")
+    finally:
+        if c.screen().find("Personal", exact=True):
+            c.tap("Personal", exact=True)
+
+
 SCENARIOS = [
     ("calendar_tap_targets", "Life", calendar_targets),
     ("crud_notes", "Life", crud("notes", "items", [("Title", "QA Note Alpha")], "QA Note Alpha", "Life")),
@@ -1111,6 +1286,8 @@ SCENARIOS = [
     ("w3_row_icon_touch", "Life", w3_row_icon_touch),
     ("chat_send", "Family", chat_send),
     ("chat_live", "Family", chat_live),
+    ("water_goal_touch_target", "Health", water_goal_touch_target),
+    ("explore_search_aliases", "Settings & You", explore_search_aliases),
     ("offline_recovery", "Money", offline_recovery),
     ("delete_ack_delayed", "Money", delete_ack_delayed),
     ("delete_offline_recovery", "Money", delete_offline_recovery),
@@ -1312,105 +1489,233 @@ def s1_concurrent_edit(c):
 
 
 H2_SLOT = "20261218_0800"
+H2_OTHER_FAMILY = "qa-notification-other"
+H2_NOTIFICATION_ID = 91001
 
 
 def _notif_present(text="QA dose fixture"):
     return text in adb("shell", "dumpsys", "notification", "--noredact", timeout=30)
 
 
-def h2_taken(c):
-    """H2: the 'Taken' button clears the dose notification ONLY after the dose write succeeded. Debug-only mechanism: DemoActivity posts a
-    synthetic notification and sends the same explicit in-app broadcast the button sends (the receiver stays non-exported).
-    Case 1: medicine document missing -> write fails -> notification must stay, nothing created.
-    Case 2: document present -> notification cleared, taken.<slot> true, stock 9, replay idempotent."""
-    mpath = f"users/{UID}/items/qa_h2_ok"
-    c.rest("DELETE", mpath)
-    extra = lambda path: AUTH + ("--es", "h2", path, "--es", "h2_slot", H2_SLOT)
-    c.launch("home", extra=extra(f"users/{UID}/items/qa_h2_missing")); time.sleep(6)
-    if not _notif_present():
-        raise Fail("BLOCKED (not a product defect): no synthetic dose notification; needs the debug flags h2/h2_slot from PR #277 in the installed build")
-    if any(d["_id"] == "qa_h2_missing" for d in c.db("items", "private")):
-        raise Fail("H2: a document was created for a missing medicine")
-    if not _notif_present():
-        raise Fail("H2 reproduced: the notification was cleared although the dose write failed")
-    c.step("missing medicine: notification kept, nothing written")
+def _h2_active_notification(dump):
+    """Only inspect the live H2 record, not historical/enqueued notifications or other packages."""
+    active = re.search(r"(?m)^[ \t]*Notification List:[ \t]*$", dump)
+    if not active:
+        raise Fail("harness: dumpsys does not expose its live Notification List")
+    rest = dump[active.end():]
+    boundary = re.search(r"(?m)^ {0,2}\S[^\n]*:[ \t]*$", rest)
+    section = rest[:boundary.start()] if boundary else rest
+    records = re.split(r"(?m)(?=^[ \t]*NotificationRecord\()", section)
+    matches = []
+    for record in records:
+        header = record.splitlines()[0] if record else ""
+        if (re.search(rf"\bpkg={re.escape(PKG)}(?:\s|,)", header)
+                and re.search(rf"\bid={H2_NOTIFICATION_ID}(?:\s|,)", header)
+                and re.search(r"\btag=null(?:\s|,)", header)):
+            matches.append(record)
+    if len(matches) > 1:
+        raise Fail("harness: duplicate active H2 notification identity")
+    return matches[0] if matches else ""
+
+
+def _h2_notification_is(redacted):
+    record = _h2_active_notification(adb("shell", "dumpsys", "notification", "--noredact", timeout=30))
+    if not record or "timed_reminders" not in record:
+        return False
+    details = ("QA dose fixture", "Synthetic medicine, made-up data", "QA fixture Taken")
+    if not redacted:
+        return all(value in record for value in details)
+    return ("Timed reminder" in record and "Open SARAH AI to review." in record
+            and not any(value in record for value in details)
+            and not re.search(r"(?mi)^[ \t]*Action\[\d+\]", record))
+
+
+def _h2_marker(marker):
+    log = adb("logcat", "-d", "-s", "QA-H2:I", timeout=30)
+    if "QA_H2_FAILED" in log:
+        raise Fail("H2 fixture could not obtain verified synthetic account/family scope")
+    return marker in log
+
+
+def _seed_h2_scope(c, family=FAMILY):
+    # Use genuine test-database user profile and membership; never inject a scope grant.
+    # A field mask preserves unrelated emulator fixture data.
+    changes = []
+    if family == H2_OTHER_FAMILY:
+        changes.append((f"families/{family}", {"name": "QA Notification Family", "ownerUid": UID}))
+        changes.append((f"families/{family}/members/{UID}", {"uid": UID, "status": "ACTIVE", "role": "ADULT"}))
+    else:
+        # The demo family's existing role/name and other state are not modified.
+        changes.append((f"families/{family}/members/{UID}", {"uid": UID, "status": "ACTIVE"}))
+    changes.append((f"users/{UID}", {"activeFamilyId": family}))
+    for path, fields in changes:
+        mask = "&".join("updateMask.fieldPaths=" + key for key in fields)
+        if c.rest("PATCH", path + "?" + mask, fields) != 200:
+            raise Fail("harness: could not seed synthetic account/family scope")
+
+
+def _h2_extras(path, family=FAMILY, prepare=False):
+    return AUTH + ("--es", "h2_prepare" if prepare else "h2", path,
+                   "--es", "h2_slot", H2_SLOT, "--es", "h2_family", family)
+
+
+def _dose_row(c, mid):
+    rows = [d for d in c.db("items", "private", strict=True) if d["_id"] == mid]
+    if len(rows) != 1:
+        raise Fail(f"expected exactly one synthetic medicine {mid}, got {len(rows)}")
+    return rows[0]
+
+
+def _h2_saved(c, mid):
+    row = _dose_row(c, mid)
+    taken = row.get("taken", {}).get("fields", {}).get(H2_SLOT, {}).get("booleanValue")
+    return float(row.get("stock") or 0) == 9 and taken is True
+
+
+def _seed_dose(c, mid, title, scheduled=False):
+    path = f"users/{UID}/items/{mid}"
     now = int(time.time() * 1000)
-    if c.rest("PATCH", mpath, {"type": "medicine", "name": "QA H2 Med", "stock": 10, "isDeleted": False, "updatedAt": now, "createdAt": now,
-                               "createdByUid": UID, "_private": True}) != 200:
+    fields = {"type": "medicine", "name": title, "title": title, "stock": 10, "isDeleted": False,
+              "updatedAt": now, "createdAt": now, "createdByUid": UID, "_private": True}
+    if scheduled:
+        fields.update({"times": "08:00", "doseQty": "1", "status": "Active"})
+    c.rest("DELETE", path)
+    if c.rest("PATCH", path, fields) != 200:
         raise Fail("harness: could not seed the medicine")
-    c.launch("home", extra=extra(mpath)); time.sleep(8)
-    doc = [d for d in c.db("items", "private") if d["_id"] == "qa_h2_ok"]
-    c.step(f"persisted after Taken: {json.dumps(doc[0]) if doc else None}")
-    if not doc or "true" not in json.dumps(doc[0]).lower() or float(doc[0].get("stock") or 0) != 9:
-        raise Fail("H2: dose not recorded or stock not 9 after Taken", c.screen())
-    if _notif_present():
-        raise Fail("H2: the notification stayed after a successful dose write")
-    c.launch("home", extra=extra(mpath)); time.sleep(8)
-    doc2 = [d for d in c.db("items", "private") if d["_id"] == "qa_h2_ok"]
-    if not doc2 or float(doc2[0].get("stock") or 0) != 9:
-        raise Fail(f"H2: replaying Taken changed the stock to {doc2[0].get('stock') if doc2 else None} (must stay 9)")
+    return path
+
+
+def h2_taken(c):
+    """The real scoped Taken action clears its notification only after the dose is saved, once."""
+    _seed_h2_scope(c)
+    mpath = _seed_dose(c, "qa_h2_ok", "QA H2 Med")
+    missing = f"users/{UID}/items/qa_h2_missing"
+    c.rest("DELETE", missing)
+    c.launch("home", extra=_h2_extras(missing))
+    wait_until(lambda: _h2_marker("QA_H2_FIRED"), 30, "scoped missing-dose test did not dispatch", c)
+    time.sleep(6)
+    if not _notif_present():
+        raise Fail("H2: the notification was cleared although the dose write failed")
+    if any(d["_id"] == "qa_h2_missing" for d in c.db("items", "private", strict=True)):
+        raise Fail("H2: a document was created for a missing medicine")
+    c.step("verified scoped missing medicine: notification kept, nothing written")
+    c.launch("home", extra=_h2_extras(mpath))
+    wait_until(lambda: _h2_marker("QA_H2_FIRED"), 30, "scoped dose test did not dispatch", c)
+    wait_until(lambda: _h2_saved(c, "qa_h2_ok"),
+               30, "H2: exact dose slot not recorded or stock not 9 after Taken", c)
+    wait_until(lambda: not _notif_present(), 15, "H2: notification stayed after successful dose write", c)
+    c.launch("home", extra=_h2_extras(mpath))
+    wait_until(lambda: _h2_marker("QA_H2_FIRED"), 30, "scoped replay did not dispatch", c)
+    time.sleep(8)
+    if not _h2_saved(c, "qa_h2_ok"):
+        raise Fail("H2: replaying Taken changed the stock or recorded dose")
+
+
+def h2_family_switch(c):
+    """A genuine producer-scoped action cannot mutate a private dose after a same-account family switch."""
+    mid = "qa_h2_scope_switch"
+    path = _seed_dose(c, mid, "QA H2 Family Switch")
+    try:
+        _seed_h2_scope(c, H2_OTHER_FAMILY)
+        _seed_h2_scope(c, FAMILY)
+        c.launch("home", extra=_h2_extras(path, prepare=True) + ("--es", "h2_switch_to", H2_OTHER_FAMILY))
+        wait_until(lambda: _h2_marker("QA_H2_PREPARED") and _h2_marker("QA_H2_SWITCH_WAIT"), 30,
+                   "old family action was not prepared and waiting for a verified switch", c)
+        wait_until(lambda: _h2_notification_is(False), 15,
+                   "old family notification did not show exact private title, body and Taken action", c)
+        pid = adb("shell", "pidof", PKG).strip()
+        if not pid:
+            raise Fail("harness: no app process after preparing action")
+        before = _dose_row(c, mid)
+        if _h2_marker("QA_H2_SWITCH_VERIFIED") or _h2_marker("QA_H2_FIRED"):
+            raise Fail("harness: stale action replayed before the synthetic family switch")
+        _seed_h2_scope(c, H2_OTHER_FAMILY)
+        # The original activity coroutine waits for real profile AND membership proof. No second activity or log clearing.
+        wait_until(lambda: _h2_marker("QA_H2_SWITCH_VERIFIED"), 55, "new family proof was never observed", c)
+        wait_until(lambda: _h2_marker("QA_H2_FIRED"), 15, "old action did not replay after verified family switch", c)
+        if adb("shell", "pidof", PKG).strip() != pid:
+            raise Fail("harness: process changed and the original action could not be replayed")
+        wait_until(lambda: _h2_notification_is(True), 15,
+                   "PRIVACY: old notification was not replaced at the same id by an action-free generic reminder", c)
+        time.sleep(8)
+        if not _h2_notification_is(True):
+            raise Fail("PRIVACY: detailed notification returned after stale action replay")
+        if _dose_row(c, mid) != before:
+            raise Fail("PRIVACY: old-family notification action mutated the private dose")
+        c.step("same timed notification id retained with generic title/body, no old detail or action; old action rejected; entire stored row unchanged")
+        # Positive control: new genuine scope on the same document must still record one dose.
+        c.launch("home", extra=_h2_extras(path, family=H2_OTHER_FAMILY))
+        wait_until(lambda: _h2_marker("QA_H2_FIRED"), 30, "new-family positive control did not dispatch", c)
+        wait_until(lambda: _h2_saved(c, mid),
+                   30, "new-family positive scope must still save the exact dose once", c)
+        wait_until(lambda: not _notif_present(), 15, "positive control notification did not clear", c)
+    finally:
+        _seed_h2_scope(c, FAMILY)
+        c.rest("DELETE", path)
+        c.rest("DELETE", f"families/{H2_OTHER_FAMILY}/members/{UID}")
+        c.rest("DELETE", f"families/{H2_OTHER_FAMILY}")
+
+
+def _open_scheduled_dose(c, title):
+    """The real signed-in Health row invokes the same dose persistence operation, without notification proof."""
+    c.launch("health_hub", extra=AUTH + LIVE_MODULES)
+    _, labels = c.find_scrolling(re.escape(title), swipes=18)
+    if not labels:
+        raise Fail(f"scheduled medicine dose {title} never appeared in Health", c.screen())
 
 
 def dose_survives_restart_offline(c):
-    """Taken on the notification while nothing reaches the server: the dose must be on the phone before the app is closed, and count once."""
-    mpath, mid = f"users/{UID}/items/qa_dose_off", "qa_dose_off"
-    c.rest("DELETE", mpath)
-    now = int(time.time() * 1000)
-    if c.rest("PATCH", mpath, {"type": "medicine", "name": "QA Offline Dose", "title": "QA Offline Dose", "stock": 10, "isDeleted": False,
-                               "updatedAt": now, "createdAt": now, "createdByUid": UID, "_private": True}) != 200:
-        raise Fail("harness: could not seed the medicine")
-    stock = lambda: next((float(d.get("stock") or 0) for d in c.db("items", "private") if d["_id"] == mid), None)
-    c.launch("medicines", extra=AUTH + LIVE_MODULES)      # follows the database, so the record is stored on the phone
-    wait_until(lambda: c.screen().has("QA Offline Dose"), 25, "BLOCKED (not a product defect): the medicine never reached the phone before going offline", c)
-    c.net("down")
-    c.launch("home", extra=AUTH + ("--es", "h2", mpath, "--es", "h2_slot", H2_SLOT)); time.sleep(10)
-    if stock() != 10:
-        raise Fail("server has the dose although the network is down (test setup wrong)")
-    if _notif_present():
-        raise Fail("the dose was not kept on the phone: its notification is still there", c.screen())
-    c.launch("home"); time.sleep(3)           # app restart while still offline
-    c.net("forward")
-    c.launch("home")
-    wait_until(lambda: stock() == 9, 40, "the offline dose never reached the server after a restart (dose lost)", c)
+    """In-app Taken while offline persists across restart; unverified notification actions must not bypass scope."""
+    mid, title = "qa_dose_off", "QA Offline Dose"
+    _seed_h2_scope(c)
+    _seed_dose(c, mid, title, scheduled=True)
+    stock = lambda: float(_dose_row(c, mid).get("stock") or 0)
+    _open_scheduled_dose(c, title)
+    try:
+        c.net("down")
+        c.tap(title, exact=True, wait=0); time.sleep(10)
+        if stock() != 10:
+            raise Fail("server has the dose although the network is down (test setup wrong)")
+        c.launch("home", extra=AUTH); time.sleep(3)
+    finally:
+        c.net("forward")
+    c.launch("home", extra=AUTH)
+    wait_until(lambda: stock() == 9, 40, "the offline in-app dose never reached the server after restart", c)
     time.sleep(6)
     if stock() != 9:
         raise Fail(f"the dose was counted more than once (stock {stock()})")
-    c.step("the dose survived the restart and was counted once")
+    c.step("an authenticated in-app dose survived the restart and was counted once")
 
 
 def dose_survives_kill(c):
-    """The app process is killed while a Taken tap is still being saved, at three different moments. Each dose must arrive, once."""
-    now = int(time.time() * 1000)
+    """Kill the process after a real in-app Taken tap at three times; every offline dose arrives once."""
+    _seed_h2_scope(c)
     ids = {"qa_dose_kill_1": 1.5, "qa_dose_kill_2": 3.0, "qa_dose_kill_3": 6.0}
     for mid in ids:
-        c.rest("DELETE", f"users/{UID}/items/{mid}")
-        if c.rest("PATCH", f"users/{UID}/items/{mid}", {"type": "medicine", "name": mid, "title": mid, "stock": 10, "isDeleted": False,
-                                                        "updatedAt": now, "createdAt": now, "createdByUid": UID, "_private": True}) != 200:
-            raise Fail("harness: could not seed the medicine")
-    stock = lambda mid: next((float(d.get("stock") or 0) for d in c.db("items", "private") if d["_id"] == mid), None)
-    c.launch("medicines", extra=AUTH + LIVE_MODULES)      # follows the database, so the record is stored on the phone
-    wait_until(lambda: c.screen().has("qa_dose_kill_1"), 25, "BLOCKED (not a product defect): the medicines never reached the phone before going offline", c)
+        _seed_dose(c, mid, mid, scheduled=True)
+    stock = lambda mid: float(_dose_row(c, mid).get("stock") or 0)
     for mid, delay in ids.items():
-        c.net("down")
-        adb("shell", "am", "force-stop", PKG)       # also clears the earlier notification
-        adb("shell", "am", "start", "-W", "-n", f"{PKG}/.DemoActivity", "--es", "route", "home", "--es", "store", "emulator", *AUTH,
-            "--es", "h2", f"users/{UID}/items/{mid}", "--es", "h2_slot", H2_SLOT, timeout=90)
-        wait_until(_notif_present, 20, "BLOCKED (not a product defect): the synthetic dose notification never appeared", c)
-        time.sleep(delay)
-        pid = adb("shell", "pidof", PKG).strip()
-        adb("shell", "run-as", PKG, "kill", "-9", *pid.split())
-        if adb("shell", "pidof", PKG).strip() == pid:
-            raise Fail("BLOCKED (not a product defect): the app process could not be killed")
-        c.step(f"killed {delay} s after Taken; notification {'still shown' if _notif_present() else 'cleared'}")
-        if stock(mid) != 10:
-            raise Fail("server has the dose although the network is down (test setup wrong)")
-        c.net("forward")
+        _open_scheduled_dose(c, mid)
+        try:
+            c.net("down")
+            c.tap(mid, exact=True, wait=0)
+            time.sleep(delay)
+            pid = adb("shell", "pidof", PKG).strip()
+            if not pid:
+                raise Fail("harness: the app process was already gone before kill")
+            adb("shell", "run-as", PKG, "kill", "-9", *pid.split())
+            if adb("shell", "pidof", PKG).strip() == pid:
+                raise Fail("harness: the app process could not be killed")
+            if stock(mid) != 10:
+                raise Fail("server has the dose although the network is down (test setup wrong)")
+        finally:
+            c.net("forward")
         c.launch("home", extra=AUTH)
-        wait_until(lambda: stock(mid) == 9, 45, f"dose lost: the app was killed {delay} s after Taken", c)
+        wait_until(lambda: stock(mid) == 9, 45, f"dose lost after killing the app {delay} s after in-app Taken", c)
         time.sleep(6); c.launch("home", extra=AUTH); time.sleep(4)
         if stock(mid) != 9:
             raise Fail(f"the dose was counted more than once (stock {stock(mid)})")
-    c.step("three killed saves: every dose arrived and was counted once")
+    c.step("three killed in-app saves: every dose arrived and was counted once")
 
 
 def add_medicine_and_pack(c):
@@ -1867,21 +2172,177 @@ def release_inert(c):
         raise Fail(f"BLOCKED (not a product defect): run-as gave an answer this check does not recognise: {ra[:160]!r}")
     out = adb("shell", "am", "start", "-W", "-n", f"{PKG}/.DemoActivity", "--es", "route", "home", "--es", "store", "emulator",
               "--es", "live_modules", "1", "--es", "ai_script", "expense40", "--es", "h2", f"users/{UID}/items/qa_h2_x",
-              "--es", "restore_fixture", "same", timeout=60)
+              "--es", "h2_prepare", f"users/{UID}/items/qa_h2_x", "--es", "h2_switch_to", H2_OTHER_FAMILY,
+              "--es", "h2_family", FAMILY, "--es", "auth", "emulator", "--es", "restore_fixture", "same",
+              "--es", "auth_uid", "qa-user-w", "--es", "widget_fixture", "shopping", timeout=60)
     time.sleep(8)
     c.step(f"release DemoActivity start: {out.strip()[:160]!r}")
     if _notif_present():
         raise Fail("release build posted the QA dose notification")
+    if c.screen().has("QA widget bound id") or c.screen().has("Publish verified family widget"):
+        raise Fail("release build exposed the QA widget host")
     if snap() != before:
         raise Fail("release build wrote to the emulator database through a debug flag")
 
 
+WIDGET_FIXTURE_UID = "qa-user-w"
+WIDGET_FAMILIES = (("qa-widget-a", "QA widget Alpha groceries"), ("qa-widget-b", "QA widget Beta groceries"))
+
+
+def _widget_body_matches(c, expected=None):
+    """Actual AppWidgetHostView's provider-owned RemoteViews, not the host's status label or prefs."""
+    screen = c.screen()
+    if screen.has("QA widget FAILED"):
+        raise Fail("widget host reported binding/publication failure", screen)
+    root = screen._xml_root
+    if root is None:
+        return False
+    def views(name):
+        return [n for n in root.iter("node") if n.get("package") == PKG and n.get("resource-id") == f"{PKG}:id/{name}"]
+    heads, bodies = views("widget_head"), views("widget_body")
+    if len(heads) != 1 or len(bodies) > 1:
+        return False
+    body = bodies[0].get("text", "") if bodies else ""
+    head = heads[0].get("text", "")
+    if expected is None:
+        return head == "Open SARAH AI" and not body
+    return (head == "Available: 1 to buy" and expected in body and "QA widget private groceries" not in body
+            and all(other not in body for _, other in WIDGET_FAMILIES if other != expected))
+
+
+def _widget_consent_button(screen):
+    """Recognize only the exact AOSP widget consent dialog, with persistent consent unchecked."""
+    root = screen._xml_root
+    if root is None:
+        return None
+    settings = [n for n in root.iter("node") if n.get("package") == "com.android.settings"]
+    if not any(n.get("text", "").strip().lower() == "create widget and allow access?" for n in settings):
+        return None
+    always_allow = [n for n in settings if n.get("checkable") == "true"]
+    if len(always_allow) != 1 or always_allow[0].get("checked") != "false":
+        raise Fail("harness: widget consent must offer unchecked, non-persistent binding", screen)
+    create = [n for n in settings if n.get("text", "").strip().lower() == "create"
+              and n.get("class") == "android.widget.Button" and n.get("clickable") == "true"
+              and n.get("enabled") == "true"]
+    if len(create) != 1:
+        raise Fail("harness: trusted widget consent Create button missing or ambiguous", screen)
+    b = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", create[0].get("bounds", ""))
+    if b is None:
+        raise Fail("harness: widget consent Create button has no bounds", screen)
+    x1, y1, x2, y2 = map(int, b.groups())
+    if not (x1 < x2 and y1 < y2):
+        raise Fail("harness: widget consent Create button has empty bounds", screen)
+    return (x1 + x2) // 2, (y1 + y2) // 2
+
+
+def _bind_widget_with_consent(c):
+    """Await the real host's OS provider ID; approve at most one widget in Android Settings."""
+    end = time.monotonic() + 60
+    consented = False
+    while time.monotonic() < end:
+        screen = c.screen()
+        owned = [n["text"] for n in screen.nodes if n["pkg"] == PKG]
+        if any(re.fullmatch(r"QA widget bound id [1-9][0-9]*", text) for text in owned):
+            c.step("actual OS widget provider/id verified in the host")
+            return
+        failures = [text for text in owned if text.startswith("QA widget FAILED:")]
+        if failures:
+            raise Fail("harness: " + failures[0], screen)
+        coords = _widget_consent_button(screen)
+        if coords is not None and not consented:
+            adb("shell", "input", "tap", str(coords[0]), str(coords[1]))
+            consented = True
+            c.step("approved exactly one widget in Android Settings; persistent consent left unchecked")
+        time.sleep(0.5)
+    raise Fail("harness: no verified OS widget binding after consent", c.screen())
+
+
+def shopping_widget_scope(c):
+    """Bind a real ShoppingWidget on the emulator and observe the actual RemoteViews after family switch/revoke."""
+    uid = WIDGET_FIXTURE_UID
+    profile = f"users/{uid}"
+    task = "qa_widget_item"
+    private_path = f"{profile}/tasks/qa_widget_private"
+    paths = [private_path, profile]
+    opened = False
+    try:
+        for family, title in WIDGET_FAMILIES:
+            table = f"families/{family}"
+            for path, fields in ((table, {"name": "QA widget family", "ownerUid": uid}),
+                                 (f"{table}/members/{uid}", {"uid": uid, "status": "ACTIVE", "role": "ADULT"}),
+                                 (f"{table}/tasks/{task}", {"type": "SHOPPING", "title": title, "status": "Pending", "isCompleted": False, "isDeleted": False, "visibility": "Family"})):
+                paths.append(path)
+                if c.rest("PATCH", path, fields) != 200:
+                    raise Fail("harness: failed to seed synthetic family/widget row")
+        if c.rest("PATCH", profile, {"uid": uid, "name": "QA Widget", "activeFamilyId": WIDGET_FAMILIES[0][0]}) != 200:
+            raise Fail("harness: failed to seed widget profile")
+        if c.rest("PATCH", private_path, {"type": "SHOPPING", "title": "QA widget private groceries", "status": "Pending", "isCompleted": False, "isDeleted": False, "_private": True}) != 200:
+            raise Fail("harness: failed to seed private negative-control row")
+        c.launch("home", extra=AUTH + ("--es", "auth_uid", uid, "--es", "widget_fixture", "shopping"))
+        opened = True
+        _bind_widget_with_consent(c)
+        wait_until(lambda: _widget_body_matches(c), 20, "bound widget did not start with a generic provider view", c)
+        pid = adb("shell", "pidof", PKG).strip()
+        if not pid:
+            raise Fail("harness: no host process")
+        c.tap("Publish verified family widget", exact=True)
+        c.expect("QA widget published qa-widget-a", wait=45)
+        wait_until(lambda: _widget_body_matches(c, WIDGET_FAMILIES[0][1]), 20, "real widget did not show verified family A only", c)
+        c.step("bound OS provider shows family A title/count, no private or family B row")
+        if c.rest("PATCH", profile + "?updateMask.fieldPaths=activeFamilyId", {"activeFamilyId": WIDGET_FAMILIES[1][0]}) != 200:
+            raise Fail("harness: family switch failed")
+        wait_until(lambda: _widget_body_matches(c), 30, "PRIVACY: old widget view not automatically masked on switch", c)
+        # No new activity or manual refresh: the actual listener masks existing provider RemoteViews.
+        c.tap("Publish verified family widget", exact=True)
+        c.expect("QA widget published qa-widget-b", wait=45)
+        wait_until(lambda: _widget_body_matches(c, WIDGET_FAMILIES[1][1]), 20, "real widget did not show verified family B only", c)
+        if c.rest("DELETE", f"families/{WIDGET_FAMILIES[1][0]}/members/{uid}") not in (200, 204):
+            raise Fail("harness: membership revocation failed")
+        wait_until(lambda: _widget_body_matches(c), 30, "PRIVACY: existing widget not automatically masked on revoke", c)
+        if adb("shell", "pidof", PKG).strip() != pid:
+            raise Fail("harness: widget host process changed during scope transition")
+        c.step("same OS widget switched to generic, displayed only family B on verified publication, then masked on revoked membership")
+        c.tap("Clean up test widget", exact=True)
+        c.expect("QA widget cleaned up", wait=8)
+        opened = False
+    finally:
+        primary = sys.exc_info()[1]
+        cleanup_errors = []
+        if opened:
+            try:
+                c.tap("Clean up test widget", exact=True)
+                c.expect("QA widget cleaned up", wait=8)
+            except Exception as error:
+                cleanup_errors.append(f"OS widget host: {error}")
+        try:
+            stopped = subprocess.run(["adb", "shell", "am", "force-stop", PKG],
+                                     capture_output=True, text=True, timeout=30)
+            if stopped.returncode:
+                cleanup_errors.append(f"force-stop exit {stopped.returncode}: {stopped.stderr.strip()[:160]}")
+        except Exception as error:
+            cleanup_errors.append(f"force-stop: {error}")
+        for path in reversed(paths):
+            try:
+                code = c.rest("DELETE", path)
+                if code not in (200, 204, 404):
+                    cleanup_errors.append(f"DELETE {path}: HTTP {code}")
+            except Exception as error:
+                cleanup_errors.append(f"DELETE {path}: {error}")
+        if cleanup_errors:
+            c.step("fixture cleanup failures: " + "; ".join(cleanup_errors))
+            if primary is None:
+                raise Fail("harness: synthetic widget fixture cleanup failed")
+            c.step(f"preserving original fixture failure: {primary}")
+
+
 FIXTURES = [
     ("fixture_f6_assistant_retry", "Money", f6_assistant_retry),
+    ("fixture_shopping_widget_scope", "Life", shopping_widget_scope),
     ("fixture_s1_concurrent_edit", "Life", s1_concurrent_edit),
     ("fixture_f6_expense_total", "Money", f6_expense_total),
     ("fixture_search_no_egress", "Life", search_no_egress),
     ("fixture_h2_taken", "Health", h2_taken),
+    ("fixture_h2_family_switch", "Health", h2_family_switch),
     ("fixture_dose_offline_restart", "Health", dose_survives_restart_offline),
     ("fixture_dose_killed", "Health", dose_survives_kill),
     ("fixture_add_medicine_pack", "Health", add_medicine_and_pack),
@@ -1913,7 +2374,7 @@ def thumb(name):
 
 # Scenarios allowed to end as WARNING (a recorded, visible observation that is not a confirmed defect). Every other
 # scenario must pass cleanly: a warning from one of them fails the gate, so warnings cannot hide a P0/P1 failure.
-WARNABLE = {"fixture_f6_assistant_retry", "delete_rejected_after_timeout", "sms_import_dedupe",
+WARNABLE = {"fixture_f6_assistant_retry", "sms_import_dedupe",
             "chat_send", "w3_row_icon_touch"}
 
 

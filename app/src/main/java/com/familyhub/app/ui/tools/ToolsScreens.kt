@@ -400,7 +400,12 @@ private fun QrTool() {
             Text(r, style = MaterialTheme.typography.bodyLarge)
             Row {
                 TextButton(onClick = { (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("QR", r)) }) { Text("Copy") }
-                if (r.startsWith("http")) TextButton(onClick = { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(r)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }) { Text("Open link") }
+                if (QrHandoff.canOpenWeb(r)) TextButton(onClick = {
+                    runCatching {
+                        ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(r).normalizeScheme())
+                            .addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }.onFailure { Toast.makeText(ctx, "No app could open this link", Toast.LENGTH_SHORT).show() }
+                }) { Text("Open link") }
             }
             if (r.startsWith("upi:")) Text("This is a UPI payment code. Pay from your UPI app, where you check the payee and amount.", style = MaterialTheme.typography.bodySmall)
         } }

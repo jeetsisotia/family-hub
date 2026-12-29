@@ -88,17 +88,18 @@ test('W104 storage sweep finds interrupted additions without touching saved or u
 // transactions, including those queued in a success callback. This tests
 // the actual save implementation; the browser fixture below covers native IDB.
 function saveStorage105(){
- const projects=new Map(),media=new Map();
+ const projects=new Map(),media=new Map(),coordination=new Map();
  let tail=Promise.resolve();
  const db={close(){},transaction(){
    let start,finish;const ready=tail;tail=new Promise(r=>finish=r);
    const queue=[];let aborted=false;
    const tx={error:null,abort(){aborted=true;},objectStore(name){
-     const data=name==='projects'?projects:media,key=row=>name==='projects'?row.id:JSON.stringify([row.project,row.source]);
+     const data=name==='projects'?projects:name==='coordination'?coordination:media,key=row=>name==='media'?JSON.stringify([row.project,row.source]):row.id;
      const request=work=>{const req={};queue.push(()=>{let result;try{result=work();}catch(error){tx.error=error;aborted=true;return;}req.onsuccess?.({target:{result}});});return req;};
      const rows=id=>[...media.values()].filter(r=>r.project===id);
-     return {get:id=>request(()=>data.get(name==='projects'?id:JSON.stringify(id))),getAll:()=>request(()=>[...data.values()]),getAllKeys:()=>request(()=>[...data.values()].map(r=>name==='projects'?r.id:[r.project,r.source])),put:row=>request(()=>data.set(key(row),row)),add:row=>request(()=>{if(data.has(key(row)))throw new DOMException('Key already exists','ConstraintError');data.set(key(row),row);}),delete:k=>request(()=>data.delete(JSON.stringify(k))),
-       index:()=>({getAllKeys:id=>request(()=>rows(id).map(r=>[r.project,r.source])),getAll:id=>request(()=>rows(id)),
+     return {get:id=>request(()=>data.get(name==='media'?JSON.stringify(id):id)),getAll:()=>request(()=>[...data.values()]),getAllKeys:()=>request(()=>[...data.values()].map(r=>name==='media'?[r.project,r.source]:r.id)),put:row=>request(()=>data.set(key(row),row)),add:row=>request(()=>{if(data.has(key(row)))throw new DOMException('Key already exists','ConstraintError');data.set(key(row),row);}),delete:k=>request(()=>data.delete(name==='media'?JSON.stringify(k):k)),count:()=>request(()=>data.size),
+       openKeyCursor:()=>{const req={};const keys=[...data.values()].map(r=>name==='media'?[r.project,r.source]:r.id);const next=()=>queue.push(()=>req.onsuccess?.({target:{result:keys.length?{primaryKey:keys.shift(),continue:next}:null}}));next();return req;},
+       index:name=>name==='size'?{openKeyCursor:()=>{const req={};const sizes=[...media.values()].map(r=>r.size);const next=()=>queue.push(()=>req.onsuccess?.({target:{result:sizes.length?{key:sizes.shift(),continue:next}:null}}));next();return req;}}:({getAllKeys:id=>request(()=>rows(id).map(r=>[r.project,r.source])),getAll:id=>request(()=>rows(id)),
           openKeyCursor:id=>{const req={};const keys=rows(id).map(r=>[r.project,r.source]);const next=()=>queue.push(()=>req.onsuccess?.({target:{result:keys.length?{primaryKey:keys.shift(),continue:next}:null}}));next();return req;}})};
    }};
    start=()=>{for(let i=0;i<queue.length&&!aborted;i++)queue[i]();aborted?tx.onabort?.():tx.oncomplete?.();finish();};
@@ -213,4 +214,82 @@ test('W107 delayed autosave recovery never cancels or relinks into a newer draft
  // A complete saved edit still restores; a partial one still offers relink.
  const good=make();await good.ctx.continueAutosave90();assert.deepEqual(good.events,['open','relink-a','relink-b','restore','state']);assert.equal(good.a.id,'saved');assert.equal(good.a.revision,3);
  const partial=make({missing:true});await partial.ctx.continueAutosave90();assert.equal(partial.ctx.draftJob,partial.owned);assert.deepEqual(partial.events,['open','relink-a']);
+});
+
+test('W110 explicit deletion invalidates paused writes and pre-deletion debounce stamps',async()=>{
+ const originalRange=globalThis.IDBKeyRange;globalThis.IDBKeyRange={only:id=>id};
+ try{
+  const {factory,projects,media}=saveStorage105();
+  const draft={text:'t',checksum:'a'.repeat(64),clips:1,sources:[{id:'s',size:3}]};
+  const files=new Map([['s',new File(['abc'],'s.mp4')]]);
+  let ready,resume;const entered=new Promise(r=>ready=r),gate=new Promise(r=>resume=r);
+  const a=await aModule(factory,{estimate:()=>{ready();return gate;}}),b=await aModule(factory,{estimate:()=>null});
+  const before=await a.generation(),pending=a.save('first',0,draft,files,{epoch:before});
+  await entered;await b.clear();
+  const cancelled=assert.rejects(pending,{name:'AutosaveDeleted90'});resume(null);await cancelled;
+  assert.equal(projects.size,0);assert.equal(media.size,0);
+  await assert.rejects(a.save('debounced',0,draft,files,{epoch:before}),{name:'AutosaveDeleted90'});
+  await b.save('new-edit',0,draft,files);
+  const savedStamp=await b.generation('new-edit');await a.remove('new-edit');
+  await assert.rejects(b.save('new-edit',1,draft,files,{epoch:savedStamp}),{name:'AutosaveDeleted90'});
+  await assert.rejects(b.save('new-edit',1,draft,files),{name:'AutosaveDeleted90'});
+  assert.equal(projects.size,0);assert.equal(media.size,0);
+  await b.save('intentional',0,draft,files,{epoch:await b.generation()});
+  assert.equal(projects.size,1);assert.equal(media.size,1);
+  const unrelated=await b.generation('intentional');
+  await a.remove('some-other-project');
+  assert.equal((await b.save('intentional',1,draft,files,{epoch:unrelated})).row.revision,2);
+  const fresh=await b.generation();await a.remove('intentional');
+  await b.save('new-project',0,draft,files,{epoch:fresh});
+  assert.deepEqual((await b.list()).map(row=>row.id),['new-project']);
+ }finally{if(originalRange===undefined)delete globalThis.IDBKeyRange;else globalThis.IDBKeyRange=originalRange;}
+});
+const aModule=(...args)=>a.openAutosave90(...args);
+test('W110 aggregate cap counts staged bytes and prevents concurrent saves or copies exceeding it',async()=>{
+ const originalRange=globalThis.IDBKeyRange;globalThis.IDBKeyRange={only:id=>id};
+ try{
+  const {factory,media}=saveStorage105(),limits={...a.AUTOSAVE90_LIMITS,mediaBytes:5};
+  const draft={text:'t',checksum:'a'.repeat(64),clips:1,sources:[{id:'s',size:3}]};
+  const files=new Map([['s',new File(['abc'],'s.mp4')]]);
+  let ready,resume;const entered=new Promise(r=>ready=r),gate=new Promise(r=>resume=r);
+  const slow=await a.openAutosave90(factory,{limits,estimate:()=>{ready();return gate;}}),fast=await a.openAutosave90(factory,{limits,estimate:()=>null});
+  const pending=slow.save('one',0,draft,files);await entered;
+  await fast.save('two',0,draft,files);resume(null);
+  assert.deepEqual((await pending).row.missing,['s']);
+  assert.equal([...media.values()].reduce((n,r)=>n+r.size,0),3);
+  await assert.rejects(fast.copy('two','copy'),/not enough space/);
+  await fast.clear();
+  let reached,release;const second=new Promise(r=>reached=r),hold=new Promise(r=>release=r);let estimates=0;
+  const staged=await a.openAutosave90(factory,{limits,estimate:()=>++estimates===2?(reached(),hold):null});
+  const two={...draft,sources:[{id:'s',size:3},{id:'t',size:3}]};
+  const staging=staged.save('staged',0,two,new Map([...files,['t',new File(['def'],'t.mp4')]]));await second;
+  assert.deepEqual((await fast.save('other',0,draft,files)).row.missing,['s']);
+  release(null);assert.deepEqual((await staging).row.missing,['t']);
+  assert.equal([...media.values()].reduce((n,r)=>n+r.size,0),3);
+ }finally{if(originalRange===undefined)delete globalThis.IDBKeyRange;else globalThis.IDBKeyRange=originalRange;}
+});
+
+test('W110 UI deletion never auto-copies or retries the same edit, but a new edit can save',async()=>{
+ const {runInNewContext}=await import('node:vm'),script=readFileSync(new URL('../../web/video-studio.mjs',import.meta.url),'utf8');
+ const initial={clips:[{}]},later={clips:[{}]};let current=initial,stamp=0,ids=0,unavailable=false;
+ const a={on:true,id:null,revision:0,epoch:0,tries:0,store:null,module:{prepareAutosave90:async()=>({sources:[]})}};
+ const calls=[],states=[],timers=new Map();let key=0;
+ const store={generation:async()=>{if(unavailable)throw Error('temporarily unavailable');return {clear:stamp,id:null,project:0};},save:async(id,revision,prepared,files,options)=>{
+   calls.push([id,revision,options.epoch.clear]);if(options.epoch.clear!==stamp)throw Object.assign(new Error('deleted'),{name:'AutosaveDeleted90'});
+   return {row:{id,revision:1,time:0,missing:[],cover:true},refused:false};
+ }};
+ a.store=store;
+ const ctx={autosave90:a,autosaveUI90:()=>({}),autosaveState90:(...x)=>states.push(x),autosaveStore90:async()=>store,project:()=>current,busy:()=>false,sources:new Map(),
+   clearTimeout:id=>timers.delete(id),setTimeout:(fn,ms)=>{timers.set(++key,{fn,ms});return key;},uuid:()=>('id'+(++ids)),cover93:()=>null,showGallery93:async()=>{},savedAt90:()=> 'saved',navigator:{userAgent:'Firefox'},errorText:e=>e.message};
+ runInNewContext(script.slice(script.indexOf('function forgetFailed90()'),script.indexOf('// Leaving the page keeps the saved edit.')),ctx);
+ ctx.observeAutosave90();stamp=1;await ctx.flushAutosave90();
+ assert.deepEqual(calls,[['id1',0,0]]);assert.equal(a.id,null);assert.equal(a.retry,null);assert.equal(a.deleted,initial);
+ ctx.observeAutosave90();assert.equal(a.pending,null);assert.equal(timers.size,0);
+ current=later;ctx.observeAutosave90();await ctx.flushAutosave90();
+ assert.deepEqual(calls,[['id1',0,0],['id2',0,1]]);assert.equal(a.last,later);assert.equal(a.deleted,null);
+ unavailable=true;current={clips:[{}]};const noStamp=current;ctx.observeAutosave90();await ctx.flushAutosave90();
+ assert.equal(a.deleted,noStamp);assert.equal(a.retry,null);assert.match(states.at(-1)[1],/could not confirm/);
+ unavailable=false;ctx.observeAutosave90();assert.equal(a.pending,null);assert.equal(timers.size,0);
+ current={clips:[{}]};ctx.observeAutosave90();await ctx.flushAutosave90();
+ assert.equal(calls.length,3);assert.equal(a.last,current);
 });

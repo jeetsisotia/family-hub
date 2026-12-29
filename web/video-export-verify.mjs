@@ -212,15 +212,25 @@ export async function recordedFrameTimes88(blob,{format,signal}={}){
 export async function inspectOriginal92(blob,{signal}={}){
   const u32at=(b,p)=>((b[p]<<24)|(b[p+1]<<16)|(b[p+2]<<8)|b[p+3])>>>0,name=(b,p)=>String.fromCharCode(b[p],b[p+1],b[p+2],b[p+3]);
   const has=b=>{const text=new TextDecoder('latin1').decode(b);return /\u00a9xyz|location\.ISO6709|loci|GPSL(atitude|ongitude)/.test(text);};
-  const edits=[];let codec=null,location=false,moov=null,steps=0;
+  const METADATA_BUDGET=8*1024*1024;
+  const edits=[];let codec=null,location=false,moov=null,steps=0,metadataBytes=0;
   for(let p=0;p+8<=blob.size;){
     if(++steps>10000)fail('excessive original metadata.');
     const x=mp4Header(new Uint8Array(await readBounded(blob.slice(p,Math.min(blob.size,p+16)).arrayBuffer(),signal)),p,blob.size);check(signal);
-    if(['moov','uuid','meta','udta'].includes(x.type)&&x.end-p<=MAX_METADATA){
+    if(['moov','uuid','meta','udta'].includes(x.type)){
+      // An uninspected metadata atom cannot establish that no location was
+      // found. Fall back to the caller's explicit original-metadata warning.
+      if(x.end-p>MAX_METADATA)fail('oversized original metadata.');
+      // Retained metadata buffers also need a total budget, independently of
+      // the size of the encoded media or unchanged original byte-copy.
+      if(metadataBytes+x.end-p>METADATA_BUDGET)fail('original metadata inspection budget exceeded.');
+      metadataBytes+=x.end-p;
+      // Only one movie's metadata can be stripped by this inspector.
+      if(x.type==='moov'&&moov)fail('duplicate original movie metadata.');
       const bytes=new Uint8Array(await readBounded(blob.slice(p,x.end).arrayBuffer(),signal));check(signal);
       if(has(bytes))location=true;
       if(x.type==='moov')moov={at:p,end:x.end,bytes,start:x.start-p};else edits.push({at:p,end:x.end,bytes,hide:[0]});
-    }else if(x.type==='moov')fail('oversized original metadata.');
+    }
     p=x.end;
   }
   if(!moov)fail('missing original metadata.');

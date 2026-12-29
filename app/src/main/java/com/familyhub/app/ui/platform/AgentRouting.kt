@@ -151,7 +151,9 @@ object AgentTaskStore {
     }.getOrDefault(emptyList())
 
     private fun save(c: Context, uid: String, list: List<Task>) {
-        val a = JSONArray(); list.take(60).forEach { a.put(JSONObject().put("i", it.id).put("g", it.goal).put("r", it.route).put("s", it.status).put("n", it.note).put("a", it.at)) }
+        // This is an encrypted per-account task history, not a transient preview. Persist every row
+        // until the user removes it; a new task must not silently evict an older unfinished one.
+        val a = JSONArray(); list.forEach { a.put(JSONObject().put("i", it.id).put("g", it.goal).put("r", it.route).put("s", it.status).put("n", it.note).put("a", it.at)) }
         write(c, uid, "t", a.toString())
     }
 

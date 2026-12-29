@@ -99,7 +99,7 @@ fun AgentCard(env: AppEnv, a: AgentHub.Agent, favourite: Boolean, onFavourite: (
                 if (a.canOpen) Text(if (a.route != null) "Open" else "Start in the assistant", style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 4.dp))
             }
-            IconButton(onClick = onFavourite, modifier = Modifier.semantics { contentDescription = if (favourite) "Remove ${a.name} from favourites" else "Add ${a.name} to favourites" }) {
+            IconButton(onClick = onFavourite, modifier = Modifier.size(com.familyhub.app.core.theme.physicalMinTouchTarget()).semantics { contentDescription = if (favourite) "Remove ${a.name} from favourites" else "Add ${a.name} to favourites" }) {
                 Icon(if (favourite) Icons.Outlined.Star else Icons.Outlined.StarOutline, null)
             }
         }

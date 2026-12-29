@@ -8,7 +8,8 @@ export const AUTO_EDIT_SAMPLER_LIMITS=Object.freeze({
 });
 const EPS=1e-9;
 const OPTION_KEYS=new Set(['signal','onProgress']);
-let active=false;
+// A cancelled analysis may still own a native decoder while WebKit finishes opening it.
+let active=false,openingCloses=0;
 const abortError=()=>new DOMException('Auto Edit analysis cancelled.','AbortError');
 const checkSignal=signal=>{if(signal.aborted)throw signal.reason instanceof Error?signal.reason:abortError();};
 function identifier(value){
@@ -178,13 +179,27 @@ async function primeMutedSample81(video,target,clip,previous,signal,capture,nati
 // Tearing down a decoder that is still opening a file can deadlock WebKit's
 // GStreamer port. Finish or fail the open first, within a bounded wait.
 function releaseOpening82(video,url){
-  const events=['loadedmetadata','error','emptied'];let timer;
+  const events=['loadedmetadata','error','emptied'];let timer,closed=false;
+  // Hold the decoder slot independently of the cancelled/rejected analysis
+  // until deferred cleanup finishes; callers need not wait for that cleanup.
+  openingCloses++;
   const done=()=>{
-    clearTimeout(timer);for(const e of events)video.removeEventListener(e,done);
-    try{clearResources(video,null,url,true);}catch{}
+    if(closed)return;
+    closed=true;
+    try{
+      try{clearTimeout(timer);}catch{}
+      for(const e of events)try{video.removeEventListener(e,done);}catch{}
+      try{clearResources(video,null,url,true);}catch{}
+    }finally{openingCloses--;}
   };
-  video.pause();for(const e of events)video.addEventListener(e,done);
-  timer=setTimeout(done,10000);
+  // Install the bounded fallback first, so an event or host API failure
+  // cannot lose the close. Cleanup may itself synchronously emit events.
+  try{timer=setTimeout(done,10000);}catch{done();return;}
+  for(const e of events){
+    if(closed)break;
+    try{video.addEventListener(e,done);}catch{}
+  }
+  if(!closed)try{video.pause();}catch{}
 }
 function clearResources(video,canvas,url,opened=false){
   let failure=false;
@@ -327,6 +342,7 @@ export async function sampleEffectsProject(project,filesBySourceId,settings,opti
 }
 async function sampleProject(project,filesBySourceId,options,smart){
   if(active)throw new Error('An Auto Edit analysis is already running.');
+  if(openingCloses)throw new Error('A previous local video decoder is still closing. Try again shortly.');
   if(!options||typeof options!=='object'||Array.isArray(options)||Reflect.ownKeys(options).some(key=>!OPTION_KEYS.has(key)))
     throw new Error('Invalid Auto Edit sampling options.');
   const signal=Object.hasOwn(options,'signal')?options.signal:undefined;

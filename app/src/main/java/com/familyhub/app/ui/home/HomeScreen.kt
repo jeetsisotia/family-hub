@@ -270,7 +270,17 @@ private fun SpaceSwitch(family: Boolean, accent: Color, familyName: String, onSw
 private fun BlockTitle(title: String, action: String? = null, onAction: () -> Unit = {}) {
     Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(com.familyhub.app.core.theme.Lang.w(title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-        if (action != null) Text(com.familyhub.app.core.theme.Lang.w(action), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge, modifier = Modifier.clickable(onClick = onAction))
+        if (action != null) {
+            val target = com.familyhub.app.core.theme.physicalMinTouchTarget()
+            Text(
+                com.familyhub.app.core.theme.Lang.w(action),
+                color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.clickable(onClick = onAction)
+                    .sizeIn(minWidth = target, minHeight = target)
+                    .wrapContentSize(Alignment.CenterEnd)
+            )
+        }
     }
 }
 

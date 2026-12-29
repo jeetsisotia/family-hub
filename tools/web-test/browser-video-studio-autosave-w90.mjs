@@ -46,6 +46,22 @@ try{
    const settled=async(page,want)=>{for(let i=0;i<60;i++){const s=await saved(page);if(s.projects.length&&want(s))return s;await page.waitForTimeout(150);}assert.fail('Edit was not saved: '+JSON.stringify((await saved(page)).projects.map(p=>[p.revision,p.clips,p.kept.length,p.missing.length])));};
    const parts=text=>{const d=JSON.parse(text);delete d.createdAt;return d;};
 
+   // W110: in-place upgrade must preserve existing v1 projects and media.
+   const legacy=await context.newPage();await legacy.goto(origin+'/video-autosave.mjs');
+   const migrated=await legacy.evaluate(async()=>{
+     await new Promise((resolve,reject)=>{
+       const r=indexedDB.open('sarah-video-autosave90',1);r.onerror=()=>reject(r.error);
+       r.onupgradeneeded=()=>{const db=r.result;db.createObjectStore('projects',{keyPath:'id'});db.createObjectStore('media',{keyPath:['project','source']}).createIndex('project','project');};
+       r.onsuccess=()=>{const db=r.result,tx=db.transaction(['projects','media'],'readwrite');
+         tx.objectStore('projects').put({schema:'sarah-video-autosave90',id:'legacy',revision:1,time:1,text:'t',checksum:'a'.repeat(64),clips:1,kept:['s'],missing:[],mediaBytes:3});
+         tx.objectStore('media').put({project:'legacy',source:'s',name:'legacy.mp4',type:'video/mp4',modified:1,size:3,stored:1,file:new Blob(['abc'])});
+         tx.oncomplete=()=>{db.close();resolve();};tx.onabort=()=>reject(tx.error);
+       };
+     });
+     const m=await import('/video-autosave.mjs'),s=await m.openAutosave90();const rows=await s.list(),files=await s.media('legacy',{revision:1});
+     const result=[rows[0].revision,await files.get('s').text()];await s.clear();s.close();return result;
+   });
+   assert.deepEqual(migrated,[1,'abc']);await legacy.close();
    // 1. A full edit survives a reload.
    let page=await open();await state(page,'^on$');assert.equal(await page.locator('#continue90').isVisible(),false,'nothing to offer on a first visit');
    await page.setInputFiles('#files',[file('one.mp4'),file('two.mp4')]);await ready(page);
@@ -197,7 +213,35 @@ try{
      resume(null);const rejected=await pending,committed=(await s.list()).some(r=>r.id==='same');
      await s.clear();for(const store of stores)store.close();return {aborted,restored,conflict,swept,fresh,stale,sweptAgain,replacement,rejected,committed};
    });
-   assert.deepEqual(staged,{aborted:'AbortError',restored:['old'],conflict:'AutosaveConflict90',swept:1,fresh:'WIN',stale:'AutosaveConflict90',sweptAgain:1,replacement:'AbortError',rejected:'AutosaveConflict90',committed:false});await page.close();
+   assert.deepEqual(staged,{aborted:'AbortError',restored:['old'],conflict:'AutosaveConflict90',swept:1,fresh:'WIN',stale:'AutosaveConflict90',sweptAgain:1,replacement:'AbortError',rejected:'AutosaveConflict90',committed:false});
+   // W110: a second tab deletes while the first is paused before writing.
+   // Its delayed first save and previously captured debounce stamp must fail.
+   const other=await context.newPage();await other.goto(origin+'/video-autosave.mjs');
+   const prepare=async p=>p.evaluate(async()=>{const m=await import('/video-autosave.mjs');
+     window.__w110={m,draft:{text:'t',checksum:'a'.repeat(64),clips:1,sources:[{id:'s',size:3}]},files:new Map([['s',new File(['abc'],'s.mp4')]])};
+     const t=window.__w110;t.store=await m.openAutosave90(indexedDB,{limits:{...m.AUTOSAVE90_LIMITS,mediaBytes:5},estimate:()=>null});
+   });
+   await prepare(page);await prepare(other);
+   const begin=async p=>p.evaluate(async()=>{const t=window.__w110;let ready,resume;
+     const entered=new Promise(r=>ready=r),hold=new Promise(r=>resume=r);
+     t.slow=await t.m.openAutosave90(indexedDB,{limits:{...t.m.AUTOSAVE90_LIMITS,mediaBytes:5},estimate:()=>{ready();return hold;}});
+     t.stamp=await t.slow.generation();t.resume=resume;t.pending=t.slow.save('first',0,t.draft,t.files,{epoch:t.stamp}).then(r=>({missing:r.row.missing}),e=>({error:e.name}));await entered;
+   });
+   await begin(page);await other.evaluate(()=>window.__w110.store.clear());
+   const deleted=await page.evaluate(async()=>{const t=window.__w110;t.resume(null);const result=await t.pending;
+     const debounce=await t.store.save('debounced',0,t.draft,t.files,{epoch:t.stamp}).then(()=>null,e=>e.name);
+     return {result,debounce,projects:(await t.store.list()).length,media:(await t.store.media('first')).size};
+   });
+   assert.deepEqual(deleted,{result:{error:'AutosaveDeleted90'},debounce:'AutosaveDeleted90',projects:0,media:0});
+   await page.evaluate(()=>window.__w110.slow.close());await begin(page);
+   await other.evaluate(()=>{const t=window.__w110;return t.store.save('winner',0,t.draft,t.files);});
+   const limited=await page.evaluate(async()=>{const t=window.__w110;t.resume(null);const result=await t.pending;
+     const copy=await t.store.copy('winner','copy').then(()=>null,e=>e.message);
+     const rows=await t.store.list();return {result,copy,bytes:rows.reduce((n,r)=>n+r.mediaBytes,0)};
+   });
+   assert.deepEqual(limited.result,{missing:['s']});assert.match(limited.copy,/not enough space/);assert.equal(limited.bytes,3);
+   await other.evaluate(async()=>{const t=window.__w110;await t.store.clear();t.store.close();});await page.evaluate(()=>{const t=window.__w110;t.store.close();t.slow.close();});await other.close();await page.close();
+
    assert.deepEqual(errors,[]);console.log('PASS',name,'autosave: reload, two tabs, discard, delete all, off, no space, large file, cut-off save'+(name==='WebKit'?', private window':''));
   }finally{await context.close();}
  }));
