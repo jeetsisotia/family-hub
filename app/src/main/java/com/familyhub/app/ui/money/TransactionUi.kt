@@ -263,6 +263,7 @@ fun TransactionSheet(
     var reviewCategory by remember { mutableStateOf<String?>(null) }
     reviewCategory?.let { c ->
         if (writeMany != null) MerchantCategoryReview(
+            auditKey = CategoryAudit.key(originalOwnerUid, originalFamilyId),
             original = rec, originalSaved = false, category = c, all = all, categoryItems = categoryItems,
             canRemember = onRemember != null, onRemember = { m, cat -> onRemember?.invoke(m, cat) },
             write = writeMany, onDone = { reviewCategory = null }
