@@ -1686,6 +1686,12 @@ function syncStep110(id,input,value,blocked){
   if(minus)minus.disabled=blocked||value<=Number(input.min);
   if(plus)plus.disabled=blocked||value>=Number(input.max);
 }
+// Keep the visible exact-value button and its accessible name in sync.
+function showSliderValue108(id,output,value){
+  const text=String(value);if(output.textContent!==text)output.textContent=text;
+  const label=$(id+'Label110')?.textContent?.trim();
+  if(label){const name='Enter exact '+label+': '+text;if(output.getAttribute('aria-label')!==name)output.setAttribute('aria-label',name);}
+}
 function syncSlider108(id,advanced,value,blocked){
   syncSliderContext108();
   const input=$(id),output=$(id+'Value'),exact=$(id+'Exact108'),reset=$(id+'Reset108');
@@ -1694,7 +1700,7 @@ function syncSlider108(id,advanced,value,blocked){
   if(blocked&&sliderNumber108?.id===id)closeSliderNumber108();
   if(!input||!output)return; // Older cached markup may omit individual controls.
   const live=sliderDraft108?.id===id?sliderDraft108.value:value;
-  input.disabled=blocked;input.value=String(live);if(output.textContent!==String(live))output.textContent=String(live);
+  input.disabled=blocked;input.value=String(live);showSliderValue108(id,output,live);
   if(exact){output.disabled=blocked;exact.disabled=blocked;}
   if(reset)reset.disabled=blocked||live===0;
   syncStep110(id,input,live,blocked);
@@ -1733,7 +1739,7 @@ function bindSlider108(id,advanced=false){
     // Accessibility actions may emit input/change without a pointer or keydown.
     if(!gesture)gesture=ownerNow();
     const c=current(),owner=project();
-    output.textContent=String(value); // Update before building the preview candidate.
+    showSliderValue108(id,output,value); // Update before building the preview candidate.
     try{
       // Reuse the validated clip edit operation without publishing its project.
       const candidate=editorCore.editClip(owner,c.id,sliderPatch108(id,advanced,value)).clips.find(x=>x.id===c.id);
