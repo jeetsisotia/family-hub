@@ -73,13 +73,14 @@ try{
    // 3. Previous/next, resizing by touch and keyboard, folding, full screen.
    await page.locator('#openExport91').click();await page.locator('#tabs91 [data-tab=edit]').click();await page.locator('#switch91 [data-tab=edit]').click();
    while(await page.locator('#clipPrev91').isEnabled())await page.locator('#clipPrev91').click();
-   assert.match(await page.locator('#clipCard91').textContent(),/Clip 1 of 3/);await page.locator('#clipNext91').click();await page.waitForFunction(()=>/Clip 2 of 3/.test(document.querySelector('#clipCard91').textContent));
+   assert.match(await page.locator('#clipCard91').textContent(),/Clip 1 of 3/);const cardDensity=await page.locator('#clipCard91').evaluate(card=>{const art=card.querySelector('.cardart91'),r=art.getBoundingClientRect();return {width:Math.round(r.width),height:Math.round(r.height),padding:getComputedStyle(card).paddingTop,small:[...card.querySelectorAll('button')].filter(b=>b.getClientRects().length&&(b.offsetHeight<44||b.offsetWidth<44)).length};});assert.deepEqual(cardDensity,{width:72,height:42,padding:'4px',small:0},'compact clip card retains touch targets');await page.locator('#clipNext91').click();await page.waitForFunction(()=>/Clip 2 of 3/.test(document.querySelector('#clipCard91').textContent));
    const height=()=>page.locator('.screen').evaluate(e=>e.offsetHeight),normal=await height();
    await page.locator('#stageGrip91').focus();await page.keyboard.press('ArrowUp');assert.equal(await height(),normal-24);
    const box=await page.locator('#stageGrip91').boundingBox();await page.mouse.move(box.x+box.width/2,box.y+12);await page.mouse.down();await page.mouse.move(box.x+box.width/2,box.y-48,{steps:4});await page.mouse.up();
    const small=await height();assert.ok(Math.abs(small-(normal-24-60))<=2,'dragged to '+small);
    // The shape is asked once, after the first videos, and never blocks the editor.
    const shape=page.locator('#shape93'),was=await page.locator('html').getAttribute('data-tab');await page.locator('#tabs91 [data-tab=media]').click();await shape.waitFor({state:'visible'});
+   const shapeDensity=await shape.evaluate(card=>({padding:getComputedStyle(card).paddingTop,heights:[...card.querySelectorAll('.shapes93 button')].map(b=>b.offsetHeight),widths:[...card.querySelectorAll('.shapes93 button')].map(b=>b.offsetWidth)}));assert.equal(shapeDensity.padding,'6px');assert.equal(shapeDensity.heights.length,5);assert.ok(shapeDensity.heights.every(h=>h>=44&&h<=64)&&shapeDensity.widths.every(w=>w>=44),'compact shape cards retain accessible targets '+JSON.stringify(shapeDensity));
    // Tapped while a clip is still loading: remembered, not lost.
    assert.equal(await page.evaluate(()=>{const a=document.querySelector('#projectAspect'),was=a.disabled;a.disabled=true;document.querySelector('#shape93 [data-aspect="1:1"]').click();const kept=a.value;a.disabled=was;return kept;}),'source');await page.waitForFunction(()=>document.querySelector('#projectAspect').value==='1:1');assert.equal(await shape.isVisible(),false);
    await page.locator('#undo').click();await page.waitForFunction(()=>document.querySelector('#projectAspect').value==='source'&&!document.querySelector('#editor').disabled);assert.equal(await shape.isVisible(),false,'asked only once');
@@ -148,10 +149,12 @@ try{
     const mobileStyle=await page.evaluate(()=>{
       const sheet=document.querySelector('#sheet91'),label=document.querySelector('#shadows').closest('.grade-slider108, label'),grip=document.querySelector('#stageGrip91');
       return {fit:getComputedStyle(document.querySelector('#preview')).objectFit,grip:getComputedStyle(grip,'::after').content,
-        snap:getComputedStyle(sheet).scrollSnapType,align:getComputedStyle(label).scrollSnapAlign,padding:getComputedStyle(sheet).scrollPaddingTop};
+        snap:getComputedStyle(sheet).scrollSnapType,align:getComputedStyle(label).scrollSnapAlign,padding:getComputedStyle(sheet).scrollPaddingTop,rowMargin:getComputedStyle(label).marginTop,
+        chipGap:getComputedStyle(document.querySelector('#chips91')).columnGap,
+        small:[...label.querySelectorAll('button')].filter(b=>b.getClientRects().length&&(b.offsetHeight<44||b.offsetWidth<44)).length};
     });
     assert.equal(mobileStyle.fit,'contain');assert.match(mobileStyle.grip,/Resize preview/);
-    assert.match(mobileStyle.snap,/^y(?: proximity)?$/);assert.match(mobileStyle.align,/^start/);assert.equal(mobileStyle.padding,'8px');
+    assert.match(mobileStyle.snap,/^y(?: proximity)?$/);assert.match(mobileStyle.align,/^start/);assert.equal(mobileStyle.padding,'8px');assert.equal(mobileStyle.rowMargin,'4px');assert.equal(mobileStyle.chipGap,'4px');assert.equal(mobileStyle.small,0,'compact adjustment row preserves touch targets');
     // Scroll the label, not just its slider, into view in the short Adjust pane.
     await page.evaluate(()=>document.querySelector('#shadows').closest('.grade-slider108, label').scrollIntoView({block:'start',behavior:'auto'}));
     assert.ok(await page.evaluate(()=>{const b=document.querySelector('#sheet91').getBoundingClientRect(),r=document.querySelector('#shadows').closest('.grade-slider108, label').getBoundingClientRect();return r.top>=b.top-1&&r.bottom<=b.bottom+1;}),'portrait Shadows row is clipped');

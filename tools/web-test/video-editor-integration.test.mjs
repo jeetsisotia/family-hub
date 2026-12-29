@@ -2137,12 +2137,19 @@ test('W74 early independent audio end replaces decoder once and fails closed if 
  assert.equal(player.paused,true);assert.equal(ctx.audioState().nodes.size,0);
 });
 
+test('W112 exact-grade buttons include their displayed value in their accessible name before initialization',()=>{
+ const html=file('video-studio.html');
+ const names=[...html.matchAll(/<button[^>]*class="grade-value108"[^>]*id="([^"]+)"[^>]*aria-label="([^"]+)"[^>]*>([^<]+)<\/button>/g)];
+ assert.equal(names.length,21);
+ for(const [,id,name,value] of names)assert.ok(name.endsWith(': '+value),id+' omits its visible value');
+});
+
 test('W108 grade sliders preview continuously, commit one history edit, and preserve exact/reset and stale gesture safety',async()=>{
  const {runInNewContext}=await import('node:vm'),m=await import('../../web/video-editor-core.mjs'),script=file('video-studio.mjs');
  const src={id:'src',name:'fixture.mp4',type:'video/mp4',size:1000,duration:12,width:640,height:360};
  let history=[m.addClip(m.newProject(),src,'c')],cursor=0,selected='c',saves=[],paints=[],frames=new Map(),nextFrame=0;
  const project=()=>history[cursor],current=()=>project().clips.find(c=>c.id===selected),elements=new Map();
- const element=(id)=>{if(!elements.has(id))elements.set(id,{id,value:'0',min:'-100',max:'100',textContent:'0',hidden:false,disabled:false,events:{},addEventListener(name,fn){this.events[name]=fn;},focus(){},select(){}});return elements.get(id);};
+ const element=(id)=>{if(!elements.has(id))elements.set(id,{id,value:'0',min:'-100',max:'100',textContent:'0',hidden:false,disabled:false,events:{},attrs:{},getAttribute(name){return this.attrs[name]??null;},setAttribute(name,value){this.attrs[name]=value;},addEventListener(name,fn){this.events[name]=fn;},focus(){},select(){}});return elements.get(id);};
  const ctx={$:element,editorCore:{...m,editClip:(p,id,patch)=>m.editClip(p,id,JSON.parse(JSON.stringify(patch)))},project,current,busy:()=>false,loading:false,previewReady:true,document:{hidden:false},player:{paused:true},canvas:{hidden:false},canTone:true,canColour:true,BASIC_KEYS:m.BASIC_KEYS,TONE_KEYS:m.TONE_KEYS,errorText:e=>e.message,
   requestAnimationFrame:fn=>{frames.set(++nextFrame,fn);return nextFrame;},cancelAnimationFrame:id=>frames.delete(id),
   paint:()=>paints.push(ctx.sliderPreview108(current())),previewStop:()=>{},status:()=>{},
@@ -2150,24 +2157,25 @@ test('W108 grade sliders preview continuously, commit one history edit, and pres
  };
  runInNewContext(script.slice(script.indexOf('const advancedBands='),script.indexOf('function sync(){')),ctx);
  element('advancedBand').value='red';element('noiseReduction').min='0';
+ for(const [id,label] of [['brightness','Brightness'],['exposure','Exposure'],['advancedHue','Hue']])element(id+'Label110').textContent=label;
  const sync=()=>{for(const id of ['brightness','exposure'])ctx.syncSlider108(id,false,current().grade[id],false);ctx.syncAdvancedUI();};
  for(const id of ['brightness','exposure'])ctx.bindSlider108(id);ctx.initAdvancedUI();sync();
  const send=(id,event,value,details={})=>{const node=element(id);if(value!==undefined)node.value=String(value);node.events[event]({preventDefault(){},...details});};
  const draw=()=>{for(const [id,fn] of [...frames]){frames.delete(id);fn();}};
  send('brightness','pointerdown');send('brightness','input',12);send('brightness','input',28);
- assert.equal(element('brightnessValue').textContent,'28');assert.equal(current().grade.brightness,0);assert.equal(saves.length,0);assert.equal(history.length,1);assert.equal(frames.size,1);
+ assert.equal(element('brightnessValue').textContent,'28');assert.equal(element('brightnessValue').getAttribute('aria-label'),'Enter exact Brightness: 28');assert.equal(current().grade.brightness,0);assert.equal(saves.length,0);assert.equal(history.length,1);assert.equal(frames.size,1);
  draw();assert.equal(paints.at(-1).grade.brightness,28);
  sync();assert.equal(element('brightness').value,'28');
  send('brightness','change');assert.equal(current().grade.brightness,28);assert.equal(history.length,2);assert.equal(saves.length,1);
- cursor--;sync();assert.equal(element('brightnessValue').textContent,'0');cursor++;sync();assert.equal(element('brightnessValue').textContent,'28');
+ cursor--;sync();assert.equal(element('brightnessValue').textContent,'0');assert.equal(element('brightnessValue').getAttribute('aria-label'),'Enter exact Brightness: 0');cursor++;sync();assert.equal(element('brightnessValue').textContent,'28');assert.equal(element('brightnessValue').getAttribute('aria-label'),'Enter exact Brightness: 28');
  send('brightnessValue','click');assert.equal(element('brightnessExact108').hidden,false);
  send('brightnessExact108','change',-17);send('brightnessExact108','blur');assert.equal(current().grade.brightness,-17);assert.equal(saves.length,2);
  send('brightnessReset108','click');assert.equal(current().grade.brightness,0);assert.equal(saves.length,3);
  send('exposure','pointerdown');send('exposure','input',40);send('exposure','pointercancel');draw();
- assert.equal(element('exposureValue').textContent,'0');assert.equal(paints.at(-1).grade.exposure,0);send('exposure','change',40);assert.equal(current().grade.exposure,0);assert.equal(saves.length,3);
- send('advancedHue','pointerdown');send('advancedHue','input',30);draw();assert.equal(paints.at(-1).advancedGrade.redHue,30);assert.equal(current().advancedGrade,undefined);
+ assert.equal(element('exposureValue').textContent,'0');assert.equal(element('exposureValue').getAttribute('aria-label'),'Enter exact Exposure: 0');assert.equal(paints.at(-1).grade.exposure,0);send('exposure','change',40);assert.equal(current().grade.exposure,0);assert.equal(saves.length,3);
+ send('advancedHue','pointerdown');send('advancedHue','input',30);assert.equal(element('advancedHueValue').getAttribute('aria-label'),'Enter exact Hue: 30');draw();assert.equal(paints.at(-1).advancedGrade.redHue,30);assert.equal(current().advancedGrade,undefined);
  element('advancedBand').value='blue';send('advancedBand','change');send('advancedHue','input',31);send('advancedHue','change');
- assert.equal(current().advancedGrade,undefined,'stale red gesture must not affect blue');assert.equal(saves.length,3);
+ assert.equal(current().advancedGrade,undefined,'stale red gesture must not affect blue');assert.equal(element('advancedHueValue').getAttribute('aria-label'),'Enter exact Hue: 0');assert.equal(saves.length,3);
  send('advancedHue','pointerdown');send('advancedHue','input',15);send('advancedHue','change');assert.equal(current().advancedGrade.blueHue,15);assert.equal(saves.length,4);
  send('advancedHueReset108','click');assert.equal(current().advancedGrade,undefined);assert.equal(saves.length,5);
  send('brightness','pointerdown');send('brightness','input',53);draw();assert.equal(paints.at(-1).grade.brightness,53);
