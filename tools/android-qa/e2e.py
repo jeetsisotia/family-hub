@@ -1272,7 +1272,39 @@ def explore_search_aliases(c):
             c.tap("Personal", exact=True)
 
 
+def merchant_review_footer(c):
+    """Open the real picker against sample data. Stop before saving any category."""
+    c.launch("sheet_transaction", store="none")
+    s = c.expect("Edit details")
+    # The detail grid also says Category. Only the chip has a clickable ancestor.
+    actions = s.find_actionable("Category") or s.find_actionable("Choose category")
+    if len(actions) != 1:
+        raise Fail("expected a single transaction category action", s)
+    x1, y1, x2, y2 = map(int, re.findall(r"\d+", actions[0].get("bounds")))
+    adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
+    s = c.expect("Search categories", wait=8)
+    choice = next((name for name in ("Groceries", "Shopping", "Fuel", "Transport", "Health")
+                   if s.find(name, exact=True)), "Groceries")
+    c.tap_scrolling(choice, wait=2)
+    s = c.expect("Review and apply", wait=8)
+    w, h = map(int, re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size"))[-1])
+    for label in ("Review and apply", "Cancel"):
+        nodes = s.find(label)
+        if not nodes:
+            raise Fail(f"missing merchant review action: {label}", s)
+        l, top, right, bottom = nodes[0]["b"]
+        if not (0 < l < right < w and 0 < top < bottom < h):
+            raise Fail(f"clipped merchant review action: {label}", s)
+    c.tap("Review and apply")
+    c.expect("Only the category changes", wait=8)
+    c.tap("Back", exact=True)
+    c.tap("Cancel", exact=True)
+    c.expect("Edit details", wait=8)
+    c.step("merchant review actions visible and reachable without saving")
+
+
 SCENARIOS = [
+    ("merchant_review_footer", "Money", merchant_review_footer),
     ("calendar_tap_targets", "Life", calendar_targets),
     ("crud_notes", "Life", crud("notes", "items", [("Title", "QA Note Alpha")], "QA Note Alpha", "Life")),
     ("crud_wishlist", "Life", crud("wishlist", "items", [("Product", "QA Wish Alpha")], "QA Wish Alpha", "Life")),
