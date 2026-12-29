@@ -1268,7 +1268,7 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
         val keys = setOf("category", "subcategory", "categoryConfirmed", "updatedAt")
         require(changes.all { (row, fields) ->
             val id = row["id"] as? String
-            !id.isNullOrBlank() && '/' !in id && fields.keys == keys && fields["updatedAt"] is Long
+            id != null && id.isNotBlank() && '/' !in id && fields.keys == keys && fields["updatedAt"] is Long
         })
         require(changes.distinctBy { Ledger.instrumentRouteKey(it.first) }.size == changes.size)
         val auth = FirebaseAuth.getInstance()
