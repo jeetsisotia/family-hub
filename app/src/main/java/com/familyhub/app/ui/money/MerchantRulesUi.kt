@@ -59,7 +59,7 @@ fun MerchantRulesScreen(env: AppEnv) {
                 auditKey = CategoryAudit.key(env.uid, env.familyId),
                 original = latest, originalSaved = false, category = rule.str("category"), all = ledger, categoryItems = items,
                 canRemember = false, onRemember = { _, _ -> },
-                write = { changes -> env.repo.setFieldsMany(env.familyId, env.uid, "expenses", changes) },
+                write = { changes -> env.repo.commitReviewedCategories(env.familyId, env.uid, changes) },
                 onDone = { reapply = null }
             )
             return

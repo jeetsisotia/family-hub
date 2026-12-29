@@ -46,7 +46,7 @@ fun MerchantCategoryReview(
     categoryItems: List<Rec>,
     canRemember: Boolean,
     onRemember: (merchant: String, category: String) -> Unit,
-    write: suspend (List<Pair<Rec, Map<String, Any?>>>) -> Unit,
+    write: suspend (List<Pair<Rec, Map<String, Any?>>>) -> Set<String>,
     onDone: () -> Unit
 ): Unit = key(auditKey) {
     val ctx = LocalContext.current
@@ -90,8 +90,19 @@ fun MerchantCategoryReview(
     suspend fun run(changes: List<Recategorize.Change>) {
         stage = "applying"; total = changes.size; ok = 0
         val bad = ArrayList<Recategorize.Change>(); val good = ArrayList<Recategorize.Change>()
-        for (b in MerchantRecategorize.batches(Recategorize.Plan(changes, 0))) {
-            try { write(b.map { it.rec to it.fields }); good += b; ok += b.size } catch (e: Exception) { bad += b }
+        for (b in MerchantRecategorize.batches(Recategorize.Plan(changes, 0), Recategorize.CHECKED_BATCH)) {
+            try {
+                val saved = write(b.map { it.rec to it.fields })
+                val committed = b.filter { Ledger.instrumentRouteKey(it.rec) in saved }
+                good += committed
+                ok += committed.size
+                skipped += b.size - committed.size
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                if (good.isNotEmpty()) CategoryAudit.add(ctx, auditKey, "${good.size} from $name to $category", Recategorize.Plan(good, 0))
+                throw e
+            } catch (e: Exception) {
+                bad += b
+            }
         }
         applied = applied + good; failed = bad
         if (good.isNotEmpty()) logIds += CategoryAudit.add(ctx, auditKey, "${good.size} from $name to $category", Recategorize.Plan(good, 0))
@@ -115,8 +126,8 @@ fun MerchantCategoryReview(
                             "Put back $undoCount of ${applied.size}. " +
                                 if (undoCount < applied.size) "Skipped changed or unavailable transactions." else ""
                         } else "Updated ${applied.size} transaction${if (applied.size == 1) "" else "s"}." +
-                            if (failed.isNotEmpty()) " ${failed.size} could not be saved." else "")
-                        if (skipped > 0) Text("$skipped skipped on retry because the records changed or are no longer available.")
+                            if (failed.isNotEmpty()) " ${failed.size} could not be confirmed. Check your connection and retry." else "")
+                        if (skipped > 0) Text("$skipped skipped because the records changed or are no longer available.")
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (failed.isNotEmpty() && !undone) Button(onClick = {
                                 val retry = MerchantRecategorize.remaining(Recategorize.Plan(failed, 0), all, category)
@@ -130,10 +141,9 @@ fun MerchantCategoryReview(
                                     total = applied.size
                                     scope.launch {
                                         try {
-                                            for (batch in applied.chunked(200)) {
+                                            for (batch in applied.chunked(Recategorize.CHECKED_BATCH)) {
                                                 val safe = Recategorize.safeUndo(batch, latestRows)
-                                                if (safe.isNotEmpty()) write(safe)
-                                                ok += safe.size
+                                                if (safe.isNotEmpty()) ok += write(safe).size
                                             }
                                             undoCount = ok
                                             if (ok == total) logIds.forEach { CategoryAudit.markUndone(ctx, auditKey, it) }
@@ -245,7 +255,7 @@ fun MerchantCategoryReview(
             title = { Text("Apply \"$category\"?") },
             text = {
                 if (stale) Text("These transactions have changed. Close this review and reopen it to see the latest details.")
-                else Text((if (p.count > 0) "${p.count} transaction${if (p.count == 1) "" else "s"} will change to $category. Only the category changes; amounts, dates, accounts and links stay the same. " else "") +
+                else Text((if (p.count > 0) "${p.count} transaction${if (p.count == 1) "" else "s"} will be checked online before changing to $category. Only the category changes; amounts, dates, accounts and links stay the same. " else "") +
                     (if (canRemember && rememberRule) "New $name transactions will start as $category." else ""))
             },
             confirmButton = {
