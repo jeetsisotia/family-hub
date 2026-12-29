@@ -70,7 +70,6 @@ fun MerchantCategoryReview(
 
     var reviewed by remember { mutableStateOf(Recategorize.Plan(emptyList(), 0)) }
     var skipped by remember { mutableIntStateOf(0) }
-    val focus = androidx.compose.ui.platform.LocalFocusManager.current
     val now = remember { System.currentTimeMillis() }
     val visible = remember(rows, query, period, sort) {
         val q = query.trim().lowercase()
@@ -96,6 +95,7 @@ fun MerchantCategoryReview(
     }
 
     Dialog(onDismissRequest = { if (stage != "applying") onDone() }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        val focus = androidx.compose.ui.platform.LocalFocusManager.current
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (stage == "applying" || stage == "done") {
