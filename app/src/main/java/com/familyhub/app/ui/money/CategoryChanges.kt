@@ -150,11 +150,14 @@ fun undoCategoryChange(env: AppEnv, ctx: Context, entry: CategoryAudit.Entry, fi
     val app = ctx.applicationContext
     env.scope.launch {
         try {
-            val n = env.repo.setFieldsMany(env.familyId, env.uid, "expenses", changes)
+            var n = 0
+            for (batch in changes.chunked(Recategorize.CHECKED_BATCH)) {
+                n += env.repo.commitReviewedCategories(env.familyId, env.uid, batch).size
+            }
             if (n == entry.count) CategoryAudit.markUndone(app, key, entry.at)
-            Toast.makeText(app, "Put back $n of ${entry.count}.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(app, "Put back $n of ${entry.count}." + if (n < entry.count) " Skipped changed or unavailable transactions." else "", Toast.LENGTH_SHORT).show()
         } catch (e: Exception) {
-            Toast.makeText(app, "Undo failed: ${e.message?.take(80)}", Toast.LENGTH_LONG).show()
+            Toast.makeText(app, "Undo incomplete. Check Finance before retrying. ${e.message?.take(60)}", Toast.LENGTH_LONG).show()
         } finally { finished() }
     }
 }

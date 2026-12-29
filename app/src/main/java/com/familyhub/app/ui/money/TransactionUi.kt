@@ -240,7 +240,7 @@ fun TransactionSheet(
     /** Writes several records in one batch (EMI link and unlink). Without it the EMI link action is hidden. */
     onSetMany: ((List<Pair<Rec, Map<String, Any?>>>) -> Unit)? = null,
     /** Writes one batch and returns when it is saved (or throws): enables the full merchant categorisation review. */
-    writeMany: (suspend (List<Pair<Rec, Map<String, Any?>>>) -> Unit)? = null,
+    writeMany: (suspend (List<Pair<Rec, Map<String, Any?>>>) -> Set<String>)? = null,
     byName: String = "",
     onRefund: ((Rec, Rec, Boolean) -> Unit)? = null,
     /** "Not a lender credit": a credit waiting for allocation becomes ordinary income. */
