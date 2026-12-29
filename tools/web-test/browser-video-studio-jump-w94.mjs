@@ -60,15 +60,36 @@ try{
         v.addEventListener('seeking',()=>{T.jumps.push(+v.currentTime.toFixed(2));if(T.jumps.length>1)T.on=false;},true);
         P.drawImage=function(x,...a){return draw.call(this,x===v&&T.on?old:x,...a);};V.requestVideoFrameCallback=function(f){return ask.call(this,(...a)=>{if(!T.on)f(...a);});};
       });
-      const number=()=>page.evaluate(()=>{const t=document.createElement('canvas');t.width=8;t.height=1;const g=t.getContext('2d');g.drawImage(document.querySelector('#preview'),0,0,8,1);const d=g.getImageData(0,0,8,1).data;let n=0;for(let k=0;k<8;k++)if(d[k*4]>127)n+=2**k;return n;});
+      // Read the preview and source in one browser task. A correct canvas can
+      // remain visible throughout another WebKit detour and return.
+      const sample=()=>page.evaluate(()=>{
+        const t=document.createElement('canvas');t.width=8;t.height=1;const g=t.getContext('2d');g.drawImage(document.querySelector('#preview'),0,0,8,1);const d=g.getImageData(0,0,8,1).data;let n=0;for(let k=0;k<8;k++)if(d[k*4]>127)n+=2**k;
+        const v=document.querySelector('#player');
+        return {n,jumps:window.__stuck.jumps.slice(),time:v.currentTime,seeking:v.seeking,ready:v.readyState,value:Number(document.querySelector('#seek').value),at:performance.now()};
+      });
       const seek=to=>page.evaluate(t=>{window.__stick();const e=document.querySelector('#seek');e.value=String(t);for(const q of ['input','change'])e.dispatchEvent(new Event(q,{bubbles:true}));},to);
       for(const to of [3,.2]){
-        await seek(to);const seen=new Set(),slider=new Set(),from=Date.now();for(let since=0;Date.now()-from<5000&&(!since||Date.now()-since<600);){const n=await number();seen.add(n);if(Math.abs(n-to*30)>1)since=0;else since||=Date.now();slider.add(await page.evaluate(()=>Number(document.querySelector('#seek').value)));}
-        const n=await number(),jumps=await page.evaluate(()=>window.__stuck.jumps);console.log('INFO',at,'stuck picture: jumps',jumps.join(' '),'pictures seen',[...seen].join(' '));
+        await seek(to);
+        const seen=new Set(),slider=new Set(),deadline=performance.now()+5000;
+        let state,since=null,count=0,settled=false;
+        while(performance.now()<deadline){
+          state=await sample();
+          const {n,jumps,time,seeking,ready,value,at:now}=state;
+          seen.add(n);slider.add(value);
+          const complete=[3,5,7].includes(jumps.length)&&!seeking&&ready>=2&&Math.abs(time-to)<.01&&Math.abs(n-to*30)<=1;
+          if(!complete||count!==jumps.length)since=null;
+          count=jumps.length;
+          if(complete){
+            since??=now;
+            if(now-since>=600&&performance.now()<=deadline){settled=true;break;}
+          }
+        }
+        const {n,jumps}=state;console.log('INFO',at,'stuck picture: jumps',jumps.join(' '),'pictures seen',[...seen].join(' '));
         assert.ok(Math.abs(n-to*30)<=1,at+': the picture stays wrong: '+n);assert.ok([3,5,7].includes(jumps.length),at+': three tries at most: '+jumps);assert.ok(seen.size<=2,at+': the way there and back is visible: '+[...seen]);assert.deepEqual([...slider],[to],at+': the slider moved');
+        assert.ok(settled,at+': no stable return within 5s: '+JSON.stringify(state));
       }
       await seek(4);await page.waitForFunction(()=>window.__stuck.jumps.length>1,null,{polling:5});const time=await page.evaluate(()=>{window.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));return document.querySelector('#player').currentTime;});assert.ok(Math.abs(time-4)<.01,at+': a tap acts at the wrong time '+time);
-      await page.waitForTimeout(900);assert.ok(Math.abs(await number()-120)<=1,at+': wrong picture after a tap');
+      await page.waitForTimeout(900);assert.ok(Math.abs((await sample()).n-120)<=1,at+': wrong picture after a tap');
     }
     // Safari only: the right picture is reported while the way back still runs, and for 0.1 s the detour's one is drawn. After 0.35 s it may be seen, but never stay.
     if(NAME==='WebKit')for(const [silent,old] of [[false,100],[true,100],[false,350]]){
