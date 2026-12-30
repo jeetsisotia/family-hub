@@ -27,6 +27,7 @@ import com.familyhub.app.data.remote.PRIVATE_FLAG
 import com.familyhub.app.data.remote.Rec
 import com.familyhub.app.money.FinanceMonth
 import com.familyhub.app.money.Recategorize
+import com.familyhub.app.money.Ledger
 import com.familyhub.app.ui.AppEnv
 import com.familyhub.app.ui.modules.bool
 import com.familyhub.app.ui.modules.lng
@@ -264,20 +265,61 @@ fun CategoryPickerSheet(
 
 /** "Move 12 transactions to Dining?" with what is left alone. */
 @Composable
-fun ConfirmCategoryPlan(plan: Recategorize.Plan, target: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+fun ConfirmCategoryPlan(env: AppEnv, plan: Recategorize.Plan, target: String, onDismiss: () -> Unit,
+                        onSaved: (Long, Set<String>) -> Unit) {
+    val app = LocalContext.current.applicationContext
+    val saveScope = rememberCoroutineScope()
+    var busy by remember(plan, env.uid, env.familyId) { mutableStateOf(false) }
+    fun save() {
+        if (busy) return
+        if (!canEditMoney(env)) {
+            Toast.makeText(app, "Finance editing is turned off.", Toast.LENGTH_LONG).show()
+            return
+        }
+        busy = true
+        val key = CategoryAudit.key(env.uid, env.familyId)
+        saveScope.launch {
+            val committed = mutableListOf<Recategorize.Change>()
+            var auditAt: Long? = null
+            var interrupted = false
+            try {
+                for (batch in plan.changes.chunked(Recategorize.CHECKED_BATCH)) {
+                    val saved = env.repo.commitReviewedCategories(env.familyId, env.uid, batch.map { it.rec to it.fields })
+                    committed += batch.filter { Ledger.instrumentRouteKey(it.rec) in saved }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                interrupted = true
+            } finally {
+                busy = false
+                if (committed.isNotEmpty()) {
+                    auditAt = CategoryAudit.add(app, key, "${committed.size} to $target", Recategorize.Plan(committed, 0))
+                }
+            }
+            auditAt?.let { onSaved(it, committed.map { c -> Ledger.instrumentRouteKey(c.rec) }.toSet()) }
+            val detail = when {
+                interrupted -> " Check your connection and permissions before retrying."
+                committed.size < plan.count -> " Changed or unavailable entries were skipped."
+                else -> ""
+            }
+            Toast.makeText(app, "Moved ${committed.size} of ${plan.count}.$detail", Toast.LENGTH_LONG).show()
+            onDismiss()
+        }
+    }
     GlassDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!busy) onDismiss() },
         title = { Text(if (plan.count == 0) "Nothing to change" else "Move ${plan.count} ${if (plan.count == 1) "transaction" else "transactions"} to $target?") },
         text = {
             Text(
                 buildString {
-                    if (plan.count > 0) append("Only the category changes. Amounts, dates, accounts, notes and receipts stay as they are. Totals, budgets and Insights update at once. You can undo this from Finance → Categories → Recent changes.")
+                    if (plan.count > 0) append("We check online and skip entries that have changed. Only the category changes. You can undo this from Finance → Categories → Recent changes.")
                     if (plan.skipped > 0) append("\n\n${plan.skipped} left as they are (already in $target, deleted, or a transfer or card payment).")
                 }
             )
         },
-        confirmButton = { if (plan.count > 0) TextButton(onClick = onConfirm) { Text("Move ${plan.count}", fontWeight = FontWeight.Bold) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(if (plan.count > 0) "Cancel" else "OK") } }
+        confirmButton = { if (plan.count > 0) TextButton(enabled = !busy, onClick = { save() }) { Text(if (busy) "Saving…" else "Move ${plan.count}", fontWeight = FontWeight.Bold) } },
+        dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text(if (plan.count > 0) "Cancel" else "OK") } }
     )
 }
 
@@ -287,13 +329,12 @@ fun ConfirmCategoryPlan(plan: Recategorize.Plan, target: String, onDismiss: () -
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ApplyToExistingSheet(env: AppEnv, category: String, kind: FinanceMonth.Kind, onDismiss: () -> Unit) {
-    val ctx = LocalContext.current
     val expenses = env.data["expenses"].orEmpty()
     var query by remember { mutableStateOf("") }
     var onlyUncat by remember { mutableStateOf(true) }
     var period by remember { mutableStateOf("All time") }
-    var picked by remember { mutableStateOf(setOf<String>()) }
-    var confirm by remember { mutableStateOf<Recategorize.Plan?>(null) }
+    var picked by remember(env.uid, env.familyId, category, kind) { mutableStateOf(setOf<String>()) }
+    var confirm by remember(env.uid, env.familyId, category, kind) { mutableStateOf<Recategorize.Plan?>(null) }
     val now = remember { System.currentTimeMillis() }
     val range = when (period) {
         "This month" -> FinanceMonth.month(now)
@@ -302,6 +343,7 @@ fun ApplyToExistingSheet(env: AppEnv, category: String, kind: FinanceMonth.Kind,
     }
     val shown = remember(expenses, query, onlyUncat, period, kind, category) {
         Recategorize.eligible(expenses, kind, range.from, range.to, query, onlyUncat, exclude = category)
+            .distinctBy { Ledger.instrumentRouteKey(it) }
     }
     val fmt = remember { SimpleDateFormat("d MMM yyyy", Locale.getDefault()) }
     GlassBottomSheet(onDismissRequest = onDismiss) {
@@ -323,13 +365,13 @@ fun ApplyToExistingSheet(env: AppEnv, category: String, kind: FinanceMonth.Kind,
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("${shown.size} shown · ${picked.size} selected", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                TextButton(onClick = { picked = picked + shown.map { it.str("id") } }, enabled = shown.isNotEmpty()) { Text("Select all shown") }
+                TextButton(onClick = { picked = picked + shown.map { Ledger.instrumentRouteKey(it) } }, enabled = shown.isNotEmpty()) { Text("Select all shown") }
                 if (picked.isNotEmpty()) TextButton(onClick = { picked = emptySet() }) { Text("Clear") }
             }
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 380.dp)) {
                 if (shown.isEmpty()) item { Text("No matching transactions.", Modifier.padding(16.dp)) }
-                items(shown, key = { it.str("id") }) { r ->
-                    val id = r.str("id")
+                items(shown, key = { Ledger.instrumentRouteKey(it) }) { r ->
+                    val id = Ledger.instrumentRouteKey(r)
                     Row(
                         Modifier.fillMaxWidth().clickable { picked = if (id in picked) picked - id else picked + id }.padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -348,16 +390,16 @@ fun ApplyToExistingSheet(env: AppEnv, category: String, kind: FinanceMonth.Kind,
                 }
             }
             Button(
-                onClick = { confirm = Recategorize.forIds(expenses, picked, category) },
+                onClick = { confirm = Recategorize.forRoutes(expenses, picked, category) },
                 enabled = picked.isNotEmpty(),
                 modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)
             ) { Text(if (picked.isEmpty()) "Select transactions" else "Apply to ${picked.size}") }
         }
     }
     confirm?.let { p ->
-        ConfirmCategoryPlan(p, category, { confirm = null }) {
-            confirm = null
-            applyCategoryPlan(env, ctx, p, "${p.count} to $category") { if (it != null) onDismiss() }
+        ConfirmCategoryPlan(env, p, category, { confirm = null }) { _, saved ->
+            picked = picked - saved
+            if (picked.isEmpty()) onDismiss()
         }
     }
 }

@@ -181,6 +181,11 @@ object FinanceActions {
         } catch (e: TimeoutCancellationException) {
             throw IllegalStateException("Not confirmed: the server could not be reached. Check Finance before trying again.")
         } catch (e: Exception) {
+            if (e is com.google.firebase.firestore.FirebaseFirestoreException &&
+                e.code in setOf(com.google.firebase.firestore.FirebaseFirestoreException.Code.UNAVAILABLE,
+                    com.google.firebase.firestore.FirebaseFirestoreException.Code.DEADLINE_EXCEEDED)) {
+                throw IllegalStateException("Not confirmed: the server could not be reached. Check Finance before trying again.")
+            }
             CategoryAudit.markUndone(ctx, CategoryAudit.key(env.uid, env.familyId), at)
             throw IllegalStateException("Not saved: " + (e.message ?: "the server refused the change").take(120))
         }
