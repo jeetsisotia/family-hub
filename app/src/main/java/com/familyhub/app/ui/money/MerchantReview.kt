@@ -58,7 +58,7 @@ fun MerchantCategoryReview(
     val rows = remember(original, category) { MerchantRecategorize.rows(original, all, category, deleted) }
     var mode by remember { mutableStateOf(if (rows.any { it.uncategorised }) Mode.UNCATEGORISED else Mode.ONLY_THIS) }
     var selected by remember { mutableStateOf(MerchantRecategorize.defaultSelection(rows, mode)) }
-    var rememberRule by remember { mutableStateOf(canRemember) }
+    var rememberRule by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var period by remember { mutableStateOf("all") }
     var sort by remember { mutableStateOf("new") }
@@ -173,22 +173,45 @@ fun MerchantCategoryReview(
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text("Use \"$category\" for $name?", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                                     Text(when {
-                                        rows.isEmpty() -> "No other $name transactions."
+                                        rows.isEmpty() -> "No other payments from $name were found. You can change this payment only."
                                         else -> "${rows.size} other $name transaction${if (rows.size == 1) "" else "s"}: ${rows.count { it.uncategorised }} without a category, " +
                                             "${rows.count { it.alreadyCorrect }} already $category, ${rows.count { it.manual && !it.alreadyCorrect }} with a category you chose."
                                     }, style = MaterialTheme.typography.bodySmall)
                                     if (originalSaved) Text("This transaction is already saved as $category.", style = MaterialTheme.typography.labelSmall)
-                                    Column {
-                                        listOf(Mode.ONLY_THIS to "Only this transaction", Mode.UNCATEGORISED to "All uncategorised from $name",
-                                            Mode.ALL_ELIGIBLE to "All eligible from $name (keeps the ones you chose)", Mode.SELECTED to "Let me pick").forEach { (m, l) ->
-                                            Row(Modifier.fillMaxWidth().clickable { mode = m; selected = MerchantRecategorize.defaultSelection(rows, m) }, verticalAlignment = Alignment.CenterVertically) {
-                                                RadioButton(selected = mode == m, onClick = { mode = m; selected = MerchantRecategorize.defaultSelection(rows, m) }); Text(l, style = MaterialTheme.typography.bodyMedium)
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        if (rows.isEmpty()) {
+                                            Row(Modifier.fillMaxWidth().clickable { mode = Mode.ONLY_THIS; selected = emptySet() }, verticalAlignment = Alignment.CenterVertically) {
+                                                RadioButton(selected = true, onClick = { mode = Mode.ONLY_THIS; selected = emptySet() })
+                                                Column(Modifier.weight(1f)) {
+                                                    Text("Just this payment", style = MaterialTheme.typography.bodyMedium)
+                                                    Text("Only this payment will use $category.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                }
+                                            }
+                                        } else {
+                                            Text("Which payments should use $category?", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                                            val choices = listOf(
+                                                Triple(Mode.ONLY_THIS, "Just this payment", "Change only the payment you opened."),
+                                                Triple(Mode.UNCATEGORISED, "Payments without a category", "Change only matching payments that do not have a category yet."),
+                                                Triple(Mode.ALL_ELIGIBLE, "All matching payments", "Also change automatic categories. Your own category choices stay as they are."),
+                                                Triple(Mode.SELECTED, "Let me choose", "Pick exactly which matching payments to change.")
+                                            )
+                                            choices.forEach { (m, label, help) ->
+                                                Row(Modifier.fillMaxWidth().clickable { mode = m; selected = MerchantRecategorize.defaultSelection(rows, m) }.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                    RadioButton(selected = mode == m, onClick = { mode = m; selected = MerchantRecategorize.defaultSelection(rows, m) })
+                                                    Column(Modifier.weight(1f)) {
+                                                        Text(label, style = MaterialTheme.typography.bodyMedium)
+                                                        Text(help, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                    }
+                                                }
                                             }
                                         }
                                     }
-                                    if (canRemember) Row(Modifier.fillMaxWidth().clickable { rememberRule = !rememberRule }, verticalAlignment = Alignment.CenterVertically) {
-                                        Checkbox(checked = rememberRule, onCheckedChange = { rememberRule = it })
-                                        Text("Remember $category for new $name transactions from SMS and statements", style = MaterialTheme.typography.bodySmall)
+                                    if (canRemember) Column {
+                                        Row(Modifier.fillMaxWidth().clickable { rememberRule = !rememberRule }, verticalAlignment = Alignment.CenterVertically) {
+                                            Checkbox(checked = rememberRule, onCheckedChange = { rememberRule = it })
+                                            Text("Automatically use $category for future $name payments", style = MaterialTheme.typography.bodySmall)
+                                        }
+                                        Text("You can change this later in Category rules.", Modifier.padding(start = 48.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                     if (showRows) {
                                         GlassInputField(value = query, onValueChange = { query = it.take(40) }, singleLine = true, label = { Text("Search these transactions") }, modifier = Modifier.fillMaxWidth())
