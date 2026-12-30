@@ -459,9 +459,18 @@ fun FinanceDashboard(env: AppEnv) {
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 item {
-                    SegmentedControl(listOf("Personal", "Family (shared)"), if (familyView) "Family (shared)" else "Personal", {
-                        Space.set(context, it == "Family (shared)")
-                    })
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        SegmentedControl(listOf("Personal", "Family (shared)"), if (familyView) "Family (shared)" else "Personal", {
+                            Space.set(context, it == "Family (shared)")
+                        })
+                        Text(
+                            if (familyView) "Showing transactions shared with your family."
+                            else "Showing your personal transactions.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 4.dp)
+                        )
+                    }
                 }
                 item { MonthBar(offset, { offset = it }, monthTitle(range)) }
                 // Reconciliation and accounting checks for the selected space.
@@ -470,7 +479,10 @@ fun FinanceDashboard(env: AppEnv) {
                         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Outlined.FactCheck, null, tint = Color(0xFFFF9F0A))
                             Spacer(Modifier.width(10.dp))
-                            Text("Review transactions", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("Check for mistakes", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                Text("Find payments that may need fixing.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                             if (accIssues > 0) Text(accIssues.toString(), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                         }
                     }
@@ -478,7 +490,8 @@ fun FinanceDashboard(env: AppEnv) {
                 item {
                     GlassCard(modifier = Modifier.fillMaxWidth(), strong = true) {
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("Balance this month", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
+                            Text("Income minus expenses", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
+                            Text("Money left after this month's spending.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(rupees(v.balance), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold,
                                 color = if (v.balance < 0) Red else Color.Unspecified)
                             Row {
@@ -517,7 +530,7 @@ fun FinanceDashboard(env: AppEnv) {
                         Text("Add transaction")
                     }
                 }
-                item { SectionHeader("Top categories", "Insights") { env.navigate("insights") } }
+                item { SectionHeader("Where your money goes", "See details") { env.navigate("insights") } }
                 item {
                     GlassCard(modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(vertical = 6.dp)) {
@@ -544,11 +557,11 @@ fun FinanceDashboard(env: AppEnv) {
                     }
                 }
                 // Open the list in the space and month shown here (the same route the category rows use), so it holds exactly these entries.
-                item { SectionHeader("Latest", "View all") { env.navigate("transactions_category:${if (familyView) "family" else "personal"}:$offset:") } }
+                item { SectionHeader("Recent transactions", "View all") { env.navigate("transactions_category:${if (familyView) "family" else "personal"}:$offset:") } }
                 item {
                     GlassCard(modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(vertical = 4.dp)) {
-                            if (v.latest.isEmpty()) Text("No entries this month.", modifier = Modifier.padding(12.dp))
+                            if (v.latest.isEmpty()) Text("No transactions this month yet.", modifier = Modifier.padding(12.dp))
                             v.latest.forEach { r -> TxLine(r, items) { open = r } }
                         }
                     }
