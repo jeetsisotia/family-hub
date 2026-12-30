@@ -25,7 +25,7 @@ export function primaryTabFor(route) {
 // Use familiar web and Android names in both entry points.
 export const appSearchNames = {
   ai:"assistant ask sarah", chat:"messages family chat calls", plan:"calendar planner reminders",
-  trips:"travel trips", outdoor:"gps walking running route location", studio:"photo image editing studio", products:"wishlist saved products", docs:"documents renewals",
+  trips:"travel trips", outdoor:"gps walking running route location", studio:"photo image editing video video editor movie editing studio", products:"wishlist saved products", docs:"documents renewals",
   tasks:"tasks shopping", tools:"utilities everyday tools", money:"finance money",
   notes:"private notes", learning:"learn flashcards study"
 };
