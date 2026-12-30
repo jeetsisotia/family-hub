@@ -47,6 +47,17 @@ fun main() {
     val future = orig + ("updatedAt" to 50L)
     check("Category write advances a future revision despite clock skew",
         Recategorize.forIds(listOf(future), setOf("o"), "Dining", 3L).changes.single().fields["updatedAt"] == 51L)
+    val twins = listOf(family, written)
+    val mine = Ledger.instrumentRouteKey(written)
+    val shared = Ledger.instrumentRouteKey(family)
+    check("Manual category selection keeps only the personal row",
+        Recategorize.forRoutes(twins, setOf(mine), "Travel").changes.single().rec == written)
+    check("Select all includes both scopes with the same ID",
+        Recategorize.forRoutes(twins, setOf(mine, shared), "Travel").count == 2)
+    check("A missing personal selection never falls through to family",
+        Recategorize.forRoutes(listOf(family), setOf(mine), "Travel").skipped == 1)
+    check("Ambiguous selections are skipped",
+        Recategorize.forRoutes(twins + written, setOf(mine), "Travel").skipped == 1)
     val restored = restore(written, family).single()
     check("Undo restores the exact previous fields with a fresh timestamp", restored.first == written &&
         restored.second == personal.undo + ("updatedAt" to 9L))

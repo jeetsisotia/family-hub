@@ -123,6 +123,17 @@ object Recategorize {
             )
         )
 
+    /** Personal and family documents may share an ID. Never substitute one for a missing selection. */
+    fun forRoutes(records: List<Map<String, Any?>>, routes: Set<String>, category: String, now: Long = System.currentTimeMillis()): Plan {
+        val scoped = records.groupBy { Ledger.instrumentRouteKey(it) }
+        val changes = routes.mapNotNull { route ->
+            val row = scoped[route]?.singleOrNull() ?: return@mapNotNull null
+            val key = id(row)?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            forIds(listOf(row), setOf(key), category, now).changes.singleOrNull()
+        }
+        return Plan(changes, routes.size - changes.size)
+    }
+
     /** Moves the chosen entries ([ids]) to [category]. */
     fun forIds(records: List<Map<String, Any?>>, ids: Set<String>, category: String, now: Long = System.currentTimeMillis()): Plan {
         val target = category.trim()

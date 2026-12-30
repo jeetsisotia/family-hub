@@ -52,3 +52,6 @@ commit b51d0224c6d796db032a8c628b97bc9cac63463e  # W105-W107; exact diff read by
 commit dff8196440be153f15d6fb333104eb40816ff809  # W110 integrated Studio source; exact diff approved by aria_review and grip_second_review, owner-authorized #172, 28 Dec 2026
 commit 02e6e82776c32ce98a6b78005eac5240eee64295  # A15 safe category undo reviewed by ChatGPT Primary and independent QA, owner-authorized #172, 29 Dec 2026
 commit c857089d08b353999f6570c54dc8012304b683a0  # A15 remote category checks reviewed by ChatGPT Primary and independent QA, owner-authorized #172, 29 Dec 2026
+commit 3911ad7946f890af914d354aad17495480ea0b23  # A15 scoped manual moves reviewed by ChatGPT Primary and independent QA, owner-authorized #172, 30 Dec 2026
+commit dbf94c8902420485d8e378219750322bda3e52d9  # Firestore test tar update reviewed by ChatGPT Primary and independent QA, owner-authorized #172, 30 Dec 2026
+commit 8553e74525292536483bd75d14101843869a7f8b  # AI category fixture reviewed by ChatGPT Primary and independent QA, owner-authorized #172, 30 Dec 2026
