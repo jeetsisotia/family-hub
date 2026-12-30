@@ -171,23 +171,23 @@ fun FamilyScreen(
     accessFor?.let { who -> MemberAccessSheet(who, onDismiss = { accessFor = null }) { perms -> accessFor = null; onSetAccess(who.uid, perms) } }
     fun isSuper(m: FamilyMember) = m.uid == family.ownerUid || m.role == FamilyRole.OWNER
     fun roleLabel(m: FamilyMember) = when {
-        isSuper(m) -> "Super Admin"
-        m.isAdmin -> "Family Admin"
+        isSuper(m) -> "Family owner"
+        m.isAdmin -> "Family manager"
         else -> "Member"
     }
     var confirmAdmin by remember { mutableStateOf<FamilyMember?>(null) }
     confirmAdmin?.let { who ->
         GlassDialog(
             onDismissRequest = { confirmAdmin = null },
-            title = { Text(if (who.isAdmin) "Remove ${who.name} as Family Admin?" else "Make ${who.name} a Family Admin?") },
+            title = { Text(if (who.isAdmin) "Remove ${who.name} as family manager?" else "Make ${who.name} a family manager?") },
             text = {
                 Text(
-                    if (who.isAdmin) "${who.name} will be a member again: they can add and edit entries, but not approve members, delete for good, reset or restore data."
-                    else "Family Admins can approve and remove members, restore or permanently delete entries, back up, restore and reset family data. Only you can make or remove admins."
+                    if (who.isAdmin) "${who.name} will still be able to add and edit entries, but won't be able to approve members or manage family data."
+                    else "A family manager can approve or remove members and manage family data, including backups and deleted items. Only the family owner can add or remove managers."
                 )
             },
             confirmButton = {
-                TextButton(onClick = { confirmAdmin = null; onSetAdmin(who.uid, !who.isAdmin) }) { Text(if (who.isAdmin) "Remove admin" else "Make admin", fontWeight = FontWeight.Bold) }
+                TextButton(onClick = { confirmAdmin = null; onSetAdmin(who.uid, !who.isAdmin) }) { Text(if (who.isAdmin) "Remove manager" else "Make manager", fontWeight = FontWeight.Bold) }
             },
             dismissButton = { TextButton(onClick = { confirmAdmin = null }) { Text("Cancel") } }
         )
@@ -379,7 +379,7 @@ fun FamilyScreen(
                                     onClick = { menu = false; confirmAdmin = m }
                                 )
                                 if (isAdmin && !m.isAdmin) DropdownMenuItem(
-                                    text = { Text("Access…") },
+                                    text = { Text("Choose what they can access") },
                                     onClick = { menu = false; accessFor = m }
                                 )
                                 if (canRemove) DropdownMenuItem(
@@ -464,6 +464,12 @@ fun SettingsScreen(
     )
     Column(modifier = Modifier.fillMaxSize()) {
         ScreenTopBar(title = "Settings", onBack = onBack)
+        Text(
+            "Choose how SARAH works, what it can access and how your information is saved.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp)
+        )
         val ctx = LocalContext.current
         fun openSystem(action: String) {
             runCatching { ctx.startActivity(Intent(action)) }
@@ -691,7 +697,7 @@ fun SettingsScreen(
 @Composable
 fun MemberAccessSheet(member: FamilyMember, onDismiss: () -> Unit, onSave: (Map<String, String>) -> Unit) {
     val P = com.familyhub.app.family.Permissions
-    val labels = mapOf(P.NONE to "None", P.VIEW to "View only", P.EDIT to "Full")
+    val labels = mapOf(P.NONE to "No access", P.VIEW to "Can view", P.EDIT to "Can view and edit")
     val choice = remember(member.uid) {
         androidx.compose.runtime.mutableStateMapOf<String, String>().apply {
             P.SECTIONS.forEach { put(it.key, member.perms[it.key] ?: P.EDIT) }
@@ -704,8 +710,8 @@ fun MemberAccessSheet(member: FamilyMember, onDismiss: () -> Unit, onSave: (Map<
         ) {
             Text("Access for ${member.name}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
             Text(
-                "None hides a section from ${member.name}. View only lets them read it without changing anything. " +
-                    "The family's security rules enforce this, not just the app. Family Admins always have full access.",
+                "No access hides this section from ${member.name}. Can view lets them read it but not make changes. " +
+                    "Can view and edit lets them make changes. Family managers always have full access.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
             )
@@ -720,9 +726,9 @@ fun MemberAccessSheet(member: FamilyMember, onDismiss: () -> Unit, onSave: (Map<
             }
             Spacer(modifier = Modifier.height(16.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                androidx.compose.material3.TextButton(onClick = { P.SECTIONS.forEach { choice[it.key] = P.EDIT } }) { Text("Full access everywhere") }
+                androidx.compose.material3.TextButton(onClick = { P.SECTIONS.forEach { choice[it.key] = P.EDIT } }) { Text("Allow viewing and editing everywhere") }
                 Spacer(modifier = Modifier.width(8.dp))
-                androidx.compose.material3.Button(onClick = { onSave(choice.filterValues { it != P.EDIT }) }) { Text("Save access") }
+                androidx.compose.material3.Button(onClick = { onSave(choice.filterValues { it != P.EDIT }) }) { Text("Save permissions") }
             }
             Spacer(modifier = Modifier.height(24.dp))
         }
