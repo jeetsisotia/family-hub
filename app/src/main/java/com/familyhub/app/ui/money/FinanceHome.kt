@@ -641,10 +641,10 @@ fun TransactionsScreen(
     }
     var adding by remember { mutableStateOf(false) }
     var source by rememberSaveable { mutableStateOf(if (preset == "untagged") UNTAGGED else "") }
-    var selected by remember { mutableStateOf(setOf<String>()) }
-    var pickFor by remember { mutableStateOf(false) }
-    var pickPaid by remember { mutableStateOf(false) }
-    var plan by remember { mutableStateOf<Pair<com.familyhub.app.money.Recategorize.Plan, String>?>(null) }
+    var selected by remember(env.uid, env.familyId, familyView) { mutableStateOf(setOf<String>()) }
+    var pickFor by remember(env.uid, env.familyId, familyView) { mutableStateOf(false) }
+    var pickPaid by remember(env.uid, env.familyId, familyView) { mutableStateOf(false) }
+    var plan by remember(env.uid, env.familyId, familyView) { mutableStateOf<Pair<com.familyhub.app.money.Recategorize.Plan, String>?>(null) }
     var lastChange by remember(env.uid, env.familyId) { mutableStateOf<Long?>(null) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val selecting = selected.isNotEmpty()
@@ -731,9 +731,9 @@ fun TransactionsScreen(
     Column(modifier = Modifier.fillMaxSize()) {
         if (selecting) {
             ScreenTopBar(title = "${selected.size} selected", onBack = { selected = emptySet() }, compact = true) {
-                TextButton(onClick = { selected = selected + list.map { it.str("id") } }) { Text("All") }
+                TextButton(onClick = { selected = selected + list.map { Ledger.instrumentRouteKey(it) } }) { Text("All") }
                 TextButton(onClick = { pickPaid = true }) { Text("Paid from") }
-                TextButton(onClick = { tagAction = (expenses.filter { it.str("id") in selected } to null) }) { Text("Tag") }
+                TextButton(onClick = { tagAction = (expenses.filter { Ledger.instrumentRouteKey(it) in selected } to null) }) { Text("Tag") }
                 TextButton(onClick = { pickFor = true }) { Text("Category", fontWeight = FontWeight.SemiBold) }
             }
         } else ScreenTopBar(title = "Transactions", onBack = env.onBack, compact = true) {
@@ -901,7 +901,7 @@ fun TransactionsScreen(
                     GlassCard(modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(vertical = 2.dp)) {
                             rows.forEach { r ->
-                                val id = r.str("id")
+                                val id = Ledger.instrumentRouteKey(r)
                                 TxLine(
                                     r, items,
                                     selected = if (selecting) id in selected else null,
@@ -939,7 +939,7 @@ fun TransactionsScreen(
     }
     if (pickPaid) {
         val scopeP = rememberCoroutineScope()
-        val recs = expenses.filter { it.str("id") in selected && it.str("type") != "TRANSFER" }
+        val recs = expenses.filter { Ledger.instrumentRouteKey(it) in selected && it.str("type") != "TRANSFER" }
         val spaces = recs.map { it[PRIVATE_FLAG] == true }.distinct()
         val funding = env.data["items"].orEmpty().filter { (it[PRIVATE_FLAG] == true) == spaces.singleOrNull() }
         GlassDialog(
@@ -958,12 +958,12 @@ fun TransactionsScreen(
     }
     if (pickFor) CategoryPickerDialog(env, kind, "Move ${selected.size} to…", { pickFor = false }) { cat ->
         pickFor = false
-        plan = com.familyhub.app.money.Recategorize.forIds(expenses, selected, cat) to cat
+        plan = com.familyhub.app.money.Recategorize.forRoutes(expenses, selected, cat) to cat
     }
     plan?.let { (p, cat) ->
-        ConfirmCategoryPlan(p, cat, { plan = null }) {
-            plan = null
-            applyCategoryPlan(env, ctx, p, "${p.count} to $cat") { at -> if (at != null) { lastChange = at; selected = emptySet() } }
+        ConfirmCategoryPlan(env, p, cat, { plan = null }) { at, saved ->
+            lastChange = at
+            selected = selected - saved
         }
     }
     if (tagsOpen) {
