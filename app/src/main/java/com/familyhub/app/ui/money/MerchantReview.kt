@@ -173,7 +173,7 @@ fun MerchantCategoryReview(
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text("Use \"$category\" for $name?", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                                     Text(when {
-                                        rows.isEmpty() -> "No other payments from $name were found. You can change this payment only."
+                                        rows.isEmpty() -> "No other $name transactions were found. Only this transaction can be changed."
                                         else -> "${rows.size} other $name transaction${if (rows.size == 1) "" else "s"}: ${rows.count { it.uncategorised }} without a category, " +
                                             "${rows.count { it.alreadyCorrect }} already $category, ${rows.count { it.manual && !it.alreadyCorrect }} with a category you chose."
                                     }, style = MaterialTheme.typography.bodySmall)
@@ -181,15 +181,15 @@ fun MerchantCategoryReview(
                                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         if (rows.isEmpty()) {
                                             Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-                                                Text("Only this payment can be changed.", style = MaterialTheme.typography.bodyMedium)
+                                                Text("Only this transaction can be changed.", style = MaterialTheme.typography.bodyMedium)
                                             }
                                         } else {
                                             Text("Which payments should use $category?", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                                             val choices = listOf(
-                                                Triple(Mode.ONLY_THIS, "Just this payment", "Change only the payment you opened."),
-                                                Triple(Mode.UNCATEGORISED, "Payments without a category", "Change only matching payments that do not have a category yet."),
-                                                Triple(Mode.ALL_ELIGIBLE, "All matching payments", "Also change automatic categories. Your own category choices stay as they are."),
-                                                Triple(Mode.SELECTED, "Let me choose", "Pick exactly which matching payments to change.")
+                                                Triple(Mode.ONLY_THIS, "Just this one", "Change only the transaction you opened."),
+                                                Triple(Mode.UNCATEGORISED, "Transactions without a category", "Change only matching transactions that do not have a category yet."),
+                                                Triple(Mode.ALL_ELIGIBLE, "All matching transactions", "Also change automatic categories. Categories you chose stay as they are."),
+                                                Triple(Mode.SELECTED, "Let me choose", "Pick exactly which transactions to change.")
                                             )
                                             choices.forEach { (m, label, help) ->
                                                 Row(Modifier.fillMaxWidth().clickable { mode = m; selected = MerchantRecategorize.defaultSelection(rows, m) }.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -263,7 +263,7 @@ fun MerchantCategoryReview(
                                 reviewed = p
                                 stage = "confirm"
                             }) {
-                                Text(if (p.count == 0) "Remember only" else "Review and apply (${p.count})")
+                                Text(if (p.count == 0) "Save for future transactions" else "Review and apply (${p.count})")
                             }
                             TextButton(onClick = onDone) { Text(if (originalSaved) "Done" else "Cancel") }
                         }
@@ -282,7 +282,7 @@ fun MerchantCategoryReview(
                 if (stale) Text("These transactions have changed. Close this review and reopen it to see the latest details.")
                 else if (p.count > 0 && !sync.online) Text("Reconnect to check and apply these changes.")
                 else Text((if (p.count > 0) "${p.count} transaction${if (p.count == 1) "" else "s"} will be checked online before changing to $category. Only the category changes; amounts, dates, accounts and links stay the same. " else "") +
-                    (if (canRemember && rememberRule) "New $name transactions will start as $category." else ""))
+                    (if (canRemember && rememberRule) "Future $name transactions will be categorised as $category automatically." else ""))
             },
             confirmButton = {
                 if (stale) TextButton(onClick = onDone) { Text("Close review") }
@@ -290,7 +290,7 @@ fun MerchantCategoryReview(
                     if (stage != "confirm") return@TextButton
                     if (canRemember && rememberRule) onRemember(merchant, category)
                     if (p.count == 0) { onDone() } else start(p.changes)
-                }) { Text("Apply", fontWeight = FontWeight.Bold) }
+                }) { Text(if (p.count == 0) "Save rule" else "Apply", fontWeight = FontWeight.Bold) }
             },
             dismissButton = { TextButton(onClick = { stage = "choose" }) { Text("Back") } }
         )
