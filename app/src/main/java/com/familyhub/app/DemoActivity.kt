@@ -54,12 +54,12 @@ class DemoActivity : FragmentActivity() {
     /** Debug-only (BuildConfig.DEBUG and store=emulator): lets the QA two-account fixture sign in a second synthetic user, e.g. --es auth_uid qa-user-b. */
     private fun testUid(): String = intent.getStringExtra("auth_uid")?.takeIf { BuildConfig.DEBUG && intent.getStringExtra("store") == "emulator" && Regex("qa-user-[a-z0-9]{1,8}").matches(it) } ?: DemoData.UID
 
-    private fun signInTestUser() {
+    private fun signInTestUser(onReady: () -> Unit = {}) {
         val uid = testUid()
         try {
             val auth = com.google.firebase.auth.FirebaseAuth.getInstance()
             auth.useEmulator("10.0.2.2", 9099)
-            if (auth.currentUser?.uid == uid) return
+            if (auth.currentUser?.uid == uid) { onReady(); return }
             fun b64(json: String) = android.util.Base64.encodeToString(json.toByteArray(),
                 android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP)
             val now = System.currentTimeMillis() / 1000
@@ -69,7 +69,7 @@ class DemoActivity : FragmentActivity() {
                     """"sub":"firebase-auth-emulator@example.com","uid":"$uid"}"""
             ) + "."
             auth.signInWithCustomToken(token)
-                .addOnSuccessListener { android.util.Log.i("DemoActivity", "test sign-in ok: ${it.user?.uid}") }
+                .addOnSuccessListener { android.util.Log.i("DemoActivity", "test sign-in ok: ${it.user?.uid}"); if (it.user?.uid == uid) onReady() }
                 .addOnFailureListener { android.util.Log.w("DemoActivity", "test sign-in failed: ${it.message}") }
         } catch (e: Exception) { android.util.Log.w("DemoActivity", "auth emulator: ${e.message}") }
     }
@@ -105,7 +105,21 @@ class DemoActivity : FragmentActivity() {
         // Test runs only: "auth=emulator" signs the synthetic demo user into a local Firebase Auth emulator on the test
         // computer (10.0.2.2:9099), so flows that require a signed-in account (bank-alert import) can be checked end to
         // end. The emulator accepts an unsigned token; no real account, key or Google sign-in is involved.
-        if (store == "emulator" && intent.getStringExtra("auth") == "emulator") signInTestUser()
+        val categoryTest = BuildConfig.DEBUG && intent.getStringExtra("route") == "ai_recat" &&
+            intent.getStringExtra("auth") == "emulator" && (store == "emulator" || store == "offline")
+        val categoryReady = androidx.compose.runtime.mutableStateOf(!categoryTest)
+        if (categoryTest) {
+            val db = com.google.firebase.firestore.FirebaseFirestore.getInstance()
+            val port = if (store == "emulator") 8080 else 9
+            check(db.firestoreSettings.host == "10.0.2.2:$port" && !db.firestoreSettings.isSslEnabled)
+            signInTestUser {
+                if (store == "offline") categoryReady.value = true
+                else db.collection("users").document(DemoData.UID)
+                    .set(mapOf("activeFamilyId" to DemoData.FAMILY), com.google.firebase.firestore.SetOptions.merge())
+                    .addOnSuccessListener { categoryReady.value = true }
+                    .addOnFailureListener { android.util.Log.w("DemoActivity", "Test family seed failed", it) }
+            }
+        } else if (store == "emulator" && intent.getStringExtra("auth") == "emulator") signInTestUser()
         super.onCreate(savedInstanceState)
         val widgetFixture = if (BuildConfig.DEBUG && store == "emulator" && intent.getStringExtra("auth") == "emulator") intent.getStringExtra("widget_fixture") else null
         if (BuildConfig.DEBUG && widgetFixture == "shopping" && testUid() == "qa-user-w") {
@@ -180,7 +194,7 @@ class DemoActivity : FragmentActivity() {
                 val scope = rememberCoroutineScope()
                 val baseEnv = androidx.compose.runtime.remember { DemoData.env(recordRepository, familyRepository, scope, testUid()) }
                 // With the test database, Finance entries come live from it (the same listener the app uses).
-                val liveExpenses = if (store == "emulator") DemoStore.liveExpenses(recordRepository, baseEnv) else null
+                val liveExpenses = if (store == "emulator" && categoryReady.value) DemoStore.liveExpenses(recordRepository, baseEnv, categoryTest) else null
                 val liveItems = if (liveModules) DemoStore.liveItems() else null      // Health follows the test database too
                 val previewRoutes = androidx.compose.runtime.remember {
                     androidx.compose.runtime.mutableStateListOf(initialRoute)
@@ -358,6 +372,8 @@ class DemoActivity : FragmentActivity() {
                             route == "universal" -> com.familyhub.app.ui.ai.UniversalChatScreen(env)
                             route == "universal_connected" -> com.familyhub.app.ui.ai.UniversalChatScreen(env, previewConnected = true)
                             // The assistant changing a transaction's category, with the real Finance row for it below.
+                            route == "ai_recat" && categoryTest && (!categoryReady.value ||
+                                (store == "emulator" && liveExpenses.isNullOrEmpty())) -> Unit
                             route == "ai_recat" -> Column(Modifier.fillMaxSize()) {
                                 Box(Modifier.weight(1f)) { AssistantScreen(env, autoAsk = ask) }
                                 DemoStore.FinanceRows(env, store)
@@ -731,14 +747,14 @@ object DemoStore {
 
     /** Seeds the sample Finance entries into the empty test database once, then follows them live. */
     @Composable
-    fun liveExpenses(repo: RecordRepository, env: AppEnv): List<Rec> {
+    fun liveExpenses(repo: RecordRepository, env: AppEnv, waitForLive: Boolean = false): List<Rec> {
         val start = env.data["expenses"].orEmpty()
-        val state = androidx.compose.runtime.produceState(initialValue = start) {
+        val state = androidx.compose.runtime.produceState<List<Rec>>(initialValue = if (waitForLive) emptyList() else start) {
             try {
                 if (repo.fetchFromServer(DemoData.FAMILY, DemoData.UID, "expenses").isEmpty()) {
                     start.forEach { r -> repo.saveScoped(DemoData.FAMILY, DemoData.UID, "expenses", mapOf("id" to r["id"], PRIVATE_FLAG to (r[PRIVATE_FLAG] == true)), r, r[PRIVATE_FLAG] == true) }
                 }
-                // This fixture has no signed-in account. Only its explicitly selected debug emulator feeds it.
+                // Only the explicitly selected debug emulator feeds this fixture.
                 // Both scopes, like the real app: Family (families/<id>/expenses) and Personal (users/<uid>/expenses).
                 val db = com.google.firebase.firestore.FirebaseFirestore.getInstance()
                 var family: List<Rec>? = null
