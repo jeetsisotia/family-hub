@@ -105,7 +105,17 @@ class DemoActivity : FragmentActivity() {
         // Test runs only: "auth=emulator" signs the synthetic demo user into a local Firebase Auth emulator on the test
         // computer (10.0.2.2:9099), so flows that require a signed-in account (bank-alert import) can be checked end to
         // end. The emulator accepts an unsigned token; no real account, key or Google sign-in is involved.
-        if (store == "emulator" && intent.getStringExtra("auth") == "emulator") signInTestUser()
+        val categoryTest = BuildConfig.DEBUG && intent.getStringExtra("route") == "ai_recat" &&
+            intent.getStringExtra("auth") == "emulator" && (store == "emulator" || store == "offline")
+        if (categoryTest || (store == "emulator" && intent.getStringExtra("auth") == "emulator")) signInTestUser()
+        if (categoryTest && store == "emulator") {
+            val db = com.google.firebase.firestore.FirebaseFirestore.getInstance()
+            // Seed only the synthetic account and only on the local emulator. Never seed the offline case.
+            check(db.firestoreSettings.host == "10.0.2.2:8080" && !db.firestoreSettings.isSslEnabled)
+            db.collection("users").document(DemoData.UID)
+                .set(mapOf("activeFamilyId" to DemoData.FAMILY), com.google.firebase.firestore.SetOptions.merge())
+                .addOnFailureListener { android.util.Log.w("DemoActivity", "Test family seed failed", it) }
+        }
         super.onCreate(savedInstanceState)
         val widgetFixture = if (BuildConfig.DEBUG && store == "emulator" && intent.getStringExtra("auth") == "emulator") intent.getStringExtra("widget_fixture") else null
         if (BuildConfig.DEBUG && widgetFixture == "shopping" && testUid() == "qa-user-w") {
@@ -738,7 +748,7 @@ object DemoStore {
                 if (repo.fetchFromServer(DemoData.FAMILY, DemoData.UID, "expenses").isEmpty()) {
                     start.forEach { r -> repo.saveScoped(DemoData.FAMILY, DemoData.UID, "expenses", mapOf("id" to r["id"], PRIVATE_FLAG to (r[PRIVATE_FLAG] == true)), r, r[PRIVATE_FLAG] == true) }
                 }
-                // This fixture has no signed-in account. Only its explicitly selected debug emulator feeds it.
+                // Only the explicitly selected debug emulator feeds this fixture.
                 // Both scopes, like the real app: Family (families/<id>/expenses) and Personal (users/<uid>/expenses).
                 val db = com.google.firebase.firestore.FirebaseFirestore.getInstance()
                 var family: List<Rec>? = null
