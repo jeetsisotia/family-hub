@@ -697,7 +697,7 @@ fun SettingsScreen(
 @Composable
 fun MemberAccessSheet(member: FamilyMember, onDismiss: () -> Unit, onSave: (Map<String, String>) -> Unit) {
     val P = com.familyhub.app.family.Permissions
-    val labels = mapOf(P.NONE to "No access", P.VIEW to "Can view", P.EDIT to "Can view and edit")
+    val labels = mapOf(P.NONE to "No access", P.VIEW to "View only", P.EDIT to "View & edit")
     val choice = remember(member.uid) {
         androidx.compose.runtime.mutableStateMapOf<String, String>().apply {
             P.SECTIONS.forEach { put(it.key, member.perms[it.key] ?: P.EDIT) }
@@ -710,8 +710,8 @@ fun MemberAccessSheet(member: FamilyMember, onDismiss: () -> Unit, onSave: (Map<
         ) {
             Text("Access for ${member.name}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
             Text(
-                "No access hides this section from ${member.name}. Can view lets them read it but not make changes. " +
-                    "Can view and edit lets them make changes. Family managers always have full access.",
+                "No access hides this section from ${member.name}. View only lets them read it without making changes. " +
+                    "View & edit lets them make changes. Family managers always have full access.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
             )
@@ -726,9 +726,9 @@ fun MemberAccessSheet(member: FamilyMember, onDismiss: () -> Unit, onSave: (Map<
             }
             Spacer(modifier = Modifier.height(16.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                androidx.compose.material3.TextButton(onClick = { P.SECTIONS.forEach { choice[it.key] = P.EDIT } }) { Text("Allow viewing and editing everywhere") }
+                androidx.compose.material3.TextButton(onClick = { P.SECTIONS.forEach { choice[it.key] = P.EDIT } }) { Text("Let them view and edit all sections") }
                 Spacer(modifier = Modifier.width(8.dp))
-                androidx.compose.material3.Button(onClick = { onSave(choice.filterValues { it != P.EDIT }) }) { Text("Save permissions") }
+                androidx.compose.material3.Button(onClick = { onSave(choice.filterValues { it != P.EDIT }) }) { Text("Save choices") }
             }
             Spacer(modifier = Modifier.height(24.dp))
         }
