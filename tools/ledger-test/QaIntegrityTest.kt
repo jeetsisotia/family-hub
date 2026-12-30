@@ -44,6 +44,13 @@ fun main() {
     val rest = MR.remaining(bigPlan, fresh, "Dining")
     check("Retry after partial failure writes only what is left (nothing twice)", rest.size == 1203 - half.size && rest.none { it.rec["id"] in half }, rest.size)
     val deleted = fresh.map { if (it["id"] == "x700") it + ("isDeleted" to true) else it }
+    check("Retry skips tombstones", MR.remaining(bigPlan, deleted, "Dining").none { it.rec["id"] == "x700" })
+    val newer = fresh.map { if (it["id"] == "x700") it + mapOf("category" to "Travel", "categoryConfirmed" to true) else it }
+    val safeRetry = MR.remaining(bigPlan, newer, "Dining")
+    check("Retry preserves a newer manual choice and still writes unchanged rows",
+        safeRetry == rest.filterNot { it.rec["id"] == "x700" } && safeRetry.size == rest.size - 1)
+    val moved = fresh.map { if (it["id"] == "x700") it + ("_private" to true) else it }
+    check("Retry never follows a transaction into another scope", MR.remaining(bigPlan, moved, "Dining").none { it.rec["id"] == "x700" })
     check("Retry skips an entry deleted meanwhile", MR.remaining(bigPlan, fresh.filter { it["id"] != "x700" }, "Dining").none { it.rec["id"] == "x700" })
     check("transfers and card repayments are not eligible", !MR.eligible(t("t1", "Other", 1.0, type = "TRANSFER")) && !MR.eligible(t("t2", "Other", 1.0, type = "CARD_PAYMENT")))
     check("blank merchant is not eligible", !MR.eligible(t("t3", "Other", 1.0, title = "   ")))
