@@ -386,7 +386,7 @@ jobs:
           seen() { if grep -q "$1" "shots/$2.xml"; then r=PASS; else r=FAIL; fi; echo "CHECK $3: $r"; echo "CHECK $3: $r" >> shots/checks.txt; }
           notseen() { if [ -s "shots/$2.xml" ] && ! grep -q "$1" "shots/$2.xml"; then r=PASS; else r=FAIL; fi; echo "CHECK $3: $r"; echo "CHECK $3: $r" >> shots/checks.txt; }
           ASK="Change_the_category_of_Swiggy_order_from_Meghana_Foods_to_Shopping"
-          recat() { adb shell am start -W -n $PKG/.DemoActivity --es route ai_recat --es store "$1" --es ask "$2" >/dev/null 2>&1; sleep "$3"; }
+          recat() { adb shell am start -W -n $PKG/.DemoActivity --es route ai_recat --es auth emulator --es store "$1" --es ask "$2" >/dev/null 2>&1; sleep "$3"; }
           echo "==== AI category change (test database) ===="
           recat emulator "$ASK" 30
           shot demo_ai_recat_1_confirm; screen_text ai_recat_1
@@ -1031,16 +1031,18 @@ jobs:
           bash -n shard.sh
           echo "Shard ${{ matrix.shard }} of 5: $(wc -l < shard.sh) lines"
 
-      - name: Start a local Firestore emulator (test database for the AI category check, no real data)
+      - name: Start local Firestore and Auth emulators for the AI category check
         run: |
           grep -q 'ai_recat' shard.sh || { echo "This shard does not use the test database."; exit 0; }
           mkdir -p fsemu && cd fsemu
-          echo '{"emulators":{"firestore":{"host":"0.0.0.0","port":8080}}}' > firebase.json
+          echo '{"emulators":{"firestore":{"host":"127.0.0.1","port":8080},"auth":{"host":"127.0.0.1","port":9099}}}' > firebase.json
           npm install -g firebase-tools@13.29.1 >/dev/null 2>&1
           java -version 2>&1 | head -1
-          nohup firebase emulators:start --only firestore --project demo-familyhub > ../fsemu.log 2>&1 &
+          nohup firebase emulators:start --only firestore,auth --project demo-familyhub > ../fsemu.log 2>&1 &
           for i in $(seq 1 60); do curl -s localhost:8080 >/dev/null && break; sleep 2; done
-          curl -s localhost:8080 >/dev/null && echo "Firestore emulator is up" || (echo "Firestore emulator did not start"; tail -30 ../fsemu.log)
+          curl -s localhost:8080 >/dev/null || { echo "Firestore emulator did not start"; tail -30 ../fsemu.log; exit 1; }
+          for i in $(seq 1 30); do curl -s localhost:9099 >/dev/null && break; sleep 2; done
+          curl -s localhost:9099 >/dev/null || { echo "Auth emulator did not start"; tail -30 ../fsemu.log; exit 1; }
 
       - name: Run app on emulator
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
