@@ -180,12 +180,8 @@ fun MerchantCategoryReview(
                                     if (originalSaved) Text("This transaction is already saved as $category.", style = MaterialTheme.typography.labelSmall)
                                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         if (rows.isEmpty()) {
-                                            Row(Modifier.fillMaxWidth().clickable { mode = Mode.ONLY_THIS; selected = emptySet() }, verticalAlignment = Alignment.CenterVertically) {
-                                                RadioButton(selected = true, onClick = { mode = Mode.ONLY_THIS; selected = emptySet() })
-                                                Column(Modifier.weight(1f)) {
-                                                    Text("Just this payment", style = MaterialTheme.typography.bodyMedium)
-                                                    Text("Only this payment will use $category.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                                }
+                                            Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                                                Text("Only this payment can be changed.", style = MaterialTheme.typography.bodyMedium)
                                             }
                                         } else {
                                             Text("Which payments should use $category?", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
