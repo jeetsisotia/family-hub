@@ -26,6 +26,27 @@ object Recategorize {
     fun categorisable(r: Map<String, Any?>): Boolean =
         Ledger.live(r) && Ledger.type(r) !in setOf("TRANSFER", "CARD_PAYMENT")
 
+    // Android Firestore reads transaction documents sequentially. Bound each round of checks.
+    const val CHECKED_BATCH = 25
+
+    /** Fail closed on missing or changed records, even if another client did not update the timestamp. */
+    fun matchesReview(reviewed: Map<String, Any?>, server: Map<String, Any?>?): Boolean =
+        !(reviewed["id"] as? String).isNullOrBlank() && reviewed == server && categorisable(reviewed)
+
+    /** Compare the scoped row and every field we wrote against the latest local snapshot.
+     * Reject ambiguous routes, including duplicate listener rows during a refresh. */
+    fun safeUndo(changes: List<Change>, current: List<Map<String, Any?>>, now: Long = System.currentTimeMillis()):
+        List<Pair<Map<String, Any?>, Map<String, Any?>>> {
+        val byRoute = current.groupBy { Ledger.instrumentRouteKey(it) }
+        return changes.mapNotNull { change ->
+            if ((change.rec["id"] as? String).isNullOrBlank()) return@mapNotNull null
+            val row = byRoute[Ledger.instrumentRouteKey(change.rec)]?.singleOrNull() ?: return@mapNotNull null
+            val stamp = change.fields["updatedAt"] as? Long ?: return@mapNotNull null
+            if (!categorisable(row) || change.fields.any { (key, value) -> row[key] != value }) return@mapNotNull null
+            row to (change.undo + ("updatedAt" to maxOf(now, stamp + 1)))
+        }
+    }
+
     /** Values that mean "no category" (blank, placeholders and legacy markers). "Other" is a real category. */
     private val MISSING = setOf("", "none", "null", "undefined", "uncategorised", "uncategorized", "-", "n/a", "na")
 
@@ -93,7 +114,7 @@ object Recategorize {
     private fun change(r: Map<String, Any?>, category: String, now: Long): Change =
         Change(
             rec = r,
-            fields = mapOf("category" to category, "subcategory" to "None", "categoryConfirmed" to true, "updatedAt" to now),
+            fields = mapOf("category" to category, "subcategory" to "None", "categoryConfirmed" to true, "updatedAt" to maxOf(now, ((r["updatedAt"] as? Long) ?: 0L) + 1)),
             undo = mapOf(
                 "category" to (r["category"] as? String),
                 "subcategory" to (r["subcategory"] as? String),

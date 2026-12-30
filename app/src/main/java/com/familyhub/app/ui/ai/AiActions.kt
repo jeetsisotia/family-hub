@@ -594,7 +594,7 @@ object AiActionStore {
         put("c", a.category); put("me", a.method); put("ac", a.account); put("p", a.payee); put("mb", a.member); put("r", a.repeat)
         put("pv", a.private); put("sv", a.service); put("q", a.query); put("pl", a.place); put("col", a.collection)
         put("s", if (a.state in setOf("added", "undone")) a.state else "expired"); put("e", a.error)
-        if (a.isExpenseCreation()) put("ea", a.attemptId)
+        if (a.isExpenseCreation() || (a.kind == FinanceActions.KIND && a.undoAt != null)) put("ea", a.attemptId)
         a.created?.let {
             put("cc", it.collection); put("ci", it.id); put("cp", it.private)
             it.expenseProof?.let { proof -> put("cep", proof) }
@@ -613,7 +613,9 @@ object AiActionStore {
         created = if (o.has("ci")) com.familyhub.app.data.remote.RecordRepository.Created(
             o.optString("cc"), o.optString("ci"), o.optBoolean("cp"),
             o.optString("cep").takeIf { it.isNotBlank() }, o.optString("cea").takeIf { it.isNotBlank() }) else null,
-        undoAt = if (o.has("u")) o.optLong("u") else null,
+        // Earlier category cards did not persist a matching audit identity.
+        undoAt = if (o.has("u") && (o.optString("k") != FinanceActions.KIND ||
+            o.optString("ea").matches(Regex("[a-f0-9]{32}")))) o.optLong("u") else null,
         attemptId = o.optString("ea").takeIf { it.matches(Regex("[a-f0-9]{32}")) }
             ?: java.util.UUID.randomUUID().toString().replace("-", "")
     )

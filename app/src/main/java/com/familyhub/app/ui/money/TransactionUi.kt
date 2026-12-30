@@ -240,7 +240,7 @@ fun TransactionSheet(
     /** Writes several records in one batch (EMI link and unlink). Without it the EMI link action is hidden. */
     onSetMany: ((List<Pair<Rec, Map<String, Any?>>>) -> Unit)? = null,
     /** Writes one batch and returns when it is saved (or throws): enables the full merchant categorisation review. */
-    writeMany: (suspend (List<Pair<Rec, Map<String, Any?>>>) -> Unit)? = null,
+    writeMany: (suspend (List<Pair<Rec, Map<String, Any?>>>) -> Set<String>)? = null,
     byName: String = "",
     onRefund: ((Rec, Rec, Boolean) -> Unit)? = null,
     /** "Not a lender credit": a credit waiting for allocation becomes ordinary income. */
@@ -263,6 +263,7 @@ fun TransactionSheet(
     var reviewCategory by remember { mutableStateOf<String?>(null) }
     reviewCategory?.let { c ->
         if (writeMany != null) MerchantCategoryReview(
+            auditKey = CategoryAudit.key(originalOwnerUid, originalFamilyId),
             original = rec, originalSaved = false, category = c, all = all, categoryItems = categoryItems,
             canRemember = onRemember != null, onRemember = { m, cat -> onRemember?.invoke(m, cat) },
             write = writeMany, onDone = { reviewCategory = null }

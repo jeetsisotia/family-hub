@@ -9,6 +9,10 @@
     {"id": "privacy", "emoji": "🔒", "title": "Your data stays yours", "text": "SARAH asks before it books, pays or sends anything. It uses free services only, so it won't charge you. Change permissions any time in Settings."}
   ],
   "releases": [
+    {"id": 55, "build": 388, "web": false, "date": "Dec 2026", "title": "Safer category changes", "items": [
+      {"emoji": "↩️", "text": "Merchant reviews, AI category edits and Undo now check online for newer changes before saving. Reconnect to retry if you are offline."},
+      {"emoji": "🔒", "text": "Recent changes now shows history for your account and family. Older history without account details stays hidden."}
+    ]},
     {"id": 54, "build": 387, "web": false, "date": "Dec 2026", "title": "Review category changes more easily", "items": [
       {"emoji": "📱", "text": "Scroll through matching transactions while the review and cancel buttons stay in reach."},
       {"emoji": "🔄", "text": "When you retry a category change, the app skips transactions that have changed or disappeared from your list."}

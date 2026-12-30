@@ -50,3 +50,5 @@ commit f3a95d3b23f83198f7fdf9f7adee63932f039b05  # A15 dialog focus reviewed by 
 commit e19abb27d70f431b9053efc24709688c68da18f6  # A15 Android notes reviewed by ChatGPT Primary and independent QA, owner-authorized #172, 29 Dec 2026
 commit b51d0224c6d796db032a8c628b97bc9cac63463e  # W105-W107; exact diff read by ChatGPT Primary and independent QA, owner-authorized #172, 27 Dec 2026
 commit dff8196440be153f15d6fb333104eb40816ff809  # W110 integrated Studio source; exact diff approved by aria_review and grip_second_review, owner-authorized #172, 28 Dec 2026
+commit 02e6e82776c32ce98a6b78005eac5240eee64295  # A15 safe category undo reviewed by ChatGPT Primary and independent QA, owner-authorized #172, 29 Dec 2026
+commit c857089d08b353999f6570c54dc8012304b683a0  # A15 remote category checks reviewed by ChatGPT Primary and independent QA, owner-authorized #172, 29 Dec 2026

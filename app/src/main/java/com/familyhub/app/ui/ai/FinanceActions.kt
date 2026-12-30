@@ -161,8 +161,9 @@ object FinanceActions {
         val shown = a.refs.firstOrNull() ?: throw IllegalStateException("No transaction was chosen.")
         val id = shown.str("id")
         // Checked again just before writing, against the entries as they are now.
-        val current = env.data["expenses"].orEmpty().firstOrNull { it.str("id") == id }
+        val current = env.data["expenses"].orEmpty().singleOrNull { Ledger.instrumentRouteKey(it) == Ledger.instrumentRouteKey(shown) }
             ?: throw IllegalStateException("This transaction is no longer in Finance (deleted or moved). Nothing was changed.")
+        check(shown == current) { "The transaction changed. Ask again to review it." }
         if (!Recategorize.categorisable(current)) throw IllegalStateException("This entry can't have a category (deleted, a transfer or a card payment).")
         val nowCat = FinanceMonth.categoryOf(current)
         if (FinanceMonth.normName(nowCat) == FinanceMonth.normName(a.value)) throw IllegalStateException("It is already in ${a.value}.")
@@ -171,13 +172,16 @@ object FinanceActions {
         }
         val plan = Recategorize.forIds(listOf(current), setOf(id), a.value)
         if (plan.count != 1) throw IllegalStateException("Nothing to change.")
-        val at = CategoryAudit.add(ctx, "AI: ${a.title} → ${a.value}", plan)
+        val at = CategoryAudit.add(ctx, CategoryAudit.key(env.uid, env.familyId), "AI: ${a.title} → ${a.value}", plan, cardId = a.attemptId)
         try {
-            withTimeout(SAVE_TIMEOUT_MS) { env.repo.setFieldsMany(env.familyId, env.uid, "expenses", plan.changes.map { it.rec to it.fields }) }
+            val committed = withTimeout(SAVE_TIMEOUT_MS) {
+                env.repo.commitReviewedCategories(env.familyId, env.uid, plan.changes.map { it.rec to it.fields })
+            }
+            check(Ledger.instrumentRouteKey(current) in committed) { "The transaction changed on the server. Review it again." }
         } catch (e: TimeoutCancellationException) {
-            throw IllegalStateException("Not confirmed: the server could not be reached. The change is waiting on this phone and will sync when you are online; check Finance before trying again.")
+            throw IllegalStateException("Not confirmed: the server could not be reached. Check Finance before trying again.")
         } catch (e: Exception) {
-            CategoryAudit.markUndone(ctx, at)
+            CategoryAudit.markUndone(ctx, CategoryAudit.key(env.uid, env.familyId), at)
             throw IllegalStateException("Not saved: " + (e.message ?: "the server refused the change").take(120))
         }
         // A fresh read from the server, not the phone's copy, must show the new category.
@@ -194,17 +198,24 @@ object FinanceActions {
 
     /** Undo of a confirmed change: puts the old category back (only if nobody changed it again since), confirmed by the server. */
     suspend fun undo(env: AppEnv, ctx: Context, a: AiAction) {
+        check(canEditMoney(env)) { "Finance editing is turned off." }
         val at = a.undoAt ?: throw IllegalStateException("Nothing to undo.")
-        val entry = CategoryAudit.list(ctx).firstOrNull { it.at == at } ?: throw IllegalStateException("The change log was cleared; change it back in Finance.")
+        val entry = CategoryAudit.list(ctx, CategoryAudit.key(env.uid, env.familyId)).firstOrNull { it.at == at } ?: throw IllegalStateException("The change log was cleared; change it back in Finance.")
         if (entry.undone) throw IllegalStateException("Already undone.")
         val changes = CategoryAudit.undoChanges(entry, env.data["expenses"].orEmpty())
         if (changes.isEmpty()) throw IllegalStateException("Nothing to undo: the transaction was changed again since.")
         try {
-            withTimeout(SAVE_TIMEOUT_MS) { env.repo.setFieldsMany(env.familyId, env.uid, "expenses", changes) }
+            check(entry.count == 1 && entry.json.optString("cardId") == a.attemptId) {
+                "This change no longer matches the transaction."
+            }
+            val restored = withTimeout(SAVE_TIMEOUT_MS) {
+                env.repo.commitReviewedCategories(env.familyId, env.uid, changes)
+            }
+            check(Ledger.instrumentRouteKey(changes.single().first) in restored) { "The transaction changed on the server. Check Finance." }
         } catch (e: TimeoutCancellationException) {
             throw IllegalStateException("Undo not confirmed: the server could not be reached. Check Finance.")
         }
-        CategoryAudit.markUndone(ctx, at)
+        CategoryAudit.markUndone(ctx, CategoryAudit.key(env.uid, env.familyId), at)
         val (rec, fields) = changes.first()
         val back = (fields["category"] as? String).orEmpty()
         val saved = withTimeout(SAVE_TIMEOUT_MS) { env.repo.fetchOneFromServer(env.familyId, env.uid, "expenses", rec) }
