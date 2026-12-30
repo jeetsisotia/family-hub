@@ -276,6 +276,14 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             // Today at a glance: rings, sleep, heart, weight and BMI, then trends.
+            item {
+                Text(
+                    "Your activity, medicines and health records in one place. Your health details stay private unless you choose to share them.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
+            }
             item { HealthToday(env, steps, goal, now, activity.revision) }
             if (hcLinked && hcMissing) {
                 item {
@@ -289,7 +297,7 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
             item {
                 GlassCard(modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Step tracker", style = MaterialTheme.typography.titleMedium)
+                        Text("Steps today", style = MaterialTheme.typography.titleMedium)
                         Row(horizontalArrangement = Arrangement.SpaceEvenly, modifier = Modifier.fillMaxWidth()) {
                             Metric(km?.let { "≈ %.1f km".format(it) } ?: "—", "Distance (est.)")
                             Metric(kcal?.let { "≈ %.0f".format(it) } ?: "—", "kcal (est.)")
@@ -312,7 +320,7 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                         Icon(Icons.Outlined.Sync, contentDescription = null, tint = Color(0xFF34C759))
                         Spacer(modifier = Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("Connected devices", fontWeight = FontWeight.SemiBold)
+                            Text("Apps and devices", fontWeight = FontWeight.SemiBold)
                             val reading = hcToday
                             Text(
                                 when {
@@ -322,15 +330,15 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                                         "Install or update Health Connect to read activity from supported apps and wearables."
                                     hcOtherAccount -> "Health Connect on this device is linked to another SARAH account."
                                     hcReadFailed -> "Health Connect could not refresh. Last saved activity remains available."
-                                    hcLinked && reading != null -> "Health Connect · ${fmt.format(reading)} steps read today"
-                                    hcLinked -> "Health Connect · No steps returned for today"
-                                    else -> "Allow step access in Health Connect to import activity from supported apps and wearables."
+                                    hcLinked && reading != null -> "Connected to Health Connect · ${fmt.format(reading)} steps counted today"
+                                    hcLinked -> "Connected, but no steps were sent today."
+                                    else -> "Connect Health Connect to bring steps in from supported apps and watches."
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             if (hcLinked && hcSources.isNotEmpty()) Text(
-                                "Counted from ${hcSources.joinToString(", ")}. Health Connect removes steps that two apps both recorded.",
+                                "Steps came from ${hcSources.joinToString(", ")}. Health Connect avoids counting the same steps twice.",
                                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             hcLastRead?.takeIf { hcLinked }?.let {
                                 Text("Last read ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(it))}",
@@ -364,7 +372,7 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                 item {
                     GlassCard(modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("Step settings", style = MaterialTheme.typography.titleMedium)
+                            Text("Step counting settings", style = MaterialTheme.typography.titleMedium)
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("Daily goal: ${fmt.format(goal)} steps", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
                                 TextButton(onClick = { editSteps = true }) { Text("Change") }
@@ -407,7 +415,12 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
 
             // Family comparison
             if (board.isNotEmpty()) {
-                item { SectionTitle("Family steps today") }
+                item {
+                    Column {
+                        SectionTitle("Family steps today")
+                        Text("Only members who choose to share their steps appear here.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
                 item {
                     GlassCard(modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -645,7 +658,7 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
             // Vitals
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    SectionTitle("Vitals", modifier = Modifier.weight(1f))
+                    SectionTitle("Health readings", modifier = Modifier.weight(1f))
                     TextButton(onClick = { env.navigate("vitals") }) { Text("Log") }
                 }
             }
@@ -752,8 +765,8 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row {
                                 Text("Member", modifier = Modifier.weight(1.4f), style = MaterialTheme.typography.labelSmall)
-                                Text("Blood", modifier = Modifier.weight(0.7f), style = MaterialTheme.typography.labelSmall)
-                                Text("BMI", modifier = Modifier.weight(0.7f), style = MaterialTheme.typography.labelSmall)
+                                Text("Blood group", modifier = Modifier.weight(0.7f), style = MaterialTheme.typography.labelSmall)
+                                Text("BMI*", modifier = Modifier.weight(0.7f), style = MaterialTheme.typography.labelSmall)
                                 Text("Steps (week)", modifier = Modifier.weight(1.1f), style = MaterialTheme.typography.labelSmall)
                             }
                             healthMembers.forEach { m ->
