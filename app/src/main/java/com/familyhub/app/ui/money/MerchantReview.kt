@@ -166,7 +166,9 @@ fun MerchantCategoryReview(
                     else -> {
                         val showRows = mode != Mode.ONLY_THIS && rows.isNotEmpty()
                         // Measure the footer first. Options, filters and transactions share one scroll area.
-                        LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
+                        // Keep short reviews compact instead of stretching a few options across the full screen;
+                        // long merchant histories remain scrollable and the action row stays fully visible.
+                        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 620.dp)) {
                             item {
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text("Use \"$category\" for $name?", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
