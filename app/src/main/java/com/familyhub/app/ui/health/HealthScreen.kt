@@ -300,7 +300,7 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                         Text("Steps today", style = MaterialTheme.typography.titleMedium)
                         Row(horizontalArrangement = Arrangement.SpaceEvenly, modifier = Modifier.fillMaxWidth()) {
                             Metric(km?.let { "≈ %.1f km".format(it) } ?: "—", "Distance (est.)")
-                            Metric(kcal?.let { "≈ %.0f".format(it) } ?: "—", "kcal (est.)")
+                            Metric(kcal?.let { "≈ %.0f".format(it) } ?: "—", "Calories (est.)")
                             Metric(week.takeIf { it.isNotEmpty() }?.let { fmt.format(it.sum()) } ?: "—", "Last 7 days")
                         }
                         if (!supported && steps == null) {
@@ -666,7 +666,10 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                 GlassCard(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         com.familyhub.app.health.HealthMath.bmi(heightCm, weightKg)?.let { b ->
-                            Text("BMI " + com.familyhub.app.health.HealthMath.bmiText(b), fontWeight = FontWeight.SemiBold)
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("Body mass index (BMI): " + com.familyhub.app.health.HealthMath.bmiText(b), fontWeight = FontWeight.SemiBold)
+                                Text("A height-to-weight measure, not a diagnosis.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
                         if (latestVitals.isEmpty()) {
                             Text("No readings yet. Log weight, blood pressure, sugar and more.", style = MaterialTheme.typography.bodyMedium)
@@ -766,7 +769,7 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                             Row {
                                 Text("Member", modifier = Modifier.weight(1.4f), style = MaterialTheme.typography.labelSmall)
                                 Text("Blood group", modifier = Modifier.weight(0.7f), style = MaterialTheme.typography.labelSmall)
-                                Text("BMI*", modifier = Modifier.weight(0.7f), style = MaterialTheme.typography.labelSmall)
+                                Text("BMI", modifier = Modifier.weight(0.7f), style = MaterialTheme.typography.labelSmall)
                                 Text("Steps (week)", modifier = Modifier.weight(1.1f), style = MaterialTheme.typography.labelSmall)
                             }
                             healthMembers.forEach { m ->
