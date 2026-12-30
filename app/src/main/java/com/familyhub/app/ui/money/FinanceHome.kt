@@ -352,7 +352,7 @@ internal fun TransactionDetails(env: AppEnv, opened: Rec, all: List<Rec>, onDism
         onEdit = { onDismiss(); onEdit(rec) },
         onSet = { r, f -> env.scope.launch { try { env.repo.setFieldsScoped(env.familyId, env.uid, "expenses", r, f) } catch (e: Exception) { android.widget.Toast.makeText(ctx, "Not saved: " + (e.message ?: "try again"), android.widget.Toast.LENGTH_LONG).show() } } },
         // D08: the EMI link changes the bank payment and the entry it replaces together, in one batch.
-        writeMany = { changes -> env.repo.setFieldsMany(env.familyId, env.uid, "expenses", changes) },
+        writeMany = { changes -> env.repo.commitReviewedCategories(env.familyId, env.uid, changes) },
         onSetMany = { changes ->
             env.scope.launch {
                 try { env.repo.setFieldsMany(env.familyId, env.uid, "expenses", changes) }
@@ -645,7 +645,7 @@ fun TransactionsScreen(
     var pickFor by remember { mutableStateOf(false) }
     var pickPaid by remember { mutableStateOf(false) }
     var plan by remember { mutableStateOf<Pair<com.familyhub.app.money.Recategorize.Plan, String>?>(null) }
-    var lastChange by remember { mutableStateOf<Long?>(null) }
+    var lastChange by remember(env.uid, env.familyId) { mutableStateOf<Long?>(null) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val selecting = selected.isNotEmpty()
     androidx.activity.compose.BackHandler(enabled = selecting) { selected = emptySet() }
@@ -840,7 +840,7 @@ fun TransactionsScreen(
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
                         Text("Category changed.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                         TextButton(onClick = {
-                            CategoryAudit.list(ctx).firstOrNull { it.at == at }?.let { undoCategoryChange(env, ctx, it) }
+                            CategoryAudit.list(ctx, CategoryAudit.key(env.uid, env.familyId)).firstOrNull { it.at == at }?.let { undoCategoryChange(env, ctx, it) }
                             lastChange = null
                         }) { Text("Undo") }
                     }
@@ -1129,6 +1129,7 @@ fun TransactionForm(
 
     merchantReview?.let { (r, c) ->
         MerchantCategoryReview(
+            auditKey = CategoryAudit.key(env.uid, env.familyId),
             original = r, originalSaved = true, category = c, all = env.data["expenses"].orEmpty(), categoryItems = items,
             canRemember = true,
             onRemember = { m, cat ->
@@ -1137,7 +1138,7 @@ fun TransactionForm(
                     catch (e: Exception) { android.widget.Toast.makeText(appContext, "Rule not saved: " + (e.message ?: "try again"), android.widget.Toast.LENGTH_LONG).show() }
                 }
             },
-            write = { changes -> env.repo.setFieldsMany(env.familyId, env.uid, "expenses", changes) },
+            write = { changes -> env.repo.commitReviewedCategories(env.familyId, env.uid, changes) },
             onDone = { merchantReview = null; onDismiss() }
         )
         return

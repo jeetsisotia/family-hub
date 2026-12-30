@@ -41,64 +41,72 @@ import java.util.Locale
 
 /**
  * A record of each bulk category change, kept on this phone (last 20), so it can be checked and undone.
- * Undo only puts back entries that still have the category the change gave them, so a later edit is never
- * overwritten.
+ * Undo checks the exact scoped version in the local snapshot before writing.
  */
 object CategoryAudit {
     private const val PREFS = "category_audit"
-    private const val KEY = "log"
+    // Legacy logs lack ownership and version information. Never assign them to the next sign-in.
+    fun key(uid: String, familyId: String) = "log:${uid.length}:$uid:$familyId"
     private const val KEEP = 20
 
     data class Entry(val at: Long, val label: String, val count: Int, val undone: Boolean, val json: JSONObject)
 
-    fun list(ctx: Context): List<Entry> = try {
-        val arr = JSONArray(ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, "[]"))
+    fun list(ctx: Context, key: String): List<Entry> = try {
+        val arr = JSONArray(ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(key, "[]"))
         (0 until arr.length()).map { i ->
             val o = arr.getJSONObject(i)
             Entry(o.getLong("at"), o.getString("label"), o.getJSONArray("rows").length(), o.optBoolean("undone"), o)
         }.sortedByDescending { it.at }
     } catch (_: Exception) { emptyList() }
 
-    private fun save(ctx: Context, entries: List<JSONObject>) {
+    private fun save(ctx: Context, key: String, entries: List<JSONObject>) {
         val arr = JSONArray()
         entries.sortedByDescending { it.getLong("at") }.take(KEEP).forEach { arr.put(it) }
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, arr.toString()).apply()
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(key, arr.toString()).apply()
     }
 
-    fun add(ctx: Context, label: String, plan: Recategorize.Plan): Long {
-        val at = System.currentTimeMillis()
+    fun add(ctx: Context, key: String, label: String, plan: Recategorize.Plan, cardId: String? = null): Long {
+        val previous = list(ctx, key)
+        val at = maxOf(System.currentTimeMillis(), (previous.firstOrNull()?.at ?: 0L) + 1)
         val rows = JSONArray()
         plan.changes.forEach { c ->
             rows.put(JSONObject().apply {
                 put("id", c.rec["id"] as? String)
                 put("private", c.rec[PRIVATE_FLAG] == true)
                 put("set", c.fields["category"] as? String)
+                put("stamp", c.fields["updatedAt"])
+                put("oldConfirmed", c.undo["categoryConfirmed"] ?: JSONObject.NULL)
                 put("oldCategory", c.undo["category"] ?: JSONObject.NULL)
                 put("oldSub", c.undo["subcategory"] ?: JSONObject.NULL)
             })
         }
         val o = JSONObject().put("at", at).put("label", label).put("rows", rows)
-        save(ctx, list(ctx).map { it.json } + o)
+        if (cardId != null) o.put("cardId", cardId)
+        save(ctx, key, previous.map { it.json } + o)
         return at
     }
 
-    fun markUndone(ctx: Context, at: Long) {
-        save(ctx, list(ctx).map { if (it.at == at) it.json.put("undone", true) else it.json })
+    fun markUndone(ctx: Context, key: String, at: Long) {
+        save(ctx, key, list(ctx, key).map { if (it.at == at) it.json.put("undone", true) else it.json })
     }
 
     /** The changes that put an entry back, for records that still carry the category this change set. */
     fun undoChanges(entry: Entry, current: List<Rec>): List<Pair<Rec, Map<String, Any?>>> {
-        val byId = current.associateBy { it.str("id") }
+        if (entry.undone) return emptyList()
         val rows = entry.json.getJSONArray("rows")
-        val now = System.currentTimeMillis()
-        return (0 until rows.length()).mapNotNull { i ->
+        val changes = (0 until rows.length()).mapNotNull { i ->
             val row = rows.getJSONObject(i)
-            val rec = byId[row.optString("id")] ?: return@mapNotNull null
-            if (!FinanceMonth.normName(rec.str("category")).equals(FinanceMonth.normName(row.optString("set")))) return@mapNotNull null
-            val old = if (row.isNull("oldCategory")) "" else row.optString("oldCategory")
-            val sub = if (row.isNull("oldSub")) "None" else row.optString("oldSub")
-            rec to mapOf("category" to old, "subcategory" to sub, "updatedAt" to now)
+            if (!row.has("stamp") || !row.has("private")) return@mapNotNull null
+            Recategorize.Change(
+                mapOf("id" to row.optString("id"), PRIVATE_FLAG to row.getBoolean("private")),
+                mapOf("category" to row.getString("set"), "subcategory" to "None",
+                    "categoryConfirmed" to true, "updatedAt" to row.getLong("stamp")),
+                mapOf("category" to (row.opt("oldCategory") as? String),
+                    "subcategory" to (row.opt("oldSub") as? String),
+                    "categoryConfirmed" to (row.opt("oldConfirmed") as? Boolean))
+            )
         }
+        return Recategorize.safeUndo(changes, current)
     }
 }
 
@@ -118,7 +126,7 @@ fun applyCategoryPlan(env: AppEnv, ctx: Context, plan: Recategorize.Plan, label:
         Toast.makeText(ctx, "Finance editing is turned off for you. Ask a family admin.", Toast.LENGTH_LONG).show()
         onDone(null); return
     }
-    val at = CategoryAudit.add(ctx, label, plan)
+    val at = CategoryAudit.add(ctx, CategoryAudit.key(env.uid, env.familyId), label, plan)
     onDone(at)
     val app = ctx.applicationContext
     env.scope.launch {
@@ -132,18 +140,26 @@ fun applyCategoryPlan(env: AppEnv, ctx: Context, plan: Recategorize.Plan, label:
 }
 
 /** Undoes one logged change. */
-fun undoCategoryChange(env: AppEnv, ctx: Context, entry: CategoryAudit.Entry) {
+fun undoCategoryChange(env: AppEnv, ctx: Context, entry: CategoryAudit.Entry, finished: () -> Unit = {}) {
+    val key = CategoryAudit.key(env.uid, env.familyId)
+    if (!canEditMoney(env) || CategoryAudit.list(ctx, key).none { it.at == entry.at && !it.undone && it.json.toString() == entry.json.toString() }) {
+        finished()
+        return
+    }
     val changes = CategoryAudit.undoChanges(entry, env.data["expenses"].orEmpty())
-    CategoryAudit.markUndone(ctx, entry.at)
-    if (changes.isEmpty()) { Toast.makeText(ctx, "Nothing to undo: those entries were changed again since.", Toast.LENGTH_LONG).show(); return }
+    if (changes.isEmpty()) { Toast.makeText(ctx, "Nothing to undo: entries changed or are unavailable.", Toast.LENGTH_LONG).show(); finished(); return }
     val app = ctx.applicationContext
     env.scope.launch {
         try {
-            val n = env.repo.setFieldsMany(env.familyId, env.uid, "expenses", changes)
-            Toast.makeText(app, "Put back $n ${if (n == 1) "transaction" else "transactions"}.", Toast.LENGTH_SHORT).show()
+            var n = 0
+            for (batch in changes.chunked(Recategorize.CHECKED_BATCH)) {
+                n += env.repo.commitReviewedCategories(env.familyId, env.uid, batch).size
+            }
+            if (n == entry.count) CategoryAudit.markUndone(app, key, entry.at)
+            Toast.makeText(app, "Put back $n of ${entry.count}." + if (n < entry.count) " Skipped changed or unavailable transactions." else "", Toast.LENGTH_SHORT).show()
         } catch (e: Exception) {
-            Toast.makeText(app, "Undo failed: ${e.message?.take(80)}", Toast.LENGTH_LONG).show()
-        }
+            Toast.makeText(app, "Undo incomplete. Check Finance before retrying. ${e.message?.take(60)}", Toast.LENGTH_LONG).show()
+        } finally { finished() }
     }
 }
 
@@ -351,7 +367,9 @@ fun ApplyToExistingSheet(env: AppEnv, category: String, kind: FinanceMonth.Kind,
 fun RecentCategoryChanges(env: AppEnv) {
     val ctx = LocalContext.current
     var tick by remember { mutableIntStateOf(0) }
-    val log = remember(tick) { CategoryAudit.list(ctx) }
+    val key = CategoryAudit.key(env.uid, env.familyId)
+    var busy by remember(key) { mutableStateOf(false) }
+    val log = remember(key, tick) { CategoryAudit.list(ctx, key) }
     val fmt = remember { SimpleDateFormat("d MMM, h:mm a", Locale.getDefault()) }
     if (log.isEmpty()) {
         Text("No bulk changes yet.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(12.dp)); return
@@ -363,7 +381,12 @@ fun RecentCategoryChanges(env: AppEnv) {
                     Text("Moved " + e.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(fmt.format(Date(e.at)) + if (e.undone) " · undone" else "", style = MaterialTheme.typography.bodySmall)
                 }
-                if (!e.undone) TextButton(onClick = { undoCategoryChange(env, ctx, e); tick++ }) { Text("Undo") }
+                if (!e.undone) TextButton(enabled = !busy, onClick = {
+                    if (!busy) {
+                        busy = true
+                        undoCategoryChange(env, ctx, e) { busy = false; tick++ }
+                    }
+                }) { Text("Undo") }
             }
         }
     }
