@@ -29,6 +29,27 @@ object Recategorize {
     // Android Firestore reads transaction documents sequentially. Bound each round of checks.
     const val CHECKED_BATCH = 25
 
+    /** Advance only after a server response. An interrupted batch and its tail stay together.
+     * A missing route in a successful response is a conflict, never a retry candidate. */
+    class CheckedProgress(private val changes: List<Change>) {
+        private var checked = 0
+        private val saved = mutableListOf<Change>()
+        val committed: List<Change> get() = saved
+        val skipped: Int get() = checked - saved.size
+        val pending: List<Change> get() = changes.drop(checked)
+
+        inline fun applyBatches(write: (List<Change>) -> Set<String>) {
+            for (batch in pending.chunked(CHECKED_BATCH)) {
+                accept(batch, write(batch))
+            }
+        }
+
+        @PublishedApi internal fun accept(batch: List<Change>, routes: Set<String>) {
+            saved += batch.filter { Ledger.instrumentRouteKey(it.rec) in routes }
+            checked += batch.size
+        }
+    }
+
     /** Fail closed on missing or changed records, even if another client did not update the timestamp. */
     fun matchesReview(reviewed: Map<String, Any?>, server: Map<String, Any?>?): Boolean =
         !(reviewed["id"] as? String).isNullOrBlank() && reviewed == server && categorisable(reviewed)

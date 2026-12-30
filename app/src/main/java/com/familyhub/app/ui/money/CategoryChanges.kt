@@ -266,12 +266,17 @@ fun CategoryPickerSheet(
 /** "Move 12 transactions to Dining?" with what is left alone. */
 @Composable
 fun ConfirmCategoryPlan(env: AppEnv, plan: Recategorize.Plan, target: String, onDismiss: () -> Unit,
-                        onSaved: (Long, Set<String>) -> Unit) {
+                        onSaved: (Long, Set<String>) -> Unit): Unit = key(plan, target, env.uid, env.familyId) {
+    val sync by com.familyhub.app.data.remote.SyncStatus.flow.collectAsState()
+    var pending by remember { mutableStateOf(plan.changes) }
+    var moved by remember { mutableIntStateOf(0) }
+    var conflicts by remember { mutableIntStateOf(0) }
+    var paused by remember { mutableStateOf(false) }
     val app = LocalContext.current.applicationContext
     val saveScope = rememberCoroutineScope()
     var busy by remember(plan, env.uid, env.familyId) { mutableStateOf(false) }
     fun save() {
-        if (busy) return
+        if (busy || !sync.online) return
         if (!canEditMoney(env)) {
             Toast.makeText(app, "Finance editing is turned off.", Toast.LENGTH_LONG).show()
             return
@@ -279,47 +284,49 @@ fun ConfirmCategoryPlan(env: AppEnv, plan: Recategorize.Plan, target: String, on
         busy = true
         val key = CategoryAudit.key(env.uid, env.familyId)
         saveScope.launch {
-            val committed = mutableListOf<Recategorize.Change>()
+            val progress = Recategorize.CheckedProgress(pending)
+            val committed = progress.committed
             var auditAt: Long? = null
-            var interrupted = false
             try {
-                for (batch in plan.changes.chunked(Recategorize.CHECKED_BATCH)) {
-                    val saved = env.repo.commitReviewedCategories(env.familyId, env.uid, batch.map { it.rec to it.fields })
-                    committed += batch.filter { Ledger.instrumentRouteKey(it.rec) in saved }
+                progress.applyBatches { batch ->
+                    env.repo.commitReviewedCategories(env.familyId, env.uid, batch.map { it.rec to it.fields })
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                interrupted = true
+                paused = true
             } finally {
                 busy = false
                 if (committed.isNotEmpty()) {
                     auditAt = CategoryAudit.add(app, key, "${committed.size} to $target", Recategorize.Plan(committed, 0))
                 }
             }
+            pending = progress.pending
+            moved += committed.size
+            conflicts += progress.skipped
             auditAt?.let { onSaved(it, committed.map { c -> Ledger.instrumentRouteKey(c.rec) }.toSet()) }
-            val detail = when {
-                interrupted -> " Check your connection and permissions before retrying."
-                committed.size < plan.count -> " Changed or unavailable entries were skipped."
-                else -> ""
+            if (pending.isEmpty()) {
+                val detail = if (conflicts > 0) " $conflicts changed or unavailable entries skipped." else ""
+                Toast.makeText(app, "Moved $moved of ${plan.count}.$detail", Toast.LENGTH_LONG).show()
+                onDismiss()
             }
-            Toast.makeText(app, "Moved ${committed.size} of ${plan.count}.$detail", Toast.LENGTH_LONG).show()
-            onDismiss()
         }
     }
     GlassDialog(
         onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text(if (plan.count == 0) "Nothing to change" else "Move ${plan.count} ${if (plan.count == 1) "transaction" else "transactions"} to $target?") },
+        title = { Text(if (plan.count == 0) "Nothing to change" else if (paused) "Finish moving to $target?" else "Move ${plan.count} ${if (plan.count == 1) "transaction" else "transactions"} to $target?") },
         text = {
             Text(
                 buildString {
+                    if (paused) append("$moved moved, $conflicts skipped, ${pending.size} unconfirmed. Check your connection and permissions. Retry checks only unconfirmed entries.\n\n")
+                    if (!sync.online && plan.count > 0) append("Reconnect to continue.\n\n")
                     if (plan.count > 0) append("We check online and skip entries that have changed. Only the category changes. You can undo this from Finance → Categories → Recent changes.")
                     if (plan.skipped > 0) append("\n\n${plan.skipped} left as they are (already in $target, deleted, or a transfer or card payment).")
                 }
             )
         },
-        confirmButton = { if (plan.count > 0) TextButton(enabled = !busy, onClick = { save() }) { Text(if (busy) "Saving…" else "Move ${plan.count}", fontWeight = FontWeight.Bold) } },
-        dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text(if (plan.count > 0) "Cancel" else "OK") } }
+        confirmButton = { if (plan.count > 0) TextButton(enabled = !busy && sync.online, onClick = { save() }) { Text(if (busy) "Saving…" else if (paused) "Retry ${pending.size}" else "Move ${plan.count}", fontWeight = FontWeight.Bold) } },
+        dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text(if (paused) "Close" else if (plan.count > 0) "Cancel" else "OK") } }
     )
 }
 

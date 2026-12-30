@@ -58,6 +58,24 @@ fun main() {
         Recategorize.forRoutes(listOf(family), setOf(mine), "Travel").skipped == 1)
     check("Ambiguous selections are skipped",
         Recategorize.forRoutes(twins + written, setOf(mine), "Travel").skipped == 1)
+    val reviewedRows = Recategorize.forRoutes(twins, setOf(mine, shared), "Travel").changes +
+        List(50) { personal.copy(rec = written + ("id" to "extra$it")) }
+    val progress = Recategorize.CheckedProgress(reviewedRows)
+    var attempts = 0
+    val interrupted = runCatching {
+        progress.applyBatches {
+            if (++attempts == 2) error("offline")
+            setOf(mine)
+        }
+    }
+    check("Interruption stops further writes and preserves the unconfirmed tail",
+        interrupted.isFailure && attempts == 2 && progress.pending == reviewedRows.drop(25))
+    check("Only confirmed scoped rows enter Undo and conflicts stay out of retry",
+        progress.committed.single().rec == written && progress.skipped == 24)
+    val retryProgress = Recategorize.CheckedProgress(progress.pending)
+    retryProgress.applyBatches { batch -> batch.map { Ledger.instrumentRouteKey(it.rec) }.toSet() }
+    check("Reconnect commits only remaining rows across batch boundaries",
+        retryProgress.committed == reviewedRows.drop(25) && retryProgress.pending.isEmpty() && retryProgress.skipped == 0)
     val restored = restore(written, family).single()
     check("Undo restores the exact previous fields with a fresh timestamp", restored.first == written &&
         restored.second == personal.undo + ("updatedAt" to 9L))

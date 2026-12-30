@@ -51,6 +51,7 @@ fun MerchantCategoryReview(
 ): Unit = key(auditKey) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
+    val sync by com.familyhub.app.data.remote.SyncStatus.flow.collectAsState()
     val merchant = MerchantRules.merchantOf(original)
     val name = MerchantRules.label(merchant)
     val deleted = remember(categoryItems) { Recategorize.deletedCategoryNames(categoryItems) }
@@ -87,26 +88,28 @@ fun MerchantCategoryReview(
     val tot = MerchantRecategorize.totals(rows, selected)
     fun plan() = MerchantRecategorize.plan(original, originalSaved, rows, if (mode == Mode.ONLY_THIS) emptySet() else selected, category)
 
-    suspend fun run(changes: List<Recategorize.Change>) {
+    fun start(changes: List<Recategorize.Change>) {
+        if (stage == "applying") return
         stage = "applying"; total = changes.size; ok = 0
-        val bad = ArrayList<Recategorize.Change>(); val good = ArrayList<Recategorize.Change>()
-        for (b in MerchantRecategorize.batches(Recategorize.Plan(changes, 0), Recategorize.CHECKED_BATCH)) {
+        scope.launch {
+            val progress = Recategorize.CheckedProgress(changes)
+            val good = progress.committed
             try {
-                val saved = write(b.map { it.rec to it.fields })
-                val committed = b.filter { Ledger.instrumentRouteKey(it.rec) in saved }
-                good += committed
-                ok += committed.size
-                skipped += b.size - committed.size
+                progress.applyBatches { batch ->
+                    write(batch.map { it.rec to it.fields }).also { ok += it.size }
+                }
             } catch (e: kotlinx.coroutines.CancellationException) {
-                if (good.isNotEmpty()) CategoryAudit.add(ctx, auditKey, "${good.size} from $name to $category", Recategorize.Plan(good, 0))
                 throw e
             } catch (e: Exception) {
-                bad += b
+                // Stop at the first interruption. Retry requires another explicit tap.
+            } finally {
+                if (good.isNotEmpty()) logIds += CategoryAudit.add(ctx, auditKey, "${good.size} from $name to $category", Recategorize.Plan(good, 0))
             }
+            skipped += progress.skipped
+            applied = applied + good
+            failed = progress.pending
+            stage = "done"
         }
-        applied = applied + good; failed = bad
-        if (good.isNotEmpty()) logIds += CategoryAudit.add(ctx, auditKey, "${good.size} from $name to $category", Recategorize.Plan(good, 0))
-        stage = "done"
     }
 
     Dialog(onDismissRequest = { if (stage != "applying") onDone() }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
@@ -129,12 +132,13 @@ fun MerchantCategoryReview(
                             if (failed.isNotEmpty()) " ${failed.size} could not be confirmed. Check your connection and retry." else "")
                         if (skipped > 0) Text("$skipped skipped because the records changed or are no longer available.")
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (failed.isNotEmpty() && !undone) Button(onClick = {
+                            if (failed.isNotEmpty() && !undone) Button(enabled = sync.online, onClick = {
+                                if (stage != "done") return@Button
                                 val retry = MerchantRecategorize.remaining(Recategorize.Plan(failed, 0), all, category)
                                 skipped += failed.size - retry.size
-                                scope.launch { run(retry) }
+                                start(retry)
                             }) { Text("Retry ${failed.size}") }
-                            if (applied.isNotEmpty() && !undone) OutlinedButton(onClick = {
+                            if (applied.isNotEmpty() && !undone) OutlinedButton(enabled = sync.online, onClick = {
                                 if (stage == "done") {
                                     stage = "applying"
                                     ok = 0
@@ -255,14 +259,16 @@ fun MerchantCategoryReview(
             title = { Text("Apply \"$category\"?") },
             text = {
                 if (stale) Text("These transactions have changed. Close this review and reopen it to see the latest details.")
+                else if (p.count > 0 && !sync.online) Text("Reconnect to check and apply these changes.")
                 else Text((if (p.count > 0) "${p.count} transaction${if (p.count == 1) "" else "s"} will be checked online before changing to $category. Only the category changes; amounts, dates, accounts and links stay the same. " else "") +
                     (if (canRemember && rememberRule) "New $name transactions will start as $category." else ""))
             },
             confirmButton = {
                 if (stale) TextButton(onClick = onDone) { Text("Close review") }
-                else TextButton(onClick = {
+                else TextButton(enabled = p.count == 0 || sync.online, onClick = {
+                    if (stage != "confirm") return@TextButton
                     if (canRemember && rememberRule) onRemember(merchant, category)
-                    if (p.count == 0) { onDone() } else scope.launch { run(p.changes) }
+                    if (p.count == 0) { onDone() } else start(p.changes)
                 }) { Text("Apply", fontWeight = FontWeight.Bold) }
             },
             dismissButton = { TextButton(onClick = { stage = "choose" }) { Text("Back") } }
