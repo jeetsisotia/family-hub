@@ -232,6 +232,11 @@ fun FamilyScreen(
                 text = family.name,
                 style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold)
             )
+            Text(
+                "Invite people, approve requests and choose what each person can see or change.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
         item {
             GlassCard(shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
@@ -240,7 +245,7 @@ fun FamilyScreen(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        "Invite code",
+                        "Code to invite family",
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                     )
@@ -250,7 +255,7 @@ fun FamilyScreen(
                         color = MaterialTheme.colorScheme.primary
                     )
                     Text(
-                        "Family members install the app, sign in with Google, choose Join Existing Family and enter this code or scan the QR. You approve them below.",
+                        "Ask each person to install SARAH AI, sign in with Google, choose Join a family and enter this code or scan the QR. You can approve their request below.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
                     )
@@ -288,7 +293,7 @@ fun FamilyScreen(
         }
 
         if (isAdmin && pending.isNotEmpty()) {
-            item { Text("Waiting for your approval", fontWeight = FontWeight.Bold) }
+            item { Text("People asking to join", fontWeight = FontWeight.Bold) }
             items(pending, key = { "p_" + it.uid }) { m ->
                 GlassCard(shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
                     Row(
@@ -312,7 +317,7 @@ fun FamilyScreen(
             }
         }
 
-        item { Text("Members (${active.size})", fontWeight = FontWeight.Bold) }
+        item { Text("People in your family (${active.size})", fontWeight = FontWeight.Bold) }
         items(active, key = { "a_" + it.uid }) { m ->
             GlassCard(shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
                 Row(
@@ -332,7 +337,7 @@ fun FamilyScreen(
                         )
                         if (m.perms.isNotEmpty() && !m.isAdmin && !isSuper(m)) {
                             Text(
-                                "Access: " + com.familyhub.app.family.Permissions.summary(m.perms),
+                                "Can see or change: " + com.familyhub.app.family.Permissions.summary(m.perms),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.tertiary,
                                 maxLines = 2
@@ -485,8 +490,8 @@ fun SettingsScreen(
         var privateWidgets by remember { mutableStateOf(com.familyhub.app.widget.HomeWidgets.isPrivate(ctx)) }
         com.familyhub.app.core.theme.GlassInputField(
             value = query, onValueChange = { query = it }, singleLine = true,
-            label = { Text("Search settings") },
-            placeholder = { Text("Try sound, AI memory or backup") },
+            label = { Text("Find a setting") },
+            placeholder = { Text("Try notifications, what SARAH remembers or backup") },
             leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
             trailingIcon = {
                 if (query.isNotEmpty()) IconButton(onClick = { query = "" }, modifier = Modifier.size(48.dp)) {
@@ -543,13 +548,13 @@ fun SettingsScreen(
                     footer = "Tap a category to review it in Android Settings. Your phone controls sound, vibration and Do Not Disturb."
                 ) {
                     com.familyhub.app.core.theme.GroupedSwitchRow(
-                        title = "Morning brief",
+                        title = "Daily summary from SARAH",
                         checked = brief,
                         onChange = { brief = it; worker.setEnabled(ctx, it) },
                         divider = true
                     )
                     GroupedRow(
-                        "Morning brief time", icon = Icons.Outlined.Schedule, tile = 3, value = displayedTime
+                        "Daily summary time", icon = Icons.Outlined.Schedule, tile = 3, value = displayedTime
                     ) {
                         android.app.TimePickerDialog(ctx, { _, hour, minute ->
                             briefTime = hour * 60 + minute
@@ -604,7 +609,7 @@ fun SettingsScreen(
                     footer = "Widgets use the active family's shared items. Private widgets show counts without names.") {
                     if (onOpen != null) {
                         GroupedRow("Arrange home widgets", icon = Icons.Outlined.Home) { onOpen("arrange_home") }
-                        GroupedRow("Plugins", note = "Turn optional features on or off", icon = Icons.Outlined.Extension) { onOpen("plugins") }
+                        GroupedRow("Optional features", note = "Turn extra features on or off", icon = Icons.Outlined.Extension) { onOpen("plugins") }
                     }
                     com.familyhub.app.core.theme.GroupedSwitchRow(
                         title = "Private widgets",
@@ -624,9 +629,9 @@ fun SettingsScreen(
                 }
                 if (SettingsSection.AI in results) item(key = "AI") {
                     GroupedSection(title = SettingsSection.AI.heading) {
-                        GroupedRow("AI providers", note = "Free Gemini, OpenRouter and Groq keys", icon = Icons.Outlined.AutoAwesome, tile = 8) { onOpen("ai_providers") }
+                        GroupedRow("AI services and keys", note = "Choose which AI services SARAH can use", icon = Icons.Outlined.AutoAwesome, tile = 8) { onOpen("ai_providers") }
                         GroupedRow("AI settings", note = "How the assistant answers and what it may use", icon = Icons.Outlined.Tune, tile = 4) { onOpen("ai_settings") }
-                        GroupedRow("AI memory", note = "What SARAH AI remembers for you", icon = Icons.Outlined.Psychology, tile = 2, divider = false) { onOpen("ai_memory") }
+                        GroupedRow("What SARAH remembers", note = "Review information used to personalise replies", icon = Icons.Outlined.Psychology, tile = 2, divider = false) { onOpen("ai_memory") }
                     }
                 }
             }
@@ -641,13 +646,13 @@ fun SettingsScreen(
             if (onOpen != null) {
                 if (SettingsSection.DATA in results) item(key = "DATA") {
                     GroupedSection(title = SettingsSection.DATA.heading) {
-                        GroupedRow("Data & backup", note = "Back up, restore, recently deleted and reset", icon = Icons.Outlined.Backup, tile = 6, divider = false) { onOpen("data_tools") }
+                        GroupedRow("Back up or restore your data", note = "Save a copy, restore it or recover deleted items", icon = Icons.Outlined.Backup, tile = 6, divider = false) { onOpen("data_tools") }
                     }
                 }
             }
             if (SettingsSection.BATTERY in results) item(key = "BATTERY") {
                 GroupedSection(title = SettingsSection.BATTERY.heading) {
-                    GroupedRow("Battery limits", note = "Review background activity in Android App info",
+                    GroupedRow("Background battery settings", note = "Allow SARAH to work when the app is closed",
                         icon = Icons.Outlined.BatteryFull, divider = false) {
                         runCatching { ctx.startActivity(NotificationDiagnostics.detailsIntent(ctx)) }
                             .onFailure { Toast.makeText(ctx, "Open App info in Android Settings.", Toast.LENGTH_LONG).show() }
@@ -656,7 +661,7 @@ fun SettingsScreen(
             }
             if (SettingsSection.HELP in results) item(key = "HELP") {
                 GroupedSection(title = SettingsSection.HELP.heading) {
-                    if (onOpen != null) GroupedRow("App health", note = "Sync, storage, alerts and last crash", icon = Icons.Outlined.Info, tile = 5) { onOpen("app_health") }
+                    if (onOpen != null) GroupedRow("App status", note = "Check syncing, storage and alerts", icon = Icons.Outlined.Info, tile = 5) { onOpen("app_health") }
                     GroupedRow("Troubleshooting", note = "Sync and reminders", icon = Icons.Outlined.HelpOutline, divider = false) { help = true }
                 }
             }
