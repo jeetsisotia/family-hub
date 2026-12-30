@@ -9,6 +9,9 @@
     {"id": "privacy", "emoji": "🔒", "title": "Your data stays yours", "text": "SARAH asks before it books, pays or sends anything. It uses free services only, so it won't charge you. Change permissions any time in Settings."}
   ],
   "releases": [
+    {"id": 57, "build": 391, "web": false, "date": "Dec 2026", "title": "Resume category changes", "items": [
+      {"emoji": "🔄", "text": "If your connection drops during a bulk category change, keep the review open and tap Retry when you reconnect. Entries already checked are left alone."}
+    ]},
     {"id": 56, "build": 389, "web": false, "date": "Dec 2026", "title": "More precise transaction selection", "items": [
       {"emoji": "✅", "text": "Selecting a personal transaction keeps family entries separate, even if they share an ID."},
       {"emoji": "🔄", "text": "Manual category moves check online for newer edits. Only confirmed moves appear in Recent changes."}
