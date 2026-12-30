@@ -184,7 +184,7 @@ fun MerchantCategoryReview(
                                                 Text("Only this transaction can be changed.", style = MaterialTheme.typography.bodyMedium)
                                             }
                                         } else {
-                                            Text("Which payments should use $category?", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                                            Text("Which transactions should use $category?", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                                             val choices = listOf(
                                                 Triple(Mode.ONLY_THIS, "Just this one", "Change only the transaction you opened."),
                                                 Triple(Mode.UNCATEGORISED, "Transactions without a category", "Change only matching transactions that do not have a category yet."),
@@ -205,7 +205,7 @@ fun MerchantCategoryReview(
                                     if (canRemember) Column {
                                         Row(Modifier.fillMaxWidth().clickable { rememberRule = !rememberRule }, verticalAlignment = Alignment.CenterVertically) {
                                             Checkbox(checked = rememberRule, onCheckedChange = { rememberRule = it })
-                                            Text("Automatically use $category for future $name payments", style = MaterialTheme.typography.bodySmall)
+                                            Text("Automatically use $category for future $name transactions", style = MaterialTheme.typography.bodySmall)
                                         }
                                         Text("You can change this later in Category rules.", Modifier.padding(start = 48.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
