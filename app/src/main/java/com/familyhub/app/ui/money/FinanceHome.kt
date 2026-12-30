@@ -491,7 +491,7 @@ fun FinanceDashboard(env: AppEnv) {
                     GlassCard(modifier = Modifier.fillMaxWidth(), strong = true) {
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("Income minus expenses", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
-                            Text("Money left after this month's spending.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Difference between this month's income and spending.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(rupees(v.balance), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold,
                                 color = if (v.balance < 0) Red else Color.Unspecified)
                             Row {
