@@ -299,21 +299,42 @@ export function hitVisualLayer(clip,time,width,height,point){
 // source clock. Fades are playback seconds, independent of native rate.
 export const MOTION_KEY_LIMIT=16;
 export const VISUAL_EFFECT_KEYS=Object.freeze(['fadeIn','fadeOut','dissolve']);
+// W119: how one clip gives way to the next. Without a style the pictures blend,
+// as before; only the four others are written into the project.
+export const JOIN_STYLES119=Object.freeze(['slide','rise','wipe','zoom']);
+export const joinStyle119=c=>c?.visualEffects?.style??'blend';
 export function clipVisualEffects(c){
   if(!Object.hasOwn(c,'visualEffects'))return {fadeIn:0,fadeOut:0,dissolve:0};
-  const e=c.visualEffects;
-  if(!e||Reflect.ownKeys(e).length!==3||VISUAL_EFFECT_KEYS.some(k=>!Object.hasOwn(e,k)))throw new Error('Invalid visual effects.');
-  return Object.freeze({fadeIn:finite(e.fadeIn,0,5,'video fade in'),fadeOut:finite(e.fadeOut,0,5,'video fade out'),dissolve:finite(e.dissolve,0,2,'cross-dissolve')});
+  const e=c.visualEffects,styled=!!e&&Object.hasOwn(e,'style');
+  if(!e||Reflect.ownKeys(e).length!==(styled?4:3)||VISUAL_EFFECT_KEYS.some(k=>!Object.hasOwn(e,k)))throw new Error('Invalid visual effects.');
+  if(styled&&(!JOIN_STYLES119.includes(e.style)||!e.dissolve))throw new Error('Invalid transition.');
+  return Object.freeze({fadeIn:finite(e.fadeIn,0,5,'video fade in'),fadeOut:finite(e.fadeOut,0,5,'video fade out'),dissolve:finite(e.dissolve,0,2,'cross-dissolve'),...(styled?{style:e.style}:{})});
 }
 function setVisualEffects(c,e){
-  const next={...c};
-  if(e.fadeIn||e.fadeOut||e.dissolve)next.visualEffects=Object.freeze({...e});else delete next.visualEffects;
+  const next={...c},{style,...rest}=e;
+  if(e.fadeIn||e.fadeOut||e.dissolve)next.visualEffects=Object.freeze({...rest,...(style&&e.dissolve?{style}:{})});else delete next.visualEffects;
   return next;
+}
+// The canvas shows the next clip; image is the clip that leaves. part runs from
+// 0 to 1. A picture that moves starts and ends slowly.
+export function drawJoin119(ctx,image,width,height,style,part){
+  const p=Math.max(0,Math.min(1,part)),q=p*p*(3-2*p);ctx.save();
+  try{
+    if(style==='slide'||style==='rise'){
+      const x=style==='slide'?Math.round(q*width):0,y=style==='rise'?Math.round(q*height):0,rest={x:style==='slide'?width-x:0,y:style==='rise'?height-y:0};
+      ctx.globalCompositeOperation='copy';ctx.drawImage(ctx.canvas,rest.x,rest.y);ctx.globalCompositeOperation='source-over';ctx.drawImage(image,-x,-y,width,height);
+    }else if(style==='wipe'){
+      const x=Math.round(q*width);if(x<width){ctx.beginPath();ctx.rect(x,0,width-x,height);ctx.clip();ctx.drawImage(image,0,0,width,height);}
+    }else if(style==='zoom'){
+      const k=1+q;ctx.globalAlpha=1-p;ctx.drawImage(image,(1-k)*width/2,(1-k)*height/2,width*k,height*k);
+    }else{ctx.globalAlpha=1-part;ctx.drawImage(image,0,0,width,height);}
+  }finally{ctx.restore();}
 }
 export function editVisualEffects(p,id,patch){
   const i=locate(p,id),c=p.clips[i],old=clipVisualEffects(c);
-  if(!patch||Reflect.ownKeys(patch).some(k=>!VISUAL_EFFECT_KEYS.includes(k)))throw new Error('Invalid visual effect edit.');
-  const effects=clipVisualEffects({visualEffects:{...old,...patch}});
+  if(!patch||Reflect.ownKeys(patch).some(k=>!VISUAL_EFFECT_KEYS.includes(k)&&k!=='style')||patch.style!==undefined&&patch.style!=='blend'&&!JOIN_STYLES119.includes(patch.style))throw new Error('Invalid visual effect edit.');
+  // 'blend' is the way without a name; without a length there is no transition.
+  const {style,...lengths}={...old,...patch},effects=clipVisualEffects({visualEffects:{...lengths,...(style&&style!=='blend'&&lengths.dissolve?{style}:{})}});
   if(JSON.stringify(effects)===JSON.stringify(old))return p;
   return {...p,clips:p.clips.map((v,j)=>i===j?setVisualEffects(c,effects):v)};
 }

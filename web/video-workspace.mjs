@@ -91,7 +91,7 @@ function sliders(){
 // stay, one tap away, so the tools come first.
 const WORDS93=[
   ['.timeline-title h2','Your clips'],['#draftHeading','Keep a copy'],['#grades>legend','Colour'],['#tone>legend','Light'],['#advanced>legend','Detail and colour ranges'],
-  ['#audioHeading','Music and voice'],['#motionPanel>h3','Fades and movement'],['#visualFadeIn','Fade in',1],['#visualFadeOut','Fade out',1],['#visualDissolve','Blend from previous',1],['#motionZoom','Zoom (%)',1],
+  ['#audioHeading','Music and voice'],['#motionPanel>h3','Fades and movement'],['#visualFadeIn','Fade in',1],['#visualFadeOut','Fade out',1],['#visualDissolve','How long (seconds)',1],['#motionZoom','Zoom (%)',1],
   ['#export51Controls>summary','More export choices'],['#exportSoundRow115','Sound'],
   ['#exportPreset65','Ready-made settings',1],['#exportApply65','Use these settings'],['#exportMode51','A video without edits',1],['#exportFormat51','File type',1],['#exportBitrate51','Picture quality in Mbps (0 = automatic)',1],['#exportAudio51','Sound quality',1],
   ['#exportEngine52','How the video is made',1],['#exportHardware52','Video chip (picture by picture)',1],['#exportEncoder51','Encoder',1],['#exportProbe51','Check what this device can save'],['#exportFallback55','Use safe settings: small, 30 FPS, with sound'],
@@ -163,12 +163,16 @@ function wholeCards(editor){
   const part=v=>Math.round(v*100)+'%',time=v=>v?v.toFixed(1)+' s':'Off',note=host=>{const n=make('p',{className:'notice',hidden:true});notes.push(n);host.append(n);};
   parts.looks.append(tiles);field(parts.looks,'mix','Strength',1,.05,part);field(parts.looks,'vignette','Dark edges',1,.05,part);field(parts.looks,'grain','Film grain',1,.05,part);
   parts.looks.append(make('p',{className:'notice',textContent:'With a look, dark edges or grain, Full HD and 4K need a browser that can render exactly, and saving takes longer. Elsewhere the video is saved at up to 1280 pixels on the long side.'}));note(parts.looks);
-  field(parts.ends,'fadeIn','Fade in',5,.1,time);field(parts.ends,'fadeOut','Fade out',5,.1,time);field(parts.ends,'dissolve','Blend clips',2,.1,time);note(parts.ends);
+  field(parts.ends,'fadeIn','Fade in',5,.1,time);field(parts.ends,'fadeOut','Fade out',5,.1,time);field(parts.ends,'dissolve','Change between clips',2,.1,time);
+  const joins=make('div',{className:'chips91 joins119'});joins.setAttribute('role','group');joins.setAttribute('aria-label','How clips change');
+  for(const [style,name] of [['blend','Blend'],['slide','Slide left'],['rise','Slide up'],['wipe','Wipe'],['zoom','Zoom']]){const b=make('button',{type:'button',textContent:name});b.dataset.style119=style;b.addEventListener('click',()=>apply({style,...(wholeVideo93(editor.project()).dissolve?{}:{dissolve:.5})}));joins.append(b);}
+  parts.ends.append(joins);note(parts.ends);
   let art='';
   function paint(){
     if(!editor)return;const p=editor.project(),v=wholeVideo93(p),off=!p.clips.length||editor.busy();
     for(const b of tiles.children){b.setAttribute('aria-pressed',String(b.dataset.look===v.look));b.disabled=off;}
     for(const [key,f] of fields){if(document.activeElement!==f.i||f.i.disabled)f.i.value=String(v[key]);f.o.textContent=f.show(Number(f.i.value));f.i.disabled=off||key==='mix'&&v.look==='none'||key==='dissolve'&&p.clips.length<2;}
+    for(const b of joins.children){b.setAttribute('aria-pressed',String(v.dissolve>0&&b.dataset.style119===v.style));b.disabled=off||p.clips.length<2;}
     for(const n of notes){n.hidden=!v.own;n.textContent=v.own+(v.own===1?' clip keeps':' clips keep')+' its own setting because it was changed in Edit.';}
     // Each tile shows this look on the selected clip's own picture.
     const now=(document.querySelector('#visualTrack .visual-clip[aria-pressed=true]')??document.querySelector('#visualTrack .visual-clip'))?.style.backgroundImage.match(/url\("?([^")]+)/)?.[1]??'';

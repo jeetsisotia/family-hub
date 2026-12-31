@@ -149,7 +149,7 @@ function checkedClip(value,source,allowKeys=true,allowMix=true,allowProcess=true
   if(own(value,'speed'))clip.speed=value.speed;
   if(own(value,'advancedGrade'))clip.advancedGrade=validateClipAdvancedGrade(value.advancedGrade);
   if(own(value,'audio'))clip.audio=clipAudioState({source,audio:checkedAudioRecord(value.audio,allowKeys,allowMix,allowProcess)});
-  if(own(value,'visualEffects'))clip.visualEffects=clipVisualEffects({visualEffects:record(value.visualEffects,VISUAL_EFFECT_KEYS,[],'visual effects')});
+  if(own(value,'visualEffects'))clip.visualEffects=clipVisualEffects({visualEffects:record(value.visualEffects,VISUAL_EFFECT_KEYS,['style'],'visual effects')});
   if(own(value,'motionKeys'))clip.motionKeys=validateMotionKeys({...clip,motionKeys:array(value.motionKeys,MOTION_KEY_LIMIT,'motion keys').map(q=>record(q,['time','zoom','x','y'],[],'motion key'))});
   if(own(value,'rampStep')){if(value.rampStep!==true)fail('speed ramp step');clip.rampStep=true;}
   clipSpeed(clip);return clip;

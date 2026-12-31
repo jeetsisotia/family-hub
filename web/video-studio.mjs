@@ -615,7 +615,9 @@ function drawVisualFinish(ctx,width,height,clip,time,transition,skipDissolve=fal
     const point=editorCore.visualDissolveFrame(clip,time,transition.duration,transition.frames.length);
     if(point){
       const frame=transition.frames[point.index];if(!frame)throw new Error('A dissolve frame is missing.');
-      ctx.save();try{ctx.globalAlpha=point.alpha;ctx.drawImage(frame.image??frame,0,0,width,height);}finally{ctx.restore();}
+      const style=typeof editorCore.joinStyle119==='function'?editorCore.joinStyle119(clip):'blend';
+      if(style!=='blend')editorCore.drawJoin119(ctx,frame.image??frame,width,height,style,1-point.alpha);
+      else{ctx.save();try{ctx.globalAlpha=point.alpha;ctx.drawImage(frame.image??frame,0,0,width,height);}finally{ctx.restore();}}
     }
   }
   const alpha=editorCore.visualFadeAlpha(clip,time);
@@ -4161,17 +4163,18 @@ function syncMotionUI(){
   u.panel.hidden=typeof editorCore.editVisualEffects!=='function';if(u.panel.hidden)return;
   const c=current(),p=project(),blocked=busy()||loading||!previewReady||document.hidden||!c;
   for(const control of [u.fadeIn,u.fadeOut,u.dissolve,u.effects,u.time,u.zoom,u.x,u.y,u.capture,u.set,u.keys,u.remove,u.first,u.middle,u.last,u.ramp])control.disabled=blocked;
+  if($('joinStyle119'))$('joinStyle119').disabled=blocked||p.clips.indexOf(c)<1;
   if(!c)return;
   if(motionOwner!==c){
     motionOwner=c;const e=editorCore.clipVisualEffects(c);
-    u.fadeIn.value=String(e.fadeIn);u.fadeOut.value=String(e.fadeOut);u.dissolve.value=String(e.dissolve);
+    u.fadeIn.value=String(e.fadeIn);u.fadeOut.value=String(e.fadeOut);u.dissolve.value=String(e.dissolve);if($('joinStyle119'))$('joinStyle119').value=editorCore.joinStyle119(c);
     const time=Math.max(c.start,Math.min(c.end,Number.isFinite(player.currentTime)?player.currentTime:c.start)),m=editorCore.motionAt(c,time);
     u.time.value=String(Math.round(time*1000)/1000);u.zoom.value=String(m.zoom*100);u.x.value=String(m.x*100);u.y.value=String(m.y*100);
     u.keys.replaceChildren(...(c.motionKeys??[]).map(q=>{const op=document.createElement('option');op.value=String(q.time);op.textContent=q.time.toFixed(3)+'s · '+Math.round(q.zoom*100)+'% zoom';return op;}));
   }
   u.time.max=String(c.source.duration);u.keys.disabled=blocked||!c.motionKeys?.length;u.remove.disabled=u.keys.disabled;
   u.ramp.disabled=blocked||editorCore.hasAudioEdits(p)||!!c.advancedGrade;
-  u.hint.textContent=(typeof previewDissolveError!=='undefined'&&previewDissolveError)?'Dissolve unavailable: '+previewDissolveError:p.clips.indexOf(c)===0?'Cross-dissolve needs a preceding clip; first-clip dissolve is inactive.':'The clip before plays on past its cut while it fades out. If nothing is left after the cut, its last picture stands still. Length and sound stay the same.';
+  u.hint.textContent=(typeof previewDissolveError!=='undefined'&&previewDissolveError)?'Dissolve unavailable: '+previewDissolveError:p.clips.indexOf(c)===0?'A change needs a clip before this one.':'The clip before plays on past its cut while it leaves. If nothing is left after the cut, its last picture stands still. Length and sound stay the same.';
 }
 function initMotionUI(){
   const u=motionUI();if(!u||typeof editorCore.editVisualEffects!=='function')return;
@@ -4180,8 +4183,10 @@ function initMotionUI(){
     try{const next=fn(project(),c);if(next!==project()){previewStop();commit(next);}}catch(e){status(errorText(e));}};
   u.effects.addEventListener('click',()=>apply((p,c)=>{
     const dissolve=number(u.dissolve),previous=p.clips[p.clips.indexOf(c)-1];
-    return editorCore.editVisualEffects(p,c.id,{fadeIn:number(u.fadeIn),fadeOut:number(u.fadeOut),dissolve});
+    return editorCore.editVisualEffects(p,c.id,{fadeIn:number(u.fadeIn),fadeOut:number(u.fadeOut),dissolve,...($('joinStyle119')?{style:$('joinStyle119').value}:{})});
   }));
+  // Choosing a way without a length would do nothing: half a second is a start.
+  $('joinStyle119')?.addEventListener('change',()=>{if(!(Number(u.dissolve.value)>0))u.dissolve.value='0.5';});
   const loadAt=time=>{const c=current();if(!c)return;const m=editorCore.motionAt(c,time);u.time.value=String(time);u.zoom.value=String(m.zoom*100);u.x.value=String(m.x*100);u.y.value=String(m.y*100);};
   u.capture.addEventListener('click',()=>{const c=current();if(c&&!busy()&&!loading)loadAt(Math.max(c.start,Math.min(c.end,Math.round(player.currentTime*1000)/1000)));});
   u.keys.addEventListener('change',()=>{if(u.keys.value)loadAt(Number(u.keys.value));});
