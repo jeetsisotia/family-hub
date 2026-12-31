@@ -1467,8 +1467,15 @@ export function experimentalRampExportPlan(p){
   const plan=sequenceRenderPlan(p);if(plan.segments.length>AUDIO_EXPORT_LIMITS.segments)throw new Error('Export supports up to 32 video clips.');
   return {...plan,exactOnly92:true};
 }
+// An ordinary song is longer than the 60 seconds above. The exact renderer reads
+// a video's own sound in blocks, at any size, and decodes added files one after
+// another, keeping only the part that is used. heardSeconds bounds those parts.
+export const SONG114_LIMITS=Object.freeze({sourceBytes:50*1024*1024,sourceSeconds:420,heardSeconds:480});
 export function audioExportPlan(p){return mixedAudioPlan(p,false);}
-function mixedAudioPlan(p,allowSpeed){
+// Added or edited sound beyond the limits of a live recording. A plan from here
+// must never be recorded live.
+export function songExportPlan114(p){return {...mixedAudioPlan(p,true,LIMITS.exportSeconds,true),exactOnly92:true};}
+function mixedAudioPlan(p,allowSpeed,maxSeconds=LIMITS.exportSeconds,wide=false){
   if(!hasAudioEdits(p)||!p.clips.length)throw new Error('Choose a video project with audio edits.');
   if(Reflect.ownKeys(p).some(k=>!['clips','aspect','audioTracks','mediaBins'].includes(k)))throw new Error('Unsupported project edits.');
   validateExportBins65(p);
@@ -1476,7 +1483,7 @@ function mixedAudioPlan(p,allowSpeed){
   // All bins were validated against the complete project above. Audio bins
   // do not belong in this intermediate video-only sequence.
   const clean=p.clips.map(({audio,...clip})=>clip);
-  const video={clips:clean,...(Object.hasOwn(p,'aspect')?{aspect:p.aspect}:{})},plan=allowSpeed?sequenceRenderPlan(video):experimentalSequenceExportPlan(video);
+  const video={clips:clean,...(Object.hasOwn(p,'aspect')?{aspect:p.aspect}:{})},plan=validatedSequencePlan(video,allowSpeed,maxSeconds);
   if(plan.segments.length>AUDIO_EXPORT_LIMITS.segments)throw new Error('Export supports up to 32 video clips.');
   const segments=plan.segments.map((s,i)=>({...s,clip:{...s.clip,...(Object.hasOwn(p.clips[i],'audio')?{audio:clipAudioState(p.clips[i])}:{})}}));
   const entries=segments.map(s=>({id:s.clip.id,source:s.clip.source,start:s.clip.start,end:s.clip.end,offset:s.projectStart,speed:s.speed,volume:s.clip.volume,audio:clipAudioState(s.clip),nativeClip:true}));
@@ -1496,7 +1503,11 @@ function mixedAudioPlan(p,allowSpeed){
   // silent footage). Only independent/detached audio needs whole-file decode.
   const unique=new Map(audible.filter(t=>!t.nativeClip).map(t=>[t.source.id,t.source]));
   let bytes=0,seconds=0;
-  for(const source of unique.values()){
+  if(wide){
+    for(const t of audible)if(t.kind==='audio'&&(t.source.size>SONG114_LIMITS.sourceBytes||t.source.duration>SONG114_LIMITS.sourceSeconds))throw new Error('Added sound file is over 7 minutes or 50 MB.');
+    const heard=audible.filter(t=>!t.nativeClip).reduce((n,t)=>n+Math.min(audioTrackDuration(t),plan.duration-t.offset),0);
+    if(heard>SONG114_LIMITS.heardSeconds)throw new Error('Audio export exceeds the bounded mix budget.');
+  }else for(const source of unique.values()){
     bytes+=source.size;seconds+=source.duration;
     if(source.size>AUDIO_EXPORT_LIMITS.sourceBytes||source.duration>AUDIO_EXPORT_LIMITS.sourceSeconds)throw new Error('Audio export source exceeds 12 MiB or 60 seconds.');
   }
@@ -3074,7 +3085,7 @@ export function steadySpeedExportPlan90(p){
 export function hasSpeedMix92(p){return hasAudioEdits(p)&&[...p.clips,...(p.audioTracks??[])].some(x=>clipSpeed(x)!==1);}
 export function speedMixExportPlan92(p){
   if(!hasSpeedMix92(p))throw new Error('No changed speed with added or edited sound.');
-  return {...mixedAudioPlan(p,true),exactOnly92:true};
+  return songExportPlan114(p);
 }
 export function exportFrameLimit51(clips){
   // Light sliders change each pixel by itself and are only saved by exact
@@ -3127,14 +3138,16 @@ export function exportLeft99(mark,progress,now){
   return {mark,text:seconds<50?'Less than a minute left':minutes<=1?'About a minute left':'About '+minutes+' minutes left'};
 }
 // W54 is intentionally distinct from the in-memory and offline encoding
-// paths. Native clip audio is streamed by MediaRecorder; edited audio requiring
-// a whole timeline PCM mix keeps the original 60-second guard.
+// paths. Untouched clip sound is read in blocks; edited or added sound is mixed
+// once for the whole timeline and only by the exact renderer.
 export const EXPORT54_LIMITS=Object.freeze({seconds:180,bytes:256*1024*1024});
 export function longSequenceExportPlan54(p){
-  if(hasAudioEdits(p)||p.clips.some(c=>c.rampStep))throw new Error('Disk-backed export supports native clip audio without independent audio edits or speed ramps.');
-  const plan=validatedSequencePlan(p,false,EXPORT54_LIMITS.seconds);
+  // Added or edited sound and changed speed need the exact renderer. The mix of
+  // 180 seconds is about 70 MB; everything else is read piece by piece.
+  const mixed=hasAudioEdits(p),exact=mixed||p.clips.some(c=>c.rampStep||Object.hasOwn(c,'speed'));
+  const plan=mixed?mixedAudioPlan(p,true,EXPORT54_LIMITS.seconds,true):validatedSequencePlan(p,exact,EXPORT54_LIMITS.seconds);
   if(plan.segments.length>AUDIO_EXPORT_LIMITS.segments)throw new Error('Export supports up to 32 video clips.');
-  return {...plan,stream54:true};
+  return {...plan,stream54:true,...(exact?{exactOnly92:true}:{})};
 }
 // The estimate is not a guarantee of final size. A margin and the exact
 // recorder/mux byte limit both apply; the disk path has its own budget.
@@ -3198,7 +3211,7 @@ export function timingFallbackPlan82(p,plan){
   // The same reader covers speed ramps, and phone clips too large to decode whole.
   let base,blockAudio88=false;
   if(plan.stream54)base=longSequenceExportPlan54(p);
-  else if(plan.exactOnly92&&plan.audioMix)base=speedMixExportPlan92(p);
+  else if(plan.exactOnly92&&plan.audioMix)base=songExportPlan114(p);
   else if(p.clips.some(c=>c.rampStep)){base=experimentalRampExportPlan(p);blockAudio88=true;}
   // One steady speed per clip uses the same pitch-preserving reader.
   else if(!hasAudioEdits(p)&&p.clips.some(c=>Object.hasOwn(c,'speed'))){
@@ -3206,7 +3219,11 @@ export function timingFallbackPlan82(p,plan){
     if(base.segments.length>AUDIO_EXPORT_LIMITS.segments)throw new Error('Export supports up to 32 video clips.');
   }
   else try{base=offlineAudioPlan53(p);}
-  catch(error){if(hasAudioEdits(p)||!/^Offline audio (source )?exceeds/.test(error.message))throw error;base=experimentalSequenceExportPlan(p);blockAudio88=true;}
+  catch(error){
+    if(!/^Offline audio (source )?exceeds/.test(error.message))throw error;
+    // With edited sound, a large phone clip is read in blocks inside the mix.
+    if(hasAudioEdits(p))base=songExportPlan114(p);else{base=experimentalSequenceExportPlan(p);blockAudio88=true;}
+  }
   if(!plan.stream54&&base.duration>60||Math.abs(base.duration-plan.duration)>1e-6)throw new Error('Deterministic export covers projects up to 60 seconds.');
   const segments=base.segments.map((s,i)=>plan.segments?.[i]?.fit?{...s,fit:plan.segments[i].fit}:s);
   return {...base,segments,width:plan.width,height:plan.height,fps:plan.fps??30,videoBitrate:plan.videoBitrate,audioBitrate:plan.audioBitrate,
