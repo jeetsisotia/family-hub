@@ -13,12 +13,14 @@ object GymDraftStore {
         runCatching { file(ctx, uid)?.takeIf { it.isFile }?.readText()?.let(GymDraft::read) }.getOrNull()?.takeIf { it.sets.isNotEmpty() }
 
     /** False when it could not be written. The old file stays until the new one is complete. */
-    fun save(ctx: Context, uid: String, draft: GymDraft): Boolean = try {
+    fun save(ctx: Context, uid: String, draft: GymDraft): Boolean {
         val f = file(ctx, uid) ?: return false
-        f.parentFile?.mkdirs()
-        val next = File(f.path + ".new"); next.writeText(draft.write())
-        next.renameTo(f)
-    } catch (e: Exception) { Log.w("GymDraftStore", "Workout not written (${e.javaClass.simpleName})"); false }
+        return try {
+            f.parentFile?.mkdirs()
+            val next = File(f.path + ".new"); next.writeText(draft.write())
+            next.renameTo(f)
+        } catch (e: Exception) { Log.w("GymDraftStore", "Workout not written (${e.javaClass.simpleName})"); false }
+    }
 
     fun clear(ctx: Context, uid: String) { runCatching { file(ctx, uid)?.delete() } }
 }
