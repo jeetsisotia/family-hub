@@ -9,6 +9,9 @@ The roadmap text was split into 325 features. Every "built" or "partly built" cl
 
 **Released and physically verified.** Everything in the first three columns is in the source of published Build 370. Branch work is not released. Physically verified: none.
 
+## Check of 31 Dec 2026, Build 391 (`c70723cf`): no row changed
+Builds 382 to 391 made released features safer (category changes, undo, sync status, larger buttons, reminders after a process end) but completed no further register row. "Undo across the app", "Failed-sync dashboard" and "Notification reliability and sound" stay partly built. The counts below hold for Build 391. The dates are recalculated on 2 January.
+
 ## Count of 27 Dec 2026, Build 381 (`74b44507`) and web `3c081400`
 Four rows changed since Build 378. The dates stay until the recalculation on 2 January.
 
