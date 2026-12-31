@@ -2795,7 +2795,7 @@ function rippleAtPlayhead62(edge){
   const c=current(),ui=visualTimelineUI();if(!visualTrimReady(c)||!editorCore.rippleToPlayhead62||visualDrag||visualScrub)return;
   try{
     const p=project(),time=Number($('projectSeek').value),next=editorCore.rippleToPlayhead62(p,c.id,edge,time);
-    if(next!==p){previewStop();commit(next,c.id,true);status('Ripple trim applied. Following video clips moved; independent audio offsets stay fixed.');}
+    if(next!==p){previewStop();commit(next,c.id,true);status(edge==='end'?'The left part is kept. Clips after it moved up; added music stays where it is.':'The right part is kept. Clips after it moved up; added music stays where it is.');}
   }catch(error){status(errorText(error));refreshVisualTimeline();}
 }
 function jumpTimelineCut62(direction){

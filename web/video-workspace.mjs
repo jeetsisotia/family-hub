@@ -54,11 +54,11 @@ const PARTS=()=>[
   ['menu','Settings',[label('previewQuality66'),$('backLook93'),$('install98'),$('offlinePanel69'),$('timelineKeys62')]],
   ['edit','Trim',[$('start')?.closest('.pair'),$('trim')]],
   ['edit','Speed',[label('clipSpeed'),$('speedHint'),$('reversePanel93')]],
-  ['edit','Split, copy or remove',[$('split')?.closest('.tool-group')]],
+  ['edit','Split, copy or remove',[$('split')?.closest('.tool-group'),$('rippleIn62')?.closest('.visual-tools')]],
   ['edit','Freeze picture',[$('freezePanel117')]],
   ['edit','Framing',[$('framingPanel93')]],
   ['edit','Order',[$('earlier')?.closest('.tool-group'),$('visualMulti')?.closest('.visual-tools'),$('visualBatchActions'),$('visualReorderHint'),document.querySelector('.touch-cut-nav66')]],
-  ['edit','Fine cuts',[$('rippleIn62')?.closest('.visual-tools'),$('slipControls'),$('rollControls'),$('slideControls')]],
+  ['edit','Fine cuts',[$('slipControls'),$('rollControls'),$('slideControls')]],
   ['clipfx','Fades, zoom & pan',[$('motionPanel')]],
   ['audio','Music & voice files',[$('audioPanel')]],
   ['audio','Clip sound',[label('volume'),$('clipAudioControls')]],
@@ -529,6 +529,8 @@ export function startWorkspace91(editor){
   const card91=make('div',{id:'clipCard91',className:'clipcard91'},button('clipPrev91','Previous clip','prev'),cardArt,cardText,button('clipNext91','Next clip','next'));
   const scope=make('p',{id:'scope91',className:'scope91'});
   // The most used actions on a clip, beside its start and end.
+  // The same cuts as before, under the names people look for beside Split.
+  for(const [id,name] of [['rippleOut62','Keep left part'],['rippleIn62','Keep right part']]){const b=$(id);if(b){b.textContent=name;b.parentElement.append(b);}}
   const quick=make('div',{id:'quick121',className:'quick121'});quick.setAttribute('role','group');quick.setAttribute('aria-label','Clip');
   for(const [name,svg,id] of [['Split','Split','split'],['Speed','Speed',''],['Backwards','Backwards','reverseClip93'],['Delete','Delete','remove']]){
     const own=id?$(id):null;if(id&&!own)continue;const b=make('button',{type:'button',innerHTML:icon(svg)+'<span>'+name+'</span>'});b.dataset.quick=name;
