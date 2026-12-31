@@ -1461,8 +1461,15 @@ private fun RecordForm(
         confirmButton = {
             TextButton(onClick = {
                 val (built, err) = buildRecord(def, draft, nums)
+                // Asked once for each value: a second tap on Save keeps it as typed.
+                val reading = if (built != null && def.typeValue == "vital") "${built["kind"]}|${built["value"]}" else null
+                val question = if (reading != null && draft["readingAsked"] != reading)
+                    com.familyhub.app.health.VitalsTrend.formQuestion(built?.get("kind")?.toString().orEmpty(), built?.get("value")?.toString().orEmpty()) else null
                 if (built == null) {
                     formError = err
+                } else if (question != null) {
+                    formError = question
+                    draft["readingAsked"] = reading
                 } else if (def.typeValue == "medicine" && initial != null && com.familyhub.app.health.MedicineLedger.hasLedger(initial) &&
                     !com.familyhub.app.health.MedicineModel.convertible(com.familyhub.app.health.MedicineLedger.ledgerUnit(initial), com.familyhub.app.health.MedicineModel.unit(built)) &&
                     draft["unitConfirm"] != true) {

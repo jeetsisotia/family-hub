@@ -2211,6 +2211,26 @@ def appointment_form(c):
         wipe()
 
 
+def vital_typo(c):
+    """A mistyped reading is asked about before it is saved; the corrected one is saved once."""
+    mine = lambda: [d for d in c.db("items") if d.get("type") == "vital" and d.get("notes") == "QA typo"]
+    wipe = lambda: [c.rest("DELETE", f"{'users/' + UID if d['_scope'] == 'private' else 'families/' + FAMILY}/items/{d['_id']}") for d in mine()]
+    wipe()
+    try:
+        c.launch("vitals", extra=AUTH + LIVE_MODULES); c.tap("Add", exact=True, wait=2)
+        c.tap("Weight (kg)", exact=True); c.fill("Value (for example 72.5 or 120/80)", "99999"); c.fill("Notes", "QA typo")
+        c.tap_scrolling("Save", wait=3); c.expect("does not look like", wait=5); c.snap("asked")
+        if mine():
+            raise Fail("an impossible reading was saved without asking")
+        c.fill("Value (for example 72.5 or 120/80)", "72.5", clear=True); c.tap_scrolling("Save", wait=3)
+        wait_until(lambda: len(mine()) == 1, 20, "the corrected reading was not saved exactly once", c)
+        d = mine()[0]; c.step(f"saved: {json.dumps({k: d.get(k) for k in ('kind', 'value', '_scope')})}")
+        if d.get("value") != "72.5" or d["_scope"] != "private":
+            raise Fail("the saved reading is not the corrected one, or not private")
+    finally:
+        wipe()
+
+
 def restore_fixture(kind):
     def run(c):
         """Restore from a synthetic backup file through the real Restore screen (picker answered by the debug registry)."""
@@ -2482,6 +2502,7 @@ FIXTURES = [
     ("fixture_food_barcode", "Health", food_barcode),
     ("fixture_workout_log", "Health", workout_log_form),
     ("fixture_appointment", "Health", appointment_form),
+    ("fixture_vital_typo", "Health", vital_typo),
     ("fixture_restore_same", "Life", restore_fixture("same")),
     ("fixture_restore_same_v4", "Life", restore_fixture("same_v4")),
     ("fixture_restore_other_family", "Life", restore_fixture("other")),
