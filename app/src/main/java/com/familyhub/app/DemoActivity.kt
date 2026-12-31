@@ -166,7 +166,8 @@ class DemoActivity : FragmentActivity() {
             val h2Path = if (BuildConfig.DEBUG && store == "emulator") intent.getStringExtra("h2") else null
             val h2Prepare = if (BuildConfig.DEBUG && store == "emulator") intent.getStringExtra("h2_prepare") else null
             val h2SwitchTo = if (BuildConfig.DEBUG && store == "emulator") intent.getStringExtra("h2_switch_to") else null
-            if (!h2Path.isNullOrBlank() || !h2Prepare.isNullOrBlank()) {
+            val h2Alarm = if (BuildConfig.DEBUG && store == "emulator") intent.getStringExtra("h2_alarm") else null
+            if (!h2Path.isNullOrBlank() || !h2Prepare.isNullOrBlank() || !h2Alarm.isNullOrBlank()) {
                 val uid = testUid()
                 val family = (if (BuildConfig.DEBUG && store == "emulator") intent.getStringExtra("h2_family") else null) ?: DemoData.FAMILY
                 val slot = (if (BuildConfig.DEBUG && store == "emulator") intent.getStringExtra("h2_slot") else null) ?: "20000101_0800"
@@ -175,6 +176,7 @@ class DemoActivity : FragmentActivity() {
                 lifecycleScope.launch {
                     try {
                         when {
+                            BuildConfig.DEBUG && !h2Alarm.isNullOrBlank() -> DebugFixtures.h2Alarm(this@DemoActivity, h2Alarm, slot, uid, family)
                             BuildConfig.DEBUG && !h2Path.isNullOrBlank() -> DebugFixtures.h2Taken(this@DemoActivity, h2Path, slot, uid, family)
                             BuildConfig.DEBUG && !h2Prepare.isNullOrBlank() && !h2SwitchTo.isNullOrBlank() -> DebugFixtures.h2FamilySwitch(this@DemoActivity, h2Prepare, slot, uid, family, h2SwitchTo)
                             else -> error("A different synthetic family is required for H2 prepare")

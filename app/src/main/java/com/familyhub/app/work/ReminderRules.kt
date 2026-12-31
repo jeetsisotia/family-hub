@@ -109,7 +109,17 @@ object ReminderRules {
             else -> NotificationAccess.SCOPE_GENERIC
         }
 
-    /** Only a matching, verified scoped alarm may read a record, show its details or perform an action. */
+    /** The second reminder for a dose. [open] is null when the medicine could not be read.
+     * An unverified family hides the details, but a dose known to be settled never rings again. */
+    enum class SecondReminder { DETAILS, GENERIC, SILENT }
+    fun secondReminder(access: NotificationAccess, open: Boolean?): SecondReminder = when (access) {
+        NotificationAccess.REJECT -> SecondReminder.SILENT
+        NotificationAccess.LEGACY_GENERIC -> SecondReminder.GENERIC
+        NotificationAccess.SCOPE_GENERIC -> if (open == false) SecondReminder.SILENT else SecondReminder.GENERIC
+        NotificationAccess.SCOPED -> if (open == true) SecondReminder.DETAILS else SecondReminder.SILENT
+    }
+
+    /** Only a matching, verified scoped alarm may show a record's details or perform an action. */
     fun notificationOwnerMatches(uid: String?, familyId: String?, hasScope: Boolean, currentUid: String?, verifiedFamilyId: String?): Boolean =
         notificationAccess(uid, familyId, hasScope, currentUid, verifiedFamilyId) == NotificationAccess.SCOPED
 

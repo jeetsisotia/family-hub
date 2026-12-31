@@ -48,7 +48,14 @@ try {
     assert.match(upcoming, /Asha's birthday/, `${width}px: a 30-year-old yearly birthday is in Upcoming`);
     assert.match(upcoming, /Swimming class[\s\S]*Every week/, `${width}px: a weekly class that started weeks ago is in Upcoming`);
     const weekly = await page.evaluate(() => [...document.querySelectorAll("#calGrid .cal-cell:not(.out)")].filter(c => /Swimming class/.test(c.textContent) || /event/.test(c.getAttribute("aria-label"))).length);
-    assert.ok(weekly >= 4, `${width}px: repeating events fill the month (${weekly} days)`);
+    // The sample class began 20 days ago and repeats weekly, so late in a month fewer than four of its days are in that month.
+    const due = await page.evaluate(() => {
+      const today = new Date(), day = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 20, 12);
+      let n = 0;
+      for (let i = 0; i < 9; i++, day.setDate(day.getDate() + 7)) if (day.getMonth() === today.getMonth() && day.getFullYear() === today.getFullYear()) n++;
+      return n;
+    });
+    assert.ok(due >= 3 && weekly >= due, `${width}px: repeating events fill the month (${weekly} days, ${due} expected)`);
     // Keyboard: arrows move the selected day and keep focus in the grid.
     await page.focus("#calGrid .cal-cell.cal-sel");
     const before = await page.getAttribute("#calGrid .cal-cell.cal-sel", "data-day");

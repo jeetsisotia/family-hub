@@ -110,6 +110,17 @@ fun main() {
     check("blank merchant is not eligible", !MR.eligible(t("t3", "Other", 1.0, title = "   ")))
     check("case/whitespace variant of the target counts as already correct", MR.rows(orig, listOf(orig, t("v", "dining ", 1.0, conf = true)), "Dining").first().alreadyCorrect)
 
+    // Real-life empty-merchant case shown in the Orbgen Tech screenshot.
+    val solo = t("solo", "Other", 249.0, title = "Orbgen Tech")
+    val soloRows = MR.rows(solo, listOf(solo), "Entertainment")
+    val soloPlan = MR.plan(solo, false, soloRows, emptySet(), "Entertainment", now = 7L)
+    check("no other merchant payments produces no bulk choices", soloRows.isEmpty())
+    check("no-other-payments case changes only the current payment", soloPlan.count == 1 &&
+        soloPlan.changes.single().rec["id"] == "solo" &&
+        soloPlan.changes.single().fields["category"] == "Entertainment", soloPlan)
+    check("empty merchant review cannot accidentally select unrelated transactions",
+        MR.rows(solo, listOf(solo, t("other", "Other", 50.0, title = "Different Shop")), "Entertainment").isEmpty())
+
     // Reconciliation
     val open = day(2026, 11, 1); val rep = day(2026, 12, 10)
     val acct = mapOf<String, Any?>("id" to "a1", "type" to "account", "title" to "Synthetic Savings", "openingBalance" to 10000.0, "openingDateMillis" to open)

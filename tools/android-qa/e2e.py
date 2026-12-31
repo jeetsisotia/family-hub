@@ -1287,7 +1287,7 @@ def merchant_review_footer(c):
                    if s.find(name, exact=True)), "Groceries")
     c.tap_scrolling(choice, wait=2)
     c.expect("Review and apply", wait=8)
-    c.tap("Let me pick", exact=True)
+    c.tap("Let me choose", exact=True)
     c.tap_scrolling("Search these transactions")
     s = c.expect("Review and apply", wait=8)
     w, h = map(int, re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size"))[-1])
@@ -1644,6 +1644,27 @@ def h2_taken(c):
     time.sleep(8)
     if not _h2_saved(c, "qa_h2_ok"):
         raise Fail("H2: replaying Taken changed the stock or recorded dose")
+
+
+def h2_alarm_new_process(c):
+    """A medicine alarm that fires after Android ended the app keeps the medicine's name and its Taken button."""
+    _seed_h2_scope(c)
+    path = _seed_dose(c, "qa_h2_alarm", "QA H2 Alarm")
+    adb("shell", "cmd", "appops", "set", PKG, "SCHEDULE_EXACT_ALARM", "allow")
+    c.launch("home", extra=AUTH + ("--es", "h2_alarm", path, "--es", "h2_slot", H2_SLOT, "--es", "h2_family", FAMILY))
+    wait_until(lambda: _h2_marker("QA_H2_ALARM_SET"), 30, "the medicine alarm was not set", c)
+    # am kill ends the process like Android does in the background; a force-stop would also remove the alarm.
+    adb("shell", "input", "keyevent", "KEYCODE_HOME"); time.sleep(2)
+    adb("shell", "am", "kill", PKG)
+    wait_until(lambda: not adb("shell", "pidof", PKG).strip(), 10, "harness: the app process did not end", c)
+    record = lambda: _h2_active_notification(adb("shell", "dumpsys", "notification", "--noredact", timeout=30))
+    if record():
+        raise Fail("harness: the reminder was there before the process ended")
+    wait_until(record, 120, "no reminder came after the process had ended", c)
+    shown = record()
+    if "QA dose fixture" not in shown or "Taken" not in shown:
+        raise Fail("the reminder lost the medicine's name or its Taken button after a process end: " + shown[:900])
+    c.step("alarm after a process end shows the medicine and its Taken button")
 
 
 def h2_family_switch(c):
@@ -2207,7 +2228,7 @@ def release_inert(c):
         raise Fail(f"BLOCKED (not a product defect): run-as gave an answer this check does not recognise: {ra[:160]!r}")
     out = adb("shell", "am", "start", "-W", "-n", f"{PKG}/.DemoActivity", "--es", "route", "home", "--es", "store", "emulator",
               "--es", "live_modules", "1", "--es", "ai_script", "expense40", "--es", "h2", f"users/{UID}/items/qa_h2_x",
-              "--es", "h2_prepare", f"users/{UID}/items/qa_h2_x", "--es", "h2_switch_to", H2_OTHER_FAMILY,
+              "--es", "h2_prepare", f"users/{UID}/items/qa_h2_x", "--es", "h2_alarm", f"users/{UID}/items/qa_h2_x", "--es", "h2_switch_to", H2_OTHER_FAMILY,
               "--es", "h2_family", FAMILY, "--es", "auth", "emulator", "--es", "restore_fixture", "same",
               "--es", "auth_uid", "qa-user-w", "--es", "widget_fixture", "shopping", timeout=60)
     time.sleep(8)
@@ -2378,6 +2399,7 @@ FIXTURES = [
     ("fixture_search_no_egress", "Life", search_no_egress),
     ("fixture_h2_taken", "Health", h2_taken),
     ("fixture_h2_family_switch", "Health", h2_family_switch),
+    ("fixture_h2_alarm_new_process", "Health", h2_alarm_new_process),
     ("fixture_dose_offline_restart", "Health", dose_survives_restart_offline),
     ("fixture_dose_killed", "Health", dose_survives_kill),
     ("fixture_add_medicine_pack", "Health", add_medicine_and_pack),
