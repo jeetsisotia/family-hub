@@ -6,6 +6,8 @@ import {checkOrient93,isUpright93,orientedSize93,orient93} from './video-turn-re
 import {ADVANCED_GRADE_KEYS,ADVANCED_GRADE_NEUTRAL,applyAdvancedGrade,normalizeAdvancedGrade} from './video-grade-advanced.mjs';
 export {ADVANCED_GRADE_KEYS,ADVANCED_GRADE_NEUTRAL,applyAdvancedGrade};
 import {validateEffect123} from './video-effects.mjs';
+import {STYLE_EXTRAS124,validateStyle124} from './video-text-styles.mjs';
+export {fontFamily124,drawLetters124,drawBox124} from './video-text-styles.mjs';
 export const LIMITS = Object.freeze({historyStates:31, recordingBytes:100*1024*1024,
   exportSeconds:60, maxEdge:4096, minClip:0.1});
 // W64: deterministic, weighted LRU for disposable derived media data.
@@ -1768,9 +1770,9 @@ export function validateTextCues(c){
     if(ids.has(q.id)||!['title','caption'].includes(q.kind))throw new Error('Invalid or duplicate text cue.');ids.add(q.id);
     finite(q.start,0,c.source.duration,'text start');finite(q.end,0,c.source.duration,'text end');
     if(q.end<=q.start)throw new Error('Text end must follow start.');
-    cueText(q.text);const s=q.style;textRecord(s,Object.keys(TEXT_DEFAULT_STYLE));
+    cueText(q.text);const s=q.style;textRecord(s,Object.keys(TEXT_DEFAULT_STYLE),STYLE_EXTRAS124);validateStyle124(s);
     finite(s.size,3,12,'text size');finite(s.backgroundOpacity,0,1,'text background opacity');
-    if(!['sans','serif','mono'].includes(s.font)||!['left','center','right'].includes(s.align)||!['top','center','bottom'].includes(s.position)||!['none','fade','slide','typewriter','karaoke'].includes(s.animation)||typeof s.bold!=='boolean'||![s.color,s.background].every(x=>typeof x==='string'&&/^#[0-9a-f]{6}$/i.test(x)))throw new Error('Invalid text style.');
+    if(!['left','center','right'].includes(s.align)||!['top','center','bottom'].includes(s.position)||!['none','fade','slide','typewriter','karaoke'].includes(s.animation)||typeof s.bold!=='boolean'||![s.color,s.background].every(x=>typeof x==='string'&&/^#[0-9a-f]{6}$/i.test(x)))throw new Error('Invalid text style.');
     const extra={};
     if(Object.hasOwn(q,'language'))extra.language=canonicalCaptionLanguage60(q.language);
     if(Object.hasOwn(q,'direction')){if(!['ltr','rtl'].includes(q.direction))throw new Error('Invalid text direction.');extra.direction=q.direction;}

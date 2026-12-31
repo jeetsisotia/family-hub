@@ -58,12 +58,14 @@ try{
      for(const v of [...document.querySelectorAll('.grade-value108')].filter(v=>seen(v)&&!v.disabled)){v.click();const row=v.closest('.grade-slider108');if(open()!==1||v.getAttribute('aria-expanded')!=='true')bad=v.id;ids.push(...[...row.querySelectorAll('button,input')].filter(seen).map(e=>e.id));v.click();if(open()||v.getAttribute('aria-expanded')!=='false')bad=v.id;}
      return {ids,bad};});assert.equal(r.bad,'','a slider row did not open and close');for(const id of r.ids)seen.add(id);};
    const parts=async()=>{await collect();await rows();if(await page.locator('#rounds121 [data-one=more]').isVisible())await page.locator('#rounds121 [data-one=more]').click();const still=await stage(),n=await page.locator('#chips91 button[data-index]').count(),ids=await page.locator('#chips91 button[data-index]').evaluateAll(b=>b.map(x=>x.dataset.index));await collect();
-     for(let i=0;i<n;i++){await page.locator('#chips91 button[data-index="'+ids[i]+'"]').click();await collect();await rows();const frame=await stage();assert.deepEqual(frame,still,'the preview moved: '+await page.evaluate(()=>document.documentElement.dataset.tab)+' '+i);}};
+     for(let i=0;i<n;i++){{const chip=page.locator('#chips91 button[data-index="'+ids[i]+'"]'),looks=page.locator('#looks124');if(await chip.isVisible())await chip.click();else if((await chip.textContent()).trim()==='Looks')await looks.click();else assert.equal(await chip.getAttribute('aria-pressed'),'true');}await collect();await rows();const frame=await stage();assert.deepEqual(frame,still,'the preview moved: '+await page.evaluate(()=>document.documentElement.dataset.tab)+' '+i);}};
    const stage=()=>page.evaluate(()=>['.screen','.playbar91','#visualTimeline'].map(s=>{const r=document.querySelector(s).getBoundingClientRect();return [r.x,r.y,r.width,r.height].map(Math.round).join();}));
    assert.equal(await page.locator('#tabs91 button').evaluateAll(b=>b.filter(x=>x.getClientRects().length).map(x=>x.textContent).join()),'','the shape is asked before the first look');
    for(const t of ['media','audio','text','effects','edit','adjust','clipfx','more']){await openTool(page,t);await parts();}
    await page.locator('#menu91').click();await parts();await page.locator('#openExport91').click();await page.locator('#openExport91').click();await collect();
-   assert.deepEqual(wanted.filter(id=>!seen.has(id)&&!['seek','projectSeek','advancedTab','tryLook93'].includes(id)),[],'controls that cannot be reached');assert.ok(seen.has('backLook93'),'the way back can be reached');
+   // These settings are kept as soon as they change; their button only works behind the scenes.
+   const quiet=await page.locator('[data-atonce124]').evaluateAll(l=>l.map(e=>e.id));assert.ok(quiet.length>=8);assert.equal(await page.locator('[data-atonce124]:visible').count(),0);
+   assert.deepEqual(wanted.filter(id=>!seen.has(id)&&!quiet.includes(id)&&!['seek','projectSeek','advancedTab','tryLook93'].includes(id)),[],'controls that cannot be reached');assert.ok(seen.has('backLook93'),'the way back can be reached');
    console.log('INFO',name,wanted.length,'working controls reached;',now.errors.length+old.errors.length,'script errors');
    // Clip pictures show the clip. Safari's engine used to draw them black.
    const colours=await page.evaluate(()=>Promise.all([...document.querySelectorAll('#visualTrack [data-thumbnail]')].map(async e=>{const i=new Image();i.src=/url\("?([^")]+)/.exec(e.style.backgroundImage)[1];await i.decode();const c=document.createElement('canvas');c.width=112;c.height=64;const x=c.getContext('2d');x.drawImage(i,0,0);return Math.max(...x.getImageData(0,0,112,64).data.filter((v,k)=>k%4!==3));})));
@@ -97,7 +99,7 @@ try{
    const sheet=()=>page.locator('#sheet91').evaluate(e=>e.clientHeight),before=await sheet();await page.locator('#stageLine91').click();const more=await sheet();assert.ok(more>before+50,'folding the timeline gives room: '+before+' to '+more);assert.equal(await page.locator('#visualSeek').isVisible(),true,'can still scrub');await page.locator('#stageLine91').click();
    await page.locator('#stageFull91').click();assert.ok(await height()>700,'full screen');assert.equal(await page.locator('#playProject').isVisible(),true);await page.keyboard.press('Escape');assert.equal(await height(),small);
    // Whole-video looks and transitions: every clip at once, one undo step.
-   const tab=async(t,chip)=>{await openTool(page,t);await page.locator('#chips91 button',{hasText:chip}).click();};
+   const tab=async(t,chip)=>{await openTool(page,t);const own=page.locator('#looks124');if(chip==='Looks'&&await own.isVisible())await own.click();else await page.locator('#chips91 button',{hasText:chip}).click();};
    await tab('effects','Looks');await page.waitForTimeout(300);
    const art=await page.locator('.tile93[data-look] canvas').evaluateAll(cs=>cs.map(c=>{const d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let sum=0,dull=0;for(let i=0;i<d.length;i+=4){sum+=d[i]+d[i+1]+d[i+2];dull+=Math.max(d[i],d[i+1],d[i+2])-Math.min(d[i],d[i+1],d[i+2]);}return {id:c.parentElement.dataset.look,sum,dull};}));
    assert.equal(art.length,5);assert.ok(art.every(a=>a.sum>0),'look pictures are drawn');assert.ok(art.find(a=>a.id==='monochrome').dull*20<art[0].dull,'black and white looks it');
@@ -110,7 +112,7 @@ try{
    await openTool(page,'clipfx');await page.locator('#chips91 button',{hasText:'Fades, zoom'}).click();
    const both=()=>page.evaluate(()=>{const n=document.querySelector('#visualFadeIn');return [n.value,n.previousElementSibling.value];});
    await page.evaluate(()=>{const r=document.querySelector('#visualFadeIn').previousElementSibling;r.value='1.5';r.dispatchEvent(new Event('input',{bubbles:true}));});assert.deepEqual(await both(),['1.5','1.5']);
-   await page.locator('#visualFadeIn').fill('0.75');assert.deepEqual(await both(),['0.75','0.75']);await page.locator('#visualEffectsApply').click();
+   await page.locator('#visualFadeIn').fill('0.75');assert.deepEqual(await both(),['0.75','0.75']);await page.locator('#visualFadeIn').blur();await page.waitForTimeout(300);
    await tab('clipfx','Fades & transitions');assert.match(await page.locator('.whole93 output').nth(3).textContent(),/Off|0\.8 s/);await page.locator('#undo').click();
    // 4. The same edit in both layouts gives the same project.
    const edit=async(p,isNew)=>{if(isNew){await openTool(p,'edit');}

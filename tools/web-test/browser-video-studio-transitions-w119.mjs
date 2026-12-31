@@ -54,7 +54,7 @@ try{
     step=style;await page.evaluate(()=>document.querySelectorAll('#clips li button')[1].click());await ready();
     assert.equal(await page.evaluate(()=>document.querySelector('#joinStyle119').disabled),false);
     await page.locator('#joinStyle119').evaluate((e,v)=>{e.value=v;e.dispatchEvent(new Event('change',{bubbles:true}));},style);if(style==='slide')assert.equal(await page.locator('#visualDissolve').inputValue(),'0.5','a length comes with it');
-    await page.locator('#visualDissolve').evaluate(e=>{e.value='1';});await click('#visualEffectsApply');await ready();
+    await ready();await page.locator('#visualDissolve').evaluate(e=>{e.value='1';e.dispatchEvent(new Event('change',{bubbles:true}));});await page.waitForTimeout(100);await ready();
     for(const k of [6,15,24]){
      await page.locator('#seek').evaluate((e,v)=>{e.value=v;for(const n of ['input','change'])e.dispatchEvent(new Event(n,{bubbles:true}));},String(k/30+.01));await page.waitForFunction(()=>!document.querySelector('#player').seeking);await page.waitForTimeout(350);
      const [t,got]=await page.evaluate(spots=>{const c=document.querySelector('#preview'),g=c.getContext('2d');return [document.querySelector('#player').currentTime,spots.map(([x,y])=>[...g.getImageData(Math.floor(x*c.width),Math.floor(y*c.height),1,1).data].slice(0,3))];},spots);compare(got,style,t,name+' preview');

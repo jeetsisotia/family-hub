@@ -6,6 +6,7 @@ import {COLOR47_LOOKS,COLOR47_DEFAULT,applyColor47Pixels,editClip,applyBasic92,a
 import {wholeVideo93,setWholeVideo93} from './video-whole.mjs';
 import {STICKERS122,sticker122,findStickers122,remember122,drawSticker122,makeSticker122,stickerFile122} from './video-stickers.mjs';
 import {EFFECTS123,KINDS123,setEffect123,drawEffect123} from './video-effects.mjs';
+import {FONTS124,TEXT_KINDS124,TEXT_STYLES124,matchStyle124,fontFamily124,drawLetters124,drawBox124} from './video-text-styles.mjs';
 import {PRESETS112,GRADE_KEYS112,presetGrade112,presetOf112} from './video-presets.mjs';
 const $=id=>document.getElementById(id);
 // W121: the tools under the timeline. At rest no panel is open; a tool opens one
@@ -60,7 +61,7 @@ const PARTS=()=>[
   ['clipfx','Fades, zoom & pan',[$('motionPanel')]],
   ['audio','Music & voice files',[$('audioPanel')]],
   ['audio','Clip sound',[label('volume'),$('clipAudioControls')]],
-  ['text','Title',[label('title')]],
+  ['text','Clip title',[label('title')]],
   ['clipfx','Overlays',[$('visualLayerPanel')]],
   ['adjust','Light & colour',[$('grades'),$('tone')]],['adjust','Advanced',[$('advanced')]],
   ['export','',[$('exportCard91')]]
@@ -227,7 +228,74 @@ function effectCard(editor){
   }
   return {card,paint};
 }
+// W124: words on the video. A big button adds them; every choice shows at once and is kept when let go.
+function textCard(editor){
+  const own=editor?.texts,card=make('div',{id:'texts124',className:'whole93'}),add=make('button',{type:'button',id:'addText124'},make('b',{textContent:'＋'}),'Add text');
+  const listed=make('div',{className:'chips91',id:'textList124'}),picked=make('div',{id:'textPicked124',className:'picked122'}),words=make('textarea',{id:'textWords124',rows:1,maxLength:320,dir:'auto',placeholder:'Type your words'}),tools=make('div',{className:'chips91',id:'textTools124'}),pages=make('div',{id:'textPages124'});
+  listed.setAttribute('role','group');listed.setAttribute('aria-label','Texts in this clip');words.setAttribute('aria-label','Your words');tools.setAttribute('role','group');tools.setAttribute('aria-label','Text settings');
+  let page='styles',kind='all',typed=null;
+  const style=()=>own?.selected()?.style,button=(text,go,data)=>{const b=make('button',{type:'button',textContent:text});Object.assign(b.dataset,data);b.addEventListener('click',go);return b;};
+  // Choices as a row of buttons: read() gives the one in use.
+  const row=(name,items,read,write)=>{const e=make('div',{className:'chips91'});e.setAttribute('role','group');e.setAttribute('aria-label',name);for(const [id,text,look] of items){const b=button(text,()=>own.edit(write(id)),{pick:id});if(look)look(b);e.append(b);}
+    return {e,paint(blocked){const now=read();for(const b of e.children){b.disabled=blocked;b.setAttribute('aria-pressed',String(b.dataset.pick===now));}}};};
+  const slide=(id,name,min,max,step,show,read,write)=>{const i=make('input',{type:'range',id,min,max,step}),o=make('output');i.addEventListener('input',()=>{o.textContent=show(Number(i.value));own.draft(write(Number(i.value)));});i.addEventListener('change',()=>own.edit(write(Number(i.value))));
+    return {e:make('label',{className:'slide93'},name,i,o),paint(blocked){i.disabled=blocked;if(document.activeElement!==i||!i.matches(':active'))i.value=String(read());o.textContent=show(Number(i.value));}};};
+  const INKS=['#ffffff','#101014','#ffe45c','#ff9f43','#ff5c5c','#ff7ab8','#b36bff','#4d8dff','#35d0ba','#6bd06b'];
+  const inks=(name,id,read,write,off)=>{const e=make('div',{className:'inks124'}),free=make('input',{type:'color',id});e.setAttribute('role','group');e.setAttribute('aria-label',name);free.setAttribute('aria-label',name+', any colour');free.title='Any colour';
+    if(off)e.append(button('Off',()=>own.edit(write(null)),{ink:''}));for(const v of INKS){const b=button('',()=>own.edit(write(v)),{ink:v});b.style.setProperty('--ink',v);b.setAttribute('aria-label',name+' '+v);e.append(b);}
+    free.addEventListener('input',()=>own.draft(write(free.value)));free.addEventListener('change',()=>own.edit(write(free.value)));e.append(free);
+    return {e:make('div',{className:'inkrow124'},make('span',{textContent:name}),e),paint(blocked){const now=read()??'';for(const b of e.children){b.disabled=blocked;if(b.dataset.ink!==undefined)b.setAttribute('aria-pressed',String(b.dataset.ink===now.toLowerCase()));}if(now&&document.activeElement!==free)free.value=now;}};};
+  const kinds=make('div',{className:'chips91'}),tiles=make('div',{className:'tiles93'});kinds.setAttribute('role','group');kinds.setAttribute('aria-label','Style category');tiles.setAttribute('role','group');tiles.setAttribute('aria-label','Text styles');
+  for(const [id,name] of TEXT_KINDS124)kinds.append(button(name,()=>{kind=id;paint();},{words:id}));
+  for(const t of TEXT_STYLES124){const c=make('canvas',{width:176,height:99}),b=make('button',{type:'button',className:'tile93'},c,make('span',{textContent:t.name}));b.dataset.textstyle=t.id;b.dataset.kind=t.kind;
+    const x=c.getContext('2d'),w=c.width,h=c.height,size=42,g=x.createLinearGradient(0,0,w,h);g.addColorStop(0,'#5b6b8c');g.addColorStop(1,'#2a3140');x.fillStyle=g;x.fillRect(0,0,w,h);
+    x.font=(t.style.bold?'bold ':'')+size+'px '+fontFamily124(t.style.font);x.textAlign='center';x.textBaseline='middle';const wide=Math.min(w*.9,x.measureText('Text').width+size*.8);
+    x.globalAlpha=t.style.backgroundOpacity;x.fillStyle=t.style.background;drawBox124(x,t.style,size,(w-wide)/2,h/2-size*.8,wide,size*1.6);x.globalAlpha=1;x.fillStyle=t.style.color;drawLetters124(x,t.style,size,'Text',w/2,h/2,w*.84);
+    b.addEventListener('click',()=>{if(!own?.ready())return;if(own.selected())own.edit({style:{outline:null,shadow:null,rounded:null,...t.style},motion:t.motion?{...t.motion}:null});else own.add(t);paint();});tiles.append(b);}
+  const moves=[['none','None'],['fade','Fade'],['slide','Slide up'],['typewriter','Typing'],['pop','Pop'],['rise','Rise'],['drift','Drift']];
+  const PAGES={
+    styles:['Styles',[{e:kinds,paint(){for(const b of kinds.children)b.setAttribute('aria-pressed',String(b.dataset.words===kind));}},{e:tiles,paint(blocked){const now=matchStyle124(own?.selected())?.id;for(const b of tiles.children){b.hidden=kind!=='all'&&b.dataset.kind!==kind;b.disabled=blocked;b.setAttribute('aria-pressed',String(b.dataset.textstyle===now));}}}]],
+    font:['Font & size',[row('Font',Object.entries(FONTS124).map(([id,[name,family]])=>[id,name,b=>{b.style.fontFamily=family;}]),()=>style()?.font,v=>({style:{font:v}})),slide('textSize124','Size',3,12,.5,v=>v+'%',()=>style()?.size??9,v=>({style:{size:v}})),row('Weight',[['yes','Bold'],['no','Normal']],()=>style()?.bold?'yes':'no',v=>({style:{bold:v==='yes'}}))]],
+    colour:['Colour',[inks('Letters','textInk124',()=>style()?.color,v=>({style:{color:v}})),inks('Outline','textOutline124',()=>style()?.outline,v=>({style:{outline:v}}),true),inks('Box','textBox124',()=>style()?.backgroundOpacity?style().background:'',v=>v?({style:{background:v,backgroundOpacity:style()?.backgroundOpacity||.9}}):({style:{backgroundOpacity:0}}),true),
+      slide('textBoxClear124','Box strength',0,100,5,v=>v+'%',()=>Math.round((style()?.backgroundOpacity??0)*100),v=>({style:{backgroundOpacity:v/100}})),slide('textShadow124','Shadow',0,100,5,v=>v+'%',()=>Math.round((style()?.shadow??0)*100),v=>({style:{shadow:v/100||null}})),row('Box corners',[['no','Square corners'],['yes','Round corners']],()=>style()?.rounded?'yes':'no',v=>({style:{rounded:v==='yes'||null}}))]],
+    place:['Place',[row('Place',[['top','Top'],['center','Middle'],['bottom','Bottom']],()=>own?.selected()?.placement?'':style()?.position,v=>({style:{position:v},placement:null})),row('Side',[['left','Left'],['center','Centre'],['right','Right']],()=>style()?.align,v=>({style:{align:v},placement:null})),{e:make('p',{className:'notice',textContent:'Or drag the words on the picture.'}),paint(){}}]],
+    move:['Movement',[row('Movement',moves,()=>own?.selected()?.motion?.preset??style()?.animation,v=>['pop','rise','drift'].includes(v)?{style:{animation:'none'},motion:{preset:v,duration:.4}}:{style:{animation:v},motion:null}),{e:make('p',{className:'notice',textContent:'Press play to see it move.'}),paint(){}}]],
+    time:['Time',[{e:make('div',{className:'acts122'},Object.assign(button('Start here',()=>{const q=own.selected();if(q)own.edit({start:Math.min(own.time(),q.end-.1)});}),{id:'textFrom124'}),Object.assign(button('End here',()=>{const q=own.selected();if(q)own.edit({end:Math.max(own.time(),q.start+.1)});}),{id:'textUntil124'}),Object.assign(button('Whole clip',()=>{const [a,b]=own.range();own.edit({start:a,end:b});}),{id:'textAll124'})),paint(blocked){for(const b of this.e.children)b.disabled=blocked;}},{e:make('p',{className:'notice',id:'textWhen124'}),paint(){const q=own?.selected(),[a]=own?.range()??[0];this.e.textContent=q?'Shown from '+(q.start-a).toFixed(1)+' to '+(q.end-a).toFixed(1)+' seconds of this clip.':'';}}]]
+  };
+  for(const [id,[name,parts]] of Object.entries(PAGES)){tools.append(button(name,()=>{page=id;paint();},{page:id}));const e=make('div',{hidden:true});e.dataset.of=id;e.append(...parts.map(p=>p.e));pages.append(e);}
+  const drop=button('🗑',()=>{own.remove();page='styles';paint();},{}),more=button('＋',()=>{if(own.add(TEXT_STYLES124[0]))page='styles';focus();},{});drop.id='textRemove124';more.id='textMore124';drop.setAttribute('aria-label','Remove this text');drop.title='Remove this text';more.setAttribute('aria-label','Add another text');more.title='Add another text';
+  picked.append(words,more,drop);card.append(add,picked,listed,tools,pages);
+  const focus=()=>{paint();if(own?.selected()){words.focus();words.select();}};
+  add.addEventListener('click',()=>{if(own?.ready()&&own.add(TEXT_STYLES124[0]))focus();});
+  words.addEventListener('input',()=>{typed=own?.selected()?.id;own?.draft({text:words.value});});
+  words.addEventListener('change',()=>{const q=own?.selected();if(q&&q.id===typed&&words.value.trim())own.edit({text:words.value.trim()});typed=null;paint();});
+  function paint(){
+    const q=own?.selected()??null,blocked=!own?.ready(),list=own?.list()??[];
+    add.hidden=!!q;add.disabled=blocked;picked.hidden=!q;tools.hidden=!q;if(!q)page='styles';words.disabled=!q;more.disabled=drop.disabled=blocked;
+    if(q&&!(typed===q.id&&document.activeElement===words))words.value=q.text;
+    listed.hidden=list.length<(q?2:1);
+    const key=JSON.stringify(list.map(t=>[t.id,t.text]));if(listed.dataset.for!==key){listed.dataset.for=key;listed.replaceChildren(...list.map(t=>button(t.text.length>18?t.text.slice(0,17)+'…':t.text,()=>{own.select(t.id);paint();},{text:t.id})));}
+    for(const b of listed.children){b.setAttribute('aria-pressed',String(b.dataset.text===q?.id));b.disabled=blocked;}
+    for(const b of tools.children)b.setAttribute('aria-pressed',String(b.dataset.page===page));
+    for(const e of pages.children){e.hidden=e.dataset.of!==page;if(!e.hidden)for(const part of PAGES[page][1])part.paint(blocked);}
+  }
+  return {card,paint};
+}
 // Presets for the selected clip: category, kind, then pictures of that clip.
+// W124: settings that used to wait for an "Apply" button are kept as soon as they are changed.
+// The button itself stays in the page, unseen, and does the same work as before.
+const ATONCE124=[
+  ['visualEffectsApply','visualFadeIn visualFadeOut joinStyle119 visualDissolve'],['clipApplyAudio','clipMute clipFadeIn clipFadeOut'],
+  ['audioApplyTrack','audioOffset audioStart audioEnd audioVolume audioTrackFadeIn audioTrackFadeOut audioTrackMute'],['audioApplyMix','audioPan audioFadeInCurve audioFadeOutCurve'],
+  ['visualLayerApply','visualLayerStart visualLayerEnd visualLayerX visualLayerY visualLayerScale visualLayerRotation visualLayerOpacity visualLayerMotion visualLayerMotionDuration visualLayerMediaStart visualLayerLoop visualLayerVisible'],
+  ['fx58Apply','fx58Order fx58Finish fx58Opacity'],['fxRefine','fxFeather fxExpand fxInvert'],['fxTemporalApply','fxTemporal'],['fxEnhanceApply','fxDenoise fxSharpen fxUpscale'],
+  ['fxRestoreApply','fxMotionBlur fxMotionAngle fxMotionTrack fxRolling fxNoiseLuma fxNoiseChroma']
+];
+function atOnce124(){
+  for(const [id,names] of ATONCE124){const go=$(id);if(!go)continue;go.dataset.atonce124='';
+    // After the page's own work on the same change, such as the length that comes with a transition.
+    for(const name of names.split(' '))$(name)?.addEventListener('change',()=>setTimeout(function keep(left=30){if(!go.disabled)go.click();else if(left)setTimeout(keep,100,left-1);}));}
+}
 function presetCard(editor){
   const card=make('div',{id:'presets112',className:'whole93'}),row=name=>{const r=make('div',{className:'chips91'});r.setAttribute('role','group');r.setAttribute('aria-label',name);return r;};
   const top=row('Preset category'),kinds=row('Preset kind'),tiles=make('div',{className:'tiles93'}),range=make('input',{type:'range',id:'presetStrength112',min:10,max:100,step:10,value:100}),out=make('output'),
@@ -243,6 +311,8 @@ function presetCard(editor){
   const plain=()=>Object.fromEntries(GRADE_KEYS112.map(k=>[k,0]));
   const button=(host,text,data,value,go)=>{const b=make('button',{type:'button',textContent:text});b.dataset[data]=value;b.addEventListener('click',()=>{go();paint();host.querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'nearest'});});host.append(b);return b;};
   for(const c of PRESETS112)button(top,c.name,'category',c.id,()=>{category=c.id;kind=c.kinds[0].id;});
+  // On a phone the looks are one more category here, instead of a row of their own above.
+  const looks=make('button',{type:'button',id:'looks124',textContent:'Looks'});looks.addEventListener('click',()=>[...document.querySelectorAll('#chips91 button')].find(b=>b.textContent.trim()==='Looks')?.click());top.append(looks);
   function draw(){
     if(!image)return;
     for(const b of tiles.children){const c=b.firstChild,x=c.getContext('2d',{willReadFrequently:true});tileArt(x,image,clip()?.source);if(!b.dataset.preset)continue;
@@ -378,8 +448,8 @@ export function startWorkspace91(editor){
   const kept91=make('button',{id:'savedProjects91',type:'button',className:'saved91',hidden:true}),rows91=$('galleryList93');$('clips').after(kept91);
   const count=()=>{const n=rows91?.children.length??0;kept91.hidden=!n||!!editor?.project().clips.length;kept91.textContent=n===1?'Open your saved project':'Open your saved projects ('+n+')';};
   if(rows91)new MutationObserver(count).observe(rows91,{childList:true});new MutationObserver(count).observe($('clips'),{childList:true});count();
-  const presets=presetCard(editor),groups=groupRow(),six=rounds121(groups);main.append(presets.card);const stickers=stickerCard(editor),moving=effectCard(editor);main.append(stickers.card,moving.card);$('grades').before(six.row,groups.row);
-  const parts=[['clipfx','Effects',[moving.card]],['sticker','Stickers',[stickers.card]],['effects','Presets',[presets.card]],['effects','Looks',[whole.parts.looks]],['media','Clips',[kept91]],['adjust','Light & colour',[six.row,groups.row]],...PARTS(),['clipfx','Fades & transitions',[whole.parts.ends]],...splitPanel($('textPanel'),'text'),...splitPanel($('effects42Panel'),'clipfx')]
+  const presets=presetCard(editor),groups=groupRow(),six=rounds121(groups);main.append(presets.card);const stickers=stickerCard(editor),moving=effectCard(editor),wording=textCard(editor);atOnce124();main.append(stickers.card,moving.card,wording.card);$('grades').before(six.row,groups.row);
+  const parts=[['text','Text',[wording.card]],['clipfx','Effects',[moving.card]],['sticker','Stickers',[stickers.card]],['effects','Presets',[presets.card]],['effects','Looks',[whole.parts.looks]],['media','Clips',[kept91]],['adjust','Light & colour',[six.row,groups.row]],...PARTS(),['clipfx','Fades & transitions',[whole.parts.ends]],...splitPanel($('textPanel'),'text'),...splitPanel($('effects42Panel'),'clipfx')]
     .map(([tab,name,items])=>({tab,name,items:items.filter(Boolean)})).filter(p=>p.items.length);
   // One entry per name, so a tab never lists the same tool twice.
   const byKey=new Map();for(const p of parts){const key=p.tab+'/'+p.name;if(byKey.has(key))byKey.get(key).items.push(...p.items);else byKey.set(key,p);}
@@ -474,7 +544,7 @@ export function startWorkspace91(editor){
   list.find(p=>p.items.includes($('grades')))?.items.push(colourNote);
   const offColour=()=>{colourNote.hidden=!($('grades').disabled&&!$('tone').disabled);};new MutationObserver(offColour).observe($('grades'),{attributes:true,attributeFilter:['disabled']});new MutationObserver(offColour).observe($('tone'),{attributes:true,attributeFilter:['disabled']});
   const slot=controls.firstChild,part=list.find(p=>p.tab==='edit'&&p.name==='Trim');
-  const repaint=()=>{whole.paint();presets.paint();if(root.dataset.tab==='clipfx')moving.paint();};new MutationObserver(repaint).observe($('undo'),{attributes:true,attributeFilter:['disabled']});new MutationObserver(repaint).observe($('tone'),{attributes:true,attributeFilter:['disabled']});new MutationObserver(repaint).observe($('status'),{childList:true,characterData:true,subtree:true});
+  const repaint=()=>{whole.paint();presets.paint();if(root.dataset.tab==='clipfx')moving.paint();if(root.dataset.tab==='text')wording.paint();};new MutationObserver(repaint).observe($('undo'),{attributes:true,attributeFilter:['disabled']});new MutationObserver(repaint).observe($('tone'),{attributes:true,attributeFilter:['disabled']});new MutationObserver(repaint).observe($('status'),{childList:true,characterData:true,subtree:true});
   const state={tab:'media',part:{},scroll:{},start:null,filled:false};
   // Side by side, on a computer or a phone held sideways, a panel is always open.
   const beside=window.matchMedia('(min-width:900px),(orientation:landscape) and (max-height:520px)');
@@ -486,7 +556,8 @@ export function startWorkspace91(editor){
     // Every tool opens on its first part; More is a page of ways to the others.
     const chosen=tab==='more'?null:own.find(p=>p.index===state.part[tab]&&usable(p))??own.find(usable)??own[0];
     const light=chosen?.name==='Light & colour',single=tab==='adjust'&&light&&!six.all(),trim=tab==='edit'&&chosen?.name==='Trim';
-    root.dataset.tab=tab;whole.paint();presets.paint();six.paint();if(tab==='sticker')stickers.paint();if(tab==='clipfx')moving.paint();
+    root.toggleAttribute('data-fold124',tab==='effects'&&chosen?.name==='Presets');
+    root.dataset.tab=tab;whole.paint();presets.paint();six.paint();if(tab==='sticker')stickers.paint();if(tab==='clipfx')moving.paint();if(tab==='text')wording.paint();
     for(const p of list)for(const e of p.items)e.toggleAttribute('data-off91',p!==chosen);
     for(const b of tabs.children)b.setAttribute('aria-pressed',String(b.dataset.tab===tab&&!resting()));
     menu.setAttribute('aria-pressed',String(tab==='menu'&&!resting()));

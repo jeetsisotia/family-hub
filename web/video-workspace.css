@@ -370,3 +370,20 @@ html[data-studio=new][data-one121=more] .rounds121,html[data-studio=new]:not([da
 /* W122: the first step of an empty project. */
 [data-studio=new] #addFirst122{position:absolute;inset:0;margin:auto;width:max-content;height:60px;padding:0 26px;gap:10px;border-radius:18px;font-size:18px;font-weight:700;z-index:2;}
 [data-studio=new] #addFirst122[hidden],[data-studio=new][data-empty122] #empty{display:none;}
+/* W124: words on the video. */
+[data-studio=new] #addText124{width:100%;min-height:56px;gap:10px;justify-content:center;font-size:18px;font-weight:700;border-radius:16px;background:var(--fill);color:#fff;border-color:transparent;}
+[data-studio=new] :is(#addText124,#textList124,#textTools124,#textPages124>div)[hidden]{display:none;}
+[data-studio=new] #textWords124{width:100%;height:44px;min-height:44px;font:inherit;font-size:16px;padding:9px 12px;border-radius:12px;border:1px solid var(--border);background:var(--input);color:var(--text);resize:none;outline-offset:-2px;}
+[data-studio=new] #textPicked124:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) 44px 44px;gap:6px;padding-bottom:4px;}
+[data-studio=new] #textPicked124 button{padding:0;justify-content:center;font-size:18px;}
+[data-studio=new] #texts124 .tiles93{grid-template-columns:repeat(auto-fill,minmax(82px,1fr));margin:4px 0 0;}
+[data-studio=new] #texts124 .tile93{min-width:0;}
+[data-studio=new] #texts124 .chips91{padding:2px 0;}
+[data-studio=new] .inkrow124{display:grid;grid-template-columns:64px minmax(0,1fr);align-items:center;gap:8px;min-height:48px;}
+[data-studio=new] .inks124{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:2px;overscroll-behavior-x:contain;}
+[data-studio=new] .inks124 button{flex:none;width:44px;min-width:44px;height:44px;min-height:44px;padding:0;justify-content:center;border-radius:50%;font-size:13px;background:var(--ink,var(--input));border:2px solid var(--border);}
+[data-studio=new] .inks124 button[aria-pressed=true]{border-color:#fff;box-shadow:0 0 0 2px var(--accent);}
+[data-studio=new] .inks124 input[type=color]{flex:none;width:52px;height:44px;min-height:44px;padding:2px;border-radius:12px;}
+[data-studio=new] [data-atonce124]{display:none;}
+[data-studio=new] #looks124{display:none;}
+@media(max-width:899px){[data-studio=new][data-fold124] #chips91{display:none;}[data-studio=new] #looks124{display:flex;}}

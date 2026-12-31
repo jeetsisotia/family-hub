@@ -2,6 +2,7 @@ import { LIMITS, newProject, validateSource, validateFileSize, advanceRecordingB
   clipSpeed, clipDuration, totalDuration, buildTimeline, locateTimelineTime, timelineTimeForClip, appendHistory, unreferencedSourceIds, gradeFilter, setProjectAspect, projectFrameSize, fitFrame, exportPlan, originalCopyPlan, originalCopyFile, mediaFileType, pickMime, BASIC_KEYS, TONE_KEYS, NEUTRAL, applyTone } from './video-editor-core.mjs';
 import * as editorCore from './video-editor-core.mjs';
 import {drawEffect123} from './video-effects.mjs';
+import {STYLE_EXTRAS124} from './video-text-styles.mjs';
 import {verifyContainer55,inspectOriginal92,longestPause92,recordedFrameTimes88,verifyRecordedFrames88,finalizeRecordedWebm82,compatibilityPreset55,verificationLabel55,compatibility90} from './video-export-verify.mjs';
 
 const $ = id => document.getElementById(id), player=$('player'), canvas=$('preview');
@@ -5665,7 +5666,7 @@ function drawTimedText(ctx,w,h,c,time,kind){
     for(const pos of ['top','center','bottom','free']){
       const group=cues.filter(q=>(q.placement?'free':q.style.position)===pos);if(!group.length)continue;
       const blocks=group.map(q=>{
-        const s=q.style,a=editorCore.textCueAnimation(q,t,clipSpeed(c)),font={sans:'sans-serif',serif:'serif',mono:'monospace'}[s.font];
+        const s=q.style,a=editorCore.textCueAnimation(q,t,clipSpeed(c)),font=editorCore.fontFamily124(s.font);
         let size=Math.max(6,Math.min(Math.min(w,h)*s.size/100,h/((pos==='free'?1:group.length)*8))),lines=[];
         const layout=()=>{ctx.font=(s.bold?'bold ':'')+size+'px '+font;lines=[];
           let offset=0;for(const paragraph of a.text.split('\n')){
@@ -5690,11 +5691,11 @@ function drawTimedText(ctx,w,h,c,time,kind){
         const alpha=a.alpha*(motion?.alpha??1),cx=left+boxWidth/2,cy=top+height/2;
         if(motion){ctx.save();ctx.translate(cx+motion.x*w,cy+motion.y*h);ctx.scale(motion.scale,motion.scale);ctx.translate(-cx,-cy);}
         try{
-        ctx.globalAlpha=s.backgroundOpacity*alpha*(a.text?1:0);ctx.fillStyle=s.background;ctx.fillRect(left,top,boxWidth,height);
+        ctx.globalAlpha=s.backgroundOpacity*alpha*(a.text?1:0);ctx.fillStyle=s.background;editorCore.drawBox124(ctx,s,size,left,top,boxWidth,height);
         ctx.globalAlpha=alpha;ctx.fillStyle=s.color;const word=s.animation==='karaoke'?editorCore.activeCaptionWord(q,t):null;
         lines.forEach(({text,from},i)=>{
           const lineTop=top+size*.3+i*size*1.25,rtl=editorCore.captionDirection60?editorCore.captionDirection60(text,q.direction)==='rtl':/^[\s\p{P}\p{N}]*[\p{Script=Arabic}\p{Script=Hebrew}]/u.test(text);
-          ctx.direction=rtl?'rtl':'ltr';ctx.fillStyle=s.color;ctx.fillText(text,x,lineTop,w*.84);
+          ctx.direction=rtl?'rtl':'ltr';ctx.fillStyle=s.color;editorCore.drawLetters124(ctx,s,size,text,x,lineTop,w*.84);
           if(word&&word.from<from+text.length&&word.to>from){
             if(editorCore.mixedCaptionDirection60?.(text)){ctx.fillStyle=q.highlight??'#ffe45c';ctx.fillText(text,x,lineTop,w*.84);return;}
             const a=Math.max(0,word.from-from),b=Math.min(text.length,word.to-from),full=ctx.measureText(text).width;
@@ -5750,11 +5751,49 @@ function syncTextUI(force=false){
   if($('captionReview60'))syncCaptionReview60();
   const has=projectCaptionPresent(p);$('subtitleSrt').disabled=$('subtitleVtt').disabled=blocked||!has;
 }
+// W124: what the Text tool of the new look needs. Titles only; captions keep their own part.
+const texts124={
+  ready:()=>textCanEdit()&&!!current(),
+  list:()=>(current()?.textCues??[]).filter(q=>q.kind==='title').sort((a,b)=>a.start-b.start),
+  selected:()=>{const q=selectedTextCue();return q?.kind==='title'?q:null;},
+  time:()=>player.currentTime,
+  range:()=>{const c=current();return c?[c.start,c.end]:[0,0];},
+  select(id){
+    const c=current(),q=c?.textCues?.find(q=>q.id===id);textDraft124=null;textSelection=q?.id??null;wordSelection=0;syncTextUI(true);
+    if(q&&texts124.ready()&&(player.currentTime<q.start||player.currentTime>=q.end)){previewStop();void choose(c.id,{time:Math.max(c.start,Math.min(c.end-.001,q.start+Math.min(.5,(q.end-q.start)/2)))});}
+  },
+  add({style,motion}){
+    const c=current();if(!c||!texts124.ready())return false;
+    const long=Math.min(3*clipSpeed(c),c.end-c.start),start=Math.max(c.start,Math.min(player.currentTime,c.end-long)),q={id:uuid(),kind:'title',text:'Your text',start,end:start+long,style:{...style},...(motion?{motion:{...motion}}:{})};
+    try{const next=editorCore.setTextCue(project(),c.id,q);previewStop();textDraft124=null;textSelection=q.id;if(commit(next)===false)return false;texts124.settle();return true;}catch(e){status(errorText(e));return false;}
+  },
+  // Null in a patch takes a part away: the outline, the movement or a dragged place.
+  next(patch){
+    const q=texts124.selected();if(!q)return null;const cue={...q,...patch,style:{...q.style,...patch.style}};
+    for(const k of ['motion','placement'])if(cue[k]===null)delete cue[k];for(const k of STYLE_EXTRAS124)if(!cue.style[k])delete cue.style[k];return cue;
+  },
+  draft(patch){const cue=texts124.next(patch);if(!cue||!texts124.ready()||!cue.text.trim())return;textDraft124={owner:project(),clip:current().id,cue};if(player.currentTime<cue.start||player.currentTime>=cue.end)texts124.settle();else if(player.paused)paint();},
+  edit(patch){
+    const c=current(),q=texts124.selected(),cue=texts124.next(patch);textDraft124=null;if(!cue||!texts124.ready())return false;
+    if(!cue.text.trim()||JSON.stringify(cue)===JSON.stringify(q)){paint();return false;}
+    try{const next=editorCore.setTextCue(project(),c.id,cue);previewStop();if(commit(next)===false)return false;if(!('start' in patch||'end' in patch))texts124.settle();return true;}catch(e){status(errorText(e));paint();return false;}
+  },
+  // Words can only be judged where they are shown: not before or after them, nor while they still move in.
+  settle(){
+    const c=current(),q=texts124.selected();if(!q||!player.paused)return;const speed=clipSpeed(c),span=q.end-q.start,a=q.style.animation;
+    const need=Math.min(span*.65,speed*(q.motion?q.motion.duration+.05:a==='typewriter'?1.55:a==='none'?0:.35));
+    if(player.currentTime<q.start+need||player.currentTime>=q.end)void choose(c.id,{time:Math.min(c.end-.001,q.start+need)});
+  },
+  remove(){const c=current(),q=texts124.selected();if(!q||!texts124.ready())return;const next=editorCore.removeTextCue(project(),c.id,q.id);textDraft124=null;textSelection=null;previewStop();commit(next);}
+};
 let subtitleState=null,captionRecognitionJob=null,wordSelection=0,customTextTemplate=null;
 const textStyleFields={font:'Font',size:'Size',color:'Color',background:'Background',backgroundOpacity:'BackgroundOpacity',bold:'Bold',align:'Align',position:'Position',animation:'Animation'};
 const selectedTextCue=()=>current()?.textCues?.find(q=>q.id===textSelection);
 const textCanEdit=()=>!busy()&&!loading&&previewReady&&!document.hidden;
+// W124: the text being typed or changed in the new look, shown at once.
+let textDraft124=null;
 function textPreviewClip(c){
+  if(typeof textDraft124!=='undefined'&&textDraft124&&textDraft124.owner===project()&&textDraft124.clip===c.id&&!textLayerDrag)return {...c,textCues:c.textCues.map(q=>q.id===textDraft124.cue.id?textDraft124.cue:q)};
   const d=textLayerDrag;if(!d||d.owner!==project()||d.clip!==c||!d.next||!player.paused||player.seeking||Math.abs(player.currentTime-d.time)>.01)return c;
   return {...c,textCues:c.textCues.map(q=>q.id===d.cue.id?{...q,placement:d.next}:q)};
 }
@@ -6745,7 +6784,7 @@ function initTextUI(){
   for(const key of ['Start','End'])$('textCueSet'+key).onclick=()=>{$('textCue'+key).value=String(player.currentTime);};
   $('textCueApply').onclick=()=>{if(busy()||!current())return;try{
     const get=k=>$('textCue'+k).value,num=k=>get(k)===''?NaN:Number(get(k)),q={id:textSelection??uuid(),kind:get('Kind'),text:get('Text').trim(),start:num('Start'),end:num('End'),style:{font:get('Font'),size:num('Size'),color:get('Color'),background:get('Background'),backgroundOpacity:num('BackgroundOpacity'),bold:$('textCueBold').checked,align:get('Align'),position:get('Position'),animation:get('Animation')}};
-    const old=selectedTextCue(),lang=()=>captionLanguage();
+    const old=selectedTextCue(),lang=()=>captionLanguage();for(const k of STYLE_EXTRAS124)if(old&&Object.hasOwn(old.style,k))q.style[k]=old.style[k];
     if($('textCueLanguage60')&&editorCore.canonicalCaptionLanguage60){const value=$('textCueLanguage60').value.trim(),dir=$('textCueDirection60').value;if(value)q.language=editorCore.canonicalCaptionLanguage60(value);if(dir!=='auto')q.direction=dir;}else{if(old?.language)q.language=old.language;if(old?.direction)q.direction=old.direction;}
     const motion=$('textCueMotion')?graphicFieldValue('textCue',old?.motion):old?.motion;if(motion)q.motion=motion;
     if($('textCueFree')?.checked)q.placement={x:num('X')/100,y:num('Y')/100};
@@ -7385,7 +7424,7 @@ sync();
 // who goes back keeps the look of before, and that choice stays on this device.
 async function openNewLook93(){
   const module=await import('./video-workspace.mjs');
-  await module.openWorkspace91({project,busy:()=>busy()||loading||!previewReady,status,errorText,commit:next=>{previewStop();return commit(next);},restore:next=>{previewStop();return commit(next,selected,true);},current:()=>current()?.id??null,draft:draftGrade112,layers:layers122,effect:draftEffect123,back:()=>void leaveNewLook93()});
+  await module.openWorkspace91({project,busy:()=>busy()||loading||!previewReady,status,errorText,commit:next=>{previewStop();return commit(next);},restore:next=>{previewStop();return commit(next,selected,true);},current:()=>current()?.id??null,draft:draftGrade112,layers:layers122,effect:draftEffect123,texts:texts124,back:()=>void leaveNewLook93()});
   if($('look93'))$('look93').hidden=true;
 }
 // Going back rebuilds the page, so the edit is saved first and opened again.
