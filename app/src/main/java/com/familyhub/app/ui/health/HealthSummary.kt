@@ -67,7 +67,7 @@ internal fun AppEnv.personalMeasurements(): List<Rec> {
 
 /** Three rings like a fitness watch: Move (active calories), Steps and Exercise minutes, plus today's numbers. */
 @Composable
-fun HealthToday(env: AppEnv, steps: Long?, stepGoal: Int, now: Long, revision: Long) {
+fun HealthToday(env: AppEnv, steps: Long?, stepGoal: Int, now: Long, revision: Long, moveGoal: Int, exerciseGoal: Int) {
     val context = LocalContext.current
     val waterCount by StepTracker.waterFlow.collectAsState()
     val waterOwner by StepTracker.waterOwnerFlow.collectAsState()
@@ -75,8 +75,6 @@ fun HealthToday(env: AppEnv, steps: Long?, stepGoal: Int, now: Long, revision: L
     val fmt = remember { NumberFormat.getIntegerInstance() }
     val items = env.personalMeasurements()
     val today = remember(env.uid, now, revision) { HealthConnectSync.day(context, dayKey(now), env.uid) }
-    val moveGoal = 400.0
-    val exerciseGoal = 30
     val manualExercise = items.filter { it.str("type") == "workout" && it.lng("dateMillis")?.let(::dayKey) == dayKey(now) }
         .sumOf { (it.num("minutes") ?: 0.0) }.toInt()
     val exercise = today.exerciseMin ?: manualExercise.takeIf { it > 0 }
@@ -106,7 +104,7 @@ fun HealthToday(env: AppEnv, steps: Long?, stepGoal: Int, now: Long, revision: L
                 )
                 Spacer(Modifier.width(16.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    RingLegend(MoveRed, "Move", kcal?.let { "${it.toInt()} / ${moveGoal.toInt()} kcal" } ?: "— no data")
+                    RingLegend(MoveRed, "Move", kcal?.let { "${it.toInt()} / $moveGoal kcal" } ?: "— no data")
                     RingLegend(StepGreen, "Steps", steps?.let { "${fmt.format(it)} / ${fmt.format(stepGoal)}" } ?: "— no reading")
                     RingLegend(ExerciseBlue, "Exercise", exercise?.let { "$it / $exerciseGoal min" } ?: "— none yet")
                 }
