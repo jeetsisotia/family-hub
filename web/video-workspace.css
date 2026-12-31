@@ -210,3 +210,21 @@ html[data-studio=new]{--bg:#0b0b12;--panel:#15151f;--input:#1e1c2b;--border:#343
 [data-studio=new] .sheet91 .grade-slider108 button[id$=Reset108]{order:8;margin-inline-start:auto;}
 [data-studio=new] .sheet91 .grade-slider108:not([data-open110]) :is(.grade-step110 button,button[id$=Reset108]){display:none;}
 [data-studio=new] .sheet91 .grade-slider108 button{min-height:44px;}
+/* Presets and the short groups of Light & colour. */
+[data-studio=new] #presets112{padding-top:0;gap:2px;}
+[data-studio=new] #presets112 .tiles93{grid-template-columns:repeat(4,minmax(0,1fr));margin:2px 0 0;}
+[data-studio=new] #presets112 .tile93{min-width:0;overflow-wrap:anywhere;}
+[data-studio=new] #presets112 .tile93 canvas{aspect-ratio:auto;height:28px;object-fit:cover;}
+@media(min-width:900px){[data-studio=new] #presets112 .tile93 canvas{height:56px;}}
+[data-studio=new] :is(#presets112,#groups112).chips91,[data-studio=new] #presets112 .chips91{padding:2px 0;}
+[data-studio=new] #presets112 [data-kind],[data-studio=new] #groups112 button{background:transparent;}
+[data-studio=new] :is(#presets112 [data-kind],#groups112 button)[aria-pressed=true]{background:var(--selection);color:var(--text);border-color:var(--accent);}
+[data-studio=new][data-group112=light] :is(#grades,#tone) .grade-slider108:not([data-group112=light]),
+[data-studio=new][data-group112=tones] :is(#grades,#tone) .grade-slider108:not([data-group112=tones]),
+[data-studio=new][data-group112=colour] :is(#grades,#tone) .grade-slider108:not([data-group112=colour]),
+[data-studio=new]:not([data-group112=all]) :is(#grades,#tone)>:not(.grade-slider108),
+[data-studio=new][data-group112=tones] #grades{display:none;}
+[data-studio=new]:not([data-group112=all]) :is(#grades,#tone){border:0;margin-block:0;padding-block:0;}
+/* The row takes the touch, so scrolling over a slider never moves it. */
+[data-studio=new] .calm112{touch-action:pan-y;}
+@media(any-pointer:coarse){[data-studio=new] .calm112 input[type=range]{pointer-events:none;}}

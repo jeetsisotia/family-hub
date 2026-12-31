@@ -2,8 +2,9 @@
 // control keeps its id, its state and its code, so an edit behaves the same in
 // both layouts. The preview, playback and timeline stay in view; one panel at a
 // time scrolls beneath them. Loaded only when the new layout is asked for.
-import {COLOR47_LOOKS,COLOR47_DEFAULT,applyColor47Pixels} from './video-editor-core.mjs';
+import {COLOR47_LOOKS,COLOR47_DEFAULT,applyColor47Pixels,editClip,applyBasic92,applyTone} from './video-editor-core.mjs';
 import {wholeVideo93,setWholeVideo93} from './video-whole.mjs';
+import {PRESETS112,GRADE_KEYS112,presetGrade112,presetOf112} from './video-presets.mjs';
 const $=id=>document.getElementById(id);
 export const TABS91=Object.freeze([['media','Media'],['edit','Edit'],['audio','Audio'],['text','Text'],['effects','Effects']]);
 // The Edit tab works on the selected clip; the Effects tab on the whole video.
@@ -125,6 +126,93 @@ function wholeCards(editor){
   }
   return {parts,paint};
 }
+// The timeline picture has black bars beside a tall video; a tile leaves them out.
+function tileArt(x,image,source){
+  const c=x.canvas,r=source?.width>0&&source?.height>0?source.width/source.height:image.width/image.height,w=Math.min(image.width,image.height*r),h=Math.min(image.height,image.width/r),k=Math.max(c.width/w,c.height/h);
+  x.drawImage(image,(image.width-c.width/k)/2,(image.height-c.height/k)/2,c.width/k,c.height/k,0,0,c.width,c.height);
+}
+// Presets for the selected clip: category, kind, then pictures of that clip.
+function presetCard(editor){
+  const card=make('div',{id:'presets112',className:'whole93'}),row=name=>{const r=make('div',{className:'chips91'});r.setAttribute('role','group');r.setAttribute('aria-label',name);return r;};
+  const top=row('Preset category'),kinds=row('Preset kind'),tiles=make('div',{className:'tiles93'}),range=make('input',{type:'range',id:'presetStrength112',min:10,max:100,step:10,value:100}),out=make('output'),
+    all=make('button',{type:'button',id:'presetAll112',textContent:'Use on all clips'}),note=make('p',{className:'notice',textContent:'A preset sets the sliders under Light & colour. You can change each one afterwards.'});
+  tiles.setAttribute('role','group');tiles.setAttribute('aria-label','Presets');
+  const strength=make('label',{className:'slide93'},'Strength',range,out);card.append(top,kinds,tiles,strength,all,note);
+  let category=PRESETS112[0].id,kind=PRESETS112[0].kinds[0].id,shown='',last='',art='',image=null;
+  const clip=()=>{const id=editor?.current?.();return id?editor.project().clips.find(c=>c.id===id):null;};
+  const off=()=>!clip()||editor.busy()||$('tone').disabled;
+  const say=(text,run)=>{if(off())return;try{const next=run();if(next!==editor.project()&&editor.commit(next)!==false&&text)editor.status(text);}catch(e){editor.status(editor.errorText(e));}paint();};
+  // No message for one clip: it would lie over the picture that is being compared.
+  const set=(p,id,grade)=>{const c=p.clips.find(x=>x.id===id);return GRADE_KEYS112.every(k=>(c.grade[k]??0)===grade[k])?p:editClip(p,id,{grade});};
+  const plain=()=>Object.fromEntries(GRADE_KEYS112.map(k=>[k,0]));
+  const button=(host,text,data,value,go)=>{const b=make('button',{type:'button',textContent:text});b.dataset[data]=value;b.addEventListener('click',()=>{go();paint();host.querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'nearest'});});host.append(b);return b;};
+  for(const c of PRESETS112)button(top,c.name,'category',c.id,()=>{category=c.id;kind=c.kinds[0].id;});
+  function draw(){
+    if(!image)return;
+    for(const b of tiles.children){const c=b.firstChild,x=c.getContext('2d',{willReadFrequently:true});tileArt(x,image,clip()?.source);if(!b.dataset.preset)continue;
+      const d=x.getImageData(0,0,c.width,c.height),g=presetGrade112(b.dataset.preset);applyBasic92(d.data,g);applyTone(d.data,g);x.putImageData(d,0,0);}
+  }
+  range.addEventListener('input',()=>{out.textContent=range.value+'%';const p=presetOf112(clip()?.grade);if(p&&!off())editor.draft?.(presetGrade112(p.id,Number(range.value)));});
+  range.addEventListener('change',()=>{const p=presetOf112(clip()?.grade);if(p)say('',()=>set(editor.project(),clip().id,presetGrade112(p.id,Number(range.value))));});
+  all.addEventListener('click',()=>say('Applied to all clips.',()=>{const g=Object.fromEntries(GRADE_KEYS112.map(k=>[k,clip().grade[k]??0]));return editor.project().clips.reduce((p,c)=>set(p,c.id,g),editor.project());}));
+  function paint(){
+    const c=clip(),now=presetOf112(c?.grade),key=c?c.id+'/'+(now?.id??''):'',blocked=off();
+    // The category follows the clip's own preset, but never while someone is looking around.
+    if(key!==last){last=key;if(now){category=now.category;kind=now.kind;}}
+    const group=PRESETS112.find(x=>x.id===category);
+    if(kinds.dataset.for!==category){kinds.dataset.for=category;kinds.replaceChildren();for(const k of group.kinds)button(kinds,k.name,'kind',k.id,()=>{kind=k.id;});}
+    if(shown!==category+kind){shown=category+kind;tiles.replaceChildren(...[{id:'',name:'Original'},...group.kinds.find(k=>k.id===kind).presets].map(p=>{const b=make('button',{type:'button',className:'tile93'},make('canvas',{width:160,height:90}),make('span',{textContent:p.name}));b.dataset.preset=p.id;
+      b.addEventListener('click',()=>say('',()=>set(editor.project(),clip().id,p.id?presetGrade112(p.id):plain())));return b;}));draw();}
+    const untouched=!GRADE_KEYS112.some(k=>c?.grade?.[k]);
+    for(const b of top.children)b.setAttribute('aria-pressed',String(b.dataset.category===category));for(const b of kinds.children)b.setAttribute('aria-pressed',String(b.dataset.kind===kind));
+    for(const b of tiles.children){b.setAttribute('aria-pressed',String(b.dataset.preset?b.dataset.preset===now?.id:untouched));b.disabled=blocked;}
+    range.disabled=blocked||!now;if(document.activeElement!==range||!now)range.value=String(now?.strength??100);out.textContent=now?range.value+'%':'–';
+    all.hidden=(editor?.project().clips.length??0)<2;all.disabled=blocked;
+    const from=(document.querySelector('#visualTrack .visual-clip[aria-pressed=true]')??document.querySelector('#visualTrack .visual-clip'))?.style.backgroundImage.match(/url\("?([^")]+)/)?.[1]??'';
+    if(!from){art='';return;}if(from===art)return;art=from;const picture=new Image();picture.onload=()=>{if(from===art){image=picture;draw();}};picture.onerror=()=>{if(from===art)art='';};picture.src=from;
+  }
+  return {card,paint,name:()=>{const c=clip(),p=presetOf112(c?.grade);return p?p.name:GRADE_KEYS112.some(k=>c?.grade?.[k])?'Own values':'None';}};
+}
+// Light & colour in three short groups, so a phone shows a whole group at once.
+const GROUPS112=[['all','All'],['light','Light',['brightness','contrast','exposure']],['tones','Tones',['highlights','shadows','whites','blacks']],['colour','Colour',['saturation','vibrance','warmth','tint']]];
+function groupRow(){
+  const row=make('div',{id:'groups112',className:'chips91'});row.setAttribute('role','group');row.setAttribute('aria-label','Light and colour group');
+  for(const [id,,keys] of GROUPS112)for(const key of keys??[]){const line=$(key)?.closest('.grade-slider108');if(line)line.dataset.group112=id;}
+  const pick=id=>{document.documentElement.dataset.group112=id;for(const b of row.children)b.setAttribute('aria-pressed',String(b.dataset.group===id));};
+  for(const [id,name] of GROUPS112){const b=make('button',{type:'button',textContent:name});b.dataset.group=id;b.addEventListener('click',()=>pick(id));row.append(b);}
+  pick('all');return row;
+}
+// A finger that scrolls over a slider must not change it. On a touch screen the
+// slider itself takes no touches (see the styles); its row does, and moves the
+// value only once the finger has clearly gone sideways, starting from the value
+// it had. A tap or a scroll changes nothing. Keys and screen readers still act
+// on the slider itself.
+export function calmSliders112(sheet){
+  const ready=()=>{for(const r of sheet.querySelectorAll('input[type=range]')){const row=r.closest('.grade-slider108')??r.parentElement;if(!row.classList.contains('calm112'))row.classList.add('calm112');}};
+  ready();new MutationObserver(ready).observe(sheet,{childList:true,subtree:true});
+  let d=null;
+  const tell=(r,type)=>r.dispatchEvent(new Event(type,{bubbles:true})),point=(r,type)=>r.dispatchEvent(new PointerEvent(type,{isPrimary:true}));
+  const stop=()=>{const was=d;d=null;if(!was?.on)return;was.range.value=was.first;tell(was.range,'input');point(was.range,'pointercancel');};
+  const move=e=>{const r=d.range,min=Number(r.min||0),max=Number(r.max||100),box=r.getBoundingClientRect(),wide=Math.max(1,box.width-16);
+    const v=d.touch?d.from+(e.clientX-d.x)/wide*(max-min):min+(e.clientX-box.left-8)/wide*(max-min),old=r.value;r.value=String(Math.min(max,Math.max(min,v)));if(r.value!==old){d.told=true;tell(r,'input');}};
+  const start=e=>{d.on=true;d.x=e.clientX;d.first=d.range.value;d.from=Number(d.first);try{sheet.setPointerCapture(d.id);}catch{}point(d.range,'pointerdown');};
+  sheet.addEventListener('pointerdown',e=>{
+    if(!e.isPrimary||d){stop();return;}if(e.button||e.target.closest('button,input,select,textarea,summary,a'))return;
+    const row=e.target.closest('.calm112'),range=[...row?.querySelectorAll('input[type=range]')??[]].find(r=>{const b=r.getBoundingClientRect();return !r.disabled&&b.width&&e.clientX>=b.left&&e.clientX<=b.right&&e.clientY>=b.top&&e.clientY<=b.bottom;});
+    if(!range||getComputedStyle(range).pointerEvents!=='none')return;
+    d={id:e.pointerId,range,x:e.clientX,y:e.clientY,touch:e.pointerType!=='mouse',on:false,told:false};if(!d.touch){start(e);move(e);}
+  });
+  sheet.addEventListener('pointermove',e=>{
+    if(!d||e.pointerId!==d.id)return;if(d.range.disabled&&!d.told){d=null;return;}
+    if(!d.on){const x=Math.abs(e.clientX-d.x),y=Math.abs(e.clientY-d.y);if(y>8&&y*1.5>=x){d=null;return;}if(x<8||x<y*1.5)return;start(e);}
+    move(e);
+  });
+  sheet.addEventListener('pointerup',e=>{if(!d||e.pointerId!==d.id)return;const was=d;d=null;if(was.told)tell(was.range,'change');});
+  sheet.addEventListener('pointercancel',e=>{if(e.target!==d?.range&&e.pointerId===d?.id)stop();});
+  // The touched row loses the finger when the panel takes it over; only the panel losing it ends a drag.
+  sheet.addEventListener('lostpointercapture',e=>{if(e.target===sheet&&e.pointerId===d?.id)stop();});
+  window.addEventListener('blur',stop);
+}
 export function startWorkspace91(editor){
   const main=$('studioMain66'),screen=document.querySelector('.screen'),root=document.documentElement;
   if(!main||!screen||root.dataset.studio==='new')return false;
@@ -137,7 +225,8 @@ export function startWorkspace91(editor){
   main.append(card,make('div',{id:'home91',className:'home91'},document.querySelector('.back')));
   if(editor?.back&&$('frameHint')){const back=make('button',{id:'backLook93',type:'button',textContent:'Back to the current look'});back.addEventListener('click',()=>editor.back());$('offlinePanel69')?.before(back);}
   words();sliders();const whole=wholeCards(editor);main.append(whole.parts.looks,whole.parts.ends);
-  const parts=[['effects','Looks',[whole.parts.looks]],['effects','Fades & transitions',[whole.parts.ends]],...PARTS(),...splitPanel($('textPanel'),'text'),...splitPanel($('effects42Panel'),'clipfx')]
+  const presets=presetCard(editor),groups=groupRow();main.append(presets.card);$('grades').before(groups);
+  const parts=[['effects','Looks',[whole.parts.looks]],['effects','Fades & transitions',[whole.parts.ends]],['adjust','Presets',[presets.card]],['adjust','Light & colour',[groups]],...PARTS(),...splitPanel($('textPanel'),'text'),...splitPanel($('effects42Panel'),'clipfx')]
     .map(([tab,name,items])=>({tab,name,items:items.filter(Boolean)})).filter(p=>p.items.length);
   // One entry per name, so a tab never lists the same tool twice.
   const byKey=new Map();for(const p of parts){const key=p.tab+'/'+p.name;if(byKey.has(key))byKey.get(key).items.push(...p.items);else byKey.set(key,p);}
@@ -218,7 +307,7 @@ export function startWorkspace91(editor){
   list.find(p=>p.items.includes($('grades')))?.items.push(colourNote);
   const offColour=()=>{colourNote.hidden=!($('grades').disabled&&!$('tone').disabled);};new MutationObserver(offColour).observe($('grades'),{attributes:true,attributeFilter:['disabled']});new MutationObserver(offColour).observe($('tone'),{attributes:true,attributeFilter:['disabled']});
   const slot=controls.firstChild,part=list.find(p=>p.tab==='edit'&&p.name==='Trim');
-  new MutationObserver(()=>whole.paint()).observe($('undo'),{attributes:true,attributeFilter:['disabled']});new MutationObserver(()=>whole.paint()).observe($('status'),{childList:true,characterData:true,subtree:true});
+  const repaint=()=>{whole.paint();presets.paint();};new MutationObserver(repaint).observe($('undo'),{attributes:true,attributeFilter:['disabled']});new MutationObserver(repaint).observe($('tone'),{attributes:true,attributeFilter:['disabled']});new MutationObserver(repaint).observe($('status'),{childList:true,characterData:true,subtree:true});
   const state={tab:'media',last:'media',part:{},scroll:{},clip:'edit'};
   const visible=e=>!e.closest('[hidden]');
   const usable=p=>p.items.some(visible);
@@ -228,7 +317,7 @@ export function startWorkspace91(editor){
     const own=list.filter(p=>p.tab===tab);if(index!==undefined)state.part[tab]=index;
     // Edit opens on a list of its tools; every other tab opens on its first tool.
     const picked=own.find(p=>p.index===state.part[tab]&&usable(p)),home=tab==='edit'&&!picked,chosen=home?null:picked??own.find(usable)??own[0];
-    root.dataset.tab=tab;whole.paint();
+    root.dataset.tab=tab;whole.paint();presets.paint();
     for(const p of list)for(const e of p.items)e.toggleAttribute('data-off91',p!==chosen);
     for(const b of tabs.children)b.setAttribute('aria-pressed',String(b.dataset.tab===tab||b.dataset.tab==='edit'&&inEdit(tab)));
     for(const b of swap.children)b.setAttribute('aria-pressed',String(b.dataset.tab===tab));
@@ -239,7 +328,8 @@ export function startWorkspace91(editor){
       chips.replaceChildren(...(tab==='edit'&&!home?[Object.assign(button('back91','All edit tools','prev'),{className:'back91'})]:[]),...names.map(p=>{const b=make('button',{type:'button'},make('span',{textContent:p.name}));b.dataset.index=p.index;
         if(home){b.insertAdjacentHTML('afterbegin',icon(ICONS[p.name.split(/[ ,]/)[0]]?p.name.split(/[ ,]/)[0]:'edit'));b.append(make('span',{className:'value91'}));b.insertAdjacentHTML('beforeend',icon('next'));}return b;}));}
     for(const b of chips.children)if(b.dataset.index)b.setAttribute('aria-pressed',String(Number(b.dataset.index)===chosen?.index));
-    if(home){const row=[...chips.children].find(b=>b.textContent.startsWith('Speed'));if(row)row.querySelector('.value91').textContent=Number($('clipSpeed').value||1).toFixed(2)+'×';}
+    if(home){let first=$('presetRow112');if(!first){first=make('button',{id:'presetRow112',type:'button',innerHTML:icon('effects')+'<span>Presets</span><span class="value91"></span>'+icon('next')});chips.prepend(first);}first.querySelector('.value91').textContent=presets.name();
+      const row=[...chips.children].find(b=>b.textContent.startsWith('Speed'));if(row)row.querySelector('.value91').textContent=Number($('clipSpeed').value||1).toFixed(2)+'×';}
     const needs=none&&tab!=='export'&&tab!=='media'&&tab!=='menu';
     chips.hidden=needs||!home&&names.length<2&&tab!=='edit';empty.hidden=!needs;if(needs)empty.textContent='Add a video in Media first. Then these tools work here.';
     card91.hidden=none||!inEdit(tab)||!home;
@@ -254,9 +344,9 @@ export function startWorkspace91(editor){
   const pick=(tab,index)=>{const before=place91();state.scroll[before]=sheet.scrollTop;show(tab,index);if(before!==place91())sheet.scrollTop=state.scroll[place91()]??0;};
   tabs.addEventListener('click',e=>{const b=e.target.closest('button');if(b)pick(b.dataset.tab==='edit'&&!inEdit(state.tab)?state.clip:b.dataset.tab);});
   swap.addEventListener('click',e=>{const b=e.target.closest('button');if(b)pick(b.dataset.tab);});
-  chips.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.id==='back91'){pick('edit',-1);chips.querySelector('button')?.focus({preventScroll:true});return;}pick(state.tab,Number(b.dataset.index));chips.querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'nearest'});
+  chips.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.id==='presetRow112'){pick('adjust',list.find(p=>p.name==='Presets').index);if(sheet.clientHeight<200)sheet.scrollTop=presets.card.offsetTop-sheet.offsetTop;return;}if(b.id==='back91'){pick('edit',-1);chips.querySelector('button')?.focus({preventScroll:true});return;}pick(state.tab,Number(b.dataset.index));chips.querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'nearest'});
     // On a small phone the chosen tool's own controls come up, below the row of tools.
-    if(sheet.clientHeight<200&&!state.scroll[place91()])sheet.scrollTop=chips.offsetTop-sheet.offsetTop;});
+    if(sheet.clientHeight<200&&!state.scroll[place91()])sheet.scrollTop=(presets.card.hasAttribute('data-off91')?chips:presets.card).offsetTop-sheet.offsetTop;});
   open.addEventListener('click',()=>pick(state.tab==='export'||state.tab==='menu'?state.last:'export'));
   menu.addEventListener('click',()=>pick(state.tab==='menu'?state.last:'menu'));
   for(const [id,by] of [['clipPrev91',-1],['clipNext91',1]])$(id).addEventListener('click',()=>{const all=pressed();all[all.findIndex(b=>b.getAttribute('aria-pressed')==='true')+by]?.click();});
@@ -320,6 +410,6 @@ export function startWorkspace91(editor){
   if($('visualTrack'))watch.observe($('visualTrack'),{childList:true,subtree:true,attributes:true,attributeFilter:['style']});
   $('clipSpeed').addEventListener('change',refresh);
   new MutationObserver(shape).observe(canvas,{attributes:true,attributeFilter:['width','height']});
-  shape();place();show('media');usual();if(Number(kept('height'))>=72)resize(Number(kept('height')),false);else normal();
+  calmSliders112(sheet);shape();place();show('media');usual();if(Number(kept('height'))>=72)resize(Number(kept('height')),false);else normal();
   return true;
 }
