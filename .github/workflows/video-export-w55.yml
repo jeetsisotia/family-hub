@@ -94,7 +94,8 @@ jobs:
       - run: npx playwright install webkit
       - run: |
           cd tools/web-test
-          node dbg-steps.mjs 500 0 200
-          node dbg-steps.mjs 500 30 100
-          node dbg-follow.mjs 500 0 200
-          node dbg-follow.mjs 900 30 100
+          node dbg-steps.mjs 500 0 180
+          node dbg-steps.mjs 500 30 90
+          node dbg-follow.mjs 500 0 150
+          node dbg-follow.mjs 900 30 90
+          node dbg-encoder.mjs 300
