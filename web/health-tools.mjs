@@ -78,10 +78,55 @@ export function medicineDoses(items, now = Date.now()) {
       const [hour, minute] = time.split(":").map(Number), due = new Date(today);
       due.setHours(hour, minute, 0, 0);
       const slot = `${day}_${time.replace(":", "")}`;
-      out.push({ medicine, time, slot, dueMillis: due.getTime(), taken: medicine.taken?.[slot] === true });
+      out.push({ medicine, time, slot, dueMillis: due.getTime(), taken: medicine.taken?.[slot] === true, skipped: medicine.skipped?.[slot] === true && medicine.taken?.[slot] !== true });
     }
   }
   return out.sort((a, b) => a.dueMillis - b.dueMillis || String(a.medicine.title).localeCompare(String(b.medicine.title)));
+}
+
+// ---- packs and stock: the same rules and words as MedicineExpiry, MedicinePacks and MedicineModel.supply on Android. Shown only, never saved. ----
+/** Day number of the date copied from a pack, or null when it cannot be read. A month and year means the last day of that month. */
+export function medicineExpiryDay(value) {
+  const written = typeof value === "string" ? value.trim() : "", month = /^(0?[1-9]|1[0-2])\s*[/.-]\s*(\d{4})$/.exec(written), full = /^(\d{4})-(\d{2})-(\d{2})$/.exec(written);
+  if (month) return Date.UTC(Number(month[2]), Number(month[1]), 0) / HEALTH_DAY;
+  if (!full) return null;
+  const day = Date.UTC(Number(full[1]), Number(full[2]) - 1, Number(full[3])) / HEALTH_DAY;
+  return dateKey(day) === written ? day : null;
+}
+/** Packs past or near their date, soonest first: the pack in use and every spare pack. */
+export function medicinePackWarnings(medicine, now = Date.now()) {
+  const spare = Object.values(plainMap(medicine?.packs) ? medicine.packs : {}).filter((pack) => plainMap(pack) && pack.s === "spare").map((pack) => ({ expiry: pack.exp, spare: true }));
+  return [{ expiry: medicine?.expiry, spare: false }, ...spare].map((pack) => ({ ...pack, day: medicineExpiryDay(pack.expiry) }))
+    .filter((pack) => pack.day !== null && pack.day - calendarDay(now) <= 30).sort((a, b) => a.day - b.day)
+    .map((pack) => ({ expiry: pack.expiry.trim(), spare: pack.spare, expired: pack.day < calendarDay(now),
+      text: (pack.spare ? "Spare pack: " : "") + (pack.day < calendarDay(now) ? "Past the expiry date on the pack. Do not rely on it: check the pack and ask a pharmacist." : "Expires soon. Check the date on the pack.") }));
+}
+/** "Out of stock", "About 2 days left" and so on, or null when there is nothing to say. Counted from the real schedule; an estimate only. */
+export function medicineSupplyLabel(medicine, now = Date.now()) {
+  if (!finite(medicine?.stock) || medicineInactive(medicine)) return null;
+  const today = calendarDay(now), start = finite(medicine.startMillis) ? pickedDayNumber(medicine.startMillis) : null, end = finite(medicine.endMillis) ? pickedDayNumber(medicine.endMillis) : null;
+  if (end !== null && end < today) return null;
+  const times = medicineAsNeeded(medicine) || (start !== null && end !== null && end < start) ? [] : medicineTimes(medicine.times);
+  if (!times.length) return medicine.stock <= 0 ? "Out of stock" : medicine.stock <= 5 && !medicineAsNeeded(medicine) ? `${Math.trunc(medicine.stock)} left` : null;
+  const doses = times.map((time) => ({ slot: `${healthDayKey(now)}_${time.replace(":", "")}`, micros: medicineDoseMicros(medicine, time) }));
+  let left = Math.round(medicine.stock * 1_000_000);
+  const span = end === null ? 400 : Math.min(3650, end - today + 1);
+  for (let i = 0; i < span; i++) {
+    if (!medicineDueOn(medicine, today + i)) continue;
+    for (const dose of doses) {
+      if (i === 0 && (medicine.taken?.[dose.slot] === true || medicine.skipped?.[dose.slot] === true)) continue;
+      if (left >= dose.micros) { left -= dose.micros; continue; }
+      if (medicine.stock <= 0) return "Out of stock";
+      return i === 0 ? "Less than a day left" : i === 1 ? "About 1 day left" : i <= 3 ? `About ${i} days left` : null;
+    }
+  }
+  return null;
+}
+/** Every medicine in use with something to say about its packs or stock, also one that is not due today or only taken when needed. */
+export function medicineNotes(items, now = Date.now()) {
+  return items.filter((row) => active(row) && row.type === "medicine" && !medicineInactive(row))
+    .map((medicine) => ({ medicine, supply: medicineSupplyLabel(medicine, now), packs: medicinePackWarnings(medicine, now) }))
+    .filter((note) => note.supply || note.packs.length).sort((a, b) => String(a.medicine.title).localeCompare(String(b.medicine.title)));
 }
 
 // ---- schedule history: an earlier day is judged by the schedule in force on it. Same rules as MedicineModel on Android. ----
@@ -234,7 +279,7 @@ export function healthOverview(state, now = state.now ?? Date.now()) {
   const rows = (state.items || []).filter(active), day = healthDayKey(now);
   const water = (state.activity || []).find((row) => row.id === day && row._private === true);
   return { day, water: water && finite(water.water) ? { value: water.water, recorded: true } : { value: null, recorded: false },
-    doses: medicineDoses(rows, now), asNeeded: asNeededMedicines(rows), needsReview: rows.filter((row) => active(row) && row.type === "medicine" && medicineScheduled(row) && medicineNeedsReview(row)), adherence: medicineAdherence(rows, now),
+    doses: medicineDoses(rows, now), medicineNotes: medicineNotes(rows, now), asNeeded: asNeededMedicines(rows), needsReview: rows.filter((row) => active(row) && row.type === "medicine" && medicineScheduled(row) && medicineNeedsReview(row)), adherence: medicineAdherence(rows, now),
     habits: rows.filter((row) => row.type === "habit").map((row) => ({ ...row, done: Array.isArray(row.doneDays) && row.doneDays.includes(day), streak: habitStreak(row.doneDays, now) })),
     food: foodSummary(rows, now), gym: gymHistory(rows), periods: rows.filter((row) => row.type === "period" && row._private === true).sort((a, b) => (b.startMillis || 0) - (a.startMillis || 0)),
     currentPeriod: currentPeriod(rows, now), prediction: periodPrediction(rows, now),
