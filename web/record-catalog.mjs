@@ -1024,6 +1024,26 @@ export function getRecordDefaults(type, { now = Date.now(), userName = "" } = {}
 
 /** Hidden fields are neither required nor overwritten, as in Android buildRecord. */
 /** An entry of the phone's diary of symptoms and mood. The browser has no page for it, and its general form could share it. */
+// The same rule as VitalsTrend.formQuestion on Android: ask before saving a reading that the trends leave out. It says nothing about health.
+const VITAL_NUMBER = /^\s*(\d{1,6}(?:[.,]\d{1,3})?)\s*(?:\/\s*(\d{1,6}(?:[.,]\d{1,3})?))?\s*([A-Za-z°%/]{0,10})\s*$/;
+export function vitalQuestion(kind, value) {
+  const key = String(kind || "").trim().toLowerCase(), text = String(value ?? "").trim();
+  if (!key || key === "other") return null;
+  const m = VITAL_NUMBER.exec(text);
+  const a = m ? Number(m[1].replace(",", ".")) : 0, b = m?.[2] ? Number(m[2].replace(",", ".")) : null;
+  const bp = key === "blood pressure";
+  let ok = a > 0 && (b === null || b > 0) && bp === (b !== null);
+  if (ok) {
+    const unit = (m[3] || "").toLowerCase();
+    if (key === "weight (kg)") ok = unit === "lb" || unit === "lbs" ? a >= 4 && a <= 1550 : unit === "kg" || !unit ? a >= 2 && a <= 700 : true;
+    else if (key === "spo2 (%)") ok = a >= 30 && a <= 100;
+    else if (key === "heart rate") ok = a >= 20 && a <= 300;
+    else if (bp) ok = a >= 40 && a <= 300 && b >= 20 && b <= 200 && b < a;
+    else if (key === "sleep (hours)") ok = a <= 24;
+  }
+  return ok ? null : `"${text}" does not look like a ${kind} reading (${bp ? "two numbers like 120/80, the larger first" : "one number"}), so it would not show in your trends. Correct it, or tap Save again to keep it as typed.`;
+}
+
 export const isDiaryRecord = (row) => row?.type === "health" && String(row.category ?? "").trim() === "Diary";
 
 export function isRecordFieldVisible(type, key, values = {}) {
