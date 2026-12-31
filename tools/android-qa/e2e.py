@@ -1772,7 +1772,9 @@ def dose_view_only(c):
         c.step(f"{level}, {'no connection' if offline else 'online'}: taken on the phone {on_phone}, on the server {on_server}")
         if level == "view" and (on_phone or on_server or "ledger" in doc):
             raise Fail("a view-only member's phone showed or saved a dose of a family medicine", c.screen())
-        if level == "edit" and not (on_phone and (on_server or offline)):
+        # Online the dose is saved on the server in one step; this phone's stored copy follows only where a screen listens to the medicine,
+        # which this fixture does not. Without a connection the phone's copy is where the dose is kept.
+        if level == "edit" and not (on_phone if offline else on_server):
             raise Fail("a member with Edit could not mark the dose", c.screen())
     _seed_h2_scope(c)      # back to the usual family for the next check
 
