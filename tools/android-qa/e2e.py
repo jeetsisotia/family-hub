@@ -2300,6 +2300,21 @@ def food_by_hand(c):
         wipe()
 
 
+def icon_shortcuts(c):
+    """Android itself lists the four long-press entries, and each opens the app without a crash (signed out, so on the welcome page)."""
+    listed = adb("shell", "dumpsys", "shortcut", timeout=30)
+    missing = [i for i in ("sos", "ask", "money", "shopping") if not re.search(r"ShortcutInfo \{id=" + i + r"\b", listed)]
+    if missing:
+        raise Fail(f"Android does not list these entries of the icon: {missing}")
+    c.step("Android lists SOS, Ask SARAH, Transactions and Shopping")
+    for route in ("ai_home", "transactions", "shopping"):
+        adb("shell", "am", "force-stop", PKG); adb("logcat", "-c")
+        adb("shell", "am", "start", "-W", "-a", "android.intent.action.VIEW", "-n", f"{PKG}/.MainActivity", "--es", "open_route", route, timeout=60); time.sleep(5)
+        if not adb("shell", "pidof", PKG).strip() or "FATAL EXCEPTION" in adb("logcat", "-d", "-s", "AndroidRuntime:E", timeout=30):
+            raise Fail(f"the app did not stay open for {route}", c.screen())
+    c.snap("opened"); c.step("each entry opens the app")
+
+
 def workout_log_form(c):
     """A workout written by hand: saved once, private, and its minutes added to this week's active minutes."""
     mine = lambda: [d for d in c.db("items") if d.get("type") == "workout" and d.get("notes") == "QA hand written"]
@@ -2711,6 +2726,7 @@ FIXTURES = [
     ("fixture_route", "Health", route_recorded),
     ("fixture_food_barcode", "Health", food_barcode),
     ("fixture_food_by_hand", "Health", food_by_hand),
+    ("fixture_icon_shortcuts", "Life", icon_shortcuts),
     ("fixture_workout_log", "Health", workout_log_form),
     ("fixture_appointment", "Health", appointment_form),
     ("fixture_vital_typo", "Health", vital_typo),
