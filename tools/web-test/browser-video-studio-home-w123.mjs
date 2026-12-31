@@ -1,0 +1,56 @@
+// W123: the start pages. Real projects are made in the editor, then found,
+// renamed, copied, deleted and opened again from Home and Projects.
+import {createServer} from 'node:http';
+import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {spawnSync} from 'node:child_process';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {selectedEngines} from './video-browser-engines.mjs';
+const {chromium,webkit}=createRequire(import.meta.url)('playwright');
+const web=new URL('../../web/',import.meta.url),temp=await mkdtemp(join(tmpdir(),'sarah-home-')),pics=process.env.HOME_PICTURES;
+const server=createServer(async(req,res)=>{const name=req.url.slice(1).split('?')[0];if(!/^video-[\w-]+\.(html|css|mjs)$/.test(name)){res.writeHead(404).end();return;}
+ try{const body=await readFile(new URL(name,web));res.writeHead(200,{'Content-Type':name.endsWith('.html')?'text/html':name.endsWith('.css')?'text/css':'text/javascript'});res.end(body);}catch{res.writeHead(404).end();}});
+const film=(name,colour,seconds)=>{const file=join(temp,name+'.mp4'),r=spawnSync('ffmpeg',['-nostdin','-loglevel','error','-y','-f','lavfi','-i','testsrc2=s=640x360:r=30:d='+seconds,'-f','lavfi','-i','color='+colour+':s=640x360:r=30:d='+seconds,'-filter_complex','blend=all_mode=average','-c:v','libx264','-pix_fmt','yuv420p','-movflags','+faststart',file],{timeout:30000});if(r.status!==0)throw Error(String(r.stderr));return file;};
+let failed=0;
+try{
+ const one=film('one','teal',2),two=film('two','orange',4);
+ await new Promise((ok,no)=>{server.once('error',no);server.listen(0,'127.0.0.1',ok);});const origin='http://127.0.0.1:'+server.address().port,home=origin+'/video-home.html';
+ for(const [name,engine] of selectedEngines([['Chromium',chromium],['WebKit',webkit]])){const browser=await engine.launch();let step='landing';
+  try{
+   const context=await browser.newContext({viewport:{width:390,height:844}}),page=await context.newPage(),errors=[];page.setDefaultTimeout(20000);page.on('pageerror',e=>errors.push(step+': '+e.message));page.on('console',m=>{if(m.type()==='error'&&/Content Security|Refused/.test(m.text()))errors.push(step+': '+m.text());});
+   const shot=async n=>{if(pics)await page.screenshot({path:join(pics,name+'-'+n+'.png')});};
+   const fits=async()=>{const w=await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth);assert.ok(w<=0,step+': '+w+' px too wide');};
+   const small=()=>page.evaluate(()=>[...document.querySelectorAll('button,a,input')].filter(e=>e.getClientRects().length&&(e.getBoundingClientRect().height<44||e.getBoundingClientRect().width<44)).map(e=>e.outerHTML.slice(0,90)));
+   const said=text=>page.waitForFunction(t=>document.querySelector('#says').textContent.includes(t),text);
+   const names=()=>page.locator('#all .words b').allTextContents();
+   const loaded=n=>page.waitForFunction(n=>document.querySelectorAll('#clips li').length===n&&!document.querySelector('#editor').disabled,n);
+   // The editor's own list says when a project and its picture are stored.
+   const kept=n=>page.waitForFunction(n=>document.querySelectorAll('#galleryList93 li').length===n&&[...document.querySelectorAll('#galleryList93 .cover93')].every(e=>e.style.backgroundImage),n,{timeout:30000});
+   await page.goto(home);await page.waitForSelector('#landing:not([hidden])');assert.equal(await page.locator('#pages').isVisible(),false);await fits();assert.deepEqual(await small(),[]);await shot('landing');
+   step='first project';await page.locator('#start').click();await page.waitForURL(/video-studio\.html\?studio=new/);await page.locator('#files').setInputFiles(one);await loaded(1);await kept(1);
+   step='home';await page.goto(home);await page.waitForSelector('.hero');assert.equal(await page.locator('#landing').isVisible(),false);assert.match(await page.locator('.hero').textContent(),/Project of .*0:02 · edited today/);assert.equal(await page.locator('.hero img').count(),1);await fits();
+   step='second project';await page.locator('#home [data-new]').click();await page.waitForURL(/video-studio/);await page.waitForTimeout(800);assert.equal(await page.locator('#clips li').count(),0,'a new project starts empty');
+   await page.locator('#files').setInputFiles(two);await loaded(1);await kept(2);
+   step='rename';await page.goto(home+'#projects');await page.waitForFunction(()=>document.querySelectorAll('#all [data-more]').length===2);
+   const rename=async(i,to)=>{await page.locator('#all [data-more]').nth(i).click();await page.locator('[data-do=rename]').click();await page.locator('#newName').fill(to);await page.keyboard.press('Enter');await said('Name saved.');};
+   await rename(0,'Family trip');await rename(1,'  Himachal   vlog ');assert.deepEqual(await names(),['Family trip','Himachal vlog']);assert.ok(await page.evaluate(()=>document.activeElement?.dataset.more),'the focus is back on the row');
+   step='order and search';await page.locator('[data-sort=name]').click();assert.deepEqual(await names(),['Family trip','Himachal vlog']);await page.locator('[data-sort=longest]').click();assert.deepEqual(await names(),['Family trip','Himachal vlog']);
+   await page.locator('#find').fill('HIMA');assert.deepEqual(await names(),['Himachal vlog']);await page.locator('#find').fill('zzz');assert.match(await page.locator('#all').textContent(),/No project has this name/);await page.locator('#find').fill('');
+   step='copy';await page.locator('[data-sort=latest]').click();await page.locator('#all li',{hasText:'Himachal'}).locator('[data-more]').click();await shot('menu');await page.locator('[data-do=copy]').click();await said('Himachal vlog copy');assert.equal((await names()).length,3);assert.match(await page.locator('#count').textContent(),/3 of 10 projects/);await fits();assert.deepEqual(await small(),[]);await shot('projects');
+   step='delete asks first';const copy=page.locator('#all li',{hasText:'Himachal vlog copy'});await copy.locator('[data-more]').click();await page.locator('[data-do=delete]').click();assert.match(await page.locator('#ask').textContent(),/Himachal vlog copy.*cannot be undone/);await shot('delete');
+   await page.locator('#ask [data-close]').click();assert.equal((await names()).length,3);await copy.locator('[data-more]').click();await page.keyboard.press('Escape');assert.equal(await page.locator('#menu').isVisible(),false);
+   await copy.locator('[data-more]').click();await page.locator('[data-do=delete]').click();await page.locator('#askYes').click();await said('Project deleted.');assert.deepEqual((await names()).sort(),['Family trip','Himachal vlog']);
+   assert.equal(await page.evaluate(()=>new Promise(done=>{const r=indexedDB.open('sarah-video-autosave90');r.onsuccess=()=>{const q=r.result.transaction('media').objectStore('media').count();q.onsuccess=()=>{r.result.close();done(q.result);};};})),2,'the copy took its video along, the others keep theirs');
+   step='open the older one';await page.locator('#all li',{hasText:'Himachal'}).locator('.words').click();await page.waitForURL(/video-studio/);await loaded(1);assert.match(await page.locator('#clips li').first().textContent(),/one/);
+   step='home again';await page.goto(home);await page.waitForSelector('.hero');await shot('home');await page.locator('.line a').click();await page.waitForFunction(()=>document.activeElement?.id==='projectsTitle');assert.equal(await page.locator('nav [aria-current]').textContent(),'Projects');await page.goBack();await page.waitForSelector('#home:not([hidden])');
+   step='full';await page.evaluate(()=>new Promise((ok,no)=>{const r=indexedDB.open('sarah-video-autosave90');r.onsuccess=()=>{const db=r.result,t=db.transaction('projects','readwrite'),s=t.objectStore('projects');s.getAll().onsuccess=e=>{const p=e.target.result[0];for(let i=0;i<8;i++)s.put({...p,id:'x'+i,name:i?'More '+i:'A very long project name that goes on and on without any end',time:1e12+i*1e9,cover:null,kept:[],missing:['m'],mediaBytes:0});};t.oncomplete=()=>{db.close();ok();};t.onabort=no;};}));
+   await page.reload();await page.locator('#home [data-new]').click();assert.match(await page.locator('#ask').textContent(),/keeps 10 projects.*A very long project name/);await page.locator('#ask [data-close]').click();assert.match(page.url(),/video-home/);
+   for(const [w,h] of [[320,568],[844,390],[768,1024],[1366,768]]){step=w+'x'+h;await page.setViewportSize({width:w,height:h});await page.goto(home+'?'+w+'#projects');await page.waitForSelector('#all li');await fits();assert.deepEqual(await small(),[]);await shot('projects-'+w);await page.goto(home+'?h'+w);await page.waitForSelector('.hero');await fits();await shot('home-'+w);}
+   step='storage closed';const other=await context.newPage();await other.addInitScript(()=>{IDBFactory.prototype.open=()=>{throw new Error('blocked here');};});await other.goto(home);await other.waitForSelector('#trouble:not([hidden])');assert.match(await other.locator('#trouble').textContent(),/Nothing was deleted/);
+   assert.deepEqual(errors,[]);console.log('PASS',name,'start pages');
+  }catch(e){failed++;if(pics)for(const p of browser.contexts().flatMap(c=>c.pages()))await p.screenshot({path:join(pics,'fail.png')}).catch(()=>{});console.log('FAIL',name,step,String(e.stack??e).slice(0,900));}finally{await browser.close();}
+ }
+}finally{server.close();await rm(temp,{recursive:true,force:true});}
+process.exitCode=failed?1:0;
