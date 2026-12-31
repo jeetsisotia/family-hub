@@ -16,15 +16,34 @@ object HealthCommands {
         /** Health sentences that could not be understood (kept on the phone, not sent anywhere). */
         val notUnderstood: List<String>,
         /** Everything else, which may go to the AI. */
-        val rest: String
+        val rest: String,
+        /** What is missing before a dose or a glass of water can be offered. Shown as it is. */
+        val asks: List<String> = emptyList()
     )
 
-    fun parse(text: String, medicines: List<Rec>, periodOngoing: Boolean, now: Long = System.currentTimeMillis()): Result {
+    fun parse(text: String, medicines: List<Rec>, periodOngoing: Boolean, myName: String, now: Long = System.currentTimeMillis()): Result {
         val r = HealthPhrases.parse(text, medicines.map { it.str("title") }.filter { it.isNotBlank() }, periodOngoing, now)
-        return Result(r.found.map { f ->
+        val zone = ZoneId.systemDefault()
+        val asks = ArrayList<String>()
+        val actions = r.found.mapNotNull { f ->
+            var time = ""
+            if (f.kind == "water" && f.day != java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()) {
+                asks += "Water can be added for today only. Nothing was added."; return@mapNotNull null
+            }
+            if (f.kind == "medicine_taken") {
+                val med = com.familyhub.app.health.DoseRules.pickMedicine(medicines, f.title, myName)
+                val answer = if (med == null || f.said == null) com.familyhub.app.health.SaidDose.Answer.Ask("More than one medicine is called ${f.title}. Nothing was added. Mark it in Health.")
+                    else com.familyhub.app.health.SaidDose.find(med, f.said, now, zone)
+                when (answer) {
+                    is com.familyhub.app.health.SaidDose.Answer.Ask -> { asks += answer.text; return@mapNotNull null }
+                    is com.familyhub.app.health.SaidDose.Answer.Dose -> time = answer.time.toString()
+                    com.familyhub.app.health.SaidDose.Answer.Now -> Unit
+                }
+            }
             AiAction(kind = f.kind, title = f.title, dateMillis = f.day.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
                 vitalKind = if (f.kind == "vital") f.title else "", value = f.value, flow = f.flow, symptoms = f.symptoms,
-                minutes = f.minutes, count = f.count, private = true, local = true)
-        }, r.unclear, r.rest)
+                minutes = f.minutes, count = f.count, time = time, private = true, local = true)
+        }
+        return Result(actions, r.unclear, r.rest, asks)
     }
 }
