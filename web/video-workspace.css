@@ -354,3 +354,16 @@ html[data-studio=new][data-one121=more] .rounds121,html[data-studio=new]:not([da
 @media(orientation:landscape) and (max-height:300px){[data-studio=new] .panel91{padding-top:48px;}[data-studio=new] .tabs91{padding:1px 0;}[data-studio=new] .tabs91 button{padding:0;gap:0;}}
 [data-studio=new] .stage91[data-full] .line121{display:none;}
 [data-studio=new] .line121:has(>.visual-timeline[hidden]) #plus121{display:none;}
+/* W122: stickers, and eight tools across the whole width of the phone. */
+[data-studio=new] .stickers122{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:6px;margin-top:6px;}
+[data-studio=new] .stickers122 button{min-height:64px;padding:6px;border-radius:14px;background:var(--input);border-color:transparent;justify-content:center;}
+[data-studio=new] .stickers122 canvas{width:52px;height:52px;display:block;}
+[data-studio=new] #stickerFind122{width:100%;margin:4px 0 0;min-height:44px;font-size:16px;padding:8px 12px;border-radius:12px;border:1px solid var(--border);background:var(--input);color:var(--text);}
+[data-studio=new] .picked122{padding-bottom:8px;margin-bottom:4px;border-bottom:1px solid var(--border);}
+[data-studio=new] .picked122[hidden]{display:none;}
+[data-studio=new] .acts122{display:grid;grid-template-columns:repeat(auto-fit,minmax(76px,1fr));gap:6px;margin-top:6px;}
+[data-studio=new] .acts122 button{padding:4px;font-size:13px;justify-content:center;}[data-studio=new] .acts122 button[hidden]{display:none;}
+[data-studio=new] .acts122 button[aria-pressed=true]{background:var(--fill);color:#fff;}
+[data-studio=new] #more121 [data-more=Stickers]{display:none;}
+@media(max-width:899px) and (orientation:portrait){[data-studio=new] .tabs91{margin-inline:-10px;}}
+@media(max-width:351px),(orientation:landscape) and (max-height:520px){[data-studio=new] .tabs91 [data-tab=sticker]{display:none;}[data-studio=new] #more121 [data-more=Stickers]{display:flex;}}

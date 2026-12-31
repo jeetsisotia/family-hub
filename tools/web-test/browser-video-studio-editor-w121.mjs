@@ -13,7 +13,7 @@ const {chromium,webkit}=createRequire(import.meta.url)('playwright');
 const web=new URL('../../web/',import.meta.url),temp=await mkdtemp(join(tmpdir(),'editor-')),files=[join(temp,'tall.mp4'),join(temp,'wide.mp4')];let failed=0;
 const type=n=>n.endsWith('.html')?'text/html':n.endsWith('.css')?'text/css':/\.m?js$/.test(n)?'text/javascript':'application/octet-stream';
 const server=createServer(async(q,r)=>{try{const n=new URL(q.url,'http://x').pathname.slice(1);if(!/^[\w.-]+$/.test(n))throw 0;const b=await readFile(new URL(n,web));r.writeHead(200,{'Content-Type':type(n)});r.end(b);}catch{r.writeHead(404).end();}});
-const TOOLS=['Trim','Music','Text','Effect','Filter','Adjust','More'];
+const TOOLS=['Trim','Music','Text','Sticker','Effect','Filter','Adjust','More'];
 try{
  for(const [i,size] of ['540x960','960x540'].entries()){const r=spawnSync('ffmpeg',['-nostdin','-loglevel','error','-y','-f','lavfi','-i','testsrc=s='+size+':r=30:d=2','-c:v','libx264','-preset','ultrafast','-pix_fmt','yuv420p',files[i]],{timeout:30000});assert.equal(r.status,0,String(r.stderr));}
  await new Promise(ok=>server.listen(0,'127.0.0.1',ok));const origin='http://127.0.0.1:'+server.address().port+'/video-studio.html?studio=new';
@@ -31,13 +31,13 @@ try{
   // 1. At rest: picture, playback line, timeline and tools. A tool takes the place of the last two.
   await Promise.all([[390,844,496,400],[390,664,320,240],[375,667,320,240],[320,568,240,150]].map(async([w,h,rest,tool])=>{
    const {page,errors,close}=await open([w,h],[files[0]]),at=w+'x'+h;let f=await look(page);
-   assert.equal(f.panel,null,at+' a panel at rest');assert.ok(f.line&&f.tools&&f.plus,at);assert.deepEqual(f.names,TOOLS);assert.ok(f.screen.h>=rest,at+' picture '+f.screen.h);assert.ok(f.picture.h>=f.screen.h-4||f.picture.w>=f.screen.w-4,at+' a tall video fills it');sound(f,at);
-   for(const t of ['edit','audio','text','clipfx','effects','adjust','more']){await openTool(page,t);f=await look(page);const n=at+' '+t;
+   assert.equal(f.panel,null,at+' a panel at rest');assert.ok(f.line&&f.tools&&f.plus,at);assert.deepEqual(f.names,w<352?TOOLS.filter(t=>t!=='Sticker'):TOOLS,at);assert.ok(f.screen.h>=rest,at+' picture '+f.screen.h);assert.ok(f.picture.h>=f.screen.h-4||f.picture.w>=f.screen.w-4,at+' a tall video fills it');sound(f,at);
+   for(const t of ['edit','audio','text','sticker','clipfx','effects','adjust','more']){await openTool(page,t);f=await look(page);const n=at+' '+t;
     assert.equal(f.tools,null,n);assert.equal(!!f.line,t==='edit',n+' timeline');assert.ok(f.panel.h>=160,n+' panel '+f.panel.h);assert.ok(f.screen.h>=(t==='edit'?tool-60:tool),n+' picture '+f.screen.h);sound(f,n);
     assert.equal(await page.locator('#done121').isVisible(),true);assert.equal(await page.locator('#cancel121').isVisible(),t!=='more',n);
     if(t!=='edit')assert.equal(await page.locator('#seek').isVisible()||await page.locator('#projectSeek').isVisible(),true,n+' the place in the video');}
    // Everything under More leads somewhere, and Done comes back to rest.
-   for(const m of await page.locator('#more121 button').evaluateAll(b=>b.map(x=>x.dataset.more))){await openTool(page,'more');await page.locator('[data-more="'+m+'"]').click();assert.ok(await page.evaluate(()=>[...document.querySelectorAll('#sheet91 [data-part91]')].some(e=>e.getClientRects().length)),m+' opens nothing');}
+   for(const m of await page.locator('#more121 button').evaluateAll(b=>b.filter(x=>x.getClientRects().length).map(x=>x.dataset.more))){await openTool(page,'more');await page.locator('[data-more="'+m+'"]').click();assert.ok(await page.evaluate(()=>[...document.querySelectorAll('#sheet91 [data-part91]')].some(e=>e.getClientRects().length)),m+' opens nothing');}
    await page.locator('#done121').click();assert.equal((await look(page)).panel,null);assert.deepEqual(errors,[]);await close();}));
   // 2. Cancel is one step of Undo, Done keeps; a value never moves the video or the picture.
   {const {page,errors,close}=await open([390,844],files),value=id=>page.locator('#'+id).inputValue(),set=async(id,v)=>{await page.evaluate(([id,v])=>{const e=document.getElementById(id);e.value=v;for(const t of ['input','change'])e.dispatchEvent(new Event(t,{bubbles:true}));},[id,String(v)]);await ready(page);};

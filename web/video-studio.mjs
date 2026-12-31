@@ -4056,7 +4056,7 @@ const layerUI=()=>{
   return Object.values(u).every(Boolean)?u:null;
 };
 function selectedVisualLayer(){return current()?.visualLayers?.find(l=>l.id===layerSelection);}
-function syncVisualLayerUI(){
+function syncVisualLayerFields(){
   const u=layerUI();if(!u)return;
   u.box.hidden=typeof editorCore.addVisualLayer!=='function';if(u.box.hidden)return;
   const c=current(),layers=c?.visualLayers??[],blocked=busy()||loading||!previewReady||document.hidden;
@@ -4076,7 +4076,8 @@ function syncVisualLayerUI(){
   if(changed){u.start.value=String(layer.start);u.end.value=String(layer.end);u.x.value=String(layer.x*100);u.y.value=String(layer.y*100);u.scale.value=String(layer.scale*100);u.rotation.value=String(layer.rotation);u.opacity.value=String(layer.opacity*100);u.visible.checked=layer.visible;}
   u.start.max=u.end.max=String(c.source.duration);u.back.disabled=blocked||layers[0]===layer;u.front.disabled=blocked||layers.at(-1)===layer;
 }
-async function importVisualLayer(file,{repairPlate=false,coverage=0}={}){
+function syncVisualLayerUI(){syncVisualLayerFields();if(typeof layersChanged122!=='undefined')layersChanged122?.();}
+async function importVisualLayer(file,{repairPlate=false,coverage=0,sticker=false}={}){
   const u=layerUI(),c=current(),owner=project();
   if(!u||!file||!c||busy()||loading||!previewReady||document.hidden)return;
   if((c.visualLayers??[]).length>=editorCore.VISUAL_LAYER_LIMITS.perClip||[...sources.values()].filter(s=>s.bitmap||s.frames).length>=editorCore.VISUAL_LAYER_LIMITS.sources){status('Image layer limit reached. Remove a layer or clear unused history.');return;}
@@ -4087,7 +4088,7 @@ async function importVisualLayer(file,{repairPlate=false,coverage=0}={}){
   previewStop();const controller=new AbortController(),token=generation;importAbort=controller;
   if($('cancelImport'))$('cancelImport').disabled=false;
   if($('importProgress')){$('importProgress').max=1;$('importProgress').value=0;}
-  sync();status(moving?'Preparing local moving overlay…':'Decoding local image…');let bitmap=null,url=null,probe=null,frames=null,smaller=false;
+  sync();if(!sticker)status(moving?'Preparing local moving overlay…':'Decoding local image…');let bitmap=null,url=null,probe=null,frames=null,smaller=false;
   try{
     if(!moving&&typeof smallPhoto95==='function'){const small=await smallPhoto95(file,controller.signal);signalCheck(controller.signal);smaller=small!==file;file=small;}
     const id=uuid(),layerId=uuid();if(sources.has(id))throw new Error('Overlay source ID collision. Retry importing.');
@@ -4100,10 +4101,10 @@ async function importVisualLayer(file,{repairPlate=false,coverage=0}={}){
     }else{bitmap=await decodeOverlayImage(file,controller.signal);source=editorCore.validateOverlaySource({id,name:file.name,type:smaller?file.type:type,size:file.size,duration:0,width:bitmap.width,height:bitmap.height});}
     signalCheck(controller.signal);
     if(importAbort!==controller||generation!==token||project()!==owner||current()!==c)return;
-    let next=editorCore.addVisualLayer(owner,c.id,source,layerId);
+    let next=editorCore.addVisualLayer(owner,c.id,source,layerId);if(sticker)next=editorCore.editVisualLayer(next,c.id,layerId,stickerSpot122(c));
     if(repairPlate){next=editorCore.editVisualLayer(next,c.id,layerId,{visible:false});next=editorCore.setClipTools(next,c.id,{repair:{strength:c.effects42?.repair?.strength??1,plateId:layerId}});}
     if(!url)url=URL.createObjectURL(file);sources.set(id,{file,url,...(bitmap?{bitmap}:{}),...(frames?{frames}:{})});bitmap=null;frames=null;url=null;
-    importAbort=null;layerSelection=layerId;commit(next);status(repairPlate?'Temporal clean plate added ('+Math.round(coverage*100)+'% consistent coverage). Save the PNG for draft relinking.':moving?'Moving overlay added. Drag it in preview or edit its timing.':(smaller?'Photo added in a smaller size ('+source.width+' × '+source.height+'). ':'Image layer added. ')+'Drag it in preview or edit its placement.');
+    importAbort=null;layerSelection=layerId;commit(next);status(sticker?'':repairPlate?'Temporal clean plate added ('+Math.round(coverage*100)+'% consistent coverage). Save the PNG for draft relinking.':moving?'Moving overlay added. Drag it in preview or edit its timing.':(smaller?'Photo added in a smaller size ('+source.width+' × '+source.height+'). ':'Image layer added. ')+'Drag it in preview or edit its placement.');
   }catch(e){if(importAbort===controller&&!controller.signal.aborted)status(errorText(e));}
   finally{if(probe)unload(probe);bitmap?.close();frames?.forEach(f=>f.close());if(url)URL.revokeObjectURL(url);if(importAbort===controller){importAbort=null;sync();}}
 }
@@ -4151,6 +4152,42 @@ function initVisualLayerDrag(){
   canvas.addEventListener('pointercancel',e=>{if(visualLayerDrag?.id===e.pointerId)cancel();});
   canvas.addEventListener('lostpointercapture',e=>{if(visualLayerDrag?.id===e.pointerId)cancel();});
 }
+// W122: what the Sticker tool of the new look needs. A sticker already used in
+// the project is not decoded again, so it takes no second place among the sources.
+let layersChanged122=null;
+// The middle, and beside it when the clip already has some.
+const stickerSpot122=c=>[{x:.5,y:.5},{x:.3,y:.3},{x:.7,y:.7},{x:.7,y:.3}][(c.visualLayers??[]).length%4];
+const layers122={
+  room(){
+    const c=current();if(!c)return 'Add a video first.';
+    if((c.visualLayers??[]).length>=editorCore.VISUAL_LAYER_LIMITS.perClip)return 'This clip already has '+editorCore.VISUAL_LAYER_LIMITS.perClip+' stickers or overlays. Remove one first.';
+    return '';
+  },
+  async add(name,build){
+    const c=current(),owner=project();if(!c||busy()||loading||!previewReady)return false;
+    const full=layers122.room();if(full){status(full);return false;}
+    const known=owner.clips.flatMap(x=>x.visualLayers??[]).map(l=>l.source).find(x=>x.name===name&&x.type==='image/png'&&sources.get(x.id)?.bitmap);
+    if(known){const id=uuid();previewStop();layerSelection=id;commit(editorCore.editVisualLayer(editorCore.addVisualLayer(owner,c.id,known,id),c.id,id,stickerSpot122(c)));return true;}
+    if([...sources.values()].filter(x=>x.bitmap||x.frames).length>=editorCore.VISUAL_LAYER_LIMITS.sources){status('This project already holds '+editorCore.VISUAL_LAYER_LIMITS.sources+' different stickers and pictures. Use one of them again, or clear the edit history.');return false;}
+    const file=await build();if(current()!==c||project()!==owner)return false;
+    await importVisualLayer(file,{sticker:true});return project()!==owner;
+  },
+  selected:()=>selectedVisualLayer()??null,
+  time:()=>player.currentTime,
+  ready:()=>!!current()&&!busy()&&!loading&&previewReady&&!document.hidden,
+  // Drawn at once, kept only by edit(); the same way a dragged layer is shown.
+  draft(patch){
+    const c=current(),layer=selectedVisualLayer();if(!layer||!layers122.ready()||!player.paused)return;
+    const same=Object.keys(patch).every(k=>patch[k]===layer[k]);
+    visualLayerDrag=same?null:{id:'slider122',owner:project(),clip:c,layer,time:player.currentTime,next:patch};paint();
+  },
+  edit(patch){
+    const c=current(),layer=selectedVisualLayer();visualLayerDrag=null;if(!layer||!layers122.ready())return;
+    try{const next=editorCore.editVisualLayer(project(),c.id,layer.id,patch);if(next!==project()){previewStop();commit(next);}else paint();}catch(e){status(errorText(e));paint();}
+  },
+  remove(){const c=current(),layer=selectedVisualLayer();if(!layer||!layers122.ready())return;try{previewStop();commit(editorCore.removeVisualLayer(project(),c.id,layer.id));}catch(e){status(errorText(e));}},
+  changed(run){layersChanged122=run;}
+};
 function initVisualLayers(){
   const u=layerUI();if(!u||typeof editorCore.addVisualLayer!=='function')return;
   if(typeof canvas!=='undefined'&&typeof editorCore.hitVisualLayer==='function')initVisualLayerDrag();
@@ -7339,7 +7376,7 @@ sync();
 // default until people choose the new one; the choice is kept on this device.
 async function openNewLook93(){
   const module=await import('./video-workspace.mjs');
-  await module.openWorkspace91({project,busy:()=>busy()||loading||!previewReady,status,errorText,commit:next=>{previewStop();return commit(next);},restore:next=>{previewStop();return commit(next,selected,true);},current:()=>current()?.id??null,draft:draftGrade112,back:()=>void leaveNewLook93()});
+  await module.openWorkspace91({project,busy:()=>busy()||loading||!previewReady,status,errorText,commit:next=>{previewStop();return commit(next);},restore:next=>{previewStop();return commit(next,selected,true);},current:()=>current()?.id??null,draft:draftGrade112,layers:layers122,back:()=>void leaveNewLook93()});
   if($('look93'))$('look93').hidden=true;
 }
 // Going back rebuilds the page, so the edit is saved first and opened again.
