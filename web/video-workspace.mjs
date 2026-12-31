@@ -494,6 +494,10 @@ export function startWorkspace91(editor){
   }
   const launch=make('div',{id:'more121',className:'more121'});launch.setAttribute('role','group');launch.setAttribute('aria-label','More tools');
   for(const [name,svg,tab,part] of MORE121){const p=list.find(x=>x.tab===tab&&x.name===part);if(!p)continue;const b=make('button',{type:'button',innerHTML:icon(svg)+'<span>'+name+'</span>'});b.dataset.more=name;b.addEventListener('click',()=>pick(tab,p.index));launch.append(b);}
+  // A thumbnail is a page of its own over the editor; it never touches the edit.
+  if(editor?.picture126){const b=make('button',{type:'button',innerHTML:icon('Freeze')+'<span>Thumbnail</span>'});b.dataset.more='Thumbnail';b.addEventListener('click',async()=>{
+    if(editor.busy()){editor.status('Wait until the current task is finished.');return;}
+    try{(await import('./video-cover.mjs')).openCover126({video:editor.picture126,make,icon,calm:calmSliders112});}catch{editor.status('The thumbnail page could not be loaded. Check your connection and try again.');}});launch.append(b);}
   // The way to the start pages, first in the menu.
   const start124=make('button',{type:'button',id:'home124',textContent:'Home and all projects',hidden:true});start124.addEventListener('click',()=>editor?.home?.());
   const sheet=make('div',{id:'sheet91',className:'sheet91',tabIndex:-1},empty,start124,chips,quick,card91,launch,...main.children);

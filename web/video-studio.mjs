@@ -7429,9 +7429,23 @@ sync();
 // who goes back keeps the look of before, and that choice stays on this device.
 async function openNewLook93(){
   const module=await import('./video-workspace.mjs');
-  await module.openWorkspace91({project,busy:()=>busy()||loading||!previewReady&&project().clips.length>0,status,errorText,commit:next=>{previewStop();return commit(next);},restore:next=>{previewStop();return commit(next,selected,true);},current:()=>current()?.id??null,draft:draftGrade112,layers:layers122,effect:draftEffect123,texts:texts124,back:()=>void leaveNewLook93(),home:()=>void goHome124()});
+  await module.openWorkspace91({project,busy:()=>busy()||loading||!previewReady&&project().clips.length>0,status,errorText,commit:next=>{previewStop();return commit(next);},restore:next=>{previewStop();return commit(next,selected,true);},current:()=>current()?.id??null,draft:draftGrade112,layers:layers122,effect:draftEffect123,texts:texts124,back:()=>void leaveNewLook93(),home:()=>void goHome124(),picture126});
   if($('look93'))$('look93').hidden=true;
 }
+// W126: the finished picture at one moment, for a thumbnail. Drawn at up to Full HD on a canvas of its own.
+const picture126={
+  seconds:()=>project().clips.length?Number($('projectSeek').max)||0:0,time:()=>Number($('projectSeek').value)||0,shape:()=>{const p=project();if(!p.clips.length)return 16/9;const s=projectFrameSize(p,p.clips[0],1920);return s.width/s.height;},
+  name:()=>document.querySelector('#galleryList93 [data-open=true] input')?.value??'',
+  async go(time){
+    if(busy())throw new Error('Wait until the current task is finished.');const seek=$('projectSeek');seek.value=String(time);for(const n of ['input','change'])seek.dispatchEvent(new Event(n,{bubbles:true}));
+    // The picture counts once the player rests at the new moment, twice in a row.
+    for(let i=0,calm=0;i<200&&calm<3;i++){await new Promise(r=>setTimeout(r,50));calm=!loading&&previewReady&&!player.seeking&&player.readyState>=2?calm+1:0;if(i===199)throw new Error('This moment could not be opened. Try another one.');}
+  },
+  draw(area){
+    const c=current();if(!c||loading||!previewReady)throw new Error('The preview is not ready yet. Try again.');
+    const size=projectFrameSize(project(),c,Math.min(1920,editorCore.exportFrameLimit51(project().clips)));area.width=size.width;area.height=size.height;forScreen93(()=>drawFrame(player,area,c));
+  }
+};
 // W124: to the start pages. What is on the page is saved first; nothing is left behind unasked.
 async function goHome124(){
   if(busy()||loading){status('Wait until the current task is finished.');return;}
