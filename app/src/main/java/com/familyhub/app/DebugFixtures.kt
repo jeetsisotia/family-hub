@@ -106,7 +106,7 @@ internal object DebugFixtures {
     }
 
     /** A real alarm through the production scheduler; the harness then ends this process before it fires. */
-    suspend fun h2Alarm(ctx: Context, path: String, slot: String, uid: String, familyId: String) {
+    suspend fun h2Alarm(ctx: Context, path: String, slot: String, uid: String, familyId: String, second: Boolean) {
         val prefix = "users/$uid/items/qa_"
         require(path.startsWith(prefix) && '/' !in path.removePrefix(prefix)) { "Synthetic medicine path required" }
         awaitH2Scope(uid, familyId)
@@ -114,8 +114,10 @@ internal object DebugFixtures {
         AlarmScheduler.schedule(ctx, ctx.getSystemService(Context.ALARM_SERVICE) as android.app.AlarmManager,
             AlarmScheduler.Planned(
                 code = H2_CODE, at = System.currentTimeMillis() + 25_000L, title = "QA dose fixture",
-                text = "Synthetic medicine, made-up data", kind = "medicine", path = path, slot = slot, hasStock = true,
+                text = "Synthetic medicine, made-up data", kind = if (second) "medicine_check" else "medicine", path = path, slot = slot, hasStock = true,
                 scope = com.familyhub.app.ui.navigation.NavigationScope(uid, familyId)))
+        // The process that the alarm starts uses the test database too (see FamilyHubApplication).
+        ctx.getSharedPreferences("qa_restart", Context.MODE_PRIVATE).edit().putLong("at", System.currentTimeMillis()).commit()
         android.util.Log.i("QA-H2", "QA_H2_ALARM_SET")
     }
 
