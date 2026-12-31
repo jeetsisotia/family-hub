@@ -1,6 +1,7 @@
 import { LIMITS, newProject, validateSource, validateFileSize, advanceRecordingBytes, addClip, editClip, splitClip, moveClip, removeClip,
   clipSpeed, clipDuration, totalDuration, buildTimeline, locateTimelineTime, timelineTimeForClip, appendHistory, unreferencedSourceIds, gradeFilter, setProjectAspect, projectFrameSize, fitFrame, exportPlan, originalCopyPlan, originalCopyFile, mediaFileType, pickMime, BASIC_KEYS, TONE_KEYS, NEUTRAL, applyTone } from './video-editor-core.mjs';
 import * as editorCore from './video-editor-core.mjs';
+import {drawEffect123} from './video-effects.mjs';
 import {verifyContainer55,inspectOriginal92,longestPause92,recordedFrameTimes88,verifyRecordedFrames88,finalizeRecordedWebm82,compatibilityPreset55,verificationLabel55,compatibility90} from './video-export-verify.mjs';
 
 const $ = id => document.getElementById(id), player=$('player'), canvas=$('preview');
@@ -340,6 +341,8 @@ function drawFrame(video,dest,clip,transition=null,skipDissolve=false) {
     const finish=clip.effects42?.color48,composite=clip.effects42?.composite58;
     const drawFinish=()=>{if(finish&&(finish.grain.amount||finish.vignette.amount)){const image=ctx.getImageData(0,0,dest.width,dest.height);editorCore.applyFinish48(image.data,dest.width,dest.height,finish,video.currentTime);ctx.putImageData(image,0,0);}};
     if(composite?.finish!=='graphics')drawFinish();
+    // W123: on the finished picture, under stickers and words, so that those stay readable.
+    if(clip.effect123)drawEffect123(ctx,dest.width,dest.height,clip.effect123,video.currentTime);
     const textPreview=live;
     let layerClip=clip.visualLayers&&textPreview&&typeof visualLayerPreviewClip==='function'?visualLayerPreviewClip(clip):clip;
     let shownText=textPreview&&clip.textCues?textPreviewClip(clip):clip;
@@ -908,9 +911,15 @@ function initPreviewQuality66(){
   player.addEventListener('pause',pictureRest93);player.addEventListener('pause',settle93);
   if(typeof ResizeObserver==='function')new ResizeObserver(settle93).observe(canvas);
 }
+// W123: an effect whose strength is being moved, shown at once and kept by the next edit.
+let effectDraft123=null;
+function draftEffect123(effect){
+  const c=current();if(!c||busy()||loading||!previewReady||document.hidden)return;
+  effectDraft123={owner:project(),id:c.id,effect};if(player.paused)paint();
+}
 function paint(){
   if(typeof jump93!=='undefined'&&jump93.away)return true;
-  let c=current();if(c&&typeof sliderPreview108==='function')c=sliderPreview108(c);if(c&&typeof framingDraft93!=='undefined'&&framingDraft93)c={...c,framing:framingDraft93};if(!c||loading||!previewReady)return false;
+  let c=current();if(c&&typeof sliderPreview108==='function')c=sliderPreview108(c);if(c&&typeof framingDraft93!=='undefined'&&framingDraft93)c={...c,framing:framingDraft93};if(c&&typeof effectDraft123!=='undefined'&&effectDraft123?.owner===project()&&effectDraft123.id===c.id)c={...c,effect123:effectDraft123.effect};if(!c||loading||!previewReady)return false;
   try{
     const keen=typeof sharp93!=='undefined';
     // Direct sharp drawing only where the last one was quick enough to follow a finger.
@@ -1150,7 +1159,7 @@ function syncAutoEdit(){
   const ui=autoEditUI();if(!ui)return;
   const running=!!analysisAbort,block=busy()||loading||document.hidden;
   ui.mode.disabled=block;ui.targetLabel.hidden=ui.mode.value!=='custom';ui.target.disabled=block||ui.targetLabel.hidden;
-  ui.analyze.disabled=block||!project().clips.length||!!project().audioTracks||project().clips.some(c=>Object.hasOwn(c,'audio')||Object.hasOwn(c,'visualLayers')||Object.hasOwn(c,'visualEffects')||Object.hasOwn(c,'motionKeys')||c.rampStep||c.textCues||c.reframeKeys||c.framing&&c.framing.mode!=='enlarge'||c.orient||c.effects42);
+  ui.analyze.disabled=block||!project().clips.length||!!project().audioTracks||project().clips.some(c=>Object.hasOwn(c,'audio')||Object.hasOwn(c,'visualLayers')||Object.hasOwn(c,'visualEffects')||Object.hasOwn(c,'motionKeys')||c.rampStep||c.textCues||c.reframeKeys||c.framing&&c.framing.mode!=='enlarge'||c.orient||c.effects42||c.effect123);
   ui.progressRow.hidden=!running;ui.cancel.disabled=!running||analysisAbort.signal.aborted;
   ui.discard.disabled=block||!autoEditResult;
   for(const button of ui.results.querySelectorAll('button[data-auto-edit-apply]'))button.disabled=block||!autoEditResult||!autoEditResult.selections[Number(button.dataset.autoEditApply)]?.some(Boolean);
@@ -1238,7 +1247,7 @@ function renderAutoEdit(result){
   ui.status.textContent=cards.length+' editable draft(s) · '+suggestions.aspect+' · '+suggestions.analyzedFrames+' sampled frames. Review proposed cuts or choose a draft to apply; project unchanged.';
 }
 async function analyzeAutoEdit(){
-  if(project().audioTracks||project().clips.some(c=>Object.hasOwn(c,'audio')||Object.hasOwn(c,'visualLayers')||Object.hasOwn(c,'visualEffects')||Object.hasOwn(c,'motionKeys')||c.rampStep||c.textCues||c.reframeKeys||c.framing&&c.framing.mode!=='enlarge'||c.orient||c.effects42))return;
+  if(project().audioTracks||project().clips.some(c=>Object.hasOwn(c,'audio')||Object.hasOwn(c,'visualLayers')||Object.hasOwn(c,'visualEffects')||Object.hasOwn(c,'motionKeys')||c.rampStep||c.textCues||c.reframeKeys||c.framing&&c.framing.mode!=='enlarge'||c.orient||c.effects42||c.effect123))return;
   const ui=autoEditUI();if(!ui||busy()||loading||document.hidden||!project().clips.length)return;
   const options={mode:ui.mode.value};
   if(options.mode==='custom'){
@@ -7376,7 +7385,7 @@ sync();
 // who goes back keeps the look of before, and that choice stays on this device.
 async function openNewLook93(){
   const module=await import('./video-workspace.mjs');
-  await module.openWorkspace91({project,busy:()=>busy()||loading||!previewReady,status,errorText,commit:next=>{previewStop();return commit(next);},restore:next=>{previewStop();return commit(next,selected,true);},current:()=>current()?.id??null,draft:draftGrade112,layers:layers122,back:()=>void leaveNewLook93()});
+  await module.openWorkspace91({project,busy:()=>busy()||loading||!previewReady,status,errorText,commit:next=>{previewStop();return commit(next);},restore:next=>{previewStop();return commit(next,selected,true);},current:()=>current()?.id??null,draft:draftGrade112,layers:layers122,effect:draftEffect123,back:()=>void leaveNewLook93()});
   if($('look93'))$('look93').hidden=true;
 }
 // Going back rebuilds the page, so the edit is saved first and opened again.

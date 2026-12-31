@@ -5,6 +5,7 @@
 import {checkOrient93,isUpright93,orientedSize93,orient93} from './video-turn-reverse.mjs';
 import {ADVANCED_GRADE_KEYS,ADVANCED_GRADE_NEUTRAL,applyAdvancedGrade,normalizeAdvancedGrade} from './video-grade-advanced.mjs';
 export {ADVANCED_GRADE_KEYS,ADVANCED_GRADE_NEUTRAL,applyAdvancedGrade};
+import {validateEffect123} from './video-effects.mjs';
 export const LIMITS = Object.freeze({historyStates:31, recordingBytes:100*1024*1024,
   exportSeconds:60, maxEdge:4096, minClip:0.1});
 // W64: deterministic, weighted LRU for disposable derived media data.
@@ -806,7 +807,7 @@ function validateTimelineEditClip(c){
     if(!d?.enumerable||!Object.hasOwn(d,'value'))throw new Error('Invalid clip grade.');
     finite(d.value,-100,100,key);
   }
-  clipAudioState(c);validateTextCues(c);validateVisualLayers(c);clipVisualEffects(c);validateMotionKeys(c);validateReframeKeys(c);validateClipTools(c);if(Object.hasOwn(c,'rampStep')&&c.rampStep!==true)throw new Error('Invalid speed ramp marker.');return clipAdvancedGrade(c);
+  clipAudioState(c);validateTextCues(c);validateVisualLayers(c);clipVisualEffects(c);validateMotionKeys(c);validateReframeKeys(c);validateClipTools(c);validateEffect123(c);if(Object.hasOwn(c,'rampStep')&&c.rampStep!==true)throw new Error('Invalid speed ramp marker.');return clipAdvancedGrade(c);
 }
 // Copy the edit, not the media. The retained source ID is shared with the
 // original and every history state; the new clip ID is independently edited.
@@ -1330,7 +1331,7 @@ export function insertFreeze117(p,id,time,source,stillId,splitId,seconds){
   if(stillId===splitId||p.clips.some(c=>c.id===stillId)||trackList(p).some(t=>t.id===stillId))throw new Error('Duplicate clip ID.');
   let next=at.after?p:splitClip(p,id,at.source,splitId);const i=locate(next,id),c=next.clips[i];
   const still={id:stillId,source:meta,start:0,end:length,grade:{...c.grade},volume:1,title:c.title};
-  for(const k of ['advancedGrade','framing','orient','effects42'])if(Object.hasOwn(c,k))still[k]=structuredClone(c[k]);
+  for(const k of ['advancedGrade','framing','orient','effects42','effect123'])if(Object.hasOwn(c,k))still[k]=structuredClone(c[k]);
   let first=c;const fade=c.visualEffects?.fadeOut??0;
   if(at.after&&fade){first=setVisualEffects({...c},{...clipVisualEffects(c),fadeOut:0});Object.assign(still,setVisualEffects({...still},{fadeIn:0,fadeOut:Math.min(fade,length/2),dissolve:0}));}
   next={...next,clips:[...next.clips.slice(0,i),first,still,...next.clips.slice(i+1)]};
@@ -1457,7 +1458,7 @@ function validatedSequencePlan(p,allowSpeed,maxSeconds=LIMITS.exportSeconds) {
     if(hasSpeed&&!allowSpeed)throw new Error('Speed-adjusted export is held until playback and audio quality are verified.');
     // Refuses a broken record before anything is drawn with it.
     if(c&&(Object.hasOwn(c,'advancedGrade')||'advancedGrade' in c))clipAdvancedGrade(c);
-    if(!c||Reflect.ownKeys(c).length!==knownClipKeys.length+(hasSpeed?1:0)+['advancedGrade','visualLayers','visualEffects','motionKeys','rampStep','textCues','reframeKeys','framing','orient','effects42'].filter(k=>Object.hasOwn(c,k)).length||!knownClipKeys.every(k=>Object.hasOwn(c,k)))
+    if(!c||Reflect.ownKeys(c).length!==knownClipKeys.length+(hasSpeed?1:0)+['advancedGrade','visualLayers','visualEffects','motionKeys','rampStep','textCues','reframeKeys','framing','orient','effects42','effect123'].filter(k=>Object.hasOwn(c,k)).length||!knownClipKeys.every(k=>Object.hasOwn(c,k)))
       throw new Error('Unsupported clip edits.');
     identifier(c.id);const source=validateSource(c.source);
     const signature=JSON.stringify(source);
@@ -1470,7 +1471,7 @@ function validatedSequencePlan(p,allowSpeed,maxSeconds=LIMITS.exportSeconds) {
     const volume=finite(c.volume,0,1,'volume');
     if(typeof c.title!=='string'||c.title.length>120)throw new Error('Invalid title.');
     const speed=clipSpeed(c);if(Object.hasOwn(c,'rampStep')&&c.rampStep!==true)throw new Error('Invalid speed ramp marker.');
-    return {id:c.id,source,start:c.start,end:c.end,grade:adjustments,volume,title:c.title,...(speed===1?{}:{speed}),...(Object.hasOwn(c,'advancedGrade')?{advancedGrade:clipAdvancedGrade(c)}:{}),...(Object.hasOwn(c,'visualLayers')?{visualLayers:validateVisualLayers(c)}:{}),...(c.textCues?{textCues:validateTextCues(c)}:{}),...(Object.hasOwn(c,'visualEffects')?{visualEffects:clipVisualEffects(c)}:{}),...(Object.hasOwn(c,'motionKeys')?{motionKeys:validateMotionKeys(c)}:{}),...(Object.hasOwn(c,'reframeKeys')?{reframeKeys:validateReframeKeys(c)}:{}),...(Object.hasOwn(c,'framing')?{framing:validateFraming93(c)}:{}),...(Object.hasOwn(c,'orient')?{orient:validateOrient93(c)}:{}),...(Object.hasOwn(c,'effects42')?{effects42:validateClipTools(c)}:{}),...(c.rampStep?{rampStep:true}:{})};
+    return {id:c.id,source,start:c.start,end:c.end,grade:adjustments,volume,title:c.title,...(speed===1?{}:{speed}),...(Object.hasOwn(c,'advancedGrade')?{advancedGrade:clipAdvancedGrade(c)}:{}),...(Object.hasOwn(c,'visualLayers')?{visualLayers:validateVisualLayers(c)}:{}),...(c.textCues?{textCues:validateTextCues(c)}:{}),...(Object.hasOwn(c,'visualEffects')?{visualEffects:clipVisualEffects(c)}:{}),...(Object.hasOwn(c,'motionKeys')?{motionKeys:validateMotionKeys(c)}:{}),...(Object.hasOwn(c,'reframeKeys')?{reframeKeys:validateReframeKeys(c)}:{}),...(Object.hasOwn(c,'framing')?{framing:validateFraming93(c)}:{}),...(Object.hasOwn(c,'orient')?{orient:validateOrient93(c)}:{}),...(Object.hasOwn(c,'effects42')?{effects42:validateClipTools(c)}:{}),...(Object.hasOwn(c,'effect123')?{effect123:validateEffect123(c)}:{}),...(c.rampStep?{rampStep:true}:{})};
   });
   const snapshot={...p,clips},timeline=buildTimeline(snapshot);
   const duration=finite(timeline.duration,1,maxSeconds,'export duration (1–'+maxSeconds+'s)');
@@ -2685,7 +2686,7 @@ const PLAIN93=Object.freeze(['id','source','start','end','volume','speed','orien
 export function plainClip93(c){return {...Object.fromEntries(PLAIN93.filter(k=>Object.hasOwn(c,k)).map(k=>[k,c[k]])),grade:NEUTRAL,title:''};}
 export function lookChanged93(c){
   return !!c&&(Object.keys(NEUTRAL).some(k=>c.grade?.[k])||!!c.title?.trim()||!!c.textCues?.length||!!c.visualLayers?.length||
-    ['advancedGrade','effects42','visualEffects'].some(k=>Object.hasOwn(c,k)));
+    ['advancedGrade','effects42','effect123','visualEffects'].some(k=>Object.hasOwn(c,k)));
 }
 export function restorationPreviewEdge(p){
   // Pixel-heavy preview uses a smaller canvas; export retains its chosen cap.
@@ -3238,8 +3239,8 @@ export function advancedExportPlan51(p,plan,settings){
   }
   // Live recording cannot keep up with these at such sizes, and would hold too
   // many pictures of a dissolve in memory. Only exact rendering may save them.
-  const large99=Math.max(width,height)>1280&&p.clips.some(c=>c.effects42||c.visualEffects?.dissolve);
-  if(large99&&v.encoder==='efficient')throw new Error('Looks, colour layers and cross-dissolves above 1280 px cannot use power-efficient encoding. Choose Browser-managed or Standard.');
+  const large99=Math.max(width,height)>1280&&p.clips.some(c=>c.effects42||c.effect123||c.visualEffects?.dissolve);
+  if(large99&&v.encoder==='efficient')throw new Error('Effects, looks, colour layers and cross-dissolves above 1280 px cannot use power-efficient encoding. Choose Browser-managed or Standard.');
   const bitrate=v.bitrate||Math.round(profile.bitrate*(v.fps===60?1.35:1));
   const audioBitrate=plan.offline52&&!plan.offlineAudio53?0:v.audioBitrate;
   const {max,withinBudget}=exportBudget65({...plan,videoBitrate:bitrate,audioBitrate});

@@ -5,6 +5,7 @@
 import {COLOR47_LOOKS,COLOR47_DEFAULT,applyColor47Pixels,editClip,applyBasic92,applyTone,sizeChoices115} from './video-editor-core.mjs';
 import {wholeVideo93,setWholeVideo93} from './video-whole.mjs';
 import {STICKERS122,sticker122,findStickers122,remember122,drawSticker122,makeSticker122,stickerFile122} from './video-stickers.mjs';
+import {EFFECTS123,KINDS123,setEffect123,drawEffect123} from './video-effects.mjs';
 import {PRESETS112,GRADE_KEYS112,presetGrade112,presetOf112} from './video-presets.mjs';
 const $=id=>document.getElementById(id);
 // W121: the tools under the timeline. At rest no panel is open; a tool opens one
@@ -200,6 +201,32 @@ function tileArt(x,image,source){
   const c=x.canvas,r=source?.width>0&&source?.height>0?source.width/source.height:image.width/image.height,w=Math.min(image.width,image.height*r),h=Math.min(image.height,image.width/r),k=Math.max(c.width/w,c.height/h);
   x.drawImage(image,(image.width-c.width/k)/2,(image.height-c.height/k)/2,c.width/k,c.height/k,0,0,c.width,c.height);
 }
+// W123: a moving effect for the chosen clip, with one strength. Tiles show it on the clip's own picture.
+function effectCard(editor){
+  const card=make('div',{id:'effects123',className:'whole93'}),top=make('div',{className:'chips91'}),tiles=make('div',{className:'tiles93'}),range=make('input',{type:'range',id:'effectStrength123',min:5,max:100,step:5,value:50}),out=make('output'),all=make('button',{type:'button',id:'effectAll123',textContent:'Use on all clips'});
+  top.setAttribute('role','group');top.setAttribute('aria-label','Effect category');tiles.setAttribute('role','group');tiles.setAttribute('aria-label','Effects');
+  const row=make('label',{className:'slide93'},'Strength',range,out);card.append(top,tiles,row,all,make('p',{className:'notice',textContent:'Stickers and words stay clear on top of the effect.'}));
+  let kind='all',art='',image=null;
+  const clip=()=>{const id=editor?.current?.();return id?editor.project().clips.find(c=>c.id===id):null;},off=()=>!clip()||editor.busy();
+  const keep=(ids,effect,text='')=>{if(off())return;try{const next=setEffect123(editor.project(),ids,effect);if(next!==editor.project()&&editor.commit(next)!==false&&text)editor.status(text);else editor.effect?.(clip()?.effect123);}catch(e){editor.status(editor.errorText(e));}paint();};
+  for(const [id,name] of KINDS123){const b=make('button',{type:'button',textContent:name});b.dataset.effects=id;b.addEventListener('click',()=>{kind=id;paint();});top.append(b);}
+  for(const e of [{id:'',name:'None'},...EFFECTS123]){const b=make('button',{type:'button',className:'tile93'},make('canvas',{width:160,height:90}),make('span',{textContent:e.name}));b.dataset.effect=e.id;b.dataset.kind=e.kind??'';
+    b.addEventListener('click',()=>keep(clip()?.id,e.id?{id:e.id,amount:clip()?.effect123?.id===e.id?clip().effect123.amount:e.amount}:null));tiles.append(b);}
+  const draw=()=>{if(image)for(const b of tiles.children){const c=b.firstChild,x=c.getContext('2d');tileArt(x,image,clip()?.source);const e=EFFECTS123.find(v=>v.id===b.dataset.effect);if(e)drawEffect123(x,c.width,c.height,{id:e.id,amount:Math.min(1,e.amount+.2)},.4);}};
+  range.addEventListener('input',()=>{out.textContent=range.value+'%';const e=clip()?.effect123;if(e&&!off())editor.effect?.({id:e.id,amount:Number(range.value)/100});});
+  range.addEventListener('change',()=>{const e=clip()?.effect123;if(e)keep(clip().id,{id:e.id,amount:Number(range.value)/100});});
+  all.addEventListener('click',()=>keep(editor.project().clips.map(c=>c.id),clip()?.effect123??null,clip()?.effect123?'Applied to all clips.':'Effect removed from all clips.'));
+  function paint(){
+    const now=clip()?.effect123,blocked=off();
+    for(const b of top.children)b.setAttribute('aria-pressed',String(b.dataset.effects===kind));
+    for(const b of tiles.children){b.hidden=!!b.dataset.effect&&kind!=='all'&&b.dataset.kind!==kind;b.disabled=blocked;b.setAttribute('aria-pressed',String(b.dataset.effect===(now?.id??'')));}
+    range.disabled=blocked||!now;if(document.activeElement!==range||!range.matches(':active'))range.value=String(Math.round((now?.amount??.5)*100));out.textContent=now?range.value+'%':'–';
+    all.hidden=(editor?.project().clips.length??0)<2;all.disabled=blocked;
+    const from=(document.querySelector('#visualTrack .visual-clip[aria-pressed=true]')??document.querySelector('#visualTrack .visual-clip'))?.style.backgroundImage.match(/url\("?([^")]+)/)?.[1]??'';
+    if(!from||from===art)return;art=from;const picture=new Image();picture.onload=()=>{if(from===art){image=picture;draw();}};picture.onerror=()=>{if(from===art)art='';};picture.src=from;
+  }
+  return {card,paint};
+}
 // Presets for the selected clip: category, kind, then pictures of that clip.
 function presetCard(editor){
   const card=make('div',{id:'presets112',className:'whole93'}),row=name=>{const r=make('div',{className:'chips91'});r.setAttribute('role','group');r.setAttribute('aria-label',name);return r;};
@@ -351,8 +378,8 @@ export function startWorkspace91(editor){
   const kept91=make('button',{id:'savedProjects91',type:'button',className:'saved91',hidden:true}),rows91=$('galleryList93');$('clips').after(kept91);
   const count=()=>{const n=rows91?.children.length??0;kept91.hidden=!n||!!editor?.project().clips.length;kept91.textContent=n===1?'Open your saved project':'Open your saved projects ('+n+')';};
   if(rows91)new MutationObserver(count).observe(rows91,{childList:true});new MutationObserver(count).observe($('clips'),{childList:true});count();
-  const presets=presetCard(editor),groups=groupRow(),six=rounds121(groups);main.append(presets.card);const stickers=stickerCard(editor);main.append(stickers.card);$('grades').before(six.row,groups.row);
-  const parts=[['sticker','Stickers',[stickers.card]],['effects','Presets',[presets.card]],['effects','Looks',[whole.parts.looks]],['media','Clips',[kept91]],['adjust','Light & colour',[six.row,groups.row]],...PARTS(),['clipfx','Fades & transitions',[whole.parts.ends]],...splitPanel($('textPanel'),'text'),...splitPanel($('effects42Panel'),'clipfx')]
+  const presets=presetCard(editor),groups=groupRow(),six=rounds121(groups);main.append(presets.card);const stickers=stickerCard(editor),moving=effectCard(editor);main.append(stickers.card,moving.card);$('grades').before(six.row,groups.row);
+  const parts=[['clipfx','Effects',[moving.card]],['sticker','Stickers',[stickers.card]],['effects','Presets',[presets.card]],['effects','Looks',[whole.parts.looks]],['media','Clips',[kept91]],['adjust','Light & colour',[six.row,groups.row]],...PARTS(),['clipfx','Fades & transitions',[whole.parts.ends]],...splitPanel($('textPanel'),'text'),...splitPanel($('effects42Panel'),'clipfx')]
     .map(([tab,name,items])=>({tab,name,items:items.filter(Boolean)})).filter(p=>p.items.length);
   // One entry per name, so a tab never lists the same tool twice.
   const byKey=new Map();for(const p of parts){const key=p.tab+'/'+p.name;if(byKey.has(key))byKey.get(key).items.push(...p.items);else byKey.set(key,p);}
@@ -447,7 +474,7 @@ export function startWorkspace91(editor){
   list.find(p=>p.items.includes($('grades')))?.items.push(colourNote);
   const offColour=()=>{colourNote.hidden=!($('grades').disabled&&!$('tone').disabled);};new MutationObserver(offColour).observe($('grades'),{attributes:true,attributeFilter:['disabled']});new MutationObserver(offColour).observe($('tone'),{attributes:true,attributeFilter:['disabled']});
   const slot=controls.firstChild,part=list.find(p=>p.tab==='edit'&&p.name==='Trim');
-  const repaint=()=>{whole.paint();presets.paint();};new MutationObserver(repaint).observe($('undo'),{attributes:true,attributeFilter:['disabled']});new MutationObserver(repaint).observe($('tone'),{attributes:true,attributeFilter:['disabled']});new MutationObserver(repaint).observe($('status'),{childList:true,characterData:true,subtree:true});
+  const repaint=()=>{whole.paint();presets.paint();if(root.dataset.tab==='clipfx')moving.paint();};new MutationObserver(repaint).observe($('undo'),{attributes:true,attributeFilter:['disabled']});new MutationObserver(repaint).observe($('tone'),{attributes:true,attributeFilter:['disabled']});new MutationObserver(repaint).observe($('status'),{childList:true,characterData:true,subtree:true});
   const state={tab:'media',part:{},scroll:{},start:null,filled:false};
   // Side by side, on a computer or a phone held sideways, a panel is always open.
   const beside=window.matchMedia('(min-width:900px),(orientation:landscape) and (max-height:520px)');
@@ -459,7 +486,7 @@ export function startWorkspace91(editor){
     // Every tool opens on its first part; More is a page of ways to the others.
     const chosen=tab==='more'?null:own.find(p=>p.index===state.part[tab]&&usable(p))??own.find(usable)??own[0];
     const light=chosen?.name==='Light & colour',single=tab==='adjust'&&light&&!six.all(),trim=tab==='edit'&&chosen?.name==='Trim';
-    root.dataset.tab=tab;whole.paint();presets.paint();six.paint();if(tab==='sticker')stickers.paint();
+    root.dataset.tab=tab;whole.paint();presets.paint();six.paint();if(tab==='sticker')stickers.paint();if(tab==='clipfx')moving.paint();
     for(const p of list)for(const e of p.items)e.toggleAttribute('data-off91',p!==chosen);
     for(const b of tabs.children)b.setAttribute('aria-pressed',String(b.dataset.tab===tab&&!resting()));
     menu.setAttribute('aria-pressed',String(tab==='menu'&&!resting()));
