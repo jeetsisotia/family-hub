@@ -181,41 +181,45 @@ Only Primary Claude and Claude Code (QA) are authorised to continue the project.
 - **Android:** Primary leads; after Video Studio is released, Claude Code becomes the second Android implementation lane on disjoint paths and its own branches.
 - Gates, zero spend, privacy and the "no waiver without owner decision" rules are unchanged.
 
-## 9. Scope freeze and schedule, 24 Dec 2026 22:32 IST directive (the current schedule; replaces every earlier date)
+## 9. Current schedule, 25 Dec 2026 (replaces every earlier date)
+Source for the feature counts, pace and dates: `docs/FEATURE_AUDIT_2026-12-25.md` on `claude/roadmap-audit-1225`. No feature, engine or milestone has been removed.
+
 **Freeze rule:** a build's scope is fixed when its branch is declared frozen. After that only defect fixes for that scope enter. A slice that is not ready moves to the next build; the date does not move for it. Nothing moved leaves the roadmap.
 
-| Build | Target | Frozen scope |
-|---|---|---|
-| 370 | 27 Dec | Searchable category chooser; loan excess still due, reversed-payment history, detached lender credits |
-| 371 | 31 Dec | Stale-write guard; AI expense create/undo receipts; notification channel defaults |
-| 372 | 5 Jan | Backup v4 and atomic restore, only with BK-1 to BK-4 closed |
-| 373 | 8 Jan | Canonical navigation, legacy routes, scoped Explore |
-| 374 | 12 Jan | Settings in twelve sections; profile save and contact confirmation |
-| 375 | 19 Jan | Health part 1: batches and expiry, adherence across course changes, labs |
-| 376 | 26 Jan | Card rewards, claims and tax screens; closes 2.1 and 2.2 |
-| 377 | 2 Feb | Health part 2: report and prescription capture with every field confirmed; closes 2.3 |
+| Build | Target | Scope | State on 25 Dec, 11:30 IST |
+|---|---|---|---|
+| 370 | 27 Dec | Category chooser; loan credits | **Released 25 Dec** |
+| 371 | 31 Dec | Stale-edit guard; assistant expense receipts; alert sounds; signed-writer check | **Released 25 Dec** |
+| 372 | 5 Jan | Backup v4 and atomic restore | **Released 25 Dec** |
+| 373 | 8 Jan | One Explore catalogue, redirected hub links | PR #296 at `49c03fa9`; emulator checks and re-review in progress |
+| 374 | 12 Jan | Twelve Settings sections; profile and contact saving; App health; **medicine doses kept on a weak signal (high priority, moved forward from 375)** | PR #299 at `f2db5fc3`; first checks running |
+| 375 | 19 Jan | Labs, medicine packs, dose history | PR #297; checks running |
+| 376 | 26 Jan | Card rewards, claims and tax screens; app-icon shortcuts | engines tested; no screens yet |
+| 377 | 2 Feb | Report and prescription capture, each field confirmed | confirmation model only |
 
-Dates are planning judgements, not measured forecasts. "Ready" = signed release ready (S4). Accelerated assumes Video Studio is released by 31 Dec and Claude Code then takes Android lane 2; if it slips, lane 2 slips with it.
+**Audit result.** 325 features. v2 for Android has 251: 52% built, 29% built with a dedicated test, 0% accepted on a phone. Measured pace: 2.5 features a day. 115 v2 features remain before final acceptance.
 
-| Version | Baseline ready | Accelerated ready | Confidence | Depends on |
-|---|---|---|---|---|
-| 2.1, 2.2 | 26 Jan 2027 | 19 Jan 2027 | Medium | builds 370 to 376 |
-| 2.3 Health | 2 Feb 2027 | 22 Jan 2027 | Medium | medicine-safety review |
-| 2.4 Assistant | 16 Feb 2027 | 5 Feb 2027 | Medium-low | 2.1 to 2.3 data contracts |
-| 2.5 Premium UI | 26 Mar 2027 | 12 Mar 2027 | Medium-low | 373, 374; owner accepts previews |
-| 2.6 Family, communication | 14 Apr 2027 | 2 Apr 2027 | Low | 2.4, 2.5 |
-| 2.7 Digital life | 10 May 2027 | 23 Apr 2027 | Low | 2.4, 2.5 |
-| 2.8 Smart tools | 5 Jun 2027 | 10 May 2027 | Low | 2.5 |
-| 2.9 Final candidate | 15 Jun 2027 | 22 May 2027 | Low | all of v2; device session after it |
-| v3 Web | Sep 2027 | Aug 2027 | Low | 2.9 |
-| v4 Intelligence | Dec 2027 | Oct 2027 | Low | v3 |
-| v5 Workspace | Mar 2028 | Jan 2028 | Very low | v4 |
-| v6 Digital life | May 2028 | Mar 2028 | Very low | v5 |
-| v7 Devices | Q3 2028 if feasible | Q2 2028 if feasible | Conditional | feasibility at zero cost |
-| v8 Professional | Q3 2028 if authorised | Q2 2028 if authorised | Conditional | employer authorisation |
-| v9 Extensions | Aug 2028 | Jun 2028 | Very low | v6 |
-| v10 Operating layer | Dec 2028 | Oct 2028 | Very low | v9 |
+| Target | Best case | Planning date | Confidence |
+|---|---|---|---|
+| v2 signed final candidate | 1 Feb 2027 | 28 Feb 2027 | Medium-low |
+| v3 to v10, without conditional features | April 2027 | mid-May 2027 | Low |
+| 19 conditional features | none | none | Each needs a decision, a device or an authorisation |
 
-**Lanes after Video Studio ships.** Primary: Money, navigation, Settings, assistant, UI. Claude Code: notifications, Health, compatibility matrix, then 2.6/2.7 modules. Each reviews the other; nobody approves their own work.
+The planning dates add 30% to v2 for larger remaining items and count each later feature as three v2 features. Both are judgements. Recalculate weekly from real merges.
+
+**Critical path:** action registry, typed events and feature switches (2.1); one assistant with verified actions (2.4); redesign previews accepted by the owner (2.5); family, daily life and tools on top of both (2.6 to 2.8, in parallel); final candidate and acceptance (2.9). Money, Health, recovery, browser tools and widgets are off this path.
+
+**Dependency corrections:** 4.0 needs 2.4, not v3. 6.0 needs 2.7. 5.0 needs 2.7 and v3. 3.0 waits for the owner to accept Android.
+
+**What limits the pace:** independent review, not runners. Nobody approves their own work. The Health and audit lanes may review each other's exact heads and Primary's; Claude Code reviews money, security and release heads.
+
+**Stretch target (owner, 25 Dec):** v10 by 28 February 2027. It is not the planning date: at the measured pace v10 falls between April and mid-May 2027.
+
+**Known defect in released builds (up to 372):** a medicine dose is queued on the phone only when the server reports that it is unavailable. On a stalled connection, closing the app can lose it. Fixed in 374 (#299), not yet released. The fix also covers the app being killed while saving, leaving the screen, and late retries.
+
+**Video Studio** is separate from this roadmap. Live since 25 Dec (`b0dab6a9`, #289). Its redesign plan is on #289.
+
+**Dependency alerts, 25 Dec:** all three are in `firebase/rules-test`, a development tool. No Studio or Android file uses it. `hono` is fixed by #291. Both `minimatch` alerts stay open: forcing the patched version made file matching return nothing, and `firebase-tools` 15.40.0 still contains the old one. Recheck when `firebase-tools` updates.
+
 **Money Phase A:** no merge without architecture review, conflict resolution and full regression. In no date above.
-**Historical branches:** all 55 stay until integrated or formally dispositioned.
+**Historical branches:** all 55 `codex/*` branches stay until integrated or formally dispositioned.
