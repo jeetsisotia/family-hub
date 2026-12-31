@@ -13,7 +13,7 @@ import { createAccountSession, attachmentMime, attachmentPartCount, mediaCacheKe
 import { availablePrivateChats, memberForPrivateChat } from "./chat-conversations.mjs";
 import { safeChatVideoMime, chatFileProblem } from "./chat-media.mjs";
 import { buildBackupReadPlan, ITEM_TYPES_BY_SECTION, COLLECTION_SECTIONS } from "./data-portability.mjs";
-import { RECORD_SPECS, getRecordDefaults, resolveFieldOptions, isRecordFieldVisible, isDiaryRecord, serializeRecordValues, recordDateInput, pickedDateInput, normalizeRecordTime } from "./record-catalog.mjs";
+import { RECORD_SPECS, getRecordDefaults, resolveFieldOptions, isRecordFieldVisible, isDiaryRecord, vitalQuestion, serializeRecordValues, recordDateInput, pickedDateInput, normalizeRecordTime } from "./record-catalog.mjs";
 import { mountRecordsPanel, recordShortcutMarkup, homeQuickToolsMarkup } from "./records-panel.mjs";
 import { splitParties, splitMemberFields, splitPartyName, splitBalance, splitPaymentIdentity } from "./split-settlement.mjs";
 import { financePlan, withFinanceDocuments, categoryMergePlan, normCategory, orderCategories, reorderCategories, purchaseNetAmount, isPosted, canChangePostingStatus, postingStatusChange, touchesAccount, touchesCard, refundChange, hasRefundLink, recurringSuggestions, matchImportedRenewal, generatedDueId, renewalRefundPurchase, renewalReviewOptions, subscriptionPayments, reconcileTransfer, duplicateReferenceCandidates, duplicateReviewChange, transactionNotesFields, transactionTagChange, transactionReviewGroups, merchantHistory, recordKey, instrumentHasHistory, paise, endOfDay } from "./finance-tools.mjs";
@@ -5670,6 +5670,10 @@ $("recForm").addEventListener("submit", async (e) => {
   $("recError").classList.add("hidden"); $("recSave").disabled = true;
   try {
     const values = recValues(), privateScope = $("recPrivate").checked || !S.familyId;
+    // Asked once for each value: a second Save keeps it as typed.
+    const reading = editor.type === "vital" ? values.kind + "|" + values.value : null;
+    const question = reading && editor.readingAsked !== reading ? vitalQuestion(values.kind, values.value) : null;
+    if (question) { editor.readingAsked = reading; $("recError").textContent = question; $("recError").classList.remove("hidden"); $("recError").scrollIntoView({ block: "nearest" }); return; }
     await saveCatalogRecord(editor, values, privateScope);
     if (recEditing === editor) { $("recDialog").close(); recEditing = null; }
     vibrate(); toast(editor.rec ? "Changes saved" : SPECS[editor.type].title + " added");

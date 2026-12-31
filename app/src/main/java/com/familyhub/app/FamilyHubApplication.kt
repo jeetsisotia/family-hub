@@ -39,6 +39,12 @@ class FamilyHubApplication : Application() {
             try { FirebaseFirestore.getInstance().useEmulator("10.0.2.2", 8080) } catch (e: Exception) { android.util.Log.w("FamilyHubApp", "firestore emulator: ${e.message}") }
             try { com.google.firebase.auth.FirebaseAuth.getInstance().useEmulator("10.0.2.2", 9099) } catch (e: Exception) { android.util.Log.w("FamilyHubApp", "auth emulator: ${e.message}") }
         }
+        // The QA harness ends the app and lets an alarm start it again: that new process must reach the local test database,
+        // never the real one. Debug builds only, and only for ten minutes after the fixture asked for it.
+        if (BuildConfig.DEBUG && System.currentTimeMillis() - getSharedPreferences("qa_restart", MODE_PRIVATE).getLong("at", 0L) in 0L..600_000L) {
+            try { FirebaseFirestore.getInstance().useEmulator("10.0.2.2", 8080) } catch (e: Exception) { android.util.Log.w("FamilyHubApp", "qa firestore: ${e.message}") }
+            try { com.google.firebase.auth.FirebaseAuth.getInstance().useEmulator("10.0.2.2", 9099) } catch (e: Exception) { android.util.Log.w("FamilyHubApp", "qa auth: ${e.message}") }
+        }
         // Online or offline, for the sync notice (changes made offline are kept and sent later by Firestore).
         com.familyhub.app.data.remote.SyncStatus.watch(this)
     }

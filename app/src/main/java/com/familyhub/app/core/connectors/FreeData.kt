@@ -1,6 +1,7 @@
 package com.familyhub.app.core.connectors
 
 import android.content.Context
+import com.familyhub.app.health.FoodBarcode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -10,7 +11,8 @@ import java.net.URLEncoder
 
 /**
  * Free live data with no key, no sign-up and no cost: weather (Open-Meteo), currency rates (Frankfurter, ECB rates),
- * Wikipedia summaries and news headlines (Google News RSS). Nothing personal is sent: only a city name or search words.
+ * Wikipedia summaries, news headlines (Google News RSS) and packaged food by barcode (Open Food Facts).
+ * Nothing personal is sent: only a city name, search words or a barcode number.
  */
 object FreeData {
     // Wikimedia requires a User-Agent with contact details; the others accept it too.
@@ -24,16 +26,31 @@ object FreeData {
         while (calls.isNotEmpty() && now - calls.first() >= 60_000) calls.removeFirst()
         if (calls.size >= MAX_PER_MINUTE) false else { calls.addLast(now); true }
     }
-    private fun get(url: String): String {
+    private fun get(url: String, notFoundIsAnswer: Boolean = false): String {
         val u = URL(url)
         if (!allow(u.host)) throw IllegalStateException("Service unavailable (local limit)")
         val c = (u.openConnection() as HttpURLConnection).apply {
             connectTimeout = 10_000; readTimeout = 15_000; setRequestProperty("User-Agent", USER_AGENT)
         }
+        if (notFoundIsAnswer && c.responseCode == 404) return "{}"
         if (c.responseCode !in 200..299) throw IllegalStateException("Service unavailable (${c.responseCode})")
         return c.inputStream.bufferedReader().use { it.readText() }
     }
     private fun enc(s: String) = URLEncoder.encode(s.trim(), "UTF-8")
+
+    // ---- Packaged food ----
+    fun foodPage(code: String) = "https://world.openfoodfacts.org/product/$code"
+
+    /** Null = the database does not know this barcode. Only the number is sent. */
+    suspend fun food(code: String): FoodBarcode.Product? = withContext(Dispatchers.IO) {
+        require(FoodBarcode.code(code) == code) { "Not a barcode" }
+        val o = JSONObject(get("https://world.openfoodfacts.org/api/v2/product/$code.json?fields=product_name,brands,serving_size,nutriments", notFoundIsAnswer = true))
+        val p = o.optJSONObject("product") ?: return@withContext null
+        val n = p.optJSONObject("nutriments")
+        // Not optString: for an empty field it gives the word "null".
+        fun text(key: String) = p.opt(key) as? String
+        FoodBarcode.product(code, text("product_name"), text("brands"), n?.opt("energy-kcal_100g"), n?.opt("energy-kj_100g"), text("serving_size"))
+    }
 
     // ---- Weather ----
     data class Place(val name: String, val lat: Double, val lon: Double)

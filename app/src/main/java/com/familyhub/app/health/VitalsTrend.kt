@@ -64,6 +64,17 @@ object VitalsTrend {
         }
     }
 
+    /**
+     * A question to ask before saving a reading that the trends would leave out: not a number, or an impossible one. Null when there
+     * is nothing to ask. It says nothing about health, and the person may still keep the reading as typed.
+     */
+    fun formQuestion(kind: String, text: String): String? {
+        val key = kind.trim().lowercase()
+        if (key.isEmpty() || key == "other" || parse(key, text) != null) return null
+        val wanted = if (key == "blood pressure") "two numbers like 120/80, the larger first" else "one number"
+        return "\"${text.trim()}\" does not look like a $kind reading ($wanted), so it would not show in your trends. Correct it, or tap Save again to keep it as typed."
+    }
+
     fun dayKey(millis: Long, zone: TimeZone): Int {
         val c = Calendar.getInstance(zone).apply { timeInMillis = millis }
         return c.get(Calendar.YEAR) * 10000 + (c.get(Calendar.MONTH) + 1) * 100 + c.get(Calendar.DAY_OF_MONTH)
