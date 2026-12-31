@@ -556,7 +556,8 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
             // Medicines
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    SectionTitle("Medicines today", modifier = Modifier.weight(1f))
+                    // With the date: after midnight the same times stand here for the new day.
+                    SectionTitle("Medicines today, " + shortDate(todayStart), modifier = Modifier.weight(1f))
                     TextButton(onClick = { env.navigate("medicines") }) { Text(if (meds.isEmpty()) "Add" else "Manage") }
                 }
             }

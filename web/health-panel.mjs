@@ -77,7 +77,7 @@ export function mountHealthPanel(container, adapter) {
         <article class="card"><div class="small muted">Logged activity · last 7 days</div><div class="health-number" data-h="minutes"></div><p class="small muted">Minutes from your own workout records.</p>${addButton("workout", "Log a workout")}</article>
         <article class="card"><div class="small muted">Synced steps · Only me</div><div class="health-number" data-h="stepToday">—</div><p class="small muted" data-h="stepTodayNote">Activity appears when the Android app syncs.</p></article>
       </div>
-      <article class="card"><div class="row wrap"><h3 class="grow">Medicines today</h3>${addButton("medicine", "Add medicine")}</div><ul class="list health-list" data-h="doses"></ul>
+      <article class="card"><div class="row wrap"><h3 class="grow">Medicines today<span data-h="dosesDay"></span></h3>${addButton("medicine", "Add medicine")}</div><ul class="list health-list" data-h="doses"></ul>
         <div class="hidden" data-h="medicineNotesBox"><h4>Packs and stock</h4><ul class="list health-list" data-h="medicineNotes"></ul></div></article>
       <article class="card"><div class="row wrap"><h3 class="grow">Daily habits</h3>${addButton("habit", "Add habit")}</div><ul class="list health-list" data-h="habits"></ul></article>
     </section>
@@ -274,6 +274,8 @@ export function mountHealthPanel(container, adapter) {
     $("waterNote").textContent = snapshot.space === "family" ? "Switch to Personal or Everything to see your private log." : overview.water.recorded ? "Your glasses entered today." : "No water logged today.";
     $("waterMinus").disabled = busy || !personal || !overview.water.recorded || overview.water.value <= 0;
     $("waterPlus").disabled = busy || !personal || overview.water.value >= 30;
+    // After midnight the same times stand here for the new day.
+    $("dosesDay").textContent = `, ${new Date(snapshot.now).toLocaleDateString(undefined, { day: "numeric", month: "short" })}`;
     $("dosesCount").textContent = overview.doses.length ? `${overview.doses.filter((row) => row.taken).length} / ${overview.doses.length}` : "—";
     $("adherence").textContent = overview.adherence.percent == null ? "No doses due in the last 7 days." : `${overview.adherence.percent}% of scheduled doses logged in the last 7 days; recent doses have a one-hour grace period.`;
     $("minutes").textContent = `${count(overview.activeMinutes)} min`;
