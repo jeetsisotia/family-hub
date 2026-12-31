@@ -1345,7 +1345,7 @@ export function reversePlan93(c,fps,profile='uhd'){
   const problem=reverseProblem93(c);if(problem)throw new Error(problem);
   const p={clips:[{id:c.id,source:c.source,start:c.start,end:c.end,grade:{...NEUTRAL},volume:1,title:''}]},base=experimentalSequenceExportPlan(p),audioBitrate=192000;
   // Better than an export, because this copy is encoded once more later.
-  const room=EXPORT51_LIMITS.queueBytes*.85*8/base.duration-audioBitrate,bitrate=Math.round(Math.max(500000,Math.min(EXPORT51_LIMITS.maxBitrate,EXPORT51_PROFILES[profile].bitrate*1.5*(fps===60?1.35:1),room)));
+  const room=EXPORT51_LIMITS.queueBytes*.85*8/base.duration-audioBitrate,bitrate=Math.round(Math.max(500000,Math.min(EXPORT51_LIMITS.maxBitrate,EXPORT51_PROFILES[profile].bitrate*1.5*extra125(fps),room)));
   const plan=advancedExportPlan51(p,base,exportSettings51({profile,format:'auto',fps,bitrate,audioBitrate,mode:'encode',encoder:'auto'}));
   return {...plan,offline52:true,offlineAudio53:true,blockAudio88:true,hardware52:'no-preference',reverse93:true,audioMix:[{id:c.id,source:c.source,start:c.start,end:c.end,offset:0,speed:1,volume:1,audio:NEUTRAL_AUDIO,nativeClip:true}],headroom:1};
 }
@@ -3101,10 +3101,14 @@ export function parseColorPreset50(text,id){
 // W51: capability-gated real-time encoding. Higher output sizes are allowed
 // only for the bounded simple-render path; existing pixel effects stay capped.
 export const EXPORT51_LIMITS=Object.freeze({jobs:4,queueBytes:100*1024*1024,maxEdge:3840,maxPixels:3840*2160,maxBitrate:50_000_000});
-export const EXPORT51_PROFILES=Object.freeze({compact:{edge:640,bitrate:2_500_000},balanced:{edge:960,bitrate:5_000_000},standard:{edge:1280,bitrate:8_000_000},fullhd:{edge:1920,bitrate:12_000_000},uhd:{edge:3840,bitrate:24_000_000}});
+export const EXPORT51_PROFILES=Object.freeze({compact:{edge:640,bitrate:2_500_000},balanced:{edge:960,bitrate:5_000_000},standard:{edge:1280,bitrate:8_000_000},fullhd:{edge:1920,bitrate:12_000_000},qhd:{edge:2560,bitrate:18_000_000},uhd:{edge:3840,bitrate:24_000_000}});
+// W125: the pictures a second a file can be saved with. Above 30 needs a faster
+// codec level, a little more data and a device that keeps up.
+export const RATES125=Object.freeze([24,25,30,50,60]);
+const fast125=fps=>(fps??30)>30,extra125=fps=>fps===60?1.35:fps===50?1.25:1;
 export function exportSettings51(v){
   textRecord(v,['profile','format','fps','bitrate','audioBitrate','mode','encoder']);
-  if(!Object.hasOwn(EXPORT51_PROFILES,v.profile)||!['auto','mp4','webm'].includes(v.format)||![30,60].includes(v.fps)||!['auto','encode'].includes(v.mode)||!['auto','efficient'].includes(v.encoder)||![128000,192000,256000].includes(v.audioBitrate))throw new Error('Invalid export settings.');
+  if(!Object.hasOwn(EXPORT51_PROFILES,v.profile)||!['auto','mp4','webm'].includes(v.format)||!RATES125.includes(v.fps)||!['auto','encode'].includes(v.mode)||!['auto','efficient'].includes(v.encoder)||![128000,192000,256000].includes(v.audioBitrate))throw new Error('Invalid export settings.');
   const bitrate=finite(v.bitrate,0,EXPORT51_LIMITS.maxBitrate,'video bitrate');if(bitrate!==0&&bitrate<500000)throw new Error('Video bitrate must be at least 0.5 Mbps.');
   return Object.freeze({...v,bitrate});
 }
@@ -3127,7 +3131,7 @@ export function exportPreset65(id){if(!Object.hasOwn(EXPORT_PRESETS65,id))throw 
 export function forceEncoding51(v){return v.mode==='encode'||v.profile!=='standard'||v.format!=='auto'||v.fps!==30||v.bitrate!==0||v.audioBitrate!==128000||v.encoder!=='auto';}
 export function pickExportMime51(supported,format='auto',fps=30){
   if(format==='auto')return pickMime(supported);
-  const candidates=format==='mp4'?(fps===60?['video/mp4;codecs=avc1.640034,mp4a.40.2','video/mp4']:['video/mp4','video/mp4;codecs=avc1.42001F,mp4a.40.2']):format==='webm'?['video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm']:[];
+  const candidates=format==='mp4'?(fast125(fps)?['video/mp4;codecs=avc1.640034,mp4a.40.2','video/mp4']:['video/mp4','video/mp4;codecs=avc1.42001F,mp4a.40.2']):format==='webm'?['video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm']:[];
   for(const mime of candidates)try{if(supported(mime))return mime;}catch{}return null;
 }
 // Chrome can put VP9 and Opus in a file it calls plain video/mp4, which phone
@@ -3137,7 +3141,7 @@ export function pickExportMime51(supported,format='auto',fps=30){
 export function compatibleMime90(mime,plan,supported){
   const ok=type=>{try{return !!supported(type);}catch{return false;}};
   if(!/^video\/mp4/i.test(mime??'')||!ok('video/mp4;codecs=vp9,opus')&&!ok('video/mp4;codecs=vp09.00.10.08,opus'))return mime;
-  const size=plan.width*plan.height,fast=plan.fps===60,level=size>1920*1088?(fast?'34':'33'):size>1280*720?(fast?'2A':'28'):(fast?'20':'1F');
+  const size=plan.width*plan.height,fast=fast125(plan.fps),level=size>1920*1088?(fast?'34':'33'):size>1280*720?(fast?'2A':'28'):(fast?'20':'1F');
   for(const profile of ['6400','4D00','4200']){const type='video/mp4;codecs=avc1.'+profile+level+',mp4a.40.2';if(ok(type))return type;}
   return mime;
 }
@@ -3172,7 +3176,7 @@ export function colourOnly99(c){return !!c.effects42&&Object.keys(c.effects42).e
 // What a chosen size or rate cannot add. rates holds the real pictures a second
 // of each source file, where they are known; a faster clip shows more of them.
 export function exportNotes99(p,plan,profile,rates=new Map()){
-  const notes=[],edge=EXPORT51_PROFILES[profile]?.edge??0,name={fullhd:'Full HD',uhd:'4K'}[profile];
+  const notes=[],edge=EXPORT51_PROFILES[profile]?.edge??0,name={fullhd:'Full HD',qhd:'1440p',uhd:'4K'}[profile];
   if(name&&Math.max(plan.width,plan.height)<edge*.95){
     // A square picture reaches the limit on all its pixels before its edge does.
     const full=projectFrameSize(p,p.clips[0],edge);
@@ -3182,12 +3186,14 @@ export function exportNotes99(p,plan,profile,rates=new Map()){
   if(plan.stream54)notes.push('Longer than 60 seconds: the video is first kept in private storage on this device. Save it before you close or change the project.');
   const colours=p.clips.some(c=>c.effects42);
   if((plan.light95||colours)&&Math.max(plan.width,plan.height)>1920)notes.push((colours?'Colour changes':'Light changes')+' at this size can take several times as long to save as at 1280 px. The time left is shown while saving.');
-  if(plan.fps===60){
+  if(fast125(plan.fps)){
     // A slower clip shows fewer different pictures a second, a faster one more.
     // Phones film "60" with small gaps, so only clearly lower rates count.
-    const low=p.clips.map(c=>(rates.get(c.source.id)??0)*clipSpeed(c)).filter(rate=>rate>0&&rate<55).map(Math.round),same=low.every(rate=>Math.abs(rate-low[0])<=1);
-    if(low.length)notes.push(low.length===p.clips.length&&same?'Your video shows about '+low[0]+' different pictures a second. At 60 FPS some are repeated: the file gets larger, not smoother.':(low.length===p.clips.length?'All clips':low.length+' of '+p.clips.length+' clips')+' show fewer than 60 different pictures a second. Some are repeated, which does not make them smoother.');
+    const low=p.clips.map(c=>(rates.get(c.source.id)??0)*clipSpeed(c)).filter(rate=>rate>0&&rate<plan.fps*11/12).map(Math.round),same=low.every(rate=>Math.abs(rate-low[0])<=1);
+    if(low.length)notes.push(low.length===p.clips.length&&same?'Your video shows about '+low[0]+' different pictures a second. At '+plan.fps+' FPS some are repeated: the file gets larger, not smoother.':(low.length===p.clips.length?'All clips':low.length+' of '+p.clips.length+' clips')+' show fewer than '+plan.fps+' different pictures a second. Some are repeated, which does not make them smoother.');
   }
+  // A file shows evenly spaced pictures only when they fit the filmed ones: 50 into 25, but not 30 into 25.
+  if(plan.fps<30&&p.clips.some(c=>{const rate=(rates.get(c.source.id)??0)*clipSpeed(c),times=Math.round(rate/plan.fps);return rate>0&&(times<1||Math.abs(rate/plan.fps-times)>.03);}))notes.push('Your video was not filmed at '+plan.fps+' FPS, so movement can look a little uneven. 30 or 60 FPS is usually smoother.');
   return notes;
 }
 // A live recording may lose a few pictures and still be worth keeping. It says so.
@@ -3243,7 +3249,7 @@ export function advancedExportPlan51(p,plan,settings){
   // many pictures of a dissolve in memory. Only exact rendering may save them.
   const large99=Math.max(width,height)>1280&&p.clips.some(c=>c.effects42||c.effect123||c.visualEffects?.dissolve);
   if(large99&&v.encoder==='efficient')throw new Error('Effects, looks, colour layers and cross-dissolves above 1280 px cannot use power-efficient encoding. Choose Browser-managed or Standard.');
-  const bitrate=v.bitrate||Math.round(profile.bitrate*(v.fps===60?1.35:1));
+  const bitrate=v.bitrate||Math.round(profile.bitrate*extra125(v.fps));
   const audioBitrate=plan.offline52&&!plan.offlineAudio53?0:v.audioBitrate;
   const {max,withinBudget}=exportBudget65({...plan,videoBitrate:bitrate,audioBitrate});
   if(!withinBudget)throw new Error('Estimated export exceeds the '+(max/1048576)+' MiB '+(plan.stream54?'disk':'buffer')+' limit. Reduce bitrate or duration.');
@@ -3253,15 +3259,15 @@ export function advancedExportPlan51(p,plan,settings){
 export function validateRecordingSize51(plan){
   const clips=plan.segments?.map(s=>s.clip)??(plan.clip?[plan.clip]:[]);
   const cap=plan.export51===true?exportFrameLimit51(clips):1280;
-  if([plan.width,plan.height].some(n=>!Number.isInteger(n)||n<2||n>cap||n%2)||plan.width*plan.height>EXPORT51_LIMITS.maxPixels||![30,60].includes(plan.fps??30)||(!plan.export51&&plan.fps===60))throw new Error('Invalid bounded render sequence.');
+  if([plan.width,plan.height].some(n=>!Number.isInteger(n)||n<2||n>cap||n%2)||plan.width*plan.height>EXPORT51_LIMITS.maxPixels||!RATES125.includes(plan.fps??30)||(!plan.export51&&(plan.fps??30)!==30))throw new Error('Invalid bounded render sequence.');
 }
 export function encodingConfig51(plan,mime){
   const mp4=mime.toLowerCase().startsWith('video/mp4'),codecs=mime.match(/codecs\s*=\s*"?([^";]+)/i)?.[1]?.split(',').map(x=>x.trim())??[];
-  const video=codecs[0]||(mp4?(plan.fps===60?'avc1.640034':'avc1.640033'):'vp8'),audio=codecs[1]||(mp4?'mp4a.40.2':'opus');
+  const video=codecs[0]||(mp4?(fast125(plan.fps)?'avc1.640034':'avc1.640033'):'vp8'),audio=codecs[1]||(mp4?'mp4a.40.2':'opus');
   return {type:'record',video:{contentType:'video/'+(mp4?'mp4':'webm')+';codecs="'+video+'"',width:plan.width,height:plan.height,bitrate:plan.videoBitrate,framerate:plan.fps??30},audio:{contentType:'audio/'+(mp4?'mp4':'webm')+';codecs="'+audio+'"',channels:'2',bitrate:plan.audioBitrate??128000,samplerate:48000}};
 }
 export function verifyFrameCadence51(plan,draws){
-  if(plan.fps===60&&draws<Math.max(1,Math.floor(plan.duration*50)))throw Object.assign(new Error('The device could not sustain the 60 FPS render target. Retry at 30 FPS. No file was saved.'),{realtimeTiming:true});
+  if(fast125(plan.fps)&&draws<Math.max(1,Math.floor(plan.duration*plan.fps*5/6)))throw Object.assign(new Error('The device could not sustain the '+plan.fps+' FPS render target. Retry at 30 FPS. No file was saved.'),{realtimeTiming:true});
 }
 // Real-time recording stretches the file when a device plays below 1x; the
 // studio refuses such a file. This plan re-renders the same project snapshot
@@ -3526,7 +3532,7 @@ export function withoutSound115(p){
 // the one below it is marked, so nobody waits for a larger file for no gain.
 export function sizeChoices115(p){
   let below=0;
-  return ['compact','balanced','standard','fullhd','uhd'].map(id=>{
+  return ['compact','balanced','standard','fullhd','qhd','uhd'].map(id=>{
     const f=p.clips.length?fileSize93(p,id):null,area=f?f.width*f.height:0,more=!f||area>below;below=Math.max(below,area);
     return {id,width:f?.width??0,height:f?.height??0,more};
   });

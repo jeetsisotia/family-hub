@@ -37,7 +37,7 @@ try{
    await page.evaluate(()=>document.querySelector('.toast91 button')?.click());await page.locator('#openExport91').tap();
    const pressed=id=>page.locator('#'+id+' [aria-pressed=true]').evaluateAll(e=>e.map(x=>x.dataset.value).join()),say=()=>page.locator('#exportSay115').textContent(),says=re=>page.waitForFunction(r=>new RegExp(r).test(document.querySelector('#exportSay115').textContent),re,{timeout:8000}).catch(async()=>{throw Error('wanted '+re+', got '+await say()+' / '+await page.locator('#exportHint').textContent());});
    await says('as it is');assert.equal(await page.locator('#export').textContent(),'Save original');assert.equal(await pressed('sizes115'),'standard');assert.equal(await pressed('rates115'),'30');
-   assert.deepEqual(await page.locator('#sizes115 button').evaluateAll(b=>b.filter(x=>x.disabled).map(x=>x.dataset.value)),['fullhd','uhd'],'a 960 px video has nothing for the large sizes');assert.deepEqual(await page.locator('#sizes115 button span').allTextContents(),['Small','Medium','HD','No gain','No gain']);
+   assert.deepEqual(await page.locator('#sizes115 button').evaluateAll(b=>b.filter(x=>x.disabled).map(x=>x.dataset.value)),['fullhd','qhd','uhd'],'a 960 px video has nothing for the large sizes');assert.deepEqual(await page.locator('#sizes115 button span').allTextContents(),['Small','Medium','HD','No gain','No gain','No gain']);
    // Every phone shape: the save button and the choices are in reach.
    for(const [width,height] of [[390,664],[320,568],[430,932],[844,390]]){
     await page.setViewportSize({width,height});await page.waitForTimeout(250);await page.locator('#sheet91').evaluate(e=>{e.scrollTop=0;});

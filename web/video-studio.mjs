@@ -2136,9 +2136,9 @@ function syncFormatNote98(choice){
   // An untouched copy keeps its own format, and WebM can be somebody's choice.
   note.hidden=plainMp4Here98!==false||!choice||choice.mode==='original'||$('exportFormat51')?.value==='webm';
 }
-// Says before saving what the chosen size or 60 FPS cannot add. The real rate is
-// read from the file once, and only when 60 FPS is chosen.
-// One file at a time, never while saving, and stopped when 60 FPS or the clip is gone.
+// Says before saving what the chosen size or frame rate cannot add. The real rate is
+// read from the file once, and only when another rate than 30 is chosen.
+// One file at a time, never while saving, and stopped when that choice or the clip is gone.
 const rates99=new Map();let rateRead99=null;
 function readRate99(files){
   const off=typeof busy==='function'&&busy();
@@ -2159,7 +2159,7 @@ function readRate99(files){
 function syncSizeNote99(choice){
   const note=$('sizeNote99');if(!note||typeof editorCore.exportNotes99!=='function')return;
   const plan=choice?.plan,p=project(),known=new Map(),files=new Map();
-  if(plan?.fps===60)for(const c of p.clips){const id=c.source.id,file=sources.get(id)?.file;if(file)files.set(id,file);}
+  if(plan&&(plan.fps??30)!==30)for(const c of p.clips){const id=c.source.id,file=sources.get(id)?.file;if(file)files.set(id,file);}
   for(const id of rates99.keys())if(!sources.has(id))rates99.delete(id);
   readRate99(files);
   for(const [id,file] of files){const rate=rates99.get(id);if(rate?.file===file)known.set(id,rate.rate);}
@@ -4837,7 +4837,7 @@ async function recordSequence(plan,mime,signal,onProgress){
     const audioTracks=dest.stream.getAudioTracks(),videoTracks=stream.getVideoTracks();
     if(audioTracks.length!==1||videoTracks.length!==1||[...audioTracks,...videoTracks].some(t=>t.readyState!=='live'))
       throw new Error('Audio/video recording unavailable.');
-    if(plan.fps===60){const rate=videoTracks[0].getSettings?.().frameRate;if(Number.isFinite(rate)&&rate<59)throw new Error('The canvas track does not support the 60 FPS target.');}
+    if(plan.fps>30){const rate=videoTracks[0].getSettings?.().frameRate;if(Number.isFinite(rate)&&rate<plan.fps-1)throw new Error('The canvas track does not support the '+plan.fps+' FPS target.');}
     const tracks=[...audioTracks,...videoTracks];audioTracks.forEach(t=>stream.addTrack(t));
     recorder=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:plan.videoBitrate??8_000_000,audioBitsPerSecond:plan.audioBitrate??128_000});
     let recordedBytes=0,recordedType='';

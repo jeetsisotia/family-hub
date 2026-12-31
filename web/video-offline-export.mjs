@@ -15,8 +15,9 @@ const MAX=100*1024*1024;
 // 60-second, 100 MiB limits.
 const maxBytes=plan=>plan.stream54===true?256*1024*1024:MAX,maxSeconds=plan=>plan.stream54===true?180:60;
 const sizeOf=p=>p.data?p.data.length:p.size;
+const RATES125=[24,25,30,50,60];
 export function frameSchedule52(plan){
-  const fps=plan.fps??30;if(![30,60].includes(fps)||!Number.isFinite(plan.duration)||plan.duration<1||plan.duration>maxSeconds(plan)||!Array.isArray(plan.segments)||!plan.segments.length)throw new Error('Invalid offline render plan.');
+  const fps=plan.fps??30;if(!RATES125.includes(fps)||!Number.isFinite(plan.duration)||plan.duration<1||plan.duration>maxSeconds(plan)||!Array.isArray(plan.segments)||!plan.segments.length)throw new Error('Invalid offline render plan.');
   let end=0;for(const s of plan.segments){if(!s.clip||!Number.isFinite(s.speed)||s.speed<=0||Math.abs(s.projectStart-end)>1e-8||!Number.isFinite(s.projectEnd)||s.projectEnd<=s.projectStart||Math.abs((s.clip.end-s.clip.start)/s.speed-(s.projectEnd-s.projectStart))>1e-8)throw new Error('Invalid offline segment.');end=s.projectEnd;}if(Math.abs(end-plan.duration)>1e-8)throw new Error('Invalid offline duration.');
   const count=Math.max(1,Math.round(plan.duration*fps)),frames=[];let index=0;
   for(let i=0;i<count;i++){const time=i/fps;while(index+1<plan.segments.length&&time>=plan.segments[index].projectEnd)index++;
@@ -75,7 +76,7 @@ export function aacSpecificConfig53(description){
 export function validateAudio53(plan,audio,format,{trimSilentTail=false,tailBlocks=2}={}){
   const samples=Math.round(plan.duration*plan.fps)*48000/plan.fps;
   const step=format==='mp4'?1024:960,desc=audio.description,packets=audio.packets;
-  if(!['mp4','webm'].includes(format)||![30,60].includes(plan.fps)||!Number.isInteger(samples)||samples<48000||samples>maxSeconds(plan)*48000||!Array.isArray(packets)||!packets.length||packets.length>Math.ceil(samples/step)+6+tailBlocks||
+  if(!['mp4','webm'].includes(format)||!RATES125.includes(plan.fps)||!Number.isInteger(samples)||samples<48000||samples>maxSeconds(plan)*48000||!Array.isArray(packets)||!packets.length||packets.length>Math.ceil(samples/step)+6+tailBlocks||
      !(desc instanceof Uint8Array))throw new Error('Invalid offline audio configuration.');
   let priming=0;
   const first=packets[0].timestamp;
@@ -235,7 +236,7 @@ function webm(plan,packets,codec,audio,media,colour){
   return new Blob([header,segment,info,tracks,...clusters,cue],{type:'video/webm'});
 }
 export function muxVideo52(plan,packets,{format,codec,description,limit=maxBytes(plan),audio=null,media=null,color=null}){
-  if(![30,60].includes(plan.fps)||![plan.width,plan.height].every(x=>Number.isInteger(x)&&x>=2&&x<=3840&&x%2===0)||plan.duration<1||plan.duration>maxSeconds(plan))throw new Error('Invalid offline container plan.');
+  if(!RATES125.includes(plan.fps)||![plan.width,plan.height].every(x=>Number.isInteger(x)&&x>=2&&x<=3840&&x%2===0)||plan.duration<1||plan.duration>maxSeconds(plan))throw new Error('Invalid offline container plan.');
   const total=checkPackets(plan,packets,limit),a=audio?validateAudio53(plan,audio,format):null;
   if(media&&media.size!==total)throw new Error('Incomplete disk export. No file was saved.');
   if(total+(a?.total??0)>limit)throw new Error('Combined audio/video exceeds export buffer.');
@@ -245,7 +246,7 @@ export function muxVideo52(plan,packets,{format,codec,description,limit=maxBytes
 export function encoderCandidates52(plan,format,hardware='no-preference'){
   if(!['no-preference','prefer-hardware','prefer-software'].includes(hardware))throw new Error('Invalid hardware preference.');
   const base={width:plan.width,height:plan.height,bitrate:plan.videoBitrate,framerate:plan.fps,hardwareAcceleration:hardware,latencyMode:'realtime'};
-  return format==='mp4'?[{...base,codec:plan.width*plan.height>1920*1080?(plan.fps===60?'avc1.640034':'avc1.640033'):(plan.fps===60?'avc1.64002a':'avc1.640028'),avc:{format:'avc'}}]:format==='webm'?[{...base,codec:'vp8'},{...base,codec:'vp09.00.51.08'}]:[];
+  return format==='mp4'?[{...base,codec:plan.width*plan.height>1920*1080?(plan.fps>30?'avc1.640034':'avc1.640033'):(plan.fps>30?'avc1.64002a':'avc1.640028'),avc:{format:'avc'}}]:format==='webm'?[{...base,codec:'vp8'},{...base,codec:'vp09.00.51.08'}]:[];
 }
 export async function supportedEncoder52(plan,format,hardware,Encoder=globalThis.VideoEncoder){
   if(typeof Encoder?.isConfigSupported!=='function')return null;

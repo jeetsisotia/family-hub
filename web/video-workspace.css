@@ -230,6 +230,7 @@ html[data-studio=new]{--bg:#0c0a14;--panel:#1d1830;--input:#241d3a;--border:#352
 [data-studio=new] .exportcard91 h2{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);}[data-studio=new] .exportcard91 h3{margin:0 0 -4px;font-size:14px;color:var(--muted);font-weight:600;}
 [data-studio=new] .pick115{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px;}
 [data-studio=new] .pick115 button{min-width:0;min-height:52px;padding:4px 0;flex-direction:column;align-items:center;justify-content:center;gap:1px;background:var(--panel);border-color:var(--border);}
+[data-studio=new] #sizes115{grid-auto-flow:row;grid-template-columns:repeat(3,minmax(0,1fr));}
 [data-studio=new] .pick115 b{font-size:15px;}[data-studio=new] .pick115 span{font-size:12px;color:var(--muted);font-weight:500;}
 [data-studio=new] .pick115 button[aria-pressed=true]{background:var(--fill);color:#fff;border-color:var(--accent);}
 [data-studio=new] .pick115 button[aria-pressed=true] span{color:inherit;}
@@ -244,7 +245,8 @@ html[data-studio=new]{--bg:#0c0a14;--panel:#1d1830;--input:#241d3a;--border:#352
 [data-studio=new] .part115{margin-top:10px;}[data-studio=new] .part115>:not(summary){margin-top:8px;}
 /* The save button stays in reach while the choices scroll behind it. */
 [data-studio=new] #exportCard91 #export{position:sticky;bottom:-10px;z-index:2;box-shadow:0 0 0 8px var(--bg),0 16px 0 8px var(--bg);}
-[data-studio=new] .both115{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;}[data-studio=new] .both115 #exportSoundRow115{min-height:52px;gap:8px;padding:0 10px;}
+[data-studio=new] .both115{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;}[data-studio=new] .both115 #exportSoundRow115{min-height:52px;gap:8px;padding:0 10px;}
+[data-studio=new] .pick115 span{white-space:nowrap;}
 [data-studio=new] #exportCard91 #export.loose115{position:static;box-shadow:none;}
 [data-studio=new] #exportAudio120{position:relative;z-index:3;}
 /* W117: both ways to add stand together and fit beside the title. */
@@ -389,3 +391,4 @@ html[data-studio=new][data-one121=more] .rounds121,html[data-studio=new]:not([da
 @media(max-width:899px){[data-studio=new][data-fold124] #chips91{display:none;}[data-studio=new] #looks124{display:flex;}}
 [data-studio=new] #home124{width:100%;min-height:48px;justify-content:center;font-weight:700;margin-bottom:4px;}
 [data-studio=new] #home124[hidden]{display:none;}
+@media (max-width:359px){[data-studio=new] #openExport91 svg{display:none;}}

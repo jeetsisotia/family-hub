@@ -121,7 +121,7 @@ const OPTIONS115={
   exportEngine52:{realtime:'Automatic',disk:'For long videos, through device storage',offline:'Picture by picture, no sound','offline-audio':'Picture by picture, with sound'},
   exportHardware52:{'prefer-hardware':'Prefer the chip','prefer-software':'Avoid the chip'}
 };
-const SIZES115={compact:'360p',balanced:'540p',standard:'720p',fullhd:'1080p',uhd:'4K'},NAMES115={compact:'Small',balanced:'Medium',standard:'HD',fullhd:'Full HD',uhd:'Largest'};
+const SIZES115={compact:'360p',balanced:'540p',standard:'720p',fullhd:'1080p',qhd:'1440p',uhd:'4K'},NAMES115={compact:'Small',balanced:'Medium',standard:'HD',fullhd:'Full HD',qhd:'2K',uhd:'Largest'};
 // Size, smoothness and sound first, with one line saying what will be saved.
 // The two lists stay the source of the choice, so both always agree.
 function exportCard115(editor){
@@ -131,7 +131,7 @@ function exportCard115(editor){
       b.addEventListener('click',()=>{if(select.disabled||select.value===value)return;select.value=value;select.dispatchEvent(new Event('change',{bubbles:true}));});box.append(b);}
     const own=select.closest('label');own.classList.add('twin115');own.setAttribute('aria-hidden','true');select.tabIndex=-1;return box;
   };
-  const sizes=row('sizes115','Size',size,Object.keys(SIZES115).map(k=>[k,SIZES115[k],NAMES115[k]])),rates=row('rates115','Smoothness',rate,[['30','30 FPS','Normal'],['60','60 FPS','Smoother']]);
+  const sizes=row('sizes115','Size',size,Object.keys(SIZES115).map(k=>[k,SIZES115[k],NAMES115[k]])),rates=row('rates115','Pictures a second',rate,[['24','24','Film'],['25','25','TV'],['30','30','Normal'],['50','50','Smooth'],['60','60','Fluid']]);
   const say=$('exportSay115');say.className='say115';say.setAttribute('role','status');
   const paint=()=>{
     let give=[];try{give=sizeChoices115(editor.project());}catch{}
@@ -157,7 +157,7 @@ function exportCard115(editor){
     if(tips[1])how.append(tips[1]);if(tips[2])list.append(tips[2]);const facts=$('exportDiagnostics65')?.closest('details');if(facts){facts.classList.add('part115');facts.firstElementChild.textContent='Technical details';help.append(facts);}
     more.append(file,how,list,help);for(const pair of more.querySelectorAll('.pair'))if(!pair.children.length)pair.remove();
   }
-  return {sizes,rates,say,sound:$('exportSoundRow115'),heads:[make('h3',{textContent:'Size'}),make('h3',{textContent:'Smoothness'})]};
+  return {sizes,rates,say,sound:$('exportSoundRow115'),heads:[make('h3',{textContent:'Size'}),make('h3',{textContent:'Pictures a second (FPS)'})]};
 }
 function words(){
   for(const [where,text,label] of WORDS93){const e=document.querySelector(where),host=label?e?.closest('label'):e,node=host&&[...host.childNodes].find(n=>n.nodeType===3&&n.textContent.trim());if(node)node.textContent=text;}
