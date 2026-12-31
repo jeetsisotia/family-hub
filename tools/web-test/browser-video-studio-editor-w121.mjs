@@ -63,6 +63,9 @@ try{
    // 4. Trim: the most used actions are the editor's own, and Cancel brings a removed clip back.
    await openTool(page,'edit');assert.deepEqual(await page.locator('#quick121 button').allTextContents(),['Split','Speed','Backwards','Delete']);
    await page.locator('[data-quick=Delete]').click();await page.waitForFunction(()=>document.querySelectorAll('#clips li').length===1);await ready(page);await page.locator('#cancel121').click();await page.waitForFunction(()=>document.querySelectorAll('#clips li').length===2);
+   // The same when it was the last clip: Cancel stays there.
+   await openTool(page,'edit');for(const left of [1,0]){await page.locator('[data-quick=Delete]').click();await page.waitForFunction(n=>document.querySelectorAll('#clips li').length===n&&!document.querySelector('#files').disabled,left);if(left)await ready(page);}
+   assert.equal(await page.locator('#cancel121').isVisible(),true,'Cancel after the last clip');await page.locator('#cancel121').click();await page.waitForFunction(()=>document.querySelectorAll('#clips li').length===2);await ready(page);
    assert.deepEqual(errors,[]);await close();}
   // 5. A computer: tools, picture, panel side by side, the timeline below. A phone held sideways keeps its tools.
   {const {page,errors,close}=await open([1440,900],files);await openTool(page,'adjust');const f=await look(page);sound(f,'computer');

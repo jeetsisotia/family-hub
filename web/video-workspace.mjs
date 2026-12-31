@@ -576,7 +576,8 @@ export function startWorkspace91(editor){
       cardText.replaceChildren(make('b',{textContent:'Clip '+(Math.max(0,at)+1)+' of '+all.length}),make('span',{textContent:b.querySelector('.clip-range')?.textContent??''}));
       $('clipPrev91').disabled=at<1;$('clipNext91').disabled=at<0||at>=all.length-1;}
     name121.textContent=tab==='edit'&&chosen&&!trim?chosen.name:TITLES121[tab]??'';
-    cancel.style.visibility=PLAIN121.includes(tab)||none?'hidden':'';
+    // Also after the only clip was deleted here: that is when Cancel matters most.
+    cancel.style.visibility=PLAIN121.includes(tab)||none&&!state.start?.clips?.length?'hidden':'';
     const other=!resting()&&(tab==='export'||tab==='menu');open.innerHTML=other?icon('back')+'<span>Back</span>':icon('share')+'<span>Export</span>';
   }
   const resting=()=>root.hasAttribute('data-rest121');
@@ -669,8 +670,9 @@ export function startWorkspace91(editor){
   function shape(){const r=canvas.width/Math.max(1,canvas.height),ratio=r.toFixed(4),changed=stage.style.getPropertyValue('--ratio91')!==ratio;stage.style.setProperty('--ratio91',ratio);stage.dataset.shape=r<.95?'tall':r>1.05?'wide':'square';if(changed&&!('sized' in stage.dataset)&&!stage.hasAttribute('data-full'))normalGrip();}
   for(const b of [$('play'),$('playProject')]){const paint=()=>{const on=/pause|stop/i.test(b.textContent);b.dataset.playing=String(on);};new MutationObserver(paint).observe(b,{childList:true,characterData:true,subtree:true});paint();}
   let queued=false;const refresh=()=>{if(queued)return;queued=true;queueMicrotask(()=>{queued=false;place();const has=pressed().length>0,first=has!==state.filled;state.filled=has;
-    // The first video, or an opened project, leads to the picture; an emptied one back to adding.
-    if(first&&has&&!asking&&asked.hidden)rest();else if(first&&!has)rest();else show(state.tab);});};
+    // The first video, or an opened project, leads to the picture; an emptied one back to adding,
+    // unless it was emptied inside a tool, where Cancel can still take that back.
+    if(first&&has&&!asking&&asked.hidden)rest();else if(first&&!has&&(resting()||!state.start?.clips?.length))rest();else show(state.tab);});};
   const watch=new MutationObserver(refresh);for(const e of new Set([project,...list.flatMap(p=>p.items),$('textPanel'),$('effects42Panel')]))if(e)watch.observe(e,{attributes:true,attributeFilter:['hidden']});
   beside.addEventListener('change',refresh);for(const [k] of ROUND121)$(k)?.addEventListener('change',()=>six.paint());
   watch.observe($('clips'),{childList:true,subtree:true,attributes:true,attributeFilter:['aria-pressed']});
