@@ -328,7 +328,7 @@ function validateSets(sets) {
  */
 export function healthPlan(intent, state) {
   if (!state.user?.uid) throw new Error("Sign in before saving a health log.");
-  const kinds = ["water", "medicine-taken", "habit-done", "period-save", "period-remove", "gym-save"];
+  const kinds = ["water", "medicine-taken", "medicine-skip", "habit-done", "period-save", "period-remove", "gym-save"];
   if (!intent || !kinds.includes(intent.kind)) throw new Error("Choose a supported health action.");
   const now = state.now ?? Date.now(), reads = new Map(), mutations = [];
   const read = (ref) => { reads.set(refKey(ref), ref); return find(state, ref); };
@@ -351,6 +351,18 @@ export function healthPlan(intent, state) {
     write(ref, { day, water, ...audit, _waterOperations: { ...Object.fromEntries(recent), [op]: now } }, "activity");
     return finish(`Water saved: ${water} ${water === 1 ? "glass" : "glasses"}.`);
   }
+  if (intent.kind === "medicine-skip") {
+    // The same mark as Skip on the phone (MedicineLedger.skip): no stock change, not counted as missed, and no more reminder for this dose.
+    const ref = reference("items", intent.record?.id, intent.record?.private), current = read(ref);
+    if (!active(current) || current.type !== "medicine") throw new Error("This record changed or was removed. Refresh before logging.");
+    const date = validateLoggedDate(healthDayMillis(intent.day || healthDayKey(now)), now), time = normalizeRecordTime(intent.time);
+    const dose = medicineDoses([current], date).find((row) => row.time === time);
+    if (!dose) throw new Error("That dose is not scheduled on this day.");
+    if (dose.taken) return finish("This dose is already marked taken. Nothing was changed.", true);
+    if (dose.skipped) return finish("Dose already marked skipped.", true);
+    write(ref, { [`skipped.${dose.slot}`]: true, ...audit }, "medicine");
+    return finish("Dose marked skipped.");
+  }
   if (intent.kind === "medicine-taken" || intent.kind === "habit-done") {
     const selected = intent.record, type = intent.kind === "medicine-taken" ? "medicine" : "habit";
     const ref = reference("items", selected?.id, selected?.private), current = read(ref);
@@ -364,6 +376,7 @@ export function healthPlan(intent, state) {
       if (!dose) throw new Error("That dose is not scheduled on this day.");
       if (dose.taken === desired) return finish(desired ? "Dose already marked taken." : "Dose already unmarked.", true);
       const data = { [`taken.${dose.slot}`]: desired, ...audit };
+      if (desired && current.skipped?.[dose.slot] === true) data[`skipped.${dose.slot}`] = false;      // as MedicineLedger.take
       if (finite(current.stock)) {
         // Exact micro-unit arithmetic. A take never drives the count below zero; an undo gives back only what that take removed.
         const micros = medicineDoseMicros(current, time), have = Math.max(0, Math.round(current.stock * 1_000_000));
