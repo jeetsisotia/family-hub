@@ -51,7 +51,12 @@ try{
     await b.locator('#twoTabsClose93').click();await b.locator('#continueLater90').click();await b.waitForTimeout(200);assert.equal(await b.locator('#continue90').isVisible(),false);const after=await moved(b);assert.ok(after[0]<=1,at+', after answering: '+after);
     assert.deepEqual([a.errors,b.errors],[[],[]],at);await context.close();
   }
-  console.log('PASS',NAME,'notices move nothing');
+  // A slow device: a video added while storage is still opening is saved by itself all the same.
+  {const context=await browser.newContext(),p=await context.newPage();await p.addInitScript(()=>{const own=IDBFactory.prototype.open;IDBFactory.prototype.open=function(...a){const real=own.apply(this,a),slow={get result(){return real.result;},get error(){return real.error;},get transaction(){return real.transaction;}};
+    for(const n of ['onupgradeneeded','onblocked','onerror'])Object.defineProperty(slow,n,{set(f){real[n]=f;}});Object.defineProperty(slow,'onsuccess',{set(f){real.onsuccess=e=>setTimeout(()=>f(e),1500);}});return slow;};});
+   await p.goto(url+'?studio=new');await p.waitForSelector('#stage91');await p.setInputFiles('#files',clip);
+   await p.waitForFunction(()=>/^(saved|edit saved)/.test(document.querySelector('#autosaveState90').textContent),null,{timeout:20000}).catch(async()=>{throw Error('added while storage opens: '+await p.locator('#autosaveState90').textContent());});await context.close();}
+  console.log('PASS',NAME,'notices move nothing; slow storage still saves');
 }catch(e){console.error('FAIL',NAME,e);process.exitCode=1;}finally{await browser.close();}
 }
 server.close();await rm(dir,{recursive:true,force:true});

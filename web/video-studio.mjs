@@ -7114,7 +7114,12 @@ function observeAutosave90(){
   if(p!==a.fenceProject){
     a.fenceProject=p;
     if(a.store)a.fence=a.store.generation(a.id).then(value=>({value}),error=>({error}));
-    else{
+    else if(a.id===null){
+      // Added while storage is still opening. Nothing of this edit was ever
+      // stored, so no deletion can have meant it: it is stamped as soon as
+      // storage is there. If that fails, a later try asks again.
+      a.fence=autosaveStore90().then(s=>s.generation(null)).then(value=>({value}),error=>{if(a.fenceProject===p)a.fenceProject=null;return {error};});
+    }else{
       a.fence=Promise.resolve({error:new Error('Storage was unavailable when this edit was observed.')});
       void autosaveStore90().catch(()=>{});
     }
