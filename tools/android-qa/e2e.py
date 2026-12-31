@@ -10,6 +10,7 @@ Google project or record is reachable; the database is empty at start and discar
 Each scenario returns PASS/FAIL with evidence printed to the job log (labels seen, UI nodes on failure, a thumbnail).
 Results: OUT/e2e-results.jsonl, one line per scenario: {name, area, status, steps, detail}.
 """
+import calendar
 import argparse, base64, json, os, re, subprocess, sys, time, urllib.error, urllib.request, pathlib, xml.etree.ElementTree as ET
 
 PKG = "com.familyhub.app"
@@ -2606,6 +2607,43 @@ def own_food_and_best(c):
             c.rest("DELETE", fam + i)
 
 
+def dose_told_to_sarah(c):
+    """"took X yesterday": SARAH asks which dose, then marks exactly that dose of yesterday and never today's."""
+    mid = "qa_told_dose"; path = _seed_dose(c, mid, "Qazol", scheduled=True)
+    if c.rest("PATCH", path, {"type": "medicine", "title": "Qazol", "times": "08:00, 21:00", "status": "Active", "stock": 10, "isDeleted": False, "_private": True,
+                              "createdByUid": UID, "updatedAt": int(time.time() * 1000)}) != 200:
+        raise Fail("harness: could not seed the medicine")
+    today = adb("shell", "date", "+%Y%m%d").strip()
+    yesterday = time.strftime("%Y%m%d", time.gmtime(calendar.timegm(time.strptime(today, "%Y%m%d")) - 86_400))
+    med = lambda: next((d for d in c.db("items", "private", strict=True) if d["_id"] == mid), {})
+    marks = lambda: json.dumps(med().get("taken") or {})
+
+    def say(text, answer):
+        c.fill("Ask, or say what to add", text); c.tap("Send", exact=True, wait=2)
+        return c.expect(answer, wait=8)
+    try:
+        c.launch("assistant", extra=AUTH + LIVE_MODULES + ("--es", "ai_script", "typed"))
+        s = say("took Qazol yesterday", "more than one dose this could be yesterday: 08:00 and 21:00"); c.snap("which dose")
+        if s.find("Add", True):
+            raise Fail("an unclear dose was offered as a card", s)
+        say("took Qazol yesterday at 8 am", "Medicine taken: Qazol"); s = c.snap("the card")
+        if not s.has("08:00") or len(s.find("Dismiss", True)) != 1:
+            raise Fail("the card does not show the time of the dose, or there is more than one", s)
+        if "true" in marks().lower():
+            raise Fail("a dose was marked before Add was tapped", s)
+        c.tap("Add", exact=True, wait=3)
+        wait_until(lambda: f"{yesterday}_0800" in marks(), 20, "yesterday's 08:00 dose was not marked", c)
+        time.sleep(4); d = med(); c.step(f"saved: taken {marks()}, stock {d.get('stock')}")
+        if today in marks() or f"{yesterday}_2100" in marks() or float(d.get("stock")) != 9:
+            raise Fail("something else than yesterday's 08:00 dose changed", c.screen())
+        s = say("took Qazol yesterday at 8 am", "is already marked taken yesterday"); c.snap("said twice")
+        if s.find("Add", True) or float(med().get("stock")) != 9:
+            raise Fail("the same dose was offered or counted twice", s)
+        c.step("yesterday's dose marked once, today's still open")
+    finally:
+        c.rest("DELETE", path)
+
+
 def restore_fixture(kind):
     def run(c):
         """Restore from a synthetic backup file through the real Restore screen (picker answered by the debug registry)."""
@@ -2882,6 +2920,7 @@ FIXTURES = [
     ("fixture_appointment", "Health", appointment_form),
     ("fixture_vital_typo", "Health", vital_typo),
     ("fixture_health_sentence", "Health", health_sentence),
+    ("fixture_dose_told_to_sarah", "Health", dose_told_to_sarah),
     ("fixture_own_goals", "Health", own_goals),
     ("fixture_own_week", "Health", own_week),
     ("fixture_own_food_and_best", "Health", own_food_and_best),

@@ -485,11 +485,18 @@ suspend fun applyAction(env: AppEnv, context: Context, a: AiAction) {
                 if (done == com.familyhub.app.health.MedicineDoses.Outcome.ALREADY)
                     throw IllegalStateException("A dose of ${med.str("title")} is already marked at this minute. Nothing was added.")
             } else {
-                val times = parseTimes(med.str("times"))
-                val nowMin = ((now - startOfDay(now)) / 60_000L).toInt()
-                val (h, m) = times.minByOrNull { (hh, mm) -> kotlin.math.abs(hh * 60 + mm - nowMin) } ?: (nowMin / 60 to nowMin % 60)
-                val slot = dayKey(now) + "_" + "%02d%02d".format(h, m)
-                com.familyhub.app.health.MedicineDoses.set(ref, slot, true)
+                // The dose on the card, checked again with the medicine as it is now: its times or marks may have changed since.
+                val zone = java.time.ZoneId.systemDefault()
+                val said = com.familyhub.app.health.SaidTime.Said(java.time.Instant.ofEpochMilli(day).atZone(zone).toLocalDate(),
+                    listOfNotNull(a.time.takeIf { it.isNotBlank() }?.let { java.time.LocalTime.parse(it) }))
+                val slot = when (val dose = com.familyhub.app.health.SaidDose.find(med, said, now, zone, planned = true)) {
+                    is com.familyhub.app.health.SaidDose.Answer.Ask -> throw IllegalStateException(dose.text)
+                    is com.familyhub.app.health.SaidDose.Answer.Dose ->
+                        if (a.time == dose.time.toString()) dose.slot else throw IllegalStateException("The times of ${med.str("title")} have changed. Nothing was added. Tell me again.")
+                    com.familyhub.app.health.SaidDose.Answer.Now -> com.familyhub.app.health.AsNeeded.slotAt(now, zone)
+                }
+                if (com.familyhub.app.health.MedicineDoses.set(ref, slot, true) == com.familyhub.app.health.MedicineDoses.Outcome.ALREADY)
+                    throw IllegalStateException("This dose of ${med.str("title")} is already marked taken. Nothing was added.")
             }
         }
         "delete_dups" -> {
