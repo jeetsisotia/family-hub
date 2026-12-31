@@ -65,19 +65,21 @@ object MerchantRules {
 
     /**
      * Other live transactions from the same merchant, in the same direction (money in or money out), whose
-     * category is not already [category]. Transfers and card bill payments are left alone.
+     * category is neither manually confirmed nor already [category]. Transfers and card bill payments are left alone.
      */
     fun matches(rec: Map<String, Any?>, all: List<Map<String, Any?>>, category: String): List<Map<String, Any?>> {
         val merchant = merchantOf(rec)
         if (key(merchant).isBlank()) return emptyList()
         val income = type(rec) == "INCOME"
         val id = rec["id"] as? String
+        val target = category.trim()
         return all.filter { r ->
             r["isDeleted"] != true &&
                 (id == null || r["id"] != id) &&
                 type(r) !in moves &&
                 (type(r) == "INCOME") == income &&
-                (r["category"] as? String).orEmpty() != category &&
+                r["categoryConfirmed"] != true &&
+                !(r["category"] as? String).orEmpty().trim().equals(target, ignoreCase = true) &&
                 same(merchant, merchantOf(r))
         }
     }

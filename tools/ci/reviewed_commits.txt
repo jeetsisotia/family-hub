@@ -54,3 +54,4 @@ commit 3911ad7946f890af914d354aad17495480ea0b23  # A15 scoped manual moves revie
 commit dbf94c8902420485d8e378219750322bda3e52d9  # Firestore test tar update reviewed by ChatGPT Primary and independent QA, owner-authorized #172, 30 Dec 2026
 commit 8553e74525292536483bd75d14101843869a7f8b  # AI category fixture reviewed by ChatGPT Primary and independent QA, owner-authorized #172, 30 Dec 2026
 commit 965f120ac7f3ceca0e45a5751351648ff50a5fdf  # A15 category recovery reviewed by ChatGPT Primary and independent QA, owner-authorized #172, 30 Dec 2026
+commit 949d2458da5e1e9c6afe6915724ed2a776e1f461  # A15 merchant fallback reviewed by ChatGPT Primary and independent QA, owner-authorized #172, 30 Dec 2026

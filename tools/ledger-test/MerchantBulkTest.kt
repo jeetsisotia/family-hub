@@ -1,16 +1,10 @@
 import com.familyhub.app.money.MerchantRules
 import com.familyhub.app.money.Recategorize
 
-// QA-owned characterisation tests for same-merchant bulk categorisation.
-// Synthetic data only. Findings that fail are recorded as CHARACTERISATION lines,
-// not as hard failures, until the release owner confirms the intended behaviour.
+// Synthetic same-merchant regression tests.
 var failures = 0
-var findings = 0
 fun check(name: String, cond: Boolean, detail: Any? = null) {
     if (cond) println("PASS $name") else { failures++; println("FAIL $name ${detail ?: ""}") }
-}
-fun finding(name: String, holds: Boolean) {
-    if (holds) println("PASS $name") else { findings++; println("FINDING (suspected risk, awaiting reproduction) $name") }
 }
 fun tx(id: String, cat: String?, amt: Double, confirmed: Boolean? = null, type: String = "EXPENSE", title: String = "Meghana Foods") =
     buildMap<String, Any?> {
@@ -28,7 +22,7 @@ fun main() {
     check("owner example: same-merchant Other spend is offered", "t105" in m, m)
     check("refund, deleted and other merchant excluded", "tref" !in m && "tdel" !in m && "tx" !in m, m)
     check("already-correct entry not offered", "tdine" !in m, m)
-    finding("manually confirmed exception (categoryConfirmed=true, Groceries) is not offered by default", "tgroc" !in m)
+    check("manually confirmed exception (categoryConfirmed=true, Groceries) is not offered by default", "tgroc" !in m)
 
     val big = (1..650).map { tx("b$it", "Other", it.toDouble()) }
     val mb = MerchantRules.matches(big[0], big, "Dining")
@@ -44,10 +38,10 @@ fun main() {
     check("idempotent retry changes nothing", retry.changes.isEmpty() && retry.skipped == 649, "${retry.changes.size}/${retry.skipped}")
     check("totals unchanged by recategorisation", big.sumOf { it["amountInr"] as Double } == after.sumOf { it["amountInr"] as Double })
     val casing = MerchantRules.matches(owner, listOf(owner, tx("c1", "dining ", 1.0)), "Dining").map { it["id"] }
-    finding("same category with different case/whitespace is treated as already correct", "c1" !in casing)
+    check("same category with different case/whitespace is treated as already correct", "c1" !in casing)
 
     val rules = listOf(MerchantRules.ruleData("Meghana Foods", "Dining", 1L))
     check("remembered rule resolves for future imports", MerchantRules.categoryFor("MEGHANA FOODS HYD", rules) == "Dining" || MerchantRules.categoryFor("Meghana Foods", rules) == "Dining")
-    println(if (failures == 0) "ALL PASSED ($findings findings recorded)" else "FAILURES: $failures")
+    println(if (failures == 0) "ALL PASSED" else "FAILURES: $failures")
     if (failures != 0) kotlin.system.exitProcess(1)
 }
