@@ -672,6 +672,9 @@ def private_recently_deleted(c):
             raise Fail(f"'{row}' is not in Recently deleted", s)
         time.sleep(1); s = c.screen()
         y = s.center(next(n for n in s.nodes if n["text"] == row))[1]
+        if y > 1900:                # at the lower edge its buttons are not on the screen yet
+            adb("shell", "input", "swipe", "540", "1800", "540", "1100", "500"); time.sleep(1.5); s = c.screen()
+            y = s.center(next(n for n in s.nodes if n["text"] == row))[1]
         buttons = [n for n in s.nodes if (n["text"] == label or n["desc"] == label) and abs(s.center(n)[1] - y) < 90]
         if not buttons:
             raise Fail(f"no '{label}' beside '{row}'", s)
