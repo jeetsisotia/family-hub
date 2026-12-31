@@ -757,30 +757,33 @@ export async function longAudio86(plan,sourceFile,{signal,Decoder=globalThis.Aud
 // Each 40 ms piece is taken near its exact place in the source, moved at most
 // 12.5 ms so the waves join. Places are computed from the clip start, never
 // accumulated, so sound cannot drift from the picture at any length.
+// Below half speed a move in the source is heard several times longer, so the
+// search gets narrower and a sound stays within one picture of its place.
 const HOP88=960,SEEK88=600;
 export function stretch88(pull,length,speed){
-  const hann=Float32Array.from({length:2*HOP88},(_,i)=>.5-.5*Math.cos(Math.PI*i/HOP88)),limit=Math.max(0,length-2*HOP88);
-  let k,previous,tail,cache;const reset=()=>{k=-1;previous=-2*HOP88;tail=null;cache=null;};reset();
+  // Below half speed the pieces are shorter too: fewer repeats at a sudden start.
+  const HOP=speed<.5?HOP88/2:HOP88,hann=Float32Array.from({length:2*HOP},(_,i)=>.5-.5*Math.cos(Math.PI*i/HOP)),limit=Math.max(0,length-2*HOP),seek=speed<.5?Math.round(SEEK88*2*speed):SEEK88;
+  let k,previous,tail,cache;const reset=()=>{k=-1;previous=-2*HOP;tail=null;cache=null;};reset();
   const piece=async()=>{
-    const ideal=Math.round((k+1)*HOP88*speed)-HOP88;let place=k<0?-HOP88:Math.max(0,Math.min(limit,ideal));
+    const ideal=Math.round((k+1)*HOP*speed)-HOP;let place=k<0?-HOP:Math.max(0,Math.min(limit,ideal));
     if(k>=0){
-      const lo=Math.max(0,Math.min(limit,ideal-SEEK88)),hi=Math.max(0,Math.min(limit,ideal+SEEK88)),natural=previous+HOP88;
-      const [cl,cr]=await pull(lo,hi-lo+HOP88),[nl,nr]=await pull(natural,HOP88);
-      const score=(at,step)=>{let xy=0,xx=1e-9;for(let i=0;i<HOP88;i+=step){const x=cl[at-lo+i]+cr[at-lo+i];xy+=x*(nl[i]+nr[i]);xx+=x*x;}return xy/Math.sqrt(xx);};
+      const lo=Math.max(0,Math.min(limit,ideal-seek)),hi=Math.max(0,Math.min(limit,ideal+seek)),natural=previous+HOP;
+      const [cl,cr]=await pull(lo,hi-lo+HOP),[nl,nr]=await pull(natural,HOP);
+      const score=(at,step)=>{let xy=0,xx=1e-9;for(let i=0;i<HOP;i+=step){const x=cl[at-lo+i]+cr[at-lo+i];xy+=x*(nl[i]+nr[i]);xx+=x*x;}return xy/Math.sqrt(xx);};
       // Prefer the exact place unless another joins clearly better (silence).
       let best=score(place,4)+1e-6,rough=place;for(let at=lo;at<=hi;at+=4){const v=score(at,4);if(v>best){best=v;rough=at;}}
       if(rough!==place){best=-Infinity;for(let at=Math.max(lo,rough-4);at<=Math.min(hi,rough+4);at++){const v=score(at,1);if(v>best){best=v;place=at;}}}
     }
-    const src=await pull(place,2*HOP88),out=[0,1].map(()=>new Float32Array(HOP88)),next=[0,1].map(()=>new Float32Array(HOP88));
-    for(let c=0;c<2;c++)for(let i=0;i<HOP88;i++){out[c][i]=(tail?tail[c][i]:0)+src[c][i]*hann[i];next[c][i]=src[c][HOP88+i]*hann[HOP88+i];}
-    tail=next;previous=place;cache={at:k*HOP88,out};k++;
+    const src=await pull(place,2*HOP),out=[0,1].map(()=>new Float32Array(HOP)),next=[0,1].map(()=>new Float32Array(HOP));
+    for(let c=0;c<2;c++)for(let i=0;i<HOP;i++){out[c][i]=(tail?tail[c][i]:0)+src[c][i]*hann[i];next[c][i]=src[c][HOP+i]*hann[HOP+i];}
+    tail=next;previous=place;cache={at:k*HOP,out};k++;
   };
   // Sequential reader: asking for an earlier sample starts again from zero.
   return async(from,n)=>{
     const got=[new Float32Array(n),new Float32Array(n)];if(cache&&from<cache.at)reset();
     for(let i=0;i<n;){
-      while(!cache||cache.at+HOP88<=from+i)await piece();
-      const at=from+i-cache.at,count=Math.min(n-i,HOP88-at);for(let c=0;c<2;c++)got[c].set(cache.out[c].subarray(at,at+count),i);i+=count;
+      while(!cache||cache.at+HOP<=from+i)await piece();
+      const at=from+i-cache.at,count=Math.min(n-i,HOP-at);for(let c=0;c<2;c++)got[c].set(cache.out[c].subarray(at,at+count),i);i+=count;
     }return got;
   };
 }

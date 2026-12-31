@@ -289,8 +289,8 @@
       <p class="slip-hint" id="slideHint">Select a clip between two other clips.</p>
       <button id="applySlide" type="button" disabled>Apply slide</button>
     </div>
-    <label>Playback speed<select id="clipSpeed" aria-describedby="speedHint"><option value="0.5">0.5× · Slow</option><option value="0.75">0.75×</option><option value="1" selected>1× · Normal</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2× · Fast</option></select></label>
-    <p id="speedHint" class="notice">Speed changes keep the original pitch when you export, also with added music. Large slow-motion exports take longer.</p>
+    <label>Playback speed<select id="clipSpeed" aria-describedby="speedHint"><option value="0.25">0.25× · Very slow</option><option value="0.5">0.5× · Slow</option><option value="0.75">0.75×</option><option value="1" selected>1× · Normal</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2× · Fast</option><option value="3">3×</option><option value="4">4× · Very fast</option></select></label>
+    <p id="speedHint" class="notice">Speed changes keep the original pitch when you export, also with added music. Large slow-motion exports take longer. At 0.25× each picture stays longer on screen, so movement is less smooth. The preview can be silent at 0.25×, 3× and 4×; the saved video has its sound.</p>
     <div id="reversePanel93"><button id="reverseClip93" type="button">Play this clip backwards</button><p class="notice">Makes a reversed copy on this device, picture and sound, up to 60 seconds. Do this before adding captions or zoom. The copy is kept with the saved project here, but not inside a project file you download.</p></div>
     <label>Volume <output id="volumeValue">100%</output><input aria-label="Volume" id="volume" type="range" min="0" max="100" value="100"></label>
     <div id="clipAudioControls" class="slip-controls" hidden>
@@ -581,8 +581,8 @@
         <button id="motionRemove" type="button">Remove selected keyframe</button>
       </fieldset>
       <fieldset><legend>Stepped speed ramp</legend>
-        <div class="pair"><label>Start speed<select id="rampFirst"><option value=".5" selected>0.5×</option><option value=".75">0.75×</option><option value="1">1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option></select></label><label>Middle speed<select id="rampMiddle"><option value=".5">0.5×</option><option value=".75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option></select></label></div>
-        <label>End speed<select id="rampLast"><option value=".5">0.5×</option><option value=".75">0.75×</option><option value="1">1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2" selected>2×</option></select></label>
+        <div class="pair"><label>Start speed<select id="rampFirst"><option value=".25">0.25×</option><option value=".5" selected>0.5×</option><option value=".75">0.75×</option><option value="1">1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option><option value="3">3×</option><option value="4">4×</option></select></label><label>Middle speed<select id="rampMiddle"><option value=".25">0.25×</option><option value=".5">0.5×</option><option value=".75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option><option value="3">3×</option><option value="4">4×</option></select></label></div>
+        <label>End speed<select id="rampLast"><option value=".25">0.25×</option><option value=".5">0.5×</option><option value=".75">0.75×</option><option value="1">1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2" selected>2×</option><option value="3">3×</option><option value="4">4×</option></select></label>
         <button id="rampApply" type="button">Create 3 speed steps</button>
         <p class="notice">Splits this clip into three equal source ranges. Experimental export without audio edits; continuous speed curves are not yet supported.</p>
       </fieldset>

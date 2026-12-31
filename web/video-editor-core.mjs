@@ -397,7 +397,7 @@ export function applySteppedSpeedRamp(p,id,rates,newIds){
   buildTimeline(next);return validateTextProject(next);
 }
 export const newProject = () => ({clips:[]});
-export const CLIP_SPEEDS=Object.freeze([.5,.75,1,1.25,1.5,2]);
+export const CLIP_SPEEDS=Object.freeze([.25,.5,.75,1,1.25,1.5,2,3,4]);
 export function clipSpeed(c){
   const value=Object.hasOwn(c,'speed')?c.speed:1;
   if(!CLIP_SPEEDS.includes(value))throw new Error('Invalid clip speed.');

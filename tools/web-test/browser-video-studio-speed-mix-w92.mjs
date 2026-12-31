@@ -1,6 +1,7 @@
 // Slow and fast clips together with added music. Clips beep at 1000 Hz with a
 // white flash; the added music beeps at 2500 Hz. The saved file must keep every
 // beep in its place and at its own pitch. Real Export and Save buttons.
+// --wide: the slowest and the fastest speed, 0.25x and 4x, played first.
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
@@ -32,6 +33,7 @@ function measure(path){
  const raw=run('ffmpeg',['-nostdin','-loglevel','error','-i',path,'-map','0:a','-ac','1','-af','aresample=48000:async=1:first_pts=0','-f','f32le','-']),pcm=new Float32Array(raw.buffer.slice(raw.byteOffset,raw.byteOffset+raw.length));
  return {frames:times.length,flashes,own:beeps(pcm,1000),music:beeps(pcm,2500),chipmunk:beeps(pcm,2000).top,slowed:beeps(pcm,500).top};
 }
+const wide=process.argv.includes('--wide'),SPEEDS=wide?['0.25','4']:['0.5','2'],AT=wide?[4,8.25]:[2,4.5],LONG=wide?[.8,.05]:[.4,.1],FRAMES=wide?255:150;
 let failed=0;
 try{
  for(const [i,colour] of ['navy','darkgreen'].entries())run('ffmpeg',['-nostdin','-loglevel','error','-y','-f','lavfi','-i',`color=${colour}:s=640x360:r=30:d=2,drawbox=c=white:t=fill:enable='between(t,1,1.1999)'`,'-f','lavfi','-i',"aevalsrc='if(between(t,1,1.2),0.6*sin(2*PI*1000*t),0)':s=48000:d=2",'-c:v','libx264','-bf','0','-pix_fmt','yuv420p','-c:a','aac','-movflags','+faststart',join(temp,i+'.mp4')]);
@@ -42,10 +44,18 @@ try{
   let browser;try{
    browser=await engine.launch({headless:process.env.VIDEO_NATIVE_HEADED!=='1'});
    const page=await browser.newPage({viewport:{width:390,height:844},acceptDownloads:true}),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(origin+'/video-studio.html');
-   if(!await page.evaluate(()=>typeof MediaRecorder==='function')){console.log('SKIP',name,'has no recorder on this system');continue;}
+   const recorder=await page.evaluate(()=>typeof MediaRecorder==='function');if(!recorder&&!wide){console.log('SKIP',name,'has no recorder on this system');continue;}
    const ready=()=>page.waitForFunction(()=>!document.querySelector('#editor').disabled);
    for(let i=0;i<2;i++){await page.locator('#files').setInputFiles(join(temp,i+'.mp4'));await page.waitForFunction(n=>document.querySelectorAll('#clips li').length===n&&!document.querySelector('#editor').disabled,i+1);}
-   for(const [i,speed] of ['0.5','2'].entries()){await page.locator('#clips button').nth(i).click();await page.waitForFunction(i=>document.querySelectorAll('#clips button')[i]?.getAttribute('aria-pressed')==='true'&&!document.querySelector('#editor').disabled,i);await page.locator('#clipSpeed').selectOption(speed);await ready();}
+   for(const [i,speed] of SPEEDS.entries()){await page.locator('#clips button').nth(i).click();await page.waitForFunction(i=>document.querySelectorAll('#clips button')[i]?.getAttribute('aria-pressed')==='true'&&!document.querySelector('#editor').disabled,i);await page.locator('#clipSpeed').selectOption(speed);await ready();}
+   if(wide){
+    // The whole project plays to its end, at both speeds, without a stop.
+    await page.locator('#playProject').click();const began=Date.now();
+    await page.waitForFunction(()=>Number(document.querySelector('#projectSeek').value)>8.2,null,{timeout:25000}).catch(async()=>{throw Error('playing stopped at '+await page.locator('#projectTime').textContent()+': '+await page.locator('#status').textContent());});
+    const took=(Date.now()-began)/1000;console.log('INFO',name,'played 8.5 s in',took.toFixed(1),'s');assert.ok(took>7&&took<14,'played in '+took+' s');await page.waitForTimeout(700);assert.doesNotMatch(await page.locator('#status').textContent(),/interrupt|cannot|stopped/i);
+    if(!recorder){assert.deepEqual(errors,[]);console.log('SKIP',name,'saving: no recorder on this system');console.log('PASS',name,'0.25x and 4x play to the end');continue;}
+    await ready();
+   }
    await page.locator('#audioFiles').setInputFiles(join(temp,'music.wav'));await page.waitForFunction(()=>document.querySelector('#audioTracks').children.length>0&&!document.querySelector('#editor').disabled);
    // New music starts at the playhead; move it to the start of the project.
    if(!await page.locator('#audioTrackEditor').isEnabled())await page.locator('#audioTracks button').first().click();
@@ -56,10 +66,13 @@ try{
    await page.locator('#export').click();await page.waitForFunction(()=>document.querySelector('#export-panel').hidden,null,{timeout:90000});
    assert.equal(await page.locator('#download').isVisible(),true,await page.locator('#status').textContent());assert.match(await page.locator('#result-details').textContent(),/Rendered frame by frame for exact timing/);
    const event=page.waitForEvent('download');await page.locator('#download').click();const path=join(temp,name);await(await event).saveAs(path);
-   // 2 s at half speed is 4 s, then 2 s at double speed is 1 s.
-   const r=measure(path),near=(a,b,what)=>assert.ok(Math.abs(a-b)<=1/30,what+' at '+a+', expected '+b);console.log('INFO',name,JSON.stringify(r));
-   assert.equal(r.frames,150);assert.equal(r.flashes.length,2);assert.equal(r.own.found.length,2);assert.equal(r.music.found.length,4);
-   [2,4.5].forEach((t,i)=>{near(r.flashes[i],t,'flash');near(r.own.found[i].at,t,'clip beep');near(r.own.found[i].seconds,[.4,.1][i],'clip beep length');});
+   // 2 s at half speed is 4 s, then 2 s at double speed is 1 s (8 s and 0.5 s with --wide).
+   const r=measure(path);
+   // At 0.25x the hard edge of a test beep can flutter for some milliseconds.
+   if(wide)r.own.found=r.own.found.reduce((l,b)=>{const p=l.at(-1);if(p&&b.at-p.at-p.seconds<=.02)p.seconds=b.at+b.seconds-p.at;else l.push({...b});return l;},[]);
+   const near=(a,b,what)=>assert.ok(Math.abs(a-b)<=1/30,what+' at '+a+', expected '+b);console.log('INFO',name,JSON.stringify(r));
+   assert.equal(r.frames,FRAMES);assert.equal(r.flashes.length,2);assert.equal(r.own.found.length,2);assert.equal(r.music.found.length,4);
+   AT.forEach((t,i)=>{near(r.flashes[i],t,'flash');near(r.own.found[i].at,t,'clip beep');near(r.own.found[i].seconds,LONG[i],'clip beep length');});
    [0,1.5,3,4.5].forEach((t,i)=>{near(r.music.found[i].at,t,'music beep');near(r.music.found[i].seconds,.2,'music beep length');});
    assert.ok(r.own.top>.05&&r.music.top>.05,'both sounds are audible');assert.ok(Math.max(r.chipmunk,r.slowed)<r.own.top/5,'the clip keeps its pitch');
    // The same project with an encoder that loses the sound must not be saved.
