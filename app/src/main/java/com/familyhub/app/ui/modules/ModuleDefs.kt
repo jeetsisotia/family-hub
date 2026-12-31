@@ -745,7 +745,7 @@ val VITAL_KINDS = listOf(
 )
 
 val VitalsModule = ModuleDef(
-    route = "vitals", title = "Vitals", icon = Icons.Outlined.MonitorHeart,
+    route = "vitals", title = "Health readings", icon = Icons.Outlined.MonitorHeart,
     collection = "items", typeValue = "vital", titleKey = "kind",
     subtitleKeys = listOf("value", "memberName", "notes"),
     fields = listOf(

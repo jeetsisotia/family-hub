@@ -104,7 +104,7 @@ export function createDataAdapter({ getState, captureScope, assertScope, db, doc
     const member = memberSnapshot.exists() ? memberSnapshot.data() : null;
     const family = familySnapshot.exists() ? familySnapshot.data() : null;
     if (member?.status !== "ACTIVE" || !family || (family.ownerUid !== uid && member.isAdmin !== true)) {
-      throw Object.assign(new Error("Shared restore requires current family admin access."), { code: "permission-denied" });
+      throw Object.assign(new Error("Shared restore requires current family manager access."), { code: "permission-denied" });
     }
   }
   async function previewBackup(text, context) {
@@ -270,7 +270,7 @@ export function mountDataPanel(root, adapter) {
       const counts = result.plan.counts;
       node("summary").textContent = `${result.backup.familyName || "Personal data"}: ${counts.add} missing records (${counts.private} personal, ${counts.shared} shared). ${counts.existing} records already present stay unchanged. ${result.plan.memoryPhotos.length} cloud photos can be checked for missing parts.`;
       const notices = [...result.plan.warnings];
-      if (counts.blocked) notices.push(`${counts.blocked} records cannot be restored in this account or family, or require a family admin.`);
+      if (counts.blocked) notices.push(`${counts.blocked} records cannot be restored in this account or family, or require a family manager.`);
       if (!counts.add && !result.plan.memoryPhotos.length) notices.push("There are no missing records to restore here.");
       node("notices").replaceChildren(...notices.map((text) => { const item = root.ownerDocument.createElement("li"); item.textContent = text; return item; }));
       node("review").hidden = false;

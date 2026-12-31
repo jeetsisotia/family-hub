@@ -19,6 +19,12 @@ export function barcode(typed) {
   return (10 - (sum % 10)) % 10 === Number(c.at(-1)) ? c : null;
 }
 
+/** A shop's own label (it has letters), such as the B08... code on fresh food: no food database knows it. Null otherwise. */
+export function shopLabel(typed) {
+  const c = clean(typed, 40);
+  return /\p{L}/u.test(c) ? c : null;
+}
+
 const number = (v) => {
   if (typeof v === "number") return Number.isFinite(v) ? v : null;
   return typeof v === "string" && /^\s*[-+]?[0-9]*\.?[0-9]+\s*$/.test(v) ? Number(v) : null;
@@ -61,7 +67,7 @@ export function mountFoodBarcode(fields, { look = lookUpFood, changed = () => {}
   box.className = "wide food-barcode"; box.style.gridColumn = "1 / -1";
   box.innerHTML = `<summary>Add from a barcode</summary>
     <p class="small muted">Only the barcode number is sent to Open Food Facts, a free public database. Like any website it also sees your internet address.</p>
-    <label>Barcode number<input id="foodCode" inputmode="numeric" autocomplete="off" maxlength="20"></label>
+    <label>Barcode number (8 to 14 digits)<input id="foodCode" inputmode="numeric" autocomplete="off" maxlength="20"></label>
     <button class="btn" type="button" id="foodLook">Look up</button>
     <p class="small" id="foodSays" role="status"></p>
     <div id="foodFound" hidden><label>How much you ate (g or ml)<input id="foodAmount" inputmode="decimal" autocomplete="off" maxlength="8"></label>
@@ -92,6 +98,8 @@ export function mountFoodBarcode(fields, { look = lookUpFood, changed = () => {}
     if (busy) return;
     forget();
     const code = barcode(at("foodCode").value);
+    const label = shopLabel(at("foodCode").value);
+    if (!code && label) { says.textContent = `${label} is the shop's own label, not a product barcode, so there is nothing to look up. Fresh and loose food often has only this. Fill in the food by hand below.`; return; }
     if (!code) { says.textContent = "That is not a complete barcode number. Check the digits under the bars."; return; }
     busy = true; at("foodLook").disabled = true; says.textContent = "Looking it up…";
     try {

@@ -80,14 +80,14 @@ fun checkActionAllowed(env: AppEnv, a: AiAction) {
     val me = env.members.firstOrNull { it.uid == env.uid }
     if (me != null && me.status != "ACTIVE") throw IllegalStateException("Your membership is not active.")
     val money = a.kind in MONEY_KINDS || (a.kind == "delete_dups" && a.collection == "expenses")
-    if (money && me != null && !me.canEditFinance) throw IllegalStateException("Finance editing is turned off for you. Ask a family admin.")
+    if (money && me != null && !me.canEditFinance) throw IllegalStateException("Finance editing is turned off for you. Ask a family manager.")
     // Section access set by a Family Admin ("Only me" entries are always the person's own).
     if (!a.private) {
         val section = actionSection(a) ?: return
         val access = com.familyhub.app.family.AccessState.now
         if (!access.canEdit(section)) throw IllegalStateException(
             "You have " + (if (access.canSee(section)) "view-only" else "no") + " access to " +
-                com.familyhub.app.family.Permissions.label(section) + ". Ask a Family Admin.")
+                com.familyhub.app.family.Permissions.label(section) + ". Ask a family manager.")
     }
 }
 

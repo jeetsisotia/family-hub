@@ -153,7 +153,7 @@ object ApprovalExecutionRules {
             (approver["uid"] == null || approver["uid"] == uid) &&
             (approver["familyId"] == null || approver["familyId"] == familyId) &&
             decisionAuthority(uid, request, requester, approver, family["ownerUid"] as? String ?: "")) {
-            "Your approval authority changed. Ask a current guardian or admin."
+            "Your approval authority changed. Ask a current guardian or manager."
         }
         assertScope()
         update(path, mapOf("status" to status, "decidedByUid" to uid, "decidedByName" to actorName, "decidedAt" to now))

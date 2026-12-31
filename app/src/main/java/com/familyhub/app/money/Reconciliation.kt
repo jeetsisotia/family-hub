@@ -88,7 +88,7 @@ object Reconciliation {
                 "Check whether it belongs to this account, is counted the wrong way (money in versus money out), or is missing its account.", exact.sortedByDescending(::at).take(10))
             val dups = possibleDuplicates(mine.filter { Ledger.isPosted(it) && at(it) <= cutoff })
             if (dups.isNotEmpty()) causes += Cause("duplicates", "${dups.size} entries may be duplicates",
-                "Entries with the same amount on the same day can be one payment saved twice. Open Accuracy check → Duplicates to review them.", dups.sortedByDescending(::at).take(20))
+                "Entries with the same amount on the same day can be one payment saved twice. Open Check for mistakes → Duplicates to review them.", dups.sortedByDescending(::at).take(20))
             val loose = txns.filter { unlinked(it) && at(it) <= cutoff }
             if (loose.isNotEmpty()) causes += Cause("unlinked", "${loose.size} entr${if (loose.size == 1) "y has" else "ies have"} no account or card",
                 "They are not counted in any account. Some may belong to this one: set the account (payment source) on them.", loose.sortedByDescending(::at).take(20))

@@ -85,7 +85,7 @@ fun ConnectorsScreen(env: AppEnv) {
     }
 
     fun doPending(p: Pending) {
-        if (!com.familyhub.app.core.platform.Plugins.enabled(ctx, "google_write")) { Toast.makeText(ctx, "Google (add events, save files) is turned off in Plugins.", Toast.LENGTH_LONG).show(); return }
+        if (!com.familyhub.app.core.platform.Plugins.enabled(ctx, "google_write")) { Toast.makeText(ctx, "Google (add events, save files) is turned off in Optional features.", Toast.LENGTH_LONG).show(); return }
         val d = PermissionEngine.decide(actorFor(env), familySpace(env), null, PermissionEngine.Op.SHARE, EmergencyStop.on.value)
         if (!d.allowed) { Toast.makeText(ctx, d.reason, Toast.LENGTH_LONG).show(); return }
         if (d.approver == PermissionEngine.Approver.GUARDIAN) {

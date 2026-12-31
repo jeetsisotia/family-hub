@@ -47,7 +47,7 @@ fun FitnessCoachScreen(ctx: Context, uid: String, onStart: (Plan) -> Unit, onRem
             GlassCard { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Your personal fitness coach", style = MaterialTheme.typography.titleLarge)
                 Text("Set a goal, experience level, schedule, location and available equipment. SARAH AI builds a weekly routine with substitutions and nutrition guidance.")
-                Text("Private by design: age, measurements and injury selections stay on this device. They are not synced or sent to Gemini or another AI provider.", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                Text("Private by design: age, measurements and injury selections stay on this device. They are not synced or sent to Gemini or another AI service.", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                 Text(if (HealthConnectSync.isConnected(ctx) && healthMetrics.isNotEmpty()) "Recent Health Connect (on this phone): " + healthMetrics.joinToString(" · ") else "Health Connect activity stays on this phone. Connect it from the Health section to see available activity here.", style = MaterialTheme.typography.bodySmall)
             } }
         }

@@ -10,8 +10,8 @@ internal enum class SettingsSection(val heading: String, val needsNavigation: Bo
     DISPLAY("Appearance & Display", true, "Appearance theme system light dark mode", "Accessibility text size feedback font vibration"),
     HOME("Home & Navigation", false, "Private widgets home screen"),
     PRIVACY("Privacy & Security", true, "Privacy centre app lock", "Connected apps Gmail Calendar connectors permissions"),
-    AI("AI Preferences", true, "AI intelligence providers Gemini OpenRouter Groq keys", "AI settings assistant answers",
-        "AI memory SARAH remembers"),
+    AI("AI Preferences", true, "AI intelligence services providers Gemini OpenRouter Groq keys", "AI settings assistant answers",
+        "What SARAH remembers AI memory"),
     LOCALE("Language & Region", false, "Device language locale", "Date time zone format"),
     DATA("Data & Backup", true, "Data storage backup back up restore recently deleted reset"),
     BATTERY("Background & Battery", false, "Battery app info background limits power reminders"),
@@ -33,7 +33,7 @@ internal fun settingsResults(
         val extra = when (section) {
             SettingsSection.ACCOUNT -> if (canNavigate) listOf("My profile contact details") else emptyList()
             SettingsSection.NOTIFICATIONS -> channelLabels + if (canNavigate) listOf("Notification inbox") else emptyList()
-            SettingsSection.HELP -> if (canNavigate) listOf("App health sync storage space last crash") else emptyList()
+            SettingsSection.HELP -> if (canNavigate) listOf("App status App health sync storage space last crash") else emptyList()
             SettingsSection.HOME -> if (canNavigate) listOf("Arrange home widgets", "Plugins optional features") else emptyList()
             else -> emptyList()
         }

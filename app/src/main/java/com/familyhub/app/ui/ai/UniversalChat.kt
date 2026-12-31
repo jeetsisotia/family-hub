@@ -690,7 +690,7 @@ fun UniversalChatScreen(env: AppEnv, previewConnected: Boolean = false) {
                     Spacer(Modifier.height(8.dp))
                     GlassCard(modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("Needs an AI provider", fontWeight = FontWeight.SemiBold)
+                            Text("Needs an AI service", fontWeight = FontWeight.SemiBold)
                             Text("Open questions, writing, translation and questions about photos or PDFs use an AI service. Add your own free Google Gemini key (kept encrypted on this phone) in AI settings; it takes about two minutes.",
                                 style = MaterialTheme.typography.bodySmall)
                             FilledTonalButton(onClick = { env.navigate("ai_settings") }) { Text("Open AI settings") }
@@ -973,8 +973,8 @@ fun UniversalChatScreen(env: AppEnv, previewConnected: Boolean = false) {
                 }
                 TextButton(onClick = { showArchived = !showArchived }) { Text(if (showArchived) "Show conversations" else "Show archived") }
                 if (conversations.isNotEmpty()) TextButton(onClick = { forget(conversations.map { it.id }) }) { Text("Delete all conversations", color = Color(0xFFFF453A)) }
-                Text(if (syncOn) "Saved on this phone and in your own account (only you can read it), so you can continue on the web or desktop. Not in device backups. Sent to your AI provider only when you ask a question."
-                    else "Kept only on this phone, not in your account or backups. Sent to your AI provider only when you ask a question.",
+                Text(if (syncOn) "Saved on this phone and in your own account (only you can read it), so you can continue on the web or desktop. Not in device backups. Sent to your AI service only when you ask a question."
+                    else "Kept only on this phone, not in your account or backups. Sent to your AI service only when you ask a question.",
                     style = MaterialTheme.typography.bodySmall)
             }
         }

@@ -111,7 +111,7 @@ fun AiMemoryScreen(env: AppEnv) {
     var editing by remember(uid) { mutableStateOf<AiMemory.Item?>(null) }
     fun store(l: List<AiMemory.Item>) { items = l; AiMemory.save(ctx, l, uid) }
     Column(Modifier.fillMaxSize()) {
-        ScreenTopBar("AI memory", env.onBack)
+        ScreenTopBar("What SARAH remembers", env.onBack)
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
                 Text("The assistant remembers only what you add here. It stays on this phone and is sent with your chats (to the provider that answers) unless you pause it.",
@@ -153,7 +153,7 @@ fun AiMemoryScreen(env: AppEnv) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = {
                         val t = items.joinToString("\n") { "[${it.category}] ${it.text}" }
-                        ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, t), "Export AI memory"))
+                        ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, t), "Export what SARAH remembers"))
                     }) { Text("Export") }
                     OutlinedButton(onClick = { store(emptyList()) }) { Text("Delete all") }
                 }
@@ -185,7 +185,7 @@ fun ModelLabScreen(env: AppEnv) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Compare answers from your connected providers for a second opinion. Each provider is billed to your own key. No FamilyHub data is included.",
                 style = MaterialTheme.typography.bodySmall)
-            if (connected.size < 2) Text("Connect at least two providers in Profile → AI providers to compare.", color = MaterialTheme.colorScheme.error)
+            if (connected.size < 2) Text("Connect at least two providers in Profile → AI services to compare.", color = MaterialTheme.colorScheme.error)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 connected.forEach { id -> FilterChip(id in chosen, { chosen = if (id in chosen) chosen - id else chosen + id }, label = { Text(ProviderKeys.label(id)) }) }
             }

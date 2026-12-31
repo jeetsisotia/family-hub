@@ -23,7 +23,7 @@ object SmartDock {
             if (hasDue) add(Card("reminders", "Review reminders", "Something is due soon", "reminders"))
             add(Card("calendar", "Open calendar", agenda, "calendar"))
             if (!family) add(Card("health", "Open Health", "Review your daily activity", "health_hub"))
-            add(Card("finance", "Open Money", "Review transactions in this space", "finance"))
+            add(Card("finance", "Open Money", "See the transactions in this space", "finance"))
             add(Card("assistant", "Ask SARAH", "Get help with a question", "ai_tab"))
         }
         return cards.filterNot { it.id in dismissed }.sortedByDescending { it.id == pinned }
