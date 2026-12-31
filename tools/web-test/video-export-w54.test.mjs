@@ -56,14 +56,13 @@ test('startup abort and storage timeout cannot strand a writer',async()=>{
   await assert.rejects(request,{name:'AbortError'});pending.resolve();await flush();await flush();assert.equal(fs.stats().held,false);
   await assert.rejects(waitForStorage54(new Promise(()=>{}),undefined,5),/timed out/);
 });
-test('long mode admits 180-second native sequences while legacy, edited audio, speed and bitrate gates stay intact',()=>{
+test('long mode admits 180-second native sequences while the 60-second plans and the bitrate gate stay intact',()=>{
   const source={id:'src',name:'long.mp4',duration:181,size:42,width:1920,height:1080,type:'video/mp4'};
   const p=core.editClip(core.addClip(core.newProject(),source,'clip'),'clip',{end:180});
   assert.throws(()=>core.sequenceExportPlan(p),/60s/);
   const plan=core.longSequenceExportPlan54(p);assert.equal(plan.duration,180);assert.equal(plan.stream54,true);
   assert.throws(()=>core.longSequenceExportPlan54(core.editClip(p,'clip',{end:181})),/180s/);
-  assert.throws(()=>core.longSequenceExportPlan54(core.editClipAudio(p,'clip',{fadeIn:1})),/audio edits/);
-  assert.throws(()=>core.longSequenceExportPlan54(core.editClip(p,'clip',{speed:.75})),/Speed-adjusted/);
+  assert.equal(plan.exactOnly92,undefined,'untouched sound may still be recorded live');
   const settings={profile:'standard',format:'webm',fps:30,bitrate:8e6,audioBitrate:128000,mode:'encode',encoder:'auto'};
   assert.equal(core.advancedExportPlan51(p,plan,settings).stream54,true);
   assert.throws(()=>core.advancedExportPlan51(p,plan,{...settings,bitrate:24e6}),/256 MiB/);
@@ -110,7 +109,7 @@ test('a project over 60 seconds takes the storage way by itself, and only when i
   assert.equal(ask(project(90)),true);assert.equal(ask(project(180)),true);
   assert.equal(ask(project(60)),false,'up to 60 seconds nothing changes');assert.equal(ask(project(181)),false);
   assert.equal(ask(project(90),{engine:'offline-audio'}),false,'a chosen engine is never changed');assert.equal(ask(project(90),{storage:false}),false);assert.equal(ask(project(90),{settings:null}),false);
-  assert.equal(ask(project(150,{speed:2})),false,'a changed speed');assert.equal(ask(project(90,{},{audioTracks:[]})),false,'added sound');
+  assert.equal(ask(project(150,{speed:2})),true,'a changed speed');assert.equal(ask(project(90,{},{audioTracks:[]})),true,'added sound');
 });
 
 test('W102 storage API presence does not hide a private-window startup failure; retry releases the lock',async()=>{

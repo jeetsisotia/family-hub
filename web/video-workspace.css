@@ -228,3 +228,5 @@ html[data-studio=new]{--bg:#0b0b12;--panel:#15151f;--input:#1e1c2b;--border:#343
 /* The row takes the touch, so scrolling over a slider never moves it. */
 [data-studio=new] .calm112{touch-action:pan-y;}
 @media(any-pointer:coarse){[data-studio=new] .calm112 input[type=range]{pointer-events:none;}}
+[data-studio=new] .saved91{width:100%;justify-content:center;margin-top:8px;}
+[data-studio=new] .saved91[hidden]{display:none;}
