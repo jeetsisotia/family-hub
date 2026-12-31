@@ -657,7 +657,7 @@ def finance_private_isolation(c):
 
 def private_recently_deleted(c):
     """An 'Only me' entry that is deleted waits in Recently deleted, comes back exactly as it was, and can be removed for good.
-    One entry of a section and one of Finance, because they are deleted in two different ways."""
+    Three ways of deleting: in a section, in the full list of transactions, and on the Finance page, which marks the entry instead."""
     now = int(time.time() * 1000)
     common = {"isDeleted": False, "createdByUid": UID, "createdAt": now, "updatedAt": now, "dateMillis": now, "visibility": "Only me", "memberName": "Demo User"}
     entries = {("items", "qa_bin_soup"): {"type": "food", "title": "QA Bin Soup", "meal": "Lunch", "kcal": 210.0, "notes": "with salt", **common},
@@ -677,9 +677,12 @@ def private_recently_deleted(c):
             raise Fail(f"no '{label}' beside '{row}'", s)
         x, y = s.center(buttons[0]); adb("shell", "input", "tap", str(x), str(y)); time.sleep(3)
 
-    def delete(col, title):
+    def delete(col, title, where="list"):
         if col == "expenses":
-            c.launch("finance", extra=AUTH); c.space(False); c.tap_scrolling(title, wait=2)
+            c.launch("finance", extra=AUTH); c.space(False)          # the list of transactions opens in the view chosen here
+            if where == "list":
+                c.launch("transactions", extra=AUTH); time.sleep(3)
+            c.tap_scrolling(title, swipes=15, wait=2)
         else:
             c.launch("food", extra=AUTH + LIVE_MODULES)
             if len([d for d in c.db("items") if d.get("type") == "food" and d.get("isDeleted") not in (True, "true")]) != 1:
@@ -699,6 +702,12 @@ def private_recently_deleted(c):
             c.launch("data_tools", extra=AUTH); near(title, "Restore")
             wait_until(lambda: stored(col, i) == before and not waiting(), 20, f"{title}: did not come back exactly as it was: {stored(col, i)} instead of {before}", c)
             c.step(f"{title}: restored exactly as it was, nothing left waiting")
+        # The Finance page keeps the entry and marks it; it is listed and restored on the same page.
+        delete("expenses", "QA Bin Tea", where="page")
+        wait_until(lambda: (stored("expenses", "qa_bin_tea") or {}).get("isDeleted") in (True, "true") and not waiting(), 20, "the Finance page did not mark the entry deleted", c)
+        c.launch("data_tools", extra=AUTH); near("QA Bin Tea", "Restore")
+        wait_until(lambda: (stored("expenses", "qa_bin_tea") or {}).get("isDeleted") in (False, "false"), 20, "an entry deleted on the Finance page did not come back", c)
+        c.step("QA Bin Tea: deleted on the Finance page and restored")
         delete("items", "QA Bin Soup")
         wait_until(lambda: waiting() == ["items__qa_bin_soup"], 20, "the second delete did not reach the bin", c)
         c.launch("data_tools", extra=AUTH); near("QA Bin Soup", "Delete for good"); c.expect("Delete for good?", wait=5)

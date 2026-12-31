@@ -51,6 +51,8 @@ import java.util.Locale
 private val COLLECTIONS = listOf("items", "events", "expenses", "tasks", "trips")
 /** Marks a row of the list that waits in the person's own bin. Never stored. */
 private const val BIN_KEY = "_bin"
+/** Finance marks an entry deleted without its own date; its last change is that moment. */
+private fun deletedAt(r: Rec): Long? = ((r["deletedAt"] ?: r["updatedAt"]) as? Number)?.toLong()
 
 /** Health records that belong to one person ("Only me"), cleared by "Reset my health records". */
 private val HEALTH_TYPES = setOf("medicine", "vital", "period", "habit", "health", "workout", "food")
@@ -256,7 +258,7 @@ fun DataToolsScreen(env: AppEnv) {
         entries.map { it.collection to (it.record + mapOf("id" to it.id, PRIVATE_FLAG to true, "deletedAt" to it.deletedAt, BIN_KEY to it.key)) }
     val deleted = remember(raw, bin) {
         (raw.flatMap { (c, l) -> l.filter { it["isDeleted"] == true && it["skipped"] != true && it["movedToPrivate"] != true }.map { c to it } } + binRows(bin))
-            .sortedByDescending { (_, r) -> (r["deletedAt"] as? Number)?.toLong() ?: 0L }
+            .sortedByDescending { (_, r) -> deletedAt(r) ?: 0L }
     }
 
     fun mayPurge(r: Rec) = env.isAdmin || r[PRIVATE_FLAG] == true
@@ -960,7 +962,7 @@ fun DataToolsScreen(env: AppEnv) {
                     if (deleted.any { (_, r) -> mayPurge(r) }) TextButton(onClick = { confirmEmpty = true }) { Text("Empty", color = MaterialTheme.colorScheme.error) }
                 }
             }
-            if (deleted.isEmpty()) item { Text("Nothing here. Shared entries anyone deletes wait here until an admin removes them for good. Your own Only me entries wait ${PrivateBin.DAYS} days, and only you see them.", style = MaterialTheme.typography.bodySmall) }
+            if (deleted.isEmpty()) item { Text("Nothing here. Shared entries anyone deletes wait here until an admin removes them for good. Your own Only me entries wait here too, most of them for ${PrivateBin.DAYS} days, and only you see them.", style = MaterialTheme.typography.bodySmall) }
             items(deleted.take(300)) { (c, r) ->
                 GlassCard(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
                     Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -969,7 +971,7 @@ fun DataToolsScreen(env: AppEnv) {
                             Text(
                                 listOfNotNull(
                                     when (c) { "expenses" -> "Finance"; "events" -> "Calendar"; "tasks" -> "Tasks"; "trips" -> "Trips"; else -> r.str("type").replaceFirstChar { it.uppercase() } },
-                                    (r["deletedAt"] as? Number)?.toLong()?.let { "deleted " + formatDate(it) },
+                                    deletedAt(r)?.let { "deleted " + formatDate(it) },
                                     if (r[PRIVATE_FLAG] == true) "Only me" else null,
                                     bin.firstOrNull { it.key == r[BIN_KEY] }?.let { plural(it.daysLeft(System.currentTimeMillis()), "day", "days") + " left" }
                                 ).joinToString(" • "),
