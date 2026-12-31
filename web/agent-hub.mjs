@@ -14,7 +14,7 @@ export const GROUPS = Object.freeze([
   ["research", "Research", "Web research, search and capture", "🔎"],
   ["academy", "Academy", "Study, quizzes and tutoring", "🎓"],
   ["shopping", "Shopping", "Lists, comparisons and subscriptions", "🛒"],
-  ["developer", "Developer", "Code help, plugins and design", "💻"],
+  ["developer", "Developer", "Code help, optional features and design", "💻"],
   ["creative", "Creative", "Writing, photos and content", "🎨"],
 ].map(([id, name, blurb, icon]) => Object.freeze({ id, name, blurb, icon })));
 
