@@ -830,8 +830,10 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
     }
 
     /** Updates several fields of one record in a single write. */
-    suspend fun setFieldsScoped(familyId: String, uid: String, collection: String, rec: Rec, fields: Map<String, Any?>) {
+    suspend fun setFieldsScoped(familyId: String, uid: String, collection: String, rec: Rec, asked: Map<String, Any?>) {
         val id = rec["id"] as? String ?: return
+        // An entry marked deleted always says when and by whom, whichever page did it; Recently deleted shows and sorts by that.
+        val fields = if (asked["isDeleted"] == true && "deletedAt" !in asked) asked + mapOf("deletedAt" to System.currentTimeMillis(), "deletedByUid" to uid) else asked
         if (fields.isEmpty()) return
         guardRefundEdit(collection, rec, fields.keys)
         if (collection == "expenses") {
@@ -1168,10 +1170,11 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
     }
 
     /**
-     * Deletes a record. Your own "Only me" records are removed; shared family records go to Recently deleted
-     * (marked deleted), where a family admin can restore them or delete them for good.
+     * Deletes a record. Shared family records go to Recently deleted (marked deleted), where a family admin can restore them
+     * or delete them for good; money entries are always only marked. Your own other "Only me" records leave their section and wait as a copy only you can read
+     * ([PrivateBin]); with [keep] false they are removed at once.
      */
-    suspend fun deleteScoped(familyId: String, uid: String, collection: String, rec: Rec) {
+    suspend fun deleteScoped(familyId: String, uid: String, collection: String, rec: Rec, keep: Boolean = true) {
         guardRefundEdit(collection, rec)
         val id = rec["id"] as? String ?: return
         if (collection == "expenses") {
@@ -1179,15 +1182,68 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
             mutateFreshExpense(familyId, uid, rec) { current ->
                 guardRefundEdit(collection, current)
                 com.familyhub.app.money.LoanPayments.requireUnlinkedDelete(current)
-                if (Ledger.isPersonal(current)) ExpenseWrite.Remove
-                else ExpenseWrite.Update(mapOf("isDeleted" to true, "deletedAt" to now, "deletedByUid" to uid))
+                // Personal ones too, as on every Finance page: marked, so that they can be restored.
+                ExpenseWrite.Update(mapOf("isDeleted" to true, "deletedAt" to now, "deletedByUid" to uid))
             }
         } else if (rec[PRIVATE_FLAG] == true) {
-            privateCol(uid, collection).document(id).delete().await()
+            deletePrivate(uid, collection, id, rec, keep)
         } else {
             col(familyId, collection).document(id)
                 .update(mapOf("isDeleted" to true, "deletedAt" to System.currentTimeMillis(), "deletedByUid" to uid)).await()
         }
+    }
+
+    private fun binRef(uid: String, collection: String, id: String) = userRef(uid).collection(PrivateBin.COLLECTION).document(PrivateBin.key(collection, id))
+
+    /** The copy and the removal are one write: there is never a moment with neither, on the phone or on the server. */
+    private suspend fun deletePrivate(uid: String, collection: String, id: String, opened: Rec, keep: Boolean) {
+        val ref = privateCol(uid, collection).document(id)
+        val stored: Map<String, Any?>? = if (!keep || !PrivateBin.keeps(opened)) null else {
+            val answer = try { kotlinx.coroutines.withTimeoutOrNull(SERVER_ANSWER_MS) { ref.get().await() } }
+                catch (e: com.google.firebase.firestore.FirebaseFirestoreException) { null }
+                ?: try { ref.get(com.google.firebase.firestore.Source.CACHE).await() } catch (e: com.google.firebase.firestore.FirebaseFirestoreException) { null }
+            // Never drop what could not be read: then the entry stays, and the person can try again.
+            checkNotNull(answer) { "This entry could not be read. Try again when you are online." }.data
+        }
+        if (stored == null || !PrivateBin.keeps(stored)) { ref.delete().await(); return }
+        firestore.batch().set(binRef(uid, collection, id), PrivateBin.wrap(collection, id, stored, System.currentTimeMillis())).delete(ref).commit().await()
+    }
+
+    /** This person's own deleted entries, newest first. */
+    suspend fun privateBin(uid: String): List<PrivateBin.Entry> =
+        userRef(uid).collection(PrivateBin.COLLECTION).get().await().documents.mapNotNull { PrivateBin.read(it.id, it.data) }.sortedByDescending { it.deletedAt }
+
+    /** Puts a deleted "Only me" entry back under its own id, never over an entry that is there now. Needs a connection. */
+    suspend fun restorePrivate(uid: String, entry: PrivateBin.Entry) {
+        val auth = FirebaseAuth.getInstance()
+        val account = auth.currentUser
+        check(account?.uid == uid) { "The signed-in account changed." }
+        val back = privateCol(uid, entry.collection).document(entry.id)
+        val bin = binRef(uid, entry.collection, entry.id)
+        firestore.runTransaction { tx ->
+            val waiting = checkNotNull(PrivateBin.read(entry.key, tx.get(bin).data)) { "It is no longer in Recently deleted." }
+            check(!tx.get(back).exists()) { "An entry with the same id is already there." }
+            check(auth.currentUser === account) { "The signed-in account changed." }
+            tx.set(back, waiting.record)
+            tx.delete(bin)
+            null
+        }.await()
+    }
+
+    suspend fun purgePrivate(uid: String, entries: List<PrivateBin.Entry>) {
+        for (part in entries.chunked(400)) {
+            val batch = firestore.batch()
+            part.forEach { batch.delete(binRef(uid, it.collection, it.id)) }
+            batch.commit().await()
+        }
+    }
+
+    /** Removes for good what has waited longer than [PrivateBin.DAYS] days. */
+    suspend fun purgeOldPrivate(uid: String, now: Long = System.currentTimeMillis()) {
+        val old = userRef(uid).collection(PrivateBin.COLLECTION).whereLessThan("deletedAt", PrivateBin.cutoff(now)).limit(400)
+            .get(com.google.firebase.firestore.Source.SERVER).await().documents
+        if (old.isEmpty()) return
+        firestore.batch().also { b -> old.forEach { b.delete(it.reference) } }.commit().await()
     }
 
     /** Deletes a record for good (family admins only for shared records). */
