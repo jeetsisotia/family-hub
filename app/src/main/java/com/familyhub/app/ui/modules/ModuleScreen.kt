@@ -498,9 +498,9 @@ fun ModuleScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(bottom = 10.dp)) {
                         overview?.invoke()
                         if (def.typeValue == "memory") MemoriesHeader(records, onOpen)
-                        if (showModuleSummary) ModuleHeader(def, records, monthlyBudget, isOwner, onSaveBudget) { rec, fields ->
+                        if (showModuleSummary) ModuleHeader(def, records, monthlyBudget, isOwner, onSaveBudget, { rec, fields ->
                             repo.setFieldsScoped(familyId, uid, def.collection, rec, fields)
-                        }
+                        }) { fields -> save(fields + ("memberName" to userName), null) }
                         if (def.kind == "settle") {
                             key(uid, familyId) {
                                 SettleHeader(records, settlementRoster, ::recordSettlement, canRecordFamily = !viewOnly)
@@ -924,7 +924,9 @@ private fun ModuleHeader(
     isOwner: Boolean,
     onSaveBudget: (Double) -> Unit,
     /** Writes single fields of one record, for steps that are added outside the form. */
-    onFields: suspend (Rec, Map<String, Any?>) -> Unit = { _, _ -> }
+    onFields: suspend (Rec, Map<String, Any?>) -> Unit = { _, _ -> },
+    /** Adds a new record from the fields of a header step, the same way the form does. */
+    onAdd: (Map<String, Any?>) -> Unit = {}
 ) {
     when (def.kind) {
         "finance" -> FinanceHeader(records, monthlyBudget, isOwner, onSaveBudget)
@@ -945,7 +947,14 @@ private fun ModuleHeader(
         "travel" -> TripHeader(records)
         "tax" -> com.familyhub.app.ui.money.TaxYearCard(records)
         "claim" -> com.familyhub.app.ui.money.ClaimCards(records, onFields)
-        "food" -> if (records.isNotEmpty()) {
+        "food" -> {
+          com.familyhub.app.ui.health.FoodBarcodeButton { title, meal, kcal, notes ->
+              onAdd(mapOf("title" to title, "meal" to meal, "kcal" to kcal?.toDouble(), "notes" to notes,
+                  "dateMillis" to java.time.LocalDate.now().atTime(12, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli(),
+                  // Only the person's own, like the form's starting choice.
+                  "visibility" to VIS_PRIVATE))
+          }
+          if (records.isNotEmpty()) {
             val s = com.familyhub.app.health.HealthMath.foodSummary(
                 records.mapNotNull { r -> r.lng("dateMillis")?.let { com.familyhub.app.health.HealthMath.FoodEntry(it, r.num("kcal")) } },
                 System.currentTimeMillis()
@@ -956,6 +965,7 @@ private fun ModuleHeader(
                     (if (s.todayWithoutKcal > 0) " (${s.todayWithoutKcal} item" + (if (s.todayWithoutKcal == 1) "" else "s") + " today without calories)" else "") +
                     ". Not medical or diet advice."
             )
+          }
         }
         "medicine" -> if (records.isNotEmpty()) {
             val now = System.currentTimeMillis()
@@ -1288,13 +1298,22 @@ private fun RecordForm(
         }
     }
     var formError by remember { mutableStateOf<String?>(null) }
+    // The message stands below the last field: after each Save that did not go through, the form scrolls to it.
+    val formScroll = rememberScrollState()
+    var saveTaps by remember { mutableStateOf(0) }
+    LaunchedEffect(saveTaps) {
+        if (saveTaps > 0 && formError != null) {
+            repeat(2) { androidx.compose.runtime.withFrameNanos { } }      // the message must be laid out first
+            formScroll.animateScrollTo(formScroll.maxValue)
+        }
+    }
 
     GlassDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (initial == null) "Add to ${def.title}" else "Edit ${def.title}") },
         text = {
             Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
+                modifier = Modifier.verticalScroll(formScroll),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 if (def.privateOnly) Text("Only you can see this.", style = MaterialTheme.typography.bodySmall)
@@ -1450,9 +1469,17 @@ private fun RecordForm(
         },
         confirmButton = {
             TextButton(onClick = {
+                saveTaps++
                 val (built, err) = buildRecord(def, draft, nums)
+                // Asked once for each value: a second tap on Save keeps it as typed.
+                val reading = if (built != null && def.typeValue == "vital") "${built["kind"]}|${built["value"]}" else null
+                val question = if (reading != null && draft["readingAsked"] != reading)
+                    com.familyhub.app.health.VitalsTrend.formQuestion(built?.get("kind")?.toString().orEmpty(), built?.get("value")?.toString().orEmpty()) else null
                 if (built == null) {
                     formError = err
+                } else if (question != null) {
+                    formError = question
+                    draft["readingAsked"] = reading
                 } else if (def.typeValue == "medicine" && initial != null && com.familyhub.app.health.MedicineLedger.hasLedger(initial) &&
                     !com.familyhub.app.health.MedicineModel.convertible(com.familyhub.app.health.MedicineLedger.ledgerUnit(initial), com.familyhub.app.health.MedicineModel.unit(built)) &&
                     draft["unitConfirm"] != true) {

@@ -155,6 +155,12 @@ object StepTracker {
         currentPrefs(ctx)?.edit()?.putInt(KEY_WATER_GOAL, glasses.coerceIn(1, 20))?.apply()
     }
 
+    /** Goals the person may set for themselves; null = not set. Hours of sleep a night, active minutes in seven days. */
+    fun sleepGoal(ctx: Context): Int? = currentPrefs(ctx)?.getInt("sleepGoalHours", 0)?.takeIf { it > 0 }
+    fun setSleepGoal(ctx: Context, hours: Int?) { currentPrefs(ctx)?.edit()?.putInt("sleepGoalHours", hours ?: 0)?.apply() }
+    fun activeGoal(ctx: Context): Int? = currentPrefs(ctx)?.getInt("activeGoalMinutes", 0)?.takeIf { it > 0 }
+    fun setActiveGoal(ctx: Context, minutes: Int?) { currentPrefs(ctx)?.edit()?.putInt("activeGoalMinutes", minutes ?: 0)?.apply() }
+
     fun showInBar(ctx: Context): Boolean = currentPrefs(ctx)?.getBoolean(KEY_IN_BAR, false) == true
     fun setShowInBar(ctx: Context, on: Boolean) {
         currentPrefs(ctx)?.edit()?.putBoolean(KEY_IN_BAR, on)?.apply()

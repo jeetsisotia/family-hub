@@ -1647,24 +1647,49 @@ def h2_taken(c):
 
 
 def h2_alarm_new_process(c):
-    """A medicine alarm that fires after Android ended the app keeps the medicine's name and its Taken button."""
+    """A medicine alarm that fires after Android ended the app keeps the medicine's name; its Taken button saves the dose once,
+    and the second reminder for that dose stays silent."""
     _seed_h2_scope(c)
-    path = _seed_dose(c, "qa_h2_alarm", "QA H2 Alarm")
+    mid = "qa_h2_alarm"
+    path = _seed_dose(c, mid, "QA H2 Alarm", scheduled=True)
     adb("shell", "cmd", "appops", "set", PKG, "SCHEDULE_EXACT_ALARM", "allow")
-    c.launch("home", extra=AUTH + ("--es", "h2_alarm", path, "--es", "h2_slot", H2_SLOT, "--es", "h2_family", FAMILY))
-    wait_until(lambda: _h2_marker("QA_H2_ALARM_SET"), 30, "the medicine alarm was not set", c)
-    # am kill ends the process like Android does in the background; a force-stop would also remove the alarm.
-    adb("shell", "input", "keyevent", "KEYCODE_HOME"); time.sleep(2)
-    adb("shell", "am", "kill", PKG)
-    wait_until(lambda: not adb("shell", "pidof", PKG).strip(), 10, "harness: the app process did not end", c)
     record = lambda: _h2_active_notification(adb("shell", "dumpsys", "notification", "--noredact", timeout=30))
-    if record():
-        raise Fail("harness: the reminder was there before the process ended")
-    wait_until(record, 120, "no reminder came after the process had ended", c)
-    shown = record()
-    if "QA dose fixture" not in shown or "Taken" not in shown:
-        raise Fail("the reminder lost the medicine's name or its Taken button after a process end: " + shown[:900])
-    c.step("alarm after a process end shows the medicine and its Taken button")
+    running = lambda: adb("shell", "pidof", PKG).strip()
+
+    def alarm_then_end(second):
+        c.launch("home", extra=AUTH + ("--es", "h2_alarm", path, "--es", "h2_slot", H2_SLOT, "--es", "h2_family", FAMILY,
+                                       "--es", "h2_second", "1" if second else "0"))
+        wait_until(lambda: _h2_marker("QA_H2_ALARM_SET"), 30, "the medicine alarm was not set", c)
+        # am kill ends the process like Android does in the background; a force-stop would also remove the alarm.
+        adb("shell", "input", "keyevent", "KEYCODE_HOME"); time.sleep(2)
+        adb("shell", "am", "kill", PKG)
+        wait_until(lambda: not running(), 10, "harness: the app process did not end", c)
+        if record():
+            raise Fail("harness: the reminder was there before the alarm")
+
+    try:
+        alarm_then_end(False)
+        wait_until(record, 120, "no reminder came after the process had ended", c)
+        shown = record()
+        if "QA dose fixture" not in shown or "Taken" not in shown:
+            raise Fail("the reminder lost the medicine's name or its Taken button after a process end: " + shown[:900])
+        c.step("alarm after a process end shows the medicine and its Taken button")
+        adb("shell", "cmd", "statusbar", "expand-notifications"); time.sleep(2)
+        c.tap("Taken", exact=True, wait=2)
+        adb("shell", "cmd", "statusbar", "collapse")
+        wait_until(lambda: _h2_saved(c, mid), 30, "Taken after a process end was not saved in the medicine", c)
+        wait_until(lambda: not record(), 15, "the reminder stayed after its dose was saved", c)
+        c.step("Taken after a process end is saved once, and the reminder goes")
+        alarm_then_end(True)
+        wait_until(running, 120, "the second reminder's alarm never started the app", c)
+        time.sleep(15)
+        if record():
+            raise Fail("the second reminder rang for a dose that was already taken")
+        c.step("second reminder after a process end stays silent for a taken dose")
+    finally:
+        adb("shell", "cmd", "statusbar", "collapse")
+        adb("shell", "run-as", PKG, "rm", "-f", "shared_prefs/qa_restart.xml")
+        adb("shell", "am", "force-stop", PKG)          # the next scenario starts without the restart mark
 
 
 def h2_family_switch(c):
@@ -2136,8 +2161,141 @@ def route_recorded(c):
         if kept():
             raise Fail("the deleted route is still on the phone")
         c.step("off: no route kept; on: one route, only on the phone; deleted when asked")
+        # The app is ended while it records: it says so afterwards.
+        c.launch("gym", extra=AUTH + LIVE_MODULES); c.tap("Plans", exact=True); c.tap_scrolling("Record a walk, run or ride", wait=2)
+        c.tap("Run", exact=True); c.tap("Start", exact=True, wait=1); go(20)
+        c.launch("gym", extra=AUTH + LIVE_MODULES); c.tap("Plans", exact=True); c.tap_scrolling("Go on with your recording", wait=2)
+        c.expect("The phone stopped this recording by itself", wait=8)
     finally:
         adb("shell", "input", "keyevent", "KEYCODE_WAKEUP"); wipe(); clean()
+
+
+def food_barcode(c):
+    """A packaged food by its barcode: a wrong number asks for nothing; the real lookup is saved only after Add, private, with the calories of the amount eaten."""
+    mine = lambda: [d for d in c.db("items") if "Barcode 3017620422003" in str(d.get("notes"))]
+    wipe = lambda: [c.rest("DELETE", f"{'users/' + UID if d['_scope'] == 'private' else 'families/' + FAMILY}/items/{d['_id']}") for d in mine()]
+    wipe()
+    try:
+        c.launch("food", extra=AUTH + LIVE_MODULES); c.tap("Add from a barcode", exact=True, wait=2)
+        c.expect("Only the barcode number is sent", wait=5); c.snap("barcode dialog")
+        c.fill("Barcode number", "3017620422004"); c.tap("Look up", exact=True, wait=2)
+        c.expect("not a complete barcode number", wait=5)
+        c.fill("Barcode number", "3017620422003", clear=True); c.tap("Look up", exact=True, wait=4)
+        found = lambda: c.screen().has("How much you ate")
+        for _ in range(10):
+            if found() or c.screen().has("Could not reach") or c.screen().has("does not know"):
+                break
+            time.sleep(2)
+        if not found():
+            # A public service outside our control: said in the log, not a failure of the app.
+            c.snap("no answer"); c.step("NOT CHECKED: Open Food Facts did not answer from this runner; only the checks before the request ran")
+            return
+        c.snap("found"); c.expect("Data from Open Food Facts")
+        if mine():
+            raise Fail("saved before Add was tapped")
+        per100 = next((int(m.group(1)) for n in c.screen().nodes for m in [re.match(r"(\d+) kcal in 100", n["text"] or "")] if m), None)
+        c.fill("How much you ate (g or ml)", "200"); c.snap("amount"); c.tap("Add to diary", exact=True, wait=3)
+        wait_until(lambda: len(mine()) == 1, 20, "the food was not saved exactly once", c)
+        d = mine()[0]; c.step(f"saved: {json.dumps({k: d.get(k) for k in ('title', 'meal', 'kcal', 'notes', '_scope')})} (screen: {per100} kcal in 100)")
+        if d["_scope"] != "private" or not d.get("title"):
+            raise Fail("the entry is not private, or has no name")
+        if per100 is not None and abs(float(d.get("kcal") or -10) - per100 * 2) > 2:
+            raise Fail(f"the calories are not those of 200: {d.get('kcal')} for {per100} in 100")
+    finally:
+        wipe()
+
+
+def workout_log_form(c):
+    """A workout written by hand: saved once, private, and its minutes added to this week's active minutes."""
+    mine = lambda: [d for d in c.db("items") if d.get("type") == "workout" and d.get("notes") == "QA hand written"]
+    wipe = lambda: [c.rest("DELETE", f"{'users/' + UID if d['_scope'] == 'private' else 'families/' + FAMILY}/items/{d['_id']}") for d in mine()]
+
+    def minutes():
+        c.launch("health_hub", extra=AUTH + LIVE_MODULES)
+        s, hits = c.find_scrolling(r"\d+ active minutes .*", swipes=12)
+        if not hits:
+            raise Fail("this week's workouts are not shown on Health", s)
+        return int(hits[0]["text"].split()[0])
+
+    wipe()
+    try:
+        before = minutes()
+        c.launch("workouts", extra=AUTH + LIVE_MODULES); c.tap("Add", exact=True, wait=2)
+        c.tap("Walk", exact=True); c.tap("Yoga", exact=True); c.fill("Minutes", "35"); c.fill("Notes", "QA hand written"); c.snap("workout form")
+        c.tap_scrolling("Save", wait=3)
+        wait_until(lambda: len(mine()) == 1, 20, "the workout was not saved exactly once", c)
+        d = mine()[0]; c.step(f"saved: {json.dumps({k: d.get(k) for k in ('activity', 'minutes', 'minutesText', '_scope')})}")
+        if d["_scope"] != "private" or d.get("activity") != "Yoga" or float(d.get("minutes") or 0) != 35 or d.get("minutesText") != "35 min":
+            raise Fail("the saved workout is not what was typed, or not private")
+        after = minutes()
+        if after != before + 35:
+            raise Fail(f"this week's active minutes did not grow by 35: {before} -> {after}", c.screen())
+        c.step(f"active minutes this week {before} -> {after}")
+    finally:
+        wipe()
+
+
+def appointment_form(c):
+    """An appointment written under Doctors & records: saved once, private, with its type, and shown again after a restart."""
+    mine = lambda: [d for d in c.db("items") if d.get("title") == "QA Dentist visit"]
+    wipe = lambda: [c.rest("DELETE", f"{'users/' + UID if d['_scope'] == 'private' else 'families/' + FAMILY}/items/{d['_id']}") for d in mine()]
+    wipe()
+    try:
+        c.launch("health", extra=AUTH + LIVE_MODULES); c.tap("Add", exact=True, wait=2)
+        c.tap("Health profile", exact=True); c.tap("Appointment", exact=True); c.fill("Title (for example BP tablet, Dr Sharma visit)", "QA Dentist visit"); c.snap("appointment form")
+        c.tap_scrolling("Save", wait=3)
+        wait_until(lambda: len(mine()) == 1, 20, "the appointment was not saved exactly once", c)
+        d = mine()[0]; c.step(f"saved: {json.dumps({k: d.get(k) for k in ('title', 'category', 'memberName', '_scope')})}")
+        if d["_scope"] != "private" or d.get("category") != "Appointment" or not d.get("memberName"):
+            raise Fail("the saved appointment is not what was chosen, or not private")
+        c.launch("health", extra=AUTH + LIVE_MODULES)
+        s, hits = c.find_scrolling(r"QA Dentist visit", swipes=6)
+        if not hits:
+            raise Fail("the appointment is not listed after a restart", s)
+        c.step("listed again after a restart")
+    finally:
+        wipe()
+
+
+def vital_typo(c):
+    """A mistyped reading is asked about before it is saved; the corrected one is saved once."""
+    mine = lambda: [d for d in c.db("items") if d.get("type") == "vital" and d.get("notes") == "QA typo"]
+    wipe = lambda: [c.rest("DELETE", f"{'users/' + UID if d['_scope'] == 'private' else 'families/' + FAMILY}/items/{d['_id']}") for d in mine()]
+    wipe()
+    try:
+        c.launch("vitals", extra=AUTH + LIVE_MODULES); c.tap("Add", exact=True, wait=2)
+        c.expect("Weight (kg)"); c.fill("Value (for example 72.5 or 120/80)", "99999"); c.fill("Notes", "QA typo")
+        c.tap_scrolling("Save", wait=3); c.expect("does not look like", wait=5); c.snap("asked")
+        if mine():
+            raise Fail("an impossible reading was saved without asking")
+        c.fill("Value (for example 72.5 or 120/80)", "72.5", clear=True); c.tap_scrolling("Save", wait=3)
+        wait_until(lambda: len(mine()) == 1, 20, "the corrected reading was not saved exactly once", c)
+        d = mine()[0]; c.step(f"saved: {json.dumps({k: d.get(k) for k in ('kind', 'value', '_scope')})}")
+        if d.get("value") != "72.5" or d["_scope"] != "private":
+            raise Fail("the saved reading is not the corrected one, or not private")
+    finally:
+        wipe()
+
+
+def own_goals(c):
+    """Sleep and active minutes goals: absent until the person sets one, shown with their own number, and gone again after Remove."""
+    now, path = int(time.time() * 1000), f"users/{UID}/items/qa_sleep"
+    try:
+        if c.rest("PATCH", path, {"type": "vital", "kind": "Sleep (hours)", "value": "8", "dateMillis": now - 60_000, "memberName": "Demo User", "isDeleted": False,
+                                  "updatedAt": now, "createdAt": now, "createdByUid": UID, "_private": True}) != 200:
+            raise Fail("harness: could not seed the sleep reading")
+        c.launch("health_hub", extra=AUTH + LIVE_MODULES)
+        c.tap_scrolling("Set a sleep goal", swipes=25, wait=2); c.tap("7", exact=True); c.tap("Save", exact=True, wait=2)
+        c.expect("Sleep goal: 7 h a night", wait=5)
+        c.expect("Sleep goal reached on 1 of 7 days", wait=8); c.snap("sleep goal")
+        c.tap_scrolling("Set a goal for active minutes", swipes=6, wait=2); c.tap("100", exact=True); c.tap("Save", exact=True, wait=2)
+        c.find_scrolling("Active minutes goal: 100 a week")   # the new goal adds a line, which can push its button below the screen
+        c.expect("Active minutes goal: 100 a week", wait=5)
+        for label in ("Sleep goal: 7 h a night", "Active minutes goal: 100 a week"):
+            c.tap_scrolling(label, swipes=4, wait=2); c.tap("Remove goal", exact=True, wait=2)
+        c.expect("Set a sleep goal", wait=5); c.expect("Set a goal for active minutes", wait=5); c.step("both goals set, shown and removed")
+    finally:
+        c.rest("DELETE", path)
 
 
 def restore_fixture(kind):
@@ -2228,7 +2386,7 @@ def release_inert(c):
         raise Fail(f"BLOCKED (not a product defect): run-as gave an answer this check does not recognise: {ra[:160]!r}")
     out = adb("shell", "am", "start", "-W", "-n", f"{PKG}/.DemoActivity", "--es", "route", "home", "--es", "store", "emulator",
               "--es", "live_modules", "1", "--es", "ai_script", "expense40", "--es", "h2", f"users/{UID}/items/qa_h2_x",
-              "--es", "h2_prepare", f"users/{UID}/items/qa_h2_x", "--es", "h2_alarm", f"users/{UID}/items/qa_h2_x", "--es", "h2_switch_to", H2_OTHER_FAMILY,
+              "--es", "h2_prepare", f"users/{UID}/items/qa_h2_x", "--es", "h2_alarm", f"users/{UID}/items/qa_h2_x", "--es", "h2_second", "1", "--es", "h2_switch_to", H2_OTHER_FAMILY,
               "--es", "h2_family", FAMILY, "--es", "auth", "emulator", "--es", "restore_fixture", "same",
               "--es", "auth_uid", "qa-user-w", "--es", "widget_fixture", "shopping", timeout=60)
     time.sleep(8)
@@ -2409,6 +2567,11 @@ FIXTURES = [
     ("fixture_as_needed", "Health", as_needed_dose),
     ("fixture_diary", "Health", diary_private),
     ("fixture_route", "Health", route_recorded),
+    ("fixture_food_barcode", "Health", food_barcode),
+    ("fixture_workout_log", "Health", workout_log_form),
+    ("fixture_appointment", "Health", appointment_form),
+    ("fixture_vital_typo", "Health", vital_typo),
+    ("fixture_own_goals", "Health", own_goals),
     ("fixture_restore_same", "Life", restore_fixture("same")),
     ("fixture_restore_same_v4", "Life", restore_fixture("same_v4")),
     ("fixture_restore_other_family", "Life", restore_fixture("other")),

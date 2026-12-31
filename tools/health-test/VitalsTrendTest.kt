@@ -100,6 +100,12 @@ fun main() {
     check("empty input", VitalsTrend.series(emptyList(), now, IST).isEmpty())
     check("a kind with only unreadable values is still reported with its skipped count", VitalsTrend.series(listOf(vital("x", "Sleep (hours)", "lots", now - 1000)), now, IST).single().skipped == 1)
 
+    // ---- the question before saving: the same rule the trends use
+    for ((k, v) in listOf("Weight (kg)" to "72.5", "Weight (kg)" to "160 lb", "Blood pressure" to "120/80", "Sugar fasting" to "95", "Temperature" to "98.6 F",
+        "SpO2 (%)" to "98", "Sleep (hours)" to "0.5", "Other" to "felt fine")) check("no question: $k $v", VitalsTrend.formQuestion(k, v) == null)
+    for ((k, v) in listOf("Weight (kg)" to "99999", "SpO2 (%)" to "150", "Blood pressure" to "20/200", "Blood pressure" to "120", "Heart rate" to "0.001",
+        "Sleep (hours)" to "30", "Sugar fasting" to "high")) check("asks: $k $v", VitalsTrend.formQuestion(k, v)?.contains("tap Save again") == true, VitalsTrend.formQuestion(k, v))
+
     println(if (failures == 0) "ALL PASSED" else "FAILURES: $failures")
     if (failures > 0) System.exit(1)
 }

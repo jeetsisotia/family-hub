@@ -55,11 +55,11 @@ fun main() {
     check(page.indexOf("RouteRecorder.saving(ctx, r)") in 1 until page.indexOf("env.repo.saveScoped("), "marked before the save is sent")
     check(listOf("t_", "i_", "ms_", "run_", "s_").all { "remove(\"$it${'$'}uid\")" in service.substringAfter("private fun forget(") }, "every stored mark is removed")
     check("pause(this, byPhone = true)" in service.substringAfter("override fun onDestroy()") && service.split("byPhone = true").size == 2, "only the phone's own stop is called that")
-    // Until the owner decides: no switch, and every write goes through one gate that is shut.
+    // The owner agreed to it. One constant still shuts the switch and every write.
     val writes = Regex("writeText|appendText|mkdirs").findAll(store).count()
-    check("const val ALLOWED = false" in store && "= ALLOWED && prefs" in store && "Boolean = if (!ALLOWED) false else try" in store, "routes are not kept yet")
+    check("const val ALLOWED = true" in store && "= ALLOWED && prefs" in store && "Boolean = if (!ALLOWED) false else try" in store, "one constant shuts it")
     check(writes == 4 && store.lines().filter { "writeText" in it || "appendText" in it }.all { "write(" in it || "f.parentFile" in it }, "a write beside the gate: $writes")
-    check("if (RouteStore.ALLOWED) KeptRoutes" in File(root, "ui/fitness/RouteScreen.kt").readText(), "no switch while it is off")
+    check("if (RouteStore.ALLOWED) KeptRoutes" in File(root, "ui/fitness/RouteScreen.kt").readText(), "no switch while it is shut")
     for (f in users) {
         val code = File(root, f).readText()
         check(!Regex("http|FirebaseFirestore|FirebaseStorage|FileProvider|ACTION_SEND|LocationShares|clipboard", RegexOption.IGNORE_CASE).containsMatchIn(code), "$f must not send or share")
