@@ -157,7 +157,7 @@ More → **Apps & Tools**:
 - **AI tasks**: Assist, Approval and Trusted modes; cab booking (Uber, Ola, Rapido); job applications with an encrypted career profile and tracker; task centre with approvals, pause, resume, stop, retry and history.
 - **Daily planner**, **Meeting notes**, **Saved places**, **Saved products**, **Orders & returns**.
 - **Utilities**: calculator (scientific), converter, stopwatch, timer, alarm, world clock, compass, torch, QR scan and make, document scanner (PDF), voice notes, translator, weather, device info, network info, Family Hub files, smart home and IR status.
-- **Health & Fitness → Gym & workout plans**: exercise library, plans, set logger with rest timer, personal bests and history.
+- **Health & Fitness → Gym & workout plans**: exercise library, plans, set logger with rest timer, personal bests and history. A workout going on is kept on the phone until you save or discard it, also when the app is closed.
 
 
 ## SARAH AI Fitness Coach (30 Nov 2026)

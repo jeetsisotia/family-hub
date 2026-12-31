@@ -3,6 +3,7 @@ package com.familyhub.app.ui.fitness
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -15,13 +16,18 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.familyhub.app.core.theme.GlassCard
+import com.familyhub.app.fitness.GymDraft
+import com.familyhub.app.fitness.GymDraftStore
 import com.familyhub.app.ui.AppEnv
 import com.familyhub.app.ui.common.ScreenTopBar
-import com.familyhub.app.ui.modules.noonToday
+import com.familyhub.app.ui.common.asciiDigits
+import com.familyhub.app.ui.modules.startOfDay
 import com.familyhub.app.ui.modules.lng
 import com.familyhub.app.ui.modules.str
 import com.familyhub.app.ui.tools.ToolMath
@@ -80,49 +86,71 @@ val PLANS: List<Plan> = listOf(
     Plan("Home, no equipment", "Anywhere, 25 minutes.", listOf("Push-up" to "4×AMRAP", "Lunge" to "3×12 each", "Burpee" to "3×10", "Plank" to "3×45 s", "Crunch" to "3×15"))
 )
 
-private class LoggedSet(val exercise: String, val weight: Double, val reps: Int)
-
-private val setsSaver = androidx.compose.runtime.saveable.listSaver<androidx.compose.runtime.snapshots.SnapshotStateList<LoggedSet>, Any>(
-    save = { l -> l.flatMap { listOf(it.exercise, it.weight, it.reps) } },
-    restore = { f -> mutableStateListOf<LoggedSet>().also { l -> f.chunked(3).forEach { (e, w, r) -> l.add(LoggedSet(e as String, w as Double, r as Int)) } } }
-)
-private val namesSaver = androidx.compose.runtime.saveable.listSaver<androidx.compose.runtime.snapshots.SnapshotStateList<String>, String>(
-    save = { it.toList() }, restore = { mutableStateListOf<String>().also { l -> l.addAll(it) } }
-)
+private data class Waiting(val plan: Plan?)
 
 /** Gym and fitness: plans, exercise library, a set-by-set logger with rest timer, and history with personal bests. */
 @Composable
 fun GymScreen(env: AppEnv) {
     var tab by remember { mutableIntStateOf(0) }
-    var plan by remember { mutableStateOf<Plan?>(null) }
-    var logging by remember { mutableStateOf(false) }
+    var logging by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var intervals by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var breathing by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     // A recording goes on while the app is closed, so the Gym page opens on it.
     var route by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(com.familyhub.app.fitness.RouteRecorder.running(env.uid)) }
     val gymContext = LocalContext.current
+    // The workout going on. It is written to the phone after each change, so it is still here after a call, a restart or going back.
+    var draft by remember(env.uid) { mutableStateOf(GymDraftStore.load(gymContext, env.uid)) }
+    var kept by remember(env.uid) { mutableStateOf(true) }
+    var waiting by remember { mutableStateOf<Waiting?>(null) }     // a plan to start while another workout is unfinished
+    var discarding by remember { mutableStateOf(false) }
+    fun change(d: GymDraft) { draft = d; kept = GymDraftStore.save(gymContext, env.uid, d) }
+    fun begin(p: Plan?) { change(GymDraft.start(System.currentTimeMillis(), p?.name ?: "Workout", p?.items.orEmpty())); logging = true }
+    fun start(p: Plan?) { if (draft?.sets.isNullOrEmpty()) begin(p) else waiting = Waiting(p) }
+    fun drop() { GymDraftStore.clear(gymContext, env.uid); draft = null }
+    /** Leaves the page; the workout stays, unless nothing was logged. */
+    fun leave() { logging = false; if (draft?.sets.isNullOrEmpty()) drop() }
+    val cleared by GymDraftStore.cleared.collectAsState()
+    LaunchedEffect(cleared) { if (!logging && draft != null && GymDraftStore.load(gymContext, env.uid) == null) draft = null }
     LaunchedEffect(env.uid) { com.familyhub.app.fitness.RouteRecorder.load(gymContext, env.uid) }
     val unfinished = com.familyhub.app.fitness.RouteRecorder.state.collectAsState().value?.uid == env.uid
     if (intervals) { IntervalTimerScreen(env) { intervals = false }; return }
     if (breathing) { BreathingScreen { breathing = false }; return }
     if (route) { RouteScreen(env) { route = false }; return }
     Column(Modifier.fillMaxSize()) {
-        ScreenTopBar(if (logging) "Workout" else "Gym & fitness", { if (logging) logging = false else env.onBack() })
-        if (logging) { SessionLogger(env, plan) { logging = false; tab = 3 }; return@Column }
+        val going = draft
+        val inWorkout = logging && going != null      // after a restart with nothing logged there is no workout to show
+        ScreenTopBar(if (inWorkout) "Workout" else "Gym & fitness", { if (inWorkout) leave() else env.onBack() })
+        if (logging && going != null) {
+            BackHandler { leave() }
+            SessionLogger(env, going, kept, ::change) {
+                // Without signal a save ends much later. Sets logged since then, or another workout, stay.
+                val close = going.mayClose(GymDraftStore.load(gymContext, env.uid), draft, kept)
+                if (close) { drop(); logging = false; tab = 3 }
+                close
+            }
+            return@Column
+        }
+        if (going != null && going.sets.isNotEmpty()) GlassCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+            Column(Modifier.padding(14.dp)) {
+                Text("Unfinished workout", fontWeight = FontWeight.Bold)
+                Text("${going.name}, ${going.sets.size} ${if (going.sets.size == 1) "set" else "sets"}, started " + SimpleDateFormat("EEE d MMM, HH:mm", Locale.getDefault()).format(Date(going.started)), style = MaterialTheme.typography.bodySmall)
+                Row { TextButton(onClick = { logging = true }) { Text("Go on with it") }; TextButton(onClick = { discarding = true }) { Text("Discard") } }
+            }
+        }
         TabRow(selectedTabIndex = tab) {
             listOf("Coach", "Plans", "Exercises", "History").forEachIndexed { i, t -> Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t) }) }
         }
         when (tab) {
-            0 -> FitnessCoachScreen(LocalContext.current, env.uid, onStart = { selected -> plan = selected; logging = true }, onReminders = { env.navigate("reminders") })
+            0 -> FitnessCoachScreen(LocalContext.current, env.uid, onStart = { selected -> start(selected) }, onReminders = { env.navigate("reminders") })
             1 -> LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 item {
-                    Button(onClick = { plan = null; logging = true }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Outlined.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text("Start an empty workout") }
+                    Button(onClick = { start(null) }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Outlined.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text("Start an empty workout") }
                     OutlinedButton(onClick = { intervals = true }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Outlined.Timer, null); Spacer(Modifier.width(6.dp)); Text("Interval timer (HIIT, Tabata)") }
                     OutlinedButton(onClick = { route = true }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Outlined.Place, null); Spacer(Modifier.width(6.dp)); Text(if (unfinished) "Go on with your recording" else "Record a walk, run or ride") }
                     OutlinedButton(onClick = { breathing = true }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Outlined.SelfImprovement, null); Spacer(Modifier.width(6.dp)); Text("Guided breathing") }
                 }
                 items(PLANS, key = { it.name }) { p ->
-                    GlassCard(onClick = { plan = p; logging = true }) {
+                    GlassCard(onClick = { start(p) }) {
                         Column(Modifier.padding(16.dp)) {
                             Text(p.name, fontWeight = FontWeight.Bold)
                             Text(p.about, style = MaterialTheme.typography.bodySmall)
@@ -140,6 +168,16 @@ fun GymScreen(env: AppEnv) {
             else -> GymHistory(env)
         }
     }
+    waiting?.let { (p) ->
+        AlertDialog(onDismissRequest = { waiting = null }, title = { Text("You have an unfinished workout") },
+            text = { Text("${draft?.name}: ${draft?.sets?.size} logged. Go on with it to save it, or discard it and start the new one.") },
+            confirmButton = { TextButton(onClick = { waiting = null; logging = true }) { Text("Go on with it") } },
+            dismissButton = { TextButton(onClick = { waiting = null; drop(); begin(p) }) { Text("Discard and start new") } })
+    }
+    if (discarding) AlertDialog(onDismissRequest = { discarding = false }, title = { Text("Discard this workout?") },
+        text = { Text("The sets you logged in it are deleted. Saved workouts stay.") },
+        confirmButton = { TextButton(onClick = { discarding = false; drop() }) { Text("Discard workout") } },
+        dismissButton = { TextButton(onClick = { discarding = false }) { Text("Keep") } })
 }
 
 @Composable
@@ -169,15 +207,11 @@ private fun ExerciseLibrary() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SessionLogger(env: AppEnv, plan: Plan?, done: () -> Unit) {
+private fun SessionLogger(env: AppEnv, draft: GymDraft, kept: Boolean, onChange: (GymDraft) -> Unit, done: () -> Boolean) {
     val ctx = LocalContext.current
-    // Kept across rotation and the app being recreated, so a workout in progress is not lost.
-    val started = androidx.compose.runtime.saveable.rememberSaveable { System.currentTimeMillis() }
-    val sets = androidx.compose.runtime.saveable.rememberSaveable(saver = setsSaver) { mutableStateListOf<LoggedSet>() }
-    val exercises = androidx.compose.runtime.saveable.rememberSaveable(saver = namesSaver) {
-        mutableStateListOf<String>().also { l -> plan?.items?.forEach { l.add(it.first) } }
-    }
+    val sets = draft.sets
     var saving by remember { mutableStateOf(false) }
+    var noAnswer by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }
     // The rest ends at a point in time, so a sleeping phone cannot make it longer.
     var restEnds by androidx.compose.runtime.saveable.rememberSaveable { mutableLongStateOf(0L) }
@@ -193,9 +227,12 @@ private fun SessionLogger(env: AppEnv, plan: Plan?, done: () -> Unit) {
             GlassCard {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(plan?.name ?: "Workout", fontWeight = FontWeight.Bold)
-                        Text("Time " + ToolMath.clock(now - started) + " · volume " + ToolMath.format(ToolMath.volume(sets.map { it.weight to it.reps })) + " kg",
+                        Text(draft.name, fontWeight = FontWeight.Bold)
+                        Text("Time " + ToolMath.clock(draft.duration(now)) + " · volume " + ToolMath.format(ToolMath.volume(sets.map { it.weight to it.reps })) + " kg",
                             style = MaterialTheme.typography.bodySmall)
+                        if (draft.leftOpen(now)) Text("Your last set was over an hour ago, so the time counts up to that set.", style = MaterialTheme.typography.bodySmall)
+                        if (!kept) Text("This workout could not be kept on the phone. Save it before you leave this page.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        if (draft.unreadable > 0) Text("${draft.unreadable} lines of this workout could not be read. Check the sets below.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     }
                     Column(horizontalAlignment = Alignment.End) {
                         Text(if (restLeft > 0) "Rest " + ToolMath.clock(restLeft) else "Rest timer", fontWeight = FontWeight.SemiBold)
@@ -209,60 +246,74 @@ private fun SessionLogger(env: AppEnv, plan: Plan?, done: () -> Unit) {
                 }
             }
         }
-        items(exercises.toList(), key = { it }) { ex ->
-            ExerciseCard(ex, plan?.items?.firstOrNull { it.first == ex }?.second, sets.filter { it.exercise == ex }, previousBest(env, ex)) { w, r ->
-                sets.add(LoggedSet(ex, w, r)); rest(restLength)
+        items(draft.exercises, key = { it.name }) { ex ->
+            ExerciseCard(ex.name, ex.target.ifEmpty { null }, sets.filter { it.exercise == ex.name }, previousBest(env, ex.name), onRemove = { i -> onChange(draft.remove(ex.name, i)) }) { w, r ->
+                onChange(draft.log(ex.name, w, r, System.currentTimeMillis())); rest(restLength)
             }
         }
         item {
             OutlinedButton(onClick = { picking = true }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Outlined.Add, null); Text("Add exercise") }
             Button(enabled = sets.isNotEmpty() && !saving, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), onClick = {
-                val minutes = ((System.currentTimeMillis() - started) / 60_000L).coerceAtLeast(1L).toInt()
+                val minutes = draft.minutes(System.currentTimeMillis())
                 val data = mapOf(
                     "type" to "workout", "activity" to "Gym", "minutes" to minutes.toDouble(), "minutesText" to "$minutes min",
-                    "dateMillis" to noonToday(), "memberName" to env.profile.name,
-                    "notes" to (plan?.name ?: "Gym") + ": " + sets.map { it.exercise }.distinct().joinToString(", "),
+                    "dateMillis" to startOfDay(draft.started) + 12 * 3_600_000L, "memberName" to env.profile.name,
+                    "notes" to draft.name + ": " + sets.map { it.exercise }.distinct().joinToString(", "),
                     "gymSets" to sets.map { mapOf("exercise" to it.exercise, "weight" to it.weight, "reps" to it.reps.toLong()) },
                     "volumeKg" to ToolMath.volume(sets.map { it.weight to it.reps }),
                     "createdAt" to System.currentTimeMillis(), "createdByUid" to env.uid
                 )
                 // One record per session: its id comes from the start time, so a second tap or a retry after a
                 // failure updates the same workout instead of adding another.
-                saving = true
+                saving = true; noAnswer = false
                 env.scope.launch {
+                    // The answer comes only with a connection. The workout stays here until then, and more sets can be logged.
+                    val slow = launch { delay(8_000); noAnswer = true; saving = false }
                     try {
-                        env.repo.saveScoped(env.familyId, env.uid, "items", mapOf("id" to "gym_$started", "_private" to true), data, private = true)
-                        Toast.makeText(ctx, "Workout saved", Toast.LENGTH_SHORT).show(); done()
-                    } catch (e: Exception) { Toast.makeText(ctx, "Not saved: ${e.message}", Toast.LENGTH_LONG).show() }
-                    finally { saving = false }
+                        env.repo.saveScoped(env.familyId, env.uid, "items", mapOf("id" to "gym_${draft.started}", "_private" to true), data, private = true)
+                        noAnswer = false
+                        val closed = done()
+                        Toast.makeText(ctx, if (closed) "Workout saved" else "Saved up to your last tap on Finish and save. Your workout is still open.", Toast.LENGTH_LONG).show()
+                    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (e: Exception) { noAnswer = false; Toast.makeText(ctx, "Not saved: ${e.message}", Toast.LENGTH_LONG).show() }
+                    finally { slow.cancel(); saving = false }
                 }
-            }) { Text("Finish and save") }
+            }) { Text(if (saving) "Saving…" else "Finish and save") }
+            if (noAnswer) Text("No connection yet. The workout is kept on this phone and is sent when you are online. If you log more sets, tap Finish and save again.", style = MaterialTheme.typography.bodySmall)
         }
     }
     if (picking) ModalBottomSheet(onDismissRequest = { picking = false }) {
         LazyColumn(Modifier.heightIn(max = 520.dp)) {
-            items(EXERCISES.filter { it.name !in exercises }, key = { it.name }) { e ->
-                ListItem(headlineContent = { Text(e.name) }, supportingContent = { Text(e.muscle) }, modifier = Modifier.clickable { exercises.add(e.name); picking = false })
+            items(EXERCISES.filter { e -> draft.exercises.none { it.name == e.name } }, key = { it.name }) { e ->
+                ListItem(headlineContent = { Text(e.name) }, supportingContent = { Text(e.muscle) }, modifier = Modifier.clickable { onChange(draft.add(e.name)); picking = false })
             }
         }
     }
 }
 
 @Composable
-private fun ExerciseCard(name: String, target: String?, done: List<LoggedSet>, best: Double?, onAdd: (Double, Int) -> Unit) {
+private fun ExerciseCard(name: String, target: String?, done: List<GymDraft.GymSet>, best: Double?, onRemove: (Int) -> Unit, onAdd: (Double, Int) -> Unit) {
     var w by remember(name) { mutableStateOf(done.lastOrNull()?.weight?.let { ToolMath.format(it) } ?: "") }
     var r by remember(name) { mutableStateOf(done.lastOrNull()?.reps?.toString() ?: "") }
+    val weight = GymDraft.weight(w); val reps = GymDraft.reps(r)
     GlassCard {
         Column(Modifier.padding(14.dp)) {
             Text(name, fontWeight = FontWeight.Bold)
             Text(listOfNotNull(target?.let { "Target $it" }, best?.let { "Best est. 1RM " + ToolMath.format(Math.round(it * 10) / 10.0) + " kg" }).joinToString(" · "),
                 style = MaterialTheme.typography.labelMedium)
-            done.forEachIndexed { i, s -> Text("Set ${i + 1}: ${ToolMath.format(s.weight)} kg × ${s.reps}") }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                OutlinedTextField(w, { w = it }, Modifier.weight(1f), label = { Text("kg") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-                OutlinedTextField(r, { r = it }, Modifier.weight(1f), label = { Text("Reps") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                FilledTonalButton(enabled = (r.toIntOrNull() ?: 0) > 0, onClick = { onAdd(w.toDoubleOrNull() ?: 0.0, r.toInt()) }) { Text("Log set") }
+            done.forEachIndexed { i, s ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Set ${i + 1}: ${ToolMath.format(s.weight)} kg × ${s.reps}", Modifier.weight(1f))
+                    TextButton(onClick = { onRemove(i) }, modifier = Modifier.semantics { contentDescription = "Remove set ${i + 1} of $name" }) { Text("Remove") }
+                }
             }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedTextField(w, { w = it.asciiDigits().take(8) }, Modifier.weight(1f), isError = weight == null, label = { Text("kg") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                OutlinedTextField(r, { r = it.asciiDigits().take(4) }, Modifier.weight(1f), isError = r.isNotBlank() && reps == null, label = { Text("Reps") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                FilledTonalButton(enabled = weight != null && reps != null, onClick = { if (weight != null && reps != null) onAdd(weight, reps) }) { Text("Log set") }
+            }
+            if (weight == null) Text("Enter the weight as a number, for example 22.5.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            if (r.isNotBlank() && reps == null) Text("Enter whole reps from 1 to 1000.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         }
     }
 }
