@@ -61,6 +61,7 @@ const PARTS=()=>[
   ['edit','Fine cuts',[$('slipControls'),$('rollControls'),$('slideControls')]],
   ['clipfx','Fades, zoom & pan',[$('motionPanel')]],
   ['audio','Music & voice files',[$('audioPanel')]],
+  ['audio','Record voice',[$('voicePanel118')]],
   ['audio','Clip sound',[label('volume'),$('clipAudioControls')]],
   ['text','Clip title',[label('title')]],
   ['clipfx','Overlays',[$('visualLayerPanel')]],
