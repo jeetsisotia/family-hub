@@ -287,14 +287,14 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
     val showPeriod = periods.isNotEmpty() || env.userDoc["gender"] == "Female"
 
     val vitals = env.personalMeasurements().filter { it.str("type") == "vital" }.sortedByDescending { it.lng("dateMillis") ?: 0L }
-    val latestVitals = vitals.groupBy { it.str("kind") }.mapValues { it.value.first() }.toList().take(6)
+    // A reading dated in the future is not the latest one (same limit as OwnReadings); it stays in the Vitals list.
+    val latestVitals = vitals.filter { (it.lng("dateMillis") ?: 0L) <= now + DAY_MS }.groupBy { it.str("kind") }.mapValues { it.value.first() }.toList().take(6)
     val weightSeries = com.familyhub.app.health.OwnReadings.all(vitals, com.familyhub.app.health.OwnReadings.Kind.WEIGHT_KG, now)
         .map { it.record to it.number }
         .take(10).reversed()
 
     val habits = items.filter { it.str("type") == "habit" }
-    val weekAgo = todayStart - 6 * DAY_MS
-    val workouts = items.filter { it.str("type") == "workout" && (it.lng("dateMillis") ?: 0L) >= weekAgo }
+    val workouts = env.ownWorkouts(items).filter { com.familyhub.app.health.HealthMath.inLastDays(it.lng("dateMillis"), now) }
     val activeMinutes = workouts.sumOf { (it.num("minutes") ?: 0.0) }.toInt()
     val healthMembers = env.members.filter {
         it.status == "ACTIVE" && (it.bloodGroup.isNotBlank() || (it.heightCm != null && it.weightKg != null) || (it.dailyStepDate == today && it.weeklyStepCount != null))
@@ -471,7 +471,7 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
             // Workouts
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    SectionTitle("Workouts this week", modifier = Modifier.weight(1f))
+                    SectionTitle("Your workouts this week", modifier = Modifier.weight(1f))
                     TextButton(onClick = { env.navigate("workouts") }) { Text("Log") }
                 }
             }

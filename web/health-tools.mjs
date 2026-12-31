@@ -275,6 +275,16 @@ export function gymHistory(items) {
   return { history, bests: [...bests].map(([exercise, value]) => ({ exercise, value: Math.round(value * 10) / 10 })).sort((a, b) => b.value - a.value) };
 }
 
+/** HealthMath.isOwnWorkout on the phone: named for this person, or without a name and logged by them. */
+export function isOwnWorkout(row, state) {
+  const uid = state.user?.uid, text = (value) => typeof value === "string" ? value.trim() : "", same = (a, b) => a.toLowerCase() === b.toLowerCase();
+  if (!uid || !active(row) || row.type !== "workout") return false;
+  if (text(row.memberUid)) return text(row.memberUid) === uid;
+  const name = text(row.memberName);
+  if (name) return same(name, text(state.user.name)) && !(state.members || []).some((member) => member.uid !== uid && same(name, text(member.name)));
+  return row.createdByUid === uid || row._private === true && !text(row.createdByUid);
+}
+
 export function healthOverview(state, now = state.now ?? Date.now()) {
   const rows = (state.items || []).filter(active), day = healthDayKey(now);
   const water = (state.activity || []).find((row) => row.id === day && row._private === true);
@@ -283,7 +293,7 @@ export function healthOverview(state, now = state.now ?? Date.now()) {
     habits: rows.filter((row) => row.type === "habit").map((row) => ({ ...row, done: Array.isArray(row.doneDays) && row.doneDays.includes(day), streak: habitStreak(row.doneDays, now) })),
     food: foodSummary(rows, now), gym: gymHistory(rows), periods: rows.filter((row) => row.type === "period" && row._private === true).sort((a, b) => (b.startMillis || 0) - (a.startMillis || 0)),
     currentPeriod: currentPeriod(rows, now), prediction: periodPrediction(rows, now),
-    activeMinutes: rows.filter((row) => row.type === "workout" && finite(row.dateMillis) && calendarDay(row.dateMillis) >= calendarDay(now) - 6 && calendarDay(row.dateMillis) <= calendarDay(now))
+    activeMinutes: rows.filter((row) => isOwnWorkout(row, state) && finite(row.dateMillis) && calendarDay(row.dateMillis) >= calendarDay(now) - 6 && calendarDay(row.dateMillis) <= calendarDay(now))
       .reduce((sum, row) => sum + (finite(row.minutes) && row.minutes > 0 ? row.minutes : 0), 0) };
 }
 
