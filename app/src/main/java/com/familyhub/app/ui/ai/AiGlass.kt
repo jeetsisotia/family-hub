@@ -150,20 +150,26 @@ fun AiInputBar(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(modifier = Modifier.weight(1f).padding(vertical = 8.dp)) {
-            if (value.isEmpty()) {
-                Text(
-                    if (busy) "Thinking…" else "Ask, or say what to add…",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = textColor.copy(alpha = 0.45f)
-                )
-            }
             BasicTextField(
                 value = value,
                 onValueChange = onValueChange,
                 textStyle = TextStyle(color = textColor, fontSize = MaterialTheme.typography.bodyLarge.fontSize),
                 cursorBrush = SolidColor(AiAccent),
                 maxLines = 4,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
+                // Inside the field, so a screen reader says what the empty box is for.
+                decorationBox = { field ->
+                    Box {
+                        if (value.isEmpty()) {
+                            Text(
+                                if (busy) "Thinking…" else "Ask, or say what to add…",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = textColor.copy(alpha = 0.45f)
+                            )
+                        }
+                        field()
+                    }
+                }
             )
         }
         Spacer(modifier = Modifier.width(6.dp))
