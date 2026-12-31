@@ -3,7 +3,7 @@ import java.io.File
 /** One plain name for one thing, on every screen. Old names may stay only where search still has to find them. */
 fun main() {
     var n = 0; var fails = 0
-    val old = Regex("Super Admin|Family Admin|[Ff]amily admins?\\b|\\b(an|as an) admin\\b|Accuracy check|Review transactions|\\bAI providers\\b|\\bAI memory\\b|App health|\"Vitals\"|\"Plugins\"|turned off in Plugins")
+    val old = Regex("Super Admin|Family Admin|[Ff]amily admins?\\b|\\b(an|as an) admin\\b|Accuracy check|Review transactions|\\bAI providers\\b|\\bAI memory\\b|App health|\"Vitals\"|\"Plugins\"|turned off in Plugins|\\ba plugin\\b|\"The plugin|plugins and design")
     val searchOnly = setOf("SettingsSearch.kt", "RouteScopeRegistry.kt")
     val roots = listOf(File("app/src/main/java"), File("web"))
     var files = 0
