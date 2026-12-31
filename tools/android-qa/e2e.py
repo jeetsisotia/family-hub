@@ -1734,6 +1734,13 @@ def dose_view_only(c):
             s, hits = c.find_scrolling("QA Family Med", swipes=20)
             if not hits:
                 raise Fail("harness: the family medicine is not in Health", s)
+            for _ in range(4):      # a row cut off at the bottom edge shows no buttons for anyone: bring the whole row up first
+                if hits and hits[0]["b"][3] < 1800:
+                    break
+                adb("shell", "input", "swipe", "540", "1500", "540", "1000", "600"); time.sleep(1)
+                s = c.screen(); hits = [n for n in s.nodes if n["text"] == "QA Family Med"]
+            if not hits or not any(n["text"].startswith("08:00") and 0 <= n["b"][1] - hits[0]["b"][1] < 200 for n in s.nodes):
+                raise Fail("harness: the medicine's row is not completely on the screen", s)
             top, bottom = hits[0]["b"][1], hits[0]["b"][3]
             beside = [n for n in s.find("Skip", True) if n["b"][1] < bottom + 60 and n["b"][3] > top - 60]
             c.snap(f"medicines today, {route}")
