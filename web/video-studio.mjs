@@ -7424,8 +7424,14 @@ sync();
 // who goes back keeps the look of before, and that choice stays on this device.
 async function openNewLook93(){
   const module=await import('./video-workspace.mjs');
-  await module.openWorkspace91({project,busy:()=>busy()||loading||!previewReady,status,errorText,commit:next=>{previewStop();return commit(next);},restore:next=>{previewStop();return commit(next,selected,true);},current:()=>current()?.id??null,draft:draftGrade112,layers:layers122,effect:draftEffect123,texts:texts124,back:()=>void leaveNewLook93()});
+  await module.openWorkspace91({project,busy:()=>busy()||loading||!previewReady,status,errorText,commit:next=>{previewStop();return commit(next);},restore:next=>{previewStop();return commit(next,selected,true);},current:()=>current()?.id??null,draft:draftGrade112,layers:layers122,effect:draftEffect123,texts:texts124,back:()=>void leaveNewLook93(),home:()=>void goHome124()});
   if($('look93'))$('look93').hidden=true;
+}
+// W124: to the start pages. What is on the page is saved first; nothing is left behind unasked.
+async function goHome124(){
+  if(busy()||loading){status('Wait until the current task is finished.');return;}
+  if(project().clips.length&&!await keptOnDevice93()&&!confirm('This edit is not fully saved on this device. Leaving now would lose it or ask for your videos again. Leave anyway?'))return;
+  autosave90.left=true;location.assign('./video-home.html');
 }
 // Going back rebuilds the page, so the edit is saved first and opened again.
 async function leaveNewLook93(){

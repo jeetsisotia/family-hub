@@ -494,7 +494,9 @@ export function startWorkspace91(editor){
   }
   const launch=make('div',{id:'more121',className:'more121'});launch.setAttribute('role','group');launch.setAttribute('aria-label','More tools');
   for(const [name,svg,tab,part] of MORE121){const p=list.find(x=>x.tab===tab&&x.name===part);if(!p)continue;const b=make('button',{type:'button',innerHTML:icon(svg)+'<span>'+name+'</span>'});b.dataset.more=name;b.addEventListener('click',()=>pick(tab,p.index));launch.append(b);}
-  const sheet=make('div',{id:'sheet91',className:'sheet91',tabIndex:-1},empty,chips,quick,card91,launch,...main.children);
+  // The way to the start pages, first in the menu.
+  const start124=make('button',{type:'button',id:'home124',textContent:'Home and all projects',hidden:true});start124.addEventListener('click',()=>editor?.home?.());
+  const sheet=make('div',{id:'sheet91',className:'sheet91',tabIndex:-1},empty,start124,chips,quick,card91,launch,...main.children);
   const tabs=make('nav',{id:'tabs91',className:'tabs91'});tabs.setAttribute('aria-label','Editing tools');
   for(const [id,name] of TABS91){const b=make('button',{type:'button',innerHTML:icon(id)+'<span>'+name+'</span>'});b.dataset.tab=id;tabs.append(b);}
   // One line on top of every panel: take back, what it is, keep.
@@ -568,7 +570,7 @@ export function startWorkspace91(editor){
     for(const b of chips.children)if(b.dataset.index)b.setAttribute('aria-pressed',String(Number(b.dataset.index)===chosen?.index));
     const needs=none&&!PLAIN121.includes(tab);
     chips.hidden=needs||single||names.length<2;empty.hidden=!needs;if(needs)empty.textContent='Add a video first. Then these tools work here.';
-    quick.hidden=none||!trim;launch.hidden=tab!=='more';card91.hidden=none||!trim;
+    quick.hidden=none||!trim;launch.hidden=tab!=='more';start124.hidden=tab!=='menu'||!editor?.home;card91.hidden=none||!trim;
     scope.hidden=none||!['clipfx','effects','sticker'].includes(tab);scope.textContent=['Looks','Fades & transitions'].includes(chosen?.name)?'Whole video':'This clip only';
     if(!card91.hidden){const b=all[Math.max(0,at)],art=document.querySelector('#visualTrack .visual-clip[aria-pressed=true]');cardArt.style.backgroundImage=art?.style.backgroundImage??'';
       cardText.replaceChildren(make('b',{textContent:'Clip '+(Math.max(0,at)+1)+' of '+all.length}),make('span',{textContent:b.querySelector('.clip-range')?.textContent??''}));

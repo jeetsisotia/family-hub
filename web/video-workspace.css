@@ -387,3 +387,5 @@ html[data-studio=new][data-one121=more] .rounds121,html[data-studio=new]:not([da
 [data-studio=new] [data-atonce124]{display:none;}
 [data-studio=new] #looks124{display:none;}
 @media(max-width:899px){[data-studio=new][data-fold124] #chips91{display:none;}[data-studio=new] #looks124{display:flex;}}
+[data-studio=new] #home124{width:100%;min-height:48px;justify-content:center;font-weight:700;margin-bottom:4px;}
+[data-studio=new] #home124[hidden]{display:none;}
