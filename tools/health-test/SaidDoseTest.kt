@@ -91,6 +91,8 @@ fun main() {
     check("times changed in between", card(med("10:00"), day, "08:00", evening) != SaidDose.Answer.Dose(day, LocalTime.of(8, 0)))
     val app = File(System.getenv("A") ?: "app/src/main/java/com/familyhub/app", "ui/ai/AiActions.kt").readText().substringAfter("\"medicine_taken\" -> {\n            val meds").substringBefore("\"delete_dups\" ->")
     check("the save uses the dose found, never the nearest time of today", "SaidDose.find(" in app && "dayKey(now) + \"_\"" !in app && "Outcome.ALREADY)" in app.substringAfter("SaidDose.find("))
+    val card = File(System.getenv("A") ?: "app/src/main/java/com/familyhub/app", "ui/ai/HealthCommands.kt").readText()
+    check("a family medicine is not called Only me", "private = onlyMe" in card && "med[com.familyhub.app.data.remote.PRIVATE_FLAG] == true" in card && "member = whose" in card)
     println("SaidDose: $n checks, $fails failures")
     if (fails == 0) println("ALL PASSED") else kotlin.system.exitProcess(1)
 }

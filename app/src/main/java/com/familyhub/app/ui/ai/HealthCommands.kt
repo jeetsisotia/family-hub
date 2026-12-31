@@ -26,12 +26,15 @@ object HealthCommands {
         val zone = ZoneId.systemDefault()
         val asks = ArrayList<String>()
         val actions = r.found.mapNotNull { f ->
-            var time = ""
+            var time = ""; var onlyMe = true; var whose = ""
             if (f.kind == "water" && f.day != java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()) {
                 asks += "Water can be added for today only. Nothing was added."; return@mapNotNull null
             }
             if (f.kind == "medicine_taken") {
                 val med = com.familyhub.app.health.DoseRules.pickMedicine(medicines, f.title, myName)
+                // The dose goes into the medicine's own record: the card says when the family sees it, and whose medicine it is.
+                onlyMe = med == null || med[com.familyhub.app.data.remote.PRIVATE_FLAG] == true
+                whose = med?.str("memberName").orEmpty().trim().takeIf { !it.equals(myName.trim(), true) }.orEmpty()
                 val answer = if (med == null || f.said == null) com.familyhub.app.health.SaidDose.Answer.Ask("More than one medicine is called ${f.title}. Nothing was added. Mark it in Health.")
                     else com.familyhub.app.health.SaidDose.find(med, f.said, now, zone)
                 when (answer) {
@@ -42,7 +45,7 @@ object HealthCommands {
             }
             AiAction(kind = f.kind, title = f.title, dateMillis = f.day.atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
                 vitalKind = if (f.kind == "vital") f.title else "", value = f.value, flow = f.flow, symptoms = f.symptoms,
-                minutes = f.minutes, count = f.count, time = time, private = true, local = true)
+                minutes = f.minutes, count = f.count, time = time, member = whose, private = onlyMe, local = true)
         }
         return Result(actions, r.unclear, r.rest, asks)
     }
