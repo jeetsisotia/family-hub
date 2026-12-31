@@ -44,6 +44,7 @@ const PARTS=()=>[
   ['edit','Fine cuts',[$('rippleIn62')?.closest('.visual-tools'),$('slipControls'),$('rollControls'),$('slideControls')]],
   ['clipfx','Fades, zoom & pan',[$('motionPanel')]],
   ['audio','Clip sound',[label('volume'),$('clipAudioControls')]],
+  ['audio','Record voice',[$('voicePanel118')]],
   ['audio','Music & voice files',[$('audioPanel')]],
   ['text','Title',[label('title')]],
   ['clipfx','Overlays',[$('visualLayerPanel')]],

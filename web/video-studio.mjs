@@ -2196,7 +2196,7 @@ function sync(){
   for(const id of ['split','play','seek'])$(id).disabled=block||!c||!previewReady;
   $('remove').disabled=busy()||!c;
   $('editor').disabled=block||!c||!previewReady;$('grades').disabled=block||!c||!previewReady||!(canColour||canTone);$('tone').disabled=block||!c||!previewReady||!canTone;
-  $('files').disabled=busy();if($('photos117'))$('photos117').disabled=busy();if($('import-panel'))$('import-panel').hidden=!importAbort;
+  if(typeof syncVoice118==='function')syncVoice118();$('files').disabled=busy();if($('photos117'))$('photos117').disabled=busy();if($('import-panel'))$('import-panel').hidden=!importAbort;
   if($('clearHistory'))$('clearHistory').disabled=block||history.length<=1;
   syncExportAvailability68(p,block);$('clear').disabled=false;
   $('empty').hidden=!!c&&previewReady;
@@ -2907,6 +2907,8 @@ function initVisualTimeline(){
 // Audio nodes and waveform pixels never enter
 // persistent storage, and an old project/decoder cannot resume after teardown.
 let audioSelected=null,audioOwner=null,audioTarget=null,waveJob=null,waveEpoch=0,audioMixer=null;
+// While a voice is recorded, the video is silent unless it was asked for.
+let voiceQuiet118=false,voice118=null;
 const independentNodes=new Map();
 const audioWaveCache=new Map();
 // decodeAudioData and File.arrayBuffer cannot be interrupted on all engines.
@@ -3485,7 +3487,7 @@ async function seekAudioMedia(media,time,signal){
   if(Math.abs(media.currentTime-time)>.005||media.seeking){const ready=waitFor(media,'seeked',signal,10000);media.currentTime=time;await ready;}
   signalCheck(signal);
 }
-async function importIndependentAudio(file){
+async function importIndependentAudio(file,offset=null){
   const u=audioUI();if(!u||!audioAvailable()||!file||busy()||loading||document.hidden||!project().clips.length)return;
   previewStop();const p=project(),token=generation,controller=new AbortController();importAbort=controller;
   let media=null,url=null,sourceId=null,success=false;
@@ -3501,7 +3503,7 @@ async function importIndependentAudio(file){
     const meta=editorCore.validateAudioSource({id:sourceId,name:file.name,type,size:file.size,duration:media.duration});
     if(token!==generation||importAbort!==controller||project()!==p||document.hidden)throw aborted();
     const t=timeline(),seg=t.byId.get(selected),position=seg?timelineTimeForClip(t,selected,player.currentTime):0;
-    const next=editorCore.addImportedAudio(p,meta,id,position<t.duration?position:0);
+    const next=editorCore.addImportedAudio(p,meta,id,offset??(position<t.duration?position:0));
     sources.set(sourceId,{file,url});url=null;importAbort=null;audioSelected=id;success=true;
     if($('importProgress'))$('importProgress').value=1;
     commit(next,selected,true);
@@ -3511,7 +3513,60 @@ async function importIndependentAudio(file){
     if(token===generation&&importAbort===controller){importAbort=null;sync();}
     if(success&&token===generation)syncAudioUI();
   }
+  return success;
 }
+// W118: the preview plays from the playhead while the microphone is recorded.
+function syncVoice118(){
+  const b=$('voiceRecord118');if(!b)return;const on=!!voice118;
+  setButtonText88(b,!on?'Record from here':voice118.recording?'Stop':'Cancel');b.classList.toggle('danger',on);
+  b.disabled=!on&&(busy()||loading||!previewReady||!project().clips.length);$('voiceHear118').disabled=on||busy();$('voiceNow118').hidden=!on;
+}
+async function recordVoice118(){
+  if(voice118){if(voice118.recording)previewStop();else voice118.controller.abort();return;}
+  if(busy()||loading||!previewReady||document.hidden||!current()||!audioAvailable())return;
+  const controller=new AbortController(),signal=controller.signal,token=generation,p=project(),t=timeline(),job={controller,recording:false};
+  const now=()=>timelineTimeForClip(t,selected,player.currentTime),say=x=>{$('voiceTime118').textContent=x;};
+  previewStop();const from=sequenceCompleted?t.duration:now(),segment=t.segments.find(x=>from<x.projectEnd-.02),at=segment?.clipId===selected?player.currentTime:segment?.sourceStart,left=t.duration-from;
+  if(!segment||left<1){status('Move the playhead back first. The voice is recorded from there to the end of the video.');return;}
+  let m=null,mic=null,take=null,to=from,why='';
+  // Too many sounds at once would only show after the take was spoken.
+  try{editorCore.buildTimeline(editorCore.addImportedAudio(p,{id:'voice118-test',name:'v',type:'audio/wav',size:1000,duration:left},'voice118-track',from));}catch(e){status(errorText(e));return;}
+  voice118=job;$('voiceLevel118').value=0;say('Opening the microphone…');syncVoice118();
+  const primed=primeAudioPreview();
+  try{
+    m=await import('./video-voice.mjs');if(!m.voiceHere118())throw new Error('This browser cannot record a voice here. Try a current Safari, Chrome or Edge.');
+    const hear=$('voiceHear118').checked;mic=await m.openVoice118({hear,signal,onEnded:()=>{why='The microphone was switched off.';previewStop();}});signalCheck(signal);
+    for(let n=3;n>0;n--){say('Starts in '+n+'…');await new Promise(r=>setTimeout(r,700));signalCheck(signal);if(token!==generation||p!==project()||document.hidden||busy())throw aborted();}
+    for(let n=0;n<40&&!mic.running;n++)await new Promise(r=>setTimeout(r,50));if(!mic.running)throw new Error('The microphone gives no sound.');
+    voiceQuiet118=!hear;const run={project:p,transitioning:true,audioReady:primed??undefined};sequenceRun=run;job.recording=true;syncProjectTransport();syncVoice118();
+    void playSequencePart(run,{...segment,sourceStart:at});
+    await new Promise(done=>{
+      const look=()=>{
+        if(sequenceRun!==run||token!==generation||p!==project()){if(sequenceCompleted&&token===generation)to=t.duration;done();return;}
+        if(!run.transitioning&&!player.paused&&!player.seeking&&!loading&&player.readyState>2){to=Math.max(to,now());mic.mark(now());}
+        $('voiceLevel118').value=mic.level;say('Recording '+stamp(to-from));
+        if(to-from>=m.VOICE118.seconds){why='A take can be 7 minutes long.';previewStop();}
+        setTimeout(look,30);
+      };look();
+    });
+    take=await mic.stop();
+  }catch(e){if(token===generation)status(signal.aborted||e?.name==='AbortError'?'Recording cancelled.':(m?.voiceProblem118(e)??errorText(e)));}
+  finally{
+    try{mic?.close();}catch{}voiceQuiet118=false;if(sequenceRun)previewStop();voice118=null;
+    if(audioMixer)audioMixer.master.gain.value=1/(audioMixer.headroom||1);if(current())applyClipAudioOutput(current());syncVoice118();
+  }
+  if(!take||token!==generation)return;
+  if(to-from<m.VOICE118.shortest){status('That was too short to keep. Nothing was changed.');return;}
+  try{
+    const placed=m.placeVoice118(take,from,to),n=(project().audioTracks??[]).filter(x=>/^Voice \d+\.wav$/.test(x.source.name)).length+1;
+    if(!placed.pcm.some(v=>Math.abs(v)>60)){status('The microphone recorded only silence. Nothing was added.');return;}
+    const file=new File([m.wav118(placed.pcm,take.rate)],'Voice '+n+'.wav',{type:'audio/wav'});
+    // The take is not lost when the page was left or a job is still ending.
+    const wait=new AbortController();for(;;){await pageVisible92(wait.signal);if(token!==generation)return;if(!busy()&&!loading&&!document.hidden)break;await new Promise(r=>setTimeout(r,100));}
+    if(await importIndependentAudio(file,from))status((why?why+' ':'')+'Your voice was added: '+stamp(to-from)+'. Undo takes it back.');
+  }catch(e){status(errorText(e));}
+}
+$('voiceRecord118')?.addEventListener('click',()=>void recordVoice118());
 async function showAudioWaveform(){
   const u=audioUI(),target=waveformTarget(),p=project(),src=target&&sources.get(target.source.id);
   if(!u||!audioAvailable()||!target||!src||waveJob||busy()||loading||document.hidden||!player.paused)return;
@@ -3572,6 +3627,7 @@ function initAudioUI(){
 }
 function applyClipAudioOutput(c){
   if(!c)return;
+  if(voiceQuiet118){player.muted=true;if(audioMixer)audioMixer.master.gain.value=0;return;}
   if(audioMixer){
     player.muted=false;try{player.volume=1;}catch{}
     if(typeof editorCore.audioProcessing==='function'){clipProcessing(c);if(audioMixer.processingError){audioMixer.clipGain.gain.value=0;return;}}
@@ -3650,7 +3706,7 @@ function stopAudioNode(id){
 }
 function stopIndependentAudio(){
   for(const id of independentNodes.keys())stopAudioNode(id);
-  if(audioMixer)audioMixer.master.gain.value=1;
+  if(audioMixer)audioMixer.master.gain.value=voiceQuiet118?0:1;
   updateAudioMeters(false);
 }
 function currentAudioPosition(){
@@ -3758,7 +3814,7 @@ function syncAudioPreview(){
     for(const [id,entry] of independentNodes)if(!ids.has(id)||entry.owner!==p)stopAudioNode(id);
     for(const track of upcoming)if(!independentNodes.has(track.id))startIndependentNode({track},p);
     if(audioMixer.owner!==p){audioMixer.owner=p;audioMixer.headroom=typeof editorCore.projectAudioHeadroom==='function'?editorCore.projectAudioHeadroom(p,timeline()):Math.max(1,active.length+(c.volume>0&&!editorCore.clipAudioState(c).muted?1:0));}
-    audioMixer.master.gain.value=1/audioMixer.headroom;
+    audioMixer.master.gain.value=voiceQuiet118?0:1/audioMixer.headroom;
     for(const item of active){
       const t=item.track;if(!independentNodes.has(t.id))startIndependentNode(item,p);
       const entry=independentNodes.get(t.id);if(entry?.failed)throw new Error('An upcoming audio source could not be prepared. Check the source and retry.');if(!entry?.ready){activateIndependentNode(entry);continue;}
