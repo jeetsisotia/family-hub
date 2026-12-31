@@ -2,7 +2,7 @@
 // control keeps its id, its state and its code, so an edit behaves the same in
 // both layouts. The preview, playback and timeline stay in view; one panel at a
 // time scrolls beneath them. Loaded only when the new layout is asked for.
-import {COLOR47_LOOKS,COLOR47_DEFAULT,applyColor47Pixels,editClip,applyBasic92,applyTone} from './video-editor-core.mjs';
+import {COLOR47_LOOKS,COLOR47_DEFAULT,applyColor47Pixels,editClip,applyBasic92,applyTone,sizeChoices115} from './video-editor-core.mjs';
 import {wholeVideo93,setWholeVideo93} from './video-whole.mjs';
 import {PRESETS112,GRADE_KEYS112,presetGrade112,presetOf112} from './video-presets.mjs';
 const $=id=>document.getElementById(id);
@@ -90,8 +90,57 @@ function sliders(){
 const WORDS93=[
   ['.timeline-title h2','Your clips'],['#draftHeading','Keep a copy'],['#grades>legend','Colour'],['#tone>legend','Light'],['#advanced>legend','Detail and colour ranges'],
   ['#audioHeading','Music and voice'],['#motionPanel>h3','Fades and movement'],['#visualFadeIn','Fade in',1],['#visualFadeOut','Fade out',1],['#visualDissolve','Blend from previous',1],['#motionZoom','Zoom (%)',1],
-  ['#exportProfile','Size',1],['#export51Controls>summary','More export choices'],['#start','Start (seconds)',1],['#end','End (seconds)',1]
+  ['#export51Controls>summary','More export choices'],['#exportSoundRow115','Sound'],
+  ['#exportPreset65','Ready-made settings',1],['#exportApply65','Use these settings'],['#exportMode51','A video without edits',1],['#exportFormat51','File type',1],['#exportBitrate51','Picture quality in Mbps (0 = automatic)',1],['#exportAudio51','Sound quality',1],
+  ['#exportEngine52','How the video is made',1],['#exportHardware52','Video chip (picture by picture)',1],['#exportEncoder51','Encoder',1],['#exportProbe51','Check what this device can save'],['#exportFallback55','Use safe settings: small, 30 FPS, with sound'],
+  ['#export51Controls .wake66','Keep the screen on while saving'],['#exportPurge67','Delete leftovers of interrupted saves'],['#exportEnqueue51','Add this version to the list'],['#exportRun51','Save all in the list'],['#start','Start (seconds)',1],['#end','End (seconds)',1]
 ];
+// The export choices by what they do. Values stay the same; only the words change.
+const OPTIONS115={
+  exportPreset65:{'':'Your own settings',share:'Small, for chat apps',hd:'HD · MP4',fullhd:'Full HD · MP4',motion:'Full HD · MP4 · 60 FPS',uhd:'4K · MP4',webm:'Full HD · WebM',long:'Long video'},
+  exportMode51:{auto:'Save the original file',encode:'Make a new file'},exportFormat51:{auto:'Automatic'},
+  exportAudio51:{128000:'Normal · 128 kbps',192000:'High · 192 kbps',256000:'Highest · 256 kbps'},exportEncoder51:{auto:'Any',efficient:'Power-saving only'},
+  exportEngine52:{realtime:'Automatic',disk:'For long videos, through device storage',offline:'Picture by picture, no sound','offline-audio':'Picture by picture, with sound'},
+  exportHardware52:{'prefer-hardware':'Prefer the chip','prefer-software':'Avoid the chip'}
+};
+const SIZES115={compact:'360p',balanced:'540p',standard:'720p',fullhd:'1080p',uhd:'4K'},NAMES115={compact:'Small',balanced:'Medium',standard:'HD',fullhd:'Full HD',uhd:'Largest'};
+// Size, smoothness and sound first, with one line saying what will be saved.
+// The two lists stay the source of the choice, so both always agree.
+function exportCard115(editor){
+  const size=$('exportProfile'),rate=$('exportFPS51'),row=(id,name,select,items)=>{
+    const box=make('div',{id,className:'pick115'});box.setAttribute('role','group');box.setAttribute('aria-label',name);
+    for(const [value,big,small] of items){const b=make('button',{type:'button'},make('b',{textContent:big}),make('span',{textContent:small}));b.dataset.value=value;
+      b.addEventListener('click',()=>{if(select.disabled||select.value===value)return;select.value=value;select.dispatchEvent(new Event('change',{bubbles:true}));});box.append(b);}
+    const own=select.closest('label');own.classList.add('twin115');own.setAttribute('aria-hidden','true');select.tabIndex=-1;return box;
+  };
+  const sizes=row('sizes115','Size',size,Object.keys(SIZES115).map(k=>[k,SIZES115[k],NAMES115[k]])),rates=row('rates115','Smoothness',rate,[['30','30 FPS','Normal'],['60','60 FPS','Smoother']]);
+  const say=$('exportSay115');say.className='say115';say.setAttribute('role','status');
+  const paint=()=>{
+    let give=[];try{give=sizeChoices115(editor.project());}catch{}
+    for(const [box,select] of [[sizes,size],[rates,rate]])for(const b of box.children){
+      const on=select.value===b.dataset.value,g=box===sizes?give.find(x=>x.id===b.dataset.value):null,none=!!g&&!g.more&&!on&&g.id!=='standard';
+      b.setAttribute('aria-pressed',on);b.disabled=select.disabled||none;if(g){const t=none?'No gain':NAMES115[g.id];if(b.lastChild.textContent!==t)b.lastChild.textContent=t;}b.title=none?'Your video has no more detail than the smaller size.':g?.width?g.width+' × '+g.height:'';
+    }
+  };
+  document.addEventListener('exportsync115',paint);paint();
+  // Progress and the finished video come into view; the button makes room.
+  const shown=[$('export-panel'),$('result')].filter(Boolean),watch=new MutationObserver(()=>{
+    const e=shown.find(x=>!x.hidden);$('export').classList.toggle('loose115',!!e);
+    if(e&&document.documentElement.dataset.tab==='export')requestAnimationFrame(()=>{if(!e.hidden)e.scrollIntoView({block:'center'});});
+  });
+  for(const e of shown)watch.observe(e,{attributes:true,attributeFilter:['hidden']});
+  for(const [id,names] of Object.entries(OPTIONS115))for(const o of $(id)?.options??[])if(Object.hasOwn(names,o.value))o.textContent=names[o.value];
+  // Everything else, by purpose. The parts most people never need stay closed.
+  const more=$('export51Controls');
+  if(more){
+    const part=(title,ids)=>{const d=make('details',{className:'part115'},make('summary',{textContent:title}));for(const id of ids){const e=$(id),host=e&&(e.closest('label')??e);if(host)d.append(host);}return d;};
+    const tips=[...more.querySelectorAll('.tip93')],file=make('div',{className:'file115'});for(const id of ['exportFormat51','exportBitrate51','exportAudio51','exportMode51','exportWake66','exportWakeStatus66']){const e=$(id),host=e&&(e.closest('label')??e);if(host)file.append(host);}
+    const how=part('Expert settings',['exportEngine52','exportHardware52','exportEncoder51','exportSpec51','exportProbe51','exportCapability51']),list=part('Save several versions',['exportEnqueue51','exportRun51','exportQueueInfo51','exportQueue51']),help=part('If saving does not work',['exportFallback55','exportPurge67','exportPurgeStatus67']);
+    if(tips[1])how.append(tips[1]);if(tips[2])list.append(tips[2]);const facts=$('exportDiagnostics65')?.closest('details');if(facts){facts.classList.add('part115');facts.firstElementChild.textContent='Technical details';help.append(facts);}
+    more.append(file,how,list,help);for(const pair of more.querySelectorAll('.pair'))if(!pair.children.length)pair.remove();
+  }
+  return {sizes,rates,say,sound:$('exportSoundRow115'),heads:[make('h3',{textContent:'Size'}),make('h3',{textContent:'Smoothness'})]};
+}
 function words(){
   for(const [where,text,label] of WORDS93){const e=document.querySelector(where),host=label?e?.closest('label'):e,node=host&&[...host.childNodes].find(n=>n.nodeType===3&&n.textContent.trim());if(node)node.textContent=text;}
   // Only fixed explanations fold away. Notes with an id carry live messages.
@@ -221,10 +270,12 @@ export function startWorkspace91(editor){
   const picker=$('quick-panels');
   if(picker&&!picker.hidden)for(const b of picker.querySelectorAll('button[data-panel]'))$(b.dataset.panel).hidden=false;
   // The export choices sit together on their own screen, the main button last.
-  const card=make('div',{id:'exportCard91',className:'exportcard91'},make('h2',{textContent:'Export'}),...[document.querySelector('.export-profile'),$('hdrNote93'),$('exportHint'),$('sizeNote99'),$('formatNote98'),$('export'),$('export-panel'),$('result'),$('export51Controls')].filter(Boolean));
+  const card=make('div',{id:'exportCard91',className:'exportcard91'},make('h2',{textContent:'Export'}),...[document.querySelector('.export-profile'),$('exportFPS51')?.closest('label'),$('hdrNote93'),$('exportHint'),$('sizeNote99'),$('formatNote98'),$('export'),$('export-panel'),$('result'),$('export51Controls')].filter(Boolean));
   main.append(card,make('div',{id:'home91',className:'home91'},document.querySelector('.back')));
   if(editor?.back&&$('frameHint')){const back=make('button',{id:'backLook93',type:'button',textContent:'Back to the current look'});back.addEventListener('click',()=>editor.back());$('offlinePanel69')?.before(back);}
-  words();sliders();const whole=wholeCards(editor);main.append(whole.parts.looks,whole.parts.ends);
+  words();sliders();
+  if($('exportProfile')&&$('exportFPS51')&&$('exportSay115')&&editor){const c=exportCard115(editor);card.querySelector('h2').after(c.heads[0],c.sizes,c.heads[1],make('div',{className:'both115'},...[c.rates,c.sound].filter(Boolean)),c.say);}
+  const whole=wholeCards(editor);main.append(whole.parts.looks,whole.parts.ends);
   // After "Not now" nothing on the empty first screen said that saved projects exist; they are under the menu.
   const kept91=make('button',{id:'savedProjects91',type:'button',className:'saved91',hidden:true}),rows91=$('galleryList93');$('clips').after(kept91);
   const count=()=>{const n=rows91?.children.length??0;kept91.hidden=!n||!!editor?.project().clips.length;kept91.textContent=n===1?'Open your saved project':'Open your saved projects ('+n+')';};
