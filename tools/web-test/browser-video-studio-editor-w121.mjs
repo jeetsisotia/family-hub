@@ -38,7 +38,14 @@ try{
     if(t!=='edit')assert.equal(await page.locator('#seek').isVisible()||await page.locator('#projectSeek').isVisible(),true,n+' the place in the video');}
    // Everything under More leads somewhere, and Done comes back to rest.
    for(const m of await page.locator('#more121 button').evaluateAll(b=>b.filter(x=>x.getClientRects().length).map(x=>x.dataset.more))){await openTool(page,'more');await page.locator('[data-more="'+m+'"]').click();assert.ok(await page.evaluate(()=>[...document.querySelectorAll('#sheet91 [data-part91]')].some(e=>e.getClientRects().length)),m+' opens nothing');}
+   await openTool(page,'audio');assert.equal(await page.locator('#audioPanel').isVisible(),true,at+' Music begins with music');
    await page.locator('#done121').click();assert.equal((await look(page)).panel,null);assert.deepEqual(errors,[]);await close();}));
+  // On a computer the six main sliders look the same, and one picture fills its clip.
+  {const {page,errors,close}=await open([1366,768],[files[0]]);await openTool(page,'adjust');
+   const six=await page.locator('[data-six121]').evaluateAll(all=>all.map(e=>{const r=e.querySelector('input[type=range]').getBoundingClientRect();return [Math.round(r.width),Math.round(r.height),e.querySelector('label').textContent];}));
+   assert.equal(six.length,6);for(const x of six)assert.deepEqual(x.slice(0,2),six[0].slice(0,2),x[2]);assert.ok(six.some(x=>x[2]==='Warmth'));
+   assert.equal(await page.evaluate(()=>{const b=document.querySelector('#visualTrack .visual-clip'),had=b.dataset.strip98;b.dataset.thumbnail='true';delete b.dataset.strip98;const v=getComputedStyle(b).backgroundRepeat;if(had)b.dataset.strip98=had;return v;}),'repeat-x');
+   assert.deepEqual(errors,[]);await close();}
   // 2. Cancel is one step of Undo, Done keeps; a value never moves the video or the picture.
   {const {page,errors,close}=await open([390,844],files),value=id=>page.locator('#'+id).inputValue(),set=async(id,v)=>{await page.evaluate(([id,v])=>{const e=document.getElementById(id);e.value=v;for(const t of ['input','change'])e.dispatchEvent(new Event(t,{bubbles:true}));},[id,String(v)]);await ready(page);};
    await ready(page);const place=()=>page.evaluate(()=>[document.querySelector('#player').currentTime,document.querySelector('.playbar91 output').textContent,...['x','y','width','height'].map(k=>Math.round(document.querySelector('.screen').getBoundingClientRect()[k]))].join());

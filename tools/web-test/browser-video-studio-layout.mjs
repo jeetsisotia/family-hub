@@ -26,6 +26,7 @@ const assets=new Map([
   ['/video-auto-edit-sampler.mjs','text/javascript; charset=utf-8']
 ]);
 const server=createServer(async(req,res)=>{
+  req.url=req.url.split('?')[0];
   if(req.method!=='GET'||!assets.has(req.url)){res.writeHead(404).end();return;}
   try{
     const bytes=await readFile(new URL('../../web'+req.url,import.meta.url));
@@ -102,7 +103,7 @@ try{
           const errors=[];
           page.on('pageerror',e=>errors.push(e.message));
           await page.route('**/*',route=>route.request().url().startsWith(origin+'/')?route.continue():route.abort());
-          await page.goto(origin+'/video-studio.html',{waitUntil:'load'});
+          await page.goto(origin+'/video-studio.html?studio=current',{waitUntil:'load'});
           await page.locator('#quick-panels').waitFor({state:'visible'});
           const label=name+' '+(mobile?'touch/mobile emulation':'desktop')+' '+width+'×'+height;
           const empty=await geometry(page);

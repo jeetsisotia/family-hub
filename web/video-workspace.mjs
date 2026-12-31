@@ -57,8 +57,8 @@ const PARTS=()=>[
   ['edit','Order',[$('earlier')?.closest('.tool-group'),$('visualMulti')?.closest('.visual-tools'),$('visualBatchActions'),$('visualReorderHint'),document.querySelector('.touch-cut-nav66')]],
   ['edit','Fine cuts',[$('rippleIn62')?.closest('.visual-tools'),$('slipControls'),$('rollControls'),$('slideControls')]],
   ['clipfx','Fades, zoom & pan',[$('motionPanel')]],
-  ['audio','Clip sound',[label('volume'),$('clipAudioControls')]],
   ['audio','Music & voice files',[$('audioPanel')]],
+  ['audio','Clip sound',[label('volume'),$('clipAudioControls')]],
   ['text','Title',[label('title')]],
   ['clipfx','Overlays',[$('visualLayerPanel')]],
   ['adjust','Light & colour',[$('grades'),$('tone')]],['adjust','Advanced',[$('advanced')]],
@@ -248,10 +248,11 @@ const GROUPS112=[['all','All'],['light','Light',['brightness','contrast','exposu
 function rounds121(groups){
   const row=make('div',{id:'rounds121',className:'rounds121'});row.setAttribute('role','group');row.setAttribute('aria-label','Adjust');
   const line=key=>$(key)?.closest('.grade-slider108');for(const [key] of ROUND121)if(line(key))line(key).dataset.six121='';
-  let one='brightness',last='brightness';
-  const pick=key=>{if(key!=='more')last=key;one=key;document.documentElement.dataset.one121=key;groups.pick(key==='more'?'all':'one');for(const [k] of ROUND121)line(k)?.toggleAttribute('data-on121',k===key);for(const b of row.children)b.setAttribute('aria-pressed',String(b.dataset.one===key));};
+  // On a computer all six are in view, so all six look the same.
+  const all=window.matchMedia('(min-width:900px)');let one='brightness',last='brightness';
+  const pick=key=>{if(key!=='more')last=key;one=key;document.documentElement.dataset.one121=key;groups.pick(key==='more'?'all':'one');for(const [k] of ROUND121)line(k)?.toggleAttribute('data-on121',k===key||all.matches&&key!=='more');for(const b of row.children)b.setAttribute('aria-pressed',String(b.dataset.one===key));};
   for(const [key,name,svg] of [...ROUND121,['more','More','more']]){const b=make('button',{type:'button',innerHTML:'<i>'+icon(svg)+'</i><span>'+name+'</span>'});b.dataset.one=key;b.addEventListener('click',()=>pick(key));row.append(b);}
-  pick(one);
+  pick(one);all.addEventListener('change',()=>pick(one));
   // A dot on a choice says that it is in use.
   const paint=()=>{for(const b of row.children)b.toggleAttribute('data-used',b.dataset.one!=='more'&&Number($(b.dataset.one)?.value)!==0);};
   return {row,pick,paint,all:()=>one==='more',back:()=>pick(last)};
@@ -422,6 +423,10 @@ export function startWorkspace91(editor){
     new MutationObserver(()=>{if(!editor.project().clips.length)asked.hidden=true;}).observe($('clips'),{childList:true});
     sheet.prepend(asked);
   }
+  // An empty project offers the first step in the middle of the picture.
+  const first=make('button',{id:'addFirst122',type:'button',className:'primary',innerHTML:icon('plus')+'<span>Add video</span>'});first.addEventListener('click',()=>$('files').click());screen.append(first);
+  const starting=()=>{const none=!$('clips').querySelector('button');first.hidden=!none;root.toggleAttribute('data-empty122',none);};
+  new MutationObserver(starting).observe($('clips'),{childList:true});starting();
   if($('gallery93'))$('gallery93').open=true;
   const menu=button('menu91','Projects and settings','menu');document.querySelector('.top-inner').prepend(menu);
   const heading=document.querySelector('.top h1');if(!/SARAH/.test(heading.textContent))heading.prepend(make('span',{className:'brand91',textContent:'SARAH AI '}));
@@ -436,7 +441,7 @@ export function startWorkspace91(editor){
   let leaving;const tell=()=>{clearTimeout(leaving);const text=status.textContent.trim();toast.hidden=!text||/^Choose videos/.test(text)||/^Selected: .{1,300} × \d+\.?$/.test(text); // the clip card already shows what is selected
    
     if(/^(\d+ clip\(s\) opened locally\.|.{0,60}\b(applied|added|removed|duplicated|split|undone|redone|restored|saved)\.?)$/i.test(text)&&!/\b(not|no|cannot|could|fail\w*|error)\b/i.test(text))leaving=setTimeout(()=>{toast.hidden=true;},4000);};
-  hush.addEventListener('click',()=>{toast.hidden=true;});new MutationObserver(tell).observe(status,{childList:true,characterData:true,subtree:true});
+  hush.addEventListener('click',()=>{toast.hidden=true;});if(/^Choose videos/.test(status.textContent.trim()))toast.hidden=true;new MutationObserver(tell).observe(status,{childList:true,characterData:true,subtree:true});
   // Say why sliders are off instead of looking broken.
   const colourNote=make('p',{id:'colourNote91',className:'notice',textContent:'Brightness, contrast and saturation do not work in this browser yet. The tone sliders below do, as a preview.',hidden:true});$('grades').before(colourNote);
   list.find(p=>p.items.includes($('grades')))?.items.push(colourNote);

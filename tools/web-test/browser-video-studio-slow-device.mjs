@@ -15,7 +15,7 @@ const temp=await mkdtemp(join(tmpdir(),'sarah-slow-'));
 const red=join(temp,'red.mp4'),blue=join(temp,'blue.mp4');
 const assets=new Set(['video-studio.html','video-studio.css','video-studio.mjs','video-export-verify.mjs','video-offline-export.mjs','video-aac.mjs','video-editor-core.mjs','video-turn-reverse.mjs','video-draft.mjs','video-autosave.mjs','video-draft-fingerprint.mjs','video-grade-advanced.mjs','video-grade-preview.mjs','video-grade-worker.mjs','video-auto-edit.mjs','video-auto-edit-apply.mjs','video-auto-edit-sampler.mjs']);
 const server=createServer(async(req,res)=>{
- const name=req.url.slice(1);if(req.method!=='GET'||!assets.has(name)){res.writeHead(404).end();return;}
+ const name=req.url.slice(1).split('?')[0];if(req.method!=='GET'||!assets.has(name)){res.writeHead(404).end();return;}
  try{res.writeHead(200,{'Content-Type':name.endsWith('.html')?'text/html':name.endsWith('.css')?'text/css':'text/javascript','Cache-Control':'no-store'});res.end(await readFile(new URL('../../web/'+name,import.meta.url)));}
  catch{res.end();}
 });
@@ -71,7 +71,7 @@ try{
            if(mode==='ios18')for(const x of ['AudioEncoder','AudioDecoder','AudioData','EncodedAudioChunk'])delete window[x];
          },encoders);
          if(!['exact-first','ios18'].includes(encoders))await recorderFirst93(page);
-         await page.goto(origin+'/video-studio.html');
+         await page.goto(origin+'/video-studio.html?studio=current');
          const ready=()=>page.waitForFunction(()=>!document.querySelector('#visualEffectsApply').disabled);
          await page.locator('#files').setInputFiles([red,blue]);await page.waitForFunction(()=>document.querySelectorAll('#clips li').length===2);await ready();
          await page.locator('#visualDissolve').fill('1');await page.locator('#visualEffectsApply').click();await ready();

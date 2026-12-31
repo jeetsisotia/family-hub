@@ -13,7 +13,7 @@ const temp=await mkdtemp(join(tmpdir(),'sarah-stall-'));
 const clip=join(temp,'clip.mp4'),long=join(temp,'long.mp4');
 const assets=new Set(['video-studio.html','video-studio.css','video-studio.mjs','video-export-verify.mjs','video-offline-export.mjs','video-editor-core.mjs','video-turn-reverse.mjs','video-draft.mjs','video-autosave.mjs','video-draft-fingerprint.mjs','video-grade-advanced.mjs','video-grade-preview.mjs','video-grade-worker.mjs','video-auto-edit.mjs','video-auto-edit-apply.mjs','video-auto-edit-sampler.mjs']);
 const server=createServer(async(req,res)=>{
- const name=req.url.slice(1);if(req.method!=='GET'||!assets.has(name)){res.writeHead(404).end();return;}
+ const name=req.url.slice(1).split('?')[0];if(req.method!=='GET'||!assets.has(name)){res.writeHead(404).end();return;}
  try{res.writeHead(200,{'Content-Type':name.endsWith('.html')?'text/html':name.endsWith('.css')?'text/css':'text/javascript','Cache-Control':'no-store'});res.end(await readFile(new URL('../../web/'+name,import.meta.url)));}
  catch{res.end();}
 });
@@ -43,7 +43,7 @@ try{
        });
        const text=id=>page.locator('#'+id).textContent();
        try{
-         await page.goto(origin+'/video-studio.html');await page.locator('#files').setInputFiles(clip);
+         await page.goto(origin+'/video-studio.html?studio=current');await page.locator('#files').setInputFiles(clip);
          await page.waitForFunction(()=>!document.querySelector('#visualEffectsApply').disabled);
          // 1. A stalled decoder during draft relinking is reported, keeps the project, and the same file works next time.
          await page.locator('#draftSave').click();await page.locator('#draftDownload').waitFor({state:'visible'});

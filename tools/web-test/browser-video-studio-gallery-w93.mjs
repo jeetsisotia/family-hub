@@ -25,7 +25,7 @@ try{
    const ready=()=>page.waitForFunction(()=>!document.querySelector('#play').disabled),rows=()=>page.evaluate(()=>[...document.querySelectorAll('#galleryList93 li')].map(li=>({open:li.dataset.open==='true',name:li.querySelector('input').value,facts:li.querySelector('p').textContent,cover:li.querySelector('.cover93').style.backgroundImage.startsWith('url("data:image/jpeg')})));
    const settle=async(want,what)=>{let got;for(let i=0;i<60;i++){got=await rows();if(want(got))return got;await page.waitForTimeout(150);}assert.fail(what+': '+JSON.stringify(got));};
    const show=()=>page.evaluate(()=>{for(let e=document.querySelector('#gallery93');e;e=e.parentElement)if(e.tagName==='DETAILS')e.open=true;}),rename=text=>page.evaluate(text=>{const e=document.querySelector('#galleryList93 li[data-open=true] input');e.value=text;e.dispatchEvent(new Event('change',{bubbles:true}));},text);
-   await page.goto(origin+'/video-studio.html');await page.waitForFunction(()=>document.querySelector('#autosaveState90').textContent==='on');assert.equal(await page.locator('#galleryList93 li').count(),0);assert.equal(await page.locator('#galleryEmpty93').getAttribute('hidden'),null,'says that nothing is saved yet');
+   await page.goto(origin+'/video-studio.html?studio=current');await page.waitForFunction(()=>document.querySelector('#autosaveState90').textContent==='on');assert.equal(await page.locator('#galleryList93 li').count(),0);assert.equal(await page.locator('#galleryEmpty93').getAttribute('hidden'),null,'says that nothing is saved yet');
    await page.setInputFiles('#files',join(temp,'red.mp4'));await ready();
    // The first automatic save moves nothing: a button that jumps away from the finger is a missed tap.
    for(const width of [390,1280]){

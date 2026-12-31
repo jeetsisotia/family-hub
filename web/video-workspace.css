@@ -55,8 +55,8 @@ html[data-studio=new]{--bg:#0c0a14;--panel:#1d1830;--input:#241d3a;--border:#352
 [data-studio=new] .sheet91 .local-indicator{display:none;}
 [data-studio=new] select{appearance:none;-webkit-appearance:none;min-height:44px;width:100%;padding:6px 34px 6px 10px;border:1px solid var(--border);border-radius:12px;color:var(--text);background-color:var(--input);background-image:linear-gradient(45deg,transparent 50%,var(--accent) 50%),linear-gradient(-45deg,transparent 50%,var(--accent) 50%);background-position:calc(100% - 21px) 50%,calc(100% - 14px) 50%;background-size:7px 7px;background-repeat:no-repeat;}
 [data-studio=new] .visual-track .visual-clip{font-size:0;--clip-shade98:transparent;}
-/* A single small, letterboxed poster is not a filmstrip. Never blow it up to fill a wide clip while real timeline pictures are waiting. */
-[data-studio=new] .visual-track .visual-clip[data-thumbnail]:not([data-strip98]){background-size:auto 100%;}
+/* One picture is not a filmstrip. It is repeated, never blown up, until the real timeline pictures are there. */
+[data-studio=new] .visual-track .visual-clip[data-thumbnail]:not([data-strip98]){background-size:auto 100%;background-position:left center;background-repeat:repeat-x;}
 [data-studio=new] .audio-meters label{white-space:nowrap;}
 /* The chosen sound keeps one row: its wave, with a handle at each end. */
 [data-studio=new] .visual-audio-lane[data-trimming]{height:46px;}
@@ -367,3 +367,6 @@ html[data-studio=new][data-one121=more] .rounds121,html[data-studio=new]:not([da
 [data-studio=new] #more121 [data-more=Stickers]{display:none;}
 @media(max-width:899px) and (orientation:portrait){[data-studio=new] .tabs91{margin-inline:-10px;}}
 @media(max-width:351px),(orientation:landscape) and (max-height:520px){[data-studio=new] .tabs91 [data-tab=sticker]{display:none;}[data-studio=new] #more121 [data-more=Stickers]{display:flex;}}
+/* W122: the first step of an empty project. */
+[data-studio=new] #addFirst122{position:absolute;inset:0;margin:auto;width:max-content;height:60px;padding:0 26px;gap:10px;border-radius:18px;font-size:18px;font-weight:700;z-index:2;}
+[data-studio=new] #addFirst122[hidden],[data-studio=new][data-empty122] #empty{display:none;}

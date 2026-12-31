@@ -16,7 +16,7 @@ const input=join(temp,'green.mp4');
 const slow=process.argv.includes('--slow'),only=Number(process.argv.find(a=>a.startsWith('--width='))?.slice(8))||0,start=slow?2:0,length=75-start;
 const assets=new Set(['video-studio.html','video-studio.css','video-studio.mjs','video-export-verify.mjs','video-offline-export.mjs','video-export-storage.mjs','video-editor-core.mjs','video-turn-reverse.mjs','video-draft.mjs','video-autosave.mjs','video-draft-fingerprint.mjs','video-grade-advanced.mjs','video-grade-preview.mjs','video-grade-worker.mjs','video-auto-edit.mjs','video-auto-edit-apply.mjs','video-auto-edit-sampler.mjs']);
 const server=createServer(async(req,res)=>{
- const name=req.url.slice(1);if(req.method!=='GET'||!assets.has(name)){res.writeHead(404).end();return;}
+ const name=req.url.slice(1).split('?')[0];if(req.method!=='GET'||!assets.has(name)){res.writeHead(404).end();return;}
  try{res.writeHead(200,{'Content-Type':name.endsWith('.html')?'text/html':name.endsWith('.css')?'text/css':'text/javascript','Cache-Control':'no-store'});res.end(await readFile(new URL('../../web/'+name,import.meta.url)));}
  catch{res.end();}
 });
@@ -42,7 +42,7 @@ try{
          Object.defineProperty(HTMLMediaElement.prototype,'playbackRate',{configurable:true,get(){return asked.get(this)??1;},set(v){asked.set(this,v);native.set.call(this,v*.7);}});
        });
        if(slow)await recorderFirst93(page);
-       await page.goto(origin+'/video-studio.html');await page.locator('#files').setInputFiles(input);
+       await page.goto(origin+'/video-studio.html?studio=current');await page.locator('#files').setInputFiles(input);
        await page.waitForFunction(()=>!document.querySelector('#fxApply').disabled&&!document.querySelector('#effects42Panel').hidden);
        if(start){await page.locator('#start').fill(String(start));await page.locator('#trim').click();await page.waitForFunction(()=>/2\.00–75\.00s/.test(document.querySelector('.clip-range')?.textContent));}
        // Narrow, at normal speed: with a light change, which only exact rendering saves.

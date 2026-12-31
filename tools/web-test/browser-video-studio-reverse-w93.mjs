@@ -11,7 +11,7 @@ import {selectedEngines} from './video-browser-engines.mjs';
 const {chromium,webkit}=createRequire(import.meta.url)('playwright');
 const web=new URL('../../web/',import.meta.url),temp=await mkdtemp(join(tmpdir(),'sarah-reverse-')),clip=join(temp,'steps.mp4');
 const run=(c,a)=>{const r=spawnSync(c,a,{timeout:30000,maxBuffer:64*1024*1024});if(r.error||r.status!==0)throw Error(c+': '+(r.error??r.stderr));return r.stdout;};
-const server=createServer(async(req,res)=>{const name=req.url.slice(1);if(!/^video-[\w-]+\.(html|css|mjs)$/.test(name)){res.writeHead(404).end();return;}
+const server=createServer(async(req,res)=>{const name=req.url.slice(1).split('?')[0];if(!/^video-[\w-]+\.(html|css|mjs)$/.test(name)){res.writeHead(404).end();return;}
  try{const body=await readFile(new URL(name,web));res.writeHead(200,{'Content-Type':name.endsWith('.html')?'text/html':name.endsWith('.css')?'text/css':'text/javascript'});res.end(body);}catch{res.writeHead(404).end();}});
 let failed=0;
 try{
@@ -25,7 +25,7 @@ try{
   try{
    const page=await browser.newPage({viewport:{width:390,height:844},acceptDownloads:true}),errors=[];page.setDefaultTimeout(20000);// Say at which step a stray error arrived, and from where.
    let step='open';const began=Date.now();page.on('pageerror',e=>errors.push(step+' +'+(Date.now()-began)+' ms: '+e.message+' '+String(e.stack??'').slice(0,200)));
-   await page.goto(origin+'/video-studio.html');await page.locator('#files').setInputFiles(clip);
+   await page.goto(origin+'/video-studio.html?studio=current');await page.locator('#files').setInputFiles(clip);
    const ready=()=>page.waitForFunction(()=>!document.querySelector('#editor').disabled&&!document.querySelector('#play').disabled);await ready();
    const level=async t=>{await page.locator('#seek').evaluate((e,v)=>{e.value=v;for(const n of ['input','change'])e.dispatchEvent(new Event(n,{bubbles:true}));},String(t));await page.waitForFunction(()=>!document.querySelector('#player').seeking);await page.waitForTimeout(400);return page.evaluate(()=>{const c=document.querySelector('#preview'),t=document.createElement('canvas');t.width=t.height=4;const g=t.getContext('2d');g.drawImage(c,0,0,4,4);return g.getImageData(1,1,1,1).data[0];});};
    const range=()=>page.locator('#clips .clip-range').first().textContent();

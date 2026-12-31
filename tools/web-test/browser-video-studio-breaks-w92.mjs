@@ -15,7 +15,7 @@ const {chromium,webkit}=createRequire(import.meta.url)('playwright');
 const temp=await mkdtemp(join(tmpdir(),'sarah-breaks-')),web=new URL('../../web/',import.meta.url);
 const run=(tool,args,encoding='utf8')=>{const r=spawnSync(tool,args,{encoding,timeout:60000,maxBuffer:256*1024*1024});if(r.error||r.status!==0)throw Error(tool+': '+(r.error??r.stderr));return r.stdout;};
 const server=createServer(async(req,res)=>{
- const name=req.url.slice(1);if(!/^video-[\w-]+\.(html|css|mjs)$/.test(name)){res.writeHead(404).end();return;}
+ const name=req.url.slice(1).split('?')[0];if(!/^video-[\w-]+\.(html|css|mjs)$/.test(name)){res.writeHead(404).end();return;}
  try{const body=await readFile(new URL(name,web));res.writeHead(200,{'Content-Type':name.endsWith('.html')?'text/html':name.endsWith('.css')?'text/css':'text/javascript'});res.end(body);}catch{res.writeHead(404).end();}
 });
 const frames=path=>Number(run('ffprobe',['-v','error','-count_frames','-select_streams','v','-show_entries','stream=nb_read_frames','-of','default=nw=1:nk=1',path]));
@@ -37,7 +37,7 @@ try{
    browser=await engine.launch({headless:process.env.VIDEO_NATIVE_HEADED!=='1'});
    const open=async(files,setup,live=false)=>{
     const page=await browser.newPage({viewport:{width:390,height:844},acceptDownloads:true});page.errors=[];page.on('pageerror',e=>page.errors.push(e.message));if(live)await recorderFirst93(page);if(setup)await page.addInitScript(setup);
-    await page.goto(origin+'/video-studio.html');
+    await page.goto(origin+'/video-studio.html?studio=current');
     for(const [i,f] of files.entries()){await page.locator('#files').setInputFiles(join(temp,f));await page.waitForFunction(n=>document.querySelectorAll('#clips li').length===n&&!document.querySelector('#editor').disabled,i+1);}
     return page;
    };
@@ -55,7 +55,7 @@ try{
    const plain=await open(['0.mp4']);await plain.locator('#export').click();await plain.locator('#result').waitFor({state:'visible'});
    assert.ok((await readFile(await save(plain,'plain.mp4'))).equals(await readFile(join(temp,'0.mp4'))),'an original without a place stays the same file');await plain.close();
    console.log('PASS',name,'an untouched original is saved without its place');
-   if(!await (async()=>{const p=await browser.newPage();await p.goto(origin+'/video-studio.html');const yes=await p.evaluate(()=>typeof MediaRecorder==='function');await p.close();return yes;})()){console.log('SKIP',name,'has no recorder on this system');continue;}
+   if(!await (async()=>{const p=await browser.newPage();await p.goto(origin+'/video-studio.html?studio=current');const yes=await p.evaluate(()=>typeof MediaRecorder==='function');await p.close();return yes;})()){console.log('SKIP',name,'has no recorder on this system');continue;}
    const start=async(page,values={})=>{await page.evaluate(values=>{for(const [id,value] of Object.entries(values)){const e=document.getElementById(id);e.value=value;e.dispatchEvent(new Event('change',{bubbles:true}));}},{exportProfile:'compact',exportFormat51:name==='WebKit'?'mp4':'webm',...values});await page.waitForFunction(()=>!document.querySelector('#export').disabled);await page.locator('#export').click();};
    // An export that ended instead of moving on says why at once.
    const moving=async(page,share=.2)=>{

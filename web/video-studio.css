@@ -467,3 +467,7 @@ html:not([data-studio=new]) body:has(#notices93 > :not([hidden])) { padding-bott
 .colour-swatches109 button{min-width:44px;min-height:44px;padding:0;background:var(--swatch);border:3px solid transparent;border-radius:12px;}
 .colour-swatches109 button[aria-pressed="true"]{border-color:#fff;outline:2px solid #8b5cf6;outline-offset:1px;}
 .colour-swatches109 button:focus-visible{outline:3px solid #fff;outline-offset:2px;}
+/* W122: the page waits a moment for the look that will open, instead of showing
+   the other one first. Without scripts it appears by itself. */
+@keyframes look122 { from,to { visibility:hidden; } }
+html:not([data-look122]) body { animation:look122 2.5s steps(1); }

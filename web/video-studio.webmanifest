@@ -3,7 +3,7 @@
   "short_name": "Video Studio",
   "description": "Edit videos on your own device. Nothing is uploaded.",
   "id": "/family-hub/video-studio.html",
-  "start_url": "./video-studio.html?studio=new",
+  "start_url": "./video-studio.html",
   "scope": "./video-studio.html",
   "display": "standalone",
   "background_color": "#0b0b12",

@@ -29,7 +29,7 @@ try{
    const ready=()=>page.waitForFunction(()=>!document.querySelector('#editor').disabled&&!document.querySelector('#play').disabled);
    for(const [n,f] of [one,two].entries()){await page.locator('#files').setInputFiles(f);await page.waitForFunction(n=>document.querySelectorAll('#clips li').length===n,n+1);await ready();}
    // The colours of a picture after the change, worked out here and not with the editor's code.
-   const A=[[192,0,0],[0,192,0],[0,0,192],[192,192,0]],B=[[255,255,255],[0,192,192],[192,0,192],[64,64,64]],pick=(set,x,y)=>set[(y>=.5?2:0)+(x>=.5?1:0)],near=(a,b)=>Math.abs(a-b)<.02;
+   const made=[[[192,0,0],[0,192,0],[0,0,192],[192,192,0]],[[255,255,255],[0,192,192],[192,0,192],[64,64,64]]];let A,B;const pick=(set,x,y)=>set[(y>=.5?2:0)+(x>=.5?1:0)],near=(a,b)=>Math.abs(a-b)<.02;
    const wanted=(style,p,x,y)=>{const q=p*p*(3-2*p);
     if(style==='slide')return near(x,1-q)||near((x+q)%1,.5)||near(x+q,.5)||near(x+q,1.5)?null:x+q<1?pick(A,x+q,y):pick(B,x+q-1,y);
     if(style==='rise')return near(y,1-q)||near(y+q,.5)||near(y+q,1.5)?null:y+q<1?pick(A,x,y+q):pick(B,x,y+q-1);
@@ -38,6 +38,18 @@ try{
    const spots=[];for(const y of [.15,.35,.65,.85])for(const x of [.08,.2,.35,.62,.8,.94])spots.push([x,y]);
    const click=id=>page.locator(id).evaluate(e=>e.click()),status=()=>page.locator('#status').textContent(),saves=!(name==='WebKit'&&process.platform==='linux');
    const compare=(got,style,p,where)=>{let read=0;for(const [k,[x,y]] of spots.entries()){const w=wanted(style,p,x,y);if(!w)continue;read++;const off=Math.max(...w.map((v,c)=>Math.abs(v-got[k][c])));assert.ok(off<=22,where+' '+style+' at '+p.toFixed(2)+', place '+x+','+y+': '+got[k]+' instead of '+w);}assert.ok(read>=12,'readable places: '+read);};
+   // Every engine turns a video into colours in its own way (Safari's makes 194,26,0
+   // of the red here). So each clip is read alone first; the change has to show those.
+   step='colours';const far=(a,b)=>Math.max(...a.map((v,k)=>Math.abs(v-b[k]))),alone=[];
+   for(const clip of [0,1]){
+    await page.evaluate(k=>document.querySelectorAll('#clips li button')[k].click(),clip);await ready();
+    await page.locator('#seek').evaluate(e=>{e.value='1.01';for(const n of ['input','change'])e.dispatchEvent(new Event(n,{bubbles:true}));});await page.waitForFunction(()=>!document.querySelector('#player').seeking);await page.waitForTimeout(350);
+    const got=await page.evaluate(()=>{const c=document.querySelector('#preview'),g=c.getContext('2d');return [[.25,.25],[.75,.25],[.25,.75],[.75,.75]].map(([x,y])=>[...g.getImageData(Math.floor(x*c.width),Math.floor(y*c.height),1,1).data].slice(0,3));});
+    console.log('INFO',name,'clip',clip+1,'alone',got.join(' | '));
+    // The right clip and the right place: near its own colour and nearer to it than to any other.
+    got.forEach((v,k)=>{const own=far(v,made[clip][k]);assert.ok(own<=40&&made.flat().every(o=>o===made[clip][k]||far(v,o)>own),'clip '+(clip+1)+' field '+k+': '+v);});alone.push(got);
+   }
+   [A,B]=alone;
    for(const style of ['slide','rise','wipe','zoom']){
     step=style;await page.evaluate(()=>document.querySelectorAll('#clips li button')[1].click());await ready();
     assert.equal(await page.evaluate(()=>document.querySelector('#joinStyle119').disabled),false);

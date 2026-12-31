@@ -7372,8 +7372,8 @@ initVisualLayers();
 initMotionUI();
 initTextUI();
 sync();
-// Two looks for the same editor and the same project. The current one stays the
-// default until people choose the new one; the choice is kept on this device.
+// Two looks for the same editor and the same project. The new one opens by itself;
+// who goes back keeps the look of before, and that choice stays on this device.
 async function openNewLook93(){
   const module=await import('./video-workspace.mjs');
   await module.openWorkspace91({project,busy:()=>busy()||loading||!previewReady,status,errorText,commit:next=>{previewStop();return commit(next);},restore:next=>{previewStop();return commit(next,selected,true);},current:()=>current()?.id??null,draft:draftGrade112,layers:layers122,back:()=>void leaveNewLook93()});
@@ -7387,10 +7387,10 @@ async function leaveNewLook93(){
   a.left=true; // asked already
   a.module??=await import('./video-autosave.mjs');
   if(kept&&project().clips.length)a.module.reopenNext93(a.id);
-  a.module.rememberLook93('current');const url=new URL(location.href);url.searchParams.delete('studio');location.replace(url.href);
+  a.module.rememberLook93('current');const url=new URL(location.href);url.searchParams.set('studio','current');location.replace(url.href);
 }
 {
   const asked=new URLSearchParams(globalThis.location?.search??'').get('studio');
-  if($('tryLook93'))$('tryLook93').onclick=async()=>{const b=$('tryLook93');b.disabled=true;try{await openNewLook93();(await import('./video-autosave.mjs')).rememberLook93('new');}catch{status('The new look could not be loaded. Check your connection and try again.');}finally{b.disabled=false;}};
-  if($('tryLook93'))void (async()=>{if(asked==='new'||asked!=='current'&&(await import('./video-autosave.mjs')).savedLook93()==='new')await openNewLook93();})().catch(()=>{});
+  if($('tryLook93'))$('tryLook93').onclick=async()=>{const b=$('tryLook93');b.disabled=true;try{await openNewLook93();(await import('./video-autosave.mjs')).rememberLook93('new');const url=new URL(location.href);url.searchParams.delete('studio');window.history.replaceState(null,'',url.href);}catch{status('The new look could not be loaded. Check your connection and try again.');}finally{b.disabled=false;}};
+  if($('tryLook93'))void (async()=>{if(asked==='new'||asked!=='current'&&(await import('./video-autosave.mjs')).savedLook93()==='new')await openNewLook93();})().catch(()=>{}).finally(()=>document.documentElement.setAttribute('data-look122',''));
 }

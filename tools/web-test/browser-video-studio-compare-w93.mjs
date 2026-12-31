@@ -20,7 +20,7 @@ try{
    browser=await engine.launch({headless:process.env.VIDEO_NATIVE_HEADED!=='1'});
    for(const [w,h,query] of [[390,664,'?studio=new'],[412,781,'?studio=new'],[390,844,''],[1280,860,'?studio=new'],[1280,860,'']]){
     const touch=w<900,context=await browser.newContext({viewport:{width:w,height:h},isMobile:touch,hasTouch:touch,acceptDownloads:true}),page=await context.newPage(),errors=[],at=name+' '+w+query;page.on('pageerror',e=>errors.push(e.message));
-    await page.goto('http://127.0.0.1:'+server.address().port+'/video-studio.html'+query);if(query)await page.waitForSelector('#stage91');
+    await page.goto('http://127.0.0.1:'+server.address().port+'/video-studio.html'+(query||'?studio=current'));if(query)await page.waitForSelector('#stage91');
     assert.equal(await page.locator('#compare93').isVisible(),false,'nothing to compare without a clip');
     await page.setInputFiles('#files',clip);await page.waitForFunction(()=>!document.querySelector('#play').disabled);await page.waitForTimeout(500);
     const pixels=id=>page.evaluate(async id=>{const c=document.querySelector(id),d=c.getContext('2d').getImageData(0,0,c.width,c.height).data,h=await crypto.subtle.digest('SHA-256',d);let lit=0;for(let i=0;i<d.length;i+=4)lit+=d[i]>40||d[i+1]>40||d[i+2]>40;return [c.width+'x'+c.height,[...new Uint8Array(h)].slice(0,8).join(),lit>d.length/8].join(' ');},id);

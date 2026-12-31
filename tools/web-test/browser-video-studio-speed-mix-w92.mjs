@@ -14,7 +14,7 @@ const {chromium,webkit}=createRequire(import.meta.url)('playwright');
 const temp=await mkdtemp(join(tmpdir(),'sarah-speedmix-')),web=new URL('../../web/',import.meta.url),RATE=48000;
 const run=(tool,args)=>{const r=spawnSync(tool,args,{timeout:60000,maxBuffer:256*1024*1024});if(r.error||r.status!==0)throw Error(tool+': '+(r.error??r.stderr));return r.stdout;};
 const server=createServer(async(req,res)=>{
- const name=req.url.slice(1);if(!/^video-[\w-]+\.(html|css|mjs)$/.test(name)){res.writeHead(404).end();return;}
+ const name=req.url.slice(1).split('?')[0];if(!/^video-[\w-]+\.(html|css|mjs)$/.test(name)){res.writeHead(404).end();return;}
  try{const body=await readFile(new URL(name,web));res.writeHead(200,{'Content-Type':name.endsWith('.html')?'text/html':name.endsWith('.css')?'text/css':'text/javascript'});res.end(body);}catch{res.writeHead(404).end();}
 });
 // Strength of one pitch every 5 ms, then the stretches where it is present.
@@ -43,7 +43,7 @@ try{
  for(const [name,engine] of selectedEngines([['Chromium',chromium],['WebKit',webkit]])){
   let browser;try{
    browser=await engine.launch({headless:process.env.VIDEO_NATIVE_HEADED!=='1'});
-   const page=await browser.newPage({viewport:{width:390,height:844},acceptDownloads:true}),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(origin+'/video-studio.html');
+   const page=await browser.newPage({viewport:{width:390,height:844},acceptDownloads:true}),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(origin+'/video-studio.html?studio=current');
    const recorder=await page.evaluate(()=>typeof MediaRecorder==='function');if(!recorder&&!wide){console.log('SKIP',name,'has no recorder on this system');continue;}
    const ready=()=>page.waitForFunction(()=>!document.querySelector('#editor').disabled);
    for(let i=0;i<2;i++){await page.locator('#files').setInputFiles(join(temp,i+'.mp4'));await page.waitForFunction(n=>document.querySelectorAll('#clips li').length===n&&!document.querySelector('#editor').disabled,i+1);}

@@ -34,7 +34,7 @@ try{
   for(const [w,h] of [[390,664],[844,390],[1280,860]])for(const query of ['','?studio=new']){
     const touch=w<900,at=NAME+' '+w+'x'+h+(query||' classic'),context=await browser.newContext({viewport:{width:w,height:h},isMobile:touch,hasTouch:touch});
     await context.addInitScript(watch);
-    const open=async()=>{const p=await context.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));p.errors=errors;await p.goto(url+query);await p.waitForSelector(query?'#stage91':'#inspector66');return p;};
+    const open=async()=>{const p=await context.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));p.errors=errors;await p.goto(url+(query||'?studio=current'));await p.waitForSelector(query?'#stage91':'#inspector66');return p;};
     const moved=p=>p.evaluate(()=>[Math.round(window.__moved.by*10)/10,window.__moved.what,window.__seen.size]);
     const a=await open();await a.setInputFiles('#files',clip);await a.waitForFunction(()=>!document.querySelector('#play').disabled);
     await a.waitForFunction(()=>/^(saved|edit saved)/.test(document.querySelector('#autosaveState90').textContent),null,{timeout:20000});

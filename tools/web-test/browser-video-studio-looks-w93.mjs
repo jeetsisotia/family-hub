@@ -26,7 +26,13 @@ try{
    const page=await browser.newPage(),errors=[],asked=[];page.setDefaultTimeout(20000);page.on('pageerror',e=>errors.push(e.message));
    page.on('dialog',d=>{asked.push(d.message());void d.dismiss();});
    const ready=n=>page.waitForFunction(n=>document.querySelectorAll('#clips li').length===n&&!document.querySelector('#editor').disabled,n),look=()=>page.evaluate(()=>document.documentElement.dataset.studio??'current');
-   await page.goto(url);await page.locator('#tryLook93').waitFor();assert.equal(await look(),'current','the current look is the default');
+   // The new editor opens by itself, and the other look is not shown first.
+   await page.addInitScript(()=>{window.seen122=[];const f=()=>{const b=document.body;if(b&&getComputedStyle(b).visibility==='visible'&&document.querySelector('#look93'))window.seen122.push(document.documentElement.dataset.studio??'current');if(window.seen122.length<20)requestAnimationFrame(f);};requestAnimationFrame(f);});
+   await page.goto(url);await page.waitForSelector('#stage91');assert.equal(await look(),'new','the new editor is the default');await page.waitForFunction(()=>window.seen122.length>=5);assert.ok(await page.evaluate(()=>window.seen122.every(x=>x==='new')),'no flash of the look of before');
+   {const [chooser]=await Promise.all([page.waitForEvent('filechooser'),page.locator('#addFirst122').click()]);assert.equal(chooser.isMultiple(),true);}
+   assert.equal(await page.locator('#empty').isVisible(),false);
+   // The look of before, by its address.
+   await page.goto(url+'?studio=current');await page.locator('#tryLook93').waitFor();assert.equal(await look(),'current');
    for(let i=0;i<2;i++){await page.locator('#files').setInputFiles(join(temp,i+'.mp4'));await ready(i+1);}
    await page.locator('#title').fill('Same edit');
    // Leaving in the moment before a change is stored asks first; afterwards it does not.
@@ -35,7 +41,7 @@ try{
    await page.waitForFunction(()=>/^saved \d/.test(document.querySelector('#autosaveState90').textContent));assert.equal(await leave(),false,'nothing waits, so no question');await ready(2);
    // There, with the project open.
    await page.locator('#tryLook93').click();await page.waitForSelector('#stage91');assert.equal(await look(),'new');await ready(2);
-   assert.equal(await page.locator('#title').inputValue(),'Same edit');assert.equal(await page.locator('#tryLook93').isVisible(),false);
+   assert.equal(await page.locator('#title').inputValue(),'Same edit');assert.equal(await page.locator('#tryLook93').isVisible(),false);assert.equal(await page.locator('#addFirst122').isVisible(),false);await page.waitForFunction(()=>!location.search);
    // The main screen says whether the edit is on the device.
    const saved=()=>page.locator('#saved93').textContent();
    await page.waitForFunction(()=>/^Saved \d/.test(document.querySelector('#saved93').textContent));assert.equal(await page.locator('#saved93').isVisible(),true);
