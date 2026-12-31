@@ -47,7 +47,9 @@ try{
     const got=await page.evaluate(()=>{const c=document.querySelector('#preview'),g=c.getContext('2d');return [[.25,.25],[.75,.25],[.25,.75],[.75,.75]].map(([x,y])=>[...g.getImageData(Math.floor(x*c.width),Math.floor(y*c.height),1,1).data].slice(0,3));});
     console.log('INFO',name,'clip',clip+1,'alone',got.join(' | '));
     // The right clip and the right place: near its own colour and nearer to it than to any other.
-    got.forEach((v,k)=>{const own=far(v,made[clip][k]);assert.ok(own<=40&&made.flat().every(o=>o===made[clip][k]||far(v,o)>own),'clip '+(clip+1)+' field '+k+': '+v);});alone.push(got);
+    // This only tells the squares apart: Safari's engine on a Mac reads the green of this unlabelled video as 48,197,0.
+    // How exact a transition is, is judged below, against these measured colours.
+    got.forEach((v,k)=>{const own=far(v,made[clip][k]);assert.ok(own<=80&&made.flat().every(o=>o===made[clip][k]||far(v,o)>own),'clip '+(clip+1)+' field '+k+': '+v);});alone.push(got);
    }
    [A,B]=alone;
    for(const style of ['slide','rise','wipe','zoom']){
