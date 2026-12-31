@@ -9,6 +9,12 @@
     {"id": "privacy", "emoji": "🔒", "title": "Your data stays yours", "text": "SARAH asks before it books, pays or sends anything. It uses free services only, so it won't charge you. Change permissions any time in Settings."}
   ],
   "releases": [
+    {"id": 58, "build": 392, "web": false, "date": "Dec 2026", "title": "Routes, food barcodes and your own goals", "items": [
+      {"emoji": "🗺️", "text": "See the route of a walk, run or ride. This is off until you turn on Keep my route on this phone. Routes stay on this phone, and you can delete them."},
+      {"emoji": "🥫", "text": "Add food from its barcode. Only the barcode number is sent, to Open Food Facts, a free public food list. Nothing is saved until you tap Add."},
+      {"emoji": "🎯", "text": "Set your own goals for sleep and active minutes on the Health screen. There is no goal until you set one, and you can remove it."},
+      {"emoji": "✏️", "text": "If a health reading looks mistyped, SARAH asks before saving it. Tap Save again to keep it as typed."}
+    ]},
     {"id": 57, "build": 391, "web": false, "date": "Dec 2026", "title": "Medicine reminders fixed", "items": [
       {"emoji": "💊", "text": "After your phone closed the app, medicine reminders lost the name and buttons, and Taken was not saved. This is fixed. Open the app once after updating."},
       {"emoji": "🔄", "text": "If your connection drops during a bulk category change, keep the review open and tap Retry when you reconnect. Entries already checked are left alone."},

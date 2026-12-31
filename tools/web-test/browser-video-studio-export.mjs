@@ -109,7 +109,7 @@ try{
       assert.ok(originalRed[0]>originalRed[1]+80&&originalRed[0]>originalRed[2]+80,'source preview should be red initially');
       await page.locator('#advancedTab').click();
       await page.locator('#advancedBand').selectOption('red');
-      await page.locator('#advancedSaturation').evaluate(el=>{el.value='-100';el.dispatchEvent(new Event('change',{bubbles:true}));});
+      await page.locator('#advancedSaturation').evaluate(el=>{el.value='-100';for(const t of ['input','change'])el.dispatchEvent(new Event(t,{bubbles:true}));});
       const ready=async()=>{await page.waitForFunction(()=>!document.querySelector('#preview').hidden&&!document.querySelector('#play').disabled&&document.querySelector('#advancedStatus').textContent.startsWith('These colours are saved'));await page.waitForTimeout(700);};
       await ready();
       const neutralRed=await centre();
