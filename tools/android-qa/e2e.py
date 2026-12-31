@@ -2302,10 +2302,12 @@ def food_by_hand(c):
 
 def icon_shortcuts(c):
     """Android itself lists the four long-press entries, and each opens the app without a crash (signed out, so on the welcome page)."""
-    listed = adb("shell", "dumpsys", "shortcut", timeout=30)
-    missing = [i for i in ("sos", "ask", "money", "shopping") if not re.search(r"ShortcutInfo \{id=" + i + r"\b", listed)]
+    c.launch("home", store="none")      # Android reads the entries of an app when it is first used
+    listed = adb("shell", "cmd", "shortcut", "get-shortcuts", "--user", "0", "--flags", "2", PKG, timeout=30) + adb("shell", "dumpsys", "shortcut", timeout=30)
+    missing = [i for i in ("sos", "ask", "money", "shopping") if not re.search(r"\bid=" + i + r"\b", listed)]
     if missing:
-        raise Fail(f"Android does not list these entries of the icon: {missing}")
+        at = listed.find(PKG)
+        raise Fail(f"Android does not list these entries of the icon: {missing}; it says: " + " ".join(listed[max(at, 0):at + 700].split()))
     c.step("Android lists SOS, Ask SARAH, Transactions and Shopping")
     for route in ("ai_home", "transactions", "shopping"):
         adb("shell", "am", "force-stop", PKG); adb("logcat", "-c")
