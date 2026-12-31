@@ -14,9 +14,10 @@ test('W51 4K and 60 target are source-capped with bounded dimensions, bitrate an
  const square=plan(p(source(4096,4096)),{profile:'uhd'});assert.ok(square.width*square.height<=3840*2160);assert.equal(square.width,square.height);
  const vertical=plan(m.setProjectAspect(project,'9:16'),{profile:'uhd'});assert.deepEqual([vertical.width,vertical.height],[2160,3840]);
 });
-test('4K effect safety gate and estimated recording memory reject unsafe requests',()=>{
+test('4K keeps looks and colour layers, for exact rendering only, and too much recording memory is refused',()=>{
  const project=m.setClipTools(p(),'c',{color50:{mix:1,autoExposure:false,autoWhiteBalance:false,look:'natural',scenes:[{time:0,exposure:0,gain:[1,1,1],confidence:0}]}});
- assert.throws(()=>plan(project,{profile:'uhd'}),/1920 px/);assert.ok(plan(project).width<=1280);
+ for(const [w,h] of [[3840,2160],[2160,3840]]){const big=plan({...project,clips:project.clips.map(c=>({...c,source:source(w,h)}))},{profile:'uhd'});assert.deepEqual([big.width,big.height,big.large99],[w,h,true]);}assert.ok(plan(project).width<=1280);
+ const big=plan(project,{profile:'uhd'});assert.match(m.exportNotes99(project,big,'uhd').join(' '),/Colour changes at this size can take several times as long/);assert.doesNotMatch(m.exportNotes99(project,plan(project,{profile:'fullhd'}),'fullhd').join(' '),/several times/);
  assert.throws(()=>plan(p(source(3840,2160,60)),{profile:'uhd',fps:60}),/100 MiB/);
  assert.throws(()=>plan(p(),{bitrate:50_000_001}));assert.throws(()=>plan(p(),{fps:59}));assert.throws(()=>plan(p(),{bitrate:10000}));
 });
@@ -24,13 +25,13 @@ test('light sliders keep the chosen size, in both directions; what still needs a
  const lit=x=>({...x,clips:x.clips.map(c=>({...c,grade:{...c.grade,exposure:20,shadows:-30,vibrance:10}}))});
  for(const [w,h] of [[3840,2160],[2160,3840]]){const out=plan(lit(p(source(w,h))),{profile:'uhd'});assert.deepEqual([out.width,out.height],[w,h]);assert.equal(out.light95,true);assert.equal(m.fileSize93(lit(p(source(w,h))),'uhd').width,w);}
  const both=m.setClipTools(lit(p()),'c',{color50:{mix:1,autoExposure:false,autoWhiteBalance:false,look:'natural',scenes:[{time:0,exposure:0,gain:[1,1,1],confidence:0}]}});
- assert.throws(()=>plan(both,{profile:'uhd'}),e=>/a look, curves or colour layers\. .*1920 px\. Choose Full HD/.test(e.message)&&!/cross-dissolve/.test(e.message));
+ const most=plan(both,{profile:'uhd'});assert.deepEqual([most.width,most.height,most.large99],[3840,2160,true]);
  const full=plan(both,{profile:'fullhd'});assert.deepEqual([full.width,full.height,full.large99],[1920,1080,true]);assert.equal('large99' in plan(both),false);assert.throws(()=>plan(both,{profile:'fullhd',encoder:'efficient'}),/power-efficient/);
  // Anything that is not only colour keeps the smaller limit, alone or beside a look.
  const sharp=m.setClipTools(both,'c',{enhance:{denoise:0,sharpen:.5,upscale:false}});
  assert.throws(()=>plan(sharp,{profile:'fullhd'}),e=>/a mask, background, sharpening.*1280 px\. Choose Standard/.test(e.message)&&!/curves/.test(e.message));
- // The largest Full HD shapes fit the colour code; one row more does not.
- for(const f of [d=>m.applyColor47Pixels(d,m.COLOR47_DEFAULT),d=>m.applyFinish48(d,1920,d.length/7680,m.COLOR48_DEFAULT,0),d=>m.applyColorStack49(d,1920,d.length/7680,[])]){f(new Uint8ClampedArray(1920*1920*4));assert.throws(()=>f(new Uint8ClampedArray(1920*1921*4)));}
+ // The largest 4K shapes fit the colour code; one row more does not.
+ for(const f of [d=>m.applyColor47Pixels(d,m.COLOR47_DEFAULT),d=>m.applyFinish48(d,3840,d.length/15360,m.COLOR48_DEFAULT,0),d=>m.applyColorStack49(d,3840,d.length/15360,[])]){f(new Uint8ClampedArray(3840*2160*4));assert.throws(()=>f(new Uint8ClampedArray(3840*2161*4)));}
 });
 test('a cross-dissolve keeps the chosen size, but only for exact rendering',()=>{
  let two=p(source(3840,2160));two=m.editVisualEffects({...two,clips:[two.clips[0],{...two.clips[0],id:'d'}]},'d',{dissolve:.5});
@@ -38,7 +39,9 @@ test('a cross-dissolve keeps the chosen size, but only for exact rendering',()=>
  assert.deepEqual([big.width,big.height,big.large99],[3840,2160,true]);assert.equal(m.fileSize93(two,'uhd').width,3840);assert.equal('large99' in seq({profile:'standard'}),false);
  const exact=m.timingFallbackPlan82(two,big);assert.deepEqual([exact.width,exact.height,exact.offline52],[3840,2160,true]);
  assert.throws(()=>seq({profile:'fullhd',encoder:'efficient'}),/power-efficient/);
- assert.throws(()=>m.advancedExportPlan51(two,m.longSequenceExportPlan54(two),settings({profile:'uhd'})),/Long export saves looks, colour layers and cross-dissolves at up to 1280 px/);
+ // Over 60 seconds too: written to disk, and still only by exact rendering.
+ const long=m.advancedExportPlan51(two,m.longSequenceExportPlan54(two),settings({profile:'uhd'}));assert.deepEqual([long.width,long.large99,long.stream54],[3840,true,true]);
+ const longExact=m.timingFallbackPlan82(two,long);assert.deepEqual([longExact.width,longExact.offline52,longExact.stream54],[3840,true,true]);
 });
 test('the rate behind the 60 FPS note is read one file at a time and stopped when nobody needs it',async()=>{
  const code=await readFile(new URL('../../web/video-studio.mjs',import.meta.url),'utf8'),part=code.slice(code.indexOf('const rates99=new Map();'),code.indexOf('let left99=null;'));
@@ -108,7 +111,42 @@ test('queue runner processes serial snapshots, stops on cancellation, and retain
  q.add('first',project,choice);q.add('second',project,choice);q.add('third',project,choice);
  const events=[],elements=new Map(),ctx={editorCore:m,queue51:()=>q,queueRunning51:false,generation:1,document:{hidden:false},loading:false,exportAbort:null,busy:()=>false,previewStop(){},discardResult(){},pruneSources(){},sync(){},status:v=>events.push(v),
    $:id=>{if(!elements.has(id))elements.set(id,{});return elements.get(id);},LIMITS:m.LIMITS,AbortController,File,signalCheck:s=>{if(s.aborted)throw Error('cancelled');},errorText:e=>e.message,
-   recordClip:async(_plan,_mime,signal,onProgress)=>{events.push('render');onProgress(.5);if(events.filter(e=>e==='render').length===2){ctx.exportAbort.abort();throw Error('cancelled');}return {blob:new Blob(['result'],{type:'video/webm'}),ext:'webm'};}};
+   recordClip:async(_plan,_mime,signal,onProgress)=>{events.push('render');onProgress(.5);if(events.filter(e=>e==='render').length===2){ctx.exportAbort.abort();throw Error('cancelled');}return {blob:new Blob(['result'],{type:'video/mp4'}),ext:'mp4',rate93:25,lost99:' 15 of 90 pictures are missing.'};}};
  runInNewContext(code,ctx);await ctx.runExportQueue51();
- assert.deepEqual(q.jobs.map(j=>j.state),['done','cancelled','queued']);assert.equal(q.jobs[0].result.size,6);assert.equal(q.jobs[1].result,null);assert.equal(q.pins().length,1);assert.equal(ctx.queueRunning51,false);assert.equal(ctx.exportAbort,null);assert.equal(elements.get('export-panel').hidden,true);
+ assert.deepEqual(q.jobs.map(j=>j.state),['done','cancelled','queued']);assert.equal(q.jobs[0].result.size,6);assert.equal(q.jobs[0].actualFormat100,'MP4');assert.match(q.jobs[0].pictureNotice100,/15 of 90 pictures are missing.*25 of the 30 pictures a second/);assert.equal(q.jobs[1].result,null);assert.equal(q.pins().length,1);assert.equal(ctx.queueRunning51,false);assert.equal(ctx.exportAbort,null);assert.equal(elements.get('export-panel').hidden,true);
+});
+test('remembered selective colours are the calculated ones, also after another change was used in between',()=>{
+ const set=f=>{const v=structuredClone(m.COLOR48_DEFAULT);f(v);return m.validateColor48(v);},n=300;
+ const a=set(v=>{v.secondary.enabled=true;v.secondary.shift=40;v.secondary.saturation=.4;v.skin.amount=.6;}),b=set(v=>{v.skin.amount=.8;v.curves.red=[0,.2,.5,.8,1];});
+ // Black, white and far more colours than fit without sharing a place.
+ const pixels=new Uint8ClampedArray(n*n*4*20);let seed=7;for(let i=0;i<pixels.length;i++)pixels[i]=i<4?0:i<8?255:(seed=Math.imul(seed,1103515245)+12345>>>0)>>>16;
+ for(const v of [a,b,a,a]){
+  const whole=m.applyColor48Pixels(pixels.slice(),v),parts=pixels.slice();
+  // Small pictures are always calculated.
+  for(let i=0;i<parts.length;i+=40000)m.applyColor48Pixels(parts.subarray(i,i+40000),v);
+  assert.ok(Buffer.from(whole.buffer).equals(Buffer.from(parts.buffer)));
+ }
+ // Colour layers and looks, the same way. A layer with a region depends on the place.
+ const mask={selective:true,hue:30,width:35,softness:.3,satMin:.15,region:false,x:.5,y:.5,rx:.25,ry:.25,feather:.3},layer={gain:[1.1,1,.9],offset:[.02,0,-.01],mix:.8,exposure:1.2,saturation:1.4,mask};
+ const look=m.validateColor47({...m.COLOR47_DEFAULT,look:'warm-film',mix:.7});pixels[43]=0;
+ for(const change of [(d,w,h)=>m.applyColorStack49(d,w,h,[layer,{...layer,saturation:1,mask:{...mask,selective:false}}]),(d,w,h)=>m.applyColorStack49(d,w,h,[{...layer,exposure:.7}]),d=>m.applyColor47Pixels(d,look)])for(let again=0;again<2;again++){
+  const whole=change(pixels.slice(),n*20,n),parts=pixels.slice();for(let i=0;i<parts.length;i+=40000)change(parts.subarray(i,i+40000),100,100);
+  assert.ok(Buffer.from(whole.buffer).equals(Buffer.from(parts.buffer)));
+ }
+ assert.equal(m.wholeStack99([layer]),true);assert.equal(m.wholeStack99([layer,{...layer,mask:{...mask,region:true}}]),false);
+ // Settings that can still change are never remembered.
+ const open=structuredClone(a);m.applyColor48Pixels(pixels.slice(),open);open.secondary.shift=-90;
+ const x=m.applyColor48Pixels(pixels.slice(),open),y=m.applyColor48Pixels(pixels.slice(),m.validateColor48(structuredClone(open)));assert.ok(Buffer.from(x.buffer).equals(Buffer.from(y.buffer)));
+ m.clearDecodedCaches64();
+});
+test('the first video sets the size, and both the preview numbers and the export note say so',()=>{
+ const size=(w,h)=>({width:w,height:h});
+ assert.equal(m.previewSizeText99(640,360,size(3840,2160),false,size(640,360)),'Shown 640 × 360 · project 640 × 360 · clip 3840 × 2160');
+ assert.equal(m.previewSizeText99(3840,2160,size(3840,2160),false,size(3840,2160)),'Shown 3840 × 2160 · clip 3840 × 2160');
+ assert.equal(m.previewSizeText99(960,540,size(2160,3840),true,size(3840,2160)),'Playing 960 × 540 · clip 2160 × 3840','a turned picture of the same size needs no project');
+ const two=(a,b)=>{const x=p(source(...a));return {...x,clips:[x.clips[0],{...x.clips[0],id:'d',source:{...source(...b),id:'other'}}]};};
+ const note=project=>m.exportNotes99(project,{width:640,height:360},'uhd').join(' ');
+ assert.match(note(two([640,360],[3840,2160])),/put the largest video first/);
+ assert.doesNotMatch(note(two([640,360],[640,360])),/largest video first/);
+ assert.doesNotMatch(note(p(source(640,360))),/largest video first/);
 });

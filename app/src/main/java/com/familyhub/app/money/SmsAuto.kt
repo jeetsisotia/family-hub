@@ -219,9 +219,8 @@ class SmsAutoWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
                     val loan = AutoSmsLogic.loanMatch(a.bank, a.amount, items) { AlertParser.bankName("", it).ifBlank { it } }
                     val due = a.dueMillis ?: if (a.kind == "emi_overdue") now else null
                     if (loan != null && due != null) {
-                        val debits = history.filter { Ledger.live(it) && Ledger.type(it) != "INCOME" }
-                            .mapNotNull { r -> (r["dateMillis"] as? Number)?.toLong()?.let { Ledger.amount(r) to it } }
-                        if (!AutoSmsLogic.emiAlreadyPaid(a.amount ?: 0.0, due, debits)) emis.add(Triple(a, loan, due))
+                        // Reconcile queued notices after import using the actual persisted records.
+                        emis.add(Triple(a, loan, due))
                         continue
                     }
                     review++; continue
@@ -271,6 +270,13 @@ class SmsAutoWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
                 runCatching { repo.setFieldsScoped(familyId, uid, "items", rec, fields) }
             }
             if (!SmsInbox.isCurrent(c, access)) return Result.success()
+            val emiAlertsEnabled = SmsAuto.notifyOn(c, uid, AutoSmsLogic.EMI_DUE)
+            // importExpense can normalize/link/refund fields differently from our local input maps.
+            // A successful import can change the actual payment evidence. Reuse the initial server read
+            // otherwise: the only locally appended rows with no successful transaction import are non-EMI bills.
+            val emiHistory = if (emiAlertsEnabled && added > 0 && emis.any { it.first.dueMillis != null })
+                repo.fetchFromServer(familyId, uid, "expenses") else history
+            if (!SmsInbox.isCurrent(c, access)) return Result.success()
             SmsInbox.markRead(c, access, now)
             SmsAuto.saveStatus(c, uid, added, review, "")
             // A card payment clears that card's "bill due" alert; the reminder list itself follows EmiLink.open in the app.
@@ -287,12 +293,10 @@ class SmsAutoWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
                     AutoSmsLogic.Text("Spending alert", "Unlock to see the details.", "Larger than usual",
                         AutoSmsLogic.rupees(t.amount) + " on " + cat + " is over 3x your usual"), "txn:" + importId(t.key))
             }
-            // An EMI debit clears that loan's "EMI due" alert.
-            news.filter { it.second == AutoSmsLogic.EMI }.forEach { (t, _, _) ->
-                items.filter { it["type"] == "loan" && ((it["emiAmount"] as? Number)?.toDouble())?.let { e -> kotlin.math.abs(e - t.amount) <= 1.0 } == true }
-                    .forEach { SmsAuto.cancelNotification(c, AutoSmsLogic.emiNotificationId((it["id"] as? String).orEmpty())) }
-            }
-            if (SmsAuto.notifyOn(c, uid, AutoSmsLogic.EMI_DUE)) emis.forEach { (a, loan, due) ->
+            // A debit label/amount does not establish a loan link. Existing notifications contain no
+            // verified due-date identity, so leave them rather than canceling a different installment.
+            if (emiAlertsEnabled) emis.forEach { (a, loan, due) ->
+                if (!AutoSmsLogic.shouldNotifyEmiDue(loan, a.amount ?: 0.0, a.dueMillis, emiHistory, items)) return@forEach
                 val day = java.text.SimpleDateFormat("d MMM", java.util.Locale.ENGLISH).format(java.util.Date(due))
                 val name = (loan["title"] as? String).orEmpty().ifBlank { "Loan" }
                 val over = a.kind == "emi_overdue"

@@ -128,6 +128,129 @@ fun main() {
     CallSessions.observeAccess(observed, true)
     expect(CallSessions.captureCurrent() === aAgain.lease && !b.lease.isCurrent(), "old account callbacks cannot reopen access")
 
+    reset("verified notification scope, not cached selection")
+    val notices = activate()
+    expect(CallSessions.notificationFamilyId("a") == null, "membership alone does not prove server profile family")
+    CallSessions.observeNotificationProfile(notices.account, "f1")
+    expect(CallSessions.notificationFamilyId("a") == "f1" && CallSessions.notificationFamilyId("b") == null, "matching live profile and membership grant scoped details")
+    CallSessions.observeNotificationProfile(notices.account, null)
+    expect(CallSessions.notificationFamilyId("a") == null, "cache, pending or failed profile revokes details")
+    CallSessions.observeNotificationProfile(notices.account, "f1")
+    CallSessions.observeAccess(notices.observation, false)
+    expect(CallSessions.notificationFamilyId("a") == null, "revoked membership masks details")
+    CallSessions.observeAccess(notices.observation, true)
+    val noticeFamilyChange = checkNotNull(CallSessions.invalidateFamily(notices.account))
+    CallSessions.observeNotificationProfile(notices.account, "f1")
+    expect(CallSessions.notificationFamilyId("a") == null, "old profile cannot authorize notification content during switch")
+    CallSessions.restoreFamily(noticeFamilyChange)
+    expect(CallSessions.notificationFamilyId("a") == null, "failed switch still needs a fresh verified profile")
+    val switched = family(notices, "f2")
+    CallSessions.observeNotificationProfile(notices.account, "f1")
+    expect(CallSessions.notificationFamilyId("a") == null, "old family proof cannot authorize new family")
+    CallSessions.observeNotificationProfile(switched.account, "f2")
+    expect(CallSessions.notificationFamilyId("a") == "f2", "fresh family proof restores details")
+    CallSessions.observeFamily(switched.account, "")
+    expect(CallSessions.notificationFamilyId("a") == null, "unknown empty family is not personal proof")
+    CallSessions.observeNotificationProfile(switched.account, "")
+    expect(CallSessions.notificationFamilyId("a") == "", "explicit server-confirmed empty family is personal scope")
+    val replacementIdentity = Identity("a")
+    live = replacementIdentity
+    expect(CallSessions.notificationFamilyId("a") == null, "same uid replacement identity invalidates stale proof immediately")
+    val replacementAccount = checkNotNull(CallSessions.observeAccount("a", replacementIdentity))
+    CallSessions.observeNotificationProfile(switched.account, "")
+    expect(CallSessions.notificationFamilyId("a") == null, "stale observer cannot grant new account's private details")
+    CallSessions.observeNotificationProfile(replacementAccount, "")
+    expect(CallSessions.notificationFamilyId("a") == "", "fresh account needs own explicit server profile")
+    CallSessions.invalidateAccount()
+    expect(CallSessions.notificationFamilyId("a") == null, "sign-out invalidates proof before Firebase auth changes")
+
+    reset("notification tray transitions and duplicate profile events")
+    var redactions = 0
+    var familyAtRedaction: String? = null
+    CallSessions.installNotificationRedactor {
+        redactions++
+        familyAtRedaction = CallSessions.notificationFamilyId("a")
+    }
+    expect(redactions == 1, "cold process masks old unverified displayed notices")
+    val tray = activate()
+    CallSessions.observeNotificationProfile(tray.account, "f1")
+    val verifiedRedactions = redactions
+    CallSessions.observeFamily(tray.account, "f1")
+    CallSessions.observeNotificationProfile(tray.account, "f1")
+    expect(redactions == verifiedRedactions, "routine unchanged family/profile does not redact")
+    CallSessions.observeNotificationProfile(tray.account, null)
+    expect(redactions == verifiedRedactions + 1 && familyAtRedaction == null, "profile proof loss masks displayed details synchronously")
+    CallSessions.observeNotificationProfile(tray.account, null)
+    expect(redactions == verifiedRedactions + 1, "duplicate loss of proof does not repeat masking")
+    CallSessions.observeNotificationProfile(tray.account, "f1")
+    val beforeSwitch = redactions
+    CallSessions.withNotificationLock { expect(CallSessions.notificationFamilyId("a") == "f1", "post lock is reentrant for scope decision") }
+    checkNotNull(CallSessions.invalidateFamily(tray.account))
+    expect(redactions == beforeSwitch + 1 && familyAtRedaction == null, "switch initiation masks before profile write")
+    CallSessions.observeFamily(tray.account, "")
+    CallSessions.observeNotificationProfile(tray.account, "")
+    val personalRedactions = redactions
+    CallSessions.observeFamily(tray.account, "")
+    CallSessions.observeNotificationProfile(tray.account, "")
+    expect(redactions == personalRedactions, "repeated confirmed personal profile does not redact")
+    CallSessions.observeFamily(tray.account, "")
+    CallSessions.observeNotificationProfile(tray.account, null)
+    expect(redactions == personalRedactions + 1 && familyAtRedaction == null, "personal profile cache/error loss also masks details")
+    val beforeSignout = redactions
+    CallSessions.invalidateAccount()
+    expect(redactions == beforeSignout + 1 && familyAtRedaction == null, "sign-out masks tray before auth changes")
+    CallSessions.installNotificationRedactor {} // No test callback retained in later scenarios.
+
+    reset("verified launcher scope changes without UI profile catchup")
+    var widgetRefreshes = 0
+    var refreshedScope: CallSessions.WidgetScope? = null
+    var callbackConsistent = true
+    fun refreshed(uid: String, family: String) = refreshedScope?.uid == uid && refreshedScope?.familyId == family
+    CallSessions.installWidgetRefresher {
+        widgetRefreshes++
+        refreshedScope = CallSessions.widgetScopes.value
+        // Callback exceptions are intentionally caught by production; assert outside the callback.
+        callbackConsistent = callbackConsistent &&
+            refreshedScope?.let { CallSessions.notificationFamilyId(it.uid) == it.familyId } != false
+    }
+    expect(widgetRefreshes == 1 && refreshedScope == null, "cold process refresh masks persisted launcher views")
+    val widget = activate()
+    expect(CallSessions.widgetScopes.value == null, "membership alone cannot publish widget")
+    CallSessions.observeNotificationProfile(widget.account, "f1")
+    expect(refreshed("a", "f1"), "verified profile refreshes and enables family summary publication")
+    val beforeDuplicate = widgetRefreshes
+    CallSessions.observeNotificationProfile(widget.account, "f1")
+    expect(widgetRefreshes == beforeDuplicate, "unchanged verified profile does not refresh launcher")
+    val newObservation = checkNotNull(CallSessions.observeFamily(widget.account, "f2"))
+    expect(refreshedScope == null && CallSessions.widgetScopes.value == null, "external same-account family switch masks old launcher before UI changes")
+    CallSessions.observeNotificationProfile(widget.account, "f2")
+    expect(CallSessions.widgetScopes.value == null, "new family needs verified membership")
+    CallSessions.observeAccess(newObservation, true)
+    expect(refreshed("a", "f2"), "new verified family refresh enables new summary only")
+    val firstGeneration = refreshedScope?.generation
+    CallSessions.observeAccess(newObservation, false)
+    expect(refreshedScope == null, "membership revoke masks launcher")
+    CallSessions.observeAccess(newObservation, true)
+    expect(refreshed("a", "f2") && refreshedScope?.generation != firstGeneration,
+        "membership re-grant requests fresh publication even if UI conflates the null state")
+    CallSessions.observeNotificationProfile(widget.account, null)
+    expect(refreshedScope == null, "cached or lost profile proof masks launcher")
+    CallSessions.observeNotificationProfile(widget.account, "f2")
+    checkNotNull(CallSessions.invalidateFamily(widget.account))
+    expect(refreshedScope == null, "local pending family switch masks launcher synchronously")
+    CallSessions.observeFamily(widget.account, "")
+    CallSessions.observeNotificationProfile(widget.account, "")
+    expect(CallSessions.widgetScopes.value == null, "verified personal scope never enables family widget")
+    val replacementSession = activate("a", "f1")
+    CallSessions.observeNotificationProfile(widget.account, "f2")
+    expect(refreshedScope == null, "stale account observer cannot revive launcher")
+    CallSessions.observeNotificationProfile(replacementSession.account, "f1")
+    expect(refreshed("a", "f1"), "replacement account needs its own proof")
+    CallSessions.invalidateAccount()
+    expect(refreshedScope == null, "explicit sign-out masks launcher before auth transition")
+    expect(callbackConsistent, "every widget refresh either masks or has live verified family")
+    CallSessions.installWidgetRefresher {}
+
     reset("live auth listener lag")
     val lag = activate()
     oneStart(lag)

@@ -27,7 +27,6 @@ import com.familyhub.app.fitness.RouteRecorder
 import com.familyhub.app.fitness.RouteRecording
 import com.familyhub.app.fitness.RouteStore
 import com.familyhub.app.fitness.RouteTrack
-import com.familyhub.app.fitness.SaveAnswer
 import com.familyhub.app.ui.AppEnv
 import com.familyhub.app.ui.common.ChoiceChips
 import com.familyhub.app.ui.common.ScreenTopBar
@@ -59,13 +58,13 @@ internal fun RouteScreen(env: AppEnv, onClose: () -> Unit) {
     opened?.let { id -> RouteView(env.uid, id) { opened = null }; return }
 
     fun begin() {
-        problem = if (!RouteRecorder.hasGps(ctx)) "This phone has no GPS, so a distance cannot be measured. You can add the workout by hand."
-        else if (!RouteRecorder.precise(ctx)) "Recording needs the precise location. You can allow it in the phone's Settings → Apps → Sarah AI → Permissions → Location."
+        problem = if (!RouteRecorder.precise(ctx)) "Recording needs the precise location. You can allow it in the phone's Settings → Apps → Sarah AI → Permissions → Location."
         else if (!RouteRecorder.start(ctx, env.uid, KINDS.first { it.first == kind }.second)) "Android did not allow the recording to start. Open the app and try again." else null
     }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { begin() }
     fun startOrAsk() {
-        if (RouteRecorder.precise(ctx)) begin()
+        if (!RouteRecorder.hasGps(ctx)) problem = "This device has no GPS receiver, so it cannot measure a way."
+        else if (RouteRecorder.precise(ctx)) begin()
         else ask.launch((listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION) +
             if (Build.VERSION.SDK_INT >= 33) listOf(Manifest.permission.POST_NOTIFICATIONS) else emptyList()).toTypedArray())
     }
@@ -81,20 +80,17 @@ internal fun RouteScreen(env: AppEnv, onClose: () -> Unit) {
             "memberName" to env.profile.name, "notes" to r.track.note(time), "createdAt" to System.currentTimeMillis(), "createdByUid" to env.uid
         )
         saving = true
-        RouteRecorder.sending(ctx, r)
+        RouteRecorder.saving(ctx, r)
         env.scope.launch {
             try {
                 env.repo.saveScoped(env.familyId, env.uid, "items", mapOf("id" to "route_${r.id}", "_private" to true), data, private = true)
-                val answer = RouteRecorder.saved(ctx, r)
-                val text = when (answer) {
-                    SaveAnswer.CLEARED, SaveAnswer.ALREADY -> "Workout saved"
-                    SaveAnswer.PART -> "Workout saved up to your pause"
-                    SaveAnswer.DELETED -> "The recording you deleted had already been saved. It is in your workouts; delete it there if you do not want it."
-                }
-                Toast.makeText(ctx, text, if (answer == SaveAnswer.DELETED) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
-                if (answer == SaveAnswer.CLEARED) onClose()
+                val done = RouteRecorder.saved(ctx, r)
+                // Deleted meanwhile, or saved again: this answer is no news.
+                val goesOn = RouteRecorder.state.value?.let { it.uid == r.uid && it.id == r.id } == true
+                if (done || goesOn && RouteRecorder.newest(r)) Toast.makeText(ctx, if (done) "Workout saved" else "Workout saved up to your pause", Toast.LENGTH_SHORT).show()
+                if (done) onClose()
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { RouteRecorder.notSent(ctx, r); Toast.makeText(ctx, "Not saved: ${e.message}", Toast.LENGTH_LONG).show() }
+            catch (e: Exception) { Toast.makeText(ctx, "Not saved: ${e.message}", Toast.LENGTH_LONG).show() }
             finally { saving = false }
         }
     }
@@ -124,7 +120,7 @@ internal fun RouteScreen(env: AppEnv, onClose: () -> Unit) {
                 }
                 if (running && r.gpsOff) Text("Location is switched off on this phone. The distance does not count until you switch it on.", color = MaterialTheme.colorScheme.error)
                 else if (waiting) Text("Waiting for the GPS. Outdoors it usually takes less than a minute; the way until then is not counted.")
-                if (r.interrupted && !running) Text("Recording stopped when the app was closed. The time since then is not counted. Tap Go on to continue.")
+                if (!running && r.stopped) Text("The phone stopped this recording by itself, for example to save battery. What came after that is not counted. You can go on, or save what is there.", color = MaterialTheme.colorScheme.error)
                 if (r.routeLost) Text("Part of the route could not be kept on this phone. The distance and time are not affected.", color = MaterialTheme.colorScheme.error)
                 else if (r.keep) Text("The route is kept on this phone only.", style = MaterialTheme.typography.bodySmall)
                 if (r.track.splits.isNotEmpty()) GlassCard(modifier = Modifier.fillMaxWidth()) {
@@ -148,12 +144,21 @@ internal fun RouteScreen(env: AppEnv, onClose: () -> Unit) {
             problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
     }
+    // Taken out of the log too, if a save has been started. The phone sends both in this order, so a save still waiting cannot bring it back.
+    fun delete() {
+        val logged = r?.takeIf { RouteRecorder.inLog(ctx, it) }
+        if (!RouteRecorder.delete(ctx, env.uid)) { problem = "The route could not be deleted. Try again."; return }
+        if (logged != null) env.scope.launch {
+            try { env.repo.deleteScoped(env.familyId, env.uid, "items", mapOf("id" to "route_${logged.id}", "_private" to true)) }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { Toast.makeText(ctx, "It is still in your workouts: ${e.message}", Toast.LENGTH_LONG).show() }
+        }
+    }
     if (deleting) GlassDialog(
         onDismissRequest = { deleting = false },
         title = { Text("Delete this recording?") },
-        text = { Text(if (r != null && RouteRecorder.sent(ctx, r)) "You tapped Finish and save before. That workout stays, or arrives when you are online; delete it in your workouts if you do not want it." + (if (r.keep) " The route on this phone is deleted." else "")
-            else if (r?.keep == true) "The distance, time and route are not saved." else "The distance and time are not saved.") },
-        confirmButton = { TextButton(onClick = { deleting = false; if (!RouteRecorder.delete(ctx, env.uid)) problem = "The route could not be deleted. Try again." }) { Text("Delete") } },
+        text = { Text((if (r?.keep == true) "The distance, time and route are deleted." else "The distance and time are deleted.") + if (r != null && RouteRecorder.inLog(ctx, r)) " It is also taken out of your workouts." else "") },
+        confirmButton = { TextButton(onClick = { deleting = false; delete() }) { Text("Delete") } },
         dismissButton = { TextButton(onClick = { deleting = false }) { Text("Keep") } }
     )
 }

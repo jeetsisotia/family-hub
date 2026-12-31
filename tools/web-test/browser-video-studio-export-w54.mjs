@@ -45,6 +45,9 @@ try{
        await page.goto(origin+'/video-studio.html');await page.locator('#files').setInputFiles(input);
        await page.waitForFunction(()=>!document.querySelector('#fxApply').disabled&&!document.querySelector('#effects42Panel').hidden);
        if(start){await page.locator('#start').fill(String(start));await page.locator('#trim').click();await page.waitForFunction(()=>/2\.00–75\.00s/.test(document.querySelector('.clip-range')?.textContent));}
+       // Narrow, at normal speed: with a light change, which only exact rendering saves.
+       const lit=!slow&&width===390;
+       if(lit)await page.evaluate(()=>{const e=document.getElementById('exposure');e.value='-40';for(const t of ['input','change'])e.dispatchEvent(new Event(t,{bubbles:true}));});
        await page.locator('#export51Controls > summary').click();
        const supported=await page.evaluate(()=>typeof navigator.storage?.getDirectory==='function'&&typeof navigator.locks?.request==='function');
        if(!supported){console.log('SKIP persistent storage or Web Locks unavailable',name,width);await page.close();continue;}
@@ -78,7 +81,7 @@ try{
          if(await page.locator('#result').isHidden())throw Error('refused');
        }
        catch(error){throw Error('Disk export '+name+' '+width+': '+JSON.stringify({status:await page.locator('#status').textContent(),progress:await page.locator('#progress').evaluate(el=>el.value),diagnostics:await page.locator('#exportSpec51').textContent(),errors}),{cause:error});}
-       const [path]=await logExportPath82(page,name+' '+width+' disk'+(slow?' slow':''));if(slow)assert.match(path,/^re-rendered/);
+       const [path]=await logExportPath82(page,name+' '+width+' disk'+(slow?' slow':''));if(slow)assert.match(path,/^re-rendered/);else assert.equal(path,'offline engine','a long project must be rendered exactly first');
        const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#download').click()]);
        const output=join(temp,'long-'+width+'-'+download.suggestedFilename());await download.saveAs(output);
        const info=JSON.parse(cmd('ffprobe',['-v','error','-show_streams','-show_format','-of','json',output]).toString());
@@ -86,7 +89,7 @@ try{
        if(path.startsWith('re-rendered')||path==='offline engine'){
          const run=(...args)=>{const r=spawnSync('ffmpeg',['-nostdin','-loglevel','error','-i',output,...args,'pipe:1'],{timeout:60000,maxBuffer:64*1024*1024});if(r.error||r.status!==0||r.stderr.length)throw new Error(r.error??r.stderr.toString());return r.stdout;};
          const grey=run('-an','-vf','scale=1:1','-pix_fmt','gray','-f','rawvideo'),pcm=run('-map','0:a:0','-ac','1','-ar','48000','-f','f32le');
-         assert.equal(grey.length,length*30,'every frame exactly once');assert.ok(Math.abs(pcm.length/4/48000-length)<.03,'audio seconds '+pcm.length/4/48000);
+         assert.equal(grey.length,length*30,'every frame exactly once');if(lit){const plain=cmd('ffmpeg',['-nostdin','-loglevel','error','-i',input,'-frames:v','1','-vf','scale=1:1','-pix_fmt','gray','-f','rawvideo','pipe:1'])[0];for(const i of [0,Math.floor(grey.length/2),grey.length-1])assert.ok(grey[i]<plain-15,'the light change is missing at picture '+i+': '+grey[i]+' of '+plain);}assert.ok(Math.abs(pcm.length/4/48000-length)<.03,'audio seconds '+pcm.length/4/48000);
          if(slow){
            const flash=[],tone=[];for(let i=1;i<grey.length;i++)if((grey[i]<60)!==(grey[i-1]<60))flash.push(i/30+start);
            for(let i=0,was=false;i+48<=pcm.length/4;i+=48){let e=0;for(let k=0;k<48;k++)e+=pcm.readFloatLE((i+k)*4)**2;const on=e/48>.01;if(on!==was)tone.push(i/48000+start);was=on;}

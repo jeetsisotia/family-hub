@@ -2,7 +2,6 @@ import com.familyhub.app.fitness.RouteClimb
 import com.familyhub.app.fitness.RouteFix
 import com.familyhub.app.fitness.RouteKind
 import com.familyhub.app.fitness.RouteTrack
-import com.familyhub.app.fitness.SaveAnswer
 import java.util.Random
 import kotlin.math.abs
 import kotlin.math.cos
@@ -107,12 +106,6 @@ fun main() {
     check(RouteClimb().add(Double.NaN, 1.0) == RouteClimb() && RouteClimb().add(0.0, 1.0) == RouteClimb(), "damaged readings")
     val hills = hill(3, 0.6) { s -> 216 + s / 36.0 }
     check(RouteTrack.decode(hills.encode())!!.climb!!.let { it.up == hills.climb!!.up && it.down == hills.climb!!.down } && "m up" in hills.note(3_600_000), "kept and noted: " + hills.note(3_600_000))
-
-    // The answer to a save, which can come late
-    check(SaveAnswer.of(true, 5, 5, 0) == SaveAnswer.CLEARED, "nothing changed")
-    check(SaveAnswer.of(false, 5, 5, 0) == SaveAnswer.PART, "went on")
-    check(SaveAnswer.of(false, 5, 0, 5) == SaveAnswer.DELETED && SaveAnswer.of(false, 5, 9, 5) == SaveAnswer.DELETED, "deleted, also with a new one running")
-    check(SaveAnswer.of(false, 5, 0, 0) == SaveAnswer.ALREADY && SaveAnswer.of(false, 5, 9, 4) == SaveAnswer.ALREADY, "an earlier save had cleared it")
 
     // Texts
     check(RouteTrack(RouteKind.RUN).note(30_000) == "0.00 km in 0:30" && RouteTrack.km(999.9) == "0.99 km" && RouteTrack.clock(3_725_000) == "1:02:05", "short texts")

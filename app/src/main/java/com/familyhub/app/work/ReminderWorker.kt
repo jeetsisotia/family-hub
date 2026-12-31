@@ -1,6 +1,5 @@
 package com.familyhub.app.work
 
-import android.app.NotificationManager
 import android.content.Context
 import androidx.core.app.NotificationCompat
 import androidx.work.CoroutineWorker
@@ -12,6 +11,7 @@ import com.familyhub.app.data.remote.Rec
 import com.familyhub.app.health.StepService
 import com.familyhub.app.health.StepTracker
 import com.familyhub.app.ui.modules.AlertItem
+import com.familyhub.app.ui.navigation.NavigationScope
 import com.familyhub.app.data.model.FamilyMember
 import com.familyhub.app.ui.modules.allAlerts
 import com.familyhub.app.ui.modules.daysUntil
@@ -115,11 +115,12 @@ class ReminderWorker(appContext: Context, params: WorkerParameters) : CoroutineW
                 val soon = (allAlerts(data) + profileAlerts(profileData) + memberAlerts(members, user.uid))
                     .filter { daysUntil(it.dateMillis) in -3..3 }
                     .sortedBy { it.dateMillis }
-                if (soon.isNotEmpty()) notifyDue(soon, lease)
-                checkNewAlerts(data, lease)
+                val notificationScope = NavigationScope(user.uid, familyId)
+                if (soon.isNotEmpty()) notifyDue(soon, lease, notificationScope)
+                checkNewAlerts(data, lease, notificationScope)
                 val familyBudget = if (familyId.isBlank()) 0.0 else
                     db.collection("families").document(familyId).get(Source.SERVER).await().getDouble("monthlyBudget") ?: 0.0
-                checkBudgets(data["expenses"].orEmpty(), profileData, familyBudget, lease)
+                checkBudgets(data["expenses"].orEmpty(), profileData, familyBudget, lease, notificationScope)
             }
             Result.success()
         } catch (e: CancellationException) {
@@ -134,12 +135,11 @@ class ReminderWorker(appContext: Context, params: WorkerParameters) : CoroutineW
         return applicationContext.getSharedPreferences("${PREFS}_${AccountScope.key(lease.uid)}", Context.MODE_PRIVATE)
     }
 
-    private fun notifyDue(alerts: List<AlertItem>, lease: AiSession.Lease) {
+    private fun notifyDue(alerts: List<AlertItem>, lease: AiSession.Lease, scope: NavigationScope) {
         com.familyhub.app.money.GmailReader.requireActive(lease)
         val ctx = applicationContext
         if (!Notifier.canPost(ctx)) return
         Notifier.ensureChannels(ctx)
-        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val first = alerts.first()
         fun line(a: AlertItem) = ReminderText.line(a.route, a.title, a.label)
         val lines = alerts.take(6).joinToString("\n") { line(it) }
@@ -148,15 +148,16 @@ class ReminderWorker(appContext: Context, params: WorkerParameters) : CoroutineW
             .setContentTitle("SARAH AI: ${alerts.size} reminder(s)")
             .setContentText(line(first))
             .setStyle(NotificationCompat.BigTextStyle().bigText(lines))
-            .setContentIntent(Notifier.openApp(ctx, "alerts", NOTIFICATION_ID))
+            .setContentIntent(Notifier.openApp(ctx, "alerts", NOTIFICATION_ID, scope))
             .setAutoCancel(true)
             .build()
         com.familyhub.app.money.GmailReader.requireActive(lease)
-        nm.notify(NOTIFICATION_ID, notification)
+        Notifier.postScopedOrGeneric(ctx, scope, Notifier.CH_GENERAL, NOTIFICATION_ID,
+            android.R.drawable.ic_popup_reminder, notification, "Reminder")
     }
 
     /** Warns once a month when spending passes 80% and 100% of the family budget, and when a category budget is used up. */
-    private fun checkBudgets(expenses: List<Rec>, profileData: Rec, familyBudget: Double, lease: AiSession.Lease) {
+    private fun checkBudgets(expenses: List<Rec>, profileData: Rec, familyBudget: Double, lease: AiSession.Lease, scope: NavigationScope) {
         com.familyhub.app.money.GmailReader.requireActive(lease)
         val ctx = applicationContext
         if (!Notifier.canPost(ctx)) return
@@ -197,18 +198,19 @@ class ReminderWorker(appContext: Context, params: WorkerParameters) : CoroutineW
             .setContentTitle("Budget alert")
             .setContentText(messages.first())
             .setStyle(NotificationCompat.BigTextStyle().bigText(messages.joinToString("\n")))
-            .setContentIntent(Notifier.openApp(ctx, "insights", BUDGET_NOTIFICATION_ID))
+            .setContentIntent(Notifier.openApp(ctx, "insights", BUDGET_NOTIFICATION_ID, scope))
             .setAutoCancel(true)
             .build()
         com.familyhub.app.money.GmailReader.requireActive(lease)
-        (ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(BUDGET_NOTIFICATION_ID, n)
+        Notifier.postScopedOrGeneric(ctx, scope, Notifier.CH_GENERAL, BUDGET_NOTIFICATION_ID,
+            android.R.drawable.ic_dialog_alert, n, "Reminder")
     }
 
     /**
      * New bills, card dues, renewals, policy dates and pending actions in SMS and (if connected) Gmail
      * since the last check. Shows one notification that opens the review screen; nothing is added on its own.
      */
-    private suspend fun checkNewAlerts(data: Map<String, List<Rec>>, lease: AiSession.Lease) {
+    private suspend fun checkNewAlerts(data: Map<String, List<Rec>>, lease: AiSession.Lease, scope: NavigationScope) {
         val ctx = applicationContext
         if (!Notifier.canPost(ctx)) return
         val prefs = workerPrefs(lease)
@@ -243,11 +245,12 @@ class ReminderWorker(appContext: Context, params: WorkerParameters) : CoroutineW
             .setContentTitle("${fresh.size} bill(s), renewal(s) or action(s) need you")
             .setContentText(fresh.first().title)
             .setStyle(NotificationCompat.BigTextStyle().bigText(lines + "\nTap to review and add reminders."))
-            .setContentIntent(Notifier.openApp(ctx, "import", ALERTS_NOTIFICATION_ID))
+            .setContentIntent(Notifier.openApp(ctx, "import", ALERTS_NOTIFICATION_ID, scope))
             .setAutoCancel(true)
             .build()
         com.familyhub.app.money.GmailReader.requireActive(lease)
-        (ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(ALERTS_NOTIFICATION_ID, n)
+        Notifier.postScopedOrGeneric(ctx, scope, Notifier.CH_GENERAL, ALERTS_NOTIFICATION_ID,
+            android.R.drawable.ic_popup_reminder, n, "Reminder")
     }
 
 }

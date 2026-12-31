@@ -48,10 +48,12 @@ r = impact.analyse([f"{APP}/ui/money/FinanceHome.kt"], routes, ROOT, None)
 check("widely used FinanceHome widens selection", bool(r["shared"]))
 r = impact.analyse([f"{APP}/ui/money/TransactionUi.kt"], routes, ROOT, None)
 check("foundation file is shared (widened tier)", bool(r["shared"]))
-for shard_check in (("docs/X.md", "e2e=skip"), (f"{APP}/ui/money/InsightsScreen.kt", "e2e=Money"), (f"{APP}/ui/money/FinanceHome.kt", "e2e=all"), (f"{APP}/ui/health/HealthScreen.kt", "e2e=skip"),
+for shard_check in (("docs/X.md", "e2e=skip"), (f"{APP}/ui/money/InsightsScreen.kt", "e2e=Money"), (f"{APP}/ui/money/FinanceHome.kt", "e2e=all"), (f"{APP}/ui/health/HealthScreen.kt", "e2e=Health"),
                     ("app/src/main/res/values/strings.xml", "e2e=all")):
     f = pathlib.Path(tempfile.mkdtemp()) / "c.txt"
     f.write_text(shard_check[0] + "\n")
     out = subprocess.run([sys.executable, str(HERE / "scope.py"), "targeted", str(f), "--base-src", str(same)], capture_output=True, text=True).stdout
     check(f"{shard_check[0].split('/')[-1]} -> {shard_check[1]}", shard_check[1] in out.split(), out.strip().splitlines()[-1:] )
+from selection_guard_test import run as selection_guard
+selection_guard()
 sys.exit(1 if bad else 0)

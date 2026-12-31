@@ -32,6 +32,60 @@ fun main() {
     check("hand-selecting a protected exception writes it", plan.changes.any { it.rec["id"] == "c" })
     check("plan writes only category fields (category, subcategory, confirmed, updatedAt)", plan.changes.all { c -> c.fields.keys.all { it in setOf("category", "subcategory", "categoryConfirmed", "updatedAt") } }, plan.changes.map { it.fields.keys })
     check("each change carries Undo values", plan.changes.all { it.undo.isNotEmpty() })
+    val personal = plan.changes.single { it.rec["id"] == "g" && Ledger.isPersonal(it.rec) }
+    val written = personal.rec + personal.fields
+    val family = written - "_private"
+    fun restore(vararg records: Map<String, Any?>) = Recategorize.safeUndo(listOf(personal), records.toList(), 9L)
+    check("Server review accepts an unchanged row independent of field order",
+        Recategorize.matchesReview(written, written.entries.reversed().associate { it.toPair() }))
+    check("Server review rejects absent or differently scoped records",
+        !Recategorize.matchesReview(written, null) && !Recategorize.matchesReview(written, family))
+    check("Server review rejects unstamped edits and changed versions", listOf(
+        "category" to "Travel", "subcategory" to "Cafe", "amountInr" to 71.0,
+        "categoryConfirmed" to false, "updatedAt" to 6L, "isDeleted" to true
+    ).none { Recategorize.matchesReview(written, written + it) })
+    val future = orig + ("updatedAt" to 50L)
+    check("Category write advances a future revision despite clock skew",
+        Recategorize.forIds(listOf(future), setOf("o"), "Dining", 3L).changes.single().fields["updatedAt"] == 51L)
+    val twins = listOf(family, written)
+    val mine = Ledger.instrumentRouteKey(written)
+    val shared = Ledger.instrumentRouteKey(family)
+    check("Manual category selection keeps only the personal row",
+        Recategorize.forRoutes(twins, setOf(mine), "Travel").changes.single().rec == written)
+    check("Select all includes both scopes with the same ID",
+        Recategorize.forRoutes(twins, setOf(mine, shared), "Travel").count == 2)
+    check("A missing personal selection never falls through to family",
+        Recategorize.forRoutes(listOf(family), setOf(mine), "Travel").skipped == 1)
+    check("Ambiguous selections are skipped",
+        Recategorize.forRoutes(twins + written, setOf(mine), "Travel").skipped == 1)
+    val reviewedRows = Recategorize.forRoutes(twins, setOf(mine, shared), "Travel").changes +
+        List(50) { personal.copy(rec = written + ("id" to "extra$it")) }
+    val progress = Recategorize.CheckedProgress(reviewedRows)
+    var attempts = 0
+    val interrupted = runCatching {
+        progress.applyBatches {
+            if (++attempts == 2) error("offline")
+            setOf(mine)
+        }
+    }
+    check("Interruption stops further writes and preserves the unconfirmed tail",
+        interrupted.isFailure && attempts == 2 && progress.pending == reviewedRows.drop(25))
+    check("Only confirmed scoped rows enter Undo and conflicts stay out of retry",
+        progress.committed.single().rec == written && progress.skipped == 24)
+    val retryProgress = Recategorize.CheckedProgress(progress.pending)
+    retryProgress.applyBatches { batch -> batch.map { Ledger.instrumentRouteKey(it.rec) }.toSet() }
+    check("Reconnect commits only remaining rows across batch boundaries",
+        retryProgress.committed == reviewedRows.drop(25) && retryProgress.pending.isEmpty() && retryProgress.skipped == 0)
+    val restored = restore(written, family).single()
+    check("Undo restores the exact previous fields with a fresh timestamp", restored.first == written &&
+        restored.second == personal.undo + ("updatedAt" to 9L))
+    check("Undo rejects missing, wrong scope and ambiguous records", restore().isEmpty() &&
+        restore(family).isEmpty() && restore(written, written).isEmpty())
+    check("Undo skips later edits, deletions and transfers", listOf(
+        "category" to "Travel", "subcategory" to "Tea", "categoryConfirmed" to false,
+        "updatedAt" to 6L, "isDeleted" to true, "type" to "TRANSFER"
+    ).all { restore(written + it).isEmpty() })
+    check("Undo cannot be replayed", restore(written + restored.second).isEmpty())
     val tot = MR.totals(rows, sel)
     check("selected total is exact paise and skips already-correct", tot.paise == rows.filter { it.key in sel && !it.alreadyCorrect }.sumOf { Ledger.paiseOf(it.rec) }, tot)
     val big = (1..1203).map { t("x$it", "Other", it + 0.07) }
@@ -44,6 +98,13 @@ fun main() {
     val rest = MR.remaining(bigPlan, fresh, "Dining")
     check("Retry after partial failure writes only what is left (nothing twice)", rest.size == 1203 - half.size && rest.none { it.rec["id"] in half }, rest.size)
     val deleted = fresh.map { if (it["id"] == "x700") it + ("isDeleted" to true) else it }
+    check("Retry skips tombstones", MR.remaining(bigPlan, deleted, "Dining").none { it.rec["id"] == "x700" })
+    val newer = fresh.map { if (it["id"] == "x700") it + mapOf("category" to "Travel", "categoryConfirmed" to true) else it }
+    val safeRetry = MR.remaining(bigPlan, newer, "Dining")
+    check("Retry preserves a newer manual choice and still writes unchanged rows",
+        safeRetry == rest.filterNot { it.rec["id"] == "x700" } && safeRetry.size == rest.size - 1)
+    val moved = fresh.map { if (it["id"] == "x700") it + ("_private" to true) else it }
+    check("Retry never follows a transaction into another scope", MR.remaining(bigPlan, moved, "Dining").none { it.rec["id"] == "x700" })
     check("Retry skips an entry deleted meanwhile", MR.remaining(bigPlan, fresh.filter { it["id"] != "x700" }, "Dining").none { it.rec["id"] == "x700" })
     check("transfers and card repayments are not eligible", !MR.eligible(t("t1", "Other", 1.0, type = "TRANSFER")) && !MR.eligible(t("t2", "Other", 1.0, type = "CARD_PAYMENT")))
     check("blank merchant is not eligible", !MR.eligible(t("t3", "Other", 1.0, title = "   ")))

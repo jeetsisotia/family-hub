@@ -9,6 +9,31 @@
     {"id": "privacy", "emoji": "🔒", "title": "Your data stays yours", "text": "SARAH asks before it books, pays or sends anything. It uses free services only, so it won't charge you. Change permissions any time in Settings."}
   ],
   "releases": [
+    {"id": 57, "build": 391, "web": false, "date": "Dec 2026", "title": "Resume category changes", "items": [
+      {"emoji": "🔄", "text": "If your connection drops during a bulk category change, keep the review open and tap Retry when you reconnect. Entries already checked are left alone."}
+    ]},
+    {"id": 56, "build": 389, "web": false, "date": "Dec 2026", "title": "More precise transaction selection", "items": [
+      {"emoji": "✅", "text": "Selecting a personal transaction keeps family entries separate, even if they share an ID."},
+      {"emoji": "🔄", "text": "Manual category moves check online for newer edits. Only confirmed moves appear in Recent changes."}
+    ]},
+    {"id": 55, "build": 388, "web": false, "date": "Dec 2026", "title": "Safer category changes", "items": [
+      {"emoji": "↩️", "text": "Merchant reviews, AI category edits and Undo now check online for newer changes before saving. Reconnect to retry if you are offline."},
+      {"emoji": "🔒", "text": "Recent changes now shows history for your account and family. Older history without account details stays hidden."}
+    ]},
+    {"id": 54, "build": 387, "web": false, "date": "Dec 2026", "title": "Review category changes more easily", "items": [
+      {"emoji": "📱", "text": "Scroll through matching transactions while the review and cancel buttons stay in reach."},
+      {"emoji": "🔄", "text": "When you retry a category change, the app skips transactions that have changed or disappeared from your list."}
+    ]},
+    {"id": 53, "build": 385, "web": false, "date": "Dec 2026", "title": "Clearer updates and easier taps", "items": [
+      {"emoji": "🔄", "text": "You can see when changes are still waiting to sync after your phone loses its connection."},
+      {"emoji": "📊", "text": "Tap a month in an interactive chart to see its details. When the months do not fit, swipe sideways to see more."},
+      {"emoji": "⭐", "text": "Buttons on Home, links in Memories and favourite stars in Agent Hub are easier to tap."}
+    ]},
+    {"id": 52, "build": 382, "web": false, "date": "Jan 2027", "title": "Clearer walk and run recording", "items": [
+      {"emoji": "🔋", "text": "If the phone stops a recording by itself, for example to save battery, the page now says so. You can go on, or save what is there."},
+      {"emoji": "🗑️", "text": "Deleting a recording also takes it out of your workouts if you had already saved it, also without a connection."},
+      {"emoji": "📡", "text": "A device without a GPS receiver now says that it cannot measure a way."}
+    ]},
     {"id": 51, "build": 381, "web": false, "date": "Jan 2027", "title": "Record a walk, run or ride", "items": [
       {"emoji": "🏃", "text": "Record a walk, run or ride with GPS, under Gym & fitness, Plans. It goes on with the screen off. Pause and go on when you like."},
       {"emoji": "📏", "text": "You see the distance, the time and each kilometre. Metres up and down appear if your phone can measure them."},

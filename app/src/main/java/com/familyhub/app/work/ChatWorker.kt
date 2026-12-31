@@ -7,7 +7,6 @@ import android.app.NotificationManager
 import android.content.Context
 import android.os.Build
 import androidx.core.app.NotificationCompat
-import androidx.core.app.NotificationManagerCompat
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -18,6 +17,7 @@ import androidx.work.WorkerParameters
 import com.familyhub.app.data.remote.ChatRepository
 import com.familyhub.app.ui.chat.ChatLocalKeys
 import com.familyhub.app.ui.chat.ChatLocalPreferences
+import com.familyhub.app.ui.navigation.NavigationScope
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -63,14 +63,16 @@ class ChatWorker(appContext: Context, params: WorkerParameters) : CoroutineWorke
 
     override suspend fun doWork(): Result {
         val ctx = applicationContext
-        val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return Result.success()
+        val auth = FirebaseAuth.getInstance()
+        val user = auth.currentUser ?: return Result.success()
+        val uid = user.uid
         if (!Notifier.canPost(ctx)) return Result.success()
         return try {
             val db = FirebaseFirestore.getInstance()
             val me = db.collection("users").document(uid).get().await()
             val familyId = me.getString("activeFamilyId").orEmpty()
             val myName = me.getString("name").orEmpty()
-            if (familyId.isBlank() || FirebaseAuth.getInstance().currentUser?.uid != uid) return Result.success()
+            if (familyId.isBlank() || auth.currentUser !== user) return Result.success()
             val prefs = ChatLocalPreferences.forUid(ctx, uid)
             val marker = seenKey(familyId)
             val since = prefs.getLong(marker, System.currentTimeMillis())
@@ -85,7 +87,7 @@ class ChatWorker(appContext: Context, params: WorkerParameters) : CoroutineWorke
                 val at = (d.get("lastAt") as? Timestamp)?.toDate()?.time ?: 0L
                 // An @mention of me notifies even in a muted chat.
                 val mentioned = myName.isNotBlank() && com.familyhub.app.ui.chat.Mentions.mentions(d.getString("lastText").orEmpty(), myName)
-                if (FirebaseAuth.getInstance().currentUser?.uid != uid) return Result.success()
+                if (auth.currentUser !== user) return Result.success()
                 if (at <= since || d.getString("lastSenderUid") == uid ||
                     (ChatLocalKeys.conversation(familyId, d.id) in muted && !mentioned)) continue
                 newest = maxOf(newest, at)
@@ -102,11 +104,15 @@ class ChatWorker(appContext: Context, params: WorkerParameters) : CoroutineWorke
                     .setContentTitle(title)
                     .setContentText(com.familyhub.app.core.chat.Stickers.preview(d.getString("lastText").orEmpty()).take(120))
                     .setAutoCancel(true)
-                    .setContentIntent(Notifier.openApp(ctx, "chats", d.id.hashCode()))
+                    .setContentIntent(Notifier.openApp(ctx, "chats", d.id.hashCode(), NavigationScope(uid, familyId)))
                     .build()
-                try { NotificationManagerCompat.from(ctx).notify("chat", d.id.hashCode(), n) } catch (e: SecurityException) { }
+                if (auth.currentUser !== user) return Result.success()
+                try {
+                    Notifier.postScopedOrGeneric(ctx, NavigationScope(uid, familyId), if (sos) Notifier.CH_SAFETY else CHANNEL,
+                        d.id.hashCode(), android.R.drawable.sym_action_chat, n, if (sos) "Urgent alert" else "New chat activity", tag = "chat")
+                } catch (e: SecurityException) { }
             }
-            if (FirebaseAuth.getInstance().currentUser?.uid == uid) prefs.edit().putLong(marker, maxOf(newest, since)).apply()
+            if (auth.currentUser === user) prefs.edit().putLong(marker, maxOf(newest, since)).apply()
             Result.success()
         } catch (e: Exception) {
             Result.retry()

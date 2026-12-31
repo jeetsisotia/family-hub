@@ -106,7 +106,9 @@ test('W91 one plain clip, joins, added sound, 60 FPS, changed speed and frames a
  assert.equal(m.prefersExact91(of(one,m.exportPlan(one))),true,'one plain clip: a recording can lose its pictures');
  assert.equal(m.prefersExact91(planOf(two())),true,'a join');assert.equal(m.prefersExact91(of(one,m.exportPlan(one),{fps:60})),true,'60 FPS');
  const slow=m.editClip(one,'a',{speed:.5});assert.equal(m.prefersExact91(of(slow,m.steadySpeedExportPlan90(slow))),true,'speed');
- const join=planOf(two());for(const extra of [{offline52:true},{stream54:true},{requirePowerEfficient:true}])assert.equal(m.prefersExact91({...join,...extra}),false);
+ const join=planOf(two());for(const extra of [{offline52:true},{requirePowerEfficient:true}])assert.equal(m.prefersExact91({...join,...extra}),false);
+ assert.equal(m.prefersExact91({...join,stream54:true}),true,'over 60 seconds');
+ assert.match(m.lostPictures99(2245,75),/ 5 of 2250 pictures are missing/);assert.equal(m.lostPictures99(2249,75),'');assert.equal(m.lostPictures99(2251,75),'');assert.match(m.lostPictures99(118,2,60),/ 2 of 120 /);
  assert.equal(m.prefersExact91({width:3840,height:2160}),true);assert.equal(m.prefersExact91({width:1920,height:1080}),true);
 });
 test('W91 exact rendering never changes the format, and falls back once to the checked recorder',async()=>{
@@ -126,4 +128,77 @@ test('W91 exact rendering never changes the format, and falls back once to the c
  assert.deepEqual((await run({fail:true})).calls,['video/mp4','realtime']);
  const both=await run({fail:true,late:true});assert.deepEqual(both.calls,['video/mp4','realtime'],'no second exact attempt');assert.match(both.error,/Too slow.*decode failed/);
  const stopped=await run({cancel:true});assert.deepEqual(stopped.calls,['video/mp4']);assert.equal(stopped.error,'cancelled');
+});
+
+
+test('W100 verified frame-loss count is not replaced by the slower average and is retained for queued exports',()=>{
+ const notice=m.exportPictureNotice100,loss=m.lostPictures99(2100,75);
+ assert.match(notice({lost99:loss,rate93:28},30),/150 of 2250 pictures are missing.*28 of the 30 pictures a second/);
+ assert.equal(notice({lost99:m.lostPictures99(2245,75)},30),m.lostPictures99(2245,75));
+ assert.match(notice({lost99:m.lostPictures99(118,2,60)},60),/2 of 120/);
+ assert.equal(notice({preferredExact91:true}), '');
+ assert.match(script,/j\.pictureNotice100=editorCore\.exportPictureNotice100\(r,plan\.fps\?\?30\)/);
+ assert.match(script,/notice\.textContent=j\.pictureNotice100\.trim\(\)/);
+ assert.match(script,/j\.actualFormat100=r\.ext\.toUpperCase\(\)/);
+ assert.match(script,/j\.actualFormat100\?\?j\.choice\.mime/);
+ assert.match(script,/\+editorCore\.exportPictureNotice100\(r,plan\.fps\?\?30\)/);
+});
+
+// W103: instrument the actual renderer, including the ordered-frame path.
+// This tests lifetimes independently of a browser's garbage collector.
+test('W103 exact rendering releases 4K resources before verification and retains only the verified disk result',async()=>{
+ const run=async(failAt=null)=>{
+  const frames=[],videos=[],readers=[],outgoing=[],layers=[],releases=[],events=[];
+  const src=i=>({id:String(i),width:3840,height:2160,duration:3});
+  const segments=[0,1].map(i=>({projectEnd:i+1,clip:{source:src(i),start:0,end:1,visualEffects:i?{dissolve:.4}:null,visualLayers:[{moving:true}]}}));
+  const plan={width:3840,height:2160,segments,stream54:true,offlineAudio53:false};
+  const disk={closed:0,dispose:async()=>{disk.closed++;events.push('disk');}};
+  let out,draws=0,verification=0;
+  const mod={
+   openPictures97:async()=>({matrix:[],file:{}}),
+   pictureReader97:()=>{const reader={closed:0,at:async()=>({colorSpace:{}}),close:()=>{reader.closed++;if(failAt==='close'&&readers.length===1)throw Error('reader close failed');}};readers.push(reader);return reader;},
+   upright97:()=>{const frame={width:3840,height:2160};frames.push(frame);return frame;},
+   encodeOffline52:async(_plan,{sink,draw})=>{assert.equal(sink,disk);for(const index of [0,1]){const frame=await draw({index,sourceTime:.1,timestamp:index*1e6,duration:33333});assert.equal(frame,out);assert.equal(frame.width,3840);}return {blob:'exact'};}
+  };
+  const verifyReleased=()=>{
+    assert.ok(videos.length>0&&videos.every(v=>v.closed===1),'all source players unloaded before verification');
+    assert.ok(readers.length>0&&readers.every(r=>r.closed===1),'all ordered readers closed before verification');
+    assert.ok(outgoing.length>0&&outgoing.every(r=>r.closed===1),'outgoing dissolve released before verification');
+    assert.ok(layers.length>0&&layers.every(r=>r.closed===1),'moving layer resources released before verification');
+    assert.ok(frames.every(f=>f.width===1&&f.height===1),'temporary upright frames released');
+    assert.deepEqual([out.width,out.height],[1,1],'full-size destination released');
+    assert.equal(disk.closed,0,'retain exact encoded file until verified');
+  };
+  const ctx={
+   editorCore:{validateRecordingSize51(){},isMovingVisualLayer:l=>l.moving,EXPORT54_LIMITS:{bytes:256}},
+   loadMod:()=>Promise.resolve(mod),loadStorage:()=>Promise.resolve({waitForStorage54:async()=>{},openDiskExport54:async()=>disk}),
+   exportExact92:false,liveLayers95:null,resultCleanup54:Promise.resolve(),
+   document:{hidden:false,createElement:kind=>{if(kind==='canvas')return out={width:0,height:0};const video={closed:0};videos.push(video);return video;}},
+   openLayers95:()=>{const resource={closed:0,at:async()=>{},close:()=>resource.closed++};layers.push(resource);return resource;},
+   liveDissolve95:async()=>{const frame={closed:0,close:()=>frame.closed++};outgoing.push(frame);return {frames:[frame],at:async()=>{if(failAt==='transition')throw Error('transition failed');}};},
+   sources:new Map(segments.map(s=>[s.clip.source.id,{url:s.clip.source.id,file:{}}])),
+   canColour:true,unload:video=>video.closed++,
+   offlineDecodeStep75:async(_name,_signal,work)=>work(),loadVideo:async video=>Object.assign(video,{videoWidth:3840,videoHeight:2160,duration:3}),
+   pictureTimes92:async()=>null,inFrame92:t=>t,seekVideo:async(video,at)=>{if(failAt==='seek')throw Error('seek failed');video.currentTime=at;},rightPicture92:async()=>{},
+   acquireDecoderFrame81:async video=>({source:video,release:()=>releases.push('decoded')}),
+   samePicture97:()=>({average:0,worst:0}),signalCheck:s=>{if(s.aborted)throw Error('cancelled');},errorText:e=>e.message,
+   drawFrame:(_frame,destination)=>{assert.equal(destination.width,3840);draws++;return true;},
+   verifyContainer55:async()=>{verifyReleased();verification++;if(failAt==='verify')throw Error('verification failed');return {ok:true};},
+   verifyOfflineDecode75:async()=>{verifyReleased();verification++;}
+  };
+  const exactCode=script.slice(script.indexOf('async function recordExact97('),script.indexOf('async function probeEncoder51(')).replace("import('./video-offline-export.mjs')",'loadMod()').replace("import('./video-export-storage.mjs')",'loadStorage()');
+  runInNewContext(exactCode,ctx);
+  let result,error;
+  try{result=await ctx.recordExact97(plan,'video/mp4',new AbortController().signal,()=>{},{read:0,compared:0,average:0,worst:0,why:null});}catch(e){error=e;}
+  await ctx.resultCleanup54;
+  return {result,error,disk,frames,videos,readers,outgoing,layers,out,draws,verification,events,ctx};
+ };
+ const good=await run();assert.equal(good.error,undefined);assert.equal(good.draws,2);assert.equal(good.verification,2);assert.equal(good.disk.closed,0);assert.equal(good.ctx.exportExact92,false);
+ await good.result.release();assert.equal(good.disk.closed,1);
+ const rejected=await run('verify');assert.match(rejected.error.message,/verification failed/);assert.equal(rejected.verification,1);assert.equal(rejected.result,undefined);assert.equal(rejected.disk.closed,1);
+ for(const failAt of ['seek','transition','close']){
+   const bad=await run(failAt);assert.match(bad.error.message,new RegExp(failAt+'.*failed'));assert.equal(bad.verification,0);assert.equal(bad.result,undefined);assert.equal(bad.disk.closed,1);
+   assert.ok(bad.frames.length&&bad.frames.every(f=>f.width===1&&f.height===1),'release upright frame if '+failAt+' fails');
+   assert.ok(bad.videos.every(v=>v.closed===1));assert.ok(bad.readers.every(r=>r.closed===1));assert.ok(bad.outgoing.every(r=>r.closed===1));assert.ok(bad.layers.every(r=>r.closed===1));assert.deepEqual([bad.out.width,bad.out.height],[1,1]);assert.equal(bad.ctx.exportExact92,false);
+ }
 });

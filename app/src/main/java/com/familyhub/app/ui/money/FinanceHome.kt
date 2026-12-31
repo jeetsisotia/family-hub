@@ -193,15 +193,19 @@ internal fun TransactionDetails(env: AppEnv, opened: Rec, all: List<Rec>, onDism
     fun refused(e: Exception) {
         val msg = "Could not delete: " + (e.message?.takeIf { it.isNotBlank() } ?: "the server refused the change.") + " Nothing was removed."
         deleting = false; deletePending = false; changedMeanwhile = e is com.familyhub.app.money.LoanPayments.ChangedMeanwhile
-        if (sheetGone) android.widget.Toast.makeText(ctx, "Delete was not accepted: " + msg.removePrefix("Could not delete: "), android.widget.Toast.LENGTH_LONG).show()
-        else deleteError = msg
+        deleteError = msg
     }
     fun runDelete() {
         if (deleting || deletePending) return   // one delete at a time: no duplicate retry while one is in flight
         deleting = true; deleteError = null
         // Remembered on the phone until the server answers, so a refusal that arrives after the app was killed is still reported.
         val marker = PendingDeletes.Item(env.familyId, env.uid, rec["id"] as? String ?: "", rec[com.familyhub.app.data.remote.PRIVATE_FLAG] == true, rec.str("title"))
-        if (marker.docId.isNotEmpty()) PendingDeletes.add(ctx, marker)
+        if (marker.docId.isEmpty() || !PendingDeletes.add(ctx, marker)) {
+            deleting = false
+            deleteError = "This delete is already being checked. Close the sheet and wait for its result."
+            changedMeanwhile = true
+            return
+        }
         // runCatching keeps a refusal inside the result: a failed async would otherwise cancel the whole screen scope.
         val write = env.scope.async { runCatching { env.repo.setFieldScoped(env.familyId, env.uid, "expenses", rec, "isDeleted", true) } }
         env.scope.launch {
@@ -218,10 +222,12 @@ internal fun TransactionDetails(env: AppEnv, opened: Rec, all: List<Rec>, onDism
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                PendingDeletes.remove(ctx, marker)   // answered (refused): reported below, nothing left to reconcile
-                refused(e)
+                if (sheetGone || !confirmDelete) {
+                    deleting = false; deletePending = false
+                    PendingDeletes.markRefused(ctx, marker)
+                } else { PendingDeletes.remove(ctx, marker); refused(e) }
             }
-        }
+        }.invokeOnCompletion { PendingDeletes.release(marker) }
     }
     if (confirmDelete) {
         GlassDialog(
@@ -346,7 +352,7 @@ internal fun TransactionDetails(env: AppEnv, opened: Rec, all: List<Rec>, onDism
         onEdit = { onDismiss(); onEdit(rec) },
         onSet = { r, f -> env.scope.launch { try { env.repo.setFieldsScoped(env.familyId, env.uid, "expenses", r, f) } catch (e: Exception) { android.widget.Toast.makeText(ctx, "Not saved: " + (e.message ?: "try again"), android.widget.Toast.LENGTH_LONG).show() } } },
         // D08: the EMI link changes the bank payment and the entry it replaces together, in one batch.
-        writeMany = { changes -> env.repo.setFieldsMany(env.familyId, env.uid, "expenses", changes) },
+        writeMany = { changes -> env.repo.commitReviewedCategories(env.familyId, env.uid, changes) },
         onSetMany = { changes ->
             env.scope.launch {
                 try { env.repo.setFieldsMany(env.familyId, env.uid, "expenses", changes) }
@@ -422,7 +428,6 @@ internal fun TransactionDetails(env: AppEnv, opened: Rec, all: List<Rec>, onDism
 @Composable
 fun FinanceDashboard(env: AppEnv) {
     val context = LocalContext.current
-    PendingDeleteNotices(env.uid)
     val familyView by Space.family
     var offset by rememberSaveable { mutableIntStateOf(0) }
     var adding by remember { mutableStateOf(false) }
@@ -636,11 +641,11 @@ fun TransactionsScreen(
     }
     var adding by remember { mutableStateOf(false) }
     var source by rememberSaveable { mutableStateOf(if (preset == "untagged") UNTAGGED else "") }
-    var selected by remember { mutableStateOf(setOf<String>()) }
-    var pickFor by remember { mutableStateOf(false) }
-    var pickPaid by remember { mutableStateOf(false) }
-    var plan by remember { mutableStateOf<Pair<com.familyhub.app.money.Recategorize.Plan, String>?>(null) }
-    var lastChange by remember { mutableStateOf<Long?>(null) }
+    var selected by remember(env.uid, env.familyId, familyView) { mutableStateOf(setOf<String>()) }
+    var pickFor by remember(env.uid, env.familyId, familyView) { mutableStateOf(false) }
+    var pickPaid by remember(env.uid, env.familyId, familyView) { mutableStateOf(false) }
+    var plan by remember(env.uid, env.familyId, familyView) { mutableStateOf<Pair<com.familyhub.app.money.Recategorize.Plan, String>?>(null) }
+    var lastChange by remember(env.uid, env.familyId) { mutableStateOf<Long?>(null) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val selecting = selected.isNotEmpty()
     androidx.activity.compose.BackHandler(enabled = selecting) { selected = emptySet() }
@@ -726,9 +731,9 @@ fun TransactionsScreen(
     Column(modifier = Modifier.fillMaxSize()) {
         if (selecting) {
             ScreenTopBar(title = "${selected.size} selected", onBack = { selected = emptySet() }, compact = true) {
-                TextButton(onClick = { selected = selected + list.map { it.str("id") } }) { Text("All") }
+                TextButton(onClick = { selected = selected + list.map { Ledger.instrumentRouteKey(it) } }) { Text("All") }
                 TextButton(onClick = { pickPaid = true }) { Text("Paid from") }
-                TextButton(onClick = { tagAction = (expenses.filter { it.str("id") in selected } to null) }) { Text("Tag") }
+                TextButton(onClick = { tagAction = (expenses.filter { Ledger.instrumentRouteKey(it) in selected } to null) }) { Text("Tag") }
                 TextButton(onClick = { pickFor = true }) { Text("Category", fontWeight = FontWeight.SemiBold) }
             }
         } else ScreenTopBar(title = "Transactions", onBack = env.onBack, compact = true) {
@@ -835,7 +840,7 @@ fun TransactionsScreen(
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
                         Text("Category changed.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                         TextButton(onClick = {
-                            CategoryAudit.list(ctx).firstOrNull { it.at == at }?.let { undoCategoryChange(env, ctx, it) }
+                            CategoryAudit.list(ctx, CategoryAudit.key(env.uid, env.familyId)).firstOrNull { it.at == at }?.let { undoCategoryChange(env, ctx, it) }
                             lastChange = null
                         }) { Text("Undo") }
                     }
@@ -896,7 +901,7 @@ fun TransactionsScreen(
                     GlassCard(modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(vertical = 2.dp)) {
                             rows.forEach { r ->
-                                val id = r.str("id")
+                                val id = Ledger.instrumentRouteKey(r)
                                 TxLine(
                                     r, items,
                                     selected = if (selecting) id in selected else null,
@@ -934,7 +939,7 @@ fun TransactionsScreen(
     }
     if (pickPaid) {
         val scopeP = rememberCoroutineScope()
-        val recs = expenses.filter { it.str("id") in selected && it.str("type") != "TRANSFER" }
+        val recs = expenses.filter { Ledger.instrumentRouteKey(it) in selected && it.str("type") != "TRANSFER" }
         val spaces = recs.map { it[PRIVATE_FLAG] == true }.distinct()
         val funding = env.data["items"].orEmpty().filter { (it[PRIVATE_FLAG] == true) == spaces.singleOrNull() }
         GlassDialog(
@@ -953,12 +958,12 @@ fun TransactionsScreen(
     }
     if (pickFor) CategoryPickerDialog(env, kind, "Move ${selected.size} to…", { pickFor = false }) { cat ->
         pickFor = false
-        plan = com.familyhub.app.money.Recategorize.forIds(expenses, selected, cat) to cat
+        plan = com.familyhub.app.money.Recategorize.forRoutes(expenses, selected, cat) to cat
     }
     plan?.let { (p, cat) ->
-        ConfirmCategoryPlan(p, cat, { plan = null }) {
-            plan = null
-            applyCategoryPlan(env, ctx, p, "${p.count} to $cat") { at -> if (at != null) { lastChange = at; selected = emptySet() } }
+        ConfirmCategoryPlan(env, p, cat, { plan = null }) { at, saved ->
+            lastChange = at
+            selected = selected - saved
         }
     }
     if (tagsOpen) {
@@ -1124,6 +1129,7 @@ fun TransactionForm(
 
     merchantReview?.let { (r, c) ->
         MerchantCategoryReview(
+            auditKey = CategoryAudit.key(env.uid, env.familyId),
             original = r, originalSaved = true, category = c, all = env.data["expenses"].orEmpty(), categoryItems = items,
             canRemember = true,
             onRemember = { m, cat ->
@@ -1132,7 +1138,7 @@ fun TransactionForm(
                     catch (e: Exception) { android.widget.Toast.makeText(appContext, "Rule not saved: " + (e.message ?: "try again"), android.widget.Toast.LENGTH_LONG).show() }
                 }
             },
-            write = { changes -> env.repo.setFieldsMany(env.familyId, env.uid, "expenses", changes) },
+            write = { changes -> env.repo.commitReviewedCategories(env.familyId, env.uid, changes) },
             onDone = { merchantReview = null; onDismiss() }
         )
         return

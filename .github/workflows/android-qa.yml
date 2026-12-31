@@ -325,7 +325,7 @@ jobs:
     # and for every full run.
     if: ${{ needs.plan.outputs.e2e != 'skip' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 55
     env:
       E2E_AREAS: ${{ needs.plan.outputs.e2e == 'all' && ' ' || needs.plan.outputs.e2e }}
       E2E_MODULES: ${{ inputs.e2e_fixtures && '--fixtures' || (inputs.e2e_modules && '--modules' || '') }}

@@ -27,6 +27,7 @@ import com.familyhub.app.data.remote.PRIVATE_FLAG
 import com.familyhub.app.data.remote.Rec
 import com.familyhub.app.money.FinanceMonth
 import com.familyhub.app.money.Recategorize
+import com.familyhub.app.money.Ledger
 import com.familyhub.app.ui.AppEnv
 import com.familyhub.app.ui.modules.bool
 import com.familyhub.app.ui.modules.lng
@@ -41,64 +42,72 @@ import java.util.Locale
 
 /**
  * A record of each bulk category change, kept on this phone (last 20), so it can be checked and undone.
- * Undo only puts back entries that still have the category the change gave them, so a later edit is never
- * overwritten.
+ * Undo checks the exact scoped version in the local snapshot before writing.
  */
 object CategoryAudit {
     private const val PREFS = "category_audit"
-    private const val KEY = "log"
+    // Legacy logs lack ownership and version information. Never assign them to the next sign-in.
+    fun key(uid: String, familyId: String) = "log:${uid.length}:$uid:$familyId"
     private const val KEEP = 20
 
     data class Entry(val at: Long, val label: String, val count: Int, val undone: Boolean, val json: JSONObject)
 
-    fun list(ctx: Context): List<Entry> = try {
-        val arr = JSONArray(ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, "[]"))
+    fun list(ctx: Context, key: String): List<Entry> = try {
+        val arr = JSONArray(ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(key, "[]"))
         (0 until arr.length()).map { i ->
             val o = arr.getJSONObject(i)
             Entry(o.getLong("at"), o.getString("label"), o.getJSONArray("rows").length(), o.optBoolean("undone"), o)
         }.sortedByDescending { it.at }
     } catch (_: Exception) { emptyList() }
 
-    private fun save(ctx: Context, entries: List<JSONObject>) {
+    private fun save(ctx: Context, key: String, entries: List<JSONObject>) {
         val arr = JSONArray()
         entries.sortedByDescending { it.getLong("at") }.take(KEEP).forEach { arr.put(it) }
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, arr.toString()).apply()
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(key, arr.toString()).apply()
     }
 
-    fun add(ctx: Context, label: String, plan: Recategorize.Plan): Long {
-        val at = System.currentTimeMillis()
+    fun add(ctx: Context, key: String, label: String, plan: Recategorize.Plan, cardId: String? = null): Long {
+        val previous = list(ctx, key)
+        val at = maxOf(System.currentTimeMillis(), (previous.firstOrNull()?.at ?: 0L) + 1)
         val rows = JSONArray()
         plan.changes.forEach { c ->
             rows.put(JSONObject().apply {
                 put("id", c.rec["id"] as? String)
                 put("private", c.rec[PRIVATE_FLAG] == true)
                 put("set", c.fields["category"] as? String)
+                put("stamp", c.fields["updatedAt"])
+                put("oldConfirmed", c.undo["categoryConfirmed"] ?: JSONObject.NULL)
                 put("oldCategory", c.undo["category"] ?: JSONObject.NULL)
                 put("oldSub", c.undo["subcategory"] ?: JSONObject.NULL)
             })
         }
         val o = JSONObject().put("at", at).put("label", label).put("rows", rows)
-        save(ctx, list(ctx).map { it.json } + o)
+        if (cardId != null) o.put("cardId", cardId)
+        save(ctx, key, previous.map { it.json } + o)
         return at
     }
 
-    fun markUndone(ctx: Context, at: Long) {
-        save(ctx, list(ctx).map { if (it.at == at) it.json.put("undone", true) else it.json })
+    fun markUndone(ctx: Context, key: String, at: Long) {
+        save(ctx, key, list(ctx, key).map { if (it.at == at) it.json.put("undone", true) else it.json })
     }
 
     /** The changes that put an entry back, for records that still carry the category this change set. */
     fun undoChanges(entry: Entry, current: List<Rec>): List<Pair<Rec, Map<String, Any?>>> {
-        val byId = current.associateBy { it.str("id") }
+        if (entry.undone) return emptyList()
         val rows = entry.json.getJSONArray("rows")
-        val now = System.currentTimeMillis()
-        return (0 until rows.length()).mapNotNull { i ->
+        val changes = (0 until rows.length()).mapNotNull { i ->
             val row = rows.getJSONObject(i)
-            val rec = byId[row.optString("id")] ?: return@mapNotNull null
-            if (!FinanceMonth.normName(rec.str("category")).equals(FinanceMonth.normName(row.optString("set")))) return@mapNotNull null
-            val old = if (row.isNull("oldCategory")) "" else row.optString("oldCategory")
-            val sub = if (row.isNull("oldSub")) "None" else row.optString("oldSub")
-            rec to mapOf("category" to old, "subcategory" to sub, "updatedAt" to now)
+            if (!row.has("stamp") || !row.has("private")) return@mapNotNull null
+            Recategorize.Change(
+                mapOf("id" to row.optString("id"), PRIVATE_FLAG to row.getBoolean("private")),
+                mapOf("category" to row.getString("set"), "subcategory" to "None",
+                    "categoryConfirmed" to true, "updatedAt" to row.getLong("stamp")),
+                mapOf("category" to (row.opt("oldCategory") as? String),
+                    "subcategory" to (row.opt("oldSub") as? String),
+                    "categoryConfirmed" to (row.opt("oldConfirmed") as? Boolean))
+            )
         }
+        return Recategorize.safeUndo(changes, current)
     }
 }
 
@@ -118,7 +127,7 @@ fun applyCategoryPlan(env: AppEnv, ctx: Context, plan: Recategorize.Plan, label:
         Toast.makeText(ctx, "Finance editing is turned off for you. Ask a family admin.", Toast.LENGTH_LONG).show()
         onDone(null); return
     }
-    val at = CategoryAudit.add(ctx, label, plan)
+    val at = CategoryAudit.add(ctx, CategoryAudit.key(env.uid, env.familyId), label, plan)
     onDone(at)
     val app = ctx.applicationContext
     env.scope.launch {
@@ -132,18 +141,26 @@ fun applyCategoryPlan(env: AppEnv, ctx: Context, plan: Recategorize.Plan, label:
 }
 
 /** Undoes one logged change. */
-fun undoCategoryChange(env: AppEnv, ctx: Context, entry: CategoryAudit.Entry) {
+fun undoCategoryChange(env: AppEnv, ctx: Context, entry: CategoryAudit.Entry, finished: () -> Unit = {}) {
+    val key = CategoryAudit.key(env.uid, env.familyId)
+    if (!canEditMoney(env) || CategoryAudit.list(ctx, key).none { it.at == entry.at && !it.undone && it.json.toString() == entry.json.toString() }) {
+        finished()
+        return
+    }
     val changes = CategoryAudit.undoChanges(entry, env.data["expenses"].orEmpty())
-    CategoryAudit.markUndone(ctx, entry.at)
-    if (changes.isEmpty()) { Toast.makeText(ctx, "Nothing to undo: those entries were changed again since.", Toast.LENGTH_LONG).show(); return }
+    if (changes.isEmpty()) { Toast.makeText(ctx, "Nothing to undo: entries changed or are unavailable.", Toast.LENGTH_LONG).show(); finished(); return }
     val app = ctx.applicationContext
     env.scope.launch {
         try {
-            val n = env.repo.setFieldsMany(env.familyId, env.uid, "expenses", changes)
-            Toast.makeText(app, "Put back $n ${if (n == 1) "transaction" else "transactions"}.", Toast.LENGTH_SHORT).show()
+            var n = 0
+            for (batch in changes.chunked(Recategorize.CHECKED_BATCH)) {
+                n += env.repo.commitReviewedCategories(env.familyId, env.uid, batch).size
+            }
+            if (n == entry.count) CategoryAudit.markUndone(app, key, entry.at)
+            Toast.makeText(app, "Put back $n of ${entry.count}." + if (n < entry.count) " Skipped changed or unavailable transactions." else "", Toast.LENGTH_SHORT).show()
         } catch (e: Exception) {
-            Toast.makeText(app, "Undo failed: ${e.message?.take(80)}", Toast.LENGTH_LONG).show()
-        }
+            Toast.makeText(app, "Undo incomplete. Check Finance before retrying. ${e.message?.take(60)}", Toast.LENGTH_LONG).show()
+        } finally { finished() }
     }
 }
 
@@ -248,20 +265,68 @@ fun CategoryPickerSheet(
 
 /** "Move 12 transactions to Dining?" with what is left alone. */
 @Composable
-fun ConfirmCategoryPlan(plan: Recategorize.Plan, target: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+fun ConfirmCategoryPlan(env: AppEnv, plan: Recategorize.Plan, target: String, onDismiss: () -> Unit,
+                        onSaved: (Long, Set<String>) -> Unit): Unit = key(plan, target, env.uid, env.familyId) {
+    val sync by com.familyhub.app.data.remote.SyncStatus.flow.collectAsState()
+    var pending by remember { mutableStateOf(plan.changes) }
+    var moved by remember { mutableIntStateOf(0) }
+    var conflicts by remember { mutableIntStateOf(0) }
+    var paused by remember { mutableStateOf(false) }
+    val app = LocalContext.current.applicationContext
+    val saveScope = rememberCoroutineScope()
+    var busy by remember(plan, env.uid, env.familyId) { mutableStateOf(false) }
+    fun save() {
+        if (busy || !sync.online) return
+        if (!canEditMoney(env)) {
+            Toast.makeText(app, "Finance editing is turned off.", Toast.LENGTH_LONG).show()
+            return
+        }
+        busy = true
+        val key = CategoryAudit.key(env.uid, env.familyId)
+        saveScope.launch {
+            val progress = Recategorize.CheckedProgress(pending)
+            val committed = progress.committed
+            var auditAt: Long? = null
+            try {
+                progress.applyBatches { batch ->
+                    env.repo.commitReviewedCategories(env.familyId, env.uid, batch.map { it.rec to it.fields })
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                paused = true
+            } finally {
+                busy = false
+                if (committed.isNotEmpty()) {
+                    auditAt = CategoryAudit.add(app, key, "${committed.size} to $target", Recategorize.Plan(committed, 0))
+                }
+            }
+            pending = progress.pending
+            moved += committed.size
+            conflicts += progress.skipped
+            auditAt?.let { onSaved(it, committed.map { c -> Ledger.instrumentRouteKey(c.rec) }.toSet()) }
+            if (pending.isEmpty()) {
+                val detail = if (conflicts > 0) " $conflicts changed or unavailable entries skipped." else ""
+                Toast.makeText(app, "Moved $moved of ${plan.count}.$detail", Toast.LENGTH_LONG).show()
+                onDismiss()
+            }
+        }
+    }
     GlassDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (plan.count == 0) "Nothing to change" else "Move ${plan.count} ${if (plan.count == 1) "transaction" else "transactions"} to $target?") },
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text(if (plan.count == 0) "Nothing to change" else if (paused) "Finish moving to $target?" else "Move ${plan.count} ${if (plan.count == 1) "transaction" else "transactions"} to $target?") },
         text = {
             Text(
                 buildString {
-                    if (plan.count > 0) append("Only the category changes. Amounts, dates, accounts, notes and receipts stay as they are. Totals, budgets and Insights update at once. You can undo this from Finance → Categories → Recent changes.")
+                    if (paused) append("$moved moved, $conflicts skipped, ${pending.size} unconfirmed. Check your connection and permissions. Retry checks only unconfirmed entries.\n\n")
+                    if (!sync.online && plan.count > 0) append("Reconnect to continue.\n\n")
+                    if (plan.count > 0) append("We check online and skip entries that have changed. Only the category changes. You can undo this from Finance → Categories → Recent changes.")
                     if (plan.skipped > 0) append("\n\n${plan.skipped} left as they are (already in $target, deleted, or a transfer or card payment).")
                 }
             )
         },
-        confirmButton = { if (plan.count > 0) TextButton(onClick = onConfirm) { Text("Move ${plan.count}", fontWeight = FontWeight.Bold) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(if (plan.count > 0) "Cancel" else "OK") } }
+        confirmButton = { if (plan.count > 0) TextButton(enabled = !busy && sync.online, onClick = { save() }) { Text(if (busy) "Saving…" else if (paused) "Retry ${pending.size}" else "Move ${plan.count}", fontWeight = FontWeight.Bold) } },
+        dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text(if (paused) "Close" else if (plan.count > 0) "Cancel" else "OK") } }
     )
 }
 
@@ -271,13 +336,12 @@ fun ConfirmCategoryPlan(plan: Recategorize.Plan, target: String, onDismiss: () -
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ApplyToExistingSheet(env: AppEnv, category: String, kind: FinanceMonth.Kind, onDismiss: () -> Unit) {
-    val ctx = LocalContext.current
     val expenses = env.data["expenses"].orEmpty()
     var query by remember { mutableStateOf("") }
     var onlyUncat by remember { mutableStateOf(true) }
     var period by remember { mutableStateOf("All time") }
-    var picked by remember { mutableStateOf(setOf<String>()) }
-    var confirm by remember { mutableStateOf<Recategorize.Plan?>(null) }
+    var picked by remember(env.uid, env.familyId, category, kind) { mutableStateOf(setOf<String>()) }
+    var confirm by remember(env.uid, env.familyId, category, kind) { mutableStateOf<Recategorize.Plan?>(null) }
     val now = remember { System.currentTimeMillis() }
     val range = when (period) {
         "This month" -> FinanceMonth.month(now)
@@ -286,6 +350,7 @@ fun ApplyToExistingSheet(env: AppEnv, category: String, kind: FinanceMonth.Kind,
     }
     val shown = remember(expenses, query, onlyUncat, period, kind, category) {
         Recategorize.eligible(expenses, kind, range.from, range.to, query, onlyUncat, exclude = category)
+            .distinctBy { Ledger.instrumentRouteKey(it) }
     }
     val fmt = remember { SimpleDateFormat("d MMM yyyy", Locale.getDefault()) }
     GlassBottomSheet(onDismissRequest = onDismiss) {
@@ -307,13 +372,13 @@ fun ApplyToExistingSheet(env: AppEnv, category: String, kind: FinanceMonth.Kind,
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("${shown.size} shown · ${picked.size} selected", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                TextButton(onClick = { picked = picked + shown.map { it.str("id") } }, enabled = shown.isNotEmpty()) { Text("Select all shown") }
+                TextButton(onClick = { picked = picked + shown.map { Ledger.instrumentRouteKey(it) } }, enabled = shown.isNotEmpty()) { Text("Select all shown") }
                 if (picked.isNotEmpty()) TextButton(onClick = { picked = emptySet() }) { Text("Clear") }
             }
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 380.dp)) {
                 if (shown.isEmpty()) item { Text("No matching transactions.", Modifier.padding(16.dp)) }
-                items(shown, key = { it.str("id") }) { r ->
-                    val id = r.str("id")
+                items(shown, key = { Ledger.instrumentRouteKey(it) }) { r ->
+                    val id = Ledger.instrumentRouteKey(r)
                     Row(
                         Modifier.fillMaxWidth().clickable { picked = if (id in picked) picked - id else picked + id }.padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -332,16 +397,16 @@ fun ApplyToExistingSheet(env: AppEnv, category: String, kind: FinanceMonth.Kind,
                 }
             }
             Button(
-                onClick = { confirm = Recategorize.forIds(expenses, picked, category) },
+                onClick = { confirm = Recategorize.forRoutes(expenses, picked, category) },
                 enabled = picked.isNotEmpty(),
                 modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)
             ) { Text(if (picked.isEmpty()) "Select transactions" else "Apply to ${picked.size}") }
         }
     }
     confirm?.let { p ->
-        ConfirmCategoryPlan(p, category, { confirm = null }) {
-            confirm = null
-            applyCategoryPlan(env, ctx, p, "${p.count} to $category") { if (it != null) onDismiss() }
+        ConfirmCategoryPlan(env, p, category, { confirm = null }) { _, saved ->
+            picked = picked - saved
+            if (picked.isEmpty()) onDismiss()
         }
     }
 }
@@ -351,7 +416,9 @@ fun ApplyToExistingSheet(env: AppEnv, category: String, kind: FinanceMonth.Kind,
 fun RecentCategoryChanges(env: AppEnv) {
     val ctx = LocalContext.current
     var tick by remember { mutableIntStateOf(0) }
-    val log = remember(tick) { CategoryAudit.list(ctx) }
+    val key = CategoryAudit.key(env.uid, env.familyId)
+    var busy by remember(key) { mutableStateOf(false) }
+    val log = remember(key, tick) { CategoryAudit.list(ctx, key) }
     val fmt = remember { SimpleDateFormat("d MMM, h:mm a", Locale.getDefault()) }
     if (log.isEmpty()) {
         Text("No bulk changes yet.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(12.dp)); return
@@ -363,7 +430,12 @@ fun RecentCategoryChanges(env: AppEnv) {
                     Text("Moved " + e.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(fmt.format(Date(e.at)) + if (e.undone) " · undone" else "", style = MaterialTheme.typography.bodySmall)
                 }
-                if (!e.undone) TextButton(onClick = { undoCategoryChange(env, ctx, e); tick++ }) { Text("Undo") }
+                if (!e.undone) TextButton(enabled = !busy, onClick = {
+                    if (!busy) {
+                        busy = true
+                        undoCategoryChange(env, ctx, e) { busy = false; tick++ }
+                    }
+                }) { Text("Undo") }
             }
         }
     }

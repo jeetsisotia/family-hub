@@ -33,7 +33,7 @@ fun main() {
     check("document scope comes from the path, not the stored data (forged private flag cannot cross scopes)",
         SyncMath.documentRecord("x", mapOf("_private" to true), false).containsKey("_private").not() && SyncMath.documentRecord("x", mapOf("title" to "t"), true)["_private"] == true && SyncMath.documentRecord("x", null, false)["id"] == "x")
     check("a stored id cannot override the document id", SyncMath.documentRecord("real", mapOf("id" to "forged"), false)["id"] == "real")
-    check("sync status wording is exact", SyncMath.text(true, 0) == "All changes saved" && SyncMath.text(false, 1).startsWith("Offline · 1 change will") && SyncMath.text(true, 2) == "Syncing 2 changes…")
+    check("sync status wording is exact", SyncMath.text(true, 0) == "No pending changes reported by open lists" && SyncMath.text(false, 1).startsWith("Offline · 1 change will") && SyncMath.text(true, 2) == "Syncing 2 changes…")
 
     // Capture rules
     val max = CaptureRules.MAX_FILE_BYTES

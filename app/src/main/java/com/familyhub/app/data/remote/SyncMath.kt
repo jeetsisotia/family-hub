@@ -61,7 +61,8 @@ object SyncMath {
         Level.OFFLINE_PENDING -> "Offline · $pending ${if (pending == 1) "change" else "changes"} will sync when you're back online"
         Level.OFFLINE -> "Offline · showing what's saved on this phone"
         Level.SYNCING -> "Syncing $pending ${if (pending == 1) "change" else "changes"}…"
-        Level.SAVED -> "All changes saved"
+        // A zero listener count does not cover closed lists or prove server acceptance.
+        Level.SAVED -> "No pending changes reported by open lists"
     }
 
     /** After a restore: which restored entries the server does not have (collection to ids). */

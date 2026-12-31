@@ -38,6 +38,7 @@ import kotlinx.coroutines.launch
  */
 @Composable
 fun MerchantCategoryReview(
+    auditKey: String,
     original: Rec,
     originalSaved: Boolean,
     category: String,
@@ -45,11 +46,12 @@ fun MerchantCategoryReview(
     categoryItems: List<Rec>,
     canRemember: Boolean,
     onRemember: (merchant: String, category: String) -> Unit,
-    write: suspend (List<Pair<Rec, Map<String, Any?>>>) -> Unit,
+    write: suspend (List<Pair<Rec, Map<String, Any?>>>) -> Set<String>,
     onDone: () -> Unit
-) {
+): Unit = key(auditKey) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
+    val sync by com.familyhub.app.data.remote.SyncStatus.flow.collectAsState()
     val merchant = MerchantRules.merchantOf(original)
     val name = MerchantRules.label(merchant)
     val deleted = remember(categoryItems) { Recategorize.deletedCategoryNames(categoryItems) }
@@ -66,8 +68,13 @@ fun MerchantCategoryReview(
     var failed by remember { mutableStateOf(listOf<Recategorize.Change>()) }
     var applied by remember { mutableStateOf(listOf<Recategorize.Change>()) }
     var total by remember { mutableIntStateOf(0) }
-    var undone by remember { mutableStateOf(false) }
+    var undoCount by remember { mutableIntStateOf(-1) }
+    val undone = undoCount >= 0
+    val latestRows by rememberUpdatedState(all)
+    val logIds = remember { mutableListOf<Long>() }
 
+    var reviewed by remember { mutableStateOf(Recategorize.Plan(emptyList(), 0)) }
+    var skipped by remember { mutableIntStateOf(0) }
     val now = remember { System.currentTimeMillis() }
     val visible = remember(rows, query, period, sort) {
         val q = query.trim().lowercase()
@@ -81,37 +88,75 @@ fun MerchantCategoryReview(
     val tot = MerchantRecategorize.totals(rows, selected)
     fun plan() = MerchantRecategorize.plan(original, originalSaved, rows, if (mode == Mode.ONLY_THIS) emptySet() else selected, category)
 
-    suspend fun run(changes: List<Recategorize.Change>) {
+    fun start(changes: List<Recategorize.Change>) {
+        if (stage == "applying") return
         stage = "applying"; total = changes.size; ok = 0
-        val bad = ArrayList<Recategorize.Change>(); val good = ArrayList<Recategorize.Change>()
-        for (b in MerchantRecategorize.batches(Recategorize.Plan(changes, 0))) {
-            try { write(b.map { it.rec to it.fields }); good += b; ok += b.size } catch (e: Exception) { bad += b }
+        scope.launch {
+            val progress = Recategorize.CheckedProgress(changes)
+            val good = progress.committed
+            try {
+                progress.applyBatches { batch ->
+                    write(batch.map { it.rec to it.fields }).also { ok += it.size }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Stop at the first interruption. Retry requires another explicit tap.
+            } finally {
+                if (good.isNotEmpty()) logIds += CategoryAudit.add(ctx, auditKey, "${good.size} from $name to $category", Recategorize.Plan(good, 0))
+            }
+            skipped += progress.skipped
+            applied = applied + good
+            failed = progress.pending
+            stage = "done"
         }
-        applied = applied + good; failed = bad
-        if (good.isNotEmpty()) CategoryAudit.add(ctx, "${good.size} from $name to $category", Recategorize.Plan(good, 0))
-        stage = "done"
     }
 
-    Dialog(onDismissRequest = { if (stage != "applying") onDone() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(onDismissRequest = { if (stage != "applying") onDone() }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        val focus = androidx.compose.ui.platform.LocalFocusManager.current
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Use \"$category\" for $name?", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (stage == "applying" || stage == "done") {
+                    Text("Use \"$category\" for $name?", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                }
                 when (stage) {
                     "applying" -> {
                         Text("Updating $ok of $total…")
                         LinearProgressIndicator(progress = { if (total > 0) ok.toFloat() / total else 0f }, modifier = Modifier.fillMaxWidth())
                     }
                     "done" -> {
-                        Text(if (undone) "Changes put back." else "Updated ${applied.size} transaction${if (applied.size == 1) "" else "s"}." +
-                            if (failed.isNotEmpty()) " ${failed.size} could not be saved." else "")
+                        Text(if (undone) {
+                            "Put back $undoCount of ${applied.size}. " +
+                                if (undoCount < applied.size) "Skipped changed or unavailable transactions." else ""
+                        } else "Updated ${applied.size} transaction${if (applied.size == 1) "" else "s"}." +
+                            if (failed.isNotEmpty()) " ${failed.size} could not be confirmed. Check your connection and retry." else "")
+                        if (skipped > 0) Text("$skipped skipped because the records changed or are no longer available.")
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (failed.isNotEmpty() && !undone) Button(onClick = {
-                                scope.launch { run(MerchantRecategorize.remaining(Recategorize.Plan(failed, 0), all, category)) }
+                            if (failed.isNotEmpty() && !undone) Button(enabled = sync.online, onClick = {
+                                if (stage != "done") return@Button
+                                val retry = MerchantRecategorize.remaining(Recategorize.Plan(failed, 0), all, category)
+                                skipped += failed.size - retry.size
+                                start(retry)
                             }) { Text("Retry ${failed.size}") }
-                            if (applied.isNotEmpty() && !undone) OutlinedButton(onClick = {
-                                scope.launch {
-                                    try { applied.chunked(200).forEach { b -> write(b.map { it.rec to it.undo }) }; undone = true }
-                                    catch (e: Exception) { android.widget.Toast.makeText(ctx, "Undo failed: ${e.message?.take(80)}", android.widget.Toast.LENGTH_LONG).show() }
+                            if (applied.isNotEmpty() && !undone) OutlinedButton(enabled = sync.online, onClick = {
+                                if (stage == "done") {
+                                    stage = "applying"
+                                    ok = 0
+                                    total = applied.size
+                                    scope.launch {
+                                        try {
+                                            for (batch in applied.chunked(Recategorize.CHECKED_BATCH)) {
+                                                val safe = Recategorize.safeUndo(batch, latestRows)
+                                                if (safe.isNotEmpty()) ok += write(safe).size
+                                            }
+                                            undoCount = ok
+                                            if (ok == total) logIds.forEach { CategoryAudit.markUndone(ctx, auditKey, it) }
+                                        } catch (e: kotlinx.coroutines.CancellationException) {
+                                            throw e
+                                        } catch (e: Exception) {
+                                            android.widget.Toast.makeText(ctx, "Put back $ok of $total. Check Recent changes before retrying.", android.widget.Toast.LENGTH_LONG).show()
+                                        } finally { stage = "done" }
+                                    }
                                 }
                             }) { Text("Undo") }
                             TextButton(onClick = onDone) { Text("Close") }
@@ -119,40 +164,49 @@ fun MerchantCategoryReview(
                         if (applied.isNotEmpty() && !undone) Text("Also listed in Finance → Recent changes, where it can be undone later.", style = MaterialTheme.typography.labelSmall)
                     }
                     else -> {
-                        Text(when {
-                            rows.isEmpty() -> "No other $name transactions."
-                            else -> "${rows.size} other $name transaction${if (rows.size == 1) "" else "s"}: ${rows.count { it.uncategorised }} without a category, " +
-                                "${rows.count { it.alreadyCorrect }} already $category, ${rows.count { it.manual && !it.alreadyCorrect }} with a category you chose."
-                        }, style = MaterialTheme.typography.bodySmall)
-                        if (originalSaved) Text("This transaction is already saved as $category.", style = MaterialTheme.typography.labelSmall)
-                        Column {
-                            listOf(Mode.ONLY_THIS to "Only this transaction", Mode.UNCATEGORISED to "All uncategorised from $name",
-                                Mode.ALL_ELIGIBLE to "All eligible from $name (keeps the ones you chose)", Mode.SELECTED to "Let me pick").forEach { (m, l) ->
-                                Row(Modifier.fillMaxWidth().clickable { mode = m; selected = MerchantRecategorize.defaultSelection(rows, m) }, verticalAlignment = Alignment.CenterVertically) {
-                                    RadioButton(selected = mode == m, onClick = { mode = m; selected = MerchantRecategorize.defaultSelection(rows, m) }); Text(l, style = MaterialTheme.typography.bodyMedium)
+                        val showRows = mode != Mode.ONLY_THIS && rows.isNotEmpty()
+                        // Measure the footer first. Options, filters and transactions share one scroll area.
+                        LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
+                            item {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text("Use \"$category\" for $name?", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                                    Text(when {
+                                        rows.isEmpty() -> "No other $name transactions."
+                                        else -> "${rows.size} other $name transaction${if (rows.size == 1) "" else "s"}: ${rows.count { it.uncategorised }} without a category, " +
+                                            "${rows.count { it.alreadyCorrect }} already $category, ${rows.count { it.manual && !it.alreadyCorrect }} with a category you chose."
+                                    }, style = MaterialTheme.typography.bodySmall)
+                                    if (originalSaved) Text("This transaction is already saved as $category.", style = MaterialTheme.typography.labelSmall)
+                                    Column {
+                                        listOf(Mode.ONLY_THIS to "Only this transaction", Mode.UNCATEGORISED to "All uncategorised from $name",
+                                            Mode.ALL_ELIGIBLE to "All eligible from $name (keeps the ones you chose)", Mode.SELECTED to "Let me pick").forEach { (m, l) ->
+                                            Row(Modifier.fillMaxWidth().clickable { mode = m; selected = MerchantRecategorize.defaultSelection(rows, m) }, verticalAlignment = Alignment.CenterVertically) {
+                                                RadioButton(selected = mode == m, onClick = { mode = m; selected = MerchantRecategorize.defaultSelection(rows, m) }); Text(l, style = MaterialTheme.typography.bodyMedium)
+                                            }
+                                        }
+                                    }
+                                    if (canRemember) Row(Modifier.fillMaxWidth().clickable { rememberRule = !rememberRule }, verticalAlignment = Alignment.CenterVertically) {
+                                        Checkbox(checked = rememberRule, onCheckedChange = { rememberRule = it })
+                                        Text("Remember $category for new $name transactions from SMS and statements", style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    if (showRows) {
+                                        GlassInputField(value = query, onValueChange = { query = it.take(40) }, singleLine = true, label = { Text("Search these transactions") }, modifier = Modifier.fillMaxWidth())
+                                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            GlassFilterChip(selected = period == "all", onClick = { period = "all" }, label = { Text("All dates") })
+                                            GlassFilterChip(selected = period == "year", onClick = { period = "year" }, label = { Text("Last year") })
+                                            GlassFilterChip(selected = period == "90", onClick = { period = "90" }, label = { Text("Last 90 days") })
+                                            GlassFilterChip(selected = sort == "new", onClick = { sort = "new" }, label = { Text("Newest") })
+                                            GlassFilterChip(selected = sort == "old", onClick = { sort = "old" }, label = { Text("Oldest") })
+                                            GlassFilterChip(selected = sort == "amount", onClick = { sort = "amount" }, label = { Text("Amount") })
+                                        }
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text("${tot.count} selected • ${inr(Ledger.rupees(tot.paise))}", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                                            TextButton(onClick = { mode = Mode.SELECTED; selected = selected + visible.filter { !it.alreadyCorrect }.map { it.key } }) { Text("Select all") }
+                                            TextButton(onClick = { mode = Mode.SELECTED; selected = selected - visible.map { it.key }.toSet() }) { Text("Clear") }
+                                        }
+                                    }
                                 }
                             }
-                        }
-                        if (canRemember) Row(Modifier.fillMaxWidth().clickable { rememberRule = !rememberRule }, verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(checked = rememberRule, onCheckedChange = { rememberRule = it })
-                            Text("Remember $category for new $name transactions from SMS and statements", style = MaterialTheme.typography.bodySmall)
-                        }
-                        if (mode != Mode.ONLY_THIS && rows.isNotEmpty()) {
-                            GlassInputField(value = query, onValueChange = { query = it.take(40) }, singleLine = true, label = { Text("Search these transactions") }, modifier = Modifier.fillMaxWidth())
-                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                GlassFilterChip(selected = period == "all", onClick = { period = "all" }, label = { Text("All dates") })
-                                GlassFilterChip(selected = period == "year", onClick = { period = "year" }, label = { Text("Last year") })
-                                GlassFilterChip(selected = period == "90", onClick = { period = "90" }, label = { Text("Last 90 days") })
-                                GlassFilterChip(selected = sort == "new", onClick = { sort = "new" }, label = { Text("Newest") })
-                                GlassFilterChip(selected = sort == "old", onClick = { sort = "old" }, label = { Text("Oldest") })
-                                GlassFilterChip(selected = sort == "amount", onClick = { sort = "amount" }, label = { Text("Amount") })
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("${tot.count} selected • ${inr(Ledger.rupees(tot.paise))}", Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                                TextButton(onClick = { mode = Mode.SELECTED; selected = selected + visible.filter { !it.alreadyCorrect }.map { it.key } }) { Text("Select all") }
-                                TextButton(onClick = { mode = Mode.SELECTED; selected = selected - visible.map { it.key }.toSet() }) { Text("Clear") }
-                            }
-                            LazyColumn(Modifier.weight(1f)) {
+                            if (showRows) {
                                 items(visible.take(shown)) { r ->
                                     val on = r.key in selected
                                     Row(Modifier.fillMaxWidth().clickable(enabled = !r.alreadyCorrect) {
@@ -180,10 +234,14 @@ fun MerchantCategoryReview(
                                 }
                                 if (visible.size > shown) item { TextButton(onClick = { shown += 100 }) { Text("Show more (${visible.size - shown})") } }
                             }
-                        } else Spacer(Modifier.weight(1f))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             val p = plan()
-                            Button(enabled = p.count > 0 || (canRemember && rememberRule), onClick = { stage = "confirm" }) {
+                            Button(modifier = Modifier.weight(1f), enabled = p.count > 0 || (canRemember && rememberRule), onClick = {
+                                focus.clearFocus()
+                                reviewed = p
+                                stage = "confirm"
+                            }) {
                                 Text(if (p.count == 0) "Remember only" else "Review and apply (${p.count})")
                             }
                             TextButton(onClick = onDone) { Text(if (originalSaved) "Done" else "Cancel") }
@@ -194,18 +252,23 @@ fun MerchantCategoryReview(
         }
     }
     if (stage == "confirm") {
-        val p = plan()
+        val p = reviewed
+        val stale = MerchantRecategorize.remaining(p, all, category).size != p.count
         AlertDialog(
             onDismissRequest = { stage = "choose" },
             title = { Text("Apply \"$category\"?") },
             text = {
-                Text((if (p.count > 0) "${p.count} transaction${if (p.count == 1) "" else "s"} will change to $category. Only the category changes; amounts, dates, accounts and links stay the same. " else "") +
+                if (stale) Text("These transactions have changed. Close this review and reopen it to see the latest details.")
+                else if (p.count > 0 && !sync.online) Text("Reconnect to check and apply these changes.")
+                else Text((if (p.count > 0) "${p.count} transaction${if (p.count == 1) "" else "s"} will be checked online before changing to $category. Only the category changes; amounts, dates, accounts and links stay the same. " else "") +
                     (if (canRemember && rememberRule) "New $name transactions will start as $category." else ""))
             },
             confirmButton = {
-                TextButton(onClick = {
+                if (stale) TextButton(onClick = onDone) { Text("Close review") }
+                else TextButton(enabled = p.count == 0 || sync.online, onClick = {
+                    if (stage != "confirm") return@TextButton
                     if (canRemember && rememberRule) onRemember(merchant, category)
-                    if (p.count == 0) { onDone() } else scope.launch { run(p.changes) }
+                    if (p.count == 0) { onDone() } else start(p.changes)
                 }) { Text("Apply", fontWeight = FontWeight.Bold) }
             },
             dismissButton = { TextButton(onClick = { stage = "choose" }) { Text("Back") } }

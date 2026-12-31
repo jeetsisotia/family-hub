@@ -13,6 +13,7 @@ import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.Query
 import com.familyhub.app.family.AccessState
 import com.familyhub.app.money.Ledger
+import com.familyhub.app.money.Recategorize
 import com.familyhub.app.money.Duplicates
 import com.familyhub.app.money.StatementImport
 import com.familyhub.app.money.scope.AiExpenseProof
@@ -73,17 +74,20 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
         val verified = owner?.takeUnless { private }?.let {
             FamilyReadGate(it, keepVerifiedCache) { FirebaseAuth.getInstance().currentUser }
         }
-        val syncKey = tag + "#" + System.identityHashCode(this)
+        val pending = SyncStatus.openPendingListener()
         // Metadata changes included so the sync status sees when offline changes reach the server.
         val reg = ref.addSnapshotListener(com.google.firebase.firestore.MetadataChanges.INCLUDE) { snap, e ->
             if (!active.get()) return@addSnapshotListener
             if (owner != null && FirebaseAuth.getInstance().currentUser !== owner) {
                 if (BuildConfig.DEBUG) Log.d("RecordRepository", "$tag: session changed (same uid=${FirebaseAuth.getInstance().currentUser?.uid == owner.uid}), showing nothing")
+                pending.close()
                 verified?.failure()
                 trySend(emptyList())
                 return@addSnapshotListener
             }
             if (e != null) {
+                // Snapshot listener errors are terminal; this subscription can no longer report pending rows.
+                pending.close()
                 Log.w("RecordRepository", "$tag listener failed", e)
                 // Never leave screens waiting forever; an empty list is better than a spinner.
                 val denied = (e as? com.google.firebase.firestore.FirebaseFirestoreException)?.code ==
@@ -95,7 +99,7 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
                 }
                 return@addSnapshotListener
             }
-            SyncStatus.reportPending(syncKey, snap?.documents.orEmpty().count { it.metadata.hasPendingWrites() })
+            pending.report(snap?.documents.orEmpty().count { it.metadata.hasPendingWrites() })
             if (verified != null) {
                 when (if (snap == null) verified.failure() else verified.snapshot(snap.metadata.isFromCache,
                     snap.metadata.hasPendingWrites(), snap.documentChanges.isNotEmpty())) {
@@ -111,7 +115,7 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
             sent = true
             trySend(list)
         }
-        awaitClose { active.set(false); verified?.close(); reg.remove(); SyncStatus.reportPending(syncKey, 0) }
+        awaitClose { active.set(false); pending.close(); verified?.close(); reg.remove() }
     }
 
     private fun accountUser(uid: String): Flow<FirebaseUser?> = callbackFlow {
@@ -1256,6 +1260,39 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
     data class Created(val collection: String, val id: String, val private: Boolean,
                        val expenseProof: String? = null, val expenseAttempt: String? = null)
     @Volatile var lastCreated: Created? = null
+
+    /** One bounded category transaction. Return only committed routes, including after a Firestore retry.
+     * Never fall back to a blind batch when the server cannot confirm the reviewed revision. */
+    suspend fun commitReviewedCategories(familyId: String, uid: String, changes: List<Pair<Rec, Rec>>): Set<String> {
+        require(changes.size in 1..Recategorize.CHECKED_BATCH)
+        val keys = setOf("category", "subcategory", "categoryConfirmed", "updatedAt")
+        require(changes.all { (row, fields) ->
+            val id = row["id"] as? String
+            id != null && id.isNotBlank() && '/' !in id && fields.keys == keys && fields["updatedAt"] is Long
+        })
+        require(changes.distinctBy { Ledger.instrumentRouteKey(it.first) }.size == changes.size)
+        val auth = FirebaseAuth.getInstance()
+        val account = checkNotNull(auth.currentUser?.takeIf { it.uid == uid }) { "Sign in again to review these changes." }
+        check(SyncStatus.flow.value.online) { "Reconnect and try again." }
+        val job = kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]
+        return firestore.runTransaction { tx ->
+            check(job?.isActive != false) { "Review cancelled." }
+            tx.checkFinanceScope(auth, account, familyId, personal = changes.all { Ledger.isPersonal(it.first) })
+            val ready = changes.mapNotNull { (reviewed, fields) ->
+                val personal = Ledger.isPersonal(reviewed)
+                val ref = target(familyId, uid, "expenses", personal).document(Ledger.id(reviewed))
+                val snapshot = tx.get(ref)
+                val data = snapshot.data ?: return@mapNotNull null
+                val current = SyncMath.documentRecord(snapshot.id, data, personal)
+                if (!Recategorize.matchesReview(reviewed, current)) return@mapNotNull null
+                guardRefundEdit("expenses", current, fields.keys)
+                Triple(ref, fields, Ledger.instrumentRouteKey(current))
+            }
+            check(auth.currentUser === account && job?.isActive != false) { "Review interrupted. Check Finance." }
+            ready.forEach { (ref, fields, _) -> tx.update(ref, fields) }
+            ready.map { it.third }.toSet()
+        }.await()
+    }
 
     /**
      * Updates fields on many records in batches of 400 (for example moving transactions to another category).

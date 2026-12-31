@@ -45,6 +45,57 @@ private fun oldNextOccurrence(start: Long, repeat: String, now: Long): Long {
 
 fun main() {
     TimeZone.setDefault(TimeZone.getTimeZone("Asia/Kolkata"))
+    // Alarm enumeration uses local calendar dates, not fixed 24-hour offsets.
+    val zone = java.time.ZoneId.of("America/New_York")
+    fun local(y: Int, mo: Int, d: Int, h: Int) =
+        java.time.LocalDateTime.of(y, mo, d, h, 0).atZone(zone).toInstant().toEpochMilli()
+    val autumn = local(2026, 11, 1, 0)
+    check("fall DST adds the next calendar day once", ReminderRules.calendarDates(autumn, autumn + 36 * 3_600_000L, zone).map { it.toString() } ==
+        listOf("2026-11-01", "2026-11-02"))
+    val spring = local(2026, 3, 7, 23)
+    check("spring DST 36-hour window contains three calendar dates", ReminderRules.calendarDates(spring, spring + 36 * 3_600_000L, zone).map { it.toString() } ==
+        listOf("2026-03-07", "2026-03-08", "2026-03-09"))
+    check("zero-length window stays on its date", ReminderRules.calendarDates(spring, spring, zone).size == 1)
+    check("backwards window has no dates", ReminderRules.calendarDates(spring, spring - 1, zone).isEmpty())
+    check("scoped alarm belongs to its verified owner and family", ReminderRules.notificationOwnerMatches("a", "family", true, "a", "family"))
+    check("scoped personal alarm can have an explicitly verified empty family", ReminderRules.notificationOwnerMatches("a", "", true, "a", ""))
+    check("stale account alarm is rejected", !ReminderRules.notificationOwnerMatches("a", "family", true, "b", "family"))
+    check("scoped alarm while signed out is rejected", !ReminderRules.notificationOwnerMatches("a", "family", true, null, null))
+    check("partial malformed scope is rejected", !ReminderRules.notificationOwnerMatches("a", null, true, "a", "family"))
+    check("legacy alarms ring generically signed out or signed in",
+        ReminderRules.notificationAccess(null, null, false, null, null) == ReminderRules.NotificationAccess.LEGACY_GENERIC &&
+        ReminderRules.notificationAccess(null, null, false, "a", "family") == ReminderRules.NotificationAccess.LEGACY_GENERIC)
+    check("legacy alarms cannot authorize private details or record actions",
+        !ReminderRules.notificationOwnerMatches(null, null, false, null, null) &&
+        !ReminderRules.notificationOwnerMatches(null, null, false, "a", "family"))
+    check("only matching scoped alarms permit content and actions",
+        ReminderRules.notificationAccess("a", "family", true, "a", "family") == ReminderRules.NotificationAccess.SCOPED &&
+        ReminderRules.notificationAccess("a", "", true, "a", "") == ReminderRules.NotificationAccess.SCOPED)
+    check("changed or unverified family for the same owner rings generically without actions",
+        listOf(null, "", "other").all { ReminderRules.notificationAccess("a", "family", true, "a", it) == ReminderRules.NotificationAccess.SCOPE_GENERIC &&
+            !ReminderRules.notificationOwnerMatches("a", "family", true, "a", it) } &&
+        ReminderRules.notificationAccess("a", "", true, "a", null) == ReminderRules.NotificationAccess.SCOPE_GENERIC)
+    check("other owners and malformed scopes never ring as generic",
+        ReminderRules.notificationAccess("a", "family", true, "b", "family") == ReminderRules.NotificationAccess.REJECT &&
+        ReminderRules.notificationAccess("a", "family", true, null, null) == ReminderRules.NotificationAccess.REJECT &&
+        ReminderRules.notificationAccess("a", null, true, "a", "family") == ReminderRules.NotificationAccess.REJECT &&
+        ReminderRules.notificationAccess(null, null, true, "a", "family") == ReminderRules.NotificationAccess.REJECT &&
+        ReminderRules.notificationAccess("a", "family", false, "a", "family") == ReminderRules.NotificationAccess.REJECT)
+
+    // The tray scrubber targets only exact worker/alarm identities, never shared-channel neighbours.
+    check("timed alarms keep a generic reminder", ReminderRules.trayRedaction("timed_reminders", null, 618) == ReminderRules.TrayRedaction.TIMED)
+    check("chat worker tag and channel both required", ReminderRules.trayRedaction("family_chat", "chat", 818) == ReminderRules.TrayRedaction.CHAT &&
+        ReminderRules.trayRedaction("family_chat", null, 818) == null &&
+        ReminderRules.trayRedaction("family_chat", "different", 818) == null)
+    check("only exact due worker IDs on general channel redact", listOf(1001, 1003, 1004).all {
+        ReminderRules.trayRedaction("family_reminders", null, it) == ReminderRules.TrayRedaction.DUE
+    } && ReminderRules.trayRedaction("family_reminders", null, 1002) == null &&
+        ReminderRules.trayRedaction("family_reminders", "other", 1001) == null)
+    check("call, safety including SOS, SMS and unknown notifications excluded",
+        listOf("incoming_calls", "missed_calls", "calls", "safety_alerts", "sms", null).all {
+            ReminderRules.trayRedaction(it, null, 1001) == null && ReminderRules.trayRedaction(it, "chat", 818) == null
+        } && ReminderRules.trayRedaction("timed_reminders", "other", 618) == null)
+
     val jan31 = noon(2026, 1, 31)
 
     // ---- the month-end bug, reproduced with the old code ----
@@ -158,6 +209,21 @@ fun main() {
             t += 3_600_000L
         }
         check("hourly re-planning for 10 days: 11 distinct daily slots", seen.size == 11, seen.size)
+    }
+
+    run {
+        val oldZone = TimeZone.getDefault()
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("America/New_York"))
+            val start = at(2026, 11, 1, 0, 0)
+            val end = start + 36 * 3_600_000L
+            val days = ReminderRules.occurrences(noon(2026, 10, 20), "09:00", "Daily", 0, 15, "", start, end)
+            check("fall DST daily and early alerts occur once per date",
+                days.map { it.slot to it.early } == listOf("20261101_0900" to true, "20261101_0900" to false,
+                    "20261102_0900" to true, "20261102_0900" to false), days)
+            val unknown = ReminderRules.occurrences(noon(2026, 11, 1), "09:00", "Unknown legacy", 0, 0, "", start, end)
+            check("unknown legacy repeat schedules original date once", unknown.map { it.slot } == listOf("20261101_0900"), unknown)
+        } finally { TimeZone.setDefault(oldZone) }
     }
 
     println(if (failures == 0) "ALL PASSED ($checks checks)" else "$failures of $checks FAILED")

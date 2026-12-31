@@ -138,6 +138,7 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
 
     val fresh = found.filter { it.key !in known && it.key !in ignored }
     val alreadyAdded = found.count { it.key in known }
+    val hiddenByUser = found.count { it.key !in known && it.key in ignored }
     // Possible duplicates: already in Finance (typed in, or from the other source), or found twice in this scan.
     val dupOf = remember { mutableStateMapOf<String, String>() }
 
@@ -168,12 +169,10 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
         val merged = (found.filter { it.source != source } + list).distinctBy { it.key }.sortedByDescending { it.dateMillis }
         found = merged
         reviewTransactions(merged, visibility == "Only me")
-        val newCount = list.count { it.key !in known && it.key !in ignored }
-        message = when {
-            list.isEmpty() -> "No bank transactions found in the last $days days."
-            newCount == 0 -> "Everything found is already in Finance."
-            else -> "${com.familyhub.app.ui.common.plural(newCount, "new transaction")} found. Check them and tap Add."
-        }
+        // The scan can finish before the live Finance data arrives. Report what was parsed here;
+        // the Transactions section below shows the current, reactive new/already-added counts.
+        message = if (list.isEmpty()) "No bank transactions found in the last $days days."
+        else "${com.familyhub.app.ui.common.plural(list.size, "transaction")} found. Review the results below."
     }
 
     /** Bank SMS the person shared from their Messages app or pasted (the app cannot read the SMS inbox). */
@@ -651,7 +650,7 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
                 }
             }
 
-            if (freshAlerts.isNotEmpty() || freshEvents.isNotEmpty() || fresh.isNotEmpty()) {
+            if (freshAlerts.isNotEmpty() || freshEvents.isNotEmpty() || found.isNotEmpty()) {
                 item {
                     val bills = freshAlerts.count { it.kind !in setOf("card", "account") }
                     val accts = freshAlerts.count { it.kind in setOf("card", "account", "debit_card") }
@@ -752,6 +751,17 @@ fun ImportScreen(env: AppEnv, demoTexts: List<String>? = null) {
                         TextButton(onClick = { fresh.forEach { selected[it.key] = true } }) { Text("Tick all") }
                         TextButton(onClick = { fresh.forEach { selected[it.key] = false } }) { Text("Untick all") }
                     }
+                }
+            }
+            if (section == "Transactions" && fresh.isEmpty() && found.isNotEmpty()) {
+                item {
+                    Text("No new transactions to add.", fontWeight = FontWeight.SemiBold)
+                }
+                if (alreadyAdded > 0) {
+                    item { Text("$alreadyAdded already in Finance (hidden)", style = MaterialTheme.typography.bodySmall) }
+                }
+                if (hiddenByUser > 0) {
+                    item { Text("$hiddenByUser hidden by you", style = MaterialTheme.typography.bodySmall) }
                 }
             }
             if (section == "Transactions") items(fresh, key = { it.key }) { t ->
