@@ -655,6 +655,74 @@ def finance_private_isolation(c):
     c.step("visible in Personal (once)")
 
 
+def private_recently_deleted(c):
+    """An 'Only me' entry that is deleted waits in Recently deleted, comes back exactly as it was, and can be removed for good.
+    A section moves the entry to the private bin; Finance keeps it and marks it."""
+    now = int(time.time() * 1000)
+    common = {"isDeleted": False, "createdByUid": UID, "createdAt": now, "updatedAt": now, "dateMillis": now, "visibility": "Only me", "memberName": "Demo User"}
+    entries = {("items", "qa_bin_soup"): {"type": "food", "title": "QA Bin Soup", "meal": "Lunch", "kcal": 210.0, "notes": "with salt", **common},
+               ("expenses", "qa_bin_tea"): {"type": "EXPENSE", "title": "QA Bin Tea", "category": "Other", "amountInr": 35.5, "paymentMethod": "UPI", "isPaid": True, "memberUid": UID, **common}}
+    stored = lambda col, i: next((d for d in c.db(col, "private", strict=True) if d["_id"] == i), None)
+    waiting = lambda: [d["_id"] for d in c.db_path(f"users/{UID}/deleted")]
+
+    def near(row, label):
+        """Tap the button on the same row as this title."""
+        s, hits = c.find_scrolling(re.escape(row), swipes=15)
+        if not hits:
+            raise Fail(f"'{row}' is not in Recently deleted", s)
+        time.sleep(1); s = c.screen()
+        y = s.center(next(n for n in s.nodes if n["text"] == row))[1]
+        if y > 1900:                # at the lower edge its buttons are not on the screen yet
+            adb("shell", "input", "swipe", "540", "1800", "540", "1100", "500"); time.sleep(1.5); s = c.screen()
+            y = s.center(next(n for n in s.nodes if n["text"] == row))[1]
+        buttons = [n for n in s.nodes if (n["text"] == label or n["desc"] == label) and abs(s.center(n)[1] - y) < 90]
+        if not buttons:
+            raise Fail(f"no '{label}' beside '{row}'", s)
+        x, y = s.center(buttons[0]); adb("shell", "input", "tap", str(x), str(y)); time.sleep(3)
+
+    def delete(col, title):
+        if col == "expenses":
+            c.launch("finance", extra=AUTH); c.space(False)
+            c.tap_scrolling(title, swipes=15, wait=2)
+        else:
+            c.launch("food", extra=AUTH + LIVE_MODULES)
+            if len([d for d in c.db("items") if d.get("type") == "food" and d.get("isDeleted") not in (True, "true")]) != 1:
+                raise Fail("harness: another food entry is in the test database")
+            c.expect(title, wait=10)
+        c.tap_scrolling("Delete"); c.expect("Delete this entry?", wait=5); c.wait_stable("Delete"); c.snap("delete question")
+        c.tap("Delete", exact=True, nth=-1, wait=3)
+
+    try:
+        for (col, i), fields in entries.items():
+            if c.rest("PATCH", f"users/{UID}/{col}/{i}", fields) != 200:
+                raise Fail("harness: could not seed the entry")
+        for (col, i), fields in [e for e in entries.items() if e[0][0] == "items"]:
+            before, title = stored(col, i), fields["title"]
+            delete(col, title)
+            wait_until(lambda: stored(col, i) is None and waiting() == [f"{col}__{i}"], 20, f"{title}: not moved to the private bin (waiting: {waiting()})", c)
+            c.step(f"{title}: gone from its section, one private copy waits")
+            c.launch("data_tools", extra=AUTH); near(title, "Restore")
+            wait_until(lambda: stored(col, i) == before and not waiting(), 20, f"{title}: did not come back exactly as it was: {stored(col, i)} instead of {before}", c)
+            c.step(f"{title}: restored exactly as it was, nothing left waiting")
+        # The Finance page keeps the entry and marks it; it is listed and restored on the same page.
+        delete("expenses", "QA Bin Tea")
+        wait_until(lambda: (stored("expenses", "qa_bin_tea") or {}).get("isDeleted") in (True, "true") and not waiting(), 20, "the Finance page did not mark the entry deleted", c)
+        if abs(int(float(stored("expenses", "qa_bin_tea").get("deletedAt") or 0)) - int(time.time() * 1000)) > 3600_000:
+            raise Fail("the Finance page stored no moment of deletion")
+        c.launch("data_tools", extra=AUTH); near("QA Bin Tea", "Restore")
+        wait_until(lambda: (stored("expenses", "qa_bin_tea") or {}).get("isDeleted") in (False, "false"), 20, "an entry deleted on the Finance page did not come back", c)
+        c.step("QA Bin Tea: deleted on the Finance page and restored")
+        delete("items", "QA Bin Soup")
+        wait_until(lambda: waiting() == ["items__qa_bin_soup"], 20, "the second delete did not reach the bin", c)
+        c.launch("data_tools", extra=AUTH); near("QA Bin Soup", "Delete for good"); c.expect("Delete for good?", wait=5)
+        c.tap("Delete for good", exact=True, nth=-1, wait=3)
+        wait_until(lambda: not waiting() and stored("items", "qa_bin_soup") is None, 20, "delete for good left something behind", c)
+        c.step("deleted for good: nothing left in the section or the bin")
+    finally:
+        for col, i in entries:
+            c.rest("DELETE", f"users/{UID}/{col}/{i}"); c.rest("DELETE", f"users/{UID}/deleted/{col}__{i}")
+
+
 def finance_view_only(c):
     """Permissions: view-only Family Finance cannot be changed; saving a Personal entry is allowed."""
     # DemoStore populates both scopes when launched against an empty emulator database. A cold
@@ -2626,6 +2694,7 @@ FIXTURES = [
     ("fixture_vital_typo", "Health", vital_typo),
     ("fixture_own_goals", "Health", own_goals),
     ("fixture_gym_kept", "Health", gym_kept),
+    ("fixture_private_recently_deleted", "Life", private_recently_deleted),
     ("fixture_restore_same", "Life", restore_fixture("same")),
     ("fixture_restore_same_v4", "Life", restore_fixture("same_v4")),
     ("fixture_restore_other_family", "Life", restore_fixture("other")),
