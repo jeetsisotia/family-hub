@@ -1,8 +1,10 @@
 // The start pages of Video Studio: landing, home and projects. They show the
 // edits this browser already keeps and never touch an edit or its media
 // themselves: every change goes through the same storage code as the editor.
+import {KINDS,mediaList,pickMedia,pictures,spaceRows} from './video-media.mjs';
 import {makeBackup,readBackup,restoreBackup,SAFARI_LIMIT} from './video-backup.mjs';
-import {openAutosave90,projectCover93,projectName93,reopenNext93,AUTOSAVE90_LIMITS} from './video-autosave.mjs';
+import {openAutosave90,projectCover93,projectName93,reopenNext93,AUTOSAVE90_LIMITS,autosaveChoice90,rememberAutosave90,savedLook93,rememberLook93} from './video-autosave.mjs';
+const PAGES=Object.freeze(['home','projects','media','settings']),NAMES={home:'Home',projects:'Projects',media:'Media',settings:'Settings'};
 export const SORTS=Object.freeze(['latest','name','longest']);
 const plain=v=>String(v??'').normalize('NFKD').replace(/\p{M}/gu,'').toLocaleLowerCase();
 export function dayText(time,now=Date.now(),locale){
@@ -30,6 +32,7 @@ export function pushedOut(rows,limit=AUTOSAVE90_LIMITS.projects){return rows.len
 
 export function startHome(doc=document,{go=url=>location.assign(url),now=()=>Date.now()}={}){
   const $=id=>doc.getElementById(id),SEEN='sarah-video-home-seen';
+  const here=()=>PAGES.find(p=>'#'+p===location.hash)??'home';
   let store=null,rows=[],sort='latest',chosen=null,yes=null,run=0,busy=false;
   const says=text=>{$('says').textContent=text;};
   const message=e=>e?.message||'That did not work. Try again.';
@@ -58,9 +61,9 @@ export function startHome(doc=document,{go=url=>location.assign(url),now=()=>Dat
   const line=row=>{const li=doc.createElement('li'),open=words(row,'button');open.type='button';open.setAttribute('aria-label','Open '+calledText(row)+', '+factsText(row,now()));open.addEventListener('click',()=>openEditor(row.id));li.dataset.id=row.id;li.append(cover(row,true),open,more(row));return li;};
   const empty=text=>{const li=doc.createElement('li');li.className='empty';li.textContent=text;return li;};
   function draw(){
-    const page=location.hash==='#projects'?'projects':'home',landing=!rows.length&&!seen()&&page==='home';
-    $('landing').hidden=!landing;$('pages').hidden=landing;$('home').hidden=page!=='home';$('projects').hidden=page!=='projects';
-    doc.title=(page==='home'?'Home':'Projects')+' · Video Studio';
+    const page=here(),landing=!rows.length&&!seen()&&page==='home';
+    $('landing').hidden=!landing;$('pages').hidden=landing;for(const p of PAGES)$(p).hidden=page!==p;
+    doc.title=NAMES[page]+' · Video Studio';
     for(const a of doc.querySelectorAll('nav [data-page]'))a.dataset.page===page?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current');
     const newest=arrange(rows),first=newest[0];
     if(first){
@@ -72,7 +75,47 @@ export function startHome(doc=document,{go=url=>location.assign(url),now=()=>Dat
     $('all').replaceChildren(...(shown.length?shown.map(line):[empty(rows.length?'No project has this name.':'No projects yet. Your edits are kept here by themselves, on this device only.')]));
     $('count').textContent=rows.length?(shown.length===rows.length?'':shown.length+' shown · ')+rows.length+' of '+AUTOSAVE90_LIMITS.projects+' projects · on this device only':'';
     for(const b of doc.querySelectorAll('[data-sort]'))b.setAttribute('aria-pressed',String(b.dataset.sort===sort));
+    if(page==='media')void drawMedia();if(page==='settings')void drawSettings();
   }
+  // Media: read only when its page is open, once for each stored state of the projects.
+  const picture=pictures(doc);let media=null,read='',kind='all',viewing='';
+  async function drawMedia(){
+    const stamp=rows.map(r=>r.id+r.revision).join();
+    if(!media||read!==stamp){let next;try{next=await use(s=>mediaList(s,rows));}catch(e){says(message(e));return;}media=next;read=stamp;if(here()!=='media')return;}
+    const shown=pickMedia(media,kind,$('findMedia').value);
+    $('kinds').replaceChildren(...KINDS.filter(([k])=>k==='all'||media.some(m=>m.kind===k)).map(([k,name])=>{const b=button('');b.textContent=name;b.setAttribute('aria-pressed',String(k===kind));b.dataset.kind=k;b.addEventListener('click',()=>{kind=k;void drawMedia().then(()=>$('kinds').querySelector('[aria-pressed=true]')?.focus());});return b;}));
+    $('files').replaceChildren(...(shown.length?shown.map(tile):[empty(media.length?'No file has this name.':'No files yet. Add a video to a project and it appears here.')]));
+  }
+  function tile(item){
+    const li=doc.createElement('li'),b=button('tile','Look at '+item.file.name),box=doc.createElement('span'),w=doc.createElement('span'),n=doc.createElement('b'),s=doc.createElement('span');
+    box.className='cover';box.append(icon(item.kind==='audio'?'sound':item.kind==='image'?'media':'film'));w.className='words';n.textContent=item.file.name;s.className='muted small';s.textContent=sizeText(item.file.size)+' · '+calledText(item.row);w.append(n,s);b.append(box,w);li.append(b);
+    b.addEventListener('click',()=>view(item));
+    void picture(item,()=>b.isConnected).then(p=>{if(!p)return;const img=doc.createElement('img');img.src=p;img.alt='';box.replaceChildren(img);}).catch(()=>{});
+    return li;
+  }
+  function view(item){
+    viewing=URL.createObjectURL(item.file);const box=$('viewBox'),e=doc.createElement(item.kind==='image'?'img':item.kind==='audio'?'audio':'video');e.src=viewing;
+    if(item.kind==='image')e.alt=item.file.name;else{e.controls=true;e.playsInline=true;e.preload='metadata';e.addEventListener('error',()=>{const p=doc.createElement('p');p.className='empty';p.textContent='This browser cannot play this file. It can still be saved as a copy.';box.replaceChildren(p);});}
+    box.replaceChildren(e);$('viewName').textContent=item.file.name;$('viewText').textContent=sizeText(item.file.size)+' · kept by “'+calledText(item.row)+'”';
+    const a=$('viewSave');a.href=viewing;a.download=item.file.name;$('viewOpen').onclick=()=>openEditor(item.row.id);$('view').showModal();
+  }
+  $('view').addEventListener('close',()=>{const e=$('viewBox').firstElementChild;e?.pause?.();$('viewBox').replaceChildren();const old=viewing;viewing='';if(old)setTimeout(()=>URL.revokeObjectURL(old),60000);});
+  // Settings: only what the editor already has, under the same names in storage.
+  const disk=()=>globalThis.navigator?.storage;
+  async function drawSettings(){
+    $('autosave').checked=autosaveChoice90();const look=savedLook93();for(const b of doc.querySelectorAll('[data-look]'))b.setAttribute('aria-pressed',String(b.dataset.look===look));
+    const {total,rows:parts}=spaceRows(rows),room=await Promise.resolve(disk()?.estimate?.()).catch(()=>null),free=Number.isFinite(room?.quota)&&Number.isFinite(room?.usage)?Math.max(0,room.quota-room.usage):null;
+    $('space').textContent=(rows.length?(sizeText(total)||'Less than 1 MB')+' in '+rows.length+(rows.length===1?' project':' projects'):'Nothing is stored yet')+(free===null?'.':'. This browser allows about '+sizeText(free)+' more.');
+    $('spaces').replaceChildren(...parts.map(({row,bytes,share})=>{const li=doc.createElement('li'),n=doc.createElement('span'),v=doc.createElement('span'),bar=doc.createElement('progress');n.textContent=calledText(row);v.className='muted';v.textContent=sizeText(bytes)||'0 MB';bar.max=1;bar.value=share;bar.setAttribute('aria-label',calledText(row)+' uses '+Math.round(share*100)+' percent');li.append(n,v,bar);return li;}));
+    $('wipe').disabled=!rows.length;
+    const can=typeof disk()?.persist==='function',safe=can&&await disk().persisted().catch(()=>false);$('keep').hidden=!can||safe;
+    $('keepText').textContent=safe?'Protected: this browser does not clear your projects by itself when space runs low. Clearing its data by hand still removes them.':can?'When space runs low, a browser may clear stored projects. You can ask it not to.':'When space runs low, this browser may clear stored projects. A backup file keeps them safe.';
+  }
+  $('findMedia').addEventListener('input',()=>void drawMedia());
+  $('autosave').addEventListener('change',e=>{const on=e.target.checked,kept=rememberAutosave90(on);says(!kept?'This choice could not be stored in this browser.':on?'Your edits are saved by themselves again.':'Automatic saving is off. Projects already saved stay. An editor that is open keeps its setting until it is reloaded.');});
+  $('keep').addEventListener('click',async()=>{const ok=await disk().persist().catch(()=>false);await drawSettings();says(ok?'Your projects are protected.':'The browser did not agree. Adding Video Studio to your home screen often helps; a backup file is always safe.');});
+  for(const b of doc.querySelectorAll('[data-look]'))b.addEventListener('click',()=>{const ok=rememberLook93(b.dataset.look);void drawSettings();says(ok?'The editor opens with the '+(b.dataset.look==='new'?'new':'earlier')+' look.':'This choice could not be stored in this browser.');});
+  $('wipe').addEventListener('click',()=>ask('Delete all projects?',rows.length+(rows.length===1?' project':' projects')+' and the kept videos are removed from this device. This cannot be undone. Your original files are not touched.','Delete all','danger',()=>void change(s=>s.clear(),()=>'All projects deleted.').then(()=>$('settingsTitle').focus())));
   async function load(){
     const mine=++run;
     try{const next=await use(s=>s.list());if(mine!==run)return;rows=next;$('trouble').hidden=true;}
@@ -106,7 +149,7 @@ export function startHome(doc=document,{go=url=>location.assign(url),now=()=>Dat
     if(!row)return;endWork();await load();says('“'+calledText(row)+'” is back.'+(row.missing.length?' '+row.missing.length+' file(s) were not in the backup.':''));
   }
   // The row a person came from may be gone or drawn anew: put the focus back where it makes sense.
-  const refocus=id=>{const page=location.hash==='#projects'?'projects':'home';([...doc.querySelectorAll('#'+page+' [data-more]')].find(b=>b.dataset.more===id)??$(page+'Title')).focus();};
+  const refocus=id=>{const page=here();([...doc.querySelectorAll('#'+page+' [data-more]')].find(b=>b.dataset.more===id)??$(page+'Title')).focus();};
   $('start').addEventListener('click',()=>{try{localStorage.setItem(SEEN,'1');}catch{}openEditor('new');});
   for(const b of doc.querySelectorAll('[data-new]'))b.addEventListener('click',newProject);
   for(const b of doc.querySelectorAll('[data-sort]'))b.addEventListener('click',()=>{sort=b.dataset.sort;draw();});
@@ -126,7 +169,7 @@ export function startHome(doc=document,{go=url=>location.assign(url),now=()=>Dat
   $('workStop').addEventListener('click',endWork);$('work').addEventListener('close',endWork);
   $('workSave').addEventListener('click',()=>{says('Backup file handed to your browser. Check that it is in your downloads.');});
   $('askYes').addEventListener('click',()=>{const then=yes;yes=null;$('ask').close();then?.();});
-  addEventListener('hashchange',()=>{says('');draw();const page=location.hash==='#projects'?'projects':'home';scrollTo(0,0);$(page+'Title').focus({preventScroll:true});});
+  addEventListener('hashchange',()=>{says('');draw();const page=here();scrollTo(0,0);$(page+'Title').focus({preventScroll:true});});
   // Coming back from the editor, or from another tab that changed something.
   addEventListener('pageshow',e=>{if(e.persisted)void load();});
   doc.addEventListener('visibilitychange',()=>{if(!doc.hidden&&!busy&&!doc.querySelector('dialog[open]'))void load();});

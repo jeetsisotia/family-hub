@@ -37,7 +37,7 @@ try{
     assert.equal(await page.locator('#done121').isVisible(),true);assert.equal(await page.locator('#cancel121').isVisible(),t!=='more',n);
     if(t!=='edit')assert.equal(await page.locator('#seek').isVisible()||await page.locator('#projectSeek').isVisible(),true,n+' the place in the video');}
    // Everything under More leads somewhere, and Done comes back to rest.
-   for(const m of await page.locator('#more121 button').evaluateAll(b=>b.filter(x=>x.getClientRects().length).map(x=>x.dataset.more))){await openTool(page,'more');await page.locator('[data-more="'+m+'"]').click();assert.ok(await page.evaluate(()=>[...document.querySelectorAll('#sheet91 [data-part91]')].some(e=>e.getClientRects().length)),m+' opens nothing');}
+   for(const m of await page.locator('#more121 button').evaluateAll(b=>b.filter(x=>x.getClientRects().length).map(x=>x.dataset.more))){await openTool(page,'more');await page.locator('[data-more="'+m+'"]').click();if(m==='Thumbnail'){await page.locator('#cover126').waitFor();await page.locator('#coverClose126').click();continue;}assert.ok(await page.evaluate(()=>[...document.querySelectorAll('#sheet91 [data-part91]')].some(e=>e.getClientRects().length)),m+' opens nothing');}
    await openTool(page,'audio');assert.equal(await page.locator('#audioPanel').isVisible(),true,at+' Music begins with music');
    await page.locator('#done121').click();assert.equal((await look(page)).panel,null);assert.deepEqual(errors,[]);await close();}));
   // On a computer the six main sliders look the same, and one picture fills its clip.
