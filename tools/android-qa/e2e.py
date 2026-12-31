@@ -1647,24 +1647,49 @@ def h2_taken(c):
 
 
 def h2_alarm_new_process(c):
-    """A medicine alarm that fires after Android ended the app keeps the medicine's name and its Taken button."""
+    """A medicine alarm that fires after Android ended the app keeps the medicine's name; its Taken button saves the dose once,
+    and the second reminder for that dose stays silent."""
     _seed_h2_scope(c)
-    path = _seed_dose(c, "qa_h2_alarm", "QA H2 Alarm")
+    mid = "qa_h2_alarm"
+    path = _seed_dose(c, mid, "QA H2 Alarm", scheduled=True)
     adb("shell", "cmd", "appops", "set", PKG, "SCHEDULE_EXACT_ALARM", "allow")
-    c.launch("home", extra=AUTH + ("--es", "h2_alarm", path, "--es", "h2_slot", H2_SLOT, "--es", "h2_family", FAMILY))
-    wait_until(lambda: _h2_marker("QA_H2_ALARM_SET"), 30, "the medicine alarm was not set", c)
-    # am kill ends the process like Android does in the background; a force-stop would also remove the alarm.
-    adb("shell", "input", "keyevent", "KEYCODE_HOME"); time.sleep(2)
-    adb("shell", "am", "kill", PKG)
-    wait_until(lambda: not adb("shell", "pidof", PKG).strip(), 10, "harness: the app process did not end", c)
     record = lambda: _h2_active_notification(adb("shell", "dumpsys", "notification", "--noredact", timeout=30))
-    if record():
-        raise Fail("harness: the reminder was there before the process ended")
-    wait_until(record, 120, "no reminder came after the process had ended", c)
-    shown = record()
-    if "QA dose fixture" not in shown or "Taken" not in shown:
-        raise Fail("the reminder lost the medicine's name or its Taken button after a process end: " + shown[:900])
-    c.step("alarm after a process end shows the medicine and its Taken button")
+    running = lambda: adb("shell", "pidof", PKG).strip()
+
+    def alarm_then_end(second):
+        c.launch("home", extra=AUTH + ("--es", "h2_alarm", path, "--es", "h2_slot", H2_SLOT, "--es", "h2_family", FAMILY,
+                                       "--es", "h2_second", "1" if second else "0"))
+        wait_until(lambda: _h2_marker("QA_H2_ALARM_SET"), 30, "the medicine alarm was not set", c)
+        # am kill ends the process like Android does in the background; a force-stop would also remove the alarm.
+        adb("shell", "input", "keyevent", "KEYCODE_HOME"); time.sleep(2)
+        adb("shell", "am", "kill", PKG)
+        wait_until(lambda: not running(), 10, "harness: the app process did not end", c)
+        if record():
+            raise Fail("harness: the reminder was there before the alarm")
+
+    try:
+        alarm_then_end(False)
+        wait_until(record, 120, "no reminder came after the process had ended", c)
+        shown = record()
+        if "QA dose fixture" not in shown or "Taken" not in shown:
+            raise Fail("the reminder lost the medicine's name or its Taken button after a process end: " + shown[:900])
+        c.step("alarm after a process end shows the medicine and its Taken button")
+        adb("shell", "cmd", "statusbar", "expand-notifications"); time.sleep(2)
+        c.tap("Taken", exact=True, wait=2)
+        adb("shell", "cmd", "statusbar", "collapse")
+        wait_until(lambda: _h2_saved(c, mid), 30, "Taken after a process end was not saved in the medicine", c)
+        wait_until(lambda: not record(), 15, "the reminder stayed after its dose was saved", c)
+        c.step("Taken after a process end is saved once, and the reminder goes")
+        alarm_then_end(True)
+        wait_until(running, 120, "the second reminder's alarm never started the app", c)
+        time.sleep(15)
+        if record():
+            raise Fail("the second reminder rang for a dose that was already taken")
+        c.step("second reminder after a process end stays silent for a taken dose")
+    finally:
+        adb("shell", "cmd", "statusbar", "collapse")
+        adb("shell", "run-as", PKG, "rm", "-f", "shared_prefs/qa_restart.xml")
+        adb("shell", "am", "force-stop", PKG)          # the next scenario starts without the restart mark
 
 
 def h2_family_switch(c):
@@ -2361,7 +2386,7 @@ def release_inert(c):
         raise Fail(f"BLOCKED (not a product defect): run-as gave an answer this check does not recognise: {ra[:160]!r}")
     out = adb("shell", "am", "start", "-W", "-n", f"{PKG}/.DemoActivity", "--es", "route", "home", "--es", "store", "emulator",
               "--es", "live_modules", "1", "--es", "ai_script", "expense40", "--es", "h2", f"users/{UID}/items/qa_h2_x",
-              "--es", "h2_prepare", f"users/{UID}/items/qa_h2_x", "--es", "h2_alarm", f"users/{UID}/items/qa_h2_x", "--es", "h2_switch_to", H2_OTHER_FAMILY,
+              "--es", "h2_prepare", f"users/{UID}/items/qa_h2_x", "--es", "h2_alarm", f"users/{UID}/items/qa_h2_x", "--es", "h2_second", "1", "--es", "h2_switch_to", H2_OTHER_FAMILY,
               "--es", "h2_family", FAMILY, "--es", "auth", "emulator", "--es", "restore_fixture", "same",
               "--es", "auth_uid", "qa-user-w", "--es", "widget_fixture", "shopping", timeout=60)
     time.sleep(8)

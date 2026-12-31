@@ -176,7 +176,8 @@ class DemoActivity : FragmentActivity() {
                 lifecycleScope.launch {
                     try {
                         when {
-                            BuildConfig.DEBUG && !h2Alarm.isNullOrBlank() -> DebugFixtures.h2Alarm(this@DemoActivity, h2Alarm, slot, uid, family)
+                            BuildConfig.DEBUG && !h2Alarm.isNullOrBlank() -> DebugFixtures.h2Alarm(this@DemoActivity, h2Alarm, slot, uid, family,
+                                BuildConfig.DEBUG && store == "emulator" && intent.getStringExtra("h2_second") == "1")
                             BuildConfig.DEBUG && !h2Path.isNullOrBlank() -> DebugFixtures.h2Taken(this@DemoActivity, h2Path, slot, uid, family)
                             BuildConfig.DEBUG && !h2Prepare.isNullOrBlank() && !h2SwitchTo.isNullOrBlank() -> DebugFixtures.h2FamilySwitch(this@DemoActivity, h2Prepare, slot, uid, family, h2SwitchTo)
                             else -> error("A different synthetic family is required for H2 prepare")
