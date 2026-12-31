@@ -1714,6 +1714,9 @@ function bindSlider108(id,advanced=false){
     if(!Number.isFinite(value)||!precise&&!Number.isInteger(value)||input.min!==undefined&&value<Number(input.min)||input.max!==undefined&&value>Number(input.max))return null;
     return value;
   };
+  // A finger can hardly hit one number out of 201. Near the middle a drag holds
+  // at 0; keys, the buttons and the exact number still reach 1 to 4.
+  const held=value=>value!==null&&gesture?.pointer&&Number(input.min)<0&&Math.abs(value)<=4?0:value;
   const refresh=()=>syncSlider108(id,advanced,sliderCommitted108(id,advanced),!sliderReady108(id,advanced));
   const ownerNow=()=>({epoch:sliderEpoch108,id,advanced,key:sliderKey108(id,advanced),owner:project(),clip:current()});
   const begin=()=>{
@@ -1728,14 +1731,14 @@ function bindSlider108(id,advanced=false){
     if(value===sliderCommitted108(id,advanced)){refresh();if(old)sliderPaint108();return;}
     if(advanced)previewStop();edit(sliderPatch108(id,advanced,value));
   };
-  input.addEventListener('pointerdown',e=>{if(e.isPrimary===false){gesture={cancelled:true};if(sliderDraft108?.id===id)clearSlider108(true);refresh();return;}begin();});
+  input.addEventListener('pointerdown',e=>{if(e.isPrimary===false){gesture={cancelled:true};if(sliderDraft108?.id===id)clearSlider108(true);refresh();return;}begin();gesture.pointer=true;});
   input.addEventListener('keydown',e=>{if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End','PageUp','PageDown'].includes(e.key))begin();});
   // A new focus is also a recovery path for accessibility range actions.
   input.addEventListener('focus',()=>{syncSliderContext108();if(gesture&&!sliderOwned108(gesture)&&sliderReady108(id,advanced))gesture=null;});
   input.addEventListener('input',()=>{
     syncSliderContext108();
     if(!sliderReady108(id,advanced)||gesture&&!sliderOwned108(gesture)){refresh();return;}
-    const value=read(input);if(value===null)return;
+    const value=held(read(input));if(value===null)return;
     // Accessibility actions may emit input/change without a pointer or keydown.
     if(!gesture)gesture=ownerNow();
     const c=current(),owner=project();
@@ -1749,7 +1752,7 @@ function bindSlider108(id,advanced=false){
   });
   input.addEventListener('change',()=>{
     syncSliderContext108();
-    const draft=sliderDraft108?.id===id?sliderDraft108:null,value=read(input);
+    const draft=sliderDraft108?.id===id?sliderDraft108:null,value=held(read(input));
     // Never commit a change without its validated input preview. An interrupted
     // keyboard/assistive gesture can deliver multiple late changes after resume.
     if(!sliderOwned108(gesture)||!sliderOwned108(draft)||!sliderReady108(id,advanced)){
