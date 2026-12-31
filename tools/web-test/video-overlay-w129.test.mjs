@@ -46,3 +46,17 @@ test('W131 points survive saving and splitting; wrong ones and older files are r
  const s=core.splitClip(p,'c',2.5,'d');for(const c of s.clips)assert.ok(Math.abs(core.animatedVisualLayer(c.visualLayers[0],2.5).rotation+45)<1e-9,'the cut is not seen');
  const good={time:1,x:0,y:0,scale:.5,rotation:0,opacity:1};for(const bad of [[],[{...good,x:2}],[{...good,scale:0}],[{...good,time:9}],[good,good],[{...good,more:1}],[{time:1}],Array.from({length:25},(_,i)=>({...good,time:i/10}))])assert.throws(()=>core.validateVisualLayers({...p.clips[0],visualLayers:[{...layer(p),path131:bad}]}),undefined,JSON.stringify(bad).slice(0,80));
 });
+
+test('W135 a hidden area is kept, checked, and refused by the version before it',async()=>{
+ const c=await import('../../web/video-editor-core.mjs'),o=await import('../../web/video-overlay.mjs');
+ let p=c.addClip(c.newProject(),{id:'v',name:'a.mp4',type:'video/mp4',size:10,duration:4,width:640,height:360},'c');
+ p=c.addVisualLayer(p,'c',{id:'s',name:'Hidden area.png',type:'image/png',size:9,duration:0,width:256,height:256},'h');
+ const q=c.editVisualLayer(p,'c','h',{hide135:'blocks'});assert.equal(q.clips[0].visualLayers[0].hide135,'blocks');
+ for(const bad of ['glass','',1,true])assert.throws(()=>c.editVisualLayer(p,'c','h',{hide135:bad}),/hidden area/);
+ assert.deepEqual(c.editVisualLayer(q,'c','h',{hide135:null}).clips[0].visualLayers,p.clips[0].visualLayers);
+ const text=serializeVideoDraft(q),back=parseVideoDraft(text);assert.equal((back.project??back).clips[0].visualLayers[0].hide135,'blocks');assert.throws(()=>parseVideoDraft(JSON.stringify({...JSON.parse(text),version:JSON.parse(serializeVideoDraft(p)).version})));
+ // Where it stands on the picture: turned, over the edge, and beside it.
+ const g={x:100,y:50,width:40,height:20,radians:0};assert.deepEqual(o.hideBox135(g,640,360),{x:80,y:40,width:40,height:20});
+ assert.deepEqual(o.hideBox135({...g,x:0,y:0},640,360),{x:0,y:0,width:20,height:10});assert.equal(o.hideBox135({...g,x:-90},640,360),null);
+ const t=o.hideBox135({...g,radians:Math.PI/2},640,360);assert.ok(Math.abs(t.width-20)<=2&&Math.abs(t.height-40)<=2,JSON.stringify(t));
+});

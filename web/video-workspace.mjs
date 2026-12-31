@@ -343,7 +343,7 @@ function templateCard(editor){
 }
 // W127: one page for everything that looks at the video by itself. Each entry leads to the real tool.
 const SMART127=[['Make it for me','Suggests a short cut of your videos','media','Make it for me','autoEditPanel'],['Highlights and scenes','Finds scenes, makes an upright short video','media','Make it for me','smartPanel'],['Auto captions','Writes what is said, on this device','text','Auto captions'],['Auto colour','Suggests a colour correction','adjust','Auto colour'],
-  ['Cut out','Separates a subject by its colours','clipfx','Cutout'],['Remove object','Fills a spot from its surroundings','clipfx','Remove object'],['Track and steady','Follows a spot, calms a shaky video','clipfx','Track & steady'],['Enhance','Sharper picture, less noise','clipfx','Enhance']];
+  ['Cut out','Separates a subject by its colours','clipfx','Cutout'],['Hide something','Covers a face or number plate','clipfx','Overlays','hideAdd135'],['Remove object','Fills a spot from its surroundings','clipfx','Remove object'],['Track and steady','Follows a spot, calms a shaky video','clipfx','Track & steady'],['Enhance','Sharper picture, less noise','clipfx','Enhance']];
 function presetCard(editor){
   const card=make('div',{id:'presets112',className:'whole93'}),row=name=>{const r=make('div',{className:'chips91'});r.setAttribute('role','group');r.setAttribute('aria-label',name);return r;};
   const top=row('Preset category'),kinds=row('Preset kind'),tiles=make('div',{className:'tiles93'}),range=make('input',{type:'range',id:'presetStrength112',min:10,max:100,step:10,value:100}),out=make('output'),

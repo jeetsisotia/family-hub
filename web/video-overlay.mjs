@@ -69,3 +69,36 @@ export function placed131(layer,time){
   return {...layer,...Object.fromEntries(PLACE131.map(n=>[n,a[n]+(b[n]-a[n])*k]))};
 }
 export const pointNear131=(layer,time)=>layer?.path131?.filter(q=>Math.abs(q.time-time)<=PATH_NEAR131).sort((a,b)=>Math.abs(a.time-time)-Math.abs(b.time-time))[0]??null;
+
+// W135: an overlay that hides what is under it, such as a face or a number plate. It
+// takes its colours from the finished picture below, averaged over a few large cells,
+// so what it covers cannot be read back from the saved video.
+export const HIDE135=Object.freeze([['blocks','Blocks'],['blur','Blur'],['solid','Black']]);
+export const isHide135=v=>HIDE135.some(([id])=>id===v);
+const CELLS135=7;
+export function hideBox135(g,width,height){
+  const c=Math.abs(Math.cos(g.radians)),s=Math.abs(Math.sin(g.radians)),w=g.width*c+g.height*s,h=g.width*s+g.height*c;
+  const x=Math.max(0,Math.floor(g.x-w/2)),y=Math.max(0,Math.floor(g.y-h/2)),r=Math.min(width,Math.ceil(g.x+w/2)),b=Math.min(height,Math.ceil(g.y+h/2));
+  return r-x<1||b-y<1?null:{x,y,width:r-x,height:b-y};
+}
+let small135=null;
+// Called with the canvas not moved or turned.
+export function drawHide135(ctx,g,mode,frame,width,height,make=()=>document.createElement('canvas')){
+  const box=hideBox135(g,width,height);if(!box)return;const shape=frame?.shape??'rect';
+  const place=()=>{ctx.translate(g.x,g.y);ctx.rotate(g.radians);};
+  let from=null,at=0;
+  if(mode!=='solid'){
+    // Halved again and again, so that every pixel counts and single ones cannot shine through.
+    small135??=[make(),make()];const long=Math.max(box.width,box.height),cells=v=>Math.max(1,Math.round(v/long*CELLS135)),end=[cells(box.width),cells(box.height)];
+    let source=ctx.canvas,r=[box.x,box.y,box.width,box.height],w=box.width,h=box.height;
+    do{w=Math.max(end[0],Math.ceil(w/2));h=Math.max(end[1],Math.ceil(h/2));const c=small135[at^=1],x=(c.width=w,c.height=h,c.getContext('2d'));x.imageSmoothingEnabled=true;x.imageSmoothingQuality='high';x.drawImage(source,...r,0,0,w,h);source=c;r=[0,0,w,h];}while(w>end[0]||h>end[1]);
+    from=source;
+  }
+  ctx.save();try{
+    ctx.filter='none';ctx.save();place();outline(ctx,shape,g.width,g.height,0);ctx.restore();ctx.clip();
+    if(!from){ctx.fillStyle='#000';ctx.fillRect(box.x,box.y,box.width,box.height);}
+    else{ctx.imageSmoothingEnabled=mode==='blur';ctx.imageSmoothingQuality='high';ctx.drawImage(from,0,0,from.width,from.height,box.x,box.y,box.width,box.height);}
+  }finally{ctx.restore();}
+  const line=(frame?.border??0)*Math.min(g.width,g.height);
+  if(line>0){ctx.save();place();ctx.strokeStyle=frame.color;ctx.lineWidth=line;ctx.lineJoin=shape==='rect'?'miter':'round';outline(ctx,shape,g.width,g.height,line/2);ctx.stroke();ctx.restore();}
+}

@@ -6,8 +6,8 @@ import {checkOrient93,isUpright93,orientedSize93,orient93} from './video-turn-re
 import {ADVANCED_GRADE_KEYS,ADVANCED_GRADE_NEUTRAL,applyAdvancedGrade,normalizeAdvancedGrade} from './video-grade-advanced.mjs';
 export {ADVANCED_GRADE_KEYS,ADVANCED_GRADE_NEUTRAL,applyAdvancedGrade};
 import {validateEffect123} from './video-effects.mjs';
-import {PATH_LIMIT131,PLACE131,frameBox129,placed131,plainFrame129,pointNear131,validateFrame129,validatePath131} from './video-overlay.mjs';
-export {drawFrame129,FRAME129,PLACE131,placed131,pointNear131} from './video-overlay.mjs';
+import {PATH_LIMIT131,PLACE131,frameBox129,isHide135,placed131,plainFrame129,pointNear131,validateFrame129,validatePath131} from './video-overlay.mjs';
+export {drawFrame129,drawHide135,HIDE135,FRAME129,PLACE131,placed131,pointNear131} from './video-overlay.mjs';
 import {STYLE_EXTRAS124,validateStyle124} from './video-text-styles.mjs';
 export {fontFamily124,drawLetters124,drawBox124} from './video-text-styles.mjs';
 export const LIMITS = Object.freeze({historyStates:31, recordingBytes:100*1024*1024,
@@ -208,7 +208,8 @@ export function validateVisualLayers(clip){
     const d=Object.getOwnPropertyDescriptor(list,String(i)),raw=d?.value;
     if(!d?.enumerable||!raw||typeof raw!=='object')throw new Error('Invalid visual layer.');
     const sourceDescriptor=Object.getOwnPropertyDescriptor(raw,'source');if(!sourceDescriptor?.enumerable||!Object.hasOwn(sourceDescriptor,'value'))throw new Error('Invalid visual layer source.');
-    const moving=isMovingVisualLayer(raw),keys=[...VISUAL_LAYER_KEYS,...(moving?MOVING_LAYER_KEYS:[]),...(Object.hasOwn(raw,'motion')?['motion']:[]),...(Object.hasOwn(raw,'frame129')?['frame129']:[]),...(Object.hasOwn(raw,'path131')?['path131']:[])];
+    const moving=isMovingVisualLayer(raw),keys=[...VISUAL_LAYER_KEYS,...(moving?MOVING_LAYER_KEYS:[]),...(Object.hasOwn(raw,'motion')?['motion']:[]),...(Object.hasOwn(raw,'frame129')?['frame129']:[]),...(Object.hasOwn(raw,'path131')?['path131']:[]),...(Object.hasOwn(raw,'hide135')?['hide135']:[])];
+    if(Object.hasOwn(raw,'hide135')&&(moving||!isHide135(raw.hide135)))throw new Error('Invalid hidden area.');
     if(Reflect.ownKeys(raw).length!==keys.length||keys.some(k=>!Object.getOwnPropertyDescriptor(raw,k)?.enumerable||!Object.hasOwn(Object.getOwnPropertyDescriptor(raw,k),'value')))throw new Error('Invalid visual layer.');
     const id=identifier(raw.id);if(ids.has(id))throw new Error('Duplicate layer ID.');ids.add(id);
     const source=moving?validateMovingLayerSource(raw.source):validateOverlaySource(raw.source),start=finite(raw.start,0,clip.source.duration,'layer start'),end=finite(raw.end,start,clip.source.duration,'layer end');
@@ -220,7 +221,7 @@ export function validateVisualLayers(clip){
       movingState={mediaStart,loop:raw.loop};
     }
     return Object.freeze({id,source:Object.freeze(source),start,end,x:finite(raw.x,0,1,'layer X'),y:finite(raw.y,0,1,'layer Y'),
-      scale:finite(raw.scale,.05,1,'layer scale'),rotation:finite(raw.rotation,-180,180,'layer rotation'),opacity:finite(raw.opacity,0,1,'layer opacity'),visible:raw.visible,...movingState,...(Object.hasOwn(raw,'motion')?{motion:validateGraphicMotion(raw.motion)}:{}),...(Object.hasOwn(raw,'frame129')?{frame129:validateFrame129(raw.frame129)}:{}),...(Object.hasOwn(raw,'path131')?{path131:validatePath131(raw.path131,clip.source.duration)}:{})});
+      scale:finite(raw.scale,.05,1,'layer scale'),rotation:finite(raw.rotation,-180,180,'layer rotation'),opacity:finite(raw.opacity,0,1,'layer opacity'),visible:raw.visible,...movingState,...(Object.hasOwn(raw,'motion')?{motion:validateGraphicMotion(raw.motion)}:{}),...(Object.hasOwn(raw,'frame129')?{frame129:validateFrame129(raw.frame129)}:{}),...(Object.hasOwn(raw,'path131')?{path131:validatePath131(raw.path131,clip.source.duration)}:{}),...(Object.hasOwn(raw,'hide135')?{hide135:raw.hide135}:{})});
   });
 }
 export function visualLayerSources(p){
@@ -245,8 +246,9 @@ export function addVisualLayer(p,clipId,source,id){
 }
 export function editVisualLayer(p,clipId,id,patch){
   const c=p.clips[locate(p,clipId)],layers=validateVisualLayers(c),i=layers.findIndex(l=>l.id===id);
-  if(i<0||!patch||Reflect.ownKeys(patch).some(k=>![...VISUAL_LAYER_KEYS.slice(2),'motion','frame129',...(isMovingVisualLayer(layers[i])?MOVING_LAYER_KEYS:[])].includes(k)))throw new Error('Invalid layer edit.');
+  if(i<0||!patch||Reflect.ownKeys(patch).some(k=>![...VISUAL_LAYER_KEYS.slice(2),'motion','frame129','hide135',...(isMovingVisualLayer(layers[i])?MOVING_LAYER_KEYS:[])].includes(k)))throw new Error('Invalid layer edit.');
   const next={...layers[i],...patch};if(next.motion===null)delete next.motion;
+  if(next.hide135===null)delete next.hide135;
   if(next.frame129){const f=plainFrame129(next.frame129);if(f)next.frame129=f;else delete next.frame129;}else delete next.frame129;
   if(JSON.stringify(next)===JSON.stringify(layers[i]))return p;
   return setLayers(p,clipId,layers.map((l,j)=>i===j?next:l));

@@ -361,7 +361,7 @@ function drawFrame(video,dest,clip,transition=null,skipDissolve=false) {
         if(clip.textCues)shownText=editorCore.trackedEffectsClip(shownText,video.currentTime,video.videoWidth,video.videoHeight,dest.width,dest.height);
       }
     }
-    const overlays=()=>{if(clip.visualLayers&&(composite?.overlayOpacity??1)>0)drawVisualLayers(ctx,dest.width,dest.height,layerClip,video.currentTime,composite?.overlayOpacity??1);};
+    const overlays=()=>{if(clip.visualLayers&&((composite?.overlayOpacity??1)>0||clip.visualLayers.some(l=>l.hide135)))drawVisualLayers(ctx,dest.width,dest.height,layerClip,video.currentTime,composite?.overlayOpacity??1);};
     let titleHits=[];const titles=()=>{drawTitle(ctx,dest.width,dest.height,clip);if(shownText.textCues)titleHits=drawTimedText(ctx,dest.width,dest.height,shownText,video.currentTime,'title');};
     if(composite?.order==='titles-first'){titles();overlays();}else{overlays();titles();}
     if(composite?.finish==='graphics')drawFinish();
@@ -647,6 +647,9 @@ function drawVisualLayers(ctx,width,height,clip,time,opacityFactor=1){
     const animated=layer.motion||layer.path131?editorCore.animatedVisualLayer(layer,t,clipSpeed(clip)):layer;
     if(animated.opacity<=0)continue;
     const g=editorCore.visualLayerGeometry(animated,width,height);
+    // A hidden area is never half transparent: it covers, or its overlay is not there.
+    if(layer.hide135){editorCore.drawHide135(ctx,g,layer.hide135,layer.frame129,width,height);continue;}
+    if(opacityFactor<=0)continue;
     ctx.save();
     try{ctx.globalAlpha=animated.opacity*opacityFactor;ctx.translate(g.x,g.y);ctx.rotate(g.radians);if(g.crop)editorCore.drawFrame129(ctx,bitmap,g,layer.frame129);else ctx.drawImage(bitmap,-g.width/2,-g.height/2,g.width,g.height);}
     finally{ctx.restore();}
@@ -4137,6 +4140,7 @@ function syncVisualLayerFields(){
   if(changed){u.list.replaceChildren(...layers.map((l,i)=>{const option=document.createElement('option');option.value=l.id;option.textContent=(i+1)+'. '+l.source.name+(editorCore.isMovingVisualLayer?.(l)?' · Video':'')+(l.visible?'':' · Hidden')+(l.end<=c.start||l.start>=c.end?' · Outside trim':'');return option;}));u.list.value=layerSelection??'';}
   layerOwner=c;
   u.file.disabled=blocked||!c||typeof window.createImageBitmap!=='function'||layers.length>=editorCore.VISUAL_LAYER_LIMITS.perClip||[...sources.values()].filter(s=>s.bitmap||s.frames).length>=editorCore.VISUAL_LAYER_LIMITS.sources;
+  if($('hideAdd135'))$('hideAdd135').disabled=blocked||!c||typeof window.createImageBitmap!=='function'||layers.length>=editorCore.VISUAL_LAYER_LIMITS.perClip;
   u.list.disabled=blocked||!layers.length;u.editor.hidden=!layer;u.editor.disabled=blocked||!layer;
   u.hint.textContent=typeof window.createImageBitmap!=='function'?'Layer decoding is unavailable in this browser.':'4 layers per clip; 8 retained sources (2 moving). Large photos are made smaller (2 megapixels) on this device. Videos up to 8 seconds and 24 MiB, without sound: shown small at 12 pictures a second here, saved in full quality with exact rendering. Clear unused edit history to release removed media.';
   const videoFields=$('visualLayerVideoFields'),mediaStart=$('visualLayerMediaStart'),loop=$('visualLayerLoop');
@@ -4150,7 +4154,7 @@ function syncVisualLayerFields(){
   u.start.max=u.end.max=String(c.source.duration);u.back.disabled=blocked||layers[0]===layer;u.front.disabled=blocked||layers.at(-1)===layer;
 }
 function syncVisualLayerUI(){syncVisualLayerFields();if(typeof layersChanged122!=='undefined')layersChanged122?.();}
-async function importVisualLayer(file,{repairPlate=false,coverage=0,sticker=false}={}){
+async function importVisualLayer(file,{repairPlate=false,coverage=0,sticker=false,extra={}}={}){
   const u=layerUI(),c=current(),owner=project();
   if(!u||!file||!c||busy()||loading||!previewReady||document.hidden)return;
   if((c.visualLayers??[]).length>=editorCore.VISUAL_LAYER_LIMITS.perClip||[...sources.values()].filter(s=>s.bitmap||s.frames).length>=editorCore.VISUAL_LAYER_LIMITS.sources){status('Image layer limit reached. Remove a layer or clear unused history.');return;}
@@ -4174,7 +4178,7 @@ async function importVisualLayer(file,{repairPlate=false,coverage=0,sticker=fals
     }else{bitmap=await decodeOverlayImage(file,controller.signal);source=editorCore.validateOverlaySource({id,name:file.name,type:smaller?file.type:type,size:file.size,duration:0,width:bitmap.width,height:bitmap.height});}
     signalCheck(controller.signal);
     if(importAbort!==controller||generation!==token||project()!==owner||current()!==c)return;
-    let next=editorCore.addVisualLayer(owner,c.id,source,layerId);if(sticker)next=editorCore.editVisualLayer(next,c.id,layerId,stickerSpot122(c));
+    let next=editorCore.addVisualLayer(owner,c.id,source,layerId);if(sticker)next=editorCore.editVisualLayer(next,c.id,layerId,{...stickerSpot122(c),...extra});
     if(repairPlate){next=editorCore.editVisualLayer(next,c.id,layerId,{visible:false});next=editorCore.setClipTools(next,c.id,{repair:{strength:c.effects42?.repair?.strength??1,plateId:layerId}});}
     if(!url)url=URL.createObjectURL(file);sources.set(id,{file,url,...(bitmap?{bitmap}:{}),...(frames?{frames}:{})});bitmap=null;frames=null;url=null;
     importAbort=null;layerSelection=layerId;commit(next);status(sticker?'':repairPlate?'Temporal clean plate added ('+Math.round(coverage*100)+'% consistent coverage). Save the PNG for draft relinking.':moving?'Moving overlay added. Drag it in preview or edit its timing.':(smaller?'Photo added in a smaller size ('+source.width+' × '+source.height+'). ':'Image layer added. ')+'Drag it in preview or edit its placement.');
@@ -4186,8 +4190,22 @@ async function importVisualLayer(file,{repairPlate=false,coverage=0,sticker=fals
 const FRAME_FIELDS129={overlayLeft129:['left',100],overlayRight129:['right',100],overlayTop129:['top',100],overlayBottom129:['bottom',100],overlayBorder129:['border',1000],overlayShadow129:['shadow',100]};
 let frameDraft129=null;
 function showFrame129(layer){
+  // What covers something is chosen in its own words; crop and shape serve it as well.
+  if(layer?.id&&$('hideLook135')){$('hideLook135').value=layer.hide135??'';$('hideField135').hidden=!layer.hide135;}
   const f=layer?.frame129??editorCore.FRAME129;if(!f||!$('overlayShape129'))return;$('overlayShape129').value=f.shape;$('overlayColor129').value=f.color;
   for(const [id,[key,by]] of Object.entries(FRAME_FIELDS129)){$(id).value=String(Math.round(f[key]*by));$(id+'Value').textContent=(by===1000?(f[key]*100).toFixed(1):Math.round(f[key]*100))+'%';}
+}
+// W135: hide something in the picture. The overlay itself is a plain square made here;
+// it is never seen, only its place, size and shape count.
+async function hideSpot135(){
+  const c=current();if(!c||!layers122.ready())return;
+  const make=()=>new Promise((ok,no)=>{const k=document.createElement('canvas');k.width=k.height=256;const g=k.getContext('2d');g.fillStyle='#202020';g.fillRect(0,0,256,256);k.toBlob(b=>b?ok(new File([b],'Hidden area.png',{type:'image/png'})):no(new Error('This device could not make the hidden area.')),'image/png');});
+  try{if(await layers122.add('Hidden area.png',make,{x:.5,y:.5,scale:.3,hide135:'blocks',frame129:{...editorCore.FRAME129,shape:'round'}}))status('Drag the hidden area over what nobody should see. Points in time below make it follow; check the whole clip before sharing.');}
+  catch(e){status(errorText(e));}
+}
+function initHide135(){
+  $('hideAdd135')?.addEventListener('click',()=>void hideSpot135());
+  $('hideLook135')?.addEventListener('change',()=>layers122.edit({hide135:$('hideLook135').value}));
 }
 function initFrame129(){
   if(!$('overlayShape129')||typeof editorCore.drawFrame129!=='function')return;
@@ -4260,14 +4278,14 @@ const layers122={
     if((c.visualLayers??[]).length>=editorCore.VISUAL_LAYER_LIMITS.perClip)return 'This clip already has '+editorCore.VISUAL_LAYER_LIMITS.perClip+' stickers or overlays. Remove one first.';
     return '';
   },
-  async add(name,build){
+  async add(name,build,extra={}){
     const c=current(),owner=project();if(!c||busy()||loading||!previewReady)return false;
     const full=layers122.room();if(full){status(full);return false;}
     const known=owner.clips.flatMap(x=>x.visualLayers??[]).map(l=>l.source).find(x=>x.name===name&&x.type==='image/png'&&sources.get(x.id)?.bitmap);
-    if(known){const id=uuid();previewStop();layerSelection=id;commit(editorCore.editVisualLayer(editorCore.addVisualLayer(owner,c.id,known,id),c.id,id,stickerSpot122(c)));return true;}
+    if(known){const id=uuid();previewStop();layerSelection=id;commit(editorCore.editVisualLayer(editorCore.addVisualLayer(owner,c.id,known,id),c.id,id,{...stickerSpot122(c),...extra}));return true;}
     if([...sources.values()].filter(x=>x.bitmap||x.frames).length>=editorCore.VISUAL_LAYER_LIMITS.sources){status('This project already holds '+editorCore.VISUAL_LAYER_LIMITS.sources+' different stickers and pictures. Use one of them again, or clear the edit history.');return false;}
     const file=await build();if(current()!==c||project()!==owner)return false;
-    await importVisualLayer(file,{sticker:true});return project()!==owner;
+    await importVisualLayer(file,{sticker:true,extra});return project()!==owner;
   },
   selected:()=>shownLayer131(selectedVisualLayer())??null,
   time:()=>player.currentTime,
@@ -4321,6 +4339,7 @@ function initVisualLayers(){
   const u=layerUI();if(!u||typeof editorCore.addVisualLayer!=='function')return;
   if(typeof canvas!=='undefined'&&typeof editorCore.hitVisualLayer==='function')initVisualLayerDrag();
   if(typeof initFrame129==='function')initFrame129();
+  if(typeof initHide135==='function')initHide135();
   if(typeof initPath131==='function')initPath131();
   if($('visualLayerMotion'))initGraphicFields('visualLayer');
   const apply=fn=>{const c=current(),l=selectedVisualLayer();if(!c||!l||busy()||loading||document.hidden||!previewReady)return;
