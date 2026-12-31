@@ -106,6 +106,10 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
     val water = if (waterOwner == env.uid) waterCount else 0
     val waterPending = waterOwner == env.uid && waterWaiting
     var waterGoal by remember(env.uid) { mutableStateOf(StepTracker.waterGoal(context)) }
+    var sleepGoal by remember(env.uid) { mutableStateOf(StepTracker.sleepGoal(context)) }
+    var activeGoal by remember(env.uid) { mutableStateOf(StepTracker.activeGoal(context)) }
+    var editSleep by remember(env.uid) { mutableStateOf(false) }
+    var editActive by remember(env.uid) { mutableStateOf(false) }
     var inBar by remember(env.uid) { mutableStateOf(StepTracker.showInBar(context)) }
     var editSteps by remember(env.uid) { mutableStateOf(false) }
     var editWater by remember(env.uid) { mutableStateOf(false) }
@@ -191,6 +195,20 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
             title = "Daily water goal", unit = "glasses", value = waterGoal, quick = listOf(6, 8, 10, 12), range = 1..20,
             onDismiss = { editWater = false },
             onSave = { g -> StepTracker.setWaterGoal(context, g); waterGoal = g; editWater = false; com.familyhub.app.health.HealthNotification.refresh(context) }
+        )
+    }
+    if (editSleep) {
+        GoalDialog(
+            title = "Sleep goal", unit = "hours a night", value = sleepGoal, quick = listOf(6, 7, 8, 9), range = 1..16,
+            onDismiss = { editSleep = false }, onRemove = { StepTracker.setSleepGoal(context, null); sleepGoal = null; editSleep = false },
+            onSave = { g -> StepTracker.setSleepGoal(context, g); sleepGoal = g; editSleep = false }
+        )
+    }
+    if (editActive) {
+        GoalDialog(
+            title = "Active minutes goal", unit = "minutes a week", value = activeGoal, quick = listOf(60, 100, 150, 300), range = 10..5000,
+            onDismiss = { editActive = false }, onRemove = { StepTracker.setActiveGoal(context, null); activeGoal = null; editActive = false },
+            onSave = { g -> StepTracker.setActiveGoal(context, g); activeGoal = g; editActive = false }
         )
     }
     val week = remember(env.uid, today, zone, activity.revision) {
@@ -441,12 +459,12 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text("$activeMinutes active minutes • " + com.familyhub.app.ui.common.plural(workouts.size, "workout"), fontWeight = FontWeight.SemiBold)
                             LinearProgressIndicator(
-                                progress = { (activeMinutes / 150f).coerceIn(0f, 1f) },
+                                progress = { (activeMinutes / (activeGoal ?: 150).toFloat()).coerceIn(0f, 1f) },
                                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                                 color = Color(0xFFFF9500)
                             )
                             Text(
-                                "WHO suggests at least 150 minutes of activity a week.",
+                                activeGoal?.let { "Your goal: $it minutes a week." } ?: "WHO suggests at least 150 minutes of activity a week.",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                                 modifier = Modifier.padding(top = 4.dp)
@@ -505,7 +523,10 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                 }
             }
 
-            item { GoalWeekCard(env.uid, goal, waterGoal, water, now, activity.revision, zone) }
+            item {
+                GoalWeekCard(env.uid, goal, waterGoal, water, now, activity.revision, zone, env.personalMeasurements(), activeMinutes, sleepGoal, activeGoal,
+                    onSleepGoal = { editSleep = true }, onActiveGoal = { editActive = true })
+            }
 
             // Medicines
             item {
@@ -856,13 +877,16 @@ private fun Metric(value: String, label: String) {
 private fun GoalDialog(
     title: String,
     unit: String,
-    value: Int,
+    /** Null = no goal set yet. */
+    value: Int?,
     quick: List<Int>,
     range: IntRange,
     onDismiss: () -> Unit,
+    /** For a goal that may also be taken away. */
+    onRemove: (() -> Unit)? = null,
     onSave: (Int) -> Unit
 ) {
-    var text by remember { mutableStateOf(value.toString()) }
+    var text by remember { mutableStateOf(value?.toString().orEmpty()) }
     val n = text.toIntOrNull()
     val ok = n != null && n in range
     GlassDialog(
@@ -875,7 +899,7 @@ private fun GoalDialog(
                     onValueChange = { s -> text = s.asciiDigits().filter { it.isDigit() }.take(6) },
                     label = { Text(unit.replaceFirstChar { it.uppercaseChar() }) },
                     singleLine = true,
-                    isError = !ok,
+                    isError = !ok && text.isNotEmpty(),
                     supportingText = { Text("Between ${range.first} and ${range.last}") },
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number)
                 )
@@ -883,6 +907,9 @@ private fun GoalDialog(
             }
         },
         confirmButton = { TextButton(onClick = { n?.let(onSave) }, enabled = ok) { Text("Save") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        dismissButton = {
+            if (onRemove != null && value != null) TextButton(onClick = onRemove) { Text("Remove goal") }
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
     )
 }

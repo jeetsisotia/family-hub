@@ -24,6 +24,10 @@ fun main() {
         while (i >= 0 && days[i] == 8L) { row++; i-- }
         check(g.reached == days.count { it == 8L } && g.missing == days.take(6).count { it == null } && g.inARow == row, "$days: ${g.text()}")
     }
+    // Sleep: the phone's own reading first, then what was written down; nothing known stays nothing
+    check(GoalWeek.sleepMinutes(450, 6.0) == 450L && GoalWeek.sleepMinutes(null, 7.5) == 450L && GoalWeek.sleepMinutes(0, 7.0) == 420L, "sleep sources")
+    check(GoalWeek.sleepMinutes(null, null) == null && GoalWeek.sleepMinutes(0, 0.0) == null && GoalWeek.sleepMinutes(null, 30.0) == null, "no sleep recorded")
+    check(GoalWeek(480, listOf(450L, 480L, null, 500L)).text() == "2 of 4 days. Nothing recorded on 1 day", "a sleep goal of 8 hours")
     println("GoalWeek: $checks checks, $fails failures")
     if (fails > 0) kotlin.system.exitProcess(1)
     println("ALL PASSED")

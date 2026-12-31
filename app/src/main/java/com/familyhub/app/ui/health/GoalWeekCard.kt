@@ -13,7 +13,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.familyhub.app.core.theme.GlassCard
 import com.familyhub.app.health.GoalWeek
+import com.familyhub.app.health.HealthConnectSync
 import com.familyhub.app.health.StepTracker
+import com.familyhub.app.health.VitalsTrend
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -23,9 +25,10 @@ import java.util.Locale
 /** The earlier days' glasses as last read completely, for one account and day. Main thread only. */
 private var readWater: Pair<Pair<String, LocalDate>, List<Long?>>? = null
 
-/** Which of the last seven days reached the step and the water goal. */
+/** Which of the last seven days reached the step, the water and (if the person set one) the sleep goal; and the active minutes in these days. */
 @Composable
-internal fun GoalWeekCard(uid: String, stepGoal: Int, waterGoal: Int, waterToday: Int, now: Long, revision: Long, zone: ZoneId) {
+internal fun GoalWeekCard(uid: String, stepGoal: Int, waterGoal: Int, waterToday: Int, now: Long, revision: Long, zone: ZoneId,
+    vitals: List<Map<String, Any?>>, activeMinutes: Int, sleepGoal: Int?, activeGoal: Int?, onSleepGoal: () -> Unit, onActiveGoal: () -> Unit) {
     val ctx = LocalContext.current
     val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
     val dates = remember(today) { (6 downTo 0).map { today.minusDays(it.toLong()) } }
@@ -44,8 +47,22 @@ internal fun GoalWeekCard(uid: String, stepGoal: Int, waterGoal: Int, waterToday
             Text("Goals, last 7 days", style = MaterialTheme.typography.titleMedium)
             WeekRow("Steps", GoalWeek(stepGoal.toLong(), steps), dates)
             earlier?.let { WeekRow("Water", GoalWeek(waterGoal.toLong(), it + waterToday.toLong().takeIf { n -> n > 0 }), dates) }
+            if (sleepGoal != null) {
+                val sleep = remember(uid, dates, revision, vitals) {
+                    val written = VitalsTrend.series(vitals, now, java.util.TimeZone.getTimeZone(zone)).filter { it.kind.equals("Sleep (hours)", ignoreCase = true) }
+                        .flatMap { it.points }.filter { it.unit == null || it.unit.startsWith("h", ignoreCase = true) }
+                    dates.map { d ->
+                        val key = d.year * 10000 + d.monthValue * 100 + d.dayOfMonth
+                        GoalWeek.sleepMinutes(HealthConnectSync.day(ctx, key.toString(), uid).sleepMin, written.filter { it.dayKey == key }.maxByOrNull { it.atMillis }?.value)
+                    }
+                }
+                WeekRow("Sleep", GoalWeek(sleepGoal * 60L, sleep), dates)
+            }
+            if (activeGoal != null) Text("Active minutes: $activeMinutes of $activeGoal in these days", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
             if (incomplete) Text("Water from other devices could not be read now.", style = MaterialTheme.typography.labelSmall)
             Text("✓ reached   · below   – nothing recorded   ○ today. Compared with your goals as they are now.", style = MaterialTheme.typography.labelSmall)
+            TextButton(onClick = onSleepGoal) { Text(sleepGoal?.let { "Sleep goal: $it h a night" } ?: "Set a sleep goal") }
+            TextButton(onClick = onActiveGoal) { Text(activeGoal?.let { "Active minutes goal: $it a week" } ?: "Set a goal for active minutes") }
         }
     }
 }

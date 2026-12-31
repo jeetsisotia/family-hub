@@ -2231,6 +2231,26 @@ def vital_typo(c):
         wipe()
 
 
+def own_goals(c):
+    """Sleep and active minutes goals: absent until the person sets one, shown with their own number, and gone again after Remove."""
+    now, path = int(time.time() * 1000), f"users/{UID}/items/qa_sleep"
+    try:
+        if c.rest("PATCH", path, {"type": "vital", "kind": "Sleep (hours)", "value": "8", "dateMillis": now - 60_000, "memberName": "Demo User", "isDeleted": False,
+                                  "updatedAt": now, "createdAt": now, "createdByUid": UID, "_private": True}) != 200:
+            raise Fail("harness: could not seed the sleep reading")
+        c.launch("health_hub", extra=AUTH + LIVE_MODULES)
+        c.tap_scrolling("Set a sleep goal", swipes=25, wait=2); c.tap("7", exact=True); c.tap("Save", exact=True, wait=2)
+        c.expect("Sleep goal: 7 h a night", wait=5)
+        c.expect("Sleep goal reached on 1 of 7 days", wait=8); c.snap("sleep goal")
+        c.tap_scrolling("Set a goal for active minutes", swipes=6, wait=2); c.tap("100", exact=True); c.tap("Save", exact=True, wait=2)
+        c.expect("Active minutes goal: 100 a week", wait=5)
+        for label in ("Sleep goal: 7 h a night", "Active minutes goal: 100 a week"):
+            c.tap_scrolling(label, swipes=4, wait=2); c.tap("Remove goal", exact=True, wait=2)
+        c.expect("Set a sleep goal", wait=5); c.expect("Set a goal for active minutes", wait=5); c.step("both goals set, shown and removed")
+    finally:
+        c.rest("DELETE", path)
+
+
 def restore_fixture(kind):
     def run(c):
         """Restore from a synthetic backup file through the real Restore screen (picker answered by the debug registry)."""
@@ -2503,6 +2523,7 @@ FIXTURES = [
     ("fixture_workout_log", "Health", workout_log_form),
     ("fixture_appointment", "Health", appointment_form),
     ("fixture_vital_typo", "Health", vital_typo),
+    ("fixture_own_goals", "Health", own_goals),
     ("fixture_restore_same", "Life", restore_fixture("same")),
     ("fixture_restore_same_v4", "Life", restore_fixture("same_v4")),
     ("fixture_restore_other_family", "Life", restore_fixture("other")),
