@@ -500,7 +500,7 @@ fun ModuleScreen(
                         if (def.typeValue == "memory") MemoriesHeader(records, onOpen)
                         if (showModuleSummary) ModuleHeader(def, records, monthlyBudget, isOwner, onSaveBudget, { rec, fields ->
                             repo.setFieldsScoped(familyId, uid, def.collection, rec, fields)
-                        }) { fields -> save(fields + ("memberName" to userName), null) }
+                        }, canAdd = !viewOnly) { fields -> save(fields + ("memberName" to userName), null) }
                         if (def.kind == "settle") {
                             key(uid, familyId) {
                                 SettleHeader(records, settlementRoster, ::recordSettlement, canRecordFamily = !viewOnly)
@@ -925,6 +925,8 @@ private fun ModuleHeader(
     onSaveBudget: (Double) -> Unit,
     /** Writes single fields of one record, for steps that are added outside the form. */
     onFields: suspend (Rec, Map<String, Any?>) -> Unit = { _, _ -> },
+    /** False when the person may only view this section: header steps that add a record are hidden, like the + button. */
+    canAdd: Boolean = true,
     /** Adds a new record from the fields of a header step, the same way the form does. */
     onAdd: (Map<String, Any?>) -> Unit = {}
 ) {
@@ -948,7 +950,7 @@ private fun ModuleHeader(
         "tax" -> com.familyhub.app.ui.money.TaxYearCard(records)
         "claim" -> com.familyhub.app.ui.money.ClaimCards(records, onFields)
         "food" -> {
-          com.familyhub.app.ui.health.FoodBarcodeButton { title, meal, kcal, notes ->
+          if (canAdd) com.familyhub.app.ui.health.FoodBarcodeButton { title, meal, kcal, notes ->
               onAdd(mapOf("title" to title, "meal" to meal, "kcal" to kcal?.toDouble(), "notes" to notes,
                   "dateMillis" to java.time.LocalDate.now().atTime(12, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli(),
                   // Only the person's own, like the form's starting choice.

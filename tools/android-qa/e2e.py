@@ -2191,6 +2191,11 @@ def food_barcode(c):
             c.snap("no answer"); c.step("NOT CHECKED: Open Food Facts did not answer from this runner; only the checks before the request ran")
             return
         c.snap("found"); c.expect("Data from Open Food Facts")
+        # Turning the phone keeps the product and does not ask the service again.
+        adb("shell", "settings", "put", "system", "accelerometer_rotation", "0")
+        adb("shell", "settings", "put", "system", "user_rotation", "1"); time.sleep(4)
+        adb("shell", "settings", "put", "system", "user_rotation", "0"); time.sleep(4)
+        c.expect("How much you ate", wait=6); c.snap("after turning")
         if mine():
             raise Fail("saved before Add was tapped")
         per100 = next((int(m.group(1)) for n in c.screen().nodes for m in [re.match(r"(\d+) kcal in 100", n["text"] or "")] if m), None)
@@ -2202,6 +2207,7 @@ def food_barcode(c):
         if per100 is not None and abs(float(d.get("kcal") or -10) - per100 * 2) > 2:
             raise Fail(f"the calories are not those of 200: {d.get('kcal')} for {per100} in 100")
     finally:
+        adb("shell", "settings", "put", "system", "user_rotation", "0")
         wipe()
 
 

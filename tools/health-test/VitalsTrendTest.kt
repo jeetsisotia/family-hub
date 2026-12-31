@@ -106,6 +106,9 @@ fun main() {
     for ((k, v) in listOf("Weight (kg)" to "99999", "SpO2 (%)" to "150", "Blood pressure" to "20/200", "Blood pressure" to "120", "Heart rate" to "0.001",
         "Sleep (hours)" to "30", "Sugar fasting" to "high")) check("asks: $k $v", VitalsTrend.formQuestion(k, v)?.contains("tap Save again") == true, VitalsTrend.formQuestion(k, v))
 
+    check("sleep typed as a time gets an example", VitalsTrend.formQuestion("Sleep (hours)", "7:30")?.contains("(one number like 7.5)") == true, VitalsTrend.formQuestion("Sleep (hours)", "7:30"))
+    check("others are not told about 7.5", VitalsTrend.formQuestion("Weight (kg)", "7:30")?.contains("(one number)") == true)
+
     println(if (failures == 0) "ALL PASSED" else "FAILURES: $failures")
     if (failures > 0) System.exit(1)
 }

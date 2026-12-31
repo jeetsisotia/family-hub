@@ -18,6 +18,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -36,6 +37,12 @@ import kotlinx.coroutines.launch
 
 private val MEALS = listOf("Breakfast", "Lunch", "Dinner", "Snack")
 
+/** Keeps the product found when the phone is turned. An empty list stands for "none". */
+private val productSaver = listSaver<FoodBarcode.Product?, Any?>(
+    save = { p -> if (p == null) emptyList() else listOf(p.code, p.name, p.brand, p.kcal100, p.serving, p.oddEnergy) },
+    restore = { l -> if (l.size < 6) null else FoodBarcode.Product(l[0] as String, l[1] as String, l[2] as String, l[3] as? Double, l[4] as String, l[5] as Boolean) }
+)
+
 /**
  * Adds a packaged food to the food diary from its barcode. Nothing is looked up until the person scans or types a number,
  * and nothing is saved until they have seen the product, said how much they ate and tapped Add.
@@ -53,13 +60,13 @@ private fun FoodBarcodeDialog(onClose: () -> Unit, onAdd: (String, String, Int?,
     val context = LocalContext.current
     val links = LocalUriHandler.current
     val scope = rememberCoroutineScope()
-    var typed by remember { mutableStateOf("") }
+    var typed by rememberSaveable { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf<String?>(null) }
-    var product by remember { mutableStateOf<FoodBarcode.Product?>(null) }
-    var amount by remember { mutableStateOf("") }
-    var kcalTyped by remember { mutableStateOf("") }
-    var meal by remember { mutableStateOf("Snack") }
+    var message by rememberSaveable { mutableStateOf<String?>(null) }
+    var product by rememberSaveable(stateSaver = productSaver) { mutableStateOf<FoodBarcode.Product?>(null) }
+    var amount by rememberSaveable { mutableStateOf("") }
+    var kcalTyped by rememberSaveable { mutableStateOf("") }
+    var meal by rememberSaveable { mutableStateOf("Snack") }
 
     fun lookUp(raw: String) {
         if (busy) return
