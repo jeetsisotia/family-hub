@@ -1723,17 +1723,25 @@ H2_VIEW_FAMILY = "qa-view-only-family"
 def dose_view_only(c):
     """A member who may only view Health cannot mark a family medicine: no buttons in Health, and Taken on a reminder saves nothing.
     Without a connection the phone must not show it as taken either. With Edit the same taps work."""
-    for route, wanted in (("health_hub", True), ("viewhealth:health_hub", False)):
-        c.launch(route)
-        s, hits = c.find_scrolling("Thyroxine 50")
-        if not hits:
-            raise Fail("harness: the sample family medicine is not in Health", s)
-        top, bottom = hits[0]["b"][1], hits[0]["b"][3]
-        beside = [n for n in s.find("Skip", True) if n["b"][1] < bottom + 60 and n["b"][3] > top - 60]
-        c.snap(f"medicines today, {route}")
-        c.step(f"{route}: Skip beside the family medicine: {bool(beside)}")
-        if bool(beside) != wanted:
-            raise Fail("Skip must show beside a family medicine only for a member who may change it", s)
+    # Health lists only the person's own medicines, so this one is kept for the family but is theirs.
+    now, row = int(time.time() * 1000), f"families/{FAMILY}/items/qa_view_row"
+    try:
+        if c.rest("PATCH", row, {"type": "medicine", "title": "QA Family Med", "times": "08:00", "doseQty": "1", "status": "Active", "memberName": "Demo User",
+                                 "isDeleted": False, "updatedAt": now, "createdAt": now, "createdByUid": UID}) != 200:
+            raise Fail("harness: could not seed the family medicine")
+        for route, wanted in (("health_hub", True), ("viewhealth:health_hub", False)):
+            c.launch(route, extra=AUTH + LIVE_MODULES)
+            s, hits = c.find_scrolling("QA Family Med", swipes=20)
+            if not hits:
+                raise Fail("harness: the family medicine is not in Health", s)
+            top, bottom = hits[0]["b"][1], hits[0]["b"][3]
+            beside = [n for n in s.find("Skip", True) if n["b"][1] < bottom + 60 and n["b"][3] > top - 60]
+            c.snap(f"medicines today, {route}")
+            c.step(f"{route}: Skip beside the family medicine: {bool(beside)}")
+            if bool(beside) != wanted:
+                raise Fail("Skip must show beside a family medicine only for a member who may change it", s)
+    finally:
+        c.rest("DELETE", row)
 
     family, path = H2_VIEW_FAMILY, f"families/{H2_VIEW_FAMILY}/items/qa_view_only"
     now = int(time.time() * 1000)
@@ -2138,6 +2146,9 @@ def as_needed_dose(c):
     """A medicine taken when needed: one tap and Save is one dose and one off the count; removing it gives it back."""
     now, path = int(time.time() * 1000), f"users/{UID}/items/qa_needed"
     doc = lambda: next((d for d in c.db("items", "private") if d["_id"] == "qa_needed"), {})
+    for d in c.db("items", "private"):      # another as-needed medicine would have its own "Took one" above this one
+        if d.get("title") == "QA Pack Medicine":
+            c.rest("DELETE", f"users/{UID}/items/{d['_id']}")
     try:
         if c.rest("PATCH", path, {"type": "medicine", "title": "QA Needed Medicine", "frequency": "As needed", "unit": "tablet", "status": "Active", "stock": 10,
                                   "memberName": "Demo User", "isDeleted": False, "updatedAt": now, "createdAt": now, "createdByUid": UID, "_private": True}) != 200:
