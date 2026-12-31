@@ -164,6 +164,8 @@ class Ctx:
                     return {"timestampValue": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(v["ts"] / 1000))}
                 if isinstance(v, list):
                     return {"arrayValue": {"values": [enc(x) for x in v]}}
+                if isinstance(v, dict):
+                    return {"mapValue": {"fields": {k: enc(x) for k, x in v.items()}}}
                 if isinstance(v, bool): return {"booleanValue": v}
                 if isinstance(v, int): return {"integerValue": str(v)}
                 if isinstance(v, float): return {"doubleValue": v}
@@ -2346,6 +2348,55 @@ def repeat_edit(c):
             c.rest("DELETE", f"users/{UID}/items/{i}")
 
 
+def repeat_alarm(c):
+    """Real alarms: a day with its own text rings with it, a skipped day stays silent; Done and the tick box finish one day, never the series."""
+    import datetime
+    day = datetime.date.fromisoformat(adb("shell", "date", "+%Y-%m-%d").strip()) + datetime.timedelta(days=1)
+    key = f"{day:%Y%m%d}"; ids = ("qa_rep_plain", "qa_rep_own", "qa_rep_skip")
+    first = (int(time.time()) - 8 * 86400) * 1000
+    row = lambda i: next((d for d in c.db("items", "private") if d["_id"] == i), {})
+    shows = lambda t: _notif_present(t)
+    base = {"type": "reminder", "dateMillis": first, "time": "10:30", "repeat": "Daily", "done": False, "isDeleted": False, "createdByUid": UID}
+    try:
+        _seed_h2_scope(c)
+        adb("shell", "cmd", "appops", "set", PKG, "SCHEDULE_EXACT_ALARM", "allow")
+        own = {"plain": {}, "own": {"exceptions": {key: {"title": "QA own text"}}}, "skip": {"exceptions": {key: {"deleted": True}}}}
+        for i in ids:
+            if c.rest("PATCH", f"users/{UID}/items/{i}", {**base, "title": i.replace("_", " "), **own[i[7:]]}) != 200:
+                raise Fail("harness: could not seed the reminders")
+        _clock(f"{day} 10:20:00")
+        adb("logcat", "-c")
+        c.launch("home", extra=AUTH + ("--es", "h2_alarm", f"users/{UID}/items/qa_rep", "--es", "h2_slot", "reminders", "--es", "h2_family", FAMILY))
+        wait_until(lambda: _h2_marker("QA_H2_ALARM_SET"), 40, "the reminders were not planned", c)
+        adb("shell", "input", "keyevent", "KEYCODE_HOME"); time.sleep(1)
+        _clock(f"{day} 10:29:50")
+        wait_until(lambda: shows("qa rep plain"), 120, "an ordinary repeating reminder did not ring", c)
+        wait_until(lambda: shows("QA own text"), 60, "the day with its own text did not ring with it", c)
+        c.step("the ordinary one rang, and the changed one with that day's text")
+        end = time.time() + 60
+        while time.time() < end:
+            if shows("qa rep skip"):
+                raise Fail("a skipped day rang", c.screen())
+            time.sleep(3)
+        c.step("the skipped day stayed silent")
+        c.launch("reminders", extra=AUTH + LIVE_MODULES); s, hits = c.find_scrolling("qa rep plain", swipes=8)
+        if not hits:
+            raise Fail("the reminder is not in the list", s)
+        x1, y1, x2, y2 = hits[0]["b"]
+        near = [n for n in s.nodes if n["cls"] == "CheckBox" and n["b"][2] <= x1 + 5 and n["b"][1] <= y2 + 120 and n["b"][3] >= y1]
+        if not near:
+            raise Fail("no tick box beside the reminder", s)
+        x, y = s.center(near[0]); adb("shell", "input", "tap", str(x), str(y)); time.sleep(2)
+        wait_until(lambda: row("qa_rep_plain").get("lastDoneSlot") == f"{key}_1030", 20, "the tick was not saved for today", c)
+        if row("qa_rep_plain").get("done") in (True, "true"):
+            raise Fail("the tick ended the whole reminder")
+        c.snap("ticked"); c.step("the tick finished today only")
+    finally:
+        for i in ids:
+            c.rest("DELETE", f"users/{UID}/items/{i}")
+        _clock()
+
+
 def workout_log_form(c):
     """A workout written by hand: saved once, private, and its minutes added to this week's active minutes."""
     mine = lambda: [d for d in c.db("items") if d.get("type") == "workout" and d.get("notes") == "QA hand written"]
@@ -2767,6 +2818,7 @@ FIXTURES = [
     ("fixture_restore_same", "Life", restore_fixture("same")),
     ("fixture_restore_same_v4", "Life", restore_fixture("same_v4")),
     ("fixture_restore_other_family", "Life", restore_fixture("other")),
+    ("fixture_repeat_alarm", "Life", repeat_alarm),                   # moves the emulator's clock and puts it back
     ("fixture_break_reminder", "Health", break_reminder_arrives),      # last: it moves the emulator's clock
 ]
 
