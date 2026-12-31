@@ -490,7 +490,7 @@ export function audioProcessing(audio={}){
 export function peakNormalization(buffer){
   if(!buffer||!Number.isInteger(buffer.numberOfChannels)||buffer.numberOfChannels<1||buffer.numberOfChannels>2||
      !Number.isFinite(buffer.sampleRate)||buffer.sampleRate<1||buffer.sampleRate>192000||
-     !Number.isInteger(buffer.length)||buffer.length<1||buffer.length>buffer.sampleRate*61)throw new Error('Unsupported audio analysis range.');
+     !Number.isInteger(buffer.length)||buffer.length<1||buffer.length>buffer.sampleRate*(SONG114_LIMITS.sourceSeconds+1))throw new Error('Unsupported audio analysis range.');
   let peak=0;
   for(let ch=0;ch<buffer.numberOfChannels;ch++){
     const samples=buffer.getChannelData(ch);if(samples.length!==buffer.length)throw new Error('Invalid audio samples.');
@@ -689,7 +689,7 @@ export const AUDIO_WAVEFORM_LIMITS=Object.freeze({bytes:12*1024*1024,seconds:60,
 export function waveformPeaks(buffer,start,end,bins=AUDIO_WAVEFORM_LIMITS.bins){
   if(!buffer||!Number.isInteger(buffer.numberOfChannels)||buffer.numberOfChannels<1||buffer.numberOfChannels>8||
      !Number.isFinite(buffer.sampleRate)||buffer.sampleRate<=0||buffer.sampleRate>192000||!Number.isInteger(buffer.length)||buffer.length<1||
-     buffer.length>buffer.sampleRate*(AUDIO_WAVEFORM_LIMITS.seconds+1)||!Number.isInteger(bins)||bins<1||bins>1024)throw new Error('Unsupported waveform data.');
+     buffer.length>buffer.sampleRate*(SONG114_LIMITS.sourceSeconds+1)||!Number.isInteger(bins)||bins<1||bins>8192)throw new Error('Unsupported waveform data.');
   finite(start,0,buffer.length/buffer.sampleRate,'waveform start');finite(end,start,buffer.length/buffer.sampleRate+.05,'waveform end');
   const first=Math.min(buffer.length-1,Math.floor(start*buffer.sampleRate)),last=Math.min(buffer.length,Math.max(first+1,Math.ceil(end*buffer.sampleRate)));
   const peaks=new Float32Array(bins);
@@ -1621,6 +1621,19 @@ export function waveformSlicePeaks(cached,start,end,bins){
     for(let j=first;j<last;j++)result[i]=Math.max(result[i],cached.peaks[j]);
   }
   return result;
+}
+
+// The loudest sample of each millisecond, in the shape of a decoded buffer: all
+// that a waveform or a peak measurement needs, without keeping a whole song.
+export function soundEnvelope114(seconds){
+  const rate=1000,step=48,length=Math.max(1,Math.ceil(finite(seconds,.001,SONG114_LIMITS.sourceSeconds+1,'sound length')*rate)),peaks=new Float32Array(length);
+  return {
+    // Samples at 48 kHz, starting at sample `at`.
+    add(at,channels){for(const samples of channels)for(let i=0;i<samples.length;i++){
+      const v=Math.abs(samples[i]);if(!Number.isFinite(v))throw new Error('Invalid audio samples.');
+      const k=Math.floor((at+i)/step);if(k<length&&v>peaks[k])peaks[k]=v;}},
+    buffer:{numberOfChannels:1,sampleRate:rate,length,duration:length/rate,getChannelData:()=>peaks}
+  };
 }
 
 // Direct graph edits preserve source-time keyframes outside the visible trim.

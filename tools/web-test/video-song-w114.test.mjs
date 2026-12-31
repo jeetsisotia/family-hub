@@ -42,3 +42,10 @@ test('W114 the reasons name what to do, and an old browser is told why',async()=
  assert.match(ctx.why(song(video(90))),/^This sound needs/);assert.match(ctx.why(m.editClip(video(150),'c',{speed:2})),/^A changed speed needs/);
  assert.match(ctx.say(ctx.why(song(video(90)))),/iOS 26/);assert.match(ctx.say('Added sound file is over 7 minutes or 50 MB.'),/shorter or smaller sound file/);
 });
+test('W114 the envelope of a long sound gives the same waveform and the same loudest sample',()=>{
+ const rate=48000,seconds=70,pcm=new Float32Array(rate*seconds);for(let i=0;i<pcm.length;i++)pcm[i]=.2*Math.sin(i/7)*(i>rate*30&&i<rate*31?3:1);
+ const e=m.soundEnvelope114(seconds);for(let at=0;at<pcm.length;at+=rate)e.add(at,[pcm.subarray(at,at+rate)]);
+ const top=pcm.reduce((a,b)=>Math.max(a,Math.abs(b)),0);assert.equal(m.peakNormalization(e.buffer).peak,top);
+ const peaks=m.waveformPeaks(e.buffer,0,seconds,1120);assert.ok(peaks[30*16+4]>.55&&peaks[29*16]<.21&&peaks[32*16]<.21);
+ assert.throws(()=>m.soundEnvelope114(422));assert.throws(()=>m.soundEnvelope114(1).add(0,[new Float32Array([NaN])]),/Invalid/);
+});

@@ -119,7 +119,7 @@
   </div>
   <section id="audioPanel" class="audio-panel" aria-labelledby="audioHeading" hidden>
     <div class="panel-heading"><h2 id="audioHeading">Audio tracks</h2><label class="add">＋ Add audio<input id="audioFiles" type="file" accept="audio/*,.mp3,.m4a,.wav,.aac,.ogg,.opus,.flac" disabled></label></div>
-    <p class="notice">Audio tracks never extend the video. Drag a strip to move it, or select it to reveal In / Out trim handles. Waveforms are decoded locally and reused. Export: up to 32 clips, 8 sounds at once, and added sound files of up to 7 minutes and 50 MB each. Sound files over 12 MB or 60 seconds need exact rendering. Waveforms are drawn for files of up to 12 MB and 60 seconds. Auto Edit remains unavailable for audio edits.</p>
+    <p class="notice">Audio tracks never extend the video. Drag a strip to move it, or select it to reveal In / Out trim handles. Waveforms are decoded locally and reused. Export: up to 32 clips, 8 sounds at once, and added sound files of up to 7 minutes and 50 MB each. Sound files over 12 MB or 60 seconds need exact rendering. Auto Edit remains unavailable for audio edits.</p>
     <div class="audio-meters" aria-label="Live audio peak levels"><label>Clip <meter id="audioClipMeter" min="0" max="1" value="0" aria-label="Clip audio peak"></meter></label><label>Mix <meter id="audioMixMeter" min="0" max="1" value="0" aria-label="Combined audio peak"></meter></label></div>
     <ul id="audioTracks" class="audio-tracks" aria-label="Independent audio tracks"></ul>
     <button id="audioClipWave" type="button">Select clip audio</button>
@@ -162,7 +162,7 @@
             <div class="pair"><button id="audio59Apply" type="button" disabled>Apply reviewed gain / keys</button><button id="audio59Discard" type="button" disabled>Discard review</button></div>
             <p class="notice">Raw trim RMS and sample peak, not LUFS or true peak. Ducking uses audio activity, not speech recognition; select a separate imported soundtrack without existing volume keys. Re-review after moving or trimming media.</p>
           </div>
-          <p class="notice">Targets −3 dB sample peak before effects, with up to 12 dB boost. Whole-source analysis runs locally; silent sources and files over 12 MiB or 60 seconds are excluded. Processed mixes use high-ratio peak protection, not true-peak limiting.</p>
+          <p class="notice">Targets −3 dB sample peak before effects, with up to 12 dB boost. Whole-source analysis runs locally; silent sources and sound over 7 minutes are excluded. Processed mixes use high-ratio peak protection, not true-peak limiting.</p>
         </div>
       </div>
     </fieldset>

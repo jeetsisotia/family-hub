@@ -54,6 +54,15 @@ try{
    await page.locator('#audioFiles').setInputFiles(join(temp,long?'song.wav':'song.mp3'));await page.waitForFunction(()=>document.querySelector('#audioTracks').children.length>0&&!document.querySelector('#editor').disabled);
    if(!await page.locator('#audioTrackEditor').isEnabled())await page.locator('#audioTracks button').first().click();
    await page.locator('#audioOffset').fill('0');if(!long)await page.locator('#audioStart').fill('98');await page.locator('#audioApplyTrack').click();await ready();
+   // The wave picture and Normalize work on the 200 s song: its loudest sample
+   // is 0.6, so -3 dB is 1.4 dB up (1.8 for the MP3, which peaks at -4.8 dB). One Undo takes that back for the export.
+   await page.locator('#audioShowWave').evaluate(e=>e.click());await page.waitForFunction(()=>!document.querySelector('#audioWave').hidden||/unavailable|up to/.test(document.querySelector('#audioWaveStatus').textContent),null,{timeout:30000});
+   assert.equal(await page.locator('#audioWave').evaluate(e=>e.hidden),false,await page.locator('#audioWaveStatus').textContent());
+   const bars=await page.locator('#audioWave').evaluate(e=>{const d=e.getContext('2d').getImageData(0,0,e.width,e.height).data,n=96;return Array.from({length:n},(_,k)=>{let c=0;const x=Math.floor((k+.4)*e.width/n);for(let y=0;y<e.height;y++)if(d[(y*e.width+x)*4+3])c++;return c/e.height;});});
+   const loud=bars.flatMap((v,k)=>v>.4?[k]:[]);assert.equal(loud[0],long?0:Math.floor(2/102*96),'the first beep in the picture');assert.ok(loud.length>=(long?10:5)&&loud.length<=20,'beeps in the picture: '+loud);
+   await page.waitForFunction(()=>!document.querySelector('#audioNormalize').disabled);await page.locator('#audioNormalize').evaluate(e=>e.click());await page.waitForFunction(()=>/dB/.test(document.querySelector('#audioNormalizationValue').textContent),null,{timeout:30000}).catch(async()=>{throw Error('normalize: '+await page.locator('#status').textContent());});
+   assert.ok(Math.abs(parseFloat(await page.locator('#audioNormalizationValue').textContent())-(long?1.4:1.8))<=.2,await page.locator('#audioNormalizationValue').textContent());
+   await page.locator('#undo').click();await page.waitForFunction(()=>document.querySelector('#audioNormalizationValue').textContent==='Off');await ready();
    // Chromium's test build has no AAC encoder, so its half uses WebM.
    await page.evaluate(values=>{for(const [id,value] of Object.entries(values)){const e=document.getElementById(id);e.value=value;e.dispatchEvent(new Event('change',{bubbles:true}));}},{exportProfile:'compact',exportFormat51:name==='WebKit'?'mp4':'webm',exportFPS51:'30',exportBitrate51:'0.5'});
    await page.waitForFunction(()=>!document.querySelector('#export').disabled,null,{timeout:15000}).catch(async()=>{throw Error('export stayed off: '+await page.locator('#exportHint').textContent());});

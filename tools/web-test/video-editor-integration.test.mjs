@@ -1644,8 +1644,8 @@ test('W78 invalid WAV falls back to streaming and cancelled decode cannot start 
 test('real waveform logic renders decoded peaks and discards hidden/stale jobs without raw media reads beyond cap',async()=>{
  const h=await audioHarness();await h.ctx.showAudioWaveform();
  assert.equal(h.calls.reads,1);assert.equal(h.calls.draws,96);assert.equal(h.e.audioWave.hidden,false);
- h.fileRef.size=13*1024*1024;await h.ctx.showAudioWaveform();assert.equal(h.calls.reads,1);
- assert.match(h.e.audioWaveStatus.textContent,/12 MiB/);assert.equal(h.e.audioWave.hidden,true);
+ const large=await audioHarness();large.fileRef.size=13*1024*1024;await large.ctx.showAudioWaveform();
+ assert.equal(large.calls.reads,0,'a large video is never read whole');assert.match(large.e.audioWaveStatus.textContent,/unavailable/);assert.equal(large.e.audioWave.hidden,true);
  const pending=await audioHarness({deferDecode:true});const job=pending.ctx.showAudioWaveform();
  await new Promise(resolve=>setImmediate(resolve));pending.ctx.document.hidden=true;pending.ctx.syncAudioUI();pending.releaseDecode();await job;
  assert.equal(pending.calls.draws,0);assert.equal(pending.e.audioWave.hidden,true);

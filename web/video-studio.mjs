@@ -3329,21 +3329,44 @@ function syncProcessingControls(target,blocked){
   value.textContent=settings.normalization===1?'Off':(20*Math.log10(settings.normalization)).toFixed(1)+' dB';
   if($('audio59Review'))syncAudioReview59(target,blocked);
 }
+// Sound over 12 MB or 60 seconds. A video's sound is read in blocks at any file
+// size; an added file is decoded once and only its envelope is kept.
+const longSound114=(target,file)=>{const l=editorCore.AUDIO_WAVEFORM_LIMITS;return file.size>l.bytes||target.source.duration>l.seconds;};
+function soundLimit114(target,file){
+  const l=editorCore.SONG114_LIMITS,song=target.kind==='audio';
+  if(!longSound114(target,file))return '';
+  return target.source.duration>l.sourceSeconds||song&&file.size>l.sourceBytes?'This works for sound of up to 7 minutes'+(song?' and 50 MB.':'.'):'';
+}
+async function longEnvelope114(target,file,signal,Offline){
+  const rate=48000,seconds=target.source.duration,envelope=editorCore.soundEnvelope114(seconds);
+  if(target.kind==='audio'){
+    const bytes=await file.arrayBuffer();signalCheck(signal);
+    const buffer=await new Offline(2,1,rate).decodeAudioData(bytes);signalCheck(signal);
+    if(buffer.duration>editorCore.SONG114_LIMITS.sourceSeconds+1||buffer.numberOfChannels>2)throw new Error('Unsupported audio analysis range.');
+    envelope.add(0,Array.from({length:buffer.numberOfChannels},(_,c)=>buffer.getChannelData(c)));
+  }else{
+    const {longAudio86}=await import('./video-offline-export.mjs'),clip={source:target.source,start:0,end:seconds,volume:1};
+    const pcm=await longAudio86({duration:seconds,fps:rate,segments:[{clip,speed:1,projectStart:0,projectEnd:seconds}]},()=>file,{signal});
+    for(let at=0;at<pcm.length;at+=rate){envelope.add(at,await pcm.read(at,Math.min(rate,pcm.length-at)));signalCheck(signal);}
+  }
+  return envelope.buffer;
+}
 async function normalizeSelectedAudio(){
   const target=waveformTarget(),p=project(),src=target&&sources.get(target.source.id),u=audioUI();
   const Offline=window.OfflineAudioContext||window.webkitOfflineAudioContext,limits=editorCore.AUDIO_WAVEFORM_LIMITS;
   if(!target||!src||!u||busy()||loading||document.hidden||!player.paused||waveJob)return;
   if(!Offline||!limits||typeof editorCore.peakNormalization!=='function'){status('Local audio analysis is unavailable.');return;}
-  if(src.file.size>limits.bytes||target.source.duration>limits.seconds){status('Normalization supports sources up to 12 MiB and 60 seconds.');return;}
+  const tooLong=soundLimit114(target,src.file),long=longSound114(target,src.file);if(tooLong){status(tooLong);return;}
   const job={owner:p,target,src,epoch:waveEpoch,controller:new AbortController()};waveJob=job;syncAudioUI();
   const live=()=>waveJob===job&&waveEpoch===job.epoch&&project()===p&&waveformTarget()===target&&sources.get(target.source.id)===src&&!document.hidden&&player.paused&&!busy()&&!loading;
   status('Analyzing source audio locally…');
   try{
     const result=await localAudioWork(async signal=>{
+      if(long)return editorCore.peakNormalization(await longEnvelope114(target,src.file,signal,Offline));
       const bytes=await src.file.arrayBuffer();signalCheck(signal);
       const decoder=new Offline(2,1,44100),buffer=await decoder.decodeAudioData(bytes);signalCheck(signal);
       return editorCore.peakNormalization(buffer);
-    },job.controller.signal);
+    },job.controller.signal,long?60000:30000);
     if(!live())return;waveJob=null;
     if(applyAudioPatch(target,{normalization:result.gain}))status('Peak normalization applied: '+(20*Math.log10(result.gain)).toFixed(1)+' dB (whole source).');
   }catch(e){if(live())status(errorText(e));}
@@ -3482,18 +3505,20 @@ async function showAudioWaveform(){
   const limits=editorCore.AUDIO_WAVEFORM_LIMITS,Offline=window.OfflineAudioContext||window.webkitOfflineAudioContext;
   resetWaveform(u);
   if(!Offline||!limits||typeof editorCore.waveformSlicePeaks!=='function'){u.waveStatus.textContent='Waveform decoding is unavailable in this browser or cached editor. Refresh if possible.';return;}
-  if(src.file.size>limits.bytes||target.source.duration>limits.seconds){u.waveStatus.textContent='Waveforms currently support source files up to 12 MiB and 60 seconds; audio editing is still available.';return;}
+  const tooLong=soundLimit114(target,src.file),long=longSound114(target,src.file);if(tooLong){u.waveStatus.textContent=tooLong+' Audio editing is still available.';return;}
   const job={epoch:waveEpoch,owner:p,target,src,controller:new AbortController()};waveJob=job;u.show.disabled=true;u.waveStatus.textContent='Decoding audio locally…';
   const live=()=>waveJob===job&&waveEpoch===job.epoch&&project()===p&&waveformTarget()===target&&sources.get(target.source.id)===src&&!document.hidden;
   try{
     let cached=audioWaveCache.get(src),reused=!!cached;
     if(!cached){
       cached=await localAudioWork(async signal=>{
+        // Enough steps for a short part of a long song to show its shape.
+        if(long){const envelope=await longEnvelope114(target,src.file,signal,Offline);return {duration:envelope.duration,peaks:editorCore.waveformPeaks(envelope,0,envelope.duration,Math.min(8192,Math.max(1024,Math.ceil(envelope.duration*16))))};}
         const bytes=await src.file.arrayBuffer();signalCheck(signal);
         const offline=new Offline(1,1,limits.sampleRate),buffer=await offline.decodeAudioData(bytes);signalCheck(signal);
         const length=buffer.length/buffer.sampleRate;
         return {duration:length,peaks:editorCore.waveformPeaks(buffer,0,length,1024)};
-      },job.controller.signal);
+      },job.controller.signal,long?60000:30000);
       if(!live())return;
       audioWaveRevision++;
     }
