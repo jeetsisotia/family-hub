@@ -280,7 +280,7 @@ export function startWorkspace91(editor){
   main.append(card,make('div',{id:'home91',className:'home91'},document.querySelector('.back')));
   if(editor?.back&&$('frameHint')){const back=make('button',{id:'backLook93',type:'button',textContent:'Back to the current look'});back.addEventListener('click',()=>editor.back());$('offlinePanel69')?.before(back);}
   words();sliders();
-  if($('exportProfile')&&$('exportFPS51')&&$('exportSay115')&&editor){const c=exportCard115(editor);card.querySelector('h2').after(c.heads[0],c.sizes,c.heads[1],make('div',{className:'both115'},...[c.rates,c.sound].filter(Boolean)),c.say);}
+  if($('exportProfile')&&$('exportFPS51')&&$('exportSay115')&&editor){const c=exportCard115(editor);card.querySelector('h2').after(c.heads[0],c.sizes,c.heads[1],make('div',{className:'both115'},...[c.rates,c.sound].filter(Boolean)),c.say);if($('exportAudio120'))$('export-panel').before($('exportAudio120'));}
   const whole=wholeCards(editor);main.append(whole.parts.looks,whole.parts.ends);
   // After "Not now" nothing on the empty first screen said that saved projects exist; they are under the menu.
   const kept91=make('button',{id:'savedProjects91',type:'button',className:'saved91',hidden:true}),rows91=$('galleryList93');$('clips').after(kept91);

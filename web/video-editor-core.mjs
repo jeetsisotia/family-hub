@@ -3297,6 +3297,22 @@ export function timingFallbackPlan82(p,plan){
   return {...base,segments,width:plan.width,height:plan.height,fps:plan.fps??30,videoBitrate:plan.videoBitrate,audioBitrate:plan.audioBitrate,
     ...(plan.export51?{export51:true}:{}),offline52:true,offlineAudio53:true,hardware52:'no-preference',...(blockAudio88?{blockAudio88}:{})};
 }
+// W120: only the sound, mixed by the same rules and the same reader as in the
+// saved video. No picture is drawn, so its size and rate do not matter.
+export function soundOnlyPlan120(p,audioBitrate=128000){
+  if(!p?.clips?.length)throw new Error('Add a video first.');
+  if(![128000,192000,256000].includes(audioBitrate))throw new Error('Unsupported sound quality.');
+  const total=buildTimeline(p).duration;
+  if(!(total>=1&&total<=EXPORT54_LIMITS.seconds))throw new Error('Saving only the sound works for projects of 1 second to '+EXPORT54_LIMITS.seconds/60+' minutes.');
+  let plan;
+  if(total>LIMITS.exportSeconds)plan=longSequenceExportPlan54(p);
+  else if(hasSpeedMix92(p))plan=songExportPlan114(p);
+  else if(hasAudioEdits(p))try{plan=audioExportPlan(p);}catch(error){if(!/^Audio export (source )?exceeds/.test(error?.message))throw error;plan=songExportPlan114(p);}
+  else plan={duration:total};
+  const made=timingFallbackPlan82(p,{...plan,width:640,height:360,fps:30,videoBitrate:1,audioBitrate});
+  if(made.audioMix?!made.audioMix.length:!made.segments.some(s=>s.clip.volume>0))throw new Error('There is no sound to save: every sound is muted or at zero.');
+  return {...made,soundOnly120:true};
+}
 // Queue holds at most four immutable render snapshots and a shared result
 // budget. Media references are pinned by the studio until the job finishes.
 export class ExportQueue51{

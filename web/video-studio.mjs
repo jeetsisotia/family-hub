@@ -5261,6 +5261,7 @@ function syncExport51(choice,blocked){
   if($('exportEngine52')){$('exportEngine52').disabled=blocked;$('exportHardware52').disabled=blocked||!['offline','offline-audio'].includes($('exportEngine52').value);}
   for(const id of ['exportMode51','exportFormat51','exportFPS51','exportBitrate51','exportAudio51','exportEncoder51','exportProfile'])$(id).disabled=blocked;
   if($('exportSound115'))$('exportSound115').disabled=blocked;
+  if($('exportAudio120'))$('exportAudio120').disabled=blocked||!project().clips.length;
   $('exportProbe51').disabled=blocked||!hasPlan;
   if($('exportFallback55'))$('exportFallback55').disabled=blocked||!previewReady||!project().clips.length;
   $('exportEnqueue51').disabled=blocked||!hasPlan||plan.stream54||q.jobs.length>=editorCore.EXPORT51_LIMITS.jobs;
@@ -5381,6 +5382,7 @@ function initExport51(){
 function showResult(file,details){
   if($('compatible92'))$('compatible92').hidden=true;
   resultFile=file;resultUrl=URL.createObjectURL(file);
+  if($('exportAudio120'))$('download').textContent=/^audio\//.test(file.type)?'Save sound':'Save video';
   $('download').href=resultUrl;$('download').download=file.name;$('result').hidden=false;
   $('result-details').textContent=details;
   if($('discardExport54'))$('discardExport54').hidden=!resultRelease54;
@@ -5429,6 +5431,33 @@ $('export').onclick=async()=>{
     showResult(file,plan.width+' × '+plan.height+' · '+r.duration.toFixed(2)+' s · '+(r.blob.size/1048576).toFixed(1)+' MB · '+r.ext.toUpperCase()+' · '+(plan.fps??30)+(r.preferredExact91?' FPS fixed timestamps · mixed audio. Rendered frame by frame for exact timing. Review after saving.':r.timingFallback82?' FPS fixed timestamps · mixed audio. Re-rendered frame by frame because '+(r.unverified88?'the real-time recording could not be verified':'real-time recording could not keep up')+'. Review after saving.':plan.offline52?(plan.offlineAudio53?' FPS fixed timestamps · mixed audio. Review after saving.':' FPS fixed timestamps · video only. Review after saving.'):' FPS target. Audio and colour quality must be reviewed after saving.')+(r.verification?' '+verificationLabel55(r.verification)+'. '+compatibility90(r.verification):'')+editorCore.exportPictureNotice100(r,plan.fps??30)+(r.lighter93?' Dark colours may look slightly lighter than in your clip, because this browser recorded them live.':''));
     status(plan.stream54?'Disk recording ready. Save the video before editing, clearing or closing this page.':'Local recording ready to save. Source video unchanged.');
   }catch(e){if(token===generation){discardResult();status(controller.signal.aborted?'Export cancelled. No partial file saved.':errorText(e));}}
+  finally{if(typeof releaseExportWake66==='function')releaseExportWake66(wake);if(exportAbort===controller){exportAbort=null;$('export-panel').hidden=true;sync();}}
+};
+// W120: only the sound of the edit, as an M4A file. The switch above is about
+// the video, so it does not matter here.
+if($('exportAudio120'))$('exportAudio120').onclick=async()=>{
+  if(busy()||loading||!project().clips.length)return;
+  const Offline=window.OfflineAudioContext||window.webkitOfflineAudioContext;let plan;
+  try{
+    plan=editorCore.soundOnlyPlan120(project(),Number($('exportAudio51')?.value)||128000);
+    if(typeof Offline!=='function'||!soundHere99())throw new Error('This browser cannot save only the sound. Try a current Safari, Chrome or Edge.');
+    if(![...plan.segments.map(s=>s.clip),...plan.audioMix??[]].every(x=>sources.has(x.source.id)))throw new Error('Missing video or audio source media. Relink the original files.');
+  }catch(e){status(errorText(e));return;}
+  previewStop();discardResult();if(waveJob)resetWaveform(audioUI(),'Waveform inspection cancelled for export.');
+  const controller=new AbortController(),signal=controller.signal,token=generation;exportAbort=controller;
+  $('export-panel').hidden=false;$('progress').value=0;if(typeof showLeft99==='function')showLeft99(0);sync();status('Saving only the sound. Keep this page open.');
+  const wake=typeof requestExportWake66==='function'?requestExportWake66():null;
+  try{
+    const mod=await import('./video-offline-export.mjs');signalCheck(signal);
+    const pcm=plan.stream54&&!plan.audioMix||plan.blockAudio88?await mod.longAudio86(plan,id=>{const file=sources.get(id)?.file;if(!file)throw new Error('Source missing.');return file;},{signal}):await localExportAudioWork(inner=>renderExportAudio(plan,inner,true),signal);
+    const meter=mod.loudness92(),audio=await mod.encodeAudio53(plan,mod.meteredPcm92(pcm,meter),{format:'mp4',signal,onProgress:x=>{$('progress').value=x*.9;if(typeof showLeft99==='function')showLeft99(x*.9);}});
+    if(!(meter.power(0,meter.length)>1e-9))throw new Error('There is no sound to save: this edit is silent.');
+    await mod.verifySound92(audio,meter,{format:'mp4',signal});
+    const blob=mod.muxSound120(plan,audio);await mod.verifySoundFile120(blob,plan,meter,{signal});
+    if(token!==generation||signal.aborted)return;
+    showResult(new File([blob],'sarah-sound.m4a',{type:'audio/mp4'}),'Only the sound · '+plan.duration.toFixed(2)+' s · '+(blob.size/1048576).toFixed(1)+' MB · M4A (AAC). Same mix as in the video.');
+    status('Sound ready to save.');
+  }catch(e){if(token===generation){discardResult();status(signal.aborted?'Export cancelled. No partial file saved.':errorText(e));}}
   finally{if(typeof releaseExportWake66==='function')releaseExportWake66(wake);if(exportAbort===controller){exportAbort=null;$('export-panel').hidden=true;sync();}}
 };
 $('cancel').onclick=()=>exportAbort?.abort();
@@ -5552,7 +5581,7 @@ if($('compatible92'))$('compatible92').onclick=()=>{
   if(exportChoice()?.plan)$('export').click();else{format.value='auto';format.dispatchEvent(new Event('change',{bubbles:true}));status('This browser cannot make an H.264 copy. Try Safari on iPhone, or Chrome on Android, Windows or Mac.');}
 };
 if($('discardExport54'))$('discardExport54').onclick=()=>{discardResult();status('Temporary export discarded. Original media is unchanged.');sync();};
-$('share').onclick=async()=>{if(!resultFile)return;try{await navigator.share({files:[resultFile],title:'SARAH AI video'});}catch(e){if(e.name!=='AbortError')status('Sharing unavailable. Use Save video.');}};
+$('share').onclick=async()=>{if(!resultFile)return;try{await navigator.share({files:[resultFile],title:/^audio\//.test(resultFile.type)?'SARAH AI sound':'SARAH AI video'});}catch(e){if(e.name!=='AbortError')status('Sharing unavailable. Use '+$('download').textContent+'.');}};
 function initInspector(){
   const picker=$('quick-panels');
   if(!picker)return; // Older cached HTML still exposes all fieldsets.

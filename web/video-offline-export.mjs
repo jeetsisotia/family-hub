@@ -109,11 +109,11 @@ export function validateAudio53(plan,audio,format,{trimSilentTail=false,tailBloc
 function descriptor(tag,...parts){
   const data=concat(...parts);if(data.length>=128)throw new Error('Oversized AAC descriptor.');return concat(bytes(tag,data.length),data);
 }
-function audioMp4(plan,a,offset,duration){
+function audioMp4(plan,a,offset,duration,track=2){
   const n=a.packets.length,desc=a.description;
   const esds=full('esds',0,0,descriptor(3,u16(2),bytes(0),descriptor(4,bytes(0x40,0x15),zero(3),u32(plan.audioBitrate??128000),u32(plan.audioBitrate??128000),descriptor(5,desc)),descriptor(6,bytes(2))));
   const mp4a=box('mp4a',zero(6),u16(1),zero(8),u16(2),u16(16),zero(4),u32(48000*65536),esds);
-  const tkhd=full('tkhd',0,7,zero(8),u32(2),zero(4),u32(duration),zero(8),zero(4),u16(256),zero(2),matrix9(),zero(8));
+  const tkhd=full('tkhd',0,7,zero(8),u32(track),zero(4),u32(duration),zero(8),zero(4),u16(256),zero(2),matrix9(),zero(8));
   const edts=box('edts',full('elst',0,0,u32(1),u32(duration),u32(a.priming),u16(1),u16(0)));
   const mdhd=full('mdhd',0,0,zero(8),u32(48000),u32(n*a.step),u16(0x55c4),zero(2));
   const hdlr=full('hdlr',0,0,zero(4),ascii('soun'),zero(12),ascii('SoundHandler'),bytes(0));
@@ -121,6 +121,20 @@ function audioMp4(plan,a,offset,duration){
   const stbl=box('stbl',full('stsd',0,0,u32(1),mp4a),full('stts',0,0,u32(1),u32(n),u32(a.step)),
     full('stsc',0,0,u32(1),u32(1),u32(n),u32(1)),full('stsz',0,0,u32(0),u32(n),...a.packets.map(p=>u32(p.data.length))),full('stco',0,0,u32(1),u32(offset)));
   return box('trak',tkhd,edts,box('mdia',mdhd,hdlr,box('minf',full('smhd',0,0,zero(4)),dinf,stbl)));
+}
+// W120: a file with only the sound (M4A). Its length counts in samples.
+export function muxSound120(plan,audio,{limit=maxBytes(plan)}={}){
+  const a=validateAudio53(plan,audio,'mp4'),ftyp=box('ftyp',ascii('M4A '),u32(512),ascii('M4A isomiso2mp41')),head=concat(u32(8+a.total),ascii('mdat'));
+  if(a.total>limit)throw new Error('The sound exceeds the export buffer.');
+  const mvhd=full('mvhd',0,0,zero(8),u32(48000),u32(a.samples),u32(65536),u16(256),zero(10),matrix9(),zero(24),u32(2));
+  return new Blob([ftyp,head,...a.packets.map(p=>p.data),box('moov',mvhd,audioMp4(plan,a,ftyp.length+8,a.samples,1))],{type:'audio/mp4'});
+}
+// The finished file itself, opened again: whole, as long as the edit, and with
+// the sound of the mix where it belongs.
+export async function verifySoundFile120(blob,plan,meter,{signal,Offline=globalThis.OfflineAudioContext??globalThis.webkitOfflineAudioContext}={}){
+  let pcm;try{pcm=await bounded(new Offline(2,48000,48000).decodeAudioData(await blob.arrayBuffer()),signal);}catch{check(signal);throw new Error('The finished sound file could not be opened. No file was saved.');}
+  check(signal);if(!(Math.abs(pcm.duration-plan.duration)<=.15))throw new Error('The finished sound file has the wrong length. No file was saved.');
+  const file=loudness92();file.add(0,pcm.getChannelData(0),pcm.getChannelData(Math.min(1,pcm.numberOfChannels-1)));compareLoudness92(meter,file);return pcm.duration;
 }
 // An encoder's own 'key' label is not reliable: WebKit on Linux marks ordinary
 // predicted frames as key, and a player that seeks to one shows grey. Read
@@ -458,7 +472,10 @@ export async function encodeAudio53(plan,pcm,{format,signal,onProgress=()=>{},En
   const samples=Math.round(plan.duration*plan.fps)*48000/plan.fps,step=format==='mp4'?1024:960,limit=plan.recordingByteLimit??maxBytes(plan);
   if(!Number.isInteger(samples)||samples<48000||samples>maxSeconds(plan)*48000||pcm?.sampleRate!==48000||pcm.numberOfChannels!==2||
      Math.abs(pcm.length-samples)>800||!Number.isSafeInteger(limit)||limit<1||limit>maxBytes(plan))throw new Error('Invalid bounded offline PCM.');
-  check(signal);const config=await bounded(supportedAudioEncoder53(plan,format,Encoder),signal);
+  check(signal);let config=await bounded(supportedAudioEncoder53(plan,format,Encoder),signal);
+  // Without a picture nothing else is needed: a browser that has no AAC encoder
+  // of its own still gets an M4A file, from the encoder in video-aac.mjs.
+  if(!config&&plan.soundOnly120&&format==='mp4')config={bitrate:plan.audioBitrate,own99:true};
   if(config?.own99){
     const own=await import('./video-aac.mjs'),made=await own.encodeAac99(pcm,samples,{bitrate:config.bitrate,signal,onProgress});
     return {...validateAudio53(plan,made,format,{trimSilentTail:true}),own99:true};
