@@ -16,7 +16,7 @@ export function lengthText(seconds){
   return h?h+':'+two(m)+':'+two(s%60):m+':'+two(s%60);
 }
 export function sizeText(bytes){return !(bytes>0)?'':bytes>=1e9?(bytes/1e9).toFixed(1)+' GB':Math.max(1,Math.round(bytes/1e6))+' MB';}
-export function calledText(row,locale){return projectName93(row.name)??'Project of '+new Date(row.time).toLocaleString(locale,{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'});}
+export function calledText(row,locale){const d=new Date(row.time);return projectName93(row.name)??d.getDate()+' '+d.toLocaleDateString(locale,{month:'short'})+', '+d.toLocaleTimeString(locale,{hour:'numeric',minute:'2-digit'});}
 export function factsText(row,now=Date.now()){
   return [lengthText(row.seconds),'edited '+dayText(row.time,now),sizeText(row.mediaBytes),row.missing?.length?row.missing.length+(row.missing.length===1?' file':' files')+' not kept':''].filter(Boolean).join(' · ');
 }
@@ -39,14 +39,17 @@ export function startHome(doc=document,{go=url=>location.assign(url),now=()=>Dat
   const seen=()=>{try{return localStorage.getItem(SEEN)==='1';}catch{return false;}};
   const icon=name=>{const s=doc.createElementNS('http://www.w3.org/2000/svg','svg'),u=doc.createElementNS('http://www.w3.org/2000/svg','use');s.setAttribute('aria-hidden','true');u.setAttribute('href','#i-'+name);s.append(u);return s;};
   const button=(cls,label)=>{const b=doc.createElement('button');b.type='button';b.className=cls;if(label)b.setAttribute('aria-label',label);return b;};
-  const openEditor=id=>{reopenNext93(id);go('./video-studio.html?studio=new');};
+  // The remembered look decides; the address asks for none.
+  const openEditor=id=>{reopenNext93(id);go('./video-studio.html');};
   function newProject(){
     const old=pushedOut(rows);if(!old){openEditor('new');return;}
     ask('Start another project?','This browser keeps '+AUTOSAVE90_LIMITS.projects+' projects. When you save a new one, the oldest, “'+calledText(old)+'”, is removed from this device. To keep it, delete another project first.','Start anyway','main',()=>openEditor('new'));
   }
-  function cover(row,tap){
+  function cover(row,tap,large=false){
     const box=tap?button('cover','Open '+calledText(row)):doc.createElement('div'),picture=projectCover93(row.cover);box.className='cover';
-    if(picture){const img=doc.createElement('img');img.src=picture;img.alt='';img.draggable=false;box.append(img);}else box.append(icon('film'));
+    if(picture){const img=doc.createElement('img');img.src=picture;img.alt='';img.draggable=false;box.append(img);
+      // The stored picture is small: never shown larger than twice its size, on a soft copy of itself.
+      if(large){const back=img.cloneNode();back.className='soft';box.prepend(back);img.addEventListener('load',()=>{img.style.maxWidth=img.naturalWidth*2+'px';img.style.maxHeight=img.naturalHeight*2+'px';});}}else box.append(icon('film'));
     if(tap){box.tabIndex=-1;box.setAttribute('aria-hidden','true');box.addEventListener('click',()=>openEditor(row.id));}
     return box;
   }
@@ -62,7 +65,7 @@ export function startHome(doc=document,{go=url=>location.assign(url),now=()=>Dat
     const newest=arrange(rows),first=newest[0];
     if(first){
       const hero=doc.createElement('div'),foot=doc.createElement('div'),open=button('main','Open '+calledText(first));
-      hero.className='hero';foot.className='foot';open.textContent='Open';open.addEventListener('click',()=>openEditor(first.id));foot.append(words(first,'div'),open,more(first));hero.append(cover(first,true),foot);$('latest').replaceChildren(hero);
+      hero.className='hero';foot.className='foot';open.textContent='Open';open.addEventListener('click',()=>openEditor(first.id));foot.append(words(first,'div'),open,more(first));hero.append(cover(first,true,true),foot);$('latest').replaceChildren(hero);
     }else{const p=doc.createElement('p');p.className='empty';p.textContent='No projects yet. Your edits are kept here by themselves, on this device only.';$('latest').replaceChildren(p);}
     $('recent').replaceChildren(...newest.slice(1,4).map(line));
     const shown=arrange(rows,{find:$('find').value,sort});

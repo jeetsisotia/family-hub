@@ -29,8 +29,8 @@ try{
    // The editor's own list says when a project and its picture are stored.
    const kept=n=>page.waitForFunction(n=>document.querySelectorAll('#galleryList93 li').length===n&&[...document.querySelectorAll('#galleryList93 .cover93')].every(e=>e.style.backgroundImage),n,{timeout:30000});
    await page.goto(home);await page.waitForSelector('#landing:not([hidden])');assert.equal(await page.locator('#pages').isVisible(),false);await fits();assert.deepEqual(await small(),[]);await shot('landing');
-   step='first project';await page.locator('#start').click();await page.waitForURL(/video-studio\.html\?studio=new/);await page.locator('#files').setInputFiles(one);await loaded(1);await kept(1);
-   step='home';await page.goto(home);await page.waitForSelector('.hero');assert.equal(await page.locator('#landing').isVisible(),false);assert.match(await page.locator('.hero').textContent(),/Project of .*0:02 · edited today/);assert.equal(await page.locator('.hero img').count(),1);await fits();
+   step='first project';await page.locator('#start').click();await page.waitForURL(/video-studio\.html$/);await page.locator('#files').setInputFiles(one);await loaded(1);await kept(1);
+   step='home';await page.goto(home);await page.waitForSelector('.hero');assert.equal(await page.locator('#landing').isVisible(),false);assert.match(await page.locator('.hero').textContent(),/\d+ \w+, .*0:02 · edited today/);assert.equal(await page.locator('.hero img:not(.soft)').count(),1);await fits();
    step='second project';await page.locator('#home [data-new]').click();await page.waitForURL(/video-studio/);await page.waitForTimeout(800);assert.equal(await page.locator('#clips li').count(),0,'a new project starts empty');
    await page.locator('#files').setInputFiles(two);await loaded(1);await kept(2);
    step='rename';await page.goto(home+'#projects');await page.waitForFunction(()=>document.querySelectorAll('#all [data-more]').length===2);
