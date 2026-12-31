@@ -74,7 +74,7 @@ export function mountHealthPanel(container, adapter) {
       <div class="health-summary">
         <article class="card"><div class="small muted">Water · Only me</div><div class="health-number" data-h="water"></div><p class="small muted" data-h="waterNote"></p><div class="health-actions"><button class="btn" type="button" data-h="waterMinus" aria-label="Remove one logged glass">−1 glass</button><button class="btn primary" type="button" data-h="waterPlus">+1 glass</button></div></article>
         <article class="card"><div class="small muted">Medicine check-ins today</div><div class="health-number" data-h="dosesCount"></div><p class="small muted" data-h="adherence"></p></article>
-        <article class="card"><div class="small muted">Logged activity · last 7 days</div><div class="health-number" data-h="minutes"></div><p class="small muted">Minutes from your workout records.</p>${addButton("workout", "Log a workout")}</article>
+        <article class="card"><div class="small muted">Logged activity · last 7 days</div><div class="health-number" data-h="minutes"></div><p class="small muted">Minutes from your own workout records.</p>${addButton("workout", "Log a workout")}</article>
         <article class="card"><div class="small muted">Synced steps · Only me</div><div class="health-number" data-h="stepToday">—</div><p class="small muted" data-h="stepTodayNote">Activity appears when the Android app syncs.</p></article>
       </div>
       <article class="card"><div class="row wrap"><h3 class="grow">Medicines today</h3>${addButton("medicine", "Add medicine")}</div><ul class="list health-list" data-h="doses"></ul>

@@ -5,7 +5,7 @@ import {
   medicineInactive, medicineAsNeeded, asNeededMedicines, medicineNeedsReview, canonicalMedicineTimes,
   healthDayKey, healthDayMillis, medicineTimes, medicineDoses, medicineAdherence,
   habitStreak, foodSummary, periodPrediction, periodDayKind, currentPeriod,
-  gymHistory, gymVolume, oneRepMax, healthOverview, healthPlan, withHealthDocuments,
+  gymHistory, gymVolume, oneRepMax, healthOverview, isOwnWorkout, healthPlan, withHealthDocuments,
   GYM_EXERCISES, GYM_PLANS, PERIOD_FLOWS, PERIOD_SYMPTOMS, medicineFrequency, MEDICINE_FREQUENCIES,
   medicineHistoryPatch, medicineScheduleChanged, medicineScheduleOn,
   medicineExpiryDay, medicinePackWarnings, medicineSupplyLabel, medicineNotes,
@@ -140,6 +140,16 @@ test("skipping a dose writes only the phone's mark, once, and Mark taken clears 
   assert.throws(() => healthPlan(skip, base([{ ...row, isDeleted: true }])));
   assert.throws(() => healthPlan(skip, base([{ ...row, type: "note" }])));
   assert.throws(() => healthPlan(skip, { ...base([row]), user: null }));
+});
+
+test("weekly minutes are the person's own, today and six days before, as on the phone", () => {
+  const walk = (extra) => ({ id: "w", type: "workout", _private: false, createdByUid: "user-a", minutes: 10, dateMillis: now, ...extra });
+  const sum = (...rows) => healthOverview({ ...base(rows), members: [{ uid: "user-a", name: "Asha" }, { uid: "user-b", name: "Ravi" }] }, now).activeMinutes;
+  assert.equal(sum(walk(), walk({ memberName: "asha ", createdByUid: "user-b" }), walk({ memberUid: "user-a", createdByUid: "user-b" }), walk({ _private: true, createdByUid: undefined })), 40);
+  assert.equal(sum(walk({ createdByUid: "user-b" }), walk({ memberName: "Ravi" }), walk({ memberUid: "user-b" }), walk({ isDeleted: true }), walk({ createdByUid: undefined })), 0);
+  assert.equal(sum(walk({ dateMillis: at(2026, 11, 21) }), walk({ dateMillis: at(2026, 11, 20) }), walk({ dateMillis: at(2026, 11, 28) })), 10);
+  assert.equal(isOwnWorkout(walk({ memberName: "Asha" }), { ...base(), members: [{ uid: "user-b", name: "Asha" }] }), false, "two people with one name: not guessed");
+  assert.equal(isOwnWorkout(walk(), { ...base(), user: null }), false);
 });
 
 test("same IDs in different scopes never mix medicine or habit state", () => {
