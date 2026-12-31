@@ -2159,6 +2159,58 @@ def food_barcode(c):
         wipe()
 
 
+def workout_log_form(c):
+    """A workout written by hand: saved once, private, and its minutes added to this week's active minutes."""
+    mine = lambda: [d for d in c.db("items") if d.get("type") == "workout" and d.get("notes") == "QA hand written"]
+    wipe = lambda: [c.rest("DELETE", f"{'users/' + UID if d['_scope'] == 'private' else 'families/' + FAMILY}/items/{d['_id']}") for d in mine()]
+
+    def minutes():
+        c.launch("health_hub", extra=AUTH + LIVE_MODULES)
+        s, hits = c.find_scrolling(r"\d+ active minutes .*", swipes=12)
+        if not hits:
+            raise Fail("this week's workouts are not shown on Health", s)
+        return int(hits[0]["text"].split()[0])
+
+    wipe()
+    try:
+        before = minutes()
+        c.launch("workouts", extra=AUTH + LIVE_MODULES); c.tap("Add", exact=True, wait=2)
+        c.tap("Yoga", exact=True); c.fill("Minutes", "35"); c.fill("Notes", "QA hand written"); c.snap("workout form")
+        c.tap_scrolling("Save", wait=3)
+        wait_until(lambda: len(mine()) == 1, 20, "the workout was not saved exactly once", c)
+        d = mine()[0]; c.step(f"saved: {json.dumps({k: d.get(k) for k in ('activity', 'minutes', 'minutesText', '_scope')})}")
+        if d["_scope"] != "private" or d.get("activity") != "Yoga" or float(d.get("minutes") or 0) != 35 or d.get("minutesText") != "35 min":
+            raise Fail("the saved workout is not what was typed, or not private")
+        after = minutes()
+        if after != before + 35:
+            raise Fail(f"this week's active minutes did not grow by 35: {before} -> {after}", c.screen())
+        c.step(f"active minutes this week {before} -> {after}")
+    finally:
+        wipe()
+
+
+def appointment_form(c):
+    """An appointment written under Doctors & records: saved once, private, with its type, and shown again after a restart."""
+    mine = lambda: [d for d in c.db("items") if d.get("title") == "QA Dentist visit"]
+    wipe = lambda: [c.rest("DELETE", f"{'users/' + UID if d['_scope'] == 'private' else 'families/' + FAMILY}/items/{d['_id']}") for d in mine()]
+    wipe()
+    try:
+        c.launch("health", extra=AUTH + LIVE_MODULES); c.tap("Add", exact=True, wait=2)
+        c.tap_scrolling("Appointment"); c.fill("Title (for example BP tablet, Dr Sharma visit)", "QA Dentist visit"); c.snap("appointment form")
+        c.tap_scrolling("Save", wait=3)
+        wait_until(lambda: len(mine()) == 1, 20, "the appointment was not saved exactly once", c)
+        d = mine()[0]; c.step(f"saved: {json.dumps({k: d.get(k) for k in ('title', 'category', 'memberName', '_scope')})}")
+        if d["_scope"] != "private" or d.get("category") != "Appointment" or not d.get("memberName"):
+            raise Fail("the saved appointment is not what was chosen, or not private")
+        c.launch("health", extra=AUTH + LIVE_MODULES)
+        s, hits = c.find_scrolling(r"QA Dentist visit", swipes=6)
+        if not hits:
+            raise Fail("the appointment is not listed after a restart", s)
+        c.step("listed again after a restart")
+    finally:
+        wipe()
+
+
 def restore_fixture(kind):
     def run(c):
         """Restore from a synthetic backup file through the real Restore screen (picker answered by the debug registry)."""
@@ -2428,6 +2480,8 @@ FIXTURES = [
     ("fixture_diary", "Health", diary_private),
     ("fixture_route", "Health", route_recorded),
     ("fixture_food_barcode", "Health", food_barcode),
+    ("fixture_workout_log", "Health", workout_log_form),
+    ("fixture_appointment", "Health", appointment_form),
     ("fixture_restore_same", "Life", restore_fixture("same")),
     ("fixture_restore_same_v4", "Life", restore_fixture("same_v4")),
     ("fixture_restore_other_family", "Life", restore_fixture("other")),
