@@ -1522,7 +1522,7 @@ async function openDraftFile(file){
     job.parsed=parsed;job.module=module;job.working=false;
     ui.status.textContent=job.fingerprints?
       'Choose the original file for each source. Every byte will be read locally to match its saved fingerprint and decoded metadata. You can cancel.':
-      'Choose the original file for each source. Names and decoded metadata must match; matching metadata alone does not verify identity.';sync();
+      'Choose the original file for each source. Names and decoded metadata must match; matching metadata alone does not verify identity.';sync();return job;
   }catch(error){if(activeDraft(job))finishDraft(job,errorText(error)+' Existing project unchanged.');}
 }
 async function relinkDraftFile(file,sourceId=null,batch=false){
@@ -6661,35 +6661,55 @@ function retryAutosave90(){const a=autosave90;if(!a.failed||a.saving)return;if(b
 function observeAutosave90(){
   const a=autosave90,p=project();
   if(!a.on||!autosaveUI90()||busy()||!p.clips.length||p===a.pending)return;
-  if(p===a.last){
+  if(p===a.inFlight||p===a.deleted){
+    // Undo can return to an in-flight or deliberately unsaved snapshot.
+    // Do not leave a superseded pending edit queued for storage.
+    clearTimeout(a.timer);a.timer=null;a.pending=null;return;
+  }
+  if(p===a.last&&!a.saving){
     // Undone before it was stored: what is on the device is right again.
     if((a.pending||a.failed)&&!a.saving){forgetFailed90();clearTimeout(a.timer);a.timer=null;a.pending=null;autosaveState90(...(a.held??['on']));}
     return;
   }
   // This one could not be stored; it is tried again a little later, not at once.
-  if(p===a.failed)return;
+  if(p===a.failed){clearTimeout(a.timer);a.timer=null;a.pending=null;return;}
   // Never show "saved" while the newest change is not.
   autosaveState90('saving…');
+  // Capture the durable deletion stamp when this edit is observed, not when
+  // a debounce/retry finally reaches storage. A retry keeps its original stamp.
+  if(p!==a.fenceProject){
+    a.fenceProject=p;
+    if(a.store)a.fence=a.store.generation(a.id).then(value=>({value}),error=>({error}));
+    else{
+      a.fence=Promise.resolve({error:new Error('Storage was unavailable when this edit was observed.')});
+      void autosaveStore90().catch(()=>{});
+    }
+  }
   a.pending=p;clearTimeout(a.timer);a.timer=setTimeout(()=>void flushAutosave90(),650);
 }
 function flushAutosave90(){
   const a=autosave90;clearTimeout(a.timer);a.timer=null;
   if(a.saving||!a.on||!a.pending)return a.saving??Promise.resolve();
-  const snapshot=a.pending,epoch=a.epoch,files=new Map([...sources].map(([id,s])=>[id,s.file]));a.pending=null;
+  const snapshot=a.pending,epoch=a.epoch,fence=a.fence,files=new Map([...sources].map(([id,s])=>[id,s.file]));a.pending=null;a.inFlight=snapshot;
   a.saving=(async()=>{
     autosaveState90('saving…');
     try{
-      const store=await autosaveStore90(),prepared=await a.module.prepareAutosave90(snapshot);
+      const store=await autosaveStore90(),stamp=await fence,prepared=await a.module.prepareAutosave90(snapshot);
+      if(!Number.isSafeInteger(stamp?.value?.clear)||!Number.isSafeInteger(stamp?.value?.project)){
+        // Without an original stamp a retry cannot prove that no deletion
+        // intervened. Keep the edit open and wait for a distinct new edit.
+        throw Object.assign(new Error('Saving could not establish the deletion stamp.'),{name:'AutosaveUnfenced90'});
+      }
       if(epoch!==a.epoch)return;
       a.id??=uuid();let result;
-      try{result=await store.save(a.id,a.revision,prepared,files,{active:()=>epoch===a.epoch,cover:cover93(snapshot)});}
+      try{result=await store.save(a.id,a.revision,prepared,files,{epoch:stamp.value,active:()=>epoch===a.epoch,cover:cover93(snapshot)});}
       catch(e){
         // Another tab holds this edit: keep this one as its own copy.
         if(e?.name!=='AutosaveConflict90'||epoch!==a.epoch)throw e;
-        a.id=uuid();a.revision=0;result=await store.save(a.id,0,prepared,files,{active:()=>epoch===a.epoch,cover:cover93(snapshot)});
+        a.id=uuid();a.revision=0;result=await store.save(a.id,0,prepared,files,{epoch:stamp.value,active:()=>epoch===a.epoch,cover:cover93(snapshot)});
       }
       const {row,refused}=result;if(epoch!==a.epoch){await store.remove(row.id);return;}
-      a.revision=row.revision;a.last=snapshot;forgetFailed90();a.tries=0;
+      a.revision=row.revision;a.last=snapshot;a.deleted=null;forgetFailed90();a.tries=0;
       const names=row.missing.map(id=>prepared.sources.find(s=>s.id===id)?.name);
       const several=names.length>1;
       if(names.length)autosaveState90('edit saved, '+names.length+(several?' files':' file')+' not kept',(refused?'This browser would not keep ':'There is not enough space for ')+names[0]+(several?' and '+(names.length-1)+' more':'')+(refused?' (normal in Private Browsing)':'')+'. You will need to choose '+(several?'them':'it')+' again after a reload.'+(refused?'':' Deleting an older project makes room.'));
@@ -6699,11 +6719,19 @@ function flushAutosave90(){
       if(!a.persisted&&!/Firefox/.test(navigator.userAgent)){a.persisted=true;void navigator.storage?.persist?.().catch?.(()=>{});}
     }catch(e){
       if(epoch===a.epoch){
-        forgetFailed90();a.failed=snapshot;autosaveState90('not saved',errorText(e)+' Your edit is still open here. Saving is tried again by itself.');
-        if(a.on)a.retry=setTimeout(retryAutosave90,Math.min(60000,3000*2**a.tries++));
+        forgetFailed90();
+        if(e?.name==='AutosaveDeleted90'||e?.name==='AutosaveUnfenced90'){
+          // Never auto-copy or auto-retry an edit invalidated by deletion.
+          // A later, distinct intentional edit may start a fresh project.
+          a.id=null;a.revision=0;a.last=null;a.deleted=snapshot;a.tries=0;
+          autosaveState90('not saved',(e.name==='AutosaveDeleted90'?'Saved edits changed by deletion in another tab. ':'Saving could not confirm that saved edits were not deleted. ')+'Your edit is still open here and will save again only after a new edit.');void showGallery93();
+        }else{
+          a.failed=snapshot;autosaveState90('not saved',errorText(e)+' Your edit is still open here. Saving is tried again by itself.');
+          if(a.on)a.retry=setTimeout(retryAutosave90,Math.min(60000,3000*2**a.tries++));
+        }
       }
     }
-    finally{a.saving=null;if(!a.on&&epoch===a.epoch){forgetFailed90();autosaveState90('off','Edits already saved stay until you delete them.');}if(a.pending)a.timer??=setTimeout(()=>void flushAutosave90(),0);else if(epoch===a.epoch&&a.id)observeAutosave90();}
+    finally{a.saving=null;a.inFlight=null;if(!a.on&&epoch===a.epoch){forgetFailed90();autosaveState90('off','Edits already saved stay until you delete them.');}if(a.pending)a.timer??=setTimeout(()=>void flushAutosave90(),0);else if(epoch===a.epoch&&a.id)observeAutosave90();}
   })();
   return a.saving;
 }
@@ -6719,7 +6747,7 @@ function releaseAutosave90(leaving){
       const info=$('galleryInfo93');if(info)info.textContent=why;
       if(a.epoch===epoch&&!a.id){autosaveState90('not deleted',why);status('Project discarded, but saved files could not be confirmed deleted. '+why);}
     });autosaveState90(a.on?'on':'off');}
-  forgetFailed90();a.tries=0;a.id=null;a.revision=0;a.last=null;
+  forgetFailed90();a.tries=0;a.id=null;a.revision=0;a.last=null;a.deleted=null;a.fenceProject=null;a.fence=null;
   return deletion;
 }
 async function offerAutosave90(back=null){
@@ -6727,8 +6755,8 @@ async function offerAutosave90(back=null){
   try{
     // The saved on/off choice is read before anything can be stored.
     a.module??=await import('./video-autosave.mjs');
-    if(a.choice===undefined){a.choice=a.on=a.module.autosaveChoice90();ui.on.checked=a.on;ui.on.disabled=false;autosaveState90(a.on?'on':'off');if(a.on)observeAutosave90();}
-    const store=await autosaveStore90();void store.sweep().catch(()=>{});
+    if(a.choice===undefined){a.choice=a.on=a.module.autosaveChoice90();ui.on.checked=a.on;ui.on.disabled=false;autosaveState90(a.on?'on':'off');}
+    const store=await autosaveStore90();if(a.on)observeAutosave90();void store.sweep().catch(()=>{});
     const rows=await store.list();void showGallery93();
     if(project().clips.length||draftJob){return;}
     const reopen=a.module.reopenNow93?.()??back;
@@ -6739,23 +6767,30 @@ async function offerAutosave90(back=null){
   }catch(e){autosaveState90('not available',errorText(e));}
 }
 async function continueAutosave90(){
-  const a=autosave90,ui=autosaveUI90(),row=a.offer;if(!ui||!row||busy()||loading)return;
+  const a=autosave90,ui=autosaveUI90(),row=a.offer;if(!ui||!row||a.continuing||busy()||loading)return;
+  a.continuing=true;
   const buttons=[ui.open,ui.remove,ui.later];buttons.forEach(b=>b.disabled=true);ui.info.textContent='Opening your edit…';
-  const empty=!project().clips.length,token=generation;
+  const owner=project(),empty=!owner.clips.length,token=generation;
+  let job=null;
+  const selected=()=>token===generation&&project()===owner&&a.offer===row;
+  // An asynchronous restore may only use the exact draft operation it created.
+  // A cancellation, another draft or an edit during storage reads invalidates it.
+  const check=()=>{if(!selected()||!job||!activeDraft(job))throw new Error('Opening was cancelled. Your saved edit is still here.');};
   try{
-    const needed=await a.module.verifyAutosave90(row),files=await a.store.media(row.id);
-    if(token!==generation||busy())throw new Error('The editor is busy. Try again.');
-    await openDraftFile(new File([row.text],'saved-edit.json',{type:'application/json'}));
-    if(!draftJob?.parsed)throw new Error($('draftStatus').textContent);
+    const needed=await a.module.verifyAutosave90(row),files=await a.store.media(row.id,{revision:row.revision});
+    if(!selected()||busy()||loading)throw new Error('The editor has changed or is busy. Try opening your saved edit again.');
+    job=await openDraftFile(new File([row.text],'saved-edit.json',{type:'application/json'}));
+    if(!job?.parsed)throw new Error($('draftStatus').textContent);
+    check();
     let ready=0,problem='';
     for(const [i,s] of needed.entries()){
-      ui.info.textContent='Checking file '+(i+1)+' of '+needed.length+'…';
+      check();ui.info.textContent='Checking file '+(i+1)+' of '+needed.length+'…';
       // A busy phone can fail to open a large video once; try it again.
-      const open=async()=>files.has(s.id)&&!!draftJob&&token===generation&&await relinkDraftFile(files.get(s.id),s.id);
+      const open=async()=>{check();return files.has(s.id)&&await relinkDraftFile(files.get(s.id),s.id);};
       if(await open()||await open())ready++;
-      else if(files.has(s.id)&&draftJob)problem=s.name+': '+$('draftStatus').textContent+' ';
+      else if(files.has(s.id)&&draftJob===job)problem=s.name+': '+$('draftStatus').textContent+' ';
     }
-    if(token!==generation||!draftJob)throw new Error('Opening was cancelled. Your saved edit is still here.');
+    check();
     if(ready<needed.length){
       ui.offer.hidden=true;$('draftStatus').textContent=problem+ready+' of '+needed.length+' files found. Choose the missing original file(s) below, then restore.';
       $('draftHeading')?.scrollIntoView({block:'start'});return;
@@ -6767,8 +6802,8 @@ async function continueAutosave90(){
     // Exactly what is stored: nothing waits to be saved.
     if(empty){a.id=row.id;a.revision=row.revision;a.last=project();if(!a.saving){clearTimeout(a.timer);a.timer=null;a.pending=null;}}
     autosaveState90(!empty?'on':row.missing.length?'edit saved, some files not kept':savedAt90(row.time));void showGallery93();
-  }catch(e){if(draftJob)cancelDraft();ui.info.textContent=errorText(e);}
-  finally{buttons.forEach(b=>b.disabled=false);}
+  }catch(e){if(job&&draftJob===job)cancelDraft();ui.info.textContent=errorText(e);}
+  finally{a.continuing=false;buttons.forEach(b=>b.disabled=false);}
 }
 // Is the open edit, with all of its media, really saved?
 async function keptOnDevice93(){
@@ -6846,7 +6881,7 @@ async function deleteAutosave90(all){
   if(!confirm(all?'Delete all saved edits from this device? The edit open now stays open but is no longer saved until you change it. Original files are not touched.':'Delete this saved edit from this device? Original files are not touched.'))return;
   try{
     const store=await autosaveStore90();
-    if(all){a.epoch++;clearTimeout(a.timer);a.timer=null;a.pending=null;forgetFailed90();await a.saving;await store.clear();a.id=null;a.revision=0;a.last=project();ui.offer.hidden=true;a.offer=null;autosaveState90('all saved edits deleted');}
+    if(all){a.epoch++;clearTimeout(a.timer);a.timer=null;a.pending=null;forgetFailed90();await a.saving;await store.clear();a.id=null;a.revision=0;a.last=project();a.deleted=null;a.fenceProject=null;a.fence=null;ui.offer.hidden=true;a.offer=null;autosaveState90('all saved edits deleted');}
     else{await store.remove(row.id);await offerAutosave90();}
     void showGallery93();
   }catch(e){ui.info.textContent=errorText(e);autosaveState90('not deleted',errorText(e));}

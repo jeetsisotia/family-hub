@@ -229,9 +229,9 @@ jobs:
           ffprobe -version
       - run: npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright@1.62.1
       - if: runner.os == 'Linux'
-        run: npx playwright install --with-deps chromium webkit
+        run: npx playwright install --with-deps ${{ matrix.engine || 'chromium webkit' }}
       - if: runner.os == 'macOS'
-        run: npx playwright install chromium webkit
+        run: npx playwright install ${{ matrix.engine || 'chromium webkit' }}
       - run: node tools/web-test/video-browser-matrix-w68.mjs "${{ matrix.group }}" "${{ matrix.case }}" "${{ matrix.engine }}"
         env:
           # Headed Chrome never finished even the first case on the hosted
