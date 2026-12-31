@@ -644,7 +644,7 @@ function drawVisualLayers(ctx,width,height,clip,time,opacityFactor=1){
     const live=moving&&typeof liveLayers95!=='undefined'?liveLayers95?.shown.get(layer.id):null,bitmap=live??(moving?item?.frames?.[index]:item?.bitmap);
     const size=moving?editorCore.movingLayerFrameSize(layer.source):layer.source;
     if(!bitmap||!live&&(bitmap.width!==size.width||bitmap.height!==size.height))throw new Error('A visual overlay source is missing. Relink the original media.');
-    const animated=layer.motion?editorCore.animatedVisualLayer(layer,t,clipSpeed(clip)):layer;
+    const animated=layer.motion||layer.path131?editorCore.animatedVisualLayer(layer,t,clipSpeed(clip)):layer;
     if(animated.opacity<=0)continue;
     const g=editorCore.visualLayerGeometry(animated,width,height);
     ctx.save();
@@ -4038,7 +4038,7 @@ function openLayers95(width,height,signal){
         const next=key<0||!p.times?null:p.times.reduce((a,b)=>b>key&&b<a?b:a,layer.source.duration),at=next>key?(key+Math.min(next,key+.06))/2:Math.min(media,layer.source.duration-1e-6);
         let own=kept.get(id);
         if(own?.key!==key){
-          const g=editorCore.visualLayerGeometry({...layer,frame129:undefined},width,height),k=Math.min(1,g.width*1.15/layer.source.width);
+          const g=editorCore.visualLayerGeometry({...layer,frame129:undefined,scale:Math.max(...(layer.path131??[layer]).map(q=>q.scale))},width,height),k=Math.min(1,g.width*1.15/layer.source.width);
           own??={canvas:document.createElement('canvas'),key:null};kept.set(id,own);own.key=null;
           const w=Math.max(1,Math.ceil(layer.source.width*k)),h=Math.max(1,Math.ceil(layer.source.height*k));if(own.canvas.width!==w||own.canvas.height!==h){own.canvas.width=w;own.canvas.height=h;}
           await seekVideo(p.probe,at,signal,.0005);signalCheck(signal);await rightPicture92(p.probe,p.times,at,signal,p.back);
@@ -4146,6 +4146,7 @@ function syncVisualLayerFields(){
   if(changed&&$('visualLayerMotion'))syncGraphicFields('visualLayer',layer.motion,blocked);
   if(changed&&typeof showFrame129==='function')showFrame129(layer);
   if(changed){u.start.value=String(layer.start);u.end.value=String(layer.end);u.x.value=String(layer.x*100);u.y.value=String(layer.y*100);u.scale.value=String(layer.scale*100);u.rotation.value=String(layer.rotation);u.opacity.value=String(layer.opacity*100);u.visible.checked=layer.visible;}
+  if(typeof followLayer131==='function'&&(changed||layer.path131))followLayer131();
   u.start.max=u.end.max=String(c.source.duration);u.back.disabled=blocked||layers[0]===layer;u.front.disabled=blocked||layers.at(-1)===layer;
 }
 function syncVisualLayerUI(){syncVisualLayerFields();if(typeof layersChanged122!=='undefined')layersChanged122?.();}
@@ -4207,7 +4208,7 @@ function visualLayerPreviewClip(clip){
   if(frameDraft129&&frameDraft129.owner===project()&&frameDraft129.clip===clip.id)return {...clip,visualLayers:clip.visualLayers.map(l=>l.id===frameDraft129.id?{...l,frame129:frameDraft129.f}:l)};
   const d=visualLayerDrag;
   if(!d||d.owner!==project()||d.clip!==clip||!d.next||!player.paused||player.seeking||Math.abs(player.currentTime-d.time)>.01)return clip;
-  return {...clip,visualLayers:clip.visualLayers.map(l=>l.id===d.layer.id?{...l,...d.next}:l)};
+  return {...clip,visualLayers:clip.visualLayers.map(l=>l.id===d.layer.id?l.path131?{...shownLayer131(l),...d.next,path131:undefined}:{...l,...d.next}:l)};
 }
 function initVisualLayerDrag(){
   const valid=d=>!busy()&&!loading&&previewReady&&!document.hidden&&player.paused&&!player.seeking&&
@@ -4226,7 +4227,7 @@ function initVisualLayerDrag(){
     if(c.effects42?.track?.layerId===layer.id||c.effects42?.background?.layerId===layer.id||c.effects42?.repair?.plateId===layer.id){status('Remove tracking or background binding before dragging this layer.');return;}
     try{canvas.setPointerCapture(e.pointerId);}catch{return;}
     e.preventDefault();layerSelection=layer.id;layerOwner={id:c.id};syncVisualLayerUI();
-    visualLayerDrag={...d,layer,point,clientX:e.clientX,clientY:e.clientY,next:null};
+    visualLayerDrag={...d,layer:typeof shownLayer131==='function'?shownLayer131(layer):layer,point,clientX:e.clientX,clientY:e.clientY,next:null};
   });
   canvas.addEventListener('pointermove',e=>{
     const d=visualLayerDrag;if(d?.id!==e.pointerId)return;
@@ -4241,7 +4242,7 @@ function initVisualLayerDrag(){
     const d=visualLayerDrag;if(d?.id!==e.pointerId)return;
     visualLayerDrag=null;
     if(valid(d)&&sameRect(canvas.getBoundingClientRect(),d.rect)&&d.next){
-      try{const next=editorCore.editVisualLayer(d.owner,d.clip.id,d.layer.id,d.next);if(next!==d.owner){commit(next);return;}}catch(error){status(errorText(error));}
+      try{const next=(typeof keepPlace131==='function'?keepPlace131:editorCore.editVisualLayer)(d.owner,d.clip.id,d.layer.id,d.next);if(next!==d.owner){commit(next);return;}}catch(error){status(errorText(error));}
     }
     if(!busy()&&!loading&&previewReady&&player.paused)paint();
   });
@@ -4268,33 +4269,68 @@ const layers122={
     const file=await build();if(current()!==c||project()!==owner)return false;
     await importVisualLayer(file,{sticker:true});return project()!==owner;
   },
-  selected:()=>selectedVisualLayer()??null,
+  selected:()=>shownLayer131(selectedVisualLayer())??null,
   time:()=>player.currentTime,
   ready:()=>!!current()&&!busy()&&!loading&&previewReady&&!document.hidden,
   // Drawn at once, kept only by edit(); the same way a dragged layer is shown.
   draft(patch){
-    const c=current(),layer=selectedVisualLayer();if(!layer||!layers122.ready()||!player.paused)return;
+    const c=current(),layer=shownLayer131(selectedVisualLayer());if(!layer||!layers122.ready()||!player.paused)return;
     const same=Object.keys(patch).every(k=>patch[k]===layer[k]);
     visualLayerDrag=same?null:{id:'slider122',owner:project(),clip:c,layer,time:player.currentTime,next:patch};paint();
   },
   edit(patch){
     const c=current(),layer=selectedVisualLayer();visualLayerDrag=null;if(!layer||!layers122.ready())return;
-    try{const next=editorCore.editVisualLayer(project(),c.id,layer.id,patch);if(next!==project()){previewStop();commit(next);}else paint();}catch(e){status(errorText(e));paint();}
+    try{const next=keepPlace131(project(),c.id,layer.id,patch);if(next!==project()){previewStop();commit(next);}else paint();}catch(e){status(errorText(e));paint();}
   },
   remove(){const c=current(),layer=selectedVisualLayer();if(!layer||!layers122.ready())return;try{previewStop();commit(editorCore.removeVisualLayer(project(),c.id,layer.id));}catch(e){status(errorText(e));}},
   changed(run){layersChanged122=run;}
 };
+// W131: points in time for the chosen overlay. shownLayer131 is the overlay as it
+// stands at the moment on screen; without points that is the overlay itself.
+const layerTime131=()=>{const c=current(),t=player.currentTime;return c?Math.max(c.start,Math.min(c.end,Number.isFinite(t)?t:c.start)):0;};
+const shownLayer131=layer=>layer?.path131?editorCore.placed131(layer,layerTime131()):layer;
+const keepPlace131=(p,clip,id,patch)=>p.clips.find(c=>c.id===clip)?.visualLayers?.some(l=>l.id===id&&l.path131)?editorCore.placeVisualLayer131(p,clip,id,layerTime131(),patch):editorCore.editVisualLayer(p,clip,id,patch);
+const PLACE_FIELDS131={visualLayerX:['x',100],visualLayerY:['y',100],visualLayerScale:['scale',100],visualLayerRotation:['rotation',1],visualLayerOpacity:['opacity',100]};
+const PLACE_SLIDERS131={overlaySize131:['scale',100,'%'],overlayTurn131:['rotation',1,'°'],overlayFade131:['opacity',100,'%']};
+let pathOwner131=null;
+function followLayer131(){
+  const box=$('overlayPath131'),own=selectedVisualLayer();if(!box||!own)return;const layer=shownLayer131(own),c=current(),time=layerTime131();
+  for(const [id,[key,by,unit]] of Object.entries(PLACE_SLIDERS131)){const v=String(Math.round(layer[key]*by));if($(id)!==document.activeElement||!visualLayerDrag)$(id).value=v;$(id+'Value').textContent=$(id).value+unit;}
+  if(own.path131)for(const [id,[key,by]] of Object.entries(PLACE_FIELDS131)){const e=$(id);if(e===document.activeElement&&e.value!==e.dataset.shown131)continue;e.value=e.dataset.shown131=String(Math.round(layer[key]*by*100)/100);}
+  const near=editorCore.pointNear131(own,time);$('overlayPoint131').textContent=near?'Remove this point':'Add a point here';$('overlayPoint131').dataset.near=near?'yes':'';
+  const list=$('overlayPoints131');if(pathOwner131!==own){pathOwner131=own;
+    list.replaceChildren(...(own.path131??[]).map(q=>{const b=document.createElement('button'),at=(q.time-c.start)/clipSpeed(c);b.type='button';b.textContent=at.toFixed(1)+' s';b.dataset.time=String(q.time);b.hidden=q.time<c.start-.001||q.time>c.end+.001;b.setAttribute('aria-label','Go to the point at '+at.toFixed(1)+' seconds');
+      b.addEventListener('click',()=>{const e=$('seek');e.value=String(q.time);e.dispatchEvent(new Event('input',{bubbles:true}));});return b;}));
+    list.hidden=!own.path131;$('overlayStill131').hidden=!own.path131;}
+  for(const b of list.children)b.setAttribute('aria-pressed',String(!!near&&Number(b.dataset.time)===near.time));
+  $('overlayPathHint131').textContent=!own.path131?'Add a point, go to another moment, then move, resize, turn or fade the overlay. It changes evenly from one point to the next.':own.path131.length<2?'One point so far. Go to another moment and change the overlay there: the second point is set by itself.':'Every change you make to its place, size, turn or fade is kept as a point at the moment on screen.';
+}
+function initPath131(){
+  if(!$('overlayPath131')||typeof editorCore.setLayerPoint131!=='function')return;
+  for(const [id,[key,by,unit]] of Object.entries(PLACE_SLIDERS131)){
+    $(id).addEventListener('input',()=>{$(id+'Value').textContent=$(id).value+unit;layers122.draft({[key]:Number($(id).value)/by});});
+    $(id).addEventListener('change',()=>{layers122.edit({[key]:Number($(id).value)/by});followLayer131();});
+  }
+  const run=work=>{const c=current(),l=selectedVisualLayer();if(!l||!layers122.ready())return;try{const next=work(project(),c.id,l.id,layerTime131());if(next!==project()){previewStop();commit(next);}}catch(e){status(errorText(e));}followLayer131();};
+  $('overlayPoint131').onclick=()=>run((p,c,id,t)=>editorCore.pointNear131(selectedVisualLayer(),t)?editorCore.removeLayerPoint131(p,c,id,t):editorCore.setLayerPoint131(p,c,id,t));
+  $('overlayStill131').onclick=()=>run((p,c,id,t)=>editorCore.removeLayerPoint131(p,c,id,null,t));
+  // The fields and the sticker tool show the overlay as it is at the moment on screen.
+  for(const n of ['seeked','timeupdate','pause'])player.addEventListener(n,()=>{if(selectedVisualLayer()){followLayer131();if(selectedVisualLayer().path131&&!visualLayerDrag)layersChanged122?.();}});
+}
 function initVisualLayers(){
   const u=layerUI();if(!u||typeof editorCore.addVisualLayer!=='function')return;
   if(typeof canvas!=='undefined'&&typeof editorCore.hitVisualLayer==='function')initVisualLayerDrag();
   if(typeof initFrame129==='function')initFrame129();
+  if(typeof initPath131==='function')initPath131();
   if($('visualLayerMotion'))initGraphicFields('visualLayer');
   const apply=fn=>{const c=current(),l=selectedVisualLayer();if(!c||!l||busy()||loading||document.hidden||!previewReady)return;
     try{const next=fn(project(),c.id,l.id);if(next!==project()){previewStop();commit(next);}}catch(e){status(errorText(e));}};
   const number=el=>{if(!el.value.trim())throw new Error('Enter a layer value.');return Number(el.value);};
   u.file.addEventListener('change',()=>{const file=u.file.files?.[0];u.file.value='';void importVisualLayer(file);});
   u.list.addEventListener('change',()=>{layerSelection=u.list.value;layerOwner={id:current()?.id};syncVisualLayerUI();});
-  u.apply.addEventListener('click',()=>apply((p,c,id)=>editorCore.editVisualLayer(p,c,id,{start:number(u.start),end:number(u.end),x:number(u.x)/100,y:number(u.y)/100,scale:number(u.scale)/100,rotation:number(u.rotation),opacity:number(u.opacity)/100,visible:u.visible.checked,...($('visualLayerMotion')&&typeof editorCore.validateGraphicMotion==='function'?{motion:graphicFieldValue('visualLayer',selectedVisualLayer().motion)}:{}),...(editorCore.isMovingVisualLayer?.(selectedVisualLayer())?{mediaStart:number($('visualLayerMediaStart')),loop:$('visualLayerLoop').checked}:{})})));
+  // Only a field that was really changed makes a point; the others just show where the overlay is.
+  const touched=patch=>{if(!selectedVisualLayer()?.path131)return patch;const next={...patch};for(const [id,[key]] of Object.entries(PLACE_FIELDS131))if($(id).value===$(id).dataset.shown131)delete next[key];return next;};
+  u.apply.addEventListener('click',()=>apply((p,c,id)=>(typeof keepPlace131==='function'?keepPlace131:editorCore.editVisualLayer)(p,c,id,touched({start:number(u.start),end:number(u.end),x:number(u.x)/100,y:number(u.y)/100,scale:number(u.scale)/100,rotation:number(u.rotation),opacity:number(u.opacity)/100,visible:u.visible.checked,...($('visualLayerMotion')&&typeof editorCore.validateGraphicMotion==='function'?{motion:graphicFieldValue('visualLayer',selectedVisualLayer().motion)}:{}),...(editorCore.isMovingVisualLayer?.(selectedVisualLayer())?{mediaStart:number($('visualLayerMediaStart')),loop:$('visualLayerLoop').checked}:{})}))));
   u.remove.addEventListener('click',()=>apply(editorCore.removeVisualLayer));
   u.back.addEventListener('click',()=>apply((p,c,id)=>editorCore.moveVisualLayer(p,c,id,-1)));
   u.front.addEventListener('click',()=>apply((p,c,id)=>editorCore.moveVisualLayer(p,c,id,1)));
@@ -4634,7 +4670,9 @@ function browseHistory(delta){
   const retainAudioPreview=canRetainAudioPreview85(next,id);
   discardDraftDownload();invalidateAutoEdit('Project history changed. Analyze again.');
   if(retainAudioPreview){previewStop();discardResult();cursor+=delta;refreshRetainedAudioPreview85();return;}
-  cursor+=delta;void choose(id);
+  // The moment on screen stays, as after any other change, while it is the same video.
+  const before=current(),after=next.clips.find(c=>c.id===id),time=typeof player!=='undefined'&&before&&after&&before.id===id&&before.source.id===after.source.id&&Number.isFinite(player.currentTime)?player.currentTime:null;
+  cursor+=delta;void choose(id,{time});
 }
 $('undo').onclick=()=>browseHistory(-1);$('redo').onclick=()=>browseHistory(1);
 $('clearHistory')?.addEventListener('click',()=>{

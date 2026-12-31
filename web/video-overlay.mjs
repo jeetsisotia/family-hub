@@ -45,3 +45,27 @@ export function drawFrame129(ctx,bitmap,g,frame){
   ctx.drawImage(bitmap,c.x*bitmap.width,c.y*bitmap.height,c.w*bitmap.width,c.h*bitmap.height,-w/2,-h/2,w,h);ctx.restore();
   if(line>0){ctx.save();ctx.strokeStyle=frame.color;ctx.lineWidth=line;ctx.lineJoin=frame.shape==='rect'?'miter':'round';outline(ctx,frame.shape,w,h,line/2);ctx.stroke();ctx.restore();}
 }
+
+// W131: an overlay that moves, turns, grows or fades over time. Each point holds the
+// whole placement at a moment of the clip's own video; between two points it changes
+// evenly, before the first and after the last it rests. Without points: as before.
+export const PLACE131=Object.freeze(['x','y','scale','rotation','opacity']);
+export const PATH_LIMIT131=24,PATH_NEAR131=.04;
+const RANGE131={x:[0,1],y:[0,1],scale:[.05,1],rotation:[-180,180],opacity:[0,1]};
+export function validatePath131(list,duration){
+  if(!Array.isArray(list)||!list.length||list.length>PATH_LIMIT131||Reflect.ownKeys(list).length!==list.length+1)throw new Error('Invalid overlay points.');
+  let last=-1;const number=(v,a,b)=>{if(typeof v!=='number'||!Number.isFinite(v)||v<a||v>b)throw new Error('Invalid overlay point.');return v;};
+  return Object.freeze(Array.from({length:list.length},(_,i)=>{
+    const d=Object.getOwnPropertyDescriptor(list,String(i)),q=d?.value,keys=['time',...PLACE131];
+    if(!d?.enumerable||!q||typeof q!=='object'||Reflect.ownKeys(q).length!==keys.length||keys.some(k=>{const e=Object.getOwnPropertyDescriptor(q,k);return !e?.enumerable||!Object.hasOwn(e,'value');}))throw new Error('Invalid overlay point.');
+    const time=number(q.time,0,duration);if(time<=last)throw new Error('Overlay points must follow one another.');last=time;
+    return Object.freeze({time,...Object.fromEntries(PLACE131.map(k=>[k,number(q[k],...RANGE131[k])]))});
+  }));
+}
+// The overlay as it stands at this moment.
+export function placed131(layer,time){
+  const path=layer?.path131;if(!path?.length)return layer;
+  let i=path.findIndex(q=>q.time>=time);if(i<0)i=path.length-1;const b=path[i],a=path[Math.max(0,i-1)],k=b.time>a.time?Math.max(0,Math.min(1,(time-a.time)/(b.time-a.time))):1;
+  return {...layer,...Object.fromEntries(PLACE131.map(n=>[n,a[n]+(b[n]-a[n])*k]))};
+}
+export const pointNear131=(layer,time)=>layer?.path131?.filter(q=>Math.abs(q.time-time)<=PATH_NEAR131).sort((a,b)=>Math.abs(a.time-time)-Math.abs(b.time-time))[0]??null;
