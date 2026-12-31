@@ -31,7 +31,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        side: [new-1, new-2, new-3, live-1, live-2, live-3]
+        side: [new-1, live-1, new-2, live-2, new-3, live-3, new-4, live-4, new-5, live-5]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -53,5 +53,4 @@ jobs:
       - run: |
           case '${{ matrix.side }}' in live-*) git fetch -q --depth 1 origin 543aa03845838f0effa4a7da0b5396bb715c64a0; git checkout -q FETCH_HEAD -- web;; esac
           shasum web/video-studio.mjs
-          bad=0; for i in 1 2 3; do echo "ROUND $i"; node tools/web-test/browser-video-studio-offline-iphone-w86.mjs --webkit-only || bad=$((bad+1)); done
-          echo "FAILED ROUNDS $bad"; test $bad = 0
+          node tools/web-test/browser-video-studio-offline-iphone-w86.mjs
