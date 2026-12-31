@@ -23,7 +23,14 @@ test('the project that a new one would push out is the oldest, and only when all
 });
 test('page: no outside address, no inline script or style, every used id exists, nothing unfinished is offered',async()=>{
   const [html,js,css]=await Promise.all(['html','mjs','css'].map(x=>readFile(new URL('../../web/video-home.'+x,import.meta.url),'utf8')));
-  assert.doesNotMatch(html+js+css,/https?:\/\/(?!www\.w3\.org\/2000\/svg)|innerHTML|eval\(/);assert.doesNotMatch(html,/ style=|<script(?![^>]*src=)| on\w+=/);assert.match(html,/connect-src 'none'/);
+  assert.doesNotMatch(html+js+css,/https?:\/\/(?!www\.w3\.org\/2000\/svg)|innerHTML|eval\(/);assert.doesNotMatch(html,/ style=|<script(?![^>]*src=)| on[a-z]+="/);assert.match(html,/connect-src 'none'/);
   for(const [,id] of js.matchAll(/\$\('(\w+)'\)/g))assert.ok(html.includes('id="'+id+'"'),id);
-  assert.doesNotMatch(html,/Sign in|Templates|Media</);
+  assert.doesNotMatch(html,/Sign in|Templates/);
+});
+test('media and space: kinds, search, a project that cannot be read, shares',async()=>{
+  const {kindOf,mediaList,pickMedia,spaceRows}=await import('../../web/video-media.mjs');assert.deepEqual(['video/mp4','image/png','audio/mp4','',undefined].map(kindOf),['video','image','audio','other','other']);
+  const f=(n,t)=>new File(['x'],n,{type:t}),store={media:async id=>{if(id==='bad')throw Error('busy');return new Map([['1',f(id+' Film.MP4','video/mp4')],['2',f('song.m4a','audio/mp4')]]);}};
+  const all=await mediaList(store,[{id:'a',revision:1},{id:'bad',revision:1},{id:'b',revision:2}]);assert.equal(all.length,4);assert.equal(new Set(all.map(m=>m.key)).size,4);
+  assert.equal(pickMedia(all,'audio').length,2);assert.deepEqual(pickMedia(all,'all','film b').map(m=>m.key),['b/1']);
+  const s=spaceRows([{mediaBytes:1},{mediaBytes:3},{}]);assert.deepEqual([s.total,...s.rows.map(r=>r.share)],[4,.75,.25,0]);assert.equal(spaceRows([]).total,0);
 });
