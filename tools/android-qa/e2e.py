@@ -2241,6 +2241,37 @@ def workout_log_form(c):
         wipe()
 
 
+def gym_kept(c):
+    """A gym workout going on survives going back and the end of the app; "22,5" is 22.5 kg; a set can be taken out; saved once, private."""
+    mine = lambda: [d for d in c.db("items") if d["_id"].startswith("gym_")]
+    wipe = lambda: [c.rest("DELETE", f"{'users/' + UID if d['_scope'] == 'private' else 'families/' + FAMILY}/items/{d['_id']}") for d in mine()]
+    wipe(); adb("shell", "run-as", PKG, "rm", "-rf", "no_backup/gym")
+    try:
+        c.launch("gym", extra=AUTH + LIVE_MODULES); c.tap("Plans", exact=True); c.tap("Push", exact=True, wait=2)
+        c.fill("kg", "22,5"); c.fill("Reps", "8"); c.tap("Log set", exact=True, wait=2); c.expect("Set 1: 22.5 kg")
+        c.tap("Log set", exact=True, wait=2); c.expect("Set 2: 22.5 kg"); c.snap("two sets")
+        c.tap("Remove set 2 of Bench press", exact=True, wait=2); c.expect("Set 2: 22.5 kg", present=False)
+        adb("shell", "input", "keyevent", "KEYCODE_BACK"); time.sleep(2)
+        c.expect("Unfinished workout"); c.expect("Push, 1 set, started")
+        c.launch("gym", extra=AUTH + LIVE_MODULES); c.expect("Unfinished workout", wait=6); c.snap("after the app ended")
+        if mine():
+            raise Fail("saved before Finish was tapped")
+        # Another plan does not replace it without a question.
+        c.tap("Plans", exact=True); c.tap("Start an empty workout", exact=True, wait=2); c.expect("You have an unfinished workout")
+        # The card has a button of the same name behind the box.
+        c.tap("Go on with it", exact=True, wait=2, nth=len(c.screen().find("Go on with it", True, True) or c.screen().find("Go on with it", True)) - 1)
+        c.expect("Set 1: 22.5 kg"); c.tap_scrolling("Finish and save", swipes=8, wait=3)
+        wait_until(lambda: len(mine()) == 1, 20, "the workout was not saved exactly once", c)
+        d = mine()[0]; c.step(f"saved: {json.dumps({k: d.get(k) for k in ('activity', 'minutes', 'notes', 'gymSets', 'volumeKg', '_scope')})}")
+        s = d.get("gymSets") or []
+        if d["_scope"] != "private" or len(s) != 1 or float(s[0]["weight"]) != 22.5 or int(s[0]["reps"]) != 8 or float(d.get("volumeKg") or 0) != 180:
+            raise Fail("the saved workout is not what was logged, or not private")
+        c.expect("Unfinished workout", present=False, wait=6)
+        c.launch("gym", extra=AUTH + LIVE_MODULES); c.expect("Unfinished workout", present=False, wait=6)
+    finally:
+        wipe(); adb("shell", "run-as", PKG, "rm", "-rf", "no_backup/gym")
+
+
 def appointment_form(c):
     """An appointment written under Doctors & records: saved once, private, with its type, and shown again after a restart."""
     mine = lambda: [d for d in c.db("items") if d.get("title") == "QA Dentist visit"]
@@ -2578,6 +2609,7 @@ FIXTURES = [
     ("fixture_appointment", "Health", appointment_form),
     ("fixture_vital_typo", "Health", vital_typo),
     ("fixture_own_goals", "Health", own_goals),
+    ("fixture_gym_kept", "Health", gym_kept),
     ("fixture_restore_same", "Life", restore_fixture("same")),
     ("fixture_restore_same_v4", "Life", restore_fixture("same_v4")),
     ("fixture_restore_other_family", "Life", restore_fixture("other")),

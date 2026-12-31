@@ -354,6 +354,8 @@ jobs:
           run "Distance of a walk, run or ride from GPS (RouteTrackTest)" $W/route.jar
           kotlinc $A/safety/SafetyLogic.kt $A/fitness/RouteClimb.kt $A/fitness/RouteTrack.kt $A/fitness/RouteLine.kt tools/fitness-test/RouteLineTest.kt -include-runtime -d $W/route-line.jar 2>&1 | grep -v warning || true
           run "Routes kept only on the phone (RouteLineTest)" $W/route-line.jar
+          kotlinc $A/fitness/GymDraft.kt tools/fitness-test/GymDraftTest.kt -include-runtime -d $W/gym-draft.jar 2>&1 | grep -v warning || true
+          run "A gym workout going on is kept (GymDraftTest)" $W/gym-draft.jar
           (cd tools/fitness-test && kotlinc $A/fitness/Breathing.kt BreathingTest.kt -include-runtime -d $W/breathing.jar 2>&1 | grep -v warning || true)
           run "Guided breathing pace (BreathingTest)" $W/breathing.jar
 
