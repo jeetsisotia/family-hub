@@ -73,12 +73,18 @@ try{
      await page.evaluate(()=>{if(!document.querySelector('#player').paused)document.querySelector('#play').click();});await page.waitForTimeout(700);assert.equal(await width(),rest,at+': not as sharp as before at rest, '+quality);
      await page.evaluate(()=>{const G=CanvasRenderingContext2D.prototype;G.getImageData=window.__get;G.drawImage=window.__draw;const e=document.querySelector('#previewQuality66');e.value='auto';e.dispatchEvent(new Event('change',{bubbles:true}));const k=document.querySelector('#seek');k.value='1';for(const t of ['input','change'])k.dispatchEvent(new Event(t,{bubbles:true}));});await page.waitForTimeout(500);
     }
-    // 5. It follows while playing.
-    await page.evaluate(()=>document.querySelector('#play').click());
+    // 5. It follows while playing. From the beginning, for the most time; a slow machine can still reach
+    // the end of these four seconds before four new pictures were seen. Then, and only then, Play is pressed
+    // again. A player that stops anywhere else is a fault and ends the test with what it said.
+    await page.evaluate(()=>{const e=document.querySelector('#seek');e.value='0';for(const t of ['input','change'])e.dispatchEvent(new Event(t,{bubbles:true}));});await page.waitForFunction(()=>!document.querySelector('#player').seeking);await page.waitForTimeout(300);
+    await page.evaluate(()=>{window.__again=0;document.querySelector('#play').click();});
     // Some machines need most of a second for the first new picture, with any clip.
     // Each time the edit has changed, the original must have changed with it.
-    const step=before=>page.waitForFunction(([old,ids])=>{const read=id=>{const c=document.querySelector(id),t=document.createElement('canvas');t.width=64;t.height=36;const g=t.getContext('2d');g.drawImage(c,0,0,64,36);return g.getImageData(0,0,64,36).data.reduce((n,v)=>(n*31+v)>>>0,0);};const now=ids.map(read);return !old||now[0]!==old[0]?now:null;},[before,['#preview','#before93']],{polling:20}).then(h=>h.jsonValue());
-    let last=await step(null);for(let turn=0;turn<4;turn++){const now=await step(last);assert.notEqual(now[1],last[1],at+': the original stands still while the edit moves on');last=now;}
+    const step=before=>page.waitForFunction(([old,ids])=>{const read=id=>{const c=document.querySelector(id),t=document.createElement('canvas');t.width=64;t.height=36;const g=t.getContext('2d');g.drawImage(c,0,0,64,36);return g.getImageData(0,0,64,36).data.reduce((n,v)=>(n*31+v)>>>0,0);};const v=document.querySelector('#player');if(v.paused&&v.currentTime>v.duration-.15&&!document.querySelector('#play').disabled&&performance.now()-(window.__last??-9999)>1500){window.__last=performance.now();window.__again++;document.querySelector('#play').click();}
+     // At rest the edit is drawn again, sharper: that is not a new moment. Only a playing picture counts.
+     if(v.paused)return null;const now=[...ids.map(read),window.__again];return !old||now[0]!==old[0]?now:null;},[before,['#preview','#before93']],{polling:20}).then(h=>h.jsonValue()).catch(async e=>{throw Error(at+': no new picture while playing. '+JSON.stringify(await page.evaluate(()=>{const v=document.querySelector('#player');return {paused:v.paused,currentTime:v.currentTime,ended:v.ended,duration:v.duration,seeking:v.seeking,readyState:v.readyState,busy:document.querySelector('#editor').disabled,play:document.querySelector('#play').textContent,status:document.querySelector('#status').textContent};}))+' before '+before,{cause:e});});
+    let last=await step(null);for(let turn=0;turn<4;turn++){const now=await step(last);if(now[2]!==last[2]){last=now;turn--;continue;}assert.notEqual(now[1],last[1],at+': the original stands still while the edit moves on');last=now;}
+    const again=await page.evaluate(()=>window.__again);if(again)console.log('INFO',at,'the clip ended before four new pictures were seen; played again',again);
     assert.equal(await shown(),true);await page.evaluate(()=>document.querySelector('#play').click());
     await press();assert.equal(await shown(),false);assert.equal(await state(),before,at+': the project changed');
     // 6. Held: only while pressed, also when let go elsewhere.
