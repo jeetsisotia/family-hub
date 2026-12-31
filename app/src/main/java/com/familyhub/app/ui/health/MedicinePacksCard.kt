@@ -35,7 +35,7 @@ internal fun MedicinePacksCard(env: AppEnv, meds: List<Rec>) {
     var adding by remember(env.uid) { mutableStateOf<Rec?>(null) }
     var removing by remember(env.uid) { mutableStateOf<Pair<Rec, MedicinePacks.Pack>?>(null) }
     // The person's own "Only me" records can always be changed; shared ones need Edit access to Health.
-    fun mayChange(m: Rec) = m[PRIVATE_FLAG] == true || access.canEdit("health")
+    fun mayChange(m: Rec) = com.familyhub.app.health.DoseRights.mayChange(m[PRIVATE_FLAG] == true, access.canEdit("health"))
 
     fun write(med: Rec, change: (Map<String, Any?>) -> Map<String, Any?>?) {
         scope.launch {

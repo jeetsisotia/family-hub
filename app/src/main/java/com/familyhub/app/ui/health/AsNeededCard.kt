@@ -49,7 +49,7 @@ internal fun AsNeededCard(env: AppEnv, meds: List<Rec>, zone: ZoneId) {
     LaunchedEffect(Unit) { while (true) { delay(30_000L); now = System.currentTimeMillis() } }
     var taking by remember(env.uid) { mutableStateOf<String?>(null) }
     var undoing by remember(env.uid) { mutableStateOf<Pair<Rec, AsNeeded.Dose>?>(null) }
-    fun mayChange(m: Rec) = m[PRIVATE_FLAG] == true || access.canEdit("health")
+    fun mayChange(m: Rec) = com.familyhub.app.health.DoseRights.mayChange(m[PRIVATE_FLAG] == true, access.canEdit("health"))
     fun key(m: Rec) = m.str("id") + "|" + (m[PRIVATE_FLAG] == true)
 
     fun write(med: Rec, already: String, change: suspend (com.google.firebase.firestore.DocumentReference) -> MedicineDoses.Outcome) {

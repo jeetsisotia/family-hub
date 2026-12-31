@@ -14,6 +14,7 @@ import com.familyhub.app.calling.CallSessions
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeout
 
 /**
@@ -58,8 +59,8 @@ internal object DebugFixtures {
 
     /** Prepare one real producer-scoped action without sending it (allows QA to switch family first). */
     private suspend fun h2Prepare(ctx: Context, path: String, slot: String, uid: String, familyId: String): Intent {
-        val prefix = "users/$uid/items/qa_"
-        require(path.startsWith(prefix) && '/' !in path.removePrefix(prefix)) { "Synthetic medicine path required" }
+        val own = "users/$uid/items/qa_"; val shared = "families/$familyId/items/qa_"
+        require(listOf(own, shared).any { path.startsWith(it) && '/' !in path.removePrefix(it) }) { "Synthetic medicine path required" }
         awaitH2Scope(uid, familyId)
         com.familyhub.app.work.Notifier.ensureChannels(ctx)
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -89,10 +90,20 @@ internal object DebugFixtures {
         android.util.Log.i("QA-H2", "QA_H2_FIRED")
     }
 
-    suspend fun h2Taken(ctx: Context, path: String, slot: String, uid: String, familyId: String) {
+    suspend fun h2Taken(ctx: Context, path: String, slot: String, uid: String, familyId: String, waitForNetwork: Boolean = false) {
+        val db = com.google.firebase.firestore.FirebaseFirestore.getInstance()
+        // The records a phone in use already has: the medicine, the family and the person's own rights.
+        if (waitForNetwork) for (p in listOf(path, "families/$familyId", "families/$familyId/members/$uid"))
+            db.document(p).get(com.google.firebase.firestore.Source.SERVER).await()
         val original = h2Prepare(ctx, path, slot, uid, familyId)
         awaitH2Scope(uid, familyId)
+        if (waitForNetwork) { android.util.Log.i("QA-H2", "QA_H2_NETWORK_WAIT"); delay(12_000L) }     // the harness cuts the connection here
         h2Fire(ctx, original)
+        if (waitForNetwork) {
+            delay(10_000L)
+            val here = db.document(path).get(com.google.firebase.firestore.Source.CACHE).await().get("taken") as? Map<*, *>
+            android.util.Log.i("QA-H2", if (here?.get(slot) == true) "QA_H2_PHONE_SHOWS_TAKEN" else "QA_H2_PHONE_SHOWS_OPEN")
+        }
     }
 
     /** Stay in the original activity/process while the harness changes the real emulator profile. */
