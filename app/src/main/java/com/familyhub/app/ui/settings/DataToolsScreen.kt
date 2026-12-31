@@ -29,6 +29,7 @@ import com.familyhub.app.data.remote.BackupIntegrity as BI
 import com.familyhub.app.data.remote.RestorePlan as RP
 import com.familyhub.app.core.theme.GlassCard
 import com.familyhub.app.data.remote.PRIVATE_FLAG
+import com.familyhub.app.data.remote.PrivateBin
 import com.familyhub.app.data.remote.Rec
 import com.familyhub.app.ui.AppEnv
 import com.familyhub.app.ui.common.ScreenTopBar
@@ -48,6 +49,8 @@ import java.util.Date
 import java.util.Locale
 
 private val COLLECTIONS = listOf("items", "events", "expenses", "tasks", "trips")
+/** Marks a row of the list that waits in the person's own bin. Never stored. */
+private const val BIN_KEY = "_bin"
 
 /** Health records that belong to one person ("Only me"), cleared by "Reset my health records". */
 private val HEALTH_TYPES = setOf("medicine", "vital", "period", "habit", "health", "workout", "food")
@@ -240,12 +243,32 @@ fun DataToolsScreen(env: AppEnv) {
             raw = it
         }
     }
-    val deleted = remember(raw) {
-        raw.flatMap { (c, l) -> l.filter { it["isDeleted"] == true && it["skipped"] != true && it["movedToPrivate"] != true }.map { c to it } }
+    // My own deleted "Only me" entries wait apart from the others; only I can read them.
+    var bin by remember(env.uid) { mutableStateOf<List<PrivateBin.Entry>>(emptyList()) }
+    LaunchedEffect(env.uid, reload) {
+        try {
+            env.repo.purgeOldPrivate(env.uid)
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { }
+        try { bin = env.repo.privateBin(env.uid) } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) { message = "Your own deleted entries could not be loaded: ${e.message}" }
+    }
+    fun binRows(entries: List<PrivateBin.Entry>): List<Pair<String, Rec>> =
+        entries.map { it.collection to (it.record + mapOf("id" to it.id, PRIVATE_FLAG to true, "deletedAt" to it.deletedAt, BIN_KEY to it.key)) }
+    val deleted = remember(raw, bin) {
+        (raw.flatMap { (c, l) -> l.filter { it["isDeleted"] == true && it["skipped"] != true && it["movedToPrivate"] != true }.map { c to it } } + binRows(bin))
             .sortedByDescending { (_, r) -> (r["deletedAt"] as? Number)?.toLong() ?: 0L }
     }
 
+    fun mayPurge(r: Rec) = env.isAdmin || r[PRIVATE_FLAG] == true
+    suspend fun purge(rows: List<Pair<String, Rec>>) {
+        val keys = rows.mapNotNull { (_, r) -> r[BIN_KEY] as? String }.toSet()
+        env.repo.purgePrivate(env.uid, bin.filter { it.key in keys })
+        rows.filter { (_, r) -> r[BIN_KEY] == null }.groupBy({ it.first }, { it.second }).forEach { (c, l) -> env.repo.purgeMany(env.familyId, env.uid, c, l) }
+    }
+
     var pendingReset by remember { mutableStateOf<String?>(null) }
+    // Which reset is running, so that my own deleted entries of that kind go too.
+    var resetKind by remember { mutableStateOf<String?>(null) }
     // A reset whose backup lacks some pictures of the entries it would delete: runs only after a second, explicit yes.
     var incompleteReset by remember { mutableStateOf<Pair<Map<String, List<Rec>>, Int>?>(null) }
     var askSettings by remember { mutableStateOf(false) }
@@ -306,6 +329,8 @@ fun DataToolsScreen(env: AppEnv) {
             try {
                 var n = 0
                 for ((c, l) in records) n += env.repo.purgeMany(env.familyId, env.uid, c, l)
+                // A reset means gone: my own entries of this kind do not stay behind in Recently deleted.
+                resetKind?.let { kind -> purge(recordsToReset(kind, binRows(bin).groupBy({ it.first }, { it.second })).flatMap { (c, l) -> l.map { c to it } }) }
                 message = "Reset done: ${plural(n, "entry", "entries")} deleted. Your backup file has everything that was there."
                 reload++
             } catch (e: Exception) {
@@ -399,6 +424,7 @@ fun DataToolsScreen(env: AppEnv) {
                     (if (unreadable > 0) " ${plural(unreadable, "picture is", "pictures are")} not on this phone and not in the file: make a backup on the phone that added ${if (unreadable == 1) "it" else "them"} too." else "") + noMemoryPhoto
                 busy = false
                 if (reset != null) {
+                    resetKind = reset
                     val doomed = recordsToReset(reset, fresh)
                     // What the reset would delete although the file does not hold it.
                     val lostPictures = BI.localPhotoRefs(payloadRecords(doomed)).count { it in absentPictures }
@@ -799,7 +825,8 @@ fun DataToolsScreen(env: AppEnv) {
             title = { Text("Reset ${plural(n, "entry", "entries")}?") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("This deletes $what for good, for everyone in the family. First you save a backup file; the reset runs only after it is saved.")
+                    Text("This deletes $what for good, for everyone in the family. First you save a backup file; the reset runs only after it is saved." +
+                        if (kind != "all") " Your own entries of this kind in Recently deleted are removed too; they are not in the backup." else "")
                     Text("Type RESET to continue.", fontWeight = FontWeight.SemiBold)
                     GlassInputField(typed, { typed = it }, singleLine = true)
                 }
@@ -819,12 +846,12 @@ fun DataToolsScreen(env: AppEnv) {
         GlassDialog(
             onDismissRequest = { confirmPurge = null },
             title = { Text("Delete for good?") },
-            text = { Text("\"${r.str("title").ifBlank { r.str("name") }.ifBlank { "This entry" }}\" will be removed for everyone and cannot be brought back.") },
+            text = { Text("\"${r.str("title").ifBlank { r.str("name") }.ifBlank { "This entry" }}\" will be removed ${if (r[PRIVATE_FLAG] == true) "for good" else "for everyone"} and cannot be brought back.") },
             confirmButton = {
                 TextButton(onClick = {
                     confirmPurge = null
                     scope.launch {
-                        try { env.repo.purgeScoped(env.familyId, env.uid, c, r); reload++ } catch (e: Exception) { message = "Could not delete: ${e.message}" }
+                        try { if (r[BIN_KEY] != null) purge(listOf(c to r)) else env.repo.purgeScoped(env.familyId, env.uid, c, r); reload++ } catch (e: Exception) { message = "Could not delete: ${e.message}" }
                     }
                 }) { Text("Delete for good", color = MaterialTheme.colorScheme.error) }
             },
@@ -835,15 +862,24 @@ fun DataToolsScreen(env: AppEnv) {
         GlassDialog(
             onDismissRequest = { confirmEmpty = false },
             title = { Text("Empty Recently deleted?") },
-            text = { Text("${plural(deleted.size, "entry", "entries")} will be removed for everyone and cannot be brought back. Back up first if you might need them.") },
+            text = {
+                val own = deleted.count { (_, r) -> r[PRIVATE_FLAG] == true }
+                val shared = if (env.isAdmin) deleted.size - own else 0
+                Text(listOfNotNull(
+                    if (shared > 0) "${plural(shared, "shared entry", "shared entries")} will be removed for everyone." else null,
+                    if (own > 0) "${plural(own, "Only me entry", "Only me entries")} of yours will be removed." else null,
+                    "This cannot be undone."
+                ).joinToString(" "))
+            },
             confirmButton = {
                 TextButton(onClick = {
                     confirmEmpty = false
                     busy = true
                     scope.launch {
                         try {
-                            deleted.groupBy({ it.first }, { it.second }).forEach { (c, l) -> env.repo.purgeMany(env.familyId, env.uid, c, l) }
-                            message = "Recently deleted is empty."
+                            val rows = deleted.filter { (_, r) -> mayPurge(r) }
+                            purge(rows)
+                            message = if (rows.size == deleted.size) "Recently deleted is empty." else "Your own deleted entries are gone. Only an admin can remove shared ones."
                         } catch (e: Exception) { message = "Could not empty it: ${e.message}" }
                         busy = false
                         reload++
@@ -874,7 +910,9 @@ fun DataToolsScreen(env: AppEnv) {
                         busy = true
                         scope.launch {
                             message = try {
-                                val memories = env.repo.fetchFromServer(env.familyId, env.uid, "items").filter { it["type"] == "memory" }
+                                val memories = env.repo.fetchFromServer(env.familyId, env.uid, "items").filter { it["type"] == "memory" } +
+                                    // Photos of my own memories in Recently deleted are kept as well.
+                                    env.repo.privateBin(env.uid).filter { it.record["type"] == "memory" }.map { it.record }
                                 val n = com.familyhub.app.data.remote.MemoryRepository.cleanupOrphans(env.familyId, env.uid, env.isAdmin, memories)
                                 if (n == 0) "Nothing to clean up." else "Removed ${plural(n, "unused photo piece", "unused photo pieces")}."
                             } catch (e: Exception) { "Could not clean up: ${e.message?.take(80)}. Connect to the internet and try again." }
@@ -919,10 +957,10 @@ fun DataToolsScreen(env: AppEnv) {
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("RECENTLY DELETED (${deleted.size})", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
-                    if (env.isAdmin && deleted.isNotEmpty()) TextButton(onClick = { confirmEmpty = true }) { Text("Empty", color = MaterialTheme.colorScheme.error) }
+                    if (deleted.any { (_, r) -> mayPurge(r) }) TextButton(onClick = { confirmEmpty = true }) { Text("Empty", color = MaterialTheme.colorScheme.error) }
                 }
             }
-            if (deleted.isEmpty()) item { Text("Nothing here. Shared entries anyone deletes wait here until an admin removes them for good.", style = MaterialTheme.typography.bodySmall) }
+            if (deleted.isEmpty()) item { Text("Nothing here. Shared entries anyone deletes wait here until an admin removes them for good. Your own Only me entries wait ${PrivateBin.DAYS} days, and only you see them.", style = MaterialTheme.typography.bodySmall) }
             items(deleted.take(300)) { (c, r) ->
                 GlassCard(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
                     Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -932,18 +970,22 @@ fun DataToolsScreen(env: AppEnv) {
                                 listOfNotNull(
                                     when (c) { "expenses" -> "Finance"; "events" -> "Calendar"; "tasks" -> "Tasks"; "trips" -> "Trips"; else -> r.str("type").replaceFirstChar { it.uppercase() } },
                                     (r["deletedAt"] as? Number)?.toLong()?.let { "deleted " + formatDate(it) },
-                                    if (r[PRIVATE_FLAG] == true) "Only me" else null
+                                    if (r[PRIVATE_FLAG] == true) "Only me" else null,
+                                    bin.firstOrNull { it.key == r[BIN_KEY] }?.let { plural(it.daysLeft(System.currentTimeMillis()), "day", "days") + " left" }
                                 ).joinToString(" • "),
                                 style = MaterialTheme.typography.labelSmall
                             )
                         }
                         TextButton(onClick = {
                             scope.launch {
-                                try { env.repo.restoreScoped(env.familyId, env.uid, c, r); reload++; Toast.makeText(context, "Restored", Toast.LENGTH_SHORT).show() }
+                                try {
+                                    val waiting = bin.firstOrNull { it.key == r[BIN_KEY] }
+                                    if (waiting != null) env.repo.restorePrivate(env.uid, waiting) else env.repo.restoreScoped(env.familyId, env.uid, c, r)
+                                    reload++; Toast.makeText(context, "Restored", Toast.LENGTH_SHORT).show() }
                                 catch (e: Exception) { message = "Could not restore: ${e.message}" }
                             }
                         }) { Text("Restore") }
-                        if (env.isAdmin) IconButton(onClick = { confirmPurge = c to r }) { Icon(Icons.Outlined.DeleteForever, "Delete for good", tint = Color(0xFFD93025)) }
+                        if (mayPurge(r)) IconButton(onClick = { confirmPurge = c to r }) { Icon(Icons.Outlined.DeleteForever, "Delete for good", tint = Color(0xFFD93025)) }
                     }
                 }
             }

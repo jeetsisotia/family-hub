@@ -94,6 +94,17 @@ class ReminderWorker(appContext: Context, params: WorkerParameters) : CoroutineW
                 myName = profile.getString("name").orEmpty()
             )
             com.familyhub.app.health.HealthNotification.refresh(ctx)
+            // Once a day: own entries that have waited 30 days in Recently deleted are removed for good.
+            val binPrefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val today = System.currentTimeMillis() / 86_400_000L
+            if (binPrefs.getLong("binCleaned:${user.uid}", 0L) != today) try {
+                com.familyhub.app.data.remote.RecordRepository(db).purgeOldPrivate(user.uid)
+                binPrefs.edit().putLong("binCleaned:${user.uid}", today).apply()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Tried again at the next check.
+            }
             try {
                 com.familyhub.app.money.GmailReader.requireActive(lease)
                 if (com.familyhub.app.health.HealthConnectSync.isConnected(ctx)) com.familyhub.app.health.HealthConnectSync.sync(ctx)
