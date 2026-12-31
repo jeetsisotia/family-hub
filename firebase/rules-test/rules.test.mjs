@@ -352,7 +352,7 @@ test('chat: the sender can edit or delete for everyone; others cannot', async ()
   await assertSucceeds(updateDoc(doc(as('member'), `families/${F}/chats/family/messages/g1`), { text: '', deletedForAll: true, editedAt: 4 }));
   await assertFails(updateDoc(doc(as('owner'), `families/${F}/chats/family/messages/g1`), { text: 'Changed by someone else' }));
 });
-test('chat: nobody can remove a message for good', async () => {
+test('chat: nobody else can remove a message for good', async () => {
   // The sender may now remove their own message for good (see "deleting an account"); others still may not.
   await assertFails(deleteDoc(doc(as('owner'), `families/${F}/chats/family/messages/g1`)));
 });
