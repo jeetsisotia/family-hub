@@ -352,7 +352,8 @@ service cloud.firestore {
                   request.resource.data.votes[request.auth.uid] >= 0 &&
                   request.resource.data.votes[request.auth.uid] < resource.data.pollOptions.size())))
           );
-          allow delete: if false;
+          // Someone who deletes their account takes their own messages with them; nobody can remove another person's.
+          allow delete: if inChat() && resource.data.senderUid == request.auth.uid;
         }
 
         // Attachment bytes (Spark plan: no Cloud Storage), in parts of at most ~600 KB, readable only by the
@@ -381,6 +382,7 @@ service cloud.firestore {
           allow read: if inChat();
           allow write: if inChat() && request.auth.uid == readerUid &&
             request.resource.data.keys().hasOnly(['at']);
+          allow delete: if inChat() && request.auth.uid == readerUid;
         }
       }
 

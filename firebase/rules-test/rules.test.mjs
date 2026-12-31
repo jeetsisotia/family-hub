@@ -131,6 +131,33 @@ test('family admin: can change settings but not hand over the family', async () 
   await assertFails(updateDoc(doc(as('admin'), `families/${F}`), { ownerUid: 'admin' }));
 });
 
+// ---------- deleting an account: what a leaving member may take along (draft, not live) ----------
+test('own messages: the sender deletes them, in the family chat and in a direct chat', async () => {
+  await assertSucceeds(deleteDoc(doc(as('member'), `families/${F}/chats/family/messages/g1`)));
+  await assertSucceeds(deleteDoc(doc(as('admin'), `families/${F}/chats/${DM}/messages/d1`)));
+});
+test('messages: nobody deletes another person’s, not even the owner or a manager', async () => {
+  for (const uid of ['owner', 'admin', 'pending', 'stranger']) await assertFails(deleteDoc(doc(as(uid), `families/${F}/chats/family/messages/g1`)));
+  for (const uid of ['owner', 'member', 'stranger']) await assertFails(deleteDoc(doc(as(uid), `families/${F}/chats/${DM}/messages/d1`)));
+  await assertFails(deleteDoc(doc(anon(), `families/${F}/chats/family/messages/g1`)));
+});
+test('messages: after leaving the family the sender cannot delete them any more, so they go first', async () => {
+  await assertSucceeds(deleteDoc(doc(as('member'), `families/${F}/members/member`)));
+  await assertFails(deleteDoc(doc(as('member'), `families/${F}/chats/family/messages/g1`)));
+});
+test('messages: the sender finds their own with one query', async () => {
+  await assertSucceeds(getDocs(query(collection(as('member'), `families/${F}/chats/family/messages`), where('senderUid', '==', 'member'))));
+});
+test('last read: each person deletes only their own', async () => {
+  await env.withSecurityRulesDisabled(async (ctx) => { await setDoc(doc(ctx.firestore(), `families/${F}/chats/family/reads/member`), { at: 1 }); });
+  await assertFails(deleteDoc(doc(as('owner'), `families/${F}/chats/family/reads/member`)));
+  await assertSucceeds(deleteDoc(doc(as('member'), `families/${F}/chats/family/reads/member`)));
+});
+test('chats and call history: still nobody deletes them', async () => {
+  await assertFails(deleteDoc(doc(as('owner'), `families/${F}/chats/family`)));
+  await assertFails(deleteDoc(doc(as('member'), `families/${F}/chats/${DM}`)));
+});
+
 // ---------- invites ----------
 test('anyone signed in: can look up one invite code', async () => {
   await assertSucceeds(getDoc(doc(as('stranger'), `invites/${CODE}`)));
