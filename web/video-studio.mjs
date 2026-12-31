@@ -7429,7 +7429,7 @@ sync();
 // who goes back keeps the look of before, and that choice stays on this device.
 async function openNewLook93(){
   const module=await import('./video-workspace.mjs');
-  await module.openWorkspace91({project,busy:()=>busy()||loading||!previewReady&&project().clips.length>0,status,errorText,commit:next=>{previewStop();return commit(next);},restore:next=>{previewStop();return commit(next,selected,true);},current:()=>current()?.id??null,draft:draftGrade112,layers:layers122,effect:draftEffect123,texts:texts124,back:()=>void leaveNewLook93(),home:()=>void goHome124(),picture126});
+  await module.openWorkspace91({project,busy:()=>busy()||loading||!previewReady&&project().clips.length>0,status,errorText,commit:next=>{previewStop();return commit(next);},restore:next=>{previewStop();return commit(next,selected,true);},current:()=>current()?.id??null,draft:draftGrade112,layers:layers122,effect:draftEffect123,texts:texts124,back:()=>void leaveNewLook93(),home:()=>void goHome124(),picture126,captions:()=>!!localCaptionRecognizer()});
   if($('look93'))$('look93').hidden=true;
 }
 // W126: the finished picture at one moment, for a thumbnail. Drawn at up to Full HD on a canvas of its own.

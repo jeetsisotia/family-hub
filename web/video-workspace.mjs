@@ -6,7 +6,8 @@ import {COLOR47_LOOKS,COLOR47_DEFAULT,applyColor47Pixels,editClip,applyBasic92,a
 import {wholeVideo93,setWholeVideo93} from './video-whole.mjs';
 import {STICKERS122,sticker122,findStickers122,remember122,drawSticker122,makeSticker122,stickerFile122} from './video-stickers.mjs';
 import {EFFECTS123,KINDS123,setEffect123,drawEffect123} from './video-effects.mjs';
-import {FONTS124,TEXT_KINDS124,TEXT_STYLES124,matchStyle124,fontFamily124,drawLetters124,drawBox124} from './video-text-styles.mjs';
+import {FONTS124,TEXT_KINDS124,TEXT_STYLES124,matchStyle124,textStyle124,fontFamily124,drawLetters124,drawBox124} from './video-text-styles.mjs';
+import {TEMPLATES127,TEMPLATE_KINDS127,template127,templateWords127,applyTemplate127,clearTemplate127,templateOf127} from './video-templates.mjs';
 import {PRESETS112,GRADE_KEYS112,presetGrade112,presetOf112} from './video-presets.mjs';
 const $=id=>document.getElementById(id);
 // W121: the tools under the timeline. At rest no panel is open; a tool opens one
@@ -17,7 +18,7 @@ const TITLES121={media:'Media',edit:'Trim',audio:'Music and sound',text:'Text',s
 // These hold no edit of their own, so there is nothing for Cancel to take back.
 const PLAIN121=['media','menu','export','more'];
 // More: the way to every part that has no tool of its own. [name, picture, tab, part]
-const MORE121=[['Stickers','sticker','sticker','Stickers'],['Media','media','media','Clips'],['Library','Library','media','Library'],['Auto edit','clipfx','media','Make it for me'],['Speed','Speed','edit','Speed'],['Framing','Framing','edit','Framing'],['Freeze','Freeze','edit','Freeze picture'],
+const MORE121=[['Templates','clipfx','media','Templates'],['Smart tools','clipfx','media','Smart tools'],['Stickers','sticker','sticker','Stickers'],['Media','media','media','Clips'],['Library','Library','media','Library'],['Auto edit','clipfx','media','Make it for me'],['Speed','Speed','edit','Speed'],['Framing','Framing','edit','Framing'],['Freeze','Freeze','edit','Freeze picture'],
   ['Overlay','Overlay','clipfx','Overlays'],['Captions','text','text','Auto captions'],['Shape','Shape','menu','Shape'],['Order','Order','edit','Order'],['Projects','Library','menu','Projects'],['Settings','adjust','menu','Settings']];
 // Adjust: the six sliders people need most, one at a time.
 const ROUND121=[['brightness','Brightness','sun'],['contrast','Contrast','half'],['saturation','Saturation','drop'],['warmth','Warmth','warm'],['highlights','Highlights','high'],['shadows','Shadows','low']];
@@ -74,7 +75,7 @@ const NAMES={'Text & captions':'Captions','Word timing':'Word timing','Automatic
 function splitPanel(panel,tab){
   if(!panel)return [];const parts=new Map();let current=null;
   for(const child of [...panel.children]){
-    const title=(child.matches('h3')?child:child.matches('details')?child.querySelector('summary'):child.matches('section')?child.querySelector('h3'):null)?.textContent.trim();
+    const title=(child.matches('h3')?child:child.matches('details:not(.tip93)')?child.querySelector('summary'):child.matches('section')?child.querySelector('h3'):null)?.textContent.trim();
     if(title){const raw=NAMES[title]??title,to=raw.endsWith('*')?'adjust':tab,name=raw.replace(/\*$/,''),key=to+name;if(!parts.has(key))parts.set(key,[to,name,[]]);current=parts.get(key);}
     current?.[2].push(child);
   }
@@ -296,6 +297,35 @@ function atOnce124(){
     // After the page's own work on the same change, such as the length that comes with a transition.
     for(const name of names.split(' '))$(name)?.addEventListener('change',()=>setTimeout(function keep(left=30){if(!go.disabled)go.click();else if(left)setTimeout(keep,100,left-1);}));}
 }
+// W127: templates for the whole video, with words for the beginning and the end.
+function templateCard(editor){
+  const card=make('div',{id:'templates127',className:'whole93'}),top=make('div',{className:'chips91'}),tiles=make('div',{className:'tiles93'}),field=(id,name,hint)=>{const i=make('input',{type:'text',id,maxLength:80,placeholder:hint});return [i,make('label',{className:'words127'},name,i)];};
+  const [title,titleLine]=field('templateTitle127','First words','For example: Himachal 2027'),[end,endLine]=field('templateEnd127','Last words','For example: Thank you');
+  const clear=make('button',{type:'button',id:'templateClear127',textContent:'Remove the template'}),note=make('p',{className:'notice',textContent:'A template sets the colours, the way clips change, a soft start and end, and these words. Everything can be changed afterwards, and Undo takes it back. Colours and changes you set by hand stay.'});
+  top.setAttribute('role','group');top.setAttribute('aria-label','Template category');tiles.setAttribute('role','group');tiles.setAttribute('aria-label','Templates');card.append(titleLine,endLine,top,tiles,clear,note);
+  let kind='all',art='',image=null,own=null;const off=()=>!editor?.project().clips.length||editor.busy();
+  const run=(work,text)=>{if(off())return;try{const r=work(editor.project());if(r.project!==editor.project()&&editor.commit(r.project)!==false)editor.status([text,...r.notes].join(' '));}catch(e){editor.status(editor.errorText(e));}paint();};
+  const use=id=>run(p=>applyTemplate127(p,id,{title:title.value,end:end.value,newId:()=>crypto.randomUUID()}),'Template “'+template127(id).name+'” applied.');
+  for(const [id,name] of TEMPLATE_KINDS127){const b=make('button',{type:'button',textContent:name});b.dataset.templates=id;b.addEventListener('click',()=>{kind=id;paint();});top.append(b);}
+  for(const t of TEMPLATES127){const b=make('button',{type:'button',className:'tile93'},make('canvas',{width:160,height:90}),make('span',{textContent:t.name}));b.dataset.template=t.id;b.addEventListener('click',()=>use(t.id));tiles.append(b);}
+  clear.addEventListener('click',()=>run(p=>({project:clearTemplate127(p),notes:[]}),'Template removed.'));
+  // Words changed while a template is on go in at once.
+  for(const i of [title,end])i.addEventListener('change',()=>{const now=templateOf127(editor.project());if(now)use(now);});
+  function draw(){if(!image)return;for(const b of tiles.children){const t=template127(b.dataset.template),c=b.firstChild,x=c.getContext('2d',{willReadFrequently:true});tileArt(x,image,editor.project().clips[0]?.source);
+    const d=x.getImageData(0,0,c.width,c.height),g=presetGrade112(t.preset,t.strength);applyBasic92(d.data,g);applyTone(d.data,g);x.putImageData(d,0,0);
+    const s=textStyle124(t.title).style;x.save();x.textAlign='center';x.textBaseline='middle';x.font=(s.bold?'700 ':'400 ')+22+'px '+fontFamily124(s.font);const w=x.measureText('Aa').width+14;if(s.backgroundOpacity){x.globalAlpha=s.backgroundOpacity;x.fillStyle=s.background;drawBox124(x,s,22,80-w/2,30,w,30);x.globalAlpha=1;}x.fillStyle=s.color;drawLetters124(x,s,22,'Aa',80,46,150);x.restore();}}
+  function paint(){
+    const p=editor?.project(),none=off(),now=p?templateOf127(p):null;for(const b of top.children)b.setAttribute('aria-pressed',String(b.dataset.templates===kind));
+    for(const b of tiles.children){b.hidden=kind!=='all'&&template127(b.dataset.template).kind!==kind;b.disabled=none;b.setAttribute('aria-pressed',String(b.dataset.template===now));}clear.hidden=!now;
+    // Undo or another project brings its own words along.
+    if(p&&p!==own){own=p;const w=templateWords127(p);if(now||w.title||w.end)for(const [i,v] of [[title,w.title],[end,w.end]])if(document.activeElement!==i&&(v||now))i.value=v;}
+    const from=document.querySelector('#visualTrack .visual-clip')?.style.backgroundImage.match(/url\("?([^")]+)/)?.[1]??'';if(!from||from===art)return;art=from;const picture=new Image();picture.onload=()=>{if(from===art){image=picture;draw();}};picture.onerror=()=>{if(from===art)art='';};picture.src=from;
+  }
+  return {card,paint};
+}
+// W127: one page for everything that looks at the video by itself. Each entry leads to the real tool.
+const SMART127=[['Make it for me','Suggests a short cut of your videos','media','Make it for me','autoEditPanel'],['Highlights and scenes','Finds scenes, makes an upright short video','media','Make it for me','smartPanel'],['Auto captions','Writes what is said, on this device','text','Auto captions'],['Auto colour','Suggests a colour correction','adjust','Auto colour'],
+  ['Cut out','Separates a subject by its colours','clipfx','Cutout'],['Remove object','Fills a spot from its surroundings','clipfx','Remove object'],['Track and steady','Follows a spot, calms a shaky video','clipfx','Track & steady'],['Enhance','Sharper picture, less noise','clipfx','Enhance']];
 function presetCard(editor){
   const card=make('div',{id:'presets112',className:'whole93'}),row=name=>{const r=make('div',{className:'chips91'});r.setAttribute('role','group');r.setAttribute('aria-label',name);return r;};
   const top=row('Preset category'),kinds=row('Preset kind'),tiles=make('div',{className:'tiles93'}),range=make('input',{type:'range',id:'presetStrength112',min:10,max:100,step:10,value:100}),out=make('output'),
@@ -448,8 +478,8 @@ export function startWorkspace91(editor){
   const kept91=make('button',{id:'savedProjects91',type:'button',className:'saved91',hidden:true}),rows91=$('galleryList93');$('clips').after(kept91);
   const count=()=>{const n=rows91?.children.length??0;kept91.hidden=!n||!!editor?.project().clips.length;kept91.textContent=n===1?'Open your saved project':'Open your saved projects ('+n+')';};
   if(rows91)new MutationObserver(count).observe(rows91,{childList:true});new MutationObserver(count).observe($('clips'),{childList:true});count();
-  const presets=presetCard(editor),groups=groupRow(),six=rounds121(groups);main.append(presets.card);const stickers=stickerCard(editor),moving=effectCard(editor),wording=textCard(editor);atOnce124();main.append(stickers.card,moving.card,wording.card);$('grades').before(six.row,groups.row);
-  const parts=[['text','Text',[wording.card]],['clipfx','Effects',[moving.card]],['sticker','Stickers',[stickers.card]],['effects','Presets',[presets.card]],['effects','Looks',[whole.parts.looks]],['media','Clips',[kept91]],['adjust','Light & colour',[six.row,groups.row]],...PARTS(),['clipfx','Fades & transitions',[whole.parts.ends]],...splitPanel($('textPanel'),'text'),...splitPanel($('effects42Panel'),'clipfx')]
+  const presets=presetCard(editor),groups=groupRow(),six=rounds121(groups);main.append(presets.card);const stickers=stickerCard(editor),moving=effectCard(editor),wording=textCard(editor),ready=templateCard(editor),smart=make('div',{id:'smart127',className:'smart127'});atOnce124();main.append(ready.card,smart,stickers.card,moving.card,wording.card);$('grades').before(six.row,groups.row);
+  const parts=[['text','Text',[wording.card]],['clipfx','Effects',[moving.card]],['sticker','Stickers',[stickers.card]],['effects','Presets',[presets.card]],['effects','Looks',[whole.parts.looks]],['media','Clips',[kept91]],['media','Templates',[ready.card]],['media','Smart tools',[smart]],['adjust','Light & colour',[six.row,groups.row]],...PARTS(),['clipfx','Fades & transitions',[whole.parts.ends]],...splitPanel($('textPanel'),'text'),...splitPanel($('effects42Panel'),'clipfx')]
     .map(([tab,name,items])=>({tab,name,items:items.filter(Boolean)})).filter(p=>p.items.length);
   // One entry per name, so a tab never lists the same tool twice.
   const byKey=new Map();for(const p of parts){const key=p.tab+'/'+p.name;if(byKey.has(key))byKey.get(key).items.push(...p.items);else byKey.set(key,p);}
@@ -494,6 +524,9 @@ export function startWorkspace91(editor){
   }
   const launch=make('div',{id:'more121',className:'more121'});launch.setAttribute('role','group');launch.setAttribute('aria-label','More tools');
   for(const [name,svg,tab,part] of MORE121){const p=list.find(x=>x.tab===tab&&x.name===part);if(!p)continue;const b=make('button',{type:'button',innerHTML:icon(svg)+'<span>'+name+'</span>'});b.dataset.more=name;b.addEventListener('click',()=>pick(tab,p.index));launch.append(b);}
+  smart.append(make('p',{className:'notice',textContent:'These work on this device; nothing is uploaded. They judge light, colour, movement and sound, so check each result. Undo takes it back.'}));
+  for(const [name,text,tab,part,target] of SMART127){const p=list.find(x=>x.tab===tab&&x.name===part);if(!p)continue;const no=name==='Auto captions'&&editor?.captions&&!editor.captions(),b=make('button',{type:'button',disabled:!!no},make('b',{textContent:name}),make('span',{textContent:no?'Needs Chrome on a computer; captions can be typed or loaded everywhere':text}));b.dataset.smart=name;
+    b.addEventListener('click',()=>{pick(tab,p.index);const e=$(target??'');if(e)e.scrollIntoView({block:'start'});else sheet.scrollTop=0;});smart.append(b);}
   // A thumbnail is a page of its own over the editor; it never touches the edit.
   if(editor?.picture126){const b=make('button',{type:'button',innerHTML:icon('Freeze')+'<span>Thumbnail</span>'});b.dataset.more='Thumbnail';b.addEventListener('click',async()=>{
     if(editor.busy()){editor.status('Wait until the current task is finished.');return;}
@@ -550,7 +583,7 @@ export function startWorkspace91(editor){
   list.find(p=>p.items.includes($('grades')))?.items.push(colourNote);
   const offColour=()=>{colourNote.hidden=!($('grades').disabled&&!$('tone').disabled);};new MutationObserver(offColour).observe($('grades'),{attributes:true,attributeFilter:['disabled']});new MutationObserver(offColour).observe($('tone'),{attributes:true,attributeFilter:['disabled']});
   const slot=controls.firstChild,part=list.find(p=>p.tab==='edit'&&p.name==='Trim');
-  const repaint=()=>{whole.paint();presets.paint();if(root.dataset.tab==='clipfx')moving.paint();if(root.dataset.tab==='text')wording.paint();};new MutationObserver(repaint).observe($('undo'),{attributes:true,attributeFilter:['disabled']});new MutationObserver(repaint).observe($('tone'),{attributes:true,attributeFilter:['disabled']});new MutationObserver(repaint).observe($('status'),{childList:true,characterData:true,subtree:true});
+  const repaint=()=>{whole.paint();presets.paint();if(root.dataset.tab==='clipfx')moving.paint();if(root.dataset.tab==='text')wording.paint();if(root.dataset.tab==='media')ready.paint();};new MutationObserver(repaint).observe($('undo'),{attributes:true,attributeFilter:['disabled']});new MutationObserver(repaint).observe($('tone'),{attributes:true,attributeFilter:['disabled']});new MutationObserver(repaint).observe($('status'),{childList:true,characterData:true,subtree:true});
   const state={tab:'media',part:{},scroll:{},start:null,filled:false};
   // Side by side, on a computer or a phone held sideways, a panel is always open.
   const beside=window.matchMedia('(min-width:900px),(orientation:landscape) and (max-height:520px)');
@@ -563,7 +596,7 @@ export function startWorkspace91(editor){
     const chosen=tab==='more'?null:own.find(p=>p.index===state.part[tab]&&usable(p))??own.find(usable)??own[0];
     const light=chosen?.name==='Light & colour',single=tab==='adjust'&&light&&!six.all(),trim=tab==='edit'&&chosen?.name==='Trim';
     root.toggleAttribute('data-fold124',tab==='effects'&&chosen?.name==='Presets');
-    root.dataset.tab=tab;whole.paint();presets.paint();six.paint();if(tab==='sticker')stickers.paint();if(tab==='clipfx')moving.paint();if(tab==='text')wording.paint();
+    root.dataset.tab=tab;whole.paint();presets.paint();six.paint();if(tab==='sticker')stickers.paint();if(tab==='media')ready.paint();if(tab==='clipfx')moving.paint();if(tab==='text')wording.paint();
     for(const p of list)for(const e of p.items)e.toggleAttribute('data-off91',p!==chosen);
     for(const b of tabs.children)b.setAttribute('aria-pressed',String(b.dataset.tab===tab&&!resting()));
     menu.setAttribute('aria-pressed',String(tab==='menu'&&!resting()));
