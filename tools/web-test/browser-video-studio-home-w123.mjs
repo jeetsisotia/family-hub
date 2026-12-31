@@ -1,7 +1,7 @@
 // W123: the start pages. Real projects are made in the editor, then found,
 // renamed, copied, deleted and opened again from Home and Projects.
 import {createServer} from 'node:http';
-import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {spawnSync} from 'node:child_process';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -43,6 +43,12 @@ try{
    await page.locator('#ask [data-close]').click();assert.equal((await names()).length,3);await copy.locator('[data-more]').click();await page.keyboard.press('Escape');assert.equal(await page.locator('#menu').isVisible(),false);
    await copy.locator('[data-more]').click();await page.locator('[data-do=delete]').click();await page.locator('#askYes').click();await said('Project deleted.');assert.deepEqual((await names()).sort(),['Family trip','Himachal vlog']);
    assert.equal(await page.evaluate(()=>new Promise(done=>{const r=indexedDB.open('sarah-video-autosave90');r.onsuccess=()=>{const q=r.result.transaction('media').objectStore('media').count();q.onsuccess=()=>{r.result.close();done(q.result);};};})),2,'the copy took its video along, the others keep theirs');
+   step='backup';await page.locator('#all li',{hasText:'Himachal'}).locator('[data-more]').click();await page.locator('[data-do=backup]').click();await page.waitForSelector('#workSave:not([hidden])');await fits();await shot('backup');
+   const [saved]=await Promise.all([page.waitForEvent('download'),page.locator('#workSave').click()]);assert.match(saved.suggestedFilename(),/^Himachal vlog \d{4}-\d\d-\d\d\.sarahvideo$/);const backup=join(temp,name+'.sarahvideo');await saved.saveAs(backup);await page.locator('#workStop').click();
+   step='bring back in another browser';{const far=await (await browser.newContext({viewport:{width:390,height:844}})).newPage();far.setDefaultTimeout(20000);far.on('pageerror',e=>errors.push(step+': '+e.message));await far.goto(home+'#projects');await far.waitForSelector('#projects:not([hidden])');
+    const cut=join(temp,'cut.sarahvideo'),whole=await readFile(backup);await writeFile(cut,whole.subarray(0,whole.length-5));await far.locator('#backupFile').setInputFiles(cut);await far.waitForFunction(()=>/damaged/.test(document.querySelector('#says').textContent));assert.equal(await far.locator('#all [data-more]').count(),0);
+    await far.locator('#backupFile').setInputFiles(backup);await far.waitForFunction(()=>/” is back/.test(document.querySelector('#says').textContent));assert.deepEqual(await far.locator('#all .words b').allTextContents(),['Himachal vlog']);assert.equal(await far.locator('#all img').count(),1);
+    await far.locator('#all .words').click();await far.waitForURL(/video-studio/);await far.waitForFunction(()=>document.querySelectorAll('#clips li').length===1&&!document.querySelector('#editor').disabled);assert.match(await far.locator('#clips li').first().textContent(),/one/);await far.context().close();}
    step='open the older one';await page.locator('#all li',{hasText:'Himachal'}).locator('.words').click();await page.waitForURL(/video-studio/);await loaded(1);assert.match(await page.locator('#clips li').first().textContent(),/one/);
    step='home again';await page.goto(home);await page.waitForSelector('.hero');await shot('home');await page.locator('.line a').click();await page.waitForFunction(()=>document.activeElement?.id==='projectsTitle');assert.equal(await page.locator('nav [aria-current]').textContent(),'Projects');await page.goBack();await page.waitForSelector('#home:not([hidden])');
    step='full';await page.evaluate(()=>new Promise((ok,no)=>{const r=indexedDB.open('sarah-video-autosave90');r.onsuccess=()=>{const db=r.result,t=db.transaction('projects','readwrite'),s=t.objectStore('projects');s.getAll().onsuccess=e=>{const p=e.target.result[0];for(let i=0;i<8;i++)s.put({...p,id:'x'+i,name:i?'More '+i:'A very long project name that goes on and on without any end',time:1e12+i*1e9,cover:null,kept:[],missing:['m'],mediaBytes:0});};t.oncomplete=()=>{db.close();ok();};t.onabort=no;};}));

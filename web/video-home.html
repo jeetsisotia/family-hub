@@ -16,6 +16,7 @@
  <symbol id="i-film" viewBox="0 0 24 24"><path d="M4 5h16v14H4zM8 5v14M16 5v14M4 12h16"/></symbol>
  <symbol id="i-rename" viewBox="0 0 24 24"><path d="M5 7V4h14v3M12 4v16M9 20h6"/></symbol>
  <symbol id="i-copy" viewBox="0 0 24 24"><path d="M8 8h11v11H8zM5 15V5h10"/></symbol>
+ <symbol id="i-save" viewBox="0 0 24 24"><path d="M12 4v11M7.500 11L12 15.500 16.500 11M5 20h14"/></symbol>
  <symbol id="i-delete" viewBox="0 0 24 24"><path d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13"/></symbol>
 </svg>
 <noscript><p class="plain">Video Studio needs JavaScript. Please turn it on in your browser.</p></noscript>
@@ -42,6 +43,7 @@
    <div class="tools"><label class="find"><svg aria-hidden="true"><use href="#i-find"/></svg><input id="find" type="search" placeholder="Search projects" aria-label="Search projects" autocomplete="off"></label>
     <div class="sorts" role="group" aria-label="Order"><button type="button" data-sort="latest">Latest</button><button type="button" data-sort="name">Name</button><button type="button" data-sort="longest">Longest</button></div></div>
    <p id="count" class="muted small"></p><ul id="all" class="rows cards"></ul>
+   <div><button type="button" id="bring">Bring back a backup</button><input id="backupFile" type="file" hidden aria-label="Backup file"></div>
   </section>
   <p id="says" class="says" role="status"></p>
  </main>
@@ -51,6 +53,7 @@
 <dialog id="menu" aria-labelledby="menuName"><h2 id="menuName"></h2>
  <button type="button" data-do="rename"><svg aria-hidden="true"><use href="#i-rename"/></svg>Rename</button>
  <button type="button" data-do="copy"><svg aria-hidden="true"><use href="#i-copy"/></svg>Make a copy</button>
+ <button type="button" data-do="backup"><svg aria-hidden="true"><use href="#i-save"/></svg>Save a backup file</button>
  <button type="button" data-do="delete" class="danger"><svg aria-hidden="true"><use href="#i-delete"/></svg>Delete</button>
  <button type="button" data-do="close" class="quiet">Close</button></dialog>
 <dialog id="rename" aria-labelledby="renameTitle"><form method="dialog"><h2 id="renameTitle">Rename</h2>
@@ -58,5 +61,7 @@
  <div class="pair"><button type="button" class="quiet" data-close>Cancel</button><button type="submit" class="main">Save name</button></div></form></dialog>
 <dialog id="ask" aria-labelledby="askTitle"><h2 id="askTitle"></h2><p id="askText" class="muted"></p>
  <div class="pair"><button type="button" class="quiet" data-close>Cancel</button><button type="button" id="askYes"></button></div></dialog>
+<dialog id="work" aria-labelledby="workTitle"><h2 id="workTitle"></h2><p id="workText" class="muted"></p><progress id="workBar" max="100" value="0" aria-labelledby="workTitle"></progress>
+ <div class="pair"><button type="button" class="quiet" id="workStop">Cancel</button><a class="main link" id="workSave" hidden>Save file</a></div></dialog>
 <script type="module" src="./video-home.mjs"></script>
 </body></html>

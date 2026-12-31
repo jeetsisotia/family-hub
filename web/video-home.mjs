@@ -1,6 +1,7 @@
 // The start pages of Video Studio: landing, home and projects. They show the
 // edits this browser already keeps and never touch an edit or its media
 // themselves: every change goes through the same storage code as the editor.
+import {makeBackup,readBackup,restoreBackup} from './video-backup.mjs';
 import {openAutosave90,projectCover93,projectName93,reopenNext93,AUTOSAVE90_LIMITS} from './video-autosave.mjs';
 export const SORTS=Object.freeze(['latest','name','longest']);
 const plain=v=>String(v??'').normalize('NFKD').replace(/\p{M}/gu,'').toLocaleLowerCase();
@@ -81,21 +82,46 @@ export function startHome(doc=document,{go=url=>location.assign(url),now=()=>Dat
     try{said=done(await use(work));}catch(e){said=message(e);}
     busy=false;await load();says(said);
   }
+  // Backups: a long job with a bar and a way to stop. The file is offered with a
+  // button of its own, as a phone saves a file only right after a tap.
+  let job=null,link='';
+  const endWork=()=>{job?.abort();job=null;if($('work').open)$('work').close();if(link){const old=link;link='';setTimeout(()=>URL.revokeObjectURL(old),60000);}};
+  async function long(title,text,go){
+    if(job||busy)return;says('');const mine=job=new AbortController();
+    $('workTitle').textContent=title;$('workText').textContent=text;$('workBar').value=0;$('workBar').hidden=false;$('workSave').hidden=true;$('workStop').textContent='Cancel';$('work').showModal();
+    try{return await go({signal:mine.signal,onProgress:p=>{if(job===mine)$('workBar').value=Math.round(p*100);}});}
+    catch(e){if(job===mine){endWork();says(e?.name==='AbortError'?'Stopped. Nothing was changed.':message(e));}else says('Stopped. Nothing was changed.');}
+  }
+  async function saveBackup(row){
+    const made=await long('Making a backup of “'+calledText(row)+'”','Reading every video once. Keep this page open.',async on=>makeBackup(row,await use(s=>s.media(row.id,{revision:row.revision})),on));
+    if(!made||!job||job.signal.aborted)return;
+    link=URL.createObjectURL(made.blob);const a=$('workSave');a.href=link;a.download=made.name;a.hidden=false;$('workBar').hidden=true;$('workStop').textContent='Close';
+    $('workTitle').textContent='The backup is ready';$('workText').textContent=made.name+', '+sizeText(made.blob.size)+'. It holds the edit and its videos; whoever has this file can open them.'+(made.missing?' '+made.missing+' file(s) that this browser had not kept are not in it.':'');a.focus();
+  }
+  async function bringBack(file){
+    const row=await long('Bringing back a backup','Checking every video in the file. Keep this page open.',async on=>restoreBackup(await db(),await readBackup(file),{...on,time:now()}));
+    if(!row)return;endWork();await load();says('“'+calledText(row)+'” is back.'+(row.missing.length?' '+row.missing.length+' file(s) were not in the backup.':''));
+  }
   // The row a person came from may be gone or drawn anew: put the focus back where it makes sense.
   const refocus=id=>{const page=location.hash==='#projects'?'projects':'home';([...doc.querySelectorAll('#'+page+' [data-more]')].find(b=>b.dataset.more===id)??$(page+'Title')).focus();};
   $('start').addEventListener('click',()=>{try{localStorage.setItem(SEEN,'1');}catch{}openEditor('new');});
   for(const b of doc.querySelectorAll('[data-new]'))b.addEventListener('click',newProject);
   for(const b of doc.querySelectorAll('[data-sort]'))b.addEventListener('click',()=>{sort=b.dataset.sort;draw();});
   for(const b of doc.querySelectorAll('[data-close]'))b.addEventListener('click',()=>b.closest('dialog').close());
-  for(const d of doc.querySelectorAll('dialog'))d.addEventListener('click',e=>{if(e.target!==d)return;const r=d.getBoundingClientRect();if(e.clientY<r.top||e.clientY>r.bottom||e.clientX<r.left||e.clientX>r.right)d.close();});
+  for(const d of doc.querySelectorAll('dialog'))d.addEventListener('click',e=>{if(e.target!==d||d.id==='work')return;const r=d.getBoundingClientRect();if(e.clientY<r.top||e.clientY>r.bottom||e.clientX<r.left||e.clientX>r.right)d.close();});
   $('find').addEventListener('input',draw);
   $('menu').addEventListener('click',e=>{
     const act=e.target.closest('[data-do]')?.dataset.do,row=chosen;if(!act||!row)return;$('menu').close();
     if(act==='rename'){$('newName').value=projectName93(row.name)??'';$('newName').placeholder=calledText(row);$('rename').showModal();$('newName').select();}
     if(act==='copy')void change(s=>s.copy(row.id,crypto.randomUUID()),made=>'Copied as “'+calledText(made)+'”.').then(()=>refocus(row.id));
+    if(act==='backup')void saveBackup(row);
     if(act==='delete')ask('Delete “'+calledText(row)+'”?','The project and its kept videos are removed from this device. This cannot be undone. Your original files are not touched.','Delete','danger',()=>void change(s=>s.remove(row.id),()=>'Project deleted.').then(()=>refocus(null)));
   });
   $('rename').querySelector('form').addEventListener('submit',()=>{const row=chosen,name=$('newName').value;void change(s=>s.describe(row.id,{name}),ok=>ok?'Name saved.':'This project is no longer on the device.').then(()=>refocus(row.id));});
+  $('bring').addEventListener('click',()=>$('backupFile').click());
+  $('backupFile').addEventListener('change',e=>{const file=e.target.files[0];e.target.value='';if(file)void bringBack(file);});
+  $('workStop').addEventListener('click',endWork);$('work').addEventListener('close',endWork);
+  $('workSave').addEventListener('click',()=>{says('Backup file handed to your browser. Check that it is in your downloads.');});
   $('askYes').addEventListener('click',()=>{const then=yes;yes=null;$('ask').close();then?.();});
   addEventListener('hashchange',()=>{says('');draw();const page=location.hash==='#projects'?'projects':'home';scrollTo(0,0);$(page+'Title').focus({preventScroll:true});});
   // Coming back from the editor, or from another tab that changed something.
