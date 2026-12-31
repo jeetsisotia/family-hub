@@ -35,6 +35,7 @@ import * as career from "./career-profile.mjs";
 import * as crashLog from "./crash-log.mjs";
 import * as gmail from "./gmail-web.mjs";
 import { quickAnswer } from "./free-data.mjs";
+import { mountFoodBarcode } from "./food-barcode.mjs";
 import { openTasks } from "./task-summary.mjs";
 import * as whatsNew from "./whats-new.mjs";
 import { announce as pushAnnounce } from "./push.mjs";
@@ -5572,6 +5573,7 @@ function openRecord(type, rec, suggestion = null) {
   $("recDelete").classList.toggle("hidden", !rec); $("recDelete").textContent = "Delete"; delete $("recDelete").dataset.armed;
   $("recExtra").innerHTML = suggestion ? `<p class="small muted">Saving will add this ${type} to ${suggestion._private ? "Only me" : "Family"}.</p>`
     : rec && sp.snooze ? `<span class="small muted">Snooze:</span><button class="btn" type="button" data-snz="1h">1 hour</button><button class="btn" type="button" data-snz="tom">Tomorrow 9 am</button><button class="btn" type="button" data-snz="wk">Next week</button>` : "";
+  if (type === "food" && !rec) mountFoodBarcode($("recFields"), { changed: updateRecordFields });
   updateRecordFields(); $("recDialog").showModal();
 }
 $("recFields").addEventListener("input", updateRecordFields);
