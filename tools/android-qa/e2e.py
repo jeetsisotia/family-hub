@@ -2263,7 +2263,8 @@ def gym_kept(c):
         c.expect("Set 1: 22.5 kg"); c.tap_scrolling("Finish and save", swipes=8, wait=3)
         wait_until(lambda: len(mine()) == 1, 20, "the workout was not saved exactly once", c)
         d = mine()[0]; c.step(f"saved: {json.dumps({k: d.get(k) for k in ('activity', 'minutes', 'notes', 'gymSets', 'volumeKg', '_scope')})}")
-        s = d.get("gymSets") or []
+        # A list comes in the database's own form: each value under the name of its type.
+        s = [{k: next(iter(v.values())) for k, v in x["mapValue"]["fields"].items()} for x in (d.get("gymSets") or {}).get("values", [])]
         if d["_scope"] != "private" or len(s) != 1 or float(s[0]["weight"]) != 22.5 or int(s[0]["reps"]) != 8 or float(d.get("volumeKg") or 0) != 180:
             raise Fail("the saved workout is not what was logged, or not private")
         c.expect("Unfinished workout", present=False, wait=6)
