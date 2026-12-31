@@ -9,6 +9,12 @@
     {"id": "privacy", "emoji": "🔒", "title": "Your data stays yours", "text": "SARAH asks before it books, pays or sends anything. It uses free services only, so it won't charge you. Change permissions any time in Settings."}
   ],
   "releases": [
+    {"id": 61, "build": 395, "web": true, "date": "Dec 2026", "title": "Health: clearer and more careful", "items": [
+      {"emoji": "😴", "text": "Sleep no longer counts the time you were awake, if your watch or app records it. Your sleep numbers for the last 30 days may go down a little."},
+      {"emoji": "⚖️", "text": "The weight chart and BMI now use your newest weight, also when you typed it in pounds. A reading that is not from today shows its date."},
+      {"emoji": "💬", "text": "Tell SARAH \"weight 63.5 kg\" or \"took my Vitamin D\". It suggests an entry only for what you clearly said, and saves nothing until you tap Add."},
+      {"emoji": "💊", "text": "In the web app, the medicine list now shows skipped doses, packs past or near their expiry date, and medicines that are running out."}
+    ]},
     {"id": 60, "build": 394, "web": true, "date": "Dec 2026", "title": "Clearer names, and food without a barcode", "items": [
       {"emoji": "🏷️", "text": "Clearer names: Family owner and Family manager, Health readings, Check for mistakes, Optional features and What SARAH remembers. Search still finds the old names."},
       {"emoji": "🍇", "text": "Food by barcode now tells you when a code is only the shop's own label, for example on fresh fruit. In the Android app you can then add the food by hand in the same box."}

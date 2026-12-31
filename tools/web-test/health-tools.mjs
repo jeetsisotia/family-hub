@@ -8,6 +8,7 @@ import {
   gymHistory, gymVolume, oneRepMax, healthOverview, healthPlan, withHealthDocuments,
   GYM_EXERCISES, GYM_PLANS, PERIOD_FLOWS, PERIOD_SYMPTOMS, medicineFrequency, MEDICINE_FREQUENCIES,
   medicineHistoryPatch, medicineScheduleChanged, medicineScheduleOn,
+  medicineExpiryDay, medicinePackWarnings, medicineSupplyLabel, medicineNotes,
 } from "../../web/health-tools.mjs";
 import { pickedDateInput, serializeRecordValues, recordDateInput } from "../../web/record-catalog.mjs";
 
@@ -410,4 +411,32 @@ test("the medicine form saves the history and never fills in a food instruction"
   const app = readFileSync(new URL("../../web/app.js", import.meta.url), "utf8");
   assert.match(app, /if \(type === "medicine"\) values = \{ \.\.\.values, \.\.\.medicineHistoryPatch\(fresh, values\) \};/);
   assert.match(app, /type === "medicine" && key === "food" && rec \? draft\[key\] \?\? "" : draft\[key\]/);
+});
+
+test("pack dates are read as on the phone and never guessed", () => {
+  const day = (y, m, d) => Date.UTC(y, m - 1, d) / 86400000;
+  assert.equal(medicineExpiryDay("08/2027"), day(2027, 8, 31)); assert.equal(medicineExpiryDay("2-2028"), day(2028, 2, 29)); assert.equal(medicineExpiryDay(" 2026-08-15 "), day(2026, 8, 15));
+  for (const bad of ["", "13/2027", "08/27", "2026-02-30", "Aug 2027", null, 82027]) assert.equal(medicineExpiryDay(bad), null, String(bad));
+  const state = (expiry) => medicinePackWarnings(med({ expiry }), now).map((row) => row.expired);
+  assert.deepEqual(state("2026-11-26"), [true]); assert.deepEqual(state("2026-11-27"), [false]); assert.deepEqual(state("2026-12-27"), [false]); assert.deepEqual(state("2026-12-28"), []); assert.deepEqual(state("soon"), []);
+  const packs = { a: { exp: "2026-12-05", s: "spare" }, b: { exp: "10/2026", s: "gone" }, c: { exp: "10/2026", s: "open" }, d: { exp: "", s: "spare" }, e: null };
+  assert.deepEqual(medicinePackWarnings(med({ expiry: "11/2026", packs }), now).map((row) => row.text), ["Expires soon. Check the date on the pack.", "Spare pack: Expires soon. Check the date on the pack."]);
+});
+
+test("the stock warning follows the real schedule, as on the phone", () => {
+  const label = (extra) => medicineSupplyLabel(med(extra), now), today = { "20261127_0800": true, "20261127_2100": true };
+  assert.equal(label({}), null); assert.equal(label({ stock: 0 }), "Out of stock"); assert.equal(label({ stock: 1 }), "Less than a day left");
+  assert.equal(label({ stock: 2 }), "About 1 day left"); assert.equal(label({ stock: 7 }), "About 3 days left"); assert.equal(label({ stock: 8 }), null);
+  assert.equal(label({ stock: 2, taken: today }), "About 2 days left"); assert.equal(label({ stock: 2, skipped: today }), "About 2 days left");
+  assert.equal(label({ stock: 4, doseQty: "2, 2" }), "About 1 day left"); assert.equal(label({ stock: 0.5, doseQty: "0.5, 0.5" }), "Less than a day left");
+  assert.equal(label({ stock: 2, endMillis: at(2026, 11, 27) }), null, "enough to finish the course"); assert.equal(label({ stock: 0, endMillis: at(2026, 11, 26) }), null, "the course is over");
+  assert.equal(label({ stock: 2, frequency: "Once a week" }), null, "next due in five days"); assert.equal(label({ stock: 0, status: "Paused" }), null);
+  assert.equal(label({ stock: 3, frequency: "As needed" }), null); assert.equal(label({ stock: 0, frequency: "As needed" }), "Out of stock"); assert.equal(label({ stock: 4, times: "" }), "4 left");
+});
+
+test("medicines with something to say are listed even when not due today, and a skipped dose says so", () => {
+  const rows = [med({ id: "a", title: "B", expiry: "10/2026", frequency: "Once a week" }), med({ id: "b", title: "A", stock: 0, frequency: "As needed" }), med({ id: "c", expiry: "10/2026", status: "Discontinued" }), med({ id: "d", expiry: "10/2026", isDeleted: true }), med({ id: "e" })];
+  assert.deepEqual(healthOverview(base(rows)).medicineNotes.map((note) => note.medicine.id), ["b", "a"]);
+  const dose = (extra) => medicineDoses([med(extra)], now)[0];
+  assert.equal(dose({ skipped: { "20261127_0800": true } }).skipped, true); assert.equal(dose({ skipped: { "20261127_0800": true }, taken: { "20261127_0800": true } }).skipped, false); assert.equal(dose({}).skipped, false);
 });

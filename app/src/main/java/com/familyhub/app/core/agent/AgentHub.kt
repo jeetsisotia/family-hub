@@ -43,7 +43,7 @@ object AgentHub {
         Group("research", "Research", "Web research, search and capture"),
         Group("academy", "Academy", "Study, quizzes and tutoring"),
         Group("shopping", "Shopping", "Lists, comparisons and subscriptions"),
-        Group("developer", "Developer", "Code help, plugins and design"),
+        Group("developer", "Developer", "Code help, optional features and design"),
         Group("creative", "Creative", "Writing, photos and content")
     )
 

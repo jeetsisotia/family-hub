@@ -54,7 +54,7 @@ object PermissionEngine {
         if (emergencyStop && (actor.kind != ActorKind.USER && op != Op.READ || op.sensitive || op == Op.OPEN_EXTERNAL))
             return Decision(false, Approver.NONE, "Paused by the emergency stop")
         if (actor.kind == ActorKind.PLUGIN && section != null && actor.pluginScopes?.contains(section) != true)
-            return Decision(false, Approver.NONE, "The plugin did not ask for $section")
+            return Decision(false, Approver.NONE, "This optional feature may not use $section")
 
         if (space.kind == SpaceKind.PERSONAL) {
             if (ownerUid != null && ownerUid != actor.uid) return Decision(false, Approver.NONE, "Personal records belong to their owner")

@@ -40,6 +40,8 @@ object HealthConnectSync {
     private const val KEY_STEPS = "steps"
     private const val KEY_BACKFILLED = "stepHistoryRefreshedOn"
     private val syncMutex = Mutex()
+    /** Parts of a sleep session that are not sleep. */
+    private val AWAKE_STAGES = setOf(SleepSessionRecord.STAGE_TYPE_AWAKE, SleepSessionRecord.STAGE_TYPE_OUT_OF_BED, SleepSessionRecord.STAGE_TYPE_AWAKE_IN_BED)
     private const val KEY_DAILY = "hcDaily"
     private const val KEY_WEIGHT = "hcWeight"
     private const val KEY_LAST_READ = "hcLastRead"
@@ -215,6 +217,8 @@ object HealthConnectSync {
             }
             backfilled = todayKey
         }
+        // Sleep is read on its own below. When that fails, what the phone already has stays.
+        val sleepBefore = dates.mapNotNull { d -> store.optJSONObject(d.key)?.takeIf { it.has("sleep") }?.let { d.key to it.optLong("sleep") } }
         for (day in dates) {
             totals.remove(day.key)
             store.remove(day.key)
@@ -239,21 +243,25 @@ object HealthConnectSync {
                 val distinct = HealthMath.distinctSleepIntervals(
                     sleeps.map { HealthMath.HealthInterval(it.startTime.toEpochMilli(), it.endTime.toEpochMilli()) }
                 )
+                val awake = sleeps.flatMap { it.stages }.filter { it.stage in AWAKE_STAGES }
+                    .map { HealthMath.HealthInterval(it.startTime.toEpochMilli(), it.endTime.toEpochMilli()) }
                 val byDay = distinct.groupBy { DailySteps.day(it.end, zone).key }
                 for (day in dates) {
                     val readings = byDay[day.key] ?: continue
                     val o = store.optJSONObject(day.key) ?: JSONObject()
-                    o.put("sleep", readings.sumOf { it.end - it.start } / 60_000)
+                    o.put("sleep", readings.sumOf { HealthMath.asleepMillis(it, awake) } / 60_000)
                     store.put(day.key, o)
                 }
-            } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+            } catch (e: CancellationException) { throw e } catch (_: Exception) {
+                for ((key, minutes) in sleepBefore) store.put(key, (store.optJSONObject(key) ?: JSONObject()).put("sleep", minutes))
+            }
         }
         val weight = if (can(WeightRecord::class)) {
             val cached = read(ctx, session.uid, zone, KEY_WEIGHT)
             val now = Instant.now()
             try {
                 val since = now.minus(Duration.ofDays(if (cached.has("kg")) 30 else 365))
-                val w = client.readRecords(ReadRecordsRequest(WeightRecord::class, TimeRangeFilter.between(since, now)))
+                val w = client.readRecords(ReadRecordsRequest(WeightRecord::class, TimeRangeFilter.between(since, now), ascendingOrder = false, pageSize = 10))
                     .records.maxByOrNull { it.time }
                 w?.let { JSONObject().put("kg", it.weight.inKilograms).put("at", it.time.toEpochMilli()) } ?: cached
             } catch (e: CancellationException) { throw e } catch (_: Exception) { cached }
