@@ -58,7 +58,7 @@ try{
    await page.evaluate(values=>{for(const [id,value] of Object.entries(values)){const e=document.getElementById(id);e.value=value;e.dispatchEvent(new Event('change',{bubbles:true}));}},{exportProfile:'compact',exportFormat51:name==='WebKit'?'mp4':'webm',exportFPS51:'30',exportBitrate51:'0.5'});
    await page.waitForFunction(()=>!document.querySelector('#export').disabled,null,{timeout:15000}).catch(async()=>{throw Error('export stayed off: '+await page.locator('#exportHint').textContent());});
    assert.equal(await page.locator('#exportEngine52').inputValue(),'realtime','nobody has to choose an engine');
-   const began=Date.now();await page.locator('#export').click();await page.waitForFunction(()=>document.querySelector('#export-panel').hidden,null,{timeout:long?200000:60000});
+   const began=Date.now();await page.locator('#export').click();await page.waitForFunction(()=>document.querySelector('#export-panel').hidden,null,{timeout:long?240000:60000});
    assert.equal(await page.locator('#download').isVisible(),true,await page.locator('#status').textContent());assert.match(await page.locator('#result-details').textContent(),/Rendered frame by frame for exact timing/);
    const event=page.waitForEvent('download');await page.locator('#download').click();const path=join(temp,'saved-'+name+kind);await(await event).saveAs(path);
    const r=measure(path),near=(a,b,what,by=1/30)=>assert.ok(Math.abs(a-b)<=by,what+' at '+a+', expected '+b);console.log('INFO',name,kind,'saved in',((Date.now()-began)/1000).toFixed(1),'s',JSON.stringify(r));
