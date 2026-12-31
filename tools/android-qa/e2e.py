@@ -2477,6 +2477,34 @@ def appointment_form(c):
         wipe()
 
 
+def health_sentence(c):
+    """A typed health sentence: an unclear one gives no card and is not sent on; a clear one gives one card, saved once and only after Add."""
+    vitals = lambda: {d["_id"]: d for d in c.db("items") if d.get("type") == "vital" and d.get("isDeleted") not in (True, "true")}
+    before = set(vitals()); new = lambda: [d for i, d in vitals().items() if i not in before]
+    try:
+        c.launch("assistant", extra=AUTH + LIVE_MODULES + ("--es", "ai_script", "typed"))   # no sample sentences of its own
+        c.fill("Ask, or say what to add", "sugar 140"); c.tap("Send", exact=True, wait=2)
+        s = c.expect('I did not add anything for "sugar 140"', wait=8); c.snap("unclear sentence")
+        if s.find("Add", True) or s.find("Dismiss", True):
+            raise Fail("an unclear reading was offered as a card", s)
+        c.fill("Ask, or say what to add", "weight 154 lb"); c.tap("Send", exact=True, wait=2)
+        s = c.expect("Weight (kg): 154 lb", wait=8); c.snap("clear sentence")
+        if len(s.find("Dismiss", True)) != 1:
+            raise Fail("one sentence did not give exactly one card", s)
+        if new():
+            raise Fail("a reading was saved before Add was tapped", s)
+        c.step("one card, and nothing saved before Add")
+        c.tap("Add", exact=True, wait=3)
+        wait_until(lambda: len(new()) == 1, 20, "the reading was not saved exactly once", c)
+        time.sleep(4); d = new()
+        if len(d) != 1 or d[0].get("value") != "154 lb" or d[0].get("kind") != "Weight (kg)" or d[0]["_scope"] != "private":
+            raise Fail(f"the saved reading is not what was typed, or not private: {[{k: x.get(k) for k in ('kind', 'value', '_scope')} for x in d]}")
+        c.step("saved once, private, with its unit")
+    finally:
+        for d in new():
+            c.rest("DELETE", f"{'users/' + UID if d['_scope'] == 'private' else 'families/' + FAMILY}/items/{d['_id']}")
+
+
 def vital_typo(c):
     """A mistyped reading is asked about before it is saved; the corrected one is saved once."""
     mine = lambda: [d for d in c.db("items") if d.get("type") == "vital" and d.get("notes") == "QA typo"]
@@ -2799,6 +2827,7 @@ FIXTURES = [
     ("fixture_workout_log", "Health", workout_log_form),
     ("fixture_appointment", "Health", appointment_form),
     ("fixture_vital_typo", "Health", vital_typo),
+    ("fixture_health_sentence", "Health", health_sentence),
     ("fixture_own_goals", "Health", own_goals),
     ("fixture_gym_kept", "Health", gym_kept),
     ("fixture_private_recently_deleted", "Life", private_recently_deleted),
