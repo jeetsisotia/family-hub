@@ -2225,7 +2225,7 @@ function sync(){
   for(const id of ['split','play','seek'])$(id).disabled=block||!c||!previewReady;
   $('remove').disabled=busy()||!c;
   $('editor').disabled=block||!c||!previewReady;$('grades').disabled=block||!c||!previewReady||!(canColour||canTone);$('tone').disabled=block||!c||!previewReady||!canTone;
-  if(typeof syncVoice118==='function')syncVoice118();$('files').disabled=busy();if($('photos117'))$('photos117').disabled=busy();if($('import-panel'))$('import-panel').hidden=!importAbort;
+  if(typeof syncVoice118==='function')syncVoice118();if(typeof syncSounds136==='function'&&$('soundList136'))syncSounds136();$('files').disabled=busy();if($('photos117'))$('photos117').disabled=busy();if($('import-panel'))$('import-panel').hidden=!importAbort;
   if($('clearHistory'))$('clearHistory').disabled=block||history.length<=1;
   syncExportAvailability68(p,block);$('clear').disabled=false;
   $('empty').hidden=!!c&&previewReady;
@@ -3601,6 +3601,40 @@ async function recordVoice118(){
   }catch(e){status(errorText(e));}
 }
 $('voiceRecord118')?.addEventListener('click',()=>void recordVoice118());
+// W136: sounds and music calculated here. The list is a file of its own: without it the editor still works.
+let sounds136=null,heard136=null;
+function hush136(){const h=heard136;heard136=null;if(!h)return;h.media.pause();h.media.removeAttribute('src');h.media.load();URL.revokeObjectURL(h.url);h.button.textContent='Listen';h.button.setAttribute('aria-pressed','false');}
+function syncSounds136(){const off=busy()||loading||!project().clips.length||!audioAvailable();for(const b of $('soundList136')?.querySelectorAll('[data-add]')??[])b.disabled=off;if(off&&importAbort)hush136();}
+async function addSound136(id){
+  if(busy()||loading||!project().clips.length||!audioAvailable())return;hush136();
+  try{
+    const s=sounds136.sound136(id),t=timeline(),seg=t.byId.get(selected),at=seg?timelineTimeForClip(t,selected,player.currentTime):0,from=at<t.duration-.05?at:0,p=project();
+    const {wav118}=await import('./video-voice.mjs');if(project()!==p||busy())return;
+    const file=sounds136.soundFile136(id,t.duration-from,wav118);
+    // The same sound again needs no second file.
+    const known=s.music?null:(p.audioTracks??[]).find(x=>x.kind==='audio'&&x.source.name===file.name&&x.source.size===file.size&&sources.has(x.source.id))?.source;
+    if(known){previewStop();const track=uuid();audioSelected=track;commit(editorCore.addImportedAudio(p,known,track,from),selected,true);syncAudioUI();}
+    else if(!await importIndependentAudio(file,from))return;
+    status(s.name+(s.music?' was added, to the end of the video.':' was added at the playhead.'));
+  }catch(e){status(errorText(e));}
+}
+async function listen136(id,button){
+  const same=heard136?.button===button;hush136();if(same)return;
+  try{
+    previewStop();const {wav118}=await import('./video-voice.mjs'),url=URL.createObjectURL(sounds136.soundFile136(id,12,wav118)),media=new Audio(url);heard136={media,url,button};button.textContent='Stop';button.setAttribute('aria-pressed','true');
+    media.onended=()=>{if(heard136?.media===media)hush136();};await media.play();
+  }catch(e){if(heard136?.button===button){hush136();status('This sound could not be played here. It can still be added.');}}
+}
+async function openSounds136(){
+  const list=$('soundList136'),find=$('soundFind136');if(!list||sounds136)return;
+  try{sounds136=await import('./video-sounds.mjs');}catch{sounds136=null;$('soundNone136').hidden=false;$('soundNone136').textContent='The sounds could not be loaded. Check your connection and open the editor again.';return;}
+  const paint=()=>{hush136();const shown=find.value.trim()?sounds136.find136(find.value):[...sounds136.MUSIC136,...sounds136.SOUNDS136];$('soundNone136').hidden=!!shown.length;
+    list.replaceChildren(...shown.map(s=>{const li=document.createElement('li'),name=document.createElement('span'),kind=document.createElement('small'),hear=document.createElement('button'),add=document.createElement('button');name.textContent=s.name;kind.textContent=s.music?'Music':'Sound · '+s.seconds+' s';name.append(kind);
+      hear.type=add.type='button';hear.textContent='Listen';hear.setAttribute('aria-pressed','false');hear.setAttribute('aria-label','Listen to '+s.name);add.textContent='Add';add.setAttribute('aria-label','Add '+s.name);add.dataset.add=s.id;hear.dataset.hear=s.id;
+      hear.addEventListener('click',()=>void listen136(s.id,hear));add.addEventListener('click',()=>void addSound136(s.id));li.append(name,hear,add);return li;}));syncSounds136();};
+  find.addEventListener('input',paint);find.addEventListener('keydown',e=>{if(e.key==='Enter')e.preventDefault();});paint();
+}
+if($('soundList136')){void openSounds136();document.addEventListener('click',e=>{if(heard136&&!$('soundPanel136').contains(e.target))hush136();},true);document.addEventListener('visibilitychange',()=>{if(document.hidden)hush136();});}
 async function showAudioWaveform(){
   const u=audioUI(),target=waveformTarget(),p=project(),src=target&&sources.get(target.source.id);
   if(!u||!audioAvailable()||!target||!src||waveJob||busy()||loading||document.hidden||!player.paused)return;
