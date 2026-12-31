@@ -43,7 +43,7 @@ try{
      for(const {page} of [old,now])await page.waitForFunction(()=>[...document.querySelectorAll('button')].some(b=>b.textContent==='Copy'),null,{timeout:20000});}
     const had=await controls(old.page),has=new Set(await controls(now.page));assert.ok(had.length>400,'controls '+had.length);
     assert.deepEqual(had.map(c=>RENAMED[c]||c).filter(c=>!has.has(c)&&!/Jump|^A:(Preview|Timeline|Settings)$/.test(c)),[],step+': lost controls');
-    const extra=(await off(now.page)).filter(i=>!/91$/.test(i));assert.deepEqual(extra,await off(old.page),step+': on/off state');
+    const extra=(await off(now.page)).filter(i=>!/91$|^preset/.test(i));assert.deepEqual(extra,await off(old.page),step+': on/off state');
    }
    // 2. Every control that works in the current layout can be reached here. Left
    // out: the current layout's own tab, and two sliders the timeline's replaces, and the way in (its way back is checked).
@@ -99,7 +99,7 @@ try{
    // Whole-video looks and transitions: every clip at once, one undo step.
    const tab=async(t,chip)=>{await page.locator('#tabs91 [data-tab='+t+']').click();await page.locator('#chips91 button',{hasText:chip}).click();};
    await tab('effects','Looks');await page.waitForTimeout(300);
-   const art=await page.locator('.tile93 canvas').evaluateAll(cs=>cs.map(c=>{const d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let sum=0,dull=0;for(let i=0;i<d.length;i+=4){sum+=d[i]+d[i+1]+d[i+2];dull+=Math.max(d[i],d[i+1],d[i+2])-Math.min(d[i],d[i+1],d[i+2]);}return {id:c.parentElement.dataset.look,sum,dull};}));
+   const art=await page.locator('.tile93[data-look] canvas').evaluateAll(cs=>cs.map(c=>{const d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let sum=0,dull=0;for(let i=0;i<d.length;i+=4){sum+=d[i]+d[i+1]+d[i+2];dull+=Math.max(d[i],d[i+1],d[i+2])-Math.min(d[i],d[i+1],d[i+2]);}return {id:c.parentElement.dataset.look,sum,dull};}));
    assert.equal(art.length,5);assert.ok(art.every(a=>a.sum>0),'look pictures are drawn');assert.ok(art.find(a=>a.id==='monochrome').dull*20<art[0].dull,'black and white looks it');
    const saturation=()=>page.evaluate(()=>{const c=document.querySelector('#preview'),d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let n=0;for(let i=0;i<d.length;i+=4)n+=Math.max(d[i],d[i+1],d[i+2])-Math.min(d[i],d[i+1],d[i+2]);return n/(d.length/4);});
    await page.waitForFunction(()=>!document.querySelector('#editor').disabled);{const seen=await saturation();assert.ok(seen>40,'the clip shows its colours: '+seen+' '+await page.locator('#status').textContent());}

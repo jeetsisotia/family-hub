@@ -1666,6 +1666,11 @@ function sliderPaint108(){
   if(!player.paused||sliderFrame108!==null)return;
   sliderFrame108=requestAnimationFrame(()=>{sliderFrame108=null;if(current()&&!busy()&&!loading&&previewReady&&!document.hidden)paint();});
 }
+// Shows values on the selected clip without an edit; the next edit replaces it.
+function draftGrade112(grade){
+  const owner=project(),c=current();if(!c||busy()||loading||!previewReady||document.hidden)return;
+  syncSliderContext108();sliderDraft108={epoch:sliderEpoch108,id:'preset112',advanced:false,key:'preset112',owner,clip:c,candidate:editorCore.editClip(owner,c.id,{grade}).clips.find(x=>x.id===c.id),value:0};sliderPaint108();
+}
 function clearSlider108(repaint=false){
   const had=!!sliderDraft108;sliderDraft108=null;if(sliderFrame108!==null){cancelAnimationFrame(sliderFrame108);sliderFrame108=null;}
   if(repaint&&had)sliderPaint108();
@@ -3277,6 +3282,8 @@ function initKeyGraph(){
     drawKeyGraph(waveformTarget());
     if(hint)hint.textContent='Tap to add a point; drag a point to change time and gain.';
   });
+  // Only a touch on a point drags it; elsewhere the finger may scroll the page.
+  graph.addEventListener('touchstart',e=>{if(keyGraphDrag&&keyGraphDrag.oldTime!==null)e.preventDefault();},{passive:false});
   graph.addEventListener('pointercancel',cancel);graph.addEventListener('lostpointercapture',cancel);
 }
 function syncAudioAutomation(blocked){
@@ -5764,22 +5771,29 @@ function paintSecondaryMask48(pixels,w,h,v,force=false){
   const g=el.getContext('2d');if(!g)return;const im=g.createImageData(width,height);
   for(let i=0;i<alpha.length;i++){im.data[i*4]=im.data[i*4+1]=im.data[i*4+2]=alpha[i];im.data[i*4+3]=255;}g.putImageData(im,0,0);
 }
-function bindColorDrag48(el,move){
-  let pointer=null;el.onpointerdown=e=>{if(pointer!==null||e.button!==0||e.isPrimary===false||$('fx48Apply').disabled)return;try{el.setPointerCapture?.(e.pointerId);}catch{return;}pointer=e.pointerId;move(e);};
-  el.onpointermove=e=>{if(e.pointerId===pointer)move(e);};
-  el.onpointerup=el.onpointercancel=el.onlostpointercapture=e=>{if(e.pointerId===pointer)pointer=null;};
+// A finger drags only when it lands on the handle. Elsewhere it may scroll the
+// page, and only a tap that stays in place sets the value.
+function bindColorDrag48(el,move,near){
+  let pointer=null,tap=null;el.style.touchAction='pan-y';
+  el.onpointerdown=e=>{if(pointer!==null||e.button!==0||e.isPrimary===false||$('fx48Apply').disabled)return;
+    if(e.pointerType==='touch'&&!near(e)){tap={id:e.pointerId,x:e.clientX,y:e.clientY};return;}
+    try{el.setPointerCapture?.(e.pointerId);}catch{return;}pointer=e.pointerId;move(e);};
+  el.addEventListener('touchstart',e=>{if(pointer!==null)e.preventDefault();},{passive:false});
+  el.onpointermove=e=>{if(e.pointerId===pointer)move(e);else if(tap?.id===e.pointerId&&Math.hypot(e.clientX-tap.x,e.clientY-tap.y)>8)tap=null;};
+  el.onpointerup=e=>{if(e.pointerId===pointer)pointer=null;else if(tap?.id===e.pointerId){tap=null;move(e);}};
+  el.onpointercancel=el.onlostpointercapture=e=>{if(e.pointerId===pointer)pointer=null;if(tap?.id===e.pointerId)tap=null;};
 }
 function initColor48(){
   if(!$('fx48Apply')||!editorCore.COLOR48_DEFAULT)return;
   $('fx48CurveChannel').onchange=syncCurve48;
   for(let i=0;i<5;i++)$('fx48Curve'+i).oninput=()=>{if(color48Draft){color48Draft.curves[$('fx48CurveChannel').value][i]=fxNumber('fx48Curve'+i)/100;drawCurve48();}};
   const cp=$('fx48CurvePlot'),curvePoint=e=>{if(!color48Draft||$('fx48Apply').disabled)return;const r=cp.getBoundingClientRect();if(!r.width||!r.height)return;const i=Math.max(0,Math.min(4,Math.round((e.clientX-r.left)/r.width*4))),v=Math.max(0,Math.min(1,1-(e.clientY-r.top)/r.height));color48Draft.curves[$('fx48CurveChannel').value][i]=Math.round(v*100)/100;syncCurve48();};
-  bindColorDrag48(cp,curvePoint);
+  bindColorDrag48(cp,curvePoint,e=>{const r=cp.getBoundingClientRect();return !!color48Draft&&color48Draft.curves[$('fx48CurveChannel').value].some((v,i)=>Math.hypot(r.left+i*r.width/4-e.clientX,r.top+(1-v)*r.height-e.clientY)<=26);});
   $('fx48CurveReset').onclick=()=>{if(color48Draft){color48Draft.curves[$('fx48CurveChannel').value]=[0,.25,.5,.75,1];syncCurve48();}};
   $('fx48WheelTone').onchange=syncWheel48;
   for(const [id,key,scale] of [['fx48WheelHue','hue',1],['fx48WheelTint','amount',100],['fx48WheelLift','lift',100]])$(id).oninput=()=>{if(color48Draft){color48Draft.wheels[$('fx48WheelTone').value][key]=fxNumber(id)/scale;drawWheel48();}};
   const wp=$('fx48WheelPlot'),wheelPoint=e=>{if(!color48Draft||$('fx48Apply').disabled)return;const r=wp.getBoundingClientRect();if(!r.width||!r.height)return;const x=(e.clientX-r.left-r.width/2)/(r.width*60/128),y=(e.clientY-r.top-r.height/2)/(r.height*60/128),v=color48Draft.wheels[$('fx48WheelTone').value];v.hue=Math.round((Math.atan2(y,x)*180/Math.PI+360)%360);v.amount=Math.min(1,Math.round(Math.hypot(x,y)*100)/100);syncWheel48();};
-  bindColorDrag48(wp,wheelPoint);
+  bindColorDrag48(wp,wheelPoint,e=>{if(!color48Draft)return false;const r=wp.getBoundingClientRect(),v=color48Draft.wheels[$('fx48WheelTone').value],a=v.hue*Math.PI/180;return Math.hypot(r.left+r.width/2+Math.cos(a)*v.amount*r.width*60/128-e.clientX,r.top+r.height/2+Math.sin(a)*v.amount*r.height*60/128-e.clientY)<=26;});
   $('fx48WheelReset').onclick=()=>{if(color48Draft){color48Draft.wheels[$('fx48WheelTone').value]={hue:0,amount:0,lift:0};syncWheel48();}};
   $('fx48Apply').onclick=()=>{if(!color48Draft)return;const v=cloneColor48(color48Draft);for(const [id,[group,key,scale]] of Object.entries(fx48Fields))v[group][key]=fxNumber(id)/scale;v.secondary.enabled=$('fx48Secondary').checked;v.secondary.invert=$('fx48Invert').checked;applyEffectsPatch({color48:v},'Secondary color and finish saved.');};
   $('fx48Clear').onclick=()=>applyEffectsPatch({color48:null},'Secondary color and finish removed.');
@@ -7156,7 +7170,7 @@ sync();
 // default until people choose the new one; the choice is kept on this device.
 async function openNewLook93(){
   const module=await import('./video-workspace.mjs');
-  await module.openWorkspace91({project,busy:()=>busy()||loading||!previewReady,status,errorText,commit:next=>{previewStop();return commit(next);},back:()=>void leaveNewLook93()});
+  await module.openWorkspace91({project,busy:()=>busy()||loading||!previewReady,status,errorText,commit:next=>{previewStop();return commit(next);},current:()=>current()?.id??null,draft:draftGrade112,back:()=>void leaveNewLook93()});
   if($('look93'))$('look93').hidden=true;
 }
 // Going back rebuilds the page, so the edit is saved first and opened again.
