@@ -2571,6 +2571,41 @@ def own_week(c):
             c.rest("DELETE", path)
 
 
+def own_food_and_best(c):
+    """Calories and gym records are the person's own; the lists still show the shared entries of others."""
+    now, fam = int(time.time() * 1000), f"families/{FAMILY}/items/"
+    base = {"isDeleted": False, "updatedAt": now, "createdAt": now, "createdByUid": UID, "_private": False, "dateMillis": now - 60_000}
+    asha = {"memberName": "Asha", "createdByUid": "asha"}
+    meal = {**base, "type": "food", "meal": "Lunch"}
+    gym = {**base, "type": "workout", "activity": "Gym", "minutes": 5, "minutesText": "5 min"}
+    lift = lambda kg: {"gymSets": [{"exercise": "QA press", "weight": kg, "reps": 5}], "volumeKg": kg * 5}
+    seeds = {"qa_f_mine": {**meal, "title": "QA my dal", "kcal": 310, "kcalText": "310 kcal"},
+             "qa_f_asha": {**meal, **asha, "title": "QA Asha meal", "kcal": 905, "kcalText": "905 kcal"},
+             "qa_g_mine": {**gym, **lift(40)}, "qa_g_asha": {**gym, **asha, **lift(100)}}
+
+    def today():
+        c.launch("food", extra=AUTH + LIVE_MODULES); s = c.screen()
+        found = [n["text"] for n in s.nodes if n["text"] and re.fullmatch(r"[\d,]+ kcal", n["text"])]
+        return s, found
+    try:
+        for i in seeds:
+            c.rest("DELETE", fam + i)
+        for i, fields in seeds.items():
+            if c.rest("PATCH", fam + i, fields) != 200:
+                raise Fail(f"harness: could not seed {i}")
+        s, found = today(); c.snap("food diary")
+        if "310 kcal" not in found or "1215 kcal" in found:
+            raise Fail(f"today should be my own 310 kcal, the card shows {found}", s)
+        c.find_scrolling("QA Asha meal", swipes=6); c.expect("QA Asha meal"); c.step("today is my own 310 kcal; Asha's meal is still in the list")
+        c.launch("gym", extra=AUTH + LIVE_MODULES); c.tap("History", exact=True, wait=2); s = c.snap("gym history")
+        if not s.has("QA press: heaviest 40 kg") or s.has("QA press: heaviest 100 kg"):
+            raise Fail("my record should be 40 kg, not Asha's 100 kg", s)
+        c.find_scrolling(r".* · Asha", swipes=6); c.expect("· Asha"); c.step("my record is 40 kg; Asha's workout is listed under Asha's name")
+    finally:
+        for i in seeds:
+            c.rest("DELETE", fam + i)
+
+
 def restore_fixture(kind):
     def run(c):
         """Restore from a synthetic backup file through the real Restore screen (picker answered by the debug registry)."""
@@ -2849,6 +2884,7 @@ FIXTURES = [
     ("fixture_health_sentence", "Health", health_sentence),
     ("fixture_own_goals", "Health", own_goals),
     ("fixture_own_week", "Health", own_week),
+    ("fixture_own_food_and_best", "Health", own_food_and_best),
     ("fixture_gym_kept", "Health", gym_kept),
     ("fixture_private_recently_deleted", "Life", private_recently_deleted),
     ("fixture_restore_same", "Life", restore_fixture("same")),

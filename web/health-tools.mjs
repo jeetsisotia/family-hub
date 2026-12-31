@@ -264,10 +264,11 @@ export function currentPeriod(items, now = Date.now()) {
 
 export const oneRepMax = (weight, reps) => reps <= 1 ? weight : weight * (1 + reps / 30);
 export const gymVolume = (sets) => sets.reduce((sum, set) => sum + set.weight * set.reps, 0);
-export function gymHistory(items) {
+/** Every session you may see; bests only from the sessions that are [mine]. */
+export function gymHistory(items, mine = () => true) {
   const history = items.filter((row) => active(row) && row.type === "workout" && Array.isArray(row.gymSets)).sort((a, b) => (b.dateMillis || 0) - (a.dateMillis || 0));
   const bests = new Map();
-  for (const row of history) for (const set of row.gymSets) {
+  for (const row of history.filter(mine)) for (const set of row.gymSets) {
     if (!set || !finite(set.weight) || !finite(set.reps) || set.weight <= 0 || set.reps <= 0) continue;
     const estimate = oneRepMax(set.weight, Math.trunc(set.reps));
     if (Number.isFinite(estimate)) bests.set(String(set.exercise || "Exercise"), Math.max(bests.get(set.exercise) || 0, estimate));
@@ -275,10 +276,10 @@ export function gymHistory(items) {
   return { history, bests: [...bests].map(([exercise, value]) => ({ exercise, value: Math.round(value * 10) / 10 })).sort((a, b) => b.value - a.value) };
 }
 
-/** HealthMath.isOwnWorkout on the phone: named for this person, or without a name and logged by them. */
-export function isOwnWorkout(row, state) {
+/** HealthMath.isOwnEntry on the phone, for workouts and meals: named for this person, or without a name and logged by them. */
+export function isOwnEntry(row, state) {
   const uid = state.user?.uid, text = (value) => typeof value === "string" ? value.trim() : "", same = (a, b) => a.toLowerCase() === b.toLowerCase();
-  if (!uid || !active(row) || row.type !== "workout") return false;
+  if (!uid || !active(row) || !["workout", "food"].includes(row.type)) return false;
   if (text(row.memberUid)) return text(row.memberUid) === uid;
   const name = text(row.memberName);
   if (name) return same(name, text(state.user.name)) && !(state.members || []).some((member) => member.uid !== uid && same(name, text(member.name)));
@@ -286,14 +287,14 @@ export function isOwnWorkout(row, state) {
 }
 
 export function healthOverview(state, now = state.now ?? Date.now()) {
-  const rows = (state.items || []).filter(active), day = healthDayKey(now);
+  const rows = (state.items || []).filter(active), day = healthDayKey(now), mine = (row) => isOwnEntry(row, state);
   const water = (state.activity || []).find((row) => row.id === day && row._private === true);
   return { day, water: water && finite(water.water) ? { value: water.water, recorded: true } : { value: null, recorded: false },
     doses: medicineDoses(rows, now), medicineNotes: medicineNotes(rows, now), asNeeded: asNeededMedicines(rows), needsReview: rows.filter((row) => active(row) && row.type === "medicine" && medicineScheduled(row) && medicineNeedsReview(row)), adherence: medicineAdherence(rows, now),
     habits: rows.filter((row) => row.type === "habit").map((row) => ({ ...row, done: Array.isArray(row.doneDays) && row.doneDays.includes(day), streak: habitStreak(row.doneDays, now) })),
-    food: foodSummary(rows, now), gym: gymHistory(rows), periods: rows.filter((row) => row.type === "period" && row._private === true).sort((a, b) => (b.startMillis || 0) - (a.startMillis || 0)),
+    food: { ...foodSummary(rows.filter(mine), now), todayRows: foodSummary(rows, now).todayRows }, gym: gymHistory(rows, mine), periods: rows.filter((row) => row.type === "period" && row._private === true).sort((a, b) => (b.startMillis || 0) - (a.startMillis || 0)),
     currentPeriod: currentPeriod(rows, now), prediction: periodPrediction(rows, now),
-    activeMinutes: rows.filter((row) => isOwnWorkout(row, state) && finite(row.dateMillis) && calendarDay(row.dateMillis) >= calendarDay(now) - 6 && calendarDay(row.dateMillis) <= calendarDay(now))
+    activeMinutes: rows.filter((row) => row.type === "workout" && isOwnEntry(row, state) && finite(row.dateMillis) && calendarDay(row.dateMillis) >= calendarDay(now) - 6 && calendarDay(row.dateMillis) <= calendarDay(now))
       .reduce((sum, row) => sum + (finite(row.minutes) && row.minutes > 0 ? row.minutes : 0), 0) };
 }
 

@@ -68,7 +68,7 @@ internal fun AppEnv.personalMeasurements(): List<Rec> {
 /** The person's own workouts, for the Exercise ring, the week and the weekly goal alike. */
 internal fun AppEnv.ownWorkouts(records: List<Rec>): List<Rec> {
     val otherNames = members.filter { it.uid != uid }.map { it.name }
-    return records.filter { HealthMath.isOwnWorkout(it, uid, profile.name, otherNames) }
+    return records.filter { it.str("type") == "workout" && HealthMath.isOwnEntry(it, uid, profile.name, otherNames) }
 }
 
 /** Three rings like a fitness watch: Move (active calories), Steps and Exercise minutes, plus today's numbers. */

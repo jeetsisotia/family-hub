@@ -500,7 +500,9 @@ fun ModuleScreen(
                         if (def.typeValue == "memory") MemoriesHeader(records, onOpen)
                         if (showModuleSummary) ModuleHeader(def, records, monthlyBudget, isOwner, onSaveBudget, { rec, fields ->
                             repo.setFieldsScoped(familyId, uid, def.collection, rec, fields)
-                        }, canAdd = !viewOnly) { fields -> save(fields + ("memberName" to userName), null) }
+                        }, canAdd = !viewOnly, isOwn = { rec ->
+                            com.familyhub.app.health.HealthMath.isOwnEntry(rec, uid, userName, settleMembers.filter { it.uid != uid }.map { it.name })
+                        }) { fields -> save(fields + ("memberName" to userName), null) }
                         if (def.kind == "settle") {
                             key(uid, familyId) {
                                 SettleHeader(records, settlementRoster, ::recordSettlement, canRecordFamily = !viewOnly)
@@ -934,6 +936,8 @@ private fun ModuleHeader(
     onFields: suspend (Rec, Map<String, Any?>) -> Unit = { _, _ -> },
     /** False when the person may only view this section: header steps that add a record are hidden, like the + button. */
     canAdd: Boolean = true,
+    /** Whether a meal is the signed-in person's own: only those are added up. */
+    isOwn: (Rec) -> Boolean = { true },
     /** Adds a new record from the fields of a header step, the same way the form does. */
     onAdd: (Map<String, Any?>) -> Unit = {}
 ) {
@@ -965,12 +969,12 @@ private fun ModuleHeader(
           }
           if (records.isNotEmpty()) {
             val s = com.familyhub.app.health.HealthMath.foodSummary(
-                records.mapNotNull { r -> r.lng("dateMillis")?.let { com.familyhub.app.health.HealthMath.FoodEntry(it, r.num("kcal")) } },
+                records.filter(isOwn).mapNotNull { r -> r.lng("dateMillis")?.let { com.familyhub.app.health.HealthMath.FoodEntry(it, r.num("kcal")) } },
                 System.currentTimeMillis()
             )
             SummaryCard(
                 listOf("Today" to "${s.todayKcal} kcal", "7-day average" to (s.weekAverageKcal?.let { "$it kcal a day" } ?: "—")),
-                footer = "Only the calories you entered" +
+                footer = "Only your own meals, with the calories entered" +
                     (if (s.todayWithoutKcal > 0) " (${s.todayWithoutKcal} item" + (if (s.todayWithoutKcal == 1) "" else "s") + " today without calories)" else "") +
                     ". Not medical or diet advice."
             )
