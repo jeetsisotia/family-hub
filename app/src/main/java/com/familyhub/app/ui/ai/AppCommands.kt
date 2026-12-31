@@ -390,9 +390,9 @@ object AppCommands {
             )
             "health", "vitals", "workouts" -> {
                 // Uses the person's own last weight, so one tap logs today's reading (parsed on the phone).
-                val lastWeight = env?.personalMeasurements().orEmpty()
-                    .filter { it["type"] == "vital" && (it["kind"] as? String).orEmpty().startsWith("Weight") }
-                    .maxByOrNull { (it["dateMillis"] as? Number)?.toLong() ?: 0L }?.get("value") as? String
+                val lastWeight = com.familyhub.app.health.OwnReadings.latest(env?.personalMeasurements().orEmpty(),
+                    com.familyhub.app.health.OwnReadings.Kind.WEIGHT_KG, System.currentTimeMillis())
+                    ?.let { String.format(Locale.ROOT, "%.1f", it.number).removeSuffix(".0") }
                 listOf(
                     if (lastWeight != null) "Weight $lastWeight kg today" else "Weight 63.5 kg and BP 118/76",
                     "Walked 30 minutes today",

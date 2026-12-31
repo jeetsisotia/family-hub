@@ -51,6 +51,9 @@ object VitalsTrend {
         return Parsed(a, b, unit)
     }
 
+    /** The number and unit of one typed reading, by the same rules as the trends. Null when it is not a reading of this kind. */
+    fun read(kind: String, text: String): Pair<Double, String?>? = parse(kind.trim().lowercase(), text)?.let { it.a to it.unit }
+
     /** Only impossible numbers are refused (a mistyped 99999 kg, SpO2 150 %): ranges are wide on purpose and carry no meaning about health. */
     private fun plausible(kindKey: String, a: Double, b: Double?, unit: String?): Boolean {
         val u = unit?.lowercase().orEmpty()
