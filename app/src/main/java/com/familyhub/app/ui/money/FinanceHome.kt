@@ -470,7 +470,7 @@ fun FinanceDashboard(env: AppEnv) {
                         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Outlined.FactCheck, null, tint = Color(0xFFFF9F0A))
                             Spacer(Modifier.width(10.dp))
-                            Text("Review transactions", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                            Text("Check for mistakes", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                             if (accIssues > 0) Text(accIssues.toString(), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                         }
                     }

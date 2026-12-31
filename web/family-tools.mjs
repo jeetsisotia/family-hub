@@ -100,7 +100,7 @@ function freshAuthority(family, me, uid, familyId) {
   const fam = familyIdentity(family, familyId), member = memberIdentity(me, uid, familyId);
   if (member.status !== "ACTIVE") fail("An approved family membership is required for this action.");
   const owner = fam.ownerUid === uid;
-  if (!owner && member.isAdmin !== true) fail("Only a family admin can make this change.");
+  if (!owner && member.isAdmin !== true) fail("Only a family manager can make this change.");
   return { family: fam, member, owner };
 }
 function snapshotData(snapshot) {
@@ -184,17 +184,17 @@ export function createFamilyService({ db, firestore, getState, captureScope, ass
       return runTransaction(db, async (tx) => {
         const [invite, raw] = await Promise.all([read(tx, ref("invites", code)), read(tx, userRef)]);
         const profile = ownProfile(raw, uid); familyIds(profile);
-        if (!invite) fail("Invite code not found. Check it, or ask a family admin to activate the code.");
+        if (!invite) fail("Invite code not found. Check it, or ask a family manager to activate the code.");
         const id = familyIdentifier(invite.familyId), memberRef = ref("families", id, "members", uid);
         const existing = await read(tx, memberRef);
         if (existing) {
           memberIdentity(existing, uid, id);
-          if (!["ACTIVE", "PENDING_APPROVAL"].includes(existing.status)) fail("This membership needs a family admin's help.");
+          if (!["ACTIVE", "PENDING_APPROVAL"].includes(existing.status)) fail("This membership needs a family manager's help.");
         }
         check(scope, uid);
         if (!existing) tx.set(memberRef, { ...freshMember(profile, user, uid, id, false, serverTimestamp(), relation), ...stamp(uid) });
         tx.set(userRef, { ...userBase(raw, user, uid), familyIds: arrayUnion(id), activeFamilyId: id, ...stamp(uid) }, { merge: true });
-        return { result: existing?.status === "ACTIVE" ? "Switched to your existing family membership." : "Join request saved. A family admin needs to approve it.", familyId: id, activeFamilyId: id };
+        return { result: existing?.status === "ACTIVE" ? "Switched to your existing family membership." : "Join request saved. A family manager needs to approve it.", familyId: id, activeFamilyId: id };
       });
     }
     if (intent.kind === "switch" || intent.kind === "leave") {
@@ -285,18 +285,18 @@ export function createFamilyService({ db, firestore, getState, captureScope, ass
         check(scope, uid);
         if (!family.inviteCode) tx.update(familyRef, { inviteCode: code, ...stamp(uid) });
         tx.set(reference, { familyId: id, familyName: familyName(family.name), createdByUid: uid, updatedAt: now() });
-        return { result: `Invite code ${code} is active. New members still need admin approval.`, code };
+        return { result: `Invite code ${code} is active. New members still need manager approval.`, code };
       }
       const member = memberIdentity(target, targetUid, id);
       if (targetUid === uid || targetUid === family.ownerUid) fail("You cannot change yourself or the family owner with this action.");
       const targetRef = ref("families", id, "members", targetUid);
       if (intent.kind === "admin") {
-        if (!authority.owner) fail("Only the family owner can appoint or remove admins.");
-        if (member.status !== "ACTIVE" || typeof intent.isAdmin !== "boolean") fail("Only an approved member can become an admin.");
+        if (!authority.owner) fail("Only the family owner can appoint or remove managers.");
+        if (member.status !== "ACTIVE" || typeof intent.isAdmin !== "boolean") fail("Only an approved member can become a manager.");
         check(scope, uid); tx.update(targetRef, { isAdmin: intent.isAdmin, ...stamp(uid) });
-        return { result: intent.isAdmin ? "Family admin access granted." : "Family admin access removed. Section access applies again." };
+        return { result: intent.isAdmin ? "Family manager access granted." : "Family manager access removed. Section access applies again." };
       }
-      if (member.isAdmin === true || member.role === "OWNER") fail("Ask the owner to remove admin access before changing this member.");
+      if (member.isAdmin === true || member.role === "OWNER") fail("Ask the owner to remove manager access before changing this member.");
       if (intent.kind === "approve") {
         if (member.status !== "PENDING_APPROVAL") fail("This member is no longer waiting for approval. Refresh the member list.");
         const fields = memberAccessFields(member.perms || {});

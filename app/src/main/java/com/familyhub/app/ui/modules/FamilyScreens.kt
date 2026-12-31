@@ -171,23 +171,23 @@ fun FamilyScreen(
     accessFor?.let { who -> MemberAccessSheet(who, onDismiss = { accessFor = null }) { perms -> accessFor = null; onSetAccess(who.uid, perms) } }
     fun isSuper(m: FamilyMember) = m.uid == family.ownerUid || m.role == FamilyRole.OWNER
     fun roleLabel(m: FamilyMember) = when {
-        isSuper(m) -> "Super Admin"
-        m.isAdmin -> "Family Admin"
+        isSuper(m) -> "Family owner"
+        m.isAdmin -> "Family manager"
         else -> "Member"
     }
     var confirmAdmin by remember { mutableStateOf<FamilyMember?>(null) }
     confirmAdmin?.let { who ->
         GlassDialog(
             onDismissRequest = { confirmAdmin = null },
-            title = { Text(if (who.isAdmin) "Remove ${who.name} as Family Admin?" else "Make ${who.name} a Family Admin?") },
+            title = { Text(if (who.isAdmin) "Remove ${who.name} as family manager?" else "Make ${who.name} a family manager?") },
             text = {
                 Text(
                     if (who.isAdmin) "${who.name} will be a member again: they can add and edit entries, but not approve members, delete for good, reset or restore data."
-                    else "Family Admins can approve and remove members, restore or permanently delete entries, back up, restore and reset family data. Only you can make or remove admins."
+                    else "Family managers can approve and remove members, restore or permanently delete entries, back up, restore and reset family data. Only you can make or remove managers."
                 )
             },
             confirmButton = {
-                TextButton(onClick = { confirmAdmin = null; onSetAdmin(who.uid, !who.isAdmin) }) { Text(if (who.isAdmin) "Remove admin" else "Make admin", fontWeight = FontWeight.Bold) }
+                TextButton(onClick = { confirmAdmin = null; onSetAdmin(who.uid, !who.isAdmin) }) { Text(if (who.isAdmin) "Remove manager" else "Make manager", fontWeight = FontWeight.Bold) }
             },
             dismissButton = { TextButton(onClick = { confirmAdmin = null }) { Text("Cancel") } }
         )
@@ -370,7 +370,7 @@ fun FamilyScreen(
                             IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, contentDescription = "Options for ${m.name}") }
                             com.familyhub.app.core.theme.GlassDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                 if (isOwner) DropdownMenuItem(
-                                    text = { Text(if (m.isAdmin) "Remove as Family Admin" else "Make Family Admin") },
+                                    text = { Text(if (m.isAdmin) "Remove as family manager" else "Make family manager") },
                                     onClick = { menu = false; confirmAdmin = m }
                                 )
                                 if (isAdmin && !m.isAdmin) DropdownMenuItem(
@@ -486,7 +486,7 @@ fun SettingsScreen(
         com.familyhub.app.core.theme.GlassInputField(
             value = query, onValueChange = { query = it }, singleLine = true,
             label = { Text("Search settings") },
-            placeholder = { Text("Try sound, AI memory or backup") },
+            placeholder = { Text("Try sound, memory or backup") },
             leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
             trailingIcon = {
                 if (query.isNotEmpty()) IconButton(onClick = { query = "" }, modifier = Modifier.size(48.dp)) {
@@ -604,7 +604,7 @@ fun SettingsScreen(
                     footer = "Widgets use the active family's shared items. Private widgets show counts without names.") {
                     if (onOpen != null) {
                         GroupedRow("Arrange home widgets", icon = Icons.Outlined.Home) { onOpen("arrange_home") }
-                        GroupedRow("Plugins", note = "Turn optional features on or off", icon = Icons.Outlined.Extension) { onOpen("plugins") }
+                        GroupedRow("Optional features", note = "Turn extra features on or off", icon = Icons.Outlined.Extension) { onOpen("plugins") }
                     }
                     com.familyhub.app.core.theme.GroupedSwitchRow(
                         title = "Private widgets",
@@ -624,9 +624,9 @@ fun SettingsScreen(
                 }
                 if (SettingsSection.AI in results) item(key = "AI") {
                     GroupedSection(title = SettingsSection.AI.heading) {
-                        GroupedRow("AI providers", note = "Free Gemini, OpenRouter and Groq keys", icon = Icons.Outlined.AutoAwesome, tile = 8) { onOpen("ai_providers") }
+                        GroupedRow("AI services", note = "Free Gemini, OpenRouter and Groq keys", icon = Icons.Outlined.AutoAwesome, tile = 8) { onOpen("ai_providers") }
                         GroupedRow("AI settings", note = "How the assistant answers and what it may use", icon = Icons.Outlined.Tune, tile = 4) { onOpen("ai_settings") }
-                        GroupedRow("AI memory", note = "What SARAH AI remembers for you", icon = Icons.Outlined.Psychology, tile = 2, divider = false) { onOpen("ai_memory") }
+                        GroupedRow("What SARAH remembers", note = "See, change or delete it", icon = Icons.Outlined.Psychology, tile = 2, divider = false) { onOpen("ai_memory") }
                     }
                 }
             }
@@ -656,7 +656,7 @@ fun SettingsScreen(
             }
             if (SettingsSection.HELP in results) item(key = "HELP") {
                 GroupedSection(title = SettingsSection.HELP.heading) {
-                    if (onOpen != null) GroupedRow("App health", note = "Sync, storage, alerts and last crash", icon = Icons.Outlined.Info, tile = 5) { onOpen("app_health") }
+                    if (onOpen != null) GroupedRow("App status", note = "Sync, storage, alerts and last crash", icon = Icons.Outlined.Info, tile = 5) { onOpen("app_health") }
                     GroupedRow("Troubleshooting", note = "Sync and reminders", icon = Icons.Outlined.HelpOutline, divider = false) { help = true }
                 }
             }
@@ -700,7 +700,7 @@ fun MemberAccessSheet(member: FamilyMember, onDismiss: () -> Unit, onSave: (Map<
             Text("Access for ${member.name}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
             Text(
                 "None hides a section from ${member.name}. View only lets them read it without changing anything. " +
-                    "The family's security rules enforce this, not just the app. Family Admins always have full access.",
+                    "The family's security rules enforce this, not just the app. Family managers always have full access.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
             )

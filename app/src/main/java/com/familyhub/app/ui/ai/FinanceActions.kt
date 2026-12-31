@@ -73,7 +73,7 @@ object FinanceActions {
 
     private fun resolve(env: AppEnv, req: TxnFinder.Request, onDay: Long?): AppCommands.Result {
         if (!canEditMoney(env)) {
-            return AppCommands.Result("Finance editing is turned off for you, so I can't change categories. Ask a family admin.", emptyList())
+            return AppCommands.Result("Finance editing is turned off for you, so I can't change categories. Ask a family manager.", emptyList())
         }
         val cats = allCategories(env)
         val target = TxnFinder.resolveCategory(req.category, cats)
@@ -157,7 +157,7 @@ object FinanceActions {
      * saved, or was not confirmed by the server; the card then shows the message and never "Changed".
      */
     suspend fun apply(env: AppEnv, ctx: Context, a: AiAction): Long {
-        if (!canEditMoney(env)) throw IllegalStateException("Finance editing is turned off for you. Ask a family admin.")
+        if (!canEditMoney(env)) throw IllegalStateException("Finance editing is turned off for you. Ask a family manager.")
         val shown = a.refs.firstOrNull() ?: throw IllegalStateException("No transaction was chosen.")
         val id = shown.str("id")
         // Checked again just before writing, against the entries as they are now.

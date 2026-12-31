@@ -93,7 +93,7 @@ object MoneyAnswers {
             when (m.groupValues[4]) { "k", "thousand" -> v *= 1000; "lakh", "l" -> v *= 100_000 }
             val now = env.family.monthlyBudget
             return AppCommands.Result(
-                if (!env.isAdmin) "Only family admins can change the family budget. It is ${inr(now)} a month now."
+                if (!env.isAdmin) "Only family managers can change the family budget. It is ${inr(now)} a month now."
                 else "The family budget is ${inr(now)} a month now. Tap Set to make it ${inr(v)}; to undo, ask to set it back to ${inr(now)}.",
                 if (env.isAdmin) listOf(AiAction(kind = "budget", title = "Family monthly budget", amount = v, value = now.toString())) else emptyList()
             )

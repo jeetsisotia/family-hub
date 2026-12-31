@@ -1323,18 +1323,18 @@ def explore_search_aliases(c):
         c.expect("Transactions", wait=5)
         c.tap("Clear workspace search", exact=True)
         c.fill("Search workspaces", "BP", first_edit_ok=True)
-        c.expect("Vitals", wait=5)
+        c.expect("Health readings", wait=5)
         c.tap("Demo Family", exact=True)
         s = c.expect("Show in Personal", wait=5)
-        if s.find_actionable("Vitals"):
-            raise Fail("Personal-only Vitals is actionable in Family Explore", s)
+        if s.find_actionable("Health readings"):
+            raise Fail("Personal-only Health readings is actionable in Family Explore", s)
         c.tap("Show in Personal", exact=True)
-        s = c.expect("Vitals", wait=5)
-        if len(s.find_actionable("Vitals")) != 1:
+        s = c.expect("Health readings", wait=5)
+        if len(s.find_actionable("Health readings")) != 1:
             raise Fail("switching to Personal did not restore a unique actionable canonical result", s)
         c.tap("Clear workspace search", exact=True)
         c.expect("Clear workspace search", present=False, wait=5)
-        c.step("synonyms find canonical destinations, Family cannot open Personal Vitals, and clear restores the catalogue")
+        c.step("synonyms find canonical destinations, Family cannot open Personal Health readings, and clear restores the catalogue")
     finally:
         if c.screen().find("Personal", exact=True):
             c.tap("Personal", exact=True)

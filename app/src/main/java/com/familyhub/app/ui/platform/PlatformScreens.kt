@@ -144,7 +144,7 @@ fun ProfileHubScreen(env: AppEnv) {
                         Column(Modifier.weight(1f)) {
                             Text(env.profile.name.ifBlank { "You" }, fontWeight = FontWeight.Bold)
                             Text(env.profile.email, style = MaterialTheme.typography.bodySmall)
-                            Text(env.family.name + if (env.isAdmin) " · Admin" else "", style = MaterialTheme.typography.labelMedium)
+                            Text(env.family.name + if (env.isOwner) " · Owner" else if (env.isAdmin) " · Manager" else "", style = MaterialTheme.typography.labelMedium)
                         }
                     }
                 }
@@ -156,8 +156,8 @@ fun ProfileHubScreen(env: AppEnv) {
             }
             val rows = listOf(
                 Triple("families", "Families", Icons.Outlined.Groups), Triple("approvals", "Approvals", Icons.Outlined.PanTool),
-                Triple("ai_settings", "AI settings (Gemini)", Icons.Outlined.AutoAwesome), Triple("ai_providers", "AI providers (OpenAI, Claude)", Icons.Outlined.Hub),
-                Triple("ai_memory", "AI memory", Icons.Outlined.Psychology), Triple("model_lab", "Model lab", Icons.Outlined.Science), Triple("plugins", "Plugins", Icons.Outlined.Extension),
+                Triple("ai_settings", "AI settings (Gemini)", Icons.Outlined.AutoAwesome), Triple("ai_providers", "AI services (OpenAI, Claude)", Icons.Outlined.Hub),
+                Triple("ai_memory", "What SARAH remembers", Icons.Outlined.Psychology), Triple("model_lab", "Model lab", Icons.Outlined.Science), Triple("plugins", "Optional features", Icons.Outlined.Extension),
                 Triple("connectors", "Connected apps", Icons.Outlined.Link), Triple("privacy", "Privacy centre", Icons.Outlined.Security),
                 Triple("space_sharing", "Personal sharing", Icons.Outlined.Share), Triple("children", "Children & guardians", Icons.Outlined.ChildCare), Triple("data_tools", "Data & backup", Icons.Outlined.Backup),
                 Triple("arrange_home", "Arrange Home", Icons.Outlined.Dashboard), Triple("activity", "Family activity", Icons.Outlined.History),
@@ -202,9 +202,9 @@ fun PrivacyCentreScreen(env: AppEnv) {
             item {
                 GlassCard { Column(Modifier.padding(16.dp)) {
                     Text("What is connected", fontWeight = FontWeight.Bold)
-                    Text("AI providers: " + if (connected.isEmpty()) "none" else connected.joinToString { ProviderKeys.label(it) }, style = MaterialTheme.typography.bodyMedium)
+                    Text("AI services: " + if (connected.isEmpty()) "none" else connected.joinToString { ProviderKeys.label(it) }, style = MaterialTheme.typography.bodyMedium)
                     Text("Keys are encrypted with this phone's keystore and never uploaded, backed up or logged.", style = MaterialTheme.typography.bodySmall)
-                    Row { TextButton(onClick = { env.navigate("ai_providers") }) { Text("AI providers") }; TextButton(onClick = { env.navigate("connectors") }) { Text("Connected apps") } }
+                    Row { TextButton(onClick = { env.navigate("ai_providers") }) { Text("AI services") }; TextButton(onClick = { env.navigate("connectors") }) { Text("Connected apps") } }
                 } }
             }
             item {
@@ -440,7 +440,7 @@ fun AiProvidersScreen(env: AppEnv) {
     var fallback by remember(env.uid) { mutableStateOf(ProviderSettings.fallback(ctx)) }
     var consent by remember(env.uid) { mutableStateOf(ProviderSettings.consent(ctx)) }
     Column(Modifier.fillMaxSize()) {
-        ScreenTopBar("AI providers", env.onBack)
+        ScreenTopBar("AI services", env.onBack)
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             GlassCard(onClick = { env.navigate("ai_settings") }) { Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.AutoAwesome, null); Spacer(Modifier.width(12.dp))
