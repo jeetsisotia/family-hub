@@ -124,7 +124,7 @@ fun canEditMoney(env: AppEnv): Boolean {
 fun applyCategoryPlan(env: AppEnv, ctx: Context, plan: Recategorize.Plan, label: String, onDone: (Long?) -> Unit = {}) {
     if (plan.count == 0) { Toast.makeText(ctx, "Nothing to change.", Toast.LENGTH_SHORT).show(); onDone(null); return }
     if (!canEditMoney(env)) {
-        Toast.makeText(ctx, "Finance editing is turned off for you. Ask a family admin.", Toast.LENGTH_LONG).show()
+        Toast.makeText(ctx, "Finance editing is turned off for you. Ask a family manager.", Toast.LENGTH_LONG).show()
         onDone(null); return
     }
     val at = CategoryAudit.add(ctx, CategoryAudit.key(env.uid, env.familyId), label, plan)

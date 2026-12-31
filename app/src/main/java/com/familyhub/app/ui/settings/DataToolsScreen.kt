@@ -336,7 +336,7 @@ fun DataToolsScreen(env: AppEnv) {
                 message = "Reset done: ${plural(n, "entry", "entries")} deleted. Your backup file has everything that was there."
                 reload++
             } catch (e: Exception) {
-                message = "Reset stopped: ${e.message}. Only family admins can reset shared data."
+                message = "Reset stopped: ${e.message}. Only family managers can reset shared data."
             }
             busy = false
         }
@@ -816,7 +816,7 @@ fun DataToolsScreen(env: AppEnv) {
     askReset?.let { kind ->
         val what = when {
             kind == "finance" -> "all Finance entries (shared ones and your Only me ones)"
-            kind == "health" -> "your own health records (medicines, vitals, periods, habits, workouts, doctor records)"
+            kind == "health" -> "your own health records (medicines, health readings, periods, habits, workouts, doctor records)"
             kind == "mine" -> "all your Only me records in every section (money, health, notes, documents…); shared family data stays"
             kind.startsWith("kind:") -> "all ${com.familyhub.app.ui.modules.ModuleByRoute[kind.removePrefix("kind:")]?.title ?: "these"} entries (shared ones and your Only me ones)"
             else -> "everything shared in ${env.family.name} (your Only me records stay)"
@@ -881,7 +881,7 @@ fun DataToolsScreen(env: AppEnv) {
                         try {
                             val rows = deleted.filter { (_, r) -> mayPurge(r) }
                             purge(rows)
-                            message = if (rows.size == deleted.size) "Recently deleted is empty." else "Your own deleted entries are gone. Only an admin can remove shared ones."
+                            message = if (rows.size == deleted.size) "Recently deleted is empty." else "Your own deleted entries are gone. Only a manager can remove shared ones."
                         } catch (e: Exception) { message = "Could not empty it: ${e.message}" }
                         busy = false
                         reload++
@@ -907,7 +907,7 @@ fun DataToolsScreen(env: AppEnv) {
                 ToolCard(Icons.Outlined.CleaningServices, "Free up photo storage",
                     "Removes memory photo pieces that no memory uses any more (a memory deleted for good, or a photo whose " +
                         "upload stopped halfway). Photos of memories in Recently deleted are kept. " +
-                        if (env.isAdmin) "As an admin you clean the whole family's." else "Only the ones you added.") {
+                        if (env.isAdmin) "As a manager you clean the whole family's." else "Only the ones you added.") {
                     OutlinedButton(enabled = !busy, onClick = {
                         busy = true
                         scope.launch {
@@ -925,8 +925,8 @@ fun DataToolsScreen(env: AppEnv) {
             }
             item {
                 Text(
-                    if (env.isAdmin) "You are ${if (env.isOwner) "the Super Admin" else "a Family Admin"} of ${env.family.name}."
-                    else "Backups, restores, resets and deleting for good are done by ${env.family.name}'s admins.",
+                    if (env.isAdmin) "You are ${if (env.isOwner) "the family owner" else "a family manager"} of ${env.family.name}."
+                    else "Backups, restores, resets and deleting for good are done by ${env.family.name}'s managers.",
                     style = MaterialTheme.typography.bodyMedium
                 )
             }
@@ -962,7 +962,7 @@ fun DataToolsScreen(env: AppEnv) {
                     if (deleted.any { (_, r) -> mayPurge(r) }) TextButton(onClick = { confirmEmpty = true }) { Text("Empty", color = MaterialTheme.colorScheme.error) }
                 }
             }
-            if (deleted.isEmpty()) item { Text("Nothing here. Shared entries anyone deletes wait here until an admin removes them for good. Your own Only me entries wait here too, most of them for ${PrivateBin.DAYS} days, and only you see them.", style = MaterialTheme.typography.bodySmall) }
+            if (deleted.isEmpty()) item { Text("Nothing here. Shared entries anyone deletes wait here until a manager removes them for good. Your own Only me entries wait here too, most of them for ${PrivateBin.DAYS} days, and only you see them.", style = MaterialTheme.typography.bodySmall) }
             items(deleted.take(300)) { (c, r) ->
                 GlassCard(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
                     Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {

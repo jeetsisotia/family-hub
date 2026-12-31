@@ -231,7 +231,7 @@
           <div class="card stat"><div class="label">Entries</div><div class="big" id="mCount">0</div></div>
         </div>
         <details id="txReview" class="card">
-          <summary>Review transactions</summary>
+          <summary>Check for mistakes</summary>
           <button id="txReviewUndo" type="button" class="btn" hidden>Undo last duplicate removal</button>
           <p id="txReviewStatus" class="small muted" aria-live="polite"></p>
           <div id="txReviewGroups" class="stack"></div>
@@ -353,7 +353,7 @@
         <div class="module-shortcuts" data-record-group="family"></div>
         <div class="grid two hidden" aria-hidden="true">
           <div class="card"><h3 id="famName">Family</h3><ul id="memberList" class="list"></ul>
-            <p class="small muted">Approving new members, roles and section access are changed by a Family Admin in the app.</p></div>
+            <p class="small muted">Approving new members, roles and section access are changed by a family manager in the app.</p></div>
           <div class="card"><h3>Invite</h3><p class="small">Share this code; they enter it in SARAH AI → Join a family.</p>
             <div class="row"><code id="inviteCode" class="big-code">—</code><button class="btn" type="button" id="btnCopyInvite">Copy</button></div>
             <h3>Budget</h3><p id="famBudget" class="small"></p>
@@ -604,7 +604,7 @@
         <div class="card" data-settings-keywords="assistant ai provider gemini groq openrouter">
           <h3>Assistant</h3>
           <p class="small muted">Your key stays encrypted in this browser for your signed-in account. Saving a key alone does not enable cloud requests. Existing saved keys also need your confirmation below. Only free plans are offered; paid models are never used.</p>
-          <label class="row small" for="aiProvider">AI provider
+          <label class="row small" for="aiProvider">AI service
             <select id="aiProvider"><option value="gemini">Google Gemini (free tier)</option><option value="groq">Groq (free plan)</option><option value="openrouter">OpenRouter (free models only)</option></select></label>
           <div class="row wrap"><input id="geminiKey" type="password" placeholder="Gemini API key" aria-label="Gemini API key" autocomplete="off"><button class="btn" id="btnSaveKey">Save key and confirmation</button></div>
           <label class="row small"><input id="geminiFreeTierConfirmed" type="checkbox"><span id="aiConfirmText">I confirm this saved key's Gemini project uses the Free tier and has billing disabled.</span></label>
@@ -951,7 +951,7 @@
     </div>
   </dialog>
 
-  <script type="module" src="app.js?v=262"></script>
+  <script type="module" src="app.js?v=263"></script>
   <script type="module" src="luxury-ui.mjs?v=8"></script>
   <script type="module" src="signature-suite.mjs?v=4"></script>
   <script type="module" src="sarah-next.mjs?v=2"></script>

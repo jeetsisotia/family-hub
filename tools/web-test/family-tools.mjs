@@ -210,7 +210,7 @@ test("cached admin state and forged OWNER role do not authorize privileged actio
   const initial = base(); initial["families/home"].ownerUid = "bob";
   initial["families/home/members/alice"].role = "OWNER";
   const h = harness(initial); h.setState({ access: { admin: true, active: true, verified: true } });
-  await assert.rejects(h.execute({ kind: "budget", familyId: "home", monthlyBudget: 200 }), /Only a family admin/);
+  await assert.rejects(h.execute({ kind: "budget", familyId: "home", monthlyBudget: 200 }), /Only a family manager/);
   assert.equal(h.writes().length, 0);
 });
 test("family admins can edit budget/access but only authoritative owner can toggle admins", async () => {
@@ -227,7 +227,7 @@ test("self, owner, admin and pending target protections prevent accidental privi
   await assert.rejects(h.execute({ kind: "access", familyId: "home", memberUid: "alice", perms: {} }), /yourself/);
   await assert.rejects(h.execute({ kind: "admin", familyId: "home", memberUid: "carol", isAdmin: true }), /approved/);
   await h.execute({ kind: "admin", familyId: "home", memberUid: "bob", isAdmin: true });
-  await assert.rejects(h.execute({ kind: "remove", familyId: "home", memberUid: "bob" }), /remove admin access/);
+  await assert.rejects(h.execute({ kind: "remove", familyId: "home", memberUid: "bob" }), /remove manager access/);
   await h.execute({ kind: "admin", familyId: "home", memberUid: "bob", isAdmin: false });
   await h.execute({ kind: "remove", familyId: "home", memberUid: "bob", expectedStatus: "ACTIVE" }); assert.equal(h.docs.has("families/home/members/bob"), false);
   assert.equal(h.log.some((entry) => entry.path.startsWith("users/bob")), false, "other people's private profiles are not read or written");

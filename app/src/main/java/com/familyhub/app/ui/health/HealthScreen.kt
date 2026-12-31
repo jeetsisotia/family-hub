@@ -671,7 +671,7 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
             // Vitals
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    SectionTitle("Vitals", modifier = Modifier.weight(1f))
+                    SectionTitle("Health readings", modifier = Modifier.weight(1f))
                     TextButton(onClick = { env.navigate("vitals") }) { Text("Log") }
                 }
             }
@@ -862,7 +862,7 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
 
             item {
                 Text(
-                    "Health, medicine, period and vitals entries are \"Only me\" unless you choose Family. They are never sent to the AI assistant.",
+                    "Health, medicine and period entries and health readings are \"Only me\" unless you choose Family. They are never sent to the AI assistant.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
                 )

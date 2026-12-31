@@ -146,6 +146,8 @@ jobs:
           run "Chat mentions and attachments (chat-test)" $W/chat.jar
           (cd tools/nav-test && kotlinc $A/ui/navigation/RouteScopeRegistry.kt RouteScopeTest.kt -include-runtime -d $W/route-scope.jar 2>&1 | grep -v warning || true)
           run "Every page has one space, and the app's own start check passes (RouteScopeTest)" $W/route-scope.jar
+          (kotlinc tools/nav-test/PlainNamesTest.kt -include-runtime -d $W/plain-names.jar 2>&1 | grep -v warning || true)
+          run "One plain name for one thing on every screen (PlainNamesTest)" $W/plain-names.jar
           (cd tools/nav-test && kotlinc $A/ui/navigation/ActiveTab.kt ActiveTabTest.kt -include-runtime -d $W/nav.jar 2>&1 | grep -v warning || true)
           run "Highlighted bottom tab follows the page (nav-test)" $W/nav.jar
           (cd tools/chat-test && kotlinc $A/ui/chat/ChatEmojiLookup.kt EmojiSearchTest.kt -include-runtime -d $W/emojis.jar)

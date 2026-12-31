@@ -99,7 +99,7 @@ fun AppHealthScreen(env: AppEnv) {
     fun open(i: Intent) { runCatching { ctx.startActivity(i) } }
 
     Column(Modifier.fillMaxSize()) {
-        ScreenTopBar("App health", env.onBack)
+        ScreenTopBar("App status", env.onBack)
         LazyColumn(contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 100.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             item {
                 GroupedSection(title = "On this phone", footer = "This page only checks and explains. It never deletes anything.") {

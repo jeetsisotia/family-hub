@@ -50,7 +50,7 @@ export function mountFamilyPanel(container, adapter) {
       <div class="card"><h3>Join with an invite code</h3><form class="family-form" data-family="joinForm">
         <div class="grid two"><label>Invite code<input data-family="joinCode" maxlength="32" required placeholder="FH-…" autocomplete="off" autocapitalize="characters"></label>
         <label>Relationship<input data-family="joinRelation" maxlength="80" placeholder="Member" autocomplete="off"></label></div>
-        <p class="small muted">A family admin must approve your request before you can see shared records.</p><button type="submit" class="btn primary">Request to join</button>
+        <p class="small muted">A family manager must approve your request before you can see shared records.</p><button type="submit" class="btn primary">Request to join</button>
       </form></div>
     </div>
     <div class="card"><h3>Your families</h3><ul class="list family-list" data-family="families"></ul></div>
@@ -59,7 +59,7 @@ export function mountFamilyPanel(container, adapter) {
         <span class="family-code" data-family="code"></span><button type="button" class="btn" data-family="activateInvite">Activate invite code</button></div>
       <p class="small muted" data-family="familyAudit"></p>
     </div>
-    <div class="card" data-family="membersCard"><h3>Members &amp; access</h3><p class="small muted">Admins manage approval and section access. The owner appoints family admins.</p>
+    <div class="card" data-family="membersCard"><h3>Members &amp; access</h3><p class="small muted">Family managers approve members and choose section access. The family owner makes or removes managers.</p>
       <ul class="list family-list" data-family="members"></ul></div>
     <div class="grid two">
       <div class="card" data-family="budgetCard"><h3>Family budget</h3><form class="family-form" data-family="budgetForm">
@@ -154,14 +154,14 @@ export function mountFamilyPanel(container, adapter) {
     for (const entry of loaded?.families || []) known.set(entry.id, { ...known.get(entry.id), ...entry });
     $("families").innerHTML = [...known.values()].map((entry) => {
       const current = entry.id === state.familyId, pending = entry.member?.status === "PENDING_APPROVAL", own = entry.ownerUid === state.user?.uid;
-      return `<li><div><b>${esc(entry.name || "Family")}</b> ${current ? '<span class="pill">Selected</span>' : ""}<p class="small muted family-meta">${esc(entry.unavailable ? entry.error : entry.missing ? "This membership has ended." : pending ? "Waiting for admin approval" : own ? "You are the owner" : "Family membership")}</p></div>
+      return `<li><div><b>${esc(entry.name || "Family")}</b> ${current ? '<span class="pill">Selected</span>' : ""}<p class="small muted family-meta">${esc(entry.unavailable ? entry.error : entry.missing ? "This membership has ended." : pending ? "Waiting for manager approval" : own ? "You are the owner" : "Family membership")}</p></div>
         <div class="family-actions">${!current && !entry.missing && !entry.unavailable ? `<button type="button" class="btn" data-family-action="switch" data-family-id="${esc(entry.id)}">Open family</button>` : ""}
         ${!own && !entry.unavailable ? `<button type="button" class="btn" data-family-action="leave" data-family-id="${esc(entry.id)}">${entry.missing ? "Remove from list" : pending ? "Cancel request" : "Leave family"}</button>` : ""}</div></li>`;
     }).join("") || `<li class="muted">${loading ? "Checking your memberships…" : "Create a family or use an invite code to get started."}</li>`;
     $("selectedCard").classList.toggle("hidden", !family); $("membersCard").classList.toggle("hidden", !family); $("budgetCard").classList.toggle("hidden", !family || !active);
     $("selectedName").textContent = family?.name || "Family";
-    $("selectedStatus").textContent = owner ? "Owner" : admin ? "Family admin" : active ? "Member" : "Access pending";
-    $("membershipNote").textContent = active ? "Switching your active family also updates the Android app on this account." : "Shared records become available after an admin approves your membership and the server confirms access.";
+    $("selectedStatus").textContent = owner ? "Family owner" : admin ? "Family manager" : active ? "Member" : "Access pending";
+    $("membershipNote").textContent = active ? "Switching your active family also updates the Android app on this account." : "Shared records become available after a manager approves your membership and the server confirms access.";
     $("inviteRow").classList.toggle("hidden", !active); $("code").textContent = family?.inviteCode || "Not activated yet";
     $("activateInvite").classList.toggle("hidden", !admin);
     $("familyAudit").textContent = family ? [day(family.createdAt) && `Created ${day(family.createdAt)}`, day(family.updatedAt) && `Updated ${day(family.updatedAt)}`].filter(Boolean).join(" · ") : "";
@@ -170,17 +170,17 @@ export function mountFamilyPanel(container, adapter) {
       const self = member.key === state.user?.uid, memberOwner = member.key === family?.ownerUid, pending = member.status === "PENDING_APPROVAL";
       const manageable = admin && member.key && !self && !memberOwner && !member.isAdmin && member.role !== "OWNER";
       const action = (kind, label, extra = "") => `<button type="button" class="btn" data-member-action="${kind}" data-member-uid="${esc(member.key)}" ${extra}>${label}</button>`;
-      return `<li><div><b>${esc(member.name || "Family member")}${self ? " (you)" : ""}</b> <span class="pill">${memberOwner ? "Owner" : pending ? "Awaiting approval" : member.isAdmin ? "Admin" : "Member"}</span>
+      return `<li><div><b>${esc(member.name || "Family member")}${self ? " (you)" : ""}</b> <span class="pill">${memberOwner ? "Family owner" : pending ? "Awaiting approval" : member.isAdmin ? "Family manager" : "Member"}</span>
         <p class="small muted family-meta">${esc([member.relation, member.email].filter(Boolean).join(" · "))}</p>
-        <p class="small muted family-meta">${esc(memberOwner || member.isAdmin ? "Full admin access" : accessSummary(member.perms))}${day(member.joinedAt) ? ` · Joined ${esc(day(member.joinedAt))}` : ""}</p>
-        ${!member.key ? '<p class="small muted">This member identity needs an admin review.</p>' : ""}</div><div class="family-actions">
+        <p class="small muted family-meta">${esc(memberOwner || member.isAdmin ? "Full access" : accessSummary(member.perms))}${day(member.joinedAt) ? ` · Joined ${esc(day(member.joinedAt))}` : ""}</p>
+        ${!member.key ? '<p class="small muted">This member identity needs a manager review.</p>' : ""}</div><div class="family-actions">
         ${manageable && pending ? action("approve", "Approve") + action("remove", "Decline") : ""}
         ${manageable && !pending ? action("access", "Section access") + action("remove", "Remove member") : ""}
-        ${owner && member.key && !self && !memberOwner && member.status === "ACTIVE" ? action("admin", member.isAdmin ? "Remove admin access" : "Make family admin", `data-admin="${member.isAdmin ? "0" : "1"}"`) : ""}</div></li>`;
+        ${owner && member.key && !self && !memberOwner && member.status === "ACTIVE" ? action("admin", member.isAdmin ? "Remove manager access" : "Make family manager", `data-admin="${member.isAdmin ? "0" : "1"}"`) : ""}</div></li>`;
     }).join("") || '<li class="muted">Member cards are loading…</li>' : '<li class="muted">Your member directory is available after approval.</li>';
     const nextBudget = `${state.familyId}/${family?.monthlyBudget ?? ""}`;
     if (!budgetDirty && nextBudget !== budgetSignature) { $("monthlyBudget").value = Number.isFinite(Number(family?.monthlyBudget)) ? family.monthlyBudget : ""; budgetSignature = nextBudget; }
-    $("budgetNote").textContent = `${Number.isFinite(Number(family?.yearlyBudget)) ? `Yearly budget: ${money.format(family.yearlyBudget)}. ` : ""}${admin ? "Saving sets the yearly budget to twelve times the monthly amount." : "A family admin can update this budget."}`;
+    $("budgetNote").textContent = `${Number.isFinite(Number(family?.yearlyBudget)) ? `Yearly budget: ${money.format(family.yearlyBudget)}. ` : ""}${admin ? "Saving sets the yearly budget to twelve times the monthly amount." : "A family manager can update this budget."}`;
     const nextProfile = JSON.stringify([state.user?.uid, profile.displayName, profile.name, profile.photoData, profile.photoThumb, profile.sharePhoto]);
     if (!profileDirty && nextProfile !== profileSignature) {
       $("displayName").value = profile.displayName || profile.name || state.user?.name || state.user?.displayName || "";
@@ -218,14 +218,14 @@ export function mountFamilyPanel(container, adapter) {
     const button = event.target.closest("[data-family-action],[data-member-action]"); if (!button || !container.contains(button)) return;
     const state = adapter.getState(), familyId = button.dataset.familyId || state.familyId;
     if (button.dataset.familyAction === "switch") { void commit({ kind: "switch", familyId }); return; }
-    if (button.dataset.familyAction === "leave") { openEditor({ kind: "leave", familyId }, "Leave this family?", "Your private records remain yours. Family records stay with the family. Joining again will require admin approval.", "Leave family"); return; }
+    if (button.dataset.familyAction === "leave") { openEditor({ kind: "leave", familyId }, "Leave this family?", "Your private records remain yours. Family records stay with the family. Joining again will require manager approval.", "Leave family"); return; }
     const member = (state.members || []).find((entry) => uidFor(entry, familyId) === button.dataset.memberUid); if (!member) return;
     const kind = button.dataset.memberAction, intent = { kind, familyId, memberUid: button.dataset.memberUid,
       ...(kind === "remove" ? { expectedStatus: member.status } : {}), ...(kind === "access" ? { expectedPerms: { ...member.perms } } : {}) }, name = member.name || "this member";
-    if (kind === "access") openEditor(intent, `Access for ${name}`, "None hides the section. View allows reading. Full access allows changes. Admins always have full access.", "Save section access", member.perms);
+    if (kind === "access") openEditor(intent, `Access for ${name}`, "None hides the section. View allows reading. Full access allows changes. Managers always have full access.", "Save section access", member.perms);
     else if (kind === "approve") openEditor(intent, `Approve ${name}?`, "This person will receive access to your shared family records according to their section permissions.", "Approve member");
     else if (kind === "remove") openEditor(intent, member.status === "PENDING_APPROVAL" ? `Decline ${name}?` : `Remove ${name}?`, "Their private records remain their own. They can request to join again with the invite code.", member.status === "PENDING_APPROVAL" ? "Decline request" : "Remove member");
-    else if (kind === "admin") { intent.isAdmin = button.dataset.admin === "1"; openEditor(intent, intent.isAdmin ? `Make ${name} an admin?` : `Remove admin access for ${name}?`, intent.isAdmin ? "Family admins can approve members, manage section access and edit family settings. Only the owner appoints admins." : "Their saved section permissions will apply again. They remain a family member.", intent.isAdmin ? "Grant admin access" : "Remove admin access"); }
+    else if (kind === "admin") { intent.isAdmin = button.dataset.admin === "1"; openEditor(intent, intent.isAdmin ? `Make ${name} a manager?` : `Remove manager access for ${name}?`, intent.isAdmin ? "Family managers can approve members, manage section access and edit family settings. Only the owner appoints managers." : "Their saved section permissions will apply again. They remain a family member.", intent.isAdmin ? "Grant admin access" : "Remove manager access"); }
   });
   render();
   return { render, reset, refresh, destroy() { destroyed = true; reset(); listeners.forEach((remove) => remove()); container.replaceChildren(); delete container.dataset.familyPanel; } };

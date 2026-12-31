@@ -215,7 +215,7 @@ fun TaskCard(env: AppEnv, t: Task, mode: Mode) {
     }
 }
 
-private val BLOCKING_REASONS = setOf("Paused by the emergency stop", "This agent is turned off in Plugins")
+private val BLOCKING_REASONS = setOf("Paused by the emergency stop", "This agent is turned off in Optional features")
 
 private fun stateLabel(t: Task) = AgentLogic.status(t).label
 
@@ -279,7 +279,7 @@ private fun DoneInServiceCard(env: AppEnv, t: Task, s: AgentLogic.Step, mode: Mo
 private suspend fun runStep(ctx: Context, env: AppEnv, t: Task, s: AgentLogic.Step): String? {
     if (com.familyhub.app.core.platform.EmergencyStop.on.value) return "Paused by the emergency stop"
     val plugin = when (t.workflow) { "cab" -> "cab_agent"; "job" -> "job_agent"; "trip" -> "trip_agent"; else -> null }
-    if (plugin != null && !com.familyhub.app.core.platform.Plugins.enabled(ctx, plugin)) return "This agent is turned off in Plugins"
+    if (plugin != null && !com.familyhub.app.core.platform.Plugins.enabled(ctx, plugin)) return "This agent is turned off in Optional features"
     return when {
         s.kind == StepKind.PREPARE -> null
         s.kind == StepKind.OPEN_PAGE -> reopen(ctx, env, t)

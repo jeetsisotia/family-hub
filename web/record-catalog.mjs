@@ -600,7 +600,7 @@ export const RECORD_SPECS = {
   vital: {
     col: "items",
     title: "Vital reading",
-    moduleTitle: "Vitals",
+    moduleTitle: "Health readings",
     route: "vitals",
     group: "health",
     source: "app/src/main/java/com/familyhub/app/ui/modules/ModuleDefs.kt#VitalsModule",

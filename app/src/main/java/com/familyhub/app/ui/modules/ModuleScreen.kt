@@ -716,7 +716,7 @@ fun ModuleScreen(
         }
         if (viewOnly) com.familyhub.app.core.theme.GlassNotificationCard(
             title = "View only",
-            subtitle = "A Family Admin gave you view-only access to ${com.familyhub.app.family.Permissions.label(section ?: "")}.",
+            subtitle = "A family manager gave you view-only access to ${com.familyhub.app.family.Permissions.label(section ?: "")}.",
             modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp)
         )
         if (selected.isEmpty() && !viewOnly) GlassFloatingActionButton(
@@ -1811,7 +1811,7 @@ private fun FinanceShortcuts(onOpen: (String) -> Unit) {
 }
 
 
-private const val VIEW_ONLY_TEXT = "You have view-only access here. Ask a Family Admin if you need to make changes."
+private const val VIEW_ONLY_TEXT = "You have view-only access here. Ask a family manager if you need to make changes."
 
 /** Shown when a Family Admin set this section to None for the person. */
 @Composable
@@ -1827,7 +1827,7 @@ fun NoAccessScreen(title: String, onBack: (() -> Unit)?) {
             Spacer(modifier = Modifier.height(12.dp))
             Text("No access", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
             Text(
-                "A Family Admin has not given you access to $title. Ask them if you need it.",
+                "A family manager has not given you access to $title. Ask them if you need it.",
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
             )

@@ -43,7 +43,7 @@ export function smartDockCards(hour, hasDue, family, pinned, dismissed = [], has
   if (hasDue) cards.push({ id: "reminders", title: "Review reminders", reason: "Something is due soon", route: "records/reminder" });
   cards.push({ id: "calendar", title: "Open calendar", reason: agenda, route: "plan" });
   if (!family) cards.push({ id: "health", title: "Open Health", reason: "Review your daily activity", route: "health" });
-  cards.push({ id: "finance", title: "Open Money", reason: "Review transactions in this space", route: "money" });
+  cards.push({ id: "finance", title: "Open Money", reason: "See the transactions in this space", route: "money" });
   cards.push({ id: "assistant", title: "Ask SARAH", reason: "Get help with a question", route: "ai" });
   return cards.filter(card => !dismissed.includes(card.id))
     .sort((a, b) => Number(b.id === pinned) - Number(a.id === pinned));

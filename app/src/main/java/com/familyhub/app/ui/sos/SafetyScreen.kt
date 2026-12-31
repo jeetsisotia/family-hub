@@ -255,7 +255,7 @@ fun SafetyScreen(env: AppEnv) {
             item {
                 Hint(
                     "Updates at most once a minute while you move, and every 5 minutes when still. A notification stays " +
-                        "while sharing. Only the people you choose can see it, not admins. Old positions are not kept: " +
+                        "while sharing. Only the people you choose can see it, not managers. Old positions are not kept: " +
                         "the shared place is deleted when sharing stops."
                 )
             }

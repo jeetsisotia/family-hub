@@ -365,7 +365,7 @@ fun PluginsScreen(env: AppEnv) {
     val ctx = LocalContext.current
     var tick by remember { mutableIntStateOf(0) }
     Column(Modifier.fillMaxSize()) {
-        ScreenTopBar("Plugins", env.onBack)
+        ScreenTopBar("Optional features", env.onBack)
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item { Text("Everything that reaches outside SARAH AI or acts for you is a plugin with a declared list of what it may do. They are part of the signed app; no code is downloaded. Turn any off to stop it everywhere.",
                 style = MaterialTheme.typography.bodySmall) }

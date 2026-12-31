@@ -65,12 +65,12 @@ val LIBRARY: List<LibCategory> = listOf(
         LibItem("merchant_rules", "Category rules", Icons.Outlined.Rule),
         LibItem("import", "Import bank alerts", Icons.Outlined.MarkEmailRead),
         LibItem("statement_import", "Import statement", Icons.Outlined.Description),
-        LibItem("accuracy", "Accuracy check", Icons.Outlined.FactCheck)
+        LibItem("accuracy", "Check for mistakes", Icons.Outlined.FactCheck)
     )),
     LibCategory("Health", Color(0xFFB23A4E), listOf(
         LibItem("health_hub", "Health overview", Icons.Outlined.FavoriteBorder), LibItem("gym", "Gym", Icons.Outlined.FitnessCenter),
         LibItem("medicines", "Medicines", Icons.Outlined.Medication), LibItem("periods", "Periods", Icons.Outlined.WaterDrop),
-        LibItem("food", "Food diary", Icons.Outlined.Restaurant), LibItem("vitals", "Vitals", Icons.Outlined.MonitorHeart),
+        LibItem("food", "Food diary", Icons.Outlined.Restaurant), LibItem("vitals", "Health readings", Icons.Outlined.MonitorHeart),
         LibItem("workouts", "Workouts", Icons.Outlined.DirectionsRun), LibItem("health", "Doctors & records", Icons.Outlined.MedicalServices)
     )),
     LibCategory("Life", Color(0xFFB8893B), listOf(
@@ -363,7 +363,7 @@ fun YouScreen(env: AppEnv) {
                     Column(Modifier.weight(1f)) {
                         Text(env.profile.name.ifBlank { "You" }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                         Text(env.profile.email, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(env.family.name + if (env.isAdmin) " · Admin" else "", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                        Text(env.family.name + if (env.isOwner) " · Owner" else if (env.isAdmin) " · Manager" else "", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                     }
                     Icon(Icons.Outlined.ChevronRight, null)
                 }

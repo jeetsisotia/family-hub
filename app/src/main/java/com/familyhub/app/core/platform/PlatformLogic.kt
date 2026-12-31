@@ -59,7 +59,7 @@ object PermissionEngine {
         if (space.kind == SpaceKind.PERSONAL) {
             if (ownerUid != null && ownerUid != actor.uid) return Decision(false, Approver.NONE, "Personal records belong to their owner")
         } else {
-            if (op == Op.ADMIN && !actor.isAdmin) return Decision(false, Approver.NONE, "Only family admins can do this")
+            if (op == Op.ADMIN && !actor.isAdmin) return Decision(false, Approver.NONE, "Only family managers can do this")
             val lvl = level(actor.perms, section, actor.isAdmin)
             if (lvl == "none") return Decision(false, Approver.NONE, "No access to this section")
             if (op != Op.READ && op != Op.OPEN_EXTERNAL && lvl != "edit") return Decision(false, Approver.NONE, "View only")

@@ -188,7 +188,7 @@ fun AiHomeScreen(env: AppEnv) {
                     AssistChip(onClick = { photo() }, label = { Text("Photo") }, leadingIcon = { Icon(Icons.Outlined.PhotoCamera, null, Modifier.size(16.dp)) })
                     AssistChip(onClick = { document() }, label = { Text("Document or image") }, leadingIcon = { Icon(Icons.Outlined.AttachFile, null, Modifier.size(16.dp)) })
                 }
-                Text("Photos and files are sent only to the AI provider that answers this question, and are not saved. PDFs, images and text files up to 7 MB.",
+                Text("Photos and files are sent only to the AI service that answers this question, and are not saved. PDFs, images and text files up to 7 MB.",
                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -236,8 +236,8 @@ fun AiHomeScreen(env: AppEnv) {
         }
         Text("AI tools", fontWeight = FontWeight.Bold)
         listOf(
-            Triple("approvals", "Approvals", Icons.Outlined.PanTool), Triple("ai_memory", "AI memory", Icons.Outlined.Psychology),
-            Triple("model_lab", "Model lab", Icons.Outlined.Science), Triple("ai_providers", "AI providers", Icons.Outlined.Hub),
+            Triple("approvals", "Approvals", Icons.Outlined.PanTool), Triple("ai_memory", "What SARAH remembers", Icons.Outlined.Psychology),
+            Triple("model_lab", "Model lab", Icons.Outlined.Science), Triple("ai_providers", "AI services", Icons.Outlined.Hub),
             Triple("connectors", "Connected apps", Icons.Outlined.Link), Triple("automations", "Automations", Icons.Outlined.Schedule)
         ).chunked(2).forEach { pair ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
