@@ -2552,6 +2552,45 @@ def own_goals(c):
         c.rest("DELETE", path)
 
 
+def own_week(c):
+    """The week card counts the person's own workouts up to today; the newest reading is never one dated in the future."""
+    now, day = int(time.time() * 1000), 86_400_000
+    fam, own = f"families/{FAMILY}/items/", f"users/{UID}/items/"
+    base = {"isDeleted": False, "updatedAt": now, "createdAt": now, "createdByUid": UID}
+    walk = {**base, "type": "workout", "activity": "Walk", "_private": False, "dateMillis": now - 60_000}
+    temp = {**base, "type": "vital", "kind": "QA temperature", "memberName": "Demo User", "_private": True}
+    seeds = {fam + "qa_w_mine": {**walk, "minutes": 20, "minutesText": "20 min"},
+             fam + "qa_w_asha": {**walk, "minutes": 31, "minutesText": "31 min", "memberName": "Asha", "createdByUid": "asha"},
+             own + "qa_w_future": {**walk, "minutes": 47, "minutesText": "47 min", "_private": True, "dateMillis": now + 3 * day},
+             own + "qa_v_past": {**temp, "value": "98.1 F", "dateMillis": now - 60_000},
+             own + "qa_v_future": {**temp, "value": "101.9 F", "dateMillis": now + 5 * day}}
+
+    def week():
+        c.launch("health_hub", extra=AUTH + LIVE_MODULES)
+        s, hits = c.find_scrolling(r"\d+ active minutes • \d+ workouts?", swipes=25)
+        if not hits:
+            raise Fail("the week card was not found", s)
+        c.step("week card: " + hits[0]["text"])
+        return tuple(int(n) for n in re.findall(r"\d+", hits[0]["text"]))
+    try:
+        for path in seeds:
+            c.rest("DELETE", path)
+        minutes, count = week()
+        for path, fields in seeds.items():
+            if c.rest("PATCH", path, fields) != 200:
+                raise Fail(f"harness: could not seed {path}")
+        after = week()
+        if after != (minutes + 20, count + 1):
+            raise Fail(f"only my own 20 minutes should be added to {minutes} and {count}, the card shows {after}", c.screen())
+        s, hits = c.find_scrolling(r"98\.1 F", swipes=25)
+        if not hits or s.has("101.9 F"):
+            raise Fail("the newest reading should be 98.1 F, not the one dated in five days", s)
+        c.snap("newest readings"); c.step("own shared workout counted; Asha's and the future one not; future reading not shown as newest")
+    finally:
+        for path in seeds:
+            c.rest("DELETE", path)
+
+
 def restore_fixture(kind):
     def run(c):
         """Restore from a synthetic backup file through the real Restore screen (picker answered by the debug registry)."""
@@ -2829,6 +2868,7 @@ FIXTURES = [
     ("fixture_vital_typo", "Health", vital_typo),
     ("fixture_health_sentence", "Health", health_sentence),
     ("fixture_own_goals", "Health", own_goals),
+    ("fixture_own_week", "Health", own_week),
     ("fixture_gym_kept", "Health", gym_kept),
     ("fixture_private_recently_deleted", "Life", private_recently_deleted),
     ("fixture_restore_same", "Life", restore_fixture("same")),
