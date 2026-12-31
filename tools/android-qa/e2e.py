@@ -2264,6 +2264,7 @@ def own_goals(c):
         c.expect("Sleep goal: 7 h a night", wait=5)
         c.expect("Sleep goal reached on 1 of 7 days", wait=8); c.snap("sleep goal")
         c.tap_scrolling("Set a goal for active minutes", swipes=6, wait=2); c.tap("100", exact=True); c.tap("Save", exact=True, wait=2)
+        c.find_scrolling("Active minutes goal: 100 a week")   # the new goal adds a line, which can push its button below the screen
         c.expect("Active minutes goal: 100 a week", wait=5)
         for label in ("Sleep goal: 7 h a night", "Active minutes goal: 100 a week"):
             c.tap_scrolling(label, swipes=4, wait=2); c.tap("Remove goal", exact=True, wait=2)
