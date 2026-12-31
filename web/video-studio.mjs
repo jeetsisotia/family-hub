@@ -5171,12 +5171,14 @@ function samePicture97(a,b,w,h){
 }
 async function recordOffline52(plan,mime,signal,onProgress){
   const report={read:0,compared:0,average:0,worst:0,why:null,ms:performance.now()};
-  try{return await recordExact97(plan,mime,signal,onProgress,!plan.reverse93?report:null);}
+  const make=async read=>(await import('./video-offline-export.mjs')).encodeAgain132(()=>recordExact97(plan,mime,signal,onProgress,read),{signal,again:()=>{
+    onProgress?.(0);status('This browser stopped while making the video. Starting once more from the beginning. Keep this page open.');}});
+  try{return await make(!plan.reverse93?report:null);}
   catch(error){
     // Nothing made from pictures that turned out different may stay.
     if(error?.differs97!==true||signal.aborted)throw error;
     onProgress?.(0);status('Checking found a different picture. Starting again the careful way. Keep this page open.');
-    return await recordExact97(plan,mime,signal,onProgress,null);
+    return await make(null);
   }finally{report.ms=Math.round(performance.now()-report.ms);try{performance.clearMarks('pictures97');performance.mark('pictures97',{detail:report});}catch{}}
 }
 async function recordExact97(plan,mime,signal,onProgress,report){

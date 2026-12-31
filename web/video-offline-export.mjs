@@ -319,6 +319,13 @@ async function storedMatrix93(config,description,Encoder,Frame,Decoder=globalThi
   }catch{return null;}
   finally{frame?.close();out?.close();for(const x of [encoder,decoder])try{x?.close();}catch{}c.width=c.height=1;}
 }
+// W132: Safari's own video encoder sometimes gives up in the middle ("Encoding task
+// did not complete"). Nothing of that try is used: everything is made once more from
+// the first picture, with every check. A second time it is a failure like any other.
+const stopped132=e=>{if(e&&typeof e==='object'&&(e.name==='EncodingError'||e.name==='OperationError'))try{e.encoder132=true;}catch{}return e;};
+export async function encodeAgain132(run,{signal,again=()=>{}}={}){
+  try{return await run();}catch(e){if(e?.encoder132!==true||signal?.aborted)throw e;again(e);return await run();}
+}
 export async function encodeOffline52(plan,{format,hardware,signal,draw,onProgress=()=>{},Encoder=globalThis.VideoEncoder,Frame=globalThis.VideoFrame,audio=null,sink=null}){
   const frames=frameSchedule52(plan),limit=plan.recordingByteLimit??maxBytes(plan),audioBytes=audio?validateAudio53(plan,audio,format).total:0;check(signal);
   let config=await bounded(supportedEncoder52(plan,format,hardware,Encoder),signal);if(!config||typeof Frame!=='function')throw new Error('No compatible WebCodecs video encoder for these settings.');
@@ -332,7 +339,7 @@ export async function encodeOffline52(plan,{format,hardware,signal,draw,onProgre
   const codec=format==='mp4'?'avc':config.codec==='vp8'?'vp8':'vp9';
   const tone=await readsLighter93()?toneFix93(plan.width,plan.height):null;check(signal);
   let failure=null,description=null,total=0,isKey=null,color=null;const packets=[];
-  const encoder=new Encoder({error:e=>{failure=e;},output:(chunk,meta)=>{try{if(failure)return;color??=meta?.decoderConfig?.colorSpace??null;const desc=meta?.decoderConfig?.description;if(desc&&format==='mp4'){const a=new Uint8Array(desc instanceof ArrayBuffer?desc:desc.buffer,desc.byteOffset??0,desc.byteLength);if(description&&(a.length!==description.length||a.some((v,i)=>v!==description[i])))throw new Error('Encoder changed AVC configuration.');description=a.slice();}
+  const encoder=new Encoder({error:e=>{failure??=stopped132(e);},output:(chunk,meta)=>{try{if(failure)return;color??=meta?.decoderConfig?.colorSpace??null;const desc=meta?.decoderConfig?.description;if(desc&&format==='mp4'){const a=new Uint8Array(desc instanceof ArrayBuffer?desc:desc.buffer,desc.byteOffset??0,desc.byteLength);if(description&&(a.length!==description.length||a.some((v,i)=>v!==description[i])))throw new Error('Encoder changed AVC configuration.');description=a.slice();}
     // Some native encoders round rational timestamps by a microsecond.
     // Require one in-order packet per scheduled frame; normalize only
     // sub-frame rounding, never missing, duplicate or reordered frames.
@@ -343,17 +350,18 @@ export async function encodeOffline52(plan,{format,hardware,signal,draw,onProgre
     if(codec==='avc'&&!description)throw new Error('Missing AVC decoder configuration.');
     isKey??=keyReader84(codec,description);packets.push({timestamp:expected,key:isKey(data),size:data.length,at:total-data.length});sink.append(new Blob([data]));
   }catch(e){failure=e;}}});
+  const rest=()=>bounded(encoder.flush(),signal).catch(e=>{throw failure??stopped132(e);});
   try{
     encoder.configure(config);
     for(const [i,f] of frames.entries()){
       check(signal);if(failure)throw failure;
       const drawn=await draw(f);check(signal);const canvas=tone?tone.apply(drawn):drawn,frame=new Frame(canvas,{timestamp:f.timestamp,duration:f.duration});
       try{encoder.encode(frame,{keyFrame:f.key});}finally{frame.close();}
-      if(encoder.encodeQueueSize>=8)await bounded(encoder.flush(),signal);if(failure)throw failure;
+      if(encoder.encodeQueueSize>=8)await rest();if(failure)throw failure;
       // Let storage catch up, so pending video never piles up in memory.
       if(sink?.pendingChunks>=8)await bounded(sink.tail,signal);if(failure)throw failure;onProgress((i+1)/frames.length*.95);
     }
-    await bounded(encoder.flush(),signal);check(signal);if(failure)throw failure;
+    await rest();check(signal);if(failure)throw failure;
     // Label an MP4 only when the browser's word and the stored picture agree.
     let label=full&&color?{...color,fullRange:true}:null;
     if(format==='mp4'&&color&&h264SaysColour93(description)===false){
