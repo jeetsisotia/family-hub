@@ -166,27 +166,48 @@ fun MerchantCategoryReview(
                     else -> {
                         val showRows = mode != Mode.ONLY_THIS && rows.isNotEmpty()
                         // Measure the footer first. Options, filters and transactions share one scroll area.
-                        LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
+                        // fill = false keeps short reviews compact. The weight must stay: without it the list is measured
+                        // before the buttons and can push them off a short screen or behind the keyboard.
+                        LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false)) {
                             item {
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text("Use \"$category\" for $name?", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                                     Text(when {
-                                        rows.isEmpty() -> "No other $name transactions."
+                                        rows.isEmpty() -> "No other $name transactions were found. Only this transaction can be changed."
                                         else -> "${rows.size} other $name transaction${if (rows.size == 1) "" else "s"}: ${rows.count { it.uncategorised }} without a category, " +
                                             "${rows.count { it.alreadyCorrect }} already $category, ${rows.count { it.manual && !it.alreadyCorrect }} with a category you chose."
                                     }, style = MaterialTheme.typography.bodySmall)
                                     if (originalSaved) Text("This transaction is already saved as $category.", style = MaterialTheme.typography.labelSmall)
-                                    Column {
-                                        listOf(Mode.ONLY_THIS to "Only this transaction", Mode.UNCATEGORISED to "All uncategorised from $name",
-                                            Mode.ALL_ELIGIBLE to "All eligible from $name (keeps the ones you chose)", Mode.SELECTED to "Let me pick").forEach { (m, l) ->
-                                            Row(Modifier.fillMaxWidth().clickable { mode = m; selected = MerchantRecategorize.defaultSelection(rows, m) }, verticalAlignment = Alignment.CenterVertically) {
-                                                RadioButton(selected = mode == m, onClick = { mode = m; selected = MerchantRecategorize.defaultSelection(rows, m) }); Text(l, style = MaterialTheme.typography.bodyMedium)
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        if (rows.isEmpty()) {
+                                            Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                                                Text("Only this transaction can be changed.", style = MaterialTheme.typography.bodyMedium)
+                                            }
+                                        } else {
+                                            Text("Which transactions should use $category?", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                                            val choices = listOf(
+                                                Triple(Mode.ONLY_THIS, "Just this one", "Change only the transaction you opened."),
+                                                Triple(Mode.UNCATEGORISED, "Transactions without a category", "Change only matching transactions that do not have a category yet."),
+                                                Triple(Mode.ALL_ELIGIBLE, "All matching transactions", "Also change automatic categories. Categories you chose stay as they are."),
+                                                Triple(Mode.SELECTED, "Let me choose", "Pick exactly which transactions to change.")
+                                            )
+                                            choices.forEach { (m, label, help) ->
+                                                Row(Modifier.fillMaxWidth().clickable { mode = m; selected = MerchantRecategorize.defaultSelection(rows, m) }.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                    RadioButton(selected = mode == m, onClick = { mode = m; selected = MerchantRecategorize.defaultSelection(rows, m) })
+                                                    Column(Modifier.weight(1f)) {
+                                                        Text(label, style = MaterialTheme.typography.bodyMedium)
+                                                        Text(help, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                    }
+                                                }
                                             }
                                         }
                                     }
-                                    if (canRemember) Row(Modifier.fillMaxWidth().clickable { rememberRule = !rememberRule }, verticalAlignment = Alignment.CenterVertically) {
-                                        Checkbox(checked = rememberRule, onCheckedChange = { rememberRule = it })
-                                        Text("Remember $category for new $name transactions from SMS and statements", style = MaterialTheme.typography.bodySmall)
+                                    if (canRemember) Column {
+                                        Row(Modifier.fillMaxWidth().clickable { rememberRule = !rememberRule }, verticalAlignment = Alignment.CenterVertically) {
+                                            Checkbox(checked = rememberRule, onCheckedChange = { rememberRule = it })
+                                            Text("Automatically use $category for future $name transactions", style = MaterialTheme.typography.bodySmall)
+                                        }
+                                        Text("You can change this later in Category rules.", Modifier.padding(start = 48.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                     if (showRows) {
                                         GlassInputField(value = query, onValueChange = { query = it.take(40) }, singleLine = true, label = { Text("Search these transactions") }, modifier = Modifier.fillMaxWidth())
@@ -242,7 +263,7 @@ fun MerchantCategoryReview(
                                 reviewed = p
                                 stage = "confirm"
                             }) {
-                                Text(if (p.count == 0) "Remember only" else "Review and apply (${p.count})")
+                                Text(if (p.count == 0) "Save for future transactions" else "Review and apply (${p.count})")
                             }
                             TextButton(onClick = onDone) { Text(if (originalSaved) "Done" else "Cancel") }
                         }
@@ -261,7 +282,7 @@ fun MerchantCategoryReview(
                 if (stale) Text("These transactions have changed. Close this review and reopen it to see the latest details.")
                 else if (p.count > 0 && !sync.online) Text("Reconnect to check and apply these changes.")
                 else Text((if (p.count > 0) "${p.count} transaction${if (p.count == 1) "" else "s"} will be checked online before changing to $category. Only the category changes; amounts, dates, accounts and links stay the same. " else "") +
-                    (if (canRemember && rememberRule) "New $name transactions will start as $category." else ""))
+                    (if (canRemember && rememberRule) "Future $name transactions will be categorised as $category automatically." else ""))
             },
             confirmButton = {
                 if (stale) TextButton(onClick = onDone) { Text("Close review") }
@@ -269,7 +290,7 @@ fun MerchantCategoryReview(
                     if (stage != "confirm") return@TextButton
                     if (canRemember && rememberRule) onRemember(merchant, category)
                     if (p.count == 0) { onDone() } else start(p.changes)
-                }) { Text("Apply", fontWeight = FontWeight.Bold) }
+                }) { Text(if (p.count == 0) "Save rule" else "Apply", fontWeight = FontWeight.Bold) }
             },
             dismissButton = { TextButton(onClick = { stage = "choose" }) { Text("Back") } }
         )

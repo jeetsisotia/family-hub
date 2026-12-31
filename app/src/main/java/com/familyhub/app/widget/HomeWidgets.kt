@@ -99,11 +99,15 @@ object HomeWidgets {
         refresh(ctx)
     }
 
-    /** Scope transition or process restart: old summaries are not carried into a new proof lifetime. */
+    /** An account or family that is no longer trusted loses its summary. A new process or a lost connection keeps it. */
     fun refreshForScopeChange(ctx: Context) = CallSessions.withNotificationLock {
-        val edit = prefs(ctx).edit()
-        SUMMARY.forEach { edit.remove(it) }
-        edit.apply()
+        val p = prefs(ctx)
+        val uid = signedInUid()
+        if (!WidgetPrivacy.canShow(p.getString(OWNER, null), p.getString(FAMILY, null), uid, uid?.let { CallSessions.trustedFamilyId(it) })) {
+            val edit = p.edit()
+            SUMMARY.forEach { edit.remove(it) }
+            edit.apply()
+        }
         refresh(ctx)
     }
 
@@ -116,7 +120,7 @@ object HomeWidgets {
     fun render(ctx: Context, m: AppWidgetManager, id: Int, shopping: Boolean) = CallSessions.withNotificationLock {
         val p = prefs(ctx)
         val uid = signedInUid()
-        val verifiedFamily = uid?.let { CallSessions.notificationFamilyId(it) }
+        val verifiedFamily = uid?.let { CallSessions.trustedFamilyId(it) }
         val permitted = WidgetPrivacy.canShow(p.getString(OWNER, null), p.getString(FAMILY, null), uid, verifiedFamily)
         val head = (if (permitted) p.getString(if (shopping) "shopHead" else "overviewHead", null) else null)
             ?: "Open SARAH AI"
@@ -124,7 +128,7 @@ object HomeWidgets {
         val v = RemoteViews(ctx.packageName, R.layout.widget_family)
         v.setTextViewText(R.id.widget_title, if (shopping) "Shopping" else com.familyhub.app.core.brand.Brand.NAME)
         val stillCurrent = permitted && signedInUid() == uid && uid != null &&
-            CallSessions.notificationFamilyId(uid) == verifiedFamily
+            CallSessions.trustedFamilyId(uid) == verifiedFamily
         v.setTextViewText(R.id.widget_head, if (stillCurrent) head else "Open SARAH AI")
         v.setTextViewText(R.id.widget_body, if (stillCurrent) body else "")
         v.setViewVisibility(R.id.widget_body, if (!stillCurrent || body.isBlank()) View.GONE else View.VISIBLE)
