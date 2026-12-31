@@ -3440,3 +3440,35 @@ export function uprightFrame86(frame,video,matrix,iso){
 }
 
 export {drawOriented93,reversePull93} from './video-turn-reverse.mjs';
+
+// W115: the export screen in plain words.
+// The same project saved without any sound. The edit itself is never changed.
+// Volume 0 with no other sound setting needs no mixing, so it works wherever
+// the picture alone can be saved.
+export function withoutSound115(p){
+  const next={...p,clips:p.clips.map(c=>{const clip={...c,volume:0};delete clip.audio;return clip;})};delete next.audioTracks;return next;
+}
+// What each size really gives for this project. A size that adds nothing over
+// the one below it is marked, so nobody waits for a larger file for no gain.
+export function sizeChoices115(p){
+  let below=0;
+  return ['compact','balanced','standard','fullhd','uhd'].map(id=>{
+    const f=p.clips.length?fileSize93(p,id):null,area=f?f.width*f.height:0,more=!f||area>below;below=Math.max(below,area);
+    return {id,width:f?.width??0,height:f?.height??0,more};
+  });
+}
+export function exportSay115(choice,sound=true){
+  if(choice?.mode==='original')return 'Nothing is edited, so your own file is saved as it is, in full quality.';
+  const p=choice?.plan;if(!p)return '';
+  const mb=(p.videoBitrate+p.audioBitrate)*p.duration/8/1048576,s=Math.round(p.duration);
+  return [p.width+' × '+p.height,(p.fps??30)+' pictures a second',/webm/.test(choice.mime)?'WebM':'MP4',Math.floor(s/60)+':'+String(s%60).padStart(2,'0'),'up to about '+(mb<10?Math.max(.1,mb).toFixed(1):Math.round(mb))+' MB',...(sound&&!(p.offline52&&!p.offlineAudio53)?[]:['no sound'])].join(' · ');
+}
+// Messages name the choices as this screen names them.
+const PLAIN115=[
+  [/Choose Real-time with audio/g,'Choose Automatic in More export choices, Expert settings'],[/Real-time with audio/g,'Automatic'],
+  [/Offline WebCodecs \(mixed audio\)/g,'Picture by picture, with sound'],[/Offline WebCodecs is/g,'Saving picture by picture is'],
+  [/Choose Browser-managed/g,'Set Encoder to Any in Expert settings'],[/select Always encode/g,'choose Make a new file'],
+  [/Set the format to/g,'Set File type to'],[/Choose an offline engine under Export settings/g,'Choose Picture by picture in More export choices, Expert settings'],
+  [/This render engine/g,'This way of saving'],[/real-time export/g,'export']
+];
+export function plainExport115(text){return PLAIN115.reduce((t,[from,to])=>t.replace(from,to),String(text));}

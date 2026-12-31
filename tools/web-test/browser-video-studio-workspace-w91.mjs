@@ -19,7 +19,7 @@ const server=createServer(async(req,res)=>{
 });
 const files=['one','two','three'].map(n=>join(temp,n+'.mp4'));let failed=0;
 // The new workspace gives this section a plainer title; it must still be there.
-const RENAMED={'SUMMARY:Advanced export & queue':'SUMMARY:More export choices'};
+const RENAMED={'SUMMARY:Export diagnostics':'SUMMARY:Technical details','SUMMARY:Advanced export & queue':'SUMMARY:More export choices'};
 const controls=page=>page.evaluate(()=>[...document.querySelectorAll('button,select,input,textarea,summary,a')].map(e=>e.id||e.tagName+':'+e.textContent.trim().replace(/^(Automatic saving):.*/,'$1').slice(0,60)));
 const off=page=>page.evaluate(()=>[...document.querySelectorAll('button[id],select[id],input[id],textarea[id]')].filter(e=>e.matches(':disabled')).map(e=>e.id).sort());
 try{

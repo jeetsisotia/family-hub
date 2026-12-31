@@ -230,3 +230,25 @@ html[data-studio=new]{--bg:#0b0b12;--panel:#15151f;--input:#1e1c2b;--border:#343
 @media(any-pointer:coarse){[data-studio=new] .calm112 input[type=range]{pointer-events:none;}}
 [data-studio=new] .saved91{width:100%;justify-content:center;margin-top:8px;}
 [data-studio=new] .saved91[hidden]{display:none;}
+/* Export: size, smoothness and sound first, then what will be saved. */
+[data-studio=new] .twin115{position:absolute!important;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;}
+[data-studio=new] .exportcard91{position:relative;}
+[data-studio=new] .exportcard91 h2{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);}[data-studio=new] .exportcard91 h3{margin:0 0 -4px;font-size:14px;color:var(--muted);font-weight:600;}
+[data-studio=new] .pick115{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px;}
+[data-studio=new] .pick115 button{min-width:0;min-height:52px;padding:4px 0;flex-direction:column;align-items:center;justify-content:center;gap:1px;background:var(--panel);border-color:var(--border);}
+[data-studio=new] .pick115 b{font-size:15px;}[data-studio=new] .pick115 span{font-size:12px;color:var(--muted);font-weight:500;}
+[data-studio=new] .pick115 button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);}
+[data-studio=new] .pick115 button[aria-pressed=true] span{color:inherit;}
+[data-studio=new] #exportSoundRow115{display:flex;align-items:center;justify-content:space-between;min-height:48px;padding:0 12px;border:1px solid var(--border);border-radius:14px;background:var(--panel);font-weight:600;}
+[data-studio=new] #exportSoundRow115 input{appearance:none;-webkit-appearance:none;order:2;flex:none;width:48px;height:28px;margin:0;border-radius:14px;border:1px solid var(--muted);background:var(--input);position:relative;cursor:pointer;}
+[data-studio=new] #exportSoundRow115 input::before{content:"";position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:50%;background:var(--muted);}
+[data-studio=new] #exportSoundRow115 input:checked{background:var(--accent);border-color:var(--accent);}
+[data-studio=new] #exportSoundRow115 input:checked::before{left:23px;background:var(--accent-ink);}
+[data-studio=new] #exportSoundRow115 input:disabled{opacity:.5;}
+[data-studio=new] .say115{margin:0;font-size:14px;line-height:1.4;color:var(--muted);}[data-studio=new] .say115:empty{display:none;}
+[data-studio=new] .file115{display:grid;gap:10px;margin-top:10px;}
+[data-studio=new] .part115{margin-top:10px;}[data-studio=new] .part115>:not(summary){margin-top:8px;}
+/* The save button stays in reach while the choices scroll behind it. */
+[data-studio=new] #exportCard91 #export{position:sticky;bottom:-10px;z-index:2;box-shadow:0 0 0 8px var(--bg),0 16px 0 8px var(--bg);}
+[data-studio=new] .both115{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;}[data-studio=new] .both115 #exportSoundRow115{min-height:52px;gap:8px;padding:0 10px;}
+[data-studio=new] #exportCard91 #export.loose115{position:static;box-shadow:none;}
