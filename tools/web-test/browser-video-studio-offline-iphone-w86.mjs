@@ -64,6 +64,8 @@ try{
        if(c.engine==='offline'){await page.locator('#exportEngine52').selectOption('offline-audio');await page.locator('#exportFormat51').selectOption(can.format);}
        else await page.locator('#exportEngine52').selectOption('realtime');
        await page.locator('#export:not([disabled])').click();
+       const t0=Date.now(),log=[],watch=setInterval(()=>page.evaluate(()=>document.querySelector('#progress').value+' '+document.querySelector('#status').textContent.slice(0,40)).then(x=>log.push(((Date.now()-t0)/1000).toFixed(0)+'s:'+x)).catch(()=>{}),3000);
+       await page.locator('#download').waitFor({timeout:150000}).catch(()=>{});clearInterval(watch);console.log('TIME',what,((Date.now()-t0)/1000).toFixed(1),'s',Date.now()-t0>45000?JSON.stringify(log):'');
        try{await page.locator('#download').waitFor({timeout:60000});}catch(error){throw Error(what+' export failed: '+await page.locator('#status').textContent(),{cause:error});}
        await logExportPath82(page,what);
        const [download]=await Promise.all([page.waitForEvent('download'),page.locator('#download').click()]);
