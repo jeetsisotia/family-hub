@@ -71,7 +71,7 @@ object VitalsTrend {
     fun formQuestion(kind: String, text: String): String? {
         val key = kind.trim().lowercase()
         if (key.isEmpty() || key == "other" || parse(key, text) != null) return null
-        val wanted = if (key == "blood pressure") "two numbers like 120/80, the larger first" else "one number"
+        val wanted = if (key == "blood pressure") "two numbers like 120/80, the larger first" else if (key == "sleep (hours)") "one number like 7.5" else "one number"
         return "\"${text.trim()}\" does not look like a $kind reading ($wanted), so it would not show in your trends. Correct it, or tap Save again to keep it as typed."
     }
 

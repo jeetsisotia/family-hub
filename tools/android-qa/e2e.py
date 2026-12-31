@@ -655,6 +655,74 @@ def finance_private_isolation(c):
     c.step("visible in Personal (once)")
 
 
+def private_recently_deleted(c):
+    """An 'Only me' entry that is deleted waits in Recently deleted, comes back exactly as it was, and can be removed for good.
+    A section moves the entry to the private bin; Finance keeps it and marks it."""
+    now = int(time.time() * 1000)
+    common = {"isDeleted": False, "createdByUid": UID, "createdAt": now, "updatedAt": now, "dateMillis": now, "visibility": "Only me", "memberName": "Demo User"}
+    entries = {("items", "qa_bin_soup"): {"type": "food", "title": "QA Bin Soup", "meal": "Lunch", "kcal": 210.0, "notes": "with salt", **common},
+               ("expenses", "qa_bin_tea"): {"type": "EXPENSE", "title": "QA Bin Tea", "category": "Other", "amountInr": 35.5, "paymentMethod": "UPI", "isPaid": True, "memberUid": UID, **common}}
+    stored = lambda col, i: next((d for d in c.db(col, "private", strict=True) if d["_id"] == i), None)
+    waiting = lambda: [d["_id"] for d in c.db_path(f"users/{UID}/deleted")]
+
+    def near(row, label):
+        """Tap the button on the same row as this title."""
+        s, hits = c.find_scrolling(re.escape(row), swipes=15)
+        if not hits:
+            raise Fail(f"'{row}' is not in Recently deleted", s)
+        time.sleep(1); s = c.screen()
+        y = s.center(next(n for n in s.nodes if n["text"] == row))[1]
+        if y > 1900:                # at the lower edge its buttons are not on the screen yet
+            adb("shell", "input", "swipe", "540", "1800", "540", "1100", "500"); time.sleep(1.5); s = c.screen()
+            y = s.center(next(n for n in s.nodes if n["text"] == row))[1]
+        buttons = [n for n in s.nodes if (n["text"] == label or n["desc"] == label) and abs(s.center(n)[1] - y) < 90]
+        if not buttons:
+            raise Fail(f"no '{label}' beside '{row}'", s)
+        x, y = s.center(buttons[0]); adb("shell", "input", "tap", str(x), str(y)); time.sleep(3)
+
+    def delete(col, title):
+        if col == "expenses":
+            c.launch("finance", extra=AUTH); c.space(False)
+            c.tap_scrolling(title, swipes=15, wait=2)
+        else:
+            c.launch("food", extra=AUTH + LIVE_MODULES)
+            if len([d for d in c.db("items") if d.get("type") == "food" and d.get("isDeleted") not in (True, "true")]) != 1:
+                raise Fail("harness: another food entry is in the test database")
+            c.expect(title, wait=10)
+        c.tap_scrolling("Delete"); c.expect("Delete this entry?", wait=5); c.wait_stable("Delete"); c.snap("delete question")
+        c.tap("Delete", exact=True, nth=-1, wait=3)
+
+    try:
+        for (col, i), fields in entries.items():
+            if c.rest("PATCH", f"users/{UID}/{col}/{i}", fields) != 200:
+                raise Fail("harness: could not seed the entry")
+        for (col, i), fields in [e for e in entries.items() if e[0][0] == "items"]:
+            before, title = stored(col, i), fields["title"]
+            delete(col, title)
+            wait_until(lambda: stored(col, i) is None and waiting() == [f"{col}__{i}"], 20, f"{title}: not moved to the private bin (waiting: {waiting()})", c)
+            c.step(f"{title}: gone from its section, one private copy waits")
+            c.launch("data_tools", extra=AUTH); near(title, "Restore")
+            wait_until(lambda: stored(col, i) == before and not waiting(), 20, f"{title}: did not come back exactly as it was: {stored(col, i)} instead of {before}", c)
+            c.step(f"{title}: restored exactly as it was, nothing left waiting")
+        # The Finance page keeps the entry and marks it; it is listed and restored on the same page.
+        delete("expenses", "QA Bin Tea")
+        wait_until(lambda: (stored("expenses", "qa_bin_tea") or {}).get("isDeleted") in (True, "true") and not waiting(), 20, "the Finance page did not mark the entry deleted", c)
+        if abs(int(float(stored("expenses", "qa_bin_tea").get("deletedAt") or 0)) - int(time.time() * 1000)) > 3600_000:
+            raise Fail("the Finance page stored no moment of deletion")
+        c.launch("data_tools", extra=AUTH); near("QA Bin Tea", "Restore")
+        wait_until(lambda: (stored("expenses", "qa_bin_tea") or {}).get("isDeleted") in (False, "false"), 20, "an entry deleted on the Finance page did not come back", c)
+        c.step("QA Bin Tea: deleted on the Finance page and restored")
+        delete("items", "QA Bin Soup")
+        wait_until(lambda: waiting() == ["items__qa_bin_soup"], 20, "the second delete did not reach the bin", c)
+        c.launch("data_tools", extra=AUTH); near("QA Bin Soup", "Delete for good"); c.expect("Delete for good?", wait=5)
+        c.tap("Delete for good", exact=True, nth=-1, wait=3)
+        wait_until(lambda: not waiting() and stored("items", "qa_bin_soup") is None, 20, "delete for good left something behind", c)
+        c.step("deleted for good: nothing left in the section or the bin")
+    finally:
+        for col, i in entries:
+            c.rest("DELETE", f"users/{UID}/{col}/{i}"); c.rest("DELETE", f"users/{UID}/deleted/{col}__{i}")
+
+
 def finance_view_only(c):
     """Permissions: view-only Family Finance cannot be changed; saving a Personal entry is allowed."""
     # DemoStore populates both scopes when launched against an empty emulator database. A cold
@@ -2191,6 +2259,11 @@ def food_barcode(c):
             c.snap("no answer"); c.step("NOT CHECKED: Open Food Facts did not answer from this runner; only the checks before the request ran")
             return
         c.snap("found"); c.expect("Data from Open Food Facts")
+        # Turning the phone keeps the product and does not ask the service again.
+        adb("shell", "settings", "put", "system", "accelerometer_rotation", "0")
+        adb("shell", "settings", "put", "system", "user_rotation", "1"); time.sleep(4)
+        adb("shell", "settings", "put", "system", "user_rotation", "0"); time.sleep(4)
+        c.expect("How much you ate", wait=6); c.snap("after turning")
         if mine():
             raise Fail("saved before Add was tapped")
         per100 = next((int(m.group(1)) for n in c.screen().nodes for m in [re.match(r"(\d+) kcal in 100", n["text"] or "")] if m), None)
@@ -2202,6 +2275,7 @@ def food_barcode(c):
         if per100 is not None and abs(float(d.get("kcal") or -10) - per100 * 2) > 2:
             raise Fail(f"the calories are not those of 200: {d.get('kcal')} for {per100} in 100")
     finally:
+        adb("shell", "settings", "put", "system", "user_rotation", "0")
         wipe()
 
 
@@ -2233,6 +2307,53 @@ def workout_log_form(c):
         c.step(f"active minutes this week {before} -> {after}")
     finally:
         wipe()
+
+
+def gym_kept(c):
+    """A gym workout going on survives going back and the end of the app; "22,5" is 22.5 kg; a set can be taken out; saved once, private."""
+    mine = lambda: [d for d in c.db("items") if d["_id"].startswith("gym_")]
+    wipe = lambda: [c.rest("DELETE", f"{'users/' + UID if d['_scope'] == 'private' else 'families/' + FAMILY}/items/{d['_id']}") for d in mine()]
+    wipe(); adb("shell", "run-as", PKG, "rm", "-rf", "no_backup/gym")
+    try:
+        c.launch("gym", extra=AUTH + LIVE_MODULES); c.tap("Plans", exact=True); c.tap("Push", exact=True, wait=2)
+        c.fill("kg", "22,5"); c.fill("Reps", "8"); c.tap("Log set", exact=True, wait=2); c.expect("Set 1: 22.5 kg")
+        c.tap("Log set", exact=True, wait=2); c.expect("Set 2: 22.5 kg"); c.snap("two sets")
+        c.tap("Remove set 2 of Bench press", exact=True, wait=2); c.expect("Set 2: 22.5 kg", present=False)
+        adb("shell", "input", "keyevent", "KEYCODE_BACK"); time.sleep(2)
+        c.expect("Unfinished workout"); c.expect("Push, 1 set, started")
+        c.launch("gym", extra=AUTH + LIVE_MODULES); c.expect("Unfinished workout", wait=6); c.snap("after the app ended")
+        if mine():
+            raise Fail("saved before Finish was tapped")
+        # Another plan does not replace it without a question.
+        c.tap("Plans", exact=True); c.tap("Start an empty workout", exact=True, wait=2); c.expect("You have an unfinished workout")
+        # The card has a button of the same name behind the box.
+        c.tap("Go on with it", exact=True, wait=2, nth=len(c.screen().find("Go on with it", True, True) or c.screen().find("Go on with it", True)) - 1)
+        c.expect("Set 1: 22.5 kg"); c.tap_scrolling("Finish and save", swipes=8, wait=3)
+        wait_until(lambda: len(mine()) == 1, 20, "the workout was not saved exactly once", c)
+        d = mine()[0]; c.step(f"saved: {json.dumps({k: d.get(k) for k in ('activity', 'minutes', 'notes', 'gymSets', 'volumeKg', '_scope')})}")
+        # A list comes in the database's own form: each value under the name of its type.
+        s = [{k: next(iter(v.values())) for k, v in x["mapValue"]["fields"].items()} for x in (d.get("gymSets") or {}).get("values", [])]
+        if d["_scope"] != "private" or len(s) != 1 or float(s[0]["weight"]) != 22.5 or int(s[0]["reps"]) != 8 or float(d.get("volumeKg") or 0) != 180:
+            raise Fail("the saved workout is not what was logged, or not private")
+        c.expect("Unfinished workout", present=False, wait=6)
+        c.launch("gym", extra=AUTH + LIVE_MODULES); c.expect("Unfinished workout", present=False, wait=6)
+        # Saved without signal, then one more set: when the signal is back, the later set is still there.
+        wipe(); c.tap("Plans", exact=True); c.tap("Push", exact=True, wait=2)
+        c.fill("kg", "30"); c.fill("Reps", "5"); c.tap("Log set", exact=True, wait=2); c.expect("Set 1: 30 kg")
+        c.net("down"); c.tap_scrolling("Finish and save", swipes=8, wait=9); c.find_scrolling("No connection yet.*"); c.expect("No connection yet", wait=8); c.snap("saved without signal")
+        if mine():
+            raise Fail("the server has the workout although the network is down (test setup wrong)")
+        adb("shell", "input", "keyevent", "KEYCODE_BACK"); time.sleep(2)
+        c.tap("Go on with it", exact=True, wait=2); c.tap("Log set", exact=True, wait=2); c.expect("Set 2: 30 kg")
+        c.net("forward")
+        sets = lambda: len((mine()[0].get("gymSets") or {}).get("values", [])) if len(mine()) == 1 else -1
+        wait_until(lambda: sets() == 1, 90, "the workout saved without signal never arrived", c); time.sleep(3)
+        c.expect("Set 2: 30 kg"); c.snap("signal is back")
+        c.tap_scrolling("Finish and save", swipes=8, wait=3)
+        wait_until(lambda: sets() == 2, 30, "the set logged after the first save was lost, or saved as another workout", c)
+        c.expect("Unfinished workout", present=False, wait=6); c.step("one workout with both sets")
+    finally:
+        c.net("forward"); wipe(); adb("shell", "run-as", PKG, "rm", "-rf", "no_backup/gym")
 
 
 def appointment_form(c):
@@ -2572,6 +2693,8 @@ FIXTURES = [
     ("fixture_appointment", "Health", appointment_form),
     ("fixture_vital_typo", "Health", vital_typo),
     ("fixture_own_goals", "Health", own_goals),
+    ("fixture_gym_kept", "Health", gym_kept),
+    ("fixture_private_recently_deleted", "Life", private_recently_deleted),
     ("fixture_restore_same", "Life", restore_fixture("same")),
     ("fixture_restore_same_v4", "Life", restore_fixture("same_v4")),
     ("fixture_restore_other_family", "Life", restore_fixture("other")),

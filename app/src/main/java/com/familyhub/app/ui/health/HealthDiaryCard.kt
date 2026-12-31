@@ -100,7 +100,7 @@ internal fun HealthDiaryCard(env: AppEnv, records: List<Rec>, zone: ZoneId) {
             title = { Text("Delete this entry?") },
             text = { Text("${whenText(e.at, zone)}: ${e.text}. It cannot be brought back.") },
             confirmButton = {
-                TextButton(enabled = !saving, onClick = { record(e)?.let { r -> write("Deleted") { env.repo.deleteScoped(env.familyId, env.uid, "items", r) } } ?: run { removing = null; editing = null } }) { Text("Delete") }
+                TextButton(enabled = !saving, onClick = { record(e)?.let { r -> write("Deleted") { env.repo.deleteScoped(env.familyId, env.uid, "items", r, keep = false) } } ?: run { removing = null; editing = null } }) { Text("Delete") }
             },
             dismissButton = { TextButton(onClick = { removing = null }) { Text("Keep") } }
         )

@@ -278,7 +278,7 @@ fun PeriodScreen(env: AppEnv) {
                 TextButton(onClick = {
                     confirmDelete = null
                     scope.launch {
-                        try { env.repo.deleteScoped(env.familyId, env.uid, "items", r); Toast.makeText(context, "Period deleted", Toast.LENGTH_SHORT).show() }
+                        try { env.repo.deleteScoped(env.familyId, env.uid, "items", r, keep = false); Toast.makeText(context, "Period deleted", Toast.LENGTH_SHORT).show() }
                         catch (e: Exception) { Toast.makeText(context, "Could not delete. Check the internet.", Toast.LENGTH_SHORT).show() }
                     }
                 }) { Text("Delete") }

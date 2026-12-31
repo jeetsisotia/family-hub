@@ -5,7 +5,7 @@ import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc, updateDoc, getDocs, collection, query, where, orderBy, onSnapshot } from 'firebase/firestore';
+import { doc, getDoc, setDoc, updateDoc, getDocs, collection, query, where, orderBy, onSnapshot, deleteDoc } from 'firebase/firestore';
 
 const F = 'fam1';
 const items = `families/${F}/items`;
@@ -118,4 +118,18 @@ test('a waiting member, another account and a signed-out visitor get nothing', a
     await assertFails(getDoc(doc(db, `${items}/lab1`)));
     await assertFails(getDocs(query(collection(db, items), where('type', '==', 'medicine'))));
   }
+});
+
+test('Recently deleted of an Only me entry: only its owner, not even a family admin', async () => {
+  const path = 'users/carer/deleted/items__own1';
+  const copy = { collection: 'items', id: 'own1', deletedAt: 1766534400000, record: { ...lab, title: 'Private result' } };
+  await assertSucceeds(setDoc(doc(as('carer'), path), copy));
+  await assertSucceeds(getDocs(query(collection(as('carer'), 'users/carer/deleted'), where('deletedAt', '<', 1866534400000))));
+  for (const uid of ['owner', 'viewer', 'stranger']) {
+    await assertFails(getDoc(doc(as(uid), path)));
+    await assertFails(getDocs(collection(as(uid), 'users/carer/deleted')));
+    await assertFails(setDoc(doc(as(uid), path), copy));
+    await assertFails(deleteDoc(doc(as(uid), path)));
+  }
+  await assertSucceeds(deleteDoc(doc(as('carer'), path)));
 });

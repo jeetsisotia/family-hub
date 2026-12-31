@@ -1041,7 +1041,7 @@ export function vitalQuestion(kind, value) {
     else if (bp) ok = a >= 40 && a <= 300 && b >= 20 && b <= 200 && b < a;
     else if (key === "sleep (hours)") ok = a <= 24;
   }
-  return ok ? null : `"${text}" does not look like a ${kind} reading (${bp ? "two numbers like 120/80, the larger first" : "one number"}), so it would not show in your trends. Correct it, or tap Save again to keep it as typed.`;
+  return ok ? null : `"${text}" does not look like a ${kind} reading (${bp ? "two numbers like 120/80, the larger first" : key === "sleep (hours)" ? "one number like 7.5" : "one number"}), so it would not show in your trends. Correct it, or tap Save again to keep it as typed.`;
 }
 
 export const isDiaryRecord = (row) => row?.type === "health" && String(row.category ?? "").trim() === "Diary";

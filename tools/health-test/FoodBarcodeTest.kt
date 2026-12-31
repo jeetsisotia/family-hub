@@ -37,6 +37,10 @@ fun main() {
     check(Regex("asciiDigits\\(\\)").findAll(ui).count() == 3, "Hindi digits work in every field")
     check("Only the barcode number is sent" in ui && "Data from Open Food Facts" in ui, "said and credited")
 
+    check(Regex("by remember \\{").findAll(ui).count() == 1 && "var busy by remember {" in ui, "turning the phone keeps all but the running lookup")
+    val screen = File("app/src/main/java/com/familyhub/app/ui/modules/ModuleScreen.kt").readText()
+    check("if (canAdd) com.familyhub.app.ui.health.FoodBarcodeButton" in screen && "canAdd = !viewOnly" in screen, "hidden for view-only, like the + button")
+
     println("FoodBarcode: $n checks, $fails failures")
     if (fails == 0) println("ALL PASSED") else kotlin.system.exitProcess(1)
 }

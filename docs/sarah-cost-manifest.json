@@ -271,18 +271,20 @@
       "id": "android-food-barcode",
       "name": "Packaged food by barcode (Open Food Facts)",
       "surfaces": [
-        "android"
+        "android",
+        "pwa"
       ],
       "status": "verified_zero",
       "billing_required": false,
       "payment_method_required": false,
       "free_limits": "No key or account. Official limit 100 product reads a minute for each user.",
-      "expected_usage": "Only when a person scans or types a barcode in the food diary: a few calls a day.",
-      "hard_stop": "No account or key exists, so nothing can be billed; the app also refuses more than 30 calls a minute and says it could not reach the service.",
+      "expected_usage": "Only when a person scans (phone) or types a barcode in the food diary: a few calls a day.",
+      "hard_stop": "No account or key exists, so nothing can be billed; the phone app also refuses more than 30 calls a minute, the web makes one call for each tap; both say they could not reach the service.",
       "fallback": "Add the food by hand.",
       "evidence": [
         "app/src/main/java/com/familyhub/app/core/connectors/FreeData.kt",
         "app/src/main/java/com/familyhub/app/ui/health/FoodBarcodeAdd.kt",
+        "web/food-barcode.mjs",
         "https://openfoodfacts.github.io/documentation/docs/Product-Opener/api/",
         "https://world.openfoodfacts.org/terms-of-use"
       ],
@@ -290,7 +292,7 @@
       "paid_fallback": false,
       "last_reviewed": "2026-12-27",
       "scope": "One product read by barcode number. No photos, no sign-in, nothing written to the service.",
-      "source_sdk": "HttpURLConnection in FreeData.kt with an identifying User-Agent; Google code scanner already in the app.",
+      "source_sdk": "HttpURLConnection in FreeData.kt with an identifying User-Agent; browser fetch in food-barcode.mjs; Google code scanner already in the app.",
       "license_or_terms": "Open Database License; credited with a link on the product dialog and in the saved note. Owner agreed on 27 December 2026 to sending barcode numbers."
     },
     {

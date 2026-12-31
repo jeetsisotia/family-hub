@@ -149,7 +149,7 @@ internal fun RouteScreen(env: AppEnv, onClose: () -> Unit) {
         val logged = r?.takeIf { RouteRecorder.inLog(ctx, it) }
         if (!RouteRecorder.delete(ctx, env.uid)) { problem = "The route could not be deleted. Try again."; return }
         if (logged != null) env.scope.launch {
-            try { env.repo.deleteScoped(env.familyId, env.uid, "items", mapOf("id" to "route_${logged.id}", "_private" to true)) }
+            try { env.repo.deleteScoped(env.familyId, env.uid, "items", mapOf("id" to "route_${logged.id}", "_private" to true), keep = false) }
             catch (e: CancellationException) { throw e }
             catch (e: Exception) { Toast.makeText(ctx, "It is still in your workouts: ${e.message}", Toast.LENGTH_LONG).show() }
         }
