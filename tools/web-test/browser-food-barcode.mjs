@@ -55,6 +55,8 @@ try {
     await page.locator("#recFields summary").click();
     await page.fill("#foodCode", "3017620422004"); await page.click("#foodLook");
     assert.match(await says.innerText(), /not a complete barcode/); assert.equal(asked.length, 0, "a wrong number asks for nothing");
+    await page.fill("#foodCode", "B08VTCXVQY"); await page.click("#foodLook");
+    assert.match(await says.innerText(), /B08VTCXVQY is the shop's own label/); assert.equal(asked.length, 0, "a shop label is not sent");
     answer = "down"; await page.fill("#foodCode", "3017620422003"); await page.press("#foodCode", "Enter");
     await page.waitForFunction(() => /Could not reach/.test(document.querySelector("#foodSays").textContent));
     assert.equal(await page.locator("#recDialog").isVisible(), true, "Enter looks up, it does not save");

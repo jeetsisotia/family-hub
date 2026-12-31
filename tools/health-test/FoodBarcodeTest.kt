@@ -35,6 +35,15 @@ fun main() {
     check("p.optString(" !in client, "an empty field must not become the word null")
     val ui = File("app/src/main/java/com/familyhub/app/ui/health/FoodBarcodeAdd.kt").readText()
     check(Regex("asciiDigits\\(\\)").findAll(ui).count() == 3, "Hindi digits work in every field")
+    // The owner's packet of grapes, 31 December 2026: Amazon's label code, which the scanner passed over without a word.
+    check(FoodBarcode.code("B08VTCXVQY") == null && FoodBarcode.shopLabel("B08VTCXVQY") == "B08VTCXVQY", "a shop label is told apart")
+    check(FoodBarcode.shopLabel("3017620422003") == null && FoodBarcode.shopLabel("30 17") == null && FoodBarcode.shopLabel("") == null, "digits are not a shop label")
+    check(FoodBarcode.shopLabel("A\u001dB" + "x".repeat(60))?.let { it.length == 40 && it.startsWith("AB") } == true, "shown cleaned and short")
+    check(FoodBarcode.fromUpcE("04252614") == "042100005264", "short code written out (4 and 5 to 9)")
+    check(FoodBarcode.fromUpcE("01234505") == "012000003455" && FoodBarcode.fromUpcE("01234531") == "012300000451", "short code written out (0 to 2, and 3)")
+    check(FoodBarcode.fromUpcE("04252615") == null && FoodBarcode.fromUpcE("24252614") == null && FoodBarcode.fromUpcE("0425") == null, "a wrong short code is refused")
+    check("Barcode.FORMAT_CODE_128" in ui && "FORMAT_QR" !in ui, "shop labels are read; a QR code beside the bars does not get in the way")
+    check("No barcode? Add by hand" in ui && "if (!byHand) kcalTyped" in ui, "by hand from the same box, and typed calories stay")
     check("Only the barcode number is sent" in ui && "Data from Open Food Facts" in ui, "said and credited")
 
     check(Regex("by remember \\{").findAll(ui).count() == 1 && "var busy by remember {" in ui, "turning the phone keeps all but the running lookup")
