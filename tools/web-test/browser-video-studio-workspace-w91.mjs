@@ -117,7 +117,7 @@ try{
    // 4. The same edit in both layouts gives the same project.
    const edit=async(p,isNew)=>{if(isNew){await openTool(p,'edit');}
      await p.locator('#clips button').nth(1).evaluate(b=>b.click());await p.waitForFunction(()=>document.querySelectorAll('#clips button')[1].getAttribute('aria-pressed')==='true');
-     if(isNew)await p.locator('#chips91 button',{hasText:'Trim'}).click();await p.locator('#end').fill('2');await p.locator('#trim').click();
+     if(isNew)await p.locator('#chips91 button',{hasText:'Trim'}).click();await p.locator('#end').fill('2');if(isNew){await p.locator('#end').blur();await p.waitForFunction(()=>/2\.0/.test(document.querySelectorAll('.clip-range')[1].textContent));}else await p.locator('#trim').click();
      if(isNew){await p.locator('#chips91 button',{hasText:'Speed'}).click();}await p.locator('#clipSpeed').selectOption('2');
      await p.waitForFunction(()=>/2×/.test(document.querySelectorAll('.clip-range')[1].textContent));return p.locator('.clip-range').allTextContents();};
    assert.deepEqual(await edit(page,true),await edit(old.page,false),'same edit, same project');

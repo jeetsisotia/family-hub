@@ -290,12 +290,26 @@ const ATONCE124=[
   ['audioApplyTrack','audioOffset audioStart audioEnd audioVolume audioTrackFadeIn audioTrackFadeOut audioTrackMute'],['audioApplyMix','audioPan audioFadeInCurve audioFadeOutCurve'],
   ['visualLayerApply','visualLayerStart visualLayerEnd visualLayerX visualLayerY visualLayerScale visualLayerRotation visualLayerOpacity visualLayerMotion visualLayerMotionDuration visualLayerMediaStart visualLayerLoop visualLayerVisible'],
   ['fx58Apply','fx58Order fx58Finish fx58Opacity'],['fxRefine','fxFeather fxExpand fxInvert'],['fxTemporalApply','fxTemporal'],['fxEnhanceApply','fxDenoise fxSharpen fxUpscale'],
-  ['fxRestoreApply','fxMotionBlur fxMotionAngle fxMotionTrack fxRolling fxNoiseLuma fxNoiseChroma']
+  ['fxRestoreApply','fxMotionBlur fxMotionAngle fxMotionTrack fxRolling fxNoiseLuma fxNoiseChroma'],
+  // W128: the exact cut, the finer cuts, sound quality, masks and all colour panels.
+  ['trim','start end'],['applySlip','slipStart'],['applyRoll','rollOffset'],['applySlide','slideOffset'],['audioProcessApply','audioEQ audioCompress'],['mediaBinApply61','mediaBinName61'],
+  ['fxApply','fxMask fxBackground fxX fxY fxWidth fxHeight fxKeyColor fxBgColor fxTolerance fxSoftness fxBlur fxImage'],
+  ['fxColorApply','fxColorLook fxColorMix fxColorGain0 fxColorGain1 fxColorGain2 fxColorOffset0 fxColorOffset1 fxColorOffset2'],
+  ['fx48Apply','fx48Secondary fx48Invert fx48Hue fx48Width fx48Soft fx48SatMin fx48SatMax fx48LumMin fx48LumMax fx48Shift fx48Saturation fx48Lightness fx48Skin fx48SkinHue fx48Grain fx48GrainSize fx48Vignette fx48Radius fx48Feather fx48Curve0 fx48Curve1 fx48Curve2 fx48Curve3 fx48Curve4 fx48WheelHue fx48WheelTint fx48WheelLift','fx48CurveReset fx48WheelReset','fx48CurvePlot fx48WheelPlot'],
+  ['fx49Apply','fx49Enabled fx49Mix fx49Exposure fx49Sat fx49Gain0 fx49Gain1 fx49Gain2 fx49Offset0 fx49Offset1 fx49Offset2 fx49Selective fx49Hue fx49Width fx49SatMin fx49Soft fx49Region fx49X fx49Y fx49Rx fx49Ry fx49Feather'],
+  ['fx50Apply','fx50Exposure fx50Balance fx50Look fx50Mix']
 ];
+const CAPTION128='textCueKind textCueText textCueLanguage60 textCueDirection60 textCueStart textCueEnd textCueFont textCueSize textCueColor textCueBackground textCueBackgroundOpacity textCueBold textCueAlign textCuePosition textCueAnimation textCueFree textCueX textCueY textCueHighlight';
 function atOnce124(){
-  for(const [id,names] of ATONCE124){const go=$(id);if(!go)continue;go.dataset.atonce124='';
-    // After the page's own work on the same change, such as the length that comes with a transition.
-    for(const name of names.split(' '))$(name)?.addEventListener('change',()=>setTimeout(function keep(left=30){if(!go.disabled)go.click();else if(left)setTimeout(keep,100,left-1);}));}
+  // After the page's own work on the same change, such as the length that comes with a transition.
+  const soon=(go,fits=()=>true)=>()=>setTimeout(function keep(left=30){if(!fits())return;if(!go.disabled)go.click();else if(left)setTimeout(keep,100,left-1);});
+  const on=(names,type,run)=>{for(const name of names?.split(' ')??[])$(name)?.addEventListener(type,run);};
+  for(const [id,names,taps,plots] of ATONCE124){const go=$(id);if(!go)continue;go.dataset.atonce124='';
+    on(names,'change',soon(go));on(taps,'click',soon(go));on(plots,'pointerup',soon(go));on(plots,'keyup',soon(go));}
+  // A caption that exists changes at once; a new one is added with one tap when its words are ready.
+  const add=$('textCueApply'),cues=$('textCueList');if(!add||!cues)return;const one=()=>!!cues.value,run=soon(add,one);
+  on(CAPTION128,'change',run);on('applyTextTemplate textCueSetStart textCueSetEnd','click',run);$('textCueMotion')?.closest('details,section')?.addEventListener('change',e=>{if(/^textCueMotion/.test(e.target.id))run();});
+  const face=()=>{add.toggleAttribute('data-atonce124',one());add.textContent=one()?'Apply text':'Add this text';};face();new MutationObserver(face).observe(cues,{childList:true});cues.addEventListener('change',()=>setTimeout(face));$('textCueNew')?.addEventListener('click',()=>setTimeout(face));
 }
 // W127: templates for the whole video, with words for the beginning and the end.
 function templateCard(editor){

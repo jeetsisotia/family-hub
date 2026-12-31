@@ -6115,7 +6115,7 @@ function initColor49(){
   $('fx49Add').onclick=()=>{const v=editorCore.newColorLayer49(uuid());saveStack49([...layers49(),v],'Color layer added.',v.id);};
   $('fx49Delete').onclick=()=>saveStack49(layers49().filter(v=>v.id!==selectedColor49),'Color layer removed.',null);
   for(const [id,step] of [['fx49Up',-1],['fx49Down',1]])$(id).onclick=()=>{const list=[...layers49()],i=list.findIndex(v=>v.id===selectedColor49),j=i+step;if(i>=0&&j>=0&&j<list.length){[list[i],list[j]]=[list[j],list[i]];saveStack49(list,'Color layers reordered.');}};
-  $('fx49Apply').onclick=()=>updateLayer49(readLayer49,'Layer settings saved. Keyframes override animated values.');
+  $('fx49Apply').onclick=()=>updateLayer49(readLayer49,$('fx49Keys')?.options.length>1?'Layer settings saved. Keyframes override animated values.':'Layer settings saved.');
   $('fx49Track').onclick=()=>{const a=currentEffectsAnalysis();if(a?.result.points.length)updateLayer49(v=>{const q=readLayer49(v);return {...q,mask:{...q.mask,region:true,points:a.result.points}};},'Layer tracking saved. Review the tracked region.');};
   $('fx49Untrack').onclick=()=>updateLayer49(v=>({...v,mask:{...v.mask,points:[]}}),'Layer tracking removed.');
   $('fx49Keys').onchange=()=>{const v=active49(),key=v?.keys.find(k=>String(k.time)===$('fx49Keys').value);if(key){showValues49(key);const c=current();if(key.time>=c.start&&key.time<c.end){previewStop();player.currentTime=key.time;}}syncEffectsUI();};
