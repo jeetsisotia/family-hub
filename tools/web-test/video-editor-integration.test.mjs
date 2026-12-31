@@ -475,10 +475,15 @@ test('recorder accepts verified advancing frames and rejects incomplete or inter
 test('preview caches a fixed canvas per immutable project, including mixed tone clips',async()=>{
  const {runInNewContext}=await import('node:vm'),m=await import('../../web/video-editor-core.mjs'),script=file('video-studio.mjs');
  let p=m.addClip(m.addClip(m.newProject(),{id:'a',name:'landscape',type:'video/mp4',size:100,duration:2,width:1920,height:1080},'a'),{id:'b',name:'portrait',type:'video/mp4',size:100,duration:2,width:1080,height:1920},'b');
- const canvas={width:0,height:0},ctx={project:()=>p,canvas,TONE_KEYS:m.TONE_KEYS,projectFrameSize:m.projectFrameSize,editorCore:m,previewFrameOwner:null,previewFrameSize:null};
+ const canvas={width:0,height:0};let draft=null;
+ const ctx={project:()=>p,canvas,TONE_KEYS:m.TONE_KEYS,projectFrameSize:m.projectFrameSize,editorCore:m,previewFrameOwner:null,previewFrameSize:null,
+  sliderLive108:()=>draft,previewLowEdge93:()=>960};
  runInNewContext(script.slice(script.indexOf('function resizePreview(c){'),script.indexOf('function paint(){')),ctx);
  ctx.resizePreview(p.clips[0]);assert.deepEqual(canvas,{width:960,height:540});
  ctx.resizePreview(p.clips[1]);assert.deepEqual(canvas,{width:960,height:540});
+ const original=p;draft={advanced:false};ctx.resizePreview(p.clips[0]);assert.deepEqual(canvas,{width:480,height:270});
+ draft={advanced:true};ctx.resizePreview(p.clips[0]);assert.deepEqual(canvas,{width:360,height:202});
+ draft=null;ctx.resizePreview(p.clips[0]);assert.deepEqual(canvas,{width:960,height:540});assert.equal(p,original);
  p=m.editClip(p,'b',{grade:{exposure:10}});ctx.resizePreview(p.clips[0]);assert.deepEqual(canvas,{width:480,height:270});
  ctx.resizePreview(p.clips[1]);assert.deepEqual(canvas,{width:480,height:270});
  p=m.moveClip(p,'b',-1);ctx.resizePreview(p.clips[1]);assert.deepEqual(canvas,{width:270,height:480});
@@ -551,6 +556,7 @@ async function autoEditHarness({missingMarkup=false,seedProject}={}){
  };
  const ctx={
    $:id=>elements[id],document,window:{events:{},addEventListener(name,fn){this.events[name]=fn;}},
+   BASIC_KEYS:m.BASIC_KEYS,TONE_KEYS:m.TONE_KEYS,canTone:true,canColour:true,
    sources:new Map(Array.from(fileRefs,([id,file])=>[id,{file,url:'blob:'+id}])),
    history:[initial],cursor:0,selected:initial.clips[0]?.id??null,generation:0,loading:false,previewReady:true,
    analysisAbort:null,autoEditRevision:0,autoEditResult:null,autoEditModules:null,importAbort:null,exportAbort:null,previewAbort:null,draftJob:null,draftDownloadUrl:null,
@@ -687,7 +693,9 @@ test('Auto Edit options, edit/undo cycles, source replacement, visibility and pa
  h.resultButtons()[0].events.click();assert.equal(h.commitCalls(),1);assert.match(elements.autoEditStatus.textContent,/stale/);
  ctx.sources.get('s1').file=h.fileRef;
  await ctx.analyzeAutoEdit();document.hidden=true;document.events.visibilitychange();
- assert.equal(ctx.autoEditResult,null);assert.equal(elements.autoEditResults.hidden,true);document.hidden=false;document.events.visibilitychange();
+ assert.equal(ctx.autoEditResult,null);assert.equal(elements.autoEditResults.hidden,true);
+ assert.equal(elements.brightness,undefined,'Auto Edit fixture intentionally lacks grade markup');
+ document.hidden=false;document.events.visibilitychange();assert.equal(ctx.project(),initial);
  let entered,release;const ready=new Promise(resolve=>entered=resolve);
  h.setSample(async()=>{entered();return new Promise(resolve=>release=resolve);});
  const job=ctx.analyzeAutoEdit();await ready;ctx.window.events.pagehide();
@@ -874,11 +882,11 @@ async function advancedHarness({neutral=false,tones=true,missingMarkup=false}={}
  if(missingMarkup)delete elements.skinGlow;
  const canvas={hidden:false,width:640,height:360};
  const ctx={
-   $:id=>elements[id],editorCore:m,canTone:tones,
+   $:id=>elements[id],editorCore:{...m,editClip:(p,id,patch)=>m.editClip(p,id,JSON.parse(JSON.stringify(patch)))},canTone:tones,errorText:e=>e.message,status:message=>{throw Error(message);},
    project:()=>snapshot,current:()=>snapshot.clips[0],generation:0,loading:false,previewReady:true,
    busy:()=>false,canvas,
    player:{paused:true,seeking:false,currentTime:1,readyState:2,videoWidth:640,videoHeight:360},
-   document:{hidden:false},
+   document:{hidden:false},requestAnimationFrame:()=>1,cancelAnimationFrame(){},
    previewStop(){ctx.player.paused=true;},edit(patch){snapshot=m.editClip(snapshot,'c',JSON.parse(JSON.stringify(patch)));ctx.syncAdvancedUI();}
  };
  runInNewContext(file('video-studio.mjs').slice(file('video-studio.mjs').indexOf('const advancedBands='),file('video-studio.mjs').indexOf('function sync(){')),ctx);
@@ -893,12 +901,12 @@ test('advanced HSL range controls edit all 31 settings independently and reset w
  for(const band of ['red','orange','yellow','green','cyan','blue','purple','magenta']){
    elements.advancedBand.value=band;elements.advancedBand.events.change();
    for(const channel of ['Hue','Saturation','Lightness']){
-     const input=elements['advanced'+channel];input.value=String(n++);input.events.change();
+     const input=elements['advanced'+channel];input.value=String(n++);input.events.input();input.events.change();
      assert.equal(h.snapshot().clips[0].advancedGrade[band+channel],n-1);
    }
  }
  for(const key of ['texture','clarity','noiseReduction','skinHue','skinSaturation','skinLightness','skinGlow']){
-   elements[key].value=String(n++);elements[key].events.change();
+   elements[key].value=String(n++);elements[key].events.input();elements[key].events.change();
    assert.equal(h.snapshot().clips[0].advancedGrade[key],n-1);
  }
  const clip=h.snapshot().clips[0];assert.equal(Object.keys(clip.advancedGrade).length,31);
@@ -2127,4 +2135,190 @@ test('W74 early independent audio end replaces decoder once and fails closed if 
  assert.equal(ctx.syncAudioPreview(),true);assert.ok(replacement.gain.gain.value>0);
  replacement.media.ended=true;replacement.media.currentTime=5;assert.equal(ctx.syncAudioPreview(),false);assert.match(calls.status.at(-1),/ended early after resynchronizing/);
  assert.equal(player.paused,true);assert.equal(ctx.audioState().nodes.size,0);
+});
+
+test('W112 exact-grade buttons include their displayed value in their accessible name before initialization',()=>{
+ const html=file('video-studio.html');
+ const names=[...html.matchAll(/<button[^>]*class="grade-value108"[^>]*id="([^"]+)"[^>]*aria-label="([^"]+)"[^>]*>([^<]+)<\/button>/g)];
+ assert.equal(names.length,21);
+ for(const [,id,name,value] of names)assert.ok(name.endsWith(': '+value),id+' omits its visible value');
+});
+
+test('W108 grade sliders preview continuously, commit one history edit, and preserve exact/reset and stale gesture safety',async()=>{
+ const {runInNewContext}=await import('node:vm'),m=await import('../../web/video-editor-core.mjs'),script=file('video-studio.mjs');
+ const src={id:'src',name:'fixture.mp4',type:'video/mp4',size:1000,duration:12,width:640,height:360};
+ let history=[m.addClip(m.newProject(),src,'c')],cursor=0,selected='c',saves=[],paints=[],frames=new Map(),nextFrame=0;
+ const project=()=>history[cursor],current=()=>project().clips.find(c=>c.id===selected),elements=new Map();
+ const element=(id)=>{if(!elements.has(id))elements.set(id,{id,value:'0',min:'-100',max:'100',textContent:'0',hidden:false,disabled:false,events:{},attrs:{},getAttribute(name){return this.attrs[name]??null;},setAttribute(name,value){this.attrs[name]=value;},addEventListener(name,fn){this.events[name]=fn;},focus(){},select(){}});return elements.get(id);};
+ const ctx={$:element,editorCore:{...m,editClip:(p,id,patch)=>m.editClip(p,id,JSON.parse(JSON.stringify(patch)))},project,current,busy:()=>false,loading:false,previewReady:true,document:{hidden:false},player:{paused:true},canvas:{hidden:false},canTone:true,canColour:true,BASIC_KEYS:m.BASIC_KEYS,TONE_KEYS:m.TONE_KEYS,errorText:e=>e.message,
+  requestAnimationFrame:fn=>{frames.set(++nextFrame,fn);return nextFrame;},cancelAnimationFrame:id=>frames.delete(id),
+  paint:()=>paints.push(ctx.sliderPreview108(current())),previewStop:()=>{},status:()=>{},
+  edit:patch=>{({history,cursor}=m.appendHistory(history,cursor,m.editClip(project(),selected,JSON.parse(JSON.stringify(patch)))));saves.push(project());sync();}
+ };
+ runInNewContext(script.slice(script.indexOf('const advancedBands='),script.indexOf('function sync(){')),ctx);
+ element('advancedBand').value='red';element('noiseReduction').min='0';
+ for(const [id,label] of [['brightness','Brightness'],['exposure','Exposure'],['advancedHue','Hue']])element(id+'Label110').textContent=label;
+ const sync=()=>{for(const id of ['brightness','exposure'])ctx.syncSlider108(id,false,current().grade[id],false);ctx.syncAdvancedUI();};
+ for(const id of ['brightness','exposure'])ctx.bindSlider108(id);ctx.initAdvancedUI();sync();
+ const send=(id,event,value,details={})=>{const node=element(id);if(value!==undefined)node.value=String(value);node.events[event]({preventDefault(){},...details});};
+ const draw=()=>{for(const [id,fn] of [...frames]){frames.delete(id);fn();}};
+ send('brightness','pointerdown');send('brightness','input',12);send('brightness','input',28);
+ assert.equal(element('brightnessValue').textContent,'28');assert.equal(element('brightnessValue').getAttribute('aria-label'),'Enter exact Brightness: 28');assert.equal(current().grade.brightness,0);assert.equal(saves.length,0);assert.equal(history.length,1);assert.equal(frames.size,1);
+ draw();assert.equal(paints.at(-1).grade.brightness,28);
+ sync();assert.equal(element('brightness').value,'28');
+ send('brightness','change');assert.equal(current().grade.brightness,28);assert.equal(history.length,2);assert.equal(saves.length,1);
+ cursor--;sync();assert.equal(element('brightnessValue').textContent,'0');assert.equal(element('brightnessValue').getAttribute('aria-label'),'Enter exact Brightness: 0');cursor++;sync();assert.equal(element('brightnessValue').textContent,'28');assert.equal(element('brightnessValue').getAttribute('aria-label'),'Enter exact Brightness: 28');
+ send('brightnessValue','click');assert.equal(element('brightnessExact108').hidden,false);
+ send('brightnessExact108','change',-17);send('brightnessExact108','blur');assert.equal(current().grade.brightness,-17);assert.equal(saves.length,2);
+ send('brightnessReset108','click');assert.equal(current().grade.brightness,0);assert.equal(saves.length,3);
+ send('exposure','pointerdown');send('exposure','input',40);send('exposure','pointercancel');draw();
+ assert.equal(element('exposureValue').textContent,'0');assert.equal(element('exposureValue').getAttribute('aria-label'),'Enter exact Exposure: 0');assert.equal(paints.at(-1).grade.exposure,0);send('exposure','change',40);assert.equal(current().grade.exposure,0);assert.equal(saves.length,3);
+ send('advancedHue','pointerdown');send('advancedHue','input',30);assert.equal(element('advancedHueValue').getAttribute('aria-label'),'Enter exact Hue: 30');draw();assert.equal(paints.at(-1).advancedGrade.redHue,30);assert.equal(current().advancedGrade,undefined);
+ element('advancedBand').value='blue';send('advancedBand','change');send('advancedHue','input',31);send('advancedHue','change');
+ assert.equal(current().advancedGrade,undefined,'stale red gesture must not affect blue');assert.equal(element('advancedHueValue').getAttribute('aria-label'),'Enter exact Hue: 0');assert.equal(saves.length,3);
+ send('advancedHue','pointerdown');send('advancedHue','input',15);send('advancedHue','change');assert.equal(current().advancedGrade.blueHue,15);assert.equal(saves.length,4);
+ send('advancedHueReset108','click');assert.equal(current().advancedGrade,undefined);assert.equal(saves.length,5);
+ send('brightness','pointerdown');send('brightness','input',53);draw();assert.equal(paints.at(-1).grade.brightness,53);
+ ctx.document.hidden=true;ctx.sliderVisibility108();assert.equal(element('brightnessValue').textContent,'0');
+ ctx.document.hidden=false;ctx.sliderVisibility108();assert.equal(paints.at(-1).grade.brightness,0);
+ send('brightness','change',53);assert.equal(current().grade.brightness,0);assert.equal(saves.length,5);
+ send('exposure','pointerdown');send('exposure','input',90);cursor--;sync();send('exposure','input',80);send('exposure','change');assert.equal(current().grade.exposure,0);assert.equal(saves.length,5);
+ cursor++;sync();
+ send('brightnessPlus110','click');assert.equal(current().grade.brightness,1);assert.equal(saves.length,6);
+ send('brightnessMinus110','click');assert.equal(current().grade.brightness,0);assert.equal(saves.length,7);
+ send('brightnessValue','click');send('brightnessExact108','change',100);assert.equal(element('brightnessPlus110').disabled,true);
+ send('brightnessPlus110','click');assert.equal(current().grade.brightness,100);assert.equal(saves.length,8);
+ send('brightnessLabel110','dblclick');assert.equal(current().grade.brightness,0);assert.equal(saves.length,9);
+ send('noiseReductionMinus110','click');assert.equal(current().advancedGrade,undefined);assert.equal(saves.length,9);
+ send('advancedHuePlus110','click');assert.equal(current().advancedGrade.blueHue,1);assert.equal(saves.length,10);
+ send('advancedHueLabel110','dblclick');assert.equal(current().advancedGrade,undefined);assert.equal(saves.length,11);
+ send('brightnessPlus110','click');assert.equal(saves.length,12);
+ const tap=(time,x=10)=>{const e={pointerType:'touch',pointerId:1,isPrimary:true,clientX:x,clientY:20,timeStamp:time};send('brightnessLabel110','pointerdown',undefined,e);send('brightnessLabel110','pointerup',undefined,e);};
+ tap(100);assert.equal(current().grade.brightness,1);tap(250);assert.equal(current().grade.brightness,0);assert.equal(saves.length,13);
+ send('brightnessLabel110','dblclick',undefined,{sourceCapabilities:{firesTouchEvents:true}});assert.equal(saves.length,13);
+ send('brightnessPlus110','click');tap(500);tap(650,100);assert.equal(current().grade.brightness,1);assert.equal(saves.length,14);
+ tap(900,100);assert.equal(current().grade.brightness,0);assert.equal(saves.length,15);
+ const interrupt=()=>{ctx.document.hidden=true;ctx.sliderVisibility108();ctx.document.hidden=false;ctx.sliderVisibility108();};
+ // A keyboard or assistive input has the same owner and cancellation rules as a pointer.
+ send('brightness','keydown',undefined,{key:'ArrowRight'});send('brightness','input',53);interrupt();
+ send('brightness','change',53);send('brightness','input',53);send('brightness','change',53);
+ assert.equal(current().grade.brightness,0,'late keyboard input/change must not create history');assert.equal(saves.length,15);
+ send('brightness','pointerdown');send('brightness','input',45);send('brightness','pointercancel');interrupt();
+ send('brightness','change',45);send('brightness','change',45);
+ assert.equal(current().grade.brightness,0,'repeated late change must stay cancelled');assert.equal(saves.length,15);
+ send('brightness','focus');send('brightness','input',25);interrupt();send('brightness','change',25);
+ assert.equal(current().grade.brightness,0,'implicit assistive input must retain ownership');assert.equal(saves.length,15);
+ send('brightness','keydown',undefined,{key:'ArrowRight'});send('brightness','input',1);send('brightness','change',1);
+ assert.equal(current().grade.brightness,1);assert.equal(saves.length,16);
+ send('brightness','input',3);send('brightness','change',3);
+ assert.equal(current().grade.brightness,3,'assistive input/change can start without a pointer');assert.equal(saves.length,17);
+ send('brightness','change',47);assert.equal(current().grade.brightness,3,'ownerless change must not commit');assert.equal(saves.length,17);
+ send('brightness','pointerdown');send('brightness','input',55);send('exposure','change',70);
+ assert.equal(element('brightnessValue').textContent,'55');send('brightness','change',55);
+ assert.equal(current().grade.brightness,55);assert.equal(current().grade.exposure,0);assert.equal(saves.length,18);
+ send('brightness','pointerdown');send('brightness','input',60);
+ send('brightness','pointerdown',undefined,{isPrimary:false});send('brightness','input',80);send('brightness','change',80);
+ assert.equal(current().grade.brightness,55,'multi-touch must not commit an unintended adjustment');assert.equal(saves.length,18);
+ send('brightness','pointerdown');send('brightness','input',56);send('brightness','change',56);
+ assert.equal(current().grade.brightness,56);assert.equal(saves.length,19);
+ // Away and back cannot restore a once-cancelled owner, even when immutable
+ // project/clip identity and the HSL band are the same again.
+ send('brightness','pointerdown');send('brightness','input',65);
+ cursor--;sync();cursor++;sync();send('brightness','input',65);send('brightness','change',65);
+ assert.equal(current().grade.brightness,56);assert.equal(saves.length,19);
+ send('advancedHue','pointerdown');send('advancedHue','input',20);
+ element('advancedBand').value='red';send('advancedBand','change');
+ element('advancedBand').value='blue';send('advancedBand','change');
+ send('advancedHue','input',20);send('advancedHue','change',20);
+ assert.equal(current().advancedGrade,undefined);assert.equal(saves.length,19);
+ // New explicit focus or keyboard actions remain accessible after cancellation.
+ send('advancedHue','focus');send('advancedHue','input',1);send('advancedHue','change',1);
+ assert.equal(current().advancedGrade.blueHue,1);assert.equal(saves.length,20);
+ send('brightnessValue','click');send('brightnessExact108','change',99.5);
+ assert.equal(current().grade.brightness,99.5);assert.equal(element('brightnessValue').textContent,'99.5');assert.equal(saves.length,21);
+ send('brightnessPlus110','click');assert.equal(current().grade.brightness,100);assert.equal(element('brightnessPlus110').disabled,true);assert.equal(saves.length,22);
+ send('brightnessValue','click');send('brightnessExact108','change',-12.5);
+ send('brightnessMinus110','click');assert.equal(current().grade.brightness,-13.5);assert.equal(saves.length,24);
+ // A final change that disagrees with its validated preview is not a commit.
+ // Do not leave an unsaved look on screen or let repeated late events commit it.
+ send('brightness','pointerdown');send('brightness','input',20);draw();assert.equal(paints.at(-1).grade.brightness,20);
+ send('brightness','change',21);draw();
+ assert.equal(element('brightnessValue').textContent,'-13.5','a mismatched final event must restore the committed number');
+ assert.equal(paints.at(-1).grade.brightness,-13.5,'the committed preview must be restored');
+ assert.equal(current().grade.brightness,-13.5);assert.equal(saves.length,24);
+ send('brightness','input',21);send('brightness','change',21);assert.equal(current().grade.brightness,-13.5);assert.equal(saves.length,24);
+ send('brightness','pointerdown');send('brightness','input',22);send('brightness','change',22);
+ assert.equal(current().grade.brightness,22,'a new genuine gesture must remain usable');assert.equal(saves.length,25);
+});
+
+test('W108 signed exact input, vertical swipe and focus-aware portrait scrolling retain accessible controls',()=>{
+ const html=file('video-studio.html'),css=file('video-studio.css'),workspace=file('video-workspace.css');
+ const fields=[...html.matchAll(/<input type="number" hidden id="([^"]+Exact108)"[^>]*min="(-?\d+)"[^>]*inputmode="([^"]+)"/g)];
+ assert.equal(fields.length,21);for(const [,id,min,mode] of fields)assert.equal(mode,Number(min)<0?'text':'decimal',id);
+ for(const [,id] of fields){const key=id.replace('Exact108','');for(const suffix of ['Minus110','Plus110','Label110'])assert.ok(html.includes('id="'+key+suffix+'"'),key+suffix);}
+ assert.match(css,/\.grade-step110\s*\{[^}]*44px minmax\(0,1fr\) 44px/);
+ assert.match(css,/input\[type=range\]\s*\{[^}]*min-height:44px[^}]*touch-action:pan-y/);
+ assert.match(workspace,/\.sheet91:has\(\.grade-slider108 input:focus\)\{scroll-snap-type:none;\}/);
+ assert.match(workspace,/\.grade-slider108\{scroll-snap-align:start;scroll-margin-block:4px;\}/);
+});
+
+test('Preview grip ignores secondary pointers and restores the committed layout on interrupted drags',async()=>{
+ const {runInNewContext}=await import('node:vm');
+ const source=file('video-workspace.mjs'),start=source.indexOf('  const room=()=>'),end=source.indexOf('  // One playback row',start);
+ const shapeStart=source.indexOf('  function shape(){'),shapeEnd=source.indexOf('  for(const b of',shapeStart);
+ assert.ok(start>=0&&end>start&&shapeStart>=0&&shapeEnd>shapeStart);
+ const listeners=new Map(),windowListeners=new Map(),attrs=new Map([['aria-valuenow','300'],['aria-valuetext','Normal']]),css=new Map(),saved=new Map();let frame,fullscreen=false,normalHeight=300;const fullListeners=new Map();
+ const stage={dataset:{},get offsetHeight(){return screen.offsetHeight+160;},style:{setProperty:(k,v)=>css.set(k,v),getPropertyValue:k=>css.get(k)??'',removeProperty:k=>css.delete(k)},getBoundingClientRect:()=>({top:0}),hasAttribute:k=>k==='data-full'&&fullscreen,toggleAttribute:(k,v)=>{if(k==='data-full')fullscreen=v;}};
+ const screen={get offsetHeight(){return fullscreen?800:Number.parseInt(css.get('--want91'))||normalHeight;}};
+ const grip={addEventListener:(k,v)=>listeners.set(k,v),setPointerCapture(){},setAttribute:(k,v)=>attrs.set(k,v),getAttribute:k=>attrs.get(k)??null,removeAttribute:k=>attrs.delete(k)};
+ const ctx={stage,screen,grip,canvas:{width:16,height:9},root:{toggleAttribute(){}},full:{addEventListener:(k,v)=>fullListeners.set(k,v),setAttribute(){},focus(){}},document:{addEventListener(){}},tabs:{offsetHeight:44},innerHeight:900,kept:k=>saved.get(k),keep:(k,v)=>saved.set(k,v),window:{addEventListener:(k,v)=>windowListeners.set(k,v)},cancelAnimationFrame(){},requestAnimationFrame:f=>{frame=f;return 1;}};runInNewContext(source.slice(start,end)+source.slice(shapeStart,shapeEnd),ctx);
+ const fire=(type,id,y,primary=true)=>listeners.get(type)?.({pointerId:id,clientY:y,isPrimary:primary,button:0});
+ const key=key=>listeners.get('keydown')({key,preventDefault(){}});
+ const normalShape=(height,width)=>{normalHeight=height;ctx.canvas.width=width;ctx.shape();};
+ ctx.shape();
+ assert.equal(attrs.get('aria-valuemin'),'72');assert.equal(attrs.get('aria-valuemax'),'576');assert.equal(attrs.get('aria-valuenow'),'300');
+ assert.equal(attrs.get('aria-valuetext'),'Normal, 300 pixels high');assert.equal(saved.has('height'),false);
+
+ fire('pointerdown',1,200);fire('pointerdown',2,200,false);fire('pointermove',2,280,false);fire('pointerup',2,280,false);
+ assert.equal(screen.offsetHeight,300,'secondary finger must not resize or finish the primary gesture');
+ assert.equal(saved.has('height'),false);
+ fire('pointermove',1,240);assert.equal(screen.offsetHeight,340);
+ fire('pointercancel',1,240);assert.equal(screen.offsetHeight,300);assert.equal('sized' in stage.dataset,false);assert.equal(attrs.get('aria-valuetext'),'Normal, 300 pixels high');assert.equal(saved.has('height'),false);
+ fire('pointerdown',3,200);fire('pointermove',3,260);fire('pointerup',3,260);
+ assert.equal(screen.offsetHeight,360);assert.equal(saved.get('height'),360);
+ fire('pointerdown',4,200);fire('pointermove',4,150);assert.equal(screen.offsetHeight,310);
+ fire('lostpointercapture',4,150);assert.equal(screen.offsetHeight,360);assert.equal(saved.get('height'),360);assert.equal(attrs.get('aria-valuenow'),'360');
+ fire('pointermove',4,300);assert.equal(screen.offsetHeight,360,'late events must not resize after capture loss');
+ fire('pointerdown',5,200);fire('pointermove',5,150);assert.equal(screen.offsetHeight,310);
+ ctx.innerHeight=450;windowListeners.get('resize')();frame();assert.equal(screen.offsetHeight,126);
+ fire('pointercancel',5,150);assert.equal(screen.offsetHeight,126,'cancel after rotation must not undo the viewport clamp');
+ assert.equal(attrs.get('aria-valuemax'),'126');assert.equal(saved.get('height'),360,'retain the user preference despite temporary clamp');
+ ctx.innerHeight=900;windowListeners.get('resize')();frame();assert.equal(screen.offsetHeight,360);
+ fire('pointerdown',6,200);fire('pointermove',6,250);assert.equal(screen.offsetHeight,410);
+ ctx.innerHeight=450;windowListeners.get('resize')();fire('pointerup',6,250);frame();
+ assert.equal(screen.offsetHeight,126);assert.equal(saved.get('height'),360,'release before the refit frame must not persist an interrupted size');
+ ctx.innerHeight=900;windowListeners.get('resize')();frame();assert.equal(screen.offsetHeight,360);
+ fire('pointerdown',7,200);fire('pointermove',7,250);assert.equal(screen.offsetHeight,410);
+ fullListeners.get('click')();assert.equal(screen.offsetHeight,800);fire('pointerup',7,250);
+ fullListeners.get('click')();assert.equal(saved.get('height'),360,'fullscreen height must never become a resize preference');
+ assert.equal(screen.offsetHeight,360);
+ key('Home');assert.equal(screen.offsetHeight,72);assert.equal(attrs.get('aria-valuenow'),'72');
+ key('End');assert.equal(screen.offsetHeight,576);assert.equal(attrs.get('aria-valuenow'),'576');
+ for(let id=8;id<=10;id++){fire('pointerdown',id,200);fire('pointerup',id,200);}
+ assert.equal(saved.get('height'),'');assert.equal(screen.offsetHeight,300);
+ normalShape(42,80);assert.equal(attrs.get('aria-valuemin'),'72');assert.equal(attrs.get('aria-valuemax'),'576');
+ assert.equal(attrs.get('aria-valuenow'),'72');assert.equal(attrs.get('aria-valuetext'),'Normal, 42 pixels high');assert.equal(saved.get('height'),'');
+ key('ArrowRight');assert.equal(screen.offsetHeight,96);key('Home');assert.equal(screen.offsetHeight,72);
+ for(let id=11;id<=13;id++){fire('pointerdown',id,200);fire('pointerup',id,200);}
+ normalShape(650,4);assert.equal(attrs.get('aria-valuenow'),'576');assert.equal(attrs.get('aria-valuetext'),'Normal, 650 pixels high');
+ key('ArrowLeft');assert.equal(screen.offsetHeight,552);key('End');assert.equal(screen.offsetHeight,576);
+ for(let id=14;id<=16;id++){fire('pointerdown',id,200);fire('pointerup',id,200);}
+ normalShape(300,16);fire('pointerdown',17,200);fire('pointermove',17,240);
+ assert.equal(screen.offsetHeight,340);
+ normalShape(420,8);fire('pointercancel',17,240);
+ assert.equal(screen.offsetHeight,420);assert.equal('sized' in stage.dataset,false);assert.equal(attrs.get('aria-valuenow'),'420');assert.equal(attrs.get('aria-valuetext'),'Normal, 420 pixels high');assert.equal(saved.get('height'),'');
+ fire('pointerdown',18,200);fire('pointermove',18,150);normalShape(42,80);fire('lostpointercapture',18,150);
+ assert.equal(screen.offsetHeight,42);assert.equal(attrs.get('aria-valuenow'),'72');assert.equal(attrs.get('aria-valuetext'),'Normal, 42 pixels high');assert.equal(saved.get('height'),'');
+ ctx.innerHeight=450;windowListeners.get('resize')();frame();
+ assert.equal(attrs.get('aria-valuemax'),'126');assert.equal(saved.get('height'),'');
 });

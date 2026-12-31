@@ -75,9 +75,14 @@ try{
    assert.match(await page.textContent('#continueInfo90'),/2 clips, saved/);assert.equal(await page.textContent('#duration'),'0:00 total');
    await page.click('#continueOpen90');await ready(page);await page.locator('#continue90').waitFor({state:'hidden'});
    assert.equal(await page.textContent('#duration'),length);
-   // Change it again: the same record is updated, and nothing is lost.
-   await page.evaluate(()=>{const e=document.querySelector('#exposure');if(e.closest('fieldset:disabled'))throw Error('exposure is off');e.value='20';e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));});
-   const after=await settled(page,s=>s.projects[0].revision>before.projects[0].revision);
+   // W108: move the live grade twice without producing a saved revision.
+   // Releasing the slider commits the one final value and saves only once.
+   const revision=(await saved(page)).projects[0].revision;
+   const live=await page.evaluate(()=>{const e=document.querySelector('#exposure'),output=document.querySelector('#exposureValue');if(e.closest('fieldset:disabled'))throw Error('exposure is off');
+     const values=[];for(const v of ['10','20']){e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}));values.push(output.textContent);}return values;});
+   assert.deepEqual(live,['10','20']);await page.waitForTimeout(800);assert.equal((await saved(page)).projects[0].revision,revision,'drag must not autosave before release');
+   await page.evaluate(()=>document.querySelector('#exposure').dispatchEvent(new Event('change',{bubbles:true})));
+   const after=await settled(page,s=>s.projects[0].revision>revision);assert.equal(after.projects[0].revision,revision+1);
    assert.equal(after.projects.length,1);assert.equal(after.media.length,4);
    const a=parts(before.projects[0].text),b=parts(after.projects[0].text);
    assert.deepEqual(b.sources,a.sources);assert.deepEqual(b.audioTracks,a.audioTracks);assert.equal(b.clips.length,a.clips.length);

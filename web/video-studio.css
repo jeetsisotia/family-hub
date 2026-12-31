@@ -449,3 +449,21 @@ html:not([data-studio=new]) body:has(#notices93 > :not([hidden])) { padding-bott
 .gallery93 input{width:100%;min-width:0;min-height:44px;font-size:16px;}
 .gallery93 p{margin:0;font-size:13px;color:var(--muted);}
 .gallery93 .tool-group{grid-column:1/-1;margin:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;}
+
+/* Grade sliders: the value is a real, keyboard-accessible exact-entry button. */
+.grade-slider108 { display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:center; gap:4px 6px; margin:8px 0; min-width:0; }
+.grade-slider108 label { margin:0; overflow-wrap:anywhere; }
+.grade-slider108 button { min-height:44px; min-width:52px; padding-inline:9px; font-size:13px; }
+.grade-slider108 .grade-value108 { font-variant-numeric:tabular-nums; color:var(--accent); }
+.grade-slider108 input[type=range], .grade-slider108 input[type=number] { grid-column:1/-1; margin:0; }
+.grade-step110 { grid-column:1/-1; display:grid; grid-template-columns:44px minmax(0,1fr) 44px; gap:6px; align-items:center; min-width:0; }
+.grade-step110 input[type=range] { grid-column:auto; min-width:0; width:100%; }
+.grade-step110 button { min-width:44px; padding-inline:0; font-size:18px; }
+.grade-slider108 label { touch-action:manipulation; }
+.grade-slider108:focus-within label { color:var(--accent); }
+
+/* Direct colour-range target, with native select as an accessible fallback. */
+.colour-swatches109{display:grid;grid-template-columns:repeat(4,minmax(44px,1fr));gap:8px;margin:8px 0;}
+.colour-swatches109 button{min-width:44px;min-height:44px;padding:0;background:var(--swatch);border:3px solid transparent;border-radius:12px;}
+.colour-swatches109 button[aria-pressed="true"]{border-color:#fff;outline:2px solid #8b5cf6;outline-offset:1px;}
+.colour-swatches109 button:focus-visible{outline:3px solid #fff;outline-offset:2px;}

@@ -52,8 +52,12 @@ try{
    await openAll(old.page);await old.page.evaluate(()=>document.querySelectorAll('#quick-panels button[data-panel]').forEach(b=>{document.getElementById(b.dataset.panel).hidden=false;}));
    const wanted=await old.page.evaluate(visible),seen=new Set(),page=now.page;await openAll(page);
    const collect=async()=>{for(const id of await page.evaluate(visible))seen.add(id);};
+   // A tap on a slider's value opens its −, + and Reset, one row at a time; a second tap closes them.
+   const rows=async()=>{const r=await page.evaluate(()=>{const ids=[],open=()=>document.querySelectorAll('.grade-slider108[data-open110]').length,seen=e=>e.getClientRects().length;let bad='';
+     for(const v of [...document.querySelectorAll('.grade-value108')].filter(v=>seen(v)&&!v.disabled)){v.click();const row=v.closest('.grade-slider108');if(open()!==1||v.getAttribute('aria-expanded')!=='true')bad=v.id;ids.push(...[...row.querySelectorAll('button,input')].filter(seen).map(e=>e.id));v.click();if(open()||v.getAttribute('aria-expanded')!=='false')bad=v.id;}
+     return {ids,bad};});assert.equal(r.bad,'','a slider row did not open and close');for(const id of r.ids)seen.add(id);};
    const parts=async()=>{const n=await page.locator('#chips91 button[data-index]').count(),ids=await page.locator('#chips91 button[data-index]').evaluateAll(b=>b.map(x=>x.dataset.index));await collect();
-     for(let i=0;i<n;i++){await page.locator('#chips91 button[data-index="'+ids[i]+'"]').click();await collect();const frame=await stage();assert.deepEqual(frame,still,'the preview moved: '+await page.evaluate(()=>document.documentElement.dataset.tab)+' '+i);if(await page.locator('#back91').count())await page.locator('#back91').click();}};
+     for(let i=0;i<n;i++){await page.locator('#chips91 button[data-index="'+ids[i]+'"]').click();await collect();await rows();const frame=await stage();assert.deepEqual(frame,still,'the preview moved: '+await page.evaluate(()=>document.documentElement.dataset.tab)+' '+i);if(await page.locator('#back91').count())await page.locator('#back91').click();}};
    const stage=()=>page.evaluate(()=>['.screen','.playbar91','#visualTimeline'].map(s=>{const r=document.querySelector(s).getBoundingClientRect();return [r.x,r.y,r.width,r.height].map(Math.round).join();}));
    await page.locator('#tabs91 [data-tab=edit]').click();const still=await stage();
    for(const t of ['media','audio','text','effects']){await page.locator('#tabs91 [data-tab='+t+']').click();await parts();}
@@ -73,13 +77,14 @@ try{
    // 3. Previous/next, resizing by touch and keyboard, folding, full screen.
    await page.locator('#openExport91').click();await page.locator('#tabs91 [data-tab=edit]').click();await page.locator('#switch91 [data-tab=edit]').click();
    while(await page.locator('#clipPrev91').isEnabled())await page.locator('#clipPrev91').click();
-   assert.match(await page.locator('#clipCard91').textContent(),/Clip 1 of 3/);await page.locator('#clipNext91').click();await page.waitForFunction(()=>/Clip 2 of 3/.test(document.querySelector('#clipCard91').textContent));
+   assert.match(await page.locator('#clipCard91').textContent(),/Clip 1 of 3/);const cardDensity=await page.locator('#clipCard91').evaluate(card=>{const art=card.querySelector('.cardart91'),r=art.getBoundingClientRect();return {width:Math.round(r.width),height:Math.round(r.height),padding:getComputedStyle(card).paddingTop,small:[...card.querySelectorAll('button')].filter(b=>b.getClientRects().length&&(b.offsetHeight<44||b.offsetWidth<44)).length};});assert.deepEqual(cardDensity,{width:72,height:42,padding:'4px',small:0},'compact clip card retains touch targets');await page.locator('#clipNext91').click();await page.waitForFunction(()=>/Clip 2 of 3/.test(document.querySelector('#clipCard91').textContent));
    const height=()=>page.locator('.screen').evaluate(e=>e.offsetHeight),normal=await height();
    await page.locator('#stageGrip91').focus();await page.keyboard.press('ArrowUp');assert.equal(await height(),normal-24);
    const box=await page.locator('#stageGrip91').boundingBox();await page.mouse.move(box.x+box.width/2,box.y+12);await page.mouse.down();await page.mouse.move(box.x+box.width/2,box.y-48,{steps:4});await page.mouse.up();
    const small=await height();assert.ok(Math.abs(small-(normal-24-60))<=2,'dragged to '+small);
    // The shape is asked once, after the first videos, and never blocks the editor.
    const shape=page.locator('#shape93'),was=await page.locator('html').getAttribute('data-tab');await page.locator('#tabs91 [data-tab=media]').click();await shape.waitFor({state:'visible'});
+   const shapeDensity=await shape.evaluate(card=>({padding:getComputedStyle(card).paddingTop,heights:[...card.querySelectorAll('.shapes93 button')].map(b=>b.offsetHeight),widths:[...card.querySelectorAll('.shapes93 button')].map(b=>b.offsetWidth)}));assert.equal(shapeDensity.padding,'6px');assert.equal(shapeDensity.heights.length,5);assert.ok(shapeDensity.heights.every(h=>h>=44&&h<=64)&&shapeDensity.widths.every(w=>w>=44),'compact shape cards retain accessible targets '+JSON.stringify(shapeDensity));
    // Tapped while a clip is still loading: remembered, not lost.
    assert.equal(await page.evaluate(()=>{const a=document.querySelector('#projectAspect'),was=a.disabled;a.disabled=true;document.querySelector('#shape93 [data-aspect="1:1"]').click();const kept=a.value;a.disabled=was;return kept;}),'source');await page.waitForFunction(()=>document.querySelector('#projectAspect').value==='1:1');assert.equal(await shape.isVisible(),false);
    await page.locator('#undo').click();await page.waitForFunction(()=>document.querySelector('#projectAspect').value==='source'&&!document.querySelector('#editor').disabled);assert.equal(await shape.isVisible(),false,'asked only once');
@@ -142,6 +147,53 @@ try{
     const tall=files[0]+'.large.mp4',made=spawnSync('ffmpeg',['-nostdin','-loglevel','error','-y','-f','lavfi','-i','testsrc=s=1080x1920:r=30:d=3','-c:v','libx264','-preset','ultrafast','-pix_fmt','yuv420p',tall],{timeout:60000});assert.equal(made.status,0,String(made.stderr));
     await page.goto(origin+'?studio=new');await page.waitForSelector('#stage91');await page.setInputFiles('#files',tall);await page.waitForFunction(()=>!document.querySelector('#editor').disabled&&!document.querySelector('#play').disabled);await page.evaluate(()=>{const e=document.querySelector('#projectAspect');e.value='9:16';e.dispatchEvent(new Event('change',{bubbles:true}));});await page.waitForFunction(()=>!document.querySelector('#editor').disabled&&!document.querySelector('#play').disabled);
     await page.locator('#tabs91 [data-tab=edit]').click();await page.locator('#switch91 [data-tab=adjust]').click();
+    // On portrait phones, the stage resize affordance is visible, the preview remains
+    // uncropped, and the scrolling Adjust pane aligns whole control rows.
+    await page.locator('#chips91 button',{hasText:'Light & colour'}).click();
+    const mobileStyle=await page.evaluate(()=>{
+      const sheet=document.querySelector('#sheet91'),label=document.querySelector('#shadows').closest('.grade-slider108, label'),grip=document.querySelector('#stageGrip91');
+      return {fit:getComputedStyle(document.querySelector('#preview')).objectFit,grip:getComputedStyle(grip,'::after').content,
+        snap:getComputedStyle(sheet).scrollSnapType,align:getComputedStyle(label).scrollSnapAlign,padding:getComputedStyle(sheet).scrollPaddingTop,rowMargin:getComputedStyle(label).marginTop,
+        chipGap:getComputedStyle(document.querySelector('#chips91')).columnGap,
+        small:[...label.querySelectorAll('button')].filter(b=>b.getClientRects().length&&(b.offsetHeight<44||b.offsetWidth<44)).length};
+    });
+    assert.equal(mobileStyle.fit,'contain');assert.match(mobileStyle.grip,/Resize preview/);
+    assert.match(mobileStyle.snap,/^y(?: proximity)?$/);assert.match(mobileStyle.align,/^start/);assert.equal(mobileStyle.padding,'8px');assert.equal(mobileStyle.rowMargin,'4px');assert.equal(mobileStyle.chipGap,'4px');assert.equal(mobileStyle.small,0,'compact adjustment row preserves touch targets');
+    // Scroll the label, not just its slider, into view in the short Adjust pane.
+    await page.evaluate(()=>document.querySelector('#shadows').closest('.grade-slider108, label').scrollIntoView({block:'start',behavior:'auto'}));
+    assert.ok(await page.evaluate(()=>{const b=document.querySelector('#sheet91').getBoundingClientRect(),r=document.querySelector('#shadows').closest('.grade-slider108, label').getBoundingClientRect();return r.top>=b.top-1&&r.bottom<=b.bottom+1;}),'portrait Shadows row is clipped');
+    // Trusted touch opens exact entry. A focused field must not snap the
+    // scroll pane away, including when the editor has an on-screen keyboard.
+    assert.ok(await page.evaluate(()=>document.querySelector('#shadows').closest('.grade-slider108').offsetHeight<=48),'a slider takes one line, or a phone shows hardly any');
+    await page.locator('#shadowsValue').tap();
+    const exact=page.locator('#shadowsExact108');await exact.waitFor({state:'visible'});
+    assert.equal(await exact.getAttribute('inputmode'),'text','signed keypad must provide minus');
+    assert.equal(await page.locator('#sheet91').evaluate(e=>getComputedStyle(e).scrollSnapType),'none','no scroll snap while exact value has focus');
+    await exact.fill('-35');await exact.press('Enter');
+    await page.waitForFunction(()=>document.querySelector('#shadowsValue').textContent==='-35');
+    await page.locator('#shadowsReset108').tap();await page.waitForFunction(()=>document.querySelector('#shadowsValue').textContent==='0');
+    await page.locator('#shadowsPlus110').tap();await page.waitForFunction(()=>document.querySelector('#shadowsValue').textContent==='1');
+    await page.locator('#shadowsMinus110').tap();await page.waitForFunction(()=>document.querySelector('#shadowsValue').textContent==='0');
+    await page.locator('#shadowsPlus110').tap();await page.locator('#shadowsLabel110').dblclick();
+    await page.waitForFunction(()=>document.querySelector('#shadowsValue').textContent==='0');
+    const range=page.locator('#shadows');await range.scrollIntoViewIfNeeded();
+    await range.press('ArrowRight');await page.waitForFunction(()=>document.querySelector('#shadowsValue').textContent==='1');
+    await range.press('ArrowLeft');await page.waitForFunction(()=>document.querySelector('#shadowsValue').textContent==='0');
+    const box=await range.boundingBox();assert.ok(box,'visible slider');
+    await page.mouse.move(box.x+box.width*.5,box.y+box.height*.5);await page.mouse.down();
+    try{
+      await page.mouse.move(box.x+box.width*.85,box.y+box.height*.5,{steps:5});
+      await page.waitForFunction(()=>Number(document.querySelector('#shadowsValue').textContent)>20&&Math.max(document.querySelector('#preview').width,document.querySelector('#preview').height)<=480);
+      assert.equal(await range.evaluate(e=>getComputedStyle(e).touchAction),'pan-y','vertical swipe can scroll the pane');
+    }finally{await page.mouse.up();}
+    await page.waitForFunction(()=>Number(document.querySelector('#shadowsValue').textContent)>20);
+    await page.locator('#shadowsReset108').tap();await page.waitForFunction(()=>document.querySelector('#shadowsValue').textContent==='0');
+    // Mirror applyVisualThumbnail's two layers, without disturbing the live thumbnail job.
+    // Chromium omits unused background-size layers when no background-image is specified.
+    const sizes=await page.evaluate(()=>{const track=document.createElement('div'),e=document.createElement('button');track.className='visual-track';track.style.cssText='position:absolute;visibility:hidden';e.className='visual-clip';e.dataset.thumbnail='true';const canvas=document.createElement('canvas');canvas.width=224;canvas.height=128;e.style.backgroundImage='linear-gradient(transparent,var(--clip-shade98,rgba(10,8,17,.85))),url("'+canvas.toDataURL()+'")';track.append(e);document.body.append(track);const poster=getComputedStyle(e).backgroundSize,layers=getComputedStyle(e).backgroundImage;e.dataset.strip98='true';const strip=getComputedStyle(e).backgroundSize;track.remove();return {poster,strip,layers};});
+    assert.match(sizes.layers,/^linear-gradient.+url\(/,'the sample must use the same two layers as the live thumbnail');
+    assert.ok(sizes.poster.split(',').every(v=>v.trim()==='auto 100%'),'the initial poster must not be enlarged to fill the clip: '+sizes.poster);
+    assert.ok(sizes.strip.split(',').every(v=>v.trim()==='100% 100%'),'a real filmstrip fills its own width: '+sizes.strip);
     const at=()=>page.evaluate(()=>{const c=document.querySelector('#preview'),r=c.getBoundingClientRect();return {tall:r.height,tools:document.querySelector('#sheet91').clientHeight,picture:c.height,wanted:Math.min(1440,Math.min(r.height,r.width*c.height/c.width)*devicePixelRatio)};});
     const seen=[];for(const h of [664,700,701,740,765,781,850,740]){await page.setViewportSize({width:430,height:h});await page.waitForTimeout(80);const f=await at();seen.push(f.tall);assert.ok(f.tools>=160,h+': '+f.tools+' px of tools');}
     // An address bar that hides makes the page taller with a project open: the picture only follows.
