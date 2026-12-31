@@ -47,7 +47,9 @@ try{
     const got=await page.evaluate(()=>{const c=document.querySelector('#preview'),g=c.getContext('2d');return [[.25,.25],[.75,.25],[.25,.75],[.75,.75]].map(([x,y])=>[...g.getImageData(Math.floor(x*c.width),Math.floor(y*c.height),1,1).data].slice(0,3));});
     console.log('INFO',name,'clip',clip+1,'alone',got.join(' | '));
     // The right clip and the right place: near its own colour and nearer to it than to any other.
-    got.forEach((v,k)=>{const own=far(v,made[clip][k]);assert.ok(own<=40&&made.flat().every(o=>o===made[clip][k]||far(v,o)>own),'clip '+(clip+1)+' field '+k+': '+v);});alone.push(got);
+    // This only tells the squares apart: Safari's engine on a Mac reads the green of this unlabelled video as 48,197,0.
+    // How exact a transition is, is judged below, against these measured colours.
+    got.forEach((v,k)=>{const own=far(v,made[clip][k]);assert.ok(own<=80&&made.flat().every(o=>o===made[clip][k]||far(v,o)>own),'clip '+(clip+1)+' field '+k+': '+v);});alone.push(got);
    }
    [A,B]=alone;
    for(const style of ['slide','rise','wipe','zoom']){
@@ -63,8 +65,12 @@ try{
     await page.locator('#export').evaluate(e=>e.click());await page.waitForFunction(()=>document.querySelector('#export-panel').hidden&&!document.querySelector('#download').closest('[hidden]'),null,{timeout:60000}).catch(async()=>{throw Error('not saved: '+await status());});
     const [d]=await Promise.all([page.waitForEvent('download'),click('#download')]),file=join(temp,name+style+'.bin');await d.saveAs(file);
     const raw=run('ffmpeg',['-nostdin','-loglevel','error','-i',file,'-vf','scale=100:100:flags=neighbor,format=rgb24','-fps_mode','passthrough','-f','rawvideo','-']);assert.equal(raw.length,120*30000,'every picture');
+    // In the file: against its own plain pictures, well before and after the change.
+    const plainOf=(clip,n)=>[[.2,.2],[.8,.2],[.2,.8],[.8,.8]].map(([x,y],i)=>{const at=n*30000+(Math.floor(y*100)*100+Math.floor(x*100))*3,v=[...raw.subarray(at,at+3)],own=far(v,made[clip][i]);assert.ok(own<=80&&made.flat().every(o=>o===made[clip][i]||far(v,o)>own),'file clip '+(clip+1)+' field '+i+': '+v);return v;}),kept=[A,B];
+    [A,B]=[plainOf(0,30),plainOf(1,110)];if(style==='slide')console.log('INFO',name,'file',A.join(' | '),'/',B.join(' | '));
     for(let k=1;k<30;k+=4)compare(spots.map(([x,y])=>{const at=(60+k)*30000+(Math.floor(y*100)*100+Math.floor(x*100))*3;return [...raw.subarray(at,at+3)];}),style,k/30,name+' file');
     compare(spots.map(([x,y])=>{const at=95*30000+(Math.floor(y*100)*100+Math.floor(x*100))*3;return [...raw.subarray(at,at+3)];}),'wipe',1,name+' file after it');
+    [A,B]=kept;
    }
    step='reload';
    if(name==='Chromium'){await page.waitForTimeout(1500);await page.reload();await page.locator('#continue90').waitFor({state:'visible'});await page.locator('#continueOpen90').click();await page.waitForFunction(()=>document.querySelectorAll('#clips li').length===2,null,{timeout:20000});await ready();await page.evaluate(()=>document.querySelectorAll('#clips li button')[1].click());await ready();assert.equal(await page.locator('#joinStyle119').inputValue(),'zoom','the change comes back');}
