@@ -319,30 +319,29 @@ object AlarmScheduler {
         }
 
         for (r in items.filter { it.str("type") == "reminder" && !it.bool("done") && it["isDeleted"] != true }) {
-            val date = r.lng("dateMillis") ?: continue
+            r.lng("dateMillis") ?: continue
             // A shared reminder for someone else rings only on their phone. Private ones and those for nobody
             // in particular ring here.
             val forName = r.str("memberName").trim()
             if (r[PRIVATE_FLAG] != true && forName.isNotEmpty() && myName.isNotBlank() && !forName.equals(myName.trim(), true)) continue
             val path = docPath(r, familyId, uid)
-            val time = r.str("time")
             val early = ReminderRules.earlyMinutes(r.str("earlyAlert"))
-            val occ = ReminderRules.occurrences(
-                date, time, r.str("repeat"), (r.num("everyDays") ?: 0.0).toInt(), early, r.str("lastDoneSlot"), now, horizon
-            )
-            for (o in occ) {
+            // Days that were skipped, changed or cut off by the person are left out here as in the lists.
+            for (o in RecurrenceEdit.upcoming(r, early, r.str("lastDoneSlot"), now, horizon)) {
+                val that = RecurrenceEdit.on(r, o.slot.take(8))
+                val time = that.str("time")
                 val whenText = ReminderRules.timeText(time).let { if (it == "All day") "Today" else it }
                 out.add(
                     Planned(
                         code = (path + o.slot + if (o.early) "early" else "").hashCode(),
                         at = o.at,
-                        title = if (o.early) ReminderRules.earlyText(early) + ": " + r.str("title") else r.str("title"),
-                        text = r.str("notes").ifBlank { if (o.early) "Due at $whenText." else "Reminder from SARAH AI" },
+                        title = if (o.early) ReminderRules.earlyText(early) + ": " + that.str("title") else that.str("title"),
+                        text = that.str("notes").ifBlank { if (o.early) "Due at $whenText." else "Reminder from SARAH AI" },
                         kind = if (o.early) "reminder_early" else "reminder",
                         path = path,
                         slot = o.slot,
                         hasStock = false,
-                        repeating = !r.str("repeat").let { it.isBlank() || it.equals("None", true) }
+                        repeating = RecurrenceEdit.repeats(r)
                     )
                 )
             }

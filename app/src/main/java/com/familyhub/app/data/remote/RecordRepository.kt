@@ -829,6 +829,19 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
         setFieldsScoped(familyId, uid, collection, rec, mapOf(key to value))
     }
 
+    /**
+     * Saves an edit of a repeating reminder (RecurrenceEdit.plan): the series and, for "from this day on", its continuation, both or neither.
+     * False = kept on this phone and sent when the connection is back.
+     */
+    suspend fun saveRepeatEdit(familyId: String, uid: String, rec: Rec, writes: List<com.familyhub.app.work.RecurrenceEdit.Write>): Boolean {
+        val items = target(familyId, uid, "items", rec[PRIVATE_FLAG] == true)
+        val sent = FirebaseFirestore.getInstance().runBatch { b ->
+            for (w in writes) if (w.create) b.set(items.document(w.id), clean(w.fields))
+            else b.update(items.document(w.id), if (w.fields["isDeleted"] == true) w.fields + mapOf("deletedAt" to System.currentTimeMillis(), "deletedByUid" to uid) else w.fields)
+        }
+        return kotlinx.coroutines.withTimeoutOrNull(8_000L) { sent.await(); true } == true
+    }
+
     /** Updates several fields of one record in a single write. */
     suspend fun setFieldsScoped(familyId: String, uid: String, collection: String, rec: Rec, asked: Map<String, Any?>) {
         val id = rec["id"] as? String ?: return

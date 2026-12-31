@@ -19,8 +19,12 @@ object ReminderGateway {
     fun handle(text: String, env: AppEnv, now: Long = System.currentTimeMillis()): AppCommands.Result? {
         val ask = ActionIntent.parse(text) ?: return ActionIntent.clarification(text)?.let { AppCommands.Result(it, emptyList()) }
         val recs = env.data["items"].orEmpty().filter { it.str("type") == "reminder" && it["isDeleted"] != true }
-        val rems = recs.map { ActionIntent.Rem(it.str("id"), it.str("title"), it.str("category"), it.lng("dateMillis"), it["done"] == true) }
-        val picked = ActionIntent.select(ask, rems, now).filter { ask.verb != ActionIntent.Verb.MARK_DONE || !it.done }
+        // "Done" for a whole list would end repeating reminders for good, so those are ticked day by day on their own page.
+        val repeating = recs.filter { com.familyhub.app.ui.modules.repeatingReminder(it) }.map { it.str("id") }.toSet()
+        val rems = recs.map { // A repeating reminder counts from its next day: its first date being long past does not make it old or overdue.
+            ActionIntent.Rem(it.str("id"), it.str("title"), it.str("category"),
+                it.lng("dateMillis")?.let { d -> com.familyhub.app.ui.modules.nextOccurrenceOf(it, d, it.str("repeat"), now) }, it["done"] == true) }
+        val picked = ActionIntent.select(ask, rems, now).filter { ask.verb != ActionIntent.Verb.MARK_DONE || !it.done && it.id !in repeating }
         val what = buildString {
             if (ask.keywords.isNotEmpty()) append(ask.keywords.joinToString(" / ") + " ")
             append("reminders")
@@ -41,7 +45,7 @@ object ReminderGateway {
         val effect = when (kind) {
             "remove_reminders" -> "This removes only these reminders. Bills, payments and transactions are not touched, and you can Undo."
             "archive_reminders" -> "They are marked done and archived; nothing else changes."
-            else -> "They are marked done; nothing else changes."
+            else -> "They are marked done; repeating reminders are left out."
         }
         return AppCommands.Result("I found ${picked.size} $what:\n$list$more\n\n$effect Tap ${actionButton(kind)} to confirm.",
             listOf(AiAction(kind = kind, title = "${picked.size} reminder(s)", collection = "items", refs = refs,

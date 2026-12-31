@@ -298,8 +298,10 @@ private fun TodayBlock(env: AppEnv, family: Boolean, mine: (Rec) -> Boolean, ale
             val s = e.lng("startTimeMillis") ?: return@forEach
             if (s in today until today + 2 * DAY_MS) out.add(Moment(s, e.str("title"), (if (s >= today + DAY_MS) "Tomorrow " else "") + tf.format(Date(s)), Icons.Outlined.Event, "calendar"))
         }
-        env.data["items"].orEmpty().filter { mine(it) && it.str("type") == "reminder" && !it.bool("isDeleted") }.forEach { r ->
-            val d = r.lng("dateMillis") ?: return@forEach
+        env.data["items"].orEmpty().filter { mine(it) && it.str("type") == "reminder" && !it.bool("isDeleted") && !it.bool("done") && !com.familyhub.app.ui.modules.reminderEnded(it, now) }.forEach { saved ->
+            // A repeating one appears on each of its days, not only on the first.
+            val r = com.familyhub.app.ui.modules.reminderNow(saved, now)
+            val d = com.familyhub.app.ui.modules.nextOccurrenceOf(saved, saved.lng("dateMillis") ?: return@forEach, saved.str("repeat"), now)
             if (d in today - DAY_MS until today + 2 * DAY_MS) out.add(Moment(d, r.str("title"), (if (d >= today + DAY_MS) "Tomorrow " else if (d < today) "Overdue " else "") + r.str("time"), Icons.Outlined.Alarm, "reminders", d < today))
         }
         env.data["tasks"].orEmpty().filter { mine(it) && it.str("type") == "TASK" && !it.bool("isCompleted") && !it.bool("isDeleted") }.forEach { t ->

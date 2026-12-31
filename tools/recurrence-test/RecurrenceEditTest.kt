@@ -82,6 +82,41 @@ fun main() {
         check("$zone across a clock change: split tiles the days with no loss or doubling", a.values.flatMap { keys(it, fr, tt) }.sorted() == keys(z, fr, tt), a.values.flatMap { keys(it, fr, tt) }.sorted().size)
     }
     TimeZone.setDefault(TimeZone.getTimeZone("Asia/Kolkata"))
+
+    // what the lists, the tick box and the per-day sheet use
+    fun next(r: Map<String, Any?>, at: Long) = RecurrenceEdit.next(r, at)?.key
+    val dec4 = d(2026, 12, 4)
+    check("next day: today, although the first date is long past", next(s0, dec4) == "20261204")
+    check("next day: a day already done is left behind", next(s0 + ("lastDoneSlot" to "20261204_0800"), dec4) == "20261205")
+    val skip = RecurrenceEdit.apply(all, RecurrenceEdit.plan(s0, "r1", dec4, Scope.THIS, emptyMap(), true, 1L))["r1"]!!
+    check("next day: a skipped day is left out", next(skip, dec4) == "20261205")
+    check("a skipped day can be brought back", next(RecurrenceEdit.apply(mapOf("r1" to skip), listOf(RecurrenceEdit.restore("r1", "20261204", 2L)))["r1"]!!, dec4) == "20261204")
+    val ended = RecurrenceEdit.apply(all, RecurrenceEdit.plan(s0, "r1", dec4, Scope.THIS_AND_FOLLOWING, emptyMap(), true, 1L))["r1"]!!
+    check("stopped from today on: no day left and nothing rings", next(ended, dec4) == null && RecurrenceEdit.upcoming(ended, 0, "", dec4, d(2026, 12, 20)).isEmpty())
+    val onceOld = mapOf<String, Any?>("id" to "o2", "title" to "x", "dateMillis" to d(2026, 12, 1), "time" to "10:00", "repeat" to "Once")
+    check("\"Once\" is one-time: one day, listed once, still shown when late", !RecurrenceEdit.repeats(onceOld) && keys(onceOld, d(2026, 11, 1), to) == listOf("20261201") && next(onceOld, dec4) == "20261201")
+    check("changed only when something differs", RecurrenceEdit.changed(s0 + ("exceptions" to mapOf("20261205" to mapOf("time" to "21:00", "title" to "Take vitamins"))), "20261205") &&
+        !RecurrenceEdit.changed(s0 + ("exceptions" to mapOf("20261205" to mapOf("time" to "08:00"))), "20261205"))
+    val oneDay = RecurrenceEdit.apply(all, RecurrenceEdit.plan(s0, "r1", d(2026, 12, 5), Scope.THIS, mapOf("time" to "21:00"), false, 1L))
+    val later = RecurrenceEdit.apply(oneDay, RecurrenceEdit.plan(oneDay["r1"]!!, "r1", d(2026, 12, 5), Scope.THIS_AND_FOLLOWING, mapOf("time" to "07:00"), false, 2L))
+    check("a newer change from that day on wins over the day's older change", RecurrenceEdit.days(later[RecurrenceEdit.splitId("r1", "20261205")]!!, from, to).all { it.fields["time"] == "07:00" })
+    val fromFirst = RecurrenceEdit.plan(s0, "r1", d(2026, 12, 1), Scope.THIS_AND_FOLLOWING, mapOf("time" to "07:00"), false, 1L)
+    check("from the first day on is the whole series, with no second record", fromFirst.single().let { !it.create && it.fields["time"] == "07:00" && "repeatUntil" !in it.fields })
+    val split = RecurrenceEdit.plan(s0 + mapOf("_private" to true, "snoozedUntilMillis" to 5L), "r1", d(2026, 12, 6), Scope.THIS_AND_FOLLOWING, mapOf("time" to "07:00"), false, 1L).last()
+    check("a split carries no bookkeeping of the old series", split.create && split.fields.keys.none { it.startsWith("_") || it in setOf("lastDoneSlot", "snoozedUntilMillis", "done") })
+    check("ticked box: for today or an early tick, not for an older day", RecurrenceEdit.doneFor(s0, dec4) == "" && RecurrenceEdit.doneFor(s0 + ("lastDoneSlot" to "20261204_0800"), dec4) == "20261204")
+    // Ordinary reminders ring exactly as before this change.
+    val ahead = dec4 + 36 * 3_600_000L     // as far as AlarmScheduler plans
+    var same = true
+    for (rep in listOf("None", "Daily", "Weekly", "Monthly", "Quarterly", "Yearly", "Every few days", "")) for (time in listOf("", "08:00", "23:45")) for (early in listOf(0, 30, 1440))
+        for (first in listOf(d(2024, 2, 29), d(2026, 1, 31), d(2026, 12, 4), d(2026, 12, 20))) {
+            val r = mapOf<String, Any?>("dateMillis" to first, "time" to time, "repeat" to rep, "everyDays" to 3)
+            val old = ReminderRules.occurrences(first, time, rep, 3, early, "20261205_0800", dec4, ahead)
+            val new = RecurrenceEdit.upcoming(r, early, "20261205_0800", dec4, ahead)
+            if (old != new) { same = false; println("differs: $rep '$time' $early $first\n  old $old\n  new $new") }
+        }
+    check("a day's own text is used for that day alone", RecurrenceEdit.on(oneDay["r1"]!!, "20261205")["time"] == "21:00" && RecurrenceEdit.on(oneDay["r1"]!!, "20261206")["time"] == "08:00")
+    check("ordinary reminders ring exactly as before", same)
     println(if (failed == 0) "ALL PASSED" else "FAILED: $failed")
     if (failed != 0) kotlin.system.exitProcess(1)
 }
