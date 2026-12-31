@@ -366,7 +366,14 @@ class DemoActivity : FragmentActivity() {
                             )
                             route == "family_tab" -> com.familyhub.app.ui.modules.FamilyScreen(
                                 family = env.family, members = env.members, currentUid = env.uid, isOwner = true,
-                                onApprove = {}, onRemove = {}
+                                onApprove = {}, onRemove = {},
+                                onHandOver = { to ->
+                                    env.scope.launch {
+                                        val said = try { env.familyRepository.transferOwnership(env.familyId, env.uid, to); "Handed over" }
+                                            catch (e: IllegalStateException) { "Not handed over. ${e.message}" }
+                                        android.widget.Toast.makeText(this@DemoActivity, said, android.widget.Toast.LENGTH_LONG).show()
+                                    }
+                                }
                             )
                             route == "alerts" -> com.familyhub.app.ui.modules.AlertsScreen(
                                 alerts = com.familyhub.app.ui.modules.buildAlerts(env.data), onBack = {}, onOpen = {}
