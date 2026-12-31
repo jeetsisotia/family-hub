@@ -5,7 +5,7 @@ import {
   medicineInactive, medicineAsNeeded, asNeededMedicines, medicineNeedsReview, canonicalMedicineTimes,
   healthDayKey, healthDayMillis, medicineTimes, medicineDoses, medicineAdherence,
   habitStreak, foodSummary, periodPrediction, periodDayKind, currentPeriod,
-  gymHistory, gymVolume, oneRepMax, healthOverview, isOwnWorkout, healthPlan, withHealthDocuments,
+  gymHistory, gymVolume, oneRepMax, healthOverview, isOwnEntry, healthPlan, withHealthDocuments,
   GYM_EXERCISES, GYM_PLANS, PERIOD_FLOWS, PERIOD_SYMPTOMS, medicineFrequency, MEDICINE_FREQUENCIES,
   medicineHistoryPatch, medicineScheduleChanged, medicineScheduleOn,
   medicineExpiryDay, medicinePackWarnings, medicineSupplyLabel, medicineNotes,
@@ -148,8 +148,16 @@ test("weekly minutes are the person's own, today and six days before, as on the 
   assert.equal(sum(walk(), walk({ memberName: "asha ", createdByUid: "user-b" }), walk({ memberUid: "user-a", createdByUid: "user-b" }), walk({ _private: true, createdByUid: undefined })), 40);
   assert.equal(sum(walk({ createdByUid: "user-b" }), walk({ memberName: "Ravi" }), walk({ memberUid: "user-b" }), walk({ isDeleted: true }), walk({ createdByUid: undefined })), 0);
   assert.equal(sum(walk({ dateMillis: at(2026, 11, 21) }), walk({ dateMillis: at(2026, 11, 20) }), walk({ dateMillis: at(2026, 11, 28) })), 10);
-  assert.equal(isOwnWorkout(walk({ memberName: "Asha" }), { ...base(), members: [{ uid: "user-b", name: "Asha" }] }), false, "two people with one name: not guessed");
-  assert.equal(isOwnWorkout(walk(), { ...base(), user: null }), false);
+  assert.equal(isOwnEntry(walk({ memberName: "Asha" }), { ...base(), members: [{ uid: "user-b", name: "Asha" }] }), false, "two people with one name: not guessed");
+  assert.equal(isOwnEntry(walk(), { ...base(), user: null }), false);
+});
+
+test("calories and personal bests are the person's own; the lists still show everyone's", () => {
+  const meal = (extra) => ({ id: "f", type: "food", title: "Dal", _private: false, createdByUid: "user-a", kcal: 300, dateMillis: now, ...extra });
+  const lift = (extra) => ({ id: "g", type: "workout", _private: false, createdByUid: "user-a", minutes: 5, dateMillis: now, gymSets: [{ exercise: "Press", weight: 40, reps: 1 }], ...extra });
+  const seen = healthOverview(base([meal(), meal({ createdByUid: "user-b", memberName: "Ravi", kcal: 900 }), lift(), lift({ memberName: "Ravi", gymSets: [{ exercise: "Press", weight: 100, reps: 1 }] })]), now);
+  assert.equal(seen.food.todayKcal, 300); assert.equal(seen.food.weekAverageKcal, 300); assert.equal(seen.food.todayRows.length, 2);
+  assert.equal(seen.gym.history.length, 2); assert.deepEqual(seen.gym.bests, gymHistory([lift()]).bests);
 });
 
 test("same IDs in different scopes never mix medicine or habit state", () => {

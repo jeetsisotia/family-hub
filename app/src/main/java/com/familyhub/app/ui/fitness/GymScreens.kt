@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import com.familyhub.app.core.theme.GlassCard
 import com.familyhub.app.fitness.GymDraft
 import com.familyhub.app.fitness.GymDraftStore
+import com.familyhub.app.ui.health.ownWorkouts
 import com.familyhub.app.ui.AppEnv
 import com.familyhub.app.ui.common.ScreenTopBar
 import com.familyhub.app.ui.common.asciiDigits
@@ -321,7 +322,7 @@ private fun ExerciseCard(name: String, target: String?, done: List<GymDraft.GymS
 private fun gymRecords(env: AppEnv) = env.data["items"].orEmpty().filter { it.str("type") == "workout" && it["gymSets"] is List<*> && it["isDeleted"] != true }
 
 private fun previousBest(env: AppEnv, exercise: String): Double? =
-    gymRecords(env).flatMap { (it["gymSets"] as List<*>).filterIsInstance<Map<*, *>>() }
+    env.ownWorkouts(gymRecords(env)).flatMap { (it["gymSets"] as List<*>).filterIsInstance<Map<*, *>>() }
         .filter { it["exercise"] == exercise }
         .maxOfOrNull { ToolMath.oneRepMax((it["weight"] as? Number)?.toDouble() ?: 0.0, (it["reps"] as? Number)?.toInt() ?: 0) }
         ?.takeIf { it > 0 }
@@ -330,13 +331,14 @@ private fun previousBest(env: AppEnv, exercise: String): Double? =
 private fun GymHistory(env: AppEnv) {
     val df = remember { SimpleDateFormat("EEE d MMM", Locale.getDefault()) }
     val recs = gymRecords(env).sortedByDescending { it.lng("dateMillis") ?: 0L }
-    val records = remember(recs) { com.familyhub.app.health.WorkoutRecords.compute(recs) }
+    val own = env.ownWorkouts(recs)
+    val records = remember(own) { com.familyhub.app.health.WorkoutRecords.compute(own) }
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (recs.isEmpty()) item { Text("No gym workouts yet. Start one from Plans.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
         if (records.exercises.isNotEmpty()) item {
             GlassCard {
                 Column(Modifier.padding(16.dp)) {
-                    Text("Personal records", fontWeight = FontWeight.Bold)
+                    Text("Your personal records", fontWeight = FontWeight.Bold)
                     records.exercises.sortedByDescending { it.bestOneRepMax }.take(10).forEach { e ->
                         Text("${e.name}: heaviest ${ToolMath.format(e.heaviest.weight)} kg × ${e.heaviest.reps}, estimated 1-rep max " +
                             ToolMath.format(Math.round(e.bestOneRepMax * 10) / 10.0) + " kg" + if (e.newHeaviestInLatestWorkout) " · new heaviest" else "",
@@ -350,7 +352,7 @@ private fun GymHistory(env: AppEnv) {
             val s = (r["gymSets"] as List<*>).filterIsInstance<Map<*, *>>()
             GlassCard {
                 Column(Modifier.padding(16.dp)) {
-                    Text(df.format(Date(r.lng("dateMillis") ?: 0L)) + " · " + r.str("minutesText"), fontWeight = FontWeight.Bold)
+                    Text(df.format(Date(r.lng("dateMillis") ?: 0L)) + " · " + r.str("minutesText") + (if (r in own) "" else " · " + r.str("memberName").ifBlank { "Family" }), fontWeight = FontWeight.Bold)
                     Text("${s.size} sets · " + ToolMath.format((r["volumeKg"] as? Number)?.toDouble() ?: 0.0) + " kg moved", style = MaterialTheme.typography.bodySmall)
                     s.groupBy { it["exercise"].toString() }.forEach { (e, l) ->
                         Text("$e: " + l.joinToString(", ") { ToolMath.format((it["weight"] as? Number)?.toDouble() ?: 0.0) + "×" + (it["reps"] as? Number)?.toInt() })

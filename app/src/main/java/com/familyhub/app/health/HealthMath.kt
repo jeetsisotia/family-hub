@@ -56,9 +56,12 @@ object HealthMath {
         return record["_private"] == true && (creator.isBlank() || creator == uid)
     }
 
-    /** Whose workout it is: the same as a measurement, except that one with no name on it, also a shared one, belongs to whoever logged it. */
-    fun isOwnWorkout(record: Map<String, Any?>, uid: String, name: String, otherNames: List<String>): Boolean =
-        record["type"] == "workout" && (isPersonalMeasurement(record, uid, name, otherNames) ||
+    /**
+     * Whose workout or meal it is: the same as a measurement, except that one with no name on it, also a shared one, belongs to
+     * whoever logged it. For a person's own totals and bests.
+     */
+    fun isOwnEntry(record: Map<String, Any?>, uid: String, name: String, otherNames: List<String>): Boolean =
+        (record["type"] == "workout" || record["type"] == "food") && (isPersonalMeasurement(record, uid, name, otherNames) ||
             uid.isNotBlank() && record["isDeleted"] != true && record["createdByUid"] == uid &&
             (record["memberUid"] as? String).isNullOrBlank() && (record["memberName"] as? String).isNullOrBlank())
 
