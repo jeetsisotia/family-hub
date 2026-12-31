@@ -478,7 +478,7 @@ fun FinanceDashboard(env: AppEnv) {
                 item {
                     GlassCard(modifier = Modifier.fillMaxWidth(), strong = true) {
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("Balance this month", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
+                            Text("Income minus expenses", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
                             Text(rupees(v.balance), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold,
                                 color = if (v.balance < 0) Red else Color.Unspecified)
                             Row {
@@ -517,7 +517,7 @@ fun FinanceDashboard(env: AppEnv) {
                         Text("Add transaction")
                     }
                 }
-                item { SectionHeader("Top categories", "Insights") { env.navigate("insights") } }
+                item { SectionHeader("Where your money goes", "See details") { env.navigate("insights") } }
                 item {
                     GlassCard(modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(vertical = 6.dp)) {
@@ -544,11 +544,11 @@ fun FinanceDashboard(env: AppEnv) {
                     }
                 }
                 // Open the list in the space and month shown here (the same route the category rows use), so it holds exactly these entries.
-                item { SectionHeader("Latest", "View all") { env.navigate("transactions_category:${if (familyView) "family" else "personal"}:$offset:") } }
+                item { SectionHeader("Recent transactions", "View all") { env.navigate("transactions_category:${if (familyView) "family" else "personal"}:$offset:") } }
                 item {
                     GlassCard(modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(vertical = 4.dp)) {
-                            if (v.latest.isEmpty()) Text("No entries this month.", modifier = Modifier.padding(12.dp))
+                            if (v.latest.isEmpty()) Text("No transactions this month yet.", modifier = Modifier.padding(12.dp))
                             v.latest.forEach { r -> TxLine(r, items) { open = r } }
                         }
                     }

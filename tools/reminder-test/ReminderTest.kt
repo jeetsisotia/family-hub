@@ -82,6 +82,18 @@ fun main() {
         ReminderRules.notificationAccess(null, null, true, "a", "family") == ReminderRules.NotificationAccess.REJECT &&
         ReminderRules.notificationAccess("a", "family", false, "a", "family") == ReminderRules.NotificationAccess.REJECT)
 
+    // The second reminder for a dose: a settled dose never rings again, whatever is known about the family.
+    val none: Boolean? = null
+    check("verified: an open dose rings with details, a settled or unreadable one is silent",
+        ReminderRules.secondReminder(ReminderRules.NotificationAccess.SCOPED, true) == ReminderRules.SecondReminder.DETAILS &&
+        listOf(false, none).all { ReminderRules.secondReminder(ReminderRules.NotificationAccess.SCOPED, it) == ReminderRules.SecondReminder.SILENT })
+    check("unverified family: a settled dose is silent, an open or unreadable one rings without details",
+        ReminderRules.secondReminder(ReminderRules.NotificationAccess.SCOPE_GENERIC, false) == ReminderRules.SecondReminder.SILENT &&
+        listOf(true, none).all { ReminderRules.secondReminder(ReminderRules.NotificationAccess.SCOPE_GENERIC, it) == ReminderRules.SecondReminder.GENERIC })
+    check("another account never rings; an alarm without an owner rings without details",
+        listOf(true, false, none).all { ReminderRules.secondReminder(ReminderRules.NotificationAccess.REJECT, it) == ReminderRules.SecondReminder.SILENT &&
+            ReminderRules.secondReminder(ReminderRules.NotificationAccess.LEGACY_GENERIC, it) == ReminderRules.SecondReminder.GENERIC })
+
     // The tray scrubber targets only exact worker/alarm identities, never shared-channel neighbours.
     check("timed alarms keep a generic reminder", ReminderRules.trayRedaction("timed_reminders", null, 618) == ReminderRules.TrayRedaction.TIMED)
     check("chat worker tag and channel both required", ReminderRules.trayRedaction("family_chat", "chat", 818) == ReminderRules.TrayRedaction.CHAT &&

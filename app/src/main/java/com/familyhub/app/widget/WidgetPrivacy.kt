@@ -22,7 +22,7 @@ object WidgetPrivacy {
     fun shoppingHeading(count: Int): String =
         if (count == 0) "No shopping items shown" else "Available: $count to buy"
 
-    /** A stored family is not authority. Only a currently verified nonblank family may render or publish. */
+    /** Only a nonblank family that is verified, or was last confirmed and not contradicted since, may render. Publishing also needs the live proof. */
     fun canShow(snapshotOwner: String?, snapshotFamily: String?, currentUid: String?, verifiedFamily: String?): Boolean {
         val ownerKey = currentUid?.let(::owner) ?: return false
         val familyKey = verifiedFamily?.takeIf { it.isNotBlank() }?.let(::family) ?: return false

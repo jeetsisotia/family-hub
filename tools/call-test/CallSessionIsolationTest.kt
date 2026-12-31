@@ -251,6 +251,71 @@ fun main() {
     expect(callbackConsistent, "every widget refresh either masks or has live verified family")
     CallSessions.installWidgetRefresher {}
 
+    reset("kept proof: new process, no connection, and everything that ends it")
+    var signedIn: String? = "a"
+    var disk: Pair<String, String>? = null
+    val store = object : CallSessions.ProofStore {
+        override fun signedInUid() = signedIn
+        override fun load() = disk
+        override fun save(uid: String, familyId: String) { disk = uid to familyId }
+        override fun clear() { disk = null }
+    }
+    /** A new process: nothing observed yet, only what is on the disk. */
+    fun newProcess(kept: Pair<String, String>?) { reset("kept proof"); disk = kept; signedIn = "a"; CallSessions.installProofStore(store) }
+    var masks = 0
+    newProcess(null)
+    CallSessions.installNotificationRedactor { masks++ }
+    expect(masks == 1 && CallSessions.trustedFamilyId("a") == null, "without a kept proof a new process masks and trusts nothing")
+    val kept = activate()
+    expect(disk == null && CallSessions.trustedFamilyId("a") == null, "membership alone keeps no proof")
+    CallSessions.observeNotificationProfile(kept.account, "f1")
+    expect(disk == ("a" to "f1") && CallSessions.trustedFamilyId("a") == "f1", "a server-confirmed family is kept")
+    masks = 0
+    CallSessions.observeNotificationProfile(kept.account, null)
+    expect(CallSessions.notificationFamilyId("a") == null && CallSessions.widgetScopes.value == null, "a lost connection still stops publishing")
+    expect(CallSessions.trustedFamilyId("a") == "f1" && masks == 0, "a lost connection keeps reminder details and shown notices")
+
+    newProcess("a" to "f1"); masks = 0
+    CallSessions.installNotificationRedactor { masks++ }
+    expect(masks == 0 && CallSessions.trustedFamilyId("a") == "f1", "an alarm in a new process keeps its details")
+    expect(CallSessions.notificationFamilyId("a") == null, "the kept proof is not a live proof")
+    expect(CallSessions.trustedFamilyId("b") == null, "the kept proof is for one account")
+    signedIn = "b"; expect(CallSessions.trustedFamilyId("a") == null, "another signed-in account is not trusted")
+    signedIn = null; expect(CallSessions.trustedFamilyId("a") == null, "signed out is not trusted")
+    signedIn = "a"
+    val again = activate()
+    expect(masks == 0 && disk == ("a" to "f1"), "opening the app in the same family masks nothing")
+    CallSessions.observeAccess(again.observation, false)
+    expect(masks == 1 && disk == null && CallSessions.trustedFamilyId("a") == null, "lost access ends the kept proof and masks")
+
+    newProcess("a" to "f1"); masks = 0
+    activate("a", "f2")
+    expect(disk == null && masks > 0 && CallSessions.trustedFamilyId("a") == null, "another family ends the kept proof before the server answers")
+
+    newProcess("a" to "f1"); masks = 0
+    signedIn = "b"; activate("b", "f1")
+    expect(disk == null && masks > 0 && CallSessions.trustedFamilyId("b") == null, "another account does not inherit the kept proof")
+
+    newProcess("a" to "f1")
+    val leaving = activate(); masks = 0
+    CallSessions.observeNotificationProfile(leaving.account, "f1")
+    val failed = checkNotNull(CallSessions.invalidateFamily(leaving.account))
+    expect(masks == 1 && disk == null && CallSessions.trustedFamilyId("a") == null, "a family change in progress trusts nothing, also after a restart")
+    CallSessions.restoreFamily(failed)
+    expect(disk == ("a" to "f1") && CallSessions.trustedFamilyId("a") == "f1", "a failed family change gives the kept proof back")
+    CallSessions.invalidateAccount()
+    expect(disk == null && CallSessions.trustedFamilyId("a") == null, "signing out ends it on the phone")
+
+    newProcess("a" to "f1"); masks = 0
+    live = null; signedIn = null
+    CallSessions.observeAccount(null, null)
+    expect(disk == null && masks == 1, "a new process that finds nobody signed in masks what is shown")
+
+    newProcess("a" to "")
+    expect(CallSessions.trustedFamilyId("a") == "", "a confirmed personal space is kept too")
+    CallSessions.installNotificationRedactor {}
+    CallSessions.installProofStore(null)
+
     reset("live auth listener lag")
     val lag = activate()
     oneStart(lag)

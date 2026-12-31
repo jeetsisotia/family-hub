@@ -57,10 +57,59 @@ object CallSessions {
     private var verifiedNotificationFamily: String? = null
     private var notificationRedactor: (() -> Unit)? = null
 
+    /** Which account and family the server last confirmed on this phone. Kept because an alarm or a widget usually
+     * runs in a new process, or without a connection, where nothing can be confirmed in time. */
+    interface ProofStore {
+        fun signedInUid(): String?
+        fun load(): Pair<String, String>?
+        fun save(uid: String, familyId: String)
+        fun clear()
+    }
+    private var proofStore: ProofStore? = null
+    private var proof: Pair<String, String>? = null
+    private var proofBeforeChange: Pair<String, String>? = null
+
+    /** Install before the redactor and the widget refresher: both ask for the kept proof. */
+    fun installProofStore(store: ProofStore?) = synchronized(lock) {
+        proofStore = store
+        proof = store?.let { runCatching { it.load() }.getOrNull() }
+        proofBeforeChange = null
+    }
+
+    private fun keepProof(uid: String, family: String) {
+        val store = proofStore ?: return
+        val next = uid to family
+        if (proof == next) return
+        proof = next
+        runCatching { store.save(uid, family) }
+    }
+
+    /** Anything known to contradict the kept proof ends it, on the phone too. */
+    private fun dropProof() {
+        if (proof == null) return
+        proof = null
+        runCatching { proofStore?.clear() }
+    }
+
+    /**
+     * For the person's own reminders and widgets: the live proof, or else the last confirmed one while nothing
+     * contradicts it (sign-out, another account, another family, lost access, a family change in progress).
+     * Not enough to publish new shared data; that needs [notificationFamilyId].
+     */
+    fun trustedFamilyId(uid: String): String? = synchronized(lock) {
+        notificationFamilyId(uid)?.let { return@synchronized it }
+        val (keptUid, keptFamily) = proof ?: return@synchronized null
+        if (keptUid != uid || pendingChange != null || accessAllowed == false) return@synchronized null
+        if (runCatching { proofStore?.signedInUid() }.getOrNull() != uid) return@synchronized null
+        if (accountToken?.uid?.let { it != uid } == true) return@synchronized null
+        if (familyObservation != null && familyId != keptFamily) return@synchronized null
+        keptFamily
+    }
+
     /** The application supplies a local, bounded tray redactor; no Compose or Activity lifetime. */
     fun installNotificationRedactor(redactor: () -> Unit) = synchronized(lock) {
         notificationRedactor = redactor
-        redactNotificationContents() // Existing notifications after process restart have no live proof.
+        redactNotificationContents() // Masks what is shown unless the kept proof still covers it.
     }
 
     /** Serialize final scoped notification and launcher publication against observed invalidation. */
@@ -82,7 +131,9 @@ object CallSessions {
 
     private fun updateWidgetScope() {
         val uid = accountToken?.uid
-        val family = uid?.let { notificationFamilyId(it) }?.takeIf { it.isNotBlank() }
+        val verified = uid?.let { notificationFamilyId(it) }
+        if (uid != null && verified != null) keepProof(uid, verified)
+        val family = verified?.takeIf { it.isNotBlank() }
         val previous = _widgetScopes.value
         if (uid == null || family == null) {
             if (previous == null) return
@@ -99,6 +150,8 @@ object CallSessions {
     private fun redactNotificationContents() {
         // Platform failures must not prevent account or family invalidation.
         updateWidgetScope()
+        // A new process or a lost connection is no change of account or family.
+        if (proof?.let { trustedFamilyId(it.first) } != null) return
         runCatching { notificationRedactor?.invoke() }
     }
 
@@ -125,7 +178,9 @@ object CallSessions {
         val live = liveIdentity() ?: return@synchronized null
         if (live.first?.takeIf { it.isNotBlank() } != validUid || live.second !== identity) return@synchronized null
         if (validUid == null || identity == null) {
-            val changed = accountToken != null
+            val changed = accountToken != null || proof != null
+            dropProof()
+            proofBeforeChange = null
             blockedAccount = null
             accountToken = null
             familyId = ""
@@ -146,6 +201,8 @@ object CallSessions {
             familyObservation = null
             accessAllowed = null
             verifiedNotificationFamily = null
+            if (proof?.first != validUid) dropProof()
+            proofBeforeChange = null
             accountToken = Account(validUid, identity)
             redactNotificationContents()
             resetManagers()
@@ -160,6 +217,8 @@ object CallSessions {
 
     fun invalidateAccount() = synchronized(lock) {
         blockedAccount = accountToken ?: blockedAccount
+        dropProof()
+        proofBeforeChange = null
         accountToken = null
         familyId = ""
         familyObservation = null
@@ -181,7 +240,11 @@ object CallSessions {
             pendingChange = null
             familyId = nextFamilyId
             accessAllowed = null
-            if (changed) verifiedNotificationFamily = null
+            if (changed) {
+                verifiedNotificationFamily = null
+                if (proof?.second != nextFamilyId) dropProof()
+            }
+            proofBeforeChange = null
             familyObservation = if (nextFamilyId.isBlank()) null else FamilyObservation(account, nextFamilyId)
             if (changed) redactNotificationContents()
             resetManagers()
@@ -230,7 +293,8 @@ object CallSessions {
         val account = observation.account
         if (familyObservation !== observation || accountToken !== account || !liveAccount(account)) return@synchronized
         if (!active) {
-            val hadAccess = current != null
+            val hadAccess = current != null || proof != null
+            dropProof()
             accessAllowed = false
             current = null
             if (hadAccess) redactNotificationContents()
@@ -248,6 +312,8 @@ object CallSessions {
         current = null
         pendingChange = change
         verifiedNotificationFamily = null
+        proofBeforeChange = proof?.takeIf { it.first == account.uid && it.second == familyId }
+        dropProof()
         redactNotificationContents()
         resetManagers()
         change
@@ -258,6 +324,8 @@ object CallSessions {
         if (accountToken === change.account && liveAccount(change.account) && pendingChange === change && current == null && familyId == change.familyId) {
             pendingChange = null
             current = if (familyId.isBlank() || accessAllowed != true) null else Lease(change.account, familyId)
+            proofBeforeChange?.let { if (accessAllowed != false) keepProof(it.first, it.second) }
+            proofBeforeChange = null
         }
     }
 }

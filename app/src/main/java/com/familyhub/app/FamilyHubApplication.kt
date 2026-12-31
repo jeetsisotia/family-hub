@@ -16,6 +16,7 @@ class FamilyHubApplication : Application() {
         com.familyhub.app.data.remote.PushHooks.beforeSignOut = { com.familyhub.app.push.Push.unregister(this) }
         CrashLog.install(this)
         FirebaseApp.initializeApp(this)
+        com.familyhub.app.calling.CallSessions.installProofStore(com.familyhub.app.notify.ConfirmedScope(this))
         com.familyhub.app.calling.CallSessions.installNotificationRedactor {
             com.familyhub.app.work.Notifier.redactScopedTray(this)
         }
