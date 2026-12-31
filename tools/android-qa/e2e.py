@@ -1287,7 +1287,7 @@ def merchant_review_footer(c):
                    if s.find(name, exact=True)), "Groceries")
     c.tap_scrolling(choice, wait=2)
     c.expect("Review and apply", wait=8)
-    c.tap("Let me pick", exact=True)
+    c.tap("Let me choose", exact=True)
     c.tap_scrolling("Search these transactions")
     s = c.expect("Review and apply", wait=8)
     w, h = map(int, re.findall(r"(\d+)x(\d+)", adb("shell", "wm", "size"))[-1])
