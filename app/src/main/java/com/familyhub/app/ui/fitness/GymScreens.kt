@@ -115,8 +115,9 @@ fun GymScreen(env: AppEnv) {
     if (breathing) { BreathingScreen { breathing = false }; return }
     if (route) { RouteScreen(env) { route = false }; return }
     Column(Modifier.fillMaxSize()) {
-        ScreenTopBar(if (logging) "Workout" else "Gym & fitness", { if (logging) leave() else env.onBack() })
         val going = draft
+        val inWorkout = logging && going != null      // after a restart with nothing logged there is no workout to show
+        ScreenTopBar(if (inWorkout) "Workout" else "Gym & fitness", { if (inWorkout) leave() else env.onBack() })
         if (logging && going != null) {
             BackHandler { leave() }
             SessionLogger(env, going, kept, ::change) {
