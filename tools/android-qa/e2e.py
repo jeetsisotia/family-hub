@@ -164,6 +164,8 @@ class Ctx:
                     return {"timestampValue": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(v["ts"] / 1000))}
                 if isinstance(v, list):
                     return {"arrayValue": {"values": [enc(x) for x in v]}}
+                if isinstance(v, dict):
+                    return {"mapValue": {"fields": {k: enc(x) for k, x in v.items()}}}
                 if isinstance(v, bool): return {"booleanValue": v}
                 if isinstance(v, int): return {"integerValue": str(v)}
                 if isinstance(v, float): return {"doubleValue": v}
@@ -1714,6 +1716,59 @@ def h2_taken(c):
         raise Fail("H2: replaying Taken changed the stock or recorded dose")
 
 
+
+H2_VIEW_FAMILY = "qa-view-only-family"
+
+
+def dose_view_only(c):
+    """A member who may only view Health cannot mark a family medicine: no buttons in Health, and Taken on a reminder saves nothing.
+    Without a connection the phone must not show it as taken either. With Edit the same taps work."""
+    for route, wanted in (("health_hub", True), ("viewhealth:health_hub", False)):
+        c.launch(route)
+        s, hits = c.find_scrolling("Thyroxine 50")
+        if not hits:
+            raise Fail("harness: the sample family medicine is not in Health", s)
+        top, bottom = hits[0]["b"][1], hits[0]["b"][3]
+        beside = [n for n in s.find("Skip", True) if n["b"][1] < bottom + 60 and n["b"][3] > top - 60]
+        c.snap(f"medicines today, {route}")
+        c.step(f"{route}: Skip beside the family medicine: {bool(beside)}")
+        if bool(beside) != wanted:
+            raise Fail("Skip must show beside a family medicine only for a member who may change it", s)
+
+    family, path = H2_VIEW_FAMILY, f"families/{H2_VIEW_FAMILY}/items/qa_view_only"
+    now = int(time.time() * 1000)
+    medicine = {"type": "medicine", "title": "QA View Med", "times": "08:00", "doseQty": "1", "status": "Active", "stock": 10, "isDeleted": False,
+                "updatedAt": now, "createdAt": now, "createdByUid": "qa-other-owner"}
+    for level, offline in (("view", False), ("view", True), ("edit", False), ("edit", True)):
+        c.rest("DELETE", path)
+        for where, what in ((f"families/{family}", {"name": "QA View Family", "ownerUid": "qa-other-owner"}),
+                            (f"families/{family}/members/{UID}", {"uid": UID, "status": "ACTIVE", "role": "ADULT", "isAdmin": False, "perms": {"health": level}}),
+                            (path, medicine), (f"users/{UID}", {"activeFamilyId": family})):
+            mask = "&".join("updateMask.fieldPaths=" + key for key in what)
+            if c.rest("PATCH", where + "?" + mask, what) != 200:
+                raise Fail("harness: could not seed the view-only family")
+        c.launch("home", extra=_h2_extras(path, family) + ("--es", "h2_network", "1"))
+        wait_until(lambda: _h2_marker("QA_H2_NETWORK_WAIT"), 40, "harness: the notification was not prepared", c)
+        try:
+            if offline:
+                c.net("down")
+            wait_until(lambda: _h2_marker("QA_H2_FIRED"), 30, "Taken was not pressed", c)
+            wait_until(lambda: _h2_marker("QA_H2_PHONE_SHOWS_"), 30, "harness: the phone's own copy was not read", c)
+            on_phone = _h2_marker("QA_H2_PHONE_SHOWS_TAKEN")
+        finally:
+            if offline:
+                c.net("forward")
+        time.sleep(8)
+        doc = json.load(urllib.request.urlopen(urllib.request.Request(f"{FS}/{path}", headers=OWNER), timeout=10))["fields"]
+        on_server = doc.get("taken", {}).get("mapValue", {}).get("fields", {}).get(H2_SLOT, {}).get("booleanValue") is True
+        c.step(f"{level}, {'no connection' if offline else 'online'}: taken on the phone {on_phone}, on the server {on_server}")
+        if level == "view" and (on_phone or on_server or "ledger" in doc):
+            raise Fail("a view-only member's phone showed or saved a dose of a family medicine", c.screen())
+        if level == "edit" and not (on_phone and (on_server or offline)):
+            raise Fail("a member with Edit could not mark the dose", c.screen())
+    _seed_h2_scope(c)      # back to the usual family for the next check
+
+
 def h2_alarm_new_process(c):
     """A medicine alarm that fires after Android ended the app keeps the medicine's name; its Taken button saves the dose once,
     and the second reminder for that dose stays silent."""
@@ -2700,6 +2755,7 @@ FIXTURES = [
     ("fixture_h2_taken", "Health", h2_taken),
     ("fixture_h2_family_switch", "Health", h2_family_switch),
     ("fixture_h2_alarm_new_process", "Health", h2_alarm_new_process),
+    ("fixture_dose_view_only", "Health", dose_view_only),
     ("fixture_dose_offline_restart", "Health", dose_survives_restart_offline),
     ("fixture_dose_killed", "Health", dose_survives_kill),
     ("fixture_add_medicine_pack", "Health", add_medicine_and_pack),

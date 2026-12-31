@@ -259,6 +259,7 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
         }
     }.sortedBy { it.hour * 60 + it.minute }
 
+    val access by com.familyhub.app.family.AccessState.flow.collectAsState()
     // Packs that are past or near the date the person copied from them, including as-needed medicines, which have no dose row above.
     val activeMeds = meds.filter { it["isDeleted"] != true && com.familyhub.app.health.MedicineModel.isActive(it) }
     val expiring = activeMeds.flatMap { m -> com.familyhub.app.health.MedicinePacks.warnings(m, todayDate).map { Triple(m.str("title"), it.expiry, it.text) } }
@@ -555,10 +556,11 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                     GlassCard(modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(vertical = 6.dp)) {
                             doses.forEach { d ->
+                                val mayMark = com.familyhub.app.health.DoseRights.mayChange(d.med[com.familyhub.app.data.remote.PRIVATE_FLAG] == true, access.canEdit("health"))
                                 val late = !d.taken && atTime(todayStart, d.hour, d.minute) < System.currentTimeMillis() - 30 * 60_000L
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.fillMaxWidth().clickable {
+                                    modifier = Modifier.fillMaxWidth().clickable(enabled = mayMark) {
                                         scope.launch {
                                             try {
                                                 // One shared, idempotent dose operation (same as notifications and SARAH).
@@ -574,7 +576,7 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                                         }
                                     }.padding(horizontal = 8.dp)
                                 ) {
-                                    Checkbox(checked = d.taken, onCheckedChange = null)
+                                    Checkbox(checked = d.taken, onCheckedChange = null, enabled = mayMark)
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(d.med.str("title"), fontWeight = FontWeight.SemiBold)
                                         val unit = com.familyhub.app.health.MedicineModel.unit(d.med)
@@ -594,7 +596,7 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                                     } else if (late && !d.skipped) {
                                         Text("Missed?", color = Color(0xFFFF3B30), style = MaterialTheme.typography.labelSmall)
                                     }
-                                    if (!d.taken && !d.skipped) {
+                                    if (!d.taken && !d.skipped && mayMark) {
                                         TextButton(onClick = {
                                             scope.launch {
                                                 try {
