@@ -192,7 +192,7 @@ object Notifier {
     private fun scopedOrGeneric(ctx: Context, scope: NavigationScope, channel: String, code: Int, icon: Int,
                                 detailed: Notification, genericTitle: String): Notification? {
         if (com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid != scope.uid) return null
-        if (com.familyhub.app.calling.CallSessions.notificationFamilyId(scope.uid) == scope.familyId) return detailed
+        if (com.familyhub.app.calling.CallSessions.trustedFamilyId(scope.uid) == scope.familyId) return detailed
         val generic = NotificationCompat.Builder(ctx, channel)
             .setSmallIcon(icon).setContentTitle(genericTitle)
             .setContentText("Open SARAH AI to review.")
@@ -423,7 +423,7 @@ object AlarmScheduler {
             intent.getStringExtra(MainActivity.EXTRA_ROUTE_UID),
             intent.getStringExtra(MainActivity.EXTRA_ROUTE_FAMILY),
             intent.hasExtra(MainActivity.EXTRA_ROUTE_UID) || intent.hasExtra(MainActivity.EXTRA_ROUTE_FAMILY),
-            uid, uid?.let { com.familyhub.app.calling.CallSessions.notificationFamilyId(it) }
+            uid, uid?.let { com.familyhub.app.calling.CallSessions.trustedFamilyId(it) }
         )
     }
 
@@ -456,15 +456,20 @@ object AlarmScheduler {
 class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         if (!Notifier.canPost(ctx)) return
+        val kind = intent.getStringExtra(AlarmScheduler.EXTRA_KIND).orEmpty()
         when (AlarmScheduler.notificationAccess(intent)) {
             ReminderRules.NotificationAccess.REJECT -> return
-            ReminderRules.NotificationAccess.LEGACY_GENERIC, ReminderRules.NotificationAccess.SCOPE_GENERIC -> {
+            ReminderRules.NotificationAccess.LEGACY_GENERIC -> {
+                showLegacy(ctx, intent.getIntExtra(AlarmScheduler.EXTRA_CODE, 0))
+                return
+            }
+            // The second reminder first looks whether the dose is settled; any other alarm rings without details.
+            ReminderRules.NotificationAccess.SCOPE_GENERIC -> if (kind != "medicine_check") {
                 showLegacy(ctx, intent.getIntExtra(AlarmScheduler.EXTRA_CODE, 0))
                 return
             }
             ReminderRules.NotificationAccess.SCOPED -> Unit
         }
-        val kind = intent.getStringExtra(AlarmScheduler.EXTRA_KIND).orEmpty()
         if (kind == "medicine_check") {
             // Only remind again if the dose still is not marked as taken.
             val path = intent.getStringExtra(AlarmScheduler.EXTRA_PATH).orEmpty()
@@ -474,17 +479,17 @@ class AlarmReceiver : BroadcastReceiver() {
             try {
                 FirebaseFirestore.getInstance().document(path).get().addOnCompleteListener { task ->
                     try {
-                        when (AlarmScheduler.notificationAccess(intent)) {
-                            ReminderRules.NotificationAccess.REJECT -> Unit
-                            ReminderRules.NotificationAccess.LEGACY_GENERIC, ReminderRules.NotificationAccess.SCOPE_GENERIC ->
-                                showLegacy(ctx, intent.getIntExtra(AlarmScheduler.EXTRA_CODE, 0))
-                            ReminderRules.NotificationAccess.SCOPED -> {
-                                val doc = if (task.isSuccessful) task.result else null
-                                val taken = (doc?.get("taken") as? Map<*, *>)?.get(slot) == true
-                                val skipped = (doc?.get("skipped") as? Map<*, *>)?.get(slot) == true
-                                if (doc != null && doc.exists() && !taken && !skipped && doc.getBoolean("isDeleted") != true &&
-                                    com.familyhub.app.health.MedicineModel.isActive(doc.data.orEmpty())) show(ctx, intent)
-                            }
+                        val doc = if (task.isSuccessful) task.result else null
+                        val taken = (doc?.get("taken") as? Map<*, *>)?.get(slot) == true
+                        val skipped = (doc?.get("skipped") as? Map<*, *>)?.get(slot) == true
+                        val open = doc?.let {
+                            it.exists() && !taken && !skipped && it.getBoolean("isDeleted") != true &&
+                                com.familyhub.app.health.MedicineModel.isActive(it.data.orEmpty())
+                        }
+                        when (ReminderRules.secondReminder(AlarmScheduler.notificationAccess(intent), open)) {
+                            ReminderRules.SecondReminder.DETAILS -> show(ctx, intent)
+                            ReminderRules.SecondReminder.GENERIC -> showLegacy(ctx, intent.getIntExtra(AlarmScheduler.EXTRA_CODE, 0))
+                            ReminderRules.SecondReminder.SILENT -> Unit
                         }
                     } finally {
                         pending.finish()
@@ -606,9 +611,16 @@ class AlarmActionReceiver : BroadcastReceiver() {
         const val ACTION_DONE = "com.familyhub.app.DONE"
     }
 
+    /** A button that did nothing must say so; it names no record, because the notice may be another account's. */
+    private fun notSaved(ctx: Context) {
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            android.widget.Toast.makeText(ctx, "Not saved. Open SARAH AI to mark it there.", android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+
     override fun onReceive(ctx: Context, intent: Intent) {
         // A legacy action may still be present on a notification displayed before this upgrade.
-        if (!AlarmScheduler.ownerMatches(intent)) return
+        if (!AlarmScheduler.ownerMatches(intent)) { notSaved(ctx); return }
         val code = intent.getIntExtra(AlarmScheduler.EXTRA_CODE, 0)
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         // Taken clears its notification only once the dose is recorded; a failed write leaves it to tap again (H2).
@@ -622,7 +634,7 @@ class AlarmActionReceiver : BroadcastReceiver() {
                 // The same idempotent dose operation as Health and SARAH: a replayed or repeated Taken changes nothing.
                 kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
                     try {
-                        if (!AlarmScheduler.ownerMatches(intent)) return@launch
+                        if (!AlarmScheduler.ownerMatches(intent)) { notSaved(ctx); return@launch }
                         com.familyhub.app.health.MedicineDoses.set(FirebaseFirestore.getInstance().document(path), slot, true)
                         nm.cancel(code)
                     } catch (e: Exception) {
@@ -645,7 +657,7 @@ class AlarmActionReceiver : BroadcastReceiver() {
                 val pending = goAsync()
                 kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
                     try {
-                        if (!AlarmScheduler.ownerMatches(intent)) return@launch
+                        if (!AlarmScheduler.ownerMatches(intent)) { notSaved(ctx); return@launch }
                         val ref = FirebaseFirestore.getInstance().document(path)
                         // Without a connection the change is kept on the phone and this never answers, so the button must not wait for it.
                         val saved = ref.update(updates)
