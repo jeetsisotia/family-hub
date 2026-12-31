@@ -478,6 +478,6 @@ object AiRouter {
                 return reply
             } catch (e: AiException) { last = e }
         }
-        throw last ?: AiException("No AI provider answered.")
+        throw last ?: AiException("No AI service answered.")
     }
 }

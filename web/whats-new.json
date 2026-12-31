@@ -9,6 +9,10 @@
     {"id": "privacy", "emoji": "🔒", "title": "Your data stays yours", "text": "SARAH asks before it books, pays or sends anything. It uses free services only, so it won't charge you. Change permissions any time in Settings."}
   ],
   "releases": [
+    {"id": 60, "build": 394, "web": true, "date": "Dec 2026", "title": "Clearer names, and food without a barcode", "items": [
+      {"emoji": "🏷️", "text": "Clearer names: Family owner and Family manager, Health readings, Check for mistakes, Optional features and What SARAH remembers. Search still finds the old names."},
+      {"emoji": "🍇", "text": "Food by barcode now tells you when a code is only the shop's own label, for example on fresh fruit. In the Android app you can then add the food by hand in the same box."}
+    ]},
     {"id": 59, "build": 393, "web": true, "date": "Dec 2026", "title": "Bring back what you deleted", "items": [
       {"emoji": "♻️", "text": "An Only me entry you delete on your phone now waits 30 days in Recently deleted, so you can bring it back. Until now most of them were gone at once. Only you can see it."},
       {"emoji": "🗑️", "text": "Find it in Settings, Data & backup. You can also delete it for good there. Diary entries and period records are still deleted at once."},

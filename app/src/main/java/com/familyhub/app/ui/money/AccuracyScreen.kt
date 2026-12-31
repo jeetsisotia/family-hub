@@ -34,7 +34,7 @@ fun AccuracyScreen(env: AppEnv, initialFamily: Boolean = Space.family.value) {
     var family by remember(env.uid, env.familyId) { mutableStateOf(initialFamily && env.familyId.isNotBlank()) }
     val context = androidx.compose.ui.platform.LocalContext.current
     Column(Modifier.fillMaxSize()) {
-        ScreenTopBar("Review transactions", env.onBack)
+        ScreenTopBar("Check for mistakes", env.onBack)
         if (env.familyId.isNotBlank()) {
             Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
                 SegmentedControl(listOf("Personal", "Family"), if (family) "Family" else "Personal", {

@@ -21,15 +21,15 @@ fun main() {
         SettingsSection.DISPLAY to listOf("Display", "Appearance", "Accessibility"),
         SettingsSection.NOTIFICATIONS to listOf("Morning brief", "Morning brief time", "Notification inbox",
             "Alert categories", "Alerts and sound", "Send a test alert", "Refresh") + channels,
-        SettingsSection.AI to listOf("AI & Intelligence", "AI and Intelligence", "AI providers", "AI settings", "AI memory"),
+        SettingsSection.AI to listOf("AI & Intelligence", "AI and Intelligence", "AI services", "AI providers", "AI settings", "What SARAH remembers", "AI memory"),
         SettingsSection.PRIVACY to listOf("Connected Apps", "Privacy centre"),
         SettingsSection.DATA to listOf("Data & Storage", "Data & backup", "Data—backup"),
         SettingsSection.ABOUT to listOf("App version", "Devices & Web", "SARAH AI on the web", "Send the link to myself"),
         SettingsSection.FAMILY to listOf("My families"),
-        SettingsSection.HOME to listOf("Arrange home widgets", "Private widgets", "Plugins"),
+        SettingsSection.HOME to listOf("Arrange home widgets", "Private widgets", "Optional features", "Plugins"),
         SettingsSection.LOCALE to listOf("Device language", "Date & time"),
         SettingsSection.BATTERY to listOf("Battery limits"),
-        SettingsSection.HELP to listOf("Troubleshooting"),
+        SettingsSection.HELP to listOf("Troubleshooting", "App status", "App health"),
         SettingsSection.ACCOUNT to listOf("Advanced", "My profile", "Sign out / switch Google account")
     )
     check(visible.size == 12 && visible.keys == SettingsSection.values().toSet())

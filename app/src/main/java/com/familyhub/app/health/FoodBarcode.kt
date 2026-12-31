@@ -17,6 +17,26 @@ object FoodBarcode {
         return c.takeIf { (10 - sum % 10) % 10 == c.last() - '0' }
     }
 
+    /**
+     * A shop's own label, such as the B08... code Amazon prints on fresh food: it has letters, so it is no product number and no food
+     * database can know it. The code cleaned for showing, or null.
+     */
+    fun shopLabel(read: String): String? = clean(read, 40).takeIf { c -> c.any { it.isLetter() } }
+
+    /** The short UPC-E code of small packets written out as the UPC-A number the database uses; null when it is not one. */
+    fun fromUpcE(short: String): String? {
+        val c = short.trim()
+        if (c.length != 8 || !c.all { it in '0'..'9' } || c[0] !in '0'..'1') return null
+        val d = c.substring(1, 7)
+        val body = when (val last = d[5]) {
+            '0', '1', '2' -> d.substring(0, 2) + last + "0000" + d.substring(2, 5)
+            '3' -> d.substring(0, 3) + "00000" + d.substring(3, 5)
+            '4' -> d.substring(0, 4) + "00000" + d[4]
+            else -> d.substring(0, 5) + "0000" + last
+        }
+        return code(c[0] + body + c[7])
+    }
+
     private fun number(v: Any?): Double? = (v as? Number)?.toDouble() ?: (v as? String)?.trim()?.toDoubleOrNull()
     private fun clean(s: String?, max: Int) = s.orEmpty().filterNot { it.isISOControl() }.trim().take(max)
 

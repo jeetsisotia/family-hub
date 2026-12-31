@@ -22,7 +22,7 @@ fun main() {
     check("one change reads correctly", AppHealth.sync(true, 1, ServerCheck.NOT_RUN).note.startsWith("1 change is"))
     check("waiting changes warn against clearing data", "Do not clear" in AppHealth.sync(true, 3, ServerCheck.NOT_RUN).note)
     check("without a server check nothing claims every change is saved", "every change" !in AppHealth.sync(true, 0, ServerCheck.NOT_RUN).note)
-    check("a finished server check describes the prior result and current open lists, not acceptance of every write", AppHealth.sync(true, 0, ServerCheck.ALL_SENT).let { it.level == Level.OK && "At the last server check" in it.note && "lists open now" in it.note && "does not confirm" in it.note && "waiting to be sent" in it.note })
+    check("a finished server check describes the prior result and current open lists, not acceptance of every write", AppHealth.sync(true, 0, ServerCheck.ALL_SENT).let { it.level == Level.OK && "At the last check" in it.note && "lists open now" in it.note && "does not prove" in it.note && "waiting to be sent" in it.note })
     check("current disconnection overrides every earlier or running check result", ServerCheck.values().all { result ->
         AppHealth.sync(false, 0, result).let { it.title == "Offline" && it.level == Level.CHECK } &&
             AppHealth.sync(false, 2, result).let { it.title == "Offline" && it.level == Level.CHECK && it.note.startsWith("2 changes are") }

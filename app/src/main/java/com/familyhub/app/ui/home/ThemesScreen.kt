@@ -107,7 +107,7 @@ fun ThemesScreen(env: AppEnv) {
                             Button(onClick = { make(true) }, enabled = !busy, modifier = Modifier.weight(1f)) { Text(if (busy) "Making…" else "Make with AI", maxLines = 1) }
                             OutlinedButton(onClick = { make(false) }, enabled = !busy, modifier = Modifier.weight(1f)) { Text("Without AI", maxLines = 1) }
                         }
-                        Text("With AI uses your free AI provider, if one is connected. Without AI works from the colour words, offline.", style = MaterialTheme.typography.labelSmall,
+                        Text("With AI uses your free AI service, if one is connected. Without AI works from the colour words, offline.", style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
                         if (note.isNotBlank()) Text(note, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
                     }

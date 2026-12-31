@@ -177,7 +177,7 @@ class FamilyRepository @Inject constructor(
             currentCoroutineContext().ensureActive()
             pending.requireCurrent()
             val familyId = invite?.getString("familyId")?.takeIf { invite.exists() && it.isNotBlank() }
-                ?: throw IllegalArgumentException("Invite code not found. Check it, or ask your family admin to open SARAH AI once (it activates the code).")
+                ?: throw IllegalArgumentException("Invite code not found. Check it, or ask your family manager to open SARAH AI once (it activates the code).")
 
             val pendingMember = FamilyMember(
                 uid = user.uid,

@@ -127,7 +127,7 @@ export function lifePlan(intent, state) {
     return finish("Your vote is saved.");
   }
   if (intent.kind === "decision-finalize") {
-    if (current.createdByUid !== state.user.uid && state.admin !== true) throw new Error("Only the person who proposed this or a family admin can record the decision.");
+    if (current.createdByUid !== state.user.uid && state.admin !== true) throw new Error("Only the person who proposed this or a family manager can record the decision.");
     if (current.status === "Decided") return finish(`Decision already recorded: ${text(current.decidedOption)}.`, true);
     const leader = decisionLeader(current.options, current.votes);
     if (leader === null) throw new Error("There is a tie or no votes yet. A clear leading option is needed.");

@@ -252,7 +252,7 @@ fun removeDuplicates(env: AppEnv, ctx: Context, keep: Rec, remove: List<Rec>, on
     if (remove.isEmpty()) return
     val personal = Ledger.isPersonal(keep)
     if (!personal && !canEditMoney(env)) {
-        Toast.makeText(ctx, "Finance editing is turned off for you. Ask a family admin.", Toast.LENGTH_LONG).show(); return
+        Toast.makeText(ctx, "Finance editing is turned off for you. Ask a family manager.", Toast.LENGTH_LONG).show(); return
     }
     val now = System.currentTimeMillis()
     val app = ctx.applicationContext

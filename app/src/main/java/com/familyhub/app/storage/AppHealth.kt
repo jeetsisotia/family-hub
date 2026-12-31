@@ -60,12 +60,12 @@ object AppHealth {
         // must not hide a disconnection; a previous offline attempt must not imply the phone is still offline.
         !online -> Line("Offline", if (waiting > 0) "${changes(waiting)} reported waiting on this phone. The app will try to send them when the connection returns." else "Showing what is saved on this phone. The app will try to send pending changes when the connection returns.", Level.CHECK)
         check == ServerCheck.RUNNING -> Line("Sync with server", "Checking with the server…", Level.UNKNOWN)
-        check == ServerCheck.ALL_SENT && waiting <= 0 -> Line("Last sync check finished", "At the last server check, no earlier writes were still waiting to be sent. Nothing is waiting in the lists open now. This does not confirm that all changes were accepted.", Level.OK)
-        check == ServerCheck.FAILED -> Line("Sync with server", "The last check failed. It could not confirm which earlier writes the server answered." +
+        check == ServerCheck.ALL_SENT && waiting <= 0 -> Line("Last sync check finished", "At the last check, no change was still waiting to be sent, and nothing is waiting in the lists open now. This does not prove that every change was accepted.", Level.OK)
+        check == ServerCheck.FAILED -> Line("Sync with server", "The check did not finish. It could not confirm whether all earlier changes arrived." +
             (if (waiting > 0) " ${changes(waiting)} reported waiting by the lists open now." else "") +
             " Try again later. Do not clear the app's data or uninstall it.", Level.CHECK)
         waiting > 0 -> Line("Changes waiting", "${changes(waiting)} reported waiting by the lists open now. Keep the app open and online. Do not clear the app's data or uninstall it.", Level.CHECK)
-        check == ServerCheck.STILL_WAITING -> Line("Last sync check timed out", "At the last check, not all earlier writes had been answered. The lists open now report no pending changes. Tap to check again. Do not clear the app's data or uninstall it.", Level.CHECK)
+        check == ServerCheck.STILL_WAITING -> Line("Last sync check timed out", "At the last check, some earlier changes had not arrived yet. The lists open now report no pending changes. Tap to check again. Do not clear the app's data or uninstall it.", Level.CHECK)
         check == ServerCheck.OFFLINE -> Line("Sync with server", "The connection is back. Nothing is waiting in the lists open now. Tap to check with the server.", Level.UNKNOWN)
         else -> Line("Sync with server", "Nothing is waiting in the lists open now. Tap to check with the server.", Level.OK)
     }

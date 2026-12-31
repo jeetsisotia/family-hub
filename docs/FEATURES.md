@@ -73,7 +73,7 @@ Everything listed as Done is a working screen on real data, not a placeholder. S
 
 | Item | Status | Notes |
 |---|---|---|
-| Roles | Done | **Super Admin** is whoever created the family. They can make members **Family Admins** (Family → member → ⋮). Everyone else is a **Member**. The Firestore rules enforce this on the server too. |
+| Roles | Done | The **family owner** is whoever created the family. They can make members **family managers** (Family → member → ⋮). Everyone else is a **Member**. The Firestore rules enforce this on the server too. |
 | Safe delete | Done | Deleting a shared entry moves it to **Recently deleted**. Admins can restore it, or delete it for good. |
 | Backup and export | Done | Data & backup → Save backup file. It is a JSON file of every entry you can see. |
 | Restore and import | Done | Adds back missing entries from a backup file and never overwrites existing ones |

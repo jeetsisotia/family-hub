@@ -57,7 +57,7 @@ object Hubs {
             HubItem("medicines", "Medicines", Icons.Outlined.Medication),
             HubItem("reminders", "Reminders", Icons.Outlined.Alarm),
             HubItem("food", "Food diary", Icons.Outlined.Restaurant),
-            HubItem("vitals", "Vitals", Icons.Outlined.MonitorHeart),
+            HubItem("vitals", "Health readings", Icons.Outlined.MonitorHeart),
             HubItem("gym", "Gym", Icons.Outlined.FitnessCenter),
             HubItem("workouts", "Workouts", Icons.Outlined.DirectionsRun),
             HubItem("habits", "Habits", Icons.Outlined.SelfImprovement),
@@ -94,7 +94,7 @@ object Hubs {
             HubItem("policies", "Insurance policies", Icons.Outlined.Shield),
             HubItem("categories", "Categories", Icons.Outlined.Category),
             HubItem("import", "Import bank alerts", Icons.Outlined.MarkEmailRead),
-            HubItem("accuracy", "Accuracy check", Icons.Outlined.FactCheck)
+            HubItem("accuracy", "Check for mistakes", Icons.Outlined.FactCheck)
         )
     )
 
@@ -153,7 +153,7 @@ object Hubs {
             HubItem("study", "Learning", Icons.Outlined.School),
             HubItem("capture_inbox", "Captured", Icons.Outlined.Inbox),
             HubItem("model_lab", "Model lab", Icons.Outlined.Science),
-            HubItem("plugins", "Plugins", Icons.Outlined.Extension)
+            HubItem("plugins", "Optional features", Icons.Outlined.Extension)
         )
     )
 

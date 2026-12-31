@@ -1902,7 +1902,7 @@ function renderFamily() {
   const fam = S.families.find((x) => x.id === S.familyId) || {};
   $("famName").textContent = fam.name || "Family";
   const ms = (S.members || []).slice().sort((a, b) => (b.uid === fam.ownerUid) - (a.uid === fam.ownerUid) || String(a.name).localeCompare(String(b.name)));
-  $("memberList").innerHTML = ms.map((m) => { const role = m.uid === fam.ownerUid ? "Super Admin" : m.isAdmin ? "Family Admin" : m.child ? "Child" : String(m.role || "ADULT").toLowerCase().replace(/^./, (c) => c.toUpperCase());
+  $("memberList").innerHTML = ms.map((m) => { const role = m.uid === fam.ownerUid ? "Family owner" : m.isAdmin ? "Family manager" : m.child ? "Child" : String(m.role || "ADULT").toLowerCase().replace(/^./, (c) => c.toUpperCase());
     const st = m.status && m.status !== "ACTIVE" ? ` · <span class="warn">${esc(String(m.status).replace(/_/g, " ").toLowerCase())}</span>` : "";
     return `<li><div><b>${esc(m.name || m.email || "Member")}</b>${m.uid === S.user?.uid ? ' <span class="tag">You</span>' : ""}<div class="small muted">${esc(m.relation || "Member")} · ${esc(role)}${st}</div></div></li>`; }).join("")
     || `<li class="muted small">${DEMO ? "Members show here after sign-in." : "Loading members…"}</li>`;

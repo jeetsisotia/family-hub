@@ -18,7 +18,7 @@ export const GROUPS = Object.freeze([
   ["creative", "Creative", "Writing, photos and content", "🎨"],
 ].map(([id, name, blurb, icon]) => Object.freeze({ id, name, blurb, icon })));
 
-const AI_ONLY = "Works through the assistant with your chosen free AI provider.";
+const AI_ONLY = "Works through the assistant with your chosen free AI service.";
 const ANDROID = "In the SARAH AI Android app; not on the web yet.";
 const A = (id, group, name, description, keywords, extra = {}) =>
   Object.freeze({ id, group, name, description, keywords, status: STATUS.AVAILABLE, route: null, prompt: null, note: "", ...extra });
@@ -35,7 +35,7 @@ export const AGENTS = Object.freeze([
   A("routines", "personal", "Routines and automations", "Repeat reminders and checks on a schedule.", "automation routine trigger schedule", { ...R("records/reminder"), status: STATUS.LIMITED, note: "Repeating reminders work here and ring on your phone. Device automations run in the Android app." }),
   A("expenses", "finance", "Expenses", "Every transaction, with filters and drill-down.", "spend transactions expense upi", R("money")),
   A("categories", "finance", "Categories", "Organise spending categories.", "category recategorise other", R("records/category")),
-  A("accuracy", "finance", "Accuracy check", "Find untagged and uncategorised records.", "reconcile reconciliation duplicate untagged check", R("insights")),
+  A("accuracy", "finance", "Check for mistakes", "Find untagged and uncategorised records.", "reconcile reconciliation duplicate untagged check accuracy review", R("insights")),
   A("budgets", "finance", "Budgets", "Monthly budgets by category.", "budget limit plan", R("money")),
   A("loans", "finance", "Loans and EMIs", "EMI status, outstanding and schedules.", "loan emi debt repayment interest", R("records/loan")),
   A("subscriptions", "finance", "Subscriptions", "Recurring bills and renewals.", "subscription netflix recurring renewal", R("records/subscription")),
@@ -64,7 +64,7 @@ export const AGENTS = Object.freeze([
   A("gym", "health", "Gym coach", "Workout plans and progression.", "gym workout fitness coach strength", R("health")),
   A("workouts", "health", "Workout log", "Record workouts.", "workout exercise log", R("records/workout")),
   A("medicines", "health", "Medicine reminders", "Medicines and doses on time.", "medicine medication pill dose", R("records/medicine")),
-  A("vitals", "health", "Vitals", "Weight, blood pressure and other readings.", "vitals weight bp sugar", R("records/vital")),
+  A("vitals", "health", "Health readings", "Weight, blood pressure and other readings.", "vitals weight bp sugar", R("records/vital")),
   A("meals", "health", "Meals and nutrition", "Plan meals.", "meal food nutrition diet", R("records/meal")),
   A("health_connect", "health", "Health Connect", "Read steps and sleep from Health Connect.", "steps sleep health connect",
     PLAN("Planned; health data stays on your device unless you choose to share it.")),
