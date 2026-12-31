@@ -5673,7 +5673,7 @@ $("recForm").addEventListener("submit", async (e) => {
     // Asked once for each value: a second Save keeps it as typed.
     const reading = editor.type === "vital" ? values.kind + "|" + values.value : null;
     const question = reading && editor.readingAsked !== reading ? vitalQuestion(values.kind, values.value) : null;
-    if (question) { editor.readingAsked = reading; $("recError").textContent = question; $("recError").classList.remove("hidden"); return; }
+    if (question) { editor.readingAsked = reading; $("recError").textContent = question; $("recError").classList.remove("hidden"); $("recError").scrollIntoView({ block: "nearest" }); return; }
     await saveCatalogRecord(editor, values, privateScope);
     if (recEditing === editor) { $("recDialog").close(); recEditing = null; }
     vibrate(); toast(editor.rec ? "Changes saved" : SPECS[editor.type].title + " added");

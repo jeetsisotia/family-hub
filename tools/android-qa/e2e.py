@@ -2196,7 +2196,7 @@ def workout_log_form(c):
     try:
         before = minutes()
         c.launch("workouts", extra=AUTH + LIVE_MODULES); c.tap("Add", exact=True, wait=2)
-        c.tap("Yoga", exact=True); c.fill("Minutes", "35"); c.fill("Notes", "QA hand written"); c.snap("workout form")
+        c.tap("Walk", exact=True); c.tap("Yoga", exact=True); c.fill("Minutes", "35"); c.fill("Notes", "QA hand written"); c.snap("workout form")
         c.tap_scrolling("Save", wait=3)
         wait_until(lambda: len(mine()) == 1, 20, "the workout was not saved exactly once", c)
         d = mine()[0]; c.step(f"saved: {json.dumps({k: d.get(k) for k in ('activity', 'minutes', 'minutesText', '_scope')})}")
@@ -2217,7 +2217,7 @@ def appointment_form(c):
     wipe()
     try:
         c.launch("health", extra=AUTH + LIVE_MODULES); c.tap("Add", exact=True, wait=2)
-        c.tap_scrolling("Appointment"); c.fill("Title (for example BP tablet, Dr Sharma visit)", "QA Dentist visit"); c.snap("appointment form")
+        c.tap("Health profile", exact=True); c.tap("Appointment", exact=True); c.fill("Title (for example BP tablet, Dr Sharma visit)", "QA Dentist visit"); c.snap("appointment form")
         c.tap_scrolling("Save", wait=3)
         wait_until(lambda: len(mine()) == 1, 20, "the appointment was not saved exactly once", c)
         d = mine()[0]; c.step(f"saved: {json.dumps({k: d.get(k) for k in ('title', 'category', 'memberName', '_scope')})}")
@@ -2239,7 +2239,7 @@ def vital_typo(c):
     wipe()
     try:
         c.launch("vitals", extra=AUTH + LIVE_MODULES); c.tap("Add", exact=True, wait=2)
-        c.tap("Weight (kg)", exact=True); c.fill("Value (for example 72.5 or 120/80)", "99999"); c.fill("Notes", "QA typo")
+        c.expect("Weight (kg)"); c.fill("Value (for example 72.5 or 120/80)", "99999"); c.fill("Notes", "QA typo")
         c.tap_scrolling("Save", wait=3); c.expect("does not look like", wait=5); c.snap("asked")
         if mine():
             raise Fail("an impossible reading was saved without asking")

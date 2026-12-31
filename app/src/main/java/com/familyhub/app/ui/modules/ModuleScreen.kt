@@ -1298,13 +1298,22 @@ private fun RecordForm(
         }
     }
     var formError by remember { mutableStateOf<String?>(null) }
+    // The message stands below the last field: after each Save that did not go through, the form scrolls to it.
+    val formScroll = rememberScrollState()
+    var saveTaps by remember { mutableStateOf(0) }
+    LaunchedEffect(saveTaps) {
+        if (saveTaps > 0 && formError != null) {
+            repeat(2) { androidx.compose.runtime.withFrameNanos { } }      // the message must be laid out first
+            formScroll.animateScrollTo(formScroll.maxValue)
+        }
+    }
 
     GlassDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (initial == null) "Add to ${def.title}" else "Edit ${def.title}") },
         text = {
             Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
+                modifier = Modifier.verticalScroll(formScroll),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 if (def.privateOnly) Text("Only you can see this.", style = MaterialTheme.typography.bodySmall)
@@ -1460,6 +1469,7 @@ private fun RecordForm(
         },
         confirmButton = {
             TextButton(onClick = {
+                saveTaps++
                 val (built, err) = buildRecord(def, draft, nums)
                 // Asked once for each value: a second tap on Save keeps it as typed.
                 val reading = if (built != null && def.typeValue == "vital") "${built["kind"]}|${built["value"]}" else null
