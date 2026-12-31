@@ -643,7 +643,7 @@ function drawVisualLayers(ctx,width,height,clip,time,opacityFactor=1){
     if(animated.opacity<=0)continue;
     const g=editorCore.visualLayerGeometry(animated,width,height);
     ctx.save();
-    try{ctx.globalAlpha=animated.opacity*opacityFactor;ctx.translate(g.x,g.y);ctx.rotate(g.radians);ctx.drawImage(bitmap,-g.width/2,-g.height/2,g.width,g.height);}
+    try{ctx.globalAlpha=animated.opacity*opacityFactor;ctx.translate(g.x,g.y);ctx.rotate(g.radians);if(g.crop)editorCore.drawFrame129(ctx,bitmap,g,layer.frame129);else ctx.drawImage(bitmap,-g.width/2,-g.height/2,g.width,g.height);}
     finally{ctx.restore();}
   }
 }
@@ -3977,7 +3977,7 @@ function openLayers95(width,height,signal){
         const next=key<0||!p.times?null:p.times.reduce((a,b)=>b>key&&b<a?b:a,layer.source.duration),at=next>key?(key+Math.min(next,key+.06))/2:Math.min(media,layer.source.duration-1e-6);
         let own=kept.get(id);
         if(own?.key!==key){
-          const g=editorCore.visualLayerGeometry(layer,width,height),k=Math.min(1,g.width*1.15/layer.source.width);
+          const g=editorCore.visualLayerGeometry({...layer,frame129:undefined},width,height),k=Math.min(1,g.width*1.15/layer.source.width);
           own??={canvas:document.createElement('canvas'),key:null};kept.set(id,own);own.key=null;
           const w=Math.max(1,Math.ceil(layer.source.width*k)),h=Math.max(1,Math.ceil(layer.source.height*k));if(own.canvas.width!==w||own.canvas.height!==h){own.canvas.width=w;own.canvas.height=h;}
           await seekVideo(p.probe,at,signal,.0005);signalCheck(signal);await rightPicture92(p.probe,p.times,at,signal,p.back);
@@ -4083,6 +4083,7 @@ function syncVisualLayerFields(){
   if(typeof canvas!=='undefined')canvas.classList?.toggle('layer-draggable',!!layers.length&&!blocked&&player.paused);
   if(!layer)return;
   if(changed&&$('visualLayerMotion'))syncGraphicFields('visualLayer',layer.motion,blocked);
+  if(changed&&typeof showFrame129==='function')showFrame129(layer);
   if(changed){u.start.value=String(layer.start);u.end.value=String(layer.end);u.x.value=String(layer.x*100);u.y.value=String(layer.y*100);u.scale.value=String(layer.scale*100);u.rotation.value=String(layer.rotation);u.opacity.value=String(layer.opacity*100);u.visible.checked=layer.visible;}
   u.start.max=u.end.max=String(c.source.duration);u.back.disabled=blocked||layers[0]===layer;u.front.disabled=blocked||layers.at(-1)===layer;
 }
@@ -4118,7 +4119,31 @@ async function importVisualLayer(file,{repairPlate=false,coverage=0,sticker=fals
   }catch(e){if(importAbort===controller&&!controller.signal.aborted)status(errorText(e));}
   finally{if(probe)unload(probe);bitmap?.close();frames?.forEach(f=>f.close());if(url)URL.revokeObjectURL(url);if(importAbort===controller){importAbort=null;sync();}}
 }
+// W129: crop, shape, border and shadow of the chosen overlay. Seen while a slider
+// moves; one undo step when it is let go.
+const FRAME_FIELDS129={overlayLeft129:['left',100],overlayRight129:['right',100],overlayTop129:['top',100],overlayBottom129:['bottom',100],overlayBorder129:['border',1000],overlayShadow129:['shadow',100]};
+let frameDraft129=null;
+function showFrame129(layer){
+  const f=layer?.frame129??editorCore.FRAME129;if(!f||!$('overlayShape129'))return;$('overlayShape129').value=f.shape;$('overlayColor129').value=f.color;
+  for(const [id,[key,by]] of Object.entries(FRAME_FIELDS129)){$(id).value=String(Math.round(f[key]*by));$(id+'Value').textContent=(by===1000?(f[key]*100).toFixed(1):Math.round(f[key]*100))+'%';}
+}
+function initFrame129(){
+  if(!$('overlayShape129')||typeof editorCore.drawFrame129!=='function')return;
+  const read=changed=>{
+    const f={shape:$('overlayShape129').value,color:$('overlayColor129').value};for(const [id,[key,by]] of Object.entries(FRAME_FIELDS129))f[key]=Number($(id).value)/by;
+    // Two opposite edges never meet: the one that is moved stops.
+    for(const [a,b] of [['left','right'],['top','bottom']])if(f[a]+f[b]>.9){const moved=FRAME_FIELDS129[changed]?.[0]===b?b:a;f[moved]=Math.round((.9-f[moved===a?b:a])*100)/100;}
+    return f;
+  };
+  const store=f=>{const c=current(),l=selectedVisualLayer();frameDraft129=null;if(!c||!l||busy())return;try{const next=editorCore.editVisualLayer(project(),c.id,l.id,{frame129:f});if(next===project()){showFrame129(l);paint();return;}previewStop();commit(next);}catch(e){showFrame129(l);status(errorText(e));}};
+  for(const id of ['overlayShape129','overlayColor129',...Object.keys(FRAME_FIELDS129)]){
+    $(id).addEventListener('input',()=>{const l=selectedVisualLayer();if(!l||busy())return;const f=read(id);showFrame129({frame129:f});frameDraft129={owner:project(),clip:current().id,id:l.id,f};if(player.paused)paint();});
+    $(id).addEventListener('change',()=>store(read(id)));
+  }
+  $('overlayPlain129').onclick=()=>store(null);
+}
 function visualLayerPreviewClip(clip){
+  if(frameDraft129&&frameDraft129.owner===project()&&frameDraft129.clip===clip.id)return {...clip,visualLayers:clip.visualLayers.map(l=>l.id===frameDraft129.id?{...l,frame129:frameDraft129.f}:l)};
   const d=visualLayerDrag;
   if(!d||d.owner!==project()||d.clip!==clip||!d.next||!player.paused||player.seeking||Math.abs(player.currentTime-d.time)>.01)return clip;
   return {...clip,visualLayers:clip.visualLayers.map(l=>l.id===d.layer.id?{...l,...d.next}:l)};
@@ -4201,6 +4226,7 @@ const layers122={
 function initVisualLayers(){
   const u=layerUI();if(!u||typeof editorCore.addVisualLayer!=='function')return;
   if(typeof canvas!=='undefined'&&typeof editorCore.hitVisualLayer==='function')initVisualLayerDrag();
+  if(typeof initFrame129==='function')initFrame129();
   if($('visualLayerMotion'))initGraphicFields('visualLayer');
   const apply=fn=>{const c=current(),l=selectedVisualLayer();if(!c||!l||busy()||loading||document.hidden||!previewReady)return;
     try{const next=fn(project(),c.id,l.id);if(next!==project()){previewStop();commit(next);}}catch(e){status(errorText(e));}};

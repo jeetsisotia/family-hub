@@ -22,7 +22,7 @@ const assets=new Map([
   ['/video-export-verify.mjs','text/javascript; charset=utf-8'],
   ['/video-offline-export.mjs','text/javascript; charset=utf-8'],
   ['/video-editor-core.mjs','text/javascript; charset=utf-8'],
-  ['/video-turn-reverse.mjs','text/javascript; charset=utf-8'],['/video-effects.mjs','text/javascript; charset=utf-8'],['/video-text-styles.mjs','text/javascript; charset=utf-8'],['/video-cover.mjs','text/javascript; charset=utf-8'],['/video-templates.mjs','text/javascript; charset=utf-8'],
+  ['/video-turn-reverse.mjs','text/javascript; charset=utf-8'],['/video-effects.mjs','text/javascript; charset=utf-8'],['/video-text-styles.mjs','text/javascript; charset=utf-8'],['/video-cover.mjs','text/javascript; charset=utf-8'],['/video-templates.mjs','text/javascript; charset=utf-8'],['/video-overlay.mjs','text/javascript; charset=utf-8'],
   ['/video-draft.mjs','text/javascript; charset=utf-8'],
   ['/video-autosave.mjs','text/javascript; charset=utf-8'],
   ['/video-draft-fingerprint.mjs','text/javascript; charset=utf-8'],

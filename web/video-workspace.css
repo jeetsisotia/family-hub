@@ -412,3 +412,5 @@ html[data-studio=new][data-one121=more] .rounds121,html[data-studio=new]:not([da
 [data-studio=new] .words127{display:grid;gap:4px;}[data-studio=new] .words127 input{width:100%;box-sizing:border-box;font-size:16px;min-height:44px;}
 [data-studio=new] .smart127{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;}[data-studio=new] .smart127[data-off91]{display:none;}[data-studio=new] .smart127 .notice{grid-column:1/-1;margin:0;}
 [data-studio=new] .smart127 button{flex-direction:column;align-items:flex-start;justify-content:center;text-align:left;gap:3px;min-height:72px;padding:10px 12px;white-space:normal;}[data-studio=new] .smart127 span{font-size:12px;line-height:1.35;font-weight:400;color:var(--muted);}
+/* W129: colour boxes are as easy to touch as buttons */
+[data-studio=new] #sheet91 input[type=color]{min-height:44px;box-sizing:border-box;}

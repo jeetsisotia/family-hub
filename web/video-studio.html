@@ -601,6 +601,15 @@
         <div class="pair"><label>Scale (%)<input type="number" min="5" max="100" step="any" id="visualLayerScale"></label><label>Rotation (°)<input type="number" min="-180" max="180" step="any" id="visualLayerRotation"></label></div>
         <label>Opacity (%)<input type="number" min="0" max="100" step="any" id="visualLayerOpacity"></label>
         <div class="pair"><label>Motion graphics<select id="visualLayerMotion"><option value="none">None</option><option value="dissolve">Soft fade</option><option value="rise">Rise and exit</option><option value="slide">Slide across</option><option value="pop">Scale pop</option><option value="drift">Slow drift</option></select></label><label>Motion edge (playback sec)<input id="visualLayerMotionDuration" type="number" min=".05" max="5" step=".05" value=".4"></label></div>
+        <fieldset id="overlayFrame129">
+          <legend>Crop, shape and border</legend>
+          <label>Shape<select id="overlayShape129"><option value="rect">Rectangle</option><option value="round">Rounded corners</option><option value="circle">Circle</option></select></label>
+          <div class="pair"><label>Crop left <output id="overlayLeft129Value">0%</output><input aria-label="Crop left" type="range" id="overlayLeft129" min="0" max="80" step="1" value="0"></label><label>Crop right <output id="overlayRight129Value">0%</output><input aria-label="Crop right" type="range" id="overlayRight129" min="0" max="80" step="1" value="0"></label></div>
+          <div class="pair"><label>Crop top <output id="overlayTop129Value">0%</output><input aria-label="Crop top" type="range" id="overlayTop129" min="0" max="80" step="1" value="0"></label><label>Crop bottom <output id="overlayBottom129Value">0%</output><input aria-label="Crop bottom" type="range" id="overlayBottom129" min="0" max="80" step="1" value="0"></label></div>
+          <div class="pair"><label>Border <output id="overlayBorder129Value">0%</output><input aria-label="Border" type="range" id="overlayBorder129" min="0" max="100" step="5" value="0"></label><label>Border colour<input type="color" id="overlayColor129" value="#ffffff"></label></div>
+          <label>Shadow <output id="overlayShadow129Value">0%</output><input aria-label="Shadow" type="range" id="overlayShadow129" min="0" max="100" step="1" value="0"></label>
+          <button type="button" id="overlayPlain129">Remove crop, shape and border</button>
+        </fieldset>
         <fieldset id="visualLayerVideoFields" hidden disabled>
           <legend>Moving overlay (silent)</legend>
           <label>Overlay video start (s)<input type="number" min="0" step="any" id="visualLayerMediaStart" value="0"></label>
