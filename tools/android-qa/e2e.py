@@ -1785,8 +1785,11 @@ def h2_alarm_new_process(c):
         wait_until(lambda: _h2_marker("QA_H2_ALARM_SET"), 30, "the medicine alarm was not set", c)
         # am kill ends the process like Android does in the background; a force-stop would also remove the alarm.
         adb("shell", "input", "keyevent", "KEYCODE_HOME"); time.sleep(2)
-        adb("shell", "am", "kill", PKG)
-        wait_until(lambda: not running(), 10, "harness: the app process did not end", c)
+        # Android refuses while it still counts the app as busy, so ask again until it is gone.
+        def ended():
+            adb("shell", "am", "kill", PKG); time.sleep(1)
+            return not running()
+        wait_until(ended, 18, "harness: the app process did not end", c)
         if record():
             raise Fail("harness: the reminder was there before the alarm")
 
@@ -2491,6 +2494,12 @@ def own_goals(c):
         for label in ("Sleep goal: 7 h a night", "Active minutes goal: 100 a week"):
             c.tap_scrolling(label, swipes=4, wait=2); c.tap("Remove goal", exact=True, wait=2)
         c.expect("Set a sleep goal", wait=5); c.expect("Set a goal for active minutes", wait=5); c.step("both goals set, shown and removed")
+        for start, pick, own in (("Set your Move goal (now 400 kcal)", "500", "Move goal: 500 kcal"),
+                                 ("Set your Exercise goal (now 30 minutes)", "45", "Exercise goal: 45 minutes")):
+            c.tap_scrolling(start, swipes=6, wait=2); c.tap(pick, exact=True); c.tap("Save", exact=True, wait=2)
+            c.expect(own, wait=5); c.tap_scrolling(own, swipes=4, wait=2); c.tap("Remove goal", exact=True, wait=2)
+            c.expect(start, wait=5)
+        c.step("both ring goals set, shown and back at the start value")
     finally:
         c.rest("DELETE", path)
 

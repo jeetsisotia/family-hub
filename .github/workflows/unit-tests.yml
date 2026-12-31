@@ -227,6 +227,8 @@ jobs:
           run "Health sentences: only what was clearly said (HealthPhrasesTest)" $W/health-phrases.jar
           (kotlinc $A/family/Permissions.kt $A/health/DoseRights.kt tools/health-test/DoseRightsTest.kt -include-runtime -d $W/dose-rights.jar 2>&1 | grep -v warning || true)
           run "Who may mark a dose (DoseRightsTest)" $W/dose-rights.jar
+          (kotlinc $A/health/StepEstimates.kt tools/health-test/StepEstimatesTest.kt -include-runtime -d $W/step-estimates.jar 2>&1 | grep -v warning || true)
+          run "Distance and calories only from known numbers (StepEstimatesTest)" $W/step-estimates.jar
           (cd tools/health-test && kotlinc $A/health/WorkoutRecords.kt WorkoutRecordsTest.kt -include-runtime -d $W/wrec.jar 2>&1 | grep -v warning || true)
           run "Gym personal records (WorkoutRecordsTest)" $W/wrec.jar
           (kotlinc $A/health/FoodBarcode.kt tools/health-test/FoodBarcodeTest.kt -include-runtime -d $W/foodbc.jar 2>&1 | grep -v warning || true)

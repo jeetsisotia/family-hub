@@ -161,6 +161,14 @@ object StepTracker {
     fun activeGoal(ctx: Context): Int? = currentPrefs(ctx)?.getInt("activeGoalMinutes", 0)?.takeIf { it > 0 }
     fun setActiveGoal(ctx: Context, minutes: Int?) { currentPrefs(ctx)?.edit()?.putInt("activeGoalMinutes", minutes ?: 0)?.apply() }
 
+    /** The rings' goals for one day; null = not chosen, then the rings use the start values. */
+    const val START_MOVE_KCAL = 400
+    const val START_EXERCISE_MINUTES = 30
+    fun moveGoal(ctx: Context): Int? = currentPrefs(ctx)?.getInt("moveGoalKcal", 0)?.takeIf { it > 0 }
+    fun setMoveGoal(ctx: Context, kcal: Int?) { currentPrefs(ctx)?.edit()?.putInt("moveGoalKcal", kcal ?: 0)?.apply() }
+    fun exerciseGoal(ctx: Context): Int? = currentPrefs(ctx)?.getInt("exerciseGoalMinutes", 0)?.takeIf { it > 0 }
+    fun setExerciseGoal(ctx: Context, minutes: Int?) { currentPrefs(ctx)?.edit()?.putInt("exerciseGoalMinutes", minutes ?: 0)?.apply() }
+
     fun showInBar(ctx: Context): Boolean = currentPrefs(ctx)?.getBoolean(KEY_IN_BAR, false) == true
     fun setShowInBar(ctx: Context, on: Boolean) {
         currentPrefs(ctx)?.edit()?.putBoolean(KEY_IN_BAR, on)?.apply()
