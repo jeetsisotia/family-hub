@@ -47,7 +47,9 @@ object FreeData {
         val o = JSONObject(get("https://world.openfoodfacts.org/api/v2/product/$code.json?fields=product_name,brands,serving_size,nutriments", notFoundIsAnswer = true))
         val p = o.optJSONObject("product") ?: return@withContext null
         val n = p.optJSONObject("nutriments")
-        FoodBarcode.product(code, p.optString("product_name"), p.optString("brands"), n?.opt("energy-kcal_100g"), n?.opt("energy-kj_100g"), p.optString("serving_size"))
+        // Not optString: for an empty field it gives the word "null".
+        fun text(key: String) = p.opt(key) as? String
+        FoodBarcode.product(code, text("product_name"), text("brands"), n?.opt("energy-kcal_100g"), n?.opt("energy-kj_100g"), text("serving_size"))
     }
 
     // ---- Weather ----

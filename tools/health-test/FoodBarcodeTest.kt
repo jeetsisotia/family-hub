@@ -32,7 +32,9 @@ fun main() {
     val client = File("app/src/main/java/com/familyhub/app/core/connectors/FreeData.kt").readText().substringAfter("suspend fun food(").substringBefore("// ----")
     check("require(FoodBarcode.code(code) == code)" in client, "only a checked number is put in the address")
     check(client.substringAfter("https://").substringBefore("\"").let { Regex("\\$[A-Za-z]+").findAll(it).map { m -> m.value }.toList() == listOf("\$code") }, "nothing else is in the address")
+    check("p.optString(" !in client, "an empty field must not become the word null")
     val ui = File("app/src/main/java/com/familyhub/app/ui/health/FoodBarcodeAdd.kt").readText()
+    check(Regex("asciiDigits\\(\\)").findAll(ui).count() == 3, "Hindi digits work in every field")
     check("Only the barcode number is sent" in ui && "Data from Open Food Facts" in ui, "said and credited")
 
     println("FoodBarcode: $n checks, $fails failures")

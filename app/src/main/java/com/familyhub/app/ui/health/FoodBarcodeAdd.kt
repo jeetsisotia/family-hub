@@ -27,6 +27,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.familyhub.app.core.connectors.FreeData
 import com.familyhub.app.health.FoodBarcode
+import com.familyhub.app.ui.common.asciiDigits
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
@@ -102,17 +103,18 @@ private fun FoodBarcodeDialog(onClose: () -> Unit, onAdd: (String, String, Int?,
                 if (p == null) {
                     Text("Only the barcode number is sent to Open Food Facts, a free public database. Like any website it also sees your internet address.", style = MaterialTheme.typography.bodySmall)
                     OutlinedButton(onClick = { scan() }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Scan with the camera") }
-                    OutlinedTextField(typed, { typed = it.take(20) }, label = { Text("Barcode number") }, singleLine = true,
+                    OutlinedTextField(typed, { typed = it.asciiDigits().take(20) }, label = { Text("Barcode number") }, singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
                     if (busy) Text("Looking it up…")
                 } else {
                     Text(per100?.let { "${it.toInt()} kcal in 100 g or ml" } ?: if (p.oddEnergy) "The database's calorie value cannot be right, so it is not used." else "No calories in the database.")
                     if (p.serving.isNotBlank()) Text("Serving on record: ${p.serving}", style = MaterialTheme.typography.bodySmall)
-                    OutlinedTextField(amount, { amount = it.take(8); kcalTyped = "" }, label = { Text("How much you ate (g or ml)") }, singleLine = true,
+                    OutlinedTextField(amount, { amount = it.asciiDigits().take(8); kcalTyped = "" }, label = { Text("How much you ate (g or ml)") }, singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(kcalTyped.ifBlank { worked?.toString().orEmpty() }, { kcalTyped = it.take(5) }, label = { Text("Calories (kcal, optional)") }, singleLine = true,
+                    OutlinedTextField(kcalTyped.ifBlank { worked?.toString().orEmpty() }, { kcalTyped = it.asciiDigits().take(5) }, label = { Text("Calories (kcal, optional)") }, singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
                     Column { MEALS.chunked(2).forEach { row -> androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { row.forEach { m -> FilterChip(selected = meal == m, onClick = { meal = m }, label = { Text(m) }) } } } }
+                    if (amount.isNotBlank() && eaten == null) Text("Enter the amount as a number, up to 5000.", color = MaterialTheme.colorScheme.error)
                     Text("Volunteers enter this data. Check it against the packet.", style = MaterialTheme.typography.bodySmall)
                     TextButton(onClick = { try { links.openUri(FreeData.foodPage(p.code)) } catch (_: Exception) { } }) { Text("Data from Open Food Facts") }
                 }
