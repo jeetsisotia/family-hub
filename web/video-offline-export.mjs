@@ -618,14 +618,25 @@ function boxes86(d,from=0,to=d.length){
     out.push({type:String.fromCharCode(...d.subarray(p+4,p+8)),start:p+head,end:p+size});p+=size;
   }return out;
 }
+// Top-level boxes can have a normal 8-byte header or a 16-byte largesize
+// header. Only the original 32-bit size of zero means "through EOF".
+async function topBox86(file,p,bad){
+  const h=new DataView(await file.slice(p,p+16).arrayBuffer());
+  if(h.byteLength<8)throw bad('invalid file');
+  let size=h.getUint32(0),head=8;const type=String.fromCharCode(...[4,5,6,7].map(i=>h.getUint8(i)));
+  if(size===1){if(h.byteLength<16)throw bad('invalid file');size=h.getUint32(8)*2**32+h.getUint32(12);head=16;}
+  else if(size===0)size=file.size-p;
+  if(!Number.isSafeInteger(size)||size<head||size>file.size-p)throw bad('invalid file');
+  return {type,size,head};
+}
 export async function sourceAudio86(file){
   let moov=null;
   for(let p=0,n=0;p+8<=file.size;){
     if(++n>1024)throw noAudio86('invalid file');
-    const h=new DataView(await file.slice(p,p+16).arrayBuffer());let size=h.getUint32(0);const type=String.fromCharCode(h.getUint8(4),h.getUint8(5),h.getUint8(6),h.getUint8(7));
-    if(size===1){if(h.byteLength<16)throw noAudio86('invalid file');size=h.getUint32(8)*2**32+h.getUint32(12);}if(size===0)size=file.size-p;if(size<8||p+size>file.size||n===1&&!['ftyp','wide','mdat','moov','free','skip'].includes(type))throw noAudio86('not an MP4 or MOV file');
+    const {type,size,head}=await topBox86(file,p,noAudio86);
+    if(n===1&&!['ftyp','wide','mdat','moov','free','skip'].includes(type))throw noAudio86('not an MP4 or MOV file');
     if(type==='moof')throw noAudio86('fragmented file');
-    if(type==='moov'){if(size>32*1024*1024)throw noAudio86('oversized index');moov=new Uint8Array(await file.slice(p+8,p+size).arrayBuffer());}
+    if(type==='moov'){if(moov)throw noAudio86('several indexes');if(size>32*1024*1024)throw noAudio86('oversized index');moov=new Uint8Array(await file.slice(p+head,p+size).arrayBuffer());}
     p+=size;
   }
   if(!moov)throw noAudio86('no index');
@@ -790,10 +801,9 @@ export async function pictureIndex97(file){
   let moov=null;
   for(let p=0,n=0;p+8<=file.size;){
     if(++n>1024)throw plain97('invalid file');
-    const h=new DataView(await file.slice(p,p+16).arrayBuffer());let size=h.getUint32(0);const type=String.fromCharCode(...[4,5,6,7].map(i=>h.getUint8(i)));
-    if(size===1){if(h.byteLength<16)throw plain97('invalid file');size=h.getUint32(8)*2**32+h.getUint32(12);}if(size===0)size=file.size-p;
-    if(size<8||p+size>file.size||n===1&&!['ftyp','wide','mdat','moov','free','skip'].includes(type)||type==='moof')throw plain97('not a plain MP4 or MOV');
-    if(type==='moov'){if(moov||size>32*1024*1024)throw plain97('index');moov=new Uint8Array(await file.slice(p+8,p+size).arrayBuffer());}
+    const {type,size,head}=await topBox86(file,p,plain97);
+    if(n===1&&!['ftyp','wide','mdat','moov','free','skip'].includes(type)||type==='moof')throw plain97('not a plain MP4 or MOV');
+    if(type==='moov'){if(moov||size>32*1024*1024)throw plain97('index');moov=new Uint8Array(await file.slice(p+head,p+size).arrayBuffer());}
     p+=size;
   }
   if(!moov)throw plain97('no index');

@@ -76,7 +76,7 @@ try{
    }
    // A browser that cannot render exactly must not record these in real time.
    const old=await context.newPage();await old.addInitScript(()=>{delete window.VideoEncoder;});await old.goto(url);await old.waitForSelector('#stage91');await old.setInputFiles('#files',f('two.mp4'));await old.waitForFunction(()=>!document.querySelector('#play').disabled);
-   await old.evaluate(()=>{const e=document.querySelector('#texture');e.value='40';e.dispatchEvent(new Event('change',{bubbles:true}));});await old.waitForTimeout(400);
+   await old.evaluate(()=>{const e=document.querySelector('#texture');e.value='40';for(const t of ['input','change'])e.dispatchEvent(new Event(t,{bubbles:true}));});await old.waitForTimeout(400);
    if(name==='Chromium'||!off){assert.equal(await old.locator('#export').isDisabled(),true);assert.match(await old.locator('#exportHint').textContent(),/Advanced colours need exact rendering/);}
    assert.deepEqual(errors,[]);console.log('PASS',name,'advanced colours in preview, playback, a reopened project and the saved file');
   }catch(e){failed++;console.log('FAIL',name,e.stack);}finally{await context?.close();}

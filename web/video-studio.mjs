@@ -713,9 +713,9 @@ function step99(){
 }
 function settle93(again=0){
   if(typeof again!=='number')again=0;
-  clearTimeout(sharp93.timer);sharp93.timer=null;if(!still93(current())||canvas.hidden)return;
+  clearTimeout(sharp93.timer);sharp93.timer=null;if(!still93(current())||canvas.hidden||sliderLive108())return;
   sharp93.timer=setTimeout(()=>{
-    sharp93.timer=null;if(!still93(current())||canvas.hidden)return;if(dragging93()){settle93();return;}
+    sharp93.timer=null;if(!still93(current())||canvas.hidden||sliderLive108())return;if(dragging93()){settle93();return;}
     // Safari can hand over an empty picture although the video says it is ready.
     // Never replace a good picture with it: wait, and otherwise keep the light one.
     if(glow93(player)<=2&&glow93(canvas)>4){if(again<20)settle93(again+1);return;}
@@ -756,10 +756,15 @@ function syncFileSize93(){
   if(!first&&current()&&previewReady&&!loading&&!busy()&&!sequenceRun&&player.paused&&!document.hidden)paint();
 }
 function resizePreview(c){
-  const p=project(),keen=typeof sharp93!=='undefined',sharp=keen&&sharp93.on&&still93(c);
+  const p=project(),keen=typeof sharp93!=='undefined',slider=typeof sliderLive108==='function'&&sliderLive108(),sharp=keen&&!slider&&sharp93.on&&still93(c);
   // A drag measures against the picture it started on.
   if(sharp&&dragging93()&&!canvas.hidden)return;
-  if(p!==previewFrameOwner||sharp||keen&&sharp93.frame){
+  if(slider){
+    // Interactive grading is bounded independently of the selected export and
+    // resting preview quality. Recompute the normal size after release/cancel.
+    previewFrameSize=projectFrameSize(p,c,Math.min(previewLowEdge93(p),slider.advanced?360:480));
+    previewFrameOwner=null;if(keen)sharp93.frame=false;
+  }else if(p!==previewFrameOwner||sharp||keen&&sharp93.frame){
     const base=p.clips.some(clip=>TONE_KEYS.some(k=>clip.grade[k]))?480:editorCore.restorationPreviewEdge?.(p)??960;
     const edge=typeof previewQualityEdge66==='function'?previewQualityEdge66(base):base;
     const small=!sharp&&typeof picture93!=='undefined'&&!player.paused&&picture93.small||edge;
@@ -894,11 +899,11 @@ function initPreviewQuality66(){
 }
 function paint(){
   if(typeof jump93!=='undefined'&&jump93.away)return true;
-  let c=current();if(c&&typeof framingDraft93!=='undefined'&&framingDraft93)c={...c,framing:framingDraft93};if(!c||loading||!previewReady)return false;
+  let c=current();if(c&&typeof sliderPreview108==='function')c=sliderPreview108(c);if(c&&typeof framingDraft93!=='undefined'&&framingDraft93)c={...c,framing:framingDraft93};if(!c||loading||!previewReady)return false;
   try{
     const keen=typeof sharp93!=='undefined';
     // Direct sharp drawing only where the last one was quick enough to follow a finger.
-    if(keen&&!sharp93.settling&&!dragging93()&&(!still93(c)||sharp93.cost>30))sharp93.on=false;
+    if(keen&&(sliderLive108()||!sharp93.settling&&!dragging93()&&(!still93(c)||sharp93.cost>30)))sharp93.on=false;
     const from=performance.now();
     if(canvas.hidden)canvas.width=canvas.width;resizePreview(c);
     const draw=()=>drawFrame(player,canvas,c),show=()=>typeof forScreen93==='function'?forScreen93(draw):draw();
@@ -1522,7 +1527,7 @@ async function openDraftFile(file){
     job.parsed=parsed;job.module=module;job.working=false;
     ui.status.textContent=job.fingerprints?
       'Choose the original file for each source. Every byte will be read locally to match its saved fingerprint and decoded metadata. You can cancel.':
-      'Choose the original file for each source. Names and decoded metadata must match; matching metadata alone does not verify identity.';sync();
+      'Choose the original file for each source. Names and decoded metadata must match; matching metadata alone does not verify identity.';sync();return job;
   }catch(error){if(activeDraft(job))finishDraft(job,errorText(error)+' Existing project unchanged.');}
 }
 async function relinkDraftFile(file,sourceId=null,batch=false){
@@ -1614,7 +1619,7 @@ function restoreDraft(){
     if(!activeDraft(job))return;
     // Publish the fully checked snapshot and file map together, with exactly
     // one history state. No decoder or async work can interleave this change.
-    discardResult();invalidateAutoEdit('Project restored. Analyze for new suggestions.');sequenceCompleted=false;
+    copiedCorrection109=null;discardResult();invalidateAutoEdit('Project restored. Analyze for new suggestions.');sequenceCompleted=false;
     for(const [id,item] of additions)sources.set(id,item);
     job.staged.clear();draftJob=null;job.controller.abort();
     ({history,cursor}=nextHistory);pruneSources();
@@ -1645,6 +1650,180 @@ const advancedBands=['red','orange','yellow','green','cyan','blue','purple','mag
 const advancedChannels=['Hue','Saturation','Lightness'];
 const advancedOther=['texture','clarity','noiseReduction','skinHue','skinSaturation','skinLightness','skinGlow'];
 const advancedKeys=[...advancedBands.flatMap(band=>advancedChannels.map(ch=>band+ch)),...advancedOther];
+// A slider gesture is preview-only until native change commits it. Keep
+// its owner immutable so a clip/band change, undo or load cannot reuse it.
+let sliderDraft108=null,sliderFrame108=null,sliderNumber108=null,sliderEpoch108=0,sliderContext108=null;
+const sliderOwned108=d=>!!d&&!d.cancelled&&d.epoch===sliderEpoch108&&d.owner===project()&&d.clip===current()&&(!d.advanced||d.key===sliderKey108(d.id,true));
+function sliderKey108(id,advanced){return advanced&&id.startsWith('advanced')?$('advancedBand').value+id.slice('advanced'.length):id;}
+function sliderLive108(){const d=sliderDraft108;return sliderOwned108(d)&&!busy()&&!loading&&previewReady&&!document.hidden?d:null;}
+function sliderPreview108(c){const d=sliderLive108();return d&&d.clip===c?d.candidate:c;}
+function sliderCommitted108(id,advanced){const c=current(),key=sliderKey108(id,advanced);return advanced?c?.advancedGrade?.[key]??0:c?.grade?.[key]??0;}
+function sliderReady108(id,advanced){
+  return !!current()&&!busy()&&!loading&&previewReady&&!document.hidden&&(advanced?advancedUIAvailable():TONE_KEYS.includes(id)?canTone:canColour||canTone);
+}
+function sliderPatch108(id,advanced,value){return {[advanced?'advancedGrade':'grade']:{[sliderKey108(id,advanced)]:value}};}
+function sliderPaint108(){
+  if(!player.paused||sliderFrame108!==null)return;
+  sliderFrame108=requestAnimationFrame(()=>{sliderFrame108=null;if(current()&&!busy()&&!loading&&previewReady&&!document.hidden)paint();});
+}
+function clearSlider108(repaint=false){
+  const had=!!sliderDraft108;sliderDraft108=null;if(sliderFrame108!==null){cancelAnimationFrame(sliderFrame108);sliderFrame108=null;}
+  if(repaint&&had)sliderPaint108();
+}
+function closeSliderNumber108(){
+  if(sliderNumber108){const input=sliderNumber108.input;sliderNumber108=null;input.hidden=true;}
+}
+function syncSliderContext108(){
+  const next={owner:project(),clip:current(),band:$('advancedBand')?.value};
+  if(sliderContext108&&(sliderContext108.owner!==next.owner||sliderContext108.clip!==next.clip||sliderContext108.band!==next.band)){
+    // Invalidate even if an undo/redo or band round-trip restores the same object.
+    sliderEpoch108++;clearSlider108(true);closeSliderNumber108();
+  }
+  sliderContext108=next;
+}
+function syncStep110(id,input,value,blocked){
+  const minus=$(id+'Minus110'),plus=$(id+'Plus110');
+  if(minus)minus.disabled=blocked||value<=Number(input.min);
+  if(plus)plus.disabled=blocked||value>=Number(input.max);
+}
+// Keep the visible exact-value button and its accessible name in sync.
+function showSliderValue108(id,output,value){
+  const text=String(value);if(output.textContent!==text)output.textContent=text;
+  const label=$(id+'Label110')?.textContent?.trim();
+  if(label){const name='Enter exact '+label+': '+text;if(output.getAttribute('aria-label')!==name)output.setAttribute('aria-label',name);}
+}
+function syncSlider108(id,advanced,value,blocked){
+  syncSliderContext108();
+  const input=$(id),output=$(id+'Value'),exact=$(id+'Exact108'),reset=$(id+'Reset108');
+  if(sliderDraft108&&(!sliderOwned108(sliderDraft108)||blocked&&sliderDraft108.id===id))clearSlider108();
+  if(sliderNumber108&&!sliderOwned108(sliderNumber108))closeSliderNumber108();
+  if(blocked&&sliderNumber108?.id===id)closeSliderNumber108();
+  if(!input||!output)return; // Older cached markup may omit individual controls.
+  const live=sliderDraft108?.id===id?sliderDraft108.value:value;
+  input.disabled=blocked;input.value=String(live);showSliderValue108(id,output,live);
+  if(exact){output.disabled=blocked;exact.disabled=blocked;}
+  if(reset)reset.disabled=blocked||live===0;
+  syncStep110(id,input,live,blocked);
+}
+function bindSlider108(id,advanced=false){
+  const input=$(id),output=$(id+'Value'),exact=$(id+'Exact108'),reset=$(id+'Reset108');
+  if(!input||!output)return;
+  let gesture=null;
+  const read=(field,precise=false)=>{
+    const text=field.value;if(!String(text).trim())return null;const value=Number(text);
+    if(!Number.isFinite(value)||!precise&&!Number.isInteger(value)||input.min!==undefined&&value<Number(input.min)||input.max!==undefined&&value>Number(input.max))return null;
+    return value;
+  };
+  // A finger can hardly hit one number out of 201. Near the middle a drag holds
+  // at 0; keys, the buttons and the exact number still reach 1 to 4.
+  const held=value=>value!==null&&gesture?.pointer&&Number(input.min)<0&&Math.abs(value)<=4?0:value;
+  const refresh=()=>syncSlider108(id,advanced,sliderCommitted108(id,advanced),!sliderReady108(id,advanced));
+  const ownerNow=()=>({epoch:sliderEpoch108,id,advanced,key:sliderKey108(id,advanced),owner:project(),clip:current()});
+  const begin=()=>{
+    syncSliderContext108();
+    if(sliderDraft108?.id===id)clearSlider108(true);
+    gesture=sliderReady108(id,advanced)?ownerNow():{cancelled:true};
+  };
+  const commitValue=(value,range=false)=>{
+    const old=sliderDraft108;
+    gesture=range?null:{cancelled:true};clearSlider108();
+    if(!sliderReady108(id,advanced)||value===null){refresh();if(old)sliderPaint108();return;}
+    if(value===sliderCommitted108(id,advanced)){refresh();if(old)sliderPaint108();return;}
+    if(advanced)previewStop();edit(sliderPatch108(id,advanced,value));
+  };
+  input.addEventListener('pointerdown',e=>{if(e.isPrimary===false){gesture={cancelled:true};if(sliderDraft108?.id===id)clearSlider108(true);refresh();return;}begin();gesture.pointer=true;});
+  input.addEventListener('keydown',e=>{if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End','PageUp','PageDown'].includes(e.key))begin();});
+  // A new focus is also a recovery path for accessibility range actions.
+  input.addEventListener('focus',()=>{syncSliderContext108();if(gesture&&!sliderOwned108(gesture)&&sliderReady108(id,advanced))gesture=null;});
+  input.addEventListener('input',()=>{
+    syncSliderContext108();
+    if(!sliderReady108(id,advanced)||gesture&&!sliderOwned108(gesture)){refresh();return;}
+    const value=held(read(input));if(value===null)return;
+    // Accessibility actions may emit input/change without a pointer or keydown.
+    if(!gesture)gesture=ownerNow();
+    const c=current(),owner=project();
+    showSliderValue108(id,output,value); // Update before building the preview candidate.
+    try{
+      // Reuse the validated clip edit operation without publishing its project.
+      const candidate=editorCore.editClip(owner,c.id,sliderPatch108(id,advanced,value)).clips.find(x=>x.id===c.id);
+      sliderDraft108={epoch:sliderEpoch108,id,advanced,key:sliderKey108(id,advanced),owner,clip:c,candidate,value};
+      if(reset)reset.disabled=value===0;syncStep110(id,input,value,false);sliderPaint108();
+    }catch(e){gesture={cancelled:true};clearSlider108(true);refresh();status(errorText(e));}
+  });
+  input.addEventListener('change',()=>{
+    syncSliderContext108();
+    const draft=sliderDraft108?.id===id?sliderDraft108:null,value=held(read(input));
+    // Never commit a change without its validated input preview. An interrupted
+    // keyboard/assistive gesture can deliver multiple late changes after resume.
+    if(!sliderOwned108(gesture)||!sliderOwned108(draft)||!sliderReady108(id,advanced)){
+      if(gesture||draft)gesture={cancelled:true};if(draft)clearSlider108(true);refresh();return;
+    }
+    if(value!==draft.value){gesture={cancelled:true};clearSlider108(true);refresh();return;}
+    commitValue(value,true);
+  });
+  input.addEventListener('pointercancel',()=>{gesture={cancelled:true};if(sliderDraft108?.id===id){clearSlider108(true);}refresh();});
+  const discrete=value=>{
+    if(!sliderReady108(id,advanced))return;
+    closeSliderNumber108();gesture=null;commitValue(value);
+  };
+  if(reset)reset.addEventListener('click',()=>discrete(0));
+  for(const [suffix,delta] of [['Minus110',-1],['Plus110',1]]){
+    $(id+suffix)?.addEventListener('click',()=>{
+      const value=Math.min(Number(input.max),Math.max(Number(input.min),sliderCommitted108(id,advanced)+delta));
+      if(Number.isFinite(value))discrete(value);
+    });
+  }
+  // Double-tap the label, not the track: the latter has native seek semantics
+  // and could otherwise create two extra undo records before resetting.
+  const label=$(id+'Label110');let touchStart=null,lastTap=null;
+  label?.addEventListener('dblclick',e=>{if(e.pointerType==='touch'||e.sourceCapabilities?.firesTouchEvents)return;lastTap=null;discrete(0);});
+  label?.addEventListener('pointerdown',e=>{
+    touchStart=e.pointerType==='touch'&&e.isPrimary!==false?{x:e.clientX,y:e.clientY,id:e.pointerId,epoch:sliderEpoch108,owner:project(),clip:current(),key:sliderKey108(id,advanced)}:null;
+  });
+  label?.addEventListener('pointercancel',()=>{touchStart=null;lastTap=null;});
+  label?.addEventListener('pointerup',e=>{
+    const start=touchStart;touchStart=null;
+    if(!start||start.id!==e.pointerId||start.epoch!==sliderEpoch108||start.owner!==project()||start.clip!==current()||start.key!==sliderKey108(id,advanced)||Math.hypot(e.clientX-start.x,e.clientY-start.y)>12){lastTap=null;return;}
+    const tap={...start,time:e.timeStamp};
+    if(lastTap&&tap.epoch===lastTap.epoch&&tap.owner===lastTap.owner&&tap.clip===lastTap.clip&&tap.key===lastTap.key&&tap.time-lastTap.time<=350&&Math.hypot(tap.x-lastTap.x,tap.y-lastTap.y)<=24){lastTap=null;discrete(0);}
+    else lastTap=tap;
+  });
+  if(exact){
+    const row=output.closest?.('.grade-slider108');row&&output.setAttribute('aria-expanded','false');
+    output.addEventListener('click',()=>{
+      if(!sliderReady108(id,advanced))return;
+      // One open row at a time; a second tap on its value closes it.
+      if(row){
+        const shut=row.hasAttribute('data-open110');
+        for(const r of document.querySelectorAll('.grade-slider108[data-open110]')){r.removeAttribute('data-open110');r.querySelector('.grade-value108')?.setAttribute('aria-expanded','false');}
+        if(shut){closeSliderNumber108();return;}
+        row.setAttribute('data-open110','');output.setAttribute('aria-expanded','true');
+      }
+      gesture=null;closeSliderNumber108();exact.value=String(sliderCommitted108(id,advanced));exact.hidden=false;
+      sliderNumber108={epoch:sliderEpoch108,input:exact,id,advanced,key:sliderKey108(id,advanced),owner:project(),clip:current()};
+      exact.focus();exact.select?.();
+    });
+    const finish=()=>{
+      if(sliderNumber108?.input!==exact)return;
+      const owned=sliderOwned108(sliderNumber108),value=read(exact,true);closeSliderNumber108();
+      if(!owned)return;
+      if(value===null){refresh();status('Enter a finite number inside the slider range.');return;}
+      commitValue(value);
+    };
+    exact.addEventListener('change',finish);exact.addEventListener('blur',finish);
+    exact.addEventListener('keydown',e=>{
+      if(e.key==='Enter'){e.preventDefault();finish();}
+      else if(e.key==='Escape'){e.preventDefault();closeSliderNumber108();output.focus();}
+    });
+  }
+}
+// Mobile interruption cancels uncommitted values and invalidates any delayed
+// native change event belonging to the previous foreground gesture.
+function sliderVisibility108(){
+  if(document.hidden){sliderEpoch108++;clearSlider108();closeSliderNumber108();}
+  if(current())for(const id of [...BASIC_KEYS,...TONE_KEYS])if($(id)&&$(id+'Value'))syncSlider108(id,false,sliderCommitted108(id,false),!sliderReady108(id,false));
+  if(!document.hidden&&current()&&!busy()&&!loading&&previewReady)paint();
+}
 function advancedUI(){
   const panel=$('advanced'),tab=$('advancedTab'),band=$('advancedBand'),reset=$('resetAdvanced'),message=$('advancedStatus');
   const inputs=[...advancedChannels.map(ch=>'advanced'+ch),...advancedOther].map(id=>({id,input:$(id),value:$(id+'Value')}));
@@ -1671,26 +1850,59 @@ function syncAdvancedUI(){
   for(const item of ui.inputs){
     const key=item.id.startsWith('advanced')?band+item.id.slice('advanced'.length):item.id;
     const value=c?.advancedGrade?.[key]??0;
-    item.input.disabled=blocked||!available;item.input.value=String(value);item.value.textContent=String(value);
+    item.input.disabled=blocked||!available;syncSlider108(item.id,true,value,blocked||!available);
   }
   ui.reset.disabled=blocked||!graded;
   syncAdvancedPreviewDisplay();
 }
 function initAdvancedUI(){
   const ui=advancedUI();if(!ui)return;
-  ui.tab.hidden=false;ui.band.addEventListener('change',syncAdvancedUI);
-  for(const item of ui.inputs)item.input.addEventListener('change',()=>{
-    const c=current();if(!c||busy()||loading||!previewReady||document.hidden||!advancedUIAvailable())return;
-    const band=ui.band.value,key=item.id.startsWith('advanced')?band+item.id.slice('advanced'.length):item.id;
-    if(!advancedKeys.includes(key))return;
-    const value=Number(item.input.value);
-    if(value===(c.advancedGrade?.[key]??0))return;
-    previewStop();edit({advancedGrade:{[key]:value}});
-  });
+  ui.tab.hidden=false;ui.band.addEventListener('change',()=>{clearSlider108(true);closeSliderNumber108();syncAdvancedUI();});
+  for(const item of ui.inputs)bindSlider108(item.id,true);
   ui.reset.addEventListener('click',()=>{
     if(!current()||busy()||loading||!previewReady||document.hidden||!Object.hasOwn(current(),'advancedGrade'))return;
     previewStop();edit({advancedGrade:Object.fromEntries(advancedKeys.map(k=>[k,0]))});
   });
+}
+// Clipboard is local to this open page, and only holds numeric corrections.
+let copiedCorrection109=null;
+function syncCorrection109(){
+  const copy=$('copyCorrection109'),paste=$('pasteCorrection109'),all=$('pasteAllCorrection109'),hint=$('correction109Status');
+  if(!copy||!paste||!all||!hint)return;
+  const blocked=busy()||loading||!current()||!previewReady||document.hidden||!canTone||typeof editorCore.copyCorrection109!=='function'||typeof editorCore.pasteCorrection109!=='function';
+  copy.disabled=blocked;paste.disabled=blocked||!copiedCorrection109;all.disabled=paste.disabled||project().clips.length<2;
+  hint.textContent=copiedCorrection109?'Correction copied. Paste to the current clip or all clips.':'Copies basic, light and advanced colour values, not effect layers.';
+}
+function syncSwatches109(){
+  const root=$('colourSwatches109'),band=$('advancedBand');if(!root||!band)return;
+  for(const b of root.querySelectorAll('button[data-band109]')){
+    b.disabled=band.disabled;b.setAttribute('aria-pressed',String(b.dataset.band109===band.value));
+  }
+}
+function initCorrection109(){
+  const copy=$('copyCorrection109'),paste=$('pasteCorrection109'),all=$('pasteAllCorrection109');
+  document.addEventListener('visibilitychange',()=>{syncCorrection109();syncSwatches109();});
+  copy?.addEventListener('click',()=>{
+    if(copy.disabled||!current())return;
+    try{copiedCorrection109=editorCore.copyCorrection109(current());syncCorrection109();status('Colour correction copied.');}
+    catch(e){status(errorText(e));}
+  });
+  const apply=every=>{
+    if((every?all:paste)?.disabled||!copiedCorrection109||!current())return;
+    try{const p=project(),next=editorCore.pasteCorrection109(p,every?p.clips.map(c=>c.id):[current().id],copiedCorrection109);
+      if(next!==p){previewStop();commit(next);status(every?'Correction applied to all clips.':'Correction pasted.');}
+      else status('The selected corrections already match.');
+    }catch(e){status(errorText(e));}
+  };
+  paste?.addEventListener('click',()=>apply(false));all?.addEventListener('click',()=>apply(true));
+  const root=$('colourSwatches109'),band=$('advancedBand');
+  if(root&&band){
+    for(const b of root.querySelectorAll('button[data-band109]'))b.addEventListener('click',()=>{
+      if(b.disabled||band.disabled)return;band.value=b.dataset.band109;band.dispatchEvent(new Event('change',{bubbles:true}));syncSwatches109();
+    });
+    band.addEventListener('change',syncSwatches109);
+    syncSwatches109();
+  }
 }
 // Timeline editing controls are optional across cached HTML/core versions.
 // Bind pending timeline inputs to the immutable project and selected clip; a
@@ -1971,10 +2183,10 @@ function sync(){
     $('volume').value=String(Math.round(c.volume*100));$('volumeValue').textContent=$('volume').value+'%';
     $('title').value=c.title;
     if($('clipSpeed'))$('clipSpeed').value=String(clipSpeed(c));
-    for(const key of [...BASIC_KEYS,...TONE_KEYS]){$(key).value=String(c.grade[key]);$(key+'Value').textContent=String(c.grade[key]);}
+    for(const key of [...BASIC_KEYS,...TONE_KEYS])syncSlider108(key,false,c.grade[key],block||!previewReady||document.hidden||(TONE_KEYS.includes(key)?!canTone:!(canColour||canTone)));
   }
   syncAdvancedUI();syncAdvancedPreviewDisplay();syncTimelineEdits();if(typeof syncAudioUI==='function')syncAudioUI();if(typeof syncVisualLayerUI==='function')syncVisualLayerUI();if(typeof syncMotionUI==='function')syncMotionUI();if(typeof syncTextUI==='function')syncTextUI();if(typeof syncTranscriptUI==='function')syncTranscriptUI();if(typeof syncSmartUI==='function')syncSmartUI();if(typeof syncEffectsUI==='function')syncEffectsUI();
-  syncLimits101();
+  syncLimits101();syncCorrection109();syncSwatches109();
 }
 // Visual timeline state is transient and tied to the exact project and selection.
 let visualOwner=null,visualSelected=null,visualBlocked=null,visualDrag=null,visualScrub=null,visualHandleState=null;
@@ -4191,7 +4403,7 @@ $('clipSpeed')?.addEventListener('change',()=>{
 $('trim').onclick=()=>{if($('start').value===''||$('end').value===''){status('Enter start and end times.');return;}previewStop();edit({start:Number($('start').value),end:Number($('end').value)});};
 $('volume').onchange=()=>edit({volume:Number($('volume').value)/100});
 $('title').onchange=()=>edit({title:$('title').value});
-for(const key of [...BASIC_KEYS,...TONE_KEYS])$(key).onchange=()=>edit({grade:{[key]:Number($(key).value)}});
+for(const key of [...BASIC_KEYS,...TONE_KEYS])bindSlider108(key);
 $('neutral').onclick=()=>edit({grade:Object.fromEntries(BASIC_KEYS.map(k=>[k,0]))});
 $('neutralTone').onclick=()=>edit({grade:Object.fromEntries(TONE_KEYS.map(k=>[k,NEUTRAL[k]]))});
 $('split').onclick=()=>{if(!current()||busy()||loading||!previewReady)return;try{previewStop();commit(splitClip(project(),selected,player.currentTime,uuid()),selected,true);}catch(e){status(errorText(e));}};
@@ -4213,6 +4425,7 @@ $('clearHistory')?.addEventListener('click',()=>{
   status('Undo and redo history cleared. Current project preserved.');
 });
 function clear(event){
+  copiedCorrection109=null;
   if(typeof suspendRecovery63==='function')suspendRecovery63(event?.type==='pagehide');
   if(typeof releaseAutosave90==='function')releaseAutosave90(event?.type==='pagehide');
   if(typeof editorCore!=='undefined')editorCore.clearDecodedCaches64?.();
@@ -4265,7 +4478,7 @@ async function exportThroughBreaks92(p,plan,mime,signal,onProgress){
 // Closing the page would lose a running export.
 window.addEventListener('beforeunload',event=>{if(exportKeeps92){event.preventDefault();event.returnValue='';}});
 window.addEventListener('pagehide',clear);
-document.addEventListener('visibilitychange',()=>{if(document.hidden){if(typeof releaseExportWake66==='function'&&typeof exportWakeLease66!=='undefined')releaseExportWake66(exportWakeLease66);if(typeof flushRecovery63==='function')void flushRecovery63();if(typeof flushAutosave90==='function')void flushAutosave90();if(typeof effectsJob!=='undefined')effectsJob?.abort();if(typeof smartJob!=='undefined')smartJob?.abort();if(typeof transcriptJob!=='undefined')transcriptJob?.abort();if(typeof translationCheck!=='undefined'){translationCheck?.abort();translationCheck=null;}if(typeof captionRecognitionJob!=='undefined')captionRecognitionJob?.abort();if(typeof cancelSubtitleTrim==='function')cancelSubtitleTrim();previewStop();if(!(typeof exportKeeps92!=='undefined'&&exportKeeps92))exportAbort?.abort();if(analysisAbort||autoEditResult)interruptAutoEdit('Auto Edit cleared when page was hidden. Analyze again.');}else if(current()&&Object.hasOwn(current(),'advancedGrade'))paint();if(typeof syncExportAvailability68==='function')syncExportAvailability68();syncAutoEdit();syncAdvancedUI();syncTimelineEdits();if(typeof syncProjectTransport==='function')syncProjectTransport();if(typeof syncAudioUI==='function')syncAudioUI();if(typeof syncVisualLayerUI==='function')syncVisualLayerUI();if(typeof syncTranscriptUI==='function')syncTranscriptUI();if(typeof syncSmartUI==='function')syncSmartUI();if(typeof syncEffectsUI==='function')syncEffectsUI();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){sliderVisibility108();if(typeof releaseExportWake66==='function'&&typeof exportWakeLease66!=='undefined')releaseExportWake66(exportWakeLease66);if(typeof flushRecovery63==='function')void flushRecovery63();if(typeof flushAutosave90==='function')void flushAutosave90();if(typeof effectsJob!=='undefined')effectsJob?.abort();if(typeof smartJob!=='undefined')smartJob?.abort();if(typeof transcriptJob!=='undefined')transcriptJob?.abort();if(typeof translationCheck!=='undefined'){translationCheck?.abort();translationCheck=null;}if(typeof captionRecognitionJob!=='undefined')captionRecognitionJob?.abort();if(typeof cancelSubtitleTrim==='function')cancelSubtitleTrim();previewStop();if(!(typeof exportKeeps92!=='undefined'&&exportKeeps92))exportAbort?.abort();if(analysisAbort||autoEditResult)interruptAutoEdit('Auto Edit cleared when page was hidden. Analyze again.');}else sliderVisibility108();if(typeof syncExportAvailability68==='function')syncExportAvailability68();syncAutoEdit();syncAdvancedUI();syncTimelineEdits();if(typeof syncProjectTransport==='function')syncProjectTransport();if(typeof syncAudioUI==='function')syncAudioUI();if(typeof syncVisualLayerUI==='function')syncVisualLayerUI();if(typeof syncTranscriptUI==='function')syncTranscriptUI();if(typeof syncSmartUI==='function')syncSmartUI();if(typeof syncEffectsUI==='function')syncEffectsUI();});
 
 // Real-time recording is not an offline renderer: fail closed on material
 // gaps or decoder interruptions instead of exporting a stretched/frozen frame.
@@ -6631,6 +6844,7 @@ initInstall98();
 initPreviewQuality66();
 initCompare93();
 initAdvancedUI();
+initCorrection109();
 initAutoEdit();
 initSmartUI();
 initEffectsUI();
@@ -6661,35 +6875,55 @@ function retryAutosave90(){const a=autosave90;if(!a.failed||a.saving)return;if(b
 function observeAutosave90(){
   const a=autosave90,p=project();
   if(!a.on||!autosaveUI90()||busy()||!p.clips.length||p===a.pending)return;
-  if(p===a.last){
+  if(p===a.inFlight||p===a.deleted){
+    // Undo can return to an in-flight or deliberately unsaved snapshot.
+    // Do not leave a superseded pending edit queued for storage.
+    clearTimeout(a.timer);a.timer=null;a.pending=null;return;
+  }
+  if(p===a.last&&!a.saving){
     // Undone before it was stored: what is on the device is right again.
     if((a.pending||a.failed)&&!a.saving){forgetFailed90();clearTimeout(a.timer);a.timer=null;a.pending=null;autosaveState90(...(a.held??['on']));}
     return;
   }
   // This one could not be stored; it is tried again a little later, not at once.
-  if(p===a.failed)return;
+  if(p===a.failed){clearTimeout(a.timer);a.timer=null;a.pending=null;return;}
   // Never show "saved" while the newest change is not.
   autosaveState90('saving…');
+  // Capture the durable deletion stamp when this edit is observed, not when
+  // a debounce/retry finally reaches storage. A retry keeps its original stamp.
+  if(p!==a.fenceProject){
+    a.fenceProject=p;
+    if(a.store)a.fence=a.store.generation(a.id).then(value=>({value}),error=>({error}));
+    else{
+      a.fence=Promise.resolve({error:new Error('Storage was unavailable when this edit was observed.')});
+      void autosaveStore90().catch(()=>{});
+    }
+  }
   a.pending=p;clearTimeout(a.timer);a.timer=setTimeout(()=>void flushAutosave90(),650);
 }
 function flushAutosave90(){
   const a=autosave90;clearTimeout(a.timer);a.timer=null;
   if(a.saving||!a.on||!a.pending)return a.saving??Promise.resolve();
-  const snapshot=a.pending,epoch=a.epoch,files=new Map([...sources].map(([id,s])=>[id,s.file]));a.pending=null;
+  const snapshot=a.pending,epoch=a.epoch,fence=a.fence,files=new Map([...sources].map(([id,s])=>[id,s.file]));a.pending=null;a.inFlight=snapshot;
   a.saving=(async()=>{
     autosaveState90('saving…');
     try{
-      const store=await autosaveStore90(),prepared=await a.module.prepareAutosave90(snapshot);
+      const store=await autosaveStore90(),stamp=await fence,prepared=await a.module.prepareAutosave90(snapshot);
+      if(!Number.isSafeInteger(stamp?.value?.clear)||!Number.isSafeInteger(stamp?.value?.project)){
+        // Without an original stamp a retry cannot prove that no deletion
+        // intervened. Keep the edit open and wait for a distinct new edit.
+        throw Object.assign(new Error('Saving could not establish the deletion stamp.'),{name:'AutosaveUnfenced90'});
+      }
       if(epoch!==a.epoch)return;
       a.id??=uuid();let result;
-      try{result=await store.save(a.id,a.revision,prepared,files,{active:()=>epoch===a.epoch,cover:cover93(snapshot)});}
+      try{result=await store.save(a.id,a.revision,prepared,files,{epoch:stamp.value,active:()=>epoch===a.epoch,cover:cover93(snapshot)});}
       catch(e){
         // Another tab holds this edit: keep this one as its own copy.
         if(e?.name!=='AutosaveConflict90'||epoch!==a.epoch)throw e;
-        a.id=uuid();a.revision=0;result=await store.save(a.id,0,prepared,files,{active:()=>epoch===a.epoch,cover:cover93(snapshot)});
+        a.id=uuid();a.revision=0;result=await store.save(a.id,0,prepared,files,{epoch:stamp.value,active:()=>epoch===a.epoch,cover:cover93(snapshot)});
       }
       const {row,refused}=result;if(epoch!==a.epoch){await store.remove(row.id);return;}
-      a.revision=row.revision;a.last=snapshot;forgetFailed90();a.tries=0;
+      a.revision=row.revision;a.last=snapshot;a.deleted=null;forgetFailed90();a.tries=0;
       const names=row.missing.map(id=>prepared.sources.find(s=>s.id===id)?.name);
       const several=names.length>1;
       if(names.length)autosaveState90('edit saved, '+names.length+(several?' files':' file')+' not kept',(refused?'This browser would not keep ':'There is not enough space for ')+names[0]+(several?' and '+(names.length-1)+' more':'')+(refused?' (normal in Private Browsing)':'')+'. You will need to choose '+(several?'them':'it')+' again after a reload.'+(refused?'':' Deleting an older project makes room.'));
@@ -6699,11 +6933,19 @@ function flushAutosave90(){
       if(!a.persisted&&!/Firefox/.test(navigator.userAgent)){a.persisted=true;void navigator.storage?.persist?.().catch?.(()=>{});}
     }catch(e){
       if(epoch===a.epoch){
-        forgetFailed90();a.failed=snapshot;autosaveState90('not saved',errorText(e)+' Your edit is still open here. Saving is tried again by itself.');
-        if(a.on)a.retry=setTimeout(retryAutosave90,Math.min(60000,3000*2**a.tries++));
+        forgetFailed90();
+        if(e?.name==='AutosaveDeleted90'||e?.name==='AutosaveUnfenced90'){
+          // Never auto-copy or auto-retry an edit invalidated by deletion.
+          // A later, distinct intentional edit may start a fresh project.
+          a.id=null;a.revision=0;a.last=null;a.deleted=snapshot;a.tries=0;
+          autosaveState90('not saved',(e.name==='AutosaveDeleted90'?'Saved edits changed by deletion in another tab. ':'Saving could not confirm that saved edits were not deleted. ')+'Your edit is still open here and will save again only after a new edit.');void showGallery93();
+        }else{
+          a.failed=snapshot;autosaveState90('not saved',errorText(e)+' Your edit is still open here. Saving is tried again by itself.');
+          if(a.on)a.retry=setTimeout(retryAutosave90,Math.min(60000,3000*2**a.tries++));
+        }
       }
     }
-    finally{a.saving=null;if(!a.on&&epoch===a.epoch){forgetFailed90();autosaveState90('off','Edits already saved stay until you delete them.');}if(a.pending)a.timer??=setTimeout(()=>void flushAutosave90(),0);else if(epoch===a.epoch&&a.id)observeAutosave90();}
+    finally{a.saving=null;a.inFlight=null;if(!a.on&&epoch===a.epoch){forgetFailed90();autosaveState90('off','Edits already saved stay until you delete them.');}if(a.pending)a.timer??=setTimeout(()=>void flushAutosave90(),0);else if(epoch===a.epoch&&a.id)observeAutosave90();}
   })();
   return a.saving;
 }
@@ -6719,7 +6961,7 @@ function releaseAutosave90(leaving){
       const info=$('galleryInfo93');if(info)info.textContent=why;
       if(a.epoch===epoch&&!a.id){autosaveState90('not deleted',why);status('Project discarded, but saved files could not be confirmed deleted. '+why);}
     });autosaveState90(a.on?'on':'off');}
-  forgetFailed90();a.tries=0;a.id=null;a.revision=0;a.last=null;
+  forgetFailed90();a.tries=0;a.id=null;a.revision=0;a.last=null;a.deleted=null;a.fenceProject=null;a.fence=null;
   return deletion;
 }
 async function offerAutosave90(back=null){
@@ -6727,8 +6969,8 @@ async function offerAutosave90(back=null){
   try{
     // The saved on/off choice is read before anything can be stored.
     a.module??=await import('./video-autosave.mjs');
-    if(a.choice===undefined){a.choice=a.on=a.module.autosaveChoice90();ui.on.checked=a.on;ui.on.disabled=false;autosaveState90(a.on?'on':'off');if(a.on)observeAutosave90();}
-    const store=await autosaveStore90();void store.sweep().catch(()=>{});
+    if(a.choice===undefined){a.choice=a.on=a.module.autosaveChoice90();ui.on.checked=a.on;ui.on.disabled=false;autosaveState90(a.on?'on':'off');}
+    const store=await autosaveStore90();if(a.on)observeAutosave90();void store.sweep().catch(()=>{});
     const rows=await store.list();void showGallery93();
     if(project().clips.length||draftJob){return;}
     const reopen=a.module.reopenNow93?.()??back;
@@ -6739,23 +6981,30 @@ async function offerAutosave90(back=null){
   }catch(e){autosaveState90('not available',errorText(e));}
 }
 async function continueAutosave90(){
-  const a=autosave90,ui=autosaveUI90(),row=a.offer;if(!ui||!row||busy()||loading)return;
+  const a=autosave90,ui=autosaveUI90(),row=a.offer;if(!ui||!row||a.continuing||busy()||loading)return;
+  a.continuing=true;
   const buttons=[ui.open,ui.remove,ui.later];buttons.forEach(b=>b.disabled=true);ui.info.textContent='Opening your edit…';
-  const empty=!project().clips.length,token=generation;
+  const owner=project(),empty=!owner.clips.length,token=generation;
+  let job=null;
+  const selected=()=>token===generation&&project()===owner&&a.offer===row;
+  // An asynchronous restore may only use the exact draft operation it created.
+  // A cancellation, another draft or an edit during storage reads invalidates it.
+  const check=()=>{if(!selected()||!job||!activeDraft(job))throw new Error('Opening was cancelled. Your saved edit is still here.');};
   try{
-    const needed=await a.module.verifyAutosave90(row),files=await a.store.media(row.id);
-    if(token!==generation||busy())throw new Error('The editor is busy. Try again.');
-    await openDraftFile(new File([row.text],'saved-edit.json',{type:'application/json'}));
-    if(!draftJob?.parsed)throw new Error($('draftStatus').textContent);
+    const needed=await a.module.verifyAutosave90(row),files=await a.store.media(row.id,{revision:row.revision});
+    if(!selected()||busy()||loading)throw new Error('The editor has changed or is busy. Try opening your saved edit again.');
+    job=await openDraftFile(new File([row.text],'saved-edit.json',{type:'application/json'}));
+    if(!job?.parsed)throw new Error($('draftStatus').textContent);
+    check();
     let ready=0,problem='';
     for(const [i,s] of needed.entries()){
-      ui.info.textContent='Checking file '+(i+1)+' of '+needed.length+'…';
+      check();ui.info.textContent='Checking file '+(i+1)+' of '+needed.length+'…';
       // A busy phone can fail to open a large video once; try it again.
-      const open=async()=>files.has(s.id)&&!!draftJob&&token===generation&&await relinkDraftFile(files.get(s.id),s.id);
+      const open=async()=>{check();return files.has(s.id)&&await relinkDraftFile(files.get(s.id),s.id);};
       if(await open()||await open())ready++;
-      else if(files.has(s.id)&&draftJob)problem=s.name+': '+$('draftStatus').textContent+' ';
+      else if(files.has(s.id)&&draftJob===job)problem=s.name+': '+$('draftStatus').textContent+' ';
     }
-    if(token!==generation||!draftJob)throw new Error('Opening was cancelled. Your saved edit is still here.');
+    check();
     if(ready<needed.length){
       ui.offer.hidden=true;$('draftStatus').textContent=problem+ready+' of '+needed.length+' files found. Choose the missing original file(s) below, then restore.';
       $('draftHeading')?.scrollIntoView({block:'start'});return;
@@ -6767,8 +7016,8 @@ async function continueAutosave90(){
     // Exactly what is stored: nothing waits to be saved.
     if(empty){a.id=row.id;a.revision=row.revision;a.last=project();if(!a.saving){clearTimeout(a.timer);a.timer=null;a.pending=null;}}
     autosaveState90(!empty?'on':row.missing.length?'edit saved, some files not kept':savedAt90(row.time));void showGallery93();
-  }catch(e){if(draftJob)cancelDraft();ui.info.textContent=errorText(e);}
-  finally{buttons.forEach(b=>b.disabled=false);}
+  }catch(e){if(job&&draftJob===job)cancelDraft();ui.info.textContent=errorText(e);}
+  finally{a.continuing=false;buttons.forEach(b=>b.disabled=false);}
 }
 // Is the open edit, with all of its media, really saved?
 async function keptOnDevice93(){
@@ -6846,7 +7095,7 @@ async function deleteAutosave90(all){
   if(!confirm(all?'Delete all saved edits from this device? The edit open now stays open but is no longer saved until you change it. Original files are not touched.':'Delete this saved edit from this device? Original files are not touched.'))return;
   try{
     const store=await autosaveStore90();
-    if(all){a.epoch++;clearTimeout(a.timer);a.timer=null;a.pending=null;forgetFailed90();await a.saving;await store.clear();a.id=null;a.revision=0;a.last=project();ui.offer.hidden=true;a.offer=null;autosaveState90('all saved edits deleted');}
+    if(all){a.epoch++;clearTimeout(a.timer);a.timer=null;a.pending=null;forgetFailed90();await a.saving;await store.clear();a.id=null;a.revision=0;a.last=project();a.deleted=null;a.fenceProject=null;a.fence=null;ui.offer.hidden=true;a.offer=null;autosaveState90('all saved edits deleted');}
     else{await store.remove(row.id);await offerAutosave90();}
     void showGallery93();
   }catch(e){ui.info.textContent=errorText(e);autosaveState90('not deleted',errorText(e));}

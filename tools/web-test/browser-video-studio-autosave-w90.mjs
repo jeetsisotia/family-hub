@@ -46,6 +46,22 @@ try{
    const settled=async(page,want)=>{for(let i=0;i<60;i++){const s=await saved(page);if(s.projects.length&&want(s))return s;await page.waitForTimeout(150);}assert.fail('Edit was not saved: '+JSON.stringify((await saved(page)).projects.map(p=>[p.revision,p.clips,p.kept.length,p.missing.length])));};
    const parts=text=>{const d=JSON.parse(text);delete d.createdAt;return d;};
 
+   // W110: in-place upgrade must preserve existing v1 projects and media.
+   const legacy=await context.newPage();await legacy.goto(origin+'/video-autosave.mjs');
+   const migrated=await legacy.evaluate(async()=>{
+     await new Promise((resolve,reject)=>{
+       const r=indexedDB.open('sarah-video-autosave90',1);r.onerror=()=>reject(r.error);
+       r.onupgradeneeded=()=>{const db=r.result;db.createObjectStore('projects',{keyPath:'id'});db.createObjectStore('media',{keyPath:['project','source']}).createIndex('project','project');};
+       r.onsuccess=()=>{const db=r.result,tx=db.transaction(['projects','media'],'readwrite');
+         tx.objectStore('projects').put({schema:'sarah-video-autosave90',id:'legacy',revision:1,time:1,text:'t',checksum:'a'.repeat(64),clips:1,kept:['s'],missing:[],mediaBytes:3});
+         tx.objectStore('media').put({project:'legacy',source:'s',name:'legacy.mp4',type:'video/mp4',modified:1,size:3,stored:1,file:new Blob(['abc'])});
+         tx.oncomplete=()=>{db.close();resolve();};tx.onabort=()=>reject(tx.error);
+       };
+     });
+     const m=await import('/video-autosave.mjs'),s=await m.openAutosave90();const rows=await s.list(),files=await s.media('legacy',{revision:1});
+     const result=[rows[0].revision,await files.get('s').text()];await s.clear();s.close();return result;
+   });
+   assert.deepEqual(migrated,[1,'abc']);await legacy.close();
    // 1. A full edit survives a reload.
    let page=await open();await state(page,'^on$');assert.equal(await page.locator('#continue90').isVisible(),false,'nothing to offer on a first visit');
    await page.setInputFiles('#files',[file('one.mp4'),file('two.mp4')]);await ready(page);
@@ -59,9 +75,14 @@ try{
    assert.match(await page.textContent('#continueInfo90'),/2 clips, saved/);assert.equal(await page.textContent('#duration'),'0:00 total');
    await page.click('#continueOpen90');await ready(page);await page.locator('#continue90').waitFor({state:'hidden'});
    assert.equal(await page.textContent('#duration'),length);
-   // Change it again: the same record is updated, and nothing is lost.
-   await page.evaluate(()=>{const e=document.querySelector('#exposure');if(e.closest('fieldset:disabled'))throw Error('exposure is off');e.value='20';e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));});
-   const after=await settled(page,s=>s.projects[0].revision>before.projects[0].revision);
+   // W108: move the live grade twice without producing a saved revision.
+   // Releasing the slider commits the one final value and saves only once.
+   const revision=(await saved(page)).projects[0].revision;
+   const live=await page.evaluate(()=>{const e=document.querySelector('#exposure'),output=document.querySelector('#exposureValue');if(e.closest('fieldset:disabled'))throw Error('exposure is off');
+     const values=[];for(const v of ['10','20']){e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}));values.push(output.textContent);}return values;});
+   assert.deepEqual(live,['10','20']);await page.waitForTimeout(800);assert.equal((await saved(page)).projects[0].revision,revision,'drag must not autosave before release');
+   await page.evaluate(()=>document.querySelector('#exposure').dispatchEvent(new Event('change',{bubbles:true})));
+   const after=await settled(page,s=>s.projects[0].revision>revision);assert.equal(after.projects[0].revision,revision+1);
    assert.equal(after.projects.length,1);assert.equal(after.media.length,4);
    const a=parts(before.projects[0].text),b=parts(after.projects[0].text);
    assert.deepEqual(b.sources,a.sources);assert.deepEqual(b.audioTracks,a.audioTracks);assert.equal(b.clips.length,a.clips.length);
@@ -150,7 +171,77 @@ try{
      const before=[...(await s.media('existing')).keys()].sort(),recent=await s.sweep(),stale=await s.sweep(Date.now()+m.AUTOSAVE90_LIMITS.strayMs+1),after=[...(await s.media('existing')).keys()],revision=(await s.list())[0].revision;
      await s.clear();later.close();s.close();return {cancelled,before,recent,stale,after,revision};
    });
-   assert.deepEqual(later,{cancelled:true,before:['kept','new','second'],recent:0,stale:2,after:['kept'],revision:1});await page.close();
+   assert.deepEqual(later,{cancelled:true,before:['kept','new','second'],recent:0,stale:2,after:['kept'],revision:1});
+   // W105: delay one writer at its estimate, let another store and commit
+   // the same source ID, then ensure the stale writer leaves winning bytes.
+   // Also verify that two in-flight writes cannot overwrite a shared key.
+   const guarded=await page.evaluate(async()=>{const m=await import('/video-autosave.mjs'),s=await m.openAutosave90(indexedDB,{estimate:()=>null});
+     const draft=(...names)=>({text:'t',checksum:'a'.repeat(64),clips:1,sources:names.map(id=>({id,size:3}))}),files=(...pairs)=>new Map(pairs.map(([id,data])=>[id,new File([data],id+'.mp4')]));
+     const stall=()=>{let ready,resume;const entered=new Promise(r=>ready=r),wait=new Promise(r=>resume=r);return {entered,resume,estimate:()=>{ready();return wait;}};};
+     const outcome=p=>p.then(r=>r.row.revision,e=>e.name);
+     await s.save('edit',0,draft('old'),files(['old','old']));
+     const a=stall(),stale=await m.openAutosave90(indexedDB,{estimate:a.estimate});
+     const staleResult=outcome(stale.save('edit',1,draft('old','new'),files(['old','old'],['new','BAD'])));await a.entered;
+     await s.save('edit',1,draft('old','new'),files(['old','old'],['new','WIN']));
+     a.resume(null);const rejected=await staleResult,oldData=await (await s.media('edit')).get('old').text(),newData=await (await s.media('edit')).get('new').text();
+     const b=stall(),c=stall();let n=0;
+     const first=await m.openAutosave90(indexedDB,{estimate:()=>++n===2?b.estimate():null}),second=await m.openAutosave90(indexedDB,{estimate:c.estimate});
+     const secondResult=outcome(second.save('same',0,draft('shared'),files(['shared','BAD'])));await c.entered;
+     const firstResult=outcome(first.save('same',0,draft('shared','other'),files(['shared','WIN'],['other','two'])));await b.entered;
+     c.resume(null);const collision=await secondResult;b.resume(null);const committed=await firstResult;
+     const shared=await (await s.media('same')).get('shared').text(),other=await (await s.media('same')).get('other').text();
+     await s.clear();for(const store of [s,stale,first,second])store.close();return {rejected,oldData,newData,collision,committed,shared,other};
+   });
+   assert.deepEqual(guarded,{rejected:'AutosaveConflict90',oldData:'old',newData:'WIN',collision:'AutosaveConflict90',committed:1,shared:'WIN',other:'two'});
+   // W106: an existing staged key is not the committed file, even when
+   // a previous revision recorded that source as missing.
+   const staged=await page.evaluate(async()=>{const m=await import('/video-autosave.mjs'),s=await m.openAutosave90(indexedDB,{estimate:()=>null}),stores=[s];
+     const draft=(...ids)=>({text:'t',checksum:'a'.repeat(64),clips:1,sources:ids.map(id=>({id,size:3}))}),files=(...pairs)=>new Map(pairs.map(([id,data])=>[id,new File([data],id+'.mp4')]));
+     const outcome=p=>p.then(r=>r.row.revision,e=>e.name),future=()=>Date.now()+m.AUTOSAVE90_LIMITS.strayMs+1;
+     const abandon=async(id,revision,p,f)=>{let active=true;const t=await m.openAutosave90(indexedDB,{estimate:()=>{active=false;return null;}});stores.push(t);return outcome(t.save(id,revision,p,f,{active:()=>active}));};
+     await s.save('edit',0,draft('old','new'),files(['old','old']));
+     const aborted=await abandon('edit',1,draft('old','new'),files(['old','old'],['new','BAD']));
+     const restored=[...(await s.media('edit',{revision:1})).keys()];
+     const conflict=await outcome(s.save('edit',1,draft('old','new'),files(['old','old'],['new','WIN'])));
+     const swept=await s.sweep(future());await s.save('edit',1,draft('old','new'),files(['old','old'],['new','WIN']));
+     const fresh=await (await s.media('edit',{revision:2})).get('new').text();
+     const stale=await s.media('edit',{revision:1}).then(()=>null,e=>e.name);
+     let ready,resume;const entered=new Promise(r=>ready=r),gate=new Promise(r=>resume=r);let n=0;
+     const slow=await m.openAutosave90(indexedDB,{estimate:()=>++n===2?(ready(),gate):null});stores.push(slow);
+     const pending=outcome(slow.save('same',0,draft('shared','other'),files(['shared','WIN'],['other','two'])));await entered;
+     const sweptAgain=await s.sweep(future()),replacement=await abandon('same',0,draft('shared'),files(['shared','BAD']));
+     resume(null);const rejected=await pending,committed=(await s.list()).some(r=>r.id==='same');
+     await s.clear();for(const store of stores)store.close();return {aborted,restored,conflict,swept,fresh,stale,sweptAgain,replacement,rejected,committed};
+   });
+   assert.deepEqual(staged,{aborted:'AbortError',restored:['old'],conflict:'AutosaveConflict90',swept:1,fresh:'WIN',stale:'AutosaveConflict90',sweptAgain:1,replacement:'AbortError',rejected:'AutosaveConflict90',committed:false});
+   // W110: a second tab deletes while the first is paused before writing.
+   // Its delayed first save and previously captured debounce stamp must fail.
+   const other=await context.newPage();await other.goto(origin+'/video-autosave.mjs');
+   const prepare=async p=>p.evaluate(async()=>{const m=await import('/video-autosave.mjs');
+     window.__w110={m,draft:{text:'t',checksum:'a'.repeat(64),clips:1,sources:[{id:'s',size:3}]},files:new Map([['s',new File(['abc'],'s.mp4')]])};
+     const t=window.__w110;t.store=await m.openAutosave90(indexedDB,{limits:{...m.AUTOSAVE90_LIMITS,mediaBytes:5},estimate:()=>null});
+   });
+   await prepare(page);await prepare(other);
+   const begin=async p=>p.evaluate(async()=>{const t=window.__w110;let ready,resume;
+     const entered=new Promise(r=>ready=r),hold=new Promise(r=>resume=r);
+     t.slow=await t.m.openAutosave90(indexedDB,{limits:{...t.m.AUTOSAVE90_LIMITS,mediaBytes:5},estimate:()=>{ready();return hold;}});
+     t.stamp=await t.slow.generation();t.resume=resume;t.pending=t.slow.save('first',0,t.draft,t.files,{epoch:t.stamp}).then(r=>({missing:r.row.missing}),e=>({error:e.name}));await entered;
+   });
+   await begin(page);await other.evaluate(()=>window.__w110.store.clear());
+   const deleted=await page.evaluate(async()=>{const t=window.__w110;t.resume(null);const result=await t.pending;
+     const debounce=await t.store.save('debounced',0,t.draft,t.files,{epoch:t.stamp}).then(()=>null,e=>e.name);
+     return {result,debounce,projects:(await t.store.list()).length,media:(await t.store.media('first')).size};
+   });
+   assert.deepEqual(deleted,{result:{error:'AutosaveDeleted90'},debounce:'AutosaveDeleted90',projects:0,media:0});
+   await page.evaluate(()=>window.__w110.slow.close());await begin(page);
+   await other.evaluate(()=>{const t=window.__w110;return t.store.save('winner',0,t.draft,t.files);});
+   const limited=await page.evaluate(async()=>{const t=window.__w110;t.resume(null);const result=await t.pending;
+     const copy=await t.store.copy('winner','copy').then(()=>null,e=>e.message);
+     const rows=await t.store.list();return {result,copy,bytes:rows.reduce((n,r)=>n+r.mediaBytes,0)};
+   });
+   assert.deepEqual(limited.result,{missing:['s']});assert.match(limited.copy,/not enough space/);assert.equal(limited.bytes,3);
+   await other.evaluate(async()=>{const t=window.__w110;await t.store.clear();t.store.close();});await page.evaluate(()=>{const t=window.__w110;t.store.close();t.slow.close();});await other.close();await page.close();
+
    assert.deepEqual(errors,[]);console.log('PASS',name,'autosave: reload, two tabs, discard, delete all, off, no space, large file, cut-off save'+(name==='WebKit'?', private window':''));
   }finally{await context.close();}
  }));
