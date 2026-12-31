@@ -7,6 +7,8 @@ import java.io.File
 
 /** Keeps the unfinished gym workout in this phone's private storage, one file per account, outside every backup, until it is saved or thrown away. */
 object GymDraftStore {
+    /** Counts how often a kept workout went away, so that a page opened during a slow save hears about it. */
+    val cleared = kotlinx.coroutines.flow.MutableStateFlow(0)
     private fun file(ctx: Context, uid: String): File? = AccountScope.key(uid)?.let { File(ctx.noBackupFilesDir, "gym/$it.txt") }
 
     fun load(ctx: Context, uid: String): GymDraft? =
@@ -22,5 +24,5 @@ object GymDraftStore {
         } catch (e: Exception) { Log.w("GymDraftStore", "Workout not written (${e.javaClass.simpleName})"); false }
     }
 
-    fun clear(ctx: Context, uid: String) { runCatching { file(ctx, uid)?.delete() } }
+    fun clear(ctx: Context, uid: String) { runCatching { file(ctx, uid)?.delete() }; cleared.value++ }
 }

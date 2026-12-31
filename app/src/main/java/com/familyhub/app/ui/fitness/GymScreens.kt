@@ -109,6 +109,8 @@ fun GymScreen(env: AppEnv) {
     fun drop() { GymDraftStore.clear(gymContext, env.uid); draft = null }
     /** Leaves the page; the workout stays, unless nothing was logged. */
     fun leave() { logging = false; if (draft?.sets.isNullOrEmpty()) drop() }
+    val cleared by GymDraftStore.cleared.collectAsState()
+    LaunchedEffect(cleared) { if (!logging && draft != null && GymDraftStore.load(gymContext, env.uid) == null) draft = null }
     LaunchedEffect(env.uid) { com.familyhub.app.fitness.RouteRecorder.load(gymContext, env.uid) }
     val unfinished = com.familyhub.app.fitness.RouteRecorder.state.collectAsState().value?.uid == env.uid
     if (intervals) { IntervalTimerScreen(env) { intervals = false }; return }
@@ -121,8 +123,10 @@ fun GymScreen(env: AppEnv) {
         if (logging && going != null) {
             BackHandler { leave() }
             SessionLogger(env, going, kept, ::change) {
-                // A slow save may end after another workout was started: that one stays.
-                if (draft?.started == going.started) { drop(); logging = false; tab = 3 }
+                // Without signal a save ends much later. Sets logged since then, or another workout, stay.
+                val close = going.mayClose(GymDraftStore.load(gymContext, env.uid), draft, kept)
+                if (close) { drop(); logging = false; tab = 3 }
+                close
             }
             return@Column
         }
@@ -203,10 +207,11 @@ private fun ExerciseLibrary() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SessionLogger(env: AppEnv, draft: GymDraft, kept: Boolean, onChange: (GymDraft) -> Unit, done: () -> Unit) {
+private fun SessionLogger(env: AppEnv, draft: GymDraft, kept: Boolean, onChange: (GymDraft) -> Unit, done: () -> Boolean) {
     val ctx = LocalContext.current
     val sets = draft.sets
     var saving by remember { mutableStateOf(false) }
+    var noAnswer by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }
     // The rest ends at a point in time, so a sleeping phone cannot make it longer.
     var restEnds by androidx.compose.runtime.saveable.rememberSaveable { mutableLongStateOf(0L) }
@@ -260,15 +265,21 @@ private fun SessionLogger(env: AppEnv, draft: GymDraft, kept: Boolean, onChange:
                 )
                 // One record per session: its id comes from the start time, so a second tap or a retry after a
                 // failure updates the same workout instead of adding another.
-                saving = true
+                saving = true; noAnswer = false
                 env.scope.launch {
+                    // The answer comes only with a connection. The workout stays here until then, and more sets can be logged.
+                    val slow = launch { delay(8_000); noAnswer = true; saving = false }
                     try {
                         env.repo.saveScoped(env.familyId, env.uid, "items", mapOf("id" to "gym_${draft.started}", "_private" to true), data, private = true)
-                        Toast.makeText(ctx, "Workout saved", Toast.LENGTH_SHORT).show(); done()
-                    } catch (e: Exception) { Toast.makeText(ctx, "Not saved: ${e.message}", Toast.LENGTH_LONG).show() }
-                    finally { saving = false }
+                        noAnswer = false
+                        val closed = done()
+                        Toast.makeText(ctx, if (closed) "Workout saved" else "Saved up to your last tap on Finish and save. Your workout is still open.", Toast.LENGTH_LONG).show()
+                    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (e: Exception) { noAnswer = false; Toast.makeText(ctx, "Not saved: ${e.message}", Toast.LENGTH_LONG).show() }
+                    finally { slow.cancel(); saving = false }
                 }
-            }) { Text("Finish and save") }
+            }) { Text(if (saving) "Saving…" else "Finish and save") }
+            if (noAnswer) Text("No connection yet. The workout is kept on this phone and is sent when you are online. If you log more sets, tap Finish and save again.", style = MaterialTheme.typography.bodySmall)
         }
     }
     if (picking) ModalBottomSheet(onDismissRequest = { picking = false }) {

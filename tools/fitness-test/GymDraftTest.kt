@@ -31,12 +31,23 @@ fun main() {
     val odd = GymDraft.start(t, "A\tB\nC", listOf("X\nS\tY" to "a\tb"))
     check("odd names cannot break the file", GymDraft.read(odd.write()) == odd && odd.unreadable == 0, odd)
 
+    // A save without signal ends late: what was logged since must stay.
+    val more = s.log("Dips", 0.0, 9, t + 12 * min)
+    check("saved as it is: may close", s.mayClose(GymDraft.read(s.write()), s, true))
+    check("more sets since: stays", !s.mayClose(more, more, true) && !s.mayClose(more, s, true) && !s.mayClose(more, more, false))
+    check("another workout since: stays", !s.mayClose(GymDraft.start(t + 1, "Pull", emptyList()).log("Row", 5.0, 5, t), null, true))
+    check("a set removed since: stays", !s.mayClose(s.remove("Dips", 0), null, true))
+    check("already gone: nothing to close", !s.mayClose(null, s, true))
+    check("the phone could not keep it: the page decides", s.mayClose(null, s, false) && !s.mayClose(null, more, false))
+    check("lines that could not be read do not keep it open", damaged.mayClose(GymDraft.read(damaged.write()), null, true))
+
     val store = File("app/src/main/java/com/familyhub/app/fitness/GymDraftStore.kt").readText()
     check("private to the phone, one file for each account, no backup", "noBackupFilesDir" in store && "AccountScope.key(uid)" in store)
     val ui = File("app/src/main/java/com/familyhub/app/ui/fitness/GymScreens.kt").readText()
     check("a weight that cannot be read is never saved as 0", "toDoubleOrNull() ?: 0.0" !in ui)
     val finish = ui.substringAfter("\"id\" to \"gym_\${draft.started}\"")
     check("the kept workout goes only after it was saved", finish.indexOf("done()") in 0..finish.indexOf("catch"))
+    check("and only when it is the one that was saved", "going.mayClose(GymDraftStore.load(gymContext, env.uid), draft, kept)" in ui)
     println("GymDraft: $n checks, $fails failures")
     if (fails == 0) println("ALL PASSED") else kotlin.system.exitProcess(1)
 }

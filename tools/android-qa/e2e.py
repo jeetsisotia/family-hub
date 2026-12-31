@@ -2269,8 +2269,23 @@ def gym_kept(c):
             raise Fail("the saved workout is not what was logged, or not private")
         c.expect("Unfinished workout", present=False, wait=6)
         c.launch("gym", extra=AUTH + LIVE_MODULES); c.expect("Unfinished workout", present=False, wait=6)
+        # Saved without signal, then one more set: when the signal is back, the later set is still there.
+        wipe(); c.tap("Plans", exact=True); c.tap("Push", exact=True, wait=2)
+        c.fill("kg", "30"); c.fill("Reps", "5"); c.tap("Log set", exact=True, wait=2); c.expect("Set 1: 30 kg")
+        c.net("down"); c.tap_scrolling("Finish and save", swipes=8, wait=9); c.find_scrolling("No connection yet.*"); c.expect("No connection yet", wait=8); c.snap("saved without signal")
+        if mine():
+            raise Fail("the server has the workout although the network is down (test setup wrong)")
+        adb("shell", "input", "keyevent", "KEYCODE_BACK"); time.sleep(2)
+        c.tap("Go on with it", exact=True, wait=2); c.tap("Log set", exact=True, wait=2); c.expect("Set 2: 30 kg")
+        c.net("forward")
+        sets = lambda: len((mine()[0].get("gymSets") or {}).get("values", [])) if len(mine()) == 1 else -1
+        wait_until(lambda: sets() == 1, 90, "the workout saved without signal never arrived", c); time.sleep(3)
+        c.expect("Set 2: 30 kg"); c.snap("signal is back")
+        c.tap_scrolling("Finish and save", swipes=8, wait=3)
+        wait_until(lambda: sets() == 2, 30, "the set logged after the first save was lost, or saved as another workout", c)
+        c.expect("Unfinished workout", present=False, wait=6); c.step("one workout with both sets")
     finally:
-        wipe(); adb("shell", "run-as", PKG, "rm", "-rf", "no_backup/gym")
+        c.net("forward"); wipe(); adb("shell", "run-as", PKG, "rm", "-rf", "no_backup/gym")
 
 
 def appointment_form(c):

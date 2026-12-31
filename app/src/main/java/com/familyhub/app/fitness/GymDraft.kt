@@ -29,6 +29,12 @@ data class GymDraft(val started: Long, val name: String, val exercises: List<Exe
         sets.forEach { append("S\t").append(it.exercise).append('\t').append(it.weight).append('\t').append(it.reps).append('\t').append(it.at).append('\n') }
     }
 
+    /**
+     * Whether the workout still open may go now that [this] one is saved: only when nothing was logged since. [stored] is what the phone
+     * holds, [open] what the page shows (used when the phone could not keep it, [kept] false).
+     */
+    fun mayClose(stored: GymDraft?, open: GymDraft?, kept: Boolean): Boolean = write().let { it == stored?.write() || (!kept && it == open?.write()) }
+
     companion object {
         const val LEFT_OPEN_MS = 60 * 60_000L
         private fun clean(s: String) = s.map { if (it.isISOControl()) ' ' else it }.joinToString("").trim().take(120)
