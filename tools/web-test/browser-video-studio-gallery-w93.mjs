@@ -1,5 +1,6 @@
 // W93 project gallery: several kept projects with a picture and a name; opening,
 // renaming, starting and deleting them never loses or mixes the others.
+import {openTool} from './studio-tools-w121.mjs';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
@@ -84,9 +85,9 @@ try{
    const fresh=await context.newPage();fresh.on('pageerror',e=>errors.push(e.message));fresh.on('dialog',d=>void d.accept());await page.close();await fresh.goto(origin+'/video-studio.html?studio=new');await fresh.waitForSelector('#stage91');
    await fresh.locator('#continueLater90').click();const saved=fresh.locator('#savedProjects91');await saved.waitFor({state:'visible'});assert.equal(await saved.textContent(),'Open your saved project');
    assert.ok(await fresh.evaluate(()=>{const r=document.querySelector('#savedProjects91').getBoundingClientRect(),s=document.querySelector('#sheet91').getBoundingClientRect();return r.height>=44&&r.bottom<=s.bottom+1;}),'in view without scrolling');
-   await fresh.locator('#tabs91 [data-tab=audio]').click();assert.equal(await saved.isVisible(),false,'only in Media');await fresh.locator('#tabs91 [data-tab=media]').click();
+   await fresh.locator('#menu91').click();assert.equal(await saved.isVisible(),false,'only in Media');await fresh.locator('#menu91').click();
    await saved.click();await Promise.all([fresh.waitForNavigation(),fresh.locator('#galleryList93 button',{hasText:'Open'}).click()]);await fresh.waitForFunction(()=>!document.querySelector('#play').disabled);
-   assert.match(await fresh.locator('#clips').textContent(),/red\.mp4/);await fresh.locator('#tabs91 [data-tab=media]').click();assert.equal(await saved.isVisible(),false,'gone while a project is open');
+   assert.match(await fresh.locator('#clips').textContent(),/red\.mp4/);await openTool(fresh,'media');assert.equal(await saved.isVisible(),false,'gone while a project is open');
    assert.deepEqual(errors,[]);console.log('PASS',name,'project gallery');
   }catch(e){failed++;console.log('FAIL',engine===webkit?'WebKit':'Chromium',String(e.stack??e).slice(0,700));}finally{await context.close();}
  }));

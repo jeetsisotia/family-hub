@@ -803,7 +803,7 @@ function syncCompare93(){
   const x=compare93,c=current(),shown=x.on||x.hold;
   if(shown&&(!c||busy()||!sequenceRun&&(c.id!==x.clip||!editorCore.lookChanged93(c)))){stopCompare93();return;}
   const changed=editorCore.lookChanged93(c),ready=changed&&!busy(),b=$('beforeAfter93'),split=shown&&x.split&&!x.hold;
-  box.hidden=!c;b.setAttribute('aria-pressed',String(shown));b.setAttribute('aria-disabled',String(!ready));
+  box.hidden=!c;b.setAttribute('aria-pressed',String(shown));b.setAttribute('aria-disabled',String(!ready));if($('hold121')){$('hold121').setAttribute('aria-disabled',String(!ready));$('hold121').hidden=!ready||x.on;}
   b.title=ready?'Hold to see the original, or tap to switch':changed?'Available when the current task ends':'This clip has no changes to compare yet';
   placeCompare93();
   $('split93').hidden=!x.on;$('split93').setAttribute('aria-pressed',String(x.split));
@@ -815,7 +815,7 @@ function syncCompare93(){
 function placeCompare93(){
   const box=$('compare93'),screen=canvas.parentElement,b=$('beforeAfter93');if(box.hidden||!canvas.width||!screen.clientWidth)return;
   const W=screen.clientWidth,H=Math.min(screen.clientHeight,W*canvas.height/canvas.width),tall=canvas.height/canvas.width,side=(W-H/tall)/2,ready=editorCore.lookChanged93(current());
-  if(screen.dataset.compare93!=='beside')compare93.room=b.offsetWidth+4;
+  if(screen.dataset.compare93!=='beside')compare93.room=Math.max(b.offsetWidth,$('hold121')?.offsetWidth||0)+4;
   // On a phone held sideways height is short: narrow buttons beside the picture then leave it larger.
   const low=typeof matchMedia==='function'&&matchMedia('(orientation:landscape) and (max-height:520px)').matches&&Math.min(screen.clientHeight,(W-70)*tall)>Math.min(screen.clientHeight-52,W*tall);
   const place=!ready?'corner':side>=compare93.room?'side':!compare93.on?'corner':low?'beside':'under';
@@ -865,6 +865,15 @@ function initCompare93(){
   window.addEventListener('pointerup',end);window.addEventListener('pointercancel',end);
   window.addEventListener('blur',()=>{if(press)end({pointerId:press.id,type:'pointercancel'});});
   b.addEventListener('contextmenu',e=>e.preventDefault());
+  // W121: only looks, never switches. The same with the space bar or Enter held.
+  const only=$('hold121');
+  if(only){
+    let key=false;const stop=()=>{if(!key)return;key=false;x.hold=false;if(!x.on)stopCompare93();else syncCompare93();};
+    only.addEventListener('pointerdown',e=>{if(e.button||press||!allowed())return;press={id:e.pointerId,at:-1e9};start();x.hold=true;syncCompare93();});
+    only.addEventListener('contextmenu',e=>e.preventDefault());
+    only.addEventListener('keydown',e=>{if(e.key!==' '&&e.key!=='Enter')return;e.preventDefault();if(key||e.repeat||!allowed())return;key=true;start();x.hold=true;syncCompare93();});
+    only.addEventListener('keyup',stop);only.addEventListener('blur',stop);
+  }
   // Keyboard and screen readers send a click without a pointer.
   b.addEventListener('click',()=>{if(performance.now()-tapped<700)return;if(allowed())toggle();});
   $('split93').addEventListener('click',()=>{x.split=!x.split;syncCompare93();});
@@ -2512,7 +2521,10 @@ async function generateVisualThumbnails(ui,p,revision){
   // Wait for the previous decoder's finally block before allocating another.
   if(thumbJob){try{await thumbJob.done;}catch{}}
   if(revision!==thumbRevision||!visualThumbnailAllowed(p))return;
-  const t=timeline(),width=ui.track.getBoundingClientRect().width,view=ui.viewport.clientWidth;
+  // W121: a tool can stand in the timeline's place. The clip pictures are still
+  // needed there, for the presets and looks, so its last width is used.
+  const t=timeline(),room=ui.track.getBoundingClientRect().width,hidden=room===0&&!!document.querySelector?.('#stage91'),width=hidden?ui.width121??320:room,view=hidden?ui.view121??320:ui.viewport.clientWidth;
+  if(!hidden){ui.width121=room;ui.view121=ui.viewport.clientWidth;}
   if(!t.duration||!Number.isFinite(width)||width<=0||!Number.isFinite(view)||view<=0)return;
   const from=Math.max(0,Math.min(t.duration,ui.viewport.scrollLeft/width*t.duration));
   const to=Math.max(from,Math.min(t.duration,(ui.viewport.scrollLeft+view)/width*t.duration));
@@ -2837,6 +2849,8 @@ function initVisualTimeline(){
       if(visualDrag&&Math.abs(ui.viewport.scrollLeft-visualDrag.scroll)>1){cancelVisualTrim(ui);refreshVisualTimeline();}
       queueVisualThumbnails(ui);
     });
+    // The timeline comes back after a tool: its pictures are made for its real size.
+    if(typeof ResizeObserver==='function'){let had=true;new ResizeObserver(()=>{const has=ui.viewport.clientWidth>0;if(has&&!had)queueVisualThumbnails(ui);had=has;}).observe(ui.viewport);}
   }
   for(const [edge,handle,key] of [['start',ui.start,'projectStart'],['end',ui.end,'projectEnd']]){
     handle.addEventListener('pointerdown',e=>{
@@ -7325,7 +7339,7 @@ sync();
 // default until people choose the new one; the choice is kept on this device.
 async function openNewLook93(){
   const module=await import('./video-workspace.mjs');
-  await module.openWorkspace91({project,busy:()=>busy()||loading||!previewReady,status,errorText,commit:next=>{previewStop();return commit(next);},current:()=>current()?.id??null,draft:draftGrade112,back:()=>void leaveNewLook93()});
+  await module.openWorkspace91({project,busy:()=>busy()||loading||!previewReady,status,errorText,commit:next=>{previewStop();return commit(next);},restore:next=>{previewStop();return commit(next,selected,true);},current:()=>current()?.id??null,draft:draftGrade112,back:()=>void leaveNewLook93()});
   if($('look93'))$('look93').hidden=true;
 }
 // Going back rebuilds the page, so the edit is saved first and opened again.
