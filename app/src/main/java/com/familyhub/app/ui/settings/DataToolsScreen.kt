@@ -51,8 +51,8 @@ import java.util.Locale
 private val COLLECTIONS = listOf("items", "events", "expenses", "tasks", "trips")
 /** Marks a row of the list that waits in the person's own bin. Never stored. */
 private const val BIN_KEY = "_bin"
-/** Finance marks an entry deleted without its own date; its last change is that moment. */
-private fun deletedAt(r: Rec): Long? = ((r["deletedAt"] ?: r["updatedAt"]) as? Number)?.toLong()
+/** Null for entries marked deleted before the moment was stored: no date is better than a wrong one. */
+private fun deletedAt(r: Rec): Long? = (r["deletedAt"] as? Number)?.toLong()
 
 /** Health records that belong to one person ("Only me"), cleared by "Reset my health records". */
 private val HEALTH_TYPES = setOf("medicine", "vital", "period", "habit", "health", "workout", "food")

@@ -835,8 +835,10 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
     }
 
     /** Updates several fields of one record in a single write. */
-    suspend fun setFieldsScoped(familyId: String, uid: String, collection: String, rec: Rec, fields: Map<String, Any?>) {
+    suspend fun setFieldsScoped(familyId: String, uid: String, collection: String, rec: Rec, asked: Map<String, Any?>) {
         val id = rec["id"] as? String ?: return
+        // An entry marked deleted always says when and by whom, whichever page did it; Recently deleted shows and sorts by that.
+        val fields = if (asked["isDeleted"] == true && "deletedAt" !in asked) asked + mapOf("deletedAt" to System.currentTimeMillis(), "deletedByUid" to uid) else asked
         if (fields.isEmpty()) return
         guardRefundEdit(collection, rec, fields.keys)
         if (collection == "expenses") {

@@ -36,6 +36,9 @@ fun main() {
     for ((file, what) in listOf("ui/health/HealthDiaryCard.kt" to "diary", "ui/health/PeriodScreen.kt" to "period", "ui/fitness/RouteScreen.kt" to "recording"))
         check("the $what page still deletes at once", Regex("deleteScoped\\([^\\n]*keep = false\\)").containsMatchIn(File("app/src/main/java/com/familyhub/app/$file").readText()))
 
+    val mark = repo.substringAfter("suspend fun setFieldsScoped(").substringBefore("if (fields.isEmpty())")
+    check("marking deleted stores the moment once, before the write is planned", "\"deletedAt\" !in asked" in mark && "\"deletedByUid\" to uid" in mark)
+
     println("PrivateBin: $n checks, $fails failures")
     if (fails == 0) println("ALL PASSED") else kotlin.system.exitProcess(1)
 }

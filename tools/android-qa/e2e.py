@@ -705,6 +705,8 @@ def private_recently_deleted(c):
         # The Finance page keeps the entry and marks it; it is listed and restored on the same page.
         delete("expenses", "QA Bin Tea", where="page")
         wait_until(lambda: (stored("expenses", "qa_bin_tea") or {}).get("isDeleted") in (True, "true") and not waiting(), 20, "the Finance page did not mark the entry deleted", c)
+        if abs(int(float(stored("expenses", "qa_bin_tea").get("deletedAt") or 0)) - int(time.time() * 1000)) > 3600_000:
+            raise Fail("the Finance page stored no moment of deletion")
         c.launch("data_tools", extra=AUTH); near("QA Bin Tea", "Restore")
         wait_until(lambda: (stored("expenses", "qa_bin_tea") or {}).get("isDeleted") in (False, "false"), 20, "an entry deleted on the Finance page did not come back", c)
         c.step("QA Bin Tea: deleted on the Finance page and restored")
