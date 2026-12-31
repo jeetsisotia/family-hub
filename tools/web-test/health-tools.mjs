@@ -119,6 +119,29 @@ test("medicine taken state and stock change atomically without duplicating a ret
   assert.equal(healthPlan(intent, remote).mutations[0].data.stock, 3);
 });
 
+test("skipping a dose writes only the phone's mark, once, and Mark taken clears it", () => {
+  const slot = "20261127_0800", row = med({ stock: 10, skipped: { "20261126_0800": true }, futureField: "kept" });
+  const skip = { kind: "medicine-skip", record: select(row), day: "20261127", time: "08:00" };
+  const plan = healthPlan(skip, base([row]));
+  assert.deepEqual(Object.keys(plan.mutations[0].data).sort(), [`skipped.${slot}`, "updatedAt", "updatedByName", "updatedByUid"]);
+  assert.equal(plan.mutations[0].recordType, "medicine");
+  const saved = apply(base([row]), plan), after = saved.items[0];
+  assert.equal(after.stock, 10); assert.equal(after.futureField, "kept"); assert.equal(after.skipped["20261126_0800"], true);
+  assert.equal(medicineDoses([after], now)[0].skipped, true); assert.equal(medicineDoses([after], now)[1].skipped, false);
+  assert.equal(healthPlan(skip, saved).mutations.length, 0, "a second tap writes nothing");
+  const taken = apply(saved, healthPlan({ ...skip, kind: "medicine-taken", taken: true }, saved));
+  assert.equal(taken.items[0].skipped[slot], false); assert.equal(taken.items[0].stock, 9);
+  assert.equal(healthPlan(skip, taken).mutations.length, 0, "a dose taken meanwhile, for example on the phone, stays taken");
+  const undone = apply(taken, healthPlan({ ...skip, kind: "medicine-taken", taken: false }, taken));
+  assert.equal(medicineDoses(undone.items, now)[0].skipped, false); assert.equal(undone.items[0].stock, 10);
+  assert.ok(!Object.keys(healthPlan({ ...skip, kind: "medicine-taken", taken: true }, base([med()])).mutations[0].data).some((key) => key.startsWith("skipped")));
+  assert.throws(() => healthPlan({ ...skip, time: "09:00" }, base([row])), /not scheduled/);
+  assert.throws(() => healthPlan({ ...skip, day: "20261128" }, base([row])));
+  assert.throws(() => healthPlan(skip, base([{ ...row, isDeleted: true }])));
+  assert.throws(() => healthPlan(skip, base([{ ...row, type: "note" }])));
+  assert.throws(() => healthPlan(skip, { ...base([row]), user: null }));
+});
+
 test("same IDs in different scopes never mix medicine or habit state", () => {
   const mine = med({ stock: 7 }), family = med({ _private: false, stock: 100 });
   const plan = healthPlan({ kind: "medicine-taken", record: select(mine), time: "08:00", taken: true }, base([family, mine]));
