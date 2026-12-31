@@ -252,3 +252,5 @@ html[data-studio=new]{--bg:#0b0b12;--panel:#15151f;--input:#1e1c2b;--border:#343
 [data-studio=new] #exportCard91 #export{position:sticky;bottom:-10px;z-index:2;box-shadow:0 0 0 8px var(--bg),0 16px 0 8px var(--bg);}
 [data-studio=new] .both115{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;}[data-studio=new] .both115 #exportSoundRow115{min-height:52px;gap:8px;padding:0 10px;}
 [data-studio=new] #exportCard91 #export.loose115{position:static;box-shadow:none;}
+/* W117: both ways to add stand together and fit beside the title. */
+.workspace .timeline>.bar,.timeline>.bar{gap:6px}.timeline>.bar .timeline-title{flex:1 1 auto;min-width:0}.timeline>.bar .add{padding-inline:8px;margin:0}

@@ -10,6 +10,7 @@ export const TABS91=Object.freeze([['media','Media'],['edit','Edit'],['audio','A
 // The Edit tab works on the selected clip; the Effects tab on the whole video.
 const CLIP91=[['edit','Edit'],['adjust','Adjust'],['clipfx','Effects']],inEdit=tab=>CLIP91.some(c=>c[0]===tab);
 const ICONS={
+  Freeze:'M12 3v18M4.200 7.500l15.600 9M4.200 16.500l15.600-9M9.500 4.500 12 7l2.500-2.500M9.500 19.500 12 17l2.500 2.500',
   menu:'M4 6h16M4 12h16M4 18h16',line:'M3 8h18v8H3zM9 8v8M15 8v8M12 3v3M12 18v3',prev:'M15 5l-7 7 7 7',next:'M9 5l7 7-7 7',
   Framing:'M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M8 9h8v6H8z',
   Trim:'M7 4H4v16h3M17 4h3v16h-3M9.500 9v6M14.500 9v6',Split:'M12 3v18M5 7h3v10H5zM16 7h3v10h-3z',Speed:'M4 18a9 9 0 1 1 16 0M12 14l4-5',Order:'M7 4v16M4 7l3-3 3 3M17 20V4M14 17l3 3 3-3',
@@ -36,6 +37,7 @@ const PARTS=()=>[
   ['menu','Settings',[label('previewQuality66'),$('backLook93'),$('install98'),$('offlinePanel69'),$('timelineKeys62')]],
   ['edit','Trim',[$('start')?.closest('.pair'),$('trim')]],
   ['edit','Speed',[label('clipSpeed'),$('speedHint'),$('reversePanel93')]],
+  ['edit','Freeze picture',[$('freezePanel117')]],
   ['edit','Split, copy or remove',[$('split')?.closest('.tool-group')]],
   ['edit','Framing',[$('framingPanel93')]],
   ['edit','Order',[$('earlier')?.closest('.tool-group'),$('visualMulti')?.closest('.visual-tools'),$('visualBatchActions'),$('visualReorderHint'),document.querySelector('.touch-cut-nav66')]],

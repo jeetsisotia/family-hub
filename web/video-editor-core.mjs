@@ -1283,6 +1283,40 @@ export function reverseProblem93(c){
     return 'Reverse the clip first, then add captions, overlays, zoom, tracking or sound changes over time.';
   return null;
 }
+// W117: a frozen picture is its own clip between the two halves of this one. It
+// keeps the look and the frame. What moves over time has to come afterwards.
+export const FREEZE117=Object.freeze({fileSeconds:10,photoSeconds:3});
+export function freezeProblem117(p,id,time){
+  const c=p.clips[locate(p,id)],min=minimumSourceSpan(clipSpeed(c));
+  if(c.end-c.start<2*min)return 'This clip is too short for a frozen picture.';
+  if(p.clips.length>30)return 'A project can hold 32 clips. Remove one first.';
+  if(c.rampStep)return 'Freeze the picture first, then add the speed ramp.';
+  if(c.textCues||c.visualLayers||c.motionKeys||measuredPicture93(c))return 'Freeze the picture first, then add captions, overlays, zoom, masks or tracking.';
+  const at=freezeAt117(p,id,time);
+  if(trackList(p).some(t=>t.kind==='detached'&&t.offset<at.project-1e-6&&t.offset+audioTrackDuration(t)>at.project+1e-6))return 'Sound that was detached from a video plays here. Freeze the picture first, then detach the sound.';
+  return null;
+}
+// Near the start the first part keeps its shortest length; near the end the
+// picture follows the clip.
+export function freezeAt117(p,id,time){
+  const c=p.clips[locate(p,id)],speed=clipSpeed(c),min=minimumSourceSpan(speed),s=buildTimeline(p).byId.get(id),t=finite(time,0,Number.MAX_SAFE_INTEGER,'freeze time');
+  const after=c.end-t<min,source=after?c.end:Math.max(c.start+min,t);
+  return {after,source,picture:Math.min(source,c.end),project:s.projectStart+(source-c.start)/speed};
+}
+export function insertFreeze117(p,id,time,source,stillId,splitId,seconds){
+  const problem=freezeProblem117(p,id,time);if(problem)throw new Error(problem);
+  const at=freezeAt117(p,id,time),meta=validateSource(source),length=finite(seconds,.1,meta.duration,'freeze length');identifier(stillId);
+  if(stillId===splitId||p.clips.some(c=>c.id===stillId)||trackList(p).some(t=>t.id===stillId))throw new Error('Duplicate clip ID.');
+  let next=at.after?p:splitClip(p,id,at.source,splitId);const i=locate(next,id),c=next.clips[i];
+  const still={id:stillId,source:meta,start:0,end:length,grade:{...c.grade},volume:1,title:c.title};
+  for(const k of ['advancedGrade','framing','orient','effects42'])if(Object.hasOwn(c,k))still[k]=structuredClone(c[k]);
+  let first=c;const fade=c.visualEffects?.fadeOut??0;
+  if(at.after&&fade){first=setVisualEffects({...c},{...clipVisualEffects(c),fadeOut:0});Object.assign(still,setVisualEffects({...still},{fadeIn:0,fadeOut:Math.min(fade,length/2),dissolve:0}));}
+  next={...next,clips:[...next.clips.slice(0,i),first,still,...next.clips.slice(i+1)]};
+  // Detached speech belongs to its picture and moves along; added music plays on.
+  if(p.audioTracks)next.audioTracks=trackList(next).map(t=>t.kind==='detached'&&t.offset>=at.project-1e-6?{...t,offset:t.offset+length}:t);
+  buildTimeline(next);return validateTextProject(next);
+}
 export function reversePlan93(c,fps,profile='uhd'){
   const problem=reverseProblem93(c);if(problem)throw new Error(problem);
   const p={clips:[{id:c.id,source:c.source,start:c.start,end:c.end,grade:{...NEUTRAL},volume:1,title:''}]},base=experimentalSequenceExportPlan(p),audioBitrate=192000;

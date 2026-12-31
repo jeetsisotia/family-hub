@@ -2196,7 +2196,7 @@ function sync(){
   for(const id of ['split','play','seek'])$(id).disabled=block||!c||!previewReady;
   $('remove').disabled=busy()||!c;
   $('editor').disabled=block||!c||!previewReady;$('grades').disabled=block||!c||!previewReady||!(canColour||canTone);$('tone').disabled=block||!c||!previewReady||!canTone;
-  $('files').disabled=busy();if($('import-panel'))$('import-panel').hidden=!importAbort;
+  $('files').disabled=busy();if($('photos117'))$('photos117').disabled=busy();if($('import-panel'))$('import-panel').hidden=!importAbort;
   if($('clearHistory'))$('clearHistory').disabled=block||history.length<=1;
   syncExportAvailability68(p,block);$('clear').disabled=false;
   $('empty').hidden=!!c&&previewReady;
@@ -3879,6 +3879,13 @@ function decodeOverlayImage(file,signal){
     if(signal?.aborted)cancel();
   });
 }
+function openPhoto95(img,url,type,signal){
+  return new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>reject(new Error('Opening the photo took too long. Try again.')),20000),stop=()=>reject(aborted());
+    signal?.addEventListener('abort',stop,{once:true});const end=f=>{clearTimeout(timer);signal?.removeEventListener('abort',stop);f();};
+    img.onload=()=>end(resolve);img.onerror=()=>end(()=>reject(new Error(type==='image/heic'?'This browser cannot open HEIC photos. Share or save the photo as JPEG and add that.':'This photo could not be opened.')));img.src=url;
+  });
+}
 // Gives back the same file when it fits, else a smaller copy the right way up.
 async function smallPhoto95(file,signal){
   const type=editorCore.photoType95(file),L=editorCore.VISUAL_LAYER_LIMITS;if(!type||typeof Blob!=='function'||!(file instanceof Blob))return file;
@@ -3887,11 +3894,7 @@ async function smallPhoto95(file,signal){
   if(type!=='image/heic'&&file.size<=L.bytes&&Math.max(head.width,head.height)<=L.maxEdge&&head.width*head.height<=L.pixels)return file;
   const url=URL.createObjectURL(file),img=new Image(),area=document.createElement('canvas');
   try{
-    await new Promise((resolve,reject)=>{
-      const timer=setTimeout(()=>reject(new Error('Opening the photo took too long. Try again.')),20000),stop=()=>reject(aborted());
-      signal?.addEventListener('abort',stop,{once:true});const end=f=>{clearTimeout(timer);signal?.removeEventListener('abort',stop);f();};
-      img.onload=()=>end(resolve);img.onerror=()=>end(()=>reject(new Error(type==='image/heic'?'This browser cannot open HEIC photos. Share or save the photo as JPEG and add that.':'This photo could not be opened.')));img.src=url;
-    });
+    await openPhoto95(img,url,type,signal);
     signalCheck(signal);
     const jpeg=type==='image/jpeg'||type==='image/heic',kind=jpeg?'image/jpeg':'image/png',name=(file.name||'photo').replace(/\.[^.]*$/,'')+(jpeg?'.jpg':'.png');
     let {width,height}=editorCore.photoFit95(img.naturalWidth,img.naturalHeight);
@@ -4415,7 +4418,7 @@ function syncFraming93(block){
   $('framingPanel93').hidden=!c;mode.value=f.mode;$('framingX93').value=String(Math.round((f.x??.5)*100));$('framingY93').value=String(Math.round((f.y??.5)*100));$('framingZoom93').value=String(Math.round((f.zoom??1.5)*100));
   const moves=f.mode==='fill'||f.mode==='crop';for(const id of FRAME_CONTROLS93){const row=$(id).closest('label');row.hidden=!moves||id==='framingZoom93'&&f.mode!=='crop';$(id).disabled=block||row.hidden;}
   const held=!!c?.reframeKeys;mode.disabled=block||held;$('framingAll93').disabled=block||held||project().clips.length<2;
-  for(const id of ['turnLeft93','turnRight93','flipAcross93','flipDown93','reverseClip93'])if($(id))$(id).disabled=block;
+  for(const id of ['turnLeft93','turnRight93','flipAcross93','flipDown93','reverseClip93','freeze117','freezeSeconds117'])if($(id))$(id).disabled=block;
   $('framingHint93').textContent=held?'Smart crop is following the subject here. Remove it to choose the framing yourself.':f.mode==='fit'?'The whole picture, with black where it does not fill the shape. A small video keeps its size.':f.mode==='enlarge'?'The whole picture. A small video is made larger until it reaches the edges, and looks a little softer.':f.mode==='fill'?'Fills the shape. The edges are cut off.':f.mode==='blur'?'The whole picture in front of a soft copy of itself.':'Closer in. Choose which part stays.';
 }
 function applyFraming93(ids,framing){
@@ -5447,7 +5450,7 @@ async function reverseClip93(){
   if(typeof window.VideoEncoder!=='function'||!soundHere99()){status('This browser cannot make a reversed copy. Try a current Safari, Chrome or Edge.');return;}
   previewStop();discardResult();const p=project(),controller=new AbortController(),signal=controller.signal;exportAbort=controller;
   const wake=typeof requestExportWake66==='function'?requestExportWake66():null;let url=null,probe=null,next=null;
-  bar.value=0;box.hidden=false;sync();status('Making a reversed copy. This can take longer than the clip. Keep this page open.');
+  bar.value=0;if($('jobText93'))$('jobText93').textContent='Making a reversed copy…';box.hidden=false;sync();status('Making a reversed copy. This can take longer than the clip. Keep this page open.');
   try{
     const m=await import('./video-offline-export.mjs'),times=await pictureTimes92(c.source.id,signal),fps=times&&(times.length-1)/(times.at(-1)-times[0])>45?60:30;
     let plan=null,format=null;
@@ -5470,6 +5473,72 @@ async function reverseClip93(){
   }
   if(next&&token===generation){const size=next.clips.find(x=>x.id===c.id).source,small=size.width*size.height<c.source.width*c.source.height*.9;if(await commit(next,c.id,true)!==false)status('The clip now plays backwards, with its sound.'+(small?' This device could make the copy at '+size.width+' × '+size.height+' only.':'')+' Undo brings the original back.');}
 }
+// W117: a photo, or one picture of a clip, becomes a short video of its own.
+async function decodedStill117(blob,read,signal){
+  const url=URL.createObjectURL(blob),video=document.createElement('video');video.muted=video.playsInline=true;video.preload='auto';
+  try{await loadVideo(video,url,signal);await seekVideo(video,Math.min(1,video.duration/2),signal,.0005);const shown=await acquireDecoderFrame81(video,{type:blob.type},video.currentTime,signal);try{return read(shown.source);}finally{shown.release();}}
+  finally{unload(video);URL.revokeObjectURL(url);}
+}
+async function addStill117(picture,width,height,name,signal,onProgress){
+  const {makeStill117}=await import('./video-still.mjs'),id=uuid();
+  const r=await makeStill117(picture,width,height,{seconds:editorCore.FREEZE117.fileSeconds,signal,onProgress,decoded:(blob,read)=>decodedStill117(blob,read,signal)});signalCheck(signal);
+  const file=new File([r.blob],name.replace(/\.[^.]*$/,'').slice(0,150)+'.'+r.format,{type:'video/'+r.format}),url=URL.createObjectURL(file),probe=document.createElement('video');probe.playsInline=true;probe.preload='metadata';
+  try{await loadVideo(probe,url,signal);return {id,file,url,meta:validateSource({id,name:file.name,type:file.type,size:file.size,duration:probe.duration,width:probe.videoWidth,height:probe.videoHeight})};}
+  catch(e){URL.revokeObjectURL(url);throw e;}finally{unload(probe);}
+}
+// One job at a time, with progress and Cancel. work gives the next project.
+async function stillJob117(text,work){
+  previewStop();discardResult();const p=project(),box=$('reverseJob93'),bar=$('reverseProgress93'),token=generation,controller=new AbortController(),signal=controller.signal,made=[];exportAbort=controller;
+  const wake=typeof requestExportWake66==='function'?requestExportWake66():null;let done=null;
+  bar.value=0;$('jobText93').textContent=text;box.hidden=false;sync();status(text+' Keep this page open.');
+  try{done=await work(signal,x=>{bar.value=x;},made);signalCheck(signal);if(token!==generation||p!==project())done=null;}
+  catch(e){done=null;if(token===generation)status(signal.aborted?'Cancelled. Nothing was changed.':errorText(e)+' Nothing was changed.');}
+  finally{
+    if(typeof releaseExportWake66==='function')releaseExportWake66(wake);
+    if(done)for(const s of made)sources.set(s.id,{file:s.file,url:s.url});else for(const s of made)URL.revokeObjectURL(s.url);
+    if(exportAbort===controller)exportAbort=null;box.hidden=true;sync();
+  }
+  if(done&&token===generation&&await commit(done.project,done.select,true)!==false)status(done.say);
+}
+const stillsHere117=()=>typeof window.VideoEncoder==='function'&&typeof window.VideoFrame==='function'&&soundHere99();
+async function freezePicture117(){
+  if(busy()||loading||!previewReady||document.hidden)return;
+  const c=current(),p=project();if(!c)return;const time=Math.max(c.start,Math.min(c.end,player.currentTime)),problem=editorCore.freezeProblem117(p,c.id,time);if(problem){status(problem);return;}
+  if(!stillsHere117()){status('This browser cannot make a frozen picture. Try a current Safari, Chrome or Edge.');return;}
+  const seconds=Number($('freezeSeconds117').value),at=inFrame92(editorCore.freezeAt117(p,c.id,time).picture,c.end);
+  await stillJob117('Freezing the picture…',async(signal,progress,made)=>{
+    const src=sources.get(c.source.id),video=document.createElement('video'),canvas=document.createElement('canvas');video.muted=video.playsInline=true;video.preload='auto';
+    try{
+      await loadVideo(video,src.url,signal);await seekVideo(video,at,signal,.0005);await rightPicture92(video,await pictureTimes92(c.source.id,signal),at,signal);
+      const shown=await acquireDecoderFrame81(video,c.source,at,signal);try{canvas.width=video.videoWidth;canvas.height=video.videoHeight;canvas.getContext('2d').drawImage(shown.source,0,0,canvas.width,canvas.height);}finally{shown.release();}
+      const still=await addStill117(canvas,canvas.width,canvas.height,c.source.name.replace(/\.[^.]*$/,'')+' (still)',signal,progress);made.push(still);
+      const id=uuid();return {project:editorCore.insertFreeze117(p,c.id,time,still.meta,id,uuid(),seconds),select:id,say:'The picture is held for '+seconds+' second'+(seconds===1?'':'s')+'. Undo takes it back.'};
+    }finally{unload(video);canvas.width=canvas.height=1;}
+  });
+}
+async function addPhotos117(files){
+  if(!files.length||busy())return;
+  if(!stillsHere117()){status('This browser cannot turn a photo into a clip. Try a current Safari, Chrome or Edge.');return;}
+  const failures=[];
+  await stillJob117(files.length===1?'Adding the photo…':'Adding '+files.length+' photos…',async(signal,progress,made)=>{
+    let next=project(),last=null;
+    for(const [i,file] of files.entries()){
+      signalCheck(signal);const url=URL.createObjectURL(file),img=new Image();
+      try{
+        const type=editorCore.photoType95(file);if(!type)throw new Error('Choose a JPEG, PNG, WebP or HEIC photo.');
+        if(file.size<1||file.size>editorCore.PHOTO_LIMITS95.bytes)throw new Error('Choose a photo of up to 48 MiB.');
+        editorCore.photoHeader95(new Uint8Array(await file.arrayBuffer()),type);signalCheck(signal);await openPhoto95(img,url,type,signal);signalCheck(signal);
+        const still=await addStill117(img,img.naturalWidth,img.naturalHeight,file.name||'photo',signal,x=>progress((i+x)/files.length));made.push(still);
+        const id=uuid();next=editorCore.addClipFitted98(next,still.meta,id);next=editorCore.editClip(next,id,{start:0,end:editorCore.FREEZE117.photoSeconds});last=id;
+      }catch(e){signalCheck(signal);failures.push(errorText(e));}
+      finally{img.onload=img.onerror=null;img.removeAttribute('src');URL.revokeObjectURL(url);}
+    }
+    if(!last)throw new Error(failures[0]);
+    const n=made.length;return {project:next,select:last,say:(n===1?'The photo is a clip of 3 seconds.':n+' photos are clips of 3 seconds each.')+' Trim to change the length, up to 10 seconds.'+(failures.length?' '+failures.length+' could not be added: '+failures[0]:'')};
+  });
+}
+$('freeze117')?.addEventListener('click',()=>void freezePicture117());
+$('photos117')?.addEventListener('change',()=>{const files=[...$('photos117').files];$('photos117').value='';void addPhotos117(files);});
 $('reverseClip93')?.addEventListener('click',()=>void reverseClip93());
 $('reverseCancel93')?.addEventListener('click',()=>exportAbort?.abort());
 if($('compatible92'))$('compatible92').onclick=()=>{

@@ -24,7 +24,7 @@
 <div class="editing-column">
 <div id="notices93" class="notices93">
 <section id="twoTabs93" class="twotabs93" role="status" hidden><p><b>Video Studio is open in another tab too.</b> Please close one of them. Two open tabs can freeze Safari.</p><button id="twoTabsClose93" type="button">OK</button></section>
-<section id="reverseJob93" class="twotabs93" aria-label="Reversing" hidden><p>Making a reversed copy… <progress id="reverseProgress93" max="1" value="0" aria-label="Reversing progress"></progress></p><button id="reverseCancel93" type="button">Cancel</button></section>
+<section id="reverseJob93" class="twotabs93" aria-label="Making a clip" hidden><p><span id="jobText93">Making a reversed copy…</span> <progress id="reverseProgress93" max="1" value="0" aria-label="Progress"></progress></p><button id="reverseCancel93" type="button">Cancel</button></section>
 <section id="continue90" class="continue90" aria-labelledby="continueTitle90" hidden>
   <div><h2 id="continueTitle90">Continue your last edit?</h2><p id="continueInfo90" role="status" aria-live="polite"></p></div>
   <div class="choices93"><button id="continueOpen90" type="button" class="primary">Continue</button><button id="continueDelete90" type="button">Delete it</button><button id="continueLater90" type="button">Not now</button></div>
@@ -71,7 +71,7 @@
   <div id="result" hidden><p id="result-details"></p><a id="download" class="primary" download>Save video</a><button id="share" hidden>Share</button><button id="compatible92" type="button" hidden>Make a compatible MP4</button><button id="discardExport54" type="button" hidden>Discard export result</button></div>
 </section>
 <section class="timeline" aria-label="Edit timeline" id="timeline66" tabindex="-1">
-  <div class="bar"><div class="timeline-title"><h2>Timeline</h2><span id="duration">0:00 total</span></div><label class="add">＋ Add video<input id="files" type="file" accept="video/*,.mov,.mp4,.m4v,.webm" multiple></label></div>
+  <div class="bar"><div class="timeline-title"><h2>Timeline</h2><span id="duration">0:00 total</span></div><label class="add">＋ Add video<input id="files" type="file" accept="video/*,.mov,.mp4,.m4v,.webm" multiple></label><label class="add photo117">＋ Add photo<input id="photos117" type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif" multiple></label></div>
   <div id="import-panel" hidden><progress id="importProgress" max="1" value="0" aria-label="Import progress"></progress><button id="cancelImport" type="button">Cancel operation</button></div>
   <div id="visualTimeline" class="visual-timeline" hidden>
     <div class="visual-timeline-header"><label for="visualSeek">Project playhead</label><output id="visualTime">0:00</output></div>
@@ -291,6 +291,7 @@
     </div>
     <label>Playback speed<select id="clipSpeed" aria-describedby="speedHint"><option value="0.25">0.25× · Very slow</option><option value="0.5">0.5× · Slow</option><option value="0.75">0.75×</option><option value="1" selected>1× · Normal</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2× · Fast</option><option value="3">3×</option><option value="4">4× · Very fast</option></select></label>
     <p id="speedHint" class="notice">Speed changes keep the original pitch when you export, also with added music. Large slow-motion exports take longer. At 0.25× each picture stays longer on screen, so movement is less smooth. The preview can be silent at 0.25×, 3× and 4×; the saved video has its sound.</p>
+    <div id="freezePanel117"><label>Freeze the picture for<select id="freezeSeconds117"><option value="1">1 second</option><option value="2" selected>2 seconds</option><option value="3">3 seconds</option><option value="5">5 seconds</option></select></label><button id="freeze117" type="button">Freeze this picture</button><p class="notice">Holds the picture at the playhead as its own clip, without sound. Added music plays on. You can trim the clip longer, up to 10 seconds. Do this before adding captions or zoom.</p></div>
     <div id="reversePanel93"><button id="reverseClip93" type="button">Play this clip backwards</button><p class="notice">Makes a reversed copy on this device, picture and sound, up to 60 seconds. Do this before adding captions or zoom. The copy is kept with the saved project here, but not inside a project file you download.</p></div>
     <label>Volume <output id="volumeValue">100%</output><input aria-label="Volume" id="volume" type="range" min="0" max="100" value="100"></label>
     <div id="clipAudioControls" class="slip-controls" hidden>
