@@ -95,7 +95,7 @@ fun BrowserAgentPanel(tab: BrowserTab, goal: String, uid: String, onClose: () ->
         if (uid != owner || !BrowserSessions.isReadyFor(owner)) return
         val lease = com.familyhub.app.core.ai.AiSession.leaseFor(owner) ?: return
         if (EmergencyStop.on.value) { log("Paused by the emergency stop (You → Privacy centre).", "stop"); return }
-        if (!Plugins.enabled(ctx, "browser_agent")) { log("The web agent is turned off in Plugins.", "stop"); return }
+        if (!Plugins.enabled(ctx, "browser_agent")) { log("The web agent is turned off in Optional features.", "stop"); return }
         if (!AiRouter.anyConnected(ctx)) { log("Add your free Gemini key (You → AI) so the agent can think.", "stop"); return }
         running = true
         val startHost = BrowserAgentLogic.host(tab.url)

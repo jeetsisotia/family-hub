@@ -191,8 +191,8 @@ fun ChildrenScreen(env: AppEnv) {
         ScreenTopBar("Children & guardians", env.onBack)
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
-                Text(if (env.isAdmin) "Mark a member as a child. Their purchases, payments, outside actions and changes outside Tasks, Chat and Health then wait for a guardian or an admin. A child can never approve, and nobody approves their own request."
-                    else "Only family admins can change this.", style = MaterialTheme.typography.bodySmall)
+                Text(if (env.isAdmin) "Mark a member as a child. Their purchases, payments, outside actions and changes outside Tasks, Chat and Health then wait for a guardian or a manager. A child can never approve, and nobody approves their own request."
+                    else "Only family managers can change this.", style = MaterialTheme.typography.bodySmall)
             }
             items(env.members.filter { it.status == "ACTIVE" && it.uid != env.family.ownerUid }, key = { it.uid }) { m ->
                 GlassCard { Column(Modifier.padding(14.dp)) {

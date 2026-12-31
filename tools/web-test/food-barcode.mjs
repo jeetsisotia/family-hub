@@ -1,6 +1,6 @@
 // The same cases as tools/health-test/FoodBarcodeTest.kt, for web/food-barcode.mjs.
 import assert from "node:assert/strict";
-import { barcode, foodAmount, foodKcal, foodNote, foodProduct, lookUpFood } from "../../web/food-barcode.mjs";
+import { barcode, shopLabel, foodAmount, foodKcal, foodNote, foodProduct, lookUpFood } from "../../web/food-barcode.mjs";
 
 assert.equal(barcode(" 8 901058 000290 "), "8901058000290"); assert.equal(barcode("96385074"), "96385074"); assert.equal(barcode("036000291452"), "036000291452");
 assert.equal(barcode("३०१७६२०४२२००३"), "3017620422003", "Hindi digits");
@@ -24,4 +24,5 @@ assert.equal((await lookUpFood("96385074", { fetchFn: answer(200, { product: { p
 assert.equal(await lookUpFood("96385074", { fetchFn: answer(404) }), null);
 await assert.rejects(lookUpFood("96385074", { fetchFn: answer(500) }));
 await assert.rejects(lookUpFood("96385075/../x", { fetchFn: answer(200) })); assert.equal(calls, 3, "a number that is not a barcode is never sent");
+assert.equal(shopLabel("B08VTCXVQY"), "B08VTCXVQY"); assert.equal(shopLabel("3017620422003"), null); assert.equal(shopLabel("१२३"), null); assert.equal(shopLabel(" "), null);
 console.log("food-barcode: passed");

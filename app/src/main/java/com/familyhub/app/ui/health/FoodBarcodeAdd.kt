@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -14,6 +15,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -24,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.familyhub.app.core.connectors.FreeData
@@ -44,7 +47,7 @@ private val productSaver = listSaver<FoodBarcode.Product?, Any?>(
 )
 
 /**
- * Adds a packaged food to the food diary from its barcode. Nothing is looked up until the person scans or types a number,
+ * Adds a food to the food diary from its barcode, or by hand when it has none (fresh and loose food, a shop's own label). Nothing is looked up until the person scans or types a number,
  * and nothing is saved until they have seen the product, said how much they ate and tapped Add.
  * [onAdd] gets the title, meal, calories (null if unknown) and notes.
  */
@@ -67,19 +70,29 @@ private fun FoodBarcodeDialog(onClose: () -> Unit, onAdd: (String, String, Int?,
     var amount by rememberSaveable { mutableStateOf("") }
     var kcalTyped by rememberSaveable { mutableStateOf("") }
     var meal by rememberSaveable { mutableStateOf("Snack") }
+    var byHand by rememberSaveable { mutableStateOf(false) }
+    var handName by rememberSaveable { mutableStateOf("") }
+
+    val scroll = rememberScrollState()
+    LaunchedEffect(message) { if (message != null) scroll.animateScrollTo(0) }
 
     fun lookUp(raw: String) {
         if (busy) return
         val code = FoodBarcode.code(raw)
+        val label = FoodBarcode.shopLabel(raw)
+        if (code == null && label != null) {
+            message = "$label is the shop's own label, not a product barcode, so there is nothing to look up. Fresh and loose food often has only this. Tap Add by hand."
+            return
+        }
         if (code == null) { message = "That is not a complete barcode number. Check the digits under the bars."; return }
         busy = true; message = null
         scope.launch {
             try {
                 val p = FreeData.food(code)
-                if (p == null) message = "Open Food Facts does not know this barcode. You can add the food by hand with the + button."
+                if (p == null) message = "Open Food Facts does not know this barcode. Tap Add by hand to write it down yourself."
                 product = p; amount = ""; kcalTyped = ""
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { message = "Could not reach Open Food Facts. Check the internet connection and try again, or add the food by hand." }
+            catch (e: Exception) { message = "Could not reach Open Food Facts. Check the internet connection and try again, or tap Add by hand." }
             finally { busy = false }
         }
     }
@@ -88,9 +101,18 @@ private fun FoodBarcodeDialog(onClose: () -> Unit, onAdd: (String, String, Int?,
         message = null
         val none = "The scanner is not available on this phone. Type the number under the bars."
         try {
-            val options = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_EAN_13, Barcode.FORMAT_EAN_8, Barcode.FORMAT_UPC_A).build()
+            val options = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(
+                Barcode.FORMAT_EAN_13, Barcode.FORMAT_EAN_8, Barcode.FORMAT_UPC_A, Barcode.FORMAT_UPC_E, Barcode.FORMAT_ITF,
+                // Shop labels. They cannot be looked up, but without them the camera stays open and says nothing.
+                Barcode.FORMAT_CODE_128, Barcode.FORMAT_CODE_39, Barcode.FORMAT_CODE_93, Barcode.FORMAT_CODABAR).enableAutoZoom().build()
             GmsBarcodeScanning.getClient(context, options).startScan()
-                .addOnSuccessListener { b -> typed = b.rawValue.orEmpty(); lookUp(typed) }
+                .addOnSuccessListener { b ->
+                    val read = b.rawValue.orEmpty()
+                    val number = (if (b.format == Barcode.FORMAT_UPC_E) FoodBarcode.fromUpcE(read) else null) ?: read
+                    // A label with letters is explained, it does not go into the number field.
+                    typed = if (FoodBarcode.shopLabel(number) == null) number else ""
+                    lookUp(number)
+                }
                 .addOnFailureListener { message = none }
         } catch (e: Exception) { message = none }
     }
@@ -104,38 +126,49 @@ private fun FoodBarcodeDialog(onClose: () -> Unit, onAdd: (String, String, Int?,
 
     AlertDialog(
         onDismissRequest = onClose,
-        title = { Text(if (p == null) "Add from a barcode" else p.title) },
+        title = { Text(if (byHand) "Add by hand" else if (p == null) "Add from a barcode" else p.title) },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (p == null) {
+            // The answer stands first and is scrolled to, so it is seen with the keyboard open too.
+            Column(Modifier.verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                if (byHand) {
+                    OutlinedTextField(handName, { handName = it.take(120) }, label = { Text("Food") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                } else if (p == null) {
                     Text("Only the barcode number is sent to Open Food Facts, a free public database. Like any website it also sees your internet address.", style = MaterialTheme.typography.bodySmall)
                     OutlinedButton(onClick = { scan() }, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Scan with the camera") }
                     OutlinedTextField(typed, { typed = it.asciiDigits().take(20) }, label = { Text("Barcode number") }, singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+                        supportingText = { Text("The 8 to 14 digits under the bars") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { if (typed.isNotBlank()) lookUp(typed) }), modifier = Modifier.fillMaxWidth())
                     if (busy) Text("Looking it up…")
                 } else {
                     Text(per100?.let { "${it.toInt()} kcal in 100 g or ml" } ?: if (p.oddEnergy) "The database's calorie value cannot be right, so it is not used." else "No calories in the database.")
                     if (p.serving.isNotBlank()) Text("Serving on record: ${p.serving}", style = MaterialTheme.typography.bodySmall)
-                    OutlinedTextField(amount, { amount = it.asciiDigits().take(8); kcalTyped = "" }, label = { Text("How much you ate (g or ml)") }, singleLine = true,
+                }
+                if (byHand || p != null) {
+                    OutlinedTextField(amount, { amount = it.asciiDigits().take(8); if (!byHand) kcalTyped = "" }, label = { Text("How much you ate (g or ml)") }, singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(kcalTyped.ifBlank { worked?.toString().orEmpty() }, { kcalTyped = it.asciiDigits().take(5) }, label = { Text("Calories (kcal, optional)") }, singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
                     Column { MEALS.chunked(2).forEach { row -> androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { row.forEach { m -> FilterChip(selected = meal == m, onClick = { meal = m }, label = { Text(m) }) } } } }
                     if (amount.isNotBlank() && eaten == null) Text("Enter the amount as a number, up to 5000.", color = MaterialTheme.colorScheme.error)
+                }
+                if (!byHand && p != null) {
                     Text("Volunteers enter this data. Check it against the packet.", style = MaterialTheme.typography.bodySmall)
                     TextButton(onClick = { try { links.openUri(FreeData.foodPage(p.code)) } catch (_: Exception) { } }) { Text("Data from Open Food Facts") }
                 }
-                message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                if (!byHand && p == null) TextButton(enabled = !busy, onClick = { byHand = true; message = null; amount = ""; kcalTyped = "" }) { Text("No barcode? Add by hand") }
             }
         },
         confirmButton = {
-            if (p == null) TextButton(onClick = { lookUp(typed) }, enabled = !busy && typed.isNotBlank()) { Text("Look up") }
+            if (p == null && !byHand) TextButton(onClick = { lookUp(typed) }, enabled = !busy && typed.isNotBlank()) { Text("Look up") }
             // An amount or calories that cannot be read are not silently left out.
-            else TextButton(enabled = (amount.isBlank() || eaten != null) && (kcalTyped.isBlank() || kcal != null), onClick = {
+            else TextButton(enabled = (!byHand || handName.isNotBlank()) && (amount.isBlank() || eaten != null) && (kcalTyped.isBlank() || kcal != null), onClick = {
                 val how = eaten?.let { (if (it % 1.0 == 0.0) it.toInt().toString() else it.toString()) + " g or ml. " }.orEmpty()
-                onAdd(p.title, meal, kcal, how + "Barcode ${p.code}, data from Open Food Facts.")
+                if (p == null) onAdd(handName.trim(), meal, kcal, how.trim())
+                else onAdd(p.title, meal, kcal, how + "Barcode ${p.code}, data from Open Food Facts.")
             }) { Text("Add to diary") }
         },
-        dismissButton = { TextButton(onClick = { if (p != null) { product = null; message = null } else onClose() }) { Text(if (p != null) "Another" else "Cancel") } }
+        dismissButton = { TextButton(onClick = { if (byHand) byHand = false else if (p != null) { product = null; message = null } else onClose() }) { Text(if (byHand) "Back" else if (p != null) "Another" else "Cancel") } }
     )
 }

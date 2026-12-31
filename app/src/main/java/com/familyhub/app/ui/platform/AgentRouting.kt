@@ -284,7 +284,7 @@ fun AgentTasksScreen(env: AppEnv) {
             item {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     AssistChip(onClick = { env.navigate("projects") }, label = { Text("Goals and projects") })
-                    AssistChip(onClick = { env.navigate("ai_memory") }, label = { Text("AI memory") })
+                    AssistChip(onClick = { env.navigate("ai_memory") }, label = { Text("What SARAH remembers") })
                     AssistChip(onClick = { env.navigate("approvals") }, label = { Text("Approvals") })
                 }
                 OutlinedTextField(ask, { ask = it }, Modifier.fillMaxWidth(), placeholder = { Text("Give me a task, for example \"book cab to office\"") },

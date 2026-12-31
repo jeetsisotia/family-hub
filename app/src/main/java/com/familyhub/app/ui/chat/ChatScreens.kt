@@ -995,7 +995,7 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
         val chatAccess by com.familyhub.app.family.AccessState.flow.collectAsState()
         if (!chatAccess.canEdit("chat")) {
             Text(
-                "View only: a Family Admin has not allowed you to send messages.",
+                "View only: a family manager has not allowed you to send messages.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,

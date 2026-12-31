@@ -13,7 +13,9 @@ fun main() {
     check(finds("transactions", "Transactions", "Money", "UPI-payment"))
     check(finds("transactions", "Transactions", "Money", "expense"))
     check(finds("health_hub", "Health overview", "Health", "body mass index"))
-    check(finds("vitals", "Vitals", "Health", "BP"))
+    check(finds("vitals", "Health readings", "Health", "BP"))
+    check(finds("vitals", "Health readings", "Health", "Vitals"))   // the old names are still found
+    check(finds("accuracy", "Check for mistakes", "Money", "accuracy check") && finds("accuracy", "Check for mistakes", "Money", "review transactions"))
     check(finds("statement_import", "Import statement", "Money", "bank statement"))
     check(finds("agent_cab", "Book a cab", "Travel & Vehicles", "Taxi"))
     check(finds("agent_cab", "Book a cab", "Travel & Vehicles", "travel taxi"))

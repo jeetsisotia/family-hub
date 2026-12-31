@@ -375,7 +375,7 @@ suspend fun applyAction(env: AppEnv, context: Context, a: AiAction) {
         // Same path as Finance → Transactions; confirmed by a fresh read from the server before it counts as done.
         FinanceActions.KIND -> a.undoAt = FinanceActions.apply(env, context, a)
         "budget" -> {
-            if (!env.isAdmin) throw IllegalStateException("Only family admins can change the budget.")
+            if (!env.isAdmin) throw IllegalStateException("Only family managers can change the budget.")
             val v = a.amount ?: throw IllegalStateException("No amount.")
             repo.updateBudget(env.familyId, v)
         }

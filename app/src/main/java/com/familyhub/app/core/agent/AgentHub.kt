@@ -47,7 +47,7 @@ object AgentHub {
         Group("creative", "Creative", "Writing, photos and content")
     )
 
-    private const val AI_ONLY = "Works through the assistant with your chosen free AI provider."
+    private const val AI_ONLY = "Works through the assistant with your chosen free AI service."
 
     val AGENTS: List<Agent> = listOf(
         // Personal
@@ -61,7 +61,7 @@ object AgentHub {
         // Finance
         Agent("expenses", "finance", "Expenses", "Every transaction, with filters and drill-down.", "spend transactions expense upi", route = "transactions"),
         Agent("categories", "finance", "Categories", "Organise and re-file spending categories.", "category recategorise other", route = "categories"),
-        Agent("accuracy", "finance", "Accuracy check", "Find untagged, uncategorised and duplicate records.", "reconcile reconciliation duplicate untagged check", route = "accuracy"),
+        Agent("accuracy", "finance", "Check for mistakes", "Find untagged, uncategorised and duplicate records.", "reconcile reconciliation duplicate untagged check accuracy review", route = "accuracy"),
         Agent("budgets", "finance", "Budgets", "Monthly budgets by category.", "budget limit plan", route = "budget_planner"),
         Agent("loans", "finance", "Loans and EMIs", "EMI status, outstanding and schedules.", "loan emi debt repayment interest", route = "loans_home"),
         Agent("subscriptions", "finance", "Subscriptions", "Recurring bills and renewals.", "subscription netflix recurring renewal", route = "subscriptions"),
@@ -93,7 +93,7 @@ object AgentHub {
         Agent("gym", "health", "Gym coach", "Workout plans and progression.", "gym workout fitness coach strength", route = "gym"),
         Agent("workouts", "health", "Workout log", "Record workouts.", "workout exercise log", route = "workouts"),
         Agent("medicines", "health", "Medicine reminders", "Medicines and doses on time.", "medicine medication pill dose", route = "medicines"),
-        Agent("vitals", "health", "Vitals", "Weight, blood pressure and other readings.", "vitals weight bp sugar", route = "vitals"),
+        Agent("vitals", "health", "Health readings", "Weight, blood pressure and other readings.", "vitals weight bp sugar", route = "vitals"),
         Agent("meals", "health", "Meals and nutrition", "Plan meals.", "meal food nutrition diet", route = "meals"),
         Agent("health_connect", "health", "Health Connect", "Read steps and sleep from Health Connect.", "steps sleep health connect", Status.PLANNED,
             note = "Planned; health data stays on your device unless you choose to share it."),
@@ -129,7 +129,7 @@ object AgentHub {
         // Developer
         Agent("code", "developer", "Code helper", "Write, explain and debug code.", "code programming debug kotlin javascript", Status.LIMITED,
             prompt = "Help me with code. Ask for the language and what I'm trying to do.", note = AI_ONLY),
-        Agent("plugins", "developer", "Plugins", "Signed declarative plugins.", "plugin extension", route = "plugins"),
+        Agent("plugins", "developer", "Optional features", "Turn extra features on or off.", "plugin extension", route = "plugins"),
         Agent("app_design", "developer", "App design", "Themes and the look of SARAH.", "theme design colours", route = "app_design"),
         Agent("github", "developer", "GitHub", "Your assigned issues and pull requests; search them.", "github repo issues pull requests",
             Status.SETUP_REQUIRED, route = "connectors", note = "Add your GitHub token in Connected apps (kept encrypted on this phone)."),
