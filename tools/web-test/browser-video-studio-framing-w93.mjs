@@ -35,13 +35,17 @@ try{
    if(half!=='--rest'){
    assert.equal(await page.locator('#framingMode93').inputValue(),'fit');
    const seen=new Map();
-   for(const [aspect,mode,turn] of [['9:16','fit'],['9:16','fill'],['9:16','blur'],['9:16','crop'],['1:1','fill'],['4:5','blur'],['3:2','crop'],['9:16','fit','turnRight93'],['1:1','blur','flipAcross93'],['source','fit','flipDown93']]){
+   for(const [aspect,mode,turn] of [['9:16','fit'],['9:16','fill'],['9:16','blur'],['9:16','crop'],['1:1','fill'],['4:5','blur'],['3:2','crop'],['9:16','color'],['4:5','gradient'],['9:16','fit','turnRight93'],['1:1','blur','flipAcross93'],['source','fit','flipDown93']]){
      if(aspect==='3:2'){await page.locator('#customWidth93').fill('3');await page.locator('#customHeight93').fill('2');await page.locator('#customShape93').click();await ready();assert.equal(await page.locator('#projectAspect').inputValue(),'3:2');}
      else await choose('projectAspect',aspect);
      await choose('framingMode93',mode);if(mode==='fill'||mode==='crop'){await choose('framingX93','80');await choose('framingY93','20');}if(mode==='crop')await choose('framingZoom93','200');
+     if(mode==='color')await choose('backColor130','#20c060');if(mode==='gradient'){await page.locator('#editor details:has(#backTiles130)').evaluateAll(all=>all.forEach(e=>{e.open=true;}));await page.locator('#backTiles130 [aria-label=Sunset]').click();await ready();await page.waitForTimeout(300);assert.equal(await page.locator('#backTiles130 [aria-label=Sunset]').getAttribute('aria-pressed'),'true');}
      if(turn){const before=await page.evaluate(preview);await page.locator('#editor details:has(#'+turn+')').evaluateAll(all=>all.forEach(e=>{e.open=true;}));await page.locator('#'+turn).click();await ready();await page.waitForTimeout(400);assert.ok((await page.evaluate(preview)).pixels.some((v,i)=>Math.abs(v-before.pixels[i])>40),turn+' changes the picture');}
      const shown=await page.evaluate(preview),[w,h]=aspect==='source'?[9,16]:aspect.split(':').map(Number);assert.ok(Math.abs(shown.size[0]/shown.size[1]-w/h)<.02,'preview shape '+shown.size);
      for(const [k,old] of seen)if(k.startsWith(aspect)&&!turn)assert.ok(old.some((v,i)=>Math.abs(v-shown.pixels[i])>40),mode+' looks like '+k);seen.set(aspect+' '+mode,shown.pixels);
+     // The chosen colours stand above and below the picture, unchanged by the clip's own colours.
+     if(mode==='color'||mode==='gradient'){const at=y=>shown.pixels.slice((y*32+16)*3,(y*32+16)*3+3),near=(a,b)=>assert.ok(a.every((v,i)=>Math.abs(v-b[i])<14),mode+' '+a+' should be '+b);near(at(0),mode==='color'?[32,192,96]:[255,126,95]);near(at(31),mode==='color'?[32,192,96]:[106,48,147]);
+      if(mode==='color'){await choose('brightness','40');near((await page.evaluate(preview)).pixels.slice(48,51),[32,192,96]);await choose('brightness','0');}}
      if(!await page.locator('#export').isEnabled()){console.log('SKIP',name,aspect,mode,'recording unavailable');continue;}
      await page.locator('#export').click();await page.waitForFunction(()=>document.querySelector('#export-panel').hidden&&!document.querySelector('#download').closest('[hidden]'),null,{timeout:60000});
      const [d]=await Promise.all([page.waitForEvent('download'),page.locator('#download').click()]),file=join(temp,name+mode+w+(turn??'')+'.bin');await d.saveAs(file);

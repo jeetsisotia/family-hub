@@ -294,6 +294,11 @@ const canTone=toneSupported();
 // the same in the preview and in every export size, without a canvas filter.
 let backdrop93=null;
 function drawBackdrop93(ctx,video,clip,w,h){
+  // A chosen colour is not part of the picture: the clip's own colours leave it alone.
+  const f=clip.framing;if(f?.mode==='color'||f?.mode==='gradient'){
+    ctx.save();try{ctx.filter='none';let paint=f.color;if(f.mode==='gradient'){paint=ctx.createLinearGradient(0,0,0,h);paint.addColorStop(0,f.color);paint.addColorStop(1,f.color2);}ctx.fillStyle=paint;ctx.fillRect(0,0,w,h);}finally{ctx.restore();}
+    return false;
+  }
   const rect=editorCore.backdropRect93(clip,video.videoWidth,video.videoHeight,w,h);if(!rect)return false;
   backdrop93??=[document.createElement('canvas'),document.createElement('canvas')];
   const [small,middle]=backdrop93,size=edge=>[Math.max(2,Math.round(w*edge/Math.max(w,h))),Math.max(2,Math.round(h*edge/Math.max(w,h)))];
@@ -4503,15 +4508,21 @@ const FRAME_CONTROLS93=['framingX93','framingY93','framingZoom93'];
 let framingDraft93=null;
 const framingFrom93=()=>{
   const mode=$('framingMode93').value,x=Number($('framingX93').value)/100,y=Number($('framingY93').value)/100;
+  if(mode==='color'||mode==='gradient')return {mode,color:$('backColor130').value,...(mode==='gradient'?{color2:$('backColor2130').value}:{})};
   return mode==='fit'?null:mode==='blur'||mode==='enlarge'?{mode}:mode==='fill'?{mode,x,y}:{mode,x,y,zoom:Number($('framingZoom93').value)/100};
 };
 function syncFraming93(block){
   const mode=$('framingMode93');if(!mode)return;const c=current(),f=framingDraft93??c?.framing??{mode:'fit'};
   $('framingPanel93').hidden=!c;mode.value=f.mode;$('framingX93').value=String(Math.round((f.x??.5)*100));$('framingY93').value=String(Math.round((f.y??.5)*100));$('framingZoom93').value=String(Math.round((f.zoom??1.5)*100));
   const moves=f.mode==='fill'||f.mode==='crop';for(const id of FRAME_CONTROLS93){const row=$(id).closest('label');row.hidden=!moves||id==='framingZoom93'&&f.mode!=='crop';$(id).disabled=block||row.hidden;}
+  if($('backColor130')){
+    const one=f.mode==='color',two=f.mode==='gradient';if(f.color)$('backColor130').value=f.color;if(f.color2)$('backColor2130').value=f.color2;
+    $('backColours130').hidden=!one&&!two;$('backColor2130').closest('label').hidden=!two;$('backColor130').disabled=block||!one&&!two;$('backColor2130').disabled=block||!two;
+    for(const b of $('backTiles130').children){const [a,z]=b.dataset.back.split(' ');b.disabled=block||!one&&!two;b.style.background=two?'linear-gradient('+a+','+z+')':a;b.setAttribute('aria-pressed',String(f.color===a&&(one||f.color2===z)));}
+  }
   const held=!!c?.reframeKeys;mode.disabled=block||held;$('framingAll93').disabled=block||held||project().clips.length<2;
   for(const id of ['turnLeft93','turnRight93','flipAcross93','flipDown93','reverseClip93','freeze117','freezeSeconds117'])if($(id))$(id).disabled=block;
-  $('framingHint93').textContent=held?'Smart crop is following the subject here. Remove it to choose the framing yourself.':f.mode==='fit'?'The whole picture, with black where it does not fill the shape. A small video keeps its size.':f.mode==='enlarge'?'The whole picture. A small video is made larger until it reaches the edges, and looks a little softer.':f.mode==='fill'?'Fills the shape. The edges are cut off.':f.mode==='blur'?'The whole picture in front of a soft copy of itself.':'Closer in. Choose which part stays.';
+  $('framingHint93').textContent=held?'Smart crop is following the subject here. Remove it to choose the framing yourself.':f.mode==='fit'?'The whole picture, with black where it does not fill the shape. A small video keeps its size.':f.mode==='enlarge'?'The whole picture. A small video is made larger until it reaches the edges, and looks a little softer.':f.mode==='fill'?'Fills the shape. The edges are cut off.':f.mode==='blur'?'The whole picture in front of a soft copy of itself.':f.mode==='color'||f.mode==='gradient'?'The whole picture in front of your colours. They show where the video does not fill the shape.':'Closer in. Choose which part stays.';
 }
 function applyFraming93(ids,framing){
   if(busy()||loading||!current())return;
@@ -4528,6 +4539,11 @@ for(const id of FRAME_CONTROLS93){
   $(id)?.addEventListener('input',()=>{if(busy()||loading||!current())return;framingDraft93=framingFrom93();if(player.paused)paint();});
   $(id)?.addEventListener('change',()=>applyFraming93(current()?.id,framingFrom93()));
 }
+for(const id of ['backColor130','backColor2130']){
+  $(id)?.addEventListener('input',()=>{if(busy()||loading||!current())return;framingDraft93=framingFrom93();if(player.paused)paint();});
+  $(id)?.addEventListener('change',()=>applyFraming93(current()?.id,framingFrom93()));
+}
+for(const b of $('backTiles130')?.children??[])b.addEventListener('click',()=>{const [a,z]=b.dataset.back.split(' ');$('backColor130').value=a;$('backColor2130').value=z;applyFraming93(current()?.id,framingFrom93());});
 $('customShape93')?.addEventListener('click',()=>{
   if(busy()||loading||!project().clips.length)return;
   try{const next=setProjectAspect(project(),Number($('customWidth93').value)+':'+Number($('customHeight93').value));if(next!==project()){previewStop();commit(next);}}
