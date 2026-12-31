@@ -372,16 +372,22 @@ fun GlassSearchField(
         Icon(Icons.Outlined.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f), modifier = Modifier.size(20.dp))
         Spacer(modifier = Modifier.width(6.dp))
         Box(modifier = Modifier.weight(1f).padding(vertical = 9.dp)) {
-            if (value.isEmpty()) {
-                Text(placeholder, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f), maxLines = 1)
-            }
             BasicTextField(
                 value = value,
                 onValueChange = onValueChange,
                 singleLine = true,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
+                // Inside the field, so a screen reader says what the empty box is for.
+                decorationBox = { field ->
+                    Box {
+                        if (value.isEmpty()) {
+                            Text(placeholder, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f), maxLines = 1)
+                        }
+                        field()
+                    }
+                }
             )
         }
         if (value.isNotEmpty()) {

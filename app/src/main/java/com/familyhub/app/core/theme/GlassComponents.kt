@@ -323,8 +323,10 @@ fun GlassSearchBar(
         Icon(Icons.Outlined.Search, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(8.dp))
         Box(Modifier.weight(1f)) {
-            if (value.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyLarge, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (onClickWhenIdle == null) {
+            val hint: @Composable () -> Unit = {
+                if (value.isEmpty()) Text(placeholder, style = MaterialTheme.typography.bodyLarge, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (onClickWhenIdle != null) hint() else {
                 BasicTextField(
                     value = value,
                     onValueChange = onValueChange,
@@ -336,7 +338,9 @@ fun GlassSearchBar(
                     modifier = Modifier
                         .fillMaxWidth()
                         .then(if (requester != null) Modifier.focusRequester(requester) else Modifier)
-                        .onFocusChanged { focused = it.isFocused }
+                        .onFocusChanged { focused = it.isFocused },
+                    // Inside the field, so a screen reader says what the empty box is for.
+                    decorationBox = { field -> Box { hint(); field() } }
                 )
             }
         }

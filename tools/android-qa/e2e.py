@@ -2483,11 +2483,11 @@ def health_sentence(c):
     before = set(vitals()); new = lambda: [d for i, d in vitals().items() if i not in before]
     try:
         c.launch("assistant", extra=AUTH + LIVE_MODULES + ("--es", "ai_script", "typed"))   # no sample sentences of its own
-        c.fill("Ask, or say what to add", "sugar 140", first_edit_ok=True); c.tap("Send", exact=True, wait=2)
+        c.fill("Ask, or say what to add", "sugar 140"); c.tap("Send", exact=True, wait=2)
         s = c.expect('I did not add anything for "sugar 140"', wait=8); c.snap("unclear sentence")
         if s.find("Add", True) or s.find("Dismiss", True):
             raise Fail("an unclear reading was offered as a card", s)
-        c.fill("Ask, or say what to add", "weight 154 lb", first_edit_ok=True); c.tap("Send", exact=True, wait=2)
+        c.fill("Ask, or say what to add", "weight 154 lb"); c.tap("Send", exact=True, wait=2)
         s = c.expect("Weight (kg): 154 lb", wait=8); c.snap("clear sentence")
         if len(s.find("Dismiss", True)) != 1:
             raise Fail("one sentence did not give exactly one card", s)
