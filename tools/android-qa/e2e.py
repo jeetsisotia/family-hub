@@ -657,7 +657,7 @@ def finance_private_isolation(c):
 
 def private_recently_deleted(c):
     """An 'Only me' entry that is deleted waits in Recently deleted, comes back exactly as it was, and can be removed for good.
-    Three ways of deleting: in a section, in the full list of transactions, and on the Finance page, which marks the entry instead."""
+    A section moves the entry to the private bin; Finance keeps it and marks it."""
     now = int(time.time() * 1000)
     common = {"isDeleted": False, "createdByUid": UID, "createdAt": now, "updatedAt": now, "dateMillis": now, "visibility": "Only me", "memberName": "Demo User"}
     entries = {("items", "qa_bin_soup"): {"type": "food", "title": "QA Bin Soup", "meal": "Lunch", "kcal": 210.0, "notes": "with salt", **common},
@@ -677,11 +677,9 @@ def private_recently_deleted(c):
             raise Fail(f"no '{label}' beside '{row}'", s)
         x, y = s.center(buttons[0]); adb("shell", "input", "tap", str(x), str(y)); time.sleep(3)
 
-    def delete(col, title, where="list"):
+    def delete(col, title):
         if col == "expenses":
-            c.launch("finance", extra=AUTH); c.space(False)          # the list of transactions opens in the view chosen here
-            if where == "list":
-                c.launch("transactions", extra=AUTH); time.sleep(3)
+            c.launch("finance", extra=AUTH); c.space(False)
             c.tap_scrolling(title, swipes=15, wait=2)
         else:
             c.launch("food", extra=AUTH + LIVE_MODULES)
@@ -695,6 +693,7 @@ def private_recently_deleted(c):
         for (col, i), fields in entries.items():
             if c.rest("PATCH", f"users/{UID}/{col}/{i}", fields) != 200:
                 raise Fail("harness: could not seed the entry")
+        for (col, i), fields in [e for e in entries.items() if e[0][0] == "items"]:
             before, title = stored(col, i), fields["title"]
             delete(col, title)
             wait_until(lambda: stored(col, i) is None and waiting() == [f"{col}__{i}"], 20, f"{title}: not moved to the private bin (waiting: {waiting()})", c)
@@ -703,7 +702,7 @@ def private_recently_deleted(c):
             wait_until(lambda: stored(col, i) == before and not waiting(), 20, f"{title}: did not come back exactly as it was: {stored(col, i)} instead of {before}", c)
             c.step(f"{title}: restored exactly as it was, nothing left waiting")
         # The Finance page keeps the entry and marks it; it is listed and restored on the same page.
-        delete("expenses", "QA Bin Tea", where="page")
+        delete("expenses", "QA Bin Tea")
         wait_until(lambda: (stored("expenses", "qa_bin_tea") or {}).get("isDeleted") in (True, "true") and not waiting(), 20, "the Finance page did not mark the entry deleted", c)
         if abs(int(float(stored("expenses", "qa_bin_tea").get("deletedAt") or 0)) - int(time.time() * 1000)) > 3600_000:
             raise Fail("the Finance page stored no moment of deletion")

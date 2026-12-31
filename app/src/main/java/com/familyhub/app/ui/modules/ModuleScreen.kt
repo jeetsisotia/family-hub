@@ -755,7 +755,7 @@ fun ModuleScreen(
                 title = { Text("Delete this entry?") },
                 text = {
                     Text(listOfNotNull(del.str(def.titleKey).takeIf { it.isNotBlank() }, when {
-                        def.softDeleteKey != null -> null
+                        def.softDeleteKey != null -> "It moves to Recently deleted (Settings → Data & backup)."
                         del[PRIVATE_FLAG] == true && !com.familyhub.app.data.remote.PrivateBin.keeps(del) -> "It cannot be brought back."
                         del[PRIVATE_FLAG] == true -> "You can bring it back for ${com.familyhub.app.data.remote.PrivateBin.DAYS} days in Settings → Data & backup → Recently deleted."
                         else -> "It moves to Recently deleted (Settings → Data & backup)."

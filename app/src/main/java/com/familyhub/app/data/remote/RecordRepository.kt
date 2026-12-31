@@ -341,9 +341,7 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
             when (val w = checked(cached)) {
                 is ExpenseWrite.Merge -> ref.set(w.fields, SetOptions.merge())
                 is ExpenseWrite.Update -> ref.update(w.fields)
-                // A personal entry: its copy waits in Recently deleted, in the same write.
-                ExpenseWrite.Remove -> firestore.batch()
-                    .set(binRef(uid, "expenses", ref.id), PrivateBin.wrap("expenses", ref.id, cached.data.orEmpty(), System.currentTimeMillis())).delete(ref).commit()
+                ExpenseWrite.Remove -> ref.delete()
             }.await()
         }
         // Known to be offline: queue at once, so the change is on the phone before the app can be closed.
@@ -358,10 +356,7 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
                 when (val w = checked(stored)) {
                     is ExpenseWrite.Merge -> tx.set(ref, w.fields, SetOptions.merge())
                     is ExpenseWrite.Update -> tx.update(ref, w.fields)
-                    ExpenseWrite.Remove -> {
-                        tx.set(binRef(uid, "expenses", ref.id), PrivateBin.wrap("expenses", ref.id, stored.data.orEmpty(), System.currentTimeMillis()))
-                        tx.delete(ref)
-                    }
+                    ExpenseWrite.Remove -> tx.delete(ref)
                 }
                 null
             }.await(); true }
@@ -1176,7 +1171,7 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
 
     /**
      * Deletes a record. Shared family records go to Recently deleted (marked deleted), where a family admin can restore them
-     * or delete them for good. Your own "Only me" records leave their section and wait as a copy only you can read
+     * or delete them for good; money entries are always only marked. Your own other "Only me" records leave their section and wait as a copy only you can read
      * ([PrivateBin]); with [keep] false they are removed at once.
      */
     suspend fun deleteScoped(familyId: String, uid: String, collection: String, rec: Rec, keep: Boolean = true) {
@@ -1187,8 +1182,8 @@ class RecordRepository @Inject constructor(private val firestore: FirebaseFirest
             mutateFreshExpense(familyId, uid, rec) { current ->
                 guardRefundEdit(collection, current)
                 com.familyhub.app.money.LoanPayments.requireUnlinkedDelete(current)
-                if (Ledger.isPersonal(current)) ExpenseWrite.Remove
-                else ExpenseWrite.Update(mapOf("isDeleted" to true, "deletedAt" to now, "deletedByUid" to uid))
+                // Personal ones too, as on every Finance page: marked, so that they can be restored.
+                ExpenseWrite.Update(mapOf("isDeleted" to true, "deletedAt" to now, "deletedByUid" to uid))
             }
         } else if (rec[PRIVATE_FLAG] == true) {
             deletePrivate(uid, collection, id, rec, keep)
