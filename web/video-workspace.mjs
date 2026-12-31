@@ -225,8 +225,12 @@ export function startWorkspace91(editor){
   main.append(card,make('div',{id:'home91',className:'home91'},document.querySelector('.back')));
   if(editor?.back&&$('frameHint')){const back=make('button',{id:'backLook93',type:'button',textContent:'Back to the current look'});back.addEventListener('click',()=>editor.back());$('offlinePanel69')?.before(back);}
   words();sliders();const whole=wholeCards(editor);main.append(whole.parts.looks,whole.parts.ends);
+  // After "Not now" nothing on the empty first screen said that saved projects exist; they are under the menu.
+  const kept91=make('button',{id:'savedProjects91',type:'button',className:'saved91',hidden:true}),rows91=$('galleryList93');$('clips').after(kept91);
+  const count=()=>{const n=rows91?.children.length??0;kept91.hidden=!n||!!editor?.project().clips.length;kept91.textContent=n===1?'Open your saved project':'Open your saved projects ('+n+')';};
+  if(rows91)new MutationObserver(count).observe(rows91,{childList:true});new MutationObserver(count).observe($('clips'),{childList:true});count();
   const presets=presetCard(editor),groups=groupRow();main.append(presets.card);$('grades').before(groups);
-  const parts=[['effects','Looks',[whole.parts.looks]],['effects','Fades & transitions',[whole.parts.ends]],['adjust','Presets',[presets.card]],['adjust','Light & colour',[groups]],...PARTS(),...splitPanel($('textPanel'),'text'),...splitPanel($('effects42Panel'),'clipfx')]
+  const parts=[['effects','Looks',[whole.parts.looks]],['effects','Fades & transitions',[whole.parts.ends]],['media','Clips',[kept91]],['adjust','Presets',[presets.card]],['adjust','Light & colour',[groups]],...PARTS(),...splitPanel($('textPanel'),'text'),...splitPanel($('effects42Panel'),'clipfx')]
     .map(([tab,name,items])=>({tab,name,items:items.filter(Boolean)})).filter(p=>p.items.length);
   // One entry per name, so a tab never lists the same tool twice.
   const byKey=new Map();for(const p of parts){const key=p.tab+'/'+p.name;if(byKey.has(key))byKey.get(key).items.push(...p.items);else byKey.set(key,p);}
@@ -348,6 +352,7 @@ export function startWorkspace91(editor){
     // On a small phone the chosen tool's own controls come up, below the row of tools.
     if(sheet.clientHeight<200&&!state.scroll[place91()])sheet.scrollTop=(presets.card.hasAttribute('data-off91')?chips:presets.card).offsetTop-sheet.offsetTop;});
   open.addEventListener('click',()=>pick(state.tab==='export'||state.tab==='menu'?state.last:'export'));
+  kept91.addEventListener('click',()=>{pick('menu',list.find(p=>p.tab==='menu'&&p.name==='Projects')?.index);if($('gallery93'))$('gallery93').open=true;sheet.scrollTop=0;});
   menu.addEventListener('click',()=>pick(state.tab==='menu'?state.last:'menu'));
   for(const [id,by] of [['clipPrev91',-1],['clipNext91',1]])$(id).addEventListener('click',()=>{const all=pressed();all[all.findIndex(b=>b.getAttribute('aria-pressed')==='true')+by]?.click();});
   // Layout choices are remembered on this device; they never touch the project.
