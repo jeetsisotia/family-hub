@@ -105,6 +105,20 @@ internal object DebugFixtures {
         h2Fire(ctx, original) // original producer extras are never rewritten
     }
 
+    /** A real alarm through the production scheduler; the harness then ends this process before it fires. */
+    suspend fun h2Alarm(ctx: Context, path: String, slot: String, uid: String, familyId: String) {
+        val prefix = "users/$uid/items/qa_"
+        require(path.startsWith(prefix) && '/' !in path.removePrefix(prefix)) { "Synthetic medicine path required" }
+        awaitH2Scope(uid, familyId)
+        com.familyhub.app.work.Notifier.ensureChannels(ctx)
+        AlarmScheduler.schedule(ctx, ctx.getSystemService(Context.ALARM_SERVICE) as android.app.AlarmManager,
+            AlarmScheduler.Planned(
+                code = H2_CODE, at = System.currentTimeMillis() + 25_000L, title = "QA dose fixture",
+                text = "Synthetic medicine, made-up data", kind = "medicine", path = path, slot = slot, hasStock = true,
+                scope = com.familyhub.app.ui.navigation.NavigationScope(uid, familyId)))
+        android.util.Log.i("QA-H2", "QA_H2_ALARM_SET")
+    }
+
     /** Real OS widget host in the existing emulator-only DemoActivity; no production binding grant. */
     fun shoppingWidgetHost(activity: androidx.fragment.app.FragmentActivity,
                            repo: com.familyhub.app.data.remote.RecordRepository, uid: String) {
