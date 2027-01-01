@@ -42,7 +42,7 @@ try{
     assert.equal(times.length,2*fps,step+' pictures');times.forEach((t,i)=>assert.ok(Math.abs(t-times[0]-i/fps)<.0015,step+' picture '+i+' at '+t));assert.ok(Math.abs(Number(seen.format.duration)-2)<.08,step+' lasts '+seen.format.duration);
     // The right moment: compared with the original's own pictures, at most one of them off.
     const own=greys(f(clip)),mine=greys(file),rate=own.length/2;let worst=0;mine.forEach((g,i)=>{const at=i/fps*rate,near=[Math.floor(at)-1,Math.floor(at),Math.floor(at)+1].filter(k=>own[k]!==undefined).map(k=>own[k]);worst=Math.max(worst,Math.min(...near)-g,g-Math.max(...near));});
-    console.log('INFO',name,step,video.codec_name,size.join(' x '),times.length+' pictures, brightness off by at most',worst.toFixed(1));assert.ok(worst<2.5,step+': other moments '+worst);
+    console.log('INFO',name,step,video.codec_name,size.join(' x '),times.length+' pictures, brightness off by at most',worst.toFixed(1));if(worst>=2.5)console.log('INFO',name,step,'original',own.filter((_,i)=>i%5===0).map(v=>v.toFixed(1)).join(' '),'| file',mine.filter((_,i)=>i%5===0).map(v=>v.toFixed(1)).join(' '));assert.ok(worst<2.5,step+': other moments '+worst);
     await page.evaluate(()=>document.querySelector('#exportFormat51').dispatchEvent(new Event('change',{bubbles:true})));
    }
    await page.context().close();assert.deepEqual(errors,[]);if(without)console.log('SKIP',name,'saved file:',without);else assert.equal(saved,cases.length);

@@ -26,10 +26,3 @@ test('W129 a frame survives saving; plain projects keep their version',()=>{
  // A file that claims to be older but holds a frame is refused.
  assert.throws(()=>parseVideoDraft(JSON.stringify({...framed,version:plain.version})));
 });
-
-test('W137 where a half transparent drawing casts a whole shadow, the shadow is asked for weaker',async()=>{
- const canvas=seen=>({getContext:()=>({fillRect(){},getImageData:()=>({data:[0,0,0,seen]})})});
- const fresh=()=>import('../../web/video-overlay.mjs?w137='+Math.random());
- for(const [seen,want] of [[255,.5],[128,1]]){const m=await fresh();assert.equal(m.shadowShare137({globalAlpha:1},()=>{throw Error('not needed');}),1);assert.equal(m.shadowShare137({globalAlpha:.5},()=>canvas(seen)),want);assert.equal(m.shadowShare137({globalAlpha:.25},()=>{throw Error('asked twice');}),want===1?1:.25);}
- assert.equal((await fresh()).shadowShare137({globalAlpha:.5},()=>null),1);
-});

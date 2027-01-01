@@ -8,3 +8,10 @@ export async function openTool(page,tab){
   for(const s of ['#tabs91 [data-tab=media]','#plus121'])if(await shown(s)){await page.locator(s).click();return;}
   await page.locator('#tabs91 [data-tab=more]').click();await page.locator('[data-more=Media]').click();
 }
+// Safari's engine shows a saved video a little lighter than it is stored. The editor stores it
+// darker for that, by toneTable93, so that people see the colours of the preview. A program
+// that reads the file itself meets the stored colours: this turns colours of the preview into them.
+export async function storedTones(page){
+  const table=await page.evaluate(async()=>{const m=await import('./video-offline-export.mjs');return await m.readsLighter93()?[...m.toneTable93()]:null;});
+  return table?values=>values.map(v=>table[Math.max(0,Math.min(255,Math.round(v)))]):values=>values;
+}

@@ -1,6 +1,5 @@
 package com.familyhub.app.ui.health
 
-import com.familyhub.app.ui.common.asciiDigits
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -23,6 +22,7 @@ import com.familyhub.app.core.theme.GlassCard
 import com.familyhub.app.data.remote.Rec
 import com.familyhub.app.health.HealthConnectSync
 import com.familyhub.app.health.HealthMath
+import com.familyhub.app.health.OwnReadings
 import com.familyhub.app.health.StepTracker
 import com.familyhub.app.ui.AppEnv
 import com.familyhub.app.ui.common.ChoiceChips
@@ -52,10 +52,13 @@ private val SleepIndigo = Color(0xFF5E5CE6)
 /** A value from Health Connect, else from what the person typed in; never made up. */
 private data class Reading(val text: String, val source: String)
 
-private fun manualVital(items: List<Rec>, kindStarts: String, since: Long): Pair<Double, Long>? =
-    items.filter { it.str("type") == "vital" && it.str("kind").startsWith(kindStarts) && (it.lng("dateMillis") ?: 0L) >= since }
-        .maxByOrNull { it.lng("dateMillis") ?: 0L }
-        ?.let { r -> r.str("value").asciiDigits().replace(",", ".").substringBefore('/').filter { it.isDigit() || it == '.' }.toDoubleOrNull()?.let { it to (r.lng("dateMillis") ?: 0L) } }
+/** "your log", with the date when the reading is not from today. */
+private fun logged(at: Long, now: Long) = if (dayKey(at) == dayKey(now)) "your log" else "your log, " + formatDate(at)
+
+/** The newest weight in kg from Health Connect or typed in, else the one in the profile (time 0). Every BMI of the person uses this one. */
+internal fun AppEnv.currentWeight(items: List<Rec>, connected: Pair<Double, Long>?, now: Long): Pair<Double, Long>? =
+    listOfNotNull(connected, OwnReadings.latest(items, OwnReadings.Kind.WEIGHT_KG, now)?.let { it.number to it.atMillis }).maxByOrNull { it.second }
+        ?: (userDoc["weightKg"] as? Number)?.toDouble()?.let { it to 0L }
 
 internal fun AppEnv.personalMeasurements(): List<Rec> {
     val otherNames = members.filter { it.uid != uid }.map { it.name }
@@ -81,13 +84,11 @@ fun HealthToday(env: AppEnv, steps: Long?, stepGoal: Int, now: Long, revision: L
 
     // Sleep last night, heart rate, weight and BMI.
     val sleep: Reading? = today.sleepMin?.let { Reading("${it / 60}h ${it % 60}m", "Health Connect") }
-        ?: manualVital(items, "Sleep", now - 2 * DAY_MS)?.let { (h, _) -> Reading("%.1f h".format(h), "your log") }
+        ?: OwnReadings.latest(items, OwnReadings.Kind.SLEEP_HOURS, now, now - 2 * DAY_MS)?.let { Reading("%.1f h".format(it.number), logged(it.atMillis, now)) }
     val heart: Reading? = (today.restingHr ?: today.avgHr)?.let { Reading("$it bpm", if (today.restingHr != null) "resting" else "average") }
-        ?: manualVital(items, "Heart", now - 7 * DAY_MS)?.let { (v, _) -> Reading("${v.toInt()} bpm", "your log") }
+        ?: OwnReadings.latest(items, OwnReadings.Kind.HEART_RATE, now, now - 7 * DAY_MS)?.let { Reading("${it.number.toInt()} bpm", logged(it.atMillis, now)) }
     val hcWeight = remember(env.uid, now, revision) { HealthConnectSync.latestWeight(context, env.uid) }
-    val logged = manualVital(items, "Weight", 0L)
-    val weight: Pair<Double, Long>? = listOfNotNull(hcWeight, logged).maxByOrNull { it.second }
-        ?: (env.userDoc["weightKg"] as? Number)?.toDouble()?.let { it to 0L }
+    val weight = env.currentWeight(items, hcWeight, now)
     val heightCm = (env.userDoc["heightCm"] as? Number)?.toDouble()
     val bmi = com.familyhub.app.health.HealthMath.bmi(heightCm, weight?.first)
 

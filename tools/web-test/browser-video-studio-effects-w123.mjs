@@ -7,9 +7,8 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
-import {openTool} from './studio-tools-w121.mjs';
+import {openTool,storedTones} from './studio-tools-w121.mjs';
 import {selectedEngines} from './video-browser-engines.mjs';
-import {played137} from './played-w137.mjs';
 const {chromium,webkit}=createRequire(import.meta.url)('playwright');
 const web=new URL('../../web/',import.meta.url),temp=await mkdtemp(join(tmpdir(),'sarah-effects-')),clip=join(temp,'scene.mp4');
 const run=(c,a)=>{const r=spawnSync(c,a,{timeout:30000,maxBuffer:64*1024*1024});if(r.error||r.status!==0)throw Error(c+': '+(r.error??r.stderr));return r.stdout;};
@@ -52,23 +51,22 @@ try{
    for(let k=0;k<4;k++){await page.evaluate(k=>document.querySelectorAll('#clips li button')[k].click(),k);await ready();await seek(k+1);await click('#split');await page.waitForFunction(n=>document.querySelectorAll('#clips li').length===n,k+2);await ready();}
    // The same moments without any effect first, in the preview and in a saved file:
    // what is compared is the change each effect makes, not the encoder's own colours.
-   const save=async(n,times)=>{step='save '+n;await click('#export');await page.waitForFunction(()=>document.querySelector('#export-panel').hidden&&!document.querySelector('#download').closest('[hidden]'),null,{timeout:90000}).catch(async()=>{throw Error('not saved: '+await page.locator('#status').textContent());});
-    const [d]=await Promise.all([page.waitForEvent('download'),click('#download')]),file=join(temp,name+n+'.bin');await d.saveAs(file);const raw=run('ffmpeg',['-nostdin','-loglevel','error','-i',file,'-vf','format=gbrp,scale=40:24:flags=area,format=rgb24','-fps_mode','passthrough','-f','rawvideo','-']),size=40*24*3;assert.equal(raw.length,180*size,'every picture');
-    // Each picture as this browser shows it, like the preview it is compared with.
-    const shown={};for(const [i,png] of (await played137(page,times.map(f=>(f+.3)/30))).entries())shown[times[i]]=await small(png);return f=>shown[f];};
+   const save=async n=>{step='save '+n;await click('#export');await page.waitForFunction(()=>document.querySelector('#export-panel').hidden&&!document.querySelector('#download').closest('[hidden]'),null,{timeout:90000}).catch(async()=>{throw Error('not saved: '+await page.locator('#status').textContent());});
+    const [d]=await Promise.all([page.waitForEvent('download'),click('#download')]),file=join(temp,name+n+'.bin');await d.saveAs(file);const raw=run('ffmpeg',['-nostdin','-loglevel','error','-i',file,'-vf','format=gbrp,scale=40:24:flags=area,format=rgb24','-fps_mode','passthrough','-f','rawvideo','-']),size=40*24*3;assert.equal(raw.length,180*size,'every picture');return f=>[...raw.subarray(f*size,(f+1)*size)];};
    // Colours first, then smaller: scaling the video's own planes moves edges.
    // The preview's own picture, made small by the same program as the file's.
-   const small=async(own=null)=>{const png=join(temp,name+'.png');await writeFile(png,own??Buffer.from((await page.evaluate(()=>document.querySelector('#preview').toDataURL('image/png'))).split(',')[1],'base64'));return [...run('ffmpeg',['-nostdin','-loglevel','error','-i',png,'-vf','format=gbrp,scale=40:24:flags=area,format=rgb24','-f','rawvideo','-'])];};
-   const choose=async k=>{await page.evaluate(k=>document.querySelectorAll('#clips li button')[k].click(),k);await ready();},less=(a,b)=>a.map((v,i)=>v-b[i]);
+   const small=async()=>{const url=await page.evaluate(()=>document.querySelector('#preview').toDataURL('image/png')),png=join(temp,name+'.png');await writeFile(png,Buffer.from(url.split(',')[1],'base64'));return [...run('ffmpeg',['-nostdin','-loglevel','error','-i',png,'-vf','format=gbrp,scale=40:24:flags=area,format=rgb24','-f','rawvideo','-'])];};
+   // Colours of the preview are turned into those of the file before both are compared.
+   const stored=saves?await storedTones(page):v=>v,choose=async k=>{await page.evaluate(k=>document.querySelectorAll('#clips li button')[k].click(),k);await ready();},less=(a,b)=>a.map((v,i)=>v-b[i]);
    // An encoder moves flat colours by a shade or two; only what goes past that counts.
    const past=(a,b)=>a.reduce((n,v,i)=>n+Math.max(0,Math.abs(v-b[i])-2),0)/a.length;
-   const bare={};for(let k=0;k<5;k++){await choose(k);await page.locator('[data-effect=""]').evaluate(e=>e.click());await ready();for(const f of [6,17]){await seek(k+(f+.3)/30);bare[k*30+f]=await small();}}
-   const plainFile=saves?await save('plain',Object.keys(bare).map(Number)):null;
+   const bare={};for(let k=0;k<5;k++){await choose(k);await page.locator('[data-effect=""]').evaluate(e=>e.click());await ready();for(const f of [6,17]){await seek(k+(f+.3)/30);bare[k*30+f]=stored(await small());}}
+   const plainFile=saves?await save('plain'):null;
    for(const [n,round] of rounds.entries()){const want=[];
     for(const [k,[id,amount]] of round.entries()){step='file '+id;await choose(k);await page.locator('[data-effect='+id+']').evaluate(e=>e.click());await ready();await slide('#effectStrength123',amount*100,['input','change']);await ready();
-     for(const f of [6,17]){await seek(k+(f+.3)/30);want.push([k*30+f,id,await small()]);}}
+     for(const f of [6,17]){await seek(k+(f+.3)/30);want.push([k*30+f,id,stored(await small())]);}}
     if(!saves)continue;
-    const file=await save(n,want.map(w=>w[0]));
+    const file=await save(n);
     for(const [f,id,wanted] of want){const seen=less(wanted,bare[f]),got=less(file(f),plainFile(f)),size=past(wanted,bare[f]),own=past(seen,got);console.log('INFO',name,id,'picture',f,'changes the preview by',size.toFixed(2),'; the file differs from that by',own.toFixed(2));assert.ok(size>.3&&own<size*.15,id+' picture '+f+' is the same in the file: '+own+' of '+size);}
    }
    step='all';await page.locator('#effectAll123').click();await ready();const names=await page.evaluate(async()=>{const out=[];for(const b of document.querySelectorAll('#clips li button')){b.click();await new Promise(r=>setTimeout(r,700));out.push(document.querySelector('[data-effect][aria-pressed=true]').dataset.effect);}return out;});assert.deepEqual(new Set(names).size,1,names.join());

@@ -1,6 +1,7 @@
 // W129: how an overlay is framed: a crop, a shape, a border and a shadow. The same
 // drawing serves the preview and the saved video. An overlay without a frame keeps
 // no trace of it, so older projects stay as they were.
+import {shadowPart137} from './video-text-styles.mjs';
 export const SHAPES129=Object.freeze([['rect','Rectangle'],['round','Rounded'],['circle','Circle']]);
 export const FRAME129=Object.freeze({shape:'rect',left:0,right:0,top:0,bottom:0,border:0,color:'#ffffff',shadow:0});
 const KEYS=Object.keys(FRAME129),EDGES=['left','right','top','bottom'];
@@ -29,20 +30,12 @@ function outline(ctx,shape,w,h,inset){
   const r=Math.max(0,Math.min(w,h)*.14-inset);
   ctx.moveTo(x+r,y);ctx.lineTo(x+a-r,y);ctx.arcTo(x+a,y,x+a,y+r,r);ctx.lineTo(x+a,y+b-r);ctx.arcTo(x+a,y+b,x+a-r,y+b,r);ctx.lineTo(x+r,y+b);ctx.arcTo(x,y+b,x,y+b-r,r);ctx.lineTo(x,y+r);ctx.arcTo(x,y,x+r,y,r);ctx.closePath();
 }
-// W137: how strong a shadow has to be asked for. By the rules a half transparent drawing
-// casts half a shadow; Safari on Apple devices casts a whole one. Looked up once.
-let whole137=null;
-export function shadowShare137(ctx,make=()=>globalThis.document?.createElement?.('canvas')){
-  if(ctx.globalAlpha>=1)return 1;
-  if(whole137===null){whole137=false;try{const c=make();if(c){c.width=24;c.height=8;const g=c.getContext('2d',{willReadFrequently:true});g.globalAlpha=.5;g.shadowColor='#000';g.shadowOffsetX=12;g.fillRect(0,0,8,8);whole137=g.getImageData(16,4,1,1).data[3]>190;c.width=c.height=1;}}catch{}}
-  return whole137?ctx.globalAlpha:1;
-}
 // Draws around the middle of the overlay; the caller has moved and turned the canvas.
 export function drawFrame129(ctx,bitmap,g,frame){
   const w=g.width,h=g.height,c=g.crop,short=Math.min(w,h),line=frame.border*short;
   if(frame.shadow){
     // Shadow blur is counted in the canvas's own pixels.
-    ctx.save();ctx.shadowColor='rgba(0,0,0,'+((.35+.4*frame.shadow)*shadowShare137(ctx)).toFixed(3)+')';ctx.shadowBlur=short*(.05+.13*frame.shadow);ctx.shadowOffsetY=short*.05*frame.shadow;
+    ctx.save();ctx.shadowColor='rgba(0,0,0,'+((.35+.4*frame.shadow)*shadowPart137(ctx)).toFixed(3)+')';ctx.shadowBlur=short*(.05+.13*frame.shadow);ctx.shadowOffsetY=short*.05*frame.shadow;
     // A picture with see-through parts, such as a sticker, casts its own shape.
     if(frame.shape==='rect'&&!frame.border){ctx.drawImage(bitmap,c.x*bitmap.width,c.y*bitmap.height,c.w*bitmap.width,c.h*bitmap.height,-w/2,-h/2,w,h);ctx.restore();return;}
     // Only the shadow: what casts it stands beside the canvas, so nothing dark

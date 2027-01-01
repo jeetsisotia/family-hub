@@ -108,12 +108,12 @@ fun AssistantScreen(env: AppEnv, autoAsk: String? = null, startVoice: Boolean = 
             messages.add(ChatMsg(true, q, aiText = health.rest.ifBlank { null }))
             if (health.actions.isNotEmpty() || health.notUnderstood.isNotEmpty()) {
                 val reply = buildString {
-                    if (health.actions.isNotEmpty()) append("Saved on your phone only, never sent to the AI. Tap Add to confirm:")
+                    if (health.actions.isNotEmpty()) append("Read on this phone, not sent to the AI. Check it, then tap Add to save it for you only:")
                     if (health.notUnderstood.isNotEmpty()) {
                         if (isNotEmpty()) append("\n\n")
                         append(
-                            "I couldn't read \"" + health.notUnderstood.joinToString("; ") + "\". Health details stay on your phone, " +
-                                "so try a short form like \"period started today, heavy flow\", \"weight 63.5 kg\", \"BP 120/80\", " +
+                            "I did not add anything for \"" + health.notUnderstood.joinToString("; ") + "\". It was not sent to the AI. To write something down, " +
+                                "try a short form like \"period started today, heavy flow\", \"weight 63.5 kg\", \"BP 120/80\", \"sugar fasting 98\", " +
                                 "\"walked 30 minutes\" or \"2 glasses of water\"."
                         )
                     }
