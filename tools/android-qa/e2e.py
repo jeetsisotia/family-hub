@@ -2416,6 +2416,33 @@ def food_by_hand(c):
         wipe()
 
 
+def macros(c):
+    """Protein, carbs and fat of today's meals: unknown is said and not counted as zero; typed for one meal, beside an own target."""
+    now = int(time.time() * 1000); rows = {"qa_macro_a": ("QA dal", {"proteinG": 12.5, "carbsG": 40, "fatG": 3}), "qa_macro_b": ("QA roti", {})}
+    path = lambda i: f"users/{UID}/items/{i}"
+    row = lambda i: next((d for d in c.db("items", "private") if d["_id"] == i), {})
+    try:
+        for i, (title, more) in rows.items():
+            if c.rest("PATCH", path(i), {"type": "food", "title": title, "meal": "Lunch", "kcal": 200, "kcalText": "200 kcal", "dateMillis": now, "memberUid": UID, "visibility": "Only me",
+                                         "isDeleted": False, "createdByUid": UID, "createdAt": now, "updatedAt": now, **more}) != 200:
+                raise Fail("harness: could not seed the meals")
+        c.launch("food", extra=AUTH + LIVE_MODULES); s, hits = c.find_scrolling("Protein: 12.5 g, not known for 1 meal", swipes=6)
+        if not hits:
+            raise Fail("the protein of today is not shown, or the unknown meal is not named", s)
+        c.tap("Show the meals", exact=True, wait=2); c.tap_scrolling("Values of QA roti", swipes=4, wait=2)
+        c.fill("Protein (g)", "6"); c.fill("Carbs (g)", "30"); c.tap("Save", exact=True, wait=3)
+        wait_until(lambda: float(row("qa_macro_b").get("proteinG") or 0) == 6, 20, "the typed protein was not saved", c)
+        d = row("qa_macro_b")
+        if float(d.get("carbsG") or 0) != 30 or d.get("fatG") is not None or float(d.get("kcal") or 0) != 200 or d.get("title") != "QA roti":
+            raise Fail(f"saved something else, or changed the meal: {d}")
+        c.expect("Protein: 18.5 g"); c.expect("Fat: 3 g, not known for 1 meal"); c.step("typed for one meal; the fat left empty stays unknown")
+        c.tap("My targets", exact=True, wait=2); c.fill("Protein (g)", "60"); c.tap("Save", exact=True, wait=2)
+        c.expect("Protein: 18.5 g of 60 g"); c.snap("macros"); c.step("beside the own target")
+        c.tap("My targets", exact=True, wait=2); c.fill("Protein (g)", "", clear=True); c.tap("Save", exact=True, wait=2)
+    finally:
+        for i in rows: c.rest("DELETE", path(i))
+
+
 def repeat_edit(c):
     """One day of a daily reminder: ticked, skipped, brought back, changed; then changed from a day on, which adds one continuation."""
     import datetime
@@ -3470,6 +3497,7 @@ FIXTURES = [
     ("fixture_route", "Health", route_recorded),
     ("fixture_food_barcode", "Health", food_barcode),
     ("fixture_food_by_hand", "Health", food_by_hand),
+    ("fixture_macros", "Health", macros),
     ("fixture_repeat_edit", "Life", repeat_edit),
     ("fixture_icon_shortcuts", "Life", icon_shortcuts),
     ("fixture_fuel_log", "Life", fuel_log),

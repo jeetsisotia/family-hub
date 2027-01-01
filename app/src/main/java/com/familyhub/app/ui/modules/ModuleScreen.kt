@@ -985,8 +985,8 @@ private fun ModuleHeader(
         "tax" -> com.familyhub.app.ui.money.TaxYearCard(records)
         "claim" -> com.familyhub.app.ui.money.ClaimCards(records, onFields)
         "food" -> {
-          if (canAdd) com.familyhub.app.ui.health.FoodBarcodeButton { title, meal, kcal, notes ->
-              onAdd(mapOf("title" to title, "meal" to meal, "kcal" to kcal?.toDouble(), "notes" to notes,
+          if (canAdd) com.familyhub.app.ui.health.FoodBarcodeButton { title, meal, kcal, notes, macros ->
+              onAdd(mapOf("title" to title, "meal" to meal, "kcal" to kcal?.toDouble(), "notes" to notes) + macros.fields().filterValues { it != null } + mapOf(
                   "dateMillis" to java.time.LocalDate.now().atTime(12, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli(),
                   // Only the person's own, like the form's starting choice.
                   "visibility" to VIS_PRIVATE))
@@ -1002,6 +1002,8 @@ private fun ModuleHeader(
                     (if (s.todayWithoutKcal > 0) " (${s.todayWithoutKcal} item" + (if (s.todayWithoutKcal == 1) "" else "s") + " today without calories)" else "") +
                     ". Not medical or diet advice."
             )
+            val zone = java.time.ZoneId.systemDefault(); val today = java.time.LocalDate.now(zone)
+            com.familyhub.app.ui.health.MacrosCard(records.filter { r -> isOwn(r) && r.lng("dateMillis")?.let { java.time.Instant.ofEpochMilli(it).atZone(zone).toLocalDate() } == today }, canAdd, onFields)
           }
         }
         "medicine" -> if (records.isNotEmpty()) {
