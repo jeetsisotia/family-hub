@@ -48,6 +48,7 @@ internal fun HealthDayDialog(env: AppEnv, records: List<Rec>, first: LocalDate, 
             read.avgHr?.let { "Average heart rate: $it" },
         )
     }
+    val hours = remember(env.uid, date, revision) { StepTracker.hours(context, env.uid, date)?.takeIf { it.known > 0 } }
     // A new state for each day, so the glasses of another day are never shown under this one.
     val water = remember(env.uid, date) { mutableStateOf<StepTracker.WaterDays?>(null) }
     LaunchedEffect(env.uid, date) { water.value = StepTracker.waterOn(context, env.uid, listOf(date)) }
@@ -66,6 +67,7 @@ internal fun HealthDayDialog(env: AppEnv, records: List<Rec>, first: LocalDate, 
                 (listOf(HealthDay.Section("Activity", body)).filter { it.lines.isNotEmpty() } + day.sections).forEach { s ->
                     Text(s.title, fontWeight = FontWeight.SemiBold)
                     s.lines.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                    if (s.title == "Activity" && hours != null) StepHours(hours)
                 }
                 if (body.isEmpty() && day.sections.isEmpty() && water.value != null) Text("Nothing recorded on this day.")
                 if (water.value?.complete == false) Text("Water could only be read from this phone just now.", style = MaterialTheme.typography.bodySmall)
@@ -78,4 +80,22 @@ internal fun HealthDayDialog(env: AppEnv, records: List<Rec>, first: LocalDate, 
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } }
     )
+}
+
+/** Steps by hour as this phone counted them. Steps of a watch come as one number for the day, so they are not in the chart. */
+@Composable
+private fun StepHours(day: com.familyhub.app.health.HourlySteps.Day) {
+    val number = NumberFormat.getIntegerInstance()
+    val clock = DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT)
+    fun span(h: Int) = java.time.LocalTime.of(h, 0).format(clock) + " to " + java.time.LocalTime.of((h + 1) % 24, 0).format(clock)
+    Text("Steps by hour", fontWeight = FontWeight.SemiBold)
+    com.familyhub.app.ui.money.BarChart(
+        labels = List(24) { if (it % 6 == 0) it.toString() else "" }, values = day.hours.map { it.toDouble() }, selected = day.busiest,
+        height = 96.dp, color = MaterialTheme.colorScheme.primary,
+        pointDescription = { "${span(it)}: ${number.format(day.hours[it])} steps" }, valueLabel = { "" }
+    )
+    day.busiest?.let { Text("Most steps: ${span(it)}, ${number.format(day.hours[it])}", style = MaterialTheme.typography.bodyMedium) }
+    Text("Steps in ${day.walked} ${if (day.walked == 1) "hour" else "hours"} of the day.", style = MaterialTheme.typography.bodyMedium)
+    if (day.unknown > 0) Text("${number.format(day.unknown)} steps without a known hour: the phone was not counting all the time.", style = MaterialTheme.typography.bodySmall)
+    Text("Counted by this phone only, so it can be less than the day's total.", style = MaterialTheme.typography.bodySmall)
 }

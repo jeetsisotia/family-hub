@@ -35,6 +35,7 @@ object StepTracker {
     private const val KEY_LAST = "lastCounter"
     private const val KEY_DAY = "day"
     private const val KEY_HISTORY = "history"
+    private const val KEY_HOURS = "hours"
     private const val KEY_FAMILIES = "familyIds"
     private const val KEY_WATER_GOAL = "waterGoal"
     private const val KEY_IN_BAR = "showInBar"
@@ -241,11 +242,26 @@ object StepTracker {
         if (delta > 0) hist.put(day.key, hist.optLong(day.key) + delta)
         val keys = hist.keys().asSequence().toList().sorted()
         keys.dropLast(366).forEach { hist.remove(it) }
+        val hours = json(p, KEY_HOURS)
+        if (delta > 0 && previous != null) {
+            val at = System.currentTimeMillis() - age / 1_000_000
+            val apart = (eventNanos - previous.elapsedNanos) / 1_000_000
+            fun hour(t: Long) = java.time.Instant.ofEpochMilli(t).atZone(day.zone).hour
+            hours.put(day.key, HourlySteps.text(HourlySteps.add(HourlySteps.parse(hours.optString(day.key)), HourlySteps.hourOf(hour(at - apart), hour(at), apart), delta)))
+        }
+        hours.keys().asSequence().toList().sorted().dropLast(HourlySteps.KEEP_DAYS).forEach { hours.remove(it) }
         p.edit().putLong(KEY_LAST, counter).putLong("sensorAt", eventNanos)
             .putInt("sensorBoot", boot).putString("sensorZone", day.zone.id)
-            .putString(KEY_DAY, day.key).putString(KEY_HISTORY, hist.toString()).apply()
+            .putString(KEY_DAY, day.key).putString(KEY_HISTORY, hist.toString())
+            .putString(KEY_HOURS, hours.toString()).apply()
         publish(ctx, session.uid)
     }
+
+    /** The hours of [day] as this phone counted them for [uid]; null = this phone kept none for that day. */
+    @Synchronized
+    internal fun hours(ctx: Context, uid: String, day: java.time.LocalDate): HourlySteps.Day? =
+        if (session(ctx)?.uid != uid) null
+        else HourlySteps.parse(json(accountPrefs(ctx, uid), KEY_HOURS).optString(DailySteps.Day(day, ZoneId.systemDefault()).key))
 
     private fun publish(ctx: Context, uid: String) {
         val day = DailySteps.day(System.currentTimeMillis(), ZoneId.systemDefault())

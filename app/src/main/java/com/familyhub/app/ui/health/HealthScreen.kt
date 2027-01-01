@@ -279,6 +279,7 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
     val access by com.familyhub.app.family.AccessState.flow.collectAsState()
     // Packs that are past or near the date the person copied from them, including as-needed medicines, which have no dose row above.
     val activeMeds = meds.filter { it["isDeleted"] != true && com.familyhub.app.health.MedicineModel.isActive(it) }
+    val doseHistory = remember(items, zone, today) { com.familyhub.app.health.DoseHistory.build(items, zone, now) }
     val expiring = activeMeds.flatMap { m -> com.familyhub.app.health.MedicinePacks.warnings(m, todayDate).map { Triple(m.str("title"), it.expiry, it.text) } }
     val labLines = remember(items, zone) { com.familyhub.app.health.labs.LabRecords.lines(items, zone) }
 
@@ -656,6 +657,8 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                 }
             }
 
+            if (doseHistory.isNotEmpty()) item { DoseHistoryCard(doseHistory) }
+
             if (activeMeds.isNotEmpty()) item { MedicinePacksCard(env, activeMeds) }
 
             // Period
@@ -793,6 +796,7 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                 }
             }
 
+            item { VisitCard(env, items, zone, now) }
             item { HealthSummaryCard(env, items, zone) }
 
             // Family health comparison (only what each person chose to share)

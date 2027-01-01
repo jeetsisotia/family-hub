@@ -706,6 +706,21 @@ class MainActivity : FragmentActivity() {
                                                 }
                                             }
                                         },
+                                        onHandOver = { memberUid ->
+                                            val name = members.firstOrNull { it.uid == memberUid }?.name.orEmpty().ifBlank { "This member" }
+                                            scope.launch {
+                                                try {
+                                                    familyRepository.transferOwnership(activeFamilyId, uid, memberUid)
+                                                    Toast.makeText(context, "$name is now the family owner. You are a family manager.", Toast.LENGTH_LONG).show()
+                                                } catch (e: kotlinx.coroutines.CancellationException) {
+                                                    throw e
+                                                } catch (e: IllegalStateException) {
+                                                    Toast.makeText(context, "Not handed over. ${e.message}", Toast.LENGTH_LONG).show()
+                                                } catch (e: Exception) {
+                                                    Toast.makeText(context, "Not handed over. Check your connection and try again.", Toast.LENGTH_LONG).show()
+                                                }
+                                            }
+                                        },
                                         onSetAccess = { memberUid, perms ->
                                             scope.launch {
                                                 try {

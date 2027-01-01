@@ -23,7 +23,9 @@ object ReminderGateway {
         val repeating = recs.filter { com.familyhub.app.ui.modules.repeatingReminder(it) }.map { it.str("id") }.toSet()
         val rems = recs.map { // A repeating reminder counts from its next day: its first date being long past does not make it old or overdue.
             ActionIntent.Rem(it.str("id"), it.str("title"), it.str("category"),
-                it.lng("dateMillis")?.let { d -> com.familyhub.app.ui.modules.nextOccurrenceOf(it, d, it.str("repeat"), now) }, it["done"] == true) }
+                it.lng("dateMillis")?.let { d -> com.familyhub.app.ui.modules.nextOccurrenceOf(it, d, it.str("repeat"), now)
+                    // Its day has passed only when the day is over: one due today is not overdue from noon on.
+                    .let { n -> if (it.str("id") in repeating) com.familyhub.app.work.ReminderRules.atTime(n, 23, 59) else n } }, it["done"] == true) }
         val picked = ActionIntent.select(ask, rems, now).filter { ask.verb != ActionIntent.Verb.MARK_DONE || !it.done && it.id !in repeating }
         val what = buildString {
             if (ask.keywords.isNotEmpty()) append(ask.keywords.joinToString(" / ") + " ")
