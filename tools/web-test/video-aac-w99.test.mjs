@@ -28,12 +28,12 @@ test('W99 own AAC: broken samples, wrong rates and a cancel never give a file',a
  assert.throws(()=>new AacEncoder99(1000),/bit rate/);
  const stop=new AbortController();stop.abort();await assert.rejects(encodeAac99(mix(n,song),n,{...opts,signal:stop.signal}),{name:'AbortError'});
 });
-test('W99 own AAC: used only for MP4 and only where the browser has no sound encoder',async()=>{
+test('W99 own AAC: used only for MP4, where the browser has no AAC encoder (W144: or says no to it, as Chrome 113 on Android)',async()=>{
  const plan={duration:1,fps:30,width:320,height:180,audioBitrate:128000,videoBitrate:1e6,offlineAudio53:true},had=globalThis.VideoEncoder;
  globalThis.VideoEncoder=function(){};
  try{
   assert.equal((await supportedAudioEncoder53(plan,'mp4')).own99,true);assert.equal(await supportedAudioEncoder53(plan,'webm'),null);
-  const no={isConfigSupported:async()=>({supported:false})};assert.equal(await supportedAudioEncoder53(plan,'mp4',no),null,'a browser that says no is believed');
+  const no={isConfigSupported:async()=>({supported:false})};assert.equal((await supportedAudioEncoder53(plan,'mp4',no)).own99,true);assert.equal(await supportedAudioEncoder53(plan,'webm',no),null);
   const audio=await encodeAudio53(plan,mix(48000,song),{format:'mp4'});
   assert.equal(audio.own99,true);assert.equal(audio.priming,1024);assert.equal(audio.samples,48000);assert.ok(audio.padding>=0&&audio.padding<1024);
  }finally{if(had)globalThis.VideoEncoder=had;else delete globalThis.VideoEncoder;}

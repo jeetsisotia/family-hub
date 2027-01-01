@@ -335,11 +335,14 @@ function drawFrame(video,dest,clip,transition=null,skipDissolve=false) {
     if(clip.effects42)drawEffectsBase(ctx,dest,video,clip);else{
     if(canColour)ctx.filter=gradeFilter(clip.grade);
     else if(!canTone&&BASIC_KEYS.some(k=>clip.grade[k]))throw new Error('Basic colour filters are unavailable in this browser.');
+    const quick=live&&typeof toneReady144==='function'&&(!player.paused||sliderLive108())&&!(typeof picture93!=='undefined'&&(picture93.small&&picture93.small<=480||player.paused&&picture93.tired))&&TONE_KEYS.some(k=>clip.grade[k])&&toneReady144(clip);
     const whole=!!clip.framing&&drawBackdrop93(ctx,video,clip,dest.width,dest.height),place=editorCore.clipFit93(clip,video.videoWidth,video.videoHeight,dest.width,dest.height),{width:w,height:h,left,top}=place;
-    {const crop=editorCore.clipCrop93(clip,video.currentTime,video.videoWidth,video.videoHeight,dest.width,dest.height);ctx.drawImage(video,crop.x,crop.y,crop.width,crop.height,left,top,w,h);}
+    const crop=editorCore.clipCrop93(clip,video.currentTime,video.videoWidth,video.videoHeight,dest.width,dest.height),toned=quick?toneGpuDraw144(video,crop,w,h,clip.grade):null;
+    if(!toned)ctx.drawImage(video,crop.x,crop.y,crop.width,crop.height,left,top,w,h);
     if(canColour)ctx.filter='none';
+    if(toned)ctx.drawImage(toned,left,top,w,h);
     const basic=!canColour&&BASIC_KEYS.some(k=>clip.grade[k]);
-    if(basic||clip.advancedGrade||TONE_KEYS.some(k=>clip.grade[k])){
+    if(!toned&&(basic||clip.advancedGrade||TONE_KEYS.some(k=>clip.grade[k]))){
       if(!canTone)throw new Error('Manual tone processing is unavailable in this browser.');
       const area=whole?[0,0,dest.width,dest.height]:[left,top,w,h],image=ctx.getImageData(...area);if(basic)editorCore.applyBasic92(image.data,clip.grade);applyTone(image.data,clip.grade);
       if(clip.advancedGrade)editorCore.applyAdvancedGrade(image.data,image.width,image.height,clip.advancedGrade);
@@ -364,7 +367,7 @@ function drawFrame(video,dest,clip,transition=null,skipDissolve=false) {
         if(clip.textCues)shownText=editorCore.trackedEffectsClip(shownText,video.currentTime,video.videoWidth,video.videoHeight,dest.width,dest.height);
       }
     }
-    const overlays=()=>{if(clip.visualLayers&&(composite?.overlayOpacity??1)>0)drawVisualLayers(ctx,dest.width,dest.height,layerClip,video.currentTime,composite?.overlayOpacity??1);};
+    const overlays=()=>{if(clip.visualLayers&&((composite?.overlayOpacity??1)>0||clip.visualLayers.some(l=>l.hide135)))drawVisualLayers(ctx,dest.width,dest.height,layerClip,video.currentTime,composite?.overlayOpacity??1);};
     let titleHits=[];const titles=()=>{drawTitle(ctx,dest.width,dest.height,clip);if(shownText.textCues)titleHits=drawTimedText(ctx,dest.width,dest.height,shownText,video.currentTime,'title');};
     if(composite?.order==='titles-first'){titles();overlays();}else{overlays();titles();}
     if(composite?.finish==='graphics')drawFinish();
@@ -375,6 +378,63 @@ function drawFrame(video,dest,clip,transition=null,skipDissolve=false) {
   return true;
 }
 
+// W144: the light and colour sliders by the graphics chip, for the playing preview only.
+// The main processor managed 480 pixels across, which is blurred on a phone with a sharp
+// screen. Same formulas as applyBasic92 and applyTone, one step of 255 apart at most;
+// what stands still and what is saved is drawn as before. Without WebGL: null.
+let toneGpu144=null,toneGpuFailed144=false;
+function createToneGpu144(){
+  const surface=document.createElement('canvas'),gl=surface.getContext('webgl',{alpha:false,preserveDrawingBuffer:true,premultipliedAlpha:false,antialias:false});
+  if(!gl||gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER,gl.HIGH_FLOAT)?.precision<23)throw new Error('WebGL unavailable');
+  const sources=[[gl.VERTEX_SHADER,'attribute vec2 pos; varying vec2 uv; void main(){uv=pos*.5+.5;gl_Position=vec4(pos,0.,1.);}'],[gl.FRAGMENT_SHADER,`precision highp float;
+    varying vec2 uv; uniform sampler2D frame; uniform vec4 basic,light,colour;
+    float srgb(float v){return v<=.0031308?12.92*v:1.055*pow(v,1./2.4)-.055;}
+    float linear(float v){return v<=.04045?v/12.92:pow((v+.055)/1.055,2.4);}
+    float one(float v){return 255.*srgb(min(1.,linear(v/255.)*light.w));}
+    float plain(float v){return clamp(floor((min(255.,floor(v*basic.x+.0005))-127.5)*basic.y+127.5+.0005),0.,255.);}
+    float top(vec3 c){return max(max(c.r,c.g),c.b);}
+    void main(){
+      vec3 c=floor(texture2D(frame,uv).rgb*255.+.5);
+      if(basic.w>.5){c=vec3(plain(c.r),plain(c.g),plain(c.b));c=floor(clamp(vec3(dot(c,vec3(.213,.715,.072))*(1.-basic.z))+c*basic.z,0.,255.)+.5);}
+      c=vec3(one(c.r),one(c.g),one(c.b));
+      float y=dot(c,vec3(.2126,.7152,.0722))/255.,z=1.-y,y2=y*y,z2=z*z;
+      float d=light.x*4.*y*z*z2+light.y*4.*y*y2*z+light.z*y2*y2+colour.x*z2*z2,k=4.*y*z;
+      c=clamp(c+vec3(d)+k*vec3(colour.y+colour.z*.5,-colour.z,-colour.y+colour.z*.5),0.,255.);
+      float l=dot(c,vec3(.2126,.7152,.0722)),hi=top(c),lo=min(min(c.r,c.g),c.b),s=1.+colour.w;
+      if(colour.w>0.)s=1.+colour.w*(1.-(hi>0.?(hi-lo)/hi:0.));
+      gl_FragColor=vec4(floor(clamp(vec3(l)+(c-l)*s,0.,255.)+.5)/255.,1.);
+    }`]],program=gl.createProgram();
+  for(const [type,text] of sources){const s=gl.createShader(type);gl.shaderSource(s,text);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw new Error('Tone shader failed.');gl.attachShader(program,s);}
+  gl.linkProgram(program);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw new Error('Tone shader link failed.');
+  gl.useProgram(program);gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
+  const pos=gl.getAttribLocation(program,'pos');gl.enableVertexAttribArray(pos);gl.vertexAttribPointer(pos,2,gl.FLOAT,false,0,0);
+  gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());for(const [key,value] of [[gl.TEXTURE_MIN_FILTER,gl.NEAREST],[gl.TEXTURE_MAG_FILTER,gl.NEAREST],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,key,value);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL,gl.NONE);gl.disable(gl.DITHER);
+  return {surface,gl,picture:document.createElement('canvas'),at:Object.fromEntries(['basic','light','colour'].map(k=>[k,gl.getUniformLocation(program,k)]))};
+}
+// Whether a graphics chip can be used here at all. Some browsers answer without one.
+function chip144(){
+  if(toneGpuFailed144)return false;
+  try{toneGpu144??=createToneGpu144();return !toneGpu144.gl.isContextLost();}catch{toneGpuFailed144=true;return false;}
+}
+// Whether the chip can do all the colours of this clip by itself.
+function toneReady144(clip){
+  if(toneGpuFailed144||clip.advancedGrade||clip.effects42||clip.framing?.mode==='blur')return false;
+  return chip144();
+}
+function toneGpuDraw144(source,crop,w,h,g){
+  try{
+    const {surface,gl,picture,at}=toneGpu144,pw=Math.max(1,Math.round(w)),ph=Math.max(1,Math.round(h)),step=v=>Math.round((1+v/100)*100)/100;
+    for(const c of [surface,picture]){if(c.width!==pw)c.width=pw;if(c.height!==ph)c.height=ph;}
+    const x=picture.getContext('2d');if(canColour)x.filter=gradeFilter(g);x.drawImage(source,crop.x,crop.y,crop.width,crop.height,0,0,pw,ph);if(canColour)x.filter='none';
+    gl.viewport(0,0,pw,ph);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,picture);
+    gl.uniform4f(at.basic,step(g.brightness),step(g.contrast),step(g.saturation),!canColour&&BASIC_KEYS.some(k=>g[k])?1:0);
+    gl.uniform4f(at.light,g.shadows*.45,g.highlights*.45,g.whites*.4,2**(g.exposure/50));
+    gl.uniform4f(at.colour,g.blacks*.4,g.warmth*.35,g.tint*.25,g.vibrance/100);
+    gl.drawArrays(gl.TRIANGLE_STRIP,0,4);if(gl.getError()!==gl.NO_ERROR||gl.isContextLost())throw new Error('Tone drawing failed.');
+    return surface;
+  }catch{toneGpuFailed144=true;toneGpu144=null;previewFrameOwner=null;return null;}
+}
 // W49 GPU pass renders the opaque composed base, with the same mask and
 // per-layer byte rounding as the CPU path. Comparison is preview-only.
 let colorGpu49=null,colorGpuFailed49=false,colorBackend49='Not used';
@@ -647,9 +707,12 @@ function drawVisualLayers(ctx,width,height,clip,time,opacityFactor=1){
     const live=moving&&typeof liveLayers95!=='undefined'?liveLayers95?.shown.get(layer.id):null,bitmap=live??(moving?item?.frames?.[index]:item?.bitmap);
     const size=moving?editorCore.movingLayerFrameSize(layer.source):layer.source;
     if(!bitmap||!live&&(bitmap.width!==size.width||bitmap.height!==size.height))throw new Error('A visual overlay source is missing. Relink the original media.');
-    const animated=layer.motion?editorCore.animatedVisualLayer(layer,t,clipSpeed(clip)):layer;
-    if(animated.opacity<=0)continue;
+    const animated=layer.motion||layer.path131?editorCore.animatedVisualLayer(layer,t,clipSpeed(clip)):layer;
+    if(animated.opacity<=0&&!layer.hide135)continue;
     const g=editorCore.visualLayerGeometry(animated,width,height);
+    // A hidden area covers fully as long as its overlay is there, whatever its opacity says.
+    if(layer.hide135){editorCore.drawHide135(ctx,g,layer.hide135,layer.frame129,width,height);continue;}
+    if(opacityFactor<=0)continue;
     ctx.save();
     try{ctx.globalAlpha=animated.opacity*opacityFactor;ctx.translate(g.x,g.y);ctx.rotate(g.radians);if(g.crop)editorCore.drawFrame129(ctx,bitmap,g,layer.frame129);else ctx.drawImage(bitmap,-g.width/2,-g.height/2,g.width,g.height);}
     finally{ctx.restore();}
@@ -749,6 +812,20 @@ function settle93(again=0){
     step99();grow138();
   },180);
 }
+// W144: how large the picture may be while it plays, where the chip does the colours or none
+// are needed. 0: the older, smaller sizes, also wherever there is no chip. A phone that is too slow steps down by itself.
+function playing144(p){
+  if(typeof previewQuality66==='undefined'||previewQuality66==='eco'||typeof toneReady144!=='function'||!chip144())return 0;
+  return p.clips.every(c=>!c.effects42&&!c.advancedGrade&&(!TONE_KEYS.some(k=>c.grade[k])||toneReady144(c)))?960:0;
+}
+// The same under a moving slider: larger only where the chip really draws what is being
+// chosen, which the saved clip does not show yet. 0: the older, smaller sizes.
+function sliding144(p,slider){
+  const d=slider.candidate,low=typeof picture93!=='undefined'&&(picture93.tired||picture93.small&&picture93.small<=480);
+  if(slider.advanced||low||typeof toneReady144!=='function'||typeof playing144!=='function')return 0;
+  if(!canColour&&!TONE_KEYS.some(k=>d.grade[k])&&BASIC_KEYS.some(k=>d.grade[k]))return 0;
+  return toneReady144(d)&&playing144({clips:p.clips.map(c=>c===slider.clip?d:c)})?640:0;
+}
 function previewLowEdge93(p){
   const base=p.clips.some(clip=>TONE_KEYS.some(k=>clip.grade[k]))?480:editorCore.restorationPreviewEdge?.(p)??960;
   return typeof previewQualityEdge66==='function'?previewQualityEdge66(base):base;
@@ -783,13 +860,13 @@ function resizePreview(c){
   if(slider){
     // Interactive grading is bounded independently of the selected export and
     // resting preview quality. Recompute the normal size after release/cancel.
-    previewFrameSize=projectFrameSize(p,c,Math.min(previewLowEdge93(p),slider.advanced?360:480));
+    previewFrameSize=projectFrameSize(p,c,(typeof sliding144==='function'?sliding144(p,slider):0)||Math.min(previewLowEdge93(p),slider.advanced?360:480));
     previewFrameOwner=null;if(keen)sharp93.frame=false;
   }else if(p!==previewFrameOwner||sharp||keen&&sharp93.frame){
     const base=p.clips.some(clip=>TONE_KEYS.some(k=>clip.grade[k]))?480:editorCore.restorationPreviewEdge?.(p)??960;
     const edge=typeof previewQualityEdge66==='function'?previewQualityEdge66(base):base;
-    const small=!sharp&&typeof picture93!=='undefined'&&!player.paused&&picture93.small||edge;
-    previewFrameSize=sharp?previewSize93(p,c,edge):projectFrameSize(p,c,Math.min(edge,small));
+    const small=!sharp&&typeof picture93!=='undefined'&&!player.paused&&picture93.small||edge,wide=!sharp&&typeof playing144==='function'&&!player.paused?playing144(p):0;
+    previewFrameSize=sharp?previewSize93(p,c,edge):projectFrameSize(p,c,wide?Math.min(wide,picture93.small||wide):Math.min(edge,small));
     previewFrameOwner=p;if(keen)sharp93.frame=sharp;
   }
   const size=previewFrameSize;
@@ -871,7 +948,7 @@ function initCompare93(){
   if(typeof ResizeObserver==='function')new ResizeObserver(()=>{placeCompare93();if(compare93.on&&!$('before93').hidden)layCompare93();}).observe(canvas.parentElement);
   const b=$('beforeAfter93'),line=$('line93'),x=compare93;let press=null,tapped=0;
   const allowed=()=>{const c=current();if(c&&!busy()&&editorCore.lookChanged93(c))return true;status(c&&editorCore.lookChanged93(c)?'You can compare when the current task ends.':'This clip has no changes to compare yet.');return false;};
-  const start=()=>{const c=current();if(x.clip!==c.id)x.drawn='';x.clip=c.id;if(/no changes to compare|You can compare|opened locally/.test($('status').textContent))status('');};
+  const start=()=>{const c=current();if(x.clip!==c.id)x.drawn='';x.clip=c.id;if(/no changes to compare|You can compare|clips? added\./.test($('status').textContent))status('');};
   const toggle=()=>{if(x.on){stopCompare93();return;}start();x.on=true;syncCompare93();};
   b.addEventListener('pointerdown',e=>{
     if(e.button||!allowed())return;press={id:e.pointerId,at:performance.now()};start();x.hold=true;syncCompare93();
@@ -980,12 +1057,18 @@ function finishClip(){
 // moving titles still go on, the more rarely the longer one drawing takes.
 // Where drawing is slow, the playing picture gets smaller, in two steps at most;
 // standing still it is as sharp as ever. A chosen quality is left alone.
-const picture93={asked:false,fresh:true,at:0,cost:0,slow:0,small:0};
+const picture93={asked:false,fresh:true,at:0,cost:0,slow:0,small:0,tired:false,held:0};
+// W144: a chip that was too slow, while playing or under a slider, is not asked again for a
+// larger picture under a finger. Standing still the picture is as sharp as ever.
+function sliderCost144(cost){const x=picture93;x.held=cost>60?x.held+1:0;if(x.held>=3)x.tired=true;}
 function pictureCost93(cost){
   // Far too slow counts double, so the start of a comparison does not stutter for long.
-  const x=picture93;x.cost=cost;x.slow=cost>20?x.slow+(cost>40?2:1):0;
+  const x=picture93;x.cost=cost;
+  // The first pictures after the start or after a new size are always slow (W144).
+  if(x.grace>0){x.grace--;return;}
+  x.slow=cost>20?x.slow+(cost>40?2:1):0;
   if(x.slow<3||x.small===360||previewQuality66!=='auto'&&previewQuality66!=='original')return;
-  x.slow=0;x.small=x.small||Math.max(canvas.width,canvas.height)<=480?360:480;previewFrameOwner=null;
+  const now=Math.max(canvas.width,canvas.height);x.slow=0;x.small=now>720?640:now>480?480:360;if(x.small<=480)x.tired=true;x.grace=3;previewFrameOwner=null;
 }
 function pictureRest93(){
   const x=picture93;x.slow=0;if(!x.small||!player.paused)return;
@@ -1718,7 +1801,7 @@ function sliderReady108(id,advanced){
 function sliderPatch108(id,advanced,value){return {[advanced?'advancedGrade':'grade']:{[sliderKey108(id,advanced)]:value}};}
 function sliderPaint108(){
   if(!player.paused||sliderFrame108!==null)return;
-  sliderFrame108=requestAnimationFrame(()=>{sliderFrame108=null;if(current()&&!busy()&&!loading&&previewReady&&!document.hidden)paint();});
+  sliderFrame108=requestAnimationFrame(()=>{sliderFrame108=null;if(current()&&!busy()&&!loading&&previewReady&&!document.hidden){const cost=sliderDraft108&&typeof sliderCost144==='function'?sliderCost144:null,from=cost&&performance.now();paint();cost?.(performance.now()-from);}});
 }
 // Shows values on the selected clip without an edit; the next edit replaces it.
 function draftGrade112(grade){
@@ -2143,7 +2226,7 @@ let plainMp4Here98=null;
 async function askPlainMp4_98(w=window){
   if(typeof w.MediaRecorder?.isTypeSupported==='function'&&w.MediaRecorder.isTypeSupported('video/mp4;codecs="avc1.42E01E,mp4a.40.2"'))return true;
   const can=async(E,config)=>{try{return !!(await E.isConfigSupported(config)).supported;}catch{return false;}};
-  return await can(w.VideoEncoder,{codec:'avc1.42E01E',width:640,height:360,bitrate:1e6,framerate:30})&&(w.AudioEncoder===undefined||await can(w.AudioEncoder,{codec:'mp4a.40.2',sampleRate:48000,numberOfChannels:2,bitrate:128000}));
+  return await can(w.VideoEncoder,{codec:'avc1.42E01E',width:640,height:360,bitrate:1e6,framerate:30});
 }
 function syncFormatNote98(choice){
   const note=$('formatNote98');if(!note)return;
@@ -2232,11 +2315,11 @@ function sync(){
   for(const id of ['split','play','seek'])$(id).disabled=block||!c||!previewReady;
   $('remove').disabled=busy()||!c;
   $('editor').disabled=block||!c||!previewReady;$('grades').disabled=block||!c||!previewReady||!(canColour||canTone);$('tone').disabled=block||!c||!previewReady||!canTone;
-  $('files').disabled=busy();if($('photos117'))$('photos117').disabled=busy();if($('import-panel'))$('import-panel').hidden=!importAbort;
+  if(typeof syncVoice118==='function')syncVoice118();if(typeof syncSounds136==='function'&&$('soundList136'))syncSounds136();$('files').disabled=busy();if($('photos117'))$('photos117').disabled=busy();if($('import-panel'))$('import-panel').hidden=!importAbort;
   if($('clearHistory'))$('clearHistory').disabled=block||history.length<=1;
   syncExportAvailability68(p,block);$('clear').disabled=false;
   $('empty').hidden=!!c&&previewReady;
-  $('empty').textContent=c?(loading?'Opening video…':'No decoded preview. Try another clip.'):'Select a local video to start.';
+  $('empty').textContent=c?(loading?'Opening video…':'This clip cannot be shown. Tap another one, or add it again.'):'Select a local video to start.';
   if(c){
     $('start').value=c.start.toFixed(2);$('end').value=c.end.toFixed(2);
     $('start').max=$('end').max=String(c.source.duration);
@@ -2494,10 +2577,10 @@ function centerVisualTime(ui,t,time,onlyOutside=false){
 function applyVisualThumbnail(button,entry){
   if(entry?.image){
     button.style.backgroundImage='linear-gradient(transparent,var(--clip-shade98,rgba(10,8,17,.85))),url("'+(entry.strip||entry.image)+'")';
-    button.setAttribute('data-thumbnail','true');if(entry.strip)button.setAttribute('data-strip98','true');else button.removeAttribute('data-strip98');
+    button.setAttribute('data-thumbnail','true');button.setAttribute('data-picture141',entry.image);if(entry.strip)button.setAttribute('data-strip98','true');else button.removeAttribute('data-strip98');
   }else{
     if(button.style.backgroundImage)button.style.backgroundImage='';
-    button.removeAttribute('data-thumbnail');button.removeAttribute('data-strip98');
+    button.removeAttribute('data-thumbnail');button.removeAttribute('data-strip98');button.removeAttribute('data-picture141');
   }
 }
 const stripKey98=x=>x.tiles+'/'+x.times.join(',');
@@ -2948,6 +3031,8 @@ function initVisualTimeline(){
 // Audio nodes and waveform pixels never enter
 // persistent storage, and an old project/decoder cannot resume after teardown.
 let audioSelected=null,audioOwner=null,audioTarget=null,waveJob=null,waveEpoch=0,audioMixer=null;
+// While a voice is recorded, the video is silent unless it was asked for.
+let voiceQuiet118=false,voice118=null;
 const independentNodes=new Map();
 const audioWaveCache=new Map();
 // decodeAudioData and File.arrayBuffer cannot be interrupted on all engines.
@@ -3526,7 +3611,7 @@ async function seekAudioMedia(media,time,signal){
   if(Math.abs(media.currentTime-time)>.005||media.seeking){const ready=waitFor(media,'seeked',signal,10000);media.currentTime=time;await ready;}
   signalCheck(signal);
 }
-async function importIndependentAudio(file){
+async function importIndependentAudio(file,offset=null){
   const u=audioUI();if(!u||!audioAvailable()||!file||busy()||loading||document.hidden||!project().clips.length)return;
   previewStop();const p=project(),token=generation,controller=new AbortController();importAbort=controller;
   let media=null,url=null,sourceId=null,success=false;
@@ -3542,7 +3627,7 @@ async function importIndependentAudio(file){
     const meta=editorCore.validateAudioSource({id:sourceId,name:file.name,type,size:file.size,duration:media.duration});
     if(token!==generation||importAbort!==controller||project()!==p||document.hidden)throw aborted();
     const t=timeline(),seg=t.byId.get(selected),position=seg?timelineTimeForClip(t,selected,player.currentTime):0;
-    const next=editorCore.addImportedAudio(p,meta,id,position<t.duration?position:0);
+    const next=editorCore.addImportedAudio(p,meta,id,offset??(position<t.duration?position:0));
     sources.set(sourceId,{file,url});url=null;importAbort=null;audioSelected=id;success=true;
     if($('importProgress'))$('importProgress').value=1;
     commit(next,selected,true);
@@ -3552,7 +3637,94 @@ async function importIndependentAudio(file){
     if(token===generation&&importAbort===controller){importAbort=null;sync();}
     if(success&&token===generation)syncAudioUI();
   }
+  return success;
 }
+// W118: the preview plays from the playhead while the microphone is recorded.
+function syncVoice118(){
+  const b=$('voiceRecord118');if(!b)return;const on=!!voice118;
+  setButtonText88(b,!on?'Record from here':voice118.recording?'Stop':'Cancel');b.classList.toggle('danger',on);
+  b.disabled=!on&&(busy()||loading||!previewReady||!project().clips.length);$('voiceHear118').disabled=on||busy();$('voiceNow118').hidden=!on;
+}
+async function recordVoice118(){
+  if(voice118){if(voice118.recording)previewStop();else voice118.controller.abort();return;}
+  if(busy()||loading||!previewReady||document.hidden||!current()||!audioAvailable())return;
+  const controller=new AbortController(),signal=controller.signal,token=generation,p=project(),t=timeline(),job={controller,recording:false};
+  const now=()=>timelineTimeForClip(t,selected,player.currentTime),say=x=>{$('voiceTime118').textContent=x;};
+  previewStop();const from=sequenceCompleted?t.duration:now(),segment=t.segments.find(x=>from<x.projectEnd-.02),at=segment?.clipId===selected?player.currentTime:segment?.sourceStart,left=t.duration-from;
+  if(!segment||left<1){status('Move the playhead back first. The voice is recorded from there to the end of the video.');return;}
+  let m=null,mic=null,take=null,to=from,why='';
+  // Too many sounds at once would only show after the take was spoken.
+  try{editorCore.buildTimeline(editorCore.addImportedAudio(p,{id:'voice118-test',name:'v',type:'audio/wav',size:1000,duration:left},'voice118-track',from));}catch(e){status(errorText(e));return;}
+  voice118=job;$('voiceLevel118').value=0;say('Opening the microphone…');syncVoice118();
+  const primed=primeAudioPreview();
+  try{
+    m=await import('./video-voice.mjs');if(!m.voiceHere118())throw new Error('This browser cannot record a voice here. Try a current Safari, Chrome or Edge.');
+    const hear=$('voiceHear118').checked;mic=await m.openVoice118({hear,signal,onEnded:()=>{why='The microphone was switched off.';previewStop();}});signalCheck(signal);
+    for(let n=3;n>0;n--){say('Starts in '+n+'…');await new Promise(r=>setTimeout(r,700));signalCheck(signal);if(token!==generation||p!==project()||document.hidden||busy())throw aborted();}
+    for(let n=0;n<40&&!mic.running;n++)await new Promise(r=>setTimeout(r,50));if(!mic.running)throw new Error('The microphone gives no sound.');
+    voiceQuiet118=!hear;const run={project:p,transitioning:true,audioReady:primed??undefined};sequenceRun=run;job.recording=true;syncProjectTransport();syncVoice118();
+    void playSequencePart(run,{...segment,sourceStart:at});
+    await new Promise(done=>{
+      const look=()=>{
+        if(sequenceRun!==run||token!==generation||p!==project()){if(sequenceCompleted&&token===generation)to=t.duration;done();return;}
+        if(!run.transitioning&&!player.paused&&!player.seeking&&!loading&&player.readyState>2){to=Math.max(to,now());mic.mark(now());}
+        $('voiceLevel118').value=mic.level;say('Recording '+stamp(to-from));
+        if(to-from>=m.VOICE118.seconds){why='A take can be 7 minutes long.';previewStop();}
+        setTimeout(look,30);
+      };look();
+    });
+    take=await mic.stop();
+  }catch(e){if(token===generation)status(signal.aborted||e?.name==='AbortError'?'Recording cancelled.':(m?.voiceProblem118(e)??errorText(e)));}
+  finally{
+    try{mic?.close();}catch{}voiceQuiet118=false;if(sequenceRun)previewStop();voice118=null;
+    if(audioMixer)audioMixer.master.gain.value=1/(audioMixer.headroom||1);if(current())applyClipAudioOutput(current());syncVoice118();
+  }
+  if(!take||token!==generation)return;
+  if(to-from<m.VOICE118.shortest){status('That was too short to keep. Nothing was changed.');return;}
+  try{
+    const placed=m.placeVoice118(take,from,to),n=(project().audioTracks??[]).filter(x=>/^Voice \d+\.wav$/.test(x.source.name)).length+1;
+    if(!placed.pcm.some(v=>Math.abs(v)>60)){status('The microphone recorded only silence. Nothing was added.');return;}
+    const file=new File([m.wav118(placed.pcm,take.rate)],'Voice '+n+'.wav',{type:'audio/wav'});
+    // The take is not lost when the page was left or a job is still ending.
+    const wait=new AbortController();for(;;){await pageVisible92(wait.signal);if(token!==generation)return;if(!busy()&&!loading&&!document.hidden)break;await new Promise(r=>setTimeout(r,100));}
+    if(await importIndependentAudio(file,from))status((why?why+' ':'')+'Your voice was added: '+stamp(to-from)+'. Undo takes it back.');
+  }catch(e){status(errorText(e));}
+}
+$('voiceRecord118')?.addEventListener('click',()=>void recordVoice118());
+// W136: sounds and music calculated here. The list is a file of its own: without it the editor still works.
+let sounds136=null,heard136=null;
+function hush136(){const h=heard136;heard136=null;if(!h)return;h.media.pause();h.media.removeAttribute('src');h.media.load();URL.revokeObjectURL(h.url);h.button.textContent='Listen';h.button.setAttribute('aria-pressed','false');}
+function syncSounds136(){const off=busy()||loading||!project().clips.length||!audioAvailable();for(const b of $('soundList136')?.querySelectorAll('[data-add]')??[])b.disabled=off;if(off&&importAbort)hush136();}
+async function addSound136(id){
+  if(busy()||loading||!project().clips.length||!audioAvailable())return;hush136();
+  try{
+    const s=sounds136.sound136(id),t=timeline(),seg=t.byId.get(selected),at=seg?timelineTimeForClip(t,selected,player.currentTime):0,from=at<t.duration-.05?at:0,p=project();
+    const {wav118}=await import('./video-voice.mjs');if(project()!==p||busy())return;
+    const file=sounds136.soundFile136(id,t.duration-from,wav118);
+    // The same sound again needs no second file.
+    const known=s.music?null:(p.audioTracks??[]).find(x=>x.kind==='audio'&&x.source.name===file.name&&x.source.size===file.size&&sources.has(x.source.id))?.source;
+    if(known){previewStop();const track=uuid();audioSelected=track;commit(editorCore.addImportedAudio(p,known,track,from),selected,true);syncAudioUI();}
+    else if(!await importIndependentAudio(file,from))return;
+    status(s.name+(s.music?' was added, to the end of the video.':' was added at the playhead.'));
+  }catch(e){status(errorText(e));}
+}
+async function listen136(id,button){
+  const same=heard136?.button===button;hush136();if(same)return;
+  try{
+    previewStop();const {wav118}=await import('./video-voice.mjs'),url=URL.createObjectURL(sounds136.soundFile136(id,12,wav118)),media=new Audio(url);heard136={media,url,button};button.textContent='Stop';button.setAttribute('aria-pressed','true');
+    media.onended=()=>{if(heard136?.media===media)hush136();};await media.play();
+  }catch(e){if(heard136?.button===button){hush136();status('This sound could not be played here. It can still be added.');}}
+}
+async function openSounds136(){
+  const list=$('soundList136'),find=$('soundFind136');if(!list||sounds136)return;
+  try{sounds136=await import('./video-sounds.mjs');}catch{sounds136=null;$('soundNone136').hidden=false;$('soundNone136').textContent='The sounds could not be loaded. Check your connection and open the editor again.';return;}
+  const paint=()=>{hush136();const shown=find.value.trim()?sounds136.find136(find.value):[...sounds136.MUSIC136,...sounds136.SOUNDS136];$('soundNone136').hidden=!!shown.length;
+    list.replaceChildren(...shown.map(s=>{const li=document.createElement('li'),name=document.createElement('span'),kind=document.createElement('small'),hear=document.createElement('button'),add=document.createElement('button');name.textContent=s.name;kind.textContent=s.music?'Music':'Sound · '+s.seconds+' s';name.append(kind);
+      hear.type=add.type='button';hear.textContent='Listen';hear.setAttribute('aria-pressed','false');hear.setAttribute('aria-label','Listen to '+s.name);add.textContent='Add';add.setAttribute('aria-label','Add '+s.name);add.dataset.add=s.id;hear.dataset.hear=s.id;
+      hear.addEventListener('click',()=>void listen136(s.id,hear));add.addEventListener('click',()=>void addSound136(s.id));li.append(name,hear,add);return li;}));syncSounds136();};
+  find.addEventListener('input',paint);find.addEventListener('keydown',e=>{if(e.key==='Enter')e.preventDefault();});paint();
+}
+if($('soundList136')){void openSounds136();document.addEventListener('click',e=>{if(heard136&&!$('soundPanel136').contains(e.target))hush136();},true);document.addEventListener('visibilitychange',()=>{if(document.hidden)hush136();});}
 async function showAudioWaveform(){
   const u=audioUI(),target=waveformTarget(),p=project(),src=target&&sources.get(target.source.id);
   if(!u||!audioAvailable()||!target||!src||waveJob||busy()||loading||document.hidden||!player.paused)return;
@@ -3613,6 +3785,7 @@ function initAudioUI(){
 }
 function applyClipAudioOutput(c){
   if(!c)return;
+  if(voiceQuiet118){player.muted=true;if(audioMixer)audioMixer.master.gain.value=0;return;}
   if(audioMixer){
     player.muted=false;try{player.volume=1;}catch{}
     if(typeof editorCore.audioProcessing==='function'){clipProcessing(c);if(audioMixer.processingError){audioMixer.clipGain.gain.value=0;return;}}
@@ -3691,7 +3864,7 @@ function stopAudioNode(id){
 }
 function stopIndependentAudio(){
   for(const id of independentNodes.keys())stopAudioNode(id);
-  if(audioMixer)audioMixer.master.gain.value=1;
+  if(audioMixer)audioMixer.master.gain.value=voiceQuiet118?0:1;
   updateAudioMeters(false);
 }
 function currentAudioPosition(){
@@ -3799,7 +3972,7 @@ function syncAudioPreview(){
     for(const [id,entry] of independentNodes)if(!ids.has(id)||entry.owner!==p)stopAudioNode(id);
     for(const track of upcoming)if(!independentNodes.has(track.id))startIndependentNode({track},p);
     if(audioMixer.owner!==p){audioMixer.owner=p;audioMixer.headroom=typeof editorCore.projectAudioHeadroom==='function'?editorCore.projectAudioHeadroom(p,timeline()):Math.max(1,active.length+(c.volume>0&&!editorCore.clipAudioState(c).muted?1:0));}
-    audioMixer.master.gain.value=1/audioMixer.headroom;
+    audioMixer.master.gain.value=voiceQuiet118?0:1/audioMixer.headroom;
     for(const item of active){
       const t=item.track;if(!independentNodes.has(t.id))startIndependentNode(item,p);
       const entry=independentNodes.get(t.id);if(entry?.failed)throw new Error('An upcoming audio source could not be prepared. Check the source and retry.');if(!entry?.ready){activateIndependentNode(entry);continue;}
@@ -3842,16 +4015,52 @@ function syncAudioPreview(){
     updateAudioMeters(true);return true;
   }catch(e){previewStop();status(errorText(e));return false;}
 }
+// W146: Android may take back a picked file as soon as another one is picked: the video was
+// there, and after adding a photo it could not be opened any more. The copy this editor saved
+// on the device then takes its place, without a word. Nothing is read but one byte.
+async function readable146(file){if(typeof file?.slice!=='function'||!file.size)return true;try{await file.slice(0,1).arrayBuffer();return true;}catch{return false;}}
+let mending146=null;
+async function mendNow146(only){
+  const gone=[];for(const [id,src] of [...sources])if((!only||only.includes(id))&&src.file&&!await readable146(src.file))gone.push([id,src]);
+  if(!gone.length)return [];
+  let kept=new Map();const a=autosave90;
+  try{if(a.id){if(a.saving)await a.saving.catch(()=>{});kept=await (await autosaveStore90()).media(a.id);}}catch{}
+  const lost=[];
+  for(const [id,src] of gone){
+    const file=kept.get(id);if(sources.get(id)!==src)continue;
+    // The old address stays valid for what was already read from it.
+    if(file&&file.size===src.file.size&&await readable146(file)){if(sources.get(id)===src)sources.set(id,{...src,file,url:URL.createObjectURL(file)});}
+    else lost.push(src.file.name);
+  }
+  return lost;
+}
+// One at a time; gives the names of files that have no copy either.
+async function mend146(only){while(mending146)await mending146.catch(()=>{});const job=mending146=mendNow146(only);try{return await job;}finally{mending146=null;}}
+const gone146=name=>'Your phone no longer lets this page read “'+name.slice(0,60)+'”. Add it again.';
+// After something was picked, and on coming back: mend all, and open what is shown again.
+let look146=null;
+function lookAfter146(){
+  clearTimeout(look146);look146=setTimeout(async()=>{
+    if(document.hidden||!sources.size)return;if(busy()||loading){lookAfter146();return;}
+    try{const lost=await mend146();if(lost.length&&!busy())status(gone146(lost[0]));}catch{return;}
+    const c=current(),src=c&&sources.get(c.source.id);if(!src||busy()||loading||!player.paused||!player.src||player.src===src.url)return;
+    await choose(c.id,{time:player.currentTime});
+  },700);
+}
 async function choose(id,{time=null,run=null}={}){
   if(busy()||(run&&sequenceRun!==run))return false;
   const next=project().clips.find(c=>c.id===id),nextSource=next&&sources.get(next.source.id);
-  const reuseDecoder=!!nextSource&&previewReady&&!loading&&player.readyState>=2&&!player.seeking&&player.src===nextSource.url;
+  let reuseDecoder=!!nextSource&&previewReady&&!loading&&player.readyState>=2&&!player.seeking&&player.src===nextSource.url;
   previewStop(!!run);previewAbort?.abort();if(typeof previewDissolve!=='undefined'){previewDissolve?.frames.forEach(f=>f.close());previewDissolve=null;previewDissolveError=null;}const controller=new AbortController();previewAbort=controller;
   selected=id;loading=!!current();previewReady=false;lastPaintedPreviewTime85=null;if(!reuseDecoder)unload(player);canvas.width=640;canvas.height=360;discardResult();sync();
   const c=current();
   if(!c){unload(player);canvas.width=640;canvas.height=360;loading=false;sync();return false;}
-  const src=sources.get(c.source.id);if(!src){loading=false;status('Source missing. Re-import the video.');sync();return false;}
+  let src=sources.get(c.source.id);if(!src){loading=false;status('Source missing. Re-import the video.');sync();return false;}
   try{
+    if(typeof mend146==='function'&&!await readable146(src.file)){
+      const lost=await mend146([c.source.id]);if(previewAbort!==controller||controller.signal.aborted)return false;
+      if(lost.length)throw new Error(gone146(lost[0]));src=sources.get(c.source.id)??src;if(reuseDecoder){unload(player);reuseDecoder=false;}
+    }
     const target=time===null?c.start:Math.max(c.start,Math.min(c.end,time));
     if(!reuseDecoder){
       // One more try when the player never answers; a file it refuses fails at once.
@@ -3992,7 +4201,7 @@ function openLayers95(width,height,signal){
         const next=key<0||!p.times?null:p.times.reduce((a,b)=>b>key&&b<a?b:a,layer.source.duration),at=next>key?(key+Math.min(next,key+.06))/2:Math.min(media,layer.source.duration-1e-6);
         let own=kept.get(id);
         if(own?.key!==key){
-          const g=editorCore.visualLayerGeometry({...layer,frame129:undefined},width,height),k=Math.min(1,g.width*1.15/layer.source.width);
+          const g=editorCore.visualLayerGeometry({...layer,frame129:undefined,scale:Math.max(...(layer.path131??[layer]).map(q=>q.scale))},width,height),k=Math.min(1,g.width*1.15/layer.source.width);
           own??={canvas:document.createElement('canvas'),key:null};kept.set(id,own);own.key=null;
           const w=Math.max(1,Math.ceil(layer.source.width*k)),h=Math.max(1,Math.ceil(layer.source.height*k));if(own.canvas.width!==w||own.canvas.height!==h){own.canvas.width=w;own.canvas.height=h;}
           await seekVideo(p.probe,at,signal,.0005);signalCheck(signal);await rightPicture92(p.probe,p.times,at,signal,p.back);
@@ -4091,6 +4300,7 @@ function syncVisualLayerFields(){
   if(changed){u.list.replaceChildren(...layers.map((l,i)=>{const option=document.createElement('option');option.value=l.id;option.textContent=(i+1)+'. '+l.source.name+(editorCore.isMovingVisualLayer?.(l)?' · Video':'')+(l.visible?'':' · Hidden')+(l.end<=c.start||l.start>=c.end?' · Outside trim':'');return option;}));u.list.value=layerSelection??'';}
   layerOwner=c;
   u.file.disabled=blocked||!c||typeof window.createImageBitmap!=='function'||layers.length>=editorCore.VISUAL_LAYER_LIMITS.perClip||[...sources.values()].filter(s=>s.bitmap||s.frames).length>=editorCore.VISUAL_LAYER_LIMITS.sources;
+  if($('hideAdd135'))$('hideAdd135').disabled=blocked||!c||typeof window.createImageBitmap!=='function'||layers.length>=editorCore.VISUAL_LAYER_LIMITS.perClip;
   u.list.disabled=blocked||!layers.length;u.editor.hidden=!layer;u.editor.disabled=blocked||!layer;
   u.hint.textContent=typeof window.createImageBitmap!=='function'?'Layer decoding is unavailable in this browser.':'4 layers per clip; 8 retained sources (2 moving). Large photos are made smaller (2 megapixels) on this device. Videos up to 8 seconds and 24 MiB, without sound: shown small at 12 pictures a second here, saved in full quality with exact rendering. Clear unused edit history to release removed media.';
   const videoFields=$('visualLayerVideoFields'),mediaStart=$('visualLayerMediaStart'),loop=$('visualLayerLoop');
@@ -4100,10 +4310,11 @@ function syncVisualLayerFields(){
   if(changed&&$('visualLayerMotion'))syncGraphicFields('visualLayer',layer.motion,blocked);
   if(changed&&typeof showFrame129==='function')showFrame129(layer);
   if(changed){u.start.value=String(layer.start);u.end.value=String(layer.end);u.x.value=String(layer.x*100);u.y.value=String(layer.y*100);u.scale.value=String(layer.scale*100);u.rotation.value=String(layer.rotation);u.opacity.value=String(layer.opacity*100);u.visible.checked=layer.visible;}
+  if(typeof followLayer131==='function'&&(changed||layer.path131))followLayer131();
   u.start.max=u.end.max=String(c.source.duration);u.back.disabled=blocked||layers[0]===layer;u.front.disabled=blocked||layers.at(-1)===layer;
 }
 function syncVisualLayerUI(){syncVisualLayerFields();if(typeof layersChanged122!=='undefined')layersChanged122?.();}
-async function importVisualLayer(file,{repairPlate=false,coverage=0,sticker=false}={}){
+async function importVisualLayer(file,{repairPlate=false,coverage=0,sticker=false,extra={}}={}){
   const u=layerUI(),c=current(),owner=project();
   if(!u||!file||!c||busy()||loading||!previewReady||document.hidden)return;
   if((c.visualLayers??[]).length>=editorCore.VISUAL_LAYER_LIMITS.perClip||[...sources.values()].filter(s=>s.bitmap||s.frames).length>=editorCore.VISUAL_LAYER_LIMITS.sources){status('Image layer limit reached. Remove a layer or clear unused history.');return;}
@@ -4127,7 +4338,7 @@ async function importVisualLayer(file,{repairPlate=false,coverage=0,sticker=fals
     }else{bitmap=await decodeOverlayImage(file,controller.signal);source=editorCore.validateOverlaySource({id,name:file.name,type:smaller?file.type:type,size:file.size,duration:0,width:bitmap.width,height:bitmap.height});}
     signalCheck(controller.signal);
     if(importAbort!==controller||generation!==token||project()!==owner||current()!==c)return;
-    let next=editorCore.addVisualLayer(owner,c.id,source,layerId);if(sticker)next=editorCore.editVisualLayer(next,c.id,layerId,stickerSpot122(c));
+    let next=editorCore.addVisualLayer(owner,c.id,source,layerId);if(sticker)next=editorCore.editVisualLayer(next,c.id,layerId,{...stickerSpot122(c),...extra});
     if(repairPlate){next=editorCore.editVisualLayer(next,c.id,layerId,{visible:false});next=editorCore.setClipTools(next,c.id,{repair:{strength:c.effects42?.repair?.strength??1,plateId:layerId}});}
     if(!url)url=URL.createObjectURL(file);sources.set(id,{file,url,...(bitmap?{bitmap}:{}),...(frames?{frames}:{})});bitmap=null;frames=null;url=null;
     importAbort=null;layerSelection=layerId;commit(next);status(sticker?'':repairPlate?'Temporal clean plate added ('+Math.round(coverage*100)+'% consistent coverage). Save the PNG for draft relinking.':moving?'Moving overlay added. Drag it in preview or edit its timing.':(smaller?'Photo added in a smaller size ('+source.width+' × '+source.height+'). ':'Image layer added. ')+'Drag it in preview or edit its placement.');
@@ -4139,8 +4350,22 @@ async function importVisualLayer(file,{repairPlate=false,coverage=0,sticker=fals
 const FRAME_FIELDS129={overlayLeft129:['left',100],overlayRight129:['right',100],overlayTop129:['top',100],overlayBottom129:['bottom',100],overlayBorder129:['border',1000],overlayShadow129:['shadow',100]};
 let frameDraft129=null;
 function showFrame129(layer){
+  // What covers something is chosen in its own words; crop and shape serve it as well.
+  if(layer?.id&&$('hideLook135')){$('hideLook135').value=layer.hide135??'';$('hideField135').hidden=$('hideNote135').hidden=!layer.hide135;for(const id of ['visualLayerOpacity','overlayFade131'])$(id).closest('label').hidden=!!layer.hide135;}
   const f=layer?.frame129??editorCore.FRAME129;if(!f||!$('overlayShape129'))return;$('overlayShape129').value=f.shape;$('overlayColor129').value=f.color;
   for(const [id,[key,by]] of Object.entries(FRAME_FIELDS129)){$(id).value=String(Math.round(f[key]*by));$(id+'Value').textContent=(by===1000?(f[key]*100).toFixed(1):Math.round(f[key]*100))+'%';}
+}
+// W135: hide something in the picture. The overlay itself is a plain square made here;
+// it is never seen, only its place, size and shape count.
+async function hideSpot135(){
+  const c=current();if(!c||!layers122.ready())return;
+  const make=()=>new Promise((ok,no)=>{const k=document.createElement('canvas');k.width=k.height=256;const g=k.getContext('2d');g.fillStyle='#202020';g.fillRect(0,0,256,256);k.toBlob(b=>b?ok(new File([b],'Hidden area.png',{type:'image/png'})):no(new Error('This device could not make the hidden area.')),'image/png');});
+  try{if(await layers122.add('Hidden area.png',make,{x:.5,y:.5,scale:.3,hide135:'blocks',frame129:{...editorCore.FRAME129,shape:'round'}}))status('Drag the hidden area over what nobody should see. Points in time below make it follow; check the whole clip before sharing.');}
+  catch(e){status(errorText(e));}
+}
+function initHide135(){
+  $('hideAdd135')?.addEventListener('click',()=>void hideSpot135());
+  $('hideLook135')?.addEventListener('change',()=>layers122.edit({hide135:$('hideLook135').value}));
 }
 function initFrame129(){
   if(!$('overlayShape129')||typeof editorCore.drawFrame129!=='function')return;
@@ -4161,7 +4386,7 @@ function visualLayerPreviewClip(clip){
   if(frameDraft129&&frameDraft129.owner===project()&&frameDraft129.clip===clip.id)return {...clip,visualLayers:clip.visualLayers.map(l=>l.id===frameDraft129.id?{...l,frame129:frameDraft129.f}:l)};
   const d=visualLayerDrag;
   if(!d||d.owner!==project()||d.clip!==clip||!d.next||!player.paused||player.seeking||Math.abs(player.currentTime-d.time)>.01)return clip;
-  return {...clip,visualLayers:clip.visualLayers.map(l=>l.id===d.layer.id?{...l,...d.next}:l)};
+  return {...clip,visualLayers:clip.visualLayers.map(l=>l.id===d.layer.id?l.path131?{...shownLayer131(l),...d.next,path131:undefined}:{...l,...d.next}:l)};
 }
 function initVisualLayerDrag(){
   const valid=d=>!busy()&&!loading&&previewReady&&!document.hidden&&player.paused&&!player.seeking&&
@@ -4180,7 +4405,7 @@ function initVisualLayerDrag(){
     if(c.effects42?.track?.layerId===layer.id||c.effects42?.background?.layerId===layer.id||c.effects42?.repair?.plateId===layer.id){status('Remove tracking or background binding before dragging this layer.');return;}
     try{canvas.setPointerCapture(e.pointerId);}catch{return;}
     e.preventDefault();layerSelection=layer.id;layerOwner={id:c.id};syncVisualLayerUI();
-    visualLayerDrag={...d,layer,point,clientX:e.clientX,clientY:e.clientY,next:null};
+    visualLayerDrag={...d,layer:typeof shownLayer131==='function'?shownLayer131(layer):layer,point,clientX:e.clientX,clientY:e.clientY,next:null};
   });
   canvas.addEventListener('pointermove',e=>{
     const d=visualLayerDrag;if(d?.id!==e.pointerId)return;
@@ -4195,7 +4420,7 @@ function initVisualLayerDrag(){
     const d=visualLayerDrag;if(d?.id!==e.pointerId)return;
     visualLayerDrag=null;
     if(valid(d)&&sameRect(canvas.getBoundingClientRect(),d.rect)&&d.next){
-      try{const next=editorCore.editVisualLayer(d.owner,d.clip.id,d.layer.id,d.next);if(next!==d.owner){commit(next);return;}}catch(error){status(errorText(error));}
+      try{const next=(typeof keepPlace131==='function'?keepPlace131:editorCore.editVisualLayer)(d.owner,d.clip.id,d.layer.id,d.next);if(next!==d.owner){commit(next);return;}}catch(error){status(errorText(error));}
     }
     if(!busy()&&!loading&&previewReady&&player.paused)paint();
   });
@@ -4213,42 +4438,78 @@ const layers122={
     if((c.visualLayers??[]).length>=editorCore.VISUAL_LAYER_LIMITS.perClip)return 'This clip already has '+editorCore.VISUAL_LAYER_LIMITS.perClip+' stickers or overlays. Remove one first.';
     return '';
   },
-  async add(name,build){
+  async add(name,build,extra={}){
     const c=current(),owner=project();if(!c||busy()||loading||!previewReady)return false;
     const full=layers122.room();if(full){status(full);return false;}
     const known=owner.clips.flatMap(x=>x.visualLayers??[]).map(l=>l.source).find(x=>x.name===name&&x.type==='image/png'&&sources.get(x.id)?.bitmap);
-    if(known){const id=uuid();previewStop();layerSelection=id;commit(editorCore.editVisualLayer(editorCore.addVisualLayer(owner,c.id,known,id),c.id,id,stickerSpot122(c)));return true;}
+    if(known){const id=uuid();previewStop();layerSelection=id;commit(editorCore.editVisualLayer(editorCore.addVisualLayer(owner,c.id,known,id),c.id,id,{...stickerSpot122(c),...extra}));return true;}
     if([...sources.values()].filter(x=>x.bitmap||x.frames).length>=editorCore.VISUAL_LAYER_LIMITS.sources){status('This project already holds '+editorCore.VISUAL_LAYER_LIMITS.sources+' different stickers and pictures. Use one of them again, or clear the edit history.');return false;}
     const file=await build();if(current()!==c||project()!==owner)return false;
-    await importVisualLayer(file,{sticker:true});return project()!==owner;
+    await importVisualLayer(file,{sticker:true,extra});return project()!==owner;
   },
-  selected:()=>selectedVisualLayer()??null,
+  selected:()=>shownLayer131(selectedVisualLayer())??null,
   time:()=>player.currentTime,
   ready:()=>!!current()&&!busy()&&!loading&&previewReady&&!document.hidden,
   // Drawn at once, kept only by edit(); the same way a dragged layer is shown.
   draft(patch){
-    const c=current(),layer=selectedVisualLayer();if(!layer||!layers122.ready()||!player.paused)return;
+    const c=current(),layer=shownLayer131(selectedVisualLayer());if(!layer||!layers122.ready()||!player.paused)return;
     const same=Object.keys(patch).every(k=>patch[k]===layer[k]);
     visualLayerDrag=same?null:{id:'slider122',owner:project(),clip:c,layer,time:player.currentTime,next:patch};paint();
   },
   edit(patch){
     const c=current(),layer=selectedVisualLayer();visualLayerDrag=null;if(!layer||!layers122.ready())return;
-    try{const next=editorCore.editVisualLayer(project(),c.id,layer.id,patch);if(next!==project()){previewStop();commit(next);}else paint();}catch(e){status(errorText(e));paint();}
+    try{const next=keepPlace131(project(),c.id,layer.id,patch);if(next!==project()){previewStop();commit(next);}else paint();}catch(e){status(errorText(e));paint();}
   },
   remove(){const c=current(),layer=selectedVisualLayer();if(!layer||!layers122.ready())return;try{previewStop();commit(editorCore.removeVisualLayer(project(),c.id,layer.id));}catch(e){status(errorText(e));}},
   changed(run){layersChanged122=run;}
 };
+// W131: points in time for the chosen overlay. shownLayer131 is the overlay as it
+// stands at the moment on screen; without points that is the overlay itself.
+const layerTime131=()=>{const c=current(),t=player.currentTime;return c?Math.max(c.start,Math.min(c.end,Number.isFinite(t)?t:c.start)):0;};
+const shownLayer131=layer=>layer?.path131?editorCore.placed131(layer,layerTime131()):layer;
+const keepPlace131=(p,clip,id,patch)=>p.clips.find(c=>c.id===clip)?.visualLayers?.some(l=>l.id===id&&l.path131)?editorCore.placeVisualLayer131(p,clip,id,layerTime131(),patch):editorCore.editVisualLayer(p,clip,id,patch);
+const PLACE_FIELDS131={visualLayerX:['x',100],visualLayerY:['y',100],visualLayerScale:['scale',100],visualLayerRotation:['rotation',1],visualLayerOpacity:['opacity',100]};
+const PLACE_SLIDERS131={overlaySize131:['scale',100,'%'],overlayTurn131:['rotation',1,'°'],overlayFade131:['opacity',100,'%']};
+let pathOwner131=null;
+function followLayer131(){
+  const box=$('overlayPath131'),own=selectedVisualLayer();if(!box||!own)return;const layer=shownLayer131(own),c=current(),time=layerTime131();
+  for(const [id,[key,by,unit]] of Object.entries(PLACE_SLIDERS131)){const v=String(Math.round(layer[key]*by));if($(id)!==document.activeElement||!visualLayerDrag)$(id).value=v;$(id+'Value').textContent=$(id).value+unit;}
+  if(own.path131)for(const [id,[key,by]] of Object.entries(PLACE_FIELDS131)){const e=$(id);if(e===document.activeElement&&e.value!==e.dataset.shown131)continue;e.value=e.dataset.shown131=String(Math.round(layer[key]*by*100)/100);}
+  const near=editorCore.pointNear131(own,time);$('overlayPoint131').textContent=near?'Remove this point':'Add a point here';$('overlayPoint131').dataset.near=near?'yes':'';
+  const list=$('overlayPoints131');if(pathOwner131!==own){pathOwner131=own;
+    list.replaceChildren(...(own.path131??[]).map(q=>{const b=document.createElement('button'),at=(q.time-c.start)/clipSpeed(c);b.type='button';b.textContent=at.toFixed(1)+' s';b.dataset.time=String(q.time);b.hidden=q.time<c.start-.001||q.time>c.end+.001;b.setAttribute('aria-label','Go to the point at '+at.toFixed(1)+' seconds');
+      b.addEventListener('click',()=>{const e=$('seek');e.value=String(q.time);e.dispatchEvent(new Event('input',{bubbles:true}));});return b;}));
+    list.hidden=!own.path131;$('overlayStill131').hidden=!own.path131;}
+  for(const b of list.children)b.setAttribute('aria-pressed',String(!!near&&Number(b.dataset.time)===near.time));
+  $('overlayPathHint131').textContent=!own.path131?'Add a point, go to another moment, then move, resize, turn or fade the overlay. It changes evenly from one point to the next.':own.path131.length<2?'One point so far. Go to another moment and change the overlay there: the second point is set by itself.':'Every change you make to its place, size, turn or fade is kept as a point at the moment on screen.';
+}
+function initPath131(){
+  if(!$('overlayPath131')||typeof editorCore.setLayerPoint131!=='function')return;
+  for(const [id,[key,by,unit]] of Object.entries(PLACE_SLIDERS131)){
+    $(id).addEventListener('input',()=>{$(id+'Value').textContent=$(id).value+unit;layers122.draft({[key]:Number($(id).value)/by});});
+    $(id).addEventListener('change',()=>{layers122.edit({[key]:Number($(id).value)/by});followLayer131();});
+  }
+  const run=work=>{const c=current(),l=selectedVisualLayer();if(!l||!layers122.ready())return;try{const next=work(project(),c.id,l.id,layerTime131());if(next!==project()){previewStop();commit(next);}}catch(e){status(errorText(e));}followLayer131();};
+  $('overlayPoint131').onclick=()=>run((p,c,id,t)=>editorCore.pointNear131(selectedVisualLayer(),t)?editorCore.removeLayerPoint131(p,c,id,t):editorCore.setLayerPoint131(p,c,id,t));
+  $('overlayStill131').onclick=()=>run((p,c,id,t)=>editorCore.removeLayerPoint131(p,c,id,null,t));
+  // The fields and the sticker tool show the overlay as it is at the moment on screen.
+  for(const n of ['seeked','timeupdate','pause'])player.addEventListener(n,()=>{if(selectedVisualLayer()){followLayer131();if(selectedVisualLayer().path131&&!visualLayerDrag)layersChanged122?.();}});
+}
 function initVisualLayers(){
   const u=layerUI();if(!u||typeof editorCore.addVisualLayer!=='function')return;
   if(typeof canvas!=='undefined'&&typeof editorCore.hitVisualLayer==='function')initVisualLayerDrag();
   if(typeof initFrame129==='function')initFrame129();
+  if(typeof initHide135==='function')initHide135();
+  if(typeof initPath131==='function')initPath131();
   if($('visualLayerMotion'))initGraphicFields('visualLayer');
   const apply=fn=>{const c=current(),l=selectedVisualLayer();if(!c||!l||busy()||loading||document.hidden||!previewReady)return;
     try{const next=fn(project(),c.id,l.id);if(next!==project()){previewStop();commit(next);}}catch(e){status(errorText(e));}};
   const number=el=>{if(!el.value.trim())throw new Error('Enter a layer value.');return Number(el.value);};
   u.file.addEventListener('change',()=>{const file=u.file.files?.[0];u.file.value='';void importVisualLayer(file);});
   u.list.addEventListener('change',()=>{layerSelection=u.list.value;layerOwner={id:current()?.id};syncVisualLayerUI();});
-  u.apply.addEventListener('click',()=>apply((p,c,id)=>editorCore.editVisualLayer(p,c,id,{start:number(u.start),end:number(u.end),x:number(u.x)/100,y:number(u.y)/100,scale:number(u.scale)/100,rotation:number(u.rotation),opacity:number(u.opacity)/100,visible:u.visible.checked,...($('visualLayerMotion')&&typeof editorCore.validateGraphicMotion==='function'?{motion:graphicFieldValue('visualLayer',selectedVisualLayer().motion)}:{}),...(editorCore.isMovingVisualLayer?.(selectedVisualLayer())?{mediaStart:number($('visualLayerMediaStart')),loop:$('visualLayerLoop').checked}:{})})));
+  // Only a field that was really changed makes a point; the others just show where the overlay is.
+  const touched=patch=>{if(!selectedVisualLayer()?.path131)return patch;const next={...patch};for(const [id,[key]] of Object.entries(PLACE_FIELDS131))if($(id).value===$(id).dataset.shown131)delete next[key];return next;};
+  u.apply.addEventListener('click',()=>apply((p,c,id)=>(typeof keepPlace131==='function'?keepPlace131:editorCore.editVisualLayer)(p,c,id,touched({start:number(u.start),end:number(u.end),x:number(u.x)/100,y:number(u.y)/100,scale:number(u.scale)/100,rotation:number(u.rotation),opacity:number(u.opacity)/100,visible:u.visible.checked,...($('visualLayerMotion')&&typeof editorCore.validateGraphicMotion==='function'?{motion:graphicFieldValue('visualLayer',selectedVisualLayer().motion)}:{}),...(editorCore.isMovingVisualLayer?.(selectedVisualLayer())?{mediaStart:number($('visualLayerMediaStart')),loop:$('visualLayerLoop').checked}:{})}))));
   u.remove.addEventListener('click',()=>apply(editorCore.removeVisualLayer));
   u.back.addEventListener('click',()=>apply((p,c,id)=>editorCore.moveVisualLayer(p,c,id,-1)));
   u.front.addEventListener('click',()=>apply((p,c,id)=>editorCore.moveVisualLayer(p,c,id,1)));
@@ -4382,7 +4643,7 @@ $('files').onchange=async()=>{
   if(token!==generation||importAbort!==controller)return;
   importAbort=null;
   const cancelled=controller.signal.aborted;
-  const message=(cancelled?'Import cancelled. ':'')+ok+' clip(s) opened locally.'+
+  const message=(cancelled?'Import cancelled. ':'')+ok+(ok===1?' clip':' clips')+' added.'+
     (failures.length?' '+failures.length+' rejected: '+failures[0]:'');
   if(ok){const opened=await commit(next,last,true);if(token===generation&&!busy()&&selected===last)status(message+(opened===false?' Preview unavailable: '+$('status').textContent:''));}
   else{await choose(selected);if(token===generation&&!busy())status(cancelled?'Import cancelled. Existing project unchanged.':failures[0]||'No video opened.');}
@@ -4407,14 +4668,14 @@ async function playCurrent(run=null){
     if(player.playbackRate!==clipSpeed(c))throw new Error('This browser cannot preview the selected speed.');
     if(typeof syncAudioPreview==='function'&&!syncAudioPreview())return false;
     if(typeof syncAudioUI==='function')syncAudioUI();
-    setButtonText88($('play'),'Pause');if(typeof syncPreviewQuality66==='function')syncPreviewQuality66();if(typeof picture93!=='undefined')picture93.fresh=true;frame=requestAnimationFrame(tick);return true;
+    setButtonText88($('play'),'Pause');if(typeof syncPreviewQuality66==='function')syncPreviewQuality66();if(typeof picture93!=='undefined'){picture93.fresh=true;picture93.grace=4;previewFrameOwner=null;}frame=requestAnimationFrame(tick);return true;
   }catch(e){if(active()){previewStop();status(errorText(e));}return false;}
 }
 async function playSequencePart(run,segment){
   if(sequenceRun!==run||run.project!==project()||document.hidden||busy())return;
   const ready=await choose(segment.clipId,{time:segment.sourceStart,run});
   if(sequenceRun!==run)return;
-  if(!ready||document.hidden){previewStop();status('Project preview stopped. Check the selected clip and retry.');return;}
+  if(!ready||document.hidden){const why=$('status').textContent;previewStop();status(/^Your phone no longer/.test(why)?why:'Project preview stopped. Check the selected clip and retry.');return;}
   run.transitioning=false;
   const playing=await playCurrent(run);
   if(!playing&&sequenceRun===run){previewStop();status((typeof previewDissolveError!=='undefined'&&previewDissolveError)?'Project preview stopped: '+previewDissolveError:'Project preview stopped. Tap Play to retry the selected clip.');}
@@ -4534,9 +4795,9 @@ function syncFraming93(block){
   for(const id of ['turnLeft93','turnRight93','flipAcross93','flipDown93','reverseClip93','freeze117','freezeSeconds117'])if($(id))$(id).disabled=block;
   $('framingHint93').textContent=held?'Smart crop is following the subject here. Remove it to choose the framing yourself.':f.mode==='fit'?'The whole picture, with black where it does not fill the shape. A small video keeps its size.':f.mode==='enlarge'?'The whole picture. A small video is made larger until it reaches the edges, and looks a little softer.':f.mode==='fill'?'Fills the shape. The edges are cut off.':f.mode==='blur'?'The whole picture in front of a soft copy of itself.':f.mode==='color'||f.mode==='gradient'?'The whole picture in front of your colours. They show where the video does not fill the shape.':'Closer in. Choose which part stays.';
 }
-function applyFraming93(ids,framing){
+function applyFraming93(ids,framing,same=''){
   if(busy()||loading||!current())return;
-  try{framingDraft93=null;const next=editorCore.setFraming93(project(),ids,framing);if(next!==project()){previewStop();commit(next);}else sync();}
+  try{framingDraft93=null;const next=editorCore.setFraming93(project(),ids,framing);if(next!==project()){previewStop();if(commit(next)!==false&&same)status('Used on every clip.');}else{sync();if(same)status(same);}}
   catch(e){status(errorText(e));sync();}
 }
 $('framingMode93')?.addEventListener('change',()=>applyFraming93(current()?.id,framingFrom93()));
@@ -4544,7 +4805,7 @@ for(const [id,action] of [['turnLeft93','left'],['turnRight93','right'],['flipAc
   if(busy()||loading||!current())return;
   try{const next=editorCore.turnClip93(project(),current().id,action);if(next!==project()){previewStop();commit(next);}}catch(e){status(errorText(e));}
 });
-$('framingAll93')?.addEventListener('click',()=>applyFraming93(project().clips.filter(c=>!c.reframeKeys).map(c=>c.id),framingFrom93()));
+$('framingAll93')?.addEventListener('click',()=>applyFraming93(project().clips.filter(c=>!c.reframeKeys).map(c=>c.id),framingFrom93(),'Every clip has this already.'));
 for(const id of FRAME_CONTROLS93){
   $(id)?.addEventListener('input',()=>{if(busy()||loading||!current())return;framingDraft93=framingFrom93();if(player.paused)paint();});
   $(id)?.addEventListener('change',()=>applyFraming93(current()?.id,framingFrom93()));
@@ -4588,7 +4849,9 @@ function browseHistory(delta){
   const retainAudioPreview=canRetainAudioPreview85(next,id);
   discardDraftDownload();invalidateAutoEdit('Project history changed. Analyze again.');
   if(retainAudioPreview){previewStop();discardResult();cursor+=delta;refreshRetainedAudioPreview85();return;}
-  cursor+=delta;void choose(id);
+  // The moment on screen stays, as after any other change, while it is the same video.
+  const before=current(),after=next.clips.find(c=>c.id===id),time=typeof player!=='undefined'&&before&&after&&before.id===id&&before.source.id===after.source.id&&Number.isFinite(player.currentTime)?player.currentTime:null;
+  cursor+=delta;void choose(id,{time});
 }
 $('undo').onclick=()=>browseHistory(-1);$('redo').onclick=()=>browseHistory(1);
 $('clearHistory')?.addEventListener('click',()=>{
@@ -5215,8 +5478,7 @@ async function recordExact97(plan,mime,signal,onProgress,report){
     if(plan.offlineAudio53){
       const pcm=plan.reverse93?await reversedSound93(plan,mod,signal):plan.stream54&&!plan.audioMix||plan.blockAudio88?await mod.longAudio86(plan,id=>{const file=sources.get(id)?.file;if(!file)throw new Error('Source missing.');return file;},{signal}):await localExportAudioWork(inner=>renderExportAudio(plan,inner,true),signal);
       const meter=mod.loudness92();
-      audio=await mod.encodeAudio53(plan,mod.meteredPcm92(pcm,meter),{format:mime.slice(6),signal,onProgress:x=>onProgress?.(x*.15)});
-      await mod.verifySound92(audio,meter,{format:mime.slice(6),signal});
+      audio=await mod.encodeSound144(plan,pcm,{format:mime.slice(6),signal,meter,onProgress:x=>onProgress?.(x*.15)});
     }
     if(plan.stream54){
       const storage=await import('./video-export-storage.mjs');
@@ -5565,9 +5827,8 @@ if($('exportAudio120'))$('exportAudio120').onclick=async()=>{
   try{
     const mod=await import('./video-offline-export.mjs');signalCheck(signal);
     const pcm=plan.stream54&&!plan.audioMix||plan.blockAudio88?await mod.longAudio86(plan,id=>{const file=sources.get(id)?.file;if(!file)throw new Error('Source missing.');return file;},{signal}):await localExportAudioWork(inner=>renderExportAudio(plan,inner,true),signal);
-    const meter=mod.loudness92(),audio=await mod.encodeAudio53(plan,mod.meteredPcm92(pcm,meter),{format:'mp4',signal,onProgress:x=>{$('progress').value=x*.9;if(typeof showLeft99==='function')showLeft99(x*.9);}});
+    const meter=mod.loudness92(),audio=await mod.encodeSound144(plan,pcm,{format:'mp4',signal,meter,onProgress:x=>{$('progress').value=x*.9;if(typeof showLeft99==='function')showLeft99(x*.9);}});
     if(!(meter.power(0,meter.length)>1e-9))throw new Error('There is no sound to save: this edit is silent.');
-    await mod.verifySound92(audio,meter,{format:'mp4',signal});
     const blob=mod.muxSound120(plan,audio);await mod.verifySoundFile120(blob,plan,meter,{signal});
     if(token!==generation||signal.aborted)return;
     showResult(new File([blob],'sarah-sound.m4a',{type:'audio/mp4'}),'Only the sound · '+plan.duration.toFixed(2)+' s · '+(blob.size/1048576).toFixed(1)+' MB · M4A (AAC). Same mix as in the video.');
@@ -5628,9 +5889,15 @@ async function decodedStill117(blob,read,signal){
   try{await loadVideo(video,url,signal);await seekVideo(video,Math.min(1,video.duration/2),signal,.0005);const shown=await acquireDecoderFrame81(video,{type:blob.type},video.currentTime,signal);try{return read(shown.source);}finally{shown.release();}}
   finally{unload(video);URL.revokeObjectURL(url);}
 }
+// A photo of 12 megapixels took a phone most of a minute. There it becomes Full HD, or as
+// large as the largest video of the project.
+function stillEdge146(){
+  if(!window.matchMedia?.('(pointer:coarse)').matches)return 3840;
+  return Math.min(3840,Math.max(1920,...project().clips.map(c=>Math.max(c.source.width||0,c.source.height||0))));
+}
 async function addStill117(picture,width,height,name,signal,onProgress){
   const {makeStill117}=await import('./video-still.mjs'),id=uuid();
-  const r=await makeStill117(picture,width,height,{seconds:editorCore.FREEZE117.fileSeconds,signal,onProgress,decoded:(blob,read)=>decodedStill117(blob,read,signal)});signalCheck(signal);
+  const r=await makeStill117(picture,width,height,{seconds:editorCore.FREEZE117.fileSeconds,edge:stillEdge146(),signal,onProgress,decoded:(blob,read)=>decodedStill117(blob,read,signal)});signalCheck(signal);
   const file=new File([r.blob],name.replace(/\.[^.]*$/,'').slice(0,150)+'.'+r.format,{type:'video/'+r.format}),url=URL.createObjectURL(file),probe=document.createElement('video');probe.playsInline=true;probe.preload='metadata';
   try{await loadVideo(probe,url,signal);return {id,file,url,meta:validateSource({id,name:file.name,type:file.type,size:file.size,duration:probe.duration,width:probe.videoWidth,height:probe.videoHeight})};}
   catch(e){URL.revokeObjectURL(url);throw e;}finally{unload(probe);}
@@ -5687,6 +5954,10 @@ async function addPhotos117(files){
   });
 }
 $('freeze117')?.addEventListener('click',()=>void freezePicture117());
+// On Android the next pick waits until the copy of the last one is kept.
+function unkept146(){const a=autosave90;if(!/Android/.test(navigator.userAgent)||!a.on||a.failed||!(a.saving||a.pending))return false;const held=new Set((a.last?.clips??[]).map(c=>c.source.id));return project().clips.some(c=>!held.has(c.source.id));}
+document.addEventListener('click',e=>{if(e.target?.type==='file'&&unkept146()){e.preventDefault();e.stopPropagation();status('Saving your video on this phone first. Try again in a moment.');}},true);
+document.addEventListener('change',e=>{if(e.target?.type==='file')lookAfter146();},true);document.addEventListener('visibilitychange',()=>{if(!document.hidden)lookAfter146();});
 $('photos117')?.addEventListener('change',()=>{const files=[...$('photos117').files];$('photos117').value='';void addPhotos117(files);});
 $('reverseClip93')?.addEventListener('click',()=>void reverseClip93());
 $('reverseCancel93')?.addEventListener('click',()=>exportAbort?.abort());
@@ -5785,7 +6056,7 @@ function syncTextUI(force=false){
     const same=textOwner?.id===c.id;textOwner=c;
     if(!same){textSelection=null;wordSelection=0;}
     const list=c.textCues??[];if(textSelection&&!list.some(q=>q.id===textSelection))textSelection=null;
-    const empty=document.createElement('option');empty.value='';empty.textContent='New text cue';
+    const empty=document.createElement('option');empty.value='';empty.textContent='New text';
     $('textCueList').replaceChildren(empty,...list.map(q=>{const o=document.createElement('option');o.value=q.id;o.textContent=q.kind+' · '+q.start.toFixed(2)+'–'+q.end.toFixed(2)+'s · '+q.text.slice(0,45);return o;}));
     $('textCueList').value=textSelection??'';
     const q=list.find(q=>q.id===textSelection),t=Math.max(c.start,Math.min(c.end-.001,player.currentTime||c.start)),style=q?.style??editorCore.TEXT_DEFAULT_STYLE;
@@ -6626,6 +6897,7 @@ function addTranscriptSuggestions(s,kind,items){
   const old=s.suggestions.filter(q=>q.kind!==kind),available=editorCore.TRANSCRIPT_LIMITS.suggestions-old.length;
   s.suggestions=[...old,...items.slice(0,Math.max(0,available)).map(q=>({...q,selected:false}))].sort((a,b)=>a.start-b.start||a.end-b.end);
   syncTranscriptUI();
+  if(!items.length)status('Nothing found to suggest.');
 }
 function profileFromBuffer(buffer,c){
   if(!buffer||buffer.numberOfChannels<1||buffer.numberOfChannels>2||buffer.duration<c.end-.001||buffer.duration>editorCore.TRANSCRIPT_LIMITS.sourceSeconds+.01)throw new Error('Audio is absent, unsupported or exceeds the local analysis budget.');
@@ -7162,6 +7434,55 @@ function initInstall98(){
 
 initInspector();
 initOffline69();
+// W144: a new release reaches an open page. An empty editor loads it by itself, once; with
+// work on the page a bar offers it, and the edit is saved first. Nothing is replaced unasked.
+async function initUpdate144(){
+  const sw=navigator.serviceWorker;if(!window.isSecureContext||!sw||typeof sw.getRegistration!=='function')return;
+  const reg=await sw.getRegistration().catch(()=>null);if(!reg||reg.scope!==new URL('./',location.href).href)return;
+  const bar=document.createElement('div'),text=document.createElement('span'),now=document.createElement('button'),later=document.createElement('button');
+  bar.id='update144';bar.className='update144';bar.setAttribute('role','status');bar.hidden=true;text.textContent='A new version of Video Studio is ready.';now.type=later.type='button';now.className='primary';now.textContent='Update';later.textContent='Later';bar.append(text,now,later);document.body.append(bar);
+  const empty=()=>!project().clips.length&&!busy()&&!loading&&!$('files').files?.length;let asked=0,mine=false;
+  const take=async()=>{
+    const waiting=reg.waiting;if(!waiting)return false;
+    const channel=new MessageChannel(),answer=new Promise(done=>{const timer=setTimeout(()=>done(false),4000);channel.port1.onmessage=e=>{clearTimeout(timer);done(e.data?.ok===true);};});
+    mine=true;waiting.postMessage({kind:'VIDEO_UPDATE_144'},[channel.port2]);const ok=await answer;channel.port1.close();if(!ok)mine=false;return ok;
+  };
+  const offer=async()=>{
+    if(!reg.waiting||!sw.controller)return;
+    let tried=true;try{tried=history.state?.update144===true;if(!tried)history.replaceState({...history.state,update144:true},'');}catch{}
+    if(empty()&&!tried&&await take())return;
+    bar.hidden=false;
+  };
+  sw.addEventListener('controllerchange',()=>{if(mine){mine=false;location.reload();}});
+  now.onclick=async()=>{
+    if(busy()||loading){status('Update when the current task has ended.');return;}
+    now.disabled=true;try{await flushAutosave90();if(!await take())status('Close the other Video Studio pages first, then update.');}finally{now.disabled=false;}
+  };
+  later.onclick=()=>{bar.hidden=true;};
+  const watch=()=>{const w=reg.installing;w?.addEventListener('statechange',()=>{if(w.state==='installed')void offer();});};
+  reg.addEventListener('updatefound',watch);watch();
+  const ask=()=>{if(navigator.onLine===false||Date.now()-asked<600000)return;asked=Date.now();reg.update().catch(()=>{});};
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)ask();});ask();await offer();
+}
+void initUpdate144().catch(()=>{});
+// W144: one button takes back everything a tool did to this clip. Undo brings it back.
+const RESET144={
+  adjust:['Light and colour',p=>resetColour144(p)],effects:['Filter',p=>resetColour144(p)],
+  clipfx:['Effect',p=>({...p,clips:p.clips.map(c=>{if(c.id!==selected||!c.effect123)return c;const {effect123,...rest}=c;return rest;})})]
+};
+function resetColour144(p){
+  const c=p.clips.find(x=>x.id===selected);if(!c)return p;
+  let next=editorCore.editClip(p,c.id,{grade:Object.fromEntries([...BASIC_KEYS,...TONE_KEYS].map(k=>[k,0])),...(c.advancedGrade?{advancedGrade:Object.fromEntries(editorCore.ADVANCED_GRADE_KEYS.map(k=>[k,0]))}:{})});
+  const own=['color47','color48','color49','color50'].filter(k=>c.effects42?.[k]);if(own.length)next=editorCore.setClipTools(next,c.id,Object.fromEntries(own.map(k=>[k,null])));return next;
+}
+function canReset144(tool){
+  const c=current();if(!RESET144[tool]||!c||busy()||loading)return false;
+  return tool==='clipfx'?!!c.effect123:[...BASIC_KEYS,...TONE_KEYS].some(k=>c.grade[k])||!!c.advancedGrade||['color47','color48','color49','color50'].some(k=>c.effects42?.[k]);
+}
+function reset144(tool){
+  if(!canReset144(tool))return;previewStop();
+  try{if(commit(RESET144[tool][1](project()))!==false)status(RESET144[tool][0]+' reset on this clip. Undo brings it back.');}catch(e){status(errorText(e));sync();}
+}
 initInstall98();
 initPreviewQuality66();
 initCompare93();
@@ -7483,7 +7804,7 @@ sync();
 // who goes back keeps the look of before, and that choice stays on this device.
 async function openNewLook93(){
   const module=await import('./video-workspace.mjs');
-  await module.openWorkspace91({project,busy:()=>busy()||loading||!previewReady&&project().clips.length>0,status,errorText,commit:next=>{previewStop();return commit(next);},restore:next=>{previewStop();return commit(next,selected,true);},current:()=>current()?.id??null,draft:draftGrade112,layers:layers122,effect:draftEffect123,texts:texts124,back:()=>void leaveNewLook93(),home:()=>void goHome124(),picture126,captions:()=>!!localCaptionRecognizer()});
+  await module.openWorkspace91({project,busy:()=>busy()||loading||!previewReady&&project().clips.length>0,status,errorText,commit:next=>{previewStop();return commit(next);},restore:next=>{previewStop();return commit(next,selected,true);},current:()=>current()?.id??null,draft:draftGrade112,layers:layers122,effect:draftEffect123,texts:texts124,back:()=>void leaveNewLook93(),home:()=>void goHome124(),picture126,captions:()=>!!localCaptionRecognizer(),canReset:canReset144,reset:reset144});
   if($('look93'))$('look93').hidden=true;
 }
 // W126: the finished picture at one moment, for a thumbnail. Drawn at up to Full HD on a canvas of its own.

@@ -384,6 +384,7 @@ object AlarmScheduler {
         if (uid.isBlank()) return
         // Also after signing in again: the break alarm belongs to the account that is signed in.
         com.familyhub.app.health.BreakReminders.arm(ctx, uid)
+        com.familyhub.app.core.platform.FocusAlarm.settle(ctx, uid)
         try {
             val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
             val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

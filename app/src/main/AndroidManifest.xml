@@ -175,6 +175,7 @@
 
         <receiver android:name=".health.WaterReceiver" android:exported="false" />
         <receiver android:name=".health.BreakReceiver" android:exported="false" />
+        <receiver android:name=".core.platform.FocusReceiver" android:exported="false" />
 
         <!-- Official websites opened inside the app; the person signs in and confirms there. -->
         <activity

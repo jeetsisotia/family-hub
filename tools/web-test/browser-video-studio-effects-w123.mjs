@@ -31,8 +31,13 @@ try{
    const off=(a,b)=>a.reduce((n,v,i)=>n+Math.abs(v-b[i]),0)/a.length;
    const seek=async t=>{await page.evaluate(t=>{const e=document.querySelector('#seek');e.value=t;for(const n of ['input','change'])e.dispatchEvent(new Event(n,{bubbles:true}));},String(t));await page.waitForFunction(()=>!document.querySelector('#player').seeking);await page.waitForTimeout(250);};
    const steps=[['glitch',.7],['glow',.6],['shake',.8],['leak',.7],['vhs',.7],['film',.7],['pixels',.5],['blur',.7],['edges',.8],['bars',.7]],click=id=>page.locator(id).evaluate(e=>e.click());
+   step='timeline strip';await page.waitForSelector('#visualTrack [data-strip98]',{state:'attached',timeout:30000});
    step='tiles';await openTool(page,'clipfx');assert.equal(await page.locator('[data-effect]').count(),steps.length+1);assert.equal(await page.locator('#effectStrength123').isDisabled(),true);
    for(const [kind,n] of [['trending',5],['retro',4],['blur',3],['cinema',2],['all',11]]){await page.locator('[data-effects='+kind+']').click();assert.equal(await page.locator('[data-effect]:visible').count(),n,kind);}
+   // W141: also once the timeline shows a strip of several pictures, a tile shows one whole picture of the clip.
+   step='tile picture';
+   for(const id of ['#effects123 [data-effect=""] canvas','#presets112 .tile93 canvas']){const far=await page.evaluate(id=>{const grid=(e,w,h)=>{const k=Math.max(160/w,90/h),q=document.createElement('canvas');q.width=160;q.height=90;const x=q.getContext('2d',{willReadFrequently:true});x.drawImage(e,(160-w*k)/2,(90-h*k)/2,w*k,h*k);return x.getImageData(0,0,160,90).data;};
+     const c=document.querySelector(id),p=document.querySelector('#preview'),a=grid(c,c.width,c.height),b=grid(p,p.width,p.height);let n=0;for(let i=0;i<a.length;i++)if(i%4<3)n+=Math.abs(a[i]-b[i]);return n/(160*90*3);},id);console.log('INFO',name,'tile against the picture',id.slice(0,11),far.toFixed(1));assert.ok(far<10,'the tile does not show the clip: '+far);}
    await seek(1.5);const plain=await look(),shown={};
    for(const [id] of steps){step=id;
     await page.locator('[data-effect='+id+']').click();await ready();await page.waitForTimeout(150);const middle=await look();assert.ok(off(plain,middle)>.35,id+' changes the picture: '+off(plain,middle));

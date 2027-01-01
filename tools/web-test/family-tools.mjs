@@ -222,6 +222,33 @@ test("family admins can edit budget/access but only authoritative owner can togg
   assert.equal(h.docs.get("families/home/members/bob").canEditFinance, false);
   await assert.rejects(h.execute({ kind: "admin", familyId: "home", memberUid: "bob", isAdmin: true }), /Only the family owner/);
 });
+test("the owner hands the family over in one step and stays as a manager", async () => {
+  const initial = base(); initial["families/home/members/bob"].perms = { health: "none", finance: "view" }; initial["families/home/members/bob"].canEditFinance = false;
+  const h = harness(initial); const result = await h.execute({ kind: "handover", familyId: "home", memberUid: "bob", confirm: " hand  over " });
+  assert.match(result.result, /Bob is now the family owner/);
+  assert.equal(h.docs.get("families/home").ownerUid, "bob"); assert.equal(h.docs.get("families/home").name, "Our family");
+  const alice = h.docs.get("families/home/members/alice"), bob = h.docs.get("families/home/members/bob");
+  assert.equal(alice.role, "ADULT"); assert.equal(alice.isAdmin, true); assert.equal(alice.status, "ACTIVE");
+  assert.equal(bob.role, "OWNER"); assert.deepEqual(bob.perms, {}); assert.equal(bob.canEditFinance, true);
+  assert.equal(new Set(h.writes().map((entry) => entry.transaction)).size, 1);
+  await assert.rejects(h.execute({ kind: "handover", familyId: "home", memberUid: "bob", confirm: "HAND OVER" }), /yourself or the family owner/);
+  await assert.rejects(h.execute({ kind: "handover", familyId: "home", memberUid: "carol", confirm: "HAND OVER" }), /Only the family owner/);
+  await h.execute({ kind: "leave", familyId: "home" }); assert.equal(h.docs.has("families/home/members/alice"), false);
+});
+test("a hand-over is refused for others, without the word, and to a child, a waiting or a missing member", async () => {
+  const go = (h, extra = {}) => h.execute({ kind: "handover", familyId: "home", memberUid: "bob", confirm: "HAND OVER", ...extra });
+  const manager = base(); manager["families/home"].ownerUid = "bob"; Object.assign(manager["families/home/members/alice"], { isAdmin: true });
+  manager["families/home/members/dan"] = { uid: "dan", familyId: "home", name: "Dan", role: "ADULT", status: "ACTIVE" };
+  const childFlag = base(); childFlag["families/home/members/bob"].child = true;
+  const childRole = base(); childRole["families/home/members/bob"].role = "CHILD";
+  const gone = base(); delete gone["families/home/members/bob"];
+  for (const [initial, extra, words] of [[manager, { memberUid: "dan" }, /Only the family owner/], [base(), { confirm: "yes" }, /Type HAND OVER/], [base(), { memberUid: "carol" }, /Approve this person/],
+    [base(), { memberUid: "alice" }, /yourself/], [childFlag, {}, /child/], [childRole, {}, /child/], [gone, {}, /identity changed/]]) {
+    const h = harness(initial); await assert.rejects(go(h, extra), words); assert.equal(h.writes().length, 0);
+  }
+  const lost = harness(base(), { failCommit: () => true }); await assert.rejects(go(lost)); assert.equal(lost.docs.get("families/home").ownerUid, "alice");
+  assert.equal(lost.docs.get("families/home/members/alice").role, "OWNER");
+});
 test("self, owner, admin and pending target protections prevent accidental privilege changes", async () => {
   const h = harness();
   await assert.rejects(h.execute({ kind: "access", familyId: "home", memberUid: "alice", perms: {} }), /yourself/);

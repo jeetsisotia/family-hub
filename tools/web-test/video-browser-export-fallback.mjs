@@ -26,15 +26,18 @@ export async function logExportPath82(page,label,{realtimeOnly=false}={}){
 }
 // Exact rendering normally goes first, so a slow or broken recording is never
 // made. These fixtures test the checks on that recording: until the recorder
-// takes its picture stream, the browser reports no exact sound encoder.
+// takes its picture stream, the browser reports no exact encoder. Both are named:
+// an MP4 no longer needs the browser's own sound encoder (W144).
 export async function recorderFirst93(page){
   await page.addInitScript(()=>{
     let waiting=false;
     addEventListener('click',e=>{if(e.target?.closest?.('#export'))waiting=true;},true);
     const capture=HTMLCanvasElement.prototype.captureStream;
     if(capture)HTMLCanvasElement.prototype.captureStream=function(...a){waiting=false;return capture.apply(this,a);};
-    if(typeof AudioEncoder!=='function')return;
-    const real=AudioEncoder.isConfigSupported.bind(AudioEncoder);
-    AudioEncoder.isConfigSupported=async config=>waiting?{supported:false,config}:real(config);
+    for(const Encoder of [globalThis.AudioEncoder,globalThis.VideoEncoder]){
+      if(typeof Encoder!=='function')continue;
+      const real=Encoder.isConfigSupported.bind(Encoder);
+      Encoder.isConfigSupported=async config=>waiting?{supported:false,config}:real(config);
+    }
   });
 }

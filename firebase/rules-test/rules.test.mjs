@@ -131,6 +131,28 @@ test('family admin: can change settings but not hand over the family', async () 
   await assertFails(updateDoc(doc(as('admin'), `families/${F}`), { ownerUid: 'admin' }));
 });
 
+// The hand-over as the app and the web write it: the family and both cards in one step. The rules themselves are unchanged.
+const handover = (uid, from, to) => {
+  const db = as(uid), b = writeBatch(db);
+  b.update(doc(db, `families/${F}`), { ownerUid: to, updatedByUid: uid });
+  b.update(doc(db, `families/${F}/members/${from}`), { role: 'ADULT', isAdmin: true, updatedByUid: uid });
+  b.update(doc(db, `families/${F}/members/${to}`), { role: 'OWNER', canViewPrivateDocs: true, perms: {}, canEditFinance: true, updatedByUid: uid });
+  return b.commit();
+};
+test('owner: hands the family over once; then the new owner has the rights and the former one is a manager', async () => {
+  await assertSucceeds(handover('owner', 'owner', 'member'));
+  await assertFails(updateDoc(doc(as('owner'), `families/${F}`), { ownerUid: 'owner' }));
+  await assertFails(updateDoc(doc(as('owner'), `families/${F}/members/admin`), { isAdmin: false }));
+  await assertSucceeds(updateDoc(doc(as('owner'), `families/${F}`), { monthlyBudget: 61000 }));
+  await assertSucceeds(updateDoc(doc(as('member'), `families/${F}/members/admin`), { isAdmin: false }));
+  await assertSucceeds(deleteDoc(doc(as('owner'), `families/${F}/members/owner`)));
+});
+test('hand-over: refused for a manager, a member and a stranger', async () => {
+  await assertFails(handover('admin', 'owner', 'admin'));
+  await assertFails(handover('member', 'owner', 'member'));
+  await assertFails(handover('stranger', 'owner', 'member'));
+});
+
 // ---------- invites ----------
 test('anyone signed in: can look up one invite code', async () => {
   await assertSucceeds(getDoc(doc(as('stranger'), `invites/${CODE}`)));

@@ -11,7 +11,7 @@ import {createRequire} from 'node:module';
 const {chromium,webkit}=createRequire(import.meta.url)('playwright');
 const temp=await mkdtemp(join(tmpdir(),'sarah-stall-'));
 const clip=join(temp,'clip.mp4'),long=join(temp,'long.mp4');
-const assets=new Set(['video-studio.html','video-studio.css','video-studio.mjs','video-export-verify.mjs','video-offline-export.mjs','video-editor-core.mjs','video-turn-reverse.mjs','video-effects.mjs','video-text-styles.mjs','video-cover.mjs','video-templates.mjs','video-overlay.mjs','video-draft.mjs','video-autosave.mjs','video-draft-fingerprint.mjs','video-grade-advanced.mjs','video-grade-preview.mjs','video-grade-worker.mjs','video-auto-edit.mjs','video-auto-edit-apply.mjs','video-auto-edit-sampler.mjs']);
+const assets=new Set(['video-studio.html','video-studio.css','video-studio.mjs','video-export-verify.mjs','video-offline-export.mjs','video-editor-core.mjs','video-turn-reverse.mjs','video-effects.mjs','video-text-styles.mjs','video-cover.mjs','video-templates.mjs','video-overlay.mjs','video-voice.mjs','video-sounds.mjs','video-draft.mjs','video-autosave.mjs','video-draft-fingerprint.mjs','video-grade-advanced.mjs','video-grade-preview.mjs','video-grade-worker.mjs','video-auto-edit.mjs','video-auto-edit-apply.mjs','video-auto-edit-sampler.mjs']);
 const server=createServer(async(req,res)=>{
  const name=req.url.slice(1).split('?')[0];if(req.method!=='GET'||!assets.has(name)){res.writeHead(404).end();return;}
  try{res.writeHead(200,{'Content-Type':name.endsWith('.html')?'text/html':name.endsWith('.css')?'text/css':'text/javascript','Cache-Control':'no-store'});res.end(await readFile(new URL('../../web/'+name,import.meta.url)));}
@@ -59,8 +59,10 @@ try{
          await page.waitForFunction(()=>/Draft restored/.test(document.querySelector('#draftStatus').textContent)&&!document.querySelector('#editor').disabled);
          // 2. A native service-worker update that never settles must release the controls and leave the project alone.
          await page.locator('#offlinePanel69 > summary').click();await page.waitForFunction(()=>!document.querySelector('#offlinePrepare69').disabled);
+         // The page asks once by itself since W144; the tap has to ask exactly once more.
+         const asked=await page.evaluate(()=>window.__updates??0);assert.ok(asked<=1,'asked by itself '+asked);
          await page.locator('#offlinePrepare69').click();
-         await page.waitForFunction(()=>window.__updates===1&&!document.querySelector('#offlinePrepare69').disabled&&/Could not check for/.test(document.querySelector('#offlineStatus69').textContent));
+         await page.waitForFunction(n=>window.__updates===n+1&&!document.querySelector('#offlinePrepare69').disabled&&/Could not check for/.test(document.querySelector('#offlineStatus69').textContent),asked);
          assert.equal(await page.locator('#clips li').count(),1);
          // 3. Unsupported exports say why and what to do, and offer no export.
          await page.locator('#export51Controls > summary').click();

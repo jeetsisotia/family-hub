@@ -473,3 +473,16 @@ html:not([data-studio=new]) body:has(#notices93 > :not([hidden])) { padding-bott
 html:not([data-look122]) body { animation:look122 2.5s steps(1); }
 /* W130: colour backgrounds */
 #backColours130[hidden]{display:none;}#backTiles130{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:8px 0;}#backTiles130 button{min-height:44px;min-width:0;padding:0;border-radius:12px;border:2px solid transparent;}#backTiles130 button[aria-pressed=true]{outline:2px solid #fff;outline-offset:-5px;border-color:#7c3aed;}#backColours130 input[type=color]{width:100%;min-height:44px;box-sizing:border-box;}
+/* W131: points in time of an overlay */
+#overlayPoints131{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0;}#overlayPoints131[hidden],#overlayPoints131 button[hidden]{display:none;}#overlayPoints131 button{width:auto;min-height:44px;min-width:60px;margin:0;}#overlayPoints131 button[aria-pressed=true]{outline:2px solid #a78bfa;}
+.sound-list136{list-style:none;margin:8px 0;padding:0;display:grid;gap:6px;}
+/* W142: the list is filled a moment after the page. In the earlier look every panel stands below the next, so it has
+   its height from the start: nothing below it moves under a finger. It scrolls by itself. */
+html:not([data-studio=new]) .sound-list136{height:264px;align-content:start;overflow-y:auto;}
+.sound-list136 li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px;align-items:center;}
+.sound-list136 span{overflow-wrap:anywhere;}
+.sound-list136 small{display:block;opacity:.75;}
+.sound-list136 button{min-height:44px;min-width:64px;}
+
+/* W144: a new release is ready */
+.update144{position:fixed;left:12px;right:12px;top:calc(60px + env(safe-area-inset-top));z-index:60;max-width:520px;margin:auto;display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:14px;background:#2a2145;border:1px solid #7c5cd6;color:#fff;font-size:14px;box-shadow:0 8px 24px #0008;}.update144[hidden]{display:none;}.update144 span{flex:1;}.update144 button{width:auto;min-height:44px;margin:0;padding:0 14px;}

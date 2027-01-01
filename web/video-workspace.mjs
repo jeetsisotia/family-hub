@@ -20,6 +20,9 @@ const PLAIN121=['media','menu','export','more'];
 // More: the way to every part that has no tool of its own. [name, picture, tab, part]
 const MORE121=[['Templates','clipfx','media','Templates'],['Smart tools','clipfx','media','Smart tools'],['Stickers','sticker','sticker','Stickers'],['Media','media','media','Clips'],['Library','Library','media','Library'],['Auto edit','clipfx','media','Make it for me'],['Speed','Speed','edit','Speed'],['Framing','Framing','edit','Framing'],['Freeze','Freeze','edit','Freeze picture'],
   ['Overlay','Overlay','clipfx','Overlays'],['Captions','text','text','Auto captions'],['Shape','Shape','menu','Shape'],['Order','Order','edit','Order'],['Projects','Library','menu','Projects'],['Settings','adjust','menu','Settings']];
+// W134: tools used last and tools marked as favourites, on top of More. Only their names are kept, on this device.
+export function lately134(list,key,most=4){return [key,...list.filter(k=>k!==key)].slice(0,most);}
+export function kept134(text,known){try{const v=JSON.parse(text??'[]');return Array.isArray(v)?[...new Set(v)].filter(k=>known.has(k)):[];}catch{return [];}}
 // Adjust: the six sliders people need most, one at a time.
 const ROUND121=[['brightness','Brightness','sun'],['contrast','Contrast','half'],['saturation','Saturation','drop'],['warmth','Warmth','warm'],['highlights','Highlights','high'],['shadows','Shadows','low']];
 const ICONS={
@@ -42,6 +45,12 @@ const ICONS={
 const icon=name=>'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+ICONS[name]+'"/></svg>';
 const make=(tag,props={},...children)=>{const e=Object.assign(document.createElement(tag),props);e.append(...children);return e;};
 const label=id=>$(id)?.closest('label');
+// W145: short names in the row of pages, and the pages most people never need behind "Advanced".
+const SHORT145={'Split, copy or remove':'Split & copy','Freeze picture':'Freeze','Music & voice files':'Music','Sounds & music':'Sounds','Fades, zoom & pan':'Zoom & fades','Fades & transitions':'Transitions','Manual RGB balance':'Colour balance','Subtitle files':'Subtitles','Clip title':'Title','Auto captions':'Captions',Captions:'Edit captions'};
+const EXPERT145={text:['Captions','Check captions','Word timing','Transcript'],clipfx:['Mask','Blend','Cutout','Remove object','Enhance','Restore','Manual RGB balance','Track & steady']};
+const ORDER145={text:['Text','Clip title','Auto captions','Subtitle files'],clipfx:['Effects','Fades & transitions','Fades, zoom & pan','Overlays']};
+const short145=name=>SHORT145[name]??name,expert145=p=>!!EXPERT145[p.tab]?.includes(p.name);
+const row145=(tab,parts)=>{const at=p=>{const i=(ORDER145[tab]??[]).indexOf(p.name);return i<0?99:i;};return [...parts].sort((a,b)=>at(a)-at(b)||a.index-b.index);};
 // [tab, part name, elements]. Parts are shown one at a time; an element may be
 // missing in an older cached page.
 const PARTS=()=>[
@@ -53,7 +62,7 @@ const PARTS=()=>[
   ['menu','Shape',[label('projectAspect'),$('frameHint'),$('customShapeBox93')]],
   ['menu','Settings',[label('previewQuality66'),$('backLook93'),$('install98'),$('offlinePanel69'),$('timelineKeys62')]],
   ['edit','Trim',[$('start')?.closest('.pair'),$('trim')]],
-  ['edit','Speed',[label('clipSpeed'),$('speedHint'),$('reversePanel93')]],
+  ['edit','Speed',[$('pace145'),label('clipSpeed'),$('speedHint')?.closest('.tip93')??$('speedHint'),$('reversePanel93')]],
   ['edit','Split, copy or remove',[$('split')?.closest('.tool-group'),$('rippleIn62')?.closest('.visual-tools')]],
   ['edit','Freeze picture',[$('freezePanel117')]],
   ['edit','Framing',[$('framingPanel93')]],
@@ -61,6 +70,8 @@ const PARTS=()=>[
   ['edit','Fine cuts',[$('slipControls'),$('rollControls'),$('slideControls')]],
   ['clipfx','Fades, zoom & pan',[$('motionPanel')]],
   ['audio','Music & voice files',[$('audioPanel')]],
+  ['audio','Record voice',[$('voicePanel118')]],
+  ['audio','Sounds & music',[$('soundPanel136')]],
   ['audio','Clip sound',[label('volume'),$('clipAudioControls')]],
   ['text','Clip title',[label('title')]],
   ['clipfx','Overlays',[$('visualLayerPanel')]],
@@ -143,9 +154,20 @@ function exportCard115(editor){
   };
   document.addEventListener('exportsync115',paint);paint();
   // Progress and the finished video come into view; the button makes room.
+  // W144: while a video is being saved only that is shown, then that it is ready. What the
+  // file is made of stays one tap away.
+  const panel144=$('export-panel'),result144=$('result'),bar144=$('progress');
+  if(panel144&&result144&&bar144&&$('result-details')){
+    const going=make('h3',{id:'saving144',textContent:'Saving…'}),ready=make('h3',{id:'ready144',textContent:'Ready'}),short=make('p',{id:'short144',className:'notice'}),more=make('details',{id:'more144'},make('summary',{textContent:'About this file'}));
+    panel144.prepend(going);panel144.insertBefore(make('p',{id:'stay144',className:'notice',textContent:'Keep this page open.'}),$('cancel'));result144.prepend(ready,short);$('result-details').before(more);more.append($('result-details'));if($('discardExport54'))result144.append(more);
+    const tell=()=>{const sound=/^Save sound/.test($('download')?.textContent??'');going.textContent='Saving… '+Math.round(100*Math.min(1,Math.max(0,bar144.value||0)))+' %';ready.textContent=sound?'Your sound is ready':'Your video is ready';
+      const t=$('result-details').textContent;short.textContent=[t.match(/\d+(\.\d+)? s\b/)?.[0],t.match(/\d+(\.\d+)? MB/)?.[0],t.match(/\b(MP4|WEBM|M4A|MOV)\b/i)?.[0]?.toUpperCase()].filter(Boolean).join(' · ')+'. Save it before you go on editing.';
+      result144.closest('.exportcard91')?.toggleAttribute('data-saving144',!panel144.hidden);};
+    new MutationObserver(tell).observe(panel144,{attributes:true,attributeFilter:['hidden']});new MutationObserver(tell).observe(bar144,{attributes:true});new MutationObserver(tell).observe(result144,{attributes:true,attributeFilter:['hidden']});new MutationObserver(tell).observe($('result-details'),{childList:true,characterData:true,subtree:true});
+  }
   const shown=[$('export-panel'),$('result')].filter(Boolean),watch=new MutationObserver(()=>{
     const e=shown.find(x=>!x.hidden);$('export').classList.toggle('loose115',!!e);
-    if(e&&document.documentElement.dataset.tab==='export')requestAnimationFrame(()=>{if(!e.hidden)e.scrollIntoView({block:'center'});});
+    if(e&&document.documentElement.dataset.tab==='export')requestAnimationFrame(()=>{if(!e.hidden)e.scrollIntoView({block:e.id==='result'?'start':'center'});});
   });
   for(const e of shown)watch.observe(e,{attributes:true,attributeFilter:['hidden']});
   for(const [id,names] of Object.entries(OPTIONS115))for(const o of $(id)?.options??[])if(Object.hasOwn(names,o.value))o.textContent=names[o.value];
@@ -160,10 +182,58 @@ function exportCard115(editor){
   }
   return {sizes,rates,say,sound:$('exportSoundRow115'),heads:[make('h3',{textContent:'Size'}),make('h3',{textContent:'Pictures a second (FPS)'})]};
 }
+// W145: everyday words for the expert pages. Only what is shown changes, and only here.
+const PLAIN145=new Map(Object.entries({
+  "Trim in to playhead":"Cut the start here","Trim out to playhead":"Cut the end here","Timeline keyboard shortcuts":"Keyboard shortcuts","Split at playhead":"Split here","Select clip audio":"Show this clip's sound",
+  "Selected track":"Sound","Start on timeline (sec)":"Starts at (seconds)","Source in (sec)":"Use from (seconds)","Source out (sec)":"Use until (seconds)","Fade in (sec)":"Fade in (seconds)",
+  "Fade out (sec)":"Fade out (seconds)","Mute track":"Mute this sound","Duplicate after track":"Copy this sound","Remove track":"Remove this sound","Volume keyframes":"Volume changes over time",
+  "Source time (sec)":"Time in the sound (seconds)","Gain (%)":"Volume (%)","Add / update keyframe":"Add a volume point","Stereo pan":"Left or right","Fade in curve":"How it fades in","Fade out curve":"How it fades out",
+  "EQ preset":"Sound cleaning","Normalize source":"Make the loudness even","Reset normalization":"Loudness as it was","Loudness & soundtrack ducking":"Quieter music while someone speaks",
+  "Review selected trim loudness":"Measure the loudness","Activity threshold (dBFS)":"Counts as speaking above (dB)","Ducked soundtrack gain (%)":"Music volume while speaking (%)",
+  "Suggest ducking under selected clip":"Lower the music while this clip speaks","Apply reviewed gain / keys":"Use this","Discard review":"Do not use it","Crossfade tracks":"Blend two sounds",
+  "Overlap (sec)":"Overlap (seconds)","Apply crossfade":"Blend","Start (sec)":"Start (seconds)","End (sec)":"End (seconds)","New source start (sec)":"New start (seconds)",
+  "Cut offset (timeline sec)":"Move the cut by (seconds)","Clip offset (timeline sec)":"Move the clip by (seconds)","Detach audio":"Separate the sound","Text cue":"Which text","New text cue":"New text",
+  "Caption language tag":"Language code","Source start (s)":"From (seconds)","Source end (s)":"To (seconds)","Start at playhead":"Start here","End at playhead":"End here","My style (session)":"My style",
+  "Size (% of short edge)":"Size (%)","Motion edge (playback sec)":"Time to move in and out (seconds)","Free placement (drag text on paused preview)":"Drag the text on the picture","Remove cue":"Remove this text",
+  "Project captions":"All captions","Seek & edit":"Go there and edit","Nudge (playback seconds)":"Move by (seconds)","Announce current captions to screen readers":"Read captions aloud with a screen reader",
+  "Estimate word intervals":"Guess the time of each word","Word start (source s)":"Word starts (seconds)","Word end (source s)":"Word ends (seconds)","Seek to word":"Go to this word",
+  "BCP 47 language tag":"Language code","Generate karaoke captions":"Light up each word as it is spoken","Generate device-only captions":"Make captions on this device","Transcript editing":"Cut by words",
+  "Quiet threshold (dB)":"Counts as quiet below (dB)","Minimum silence (s)":"Shortest silence (seconds)","Speech padding (s)":"Keep around speech (seconds)","Analyze quiet audio":"Find silent parts",
+  "Find filler words":"Find words like “um”","Suggest segments":"Suggest sections","Refine word timing from audio":"Improve the word times","Seek word":"Go to this word","Mark cut start":"Cut starts here",
+  "Mark cut end":"Cut ends here","Cut start (source s)":"Cut from (seconds)","Cut end (source s)":"Cut to (seconds)","Add transcript cut":"Add this cut","Review proposed cuts and segments":"Check the suggested cuts",
+  "Apply selected edits":"Use the chosen cuts","Source language (BCP 47)":"From language (code)","Target language (BCP 47)":"To language (code)","Check local model":"Check this device",
+  "Import SRT / WebVTT (replaces project captions)":"Open a subtitle file (replaces your captions)","Prepare SRT":"Save as SRT","Prepare WebVTT":"Save as WebVTT","Background & object mask":"Shape or background",
+  "Chroma key":"Green screen","Subject matte":"Person cutout","Imported still layer":"Your own picture","Mask center X (%)":"Left to right (%)","Mask center Y (%)":"Top to bottom (%)","Mask width (%)":"Width (%)",
+  "Mask height (%)":"Height (%)","Key color":"Colour to remove","Key tolerance (%)":"How much of that colour (%)","Chroma softness (%)":"Soft edge (%)","Apply mask & background":"Use this",
+  "Compositing & diagnostics":"Order and transparency","Graphics order":"What is on top","Overlay opacity multiplier (%)":"Transparency of all overlays (%)","Apply compositing":"Use this","Restore default":"As it was",
+  "Show mask & tracking diagnostics":"Show the mask and tracking on the picture","Subject cutout & mask refinement":"Cut out a person or object","Generate subject cutout":"Cut it out",
+  "Import AI matte JSON":"Open a mask file (JSON)","Feather (%)":"Soft edge (%)","Expand / shrink (%)":"Larger or smaller (%)","Invert mask":"Swap inside and outside","Apply edge refinement":"Use these edges",
+  "Restore at playhead":"Bring back here","Erase at playhead":"Erase here","Matte keyframe":"Saved mask","Seek to matte":"Go to this mask","Delete selected matte frame":"Delete this mask",
+  "AI matte import format":"What the mask file must look like","Local neural segmentation":"Smarter cutout on this device","Segmentation model":"Model","Prefer WebGPU inference":"Use the graphics chip",
+  "Temporal mask consistency":"Steady mask between pictures","Matte interpolation":"Between two masks","Apply interpolation":"Use this","Repair strength (%)":"Strength (%)","Enable object repair":"Remove the object",
+  "Disable object repair":"Bring the object back","Auto remove seeded foreground":"Remove what is under the point","Build temporal clean plate":"Build an empty background","Save plate PNG":"Save that background",
+  "Clean plate image":"Picture of the empty background","Bind reference":"Use this picture","Video enhancement":"Clearer picture","Upscale up to 2× (1280 px export cap)":"Enlarge up to 2× (saved at 1280 px at most)",
+  "Motion restoration":"Repair movement","Follow sampled tracking direction":"Follow the tracked direction","Horizontal rolling-shutter correction (%)":"Straighten leaning lines (%)",
+  "Edge-aware luma denoise (%)":"Less grain (%)","Chroma denoise (%)":"Less colour noise (%)","Manual RGB balance":"Red, green and blue","Red gain":"Red strength","Green gain":"Green strength",
+  "Blue gain":"Blue strength","Red offset":"Red shift","Green offset":"Green shift","Blue offset":"Blue shift","Tracking & stabilization":"Follow an object and steady the picture","Track mode":"What to follow",
+  "Salient region":"What stands out","Selected texture region":"The place I choose","Optical block flow (sampled)":"The movement as a whole","Source seed X (%)":"Place, left to right (%)",
+  "Source seed Y (%)":"Place, top to bottom (%)","Seed width (%)":"Place, width (%)","Seed height (%)":"Place, height (%)","Analyze selected clip":"Look through this clip",
+  "Follow with geometric mask":"Follow with the mask","Apply motion tracking":"Follow it","Remove tracking":"Stop following","Apply stabilization":"Steady the picture","Remove stabilization":"No longer steady",
+  "Tracking correction":"Correct the path","Set point at playhead":"Set the place here","Tracking keyframe":"Saved place","Seek to keyframe":"Go to this place",
+  "Remove all mask and tracking effects":"Remove all of these","Source time (s)":"Time in the clip (seconds)","Use playhead time":"Use this moment","Saved keyframes":"Saved points",
+  "Remove selected keyframe":"Remove this point","Stepped speed ramp":"Speed up or slow down in steps","Cross-dissolve from previous (s)":"Blend from the previous clip (seconds)",
+  "Fade from black (s)":"Fade in from black (seconds)","Fade to black (s)":"Fade out to black (seconds)","Pan X (%)":"Left to right (%)","Pan Y (%)":"Top to bottom (%)",
+  "Visual layers · Picture-in-picture":"Picture or video on top","Add local image or video":"Add a photo or video","Overlay video start (s)":"Overlay video starts at (seconds)",
+  "Loop overlay to fill layer range":"Repeat it until the end","Apply layer":"Use this","Move backward":"Further back","Move forward":"Further front","Remove layer":"Remove it",
+}));
+function plain145(){
+  // Each list keeps its values; a button that the editor renames later keeps that name.
+  for(const e of document.querySelectorAll('main :is(label,button,summary,h3,h4,legend,option)'))for(const n of e.childNodes)if(n.nodeType===3){const t=n.textContent.trim(),plain=PLAIN145.get(t);if(plain)n.textContent=n.textContent.replace(t,()=>plain);}
+}
 function words(){
   for(const [where,text,label] of WORDS93){const e=document.querySelector(where),host=label?e?.closest('label'):e,node=host&&[...host.childNodes].find(n=>n.nodeType===3&&n.textContent.trim());if(node)node.textContent=text;}
   // Only fixed explanations fold away. Notes with an id carry live messages.
-  for(const n of document.querySelectorAll('.controls p.notice:not([id]),.controls p.auto-edit-note:not([id]),#audioPanel p.notice:not([id]),#draftPanel p:not([id]),#exportCard91 p.notice:not([id])')){
+  for(const n of document.querySelectorAll('.controls p.notice:not([id]),#speedHint,.controls p.auto-edit-note:not([id]),#audioPanel p.notice:not([id]),#draftPanel p:not([id]),#exportCard91 p.notice:not([id])')){
     if(n.closest('.tip93')||n.textContent.trim().length<70)continue;
     if(n.closest('#tone,#advanced')&&/not yet available/.test(n.textContent)){n.textContent='Shows in the preview only. Exporting with it is not ready yet.';continue;}
     const tip=make('details',{className:'tip93'},make('summary',{textContent:'How this works'}));n.before(tip);tip.append(n);
@@ -192,12 +262,15 @@ function wholeCards(editor){
     for(const b of joins.children){b.setAttribute('aria-pressed',String(v.dissolve>0&&b.dataset.style119===v.style));b.disabled=off||p.clips.length<2;}
     for(const n of notes){n.hidden=!v.own;n.textContent=v.own+(v.own===1?' clip keeps':' clips keep')+' its own setting because it was changed in Edit.';}
     // Each tile shows this look on the selected clip's own picture.
-    const now=(document.querySelector('#visualTrack .visual-clip[aria-pressed=true]')??document.querySelector('#visualTrack .visual-clip'))?.style.backgroundImage.match(/url\("?([^")]+)/)?.[1]??'';
+    const now=clipArt141();
     if(!now||now===art)return;art=now;const image=new Image();image.onload=()=>{if(now!==art)return;for(const b of tiles.children){const c=b.firstChild,x=c.getContext('2d',{willReadFrequently:true}),k=Math.max(c.width/image.width,c.height/image.height);
       x.drawImage(image,(c.width-image.width*k)/2,(c.height-image.height*k)/2,image.width*k,image.height*k);const d=x.getImageData(0,0,c.width,c.height);applyColor47Pixels(d.data,{...COLOR47_DEFAULT,look:b.dataset.look});x.putImageData(d,0,0);}};image.src=now;
   }
   return {parts,paint};
 }
+// One picture of the chosen clip (or the first). The timeline itself shows a strip of
+// several, and the middle of a strip is the seam between two of them.
+function clipArt141(chosen=true){return ((chosen&&document.querySelector('#visualTrack .visual-clip[aria-pressed=true]'))||document.querySelector('#visualTrack .visual-clip'))?.getAttribute('data-picture141')??'';}
 // The timeline picture has black bars beside a tall video; a tile leaves them out.
 function tileArt(x,image,source){
   const c=x.canvas,r=source?.width>0&&source?.height>0?source.width/source.height:image.width/image.height,w=Math.min(image.width,image.height*r),h=Math.min(image.height,image.width/r),k=Math.max(c.width/w,c.height/h);
@@ -210,7 +283,7 @@ function effectCard(editor){
   const row=make('label',{className:'slide93'},'Strength',range,out);card.append(top,tiles,row,all,make('p',{className:'notice',textContent:'Stickers and words stay clear on top of the effect.'}));
   let kind='all',art='',image=null;
   const clip=()=>{const id=editor?.current?.();return id?editor.project().clips.find(c=>c.id===id):null;},off=()=>!clip()||editor.busy();
-  const keep=(ids,effect,text='')=>{if(off())return;try{const next=setEffect123(editor.project(),ids,effect);if(next!==editor.project()&&editor.commit(next)!==false&&text)editor.status(text);else editor.effect?.(clip()?.effect123);}catch(e){editor.status(editor.errorText(e));}paint();};
+  const keep=(ids,effect,text='')=>{if(off())return;try{const next=setEffect123(editor.project(),ids,effect);if(next!==editor.project()&&editor.commit(next)!==false&&text)editor.status(text);else{editor.effect?.(clip()?.effect123);if(text&&next===editor.project())editor.status('Every clip has this already.');}}catch(e){editor.status(editor.errorText(e));}paint();};
   for(const [id,name] of KINDS123){const b=make('button',{type:'button',textContent:name});b.dataset.effects=id;b.addEventListener('click',()=>{kind=id;paint();});top.append(b);}
   for(const e of [{id:'',name:'None'},...EFFECTS123]){const b=make('button',{type:'button',className:'tile93'},make('canvas',{width:160,height:90}),make('span',{textContent:e.name}));b.dataset.effect=e.id;b.dataset.kind=e.kind??'';
     b.addEventListener('click',()=>keep(clip()?.id,e.id?{id:e.id,amount:clip()?.effect123?.id===e.id?clip().effect123.amount:e.amount}:null));tiles.append(b);}
@@ -224,7 +297,7 @@ function effectCard(editor){
     for(const b of tiles.children){b.hidden=!!b.dataset.effect&&kind!=='all'&&b.dataset.kind!==kind;b.disabled=blocked;b.setAttribute('aria-pressed',String(b.dataset.effect===(now?.id??'')));}
     range.disabled=blocked||!now;if(document.activeElement!==range||!range.matches(':active'))range.value=String(Math.round((now?.amount??.5)*100));out.textContent=now?range.value+'%':'–';
     all.hidden=(editor?.project().clips.length??0)<2;all.disabled=blocked;
-    const from=(document.querySelector('#visualTrack .visual-clip[aria-pressed=true]')??document.querySelector('#visualTrack .visual-clip'))?.style.backgroundImage.match(/url\("?([^")]+)/)?.[1]??'';
+    const from=clipArt141();
     if(!from||from===art)return;art=from;const picture=new Image();picture.onload=()=>{if(from===art){image=picture;draw();}};picture.onerror=()=>{if(from===art)art='';};picture.src=from;
   }
   return {card,paint};
@@ -333,13 +406,13 @@ function templateCard(editor){
     for(const b of tiles.children){b.hidden=kind!=='all'&&template127(b.dataset.template).kind!==kind;b.disabled=none;b.setAttribute('aria-pressed',String(b.dataset.template===now));}clear.hidden=!now;
     // Undo or another project brings its own words along.
     if(p&&p!==own){own=p;const w=templateWords127(p);if(now||w.title||w.end)for(const [i,v] of [[title,w.title],[end,w.end]])if(document.activeElement!==i&&(v||now))i.value=v;}
-    const from=document.querySelector('#visualTrack .visual-clip')?.style.backgroundImage.match(/url\("?([^")]+)/)?.[1]??'';if(!from||from===art)return;art=from;const picture=new Image();picture.onload=()=>{if(from===art){image=picture;draw();}};picture.onerror=()=>{if(from===art)art='';};picture.src=from;
+    const from=clipArt141(false);if(!from||from===art)return;art=from;const picture=new Image();picture.onload=()=>{if(from===art){image=picture;draw();}};picture.onerror=()=>{if(from===art)art='';};picture.src=from;
   }
   return {card,paint};
 }
 // W127: one page for everything that looks at the video by itself. Each entry leads to the real tool.
 const SMART127=[['Make it for me','Suggests a short cut of your videos','media','Make it for me','autoEditPanel'],['Highlights and scenes','Finds scenes, makes an upright short video','media','Make it for me','smartPanel'],['Auto captions','Writes what is said, on this device','text','Auto captions'],['Auto colour','Suggests a colour correction','adjust','Auto colour'],
-  ['Cut out','Separates a subject by its colours','clipfx','Cutout'],['Remove object','Fills a spot from its surroundings','clipfx','Remove object'],['Track and steady','Follows a spot, calms a shaky video','clipfx','Track & steady'],['Enhance','Sharper picture, less noise','clipfx','Enhance']];
+  ['Cut out','Separates a subject by its colours','clipfx','Cutout'],['Hide something','Covers a face or number plate','clipfx','Overlays','hideAdd135'],['Remove object','Fills a spot from its surroundings','clipfx','Remove object'],['Track and steady','Follows a spot, calms a shaky video','clipfx','Track & steady'],['Enhance','Sharper picture, less noise','clipfx','Enhance']];
 function presetCard(editor){
   const card=make('div',{id:'presets112',className:'whole93'}),row=name=>{const r=make('div',{className:'chips91'});r.setAttribute('role','group');r.setAttribute('aria-label',name);return r;};
   const top=row('Preset category'),kinds=row('Preset kind'),tiles=make('div',{className:'tiles93'}),range=make('input',{type:'range',id:'presetStrength112',min:10,max:100,step:10,value:100}),out=make('output'),
@@ -349,7 +422,7 @@ function presetCard(editor){
   let category=PRESETS112[0].id,kind=PRESETS112[0].kinds[0].id,shown='',last='',art='',image=null;
   const clip=()=>{const id=editor?.current?.();return id?editor.project().clips.find(c=>c.id===id):null;};
   const off=()=>!clip()||editor.busy()||$('tone').disabled;
-  const say=(text,run)=>{if(off())return;try{const next=run();if(next!==editor.project()&&editor.commit(next)!==false&&text)editor.status(text);}catch(e){editor.status(editor.errorText(e));}paint();};
+  const say=(text,run)=>{if(off())return;try{const next=run();if(next!==editor.project()&&editor.commit(next)!==false&&text)editor.status(text);else if(text&&/all clips/.test(text)&&next===editor.project())editor.status('Every clip has this already.');}catch(e){editor.status(editor.errorText(e));}paint();};
   // No message for one clip: it would lie over the picture that is being compared.
   const set=(p,id,grade)=>{const c=p.clips.find(x=>x.id===id);return GRADE_KEYS112.every(k=>(c.grade[k]??0)===grade[k])?p:editClip(p,id,{grade});};
   const plain=()=>Object.fromEntries(GRADE_KEYS112.map(k=>[k,0]));
@@ -378,7 +451,7 @@ function presetCard(editor){
     for(const b of tiles.children){b.setAttribute('aria-pressed',String(b.dataset.preset?b.dataset.preset===now?.id:untouched));b.disabled=blocked;}
     range.disabled=blocked||!now;if(document.activeElement!==range||!now)range.value=String(now?.strength??100);out.textContent=now?range.value+'%':'–';
     all.hidden=(editor?.project().clips.length??0)<2;all.disabled=blocked;
-    const from=(document.querySelector('#visualTrack .visual-clip[aria-pressed=true]')??document.querySelector('#visualTrack .visual-clip'))?.style.backgroundImage.match(/url\("?([^")]+)/)?.[1]??'';
+    const from=clipArt141();
     if(!from){art='';return;}if(from===art)return;art=from;const picture=new Image();picture.onload=()=>{if(from===art){image=picture;draw();}};picture.onerror=()=>{if(from===art)art='';};picture.src=from;
   }
   return {card,paint,name:()=>{const c=clip(),p=presetOf112(c?.grade);return p?p.name:GRADE_KEYS112.some(k=>c?.grade?.[k])?'Own values':'None';}};
@@ -486,6 +559,11 @@ export function startWorkspace91(editor){
   main.append(card,make('div',{id:'home91',className:'home91'},document.querySelector('.back')));
   if(editor?.back&&$('frameHint')){const back=make('button',{id:'backLook93',type:'button',textContent:'Back to the current look'});back.addEventListener('click',()=>editor.back());$('offlinePanel69')?.before(back);}
   words();sliders();
+  // W145: the usual speeds are one tap; the list keeps the others.
+  const speed145=$('clipSpeed'),pace145=make('div',{id:'pace145',className:'chips91'});
+  if(speed145){pace145.setAttribute('role','group');pace145.setAttribute('aria-label','Usual speeds');
+    for(const v of ['0.5','1','1.5','2']){const b=make('button',{type:'button',textContent:v+'×'});b.dataset.speed=v;b.addEventListener('click',()=>{if(speed145.disabled||speed145.value===v)return;speed145.value=v;speed145.dispatchEvent(new Event('change',{bubbles:true}));});pace145.append(b);}
+    speed145.closest('label').before(pace145);}
   if($('exportProfile')&&$('exportFPS51')&&$('exportSay115')&&editor){const c=exportCard115(editor);card.querySelector('h2').after(c.heads[0],c.sizes,c.heads[1],make('div',{className:'both115'},...[c.rates,c.sound].filter(Boolean)),c.say);if($('exportAudio120'))$('export-panel').before($('exportAudio120'));}
   const whole=wholeCards(editor);main.append(whole.parts.looks,whole.parts.ends);
   // After "Not now" nothing on the empty first screen said that saved projects exist; they are under the menu.
@@ -498,6 +576,7 @@ export function startWorkspace91(editor){
   // One entry per name, so a tab never lists the same tool twice.
   const byKey=new Map();for(const p of parts){const key=p.tab+'/'+p.name;if(byKey.has(key))byKey.get(key).items.push(...p.items);else byKey.set(key,p);}
   const list=[...byKey.values()];list.forEach((p,i)=>{p.index=i;p.items.forEach(e=>{e.dataset.part91=i;});});
+  plain145(); // After the pages are made: they are found by their old headings.
   // Pinned stage: preview, playback, timeline.
   const clip=$('play').closest('.transport'),project=$('projectTransport'),timeline=$('visualTimeline');
   const button=(id,name,svg)=>{const b=make('button',{id,type:'button',className:'tool91',title:name,innerHTML:icon(svg)});b.setAttribute('aria-label',name);return b;};
@@ -547,14 +626,29 @@ export function startWorkspace91(editor){
   if(editor?.picture126){const b=make('button',{type:'button',innerHTML:icon('Freeze')+'<span>Thumbnail</span>'});b.dataset.more='Thumbnail';b.addEventListener('click',async()=>{
     if(editor.busy()){editor.status('Wait until the current task is finished.');return;}
     try{(await import('./video-cover.mjs')).openCover126({video:editor.picture126,make,icon,calm:calmSliders112});}catch{editor.status('The thumbnail page could not be loaded. Check your connection and try again.');}});launch.append(b);}
+  // Every tool by its place; More has shorter names and pictures of its own for some.
+  const tools134=new Map(list.filter(p=>p.name&&!['menu','export'].includes(p.tab)).map(p=>{const own=MORE121.find(m=>m[2]===p.tab&&m[3]===p.name);return [p.tab+'/'+p.name,{index:p.index,tab:p.tab,name:own&&!list.some(x=>x!==p&&x.name===own[0])?own[0]:p.name,svg:own?.[1]??(ICONS[p.tab]?p.tab:'effects')}];}));
+  const read134=k=>{try{return kept134(localStorage.getItem('sarah.video.tools.'+k),tools134);}catch{return [];}},keep134=(k,v)=>{try{localStorage.setItem('sarah.video.tools.'+k,JSON.stringify(v));}catch{}};
+  const quick134=make('div',{id:'quick134',className:'quick134'}),mark134=make('button',{type:'button',id:'mark134',textContent:'Choose favourites'});mark134.setAttribute('aria-pressed','false');
+  const rows134=['liked','recent'].map(k=>{const row=make('div',{className:'more121'}),name=k==='liked'?'Favourites':'Used last';row.setAttribute('role','group');row.setAttribute('aria-label',name);const box=make('section',{},make('h3',{textContent:name}),row);box.dataset.row=k;quick134.append(box);return {k,row,box};});
+  // While choosing, every tool is listed and a tap marks it instead of opening it.
+  const all134=make('div',{id:'all134',className:'more121',hidden:true});all134.setAttribute('role','group');all134.setAttribute('aria-label','Tools to mark as favourites');let marking134=false;
+  const tool134=(k,like)=>{const t=tools134.get(k),b=make('button',{type:'button',innerHTML:icon(t.svg)+'<span></span>'});b.lastChild.textContent=t.name;b.dataset.tool=k;if(like!==undefined)b.setAttribute('aria-pressed',String(like));return b;};
+  const paint134=()=>{const liked=read134('liked');for(const {k,row,box} of rows134){const now=(k==='liked'?liked:read134(k).filter(x=>!liked.includes(x)));box.hidden=marking134||!now.length;row.replaceChildren(...now.map(x=>tool134(x)));}
+    if(marking134)launch.hidden=true;else if(state.tab==='more')launch.hidden=false;all134.hidden=!marking134;mark134.textContent=marking134?'Done choosing':'Choose favourites';mark134.setAttribute('aria-pressed',String(marking134));if(marking134&&!all134.childElementCount)all134.append(...[...tools134.keys()].map(k=>tool134(k,liked.includes(k))));if(!marking134)all134.replaceChildren();};
+  mark134.addEventListener('click',()=>{marking134=!marking134;paint134();});
+  all134.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const k=b.dataset.tool,liked=read134('liked'),had=liked.includes(k);
+    if(!had&&liked.length>=8){editor?.status('Eight favourites are the most. Take one away first.');return;}keep134('liked',had?liked.filter(x=>x!==k):[...liked,k]);b.setAttribute('aria-pressed',String(!had));});
+  quick134.addEventListener('click',e=>{const k=e.target.closest('button')?.dataset.tool;if(k){const t=tools134.get(k);pick(t.tab,t.index);}});
   // The way to the start pages, first in the menu.
   const start124=make('button',{type:'button',id:'home124',textContent:'Home and all projects',hidden:true});start124.addEventListener('click',()=>editor?.home?.());
-  const sheet=make('div',{id:'sheet91',className:'sheet91',tabIndex:-1},empty,start124,chips,quick,card91,launch,...main.children);
+  const sheet=make('div',{id:'sheet91',className:'sheet91',tabIndex:-1},empty,start124,chips,quick,card91,quick134,launch,mark134,all134,...main.children);
   const tabs=make('nav',{id:'tabs91',className:'tabs91'});tabs.setAttribute('aria-label','Editing tools');
   for(const [id,name] of TABS91){const b=make('button',{type:'button',innerHTML:icon(id)+'<span>'+name+'</span>'});b.dataset.tab=id;tabs.append(b);}
   // One line on top of every panel: take back, what it is, keep.
   const cancel=button('cancel121','Cancel: take back what was changed here','close'),done=button('done121','Done','done'),name121=make('h2',{id:'panelName121'});
-  const head=make('div',{id:'panelHead121',className:'panelhead121'},cancel,make('div',{},name121,scope),done);
+  const reset=make('button',{type:'button',id:'reset144',className:'reset144',textContent:'Reset',hidden:true});reset.setAttribute('aria-label','Reset this tool on this clip');reset.addEventListener('click',()=>editor?.reset?.(state.tab));
+  const head=make('div',{id:'panelHead121',className:'panelhead121'},cancel,make('div',{},name121,scope),reset,done);
   main.append(stage,make('div',{className:'panel91'},head,sheet),tabs);
   // Asked once, when the first videos arrive in an empty project.
   const asked=make('section',{id:'shape93',className:'shape93',hidden:true},make('h3',{textContent:'Choose a shape'}));asked.setAttribute('aria-label','Choose a shape');
@@ -590,16 +684,18 @@ export function startWorkspace91(editor){
   // Messages appear over the preview instead of taking a line in every tab.
   // Only plain good news leaves by itself; anything else waits for a tap.
   const toast=make('div',{id:'toast91',className:'toast91'}),hush=button('toastClose91','Close message','close');toast.append(status,hush);screen.append(toast);
-  let leaving;const tell=()=>{clearTimeout(leaving);const text=status.textContent.trim();toast.hidden=!text||/^Choose videos/.test(text)||/^Selected: .{1,300} × \d+\.?$/.test(text); // the clip card already shows what is selected
+  let leaving;const tell=()=>{clearTimeout(leaving);const text=status.textContent.trim();toast.hidden=!text||/Keep this page open\.$/.test(text)&&$('reverseJob93')?.hidden===false||$('ready144')&&/^(Rendering every picture with|(Local|Disk) recording ready to save|Disk recording ready|Saving only the sound|Sound ready to save)/.test(text)||/^Choose videos/.test(text)||/^Selected: .{1,300} × \d+\.?$/.test(text); // the clip card already shows what is selected
    
-    if(/^(\d+ clip\(s\) opened locally\.|.{0,60}\b(applied|added|removed|duplicated|split|undone|redone|restored|saved)\.?)$/i.test(text)&&!/\b(not|no|cannot|could|fail\w*|error)\b/i.test(text))leaving=setTimeout(()=>{toast.hidden=true;},4000);};
+    if(/^(.{0,60}\b(applied|added|removed|duplicated|split|undone|redone|restored|saved)\.?)$/i.test(text)&&!/\b(not|no|cannot|could|fail\w*|error)\b/i.test(text))leaving=setTimeout(()=>{toast.hidden=true;},4000);};
   hush.addEventListener('click',()=>{toast.hidden=true;});if(/^Choose videos/.test(status.textContent.trim()))toast.hidden=true;new MutationObserver(tell).observe(status,{childList:true,characterData:true,subtree:true});
   // Say why sliders are off instead of looking broken.
   const colourNote=make('p',{id:'colourNote91',className:'notice',textContent:'Brightness, contrast and saturation do not work in this browser yet. The tone sliders below do, as a preview.',hidden:true});$('grades').before(colourNote);
   list.find(p=>p.items.includes($('grades')))?.items.push(colourNote);
   const offColour=()=>{colourNote.hidden=!($('grades').disabled&&!$('tone').disabled);};new MutationObserver(offColour).observe($('grades'),{attributes:true,attributeFilter:['disabled']});new MutationObserver(offColour).observe($('tone'),{attributes:true,attributeFilter:['disabled']});
   const slot=controls.firstChild,part=list.find(p=>p.tab==='edit'&&p.name==='Trim');
-  const repaint=()=>{whole.paint();presets.paint();if(root.dataset.tab==='clipfx')moving.paint();if(root.dataset.tab==='text')wording.paint();if(root.dataset.tab==='media')ready.paint();};new MutationObserver(repaint).observe($('undo'),{attributes:true,attributeFilter:['disabled']});new MutationObserver(repaint).observe($('tone'),{attributes:true,attributeFilter:['disabled']});new MutationObserver(repaint).observe($('status'),{childList:true,characterData:true,subtree:true});
+  const pace=()=>{const s=$('clipSpeed');for(const b of $('pace145')?.children??[]){b.disabled=s.disabled;b.setAttribute('aria-pressed',String(s.value===b.dataset.speed));}};
+  const resets=()=>{const t=root.dataset.tab,there=['adjust','effects','clipfx'].includes(t)&&!!editor?.reset;reset.hidden=!there||t==='clipfx'&&root.dataset.page145!=='Effects';const all=t==='adjust'?'Reset all':'Reset';if(reset.textContent!==all)reset.textContent=all;if(there)reset.disabled=!editor.canReset(t);};
+  const repaint=()=>{resets();pace();whole.paint();presets.paint();if(root.dataset.tab==='clipfx')moving.paint();if(root.dataset.tab==='text')wording.paint();if(root.dataset.tab==='media')ready.paint();};new MutationObserver(repaint).observe($('undo'),{attributes:true,attributeFilter:['disabled']});new MutationObserver(repaint).observe($('tone'),{attributes:true,attributeFilter:['disabled']});new MutationObserver(repaint).observe($('status'),{childList:true,characterData:true,subtree:true});
   const state={tab:'media',part:{},scroll:{},start:null,filled:false};
   // Side by side, on a computer or a phone held sideways, a panel is always open.
   const beside=window.matchMedia('(min-width:900px),(orientation:landscape) and (max-height:520px)');
@@ -612,23 +708,26 @@ export function startWorkspace91(editor){
     const chosen=tab==='more'?null:own.find(p=>p.index===state.part[tab]&&usable(p))??own.find(usable)??own[0];
     const light=chosen?.name==='Light & colour',single=tab==='adjust'&&light&&!six.all(),trim=tab==='edit'&&chosen?.name==='Trim';
     root.toggleAttribute('data-fold124',tab==='effects'&&chosen?.name==='Presets');
-    root.dataset.tab=tab;whole.paint();presets.paint();six.paint();if(tab==='sticker')stickers.paint();if(tab==='media')ready.paint();if(tab==='clipfx')moving.paint();if(tab==='text')wording.paint();
+    root.dataset.tab=tab;root.dataset.page145=chosen?.name??'';resets();pace();whole.paint();presets.paint();six.paint();if(tab==='sticker')stickers.paint();if(tab==='media')ready.paint();if(tab==='clipfx')moving.paint();if(tab==='text')wording.paint();
     for(const p of list)for(const e of p.items)e.toggleAttribute('data-off91',p!==chosen);
     for(const b of tabs.children)b.setAttribute('aria-pressed',String(b.dataset.tab===tab&&!resting()));
     menu.setAttribute('aria-pressed',String(tab==='menu'&&!resting()));
     const all=pressed(),at=all.findIndex(b=>b.getAttribute('aria-pressed')==='true'),none=!all.length;
-    const names=own.filter(p=>p.name&&usable(p)),back=tab==='adjust'&&!single,key=[tab,none,back,...names.map(p=>p.index)].join();
+    const names=row145(tab,own.filter(p=>p.name&&usable(p))),back=tab==='adjust'&&!single,key=[tab,none,back,...names.map(p=>p.index)].join();
     if(chips.dataset.for!==key){chips.dataset.for=key;
-      chips.replaceChildren(...(back?[Object.assign(button('back91','The six main sliders','prev'),{className:'back91'})]:[]),...names.map(p=>{const b=make('button',{type:'button'},make('span',{textContent:p.name}));b.dataset.index=p.index;return b;}));}
+      chips.replaceChildren(...(back?[Object.assign(button('back91','The six main sliders','prev'),{className:'back91'})]:[]),...(names.some(expert145)?[Object.assign(button('basic145','Back to the main pages','prev'),{className:'back91'})]:[]),...names.map(p=>{const b=make('button',{type:'button'},make('span',{textContent:short145(p.name)}));b.dataset.index=p.index;if(expert145(p))b.dataset.expert='';return b;}),...(names.some(expert145)?[make('button',{type:'button',id:'advanced145',textContent:'Advanced'})]:[]));}
+    const deep=!!chosen&&expert145(chosen);for(const b of chips.children)if(chips.querySelector('#advanced145'))b.hidden=b.id==='advanced145'?deep:b.id==='basic145'?!deep:deep!==('expert' in b.dataset);
+    // A page that is a single closed heading opens by itself.
+    if(deep&&!resting()){const shut=chosen.items.filter(e=>e.matches('details:not(.tip93)')&&visible(e));if(shut.length===1&&!shut[0].dataset.seen145){shut[0].dataset.seen145='';shut[0].open=true;}}
     for(const b of chips.children)if(b.dataset.index)b.setAttribute('aria-pressed',String(Number(b.dataset.index)===chosen?.index));
     const needs=none&&!PLAIN121.includes(tab);
     chips.hidden=needs||single||names.length<2;empty.hidden=!needs;if(needs)empty.textContent='Add a video first. Then these tools work here.';
-    quick.hidden=none||!trim;launch.hidden=tab!=='more';start124.hidden=tab!=='menu'||!editor?.home;card91.hidden=none||!trim;
+    quick.hidden=none||!trim;launch.hidden=quick134.hidden=mark134.hidden=tab!=='more';if(tab!=='more')marking134=false;paint134();start124.hidden=tab!=='menu'||!editor?.home;card91.hidden=none||!trim;
     scope.hidden=none||!['clipfx','effects','sticker'].includes(tab);scope.textContent=['Looks','Fades & transitions'].includes(chosen?.name)?'Whole video':'This clip only';
-    if(!card91.hidden){const b=all[Math.max(0,at)],art=document.querySelector('#visualTrack .visual-clip[aria-pressed=true]');cardArt.style.backgroundImage=art?.style.backgroundImage??'';
+    if(!card91.hidden){const b=all[Math.max(0,at)],art=clipArt141();cardArt.style.backgroundImage=art?'url("'+art+'")':'';
       cardText.replaceChildren(make('b',{textContent:'Clip '+(Math.max(0,at)+1)+' of '+all.length}),make('span',{textContent:b.querySelector('.clip-range')?.textContent??''}));
       $('clipPrev91').disabled=at<1;$('clipNext91').disabled=at<0||at>=all.length-1;}
-    name121.textContent=tab==='edit'&&chosen&&!trim?chosen.name:TITLES121[tab]??'';
+    name121.textContent=tab==='edit'&&chosen&&!trim?short145(chosen.name):TITLES121[tab]??'';
     // Also after the only clip was deleted here: that is when Cancel matters most.
     cancel.style.visibility=PLAIN121.includes(tab)||none&&!state.start?.clips?.length?'hidden':'';
     const other=!resting()&&(tab==='export'||tab==='menu');open.innerHTML=other?icon('back')+'<span>Back</span>':icon('share')+'<span>Export</span>';
@@ -644,7 +743,8 @@ export function startWorkspace91(editor){
   }
   // Each tool keeps its own scroll position.
   const place91=()=>state.tab+'/'+state.part[state.tab];
-  const pick=(tab,index)=>{const before=place91();if(!resting())state.scroll[before]=sheet.scrollTop;
+  const pick=(tab,index)=>{const before=place91(),used=index===undefined?null:[...tools134].find(([,t])=>t.index===index&&t.tab===tab)?.[0];if(used)keep134('recent',lately134(read134('recent'),used));
+    if(!resting())state.scroll[before]=sheet.scrollTop;
     // What Cancel goes back to: the edit as it was when the tool was opened.
     if(PLAIN121.includes(tab))state.start=null;else{if(!state.start||resting()||beside.matches&&tab!==state.tab)state.start=editor?.project()??null;state.back=tab;}
     const was=resting();root.removeAttribute('data-rest121');show(tab,index);if(was)refit();if(before!==place91())sheet.scrollTop=state.scroll[place91()]??0;};
@@ -660,7 +760,7 @@ export function startWorkspace91(editor){
     rest();tabs.querySelector('[data-tab="'+tab+'"]')?.focus({preventScroll:true});
   });
   six.row.addEventListener('click',()=>{show(state.tab);sheet.scrollTop=0;});
-  chips.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.id==='back91'){six.back();pick('adjust',list.find(p=>p.tab==='adjust'&&p.name==='Light & colour')?.index);sheet.scrollTop=0;six.row.querySelector('[aria-pressed=true]')?.focus({preventScroll:true});return;}pick(state.tab,Number(b.dataset.index));chips.querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'nearest'});
+  chips.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.id==='advanced145'||b.id==='basic145'){const next=[...chips.children].find(x=>x.dataset.index&&('expert' in x.dataset)===(b.id==='advanced145'));if(next){pick(state.tab,Number(next.dataset.index));sheet.scrollTop=0;chips.scrollLeft=0;chips.querySelector('[aria-pressed=true]')?.focus({preventScroll:true});}return;}if(b.id==='back91'){six.back();pick('adjust',list.find(p=>p.tab==='adjust'&&p.name==='Light & colour')?.index);sheet.scrollTop=0;six.row.querySelector('[aria-pressed=true]')?.focus({preventScroll:true});return;}pick(state.tab,Number(b.dataset.index));chips.querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'nearest'});
     // On a small phone the chosen tool's own controls come up, below the row of tools.
     if(sheet.clientHeight<200&&!state.scroll[place91()])sheet.scrollTop=chips.offsetTop-sheet.offsetTop;});
   const leave=()=>{if(beside.matches)pick(state.back??(pressed().length?'edit':'media'));else rest();};
