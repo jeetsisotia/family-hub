@@ -2708,6 +2708,35 @@ def own_week(c):
             c.rest("DELETE", path)
 
 
+def dose_history(c):
+    """Earlier doses: taken, skipped and not marked are told apart, and nothing is saved by looking."""
+    import datetime
+    now = int(time.time() * 1000); today = datetime.date.fromisoformat(adb("shell", "date", "+%Y-%m-%d").strip())
+    day = lambda n: (today - datetime.timedelta(days=n)).strftime("%Y%m%d")
+    start = now - 3 * 86_400_000
+    path = f"users/{UID}/items/qa_dose_history"
+    flags = lambda *slots: {s: True for s in slots}
+    fields = {"type": "medicine", "title": "QA history pill", "memberName": "Demo User", "times": "08:00, 20:00", "status": "Active", "startMillis": start,
+              "createdAtMillis": start, "isDeleted": False, "updatedAt": now, "createdAt": start, "createdByUid": UID, "_private": True,
+              "taken": flags(day(1) + "_0800", day(2) + "_0800", day(2) + "_2000"), "skipped": flags(day(1) + "_2000")}
+    row = lambda: [d for d in c.db("items", "private", strict=True) if d["_id"] == "qa_dose_history"]
+    try:
+        c.rest("DELETE", path)
+        if c.rest("PATCH", path, fields) != 200:
+            raise Fail("harness: could not seed the medicine")
+        before = row(); c.launch("health_hub", extra=AUTH + LIVE_MODULES)
+        s, hits = c.find_scrolling("Taken 3, skipped 1, not marked 2", swipes=25)
+        if not hits:
+            raise Fail("the history should say taken 3, skipped 1, not marked 2", s)
+        c.snap("card"); c.tap("Taken 3, skipped 1, not marked 2", wait=2)
+        c.expect("08:00 taken, 20:00 skipped"); c.expect("08:00 taken, 20:00 taken"); c.expect("08:00 not marked, 20:00 not marked"); c.snap("days")
+        if row() != before:
+            raise Fail("looking at the history changed the medicine")
+        c.step("three days told apart; the record is unchanged")
+    finally:
+        c.rest("DELETE", path)
+
+
 def own_plan(c):
     """A gym plan of one's own: made, private, started, changed without a second copy, made from a past workout, deleted also without signal."""
     now = int(time.time() * 1000)
@@ -3123,6 +3152,7 @@ FIXTURES = [
     ("fixture_own_week", "Health", own_week),
     ("fixture_step_hours", "Health", step_hours),
     ("fixture_own_plan", "Health", own_plan),
+    ("fixture_dose_history", "Health", dose_history),
     ("fixture_own_food_and_best", "Health", own_food_and_best),
     ("fixture_gym_kept", "Health", gym_kept),
     ("fixture_private_recently_deleted", "Life", private_recently_deleted),
