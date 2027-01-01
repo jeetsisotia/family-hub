@@ -171,7 +171,7 @@ test('actual immutable editor clip contract works, clip speed changes reuse sour
 test('seeded mixed-speed and repeated-source jobs keep every suggested interval bounded and source-exclusive',()=>{
   let state=12345;
   const random=()=>((state=(Math.imul(state,1664525)+1013904223)>>>0)/2**32);
-  const speeds=[.5,.75,1,1.25,1.5,2];
+  const speeds=[.25,.5,.75,1,1.25,1.5,2,3,4];
   for(let run=0;run<150;run++){
     const clips=Array.from({length:4},(_,i)=>{
       const start=random()*8,end=start+.4+random()*15,speed=speeds[Math.floor(random()*speeds.length)];

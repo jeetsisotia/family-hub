@@ -5,6 +5,11 @@
 import {checkOrient93,isUpright93,orientedSize93,orient93} from './video-turn-reverse.mjs';
 import {ADVANCED_GRADE_KEYS,ADVANCED_GRADE_NEUTRAL,applyAdvancedGrade,normalizeAdvancedGrade} from './video-grade-advanced.mjs';
 export {ADVANCED_GRADE_KEYS,ADVANCED_GRADE_NEUTRAL,applyAdvancedGrade};
+import {validateEffect123} from './video-effects.mjs';
+import {frameBox129,plainFrame129,validateFrame129} from './video-overlay.mjs';
+export {drawFrame129,FRAME129} from './video-overlay.mjs';
+import {STYLE_EXTRAS124,validateStyle124} from './video-text-styles.mjs';
+export {fontFamily124,drawLetters124,drawBox124,outlineShadow140} from './video-text-styles.mjs';
 export const LIMITS = Object.freeze({historyStates:31, recordingBytes:100*1024*1024,
   exportSeconds:60, maxEdge:4096, minClip:0.1});
 // W64: deterministic, weighted LRU for disposable derived media data.
@@ -202,7 +207,7 @@ export function validateVisualLayers(clip){
     const d=Object.getOwnPropertyDescriptor(list,String(i)),raw=d?.value;
     if(!d?.enumerable||!raw||typeof raw!=='object')throw new Error('Invalid visual layer.');
     const sourceDescriptor=Object.getOwnPropertyDescriptor(raw,'source');if(!sourceDescriptor?.enumerable||!Object.hasOwn(sourceDescriptor,'value'))throw new Error('Invalid visual layer source.');
-    const moving=isMovingVisualLayer(raw),keys=[...VISUAL_LAYER_KEYS,...(moving?MOVING_LAYER_KEYS:[]),...(Object.hasOwn(raw,'motion')?['motion']:[])];
+    const moving=isMovingVisualLayer(raw),keys=[...VISUAL_LAYER_KEYS,...(moving?MOVING_LAYER_KEYS:[]),...(Object.hasOwn(raw,'motion')?['motion']:[]),...(Object.hasOwn(raw,'frame129')?['frame129']:[])];
     if(Reflect.ownKeys(raw).length!==keys.length||keys.some(k=>!Object.getOwnPropertyDescriptor(raw,k)?.enumerable||!Object.hasOwn(Object.getOwnPropertyDescriptor(raw,k),'value')))throw new Error('Invalid visual layer.');
     const id=identifier(raw.id);if(ids.has(id))throw new Error('Duplicate layer ID.');ids.add(id);
     const source=moving?validateMovingLayerSource(raw.source):validateOverlaySource(raw.source),start=finite(raw.start,0,clip.source.duration,'layer start'),end=finite(raw.end,start,clip.source.duration,'layer end');
@@ -214,7 +219,7 @@ export function validateVisualLayers(clip){
       movingState={mediaStart,loop:raw.loop};
     }
     return Object.freeze({id,source:Object.freeze(source),start,end,x:finite(raw.x,0,1,'layer X'),y:finite(raw.y,0,1,'layer Y'),
-      scale:finite(raw.scale,.05,1,'layer scale'),rotation:finite(raw.rotation,-180,180,'layer rotation'),opacity:finite(raw.opacity,0,1,'layer opacity'),visible:raw.visible,...movingState,...(Object.hasOwn(raw,'motion')?{motion:validateGraphicMotion(raw.motion)}:{})});
+      scale:finite(raw.scale,.05,1,'layer scale'),rotation:finite(raw.rotation,-180,180,'layer rotation'),opacity:finite(raw.opacity,0,1,'layer opacity'),visible:raw.visible,...movingState,...(Object.hasOwn(raw,'motion')?{motion:validateGraphicMotion(raw.motion)}:{}),...(Object.hasOwn(raw,'frame129')?{frame129:validateFrame129(raw.frame129)}:{})});
   });
 }
 export function visualLayerSources(p){
@@ -239,8 +244,10 @@ export function addVisualLayer(p,clipId,source,id){
 }
 export function editVisualLayer(p,clipId,id,patch){
   const c=p.clips[locate(p,clipId)],layers=validateVisualLayers(c),i=layers.findIndex(l=>l.id===id);
-  if(i<0||!patch||Reflect.ownKeys(patch).some(k=>![...VISUAL_LAYER_KEYS.slice(2),'motion',...(isMovingVisualLayer(layers[i])?MOVING_LAYER_KEYS:[])].includes(k)))throw new Error('Invalid layer edit.');
-  const next={...layers[i],...patch};if(next.motion===null)delete next.motion;if(JSON.stringify(next)===JSON.stringify(layers[i]))return p;
+  if(i<0||!patch||Reflect.ownKeys(patch).some(k=>![...VISUAL_LAYER_KEYS.slice(2),'motion','frame129',...(isMovingVisualLayer(layers[i])?MOVING_LAYER_KEYS:[])].includes(k)))throw new Error('Invalid layer edit.');
+  const next={...layers[i],...patch};if(next.motion===null)delete next.motion;
+  if(next.frame129){const f=plainFrame129(next.frame129);if(f)next.frame129=f;else delete next.frame129;}else delete next.frame129;
+  if(JSON.stringify(next)===JSON.stringify(layers[i]))return p;
   return setLayers(p,clipId,layers.map((l,j)=>i===j?next:l));
 }
 export function removeVisualLayer(p,clipId,id){
@@ -274,7 +281,9 @@ export function movingLayerFrameIndex(layer,time){
 }
 export function visualLayerGeometry(layer,width,height){
   const fit=Math.min(width/layer.source.width,height/layer.source.height)*layer.scale;
-  return {x:layer.x*width,y:layer.y*height,width:layer.source.width*fit,height:layer.source.height*fit,radians:layer.rotation*Math.PI/180};
+  const g={x:layer.x*width,y:layer.y*height,width:layer.source.width*fit,height:layer.source.height*fit,radians:layer.rotation*Math.PI/180};
+  if(!layer.frame129)return g;
+  const b=frameBox129(layer.frame129,g.width,g.height);return {...g,width:b.width,height:b.height,crop:{x:b.x,y:b.y,w:b.w,h:b.h}};
 }
 // Map a pointer through the actual object-fit:contain content rectangle,
 // then test the rotated layer in local coordinates.
@@ -299,21 +308,42 @@ export function hitVisualLayer(clip,time,width,height,point){
 // source clock. Fades are playback seconds, independent of native rate.
 export const MOTION_KEY_LIMIT=16;
 export const VISUAL_EFFECT_KEYS=Object.freeze(['fadeIn','fadeOut','dissolve']);
+// W119: how one clip gives way to the next. Without a style the pictures blend,
+// as before; only the four others are written into the project.
+export const JOIN_STYLES119=Object.freeze(['slide','rise','wipe','zoom']);
+export const joinStyle119=c=>c?.visualEffects?.style??'blend';
 export function clipVisualEffects(c){
   if(!Object.hasOwn(c,'visualEffects'))return {fadeIn:0,fadeOut:0,dissolve:0};
-  const e=c.visualEffects;
-  if(!e||Reflect.ownKeys(e).length!==3||VISUAL_EFFECT_KEYS.some(k=>!Object.hasOwn(e,k)))throw new Error('Invalid visual effects.');
-  return Object.freeze({fadeIn:finite(e.fadeIn,0,5,'video fade in'),fadeOut:finite(e.fadeOut,0,5,'video fade out'),dissolve:finite(e.dissolve,0,2,'cross-dissolve')});
+  const e=c.visualEffects,styled=!!e&&Object.hasOwn(e,'style');
+  if(!e||Reflect.ownKeys(e).length!==(styled?4:3)||VISUAL_EFFECT_KEYS.some(k=>!Object.hasOwn(e,k)))throw new Error('Invalid visual effects.');
+  if(styled&&(!JOIN_STYLES119.includes(e.style)||!e.dissolve))throw new Error('Invalid transition.');
+  return Object.freeze({fadeIn:finite(e.fadeIn,0,5,'video fade in'),fadeOut:finite(e.fadeOut,0,5,'video fade out'),dissolve:finite(e.dissolve,0,2,'cross-dissolve'),...(styled?{style:e.style}:{})});
 }
 function setVisualEffects(c,e){
-  const next={...c};
-  if(e.fadeIn||e.fadeOut||e.dissolve)next.visualEffects=Object.freeze({...e});else delete next.visualEffects;
+  const next={...c},{style,...rest}=e;
+  if(e.fadeIn||e.fadeOut||e.dissolve)next.visualEffects=Object.freeze({...rest,...(style&&e.dissolve?{style}:{})});else delete next.visualEffects;
   return next;
+}
+// The canvas shows the next clip; image is the clip that leaves. part runs from
+// 0 to 1. A picture that moves starts and ends slowly.
+export function drawJoin119(ctx,image,width,height,style,part){
+  const p=Math.max(0,Math.min(1,part)),q=p*p*(3-2*p);ctx.save();
+  try{
+    if(style==='slide'||style==='rise'){
+      const x=style==='slide'?Math.round(q*width):0,y=style==='rise'?Math.round(q*height):0,rest={x:style==='slide'?width-x:0,y:style==='rise'?height-y:0};
+      ctx.globalCompositeOperation='copy';ctx.drawImage(ctx.canvas,rest.x,rest.y);ctx.globalCompositeOperation='source-over';ctx.drawImage(image,-x,-y,width,height);
+    }else if(style==='wipe'){
+      const x=Math.round(q*width);if(x<width){ctx.beginPath();ctx.rect(x,0,width-x,height);ctx.clip();ctx.drawImage(image,0,0,width,height);}
+    }else if(style==='zoom'){
+      const k=1+q;ctx.globalAlpha=1-p;ctx.drawImage(image,(1-k)*width/2,(1-k)*height/2,width*k,height*k);
+    }else{ctx.globalAlpha=1-part;ctx.drawImage(image,0,0,width,height);}
+  }finally{ctx.restore();}
 }
 export function editVisualEffects(p,id,patch){
   const i=locate(p,id),c=p.clips[i],old=clipVisualEffects(c);
-  if(!patch||Reflect.ownKeys(patch).some(k=>!VISUAL_EFFECT_KEYS.includes(k)))throw new Error('Invalid visual effect edit.');
-  const effects=clipVisualEffects({visualEffects:{...old,...patch}});
+  if(!patch||Reflect.ownKeys(patch).some(k=>!VISUAL_EFFECT_KEYS.includes(k)&&k!=='style')||patch.style!==undefined&&patch.style!=='blend'&&!JOIN_STYLES119.includes(patch.style))throw new Error('Invalid visual effect edit.');
+  // 'blend' is the way without a name; without a length there is no transition.
+  const {style,...lengths}={...old,...patch},effects=clipVisualEffects({visualEffects:{...lengths,...(style&&style!=='blend'&&lengths.dissolve?{style}:{})}});
   if(JSON.stringify(effects)===JSON.stringify(old))return p;
   return {...p,clips:p.clips.map((v,j)=>i===j?setVisualEffects(c,effects):v)};
 }
@@ -397,7 +427,7 @@ export function applySteppedSpeedRamp(p,id,rates,newIds){
   buildTimeline(next);return validateTextProject(next);
 }
 export const newProject = () => ({clips:[]});
-export const CLIP_SPEEDS=Object.freeze([.5,.75,1,1.25,1.5,2]);
+export const CLIP_SPEEDS=Object.freeze([.25,.5,.75,1,1.25,1.5,2,3,4]);
 export function clipSpeed(c){
   const value=Object.hasOwn(c,'speed')?c.speed:1;
   if(!CLIP_SPEEDS.includes(value))throw new Error('Invalid clip speed.');
@@ -785,7 +815,7 @@ function validateTimelineEditClip(c){
     if(!d?.enumerable||!Object.hasOwn(d,'value'))throw new Error('Invalid clip grade.');
     finite(d.value,-100,100,key);
   }
-  clipAudioState(c);validateTextCues(c);validateVisualLayers(c);clipVisualEffects(c);validateMotionKeys(c);validateReframeKeys(c);validateClipTools(c);if(Object.hasOwn(c,'rampStep')&&c.rampStep!==true)throw new Error('Invalid speed ramp marker.');return clipAdvancedGrade(c);
+  clipAudioState(c);validateTextCues(c);validateVisualLayers(c);clipVisualEffects(c);validateMotionKeys(c);validateReframeKeys(c);validateClipTools(c);validateEffect123(c);if(Object.hasOwn(c,'rampStep')&&c.rampStep!==true)throw new Error('Invalid speed ramp marker.');return clipAdvancedGrade(c);
 }
 // Copy the edit, not the media. The retained source ID is shared with the
 // original and every history state; the new clip ID is independently edited.
@@ -1240,16 +1270,19 @@ export function fitFrame(width,height,outWidth,outHeight){
 //  enlarge: whole picture, and a small one grows until it touches an edge pair.
 //  blur: whole picture in front of a blurred copy that covers the shape.
 //  crop: like fill, closer by zoom.
+//  color, gradient: whole picture in front of one colour, or two from top to bottom.
+const AROUND130=['blur','enlarge','color','gradient'];
 // The preview, every export and the clip pictures use these same functions.
-export const FRAMING93=Object.freeze(['fit','enlarge','fill','blur','crop']);
+export const FRAMING93=Object.freeze(['fit','enlarge','fill','blur','crop','color','gradient']);
 export function validateFraming93(c){
   if(!Object.hasOwn(c,'framing'))return null;
   const d=Object.getOwnPropertyDescriptor(c,'framing');if(!d?.enumerable||!Object.hasOwn(d,'value'))throw new Error('Invalid framing.');
   const v=d.value;if(!v||typeof v!=='object'||Array.isArray(v)||![Object.prototype,null].includes(Object.getPrototypeOf(v)))throw new Error('Invalid framing.');
-  const keys=v.mode==='blur'||v.mode==='enlarge'?['mode']:v.mode==='fill'?['mode','x','y']:v.mode==='crop'?['mode','x','y','zoom']:null;
+  const keys=v.mode==='blur'||v.mode==='enlarge'?['mode']:v.mode==='fill'?['mode','x','y']:v.mode==='crop'?['mode','x','y','zoom']:v.mode==='color'?['mode','color']:v.mode==='gradient'?['mode','color','color2']:null;
   if(!keys||Reflect.ownKeys(v).length!==keys.length||!keys.every(k=>Object.hasOwn(v,k)))throw new Error('Invalid framing.');
   if(c.reframeKeys)throw new Error('Remove smart reframing before changing the framing.');
-  return Object.freeze(Object.fromEntries(keys.map(k=>[k,k==='mode'?v.mode:k==='zoom'?finite(v.zoom,1,4,'framing zoom'):finite(v[k],0,1,'framing position')])));
+  for(const k of ['color','color2'])if(keys.includes(k)&&(typeof v[k]!=='string'||!/^#[0-9a-f]{6}$/i.test(v[k])))throw new Error('Invalid background colour.');
+  return Object.freeze(Object.fromEntries(keys.map(k=>[k,k==='color'||k==='color2'?v[k]:k==='mode'?v.mode:k==='zoom'?finite(v.zoom,1,4,'framing zoom'):finite(v[k],0,1,'framing position')])));
 }
 // W93 rotate and flip. A clip without the record is upright, as before. Results
 // that were measured on the picture (tracks, cutouts, smart crop) belong to the
@@ -1283,11 +1316,45 @@ export function reverseProblem93(c){
     return 'Reverse the clip first, then add captions, overlays, zoom, tracking or sound changes over time.';
   return null;
 }
+// W117: a frozen picture is its own clip between the two halves of this one. It
+// keeps the look and the frame. What moves over time has to come afterwards.
+export const FREEZE117=Object.freeze({fileSeconds:10,photoSeconds:3});
+export function freezeProblem117(p,id,time){
+  const c=p.clips[locate(p,id)],min=minimumSourceSpan(clipSpeed(c));
+  if(c.end-c.start<2*min)return 'This clip is too short for a frozen picture.';
+  if(p.clips.length>30)return 'A project can hold 32 clips. Remove one first.';
+  if(c.rampStep)return 'Freeze the picture first, then add the speed ramp.';
+  if(c.textCues||c.visualLayers||c.motionKeys||measuredPicture93(c))return 'Freeze the picture first, then add captions, overlays, zoom, masks or tracking.';
+  const at=freezeAt117(p,id,time);
+  if(trackList(p).some(t=>t.kind==='detached'&&t.offset<at.project-1e-6&&t.offset+audioTrackDuration(t)>at.project+1e-6))return 'Sound that was detached from a video plays here. Freeze the picture first, then detach the sound.';
+  return null;
+}
+// Near the start the first part keeps its shortest length; near the end the
+// picture follows the clip.
+export function freezeAt117(p,id,time){
+  const c=p.clips[locate(p,id)],speed=clipSpeed(c),min=minimumSourceSpan(speed),s=buildTimeline(p).byId.get(id),t=finite(time,0,Number.MAX_SAFE_INTEGER,'freeze time');
+  const after=c.end-t<min,source=after?c.end:Math.max(c.start+min,t);
+  return {after,source,picture:Math.min(source,c.end),project:s.projectStart+(source-c.start)/speed};
+}
+export function insertFreeze117(p,id,time,source,stillId,splitId,seconds){
+  const problem=freezeProblem117(p,id,time);if(problem)throw new Error(problem);
+  const at=freezeAt117(p,id,time),meta=validateSource(source),length=finite(seconds,.1,meta.duration,'freeze length');identifier(stillId);
+  if(stillId===splitId||p.clips.some(c=>c.id===stillId)||trackList(p).some(t=>t.id===stillId))throw new Error('Duplicate clip ID.');
+  let next=at.after?p:splitClip(p,id,at.source,splitId);const i=locate(next,id),c=next.clips[i];
+  const still={id:stillId,source:meta,start:0,end:length,grade:{...c.grade},volume:1,title:c.title};
+  for(const k of ['advancedGrade','framing','orient','effects42','effect123'])if(Object.hasOwn(c,k))still[k]=structuredClone(c[k]);
+  let first=c;const fade=c.visualEffects?.fadeOut??0;
+  if(at.after&&fade){first=setVisualEffects({...c},{...clipVisualEffects(c),fadeOut:0});Object.assign(still,setVisualEffects({...still},{fadeIn:0,fadeOut:Math.min(fade,length/2),dissolve:0}));}
+  next={...next,clips:[...next.clips.slice(0,i),first,still,...next.clips.slice(i+1)]};
+  // Detached speech belongs to its picture and moves along; added music plays on.
+  if(p.audioTracks)next.audioTracks=trackList(next).map(t=>t.kind==='detached'&&t.offset>=at.project-1e-6?{...t,offset:t.offset+length}:t);
+  buildTimeline(next);return validateTextProject(next);
+}
 export function reversePlan93(c,fps,profile='uhd'){
   const problem=reverseProblem93(c);if(problem)throw new Error(problem);
   const p={clips:[{id:c.id,source:c.source,start:c.start,end:c.end,grade:{...NEUTRAL},volume:1,title:''}]},base=experimentalSequenceExportPlan(p),audioBitrate=192000;
   // Better than an export, because this copy is encoded once more later.
-  const room=EXPORT51_LIMITS.queueBytes*.85*8/base.duration-audioBitrate,bitrate=Math.round(Math.max(500000,Math.min(EXPORT51_LIMITS.maxBitrate,EXPORT51_PROFILES[profile].bitrate*1.5*(fps===60?1.35:1),room)));
+  const room=EXPORT51_LIMITS.queueBytes*.85*8/base.duration-audioBitrate,bitrate=Math.round(Math.max(500000,Math.min(EXPORT51_LIMITS.maxBitrate,EXPORT51_PROFILES[profile].bitrate*1.5*extra125(fps),room)));
   const plan=advancedExportPlan51(p,base,exportSettings51({profile,format:'auto',fps,bitrate,audioBitrate,mode:'encode',encoder:'auto'}));
   return {...plan,offline52:true,offlineAudio53:true,blockAudio88:true,hardware52:'no-preference',reverse93:true,audioMix:[{id:c.id,source:c.source,start:c.start,end:c.end,offset:0,speed:1,volume:1,audio:NEUTRAL_AUDIO,nativeClip:true}],headroom:1};
 }
@@ -1337,14 +1404,14 @@ function fitAsInFile93(w,h,outW,outH,most){
 export function clipFit93(c,w,h,outW,outH){
   if(c.reframeKeys||c.framing?.mode==='fill'||c.framing?.mode==='crop')return {width:outW,height:outH,left:0,top:0};
   // A blurred surround leaves no reason to keep a small clip small.
-  if(c.framing?.mode==='blur'||c.framing?.mode==='enlarge'){const scale=Math.min(outW/w,outH/h),width=Math.min(outW,Math.max(1,Math.round(w*scale))),height=Math.min(outH,Math.max(1,Math.round(h*scale)));return {width,height,left:Math.floor((outW-width)/2),top:Math.floor((outH-height)/2)};}
+  if(AROUND130.includes(c.framing?.mode)){const scale=Math.min(outW/w,outH/h),width=Math.min(outW,Math.max(1,Math.round(w*scale))),height=Math.min(outH,Math.max(1,Math.round(h*scale)));return {width,height,left:Math.floor((outW-width)/2),top:Math.floor((outH-height)/2)};}
   if(fileFrame93)return fitAsInFile93(w,h,outW,outH,c.effects42?.enhance?.upscale?2:1);
   return c.effects42?.enhance?.upscale?fitFrameUpscale(w,h,outW,outH):fitFrame(w,h,outW,outH);
 }
 // Which part of the source is shown at this moment.
 export function clipCrop93(c,time,w,h,outW,outH){
   if(c.reframeKeys)return smartCropRect(c,time,w,h,outW,outH);
-  const base=c.framing&&!['blur','enlarge'].includes(c.framing.mode)?coverRect93(w,h,outW,outH,c.framing):{x:0,y:0,width:w,height:h};
+  const base=c.framing&&!AROUND130.includes(c.framing.mode)?coverRect93(w,h,outW,outH,c.framing):{x:0,y:0,width:w,height:h};
   if(!c.motionKeys)return base;
   const inner=motionCrop(c,time,base.width,base.height);
   return {x:base.x+inner.x,y:base.y+inner.y,width:inner.width,height:inner.height};
@@ -1402,7 +1469,7 @@ function validatedSequencePlan(p,allowSpeed,maxSeconds=LIMITS.exportSeconds) {
     if(hasSpeed&&!allowSpeed)throw new Error('Speed-adjusted export is held until playback and audio quality are verified.');
     // Refuses a broken record before anything is drawn with it.
     if(c&&(Object.hasOwn(c,'advancedGrade')||'advancedGrade' in c))clipAdvancedGrade(c);
-    if(!c||Reflect.ownKeys(c).length!==knownClipKeys.length+(hasSpeed?1:0)+['advancedGrade','visualLayers','visualEffects','motionKeys','rampStep','textCues','reframeKeys','framing','orient','effects42'].filter(k=>Object.hasOwn(c,k)).length||!knownClipKeys.every(k=>Object.hasOwn(c,k)))
+    if(!c||Reflect.ownKeys(c).length!==knownClipKeys.length+(hasSpeed?1:0)+['advancedGrade','visualLayers','visualEffects','motionKeys','rampStep','textCues','reframeKeys','framing','orient','effects42','effect123'].filter(k=>Object.hasOwn(c,k)).length||!knownClipKeys.every(k=>Object.hasOwn(c,k)))
       throw new Error('Unsupported clip edits.');
     identifier(c.id);const source=validateSource(c.source);
     const signature=JSON.stringify(source);
@@ -1415,7 +1482,7 @@ function validatedSequencePlan(p,allowSpeed,maxSeconds=LIMITS.exportSeconds) {
     const volume=finite(c.volume,0,1,'volume');
     if(typeof c.title!=='string'||c.title.length>120)throw new Error('Invalid title.');
     const speed=clipSpeed(c);if(Object.hasOwn(c,'rampStep')&&c.rampStep!==true)throw new Error('Invalid speed ramp marker.');
-    return {id:c.id,source,start:c.start,end:c.end,grade:adjustments,volume,title:c.title,...(speed===1?{}:{speed}),...(Object.hasOwn(c,'advancedGrade')?{advancedGrade:clipAdvancedGrade(c)}:{}),...(Object.hasOwn(c,'visualLayers')?{visualLayers:validateVisualLayers(c)}:{}),...(c.textCues?{textCues:validateTextCues(c)}:{}),...(Object.hasOwn(c,'visualEffects')?{visualEffects:clipVisualEffects(c)}:{}),...(Object.hasOwn(c,'motionKeys')?{motionKeys:validateMotionKeys(c)}:{}),...(Object.hasOwn(c,'reframeKeys')?{reframeKeys:validateReframeKeys(c)}:{}),...(Object.hasOwn(c,'framing')?{framing:validateFraming93(c)}:{}),...(Object.hasOwn(c,'orient')?{orient:validateOrient93(c)}:{}),...(Object.hasOwn(c,'effects42')?{effects42:validateClipTools(c)}:{}),...(c.rampStep?{rampStep:true}:{})};
+    return {id:c.id,source,start:c.start,end:c.end,grade:adjustments,volume,title:c.title,...(speed===1?{}:{speed}),...(Object.hasOwn(c,'advancedGrade')?{advancedGrade:clipAdvancedGrade(c)}:{}),...(Object.hasOwn(c,'visualLayers')?{visualLayers:validateVisualLayers(c)}:{}),...(c.textCues?{textCues:validateTextCues(c)}:{}),...(Object.hasOwn(c,'visualEffects')?{visualEffects:clipVisualEffects(c)}:{}),...(Object.hasOwn(c,'motionKeys')?{motionKeys:validateMotionKeys(c)}:{}),...(Object.hasOwn(c,'reframeKeys')?{reframeKeys:validateReframeKeys(c)}:{}),...(Object.hasOwn(c,'framing')?{framing:validateFraming93(c)}:{}),...(Object.hasOwn(c,'orient')?{orient:validateOrient93(c)}:{}),...(Object.hasOwn(c,'effects42')?{effects42:validateClipTools(c)}:{}),...(Object.hasOwn(c,'effect123')?{effect123:validateEffect123(c)}:{}),...(c.rampStep?{rampStep:true}:{})};
   });
   const snapshot={...p,clips},timeline=buildTimeline(snapshot);
   const duration=finite(timeline.duration,1,maxSeconds,'export duration (1–'+maxSeconds+'s)');
@@ -1712,9 +1779,9 @@ export function validateTextCues(c){
     if(ids.has(q.id)||!['title','caption'].includes(q.kind))throw new Error('Invalid or duplicate text cue.');ids.add(q.id);
     finite(q.start,0,c.source.duration,'text start');finite(q.end,0,c.source.duration,'text end');
     if(q.end<=q.start)throw new Error('Text end must follow start.');
-    cueText(q.text);const s=q.style;textRecord(s,Object.keys(TEXT_DEFAULT_STYLE));
+    cueText(q.text);const s=q.style;textRecord(s,Object.keys(TEXT_DEFAULT_STYLE),STYLE_EXTRAS124);validateStyle124(s);
     finite(s.size,3,12,'text size');finite(s.backgroundOpacity,0,1,'text background opacity');
-    if(!['sans','serif','mono'].includes(s.font)||!['left','center','right'].includes(s.align)||!['top','center','bottom'].includes(s.position)||!['none','fade','slide','typewriter','karaoke'].includes(s.animation)||typeof s.bold!=='boolean'||![s.color,s.background].every(x=>typeof x==='string'&&/^#[0-9a-f]{6}$/i.test(x)))throw new Error('Invalid text style.');
+    if(!['left','center','right'].includes(s.align)||!['top','center','bottom'].includes(s.position)||!['none','fade','slide','typewriter','karaoke'].includes(s.animation)||typeof s.bold!=='boolean'||![s.color,s.background].every(x=>typeof x==='string'&&/^#[0-9a-f]{6}$/i.test(x)))throw new Error('Invalid text style.');
     const extra={};
     if(Object.hasOwn(q,'language'))extra.language=canonicalCaptionLanguage60(q.language);
     if(Object.hasOwn(q,'direction')){if(!['ltr','rtl'].includes(q.direction))throw new Error('Invalid text direction.');extra.direction=q.direction;}
@@ -2630,7 +2697,7 @@ const PLAIN93=Object.freeze(['id','source','start','end','volume','speed','orien
 export function plainClip93(c){return {...Object.fromEntries(PLAIN93.filter(k=>Object.hasOwn(c,k)).map(k=>[k,c[k]])),grade:NEUTRAL,title:''};}
 export function lookChanged93(c){
   return !!c&&(Object.keys(NEUTRAL).some(k=>c.grade?.[k])||!!c.title?.trim()||!!c.textCues?.length||!!c.visualLayers?.length||
-    ['advancedGrade','effects42','visualEffects'].some(k=>Object.hasOwn(c,k)));
+    ['advancedGrade','effects42','effect123','visualEffects'].some(k=>Object.hasOwn(c,k)));
 }
 export function restorationPreviewEdge(p){
   // Pixel-heavy preview uses a smaller canvas; export retains its chosen cap.
@@ -3043,10 +3110,14 @@ export function parseColorPreset50(text,id){
 // W51: capability-gated real-time encoding. Higher output sizes are allowed
 // only for the bounded simple-render path; existing pixel effects stay capped.
 export const EXPORT51_LIMITS=Object.freeze({jobs:4,queueBytes:100*1024*1024,maxEdge:3840,maxPixels:3840*2160,maxBitrate:50_000_000});
-export const EXPORT51_PROFILES=Object.freeze({compact:{edge:640,bitrate:2_500_000},balanced:{edge:960,bitrate:5_000_000},standard:{edge:1280,bitrate:8_000_000},fullhd:{edge:1920,bitrate:12_000_000},uhd:{edge:3840,bitrate:24_000_000}});
+export const EXPORT51_PROFILES=Object.freeze({compact:{edge:640,bitrate:2_500_000},balanced:{edge:960,bitrate:5_000_000},standard:{edge:1280,bitrate:8_000_000},fullhd:{edge:1920,bitrate:12_000_000},qhd:{edge:2560,bitrate:18_000_000},uhd:{edge:3840,bitrate:24_000_000}});
+// W125: the pictures a second a file can be saved with. Above 30 needs a faster
+// codec level, a little more data and a device that keeps up.
+export const RATES125=Object.freeze([24,25,30,50,60]);
+const fast125=fps=>(fps??30)>30,extra125=fps=>fps===60?1.35:fps===50?1.25:1;
 export function exportSettings51(v){
   textRecord(v,['profile','format','fps','bitrate','audioBitrate','mode','encoder']);
-  if(!Object.hasOwn(EXPORT51_PROFILES,v.profile)||!['auto','mp4','webm'].includes(v.format)||![30,60].includes(v.fps)||!['auto','encode'].includes(v.mode)||!['auto','efficient'].includes(v.encoder)||![128000,192000,256000].includes(v.audioBitrate))throw new Error('Invalid export settings.');
+  if(!Object.hasOwn(EXPORT51_PROFILES,v.profile)||!['auto','mp4','webm'].includes(v.format)||!RATES125.includes(v.fps)||!['auto','encode'].includes(v.mode)||!['auto','efficient'].includes(v.encoder)||![128000,192000,256000].includes(v.audioBitrate))throw new Error('Invalid export settings.');
   const bitrate=finite(v.bitrate,0,EXPORT51_LIMITS.maxBitrate,'video bitrate');if(bitrate!==0&&bitrate<500000)throw new Error('Video bitrate must be at least 0.5 Mbps.');
   return Object.freeze({...v,bitrate});
 }
@@ -3069,7 +3140,7 @@ export function exportPreset65(id){if(!Object.hasOwn(EXPORT_PRESETS65,id))throw 
 export function forceEncoding51(v){return v.mode==='encode'||v.profile!=='standard'||v.format!=='auto'||v.fps!==30||v.bitrate!==0||v.audioBitrate!==128000||v.encoder!=='auto';}
 export function pickExportMime51(supported,format='auto',fps=30){
   if(format==='auto')return pickMime(supported);
-  const candidates=format==='mp4'?(fps===60?['video/mp4;codecs=avc1.640034,mp4a.40.2','video/mp4']:['video/mp4','video/mp4;codecs=avc1.42001F,mp4a.40.2']):format==='webm'?['video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm']:[];
+  const candidates=format==='mp4'?(fast125(fps)?['video/mp4;codecs=avc1.640034,mp4a.40.2','video/mp4']:['video/mp4','video/mp4;codecs=avc1.42001F,mp4a.40.2']):format==='webm'?['video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm']:[];
   for(const mime of candidates)try{if(supported(mime))return mime;}catch{}return null;
 }
 // Chrome can put VP9 and Opus in a file it calls plain video/mp4, which phone
@@ -3079,7 +3150,7 @@ export function pickExportMime51(supported,format='auto',fps=30){
 export function compatibleMime90(mime,plan,supported){
   const ok=type=>{try{return !!supported(type);}catch{return false;}};
   if(!/^video\/mp4/i.test(mime??'')||!ok('video/mp4;codecs=vp9,opus')&&!ok('video/mp4;codecs=vp09.00.10.08,opus'))return mime;
-  const size=plan.width*plan.height,fast=plan.fps===60,level=size>1920*1088?(fast?'34':'33'):size>1280*720?(fast?'2A':'28'):(fast?'20':'1F');
+  const size=plan.width*plan.height,fast=fast125(plan.fps),level=size>1920*1088?(fast?'34':'33'):size>1280*720?(fast?'2A':'28'):(fast?'20':'1F');
   for(const profile of ['6400','4D00','4200']){const type='video/mp4;codecs=avc1.'+profile+level+',mp4a.40.2';if(ok(type))return type;}
   return mime;
 }
@@ -3114,7 +3185,7 @@ export function colourOnly99(c){return !!c.effects42&&Object.keys(c.effects42).e
 // What a chosen size or rate cannot add. rates holds the real pictures a second
 // of each source file, where they are known; a faster clip shows more of them.
 export function exportNotes99(p,plan,profile,rates=new Map()){
-  const notes=[],edge=EXPORT51_PROFILES[profile]?.edge??0,name={fullhd:'Full HD',uhd:'4K'}[profile];
+  const notes=[],edge=EXPORT51_PROFILES[profile]?.edge??0,name={fullhd:'Full HD',qhd:'1440p',uhd:'4K'}[profile];
   if(name&&Math.max(plan.width,plan.height)<edge*.95){
     // A square picture reaches the limit on all its pixels before its edge does.
     const full=projectFrameSize(p,p.clips[0],edge);
@@ -3124,12 +3195,14 @@ export function exportNotes99(p,plan,profile,rates=new Map()){
   if(plan.stream54)notes.push('Longer than 60 seconds: the video is first kept in private storage on this device. Save it before you close or change the project.');
   const colours=p.clips.some(c=>c.effects42);
   if((plan.light95||colours)&&Math.max(plan.width,plan.height)>1920)notes.push((colours?'Colour changes':'Light changes')+' at this size can take several times as long to save as at 1280 px. The time left is shown while saving.');
-  if(plan.fps===60){
+  if(fast125(plan.fps)){
     // A slower clip shows fewer different pictures a second, a faster one more.
     // Phones film "60" with small gaps, so only clearly lower rates count.
-    const low=p.clips.map(c=>(rates.get(c.source.id)??0)*clipSpeed(c)).filter(rate=>rate>0&&rate<55).map(Math.round),same=low.every(rate=>Math.abs(rate-low[0])<=1);
-    if(low.length)notes.push(low.length===p.clips.length&&same?'Your video shows about '+low[0]+' different pictures a second. At 60 FPS some are repeated: the file gets larger, not smoother.':(low.length===p.clips.length?'All clips':low.length+' of '+p.clips.length+' clips')+' show fewer than 60 different pictures a second. Some are repeated, which does not make them smoother.');
+    const low=p.clips.map(c=>(rates.get(c.source.id)??0)*clipSpeed(c)).filter(rate=>rate>0&&rate<plan.fps*11/12).map(Math.round),same=low.every(rate=>Math.abs(rate-low[0])<=1);
+    if(low.length)notes.push(low.length===p.clips.length&&same?'Your video shows about '+low[0]+' different pictures a second. At '+plan.fps+' FPS some are repeated: the file gets larger, not smoother.':(low.length===p.clips.length?'All clips':low.length+' of '+p.clips.length+' clips')+' show fewer than '+plan.fps+' different pictures a second. Some are repeated, which does not make them smoother.');
   }
+  // A file shows evenly spaced pictures only when they fit the filmed ones: 50 into 25, but not 30 into 25.
+  if(plan.fps<30&&p.clips.some(c=>{const rate=(rates.get(c.source.id)??0)*clipSpeed(c),times=Math.round(rate/plan.fps);return rate>0&&(times<1||Math.abs(rate/plan.fps-times)>.03);}))notes.push('Your video was not filmed at '+plan.fps+' FPS, so movement can look a little uneven. 30 or 60 FPS is usually smoother.');
   return notes;
 }
 // A live recording may lose a few pictures and still be worth keeping. It says so.
@@ -3183,9 +3256,9 @@ export function advancedExportPlan51(p,plan,settings){
   }
   // Live recording cannot keep up with these at such sizes, and would hold too
   // many pictures of a dissolve in memory. Only exact rendering may save them.
-  const large99=Math.max(width,height)>1280&&p.clips.some(c=>c.effects42||c.visualEffects?.dissolve);
-  if(large99&&v.encoder==='efficient')throw new Error('Looks, colour layers and cross-dissolves above 1280 px cannot use power-efficient encoding. Choose Browser-managed or Standard.');
-  const bitrate=v.bitrate||Math.round(profile.bitrate*(v.fps===60?1.35:1));
+  const large99=Math.max(width,height)>1280&&p.clips.some(c=>c.effects42||c.effect123||c.visualEffects?.dissolve);
+  if(large99&&v.encoder==='efficient')throw new Error('Effects, looks, colour layers and cross-dissolves above 1280 px cannot use power-efficient encoding. Choose Browser-managed or Standard.');
+  const bitrate=v.bitrate||Math.round(profile.bitrate*extra125(v.fps));
   const audioBitrate=plan.offline52&&!plan.offlineAudio53?0:v.audioBitrate;
   const {max,withinBudget}=exportBudget65({...plan,videoBitrate:bitrate,audioBitrate});
   if(!withinBudget)throw new Error('Estimated export exceeds the '+(max/1048576)+' MiB '+(plan.stream54?'disk':'buffer')+' limit. Reduce bitrate or duration.');
@@ -3195,15 +3268,15 @@ export function advancedExportPlan51(p,plan,settings){
 export function validateRecordingSize51(plan){
   const clips=plan.segments?.map(s=>s.clip)??(plan.clip?[plan.clip]:[]);
   const cap=plan.export51===true?exportFrameLimit51(clips):1280;
-  if([plan.width,plan.height].some(n=>!Number.isInteger(n)||n<2||n>cap||n%2)||plan.width*plan.height>EXPORT51_LIMITS.maxPixels||![30,60].includes(plan.fps??30)||(!plan.export51&&plan.fps===60))throw new Error('Invalid bounded render sequence.');
+  if([plan.width,plan.height].some(n=>!Number.isInteger(n)||n<2||n>cap||n%2)||plan.width*plan.height>EXPORT51_LIMITS.maxPixels||!RATES125.includes(plan.fps??30)||(!plan.export51&&(plan.fps??30)!==30))throw new Error('Invalid bounded render sequence.');
 }
 export function encodingConfig51(plan,mime){
   const mp4=mime.toLowerCase().startsWith('video/mp4'),codecs=mime.match(/codecs\s*=\s*"?([^";]+)/i)?.[1]?.split(',').map(x=>x.trim())??[];
-  const video=codecs[0]||(mp4?(plan.fps===60?'avc1.640034':'avc1.640033'):'vp8'),audio=codecs[1]||(mp4?'mp4a.40.2':'opus');
+  const video=codecs[0]||(mp4?(fast125(plan.fps)?'avc1.640034':'avc1.640033'):'vp8'),audio=codecs[1]||(mp4?'mp4a.40.2':'opus');
   return {type:'record',video:{contentType:'video/'+(mp4?'mp4':'webm')+';codecs="'+video+'"',width:plan.width,height:plan.height,bitrate:plan.videoBitrate,framerate:plan.fps??30},audio:{contentType:'audio/'+(mp4?'mp4':'webm')+';codecs="'+audio+'"',channels:'2',bitrate:plan.audioBitrate??128000,samplerate:48000}};
 }
 export function verifyFrameCadence51(plan,draws){
-  if(plan.fps===60&&draws<Math.max(1,Math.floor(plan.duration*50)))throw Object.assign(new Error('The device could not sustain the 60 FPS render target. Retry at 30 FPS. No file was saved.'),{realtimeTiming:true});
+  if(fast125(plan.fps)&&draws<Math.max(1,Math.floor(plan.duration*plan.fps*5/6)))throw Object.assign(new Error('The device could not sustain the '+plan.fps+' FPS render target. Retry at 30 FPS. No file was saved.'),{realtimeTiming:true});
 }
 // Real-time recording stretches the file when a device plays below 1x; the
 // studio refuses such a file. This plan re-renders the same project snapshot
@@ -3241,6 +3314,22 @@ export function timingFallbackPlan82(p,plan){
   const segments=base.segments.map((s,i)=>plan.segments?.[i]?.fit?{...s,fit:plan.segments[i].fit}:s);
   return {...base,segments,width:plan.width,height:plan.height,fps:plan.fps??30,videoBitrate:plan.videoBitrate,audioBitrate:plan.audioBitrate,
     ...(plan.export51?{export51:true}:{}),offline52:true,offlineAudio53:true,hardware52:'no-preference',...(blockAudio88?{blockAudio88}:{})};
+}
+// W120: only the sound, mixed by the same rules and the same reader as in the
+// saved video. No picture is drawn, so its size and rate do not matter.
+export function soundOnlyPlan120(p,audioBitrate=128000){
+  if(!p?.clips?.length)throw new Error('Add a video first.');
+  if(![128000,192000,256000].includes(audioBitrate))throw new Error('Unsupported sound quality.');
+  const total=buildTimeline(p).duration;
+  if(!(total>=1&&total<=EXPORT54_LIMITS.seconds))throw new Error('Saving only the sound works for projects of 1 second to '+EXPORT54_LIMITS.seconds/60+' minutes.');
+  let plan;
+  if(total>LIMITS.exportSeconds)plan=longSequenceExportPlan54(p);
+  else if(hasSpeedMix92(p))plan=songExportPlan114(p);
+  else if(hasAudioEdits(p))try{plan=audioExportPlan(p);}catch(error){if(!/^Audio export (source )?exceeds/.test(error?.message))throw error;plan=songExportPlan114(p);}
+  else plan={duration:total};
+  const made=timingFallbackPlan82(p,{...plan,width:640,height:360,fps:30,videoBitrate:1,audioBitrate});
+  if(made.audioMix?!made.audioMix.length:!made.segments.some(s=>s.clip.volume>0))throw new Error('There is no sound to save: every sound is muted or at zero.');
+  return {...made,soundOnly120:true};
 }
 // Queue holds at most four immutable render snapshots and a shared result
 // budget. Media references are pinned by the studio until the job finishes.
@@ -3452,7 +3541,7 @@ export function withoutSound115(p){
 // the one below it is marked, so nobody waits for a larger file for no gain.
 export function sizeChoices115(p){
   let below=0;
-  return ['compact','balanced','standard','fullhd','uhd'].map(id=>{
+  return ['compact','balanced','standard','fullhd','qhd','uhd'].map(id=>{
     const f=p.clips.length?fileSize93(p,id):null,area=f?f.width*f.height:0,more=!f||area>below;below=Math.max(below,area);
     return {id,width:f?.width??0,height:f?.height??0,more};
   });

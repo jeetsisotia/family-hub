@@ -11,7 +11,7 @@ import {createRequire} from 'node:module';
 import {applyBasic92} from '../../web/video-editor-core.mjs';
 const {chromium,webkit}=createRequire(import.meta.url)('playwright');
 const temp=await mkdtemp(join(tmpdir(),'sarah-basic-')),clip=join(temp,'clip.mp4'),web=new URL('../../web/',import.meta.url);
-const server=createServer(async(req,res)=>{const name=req.url.slice(1);if(!/^video-[\w-]+\.(html|css|mjs)$/.test(name)){res.writeHead(404).end();return;}
+const server=createServer(async(req,res)=>{const name=req.url.slice(1).split('?')[0];if(!/^video-[\w-]+\.(html|css|mjs)$/.test(name)){res.writeHead(404).end();return;}
  try{const body=await readFile(new URL(name,web));res.writeHead(200,{'Content-Type':name.endsWith('.html')?'text/html':name.endsWith('.css')?'text/css':'text/javascript'});res.end(body);}catch{res.writeHead(404).end();}});
 const grades=[[30,0,0],[-40,0,0],[0,50,0],[0,-60,0],[0,0,80],[0,0,-100],[20,35,-45],[-25,60,100],[100,100,100],[-100,0,0]].map(([brightness,contrast,saturation])=>({brightness,contrast,saturation}));
 let failed=0;
@@ -22,7 +22,7 @@ try{
   let browser;
   try{
    browser=await engine.launch({headless:process.env.VIDEO_NATIVE_HEADED!=='1'});const page=await browser.newPage({viewport:{width:390,height:844}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
-   await page.goto(origin+'/video-studio.html');
+   await page.goto(origin+'/video-studio.html?studio=current');
    const worst=await page.evaluate(async grades=>{const m=await import('./video-editor-core.mjs'),c=document.createElement('canvas');c.width=c.height=64;const x=c.getContext('2d',{willReadFrequently:true}),raw=x.createImageData(64,64);
      for(let i=0;i<4096;i++){raw.data[i*4]=(i%16)*17;raw.data[i*4+1]=(Math.floor(i/16)%16)*17;raw.data[i*4+2]=Math.floor(i/256)*17;raw.data[i*4+3]=255;}
      if(!('filter' in x))return null;const src=document.createElement('canvas');src.width=src.height=64;src.getContext('2d').putImageData(raw,0,0);let worst=0;

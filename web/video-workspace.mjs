@@ -4,19 +4,37 @@
 // time scrolls beneath them. Loaded only when the new layout is asked for.
 import {COLOR47_LOOKS,COLOR47_DEFAULT,applyColor47Pixels,editClip,applyBasic92,applyTone,sizeChoices115} from './video-editor-core.mjs';
 import {wholeVideo93,setWholeVideo93} from './video-whole.mjs';
+import {STICKERS122,sticker122,findStickers122,remember122,drawSticker122,makeSticker122,stickerFile122} from './video-stickers.mjs';
+import {EFFECTS123,KINDS123,setEffect123,drawEffect123} from './video-effects.mjs';
+import {FONTS124,TEXT_KINDS124,TEXT_STYLES124,matchStyle124,textStyle124,fontFamily124,drawLetters124,drawBox124} from './video-text-styles.mjs';
+import {TEMPLATES127,TEMPLATE_KINDS127,template127,templateWords127,applyTemplate127,clearTemplate127,templateOf127} from './video-templates.mjs';
 import {PRESETS112,GRADE_KEYS112,presetGrade112,presetOf112} from './video-presets.mjs';
 const $=id=>document.getElementById(id);
-export const TABS91=Object.freeze([['media','Media'],['edit','Edit'],['audio','Audio'],['text','Text'],['effects','Effects']]);
-// The Edit tab works on the selected clip; the Effects tab on the whole video.
-const CLIP91=[['edit','Edit'],['adjust','Adjust'],['clipfx','Effects']],inEdit=tab=>CLIP91.some(c=>c[0]===tab);
+// W121: the tools under the timeline. At rest no panel is open; a tool opens one
+// in place of the timeline and the tools. Media stands here on a computer only:
+// a phone has the plus beside the timeline. The narrowest phones have Sticker under More.
+export const TABS91=Object.freeze([['media','Media'],['edit','Trim'],['audio','Music'],['text','Text'],['sticker','Sticker'],['clipfx','Effect'],['effects','Filter'],['adjust','Adjust'],['more','More']]);
+const TITLES121={media:'Media',edit:'Trim',audio:'Music and sound',text:'Text',sticker:'Stickers',clipfx:'Effects',effects:'Filters',adjust:'Adjust',more:'More tools',menu:'Projects and settings',export:'Export'};
+// These hold no edit of their own, so there is nothing for Cancel to take back.
+const PLAIN121=['media','menu','export','more'];
+// More: the way to every part that has no tool of its own. [name, picture, tab, part]
+const MORE121=[['Templates','clipfx','media','Templates'],['Smart tools','clipfx','media','Smart tools'],['Stickers','sticker','sticker','Stickers'],['Media','media','media','Clips'],['Library','Library','media','Library'],['Auto edit','clipfx','media','Make it for me'],['Speed','Speed','edit','Speed'],['Framing','Framing','edit','Framing'],['Freeze','Freeze','edit','Freeze picture'],
+  ['Overlay','Overlay','clipfx','Overlays'],['Captions','text','text','Auto captions'],['Shape','Shape','menu','Shape'],['Order','Order','edit','Order'],['Projects','Library','menu','Projects'],['Settings','adjust','menu','Settings']];
+// Adjust: the six sliders people need most, one at a time.
+const ROUND121=[['brightness','Brightness','sun'],['contrast','Contrast','half'],['saturation','Saturation','drop'],['warmth','Warmth','warm'],['highlights','Highlights','high'],['shadows','Shadows','low']];
 const ICONS={
+  Freeze:'M12 3v18M4.200 7.500l15.600 9M4.200 16.500l15.600-9M9.500 4.500 12 7l2.500-2.500M9.500 19.500 12 17l2.500 2.500',
+  sticker:'M20 12a8 8 0 1 0-8 8zM20 12h-4a4 4 0 0 0-4 4v4M9 10h.01M14 9h.01M8.500 13.500a4 4 0 0 0 2.500 1.500',
+  sun:'M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 3v2M12 19v2M3 12h2M19 12h2M5.600 5.600 7 7M17 17l1.400 1.400M5.600 18.400 7 17M17 7l1.400-1.400',half:'M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM12 4v16M12 8h6M12 12h8M12 16h6',drop:'M12 4s6 6.500 6 10.500a6 6 0 0 1-12 0C6 10.500 12 4 12 4z',warm:'M10 14V5a2 2 0 1 1 4 0v9a4 4 0 1 1-4 0zM12 9v8',
+  high:'M4 19 10 8l4 6 2-3 4 8zM17 6h.01',low:'M4 12a8 8 0 0 0 8 8 8 8 0 0 0 7.500-5.200A7 7 0 0 1 9.200 4.500 8 8 0 0 0 4 12z',plus:'M12 5v14M5 12h14',done:'M5 13l4.500 4.500L19 7',Library:'M4 7h6l2 2h8v10H4z',Overlay:'M4 5h12v10H4zM10 11h10v8H10z',Shape:'M4 6h16v12H4zM9 3v18',Delete:'M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13',Backwards:'M20 12H6M11 6l-6 6 6 6',
+  clipfx:'M11 4l1.800 5.200L18 11l-5.200 1.800L11 18l-1.800-5.200L4 11l5.200-1.800zM18.500 3v4M16.500 5h4M19 16v4M17 18h4',adjust:'M4 7h9M17 7h3M15 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM4 17h3M11 17h9M9 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',more:'M5 5h5v5H5zM14 5h5v5h-5zM5 14h5v5H5zM14 14h5v5h-5z',
   menu:'M4 6h16M4 12h16M4 18h16',line:'M3 8h18v8H3zM9 8v8M15 8v8M12 3v3M12 18v3',prev:'M15 5l-7 7 7 7',next:'M9 5l7 7-7 7',
   Framing:'M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M8 9h8v6H8z',
   Trim:'M7 4H4v16h3M17 4h3v16h-3M9.500 9v6M14.500 9v6',Split:'M12 3v18M5 7h3v10H5zM16 7h3v10h-3z',Speed:'M4 18a9 9 0 1 1 16 0M12 14l4-5',Order:'M7 4v16M4 7l3-3 3 3M17 20V4M14 17l3 3 3-3',
   media:'M4 5h16v14H4zM8 10.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM4 17l5-4 4 3 3-2 4 3',
   edit:'M6 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8.5 7.8 20 18M8.5 16.2 20 6',
   audio:'M9 18V6l11-2v12M6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM17 19a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
-  text:'M5 7V4h14v3M12 4v16M9 20h6',effects:'M11 4l1.8 5.2L18 11l-5.2 1.8L11 18l-1.8-5.2L4 11l5.2-1.8zM18.500 3v4M16.500 5h4M19 16v4M17 18h4',
+  text:'M5 7V4h14v3M12 4v16M9 20h6',effects:'M12 13a5 5 0 1 0 0-10 5 5 0 0 0 0 10zM8 20a5 5 0 1 0 0-10 5 5 0 0 0 0 10zM16 20a5 5 0 1 0 0-10 5 5 0 0 0 0 10z',
   adjust:'M4 7h9M17 7h3M15 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM4 17h3M11 17h9M9 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
   undo:'M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3',redo:'M15 14l5-5-5-5M20 9H10a6 6 0 0 0 0 12h3',
   zoom:'M10.500 17a6.500 6.500 0 1 0 0-13 6.500 6.500 0 0 0 0 13zM15.500 15.500 20 20M8 10.500h5M10.500 8v5',
@@ -36,14 +54,15 @@ const PARTS=()=>[
   ['menu','Settings',[label('previewQuality66'),$('backLook93'),$('install98'),$('offlinePanel69'),$('timelineKeys62')]],
   ['edit','Trim',[$('start')?.closest('.pair'),$('trim')]],
   ['edit','Speed',[label('clipSpeed'),$('speedHint'),$('reversePanel93')]],
-  ['edit','Split, copy or remove',[$('split')?.closest('.tool-group')]],
+  ['edit','Split, copy or remove',[$('split')?.closest('.tool-group'),$('rippleIn62')?.closest('.visual-tools')]],
+  ['edit','Freeze picture',[$('freezePanel117')]],
   ['edit','Framing',[$('framingPanel93')]],
   ['edit','Order',[$('earlier')?.closest('.tool-group'),$('visualMulti')?.closest('.visual-tools'),$('visualBatchActions'),$('visualReorderHint'),document.querySelector('.touch-cut-nav66')]],
-  ['edit','Fine cuts',[$('rippleIn62')?.closest('.visual-tools'),$('slipControls'),$('rollControls'),$('slideControls')]],
+  ['edit','Fine cuts',[$('slipControls'),$('rollControls'),$('slideControls')]],
   ['clipfx','Fades, zoom & pan',[$('motionPanel')]],
-  ['audio','Clip sound',[label('volume'),$('clipAudioControls')]],
   ['audio','Music & voice files',[$('audioPanel')]],
-  ['text','Title',[label('title')]],
+  ['audio','Clip sound',[label('volume'),$('clipAudioControls')]],
+  ['text','Clip title',[label('title')]],
   ['clipfx','Overlays',[$('visualLayerPanel')]],
   ['adjust','Light & colour',[$('grades'),$('tone')]],['adjust','Advanced',[$('advanced')]],
   ['export','',[$('exportCard91')]]
@@ -56,7 +75,7 @@ const NAMES={'Text & captions':'Captions','Word timing':'Word timing','Automatic
 function splitPanel(panel,tab){
   if(!panel)return [];const parts=new Map();let current=null;
   for(const child of [...panel.children]){
-    const title=(child.matches('h3')?child:child.matches('details')?child.querySelector('summary'):child.matches('section')?child.querySelector('h3'):null)?.textContent.trim();
+    const title=(child.matches('h3')?child:child.matches('details:not(.tip93)')?child.querySelector('summary'):child.matches('section')?child.querySelector('h3'):null)?.textContent.trim();
     if(title){const raw=NAMES[title]??title,to=raw.endsWith('*')?'adjust':tab,name=raw.replace(/\*$/,''),key=to+name;if(!parts.has(key))parts.set(key,[to,name,[]]);current=parts.get(key);}
     current?.[2].push(child);
   }
@@ -89,7 +108,7 @@ function sliders(){
 // stay, one tap away, so the tools come first.
 const WORDS93=[
   ['.timeline-title h2','Your clips'],['#draftHeading','Keep a copy'],['#grades>legend','Colour'],['#tone>legend','Light'],['#advanced>legend','Detail and colour ranges'],
-  ['#audioHeading','Music and voice'],['#motionPanel>h3','Fades and movement'],['#visualFadeIn','Fade in',1],['#visualFadeOut','Fade out',1],['#visualDissolve','Blend from previous',1],['#motionZoom','Zoom (%)',1],
+  ['#audioHeading','Music and voice'],['#motionPanel>h3','Fades and movement'],['#visualFadeIn','Fade in',1],['#visualFadeOut','Fade out',1],['#visualDissolve','How long (seconds)',1],['#motionZoom','Zoom (%)',1],
   ['#export51Controls>summary','More export choices'],['#exportSoundRow115','Sound'],
   ['#exportPreset65','Ready-made settings',1],['#exportApply65','Use these settings'],['#exportMode51','A video without edits',1],['#exportFormat51','File type',1],['#exportBitrate51','Picture quality in Mbps (0 = automatic)',1],['#exportAudio51','Sound quality',1],
   ['#exportEngine52','How the video is made',1],['#exportHardware52','Video chip (picture by picture)',1],['#exportEncoder51','Encoder',1],['#exportProbe51','Check what this device can save'],['#exportFallback55','Use safe settings: small, 30 FPS, with sound'],
@@ -103,7 +122,7 @@ const OPTIONS115={
   exportEngine52:{realtime:'Automatic',disk:'For long videos, through device storage',offline:'Picture by picture, no sound','offline-audio':'Picture by picture, with sound'},
   exportHardware52:{'prefer-hardware':'Prefer the chip','prefer-software':'Avoid the chip'}
 };
-const SIZES115={compact:'360p',balanced:'540p',standard:'720p',fullhd:'1080p',uhd:'4K'},NAMES115={compact:'Small',balanced:'Medium',standard:'HD',fullhd:'Full HD',uhd:'Largest'};
+const SIZES115={compact:'360p',balanced:'540p',standard:'720p',fullhd:'1080p',qhd:'1440p',uhd:'4K'},NAMES115={compact:'Small',balanced:'Medium',standard:'HD',fullhd:'Full HD',qhd:'2K',uhd:'Largest'};
 // Size, smoothness and sound first, with one line saying what will be saved.
 // The two lists stay the source of the choice, so both always agree.
 function exportCard115(editor){
@@ -113,7 +132,7 @@ function exportCard115(editor){
       b.addEventListener('click',()=>{if(select.disabled||select.value===value)return;select.value=value;select.dispatchEvent(new Event('change',{bubbles:true}));});box.append(b);}
     const own=select.closest('label');own.classList.add('twin115');own.setAttribute('aria-hidden','true');select.tabIndex=-1;return box;
   };
-  const sizes=row('sizes115','Size',size,Object.keys(SIZES115).map(k=>[k,SIZES115[k],NAMES115[k]])),rates=row('rates115','Smoothness',rate,[['30','30 FPS','Normal'],['60','60 FPS','Smoother']]);
+  const sizes=row('sizes115','Size',size,Object.keys(SIZES115).map(k=>[k,SIZES115[k],NAMES115[k]])),rates=row('rates115','Pictures a second',rate,[['24','24','Film'],['25','25','TV'],['30','30','Normal'],['50','50','Smooth'],['60','60','Fluid']]);
   const say=$('exportSay115');say.className='say115';say.setAttribute('role','status');
   const paint=()=>{
     let give=[];try{give=sizeChoices115(editor.project());}catch{}
@@ -139,7 +158,7 @@ function exportCard115(editor){
     if(tips[1])how.append(tips[1]);if(tips[2])list.append(tips[2]);const facts=$('exportDiagnostics65')?.closest('details');if(facts){facts.classList.add('part115');facts.firstElementChild.textContent='Technical details';help.append(facts);}
     more.append(file,how,list,help);for(const pair of more.querySelectorAll('.pair'))if(!pair.children.length)pair.remove();
   }
-  return {sizes,rates,say,sound:$('exportSoundRow115'),heads:[make('h3',{textContent:'Size'}),make('h3',{textContent:'Smoothness'})]};
+  return {sizes,rates,say,sound:$('exportSoundRow115'),heads:[make('h3',{textContent:'Size'}),make('h3',{textContent:'Pictures a second (FPS)'})]};
 }
 function words(){
   for(const [where,text,label] of WORDS93){const e=document.querySelector(where),host=label?e?.closest('label'):e,node=host&&[...host.childNodes].find(n=>n.nodeType===3&&n.textContent.trim());if(node)node.textContent=text;}
@@ -161,12 +180,16 @@ function wholeCards(editor){
   const part=v=>Math.round(v*100)+'%',time=v=>v?v.toFixed(1)+' s':'Off',note=host=>{const n=make('p',{className:'notice',hidden:true});notes.push(n);host.append(n);};
   parts.looks.append(tiles);field(parts.looks,'mix','Strength',1,.05,part);field(parts.looks,'vignette','Dark edges',1,.05,part);field(parts.looks,'grain','Film grain',1,.05,part);
   parts.looks.append(make('p',{className:'notice',textContent:'With a look, dark edges or grain, Full HD and 4K need a browser that can render exactly, and saving takes longer. Elsewhere the video is saved at up to 1280 pixels on the long side.'}));note(parts.looks);
-  field(parts.ends,'fadeIn','Fade in',5,.1,time);field(parts.ends,'fadeOut','Fade out',5,.1,time);field(parts.ends,'dissolve','Blend clips',2,.1,time);note(parts.ends);
+  field(parts.ends,'fadeIn','Fade in',5,.1,time);field(parts.ends,'fadeOut','Fade out',5,.1,time);field(parts.ends,'dissolve','Change between clips',2,.1,time);
+  const joins=make('div',{className:'chips91 joins119'});joins.setAttribute('role','group');joins.setAttribute('aria-label','How clips change');
+  for(const [style,name] of [['blend','Blend'],['slide','Slide left'],['rise','Slide up'],['wipe','Wipe'],['zoom','Zoom']]){const b=make('button',{type:'button',textContent:name});b.dataset.style119=style;b.addEventListener('click',()=>apply({style,...(wholeVideo93(editor.project()).dissolve?{}:{dissolve:.5})}));joins.append(b);}
+  parts.ends.append(joins);note(parts.ends);
   let art='';
   function paint(){
     if(!editor)return;const p=editor.project(),v=wholeVideo93(p),off=!p.clips.length||editor.busy();
     for(const b of tiles.children){b.setAttribute('aria-pressed',String(b.dataset.look===v.look));b.disabled=off;}
     for(const [key,f] of fields){if(document.activeElement!==f.i||f.i.disabled)f.i.value=String(v[key]);f.o.textContent=f.show(Number(f.i.value));f.i.disabled=off||key==='mix'&&v.look==='none'||key==='dissolve'&&p.clips.length<2;}
+    for(const b of joins.children){b.setAttribute('aria-pressed',String(v.dissolve>0&&b.dataset.style119===v.style));b.disabled=off||p.clips.length<2;}
     for(const n of notes){n.hidden=!v.own;n.textContent=v.own+(v.own===1?' clip keeps':' clips keep')+' its own setting because it was changed in Edit.';}
     // Each tile shows this look on the selected clip's own picture.
     const now=(document.querySelector('#visualTrack .visual-clip[aria-pressed=true]')??document.querySelector('#visualTrack .visual-clip'))?.style.backgroundImage.match(/url\("?([^")]+)/)?.[1]??'';
@@ -180,11 +203,147 @@ function tileArt(x,image,source){
   const c=x.canvas,r=source?.width>0&&source?.height>0?source.width/source.height:image.width/image.height,w=Math.min(image.width,image.height*r),h=Math.min(image.height,image.width/r),k=Math.max(c.width/w,c.height/h);
   x.drawImage(image,(image.width-c.width/k)/2,(image.height-c.height/k)/2,c.width/k,c.height/k,0,0,c.width,c.height);
 }
+// W123: a moving effect for the chosen clip, with one strength. Tiles show it on the clip's own picture.
+function effectCard(editor){
+  const card=make('div',{id:'effects123',className:'whole93'}),top=make('div',{className:'chips91'}),tiles=make('div',{className:'tiles93'}),range=make('input',{type:'range',id:'effectStrength123',min:5,max:100,step:5,value:50}),out=make('output'),all=make('button',{type:'button',id:'effectAll123',textContent:'Use on all clips'});
+  top.setAttribute('role','group');top.setAttribute('aria-label','Effect category');tiles.setAttribute('role','group');tiles.setAttribute('aria-label','Effects');
+  const row=make('label',{className:'slide93'},'Strength',range,out);card.append(top,tiles,row,all,make('p',{className:'notice',textContent:'Stickers and words stay clear on top of the effect.'}));
+  let kind='all',art='',image=null;
+  const clip=()=>{const id=editor?.current?.();return id?editor.project().clips.find(c=>c.id===id):null;},off=()=>!clip()||editor.busy();
+  const keep=(ids,effect,text='')=>{if(off())return;try{const next=setEffect123(editor.project(),ids,effect);if(next!==editor.project()&&editor.commit(next)!==false&&text)editor.status(text);else editor.effect?.(clip()?.effect123);}catch(e){editor.status(editor.errorText(e));}paint();};
+  for(const [id,name] of KINDS123){const b=make('button',{type:'button',textContent:name});b.dataset.effects=id;b.addEventListener('click',()=>{kind=id;paint();});top.append(b);}
+  for(const e of [{id:'',name:'None'},...EFFECTS123]){const b=make('button',{type:'button',className:'tile93'},make('canvas',{width:160,height:90}),make('span',{textContent:e.name}));b.dataset.effect=e.id;b.dataset.kind=e.kind??'';
+    b.addEventListener('click',()=>keep(clip()?.id,e.id?{id:e.id,amount:clip()?.effect123?.id===e.id?clip().effect123.amount:e.amount}:null));tiles.append(b);}
+  const draw=()=>{if(image)for(const b of tiles.children){const c=b.firstChild,x=c.getContext('2d');tileArt(x,image,clip()?.source);const e=EFFECTS123.find(v=>v.id===b.dataset.effect);if(e)drawEffect123(x,c.width,c.height,{id:e.id,amount:Math.min(1,e.amount+.2)},.4);}};
+  range.addEventListener('input',()=>{out.textContent=range.value+'%';const e=clip()?.effect123;if(e&&!off())editor.effect?.({id:e.id,amount:Number(range.value)/100});});
+  range.addEventListener('change',()=>{const e=clip()?.effect123;if(e)keep(clip().id,{id:e.id,amount:Number(range.value)/100});});
+  all.addEventListener('click',()=>keep(editor.project().clips.map(c=>c.id),clip()?.effect123??null,clip()?.effect123?'Applied to all clips.':'Effect removed from all clips.'));
+  function paint(){
+    const now=clip()?.effect123,blocked=off();
+    for(const b of top.children)b.setAttribute('aria-pressed',String(b.dataset.effects===kind));
+    for(const b of tiles.children){b.hidden=!!b.dataset.effect&&kind!=='all'&&b.dataset.kind!==kind;b.disabled=blocked;b.setAttribute('aria-pressed',String(b.dataset.effect===(now?.id??'')));}
+    range.disabled=blocked||!now;if(document.activeElement!==range||!range.matches(':active'))range.value=String(Math.round((now?.amount??.5)*100));out.textContent=now?range.value+'%':'–';
+    all.hidden=(editor?.project().clips.length??0)<2;all.disabled=blocked;
+    const from=(document.querySelector('#visualTrack .visual-clip[aria-pressed=true]')??document.querySelector('#visualTrack .visual-clip'))?.style.backgroundImage.match(/url\("?([^")]+)/)?.[1]??'';
+    if(!from||from===art)return;art=from;const picture=new Image();picture.onload=()=>{if(from===art){image=picture;draw();}};picture.onerror=()=>{if(from===art)art='';};picture.src=from;
+  }
+  return {card,paint};
+}
+// W124: words on the video. A big button adds them; every choice shows at once and is kept when let go.
+function textCard(editor){
+  const own=editor?.texts,card=make('div',{id:'texts124',className:'whole93'}),add=make('button',{type:'button',id:'addText124'},make('b',{textContent:'＋'}),'Add text');
+  const listed=make('div',{className:'chips91',id:'textList124'}),picked=make('div',{id:'textPicked124',className:'picked122'}),words=make('textarea',{id:'textWords124',rows:1,maxLength:320,dir:'auto',placeholder:'Type your words'}),tools=make('div',{className:'chips91',id:'textTools124'}),pages=make('div',{id:'textPages124'});
+  listed.setAttribute('role','group');listed.setAttribute('aria-label','Texts in this clip');words.setAttribute('aria-label','Your words');tools.setAttribute('role','group');tools.setAttribute('aria-label','Text settings');
+  let page='styles',kind='all',typed=null;
+  const style=()=>own?.selected()?.style,button=(text,go,data)=>{const b=make('button',{type:'button',textContent:text});Object.assign(b.dataset,data);b.addEventListener('click',go);return b;};
+  // Choices as a row of buttons: read() gives the one in use.
+  const row=(name,items,read,write)=>{const e=make('div',{className:'chips91'});e.setAttribute('role','group');e.setAttribute('aria-label',name);for(const [id,text,look] of items){const b=button(text,()=>own.edit(write(id)),{pick:id});if(look)look(b);e.append(b);}
+    return {e,paint(blocked){const now=read();for(const b of e.children){b.disabled=blocked;b.setAttribute('aria-pressed',String(b.dataset.pick===now));}}};};
+  const slide=(id,name,min,max,step,show,read,write)=>{const i=make('input',{type:'range',id,min,max,step}),o=make('output');i.addEventListener('input',()=>{o.textContent=show(Number(i.value));own.draft(write(Number(i.value)));});i.addEventListener('change',()=>own.edit(write(Number(i.value))));
+    return {e:make('label',{className:'slide93'},name,i,o),paint(blocked){i.disabled=blocked;if(document.activeElement!==i||!i.matches(':active'))i.value=String(read());o.textContent=show(Number(i.value));}};};
+  const INKS=['#ffffff','#101014','#ffe45c','#ff9f43','#ff5c5c','#ff7ab8','#b36bff','#4d8dff','#35d0ba','#6bd06b'];
+  const inks=(name,id,read,write,off)=>{const e=make('div',{className:'inks124'}),free=make('input',{type:'color',id});e.setAttribute('role','group');e.setAttribute('aria-label',name);free.setAttribute('aria-label',name+', any colour');free.title='Any colour';
+    if(off)e.append(button('Off',()=>own.edit(write(null)),{ink:''}));for(const v of INKS){const b=button('',()=>own.edit(write(v)),{ink:v});b.style.setProperty('--ink',v);b.setAttribute('aria-label',name+' '+v);e.append(b);}
+    free.addEventListener('input',()=>own.draft(write(free.value)));free.addEventListener('change',()=>own.edit(write(free.value)));e.append(free);
+    return {e:make('div',{className:'inkrow124'},make('span',{textContent:name}),e),paint(blocked){const now=read()??'';for(const b of e.children){b.disabled=blocked;if(b.dataset.ink!==undefined)b.setAttribute('aria-pressed',String(b.dataset.ink===now.toLowerCase()));}if(now&&document.activeElement!==free)free.value=now;}};};
+  const kinds=make('div',{className:'chips91'}),tiles=make('div',{className:'tiles93'});kinds.setAttribute('role','group');kinds.setAttribute('aria-label','Style category');tiles.setAttribute('role','group');tiles.setAttribute('aria-label','Text styles');
+  for(const [id,name] of TEXT_KINDS124)kinds.append(button(name,()=>{kind=id;paint();},{words:id}));
+  for(const t of TEXT_STYLES124){const c=make('canvas',{width:176,height:99}),b=make('button',{type:'button',className:'tile93'},c,make('span',{textContent:t.name}));b.dataset.textstyle=t.id;b.dataset.kind=t.kind;
+    const x=c.getContext('2d'),w=c.width,h=c.height,size=42,g=x.createLinearGradient(0,0,w,h);g.addColorStop(0,'#5b6b8c');g.addColorStop(1,'#2a3140');x.fillStyle=g;x.fillRect(0,0,w,h);
+    x.font=(t.style.bold?'bold ':'')+size+'px '+fontFamily124(t.style.font);x.textAlign='center';x.textBaseline='middle';const wide=Math.min(w*.9,x.measureText('Text').width+size*.8);
+    x.globalAlpha=t.style.backgroundOpacity;x.fillStyle=t.style.background;drawBox124(x,t.style,size,(w-wide)/2,h/2-size*.8,wide,size*1.6);x.globalAlpha=1;x.fillStyle=t.style.color;drawLetters124(x,t.style,size,'Text',w/2,h/2,w*.84);
+    b.addEventListener('click',()=>{if(!own?.ready())return;if(own.selected())own.edit({style:{outline:null,shadow:null,rounded:null,...t.style},motion:t.motion?{...t.motion}:null});else own.add(t);paint();});tiles.append(b);}
+  const moves=[['none','None'],['fade','Fade'],['slide','Slide up'],['typewriter','Typing'],['pop','Pop'],['rise','Rise'],['drift','Drift']];
+  const PAGES={
+    styles:['Styles',[{e:kinds,paint(){for(const b of kinds.children)b.setAttribute('aria-pressed',String(b.dataset.words===kind));}},{e:tiles,paint(blocked){const now=matchStyle124(own?.selected())?.id;for(const b of tiles.children){b.hidden=kind!=='all'&&b.dataset.kind!==kind;b.disabled=blocked;b.setAttribute('aria-pressed',String(b.dataset.textstyle===now));}}}]],
+    font:['Font & size',[row('Font',Object.entries(FONTS124).map(([id,[name,family]])=>[id,name,b=>{b.style.fontFamily=family;}]),()=>style()?.font,v=>({style:{font:v}})),slide('textSize124','Size',3,12,.5,v=>v+'%',()=>style()?.size??9,v=>({style:{size:v}})),row('Weight',[['yes','Bold'],['no','Normal']],()=>style()?.bold?'yes':'no',v=>({style:{bold:v==='yes'}}))]],
+    colour:['Colour',[inks('Letters','textInk124',()=>style()?.color,v=>({style:{color:v}})),inks('Outline','textOutline124',()=>style()?.outline,v=>({style:{outline:v}}),true),inks('Box','textBox124',()=>style()?.backgroundOpacity?style().background:'',v=>v?({style:{background:v,backgroundOpacity:style()?.backgroundOpacity||.9}}):({style:{backgroundOpacity:0}}),true),
+      slide('textBoxClear124','Box strength',0,100,5,v=>v+'%',()=>Math.round((style()?.backgroundOpacity??0)*100),v=>({style:{backgroundOpacity:v/100}})),slide('textShadow124','Shadow',0,100,5,v=>v+'%',()=>Math.round((style()?.shadow??0)*100),v=>({style:{shadow:v/100||null}})),row('Box corners',[['no','Square corners'],['yes','Round corners']],()=>style()?.rounded?'yes':'no',v=>({style:{rounded:v==='yes'||null}}))]],
+    place:['Place',[row('Place',[['top','Top'],['center','Middle'],['bottom','Bottom']],()=>own?.selected()?.placement?'':style()?.position,v=>({style:{position:v},placement:null})),row('Side',[['left','Left'],['center','Centre'],['right','Right']],()=>style()?.align,v=>({style:{align:v},placement:null})),{e:make('p',{className:'notice',textContent:'Or drag the words on the picture.'}),paint(){}}]],
+    move:['Movement',[row('Movement',moves,()=>own?.selected()?.motion?.preset??style()?.animation,v=>['pop','rise','drift'].includes(v)?{style:{animation:'none'},motion:{preset:v,duration:.4}}:{style:{animation:v},motion:null}),{e:make('p',{className:'notice',textContent:'Press play to see it move.'}),paint(){}}]],
+    time:['Time',[{e:make('div',{className:'acts122'},Object.assign(button('Start here',()=>{const q=own.selected();if(q)own.edit({start:Math.min(own.time(),q.end-.1)});}),{id:'textFrom124'}),Object.assign(button('End here',()=>{const q=own.selected();if(q)own.edit({end:Math.max(own.time(),q.start+.1)});}),{id:'textUntil124'}),Object.assign(button('Whole clip',()=>{const [a,b]=own.range();own.edit({start:a,end:b});}),{id:'textAll124'})),paint(blocked){for(const b of this.e.children)b.disabled=blocked;}},{e:make('p',{className:'notice',id:'textWhen124'}),paint(){const q=own?.selected(),[a]=own?.range()??[0];this.e.textContent=q?'Shown from '+(q.start-a).toFixed(1)+' to '+(q.end-a).toFixed(1)+' seconds of this clip.':'';}}]]
+  };
+  for(const [id,[name,parts]] of Object.entries(PAGES)){tools.append(button(name,()=>{page=id;paint();},{page:id}));const e=make('div',{hidden:true});e.dataset.of=id;e.append(...parts.map(p=>p.e));pages.append(e);}
+  const drop=button('🗑',()=>{own.remove();page='styles';paint();},{}),more=button('＋',()=>{if(own.add(TEXT_STYLES124[0]))page='styles';focus();},{});drop.id='textRemove124';more.id='textMore124';drop.setAttribute('aria-label','Remove this text');drop.title='Remove this text';more.setAttribute('aria-label','Add another text');more.title='Add another text';
+  picked.append(words,more,drop);card.append(add,picked,listed,tools,pages);
+  const focus=()=>{paint();if(own?.selected()){words.focus();words.select();}};
+  add.addEventListener('click',()=>{if(own?.ready()&&own.add(TEXT_STYLES124[0]))focus();});
+  words.addEventListener('input',()=>{typed=own?.selected()?.id;own?.draft({text:words.value});});
+  words.addEventListener('change',()=>{const q=own?.selected();if(q&&q.id===typed&&words.value.trim())own.edit({text:words.value.trim()});typed=null;paint();});
+  function paint(){
+    const q=own?.selected()??null,blocked=!own?.ready(),list=own?.list()??[];
+    add.hidden=!!q;add.disabled=blocked;picked.hidden=!q;tools.hidden=!q;if(!q)page='styles';words.disabled=!q;more.disabled=drop.disabled=blocked;
+    if(q&&!(typed===q.id&&document.activeElement===words))words.value=q.text;
+    listed.hidden=list.length<(q?2:1);
+    const key=JSON.stringify(list.map(t=>[t.id,t.text]));if(listed.dataset.for!==key){listed.dataset.for=key;listed.replaceChildren(...list.map(t=>button(t.text.length>18?t.text.slice(0,17)+'…':t.text,()=>{own.select(t.id);paint();},{text:t.id})));}
+    for(const b of listed.children){b.setAttribute('aria-pressed',String(b.dataset.text===q?.id));b.disabled=blocked;}
+    for(const b of tools.children)b.setAttribute('aria-pressed',String(b.dataset.page===page));
+    for(const e of pages.children){e.hidden=e.dataset.of!==page;if(!e.hidden)for(const part of PAGES[page][1])part.paint(blocked);}
+  }
+  return {card,paint};
+}
 // Presets for the selected clip: category, kind, then pictures of that clip.
+// W124: settings that used to wait for an "Apply" button are kept as soon as they are changed.
+// The button itself stays in the page, unseen, and does the same work as before.
+const ATONCE124=[
+  ['visualEffectsApply','visualFadeIn visualFadeOut joinStyle119 visualDissolve'],['clipApplyAudio','clipMute clipFadeIn clipFadeOut'],
+  ['audioApplyTrack','audioOffset audioStart audioEnd audioVolume audioTrackFadeIn audioTrackFadeOut audioTrackMute'],['audioApplyMix','audioPan audioFadeInCurve audioFadeOutCurve'],
+  ['visualLayerApply','visualLayerStart visualLayerEnd visualLayerX visualLayerY visualLayerScale visualLayerRotation visualLayerOpacity visualLayerMotion visualLayerMotionDuration visualLayerMediaStart visualLayerLoop visualLayerVisible'],
+  ['fx58Apply','fx58Order fx58Finish fx58Opacity'],['fxRefine','fxFeather fxExpand fxInvert'],['fxTemporalApply','fxTemporal'],['fxEnhanceApply','fxDenoise fxSharpen fxUpscale'],
+  ['fxRestoreApply','fxMotionBlur fxMotionAngle fxMotionTrack fxRolling fxNoiseLuma fxNoiseChroma'],
+  // W128: the exact cut, the finer cuts, sound quality, masks and all colour panels.
+  ['trim','start end'],['applySlip','slipStart'],['applyRoll','rollOffset'],['applySlide','slideOffset'],['audioProcessApply','audioEQ audioCompress'],['mediaBinApply61','mediaBinName61'],
+  ['fxApply','fxMask fxBackground fxX fxY fxWidth fxHeight fxKeyColor fxBgColor fxTolerance fxSoftness fxBlur fxImage'],
+  ['fxColorApply','fxColorLook fxColorMix fxColorGain0 fxColorGain1 fxColorGain2 fxColorOffset0 fxColorOffset1 fxColorOffset2'],
+  ['fx48Apply','fx48Secondary fx48Invert fx48Hue fx48Width fx48Soft fx48SatMin fx48SatMax fx48LumMin fx48LumMax fx48Shift fx48Saturation fx48Lightness fx48Skin fx48SkinHue fx48Grain fx48GrainSize fx48Vignette fx48Radius fx48Feather fx48Curve0 fx48Curve1 fx48Curve2 fx48Curve3 fx48Curve4 fx48WheelHue fx48WheelTint fx48WheelLift','fx48CurveReset fx48WheelReset','fx48CurvePlot fx48WheelPlot'],
+  ['fx49Apply','fx49Enabled fx49Mix fx49Exposure fx49Sat fx49Gain0 fx49Gain1 fx49Gain2 fx49Offset0 fx49Offset1 fx49Offset2 fx49Selective fx49Hue fx49Width fx49SatMin fx49Soft fx49Region fx49X fx49Y fx49Rx fx49Ry fx49Feather'],
+  ['fx50Apply','fx50Exposure fx50Balance fx50Look fx50Mix']
+];
+const CAPTION128='textCueKind textCueText textCueLanguage60 textCueDirection60 textCueStart textCueEnd textCueFont textCueSize textCueColor textCueBackground textCueBackgroundOpacity textCueBold textCueAlign textCuePosition textCueAnimation textCueFree textCueX textCueY textCueHighlight';
+function atOnce124(){
+  // After the page's own work on the same change, such as the length that comes with a transition.
+  const soon=(go,fits=()=>true)=>()=>setTimeout(function keep(left=30){if(!fits())return;if(!go.disabled)go.click();else if(left)setTimeout(keep,100,left-1);});
+  const on=(names,type,run)=>{for(const name of names?.split(' ')??[])$(name)?.addEventListener(type,run);};
+  for(const [id,names,taps,plots] of ATONCE124){const go=$(id);if(!go)continue;go.dataset.atonce124='';
+    on(names,'change',soon(go));on(taps,'click',soon(go));on(plots,'pointerup',soon(go));on(plots,'keyup',soon(go));}
+  // A caption that exists changes at once; a new one is added with one tap when its words are ready.
+  const add=$('textCueApply'),cues=$('textCueList');if(!add||!cues)return;const one=()=>!!cues.value,run=soon(add,one);
+  on(CAPTION128,'change',run);on('applyTextTemplate textCueSetStart textCueSetEnd','click',run);$('textCueMotion')?.closest('details,section')?.addEventListener('change',e=>{if(/^textCueMotion/.test(e.target.id))run();});
+  const face=()=>{add.toggleAttribute('data-atonce124',one());add.textContent=one()?'Apply text':'Add this text';};face();new MutationObserver(face).observe(cues,{childList:true});cues.addEventListener('change',()=>setTimeout(face));$('textCueNew')?.addEventListener('click',()=>setTimeout(face));
+}
+// W127: templates for the whole video, with words for the beginning and the end.
+function templateCard(editor){
+  const card=make('div',{id:'templates127',className:'whole93'}),top=make('div',{className:'chips91'}),tiles=make('div',{className:'tiles93'}),field=(id,name,hint)=>{const i=make('input',{type:'text',id,maxLength:80,placeholder:hint});return [i,make('label',{className:'words127'},name,i)];};
+  const [title,titleLine]=field('templateTitle127','First words','For example: Himachal 2027'),[end,endLine]=field('templateEnd127','Last words','For example: Thank you');
+  const clear=make('button',{type:'button',id:'templateClear127',textContent:'Remove the template'}),note=make('p',{className:'notice',textContent:'A template sets the colours, the way clips change, a soft start and end, and these words. Everything can be changed afterwards, and Undo takes it back. Colours and changes you set by hand stay.'});
+  top.setAttribute('role','group');top.setAttribute('aria-label','Template category');tiles.setAttribute('role','group');tiles.setAttribute('aria-label','Templates');card.append(titleLine,endLine,top,tiles,clear,note);
+  let kind='all',art='',image=null,own=null;const off=()=>!editor?.project().clips.length||editor.busy();
+  const run=(work,text)=>{if(off())return;try{const r=work(editor.project());if(r.project!==editor.project()&&editor.commit(r.project)!==false)editor.status([text,...r.notes].join(' '));}catch(e){editor.status(editor.errorText(e));}paint();};
+  const use=id=>run(p=>applyTemplate127(p,id,{title:title.value,end:end.value,newId:()=>crypto.randomUUID()}),'Template “'+template127(id).name+'” applied.');
+  for(const [id,name] of TEMPLATE_KINDS127){const b=make('button',{type:'button',textContent:name});b.dataset.templates=id;b.addEventListener('click',()=>{kind=id;paint();});top.append(b);}
+  for(const t of TEMPLATES127){const b=make('button',{type:'button',className:'tile93'},make('canvas',{width:160,height:90}),make('span',{textContent:t.name}));b.dataset.template=t.id;b.addEventListener('click',()=>use(t.id));tiles.append(b);}
+  clear.addEventListener('click',()=>run(p=>({project:clearTemplate127(p),notes:[]}),'Template removed.'));
+  // Words changed while a template is on go in at once.
+  for(const i of [title,end])i.addEventListener('change',()=>{const now=templateOf127(editor.project());if(now)use(now);});
+  function draw(){if(!image)return;for(const b of tiles.children){const t=template127(b.dataset.template),c=b.firstChild,x=c.getContext('2d',{willReadFrequently:true});tileArt(x,image,editor.project().clips[0]?.source);
+    const d=x.getImageData(0,0,c.width,c.height),g=presetGrade112(t.preset,t.strength);applyBasic92(d.data,g);applyTone(d.data,g);x.putImageData(d,0,0);
+    const s=textStyle124(t.title).style;x.save();x.textAlign='center';x.textBaseline='middle';x.font=(s.bold?'700 ':'400 ')+22+'px '+fontFamily124(s.font);const w=x.measureText('Aa').width+14;if(s.backgroundOpacity){x.globalAlpha=s.backgroundOpacity;x.fillStyle=s.background;drawBox124(x,s,22,80-w/2,30,w,30);x.globalAlpha=1;}x.fillStyle=s.color;drawLetters124(x,s,22,'Aa',80,46,150);x.restore();}}
+  function paint(){
+    const p=editor?.project(),none=off(),now=p?templateOf127(p):null;for(const b of top.children)b.setAttribute('aria-pressed',String(b.dataset.templates===kind));
+    for(const b of tiles.children){b.hidden=kind!=='all'&&template127(b.dataset.template).kind!==kind;b.disabled=none;b.setAttribute('aria-pressed',String(b.dataset.template===now));}clear.hidden=!now;
+    // Undo or another project brings its own words along.
+    if(p&&p!==own){own=p;const w=templateWords127(p);if(now||w.title||w.end)for(const [i,v] of [[title,w.title],[end,w.end]])if(document.activeElement!==i&&(v||now))i.value=v;}
+    const from=document.querySelector('#visualTrack .visual-clip')?.style.backgroundImage.match(/url\("?([^")]+)/)?.[1]??'';if(!from||from===art)return;art=from;const picture=new Image();picture.onload=()=>{if(from===art){image=picture;draw();}};picture.onerror=()=>{if(from===art)art='';};picture.src=from;
+  }
+  return {card,paint};
+}
+// W127: one page for everything that looks at the video by itself. Each entry leads to the real tool.
+const SMART127=[['Make it for me','Suggests a short cut of your videos','media','Make it for me','autoEditPanel'],['Highlights and scenes','Finds scenes, makes an upright short video','media','Make it for me','smartPanel'],['Auto captions','Writes what is said, on this device','text','Auto captions'],['Auto colour','Suggests a colour correction','adjust','Auto colour'],
+  ['Cut out','Separates a subject by its colours','clipfx','Cutout'],['Remove object','Fills a spot from its surroundings','clipfx','Remove object'],['Track and steady','Follows a spot, calms a shaky video','clipfx','Track & steady'],['Enhance','Sharper picture, less noise','clipfx','Enhance']];
 function presetCard(editor){
   const card=make('div',{id:'presets112',className:'whole93'}),row=name=>{const r=make('div',{className:'chips91'});r.setAttribute('role','group');r.setAttribute('aria-label',name);return r;};
   const top=row('Preset category'),kinds=row('Preset kind'),tiles=make('div',{className:'tiles93'}),range=make('input',{type:'range',id:'presetStrength112',min:10,max:100,step:10,value:100}),out=make('output'),
-    all=make('button',{type:'button',id:'presetAll112',textContent:'Use on all clips'}),note=make('p',{className:'notice',textContent:'A preset sets the sliders under Light & colour. You can change each one afterwards.'});
+    all=make('button',{type:'button',id:'presetAll112',textContent:'Use on all clips'}),note=make('p',{className:'notice',textContent:'A preset sets the sliders under Adjust. You can change each one afterwards.'});
   tiles.setAttribute('role','group');tiles.setAttribute('aria-label','Presets');
   const strength=make('label',{className:'slide93'},'Strength',range,out);card.append(top,kinds,tiles,strength,all,note);
   let category=PRESETS112[0].id,kind=PRESETS112[0].kinds[0].id,shown='',last='',art='',image=null;
@@ -196,6 +355,8 @@ function presetCard(editor){
   const plain=()=>Object.fromEntries(GRADE_KEYS112.map(k=>[k,0]));
   const button=(host,text,data,value,go)=>{const b=make('button',{type:'button',textContent:text});b.dataset[data]=value;b.addEventListener('click',()=>{go();paint();host.querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'nearest'});});host.append(b);return b;};
   for(const c of PRESETS112)button(top,c.name,'category',c.id,()=>{category=c.id;kind=c.kinds[0].id;});
+  // On a phone the looks are one more category here, instead of a row of their own above.
+  const looks=make('button',{type:'button',id:'looks124',textContent:'Looks'});looks.addEventListener('click',()=>[...document.querySelectorAll('#chips91 button')].find(b=>b.textContent.trim()==='Looks')?.click());top.append(looks);
   function draw(){
     if(!image)return;
     for(const b of tiles.children){const c=b.firstChild,x=c.getContext('2d',{willReadFrequently:true});tileArt(x,image,clip()?.source);if(!b.dataset.preset)continue;
@@ -224,12 +385,63 @@ function presetCard(editor){
 }
 // Light & colour in three short groups, so a phone shows a whole group at once.
 const GROUPS112=[['all','All'],['light','Light',['brightness','contrast','exposure']],['tones','Tones',['highlights','shadows','whites','blacks']],['colour','Colour',['saturation','vibrance','warmth','tint']]];
+// The six round choices. One slider at a time, large; "More" shows all of them.
+function rounds121(groups){
+  const row=make('div',{id:'rounds121',className:'rounds121'});row.setAttribute('role','group');row.setAttribute('aria-label','Adjust');
+  const line=key=>$(key)?.closest('.grade-slider108');for(const [key] of ROUND121)if(line(key))line(key).dataset.six121='';
+  // On a computer all six are in view, so all six look the same.
+  const all=window.matchMedia('(min-width:900px)');let one='brightness',last='brightness';
+  const pick=key=>{if(key!=='more')last=key;one=key;document.documentElement.dataset.one121=key;groups.pick(key==='more'?'all':'one');for(const [k] of ROUND121)line(k)?.toggleAttribute('data-on121',k===key||all.matches&&key!=='more');for(const b of row.children)b.setAttribute('aria-pressed',String(b.dataset.one===key));};
+  for(const [key,name,svg] of [...ROUND121,['more','More','more']]){const b=make('button',{type:'button',innerHTML:'<i>'+icon(svg)+'</i><span>'+name+'</span>'});b.dataset.one=key;b.addEventListener('click',()=>pick(key));row.append(b);}
+  pick(one);all.addEventListener('change',()=>pick(one));
+  // A dot on a choice says that it is in use.
+  const paint=()=>{for(const b of row.children)b.toggleAttribute('data-used',b.dataset.one!=='more'&&Number($(b.dataset.one)?.value)!==0);};
+  return {row,pick,paint,all:()=>one==='more',back:()=>pick(last)};
+}
 function groupRow(){
   const row=make('div',{id:'groups112',className:'chips91'});row.setAttribute('role','group');row.setAttribute('aria-label','Light and colour group');
   for(const [id,,keys] of GROUPS112)for(const key of keys??[]){const line=$(key)?.closest('.grade-slider108');if(line)line.dataset.group112=id;}
   const pick=id=>{document.documentElement.dataset.group112=id;for(const b of row.children)b.setAttribute('aria-pressed',String(b.dataset.group===id));};
   for(const [id,name] of GROUPS112){const b=make('button',{type:'button',textContent:name});b.dataset.group=id;b.addEventListener('click',()=>pick(id));row.append(b);}
-  pick('all');return row;
+  pick('all');return {row,pick};
+}
+// W122: choose a sticker; the one that is selected on the picture is sized and
+// turned here. Dragging it on the picture moves it.
+function stickerCard(editor){
+  const own=editor?.layers,store=name=>{try{return JSON.parse(localStorage.getItem('sarah.video.stickers.'+name)??'[]');}catch{return [];}},save=(name,list)=>{try{localStorage.setItem('sarah.video.stickers.'+name,JSON.stringify(list));}catch{}};
+  const card=make('div',{id:'stickers122',className:'whole93'}),top=make('div',{className:'chips91'}),find=make('input',{type:'search',id:'stickerFind122',placeholder:'Search stickers',autocomplete:'off'}),tiles=make('div',{className:'stickers122'}),none=make('p',{className:'notice',hidden:true});
+  top.setAttribute('role','group');top.setAttribute('aria-label','Sticker category');find.setAttribute('aria-label','Search stickers');tiles.setAttribute('role','group');tiles.setAttribute('aria-label','Stickers');none.setAttribute('role','status');
+  const range=(id,name,min,max,unit,read,write)=>{const input=make('input',{type:'range',id,min,max,step:1}),out=make('output');
+    input.addEventListener('input',()=>{out.textContent=input.value+unit;own?.draft(write(Number(input.value)));});input.addEventListener('change',()=>own?.edit(write(Number(input.value))));
+    return {row:make('label',{className:'slide93'},name,input,out),paint(l,blocked){input.disabled=blocked;if(document.activeElement!==input||!input.matches(':active'))input.value=String(Math.round(read(l)));out.textContent=input.value+unit;}};};
+  const size=range('stickerSize122','Size',5,100,'%',l=>l.scale*100,v=>({scale:v/100})),turn=range('stickerTurn122','Turn',-180,180,'°',l=>l.rotation,v=>({rotation:v}));
+  const act=(id,text,go)=>{const b=make('button',{type:'button',id,textContent:text});b.addEventListener('click',go);return b;};
+  const like=act('stickerLike122','Favourite',()=>{const s=chosen();if(!s)return;const now=store('liked');save('liked',now.includes(s.id)?now.filter(x=>x!==s.id):remember122(now,s.id,24));if(group==='liked'&&!store('liked').length)group='shapes';paint();}),
+    from=act('stickerFrom122','Start here',()=>{const l=own.selected();if(l)own.edit({start:Math.min(own.time(),l.end-.1)});}),
+    until=act('stickerUntil122','End here',()=>{const l=own.selected();if(l)own.edit({end:Math.max(own.time(),l.start+.1)});}),
+    remove=act('stickerRemove122','Remove',()=>own.remove());
+  const picked=make('div',{id:'stickerPicked122',className:'picked122'}),title=make('b');picked.append(title,size.row,turn.row,make('div',{className:'acts122'},from,until,like,remove));
+  card.append(picked,top,find,tiles,none);
+  let group='shapes',drawn='';
+  const chosen=()=>{const n=own?.selected()?.source.name;return n?STICKERS122.flatMap(g=>g.items).find(s=>stickerFile122(s)===n)??null:null;};
+  const list=()=>find.value.trim()?findStickers122(find.value):group==='recent'||group==='liked'?store(group).map(sticker122).filter(Boolean):STICKERS122.find(g=>g.id===group).items;
+  find.addEventListener('input',()=>paint());
+  // Enter would send the page's form.
+  find.addEventListener('keydown',e=>{if(e.key==='Enter')e.preventDefault();});
+  function paint(){
+    const l=own?.selected()??null,blocked=!own?.ready();
+    picked.hidden=!l||l.source.type.startsWith('video/');
+    if(!picked.hidden){const s=chosen();title.textContent=s?.name??l.source.name;size.paint(l,blocked);turn.paint(l,blocked);for(const b of [from,until,like,remove])b.disabled=blocked;like.hidden=!s;like.setAttribute('aria-pressed',String(!!s&&store('liked').includes(s.id)));}
+    const groups=[...['recent','liked'].filter(k=>store(k).some(x=>sticker122(x))).map(k=>[k,k==='recent'?'Recent':'Favourites']),...STICKERS122.map(g=>[g.id,g.name])],key=groups.map(g=>g[0]).join();
+    if(top.dataset.for!==key){top.dataset.for=key;top.replaceChildren(...groups.map(([id,name])=>{const b=make('button',{type:'button',textContent:name});b.dataset.stickers=id;b.addEventListener('click',()=>{group=id;find.value='';paint();});return b;}));}
+    for(const b of top.children)b.setAttribute('aria-pressed',String(!find.value.trim()&&b.dataset.stickers===group));
+    const shown=list(),now=shown.map(s=>s.id).join();none.hidden=!!shown.length;none.textContent=shown.length?'':'No sticker found. Try another word, such as sun or birthday.';
+    if(drawn!==now){drawn=now;tiles.replaceChildren(...shown.map(s=>{const c=make('canvas',{width:112,height:112}),b=make('button',{type:'button'},c);b.dataset.sticker=s.id;b.setAttribute('aria-label',s.name);b.title=s.name;drawSticker122(c.getContext('2d'),s,112);
+      b.addEventListener('click',async()=>{try{if(await own.add(stickerFile122(s),()=>makeSticker122(s))){save('recent',remember122(store('recent'),s.id));paint();card.closest('.sheet91').scrollTop=0;}}catch(e){editor.status(editor.errorText(e));}});return b;}));}
+    for(const b of tiles.children)b.disabled=blocked;
+  }
+  own?.changed(()=>{if(document.documentElement.dataset.tab==='sticker')paint();});
+  return {card,paint};
 }
 // A finger that scrolls over a slider must not change it. On a touch screen the
 // slider itself takes no touches (see the styles); its row does, and moves the
@@ -274,14 +486,14 @@ export function startWorkspace91(editor){
   main.append(card,make('div',{id:'home91',className:'home91'},document.querySelector('.back')));
   if(editor?.back&&$('frameHint')){const back=make('button',{id:'backLook93',type:'button',textContent:'Back to the current look'});back.addEventListener('click',()=>editor.back());$('offlinePanel69')?.before(back);}
   words();sliders();
-  if($('exportProfile')&&$('exportFPS51')&&$('exportSay115')&&editor){const c=exportCard115(editor);card.querySelector('h2').after(c.heads[0],c.sizes,c.heads[1],make('div',{className:'both115'},...[c.rates,c.sound].filter(Boolean)),c.say);}
+  if($('exportProfile')&&$('exportFPS51')&&$('exportSay115')&&editor){const c=exportCard115(editor);card.querySelector('h2').after(c.heads[0],c.sizes,c.heads[1],make('div',{className:'both115'},...[c.rates,c.sound].filter(Boolean)),c.say);if($('exportAudio120'))$('export-panel').before($('exportAudio120'));}
   const whole=wholeCards(editor);main.append(whole.parts.looks,whole.parts.ends);
   // After "Not now" nothing on the empty first screen said that saved projects exist; they are under the menu.
   const kept91=make('button',{id:'savedProjects91',type:'button',className:'saved91',hidden:true}),rows91=$('galleryList93');$('clips').after(kept91);
   const count=()=>{const n=rows91?.children.length??0;kept91.hidden=!n||!!editor?.project().clips.length;kept91.textContent=n===1?'Open your saved project':'Open your saved projects ('+n+')';};
   if(rows91)new MutationObserver(count).observe(rows91,{childList:true});new MutationObserver(count).observe($('clips'),{childList:true});count();
-  const presets=presetCard(editor),groups=groupRow();main.append(presets.card);$('grades').before(groups);
-  const parts=[['effects','Looks',[whole.parts.looks]],['effects','Fades & transitions',[whole.parts.ends]],['media','Clips',[kept91]],['adjust','Presets',[presets.card]],['adjust','Light & colour',[groups]],...PARTS(),...splitPanel($('textPanel'),'text'),...splitPanel($('effects42Panel'),'clipfx')]
+  const presets=presetCard(editor),groups=groupRow(),six=rounds121(groups);main.append(presets.card);const stickers=stickerCard(editor),moving=effectCard(editor),wording=textCard(editor),ready=templateCard(editor),smart=make('div',{id:'smart127',className:'smart127'});atOnce124();main.append(ready.card,smart,stickers.card,moving.card,wording.card);$('grades').before(six.row,groups.row);
+  const parts=[['text','Text',[wording.card]],['clipfx','Effects',[moving.card]],['sticker','Stickers',[stickers.card]],['effects','Presets',[presets.card]],['effects','Looks',[whole.parts.looks]],['media','Clips',[kept91]],['media','Templates',[ready.card]],['media','Smart tools',[smart]],['adjust','Light & colour',[six.row,groups.row]],...PARTS(),['clipfx','Fades & transitions',[whole.parts.ends]],...splitPanel($('textPanel'),'text'),...splitPanel($('effects42Panel'),'clipfx')]
     .map(([tab,name,items])=>({tab,name,items:items.filter(Boolean)})).filter(p=>p.items.length);
   // One entry per name, so a tab never lists the same tool twice.
   const byKey=new Map();for(const p of parts){const key=p.tab+'/'+p.name;if(byKey.has(key))byKey.get(key).items.push(...p.items);else byKey.set(key,p);}
@@ -305,7 +517,7 @@ export function startWorkspace91(editor){
   const stage=make('section',{id:'stage91',className:'stage91'},screen,controls);stage.setAttribute('aria-label','Preview and timeline');
   // Timeline tools move to the panel, so only the timeline itself stays pinned.
   const tools=make('div',{id:'timelineTools91',className:'timelinetools91'});
-  if(timeline){tools.append(...list.flatMap(p=>p.items).filter(e=>timeline.contains(e)));stage.append(timeline);main.append(tools);}
+  if(timeline){tools.append(...list.flatMap(p=>p.items).filter(e=>timeline.contains(e)));const plus=button('plus121','Add video or photo','plus');plus.addEventListener('click',()=>pick('media',list.find(p=>p.tab==='media'&&p.name==='Clips')?.index));stage.append(make('div',{className:'line121'},timeline,plus));main.append(tools);}
   // Drag to resize the preview, tap to step through small, normal and large.
   const grip=make('div',{id:'stageGrip91',className:'grip91',tabIndex:0});
   for(const [k,v] of [['role','slider'],['aria-label','Preview size'],['aria-orientation','vertical']])grip.setAttribute(k,v);
@@ -316,32 +528,57 @@ export function startWorkspace91(editor){
   const cardArt=make('span',{className:'cardart91'}),cardText=make('span',{className:'cardtext91'});
   const card91=make('div',{id:'clipCard91',className:'clipcard91'},button('clipPrev91','Previous clip','prev'),cardArt,cardText,button('clipNext91','Next clip','next'));
   const scope=make('p',{id:'scope91',className:'scope91'});
-  const sheet=make('div',{id:'sheet91',className:'sheet91',tabIndex:-1},empty,card91,scope,chips,...main.children);
-  const tabs=make('nav',{id:'tabs91',className:'tabs91'});tabs.setAttribute('aria-label','Editing categories');
+  // The most used actions on a clip, beside its start and end.
+  // The same cuts as before, under the names people look for beside Split.
+  for(const [id,name] of [['rippleOut62','Keep left part'],['rippleIn62','Keep right part']]){const b=$(id);if(b){b.textContent=name;b.parentElement.append(b);}}
+  const quick=make('div',{id:'quick121',className:'quick121'});quick.setAttribute('role','group');quick.setAttribute('aria-label','Clip');
+  for(const [name,svg,id] of [['Split','Split','split'],['Speed','Speed',''],['Backwards','Backwards','reverseClip93'],['Delete','Delete','remove']]){
+    const own=id?$(id):null;if(id&&!own)continue;const b=make('button',{type:'button',innerHTML:icon(svg)+'<span>'+name+'</span>'});b.dataset.quick=name;
+    b.addEventListener('click',()=>{if(own)own.click();else pick('edit',list.find(p=>p.tab==='edit'&&p.name==='Speed')?.index);});
+    if(own){const same=()=>{b.disabled=own.matches(':disabled');};same();const watch=new MutationObserver(same);for(const e of [own,own.closest('fieldset')])if(e)watch.observe(e,{attributes:true,attributeFilter:['disabled']});}
+    quick.append(b);
+  }
+  const launch=make('div',{id:'more121',className:'more121'});launch.setAttribute('role','group');launch.setAttribute('aria-label','More tools');
+  for(const [name,svg,tab,part] of MORE121){const p=list.find(x=>x.tab===tab&&x.name===part);if(!p)continue;const b=make('button',{type:'button',innerHTML:icon(svg)+'<span>'+name+'</span>'});b.dataset.more=name;b.addEventListener('click',()=>pick(tab,p.index));launch.append(b);}
+  smart.append(make('p',{className:'notice',textContent:'These work on this device; nothing is uploaded. They judge light, colour, movement and sound, so check each result. Undo takes it back.'}));
+  for(const [name,text,tab,part,target] of SMART127){const p=list.find(x=>x.tab===tab&&x.name===part);if(!p)continue;const no=name==='Auto captions'&&editor?.captions&&!editor.captions(),b=make('button',{type:'button',disabled:!!no},make('b',{textContent:name}),make('span',{textContent:no?'Needs Chrome on a computer; captions can be typed or loaded everywhere':text}));b.dataset.smart=name;
+    b.addEventListener('click',()=>{pick(tab,p.index);const e=$(target??'');if(e)e.scrollIntoView({block:'start'});else sheet.scrollTop=0;});smart.append(b);}
+  // A thumbnail is a page of its own over the editor; it never touches the edit.
+  if(editor?.picture126){const b=make('button',{type:'button',innerHTML:icon('Freeze')+'<span>Thumbnail</span>'});b.dataset.more='Thumbnail';b.addEventListener('click',async()=>{
+    if(editor.busy()){editor.status('Wait until the current task is finished.');return;}
+    try{(await import('./video-cover.mjs')).openCover126({video:editor.picture126,make,icon,calm:calmSliders112});}catch{editor.status('The thumbnail page could not be loaded. Check your connection and try again.');}});launch.append(b);}
+  // The way to the start pages, first in the menu.
+  const start124=make('button',{type:'button',id:'home124',textContent:'Home and all projects',hidden:true});start124.addEventListener('click',()=>editor?.home?.());
+  const sheet=make('div',{id:'sheet91',className:'sheet91',tabIndex:-1},empty,start124,chips,quick,card91,launch,...main.children);
+  const tabs=make('nav',{id:'tabs91',className:'tabs91'});tabs.setAttribute('aria-label','Editing tools');
   for(const [id,name] of TABS91){const b=make('button',{type:'button',innerHTML:icon(id)+'<span>'+name+'</span>'});b.dataset.tab=id;tabs.append(b);}
-  const swap=make('div',{id:'switch91',className:'switch91'});swap.setAttribute('role','group');swap.setAttribute('aria-label','Selected clip');
-  for(const [id,name] of CLIP91){const b=make('button',{type:'button',textContent:name});b.dataset.tab=id;swap.append(b);}
-  // It scrolls with the tools: a small phone needs the height for the picture.
-  sheet.prepend(swap);main.append(stage,make('div',{className:'panel91'},sheet),tabs);
+  // One line on top of every panel: take back, what it is, keep.
+  const cancel=button('cancel121','Cancel: take back what was changed here','close'),done=button('done121','Done','done'),name121=make('h2',{id:'panelName121'});
+  const head=make('div',{id:'panelHead121',className:'panelhead121'},cancel,make('div',{},name121,scope),done);
+  main.append(stage,make('div',{className:'panel91'},head,sheet),tabs);
   // Asked once, when the first videos arrive in an empty project.
   const asked=make('section',{id:'shape93',className:'shape93',hidden:true},make('h3',{textContent:'Choose a shape'}));asked.setAttribute('aria-label','Choose a shape');
-  const shapes=make('div',{className:'shapes93'}),aspect=$('projectAspect');asked.append(shapes);let wish=null;
+  const shapes=make('div',{className:'shapes93'}),aspect=$('projectAspect');asked.append(shapes);let wish=null,asking=false;
   const useShape=()=>{if(wish===null||aspect.disabled)return;const value=wish;wish=null;if(!editor?.project().clips.length||aspect.value===value)return;aspect.value=value;aspect.dispatchEvent(new Event('change',{bubbles:true}));};
   for(const [value,name,w,h] of [['source','As filmed',0,0],['9:16','Tall',9,16],['16:9','Wide',16,9],['1:1','Square',1,1],['4:5','Post',4,5]]){
     const mark=make('i',{className:w?'':'any93'});if(w){const k=24/Math.max(w,h);mark.style.width=w*k+'px';mark.style.height=h*k+'px';}
     const b=make('button',{type:'button'},mark,make('span',{textContent:name}));b.dataset.aspect=value;b.setAttribute('aria-label',name+(w?' '+value.replace(':',' by '):''));
-    b.addEventListener('click',()=>{asked.hidden=true;wish=value;useShape();});shapes.append(b);
+    b.addEventListener('click',()=>{asked.hidden=true;wish=value;useShape();rest();});shapes.append(b);
   }
   // Chosen while a clip is still loading: used as soon as that is done.
   if(aspect)new MutationObserver(useShape).observe(aspect,{attributes:true,attributeFilter:['disabled']});
   if(aspect&&editor){
-    let asking=false;const ask=()=>{if(!asking||editor.busy()||!editor.project().clips.length)return;asking=false;asked.hidden=!!editor.project().aspect;};
+    const ask=()=>{if(!asking||editor.busy()||!editor.project().clips.length)return;asking=false;asked.hidden=!!editor.project().aspect;if(asked.hidden)rest();};
     $('files').addEventListener('change',()=>{asking=!editor.project().clips.length;},true);
     new MutationObserver(ask).observe($('status'),{childList:true,characterData:true,subtree:true});
     // Undoing back to an empty project, or clearing it, takes the question away.
     new MutationObserver(()=>{if(!editor.project().clips.length)asked.hidden=true;}).observe($('clips'),{childList:true});
     sheet.prepend(asked);
   }
+  // An empty project offers the first step in the middle of the picture.
+  const first=make('button',{id:'addFirst122',type:'button',className:'primary',innerHTML:icon('plus')+'<span>Add video</span>'});first.addEventListener('click',()=>$('files').click());screen.append(first);
+  const starting=()=>{const none=!$('clips').querySelector('button');first.hidden=!none;root.toggleAttribute('data-empty122',none);};
+  new MutationObserver(starting).observe($('clips'),{childList:true});starting();
   if($('gallery93'))$('gallery93').open=true;
   const menu=button('menu91','Projects and settings','menu');document.querySelector('.top-inner').prepend(menu);
   const heading=document.querySelector('.top h1');if(!/SARAH/.test(heading.textContent))heading.prepend(make('span',{className:'brand91',textContent:'SARAH AI '}));
@@ -356,55 +593,80 @@ export function startWorkspace91(editor){
   let leaving;const tell=()=>{clearTimeout(leaving);const text=status.textContent.trim();toast.hidden=!text||/^Choose videos/.test(text)||/^Selected: .{1,300} × \d+\.?$/.test(text); // the clip card already shows what is selected
    
     if(/^(\d+ clip\(s\) opened locally\.|.{0,60}\b(applied|added|removed|duplicated|split|undone|redone|restored|saved)\.?)$/i.test(text)&&!/\b(not|no|cannot|could|fail\w*|error)\b/i.test(text))leaving=setTimeout(()=>{toast.hidden=true;},4000);};
-  hush.addEventListener('click',()=>{toast.hidden=true;});new MutationObserver(tell).observe(status,{childList:true,characterData:true,subtree:true});
+  hush.addEventListener('click',()=>{toast.hidden=true;});if(/^Choose videos/.test(status.textContent.trim()))toast.hidden=true;new MutationObserver(tell).observe(status,{childList:true,characterData:true,subtree:true});
   // Say why sliders are off instead of looking broken.
   const colourNote=make('p',{id:'colourNote91',className:'notice',textContent:'Brightness, contrast and saturation do not work in this browser yet. The tone sliders below do, as a preview.',hidden:true});$('grades').before(colourNote);
   list.find(p=>p.items.includes($('grades')))?.items.push(colourNote);
   const offColour=()=>{colourNote.hidden=!($('grades').disabled&&!$('tone').disabled);};new MutationObserver(offColour).observe($('grades'),{attributes:true,attributeFilter:['disabled']});new MutationObserver(offColour).observe($('tone'),{attributes:true,attributeFilter:['disabled']});
   const slot=controls.firstChild,part=list.find(p=>p.tab==='edit'&&p.name==='Trim');
-  const repaint=()=>{whole.paint();presets.paint();};new MutationObserver(repaint).observe($('undo'),{attributes:true,attributeFilter:['disabled']});new MutationObserver(repaint).observe($('tone'),{attributes:true,attributeFilter:['disabled']});new MutationObserver(repaint).observe($('status'),{childList:true,characterData:true,subtree:true});
-  const state={tab:'media',last:'media',part:{},scroll:{},clip:'edit'};
+  const repaint=()=>{whole.paint();presets.paint();if(root.dataset.tab==='clipfx')moving.paint();if(root.dataset.tab==='text')wording.paint();if(root.dataset.tab==='media')ready.paint();};new MutationObserver(repaint).observe($('undo'),{attributes:true,attributeFilter:['disabled']});new MutationObserver(repaint).observe($('tone'),{attributes:true,attributeFilter:['disabled']});new MutationObserver(repaint).observe($('status'),{childList:true,characterData:true,subtree:true});
+  const state={tab:'media',part:{},scroll:{},start:null,filled:false};
+  // Side by side, on a computer or a phone held sideways, a panel is always open.
+  const beside=window.matchMedia('(min-width:900px),(orientation:landscape) and (max-height:520px)');
   const visible=e=>!e.closest('[hidden]');
   const usable=p=>p.items.some(visible);
   const pressed=()=>[...$('clips').querySelectorAll('button')];
   function show(tab,index){
-    state.tab=tab;if(tab!=='export'&&tab!=='menu')state.last=tab;if(inEdit(tab))state.clip=tab;
-    const own=list.filter(p=>p.tab===tab);if(index!==undefined)state.part[tab]=index;
-    // Edit opens on a list of its tools; every other tab opens on its first tool.
-    const picked=own.find(p=>p.index===state.part[tab]&&usable(p)),home=tab==='edit'&&!picked,chosen=home?null:picked??own.find(usable)??own[0];
-    root.dataset.tab=tab;whole.paint();presets.paint();
+    state.tab=tab;const own=list.filter(p=>p.tab===tab);if(index!==undefined)state.part[tab]=index;
+    // Every tool opens on its first part; More is a page of ways to the others.
+    const chosen=tab==='more'?null:own.find(p=>p.index===state.part[tab]&&usable(p))??own.find(usable)??own[0];
+    const light=chosen?.name==='Light & colour',single=tab==='adjust'&&light&&!six.all(),trim=tab==='edit'&&chosen?.name==='Trim';
+    root.toggleAttribute('data-fold124',tab==='effects'&&chosen?.name==='Presets');
+    root.dataset.tab=tab;whole.paint();presets.paint();six.paint();if(tab==='sticker')stickers.paint();if(tab==='media')ready.paint();if(tab==='clipfx')moving.paint();if(tab==='text')wording.paint();
     for(const p of list)for(const e of p.items)e.toggleAttribute('data-off91',p!==chosen);
-    for(const b of tabs.children)b.setAttribute('aria-pressed',String(b.dataset.tab===tab||b.dataset.tab==='edit'&&inEdit(tab)));
-    for(const b of swap.children)b.setAttribute('aria-pressed',String(b.dataset.tab===tab));
-    menu.setAttribute('aria-pressed',String(tab==='menu'));swap.hidden=!inEdit(tab);
+    for(const b of tabs.children)b.setAttribute('aria-pressed',String(b.dataset.tab===tab&&!resting()));
+    menu.setAttribute('aria-pressed',String(tab==='menu'&&!resting()));
     const all=pressed(),at=all.findIndex(b=>b.getAttribute('aria-pressed')==='true'),none=!all.length;
-    const names=own.filter(p=>p.name&&usable(p)),key=[tab,home,none,...names.map(p=>p.index)].join();
-    if(chips.dataset.for!==key){chips.dataset.for=key;chips.className=home?'rows91':'chips91';
-      chips.replaceChildren(...(tab==='edit'&&!home?[Object.assign(button('back91','All edit tools','prev'),{className:'back91'})]:[]),...names.map(p=>{const b=make('button',{type:'button'},make('span',{textContent:p.name}));b.dataset.index=p.index;
-        if(home){b.insertAdjacentHTML('afterbegin',icon(ICONS[p.name.split(/[ ,]/)[0]]?p.name.split(/[ ,]/)[0]:'edit'));b.append(make('span',{className:'value91'}));b.insertAdjacentHTML('beforeend',icon('next'));}return b;}));}
+    const names=own.filter(p=>p.name&&usable(p)),back=tab==='adjust'&&!single,key=[tab,none,back,...names.map(p=>p.index)].join();
+    if(chips.dataset.for!==key){chips.dataset.for=key;
+      chips.replaceChildren(...(back?[Object.assign(button('back91','The six main sliders','prev'),{className:'back91'})]:[]),...names.map(p=>{const b=make('button',{type:'button'},make('span',{textContent:p.name}));b.dataset.index=p.index;return b;}));}
     for(const b of chips.children)if(b.dataset.index)b.setAttribute('aria-pressed',String(Number(b.dataset.index)===chosen?.index));
-    if(home){let first=$('presetRow112');if(!first){first=make('button',{id:'presetRow112',type:'button',innerHTML:icon('effects')+'<span>Presets</span><span class="value91"></span>'+icon('next')});chips.prepend(first);}first.querySelector('.value91').textContent=presets.name();
-      const row=[...chips.children].find(b=>b.textContent.startsWith('Speed'));if(row)row.querySelector('.value91').textContent=Number($('clipSpeed').value||1).toFixed(2)+'×';}
-    const needs=none&&tab!=='export'&&tab!=='media'&&tab!=='menu';
-    chips.hidden=needs||!home&&names.length<2&&tab!=='edit';empty.hidden=!needs;if(needs)empty.textContent='Add a video in Media first. Then these tools work here.';
-    card91.hidden=none||!inEdit(tab)||!home;
-    scope.hidden=none||!['clipfx','effects'].includes(tab);scope.textContent=tab==='clipfx'?'This clip only':'Whole video';
+    const needs=none&&!PLAIN121.includes(tab);
+    chips.hidden=needs||single||names.length<2;empty.hidden=!needs;if(needs)empty.textContent='Add a video first. Then these tools work here.';
+    quick.hidden=none||!trim;launch.hidden=tab!=='more';start124.hidden=tab!=='menu'||!editor?.home;card91.hidden=none||!trim;
+    scope.hidden=none||!['clipfx','effects','sticker'].includes(tab);scope.textContent=['Looks','Fades & transitions'].includes(chosen?.name)?'Whole video':'This clip only';
     if(!card91.hidden){const b=all[Math.max(0,at)],art=document.querySelector('#visualTrack .visual-clip[aria-pressed=true]');cardArt.style.backgroundImage=art?.style.backgroundImage??'';
       cardText.replaceChildren(make('b',{textContent:'Clip '+(Math.max(0,at)+1)+' of '+all.length}),make('span',{textContent:b.querySelector('.clip-range')?.textContent??''}));
       $('clipPrev91').disabled=at<1;$('clipNext91').disabled=at<0||at>=all.length-1;}
-    const other=tab==='export'||tab==='menu';open.innerHTML=other?icon('back')+'<span>Back</span>':icon('share')+'<span>Export</span>';
+    name121.textContent=tab==='edit'&&chosen&&!trim?chosen.name:TITLES121[tab]??'';
+    // Also after the only clip was deleted here: that is when Cancel matters most.
+    cancel.style.visibility=PLAIN121.includes(tab)||none&&!state.start?.clips?.length?'hidden':'';
+    const other=!resting()&&(tab==='export'||tab==='menu');open.innerHTML=other?icon('back')+'<span>Back</span>':icon('share')+'<span>Export</span>';
+  }
+  const resting=()=>root.hasAttribute('data-rest121');
+  // No panel: a large picture, the timeline and the tools. An empty project has
+  // nothing to show there, so it stays at the place where videos are added.
+  function rest(){
+    if(!pressed().length){if(state.tab!=='media'||resting())pick('media');return;}
+    state.scroll[place91()]=sheet.scrollTop;root.setAttribute('data-rest121','');state.start=null;
+    if(['export','menu','media','more'].includes(state.tab))show(state.back??'edit');else show(state.tab);
+    refit();
   }
   // Each tool keeps its own scroll position.
   const place91=()=>state.tab+'/'+state.part[state.tab];
-  const pick=(tab,index)=>{const before=place91();state.scroll[before]=sheet.scrollTop;show(tab,index);if(before!==place91())sheet.scrollTop=state.scroll[place91()]??0;};
-  tabs.addEventListener('click',e=>{const b=e.target.closest('button');if(b)pick(b.dataset.tab==='edit'&&!inEdit(state.tab)?state.clip:b.dataset.tab);});
-  swap.addEventListener('click',e=>{const b=e.target.closest('button');if(b)pick(b.dataset.tab);});
-  chips.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.id==='presetRow112'){pick('adjust',list.find(p=>p.name==='Presets').index);if(sheet.clientHeight<200)sheet.scrollTop=presets.card.offsetTop-sheet.offsetTop;return;}if(b.id==='back91'){pick('edit',-1);chips.querySelector('button')?.focus({preventScroll:true});return;}pick(state.tab,Number(b.dataset.index));chips.querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'nearest'});
+  const pick=(tab,index)=>{const before=place91();if(!resting())state.scroll[before]=sheet.scrollTop;
+    // What Cancel goes back to: the edit as it was when the tool was opened.
+    if(PLAIN121.includes(tab))state.start=null;else{if(!state.start||resting()||beside.matches&&tab!==state.tab)state.start=editor?.project()??null;state.back=tab;}
+    const was=resting();root.removeAttribute('data-rest121');show(tab,index);if(was)refit();if(before!==place91())sheet.scrollTop=state.scroll[place91()]??0;};
+  // A tool always opens at its beginning, not where it was left.
+  tabs.addEventListener('click',e=>{const tab=e.target.closest('button')?.dataset.tab;if(!tab)return;delete state.part[tab];if(tab==='adjust')six.back();pick(tab);sheet.scrollTop=0;});
+  done.addEventListener('click',()=>{const from=state.tab;if(beside.matches&&!PLAIN121.includes(from)){state.start=editor?.project()??null;editor?.status('Kept.');return;}rest();tabs.querySelector('[data-tab="'+from+'"]')?.focus({preventScroll:true});});
+  cancel.addEventListener('click',()=>{
+    const from=state.start,tab=state.tab;if(!editor){rest();return;}
+    if(editor.busy()){editor.status('Wait until the current task is finished.');return;}
+    // One step of Undo, so what was taken back can still be had again.
+    if(from&&from!==editor.project()){try{(editor.restore??editor.commit)(from);}catch(e){editor.status(editor.errorText(e));return;}}
+    if(beside.matches){state.start=editor.project();return;}
+    rest();tabs.querySelector('[data-tab="'+tab+'"]')?.focus({preventScroll:true});
+  });
+  six.row.addEventListener('click',()=>{show(state.tab);sheet.scrollTop=0;});
+  chips.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.id==='back91'){six.back();pick('adjust',list.find(p=>p.tab==='adjust'&&p.name==='Light & colour')?.index);sheet.scrollTop=0;six.row.querySelector('[aria-pressed=true]')?.focus({preventScroll:true});return;}pick(state.tab,Number(b.dataset.index));chips.querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'nearest'});
     // On a small phone the chosen tool's own controls come up, below the row of tools.
-    if(sheet.clientHeight<200&&!state.scroll[place91()])sheet.scrollTop=(presets.card.hasAttribute('data-off91')?chips:presets.card).offsetTop-sheet.offsetTop;});
-  open.addEventListener('click',()=>pick(state.tab==='export'||state.tab==='menu'?state.last:'export'));
+    if(sheet.clientHeight<200&&!state.scroll[place91()])sheet.scrollTop=chips.offsetTop-sheet.offsetTop;});
+  const leave=()=>{if(beside.matches)pick(state.back??(pressed().length?'edit':'media'));else rest();};
+  open.addEventListener('click',()=>{if(!resting()&&(state.tab==='export'||state.tab==='menu'))leave();else pick('export');});
   kept91.addEventListener('click',()=>{pick('menu',list.find(p=>p.tab==='menu'&&p.name==='Projects')?.index);if($('gallery93'))$('gallery93').open=true;sheet.scrollTop=0;});
-  menu.addEventListener('click',()=>pick(state.tab==='menu'?state.last:'menu'));
+  menu.addEventListener('click',()=>{if(!resting()&&state.tab==='menu')leave();else pick('menu');});
   for(const [id,by] of [['clipPrev91',-1],['clipNext91',1]])$(id).addEventListener('click',()=>{const all=pressed();all[all.findIndex(b=>b.getAttribute('aria-pressed')==='true')+by]?.click();});
   // Layout choices are remembered on this device; they never touch the project.
   const keep=(k,v)=>{try{localStorage.setItem('sarah-studio91-'+k,v);}catch{}},kept=k=>{try{return localStorage.getItem('sarah-studio91-'+k);}catch{return null;}};
@@ -414,13 +676,13 @@ export function startWorkspace91(editor){
   const low=window.matchMedia('(orientation:landscape) and (max-height:300px)'),usual=()=>fold(low.matches||kept('line')==='0');
   low.addEventListener('change',usual);
   lines.addEventListener('click',()=>{const off=!stage.hasAttribute('data-noline');if(!low.matches)keep('line',off?'0':'1');fold(off);});
-  const room=()=>Math.max(120,innerHeight-(stage.offsetHeight-screen.offsetHeight)-stage.getBoundingClientRect().top-tabs.offsetHeight-120);
+  const room=()=>Math.max(120,innerHeight-(stage.offsetHeight-screen.offsetHeight)-stage.getBoundingClientRect().top-(tabs.offsetHeight||40)-120);
   const resize=(px,save=true)=>{const h=Math.round(Math.min(room(),Math.max(72,px)));stage.style.setProperty('--want91',h+'px');stage.dataset.sized='';grip.setAttribute('aria-valuemin','72');grip.setAttribute('aria-valuemax',String(Math.round(room())));grip.setAttribute('aria-valuenow',String(h));grip.setAttribute('aria-valuetext',h+' pixels high');if(save)keep('height',h);};
   // Announce actionable resize bounds even when the automatic preview is outside them.
   // Its actual measured height is conveyed separately without storing a custom size.
   const normalGrip=()=>{const h=screen.offsetHeight,max=Math.round(room());grip.setAttribute('aria-valuemin','72');grip.setAttribute('aria-valuemax',String(max));grip.setAttribute('aria-valuenow',String(Math.min(max,Math.max(72,h))));grip.setAttribute('aria-valuetext','Normal, '+h+' pixels high');};
   // Turning the phone or a smaller window must not push the tools off the page. The chosen size is remembered.
-  function refit(){if(drag)cancelGrip({pointerId:drag.id});if(stage.hasAttribute('data-full'))return;if(!('sized' in stage.dataset)){normalGrip();return;}const own=Number(kept('height'));resize(stage.dataset.step==='large'?room():own||screen.offsetHeight,false);}
+  function refit(){if(drag)cancelGrip({pointerId:drag.id});if(stage.hasAttribute('data-full')||resting())return;if(!('sized' in stage.dataset)){normalGrip();return;}const own=Number(kept('height'));resize(stage.dataset.step==='large'?room():own||screen.offsetHeight,false);}
   let turned=0;window.addEventListener('resize',()=>{if(drag)cancelGrip({pointerId:drag.id});cancelAnimationFrame(turned);turned=requestAnimationFrame(refit);});
   const normal=()=>{delete stage.dataset.sized;stage.style.removeProperty('--want91');keep('height','');normalGrip();};
   const step=()=>{const now=stage.dataset.step;if(now==='large'){stage.dataset.step='small';resize(96);}else if(now==='small'){delete stage.dataset.step;normal();}else{stage.dataset.step='large';resize(room());}};
@@ -460,8 +722,12 @@ export function startWorkspace91(editor){
   const canvas=$('preview');
   function shape(){const r=canvas.width/Math.max(1,canvas.height),ratio=r.toFixed(4),changed=stage.style.getPropertyValue('--ratio91')!==ratio;stage.style.setProperty('--ratio91',ratio);stage.dataset.shape=r<.95?'tall':r>1.05?'wide':'square';if(changed&&!('sized' in stage.dataset)&&!stage.hasAttribute('data-full'))normalGrip();}
   for(const b of [$('play'),$('playProject')]){const paint=()=>{const on=/pause|stop/i.test(b.textContent);b.dataset.playing=String(on);};new MutationObserver(paint).observe(b,{childList:true,characterData:true,subtree:true});paint();}
-  let queued=false;const refresh=()=>{if(queued)return;queued=true;queueMicrotask(()=>{queued=false;place();show(state.tab);});};
+  let queued=false;const refresh=()=>{if(queued)return;queued=true;queueMicrotask(()=>{queued=false;place();const has=pressed().length>0,first=has!==state.filled;state.filled=has;
+    // The first video, or an opened project, leads to the picture; an emptied one back to adding,
+    // unless it was emptied inside a tool, where Cancel can still take that back.
+    if(first&&has&&!asking&&asked.hidden)rest();else if(first&&!has&&(resting()||!state.start?.clips?.length))rest();else show(state.tab);});};
   const watch=new MutationObserver(refresh);for(const e of new Set([project,...list.flatMap(p=>p.items),$('textPanel'),$('effects42Panel')]))if(e)watch.observe(e,{attributes:true,attributeFilter:['hidden']});
+  beside.addEventListener('change',refresh);for(const [k] of ROUND121)$(k)?.addEventListener('change',()=>six.paint());
   watch.observe($('clips'),{childList:true,subtree:true,attributes:true,attributeFilter:['aria-pressed']});
   if($('visualTrack'))watch.observe($('visualTrack'),{childList:true,subtree:true,attributes:true,attributeFilter:['style']});
   $('clipSpeed').addEventListener('change',refresh);

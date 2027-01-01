@@ -28,7 +28,7 @@ const server=createServer((req,res)=>{
  if(req.url==='/fixture-launch.html'){
    res.writeHead(200,{'Content-Type':'text/html','Cache-Control':'no-store'}).end('<!doctype html><meta name="viewport" content="width=device-width"><title>Browser launch fixture</title><a id="open-editor" href="/video-studio.html" target="_blank" rel="noopener">Open editor</a>');return;
  }
- if(!allowed.has(req.url)){res.writeHead(404).end();return;}
+ if(!allowed.has(req.url.replace('?studio=current',''))){res.writeHead(404).end();return;}
  const name=new URL(req.url,'http://local.invalid').pathname.slice(1);requests++;
  const body=deployed&&name==='video-studio.css'?css:assets.get(name)??Buffer.from(name===''||name.endsWith('.html')?'<!doctype html><title>Parent shell fixture</title>':'/* static parent fixture */');
  res.writeHead(200,{'Content-Type':mime(name),'Cache-Control':'no-store'}).end(body);
@@ -90,7 +90,7 @@ try{
  const ff=spawnSync('ffmpeg',['-nostdin','-loglevel','error','-y','-f','lavfi','-i','color=blue:s=160x90:r=30:d=2','-f','lavfi','-i','anullsrc=r=48000:cl=mono','-c:v','libx264','-c:a','aac','-shortest','-movflags','+faststart','-pix_fmt','yuv420p','-threads','1',clip],{timeout:30000});
  if(ff.error||ff.status!==0)throw Error(ff.error??ff.stderr.toString());
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
- const origin='http://127.0.0.1:'+server.address().port,url=origin+'/video-studio.html';
+ const origin='http://127.0.0.1:'+server.address().port,url=origin+'/video-studio.html?studio=current';
  for(const [name,engine] of [['Chromium',chromium],['WebKit',webkit]]){
   let browser,context,page,stage='launch';
   try{
@@ -186,6 +186,8 @@ try{
    }
    assert.ok(newPage,'new release activates only after old pages close');assert.equal(await newPage.locator('#clips li').count(),0);
    stage='updated offline reopen';console.log('OFFLINE STAGE',name,stage);await newPage.close();await goOffline();page=await open();assert.equal(await page.evaluate(()=>!!navigator.serviceWorker.controller),true);assert.equal(await marker(page),'second');
+   // The plain address opens the new editor, also without a connection.
+   stage='new editor offline';await page.goto(origin+'/video-studio.html',{waitUntil:'load',timeout:20000});await page.locator('#addFirst122').waitFor({state:'visible'});await page.locator('#files').setInputFiles(clip);await page.locator('#visualTrack .visual-clip').first().waitFor({state:'attached'});await page.waitForFunction(()=>!document.querySelector('#editor').disabled);
    assert.deepEqual(errors,[]);console.log('PASS',name,'offline import / exact copy / lazy draft / waiting update / offline new release',requests,'static server requests, connections refused while offline');
   }catch(error){failed++;console.error('FAIL',name,stage,error.stack??error.message);
    if(page&&!page.isClosed())try{console.error('OFFLINE STATUS',await page.locator('#offlineStatus69').textContent({timeout:1500}));console.error('WORKER STATE',await page.evaluate(async()=>{const r=await navigator.serviceWorker.getRegistration();return {controller:navigator.serviceWorker.controller?.state??null,active:r?.active?.state??null,waiting:r?.waiting?.state??null,installing:r?.installing?.state??null,scope:r?.scope??null,caches:await caches.keys()};}));}catch{}

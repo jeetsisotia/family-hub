@@ -29,19 +29,23 @@ try{
   const browser=await engine.launch({headless:process.env.VIDEO_NATIVE_HEADED!=='1'});
   try{
    const page=await browser.newPage({viewport:{width:390,height:844},acceptDownloads:true}),errors=[];page.on('pageerror',e=>errors.push(e.message));
-   await page.goto(origin+'/video-studio.html');await page.locator('#files').setInputFiles(clip);
+   await page.goto(origin+'/video-studio.html?studio=current');await page.locator('#files').setInputFiles(clip);
    const ready=()=>page.waitForFunction(()=>!document.querySelector('#editor').disabled&&!document.querySelector('#projectAspect').disabled&&!document.querySelector('#preview').hidden);await ready();
    const choose=async(id,value)=>{await page.locator('#'+id).evaluate((e,v)=>{e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));},value);await ready();await page.waitForTimeout(250);};
    if(half!=='--rest'){
    assert.equal(await page.locator('#framingMode93').inputValue(),'fit');
    const seen=new Map();
-   for(const [aspect,mode,turn] of [['9:16','fit'],['9:16','fill'],['9:16','blur'],['9:16','crop'],['1:1','fill'],['4:5','blur'],['3:2','crop'],['9:16','fit','turnRight93'],['1:1','blur','flipAcross93'],['source','fit','flipDown93']]){
+   for(const [aspect,mode,turn] of [['9:16','fit'],['9:16','fill'],['9:16','blur'],['9:16','crop'],['1:1','fill'],['4:5','blur'],['3:2','crop'],['9:16','color'],['4:5','gradient'],['9:16','fit','turnRight93'],['1:1','blur','flipAcross93'],['source','fit','flipDown93']]){
      if(aspect==='3:2'){await page.locator('#customWidth93').fill('3');await page.locator('#customHeight93').fill('2');await page.locator('#customShape93').click();await ready();assert.equal(await page.locator('#projectAspect').inputValue(),'3:2');}
      else await choose('projectAspect',aspect);
      await choose('framingMode93',mode);if(mode==='fill'||mode==='crop'){await choose('framingX93','80');await choose('framingY93','20');}if(mode==='crop')await choose('framingZoom93','200');
+     if(mode==='color')await choose('backColor130','#20c060');if(mode==='gradient'){await page.locator('#editor details:has(#backTiles130)').evaluateAll(all=>all.forEach(e=>{e.open=true;}));await page.locator('#backTiles130 [aria-label=Sunset]').click();await ready();await page.waitForTimeout(300);assert.equal(await page.locator('#backTiles130 [aria-label=Sunset]').getAttribute('aria-pressed'),'true');}
      if(turn){const before=await page.evaluate(preview);await page.locator('#editor details:has(#'+turn+')').evaluateAll(all=>all.forEach(e=>{e.open=true;}));await page.locator('#'+turn).click();await ready();await page.waitForTimeout(400);assert.ok((await page.evaluate(preview)).pixels.some((v,i)=>Math.abs(v-before.pixels[i])>40),turn+' changes the picture');}
      const shown=await page.evaluate(preview),[w,h]=aspect==='source'?[9,16]:aspect.split(':').map(Number);assert.ok(Math.abs(shown.size[0]/shown.size[1]-w/h)<.02,'preview shape '+shown.size);
      for(const [k,old] of seen)if(k.startsWith(aspect)&&!turn)assert.ok(old.some((v,i)=>Math.abs(v-shown.pixels[i])>40),mode+' looks like '+k);seen.set(aspect+' '+mode,shown.pixels);
+     // The chosen colours stand above and below the picture, unchanged by the clip's own colours.
+     if(mode==='color'||mode==='gradient'){const at=y=>shown.pixels.slice((y*32+16)*3,(y*32+16)*3+3),near=(a,b)=>assert.ok(a.every((v,i)=>Math.abs(v-b[i])<14),mode+' '+a+' should be '+b);near(at(0),mode==='color'?[32,192,96]:[255,126,95]);near(at(31),mode==='color'?[32,192,96]:[106,48,147]);
+      if(mode==='color'){await choose('brightness','40');near((await page.evaluate(preview)).pixels.slice(48,51),[32,192,96]);await choose('brightness','0');}}
      if(!await page.locator('#export').isEnabled()){console.log('SKIP',name,aspect,mode,'recording unavailable');continue;}
      await page.locator('#export').click();await page.waitForFunction(()=>document.querySelector('#export-panel').hidden&&!document.querySelector('#download').closest('[hidden]'),null,{timeout:60000});
      const [d]=await Promise.all([page.waitForEvent('download'),page.locator('#download').click()]),file=join(temp,name+mode+w+(turn??'')+'.bin');await d.saveAs(file);
@@ -53,7 +57,7 @@ try{
    {const small=await browser.newPage({viewport:{width:390,height:844},acceptDownloads:true}),tiny=join(temp,'tiny.mp4');
     run('ffmpeg',['-nostdin','-loglevel','error','-y','-f','lavfi','-i','color=white:s=160x90:r=30:d=2','-c:v','libx264','-pix_fmt','yuv420p',tiny]);
     const rest=()=>small.waitForFunction(()=>!document.querySelector('#editor').disabled&&!document.querySelector('#projectAspect').disabled&&!document.querySelector('#preview').hidden&&!document.querySelector('#play').disabled);
-    await small.goto(origin+'/video-studio.html');await small.locator('#files').setInputFiles([clip,tiny]);await small.waitForFunction(()=>document.querySelectorAll('#clips li').length===2);await rest();await small.evaluate(()=>document.querySelectorAll('#clips li button')[1].click());await small.waitForFunction(()=>document.querySelectorAll('#clips li button')[1].getAttribute('aria-pressed')==='true');await rest();
+    await small.goto(origin+'/video-studio.html?studio=current');await small.locator('#files').setInputFiles([clip,tiny]);await small.waitForFunction(()=>document.querySelectorAll('#clips li').length===2);await rest();await small.evaluate(()=>document.querySelectorAll('#clips li button')[1].click());await small.waitForFunction(()=>document.querySelectorAll('#clips li button')[1].getAttribute('aria-pressed')==='true');await rest();
     const lit=pixels=>pixels.filter((v,i)=>i%3===0&&v>128).length/1024;
     assert.equal(await small.locator('#framingMode93').inputValue(),'enlarge','a small video fills the frame when it is added');assert.equal(await small.locator('#autoEditAnalyze').isEnabled(),true,'Auto Edit stays available');
     for(const [mode,least,most] of [['fit',.03,.1],['enlarge',.99,1]]){
@@ -71,7 +75,7 @@ try{
    assert.equal(await page.locator('#hdrNote93').isHidden(),true,'a normal clip has no HDR note');await page.locator('#files').setInputFiles(hdr);await page.waitForFunction(()=>/hdr\.mp4 is an HDR video/.test(document.querySelector('#hdrNote93').textContent)&&!document.querySelector('#hdrNote93').hidden);
    // Moving footage recorded live: the soft surround belongs to the same picture
    // as the middle. Every picture has its own brightness, 24 steps apart.
-   const live=await browser.newPage({viewport:{width:390,height:844},acceptDownloads:true});await live.goto(origin+'/video-studio.html');await live.locator('#files').setInputFiles(steps);await live.waitForFunction(()=>!document.querySelector('#editor').disabled&&!document.querySelector('#projectAspect').disabled);
+   const live=await browser.newPage({viewport:{width:390,height:844},acceptDownloads:true});await live.goto(origin+'/video-studio.html?studio=current');await live.locator('#files').setInputFiles(steps);await live.waitForFunction(()=>!document.querySelector('#editor').disabled&&!document.querySelector('#projectAspect').disabled);
    for(const [id,value] of [['projectAspect','9:16'],['framingMode93','blur']]){await live.locator('#'+id).evaluate((e,v)=>{e.value=v;e.dispatchEvent(new Event('change',{bubbles:true}));},value);await live.waitForFunction(()=>!document.querySelector('#editor').disabled&&!document.querySelector('#projectAspect').disabled);}
    if(await live.locator('#export').isEnabled()){
     await live.locator('#export').click();await live.waitForFunction(()=>document.querySelector('#export-panel').hidden,null,{timeout:60000});
@@ -84,7 +88,7 @@ try{
    }
    if(half!=='--shapes'){
    // Paused inside a dissolve, the preview shows it for every kind of clip.
-   const mix=await browser.newPage({viewport:{width:390,height:844},acceptDownloads:true});mix.on('pageerror',e=>errors.push(e.message));await mix.goto(origin+'/video-studio.html');
+   const mix=await browser.newPage({viewport:{width:390,height:844},acceptDownloads:true});mix.on('pageerror',e=>errors.push(e.message));await mix.goto(origin+'/video-studio.html?studio=current');
    const still=()=>mix.waitForFunction(()=>!document.querySelector('#editor').disabled&&!document.querySelector('#projectAspect').disabled&&!document.querySelector('#play').disabled);
    for(const [i,f] of [dark,clip].entries()){await mix.locator('#files').setInputFiles(f);await mix.waitForFunction(n=>document.querySelectorAll('#clips li').length===n,i+1);await still();}
    const put=async(id,value)=>{await mix.locator('#'+id).evaluate((e,v)=>{e.value=v;for(const t of ['input','change'])e.dispatchEvent(new Event(t,{bubbles:true}));},value);await still();},press=async id=>{await mix.locator('#'+id).evaluate(e=>e.click());await still();};
@@ -102,7 +106,7 @@ try{
    // The saved file, played in this same browser, shows the greys and colours of the preview.
    {const file=join(temp,name+'-tones.mp4'),patches=['202020','404040','808080','c0c0c0','f95f00','c08060','4080a0','30a050'];
     run('ffmpeg',['-nostdin','-loglevel','error','-y','-f','lavfi','-i','color=black:s=640x360:r=30:d=2,format=rgb24,'+patches.map((c,i)=>'drawbox=x='+i*80+':y=0:w=80:h=360:color=0x'+c+':t=fill').join(',')+',scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709','-c:v','libx264','-bf','0',file]);
-    const tones=await browser.newPage({viewport:{width:390,height:844}});await tones.goto(page.url().split('?')[0]);await tones.locator('#files').setInputFiles(file);await tones.waitForFunction(()=>!document.querySelector('#editor').disabled);
+    const tones=await browser.newPage({viewport:{width:390,height:844}});await tones.goto(page.url());await tones.locator('#files').setInputFiles(file);await tones.waitForFunction(()=>!document.querySelector('#editor').disabled);
     // Flipped, so that the file is really made anew and not the original handed back.
     await tones.locator('#editor details:has(#flipAcross93)').evaluateAll(all=>all.forEach(e=>{e.open=true;}));await tones.locator('#flipAcross93').click();await tones.waitForFunction(()=>!document.querySelector('#editor').disabled);await tones.waitForTimeout(500);
     if(!await tones.locator('#export').isEnabled())console.log('SKIP',name,'played tones: recording unavailable');

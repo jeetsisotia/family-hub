@@ -16,7 +16,7 @@ const {chromium,webkit}=createRequire(import.meta.url)('playwright');
 const temp=await mkdtemp(join(tmpdir(),'sarah-format-')),clip=join(temp,'clip.mp4'),web=new URL('../../web/',import.meta.url);
 const run=(tool,args)=>{const r=spawnSync(tool,args,{encoding:'utf8',timeout:30000,killSignal:'SIGKILL',maxBuffer:32*1024*1024});if(r.error||r.status!==0)throw Error(tool+': '+(r.error??r.stderr));return r.stdout;};
 const server=createServer(async(req,res)=>{
- const name=req.url.slice(1);if(!/^video-[\w-]+\.(html|css|mjs)$/.test(name)){res.writeHead(404).end();return;}
+ const name=req.url.slice(1).split('?')[0];if(!/^video-[\w-]+\.(html|css|mjs)$/.test(name)){res.writeHead(404).end();return;}
  try{const body=await readFile(new URL(name,web));res.writeHead(200,{'Content-Type':name.endsWith('.html')?'text/html':name.endsWith('.css')?'text/css':'text/javascript'});res.end(body);}catch{res.writeHead(404).end();}
 });
 let failed=0;
@@ -38,7 +38,7 @@ try{
     if(!browser)browser=await launch();
     const page=await browser.newPage({viewport:{width:390,height:844},acceptDownloads:true}),errors=[];page.on('pageerror',e=>errors.push(e.message));
     await page.addInitScript(()=>{const made=window.__made=new Map(),create=URL.createObjectURL;URL.createObjectURL=b=>{const u=create.call(URL,b);made.set(u,b);return u;};});
-    await page.goto(origin+'/video-studio.html');await page.locator('#files').setInputFiles(clip);await page.waitForFunction(()=>!document.querySelector('#editor').disabled);
+    await page.goto(origin+'/video-studio.html?studio=current');await page.locator('#files').setInputFiles(clip);await page.waitForFunction(()=>!document.querySelector('#editor').disabled);
     await page.locator('#end').fill('2');await page.locator('#trim').click();await page.waitForFunction(()=>/2\.00s/.test(document.querySelector('.clip-range')?.textContent));
     if(speed!=='1'){await page.locator('#clipSpeed').selectOption(speed);await page.waitForFunction(s=>document.querySelector('.clip-range').textContent.includes(s+'×'),speed);}
     assert.equal(await page.locator('#export').isEnabled(),true,await page.locator('#exportHint').textContent());

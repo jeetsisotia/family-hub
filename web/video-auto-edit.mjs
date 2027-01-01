@@ -16,7 +16,7 @@ export const AUTO_EDIT_PRESETS=Object.freeze({
   travel:preset('16:9',45,3.5,.7),
   custom:preset('source',30,4,.5)
 });
-const SPEEDS=new Set([.5,.75,1,1.25,1.5,2]);
+const SPEEDS=new Set([.25,.5,.75,1,1.25,1.5,2,3,4]);
 const ASPECTS=new Set(['source','9:16','16:9','1:1','4:5']);
 const OPTION_KEYS=new Set(['mode','aspect','targetSeconds','shotSeconds']);
 const STYLES=Object.freeze(['balanced','energetic','detail']);

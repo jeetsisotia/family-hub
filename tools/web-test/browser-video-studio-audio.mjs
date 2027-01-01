@@ -13,11 +13,11 @@ import {spawnSync} from 'node:child_process';
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url),{chromium,webkit}=require('playwright');
 const w59=process.argv.includes('--w59'),system=process.argv.includes('--system-chromium'),temp=await mkdtemp(join(tmpdir(),'sarah-audio-'));
-const assets=new Set(['video-studio.html','video-studio.css','video-studio.mjs','video-export-verify.mjs','video-offline-export.mjs','video-editor-core.mjs','video-turn-reverse.mjs','video-draft.mjs','video-autosave.mjs',
+const assets=new Set(['video-studio.html','video-studio.css','video-studio.mjs','video-export-verify.mjs','video-offline-export.mjs','video-editor-core.mjs','video-turn-reverse.mjs','video-effects.mjs','video-text-styles.mjs','video-cover.mjs','video-templates.mjs','video-overlay.mjs','video-draft.mjs','video-autosave.mjs',
  'video-draft-fingerprint.mjs','video-grade-advanced.mjs','video-grade-preview.mjs','video-grade-worker.mjs',
  'video-auto-edit.mjs','video-auto-edit-apply.mjs','video-auto-edit-sampler.mjs']);
 const server=createServer(async(req,res)=>{
- const name=req.url.slice(1);if(req.method!=='GET'||!assets.has(name)){res.writeHead(404).end();return;}
+ const name=req.url.slice(1).split('?')[0];if(req.method!=='GET'||!assets.has(name)){res.writeHead(404).end();return;}
  try{res.writeHead(200,{'Content-Type':name.endsWith('.html')?'text/html':name.endsWith('.css')?'text/css':'text/javascript'});res.end(await readFile(new URL('../../web/'+name,import.meta.url)));}
  catch{res.end();}
 });
@@ -43,7 +43,7 @@ try{
     const page=await browser.newPage({viewport:{width,height:844},isMobile:width===390,hasTouch:width===390,deviceScaleFactor:width===390?2:1,acceptDownloads:true}),errors=[];await watchStalls(page);activePage=page;
     page.on('pageerror',e=>errors.push(e.message));
     await page.route('**/*',r=>(r.request().url().startsWith(origin+'/')||r.request().url().startsWith('blob:'+origin+'/'))?r.continue():r.abort());
-    await page.goto(origin+'/video-studio.html');await page.locator('#files').setInputFiles(video);
+    await page.goto(origin+'/video-studio.html?studio=current');await page.locator('#files').setInputFiles(video);
     await page.waitForFunction(()=>!document.querySelector('#clipApplyAudio').matches(':disabled'));
     const assertBluePreview=async()=>{const pixel=await page.locator('#preview').evaluate(el=>Array.from(el.getContext('2d').getImageData(Math.floor(el.width/2),Math.floor(el.height/2),1,1).data));
       assert.ok(pixel[2]>pixel[0]+50&&pixel[2]>pixel[1]+50&&pixel[3]===255,'expected decoded blue source pixels, got '+pixel.join(','));};

@@ -157,7 +157,7 @@ const assets=new Map([
   ['/video-export-verify.mjs','text/javascript; charset=utf-8'],
   ['/video-offline-export.mjs','text/javascript; charset=utf-8'],
   ['/video-editor-core.mjs','text/javascript; charset=utf-8'],
-  ['/video-turn-reverse.mjs','text/javascript; charset=utf-8'],
+  ['/video-turn-reverse.mjs','text/javascript; charset=utf-8'],['/video-effects.mjs','text/javascript; charset=utf-8'],['/video-text-styles.mjs','text/javascript; charset=utf-8'],['/video-cover.mjs','text/javascript; charset=utf-8'],['/video-templates.mjs','text/javascript; charset=utf-8'],['/video-overlay.mjs','text/javascript; charset=utf-8'],
   ['/video-draft.mjs','text/javascript; charset=utf-8'],
   ['/video-autosave.mjs','text/javascript; charset=utf-8'],
   ['/video-draft-fingerprint.mjs','text/javascript; charset=utf-8'],
@@ -172,6 +172,7 @@ const assets=new Map([
 let bridged=true;
 const server=createServer(async(req,res)=>{
   if(req.method==='GET'&&req.url==='/native-clock-probe'){res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}).end('<!doctype html><html><body><input id=sample type=file><button id=start>Measure runner</button></body></html>');return;}
+  req.url=req.url.split('?')[0];
   if(req.method!=='GET'||!assets.has(req.url)){res.writeHead(404).end();return;}
   try{
     let body=await readFile(new URL(req.url.slice(1),sourceRoot),'utf8');
@@ -242,7 +243,7 @@ async function browserCheck(name,engine,origin){
     page.setDefaultTimeout(20000);
     const errors=[];page.on('pageerror',e=>errors.push(e.message));
     await page.route('**/*',route=>(route.request().url().startsWith(origin+'/')||route.request().url().startsWith('blob:'+origin+'/'))?route.continue():route.abort());
-    await page.goto(origin+'/video-studio.html');
+    await page.goto(origin+'/video-studio.html?studio=current');
     // Import separately, so ordering is explicit rather than a file-picker assumption.
     await page.locator('#files').setInputFiles(landscape);
     await page.waitForFunction(()=>document.querySelectorAll('#clips li').length===1&&!document.querySelector('#editor').disabled);

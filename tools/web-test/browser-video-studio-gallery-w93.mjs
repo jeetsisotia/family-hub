@@ -1,5 +1,6 @@
 // W93 project gallery: several kept projects with a picture and a name; opening,
 // renaming, starting and deleting them never loses or mixes the others.
+import {openTool} from './studio-tools-w121.mjs';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
@@ -24,7 +25,7 @@ try{
    const ready=()=>page.waitForFunction(()=>!document.querySelector('#play').disabled),rows=()=>page.evaluate(()=>[...document.querySelectorAll('#galleryList93 li')].map(li=>({open:li.dataset.open==='true',name:li.querySelector('input').value,facts:li.querySelector('p').textContent,cover:li.querySelector('.cover93').style.backgroundImage.startsWith('url("data:image/jpeg')})));
    const settle=async(want,what)=>{let got;for(let i=0;i<60;i++){got=await rows();if(want(got))return got;await page.waitForTimeout(150);}assert.fail(what+': '+JSON.stringify(got));};
    const show=()=>page.evaluate(()=>{for(let e=document.querySelector('#gallery93');e;e=e.parentElement)if(e.tagName==='DETAILS')e.open=true;}),rename=text=>page.evaluate(text=>{const e=document.querySelector('#galleryList93 li[data-open=true] input');e.value=text;e.dispatchEvent(new Event('change',{bubbles:true}));},text);
-   await page.goto(origin+'/video-studio.html');await page.waitForFunction(()=>document.querySelector('#autosaveState90').textContent==='on');assert.equal(await page.locator('#galleryList93 li').count(),0);assert.equal(await page.locator('#galleryEmpty93').getAttribute('hidden'),null,'says that nothing is saved yet');
+   await page.goto(origin+'/video-studio.html?studio=current');await page.waitForFunction(()=>document.querySelector('#autosaveState90').textContent==='on');assert.equal(await page.locator('#galleryList93 li').count(),0);assert.equal(await page.locator('#galleryEmpty93').getAttribute('hidden'),null,'says that nothing is saved yet');
    await page.setInputFiles('#files',join(temp,'red.mp4'));await ready();
    // The first automatic save moves nothing: a button that jumps away from the finger is a missed tap.
    for(const width of [390,1280]){
@@ -84,9 +85,9 @@ try{
    const fresh=await context.newPage();fresh.on('pageerror',e=>errors.push(e.message));fresh.on('dialog',d=>void d.accept());await page.close();await fresh.goto(origin+'/video-studio.html?studio=new');await fresh.waitForSelector('#stage91');
    await fresh.locator('#continueLater90').click();const saved=fresh.locator('#savedProjects91');await saved.waitFor({state:'visible'});assert.equal(await saved.textContent(),'Open your saved project');
    assert.ok(await fresh.evaluate(()=>{const r=document.querySelector('#savedProjects91').getBoundingClientRect(),s=document.querySelector('#sheet91').getBoundingClientRect();return r.height>=44&&r.bottom<=s.bottom+1;}),'in view without scrolling');
-   await fresh.locator('#tabs91 [data-tab=audio]').click();assert.equal(await saved.isVisible(),false,'only in Media');await fresh.locator('#tabs91 [data-tab=media]').click();
+   await fresh.locator('#menu91').click();assert.equal(await saved.isVisible(),false,'only in Media');await fresh.locator('#menu91').click();
    await saved.click();await Promise.all([fresh.waitForNavigation(),fresh.locator('#galleryList93 button',{hasText:'Open'}).click()]);await fresh.waitForFunction(()=>!document.querySelector('#play').disabled);
-   assert.match(await fresh.locator('#clips').textContent(),/red\.mp4/);await fresh.locator('#tabs91 [data-tab=media]').click();assert.equal(await saved.isVisible(),false,'gone while a project is open');
+   assert.match(await fresh.locator('#clips').textContent(),/red\.mp4/);await openTool(fresh,'media');assert.equal(await saved.isVisible(),false,'gone while a project is open');
    assert.deepEqual(errors,[]);console.log('PASS',name,'project gallery');
   }catch(e){failed++;console.log('FAIL',engine===webkit?'WebKit':'Chromium',String(e.stack??e).slice(0,700));}finally{await context.close();}
  }));

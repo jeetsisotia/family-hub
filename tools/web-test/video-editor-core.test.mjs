@@ -287,7 +287,7 @@ test('constant clip speeds are non-destructive and mapped between project and so
  const single=m.editClip(m.addClip(m.newProject(),src,'a'), 'a',{speed:2});
  assert.equal(m.originalCopyPlan(single),null);assert.throws(()=>m.exportPlan(single),/Speed-adjusted export/);
  const reset=m.editClip(single,'a',{speed:1});assert.ok(m.originalCopyPlan(reset));assert.equal(m.exportPlan(reset).duration,10);
- for(const bad of [0,-1,3,Infinity,NaN,null,undefined,'2'])assert.throws(()=>m.editClip(single,'a',{speed:bad}),/Invalid clip speed/);
+ for(const bad of [0,-1,2.5,5,.2,Infinity,NaN,null,undefined,'2'])assert.throws(()=>m.editClip(single,'a',{speed:bad}),/Invalid clip speed/);
  assert.throws(()=>m.editClip(single,'a',{end:.15}),/0.1 seconds/);
  assert.throws(()=>m.splitClip(single,'a',.15,'tiny'),/split point/);
  assert.throws(()=>m.buildTimeline({clips:[{...single.clips[0],end:.15}]}),/Invalid timeline/);
@@ -309,7 +309,7 @@ test('internal sequence render plan supports bounded mixed speeds without enabli
  const single={clips:[p.clips[0]]};assert.throws(()=>m.exportPlan(single),/Speed-adjusted export/);assert.equal(m.originalCopyPlan(single),null);
  const normal=m.editClip(single,'a',{speed:1});
  assert.deepEqual(m.sequenceRenderPlan(normal),m.sequenceExportPlan(normal));
- for(const bad of [0,3,NaN,Infinity,'2',null,undefined]){
+ for(const bad of [0,5,NaN,Infinity,'2',null,undefined]){
    assert.throws(()=>m.sequenceRenderPlan({clips:[{...p.clips[0],speed:bad}]}),/Invalid clip speed/);
  }
  assert.throws(()=>m.sequenceRenderPlan({clips:[{...p.clips[1],end:2.15}]}),/Invalid timeline/);
@@ -418,7 +418,7 @@ test('duplicate and slip preserve explicitly present speed=1 and reject invalid 
  const longTimeline=m.editClip(m.addClip(m.addClip(m.newProject(),{...src,duration:1e15},'a'),src,'b'),'b',{end:.1875});
  assert.throws(()=>m.slipClip(longTimeline,'b',.1),/preserve the project timeline/);
  let reads=0;const getterGrade={...base.grade};Object.defineProperty(getterGrade,'exposure',{enumerable:true,get(){reads++;return 0;}});
- for(const patch of [{speed:3},{volume:NaN},{title:4},{grade:getterGrade},{grade:{...base.grade,exposure:Infinity}},{source:{...base.source,size:0}},{advancedGrade:{skinGlow:3}}]){
+ for(const patch of [{speed:5},{volume:NaN},{title:4},{grade:getterGrade},{grade:{...base.grade,exposure:Infinity}},{source:{...base.source,size:0}},{advancedGrade:{skinGlow:3}}]){
    const bad={clips:[{...base,...patch}]};assert.throws(()=>m.duplicateClip(bad,'a','b'));assert.throws(()=>m.slipClip(bad,'a',0));
  }
  assert.equal(reads,0);

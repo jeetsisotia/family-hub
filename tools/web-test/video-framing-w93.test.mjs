@@ -82,3 +82,13 @@ test('W98 a small video fills the frame when it is added, and nothing that is al
  assert.equal(mode(add(upright,'phone',720,1280),1),'enlarge');assert.equal(mode(add(upright,'wide2',1920,1080),1),'fit');
  assert.deepEqual(parseVideoDraft(serializeVideoDraft(p)).project.clips.map(c=>c.framing?.mode??'fit'),['fit','enlarge','fit','fit','enlarge']);
 });
+
+test('W130 colour backgrounds keep the whole picture, survive saving and refuse bad colours',()=>{
+ for(const framing of [{mode:'color',color:'#20c060'},{mode:'gradient',color:'#ff7e5f',color2:'#6a3093'}]){
+  const p=m.setFraming93(project(),'a',framing);assert.deepEqual({...p.clips[0].framing},framing);
+  assert.deepEqual(m.clipFit93(p.clips[0],320,180,720,1280),m.clipFit93({framing:{mode:'blur'}},320,180,720,1280));
+  assert.deepEqual(m.clipCrop93(p.clips[0],0,320,180,720,1280),{x:0,y:0,width:320,height:180});
+  assert.equal(m.backdropRect93(p.clips[0],320,180,720,1280),null);
+ }
+ for(const bad of [{mode:'color'},{mode:'color',color:'red'},{mode:'color',color:'#12345'},{mode:'color',color:'#123456',color2:'#123456'},{mode:'gradient',color:'#123456'},{mode:'gradient',color:'#123456',color2:'url(x)'}])assert.throws(()=>m.setFraming93(project(),'a',bad));
+});

@@ -1,6 +1,8 @@
 import { LIMITS, newProject, validateSource, validateFileSize, advanceRecordingBytes, addClip, editClip, splitClip, moveClip, removeClip,
   clipSpeed, clipDuration, totalDuration, buildTimeline, locateTimelineTime, timelineTimeForClip, appendHistory, unreferencedSourceIds, gradeFilter, setProjectAspect, projectFrameSize, fitFrame, exportPlan, originalCopyPlan, originalCopyFile, mediaFileType, pickMime, BASIC_KEYS, TONE_KEYS, NEUTRAL, applyTone } from './video-editor-core.mjs';
 import * as editorCore from './video-editor-core.mjs';
+import {drawEffect123} from './video-effects.mjs';
+import {STYLE_EXTRAS124} from './video-text-styles.mjs';
 import {verifyContainer55,inspectOriginal92,longestPause92,recordedFrameTimes88,verifyRecordedFrames88,finalizeRecordedWebm82,compatibilityPreset55,verificationLabel55,compatibility90} from './video-export-verify.mjs';
 
 const $ = id => document.getElementById(id), player=$('player'), canvas=$('preview');
@@ -292,6 +294,11 @@ const canTone=toneSupported();
 // the same in the preview and in every export size, without a canvas filter.
 let backdrop93=null;
 function drawBackdrop93(ctx,video,clip,w,h){
+  // A chosen colour is not part of the picture: the clip's own colours leave it alone.
+  const f=clip.framing;if(f?.mode==='color'||f?.mode==='gradient'){
+    ctx.save();try{ctx.filter='none';let paint=f.color;if(f.mode==='gradient'){paint=ctx.createLinearGradient(0,0,0,h);paint.addColorStop(0,f.color);paint.addColorStop(1,f.color2);}ctx.fillStyle=paint;ctx.fillRect(0,0,w,h);}finally{ctx.restore();}
+    return false;
+  }
   const rect=editorCore.backdropRect93(clip,video.videoWidth,video.videoHeight,w,h);if(!rect)return false;
   backdrop93??=[document.createElement('canvas'),document.createElement('canvas')];
   const [small,middle]=backdrop93,size=edge=>[Math.max(2,Math.round(w*edge/Math.max(w,h))),Math.max(2,Math.round(h*edge/Math.max(w,h)))];
@@ -313,12 +320,15 @@ function turned93(video,clip){
   editorCore.drawOriented93(g,video,w,h,clip.orient,{x:0,y:0,width,height},{left:0,top:0,width,height});
   return Object.assign(c,{videoWidth:width,videoHeight:height,currentTime:video.currentTime,readyState:video.readyState,seeking:video.seeking,paused:video.paused,from93:video});
 }
+// Such letters look in the saved video as in the preview only on the same kind of canvas.
+// A canvas keeps the kind it is first asked for.
+function inMemory140(clips){return !canColour&&editorCore.outlineShadow140?.(clips)===true;}
 function drawFrame(video,dest,clip,transition=null,skipDissolve=false) {
   if(video.readyState<2||video.seeking)return false;
   // Asked before a copy takes the player's place.
   const live=dest===canvas&&video===player;
   if(typeof turned93==='function')video=turned93(video,clip);
-  const ctx=dest===canvas?dest.getContext('2d',{willReadFrequently:true}):dest.getContext('2d'); if(!ctx)throw new Error('Canvas rendering unavailable.');
+  const ctx=dest===canvas||typeof inMemory140==='function'&&inMemory140([clip])?dest.getContext('2d',{willReadFrequently:true}):dest.getContext('2d'); if(!ctx)throw new Error('Canvas rendering unavailable.');
   ctx.save();
   try{
     ctx.fillStyle='#000';ctx.fillRect(0,0,dest.width,dest.height);
@@ -340,6 +350,8 @@ function drawFrame(video,dest,clip,transition=null,skipDissolve=false) {
     const finish=clip.effects42?.color48,composite=clip.effects42?.composite58;
     const drawFinish=()=>{if(finish&&(finish.grain.amount||finish.vignette.amount)){const image=ctx.getImageData(0,0,dest.width,dest.height);editorCore.applyFinish48(image.data,dest.width,dest.height,finish,video.currentTime);ctx.putImageData(image,0,0);}};
     if(composite?.finish!=='graphics')drawFinish();
+    // W123: on the finished picture, under stickers and words, so that those stay readable.
+    if(clip.effect123)drawEffect123(ctx,dest.width,dest.height,clip.effect123,video.currentTime);
     const textPreview=live;
     let layerClip=clip.visualLayers&&textPreview&&typeof visualLayerPreviewClip==='function'?visualLayerPreviewClip(clip):clip;
     let shownText=textPreview&&clip.textCues?textPreviewClip(clip):clip;
@@ -615,7 +627,9 @@ function drawVisualFinish(ctx,width,height,clip,time,transition,skipDissolve=fal
     const point=editorCore.visualDissolveFrame(clip,time,transition.duration,transition.frames.length);
     if(point){
       const frame=transition.frames[point.index];if(!frame)throw new Error('A dissolve frame is missing.');
-      ctx.save();try{ctx.globalAlpha=point.alpha;ctx.drawImage(frame.image??frame,0,0,width,height);}finally{ctx.restore();}
+      const style=typeof editorCore.joinStyle119==='function'?editorCore.joinStyle119(clip):'blend';
+      if(style!=='blend')editorCore.drawJoin119(ctx,frame.image??frame,width,height,style,1-point.alpha);
+      else{ctx.save();try{ctx.globalAlpha=point.alpha;ctx.drawImage(frame.image??frame,0,0,width,height);}finally{ctx.restore();}}
     }
   }
   const alpha=editorCore.visualFadeAlpha(clip,time);
@@ -637,7 +651,7 @@ function drawVisualLayers(ctx,width,height,clip,time,opacityFactor=1){
     if(animated.opacity<=0)continue;
     const g=editorCore.visualLayerGeometry(animated,width,height);
     ctx.save();
-    try{ctx.globalAlpha=animated.opacity*opacityFactor;ctx.translate(g.x,g.y);ctx.rotate(g.radians);ctx.drawImage(bitmap,-g.width/2,-g.height/2,g.width,g.height);}
+    try{ctx.globalAlpha=animated.opacity*opacityFactor;ctx.translate(g.x,g.y);ctx.rotate(g.radians);if(g.crop)editorCore.drawFrame129(ctx,bitmap,g,layer.frame129);else ctx.drawImage(bitmap,-g.width/2,-g.height/2,g.width,g.height);}
     finally{ctx.restore();}
   }
 }
@@ -711,6 +725,13 @@ function step99(){
   if(sharp93.of===project()&&sharp93.tried===sharp93.edge&&sharp93.own<=sharp93.edge*1.08)return;
   const own=projectFrameSize(project(),current(),3840);if(Math.max(own.width,own.height)>sharp93.edge+2)settle93();
 }
+// After one slow drawing the next is smaller. When that was quick again, the sharp picture
+// is drawn by itself: nobody may touch anything for a while. A slow one ends the steps.
+function grow138(){
+  if(typeof original99==='function'&&original99()||!sharp93.on||!still93(current()))return;
+  const size=previewSize93(project(),current(),previewLowEdge93(project()));
+  if(Math.max(size.width,size.height)>Math.max(canvas.width,canvas.height))settle93();
+}
 function settle93(again=0){
   if(typeof again!=='number')again=0;
   clearTimeout(sharp93.timer);sharp93.timer=null;if(!still93(current())||canvas.hidden||sliderLive108())return;
@@ -722,10 +743,10 @@ function settle93(again=0){
     sharp93.on=sharp93.settling=true;
     try{
       const size=previewSize93(project(),current(),previewLowEdge93(project()));
-      if(size.width===canvas.width&&size.height===canvas.height){paint();sharp93.cost=0;step99();return;}
+      if(size.width===canvas.width&&size.height===canvas.height){paint();sharp93.cost=0;step99();grow138();return;}
       paint();
     }finally{sharp93.settling=false;if(typeof syncPreviewQuality66==='function')syncPreviewQuality66();}
-    step99();
+    step99();grow138();
   },180);
 }
 function previewLowEdge93(p){
@@ -801,7 +822,7 @@ function syncCompare93(){
   const x=compare93,c=current(),shown=x.on||x.hold;
   if(shown&&(!c||busy()||!sequenceRun&&(c.id!==x.clip||!editorCore.lookChanged93(c)))){stopCompare93();return;}
   const changed=editorCore.lookChanged93(c),ready=changed&&!busy(),b=$('beforeAfter93'),split=shown&&x.split&&!x.hold;
-  box.hidden=!c;b.setAttribute('aria-pressed',String(shown));b.setAttribute('aria-disabled',String(!ready));
+  box.hidden=!c;b.setAttribute('aria-pressed',String(shown));b.setAttribute('aria-disabled',String(!ready));if($('hold121')){$('hold121').setAttribute('aria-disabled',String(!ready));$('hold121').hidden=!ready||x.on;}
   b.title=ready?'Hold to see the original, or tap to switch':changed?'Available when the current task ends':'This clip has no changes to compare yet';
   placeCompare93();
   $('split93').hidden=!x.on;$('split93').setAttribute('aria-pressed',String(x.split));
@@ -813,7 +834,7 @@ function syncCompare93(){
 function placeCompare93(){
   const box=$('compare93'),screen=canvas.parentElement,b=$('beforeAfter93');if(box.hidden||!canvas.width||!screen.clientWidth)return;
   const W=screen.clientWidth,H=Math.min(screen.clientHeight,W*canvas.height/canvas.width),tall=canvas.height/canvas.width,side=(W-H/tall)/2,ready=editorCore.lookChanged93(current());
-  if(screen.dataset.compare93!=='beside')compare93.room=b.offsetWidth+4;
+  if(screen.dataset.compare93!=='beside')compare93.room=Math.max(b.offsetWidth,$('hold121')?.offsetWidth||0)+4;
   // On a phone held sideways height is short: narrow buttons beside the picture then leave it larger.
   const low=typeof matchMedia==='function'&&matchMedia('(orientation:landscape) and (max-height:520px)').matches&&Math.min(screen.clientHeight,(W-70)*tall)>Math.min(screen.clientHeight-52,W*tall);
   const place=!ready?'corner':side>=compare93.room?'side':!compare93.on?'corner':low?'beside':'under';
@@ -863,6 +884,15 @@ function initCompare93(){
   window.addEventListener('pointerup',end);window.addEventListener('pointercancel',end);
   window.addEventListener('blur',()=>{if(press)end({pointerId:press.id,type:'pointercancel'});});
   b.addEventListener('contextmenu',e=>e.preventDefault());
+  // W121: only looks, never switches. The same with the space bar or Enter held.
+  const only=$('hold121');
+  if(only){
+    let key=false;const stop=()=>{if(!key)return;key=false;x.hold=false;if(!x.on)stopCompare93();else syncCompare93();};
+    only.addEventListener('pointerdown',e=>{if(e.button||press||!allowed())return;press={id:e.pointerId,at:-1e9};start();x.hold=true;syncCompare93();});
+    only.addEventListener('contextmenu',e=>e.preventDefault());
+    only.addEventListener('keydown',e=>{if(e.key!==' '&&e.key!=='Enter')return;e.preventDefault();if(key||e.repeat||!allowed())return;key=true;start();x.hold=true;syncCompare93();});
+    only.addEventListener('keyup',stop);only.addEventListener('blur',stop);
+  }
   // Keyboard and screen readers send a click without a pointer.
   b.addEventListener('click',()=>{if(performance.now()-tapped<700)return;if(allowed())toggle();});
   $('split93').addEventListener('click',()=>{x.split=!x.split;syncCompare93();});
@@ -897,9 +927,15 @@ function initPreviewQuality66(){
   player.addEventListener('pause',pictureRest93);player.addEventListener('pause',settle93);
   if(typeof ResizeObserver==='function')new ResizeObserver(settle93).observe(canvas);
 }
+// W123: an effect whose strength is being moved, shown at once and kept by the next edit.
+let effectDraft123=null;
+function draftEffect123(effect){
+  const c=current();if(!c||busy()||loading||!previewReady||document.hidden)return;
+  effectDraft123={owner:project(),id:c.id,effect};if(player.paused)paint();
+}
 function paint(){
   if(typeof jump93!=='undefined'&&jump93.away)return true;
-  let c=current();if(c&&typeof sliderPreview108==='function')c=sliderPreview108(c);if(c&&typeof framingDraft93!=='undefined'&&framingDraft93)c={...c,framing:framingDraft93};if(!c||loading||!previewReady)return false;
+  let c=current();if(c&&typeof sliderPreview108==='function')c=sliderPreview108(c);if(c&&typeof framingDraft93!=='undefined'&&framingDraft93)c={...c,framing:framingDraft93};if(c&&typeof effectDraft123!=='undefined'&&effectDraft123?.owner===project()&&effectDraft123.id===c.id)c={...c,effect123:effectDraft123.effect};if(!c||loading||!previewReady)return false;
   try{
     const keen=typeof sharp93!=='undefined';
     // Direct sharp drawing only where the last one was quick enough to follow a finger.
@@ -1139,7 +1175,7 @@ function syncAutoEdit(){
   const ui=autoEditUI();if(!ui)return;
   const running=!!analysisAbort,block=busy()||loading||document.hidden;
   ui.mode.disabled=block;ui.targetLabel.hidden=ui.mode.value!=='custom';ui.target.disabled=block||ui.targetLabel.hidden;
-  ui.analyze.disabled=block||!project().clips.length||!!project().audioTracks||project().clips.some(c=>Object.hasOwn(c,'audio')||Object.hasOwn(c,'visualLayers')||Object.hasOwn(c,'visualEffects')||Object.hasOwn(c,'motionKeys')||c.rampStep||c.textCues||c.reframeKeys||c.framing&&c.framing.mode!=='enlarge'||c.orient||c.effects42);
+  ui.analyze.disabled=block||!project().clips.length||!!project().audioTracks||project().clips.some(c=>Object.hasOwn(c,'audio')||Object.hasOwn(c,'visualLayers')||Object.hasOwn(c,'visualEffects')||Object.hasOwn(c,'motionKeys')||c.rampStep||c.textCues||c.reframeKeys||c.framing&&c.framing.mode!=='enlarge'||c.orient||c.effects42||c.effect123);
   ui.progressRow.hidden=!running;ui.cancel.disabled=!running||analysisAbort.signal.aborted;
   ui.discard.disabled=block||!autoEditResult;
   for(const button of ui.results.querySelectorAll('button[data-auto-edit-apply]'))button.disabled=block||!autoEditResult||!autoEditResult.selections[Number(button.dataset.autoEditApply)]?.some(Boolean);
@@ -1227,7 +1263,7 @@ function renderAutoEdit(result){
   ui.status.textContent=cards.length+' editable draft(s) · '+suggestions.aspect+' · '+suggestions.analyzedFrames+' sampled frames. Review proposed cuts or choose a draft to apply; project unchanged.';
 }
 async function analyzeAutoEdit(){
-  if(project().audioTracks||project().clips.some(c=>Object.hasOwn(c,'audio')||Object.hasOwn(c,'visualLayers')||Object.hasOwn(c,'visualEffects')||Object.hasOwn(c,'motionKeys')||c.rampStep||c.textCues||c.reframeKeys||c.framing&&c.framing.mode!=='enlarge'||c.orient||c.effects42))return;
+  if(project().audioTracks||project().clips.some(c=>Object.hasOwn(c,'audio')||Object.hasOwn(c,'visualLayers')||Object.hasOwn(c,'visualEffects')||Object.hasOwn(c,'motionKeys')||c.rampStep||c.textCues||c.reframeKeys||c.framing&&c.framing.mode!=='enlarge'||c.orient||c.effects42||c.effect123))return;
   const ui=autoEditUI();if(!ui||busy()||loading||document.hidden||!project().clips.length)return;
   const options={mode:ui.mode.value};
   if(options.mode==='custom'){
@@ -2115,9 +2151,9 @@ function syncFormatNote98(choice){
   // An untouched copy keeps its own format, and WebM can be somebody's choice.
   note.hidden=plainMp4Here98!==false||!choice||choice.mode==='original'||$('exportFormat51')?.value==='webm';
 }
-// Says before saving what the chosen size or 60 FPS cannot add. The real rate is
-// read from the file once, and only when 60 FPS is chosen.
-// One file at a time, never while saving, and stopped when 60 FPS or the clip is gone.
+// Says before saving what the chosen size or frame rate cannot add. The real rate is
+// read from the file once, and only when another rate than 30 is chosen.
+// One file at a time, never while saving, and stopped when that choice or the clip is gone.
 const rates99=new Map();let rateRead99=null;
 function readRate99(files){
   const off=typeof busy==='function'&&busy();
@@ -2138,7 +2174,7 @@ function readRate99(files){
 function syncSizeNote99(choice){
   const note=$('sizeNote99');if(!note||typeof editorCore.exportNotes99!=='function')return;
   const plan=choice?.plan,p=project(),known=new Map(),files=new Map();
-  if(plan?.fps===60)for(const c of p.clips){const id=c.source.id,file=sources.get(id)?.file;if(file)files.set(id,file);}
+  if(plan&&(plan.fps??30)!==30)for(const c of p.clips){const id=c.source.id,file=sources.get(id)?.file;if(file)files.set(id,file);}
   for(const id of rates99.keys())if(!sources.has(id))rates99.delete(id);
   readRate99(files);
   for(const [id,file] of files){const rate=rates99.get(id);if(rate?.file===file)known.set(id,rate.rate);}
@@ -2196,7 +2232,7 @@ function sync(){
   for(const id of ['split','play','seek'])$(id).disabled=block||!c||!previewReady;
   $('remove').disabled=busy()||!c;
   $('editor').disabled=block||!c||!previewReady;$('grades').disabled=block||!c||!previewReady||!(canColour||canTone);$('tone').disabled=block||!c||!previewReady||!canTone;
-  $('files').disabled=busy();if($('import-panel'))$('import-panel').hidden=!importAbort;
+  $('files').disabled=busy();if($('photos117'))$('photos117').disabled=busy();if($('import-panel'))$('import-panel').hidden=!importAbort;
   if($('clearHistory'))$('clearHistory').disabled=block||history.length<=1;
   syncExportAvailability68(p,block);$('clear').disabled=false;
   $('empty').hidden=!!c&&previewReady;
@@ -2510,7 +2546,10 @@ async function generateVisualThumbnails(ui,p,revision){
   // Wait for the previous decoder's finally block before allocating another.
   if(thumbJob){try{await thumbJob.done;}catch{}}
   if(revision!==thumbRevision||!visualThumbnailAllowed(p))return;
-  const t=timeline(),width=ui.track.getBoundingClientRect().width,view=ui.viewport.clientWidth;
+  // W121: a tool can stand in the timeline's place. The clip pictures are still
+  // needed there, for the presets and looks, so its last width is used.
+  const t=timeline(),room=ui.track.getBoundingClientRect().width,hidden=room===0&&!!document.querySelector?.('#stage91'),width=hidden?ui.width121??320:room,view=hidden?ui.view121??320:ui.viewport.clientWidth;
+  if(!hidden){ui.width121=room;ui.view121=ui.viewport.clientWidth;}
   if(!t.duration||!Number.isFinite(width)||width<=0||!Number.isFinite(view)||view<=0)return;
   const from=Math.max(0,Math.min(t.duration,ui.viewport.scrollLeft/width*t.duration));
   const to=Math.max(from,Math.min(t.duration,(ui.viewport.scrollLeft+view)/width*t.duration));
@@ -2771,7 +2810,7 @@ function rippleAtPlayhead62(edge){
   const c=current(),ui=visualTimelineUI();if(!visualTrimReady(c)||!editorCore.rippleToPlayhead62||visualDrag||visualScrub)return;
   try{
     const p=project(),time=Number($('projectSeek').value),next=editorCore.rippleToPlayhead62(p,c.id,edge,time);
-    if(next!==p){previewStop();commit(next,c.id,true);status('Ripple trim applied. Following video clips moved; independent audio offsets stay fixed.');}
+    if(next!==p){previewStop();commit(next,c.id,true);status(edge==='end'?'The left part is kept. Clips after it moved up; added music stays where it is.':'The right part is kept. Clips after it moved up; added music stays where it is.');}
   }catch(error){status(errorText(error));refreshVisualTimeline();}
 }
 function jumpTimelineCut62(direction){
@@ -2835,6 +2874,8 @@ function initVisualTimeline(){
       if(visualDrag&&Math.abs(ui.viewport.scrollLeft-visualDrag.scroll)>1){cancelVisualTrim(ui);refreshVisualTimeline();}
       queueVisualThumbnails(ui);
     });
+    // The timeline comes back after a tool: its pictures are made for its real size.
+    if(typeof ResizeObserver==='function'){let had=true;new ResizeObserver(()=>{const has=ui.viewport.clientWidth>0;if(has&&!had)queueVisualThumbnails(ui);had=has;}).observe(ui.viewport);}
   }
   for(const [edge,handle,key] of [['start',ui.start,'projectStart'],['end',ui.end,'projectEnd']]){
     handle.addEventListener('pointerdown',e=>{
@@ -3879,6 +3920,13 @@ function decodeOverlayImage(file,signal){
     if(signal?.aborted)cancel();
   });
 }
+function openPhoto95(img,url,type,signal){
+  return new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>reject(new Error('Opening the photo took too long. Try again.')),20000),stop=()=>reject(aborted());
+    signal?.addEventListener('abort',stop,{once:true});const end=f=>{clearTimeout(timer);signal?.removeEventListener('abort',stop);f();};
+    img.onload=()=>end(resolve);img.onerror=()=>end(()=>reject(new Error(type==='image/heic'?'This browser cannot open HEIC photos. Share or save the photo as JPEG and add that.':'This photo could not be opened.')));img.src=url;
+  });
+}
 // Gives back the same file when it fits, else a smaller copy the right way up.
 async function smallPhoto95(file,signal){
   const type=editorCore.photoType95(file),L=editorCore.VISUAL_LAYER_LIMITS;if(!type||typeof Blob!=='function'||!(file instanceof Blob))return file;
@@ -3887,11 +3935,7 @@ async function smallPhoto95(file,signal){
   if(type!=='image/heic'&&file.size<=L.bytes&&Math.max(head.width,head.height)<=L.maxEdge&&head.width*head.height<=L.pixels)return file;
   const url=URL.createObjectURL(file),img=new Image(),area=document.createElement('canvas');
   try{
-    await new Promise((resolve,reject)=>{
-      const timer=setTimeout(()=>reject(new Error('Opening the photo took too long. Try again.')),20000),stop=()=>reject(aborted());
-      signal?.addEventListener('abort',stop,{once:true});const end=f=>{clearTimeout(timer);signal?.removeEventListener('abort',stop);f();};
-      img.onload=()=>end(resolve);img.onerror=()=>end(()=>reject(new Error(type==='image/heic'?'This browser cannot open HEIC photos. Share or save the photo as JPEG and add that.':'This photo could not be opened.')));img.src=url;
-    });
+    await openPhoto95(img,url,type,signal);
     signalCheck(signal);
     const jpeg=type==='image/jpeg'||type==='image/heic',kind=jpeg?'image/jpeg':'image/png',name=(file.name||'photo').replace(/\.[^.]*$/,'')+(jpeg?'.jpg':'.png');
     let {width,height}=editorCore.photoFit95(img.naturalWidth,img.naturalHeight);
@@ -3948,7 +3992,7 @@ function openLayers95(width,height,signal){
         const next=key<0||!p.times?null:p.times.reduce((a,b)=>b>key&&b<a?b:a,layer.source.duration),at=next>key?(key+Math.min(next,key+.06))/2:Math.min(media,layer.source.duration-1e-6);
         let own=kept.get(id);
         if(own?.key!==key){
-          const g=editorCore.visualLayerGeometry(layer,width,height),k=Math.min(1,g.width*1.15/layer.source.width);
+          const g=editorCore.visualLayerGeometry({...layer,frame129:undefined},width,height),k=Math.min(1,g.width*1.15/layer.source.width);
           own??={canvas:document.createElement('canvas'),key:null};kept.set(id,own);own.key=null;
           const w=Math.max(1,Math.ceil(layer.source.width*k)),h=Math.max(1,Math.ceil(layer.source.height*k));if(own.canvas.width!==w||own.canvas.height!==h){own.canvas.width=w;own.canvas.height=h;}
           await seekVideo(p.probe,at,signal,.0005);signalCheck(signal);await rightPicture92(p.probe,p.times,at,signal,p.back);
@@ -4037,7 +4081,7 @@ const layerUI=()=>{
   return Object.values(u).every(Boolean)?u:null;
 };
 function selectedVisualLayer(){return current()?.visualLayers?.find(l=>l.id===layerSelection);}
-function syncVisualLayerUI(){
+function syncVisualLayerFields(){
   const u=layerUI();if(!u)return;
   u.box.hidden=typeof editorCore.addVisualLayer!=='function';if(u.box.hidden)return;
   const c=current(),layers=c?.visualLayers??[],blocked=busy()||loading||!previewReady||document.hidden;
@@ -4054,10 +4098,12 @@ function syncVisualLayerUI(){
   if(typeof canvas!=='undefined')canvas.classList?.toggle('layer-draggable',!!layers.length&&!blocked&&player.paused);
   if(!layer)return;
   if(changed&&$('visualLayerMotion'))syncGraphicFields('visualLayer',layer.motion,blocked);
+  if(changed&&typeof showFrame129==='function')showFrame129(layer);
   if(changed){u.start.value=String(layer.start);u.end.value=String(layer.end);u.x.value=String(layer.x*100);u.y.value=String(layer.y*100);u.scale.value=String(layer.scale*100);u.rotation.value=String(layer.rotation);u.opacity.value=String(layer.opacity*100);u.visible.checked=layer.visible;}
   u.start.max=u.end.max=String(c.source.duration);u.back.disabled=blocked||layers[0]===layer;u.front.disabled=blocked||layers.at(-1)===layer;
 }
-async function importVisualLayer(file,{repairPlate=false,coverage=0}={}){
+function syncVisualLayerUI(){syncVisualLayerFields();if(typeof layersChanged122!=='undefined')layersChanged122?.();}
+async function importVisualLayer(file,{repairPlate=false,coverage=0,sticker=false}={}){
   const u=layerUI(),c=current(),owner=project();
   if(!u||!file||!c||busy()||loading||!previewReady||document.hidden)return;
   if((c.visualLayers??[]).length>=editorCore.VISUAL_LAYER_LIMITS.perClip||[...sources.values()].filter(s=>s.bitmap||s.frames).length>=editorCore.VISUAL_LAYER_LIMITS.sources){status('Image layer limit reached. Remove a layer or clear unused history.');return;}
@@ -4068,7 +4114,7 @@ async function importVisualLayer(file,{repairPlate=false,coverage=0}={}){
   previewStop();const controller=new AbortController(),token=generation;importAbort=controller;
   if($('cancelImport'))$('cancelImport').disabled=false;
   if($('importProgress')){$('importProgress').max=1;$('importProgress').value=0;}
-  sync();status(moving?'Preparing local moving overlay…':'Decoding local image…');let bitmap=null,url=null,probe=null,frames=null,smaller=false;
+  sync();if(!sticker)status(moving?'Preparing local moving overlay…':'Decoding local image…');let bitmap=null,url=null,probe=null,frames=null,smaller=false;
   try{
     if(!moving&&typeof smallPhoto95==='function'){const small=await smallPhoto95(file,controller.signal);signalCheck(controller.signal);smaller=small!==file;file=small;}
     const id=uuid(),layerId=uuid();if(sources.has(id))throw new Error('Overlay source ID collision. Retry importing.');
@@ -4081,14 +4127,38 @@ async function importVisualLayer(file,{repairPlate=false,coverage=0}={}){
     }else{bitmap=await decodeOverlayImage(file,controller.signal);source=editorCore.validateOverlaySource({id,name:file.name,type:smaller?file.type:type,size:file.size,duration:0,width:bitmap.width,height:bitmap.height});}
     signalCheck(controller.signal);
     if(importAbort!==controller||generation!==token||project()!==owner||current()!==c)return;
-    let next=editorCore.addVisualLayer(owner,c.id,source,layerId);
+    let next=editorCore.addVisualLayer(owner,c.id,source,layerId);if(sticker)next=editorCore.editVisualLayer(next,c.id,layerId,stickerSpot122(c));
     if(repairPlate){next=editorCore.editVisualLayer(next,c.id,layerId,{visible:false});next=editorCore.setClipTools(next,c.id,{repair:{strength:c.effects42?.repair?.strength??1,plateId:layerId}});}
     if(!url)url=URL.createObjectURL(file);sources.set(id,{file,url,...(bitmap?{bitmap}:{}),...(frames?{frames}:{})});bitmap=null;frames=null;url=null;
-    importAbort=null;layerSelection=layerId;commit(next);status(repairPlate?'Temporal clean plate added ('+Math.round(coverage*100)+'% consistent coverage). Save the PNG for draft relinking.':moving?'Moving overlay added. Drag it in preview or edit its timing.':(smaller?'Photo added in a smaller size ('+source.width+' × '+source.height+'). ':'Image layer added. ')+'Drag it in preview or edit its placement.');
+    importAbort=null;layerSelection=layerId;commit(next);status(sticker?'':repairPlate?'Temporal clean plate added ('+Math.round(coverage*100)+'% consistent coverage). Save the PNG for draft relinking.':moving?'Moving overlay added. Drag it in preview or edit its timing.':(smaller?'Photo added in a smaller size ('+source.width+' × '+source.height+'). ':'Image layer added. ')+'Drag it in preview or edit its placement.');
   }catch(e){if(importAbort===controller&&!controller.signal.aborted)status(errorText(e));}
   finally{if(probe)unload(probe);bitmap?.close();frames?.forEach(f=>f.close());if(url)URL.revokeObjectURL(url);if(importAbort===controller){importAbort=null;sync();}}
 }
+// W129: crop, shape, border and shadow of the chosen overlay. Seen while a slider
+// moves; one undo step when it is let go.
+const FRAME_FIELDS129={overlayLeft129:['left',100],overlayRight129:['right',100],overlayTop129:['top',100],overlayBottom129:['bottom',100],overlayBorder129:['border',1000],overlayShadow129:['shadow',100]};
+let frameDraft129=null;
+function showFrame129(layer){
+  const f=layer?.frame129??editorCore.FRAME129;if(!f||!$('overlayShape129'))return;$('overlayShape129').value=f.shape;$('overlayColor129').value=f.color;
+  for(const [id,[key,by]] of Object.entries(FRAME_FIELDS129)){$(id).value=String(Math.round(f[key]*by));$(id+'Value').textContent=(by===1000?(f[key]*100).toFixed(1):Math.round(f[key]*100))+'%';}
+}
+function initFrame129(){
+  if(!$('overlayShape129')||typeof editorCore.drawFrame129!=='function')return;
+  const read=changed=>{
+    const f={shape:$('overlayShape129').value,color:$('overlayColor129').value};for(const [id,[key,by]] of Object.entries(FRAME_FIELDS129))f[key]=Number($(id).value)/by;
+    // Two opposite edges never meet: the one that is moved stops.
+    for(const [a,b] of [['left','right'],['top','bottom']])if(f[a]+f[b]>.9){const moved=FRAME_FIELDS129[changed]?.[0]===b?b:a;f[moved]=Math.round((.9-f[moved===a?b:a])*100)/100;}
+    return f;
+  };
+  const store=f=>{const c=current(),l=selectedVisualLayer();frameDraft129=null;if(!c||!l||busy())return;try{const next=editorCore.editVisualLayer(project(),c.id,l.id,{frame129:f});if(next===project()){showFrame129(l);paint();return;}previewStop();commit(next);}catch(e){showFrame129(l);status(errorText(e));}};
+  for(const id of ['overlayShape129','overlayColor129',...Object.keys(FRAME_FIELDS129)]){
+    $(id).addEventListener('input',()=>{const l=selectedVisualLayer();if(!l||busy())return;const f=read(id);showFrame129({frame129:f});frameDraft129={owner:project(),clip:current().id,id:l.id,f};if(player.paused)paint();});
+    $(id).addEventListener('change',()=>store(read(id)));
+  }
+  $('overlayPlain129').onclick=()=>store(null);
+}
 function visualLayerPreviewClip(clip){
+  if(frameDraft129&&frameDraft129.owner===project()&&frameDraft129.clip===clip.id)return {...clip,visualLayers:clip.visualLayers.map(l=>l.id===frameDraft129.id?{...l,frame129:frameDraft129.f}:l)};
   const d=visualLayerDrag;
   if(!d||d.owner!==project()||d.clip!==clip||!d.next||!player.paused||player.seeking||Math.abs(player.currentTime-d.time)>.01)return clip;
   return {...clip,visualLayers:clip.visualLayers.map(l=>l.id===d.layer.id?{...l,...d.next}:l)};
@@ -4132,9 +4202,46 @@ function initVisualLayerDrag(){
   canvas.addEventListener('pointercancel',e=>{if(visualLayerDrag?.id===e.pointerId)cancel();});
   canvas.addEventListener('lostpointercapture',e=>{if(visualLayerDrag?.id===e.pointerId)cancel();});
 }
+// W122: what the Sticker tool of the new look needs. A sticker already used in
+// the project is not decoded again, so it takes no second place among the sources.
+let layersChanged122=null;
+// The middle, and beside it when the clip already has some.
+const stickerSpot122=c=>[{x:.5,y:.5},{x:.3,y:.3},{x:.7,y:.7},{x:.7,y:.3}][(c.visualLayers??[]).length%4];
+const layers122={
+  room(){
+    const c=current();if(!c)return 'Add a video first.';
+    if((c.visualLayers??[]).length>=editorCore.VISUAL_LAYER_LIMITS.perClip)return 'This clip already has '+editorCore.VISUAL_LAYER_LIMITS.perClip+' stickers or overlays. Remove one first.';
+    return '';
+  },
+  async add(name,build){
+    const c=current(),owner=project();if(!c||busy()||loading||!previewReady)return false;
+    const full=layers122.room();if(full){status(full);return false;}
+    const known=owner.clips.flatMap(x=>x.visualLayers??[]).map(l=>l.source).find(x=>x.name===name&&x.type==='image/png'&&sources.get(x.id)?.bitmap);
+    if(known){const id=uuid();previewStop();layerSelection=id;commit(editorCore.editVisualLayer(editorCore.addVisualLayer(owner,c.id,known,id),c.id,id,stickerSpot122(c)));return true;}
+    if([...sources.values()].filter(x=>x.bitmap||x.frames).length>=editorCore.VISUAL_LAYER_LIMITS.sources){status('This project already holds '+editorCore.VISUAL_LAYER_LIMITS.sources+' different stickers and pictures. Use one of them again, or clear the edit history.');return false;}
+    const file=await build();if(current()!==c||project()!==owner)return false;
+    await importVisualLayer(file,{sticker:true});return project()!==owner;
+  },
+  selected:()=>selectedVisualLayer()??null,
+  time:()=>player.currentTime,
+  ready:()=>!!current()&&!busy()&&!loading&&previewReady&&!document.hidden,
+  // Drawn at once, kept only by edit(); the same way a dragged layer is shown.
+  draft(patch){
+    const c=current(),layer=selectedVisualLayer();if(!layer||!layers122.ready()||!player.paused)return;
+    const same=Object.keys(patch).every(k=>patch[k]===layer[k]);
+    visualLayerDrag=same?null:{id:'slider122',owner:project(),clip:c,layer,time:player.currentTime,next:patch};paint();
+  },
+  edit(patch){
+    const c=current(),layer=selectedVisualLayer();visualLayerDrag=null;if(!layer||!layers122.ready())return;
+    try{const next=editorCore.editVisualLayer(project(),c.id,layer.id,patch);if(next!==project()){previewStop();commit(next);}else paint();}catch(e){status(errorText(e));paint();}
+  },
+  remove(){const c=current(),layer=selectedVisualLayer();if(!layer||!layers122.ready())return;try{previewStop();commit(editorCore.removeVisualLayer(project(),c.id,layer.id));}catch(e){status(errorText(e));}},
+  changed(run){layersChanged122=run;}
+};
 function initVisualLayers(){
   const u=layerUI();if(!u||typeof editorCore.addVisualLayer!=='function')return;
   if(typeof canvas!=='undefined'&&typeof editorCore.hitVisualLayer==='function')initVisualLayerDrag();
+  if(typeof initFrame129==='function')initFrame129();
   if($('visualLayerMotion'))initGraphicFields('visualLayer');
   const apply=fn=>{const c=current(),l=selectedVisualLayer();if(!c||!l||busy()||loading||document.hidden||!previewReady)return;
     try{const next=fn(project(),c.id,l.id);if(next!==project()){previewStop();commit(next);}}catch(e){status(errorText(e));}};
@@ -4158,17 +4265,18 @@ function syncMotionUI(){
   u.panel.hidden=typeof editorCore.editVisualEffects!=='function';if(u.panel.hidden)return;
   const c=current(),p=project(),blocked=busy()||loading||!previewReady||document.hidden||!c;
   for(const control of [u.fadeIn,u.fadeOut,u.dissolve,u.effects,u.time,u.zoom,u.x,u.y,u.capture,u.set,u.keys,u.remove,u.first,u.middle,u.last,u.ramp])control.disabled=blocked;
+  if($('joinStyle119'))$('joinStyle119').disabled=blocked||p.clips.indexOf(c)<1;
   if(!c)return;
   if(motionOwner!==c){
     motionOwner=c;const e=editorCore.clipVisualEffects(c);
-    u.fadeIn.value=String(e.fadeIn);u.fadeOut.value=String(e.fadeOut);u.dissolve.value=String(e.dissolve);
+    u.fadeIn.value=String(e.fadeIn);u.fadeOut.value=String(e.fadeOut);u.dissolve.value=String(e.dissolve);if($('joinStyle119'))$('joinStyle119').value=editorCore.joinStyle119(c);
     const time=Math.max(c.start,Math.min(c.end,Number.isFinite(player.currentTime)?player.currentTime:c.start)),m=editorCore.motionAt(c,time);
     u.time.value=String(Math.round(time*1000)/1000);u.zoom.value=String(m.zoom*100);u.x.value=String(m.x*100);u.y.value=String(m.y*100);
     u.keys.replaceChildren(...(c.motionKeys??[]).map(q=>{const op=document.createElement('option');op.value=String(q.time);op.textContent=q.time.toFixed(3)+'s · '+Math.round(q.zoom*100)+'% zoom';return op;}));
   }
   u.time.max=String(c.source.duration);u.keys.disabled=blocked||!c.motionKeys?.length;u.remove.disabled=u.keys.disabled;
   u.ramp.disabled=blocked||editorCore.hasAudioEdits(p)||!!c.advancedGrade;
-  u.hint.textContent=(typeof previewDissolveError!=='undefined'&&previewDissolveError)?'Dissolve unavailable: '+previewDissolveError:p.clips.indexOf(c)===0?'Cross-dissolve needs a preceding clip; first-clip dissolve is inactive.':'The clip before plays on past its cut while it fades out. If nothing is left after the cut, its last picture stands still. Length and sound stay the same.';
+  u.hint.textContent=(typeof previewDissolveError!=='undefined'&&previewDissolveError)?'Dissolve unavailable: '+previewDissolveError:p.clips.indexOf(c)===0?'A change needs a clip before this one.':'The clip before plays on past its cut while it leaves. If nothing is left after the cut, its last picture stands still. Length and sound stay the same.';
 }
 function initMotionUI(){
   const u=motionUI();if(!u||typeof editorCore.editVisualEffects!=='function')return;
@@ -4177,8 +4285,10 @@ function initMotionUI(){
     try{const next=fn(project(),c);if(next!==project()){previewStop();commit(next);}}catch(e){status(errorText(e));}};
   u.effects.addEventListener('click',()=>apply((p,c)=>{
     const dissolve=number(u.dissolve),previous=p.clips[p.clips.indexOf(c)-1];
-    return editorCore.editVisualEffects(p,c.id,{fadeIn:number(u.fadeIn),fadeOut:number(u.fadeOut),dissolve});
+    return editorCore.editVisualEffects(p,c.id,{fadeIn:number(u.fadeIn),fadeOut:number(u.fadeOut),dissolve,...($('joinStyle119')?{style:$('joinStyle119').value}:{})});
   }));
+  // Choosing a way without a length would do nothing: half a second is a start.
+  $('joinStyle119')?.addEventListener('change',()=>{if(!(Number(u.dissolve.value)>0))u.dissolve.value='0.5';});
   const loadAt=time=>{const c=current();if(!c)return;const m=editorCore.motionAt(c,time);u.time.value=String(time);u.zoom.value=String(m.zoom*100);u.x.value=String(m.x*100);u.y.value=String(m.y*100);};
   u.capture.addEventListener('click',()=>{const c=current();if(c&&!busy()&&!loading)loadAt(Math.max(c.start,Math.min(c.end,Math.round(player.currentTime*1000)/1000)));});
   u.keys.addEventListener('change',()=>{if(u.keys.value)loadAt(Number(u.keys.value));});
@@ -4408,15 +4518,21 @@ const FRAME_CONTROLS93=['framingX93','framingY93','framingZoom93'];
 let framingDraft93=null;
 const framingFrom93=()=>{
   const mode=$('framingMode93').value,x=Number($('framingX93').value)/100,y=Number($('framingY93').value)/100;
+  if(mode==='color'||mode==='gradient')return {mode,color:$('backColor130').value,...(mode==='gradient'?{color2:$('backColor2130').value}:{})};
   return mode==='fit'?null:mode==='blur'||mode==='enlarge'?{mode}:mode==='fill'?{mode,x,y}:{mode,x,y,zoom:Number($('framingZoom93').value)/100};
 };
 function syncFraming93(block){
   const mode=$('framingMode93');if(!mode)return;const c=current(),f=framingDraft93??c?.framing??{mode:'fit'};
   $('framingPanel93').hidden=!c;mode.value=f.mode;$('framingX93').value=String(Math.round((f.x??.5)*100));$('framingY93').value=String(Math.round((f.y??.5)*100));$('framingZoom93').value=String(Math.round((f.zoom??1.5)*100));
   const moves=f.mode==='fill'||f.mode==='crop';for(const id of FRAME_CONTROLS93){const row=$(id).closest('label');row.hidden=!moves||id==='framingZoom93'&&f.mode!=='crop';$(id).disabled=block||row.hidden;}
+  if($('backColor130')){
+    const one=f.mode==='color',two=f.mode==='gradient';if(f.color)$('backColor130').value=f.color;if(f.color2)$('backColor2130').value=f.color2;
+    $('backColours130').hidden=!one&&!two;$('backColor2130').closest('label').hidden=!two;$('backColor130').disabled=block||!one&&!two;$('backColor2130').disabled=block||!two;
+    for(const b of $('backTiles130').children){const [a,z]=b.dataset.back.split(' ');b.disabled=block||!one&&!two;b.style.background=two?'linear-gradient('+a+','+z+')':a;b.setAttribute('aria-pressed',String(f.color===a&&(one||f.color2===z)));}
+  }
   const held=!!c?.reframeKeys;mode.disabled=block||held;$('framingAll93').disabled=block||held||project().clips.length<2;
-  for(const id of ['turnLeft93','turnRight93','flipAcross93','flipDown93','reverseClip93'])if($(id))$(id).disabled=block;
-  $('framingHint93').textContent=held?'Smart crop is following the subject here. Remove it to choose the framing yourself.':f.mode==='fit'?'The whole picture, with black where it does not fill the shape. A small video keeps its size.':f.mode==='enlarge'?'The whole picture. A small video is made larger until it reaches the edges, and looks a little softer.':f.mode==='fill'?'Fills the shape. The edges are cut off.':f.mode==='blur'?'The whole picture in front of a soft copy of itself.':'Closer in. Choose which part stays.';
+  for(const id of ['turnLeft93','turnRight93','flipAcross93','flipDown93','reverseClip93','freeze117','freezeSeconds117'])if($(id))$(id).disabled=block;
+  $('framingHint93').textContent=held?'Smart crop is following the subject here. Remove it to choose the framing yourself.':f.mode==='fit'?'The whole picture, with black where it does not fill the shape. A small video keeps its size.':f.mode==='enlarge'?'The whole picture. A small video is made larger until it reaches the edges, and looks a little softer.':f.mode==='fill'?'Fills the shape. The edges are cut off.':f.mode==='blur'?'The whole picture in front of a soft copy of itself.':f.mode==='color'||f.mode==='gradient'?'The whole picture in front of your colours. They show where the video does not fill the shape.':'Closer in. Choose which part stays.';
 }
 function applyFraming93(ids,framing){
   if(busy()||loading||!current())return;
@@ -4433,6 +4549,11 @@ for(const id of FRAME_CONTROLS93){
   $(id)?.addEventListener('input',()=>{if(busy()||loading||!current())return;framingDraft93=framingFrom93();if(player.paused)paint();});
   $(id)?.addEventListener('change',()=>applyFraming93(current()?.id,framingFrom93()));
 }
+for(const id of ['backColor130','backColor2130']){
+  $(id)?.addEventListener('input',()=>{if(busy()||loading||!current())return;framingDraft93=framingFrom93();if(player.paused)paint();});
+  $(id)?.addEventListener('change',()=>applyFraming93(current()?.id,framingFrom93()));
+}
+for(const b of $('backTiles130')?.children??[])b.addEventListener('click',()=>{const [a,z]=b.dataset.back.split(' ');$('backColor130').value=a;$('backColor2130').value=z;applyFraming93(current()?.id,framingFrom93());});
 $('customShape93')?.addEventListener('click',()=>{
   if(busy()||loading||!project().clips.length)return;
   try{const next=setProjectAspect(project(),Number($('customWidth93').value)+':'+Number($('customHeight93').value));if(next!==project()){previewStop();commit(next);}}
@@ -4687,7 +4808,7 @@ async function recordClip(plan,mime,signal,onProgress){
 // Experimental sequence renderer. A single audio destination spans encoder
 // pauses; each segment starts the corresponding slice of the same offline mix.
 async function recordSequence(plan,mime,signal,onProgress){
-  const out=document.createElement('canvas');
+  const out=document.createElement('canvas');if(typeof inMemory140==='function'&&inMemory140(plan.segments.map(s=>s.clip)))out.getContext('2d',{willReadFrequently:true});
   const Audio=window.AudioContext||window.webkitAudioContext;const audio=new Audio();
   let transition=null,video=null,stream=null,recorder=null,mediaNode=null,gain=null,automation=null,nativePan=null,nativeProcessing=null,dest=null,mixOutput=null,animation=0,mixedNode=null,mixClock=null,mixedBuffer=null,nativeMix=null;
   const chunks=[];let timeout,finishPlayback=null,recordingError=null,acceptingChunks=true,drawCount=0,disk=null,diskTransferred=false,captureMs=0,startupMs=0,verifying=false;
@@ -4768,7 +4889,7 @@ async function recordSequence(plan,mime,signal,onProgress){
     const audioTracks=dest.stream.getAudioTracks(),videoTracks=stream.getVideoTracks();
     if(audioTracks.length!==1||videoTracks.length!==1||[...audioTracks,...videoTracks].some(t=>t.readyState!=='live'))
       throw new Error('Audio/video recording unavailable.');
-    if(plan.fps===60){const rate=videoTracks[0].getSettings?.().frameRate;if(Number.isFinite(rate)&&rate<59)throw new Error('The canvas track does not support the 60 FPS target.');}
+    if(plan.fps>30){const rate=videoTracks[0].getSettings?.().frameRate;if(Number.isFinite(rate)&&rate<plan.fps-1)throw new Error('The canvas track does not support the '+plan.fps+' FPS target.');}
     const tracks=[...audioTracks,...videoTracks];audioTracks.forEach(t=>stream.addTrack(t));
     recorder=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:plan.videoBitrate??8_000_000,audioBitsPerSecond:plan.audioBitrate??128_000});
     let recordedBytes=0,recordedType='';
@@ -5060,12 +5181,14 @@ function samePicture97(a,b,w,h){
 }
 async function recordOffline52(plan,mime,signal,onProgress){
   const report={read:0,compared:0,average:0,worst:0,why:null,ms:performance.now()};
-  try{return await recordExact97(plan,mime,signal,onProgress,!plan.reverse93?report:null);}
+  const make=async read=>(await import('./video-offline-export.mjs')).encodeAgain132(()=>recordExact97(plan,mime,signal,onProgress,read),{signal,again:()=>{
+    onProgress?.(0);status('This browser stopped while making the video. Starting once more from the beginning. Keep this page open.');}});
+  try{return await make(!plan.reverse93?report:null);}
   catch(error){
     // Nothing made from pictures that turned out different may stay.
     if(error?.differs97!==true||signal.aborted)throw error;
     onProgress?.(0);status('Checking found a different picture. Starting again the careful way. Keep this page open.');
-    return await recordExact97(plan,mime,signal,onProgress,null);
+    return await make(null);
   }finally{report.ms=Math.round(performance.now()-report.ms);try{performance.clearMarks('pictures97');performance.mark('pictures97',{detail:report});}catch{}}
 }
 async function recordExact97(plan,mime,signal,onProgress,report){
@@ -5073,7 +5196,7 @@ async function recordExact97(plan,mime,signal,onProgress,report){
   const mod=await import('./video-offline-export.mjs'),out=document.createElement('canvas');out.width=plan.width;out.height=plan.height;
   // Light changes read every picture back. Safari's engine is faster when the
   // picture stays in memory, as in the preview; Chrome is not.
-  if(plan.light95&&!canColour)out.getContext('2d',{willReadFrequently:true});
+  if(plan.light95&&!canColour||typeof inMemory140==='function'&&inMemory140(plan.segments?.map(s=>s.clip)??[plan.clip]))out.getContext('2d',{willReadFrequently:true});
   let video=null,index=-1,transition=null,disk=null,kept=false,times=null,reader=null,checked=null;const files=new Map(),known=new Map(),back=plan.reverse93?{shown:null}:null;exportExact92=true;
   const close=()=>{
     const oldReader=reader,oldTransition=transition,oldVideo=video;
@@ -5253,6 +5376,7 @@ function syncExport51(choice,blocked){
   if($('exportEngine52')){$('exportEngine52').disabled=blocked;$('exportHardware52').disabled=blocked||!['offline','offline-audio'].includes($('exportEngine52').value);}
   for(const id of ['exportMode51','exportFormat51','exportFPS51','exportBitrate51','exportAudio51','exportEncoder51','exportProfile'])$(id).disabled=blocked;
   if($('exportSound115'))$('exportSound115').disabled=blocked;
+  if($('exportAudio120'))$('exportAudio120').disabled=blocked||!project().clips.length;
   $('exportProbe51').disabled=blocked||!hasPlan;
   if($('exportFallback55'))$('exportFallback55').disabled=blocked||!previewReady||!project().clips.length;
   $('exportEnqueue51').disabled=blocked||!hasPlan||plan.stream54||q.jobs.length>=editorCore.EXPORT51_LIMITS.jobs;
@@ -5373,6 +5497,7 @@ function initExport51(){
 function showResult(file,details){
   if($('compatible92'))$('compatible92').hidden=true;
   resultFile=file;resultUrl=URL.createObjectURL(file);
+  if($('exportAudio120'))$('download').textContent=/^audio\//.test(file.type)?'Save sound':'Save video';
   $('download').href=resultUrl;$('download').download=file.name;$('result').hidden=false;
   $('result-details').textContent=details;
   if($('discardExport54'))$('discardExport54').hidden=!resultRelease54;
@@ -5423,6 +5548,33 @@ $('export').onclick=async()=>{
   }catch(e){if(token===generation){discardResult();status(controller.signal.aborted?'Export cancelled. No partial file saved.':errorText(e));}}
   finally{if(typeof releaseExportWake66==='function')releaseExportWake66(wake);if(exportAbort===controller){exportAbort=null;$('export-panel').hidden=true;sync();}}
 };
+// W120: only the sound of the edit, as an M4A file. The switch above is about
+// the video, so it does not matter here.
+if($('exportAudio120'))$('exportAudio120').onclick=async()=>{
+  if(busy()||loading||!project().clips.length)return;
+  const Offline=window.OfflineAudioContext||window.webkitOfflineAudioContext;let plan;
+  try{
+    plan=editorCore.soundOnlyPlan120(project(),Number($('exportAudio51')?.value)||128000);
+    if(typeof Offline!=='function'||!soundHere99())throw new Error('This browser cannot save only the sound. Try a current Safari, Chrome or Edge.');
+    if(![...plan.segments.map(s=>s.clip),...plan.audioMix??[]].every(x=>sources.has(x.source.id)))throw new Error('Missing video or audio source media. Relink the original files.');
+  }catch(e){status(errorText(e));return;}
+  previewStop();discardResult();if(waveJob)resetWaveform(audioUI(),'Waveform inspection cancelled for export.');
+  const controller=new AbortController(),signal=controller.signal,token=generation;exportAbort=controller;
+  $('export-panel').hidden=false;$('progress').value=0;if(typeof showLeft99==='function')showLeft99(0);sync();status('Saving only the sound. Keep this page open.');
+  const wake=typeof requestExportWake66==='function'?requestExportWake66():null;
+  try{
+    const mod=await import('./video-offline-export.mjs');signalCheck(signal);
+    const pcm=plan.stream54&&!plan.audioMix||plan.blockAudio88?await mod.longAudio86(plan,id=>{const file=sources.get(id)?.file;if(!file)throw new Error('Source missing.');return file;},{signal}):await localExportAudioWork(inner=>renderExportAudio(plan,inner,true),signal);
+    const meter=mod.loudness92(),audio=await mod.encodeAudio53(plan,mod.meteredPcm92(pcm,meter),{format:'mp4',signal,onProgress:x=>{$('progress').value=x*.9;if(typeof showLeft99==='function')showLeft99(x*.9);}});
+    if(!(meter.power(0,meter.length)>1e-9))throw new Error('There is no sound to save: this edit is silent.');
+    await mod.verifySound92(audio,meter,{format:'mp4',signal});
+    const blob=mod.muxSound120(plan,audio);await mod.verifySoundFile120(blob,plan,meter,{signal});
+    if(token!==generation||signal.aborted)return;
+    showResult(new File([blob],'sarah-sound.m4a',{type:'audio/mp4'}),'Only the sound · '+plan.duration.toFixed(2)+' s · '+(blob.size/1048576).toFixed(1)+' MB · M4A (AAC). Same mix as in the video.');
+    status('Sound ready to save.');
+  }catch(e){if(token===generation){discardResult();status(signal.aborted?'Export cancelled. No partial file saved.':errorText(e));}}
+  finally{if(typeof releaseExportWake66==='function')releaseExportWake66(wake);if(exportAbort===controller){exportAbort=null;$('export-panel').hidden=true;sync();}}
+};
 $('cancel').onclick=()=>exportAbort?.abort();
 // The clip's sound, last sample first. A video without sound stays silent.
 async function reversedSound93(plan,mod,signal){
@@ -5447,7 +5599,7 @@ async function reverseClip93(){
   if(typeof window.VideoEncoder!=='function'||!soundHere99()){status('This browser cannot make a reversed copy. Try a current Safari, Chrome or Edge.');return;}
   previewStop();discardResult();const p=project(),controller=new AbortController(),signal=controller.signal;exportAbort=controller;
   const wake=typeof requestExportWake66==='function'?requestExportWake66():null;let url=null,probe=null,next=null;
-  bar.value=0;box.hidden=false;sync();status('Making a reversed copy. This can take longer than the clip. Keep this page open.');
+  bar.value=0;if($('jobText93'))$('jobText93').textContent='Making a reversed copy…';box.hidden=false;sync();status('Making a reversed copy. This can take longer than the clip. Keep this page open.');
   try{
     const m=await import('./video-offline-export.mjs'),times=await pictureTimes92(c.source.id,signal),fps=times&&(times.length-1)/(times.at(-1)-times[0])>45?60:30;
     let plan=null,format=null;
@@ -5470,6 +5622,72 @@ async function reverseClip93(){
   }
   if(next&&token===generation){const size=next.clips.find(x=>x.id===c.id).source,small=size.width*size.height<c.source.width*c.source.height*.9;if(await commit(next,c.id,true)!==false)status('The clip now plays backwards, with its sound.'+(small?' This device could make the copy at '+size.width+' × '+size.height+' only.':'')+' Undo brings the original back.');}
 }
+// W117: a photo, or one picture of a clip, becomes a short video of its own.
+async function decodedStill117(blob,read,signal){
+  const url=URL.createObjectURL(blob),video=document.createElement('video');video.muted=video.playsInline=true;video.preload='auto';
+  try{await loadVideo(video,url,signal);await seekVideo(video,Math.min(1,video.duration/2),signal,.0005);const shown=await acquireDecoderFrame81(video,{type:blob.type},video.currentTime,signal);try{return read(shown.source);}finally{shown.release();}}
+  finally{unload(video);URL.revokeObjectURL(url);}
+}
+async function addStill117(picture,width,height,name,signal,onProgress){
+  const {makeStill117}=await import('./video-still.mjs'),id=uuid();
+  const r=await makeStill117(picture,width,height,{seconds:editorCore.FREEZE117.fileSeconds,signal,onProgress,decoded:(blob,read)=>decodedStill117(blob,read,signal)});signalCheck(signal);
+  const file=new File([r.blob],name.replace(/\.[^.]*$/,'').slice(0,150)+'.'+r.format,{type:'video/'+r.format}),url=URL.createObjectURL(file),probe=document.createElement('video');probe.playsInline=true;probe.preload='metadata';
+  try{await loadVideo(probe,url,signal);return {id,file,url,meta:validateSource({id,name:file.name,type:file.type,size:file.size,duration:probe.duration,width:probe.videoWidth,height:probe.videoHeight})};}
+  catch(e){URL.revokeObjectURL(url);throw e;}finally{unload(probe);}
+}
+// One job at a time, with progress and Cancel. work gives the next project.
+async function stillJob117(text,work){
+  previewStop();discardResult();const p=project(),box=$('reverseJob93'),bar=$('reverseProgress93'),token=generation,controller=new AbortController(),signal=controller.signal,made=[];exportAbort=controller;
+  const wake=typeof requestExportWake66==='function'?requestExportWake66():null;let done=null;
+  bar.value=0;$('jobText93').textContent=text;box.hidden=false;sync();status(text+' Keep this page open.');
+  try{done=await work(signal,x=>{bar.value=x;},made);signalCheck(signal);if(token!==generation||p!==project())done=null;}
+  catch(e){done=null;if(token===generation)status(signal.aborted?'Cancelled. Nothing was changed.':errorText(e)+' Nothing was changed.');}
+  finally{
+    if(typeof releaseExportWake66==='function')releaseExportWake66(wake);
+    if(done)for(const s of made)sources.set(s.id,{file:s.file,url:s.url});else for(const s of made)URL.revokeObjectURL(s.url);
+    if(exportAbort===controller)exportAbort=null;box.hidden=true;sync();
+  }
+  if(done&&token===generation&&await commit(done.project,done.select,true)!==false)status(done.say);
+}
+const stillsHere117=()=>typeof window.VideoEncoder==='function'&&typeof window.VideoFrame==='function'&&soundHere99();
+async function freezePicture117(){
+  if(busy()||loading||!previewReady||document.hidden)return;
+  const c=current(),p=project();if(!c)return;const time=Math.max(c.start,Math.min(c.end,player.currentTime)),problem=editorCore.freezeProblem117(p,c.id,time);if(problem){status(problem);return;}
+  if(!stillsHere117()){status('This browser cannot make a frozen picture. Try a current Safari, Chrome or Edge.');return;}
+  const seconds=Number($('freezeSeconds117').value),at=inFrame92(editorCore.freezeAt117(p,c.id,time).picture,c.end);
+  await stillJob117('Freezing the picture…',async(signal,progress,made)=>{
+    const src=sources.get(c.source.id),video=document.createElement('video'),canvas=document.createElement('canvas');video.muted=video.playsInline=true;video.preload='auto';
+    try{
+      await loadVideo(video,src.url,signal);await seekVideo(video,at,signal,.0005);await rightPicture92(video,await pictureTimes92(c.source.id,signal),at,signal);
+      const shown=await acquireDecoderFrame81(video,c.source,at,signal);try{canvas.width=video.videoWidth;canvas.height=video.videoHeight;canvas.getContext('2d').drawImage(shown.source,0,0,canvas.width,canvas.height);}finally{shown.release();}
+      const still=await addStill117(canvas,canvas.width,canvas.height,c.source.name.replace(/\.[^.]*$/,'')+' (still)',signal,progress);made.push(still);
+      const id=uuid();return {project:editorCore.insertFreeze117(p,c.id,time,still.meta,id,uuid(),seconds),select:id,say:'The picture is held for '+seconds+' second'+(seconds===1?'':'s')+'. Undo takes it back.'};
+    }finally{unload(video);canvas.width=canvas.height=1;}
+  });
+}
+async function addPhotos117(files){
+  if(!files.length||busy())return;
+  if(!stillsHere117()){status('This browser cannot turn a photo into a clip. Try a current Safari, Chrome or Edge.');return;}
+  const failures=[];
+  await stillJob117(files.length===1?'Adding the photo…':'Adding '+files.length+' photos…',async(signal,progress,made)=>{
+    let next=project(),last=null;
+    for(const [i,file] of files.entries()){
+      signalCheck(signal);const url=URL.createObjectURL(file),img=new Image();
+      try{
+        const type=editorCore.photoType95(file);if(!type)throw new Error('Choose a JPEG, PNG, WebP or HEIC photo.');
+        if(file.size<1||file.size>editorCore.PHOTO_LIMITS95.bytes)throw new Error('Choose a photo of up to 48 MiB.');
+        editorCore.photoHeader95(new Uint8Array(await file.arrayBuffer()),type);signalCheck(signal);await openPhoto95(img,url,type,signal);signalCheck(signal);
+        const still=await addStill117(img,img.naturalWidth,img.naturalHeight,file.name||'photo',signal,x=>progress((i+x)/files.length));made.push(still);
+        const id=uuid();next=editorCore.addClipFitted98(next,still.meta,id);next=editorCore.editClip(next,id,{start:0,end:editorCore.FREEZE117.photoSeconds});last=id;
+      }catch(e){signalCheck(signal);failures.push(errorText(e));}
+      finally{img.onload=img.onerror=null;img.removeAttribute('src');URL.revokeObjectURL(url);}
+    }
+    if(!last)throw new Error(failures[0]);
+    const n=made.length;return {project:next,select:last,say:(n===1?'The photo is a clip of 3 seconds.':n+' photos are clips of 3 seconds each.')+' Trim to change the length, up to 10 seconds.'+(failures.length?' '+failures.length+' could not be added: '+failures[0]:'')};
+  });
+}
+$('freeze117')?.addEventListener('click',()=>void freezePicture117());
+$('photos117')?.addEventListener('change',()=>{const files=[...$('photos117').files];$('photos117').value='';void addPhotos117(files);});
 $('reverseClip93')?.addEventListener('click',()=>void reverseClip93());
 $('reverseCancel93')?.addEventListener('click',()=>exportAbort?.abort());
 if($('compatible92'))$('compatible92').onclick=()=>{
@@ -5478,7 +5696,7 @@ if($('compatible92'))$('compatible92').onclick=()=>{
   if(exportChoice()?.plan)$('export').click();else{format.value='auto';format.dispatchEvent(new Event('change',{bubbles:true}));status('This browser cannot make an H.264 copy. Try Safari on iPhone, or Chrome on Android, Windows or Mac.');}
 };
 if($('discardExport54'))$('discardExport54').onclick=()=>{discardResult();status('Temporary export discarded. Original media is unchanged.');sync();};
-$('share').onclick=async()=>{if(!resultFile)return;try{await navigator.share({files:[resultFile],title:'SARAH AI video'});}catch(e){if(e.name!=='AbortError')status('Sharing unavailable. Use Save video.');}};
+$('share').onclick=async()=>{if(!resultFile)return;try{await navigator.share({files:[resultFile],title:/^audio\//.test(resultFile.type)?'SARAH AI sound':'SARAH AI video'});}catch(e){if(e.name!=='AbortError')status('Sharing unavailable. Use '+$('download').textContent+'.');}};
 function initInspector(){
   const picker=$('quick-panels');
   if(!picker)return; // Older cached HTML still exposes all fieldsets.
@@ -5502,7 +5720,7 @@ function drawTimedText(ctx,w,h,c,time,kind){
     for(const pos of ['top','center','bottom','free']){
       const group=cues.filter(q=>(q.placement?'free':q.style.position)===pos);if(!group.length)continue;
       const blocks=group.map(q=>{
-        const s=q.style,a=editorCore.textCueAnimation(q,t,clipSpeed(c)),font={sans:'sans-serif',serif:'serif',mono:'monospace'}[s.font];
+        const s=q.style,a=editorCore.textCueAnimation(q,t,clipSpeed(c)),font=editorCore.fontFamily124(s.font);
         let size=Math.max(6,Math.min(Math.min(w,h)*s.size/100,h/((pos==='free'?1:group.length)*8))),lines=[];
         const layout=()=>{ctx.font=(s.bold?'bold ':'')+size+'px '+font;lines=[];
           let offset=0;for(const paragraph of a.text.split('\n')){
@@ -5527,11 +5745,11 @@ function drawTimedText(ctx,w,h,c,time,kind){
         const alpha=a.alpha*(motion?.alpha??1),cx=left+boxWidth/2,cy=top+height/2;
         if(motion){ctx.save();ctx.translate(cx+motion.x*w,cy+motion.y*h);ctx.scale(motion.scale,motion.scale);ctx.translate(-cx,-cy);}
         try{
-        ctx.globalAlpha=s.backgroundOpacity*alpha*(a.text?1:0);ctx.fillStyle=s.background;ctx.fillRect(left,top,boxWidth,height);
+        ctx.globalAlpha=s.backgroundOpacity*alpha*(a.text?1:0);ctx.fillStyle=s.background;editorCore.drawBox124(ctx,s,size,left,top,boxWidth,height);
         ctx.globalAlpha=alpha;ctx.fillStyle=s.color;const word=s.animation==='karaoke'?editorCore.activeCaptionWord(q,t):null;
         lines.forEach(({text,from},i)=>{
           const lineTop=top+size*.3+i*size*1.25,rtl=editorCore.captionDirection60?editorCore.captionDirection60(text,q.direction)==='rtl':/^[\s\p{P}\p{N}]*[\p{Script=Arabic}\p{Script=Hebrew}]/u.test(text);
-          ctx.direction=rtl?'rtl':'ltr';ctx.fillStyle=s.color;ctx.fillText(text,x,lineTop,w*.84);
+          ctx.direction=rtl?'rtl':'ltr';ctx.fillStyle=s.color;editorCore.drawLetters124(ctx,s,size,text,x,lineTop,w*.84);
           if(word&&word.from<from+text.length&&word.to>from){
             if(editorCore.mixedCaptionDirection60?.(text)){ctx.fillStyle=q.highlight??'#ffe45c';ctx.fillText(text,x,lineTop,w*.84);return;}
             const a=Math.max(0,word.from-from),b=Math.min(text.length,word.to-from),full=ctx.measureText(text).width;
@@ -5587,11 +5805,49 @@ function syncTextUI(force=false){
   if($('captionReview60'))syncCaptionReview60();
   const has=projectCaptionPresent(p);$('subtitleSrt').disabled=$('subtitleVtt').disabled=blocked||!has;
 }
+// W124: what the Text tool of the new look needs. Titles only; captions keep their own part.
+const texts124={
+  ready:()=>textCanEdit()&&!!current(),
+  list:()=>(current()?.textCues??[]).filter(q=>q.kind==='title').sort((a,b)=>a.start-b.start),
+  selected:()=>{const q=selectedTextCue();return q?.kind==='title'?q:null;},
+  time:()=>player.currentTime,
+  range:()=>{const c=current();return c?[c.start,c.end]:[0,0];},
+  select(id){
+    const c=current(),q=c?.textCues?.find(q=>q.id===id);textDraft124=null;textSelection=q?.id??null;wordSelection=0;syncTextUI(true);
+    if(q&&texts124.ready()&&(player.currentTime<q.start||player.currentTime>=q.end)){previewStop();void choose(c.id,{time:Math.max(c.start,Math.min(c.end-.001,q.start+Math.min(.5,(q.end-q.start)/2)))});}
+  },
+  add({style,motion}){
+    const c=current();if(!c||!texts124.ready())return false;
+    const long=Math.min(3*clipSpeed(c),c.end-c.start),start=Math.max(c.start,Math.min(player.currentTime,c.end-long)),q={id:uuid(),kind:'title',text:'Your text',start,end:start+long,style:{...style},...(motion?{motion:{...motion}}:{})};
+    try{const next=editorCore.setTextCue(project(),c.id,q);previewStop();textDraft124=null;textSelection=q.id;if(commit(next)===false)return false;texts124.settle();return true;}catch(e){status(errorText(e));return false;}
+  },
+  // Null in a patch takes a part away: the outline, the movement or a dragged place.
+  next(patch){
+    const q=texts124.selected();if(!q)return null;const cue={...q,...patch,style:{...q.style,...patch.style}};
+    for(const k of ['motion','placement'])if(cue[k]===null)delete cue[k];for(const k of STYLE_EXTRAS124)if(!cue.style[k])delete cue.style[k];return cue;
+  },
+  draft(patch){const cue=texts124.next(patch);if(!cue||!texts124.ready()||!cue.text.trim())return;textDraft124={owner:project(),clip:current().id,cue};if(player.currentTime<cue.start||player.currentTime>=cue.end)texts124.settle();else if(player.paused)paint();},
+  edit(patch){
+    const c=current(),q=texts124.selected(),cue=texts124.next(patch);textDraft124=null;if(!cue||!texts124.ready())return false;
+    if(!cue.text.trim()||JSON.stringify(cue)===JSON.stringify(q)){paint();return false;}
+    try{const next=editorCore.setTextCue(project(),c.id,cue);previewStop();if(commit(next)===false)return false;if(!('start' in patch||'end' in patch))texts124.settle();return true;}catch(e){status(errorText(e));paint();return false;}
+  },
+  // Words can only be judged where they are shown: not before or after them, nor while they still move in.
+  settle(){
+    const c=current(),q=texts124.selected();if(!q||!player.paused)return;const speed=clipSpeed(c),span=q.end-q.start,a=q.style.animation;
+    const need=Math.min(span*.65,speed*(q.motion?q.motion.duration+.05:a==='typewriter'?1.55:a==='none'?0:.35));
+    if(player.currentTime<q.start+need||player.currentTime>=q.end)void choose(c.id,{time:Math.min(c.end-.001,q.start+need)});
+  },
+  remove(){const c=current(),q=texts124.selected();if(!q||!texts124.ready())return;const next=editorCore.removeTextCue(project(),c.id,q.id);textDraft124=null;textSelection=null;previewStop();commit(next);}
+};
 let subtitleState=null,captionRecognitionJob=null,wordSelection=0,customTextTemplate=null;
 const textStyleFields={font:'Font',size:'Size',color:'Color',background:'Background',backgroundOpacity:'BackgroundOpacity',bold:'Bold',align:'Align',position:'Position',animation:'Animation'};
 const selectedTextCue=()=>current()?.textCues?.find(q=>q.id===textSelection);
 const textCanEdit=()=>!busy()&&!loading&&previewReady&&!document.hidden;
+// W124: the text being typed or changed in the new look, shown at once.
+let textDraft124=null;
 function textPreviewClip(c){
+  if(typeof textDraft124!=='undefined'&&textDraft124&&textDraft124.owner===project()&&textDraft124.clip===c.id&&!textLayerDrag)return {...c,textCues:c.textCues.map(q=>q.id===textDraft124.cue.id?textDraft124.cue:q)};
   const d=textLayerDrag;if(!d||d.owner!==project()||d.clip!==c||!d.next||!player.paused||player.seeking||Math.abs(player.currentTime-d.time)>.01)return c;
   return {...c,textCues:c.textCues.map(q=>q.id===d.cue.id?{...q,placement:d.next}:q)};
 }
@@ -5913,7 +6169,7 @@ function initColor49(){
   $('fx49Add').onclick=()=>{const v=editorCore.newColorLayer49(uuid());saveStack49([...layers49(),v],'Color layer added.',v.id);};
   $('fx49Delete').onclick=()=>saveStack49(layers49().filter(v=>v.id!==selectedColor49),'Color layer removed.',null);
   for(const [id,step] of [['fx49Up',-1],['fx49Down',1]])$(id).onclick=()=>{const list=[...layers49()],i=list.findIndex(v=>v.id===selectedColor49),j=i+step;if(i>=0&&j>=0&&j<list.length){[list[i],list[j]]=[list[j],list[i]];saveStack49(list,'Color layers reordered.');}};
-  $('fx49Apply').onclick=()=>updateLayer49(readLayer49,'Layer settings saved. Keyframes override animated values.');
+  $('fx49Apply').onclick=()=>updateLayer49(readLayer49,$('fx49Keys')?.options.length>1?'Layer settings saved. Keyframes override animated values.':'Layer settings saved.');
   $('fx49Track').onclick=()=>{const a=currentEffectsAnalysis();if(a?.result.points.length)updateLayer49(v=>{const q=readLayer49(v);return {...q,mask:{...q.mask,region:true,points:a.result.points}};},'Layer tracking saved. Review the tracked region.');};
   $('fx49Untrack').onclick=()=>updateLayer49(v=>({...v,mask:{...v.mask,points:[]}}),'Layer tracking removed.');
   $('fx49Keys').onchange=()=>{const v=active49(),key=v?.keys.find(k=>String(k.time)===$('fx49Keys').value);if(key){showValues49(key);const c=current();if(key.time>=c.start&&key.time<c.end){previewStop();player.currentTime=key.time;}}syncEffectsUI();};
@@ -6582,7 +6838,7 @@ function initTextUI(){
   for(const key of ['Start','End'])$('textCueSet'+key).onclick=()=>{$('textCue'+key).value=String(player.currentTime);};
   $('textCueApply').onclick=()=>{if(busy()||!current())return;try{
     const get=k=>$('textCue'+k).value,num=k=>get(k)===''?NaN:Number(get(k)),q={id:textSelection??uuid(),kind:get('Kind'),text:get('Text').trim(),start:num('Start'),end:num('End'),style:{font:get('Font'),size:num('Size'),color:get('Color'),background:get('Background'),backgroundOpacity:num('BackgroundOpacity'),bold:$('textCueBold').checked,align:get('Align'),position:get('Position'),animation:get('Animation')}};
-    const old=selectedTextCue(),lang=()=>captionLanguage();
+    const old=selectedTextCue(),lang=()=>captionLanguage();for(const k of STYLE_EXTRAS124)if(old&&Object.hasOwn(old.style,k))q.style[k]=old.style[k];
     if($('textCueLanguage60')&&editorCore.canonicalCaptionLanguage60){const value=$('textCueLanguage60').value.trim(),dir=$('textCueDirection60').value;if(value)q.language=editorCore.canonicalCaptionLanguage60(value);if(dir!=='auto')q.direction=dir;}else{if(old?.language)q.language=old.language;if(old?.direction)q.direction=old.direction;}
     const motion=$('textCueMotion')?graphicFieldValue('textCue',old?.motion):old?.motion;if(motion)q.motion=motion;
     if($('textCueFree')?.checked)q.placement={x:num('X')/100,y:num('Y')/100};
@@ -6960,7 +7216,12 @@ function observeAutosave90(){
   if(p!==a.fenceProject){
     a.fenceProject=p;
     if(a.store)a.fence=a.store.generation(a.id).then(value=>({value}),error=>({error}));
-    else{
+    else if(a.id===null){
+      // Added while storage is still opening. Nothing of this edit was ever
+      // stored, so no deletion can have meant it: it is stamped as soon as
+      // storage is there. If that fails, a later try asks again.
+      a.fence=autosaveStore90().then(s=>s.generation(null)).then(value=>({value}),error=>{if(a.fenceProject===p)a.fenceProject=null;return {error};});
+    }else{
       a.fence=Promise.resolve({error:new Error('Storage was unavailable when this edit was observed.')});
       void autosaveStore90().catch(()=>{});
     }
@@ -7218,12 +7479,32 @@ initVisualLayers();
 initMotionUI();
 initTextUI();
 sync();
-// Two looks for the same editor and the same project. The current one stays the
-// default until people choose the new one; the choice is kept on this device.
+// Two looks for the same editor and the same project. The new one opens by itself;
+// who goes back keeps the look of before, and that choice stays on this device.
 async function openNewLook93(){
   const module=await import('./video-workspace.mjs');
-  await module.openWorkspace91({project,busy:()=>busy()||loading||!previewReady,status,errorText,commit:next=>{previewStop();return commit(next);},current:()=>current()?.id??null,draft:draftGrade112,back:()=>void leaveNewLook93()});
+  await module.openWorkspace91({project,busy:()=>busy()||loading||!previewReady&&project().clips.length>0,status,errorText,commit:next=>{previewStop();return commit(next);},restore:next=>{previewStop();return commit(next,selected,true);},current:()=>current()?.id??null,draft:draftGrade112,layers:layers122,effect:draftEffect123,texts:texts124,back:()=>void leaveNewLook93(),home:()=>void goHome124(),picture126,captions:()=>!!localCaptionRecognizer()});
   if($('look93'))$('look93').hidden=true;
+}
+// W126: the finished picture at one moment, for a thumbnail. Drawn at up to Full HD on a canvas of its own.
+const picture126={
+  seconds:()=>project().clips.length?Number($('projectSeek').max)||0:0,time:()=>Number($('projectSeek').value)||0,shape:()=>{const p=project();if(!p.clips.length)return 16/9;const s=projectFrameSize(p,p.clips[0],1920);return s.width/s.height;},
+  name:()=>document.querySelector('#galleryList93 [data-open=true] input')?.value??'',
+  async go(time){
+    if(busy())throw new Error('Wait until the current task is finished.');const seek=$('projectSeek');seek.value=String(time);for(const n of ['input','change'])seek.dispatchEvent(new Event(n,{bubbles:true}));
+    // The picture counts once the player rests at the new moment, twice in a row.
+    for(let i=0,calm=0;i<200&&calm<3;i++){await new Promise(r=>setTimeout(r,50));calm=!loading&&previewReady&&!player.seeking&&player.readyState>=2?calm+1:0;if(i===199)throw new Error('This moment could not be opened. Try another one.');}
+  },
+  draw(area){
+    const c=current();if(!c||loading||!previewReady)throw new Error('The preview is not ready yet. Try again.');
+    const size=projectFrameSize(project(),c,Math.min(1920,editorCore.exportFrameLimit51(project().clips)));area.width=size.width;area.height=size.height;forScreen93(()=>drawFrame(player,area,c));
+  }
+};
+// W124: to the start pages. What is on the page is saved first; nothing is left behind unasked.
+async function goHome124(){
+  if(busy()||loading){status('Wait until the current task is finished.');return;}
+  if(project().clips.length&&!await keptOnDevice93()&&!confirm('This edit is not fully saved on this device. Leaving now would lose it or ask for your videos again. Leave anyway?'))return;
+  autosave90.left=true;location.assign('./video-home.html');
 }
 // Going back rebuilds the page, so the edit is saved first and opened again.
 async function leaveNewLook93(){
@@ -7233,10 +7514,10 @@ async function leaveNewLook93(){
   a.left=true; // asked already
   a.module??=await import('./video-autosave.mjs');
   if(kept&&project().clips.length)a.module.reopenNext93(a.id);
-  a.module.rememberLook93('current');const url=new URL(location.href);url.searchParams.delete('studio');location.replace(url.href);
+  a.module.rememberLook93('current');const url=new URL(location.href);url.searchParams.set('studio','current');location.replace(url.href);
 }
 {
   const asked=new URLSearchParams(globalThis.location?.search??'').get('studio');
-  if($('tryLook93'))$('tryLook93').onclick=async()=>{const b=$('tryLook93');b.disabled=true;try{await openNewLook93();(await import('./video-autosave.mjs')).rememberLook93('new');}catch{status('The new look could not be loaded. Check your connection and try again.');}finally{b.disabled=false;}};
-  if($('tryLook93'))void (async()=>{if(asked==='new'||asked!=='current'&&(await import('./video-autosave.mjs')).savedLook93()==='new')await openNewLook93();})().catch(()=>{});
+  if($('tryLook93'))$('tryLook93').onclick=async()=>{const b=$('tryLook93');b.disabled=true;try{await openNewLook93();(await import('./video-autosave.mjs')).rememberLook93('new');const url=new URL(location.href);url.searchParams.delete('studio');window.history.replaceState(null,'',url.href);}catch{status('The new look could not be loaded. Check your connection and try again.');}finally{b.disabled=false;}};
+  if($('tryLook93'))void (async()=>{if(asked==='new'||asked!=='current'&&(await import('./video-autosave.mjs')).savedLook93()==='new')await openNewLook93();})().catch(()=>{}).finally(()=>document.documentElement.setAttribute('data-look122',''));
 }

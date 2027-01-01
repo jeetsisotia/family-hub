@@ -11,7 +11,7 @@ import {logExportPath82,recorderFirst93} from './video-browser-export-fallback.m
 const {chromium,webkit}=createRequire(import.meta.url)('playwright');
 const temp=await mkdtemp(join(tmpdir(),'sarah-iphone-'));
 const server=createServer(async(req,res)=>{
- const name=req.url.slice(1);if(req.method!=='GET'||!/^video-[a-z-]+\.(html|css|mjs)$/.test(name)){res.writeHead(404).end();return;}
+ const name=req.url.slice(1).split('?')[0];if(req.method!=='GET'||!/^video-[a-z-]+\.(html|css|mjs)$/.test(name)){res.writeHead(404).end();return;}
  try{const body=await readFile(new URL('../../web/'+name,import.meta.url));res.writeHead(200,{'Content-Type':name.endsWith('.html')?'text/html':name.endsWith('.css')?'text/css':'text/javascript','Cache-Control':'no-store'});res.end(body);}
  catch{res.writeHead(404).end();}
 });
@@ -50,7 +50,7 @@ try{
        const page=await browser.newPage({viewport:{width:390,height:844},acceptDownloads:true}),errors=[];if(name==='Chromium'&&c.engine==='realtime')await recorderFirst93(page);
        page.on('pageerror',e=>errors.push(e.message));await page.route('**/*',r=>(r.request().url().startsWith(origin+'/')||r.request().url().startsWith('blob:'+origin+'/'))?r.continue():r.abort());
        await page.addInitScript(()=>document.addEventListener('change',e=>{if(e.target.id==='files')window.__clip=e.target.files[0];},true));
-       await page.goto(origin+'/video-studio.html');await page.waitForFunction(()=>!document.querySelector('#files').disabled&&/Choose videos/.test(document.querySelector('#status').textContent));
+       await page.goto(origin+'/video-studio.html?studio=current');await page.waitForFunction(()=>!document.querySelector('#files').disabled&&/Choose videos/.test(document.querySelector('#status').textContent));
        await page.locator('#files').setInputFiles(c.path);await page.waitForFunction(()=>!document.querySelector('#editor').disabled,null,{timeout:20000});
        await page.locator('#end').fill('3.5');await page.locator('#trim').click();await page.waitForFunction(()=>/3\.50s/.test(document.querySelector('.clip-range')?.textContent));
        const can=await page.evaluate(async()=>{

@@ -5,7 +5,7 @@ import {mkdtemp,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {frameSchedule52,muxVideo52,encodeOffline52,encoderCandidates52,keyframes84,h264SaysColour93,toneTable93,shifted93} from '../../web/video-offline-export.mjs';
+import {frameSchedule52,muxVideo52,encodeAgain132,encodeOffline52,encoderCandidates52,keyframes84,h264SaysColour93,toneTable93,shifted93} from '../../web/video-offline-export.mjs';
 const plan=(fps=30)=>({width:64,height:48,duration:1,fps,videoBitrate:500000,segments:[{clip:{start:0,end:1},speed:1,projectStart:0,projectEnd:1}]});
 test('fixed timestamp schedule respects source trims, rates and sequence boundaries',()=>{
  const p={...plan(60),duration:2,segments:[{clip:{start:1,end:3},speed:2,projectStart:0,projectEnd:1},{clip:{start:4,end:4.5},speed:.5,projectStart:1,projectEnd:2}]};
@@ -110,4 +110,22 @@ test('W93 MP4 names the colour formula only when H.264 does not',{skip:!availabl
   }
   for(const bad of [null,new Uint8Array(7),Uint8Array.from([1,100,0,40,255,225,0,4,103,100,0,40])])assert.equal(h264SaysColour93(bad),null);
  }finally{await rm(dir,{recursive:true,force:true});}
+});
+
+test('W132 an encoder that gives up is started once more from the first picture; other faults and a second time are not',async()=>{
+ let made=0,closed=0,fail=1,how='flush',sent=[];const gone=()=>Object.assign(new Error('Encoding task did not complete'),{name:'EncodingError'});
+ class Frame{constructor(_,opts){Object.assign(this,opts);}close(){}}
+ class Encoder{
+  static async isConfigSupported(){return {supported:true};}
+  constructor(cb){made++;this.cb=cb;this.encodeQueueSize=0;}
+  configure(){}
+  encode(frame,opts){if(how==='callback'&&fail&&frame.timestamp>5e5){fail--;this.cb.error(gone());return;}sent.push(frame.timestamp);this.cb.output({byteLength:1,timestamp:frame.timestamp,type:opts.keyFrame?'key':'delta',copyTo(a){a[0]=opts.keyFrame?0:1;}});}
+  async flush(){if(how==='flush'&&fail){fail--;throw gone();}}
+  close(){closed++;}
+ }
+ const work=signal=>encodeOffline52(plan(),{format:'webm',hardware:'no-preference',Encoder,Frame,signal,draw:async()=>({})});
+ for(how of ['flush','callback']){fail=1;made=closed=0;let told=0;const r=await encodeAgain132(()=>{sent=[];return work();},{again:()=>told++});assert.equal(r.duration,1);assert.equal(told,1);assert.equal(made,2);assert.equal(closed,2);assert.equal(sent.length,30);assert.equal(sent[0],0);}
+ fail=2;how='flush';made=0;await assert.rejects(encodeAgain132(()=>work()),/did not complete/);assert.equal(made,2,'never a third time');
+ let tries=0;await assert.rejects(encodeAgain132(async()=>{tries++;throw new Error('The player kept showing an older picture.');}),/older picture/);assert.equal(tries,1);
+ const c=new AbortController();tries=0;fail=1;await assert.rejects(encodeAgain132(()=>{tries++;c.abort();return work(c.signal);},{signal:c.signal}));assert.equal(tries,1);
 });
