@@ -4063,12 +4063,15 @@ async function choose(id,{time=null,run=null}={}){
       if(lost.length)throw new Error(gone146(lost[0]));src=sources.get(c.source.id)??src;if(reuseDecoder){unload(player);reuseDecoder=false;}
     }
     const target=time===null?c.start:Math.max(c.start,Math.min(c.end,time));
-    if(!reuseDecoder){
-      // One more try when the player never answers; a file it refuses fails at once.
-      try{await loadVideo(player,src.url,controller.signal);}
-      catch(e){if(previewAbort!==controller||controller.signal.aborted||!/did not become ready/.test(errorText(e)))throw e;unload(player);await loadVideo(player,src.url,controller.signal);}
+    // One more try when the player never answers, or refuses a file that it has opened
+    // before: a busy device runs out of decoders for a moment.
+    const open=async()=>{if(!reuseDecoder)await loadVideo(player,src.url,controller.signal);await seekVideo(player,target,controller.signal);};
+    try{await open();}
+    catch(e){
+      if(previewAbort!==controller||controller.signal.aborted||!/did not become ready|could not decode this video/.test(errorText(e)))throw e;
+      unload(player);reuseDecoder=false;
+      await new Promise(resolve=>setTimeout(resolve,300));signalCheck(controller.signal);await open();
     }
-    await seekVideo(player,target,controller.signal);
     if(typeof drawableDecoder86==='function')await drawableDecoder86(player,controller.signal);
     try{await waitForDrawablePreview85(player,c.source,target,controller.signal);}
     catch(error){
