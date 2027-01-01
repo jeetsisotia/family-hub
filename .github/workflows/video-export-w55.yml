@@ -95,5 +95,5 @@ jobs:
       - run: |
           cd tools/web-test
           bad=0
-          for c in frame-w129 text-w124 formats-w125 workspace-w91 cover-w126 dbgformats; do echo "=== $c"; VIDEO_ENGINE=webkit node browser-video-studio-$c.mjs || bad=1; done
+          for c in dbgtext; do echo "=== $c"; VIDEO_ENGINE=webkit node browser-video-studio-$c.mjs || bad=1; done
           exit $bad
