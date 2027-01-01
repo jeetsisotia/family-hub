@@ -2888,10 +2888,11 @@ def own_plan(c):
         if one["_scope"] != "private" or one.get("title") != "QA legs" or names(one) != ["Squat"]:
             raise Fail(f"the plan was not saved as made, or not private: {one}")
         c.step("made, and private"); c.tap_scrolling("QA legs", wait=2); c.expect("4x6"); c.step("a workout starts from it"); c.tap_scrolling("Add exercise", wait=2); c.tap_scrolling("Bench press", wait=2)
-        c.expect("41 kg × 8, 41 kg × 6"); c.step("the sets of the last time are shown"); c.snap("started")
+        c.expect("41 kg × 8, 41 kg × 6"); c.step("the sets of the last time are shown"); c.tap_scrolling("Superset with Squat", wait=1); c.expect("Then Bench press, without a rest."); c.snap("started"); c.step("joined in the workout")
         c.launch("gym", extra=AUTH + LIVE_MODULES); c.tap("Plans", exact=True); c.tap_scrolling("Change plan QA legs", wait=2)
-        c.tap_scrolling("Add exercise", wait=2); c.tap_scrolling("Leg press", wait=2); c.tap_scrolling("Save plan", wait=2)
+        c.tap_scrolling("Add exercise", wait=2); c.tap_scrolling("Leg press", wait=2); c.tap_scrolling("Superset with Squat", wait=1); c.tap_scrolling("Save plan", wait=2)
         wait_until(lambda: len(mine()) == 1 and names(mine()[0]) == ["Squat", "Leg press"], 20, "the change was not saved on the same plan", c); c.step("changed, no second copy")
+        if "joined" not in mine()[0]["exercises"]["values"][1]["mapValue"]["fields"]: raise Fail(f"the superset was not saved: {mine()[0]}")
         c.tap("History", exact=True, wait=2); c.tap_scrolling("Save as a plan", wait=2); c.expect("QA past"); c.expect("2×6–8"); c.tap_scrolling("Save plan", wait=2)
         wait_until(lambda: len(mine()) == 2, 20, "the plan from a past workout was not saved", c); c.step("made from a past workout"); c.snap("list")
         c.tap("Plans", exact=True); c.tap_scrolling("Change plan QA legs", wait=2); c.net("down")
@@ -2924,6 +2925,124 @@ def step_hours(c):
     finally:
         adb("shell", "am", "force-stop", PKG)
         put(before) if before.lstrip().startswith("<?xml") else adb("shell", "run-as", PKG, "rm", "-f", name)
+
+
+def water_history(c):
+    """Water of the last 30 days: averages over the days with a note, today left out, a zero counted as not noted."""
+    import datetime
+    now = int(time.time() * 1000); today = datetime.date.fromisoformat(adb("shell", "date", "+%Y-%m-%d").strip())
+    key = lambda back: (today - datetime.timedelta(days=back)).strftime("%Y%m%d"); path = lambda back: f"users/{UID}/activity/{key(back)}"
+    had = {d["_id"] for d in c.db_path(f"users/{UID}/activity")}
+    glasses = {1: 8, 2: 9, 3: 8, 4: 0, 10: 4, 11: 4, 30: 4, 31: 20}
+    if any(key(b) in had for b in glasses):
+        raise Fail("harness: the test account already has notes on these days")
+    try:
+        for back, n in glasses.items():
+            if c.rest("PATCH", path(back), {"day": key(back), "water": n, "updatedAt": now}) != 200:
+                raise Fail("harness: could not seed the water days")
+        c.launch("health_hub", extra=AUTH + LIVE_MODULES); c.tap_scrolling("Water, last 30 days", swipes=20, wait=3)
+        c.expect("Noted on 6 of 30 days, on average 6.2 glasses on those days. Your goal of 8 was reached on 3 days.", wait=10)
+        c.expect("Last 7 days: 8.3 glasses a day (3 days noted). The 23 days before: 4 glasses (3 days noted)."); c.snap("water history")
+        c.step("six days counted; zero, today and the 31st day back are not")
+    finally:
+        for back in glasses:
+            if key(back) not in had: c.rest("DELETE", path(back))
+
+
+def achievements(c):
+    """Achievements from my own saved workouts: reached steps and what comes next; a deleted workout is not counted."""
+    now = int(time.time() * 1000); day = 86_400_000; path = lambda i: f"users/{UID}/items/qa_ach_{i}"
+    others = [d for d in c.db_path(f"users/{UID}/items") + c.db_path(f"families/{FAMILY}/items") if d.get("type") == "workout" and d.get("isDeleted") is not True]
+    if others: raise Fail(f"harness: the test account already has {len(others)} workouts")
+    try:
+        for i in range(6):
+            f = {"type": "workout", "activity": "Gym", "minutes": 60, "minutesText": "60 min", "dateMillis": now - (i + 1) * day, "createdByUid": UID, "createdAt": now, "updatedAt": now, "isDeleted": i == 5,
+                 "gymSets": [{"exercise": "Squat", "weight": 100, "reps": 3}]}
+            if c.rest("PATCH", path(i), f) != 200: raise Fail("harness: could not seed a workout")
+        c.launch("health_hub", extra=AUTH + LIVE_MODULES); c.tap_scrolling("Show all and what comes next", swipes=25, wait=2)
+        for t in ("5 workouts", "First workout", "5 hours active", "1,000 kg moved in the gym"): c.expect(t)
+        c.expect("Next: 5 of 7 days with a workout"); c.snap("achievements"); c.step("five workouts counted, the deleted sixth not")
+    finally:
+        for i in range(6): c.rest("DELETE", path(i))
+
+
+def emoji_keyboard(c):
+    """The chat's emoji keyboard: search, one tap deletes a whole emoji, groups, a skin tone, stickers and GIFs; what is sent is what was picked."""
+    now = int(time.time() * 1000); base = f"families/{FAMILY}/chats/family"
+    mine = lambda: [d for d in c.db_path(f"{base}/messages") if d.get("senderUid") == UID and int(d.get("clientAt") or 0) >= now - 60_000]
+    if c.rest("PATCH", base, {"type": "group", "title": "Family", "createdByUid": "asha", "lastText": "QA emoji", "lastSenderUid": "asha", "lastAt": {"ts": now}}) != 200:
+        raise Fail("harness: could not seed the chat")
+    before = {d["_id"] for d in mine()}
+    try:
+        c.launch("chat:family", extra=LIVE_CHAT); c.tap("Emoji", exact=True, wait=3)
+        c.expect("grinning face", wait=15); s = c.expect("Food and drink"); c.snap("keyboard")
+        c.tap("grinning face", exact=True, wait=1); c.tap("Food and drink", exact=True, wait=2); c.expect("grapes")
+        c.tap("grapes", exact=True, wait=1); c.expect("😀🍇"); c.tap("Delete last character", wait=1)
+        s = c.screen()
+        if s.has("🍇🍇") or any(n["cls"] == "EditText" and "🍇" in n["text"] for n in s.nodes) or not any(n["cls"] == "EditText" and "😀" in n["text"] for n in s.nodes):
+            raise Fail("one tap on delete should take the grapes and leave the smile", s)
+        c.step("picked from two groups; one tap deleted one whole emoji")
+        c.fill("Search emoji", "pizza"); s = c.screen()
+        key = [n for n in s.nodes if n["desc"] == "pizza" and n["cls"] != "EditText"]      # the key, not the word in the search box
+        if not key: raise Fail("searching for pizza does not show the pizza", s)
+        x, y = s.center(key[0]); adb("shell", "input", "tap", str(x), str(y)); time.sleep(1); c.expect("😀🍕"); c.snap("search")
+        c.tap("Send", exact=True, wait=3)
+        sent = lambda: [d.get("text") for d in mine() if d["_id"] not in before]
+        wait_until(lambda: sent() == ["😀🍕"], 20, "the message should be the smile and the pizza", c); c.step("sent exactly what was picked")
+        c.tap("Stickers", exact=True, wait=2); c.expect("Sticker: Love"); c.tap("My avatar", exact=True, wait=2); c.expect("Your avatar"); c.snap("avatar")
+        c.tap("Save my avatar", wait=3); c.tap("My avatar: Laughing", exact=True, wait=3)
+        def picture(): return [{k: next(iter(v.values())) for k, v in d["attachment"]["fields"].items()} for d in mine() if d["_id"] not in before and d.get("attachment")]
+        wait_until(lambda: len(picture()) == 1, 25, "the avatar sticker should be one picture in the chat", c)
+        if picture()[0].get("mime") != "image/png" or not str(picture()[0].get("name")).startswith("sarah-sticker"): raise Fail(f"wrong picture sent: {picture()[0]}", c.screen())
+        c.expect("Sticker", wait=15); c.snap("sent avatar"); c.step("made an avatar and sent its laughing sticker")
+        c.tap("Emoji", exact=True, wait=3); c.tap("Create", exact=True, wait=1)
+        for t in ("Sticker from a photo", "GIF from photos", "GIF from a video"): c.expect(t)
+        c.tap("Sticker from a photo", wait=2); c.expect("Choose a photo"); c.tap("Close", exact=True, wait=2)
+        c.tap("GIFs", exact=True, wait=2); c.expect("Search GIF"); c.snap("gifs")
+        c.tap("Back to the letters", wait=2); c.expect("Delete last character", present=False); c.step("stickers, GIFs and back to the letters")
+    finally:
+        for d in mine():
+            if d["_id"] not in before: c.rest("DELETE", f"{base}/messages/{d['_id']}")
+
+
+def sleep_times(c):
+    """Sleep times from the kept readings: the usual start and end across midnight, a day without times is left out."""
+    import datetime, zoneinfo
+    # The app keeps these readings per time zone, so the zone is set here and not guessed.
+    zone, had = "Asia/Kolkata", adb("shell", "getprop", "persist.sys.timezone").strip() or "GMT"; tz = zoneinfo.ZoneInfo(zone)
+    auto = adb("shell", "settings", "get", "global", "auto_time_zone").strip()
+    def set_zone(z):
+        adb("shell", "cmd", "alarm", "set-timezone", z); return adb("shell", "getprop", "persist.sys.timezone").strip()
+    adb("shell", "settings", "put", "global", "auto_time_zone", "0")
+    if set_zone(zone) != zone:
+        raise Fail(f"BLOCKED (not a product defect): the emulator's time zone stays {had}")
+    name = f"shared_prefs/family_hub_health_connect_{UID}_{zone.replace('/', '_')}.xml"
+    put = lambda text: adb("shell", f"echo {base64.b64encode(text.encode()).decode()} | base64 -d | run-as {PKG} sh -c 'mkdir -p shared_prefs; cat > {name}'")
+    adb("shell", "am", "force-stop", PKG); before = adb("shell", "run-as", PKG, "cat", name)
+    today = datetime.date.fromisoformat(adb("shell", "date", "+%Y-%m-%d").strip())
+    def at(back, h, m):
+        d = today - datetime.timedelta(days=back)
+        return int(datetime.datetime(d.year, d.month, d.day, h, m, tzinfo=tz).timestamp() * 1000)
+    key = lambda back: (today - datetime.timedelta(days=back)).strftime("%Y%m%d")
+    nights = {key(1): {"sleep": 400, "bed": at(2, 23, 30), "wake": at(1, 6, 30)}, key(2): {"sleep": 400, "bed": at(3, 23, 50), "wake": at(2, 6, 45)},
+              key(3): {"sleep": 380, "bed": at(3, 0, 10), "wake": at(3, 7, 0)}, key(4): {"sleep": 390}}
+    try:
+        put("<?xml version='1.0' encoding='utf-8' standalone='yes' ?><map><string name=\"hcDaily\">" + json.dumps(nights).replace('"', "&quot;") + "</string></map>")
+        if "hcDaily" not in adb("shell", "run-as", PKG, "cat", name):
+            raise Fail("harness: could not seed the kept sleep")
+        c.launch("health_hub", extra=AUTH + LIVE_MODULES); s, hits = c.find_scrolling("Sleep times, last 14 days", swipes=25)
+        if not hits:
+            print("  [kept]", adb("shell", "getprop", "persist.sys.timezone").strip(), adb("shell", "run-as", PKG, "ls", "shared_prefs").split(), adb("shell", "run-as", PKG, "cat", name)[:900])
+            raise Fail("the sleep times are not shown", s)
+        c.tap_scrolling("Show the days", swipes=6, wait=2)
+        c.expect("Start: usually about 23:50, between 23:30 and 00:10 (40 min apart)"); c.expect("End: usually about 06:45, between 06:30 and 07:00 (30 min apart)")
+        c.expect("23:30 to 06:30")
+        if not c.find_scrolling(r".*Recorded on 3 of 14 days\.", swipes=3)[1]: raise Fail("the number of recorded days is not named", c.screen())
+        c.snap("sleep times"); c.step("usual times across midnight; the day without times is not counted")
+    finally:
+        adb("shell", "am", "force-stop", PKG)
+        put(before) if before.lstrip().startswith("<?xml") else adb("shell", "run-as", PKG, "rm", "-f", name)
+        set_zone(had); adb("shell", "settings", "put", "global", "auto_time_zone", auto if auto in ("0", "1") else "1")
 
 
 def own_food_and_best(c):
@@ -3281,6 +3400,10 @@ FIXTURES = [
     ("fixture_own_goals", "Health", own_goals),
     ("fixture_own_week", "Health", own_week),
     ("fixture_step_hours", "Health", step_hours),
+    ("fixture_sleep_times", "Health", sleep_times),
+    ("fixture_emoji_keyboard", "Family", emoji_keyboard),
+    ("fixture_achievements", "Health", achievements),
+    ("fixture_water_history", "Health", water_history),
     ("fixture_own_plan", "Health", own_plan),
     ("fixture_visit_questions", "Health", visit_questions),
     ("fixture_dose_history", "Health", dose_history),

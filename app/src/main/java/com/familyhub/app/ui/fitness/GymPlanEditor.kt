@@ -70,6 +70,7 @@ internal fun GymPlanEditor(env: AppEnv, opened: GymPlan, onClose: () -> Unit) {
                             TextButton(onClick = { change(plan.up(i)) }, enabled = i > 0) { Text("Move up") }
                             TextButton(onClick = { change(plan.remove(i)) }) { Text("Remove") }
                         }
+                        if (i > 0) FilterChip(selected = e.joined, onClick = { change(plan.join(i)) }, label = { Text("Superset with ${plan.exercises[i - 1].name}") })
                     }
                 }
             }

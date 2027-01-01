@@ -147,6 +147,18 @@ object HealthConnectSync {
         return Day(d("m"), d("kcal"), i("ex"), i("sleep"), i("hr"), i("rhr"))
     }
 
+    /** When the main sleep that ended on each of the last [days] days began and ended, in the clock of [zone]. Days without one are left out. */
+    internal fun nights(ctx: Context, expectedUid: String, today: LocalDate, zone: ZoneId, days: Int): List<SleepTimes.Night> {
+        val uid = StepTracker.session(ctx)?.uid?.takeIf { it == expectedUid } ?: return emptyList()
+        val store = read(ctx, uid, zone, KEY_DAILY)
+        fun minute(ms: Long) = Instant.ofEpochMilli(ms).atZone(zone).let { it.hour * 60 + it.minute }
+        return (0 until days).mapNotNull { i ->
+            val date = today.minusDays(i.toLong())
+            val o = store.optJSONObject(DailySteps.Day(date, zone).key)?.takeIf { it.has("bed") && it.has("wake") } ?: return@mapNotNull null
+            SleepTimes.Night(date, minute(o.optLong("bed")), minute(o.optLong("wake")))
+        }
+    }
+
     /** The apps Health Connect counted for a day (it already removes overlap between them), by readable name. */
     fun sources(ctx: Context, expectedUid: String, key: String = dayKey()): List<String> {
         val uid = StepTracker.session(ctx)?.uid?.takeIf { it == expectedUid && isConnected(ctx) } ?: return emptyList()
@@ -218,7 +230,7 @@ object HealthConnectSync {
             backfilled = todayKey
         }
         // Sleep is read on its own below. When that fails, what the phone already has stays.
-        val sleepBefore = dates.mapNotNull { d -> store.optJSONObject(d.key)?.takeIf { it.has("sleep") }?.let { d.key to it.optLong("sleep") } }
+        val sleepBefore = dates.mapNotNull { d -> store.optJSONObject(d.key)?.takeIf { it.has("sleep") }?.let { d.key to it } }
         for (day in dates) {
             totals.remove(day.key)
             store.remove(day.key)
@@ -250,10 +262,16 @@ object HealthConnectSync {
                     val readings = byDay[day.key] ?: continue
                     val o = store.optJSONObject(day.key) ?: JSONObject()
                     o.put("sleep", readings.sumOf { HealthMath.asleepMillis(it, awake) } / 60_000)
+                    // Start and end of the longest sleep, for the usual times.
+                    SleepTimes.main(readings)?.let { o.put("bed", it.start).put("wake", it.end) }
                     store.put(day.key, o)
                 }
             } catch (e: CancellationException) { throw e } catch (_: Exception) {
-                for ((key, minutes) in sleepBefore) store.put(key, (store.optJSONObject(key) ?: JSONObject()).put("sleep", minutes))
+                for ((key, old) in sleepBefore) {
+                    val o = store.optJSONObject(key) ?: JSONObject()
+                    for (k in listOf("sleep", "bed", "wake")) if (old.has(k)) o.put(k, old.optLong(k))
+                    store.put(key, o)
+                }
             }
         }
         val weight = if (can(WeightRecord::class)) {

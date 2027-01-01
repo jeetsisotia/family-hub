@@ -9,6 +9,16 @@
     {"id": "privacy", "emoji": "🔒", "title": "Your data stays yours", "text": "SARAH asks before it books, pays or sends anything. It uses free services only, so it won't charge you. Change permissions any time in Settings."}
   ],
   "releases": [
+    {"id": 65, "build": 399, "web": false, "date": "Jan 2027", "title": "A new emoji keyboard, and stickers you make yourself", "items": [
+      {"emoji": "😀", "text": "The chat has a new emoji keyboard: every emoji your phone can show, search in English and Hindi, and skin tones when you press and hold."},
+      {"emoji": "✂️", "text": "Tap Create in that keyboard to make your own sticker. Draw a line round a person or thing in a photo, then add words. The photo is not uploaded to make it."},
+      {"emoji": "🎞️", "text": "Make a GIF from your photos or from up to 3 seconds of a video, and send it in the chat."},
+      {"emoji": "🧑", "text": "Build a cartoon avatar with hair, glasses, beard, turban, headscarf or bindi. You get 12 stickers of it. They stay on this phone."},
+      {"emoji": "🏅", "text": "Health shows what you reached with your saved workouts, and how far the next step is."},
+      {"emoji": "🏋️", "text": "Join two or more gym exercises as a superset. The rest timer starts after the last one."},
+      {"emoji": "💤", "text": "See when your sleep started and ended on the last days, if your watch or sleep app shares it through Health Connect."},
+      {"emoji": "💧", "text": "Look back at your water of the last 30 days."}
+    ]},
     {"id": 64, "build": 398, "web": true, "date": "Jan 2027", "title": "Fuel, focus time and more for your workouts", "items": [
       {"emoji": "⛽", "text": "In Vehicles, tap Add fuel each time you fill up. After two full tanks with the meter reading you see the mileage and what a kilometre costs."},
       {"emoji": "⏱️", "text": "My day has a focus timer. Choose 15 to 60 minutes; it rings at the end, also when the app is closed, and adds up your focus time for the day."},
