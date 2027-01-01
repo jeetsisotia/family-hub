@@ -1,5 +1,6 @@
 // W124: ready text styles. Only letters the phone or computer already has, so nothing
 // is downloaded; the preview and the saved file on one device always use the same ones.
+import {shadowShare137} from './video-overlay.mjs';
 export const FONTS124=Object.freeze({
   sans:['Simple','sans-serif'],serif:['Classic','serif'],mono:['Typewriter','monospace'],
   round:['Round','ui-rounded,"SF Pro Rounded","Arial Rounded MT Bold","Varela Round",Quicksand,sans-serif'],
@@ -43,7 +44,7 @@ export function matchStyle124(cue){
 // One line of letters: shadow, then outline, then the letters themselves.
 export function drawLetters124(ctx,style,size,text,x,y,wide){
   const outline=style.outline,shadow=style.shadow??0;
-  if(shadow){ctx.shadowColor='rgba(0,0,0,'+.85*shadow+')';ctx.shadowBlur=size*.16;ctx.shadowOffsetX=0;ctx.shadowOffsetY=size*.05;}
+  if(shadow){ctx.shadowColor='rgba(0,0,0,'+.85*shadow*shadowShare137(ctx)+')';ctx.shadowBlur=size*.16;ctx.shadowOffsetX=0;ctx.shadowOffsetY=size*.05;}
   try{
     if(outline){ctx.strokeStyle=outline;ctx.lineWidth=size*.16;ctx.lineJoin='round';ctx.miterLimit=2;ctx.strokeText(text,x,y,wide);if(shadow){ctx.shadowColor='transparent';ctx.shadowBlur=0;ctx.shadowOffsetY=0;}}
     ctx.fillText(text,x,y,wide);
