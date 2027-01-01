@@ -2751,7 +2751,7 @@ def visit_questions(c):
         if c.rest("PATCH", path, {"type": "health", "category": "Appointment", "title": "QA Dr visit", "memberName": "Demo User", "dateMillis": now + 2 * 86_400_000, "notes": "QA keep",
                   "isDeleted": False, "updatedAt": now, "createdAt": now, "createdByUid": UID, "_private": True}) != 200:
             raise Fail("harness: could not seed the visit")
-        c.launch("health_hub", extra=AUTH + LIVE_MODULES); c.tap_scrolling("QA Dr visit", swipes=30, wait=2)
+        c.launch("health_hub", extra=AUTH + LIVE_MODULES); c.tap_scrolling("QA Dr visit", exact=False, swipes=30, wait=2)
         for q in ("QA first", "QA second"):
             c.fill("New question", q); c.tap("Add question", exact=True, wait=2); c.expect(q)
         wait_until(lambda: asked() == [("QA first", False, ""), ("QA second", False, "")], 20, "the two questions were not saved", c); c.snap("questions")
