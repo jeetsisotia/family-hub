@@ -796,6 +796,7 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                 }
             }
 
+            item { VisitCard(env, items, zone, now) }
             item { HealthSummaryCard(env, items, zone) }
 
             // Family health comparison (only what each person chose to share)

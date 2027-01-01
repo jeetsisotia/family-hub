@@ -2737,6 +2737,37 @@ def dose_history(c):
         c.rest("DELETE", path)
 
 
+def visit_questions(c):
+    """Questions for a doctor's visit: added, ticked, answered and deleted on the appointment, whose other fields stay."""
+    now = int(time.time() * 1000); rid = "qa_visit"; path = f"users/{UID}/items/{rid}"
+    row = lambda: [d for d in c.db("items", "private", strict=True) if d["_id"] == rid][0]
+    def asked():
+        out = []
+        for v in row().get("visitQuestions", {}).get("fields", {}).values():
+            m = v["mapValue"]["fields"]; out.append((m["text"]["stringValue"], m["asked"]["booleanValue"], m["answer"]["stringValue"]))
+        return sorted(out)
+    try:
+        c.rest("DELETE", path)
+        if c.rest("PATCH", path, {"type": "health", "category": "Appointment", "title": "QA Dr visit", "memberName": "Demo User", "dateMillis": now + 2 * 86_400_000, "notes": "QA keep",
+                  "isDeleted": False, "updatedAt": now, "createdAt": now, "createdByUid": UID, "_private": True}) != 200:
+            raise Fail("harness: could not seed the visit")
+        c.launch("health_hub", extra=AUTH + LIVE_MODULES); c.tap_scrolling("QA Dr visit", swipes=30, wait=2)
+        for q in ("QA first", "QA second"):
+            c.fill("New question", q); c.tap("Add question", exact=True, wait=2); c.expect(q)
+        wait_until(lambda: asked() == [("QA first", False, ""), ("QA second", False, "")], 20, "the two questions were not saved", c); c.snap("questions")
+        c.tap("Asked: QA first", wait=2); wait_until(lambda: asked()[0] == ("QA first", True, ""), 20, "the tick was not saved", c)
+        c.tap("QA second", exact=True, wait=2); c.fill("What the doctor said", "QA rest"); c.tap("Save", exact=True, wait=2)
+        wait_until(lambda: asked()[1] == ("QA second", True, "QA rest"), 20, "the answer was not saved", c); c.expect("Answer: QA rest"); c.snap("answered")
+        c.tap("QA first", exact=True, wait=2); c.tap("Delete this question", wait=2)
+        wait_until(lambda: asked() == [("QA second", True, "QA rest")], 20, "only the first question should be deleted", c)
+        r = row()
+        if (r.get("title"), r.get("notes"), r.get("category")) != ("QA Dr visit", "QA keep", "Appointment"):
+            raise Fail(f"the appointment itself was changed: {r}")
+        c.step("added, ticked, answered, deleted; the appointment is as it was")
+    finally:
+        c.rest("DELETE", path)
+
+
 def own_plan(c):
     """A gym plan of one's own: made, private, started, changed without a second copy, made from a past workout, deleted also without signal."""
     now = int(time.time() * 1000)
@@ -3152,6 +3183,7 @@ FIXTURES = [
     ("fixture_own_week", "Health", own_week),
     ("fixture_step_hours", "Health", step_hours),
     ("fixture_own_plan", "Health", own_plan),
+    ("fixture_visit_questions", "Health", visit_questions),
     ("fixture_dose_history", "Health", dose_history),
     ("fixture_own_food_and_best", "Health", own_food_and_best),
     ("fixture_gym_kept", "Health", gym_kept),
