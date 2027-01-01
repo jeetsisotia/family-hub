@@ -328,6 +328,13 @@ private fun PhotoView(familyId: String, chatId: String, a: Attachment, onOpen: (
         onDispose { (animated as? Animatable)?.stop() }
     }
     val ratio = if (a.w > 0 && a.h > 0) (a.w.toFloat() / a.h).coerceIn(0.5f, 2f) else 4f / 3f
+    // A sticker is smaller, whole and see-through.
+    if (OwnStickers.isSticker(a.name, a.mime) && file?.isFailure != true) {
+        Box(Modifier.size(150.dp).clickable(enabled = img != null) { onOpen(a) }, contentAlignment = Alignment.Center) {
+            if (img != null) Image(img, contentDescription = "Sticker", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize()) else CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+        }
+        return
+    }
     Box(
         Modifier.width(230.dp).aspectRatio(ratio).clip(RoundedCornerShape(14.dp)).background(Color.Black.copy(alpha = 0.08f))
             .clickable(enabled = img != null || animated != null) { onOpen(a) },

@@ -48,6 +48,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -113,6 +114,9 @@ object ChatPrefs {
         val list = (listOf(e) + recentEmojis(ctx).filter { it != e }).take(24)
         prefs(ctx).edit().putString("recentEmoji", list.joinToString("\u0001")).apply()
     }
+    /** The skin tone last picked for an emoji. */
+    fun tone(ctx: Context, emoji: String): String? = prefs(ctx).getString("emojiTone:$emoji", null)
+    fun setTone(ctx: Context, emoji: String, tone: String) { prefs(ctx).edit().putString("emojiTone:$emoji", tone).apply() }
 
     /** Changes whenever a chat is read here, so the Chats tab count updates. */
     val seenTick = mutableIntStateOf(0)
@@ -454,6 +458,10 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
     var menuFor by remember { mutableStateOf<Message?>(null) }
     var forwardOf by remember(env.uid, env.familyId, chatId) { mutableStateOf<Message?>(null) }
     var showEmoji by remember(env.uid, env.familyId, chatId) { mutableStateOf(false) }
+    var creating by remember(env.uid, env.familyId, chatId) { mutableStateOf<Create?>(null) }
+    val typeHere = remember { androidx.compose.ui.focus.FocusRequester() }
+    val softKeyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    androidx.activity.compose.BackHandler(enabled = showEmoji) { showEmoji = false }
     var showPoll by remember(env.uid, env.familyId, chatId) { mutableStateOf(false) }
     var reactPickerFor by remember(env.uid, env.familyId, chatId) { mutableStateOf<Message?>(null) }
     var searching by remember(env.uid, env.familyId, chatId) { mutableStateOf(false) }
@@ -976,7 +984,15 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
                 names.forEach { n -> AssistChip(onClick = { text = Mentions.complete(text, n) }, label = { Text("@" + Mentions.handle(n)) }) }
             }
         }
-        if (showEmoji) EmojiPanel(onPick = { e -> text += e; ChatPrefs.useEmoji(context, e) }, onSticker = { st ->
+        if (showEmoji) EmojiKeyboard(onPick = { e -> if (text.length + e.length <= ChatRepository.MAX_TEXT) { text += e; ChatPrefs.useEmoji(context, e) } },
+            onDelete = { text = PhoneEmojis.ready?.deleteLast(text) ?: text.dropLast(1) },
+            onKeyboard = { showEmoji = false; runCatching { typeHere.requestFocus() }; softKeyboard?.show() },
+            gifs = { Column(Modifier.verticalScroll(rememberScrollState())) {
+                TextButton(onClick = { gifPicker.launch(arrayOf("image/gif")) }, modifier = Modifier.padding(horizontal = 12.dp)) { Text("Choose a GIF from this phone") }
+                LocalGifLibrary(onSend = { id -> showEmoji = false; if (activeShare.get()) pickAndSend({ ChatPick.bundledGif(context, id) }, { "photo" }) })
+            } },
+            onCreate = { creating = it },
+            stickers = { StickerPage(env.uid, onCreate = { creating = it }, onSend = { p -> showEmoji = false; if (activeShare.get()) sendPicked(p, "photo") }) { st ->
             val reply = replyTo
             val body = com.familyhub.app.core.chat.Stickers.code(st)
             val sentAt = System.currentTimeMillis()
@@ -990,7 +1006,7 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
             } catch (e: Exception) {
                 Toast.makeText(context, "Could not send: ${e.message}", Toast.LENGTH_LONG).show()
             }
-        })
+        } })
         if (sendingFile) LinearProgressIndicator(Modifier.fillMaxWidth())
         val chatAccess by com.familyhub.app.family.AccessState.flow.collectAsState()
         if (!chatAccess.canEdit("chat")) {
@@ -1017,11 +1033,11 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
                 FilledIconButton(onClick = { finishRecording(true) }) { Icon(Icons.Outlined.Send, "Send voice message") }
             }
         } else Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.Bottom) {
-            IconButton(onClick = { showEmoji = !showEmoji }) { Icon(if (showEmoji) Icons.Outlined.Keyboard else Icons.Outlined.EmojiEmotions, "Emoji") }
+            IconButton(onClick = { showEmoji = !showEmoji; if (showEmoji) softKeyboard?.hide() }) { Icon(if (showEmoji) Icons.Outlined.Keyboard else Icons.Outlined.EmojiEmotions, "Emoji") }
             if (text.isEmpty() && editing == null) IconButton(onClick = { showAttach = true }) { Icon(Icons.Outlined.AddCircleOutline, "Attach a photo, file or poll") }
             GlassInputField(
                 value = text, onValueChange = { if (it.length <= ChatRepository.MAX_TEXT) text = it },
-                placeholder = { Text("Message") }, maxLines = 5, shape = RoundedCornerShape(22.dp), modifier = Modifier.weight(1f)
+                placeholder = { Text("Message") }, maxLines = 5, shape = RoundedCornerShape(22.dp), modifier = Modifier.weight(1f).focusRequester(typeHere)
             )
             Spacer(Modifier.width(6.dp))
             if (text.isBlank() && editing == null) {
@@ -1035,6 +1051,7 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
         }
     }
 
+    creating?.let { what -> CreateSticker(env.uid, what, onSend = { p -> creating = null; showEmoji = false; if (activeShare.get()) sendPicked(p, "photo") }, onClose = { creating = null }) }
     if (showAttach) AttachmentGridSheet(
         onDismiss = { showAttach = false },
         onPick = { option ->
@@ -1193,7 +1210,7 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
 
     reactPickerFor?.let { m ->
         GlassBottomSheet(onDismissRequest = { reactPickerFor = null }) {
-            EmojiPanel(onPick = { e ->
+            EmojiKeyboard(onPick = { e ->
                 reactPickerFor = null; ChatPrefs.useEmoji(context, e)
                 scope.launch { try { ChatRepository.react(env.familyId, chatId, m.id, env.uid, e) } catch (x: Exception) { chatToast(context, "Could not save your reaction. Try again.") } }
             })
@@ -1425,66 +1442,6 @@ private fun LocalGifLibrary(onSend: (String) -> Unit) {
                 }
             }
         }
-    }
-}
-
-/** The emoji keyboard: recent emojis first, then AndroidX's emoji picker (free, Apache 2.0) with every emoji; and stickers. */
-@Composable
-private fun EmojiPanel(onPick: (String) -> Unit, onSticker: ((com.familyhub.app.core.chat.Stickers.Sticker) -> Unit)? = null) {
-    val context = LocalContext.current
-    val recent = remember { ChatPrefs.recentEmojis(context) }
-    var stickers by remember { mutableStateOf(false) }
-    var emojiQuery by remember { mutableStateOf("") }
-    Column(Modifier.fillMaxWidth().height(300.dp)) {
-        // Reactions are emojis only; the Stickers tab is for sending.
-        if (onSticker != null) Row(Modifier.padding(horizontal = 8.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = !stickers, onClick = { stickers = false }, label = { Text("Emoji") })
-            FilterChip(selected = stickers, onClick = { stickers = true }, label = { Text("Stickers") })
-        }
-        if (stickers && onSticker != null) {
-            androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
-                columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(76.dp),
-                modifier = Modifier.fillMaxSize().padding(8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(com.familyhub.app.core.chat.Stickers.ALL.size) { i ->
-                    val st = com.familyhub.app.core.chat.Stickers.ALL[i]
-                    Box(Modifier.clip(RoundedCornerShape(22.dp)).clickable { onSticker?.invoke(st) }.padding(2.dp)) { StickerView(st, 70.dp) }
-                }
-            }
-            return@Column
-        }
-        OutlinedTextField(
-            value = emojiQuery, onValueChange = { emojiQuery = it.take(48) },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-            singleLine = true, label = { Text("Search emoji") },
-            placeholder = { Text("smile, love, birthday, diwali…") }
-        )
-        if (emojiQuery.isNotBlank()) {
-            val matches = remember(emojiQuery) { ChatEmojiLookup.search(emojiQuery) }
-            if (matches.isEmpty()) Text("No matching emoji", Modifier.padding(12.dp))
-            else androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
-                columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(48.dp),
-                modifier = Modifier.fillMaxSize().padding(8.dp)
-            ) {
-                items(matches.size) { index ->
-                    val symbol = matches[index]
-                    Box(Modifier.size(44.dp).clip(RoundedCornerShape(10.dp))
-                        .clickable { onPick(symbol) }, contentAlignment = Alignment.Center) {
-                        Text(symbol, fontSize = 26.sp)
-                    }
-                }
-            }
-            return@Column
-        }
-        if (recent.isNotEmpty()) Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            recent.take(8).forEach { e -> Text(e, fontSize = 24.sp, modifier = Modifier.clip(CircleShape).clickable { onPick(e) }.padding(4.dp)) }
-        }
-        AndroidView(
-            factory = { ctx -> androidx.emoji2.emojipicker.EmojiPickerView(ctx).apply { setOnEmojiPickedListener { item -> onPick(item.emoji) } } },
-            modifier = Modifier.fillMaxSize()
-        )
     }
 }
 

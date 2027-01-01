@@ -154,6 +154,12 @@ jobs:
           run "Highlighted bottom tab follows the page (nav-test)" $W/nav.jar
           (cd tools/chat-test && kotlinc $A/ui/chat/ChatEmojiLookup.kt EmojiSearchTest.kt -include-runtime -d $W/emojis.jar)
           run "Native emoji keyword search (chat-test)" $W/emojis.jar
+          kotlinc $A/core/emoji/EmojiCatalog.kt tools/chat-test/EmojiCatalogTest.kt -include-runtime -d $W/emojicatalog.jar 2>&1 | grep -v warning || true
+          run "Emoji keyboard: names, Hindi search, deleting (EmojiCatalogTest)" $W/emojicatalog.jar app/src/main/assets/emoji/names.tsv
+          kotlinc $A/core/emoji/GifWriter.kt $A/core/emoji/Cutout.kt tools/chat-test/GifWriterTest.kt -include-runtime -d $W/gifwriter.jar 2>&1 | grep -v warning || true
+          run "Own GIFs and cut-out stickers (GifWriterTest)" $W/gifwriter.jar
+          kotlinc $A/core/emoji/Avatar.kt tools/chat-test/AvatarTest.kt -include-runtime -d $W/avatar.jar 2>&1 | grep -v warning || true
+          run "Cartoon avatar (AvatarTest)" $W/avatar.jar
           (cd tools/chat-test && kotlinc $A/core/emoji/CategoryEmoji.kt CategoryEmojiTest.kt -include-runtime -d $W/catemoji.jar)
           run "Category emoji search and emoji-only entry, D01 (chat-test)" $W/catemoji.jar
           (cd tools/chat-test && kotlinc $A/ui/chat/ChatCacheNamespace.kt CacheNamespaceTest.kt -include-runtime -d $W/chatcache.jar)
@@ -283,6 +289,12 @@ jobs:
           run "How the doses of the last days were marked (DoseHistoryTest)" $W/dosehistory.jar
           (cd tools/health-test && kotlinc $A/health/inventory/InventoryEngine.kt $A/health/schedule/MedicineSchedule.kt $A/health/schedule/LegacyMigration.kt $A/health/VisitQuestions.kt VisitQuestionsTest.kt -include-runtime -d $W/visits.jar 2>&1 | grep -v warning || true)
           run "Questions for a doctor's visit (VisitQuestionsTest)" $W/visits.jar
+          (cd tools/health-test && kotlinc $A/health/HealthMath.kt $A/health/SleepTimes.kt SleepTimesTest.kt -include-runtime -d $W/sleeptimes.jar 2>&1 | grep -v warning || true)
+          run "When sleep started and ended (SleepTimesTest)" $W/sleeptimes.jar
+          (cd tools/health-test && kotlinc $A/health/WaterHistory.kt WaterHistoryTest.kt -include-runtime -d $W/waterhistory.jar 2>&1 | grep -v warning || true)
+          run "Water of the last 30 days (WaterHistoryTest)" $W/waterhistory.jar
+          (cd tools/health-test && kotlinc $A/health/WorkoutRecords.kt $A/health/Achievements.kt AchievementsTest.kt -include-runtime -d $W/achievements.jar 2>&1 | grep -v warning || true)
+          run "Achievements from saved workouts (AchievementsTest)" $W/achievements.jar
           (cd tools/health-test && kotlinc $A/health/inventory/InventoryEngine.kt $A/health/schedule/MedicineSchedule.kt $A/health/schedule/LegacyMigration.kt $A/health/TimeText.kt $A/health/DoseRules.kt $A/health/MedicineModel.kt $A/health/MedicineLedger.kt $A/health/HealthMath.kt $A/health/AsNeeded.kt AsNeededTest.kt -include-runtime -d $W/asneeded.jar 2>&1 | grep -v warning || true)
           run "Doses taken when needed (AsNeededTest)" $W/asneeded.jar
           (cd tools/health-test && kotlinc $A/health/HealthDiary.kt HealthDiaryTest.kt -include-runtime -d $W/diary.jar 2>&1 | grep -v warning || true)

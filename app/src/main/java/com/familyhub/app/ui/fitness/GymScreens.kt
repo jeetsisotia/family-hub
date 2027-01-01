@@ -77,7 +77,7 @@ val EXERCISES: List<Exercise> = listOf(
     Exercise("Rowing machine", "Cardio", "Machine", "Legs, then body, then arms; reverse on the way back.")
 )
 
-data class Plan(val name: String, val about: String, val items: List<Pair<String, String>>)
+data class Plan(val name: String, val about: String, val items: List<Pair<String, String>>, val joined: Set<String> = emptySet())
 
 val PLANS: List<Plan> = listOf(
     Plan("Beginner full body", "3 days a week. Good first 8 weeks.", listOf("Goblet squat" to "3×10", "Push-up" to "3×8–12", "Lat pulldown" to "3×10", "Romanian deadlift" to "3×10", "Plank" to "3×30 s")),
@@ -105,7 +105,7 @@ fun GymScreen(env: AppEnv) {
     var waiting by remember { mutableStateOf<Waiting?>(null) }     // a plan to start while another workout is unfinished
     var discarding by remember { mutableStateOf(false) }
     fun change(d: GymDraft) { draft = d; kept = GymDraftStore.save(gymContext, env.uid, d) }
-    fun begin(p: Plan?) { change(GymDraft.start(System.currentTimeMillis(), p?.name ?: "Workout", p?.items.orEmpty())); logging = true }
+    fun begin(p: Plan?) { change(GymDraft.start(System.currentTimeMillis(), p?.name ?: "Workout", p?.items.orEmpty(), p?.joined.orEmpty())); logging = true }
     fun start(p: Plan?) { if (draft?.sets.isNullOrEmpty()) begin(p) else waiting = Waiting(p) }
     fun drop() { GymDraftStore.clear(gymContext, env.uid); draft = null }
     /** Leaves the page; the workout stays, unless nothing was logged. */
@@ -164,10 +164,10 @@ fun GymScreen(env: AppEnv) {
                     if (mine.isEmpty()) Text("None yet. Make one, or save a past workout as a plan under History.", style = MaterialTheme.typography.bodySmall)
                 }
                 items(mine, key = { "own:" + it.id }) { p ->
-                    GlassCard(onClick = { start(Plan(p.name, "", p.items)) }) {
+                    GlassCard(onClick = { start(Plan(p.name, "", p.items, p.joined)) }) {
                         Column(Modifier.padding(16.dp)) {
                             Text(p.name, fontWeight = FontWeight.Bold)
-                            p.items.forEach { (e, s) -> Text("• $e  $s".trimEnd(), style = MaterialTheme.typography.bodyMedium) }
+                            p.items.forEach { (e, s) -> Text((if (e in p.joined) "   + " else "• ") + "$e  $s".trimEnd(), style = MaterialTheme.typography.bodyMedium) }
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("Tap to start", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
                                 TextButton(onClick = { editing = p.write() }, modifier = Modifier.semantics { contentDescription = "Change plan ${p.name}" }) { Text("Change") }
@@ -275,10 +275,13 @@ private fun SessionLogger(env: AppEnv, draft: GymDraft, kept: Boolean, onChange:
             }
         }
         items(draft.exercises, key = { it.name }) { ex ->
+            val place = draft.exercises.indexOf(ex); val next = draft.straightAfter(ex.name)
             val last = com.familyhub.app.health.LastTime.of(past, ex.name, "gym_${draft.started}", startOfDay(now) + 24 * 3_600_000L)
             ExerciseCard(ex.name, ex.target.ifEmpty { null }, sets.filter { it.exercise == ex.name }, previousBest(env, ex.name), last, onRemove = { i -> onChange(draft.remove(ex.name, i)) }) { w, r ->
-                onChange(draft.log(ex.name, w, r, System.currentTimeMillis())); rest(restLength)
+                onChange(draft.log(ex.name, w, r, System.currentTimeMillis())); rest(if (next == null) restLength else 0L)
             }
+            if (next != null) Text("Then $next, without a rest.", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(start = 14.dp, top = 4.dp))
+            if (place > 0) FilterChip(selected = ex.joined, onClick = { onChange(draft.join(place)) }, label = { Text("Superset with ${draft.exercises[place - 1].name}") })
         }
         item {
             OutlinedButton(onClick = { picking = true }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Outlined.Add, null); Text("Add exercise") }

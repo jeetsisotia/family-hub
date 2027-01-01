@@ -35,7 +35,7 @@ fun main() {
     val src = File("app/src/main/java/com/familyhub/app")
     val sync = File(src, "health/HealthConnectSync.kt").readText()
     check("sleep kept on the phone is put back when it cannot be read", sync.indexOf("val sleepBefore") in 0 until sync.indexOf("store.remove(day.key)") &&
-        "for ((key, minutes) in sleepBefore)" in sync.substringAfter("SleepSessionRecord::class,").substringAfter("catch (_: Exception)").substringBefore("val weight"))
+        sync.substringAfter("SleepSessionRecord::class,").substringAfter("catch (_: Exception)").substringBefore("val weight").let { "for ((key, old) in sleepBefore)" in it && "listOf(\"sleep\", \"bed\", \"wake\")" in it && "store.put(key, o)" in it })
     val ui = File(src, "ui").walkTopDown().filter { it.extension == "kt" }.joinToString("\n") { it.readText() }
     check("no screen strips a reading down to its digits", !Regex("""str\("value"\)[^\n]*filter \{ it\.isDigit""").containsMatchIn(ui))
     check("one weight behind both BMI values on the Health page", Regex("""HealthMath\.bmi\(heightCm, env\.currentWeight\(""").containsMatchIn(ui) && "val weight = env.currentWeight(" in ui)

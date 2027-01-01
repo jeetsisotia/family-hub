@@ -411,6 +411,34 @@ object StepTracker {
     /** [glasses] per day, null = nothing recorded. [complete] is false when a day could only be read from this phone. */
     data class WaterDays(val glasses: List<Long?>, val complete: Boolean)
 
+    private fun savedWater(row: com.google.firebase.firestore.DocumentSnapshot): WaterSync.Result {
+        val done = (row.get("_waterOperations") as? Map<*, *>).orEmpty().entries.mapNotNull { (k, v) -> if (k is String && v is Number) k to v.toLong() else null }.toMap()
+        return WaterSync.Result((row.get("water") as? Number)?.toInt() ?: 0, done)
+    }
+
+    /** Many days at once, as one query; [dates] is oldest first. A day the answer does not have is read from this phone. */
+    suspend fun waterBetween(ctx: Context, uid: String, dates: List<java.time.LocalDate>): WaterDays {
+        if (uid.isBlank() || dates.isEmpty()) return WaterDays(dates.map { null }, false)
+        val app = ctx.applicationContext
+        val keys = dates.map { it.format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE) }
+        val id = com.google.firebase.firestore.FieldPath.documentId()
+        val rows = try {
+            kotlinx.coroutines.withTimeout(8_000L) {
+                FirebaseFirestore.getInstance().collection("users").document(uid).collection("activity")
+                    .whereGreaterThanOrEqualTo(id, keys.first()).whereLessThanOrEqualTo(id, keys.last()).get().await()
+            }
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException && e !is kotlinx.coroutines.TimeoutCancellationException) throw e
+            null
+        }
+        val saved = rows?.documents.orEmpty().associate { it.id to savedWater(it) }
+        val queue = waterQueue(app, uid)
+        return WaterDays(keys.map { day ->
+            val r = saved[day] ?: cachedWater(app, uid, day)
+            WaterSync.merge(uid, day, r.water, r.operations, queue).water.toLong().takeIf { it > 0 }
+        }, rows != null && !rows.metadata.isFromCache)
+    }
+
     /** Earlier days of the private water log, one small read each. Changes still waiting on this phone are included. */
     suspend fun waterOn(ctx: Context, uid: String, dates: List<java.time.LocalDate>): WaterDays {
         val app = ctx.applicationContext
@@ -421,8 +449,7 @@ object StepTracker {
             val saved: WaterSync.Result = try {
                 val row = kotlinx.coroutines.withTimeout(8_000L) { log.document(day).get().await() }
                 if (row.metadata.isFromCache) complete = false
-                val done = (row.get("_waterOperations") as? Map<*, *>).orEmpty().entries.mapNotNull { (k, v) -> if (k is String && v is Number) k to v.toLong() else null }.toMap()
-                WaterSync.Result((row.get("water") as? Number)?.toInt() ?: 0, done)
+                savedWater(row)
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException && e !is kotlinx.coroutines.TimeoutCancellationException) throw e
                 complete = false
