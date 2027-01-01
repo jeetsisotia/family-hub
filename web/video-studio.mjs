@@ -5042,6 +5042,9 @@ async function decodeExport143(t,offline,decoded,signal,includeNative,exact){
       decoded.set(t.source.id,buffer);
     }return buffer;
 }
+// W148: a block of sound that nobody reads any more goes back at once. Left to the
+// browser, hundreds of megabytes of them wait while the pictures are made.
+function drop148(planes){for(const p of planes??[])try{p.buffer.transfer?.(0);}catch{}}
 // W142: the used part of a decoded sound in half the memory, 16 bits a sample.
 function kept143(planes,first,span){
   const kept=planes.map((p,c)=>{
@@ -5049,7 +5052,8 @@ function kept143(planes,first,span){
     const from=Math.max(0,first),to=Math.min(p.length,first+span);let top=1;for(let i=from;i<to;i++){const v=Math.abs(p[i]);if(v>top)top=v;}
     const k=32767/top,data=new Int16Array(Math.max(0,to-from));for(let i=from;i<to;i++)data[i-from]=Math.round(p[i]*k);return {data,k:1/k,shift:from-first};
   });
-  return async(from,n)=>{const out=kept.map(q=>{if(!q)return null;const a=new Float32Array(n),lo=Math.max(0,from-q.shift),hi=Math.min(q.data.length,from-q.shift+n);for(let i=lo;i<hi;i++)a[i-(from-q.shift)]=q.data[i]*q.k;return a;});if(!out[1])out[1]=out[0];return out;};
+  const read=async(from,n)=>{const out=kept.map(q=>{if(!q)return null;const a=new Float32Array(n),lo=Math.max(0,from-q.shift),hi=Math.min(q.data.length,from-q.shift+n);for(let i=lo;i<hi;i++)a[i-(from-q.shift)]=q.data[i]*q.k;return a;});if(!out[1])out[1]=out[0].slice();return out;};
+  read.free=()=>drop148(kept.map(q=>q?.data).filter(Boolean));return read;
 }
 // A reader that is asked for the last seconds again, without starting over.
 function again143(read,keep){
@@ -5057,7 +5061,7 @@ function again143(read,keep){
   return async(from,n)=>{
     const end=at+have[0].length,fits=from>=at&&from<=end,old=fits?Math.min(n,end-from):0,more=n>old?await read(from+old,n-old):null;
     const out=[0,1].map(c=>{const a=new Float32Array(n);if(old)a.set(have[c].subarray(from-at,from-at+old));if(more)a.set(more[c],old);return a;});
-    const cut=Math.max(0,n-keep);at=from+cut;have=out.map(a=>a.slice(cut));return out;
+    const cut=Math.max(0,n-keep),spent=have;at=from+cut;have=out.map(a=>a.slice(cut));if(typeof drop148==='function')drop148([...spent,...(more??[])]);return out;
   };
 }
 // The mix of a video over three minutes, twenty seconds at a time: the whole of it
@@ -5067,26 +5071,28 @@ const PART143=20*48000,LEAD143=3*48000;
 async function mixInParts143(plan,signal){
   const rate=48000,total=Math.ceil(plan.duration*rate),Offline=window.OfflineAudioContext||window.webkitOfflineAudioContext,offline=new Offline(2,rate,rate),decoded=new Map(),sounds=new Map();
   await localExportAudioWork(async inner=>{
+    // The decoded whole of a file is not needed once its used part is kept.
+    const clear=()=>{for(const b of decoded.values())drop148(Array.from({length:b.numberOfChannels},(_,c)=>b.getChannelData(c)));decoded.clear();};
     for(const t of [...plan.audioMix].sort((a,b)=>a.source.id<b.source.id?-1:a.source.id>b.source.id?1:0)){
-      if(!decoded.has(t.source.id))decoded.clear();
+      if(!decoded.has(t.source.id))clear();
       const length=Math.min(editorCore.audioTrackDuration(t),plan.duration-t.offset);if(length<=0)continue;
-      const sound=await speedAudio92(t,offline,inner,()=>decodeExport143(t,offline,decoded,inner,true,true),length,true);sounds.set(t,{total:sound.total,read:again143(sound.read,LEAD143)});
-    }decoded.clear();
+      const sound=await speedAudio92(t,offline,inner,()=>decodeExport143(t,offline,decoded,inner,true,true),length,true);sounds.set(t,{total:sound.total,read:again143(sound.read,LEAD143),free:sound.read.free});
+    }clear();
   },signal);
   const made=[];
   const piece=async index=>{
     const have=made.find(x=>x.index===index);if(have)return have.pcm;
     const start=index*PART143,lead=Math.min(LEAD143,start),from=start-lead,length=Math.min(total,start+PART143)-from;
-    const buffer=await localExportAudioWork(inner=>renderExportAudio(plan,inner,true,{from,length,sounds}),signal),pcm=[0,1].map(c=>buffer.getChannelData(c).slice(lead));
-    if(made.length>1)made.shift();made.push({index,pcm});return pcm;
+    const buffer=await localExportAudioWork(inner=>renderExportAudio(plan,inner,true,{from,length,sounds}),signal),planes=[0,1].map(c=>buffer.getChannelData(c)),pcm=planes.map(p=>p.slice(lead));drop148(planes);
+    if(made.length>1)drop148(made.shift().pcm);made.push({index,pcm});return pcm;
   };
-  return {sampleRate:rate,numberOfChannels:2,length:total,read:async(at,n)=>{
+  return {sampleRate:rate,numberOfChannels:2,length:total,free(){for(const x of made)drop148(x.pcm);made.length=0;for(const x of sounds.values())x.free?.();sounds.clear();},read:async(at,n)=>{
     const out=[new Float32Array(n),new Float32Array(n)];
     for(let i=Math.max(0,-at);i<n&&at+i<total;){const index=Math.floor((at+i)/PART143),inside=at+i-index*PART143,pcm=await piece(index),count=Math.min(n-i,pcm[0].length-inside);signalCheck(signal);if(count<1)break;for(let c=0;c<2;c++)out[c].set(pcm[c].subarray(inside,inside+count),i);i+=count;}
     return out;
   }};
 }
-async function partBuffer143(sound,context,from,n,signal){const got=await sound.read(from,n),buffer=context.createBuffer(2,n,48000);signalCheck(signal);for(let c=0;c<2;c++)buffer.copyToChannel(got[c],c,0);return buffer;}
+async function partBuffer143(sound,context,from,n,signal){const got=await sound.read(from,n),buffer=context.createBuffer(2,n,48000);signalCheck(signal);for(let c=0;c<2;c++)buffer.copyToChannel(got[c],c,0);drop148(got);return buffer;}
 // The points of a volume line that a piece needs, counted from its start.
 function pointsIn143(points,from){
   const out=[];
@@ -5544,6 +5550,7 @@ async function recordExact97(plan,mime,signal,onProgress,report){
       const pcm=plan.reverse93?await reversedSound93(plan,mod,signal):plan.stream54&&!plan.audioMix||plan.blockAudio88?await mod.longAudio86(plan,id=>{const file=sources.get(id)?.file;if(!file)throw new Error('Source missing.');return file;},{signal}):plan.stream54&&plan.duration>180?await mixInParts143(plan,signal):await localExportAudioWork(inner=>renderExportAudio(plan,inner,true),signal);
       const meter=mod.loudness92();
       audio=await mod.encodeSound144(plan,pcm,{format:mime.slice(6),signal,meter,onProgress:x=>onProgress?.(x*.15)});
+      pcm.free?.();
     }
     if(plan.stream54){
       const storage=await import('./video-export-storage.mjs');
