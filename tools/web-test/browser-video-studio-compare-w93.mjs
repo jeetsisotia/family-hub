@@ -33,7 +33,12 @@ try{
     const look=async()=>{await page.evaluate(()=>{const e=document.querySelector('#seek');e.value='0';for(const t of ['input','change'])e.dispatchEvent(new Event(t,{bubbles:true}));});await page.waitForFunction(()=>{const v=document.querySelector('#player');return !v.seeking&&v.currentTime<.1;});await page.waitForTimeout(400);await page.evaluate(()=>document.querySelector('#play').click());
      return page.evaluate(async()=>{const t=document.createElement('canvas');t.width=64;t.height=36;const g=t.getContext('2d',{willReadFrequently:true}),all={preview:new Set(),before93:new Set()};const T=performance.now(),tiny=()=>{g.drawImage(document.querySelector('#preview'),0,0,64,36);return g.getImageData(0,0,64,36).data.reduce((n,v)=>(n*31+v)>>>0,0);},old=tiny();while(tiny()===old&&performance.now()-T<4500)await new Promise(r=>setTimeout(r,20));const start=Math.round(performance.now()-T);for(let i=0;i<40;i++){await new Promise(r=>setTimeout(r,50));for(const id in all){const c=document.getElementById(id);if(c.hidden)continue;g.drawImage(c,0,0,64,36);all[id].add(g.getImageData(0,0,64,36).data.reduce((n,v)=>(n*31+v)>>>0,0));}}return [all.preview.size,all.before93.size,start];});};
     // The unchanged clip first. A Mac that has just started needs up to 3 seconds for its very first picture, also in earlier versions.
-    if(query){const seen=await look();console.log('INFO',at,'unchanged: different pictures in 40 looks',seen[0],'first after ms',seen[2]);assert.ok(seen[0]>1,at+': this machine does not play the clip');
+    if(query){
+     // A machine that has just started can be slow for everything: 9 pictures of this untouched clip instead of 37 to 40
+     // were seen on a Mac. So it plays until it runs, at most five times. What is asked of the editor below stays the same.
+     const halt=()=>page.evaluate(()=>{if(!document.querySelector('#player').paused)document.querySelector('#play').click();});
+     let seen=await look();for(let turn=0;turn<4&&seen[0]<24;turn++){console.log('INFO',at,'slow start:',seen[0],'pictures of the untouched clip in 40 looks; played again');await halt();await page.waitForFunction(()=>document.querySelector('#player').paused);await page.waitForTimeout(1500);seen=await look();}
+     console.log('INFO',at,'unchanged: different pictures in 40 looks',seen[0],'first after ms',seen[2]);assert.ok(seen[0]>1,at+': this machine does not play the clip');
      // On a Mac, WebKit now and then hands over a neighbouring picture after a jump, also in earlier versions: jump again.
      await page.evaluate(()=>{if(!document.querySelector('#player').paused)document.querySelector('#play').click();});let rest='';
      for(let turn=0;turn<4&&rest!==plain;turn++){for(const to of [.5,1]){await page.evaluate(v=>{const e=document.querySelector('#seek');e.value=String(v);for(const t of ['input','change'])e.dispatchEvent(new Event(t,{bubbles:true}));},to);await page.waitForFunction(v=>{const p=document.querySelector('#player');return p.paused&&!p.seeking&&Math.abs(p.currentTime-v)<.05;},to);await page.waitForTimeout(700);}rest=await pixels('#preview');}
@@ -73,12 +78,18 @@ try{
      await page.evaluate(()=>{if(!document.querySelector('#player').paused)document.querySelector('#play').click();});await page.waitForTimeout(700);assert.equal(await width(),rest,at+': not as sharp as before at rest, '+quality);
      await page.evaluate(()=>{const G=CanvasRenderingContext2D.prototype;G.getImageData=window.__get;G.drawImage=window.__draw;const e=document.querySelector('#previewQuality66');e.value='auto';e.dispatchEvent(new Event('change',{bubbles:true}));const k=document.querySelector('#seek');k.value='1';for(const t of ['input','change'])k.dispatchEvent(new Event(t,{bubbles:true}));});await page.waitForTimeout(500);
     }
-    // 5. It follows while playing.
-    await page.evaluate(()=>document.querySelector('#play').click());
+    // 5. It follows while playing. From the beginning, for the most time; a slow machine can still reach
+    // the end of these four seconds before four new pictures were seen. Then, and only then, Play is pressed
+    // again. A player that stops anywhere else is a fault and ends the test with what it said.
+    await page.evaluate(()=>{const e=document.querySelector('#seek');e.value='0';for(const t of ['input','change'])e.dispatchEvent(new Event(t,{bubbles:true}));});await page.waitForFunction(()=>!document.querySelector('#player').seeking);await page.waitForTimeout(300);
+    await page.evaluate(()=>{window.__again=0;document.querySelector('#play').click();});
     // Some machines need most of a second for the first new picture, with any clip.
     // Each time the edit has changed, the original must have changed with it.
-    const step=before=>page.waitForFunction(([old,ids])=>{const read=id=>{const c=document.querySelector(id),t=document.createElement('canvas');t.width=64;t.height=36;const g=t.getContext('2d');g.drawImage(c,0,0,64,36);return g.getImageData(0,0,64,36).data.reduce((n,v)=>(n*31+v)>>>0,0);};const now=ids.map(read);return !old||now[0]!==old[0]?now:null;},[before,['#preview','#before93']],{polling:20}).then(h=>h.jsonValue());
-    let last=await step(null);for(let turn=0;turn<4;turn++){const now=await step(last);assert.notEqual(now[1],last[1],at+': the original stands still while the edit moves on');last=now;}
+    const step=before=>page.waitForFunction(([old,ids])=>{const read=id=>{const c=document.querySelector(id),t=document.createElement('canvas');t.width=64;t.height=36;const g=t.getContext('2d');g.drawImage(c,0,0,64,36);return g.getImageData(0,0,64,36).data.reduce((n,v)=>(n*31+v)>>>0,0);};const v=document.querySelector('#player');if(v.paused&&v.currentTime>v.duration-.15&&!document.querySelector('#play').disabled&&performance.now()-(window.__last??-9999)>1500){window.__last=performance.now();window.__again++;document.querySelector('#play').click();}
+     // At rest the edit is drawn again, sharper: that is not a new moment. Only a playing picture counts.
+     if(v.paused)return null;const now=[...ids.map(read),window.__again];return !old||now[0]!==old[0]?now:null;},[before,['#preview','#before93']],{polling:20}).then(h=>h.jsonValue()).catch(async e=>{throw Error(at+': no new picture while playing. '+JSON.stringify(await page.evaluate(()=>{const v=document.querySelector('#player');return {paused:v.paused,currentTime:v.currentTime,ended:v.ended,duration:v.duration,seeking:v.seeking,readyState:v.readyState,busy:document.querySelector('#editor').disabled,play:document.querySelector('#play').textContent,status:document.querySelector('#status').textContent};}))+' before '+before,{cause:e});});
+    let last=await step(null);for(let turn=0;turn<4;turn++){const now=await step(last);if(now[2]!==last[2]){last=now;turn--;continue;}assert.notEqual(now[1],last[1],at+': the original stands still while the edit moves on');last=now;}
+    const again=await page.evaluate(()=>window.__again);if(again)console.log('INFO',at,'the clip ended before four new pictures were seen; played again',again);
     assert.equal(await shown(),true);await page.evaluate(()=>document.querySelector('#play').click());
     await press();assert.equal(await shown(),false);assert.equal(await state(),before,at+': the project changed');
     // 6. Held: only while pressed, also when let go elsewhere.

@@ -270,8 +270,8 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
 
     val vitals = env.personalMeasurements().filter { it.str("type") == "vital" }.sortedByDescending { it.lng("dateMillis") ?: 0L }
     val latestVitals = vitals.groupBy { it.str("kind") }.mapValues { it.value.first() }.toList().take(6)
-    val weightSeries = vitals.filter { it.str("kind").startsWith("Weight") }
-        .mapNotNull { r -> r.str("value").asciiDigits().replace(",", ".").filter { it.isDigit() || it == '.' }.toDoubleOrNull()?.let { r to it } }
+    val weightSeries = com.familyhub.app.health.OwnReadings.all(vitals, com.familyhub.app.health.OwnReadings.Kind.WEIGHT_KG, now)
+        .map { it.record to it.number }
         .take(10).reversed()
 
     val habits = items.filter { it.str("type") == "habit" }
@@ -678,7 +678,7 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
             item {
                 GlassCard(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        com.familyhub.app.health.HealthMath.bmi(heightCm, weightKg)?.let { b ->
+                        com.familyhub.app.health.HealthMath.bmi(heightCm, env.currentWeight(vitals, HealthConnectSync.latestWeight(context, env.uid), now)?.first)?.let { b ->
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text("Body mass index (BMI): " + com.familyhub.app.health.HealthMath.bmiText(b), fontWeight = FontWeight.SemiBold)
                                 Text("A height-to-weight measure, not a diagnosis.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

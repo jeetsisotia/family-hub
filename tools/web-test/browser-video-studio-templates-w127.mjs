@@ -9,6 +9,7 @@ import {join} from 'node:path';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {selectedEngines} from './video-browser-engines.mjs';
+import {storedTones} from './studio-tools-w121.mjs';
 const {chromium,webkit}=createRequire(import.meta.url)('playwright');
 const root=new URL('../../web/',import.meta.url),temp=await mkdtemp(join(tmpdir(),'templates-w127-')),f=n=>join(temp,n);let failed=0;
 const run=(tool,args)=>{const r=spawnSync(tool,args,{timeout:60000,maxBuffer:64*1024*1024});assert.equal(r.status,0,String(r.error??r.stderr));return r.stdout;};
@@ -38,11 +39,11 @@ try{
     const [d]=await Promise.all([page.waitForEvent('download'),click('#download')]),file=f(name+'.bin');await d.saveAs(file);const size=320*180*3,raw=run('ffmpeg',['-nostdin','-loglevel','error','-i',file,'-vf','scale=320:180,format=rgb24','-fps_mode','passthrough','-f','rawvideo','-']);
     // A change between clips does not make the video shorter: 8 seconds.
     assert.equal(raw.length/size,240,'pictures '+raw.length/size);const at=(k,x,y)=>[...raw.subarray(k*size+(y*320+x)*3,k*size+(y*320+x)*3+3)],busy=k=>{const b=at(k,9,9);let n=0;for(let y=0;y<180;y++)for(let x=0;x<320;x++){const p=at(k,x,y);if(p.reduce((s,v,i)=>s+Math.abs(v-b[i]),0)>90)n++;}return n/57600;};
-    const got=at(30,9,9);assert.ok(got.every((v,i)=>Math.abs(v-less.base[i])<=12),'colour in the file '+got+' preview '+less.base);assert.ok(Math.abs(busy(30)-less.words)<.02&&busy(30)>.002,'first words in the file '+busy(30)+' preview '+less.words);
+    const got=at(30,9,9),wanted=(await storedTones(page))(less.base);assert.ok(got.every((v,i)=>Math.abs(v-wanted[i])<=12),'colour in the file '+got+' wanted '+wanted+' preview '+less.base);assert.ok(Math.abs(busy(30)-less.words)<.02&&busy(30)>.002,'first words in the file '+busy(30)+' preview '+less.words);
     assert.ok(busy(110)<.002,'no words in the middle');assert.ok(busy(195)>.002,'last words');assert.ok(at(0,9,9).reduce((a,b)=>a+b)<got.reduce((a,b)=>a+b)/2,'starts dark');assert.ok(at(239,9,9).reduce((a,b)=>a+b)<got.reduce((a,b)=>a+b)/2,'ends dark');console.log('INFO',name,'file against preview',got.join(),less.base.join(),busy(30).toFixed(4),less.words.toFixed(4));}
    step='remove';await more('Templates');await page.locator('#templateClear127').click();await ready();await seek(1);const back=await look();assert.deepEqual(await pressed(),[]);assert.deepEqual(back.base,plain.base);assert.ok(back.words<=plain.words+.001);
-   step='smart';await more('Smart tools');const names=await page.locator('#smart127 button').evaluateAll(b=>b.map(x=>[x.dataset.smart,x.disabled]));assert.deepEqual(names.map(x=>x[0]),['Make it for me','Highlights and scenes','Auto captions','Auto colour','Cut out','Remove object','Track and steady','Enhance']);
-   const leads={'Make it for me':'#autoEditAnalyze','Highlights and scenes':'#smartAnalyze','Auto captions':'#captionAuto','Cut out':'#fxAutoCutout'};
+   step='smart';await more('Smart tools');const names=await page.locator('#smart127 button').evaluateAll(b=>b.map(x=>[x.dataset.smart,x.disabled]));assert.deepEqual(names.map(x=>x[0]),['Make it for me','Highlights and scenes','Auto captions','Auto colour','Cut out','Hide something','Remove object','Track and steady','Enhance']);
+   const leads={'Make it for me':'#autoEditAnalyze','Highlights and scenes':'#smartAnalyze','Auto captions':'#captionAuto','Cut out':'#fxAutoCutout','Hide something':'#hideAdd135'};
    for(const [n,off] of names){step='smart '+n;if(off){assert.equal(n,'Auto captions');assert.match(await page.locator('[data-smart="'+n+'"]').textContent(),/Needs Chrome on a computer/);continue;}
     await more('Smart tools');await page.locator('[data-smart="'+n+'"]').click();assert.equal(await page.locator('#smart127').isVisible(),false);assert.ok(await page.evaluate(()=>[...document.querySelectorAll('#sheet91 [data-part91]')].some(e=>e.getClientRects().length)),'opens nothing');if(leads[n])assert.equal(await page.locator(leads[n]).isVisible(),true,leads[n]+' '+await page.evaluate(q=>{const o=[];for(let e=document.querySelector(q);e&&e.id!=='sheet91';e=e.parentElement)o.push((e.id||e.className||e.tagName)+(e.hidden?'[hidden]':'')+(e.hasAttribute('data-off91')?'[off '+e.dataset.part91+']':''));return o.join(' < ')+' '+[...document.querySelectorAll('#chips91 [aria-pressed=true]')].map(e=>e.textContent);},leads[n]));}
    // An explanation is part of its tool, not a tool of its own.

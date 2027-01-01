@@ -36,6 +36,12 @@ object HealthMath {
         return merged
     }
 
+    /** Time asleep in one merged night: without the parts any of its sources recorded as awake or out of bed. Awake parts may overlap. */
+    fun asleepMillis(night: HealthInterval, awake: List<HealthInterval>): Long {
+        val inside = awake.map { HealthInterval(maxOf(it.start, night.start), minOf(it.end, night.end)) }
+        return (night.end - night.start - distinctSleepIntervals(inside).sumOf { it.end - it.start }).coerceAtLeast(0L)
+    }
+
     /** The person measured may differ from the account that logged the reading. */
     fun isPersonalMeasurement(record: Map<String, Any?>, uid: String, name: String, otherNames: List<String>): Boolean {
         if (uid.isBlank() || record["isDeleted"] == true) return false

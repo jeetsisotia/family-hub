@@ -8,6 +8,7 @@ import {join} from 'node:path';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {selectedEngines} from './video-browser-engines.mjs';
+import {storedTones} from './studio-tools-w121.mjs';
 const {chromium,webkit}=createRequire(import.meta.url)('playwright');
 const root=new URL('../../web/',import.meta.url),temp=await mkdtemp(join(tmpdir(),'path-w131-')),f=n=>join(temp,n);let failed=0;
 const run=(tool,args)=>{const r=spawnSync(tool,args,{timeout:60000,maxBuffer:64*1024*1024});assert.equal(r.status,0,String(r.error??r.stderr));return r.stdout;};
@@ -43,7 +44,7 @@ try{
    const moments=[.2,1,1.5,2,2.8],spots=[[.25,.5],[.375,.5],[.5,.5],[.625,.5],[.75,.4]],seen=[];for(const t of moments){await seek(t);await page.waitForTimeout(250);seen.push(await Promise.all(spots.map(s=>at(...s))));}
    if(!(name==='WebKit'&&process.platform==='linux')){step='save';await click('#export');await page.waitForFunction(()=>document.querySelector('#export-panel').hidden&&!document.querySelector('#download').closest('[hidden]'),null,{timeout:90000}).catch(async()=>{throw Error('not saved: '+await page.locator('#status').textContent());});
     const [d]=await Promise.all([page.waitForEvent('download'),click('#download')]),file=f(name+'.bin');await d.saveAs(file);
-    const off=moments.map((t,i)=>{const raw=run('ffmpeg',['-nostdin','-loglevel','error','-ss',String(t+.005),'-i',file,'-vf','scale=640:360,format=rgb24','-frames:v','1','-f','rawvideo','-']);return Math.max(...spots.map(([x,y],k)=>{const o=(Math.round(y*360)*640+Math.round(x*640))*3;return far([...raw.subarray(o,o+3)],seen[i][k]);}));});
+    const stored=await storedTones(page),off=moments.map((t,i)=>{const raw=run('ffmpeg',['-nostdin','-loglevel','error','-ss',String(t+.005),'-i',file,'-vf','scale=640:360,format=rgb24','-frames:v','1','-f','rawvideo','-']);return Math.max(...spots.map(([x,y],k)=>{const o=(Math.round(y*360)*640+Math.round(x*640))*3;return far([...raw.subarray(o,o+3)],stored(seen[i][k]));}));});
     console.log('INFO',name,'file against preview, largest difference per moment',off.join(' '));assert.ok(off.every(v=>v<=22),'file and preview differ: '+off+' preview '+JSON.stringify(seen));}
    step='remove';await seek(1.5);await click('#overlayStill131');await settle();assert.equal(await page.locator('#overlayPoints131').isVisible(),false);await seek(.2);const rest=await at(.5,.5);assert.ok(rest[0]>150&&rest[0]<186,'stays as it stood: '+rest);
    step='sizes';for(const [width,height] of [[320,568],[844,390],[1280,860],[390,844]]){await page.setViewportSize({width,height});await page.waitForTimeout(200);const r=await page.evaluate(()=>{const all=[...document.querySelectorAll('#overlayPath131 :is(input,button)')].filter(e=>e.getClientRects().length);return {wide:document.documentElement.scrollWidth-innerWidth,n:all.length,bad:all.filter(e=>e.getBoundingClientRect().right>innerWidth+1||e.getBoundingClientRect().height<(e.type==='range'?20:43)).map(e=>e.id)};});assert.ok(r.wide<=0&&!r.bad.length&&r.n>=4,width+': '+JSON.stringify(r));}
