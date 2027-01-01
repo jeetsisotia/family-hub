@@ -91,7 +91,7 @@ object PhoneSleepStore {
             night(all.optJSONObject(key(d)))?.let { SleepTimes.Night(d, PhoneSleep.minuteOfDay(it.start, zone), PhoneSleep.minuteOfDay(it.end, zone), phone = true) } }
     }
 
-    /** One quiet notification a day, when there is a night to ask about. Called every minute while the screen is on. */
+    /** One notification a day, when there is a night to ask about. Called every minute while the screen is on. */
     internal fun remind(ctx: Context) {
         val uid = StepTracker.session(ctx)?.uid.orEmpty()
         if (!isOn(ctx, uid)) return
@@ -106,7 +106,7 @@ object PhoneSleepStore {
             .setContentTitle("Did you sleep from about ${SleepTimes.clock(PhoneSleep.minuteOfDay(q.start, zone))} to ${SleepTimes.clock(PhoneSleep.minuteOfDay(q.end, zone))}?")
             .setContentText("Tap to answer in Health.")
             .setVisibility(NotificationCompat.VISIBILITY_SECRET)
-            .setSilent(true).setAutoCancel(true)
+            .setAutoCancel(true)
             .setTimeoutAfter(12 * 60 * 60_000L)
             .setContentIntent(Notifier.openApp(ctx, "health_hub", NOTE_ID))
             .build()
