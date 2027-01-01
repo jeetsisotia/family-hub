@@ -211,6 +211,9 @@ try{
     assert.deepEqual(await page.evaluate(()=>{const s=getComputedStyle(document.querySelector('#player')),r=document.querySelector('#player').getBoundingClientRect();return [s.opacity,r.left>=0&&r.top>=0,s.pointerEvents];}),['0',true,'none']);
     await page.setViewportSize({width:430,height:740});await page.waitForTimeout(700);
     const sharp=async()=>{let f;for(let i=0;i<30;i++){f=await at();if(f.picture>=f.wanted*.95)return f;await page.waitForTimeout(100);}assert.fail('not sharp: '+JSON.stringify(f));};
+    // One slow drawing, as on a machine that is busy for a moment: the picture still gets sharp by itself.
+    await page.evaluate(()=>{const P=CanvasRenderingContext2D.prototype,d=P.drawImage;window.slow138=0;P.drawImage=function(...x){if(!window.slow138&&this.canvas.id==='preview'&&this.canvas.height>640){window.slow138=1;const t=performance.now();while(performance.now()-t<300);P.drawImage=d;}return d.apply(this,x);};});
+    await page.setViewportSize({width:430,height:700});await page.waitForTimeout(600);await page.setViewportSize({width:430,height:740});await page.waitForTimeout(700);assert.equal(await page.evaluate(()=>window.slow138),1,'nothing was drawn slowly');
     const still=await sharp();await page.evaluate(()=>document.querySelector('#play').click());await page.waitForTimeout(400);const moving=await at();assert.ok(moving.picture<=640&&moving.picture<still.picture,'plays with the light picture: '+JSON.stringify([still,moving]));
     await page.evaluate(()=>document.querySelector('#play').click());await sharp();
     // The sharp picture is a drawn one, not an empty canvas.
