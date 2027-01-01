@@ -1,4 +1,4 @@
-import { FAMILY_SECTIONS, accessSummary, profilePhoto, legacyPhoto, auditDate } from "./family-tools.mjs";
+import { HANDOVER_WORD, handoverConfirmed, FAMILY_SECTIONS, accessSummary, profilePhoto, legacyPhoto, auditDate } from "./family-tools.mjs";
 
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
 const money = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 });
@@ -79,6 +79,7 @@ export function mountFamilyPanel(container, adapter) {
     <dialog data-family="dialog" aria-label="Confirm family change"><form class="family-form" data-family="confirmForm">
       <h3 data-family="dialogTitle"></h3><p class="small muted" data-family="dialogText"></p>
       <div class="family-access-grid hidden" data-family="accessGrid">${FAMILY_SECTIONS.map(({ key, label }) => `<label>${esc(label)}<select data-family-permission="${key}"><option value="none">None</option><option value="view">View</option><option value="edit">Full access</option></select></label>`).join("")}</div>
+      <label class="hidden" data-family="wordRow">Type ${HANDOVER_WORD}<input data-family="word" maxlength="20" autocomplete="off"></label>
       <p class="small" data-family="dialogStatus" role="status"></p><div class="family-actions"><button type="button" class="btn" data-family="cancel">Cancel</button>
       <button type="submit" class="btn primary" data-family="confirm">Confirm</button></div>
     </form></dialog>`;
@@ -141,6 +142,7 @@ export function mountFamilyPanel(container, adapter) {
     closeEditor(); editor = { intent, scope: adapter.captureScope() };
     $("dialogTitle").textContent = title; $("dialogText").textContent = description; $("confirm").textContent = button;
     $("accessGrid").classList.toggle("hidden", intent.kind !== "access");
+    $("wordRow").classList.toggle("hidden", intent.kind !== "handover"); $("word").value = "";
     for (const select of container.querySelectorAll("[data-family-permission]")) select.value = perms?.[select.dataset.familyPermission] || "edit";
     $("dialog").showModal();
   }
@@ -176,7 +178,8 @@ export function mountFamilyPanel(container, adapter) {
         ${!member.key ? '<p class="small muted">This member identity needs a manager review.</p>' : ""}</div><div class="family-actions">
         ${manageable && pending ? action("approve", "Approve") + action("remove", "Decline") : ""}
         ${manageable && !pending ? action("access", "Section access") + action("remove", "Remove member") : ""}
-        ${owner && member.key && !self && !memberOwner && member.status === "ACTIVE" ? action("admin", member.isAdmin ? "Remove manager access" : "Make family manager", `data-admin="${member.isAdmin ? "0" : "1"}"`) : ""}</div></li>`;
+        ${owner && member.key && !self && !memberOwner && member.status === "ACTIVE" ? action("admin", member.isAdmin ? "Remove manager access" : "Make family manager", `data-admin="${member.isAdmin ? "0" : "1"}"`) : ""}
+        ${owner && member.key && !self && !memberOwner && member.status === "ACTIVE" && member.child !== true && member.role !== "CHILD" ? action("handover", "Make family owner…") : ""}</div></li>`;
     }).join("") || '<li class="muted">Member cards are loading…</li>' : '<li class="muted">Your member directory is available after approval.</li>';
     const nextBudget = `${state.familyId}/${family?.monthlyBudget ?? ""}`;
     if (!budgetDirty && nextBudget !== budgetSignature) { $("monthlyBudget").value = Number.isFinite(Number(family?.monthlyBudget)) ? family.monthlyBudget : ""; budgetSignature = nextBudget; }
@@ -211,6 +214,10 @@ export function mountFamilyPanel(container, adapter) {
     event.preventDefault(); if (!editor) return;
     const intent = { ...editor.intent };
     if (intent.kind === "access") intent.perms = Object.fromEntries([...container.querySelectorAll("[data-family-permission]")].map((select) => [select.dataset.familyPermission, select.value]));
+    if (intent.kind === "handover") {
+      intent.confirm = $("word").value;
+      if (!handoverConfirmed(intent.confirm)) { $("dialogStatus").textContent = `Type ${HANDOVER_WORD} to confirm.`; return; }
+    }
     void commit(intent, editor.scope, true);
   });
   on(container, "click", (event) => {
@@ -225,6 +232,7 @@ export function mountFamilyPanel(container, adapter) {
     if (kind === "access") openEditor(intent, `Access for ${name}`, "None hides the section. View allows reading. Full access allows changes. Managers always have full access.", "Save section access", member.perms);
     else if (kind === "approve") openEditor(intent, `Approve ${name}?`, "This person will receive access to your shared family records according to their section permissions.", "Approve member");
     else if (kind === "remove") openEditor(intent, member.status === "PENDING_APPROVAL" ? `Decline ${name}?` : `Remove ${name}?`, "Their private records remain their own. They can request to join again with the invite code.", member.status === "PENDING_APPROVAL" ? "Decline request" : "Remove member");
+    else if (kind === "handover") openEditor(intent, `Make ${name} the family owner?`, `${name} will own this family: see every section, choose managers, and be the only one who can hand it over again. You stay in the family as a manager. Your Only me entries stay yours. You cannot undo this yourself.`, "Make owner");
     else if (kind === "admin") { intent.isAdmin = button.dataset.admin === "1"; openEditor(intent, intent.isAdmin ? `Make ${name} a manager?` : `Remove manager access for ${name}?`, intent.isAdmin ? "Family managers can approve members, manage section access and edit family settings. Only the owner appoints managers." : "Their saved section permissions will apply again. They remain a family member.", intent.isAdmin ? "Grant admin access" : "Remove manager access"); }
   });
   render();

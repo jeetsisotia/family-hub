@@ -726,6 +726,43 @@ def private_recently_deleted(c):
             c.rest("DELETE", f"users/{UID}/{col}/{i}"); c.rest("DELETE", f"users/{UID}/deleted/{col}__{i}")
 
 
+def family_handover(c):
+    """The owner gives the family to another member: refused for someone still waiting, done after the typed word, in the test database."""
+    fam, cards = f"families/{FAMILY}", f"families/{FAMILY}/members"
+    card = lambda uid, **more: {"uid": uid, "familyId": FAMILY, "name": uid.title(), "role": "ADULT", "status": "ACTIVE", "isAdmin": False, **more}
+    member = lambda uid: next((d for d in c.db_path(cards) if d["_id"] == uid), {})
+    owner = lambda: next((d for d in c.db_path("families") if d["_id"] == FAMILY), {}).get("ownerUid")
+
+    def ask(name):
+        c.launch("family_tab", extra=AUTH)
+        c.tap_scrolling(f"Options for {name}", wait=2); c.tap("Make family owner…", exact=True, wait=2)
+        c.expect(f"Make {name} the family owner?", wait=5)
+
+    try:
+        for path, fields in ((fam, {"id": FAMILY, "name": "Demo Family", "ownerUid": UID}), (f"{cards}/{UID}", card(UID, role="OWNER")),
+                             (f"{cards}/asha", card("asha", canEditFinance=False)), (f"{cards}/ravi", card("ravi", status="PENDING_APPROVAL"))):
+            if c.rest("PATCH", path, fields) != 200:
+                raise Fail("harness: could not seed the family")
+        ask("Asha"); c.tap("Make owner", exact=True, wait=3)
+        if owner() != UID:
+            raise Fail("the family was handed over without the typed word")
+        c.step("nothing happens without the typed word")
+        ask("Ravi"); c.fill("Type HAND OVER", "HAND OVER"); c.tap("Make owner", exact=True, wait=4)
+        if owner() != UID or member("ravi").get("role") != "ADULT" or member(UID).get("role") != "OWNER":
+            raise Fail("handed over to someone who still waits for approval")
+        c.step("refused for a member whose stored card still waits for approval")
+        ask("Asha"); c.fill("Type HAND OVER", "hand over"); c.snap("hand over question"); c.tap("Make owner", exact=True, wait=2)
+        wait_until(lambda: owner() == "asha", 20, "the family was not handed over", c)
+        me, asha = member(UID), member("asha")
+        if me.get("role") != "ADULT" or me.get("isAdmin") not in (True, "true") or asha.get("role") != "OWNER" or asha.get("canEditFinance") not in (True, "true"):
+            raise Fail(f"the member cards are wrong after the hand-over: {me} {asha}")
+        c.step("handed over: Asha owns the family, the former owner is a manager")
+    finally:
+        for uid in (UID, "asha", "ravi"):
+            c.rest("DELETE", f"{cards}/{uid}")
+        c.rest("DELETE", fam)
+
+
 def finance_view_only(c):
     """Permissions: view-only Family Finance cannot be changed; saving a Personal entry is allowed."""
     # DemoStore populates both scopes when launched against an empty emulator database. A cold
@@ -3126,6 +3163,7 @@ FIXTURES = [
     ("fixture_own_food_and_best", "Health", own_food_and_best),
     ("fixture_gym_kept", "Health", gym_kept),
     ("fixture_private_recently_deleted", "Life", private_recently_deleted),
+    ("fixture_family_handover", "Family", family_handover),
     ("fixture_restore_same", "Life", restore_fixture("same")),
     ("fixture_restore_same_v4", "Life", restore_fixture("same_v4")),
     ("fixture_restore_other_family", "Life", restore_fixture("other")),

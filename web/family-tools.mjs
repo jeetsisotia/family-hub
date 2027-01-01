@@ -108,6 +108,9 @@ function snapshotData(snapshot) {
   if (snapshot.metadata?.fromCache || snapshot.metadata?.hasPendingWrites) fail("The server has not confirmed this document yet. Try again when online.");
   return snapshot.exists() ? snapshot.data() : null;
 }
+/** Typed by the person, because only the new owner could undo a hand-over. */
+export const HANDOVER_WORD = "HAND OVER";
+export const handoverConfirmed = (typed) => String(typed ?? "").trim().replace(/\s+/g, " ").toUpperCase() === HANDOVER_WORD;
 function randomCode() {
   const bytes = new Uint8Array(4); globalThis.crypto.getRandomValues(bytes);
   return "FH-" + [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("").toUpperCase();
@@ -212,7 +215,7 @@ export function createFamilyService({ db, firestore, getState, captureScope, ass
         }
         if (member) {
           const family = familyIdentity(await read(tx, ref("families", id)), id);
-          if (family.ownerUid === uid) fail("The owner must hand over ownership in the Android app before leaving this family.");
+          if (family.ownerUid === uid) fail("The owner must hand over the family to another member before leaving it.");
         }
         const remaining = ids.filter((entry) => entry !== id);
         const activeFamilyId = profile.activeFamilyId && profile.activeFamilyId !== id ? profile.activeFamilyId : remaining[0] || "";
@@ -264,11 +267,11 @@ export function createFamilyService({ db, firestore, getState, captureScope, ass
       return { result: failed ? `Profile saved. Up to ${failed} family cards could not update; save again when they are available.`
         : `Profile saved${updated ? ` and updated on ${updated} family member card${updated === 1 ? "" : "s"}` : ""}.`, partial: failed > 0 };
     }
-    if (!["approve", "remove", "access", "admin", "budget", "ensureInvite"].includes(intent.kind)) fail("This family action is not supported.");
+    if (!["approve", "remove", "access", "admin", "handover", "budget", "ensureInvite"].includes(intent.kind)) fail("This family action is not supported.");
     const id = familyIdentifier(intent.familyId);
     if (id !== state.familyId) fail("Open that family before changing its settings or members.");
     const familyRef = ref("families", id), meRef = ref("families", id, "members", uid);
-    const targetUid = ["approve", "remove", "access", "admin"].includes(intent.kind) ? familyIdentifier(intent.memberUid, "Member") : null;
+    const targetUid = ["approve", "remove", "access", "admin", "handover"].includes(intent.kind) ? familyIdentifier(intent.memberUid, "Member") : null;
     const candidate = intent.kind === "ensureInvite" ? inviteCode(makeCode()) : null;
     return runTransaction(db, async (tx) => {
       const [family, me, target] = await Promise.all([read(tx, familyRef), read(tx, meRef), targetUid ? read(tx, ref("families", id, "members", targetUid)) : null]);
@@ -290,6 +293,18 @@ export function createFamilyService({ db, firestore, getState, captureScope, ass
       const member = memberIdentity(target, targetUid, id);
       if (targetUid === uid || targetUid === family.ownerUid) fail("You cannot change yourself or the family owner with this action.");
       const targetRef = ref("families", id, "members", targetUid);
+      // The same rules as Handover.kt on Android: one transaction, and the former owner stays as a manager.
+      if (intent.kind === "handover") {
+        if (!authority.owner) fail("Only the family owner can hand over the family.");
+        if (!handoverConfirmed(intent.confirm)) fail(`Type ${HANDOVER_WORD} to confirm.`);
+        if (member.status !== "ACTIVE") fail("Approve this person before handing over the family.");
+        if (member.child === true || member.role === "CHILD") fail("A child cannot be the family owner.");
+        check(scope, uid);
+        tx.update(familyRef, { ownerUid: targetUid, ...stamp(uid) });
+        tx.update(meRef, { role: "ADULT", isAdmin: true, ...stamp(uid) });
+        tx.update(targetRef, { role: "OWNER", canViewPrivateDocs: true, ...memberAccessFields({}), ...stamp(uid) });
+        return { result: `${member.name || "This member"} is now the family owner. You are a family manager.` };
+      }
       if (intent.kind === "admin") {
         if (!authority.owner) fail("Only the family owner can appoint or remove managers.");
         if (member.status !== "ACTIVE" || typeof intent.isAdmin !== "boolean") fail("Only an approved member can become a manager.");
