@@ -320,12 +320,15 @@ function turned93(video,clip){
   editorCore.drawOriented93(g,video,w,h,clip.orient,{x:0,y:0,width,height},{left:0,top:0,width,height});
   return Object.assign(c,{videoWidth:width,videoHeight:height,currentTime:video.currentTime,readyState:video.readyState,seeking:video.seeking,paused:video.paused,from93:video});
 }
+// Such letters look in the saved video as in the preview only on the same kind of canvas.
+// A canvas keeps the kind it is first asked for.
+function inMemory140(clips){return !canColour&&editorCore.outlineShadow140?.(clips)===true;}
 function drawFrame(video,dest,clip,transition=null,skipDissolve=false) {
   if(video.readyState<2||video.seeking)return false;
   // Asked before a copy takes the player's place.
   const live=dest===canvas&&video===player;
   if(typeof turned93==='function')video=turned93(video,clip);
-  const ctx=dest===canvas?dest.getContext('2d',{willReadFrequently:true}):dest.getContext('2d'); if(!ctx)throw new Error('Canvas rendering unavailable.');
+  const ctx=dest===canvas||typeof inMemory140==='function'&&inMemory140([clip])?dest.getContext('2d',{willReadFrequently:true}):dest.getContext('2d'); if(!ctx)throw new Error('Canvas rendering unavailable.');
   ctx.save();
   try{
     ctx.fillStyle='#000';ctx.fillRect(0,0,dest.width,dest.height);
@@ -4952,7 +4955,7 @@ async function recordClip(plan,mime,signal,onProgress){
 // Experimental sequence renderer. A single audio destination spans encoder
 // pauses; each segment starts the corresponding slice of the same offline mix.
 async function recordSequence(plan,mime,signal,onProgress){
-  const out=document.createElement('canvas');
+  const out=document.createElement('canvas');if(typeof inMemory140==='function'&&inMemory140(plan.segments.map(s=>s.clip)))out.getContext('2d',{willReadFrequently:true});
   const Audio=window.AudioContext||window.webkitAudioContext;const audio=new Audio();
   let transition=null,video=null,stream=null,recorder=null,mediaNode=null,gain=null,automation=null,nativePan=null,nativeProcessing=null,dest=null,mixOutput=null,animation=0,mixedNode=null,mixClock=null,mixedBuffer=null,nativeMix=null;
   const chunks=[];let timeout,finishPlayback=null,recordingError=null,acceptingChunks=true,drawCount=0,disk=null,diskTransferred=false,captureMs=0,startupMs=0,verifying=false;
@@ -5340,7 +5343,7 @@ async function recordExact97(plan,mime,signal,onProgress,report){
   const mod=await import('./video-offline-export.mjs'),out=document.createElement('canvas');out.width=plan.width;out.height=plan.height;
   // Light changes read every picture back. Safari's engine is faster when the
   // picture stays in memory, as in the preview; Chrome is not.
-  if(plan.light95&&!canColour)out.getContext('2d',{willReadFrequently:true});
+  if(plan.light95&&!canColour||typeof inMemory140==='function'&&inMemory140(plan.segments?.map(s=>s.clip)??[plan.clip]))out.getContext('2d',{willReadFrequently:true});
   let video=null,index=-1,transition=null,disk=null,kept=false,times=null,reader=null,checked=null;const files=new Map(),known=new Map(),back=plan.reverse93?{shown:null}:null;exportExact92=true;
   const close=()=>{
     const oldReader=reader,oldTransition=transition,oldVideo=video;
