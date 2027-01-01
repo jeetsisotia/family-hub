@@ -430,15 +430,3 @@ html[data-studio=new][data-one121=more] .rounds121,html[data-studio=new]:not([da
 [data-studio=new] #export-panel progress{width:100%;height:14px;}[data-studio=new] #export-panel:not([hidden]){display:block;padding:12px 0;}[data-studio=new] #cancel{width:100%;margin-top:12px;}
 [data-studio=new] #result #download{display:flex;align-items:center;justify-content:center;width:100%;min-height:52px;font-size:17px;box-sizing:border-box;}[data-studio=new] #result #share:not([hidden]){width:100%;margin-top:8px;}[data-studio=new] #more144{margin-top:10px;}
 html:not([data-studio=new]) :is(#saving144,#ready144,#short144,#stay144){display:none;}
-
-/* W145: simpler pages */
-[data-studio=new] .chips91 button[hidden]{display:none;}
-[data-studio=new] #advanced145{border-style:dashed;}
-[data-studio=new] #pace145{display:grid;grid-template-columns:repeat(4,1fr);}
-html:not([data-studio=new]) #pace145{display:none;}
-[data-studio=new] .workspace input[type=file]{font-size:13px;color:var(--muted);min-height:44px;padding:0;}
-[data-studio=new] .workspace input[type=file]::file-selector-button{min-height:44px;margin-right:10px;padding:0 16px;border:1px solid var(--border);border-radius:12px;background:var(--panel);color:inherit;font:600 14px/1 inherit;font-family:inherit;}
-[data-studio=new] .workspace input[type=search]{width:100%;min-height:44px;box-sizing:border-box;padding:0 14px;border:1px solid var(--border);border-radius:12px;background:var(--panel);color:#fff;font:inherit;font-size:16px;}
-[data-studio=new] #audioPanel:not(:has(#audioTracks>*)) .audio-meters{display:none;}
-[data-studio=new] #pace145{gap:6px;margin:4px 0 8px;}
-[data-studio=new] #voicePanel118 button:first-of-type{width:100%;min-height:52px;background:var(--fill);border-color:var(--accent);color:#fff;font-size:16px;margin:8px 0;}

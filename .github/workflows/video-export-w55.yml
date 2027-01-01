@@ -54,7 +54,7 @@ jobs:
       max-parallel: 8
       matrix:
         include:
-          - {group: timeline, os: macos-26-intel, case: '8'}
+          - {group: timeline, os: macos-26-intel, case: 'long', engine: webkit}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -123,7 +123,7 @@ jobs:
         run: npx playwright install --with-deps ${{ matrix.engine || 'chromium webkit' }}
       - if: runner.os == 'macOS'
         run: npx playwright install ${{ matrix.engine || 'chromium webkit' }}
-      - run: node tools/web-test/video-browser-matrix-w68.mjs "${{ matrix.group }}" "${{ matrix.case }}" "${{ matrix.engine }}"
+      - run: LONG_SECONDS=600 VIDEO_ENGINE=webkit node tools/web-test/browser-video-studio-long-w142.mjs
         env:
           # Headed Chrome never finished even the first case on the hosted
           # Intel VM. Restore the executable headless mode; the synthetic

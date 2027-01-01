@@ -129,18 +129,6 @@ async function loadLocal(video,url,source,signal){
   if(video.error||!matchingMetadata83(video,source)||
      !video.paused||!video.muted)throw new Error('Auto Edit source metadata no longer matches the project (expected '+source.duration.toFixed(6)+' s, '+source.width+' × '+source.height+'; decoded '+Number(video.duration).toFixed(6)+' s, '+video.videoWidth+' × '+video.videoHeight+'; paused '+video.paused+', muted '+video.muted+').');
 }
-// W145: a busy browser says "seeked" while it still shows the picture from before, and a cut
-// then lands half a second off. Wait for the picture itself, a moment at most; a browser that
-// does not report pictures here is asked twice and then left alone.
-const pictures145=new WeakMap();
-function picture145(video,target){
-  const seen=pictures145.get(video)??{missed:0};pictures145.set(video,seen);
-  if(typeof video.requestVideoFrameCallback!=='function'||seen.missed>1)return {wait:async()=>{},stop(){}};
-  let id=0,here=false,go=null,timer;
-  const ask=()=>{id=video.requestVideoFrameCallback((now,info)=>{if(Math.abs((info?.mediaTime??target)-target)<=.15){here=true;go?.();}else ask();});};ask();
-  return {wait:()=>new Promise(done=>{go=()=>{clearTimeout(timer);seen.missed=here?0:seen.missed+1;done();};if(here)go();else timer=setTimeout(go,400);}),
-    stop(){clearTimeout(timer);try{video.cancelVideoFrameCallback?.(id);}catch{}}};
-}
 async function seekLocal(video,target,clip,previous,signal){
   checkSignal(signal);
   if(target>=video.duration)throw new Error('Auto Edit sample is outside decoded video.');
@@ -153,11 +141,10 @@ async function seekLocal(video,target,clip,previous,signal){
   for(let attempt=0;attempt<2;attempt++){
     const mustSeek=video.currentTime!==target||video.seeking;
     let seeked=!mustSeek;
-    const picture=mustSeek?picture145(video,target):null;
-    try{await mediaWait(video,['seeked','loadeddata','canplay'],event=>{
+    await mediaWait(video,['seeked','loadeddata','canplay'],event=>{
       if(event?.type==='seeked'&&!video.seeking)seeked=true;
       return seeked&&!video.seeking&&video.readyState>=2;
-    },mustSeek?()=>{video.currentTime=target;}:null,signal,'Auto Edit frame seek timed out.');await picture?.wait();}finally{picture?.stop();}
+    },mustSeek?()=>{video.currentTime=target;}:null,signal,'Auto Edit frame seek timed out.');
     checkSignal(signal);
     const time=video.currentTime;
     const validDecoder=!video.error&&matchingMetadata83(video,clip.source)&&video.paused&&video.muted&&!video.seeking&&video.readyState>=2;
