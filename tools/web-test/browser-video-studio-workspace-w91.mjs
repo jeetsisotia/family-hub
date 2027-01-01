@@ -182,10 +182,12 @@ try{
     await range.press('ArrowRight');await page.waitForFunction(()=>document.querySelector('#shadowsValue').textContent==='1');
     await range.press('ArrowLeft');await page.waitForFunction(()=>document.querySelector('#shadowsValue').textContent==='0');
     const box=await range.boundingBox();assert.ok(box,'visible slider');
+    // Where a graphics chip draws the colours the picture stays larger (W144): 640 under a slider, 960 while playing.
+    const chip=await page.evaluate(()=>{const gl=document.createElement('canvas').getContext('webgl');return (gl?.getShaderPrecisionFormat(gl.FRAGMENT_SHADER,gl.HIGH_FLOAT)?.precision??0)>=23;});
     await page.mouse.move(box.x+box.width*.5,box.y+box.height*.5);await page.mouse.down();
     try{
       await page.mouse.move(box.x+box.width*.85,box.y+box.height*.5,{steps:5});
-      await page.waitForFunction(()=>Number(document.querySelector('#shadowsValue').textContent)>20&&Math.max(document.querySelector('#preview').width,document.querySelector('#preview').height)<=480);
+      await page.waitForFunction(most=>Number(document.querySelector('#shadowsValue').textContent)>20&&Math.max(document.querySelector('#preview').width,document.querySelector('#preview').height)<=most,chip?640:480);
       assert.equal(await range.evaluate(e=>getComputedStyle(e).touchAction),'pan-y','vertical swipe can scroll the pane');
     }finally{await page.mouse.up();}
     await page.waitForFunction(()=>Number(document.querySelector('#shadowsValue').textContent)>20);
@@ -214,7 +216,7 @@ try{
     // One slow drawing, as on a machine that is busy for a moment: the picture still gets sharp by itself.
     await page.evaluate(()=>{const P=CanvasRenderingContext2D.prototype,d=P.drawImage;window.slow138=0;P.drawImage=function(...x){if(!window.slow138&&this.canvas.id==='preview'&&this.canvas.height>640){window.slow138=1;const t=performance.now();while(performance.now()-t<300);P.drawImage=d;}return d.apply(this,x);};});
     await page.setViewportSize({width:430,height:700});await page.waitForTimeout(600);await page.setViewportSize({width:430,height:740});await page.waitForTimeout(700);assert.equal(await page.evaluate(()=>window.slow138),1,'nothing was drawn slowly');
-    const still=await sharp();await page.evaluate(()=>document.querySelector('#play').click());await page.waitForTimeout(400);const moving=await at();assert.ok(moving.picture<=640&&moving.picture<still.picture,'plays with the light picture: '+JSON.stringify([still,moving]));
+    const still=await sharp();await page.evaluate(()=>document.querySelector('#play').click());await page.waitForTimeout(400);const moving=await at();assert.ok(moving.picture<=(await page.evaluate(()=>{const gl=document.createElement('canvas').getContext('webgl');return (gl?.getShaderPrecisionFormat(gl.FRAGMENT_SHADER,gl.HIGH_FLOAT)?.precision??0)>=23;})?960:640)&&moving.picture<still.picture,'plays with the light picture: '+JSON.stringify([still,moving]));
     await page.evaluate(()=>document.querySelector('#play').click());await sharp();
     // The sharp picture is a drawn one, not an empty canvas.
     assert.ok(await page.evaluate(()=>{const c=document.querySelector('#preview'),d=c.getContext('2d').getImageData(0,c.height/2|0,c.width,1).data;return d.some((v,i)=>i%4!==3&&v>60);}),'the sharp picture is empty');
