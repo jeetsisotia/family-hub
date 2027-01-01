@@ -33,5 +33,5 @@ test('the button is on the export screen and does not touch the edit',async()=>{
  const html=await readFile(new URL('../../web/video-studio.html',import.meta.url),'utf8'),studio=await readFile(new URL('../../web/video-studio.mjs',import.meta.url),'utf8');
  assert.match(html,/id="exportAudio120" type="button">Save only the sound \(M4A\)</);
  const body=studio.slice(studio.indexOf("$('exportAudio120').onclick="),studio.indexOf("$('cancel').onclick=()=>exportAbort"));assert.ok(body.length>500);assert.doesNotMatch(body,/commit\(|fetch\(/);
- for(const step of ['verifySound92','verifySoundFile120'])assert.ok(body.indexOf(step)>0&&body.indexOf(step)<body.indexOf('showResult('),step+' comes before the file is offered');
+ for(const step of ['encodeSound144','verifySoundFile120'])assert.ok(body.indexOf(step)>0&&body.indexOf(step)<body.indexOf('showResult('),step+' comes before the file is offered');
 });

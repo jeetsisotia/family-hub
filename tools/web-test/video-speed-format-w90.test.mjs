@@ -45,7 +45,7 @@ test('W98 the note about a less common format appears before saving, only when i
  const make=(window,choice,format='auto')=>{const note={hidden:true},asks=[];const ctx=vm.createContext({window,$:id=>id==='formatNote98'?note:{value:format},exportChoice:()=>{asks.push(1);return choice;}});vm.runInContext(part,ctx);return {note,ctx,run:async()=>{ctx.syncFormatNote98(choice);assert.equal(note.hidden,true,'never before the answer');await new Promise(r=>setTimeout(r,5));ctx.syncFormatNote98(choice);return note.hidden;}};};
  const E=ok=>({isConfigSupported:async()=>({supported:ok})}),recorder=ok=>({isTypeSupported:()=>ok}),clip={mode:'sequence'};
  assert.equal(await make({MediaRecorder:recorder(false),VideoEncoder:E(false),AudioEncoder:E(false)},clip).run(),false);
- assert.equal(await make({MediaRecorder:recorder(false),VideoEncoder:E(true),AudioEncoder:E(false)},clip).run(),false,'H.264 without AAC');
+ assert.equal(await make({MediaRecorder:recorder(false),VideoEncoder:E(true),AudioEncoder:E(false)},clip).run(),true,'H.264 without AAC: the sound comes from video-aac.mjs (W144)');
  assert.equal(await make({},clip).run(),false);
  assert.equal(await make({MediaRecorder:recorder(true)},clip).run(),true);
  assert.equal(await make({MediaRecorder:recorder(false),VideoEncoder:E(true),AudioEncoder:E(true)},clip).run(),true);
