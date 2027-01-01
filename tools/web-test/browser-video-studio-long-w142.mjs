@@ -25,9 +25,9 @@ const tone=(file,hz)=>{const raw=run('ffmpeg',['-nostdin','-loglevel','error','-
 run('ffmpeg',['-nostdin','-loglevel','error','-y','-f','lavfi','-i','sine=3000:r=44100:d='+SONG,'-af','volume=2','-ac','2','-c:a','libmp3lame',f('song.mp3')]);
 try{
  await new Promise((ok,no)=>{server.once('error',no);server.listen(0,'127.0.0.1',ok);});const url='http://127.0.0.1:'+server.address().port+'/video-studio.html?studio=new',before=clicks(f('long.mp4'));
- for(const [name,engine] of selectedEngines([['Chromium',chromium],['WebKit',webkit]])){const browser=await engine.launch({headless:process.env.VIDEO_NATIVE_HEADED!=='1'});let step='open';
+ for(const [name,engine] of selectedEngines([['Chromium',chromium],['WebKit',webkit]])){/* Safari gives a private window no storage of its own, so a normal profile. */const browser=await engine.launchPersistentContext(f('profile-'+name),{headless:process.env.VIDEO_NATIVE_HEADED!=='1',viewport:{width:390,height:844},acceptDownloads:true});let step='open';
   try{
-   const page=await (await browser.newContext({viewport:{width:390,height:844},acceptDownloads:true})).newPage(),errors=[];page.setDefaultTimeout(30000);page.on('pageerror',e=>errors.push(step+': '+e.message));
+   const page=await browser.newPage(),errors=[];page.setDefaultTimeout(30000);page.on('pageerror',e=>errors.push(step+': '+e.message));
    await page.goto(url);await page.waitForSelector('#stage91');await page.setInputFiles('#files',f('long.mp4'));await page.waitForFunction(()=>!document.querySelector('#play').disabled);
    await page.evaluate(()=>{const e=document.querySelector('#exportProfile');e.value='compact';e.dispatchEvent(new Event('change',{bubbles:true}));});await page.locator('#openExport91').click();step='offered';
    const off=await page.waitForFunction(()=>!document.querySelector('#export').disabled,null,{timeout:6000}).then(()=>'',()=>page.locator('#exportHint').textContent());
