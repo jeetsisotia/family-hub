@@ -42,6 +42,7 @@ import { announce as pushAnnounce } from "./push.mjs";
 import { PROVIDERS, compatBody, compatChunkText, acceptsAttachment, isProvider } from "./ai-providers.mjs";
 import { parseSse, chunkText, groundingSources, searched as gSearched, safeSourceUrl, attachmentProblem, attachmentName, inlinePart } from "./ai-stream.mjs";
 import { buildTimeline, filterTimeline, KINDS as TIMELINE_KINDS } from "./family-timeline.mjs";
+import { isRepeating, shownReminder, tickFields } from "./reminder-days.mjs";
 import { REPEATS, nextOccurrence, occurrencesBetween, monthGrid, eventFromForm, normRepeat, occasionsFromItems } from "./calendar-events.mjs";
 import { cabLink, mapsLink, hotelLink, CAB_SERVICES } from "./cab-links.mjs";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
@@ -1075,7 +1076,7 @@ function doRender() {
   const spent = spentOf(thisMonth);
   const income = incomeOf(thisMonth);
   const fam = S.families.find((x) => x.id === S.familyId) || {};
-  const rems = remindersList();
+  const rems = remindersShown();
   renderAttention(rems);
   const due = rems.filter((r) => !r.done && num(r.dateMillis) < Date.now() + DAY).length;
 
@@ -1589,6 +1590,8 @@ $("chatForm").addEventListener("submit", async (e) => {
   }
 });
 
+// As shown: a repeating reminder stands on its next day. Writes use the saved record (remindersList).
+function remindersShown(now = Date.now()) { return remindersList().map((r) => shownReminder(r, now)).sort((a, b) => num(a.dateMillis) - num(b.dateMillis)); }
 function remindersList() { return itemsOf(["reminder"]).sort((a, b) => num(a.dateMillis) - num(b.dateMillis)); }
 function renderPlan(rems) {
   // Grouped like the phone: Overdue · Due today · Upcoming · Snoozed · Done (archived ones are hidden).
@@ -1598,7 +1601,7 @@ function renderPlan(rems) {
   const open = live.filter((r) => !r.done && !(num(r.snoozedUntil) > now));
   const groups = [["Overdue", open.filter((r) => num(r.dateMillis) < t0)], ["Due today", open.filter((r) => num(r.dateMillis) >= t0 && num(r.dateMillis) < t1)],
     ["Upcoming", open.filter((r) => num(r.dateMillis) >= t1)], ["Snoozed", snoozed], ["Done", live.filter((r) => r.done).slice(-10).reverse()]];
-  const li = (r, late) => `<li class="${r.done ? "done" : ""}"><label class="check"><input type="checkbox" data-rem="${esc(r.id)}" data-priv="${r._private ? 1 : 0}" ${r.done ? "checked" : ""}> <span><b>${esc(r.title)}</b><div class="small ${late ? "warn" : "muted"}">${fmtDate(num(r.dateMillis))}${r.time ? " · " + esc(r.time) : " · All day"}${r.repeat && r.repeat !== "None" ? " · " + esc(r.repeat) : ""}${r.category ? " · " + esc(r.category) : ""}${r._private ? " · Only me" : ""}</div></span></label></li>`;
+  const li = (r, late) => `<li class="${r.done ? "done" : ""}"><label class="check"><input type="checkbox" data-rem="${esc(r.id)}" data-priv="${r._private ? 1 : 0}" ${r.done || r.ticked ? "checked" : ""} ${r.ended ? "disabled" : ""}> <span><b>${esc(r.title)}</b><div class="small ${late ? "warn" : "muted"}">${r.ended ? "Ended" : (r.ticked ? "Done, next " : "") + fmtDate(num(r.dateMillis))}${r.time ? " · " + esc(r.time) : " · All day"}${r.repeat && r.repeat !== "None" ? " · " + esc(r.repeat) : ""}${r.category ? " · " + esc(r.category) : ""}${r._private ? " · Only me" : ""}</div></span></label></li>`;
   $("remList").innerHTML = groups.filter(([, l]) => l.length).map(([h, l]) => `<li class="group-h small muted">${h} (${l.length})</li>` + l.map((r) => li(r, h === "Overdue")).join("")).join("")
     || `<li class="muted">No reminders.</li>`;
   renderCalendar();
@@ -1608,7 +1611,10 @@ $("remList").addEventListener("change", async (e) => {
   const id = e.target.dataset.rem; if (!id) return;
   vibrate();
   const ref = e.target.dataset.priv === "1" ? doc(db, "users", S.user.uid, "items", id) : doc(db, "families", S.familyId, "items", id);
-  try { await updateDoc(ref, { done: e.target.checked, updatedAt: Date.now() }); } catch (err) { toast("Could not update: " + err.code); }
+  // A repeating reminder goes on: only the day shown is finished, as on the phone.
+  const saved = remindersList().find((r) => r.id === id && !!r._private === (e.target.dataset.priv === "1"));
+  const fields = tickFields(saved || {}, e.target.checked); if (!fields) return;
+  try { await updateDoc(ref, fields); } catch (err) { toast("Could not update: " + err.code); }
 });
 $("remForm").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -3800,7 +3806,7 @@ setInterval(() => {
   if (!S.user || !("Notification" in window) || Notification.permission !== "granted") return;
   const now = Date.now();
   void showMorningBrief(now);
-  for (const r of remindersList()) {
+  for (const r of remindersShown(now)) {
     const at = reminderAt(r); if (r.done || at == null || notified.has(r.id + at)) continue;
     if (at <= now && at > now - 120000) { notified.add(r.id + at); try { new Notification("SARAH AI reminder", { body: r.title, icon: "icon-192.png", tag: r.id }); } catch (err) {} }
   }
@@ -4296,7 +4302,7 @@ function context() {
   const spent = spentOf(m);
   const cats = byCategory(m.filter(isSpend)).map(([k, v]) => `${k} ${inr(v)}`).join(", ");
   const recent = ex.slice(0, 25).map((r) => `${fmtDate(num(r.dateMillis))} ${T(r) === "INCOME" ? "+" : isMove(r) ? "move " : "-"}${Math.round(num(r.amountInr))} ${r.title} [${r.category}; ${sourceOf(r)}]`).join("\n");
-  const rem = remindersList().filter((r) => !r.done).slice(0, 15).map((r) => `${fmtDate(num(r.dateMillis))} ${r.time || ""} ${r.title}`).join("\n");
+  const rem = remindersShown().filter((r) => !r.done).slice(0, 15).map((r) => `${fmtDate(num(r.dateMillis))} ${r.time || ""} ${r.title}`).join("\n");
   return `Today ${new Date().toDateString()}. Currency INR.\nThis month spent ${inr(spent)}. By category: ${cats}.\nRecent transactions:\n${recent}\nOpen reminders:\n${rem}`;
 }
 function localAnswer(q) {
@@ -4307,7 +4313,7 @@ function localAnswer(q) {
     return `This month you have spent ${inr(tot)} across ${m.length} entries. Top: ${byCategory(m).slice(0, 3).map(([k, v]) => `${k} ${inr(v)}`).join(", ") || "none"}.`;
   }
   if (/remind|due|today/.test(s)) {
-    const r = remindersList().filter((x) => !x.done).slice(0, 5);
+    const r = remindersShown().filter((x) => !x.done).slice(0, 5);
     return r.length ? "Next reminders: " + r.map((x) => `${x.title} (${fmtDate(num(x.dateMillis))}${x.time ? " " + x.time : ""})`).join("; ") : "No open reminders.";
   }
   return "";
@@ -4346,6 +4352,11 @@ function gatewaySelect(a, rems, now) {
     return dateOk && (!a.kw.length || a.kw.some((k) => t.includes(k) || (k === "bill" && /\b(emi|card|electricity|recharge|rent|premium|insurance|due)\b/.test(t))));
   });
 }
+// "Done" for a whole list would end repeating reminders for good, so they are left out; their day counts as passed only when it is over.
+function gatewayReminders(a) {
+  return remindersShown().filter((r) => a.verb !== "done" || !r.done && !isRepeating(r))
+    .map((r) => isRepeating(r) && !r.done ? { ...r, dateMillis: new Date(num(r.dateMillis)).setHours(23, 59, 59, 999) } : r);
+}
 async function gatewayRun(q) {
   const session = accountSession.capture(), familyId = S.familyId;
   if (!accountSession.isCurrent(session)) return null;
@@ -4353,7 +4364,7 @@ async function gatewayRun(q) {
   if (clarification) return clarification;
   const a = gatewayParse(q); if (!a) return null;
   if (a.older == null && !a.overdue && !a.all) return "Which reminders? Say for example \"older than a week\", \"overdue\" or \"all card reminders\". Nothing has been changed.";
-  const picked = gatewaySelect(a, remindersList().filter((r) => a.verb !== "done" || !r.done), Date.now());
+  const picked = gatewaySelect(a, gatewayReminders(a), Date.now());
   const what = (a.kw.length ? a.kw.join(" / ") + " " : "") + "reminders" + (a.older != null ? ` dated more than ${a.older} day(s) ago` : a.overdue ? " whose date has passed" : "");
   if (!picked.length) return `I found no ${what}. Nothing was changed.`;
   const list = picked.slice(0, 12).map((r) => `• ${r.title || "Reminder"} (${fmtDate(num(r.dateMillis))})`).join("\n") + (picked.length > 12 ? `\n…and ${picked.length - 12} more.` : "");
@@ -5572,6 +5583,7 @@ function openRecord(type, rec, suggestion = null) {
   $("recPrivate").checked = !!selectedPrivate;
   $("recDelete").classList.toggle("hidden", !rec); $("recDelete").textContent = "Delete"; delete $("recDelete").dataset.armed;
   $("recExtra").innerHTML = suggestion ? `<p class="small muted">Saving will add this ${type} to ${suggestion._private ? "Only me" : "Family"}.</p>`
+    : rec && sp.snooze && isRepeating(rec) ? `<p class="small muted">This reminder repeats. To change or skip one day, tap it in the phone app. Changes here are for all days.</p>`
     : rec && sp.snooze ? `<span class="small muted">Snooze:</span><button class="btn" type="button" data-snz="1h">1 hour</button><button class="btn" type="button" data-snz="tom">Tomorrow 9 am</button><button class="btn" type="button" data-snz="wk">Next week</button>` : "";
   if (type === "food" && !rec) mountFoodBarcode($("recFields"), { changed: updateRecordFields });
   updateRecordFields(); $("recDialog").showModal();
