@@ -65,7 +65,7 @@ test('W87 a long disk export re-renders to the same disk path with its own limit
  assert.equal(plan.stream54,true);for(const k of ['width','height','fps','videoBitrate','audioBitrate','duration','stream54'])assert.equal(out[k],plan[k],k);
  assert.equal(out.offline52,true);assert.equal(out.offlineAudio53,true);assert.equal(out.duration,75);
  assert.throws(()=>m.timingFallbackPlan82(long,{...plan,duration:76}));
- const mute=m.addClip(m.newProject(),source('q',181),'q');assert.throws(()=>m.longSequenceExportPlan54(mute));
+ const far=m.addClip(m.newProject(),source('q',601),'q');assert.throws(()=>m.longSequenceExportPlan54(far));
 });
 test('W87 only an automatic format may change when the first choice has no exact encoder',async()=>{
  const p=two(),run=async(format,mime,available)=>{

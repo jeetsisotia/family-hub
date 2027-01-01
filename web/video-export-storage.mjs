@@ -1,6 +1,6 @@
 // W54: temporary origin-private disk spool. No data leaves this origin.
 // An exclusive Web Lock protects the file until its verified download is discarded.
-export const EXPORT54_STORAGE=Object.freeze({bytes:256*1024*1024,pendingBytes:8*1024*1024,pendingChunks:32});
+export const EXPORT54_STORAGE=Object.freeze({bytes:1024*1024*1024,pendingBytes:8*1024*1024,pendingChunks:32});
 const LOCK='sarah-video-export54',DIRECTORY='sarah-video-export54',FILENAME='recording.tmp';
 const cancelled=()=>new DOMException('Export cancelled.','AbortError');
 const check=signal=>{if(signal?.aborted)throw cancelled();};
@@ -79,9 +79,12 @@ export class ChunkSpool54{
     return this.disposal;
   }
 }
-export async function openDiskExport54({limit,signal,onError,nav=globalThis.navigator}={}){
+export async function openDiskExport54({limit,signal,onError,need=0,nav=globalThis.navigator}={}){
   check(signal);if(!diskExportSupported54(nav))throw new Error('Disk-backed export requires local private storage and Web Locks.');
   if(!Number.isSafeInteger(limit)||limit<1||limit>EXPORT54_STORAGE.bytes)throw new Error('Invalid disk export budget.');
+  // W142: said before minutes of work, not after. A browser that does not tell its space goes on.
+  const room=need>0?await waitForStorage54(Promise.resolve(nav.storage.estimate?.()).catch(()=>null),signal,5000).catch(e=>{check(signal);return null;}):null,free=room&&Number.isFinite(room.quota)&&Number.isFinite(room.usage)?room.quota-room.usage:Infinity;
+  if(free<need)throw new Error('This video needs about '+Math.ceil(need/1048576)+' MB of free space for saving; the browser has '+Math.max(0,Math.floor(free/1048576))+' MB. Delete old projects, or choose a smaller size. No file was saved.');
   let ready,failed,unlock;
   const opened=new Promise((resolve,reject)=>{ready=resolve;failed=reject;});
   const hold=new Promise(resolve=>{unlock=resolve;});

@@ -349,7 +349,7 @@ export async function finalizeRecordedWebm82(blob,duration,{signal}={}){
 
 // Explicit preset only: never automatically change format, FPS, or audio.
 export function compatibilityPreset55({duration,recording,disk,offlineAudioFormat=null}){
-  if(!Number.isFinite(duration)||duration<1||duration>180)return null;
+  if(!Number.isFinite(duration)||duration<1||duration>600)return null;
   if(recording&&(duration<=60||disk))return {engine:duration>60?'disk':'realtime',profile:'compact',format:'auto',fps:30,bitrate:0,audioBitrate:128000,encoder:'auto',mode:'encode'};
   // Only a caller-verified video AND audio encoder combination is eligible.
   if(duration<=60&&['mp4','webm'].includes(offlineAudioFormat))return {engine:'offline-audio',profile:'compact',format:offlineAudioFormat,fps:30,bitrate:0,audioBitrate:128000,encoder:'auto',mode:'encode'};

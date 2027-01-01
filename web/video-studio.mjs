@@ -1108,7 +1108,8 @@ function exportSupport(){
 // reason is always kept; nothing here changes what is allowed.
 function explainExport82(issue,seconds=0){
   const tips=[
-    [/^Invalid export duration/,seconds<1?'Exports need at least 1 second of video.':'This project is '+seconds.toFixed(1)+' s long. '+(seconds>180?'Up to 180 s can be saved for now. Shorten it.':typeof $==='function'&&/^offline/.test($('exportEngine52')?.value)?'This render engine allows up to 60 s. Choose Real-time with audio for up to 180 s.':'From 60 s up to 180 s, the browser needs private storage, which Private Browsing may not give. Open a normal window, or shorten it.')],
+    [/^Invalid export duration/,seconds<1?'Exports need at least 1 second of video.':'This project is '+seconds.toFixed(1)+' s long. '+(seconds>600?'Up to 10 minutes can be saved for now. Shorten it.':typeof $==='function'&&/^offline/.test($('exportEngine52')?.value)?'This render engine allows up to 60 s. Choose Real-time with audio for up to 180 s.':'From 60 s up to 180 s, the browser needs private storage, which Private Browsing may not give. Open a normal window, or shorten it.')],
+    [/^A video over 3 minutes needs/,'Safari added it in version 26 (iOS 26). Update iOS, or shorten the video to 3 minutes.'],
     [/^Offline WebCodecs is unavailable/,'Choose Real-time with audio. On iPhone, updating iOS may add exact-timing export.'],
     [/^(Offline audio encoding|Frame-accurate encoding) is unavailable/,'Exact timing with sound needs audio encoding, which Safari added in version 26 (iOS 26). Update iOS, or choose Real-time with audio.'],
     [/^No (compatible WebCodecs|frame-accurate)/,'Try MP4, 30 FPS and a smaller size, or Real-time with audio.'],
@@ -1127,8 +1128,11 @@ function explainExport82(issue,seconds=0){
   const tip=tips.find(([pattern])=>pattern.test(issue))?.[1];return tip&&!issue.includes(tip)?issue+' '+tip:issue;
 }
 function projectSeconds82(p){try{return editorCore.buildTimeline(p).duration||0;}catch{return 0;}}
-const noExact92='A changed speed needs exact rendering, which this browser does not have.',noExact114='This sound needs exact rendering, which this browser does not have.';
-const noExactFor114=p=>[...p.clips,...(p.audioTracks??[])].some(x=>x.rampStep||Object.hasOwn(x,'speed')&&x.speed!==1)?noExact92:noExact114;
+// W148: over 3 minutes a mixed sound took a quarter more memory than under it, and nearly half
+// more at 10 minutes. A phone may close a page for that, after minutes of work.
+const tooLong148='On a phone, a video with added or changed sound or speed can be up to 3 minutes. Shorten it, or save it on a computer.';
+const noExact92='A changed speed needs exact rendering, which this browser does not have.',noExact114='This sound needs exact rendering, which this browser does not have.',noExact142='A video over 3 minutes needs exact rendering, which this browser does not have.';
+const noExactFor114=p=>[...p.clips,...(p.audioTracks??[])].some(x=>x.rampStep||Object.hasOwn(x,'speed')&&x.speed!==1)?noExact92:editorCore.hasAudioEdits?.(p)===false?noExact142:noExact114;
 const noLarge99='A look, colour layer or cross-dissolve above 1280 px needs exact rendering, which this browser does not have. Choose Standard or a smaller size.';
 const exactHere92=()=>[window.VideoEncoder,window.VideoFrame,window.OfflineAudioContext||window.webkitOfflineAudioContext].every(x=>typeof x==='function')&&soundHere99();
 // A browser without any sound encoder (Safari before 26) uses the one in
@@ -1192,6 +1196,7 @@ function exportChoice95(){
     const mime=exportSupport();if(!mime)throw new Error('The requested recording format is unavailable.');
     const plan=editorCore.advancedExportPlan51(p,editorCore.longSequenceExportPlan54(p),settings);
     if(!plan.segments.every(s=>sources.has(s.clip.source.id))||plan.audioMix&&!plan.audioMix.every(t=>sources.has(t.source.id)))throw new Error('Missing source media.');
+    if(plan.audioMix&&plan.duration>editorCore.EXPORT54_LIMITS.mixedSeconds&&window.matchMedia?.('(pointer:coarse)').matches)throw new Error(tooLong148);
     if(plan.exactOnly92&&!exactHere92())throw new Error(noExactFor114(p));
     if(plan.exactOnly92&&plan.requirePowerEfficient)throw new Error('Added sound or a changed speed cannot use power-efficient encoding here. Choose Browser-managed.');
     return {mode:'disk',...(auto?{auto99:true}:{}),plan,mime:typeof editorCore.compatibleMime90==='function'?editorCore.compatibleMime90(mime,plan,t=>MediaRecorder.isTypeSupported(t)):mime};
@@ -4062,12 +4067,15 @@ async function choose(id,{time=null,run=null}={}){
       if(lost.length)throw new Error(gone146(lost[0]));src=sources.get(c.source.id)??src;if(reuseDecoder){unload(player);reuseDecoder=false;}
     }
     const target=time===null?c.start:Math.max(c.start,Math.min(c.end,time));
-    if(!reuseDecoder){
-      // One more try when the player never answers; a file it refuses fails at once.
-      try{await loadVideo(player,src.url,controller.signal);}
-      catch(e){if(previewAbort!==controller||controller.signal.aborted||!/did not become ready/.test(errorText(e)))throw e;unload(player);await loadVideo(player,src.url,controller.signal);}
+    // One more try when the player never answers, or refuses a file that it has opened
+    // before: a busy device runs out of decoders for a moment.
+    const open=async()=>{if(!reuseDecoder)await loadVideo(player,src.url,controller.signal);await seekVideo(player,target,controller.signal);};
+    try{await open();}
+    catch(e){
+      if(previewAbort!==controller||controller.signal.aborted||!/did not become ready|could not decode this video/.test(errorText(e)))throw e;
+      unload(player);reuseDecoder=false;
+      await new Promise(resolve=>setTimeout(resolve,300));signalCheck(controller.signal);await open();
     }
-    await seekVideo(player,target,controller.signal);
     if(typeof drawableDecoder86==='function')await drawableDecoder86(player,controller.signal);
     try{await waitForDrawablePreview85(player,c.source,target,controller.signal);}
     catch(error){
@@ -5002,7 +5010,7 @@ async function decodeSource88(file,source,context,signal){
 // One sound at its changed speed and original pitch, trimmed to its own length.
 // A video clip's sound is read in blocks, so a large phone clip is not decoded
 // whole. Anything else is decoded first, within the usual limits.
-async function speedAudio92(t,context,signal,decode,heard=Infinity){
+async function speedAudio92(t,context,signal,decode,heard=Infinity,small=false){
   const {longAudio86,stretch88}=await import('./video-offline-export.mjs'),rate=48000,duration=editorCore.audioTrackDuration(t),total=Math.round(Math.min(duration,heard)*rate);
   let read=null;
   if(t.nativeClip||t.kind==='detached')try{
@@ -5012,25 +5020,15 @@ async function speedAudio92(t,context,signal,decode,heard=Infinity){
   if(!read){
     const buffer=await decode(),first=Math.round(t.start*rate),span=Math.round((t.end-t.start)*rate),planes=[0,1].map(c=>buffer.getChannelData(Math.min(c,buffer.numberOfChannels-1)));
     if(buffer.sampleRate!==rate||buffer.duration+.05<t.end)throw new Error('Audio source is shorter than the saved range.');
-    const pull=async(from,n)=>planes.map(p=>{const out=new Float32Array(n),lo=Math.max(0,first+from),hi=Math.min(p.length,first+from+n);if(hi>lo)out.set(p.subarray(lo,hi),lo-first-from);return out;});
+    const pull=small?kept143(planes,first,Math.min(span,Math.ceil(total*t.speed)+rate)):async(from,n)=>planes.map(p=>{const out=new Float32Array(n),lo=Math.max(0,first+from),hi=Math.min(p.length,first+from+n);if(hi>lo)out.set(p.subarray(lo,hi),lo-first-from);return out;});
     read=t.speed===1?pull:stretch88(pull,span,t.speed);
   }
+  if(small)return {total,read};
   const out=context.createBuffer(2,Math.max(1,total),rate);
   for(let at=0;at<total;at+=rate){const block=await read(at,Math.min(rate,total-at));signalCheck(signal);for(let c=0;c<2;c++)out.copyToChannel(block[c],c,at);}
   return out;
 }
-async function renderExportAudio(plan,signal,includeNative=false){
-  const sampleRate=includeNative?48000:editorCore.AUDIO_EXPORT_LIMITS.sampleRate,Offline=window.OfflineAudioContext||window.webkitOfflineAudioContext;
-  const offline=new Offline(2,Math.ceil(plan.duration*sampleRate),sampleRate),decoded=new Map();
-  const finalPeak=includeNative&&needsPeakControl(plan.audioMix)?peakControlNode(offline):null;
-  if(finalPeak)finalPeak.connect(offline.destination);
-  // The exact renderer keeps only the used part of each sound, so one decoded
-  // file at a time is enough: tracks of the same file follow each other.
-  const exact=plan.exactOnly92&&includeNative,mix=exact?[...plan.audioMix].sort((a,b)=>a.source.id<b.source.id?-1:a.source.id>b.source.id?1:0):plan.audioMix;
-  for(const t of mix){
-    if(exact&&!decoded.has(t.source.id))decoded.clear();
-    signalCheck(signal);if(t.nativeClip&&!includeNative)continue;if(t.speed!==1&&!includeNative)throw new Error('Speed-adjusted audio export is not supported here.');
-    const decode=async()=>{
+async function decodeExport143(t,offline,decoded,signal,includeNative,exact){
     let buffer=decoded.get(t.source.id);if(!buffer){
       const src=sources.get(t.source.id),file=src?.file;
       if(!file||file.size!==t.source.size)throw new Error('Audio source is missing or changed.');
@@ -5042,26 +5040,92 @@ async function renderExportAudio(plan,signal,includeNative=false){
       if(buffer.duration>(exact&&t.kind==='audio'?editorCore.SONG114_LIMITS:editorCore.AUDIO_EXPORT_LIMITS).sourceSeconds+.1||buffer.numberOfChannels>2)
         throw new Error('Audio source exceeds the supported stereo decode range.');
       decoded.set(t.source.id,buffer);
-    }return buffer;};
+    }return buffer;
+}
+// W142: the used part of a decoded sound in half the memory, 16 bits a sample.
+function kept143(planes,first,span){
+  const kept=planes.map((p,c)=>{
+    if(c&&p===planes[0])return null;
+    const from=Math.max(0,first),to=Math.min(p.length,first+span);let top=1;for(let i=from;i<to;i++){const v=Math.abs(p[i]);if(v>top)top=v;}
+    const k=32767/top,data=new Int16Array(Math.max(0,to-from));for(let i=from;i<to;i++)data[i-from]=Math.round(p[i]*k);return {data,k:1/k,shift:from-first};
+  });
+  return async(from,n)=>{const out=kept.map(q=>{if(!q)return null;const a=new Float32Array(n),lo=Math.max(0,from-q.shift),hi=Math.min(q.data.length,from-q.shift+n);for(let i=lo;i<hi;i++)a[i-(from-q.shift)]=q.data[i]*q.k;return a;});if(!out[1])out[1]=out[0];return out;};
+}
+// A reader that is asked for the last seconds again, without starting over.
+function again143(read,keep){
+  let at=0,have=[new Float32Array(0),new Float32Array(0)];
+  return async(from,n)=>{
+    const end=at+have[0].length,fits=from>=at&&from<=end,old=fits?Math.min(n,end-from):0,more=n>old?await read(from+old,n-old):null;
+    const out=[0,1].map(c=>{const a=new Float32Array(n);if(old)a.set(have[c].subarray(from-at,from-at+old));if(more)a.set(more[c],old);return a;});
+    const cut=Math.max(0,n-keep);at=from+cut;have=out.map(a=>a.slice(cut));return out;
+  };
+}
+// The mix of a video over three minutes, twenty seconds at a time: the whole of it
+// would not fit on a phone. Every piece starts three seconds early, so that
+// compressors and filters are where they would be, and that start is thrown away.
+const PART143=20*48000,LEAD143=3*48000;
+async function mixInParts143(plan,signal){
+  const rate=48000,total=Math.ceil(plan.duration*rate),Offline=window.OfflineAudioContext||window.webkitOfflineAudioContext,offline=new Offline(2,rate,rate),decoded=new Map(),sounds=new Map();
+  await localExportAudioWork(async inner=>{
+    for(const t of [...plan.audioMix].sort((a,b)=>a.source.id<b.source.id?-1:a.source.id>b.source.id?1:0)){
+      if(!decoded.has(t.source.id))decoded.clear();
+      const length=Math.min(editorCore.audioTrackDuration(t),plan.duration-t.offset);if(length<=0)continue;
+      const sound=await speedAudio92(t,offline,inner,()=>decodeExport143(t,offline,decoded,inner,true,true),length,true);sounds.set(t,{total:sound.total,read:again143(sound.read,LEAD143)});
+    }decoded.clear();
+  },signal);
+  const made=[];
+  const piece=async index=>{
+    const have=made.find(x=>x.index===index);if(have)return have.pcm;
+    const start=index*PART143,lead=Math.min(LEAD143,start),from=start-lead,length=Math.min(total,start+PART143)-from;
+    const buffer=await localExportAudioWork(inner=>renderExportAudio(plan,inner,true,{from,length,sounds}),signal),pcm=[0,1].map(c=>buffer.getChannelData(c).slice(lead));
+    if(made.length>1)made.shift();made.push({index,pcm});return pcm;
+  };
+  return {sampleRate:rate,numberOfChannels:2,length:total,read:async(at,n)=>{
+    const out=[new Float32Array(n),new Float32Array(n)];
+    for(let i=Math.max(0,-at);i<n&&at+i<total;){const index=Math.floor((at+i)/PART143),inside=at+i-index*PART143,pcm=await piece(index),count=Math.min(n-i,pcm[0].length-inside);signalCheck(signal);if(count<1)break;for(let c=0;c<2;c++)out[c].set(pcm[c].subarray(inside,inside+count),i);i+=count;}
+    return out;
+  }};
+}
+async function partBuffer143(sound,context,from,n,signal){const got=await sound.read(from,n),buffer=context.createBuffer(2,n,48000);signalCheck(signal);for(let c=0;c<2;c++)buffer.copyToChannel(got[c],c,0);return buffer;}
+// The points of a volume line that a piece needs, counted from its start.
+function pointsIn143(points,from){
+  const out=[];
+  for(let i=0;i<points.length;i++){const q=points[i];if(q.time>=from){const a=points[i-1];if(!out.length&&a&&q.time>from)out.push({time:0,gain:a.gain+(q.gain-a.gain)*(from-a.time)/(q.time-a.time)});out.push({time:q.time-from,gain:q.gain});}}
+  return out.length||!points.length?out:[{time:0,gain:points.at(-1).gain}];
+}
+async function renderExportAudio(plan,signal,includeNative=false,part=null){
+  const sampleRate=includeNative?48000:editorCore.AUDIO_EXPORT_LIMITS.sampleRate,Offline=window.OfflineAudioContext||window.webkitOfflineAudioContext;
+  const offline=new Offline(2,part?part.length:Math.ceil(plan.duration*sampleRate),sampleRate),decoded=new Map();
+  const finalPeak=includeNative&&needsPeakControl(plan.audioMix)?peakControlNode(offline):null;
+  if(finalPeak)finalPeak.connect(offline.destination);
+  // The exact renderer keeps only the used part of each sound, so one decoded
+  // file at a time is enough: tracks of the same file follow each other.
+  const exact=plan.exactOnly92&&includeNative,mix=exact?[...plan.audioMix].sort((a,b)=>a.source.id<b.source.id?-1:a.source.id>b.source.id?1:0):plan.audioMix;
+  for(const t of mix){
+    if(exact&&!decoded.has(t.source.id))decoded.clear();
+    signalCheck(signal);if(t.nativeClip&&!includeNative)continue;if(t.speed!==1&&!includeNative)throw new Error('Speed-adjusted audio export is not supported here.');
+    const decode=()=>decodeExport143(t,offline,decoded,signal,includeNative,exact);
     const length=Math.min(editorCore.audioTrackDuration(t),plan.duration-t.offset);
     if(length<=0)continue;
-    const ready=exact,buffer=ready?await speedAudio92(t,offline,signal,decode,length):await decode();
+    const begin=part?Math.round(t.offset*sampleRate):0,skip=part?Math.max(0,part.from-begin):0;let count=0;
+    if(part){count=Math.min(part.sounds.get(t).total-skip,part.from+part.length-begin-skip);if(count<=0)continue;}
+    const ready=exact,buffer=part?await partBuffer143(part.sounds.get(t),offline,skip,count,signal):ready?await speedAudio92(t,offline,signal,decode,length):await decode();
     if(!ready&&buffer.duration+.05<t.start+length)throw new Error('Audio source is shorter than the saved range.');
     const node=offline.createBufferSource(),gain=offline.createGain();node.buffer=buffer;
     if(t.audio.normalization||t.audio.eq||t.audio.compress)connectProcessed(offline,node,gain,t.audio);else node.connect(gain);
     let tail=gain;
     if(t.audio.keyframes?.length){
       const automation=offline.createGain();gain.connect(automation);tail=automation;
-      editorCore.audioKeyframeEnvelope(t,plan.duration).forEach((point,i)=>{if(i===0)automation.gain.setValueAtTime(point.gain,point.time);else automation.gain.linearRampToValueAtTime(point.gain,point.time);});
+      (part?pointsIn143(editorCore.audioKeyframeEnvelope(t,plan.duration),part.from/sampleRate):editorCore.audioKeyframeEnvelope(t,plan.duration)).forEach((point,i)=>{if(i===0)automation.gain.setValueAtTime(point.gain,point.time);else automation.gain.linearRampToValueAtTime(point.gain,point.time);});
     }
     if(t.audio.pan){
       if(typeof offline.createStereoPanner!=='function')throw new Error('Stereo panning is unavailable for local audio export.');
       const pan=offline.createStereoPanner();pan.pan.value=t.audio.pan;tail.connect(pan);tail=pan;
     }
     tail.connect(finalPeak??offline.destination);
-    const envelope=editorCore.audioExportEnvelope(t,plan.duration),headroom=plan.headroom??Math.max(1,plan.audioMix.length);
+    const whole=editorCore.audioExportEnvelope(t,plan.duration),envelope=part?pointsIn143(whole,part.from/sampleRate):whole,headroom=plan.headroom??Math.max(1,plan.audioMix.length);
     envelope.forEach((point,i)=>{if(i===0)gain.gain.setValueAtTime(point.gain/headroom,point.time);else gain.gain.linearRampToValueAtTime(point.gain/headroom,point.time);});
-    node.start(t.offset,ready?0:t.start,length);
+    if(part)node.start((begin+skip-part.from)/sampleRate);else node.start(t.offset,ready?0:t.start,length);
   }
   const buffer=await offline.startRendering();signalCheck(signal);return buffer;
 }
@@ -5380,6 +5444,7 @@ async function renderExport82(p,plan,mime,signal,onProgress){
     signalCheck(signal);
     if(plan.light95&&!exact)throw new Error('This device cannot save light changes or advanced colours in this format and size. Choose Automatic or a smaller size, or reset them. No file was saved.');
     if(plan.large99&&!exact)throw new Error('This device cannot save a look, colour layer or cross-dissolve in this format and size. Choose Automatic, or Standard or a smaller size. No file was saved.');
+    if(plan.exactOnly92&&!exact&&plan.stream54&&plan.duration>180&&!plan.audioMix)throw new Error('This device cannot save a video over 3 minutes in this format and size. Choose Automatic or a smaller size. No file was saved.');
     if(plan.exactOnly92&&!exact)throw new Error('This device cannot export this sound or changed speed in this format and size. Choose Automatic or a smaller size, or set clips and tracks to 1x. No file was saved.');
     if(exact){
       status((typeof exportAgain93!=='undefined'&&exportAgain93?'The page was left, so the export starts again. ':'')+'Rendering every picture with exact timing. This can take longer than the video. Keep this page open.');
@@ -5390,7 +5455,7 @@ async function renderExport82(p,plan,mime,signal,onProgress){
   // Never record what only exact rendering can mix or draw in time.
   if(plan.light95&&!plan.offline52)throw new Error('Keep this page open and visible to save light changes or advanced colours. No file was saved.');
   if(plan.large99&&!plan.offline52)throw new Error('Keep this page open and visible to save a look, colour layer or cross-dissolve at this size. No file was saved.');
-  if(plan.exactOnly92)throw new Error('Keep this page open and visible to export this sound or changed speed. No file was saved.');
+  if(plan.exactOnly92)throw new Error('Keep this page open and visible to save this video. No file was saved.');
   try{const done=await render(plan,mime,signal,onProgress);return !plan.offline52&&await lighter93()?{...done,lighter93:true}:done;}
   catch(error){
     if(signal.aborted||document.hidden||error?.realtimeTiming!==true)throw error;
@@ -5476,14 +5541,14 @@ async function recordExact97(plan,mime,signal,onProgress,report){
     liveLayers95=plan.segments.some(s=>s.clip.visualLayers?.some(l=>editorCore.isMovingVisualLayer(l)))?openLayers95(plan.width,plan.height,signal):null;
     let audio=null;
     if(plan.offlineAudio53){
-      const pcm=plan.reverse93?await reversedSound93(plan,mod,signal):plan.stream54&&!plan.audioMix||plan.blockAudio88?await mod.longAudio86(plan,id=>{const file=sources.get(id)?.file;if(!file)throw new Error('Source missing.');return file;},{signal}):await localExportAudioWork(inner=>renderExportAudio(plan,inner,true),signal);
+      const pcm=plan.reverse93?await reversedSound93(plan,mod,signal):plan.stream54&&!plan.audioMix||plan.blockAudio88?await mod.longAudio86(plan,id=>{const file=sources.get(id)?.file;if(!file)throw new Error('Source missing.');return file;},{signal}):plan.stream54&&plan.duration>180?await mixInParts143(plan,signal):await localExportAudioWork(inner=>renderExportAudio(plan,inner,true),signal);
       const meter=mod.loudness92();
       audio=await mod.encodeSound144(plan,pcm,{format:mime.slice(6),signal,meter,onProgress:x=>onProgress?.(x*.15)});
     }
     if(plan.stream54){
       const storage=await import('./video-export-storage.mjs');
       await storage.waitForStorage54(resultCleanup54,signal);signalCheck(signal);
-      disk=await storage.openDiskExport54({limit:plan.recordingByteLimit??editorCore.EXPORT54_LIMITS.bytes,signal});signalCheck(signal);
+      disk=await storage.openDiskExport54({limit:plan.recordingByteLimit??editorCore.EXPORT54_LIMITS.bytes,need:Math.ceil((plan.videoBitrate+plan.audioBitrate)*plan.duration/8),signal});signalCheck(signal);
     }
     const r=await mod.encodeOffline52(plan,{format:mime.slice(6),hardware:plan.hardware52,signal,audio,sink:disk,onProgress:plan.offlineAudio53?x=>onProgress?.(.15+.85*x):onProgress,draw:async f=>{
       signalCheck(signal);if(document.hidden)await pageVisible92(signal);const clip=plan.segments[f.index].clip;
