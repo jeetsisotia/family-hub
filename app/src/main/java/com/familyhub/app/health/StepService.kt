@@ -7,12 +7,14 @@ import android.content.Context
 import android.content.IntentFilter
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.app.KeyguardManager
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -78,8 +80,21 @@ class StepService : Service(), SensorEventListener {
         override fun onReceive(context: Context, intent: Intent) {
             StepTracker.refresh(context)
             HealthNotification.refresh(context)
+            if (intent.action == Intent.ACTION_TIME_TICK) PhoneSleepStore.remind(context)
         }
     }
+    /** For the sleep estimate, if the person turned it on: only when the phone is unlocked and goes dark, never what is used. */
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.action) {
+                Intent.ACTION_USER_PRESENT -> PhoneSleepStore.note(context, PhoneSleep.Kind.USE)
+                // Lit by a message the phone is still locked. Without a lock, or just after it went dark, this is the pickup itself.
+                Intent.ACTION_SCREEN_ON -> if (!locked()) PhoneSleepStore.note(context, PhoneSleep.Kind.USE)
+                Intent.ACTION_SCREEN_OFF, Intent.ACTION_SHUTDOWN -> PhoneSleepStore.note(context, PhoneSleep.Kind.OFF)
+            }
+        }
+    }
+    private fun locked() = (getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager)?.isKeyguardLocked != false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -112,7 +127,12 @@ class StepService : Service(), SensorEventListener {
             addAction(Intent.ACTION_DATE_CHANGED)
         }
         ContextCompat.registerReceiver(this, clockReceiver, clockChanges, ContextCompat.RECEIVER_NOT_EXPORTED)
+        ContextCompat.registerReceiver(this, screenReceiver, IntentFilter().apply {
+            addAction(Intent.ACTION_USER_PRESENT); addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_SHUTDOWN)
+        }, ContextCompat.RECEIVER_NOT_EXPORTED)
         clockReceiverRegistered = true
+        PhoneSleepStore.note(this, PhoneSleep.Kind.START)
+        if ((getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isInteractive == true && !locked()) PhoneSleepStore.note(this, PhoneSleep.Kind.USE)
         // Readings are batched for up to a minute to save battery.
         sm.registerListener(this, sensor, SensorManager.SENSOR_DELAY_NORMAL, 60_000_000)
     }
@@ -149,7 +169,7 @@ class StepService : Service(), SensorEventListener {
 
     override fun onDestroy() {
         sensorManager?.unregisterListener(this)
-        if (clockReceiverRegistered) unregisterReceiver(clockReceiver)
+        if (clockReceiverRegistered) { unregisterReceiver(clockReceiver); unregisterReceiver(screenReceiver) }
         super.onDestroy()
     }
 

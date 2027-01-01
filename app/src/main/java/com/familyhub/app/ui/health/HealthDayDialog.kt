@@ -41,7 +41,8 @@ internal fun HealthDayDialog(env: AppEnv, records: List<Rec>, first: LocalDate, 
         val read = HealthConnectSync.day(context, dayKey(noon), env.uid)
         listOfNotNull(
             StepTracker.recordedDays(context, 1, noon, env.uid).lastOrNull()?.second?.let { "${NumberFormat.getIntegerInstance().format(it)} steps" },
-            read.sleepMin?.let { "Sleep: ${it / 60} h ${it % 60} min" },
+            read.sleepMin?.let { "Sleep: ${it / 60} h ${it % 60} min" }
+                ?: com.familyhub.app.health.PhoneSleepStore.minutes(context, env.uid, dayKey(noon))?.let { "Sleep: ${it / 60} h ${it % 60} min, from phone use" },
             read.activeKcal?.let { "${it.toInt()} active kcal" },
             read.exerciseMin?.let { "$it min of exercise" },
             read.restingHr?.let { "Resting heart rate: $it" },

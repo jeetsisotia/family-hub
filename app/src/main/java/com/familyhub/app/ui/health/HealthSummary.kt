@@ -23,6 +23,7 @@ import com.familyhub.app.data.remote.Rec
 import com.familyhub.app.health.HealthConnectSync
 import com.familyhub.app.health.HealthMath
 import com.familyhub.app.health.OwnReadings
+import com.familyhub.app.health.PhoneSleepStore
 import com.familyhub.app.health.StepTracker
 import com.familyhub.app.ui.AppEnv
 import com.familyhub.app.ui.common.ChoiceChips
@@ -87,8 +88,13 @@ fun HealthToday(env: AppEnv, steps: Long?, stepGoal: Int, now: Long, revision: L
     val kcal = today.activeKcal
 
     // Sleep last night, heart rate, weight and BMI.
+    val sleepChanges by PhoneSleepStore.changes.collectAsState()
+    val phoneSleep = remember(env.uid, now, sleepChanges) { PhoneSleepStore.minutes(context, env.uid, dayKey(now)) }
+    val typedSleep = OwnReadings.latest(items, OwnReadings.Kind.SLEEP_HOURS, now, now - 2 * DAY_MS)
+    // What was typed in today comes before the estimate, and the estimate of today before what was typed in yesterday.
     val sleep: Reading? = today.sleepMin?.let { Reading("${it / 60}h ${it % 60}m", "Health Connect") }
-        ?: OwnReadings.latest(items, OwnReadings.Kind.SLEEP_HOURS, now, now - 2 * DAY_MS)?.let { Reading("%.1f h".format(it.number), logged(it.atMillis, now)) }
+        ?: phoneSleep?.takeIf { typedSleep == null || dayKey(typedSleep.atMillis) != dayKey(now) }?.let { Reading("${it / 60}h ${it % 60}m", "from phone use") }
+        ?: typedSleep?.let { Reading("%.1f h".format(it.number), logged(it.atMillis, now)) }
     val heart: Reading? = (today.restingHr ?: today.avgHr)?.let { Reading("$it bpm", if (today.restingHr != null) "resting" else "average") }
         ?: OwnReadings.latest(items, OwnReadings.Kind.HEART_RATE, now, now - 7 * DAY_MS)?.let { Reading("${it.number.toInt()} bpm", logged(it.atMillis, now)) }
     val hcWeight = remember(env.uid, now, revision) { HealthConnectSync.latestWeight(context, env.uid) }
@@ -200,7 +206,8 @@ fun HealthTrends(env: AppEnv, records: List<Rec>, stepGoal: Int, now: Long, revi
     val monthFormat = remember { DateTimeFormatter.ofPattern("MMM yyyy", Locale.getDefault()) }
     val shortMonth = remember { DateTimeFormatter.ofPattern("MMM", Locale.getDefault()) }
     val weekday = remember { DateTimeFormatter.ofPattern("EE", Locale.getDefault()) }
-    val data = remember(uid, endDate, zone, span, metric, revision) {
+    val sleepChanges by PhoneSleepStore.changes.collectAsState()
+    val data = remember(uid, endDate, zone, span, metric, revision, sleepChanges) {
         val length = when (span) { "Day" -> 1; "Month" -> 30; "Year" -> 366; else -> 7 }
         val steps = StepTracker.recordedDays(context, length, ending, uid)
         if (span == "Year") {
@@ -219,7 +226,7 @@ fun HealthTrends(env: AppEnv, records: List<Rec>, stepGoal: Int, now: Long, revi
                     else -> day.dayOfMonth.takeIf { it == 1 || it % 5 == 0 }?.toString().orEmpty()
                 }
                 val value = when (metric) {
-                    "Sleep" -> HealthConnectSync.day(context, dayKey(time), uid).sleepMin?.div(60.0)
+                    "Sleep" -> (HealthConnectSync.day(context, dayKey(time), uid).sleepMin ?: PhoneSleepStore.minutes(context, uid, dayKey(time)))?.div(60.0)
                     "Calories" -> HealthConnectSync.day(context, dayKey(time), uid).activeKcal
                     else -> recorded?.toDouble()
                 }

@@ -3045,6 +3045,57 @@ def sleep_times(c):
         set_zone(had); adb("shell", "settings", "put", "global", "auto_time_zone", auto if auto in ("0", "1") else "1")
 
 
+def phone_sleep(c):
+    """Sleep from phone use: asked about and not saved by itself, saved after Yes, only on the phone; real unlocking is noted."""
+    import datetime, zoneinfo
+    sleep, steps = f"shared_prefs/phone_sleep_{UID}.xml", f"shared_prefs/family_hub_steps_account_{UID}.xml"
+    get = lambda name: adb("shell", "run-as", PKG, "cat", name)
+    put = lambda name, text: adb("shell", f"echo {base64.b64encode(text.encode()).decode()} | base64 -d | run-as {PKG} sh -c 'mkdir -p shared_prefs; cat > {name}'")
+    head = "<?xml version='1.0' encoding='utf-8' standalone='yes' ?><map>"
+    adb("shell", "am", "force-stop", PKG); before = {n: get(n) for n in (sleep, steps)}
+    zone, had = "Asia/Kolkata", adb("shell", "getprop", "persist.sys.timezone").strip() or "GMT"; tz = zoneinfo.ZoneInfo(zone)
+    auto = adb("shell", "settings", "get", "global", "auto_time_zone").strip()
+    adb("shell", "settings", "put", "global", "auto_time_zone", "0"); adb("shell", "cmd", "alarm", "set-timezone", zone)
+    try:
+        if adb("shell", "getprop", "persist.sys.timezone").strip() != zone:
+            raise Fail(f"BLOCKED (not a product defect): the emulator's time zone stays {had}")
+        day = datetime.date.fromisoformat(adb("shell", "date", "+%Y-%m-%d").strip()) + datetime.timedelta(days=1); _clock(f"{day} 10:00:00")
+        def at(back, h, m):
+            d = day - datetime.timedelta(days=back); return int(datetime.datetime(d.year, d.month, d.day, h, m, tzinfo=tz).timestamp() * 1000)
+        events = [(at(1, 22, 0), "u"), (at(1, 23, 40), "o"), (at(0, 3, 0), "u"), (at(0, 3, 5), "o"), (at(0, 6, 50), "u"), (at(0, 7, 20), "o")]
+        put(sleep, head + '<boolean name="on" value="true" /><string name="events">' + ";".join(f"{a},{k}" for a, k in events) + "</string></map>")
+        put(steps, head + '<boolean name="enabled" value="true" /></map>')
+        if "events" not in get(sleep) or "enabled" not in get(steps):
+            raise Fail("harness: could not seed the phone times")
+        c.launch("health_hub", extra=AUTH + LIVE_MODULES); s, hits = c.find_scrolling("Did you sleep from about 23:40 to 06:50\\?", swipes=25)
+        if not hits:
+            print("  [kept]", get(sleep)[:900]); raise Fail("the question of the morning is not shown", s)
+        c.expect("7 h 5 min. 5 min on the phone in between is not counted.")
+        if '"bed"' in get(sleep).replace("&quot;", '"'):
+            raise Fail("the night was saved before the person agreed")
+        c.step("asked, and nothing saved yet"); c.snap("question")
+        c.tap_scrolling("Yes, save", swipes=3, wait=2); c.expect("Last night: 23:40 to 06:50, 7 h 5 min"); c.expect("Did you sleep from about", present=False)
+        wait_until(lambda: '"bed"' in get(sleep).replace("&quot;", '"'), 10, "the night was not kept on the phone", c)
+        if any("sleep" in json.dumps(d).lower() for col in ("items", "activity") for d in c.db(col) if d.get("kind") != "Sleep (hours)"):
+            raise Fail("the estimated night went to the database")
+        c.step("saved after Yes, on the phone only"); c.snap("answered")
+        if "StepService" in adb("shell", "dumpsys", "activity", "services", PKG):
+            count = lambda k: get(sleep).count("," + k); u, o = count("u"), count("o")
+            adb("shell", "input", "keyevent", "223"); wait_until(lambda: count("o") > o, 15, "the screen going dark was not noted", c)
+            adb("shell", "input", "keyevent", "224"); time.sleep(1); adb("shell", "wm", "dismiss-keyguard"); wait_until(lambda: count("u") > u, 15, "unlocking was not noted", c)
+            c.step("the step service noted the phone going dark and being unlocked")
+        else:
+            c.step("NOT CHECKED: this emulator has no step counter, so the real screen events were not tried")
+        c.launch("health_hub", extra=AUTH + LIVE_MODULES); c.expect("7h 5m", wait=8); c.expect("from phone use"); c.step("the Sleep tile shows it")
+        s, hits = c.find_scrolling("Last night: 23:40 to 06:50, 7 h 5 min", swipes=25); c.tap("Change", exact=True, wait=2); c.expect("Fell asleep: 23:40"); c.tap("Remove this night", wait=2)
+        c.expect("Last night:", present=False); c.expect("Did you sleep from about", present=False); c.step("removed, and not asked again")
+    finally:
+        adb("shell", "input", "keyevent", "224"); adb("shell", "wm", "dismiss-keyguard"); adb("shell", "am", "force-stop", PKG); _clock()
+        for n, text in before.items():
+            put(n, text) if text.lstrip().startswith("<?xml") else adb("shell", "run-as", PKG, "rm", "-f", n)
+        adb("shell", "cmd", "alarm", "set-timezone", had); adb("shell", "settings", "put", "global", "auto_time_zone", auto if auto in ("0", "1") else "1")
+
+
 def own_food_and_best(c):
     """Calories and gym records are the person's own; the lists still show the shared entries of others."""
     now, fam = int(time.time() * 1000), f"families/{FAMILY}/items/"
@@ -3401,6 +3452,7 @@ FIXTURES = [
     ("fixture_own_week", "Health", own_week),
     ("fixture_step_hours", "Health", step_hours),
     ("fixture_sleep_times", "Health", sleep_times),
+    ("fixture_phone_sleep", "Health", phone_sleep),
     ("fixture_emoji_keyboard", "Family", emoji_keyboard),
     ("fixture_achievements", "Health", achievements),
     ("fixture_water_history", "Health", water_history),
