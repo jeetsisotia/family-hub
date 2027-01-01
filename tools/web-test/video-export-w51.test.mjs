@@ -17,6 +17,7 @@ test('W51 4K and 60 target are source-capped with bounded dimensions, bitrate an
 test('4K keeps looks and colour layers, for exact rendering only, and too much recording memory is refused',()=>{
  const project=m.setClipTools(p(),'c',{color50:{mix:1,autoExposure:false,autoWhiteBalance:false,look:'natural',scenes:[{time:0,exposure:0,gain:[1,1,1],confidence:0}]}});
  for(const [w,h] of [[3840,2160],[2160,3840]]){const big=plan({...project,clips:project.clips.map(c=>({...c,source:source(w,h)}))},{profile:'uhd'});assert.deepEqual([big.width,big.height,big.large99],[w,h,true]);}assert.ok(plan(project).width<=1280);
+ const long=s=>m.exportNotes99(project,{width:640,height:360,stream54:true,duration:s},'compact').join(' ');assert.match(long(600),/20 minutes or more on a slow device/);assert.doesNotMatch(long(180),/twice its length/);
  const big=plan(project,{profile:'uhd'});assert.match(m.exportNotes99(project,big,'uhd').join(' '),/Colour changes at this size can take several times as long/);assert.doesNotMatch(m.exportNotes99(project,plan(project,{profile:'fullhd'}),'fullhd').join(' '),/several times/);
  assert.throws(()=>plan(p(source(3840,2160,60)),{profile:'uhd',fps:60}),/100 MiB/);
  assert.throws(()=>plan(p(),{bitrate:50_000_001}));assert.throws(()=>plan(p(),{fps:59}));assert.throws(()=>plan(p(),{bitrate:10000}));

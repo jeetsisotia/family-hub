@@ -60,7 +60,7 @@ test('W59 shared filter graph creates correct frequency-specific notches and dia
 });
 
 test('W59 full offline mix uses final peak control once; independent pre-mix does not double-limit',async()=>{
- const body=script.slice(script.indexOf('async function renderExportAudio('),script.indexOf('async function recordClip('));
+ const body=script.slice(script.indexOf('async function decodeExport143('),script.indexOf('async function recordClip('));
  const p=m.editClipAudio(mix(),'c',{eq:'dehum60'}),plan=m.offlineAudioPlan53(p),calls=[];
  const node=name=>({connect(t){calls.push([name,t.name]);},name,gain:{setValueAtTime(){},linearRampToValueAtTime(){}},start(){}});
  class Offline{constructor(){this.destination=node('destination');}async decodeAudioData(){return {duration:10,numberOfChannels:1};}createBufferSource(){return node('source');}createGain(){return node('gain');}async startRendering(){return {};}}

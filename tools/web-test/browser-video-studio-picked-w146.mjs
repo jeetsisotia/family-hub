@@ -33,12 +33,18 @@ try{
     await page.locator('#files').setInputFiles(f('c.mp4'));await clips(2);await idle();const early=await page.evaluate(()=>{document.querySelector('#photos117').click();return document.querySelector('#status').textContent;});assert.match(early,/Saving your video on this phone first/);assert.equal(asked,0,'the picker opened too early');
     await page.waitForFunction(()=>/^Saved/.test(document.querySelector('#saved93').textContent));await page.evaluate(()=>document.querySelector('#photos117').click());await page.waitForTimeout(400);assert.equal(asked,1,'the picker opens once the copy is kept');
     await page.evaluate(()=>document.querySelector('#undo').click());await clips(1);await idle();await page.waitForTimeout(300);await page.waitForFunction(()=>/^Saved/.test(document.querySelector('#saved93').textContent));}
+   if(!saved){step='the player refuses a good file for a moment';
+    await page.evaluate(()=>{const v=document.querySelector('#player'),load=v.load;window.__refuse=0;window.__refused=0;v.load=function(){load.call(this);if(this.getAttribute('src')&&window.__refuse>0){window.__refuse--;window.__refused++;queueMicrotask(()=>this.dispatchEvent(new Event('error')));}};});
+    const add=async(n,times)=>{await page.evaluate(n=>{window.__refuse=n;window.__refused=0;},times);await page.locator('#files').setInputFiles(f('c.mp4'));await clips(n);await(times>1?page.waitForFunction(()=>/Preview unavailable/.test(document.querySelector('#status').textContent)):idle());await page.waitForTimeout(100);const got=await page.evaluate(()=>{window.__refuse=0;return [window.__refused,document.querySelector('#play').disabled,document.querySelector('#status').textContent];});await page.evaluate(()=>document.querySelector('#undo').click());await clips(n-1);await idle();return got;};
+    let got=await add(2,1);assert.deepEqual(got.slice(0,2),[1,false],'one refusal: '+got);got=await add(2,2);assert.deepEqual(got.slice(0,2),[2,true],'refused twice: '+got);assert.match(got[2],/could not decode/);}
    step='the file is taken back';// Another file under the same name: a copy may share the old one's place on the disk.
    await copyFile(f('a.mp4'),f('b.mp4'));await utimes(f('b.mp4'),new Date(),new Date(Date.now()+(saved?60000:120000)));await rename(f('b.mp4'),f('a.mp4'));
    const makes=await page.evaluate(()=>typeof VideoEncoder==='function')&&!(name==='WebKit'&&process.platform==='linux');
    if(makes){
+    // The line about the file that is gone may follow within a second: every line is kept.
+    await page.evaluate(()=>{const s=document.querySelector('#status'),said=window.__said=[];new MutationObserver(()=>said.push(s.textContent)).observe(s,{childList:true,characterData:true,subtree:true});});
     const from=Date.now();await page.locator('#photos117').setInputFiles(f('p.jpg'));await clips(2);await idle();console.log('INFO',name,'a photo of 12 megapixels took',((Date.now()-from)/1000).toFixed(1),'s');
-    step='the photo';assert.match(await text(),/The photo is a clip/);
+    step='the photo';assert.match((await page.evaluate(()=>window.__said)).join(' | '),/The photo is a clip/);
    }
    step='play everything';await page.waitForTimeout(1200);await press('#playProject');
    // WebKit on Linux keeps no copy of its own in its storage either: then it must be said.
