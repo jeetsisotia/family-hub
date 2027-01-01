@@ -13,7 +13,7 @@ const MAX=100*1024*1024;
 // A disk-backed render (plan.stream54) keeps only packet sizes in memory; the
 // encoded video is already in the private file. Every other render keeps the
 // 60-second, 100 MiB limits.
-const maxBytes=plan=>plan.stream54===true?256*1024*1024:MAX,maxSeconds=plan=>plan.stream54===true?180:60;
+const maxBytes=plan=>plan.stream54===true?1024*1024*1024:MAX,maxSeconds=plan=>plan.stream54===true?600:60;
 const sizeOf=p=>p.data?p.data.length:p.size;
 const RATES125=[24,25,30,50,60];
 export function frameSchedule52(plan){

@@ -38,7 +38,7 @@ test('malformed boxes, missing media, oversized headers and cancellation fail cl
 test('explicit compatibility preset keeps audio, caps FPS and respects long storage support',()=>{
   assert.deepEqual(compatibilityPreset55({duration:45,recording:true,disk:false}),{engine:'realtime',profile:'compact',format:'auto',fps:30,bitrate:0,audioBitrate:128000,encoder:'auto',mode:'encode'});
   assert.equal(compatibilityPreset55({duration:75,recording:true,disk:true}).engine,'disk');
-  for(const opts of [{duration:75,recording:true,disk:false},{duration:181,recording:true,disk:true},{duration:45,recording:false,disk:true},{duration:NaN,recording:true,disk:true}])assert.equal(compatibilityPreset55(opts),null);
+  for(const opts of [{duration:75,recording:true,disk:false},{duration:601,recording:true,disk:true},{duration:45,recording:false,disk:true},{duration:NaN,recording:true,disk:true}])assert.equal(compatibilityPreset55(opts),null);
 });
 
 test('W71 capability-checked offline compatibility preserves audio and rejects unverified formats',()=>{
