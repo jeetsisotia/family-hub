@@ -1,6 +1,16 @@
-# Family Hub: progress log
+# SARAH AI: progress log
 
-The working brief is [`docs/CLAUDE-PROMPT.md`](docs/CLAUDE-PROMPT.md) (updated 26 Nov 23:39 to 8 phases: Phase 6 is now family safety, live location and emergency alerts). This file records what is finished, the test results, what is pending and the next step, so a new session can carry on without redoing work.
+This file records current product status and preserves dated development history. The app and web product are now branded SARAH AI; older names below describe the project at the time of those entries.
+
+## 30 Nov 2026: CI failure investigation and release status
+
+- Investigated failed Unit tests run [#46441033483](https://github.com/jeetsisotia/family-hub/actions/runs/46441033483) on commit `adb608c`. All fitness coach checks passed (12/12), but its success text did not match the workflow's required `ALL PASSED` marker.
+- Corrected in commit [`2195229`](https://github.com/jeetsisotia/family-hub/commit/2195229b1e0871544cd746eaf0b414305725981a); the later Unit tests run [#46450599289](https://github.com/jeetsisotia/family-hub/actions/runs/46450599289) passed.
+- Android Build APK run [#201](https://github.com/jeetsisotia/family-hub/actions/runs/46440992760) on commit `5bb4390` built both APK variants and passed signing, permission and Android 9 checks. The emulator job completed, but one assertion was tolerated: the Gym screen opens on Coach while the test expected a preset from Plans. The workflow now checks both tabs; run #202 is revalidating it. The `publish-release` job failed when `gh release create` received HTTP 403, `Resource not accessible by integration`.
+- Run #201 targeted commit `5bb4390`, but `main` advanced to `cda43f3` before publishing and the intervening commits changed `.github/workflows/build-apk.yml`. GitHub's [Create a release API](https://docs.github.com/en/rest/releases/releases#create-a-release) requires workflow-write authorization when the target commit changes workflow files relative to the default branch; `GITHUB_TOKEN` cannot receive that permission. This explains the 403 despite the job having `contents: write`. Current-main Android run [#202](https://github.com/jeetsisotia/family-hub/actions/runs/46453402841) targets the latest `main` commit and is checking the correct release path.
+- The web deployment workflow last reported success in run [#46440699478](https://github.com/jeetsisotia/family-hub/actions/runs/46440699478). It validates and deploys the static web/PWA; this audit did not exercise live account-to-account synchronization.
+- The signed AAB workflow is manual (`workflow_dispatch`) and has not been run in this audit.
+- The failed-build email was not attached, so the investigation used GitHub Actions history and logs.
 
 
 ## 1 Dec 2026: assistant integration on the current main branch
