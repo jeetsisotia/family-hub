@@ -2210,7 +2210,7 @@ let plainMp4Here98=null;
 async function askPlainMp4_98(w=window){
   if(typeof w.MediaRecorder?.isTypeSupported==='function'&&w.MediaRecorder.isTypeSupported('video/mp4;codecs="avc1.42E01E,mp4a.40.2"'))return true;
   const can=async(E,config)=>{try{return !!(await E.isConfigSupported(config)).supported;}catch{return false;}};
-  return await can(w.VideoEncoder,{codec:'avc1.42E01E',width:640,height:360,bitrate:1e6,framerate:30})&&(w.AudioEncoder===undefined||await can(w.AudioEncoder,{codec:'mp4a.40.2',sampleRate:48000,numberOfChannels:2,bitrate:128000}));
+  return await can(w.VideoEncoder,{codec:'avc1.42E01E',width:640,height:360,bitrate:1e6,framerate:30});
 }
 function syncFormatNote98(choice){
   const note=$('formatNote98');if(!note)return;
@@ -4743,9 +4743,9 @@ function syncFraming93(block){
   for(const id of ['turnLeft93','turnRight93','flipAcross93','flipDown93','reverseClip93','freeze117','freezeSeconds117'])if($(id))$(id).disabled=block;
   $('framingHint93').textContent=held?'Smart crop is following the subject here. Remove it to choose the framing yourself.':f.mode==='fit'?'The whole picture, with black where it does not fill the shape. A small video keeps its size.':f.mode==='enlarge'?'The whole picture. A small video is made larger until it reaches the edges, and looks a little softer.':f.mode==='fill'?'Fills the shape. The edges are cut off.':f.mode==='blur'?'The whole picture in front of a soft copy of itself.':f.mode==='color'||f.mode==='gradient'?'The whole picture in front of your colours. They show where the video does not fill the shape.':'Closer in. Choose which part stays.';
 }
-function applyFraming93(ids,framing){
+function applyFraming93(ids,framing,same=''){
   if(busy()||loading||!current())return;
-  try{framingDraft93=null;const next=editorCore.setFraming93(project(),ids,framing);if(next!==project()){previewStop();commit(next);}else sync();}
+  try{framingDraft93=null;const next=editorCore.setFraming93(project(),ids,framing);if(next!==project()){previewStop();if(commit(next)!==false&&same)status('Used on every clip.');}else{sync();if(same)status(same);}}
   catch(e){status(errorText(e));sync();}
 }
 $('framingMode93')?.addEventListener('change',()=>applyFraming93(current()?.id,framingFrom93()));
@@ -4753,7 +4753,7 @@ for(const [id,action] of [['turnLeft93','left'],['turnRight93','right'],['flipAc
   if(busy()||loading||!current())return;
   try{const next=editorCore.turnClip93(project(),current().id,action);if(next!==project()){previewStop();commit(next);}}catch(e){status(errorText(e));}
 });
-$('framingAll93')?.addEventListener('click',()=>applyFraming93(project().clips.filter(c=>!c.reframeKeys).map(c=>c.id),framingFrom93()));
+$('framingAll93')?.addEventListener('click',()=>applyFraming93(project().clips.filter(c=>!c.reframeKeys).map(c=>c.id),framingFrom93(),'Every clip has this already.'));
 for(const id of FRAME_CONTROLS93){
   $(id)?.addEventListener('input',()=>{if(busy()||loading||!current())return;framingDraft93=framingFrom93();if(player.paused)paint();});
   $(id)?.addEventListener('change',()=>applyFraming93(current()?.id,framingFrom93()));
@@ -6835,6 +6835,7 @@ function addTranscriptSuggestions(s,kind,items){
   const old=s.suggestions.filter(q=>q.kind!==kind),available=editorCore.TRANSCRIPT_LIMITS.suggestions-old.length;
   s.suggestions=[...old,...items.slice(0,Math.max(0,available)).map(q=>({...q,selected:false}))].sort((a,b)=>a.start-b.start||a.end-b.end);
   syncTranscriptUI();
+  if(!items.length)status('Nothing found to suggest.');
 }
 function profileFromBuffer(buffer,c){
   if(!buffer||buffer.numberOfChannels<1||buffer.numberOfChannels>2||buffer.duration<c.end-.001||buffer.duration>editorCore.TRANSCRIPT_LIMITS.sourceSeconds+.01)throw new Error('Audio is absent, unsupported or exceeds the local analysis budget.');

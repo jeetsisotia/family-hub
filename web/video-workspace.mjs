@@ -229,7 +229,7 @@ function effectCard(editor){
   const row=make('label',{className:'slide93'},'Strength',range,out);card.append(top,tiles,row,all,make('p',{className:'notice',textContent:'Stickers and words stay clear on top of the effect.'}));
   let kind='all',art='',image=null;
   const clip=()=>{const id=editor?.current?.();return id?editor.project().clips.find(c=>c.id===id):null;},off=()=>!clip()||editor.busy();
-  const keep=(ids,effect,text='')=>{if(off())return;try{const next=setEffect123(editor.project(),ids,effect);if(next!==editor.project()&&editor.commit(next)!==false&&text)editor.status(text);else editor.effect?.(clip()?.effect123);}catch(e){editor.status(editor.errorText(e));}paint();};
+  const keep=(ids,effect,text='')=>{if(off())return;try{const next=setEffect123(editor.project(),ids,effect);if(next!==editor.project()&&editor.commit(next)!==false&&text)editor.status(text);else{editor.effect?.(clip()?.effect123);if(text&&next===editor.project())editor.status('Every clip has this already.');}}catch(e){editor.status(editor.errorText(e));}paint();};
   for(const [id,name] of KINDS123){const b=make('button',{type:'button',textContent:name});b.dataset.effects=id;b.addEventListener('click',()=>{kind=id;paint();});top.append(b);}
   for(const e of [{id:'',name:'None'},...EFFECTS123]){const b=make('button',{type:'button',className:'tile93'},make('canvas',{width:160,height:90}),make('span',{textContent:e.name}));b.dataset.effect=e.id;b.dataset.kind=e.kind??'';
     b.addEventListener('click',()=>keep(clip()?.id,e.id?{id:e.id,amount:clip()?.effect123?.id===e.id?clip().effect123.amount:e.amount}:null));tiles.append(b);}
@@ -368,7 +368,7 @@ function presetCard(editor){
   let category=PRESETS112[0].id,kind=PRESETS112[0].kinds[0].id,shown='',last='',art='',image=null;
   const clip=()=>{const id=editor?.current?.();return id?editor.project().clips.find(c=>c.id===id):null;};
   const off=()=>!clip()||editor.busy()||$('tone').disabled;
-  const say=(text,run)=>{if(off())return;try{const next=run();if(next!==editor.project()&&editor.commit(next)!==false&&text)editor.status(text);}catch(e){editor.status(editor.errorText(e));}paint();};
+  const say=(text,run)=>{if(off())return;try{const next=run();if(next!==editor.project()&&editor.commit(next)!==false&&text)editor.status(text);else if(text&&/all clips/.test(text)&&next===editor.project())editor.status('Every clip has this already.');}catch(e){editor.status(editor.errorText(e));}paint();};
   // No message for one clip: it would lie over the picture that is being compared.
   const set=(p,id,grade)=>{const c=p.clips.find(x=>x.id===id);return GRADE_KEYS112.every(k=>(c.grade[k]??0)===grade[k])?p:editClip(p,id,{grade});};
   const plain=()=>Object.fromEntries(GRADE_KEYS112.map(k=>[k,0]));
