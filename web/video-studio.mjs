@@ -722,6 +722,13 @@ function step99(){
   if(sharp93.of===project()&&sharp93.tried===sharp93.edge&&sharp93.own<=sharp93.edge*1.08)return;
   const own=projectFrameSize(project(),current(),3840);if(Math.max(own.width,own.height)>sharp93.edge+2)settle93();
 }
+// After one slow drawing the next is smaller. When that was quick again, the sharp picture
+// is drawn by itself: nobody may touch anything for a while. A slow one ends the steps.
+function grow138(){
+  if(typeof original99==='function'&&original99()||!sharp93.on||!still93(current()))return;
+  const size=previewSize93(project(),current(),previewLowEdge93(project()));
+  if(Math.max(size.width,size.height)>Math.max(canvas.width,canvas.height))settle93();
+}
 function settle93(again=0){
   if(typeof again!=='number')again=0;
   clearTimeout(sharp93.timer);sharp93.timer=null;if(!still93(current())||canvas.hidden||sliderLive108())return;
@@ -733,10 +740,10 @@ function settle93(again=0){
     sharp93.on=sharp93.settling=true;
     try{
       const size=previewSize93(project(),current(),previewLowEdge93(project()));
-      if(size.width===canvas.width&&size.height===canvas.height){paint();sharp93.cost=0;step99();return;}
+      if(size.width===canvas.width&&size.height===canvas.height){paint();sharp93.cost=0;step99();grow138();return;}
       paint();
     }finally{sharp93.settling=false;if(typeof syncPreviewQuality66==='function')syncPreviewQuality66();}
-    step99();
+    step99();grow138();
   },180);
 }
 function previewLowEdge93(p){
