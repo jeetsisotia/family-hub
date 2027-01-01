@@ -28,7 +28,8 @@ private var readWater: Pair<Pair<String, LocalDate>, List<Long?>>? = null
 /** Which of the last seven days reached the step, the water and (if the person set one) the sleep goal; and the active minutes in these days. */
 @Composable
 internal fun GoalWeekCard(uid: String, stepGoal: Int, waterGoal: Int, waterToday: Int, now: Long, revision: Long, zone: ZoneId,
-    vitals: List<Map<String, Any?>>, activeMinutes: Int, sleepGoal: Int?, activeGoal: Int?, onSleepGoal: () -> Unit, onActiveGoal: () -> Unit) {
+    vitals: List<Map<String, Any?>>, activeMinutes: Int, sleepGoal: Int?, activeGoal: Int?, onSleepGoal: () -> Unit, onActiveGoal: () -> Unit,
+    moveGoal: Int?, exerciseGoal: Int?, onMoveGoal: () -> Unit, onExerciseGoal: () -> Unit) {
     val ctx = LocalContext.current
     val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
     val dates = remember(today) { (6 downTo 0).map { today.minusDays(it.toLong()) } }
@@ -63,6 +64,9 @@ internal fun GoalWeekCard(uid: String, stepGoal: Int, waterGoal: Int, waterToday
             Text("✓ reached   · below   – nothing recorded   ○ today. Compared with your goals as they are now.", style = MaterialTheme.typography.labelSmall)
             TextButton(onClick = onSleepGoal) { Text(sleepGoal?.let { "Sleep goal: $it h a night" } ?: "Set a sleep goal") }
             TextButton(onClick = onActiveGoal) { Text(activeGoal?.let { "Active minutes goal: $it a week" } ?: "Set a goal for active minutes") }
+            Text("Rings, each day", style = MaterialTheme.typography.titleSmall)
+            TextButton(onClick = onMoveGoal) { Text(moveGoal?.let { "Move goal: $it kcal" } ?: "Set your Move goal (now ${StepTracker.START_MOVE_KCAL} kcal)") }
+            TextButton(onClick = onExerciseGoal) { Text(exerciseGoal?.let { "Exercise goal: $it minutes" } ?: "Set your Exercise goal (now ${StepTracker.START_EXERCISE_MINUTES} minutes)") }
         }
     }
 }
