@@ -93,7 +93,7 @@ fun FuelOverview(env: AppEnv) {
                     }
                     val by = stretches.associateBy { it.fill.id }
                     fills.reversed().take(12).forEach { f ->
-                        Text(listOfNotNull(fmt.format(Date(f.atMillis)), "${one(f.amount)} ${unit.id}", inr(f.inr), f.km?.let { "${FuelLog.whole(it)} km" },
+                        Text(listOfNotNull(fmt.format(Date(f.atMillis)), "${one(f.qty)} ${unit.id}", inr(f.inr), f.km?.let { "${FuelLog.whole(it)} km" },
                             if (f.full) null else "part fill", by[f.id]?.let { "${one(it.perUnit)} ${unit.mileage}" }).joinToString(" · "),
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.fillMaxWidth().clickable(enabled = may) { note = ""; edit = v to f }.padding(vertical = 8.dp))
@@ -131,7 +131,7 @@ private fun FuelDialog(vehicle: Rec, old: FuelLog.Fill?, onDismiss: () -> Unit, 
     fun typed(s: String) = s.asciiDigits().replace(',', '.').filter { it.isDigit() || it == '.' }.take(9)
     var at by remember { mutableStateOf(old?.atMillis ?: Calendar.getInstance().apply { set(Calendar.HOUR_OF_DAY, 12); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0) }.timeInMillis) }
     var unit by remember { mutableStateOf(FuelLog.unit(vehicle)) }
-    var amount by remember { mutableStateOf(shown(old?.amount)) }
+    var amount by remember { mutableStateOf(shown(old?.qty)) }
     var paid by remember { mutableStateOf(shown(old?.inr)) }
     var km by remember { mutableStateOf(shown(old?.km)) }
     var full by remember { mutableStateOf(old?.full ?: true) }
@@ -155,7 +155,7 @@ private fun FuelDialog(vehicle: Rec, old: FuelLog.Fill?, onDismiss: () -> Unit, 
                         c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH)).show()
                 }, modifier = Modifier.fillMaxWidth()) { Text("Day: " + fmt.format(Date(at))) }
                 // One vehicle has one kind of fuel amount; it can be chosen until something is logged.
-                if (others.isEmpty()) ChoiceChips(FuelLog.Unit.values().map { it.label }, unit.label) { l -> unit = FuelLog.Unit.values().first { it.label == l } }
+                if (others.isEmpty()) ChoiceChips(FuelLog.Unit.values().map { it.label }, unit.label, onSelect = { l -> unit = FuelLog.Unit.values().first { it.label == l } })
                 GlassInputField(amount, { amount = typed(it) }, label = { Text("How much (${unit.id})") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                 GlassInputField(paid, { paid = typed(it) }, label = { Text("Paid (₹)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
                 GlassInputField(km, { km = typed(it) }, label = { Text("Meter reading (km)") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
