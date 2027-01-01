@@ -37,10 +37,10 @@ test('W114 60 to 180 seconds: added sound, edited sound, speed and ramps are exa
  assert.throws(()=>m.longSequenceExportPlan54(song(video(181))),/180s/);
 });
 test('W114 the reasons name what to do, and an old browser is told why',async()=>{
- const script=await readFile(new URL('../../web/video-studio.mjs',import.meta.url),'utf8'),ctx={$:()=>null};
+ const script=await readFile(new URL('../../web/video-studio.mjs',import.meta.url),'utf8'),ctx={$:()=>null,editorCore:m};
  runInNewContext(script.slice(script.indexOf('const noExact92='),script.indexOf('const exactHere92='))+script.slice(script.indexOf('function explainExport82('),script.indexOf('function projectSeconds82('))+';this.why=noExactFor114;this.say=explainExport82;',ctx);
  assert.match(ctx.why(song(video(90))),/^This sound needs/);assert.match(ctx.why(m.editClip(video(150),'c',{speed:2})),/^A changed speed needs/);
- assert.match(ctx.say(ctx.why(song(video(90)))),/iOS 26/);assert.match(ctx.say('Added sound file is over 7 minutes or 50 MB.'),/shorter or smaller sound file/);
+ assert.match(ctx.say(ctx.why(song(video(90)))),/iOS 26/);assert.match(ctx.say(ctx.why(video(200))),/^A video over 3 minutes needs.*iOS 26/);assert.match(ctx.say('Added sound file is over 7 minutes or 50 MB.'),/shorter or smaller sound file/);
 });
 test('W114 the envelope of a long sound gives the same waveform and the same loudest sample',()=>{
  const rate=48000,seconds=70,pcm=new Float32Array(rate*seconds);for(let i=0;i<pcm.length;i++)pcm[i]=.2*Math.sin(i/7)*(i>rate*30&&i<rate*31?3:1);

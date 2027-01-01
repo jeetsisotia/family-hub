@@ -1028,7 +1028,8 @@ function exportSupport(){
 // reason is always kept; nothing here changes what is allowed.
 function explainExport82(issue,seconds=0){
   const tips=[
-    [/^Invalid export duration/,seconds<1?'Exports need at least 1 second of video.':'This project is '+seconds.toFixed(1)+' s long. '+(seconds>180?'Up to 180 s can be saved for now. Shorten it.':typeof $==='function'&&/^offline/.test($('exportEngine52')?.value)?'This render engine allows up to 60 s. Choose Real-time with audio for up to 180 s.':'From 60 s up to 180 s, the browser needs private storage, which Private Browsing may not give. Open a normal window, or shorten it.')],
+    [/^Invalid export duration/,seconds<1?'Exports need at least 1 second of video.':'This project is '+seconds.toFixed(1)+' s long. '+(seconds>600?'Up to 10 minutes can be saved for now. Shorten it.':seconds>180?'With added or changed sound, up to 3 minutes can be saved for now; without, up to 10 minutes.':typeof $==='function'&&/^offline/.test($('exportEngine52')?.value)?'This render engine allows up to 60 s. Choose Real-time with audio for up to 180 s.':'From 60 s up to 180 s, the browser needs private storage, which Private Browsing may not give. Open a normal window, or shorten it.')],
+    [/^A video over 3 minutes needs/,'Safari added it in version 26 (iOS 26). Update iOS, or shorten the video to 3 minutes.'],
     [/^Offline WebCodecs is unavailable/,'Choose Real-time with audio. On iPhone, updating iOS may add exact-timing export.'],
     [/^(Offline audio encoding|Frame-accurate encoding) is unavailable/,'Exact timing with sound needs audio encoding, which Safari added in version 26 (iOS 26). Update iOS, or choose Real-time with audio.'],
     [/^No (compatible WebCodecs|frame-accurate)/,'Try MP4, 30 FPS and a smaller size, or Real-time with audio.'],
@@ -1047,8 +1048,8 @@ function explainExport82(issue,seconds=0){
   const tip=tips.find(([pattern])=>pattern.test(issue))?.[1];return tip&&!issue.includes(tip)?issue+' '+tip:issue;
 }
 function projectSeconds82(p){try{return editorCore.buildTimeline(p).duration||0;}catch{return 0;}}
-const noExact92='A changed speed needs exact rendering, which this browser does not have.',noExact114='This sound needs exact rendering, which this browser does not have.';
-const noExactFor114=p=>[...p.clips,...(p.audioTracks??[])].some(x=>x.rampStep||Object.hasOwn(x,'speed')&&x.speed!==1)?noExact92:noExact114;
+const noExact92='A changed speed needs exact rendering, which this browser does not have.',noExact114='This sound needs exact rendering, which this browser does not have.',noExact142='A video over 3 minutes needs exact rendering, which this browser does not have.';
+const noExactFor114=p=>[...p.clips,...(p.audioTracks??[])].some(x=>x.rampStep||Object.hasOwn(x,'speed')&&x.speed!==1)?noExact92:editorCore.hasAudioEdits?.(p)===false?noExact142:noExact114;
 const noLarge99='A look, colour layer or cross-dissolve above 1280 px needs exact rendering, which this browser does not have. Choose Standard or a smaller size.';
 const exactHere92=()=>[window.VideoEncoder,window.VideoFrame,window.OfflineAudioContext||window.webkitOfflineAudioContext].every(x=>typeof x==='function')&&soundHere99();
 // A browser without any sound encoder (Safari before 26) uses the one in
@@ -5264,6 +5265,7 @@ async function renderExport82(p,plan,mime,signal,onProgress){
     signalCheck(signal);
     if(plan.light95&&!exact)throw new Error('This device cannot save light changes or advanced colours in this format and size. Choose Automatic or a smaller size, or reset them. No file was saved.');
     if(plan.large99&&!exact)throw new Error('This device cannot save a look, colour layer or cross-dissolve in this format and size. Choose Automatic, or Standard or a smaller size. No file was saved.');
+    if(plan.exactOnly92&&!exact&&plan.stream54&&plan.duration>180&&!plan.audioMix)throw new Error('This device cannot save a video over 3 minutes in this format and size. Choose Automatic or a smaller size. No file was saved.');
     if(plan.exactOnly92&&!exact)throw new Error('This device cannot export this sound or changed speed in this format and size. Choose Automatic or a smaller size, or set clips and tracks to 1x. No file was saved.');
     if(exact){
       status((typeof exportAgain93!=='undefined'&&exportAgain93?'The page was left, so the export starts again. ':'')+'Rendering every picture with exact timing. This can take longer than the video. Keep this page open.');
@@ -5274,7 +5276,7 @@ async function renderExport82(p,plan,mime,signal,onProgress){
   // Never record what only exact rendering can mix or draw in time.
   if(plan.light95&&!plan.offline52)throw new Error('Keep this page open and visible to save light changes or advanced colours. No file was saved.');
   if(plan.large99&&!plan.offline52)throw new Error('Keep this page open and visible to save a look, colour layer or cross-dissolve at this size. No file was saved.');
-  if(plan.exactOnly92)throw new Error('Keep this page open and visible to export this sound or changed speed. No file was saved.');
+  if(plan.exactOnly92)throw new Error('Keep this page open and visible to save this video. No file was saved.');
   try{const done=await render(plan,mime,signal,onProgress);return !plan.offline52&&await lighter93()?{...done,lighter93:true}:done;}
   catch(error){
     if(signal.aborted||document.hidden||error?.realtimeTiming!==true)throw error;
@@ -5368,7 +5370,7 @@ async function recordExact97(plan,mime,signal,onProgress,report){
     if(plan.stream54){
       const storage=await import('./video-export-storage.mjs');
       await storage.waitForStorage54(resultCleanup54,signal);signalCheck(signal);
-      disk=await storage.openDiskExport54({limit:plan.recordingByteLimit??editorCore.EXPORT54_LIMITS.bytes,signal});signalCheck(signal);
+      disk=await storage.openDiskExport54({limit:plan.recordingByteLimit??editorCore.EXPORT54_LIMITS.bytes,need:Math.ceil((plan.videoBitrate+plan.audioBitrate)*plan.duration/8),signal});signalCheck(signal);
     }
     const r=await mod.encodeOffline52(plan,{format:mime.slice(6),hardware:plan.hardware52,signal,audio,sink:disk,onProgress:plan.offlineAudio53?x=>onProgress?.(.15+.85*x):onProgress,draw:async f=>{
       signalCheck(signal);if(document.hidden)await pageVisible92(signal);const clip=plan.segments[f.index].clip;

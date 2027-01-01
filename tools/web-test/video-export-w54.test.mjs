@@ -56,16 +56,19 @@ test('startup abort and storage timeout cannot strand a writer',async()=>{
   await assert.rejects(request,{name:'AbortError'});pending.resolve();await flush();await flush();assert.equal(fs.stats().held,false);
   await assert.rejects(waitForStorage54(new Promise(()=>{}),undefined,5),/timed out/);
 });
-test('long mode admits 180-second native sequences while the 60-second plans and the bitrate gate stay intact',()=>{
-  const source={id:'src',name:'long.mp4',duration:181,size:42,width:1920,height:1080,type:'video/mp4'};
+test('long mode admits 10-minute native sequences, over 3 minutes exact only, while the 60-second plans and the bitrate gate stay intact',()=>{
+  const source={id:'src',name:'long.mp4',duration:601,size:42,width:1920,height:1080,type:'video/mp4'};
   const p=core.editClip(core.addClip(core.newProject(),source,'clip'),'clip',{end:180});
   assert.throws(()=>core.sequenceExportPlan(p),/60s/);
   const plan=core.longSequenceExportPlan54(p);assert.equal(plan.duration,180);assert.equal(plan.stream54,true);
-  assert.throws(()=>core.longSequenceExportPlan54(core.editClip(p,'clip',{end:181})),/180s/);
+  for(const end of [181,600]){const long=core.longSequenceExportPlan54(core.editClip(p,'clip',{end}));assert.equal(long.duration,end);assert.equal(long.exactOnly92,true,'over 3 minutes never recorded live');assert.equal(long.audioMix,undefined);}
+  assert.throws(()=>core.longSequenceExportPlan54(core.editClip(p,'clip',{end:601})),/600s/);
+  // A mix is held in memory as a whole.
+  assert.throws(()=>core.longSequenceExportPlan54(core.editClipAudio(core.editClip(p,'clip',{end:181}),'clip',{fadeIn:1})),/180s/);
   assert.equal(plan.exactOnly92,undefined,'untouched sound may still be recorded live');
   const settings={profile:'standard',format:'webm',fps:30,bitrate:8e6,audioBitrate:128000,mode:'encode',encoder:'auto'};
   assert.equal(core.advancedExportPlan51(p,plan,settings).stream54,true);
-  assert.throws(()=>core.advancedExportPlan51(p,plan,{...settings,bitrate:24e6}),/256 MiB/);
+  assert.throws(()=>core.advancedExportPlan51(p,plan,{...settings,bitrate:50e6}),/1024 MiB/);
   assert.throws(()=>new core.ExportQueue51().add('disk',p,{mode:'disk',plan,mime:'video/webm'}),/in-memory/);
 });
 
@@ -98,6 +101,12 @@ test('W67 privacy cleanup removes only an abandoned spool, never an active or re
  await assert.rejects(purgeDiskExport67(fs.nav),/active/);assert.equal(await result.text(),'keep');
  await spool.dispose();assert.equal(await purgeDiskExport67(fs.nav),false);
 });
+test('W142 too little space is said before the work starts; an unknown space is no reason to refuse',async()=>{
+  const fs=mockDisk(),opened=fs.nav.storage.getDirectory;let asked=0;fs.nav.storage.getDirectory=(...a)=>{asked++;return opened.apply(fs.nav.storage,a);};
+  fs.nav.storage.estimate=async()=>({quota:500*1048576,usage:400*1048576});
+  await assert.rejects(openDiskExport54({nav:fs.nav,limit:40,need:150*1048576}),/needs about 150 MB of free space.*has 100 MB.*No file was saved/);assert.equal(asked,0);
+  for(const estimate of [async()=>({quota:500*1048576,usage:0}),async()=>({}),async()=>{throw Error('no');},undefined]){fs.nav.storage.estimate=estimate;const spool=await openDiskExport54({nav:fs.nav,limit:40,need:150*1048576});await spool.dispose();}
+});
 test('a project over 60 seconds takes the storage way by itself, and only when it can be saved that way',async()=>{
   const {readFileSync}=await import('node:fs'),{runInNewContext}=await import('node:vm');
   const script=readFileSync(new URL('../../web/video-studio.mjs',import.meta.url),'utf8');
@@ -107,7 +116,7 @@ test('a project over 60 seconds takes the storage way by itself, and only when i
     runInNewContext(script.slice(script.indexOf('function projectSeconds82('),script.indexOf('const noExact92='))+script.slice(script.indexOf('const storageHere99='),script.indexOf('function exportChoice(){'))+';this.ask=longAuto99;',ctx);return ctx.ask(p,settings);
   };
   assert.equal(ask(project(90)),true);assert.equal(ask(project(180)),true);
-  assert.equal(ask(project(60)),false,'up to 60 seconds nothing changes');assert.equal(ask(project(181)),false);
+  assert.equal(ask(project(60)),false,'up to 60 seconds nothing changes');assert.equal(ask(project(181)),true);assert.equal(ask(project(600)),true);assert.equal(ask(project(601)),false);
   assert.equal(ask(project(90),{engine:'offline-audio'}),false,'a chosen engine is never changed');assert.equal(ask(project(90),{storage:false}),false);assert.equal(ask(project(90),{settings:null}),false);
   assert.equal(ask(project(150,{speed:2})),true,'a changed speed');assert.equal(ask(project(90,{},{audioTracks:[]})),true,'added sound');
 });
