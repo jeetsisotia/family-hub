@@ -56,7 +56,7 @@ private enum class Page { EMOJI, STICKERS, GIFS }
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun EmojiKeyboard(onPick: (String) -> Unit, onDelete: (() -> Unit)? = null, onKeyboard: (() -> Unit)? = null,
-    stickers: (@Composable () -> Unit)? = null, gifs: (@Composable () -> Unit)? = null) {
+    onCreate: ((Create) -> Unit)? = null, stickers: (@Composable () -> Unit)? = null, gifs: (@Composable () -> Unit)? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val catalog by produceState(PhoneEmojis.ready) { value = PhoneEmojis.load(context) }
@@ -71,10 +71,17 @@ internal fun EmojiKeyboard(onPick: (String) -> Unit, onDelete: (() -> Unit)? = n
     fun pick(e: String) { choosing = null; onPick(e) }
 
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))) {
-        if (page == Page.EMOJI) OutlinedTextField(query, { query = it.take(48) }, singleLine = true, shape = RoundedCornerShape(24.dp),
+        if (page == Page.EMOJI) Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(query, { query = it.take(48) }, singleLine = true, shape = RoundedCornerShape(24.dp),
             placeholder = { Text("Search emoji, in English or Hindi") }, leadingIcon = { Icon(Icons.Outlined.Search, null) },
             trailingIcon = if (query.isEmpty()) null else ({ IconButton(onClick = { query = "" }) { Icon(Icons.Outlined.Close, "Clear search") } }),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp).semantics { contentDescription = "Search emoji" })
+            modifier = Modifier.weight(1f).semantics { contentDescription = "Search emoji" })
+            if (onCreate != null) Box {
+                var menu by remember { mutableStateOf(false) }
+                TextButton(onClick = { menu = true }) { Icon(Icons.Outlined.AddReaction, null); Spacer(Modifier.width(4.dp)); Text("Create") }
+                DropdownMenu(menu, { menu = false }) { Create.entries.forEach { c -> DropdownMenuItem(text = { Text(c.title) }, leadingIcon = { Icon(c.icon, null) }, onClick = { menu = false; onCreate(c) }) } }
+            }
+        }
         Box(Modifier.fillMaxWidth().height(208.dp)) {
             val c = catalog
             when {

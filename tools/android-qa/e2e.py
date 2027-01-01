@@ -2870,7 +2870,16 @@ def emoji_keyboard(c):
         c.tap("Send", exact=True, wait=3)
         sent = lambda: [d.get("text") for d in mine() if d["_id"] not in before]
         wait_until(lambda: sent() == ["😀🍕"], 20, "the message should be the smile and the pizza", c); c.step("sent exactly what was picked")
-        c.tap("Stickers", exact=True, wait=2); c.expect("Sticker: Love"); c.tap("GIFs", exact=True, wait=2); c.expect("Search GIF"); c.snap("gifs")
+        c.tap("Stickers", exact=True, wait=2); c.expect("Sticker: Love"); c.tap("My avatar", exact=True, wait=2); c.expect("Your avatar"); c.snap("avatar")
+        c.tap("Save my avatar", wait=3); c.tap("My avatar: Laughing", exact=True, wait=3)
+        def picture(): return [d.get("attachment") or {} for d in mine() if d["_id"] not in before and d.get("attachment")]
+        wait_until(lambda: len(picture()) == 1, 25, "the avatar sticker should be one picture in the chat", c)
+        if picture()[0].get("mime") != "image/png" or not str(picture()[0].get("name")).startswith("sarah-sticker"): raise Fail(f"wrong picture sent: {picture()[0]}", c.screen())
+        c.expect("Sticker", wait=15); c.snap("sent avatar"); c.step("made an avatar and sent its laughing sticker")
+        c.tap("Emoji", exact=True, wait=3); c.tap("Create", exact=True, wait=1)
+        for t in ("Sticker from a photo", "GIF from photos", "GIF from a video"): c.expect(t)
+        c.tap("Sticker from a photo", wait=2); c.expect("Choose a photo"); c.tap("Close", exact=True, wait=2)
+        c.tap("GIFs", exact=True, wait=2); c.expect("Search GIF"); c.snap("gifs")
         c.tap("Back to the letters", wait=2); c.expect("Delete last character", present=False); c.step("stickers, GIFs and back to the letters")
     finally:
         for d in mine():

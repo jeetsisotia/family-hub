@@ -154,6 +154,10 @@ jobs:
           run "Native emoji keyword search (chat-test)" $W/emojis.jar
           kotlinc $A/core/emoji/EmojiCatalog.kt tools/chat-test/EmojiCatalogTest.kt -include-runtime -d $W/emojicatalog.jar 2>&1 | grep -v warning || true
           run "Emoji keyboard: names, Hindi search, deleting (EmojiCatalogTest)" $W/emojicatalog.jar app/src/main/assets/emoji/names.tsv
+          kotlinc $A/core/emoji/GifWriter.kt $A/core/emoji/Cutout.kt tools/chat-test/GifWriterTest.kt -include-runtime -d $W/gifwriter.jar 2>&1 | grep -v warning || true
+          run "Own GIFs and cut-out stickers (GifWriterTest)" $W/gifwriter.jar
+          kotlinc $A/core/emoji/Avatar.kt tools/chat-test/AvatarTest.kt -include-runtime -d $W/avatar.jar 2>&1 | grep -v warning || true
+          run "Cartoon avatar (AvatarTest)" $W/avatar.jar
           (cd tools/chat-test && kotlinc $A/core/emoji/CategoryEmoji.kt CategoryEmojiTest.kt -include-runtime -d $W/catemoji.jar)
           run "Category emoji search and emoji-only entry, D01 (chat-test)" $W/catemoji.jar
           (cd tools/chat-test && kotlinc $A/ui/chat/ChatCacheNamespace.kt CacheNamespaceTest.kt -include-runtime -d $W/chatcache.jar)

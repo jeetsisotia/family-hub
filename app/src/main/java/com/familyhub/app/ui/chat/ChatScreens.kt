@@ -458,6 +458,7 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
     var menuFor by remember { mutableStateOf<Message?>(null) }
     var forwardOf by remember(env.uid, env.familyId, chatId) { mutableStateOf<Message?>(null) }
     var showEmoji by remember(env.uid, env.familyId, chatId) { mutableStateOf(false) }
+    var creating by remember(env.uid, env.familyId, chatId) { mutableStateOf<Create?>(null) }
     val typeHere = remember { androidx.compose.ui.focus.FocusRequester() }
     val softKeyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     androidx.activity.compose.BackHandler(enabled = showEmoji) { showEmoji = false }
@@ -990,7 +991,8 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
                 TextButton(onClick = { gifPicker.launch(arrayOf("image/gif")) }, modifier = Modifier.padding(horizontal = 12.dp)) { Text("Choose a GIF from this phone") }
                 LocalGifLibrary(onSend = { id -> showEmoji = false; if (activeShare.get()) pickAndSend({ ChatPick.bundledGif(context, id) }, { "photo" }) })
             } },
-            stickers = { StickerPage { st ->
+            onCreate = { creating = it },
+            stickers = { StickerPage(env.uid, onCreate = { creating = it }, onSend = { p -> showEmoji = false; if (activeShare.get()) sendPicked(p, "photo") }) { st ->
             val reply = replyTo
             val body = com.familyhub.app.core.chat.Stickers.code(st)
             val sentAt = System.currentTimeMillis()
@@ -1049,6 +1051,7 @@ fun ChatScreen(env: AppEnv, chatId: String, onBack: () -> Unit) {
         }
     }
 
+    creating?.let { what -> CreateSticker(env.uid, what, onSend = { p -> creating = null; showEmoji = false; if (activeShare.get()) sendPicked(p, "photo") }, onClose = { creating = null }) }
     if (showAttach) AttachmentGridSheet(
         onDismiss = { showAttach = false },
         onPick = { option ->
@@ -1438,22 +1441,6 @@ private fun LocalGifLibrary(onSend: (String) -> Unit) {
                     Text(gif.label, style = MaterialTheme.typography.labelSmall, maxLines = 1)
                 }
             }
-        }
-    }
-}
-
-/** The app's own stickers, as a page of the emoji keyboard. */
-@Composable
-private fun StickerPage(onSticker: (com.familyhub.app.core.chat.Stickers.Sticker) -> Unit) {
-    androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
-        columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(76.dp),
-        modifier = Modifier.fillMaxSize().padding(8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        items(com.familyhub.app.core.chat.Stickers.ALL.size) { i ->
-            val st = com.familyhub.app.core.chat.Stickers.ALL[i]
-            Box(Modifier.clip(RoundedCornerShape(22.dp)).clickable { onSticker(st) }.padding(2.dp)) { StickerView(st, 70.dp) }
         }
     }
 }
