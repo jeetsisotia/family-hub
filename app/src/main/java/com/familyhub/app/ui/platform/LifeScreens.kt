@@ -367,7 +367,7 @@ fun PluginsScreen(env: AppEnv) {
     Column(Modifier.fillMaxSize()) {
         ScreenTopBar("Optional features", env.onBack)
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            item { Text("Everything that reaches outside SARAH AI or acts for you is a plugin with a declared list of what it may do. They are part of the signed app; no code is downloaded. Turn any off to stop it everywhere.",
+            item { Text("Everything that reaches outside SARAH AI or acts for you is an optional feature with a fixed list of what it may do. They are part of the app; no code is downloaded. Turn any off to stop it everywhere.",
                 style = MaterialTheme.typography.bodySmall) }
             Plugins.Kind.values().forEach { k ->
                 val list = Plugins.ALL.filter { it.kind == k }
