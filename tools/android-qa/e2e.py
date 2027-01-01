@@ -2790,10 +2790,11 @@ def own_plan(c):
         if one["_scope"] != "private" or one.get("title") != "QA legs" or names(one) != ["Squat"]:
             raise Fail(f"the plan was not saved as made, or not private: {one}")
         c.step("made, and private"); c.tap_scrolling("QA legs", wait=2); c.expect("4x6"); c.step("a workout starts from it"); c.tap_scrolling("Add exercise", wait=2); c.tap_scrolling("Bench press", wait=2)
-        c.expect("41 kg × 8, 41 kg × 6"); c.step("the sets of the last time are shown"); c.snap("started")
+        c.expect("41 kg × 8, 41 kg × 6"); c.step("the sets of the last time are shown"); c.tap_scrolling("Superset with Squat", wait=1); c.expect("Then Bench press, without a rest."); c.snap("started"); c.step("joined in the workout")
         c.launch("gym", extra=AUTH + LIVE_MODULES); c.tap("Plans", exact=True); c.tap_scrolling("Change plan QA legs", wait=2)
-        c.tap_scrolling("Add exercise", wait=2); c.tap_scrolling("Leg press", wait=2); c.tap_scrolling("Save plan", wait=2)
+        c.tap_scrolling("Add exercise", wait=2); c.tap_scrolling("Leg press", wait=2); c.tap_scrolling("Superset with Squat", wait=1); c.tap_scrolling("Save plan", wait=2)
         wait_until(lambda: len(mine()) == 1 and names(mine()[0]) == ["Squat", "Leg press"], 20, "the change was not saved on the same plan", c); c.step("changed, no second copy")
+        if "joined" not in mine()[0]["exercises"]["values"][1]["mapValue"]["fields"]: raise Fail(f"the superset was not saved: {mine()[0]}")
         c.tap("History", exact=True, wait=2); c.tap_scrolling("Save as a plan", wait=2); c.expect("QA past"); c.expect("2×6–8"); c.tap_scrolling("Save plan", wait=2)
         wait_until(lambda: len(mine()) == 2, 20, "the plan from a past workout was not saved", c); c.step("made from a past workout"); c.snap("list")
         c.tap("Plans", exact=True); c.tap_scrolling("Change plan QA legs", wait=2); c.net("down")

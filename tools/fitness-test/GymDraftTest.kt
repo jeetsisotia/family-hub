@@ -20,6 +20,12 @@ fun main() {
     check("exactly an hour is still training", !s.leftOpen(t + 69 * min) && s.minutes(t + 69 * min) == 69)
     check("clock set back", s.minutes(t - 5 * min) == 1 && s.duration(t - 5 * min) == 0L)
 
+    val j = s.add("Row").join(1)
+    check("a superset is kept", GymDraft.read(j.write()) == j && j.exercises.map { it.joined } == listOf(false, true, false), j)
+    check("the rest comes after the last one", j.straightAfter("Bench press") == "Dips" && j.straightAfter("Dips") == null && j.straightAfter("Row") == null && j.straightAfter("?") == null)
+    check("three in a row", j.join(2).let { it.straightAfter("Dips") == "Row" && it.straightAfter("Row") == null }); check("parted again", j.join(1) == s.add("Row"))
+    check("the first has none above it", j.join(0) == j && j.join(9) == j && GymDraft.start(t, "A", listOf("X" to "", "Y" to ""), setOf("X", "Y")).exercises.map { it.joined } == listOf(false, true))
+
     for ((typed, want) in listOf("22,5" to 22.5, "22.5" to 22.5, " 60 " to 60.0, "" to 0.0, "0" to 0.0, ".5" to 0.5, "60." to 60.0)) check("weight $typed", GymDraft.weight(typed) == want, GymDraft.weight(typed))
     for (bad in listOf("abc", "-5", "1,2,3", "1e3", "NaN", "Infinity", "20kg", "999999", ",")) check("not a weight, and not 0: $bad", GymDraft.weight(bad) == null, GymDraft.weight(bad))
     check("reps", GymDraft.reps("8") == 8 && listOf("", "0", "-1", "8.5", "1001", "x").all { GymDraft.reps(it) == null })

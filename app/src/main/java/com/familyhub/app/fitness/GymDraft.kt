@@ -6,10 +6,14 @@ package com.familyhub.app.fitness
  */
 data class GymDraft(val started: Long, val name: String, val exercises: List<Exercise>, val sets: List<GymSet> = emptyList(), val unreadable: Int = 0) {
     /** [target] is the plan's own text, for example "3×10"; empty when there is none. */
-    data class Exercise(val name: String, val target: String = "")
+    /** [joined] = a superset with the exercise above: done straight after it, the rest comes after the last one of them. */
+    data class Exercise(val name: String, val target: String = "", val joined: Boolean = false)
     data class GymSet(val exercise: String, val weight: Double, val reps: Int, val at: Long)
 
     fun add(exercise: String): GymDraft = clean(exercise).let { n -> if (n.isEmpty() || exercises.any { it.name == n }) this else copy(exercises = exercises + Exercise(n)) }
+    fun join(i: Int): GymDraft = copy(exercises = exercises.joinedAt(i))
+    /** The exercise that follows without a rest, or null when the rest comes now. */
+    fun straightAfter(exercise: String): String? = exercises.getOrNull(exercises.indexOfFirst { it.name == exercise }.takeIf { it >= 0 }?.plus(1) ?: -1)?.takeIf { it.joined }?.name
     fun log(exercise: String, weight: Double, reps: Int, at: Long): GymDraft = copy(sets = sets + GymSet(exercise, weight, reps, at))
     /** [index] counts the sets of this exercise, as they are shown. */
     fun remove(exercise: String, index: Int): GymDraft {
@@ -26,6 +30,8 @@ data class GymDraft(val started: Long, val name: String, val exercises: List<Exe
     fun write(): String = buildString {
         append("gym1\t").append(started).append('\t').append(name).append('\n')
         exercises.forEach { append("E\t").append(it.name).append('\t').append(it.target).append('\n') }
+        // Lines of their own, so an older version still reads the exercises.
+        exercises.filter { it.joined }.forEach { append("J\t").append(it.name).append('\n') }
         sets.forEach { append("S\t").append(it.exercise).append('\t').append(it.weight).append('\t').append(it.reps).append('\t').append(it.at).append('\n') }
     }
 
@@ -39,8 +45,8 @@ data class GymDraft(val started: Long, val name: String, val exercises: List<Exe
         const val LEFT_OPEN_MS = 60 * 60_000L
         private fun clean(s: String) = s.map { if (it.isISOControl()) ' ' else it }.joinToString("").trim().take(120)
 
-        fun start(now: Long, name: String, items: List<Pair<String, String>>): GymDraft =
-            GymDraft(now, clean(name), items.map { Exercise(clean(it.first), clean(it.second)) }.filter { it.name.isNotEmpty() }.distinctBy { it.name })
+        fun start(now: Long, name: String, items: List<Pair<String, String>>, joined: Set<String> = emptySet()): GymDraft =
+            GymDraft(now, clean(name), items.map { Exercise(clean(it.first), clean(it.second), it.first in joined) }.filter { it.name.isNotEmpty() }.distinctBy { it.name }.firstFree())
 
         /** Null when it is not such a file. A line that cannot be read is counted, not hidden. */
         fun read(text: String): GymDraft? {
@@ -53,6 +59,7 @@ data class GymDraft(val started: Long, val name: String, val exercises: List<Exe
                 val f = l.split('\t')
                 val w = f.getOrNull(2)?.toDoubleOrNull(); val r = f.getOrNull(3)?.toIntOrNull(); val at = f.getOrNull(4)?.toLongOrNull()
                 if (f[0] == "E" && f.size == 3 && f[1].isNotEmpty()) { if (exercises.none { it.name == f[1] }) exercises += Exercise(f[1], f[2]) }
+                else if (f[0] == "J" && f.size == 2 && exercises.any { it.name == f[1] }) { val i = exercises.indexOfFirst { it.name == f[1] }; if (i > 0) exercises[i] = exercises[i].copy(joined = true) }
                 else if (f[0] == "S" && f.size == 5 && f[1].isNotEmpty() && w != null && validWeight(w) && r != null && r in 1..1000 && at != null) sets += GymSet(f[1], w, r, at)
                 else bad++
             }
@@ -71,3 +78,7 @@ data class GymDraft(val started: Long, val name: String, val exercises: List<Exe
         fun reps(typed: String): Int? = typed.trim().toIntOrNull()?.takeIf { it in 1..1000 }
     }
 }
+
+/** Joins the exercise at [i] with the one above it, or parts them again. The first has none above it. */
+internal fun List<GymDraft.Exercise>.joinedAt(i: Int): List<GymDraft.Exercise> = if (i !in 1 until size) this else mapIndexed { n, e -> if (n == i) e.copy(joined = !e.joined) else e }
+internal fun List<GymDraft.Exercise>.firstFree(): List<GymDraft.Exercise> = mapIndexed { n, e -> if (n == 0 && e.joined) e.copy(joined = false) else e }
