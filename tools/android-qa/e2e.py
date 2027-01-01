@@ -726,6 +726,43 @@ def private_recently_deleted(c):
             c.rest("DELETE", f"users/{UID}/{col}/{i}"); c.rest("DELETE", f"users/{UID}/deleted/{col}__{i}")
 
 
+def family_handover(c):
+    """The owner gives the family to another member: refused for someone still waiting, done after the typed word, in the test database."""
+    fam, cards = f"families/{FAMILY}", f"families/{FAMILY}/members"
+    card = lambda uid, **more: {"uid": uid, "familyId": FAMILY, "name": uid.title(), "role": "ADULT", "status": "ACTIVE", "isAdmin": False, **more}
+    member = lambda uid: next((d for d in c.db_path(cards) if d["_id"] == uid), {})
+    owner = lambda: next((d for d in c.db_path("families") if d["_id"] == FAMILY), {}).get("ownerUid")
+
+    def ask(name):
+        c.launch("family_tab", extra=AUTH)
+        c.tap_scrolling(f"Options for {name}", wait=2); c.tap("Make family owner…", exact=True, wait=2)
+        c.expect(f"Make {name} the family owner?", wait=5)
+
+    try:
+        for path, fields in ((fam, {"id": FAMILY, "name": "Demo Family", "ownerUid": UID}), (f"{cards}/{UID}", card(UID, role="OWNER")),
+                             (f"{cards}/asha", card("asha", canEditFinance=False)), (f"{cards}/ravi", card("ravi", status="PENDING_APPROVAL"))):
+            if c.rest("PATCH", path, fields) != 200:
+                raise Fail("harness: could not seed the family")
+        ask("Asha"); c.tap("Make owner", exact=True, wait=3)
+        if owner() != UID:
+            raise Fail("the family was handed over without the typed word")
+        c.step("nothing happens without the typed word")
+        ask("Ravi"); c.fill("Type HAND OVER", "HAND OVER"); c.tap("Make owner", exact=True, wait=4)
+        if owner() != UID or member("ravi").get("role") != "ADULT" or member(UID).get("role") != "OWNER":
+            raise Fail("handed over to someone who still waits for approval")
+        c.step("refused for a member whose stored card still waits for approval")
+        ask("Asha"); c.fill("Type HAND OVER", "hand over"); c.snap("hand over question"); c.tap("Make owner", exact=True, wait=2)
+        wait_until(lambda: owner() == "asha", 20, "the family was not handed over", c)
+        me, asha = member(UID), member("asha")
+        if me.get("role") != "ADULT" or me.get("isAdmin") not in (True, "true") or asha.get("role") != "OWNER" or asha.get("canEditFinance") not in (True, "true"):
+            raise Fail(f"the member cards are wrong after the hand-over: {me} {asha}")
+        c.step("handed over: Asha owns the family, the former owner is a manager")
+    finally:
+        for uid in (UID, "asha", "ravi"):
+            c.rest("DELETE", f"{cards}/{uid}")
+        c.rest("DELETE", fam)
+
+
 def finance_view_only(c):
     """Permissions: view-only Family Finance cannot be changed; saving a Personal entry is allowed."""
     # DemoStore populates both scopes when launched against an empty emulator database. A cold
@@ -2495,6 +2532,67 @@ def icon_shortcuts(c):
     c.snap("opened"); c.step("each entry opens the app")
 
 
+def fuel_log(c):
+    """Two full tanks give the mileage; a meter that goes back is refused; an entry can be removed. Kept in the vehicle's own record."""
+    now = int(time.time() * 1000); path = f"users/{UID}/items/qa_car"
+    def fuel():
+        car = next((d for d in c.db("items", "private") if d["_id"] == "qa_car"), {})
+        return {k: {a: next(iter(b.values())) for a, b in v["mapValue"]["fields"].items()} for k, v in ((car.get("fuel") or {}).get("fields") or {}).items()}
+    def add(amount, paid, km):
+        c.launch("vehicles", extra=AUTH + LIVE_MODULES); s, hits = c.find_scrolling("QA car", swipes=4)
+        if not hits:
+            raise Fail("the vehicle is not on the fuel card", s)
+        y = c.screen().center(hits[-1])[1]
+        buttons = sorted(c.screen().find("Add fuel", True), key=lambda n: abs(c.screen().center(n)[1] - y))
+        if not buttons:
+            raise Fail("no Add fuel button", c.screen())
+        x, y = c.screen().center(buttons[0]); adb("shell", "input", "tap", str(x), str(y)); time.sleep(2); c.expect("Add fuel: QA car", wait=5)
+        c.fill("How much (L)", amount); c.fill("Paid (₹)", paid); c.fill("Meter reading (km)", km); c.tap("Save", exact=True, wait=3)
+    try:
+        if c.rest("PATCH", path, {"type": "vehicle", "title": "QA car", "category": "Car", "isDeleted": False, "createdByUid": UID, "createdAt": now, "updatedAt": now,
+                                  "fuel": {"first": {"at": now - 20 * 86400000, "qty": 30.0, "inr": 3000.0, "km": 1000.0, "full": True, "missed": False}}}) != 200:
+            raise Fail("harness: could not seed the vehicle")
+        add("25", "2500", "900"); c.expect("The meter was already at 1,000 km before this day.", wait=5)
+        if len(fuel()) != 1:
+            raise Fail("a meter that went back was saved")
+        c.step("a meter going back is refused"); c.tap("Cancel", exact=True)
+        add("25", "2500", "1500"); wait_until(lambda: len(fuel()) == 2, 20, "the fuel was not saved exactly once", c)
+        new = next(v for k, v in fuel().items() if k != "first")
+        if float(new.get("qty", 0)) != 25 or float(new.get("inr", 0)) != 2500 or float(new.get("km", 0)) != 1500 or new.get("full") is not True:
+            raise Fail(f"saved something else than was typed: {new}")
+        c.expect("20.0 km/L · last 20.0", wait=8); c.snap("mileage"); c.step("500 km on 25 litres is shown as 20.0 km/L")
+        s = c.screen(); x, y = s.center(s.find("20.0 km/L · last 20.0")[0]); adb("shell", "input", "tap", str(x), str(y)); time.sleep(2)
+        s, hits = c.find_scrolling(r".*25\.0 L.*1,500 km.*", swipes=4)
+        if not hits or not c.screen().find("Running cost: ₹5.0 a km"):
+            raise Fail("the entry or the running cost is not shown", c.screen())
+        c.tap(hits[0]["text"], exact=True, wait=2); c.tap_scrolling("Remove this entry", wait=1); c.tap("Tap again to remove it", exact=True, wait=2)
+        wait_until(lambda: list(fuel()) == ["first"], 20, "the entry was not removed", c); c.step("removed after a second tap")
+    finally:
+        c.rest("DELETE", path)
+
+
+def focus_timer(c):
+    """A focus stretch rings with the app closed, counts once, and pausing holds the time."""
+    import datetime
+    day = datetime.date.fromisoformat(adb("shell", "date", "+%Y-%m-%d").strip()) + datetime.timedelta(days=1)
+    try:
+        _clock(f"{day} 10:00:00"); adb("shell", "cmd", "appops", "set", PKG, "SCHEDULE_EXACT_ALARM", "allow")
+        c.launch("planner", extra=AUTH); c.tap_scrolling("15 min", wait=1); c.tap_scrolling("Start 15 minutes of focus", wait=2)
+        c.tap_scrolling("Pause", wait=2); c.expect("Focus, paused", wait=5); c.tap("Go on", exact=True, wait=1); c.expect("Pause", wait=5); c.snap("running")
+        adb("shell", "input", "keyevent", "KEYCODE_HOME"); time.sleep(2); adb("shell", "am", "kill", PKG)
+        if _notif_present("Focus time is over"):
+            raise Fail("it rang before its time")
+        _clock(f"{day} 10:16:00")
+        wait_until(lambda: _notif_present("Focus time is over"), 120, "the end of the focus time did not ring with the app closed", c)
+        c.step("rang with the app closed")
+        c.launch("planner", extra=AUTH); s, hits = c.find_scrolling("Today: 15 min of focus, 1 finished", swipes=5)
+        if not hits:
+            raise Fail("the finished stretch is not counted once", s)
+        c.step("counted once"); c.snap("counted")
+    finally:
+        _clock()
+
+
 def workout_log_form(c):
     """A workout written by hand: saved once, private, and its minutes added to this week's active minutes."""
     mine = lambda: [d for d in c.db("items") if d.get("type") == "workout" and d.get("notes") == "QA hand written"]
@@ -2706,6 +2804,126 @@ def own_week(c):
     finally:
         for path in seeds:
             c.rest("DELETE", path)
+
+
+def dose_history(c):
+    """Earlier doses: taken, skipped and not marked are told apart, and nothing is saved by looking."""
+    import datetime
+    now = int(time.time() * 1000); today = datetime.date.fromisoformat(adb("shell", "date", "+%Y-%m-%d").strip())
+    day = lambda n: (today - datetime.timedelta(days=n)).strftime("%Y%m%d")
+    start = now - 3 * 86_400_000
+    path = f"users/{UID}/items/qa_dose_history"
+    flags = lambda *slots: {s: True for s in slots}
+    fields = {"type": "medicine", "title": "QA history pill", "memberName": "Demo User", "times": "08:00, 20:00", "status": "Active", "startMillis": start,
+              "createdAtMillis": start, "isDeleted": False, "updatedAt": now, "createdAt": start, "createdByUid": UID, "_private": True,
+              "taken": flags(day(1) + "_0800", day(2) + "_0800", day(2) + "_2000"), "skipped": flags(day(1) + "_2000")}
+    row = lambda: [d for d in c.db("items", "private", strict=True) if d["_id"] == "qa_dose_history"]
+    try:
+        c.rest("DELETE", path)
+        if c.rest("PATCH", path, fields) != 200:
+            raise Fail("harness: could not seed the medicine")
+        before = row(); c.launch("health_hub", extra=AUTH + LIVE_MODULES)
+        s, hits = c.find_scrolling("Taken 3, skipped 1, not marked 2", swipes=25)
+        if not hits:
+            raise Fail("the history should say taken 3, skipped 1, not marked 2", s)
+        c.snap("card"); c.tap("Taken 3, skipped 1, not marked 2", wait=2)
+        c.expect("08:00 taken, 20:00 skipped"); c.expect("08:00 taken, 20:00 taken"); c.expect("08:00 not marked, 20:00 not marked"); c.snap("days")
+        if row() != before:
+            raise Fail("looking at the history changed the medicine")
+        c.step("three days told apart; the record is unchanged")
+    finally:
+        c.rest("DELETE", path)
+
+
+def visit_questions(c):
+    """Questions for a doctor's visit: added, ticked, answered and deleted on the appointment, whose other fields stay."""
+    now = int(time.time() * 1000); rid = "qa_visit"; path = f"users/{UID}/items/{rid}"
+    row = lambda: [d for d in c.db("items", "private", strict=True) if d["_id"] == rid][0]
+    def asked():
+        out = []
+        for v in row().get("visitQuestions", {}).get("fields", {}).values():
+            m = v["mapValue"]["fields"]; out.append((m["text"]["stringValue"], m["asked"]["booleanValue"], m["answer"]["stringValue"]))
+        return sorted(out)
+    try:
+        c.rest("DELETE", path)
+        if c.rest("PATCH", path, {"type": "health", "category": "Appointment", "title": "QA Dr visit", "memberName": "Demo User", "dateMillis": now + 2 * 86_400_000, "notes": "QA keep",
+                  "isDeleted": False, "updatedAt": now, "createdAt": now, "createdByUid": UID, "_private": True}) != 200:
+            raise Fail("harness: could not seed the visit")
+        c.launch("health_hub", extra=AUTH + LIVE_MODULES); c.tap_scrolling("QA Dr visit", exact=False, swipes=30, wait=2)
+        for q in ("QA first", "QA second"):
+            c.fill("New question", q); c.tap("Add question", exact=True, wait=2); c.expect(q)
+        wait_until(lambda: asked() == [("QA first", False, ""), ("QA second", False, "")], 20, "the two questions were not saved", c); c.snap("questions")
+        c.tap("Asked: QA first", wait=2); wait_until(lambda: asked()[0] == ("QA first", True, ""), 20, "the tick was not saved", c)
+        c.tap("QA second", exact=True, wait=2); c.fill("What the doctor said", "QA rest"); c.tap("Save", exact=True, wait=2)
+        wait_until(lambda: asked()[1] == ("QA second", True, "QA rest"), 20, "the answer was not saved", c); c.expect("Answer: QA rest"); c.snap("answered")
+        c.tap("QA first", exact=True, wait=2); c.tap("Delete this question", wait=2)
+        wait_until(lambda: asked() == [("QA second", True, "QA rest")], 20, "only the first question should be deleted", c)
+        r = row()
+        if (r.get("title"), r.get("notes"), r.get("category")) != ("QA Dr visit", "QA keep", "Appointment"):
+            raise Fail(f"the appointment itself was changed: {r}")
+        c.step("added, ticked, answered, deleted; the appointment is as it was")
+    finally:
+        c.rest("DELETE", path)
+
+
+def own_plan(c):
+    """A gym plan of one's own: made, private, started, changed without a second copy, made from a past workout, deleted also without signal."""
+    now = int(time.time() * 1000)
+    mine = lambda: [d for d in c.db("items") if d.get("type") == "gym_plan"]
+    path = lambda d: f"{'users/' + UID if d['_scope'] == 'private' else 'families/' + FAMILY}/items/{d['_id']}"
+    wipe = lambda: [c.rest("DELETE", path(d)) for d in mine()] + [c.rest("DELETE", f"users/{UID}/items/gym_qa_past")]
+    names = lambda d: [next(iter(e["mapValue"]["fields"]["name"].values())) for e in d["exercises"]["values"]]
+    wipe(); adb("shell", "run-as", PKG, "rm", "-rf", "no_backup/gym")
+    try:
+        sets = [{"exercise": "Bench press", "weight": 41.0, "reps": n} for n in (8, 6)]
+        if c.rest("PATCH", f"users/{UID}/items/gym_qa_past", {"type": "workout", "activity": "Gym", "minutes": 20, "minutesText": "20 min", "dateMillis": now, "notes": "QA past: Bench press",
+                  "gymSets": sets, "volumeKg": 574.0, "isDeleted": False, "createdByUid": UID, "createdAt": now}) != 200:
+            raise Fail("harness: could not seed the past workout")
+        c.launch("gym", extra=AUTH + LIVE_MODULES); c.tap("Plans", exact=True); c.tap_scrolling("New plan", wait=2)
+        c.expect("Give the plan a name."); c.fill("Plan name", "QA legs")
+        c.tap_scrolling("Add exercise", wait=2); c.tap_scrolling("Squat", wait=2); c.fill("Sets and reps", "4x6")
+        c.tap_scrolling("Save plan", wait=2)
+        wait_until(lambda: len(mine()) == 1, 20, "the plan was not saved", c)
+        one = mine()[0]
+        if one["_scope"] != "private" or one.get("title") != "QA legs" or names(one) != ["Squat"]:
+            raise Fail(f"the plan was not saved as made, or not private: {one}")
+        c.step("made, and private"); c.tap_scrolling("QA legs", wait=2); c.expect("4x6"); c.step("a workout starts from it"); c.tap_scrolling("Add exercise", wait=2); c.tap_scrolling("Bench press", wait=2)
+        c.expect("41 kg × 8, 41 kg × 6"); c.step("the sets of the last time are shown"); c.snap("started")
+        c.launch("gym", extra=AUTH + LIVE_MODULES); c.tap("Plans", exact=True); c.tap_scrolling("Change plan QA legs", wait=2)
+        c.tap_scrolling("Add exercise", wait=2); c.tap_scrolling("Leg press", wait=2); c.tap_scrolling("Save plan", wait=2)
+        wait_until(lambda: len(mine()) == 1 and names(mine()[0]) == ["Squat", "Leg press"], 20, "the change was not saved on the same plan", c); c.step("changed, no second copy")
+        c.tap("History", exact=True, wait=2); c.tap_scrolling("Save as a plan", wait=2); c.expect("QA past"); c.expect("2×6–8"); c.tap_scrolling("Save plan", wait=2)
+        wait_until(lambda: len(mine()) == 2, 20, "the plan from a past workout was not saved", c); c.step("made from a past workout"); c.snap("list")
+        c.tap("Plans", exact=True); c.tap_scrolling("Change plan QA legs", wait=2); c.net("down")
+        c.tap_scrolling("Delete plan", wait=2); c.tap("Delete", exact=True, wait=2); time.sleep(16)
+        c.net("forward"); wait_until(lambda: [d.get("title") for d in mine()] == ["QA past"], 40, "the plan deleted without signal is still there", c); c.step("deleted without signal")
+    finally:
+        c.net("forward"); wipe()
+
+
+def step_hours(c):
+    """Steps by hour of one day: the kept hours are shown, the ones without a known hour are named, and a day without hours has no chart."""
+    name = f"shared_prefs/family_hub_steps_account_{UID}.xml"
+    put = lambda text: adb("shell", f"echo {base64.b64encode(text.encode()).decode()} | base64 -d | run-as {PKG} sh -c 'mkdir -p shared_prefs; cat > {name}'")
+    adb("shell", "am", "force-stop", PKG); before = adb("shell", "run-as", PKG, "cat", name)
+    today = adb("shell", "date", "+%Y%m%d").strip()
+    hours = [0] * 24; hours[7], hours[18] = 1200, 2345
+    q = lambda d: json.dumps(d).replace('"', "&quot;")
+    try:
+        put("<?xml version='1.0' encoding='utf-8' standalone='yes' ?><map><string name=\"history\">" + q({today: 3600}) + "</string><string name=\"hours\">" +
+            q({today: ",".join(map(str, hours + [55]))}) + "</string></map>")
+        if "2345" not in adb("shell", "run-as", PKG, "cat", name):
+            raise Fail("harness: could not seed the kept steps")
+        c.launch("health_hub", extra=AUTH + LIVE_MODULES); c.tap_scrolling("Everything on", exact=False, swipes=25, wait=2)
+        c.expect("Steps by hour", wait=10); c.expect("2,345"); c.expect("Steps in 2 hours of the day."); c.expect("55 steps without a known hour")
+        c.step("two hours shown, the busiest named, 55 steps not guessed"); c.snap("hours")
+        c.tap("Day before", wait=2); s = c.screen()
+        if s.has("Steps by hour"):
+            raise Fail("a day without kept hours shows a chart", s)
+        c.step("no chart on a day without hours")
+    finally:
+        adb("shell", "am", "force-stop", PKG)
+        put(before) if before.lstrip().startswith("<?xml") else adb("shell", "run-as", PKG, "rm", "-f", name)
 
 
 def own_food_and_best(c):
@@ -3054,6 +3272,7 @@ FIXTURES = [
     ("fixture_food_by_hand", "Health", food_by_hand),
     ("fixture_repeat_edit", "Life", repeat_edit),
     ("fixture_icon_shortcuts", "Life", icon_shortcuts),
+    ("fixture_fuel_log", "Life", fuel_log),
     ("fixture_workout_log", "Health", workout_log_form),
     ("fixture_appointment", "Health", appointment_form),
     ("fixture_vital_typo", "Health", vital_typo),
@@ -3061,12 +3280,18 @@ FIXTURES = [
     ("fixture_dose_told_to_sarah", "Health", dose_told_to_sarah),
     ("fixture_own_goals", "Health", own_goals),
     ("fixture_own_week", "Health", own_week),
+    ("fixture_step_hours", "Health", step_hours),
+    ("fixture_own_plan", "Health", own_plan),
+    ("fixture_visit_questions", "Health", visit_questions),
+    ("fixture_dose_history", "Health", dose_history),
     ("fixture_own_food_and_best", "Health", own_food_and_best),
     ("fixture_gym_kept", "Health", gym_kept),
     ("fixture_private_recently_deleted", "Life", private_recently_deleted),
+    ("fixture_family_handover", "Family", family_handover),
     ("fixture_restore_same", "Life", restore_fixture("same")),
     ("fixture_restore_same_v4", "Life", restore_fixture("same_v4")),
     ("fixture_restore_other_family", "Life", restore_fixture("other")),
+    ("fixture_focus_timer", "Life", focus_timer),                     # moves the clock and puts it back
     ("fixture_repeat_alarm", "Life", repeat_alarm),                   # moves the emulator's clock and puts it back
     ("fixture_break_reminder", "Health", break_reminder_arrives),      # last: it moves the emulator's clock
 ]

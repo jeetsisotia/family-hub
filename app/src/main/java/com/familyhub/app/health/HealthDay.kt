@@ -64,24 +64,34 @@ object HealthDay {
         ).filter { it.lines.isNotEmpty() }
     }
 
-    /** The doses of the schedule that was in force on [date], and any dose that was marked at another time. */
-    private fun doses(m: Map<String, Any?>, date: LocalDate, zone: ZoneId, now: Long): List<Pair<String, String>> {
+    enum class State { TAKEN, SKIPPED, OPEN, NOT_MARKED }
+    /** One dose of a day. [slot] is its key on the record; [scheduled] is false when it was marked at a time outside the schedule. */
+    data class Dose(val slot: String, val time: String, val state: State, val scheduled: Boolean)
+
+    /** The doses of the schedule that was in force on [date], and any dose that was marked at another time, by time. OPEN: too early to say. */
+    fun dosesOn(m: Map<String, Any?>, date: LocalDate, zone: ZoneId, now: Long): List<Dose> {
         val day = slotDay(date); val taken = marked(m, "taken", day); val skipped = marked(m, "skipped", day)
-        val needed = m[AsNeeded.TAKEN_AT] as? Map<*, *>
-        val due = MedicineModel.adherenceTimesOn(m, zone, date, now).distinct().associateBy { (h, min) -> String.format(Locale.US, "%s_%02d%02d", day, h, min) }
-        return (due.keys + taken + skipped).mapNotNull { slot ->
+        val due = MedicineModel.adherenceTimesOn(m, zone, date, now).map { (h, min) -> String.format(Locale.US, "%s_%02d%02d", day, h, min) }.toSet()
+        return (due + taken + skipped).mapNotNull { slot ->
             val clock = slot.substringAfter('_')
             if (!Regex("[01]\\d[0-5]\\d|2[0-3][0-5]\\d").matches(clock)) return@mapNotNull null
             val time = LocalTime.of(clock.take(2).toInt(), clock.drop(2).toInt())
-            val state = when {
-                slot in taken -> "marked taken"
-                slot in skipped -> "marked skipped"
-                Instant.ofEpochMilli(now).isBefore(date.atTime(time).atZone(zone).toInstant().plusMillis(HealthMath.GRACE_MS)) -> "not marked yet"
-                else -> "not marked"
-            }
-            clock to "${clock.take(2)}:${clock.drop(2)} ${text(m, "title")}: $state" + when {
-                slot in taken && needed?.get(slot) is Number -> AsNeeded.amount(m, slot)?.let { ", $it" }.orEmpty() + " (when needed)"
-                slot !in due -> " (not a time of this schedule)"
+            Dose(slot, "${clock.take(2)}:${clock.drop(2)}", when {
+                slot in taken -> State.TAKEN
+                slot in skipped -> State.SKIPPED
+                Instant.ofEpochMilli(now).isBefore(date.atTime(time).atZone(zone).toInstant().plusMillis(HealthMath.GRACE_MS)) -> State.OPEN
+                else -> State.NOT_MARKED
+            }, slot in due)
+        }.sortedBy { it.time }
+    }
+
+    private fun doses(m: Map<String, Any?>, date: LocalDate, zone: ZoneId, now: Long): List<Pair<String, String>> {
+        val needed = m[AsNeeded.TAKEN_AT] as? Map<*, *>
+        return dosesOn(m, date, zone, now).map { d ->
+            val state = when (d.state) { State.TAKEN -> "marked taken"; State.SKIPPED -> "marked skipped"; State.OPEN -> "not marked yet"; State.NOT_MARKED -> "not marked" }
+            d.time to "${d.time} ${text(m, "title")}: $state" + when {
+                d.state == State.TAKEN && needed?.get(d.slot) is Number -> AsNeeded.amount(m, d.slot)?.let { ", $it" }.orEmpty() + " (when needed)"
+                !d.scheduled -> " (not a time of this schedule)"
                 else -> ""
             }
         }

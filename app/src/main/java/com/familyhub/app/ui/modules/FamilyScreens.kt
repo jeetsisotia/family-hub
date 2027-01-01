@@ -151,6 +151,28 @@ private fun Avatar(name: String) {
     }
 }
 
+/** Asks before the family is handed over: what changes, and a typed word, because only the new owner could undo it. */
+@Composable
+private fun HandOverDialog(name: String, family: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    var typed by remember { mutableStateOf("") }
+    GlassDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Make $name the family owner?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("$name will own $family: see every section, choose managers, and be the only one who can hand it over again.")
+                Text("You stay in the family as a manager. Your Only me entries stay yours. You cannot undo this yourself.")
+                OutlinedTextField(typed, { typed = it.take(20) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Type ${com.familyhub.app.family.Handover.WORD}") })
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = com.familyhub.app.family.Handover.confirmed(typed), onClick = onConfirm) { Text("Make owner", fontWeight = FontWeight.Bold) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
 @Composable
 fun FamilyScreen(
     family: FamilyGroup,
@@ -164,9 +186,13 @@ fun FamilyScreen(
     /** Only the Super Admin (the family's creator) makes or unmakes Family Admins. */
     onSetAdmin: (String, Boolean) -> Unit = { _, _ -> },
     /** Family Admins choose None / View only / Full for each section, per member. */
-    onSetAccess: (String, Map<String, String>) -> Unit = { _, _ -> }
+    onSetAccess: (String, Map<String, String>) -> Unit = { _, _ -> },
+    /** The owner gives the family to another member and becomes a family manager. */
+    onHandOver: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
+    var handingTo by remember { mutableStateOf<FamilyMember?>(null) }
+    handingTo?.let { who -> HandOverDialog(who.name, family.name, onDismiss = { handingTo = null }) { handingTo = null; onHandOver(who.uid) } }
     var accessFor by remember { mutableStateOf<FamilyMember?>(null) }
     accessFor?.let { who -> MemberAccessSheet(who, onDismiss = { accessFor = null }) { perms -> accessFor = null; onSetAccess(who.uid, perms) } }
     fun isSuper(m: FamilyMember) = m.uid == family.ownerUid || m.role == FamilyRole.OWNER
@@ -376,6 +402,10 @@ fun FamilyScreen(
                                 if (isAdmin && !m.isAdmin) DropdownMenuItem(
                                     text = { Text("Access…") },
                                     onClick = { menu = false; accessFor = m }
+                                )
+                                if (family.ownerUid == currentUid && com.familyhub.app.family.Handover.mayReceive(m.status, m.role.name, m.child)) DropdownMenuItem(
+                                    text = { Text("Make family owner…") },
+                                    onClick = { menu = false; handingTo = m }
                                 )
                                 if (canRemove) DropdownMenuItem(
                                     text = { Text("Remove from family", color = MaterialTheme.colorScheme.error) },

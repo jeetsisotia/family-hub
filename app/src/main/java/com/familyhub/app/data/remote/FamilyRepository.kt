@@ -1,9 +1,11 @@
 package com.familyhub.app.data.remote
 
+import com.familyhub.app.family.Handover
 import com.familyhub.app.data.model.*
 import com.familyhub.app.calling.CallSessions
 import android.util.Log
 import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.Query
@@ -351,19 +353,25 @@ class FamilyRepository @Inject constructor(
         familyRef(familyId).collection("members").document(member.uid).set(member).await()
     }
 
-    suspend fun transferOwnership(familyId: String, currentOwnerUid: String, newOwnerUid: String) {
-        firestore.runBatch { batch ->
-            batch.update(familyRef(familyId), "ownerUid", newOwnerUid)
-            batch.update(familyRef(familyId).collection("members").document(currentOwnerUid), "role", FamilyRole.ADULT.name)
-            batch.update(
-                familyRef(familyId).collection("members").document(newOwnerUid),
-                mapOf(
-                    "role" to FamilyRole.OWNER.name,
-                    "status" to "ACTIVE",
-                    "canViewPrivateDocs" to true,
-                    "canEditFinance" to true
-                )
-            )
+    /**
+     * Hands the family to another member in one transaction on the newest stored cards: it needs a connection, and it happens as a
+     * whole or not at all. The person who hands over becomes a family manager.
+     */
+    suspend fun transferOwnership(familyId: String, uid: String, newOwnerUid: String) {
+        require(familyId.isNotBlank()) { "Open a family first." }
+        val family = familyRef(familyId)
+        val mine = family.collection("members").document(uid)
+        val theirs = family.collection("members").document(newOwnerUid.ifBlank { uid })
+        firestore.runTransaction { tx ->
+            val now = tx.get(family).data
+            val me = tx.get(mine).data
+            val target = tx.get(theirs).data
+            Handover.problem(uid, newOwnerUid, now, me, target)?.let { throw IllegalStateException(it) }
+            val stamp = mapOf<String, Any?>("updatedAt" to FieldValue.serverTimestamp(), "updatedByUid" to uid)
+            tx.update(family, mapOf<String, Any?>("ownerUid" to newOwnerUid) + stamp)
+            tx.update(mine, Handover.formerOwner() + stamp)
+            tx.update(theirs, Handover.newOwner() + stamp)
+            null
         }.await()
     }
 }
