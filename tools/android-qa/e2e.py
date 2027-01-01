@@ -2437,15 +2437,19 @@ def repeat_alarm(c):
     try:
         _seed_h2_scope(c)
         adb("shell", "cmd", "appops", "set", PKG, "SCHEDULE_EXACT_ALARM", "allow")
+        # The clock first: reminders seeded before 10:30 of the day before also have a rightful alarm for that day, and it would ring at the jump.
+        adb("shell", "am", "force-stop", PKG); _clock(f"{day} 10:20:00")
         own = {"plain": {}, "own": {"exceptions": {key: {"title": "QA own text"}}}, "skip": {"exceptions": {key: {"deleted": True}}}}
         for i in ids:
             if c.rest("PATCH", f"users/{UID}/items/{i}", {**base, "title": i.replace("_", " "), **own[i[7:]]}) != 200:
                 raise Fail("harness: could not seed the reminders")
-        _clock(f"{day} 10:20:00")
         adb("logcat", "-c")
         c.launch("home", extra=AUTH + ("--es", "h2_alarm", f"users/{UID}/items/qa_rep", "--es", "h2_slot", "reminders", "--es", "h2_family", FAMILY))
         wait_until(lambda: _h2_marker("QA_H2_ALARM_SET"), 40, "the reminders were not planned", c)
         adb("shell", "input", "keyevent", "KEYCODE_HOME"); time.sleep(1)
+        early = [t for t in ("qa rep plain", "QA own text", "qa rep skip") if shows(t)]
+        if early:
+            raise Fail(f"rang before its time: {early}", c.screen())
         _clock(f"{day} 10:29:50")
         wait_until(lambda: shows("qa rep plain"), 120, "an ordinary repeating reminder did not ring", c)
         wait_until(lambda: shows("QA own text"), 60, "the day with its own text did not ring with it", c)
