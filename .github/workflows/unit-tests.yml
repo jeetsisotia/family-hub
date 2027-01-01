@@ -173,6 +173,8 @@ jobs:
           run "Phase 2: shopping lists, calendar, subscriptions, maintenance (phase2-test)" $W/phase2.jar
           (kotlinc $A/family/FuelLog.kt $A/family/Phase2Logic.kt tools/family-test/FuelLogTest.kt -include-runtime -d $W/fuel.jar 2>&1 | grep -v warning || true)
           run "Fuel, mileage and running cost (FuelLogTest)" $W/fuel.jar
+          (kotlinc $A/core/platform/FocusTimer.kt tools/planner-test/FocusTimerTest.kt -include-runtime -d $W/focus.jar 2>&1 | grep -v warning || true)
+          run "Focus timer (FocusTimerTest)" $W/focus.jar
           kotlinc "$A/family/OccasionProjection.kt" tools/occasion-test/OccasionProjectionTest.kt -include-runtime -d "$W/occasion.jar"
           run "Birthday and anniversary calendar projections" "$W/occasion.jar"
           (cd tools/phase3-test && kotlinc $A/money/Phase3Logic.kt $A/money/Challenges.kt $A/money/Ledger.kt $A/money/RecurringFinder.kt Phase3Test.kt -include-runtime -d $W/phase3.jar 2>&1 | grep -v warning || true)

@@ -2534,6 +2534,28 @@ def fuel_log(c):
         c.rest("DELETE", path)
 
 
+def focus_timer(c):
+    """A focus stretch rings with the app closed, counts once, and pausing holds the time."""
+    import datetime
+    day = datetime.date.fromisoformat(adb("shell", "date", "+%Y-%m-%d").strip()) + datetime.timedelta(days=1)
+    try:
+        _clock(f"{day} 10:00:00"); adb("shell", "cmd", "appops", "set", PKG, "SCHEDULE_EXACT_ALARM", "allow")
+        c.launch("planner", extra=AUTH); c.tap_scrolling("15 min", wait=1); c.tap_scrolling("Start 15 minutes of focus", wait=2)
+        c.tap_scrolling("Pause", wait=2); c.expect("Focus, paused", wait=5); c.tap("Go on", exact=True, wait=1); c.expect("Pause", wait=5); c.snap("running")
+        adb("shell", "input", "keyevent", "KEYCODE_HOME"); time.sleep(2); adb("shell", "am", "kill", PKG)
+        if _notif_present("Focus time is over"):
+            raise Fail("it rang before its time")
+        _clock(f"{day} 10:16:00")
+        wait_until(lambda: _notif_present("Focus time is over"), 120, "the end of the focus time did not ring with the app closed", c)
+        c.step("rang with the app closed")
+        c.launch("planner", extra=AUTH); s, hits = c.find_scrolling("Today: 15 min of focus, 1 finished", swipes=5)
+        if not hits:
+            raise Fail("the finished stretch is not counted once", s)
+        c.step("counted once"); c.snap("counted")
+    finally:
+        _clock()
+
+
 def workout_log_form(c):
     """A workout written by hand: saved once, private, and its minutes added to this week's active minutes."""
     mine = lambda: [d for d in c.db("items") if d.get("type") == "workout" and d.get("notes") == "QA hand written"]
@@ -3107,6 +3129,7 @@ FIXTURES = [
     ("fixture_restore_same", "Life", restore_fixture("same")),
     ("fixture_restore_same_v4", "Life", restore_fixture("same_v4")),
     ("fixture_restore_other_family", "Life", restore_fixture("other")),
+    ("fixture_focus_timer", "Life", focus_timer),                     # moves the clock and puts it back
     ("fixture_repeat_alarm", "Life", repeat_alarm),                   # moves the emulator's clock and puts it back
     ("fixture_break_reminder", "Health", break_reminder_arrives),      # last: it moves the emulator's clock
 ]

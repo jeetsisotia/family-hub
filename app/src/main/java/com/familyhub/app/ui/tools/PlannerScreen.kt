@@ -88,6 +88,7 @@ fun PlannerScreen(env: AppEnv) {
                 }, Modifier.fillMaxWidth(), enabled = focusAvailable,
                     label = { Text("Focus for the day (your account on this phone)") }, minLines = 2)
             }
+            if (day == today && ownerUid != null) item { FocusTimerCard(ownerUid) }
             section("Calendar", events, "Nothing on the calendar.") { e ->
                 val whenText = if (e.bool("plannerOccasion")) "All day" else e.lng("startTimeMillis")?.let { tf.format(Date(it)) }.orEmpty()
                 Text(whenText + "  " + e.str("title"))
