@@ -2969,7 +2969,7 @@ def achievements(c):
 def emoji_keyboard(c):
     """The chat's emoji keyboard: search, one tap deletes a whole emoji, groups, a skin tone, stickers and GIFs; what is sent is what was picked."""
     now = int(time.time() * 1000); base = f"families/{FAMILY}/chats/family"
-    mine = lambda: [d for d in c.db_path(f"{base}/messages") if d.get("senderUid") == UID and (d.get("clientAt") or 0) >= now - 60_000]
+    mine = lambda: [d for d in c.db_path(f"{base}/messages") if d.get("senderUid") == UID and int(d.get("clientAt") or 0) >= now - 60_000]
     if c.rest("PATCH", base, {"type": "group", "title": "Family", "createdByUid": "asha", "lastText": "QA emoji", "lastSenderUid": "asha", "lastAt": {"ts": now}}) != 200:
         raise Fail("harness: could not seed the chat")
     before = {d["_id"] for d in mine()}
@@ -2988,7 +2988,7 @@ def emoji_keyboard(c):
         wait_until(lambda: sent() == ["😀🍕"], 20, "the message should be the smile and the pizza", c); c.step("sent exactly what was picked")
         c.tap("Stickers", exact=True, wait=2); c.expect("Sticker: Love"); c.tap("My avatar", exact=True, wait=2); c.expect("Your avatar"); c.snap("avatar")
         c.tap("Save my avatar", wait=3); c.tap("My avatar: Laughing", exact=True, wait=3)
-        def picture(): return [d.get("attachment") or {} for d in mine() if d["_id"] not in before and d.get("attachment")]
+        def picture(): return [{k: next(iter(v.values())) for k, v in d["attachment"]["fields"].items()} for d in mine() if d["_id"] not in before and d.get("attachment")]
         wait_until(lambda: len(picture()) == 1, 25, "the avatar sticker should be one picture in the chat", c)
         if picture()[0].get("mime") != "image/png" or not str(picture()[0].get("name")).startswith("sarah-sticker"): raise Fail(f"wrong picture sent: {picture()[0]}", c.screen())
         c.expect("Sticker", wait=15); c.snap("sent avatar"); c.step("made an avatar and sent its laughing sticker")
@@ -3005,7 +3005,14 @@ def emoji_keyboard(c):
 def sleep_times(c):
     """Sleep times from the kept readings: the usual start and end across midnight, a day without times is left out."""
     import datetime, zoneinfo
-    zone = adb("shell", "getprop", "persist.sys.timezone").strip() or "GMT"; tz = zoneinfo.ZoneInfo(zone)
+    # The app keeps these readings per time zone, so the zone is set here and not guessed.
+    zone, had = "Asia/Kolkata", adb("shell", "getprop", "persist.sys.timezone").strip() or "GMT"; tz = zoneinfo.ZoneInfo(zone)
+    auto = adb("shell", "settings", "get", "global", "auto_time_zone").strip()
+    def set_zone(z):
+        adb("shell", "cmd", "alarm", "set-timezone", z); return adb("shell", "getprop", "persist.sys.timezone").strip()
+    adb("shell", "settings", "put", "global", "auto_time_zone", "0")
+    if set_zone(zone) != zone:
+        raise Fail(f"BLOCKED (not a product defect): the emulator's time zone stays {had}")
     name = f"shared_prefs/family_hub_health_connect_{UID}_{zone.replace('/', '_')}.xml"
     put = lambda text: adb("shell", f"echo {base64.b64encode(text.encode()).decode()} | base64 -d | run-as {PKG} sh -c 'mkdir -p shared_prefs; cat > {name}'")
     adb("shell", "am", "force-stop", PKG); before = adb("shell", "run-as", PKG, "cat", name)
@@ -3022,6 +3029,7 @@ def sleep_times(c):
             raise Fail("harness: could not seed the kept sleep")
         c.launch("health_hub", extra=AUTH + LIVE_MODULES); s, hits = c.find_scrolling("Sleep times, last 14 days", swipes=25)
         if not hits:
+            print("  [kept]", adb("shell", "getprop", "persist.sys.timezone").strip(), adb("shell", "run-as", PKG, "ls", "shared_prefs").split(), adb("shell", "run-as", PKG, "cat", name)[:900])
             raise Fail("the sleep times are not shown", s)
         c.tap_scrolling("Show the days", swipes=6, wait=2)
         c.expect("Start: usually about 23:50, between 23:30 and 00:10 (40 min apart)"); c.expect("End: usually about 06:45, between 06:30 and 07:00 (30 min apart)")
@@ -3029,6 +3037,7 @@ def sleep_times(c):
     finally:
         adb("shell", "am", "force-stop", PKG)
         put(before) if before.lstrip().startswith("<?xml") else adb("shell", "run-as", PKG, "rm", "-f", name)
+        set_zone(had); adb("shell", "settings", "put", "global", "auto_time_zone", auto if auto in ("0", "1") else "1")
 
 
 def own_food_and_best(c):
