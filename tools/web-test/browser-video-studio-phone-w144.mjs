@@ -32,12 +32,29 @@ try{
    step='reset a filter';const reset=page.locator('#reset144');await tool(page,'effects');assert.equal(await reset.isDisabled(),true,'nothing to take back yet');
    await page.locator('#presets112 .tiles93 button').nth(2).click();await ready(page);await page.waitForFunction(()=>!document.querySelector('#reset144').disabled);
    const box=await reset.boundingBox();assert.ok(box.width>=44&&box.height>=44,'large enough for a finger');
-   step='play with a filter';const size=()=>page.evaluate(()=>Math.max(document.querySelector('#preview').width,document.querySelector('#preview').height));await page.evaluate(()=>document.querySelector('#play').click());await page.waitForFunction(()=>!document.querySelector('#player').paused);await page.waitForFunction(()=>Math.max(document.querySelector('#preview').width,document.querySelector('#preview').height)!==480,null,{timeout:5000}).catch(()=>{});const first=await size();await page.waitForTimeout(1200);console.log('INFO',name,'plays a filtered picture at',first,'then',await size());assert.ok(first>=640,'the playing picture is small: '+first);if(await page.evaluate(()=>!document.querySelector('#player').paused))await page.evaluate(()=>document.querySelector('#play').click());await ready(page);
+   step='play with a filter';
+   // Every size the playing picture had, with what one picture cost there and who drew it.
+   const sizes=async(p,label)=>{
+    const rows=await p.evaluate(async()=>{const c=document.querySelector('#preview'),player=document.querySelector('#player'),rows=[],gl=globalThis.WebGLRenderingContext?.prototype,draw=gl?.drawArrays,ask=window.requestAnimationFrame;let drawn=0;
+     if(draw)gl.drawArrays=function(...a){drawn++;return draw.apply(this,a);};
+     window.requestAnimationFrame=f=>ask.call(window,t=>{const n=drawn,from=performance.now();f(t);const ms=performance.now()-from;if(player.paused||ms<.3)return;const size=Math.max(c.width,c.height),by=drawn>n?'chip':'processor',last=rows.at(-1);if(last?.size===size&&last.by===by)last.ms.push(ms);else rows.push({size,by,ms:[ms]});});
+     document.querySelector('#play').click();const end=performance.now()+2600;while(performance.now()<end)await new Promise(k=>setTimeout(k,50));
+     window.requestAnimationFrame=ask;if(draw)gl.drawArrays=draw;if(!player.paused)document.querySelector('#play').click();return rows.map(r=>({...r,ms:r.ms.sort((a,b)=>a-b)}));});
+    console.log('INFO',name,label,rows.map(r=>r.size+' px by the '+r.by+', '+r.ms.length+' pictures, middle '+r.ms[r.ms.length>>1].toFixed(1)+' ms, longest '+r.ms.at(-1).toFixed(1)).join(' | '));return rows;};
+   const played=await sizes(page,'playing with a filter:');assert.ok(played.length,'pictures were drawn while playing');
+   // Where the page can reach a graphics chip it must be used, and the first picture is
+   // large; a slow machine may step down afterwards. Without one it stays as it was: 480.
+   const chip=await page.evaluate(()=>{const gl=document.createElement('canvas').getContext('webgl');if(!gl)return null;const info=gl.getExtension('WEBGL_debug_renderer_info');return {precision:gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER,gl.HIGH_FLOAT)?.precision??0,name:String(gl.getParameter(info?info.UNMASKED_RENDERER_WEBGL:gl.RENDERER))};});
+   console.log('INFO',name,'graphics chip:',JSON.stringify(chip));
+   if(chip?.precision>=23){assert.equal(played[0].by,'chip');assert.ok(played[0].size>=640,'the first playing picture is small: '+played[0].size);}
+   else assert.ok(played[0].size>=480,'smaller than before: '+played[0].size);
+   await ready(page);
    step='take it back';await reset.click();await page.waitForFunction(()=>/Filter reset on this clip/.test(document.querySelector('#status').textContent));assert.equal(await reset.isDisabled(),true);assert.equal(await page.locator('#presets112 .tiles93 button').first().getAttribute('aria-pressed'),'true');
    await page.locator('#undo').click();await ready(page);await page.waitForFunction(()=>!document.querySelector('#reset144').disabled);
    step='reset sliders';await tool(page,'adjust');await reset.click();await page.waitForFunction(()=>/Light and colour reset/.test(document.querySelector('#status').textContent));assert.equal(await page.locator('#brightness').inputValue(),'0');
    step='reset an effect';await tool(page,'clipfx');assert.equal(await reset.isDisabled(),true);await page.locator('#effects123 .tiles93 button').nth(2).click();await page.waitForFunction(()=>!document.querySelector('#reset144').disabled);await reset.click();await page.waitForFunction(()=>/Effect reset/.test(document.querySelector('#status').textContent));
    await tool(page,'edit');assert.equal(await reset.isHidden(),true);
+   step='the old way of drawing';{const old=await open(()=>{const get=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(kind,...a){return /webgl/.test(kind)?null:get.call(this,kind,...a);};});await load(old);await tool(old,'effects');await old.locator('#presets112 .tiles93 button').nth(2).click();await ready(old);const before=await sizes(old,'without the graphics chip:');assert.ok(before.length&&before.every(r=>r.by==='processor'));await old.close();}
    step='install';await page.evaluate(async()=>{await navigator.serviceWorker.register('./sw.js',{scope:'./',updateViaCache:'none'});await navigator.serviceWorker.ready;});await page.close();
    page=await open();assert.equal(await page.evaluate(()=>!!navigator.serviceWorker.controller),true);await load(page);assert.equal(await page.locator('#update144').isHidden(),true,'no offer without a new release');
    step='offer the new release';second=true;await page.evaluate(async()=>{const r=await navigator.serviceWorker.getRegistration();await r.update();});await page.locator('#update144').waitFor({state:'visible',timeout:45000});
