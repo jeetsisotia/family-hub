@@ -412,10 +412,15 @@ function createToneGpu144(){
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL,gl.NONE);gl.disable(gl.DITHER);
   return {surface,gl,picture:document.createElement('canvas'),at:Object.fromEntries(['basic','light','colour'].map(k=>[k,gl.getUniformLocation(program,k)]))};
 }
+// Whether a graphics chip can be used here at all. Some browsers answer without one.
+function chip144(){
+  if(toneGpuFailed144)return false;
+  try{toneGpu144??=createToneGpu144();return !toneGpu144.gl.isContextLost();}catch{toneGpuFailed144=true;return false;}
+}
 // Whether the chip can do all the colours of this clip by itself.
 function toneReady144(clip){
   if(toneGpuFailed144||clip.advancedGrade||clip.effects42||clip.framing?.mode==='blur')return false;
-  try{toneGpu144??=createToneGpu144();return !toneGpu144.gl.isContextLost();}catch{toneGpuFailed144=true;return false;}
+  return chip144();
 }
 function toneGpuDraw144(source,crop,w,h,g){
   try{
@@ -808,9 +813,9 @@ function settle93(again=0){
   },180);
 }
 // W144: how large the picture may be while it plays, where the chip does the colours or none
-// are needed. 0: the older, smaller sizes. A phone that is too slow steps down by itself.
+// are needed. 0: the older, smaller sizes, also wherever there is no chip. A phone that is too slow steps down by itself.
 function playing144(p){
-  if(typeof previewQuality66==='undefined'||previewQuality66==='eco'||typeof toneReady144!=='function')return 0;
+  if(typeof previewQuality66==='undefined'||previewQuality66==='eco'||typeof toneReady144!=='function'||!chip144())return 0;
   return p.clips.every(c=>!c.effects42&&!c.advancedGrade&&(!TONE_KEYS.some(k=>c.grade[k])||toneReady144(c)))?960:0;
 }
 function previewLowEdge93(p){

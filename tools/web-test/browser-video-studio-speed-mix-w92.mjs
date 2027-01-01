@@ -77,11 +77,13 @@ try{
    assert.ok(r.own.top>.05&&r.music.top>.05,'both sounds are audible');assert.ok(Math.max(r.chipmunk,r.slowed)<r.own.top/5,'the clip keeps its pitch');
    // The same project with an encoder that loses the sound must not be saved.
    await page.evaluate(()=>{const Real=window.AudioData;window.AudioData=class{constructor(o){return new Real({...o,data:new Float32Array(o.data.length)});}};});
-   // MP4 already stops while it measures its encoder, so only the refusal is
-   // checked there; the reason is checked in WebM, which has no such step.
+   // An MP4 then gets its sound from video-aac.mjs (W144): it is saved, and every beep is
+   // there. A WebM has no such way out and is refused.
    if(name==='WebKit'){
     await page.locator('#export').click();await page.waitForFunction(()=>document.querySelector('#export-panel').hidden&&!/^(Mixing|Rendering)/.test(document.querySelector('#status').textContent),null,{timeout:90000});
-    assert.match(await page.locator('#status').textContent(),/could not be measured reliably|sound is missing or too quiet/);assert.equal(await page.locator('#download').isVisible(),false,'no silent MP4 is offered');
+    assert.match(await page.locator('#status').textContent(),/ready to save/);const [own]=await Promise.all([page.waitForEvent('download'),page.locator('#download').click()]),kept=join(temp,name+'-own.mp4');await own.saveAs(kept);
+    const k=measure(kept);console.log('INFO',name,'own sound',JSON.stringify(k));assert.equal(k.frames,FRAMES);assert.equal(k.own.found.length,2);assert.equal(k.music.found.length,4);assert.ok(k.own.top>.05&&k.music.top>.05,'a silent MP4 was saved');
+    AT.forEach((t,i)=>assert.ok(Math.abs(k.own.found[i].at-t)<=1/30,'clip beep at '+k.own.found[i].at));[0,1.5,3,4.5].forEach((t,i)=>assert.ok(Math.abs(k.music.found[i].at-t)<=1/30,'music beep at '+k.music.found[i].at));
     await page.evaluate(()=>{const e=document.querySelector('#exportFormat51');e.value='webm';e.dispatchEvent(new Event('change',{bubbles:true}));});await page.waitForFunction(()=>!document.querySelector('#export').disabled);
    }
    await page.locator('#export').click();await page.waitForFunction(()=>/No file was saved/.test(document.querySelector('#status').textContent)&&document.querySelector('#export-panel').hidden,null,{timeout:90000});
