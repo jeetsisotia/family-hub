@@ -79,6 +79,14 @@ try{
     assert.match(String(run('ffprobe',['-v','error','-select_streams','a','-show_entries','stream=codec_name','-of','csv=p=0',file])),/^aac/);
     const raw=run('ffmpeg',['-nostdin','-loglevel','error','-i',file,'-map','0:a','-ac','1','-ar','48000','-f','f32le','-']),pcm=new Float32Array(raw.buffer.slice(raw.byteOffset,raw.byteOffset+(raw.length&~3))),off=[];
     for(let k=1;k<4;k++){let i=k*48000-4800;const to=i+9600;while(i<to&&Math.abs(pcm[i])<.15)i++;off.push(i<to?(i/48000-k)*1000:999);}console.log('INFO',name,'own sound, beeps off by ms',off.map(v=>v.toFixed(1)).join(' '));assert.ok(off.every(v=>Math.abs(v)<=34));}
+   // And if our own encoder gave silence as well: a message, and nothing is saved.
+   if(can&&!(name==='WebKit'&&process.platform==='linux')){step='both sound encoders silent';
+    const mute=String(await readFile(new URL('video-aac.mjs',root))),hit=/export async function encodeAac99\(pcm,samples,/;assert.match(mute,hit);
+    const quiet=mute.replace(hit,'export async function encodeAac99(loud,samples,').replace(/(export async function encodeAac99[^\n]*\n)/,'$1 const pcm={...loud,sampleRate:loud.sampleRate,numberOfChannels:loud.numberOfChannels,length:loud.length,read:async(...a)=>(await loud.read(...a)).map(c=>new Float32Array(c.length))};\n');
+    const own=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'});await own.route('**/video-aac.mjs',r=>r.fulfill({contentType:'text/javascript',body:quiet}));const p=await own.newPage();p.setDefaultTimeout(30000);
+    await p.addInitScript(()=>{if(typeof AudioEncoder==='function'){const Real=AudioEncoder;globalThis.AudioEncoder=class extends Real{constructor(o){super({...o,output:()=>{}});}static isConfigSupported(c){return Real.isConfigSupported(c);}};}});
+    await p.goto(url);await p.waitForSelector('#stage91');await load(p);await tool(p,'effects');await p.locator('#presets112 .tiles93 button').nth(2).click();await ready(p);await p.locator('#openExport91').click();await p.locator('#export').click();await p.waitForFunction(()=>/No file was saved/.test(document.querySelector('#status').textContent)&&document.querySelector('#export-panel').hidden,null,{timeout:90000});
+    console.log('INFO',name,'both silent:',await text(p));assert.match(await text(p),/too quiet|sound/i);assert.equal(await p.locator('#download').isVisible(),false,'a silent video is offered');await own.close();}
    assert.deepEqual(errors,[]);console.log('PASS',name,'reset, sharp playback, update and saving');
   }catch(e){failed++;console.log('FAIL',name,step,String(e.stack??e).slice(0,900));}finally{await browser.close();}
  }

@@ -948,7 +948,7 @@ function initCompare93(){
   if(typeof ResizeObserver==='function')new ResizeObserver(()=>{placeCompare93();if(compare93.on&&!$('before93').hidden)layCompare93();}).observe(canvas.parentElement);
   const b=$('beforeAfter93'),line=$('line93'),x=compare93;let press=null,tapped=0;
   const allowed=()=>{const c=current();if(c&&!busy()&&editorCore.lookChanged93(c))return true;status(c&&editorCore.lookChanged93(c)?'You can compare when the current task ends.':'This clip has no changes to compare yet.');return false;};
-  const start=()=>{const c=current();if(x.clip!==c.id)x.drawn='';x.clip=c.id;if(/no changes to compare|You can compare|opened locally/.test($('status').textContent))status('');};
+  const start=()=>{const c=current();if(x.clip!==c.id)x.drawn='';x.clip=c.id;if(/no changes to compare|You can compare|clips? added\./.test($('status').textContent))status('');};
   const toggle=()=>{if(x.on){stopCompare93();return;}start();x.on=true;syncCompare93();};
   b.addEventListener('pointerdown',e=>{
     if(e.button||!allowed())return;press={id:e.pointerId,at:performance.now()};start();x.hold=true;syncCompare93();
@@ -4607,7 +4607,7 @@ $('files').onchange=async()=>{
   if(token!==generation||importAbort!==controller)return;
   importAbort=null;
   const cancelled=controller.signal.aborted;
-  const message=(cancelled?'Import cancelled. ':'')+ok+' clip(s) opened locally.'+
+  const message=(cancelled?'Import cancelled. ':'')+ok+(ok===1?' clip':' clips')+' added.'+
     (failures.length?' '+failures.length+' rejected: '+failures[0]:'');
   if(ok){const opened=await commit(next,last,true);if(token===generation&&!busy()&&selected===last)status(message+(opened===false?' Preview unavailable: '+$('status').textContent:''));}
   else{await choose(selected);if(token===generation&&!busy())status(cancelled?'Import cancelled. Existing project unchanged.':failures[0]||'No video opened.');}
@@ -6010,7 +6010,7 @@ function syncTextUI(force=false){
     const same=textOwner?.id===c.id;textOwner=c;
     if(!same){textSelection=null;wordSelection=0;}
     const list=c.textCues??[];if(textSelection&&!list.some(q=>q.id===textSelection))textSelection=null;
-    const empty=document.createElement('option');empty.value='';empty.textContent='New text cue';
+    const empty=document.createElement('option');empty.value='';empty.textContent='New text';
     $('textCueList').replaceChildren(empty,...list.map(q=>{const o=document.createElement('option');o.value=q.id;o.textContent=q.kind+' · '+q.start.toFixed(2)+'–'+q.end.toFixed(2)+'s · '+q.text.slice(0,45);return o;}));
     $('textCueList').value=textSelection??'';
     const q=list.find(q=>q.id===textSelection),t=Math.max(c.start,Math.min(c.end-.001,player.currentTime||c.start)),style=q?.style??editorCore.TEXT_DEFAULT_STYLE;

@@ -20,7 +20,7 @@ const server=createServer(async(req,res)=>{
 });
 const files=['one','two','three'].map(n=>join(temp,n+'.mp4'));let failed=0;
 // The new workspace gives this section a plainer title; it must still be there.
-const RENAMED={'SUMMARY:Export diagnostics':'SUMMARY:Technical details','SUMMARY:Advanced export & queue':'SUMMARY:More export choices'};
+const RENAMED={'SUMMARY:Export diagnostics':'SUMMARY:Technical details','SUMMARY:Advanced export & queue':'SUMMARY:More export choices','SUMMARY:Timeline keyboard shortcuts':'SUMMARY:Keyboard shortcuts','SUMMARY:Compositing & diagnostics':'SUMMARY:Order and transparency','SUMMARY:AI matte import format':'SUMMARY:What the mask file must look like','SUMMARY:Manual RGB balance':'SUMMARY:Red, green and blue'};
 const controls=page=>page.evaluate(()=>[...document.querySelectorAll('button,select,input,textarea,summary,a')].map(e=>e.id||e.tagName+':'+e.textContent.trim().replace(/^(Automatic saving):.*/,'$1').slice(0,60)));
 const off=page=>page.evaluate(()=>[...document.querySelectorAll('button[id],select[id],input[id],textarea[id]')].filter(e=>e.matches(':disabled')).map(e=>e.id).sort());
 try{
@@ -107,6 +107,10 @@ try{
      assert.equal(await page.evaluate(()=>document.activeElement?.getAttribute('aria-pressed')),'true','the keyboard stays in the row');
      if(t==='clipfx'){await page.locator('#chips91 button',{hasText:'Blend'}).click();assert.equal(await page.locator('#sheet91 details[data-part91]:not([data-off91])').first().evaluate(d=>d.open),true,'a page that is one closed heading opens by itself');}
      await page.locator('#basic145').click();assert.deepEqual(await shown(),plain);}
+    // Reset is there only where it does something, and says how much it takes back.
+    const reset=page.locator('#reset144');await openTool(page,'adjust');assert.equal(await reset.textContent(),'Reset all');await openTool(page,'clipfx');assert.equal(await reset.textContent(),'Reset');assert.equal(await reset.isVisible(),true);await page.locator('#chips91 button',{hasText:'Overlays'}).click();assert.equal(await reset.isVisible(),false);
+    // Everyday words, and More leads to the captions that are made by themselves.
+    await openTool(page,'more');await page.locator('.sheet91 button:visible',{hasText:/^Captions$/}).first().click();assert.equal(await page.locator('#chips91 [aria-pressed=true]').textContent(),'Captions');assert.equal(await page.getByRole('button',{name:'Make captions on this device'}).isVisible(),true);assert.equal(await page.getByText(/BCP 47|playhead/).filter({visible:true}).count(),0);
     await tab('edit','Speed');const pace=v=>page.locator('#pace145 [data-speed="'+v+'"]');assert.equal(await pace('1').getAttribute('aria-pressed'),'true');await pace('2').click();await page.waitForFunction(()=>document.querySelector('#clipSpeed').value==='2'&&document.querySelector('#pace145 [data-speed="2"]').getAttribute('aria-pressed')==='true'&&!document.querySelector('#undo').disabled);
     await page.locator('#undo').click();await page.waitForFunction(()=>document.querySelector('#pace145 [data-speed="1"]').getAttribute('aria-pressed')==='true');}
    await tab('effects','Looks');await page.waitForTimeout(300);

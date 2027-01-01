@@ -182,6 +182,54 @@ function exportCard115(editor){
   }
   return {sizes,rates,say,sound:$('exportSoundRow115'),heads:[make('h3',{textContent:'Size'}),make('h3',{textContent:'Pictures a second (FPS)'})]};
 }
+// W145: everyday words for the expert pages. Only what is shown changes, and only here.
+const PLAIN145=new Map(Object.entries({
+  "Trim in to playhead":"Cut the start here","Trim out to playhead":"Cut the end here","Timeline keyboard shortcuts":"Keyboard shortcuts","Split at playhead":"Split here","Select clip audio":"Show this clip's sound",
+  "Selected track":"Sound","Start on timeline (sec)":"Starts at (seconds)","Source in (sec)":"Use from (seconds)","Source out (sec)":"Use until (seconds)","Fade in (sec)":"Fade in (seconds)",
+  "Fade out (sec)":"Fade out (seconds)","Mute track":"Mute this sound","Duplicate after track":"Copy this sound","Remove track":"Remove this sound","Volume keyframes":"Volume changes over time",
+  "Source time (sec)":"Time in the sound (seconds)","Gain (%)":"Volume (%)","Add / update keyframe":"Add a volume point","Stereo pan":"Left or right","Fade in curve":"How it fades in","Fade out curve":"How it fades out",
+  "EQ preset":"Sound cleaning","Normalize source":"Make the loudness even","Reset normalization":"Loudness as it was","Loudness & soundtrack ducking":"Quieter music while someone speaks",
+  "Review selected trim loudness":"Measure the loudness","Activity threshold (dBFS)":"Counts as speaking above (dB)","Ducked soundtrack gain (%)":"Music volume while speaking (%)",
+  "Suggest ducking under selected clip":"Lower the music while this clip speaks","Apply reviewed gain / keys":"Use this","Discard review":"Do not use it","Crossfade tracks":"Blend two sounds",
+  "Overlap (sec)":"Overlap (seconds)","Apply crossfade":"Blend","Start (sec)":"Start (seconds)","End (sec)":"End (seconds)","New source start (sec)":"New start (seconds)",
+  "Cut offset (timeline sec)":"Move the cut by (seconds)","Clip offset (timeline sec)":"Move the clip by (seconds)","Detach audio":"Separate the sound","Text cue":"Which text","New text cue":"New text",
+  "Caption language tag":"Language code","Source start (s)":"From (seconds)","Source end (s)":"To (seconds)","Start at playhead":"Start here","End at playhead":"End here","My style (session)":"My style",
+  "Size (% of short edge)":"Size (%)","Motion edge (playback sec)":"Time to move in and out (seconds)","Free placement (drag text on paused preview)":"Drag the text on the picture","Remove cue":"Remove this text",
+  "Project captions":"All captions","Seek & edit":"Go there and edit","Nudge (playback seconds)":"Move by (seconds)","Announce current captions to screen readers":"Read captions aloud with a screen reader",
+  "Estimate word intervals":"Guess the time of each word","Word start (source s)":"Word starts (seconds)","Word end (source s)":"Word ends (seconds)","Seek to word":"Go to this word",
+  "BCP 47 language tag":"Language code","Generate karaoke captions":"Light up each word as it is spoken","Generate device-only captions":"Make captions on this device","Transcript editing":"Cut by words",
+  "Quiet threshold (dB)":"Counts as quiet below (dB)","Minimum silence (s)":"Shortest silence (seconds)","Speech padding (s)":"Keep around speech (seconds)","Analyze quiet audio":"Find silent parts",
+  "Find filler words":"Find words like “um”","Suggest segments":"Suggest sections","Refine word timing from audio":"Improve the word times","Seek word":"Go to this word","Mark cut start":"Cut starts here",
+  "Mark cut end":"Cut ends here","Cut start (source s)":"Cut from (seconds)","Cut end (source s)":"Cut to (seconds)","Add transcript cut":"Add this cut","Review proposed cuts and segments":"Check the suggested cuts",
+  "Apply selected edits":"Use the chosen cuts","Source language (BCP 47)":"From language (code)","Target language (BCP 47)":"To language (code)","Check local model":"Check this device",
+  "Import SRT / WebVTT (replaces project captions)":"Open a subtitle file (replaces your captions)","Prepare SRT":"Save as SRT","Prepare WebVTT":"Save as WebVTT","Background & object mask":"Shape or background",
+  "Chroma key":"Green screen","Subject matte":"Person cutout","Imported still layer":"Your own picture","Mask center X (%)":"Left to right (%)","Mask center Y (%)":"Top to bottom (%)","Mask width (%)":"Width (%)",
+  "Mask height (%)":"Height (%)","Key color":"Colour to remove","Key tolerance (%)":"How much of that colour (%)","Chroma softness (%)":"Soft edge (%)","Apply mask & background":"Use this",
+  "Compositing & diagnostics":"Order and transparency","Graphics order":"What is on top","Overlay opacity multiplier (%)":"Transparency of all overlays (%)","Apply compositing":"Use this","Restore default":"As it was",
+  "Show mask & tracking diagnostics":"Show the mask and tracking on the picture","Subject cutout & mask refinement":"Cut out a person or object","Generate subject cutout":"Cut it out",
+  "Import AI matte JSON":"Open a mask file (JSON)","Feather (%)":"Soft edge (%)","Expand / shrink (%)":"Larger or smaller (%)","Invert mask":"Swap inside and outside","Apply edge refinement":"Use these edges",
+  "Restore at playhead":"Bring back here","Erase at playhead":"Erase here","Matte keyframe":"Saved mask","Seek to matte":"Go to this mask","Delete selected matte frame":"Delete this mask",
+  "AI matte import format":"What the mask file must look like","Local neural segmentation":"Smarter cutout on this device","Segmentation model":"Model","Prefer WebGPU inference":"Use the graphics chip",
+  "Temporal mask consistency":"Steady mask between pictures","Matte interpolation":"Between two masks","Apply interpolation":"Use this","Repair strength (%)":"Strength (%)","Enable object repair":"Remove the object",
+  "Disable object repair":"Bring the object back","Auto remove seeded foreground":"Remove what is under the point","Build temporal clean plate":"Build an empty background","Save plate PNG":"Save that background",
+  "Clean plate image":"Picture of the empty background","Bind reference":"Use this picture","Video enhancement":"Clearer picture","Upscale up to 2× (1280 px export cap)":"Enlarge up to 2× (saved at 1280 px at most)",
+  "Motion restoration":"Repair movement","Follow sampled tracking direction":"Follow the tracked direction","Horizontal rolling-shutter correction (%)":"Straighten leaning lines (%)",
+  "Edge-aware luma denoise (%)":"Less grain (%)","Chroma denoise (%)":"Less colour noise (%)","Manual RGB balance":"Red, green and blue","Red gain":"Red strength","Green gain":"Green strength",
+  "Blue gain":"Blue strength","Red offset":"Red shift","Green offset":"Green shift","Blue offset":"Blue shift","Tracking & stabilization":"Follow an object and steady the picture","Track mode":"What to follow",
+  "Salient region":"What stands out","Selected texture region":"The place I choose","Optical block flow (sampled)":"The movement as a whole","Source seed X (%)":"Place, left to right (%)",
+  "Source seed Y (%)":"Place, top to bottom (%)","Seed width (%)":"Place, width (%)","Seed height (%)":"Place, height (%)","Analyze selected clip":"Look through this clip",
+  "Follow with geometric mask":"Follow with the mask","Apply motion tracking":"Follow it","Remove tracking":"Stop following","Apply stabilization":"Steady the picture","Remove stabilization":"No longer steady",
+  "Tracking correction":"Correct the path","Set point at playhead":"Set the place here","Tracking keyframe":"Saved place","Seek to keyframe":"Go to this place",
+  "Remove all mask and tracking effects":"Remove all of these","Source time (s)":"Time in the clip (seconds)","Use playhead time":"Use this moment","Saved keyframes":"Saved points",
+  "Remove selected keyframe":"Remove this point","Stepped speed ramp":"Speed up or slow down in steps","Cross-dissolve from previous (s)":"Blend from the previous clip (seconds)",
+  "Fade from black (s)":"Fade in from black (seconds)","Fade to black (s)":"Fade out to black (seconds)","Pan X (%)":"Left to right (%)","Pan Y (%)":"Top to bottom (%)",
+  "Visual layers · Picture-in-picture":"Picture or video on top","Add local image or video":"Add a photo or video","Overlay video start (s)":"Overlay video starts at (seconds)",
+  "Loop overlay to fill layer range":"Repeat it until the end","Apply layer":"Use this","Move backward":"Further back","Move forward":"Further front","Remove layer":"Remove it",
+}));
+function plain145(){
+  // Each list keeps its values; a button that the editor renames later keeps that name.
+  for(const e of document.querySelectorAll('main :is(label,button,summary,h3,h4,legend,option)'))for(const n of e.childNodes)if(n.nodeType===3){const t=n.textContent.trim(),plain=PLAIN145.get(t);if(plain)n.textContent=n.textContent.replace(t,()=>plain);}
+}
 function words(){
   for(const [where,text,label] of WORDS93){const e=document.querySelector(where),host=label?e?.closest('label'):e,node=host&&[...host.childNodes].find(n=>n.nodeType===3&&n.textContent.trim());if(node)node.textContent=text;}
   // Only fixed explanations fold away. Notes with an id carry live messages.
@@ -528,6 +576,7 @@ export function startWorkspace91(editor){
   // One entry per name, so a tab never lists the same tool twice.
   const byKey=new Map();for(const p of parts){const key=p.tab+'/'+p.name;if(byKey.has(key))byKey.get(key).items.push(...p.items);else byKey.set(key,p);}
   const list=[...byKey.values()];list.forEach((p,i)=>{p.index=i;p.items.forEach(e=>{e.dataset.part91=i;});});
+  plain145(); // After the pages are made: they are found by their old headings.
   // Pinned stage: preview, playback, timeline.
   const clip=$('play').closest('.transport'),project=$('projectTransport'),timeline=$('visualTimeline');
   const button=(id,name,svg)=>{const b=make('button',{id,type:'button',className:'tool91',title:name,innerHTML:icon(svg)});b.setAttribute('aria-label',name);return b;};
@@ -637,7 +686,7 @@ export function startWorkspace91(editor){
   const toast=make('div',{id:'toast91',className:'toast91'}),hush=button('toastClose91','Close message','close');toast.append(status,hush);screen.append(toast);
   let leaving;const tell=()=>{clearTimeout(leaving);const text=status.textContent.trim();toast.hidden=!text||$('ready144')&&/^(Rendering every picture with|(Local|Disk) recording ready to save|Disk recording ready|Saving only the sound|Sound ready to save)/.test(text)||/^Choose videos/.test(text)||/^Selected: .{1,300} × \d+\.?$/.test(text); // the clip card already shows what is selected
    
-    if(/^(\d+ clip\(s\) opened locally\.|.{0,60}\b(applied|added|removed|duplicated|split|undone|redone|restored|saved)\.?)$/i.test(text)&&!/\b(not|no|cannot|could|fail\w*|error)\b/i.test(text))leaving=setTimeout(()=>{toast.hidden=true;},4000);};
+    if(/^(.{0,60}\b(applied|added|removed|duplicated|split|undone|redone|restored|saved)\.?)$/i.test(text)&&!/\b(not|no|cannot|could|fail\w*|error)\b/i.test(text))leaving=setTimeout(()=>{toast.hidden=true;},4000);};
   hush.addEventListener('click',()=>{toast.hidden=true;});if(/^Choose videos/.test(status.textContent.trim()))toast.hidden=true;new MutationObserver(tell).observe(status,{childList:true,characterData:true,subtree:true});
   // Say why sliders are off instead of looking broken.
   const colourNote=make('p',{id:'colourNote91',className:'notice',textContent:'Brightness, contrast and saturation do not work in this browser yet. The tone sliders below do, as a preview.',hidden:true});$('grades').before(colourNote);
@@ -645,7 +694,7 @@ export function startWorkspace91(editor){
   const offColour=()=>{colourNote.hidden=!($('grades').disabled&&!$('tone').disabled);};new MutationObserver(offColour).observe($('grades'),{attributes:true,attributeFilter:['disabled']});new MutationObserver(offColour).observe($('tone'),{attributes:true,attributeFilter:['disabled']});
   const slot=controls.firstChild,part=list.find(p=>p.tab==='edit'&&p.name==='Trim');
   const pace=()=>{const s=$('clipSpeed');for(const b of $('pace145')?.children??[]){b.disabled=s.disabled;b.setAttribute('aria-pressed',String(s.value===b.dataset.speed));}};
-  const resets=()=>{const t=root.dataset.tab,there=['adjust','effects','clipfx'].includes(t)&&!!editor?.reset;reset.hidden=!there;if(there)reset.disabled=!editor.canReset(t);};
+  const resets=()=>{const t=root.dataset.tab,there=['adjust','effects','clipfx'].includes(t)&&!!editor?.reset;reset.hidden=!there||t==='clipfx'&&root.dataset.page145!=='Effects';const all=t==='adjust'?'Reset all':'Reset';if(reset.textContent!==all)reset.textContent=all;if(there)reset.disabled=!editor.canReset(t);};
   const repaint=()=>{resets();pace();whole.paint();presets.paint();if(root.dataset.tab==='clipfx')moving.paint();if(root.dataset.tab==='text')wording.paint();if(root.dataset.tab==='media')ready.paint();};new MutationObserver(repaint).observe($('undo'),{attributes:true,attributeFilter:['disabled']});new MutationObserver(repaint).observe($('tone'),{attributes:true,attributeFilter:['disabled']});new MutationObserver(repaint).observe($('status'),{childList:true,characterData:true,subtree:true});
   const state={tab:'media',part:{},scroll:{},start:null,filled:false};
   // Side by side, on a computer or a phone held sideways, a panel is always open.
@@ -659,7 +708,7 @@ export function startWorkspace91(editor){
     const chosen=tab==='more'?null:own.find(p=>p.index===state.part[tab]&&usable(p))??own.find(usable)??own[0];
     const light=chosen?.name==='Light & colour',single=tab==='adjust'&&light&&!six.all(),trim=tab==='edit'&&chosen?.name==='Trim';
     root.toggleAttribute('data-fold124',tab==='effects'&&chosen?.name==='Presets');
-    root.dataset.tab=tab;resets();pace();whole.paint();presets.paint();six.paint();if(tab==='sticker')stickers.paint();if(tab==='media')ready.paint();if(tab==='clipfx')moving.paint();if(tab==='text')wording.paint();
+    root.dataset.tab=tab;root.dataset.page145=chosen?.name??'';resets();pace();whole.paint();presets.paint();six.paint();if(tab==='sticker')stickers.paint();if(tab==='media')ready.paint();if(tab==='clipfx')moving.paint();if(tab==='text')wording.paint();
     for(const p of list)for(const e of p.items)e.toggleAttribute('data-off91',p!==chosen);
     for(const b of tabs.children)b.setAttribute('aria-pressed',String(b.dataset.tab===tab&&!resting()));
     menu.setAttribute('aria-pressed',String(tab==='menu'&&!resting()));
