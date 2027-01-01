@@ -2,11 +2,15 @@ rules_version = '2';
 // QA test database only (Firestore emulator on the CI runner; never deployed).
 // Open, except one switchable refusal: an entry whose title starts with "QA Locked" cannot be updated. The e2e scenario
 // finance_delete_refused uses it to prove a refused delete is shown to the user with Retry (W2), not swallowed.
+// Second refusal: the family medicine "QA View Med" needs Edit access to Health, as in firebase/firestore.rules (canEdit, itemOk).
+// fixture_dose_view_only uses it to prove that a member who may only view cannot mark a dose, online or offline.
 service cloud.firestore {
   match /databases/{database}/documents {
     match /{document=**} {
       allow read, create, delete: if true;
-      allow update: if !resource.data.get('title', '').matches('QA Locked.*');
+      allow update: if !resource.data.get('title', '').matches('QA Locked.*') &&
+        (resource.data.get('title', '') != 'QA View Med' ||
+          get(/databases/$(database)/documents/families/qa-view-only-family/members/demo-user).data.perms.health == 'edit');
     }
   }
 }

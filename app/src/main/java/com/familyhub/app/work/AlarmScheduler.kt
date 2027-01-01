@@ -637,6 +637,11 @@ class AlarmActionReceiver : BroadcastReceiver() {
                         if (!AlarmScheduler.ownerMatches(intent)) { notSaved(ctx); return@launch }
                         com.familyhub.app.health.MedicineDoses.set(FirebaseFirestore.getInstance().document(path), slot, true)
                         nm.cancel(code)
+                    } catch (e: com.familyhub.app.health.DoseRights.Refused) {
+                        nm.cancel(code)      // tapping again could never work
+                        android.os.Handler(android.os.Looper.getMainLooper()).post {
+                            android.widget.Toast.makeText(ctx, e.message, android.widget.Toast.LENGTH_LONG).show()
+                        }
                     } catch (e: Exception) {
                         Log.w("AlarmActionReceiver", "dose not saved: ${e.javaClass.simpleName}")
                         android.os.Handler(android.os.Looper.getMainLooper()).post {

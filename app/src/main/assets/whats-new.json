@@ -9,6 +9,11 @@
     {"id": "privacy", "emoji": "🔒", "title": "Your data stays yours", "text": "SARAH asks before it books, pays or sends anything. It uses free services only, so it won't charge you. Change permissions any time in Settings."}
   ],
   "releases": [
+    {"id": 62, "build": 396, "web": false, "date": "Jan 2027", "title": "Your own activity goals", "items": [
+      {"emoji": "🎯", "text": "Set your own Move and Exercise goals on the Health screen, under Goals, last 7 days. Remove a goal to go back to the start value."},
+      {"emoji": "👟", "text": "Estimated distance and calories now use only your own height and newest weight. If one is missing you see a dash and what to add, not a guess."},
+      {"emoji": "💊", "text": "If you may only view your family's records, you can no longer mark a family medicine as taken by mistake. SARAH tells you nothing was saved."}
+    ]},
     {"id": 61, "build": 395, "web": true, "date": "Dec 2026", "title": "Health: clearer and more careful", "items": [
       {"emoji": "😴", "text": "Sleep no longer counts the time you were awake, if your watch or app records it. Your sleep numbers for the last 30 days may go down a little."},
       {"emoji": "⚖️", "text": "The weight chart and BMI now use your newest weight, also when you typed it in pounds. A reading that is not from today shows its date."},

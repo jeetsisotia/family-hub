@@ -108,6 +108,10 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
     var waterGoal by remember(env.uid) { mutableStateOf(StepTracker.waterGoal(context)) }
     var sleepGoal by remember(env.uid) { mutableStateOf(StepTracker.sleepGoal(context)) }
     var activeGoal by remember(env.uid) { mutableStateOf(StepTracker.activeGoal(context)) }
+    var moveGoal by remember(env.uid) { mutableStateOf(StepTracker.moveGoal(context)) }
+    var exerciseGoal by remember(env.uid) { mutableStateOf(StepTracker.exerciseGoal(context)) }
+    var editMove by remember(env.uid) { mutableStateOf(false) }
+    var editExercise by remember(env.uid) { mutableStateOf(false) }
     var editSleep by remember(env.uid) { mutableStateOf(false) }
     var editActive by remember(env.uid) { mutableStateOf(false) }
     var inBar by remember(env.uid) { mutableStateOf(StepTracker.showInBar(context)) }
@@ -204,6 +208,20 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
             onSave = { g -> StepTracker.setSleepGoal(context, g); sleepGoal = g; editSleep = false }
         )
     }
+    if (editMove) {
+        GoalDialog(
+            title = "Move goal", unit = "active kcal a day", value = moveGoal, quick = listOf(200, 300, 400, 500), range = 10..5000,
+            onDismiss = { editMove = false }, onRemove = { StepTracker.setMoveGoal(context, null); moveGoal = null; editMove = false },
+            onSave = { g -> StepTracker.setMoveGoal(context, g); moveGoal = g; editMove = false }
+        )
+    }
+    if (editExercise) {
+        GoalDialog(
+            title = "Exercise goal", unit = "minutes a day", value = exerciseGoal, quick = listOf(15, 30, 45, 60), range = 1..600,
+            onDismiss = { editExercise = false }, onRemove = { StepTracker.setExerciseGoal(context, null); exerciseGoal = null; editExercise = false },
+            onSave = { g -> StepTracker.setExerciseGoal(context, g); exerciseGoal = g; editExercise = false }
+        )
+    }
     if (editActive) {
         GoalDialog(
             title = "Active minutes goal", unit = "minutes a week", value = activeGoal, quick = listOf(60, 100, 150, 300), range = 10..5000,
@@ -238,12 +256,11 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
         }
     }
 
-    // Body numbers from the profile, for distance, calories and BMI.
+    // Height from the profile and the newest weight, for distance, calories and BMI.
     val heightCm = (env.userDoc["heightCm"] as? Number)?.toDouble()
-    val weightKg = (env.userDoc["weightKg"] as? Number)?.toDouble()
-    val strideM = (heightCm ?: 165.0) * 0.415 / 100.0
-    val km = steps?.let { it * strideM / 1000.0 }
-    val kcal = steps?.let { it * 0.04 * ((weightKg ?: 65.0) / 65.0) }
+    val weightKg = env.currentWeight(env.personalMeasurements(), remember(env.uid, now, activity.revision) { HealthConnectSync.latestWeight(context, env.uid) }, now)?.first
+    val km = com.familyhub.app.health.StepEstimates.km(steps, heightCm)
+    val kcal = com.familyhub.app.health.StepEstimates.kcal(steps, weightKg)
 
     // Medicines due today, for anyone in the family whose medicine you can see.
     val meds = items.filter { it.str("type") == "medicine" }
@@ -259,6 +276,7 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
         }
     }.sortedBy { it.hour * 60 + it.minute }
 
+    val access by com.familyhub.app.family.AccessState.flow.collectAsState()
     // Packs that are past or near the date the person copied from them, including as-needed medicines, which have no dose row above.
     val activeMeds = meds.filter { it["isDeleted"] != true && com.familyhub.app.health.MedicineModel.isActive(it) }
     val expiring = activeMeds.flatMap { m -> com.familyhub.app.health.MedicinePacks.warnings(m, todayDate).map { Triple(m.str("title"), it.expiry, it.text) } }
@@ -294,7 +312,7 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             // Today at a glance: rings, sleep, heart, weight and BMI, then trends.
-            item { HealthToday(env, steps, goal, now, activity.revision) }
+            item { HealthToday(env, steps, goal, now, activity.revision, moveGoal ?: StepTracker.START_MOVE_KCAL, exerciseGoal ?: StepTracker.START_EXERCISE_MINUTES) }
             if (hcLinked && hcMissing) {
                 item {
                     OutlinedButton(onClick = {
@@ -313,6 +331,7 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                             Metric(kcal?.let { "≈ %.0f".format(it) } ?: "—", "Calories (est.)")
                             Metric(week.takeIf { it.isNotEmpty() }?.let { fmt.format(it.sum()) } ?: "—", "Last 7 days")
                         }
+                        com.familyhub.app.health.StepEstimates.missing(steps, heightCm, weightKg)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                         if (!supported && steps == null) {
                             Text("No step sensor on this phone. You can import steps from Health Connect.",
                                 style = MaterialTheme.typography.bodyMedium)
@@ -530,7 +549,8 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
 
             item {
                 GoalWeekCard(env.uid, goal, waterGoal, water, now, activity.revision, zone, env.personalMeasurements(), activeMinutes, sleepGoal, activeGoal,
-                    onSleepGoal = { editSleep = true }, onActiveGoal = { editActive = true })
+                    onSleepGoal = { editSleep = true }, onActiveGoal = { editActive = true },
+                    moveGoal = moveGoal, exerciseGoal = exerciseGoal, onMoveGoal = { editMove = true }, onExerciseGoal = { editExercise = true })
             }
 
             // Medicines
@@ -555,10 +575,11 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                     GlassCard(modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(vertical = 6.dp)) {
                             doses.forEach { d ->
+                                val mayMark = com.familyhub.app.health.DoseRights.mayChange(d.med[com.familyhub.app.data.remote.PRIVATE_FLAG] == true, access.canEdit("health"))
                                 val late = !d.taken && atTime(todayStart, d.hour, d.minute) < System.currentTimeMillis() - 30 * 60_000L
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.fillMaxWidth().clickable {
+                                    modifier = Modifier.fillMaxWidth().clickable(enabled = mayMark) {
                                         scope.launch {
                                             try {
                                                 // One shared, idempotent dose operation (same as notifications and SARAH).
@@ -574,7 +595,7 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                                         }
                                     }.padding(horizontal = 8.dp)
                                 ) {
-                                    Checkbox(checked = d.taken, onCheckedChange = null)
+                                    Checkbox(checked = d.taken, onCheckedChange = null, enabled = mayMark)
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(d.med.str("title"), fontWeight = FontWeight.SemiBold)
                                         val unit = com.familyhub.app.health.MedicineModel.unit(d.med)
@@ -594,7 +615,7 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                                     } else if (late && !d.skipped) {
                                         Text("Missed?", color = Color(0xFFFF3B30), style = MaterialTheme.typography.labelSmall)
                                     }
-                                    if (!d.taken && !d.skipped) {
+                                    if (!d.taken && !d.skipped && mayMark) {
                                         TextButton(onClick = {
                                             scope.launch {
                                                 try {
