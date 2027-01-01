@@ -156,17 +156,17 @@ function checkedClip(value,source,allowKeys=true,allowMix=true,allowProcess=true
   clipSpeed(clip);return clip;
 }
 // Versions before these settings must refuse the file instead of dropping them.
-const newer129=c=>own(c,'framing')||own(c,'orient')||own(c,'effect123')||!!c.visualLayers?.some(l=>own(l,'frame129'));
+const newer129=c=>own(c,'framing')||own(c,'orient')||own(c,'effect123')||!!c.visualLayers?.some(l=>own(l,'frame129')||own(l,'path131')||own(l,'hide135'));
 function checkedLayers(raw,clip,resolve=null,allowMoving=true,allowGraphics=true){
   const values=array(raw,VISUAL_LAYER_LIMITS.perClip,'image layer list');
   if(!values.length)fail('image layer list');
   const visualLayers=values.map(value=>{
     if(resolve){
-      const {sourceId,...info}=record(value,VISUAL_LAYER_KEYS.filter(k=>k!=='source').concat('sourceId'),[...(allowMoving?MOVING_LAYER_KEYS:[]),...(allowGraphics?['motion','frame129']:[])],'visual layer');
+      const {sourceId,...info}=record(value,VISUAL_LAYER_KEYS.filter(k=>k!=='source').concat('sourceId'),[...(allowMoving?MOVING_LAYER_KEYS:[]),...(allowGraphics?['motion','frame129','path131','hide135']:[])],'visual layer');
       const source=resolve(id(sourceId));if(!source||(!isOverlayImageType(source.type)&&(!allowMoving||!isMovingVisualLayer({source}))))fail('visual source reference');
       return {...info,source};
     }
-    const info=record(value,VISUAL_LAYER_KEYS,[...MOVING_LAYER_KEYS,'motion','frame129'],'visual layer');
+    const info=record(value,VISUAL_LAYER_KEYS,[...MOVING_LAYER_KEYS,'motion','frame129','path131','hide135'],'visual layer');
     return {...info,source:checkedSource(info.source,false,true)};
   });
   return validateVisualLayers({...clip,visualLayers});

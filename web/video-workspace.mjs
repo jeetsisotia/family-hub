@@ -20,6 +20,9 @@ const PLAIN121=['media','menu','export','more'];
 // More: the way to every part that has no tool of its own. [name, picture, tab, part]
 const MORE121=[['Templates','clipfx','media','Templates'],['Smart tools','clipfx','media','Smart tools'],['Stickers','sticker','sticker','Stickers'],['Media','media','media','Clips'],['Library','Library','media','Library'],['Auto edit','clipfx','media','Make it for me'],['Speed','Speed','edit','Speed'],['Framing','Framing','edit','Framing'],['Freeze','Freeze','edit','Freeze picture'],
   ['Overlay','Overlay','clipfx','Overlays'],['Captions','text','text','Auto captions'],['Shape','Shape','menu','Shape'],['Order','Order','edit','Order'],['Projects','Library','menu','Projects'],['Settings','adjust','menu','Settings']];
+// W134: tools used last and tools marked as favourites, on top of More. Only their names are kept, on this device.
+export function lately134(list,key,most=4){return [key,...list.filter(k=>k!==key)].slice(0,most);}
+export function kept134(text,known){try{const v=JSON.parse(text??'[]');return Array.isArray(v)?[...new Set(v)].filter(k=>known.has(k)):[];}catch{return [];}}
 // Adjust: the six sliders people need most, one at a time.
 const ROUND121=[['brightness','Brightness','sun'],['contrast','Contrast','half'],['saturation','Saturation','drop'],['warmth','Warmth','warm'],['highlights','Highlights','high'],['shadows','Shadows','low']];
 const ICONS={
@@ -61,6 +64,8 @@ const PARTS=()=>[
   ['edit','Fine cuts',[$('slipControls'),$('rollControls'),$('slideControls')]],
   ['clipfx','Fades, zoom & pan',[$('motionPanel')]],
   ['audio','Music & voice files',[$('audioPanel')]],
+  ['audio','Record voice',[$('voicePanel118')]],
+  ['audio','Sounds & music',[$('soundPanel136')]],
   ['audio','Clip sound',[label('volume'),$('clipAudioControls')]],
   ['text','Clip title',[label('title')]],
   ['clipfx','Overlays',[$('visualLayerPanel')]],
@@ -339,7 +344,7 @@ function templateCard(editor){
 }
 // W127: one page for everything that looks at the video by itself. Each entry leads to the real tool.
 const SMART127=[['Make it for me','Suggests a short cut of your videos','media','Make it for me','autoEditPanel'],['Highlights and scenes','Finds scenes, makes an upright short video','media','Make it for me','smartPanel'],['Auto captions','Writes what is said, on this device','text','Auto captions'],['Auto colour','Suggests a colour correction','adjust','Auto colour'],
-  ['Cut out','Separates a subject by its colours','clipfx','Cutout'],['Remove object','Fills a spot from its surroundings','clipfx','Remove object'],['Track and steady','Follows a spot, calms a shaky video','clipfx','Track & steady'],['Enhance','Sharper picture, less noise','clipfx','Enhance']];
+  ['Cut out','Separates a subject by its colours','clipfx','Cutout'],['Hide something','Covers a face or number plate','clipfx','Overlays','hideAdd135'],['Remove object','Fills a spot from its surroundings','clipfx','Remove object'],['Track and steady','Follows a spot, calms a shaky video','clipfx','Track & steady'],['Enhance','Sharper picture, less noise','clipfx','Enhance']];
 function presetCard(editor){
   const card=make('div',{id:'presets112',className:'whole93'}),row=name=>{const r=make('div',{className:'chips91'});r.setAttribute('role','group');r.setAttribute('aria-label',name);return r;};
   const top=row('Preset category'),kinds=row('Preset kind'),tiles=make('div',{className:'tiles93'}),range=make('input',{type:'range',id:'presetStrength112',min:10,max:100,step:10,value:100}),out=make('output'),
@@ -547,9 +552,23 @@ export function startWorkspace91(editor){
   if(editor?.picture126){const b=make('button',{type:'button',innerHTML:icon('Freeze')+'<span>Thumbnail</span>'});b.dataset.more='Thumbnail';b.addEventListener('click',async()=>{
     if(editor.busy()){editor.status('Wait until the current task is finished.');return;}
     try{(await import('./video-cover.mjs')).openCover126({video:editor.picture126,make,icon,calm:calmSliders112});}catch{editor.status('The thumbnail page could not be loaded. Check your connection and try again.');}});launch.append(b);}
+  // Every tool by its place; More has shorter names and pictures of its own for some.
+  const tools134=new Map(list.filter(p=>p.name&&!['menu','export'].includes(p.tab)).map(p=>{const own=MORE121.find(m=>m[2]===p.tab&&m[3]===p.name);return [p.tab+'/'+p.name,{index:p.index,tab:p.tab,name:own&&!list.some(x=>x!==p&&x.name===own[0])?own[0]:p.name,svg:own?.[1]??(ICONS[p.tab]?p.tab:'effects')}];}));
+  const read134=k=>{try{return kept134(localStorage.getItem('sarah.video.tools.'+k),tools134);}catch{return [];}},keep134=(k,v)=>{try{localStorage.setItem('sarah.video.tools.'+k,JSON.stringify(v));}catch{}};
+  const quick134=make('div',{id:'quick134',className:'quick134'}),mark134=make('button',{type:'button',id:'mark134',textContent:'Choose favourites'});mark134.setAttribute('aria-pressed','false');
+  const rows134=['liked','recent'].map(k=>{const row=make('div',{className:'more121'}),name=k==='liked'?'Favourites':'Used last';row.setAttribute('role','group');row.setAttribute('aria-label',name);const box=make('section',{},make('h3',{textContent:name}),row);box.dataset.row=k;quick134.append(box);return {k,row,box};});
+  // While choosing, every tool is listed and a tap marks it instead of opening it.
+  const all134=make('div',{id:'all134',className:'more121',hidden:true});all134.setAttribute('role','group');all134.setAttribute('aria-label','Tools to mark as favourites');let marking134=false;
+  const tool134=(k,like)=>{const t=tools134.get(k),b=make('button',{type:'button',innerHTML:icon(t.svg)+'<span></span>'});b.lastChild.textContent=t.name;b.dataset.tool=k;if(like!==undefined)b.setAttribute('aria-pressed',String(like));return b;};
+  const paint134=()=>{const liked=read134('liked');for(const {k,row,box} of rows134){const now=(k==='liked'?liked:read134(k).filter(x=>!liked.includes(x)));box.hidden=marking134||!now.length;row.replaceChildren(...now.map(x=>tool134(x)));}
+    if(marking134)launch.hidden=true;else if(state.tab==='more')launch.hidden=false;all134.hidden=!marking134;mark134.textContent=marking134?'Done choosing':'Choose favourites';mark134.setAttribute('aria-pressed',String(marking134));if(marking134&&!all134.childElementCount)all134.append(...[...tools134.keys()].map(k=>tool134(k,liked.includes(k))));if(!marking134)all134.replaceChildren();};
+  mark134.addEventListener('click',()=>{marking134=!marking134;paint134();});
+  all134.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const k=b.dataset.tool,liked=read134('liked'),had=liked.includes(k);
+    if(!had&&liked.length>=8){editor?.status('Eight favourites are the most. Take one away first.');return;}keep134('liked',had?liked.filter(x=>x!==k):[...liked,k]);b.setAttribute('aria-pressed',String(!had));});
+  quick134.addEventListener('click',e=>{const k=e.target.closest('button')?.dataset.tool;if(k){const t=tools134.get(k);pick(t.tab,t.index);}});
   // The way to the start pages, first in the menu.
   const start124=make('button',{type:'button',id:'home124',textContent:'Home and all projects',hidden:true});start124.addEventListener('click',()=>editor?.home?.());
-  const sheet=make('div',{id:'sheet91',className:'sheet91',tabIndex:-1},empty,start124,chips,quick,card91,launch,...main.children);
+  const sheet=make('div',{id:'sheet91',className:'sheet91',tabIndex:-1},empty,start124,chips,quick,card91,quick134,launch,mark134,all134,...main.children);
   const tabs=make('nav',{id:'tabs91',className:'tabs91'});tabs.setAttribute('aria-label','Editing tools');
   for(const [id,name] of TABS91){const b=make('button',{type:'button',innerHTML:icon(id)+'<span>'+name+'</span>'});b.dataset.tab=id;tabs.append(b);}
   // One line on top of every panel: take back, what it is, keep.
@@ -623,7 +642,7 @@ export function startWorkspace91(editor){
     for(const b of chips.children)if(b.dataset.index)b.setAttribute('aria-pressed',String(Number(b.dataset.index)===chosen?.index));
     const needs=none&&!PLAIN121.includes(tab);
     chips.hidden=needs||single||names.length<2;empty.hidden=!needs;if(needs)empty.textContent='Add a video first. Then these tools work here.';
-    quick.hidden=none||!trim;launch.hidden=tab!=='more';start124.hidden=tab!=='menu'||!editor?.home;card91.hidden=none||!trim;
+    quick.hidden=none||!trim;launch.hidden=quick134.hidden=mark134.hidden=tab!=='more';if(tab!=='more')marking134=false;paint134();start124.hidden=tab!=='menu'||!editor?.home;card91.hidden=none||!trim;
     scope.hidden=none||!['clipfx','effects','sticker'].includes(tab);scope.textContent=['Looks','Fades & transitions'].includes(chosen?.name)?'Whole video':'This clip only';
     if(!card91.hidden){const b=all[Math.max(0,at)],art=document.querySelector('#visualTrack .visual-clip[aria-pressed=true]');cardArt.style.backgroundImage=art?.style.backgroundImage??'';
       cardText.replaceChildren(make('b',{textContent:'Clip '+(Math.max(0,at)+1)+' of '+all.length}),make('span',{textContent:b.querySelector('.clip-range')?.textContent??''}));
@@ -644,7 +663,8 @@ export function startWorkspace91(editor){
   }
   // Each tool keeps its own scroll position.
   const place91=()=>state.tab+'/'+state.part[state.tab];
-  const pick=(tab,index)=>{const before=place91();if(!resting())state.scroll[before]=sheet.scrollTop;
+  const pick=(tab,index)=>{const before=place91(),used=index===undefined?null:[...tools134].find(([,t])=>t.index===index&&t.tab===tab)?.[0];if(used)keep134('recent',lately134(read134('recent'),used));
+    if(!resting())state.scroll[before]=sheet.scrollTop;
     // What Cancel goes back to: the edit as it was when the tool was opened.
     if(PLAIN121.includes(tab))state.start=null;else{if(!state.start||resting()||beside.matches&&tab!==state.tab)state.start=editor?.project()??null;state.back=tab;}
     const was=resting();root.removeAttribute('data-rest121');show(tab,index);if(was)refit();if(before!==place91())sheet.scrollTop=state.scroll[place91()]??0;};

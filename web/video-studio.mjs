@@ -364,7 +364,7 @@ function drawFrame(video,dest,clip,transition=null,skipDissolve=false) {
         if(clip.textCues)shownText=editorCore.trackedEffectsClip(shownText,video.currentTime,video.videoWidth,video.videoHeight,dest.width,dest.height);
       }
     }
-    const overlays=()=>{if(clip.visualLayers&&(composite?.overlayOpacity??1)>0)drawVisualLayers(ctx,dest.width,dest.height,layerClip,video.currentTime,composite?.overlayOpacity??1);};
+    const overlays=()=>{if(clip.visualLayers&&((composite?.overlayOpacity??1)>0||clip.visualLayers.some(l=>l.hide135)))drawVisualLayers(ctx,dest.width,dest.height,layerClip,video.currentTime,composite?.overlayOpacity??1);};
     let titleHits=[];const titles=()=>{drawTitle(ctx,dest.width,dest.height,clip);if(shownText.textCues)titleHits=drawTimedText(ctx,dest.width,dest.height,shownText,video.currentTime,'title');};
     if(composite?.order==='titles-first'){titles();overlays();}else{overlays();titles();}
     if(composite?.finish==='graphics')drawFinish();
@@ -647,9 +647,12 @@ function drawVisualLayers(ctx,width,height,clip,time,opacityFactor=1){
     const live=moving&&typeof liveLayers95!=='undefined'?liveLayers95?.shown.get(layer.id):null,bitmap=live??(moving?item?.frames?.[index]:item?.bitmap);
     const size=moving?editorCore.movingLayerFrameSize(layer.source):layer.source;
     if(!bitmap||!live&&(bitmap.width!==size.width||bitmap.height!==size.height))throw new Error('A visual overlay source is missing. Relink the original media.');
-    const animated=layer.motion?editorCore.animatedVisualLayer(layer,t,clipSpeed(clip)):layer;
+    const animated=layer.motion||layer.path131?editorCore.animatedVisualLayer(layer,t,clipSpeed(clip)):layer;
     if(animated.opacity<=0)continue;
     const g=editorCore.visualLayerGeometry(animated,width,height);
+    // A hidden area is never half transparent: it covers, or its overlay is not there.
+    if(layer.hide135){editorCore.drawHide135(ctx,g,layer.hide135,layer.frame129,width,height);continue;}
+    if(opacityFactor<=0)continue;
     ctx.save();
     try{ctx.globalAlpha=animated.opacity*opacityFactor;ctx.translate(g.x,g.y);ctx.rotate(g.radians);if(g.crop)editorCore.drawFrame129(ctx,bitmap,g,layer.frame129);else ctx.drawImage(bitmap,-g.width/2,-g.height/2,g.width,g.height);}
     finally{ctx.restore();}
@@ -2232,7 +2235,7 @@ function sync(){
   for(const id of ['split','play','seek'])$(id).disabled=block||!c||!previewReady;
   $('remove').disabled=busy()||!c;
   $('editor').disabled=block||!c||!previewReady;$('grades').disabled=block||!c||!previewReady||!(canColour||canTone);$('tone').disabled=block||!c||!previewReady||!canTone;
-  $('files').disabled=busy();if($('photos117'))$('photos117').disabled=busy();if($('import-panel'))$('import-panel').hidden=!importAbort;
+  if(typeof syncVoice118==='function')syncVoice118();if(typeof syncSounds136==='function'&&$('soundList136'))syncSounds136();$('files').disabled=busy();if($('photos117'))$('photos117').disabled=busy();if($('import-panel'))$('import-panel').hidden=!importAbort;
   if($('clearHistory'))$('clearHistory').disabled=block||history.length<=1;
   syncExportAvailability68(p,block);$('clear').disabled=false;
   $('empty').hidden=!!c&&previewReady;
@@ -2948,6 +2951,8 @@ function initVisualTimeline(){
 // Audio nodes and waveform pixels never enter
 // persistent storage, and an old project/decoder cannot resume after teardown.
 let audioSelected=null,audioOwner=null,audioTarget=null,waveJob=null,waveEpoch=0,audioMixer=null;
+// While a voice is recorded, the video is silent unless it was asked for.
+let voiceQuiet118=false,voice118=null;
 const independentNodes=new Map();
 const audioWaveCache=new Map();
 // decodeAudioData and File.arrayBuffer cannot be interrupted on all engines.
@@ -3526,7 +3531,7 @@ async function seekAudioMedia(media,time,signal){
   if(Math.abs(media.currentTime-time)>.005||media.seeking){const ready=waitFor(media,'seeked',signal,10000);media.currentTime=time;await ready;}
   signalCheck(signal);
 }
-async function importIndependentAudio(file){
+async function importIndependentAudio(file,offset=null){
   const u=audioUI();if(!u||!audioAvailable()||!file||busy()||loading||document.hidden||!project().clips.length)return;
   previewStop();const p=project(),token=generation,controller=new AbortController();importAbort=controller;
   let media=null,url=null,sourceId=null,success=false;
@@ -3542,7 +3547,7 @@ async function importIndependentAudio(file){
     const meta=editorCore.validateAudioSource({id:sourceId,name:file.name,type,size:file.size,duration:media.duration});
     if(token!==generation||importAbort!==controller||project()!==p||document.hidden)throw aborted();
     const t=timeline(),seg=t.byId.get(selected),position=seg?timelineTimeForClip(t,selected,player.currentTime):0;
-    const next=editorCore.addImportedAudio(p,meta,id,position<t.duration?position:0);
+    const next=editorCore.addImportedAudio(p,meta,id,offset??(position<t.duration?position:0));
     sources.set(sourceId,{file,url});url=null;importAbort=null;audioSelected=id;success=true;
     if($('importProgress'))$('importProgress').value=1;
     commit(next,selected,true);
@@ -3552,7 +3557,94 @@ async function importIndependentAudio(file){
     if(token===generation&&importAbort===controller){importAbort=null;sync();}
     if(success&&token===generation)syncAudioUI();
   }
+  return success;
 }
+// W118: the preview plays from the playhead while the microphone is recorded.
+function syncVoice118(){
+  const b=$('voiceRecord118');if(!b)return;const on=!!voice118;
+  setButtonText88(b,!on?'Record from here':voice118.recording?'Stop':'Cancel');b.classList.toggle('danger',on);
+  b.disabled=!on&&(busy()||loading||!previewReady||!project().clips.length);$('voiceHear118').disabled=on||busy();$('voiceNow118').hidden=!on;
+}
+async function recordVoice118(){
+  if(voice118){if(voice118.recording)previewStop();else voice118.controller.abort();return;}
+  if(busy()||loading||!previewReady||document.hidden||!current()||!audioAvailable())return;
+  const controller=new AbortController(),signal=controller.signal,token=generation,p=project(),t=timeline(),job={controller,recording:false};
+  const now=()=>timelineTimeForClip(t,selected,player.currentTime),say=x=>{$('voiceTime118').textContent=x;};
+  previewStop();const from=sequenceCompleted?t.duration:now(),segment=t.segments.find(x=>from<x.projectEnd-.02),at=segment?.clipId===selected?player.currentTime:segment?.sourceStart,left=t.duration-from;
+  if(!segment||left<1){status('Move the playhead back first. The voice is recorded from there to the end of the video.');return;}
+  let m=null,mic=null,take=null,to=from,why='';
+  // Too many sounds at once would only show after the take was spoken.
+  try{editorCore.buildTimeline(editorCore.addImportedAudio(p,{id:'voice118-test',name:'v',type:'audio/wav',size:1000,duration:left},'voice118-track',from));}catch(e){status(errorText(e));return;}
+  voice118=job;$('voiceLevel118').value=0;say('Opening the microphone…');syncVoice118();
+  const primed=primeAudioPreview();
+  try{
+    m=await import('./video-voice.mjs');if(!m.voiceHere118())throw new Error('This browser cannot record a voice here. Try a current Safari, Chrome or Edge.');
+    const hear=$('voiceHear118').checked;mic=await m.openVoice118({hear,signal,onEnded:()=>{why='The microphone was switched off.';previewStop();}});signalCheck(signal);
+    for(let n=3;n>0;n--){say('Starts in '+n+'…');await new Promise(r=>setTimeout(r,700));signalCheck(signal);if(token!==generation||p!==project()||document.hidden||busy())throw aborted();}
+    for(let n=0;n<40&&!mic.running;n++)await new Promise(r=>setTimeout(r,50));if(!mic.running)throw new Error('The microphone gives no sound.');
+    voiceQuiet118=!hear;const run={project:p,transitioning:true,audioReady:primed??undefined};sequenceRun=run;job.recording=true;syncProjectTransport();syncVoice118();
+    void playSequencePart(run,{...segment,sourceStart:at});
+    await new Promise(done=>{
+      const look=()=>{
+        if(sequenceRun!==run||token!==generation||p!==project()){if(sequenceCompleted&&token===generation)to=t.duration;done();return;}
+        if(!run.transitioning&&!player.paused&&!player.seeking&&!loading&&player.readyState>2){to=Math.max(to,now());mic.mark(now());}
+        $('voiceLevel118').value=mic.level;say('Recording '+stamp(to-from));
+        if(to-from>=m.VOICE118.seconds){why='A take can be 7 minutes long.';previewStop();}
+        setTimeout(look,30);
+      };look();
+    });
+    take=await mic.stop();
+  }catch(e){if(token===generation)status(signal.aborted||e?.name==='AbortError'?'Recording cancelled.':(m?.voiceProblem118(e)??errorText(e)));}
+  finally{
+    try{mic?.close();}catch{}voiceQuiet118=false;if(sequenceRun)previewStop();voice118=null;
+    if(audioMixer)audioMixer.master.gain.value=1/(audioMixer.headroom||1);if(current())applyClipAudioOutput(current());syncVoice118();
+  }
+  if(!take||token!==generation)return;
+  if(to-from<m.VOICE118.shortest){status('That was too short to keep. Nothing was changed.');return;}
+  try{
+    const placed=m.placeVoice118(take,from,to),n=(project().audioTracks??[]).filter(x=>/^Voice \d+\.wav$/.test(x.source.name)).length+1;
+    if(!placed.pcm.some(v=>Math.abs(v)>60)){status('The microphone recorded only silence. Nothing was added.');return;}
+    const file=new File([m.wav118(placed.pcm,take.rate)],'Voice '+n+'.wav',{type:'audio/wav'});
+    // The take is not lost when the page was left or a job is still ending.
+    const wait=new AbortController();for(;;){await pageVisible92(wait.signal);if(token!==generation)return;if(!busy()&&!loading&&!document.hidden)break;await new Promise(r=>setTimeout(r,100));}
+    if(await importIndependentAudio(file,from))status((why?why+' ':'')+'Your voice was added: '+stamp(to-from)+'. Undo takes it back.');
+  }catch(e){status(errorText(e));}
+}
+$('voiceRecord118')?.addEventListener('click',()=>void recordVoice118());
+// W136: sounds and music calculated here. The list is a file of its own: without it the editor still works.
+let sounds136=null,heard136=null;
+function hush136(){const h=heard136;heard136=null;if(!h)return;h.media.pause();h.media.removeAttribute('src');h.media.load();URL.revokeObjectURL(h.url);h.button.textContent='Listen';h.button.setAttribute('aria-pressed','false');}
+function syncSounds136(){const off=busy()||loading||!project().clips.length||!audioAvailable();for(const b of $('soundList136')?.querySelectorAll('[data-add]')??[])b.disabled=off;if(off&&importAbort)hush136();}
+async function addSound136(id){
+  if(busy()||loading||!project().clips.length||!audioAvailable())return;hush136();
+  try{
+    const s=sounds136.sound136(id),t=timeline(),seg=t.byId.get(selected),at=seg?timelineTimeForClip(t,selected,player.currentTime):0,from=at<t.duration-.05?at:0,p=project();
+    const {wav118}=await import('./video-voice.mjs');if(project()!==p||busy())return;
+    const file=sounds136.soundFile136(id,t.duration-from,wav118);
+    // The same sound again needs no second file.
+    const known=s.music?null:(p.audioTracks??[]).find(x=>x.kind==='audio'&&x.source.name===file.name&&x.source.size===file.size&&sources.has(x.source.id))?.source;
+    if(known){previewStop();const track=uuid();audioSelected=track;commit(editorCore.addImportedAudio(p,known,track,from),selected,true);syncAudioUI();}
+    else if(!await importIndependentAudio(file,from))return;
+    status(s.name+(s.music?' was added, to the end of the video.':' was added at the playhead.'));
+  }catch(e){status(errorText(e));}
+}
+async function listen136(id,button){
+  const same=heard136?.button===button;hush136();if(same)return;
+  try{
+    previewStop();const {wav118}=await import('./video-voice.mjs'),url=URL.createObjectURL(sounds136.soundFile136(id,12,wav118)),media=new Audio(url);heard136={media,url,button};button.textContent='Stop';button.setAttribute('aria-pressed','true');
+    media.onended=()=>{if(heard136?.media===media)hush136();};await media.play();
+  }catch(e){if(heard136?.button===button){hush136();status('This sound could not be played here. It can still be added.');}}
+}
+async function openSounds136(){
+  const list=$('soundList136'),find=$('soundFind136');if(!list||sounds136)return;
+  try{sounds136=await import('./video-sounds.mjs');}catch{sounds136=null;$('soundNone136').hidden=false;$('soundNone136').textContent='The sounds could not be loaded. Check your connection and open the editor again.';return;}
+  const paint=()=>{hush136();const shown=find.value.trim()?sounds136.find136(find.value):[...sounds136.MUSIC136,...sounds136.SOUNDS136];$('soundNone136').hidden=!!shown.length;
+    list.replaceChildren(...shown.map(s=>{const li=document.createElement('li'),name=document.createElement('span'),kind=document.createElement('small'),hear=document.createElement('button'),add=document.createElement('button');name.textContent=s.name;kind.textContent=s.music?'Music':'Sound · '+s.seconds+' s';name.append(kind);
+      hear.type=add.type='button';hear.textContent='Listen';hear.setAttribute('aria-pressed','false');hear.setAttribute('aria-label','Listen to '+s.name);add.textContent='Add';add.setAttribute('aria-label','Add '+s.name);add.dataset.add=s.id;hear.dataset.hear=s.id;
+      hear.addEventListener('click',()=>void listen136(s.id,hear));add.addEventListener('click',()=>void addSound136(s.id));li.append(name,hear,add);return li;}));syncSounds136();};
+  find.addEventListener('input',paint);find.addEventListener('keydown',e=>{if(e.key==='Enter')e.preventDefault();});paint();
+}
+if($('soundList136')){void openSounds136();document.addEventListener('click',e=>{if(heard136&&!$('soundPanel136').contains(e.target))hush136();},true);document.addEventListener('visibilitychange',()=>{if(document.hidden)hush136();});}
 async function showAudioWaveform(){
   const u=audioUI(),target=waveformTarget(),p=project(),src=target&&sources.get(target.source.id);
   if(!u||!audioAvailable()||!target||!src||waveJob||busy()||loading||document.hidden||!player.paused)return;
@@ -3613,6 +3705,7 @@ function initAudioUI(){
 }
 function applyClipAudioOutput(c){
   if(!c)return;
+  if(voiceQuiet118){player.muted=true;if(audioMixer)audioMixer.master.gain.value=0;return;}
   if(audioMixer){
     player.muted=false;try{player.volume=1;}catch{}
     if(typeof editorCore.audioProcessing==='function'){clipProcessing(c);if(audioMixer.processingError){audioMixer.clipGain.gain.value=0;return;}}
@@ -3691,7 +3784,7 @@ function stopAudioNode(id){
 }
 function stopIndependentAudio(){
   for(const id of independentNodes.keys())stopAudioNode(id);
-  if(audioMixer)audioMixer.master.gain.value=1;
+  if(audioMixer)audioMixer.master.gain.value=voiceQuiet118?0:1;
   updateAudioMeters(false);
 }
 function currentAudioPosition(){
@@ -3799,7 +3892,7 @@ function syncAudioPreview(){
     for(const [id,entry] of independentNodes)if(!ids.has(id)||entry.owner!==p)stopAudioNode(id);
     for(const track of upcoming)if(!independentNodes.has(track.id))startIndependentNode({track},p);
     if(audioMixer.owner!==p){audioMixer.owner=p;audioMixer.headroom=typeof editorCore.projectAudioHeadroom==='function'?editorCore.projectAudioHeadroom(p,timeline()):Math.max(1,active.length+(c.volume>0&&!editorCore.clipAudioState(c).muted?1:0));}
-    audioMixer.master.gain.value=1/audioMixer.headroom;
+    audioMixer.master.gain.value=voiceQuiet118?0:1/audioMixer.headroom;
     for(const item of active){
       const t=item.track;if(!independentNodes.has(t.id))startIndependentNode(item,p);
       const entry=independentNodes.get(t.id);if(entry?.failed)throw new Error('An upcoming audio source could not be prepared. Check the source and retry.');if(!entry?.ready){activateIndependentNode(entry);continue;}
@@ -3992,7 +4085,7 @@ function openLayers95(width,height,signal){
         const next=key<0||!p.times?null:p.times.reduce((a,b)=>b>key&&b<a?b:a,layer.source.duration),at=next>key?(key+Math.min(next,key+.06))/2:Math.min(media,layer.source.duration-1e-6);
         let own=kept.get(id);
         if(own?.key!==key){
-          const g=editorCore.visualLayerGeometry({...layer,frame129:undefined},width,height),k=Math.min(1,g.width*1.15/layer.source.width);
+          const g=editorCore.visualLayerGeometry({...layer,frame129:undefined,scale:Math.max(...(layer.path131??[layer]).map(q=>q.scale))},width,height),k=Math.min(1,g.width*1.15/layer.source.width);
           own??={canvas:document.createElement('canvas'),key:null};kept.set(id,own);own.key=null;
           const w=Math.max(1,Math.ceil(layer.source.width*k)),h=Math.max(1,Math.ceil(layer.source.height*k));if(own.canvas.width!==w||own.canvas.height!==h){own.canvas.width=w;own.canvas.height=h;}
           await seekVideo(p.probe,at,signal,.0005);signalCheck(signal);await rightPicture92(p.probe,p.times,at,signal,p.back);
@@ -4091,6 +4184,7 @@ function syncVisualLayerFields(){
   if(changed){u.list.replaceChildren(...layers.map((l,i)=>{const option=document.createElement('option');option.value=l.id;option.textContent=(i+1)+'. '+l.source.name+(editorCore.isMovingVisualLayer?.(l)?' · Video':'')+(l.visible?'':' · Hidden')+(l.end<=c.start||l.start>=c.end?' · Outside trim':'');return option;}));u.list.value=layerSelection??'';}
   layerOwner=c;
   u.file.disabled=blocked||!c||typeof window.createImageBitmap!=='function'||layers.length>=editorCore.VISUAL_LAYER_LIMITS.perClip||[...sources.values()].filter(s=>s.bitmap||s.frames).length>=editorCore.VISUAL_LAYER_LIMITS.sources;
+  if($('hideAdd135'))$('hideAdd135').disabled=blocked||!c||typeof window.createImageBitmap!=='function'||layers.length>=editorCore.VISUAL_LAYER_LIMITS.perClip;
   u.list.disabled=blocked||!layers.length;u.editor.hidden=!layer;u.editor.disabled=blocked||!layer;
   u.hint.textContent=typeof window.createImageBitmap!=='function'?'Layer decoding is unavailable in this browser.':'4 layers per clip; 8 retained sources (2 moving). Large photos are made smaller (2 megapixels) on this device. Videos up to 8 seconds and 24 MiB, without sound: shown small at 12 pictures a second here, saved in full quality with exact rendering. Clear unused edit history to release removed media.';
   const videoFields=$('visualLayerVideoFields'),mediaStart=$('visualLayerMediaStart'),loop=$('visualLayerLoop');
@@ -4100,10 +4194,11 @@ function syncVisualLayerFields(){
   if(changed&&$('visualLayerMotion'))syncGraphicFields('visualLayer',layer.motion,blocked);
   if(changed&&typeof showFrame129==='function')showFrame129(layer);
   if(changed){u.start.value=String(layer.start);u.end.value=String(layer.end);u.x.value=String(layer.x*100);u.y.value=String(layer.y*100);u.scale.value=String(layer.scale*100);u.rotation.value=String(layer.rotation);u.opacity.value=String(layer.opacity*100);u.visible.checked=layer.visible;}
+  if(typeof followLayer131==='function'&&(changed||layer.path131))followLayer131();
   u.start.max=u.end.max=String(c.source.duration);u.back.disabled=blocked||layers[0]===layer;u.front.disabled=blocked||layers.at(-1)===layer;
 }
 function syncVisualLayerUI(){syncVisualLayerFields();if(typeof layersChanged122!=='undefined')layersChanged122?.();}
-async function importVisualLayer(file,{repairPlate=false,coverage=0,sticker=false}={}){
+async function importVisualLayer(file,{repairPlate=false,coverage=0,sticker=false,extra={}}={}){
   const u=layerUI(),c=current(),owner=project();
   if(!u||!file||!c||busy()||loading||!previewReady||document.hidden)return;
   if((c.visualLayers??[]).length>=editorCore.VISUAL_LAYER_LIMITS.perClip||[...sources.values()].filter(s=>s.bitmap||s.frames).length>=editorCore.VISUAL_LAYER_LIMITS.sources){status('Image layer limit reached. Remove a layer or clear unused history.');return;}
@@ -4127,7 +4222,7 @@ async function importVisualLayer(file,{repairPlate=false,coverage=0,sticker=fals
     }else{bitmap=await decodeOverlayImage(file,controller.signal);source=editorCore.validateOverlaySource({id,name:file.name,type:smaller?file.type:type,size:file.size,duration:0,width:bitmap.width,height:bitmap.height});}
     signalCheck(controller.signal);
     if(importAbort!==controller||generation!==token||project()!==owner||current()!==c)return;
-    let next=editorCore.addVisualLayer(owner,c.id,source,layerId);if(sticker)next=editorCore.editVisualLayer(next,c.id,layerId,stickerSpot122(c));
+    let next=editorCore.addVisualLayer(owner,c.id,source,layerId);if(sticker)next=editorCore.editVisualLayer(next,c.id,layerId,{...stickerSpot122(c),...extra});
     if(repairPlate){next=editorCore.editVisualLayer(next,c.id,layerId,{visible:false});next=editorCore.setClipTools(next,c.id,{repair:{strength:c.effects42?.repair?.strength??1,plateId:layerId}});}
     if(!url)url=URL.createObjectURL(file);sources.set(id,{file,url,...(bitmap?{bitmap}:{}),...(frames?{frames}:{})});bitmap=null;frames=null;url=null;
     importAbort=null;layerSelection=layerId;commit(next);status(sticker?'':repairPlate?'Temporal clean plate added ('+Math.round(coverage*100)+'% consistent coverage). Save the PNG for draft relinking.':moving?'Moving overlay added. Drag it in preview or edit its timing.':(smaller?'Photo added in a smaller size ('+source.width+' × '+source.height+'). ':'Image layer added. ')+'Drag it in preview or edit its placement.');
@@ -4139,8 +4234,22 @@ async function importVisualLayer(file,{repairPlate=false,coverage=0,sticker=fals
 const FRAME_FIELDS129={overlayLeft129:['left',100],overlayRight129:['right',100],overlayTop129:['top',100],overlayBottom129:['bottom',100],overlayBorder129:['border',1000],overlayShadow129:['shadow',100]};
 let frameDraft129=null;
 function showFrame129(layer){
+  // What covers something is chosen in its own words; crop and shape serve it as well.
+  if(layer?.id&&$('hideLook135')){$('hideLook135').value=layer.hide135??'';$('hideField135').hidden=!layer.hide135;}
   const f=layer?.frame129??editorCore.FRAME129;if(!f||!$('overlayShape129'))return;$('overlayShape129').value=f.shape;$('overlayColor129').value=f.color;
   for(const [id,[key,by]] of Object.entries(FRAME_FIELDS129)){$(id).value=String(Math.round(f[key]*by));$(id+'Value').textContent=(by===1000?(f[key]*100).toFixed(1):Math.round(f[key]*100))+'%';}
+}
+// W135: hide something in the picture. The overlay itself is a plain square made here;
+// it is never seen, only its place, size and shape count.
+async function hideSpot135(){
+  const c=current();if(!c||!layers122.ready())return;
+  const make=()=>new Promise((ok,no)=>{const k=document.createElement('canvas');k.width=k.height=256;const g=k.getContext('2d');g.fillStyle='#202020';g.fillRect(0,0,256,256);k.toBlob(b=>b?ok(new File([b],'Hidden area.png',{type:'image/png'})):no(new Error('This device could not make the hidden area.')),'image/png');});
+  try{if(await layers122.add('Hidden area.png',make,{x:.5,y:.5,scale:.3,hide135:'blocks',frame129:{...editorCore.FRAME129,shape:'round'}}))status('Drag the hidden area over what nobody should see. Points in time below make it follow; check the whole clip before sharing.');}
+  catch(e){status(errorText(e));}
+}
+function initHide135(){
+  $('hideAdd135')?.addEventListener('click',()=>void hideSpot135());
+  $('hideLook135')?.addEventListener('change',()=>layers122.edit({hide135:$('hideLook135').value}));
 }
 function initFrame129(){
   if(!$('overlayShape129')||typeof editorCore.drawFrame129!=='function')return;
@@ -4161,7 +4270,7 @@ function visualLayerPreviewClip(clip){
   if(frameDraft129&&frameDraft129.owner===project()&&frameDraft129.clip===clip.id)return {...clip,visualLayers:clip.visualLayers.map(l=>l.id===frameDraft129.id?{...l,frame129:frameDraft129.f}:l)};
   const d=visualLayerDrag;
   if(!d||d.owner!==project()||d.clip!==clip||!d.next||!player.paused||player.seeking||Math.abs(player.currentTime-d.time)>.01)return clip;
-  return {...clip,visualLayers:clip.visualLayers.map(l=>l.id===d.layer.id?{...l,...d.next}:l)};
+  return {...clip,visualLayers:clip.visualLayers.map(l=>l.id===d.layer.id?l.path131?{...shownLayer131(l),...d.next,path131:undefined}:{...l,...d.next}:l)};
 }
 function initVisualLayerDrag(){
   const valid=d=>!busy()&&!loading&&previewReady&&!document.hidden&&player.paused&&!player.seeking&&
@@ -4180,7 +4289,7 @@ function initVisualLayerDrag(){
     if(c.effects42?.track?.layerId===layer.id||c.effects42?.background?.layerId===layer.id||c.effects42?.repair?.plateId===layer.id){status('Remove tracking or background binding before dragging this layer.');return;}
     try{canvas.setPointerCapture(e.pointerId);}catch{return;}
     e.preventDefault();layerSelection=layer.id;layerOwner={id:c.id};syncVisualLayerUI();
-    visualLayerDrag={...d,layer,point,clientX:e.clientX,clientY:e.clientY,next:null};
+    visualLayerDrag={...d,layer:typeof shownLayer131==='function'?shownLayer131(layer):layer,point,clientX:e.clientX,clientY:e.clientY,next:null};
   });
   canvas.addEventListener('pointermove',e=>{
     const d=visualLayerDrag;if(d?.id!==e.pointerId)return;
@@ -4195,7 +4304,7 @@ function initVisualLayerDrag(){
     const d=visualLayerDrag;if(d?.id!==e.pointerId)return;
     visualLayerDrag=null;
     if(valid(d)&&sameRect(canvas.getBoundingClientRect(),d.rect)&&d.next){
-      try{const next=editorCore.editVisualLayer(d.owner,d.clip.id,d.layer.id,d.next);if(next!==d.owner){commit(next);return;}}catch(error){status(errorText(error));}
+      try{const next=(typeof keepPlace131==='function'?keepPlace131:editorCore.editVisualLayer)(d.owner,d.clip.id,d.layer.id,d.next);if(next!==d.owner){commit(next);return;}}catch(error){status(errorText(error));}
     }
     if(!busy()&&!loading&&previewReady&&player.paused)paint();
   });
@@ -4213,42 +4322,78 @@ const layers122={
     if((c.visualLayers??[]).length>=editorCore.VISUAL_LAYER_LIMITS.perClip)return 'This clip already has '+editorCore.VISUAL_LAYER_LIMITS.perClip+' stickers or overlays. Remove one first.';
     return '';
   },
-  async add(name,build){
+  async add(name,build,extra={}){
     const c=current(),owner=project();if(!c||busy()||loading||!previewReady)return false;
     const full=layers122.room();if(full){status(full);return false;}
     const known=owner.clips.flatMap(x=>x.visualLayers??[]).map(l=>l.source).find(x=>x.name===name&&x.type==='image/png'&&sources.get(x.id)?.bitmap);
-    if(known){const id=uuid();previewStop();layerSelection=id;commit(editorCore.editVisualLayer(editorCore.addVisualLayer(owner,c.id,known,id),c.id,id,stickerSpot122(c)));return true;}
+    if(known){const id=uuid();previewStop();layerSelection=id;commit(editorCore.editVisualLayer(editorCore.addVisualLayer(owner,c.id,known,id),c.id,id,{...stickerSpot122(c),...extra}));return true;}
     if([...sources.values()].filter(x=>x.bitmap||x.frames).length>=editorCore.VISUAL_LAYER_LIMITS.sources){status('This project already holds '+editorCore.VISUAL_LAYER_LIMITS.sources+' different stickers and pictures. Use one of them again, or clear the edit history.');return false;}
     const file=await build();if(current()!==c||project()!==owner)return false;
-    await importVisualLayer(file,{sticker:true});return project()!==owner;
+    await importVisualLayer(file,{sticker:true,extra});return project()!==owner;
   },
-  selected:()=>selectedVisualLayer()??null,
+  selected:()=>shownLayer131(selectedVisualLayer())??null,
   time:()=>player.currentTime,
   ready:()=>!!current()&&!busy()&&!loading&&previewReady&&!document.hidden,
   // Drawn at once, kept only by edit(); the same way a dragged layer is shown.
   draft(patch){
-    const c=current(),layer=selectedVisualLayer();if(!layer||!layers122.ready()||!player.paused)return;
+    const c=current(),layer=shownLayer131(selectedVisualLayer());if(!layer||!layers122.ready()||!player.paused)return;
     const same=Object.keys(patch).every(k=>patch[k]===layer[k]);
     visualLayerDrag=same?null:{id:'slider122',owner:project(),clip:c,layer,time:player.currentTime,next:patch};paint();
   },
   edit(patch){
     const c=current(),layer=selectedVisualLayer();visualLayerDrag=null;if(!layer||!layers122.ready())return;
-    try{const next=editorCore.editVisualLayer(project(),c.id,layer.id,patch);if(next!==project()){previewStop();commit(next);}else paint();}catch(e){status(errorText(e));paint();}
+    try{const next=keepPlace131(project(),c.id,layer.id,patch);if(next!==project()){previewStop();commit(next);}else paint();}catch(e){status(errorText(e));paint();}
   },
   remove(){const c=current(),layer=selectedVisualLayer();if(!layer||!layers122.ready())return;try{previewStop();commit(editorCore.removeVisualLayer(project(),c.id,layer.id));}catch(e){status(errorText(e));}},
   changed(run){layersChanged122=run;}
 };
+// W131: points in time for the chosen overlay. shownLayer131 is the overlay as it
+// stands at the moment on screen; without points that is the overlay itself.
+const layerTime131=()=>{const c=current(),t=player.currentTime;return c?Math.max(c.start,Math.min(c.end,Number.isFinite(t)?t:c.start)):0;};
+const shownLayer131=layer=>layer?.path131?editorCore.placed131(layer,layerTime131()):layer;
+const keepPlace131=(p,clip,id,patch)=>p.clips.find(c=>c.id===clip)?.visualLayers?.some(l=>l.id===id&&l.path131)?editorCore.placeVisualLayer131(p,clip,id,layerTime131(),patch):editorCore.editVisualLayer(p,clip,id,patch);
+const PLACE_FIELDS131={visualLayerX:['x',100],visualLayerY:['y',100],visualLayerScale:['scale',100],visualLayerRotation:['rotation',1],visualLayerOpacity:['opacity',100]};
+const PLACE_SLIDERS131={overlaySize131:['scale',100,'%'],overlayTurn131:['rotation',1,'°'],overlayFade131:['opacity',100,'%']};
+let pathOwner131=null;
+function followLayer131(){
+  const box=$('overlayPath131'),own=selectedVisualLayer();if(!box||!own)return;const layer=shownLayer131(own),c=current(),time=layerTime131();
+  for(const [id,[key,by,unit]] of Object.entries(PLACE_SLIDERS131)){const v=String(Math.round(layer[key]*by));if($(id)!==document.activeElement||!visualLayerDrag)$(id).value=v;$(id+'Value').textContent=$(id).value+unit;}
+  if(own.path131)for(const [id,[key,by]] of Object.entries(PLACE_FIELDS131)){const e=$(id);if(e===document.activeElement&&e.value!==e.dataset.shown131)continue;e.value=e.dataset.shown131=String(Math.round(layer[key]*by*100)/100);}
+  const near=editorCore.pointNear131(own,time);$('overlayPoint131').textContent=near?'Remove this point':'Add a point here';$('overlayPoint131').dataset.near=near?'yes':'';
+  const list=$('overlayPoints131');if(pathOwner131!==own){pathOwner131=own;
+    list.replaceChildren(...(own.path131??[]).map(q=>{const b=document.createElement('button'),at=(q.time-c.start)/clipSpeed(c);b.type='button';b.textContent=at.toFixed(1)+' s';b.dataset.time=String(q.time);b.hidden=q.time<c.start-.001||q.time>c.end+.001;b.setAttribute('aria-label','Go to the point at '+at.toFixed(1)+' seconds');
+      b.addEventListener('click',()=>{const e=$('seek');e.value=String(q.time);e.dispatchEvent(new Event('input',{bubbles:true}));});return b;}));
+    list.hidden=!own.path131;$('overlayStill131').hidden=!own.path131;}
+  for(const b of list.children)b.setAttribute('aria-pressed',String(!!near&&Number(b.dataset.time)===near.time));
+  $('overlayPathHint131').textContent=!own.path131?'Add a point, go to another moment, then move, resize, turn or fade the overlay. It changes evenly from one point to the next.':own.path131.length<2?'One point so far. Go to another moment and change the overlay there: the second point is set by itself.':'Every change you make to its place, size, turn or fade is kept as a point at the moment on screen.';
+}
+function initPath131(){
+  if(!$('overlayPath131')||typeof editorCore.setLayerPoint131!=='function')return;
+  for(const [id,[key,by,unit]] of Object.entries(PLACE_SLIDERS131)){
+    $(id).addEventListener('input',()=>{$(id+'Value').textContent=$(id).value+unit;layers122.draft({[key]:Number($(id).value)/by});});
+    $(id).addEventListener('change',()=>{layers122.edit({[key]:Number($(id).value)/by});followLayer131();});
+  }
+  const run=work=>{const c=current(),l=selectedVisualLayer();if(!l||!layers122.ready())return;try{const next=work(project(),c.id,l.id,layerTime131());if(next!==project()){previewStop();commit(next);}}catch(e){status(errorText(e));}followLayer131();};
+  $('overlayPoint131').onclick=()=>run((p,c,id,t)=>editorCore.pointNear131(selectedVisualLayer(),t)?editorCore.removeLayerPoint131(p,c,id,t):editorCore.setLayerPoint131(p,c,id,t));
+  $('overlayStill131').onclick=()=>run((p,c,id,t)=>editorCore.removeLayerPoint131(p,c,id,null,t));
+  // The fields and the sticker tool show the overlay as it is at the moment on screen.
+  for(const n of ['seeked','timeupdate','pause'])player.addEventListener(n,()=>{if(selectedVisualLayer()){followLayer131();if(selectedVisualLayer().path131&&!visualLayerDrag)layersChanged122?.();}});
+}
 function initVisualLayers(){
   const u=layerUI();if(!u||typeof editorCore.addVisualLayer!=='function')return;
   if(typeof canvas!=='undefined'&&typeof editorCore.hitVisualLayer==='function')initVisualLayerDrag();
   if(typeof initFrame129==='function')initFrame129();
+  if(typeof initHide135==='function')initHide135();
+  if(typeof initPath131==='function')initPath131();
   if($('visualLayerMotion'))initGraphicFields('visualLayer');
   const apply=fn=>{const c=current(),l=selectedVisualLayer();if(!c||!l||busy()||loading||document.hidden||!previewReady)return;
     try{const next=fn(project(),c.id,l.id);if(next!==project()){previewStop();commit(next);}}catch(e){status(errorText(e));}};
   const number=el=>{if(!el.value.trim())throw new Error('Enter a layer value.');return Number(el.value);};
   u.file.addEventListener('change',()=>{const file=u.file.files?.[0];u.file.value='';void importVisualLayer(file);});
   u.list.addEventListener('change',()=>{layerSelection=u.list.value;layerOwner={id:current()?.id};syncVisualLayerUI();});
-  u.apply.addEventListener('click',()=>apply((p,c,id)=>editorCore.editVisualLayer(p,c,id,{start:number(u.start),end:number(u.end),x:number(u.x)/100,y:number(u.y)/100,scale:number(u.scale)/100,rotation:number(u.rotation),opacity:number(u.opacity)/100,visible:u.visible.checked,...($('visualLayerMotion')&&typeof editorCore.validateGraphicMotion==='function'?{motion:graphicFieldValue('visualLayer',selectedVisualLayer().motion)}:{}),...(editorCore.isMovingVisualLayer?.(selectedVisualLayer())?{mediaStart:number($('visualLayerMediaStart')),loop:$('visualLayerLoop').checked}:{})})));
+  // Only a field that was really changed makes a point; the others just show where the overlay is.
+  const touched=patch=>{if(!selectedVisualLayer()?.path131)return patch;const next={...patch};for(const [id,[key]] of Object.entries(PLACE_FIELDS131))if($(id).value===$(id).dataset.shown131)delete next[key];return next;};
+  u.apply.addEventListener('click',()=>apply((p,c,id)=>(typeof keepPlace131==='function'?keepPlace131:editorCore.editVisualLayer)(p,c,id,touched({start:number(u.start),end:number(u.end),x:number(u.x)/100,y:number(u.y)/100,scale:number(u.scale)/100,rotation:number(u.rotation),opacity:number(u.opacity)/100,visible:u.visible.checked,...($('visualLayerMotion')&&typeof editorCore.validateGraphicMotion==='function'?{motion:graphicFieldValue('visualLayer',selectedVisualLayer().motion)}:{}),...(editorCore.isMovingVisualLayer?.(selectedVisualLayer())?{mediaStart:number($('visualLayerMediaStart')),loop:$('visualLayerLoop').checked}:{})}))));
   u.remove.addEventListener('click',()=>apply(editorCore.removeVisualLayer));
   u.back.addEventListener('click',()=>apply((p,c,id)=>editorCore.moveVisualLayer(p,c,id,-1)));
   u.front.addEventListener('click',()=>apply((p,c,id)=>editorCore.moveVisualLayer(p,c,id,1)));
@@ -4588,7 +4733,9 @@ function browseHistory(delta){
   const retainAudioPreview=canRetainAudioPreview85(next,id);
   discardDraftDownload();invalidateAutoEdit('Project history changed. Analyze again.');
   if(retainAudioPreview){previewStop();discardResult();cursor+=delta;refreshRetainedAudioPreview85();return;}
-  cursor+=delta;void choose(id);
+  // The moment on screen stays, as after any other change, while it is the same video.
+  const before=current(),after=next.clips.find(c=>c.id===id),time=typeof player!=='undefined'&&before&&after&&before.id===id&&before.source.id===after.source.id&&Number.isFinite(player.currentTime)?player.currentTime:null;
+  cursor+=delta;void choose(id,{time});
 }
 $('undo').onclick=()=>browseHistory(-1);$('redo').onclick=()=>browseHistory(1);
 $('clearHistory')?.addEventListener('click',()=>{
