@@ -1,0 +1,137 @@
+/* SARAH AI App Hub: compact, accessible, category-first layout.
+ * Scoped to the app directory; existing themes and other pages stay unchanged.
+ */
+[data-view="apps"] .page-intro {
+  margin-bottom: 14px;
+}
+[data-view="apps"] .app-search {
+  max-width: none;
+  margin: 0 0 16px;
+  font-weight: 600;
+}
+[data-view="apps"] #appSearch {
+  width: 100%;
+  min-height: 46px;
+  border-radius: 13px;
+}
+[data-view="apps"] #appDirectory {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
+  align-items: start;
+  gap: 12px;
+}
+[data-view="apps"] .app-category-card {
+  min-width: 0;
+  padding: 16px;
+  margin: 0;
+}
+[data-view="apps"] .app-category-card h3 {
+  font-size: .92rem;
+  line-height: 1.3;
+  margin: 0 0 12px;
+  overflow-wrap: anywhere;
+}
+[data-view="apps"] .app-category-card .app-links {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
+  gap: 8px;
+}
+[data-view="apps"] .app-category-card .app-links a {
+  display: flex;
+  text-align: left;
+  align-items: center;
+  min-height: 42px;
+  justify-content: flex-start;
+  line-height: 1.25;
+  font-size: .86rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+[data-view="apps"] .app-category-card .app-links a:focus-visible,
+[data-view="apps"] .module-link:focus-visible {
+  outline: 2px solid var(--accent, currentColor);
+  outline-offset: 3px;
+}
+[data-view="apps"] .app-links a:has(small) {
+  flex-direction: column;
+  align-items: flex-start;
+}
+[data-view="apps"] .app-links a small {
+  color: var(--muted);
+  white-space: nowrap;
+  font-size: .71rem;
+}
+@media (max-width: 420px) {
+  [data-view="apps"] #appDirectory { grid-template-columns: minmax(0, 1fr); }
+  [data-view="apps"] .app-category-card { padding: 12px; }
+  [data-view="apps"] .app-category-card .app-links { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-view="apps"] * { scroll-behavior: auto; }
+}
+
+/* A04: neutral, opaque directory surfaces.
+ * Keep the existing links, keyboard focus, and record directory intact. */
+[data-view="apps"] {
+  --directory-panel: #181818;
+  --directory-tile: #242424;
+  --directory-ink: #f5f5f5;
+  --directory-line: #414141;
+}
+html[data-theme="light"] [data-view="apps"] {
+  --directory-panel: #ffffff;
+  --directory-tile: #f3f3f3;
+  --directory-ink: #111111;
+  --directory-line: #d5d5d5;
+}
+body.sarah-v2 [data-view="apps"] #appDirectory .app-category-card,
+[data-view="apps"] #appDirectory .app-category-card {
+  background: var(--directory-panel);
+  color: var(--directory-ink);
+  border: 1px solid var(--directory-line);
+  border-radius: 14px;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+body.sarah-v2 [data-view="apps"] #appDirectory .app-links a,
+[data-view="apps"] #appDirectory .app-links a {
+  background: var(--directory-tile);
+  color: var(--directory-ink);
+  border: 1px solid transparent;
+  border-radius: 12px;
+  box-shadow: none;
+  min-height: 48px;
+  padding: 10px 12px;
+  gap: 8px;
+  text-decoration: none;
+}
+[data-view="apps"] #appDirectory .app-links a:hover {
+  border-color: var(--directory-line);
+}
+[data-view="apps"] #appDirectory .app-links a:focus-visible {
+  outline: 2px solid var(--directory-ink);
+  outline-offset: 2px;
+}
+
+/* A05: native disclosure keeps hidden tools keyboard-inaccessible until expanded. */
+[data-view="apps"] #appDirectory .app-directory-more {
+  margin-top: 8px;
+}
+[data-view="apps"] #appDirectory .app-directory-more > summary {
+  box-sizing: border-box;
+  min-height: 48px;
+  padding: 13px 10px;
+  color: var(--directory-ink);
+  font-size: .86rem;
+  font-weight: 600;
+  cursor: pointer;
+  border-radius: 10px;
+}
+[data-view="apps"] #appDirectory .app-directory-more > summary:focus-visible {
+  outline: 2px solid var(--directory-ink);
+  outline-offset: 2px;
+}
+[data-view="apps"] #appDirectory .app-directory-more[open] > summary {
+  margin-bottom: 8px;
+}

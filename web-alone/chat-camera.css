@@ -1,0 +1,221 @@
+/* Family chat parity: discoverable calls and explicit camera, without shrinking the composer. */
+body.sarah-v2 .chat-head{
+  display:flex;align-items:center;justify-content:space-between;flex-wrap:nowrap;
+  gap:12px;padding:13px 16px;border-bottom:1px solid var(--s2-hair)
+}
+.sarah-chat-headline{display:flex;flex-direction:column;gap:3px;flex:1 1 auto;min-width:0}
+.sarah-chat-headline strong{font-size:15px;font-weight:750;letter-spacing:-.03em}
+.sarah-chat-headline span{font-size:11px;color:var(--muted)}
+.sarah-chat-call-controls{display:flex;align-items:center;gap:8px;min-width:0;flex:0 0 auto}
+body.sarah-v2 .sarah-chat-call-controls .btn{
+  display:inline-flex;align-items:center;justify-content:center;
+  gap:6px;white-space:nowrap;padding:9px 12px;
+  min-height:42px;min-width:43px;
+  border-radius:13px;background:var(--s2-soft);
+  border:1px solid var(--s2-hair);color:var(--fg)
+}
+body.sarah-v2 .sarah-chat-call-controls .btn:hover{border-color:var(--accent);color:var(--accent)}
+body.sarah-v2 .sarah-chat-call-controls .sarah-glyph{width:19px;height:19px;flex:none}
+body.sarah-v2 .sarah-chat-call-controls .sarah-call-label{display:inline;font-size:12px;font-weight:680}
+body.sarah-v2 #chatForm>.sarah-camera-quick{
+  display:inline-grid;place-items:center;min-width:41px;min-height:43px;
+  padding:8px;font-size:20px;background:var(--s2-soft);
+  border:1px solid var(--s2-hair);border-radius:13px;color:var(--fg)
+}
+body.sarah-v2 #chatForm>.sarah-camera-quick:hover{border-color:var(--accent)}
+body.sarah-v2 :is(#callPick,#callView,#gcPick,#gcView){
+  z-index:120;
+}
+body.sarah-v2 .sarah-chat-menu{grid-template-columns:repeat(4,minmax(0,1fr));}
+body.sarah-v2 .sarah-chat-share-action{min-width:0;min-height:75px;font-size:11px;}
+/* Permission-gated camera preview. It never streams or uploads in the background. */
+.sarah-camera-dialog{
+  width:min(620px,calc(100vw - 22px));max-height:92dvh;
+  overflow-y:auto;padding:clamp(16px,3vw,29px);
+  background:var(--card);color:var(--fg);border:1px solid var(--line);
+  border-radius:24px;box-shadow:0 32px 90px rgba(0,0,0,.54)
+}
+.sarah-camera-dialog::backdrop{background:rgba(0,0,0,.76);backdrop-filter:blur(14px)}
+.sarah-camera-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:15px}
+.sarah-camera-heading h2{margin:5px 0 16px;font-size:clamp(25px,5vw,36px);letter-spacing:-.06em}
+.sarah-camera-eyebrow{margin:0;color:var(--accent);font-weight:780;letter-spacing:.17em;font-size:10px}
+.sarah-camera-close{
+  width:39px;height:39px;min-width:39px;border:1px solid var(--line);border-radius:50%;
+  color:var(--fg);background:var(--bg);cursor:pointer
+}
+.sarah-camera-stage{
+  display:grid;place-items:center;position:relative;overflow:hidden;
+  aspect-ratio:4/3;max-height:57dvh;min-height:160px;
+  background:#111216;border:1px solid rgba(236,205,160,.17);border-radius:18px
+}
+.sarah-camera-preview{
+  position:absolute;inset:0;object-fit:contain;width:100%;height:100%;
+  background:#08090c;opacity:0;transition:opacity .18s
+}
+.sarah-camera-stage.sarah-camera-ready .sarah-camera-preview{opacity:1}
+.sarah-camera-placeholder{font-size:65px;opacity:.65}
+.sarah-camera-stage.sarah-camera-ready .sarah-camera-placeholder{display:none}
+.sarah-camera-status{min-height:19px;margin:13px 0;color:var(--muted);font-size:13px}
+.sarah-camera-actions{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.sarah-camera-actions .btn{font-size:12px;border-radius:999px;min-height:42px}
+.sarah-camera-capture{margin-left:auto}
+.sarah-camera-hint{margin:16px 0 0;color:var(--muted);font-size:11px;line-height:1.55}
+@media(max-width:760px){
+  body.sarah-v2.sarah-chat-view .chat-head{
+    flex-wrap:nowrap;padding:8px 10px;gap:6px;min-height:66px;
+  }
+  body.sarah-v2.sarah-chat-view .sarah-chat-headline{flex:1 1 auto;min-width:67px}
+  body.sarah-v2.sarah-chat-view .sarah-chat-headline strong{font-size:13px}
+  body.sarah-v2.sarah-chat-view .sarah-chat-headline span{display:none}
+  body.sarah-v2.sarah-chat-view .sarah-chat-call-controls{gap:4px;flex:0 0 auto}
+  body.sarah-v2.sarah-chat-view .sarah-chat-call-controls .btn{
+    display:flex;flex-direction:column;gap:2px;
+    width:clamp(54px,15vw,65px);min-width:54px;min-height:49px;
+    padding:6px 3px;border-radius:12px
+  }
+  body.sarah-v2.sarah-chat-view .sarah-chat-call-controls .sarah-glyph{
+    width:17px;height:17px
+  }
+  body.sarah-v2.sarah-chat-view .sarah-chat-call-controls .sarah-call-label{
+    display:inline!important;font-size:9px;line-height:1.1;white-space:nowrap
+  }
+  body.sarah-v2.sarah-chat-view #chatForm{
+    grid-template-columns:repeat(5,34px) minmax(52px,1fr) auto;
+    gap:4px;align-items:center;min-width:0
+  }
+  body.sarah-v2.sarah-chat-view #chatForm :is(.btn,.sarah-more-button,.sarah-camera-quick){
+    width:34px;min-width:34px;min-height:39px;height:39px;padding:5px
+  }
+  body.sarah-v2.sarah-chat-view #chatForm>.sarah-camera-quick{font-size:17px}
+  body.sarah-v2.sarah-chat-view #chatText{min-width:0}
+  body.sarah-v2.sarah-chat-view #chatForm .btn.primary{
+    width:auto;min-width:45px;padding:6px 8px
+  }
+  body.sarah-v2 .sarah-chat-menu{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .sarah-camera-dialog{padding:16px;border-radius:19px}
+  .sarah-camera-actions{justify-content:space-evenly}
+  .sarah-camera-actions .btn{flex:1 1 auto}
+}
+@media(max-width:370px){
+  body.sarah-v2.sarah-chat-view .chat-head{gap:4px;padding-inline:6px}
+  body.sarah-v2.sarah-chat-view .sarah-chat-call-controls .btn{width:52px;min-width:52px}
+  body.sarah-v2.sarah-chat-view #chatForm{
+    grid-template-columns:repeat(5,30px) minmax(43px,1fr) auto;
+    gap:3px;padding-inline:6px
+  }
+  body.sarah-v2.sarah-chat-view #chatForm :is(.btn,.sarah-more-button,.sarah-camera-quick){
+    width:30px;min-width:30px;min-height:36px;height:36px;padding:4px
+  }
+  body.sarah-v2.sarah-chat-view #chatForm .btn.primary{
+    width:auto;min-width:40px;padding-inline:5px
+  }
+  body.sarah-v2.sarah-chat-view .sarah-chat-call-controls .sarah-call-label{font-size:8px}
+}
+@media(prefers-reduced-motion:reduce){
+  .sarah-camera-preview{transition:none}
+}
+
+/* Existing Firestore call history: collapsible to protect chat screen space. */
+body.sarah-v2 .sarah-call-history{
+  flex:0 0 auto;border-bottom:1px solid var(--s2-hair);
+  background:color-mix(in srgb,var(--chrome) 88%,transparent);
+  color:var(--fg);padding:0 15px
+}
+body.sarah-v2 .sarah-call-history>summary{
+  display:flex;align-items:center;gap:8px;list-style:none;
+  min-height:38px;padding:8px 0;cursor:pointer;
+  color:var(--muted);font-size:12px;font-weight:670
+}
+body.sarah-v2 .sarah-call-history>summary::-webkit-details-marker{display:none}
+body.sarah-v2 .sarah-call-history>summary::before{
+  content:"▸";display:inline-block;color:var(--accent);font-size:13px;
+  transition:transform .15s ease
+}
+body.sarah-v2 .sarah-call-history[open]>summary::before{transform:rotate(90deg)}
+body.sarah-v2 .sarah-call-history #callHistoryList{
+  margin:0;padding:2px 0 9px;max-height:180px;overflow-y:auto;
+  scrollbar-width:thin;overscroll-behavior:contain
+}
+body.sarah-v2 .sarah-call-history-row{
+  display:flex;align-items:center;justify-content:space-between;
+  gap:12px;min-height:46px;padding:8px 2px
+}
+body.sarah-v2 .sarah-call-history-copy{
+  display:flex;flex-direction:column;gap:2px;flex:1 1 auto;min-width:0
+}
+body.sarah-v2 .sarah-call-history-copy strong{
+  font-size:12px;font-weight:720;overflow:hidden;text-overflow:ellipsis;white-space:nowrap
+}
+body.sarah-v2 .sarah-call-history-copy .muted{
+  font-size:10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap
+}
+body.sarah-v2 .sarah-call-history-row>.tag{flex:none;font-size:10px}
+@media(max-width:760px){
+  body.sarah-v2.sarah-chat-view .sarah-call-history{padding-inline:10px}
+  body.sarah-v2.sarah-chat-view .sarah-call-history>summary{min-height:31px;padding:6px 0;font-size:11px}
+  body.sarah-v2.sarah-chat-view #callHistoryList{max-height:135px}
+}
+
+/* Mobile Insights: never let an editable financial table widen the page. */
+body.sarah-v2 .view[data-view="insights"] .grid.two{
+  grid-template-columns:repeat(2,minmax(0,1fr));
+}
+body.sarah-v2 .view[data-view="insights"] .grid.two>.card,
+body.sarah-v2 .view[data-view="insights"]>.card{
+  min-width:0;max-width:100%;
+}
+body.sarah-v2 .view[data-view="insights"] .sarah-table-scroll{
+  display:block;width:100%;max-width:100%;min-width:0;
+  overflow-x:auto;overscroll-behavior-inline:contain;
+  scrollbar-width:thin;-webkit-overflow-scrolling:touch;
+  border-radius:12px;
+}
+body.sarah-v2 .sarah-table-scroll table.dt{
+  min-width:440px;width:100%;table-layout:auto;
+}
+body.sarah-v2 .sarah-table-scroll #debtTable{min-width:585px}
+body.sarah-v2 .sarah-table-scroll:focus-visible{
+  outline:2px solid var(--accent);outline-offset:3px
+}
+@media(max-width:800px){
+  body.sarah-v2 .view[data-view="insights"] .grid.two{
+    grid-template-columns:minmax(0,1fr)!important;
+  }
+  body.sarah-v2 .view[data-view="insights"] .grid.two>.card{
+    overflow:visible;min-width:0;
+  }
+  body.sarah-v2 .view[data-view="insights"] .sarah-table-scroll{
+    width:100%;max-width:100%;
+  }
+  body.sarah-v2 #insKpis{grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr))}
+  body.sarah-v2 .view[data-view="insights"] :is(.row,.row.wrap)>input[type="number"]{
+    flex:1 1 140px;min-width:0;max-width:100%;
+  }
+}
+
+/* AI page: fix intrinsic input min-width that clips on 320px phones. */
+body.sarah-v2 .view[data-view="ai"] .ai-wrap{
+  min-width:0;max-width:100%;grid-template-columns:260px minmax(0,1fr)
+}
+body.sarah-v2 .view[data-view="ai"] .ai-wrap>.card{
+  min-width:0;max-width:100%
+}
+body.sarah-v2 .view[data-view="ai"] .ai-head,
+body.sarah-v2 .view[data-view="ai"] #aiForm{
+  min-width:0;max-width:100%
+}
+body.sarah-v2 .view[data-view="ai"] #aiText{
+  flex:1 1 0;min-width:0;max-width:100%;width:100%
+}
+body.sarah-v2 .view[data-view="ai"] #aiForm .btn.primary{flex:0 0 auto;min-width:43px;padding-inline:12px}
+body.sarah-v2 .view[data-view="ai"] #aiFind{width:100%;min-width:0;max-width:100%}
+@media(max-width:800px){
+  body.sarah-v2 .view[data-view="ai"] .ai-wrap{
+    grid-template-columns:minmax(0,1fr)!important
+  }
+}
+@media(max-width:370px){
+  body.sarah-v2 .view[data-view="ai"] .ai-wrap>.card{padding:14px!important}
+  body.sarah-v2 .view[data-view="ai"] #aiForm{gap:5px}
+  body.sarah-v2 .view[data-view="ai"] #aiText{font-size:12px}
+}

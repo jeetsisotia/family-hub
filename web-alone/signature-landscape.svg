@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 760" role="img" aria-label="Abstract mountain lake scenery">
+<defs><linearGradient id="sky" x1="0" y1="0" x2=".74" y2="1"><stop stop-color="#0d2144"/><stop offset=".32" stop-color="#374b76"/><stop offset=".65" stop-color="#ba8d9a"/><stop offset="1" stop-color="#f7c79c"/></linearGradient>
+<radialGradient id="sun"><stop stop-color="#fff6db" stop-opacity=".85"/><stop offset=".3" stop-color="#f8cda9" stop-opacity=".45"/><stop offset="1" stop-color="#ffa974" stop-opacity="0"/></radialGradient>
+<linearGradient id="mtn" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#6576a0"/><stop offset=".47" stop-color="#293e68"/><stop offset="1" stop-color="#101f40"/></linearGradient>
+<linearGradient id="near" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#162c52"/><stop offset="1" stop-color="#091b31"/></linearGradient>
+<linearGradient id="lake" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#27476a"/><stop offset=".5" stop-color="#1d344f"/><stop offset="1" stop-color="#101d32"/></linearGradient>
+</defs>
+<rect width="1600" height="760" fill="url(#sky)"/>
+<circle cx="1130" cy="355" r="450" fill="url(#sun)"/>
+<g fill="#dce6ff" opacity=".1"><ellipse cx="180" cy="170" rx="330" ry="28"/><ellipse cx="1210" cy="235" rx="300" ry="14"/><ellipse cx="730" cy="315" rx="400" ry="9"/></g>
+<path d="M0 530 160 410 265 485 470 265 620 430 790 260 985 470 1180 302 1320 425 1480 310 1600 450 V640 H0Z" fill="#7182a9"/>
+<path d="M0 565 155 490 270 530 470 294 620 462 787 292 982 510 1180 331 1320 455 1480 350 1600 475 V630 H0Z" fill="url(#mtn)"/>
+<path d="M355 393 470 294 565 395 490 358 468 381 453 351 433 366Z M694 390 787 292 888 400 793 347 777 367 754 346Z M1090 400 1180 331 1274 413 1177 376 1165 397Z" fill="#ced9ec" opacity=".82"/>
+<path d="M0 590 120 518 235 545 324 470 432 550 578 491 695 553 820 465 1005 548 1140 495 1295 550 1430 487 1600 550V760H0Z" fill="url(#near)"/>
+<path d="M0 567 Q400 580 800 560 T1600 570 V760 H0Z" fill="url(#lake)"/>
+<g stroke="#ffdeb5" stroke-linecap="round" opacity=".23" fill="none"><path d="M580 607 Q870 596 1220 600" stroke-width="3"/><path d="M750 637 Q970 628 1400 635"/><path d="M450 673 Q910 652 1600 662"/><path d="M650 705 Q1000 690 1460 702"/></g>
+<path d="M0 628 Q350 602 680 617 T1600 626" stroke="#bedaf7" stroke-opacity=".13" stroke-width="5" fill="none"/>
+<rect width="1600" height="760" fill="#071324" opacity=".12"/>
+</svg>

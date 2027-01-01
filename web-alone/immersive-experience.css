@@ -1,0 +1,53 @@
+/* SARAH AI cinematic category system. Scope to presentation, not content data. */
+.sarah-cinema{--cinema-scroll:0;position:relative;isolation:isolate;overflow:hidden;min-height:270px;border:1px solid rgba(201,166,91,.26);border-radius:27px;background:radial-gradient(circle at 75% 30%,rgba(192,146,64,.24),transparent 45%),#101116;color:#fff;display:grid;grid-template-columns:minmax(0,1.3fr) minmax(180px,.7fr);align-items:center;padding:clamp(23px,4vw,52px);margin:18px 0 28px;box-shadow:0 26px 80px rgba(0,0,0,.16)}
+.sarah-cinema-photo,.sarah-cinema-beam{position:absolute;inset:-8%;z-index:-2;pointer-events:none}
+.sarah-cinema-photo{background-position:center;background-size:cover;opacity:.79;transform:scale(1.08) translate3d(0,calc(var(--cinema-scroll)*-12px),0);transition:background-image .25s,opacity .5s}
+.sarah-cinema-beam{z-index:-1;background:linear-gradient(90deg,rgba(7,9,13,.87),rgba(7,9,13,.45) 66%,rgba(7,9,13,.14)),linear-gradient(0deg,rgba(6,7,12,.46),transparent 70%)}
+.sarah-cinema-copy{position:relative;max-width:650px;z-index:1;transform:translateY(calc(var(--cinema-scroll)*-5px));}
+.sarah-cinema-eyebrow{margin:0 0 15px!important;color:#dfbd77!important;letter-spacing:.22em;font-weight:700;font-size:10px;text-transform:uppercase}
+.sarah-cinema h3{font-family:inherit;font-size:clamp(26px,3.4vw,49px);line-height:1.1;letter-spacing:-.045em;margin:0 0 15px;color:#fff}
+.sarah-cinema-description{font-size:clamp(13px,1.2vw,16px);color:#ece9e3;line-height:1.6;max-width:48ch;margin:0 0 22px}
+.sarah-cinema-links{display:flex;flex-wrap:wrap;gap:9px}
+.sarah-cinema-link{appearance:none;border:1px solid rgba(235,211,166,.5);border-radius:999px;background:rgba(8,10,14,.38);backdrop-filter:blur(9px);color:#fff;padding:10px 15px;cursor:pointer;font-size:12px;font-weight:650;transition:background .2s,transform .2s,border-color .2s}
+.sarah-cinema-link:hover{background:rgba(183,144,74,.3);border-color:#ecc984;transform:translateY(-2px)}
+.sarah-cinema-link:focus-visible{outline:3px solid #e6c47e;outline-offset:3px}
+.sarah-cinema-art{position:relative;min-height:185px;display:grid;place-items:center;transform:translate3d(0,calc(var(--cinema-scroll)*10px),0)}
+.sarah-cinema-orbit{position:relative;display:grid;place-items:center;width:160px;height:160px;border-radius:50%;background:radial-gradient(circle,rgba(221,178,94,.25),rgba(35,38,49,.05) 65%,transparent);filter:drop-shadow(0 10px 40px rgba(223,175,81,.25))}
+.sarah-orbit-core{position:relative;z-index:2;color:#e7c886;font-size:64px;text-shadow:0 0 38px #9b6b27}
+.sarah-orbit-ring{position:absolute;inset:10px;border:1px solid rgba(248,219,149,.6);border-radius:50%;transform:rotateX(65deg) rotate(-30deg)}
+.sarah-orbit-ring.ring-two{inset:0;transform:rotateY(69deg) rotate(30deg);border-color:rgba(255,255,255,.47)}
+.view.sarah-entering>.sarah-cinema,.view.sarah-entering>.suite-masthead+.sarah-cinema{animation:sarah-cinema-entrance .48s cubic-bezier(.22,1,.36,1) both}
+@keyframes sarah-cinema-entrance{from{opacity:.55;transform:translateY(18px) scale(.992)}to{opacity:1;transform:translateY(0) scale(1)}}
+.sarah-reveal{transition:opacity .7s ease,translate .7s cubic-bezier(.2,.8,.2,1)}
+.sarah-reveal.sarah-revealed{opacity:1;translate:0 0}
+.sarah-cinema.sarah-reveal:not(.sarah-revealed),.sarah-universe.sarah-reveal:not(.sarah-revealed){opacity:.8;translate:0 10px}
+.sarah-universe{position:relative;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:22px;min-height:650px;align-items:start;margin:36px 0;padding:clamp(20px,3vw,44px);border:1px solid rgba(196,159,80,.25);border-radius:28px;overflow:clip;background:radial-gradient(ellipse at 58% 42%,rgba(163,120,49,.2),transparent 55%),linear-gradient(140deg,#0b0c12,#151519 62%,#0b0b11);color:#fff}
+.sarah-universe-intro{grid-column:1/-1;max-width:630px;position:relative;z-index:2}
+.sarah-universe-intro h3{font-size:clamp(31px,4vw,55px);letter-spacing:-.05em;line-height:1.1;margin:0 0 14px;color:#fff}
+.sarah-universe-intro>p:last-child{color:#cbc5bb;line-height:1.65}
+.sarah-universe-space{position:sticky;top:18vh;height:330px;display:grid;place-items:center;align-self:start}
+.sarah-universe-globe{position:relative;width:min(300px,70vw);aspect-ratio:1;border-radius:50%;display:grid;place-items:center;background:radial-gradient(circle at 30% 20%,#4b3b24,#11121b 48%,#07080d 75%);box-shadow:inset -24px -25px 60px #050505,0 0 60px rgba(180,137,71,.2);transition:transform .8s,filter .8s}
+.sarah-universe-halo{position:absolute;inset:-17%;border-radius:50%;border:1px solid rgba(232,200,124,.5);transform:rotate(-30deg) rotateX(67deg);box-shadow:0 0 35px rgba(230,182,88,.22)}
+.sarah-universe-emblem{font-family:Georgia,serif;font-size:clamp(105px,16vw,180px);line-height:1;color:#e9c17c;text-shadow:0 0 32px rgba(217,174,96,.5)}
+.sarah-universe[data-scene=money] .sarah-universe-globe{transform:rotate(-22deg) scale(.94);filter:hue-rotate(12deg)}
+.sarah-universe[data-scene=family] .sarah-universe-globe{transform:rotate(22deg) scale(1.04);filter:hue-rotate(-22deg)}
+.sarah-universe[data-scene=ai] .sarah-universe-globe{transform:rotate(0) scale(.91);filter:brightness(1.22)}
+.sarah-universe-chapters{position:relative;z-index:2}
+.sarah-universe-chapter{min-height:230px;display:flex;flex-direction:column;align-items:start;justify-content:center;border-bottom:1px solid rgba(228,195,126,.19)}
+.sarah-universe-chapter small{color:#bba16f;letter-spacing:.2em}
+.sarah-universe-chapter h4{font-size:clamp(21px,2.5vw,36px);line-height:1.16;margin:13px 0 17px;color:#fff}
+.sarah-universe-chapter:last-child{border:0}
+#sarahScrollStory{display:none!important}
+.sarah-voice-button{appearance:none;white-space:nowrap;border-radius:999px;border:1px solid rgba(183,143,75,.4);background:transparent;color:inherit;cursor:pointer;font-size:12px;font-weight:650;padding:9px 12px}
+.sarah-voice-button[aria-pressed=true]{box-shadow:inset 0 0 0 1px rgba(183,143,75,.3)}
+.sarah-voice-button:focus-visible{outline:3px solid #caa96a;outline-offset:2px}
+@media(max-width:800px){.sarah-cinema{grid-template-columns:minmax(0,1fr);min-height:225px;border-radius:20px;padding:25px 20px;margin:12px 0 22px}.sarah-cinema-art{display:none}.sarah-cinema-links{gap:6px}.sarah-cinema-link{padding:9px 12px}.sarah-universe{grid-template-columns:1fr;min-height:0;padding:24px 20px}.sarah-universe-intro{grid-column:auto}.sarah-universe-space{position:relative;top:auto;height:190px}.sarah-universe-globe{width:175px}.sarah-universe-emblem{font-size:105px}.sarah-universe-chapter{min-height:145px}.sarah-voice-button{font-size:11px;padding:8px 10px}}
+@media(max-width:760px){.view[data-view=chat]>.sarah-cinema{display:none} .sarah-universe-space{position:sticky;top:100px;z-index:0;pointer-events:none;opacity:.45}.sarah-universe-chapters{margin-top:-100px}}
+@media(prefers-reduced-motion:reduce){.sarah-cinema-photo,.sarah-cinema-copy,.sarah-cinema-art,.sarah-universe-globe,.sarah-reveal,.sarah-cinema-link{animation:none!important;transition:none!important;transform:none!important;translate:none!important}}
+
+/* Category-tinted photography continues below the hero without replacing content. */
+.view[data-view]{position:relative;isolation:isolate}
+.view[data-view]::before{content:"";position:absolute;inset:0 0 auto;min-height:100%;z-index:-1;pointer-events:none;background-image:linear-gradient(to bottom,transparent 0%,var(--bg,#090a0d) 65%),var(--sarah-page-photo,none);background-size:cover,cover;background-position:center top,center top;background-repeat:no-repeat;opacity:.085}
+
+/* Preserve narrow family/account selectors and keyboard-safe chat controls. */
+@media(max-width:760px){.top-right>.sarah-voice-button{flex:0 0 34px;width:34px;min-width:34px;height:34px;padding:0;overflow:hidden;font-size:0;line-height:0}.top-right>.sarah-voice-button::before{content:"♫";display:block;font-size:17px;line-height:32px}.sarah-chat-view .top-right>.sarah-voice-button{display:none}}
