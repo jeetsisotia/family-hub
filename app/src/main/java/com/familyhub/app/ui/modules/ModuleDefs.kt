@@ -57,7 +57,20 @@ fun nextOccurrence(start: Long, repeat: String, now: Long = System.currentTimeMi
 
 /** Same, for a record whose "Every few days" repeat keeps its number of days in "everyDays". */
 fun nextOccurrenceOf(r: Rec, start: Long, repeat: String, now: Long = System.currentTimeMillis()): Long =
-    com.familyhub.app.work.ReminderRules.nextOccurrence(start, repeat, now, (r.num("everyDays") ?: 0.0).toInt())
+    if (repeatingReminder(r)) com.familyhub.app.work.RecurrenceEdit.next(r, now)?.let { com.familyhub.app.work.ReminderRules.atTime(it.dayMillis, 12, 0) }
+        ?: r.lng("repeatUntil") ?: start     // ended: its last day
+    else com.familyhub.app.work.ReminderRules.nextOccurrence(start, repeat, now, (r.num("everyDays") ?: 0.0).toInt())
+
+/** A reminder with days of its own: skipped, changed and done days count. */
+fun repeatingReminder(r: Rec): Boolean = r.str("type") == "reminder" && com.familyhub.app.work.RecurrenceEdit.repeats(r)
+
+/** A repeating reminder with no day left. */
+fun reminderEnded(r: Rec, now: Long = System.currentTimeMillis()): Boolean =
+    repeatingReminder(r) && com.familyhub.app.work.RecurrenceEdit.next(r, now) == null
+
+/** The reminder as it is on its next day (a day can have its own time). */
+fun reminderNow(r: Rec, now: Long = System.currentTimeMillis()): Rec =
+    if (repeatingReminder(r)) com.familyhub.app.work.RecurrenceEdit.next(r, now)?.fields ?: r else r
 
 // ---------- module definitions ----------
 
@@ -1020,7 +1033,7 @@ fun sortRecords(def: ModuleDef, recs: List<Rec>): List<Rec> {
         upcoming + past
     }
     val done = def.doneKey
-    return if (done != null) base.sortedBy { it.bool(done) } else base
+    return if (done != null) base.sortedBy { it.bool(done) || reminderEnded(it) } else base
 }
 
 data class AlertItem(
@@ -1047,7 +1060,7 @@ fun buildAlerts(data: Map<String, List<Rec>>): List<AlertItem> {
         val recs = recordsFor(def, data[def.collection].orEmpty())
         val doneKey = def.doneKey
         for (r in recs) {
-            if (doneKey != null && r.bool(doneKey)) continue
+            if (doneKey != null && r.bool(doneKey) || reminderEnded(r, now)) continue
             if ((r.lng("snoozedUntilMillis") ?: 0L) > now) continue
             val rep = def.repeatKey?.let { r.str(it) }.orEmpty()
             for (dk in def.dateKeys) {

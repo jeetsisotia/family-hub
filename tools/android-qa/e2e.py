@@ -2378,6 +2378,101 @@ def food_by_hand(c):
         wipe()
 
 
+def repeat_edit(c):
+    """One day of a daily reminder: ticked, skipped, brought back, changed; then changed from a day on, which adds one continuation."""
+    import datetime
+    now = int(time.time() * 1000); rid = "qa_repeat"; path = f"users/{UID}/items/{rid}"
+    today = datetime.date.fromisoformat(adb("shell", "date", "+%Y-%m-%d").strip())
+    key = lambda n: (today + datetime.timedelta(days=n)).strftime("%Y%m%d")
+    label = lambda n: (lambda d: f"{d:%a} {d.day} {d:%b}")(today + datetime.timedelta(days=n))
+    mine = lambda: {d["_id"]: d for d in c.db("items", "private") if d["_id"].startswith(rid)}
+    def ex(n):
+        days = ((mine().get(rid) or {}).get("exceptions") or {}).get("fields") or {}
+        fields = (days.get(key(n)) or {}).get("mapValue", {}).get("fields") or {}
+        return {k: next(iter(v.values())) for k, v in fields.items()}
+    def open_day(n):
+        c.launch("reminders", extra=AUTH + LIVE_MODULES); c.tap_scrolling("QA daily", wait=2)
+        c.expect("Edit all days", wait=5); s, hits = c.find_scrolling(re.escape(label(n)) + " .*", swipes=6)
+        if not hits:
+            raise Fail(f"{label(n)} is not in the list of days", s)
+        c.tap(hits[0]["text"], exact=True, wait=2)
+    try:
+        if c.rest("PATCH", path, {"type": "reminder", "title": "QA daily", "dateMillis": now - 9 * 86400000, "time": "23:50", "repeat": "Daily", "done": False,
+                                  "isDeleted": False, "createdByUid": UID, "createdAt": now, "updatedAt": now}) != 200:
+            raise Fail("harness: could not seed the reminder")
+        open_day(1); c.snap("days"); c.tap_scrolling("Skip this day", wait=2)
+        wait_until(lambda: ex(1).get("deleted") in (True, "true"), 20, "the skipped day was not saved", c); c.expect(f"{label(1)} • Skipped", wait=5)
+        c.step("one day skipped"); c.snap("skipped")
+        open_day(1); c.tap_scrolling(f"Bring {label(1)} back", wait=2)
+        wait_until(lambda: not ex(1).get("deleted"), 20, "the day was not brought back", c); c.step("brought back")
+        open_day(2); c.fill("Title", "QA changed", clear=True); c.tap_scrolling("Change this day only", wait=2)
+        wait_until(lambda: ex(2).get("title") == "QA changed", 20, "the change of one day was not saved", c)
+        if mine()[rid].get("title") != "QA daily" or len(mine()) != 1:
+            raise Fail("changing one day changed the whole reminder")
+        c.step("one day changed, the others not"); c.snap("changed")
+        open_day(4); c.fill("Title", "QA later", clear=True); c.tap_scrolling("Change from this day on", wait=2)
+        wait_until(lambda: len(mine()) == 2, 20, "the continuation was not saved", c)
+        new = mine().get(f"{rid}_f{key(4)}") or {}
+        if new.get("title") != "QA later" or new.get("repeat") != "Daily" or not mine()[rid].get("repeatUntil") or new.get("createdByUid") != UID:
+            raise Fail(f"the reminder was not split correctly: {new}")
+        c.step("changed from a day on: the old one ends, one new one goes on")
+        c.launch("reminders", extra=AUTH + LIVE_MODULES); c.expect("QA daily", wait=5); c.expect("QA later"); c.snap("list")
+        if c.screen().find("overdue by 9d"):
+            raise Fail("a repeating reminder is called overdue from its first date")
+    finally:
+        for i in mine():
+            c.rest("DELETE", f"users/{UID}/items/{i}")
+
+
+def repeat_alarm(c):
+    """Real alarms: a day with its own text rings with it, a skipped day stays silent; Done and the tick box finish one day, never the series."""
+    import datetime
+    day = datetime.date.fromisoformat(adb("shell", "date", "+%Y-%m-%d").strip()) + datetime.timedelta(days=1)
+    key = f"{day:%Y%m%d}"; ids = ("qa_rep_plain", "qa_rep_own", "qa_rep_skip")
+    first = (int(time.time()) - 8 * 86400) * 1000
+    row = lambda i: next((d for d in c.db("items", "private") if d["_id"] == i), {})
+    shows = lambda t: _notif_present(t)
+    base = {"type": "reminder", "dateMillis": first, "time": "10:30", "repeat": "Daily", "done": False, "isDeleted": False, "createdByUid": UID}
+    try:
+        _seed_h2_scope(c)
+        adb("shell", "cmd", "appops", "set", PKG, "SCHEDULE_EXACT_ALARM", "allow")
+        own = {"plain": {}, "own": {"exceptions": {key: {"title": "QA own text"}}}, "skip": {"exceptions": {key: {"deleted": True}}}}
+        for i in ids:
+            if c.rest("PATCH", f"users/{UID}/items/{i}", {**base, "title": i.replace("_", " "), **own[i[7:]]}) != 200:
+                raise Fail("harness: could not seed the reminders")
+        _clock(f"{day} 10:20:00")
+        adb("logcat", "-c")
+        c.launch("home", extra=AUTH + ("--es", "h2_alarm", f"users/{UID}/items/qa_rep", "--es", "h2_slot", "reminders", "--es", "h2_family", FAMILY))
+        wait_until(lambda: _h2_marker("QA_H2_ALARM_SET"), 40, "the reminders were not planned", c)
+        adb("shell", "input", "keyevent", "KEYCODE_HOME"); time.sleep(1)
+        _clock(f"{day} 10:29:50")
+        wait_until(lambda: shows("qa rep plain"), 120, "an ordinary repeating reminder did not ring", c)
+        wait_until(lambda: shows("QA own text"), 60, "the day with its own text did not ring with it", c)
+        c.step("the ordinary one rang, and the changed one with that day's text")
+        end = time.time() + 60
+        while time.time() < end:
+            if shows("qa rep skip"):
+                raise Fail("a skipped day rang", c.screen())
+            time.sleep(3)
+        c.step("the skipped day stayed silent")
+        c.launch("reminders", extra=AUTH + LIVE_MODULES); s, hits = c.find_scrolling("qa rep plain", swipes=8)
+        if not hits:
+            raise Fail("the reminder is not in the list", s)
+        x1, y1, x2, y2 = hits[0]["b"]
+        near = [n for n in s.nodes if n["cls"] == "CheckBox" and n["b"][2] <= x1 + 5 and n["b"][1] <= y2 + 120 and n["b"][3] >= y1]
+        if not near:
+            raise Fail("no tick box beside the reminder", s)
+        x, y = s.center(near[0]); adb("shell", "input", "tap", str(x), str(y)); time.sleep(2)
+        wait_until(lambda: row("qa_rep_plain").get("lastDoneSlot") == f"{key}_1030", 20, "the tick was not saved for today", c)
+        if row("qa_rep_plain").get("done") in (True, "true"):
+            raise Fail("the tick ended the whole reminder")
+        c.snap("ticked"); c.step("the tick finished today only")
+    finally:
+        for i in ids:
+            c.rest("DELETE", f"users/{UID}/items/{i}")
+        _clock()
+
+
 def workout_log_form(c):
     """A workout written by hand: saved once, private, and its minutes added to this week's active minutes."""
     mine = lambda: [d for d in c.db("items") if d.get("type") == "workout" and d.get("notes") == "QA hand written"]
@@ -2796,6 +2891,7 @@ FIXTURES = [
     ("fixture_route", "Health", route_recorded),
     ("fixture_food_barcode", "Health", food_barcode),
     ("fixture_food_by_hand", "Health", food_by_hand),
+    ("fixture_repeat_edit", "Life", repeat_edit),
     ("fixture_workout_log", "Health", workout_log_form),
     ("fixture_appointment", "Health", appointment_form),
     ("fixture_vital_typo", "Health", vital_typo),
@@ -2805,6 +2901,7 @@ FIXTURES = [
     ("fixture_restore_same", "Life", restore_fixture("same")),
     ("fixture_restore_same_v4", "Life", restore_fixture("same_v4")),
     ("fixture_restore_other_family", "Life", restore_fixture("other")),
+    ("fixture_repeat_alarm", "Life", repeat_alarm),                   # moves the emulator's clock and puts it back
     ("fixture_break_reminder", "Health", break_reminder_arrives),      # last: it moves the emulator's clock
 ]
 

@@ -80,8 +80,10 @@ object AiContext {
         val reminders = items.filter { it.str("type") == "reminder" && !it.bool("done") && it[com.familyhub.app.data.remote.PRIVATE_FLAG] != true }
             .mapNotNull { r ->
                 val t = r.lng("dateMillis") ?: return@mapNotNull null
-                val next = nextOccurrence(t, r.str("repeat"), now)
-                if (next <= now + 7 * DAY_MS) Triple(next, r.str("title"), r.str("time")) else null
+                if (com.familyhub.app.ui.modules.reminderEnded(r, now)) return@mapNotNull null
+                val next = com.familyhub.app.ui.modules.nextOccurrenceOf(r, t, r.str("repeat"), now)
+                val then = com.familyhub.app.ui.modules.reminderNow(r, now)
+                if (next <= now + 7 * DAY_MS) Triple(next, then.str("title"), then.str("time")) else null
             }.sortedBy { it.first }.take(10)
         if (reminders.isNotEmpty()) {
             sb.appendLine("\nReminders this week:")

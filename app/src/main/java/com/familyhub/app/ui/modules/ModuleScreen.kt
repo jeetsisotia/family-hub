@@ -202,6 +202,7 @@ fun ModuleScreen(
     // previewState "form": the emulator test opens the add form directly, to photograph it.
     var showForm by remember { mutableStateOf(previewState == "form") }
     var editing by remember { mutableStateOf<Rec?>(null) }
+    var repeatKey by remember { mutableStateOf<String?>(null) }
     var toDelete by remember { mutableStateOf<Rec?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     // Finance: tap a transaction for actions, long-press to select several.
@@ -322,8 +323,14 @@ fun ModuleScreen(
         val key = def.doneKey ?: return
         scope.launch {
             try {
-                // Who ticked it and when, for the family activity timeline.
                 val now = System.currentTimeMillis()
+                // The box of a repeating reminder belongs to one day; the reminder itself goes on.
+                if (repeatingReminder(rec) && !rec.bool(key)) {
+                    val slot = if (checked) com.familyhub.app.work.RecurrenceEdit.next(rec, now)?.let { com.familyhub.app.work.RecurrenceEdit.doneSlot(it) } ?: return@launch else ""
+                    repo.setFieldsScoped(familyId, uid, def.collection, rec, mapOf("lastDoneSlot" to slot, "updatedAt" to now))
+                    return@launch
+                }
+                // Who ticked it and when, for the family activity timeline.
                 repo.setFieldsScoped(familyId, uid, def.collection, rec,
                     if (checked) mapOf(key to true, "completedAt" to now, "completedByUid" to uid, "completedByName" to userName, "updatedAt" to now)
                     else mapOf(key to false, "completedAt" to null, "updatedAt" to now))
@@ -589,7 +596,9 @@ fun ModuleScreen(
                         last = index == shown.lastIndex,
                         onClick = {
                             if (def.typeValue == "memory" && onOpen != null) onOpen("memory:" + com.familyhub.app.money.Ledger.instrumentRouteKey(rec))
-                            else if (mayChange(rec)) { editing = rec; showForm = true } else error = VIEW_ONLY_TEXT
+                            else if (!mayChange(rec)) error = VIEW_ONLY_TEXT
+                            else if (repeatingReminder(rec) && !rec.bool("done")) repeatKey = com.familyhub.app.ui.money.recKey(rec)
+                            else { editing = rec; showForm = true }
                         },
                         onToggle = { checked -> if (mayChange(rec)) toggle(rec, checked) else error = VIEW_ONLY_TEXT },
                         onDelete = { toDelete = rec },
@@ -605,6 +614,17 @@ fun ModuleScreen(
                 }
             }
         }
+
+        val repeatRec = repeatKey?.let { k -> records.firstOrNull { com.familyhub.app.ui.money.recKey(it) == k } }
+        if (repeatRec != null) RepeatEditSheet(
+            rec = repeatRec,
+            onDismiss = { repeatKey = null },
+            onEditAll = { repeatKey = null; editing = repeatRec; showForm = true },
+            onSave = { writes ->
+                check(mayChange(repeatRec)) { VIEW_ONLY_TEXT }
+                repo.saveRepeatEdit(familyId, uid, repeatRec, writes)
+            }
+        )
 
         val sheetRec = sheetKey?.let { k -> records.firstOrNull { com.familyhub.app.ui.money.recKey(it) == k } }
         if (sheetRec != null) {
@@ -822,7 +842,9 @@ private fun RecordCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (doneKey != null) {
-                Checkbox(checked = done, onCheckedChange = onToggle)
+                val now = System.currentTimeMillis()
+                val dayDone = repeatingReminder(rec) && com.familyhub.app.work.RecurrenceEdit.doneFor(rec, now).isNotEmpty()
+                Checkbox(checked = done || dayDone, onCheckedChange = onToggle, enabled = done || dayDone || !reminderEnded(rec, now))
             }
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -893,12 +915,14 @@ private fun RecordCard(
 private fun DateLines(def: ModuleDef, rec: Rec, done: Boolean) {
     val fmt = remember { SimpleDateFormat("dd MMM yyyy", Locale.getDefault()) }
     val rep = def.repeatKey?.let { rec.str(it) }.orEmpty()
+    val ended = reminderEnded(rec)
     for (dk in def.dateKeys) {
         val raw = rec.lng(dk.key) ?: continue
         val d = nextOccurrenceOf(rec, raw, rep)
         val days = daysUntil(d)
         val note = when {
             done -> ""
+            ended -> "ended"
             days < 0 && def.alertOverdue -> "overdue by ${-days}d"
             days < 0 -> ""
             days == 0 -> "today"
@@ -906,14 +930,14 @@ private fun DateLines(def: ModuleDef, rec: Rec, done: Boolean) {
             else -> ""
         }
         val color = when {
-            done -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+            done || ended -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
             days < 0 && def.alertOverdue -> MaterialTheme.colorScheme.error
             days in 0..7 -> Color(0xFFD97706)
             else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
         }
         Text(
             text = "${dk.label}: ${fmt.format(Date(d))}" +
-                (if (def.fields.any { it.type == FieldType.TIME }) ", " + com.familyhub.app.work.ReminderRules.timeText(rec.str("time")) else "") +
+                (if (def.fields.any { it.type == FieldType.TIME }) ", " + com.familyhub.app.work.ReminderRules.timeText(reminderNow(rec).str("time")) else "") +
                 if (note.isNotEmpty()) " • $note" else "",
             style = MaterialTheme.typography.labelMedium,
             color = color
@@ -1510,7 +1534,7 @@ private fun RecordForm(
 /** A time picked on a clock, saved as "HH:mm". Clearing it makes the item all day. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TimeField(label: String, value: String, onChange: (String) -> Unit) {
+internal fun TimeField(label: String, value: String, onChange: (String) -> Unit) {
     var show by remember { mutableStateOf(false) }
     val parsed = com.familyhub.app.work.ReminderRules.parseTime(value)
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
