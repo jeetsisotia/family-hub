@@ -249,6 +249,7 @@ private fun SessionLogger(env: AppEnv, draft: GymDraft, kept: Boolean, onChange:
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { delay(1000); now = System.currentTimeMillis(); tick = android.os.SystemClock.elapsedRealtime(); if (restEnds != 0L && tick >= restEnds) { restEnds = 0L; beep() } } }
 
+    val past = remember(env.data["items"], env.uid, env.members) { env.ownWorkouts(gymRecords(env)) }
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             GlassCard {
@@ -274,7 +275,8 @@ private fun SessionLogger(env: AppEnv, draft: GymDraft, kept: Boolean, onChange:
             }
         }
         items(draft.exercises, key = { it.name }) { ex ->
-            ExerciseCard(ex.name, ex.target.ifEmpty { null }, sets.filter { it.exercise == ex.name }, previousBest(env, ex.name), onRemove = { i -> onChange(draft.remove(ex.name, i)) }) { w, r ->
+            val last = com.familyhub.app.health.LastTime.of(past, ex.name, "gym_${draft.started}", startOfDay(now) + 24 * 3_600_000L)
+            ExerciseCard(ex.name, ex.target.ifEmpty { null }, sets.filter { it.exercise == ex.name }, previousBest(env, ex.name), last, onRemove = { i -> onChange(draft.remove(ex.name, i)) }) { w, r ->
                 onChange(draft.log(ex.name, w, r, System.currentTimeMillis())); rest(restLength)
             }
         }
@@ -319,7 +321,7 @@ private fun SessionLogger(env: AppEnv, draft: GymDraft, kept: Boolean, onChange:
 }
 
 @Composable
-private fun ExerciseCard(name: String, target: String?, done: List<GymDraft.GymSet>, best: Double?, onRemove: (Int) -> Unit, onAdd: (Double, Int) -> Unit) {
+private fun ExerciseCard(name: String, target: String?, done: List<GymDraft.GymSet>, best: Double?, last: com.familyhub.app.health.LastTime.Sets?, onRemove: (Int) -> Unit, onAdd: (Double, Int) -> Unit) {
     var w by remember(name) { mutableStateOf(done.lastOrNull()?.weight?.let { ToolMath.format(it) } ?: "") }
     var r by remember(name) { mutableStateOf(done.lastOrNull()?.reps?.toString() ?: "") }
     val weight = GymDraft.weight(w); val reps = GymDraft.reps(r)
@@ -328,6 +330,10 @@ private fun ExerciseCard(name: String, target: String?, done: List<GymDraft.GymS
             Text(name, fontWeight = FontWeight.Bold)
             Text(listOfNotNull(target?.let { "Target $it" }, best?.let { "Best est. 1RM " + ToolMath.format(Math.round(it * 10) / 10.0) + " kg" }).joinToString(" · "),
                 style = MaterialTheme.typography.labelMedium)
+            last?.let { l ->
+                Text("Last time, ${com.familyhub.app.ui.common.shortDate(l.atMillis)}: " + l.sets.joinToString(", ") { (w, r) -> if (w == 0.0) "$r reps" else ToolMath.format(w) + " kg × $r" },
+                    style = MaterialTheme.typography.bodySmall)
+            }
             done.forEachIndexed { i, s ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Set ${i + 1}: ${ToolMath.format(s.weight)} kg × ${s.reps}", Modifier.weight(1f))
@@ -379,7 +385,8 @@ private fun GymHistory(env: AppEnv, onPlan: (com.familyhub.app.fitness.GymPlan) 
             GlassCard {
                 Column(Modifier.padding(16.dp)) {
                     Text(df.format(Date(r.lng("dateMillis") ?: 0L)) + " · " + r.str("minutesText") + (if (r in own) "" else " · " + r.str("memberName").ifBlank { "Family" }), fontWeight = FontWeight.Bold)
-                    Text("${s.size} sets · " + ToolMath.format((r["volumeKg"] as? Number)?.toDouble() ?: 0.0) + " kg moved", style = MaterialTheme.typography.bodySmall)
+                    Text("${s.size} sets · " + ToolMath.format((r["volumeKg"] as? Number)?.toDouble() ?: 0.0) + " kg moved" +
+                        (if (r in own) com.familyhub.app.health.LastTime.volumeBefore(own, r)?.let { ". The one before: " + ToolMath.format(it) + " kg" }.orEmpty() else ""), style = MaterialTheme.typography.bodySmall)
                     s.groupBy { it["exercise"].toString() }.forEach { (e, l) ->
                         Text("$e: " + l.joinToString(", ") { ToolMath.format((it["weight"] as? Number)?.toDouble() ?: 0.0) + "×" + (it["reps"] as? Number)?.toInt() })
                     }
