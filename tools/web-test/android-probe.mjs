@@ -25,7 +25,6 @@ p.on('pageerror',e=>console.log('PAGEERR',e.message));
 
 
 await ctx.addInitScript(()=>{const make=URL.createObjectURL.bind(URL);URL.createObjectURL=b=>{if(b instanceof Blob)(globalThis.made??=[]).push(b);return make(b);};});
-await p.close();p=await ctx.newPage();p.on('pageerror',e=>console.log('PAGEERR',e.message));
 for(const T of [12,88]){try{
 spawnSync('ffmpeg',['-v','error','-y','-f','lavfi','-i',`testsrc2=s=320x180:r=30:d=${T}`,'-f','lavfi','-i',`aevalsrc='if(lt(mod(t,1),0.1),0.6*sin(2*PI*1000*t),0)':s=48000:d=${T}`,'-ac','2','-c:v','libx264','-preset','veryfast','-pix_fmt','yuv420p','-c:a','aac','c.mp4']);
 await p.goto('http://localhost:8123/video-studio.html?studio=new&x='+T);await p.waitForSelector('#stage91');await p.setInputFiles('#files','c.mp4');await p.waitForFunction(()=>!document.querySelector('#play').disabled,null,{timeout:60000});
