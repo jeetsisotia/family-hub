@@ -54,9 +54,8 @@ private fun todayLines(data: Map<String, List<Rec>>, now: Long): List<TodayLine>
         .filter { it.str("type") == "reminder" && !it.bool("done") && it["isDeleted"] != true }
         .forEach { r ->
             val d = r.lng("dateMillis") ?: return@forEach
-            // A repeating reminder already marked done for today is left out.
-            val doneToday = r.str("lastDoneSlot").startsWith(ReminderRules.dayKey(now))
-            if (!doneToday) add(r, d, r.str("repeat"), "reminders")
+            // A repeating reminder marked done or skipped for today counts from its next day.
+            if (!com.familyhub.app.ui.modules.reminderEnded(r, now)) add(com.familyhub.app.ui.modules.reminderNow(r, now), d, r.str("repeat"), "reminders")
         }
     data["events"].orEmpty()
         .filter { it["isDeleted"] != true }

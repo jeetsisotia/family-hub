@@ -417,6 +417,13 @@ fun main() {
         check("resume: a tap on an undecided dose goes ahead", !MedicineLedger.decidedAfter(d0, s, Instant0) && !MedicineLedger.decidedAfter(b, "20261219_0800", Instant0))
         check("resume: an undo made after the take goes ahead", !MedicineLedger.decidedAfter(a, s, Instant0 + 1000))
         val sk = applyUpdates(d0, MedicineLedger.skip(d0, s, Instant0 + 1000, "sk-a")!!.updates)
+        // Skipped in the web app: only the mark is written (web/health-tools.mjs, medicine-skip), with or without a stock history.
+        for ((kind, start) in listOf("no history" to d0, "with history" to u)) {
+            val web = applyUpdates(start, mapOf("skipped.$s" to true))
+            check("web skip, $kind: the count stays", MedicineLedger.stockOf(web) == MedicineLedger.stockOf(start))
+            val back = applyUpdates(web, MedicineLedger.take(web, s, Instant0 + 5000, "tk-w")!!.updates)
+            check("web skip, $kind: Taken on the phone later clears it and counts once", (back["skipped"] as Map<*, *>)[s] == false && MedicineLedger.stockOf(back) == MedicineLedger.stockOf(start)!! - 1.0)
+        }
         check("resume: a lost Taken does not override a later Skip", MedicineLedger.decidedAfter(sk, s, Instant0))
     }
     println(if (fails == 0) "ALL PASSED ($n checks)" else "FAILURES: $fails")

@@ -10,6 +10,7 @@ Google project or record is reachable; the database is empty at start and discar
 Each scenario returns PASS/FAIL with evidence printed to the job log (labels seen, UI nodes on failure, a thumbnail).
 Results: OUT/e2e-results.jsonl, one line per scenario: {name, area, status, steps, detail}.
 """
+import calendar
 import argparse, base64, json, os, re, subprocess, sys, time, urllib.error, urllib.request, pathlib, xml.etree.ElementTree as ET
 
 PKG = "com.familyhub.app"
@@ -2378,6 +2379,122 @@ def food_by_hand(c):
         wipe()
 
 
+def repeat_edit(c):
+    """One day of a daily reminder: ticked, skipped, brought back, changed; then changed from a day on, which adds one continuation."""
+    import datetime
+    now = int(time.time() * 1000); rid = "qa_repeat"; path = f"users/{UID}/items/{rid}"
+    today = datetime.date.fromisoformat(adb("shell", "date", "+%Y-%m-%d").strip())
+    key = lambda n: (today + datetime.timedelta(days=n)).strftime("%Y%m%d")
+    label = lambda n: (lambda d: f"{d:%a} {d.day} {d:%b}")(today + datetime.timedelta(days=n))
+    mine = lambda: {d["_id"]: d for d in c.db("items", "private") if d["_id"].startswith(rid)}
+    def ex(n):
+        days = ((mine().get(rid) or {}).get("exceptions") or {}).get("fields") or {}
+        fields = (days.get(key(n)) or {}).get("mapValue", {}).get("fields") or {}
+        return {k: next(iter(v.values())) for k, v in fields.items()}
+    def open_day(n):
+        c.launch("reminders", extra=AUTH + LIVE_MODULES); c.tap_scrolling("QA daily", wait=2)
+        c.expect("Edit all days", wait=5); s, hits = c.find_scrolling(re.escape(label(n)) + " .*", swipes=6)
+        if not hits:
+            raise Fail(f"{label(n)} is not in the list of days", s)
+        c.tap(hits[0]["text"], exact=True, wait=2)
+    try:
+        if c.rest("PATCH", path, {"type": "reminder", "title": "QA daily", "dateMillis": now - 9 * 86400000, "time": "23:50", "repeat": "Daily", "done": False,
+                                  "isDeleted": False, "createdByUid": UID, "createdAt": now, "updatedAt": now}) != 200:
+            raise Fail("harness: could not seed the reminder")
+        open_day(1); c.snap("days"); c.tap_scrolling("Skip this day", wait=2)
+        wait_until(lambda: ex(1).get("deleted") in (True, "true"), 20, "the skipped day was not saved", c); c.expect(f"{label(1)} • Skipped", wait=5)
+        c.step("one day skipped"); c.snap("skipped")
+        open_day(1); c.tap_scrolling(f"Bring {label(1)} back", wait=2)
+        wait_until(lambda: not ex(1).get("deleted"), 20, "the day was not brought back", c); c.step("brought back")
+        open_day(2); c.fill("Title", "QA changed", clear=True); c.tap_scrolling("Change this day only", wait=2)
+        wait_until(lambda: ex(2).get("title") == "QA changed", 20, "the change of one day was not saved", c)
+        if mine()[rid].get("title") != "QA daily" or len(mine()) != 1:
+            raise Fail("changing one day changed the whole reminder")
+        c.step("one day changed, the others not"); c.snap("changed")
+        open_day(4); c.fill("Title", "QA later", clear=True); c.tap_scrolling("Change from this day on", wait=2)
+        wait_until(lambda: len(mine()) == 2, 20, "the continuation was not saved", c)
+        new = mine().get(f"{rid}_f{key(4)}") or {}
+        if new.get("title") != "QA later" or new.get("repeat") != "Daily" or not mine()[rid].get("repeatUntil") or new.get("createdByUid") != UID:
+            raise Fail(f"the reminder was not split correctly: {new}")
+        c.step("changed from a day on: the old one ends, one new one goes on")
+        c.launch("reminders", extra=AUTH + LIVE_MODULES); c.expect("QA daily", wait=5); c.expect("QA later"); c.snap("list")
+        if c.screen().find("overdue by 9d"):
+            raise Fail("a repeating reminder is called overdue from its first date")
+    finally:
+        for i in mine():
+            c.rest("DELETE", f"users/{UID}/items/{i}")
+
+
+def repeat_alarm(c):
+    """Real alarms: a day with its own text rings with it, a skipped day stays silent; Done and the tick box finish one day, never the series."""
+    import datetime
+    day = datetime.date.fromisoformat(adb("shell", "date", "+%Y-%m-%d").strip()) + datetime.timedelta(days=1)
+    key = f"{day:%Y%m%d}"; ids = ("qa_rep_plain", "qa_rep_own", "qa_rep_skip")
+    first = (int(time.time()) - 8 * 86400) * 1000
+    row = lambda i: next((d for d in c.db("items", "private") if d["_id"] == i), {})
+    shows = lambda t: _notif_present(t)
+    base = {"type": "reminder", "dateMillis": first, "time": "10:30", "repeat": "Daily", "done": False, "isDeleted": False, "createdByUid": UID}
+    try:
+        _seed_h2_scope(c)
+        adb("shell", "cmd", "appops", "set", PKG, "SCHEDULE_EXACT_ALARM", "allow")
+        # The clock first: reminders seeded before 10:30 of the day before also have a rightful alarm for that day, and it would ring at the jump.
+        adb("shell", "am", "force-stop", PKG); _clock(f"{day} 10:20:00")
+        own = {"plain": {}, "own": {"exceptions": {key: {"title": "QA own text"}}}, "skip": {"exceptions": {key: {"deleted": True}}}}
+        for i in ids:
+            if c.rest("PATCH", f"users/{UID}/items/{i}", {**base, "title": i.replace("_", " "), **own[i[7:]]}) != 200:
+                raise Fail("harness: could not seed the reminders")
+        adb("logcat", "-c")
+        c.launch("home", extra=AUTH + ("--es", "h2_alarm", f"users/{UID}/items/qa_rep", "--es", "h2_slot", "reminders", "--es", "h2_family", FAMILY))
+        wait_until(lambda: _h2_marker("QA_H2_ALARM_SET"), 40, "the reminders were not planned", c)
+        adb("shell", "input", "keyevent", "KEYCODE_HOME"); time.sleep(1)
+        early = [t for t in ("qa rep plain", "QA own text", "qa rep skip") if shows(t)]
+        if early:
+            raise Fail(f"rang before its time: {early}", c.screen())
+        _clock(f"{day} 10:29:50")
+        wait_until(lambda: shows("qa rep plain"), 120, "an ordinary repeating reminder did not ring", c)
+        wait_until(lambda: shows("QA own text"), 60, "the day with its own text did not ring with it", c)
+        c.step("the ordinary one rang, and the changed one with that day's text")
+        end = time.time() + 60
+        while time.time() < end:
+            if shows("qa rep skip"):
+                raise Fail("a skipped day rang", c.screen())
+            time.sleep(3)
+        c.step("the skipped day stayed silent")
+        c.launch("reminders", extra=AUTH + LIVE_MODULES); s, hits = c.find_scrolling("qa rep plain", swipes=8)
+        if not hits:
+            raise Fail("the reminder is not in the list", s)
+        x1, y1, x2, y2 = hits[0]["b"]
+        near = [n for n in s.nodes if n["cls"] == "CheckBox" and n["b"][2] <= x1 + 5 and n["b"][1] <= y2 + 120 and n["b"][3] >= y1]
+        if not near:
+            raise Fail("no tick box beside the reminder", s)
+        x, y = s.center(near[0]); adb("shell", "input", "tap", str(x), str(y)); time.sleep(2)
+        wait_until(lambda: row("qa_rep_plain").get("lastDoneSlot") == f"{key}_1030", 20, "the tick was not saved for today", c)
+        if row("qa_rep_plain").get("done") in (True, "true"):
+            raise Fail("the tick ended the whole reminder")
+        c.snap("ticked"); c.step("the tick finished today only")
+    finally:
+        for i in ids:
+            c.rest("DELETE", f"users/{UID}/items/{i}")
+        _clock()
+
+
+def icon_shortcuts(c):
+    """Android itself lists the four long-press entries, and each opens the app without a crash (signed out, so on the welcome page)."""
+    c.launch("home", store="none")      # Android reads the entries of an app when it is first used
+    listed = adb("shell", "cmd", "shortcut", "get-shortcuts", "--user", "0", "--flags", "2", PKG, timeout=30) + adb("shell", "dumpsys", "shortcut", timeout=30)
+    missing = [i for i in ("sos", "ask", "money", "shopping") if not re.search(r"\bid=" + i + r"\b", listed)]
+    if missing:
+        at = listed.find(PKG)
+        raise Fail(f"Android does not list these entries of the icon: {missing}; it says: " + " ".join(listed[max(at, 0):at + 700].split()))
+    c.step("Android lists SOS, Ask SARAH, Transactions and Shopping")
+    for route in ("ai_home", "transactions", "shopping"):
+        adb("shell", "am", "force-stop", PKG); adb("logcat", "-c")
+        adb("shell", "am", "start", "-W", "-a", "android.intent.action.VIEW", "-n", f"{PKG}/.MainActivity", "--es", "open_route", route, timeout=60); time.sleep(5)
+        if not adb("shell", "pidof", PKG).strip() or "FATAL EXCEPTION" in adb("logcat", "-d", "-s", "AndroidRuntime:E", timeout=30):
+            raise Fail(f"the app did not stay open for {route}", c.screen())
+    c.snap("opened"); c.step("each entry opens the app")
+
+
 def workout_log_form(c):
     """A workout written by hand: saved once, private, and its minutes added to this week's active minutes."""
     mine = lambda: [d for d in c.db("items") if d.get("type") == "workout" and d.get("notes") == "QA hand written"]
@@ -2477,6 +2594,34 @@ def appointment_form(c):
         wipe()
 
 
+def health_sentence(c):
+    """A typed health sentence: an unclear one gives no card and is not sent on; a clear one gives one card, saved once and only after Add."""
+    vitals = lambda: {d["_id"]: d for d in c.db("items") if d.get("type") == "vital" and d.get("isDeleted") not in (True, "true")}
+    before = set(vitals()); new = lambda: [d for i, d in vitals().items() if i not in before]
+    try:
+        c.launch("assistant", extra=AUTH + LIVE_MODULES + ("--es", "ai_script", "typed"))   # no sample sentences of its own
+        c.fill("Ask, or say what to add", "sugar 140"); c.tap("Send", exact=True, wait=2)
+        s = c.expect('I did not add anything for "sugar 140"', wait=8); c.snap("unclear sentence")
+        if s.find("Add", True) or s.find("Dismiss", True):
+            raise Fail("an unclear reading was offered as a card", s)
+        c.fill("Ask, or say what to add", "weight 154 lb"); c.tap("Send", exact=True, wait=2)
+        s = c.expect("Weight (kg): 154 lb", wait=8); c.snap("clear sentence")
+        if len(s.find("Dismiss", True)) != 1:
+            raise Fail("one sentence did not give exactly one card", s)
+        if new():
+            raise Fail("a reading was saved before Add was tapped", s)
+        c.step("one card, and nothing saved before Add")
+        c.tap("Add", exact=True, wait=3)
+        wait_until(lambda: len(new()) == 1, 20, "the reading was not saved exactly once", c)
+        time.sleep(4); d = new()
+        if len(d) != 1 or d[0].get("value") != "154 lb" or d[0].get("kind") != "Weight (kg)" or d[0]["_scope"] != "private":
+            raise Fail(f"the saved reading is not what was typed, or not private: {[{k: x.get(k) for k in ('kind', 'value', '_scope')} for x in d]}")
+        c.step("saved once, private, with its unit")
+    finally:
+        for d in new():
+            c.rest("DELETE", f"{'users/' + UID if d['_scope'] == 'private' else 'families/' + FAMILY}/items/{d['_id']}")
+
+
 def vital_typo(c):
     """A mistyped reading is asked about before it is saved; the corrected one is saved once."""
     mine = lambda: [d for d in c.db("items") if d.get("type") == "vital" and d.get("notes") == "QA typo"]
@@ -2520,6 +2665,117 @@ def own_goals(c):
             c.expect(own, wait=5); c.tap_scrolling(own, swipes=4, wait=2); c.tap("Remove goal", exact=True, wait=2)
             c.expect(start, wait=5)
         c.step("both ring goals set, shown and back at the start value")
+    finally:
+        c.rest("DELETE", path)
+
+
+def own_week(c):
+    """The week card counts the person's own workouts up to today; the newest reading is never one dated in the future."""
+    now, day = int(time.time() * 1000), 86_400_000
+    fam, own = f"families/{FAMILY}/items/", f"users/{UID}/items/"
+    base = {"isDeleted": False, "updatedAt": now, "createdAt": now, "createdByUid": UID}
+    walk = {**base, "type": "workout", "activity": "Walk", "_private": False, "dateMillis": now - 60_000}
+    temp = {**base, "type": "vital", "kind": "QA temperature", "memberName": "Demo User", "_private": True}
+    seeds = {fam + "qa_w_mine": {**walk, "minutes": 20, "minutesText": "20 min"},
+             fam + "qa_w_asha": {**walk, "minutes": 31, "minutesText": "31 min", "memberName": "Asha", "createdByUid": "asha"},
+             own + "qa_w_future": {**walk, "minutes": 47, "minutesText": "47 min", "_private": True, "dateMillis": now + 3 * day},
+             own + "qa_v_past": {**temp, "value": "98.1 F", "dateMillis": now - 60_000},
+             own + "qa_v_future": {**temp, "value": "101.9 F", "dateMillis": now + 5 * day}}
+
+    def week():
+        c.launch("health_hub", extra=AUTH + LIVE_MODULES)
+        s, hits = c.find_scrolling(r"\d+ active minutes • \d+ workouts?", swipes=25)
+        if not hits:
+            raise Fail("the week card was not found", s)
+        c.step("week card: " + hits[0]["text"])
+        return tuple(int(n) for n in re.findall(r"\d+", hits[0]["text"]))
+    try:
+        for path in seeds:
+            c.rest("DELETE", path)
+        minutes, count = week()
+        for path, fields in seeds.items():
+            if c.rest("PATCH", path, fields) != 200:
+                raise Fail(f"harness: could not seed {path}")
+        after = week()
+        if after != (minutes + 20, count + 1):
+            raise Fail(f"only my own 20 minutes should be added to {minutes} and {count}, the card shows {after}", c.screen())
+        s, hits = c.find_scrolling(r"98\.1 F", swipes=25)
+        if not hits or s.has("101.9 F"):
+            raise Fail("the newest reading should be 98.1 F, not the one dated in five days", s)
+        c.snap("newest readings"); c.step("own shared workout counted; Asha's and the future one not; future reading not shown as newest")
+    finally:
+        for path in seeds:
+            c.rest("DELETE", path)
+
+
+def own_food_and_best(c):
+    """Calories and gym records are the person's own; the lists still show the shared entries of others."""
+    now, fam = int(time.time() * 1000), f"families/{FAMILY}/items/"
+    base = {"isDeleted": False, "updatedAt": now, "createdAt": now, "createdByUid": UID, "_private": False, "dateMillis": now - 60_000}
+    asha = {"memberName": "Asha", "createdByUid": "asha"}
+    meal = {**base, "type": "food", "meal": "Lunch"}
+    gym = {**base, "type": "workout", "activity": "Gym", "minutes": 5, "minutesText": "5 min"}
+    lift = lambda kg: {"gymSets": [{"exercise": "QA press", "weight": kg, "reps": 5}], "volumeKg": kg * 5}
+    seeds = {"qa_f_mine": {**meal, "title": "QA my dal", "kcal": 310, "kcalText": "310 kcal"},
+             "qa_f_asha": {**meal, **asha, "title": "QA Asha meal", "kcal": 905, "kcalText": "905 kcal"},
+             "qa_g_mine": {**gym, **lift(40)}, "qa_g_asha": {**gym, **asha, **lift(100)}}
+
+    def today():
+        c.launch("food", extra=AUTH + LIVE_MODULES); s = c.screen()
+        found = [n["text"] for n in s.nodes if n["text"] and re.fullmatch(r"[\d,]+ kcal", n["text"])]
+        return s, found
+    try:
+        for i in seeds:
+            c.rest("DELETE", fam + i)
+        for i, fields in seeds.items():
+            if c.rest("PATCH", fam + i, fields) != 200:
+                raise Fail(f"harness: could not seed {i}")
+        s, found = today(); c.snap("food diary")
+        if "310 kcal" not in found or "1215 kcal" in found:
+            raise Fail(f"today should be my own 310 kcal, the card shows {found}", s)
+        c.find_scrolling("QA Asha meal", swipes=6); c.expect("QA Asha meal"); c.step("today is my own 310 kcal; Asha's meal is still in the list")
+        c.launch("gym", extra=AUTH + LIVE_MODULES); c.tap("History", exact=True, wait=2); s = c.snap("gym history")
+        if not s.has("QA press: heaviest 40 kg") or s.has("QA press: heaviest 100 kg"):
+            raise Fail("my record should be 40 kg, not Asha's 100 kg", s)
+        c.find_scrolling(r".* · Asha", swipes=6); c.expect("· Asha"); c.step("my record is 40 kg; Asha's workout is listed under Asha's name")
+    finally:
+        for i in seeds:
+            c.rest("DELETE", fam + i)
+
+
+def dose_told_to_sarah(c):
+    """"took X yesterday": SARAH asks which dose, then marks exactly that dose of yesterday and never today's."""
+    mid = "qa_told_dose"; path = _seed_dose(c, mid, "Qazol", scheduled=True)
+    if c.rest("PATCH", path, {"type": "medicine", "title": "Qazol", "times": "08:00, 21:00", "status": "Active", "stock": 10, "isDeleted": False, "_private": True,
+                              "createdByUid": UID, "updatedAt": int(time.time() * 1000)}) != 200:
+        raise Fail("harness: could not seed the medicine")
+    today = adb("shell", "date", "+%Y%m%d").strip()
+    yesterday = time.strftime("%Y%m%d", time.gmtime(calendar.timegm(time.strptime(today, "%Y%m%d")) - 86_400))
+    med = lambda: next((d for d in c.db("items", "private", strict=True) if d["_id"] == mid), {})
+    marks = lambda: json.dumps(med().get("taken") or {})
+
+    def say(text, answer):
+        c.fill("Ask, or say what to add", text); c.tap("Send", exact=True, wait=2)
+        return c.expect(answer, wait=8)
+    try:
+        c.launch("assistant", extra=AUTH + LIVE_MODULES + ("--es", "ai_script", "typed"))
+        s = say("took Qazol yesterday", "more than one dose this could be yesterday: 08:00 and 21:00"); c.snap("which dose")
+        if s.find("Add", True):
+            raise Fail("an unclear dose was offered as a card", s)
+        say("took Qazol yesterday at 8 am", "Medicine taken: Qazol"); s = c.snap("the card")
+        if not s.has("08:00") or len(s.find("Dismiss", True)) != 1:
+            raise Fail("the card does not show the time of the dose, or there is more than one", s)
+        if "true" in marks().lower():
+            raise Fail("a dose was marked before Add was tapped", s)
+        c.tap("Add", exact=True, wait=3)
+        wait_until(lambda: f"{yesterday}_0800" in marks(), 20, "yesterday's 08:00 dose was not marked", c)
+        time.sleep(4); d = med(); c.step(f"saved: taken {marks()}, stock {d.get('stock')}")
+        if today in marks() or f"{yesterday}_2100" in marks() or float(d.get("stock")) != 9:
+            raise Fail("something else than yesterday's 08:00 dose changed", c.screen())
+        s = say("took Qazol yesterday at 8 am", "is already marked taken yesterday"); c.snap("said twice")
+        if s.find("Add", True) or float(med().get("stock")) != 9:
+            raise Fail("the same dose was offered or counted twice", s)
+        c.step("yesterday's dose marked once, today's still open")
     finally:
         c.rest("DELETE", path)
 
@@ -2796,15 +3052,22 @@ FIXTURES = [
     ("fixture_route", "Health", route_recorded),
     ("fixture_food_barcode", "Health", food_barcode),
     ("fixture_food_by_hand", "Health", food_by_hand),
+    ("fixture_repeat_edit", "Life", repeat_edit),
+    ("fixture_icon_shortcuts", "Life", icon_shortcuts),
     ("fixture_workout_log", "Health", workout_log_form),
     ("fixture_appointment", "Health", appointment_form),
     ("fixture_vital_typo", "Health", vital_typo),
+    ("fixture_health_sentence", "Health", health_sentence),
+    ("fixture_dose_told_to_sarah", "Health", dose_told_to_sarah),
     ("fixture_own_goals", "Health", own_goals),
+    ("fixture_own_week", "Health", own_week),
+    ("fixture_own_food_and_best", "Health", own_food_and_best),
     ("fixture_gym_kept", "Health", gym_kept),
     ("fixture_private_recently_deleted", "Life", private_recently_deleted),
     ("fixture_restore_same", "Life", restore_fixture("same")),
     ("fixture_restore_same_v4", "Life", restore_fixture("same_v4")),
     ("fixture_restore_other_family", "Life", restore_fixture("other")),
+    ("fixture_repeat_alarm", "Life", repeat_alarm),                   # moves the emulator's clock and puts it back
     ("fixture_break_reminder", "Health", break_reminder_arrives),      # last: it moves the emulator's clock
 ]
 

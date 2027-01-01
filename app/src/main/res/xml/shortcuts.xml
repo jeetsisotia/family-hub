@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Long-press the Family Hub icon to open SOS. It only opens the screen; the countdown there can be cancelled. -->
+<!-- Long-press the app icon. Each entry only opens a screen: nothing is sent, saved or called (the SOS countdown there can be cancelled).
+     The "sos" id is kept, so an SOS shortcut someone already pinned keeps working. -->
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
     <shortcut
         android:enabled="true"
@@ -14,6 +15,51 @@
             <extra
                 android:name="open_route"
                 android:value="sos" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_ask"
+        android:shortcutId="ask"
+        android:shortcutLongLabel="@string/shortcut_ask_long"
+        android:shortcutShortLabel="@string/shortcut_ask_short">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="com.familyhub.app.MainActivity"
+            android:targetPackage="com.familyhub.app">
+            <extra
+                android:name="open_route"
+                android:value="ai_home" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_money"
+        android:shortcutId="money"
+        android:shortcutLongLabel="@string/shortcut_money_long"
+        android:shortcutShortLabel="@string/shortcut_money_short">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="com.familyhub.app.MainActivity"
+            android:targetPackage="com.familyhub.app">
+            <extra
+                android:name="open_route"
+                android:value="transactions" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_shopping"
+        android:shortcutId="shopping"
+        android:shortcutLongLabel="@string/shortcut_shopping_long"
+        android:shortcutShortLabel="@string/shortcut_shopping_short">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="com.familyhub.app.MainActivity"
+            android:targetPackage="com.familyhub.app">
+            <extra
+                android:name="open_route"
+                android:value="shopping" />
         </intent>
     </shortcut>
 </shortcuts>
