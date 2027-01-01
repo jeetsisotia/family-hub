@@ -293,6 +293,8 @@ jobs:
           run "When sleep started and ended (SleepTimesTest)" $W/sleeptimes.jar
           (cd tools/health-test && kotlinc $A/health/HealthMath.kt $A/health/PhoneSleep.kt PhoneSleepTest.kt -include-runtime -d $W/phonesleep.jar 2>&1 | grep -v warning || true)
           run "Sleep estimated from phone use (PhoneSleepTest)" $W/phonesleep.jar
+          (cd tools/health-test && kotlinc $A/health/Drinks.kt DrinksTest.kt -include-runtime -d $W/drinks.jar 2>&1 | grep -v warning || true)
+          run "Drinks by kind (DrinksTest)" $W/drinks.jar
           (cd tools/health-test && kotlinc $A/health/WaterHistory.kt WaterHistoryTest.kt -include-runtime -d $W/waterhistory.jar 2>&1 | grep -v warning || true)
           run "Water of the last 30 days (WaterHistoryTest)" $W/waterhistory.jar
           (cd tools/health-test && kotlinc $A/health/WorkoutRecords.kt $A/health/Achievements.kt AchievementsTest.kt -include-runtime -d $W/achievements.jar 2>&1 | grep -v warning || true)

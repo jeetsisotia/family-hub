@@ -9,6 +9,11 @@
     {"id": "privacy", "emoji": "🔒", "title": "Your data stays yours", "text": "SARAH asks before it books, pays or sends anything. It uses free services only, so it won't charge you. Change permissions any time in Settings."}
   ],
   "releases": [
+    {"id": 66, "build": 400, "web": false, "date": "Jan 2027", "title": "Sleep without a watch, and your other drinks", "items": [
+      {"emoji": "😴", "text": "No watch? Turn on Sleep from phone use in Health. Each morning you are asked if you slept from your last phone use to your first. Nothing is saved without your yes. It needs step counting."},
+      {"emoji": "🔒", "text": "Only the times are kept, not what you use, and only on this phone. Times from a watch or sleep app come first."},
+      {"emoji": "☕", "text": "Under Water in Health, note tea, coffee, juice or any other drink with its amount, and look back at 30 days. Only you can see it."}
+    ]},
     {"id": 65, "build": 399, "web": false, "date": "Jan 2027", "title": "A new emoji keyboard, and stickers you make yourself", "items": [
       {"emoji": "😀", "text": "The chat has a new emoji keyboard: every emoji your phone can show, search in English and Hindi, and skin tones when you press and hold."},
       {"emoji": "✂️", "text": "Tap Create in that keyboard to make your own sticker. Draw a line round a person or thing in a photo, then add words. The photo is not uploaded to make it."},

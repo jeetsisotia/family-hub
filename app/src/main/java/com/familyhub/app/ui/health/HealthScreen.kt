@@ -536,6 +536,7 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                             )
                             if (waterPending) Text("Waiting to sync", style = MaterialTheme.typography.labelSmall)
                             TextButton(onClick = { waterDays = true }, contentPadding = PaddingValues(0.dp)) { Text("Water, last 30 days") }
+                            DrinksLine(env.uid, java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate(), zone)
                         }
                         IconButton(onClick = {
                             StepTracker.addWater(context, -1)

@@ -3096,6 +3096,35 @@ def phone_sleep(c):
         adb("shell", "cmd", "alarm", "set-timezone", had); adb("shell", "settings", "put", "global", "auto_time_zone", auto if auto in ("0", "1") else "1")
 
 
+def drinks(c):
+    """Drinks by kind: saved once beside the water, which stays as it was; listed, added up with an earlier day, and removed."""
+    import datetime
+    today = datetime.date.fromisoformat(adb("shell", "date", "+%Y-%m-%d").strip()); key = lambda back: (today - datetime.timedelta(days=back)).strftime("%Y%m%d")
+    path = lambda back: f"users/{UID}/activity/{key(back)}"
+    row = lambda: next((d for d in c.db_path(f"users/{UID}/activity") if d["_id"] == key(0)), {})
+    saved = lambda: [{k: next(iter(x.values())) for k, x in v["mapValue"]["fields"].items()} for v in ((row().get("drinks") or {}).get("fields") or {}).values()]
+    now = int(time.time() * 1000)
+    try:
+        if c.rest("PATCH", path(0), {"day": key(0), "water": 4}) != 200 or c.rest("PATCH", path(3), {"day": key(3), "drinks": {"qa": {"kind": "Tea", "ml": 200, "at": now - 3 * 86_400_000}}}) != 200:
+            raise Fail("harness: could not seed the days")
+        c.launch("health_hub", extra=AUTH + LIVE_MODULES); c.tap_scrolling("Other drinks", swipes=25, wait=2); c.expect("Nothing noted yet.", wait=8)
+        c.tap("Tea", exact=True, wait=1); c.tap("Add drink", exact=True, wait=2)
+        wait_until(lambda: len(saved()) == 1, 20, "the tea was not saved exactly once", c)
+        if saved()[0].get("kind") != "Tea" or int(saved()[0].get("ml", 0)) != 150 or int(row().get("water", 0)) != 4:
+            raise Fail(f"saved something else, or the water changed: {row()}")
+        c.step("one tea of 150 ml saved, the water is as it was")
+        c.fill("Or another drink", "green tea"); c.fill("Amount in ml", "250"); c.tap_scrolling("Add drink", swipes=2, wait=2)
+        wait_until(lambda: sorted(d.get("kind") for d in saved()) == ["Green tea", "Tea"], 20, "the own drink was not saved", c)
+        s, hits = c.find_scrolling("Tea: 2 times on 2 days, 350 ml", swipes=4)
+        if not hits:
+            raise Fail("the two teas are not added up", s)
+        c.snap("drinks"); c.tap("Remove Green tea, 250 ml", exact=True, wait=2)
+        wait_until(lambda: [d.get("kind") for d in saved()] == ["Tea"], 20, "the drink was not removed", c); c.step("own drink saved and removed; two days added up")
+        c.tap("Close", exact=True, wait=2); c.expect("Tea 1 (150 ml)"); c.step("today's drinks stand under the water")
+    finally:
+        for b in (0, 3): c.rest("DELETE", path(b))
+
+
 def own_food_and_best(c):
     """Calories and gym records are the person's own; the lists still show the shared entries of others."""
     now, fam = int(time.time() * 1000), f"families/{FAMILY}/items/"
@@ -3453,6 +3482,7 @@ FIXTURES = [
     ("fixture_step_hours", "Health", step_hours),
     ("fixture_sleep_times", "Health", sleep_times),
     ("fixture_phone_sleep", "Health", phone_sleep),
+    ("fixture_drinks", "Health", drinks),
     ("fixture_emoji_keyboard", "Family", emoji_keyboard),
     ("fixture_achievements", "Health", achievements),
     ("fixture_water_history", "Health", water_history),
