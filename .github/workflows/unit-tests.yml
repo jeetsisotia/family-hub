@@ -279,6 +279,10 @@ jobs:
           run "Goals over the last days (GoalWeekTest)" $W/goals.jar
           (cd tools/health-test && kotlinc $A/health/inventory/InventoryEngine.kt $A/health/schedule/MedicineSchedule.kt $A/health/schedule/LegacyMigration.kt $A/health/TimeText.kt $A/health/DoseRules.kt $A/health/MedicineModel.kt $A/health/MedicineLedger.kt $A/health/HealthMath.kt $A/health/labs/LabResults.kt $A/health/labs/LabRecords.kt $A/health/AsNeeded.kt $A/health/HealthDay.kt $A/health/HealthDiary.kt HealthDayTest.kt -include-runtime -d $W/healthday.jar 2>&1 | grep -v warning || true)
           run "Everything recorded on one day (HealthDayTest)" $W/healthday.jar
+          (cd tools/health-test && kotlinc $A/health/inventory/InventoryEngine.kt $A/health/schedule/MedicineSchedule.kt $A/health/schedule/LegacyMigration.kt $A/health/TimeText.kt $A/health/DoseRules.kt $A/health/MedicineModel.kt $A/health/MedicineLedger.kt $A/health/HealthMath.kt $A/health/labs/LabResults.kt $A/health/labs/LabRecords.kt $A/health/AsNeeded.kt $A/health/HealthDay.kt $A/health/HealthDiary.kt $A/health/DoseHistory.kt DoseHistoryTest.kt -include-runtime -d $W/dosehistory.jar 2>&1 | grep -v warning || true)
+          run "How the doses of the last days were marked (DoseHistoryTest)" $W/dosehistory.jar
+          (cd tools/health-test && kotlinc $A/health/inventory/InventoryEngine.kt $A/health/schedule/MedicineSchedule.kt $A/health/schedule/LegacyMigration.kt $A/health/VisitQuestions.kt VisitQuestionsTest.kt -include-runtime -d $W/visits.jar 2>&1 | grep -v warning || true)
+          run "Questions for a doctor's visit (VisitQuestionsTest)" $W/visits.jar
           (cd tools/health-test && kotlinc $A/health/inventory/InventoryEngine.kt $A/health/schedule/MedicineSchedule.kt $A/health/schedule/LegacyMigration.kt $A/health/TimeText.kt $A/health/DoseRules.kt $A/health/MedicineModel.kt $A/health/MedicineLedger.kt $A/health/HealthMath.kt $A/health/AsNeeded.kt AsNeededTest.kt -include-runtime -d $W/asneeded.jar 2>&1 | grep -v warning || true)
           run "Doses taken when needed (AsNeededTest)" $W/asneeded.jar
           (cd tools/health-test && kotlinc $A/health/HealthDiary.kt HealthDiaryTest.kt -include-runtime -d $W/diary.jar 2>&1 | grep -v warning || true)
@@ -376,6 +380,10 @@ jobs:
           run "Routes kept only on the phone (RouteLineTest)" $W/route-line.jar
           kotlinc $A/fitness/GymDraft.kt tools/fitness-test/GymDraftTest.kt -include-runtime -d $W/gym-draft.jar 2>&1 | grep -v warning || true
           run "A gym workout going on is kept (GymDraftTest)" $W/gym-draft.jar
+          kotlinc $A/fitness/GymDraft.kt $A/fitness/GymPlan.kt tools/fitness-test/GymPlanTest.kt -include-runtime -d $W/gym-plan.jar 2>&1 | grep -v warning || true
+          run "Your own gym plans (GymPlanTest)" $W/gym-plan.jar
+          kotlinc $A/health/LastTime.kt tools/health-test/LastTimeTest.kt -include-runtime -d $W/last-time.jar 2>&1 | grep -v warning || true
+          run "What was done the last time in the gym (LastTimeTest)" $W/last-time.jar
           (cd tools/fitness-test && kotlinc $A/fitness/Breathing.kt BreathingTest.kt -include-runtime -d $W/breathing.jar 2>&1 | grep -v warning || true)
           run "Guided breathing pace (BreathingTest)" $W/breathing.jar
 
@@ -429,6 +437,8 @@ jobs:
 
           kotlinc "$A/health/DailySteps.kt" tools/health-test/DailyStepsTest.kt -include-runtime -d "$W/steps.jar"
           run "Date-bounded daily steps" "$W/steps.jar"
+          kotlinc "$A/health/HourlySteps.kt" tools/health-test/HourlyStepsTest.kt -include-runtime -d "$W/hours.jar"
+          run "Steps by hour, never a guessed hour (HourlyStepsTest)" "$W/hours.jar"
 
           kotlinc "$A/health/WaterSync.kt" tools/health-test/WaterSyncTest.kt -include-runtime -d "$W/water.jar"
           run "Mobile and web water synchronization" "$W/water.jar"
