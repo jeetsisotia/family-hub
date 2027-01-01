@@ -1128,6 +1128,9 @@ function explainExport82(issue,seconds=0){
   const tip=tips.find(([pattern])=>pattern.test(issue))?.[1];return tip&&!issue.includes(tip)?issue+' '+tip:issue;
 }
 function projectSeconds82(p){try{return editorCore.buildTimeline(p).duration||0;}catch{return 0;}}
+// W148: over 3 minutes a mixed sound took a quarter more memory than under it, and nearly half
+// more at 10 minutes. A phone may close a page for that, after minutes of work.
+const tooLong148='On a phone, a video with added or changed sound or speed can be up to 3 minutes. Shorten it, or save it on a computer.';
 const noExact92='A changed speed needs exact rendering, which this browser does not have.',noExact114='This sound needs exact rendering, which this browser does not have.',noExact142='A video over 3 minutes needs exact rendering, which this browser does not have.';
 const noExactFor114=p=>[...p.clips,...(p.audioTracks??[])].some(x=>x.rampStep||Object.hasOwn(x,'speed')&&x.speed!==1)?noExact92:editorCore.hasAudioEdits?.(p)===false?noExact142:noExact114;
 const noLarge99='A look, colour layer or cross-dissolve above 1280 px needs exact rendering, which this browser does not have. Choose Standard or a smaller size.';
@@ -1193,6 +1196,7 @@ function exportChoice95(){
     const mime=exportSupport();if(!mime)throw new Error('The requested recording format is unavailable.');
     const plan=editorCore.advancedExportPlan51(p,editorCore.longSequenceExportPlan54(p),settings);
     if(!plan.segments.every(s=>sources.has(s.clip.source.id))||plan.audioMix&&!plan.audioMix.every(t=>sources.has(t.source.id)))throw new Error('Missing source media.');
+    if(plan.audioMix&&plan.duration>editorCore.EXPORT54_LIMITS.mixedSeconds&&window.matchMedia?.('(pointer:coarse)').matches)throw new Error(tooLong148);
     if(plan.exactOnly92&&!exactHere92())throw new Error(noExactFor114(p));
     if(plan.exactOnly92&&plan.requirePowerEfficient)throw new Error('Added sound or a changed speed cannot use power-efficient encoding here. Choose Browser-managed.');
     return {mode:'disk',...(auto?{auto99:true}:{}),plan,mime:typeof editorCore.compatibleMime90==='function'?editorCore.compatibleMime90(mime,plan,t=>MediaRecorder.isTypeSupported(t)):mime};

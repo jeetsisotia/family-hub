@@ -41,8 +41,10 @@ try{
    await copyFile(f('a.mp4'),f('b.mp4'));await utimes(f('b.mp4'),new Date(),new Date(Date.now()+(saved?60000:120000)));await rename(f('b.mp4'),f('a.mp4'));
    const makes=await page.evaluate(()=>typeof VideoEncoder==='function')&&!(name==='WebKit'&&process.platform==='linux');
    if(makes){
+    // The line about the file that is gone may follow within a second: every line is kept.
+    await page.evaluate(()=>{const s=document.querySelector('#status'),said=window.__said=[];new MutationObserver(()=>said.push(s.textContent)).observe(s,{childList:true,characterData:true,subtree:true});});
     const from=Date.now();await page.locator('#photos117').setInputFiles(f('p.jpg'));await clips(2);await idle();console.log('INFO',name,'a photo of 12 megapixels took',((Date.now()-from)/1000).toFixed(1),'s');
-    step='the photo';assert.match(await text(),/The photo is a clip/);
+    step='the photo';assert.match((await page.evaluate(()=>window.__said)).join(' | '),/The photo is a clip/);
    }
    step='play everything';await page.waitForTimeout(1200);await press('#playProject');
    // WebKit on Linux keeps no copy of its own in its storage either: then it must be said.
