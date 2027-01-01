@@ -35,10 +35,12 @@ internal fun SleepTimesCard(uid: String, now: Long, revision: Long, zone: ZoneId
             s.start?.let { Text(line("Start", it), style = MaterialTheme.typography.bodyMedium) }
             s.end?.let { Text(line("End", it), style = MaterialTheme.typography.bodyMedium) }
             if (s.start == null) Text("Times were recorded on ${s.nights.size} ${if (s.nights.size == 1) "day" else "days"}. From ${SleepTimes.ENOUGH} days on, your usual times are shown.", style = MaterialTheme.typography.bodyMedium)
-            if (open) s.nights.forEach { Text("${it.date.format(day)}: ${SleepTimes.clock(it.start)} to ${SleepTimes.clock(it.end)}" + if (it.phone) ", from phone use" else "", style = MaterialTheme.typography.bodySmall) }
+            val staged = s.nights.mapNotNull { it.stages }
+            com.familyhub.app.health.SleepStages.average(staged)?.let { Text("Stages, average of ${staged.size} nights: ${it.text()}", style = MaterialTheme.typography.bodyMedium) }
+            if (open) s.nights.forEach { Text("${it.date.format(day)}: ${SleepTimes.clock(it.start)} to ${SleepTimes.clock(it.end)}" + (if (it.phone) ", from phone use" else "") + (it.stages?.let { g -> "\n" + g.text() } ?: ""), style = MaterialTheme.typography.bodySmall) }
             TextButton(onClick = { open = !open }) { Text(if (open) "Hide the days" else "Show the days") }
             val phone = s.nights.count { it.phone }
-            Text((if (phone == s.nights.size) "Estimated from phone use, as you agreed." else "From Health Connect, the longest sleep of each day" + if (phone > 0) "; $phone from phone use." else ".") + " Recorded on ${s.nights.size} of ${SleepTimes.DAYS} days.", style = MaterialTheme.typography.bodySmall)
+            Text((if (phone == s.nights.size) "Estimated from phone use, as you agreed." else "From Health Connect, the longest sleep of each day" + if (phone > 0) "; $phone from phone use." else ".") + " Recorded on ${s.nights.size} of ${SleepTimes.DAYS} days." + if (staged.isEmpty()) "" else " Stages are as your watch or app recorded them; devices estimate them differently.", style = MaterialTheme.typography.bodySmall)
         }
     }
 }

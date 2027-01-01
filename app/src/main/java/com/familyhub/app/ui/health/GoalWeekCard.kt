@@ -60,6 +60,7 @@ internal fun GoalWeekCard(uid: String, stepGoal: Int, waterGoal: Int, waterToday
                     }
                 }
                 WeekRow("Sleep", GoalWeek(sleepGoal * 60L, sleep), dates)
+                com.familyhub.app.health.SleepStages.besideGoal(sleepGoal * 60, sleep)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             }
             if (activeGoal != null) Text("Active minutes: $activeMinutes of $activeGoal in these days", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
             if (incomplete) Text("Water from other devices could not be read now.", style = MaterialTheme.typography.labelSmall)

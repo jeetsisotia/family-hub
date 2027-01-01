@@ -3024,8 +3024,8 @@ def sleep_times(c):
         d = today - datetime.timedelta(days=back)
         return int(datetime.datetime(d.year, d.month, d.day, h, m, tzinfo=tz).timestamp() * 1000)
     key = lambda back: (today - datetime.timedelta(days=back)).strftime("%Y%m%d")
-    nights = {key(1): {"sleep": 400, "bed": at(2, 23, 30), "wake": at(1, 6, 30)}, key(2): {"sleep": 400, "bed": at(3, 23, 50), "wake": at(2, 6, 45)},
-              key(3): {"sleep": 380, "bed": at(3, 0, 10), "wake": at(3, 7, 0)}, key(4): {"sleep": 390}}
+    nights = {key(1): {"sleep": 400, "bed": at(2, 23, 30), "wake": at(1, 6, 30), "stages": "80;220;90;10;0"}, key(2): {"sleep": 400, "bed": at(3, 23, 50), "wake": at(2, 6, 45), "stages": "70;220;90;20;0"},
+              key(3): {"sleep": 380, "bed": at(3, 0, 10), "wake": at(3, 7, 0), "stages": "60;220;90;30;0"}, key(4): {"sleep": 390}}
     try:
         put("<?xml version='1.0' encoding='utf-8' standalone='yes' ?><map><string name=\"hcDaily\">" + json.dumps(nights).replace('"', "&quot;") + "</string></map>")
         if "hcDaily" not in adb("shell", "run-as", PKG, "cat", name):
@@ -3036,7 +3036,8 @@ def sleep_times(c):
             raise Fail("the sleep times are not shown", s)
         c.tap_scrolling("Show the days", swipes=6, wait=2)
         c.expect("Start: usually about 23:50, between 23:30 and 00:10 (40 min apart)"); c.expect("End: usually about 06:45, between 06:30 and 07:00 (30 min apart)")
-        c.expect("23:30 to 06:30")
+        c.expect("Stages, average of 3 nights: Deep 1 h 10 min, Light 3 h 40 min, REM 1 h 30 min, Awake 20 min")
+        if not any("23:30 to 06:30" in n["text"] and "Deep 1 h 20 min" in n["text"] for n in c.screen().nodes): raise Fail("the night does not show its times and stages", c.screen())
         if not c.find_scrolling(r".*Recorded on 3 of 14 days\.", swipes=3)[1]: raise Fail("the number of recorded days is not named", c.screen())
         c.snap("sleep times"); c.step("usual times across midnight; the day without times is not counted")
     finally:

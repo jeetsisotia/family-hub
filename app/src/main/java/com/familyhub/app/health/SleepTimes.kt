@@ -14,7 +14,7 @@ object SleepTimes {
     const val MAIN_MS = 3 * 60 * 60_000L
 
     /** [date] is the day it ended on; [start] and [end] are minutes of the day, 0..1439. [phone]: estimated from phone use and agreed to. */
-    data class Night(val date: LocalDate, val start: Int, val end: Int, val phone: Boolean = false)
+    data class Night(val date: LocalDate, val start: Int, val end: Int, val phone: Boolean = false, val stages: SleepStages? = null)
     data class Times(val usual: Int, val earliest: Int, val latest: Int) { val spread: Int get() = Math.floorMod(latest - earliest, 1440) }
     data class Summary(val nights: List<Night>, val start: Times?, val end: Times?)
 

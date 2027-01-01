@@ -289,8 +289,10 @@ jobs:
           run "How the doses of the last days were marked (DoseHistoryTest)" $W/dosehistory.jar
           (cd tools/health-test && kotlinc $A/health/inventory/InventoryEngine.kt $A/health/schedule/MedicineSchedule.kt $A/health/schedule/LegacyMigration.kt $A/health/VisitQuestions.kt VisitQuestionsTest.kt -include-runtime -d $W/visits.jar 2>&1 | grep -v warning || true)
           run "Questions for a doctor's visit (VisitQuestionsTest)" $W/visits.jar
-          (cd tools/health-test && kotlinc $A/health/HealthMath.kt $A/health/SleepTimes.kt SleepTimesTest.kt -include-runtime -d $W/sleeptimes.jar 2>&1 | grep -v warning || true)
+          (cd tools/health-test && kotlinc $A/health/HealthMath.kt $A/health/SleepTimes.kt $A/health/SleepStages.kt SleepTimesTest.kt -include-runtime -d $W/sleeptimes.jar 2>&1 | grep -v warning || true)
           run "When sleep started and ended (SleepTimesTest)" $W/sleeptimes.jar
+          (cd tools/health-test && kotlinc $A/health/HealthMath.kt $A/health/SleepTimes.kt $A/health/SleepStages.kt SleepStagesTest.kt -include-runtime -d $W/sleepstages.jar 2>&1 | grep -v warning || true)
+          run "Sleep stages and sleep beside the goal (SleepStagesTest)" $W/sleepstages.jar
           (cd tools/health-test && kotlinc $A/health/HealthMath.kt $A/health/PhoneSleep.kt PhoneSleepTest.kt -include-runtime -d $W/phonesleep.jar 2>&1 | grep -v warning || true)
           run "Sleep estimated from phone use (PhoneSleepTest)" $W/phonesleep.jar
           (cd tools/health-test && kotlinc $A/health/Drinks.kt DrinksTest.kt -include-runtime -d $W/drinks.jar 2>&1 | grep -v warning || true)
