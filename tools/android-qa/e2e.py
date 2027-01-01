@@ -2474,6 +2474,32 @@ def meal_again(c):
         wipe()
 
 
+def bmi_history(c):
+    """BMI over time from the noted weights and the height in the profile: the last weight of each month, with the numbers only."""
+    now = int(time.time() * 1000); day = 86_400_000; ids = ("qa_bmi_old", "qa_bmi_new"); had = next((d for d in c.db_path("users") if d["_id"] == UID), {})
+    if had.get("heightCm") is not None:
+        raise Fail("harness: the test account already has a height")
+    try:
+        for i, back, kg in ((ids[0], 70, "80"), (ids[1], 1, "72")):
+            if c.rest("PATCH", f"users/{UID}/items/{i}", {"type": "vital", "kind": "Weight (kg)", "value": kg, "dateMillis": now - back * day, "memberUid": UID, "visibility": "Only me",
+                                                         "isDeleted": False, "createdByUid": UID, "createdAt": now, "updatedAt": now}) != 200:
+                raise Fail("harness: could not seed the weights")
+        # Only this one field is written, and taken away again.
+        if c.rest("PATCH", f"users/{UID}?updateMask.fieldPaths=heightCm", {"heightCm": 170}) != 200:
+            raise Fail("harness: could not set the height")
+        c.launch("health_hub", extra=AUTH + LIVE_MODULES); c.tap_scrolling("BMI over time", swipes=30, wait=2)
+        c.expect("The last weight of each month"); s = c.snap("bmi history"); texts = [n["text"] or "" for n in s.nodes]
+        lines = [t for t in texts if ": BMI " in t]
+        if len(lines) != 2 or not lines[0].endswith(": BMI 24.9, 72.0 kg") or not lines[1].endswith(": BMI 27.7, 80.0 kg"):
+            raise Fail(f"not the two months with their values, newest first: {lines}", s)
+        if any(re.search(r"overweight|obese|underweight|healthy|normal", t, re.I) for t in texts):
+            raise Fail("the page judges the number", s)
+        c.step("two months with their values, newest first, and no judgement")
+    finally:
+        for i in ids: c.rest("DELETE", f"users/{UID}/items/{i}")
+        c.rest("PATCH", f"users/{UID}?updateMask.fieldPaths=heightCm", {})
+
+
 def repeat_edit(c):
     """One day of a daily reminder: ticked, skipped, brought back, changed; then changed from a day on, which adds one continuation."""
     import datetime
@@ -3530,6 +3556,7 @@ FIXTURES = [
     ("fixture_food_by_hand", "Health", food_by_hand),
     ("fixture_macros", "Health", macros),
     ("fixture_meal_again", "Health", meal_again),
+    ("fixture_bmi_history", "Health", bmi_history),
     ("fixture_repeat_edit", "Life", repeat_edit),
     ("fixture_icon_shortcuts", "Life", icon_shortcuts),
     ("fixture_fuel_log", "Life", fuel_log),

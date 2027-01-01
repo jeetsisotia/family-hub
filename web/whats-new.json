@@ -9,6 +9,10 @@
     {"id": "privacy", "emoji": "🔒", "title": "Your data stays yours", "text": "SARAH asks before it books, pays or sends anything. It uses free services only, so it won't charge you. Change permissions any time in Settings."}
   ],
   "releases": [
+    {"id": 68, "build": 402, "web": false, "date": "Jan 2027", "title": "Earlier meals and your BMI over time", "items": [
+      {"emoji": "🍛", "text": "Eating the same again? In the food diary, tap Add an earlier meal again. It is added to today with the same calories and values."},
+      {"emoji": "📈", "text": "See your BMI over time in Health, worked out from the weights you noted and the height in your profile. Only the numbers, without a judgement."}
+    ]},
     {"id": 67, "build": 401, "web": false, "date": "Jan 2027", "title": "More about your sleep and your food", "items": [
       {"emoji": "🌙", "text": "If your watch records them, see deep, light and REM sleep for each night and on average, in Health."},
       {"emoji": "🎯", "text": "Set a sleep goal and see how your recorded nights together compare with it."},

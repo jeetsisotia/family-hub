@@ -233,6 +233,8 @@ jobs:
           QA_STRICT=1 run "QA medicine supply, time-zone independent, strict (QaMedicineSupplyTest)" $W/qa-msupply.jar
           (cd tools/health-test && kotlinc $A/health/HealthMath.kt $A/health/VitalsTrend.kt VitalsTrendTest.kt -include-runtime -d $W/vtrend.jar 2>&1 | grep -v warning || true)
           run "Vitals changes between readings (VitalsTrendTest)" $W/vtrend.jar
+          (cd tools/health-test && kotlinc $A/health/HealthMath.kt $A/health/VitalsTrend.kt $A/health/BmiHistory.kt BmiHistoryTest.kt -include-runtime -d $W/bmihist.jar 2>&1 | grep -v warning || true)
+          run "BMI over time (BmiHistoryTest)" $W/bmihist.jar
           (kotlinc $A/health/HealthMath.kt $A/health/VitalsTrend.kt $A/health/OwnReadings.kt $A/ui/common/Numerals.kt tools/health-test/OwnReadingsTest.kt -include-runtime -d $W/own-readings.jar 2>&1 | grep -v warning || true)
           run "Typed readings in one unit, and time asleep (OwnReadingsTest)" $W/own-readings.jar
           (kotlinc $A/health/VitalsTrend.kt $A/health/HealthPhrases.kt $A/health/SaidTime.kt $A/ui/common/Numerals.kt tools/health-test/HealthPhrasesTest.kt -include-runtime -d $W/health-phrases.jar 2>&1 | grep -v warning || true)

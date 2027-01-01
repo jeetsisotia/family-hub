@@ -717,6 +717,7 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                                 Text("A height-to-weight measure, not a diagnosis.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
+                        BmiHistoryButton(vitals, heightCm, now, zone)
                         if (latestVitals.isEmpty()) {
                             Text("No readings yet. Log weight, blood pressure, sugar and more.", style = MaterialTheme.typography.bodyMedium)
                         }
