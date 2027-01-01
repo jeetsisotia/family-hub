@@ -9,7 +9,7 @@ import {validateEffect123} from './video-effects.mjs';
 import {frameBox129,plainFrame129,validateFrame129} from './video-overlay.mjs';
 export {drawFrame129,FRAME129} from './video-overlay.mjs';
 import {STYLE_EXTRAS124,validateStyle124} from './video-text-styles.mjs';
-export {fontFamily124,drawLetters124,drawBox124} from './video-text-styles.mjs';
+export {fontFamily124,drawLetters124,drawBox124,outlineShadow140} from './video-text-styles.mjs';
 export const LIMITS = Object.freeze({historyStates:31, recordingBytes:100*1024*1024,
   exportSeconds:60, maxEdge:4096, minClip:0.1});
 // W64: deterministic, weighted LRU for disposable derived media data.

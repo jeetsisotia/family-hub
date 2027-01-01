@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as m from '../../web/video-editor-core.mjs';
-import {FONTS124,TEXT_KINDS124,TEXT_STYLES124,matchStyle124,fontFamily124,drawLetters124,drawBox124} from '../../web/video-text-styles.mjs';
+import {FONTS124,TEXT_KINDS124,TEXT_STYLES124,matchStyle124,fontFamily124,drawLetters124,drawBox124,outlineShadow140} from '../../web/video-text-styles.mjs';
 import {serializeVideoDraft,parseVideoDraft} from '../../web/video-draft.mjs';
 const project=()=>m.addClip(m.newProject(),{id:'s',name:'a.mp4',type:'video/mp4',size:9e6,duration:6,width:1280,height:720},'a');
 const cue=(t,id='q')=>({id,kind:'title',text:'Hello',start:1,end:4,style:{...t.style},...(t.motion?{motion:{...t.motion}}:{})});
@@ -34,4 +34,9 @@ test('W137 something half transparent: the shadow alone first, opaque in a weake
   // Turned by a quarter and twice as large: 640 canvas pixels to the left are 320 of its own, upwards or downwards.
   assert.equal(log[0][0],'move');assert.ok(Math.abs(log[0][1])<1e-9);assert.equal(-2*log[0][2],-640);assert.equal(ctx.shadowOffsetX,640);
   assert.deepEqual(log.slice(1),[[1,'rgba(0,0,0,0.4250)'],[.5,'transparent']]);
+});
+
+test('W140 only letters with an outline and a shadow need the canvas the preview uses',()=>{
+  const q=(...styles)=>[{},{textCues:styles.map(style=>({style}))}];
+  assert.equal(outlineShadow140(q({outline:'#112233',shadow:.5})),true);assert.equal(outlineShadow140(q({outline:'#112233'},{shadow:.5},{})),false);assert.equal(outlineShadow140([{}]),false);assert.equal(m.outlineShadow140,outlineShadow140);
 });
