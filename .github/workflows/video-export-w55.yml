@@ -4,29 +4,13 @@ on:
 permissions:
   contents: read
 jobs:
-  native-tools:
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
+  android:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    outputs:
-      ffmpeg: ${{ steps.tools.outputs.ffmpeg }}
-      ffprobe: ${{ steps.tools.outputs.ffprobe }}
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-      - id: tools
-        run: bash tools/web-test/video-ci-ffmpeg-macos.sh fetch native-tools
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: video-native-tools
-          path: native-tools
-          if-no-files-found: error
-          retention-days: 3
-  play:
-    needs: [native-tools]
-    runs-on: macos-26-intel
-    timeout-minutes: 25
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [34, 36]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -34,66 +18,21 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
-      # The ubuntu-latest image (26.04 in the failed job logs) repeatedly
-      # stalled at varying real WebKit input commands. Pin audioText/effects
-      # to the supported 24.04 image to isolate runner/runtime instability.
-      # Native recording, disk and offline sequence still require macOS.
-      # A runner that is never assigned remains a gate failure; no
-      # capability skip, larger or paid runner.
-      - if: runner.os == 'Linux'
-        # gdb only records where WebKit is stuck when a page stops answering.
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg gdb
-      # A download sometimes breaks off and still reports success. Fetch it again,
-      # twice at most. The install step below checks the sums as strictly as ever.
-      - if: runner.os == 'macOS' && runner.arch == 'X64'
-        continue-on-error: true
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: video-native-tools
-          path: ${{ runner.temp }}/native-tools
-      - if: runner.os == 'macOS' && runner.arch == 'X64'
-        id: tools1
-        env:
-          FFMPEG_SHA256: ${{ needs.native-tools.outputs.ffmpeg }}
-          FFPROBE_SHA256: ${{ needs.native-tools.outputs.ffprobe }}
-        run: bash tools/web-test/video-ci-ffmpeg-macos.sh arrived "$RUNNER_TEMP/native-tools"
-      - if: runner.os == 'macOS' && runner.arch == 'X64' && steps.tools1.outputs.whole != 'true'
-        continue-on-error: true
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: video-native-tools
-          path: ${{ runner.temp }}/native-tools
-      - if: runner.os == 'macOS' && runner.arch == 'X64' && steps.tools1.outputs.whole != 'true'
-        id: tools2
-        env:
-          FFMPEG_SHA256: ${{ needs.native-tools.outputs.ffmpeg }}
-          FFPROBE_SHA256: ${{ needs.native-tools.outputs.ffprobe }}
-        run: bash tools/web-test/video-ci-ffmpeg-macos.sh arrived "$RUNNER_TEMP/native-tools"
-      - if: runner.os == 'macOS' && runner.arch == 'X64' && steps.tools1.outputs.whole != 'true' && steps.tools2.outputs.whole != 'true'
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: video-native-tools
-          path: ${{ runner.temp }}/native-tools
-      - if: runner.os == 'macOS' && runner.arch == 'X64'
-        name: Install signature-verified native fixture tools
-        env:
-          FFMPEG_SHA256: ${{ needs.native-tools.outputs.ffmpeg }}
-          FFPROBE_SHA256: ${{ needs.native-tools.outputs.ffprobe }}
-        run: bash tools/web-test/video-ci-ffmpeg-macos.sh install "$RUNNER_TEMP/native-tools"
-      - if: runner.os == 'macOS' && runner.arch == 'ARM64'
-        name: Install Homebrew bottle native fixture tools
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: '1'
-        run: |
-          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
-            brew install --force-bottle ffmpeg
-          fi
-          ffmpeg -version
-          ffprobe -version
+      - run: sudo apt-get update >/dev/null && sudo apt-get install -y ffmpeg >/dev/null
       - run: npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright@1.62.1
-      - run: npx playwright install webkit
-      - run: |
-          cd tools/web-test
-          bad=0
-          for c in path-w131 hide-w135 voice-w118 recent-w134 sounds-w136 templates-w127 text-w124; do echo "=== $c"; VIDEO_ENGINE=webkit node browser-video-studio-$c.mjs || bad=1; done
-          exit $bad
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 4096M
+          heap-size: 576M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: node tools/web-test/android-probe.mjs

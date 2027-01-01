@@ -414,10 +414,3 @@ html[data-studio=new][data-one121=more] .rounds121,html[data-studio=new]:not([da
 [data-studio=new] .smart127 button{flex-direction:column;align-items:flex-start;justify-content:center;text-align:left;gap:3px;min-height:72px;padding:10px 12px;white-space:normal;}[data-studio=new] .smart127 span{font-size:12px;line-height:1.35;font-weight:400;color:var(--muted);}
 /* W129: colour boxes are as easy to touch as buttons */
 [data-studio=new] #sheet91 input[type=color]{min-height:44px;box-sizing:border-box;}
-/* W134: favourites and tools used last, on top of More. */
-[data-studio=new] .quick134 h3{margin:8px 2px 4px;font-size:13px;color:var(--muted);}
-[data-studio=new] :is(.quick134,.quick134 section,#mark134)[hidden]{display:none;}
-[data-studio=new] #mark134{width:100%;min-height:44px;margin:6px 0;}
-[data-studio=new] #all134 button[aria-pressed=true]{background:var(--fill);box-shadow:inset 0 0 0 2px var(--accent,#7c3aed);}
-[data-studio=new] :is(#all134,.quick134) button span{max-width:100%;overflow-wrap:anywhere;text-align:center;line-height:1.15;}
-[data-studio=new] .quick134:has(section:not([hidden])){padding-bottom:10px;margin-bottom:10px;border-bottom:1px solid var(--border);}

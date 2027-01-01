@@ -1,0 +1,35 @@
+// Diagnosis only: real Chrome on an Android emulator, driven over its debugging port.
+import {execFileSync,spawnSync} from 'node:child_process';import {createServer} from 'node:http';import {readFile,writeFile} from 'node:fs/promises';import {createRequire} from 'node:module';
+const {chromium}=createRequire(import.meta.url)('playwright'),web=new URL('../../web/',import.meta.url),sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const adb=(...a)=>{const r=spawnSync('adb',a,{timeout:60000,maxBuffer:1e8});return String(r.stdout)+String(r.stderr);};
+spawnSync('ffmpeg',['-v','error','-y','-f','lavfi','-i','testsrc2=s=1280x720:r=30:d=12','-f','lavfi','-i','anoisesrc=d=12:c=pink:a=0.3:r=48000','-f','lavfi','-i','sine=700:d=12:r=48000','-filter_complex','[1][2]amix=2,pan=stereo|c0=c0|c1=c0[a]','-map','0:v','-map','[a]','-c:v','libx264','-pix_fmt','yuv420p','-c:a','aac','clip.mp4']);
+const srv=createServer(async(q,r)=>{try{const n=new URL(q.url,'http://x').pathname.slice(1);if(n==='blank'){r.writeHead(200,{'content-type':'text/html'});return r.end('<p>x');}const b=await readFile(new URL(n,web));r.writeHead(200,{'content-type':n.endsWith('.html')?'text/html':n.endsWith('.css')?'text/css':'text/javascript'});r.end(b);}catch{r.writeHead(404).end();}});await new Promise(k=>srv.listen(8123,k));
+adb('root');await sleep(3000);adb('wait-for-device');
+console.log(adb('shell','dumpsys package com.android.chrome | grep versionName'));
+adb('shell','echo "chrome --disable-fre --no-default-browser-check --no-first-run --enable-precise-memory-info" > /data/local/tmp/chrome-command-line; chmod 755 /data/local/tmp/chrome-command-line; am set-debug-app --persistent com.android.chrome');
+adb('reverse','tcp:8123','tcp:8123');adb('shell','am start -n com.android.chrome/com.google.android.apps.chrome.Main -d http://localhost:8123/blank');await sleep(12000);
+adb('forward','tcp:9222','localabstract:chrome_devtools_remote');let b;for(let i=0;i<10&&!b;i++)try{b=await chromium.connectOverCDP('http://127.0.0.1:9222');}catch(e){console.log('wait',e.message.slice(0,100));adb('shell','am start -n com.android.chrome/com.google.android.apps.chrome.Main -d http://localhost:8123/blank');await sleep(6000);}
+const ctx=b.contexts()[0];let p=ctx.pages()[0]??await ctx.newPage();await p.goto('http://localhost:8123/blank');console.log(await p.evaluate(()=>navigator.userAgent),'isolated',await p.evaluate(()=>isSecureContext));
+console.log('ENCODER',JSON.stringify(await p.evaluate(async()=>{const out=[];
+ if(typeof AudioEncoder==='undefined')return 'no AudioEncoder';
+ for(const bitrate of [128000,192000])for(const extra of [0,3])for(const flushTail of [0]){const row={bitrate,extra};try{const config={codec:'mp4a.40.2',sampleRate:48000,numberOfChannels:2,bitrate};const s=await AudioEncoder.isConfigSupported(config);row.supported=s.supported;if(!s.supported){out.push(row);continue;}
+  const step=1024,len=12*step,ref=new Float32Array(len);let seed=0x46713781,low=0;for(let i=step;i<len-step;i++){seed=(Math.imul(seed,1664525)+1013904223)>>>0;low=.88*low+.12*(seed/2147483648-1);ref[i]=low*.8;}
+  const ps=[],ts=[];let desc=null,err=null;const e=new AudioEncoder({error:x=>err=x.message,output:(c,m)=>{if(m?.decoderConfig?.description)desc=new Uint8Array(m.decoderConfig.description.slice?.(0)??m.decoderConfig.description);ts.push(c.timestamp);const d=new Uint8Array(c.byteLength);c.copyTo(d);ps.push(d);}});e.configure(config);
+  for(let i=0;i<len+extra*step;i+=step){const d=new Float32Array(step*2);if(i<len){d.set(ref.subarray(i,i+step));d.set(ref.subarray(i,i+step),step);}const f=new AudioData({format:'f32-planar',sampleRate:48000,numberOfFrames:step,numberOfChannels:2,timestamp:Math.round(i*1e6/48000),data:d});e.encode(f);f.close();}
+  await e.flush();e.close();row.err=err;row.packets=ps.length;row.ts=ts;row.sizes=ps.map(x=>x.length);row.desc=desc&&[...desc];
+  const pcm=[];const dec=new AudioDecoder({error:x=>row.decErr=x.message,output:f=>{const s=new Float32Array(f.numberOfFrames);f.copyTo(s,{planeIndex:0,format:'f32-planar'});pcm.push([f.sampleRate,f.numberOfChannels,f.numberOfFrames,s]);f.close();}});dec.configure({codec:'mp4a.40.2',sampleRate:48000,numberOfChannels:2,description:desc});for(let i=0;i<ps.length;i++)dec.decode(new EncodedAudioChunk({type:'key',timestamp:Math.round(i*step*1e6/48000),data:ps[i]}));await dec.flush();
+  row.dec=pcm.map(x=>x.slice(0,3).join('/')).join(' ');const all=new Float32Array(pcm.reduce((n,x)=>n+x[2],0)+8192);let at=0;for(const x of pcm){all.set(x[3],at);at+=x[2];}
+  row.windows=[2048,7168].map(start=>{const sc=[];for(let lag=-1024;lag<=5760;lag++){let xy=0,yy=0,xx=0;for(let i=start;i<start+2048;i++){const y=all[i+lag]??0;xy+=ref[i]*y;yy+=y*y;xx+=ref[i]**2;}sc.push([yy?xy/Math.sqrt(xx*yy):0,lag]);}sc.sort((a,b)=>b[0]-a[0]);const best=sc[0],alt=sc.find(x=>Math.abs(x[1]-best[1])>8);return {best,alt};});
+ }catch(x){row.threw=x.message;}out.push(row);}return out;})));
+p.on('pageerror',e=>console.log('PAGEERR',e.message));
+for(const W of ['720p','1080p']){await p.goto('http://localhost:8123/video-studio.html?studio=new');await p.waitForSelector('#stage91');
+await p.setInputFiles('#files','clip.mp4');await p.waitForFunction(()=>!document.querySelector('#play').disabled,null,{timeout:60000}).catch(e=>console.log('load',e.message.slice(0,80)));
+const a=p.locator('#shape93 [data-aspect=source]');if(await a.isVisible().catch(()=>0))await a.click();
+await p.evaluate(()=>document.querySelector('#openExport91').click());await sleep(1500);await p.evaluate(W=>[...document.querySelectorAll('button')].find(b=>b.textContent.startsWith(W))?.click(),W);await sleep(1000);
+console.log('hint',await p.locator('#exportHint').textContent());const t=Date.now();await p.evaluate(()=>document.querySelector('#export').click());
+let last='';for(let i=0;i<300;i++){await sleep(1000);const s=await p.evaluate(()=>[document.querySelector('#status').textContent,document.querySelector('#result').hidden,document.querySelector('#progress').value,document.querySelector('#export').disabled]);if(s[0]!==last){last=s[0];console.log(Math.round((Date.now()-t)/1000)+'s',s.join(' | '));}if(!s[1]||i>3&&!s[3])break;}
+console.log('EXPORT',W,(Date.now()-t)/1000,await p.evaluate(()=>[document.querySelector('#result').hidden,document.querySelector('#result').textContent.slice(0,300)].join(' ')));
+// Playing with a preset: how large is the picture and how many a second?
+}
+console.log('GRADE',JSON.stringify(await p.evaluate(async()=>{const c=await import('./video-editor-core.mjs');const r={dpr:devicePixelRatio,w:innerWidth};const g={...c.NEUTRAL,highlights:20,shadows:15,vibrance:10};for(const w of [480,640,960,1280]){const x=document.createElement('canvas');x.width=w;x.height=w*9/16;const k=x.getContext('2d',{willReadFrequently:true});const t=performance.now();for(let i=0;i<5;i++){const d=k.getImageData(0,0,x.width,x.height);c.applyTone(d.data,g);k.putImageData(d,0,0);}r[w]=(performance.now()-t)/5;}return r;})));
+await b.close();srv.close();process.exit(0);

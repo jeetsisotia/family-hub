@@ -6,8 +6,8 @@ import {checkOrient93,isUpright93,orientedSize93,orient93} from './video-turn-re
 import {ADVANCED_GRADE_KEYS,ADVANCED_GRADE_NEUTRAL,applyAdvancedGrade,normalizeAdvancedGrade} from './video-grade-advanced.mjs';
 export {ADVANCED_GRADE_KEYS,ADVANCED_GRADE_NEUTRAL,applyAdvancedGrade};
 import {validateEffect123} from './video-effects.mjs';
-import {PATH_LIMIT131,PLACE131,frameBox129,isHide135,placed131,plainFrame129,pointNear131,validateFrame129,validatePath131} from './video-overlay.mjs';
-export {drawFrame129,drawHide135,HIDE135,FRAME129,PLACE131,placed131,pointNear131} from './video-overlay.mjs';
+import {frameBox129,plainFrame129,validateFrame129} from './video-overlay.mjs';
+export {drawFrame129,FRAME129} from './video-overlay.mjs';
 import {STYLE_EXTRAS124,validateStyle124} from './video-text-styles.mjs';
 export {fontFamily124,drawLetters124,drawBox124,outlineShadow140} from './video-text-styles.mjs';
 export const LIMITS = Object.freeze({historyStates:31, recordingBytes:100*1024*1024,
@@ -195,7 +195,6 @@ export function graphicMotionAt(item,time,speed=1){
   return state;
 }
 export function animatedVisualLayer(layer,time,speed=1){
-  layer=placed131(layer,time);
   if(!layer.motion)return layer;
   const a=graphicMotionAt(layer,time,speed);return {...layer,x:layer.x+a.x,y:layer.y+a.y,scale:layer.scale*a.scale,opacity:layer.opacity*a.alpha};
 }
@@ -208,8 +207,7 @@ export function validateVisualLayers(clip){
     const d=Object.getOwnPropertyDescriptor(list,String(i)),raw=d?.value;
     if(!d?.enumerable||!raw||typeof raw!=='object')throw new Error('Invalid visual layer.');
     const sourceDescriptor=Object.getOwnPropertyDescriptor(raw,'source');if(!sourceDescriptor?.enumerable||!Object.hasOwn(sourceDescriptor,'value'))throw new Error('Invalid visual layer source.');
-    const moving=isMovingVisualLayer(raw),keys=[...VISUAL_LAYER_KEYS,...(moving?MOVING_LAYER_KEYS:[]),...(Object.hasOwn(raw,'motion')?['motion']:[]),...(Object.hasOwn(raw,'frame129')?['frame129']:[]),...(Object.hasOwn(raw,'path131')?['path131']:[]),...(Object.hasOwn(raw,'hide135')?['hide135']:[])];
-    if(Object.hasOwn(raw,'hide135')&&(moving||!isHide135(raw.hide135)))throw new Error('Invalid hidden area.');
+    const moving=isMovingVisualLayer(raw),keys=[...VISUAL_LAYER_KEYS,...(moving?MOVING_LAYER_KEYS:[]),...(Object.hasOwn(raw,'motion')?['motion']:[]),...(Object.hasOwn(raw,'frame129')?['frame129']:[])];
     if(Reflect.ownKeys(raw).length!==keys.length||keys.some(k=>!Object.getOwnPropertyDescriptor(raw,k)?.enumerable||!Object.hasOwn(Object.getOwnPropertyDescriptor(raw,k),'value')))throw new Error('Invalid visual layer.');
     const id=identifier(raw.id);if(ids.has(id))throw new Error('Duplicate layer ID.');ids.add(id);
     const source=moving?validateMovingLayerSource(raw.source):validateOverlaySource(raw.source),start=finite(raw.start,0,clip.source.duration,'layer start'),end=finite(raw.end,start,clip.source.duration,'layer end');
@@ -221,7 +219,7 @@ export function validateVisualLayers(clip){
       movingState={mediaStart,loop:raw.loop};
     }
     return Object.freeze({id,source:Object.freeze(source),start,end,x:finite(raw.x,0,1,'layer X'),y:finite(raw.y,0,1,'layer Y'),
-      scale:finite(raw.scale,.05,1,'layer scale'),rotation:finite(raw.rotation,-180,180,'layer rotation'),opacity:finite(raw.opacity,0,1,'layer opacity'),visible:raw.visible,...movingState,...(Object.hasOwn(raw,'motion')?{motion:validateGraphicMotion(raw.motion)}:{}),...(Object.hasOwn(raw,'frame129')?{frame129:validateFrame129(raw.frame129)}:{}),...(Object.hasOwn(raw,'path131')?{path131:validatePath131(raw.path131,clip.source.duration)}:{}),...(Object.hasOwn(raw,'hide135')?{hide135:raw.hide135}:{})});
+      scale:finite(raw.scale,.05,1,'layer scale'),rotation:finite(raw.rotation,-180,180,'layer rotation'),opacity:finite(raw.opacity,0,1,'layer opacity'),visible:raw.visible,...movingState,...(Object.hasOwn(raw,'motion')?{motion:validateGraphicMotion(raw.motion)}:{}),...(Object.hasOwn(raw,'frame129')?{frame129:validateFrame129(raw.frame129)}:{})});
   });
 }
 export function visualLayerSources(p){
@@ -246,40 +244,11 @@ export function addVisualLayer(p,clipId,source,id){
 }
 export function editVisualLayer(p,clipId,id,patch){
   const c=p.clips[locate(p,clipId)],layers=validateVisualLayers(c),i=layers.findIndex(l=>l.id===id);
-  if(i<0||!patch||Reflect.ownKeys(patch).some(k=>![...VISUAL_LAYER_KEYS.slice(2),'motion','frame129','hide135',...(isMovingVisualLayer(layers[i])?MOVING_LAYER_KEYS:[])].includes(k)))throw new Error('Invalid layer edit.');
+  if(i<0||!patch||Reflect.ownKeys(patch).some(k=>![...VISUAL_LAYER_KEYS.slice(2),'motion','frame129',...(isMovingVisualLayer(layers[i])?MOVING_LAYER_KEYS:[])].includes(k)))throw new Error('Invalid layer edit.');
   const next={...layers[i],...patch};if(next.motion===null)delete next.motion;
-  if(next.hide135===null)delete next.hide135;
   if(next.frame129){const f=plainFrame129(next.frame129);if(f)next.frame129=f;else delete next.frame129;}else delete next.frame129;
   if(JSON.stringify(next)===JSON.stringify(layers[i]))return p;
   return setLayers(p,clipId,layers.map((l,j)=>i===j?next:l));
-}
-// W131: points in time. A change of place, size, turn or fade of an overlay that has
-// points belongs to the moment on screen; everything else belongs to the overlay.
-function changePath131(p,clipId,id,change){
-  const c=p.clips[locate(p,clipId)],layers=validateVisualLayers(c),i=layers.findIndex(l=>l.id===id);if(i<0)throw new Error('Choose an overlay.');
-  const next=change(layers[i],c);if(JSON.stringify(next)===JSON.stringify(layers[i]))return p;return setLayers(p,clipId,layers.map((l,j)=>j===i?next:l));
-}
-export function setLayerPoint131(p,clipId,id,time,patch={}){
-  if(Reflect.ownKeys(patch).some(k=>!PLACE131.includes(k)))throw new Error('Invalid overlay point.');
-  return changePath131(p,clipId,id,(l,c)=>{
-    if(c.effects42?.track?.layerId===id)throw new Error('This overlay follows something in the picture. Remove the tracking first.');
-    const near=pointNear131(l,time),at=near?.time??Math.round(finite(time,0,c.source.duration,'overlay point')*1000)/1000,now=placed131(l,near?.time??time),old=(l.path131??[]).filter(q=>q.time!==at);
-    if(old.length>=PATH_LIMIT131)throw new Error('Up to '+PATH_LIMIT131+' points for each overlay.');
-    return {...l,path131:[...old,{time:at,...Object.fromEntries(PLACE131.map(k=>[k,patch[k]??now[k]]))}].sort((a,b)=>a.time-b.time)};
-  });
-}
-// Without a time all points go; the overlay then stays as it stands at 'now'.
-export function removeLayerPoint131(p,clipId,id,time,now=time){
-  return changePath131(p,clipId,id,l=>{
-    if(!l.path131)return l;const near=time===null?null:pointNear131(l,time);if(time!==null&&!near)return l;
-    const left=time===null?[]:l.path131.filter(q=>q!==near),{path131,...rest}=l;if(left.length)return {...rest,path131:left};
-    const at=placed131(l,now);return {...rest,...Object.fromEntries(PLACE131.map(k=>[k,at[k]]))};
-  });
-}
-export function placeVisualLayer131(p,clipId,id,time,patch){
-  const l=p.clips[locate(p,clipId)].visualLayers?.find(x=>x.id===id);if(!l?.path131)return editVisualLayer(p,clipId,id,patch);
-  const place={},rest={};for(const [k,v] of Object.entries(patch))(PLACE131.includes(k)?place:rest)[k]=v;
-  const next=Object.keys(rest).length?editVisualLayer(p,clipId,id,rest):p;return Object.keys(place).length?setLayerPoint131(next,clipId,id,time,place):next;
 }
 export function removeVisualLayer(p,clipId,id){
   const layers=validateVisualLayers(p.clips[locate(p,clipId)]);if(!layers.some(l=>l.id===id))throw new Error('Choose an image layer.');
@@ -296,7 +265,7 @@ export function moveVisualLayer(p,clipId,id,delta){
   [layers[i],layers[i+delta]]=[layers[i+delta],layers[i]];return setLayers(p,clipId,layers);
 }
 export function activeVisualLayers(clip,time){
-  return (clip.visualLayers??[]).filter(l=>l.visible&&(l.path131||l.opacity>0)&&time>=l.start&&time<l.end);
+  return (clip.visualLayers??[]).filter(l=>l.visible&&l.opacity>0&&time>=l.start&&time<l.end);
 }
 // The moment of a moving layer's own video that is shown at a clip's source time, or null.
 export function movingLayerTime95(layer,time){
@@ -2313,7 +2282,6 @@ export function validateClipTools(c){
   if(Object.hasOwn(e,'track')){
     const t=e.track;textRecord(t,['points','textId','layerId','mask']);
     for(const id of [t.textId,t.layerId])if(id!==null)identifier(id);
-    if(t.layerId!==null&&c.visualLayers?.some(l=>l.id===t.layerId&&l.path131))throw new Error('This overlay has its own points in time. Remove them before it follows something.');
     if(t.layerId!==null&&e.background?.layerId===t.layerId)throw new Error('Background image cannot also be a tracked overlay.');
     if(typeof t.mask!=='boolean'||t.mask&&!['rect','ellipse'].includes(e.mask?.mode)||t.textId===null&&t.layerId===null&&!t.mask)throw new Error('Choose at least one tracking target.');
     next.track=Object.freeze({...t,points:checkedEffectPoints(c,t.points,'track')});

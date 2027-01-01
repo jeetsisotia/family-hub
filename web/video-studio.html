@@ -120,20 +120,6 @@
     <div class="tool-group" role="group" aria-label="Clip order"><button id="earlier" disabled>← Move</button><button id="later" disabled>Move →</button></div>
     <div class="tool-group" role="group" aria-label="Clip editing"><button id="split" disabled>Split at playhead</button><button id="remove" class="danger" disabled>Remove clip</button><button id="duplicateClip" type="button" hidden disabled>Duplicate clip</button></div>
   </div>
-  <section id="voicePanel118" class="audio-panel" aria-labelledby="voiceHeading118">
-    <h2 id="voiceHeading118">Record your voice</h2>
-    <button id="voiceRecord118" type="button">Record from here</button>
-    <p id="voiceNow118" hidden><strong id="voiceTime118"></strong> <meter id="voiceLevel118" min="0" max="1" value="0" aria-label="Microphone level"></meter></p>
-    <label class="audio-check"><input id="voiceHear118" type="checkbox"> Play the video’s sound while I record (use earphones)</label>
-    <p class="notice">The video plays from the playhead and your voice is recorded beside it, up to 7 minutes. Tap Stop when you are done. Then it is a sound track that you can move, trim or remove. The recording stays on this device.</p>
-  </section>
-  <section id="soundPanel136" class="audio-panel" aria-labelledby="soundHeading136">
-    <h2 id="soundHeading136">Free sounds and music</h2>
-    <label>Search<input id="soundFind136" type="search" placeholder="Bell, party, calm …" autocomplete="off"></label>
-    <ul id="soundList136" class="sound-list136"></ul>
-    <p id="soundNone136" class="notice" role="status" hidden>Nothing found. Try another word, such as bell or happy.</p>
-    <p class="notice">Simple sounds, calculated on this device: nothing is downloaded, and you may use them anywhere. A sound starts at the playhead; music lasts to the end of the video and fades away. Both are then sound tracks that you can move, trim, make quieter or remove.</p>
-  </section>
   <section id="audioPanel" class="audio-panel" aria-labelledby="audioHeading" hidden>
     <div class="panel-heading"><h2 id="audioHeading">Audio tracks</h2><label class="add">＋ Add audio<input id="audioFiles" type="file" accept="audio/*,.mp3,.m4a,.wav,.aac,.ogg,.opus,.flac" disabled></label></div>
     <p class="notice">Audio tracks never extend the video. Drag a strip to move it, or select it to reveal In / Out trim handles. Waveforms are decoded locally and reused. Export: up to 32 clips, 8 sounds at once, and added sound files of up to 7 minutes and 50 MB each. Sound files over 12 MB or 60 seconds need exact rendering. Auto Edit remains unavailable for audio edits.</p>
@@ -607,7 +593,6 @@
     <section id="visualLayerPanel" class="slip-controls" hidden>
       <h3>Visual layers · Picture-in-picture</h3>
       <label>Add local image or video<input type="file" id="visualLayerFile" accept="image/png,image/jpeg,image/webp,video/mp4,video/quicktime,video/webm,.png,.jpg,.jpeg,.webp,.mp4,.mov,.m4v,.webm"></label>
-      <button type="button" id="hideAdd135">Hide a face or number plate</button>
       <p id="visualLayerHint" class="notice"></p>
       <label>Layer<select id="visualLayerList"></select></label>
       <fieldset id="visualLayerEditor" hidden>
@@ -617,15 +602,6 @@
         <div class="pair"><label>Scale (%)<input type="number" min="5" max="100" step="any" id="visualLayerScale"></label><label>Rotation (°)<input type="number" min="-180" max="180" step="any" id="visualLayerRotation"></label></div>
         <label>Opacity (%)<input type="number" min="0" max="100" step="any" id="visualLayerOpacity"></label>
         <div class="pair"><label>Motion graphics<select id="visualLayerMotion"><option value="none">None</option><option value="dissolve">Soft fade</option><option value="rise">Rise and exit</option><option value="slide">Slide across</option><option value="pop">Scale pop</option><option value="drift">Slow drift</option></select></label><label>Motion edge (playback sec)<input id="visualLayerMotionDuration" type="number" min=".05" max="5" step=".05" value=".4"></label></div>
-        <label id="hideField135" hidden>Hidden with<select id="hideLook135"><option value="blocks">Blocks</option><option value="blur">Blur</option><option value="solid">Black</option></select></label>
-        <fieldset id="overlayPath131">
-          <legend>Move, turn and fade over time</legend>
-          <label>Size <output id="overlaySize131Value"></output><input aria-label="Size" type="range" id="overlaySize131" min="5" max="100" step="1"></label><label>Turn <output id="overlayTurn131Value"></output><input aria-label="Turn" type="range" id="overlayTurn131" min="-180" max="180" step="1"></label><label>Opacity <output id="overlayFade131Value"></output><input aria-label="Opacity" type="range" id="overlayFade131" min="0" max="100" step="1"></label>
-          <button type="button" id="overlayPoint131">Add a point here</button>
-          <div id="overlayPoints131" role="group" aria-label="Points in time" hidden></div>
-          <p id="overlayPathHint131" class="notice"></p>
-          <button type="button" id="overlayStill131" hidden>Remove all points</button>
-        </fieldset>
         <fieldset id="overlayFrame129">
           <legend>Crop, shape and border</legend>
           <label>Shape<select id="overlayShape129"><option value="rect">Rectangle</option><option value="round">Rounded corners</option><option value="circle">Circle</option></select></label>
