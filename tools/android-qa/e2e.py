@@ -2850,6 +2850,33 @@ def water_history(c):
             if key(back) not in had: c.rest("DELETE", path(back))
 
 
+def emoji_keyboard(c):
+    """The chat's emoji keyboard: search, one tap deletes a whole emoji, groups, a skin tone, stickers and GIFs; what is sent is what was picked."""
+    now = int(time.time() * 1000); base = f"families/{FAMILY}/chats/family"
+    mine = lambda: [d for d in c.db_path(f"{base}/messages") if d.get("senderUid") == UID and (d.get("clientAt") or 0) >= now - 60_000]
+    if c.rest("PATCH", base, {"type": "group", "title": "Family", "createdByUid": "asha", "lastText": "QA emoji", "lastSenderUid": "asha", "lastAt": {"ts": now}}) != 200:
+        raise Fail("harness: could not seed the chat")
+    before = {d["_id"] for d in mine()}
+    try:
+        c.launch("chat:family", extra=LIVE_CHAT); c.tap("Emoji", exact=True, wait=3)
+        c.expect("grinning face", wait=15); s = c.expect("Food and drink"); c.snap("keyboard")
+        c.tap("grinning face", exact=True, wait=1); c.tap("Food and drink", exact=True, wait=2); c.expect("grapes")
+        c.tap("grapes", exact=True, wait=1); c.expect("😀🍇"); c.tap("Delete last character", wait=1)
+        s = c.screen()
+        if s.has("🍇🍇") or any(n["cls"] == "EditText" and "🍇" in n["text"] for n in s.nodes) or not any(n["cls"] == "EditText" and "😀" in n["text"] for n in s.nodes):
+            raise Fail("one tap on delete should take the grapes and leave the smile", s)
+        c.step("picked from two groups; one tap deleted one whole emoji")
+        c.fill("Search emoji", "pizza"); c.tap("pizza", exact=True, wait=1); c.snap("search")
+        c.tap("Send", exact=True, wait=3)
+        sent = lambda: [d.get("text") for d in mine() if d["_id"] not in before]
+        wait_until(lambda: sent() == ["😀🍕"], 20, "the message should be the smile and the pizza", c); c.step("sent exactly what was picked")
+        c.tap("Stickers", exact=True, wait=2); c.expect("Sticker: Love"); c.tap("GIFs", exact=True, wait=2); c.expect("Search GIF"); c.snap("gifs")
+        c.tap("Back to the letters", wait=2); c.expect("Delete last character", present=False); c.step("stickers, GIFs and back to the letters")
+    finally:
+        for d in mine():
+            if d["_id"] not in before: c.rest("DELETE", f"{base}/messages/{d['_id']}")
+
+
 def sleep_times(c):
     """Sleep times from the kept readings: the usual start and end across midnight, a day without times is left out."""
     import datetime, zoneinfo
@@ -3234,6 +3261,7 @@ FIXTURES = [
     ("fixture_own_week", "Health", own_week),
     ("fixture_step_hours", "Health", step_hours),
     ("fixture_sleep_times", "Health", sleep_times),
+    ("fixture_emoji_keyboard", "Family", emoji_keyboard),
     ("fixture_water_history", "Health", water_history),
     ("fixture_own_plan", "Health", own_plan),
     ("fixture_visit_questions", "Health", visit_questions),
