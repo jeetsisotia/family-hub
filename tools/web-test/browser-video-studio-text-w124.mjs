@@ -7,8 +7,9 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
-import {openTool,storedTones} from './studio-tools-w121.mjs';
+import {openTool} from './studio-tools-w121.mjs';
 import {selectedEngines} from './video-browser-engines.mjs';
+import {played137} from './played-w137.mjs';
 const {chromium,webkit}=createRequire(import.meta.url)('playwright');
 const web=new URL('../../web/',import.meta.url),temp=await mkdtemp(join(tmpdir(),'sarah-text-')),clip=join(temp,'scene.mp4');
 const run=(c,a)=>{const r=spawnSync(c,a,{timeout:30000,maxBuffer:64*1024*1024});if(r.error||r.status!==0)throw Error(c+': '+(r.error??r.stderr));return r.stdout;};
@@ -54,12 +55,13 @@ try{
    // An empty box never wipes the words.
    await page.locator('#textWords124').fill('');await page.locator('#textWords124').blur();await ready();assert.equal(await page.locator('#textWords124').inputValue(),'Mountain road');
    step='file';const saves=!(name==='WebKit'&&process.platform==='linux'),times=[20,60,100,140];if(saves){
-    const small=async()=>{const url=await page.evaluate(()=>document.querySelector('#preview').toDataURL('image/png')),png=join(temp,name+'.png');await writeFile(png,Buffer.from(url.split(',')[1],'base64'));return [...run('ffmpeg',['-nostdin','-loglevel','error','-i',png,'-vf','format=gbrp,scale=80:48:flags=area,format=rgb24','-f','rawvideo','-'])];};
-    const stored=await storedTones(page),want=[];for(const f of times){await seek((f+.3)/30);await page.waitForTimeout(200);want.push(stored(await small()));}
+    const small=async(own=null)=>{const png=join(temp,name+'.png');await writeFile(png,own??Buffer.from((await page.evaluate(()=>document.querySelector('#preview').toDataURL('image/png'))).split(',')[1],'base64'));return [...run('ffmpeg',['-nostdin','-loglevel','error','-i',png,'-vf','format=gbrp,scale=80:48:flags=area,format=rgb24','-f','rawvideo','-'])];};
+    const want=[];for(const f of times){await seek((f+.3)/30);await page.waitForTimeout(200);want.push(await small());}
     await click('#export');await page.waitForFunction(()=>document.querySelector('#export-panel').hidden&&!document.querySelector('#download').closest('[hidden]'),null,{timeout:90000});
     const [d]=await Promise.all([page.waitForEvent('download'),click('#download')]),file=join(temp,name+'.bin');await d.saveAs(file);const raw=run('ffmpeg',['-nostdin','-loglevel','error','-i',file,'-vf','format=gbrp,scale=80:48:flags=area,format=rgb24','-fps_mode','passthrough','-f','rawvideo','-']),size=80*48*3;assert.equal(raw.length,180*size,'every picture');
-    const last=raw.subarray(110*size,111*size);assert.ok(last);
-    for(const [i,f] of times.entries()){const got=raw.subarray(f*size,(f+1)*size),own=want[i].reduce((n,v,k)=>n+Math.max(0,Math.abs(v-got[k])-5),0)/size;console.log('INFO',name,'text at picture',f,'preview and file differ by',own.toFixed(2));assert.ok(own<.4,'picture '+f+': '+own);}
+    // Shown by the same browser as the preview: at the edges of letters colours and making smaller do not mix.
+    const played=[];for(const png of await played137(page,times.map(f=>(f+.3)/30)))played.push(await small(png));
+    for(const [i,f] of times.entries()){const got=played[i],own=want[i].reduce((n,v,k)=>n+Math.max(0,Math.abs(v-got[k])-5),0)/size;console.log('INFO',name,'text at picture',f,'preview and file differ by',own.toFixed(2));assert.ok(own<.4,'picture '+f+': '+own);}
    }
    step='remove';await page.locator('#textRemove124').click();await ready();assert.equal(await page.locator('[data-text]:visible').count(),1);await click('#undo');await ready();
    // Settings are kept without an Apply button.

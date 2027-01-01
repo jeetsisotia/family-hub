@@ -1,7 +1,7 @@
 // W129: how an overlay is framed: a crop, a shape, a border and a shadow. The same
 // drawing serves the preview and the saved video. An overlay without a frame keeps
 // no trace of it, so older projects stay as they were.
-import {shadowPart137} from './video-text-styles.mjs';
+import {shadowAlone137} from './video-text-styles.mjs';
 export const SHAPES129=Object.freeze([['rect','Rectangle'],['round','Rounded'],['circle','Circle']]);
 export const FRAME129=Object.freeze({shape:'rect',left:0,right:0,top:0,bottom:0,border:0,color:'#ffffff',shadow:0});
 const KEYS=Object.keys(FRAME129),EDGES=['left','right','top','bottom'];
@@ -34,13 +34,13 @@ function outline(ctx,shape,w,h,inset){
 export function drawFrame129(ctx,bitmap,g,frame){
   const w=g.width,h=g.height,c=g.crop,short=Math.min(w,h),line=frame.border*short;
   if(frame.shadow){
-    // Shadow blur is counted in the canvas's own pixels.
-    ctx.save();ctx.shadowColor='rgba(0,0,0,'+((.35+.4*frame.shadow)*shadowPart137(ctx)).toFixed(3)+')';ctx.shadowBlur=short*(.05+.13*frame.shadow);ctx.shadowOffsetY=short*.05*frame.shadow;
-    // A picture with see-through parts, such as a sticker, casts its own shape.
-    if(frame.shape==='rect'&&!frame.border){ctx.drawImage(bitmap,c.x*bitmap.width,c.y*bitmap.height,c.w*bitmap.width,c.h*bitmap.height,-w/2,-h/2,w,h);ctx.restore();return;}
-    // Only the shadow: what casts it stands beside the canvas, so nothing dark
-    // shines through an overlay that is not fully opaque.
-    const far=2*(ctx.canvas.width+w+h),a=g.radians;ctx.shadowOffsetX=far;ctx.translate(-far*Math.cos(a),far*Math.sin(a));ctx.fillStyle='#000';outline(ctx,frame.shape,w,h,Math.min(.5,short/4));ctx.fill();ctx.restore();
+    // Shadow blur is counted in the canvas's own pixels. Only the shadow: nothing dark
+    // shines through an overlay that is not fully opaque. A picture with see-through
+    // parts, such as a sticker, casts its own shape.
+    shadowAlone137(ctx,.35+.4*frame.shadow,short*(.05+.13*frame.shadow),short*.05*frame.shadow,()=>{
+      if(frame.shape==='rect'&&!frame.border){ctx.drawImage(bitmap,c.x*bitmap.width,c.y*bitmap.height,c.w*bitmap.width,c.h*bitmap.height,-w/2,-h/2,w,h);return;}
+      ctx.fillStyle='#000';outline(ctx,frame.shape,w,h,Math.min(.5,short/4));ctx.fill();
+    });
   }
   ctx.save();if(frame.shape!=='rect'){outline(ctx,frame.shape,w,h,0);ctx.clip();}
   ctx.drawImage(bitmap,c.x*bitmap.width,c.y*bitmap.height,c.w*bitmap.width,c.h*bitmap.height,-w/2,-h/2,w,h);ctx.restore();
