@@ -9,6 +9,12 @@
     {"id": "privacy", "emoji": "🔒", "title": "Your data stays yours", "text": "SARAH asks before it books, pays or sends anything. It uses free services only, so it won't charge you. Change permissions any time in Settings."}
   ],
   "releases": [
+    {"id": 67, "build": 401, "web": false, "date": "Jan 2027", "title": "More about your sleep and your food", "items": [
+      {"emoji": "🌙", "text": "If your watch records them, see deep, light and REM sleep for each night and on average, in Health."},
+      {"emoji": "🎯", "text": "Set a sleep goal and see how your recorded nights together compare with it."},
+      {"emoji": "🥗", "text": "The food diary adds up today's protein, carbs and fat. Type them for a meal or take them from a barcode. Nothing is guessed, and a missing value is shown."},
+      {"emoji": "✍️", "text": "Set your own daily targets for protein, carbs and fat with My targets."}
+    ]},
     {"id": 66, "build": 400, "web": false, "date": "Jan 2027", "title": "Sleep without a watch, and your other drinks", "items": [
       {"emoji": "😴", "text": "No watch? Turn on Sleep from phone use in Health. Each morning you are asked if you slept from your last phone use to your first. Nothing is saved without your yes. It needs step counting."},
       {"emoji": "🔒", "text": "Only the times are kept, not what you use, and only on this phone. Times from a watch or sleep app come first."},

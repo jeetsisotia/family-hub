@@ -2385,13 +2385,22 @@ def food_barcode(c):
         if mine():
             raise Fail("saved before Add was tapped")
         per100 = next((int(m.group(1)) for n in c.screen().nodes for m in [re.match(r"(\d+) kcal in 100", n["text"] or "")] if m), None)
-        c.fill("How much you ate (g or ml)", "200"); c.snap("amount"); c.tap("Add to diary", exact=True, wait=3)
+        c.fill("How much you ate (g or ml)", "200"); c.snap("amount")
+        shown = next((n["text"] for n in c.screen().nodes if (n["text"] or "").startswith("In what you ate:")), ""); c.tap("Add to diary", exact=True, wait=3)
         wait_until(lambda: len(mine()) == 1, 20, "the food was not saved exactly once", c)
         d = mine()[0]; c.step(f"saved: {json.dumps({k: d.get(k) for k in ('title', 'meal', 'kcal', 'notes', '_scope')})} (screen: {per100} kcal in 100)")
         if d["_scope"] != "private" or not d.get("title"):
             raise Fail("the entry is not private, or has no name")
         if per100 is not None and abs(float(d.get("kcal") or -10) - per100 * 2) > 2:
             raise Fail(f"the calories are not those of 200: {d.get('kcal')} for {per100} in 100")
+        # What the box showed for the amount eaten is what the meal keeps.
+        keep = {"Protein": d.get("proteinG"), "carbs": d.get("carbsG"), "fat": d.get("fatG")}; c.step(f"saved values: {keep}; shown: {shown}")
+        if not shown:
+            c.step("NOT CHECKED: the database gave no protein, carbs or fat for this product now")
+        for name, grams in re.findall(r"(Protein|carbs|fat) ([0-9.]+) g", shown, re.I):
+            key = next(k for k in keep if k.lower() == name.lower())
+            if keep[key] is None or abs(float(keep[key]) - float(grams)) > 0.05:
+                raise Fail(f"{name} was shown as {grams} g and saved as {keep[key]}")
     finally:
         adb("shell", "settings", "put", "system", "user_rotation", "0")
         wipe()
