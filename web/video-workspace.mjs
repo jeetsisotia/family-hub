@@ -45,6 +45,12 @@ const ICONS={
 const icon=name=>'<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+ICONS[name]+'"/></svg>';
 const make=(tag,props={},...children)=>{const e=Object.assign(document.createElement(tag),props);e.append(...children);return e;};
 const label=id=>$(id)?.closest('label');
+// W145: short names in the row of pages, and the pages most people never need behind "Advanced".
+const SHORT145={'Split, copy or remove':'Split & copy','Freeze picture':'Freeze','Music & voice files':'Music','Sounds & music':'Sounds','Fades, zoom & pan':'Zoom & fades','Fades & transitions':'Transitions','Manual RGB balance':'Colour balance','Subtitle files':'Subtitles','Clip title':'Title','Auto captions':'Captions',Captions:'Edit captions'};
+const EXPERT145={text:['Captions','Check captions','Word timing','Transcript'],clipfx:['Mask','Blend','Cutout','Remove object','Enhance','Restore','Manual RGB balance','Track & steady']};
+const ORDER145={text:['Text','Clip title','Auto captions','Subtitle files'],clipfx:['Effects','Fades & transitions','Fades, zoom & pan','Overlays']};
+const short145=name=>SHORT145[name]??name,expert145=p=>!!EXPERT145[p.tab]?.includes(p.name);
+const row145=(tab,parts)=>{const at=p=>{const i=(ORDER145[tab]??[]).indexOf(p.name);return i<0?99:i;};return [...parts].sort((a,b)=>at(a)-at(b)||a.index-b.index);};
 // [tab, part name, elements]. Parts are shown one at a time; an element may be
 // missing in an older cached page.
 const PARTS=()=>[
@@ -56,7 +62,7 @@ const PARTS=()=>[
   ['menu','Shape',[label('projectAspect'),$('frameHint'),$('customShapeBox93')]],
   ['menu','Settings',[label('previewQuality66'),$('backLook93'),$('install98'),$('offlinePanel69'),$('timelineKeys62')]],
   ['edit','Trim',[$('start')?.closest('.pair'),$('trim')]],
-  ['edit','Speed',[label('clipSpeed'),$('speedHint'),$('reversePanel93')]],
+  ['edit','Speed',[$('pace145'),label('clipSpeed'),$('speedHint')?.closest('.tip93')??$('speedHint'),$('reversePanel93')]],
   ['edit','Split, copy or remove',[$('split')?.closest('.tool-group'),$('rippleIn62')?.closest('.visual-tools')]],
   ['edit','Freeze picture',[$('freezePanel117')]],
   ['edit','Framing',[$('framingPanel93')]],
@@ -179,7 +185,7 @@ function exportCard115(editor){
 function words(){
   for(const [where,text,label] of WORDS93){const e=document.querySelector(where),host=label?e?.closest('label'):e,node=host&&[...host.childNodes].find(n=>n.nodeType===3&&n.textContent.trim());if(node)node.textContent=text;}
   // Only fixed explanations fold away. Notes with an id carry live messages.
-  for(const n of document.querySelectorAll('.controls p.notice:not([id]),.controls p.auto-edit-note:not([id]),#audioPanel p.notice:not([id]),#draftPanel p:not([id]),#exportCard91 p.notice:not([id])')){
+  for(const n of document.querySelectorAll('.controls p.notice:not([id]),#speedHint,.controls p.auto-edit-note:not([id]),#audioPanel p.notice:not([id]),#draftPanel p:not([id]),#exportCard91 p.notice:not([id])')){
     if(n.closest('.tip93')||n.textContent.trim().length<70)continue;
     if(n.closest('#tone,#advanced')&&/not yet available/.test(n.textContent)){n.textContent='Shows in the preview only. Exporting with it is not ready yet.';continue;}
     const tip=make('details',{className:'tip93'},make('summary',{textContent:'How this works'}));n.before(tip);tip.append(n);
@@ -505,6 +511,11 @@ export function startWorkspace91(editor){
   main.append(card,make('div',{id:'home91',className:'home91'},document.querySelector('.back')));
   if(editor?.back&&$('frameHint')){const back=make('button',{id:'backLook93',type:'button',textContent:'Back to the current look'});back.addEventListener('click',()=>editor.back());$('offlinePanel69')?.before(back);}
   words();sliders();
+  // W145: the usual speeds are one tap; the list keeps the others.
+  const speed145=$('clipSpeed'),pace145=make('div',{id:'pace145',className:'chips91'});
+  if(speed145){pace145.setAttribute('role','group');pace145.setAttribute('aria-label','Usual speeds');
+    for(const v of ['0.5','1','1.5','2']){const b=make('button',{type:'button',textContent:v+'×'});b.dataset.speed=v;b.addEventListener('click',()=>{if(speed145.disabled||speed145.value===v)return;speed145.value=v;speed145.dispatchEvent(new Event('change',{bubbles:true}));});pace145.append(b);}
+    speed145.closest('label').before(pace145);}
   if($('exportProfile')&&$('exportFPS51')&&$('exportSay115')&&editor){const c=exportCard115(editor);card.querySelector('h2').after(c.heads[0],c.sizes,c.heads[1],make('div',{className:'both115'},...[c.rates,c.sound].filter(Boolean)),c.say);if($('exportAudio120'))$('export-panel').before($('exportAudio120'));}
   const whole=wholeCards(editor);main.append(whole.parts.looks,whole.parts.ends);
   // After "Not now" nothing on the empty first screen said that saved projects exist; they are under the menu.
@@ -633,8 +644,9 @@ export function startWorkspace91(editor){
   list.find(p=>p.items.includes($('grades')))?.items.push(colourNote);
   const offColour=()=>{colourNote.hidden=!($('grades').disabled&&!$('tone').disabled);};new MutationObserver(offColour).observe($('grades'),{attributes:true,attributeFilter:['disabled']});new MutationObserver(offColour).observe($('tone'),{attributes:true,attributeFilter:['disabled']});
   const slot=controls.firstChild,part=list.find(p=>p.tab==='edit'&&p.name==='Trim');
+  const pace=()=>{const s=$('clipSpeed');for(const b of $('pace145')?.children??[]){b.disabled=s.disabled;b.setAttribute('aria-pressed',String(s.value===b.dataset.speed));}};
   const resets=()=>{const t=root.dataset.tab,there=['adjust','effects','clipfx'].includes(t)&&!!editor?.reset;reset.hidden=!there;if(there)reset.disabled=!editor.canReset(t);};
-  const repaint=()=>{resets();whole.paint();presets.paint();if(root.dataset.tab==='clipfx')moving.paint();if(root.dataset.tab==='text')wording.paint();if(root.dataset.tab==='media')ready.paint();};new MutationObserver(repaint).observe($('undo'),{attributes:true,attributeFilter:['disabled']});new MutationObserver(repaint).observe($('tone'),{attributes:true,attributeFilter:['disabled']});new MutationObserver(repaint).observe($('status'),{childList:true,characterData:true,subtree:true});
+  const repaint=()=>{resets();pace();whole.paint();presets.paint();if(root.dataset.tab==='clipfx')moving.paint();if(root.dataset.tab==='text')wording.paint();if(root.dataset.tab==='media')ready.paint();};new MutationObserver(repaint).observe($('undo'),{attributes:true,attributeFilter:['disabled']});new MutationObserver(repaint).observe($('tone'),{attributes:true,attributeFilter:['disabled']});new MutationObserver(repaint).observe($('status'),{childList:true,characterData:true,subtree:true});
   const state={tab:'media',part:{},scroll:{},start:null,filled:false};
   // Side by side, on a computer or a phone held sideways, a panel is always open.
   const beside=window.matchMedia('(min-width:900px),(orientation:landscape) and (max-height:520px)');
@@ -647,14 +659,17 @@ export function startWorkspace91(editor){
     const chosen=tab==='more'?null:own.find(p=>p.index===state.part[tab]&&usable(p))??own.find(usable)??own[0];
     const light=chosen?.name==='Light & colour',single=tab==='adjust'&&light&&!six.all(),trim=tab==='edit'&&chosen?.name==='Trim';
     root.toggleAttribute('data-fold124',tab==='effects'&&chosen?.name==='Presets');
-    root.dataset.tab=tab;resets();whole.paint();presets.paint();six.paint();if(tab==='sticker')stickers.paint();if(tab==='media')ready.paint();if(tab==='clipfx')moving.paint();if(tab==='text')wording.paint();
+    root.dataset.tab=tab;resets();pace();whole.paint();presets.paint();six.paint();if(tab==='sticker')stickers.paint();if(tab==='media')ready.paint();if(tab==='clipfx')moving.paint();if(tab==='text')wording.paint();
     for(const p of list)for(const e of p.items)e.toggleAttribute('data-off91',p!==chosen);
     for(const b of tabs.children)b.setAttribute('aria-pressed',String(b.dataset.tab===tab&&!resting()));
     menu.setAttribute('aria-pressed',String(tab==='menu'&&!resting()));
     const all=pressed(),at=all.findIndex(b=>b.getAttribute('aria-pressed')==='true'),none=!all.length;
-    const names=own.filter(p=>p.name&&usable(p)),back=tab==='adjust'&&!single,key=[tab,none,back,...names.map(p=>p.index)].join();
+    const names=row145(tab,own.filter(p=>p.name&&usable(p))),back=tab==='adjust'&&!single,key=[tab,none,back,...names.map(p=>p.index)].join();
     if(chips.dataset.for!==key){chips.dataset.for=key;
-      chips.replaceChildren(...(back?[Object.assign(button('back91','The six main sliders','prev'),{className:'back91'})]:[]),...names.map(p=>{const b=make('button',{type:'button'},make('span',{textContent:p.name}));b.dataset.index=p.index;return b;}));}
+      chips.replaceChildren(...(back?[Object.assign(button('back91','The six main sliders','prev'),{className:'back91'})]:[]),...(names.some(expert145)?[Object.assign(button('basic145','Back to the main pages','prev'),{className:'back91'})]:[]),...names.map(p=>{const b=make('button',{type:'button'},make('span',{textContent:short145(p.name)}));b.dataset.index=p.index;if(expert145(p))b.dataset.expert='';return b;}),...(names.some(expert145)?[make('button',{type:'button',id:'advanced145',textContent:'Advanced'})]:[]));}
+    const deep=!!chosen&&expert145(chosen);for(const b of chips.children)if(chips.querySelector('#advanced145'))b.hidden=b.id==='advanced145'?deep:b.id==='basic145'?!deep:deep!==('expert' in b.dataset);
+    // A page that is a single closed heading opens by itself.
+    if(deep&&!resting()){const shut=chosen.items.filter(e=>e.matches('details:not(.tip93)')&&visible(e));if(shut.length===1&&!shut[0].dataset.seen145){shut[0].dataset.seen145='';shut[0].open=true;}}
     for(const b of chips.children)if(b.dataset.index)b.setAttribute('aria-pressed',String(Number(b.dataset.index)===chosen?.index));
     const needs=none&&!PLAIN121.includes(tab);
     chips.hidden=needs||single||names.length<2;empty.hidden=!needs;if(needs)empty.textContent='Add a video first. Then these tools work here.';
@@ -663,7 +678,7 @@ export function startWorkspace91(editor){
     if(!card91.hidden){const b=all[Math.max(0,at)],art=clipArt141();cardArt.style.backgroundImage=art?'url("'+art+'")':'';
       cardText.replaceChildren(make('b',{textContent:'Clip '+(Math.max(0,at)+1)+' of '+all.length}),make('span',{textContent:b.querySelector('.clip-range')?.textContent??''}));
       $('clipPrev91').disabled=at<1;$('clipNext91').disabled=at<0||at>=all.length-1;}
-    name121.textContent=tab==='edit'&&chosen&&!trim?chosen.name:TITLES121[tab]??'';
+    name121.textContent=tab==='edit'&&chosen&&!trim?short145(chosen.name):TITLES121[tab]??'';
     // Also after the only clip was deleted here: that is when Cancel matters most.
     cancel.style.visibility=PLAIN121.includes(tab)||none&&!state.start?.clips?.length?'hidden':'';
     const other=!resting()&&(tab==='export'||tab==='menu');open.innerHTML=other?icon('back')+'<span>Back</span>':icon('share')+'<span>Export</span>';
@@ -696,7 +711,7 @@ export function startWorkspace91(editor){
     rest();tabs.querySelector('[data-tab="'+tab+'"]')?.focus({preventScroll:true});
   });
   six.row.addEventListener('click',()=>{show(state.tab);sheet.scrollTop=0;});
-  chips.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.id==='back91'){six.back();pick('adjust',list.find(p=>p.tab==='adjust'&&p.name==='Light & colour')?.index);sheet.scrollTop=0;six.row.querySelector('[aria-pressed=true]')?.focus({preventScroll:true});return;}pick(state.tab,Number(b.dataset.index));chips.querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'nearest'});
+  chips.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.id==='advanced145'||b.id==='basic145'){const next=[...chips.children].find(x=>x.dataset.index&&('expert' in x.dataset)===(b.id==='advanced145'));if(next){pick(state.tab,Number(next.dataset.index));sheet.scrollTop=0;chips.scrollLeft=0;chips.querySelector('[aria-pressed=true]')?.focus({preventScroll:true});}return;}if(b.id==='back91'){six.back();pick('adjust',list.find(p=>p.tab==='adjust'&&p.name==='Light & colour')?.index);sheet.scrollTop=0;six.row.querySelector('[aria-pressed=true]')?.focus({preventScroll:true});return;}pick(state.tab,Number(b.dataset.index));chips.querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'nearest'});
     // On a small phone the chosen tool's own controls come up, below the row of tools.
     if(sheet.clientHeight<200&&!state.scroll[place91()])sheet.scrollTop=chips.offsetTop-sheet.offsetTop;});
   const leave=()=>{if(beside.matches)pick(state.back??(pressed().length?'edit':'media'));else rest();};

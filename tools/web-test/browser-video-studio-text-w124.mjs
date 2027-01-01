@@ -65,7 +65,7 @@ try{
    }
    step='remove';await page.locator('#textRemove124').click();await ready();assert.equal(await page.locator('[data-text]:visible').count(),1);await click('#undo');await ready();
    // Settings are kept without an Apply button.
-   step='at once';await openTool(page,'clipfx');await page.locator('#chips91 button',{hasText:'Fades, zoom'}).click();assert.equal(await page.locator('#visualEffectsApply').isVisible(),false);await page.locator('#visualFadeIn').fill('1');await page.locator('#visualFadeIn').blur();await ready();
+   step='at once';await openTool(page,'clipfx');await page.locator('#chips91 button',{hasText:'Zoom & fades'}).click();assert.equal(await page.locator('#visualEffectsApply').isVisible(),false);await page.locator('#visualFadeIn').fill('1');await page.locator('#visualFadeIn').blur();await ready();
    await seek(.1);assert.ok((await look()).reduce((a,b)=>a+b)/plain.reduce((a,b)=>a+b)<.5,'the fade is there');
    await openTool(page,'audio');await page.locator('#chips91 button',{hasText:'Clip sound'}).click();assert.equal(await page.locator('#clipApplyAudio').isVisible(),false);await page.locator('#clipMute').check();await ready();await page.waitForTimeout(200);await click('#undo');await ready();assert.equal(await page.locator('#clipMute').isChecked(),false,'the mute was one step');
    step='filter';await openTool(page,'effects');assert.equal(await page.locator('#chips91').isVisible(),false);await page.locator('#looks124').click();assert.equal(await page.locator('[data-look]').first().isVisible(),true);await page.locator('#chips91 button',{hasText:'Presets'}).click();assert.equal(await page.locator('[data-preset]').first().isVisible(),true);
