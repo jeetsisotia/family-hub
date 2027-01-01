@@ -259,7 +259,7 @@ object StepTracker {
 
     /** The hours of [day] as this phone counted them for [uid]; null = this phone kept none for that day. */
     @Synchronized
-    fun hours(ctx: Context, uid: String, day: java.time.LocalDate): HourlySteps.Day? =
+    internal fun hours(ctx: Context, uid: String, day: java.time.LocalDate): HourlySteps.Day? =
         if (session(ctx)?.uid != uid) null
         else HourlySteps.parse(json(accountPrefs(ctx, uid), KEY_HOURS).optString(DailySteps.Day(day, ZoneId.systemDefault()).key))
 
