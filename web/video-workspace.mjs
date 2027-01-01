@@ -148,9 +148,20 @@ function exportCard115(editor){
   };
   document.addEventListener('exportsync115',paint);paint();
   // Progress and the finished video come into view; the button makes room.
+  // W144: while a video is being saved only that is shown, then that it is ready. What the
+  // file is made of stays one tap away.
+  const panel144=$('export-panel'),result144=$('result'),bar144=$('progress');
+  if(panel144&&result144&&bar144&&$('result-details')){
+    const going=make('h3',{id:'saving144',textContent:'Saving…'}),ready=make('h3',{id:'ready144',textContent:'Ready'}),short=make('p',{id:'short144',className:'notice'}),more=make('details',{id:'more144'},make('summary',{textContent:'About this file'}));
+    panel144.prepend(going);panel144.insertBefore(make('p',{id:'stay144',className:'notice',textContent:'Keep this page open.'}),$('cancel'));result144.prepend(ready,short);$('result-details').before(more);more.append($('result-details'));if($('discardExport54'))result144.append(more);
+    const tell=()=>{const sound=/^Save sound/.test($('download')?.textContent??'');going.textContent='Saving… '+Math.round(100*Math.min(1,Math.max(0,bar144.value||0)))+' %';ready.textContent=sound?'Your sound is ready':'Your video is ready';
+      const t=$('result-details').textContent;short.textContent=[t.match(/\d+(\.\d+)? s\b/)?.[0],t.match(/\d+(\.\d+)? MB/)?.[0],t.match(/\b(MP4|WEBM|M4A|MOV)\b/i)?.[0]?.toUpperCase()].filter(Boolean).join(' · ')+'. Save it before you go on editing.';
+      result144.closest('.exportcard91')?.toggleAttribute('data-saving144',!panel144.hidden);};
+    new MutationObserver(tell).observe(panel144,{attributes:true,attributeFilter:['hidden']});new MutationObserver(tell).observe(bar144,{attributes:true});new MutationObserver(tell).observe(result144,{attributes:true,attributeFilter:['hidden']});new MutationObserver(tell).observe($('result-details'),{childList:true,characterData:true,subtree:true});
+  }
   const shown=[$('export-panel'),$('result')].filter(Boolean),watch=new MutationObserver(()=>{
     const e=shown.find(x=>!x.hidden);$('export').classList.toggle('loose115',!!e);
-    if(e&&document.documentElement.dataset.tab==='export')requestAnimationFrame(()=>{if(!e.hidden)e.scrollIntoView({block:'center'});});
+    if(e&&document.documentElement.dataset.tab==='export')requestAnimationFrame(()=>{if(!e.hidden)e.scrollIntoView({block:e.id==='result'?'start':'center'});});
   });
   for(const e of shown)watch.observe(e,{attributes:true,attributeFilter:['hidden']});
   for(const [id,names] of Object.entries(OPTIONS115))for(const o of $(id)?.options??[])if(Object.hasOwn(names,o.value))o.textContent=names[o.value];
@@ -218,7 +229,7 @@ function effectCard(editor){
   const row=make('label',{className:'slide93'},'Strength',range,out);card.append(top,tiles,row,all,make('p',{className:'notice',textContent:'Stickers and words stay clear on top of the effect.'}));
   let kind='all',art='',image=null;
   const clip=()=>{const id=editor?.current?.();return id?editor.project().clips.find(c=>c.id===id):null;},off=()=>!clip()||editor.busy();
-  const keep=(ids,effect,text='')=>{if(off())return;try{const next=setEffect123(editor.project(),ids,effect);if(next!==editor.project()&&editor.commit(next)!==false&&text)editor.status(text);else editor.effect?.(clip()?.effect123);}catch(e){editor.status(editor.errorText(e));}paint();};
+  const keep=(ids,effect,text='')=>{if(off())return;try{const next=setEffect123(editor.project(),ids,effect);if(next!==editor.project()&&editor.commit(next)!==false&&text)editor.status(text);else{editor.effect?.(clip()?.effect123);if(text&&next===editor.project())editor.status('Every clip has this already.');}}catch(e){editor.status(editor.errorText(e));}paint();};
   for(const [id,name] of KINDS123){const b=make('button',{type:'button',textContent:name});b.dataset.effects=id;b.addEventListener('click',()=>{kind=id;paint();});top.append(b);}
   for(const e of [{id:'',name:'None'},...EFFECTS123]){const b=make('button',{type:'button',className:'tile93'},make('canvas',{width:160,height:90}),make('span',{textContent:e.name}));b.dataset.effect=e.id;b.dataset.kind=e.kind??'';
     b.addEventListener('click',()=>keep(clip()?.id,e.id?{id:e.id,amount:clip()?.effect123?.id===e.id?clip().effect123.amount:e.amount}:null));tiles.append(b);}
@@ -357,7 +368,7 @@ function presetCard(editor){
   let category=PRESETS112[0].id,kind=PRESETS112[0].kinds[0].id,shown='',last='',art='',image=null;
   const clip=()=>{const id=editor?.current?.();return id?editor.project().clips.find(c=>c.id===id):null;};
   const off=()=>!clip()||editor.busy()||$('tone').disabled;
-  const say=(text,run)=>{if(off())return;try{const next=run();if(next!==editor.project()&&editor.commit(next)!==false&&text)editor.status(text);}catch(e){editor.status(editor.errorText(e));}paint();};
+  const say=(text,run)=>{if(off())return;try{const next=run();if(next!==editor.project()&&editor.commit(next)!==false&&text)editor.status(text);else if(text&&/all clips/.test(text)&&next===editor.project())editor.status('Every clip has this already.');}catch(e){editor.status(editor.errorText(e));}paint();};
   // No message for one clip: it would lie over the picture that is being compared.
   const set=(p,id,grade)=>{const c=p.clips.find(x=>x.id===id);return GRADE_KEYS112.every(k=>(c.grade[k]??0)===grade[k])?p:editClip(p,id,{grade});};
   const plain=()=>Object.fromEntries(GRADE_KEYS112.map(k=>[k,0]));
@@ -613,7 +624,7 @@ export function startWorkspace91(editor){
   // Messages appear over the preview instead of taking a line in every tab.
   // Only plain good news leaves by itself; anything else waits for a tap.
   const toast=make('div',{id:'toast91',className:'toast91'}),hush=button('toastClose91','Close message','close');toast.append(status,hush);screen.append(toast);
-  let leaving;const tell=()=>{clearTimeout(leaving);const text=status.textContent.trim();toast.hidden=!text||/^Choose videos/.test(text)||/^Selected: .{1,300} × \d+\.?$/.test(text); // the clip card already shows what is selected
+  let leaving;const tell=()=>{clearTimeout(leaving);const text=status.textContent.trim();toast.hidden=!text||$('ready144')&&/^(Rendering every picture with|(Local|Disk) recording ready to save|Disk recording ready|Saving only the sound|Sound ready to save)/.test(text)||/^Choose videos/.test(text)||/^Selected: .{1,300} × \d+\.?$/.test(text); // the clip card already shows what is selected
    
     if(/^(\d+ clip\(s\) opened locally\.|.{0,60}\b(applied|added|removed|duplicated|split|undone|redone|restored|saved)\.?)$/i.test(text)&&!/\b(not|no|cannot|could|fail\w*|error)\b/i.test(text))leaving=setTimeout(()=>{toast.hidden=true;},4000);};
   hush.addEventListener('click',()=>{toast.hidden=true;});if(/^Choose videos/.test(status.textContent.trim()))toast.hidden=true;new MutationObserver(tell).observe(status,{childList:true,characterData:true,subtree:true});

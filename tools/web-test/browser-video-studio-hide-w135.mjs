@@ -31,7 +31,9 @@ try{
    const seen={};for(const mode of ['blur','solid','blocks']){step=mode;await put('hideLook135',mode,['change']);await settle();const r=seen[mode]=await look();console.log('INFO',name,mode,JSON.stringify(r));
     assert.ok(r.most<=40,'what is covered can still be read: '+r.most);assert.ok(r.beside.every(v=>Math.abs(v-open.beside[0])<=3),'beside it nothing changes: '+r.beside);if(mode==='solid')assert.ok(r.middle<4);}
    if(process.env.HIDE_SHOT)await page.screenshot({path:process.env.HIDE_SHOT});
-   step='see-through';await put('overlayFade131',40);await settle();assert.ok((await look()).most<=40,'a half transparent overlay still covers');
+   step='see-through';assert.equal(await page.locator('#overlayFade131').isVisible(),false);assert.equal(await page.locator('#visualLayerOpacity').isVisible(),false);assert.equal(await page.locator('#hideNote135').getAttribute('hidden'),null);
+   // No way to uncover without a word: whatever the opacity says, it covers, also in the saved file below.
+   for(const v of [40,0]){await put('overlayFade131',v);await settle();assert.ok((await look()).most<=40,'opacity '+v+' still covers');}
    step='follow';await seek(.5);await page.locator('#overlayPoint131').evaluate(e=>e.click());await settle();await seek(2.5);await put('visualLayerX',10);await settle();assert.ok((await look()).most>150,'it has moved away');await seek(.5);assert.ok((await look()).most<=40);
    if(!(name==='WebKit'&&process.platform==='linux')){step='save';await page.locator('#export').evaluate(e=>e.click());await page.waitForFunction(()=>document.querySelector('#export-panel').hidden&&!document.querySelector('#download').closest('[hidden]'),null,{timeout:90000}).catch(async()=>{throw Error('not saved: '+await page.locator('#status').textContent());});
     const [d]=await Promise.all([page.waitForEvent('download'),page.locator('#download').evaluate(e=>e.click())]),file=f(name+'.bin');await d.saveAs(file);

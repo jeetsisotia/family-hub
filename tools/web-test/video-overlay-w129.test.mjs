@@ -52,6 +52,8 @@ test('W135 a hidden area is kept, checked, and refused by the version before it'
  let p=c.addClip(c.newProject(),{id:'v',name:'a.mp4',type:'video/mp4',size:10,duration:4,width:640,height:360},'c');
  p=c.addVisualLayer(p,'c',{id:'s',name:'Hidden area.png',type:'image/png',size:9,duration:0,width:256,height:256},'h');
  const q=c.editVisualLayer(p,'c','h',{hide135:'blocks'});assert.equal(q.clips[0].visualLayers[0].hide135,'blocks');
+ // It covers whatever its opacity says; only switched off it does not.
+ {const at=patch=>c.activeVisualLayers(c.editVisualLayer(q,'c','h',patch).clips[0],c.editVisualLayer(q,'c','h',patch).clips[0].visualLayers[0].start).length;assert.equal(at({opacity:0}),1);assert.equal(at({visible:false}),0);assert.equal(at({opacity:0,hide135:null}),0);}
  for(const bad of ['glass','',1,true])assert.throws(()=>c.editVisualLayer(p,'c','h',{hide135:bad}),/hidden area/);
  assert.deepEqual(c.editVisualLayer(q,'c','h',{hide135:null}).clips[0].visualLayers,p.clips[0].visualLayers);
  const text=serializeVideoDraft(q),back=parseVideoDraft(text);assert.equal((back.project??back).clips[0].visualLayers[0].hide135,'blocks');assert.throws(()=>parseVideoDraft(JSON.stringify({...JSON.parse(text),version:JSON.parse(serializeVideoDraft(p)).version})));

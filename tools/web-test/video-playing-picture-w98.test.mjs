@@ -14,6 +14,7 @@ test('titles, layers, effects, camera moves and dissolves go on between two pict
 });
 test('slow drawing gets a smaller playing picture, sooner when it is far too slow; a single slow one changes nothing',()=>{
  const c=setup();c.cost(90);assert.equal(c.x.small,0);c.cost(10);c.cost(90);assert.equal(c.x.small,0);c.cost(50);assert.equal(c.x.small,480);
- c.canvas.width=480;c.cost(25);c.cost(25);assert.equal(c.x.small,480);c.cost(25);assert.equal(c.x.small,360);c.cost(90);c.cost(90);assert.equal(c.x.small,360);
+ c.canvas.width=480;for(let i=0;i<3;i++)c.cost(90);assert.equal(c.x.small,480,'the first three of a new size are always slow');c.cost(25);c.cost(25);assert.equal(c.x.small,480);c.cost(25);assert.equal(c.x.small,360);
+ const wide=setup();wide.canvas.width=960;wide.cost(90);wide.cost(90);assert.equal(wide.x.small,640,'one step at a time');c.cost(90);c.cost(90);assert.equal(c.x.small,360);
  const own=setup();own.previewQuality66='detail';for(let i=0;i<5;i++)own.cost(90);assert.equal(own.x.small,0,'a chosen quality is left alone');
 });
