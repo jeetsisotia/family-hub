@@ -546,7 +546,9 @@ suspend fun applyAction(env: AppEnv, context: Context, a: AiAction) {
             a.undoAt = now
         }
         "task_done" -> a.refs.forEach { r ->
-            repo.setFieldScoped(env.familyId, env.uid, a.collection, r, if (a.collection == "items") "done" else "isCompleted", true)
+            val day = if (a.collection == "items" && com.familyhub.app.ui.modules.repeatingReminder(r)) com.familyhub.app.work.RecurrenceEdit.next(r, now) else null
+            if (day != null) repo.setFieldScoped(env.familyId, env.uid, a.collection, r, "lastDoneSlot", com.familyhub.app.work.RecurrenceEdit.doneSlot(day))
+            else repo.setFieldScoped(env.familyId, env.uid, a.collection, r, if (a.collection == "items") "done" else "isCompleted", true)
         }
         "emergency" -> {
             val offer = checkNotNull(a.contactOffer) { "Ask again to preview this contact." }
