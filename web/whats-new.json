@@ -9,6 +9,15 @@
     {"id": "privacy", "emoji": "🔒", "title": "Your data stays yours", "text": "SARAH asks before it books, pays or sends anything. It uses free services only, so it won't charge you. Change permissions any time in Settings."}
   ],
   "releases": [
+    {"id": 64, "build": 398, "web": true, "date": "Jan 2027", "title": "Fuel, focus time and more for your workouts", "items": [
+      {"emoji": "⛽", "text": "In Vehicles, tap Add fuel each time you fill up. After two full tanks with the meter reading you see the mileage and what a kilometre costs."},
+      {"emoji": "⏱️", "text": "My day has a focus timer. Choose 15 to 60 minutes; it rings at the end, also when the app is closed, and adds up your focus time for the day."},
+      {"emoji": "🏋️", "text": "Make your own gym plans, or save a past workout as a plan. While you log, you see what you lifted the last time."},
+      {"emoji": "💊", "text": "Under your medicines in Health, see how the doses of the last 30 days were marked: taken, skipped or not marked."},
+      {"emoji": "🩺", "text": "Write down what you want to ask at a doctor's visit, tick it off there and add the answer."},
+      {"emoji": "👟", "text": "Open a day in Health to see at which hours you walked. It starts counting with this version."},
+      {"emoji": "👪", "text": "The owner of a family can hand it over to another member: Family, the options of that member, Make family owner."}
+    ]},
     {"id": 63, "build": 397, "web": true, "date": "Jan 2027", "title": "Safer dose marking, and your own numbers", "items": [
       {"emoji": "💊", "text": "Tell SARAH \"took my Vitamin D yesterday at 8 am\" and only that dose is marked. Before, today's dose was marked instead. If it is not clear, SARAH asks."},
       {"emoji": "⏭️", "text": "In the web app, tap Skip beside a medicine dose. Your stock stays the same, and your phone gives no more reminder for that dose."},
