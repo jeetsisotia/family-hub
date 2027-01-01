@@ -2828,6 +2828,35 @@ def step_hours(c):
         put(before) if before.lstrip().startswith("<?xml") else adb("shell", "run-as", PKG, "rm", "-f", name)
 
 
+def sleep_times(c):
+    """Sleep times from the kept readings: the usual start and end across midnight, a day without times is left out."""
+    import datetime, zoneinfo
+    zone = adb("shell", "getprop", "persist.sys.timezone").strip() or "GMT"; tz = zoneinfo.ZoneInfo(zone)
+    name = f"shared_prefs/family_hub_health_connect_{UID}_{zone.replace('/', '_')}.xml"
+    put = lambda text: adb("shell", f"echo {base64.b64encode(text.encode()).decode()} | base64 -d | run-as {PKG} sh -c 'mkdir -p shared_prefs; cat > {name}'")
+    adb("shell", "am", "force-stop", PKG); before = adb("shell", "run-as", PKG, "cat", name)
+    today = datetime.date.fromisoformat(adb("shell", "date", "+%Y-%m-%d").strip())
+    def at(back, h, m):
+        d = today - datetime.timedelta(days=back)
+        return int(datetime.datetime(d.year, d.month, d.day, h, m, tzinfo=tz).timestamp() * 1000)
+    key = lambda back: (today - datetime.timedelta(days=back)).strftime("%Y%m%d")
+    nights = {key(1): {"sleep": 400, "bed": at(2, 23, 30), "wake": at(1, 6, 30)}, key(2): {"sleep": 400, "bed": at(3, 23, 50), "wake": at(2, 6, 45)},
+              key(3): {"sleep": 380, "bed": at(3, 0, 10), "wake": at(3, 7, 0)}, key(4): {"sleep": 390}}
+    try:
+        put("<?xml version='1.0' encoding='utf-8' standalone='yes' ?><map><string name=\"hcDaily\">" + json.dumps(nights).replace('"', "&quot;") + "</string></map>")
+        if "hcDaily" not in adb("shell", "run-as", PKG, "cat", name):
+            raise Fail("harness: could not seed the kept sleep")
+        c.launch("health_hub", extra=AUTH + LIVE_MODULES); s, hits = c.find_scrolling("Sleep times, last 14 days", swipes=25)
+        if not hits:
+            raise Fail("the sleep times are not shown", s)
+        c.tap_scrolling("Show the days", swipes=6, wait=2)
+        c.expect("Start: usually about 23:50, between 23:30 and 00:10 (40 min apart)"); c.expect("End: usually about 06:45, between 06:30 and 07:00 (30 min apart)")
+        c.expect("23:30 to 06:30"); c.expect("Recorded on 3 of 14 days."); c.snap("sleep times"); c.step("usual times across midnight; the day without times is not counted")
+    finally:
+        adb("shell", "am", "force-stop", PKG)
+        put(before) if before.lstrip().startswith("<?xml") else adb("shell", "run-as", PKG, "rm", "-f", name)
+
+
 def own_food_and_best(c):
     """Calories and gym records are the person's own; the lists still show the shared entries of others."""
     now, fam = int(time.time() * 1000), f"families/{FAMILY}/items/"
@@ -3182,6 +3211,7 @@ FIXTURES = [
     ("fixture_own_goals", "Health", own_goals),
     ("fixture_own_week", "Health", own_week),
     ("fixture_step_hours", "Health", step_hours),
+    ("fixture_sleep_times", "Health", sleep_times),
     ("fixture_own_plan", "Health", own_plan),
     ("fixture_visit_questions", "Health", visit_questions),
     ("fixture_dose_history", "Health", dose_history),

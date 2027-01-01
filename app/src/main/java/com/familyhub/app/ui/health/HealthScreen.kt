@@ -552,6 +552,7 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                 GoalWeekCard(env.uid, goal, waterGoal, water, now, activity.revision, zone, env.personalMeasurements(), activeMinutes, sleepGoal, activeGoal,
                     onSleepGoal = { editSleep = true }, onActiveGoal = { editActive = true },
                     moveGoal = moveGoal, exerciseGoal = exerciseGoal, onMoveGoal = { editMove = true }, onExerciseGoal = { editExercise = true })
+                SleepTimesCard(env.uid, now, activity.revision, zone)
             }
 
             // Medicines

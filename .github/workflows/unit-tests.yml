@@ -277,6 +277,8 @@ jobs:
           run "How the doses of the last days were marked (DoseHistoryTest)" $W/dosehistory.jar
           (cd tools/health-test && kotlinc $A/health/inventory/InventoryEngine.kt $A/health/schedule/MedicineSchedule.kt $A/health/schedule/LegacyMigration.kt $A/health/VisitQuestions.kt VisitQuestionsTest.kt -include-runtime -d $W/visits.jar 2>&1 | grep -v warning || true)
           run "Questions for a doctor's visit (VisitQuestionsTest)" $W/visits.jar
+          (cd tools/health-test && kotlinc $A/health/HealthMath.kt $A/health/SleepTimes.kt SleepTimesTest.kt -include-runtime -d $W/sleeptimes.jar 2>&1 | grep -v warning || true)
+          run "When sleep started and ended (SleepTimesTest)" $W/sleeptimes.jar
           (cd tools/health-test && kotlinc $A/health/inventory/InventoryEngine.kt $A/health/schedule/MedicineSchedule.kt $A/health/schedule/LegacyMigration.kt $A/health/TimeText.kt $A/health/DoseRules.kt $A/health/MedicineModel.kt $A/health/MedicineLedger.kt $A/health/HealthMath.kt $A/health/AsNeeded.kt AsNeededTest.kt -include-runtime -d $W/asneeded.jar 2>&1 | grep -v warning || true)
           run "Doses taken when needed (AsNeededTest)" $W/asneeded.jar
           (cd tools/health-test && kotlinc $A/health/HealthDiary.kt HealthDiaryTest.kt -include-runtime -d $W/diary.jar 2>&1 | grep -v warning || true)
