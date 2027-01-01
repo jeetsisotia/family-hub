@@ -1604,7 +1604,7 @@ function mixedAudioPlan(p,allowSpeed,maxSeconds=LIMITS.exportSeconds,wide=false)
   if(wide){
     for(const t of audible)if(t.kind==='audio'&&(t.source.size>SONG114_LIMITS.sourceBytes||t.source.duration>SONG114_LIMITS.sourceSeconds))throw new Error('Added sound file is over 7 minutes or 50 MB.');
     const heard=audible.filter(t=>!t.nativeClip).reduce((n,t)=>n+Math.min(audioTrackDuration(t),plan.duration-t.offset),0);
-    if(heard>SONG114_LIMITS.heardSeconds)throw new Error('Audio export exceeds the bounded mix budget.');
+    if(heard>(plan.duration>180?720:SONG114_LIMITS.heardSeconds))throw new Error('Audio export exceeds the bounded mix budget.');
   }else for(const source of unique.values()){
     bytes+=source.size;seconds+=source.duration;
     if(source.size>AUDIO_EXPORT_LIMITS.sourceBytes||source.duration>AUDIO_EXPORT_LIMITS.sourceSeconds)throw new Error('Audio export source exceeds 12 MiB or 60 seconds.');
@@ -3259,14 +3259,14 @@ export function exportLeft99(mark,progress,now){
 // paths. Untouched clip sound is read in blocks; edited or added sound is mixed
 // once for the whole timeline and only by the exact renderer. W142: untouched sound
 // up to 10 minutes, measured with memory that does not grow with the length; over
-// 3 minutes only by the exact renderer, which loses no picture. A mix is held in
-// memory as a whole and keeps its 3 minutes.
+// 3 minutes only by the exact renderer, which loses no picture, and with the
+// mix made in pieces. Saving only the sound keeps its 3 minutes.
 export const EXPORT54_LIMITS=Object.freeze({seconds:600,mixedSeconds:180,bytes:1024*1024*1024});
 export function longSequenceExportPlan54(p){
   // Added or edited sound and changed speed need the exact renderer. The mix of
   // 180 seconds is about 70 MB; everything else is read piece by piece.
   const mixed=hasAudioEdits(p),exact=mixed||buildTimeline(p).duration>EXPORT54_LIMITS.mixedSeconds||p.clips.some(c=>c.rampStep||Object.hasOwn(c,'speed'));
-  const plan=mixed?mixedAudioPlan(p,true,EXPORT54_LIMITS.mixedSeconds,true):validatedSequencePlan(p,exact,EXPORT54_LIMITS.seconds);
+  const plan=mixed?mixedAudioPlan(p,true,EXPORT54_LIMITS.seconds,true):validatedSequencePlan(p,exact,EXPORT54_LIMITS.seconds);
   if(plan.segments.length>AUDIO_EXPORT_LIMITS.segments)throw new Error('Export supports up to 32 video clips.');
   return {...plan,stream54:true,...(exact?{exactOnly92:true}:{})};
 }

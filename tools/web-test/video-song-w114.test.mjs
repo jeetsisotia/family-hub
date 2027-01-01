@@ -34,7 +34,7 @@ test('W114 60 to 180 seconds: added sound, edited sound, speed and ramps are exa
   for(const x of [plan,out]){assert.equal(x.exactOnly92,true);assert.equal(x.stream54,true);}
   assert.equal(!!out.audioMix,m.hasAudioEdits(p));assert.ok(out.duration>60&&out.duration<=180);
  }
- assert.throws(()=>m.longSequenceExportPlan54(song(video(181))),/180s/);
+ assert.equal(m.longSequenceExportPlan54(song(video(181))).exactOnly92,true);assert.throws(()=>m.longSequenceExportPlan54(song(video(601))),/600s/);
 });
 test('W114 the reasons name what to do, and an old browser is told why',async()=>{
  const script=await readFile(new URL('../../web/video-studio.mjs',import.meta.url),'utf8'),ctx={$:()=>null,editorCore:m};

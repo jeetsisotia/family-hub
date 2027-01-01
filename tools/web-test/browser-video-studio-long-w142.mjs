@@ -1,5 +1,5 @@
 // W142: a video of more than three minutes. Saved by the exact renderer, piece by
-// piece; the last second is as exact as the first. With added sound it says why not.
+// piece; the last second is as exact as the first. Then with a song, whose mix is made in pieces.
 import {createServer} from 'node:http';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {spawnSync} from 'node:child_process';
@@ -17,6 +17,9 @@ run('ffmpeg',['-nostdin','-loglevel','error','-y','-f','lavfi','-i',`color=black
 const numbers=file=>{const raw=run('ffmpeg',['-nostdin','-loglevel','error','-i',file,'-vf','scale=16:1:flags=area,format=gray','-fps_mode','passthrough','-f','rawvideo','-']),out=[];for(let i=0;i+16<=raw.length;i+=16)out.push([...raw.subarray(i,i+16)].reduce((n,v,k)=>n+(v>125?2**k:0),0));return out;};
 // How late the click of every full second is, in milliseconds.
 const clicks=file=>{const raw=run('ffmpeg',['-nostdin','-loglevel','error','-i',file,'-map','0:a','-ac','1','-ar','48000','-f','f32le','-']),pcm=new Float32Array(raw.buffer.slice(raw.byteOffset,raw.byteOffset+(raw.byteLength&~3))),out=[];for(let s=1;s<SECONDS;s++){const from=s*48000-4800,level=[];for(let i=0;i<9600-96;i+=12){let a=0,b=0;for(let k=0;k<96;k++){const v=pcm[from+i+k]??0,w=2*Math.PI*1500*k/48000;a+=v*Math.cos(w);b+=v*Math.sin(w);}level.push(Math.hypot(a,b));}const top=Math.max(...level);out.push((level.findIndex(v=>v>top*.5)*12+48-4800)/48);}return {seconds:pcm.length/48000,out};};
+// Strength of one pitch in every tenth of a second, but for the first and last second.
+const tone=(file,hz)=>{const raw=run('ffmpeg',['-nostdin','-loglevel','error','-i',file,'-map','0:a','-ac','1','-ar','48000','-f','f32le','-']),pcm=new Float32Array(raw.buffer.slice(raw.byteOffset,raw.byteOffset+(raw.byteLength&~3))),out=[];for(let at=48000+2400;at+4800<(SECONDS-1)*48000;at+=4800){let a=0,b=0;for(let i=0;i<4800;i++){const w=2*Math.PI*hz*i/48000;a+=pcm[at+i]*Math.cos(w);b+=pcm[at+i]*Math.sin(w);}out.push(2*Math.hypot(a,b)/4800);}return out;};
+run('ffmpeg',['-nostdin','-loglevel','error','-y','-f','lavfi','-i','sine=3000:r=44100:d='+(SECONDS+5),'-af','volume=2','-ac','2','-c:a','libmp3lame',f('song.mp3')]);
 try{
  await new Promise((ok,no)=>{server.once('error',no);server.listen(0,'127.0.0.1',ok);});const url='http://127.0.0.1:'+server.address().port+'/video-studio.html?studio=new',before=clicks(f('long.mp4'));
  for(const [name,engine] of selectedEngines([['Chromium',chromium],['WebKit',webkit]])){const browser=await engine.launch({headless:process.env.VIDEO_NATIVE_HEADED!=='1'});let step='open';
@@ -26,15 +29,16 @@ try{
    await page.evaluate(()=>{const e=document.querySelector('#exportProfile');e.value='compact';e.dispatchEvent(new Event('change',{bubbles:true}));});await page.locator('#openExport91').click();step='offered';
    const off=await page.waitForFunction(()=>!document.querySelector('#export').disabled,null,{timeout:6000}).then(()=>'',()=>page.locator('#exportHint').textContent());
    if(name==='WebKit'&&process.platform==='linux'){assert.match(off,/format is unavailable|exact rendering|private storage/);console.log('INFO WebKit on Linux says why it cannot save: '+off);}
-   else{assert.equal(off,'');step='save';const from=Date.now();await page.locator('#export').click();
+   else for(const song of [false,true]){assert.equal(off,'');step=song?'save with a song':'save';
+    if(song){await page.locator('#audioFiles').setInputFiles(f('song.mp3'));await page.waitForFunction(()=>document.querySelector('#result').hidden&&!document.querySelector('#export').disabled).catch(async()=>{throw Error('not ready: '+await page.locator('#status').textContent()+' / '+await page.locator('#exportHint').textContent());});await page.waitForTimeout(500);}
+    const from=Date.now();await page.locator('#export').click();
     const end=await page.waitForFunction(()=>!document.querySelector('#result').hidden?'saved':/No file was saved|failed/i.test(document.querySelector('#status').textContent)?document.querySelector('#status').textContent:null,null,{timeout:270000}).then(x=>x.jsonValue(),async()=>'not finished: '+await page.locator('#status').textContent());assert.equal(end,'saved');const took=Math.round((Date.now()-from)/1000);
-    const [got]=await Promise.all([page.waitForEvent('download'),page.locator('#download').click()]),file=f(name+'.'+got.suggestedFilename().split('.').pop());await got.saveAs(file);step='file';
+    const [got]=await Promise.all([page.waitForEvent('download'),page.locator('#download').click()]),file=f(name+song+'.'+got.suggestedFilename().split('.').pop());await got.saveAs(file);step+=' file';
     const info=JSON.parse(run('ffprobe',['-v','error','-show_entries','stream=codec_name,codec_type:format=duration','-of','json',file]));assert.ok(Math.abs(Number(info.format.duration)-SECONDS)<.1,'lasts '+info.format.duration);
     const shown=numbers(file),wrong=shown.map((n,i)=>Math.abs(n-i)).filter(d=>d>1).length;assert.equal(shown.length,SECONDS*30,'pictures');assert.equal(wrong,0,wrong+' pictures of another moment');
-    const after=clicks(file),late=after.out.map((v,i)=>v-before.out[i]),most=Math.max(...late.map(Math.abs));console.log('INFO',name,info.streams.map(s=>s.codec_name).join(' and '),SECONDS+' s saved in '+took+' s;',shown.length,'pictures, sound at most',most.toFixed(1),'ms away, at the end',late.at(-1).toFixed(1),'ms');assert.ok(most<=34,'sound is '+most+' ms away');}
-   // With an edited sound the limit stays at three minutes, and the page says so.
-   step='edited sound';await page.evaluate(()=>{const e=document.querySelector('#clipFadeIn');e.value='1';for(const t of ['input','change'])e.dispatchEvent(new Event(t,{bubbles:true}));document.querySelector('#clipApplyAudio')?.click();});
-   await page.waitForFunction(()=>document.querySelector('#export').disabled,null,{timeout:6000});const why=await page.locator('#exportHint').textContent();console.log('INFO',name,'edited sound: '+why);if(!off)assert.match(why,/up to 3 minutes/);
+    const after=clicks(file),late=after.out.map((v,i)=>v-before.out[i]),most=Math.max(...late.map(Math.abs));console.log('INFO',name,info.streams.map(s=>s.codec_name).join(' and '),SECONDS+' s saved in '+took+' s;',shown.length,'pictures, sound at most',most.toFixed(1),'ms away, at the end',late.at(-1).toFixed(1),'ms');assert.ok(most<=34,'sound is '+most+' ms away');
+     // The song is as loud in every second, also where two pieces meet, and has no gap in between.
+     const level=tone(file,3000);console.log('INFO',name,song?'with':'without','a song: its level',Math.min(...level).toFixed(3),'to',Math.max(...level).toFixed(3));if(song)assert.ok(Math.min(...level)>.8*Math.max(...level)&&Math.max(...level)>.02,'the song: '+level.map(v=>v.toFixed(2)).join(' '));else assert.ok(Math.max(...level)<.01);}
    assert.deepEqual(errors,[]);console.log('PASS '+name+' over three minutes');
   }catch(e){failed++;console.error('FAIL '+name+' '+step+' '+String(e.message).slice(0,900));}finally{await browser.close();}}
 }finally{server.close();await rm(temp,{recursive:true,force:true});}

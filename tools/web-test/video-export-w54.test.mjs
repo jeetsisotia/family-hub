@@ -63,8 +63,7 @@ test('long mode admits 10-minute native sequences, over 3 minutes exact only, wh
   const plan=core.longSequenceExportPlan54(p);assert.equal(plan.duration,180);assert.equal(plan.stream54,true);
   for(const end of [181,600]){const long=core.longSequenceExportPlan54(core.editClip(p,'clip',{end}));assert.equal(long.duration,end);assert.equal(long.exactOnly92,true,'over 3 minutes never recorded live');assert.equal(long.audioMix,undefined);}
   assert.throws(()=>core.longSequenceExportPlan54(core.editClip(p,'clip',{end:601})),/600s/);
-  // A mix is held in memory as a whole.
-  assert.throws(()=>core.longSequenceExportPlan54(core.editClipAudio(core.editClip(p,'clip',{end:181}),'clip',{fadeIn:1})),/180s/);
+  const mixed=core.longSequenceExportPlan54(core.editClipAudio(core.editClip(p,'clip',{end:600}),'clip',{fadeIn:1}));assert.equal(mixed.exactOnly92,true);assert.equal(mixed.audioMix.length,1);
   assert.equal(plan.exactOnly92,undefined,'untouched sound may still be recorded live');
   const settings={profile:'standard',format:'webm',fps:30,bitrate:8e6,audioBitrate:128000,mode:'encode',encoder:'auto'};
   assert.equal(core.advancedExportPlan51(p,plan,settings).stream54,true);
