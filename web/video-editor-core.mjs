@@ -296,7 +296,7 @@ export function moveVisualLayer(p,clipId,id,delta){
   [layers[i],layers[i+delta]]=[layers[i+delta],layers[i]];return setLayers(p,clipId,layers);
 }
 export function activeVisualLayers(clip,time){
-  return (clip.visualLayers??[]).filter(l=>l.visible&&(l.path131||l.opacity>0)&&time>=l.start&&time<l.end);
+  return (clip.visualLayers??[]).filter(l=>l.visible&&(l.path131||l.hide135||l.opacity>0)&&time>=l.start&&time<l.end);
 }
 // The moment of a moving layer's own video that is shown at a clip's source time, or null.
 export function movingLayerTime95(layer,time){
@@ -328,7 +328,7 @@ export function hitVisualLayer(clip,time,width,height,point){
   if(clip.effects42?.composite58?.overlayOpacity===0)return null;
   const shown=clip.effects42?trackedEffectsClip(clip,time,clip.source.width,clip.source.height,width,height):clip;
   for(const layer of activeVisualLayers(shown,time).reverse()){
-    const animated=animatedVisualLayer(layer,time,clipSpeed(clip));if(animated.opacity<=0)continue;
+    const animated=animatedVisualLayer(layer,time,clipSpeed(clip));if(animated.opacity<=0&&!layer.hide135)continue;
     const g=visualLayerGeometry(animated,width,height),dx=point.x*width-g.x,dy=point.y*height-g.y;
     const x=dx*Math.cos(g.radians)+dy*Math.sin(g.radians),y=-dx*Math.sin(g.radians)+dy*Math.cos(g.radians);
     if(Math.abs(x)<=g.width/2&&Math.abs(y)<=g.height/2)return clip.visualLayers.find(l=>l.id===layer.id);
@@ -2365,7 +2365,7 @@ export function trackDiagnostic58(c,time,w,h,outW,outH){
   for(const [kind,id,list] of [['text',track.textId,c.textCues],['overlay',track.layerId,c.visualLayers]]){
     if(id===null)continue;
     const target=list?.find(q=>q.id===id);
-    targets.push({kind,status:!target?'missing':time<target.start||time>=target.end||target.visible===false||target.opacity===0||kind==='overlay'&&c.effects42?.composite58?.overlayOpacity===0?'inactive':'active'});
+    targets.push({kind,status:!target?'missing':time<target.start||time>=target.end||target.visible===false||target.opacity===0&&!target.hide135||kind==='overlay'&&c.effects42?.composite58?.overlayOpacity===0?'inactive':'active'});
   }
   if(track.mask)targets.push({kind:'mask',status:'active'});
   return {mode,gap,first:first.time,last:last.time,count:points.length,targets,...effectTrackMapping58(c,time,w,h,outW,outH)};

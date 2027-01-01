@@ -648,9 +648,9 @@ function drawVisualLayers(ctx,width,height,clip,time,opacityFactor=1){
     const size=moving?editorCore.movingLayerFrameSize(layer.source):layer.source;
     if(!bitmap||!live&&(bitmap.width!==size.width||bitmap.height!==size.height))throw new Error('A visual overlay source is missing. Relink the original media.');
     const animated=layer.motion||layer.path131?editorCore.animatedVisualLayer(layer,t,clipSpeed(clip)):layer;
-    if(animated.opacity<=0)continue;
+    if(animated.opacity<=0&&!layer.hide135)continue;
     const g=editorCore.visualLayerGeometry(animated,width,height);
-    // A hidden area is never half transparent: it covers, or its overlay is not there.
+    // A hidden area covers fully as long as its overlay is there, whatever its opacity says.
     if(layer.hide135){editorCore.drawHide135(ctx,g,layer.hide135,layer.frame129,width,height);continue;}
     if(opacityFactor<=0)continue;
     ctx.save();
@@ -4235,7 +4235,7 @@ const FRAME_FIELDS129={overlayLeft129:['left',100],overlayRight129:['right',100]
 let frameDraft129=null;
 function showFrame129(layer){
   // What covers something is chosen in its own words; crop and shape serve it as well.
-  if(layer?.id&&$('hideLook135')){$('hideLook135').value=layer.hide135??'';$('hideField135').hidden=!layer.hide135;}
+  if(layer?.id&&$('hideLook135')){$('hideLook135').value=layer.hide135??'';$('hideField135').hidden=$('hideNote135').hidden=!layer.hide135;for(const id of ['visualLayerOpacity','overlayFade131'])$(id).closest('label').hidden=!!layer.hide135;}
   const f=layer?.frame129??editorCore.FRAME129;if(!f||!$('overlayShape129'))return;$('overlayShape129').value=f.shape;$('overlayColor129').value=f.color;
   for(const [id,[key,by]] of Object.entries(FRAME_FIELDS129)){$(id).value=String(Math.round(f[key]*by));$(id+'Value').textContent=(by===1000?(f[key]*100).toFixed(1):Math.round(f[key]*100))+'%';}
 }
