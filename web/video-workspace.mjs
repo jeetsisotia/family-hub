@@ -197,12 +197,15 @@ function wholeCards(editor){
     for(const b of joins.children){b.setAttribute('aria-pressed',String(v.dissolve>0&&b.dataset.style119===v.style));b.disabled=off||p.clips.length<2;}
     for(const n of notes){n.hidden=!v.own;n.textContent=v.own+(v.own===1?' clip keeps':' clips keep')+' its own setting because it was changed in Edit.';}
     // Each tile shows this look on the selected clip's own picture.
-    const now=(document.querySelector('#visualTrack .visual-clip[aria-pressed=true]')??document.querySelector('#visualTrack .visual-clip'))?.style.backgroundImage.match(/url\("?([^")]+)/)?.[1]??'';
+    const now=clipArt141();
     if(!now||now===art)return;art=now;const image=new Image();image.onload=()=>{if(now!==art)return;for(const b of tiles.children){const c=b.firstChild,x=c.getContext('2d',{willReadFrequently:true}),k=Math.max(c.width/image.width,c.height/image.height);
       x.drawImage(image,(c.width-image.width*k)/2,(c.height-image.height*k)/2,image.width*k,image.height*k);const d=x.getImageData(0,0,c.width,c.height);applyColor47Pixels(d.data,{...COLOR47_DEFAULT,look:b.dataset.look});x.putImageData(d,0,0);}};image.src=now;
   }
   return {parts,paint};
 }
+// One picture of the chosen clip (or the first). The timeline itself shows a strip of
+// several, and the middle of a strip is the seam between two of them.
+function clipArt141(chosen=true){return ((chosen&&document.querySelector('#visualTrack .visual-clip[aria-pressed=true]'))||document.querySelector('#visualTrack .visual-clip'))?.getAttribute('data-picture141')??'';}
 // The timeline picture has black bars beside a tall video; a tile leaves them out.
 function tileArt(x,image,source){
   const c=x.canvas,r=source?.width>0&&source?.height>0?source.width/source.height:image.width/image.height,w=Math.min(image.width,image.height*r),h=Math.min(image.height,image.width/r),k=Math.max(c.width/w,c.height/h);
@@ -229,7 +232,7 @@ function effectCard(editor){
     for(const b of tiles.children){b.hidden=!!b.dataset.effect&&kind!=='all'&&b.dataset.kind!==kind;b.disabled=blocked;b.setAttribute('aria-pressed',String(b.dataset.effect===(now?.id??'')));}
     range.disabled=blocked||!now;if(document.activeElement!==range||!range.matches(':active'))range.value=String(Math.round((now?.amount??.5)*100));out.textContent=now?range.value+'%':'–';
     all.hidden=(editor?.project().clips.length??0)<2;all.disabled=blocked;
-    const from=(document.querySelector('#visualTrack .visual-clip[aria-pressed=true]')??document.querySelector('#visualTrack .visual-clip'))?.style.backgroundImage.match(/url\("?([^")]+)/)?.[1]??'';
+    const from=clipArt141();
     if(!from||from===art)return;art=from;const picture=new Image();picture.onload=()=>{if(from===art){image=picture;draw();}};picture.onerror=()=>{if(from===art)art='';};picture.src=from;
   }
   return {card,paint};
@@ -338,7 +341,7 @@ function templateCard(editor){
     for(const b of tiles.children){b.hidden=kind!=='all'&&template127(b.dataset.template).kind!==kind;b.disabled=none;b.setAttribute('aria-pressed',String(b.dataset.template===now));}clear.hidden=!now;
     // Undo or another project brings its own words along.
     if(p&&p!==own){own=p;const w=templateWords127(p);if(now||w.title||w.end)for(const [i,v] of [[title,w.title],[end,w.end]])if(document.activeElement!==i&&(v||now))i.value=v;}
-    const from=document.querySelector('#visualTrack .visual-clip')?.style.backgroundImage.match(/url\("?([^")]+)/)?.[1]??'';if(!from||from===art)return;art=from;const picture=new Image();picture.onload=()=>{if(from===art){image=picture;draw();}};picture.onerror=()=>{if(from===art)art='';};picture.src=from;
+    const from=clipArt141(false);if(!from||from===art)return;art=from;const picture=new Image();picture.onload=()=>{if(from===art){image=picture;draw();}};picture.onerror=()=>{if(from===art)art='';};picture.src=from;
   }
   return {card,paint};
 }
@@ -383,7 +386,7 @@ function presetCard(editor){
     for(const b of tiles.children){b.setAttribute('aria-pressed',String(b.dataset.preset?b.dataset.preset===now?.id:untouched));b.disabled=blocked;}
     range.disabled=blocked||!now;if(document.activeElement!==range||!now)range.value=String(now?.strength??100);out.textContent=now?range.value+'%':'–';
     all.hidden=(editor?.project().clips.length??0)<2;all.disabled=blocked;
-    const from=(document.querySelector('#visualTrack .visual-clip[aria-pressed=true]')??document.querySelector('#visualTrack .visual-clip'))?.style.backgroundImage.match(/url\("?([^")]+)/)?.[1]??'';
+    const from=clipArt141();
     if(!from){art='';return;}if(from===art)return;art=from;const picture=new Image();picture.onload=()=>{if(from===art){image=picture;draw();}};picture.onerror=()=>{if(from===art)art='';};picture.src=from;
   }
   return {card,paint,name:()=>{const c=clip(),p=presetOf112(c?.grade);return p?p.name:GRADE_KEYS112.some(k=>c?.grade?.[k])?'Own values':'None';}};
@@ -644,7 +647,7 @@ export function startWorkspace91(editor){
     chips.hidden=needs||single||names.length<2;empty.hidden=!needs;if(needs)empty.textContent='Add a video first. Then these tools work here.';
     quick.hidden=none||!trim;launch.hidden=quick134.hidden=mark134.hidden=tab!=='more';if(tab!=='more')marking134=false;paint134();start124.hidden=tab!=='menu'||!editor?.home;card91.hidden=none||!trim;
     scope.hidden=none||!['clipfx','effects','sticker'].includes(tab);scope.textContent=['Looks','Fades & transitions'].includes(chosen?.name)?'Whole video':'This clip only';
-    if(!card91.hidden){const b=all[Math.max(0,at)],art=document.querySelector('#visualTrack .visual-clip[aria-pressed=true]');cardArt.style.backgroundImage=art?.style.backgroundImage??'';
+    if(!card91.hidden){const b=all[Math.max(0,at)],art=clipArt141();cardArt.style.backgroundImage=art?'url("'+art+'")':'';
       cardText.replaceChildren(make('b',{textContent:'Clip '+(Math.max(0,at)+1)+' of '+all.length}),make('span',{textContent:b.querySelector('.clip-range')?.textContent??''}));
       $('clipPrev91').disabled=at<1;$('clipNext91').disabled=at<0||at>=all.length-1;}
     name121.textContent=tab==='edit'&&chosen&&!trim?chosen.name:TITLES121[tab]??'';

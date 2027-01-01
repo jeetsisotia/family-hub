@@ -2497,10 +2497,10 @@ function centerVisualTime(ui,t,time,onlyOutside=false){
 function applyVisualThumbnail(button,entry){
   if(entry?.image){
     button.style.backgroundImage='linear-gradient(transparent,var(--clip-shade98,rgba(10,8,17,.85))),url("'+(entry.strip||entry.image)+'")';
-    button.setAttribute('data-thumbnail','true');if(entry.strip)button.setAttribute('data-strip98','true');else button.removeAttribute('data-strip98');
+    button.setAttribute('data-thumbnail','true');button.setAttribute('data-picture141',entry.image);if(entry.strip)button.setAttribute('data-strip98','true');else button.removeAttribute('data-strip98');
   }else{
     if(button.style.backgroundImage)button.style.backgroundImage='';
-    button.removeAttribute('data-thumbnail');button.removeAttribute('data-strip98');
+    button.removeAttribute('data-thumbnail');button.removeAttribute('data-strip98');button.removeAttribute('data-picture141');
   }
 }
 const stripKey98=x=>x.tiles+'/'+x.times.join(',');
