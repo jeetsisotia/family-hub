@@ -2495,6 +2495,67 @@ def icon_shortcuts(c):
     c.snap("opened"); c.step("each entry opens the app")
 
 
+def fuel_log(c):
+    """Two full tanks give the mileage; a meter that goes back is refused; an entry can be removed. Kept in the vehicle's own record."""
+    now = int(time.time() * 1000); path = f"users/{UID}/items/qa_car"
+    def fuel():
+        car = next((d for d in c.db("items", "private") if d["_id"] == "qa_car"), {})
+        return {k: {a: next(iter(b.values())) for a, b in v["mapValue"]["fields"].items()} for k, v in ((car.get("fuel") or {}).get("fields") or {}).items()}
+    def add(amount, paid, km):
+        c.launch("vehicles", extra=AUTH + LIVE_MODULES); s, hits = c.find_scrolling("QA car", swipes=4)
+        if not hits:
+            raise Fail("the vehicle is not on the fuel card", s)
+        y = c.screen().center(hits[-1])[1]
+        buttons = sorted(c.screen().find("Add fuel", True), key=lambda n: abs(c.screen().center(n)[1] - y))
+        if not buttons:
+            raise Fail("no Add fuel button", c.screen())
+        x, y = c.screen().center(buttons[0]); adb("shell", "input", "tap", str(x), str(y)); time.sleep(2); c.expect("Add fuel: QA car", wait=5)
+        c.fill("How much (L)", amount); c.fill("Paid (₹)", paid); c.fill("Meter reading (km)", km); c.tap("Save", exact=True, wait=3)
+    try:
+        if c.rest("PATCH", path, {"type": "vehicle", "title": "QA car", "category": "Car", "isDeleted": False, "createdByUid": UID, "createdAt": now, "updatedAt": now,
+                                  "fuel": {"first": {"at": now - 20 * 86400000, "qty": 30.0, "inr": 3000.0, "km": 1000.0, "full": True, "missed": False}}}) != 200:
+            raise Fail("harness: could not seed the vehicle")
+        add("25", "2500", "900"); c.expect("The meter was already at 1,000 km before this day.", wait=5)
+        if len(fuel()) != 1:
+            raise Fail("a meter that went back was saved")
+        c.step("a meter going back is refused"); c.tap("Cancel", exact=True)
+        add("25", "2500", "1500"); wait_until(lambda: len(fuel()) == 2, 20, "the fuel was not saved exactly once", c)
+        new = next(v for k, v in fuel().items() if k != "first")
+        if float(new.get("qty", 0)) != 25 or float(new.get("inr", 0)) != 2500 or float(new.get("km", 0)) != 1500 or new.get("full") is not True:
+            raise Fail(f"saved something else than was typed: {new}")
+        c.expect("20.0 km/L · last 20.0", wait=8); c.snap("mileage"); c.step("500 km on 25 litres is shown as 20.0 km/L")
+        s = c.screen(); x, y = s.center(s.find("20.0 km/L · last 20.0")[0]); adb("shell", "input", "tap", str(x), str(y)); time.sleep(2)
+        s, hits = c.find_scrolling(r".*25\.0 L.*1,500 km.*", swipes=4)
+        if not hits or not c.screen().find("Running cost: ₹5.0 a km"):
+            raise Fail("the entry or the running cost is not shown", c.screen())
+        c.tap(hits[0]["text"], exact=True, wait=2); c.tap_scrolling("Remove this entry", wait=1); c.tap("Tap again to remove it", exact=True, wait=2)
+        wait_until(lambda: list(fuel()) == ["first"], 20, "the entry was not removed", c); c.step("removed after a second tap")
+    finally:
+        c.rest("DELETE", path)
+
+
+def focus_timer(c):
+    """A focus stretch rings with the app closed, counts once, and pausing holds the time."""
+    import datetime
+    day = datetime.date.fromisoformat(adb("shell", "date", "+%Y-%m-%d").strip()) + datetime.timedelta(days=1)
+    try:
+        _clock(f"{day} 10:00:00"); adb("shell", "cmd", "appops", "set", PKG, "SCHEDULE_EXACT_ALARM", "allow")
+        c.launch("planner", extra=AUTH); c.tap_scrolling("15 min", wait=1); c.tap_scrolling("Start 15 minutes of focus", wait=2)
+        c.tap_scrolling("Pause", wait=2); c.expect("Focus, paused", wait=5); c.tap("Go on", exact=True, wait=1); c.expect("Pause", wait=5); c.snap("running")
+        adb("shell", "input", "keyevent", "KEYCODE_HOME"); time.sleep(2); adb("shell", "am", "kill", PKG)
+        if _notif_present("Focus time is over"):
+            raise Fail("it rang before its time")
+        _clock(f"{day} 10:16:00")
+        wait_until(lambda: _notif_present("Focus time is over"), 120, "the end of the focus time did not ring with the app closed", c)
+        c.step("rang with the app closed")
+        c.launch("planner", extra=AUTH); s, hits = c.find_scrolling("Today: 15 min of focus, 1 finished", swipes=5)
+        if not hits:
+            raise Fail("the finished stretch is not counted once", s)
+        c.step("counted once"); c.snap("counted")
+    finally:
+        _clock()
+
+
 def workout_log_form(c):
     """A workout written by hand: saved once, private, and its minutes added to this week's active minutes."""
     mine = lambda: [d for d in c.db("items") if d.get("type") == "workout" and d.get("notes") == "QA hand written"]
@@ -3054,6 +3115,7 @@ FIXTURES = [
     ("fixture_food_by_hand", "Health", food_by_hand),
     ("fixture_repeat_edit", "Life", repeat_edit),
     ("fixture_icon_shortcuts", "Life", icon_shortcuts),
+    ("fixture_fuel_log", "Life", fuel_log),
     ("fixture_workout_log", "Health", workout_log_form),
     ("fixture_appointment", "Health", appointment_form),
     ("fixture_vital_typo", "Health", vital_typo),
@@ -3067,6 +3129,7 @@ FIXTURES = [
     ("fixture_restore_same", "Life", restore_fixture("same")),
     ("fixture_restore_same_v4", "Life", restore_fixture("same_v4")),
     ("fixture_restore_other_family", "Life", restore_fixture("other")),
+    ("fixture_focus_timer", "Life", focus_timer),                     # moves the clock and puts it back
     ("fixture_repeat_alarm", "Life", repeat_alarm),                   # moves the emulator's clock and puts it back
     ("fixture_break_reminder", "Health", break_reminder_arrives),      # last: it moves the emulator's clock
 ]

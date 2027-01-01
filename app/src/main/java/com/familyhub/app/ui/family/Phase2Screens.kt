@@ -66,7 +66,8 @@ fun ModuleOverview(route: String, env: AppEnv) {
         "calendar" -> CalendarOverview(env)
         "birthdays" -> BirthdaysFromCalendar(env)
         "subscriptions" -> SubscriptionsOverview(env)
-        "maintenance", "vehicles" -> ServiceOverview(env, route)
+        "maintenance" -> ServiceOverview(env, route)
+        "vehicles" -> Column { ServiceOverview(env, route); FuelOverview(env) }
         "goals" -> GoalsOverview(env)
         "challenges" -> ChallengesOverview(env)
     }
