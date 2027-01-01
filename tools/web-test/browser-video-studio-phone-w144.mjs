@@ -42,8 +42,13 @@ try{
      window.requestAnimationFrame=ask;if(draw)gl.drawArrays=draw;if(!player.paused)document.querySelector('#play').click();return rows.map(r=>({...r,ms:r.ms.sort((a,b)=>a-b)}));});
     console.log('INFO',name,label,rows.map(r=>r.size+' px by the '+r.by+', '+r.ms.length+' pictures, middle '+r.ms[r.ms.length>>1].toFixed(1)+' ms, longest '+r.ms.at(-1).toFixed(1)).join(' | '));return rows;};
    const played=await sizes(page,'playing with a filter:');assert.ok(played.length,'pictures were drawn while playing');
-   // A slow machine may step down afterwards, but it starts large.
-   assert.ok(played[0].size>=640,'the first playing picture is small: '+played[0].size);await ready(page);
+   // Where the page can reach a graphics chip it must be used, and the first picture is
+   // large; a slow machine may step down afterwards. Without one it stays as it was: 480.
+   const chip=await page.evaluate(()=>{const gl=document.createElement('canvas').getContext('webgl');if(!gl)return null;const info=gl.getExtension('WEBGL_debug_renderer_info');return {precision:gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER,gl.HIGH_FLOAT)?.precision??0,name:String(gl.getParameter(info?info.UNMASKED_RENDERER_WEBGL:gl.RENDERER))};});
+   console.log('INFO',name,'graphics chip:',JSON.stringify(chip));
+   if(chip?.precision>=23){assert.equal(played[0].by,'chip');assert.ok(played[0].size>=640,'the first playing picture is small: '+played[0].size);}
+   else assert.ok(played[0].size>=480,'smaller than before: '+played[0].size);
+   await ready(page);
    step='take it back';await reset.click();await page.waitForFunction(()=>/Filter reset on this clip/.test(document.querySelector('#status').textContent));assert.equal(await reset.isDisabled(),true);assert.equal(await page.locator('#presets112 .tiles93 button').first().getAttribute('aria-pressed'),'true');
    await page.locator('#undo').click();await ready(page);await page.waitForFunction(()=>!document.querySelector('#reset144').disabled);
    step='reset sliders';await tool(page,'adjust');await reset.click();await page.waitForFunction(()=>/Light and colour reset/.test(document.querySelector('#status').textContent));assert.equal(await page.locator('#brightness').inputValue(),'0');
