@@ -59,8 +59,10 @@ try{
          await page.waitForFunction(()=>/Draft restored/.test(document.querySelector('#draftStatus').textContent)&&!document.querySelector('#editor').disabled);
          // 2. A native service-worker update that never settles must release the controls and leave the project alone.
          await page.locator('#offlinePanel69 > summary').click();await page.waitForFunction(()=>!document.querySelector('#offlinePrepare69').disabled);
+         // The page asks once by itself since W144; the tap has to ask exactly once more.
+         const asked=await page.evaluate(()=>window.__updates??0);assert.ok(asked<=1,'asked by itself '+asked);
          await page.locator('#offlinePrepare69').click();
-         await page.waitForFunction(()=>window.__updates===1&&!document.querySelector('#offlinePrepare69').disabled&&/Could not check for/.test(document.querySelector('#offlineStatus69').textContent));
+         await page.waitForFunction(n=>window.__updates===n+1&&!document.querySelector('#offlinePrepare69').disabled&&/Could not check for/.test(document.querySelector('#offlineStatus69').textContent),asked);
          assert.equal(await page.locator('#clips li').count(),1);
          // 3. Unsupported exports say why and what to do, and offer no export.
          await page.locator('#export51Controls > summary').click();
