@@ -2722,8 +2722,8 @@ def own_plan(c):
                   "gymSets": sets, "volumeKg": 574.0, "isDeleted": False, "createdByUid": UID, "createdAt": now}) != 200:
             raise Fail("harness: could not seed the past workout")
         c.launch("gym", extra=AUTH + LIVE_MODULES); c.tap("Plans", exact=True); c.tap_scrolling("New plan", wait=2)
-        c.expect("Give the plan a name."); c.fill("Plan name", "QA legs"); adb("shell", "input", "keyevent", "KEYCODE_ESCAPE")
-        c.tap_scrolling("Add exercise", wait=2); c.tap_scrolling("Squat", wait=2); c.fill("Sets and reps", "4x6"); adb("shell", "input", "keyevent", "KEYCODE_ESCAPE")
+        c.expect("Give the plan a name."); c.fill("Plan name", "QA legs")
+        c.tap_scrolling("Add exercise", wait=2); c.tap_scrolling("Squat", wait=2); c.fill("Sets and reps", "4x6")
         c.tap_scrolling("Save plan", wait=2)
         wait_until(lambda: len(mine()) == 1, 20, "the plan was not saved", c)
         one = mine()[0]
