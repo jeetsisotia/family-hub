@@ -2982,7 +2982,10 @@ def emoji_keyboard(c):
         if s.has("🍇🍇") or any(n["cls"] == "EditText" and "🍇" in n["text"] for n in s.nodes) or not any(n["cls"] == "EditText" and "😀" in n["text"] for n in s.nodes):
             raise Fail("one tap on delete should take the grapes and leave the smile", s)
         c.step("picked from two groups; one tap deleted one whole emoji")
-        c.fill("Search emoji", "pizza"); c.tap("pizza", exact=True, wait=1); c.snap("search")
+        c.fill("Search emoji", "pizza"); s = c.screen()
+        key = [n for n in s.nodes if n["desc"] == "pizza" and n["cls"] != "EditText"]      # the key, not the word in the search box
+        if not key: raise Fail("searching for pizza does not show the pizza", s)
+        x, y = s.center(key[0]); adb("shell", "input", "tap", str(x), str(y)); time.sleep(1); c.expect("😀🍕"); c.snap("search")
         c.tap("Send", exact=True, wait=3)
         sent = lambda: [d.get("text") for d in mine() if d["_id"] not in before]
         wait_until(lambda: sent() == ["😀🍕"], 20, "the message should be the smile and the pizza", c); c.step("sent exactly what was picked")
@@ -3033,7 +3036,9 @@ def sleep_times(c):
             raise Fail("the sleep times are not shown", s)
         c.tap_scrolling("Show the days", swipes=6, wait=2)
         c.expect("Start: usually about 23:50, between 23:30 and 00:10 (40 min apart)"); c.expect("End: usually about 06:45, between 06:30 and 07:00 (30 min apart)")
-        c.expect("23:30 to 06:30"); c.expect("Recorded on 3 of 14 days."); c.snap("sleep times"); c.step("usual times across midnight; the day without times is not counted")
+        c.expect("23:30 to 06:30")
+        if not c.find_scrolling(r".*Recorded on 3 of 14 days\.", swipes=3)[1]: raise Fail("the number of recorded days is not named", c.screen())
+        c.snap("sleep times"); c.step("usual times across midnight; the day without times is not counted")
     finally:
         adb("shell", "am", "force-stop", PKG)
         put(before) if before.lstrip().startswith("<?xml") else adb("shell", "run-as", PKG, "rm", "-f", name)
