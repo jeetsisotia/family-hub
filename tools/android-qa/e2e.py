@@ -164,6 +164,8 @@ class Ctx:
                     return {"timestampValue": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(v["ts"] / 1000))}
                 if isinstance(v, list):
                     return {"arrayValue": {"values": [enc(x) for x in v]}}
+                if isinstance(v, dict):
+                    return {"mapValue": {"fields": {k: enc(x) for k, x in v.items()}}}
                 if isinstance(v, bool): return {"booleanValue": v}
                 if isinstance(v, int): return {"integerValue": str(v)}
                 if isinstance(v, float): return {"doubleValue": v}
@@ -1714,6 +1716,76 @@ def h2_taken(c):
         raise Fail("H2: replaying Taken changed the stock or recorded dose")
 
 
+
+H2_VIEW_FAMILY = "qa-view-only-family"
+
+
+def dose_view_only(c):
+    """A member who may only view Health cannot mark a family medicine: no buttons in Health, and Taken on a reminder saves nothing.
+    Without a connection the phone must not show it as taken either. With Edit the same taps work."""
+    # Health lists only the person's own medicines, so this one is kept for the family but is theirs.
+    now, row = int(time.time() * 1000), f"families/{FAMILY}/items/qa_view_row"
+    try:
+        if c.rest("PATCH", row, {"type": "medicine", "title": "QA Family Med", "times": "08:00", "doseQty": "1", "status": "Active", "memberName": "Demo User",
+                                 "isDeleted": False, "updatedAt": now, "createdAt": now, "createdByUid": UID}) != 200:
+            raise Fail("harness: could not seed the family medicine")
+        for route, wanted in (("health_hub", True), ("viewhealth:health_hub", False)):
+            c.launch(route, extra=AUTH + LIVE_MODULES)
+            s, hits = c.find_scrolling("QA Family Med", swipes=20)
+            if not hits:
+                raise Fail("harness: the family medicine is not in Health", s)
+            for _ in range(4):      # a row cut off at the bottom edge shows no buttons for anyone: bring the whole row up first
+                if hits and hits[0]["b"][3] < 1800:
+                    break
+                adb("shell", "input", "swipe", "540", "1500", "540", "1000", "600"); time.sleep(1)
+                s = c.screen(); hits = [n for n in s.nodes if n["text"] == "QA Family Med"]
+            if not hits or not any(n["text"].startswith("08:00") and 0 <= n["b"][1] - hits[0]["b"][1] < 200 for n in s.nodes):
+                raise Fail("harness: the medicine's row is not completely on the screen", s)
+            top, bottom = hits[0]["b"][1], hits[0]["b"][3]
+            beside = [n for n in s.find("Skip", True) if n["b"][1] < bottom + 60 and n["b"][3] > top - 60]
+            c.snap(f"medicines today, {route}")
+            c.step(f"{route}: Skip beside the family medicine: {bool(beside)}")
+            if bool(beside) != wanted:
+                raise Fail("Skip must show beside a family medicine only for a member who may change it", s)
+    finally:
+        c.rest("DELETE", row)
+
+    family, path = H2_VIEW_FAMILY, f"families/{H2_VIEW_FAMILY}/items/qa_view_only"
+    now = int(time.time() * 1000)
+    medicine = {"type": "medicine", "title": "QA View Med", "times": "08:00", "doseQty": "1", "status": "Active", "stock": 10, "isDeleted": False,
+                "updatedAt": now, "createdAt": now, "createdByUid": "qa-other-owner"}
+    for level, offline in (("view", False), ("view", True), ("edit", False), ("edit", True)):
+        c.rest("DELETE", path)
+        for where, what in ((f"families/{family}", {"name": "QA View Family", "ownerUid": "qa-other-owner"}),
+                            (f"families/{family}/members/{UID}", {"uid": UID, "status": "ACTIVE", "role": "ADULT", "isAdmin": False, "perms": {"health": level}}),
+                            (path, medicine), (f"users/{UID}", {"activeFamilyId": family})):
+            mask = "&".join("updateMask.fieldPaths=" + key for key in what)
+            if c.rest("PATCH", where + "?" + mask, what) != 200:
+                raise Fail("harness: could not seed the view-only family")
+        c.launch("home", extra=_h2_extras(path, family) + ("--es", "h2_network", "1"))
+        wait_until(lambda: _h2_marker("QA_H2_NETWORK_WAIT"), 40, "harness: the notification was not prepared", c)
+        try:
+            if offline:
+                c.net("down")
+            wait_until(lambda: _h2_marker("QA_H2_FIRED"), 30, "Taken was not pressed", c)
+            wait_until(lambda: _h2_marker("QA_H2_PHONE_SHOWS_"), 30, "harness: the phone's own copy was not read", c)
+            on_phone = _h2_marker("QA_H2_PHONE_SHOWS_TAKEN")
+        finally:
+            if offline:
+                c.net("forward")
+        time.sleep(8)
+        doc = json.load(urllib.request.urlopen(urllib.request.Request(f"{FS}/{path}", headers=OWNER), timeout=10))["fields"]
+        on_server = doc.get("taken", {}).get("mapValue", {}).get("fields", {}).get(H2_SLOT, {}).get("booleanValue") is True
+        c.step(f"{level}, {'no connection' if offline else 'online'}: taken on the phone {on_phone}, on the server {on_server}")
+        if level == "view" and (on_phone or on_server or "ledger" in doc):
+            raise Fail("a view-only member's phone showed or saved a dose of a family medicine", c.screen())
+        # Online the dose is saved on the server in one step; this phone's stored copy follows only where a screen listens to the medicine,
+        # which this fixture does not. Without a connection the phone's copy is where the dose is kept.
+        if level == "edit" and not (on_phone if offline else on_server):
+            raise Fail("a member with Edit could not mark the dose", c.screen())
+    _seed_h2_scope(c)      # back to the usual family for the next check
+
+
 def h2_alarm_new_process(c):
     """A medicine alarm that fires after Android ended the app keeps the medicine's name; its Taken button saves the dose once,
     and the second reminder for that dose stays silent."""
@@ -1730,8 +1802,11 @@ def h2_alarm_new_process(c):
         wait_until(lambda: _h2_marker("QA_H2_ALARM_SET"), 30, "the medicine alarm was not set", c)
         # am kill ends the process like Android does in the background; a force-stop would also remove the alarm.
         adb("shell", "input", "keyevent", "KEYCODE_HOME"); time.sleep(2)
-        adb("shell", "am", "kill", PKG)
-        wait_until(lambda: not running(), 10, "harness: the app process did not end", c)
+        # Android refuses while it still counts the app as busy, so ask again until it is gone.
+        def ended():
+            adb("shell", "am", "kill", PKG); time.sleep(1)
+            return not running()
+        wait_until(ended, 18, "harness: the app process did not end", c)
         if record():
             raise Fail("harness: the reminder was there before the alarm")
 
@@ -2080,6 +2155,9 @@ def as_needed_dose(c):
     """A medicine taken when needed: one tap and Save is one dose and one off the count; removing it gives it back."""
     now, path = int(time.time() * 1000), f"users/{UID}/items/qa_needed"
     doc = lambda: next((d for d in c.db("items", "private") if d["_id"] == "qa_needed"), {})
+    for d in c.db("items", "private"):      # another as-needed medicine would have its own "Took one" above this one
+        if d.get("title") == "QA Pack Medicine":
+            c.rest("DELETE", f"users/{UID}/items/{d['_id']}")
     try:
         if c.rest("PATCH", path, {"type": "medicine", "title": "QA Needed Medicine", "frequency": "As needed", "unit": "tablet", "status": "Active", "stock": 10,
                                   "memberName": "Demo User", "isDeleted": False, "updatedAt": now, "createdAt": now, "createdByUid": UID, "_private": True}) != 200:
@@ -2436,6 +2514,12 @@ def own_goals(c):
         for label in ("Sleep goal: 7 h a night", "Active minutes goal: 100 a week"):
             c.tap_scrolling(label, swipes=4, wait=2); c.tap("Remove goal", exact=True, wait=2)
         c.expect("Set a sleep goal", wait=5); c.expect("Set a goal for active minutes", wait=5); c.step("both goals set, shown and removed")
+        for start, pick, own in (("Set your Move goal (now 400 kcal)", "500", "Move goal: 500 kcal"),
+                                 ("Set your Exercise goal (now 30 minutes)", "45", "Exercise goal: 45 minutes")):
+            c.tap_scrolling(start, swipes=6, wait=2); c.tap(pick, exact=True); c.tap("Save", exact=True, wait=2)
+            c.expect(own, wait=5); c.tap_scrolling(own, swipes=4, wait=2); c.tap("Remove goal", exact=True, wait=2)
+            c.expect(start, wait=5)
+        c.step("both ring goals set, shown and back at the start value")
     finally:
         c.rest("DELETE", path)
 
@@ -2700,6 +2784,7 @@ FIXTURES = [
     ("fixture_h2_taken", "Health", h2_taken),
     ("fixture_h2_family_switch", "Health", h2_family_switch),
     ("fixture_h2_alarm_new_process", "Health", h2_alarm_new_process),
+    ("fixture_dose_view_only", "Health", dose_view_only),
     ("fixture_dose_offline_restart", "Health", dose_survives_restart_offline),
     ("fixture_dose_killed", "Health", dose_survives_kill),
     ("fixture_add_medicine_pack", "Health", add_medicine_and_pack),
