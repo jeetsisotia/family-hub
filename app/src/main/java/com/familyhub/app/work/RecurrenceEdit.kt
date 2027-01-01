@@ -12,7 +12,8 @@ import java.util.Locale
  *  - `seriesId`: the id of the series a split-off series came from.
  * The series keeps its id and its history (`lastDoneSlot`, `taken`, `done...`); "this and following" ends the old series the
  * day before and creates a new one whose id is derived from the old id and the day, so repeating the same edit (a retry)
- * writes the same record and never adds a second one. Nothing is ever hard-deleted: deleting a series is a soft delete.
+ * writes the same record and never adds a second one. Phones with an older app version do not know these fields: they still ring on a
+ * skipped day. Nothing is ever hard-deleted: deleting a series is a soft delete.
  */
 object RecurrenceEdit {
     enum class Scope { THIS, THIS_AND_FOLLOWING, SERIES }
@@ -24,6 +25,9 @@ object RecurrenceEdit {
     data class Day(val dayMillis: Long, val key: String, val fields: Map<String, Any?>, val deleted: Boolean)
 
     private const val EX = "exceptions"
+    /** What belongs to the old series alone: its history, its end and its bookkeeping. */
+    private val NOT_CARRIED = setOf("id", EX, "repeatUntil", "lastDoneSlot", "done", "doneAtMillis", "completedAt", "completedByUid", "completedByName",
+        "taken", "stockUsed", "isDeleted", "deletedAt", "deletedByUid", "archived", "snoozedUntil", "snoozedUntilMillis")
     private fun s(m: Map<String, Any?>, k: String) = (m[k] as? String).orEmpty()
     private fun l(m: Map<String, Any?>, k: String) = (m[k] as? Number)?.toLong()
 
@@ -42,31 +46,55 @@ object RecurrenceEdit {
      * Days cut off by `repeatUntil` are not listed. Deleted days are listed with `deleted = true` so history can show them.
      */
     fun days(series: Map<String, Any?>, from: Long, to: Long, limit: Int = 400): List<Day> {
-        val first = start(series) ?: return emptyList()
-        if (series["isDeleted"] == true) return emptyList()
-        val repeat = s(series, "recurrence").ifBlank { s(series, "repeat") }
+        val out = ArrayList<Day>()
+        val end = ReminderRules.startOfDay(to)
+        walk(series, from) { if (it.dayMillis > end || out.size >= limit) false else { out.add(it); true } }
+        return out
+    }
+
+    private fun rule(series: Map<String, Any?>) = s(series, "recurrence").ifBlank { s(series, "repeat") }.trim()
+
+    /** Only a repeat the date rules know. "Once" (written by older assistants) and unknown words are one-time. */
+    fun repeats(series: Map<String, Any?>): Boolean = rule(series).uppercase(Locale.US) in
+        setOf("DAILY", "WEEKLY", "MONTHLY", "QUARTERLY", "YEARLY", "EVERY FEW DAYS", "CUSTOM")
+
+    /** Occurrence days from the day of [from] on, in order, until [use] says stop or the series ends. */
+    private fun walk(series: Map<String, Any?>, from: Long, use: (Day) -> Boolean) {
+        val first = start(series) ?: return
+        if (series["isDeleted"] == true) return
+        val again = repeats(series)
         val every = (l(series, "everyDays") ?: 0L).toInt()
         val until = l(series, "repeatUntil")?.let { ReminderRules.startOfDay(it) }
         val ex = exceptions(series)
-        val out = ArrayList<Day>()
         var cursor = ReminderRules.startOfDay(from)
-        val end = ReminderRules.startOfDay(to)
-        var guard = 0
-        while (guard++ < limit * 4 && out.size < limit) {
-            val d = ReminderRules.startOfDay(ReminderRules.nextOccurrence(first, repeat, cursor, every))
-            if (d > end) break
-            if (until != null && d > until) break
-            if (d >= ReminderRules.startOfDay(first)) {
-                val key = ReminderRules.dayKey(d)
-                val e = ex[key]
-                val deleted = e?.get("deleted") == true
-                out.add(Day(d, key, if (e == null || deleted) series else series + e, deleted))
-            }
-            if (repeat.isBlank() || repeat.equals("none", true)) break
+        for (guard in 0 until 2_000) {
+            val d = ReminderRules.startOfDay(ReminderRules.nextOccurrence(first, if (again) rule(series) else "", cursor, every))
+            if (d < cursor || until != null && again && d > until) return
+            val key = ReminderRules.dayKey(d)
+            val e = ex[key]
+            val deleted = e?.get("deleted") == true
+            if (!use(Day(d, key, if (e == null || deleted) series else series + e, deleted)) || !again) return
             // 30 h always lands on the next calendar day, even across a 23 h or 25 h clock-change day.
             cursor = ReminderRules.startOfDay(d + 30 * 60 * 60_000L)
         }
-        return out
+    }
+
+    /**
+     * The day that lists show and a tick finishes: the first one from today on that is neither skipped nor already done. A one-time
+     * item is its own day, also when it has passed. Null when a repeating series has no day left.
+     */
+    fun next(series: Map<String, Any?>, now: Long): Day? {
+        if (!repeats(series)) return start(series)?.let { t -> ReminderRules.startOfDay(t).let { Day(it, ReminderRules.dayKey(it), series, false) } }
+        val doneKey = s(series, "lastDoneSlot").take(8)
+        var found: Day? = null
+        walk(series, now) { day -> if (!day.deleted && day.key > doneKey) { found = day; false } else true }
+        return found
+    }
+
+    /** What marks one day of a series as done, the same as "Done" on its notification. */
+    fun doneSlot(day: Day): String {
+        val (h, m) = ReminderRules.parseTime((day.fields["time"] as? String).orEmpty()) ?: (ReminderRules.ALL_DAY_HOUR to 0)
+        return day.key + "_" + String.format(Locale.US, "%02d%02d", h, m)
     }
 
     /**
@@ -79,10 +107,9 @@ object RecurrenceEdit {
         val dayList = days(series, ReminderRules.startOfDay(now), ReminderRules.startOfDay(horizon) + 24 * 60 * 60_000L, 400)
         for (d in dayList) {
             if (d.deleted) continue
-            val time = (d.fields["time"] as? String).orEmpty()
-            val (h, m) = ReminderRules.parseTime(time) ?: (ReminderRules.ALL_DAY_HOUR to 0)
+            val (h, m) = ReminderRules.parseTime((d.fields["time"] as? String).orEmpty()) ?: (ReminderRules.ALL_DAY_HOUR to 0)
             val at = ReminderRules.atTime(d.dayMillis, h, m)
-            val slot = d.key + "_" + String.format(Locale.US, "%02d%02d", h, m)
+            val slot = doneSlot(d)
             if (slot == doneSlot) continue
             if (at in (now + 1)..horizon) out.add(ReminderRules.Occurrence(at, slot, false))
             if (early > 0) {
@@ -106,13 +133,17 @@ object RecurrenceEdit {
         require(id.isNotBlank()) { "The series has no id." }
         val d0 = ReminderRules.startOfDay(day)
         val key = ReminderRules.dayKey(d0)
-        val repeating = (s(series, "recurrence").ifBlank { s(series, "repeat") }).let { it.isNotBlank() && !it.equals("none", true) }
-        // A one-time item has only one occurrence: every scope means the whole item.
-        val scopeNow = if (!repeating) Scope.SERIES else scope
+        val repeating = repeats(series)
+        // A one-time item has only one occurrence: every scope means the whole item. So does "from the first day on".
+        val first = start(series)?.let { ReminderRules.startOfDay(it) }
+        val scopeNow = if (!repeating || scope == Scope.THIS_AND_FOLLOWING && first != null && d0 <= first) Scope.SERIES else scope
         if (repeating && !occursOn(series, d0)) throw IllegalStateException("This repeat is not on that day any more.")
+        // A day that had its own change takes the newer one: what is changed now no longer counts as that day's exception.
+        val own = exceptions(series)[key]?.minus(changes.keys)
         return when (scopeNow) {
             Scope.SERIES ->
-                listOf(Write(id, false, if (delete) mapOf("isDeleted" to true, "updatedAt" to now) else changes + ("updatedAt" to now)))
+                listOf(Write(id, false, if (delete) mapOf("isDeleted" to true, "updatedAt" to now)
+                    else changes + ("updatedAt" to now) + (if (own == null || scope == Scope.SERIES) emptyMap() else mapOf("$EX.$key" to own))))
             Scope.THIS ->
                 listOf(Write(id, false, mapOf("$EX.$key" to (if (delete) mapOf("deleted" to true) else changes), "updatedAt" to now)))
             Scope.THIS_AND_FOLLOWING -> {
@@ -120,8 +151,8 @@ object RecurrenceEdit {
                 if (delete) listOf(Write(id, false, oldEnd))
                 else {
                     // History (done/taken markers) stays on the old series; later exceptions move to the new one.
-                    val carried = exceptions(series).filterKeys { it >= key }
-                    val base = series.filterKeys { it !in setOf("id", EX, "repeatUntil", "lastDoneSlot", "done", "doneAtMillis", "taken", "stockUsed", "isDeleted") }
+                    val carried = exceptions(series).filterKeys { it >= key }.mapValues { (k, v) -> if (k == key) own.orEmpty() else v }
+                    val base = series.filterKeys { it !in NOT_CARRIED && !it.startsWith("_") }
                     val fresh = base + changes + mapOf("dateMillis" to d0, "seriesId" to (s(series, "seriesId").ifBlank { id }), "updatedAt" to now, "createdAt" to now) +
                         (if (carried.isEmpty()) emptyMap() else mapOf(EX to carried))
                     listOf(Write(id, false, oldEnd), Write(splitId(id, key), true, fresh))
@@ -129,6 +160,18 @@ object RecurrenceEdit {
             }
         }
     }
+
+    /** Takes back a skip or a change of one day: that day is an ordinary day of the series again. */
+    fun restore(id: String, dayKey: String, now: Long): Write = Write(id, false, mapOf("$EX.$dayKey" to emptyMap<String, Any?>(), "updatedAt" to now))
+
+    /** The fields of one day: the series with that day's own time or text. */
+    fun on(series: Map<String, Any?>, dayKey: String): Map<String, Any?> = series + exceptions(series)[dayKey].orEmpty()
+
+    /** Was this day given its own time or text? */
+    fun changed(series: Map<String, Any?>, dayKey: String): Boolean = exceptions(series)[dayKey].orEmpty().any { (k, v) -> k != "deleted" && v != series[k] }
+
+    /** The day a repeating item was ticked for, when that is today or later ("" = none): only then its box is ticked and can be cleared. */
+    fun doneFor(series: Map<String, Any?>, now: Long): String = s(series, "lastDoneSlot").take(8).takeIf { it >= ReminderRules.dayKey(now) }.orEmpty()
 
     /** Applies [writes] to an in-memory list of records (dotted `exceptions.<day>` paths included): the same effect as the database, for tests and previews. */
     fun apply(records: Map<String, Map<String, Any?>>, writes: List<Write>): Map<String, Map<String, Any?>> {

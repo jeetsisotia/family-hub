@@ -63,7 +63,12 @@ fun PlannerScreen(env: AppEnv) {
         it.str("type") != "SHOPPING" && !it.bool("isDeleted") && it.lng("dueDateMillis")?.let { d -> d < end && (d >= day || (day == today)) } == true
     }.sortedBy { it.bool("isCompleted") }
     val items = env.data["items"].orEmpty().filter { !it.bool("isDeleted") }
-    val reminders = items.filter { it.str("type") == "reminder" && inDay(it.lng("dateMillis")) }
+    val reminders = items.filter { it.str("type") == "reminder" }.mapNotNull { r ->
+        if (com.familyhub.app.ui.modules.repeatingReminder(r)) com.familyhub.app.work.RecurrenceEdit.days(r, day, day, 1).firstOrNull { !it.deleted }?.let { d ->
+            // The tick of a repeating reminder belongs to this day alone.
+            d.fields + ("done" to (r.bool("done") || r.str("lastDoneSlot").take(8) == d.key))
+        } else r.takeIf { inDay(it.lng("dateMillis")) }
+    }
     val followUps = items.filter { it.str("type") == "meeting_note" && inDay(it.lng("followUpMillis")) }
     val habits = items.filter { it.str("type") == "habit" }
     val df = remember { SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()) }

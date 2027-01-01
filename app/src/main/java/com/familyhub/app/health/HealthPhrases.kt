@@ -14,7 +14,9 @@ import java.util.Locale
  */
 object HealthPhrases {
     data class Found(val kind: String, val title: String, val day: LocalDate, val value: String = "", val flow: String = "",
-        val symptoms: List<String> = emptyList(), val minutes: Int? = null, val count: Int? = null)
+        val symptoms: List<String> = emptyList(), val minutes: Int? = null, val count: Int? = null,
+        /** For a medicine: the day and time said. */
+        val said: SaidTime.Said? = null)
 
     /** [unclear] stays on the phone. [rest] may go to the AI. */
     data class Result(val found: List<Found>, val unclear: List<String>, val rest: String)
@@ -26,6 +28,8 @@ object HealthPhrases {
     /** Full stops (but not "63.5", "Rs." or "Dr."), semicolons, new lines and "then"/"also". */
     private val clauseSplit = Regex(
         "(?<![0-9]|rs|Rs|RS|dr|Dr|mr|Mr|mrs|Mrs|ms|Ms|no|No)\\.|(?<=[0-9])\\.(?![0-9])|[;\\n]+|\\s+(?:and then|also|then)\\s+")
+    /** "8 a.m." is one word; its dots end no sentence. */
+    private val dotted = Regex("(?i)(?<=\\d|\\d\\s)([ap])\\.\\s?m\\b\\.?")
     private val money = Regex("(\\brs\\.?|₹|\\binr|\\brupees?)\\s*\\d|\\d+\\s*(rs|rupees?|₹)\\b|\\b(expense|spent|paid|bill|bought)\\b")
     /** Shopping, tasks and reminders go to the AI even if they mention sugar or medicine. */
     private val everyday = Regex("\\b(shopping|buy|purchase|grocery|list|remind|reminder|task|todo|to-do|event|meeting|note|order)\\b")
@@ -49,10 +53,10 @@ object HealthPhrases {
     fun parse(text: String, medicines: List<String>, periodOngoing: Boolean, now: Long, zone: ZoneId = ZoneId.systemDefault()): Result {
         val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
         val found = ArrayList<Found>(); val unclear = ArrayList<String>(); val rest = ArrayList<String>()
-        for (c in text.asciiDigits().split(clauseSplit).map { it.trim() }.filter { it.isNotEmpty() }) {
+        for (c in text.asciiDigits().replace(dotted, "$1m").split(clauseSplit).map { it.trim() }.filter { it.isNotEmpty() }) {
             val l = c.lowercase(Locale.ROOT).replace(otherPeriods, " ").replace('’', '\'')
             val elsewhere = money.containsMatchIn(l) || everyday.containsMatchIn(l)
-            val some = if (elsewhere) emptyList() else clause(l, medicines, periodOngoing, today)
+            val some = if (elsewhere) emptyList() else clause(l, medicines, periodOngoing, today, Instant.ofEpochMilli(now).atZone(zone).toLocalDateTime())
             when {
                 some.isNotEmpty() -> found += some
                 !elsewhere && (healthWords.containsMatchIn(l) || medicines.any { mentioned(it, l) }) -> unclear += c
@@ -130,7 +134,7 @@ object HealthPhrases {
         return Math.round(((whole + "." + part.ifEmpty { "0" }).toDouble()) * 60).toInt() + (extra.toIntOrNull() ?: 0)
     }
 
-    private fun clause(l: String, medicines: List<String>, ongoing: Boolean, today: LocalDate): List<Found> {
+    private fun clause(l: String, medicines: List<String>, ongoing: Boolean, today: LocalDate, now: java.time.LocalDateTime): List<Found> {
         if (question.containsMatchIn(l) || notDone.containsMatchIn(l) || planned.containsMatchIn(l)) return emptyList()
         val (day, t) = dated(l, today) ?: return emptyList()
         val out = ArrayList<Found>()
@@ -189,11 +193,16 @@ object HealthPhrases {
         if (!slept && length != null && length in 1..600 && !notRunning.containsMatchIn(t))
             workoutWords.firstOrNull { (_, rx) -> rx.containsMatchIn(t) }?.let { out += Found("workout", it.first, day, minutes = length) }
 
-        if (Regex("\\b(took|taken|had|take)\\b").containsMatchIn(t))
-            medicines.filter { named(it, t) }.distinctBy { it.lowercase(Locale.ROOT) }.forEach { out += Found("medicine_taken", it, day) }
+        if (Regex("\\b(took|taken|had|take)\\b").containsMatchIn(t)) {
+            // "since Monday" is more than one day.
+            val said = SaidTime.read(t, day, t != l, now).let { if (sinceDay.containsMatchIn(l)) it.copy(clear = false) else it }
+            medicines.filter { named(it, t) }.distinctBy { it.lowercase(Locale.ROOT) }.forEach { out += Found("medicine_taken", it, said.day, said = said) }
+        }
         return out
     }
 
+    private val sinceDay = Regex("\\b(?:since|from)\\s+(?:mon|tues|wednes|thurs|fri|satur|sun)day\\b")
+    private val timeWord = Regex("hours?|hrs?|minutes?|mins?|days?|am|pm|o'clock")
     private fun words(s: String) = s.lowercase(Locale.ROOT).split(Regex("[^\\p{L}\\p{N}.]+")).filter { it.isNotEmpty() }
     private val doseWord = Regex("(?:\\d[\\d.]*)?(?:mg|mcg|ml|g|iu|k)?|tablets?|tabs?|capsules?|caps?|syrup|drops?|injection|cream|\\d[\\d.]*[a-z]{0,4}")
 
@@ -210,6 +219,8 @@ object HealthPhrases {
         if (!mentioned(title, l)) return false
         val must = mustHave(title)
         val next = said.getOrNull(said.indexOf(must.last()) + 1).orEmpty()
+        // "Vitamin D 20 minutes ago": a time, not a strength.
+        if (timeWord.matches(said.getOrNull(said.indexOf(must.last()) + 2).orEmpty())) return true
         return !Regex("\\d{2,}[\\d.]*(?:mg|mcg|ml|k)?").matches(next) || name.any { it.takeWhile { c -> c.isDigit() || c == '.' } == next.takeWhile { c -> c.isDigit() || c == '.' } }
     }
 }

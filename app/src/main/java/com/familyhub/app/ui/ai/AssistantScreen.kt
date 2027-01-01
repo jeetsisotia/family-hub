@@ -104,11 +104,16 @@ fun AssistantScreen(env: AppEnv, autoAsk: String? = null, startVoice: Boolean = 
             }
             val items = env.data["items"].orEmpty()
             val meds = items.filter { it.str("type") == "medicine" }
-            val health = HealthCommands.parse(q, meds, currentPeriod(items) != null)
+            val health = HealthCommands.parse(q, meds, currentPeriod(items) != null, env.profile.name)
             messages.add(ChatMsg(true, q, aiText = health.rest.ifBlank { null }))
-            if (health.actions.isNotEmpty() || health.notUnderstood.isNotEmpty()) {
+            if (health.actions.isNotEmpty() || health.notUnderstood.isNotEmpty() || health.asks.isNotEmpty()) {
                 val reply = buildString {
-                    if (health.actions.isNotEmpty()) append("Read on this phone, not sent to the AI. Check it, then tap Add to save it for you only:")
+                    if (health.actions.isNotEmpty()) append("Read on this phone, not sent to the AI. Check it, then tap Add to save it" +
+                        (if (health.actions.all { it.private }) " for you only:" else ". A dose of a family medicine is saved where your family can see it:"))
+                    if (health.asks.isNotEmpty()) {
+                        if (isNotEmpty()) append("\n\n")
+                        append(health.asks.joinToString("\n\n"))
+                    }
                     if (health.notUnderstood.isNotEmpty()) {
                         if (isNotEmpty()) append("\n\n")
                         append(

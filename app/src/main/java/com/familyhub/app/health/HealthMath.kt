@@ -56,6 +56,21 @@ object HealthMath {
         return record["_private"] == true && (creator.isBlank() || creator == uid)
     }
 
+    /**
+     * Whose workout or meal it is: the same as a measurement, except that one with no name on it, also a shared one, belongs to
+     * whoever logged it. For a person's own totals and bests.
+     */
+    fun isOwnEntry(record: Map<String, Any?>, uid: String, name: String, otherNames: List<String>): Boolean =
+        (record["type"] == "workout" || record["type"] == "food") && (isPersonalMeasurement(record, uid, name, otherNames) ||
+            uid.isNotBlank() && record["isDeleted"] != true && record["createdByUid"] == uid &&
+            (record["memberUid"] as? String).isNullOrBlank() && (record["memberName"] as? String).isNullOrBlank())
+
+    /** Dated today or on one of the [days] - 1 days before; never in the future. */
+    fun inLastDays(dateMillis: Long?, now: Long, days: Int = 7): Boolean {
+        val today = startOfDay(now)
+        return dateMillis != null && startOfDay(dateMillis) in startOfDay(today - (days - 1) * DAY_MS + DAY_MS / 2)..today
+    }
+
     /** A dose is counted as missed only after this long, so a dose just due is not "missed" yet. */
     const val GRACE_MS = 60 * 60_000L
 

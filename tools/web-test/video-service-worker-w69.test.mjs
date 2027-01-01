@@ -85,8 +85,8 @@ test('W69 editor cache is release-pinned offline and online; missing modules rep
 test('W69 unlisted media, APIs, cross-origin and non-GET requests never enter shell cache',async()=>{
  const h=harness();await h.lifecycle('install');
  for(const [url,mode,method] of [['blob:https://editor.test/uuid'],['private.mp4'],['api/account'],['https://elsewhere.test/video-studio.mjs'],['video-studio.mjs?x=1'],['video-studio.mjs','same-origin','POST']])assert.equal(h.request(url,mode,method),undefined,url);
- const old=await (await h.request('app.js?v=264')).text();h.wrong.set('app.js',()=>new Response('<html>unexpected fallback</html>',{headers:{'Content-Type':'text/html'}}));await h.request('app.js?v=261');
- h.offline();assert.equal(await (await h.request('app.js?v=264')).text(),old);
+ const old=await (await h.request('app.js?v=265')).text();h.wrong.set('app.js',()=>new Response('<html>unexpected fallback</html>',{headers:{'Content-Type':'text/html'}}));await h.request('app.js?v=261');
+ h.offline();assert.equal(await (await h.request('app.js?v=265')).text(),old);
 });
 test('W69 offline status is honest about uncontrolled pages, missing cache and waiting updates',()=>{
  const script=assets.get('video-studio.mjs').toString(),ctx={};

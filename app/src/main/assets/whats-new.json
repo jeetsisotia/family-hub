@@ -9,6 +9,15 @@
     {"id": "privacy", "emoji": "🔒", "title": "Your data stays yours", "text": "SARAH asks before it books, pays or sends anything. It uses free services only, so it won't charge you. Change permissions any time in Settings."}
   ],
   "releases": [
+    {"id": 63, "build": 397, "web": true, "date": "Jan 2027", "title": "Safer dose marking, and your own numbers", "items": [
+      {"emoji": "💊", "text": "Tell SARAH \"took my Vitamin D yesterday at 8 am\" and only that dose is marked. Before, today's dose was marked instead. If it is not clear, SARAH asks."},
+      {"emoji": "⏭️", "text": "In the web app, tap Skip beside a medicine dose. Your stock stays the same, and your phone gives no more reminder for that dose."},
+      {"emoji": "🏃", "text": "Weekly minutes, calories and gym records now count only your own entries, not those your family shares. Your totals may go down; nothing is deleted."},
+      {"emoji": "🌡️", "text": "A reading saved with a future date by mistake is no longer shown as your latest. You still find it under Vitals and can correct the date."},
+      {"emoji": "✅", "text": "If you may only view your family's records, you can no longer tick a family habit by mistake."},
+      {"emoji": "🔁", "text": "Tap a repeating reminder to skip or change one day, or to change or stop it from a day on. Ticking it now finishes that day only."},
+      {"emoji": "📱", "text": "Long-press the app icon to open Ask SARAH, Transactions or Shopping."}
+    ]},
     {"id": 62, "build": 396, "web": false, "date": "Jan 2027", "title": "Your own activity goals", "items": [
       {"emoji": "🎯", "text": "Set your own Move and Exercise goals on the Health screen, under Goals, last 7 days. Remove a goal to go back to the start value."},
       {"emoji": "👟", "text": "Estimated distance and calories now use only your own height and newest weight. If one is missing you see a dash and what to add, not a guess."},

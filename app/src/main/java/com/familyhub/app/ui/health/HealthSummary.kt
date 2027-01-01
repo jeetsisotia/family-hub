@@ -65,6 +65,12 @@ internal fun AppEnv.personalMeasurements(): List<Rec> {
     return data["items"].orEmpty().filter { HealthMath.isPersonalMeasurement(it, uid, profile.name, otherNames) }
 }
 
+/** The person's own workouts, for the Exercise ring, the week and the weekly goal alike. */
+internal fun AppEnv.ownWorkouts(records: List<Rec>): List<Rec> {
+    val otherNames = members.filter { it.uid != uid }.map { it.name }
+    return records.filter { it.str("type") == "workout" && HealthMath.isOwnEntry(it, uid, profile.name, otherNames) }
+}
+
 /** Three rings like a fitness watch: Move (active calories), Steps and Exercise minutes, plus today's numbers. */
 @Composable
 fun HealthToday(env: AppEnv, steps: Long?, stepGoal: Int, now: Long, revision: Long, moveGoal: Int, exerciseGoal: Int) {
@@ -75,7 +81,7 @@ fun HealthToday(env: AppEnv, steps: Long?, stepGoal: Int, now: Long, revision: L
     val fmt = remember { NumberFormat.getIntegerInstance() }
     val items = env.personalMeasurements()
     val today = remember(env.uid, now, revision) { HealthConnectSync.day(context, dayKey(now), env.uid) }
-    val manualExercise = items.filter { it.str("type") == "workout" && it.lng("dateMillis")?.let(::dayKey) == dayKey(now) }
+    val manualExercise = env.ownWorkouts(env.data["items"].orEmpty()).filter { it.lng("dateMillis")?.let(::dayKey) == dayKey(now) }
         .sumOf { (it.num("minutes") ?: 0.0) }.toInt()
     val exercise = today.exerciseMin ?: manualExercise.takeIf { it > 0 }
     val kcal = today.activeKcal

@@ -264,10 +264,11 @@ export function currentPeriod(items, now = Date.now()) {
 
 export const oneRepMax = (weight, reps) => reps <= 1 ? weight : weight * (1 + reps / 30);
 export const gymVolume = (sets) => sets.reduce((sum, set) => sum + set.weight * set.reps, 0);
-export function gymHistory(items) {
+/** Every session you may see; bests only from the sessions that are [mine]. */
+export function gymHistory(items, mine = () => true) {
   const history = items.filter((row) => active(row) && row.type === "workout" && Array.isArray(row.gymSets)).sort((a, b) => (b.dateMillis || 0) - (a.dateMillis || 0));
   const bests = new Map();
-  for (const row of history) for (const set of row.gymSets) {
+  for (const row of history.filter(mine)) for (const set of row.gymSets) {
     if (!set || !finite(set.weight) || !finite(set.reps) || set.weight <= 0 || set.reps <= 0) continue;
     const estimate = oneRepMax(set.weight, Math.trunc(set.reps));
     if (Number.isFinite(estimate)) bests.set(String(set.exercise || "Exercise"), Math.max(bests.get(set.exercise) || 0, estimate));
@@ -275,15 +276,25 @@ export function gymHistory(items) {
   return { history, bests: [...bests].map(([exercise, value]) => ({ exercise, value: Math.round(value * 10) / 10 })).sort((a, b) => b.value - a.value) };
 }
 
+/** HealthMath.isOwnEntry on the phone, for workouts and meals: named for this person, or without a name and logged by them. */
+export function isOwnEntry(row, state) {
+  const uid = state.user?.uid, text = (value) => typeof value === "string" ? value.trim() : "", same = (a, b) => a.toLowerCase() === b.toLowerCase();
+  if (!uid || !active(row) || !["workout", "food"].includes(row.type)) return false;
+  if (text(row.memberUid)) return text(row.memberUid) === uid;
+  const name = text(row.memberName);
+  if (name) return same(name, text(state.user.name)) && !(state.members || []).some((member) => member.uid !== uid && same(name, text(member.name)));
+  return row.createdByUid === uid || row._private === true && !text(row.createdByUid);
+}
+
 export function healthOverview(state, now = state.now ?? Date.now()) {
-  const rows = (state.items || []).filter(active), day = healthDayKey(now);
+  const rows = (state.items || []).filter(active), day = healthDayKey(now), mine = (row) => isOwnEntry(row, state);
   const water = (state.activity || []).find((row) => row.id === day && row._private === true);
   return { day, water: water && finite(water.water) ? { value: water.water, recorded: true } : { value: null, recorded: false },
     doses: medicineDoses(rows, now), medicineNotes: medicineNotes(rows, now), asNeeded: asNeededMedicines(rows), needsReview: rows.filter((row) => active(row) && row.type === "medicine" && medicineScheduled(row) && medicineNeedsReview(row)), adherence: medicineAdherence(rows, now),
     habits: rows.filter((row) => row.type === "habit").map((row) => ({ ...row, done: Array.isArray(row.doneDays) && row.doneDays.includes(day), streak: habitStreak(row.doneDays, now) })),
-    food: foodSummary(rows, now), gym: gymHistory(rows), periods: rows.filter((row) => row.type === "period" && row._private === true).sort((a, b) => (b.startMillis || 0) - (a.startMillis || 0)),
+    food: { ...foodSummary(rows.filter(mine), now), todayRows: foodSummary(rows, now).todayRows }, gym: gymHistory(rows, mine), periods: rows.filter((row) => row.type === "period" && row._private === true).sort((a, b) => (b.startMillis || 0) - (a.startMillis || 0)),
     currentPeriod: currentPeriod(rows, now), prediction: periodPrediction(rows, now),
-    activeMinutes: rows.filter((row) => row.type === "workout" && finite(row.dateMillis) && calendarDay(row.dateMillis) >= calendarDay(now) - 6 && calendarDay(row.dateMillis) <= calendarDay(now))
+    activeMinutes: rows.filter((row) => row.type === "workout" && isOwnEntry(row, state) && finite(row.dateMillis) && calendarDay(row.dateMillis) >= calendarDay(now) - 6 && calendarDay(row.dateMillis) <= calendarDay(now))
       .reduce((sum, row) => sum + (finite(row.minutes) && row.minutes > 0 ? row.minutes : 0), 0) };
 }
 
@@ -328,7 +339,7 @@ function validateSets(sets) {
  */
 export function healthPlan(intent, state) {
   if (!state.user?.uid) throw new Error("Sign in before saving a health log.");
-  const kinds = ["water", "medicine-taken", "habit-done", "period-save", "period-remove", "gym-save"];
+  const kinds = ["water", "medicine-taken", "medicine-skip", "habit-done", "period-save", "period-remove", "gym-save"];
   if (!intent || !kinds.includes(intent.kind)) throw new Error("Choose a supported health action.");
   const now = state.now ?? Date.now(), reads = new Map(), mutations = [];
   const read = (ref) => { reads.set(refKey(ref), ref); return find(state, ref); };
@@ -351,6 +362,18 @@ export function healthPlan(intent, state) {
     write(ref, { day, water, ...audit, _waterOperations: { ...Object.fromEntries(recent), [op]: now } }, "activity");
     return finish(`Water saved: ${water} ${water === 1 ? "glass" : "glasses"}.`);
   }
+  if (intent.kind === "medicine-skip") {
+    // The same mark as Skip on the phone (MedicineLedger.skip): no stock change, not counted as missed, and no more reminder for this dose.
+    const ref = reference("items", intent.record?.id, intent.record?.private), current = read(ref);
+    if (!active(current) || current.type !== "medicine") throw new Error("This record changed or was removed. Refresh before logging.");
+    const date = validateLoggedDate(healthDayMillis(intent.day || healthDayKey(now)), now), time = normalizeRecordTime(intent.time);
+    const dose = medicineDoses([current], date).find((row) => row.time === time);
+    if (!dose) throw new Error("That dose is not scheduled on this day.");
+    if (dose.taken) return finish("This dose is already marked taken. Nothing was changed.", true);
+    if (dose.skipped) return finish("Dose already marked skipped.", true);
+    write(ref, { [`skipped.${dose.slot}`]: true, ...audit }, "medicine");
+    return finish("Dose marked skipped.");
+  }
   if (intent.kind === "medicine-taken" || intent.kind === "habit-done") {
     const selected = intent.record, type = intent.kind === "medicine-taken" ? "medicine" : "habit";
     const ref = reference("items", selected?.id, selected?.private), current = read(ref);
@@ -364,6 +387,7 @@ export function healthPlan(intent, state) {
       if (!dose) throw new Error("That dose is not scheduled on this day.");
       if (dose.taken === desired) return finish(desired ? "Dose already marked taken." : "Dose already unmarked.", true);
       const data = { [`taken.${dose.slot}`]: desired, ...audit };
+      if (desired && current.skipped?.[dose.slot] === true) data[`skipped.${dose.slot}`] = false;      // as MedicineLedger.take
       if (finite(current.stock)) {
         // Exact micro-unit arithmetic. A take never drives the count below zero; an undo gives back only what that take removed.
         const micros = medicineDoseMicros(current, time), have = Math.max(0, Math.round(current.stock * 1_000_000));
