@@ -27,3 +27,11 @@ test('W124 letters: a plain title is drawn as before, outline goes below, the sh
   log.length=0;drawLetters124(ctx,{outline:'#112233',shadow:.5},50,'A',1,2,3);assert.deepEqual(log.map(l=>l[0]),['strokeText','fillText']);assert.equal(ctx.strokeStyle,'#112233');assert.equal(ctx.shadowBlur,0);assert.equal(ctx.shadowColor,'transparent');
   log.length=0;drawBox124(ctx,{},50,1,2,30,40);assert.deepEqual(log,[['fillRect',1,2,30,40]]);log.length=0;drawBox124(ctx,{rounded:true},50,1,2,30,40);assert.deepEqual(log.map(l=>l[0]),['beginPath','roundRect','fill']);assert.equal(log[1][5],15);
 });
+
+test('W137 something half transparent: the shadow alone first, opaque in a weaker colour and beside the canvas, then the thing itself',()=>{
+  const log=[],ctx={globalAlpha:.5,shadowColor:'transparent',canvas:{width:100,height:60},stack:[],getTransform:()=>({a:0,b:2,c:-2,d:0}),save(){this.stack.push([this.globalAlpha,this.shadowColor]);},restore(){[this.globalAlpha,this.shadowColor]=this.stack.pop();},translate(...a){log.push(['move',...a]);},fillText(){log.push([this.globalAlpha,this.shadowColor]);}};
+  drawLetters124(ctx,{shadow:1},50,'A',1,2,3);
+  // Turned by a quarter and twice as large: 640 canvas pixels to the left are 320 of its own, upwards or downwards.
+  assert.equal(log[0][0],'move');assert.ok(Math.abs(log[0][1])<1e-9);assert.equal(-2*log[0][2],-640);assert.equal(ctx.shadowOffsetX,640);
+  assert.deepEqual(log.slice(1),[[1,'rgba(0,0,0,0.4250)'],[.5,'transparent']]);
+});

@@ -14,8 +14,10 @@ const root=new URL('../../web/',import.meta.url),temp=await mkdtemp(join(tmpdir(
 const run=(tool,args)=>{const r=spawnSync(tool,args,{timeout:60000,maxBuffer:64*1024*1024});assert.equal(r.status,0,String(r.error??r.stderr));return r;};
 const server=createServer(async(q,r)=>{try{const n=new URL(q.url,'http://x').pathname.slice(1);if(!/^[a-z0-9.-]+$/i.test(n))throw 0;const b=await readFile(new URL(n,root));r.writeHead(200,{'content-type':n.endsWith('.html')?'text/html':n.endsWith('.css')?'text/css':'text/javascript'});r.end(b);}catch{r.writeHead(404).end();}});
 // The whole picture gets steadily lighter, so its grey tells the time: the brightness rises by 80 a second.
-const film=(name,size,rate)=>run('ffmpeg',['-nostdin','-loglevel','error','-y','-f','lavfi','-i',`color=black:s=64x64:r=${rate}:d=2,format=yuv420p,geq=lum='40+80*T':cb=128:cr=128,scale=${size}:flags=neighbor,setsar=1`,'-f','lavfi','-i','sine=440:r=48000:d=2','-c:v','libx264','-preset','ultrafast','-crf','10','-pix_fmt','yuv420p','-c:a','aac','-shortest',f(name)]);
-const greys=file=>{const raw=run('ffmpeg',['-nostdin','-loglevel','error','-i',file,'-vf','scale=16:16:flags=area,format=gray','-fps_mode','passthrough','-f','rawvideo','-']).stdout,out=[];for(let i=0;i+256<=raw.length;i+=256)out.push(raw.subarray(i,i+256).reduce((a,b)=>a+b,0)/256);return out;};
+const film=(name,size,rate)=>run('ffmpeg',['-nostdin','-loglevel','error','-y','-f','lavfi','-i',`color=black:s=64x64:r=${rate}:d=2,format=yuv420p,geq=lum='if(mod(floor(N/pow(2,floor(X/8))),2),220,30)':cb=128:cr=128,scale=${size}:flags=neighbor,setsar=1`,'-f','lavfi','-i','sine=440:r=48000:d=2','-c:v','libx264','-preset','ultrafast','-crf','10','-pix_fmt','yuv420p','-c:a','aac','-shortest',f(name)]);
+// Every picture carries its own number in eight black or white bars, the lowest first. A slow
+// change of grey does not do: encoders leave out changes that small for three pictures or more.
+const numbers=file=>{const raw=run('ffmpeg',['-nostdin','-loglevel','error','-i',file,'-vf','scale=8:1:flags=area,format=gray','-fps_mode','passthrough','-f','rawvideo','-']).stdout,out=[];for(let i=0;i+8<=raw.length;i+=8)out.push([...raw.subarray(i,i+8)].reduce((n,v,k)=>{assert.ok(v<90||v>160,'bar '+k+' of picture '+i/8+' is mixed: '+v);return n+(v>160?2**k:0);},0));return out;};
 try{
  film('wide50.mp4','1280x720',50);film('wide30.mp4','1280x720',30);film('big.mp4','2560x1440',25);film('tall.mp4','1440x2560',25);
  await new Promise((ok,no)=>{server.once('error',no);server.listen(0,'127.0.0.1',ok);});
@@ -41,8 +43,10 @@ try{
     assert.deepEqual([video.width,video.height],size,step);assert.ok(seen.streams.some(s=>s.codec_type==='audio'),step+': no sound');
     assert.equal(times.length,2*fps,step+' pictures');times.forEach((t,i)=>assert.ok(Math.abs(t-times[0]-i/fps)<.0015,step+' picture '+i+' at '+t));assert.ok(Math.abs(Number(seen.format.duration)-2)<.08,step+' lasts '+seen.format.duration);
     // The right moment: compared with the original's own pictures, at most one of them off.
-    const own=greys(f(clip)),mine=greys(file),rate=own.length/2;let worst=0;mine.forEach((g,i)=>{const at=i/fps*rate,near=[Math.floor(at)-1,Math.floor(at),Math.floor(at)+1].filter(k=>own[k]!==undefined).map(k=>own[k]);worst=Math.max(worst,Math.min(...near)-g,g-Math.max(...near));});
-    console.log('INFO',name,step,video.codec_name,size.join(' x '),times.length+' pictures, brightness off by at most',worst.toFixed(1));if(worst>=2.5)console.log('INFO',name,step,'original',own.filter((_,i)=>i%5===0).map(v=>v.toFixed(1)).join(' '),'| file',mine.filter((_,i)=>i%5===0).map(v=>v.toFixed(1)).join(' '));assert.ok(worst<2.5,step+': other moments '+worst);
+    const own=numbers(f(clip)),mine=numbers(file),rate=own.length/2;assert.deepEqual(own,own.map((_,i)=>i),'the test clip itself');const away=mine.map((n,i)=>n-Math.floor(i/fps*rate+1e-6)),worst=Math.max(...away.map(Math.abs));
+    console.log('INFO',name,step,video.codec_name,size.join(' x '),times.length+' pictures,',new Set(mine).size,'different, at most',worst,'away,',away.filter(Boolean).length,'not exact');assert.ok(worst<=1,step+': other moments '+mine.join(' '));
+    // Nearly every picture is another one: none is held or repeated where the rates do not ask for it.
+    assert.ok(new Set(mine).size>=Math.min(fps,rate)*2*.9,step+': the same pictures again and again '+mine.join(' '));
     await page.evaluate(()=>document.querySelector('#exportFormat51').dispatchEvent(new Event('change',{bubbles:true})));
    }
    await page.context().close();assert.deepEqual(errors,[]);if(without)console.log('SKIP',name,'saved file:',without);else assert.equal(saved,cases.length);
