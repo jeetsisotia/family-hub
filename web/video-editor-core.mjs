@@ -3226,7 +3226,7 @@ export function exportNotes99(p,plan,profile,rates=new Map()){
   }
   if(plan.stream54)notes.push('Longer than 60 seconds: the video is first kept in private storage on this device. Save it before you close or change the project.');
   // W142: measured on a slow Mac: 10 minutes of small video with a song took 20 minutes.
-  if(plan.stream54&&plan.duration>180)notes.push('A long video can take twice its length to save, '+(Math.ceil(plan.duration*2/60))+' minutes or more on a slow device. Keep this page open and the device charged. The time left is shown while saving.');
+  if(plan.stream54&&plan.duration>180)notes.push('A long video can take twice its length to save, '+(Math.ceil(plan.duration*2/60))+' minutes or more on a slow device. Keep this page open, the screen on and the device charged. The time left is shown while saving.'+(Math.max(plan.width,plan.height)>1280?' A smaller size is faster.':''));
   const colours=p.clips.some(c=>c.effects42);
   if((plan.light95||colours)&&Math.max(plan.width,plan.height)>1920)notes.push((colours?'Colour changes':'Light changes')+' at this size can take several times as long to save as at 1280 px. The time left is shown while saving.');
   if(fast125(plan.fps)){

@@ -442,3 +442,6 @@ html:not([data-studio=new]) #pace145{display:none;}
 [data-studio=new] #audioPanel:not(:has(#audioTracks>*)) .audio-meters{display:none;}
 [data-studio=new] #pace145{gap:6px;margin:4px 0 8px;}
 [data-studio=new] #voicePanel118 button:first-of-type{width:100%;min-height:52px;background:var(--fill);border-color:var(--accent);color:#fff;font-size:16px;margin:8px 0;}
+/* W151: a tick box is as easy to hit as a button, and its whole line is the target. */
+[data-studio=new] label:has(>input[type=checkbox]):where(:not([hidden],#exportSoundRow115)){display:flex;align-items:center;gap:10px;min-height:44px;}
+[data-studio=new] label>input[type=checkbox]:where(:not(#exportSound115)){width:24px;height:24px;flex:none;margin:0;accent-color:var(--accent);}
