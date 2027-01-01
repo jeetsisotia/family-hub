@@ -50,6 +50,9 @@ export function shadowAlone137(ctx,strength,blur,down,cast){
   ctx.save();ctx.shadowColor='rgba(0,0,0,'+(strength*ctx.globalAlpha).toFixed(4)+')';ctx.globalAlpha=1;ctx.shadowBlur=blur;ctx.shadowOffsetX=far;ctx.shadowOffsetY=down;
   ctx.translate(-far*m.d/det,far*m.b/det);cast();ctx.restore();
 }
+// Letters with an outline and a shadow. Safari's fast canvas on Apple devices paints the
+// shadow of an outline darker and wider than its canvas in memory, which the preview uses.
+export function outlineShadow140(clips){return clips.some(c=>c?.textCues?.some(q=>q.style?.outline&&q.style.shadow));}
 // One line of letters: shadow, then outline, then the letters themselves.
 export function drawLetters124(ctx,style,size,text,x,y,wide){
   const outline=style.outline,half=ctx.globalAlpha<1;let shadow=style.shadow??0;
