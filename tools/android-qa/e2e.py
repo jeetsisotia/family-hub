@@ -3038,7 +3038,7 @@ def sleep_times(c):
         c.expect("Start: usually about 23:50, between 23:30 and 00:10 (40 min apart)"); c.expect("End: usually about 06:45, between 06:30 and 07:00 (30 min apart)")
         c.expect("Stages, average of 3 nights: Deep 1 h 10 min, Light 3 h 40 min, REM 1 h 30 min, Awake 20 min")
         if not any("23:30 to 06:30" in n["text"] and "Deep 1 h 20 min" in n["text"] for n in c.screen().nodes): raise Fail("the night does not show its times and stages", c.screen())
-        if not c.find_scrolling(r".*Recorded on 3 of 14 days\.", swipes=3)[1]: raise Fail("the number of recorded days is not named", c.screen())
+        if not c.find_scrolling(r".*Recorded on 3 of 14 days\. Stages are as your watch or app recorded them; devices estimate them differently\.", swipes=3)[1]: raise Fail("the number of recorded days is not named", c.screen())
         c.snap("sleep times"); c.step("usual times across midnight; the day without times is not counted")
     finally:
         adb("shell", "am", "force-stop", PKG)
