@@ -34,7 +34,7 @@ test('W66 touch cut navigation goes to boundaries and blocks during active drag'
  ctx.jump('previous');ctx.jump('next');assert.deepEqual(calls,[4,8]);ctx.visualDrag={};ctx.jump('next');assert.deepEqual(calls,[4,8]);
  ctx.visualDrag=null;ctx.document.hidden=true;ctx.jump('next');assert.equal(calls.length,2);
 });
-test('W66 wake lock is opt-in, releases after export and handles late/denied requests',async()=>{
+test('W66 wake lock follows its switch, releases after export and handles late/denied requests',async()=>{
  const control={checked:false},info={textContent:''};let resolve,reject,count=0,releases=0;
  const lock={released:false,release(){releases++;this.released=true;return Promise.resolve();},addEventListener(){}};
  const ctx={$:id=>id==='exportWake66'?control:info,document:{hidden:false},navigator:{wakeLock:{request(kind){assert.equal(kind,'screen');count++;return new Promise((a,b)=>{resolve=a;reject=b;});}}},exportWakeLease66:null};
@@ -52,7 +52,7 @@ test('W66 editor navigation and controls have names, touch targets and responsiv
  assert.match(html,/role="group" aria-label="Navigate timeline cuts"/);
  assert.match(css,/\.subtitle-lane,\.subtitle-strip\{height:44px/);
  assert.match(css,/@media\(max-width:390px\)/);
- assert.match(html,/id="exportWake66">/); // opt-in, not prechecked
+ assert.match(html,/id="exportWake66" checked>/); // W151: on by itself since videos of 10 minutes; it can be switched off
 });
 test('W66 audio touch capture failure and stale scrolling do not commit offsets',()=>{
  const el=()=>({children:[],style:{},attrs:new Map(),handlers:{},setAttribute(k,v){this.attrs.set(k,v);},getAttribute(k){return this.attrs.get(k);},removeAttribute(k){this.attrs.delete(k);},append(...x){this.children.push(...x);},replaceChildren(...x){this.children=x;},addEventListener(k,v){this.handlers[k]=v;},getBoundingClientRect(){return{width:1000};},setPointerCapture(){},hasPointerCapture(){return true;},releasePointerCapture(){}});

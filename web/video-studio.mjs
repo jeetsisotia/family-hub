@@ -5684,7 +5684,7 @@ function requestExportWake66(){
 function releaseExportWake66(lease){
   if(!lease)return;
   lease.active=false;
-  if(exportWakeLease66===lease){exportWakeLease66=null;const info=$('exportWakeStatus66');if(info)info.textContent='Screen wake lock is optional and depends on the browser.';}
+  if(exportWakeLease66===lease){exportWakeLease66=null;const info=$('exportWakeStatus66');if(info)info.textContent='On by itself, where the browser allows it: a phone whose screen turns off can stop the saving.';}
   const lock=lease.lock;lease.lock=null;if(lock&&!lock.released)try{void Promise.resolve(lock.release()).catch(()=>{});}catch{}
 }
 async function purgeDisk67(){
