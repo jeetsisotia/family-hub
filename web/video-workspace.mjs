@@ -576,7 +576,8 @@ export function startWorkspace91(editor){
   for(const [id,name] of TABS91){const b=make('button',{type:'button',innerHTML:icon(id)+'<span>'+name+'</span>'});b.dataset.tab=id;tabs.append(b);}
   // One line on top of every panel: take back, what it is, keep.
   const cancel=button('cancel121','Cancel: take back what was changed here','close'),done=button('done121','Done','done'),name121=make('h2',{id:'panelName121'});
-  const head=make('div',{id:'panelHead121',className:'panelhead121'},cancel,make('div',{},name121,scope),done);
+  const reset=make('button',{type:'button',id:'reset144',className:'reset144',textContent:'Reset',hidden:true});reset.setAttribute('aria-label','Reset this tool on this clip');reset.addEventListener('click',()=>editor?.reset?.(state.tab));
+  const head=make('div',{id:'panelHead121',className:'panelhead121'},cancel,make('div',{},name121,scope),reset,done);
   main.append(stage,make('div',{className:'panel91'},head,sheet),tabs);
   // Asked once, when the first videos arrive in an empty project.
   const asked=make('section',{id:'shape93',className:'shape93',hidden:true},make('h3',{textContent:'Choose a shape'}));asked.setAttribute('aria-label','Choose a shape');
@@ -621,7 +622,8 @@ export function startWorkspace91(editor){
   list.find(p=>p.items.includes($('grades')))?.items.push(colourNote);
   const offColour=()=>{colourNote.hidden=!($('grades').disabled&&!$('tone').disabled);};new MutationObserver(offColour).observe($('grades'),{attributes:true,attributeFilter:['disabled']});new MutationObserver(offColour).observe($('tone'),{attributes:true,attributeFilter:['disabled']});
   const slot=controls.firstChild,part=list.find(p=>p.tab==='edit'&&p.name==='Trim');
-  const repaint=()=>{whole.paint();presets.paint();if(root.dataset.tab==='clipfx')moving.paint();if(root.dataset.tab==='text')wording.paint();if(root.dataset.tab==='media')ready.paint();};new MutationObserver(repaint).observe($('undo'),{attributes:true,attributeFilter:['disabled']});new MutationObserver(repaint).observe($('tone'),{attributes:true,attributeFilter:['disabled']});new MutationObserver(repaint).observe($('status'),{childList:true,characterData:true,subtree:true});
+  const resets=()=>{const t=root.dataset.tab,there=['adjust','effects','clipfx'].includes(t)&&!!editor?.reset;reset.hidden=!there;if(there)reset.disabled=!editor.canReset(t);};
+  const repaint=()=>{resets();whole.paint();presets.paint();if(root.dataset.tab==='clipfx')moving.paint();if(root.dataset.tab==='text')wording.paint();if(root.dataset.tab==='media')ready.paint();};new MutationObserver(repaint).observe($('undo'),{attributes:true,attributeFilter:['disabled']});new MutationObserver(repaint).observe($('tone'),{attributes:true,attributeFilter:['disabled']});new MutationObserver(repaint).observe($('status'),{childList:true,characterData:true,subtree:true});
   const state={tab:'media',part:{},scroll:{},start:null,filled:false};
   // Side by side, on a computer or a phone held sideways, a panel is always open.
   const beside=window.matchMedia('(min-width:900px),(orientation:landscape) and (max-height:520px)');
@@ -634,7 +636,7 @@ export function startWorkspace91(editor){
     const chosen=tab==='more'?null:own.find(p=>p.index===state.part[tab]&&usable(p))??own.find(usable)??own[0];
     const light=chosen?.name==='Light & colour',single=tab==='adjust'&&light&&!six.all(),trim=tab==='edit'&&chosen?.name==='Trim';
     root.toggleAttribute('data-fold124',tab==='effects'&&chosen?.name==='Presets');
-    root.dataset.tab=tab;whole.paint();presets.paint();six.paint();if(tab==='sticker')stickers.paint();if(tab==='media')ready.paint();if(tab==='clipfx')moving.paint();if(tab==='text')wording.paint();
+    root.dataset.tab=tab;resets();whole.paint();presets.paint();six.paint();if(tab==='sticker')stickers.paint();if(tab==='media')ready.paint();if(tab==='clipfx')moving.paint();if(tab==='text')wording.paint();
     for(const p of list)for(const e of p.items)e.toggleAttribute('data-off91',p!==chosen);
     for(const b of tabs.children)b.setAttribute('aria-pressed',String(b.dataset.tab===tab&&!resting()));
     menu.setAttribute('aria-pressed',String(tab==='menu'&&!resting()));

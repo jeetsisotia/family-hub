@@ -27,13 +27,15 @@ function harness(){
    for(const [k,v] of staged)entries.set(k,v);
   },async match(request){return entries.get(key(request))?.clone();},async put(request,response){entries.set(key(request),response.clone());}};
  },async keys(){return [...stores.keys()];},async delete(name){return stores.delete(name);}};
- const self={registration:{scope},addEventListener:(name,fn)=>handlers[name]=fn,skipWaiting(){throw Error('must not activate early');},clients:{claim(){throw Error('must not claim existing tabs');}}};
+ let windows=null;const early={count:0};
+ const self={registration:{scope},addEventListener:(name,fn)=>{const before=handlers[name];handlers[name]=before?e=>{before(e);fn(e);}:fn;},skipWaiting(){if(!windows)throw Error('must not activate early');early.count++;},clients:{claim(){throw Error('must not claim existing tabs');},matchAll:async()=>windows??[{id:'editor',url:scope+'video-studio.html'}]}};
  const ctx={self,caches,location:{origin:new URL(scope).origin},URL,Request,Response,crypto:webcrypto,Uint8Array,fetch:async(request,opts)=>{calls.push([key(request),opts]);return reply(request);}};
  runInNewContext(source,ctx);
  const lifecycle=name=>{let work;handlers[name]({waitUntil:p=>work=p});return work;};
  const request=(name,mode='same-origin',method='GET')=>{let response;handlers.fetch({request:{url:new URL(name,scope).href,mode,method},respondWith:p=>response=p});return response;};
  const status=async(url=scope+'video-studio.html',kind='VIDEO_OFFLINE_STATUS_69',origin=new URL(scope).origin)=>{let work,message;handlers.message({data:{kind},origin,source:{url},ports:[{postMessage:v=>message=v}],waitUntil:p=>work=p});await work;return message;};
- return {stores,calls,wrong,lifecycle,request,status,offline:()=>online=false,online:()=>online=true,failInstall:()=>installError=true};
+ const update=async(id,url=scope+'video-studio.html',origin=new URL(scope).origin)=>{const works=[];let message;handlers.message({data:{kind:'VIDEO_UPDATE_144'},origin,source:{id,url},ports:[{postMessage:v=>message=v}],waitUntil:p=>works.push(p)});await Promise.all(works);return message?.ok;};
+ return {early,update,windows:v=>windows=v,stores,calls,wrong,lifecycle,request,status,offline:()=>online=false,online:()=>online=true,failInstall:()=>installError=true};
 }
 test('W69 shell manifest contains exact bytes and content version is deterministic',()=>{
  const result=spawnSync(process.execPath,[new URL('./update-video-shell-w69.mjs',import.meta.url).pathname],{encoding:'utf8'});
@@ -107,4 +109,12 @@ test('W69 unresponsive service worker controls time out and malformed status rep
  assert.equal((await ctx.offlineWorkerStatus69(worker(valid),1000)).ready,true);
  assert.equal(await ctx.offlineWorkerStatus69(worker({...valid,ready:'true'}),1000),null);
  assert.equal(await ctx.offlineWorkerStatus69({postMessage(){}},10),null);
+});
+
+test('W144 a new release starts at once only where no editor is open, and by request only when a single one is',async()=>{
+ const url=scope+'video-studio.html',h=harness();h.windows([{id:'app',url:scope}]);await h.lifecycle('install');assert.equal(h.early.count,1,'the app alone does not hold it back');
+ const k=harness();k.windows([{id:'a',url:url+'?studio=new'}]);await k.lifecycle('install');assert.equal(k.early.count,0,'an open editor does');
+ assert.equal(await k.update('a',url,'https://outside.test'),undefined);assert.equal(await k.update('a','https://outside.test/'),undefined);assert.equal(k.early.count,0);
+ assert.equal(await k.update('a'),true);assert.equal(k.early.count,1);
+ k.windows([{id:'a',url},{id:'b',url}]);assert.equal(await k.update('a'),false,'a second editor may hold work');assert.equal(k.early.count,1);
 });

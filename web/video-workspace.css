@@ -262,7 +262,9 @@ html[data-studio=new]{--bg:#0c0a14;--panel:#1d1830;--input:#241d3a;--border:#352
 [data-studio=new] .tabs91 button{min-width:44px;padding:4px 0;gap:4px;color:var(--text);}
 [data-studio=new] .tabs91 [data-tab=media]{display:none;}
 [data-studio=new] .panel91{background:#171327;border-radius:18px 18px 0 0;padding:0 10px;margin-inline:-10px;}
-[data-studio=new] .panelhead121{flex:none;display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:center;}
+[data-studio=new] .panelhead121{flex:none;display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:center;position:relative;}
+/* W144: take back all of a tool, beside the tick. */
+.reset144{position:absolute;right:46px;top:0;height:44px;min-height:44px;width:auto;padding:0 10px;margin:0;background:none;border:0;color:#c4b5fd;font-size:14px;font-weight:600;}.reset144[hidden]{display:none;}.reset144:disabled{opacity:.35;}
 [data-studio=new] .panelhead121 h2{margin:0;font-size:16px;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 [data-studio=new] #done121{color:var(--accent);}[data-studio=new] #cancel121{color:var(--muted);}
 [data-studio=new] .sheet91{padding-top:0;}
