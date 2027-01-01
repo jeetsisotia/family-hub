@@ -423,6 +423,8 @@ jobs:
 
           kotlinc "$A/health/DailySteps.kt" tools/health-test/DailyStepsTest.kt -include-runtime -d "$W/steps.jar"
           run "Date-bounded daily steps" "$W/steps.jar"
+          kotlinc "$A/health/HourlySteps.kt" tools/health-test/HourlyStepsTest.kt -include-runtime -d "$W/hours.jar"
+          run "Steps by hour, never a guessed hour (HourlyStepsTest)" "$W/hours.jar"
 
           kotlinc "$A/health/WaterSync.kt" tools/health-test/WaterSyncTest.kt -include-runtime -d "$W/water.jar"
           run "Mobile and web water synchronization" "$W/water.jar"

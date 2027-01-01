@@ -2708,6 +2708,31 @@ def own_week(c):
             c.rest("DELETE", path)
 
 
+def step_hours(c):
+    """Steps by hour of one day: the kept hours are shown, the ones without a known hour are named, and a day without hours has no chart."""
+    name = f"shared_prefs/family_hub_steps_account_{UID}.xml"
+    put = lambda text: adb("shell", f"echo {base64.b64encode(text.encode()).decode()} | base64 -d | run-as {PKG} sh -c 'cat > {name}'")
+    adb("shell", "am", "force-stop", PKG); before = adb("shell", "run-as", PKG, "cat", name)
+    today = adb("shell", "date", "+%Y%m%d").strip()
+    hours = [0] * 24; hours[7], hours[18] = 1200, 2345
+    q = lambda d: json.dumps(d).replace('"', "&quot;")
+    try:
+        put("<?xml version='1.0' encoding='utf-8' standalone='yes' ?><map><string name=\"history\">" + q({today: 3600}) + "</string><string name=\"hours\">" +
+            q({today: ",".join(map(str, hours + [55]))}) + "</string></map>")
+        if "2345" not in adb("shell", "run-as", PKG, "cat", name):
+            raise Fail("harness: could not seed the kept steps")
+        c.launch("health_hub", extra=AUTH + LIVE_MODULES); c.tap_scrolling("Everything on", exact=False, swipes=25, wait=2)
+        c.expect("Steps by hour", wait=10); c.expect("2,345"); c.expect("Steps in 2 hours of the day."); c.expect("55 steps without a known hour")
+        c.step("two hours shown, the busiest named, 55 steps not guessed"); c.snap("hours")
+        c.tap("Day before", wait=2); s = c.screen()
+        if s.has("Steps by hour"):
+            raise Fail("a day without kept hours shows a chart", s)
+        c.step("no chart on a day without hours")
+    finally:
+        adb("shell", "am", "force-stop", PKG)
+        put(before) if before.lstrip().startswith("<?xml") else adb("shell", "run-as", PKG, "rm", "-f", name)
+
+
 def own_food_and_best(c):
     """Calories and gym records are the person's own; the lists still show the shared entries of others."""
     now, fam = int(time.time() * 1000), f"families/{FAMILY}/items/"
@@ -3061,6 +3086,7 @@ FIXTURES = [
     ("fixture_dose_told_to_sarah", "Health", dose_told_to_sarah),
     ("fixture_own_goals", "Health", own_goals),
     ("fixture_own_week", "Health", own_week),
+    ("fixture_step_hours", "Health", step_hours),
     ("fixture_own_food_and_best", "Health", own_food_and_best),
     ("fixture_gym_kept", "Health", gym_kept),
     ("fixture_private_recently_deleted", "Life", private_recently_deleted),
