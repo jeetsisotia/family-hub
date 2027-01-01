@@ -991,6 +991,10 @@ private fun ModuleHeader(
                   // Only the person's own, like the form's starting choice.
                   "visibility" to VIS_PRIVATE))
           }
+          val eaten = records.filter(isOwn)
+          if (canAdd && eaten.isNotEmpty()) com.familyhub.app.ui.health.MealsAgainButton(eaten) { m ->
+              onAdd(m.fields() + mapOf("dateMillis" to java.time.LocalDate.now().atTime(12, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli(), "visibility" to VIS_PRIVATE))
+          }
           if (records.isNotEmpty()) {
             val s = com.familyhub.app.health.HealthMath.foodSummary(
                 records.filter(isOwn).mapNotNull { r -> r.lng("dateMillis")?.let { com.familyhub.app.health.HealthMath.FoodEntry(it, r.num("kcal")) } },

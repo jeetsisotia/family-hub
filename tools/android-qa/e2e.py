@@ -2452,6 +2452,28 @@ def macros(c):
         for i in rows: c.rest("DELETE", path(i))
 
 
+def meal_again(c):
+    """An earlier meal added again: one new private entry of today with the same values; the old one stays as it was."""
+    now = int(time.time() * 1000); old = now - 5 * 86_400_000
+    mine = lambda: [d for d in c.db("items") if d.get("title") == "QA khichdi"]
+    wipe = lambda: [c.rest("DELETE", f"{'users/' + UID if d['_scope'] == 'private' else 'families/' + FAMILY}/items/{d['_id']}") for d in mine()]
+    wipe()
+    try:
+        if c.rest("PATCH", f"users/{UID}/items/qa_again", {"type": "food", "title": "QA khichdi", "meal": "Dinner", "kcal": 310, "kcalText": "310 kcal", "proteinG": 11.5, "dateMillis": old, "memberUid": UID,
+                                                          "visibility": "Only me", "isDeleted": False, "createdByUid": UID, "createdAt": old, "updatedAt": old}) != 200:
+            raise Fail("harness: could not seed the meal")
+        c.launch("food", extra=AUTH + LIVE_MODULES); c.tap_scrolling("Add an earlier meal again", swipes=4, wait=2); c.fill("Search your meals", "khichdi"); c.snap("earlier meals")
+        c.tap("Add QA khichdi again", exact=True, wait=3); wait_until(lambda: len(mine()) == 2, 20, "the meal was not added exactly once", c)
+        new = next(d for d in mine() if d["_id"] != "qa_again"); first = next(d for d in mine() if d["_id"] == "qa_again")
+        if new["_scope"] != "private" or float(new.get("kcal") or 0) != 310 or float(new.get("proteinG") or 0) != 11.5 or new.get("meal") != "Dinner" or new.get("kcalText") != "310 kcal" or abs(int(new["dateMillis"]) - now) > 86_400_000:
+            raise Fail(f"the new entry is not the same meal of today, or not private: {new}")
+        if int(first["dateMillis"]) != old:
+            raise Fail("the earlier meal was changed")
+        c.step("one new private entry of today with the same values; the earlier one is unchanged")
+    finally:
+        wipe()
+
+
 def repeat_edit(c):
     """One day of a daily reminder: ticked, skipped, brought back, changed; then changed from a day on, which adds one continuation."""
     import datetime
@@ -3507,6 +3529,7 @@ FIXTURES = [
     ("fixture_food_barcode", "Health", food_barcode),
     ("fixture_food_by_hand", "Health", food_by_hand),
     ("fixture_macros", "Health", macros),
+    ("fixture_meal_again", "Health", meal_again),
     ("fixture_repeat_edit", "Life", repeat_edit),
     ("fixture_icon_shortcuts", "Life", icon_shortcuts),
     ("fixture_fuel_log", "Life", fuel_log),

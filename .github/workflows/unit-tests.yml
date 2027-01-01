@@ -249,6 +249,8 @@ jobs:
           run "Food by barcode (FoodBarcodeTest)" $W/foodbc.jar
           (kotlinc $A/health/FoodBarcode.kt $A/health/Macros.kt tools/health-test/MacrosTest.kt -include-runtime -d $W/macros.jar 2>&1 | grep -v warning || true)
           run "Protein, carbs and fat (MacrosTest)" $W/macros.jar
+          (kotlinc $A/health/Macros.kt $A/health/MealsAgain.kt tools/health-test/MealsAgainTest.kt -include-runtime -d $W/mealsagain.jar 2>&1 | grep -v warning || true)
+          run "Adding a meal again (MealsAgainTest)" $W/mealsagain.jar
           (cd tools/safety-test && kotlinc $A/safety/SafetyLogic.kt QaEmergencyCardTest.kt -include-runtime -d $W/qa-ecard.jar 2>&1 | grep -v warning || true)
           run "QA emergency card privacy rules (QaEmergencyCardTest)" $W/qa-ecard.jar
           (cd tools/safety-test && kotlinc QaSafetyAccountIsolationTest.kt -include-runtime -d $W/qa-iso.jar 2>&1 | grep -v warning || true)
