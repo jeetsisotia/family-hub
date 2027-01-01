@@ -40,10 +40,24 @@ export function matchStyle124(cue){
   if(!cue)return null;const same=(a,b)=>{const k=Object.keys(a);return k.length===Object.keys(b).length&&k.every(x=>a[x]===b[x]);};
   return TEXT_STYLES124.find(s=>same(s.style,cue.style)&&(s.motion?.preset??null)===(cue.motion?.preset??null))??null;
 }
+// Apple's canvas paints a shadow at full strength even when everything else is drawn half
+// transparent; others fade it with the rest. Measured once; the answer is what the shadow's
+// own colour has to be multiplied with, so that both look the same.
+let solid137=null;
+export function shadowPart137(ctx){
+  if(ctx.globalAlpha===1)return 1;
+  if(solid137===null){
+    solid137=false;
+    try{const c=document.createElement('canvas');c.width=16;c.height=8;const g=c.getContext('2d',{willReadFrequently:true});
+      g.fillStyle='#fff';g.fillRect(0,0,16,8);g.globalAlpha=.5;g.shadowColor='#000';g.shadowOffsetX=100;g.fillStyle='#000';g.fillRect(-100,0,16,8);
+      solid137=g.getImageData(8,4,1,1).data[0]<64;c.width=c.height=1;}catch{}
+  }
+  return solid137?ctx.globalAlpha:1;
+}
 // One line of letters: shadow, then outline, then the letters themselves.
 export function drawLetters124(ctx,style,size,text,x,y,wide){
   const outline=style.outline,shadow=style.shadow??0;
-  if(shadow){ctx.shadowColor='rgba(0,0,0,'+.85*shadow+')';ctx.shadowBlur=size*.16;ctx.shadowOffsetX=0;ctx.shadowOffsetY=size*.05;}
+  if(shadow){ctx.shadowColor='rgba(0,0,0,'+.85*shadow*shadowPart137(ctx)+')';ctx.shadowBlur=size*.16;ctx.shadowOffsetX=0;ctx.shadowOffsetY=size*.05;}
   try{
     if(outline){ctx.strokeStyle=outline;ctx.lineWidth=size*.16;ctx.lineJoin='round';ctx.miterLimit=2;ctx.strokeText(text,x,y,wide);if(shadow){ctx.shadowColor='transparent';ctx.shadowBlur=0;ctx.shadowOffsetY=0;}}
     ctx.fillText(text,x,y,wide);

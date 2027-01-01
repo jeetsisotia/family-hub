@@ -7,7 +7,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
-import {openTool} from './studio-tools-w121.mjs';
+import {openTool,storedTones} from './studio-tools-w121.mjs';
 import {selectedEngines} from './video-browser-engines.mjs';
 const {chromium,webkit}=createRequire(import.meta.url)('playwright');
 const web=new URL('../../web/',import.meta.url),temp=await mkdtemp(join(tmpdir(),'sarah-text-')),clip=join(temp,'scene.mp4');
@@ -55,7 +55,7 @@ try{
    await page.locator('#textWords124').fill('');await page.locator('#textWords124').blur();await ready();assert.equal(await page.locator('#textWords124').inputValue(),'Mountain road');
    step='file';const saves=!(name==='WebKit'&&process.platform==='linux'),times=[20,60,100,140];if(saves){
     const small=async()=>{const url=await page.evaluate(()=>document.querySelector('#preview').toDataURL('image/png')),png=join(temp,name+'.png');await writeFile(png,Buffer.from(url.split(',')[1],'base64'));return [...run('ffmpeg',['-nostdin','-loglevel','error','-i',png,'-vf','format=gbrp,scale=80:48:flags=area,format=rgb24','-f','rawvideo','-'])];};
-    const want=[];for(const f of times){await seek((f+.3)/30);await page.waitForTimeout(200);want.push(await small());}
+    const stored=await storedTones(page),want=[];for(const f of times){await seek((f+.3)/30);await page.waitForTimeout(200);want.push(stored(await small()));}
     await click('#export');await page.waitForFunction(()=>document.querySelector('#export-panel').hidden&&!document.querySelector('#download').closest('[hidden]'),null,{timeout:90000});
     const [d]=await Promise.all([page.waitForEvent('download'),click('#download')]),file=join(temp,name+'.bin');await d.saveAs(file);const raw=run('ffmpeg',['-nostdin','-loglevel','error','-i',file,'-vf','format=gbrp,scale=80:48:flags=area,format=rgb24','-fps_mode','passthrough','-f','rawvideo','-']),size=80*48*3;assert.equal(raw.length,180*size,'every picture');
     const last=raw.subarray(110*size,111*size);assert.ok(last);

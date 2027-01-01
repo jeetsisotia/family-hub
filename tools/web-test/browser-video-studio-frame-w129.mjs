@@ -8,6 +8,7 @@ import {join} from 'node:path';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {selectedEngines} from './video-browser-engines.mjs';
+import {storedTones} from './studio-tools-w121.mjs';
 const {chromium,webkit}=createRequire(import.meta.url)('playwright');
 const root=new URL('../../web/',import.meta.url),temp=await mkdtemp(join(tmpdir(),'frame-w129-')),f=n=>join(temp,n);let failed=0;
 const run=(tool,args)=>{const r=spawnSync(tool,args,{timeout:60000,maxBuffer:64*1024*1024});assert.equal(r.status,0,String(r.error??r.stderr));return r.stdout;};
@@ -41,7 +42,7 @@ try{
    step='see through';await put('visualLayerOpacity',50);await settle();const half=await at(.45,.4);assert.ok(half[0]>130&&half[1]>75,'nothing black shines through: '+half);await click('#undo');await settle();
    const spots=[[.45,.4],[.55,.4],[.45,.6],[.55,.6],[.3875,.5],[.3,.35],below],seen=[];for(const s of spots)seen.push(await at(...s));
    if(!(name==='WebKit'&&process.platform==='linux')){step='save';await click('#export');await page.waitForFunction(()=>document.querySelector('#export-panel').hidden&&!document.querySelector('#download').closest('[hidden]'),null,{timeout:90000}).catch(async()=>{throw Error('not saved: '+await page.locator('#status').textContent());});
-    const [d]=await Promise.all([page.waitForEvent('download'),click('#download')]),file=f(name+'.bin');await d.saveAs(file);const raw=run('ffmpeg',['-nostdin','-loglevel','error','-i',file,'-vf','scale=640:360,format=rgb24','-ss','1','-frames:v','1','-f','rawvideo','-']),px=([x,y])=>{const o=(Math.round(y*360)*640+Math.round(x*640))*3;return [...raw.subarray(o,o+3)];},off=spots.map((s,i)=>far(px(s),seen[i]));
+    const [d]=await Promise.all([page.waitForEvent('download'),click('#download')]),file=f(name+'.bin');await d.saveAs(file);const raw=run('ffmpeg',['-nostdin','-loglevel','error','-i',file,'-vf','scale=640:360,format=rgb24','-ss','1','-frames:v','1','-f','rawvideo','-']),px=([x,y])=>{const o=(Math.round(y*360)*640+Math.round(x*640))*3;return [...raw.subarray(o,o+3)];},stored=await storedTones(page),off=spots.map((s,i)=>far(px(s),stored(seen[i])));
     console.log('INFO',name,'file against preview, largest difference per place',off.join(' '));assert.ok(off.every(v=>v<=22),'file '+JSON.stringify(spots.map(px))+' preview '+JSON.stringify(seen));}
    step='remove';await click('#overlayPlain129');await settle();await is(.3,.35,red,'plain again');assert.equal(await page.locator('#overlayShape129').inputValue(),'rect');assert.equal(await page.locator('#overlayBorder129').inputValue(),'0');
    // Split, keep left, keep right: all three cut at the moment that is on screen.
