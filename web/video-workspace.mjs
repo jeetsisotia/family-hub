@@ -148,9 +148,20 @@ function exportCard115(editor){
   };
   document.addEventListener('exportsync115',paint);paint();
   // Progress and the finished video come into view; the button makes room.
+  // W144: while a video is being saved only that is shown, then that it is ready. What the
+  // file is made of stays one tap away.
+  const panel144=$('export-panel'),result144=$('result'),bar144=$('progress');
+  if(panel144&&result144&&bar144&&$('result-details')){
+    const going=make('h3',{id:'saving144',textContent:'Saving…'}),ready=make('h3',{id:'ready144',textContent:'Ready'}),short=make('p',{id:'short144',className:'notice'}),more=make('details',{id:'more144'},make('summary',{textContent:'About this file'}));
+    panel144.prepend(going);panel144.insertBefore(make('p',{id:'stay144',className:'notice',textContent:'Keep this page open.'}),$('cancel'));result144.prepend(ready,short);$('result-details').before(more);more.append($('result-details'));if($('discardExport54'))result144.append(more);
+    const tell=()=>{const sound=/^Save sound/.test($('download')?.textContent??'');going.textContent='Saving… '+Math.round(100*Math.min(1,Math.max(0,bar144.value||0)))+' %';ready.textContent=sound?'Your sound is ready':'Your video is ready';
+      const t=$('result-details').textContent;short.textContent=[t.match(/\d+(\.\d+)? s\b/)?.[0],t.match(/\d+(\.\d+)? MB/)?.[0],t.match(/\b(MP4|WEBM|M4A|MOV)\b/i)?.[0]?.toUpperCase()].filter(Boolean).join(' · ')+'. Save it before you go on editing.';
+      result144.closest('.exportcard91')?.toggleAttribute('data-saving144',!panel144.hidden);};
+    new MutationObserver(tell).observe(panel144,{attributes:true,attributeFilter:['hidden']});new MutationObserver(tell).observe(bar144,{attributes:true});new MutationObserver(tell).observe(result144,{attributes:true,attributeFilter:['hidden']});new MutationObserver(tell).observe($('result-details'),{childList:true,characterData:true,subtree:true});
+  }
   const shown=[$('export-panel'),$('result')].filter(Boolean),watch=new MutationObserver(()=>{
     const e=shown.find(x=>!x.hidden);$('export').classList.toggle('loose115',!!e);
-    if(e&&document.documentElement.dataset.tab==='export')requestAnimationFrame(()=>{if(!e.hidden)e.scrollIntoView({block:'center'});});
+    if(e&&document.documentElement.dataset.tab==='export')requestAnimationFrame(()=>{if(!e.hidden)e.scrollIntoView({block:e.id==='result'?'start':'center'});});
   });
   for(const e of shown)watch.observe(e,{attributes:true,attributeFilter:['hidden']});
   for(const [id,names] of Object.entries(OPTIONS115))for(const o of $(id)?.options??[])if(Object.hasOwn(names,o.value))o.textContent=names[o.value];
@@ -613,7 +624,7 @@ export function startWorkspace91(editor){
   // Messages appear over the preview instead of taking a line in every tab.
   // Only plain good news leaves by itself; anything else waits for a tap.
   const toast=make('div',{id:'toast91',className:'toast91'}),hush=button('toastClose91','Close message','close');toast.append(status,hush);screen.append(toast);
-  let leaving;const tell=()=>{clearTimeout(leaving);const text=status.textContent.trim();toast.hidden=!text||/^Choose videos/.test(text)||/^Selected: .{1,300} × \d+\.?$/.test(text); // the clip card already shows what is selected
+  let leaving;const tell=()=>{clearTimeout(leaving);const text=status.textContent.trim();toast.hidden=!text||$('ready144')&&/^(Rendering every picture with|(Local|Disk) recording ready to save|Disk recording ready|Saving only the sound|Sound ready to save)/.test(text)||/^Choose videos/.test(text)||/^Selected: .{1,300} × \d+\.?$/.test(text); // the clip card already shows what is selected
    
     if(/^(\d+ clip\(s\) opened locally\.|.{0,60}\b(applied|added|removed|duplicated|split|undone|redone|restored|saved)\.?)$/i.test(text)&&!/\b(not|no|cannot|could|fail\w*|error)\b/i.test(text))leaving=setTimeout(()=>{toast.hidden=true;},4000);};
   hush.addEventListener('click',()=>{toast.hidden=true;});if(/^Choose videos/.test(status.textContent.trim()))toast.hidden=true;new MutationObserver(tell).observe(status,{childList:true,characterData:true,subtree:true});

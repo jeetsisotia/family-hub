@@ -1047,9 +1047,12 @@ function finishClip(){
 const picture93={asked:false,fresh:true,at:0,cost:0,slow:0,small:0};
 function pictureCost93(cost){
   // Far too slow counts double, so the start of a comparison does not stutter for long.
-  const x=picture93;x.cost=cost;x.slow=cost>20?x.slow+(cost>40?2:1):0;
+  const x=picture93;x.cost=cost;
+  // The first pictures after the start or after a new size are always slow (W144).
+  if(x.grace>0){x.grace--;return;}
+  x.slow=cost>20?x.slow+(cost>40?2:1):0;
   if(x.slow<3||x.small===360||previewQuality66!=='auto'&&previewQuality66!=='original')return;
-  const now=Math.max(canvas.width,canvas.height);x.slow=0;x.small=now>720?640:now>480?480:360;previewFrameOwner=null;
+  const now=Math.max(canvas.width,canvas.height);x.slow=0;x.small=now>720?640:now>480?480:360;x.grace=3;previewFrameOwner=null;
 }
 function pictureRest93(){
   const x=picture93;x.slow=0;if(!x.small||!player.paused)return;
@@ -4613,7 +4616,7 @@ async function playCurrent(run=null){
     if(player.playbackRate!==clipSpeed(c))throw new Error('This browser cannot preview the selected speed.');
     if(typeof syncAudioPreview==='function'&&!syncAudioPreview())return false;
     if(typeof syncAudioUI==='function')syncAudioUI();
-    setButtonText88($('play'),'Pause');if(typeof syncPreviewQuality66==='function')syncPreviewQuality66();if(typeof picture93!=='undefined'){picture93.fresh=true;previewFrameOwner=null;}frame=requestAnimationFrame(tick);return true;
+    setButtonText88($('play'),'Pause');if(typeof syncPreviewQuality66==='function')syncPreviewQuality66();if(typeof picture93!=='undefined'){picture93.fresh=true;picture93.grace=4;previewFrameOwner=null;}frame=requestAnimationFrame(tick);return true;
   }catch(e){if(active()){previewStop();status(errorText(e));}return false;}
 }
 async function playSequencePart(run,segment){
