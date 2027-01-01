@@ -69,7 +69,7 @@ try{
    // 2 s at half speed is 4 s, then 2 s at double speed is 1 s (8 s and 0.5 s with --wide).
    const r=measure(path);
    // At 0.25x the hard edge of a test beep can flutter for some milliseconds.
-   if(wide)r.own.found=r.own.found.reduce((l,b)=>{const p=l.at(-1);if(p&&b.at-p.at-p.seconds<=.02)p.seconds=b.at+b.seconds-p.at;else l.push({...b});return l;},[]);
+   const joined=list=>wide?list.reduce((l,b)=>{const p=l.at(-1);if(p&&b.at-p.at-p.seconds<=.02)p.seconds=b.at+b.seconds-p.at;else l.push({...b});return l;},[]):list;r.own.found=joined(r.own.found);
    const near=(a,b,what)=>assert.ok(Math.abs(a-b)<=1/30,what+' at '+a+', expected '+b);console.log('INFO',name,JSON.stringify(r));
    assert.equal(r.frames,FRAMES);assert.equal(r.flashes.length,2);assert.equal(r.own.found.length,2);assert.equal(r.music.found.length,4);
    AT.forEach((t,i)=>{near(r.flashes[i],t,'flash');near(r.own.found[i].at,t,'clip beep');near(r.own.found[i].seconds,LONG[i],'clip beep length');});
@@ -77,11 +77,13 @@ try{
    assert.ok(r.own.top>.05&&r.music.top>.05,'both sounds are audible');assert.ok(Math.max(r.chipmunk,r.slowed)<r.own.top/5,'the clip keeps its pitch');
    // The same project with an encoder that loses the sound must not be saved.
    await page.evaluate(()=>{const Real=window.AudioData;window.AudioData=class{constructor(o){return new Real({...o,data:new Float32Array(o.data.length)});}};});
-   // MP4 already stops while it measures its encoder, so only the refusal is
-   // checked there; the reason is checked in WebM, which has no such step.
+   // An MP4 then gets its sound from video-aac.mjs (W144): it is saved, and every beep is
+   // there. A WebM has no such way out and is refused.
    if(name==='WebKit'){
     await page.locator('#export').click();await page.waitForFunction(()=>document.querySelector('#export-panel').hidden&&!/^(Mixing|Rendering)/.test(document.querySelector('#status').textContent),null,{timeout:90000});
-    assert.match(await page.locator('#status').textContent(),/could not be measured reliably|sound is missing or too quiet/);assert.equal(await page.locator('#download').isVisible(),false,'no silent MP4 is offered');
+    assert.match(await page.locator('#status').textContent(),/ready to save/);const [own]=await Promise.all([page.waitForEvent('download'),page.locator('#download').click()]),kept=join(temp,name+'-own.mp4');await own.saveAs(kept);
+    const k=measure(kept);k.own.found=joined(k.own.found);console.log('INFO',name,'own sound',JSON.stringify(k));assert.equal(k.frames,FRAMES);assert.equal(k.own.found.length,2);assert.equal(k.music.found.length,4);assert.ok(k.own.top>.05&&k.music.top>.05,'a silent MP4 was saved');
+    AT.forEach((t,i)=>assert.ok(Math.abs(k.own.found[i].at-t)<=1/30,'clip beep at '+k.own.found[i].at));[0,1.5,3,4.5].forEach((t,i)=>assert.ok(Math.abs(k.music.found[i].at-t)<=1/30,'music beep at '+k.music.found[i].at));
     await page.evaluate(()=>{const e=document.querySelector('#exportFormat51');e.value='webm';e.dispatchEvent(new Event('change',{bubbles:true}));});await page.waitForFunction(()=>!document.querySelector('#export').disabled);
    }
    await page.locator('#export').click();await page.waitForFunction(()=>/No file was saved/.test(document.querySelector('#status').textContent)&&document.querySelector('#export-panel').hidden,null,{timeout:90000});

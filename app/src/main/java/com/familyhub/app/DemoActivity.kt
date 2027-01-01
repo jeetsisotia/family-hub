@@ -140,9 +140,12 @@ class DemoActivity : FragmentActivity() {
         val route0 = if (pal != null) route00.removePrefix("pal:$pal:") else route00
         // "limited:" shows the screen as a member a Family Admin restricted (no Health, view-only Finance and Chat).
         val limited = route0.startsWith("limited:")
-        val initialRoute = route0.removePrefix("limited:")
+        // "viewhealth:" shows it as a member who may only view Health.
+        val viewHealth = route0.startsWith("viewhealth:")
+        val initialRoute = route0.removePrefix("limited:").removePrefix("viewhealth:")
         com.familyhub.app.family.AccessState.set(
-            if (limited) mapOf("health" to "none", "finance" to "view", "chat" to "view") else emptyMap(), !limited
+            when { limited -> mapOf("health" to "none", "finance" to "view", "chat" to "view"); viewHealth -> mapOf("health" to "view"); else -> emptyMap() },
+            !limited && !viewHealth
         )
         if (solid) {
             com.familyhub.app.core.theme.GlassPrefs.load(this)
@@ -178,7 +181,8 @@ class DemoActivity : FragmentActivity() {
                         when {
                             BuildConfig.DEBUG && !h2Alarm.isNullOrBlank() -> DebugFixtures.h2Alarm(this@DemoActivity, h2Alarm, slot, uid, family,
                                 BuildConfig.DEBUG && store == "emulator" && intent.getStringExtra("h2_second") == "1")
-                            BuildConfig.DEBUG && !h2Path.isNullOrBlank() -> DebugFixtures.h2Taken(this@DemoActivity, h2Path, slot, uid, family)
+                            BuildConfig.DEBUG && !h2Path.isNullOrBlank() -> DebugFixtures.h2Taken(this@DemoActivity, h2Path, slot, uid, family,
+                                BuildConfig.DEBUG && store == "emulator" && intent.getStringExtra("h2_network") == "1")
                             BuildConfig.DEBUG && !h2Prepare.isNullOrBlank() && !h2SwitchTo.isNullOrBlank() -> DebugFixtures.h2FamilySwitch(this@DemoActivity, h2Prepare, slot, uid, family, h2SwitchTo)
                             else -> error("A different synthetic family is required for H2 prepare")
                         }

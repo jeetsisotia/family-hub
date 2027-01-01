@@ -99,7 +99,8 @@ object MedicineDoses {
                     }
                     Notes.remove(n.tap.id)
                 } catch (e: Exception) {
-                    val gone = e is FirebaseFirestoreException && e.code in setOf(FirebaseFirestoreException.Code.NOT_FOUND, FirebaseFirestoreException.Code.PERMISSION_DENIED)
+                    val gone = e is DoseRights.Refused || e is FirebaseFirestoreException &&
+                        e.code in setOf(FirebaseFirestoreException.Code.NOT_FOUND, FirebaseFirestoreException.Code.PERMISSION_DENIED)
                     if (gone) Notes.remove(n.tap.id)
                     Log.w("MedicineDoses", "interrupted dose ${if (gone) "dropped" else "kept for later"}: ${e.javaClass.simpleName}")
                 }
@@ -126,6 +127,7 @@ object MedicineDoses {
                 // Not stored on this phone, so it cannot be queued: the attempt is the only way, and it gets a little longer.
                 ?: if (onPhone(ref)) null else withTimeoutOrNull(SERVER_ANSWER_MS) { attempt.await() }
         } catch (e: FirebaseFirestoreException) {
+            if (e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED && DoseRights.ofFamily(ref.path)) throw DoseRights.Refused()
             if (e.code != FirebaseFirestoreException.Code.UNAVAILABLE) throw e
             return queue(ref, plan, afterAttempt = false)
         }
@@ -136,12 +138,23 @@ object MedicineDoses {
     private suspend fun onPhone(ref: DocumentReference): Boolean =
         try { ref.get(Source.CACHE).await().exists() } catch (e: FirebaseFirestoreException) { false }
 
+    /** Whether this phone already knows that the person may only view this family medicine. */
+    private suspend fun refusedHere(ref: DocumentReference): Boolean {
+        val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return false
+        val family = ref.parent.parent?.takeIf { it.parent.id == "families" } ?: return false
+        suspend fun copy(of: DocumentReference): Map<String, Any?>? =
+            try { of.get(Source.CACHE).await().data } catch (e: FirebaseFirestoreException) { null }
+        return DoseRights.knownRefused(ref.path, uid, copy(family), copy(family.collection("members").document(uid)))
+    }
+
     private suspend fun queue(ref: DocumentReference, plan: (Map<String, Any?>) -> MedicineLedger.Plan?, afterAttempt: Boolean): Outcome {
         val doc = try { ref.get(Source.CACHE).await().data.orEmpty() }
         catch (e: FirebaseFirestoreException) { throw IllegalStateException(
             if (afterAttempt) "No answer yet. This may already be saved: check the dose before you tap again."
             else "This medicine is not on the phone yet. Try again when online."
         ) }
+        // Queued, the server would refuse it later without a word, while this phone showed the dose as marked.
+        if (refusedHere(ref)) throw DoseRights.Refused()
         val p = plan(doc) ?: return Outcome.ALREADY
         check(!p.requiresOnline) {
             if (afterAttempt) "Not confirmed yet: the server did not answer. Check this dose again when the connection is better."

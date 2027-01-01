@@ -335,7 +335,7 @@ function drawFrame(video,dest,clip,transition=null,skipDissolve=false) {
     if(clip.effects42)drawEffectsBase(ctx,dest,video,clip);else{
     if(canColour)ctx.filter=gradeFilter(clip.grade);
     else if(!canTone&&BASIC_KEYS.some(k=>clip.grade[k]))throw new Error('Basic colour filters are unavailable in this browser.');
-    const quick=live&&typeof toneReady144==='function'&&(!player.paused||sliderLive108())&&!(typeof picture93!=='undefined'&&picture93.small&&picture93.small<=480)&&TONE_KEYS.some(k=>clip.grade[k])&&toneReady144(clip);
+    const quick=live&&typeof toneReady144==='function'&&(!player.paused||sliderLive108())&&!(typeof picture93!=='undefined'&&(picture93.small&&picture93.small<=480||player.paused&&picture93.tired))&&TONE_KEYS.some(k=>clip.grade[k])&&toneReady144(clip);
     const whole=!!clip.framing&&drawBackdrop93(ctx,video,clip,dest.width,dest.height),place=editorCore.clipFit93(clip,video.videoWidth,video.videoHeight,dest.width,dest.height),{width:w,height:h,left,top}=place;
     const crop=editorCore.clipCrop93(clip,video.currentTime,video.videoWidth,video.videoHeight,dest.width,dest.height),toned=quick?toneGpuDraw144(video,crop,w,h,clip.grade):null;
     if(!toned)ctx.drawImage(video,crop.x,crop.y,crop.width,crop.height,left,top,w,h);
@@ -412,10 +412,15 @@ function createToneGpu144(){
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL,gl.NONE);gl.disable(gl.DITHER);
   return {surface,gl,picture:document.createElement('canvas'),at:Object.fromEntries(['basic','light','colour'].map(k=>[k,gl.getUniformLocation(program,k)]))};
 }
+// Whether a graphics chip can be used here at all. Some browsers answer without one.
+function chip144(){
+  if(toneGpuFailed144)return false;
+  try{toneGpu144??=createToneGpu144();return !toneGpu144.gl.isContextLost();}catch{toneGpuFailed144=true;return false;}
+}
 // Whether the chip can do all the colours of this clip by itself.
 function toneReady144(clip){
   if(toneGpuFailed144||clip.advancedGrade||clip.effects42||clip.framing?.mode==='blur')return false;
-  try{toneGpu144??=createToneGpu144();return !toneGpu144.gl.isContextLost();}catch{toneGpuFailed144=true;return false;}
+  return chip144();
 }
 function toneGpuDraw144(source,crop,w,h,g){
   try{
@@ -808,10 +813,18 @@ function settle93(again=0){
   },180);
 }
 // W144: how large the picture may be while it plays, where the chip does the colours or none
-// are needed. 0: the older, smaller sizes. A phone that is too slow steps down by itself.
+// are needed. 0: the older, smaller sizes, also wherever there is no chip. A phone that is too slow steps down by itself.
 function playing144(p){
-  if(typeof previewQuality66==='undefined'||previewQuality66==='eco'||typeof toneReady144!=='function')return 0;
+  if(typeof previewQuality66==='undefined'||previewQuality66==='eco'||typeof toneReady144!=='function'||!chip144())return 0;
   return p.clips.every(c=>!c.effects42&&!c.advancedGrade&&(!TONE_KEYS.some(k=>c.grade[k])||toneReady144(c)))?960:0;
+}
+// The same under a moving slider: larger only where the chip really draws what is being
+// chosen, which the saved clip does not show yet. 0: the older, smaller sizes.
+function sliding144(p,slider){
+  const d=slider.candidate,low=typeof picture93!=='undefined'&&(picture93.tired||picture93.small&&picture93.small<=480);
+  if(slider.advanced||low||typeof toneReady144!=='function'||typeof playing144!=='function')return 0;
+  if(!canColour&&!TONE_KEYS.some(k=>d.grade[k])&&BASIC_KEYS.some(k=>d.grade[k]))return 0;
+  return toneReady144(d)&&playing144({clips:p.clips.map(c=>c===slider.clip?d:c)})?640:0;
 }
 function previewLowEdge93(p){
   const base=p.clips.some(clip=>TONE_KEYS.some(k=>clip.grade[k]))?480:editorCore.restorationPreviewEdge?.(p)??960;
@@ -847,7 +860,7 @@ function resizePreview(c){
   if(slider){
     // Interactive grading is bounded independently of the selected export and
     // resting preview quality. Recompute the normal size after release/cancel.
-    previewFrameSize=projectFrameSize(p,c,Math.min(Math.max(previewLowEdge93(p),typeof playing144==="function"?playing144(p):0),slider.advanced?360:typeof playing144==="function"&&playing144(p)?640:480));
+    previewFrameSize=projectFrameSize(p,c,(typeof sliding144==='function'?sliding144(p,slider):0)||Math.min(previewLowEdge93(p),slider.advanced?360:480));
     previewFrameOwner=null;if(keen)sharp93.frame=false;
   }else if(p!==previewFrameOwner||sharp||keen&&sharp93.frame){
     const base=p.clips.some(clip=>TONE_KEYS.some(k=>clip.grade[k]))?480:editorCore.restorationPreviewEdge?.(p)??960;
@@ -1044,7 +1057,10 @@ function finishClip(){
 // moving titles still go on, the more rarely the longer one drawing takes.
 // Where drawing is slow, the playing picture gets smaller, in two steps at most;
 // standing still it is as sharp as ever. A chosen quality is left alone.
-const picture93={asked:false,fresh:true,at:0,cost:0,slow:0,small:0};
+const picture93={asked:false,fresh:true,at:0,cost:0,slow:0,small:0,tired:false,held:0};
+// W144: a chip that was too slow, while playing or under a slider, is not asked again for a
+// larger picture under a finger. Standing still the picture is as sharp as ever.
+function sliderCost144(cost){const x=picture93;x.held=cost>60?x.held+1:0;if(x.held>=3)x.tired=true;}
 function pictureCost93(cost){
   // Far too slow counts double, so the start of a comparison does not stutter for long.
   const x=picture93;x.cost=cost;
@@ -1052,7 +1068,7 @@ function pictureCost93(cost){
   if(x.grace>0){x.grace--;return;}
   x.slow=cost>20?x.slow+(cost>40?2:1):0;
   if(x.slow<3||x.small===360||previewQuality66!=='auto'&&previewQuality66!=='original')return;
-  const now=Math.max(canvas.width,canvas.height);x.slow=0;x.small=now>720?640:now>480?480:360;x.grace=3;previewFrameOwner=null;
+  const now=Math.max(canvas.width,canvas.height);x.slow=0;x.small=now>720?640:now>480?480:360;if(x.small<=480)x.tired=true;x.grace=3;previewFrameOwner=null;
 }
 function pictureRest93(){
   const x=picture93;x.slow=0;if(!x.small||!player.paused)return;
@@ -1786,7 +1802,7 @@ function sliderReady108(id,advanced){
 function sliderPatch108(id,advanced,value){return {[advanced?'advancedGrade':'grade']:{[sliderKey108(id,advanced)]:value}};}
 function sliderPaint108(){
   if(!player.paused||sliderFrame108!==null)return;
-  sliderFrame108=requestAnimationFrame(()=>{sliderFrame108=null;if(current()&&!busy()&&!loading&&previewReady&&!document.hidden)paint();});
+  sliderFrame108=requestAnimationFrame(()=>{sliderFrame108=null;if(current()&&!busy()&&!loading&&previewReady&&!document.hidden){const cost=sliderDraft108&&typeof sliderCost144==='function'?sliderCost144:null,from=cost&&performance.now();paint();cost?.(performance.now()-from);}});
 }
 // Shows values on the selected clip without an edit; the next edit replaces it.
 function draftGrade112(grade){
