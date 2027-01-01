@@ -480,3 +480,5 @@ html:not([data-look122]) body { animation:look122 2.5s steps(1); }
 .sound-list136 span{overflow-wrap:anywhere;}
 .sound-list136 small{display:block;opacity:.75;}
 .sound-list136 button{min-height:44px;min-width:64px;}
+/* The list arrives a moment after the page: its room is kept, so nothing below it moves. */
+html:not([data-studio=new]) .sound-list136 { height:320px; overflow:auto; }
