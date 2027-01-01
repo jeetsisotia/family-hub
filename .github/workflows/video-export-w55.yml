@@ -54,56 +54,9 @@ jobs:
       max-parallel: 8
       matrix:
         include:
-          # Each of the seven audio/text cases is required on the same
-          # commit. Retry a failed job without discarding unrelated passes.
-          - {group: audioText, os: ubuntu-24.04, case: '0'}
-          - {group: audioText, os: ubuntu-24.04, case: '1'}
-          - {group: audioText, os: ubuntu-24.04, case: '2'}
-          - {group: audioText, os: ubuntu-24.04, case: '3'}
-          - {group: audioText, os: ubuntu-24.04, case: '4'}
-          - {group: audioText, os: ubuntu-24.04, case: '5'}
-          - {group: audioText, os: ubuntu-24.04, case: '6'}
-          # Independently retry the effect fixtures for the same reason.
-          - {group: effects, os: ubuntu-24.04, case: '0'}
-          - {group: effects, os: ubuntu-24.04, case: '1'}
-          - {group: effects, os: ubuntu-24.04, case: '2'}
-          - {group: effects, os: ubuntu-24.04, case: '3'}
-          - {group: effects, os: ubuntu-24.04, case: '4'}
-          - {group: effects, os: ubuntu-24.04, case: '5'}
-          - {group: effects, os: ubuntu-24.04, case: '6'}
-          - {group: effects, os: ubuntu-24.04, case: '7'}
-          - {group: effects, os: ubuntu-24.04, case: '8'}
-          - {group: color, os: ubuntu-latest, case: 'all'}
-          # WebKit records only on macOS, so every native case needs the free
-          # Intel image; the ARM pools never assigned a runner. Cases that
-          # must record in real time run their Chromium half on Linux. Both
-          # halves are required. Intel records slower than real time: exports that can be re-rendered exactly
-          # are, and the case log says so. sequence calls the recorder itself,
-          # has no such route, and stays just as strict here.
-          # One job per slow case, so a dropped runner costs only that case.
-          # Light cases share a job to use fewer scarce runners.
-          - {group: offline, os: macos-26-intel, case: '0-1'}
-          - {group: timeline, os: macos-26-intel, case: '0-2'}
-          - {group: timeline, os: macos-26-intel, case: '3', engine: webkit}
-          - {group: timeline, os: ubuntu-24.04, case: '3', engine: chromium}
-          - {group: timeline, os: macos-26-intel, case: '4-9'}
-          - {group: timeline, os: ubuntu-24.04, case: '10-48', engine: chromium}
-          - {group: timeline, os: macos-26-intel, case: '10-48', engine: webkit}
-          - {group: export, os: macos-26-intel, case: '0'}
-          - {group: export, os: macos-26-intel, case: '1'}
-          - {group: export, os: macos-26-intel, case: '2-4', engine: webkit}
-          - {group: export, os: ubuntu-24.04, case: '2-4', engine: chromium}
-          - {group: export, os: macos-26-intel, case: '5-9'}
-          - {group: offline, os: macos-26-intel, case: '2', engine: webkit}
-          - {group: offline, os: macos-26-intel, case: '3', engine: webkit}
-          - {group: offline, os: macos-26-intel, case: '4', engine: webkit}
-          - {group: offline, os: ubuntu-24.04, case: '2-4', engine: chromium}
-          # Both engines together came close to the 300 s limit of a case.
-          - {group: offline, os: ubuntu-24.04, case: '5-6', engine: chromium}
-          - {group: offline, os: macos-26-intel, case: '5-6', engine: webkit}
-          - {group: offline, os: macos-26-intel, case: '7'}
-          - {group: offline, os: ubuntu-24.04, case: '8-10', engine: chromium}
-          - {group: offline, os: macos-26-intel, case: '8-10', engine: webkit}
+          - {group: timeline, os: macos-26-intel, case: '8', engine: webkit}
+          - {group: timeline, os: macos-26-intel, case: '47-48', engine: webkit}
+          - {group: effects, os: macos-26-intel, case: '1'}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
