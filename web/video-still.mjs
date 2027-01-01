@@ -1,7 +1,7 @@
 // W117: a still picture as a short video, made on this device. The editor then
 // treats it like any other clip: preview, tools, saving and storage need no
 // second way. Used for photos as clips and for a frozen picture.
-import {encodeAgain132,encodeOffline52,encodeAudio53,supportedEncoder52,supportedAudioEncoder53} from './video-offline-export.mjs';
+import {encodeAgain132,encodeOffline52,encodeSound144,loudness92,supportedEncoder52,supportedAudioEncoder53} from './video-offline-export.mjs';
 const even=n=>Math.max(2,Math.round(n/2)*2);
 // The largest size up to an edge and to 4K in pixels, in the shape of the picture.
 export function stillSize117(width,height,edge=3840){
@@ -33,7 +33,7 @@ export async function makeStill117(picture,width,height,{seconds=10,edge=3840,si
       try{
         const g=canvas.getContext('2d');g.fillStyle='#000';g.fillRect(0,0,size.width,size.height);g.imageSmoothingQuality='high';g.drawImage(picture,0,0,size.width,size.height);
         const wanted=thumb(canvas,small),samples=seconds*48000;
-        const audio=await encodeAudio53(plan,{sampleRate:48000,numberOfChannels:2,length:samples,read:async(at,n)=>[new Float32Array(n),new Float32Array(n)]},{format,signal});
+        const audio=await encodeSound144(plan,{sampleRate:48000,numberOfChannels:2,length:samples,read:async(at,n)=>[new Float32Array(n),new Float32Array(n)]},{format,signal,meter:loudness92()});
         const r=await encodeAgain132(()=>encodeOffline52(plan,{format,hardware:'no-preference',signal,audio,onProgress,draw:async()=>canvas}),{signal});check();
         // Never add a black or wrong picture.
         const difference=await decoded(r.blob,video=>difference117(wanted,thumb(video,small)));check();
