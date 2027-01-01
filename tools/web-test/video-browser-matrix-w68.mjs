@@ -7,7 +7,7 @@ import {fileURLToPath} from 'node:url';
 import {writeFileSync} from 'node:fs';
 export const GROUPS68=Object.freeze({
  smoke:[['release-w68'],['layout'],['service-worker-w69']],
- timeline:[['roll'],['roll','--w62'],['roll','--w64'],['motion'],['media-w61'],['recovery-w63'],['autosave-w90'],['gallery-w93'],['workspace-w91'],['looks-w93'],['compare-w93'],['notices-w94'],['jump-w94'],['accuracy-w95'],['light-w95'],['dissolve-w95'],['photos-w95'],['overlay-w95'],['colour-w96'],['fullhd-w99'],['ordered-w97'],['sound-w99'],['original-w99'],['fullhd-w99','--4k'],['presets-w112'],['song-w114','--short'],['song-w114','--long'],['export-screen-w115'],['speed-mix-w92','--wide'],['stills-w117'],['transitions-w119'],['sound-only-w120'],['editor-w121'],['stickers-w122'],['effects-w123'],['text-w124'],['home-w123'],['formats-w125'],['cover-w126'],['templates-w127'],['atonce-w128'],['frame-w129'],['path-w131'],['voice-w118'],['recent-w134'],['hide-w135'],['sounds-w136'],['phone-w144'],['picked-w146'],['long-w142']],
+ timeline:[['roll'],['roll','--w62'],['roll','--w64'],['motion'],['media-w61'],['recovery-w63'],['autosave-w90'],['gallery-w93'],['workspace-w91'],['looks-w93'],['compare-w93'],['notices-w94'],['jump-w94'],['accuracy-w95'],['light-w95'],['dissolve-w95'],['photos-w95'],['overlay-w95'],['colour-w96'],['fullhd-w99'],['ordered-w97'],['sound-w99'],['original-w99'],['fullhd-w99','--4k'],['presets-w112'],['song-w114','--short'],['song-w114','--long'],['export-screen-w115'],['speed-mix-w92','--wide'],['stills-w117'],['transitions-w119'],['sound-only-w120'],['editor-w121'],['stickers-w122'],['effects-w123'],['text-w124'],['home-w123'],['formats-w125'],['cover-w126'],['templates-w127'],['atonce-w128'],['frame-w129'],['path-w131'],['voice-w118'],['recent-w134'],['hide-w135'],['sounds-w136'],['phone-w144'],['picked-w146'],['long-w142','--plain'],['long-w142','--song']],
  audioText:[['audio'],['audio','--w59'],['text'],['text','--w57'],['text-w39'],['text-w39','--w60'],['transcript-w40']],
  effects:[['grade'],['auto-edit'],['smart-w41'],['effects-w42'],['effects-w42','--w58'],['mask-w43'],['repair-w44'],['layers'],['stall-recovery']],
  color:[['enhance-w45'],['restore-w46'],['color-w47'],['color-w48'],['color-w49'],['color-w50'],['basic-colour-w92']],
@@ -95,7 +95,8 @@ async function main(){
  for(const [name,...args] of cases){
   const label=[name,...args].join(' ');console.log('\n=== '+label+' ===');
   const started=performance.now();
-  const result=await runFixture68(process.execPath,['--import',new URL('browser-webkit-watchdog.mjs',import.meta.url).href,fileURLToPath(new URL('browser-video-studio-'+name+'.mjs',import.meta.url)),...args],{timeout:name==='export-w54'?600000:300000});
+  // A Mac draws and saves 195 seconds in 5 to 6.5 minutes (run 53115634842).
+  const result=await runFixture68(process.execPath,['--import',new URL('browser-webkit-watchdog.mjs',import.meta.url).href,fileURLToPath(new URL('browser-video-studio-'+name+'.mjs',import.meta.url)),...args],{timeout:['export-w54','long-w142'].includes(name)?600000:300000});
   const outcome={...result68(label,result,engine),elapsedMs:Math.round(performance.now()-started)};
   outcomes.push(outcome);console.log('CASE',JSON.stringify(outcome));
  }

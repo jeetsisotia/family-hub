@@ -65,7 +65,7 @@ test('W68 CI partitions cover every fixture exactly once and reject invalid case
  const {GROUPS68,SPLIT68,result68,selectCases68}=await import('./video-browser-matrix-w68.mjs'),{selectedEngines}=await import('./video-browser-engines.mjs');
  const workflow=await readFile(new URL('../../.github/workflows/video-export-w55.yml',import.meta.url),'utf8');
  const entries=[...workflow.matchAll(/\{group: ([^,]+), os: ([^,]+), case: '([^']+)'(?:, engine: ([a-z]+))?\}/g)].map(m=>({group:m[1],os:m[2],index:m[3],engine:m[4]}));
- assert.equal(entries.length,38);assert.equal(entries.length,[...workflow.matchAll(/^\s+- \{group:/gm)].length);
+ assert.equal(entries.length,39);assert.equal(entries.length,[...workflow.matchAll(/^\s+- \{group:/gm)].length);
  for(const group of Object.keys(GROUPS68)){
    assert.deepEqual(selectCases68(group),GROUPS68[group]);
    if(group==='smoke')continue; // separate mandatory smoke job
@@ -85,6 +85,8 @@ test('W68 CI partitions cover every fixture exactly once and reject invalid case
  assert.throws(()=>selectedEngines([],'safari'),/Unknown/);assert.equal(selectedEngines([['Chromium'],['WebKit']],'').length,2);assert.deepEqual(selectedEngines([['Chromium'],['WebKit']],'webkit'),[['WebKit']]);
  // Both disk-export viewports and the forced slow device stay mandatory.
  assert.deepEqual(GROUPS68.export.filter(([name])=>name==='export-w54').map(([,arg])=>arg),['--width=390','--width=1280','--slow']);
+ // A video over three minutes, without and with a song, in both engines.
+ assert.deepEqual(GROUPS68.timeline.filter(([name])=>name==='long-w142').map(([,arg])=>arg),['--plain','--song']);
  for(const invalid of ['', 'x','-1','01','7','NaN','0.5','2-1','0-7','0-','00-1','0-1-2','0-9007199254740992',null,0])assert.throws(()=>selectCases68('audioText',invalid));
  assert.deepEqual(selectCases68('offline','0-1'),GROUPS68.offline.slice(0,2));
  assert.throws(()=>selectCases68('unknown','all'));
