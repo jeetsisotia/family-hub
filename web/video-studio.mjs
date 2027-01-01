@@ -4042,7 +4042,7 @@ let look146=null;
 function lookAfter146(){
   clearTimeout(look146);look146=setTimeout(async()=>{
     if(document.hidden||!sources.size)return;if(busy()||loading){lookAfter146();return;}
-    try{await mend146();}catch{return;}
+    try{const lost=await mend146();if(lost.length&&!busy())status(gone146(lost[0]));}catch{return;}
     const c=current(),src=c&&sources.get(c.source.id);if(!src||busy()||loading||!player.paused||!player.src||player.src===src.url)return;
     await choose(c.id,{time:player.currentTime});
   },700);
@@ -5767,8 +5767,6 @@ function showResult(file,details){
   try{$('share').hidden=!(navigator.canShare?.({files:[file]}));}catch{}
 }
 $('export').onclick=async()=>{
-  // Every file is asked once before a long job starts (W146).
-  if(typeof mend146==='function'){if(mending146||busy()||loading)return;const lost=await mend146();if(lost.length){status(gone146(lost[0])+' Nothing was saved.');return;}if(busy()||loading)return;}
   const choice=exportChoice();if(!choice)return;
   if(choice.plan?.export51){
     if(typeof editorCore.exportBudget65!=='function'){status('Export tools need a refresh.');return;}
@@ -5956,6 +5954,9 @@ async function addPhotos117(files){
   });
 }
 $('freeze117')?.addEventListener('click',()=>void freezePicture117());
+// On Android the next pick waits until the copy of the last one is kept.
+function unkept146(){const a=autosave90;if(!/Android/.test(navigator.userAgent)||!a.on||a.failed||!(a.saving||a.pending))return false;const held=new Set((a.last?.clips??[]).map(c=>c.source.id));return project().clips.some(c=>!held.has(c.source.id));}
+document.addEventListener('click',e=>{if(e.target?.type==='file'&&unkept146()){e.preventDefault();e.stopPropagation();status('Saving your video on this phone first. Try again in a moment.');}},true);
 document.addEventListener('change',e=>{if(e.target?.type==='file')lookAfter146();},true);document.addEventListener('visibilitychange',()=>{if(!document.hidden)lookAfter146();});
 $('photos117')?.addEventListener('change',()=>{const files=[...$('photos117').files];$('photos117').value='';void addPhotos117(files);});
 $('reverseClip93')?.addEventListener('click',()=>void reverseClip93());

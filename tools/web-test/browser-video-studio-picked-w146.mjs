@@ -16,11 +16,12 @@ const TYPES={html:'text/html',css:'text/css',mjs:'text/javascript',js:'text/java
 const server=createServer(async(q,r)=>{try{const n=decodeURIComponent(new URL(q.url,'http://x').pathname.slice(1));if(n.includes('..'))throw 0;const b=await readFile(new URL(n,root));r.writeHead(200,{'content-type':TYPES[n.split('.').pop()]??'application/octet-stream'});r.end(b);}catch{r.writeHead(404).end();}});
 try{
  run('ffmpeg',['-nostdin','-loglevel','error','-y','-f','lavfi','-i','testsrc2=s=720x1280:r=30:d=4','-f','lavfi','-i','sine=d=4','-c:v','libx264','-pix_fmt','yuv420p','-c:a','aac',f('a.mp4')]);
+ await copyFile(f('a.mp4'),f('c.mp4'));
  run('ffmpeg',['-nostdin','-loglevel','error','-y','-f','lavfi','-i','color=red:s=3000x4000','-frames:v','1',f('p.jpg')]);
  await new Promise((ok,no)=>{server.once('error',no);server.listen(0,'127.0.0.1',ok);});const url='http://127.0.0.1:'+server.address().port+'/video-studio.html?studio=new';
  for(const [name,engine] of selectedEngines([['Chromium',chromium],['WebKit',webkit]]))for(const saved of [true,false]){
   // An ordinary profile: a private one only keeps a pointer to the picked file.
-  const context=await engine.launchPersistentContext(f(name+saved),{headless:process.env.VIDEO_NATIVE_HEADED!=='1',viewport:{width:412,height:915},hasTouch:true,isMobile:true,acceptDownloads:true});let step='open';const errors=[];
+  const context=await engine.launchPersistentContext(f(name+saved),{headless:process.env.VIDEO_NATIVE_HEADED!=='1',viewport:{width:412,height:915},hasTouch:true,isMobile:true,acceptDownloads:true,...(name==='Chromium'?{userAgent:'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36'}:{})});let step='open';const errors=[];
   try{
    const page=await context.newPage();page.setDefaultTimeout(30000);page.on('pageerror',e=>errors.push(step+': '+e.message));if(!saved)await page.addInitScript(()=>{try{localStorage.setItem('sarah-video-autosave90','off');}catch{}});
    await page.goto(url);await page.waitForSelector('#stage91');
@@ -28,6 +29,10 @@ try{
    const press=id=>page.evaluate(id=>document.querySelector(id).click(),id),empty=()=>page.locator('#empty').evaluate(e=>e.hidden?'':e.textContent);
    await page.locator('#files').setInputFiles(f('a.mp4'));await clips(1);await idle();await page.locator('#shape93 [data-aspect=source]').click();await idle();
    if(saved)await page.waitForFunction(()=>/^Saved/.test(document.querySelector('#saved93').textContent));
+   if(saved&&name==='Chromium'){step='a second pick before the first is kept';let asked=0;page.on('filechooser',()=>asked++);
+    await page.locator('#files').setInputFiles(f('c.mp4'));await clips(2);await idle();const early=await page.evaluate(()=>{document.querySelector('#photos117').click();return document.querySelector('#status').textContent;});assert.match(early,/Saving your video on this phone first/);assert.equal(asked,0,'the picker opened too early');
+    await page.waitForFunction(()=>/^Saved/.test(document.querySelector('#saved93').textContent));await page.evaluate(()=>document.querySelector('#photos117').click());await page.waitForTimeout(400);assert.equal(asked,1,'the picker opens once the copy is kept');
+    await page.evaluate(()=>document.querySelector('#undo').click());await clips(1);await idle();await page.waitForTimeout(300);await page.waitForFunction(()=>/^Saved/.test(document.querySelector('#saved93').textContent));}
    step='the file is taken back';// Another file under the same name: a copy may share the old one's place on the disk.
    await copyFile(f('a.mp4'),f('b.mp4'));await utimes(f('b.mp4'),new Date(),new Date(Date.now()+(saved?60000:120000)));await rename(f('b.mp4'),f('a.mp4'));
    const makes=await page.evaluate(()=>typeof VideoEncoder==='function')&&!(name==='WebKit'&&process.platform==='linux');
