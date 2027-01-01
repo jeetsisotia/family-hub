@@ -380,12 +380,13 @@ export async function encodeOffline52(plan,{format,hardware,signal,draw,onProgre
 // W53: PCM is already mixed by the editor. Encode bounded stereo chunks
 // without retaining AudioData or relying on wall-clock playback.
 // Safari before version 26 has no sound encoder at all; an MP4 then gets its
-// sound from video-aac.mjs. One that exists and says no is believed.
+// sound from video-aac.mjs. So does Chrome on Android before it offered AAC (W144).
 export async function supportedAudioEncoder53(plan,format,Encoder=globalThis.AudioEncoder){
-  if(Encoder===undefined&&format==='mp4'&&typeof globalThis.VideoEncoder==='function')return {codec:'mp4a.40.2',sampleRate:48000,numberOfChannels:2,bitrate:plan.audioBitrate??128000,own99:true};
+  const own=format==='mp4'&&typeof globalThis.VideoEncoder==='function'?{codec:'mp4a.40.2',sampleRate:48000,numberOfChannels:2,bitrate:plan.audioBitrate??128000,own99:true}:null;
+  if(Encoder===undefined&&own)return own;
   if(typeof Encoder?.isConfigSupported!=='function'||!['mp4','webm'].includes(format))return null;
   const config={codec:format==='mp4'?'mp4a.40.2':'opus',sampleRate:48000,numberOfChannels:2,bitrate:plan.audioBitrate??128000};
-  try{return (await bounded(Encoder.isConfigSupported(config)))?.supported?config:null;}catch{return null;}
+  try{return (await bounded(Encoder.isConfigSupported(config)))?.supported?config:own;}catch{return own;}
 }
 // AAC implementations may timestamp the first packet at zero despite
 // codec priming. Never infer delay from the excess packet count: leading
@@ -577,6 +578,24 @@ export function meteredPcm92(pcm,meter){
   const at=async(start,n)=>pcm.read?await pcm.read(start,n):[0,1].map(c=>pcm.getChannelData(c).subarray(start,start+n));
   // A second encoding pass starts again at zero.
   return {sampleRate:pcm.sampleRate,numberOfChannels:pcm.numberOfChannels,length:pcm.length,read:async(start,n)=>{const got=await at(start,n);if(start===0)meter.reset();meter.add(start,got[0],got[1]);return got;}};
+}
+// W144: the sound of a finished file, encoded and proven. Some phones have an AAC
+// encoder whose delay cannot be measured, or whose sound does not pass the check.
+// Measured on Android 16: 2048 samples late, with a single extra packet, so the end is cut.
+// Nothing of such a try is used: an MP4 then gets its sound from video-aac.mjs,
+// whose delay is known, and passes the same check. One second is tried first, so
+// that nobody waits for a whole video only to start over.
+export async function encodeSound144(plan,pcm,{format,signal,meter,onProgress=()=>{},onOwn=()=>{},encode=encodeAudio53,verify=verifySound92,Encoder=globalThis.AudioEncoder}={}){
+  const config=format==='mp4'?await supportedAudioEncoder53(plan,format,Encoder):null,own=async error=>{
+    check(signal);onOwn(error);const made=await import('./video-aac.mjs'),samples=Math.round(plan.duration*plan.fps)*48000/plan.fps;
+    const audio={...validateAudio53(plan,await made.encodeAac99(meteredPcm92(pcm,meter),samples,{bitrate:plan.audioBitrate??128000,signal,onProgress}),format,{trimSilentTail:true}),own99:true};
+    await verify(audio,meter,{format,signal});return audio;
+  };
+  const native=config&&!config.own99;
+  if(native)try{await encode({duration:1,fps:30,audioBitrate:plan.audioBitrate},{sampleRate:48000,numberOfChannels:2,length:48000,read:async(at,n)=>{const tone=Float32Array.from({length:n},(_,i)=>.2*Math.sin((at+i)*.06));return [tone,tone];}},{format,signal});}
+  catch(error){if(signal?.aborted)throw error;return own(error);}
+  try{const audio=await encode(plan,meteredPcm92(pcm,meter),{format,signal,onProgress});await verify(audio,meter,{format,signal});return audio;}
+  catch(error){if(!native||signal?.aborted)throw error;return own(error);}
 }
 // Every half second that is audible in the mix must be audible in the file, and
 // nowhere may the file be much louder. 0.1 s of slack covers codec delay.

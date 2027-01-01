@@ -483,3 +483,6 @@ html:not([data-studio=new]) .sound-list136{height:264px;align-content:start;over
 .sound-list136 span{overflow-wrap:anywhere;}
 .sound-list136 small{display:block;opacity:.75;}
 .sound-list136 button{min-height:44px;min-width:64px;}
+
+/* W144: a new release is ready */
+.update144{position:fixed;left:12px;right:12px;top:calc(60px + env(safe-area-inset-top));z-index:60;max-width:520px;margin:auto;display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:14px;background:#2a2145;border:1px solid #7c5cd6;color:#fff;font-size:14px;box-shadow:0 8px 24px #0008;}.update144[hidden]{display:none;}.update144 span{flex:1;}.update144 button{width:auto;min-height:44px;margin:0;padding:0 14px;}

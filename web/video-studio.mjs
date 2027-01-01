@@ -335,11 +335,14 @@ function drawFrame(video,dest,clip,transition=null,skipDissolve=false) {
     if(clip.effects42)drawEffectsBase(ctx,dest,video,clip);else{
     if(canColour)ctx.filter=gradeFilter(clip.grade);
     else if(!canTone&&BASIC_KEYS.some(k=>clip.grade[k]))throw new Error('Basic colour filters are unavailable in this browser.');
+    const quick=live&&typeof toneReady144==='function'&&(!player.paused||sliderLive108())&&!(typeof picture93!=='undefined'&&(picture93.small&&picture93.small<=480||player.paused&&picture93.tired))&&TONE_KEYS.some(k=>clip.grade[k])&&toneReady144(clip);
     const whole=!!clip.framing&&drawBackdrop93(ctx,video,clip,dest.width,dest.height),place=editorCore.clipFit93(clip,video.videoWidth,video.videoHeight,dest.width,dest.height),{width:w,height:h,left,top}=place;
-    {const crop=editorCore.clipCrop93(clip,video.currentTime,video.videoWidth,video.videoHeight,dest.width,dest.height);ctx.drawImage(video,crop.x,crop.y,crop.width,crop.height,left,top,w,h);}
+    const crop=editorCore.clipCrop93(clip,video.currentTime,video.videoWidth,video.videoHeight,dest.width,dest.height),toned=quick?toneGpuDraw144(video,crop,w,h,clip.grade):null;
+    if(!toned)ctx.drawImage(video,crop.x,crop.y,crop.width,crop.height,left,top,w,h);
     if(canColour)ctx.filter='none';
+    if(toned)ctx.drawImage(toned,left,top,w,h);
     const basic=!canColour&&BASIC_KEYS.some(k=>clip.grade[k]);
-    if(basic||clip.advancedGrade||TONE_KEYS.some(k=>clip.grade[k])){
+    if(!toned&&(basic||clip.advancedGrade||TONE_KEYS.some(k=>clip.grade[k]))){
       if(!canTone)throw new Error('Manual tone processing is unavailable in this browser.');
       const area=whole?[0,0,dest.width,dest.height]:[left,top,w,h],image=ctx.getImageData(...area);if(basic)editorCore.applyBasic92(image.data,clip.grade);applyTone(image.data,clip.grade);
       if(clip.advancedGrade)editorCore.applyAdvancedGrade(image.data,image.width,image.height,clip.advancedGrade);
@@ -375,6 +378,63 @@ function drawFrame(video,dest,clip,transition=null,skipDissolve=false) {
   return true;
 }
 
+// W144: the light and colour sliders by the graphics chip, for the playing preview only.
+// The main processor managed 480 pixels across, which is blurred on a phone with a sharp
+// screen. Same formulas as applyBasic92 and applyTone, one step of 255 apart at most;
+// what stands still and what is saved is drawn as before. Without WebGL: null.
+let toneGpu144=null,toneGpuFailed144=false;
+function createToneGpu144(){
+  const surface=document.createElement('canvas'),gl=surface.getContext('webgl',{alpha:false,preserveDrawingBuffer:true,premultipliedAlpha:false,antialias:false});
+  if(!gl||gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER,gl.HIGH_FLOAT)?.precision<23)throw new Error('WebGL unavailable');
+  const sources=[[gl.VERTEX_SHADER,'attribute vec2 pos; varying vec2 uv; void main(){uv=pos*.5+.5;gl_Position=vec4(pos,0.,1.);}'],[gl.FRAGMENT_SHADER,`precision highp float;
+    varying vec2 uv; uniform sampler2D frame; uniform vec4 basic,light,colour;
+    float srgb(float v){return v<=.0031308?12.92*v:1.055*pow(v,1./2.4)-.055;}
+    float linear(float v){return v<=.04045?v/12.92:pow((v+.055)/1.055,2.4);}
+    float one(float v){return 255.*srgb(min(1.,linear(v/255.)*light.w));}
+    float plain(float v){return clamp(floor((min(255.,floor(v*basic.x+.0005))-127.5)*basic.y+127.5+.0005),0.,255.);}
+    float top(vec3 c){return max(max(c.r,c.g),c.b);}
+    void main(){
+      vec3 c=floor(texture2D(frame,uv).rgb*255.+.5);
+      if(basic.w>.5){c=vec3(plain(c.r),plain(c.g),plain(c.b));c=floor(clamp(vec3(dot(c,vec3(.213,.715,.072))*(1.-basic.z))+c*basic.z,0.,255.)+.5);}
+      c=vec3(one(c.r),one(c.g),one(c.b));
+      float y=dot(c,vec3(.2126,.7152,.0722))/255.,z=1.-y,y2=y*y,z2=z*z;
+      float d=light.x*4.*y*z*z2+light.y*4.*y*y2*z+light.z*y2*y2+colour.x*z2*z2,k=4.*y*z;
+      c=clamp(c+vec3(d)+k*vec3(colour.y+colour.z*.5,-colour.z,-colour.y+colour.z*.5),0.,255.);
+      float l=dot(c,vec3(.2126,.7152,.0722)),hi=top(c),lo=min(min(c.r,c.g),c.b),s=1.+colour.w;
+      if(colour.w>0.)s=1.+colour.w*(1.-(hi>0.?(hi-lo)/hi:0.));
+      gl_FragColor=vec4(floor(clamp(vec3(l)+(c-l)*s,0.,255.)+.5)/255.,1.);
+    }`]],program=gl.createProgram();
+  for(const [type,text] of sources){const s=gl.createShader(type);gl.shaderSource(s,text);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw new Error('Tone shader failed.');gl.attachShader(program,s);}
+  gl.linkProgram(program);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw new Error('Tone shader link failed.');
+  gl.useProgram(program);gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
+  const pos=gl.getAttribLocation(program,'pos');gl.enableVertexAttribArray(pos);gl.vertexAttribPointer(pos,2,gl.FLOAT,false,0,0);
+  gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());for(const [key,value] of [[gl.TEXTURE_MIN_FILTER,gl.NEAREST],[gl.TEXTURE_MAG_FILTER,gl.NEAREST],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,key,value);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL,gl.NONE);gl.disable(gl.DITHER);
+  return {surface,gl,picture:document.createElement('canvas'),at:Object.fromEntries(['basic','light','colour'].map(k=>[k,gl.getUniformLocation(program,k)]))};
+}
+// Whether a graphics chip can be used here at all. Some browsers answer without one.
+function chip144(){
+  if(toneGpuFailed144)return false;
+  try{toneGpu144??=createToneGpu144();return !toneGpu144.gl.isContextLost();}catch{toneGpuFailed144=true;return false;}
+}
+// Whether the chip can do all the colours of this clip by itself.
+function toneReady144(clip){
+  if(toneGpuFailed144||clip.advancedGrade||clip.effects42||clip.framing?.mode==='blur')return false;
+  return chip144();
+}
+function toneGpuDraw144(source,crop,w,h,g){
+  try{
+    const {surface,gl,picture,at}=toneGpu144,pw=Math.max(1,Math.round(w)),ph=Math.max(1,Math.round(h)),step=v=>Math.round((1+v/100)*100)/100;
+    for(const c of [surface,picture]){if(c.width!==pw)c.width=pw;if(c.height!==ph)c.height=ph;}
+    const x=picture.getContext('2d');if(canColour)x.filter=gradeFilter(g);x.drawImage(source,crop.x,crop.y,crop.width,crop.height,0,0,pw,ph);if(canColour)x.filter='none';
+    gl.viewport(0,0,pw,ph);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,picture);
+    gl.uniform4f(at.basic,step(g.brightness),step(g.contrast),step(g.saturation),!canColour&&BASIC_KEYS.some(k=>g[k])?1:0);
+    gl.uniform4f(at.light,g.shadows*.45,g.highlights*.45,g.whites*.4,2**(g.exposure/50));
+    gl.uniform4f(at.colour,g.blacks*.4,g.warmth*.35,g.tint*.25,g.vibrance/100);
+    gl.drawArrays(gl.TRIANGLE_STRIP,0,4);if(gl.getError()!==gl.NO_ERROR||gl.isContextLost())throw new Error('Tone drawing failed.');
+    return surface;
+  }catch{toneGpuFailed144=true;toneGpu144=null;previewFrameOwner=null;return null;}
+}
 // W49 GPU pass renders the opaque composed base, with the same mask and
 // per-layer byte rounding as the CPU path. Comparison is preview-only.
 let colorGpu49=null,colorGpuFailed49=false,colorBackend49='Not used';
@@ -752,6 +812,20 @@ function settle93(again=0){
     step99();grow138();
   },180);
 }
+// W144: how large the picture may be while it plays, where the chip does the colours or none
+// are needed. 0: the older, smaller sizes, also wherever there is no chip. A phone that is too slow steps down by itself.
+function playing144(p){
+  if(typeof previewQuality66==='undefined'||previewQuality66==='eco'||typeof toneReady144!=='function'||!chip144())return 0;
+  return p.clips.every(c=>!c.effects42&&!c.advancedGrade&&(!TONE_KEYS.some(k=>c.grade[k])||toneReady144(c)))?960:0;
+}
+// The same under a moving slider: larger only where the chip really draws what is being
+// chosen, which the saved clip does not show yet. 0: the older, smaller sizes.
+function sliding144(p,slider){
+  const d=slider.candidate,low=typeof picture93!=='undefined'&&(picture93.tired||picture93.small&&picture93.small<=480);
+  if(slider.advanced||low||typeof toneReady144!=='function'||typeof playing144!=='function')return 0;
+  if(!canColour&&!TONE_KEYS.some(k=>d.grade[k])&&BASIC_KEYS.some(k=>d.grade[k]))return 0;
+  return toneReady144(d)&&playing144({clips:p.clips.map(c=>c===slider.clip?d:c)})?640:0;
+}
 function previewLowEdge93(p){
   const base=p.clips.some(clip=>TONE_KEYS.some(k=>clip.grade[k]))?480:editorCore.restorationPreviewEdge?.(p)??960;
   return typeof previewQualityEdge66==='function'?previewQualityEdge66(base):base;
@@ -786,13 +860,13 @@ function resizePreview(c){
   if(slider){
     // Interactive grading is bounded independently of the selected export and
     // resting preview quality. Recompute the normal size after release/cancel.
-    previewFrameSize=projectFrameSize(p,c,Math.min(previewLowEdge93(p),slider.advanced?360:480));
+    previewFrameSize=projectFrameSize(p,c,(typeof sliding144==='function'?sliding144(p,slider):0)||Math.min(previewLowEdge93(p),slider.advanced?360:480));
     previewFrameOwner=null;if(keen)sharp93.frame=false;
   }else if(p!==previewFrameOwner||sharp||keen&&sharp93.frame){
     const base=p.clips.some(clip=>TONE_KEYS.some(k=>clip.grade[k]))?480:editorCore.restorationPreviewEdge?.(p)??960;
     const edge=typeof previewQualityEdge66==='function'?previewQualityEdge66(base):base;
-    const small=!sharp&&typeof picture93!=='undefined'&&!player.paused&&picture93.small||edge;
-    previewFrameSize=sharp?previewSize93(p,c,edge):projectFrameSize(p,c,Math.min(edge,small));
+    const small=!sharp&&typeof picture93!=='undefined'&&!player.paused&&picture93.small||edge,wide=!sharp&&typeof playing144==='function'&&!player.paused?playing144(p):0;
+    previewFrameSize=sharp?previewSize93(p,c,edge):projectFrameSize(p,c,wide?Math.min(wide,picture93.small||wide):Math.min(edge,small));
     previewFrameOwner=p;if(keen)sharp93.frame=sharp;
   }
   const size=previewFrameSize;
@@ -983,12 +1057,18 @@ function finishClip(){
 // moving titles still go on, the more rarely the longer one drawing takes.
 // Where drawing is slow, the playing picture gets smaller, in two steps at most;
 // standing still it is as sharp as ever. A chosen quality is left alone.
-const picture93={asked:false,fresh:true,at:0,cost:0,slow:0,small:0};
+const picture93={asked:false,fresh:true,at:0,cost:0,slow:0,small:0,tired:false,held:0};
+// W144: a chip that was too slow, while playing or under a slider, is not asked again for a
+// larger picture under a finger. Standing still the picture is as sharp as ever.
+function sliderCost144(cost){const x=picture93;x.held=cost>60?x.held+1:0;if(x.held>=3)x.tired=true;}
 function pictureCost93(cost){
   // Far too slow counts double, so the start of a comparison does not stutter for long.
-  const x=picture93;x.cost=cost;x.slow=cost>20?x.slow+(cost>40?2:1):0;
+  const x=picture93;x.cost=cost;
+  // The first pictures after the start or after a new size are always slow (W144).
+  if(x.grace>0){x.grace--;return;}
+  x.slow=cost>20?x.slow+(cost>40?2:1):0;
   if(x.slow<3||x.small===360||previewQuality66!=='auto'&&previewQuality66!=='original')return;
-  x.slow=0;x.small=x.small||Math.max(canvas.width,canvas.height)<=480?360:480;previewFrameOwner=null;
+  const now=Math.max(canvas.width,canvas.height);x.slow=0;x.small=now>720?640:now>480?480:360;if(x.small<=480)x.tired=true;x.grace=3;previewFrameOwner=null;
 }
 function pictureRest93(){
   const x=picture93;x.slow=0;if(!x.small||!player.paused)return;
@@ -1721,7 +1801,7 @@ function sliderReady108(id,advanced){
 function sliderPatch108(id,advanced,value){return {[advanced?'advancedGrade':'grade']:{[sliderKey108(id,advanced)]:value}};}
 function sliderPaint108(){
   if(!player.paused||sliderFrame108!==null)return;
-  sliderFrame108=requestAnimationFrame(()=>{sliderFrame108=null;if(current()&&!busy()&&!loading&&previewReady&&!document.hidden)paint();});
+  sliderFrame108=requestAnimationFrame(()=>{sliderFrame108=null;if(current()&&!busy()&&!loading&&previewReady&&!document.hidden){const cost=sliderDraft108&&typeof sliderCost144==='function'?sliderCost144:null,from=cost&&performance.now();paint();cost?.(performance.now()-from);}});
 }
 // Shows values on the selected clip without an edit; the next edit replaces it.
 function draftGrade112(grade){
@@ -2146,7 +2226,7 @@ let plainMp4Here98=null;
 async function askPlainMp4_98(w=window){
   if(typeof w.MediaRecorder?.isTypeSupported==='function'&&w.MediaRecorder.isTypeSupported('video/mp4;codecs="avc1.42E01E,mp4a.40.2"'))return true;
   const can=async(E,config)=>{try{return !!(await E.isConfigSupported(config)).supported;}catch{return false;}};
-  return await can(w.VideoEncoder,{codec:'avc1.42E01E',width:640,height:360,bitrate:1e6,framerate:30})&&(w.AudioEncoder===undefined||await can(w.AudioEncoder,{codec:'mp4a.40.2',sampleRate:48000,numberOfChannels:2,bitrate:128000}));
+  return await can(w.VideoEncoder,{codec:'avc1.42E01E',width:640,height:360,bitrate:1e6,framerate:30});
 }
 function syncFormatNote98(choice){
   const note=$('formatNote98');if(!note)return;
@@ -4552,7 +4632,7 @@ async function playCurrent(run=null){
     if(player.playbackRate!==clipSpeed(c))throw new Error('This browser cannot preview the selected speed.');
     if(typeof syncAudioPreview==='function'&&!syncAudioPreview())return false;
     if(typeof syncAudioUI==='function')syncAudioUI();
-    setButtonText88($('play'),'Pause');if(typeof syncPreviewQuality66==='function')syncPreviewQuality66();if(typeof picture93!=='undefined')picture93.fresh=true;frame=requestAnimationFrame(tick);return true;
+    setButtonText88($('play'),'Pause');if(typeof syncPreviewQuality66==='function')syncPreviewQuality66();if(typeof picture93!=='undefined'){picture93.fresh=true;picture93.grace=4;previewFrameOwner=null;}frame=requestAnimationFrame(tick);return true;
   }catch(e){if(active()){previewStop();status(errorText(e));}return false;}
 }
 async function playSequencePart(run,segment){
@@ -4679,9 +4759,9 @@ function syncFraming93(block){
   for(const id of ['turnLeft93','turnRight93','flipAcross93','flipDown93','reverseClip93','freeze117','freezeSeconds117'])if($(id))$(id).disabled=block;
   $('framingHint93').textContent=held?'Smart crop is following the subject here. Remove it to choose the framing yourself.':f.mode==='fit'?'The whole picture, with black where it does not fill the shape. A small video keeps its size.':f.mode==='enlarge'?'The whole picture. A small video is made larger until it reaches the edges, and looks a little softer.':f.mode==='fill'?'Fills the shape. The edges are cut off.':f.mode==='blur'?'The whole picture in front of a soft copy of itself.':f.mode==='color'||f.mode==='gradient'?'The whole picture in front of your colours. They show where the video does not fill the shape.':'Closer in. Choose which part stays.';
 }
-function applyFraming93(ids,framing){
+function applyFraming93(ids,framing,same=''){
   if(busy()||loading||!current())return;
-  try{framingDraft93=null;const next=editorCore.setFraming93(project(),ids,framing);if(next!==project()){previewStop();commit(next);}else sync();}
+  try{framingDraft93=null;const next=editorCore.setFraming93(project(),ids,framing);if(next!==project()){previewStop();if(commit(next)!==false&&same)status('Used on every clip.');}else{sync();if(same)status(same);}}
   catch(e){status(errorText(e));sync();}
 }
 $('framingMode93')?.addEventListener('change',()=>applyFraming93(current()?.id,framingFrom93()));
@@ -4689,7 +4769,7 @@ for(const [id,action] of [['turnLeft93','left'],['turnRight93','right'],['flipAc
   if(busy()||loading||!current())return;
   try{const next=editorCore.turnClip93(project(),current().id,action);if(next!==project()){previewStop();commit(next);}}catch(e){status(errorText(e));}
 });
-$('framingAll93')?.addEventListener('click',()=>applyFraming93(project().clips.filter(c=>!c.reframeKeys).map(c=>c.id),framingFrom93()));
+$('framingAll93')?.addEventListener('click',()=>applyFraming93(project().clips.filter(c=>!c.reframeKeys).map(c=>c.id),framingFrom93(),'Every clip has this already.'));
 for(const id of FRAME_CONTROLS93){
   $(id)?.addEventListener('input',()=>{if(busy()||loading||!current())return;framingDraft93=framingFrom93();if(player.paused)paint();});
   $(id)?.addEventListener('change',()=>applyFraming93(current()?.id,framingFrom93()));
@@ -5362,8 +5442,7 @@ async function recordExact97(plan,mime,signal,onProgress,report){
     if(plan.offlineAudio53){
       const pcm=plan.reverse93?await reversedSound93(plan,mod,signal):plan.stream54&&!plan.audioMix||plan.blockAudio88?await mod.longAudio86(plan,id=>{const file=sources.get(id)?.file;if(!file)throw new Error('Source missing.');return file;},{signal}):await localExportAudioWork(inner=>renderExportAudio(plan,inner,true),signal);
       const meter=mod.loudness92();
-      audio=await mod.encodeAudio53(plan,mod.meteredPcm92(pcm,meter),{format:mime.slice(6),signal,onProgress:x=>onProgress?.(x*.15)});
-      await mod.verifySound92(audio,meter,{format:mime.slice(6),signal});
+      audio=await mod.encodeSound144(plan,pcm,{format:mime.slice(6),signal,meter,onProgress:x=>onProgress?.(x*.15)});
     }
     if(plan.stream54){
       const storage=await import('./video-export-storage.mjs');
@@ -5712,9 +5791,8 @@ if($('exportAudio120'))$('exportAudio120').onclick=async()=>{
   try{
     const mod=await import('./video-offline-export.mjs');signalCheck(signal);
     const pcm=plan.stream54&&!plan.audioMix||plan.blockAudio88?await mod.longAudio86(plan,id=>{const file=sources.get(id)?.file;if(!file)throw new Error('Source missing.');return file;},{signal}):await localExportAudioWork(inner=>renderExportAudio(plan,inner,true),signal);
-    const meter=mod.loudness92(),audio=await mod.encodeAudio53(plan,mod.meteredPcm92(pcm,meter),{format:'mp4',signal,onProgress:x=>{$('progress').value=x*.9;if(typeof showLeft99==='function')showLeft99(x*.9);}});
+    const meter=mod.loudness92(),audio=await mod.encodeSound144(plan,pcm,{format:'mp4',signal,meter,onProgress:x=>{$('progress').value=x*.9;if(typeof showLeft99==='function')showLeft99(x*.9);}});
     if(!(meter.power(0,meter.length)>1e-9))throw new Error('There is no sound to save: this edit is silent.');
-    await mod.verifySound92(audio,meter,{format:'mp4',signal});
     const blob=mod.muxSound120(plan,audio);await mod.verifySoundFile120(blob,plan,meter,{signal});
     if(token!==generation||signal.aborted)return;
     showResult(new File([blob],'sarah-sound.m4a',{type:'audio/mp4'}),'Only the sound · '+plan.duration.toFixed(2)+' s · '+(blob.size/1048576).toFixed(1)+' MB · M4A (AAC). Same mix as in the video.');
@@ -6773,6 +6851,7 @@ function addTranscriptSuggestions(s,kind,items){
   const old=s.suggestions.filter(q=>q.kind!==kind),available=editorCore.TRANSCRIPT_LIMITS.suggestions-old.length;
   s.suggestions=[...old,...items.slice(0,Math.max(0,available)).map(q=>({...q,selected:false}))].sort((a,b)=>a.start-b.start||a.end-b.end);
   syncTranscriptUI();
+  if(!items.length)status('Nothing found to suggest.');
 }
 function profileFromBuffer(buffer,c){
   if(!buffer||buffer.numberOfChannels<1||buffer.numberOfChannels>2||buffer.duration<c.end-.001||buffer.duration>editorCore.TRANSCRIPT_LIMITS.sourceSeconds+.01)throw new Error('Audio is absent, unsupported or exceeds the local analysis budget.');
@@ -7309,6 +7388,55 @@ function initInstall98(){
 
 initInspector();
 initOffline69();
+// W144: a new release reaches an open page. An empty editor loads it by itself, once; with
+// work on the page a bar offers it, and the edit is saved first. Nothing is replaced unasked.
+async function initUpdate144(){
+  const sw=navigator.serviceWorker;if(!window.isSecureContext||!sw||typeof sw.getRegistration!=='function')return;
+  const reg=await sw.getRegistration().catch(()=>null);if(!reg||reg.scope!==new URL('./',location.href).href)return;
+  const bar=document.createElement('div'),text=document.createElement('span'),now=document.createElement('button'),later=document.createElement('button');
+  bar.id='update144';bar.className='update144';bar.setAttribute('role','status');bar.hidden=true;text.textContent='A new version of Video Studio is ready.';now.type=later.type='button';now.className='primary';now.textContent='Update';later.textContent='Later';bar.append(text,now,later);document.body.append(bar);
+  const empty=()=>!project().clips.length&&!busy()&&!loading&&!$('files').files?.length;let asked=0,mine=false;
+  const take=async()=>{
+    const waiting=reg.waiting;if(!waiting)return false;
+    const channel=new MessageChannel(),answer=new Promise(done=>{const timer=setTimeout(()=>done(false),4000);channel.port1.onmessage=e=>{clearTimeout(timer);done(e.data?.ok===true);};});
+    mine=true;waiting.postMessage({kind:'VIDEO_UPDATE_144'},[channel.port2]);const ok=await answer;channel.port1.close();if(!ok)mine=false;return ok;
+  };
+  const offer=async()=>{
+    if(!reg.waiting||!sw.controller)return;
+    let tried=true;try{tried=history.state?.update144===true;if(!tried)history.replaceState({...history.state,update144:true},'');}catch{}
+    if(empty()&&!tried&&await take())return;
+    bar.hidden=false;
+  };
+  sw.addEventListener('controllerchange',()=>{if(mine){mine=false;location.reload();}});
+  now.onclick=async()=>{
+    if(busy()||loading){status('Update when the current task has ended.');return;}
+    now.disabled=true;try{await flushAutosave90();if(!await take())status('Close the other Video Studio pages first, then update.');}finally{now.disabled=false;}
+  };
+  later.onclick=()=>{bar.hidden=true;};
+  const watch=()=>{const w=reg.installing;w?.addEventListener('statechange',()=>{if(w.state==='installed')void offer();});};
+  reg.addEventListener('updatefound',watch);watch();
+  const ask=()=>{if(navigator.onLine===false||Date.now()-asked<600000)return;asked=Date.now();reg.update().catch(()=>{});};
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)ask();});ask();await offer();
+}
+void initUpdate144().catch(()=>{});
+// W144: one button takes back everything a tool did to this clip. Undo brings it back.
+const RESET144={
+  adjust:['Light and colour',p=>resetColour144(p)],effects:['Filter',p=>resetColour144(p)],
+  clipfx:['Effect',p=>({...p,clips:p.clips.map(c=>{if(c.id!==selected||!c.effect123)return c;const {effect123,...rest}=c;return rest;})})]
+};
+function resetColour144(p){
+  const c=p.clips.find(x=>x.id===selected);if(!c)return p;
+  let next=editorCore.editClip(p,c.id,{grade:Object.fromEntries([...BASIC_KEYS,...TONE_KEYS].map(k=>[k,0])),...(c.advancedGrade?{advancedGrade:Object.fromEntries(editorCore.ADVANCED_GRADE_KEYS.map(k=>[k,0]))}:{})});
+  const own=['color47','color48','color49','color50'].filter(k=>c.effects42?.[k]);if(own.length)next=editorCore.setClipTools(next,c.id,Object.fromEntries(own.map(k=>[k,null])));return next;
+}
+function canReset144(tool){
+  const c=current();if(!RESET144[tool]||!c||busy()||loading)return false;
+  return tool==='clipfx'?!!c.effect123:[...BASIC_KEYS,...TONE_KEYS].some(k=>c.grade[k])||!!c.advancedGrade||['color47','color48','color49','color50'].some(k=>c.effects42?.[k]);
+}
+function reset144(tool){
+  if(!canReset144(tool))return;previewStop();
+  try{if(commit(RESET144[tool][1](project()))!==false)status(RESET144[tool][0]+' reset on this clip. Undo brings it back.');}catch(e){status(errorText(e));sync();}
+}
 initInstall98();
 initPreviewQuality66();
 initCompare93();
@@ -7630,7 +7758,7 @@ sync();
 // who goes back keeps the look of before, and that choice stays on this device.
 async function openNewLook93(){
   const module=await import('./video-workspace.mjs');
-  await module.openWorkspace91({project,busy:()=>busy()||loading||!previewReady&&project().clips.length>0,status,errorText,commit:next=>{previewStop();return commit(next);},restore:next=>{previewStop();return commit(next,selected,true);},current:()=>current()?.id??null,draft:draftGrade112,layers:layers122,effect:draftEffect123,texts:texts124,back:()=>void leaveNewLook93(),home:()=>void goHome124(),picture126,captions:()=>!!localCaptionRecognizer()});
+  await module.openWorkspace91({project,busy:()=>busy()||loading||!previewReady&&project().clips.length>0,status,errorText,commit:next=>{previewStop();return commit(next);},restore:next=>{previewStop();return commit(next,selected,true);},current:()=>current()?.id??null,draft:draftGrade112,layers:layers122,effect:draftEffect123,texts:texts124,back:()=>void leaveNewLook93(),home:()=>void goHome124(),picture126,captions:()=>!!localCaptionRecognizer(),canReset:canReset144,reset:reset144});
   if($('look93'))$('look93').hidden=true;
 }
 // W126: the finished picture at one moment, for a thumbnail. Drawn at up to Full HD on a canvas of its own.
