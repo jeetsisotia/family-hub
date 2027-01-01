@@ -117,6 +117,7 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
     var inBar by remember(env.uid) { mutableStateOf(StepTracker.showInBar(context)) }
     var editSteps by remember(env.uid) { mutableStateOf(false) }
     var editWater by remember(env.uid) { mutableStateOf(false) }
+    var waterDays by remember(env.uid) { mutableStateOf(false) }
     var hcStatus by remember { mutableStateOf(HealthConnectSync.status(context)) }
     var hcLinked by remember(env.uid) { mutableStateOf(false) }
     var hcToday by remember(env.uid, today, zone) { mutableStateOf<Long?>(null) }
@@ -194,6 +195,7 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
             onSave = { g -> StepTracker.setGoal(context, g); goal = g; editSteps = false; com.familyhub.app.health.HealthNotification.refresh(context) }
         )
     }
+    if (waterDays) WaterHistoryDialog(env.uid, waterGoal, java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()) { waterDays = false }
     if (editWater) {
         GoalDialog(
             title = "Daily water goal", unit = "glasses", value = waterGoal, quick = listOf(6, 8, 10, 12), range = 1..20,
@@ -531,6 +533,7 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                                 color = Color(0xFF0A84FF)
                             )
                             if (waterPending) Text("Waiting to sync", style = MaterialTheme.typography.labelSmall)
+                            TextButton(onClick = { waterDays = true }, contentPadding = PaddingValues(0.dp)) { Text("Water, last 30 days") }
                         }
                         IconButton(onClick = {
                             StepTracker.addWater(context, -1)

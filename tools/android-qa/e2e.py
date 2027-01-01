@@ -2828,6 +2828,28 @@ def step_hours(c):
         put(before) if before.lstrip().startswith("<?xml") else adb("shell", "run-as", PKG, "rm", "-f", name)
 
 
+def water_history(c):
+    """Water of the last 30 days: averages over the days with a note, today left out, a zero counted as not noted."""
+    import datetime
+    now = int(time.time() * 1000); today = datetime.date.fromisoformat(adb("shell", "date", "+%Y-%m-%d").strip())
+    key = lambda back: (today - datetime.timedelta(days=back)).strftime("%Y%m%d"); path = lambda back: f"users/{UID}/activity/{key(back)}"
+    had = {d["_id"] for d in c.db_path(f"users/{UID}/activity")}
+    glasses = {1: 8, 2: 9, 3: 8, 4: 0, 10: 4, 11: 4, 30: 4, 31: 20}
+    if any(key(b) in had for b in glasses):
+        raise Fail("harness: the test account already has notes on these days")
+    try:
+        for back, n in glasses.items():
+            if c.rest("PATCH", path(back), {"day": key(back), "water": n, "updatedAt": now}) != 200:
+                raise Fail("harness: could not seed the water days")
+        c.launch("health_hub", extra=AUTH + LIVE_MODULES); c.tap_scrolling("Water, last 30 days", swipes=20, wait=3)
+        c.expect("Noted on 6 of 30 days, on average 6.2 glasses on those days. Your goal of 8 was reached on 3 days.", wait=10)
+        c.expect("Last 7 days: 8.3 glasses a day (3 days noted). The 23 days before: 4 glasses (3 days noted)."); c.snap("water history")
+        c.step("six days counted; zero, today and the 31st day back are not")
+    finally:
+        for back in glasses:
+            if key(back) not in had: c.rest("DELETE", path(back))
+
+
 def sleep_times(c):
     """Sleep times from the kept readings: the usual start and end across midnight, a day without times is left out."""
     import datetime, zoneinfo
@@ -3212,6 +3234,7 @@ FIXTURES = [
     ("fixture_own_week", "Health", own_week),
     ("fixture_step_hours", "Health", step_hours),
     ("fixture_sleep_times", "Health", sleep_times),
+    ("fixture_water_history", "Health", water_history),
     ("fixture_own_plan", "Health", own_plan),
     ("fixture_visit_questions", "Health", visit_questions),
     ("fixture_dose_history", "Health", dose_history),
