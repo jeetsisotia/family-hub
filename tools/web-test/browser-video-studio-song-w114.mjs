@@ -17,7 +17,7 @@ const cases=['short','long'].filter(x=>process.argv.includes('--'+x)||!process.a
 const run=(tool,args)=>{const r=spawnSync(tool,args,{timeout:60000,maxBuffer:256*1024*1024});if(r.error||r.status!==0)throw Error(tool+': '+(r.error??r.stderr));return r.stdout;};
 const ff=args=>run('ffmpeg',['-nostdin','-loglevel','error','-y',...args]);
 const server=createServer(async(req,res)=>{
- const name=req.url.slice(1);if(!/^video-[\w-]+\.(html|css|mjs)$/.test(name)){res.writeHead(404).end();return;}
+ const name=req.url.slice(1).split('?')[0];if(!/^video-[\w-]+\.(html|css|mjs)$/.test(name)){res.writeHead(404).end();return;}
  try{const body=await readFile(new URL(name,web));res.writeHead(200,{'Content-Type':name.endsWith('.html')?'text/html':name.endsWith('.css')?'text/css':'text/javascript'});res.end(body);}catch{res.writeHead(404).end();}
 });
 // Strength of one pitch every 5 ms, then the stretches where it is present.
@@ -46,7 +46,7 @@ try{
   // Private storage needs a normal profile, not a private window.
   let context;try{
    context=await engine.launchPersistentContext(join(temp,name+kind),{headless:process.env.VIDEO_NATIVE_HEADED!=='1',viewport:{width:390,height:844},acceptDownloads:true});
-   const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(origin+'/video-studio.html');
+   const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(origin+'/video-studio.html?studio=current');
    if(!await page.evaluate(()=>typeof MediaRecorder==='function')){console.log('SKIP',name,'has no recorder on this system');continue;}
    const ready=()=>page.waitForFunction(()=>!document.querySelector('#editor').disabled),long=kind==='long';
    for(const [i,file] of (long?['one.mp4','two.mp4']:['short.mp4']).entries()){await page.locator('#files').setInputFiles(join(temp,file));await page.waitForFunction(n=>document.querySelectorAll('#clips li').length===n&&!document.querySelector('#editor').disabled,i+1);}

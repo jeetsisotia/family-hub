@@ -13,7 +13,7 @@ const {chromium,webkit}=createRequire(import.meta.url)('playwright');
 const temp=await mkdtemp(join(tmpdir(),'sarah-sync-')),web=new URL('../../web/',import.meta.url);
 const run=(tool,args)=>{const r=spawnSync(tool,args,{timeout:60000,maxBuffer:256*1024*1024});if(r.error||r.status!==0)throw Error(tool+': '+(r.error??r.stderr));return r.stdout;};
 const server=createServer(async(req,res)=>{
- const name=req.url.slice(1);if(!/^video-[\w-]+\.(html|css|mjs)$/.test(name)){res.writeHead(404).end();return;}
+ const name=req.url.slice(1).split('?')[0];if(!/^video-[\w-]+\.(html|css|mjs)$/.test(name)){res.writeHead(404).end();return;}
  try{const body=await readFile(new URL(name,web));res.writeHead(200,{'Content-Type':name.endsWith('.html')?'text/html':name.endsWith('.css')?'text/css':'text/javascript'});res.end(body);}catch{res.writeHead(404).end();}
 });
 // Seconds at which each flash and each beep starts.
@@ -40,7 +40,7 @@ try{
    browser=await engine.launch({headless:process.env.VIDEO_NATIVE_HEADED!=='1'});
    // Chromium's test build has no AAC, so its half uses WebM.
    for(const [speed,fps] of [['1','30'],['2','30'],['1','60']]){
-    const page=await browser.newPage({viewport:{width:390,height:844},acceptDownloads:true}),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(origin+'/video-studio.html');
+    const page=await browser.newPage({viewport:{width:390,height:844},acceptDownloads:true}),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(origin+'/video-studio.html?studio=current');
     if(!await page.evaluate(()=>typeof MediaRecorder==='function')){console.log('SKIP',name,'has no recorder on this system');break;}
     for(let i=0;i<3;i++){await page.locator('#files').setInputFiles(join(temp,i+'.mp4'));await page.waitForFunction(n=>document.querySelectorAll('#clips li').length===n&&!document.querySelector('#editor').disabled,i+1);}
     if(speed!=='1')for(let i=0;i<3;i++){await page.locator('#clips button').nth(i).click();await page.waitForFunction(i=>document.querySelectorAll('#clips button')[i]?.getAttribute('aria-pressed')==='true'&&!document.querySelector('#editor').disabled,i);await page.locator('#clipSpeed').selectOption(speed);await page.waitForFunction(({i,speed})=>document.querySelectorAll('.clip-range')[i].textContent.includes(speed+'×'),{i,speed});}

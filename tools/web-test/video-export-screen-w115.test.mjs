@@ -15,8 +15,8 @@ test('W115 without sound: every sound is gone, everything else and the edit itse
 });
 test('W115 a size that adds nothing is marked, both shapes',()=>{
  const more=p=>m.sizeChoices115(p).filter(x=>x.more).map(x=>x.id);
- assert.deepEqual(more(video(5)),['compact','balanced','standard','fullhd']);assert.deepEqual(more(video(5,2160,3840)),['compact','balanced','standard','fullhd','uhd']);
- assert.deepEqual(more(video(5,640,360)),['compact']);assert.equal(m.sizeChoices115(m.newProject()).length,5);
+ assert.deepEqual(more(video(5)),['compact','balanced','standard','fullhd']);assert.deepEqual(more(video(5,2160,3840)),['compact','balanced','standard','fullhd','qhd','uhd']);
+ assert.deepEqual(more(video(5,640,360)),['compact']);assert.equal(m.sizeChoices115(m.newProject()).length,6);
  for(const s of m.sizeChoices115(video(5,2160,3840))){const f=m.fileSize93(video(5,2160,3840),s.id);assert.deepEqual([s.width,s.height],[f.width,f.height]);}
 });
 test('W115 one line says what will be saved',()=>{

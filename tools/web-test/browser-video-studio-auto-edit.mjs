@@ -34,7 +34,7 @@ const assets=new Map([
   ['/video-export-verify.mjs','text/javascript; charset=utf-8'],
   ['/video-offline-export.mjs','text/javascript; charset=utf-8'],
   ['/video-editor-core.mjs','text/javascript; charset=utf-8'],
-  ['/video-turn-reverse.mjs','text/javascript; charset=utf-8'],
+  ['/video-turn-reverse.mjs','text/javascript; charset=utf-8'],['/video-effects.mjs','text/javascript; charset=utf-8'],['/video-text-styles.mjs','text/javascript; charset=utf-8'],['/video-cover.mjs','text/javascript; charset=utf-8'],['/video-templates.mjs','text/javascript; charset=utf-8'],['/video-overlay.mjs','text/javascript; charset=utf-8'],
   ['/video-draft.mjs','text/javascript; charset=utf-8'],
   ['/video-autosave.mjs','text/javascript; charset=utf-8'],
   ['/video-draft-fingerprint.mjs','text/javascript; charset=utf-8'],
@@ -47,6 +47,7 @@ const assets=new Map([
 ]);
 const server=createServer(async(req,res)=>{
   if(req.method==='GET'&&req.url==='/favicon.ico'){res.writeHead(204).end();return;}
+  req.url=req.url.split('?')[0];
   if(req.method!=='GET'||!assets.has(req.url)){res.writeHead(404).end();return;}
   try{
     const body=await readFile(new URL(req.url.slice(1),sourceRoot));
@@ -151,7 +152,7 @@ async function browserCheck(browser,origin,context,hashes){
   const errors=[],external=[],unexpected=[];
   page.on('pageerror',e=>errors.push(e.message));
   const allowed=url=>url.startsWith('blob:'+origin+'/')||url===origin+'/favicon.ico'||
-    [...assets.keys()].some(path=>url===origin+path);
+    [...assets.keys()].some(path=>url.split('?')[0]===origin+path);
   page.on('request',request=>{
     const url=request.url();
     if(!url.startsWith(origin+'/')&&!url.startsWith('blob:'+origin+'/'))external.push(url);
@@ -205,7 +206,7 @@ async function browserCheck(browser,origin,context,hashes){
     await apply.first().waitFor({state:'visible'});
   };
   try{
-    await page.goto(origin+'/video-studio.html',{waitUntil:'load'});
+    await page.goto(origin+'/video-studio.html?studio=current',{waitUntil:'load'});
     for(let i=0;i<paths.length;i++){
       await page.locator('#files').setInputFiles(paths[i]);
       await page.waitForFunction(count=>document.querySelectorAll('#clips li').length===count&&!document.querySelector('#editor').disabled,i+1);

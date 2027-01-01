@@ -13,7 +13,7 @@ const {chromium,webkit}=createRequire(import.meta.url)('playwright');
 const temp=await mkdtemp(join(tmpdir(),'sarah-autosave-')),file=n=>join(temp,n);
 const web=new URL('../../web/',import.meta.url);
 const server=createServer(async(req,res)=>{
- const name=req.url.slice(1);if(!/^video-[\w-]+\.(html|css|mjs)$/.test(name)){res.writeHead(404).end();return;}
+ const name=req.url.slice(1).split('?')[0];if(!/^video-[\w-]+\.(html|css|mjs)$/.test(name)){res.writeHead(404).end();return;}
  try{const body=await readFile(new URL(name,web));res.writeHead(200,{'Content-Type':name.endsWith('.html')?'text/html':name.endsWith('.css')?'text/css':'text/javascript','Cache-Control':'no-store'});res.end(body);}catch{res.writeHead(404).end();}
 });
 const ff=(...args)=>{const r=spawnSync('ffmpeg',['-nostdin','-loglevel','error','-y',...args],{timeout:20000});if(r.error||r.status!==0)throw Error(r.error??r.stderr.toString());};
@@ -40,7 +40,7 @@ try{
    const watch=()=>{const w=window.__saves={at:Date.now(),log:[],frames:0,gap:0},T=IDBDatabase.prototype.transaction;let last=w.at;const tick=()=>{const n=Date.now();w.gap=Math.max(w.gap,n-last);last=n;w.frames++;requestAnimationFrame(tick);};requestAnimationFrame(tick);
     IDBDatabase.prototype.transaction=function(...a){const t=T.apply(this,a),from=Date.now()-w.at;if(a[1]==='readwrite')t.addEventListener('complete',()=>w.log.push([from,Date.now()-w.at]));return t;};};
    const diskSpeed=async()=>{const t=Date.now(),f=await openFile(file('speed-'+name),'w');try{await f.write(randomBytes(104857600));await f.sync();}finally{await f.close();}return Math.round(1e5/(Date.now()-t));};
-   const open=async(setup)=>{const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>void d.accept());await page.addInitScript(watch);if(setup)await page.addInitScript(setup);await page.goto(origin+'/video-studio.html');return page;};
+   const open=async(setup)=>{const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>void d.accept());await page.addInitScript(watch);if(setup)await page.addInitScript(setup);await page.goto(origin+'/video-studio.html?studio=current');return page;};
    const ready=page=>page.waitForFunction(()=>!document.querySelector('#play').disabled,null,{timeout:20000}).catch(async()=>{throw Error('Preview not ready: '+JSON.stringify(await page.evaluate(()=>[...['#status','#draftStatus','#continueInfo90','#autosaveState90','#duration'].map(q=>document.querySelector(q).textContent),document.hidden,document.querySelector('#player').error?.message??null])));});
    const state=(page,pattern)=>page.waitForFunction(p=>new RegExp(p).test(document.querySelector('#autosaveState90').textContent),pattern,{timeout:15000}).catch(async()=>{throw Error('state is "'+await page.textContent('#autosaveState90')+'", wanted '+pattern+'; storage writes (from, to ms), frames, longest gap: '+JSON.stringify(await page.evaluate(()=>({...window.__saves,now:Date.now()-window.__saves.at})).catch(()=>null))+'; disk now '+await diskSpeed().catch(e=>e.message)+' MB/s');});
    const settled=async(page,want)=>{for(let i=0;i<60;i++){const s=await saved(page);if(s.projects.length&&want(s))return s;await page.waitForTimeout(150);}assert.fail('Edit was not saved: '+JSON.stringify((await saved(page)).projects.map(p=>[p.revision,p.clips,p.kept.length,p.missing.length])));};
@@ -124,7 +124,7 @@ try{
    // 7. Private Browsing in WebKit: the edit is kept and the reason is honest.
    if(name==='WebKit'){
     const browser=await engine.launch(options);
-    try{const p=await(await browser.newContext(phone)).newPage();p.on('pageerror',e=>errors.push(e.message));await p.goto(origin+'/video-studio.html');await p.setInputFiles('#files',file('one.mp4'));await ready(p);await state(p,'1 file not kept');assert.match(await p.textContent('#autosaveWhy90'),/would not keep one\.mp4 \(normal in Private Browsing/);
+    try{const p=await(await browser.newContext(phone)).newPage();p.on('pageerror',e=>errors.push(e.message));await p.goto(origin+'/video-studio.html?studio=current');await p.setInputFiles('#files',file('one.mp4'));await ready(p);await state(p,'1 file not kept');assert.match(await p.textContent('#autosaveWhy90'),/would not keep one\.mp4 \(normal in Private Browsing/);
      // Saving must not move the timeline under a finger.
      const moved=await p.evaluate(async()=>{const s=document.querySelector('#autosaveState90'),at=()=>document.querySelector('#autosave90').getBoundingClientRect().height,seen=new Set(),texts=new Set(),look=()=>{seen.add(at());texts.add(s.textContent);};look();const m=new MutationObserver(look);m.observe(s,{childList:true,characterData:true,subtree:true});const e=document.querySelector('#exposure');e.value='30';for(const t of['input','change'])e.dispatchEvent(new Event(t,{bubbles:true}));await new Promise(r=>setTimeout(r,2500));m.disconnect();return [seen.size,texts.has('saving…')];});assert.deepEqual(moved,[1,true]);}finally{await browser.close();}
    }

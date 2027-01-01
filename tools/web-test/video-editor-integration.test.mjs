@@ -8,7 +8,7 @@ test('standalone page has unique controls, local assets and direct separate dest
  for(const m of script.matchAll(/\$\('([^']+)'\)/g))assert.ok(ids.includes(m[1]),'Missing element '+m[1]);
  assert.match(html,/src="\.\/video-studio\.mjs"/);
  assert.match(html,/href="\.\/video-studio\.css"/);
- assert.match(file('local-studio.mjs'),/href="\.\/video-studio\.html"/);
+ assert.match(file('local-studio.mjs'),/href="\.\/video-home\.html"/);
  assert.match(file('local-studio.mjs'),/mountLocalMedia\(container\)/);
  assert.doesNotMatch(html,/https?:\/\//);
 });
@@ -2271,7 +2271,7 @@ test('Preview grip ignores secondary pointers and restores the committed layout 
  const stage={dataset:{},get offsetHeight(){return screen.offsetHeight+160;},style:{setProperty:(k,v)=>css.set(k,v),getPropertyValue:k=>css.get(k)??'',removeProperty:k=>css.delete(k)},getBoundingClientRect:()=>({top:0}),hasAttribute:k=>k==='data-full'&&fullscreen,toggleAttribute:(k,v)=>{if(k==='data-full')fullscreen=v;}};
  const screen={get offsetHeight(){return fullscreen?800:Number.parseInt(css.get('--want91'))||normalHeight;}};
  const grip={addEventListener:(k,v)=>listeners.set(k,v),setPointerCapture(){},setAttribute:(k,v)=>attrs.set(k,v),getAttribute:k=>attrs.get(k)??null,removeAttribute:k=>attrs.delete(k)};
- const ctx={stage,screen,grip,canvas:{width:16,height:9},root:{toggleAttribute(){}},full:{addEventListener:(k,v)=>fullListeners.set(k,v),setAttribute(){},focus(){}},document:{addEventListener(){}},tabs:{offsetHeight:44},innerHeight:900,kept:k=>saved.get(k),keep:(k,v)=>saved.set(k,v),window:{addEventListener:(k,v)=>windowListeners.set(k,v)},cancelAnimationFrame(){},requestAnimationFrame:f=>{frame=f;return 1;}};runInNewContext(source.slice(start,end)+source.slice(shapeStart,shapeEnd),ctx);
+ const ctx={resting:()=>false,stage,screen,grip,canvas:{width:16,height:9},root:{toggleAttribute(){}},full:{addEventListener:(k,v)=>fullListeners.set(k,v),setAttribute(){},focus(){}},document:{addEventListener(){}},tabs:{offsetHeight:44},innerHeight:900,kept:k=>saved.get(k),keep:(k,v)=>saved.set(k,v),window:{addEventListener:(k,v)=>windowListeners.set(k,v)},cancelAnimationFrame(){},requestAnimationFrame:f=>{frame=f;return 1;}};runInNewContext(source.slice(start,end)+source.slice(shapeStart,shapeEnd),ctx);
  const fire=(type,id,y,primary=true)=>listeners.get(type)?.({pointerId:id,clientY:y,isPrimary:primary,button:0});
  const key=key=>listeners.get('keydown')({key,preventDefault(){}});
  const normalShape=(height,width)=>{normalHeight=height;ctx.canvas.width=width;ctx.shape();};

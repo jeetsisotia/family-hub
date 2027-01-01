@@ -27,7 +27,7 @@ try{
  for(const [name,engine] of selectedEngines([['Chromium',chromium],['WebKit',webkit]])){
   const browser=await engine.launch({headless:process.env.VIDEO_NATIVE_HEADED!=='1'});
   try{
-   const page=await browser.newPage();await page.goto(origin+'/video-studio.html');
+   const page=await browser.newPage();await page.goto(origin+'/video-studio.html?studio=current');
    await page.evaluate(()=>{const i=document.createElement('input');i.type='file';i.id='given97';document.body.append(i);});
    // The reader alone: in order, with gaps, repeated and backwards.
    for(const [clip,first,fps,count] of [['clip-plain.mp4',0,30,90],['clip-reordered.mp4',0,30,90],['clip-sixty.mov',0,60,150],['clip-phone.mp4',0,30,90],['clip-cut.mp4',30,30,60]]){
@@ -46,7 +46,7 @@ try{
    const save=async(clip,prepare)=>{
     const context=await browser.newContext({viewport:{width:1280,height:860},acceptDownloads:true}),p=await context.newPage(),errors=[];p.on('pageerror',e=>errors.push(e.message));if(prepare)await p.addInitScript(prepare);
     try{
-     await p.goto(origin+'/video-studio.html');await p.setInputFiles('#files',f(clip));await p.waitForFunction(()=>!document.querySelector('#play').disabled,null,{timeout:30000});
+     await p.goto(origin+'/video-studio.html?studio=current');await p.setInputFiles('#files',f(clip));await p.waitForFunction(()=>!document.querySelector('#play').disabled,null,{timeout:30000});
      await p.evaluate(()=>{const e=document.querySelector('#exposure');e.value='12';for(const t of ['input','change'])e.dispatchEvent(new Event(t,{bubbles:true}));});
      const off=await p.waitForFunction(()=>!document.querySelector('#export').disabled,null,{timeout:15000}).then(()=>'',()=>p.locator('#exportHint').textContent());
      if(/recording format is unavailable/.test(off))return null;if(off)throw Error('Export is off: '+off);

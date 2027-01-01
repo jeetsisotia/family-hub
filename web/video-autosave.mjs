@@ -273,7 +273,7 @@ export function openAutosave90(factory=globalThis.indexedDB,{limits=AUTOSAVE90_L
 }
 // Which look of the editor this device uses, and the edit to open again right
 // after changing it. Only these two words are stored, never media.
-export function savedLook93(){try{return localStorage.getItem('sarah-video-look')==='new'?'new':'current';}catch{return 'current';}}
+export function savedLook93(){try{return localStorage.getItem('sarah-video-look')==='current'?'current':'new';}catch{return 'new';}}
 export function rememberLook93(value){try{localStorage.setItem('sarah-video-look',value==='new'?'new':'current');return true;}catch{return false;}}
 export function reopenNext93(id){try{sessionStorage.setItem('sarah-video-reopen',id);return true;}catch{return false;}}
 export function reopenNow93(){try{const id=sessionStorage.getItem('sarah-video-reopen');sessionStorage.removeItem('sarah-video-reopen');return id;}catch{return null;}}

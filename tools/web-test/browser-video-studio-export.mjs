@@ -22,7 +22,7 @@ const assets=new Map([
   ['/video-export-verify.mjs','text/javascript; charset=utf-8'],
   ['/video-offline-export.mjs','text/javascript; charset=utf-8'],
   ['/video-editor-core.mjs','text/javascript; charset=utf-8'],
-  ['/video-turn-reverse.mjs','text/javascript; charset=utf-8'],
+  ['/video-turn-reverse.mjs','text/javascript; charset=utf-8'],['/video-effects.mjs','text/javascript; charset=utf-8'],['/video-text-styles.mjs','text/javascript; charset=utf-8'],['/video-cover.mjs','text/javascript; charset=utf-8'],['/video-templates.mjs','text/javascript; charset=utf-8'],['/video-overlay.mjs','text/javascript; charset=utf-8'],
   ['/video-draft.mjs','text/javascript; charset=utf-8'],
   ['/video-autosave.mjs','text/javascript; charset=utf-8'],
   ['/video-draft-fingerprint.mjs','text/javascript; charset=utf-8'],
@@ -34,6 +34,7 @@ const assets=new Map([
   ['/video-auto-edit-sampler.mjs','text/javascript; charset=utf-8']
 ]);
 const server=createServer(async(req,res)=>{
+  req.url=req.url.split('?')[0];
   if(req.method!=='GET'||!assets.has(req.url)){res.writeHead(404).end();return;}
   try{
     const body=await readFile(new URL('../../web'+req.url,import.meta.url));
@@ -84,7 +85,7 @@ try{
       page.setDefaultTimeout(20000);
       const errors=[];page.on('pageerror',e=>errors.push(e.message));
       await page.route('**/*',route=>(route.request().url().startsWith(origin+'/')||route.request().url().startsWith('blob:'+origin+'/'))?route.continue():route.abort());
-      await page.goto(origin+'/video-studio.html',{waitUntil:'load'});
+      await page.goto(origin+'/video-studio.html?studio=current',{waitUntil:'load'});
       await page.locator('#files').setInputFiles(input);
       await page.getByRole('button',{name:'Save original',exact:true}).click();
       await page.locator('#result').waitFor({state:'visible'});

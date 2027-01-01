@@ -32,7 +32,7 @@ try{
   try{
    const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>void d.accept());
    const ready=()=>page.waitForFunction(()=>!document.querySelector('#play').disabled),said=()=>page.locator('#status').textContent(),count=()=>page.evaluate(()=>document.querySelector('#visualLayerList').options.length);
-   await page.goto(origin+'/video-studio.html');await page.setInputFiles('#files',f('base.mp4'));await ready();
+   await page.goto(origin+'/video-studio.html?studio=current');await page.setInputFiles('#files',f('base.mp4'));await ready();
    const add=async file=>{const n=await count();await page.setInputFiles('#visualLayerFile',f(file));await page.waitForFunction(n=>document.querySelector('#visualLayerList').options.length===n+1,n,{timeout:20000}).catch(async()=>assert.fail(file+' was not added: '+await said()));return said();};
    // The colours at the four corners of the layer, a quarter of its size inside.
    const corners=(w,h)=>page.evaluate(([w,h])=>{const c=document.querySelector('#preview'),g=c.getContext('2d'),W=.3*Math.min(c.width,c.height*w/h),H=W*h/w;return [[-1,-1],[1,-1],[-1,1],[1,1]].map(([x,y])=>{const p=g.getImageData(Math.round(c.width/2+x*W/4),Math.round(c.height/2+y*H/4),1,1).data;return p[0]>150&&p[1]>150?'yellow':p[0]>150?'red':p[1]>150?'green':p[2]>150?'blue':'black';}).join(' ');},[w,h]);

@@ -21,7 +21,7 @@ try{
     const touch=w<900,at=NAME+' '+w+(query||' classic'),page=await browser.newPage({viewport:{width:w,height:h},isMobile:touch,hasTouch:touch}),errors=[];page.on('pageerror',e=>errors.push(e.message));
     // The engine on Linux lacks what the page knows Safari by; its wrong pictures are the same.
     if(NAME==='WebKit')await page.addInitScript(()=>{const P=HTMLVideoElement.prototype;if(typeof P.webkitSetPresentationMode!=='function')P.webkitSetPresentationMode=()=>{};});
-    await page.goto(url+query);if(query)await page.waitForSelector('#stage91');await page.setInputFiles('#files',clip);await page.waitForFunction(()=>!document.querySelector('#play').disabled);await page.waitForTimeout(500);
+    await page.goto(url+(query||'?studio=current'));if(query)await page.waitForSelector('#stage91');await page.setInputFiles('#files',clip);await page.waitForFunction(()=>!document.querySelector('#play').disabled);await page.waitForTimeout(500);
     const off={edit:[],engine:[]};
     for(const to of [1,2.5,.5,4,3.2,1.7,4.4,.8]){
       const seek=t=>page.evaluate(t=>{const e=document.querySelector('#seek');e.value=String(t);for(const q of ['input','change'])e.dispatchEvent(new Event(q,{bubbles:true}));},t);
@@ -103,7 +103,7 @@ try{
         P.drawImage=function(x,...a){const v=x?.id==='player'&&T.on,old=v&&(T.jumps===1?T.first:T.jumps===3&&performance.now()<T.until?T.old:null);return draw.call(this,old||x,...a);};
         V.requestVideoFrameCallback=function(f){if(!mine(this))return ask.call(this,f);T.calls=[f];return 1;};
       });
-      await later.goto(url+query);if(query)await later.waitForSelector('#stage91');await later.setInputFiles('#files',clip);await later.waitForFunction(()=>!document.querySelector('#play').disabled);await later.waitForTimeout(900);
+      await later.goto(url+(query||'?studio=current'));if(query)await later.waitForSelector('#stage91');await later.setInputFiles('#files',clip);await later.waitForFunction(()=>!document.querySelector('#play').disabled);await later.waitForTimeout(900);
       const number=()=>later.evaluate(()=>{const t=document.createElement('canvas');t.width=8;t.height=1;const g=t.getContext('2d');g.drawImage(document.querySelector('#preview'),0,0,8,1);const d=g.getImageData(0,0,8,1).data;let n=0;for(let k=0;k<8;k++)if(d[k*4]>127)n+=2**k;return n;});
       await later.evaluate(([silent,old])=>{const T=window.__late2;T.keep=old;T.first=document.createElement('canvas');T.first.width=640;T.first.height=360;CanvasRenderingContext2D.prototype.drawImage.call(T.first.getContext('2d'),document.querySelector('#preview'),0,0,640,360);T.on=true;
         // The third jump is the way back: report it at once, as Safari can. `silent`: never.

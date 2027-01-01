@@ -1,6 +1,7 @@
 // Presets by category and kind, and sliders that keep their value while a
 // finger scrolls over them. Chromium gets real touches; WebKit has no way to
 // send a moving finger, so it gets the same pointer events.
+import {openTool} from './studio-tools-w121.mjs';
 import {createServer} from 'node:http';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {spawnSync} from 'node:child_process';
@@ -26,9 +27,8 @@ try{
    await page.goto('http://127.0.0.1:'+server.address().port+'/video-studio.html?studio=new');await page.waitForSelector('#stage91');
    for(const n of [1,2]){await page.setInputFiles('#files',file);await page.waitForFunction(n=>document.querySelectorAll('#clips li').length===n,n);await ready();}
    await page.evaluate(()=>document.querySelector('#clips li button').click());await ready();
-   // 1. Presets come first: the first row under Edit, and the first tool of Adjust.
-   await page.locator('#tabs91 [data-tab=edit]').tap();assert.equal(await page.locator('#chips91 button').first().getAttribute('id'),'presetRow112');
-   await page.locator('#presetRow112').tap();assert.match(await page.locator('#chips91 button[aria-pressed=true]').textContent(),/^Presets$/);
+   // 1. Presets come first in Filter.
+   await openTool(page,'effects');assert.match(await page.locator('#chips91 button[aria-pressed=true]').textContent(),/^Presets$/);
    assert.ok(await page.evaluate(()=>{const s=document.querySelector('#sheet91').getBoundingClientRect();return [...document.querySelectorAll('#presets112 .tile93')].every(b=>b.getBoundingClientRect().bottom<=s.bottom+6);}),'the preset pictures are in view at once');
    // 2. Category, kind, preset: the sliders take its values; one undo takes them back.
    await page.locator('[data-category=film]').tap();await page.locator('[data-kind=cool]').tap();assert.deepEqual(await page.locator('#presets112 .tile93').allTextContents(),['Original','Steel','Ice','Teal']);
@@ -42,7 +42,7 @@ try{
    await page.locator('#presetAll112').click();await ready();await page.evaluate(()=>document.querySelectorAll('#clips li')[1].querySelector('button').click());await ready();assert.deepEqual(await values(),presetGrade112('teal',50),'the other clip has it too');
    await page.locator('[data-preset=""]').click();await ready();assert.ok(Object.values(await values()).every(v=>v===0),'Original clears it');
    // 3. Light & colour in short groups; All shows every slider.
-   await page.locator('#chips91 button',{hasText:'Light & colour'}).click();const shown=()=>page.evaluate(()=>[...document.querySelectorAll('#grades input[type=range],#tone input[type=range]')].filter(e=>e.getClientRects().length).map(e=>e.id));
+   await openTool(page,'adjust');await page.locator('#rounds121 [data-one=more]').click();const shown=()=>page.evaluate(()=>[...document.querySelectorAll('#grades input[type=range],#tone input[type=range]')].filter(e=>e.getClientRects().length).map(e=>e.id));
    assert.equal((await shown()).length,11);const seen=[];for(const g of ['light','tones','colour']){await page.locator('[data-group='+g+']').click();const now=await shown();assert.ok(now.length>=3&&now.length<=4,g);seen.push(...now);}assert.equal(new Set(seen).size,11,'each slider is in one group');
    await page.locator('[data-group=all]').click();
    // 4. A finger: scrolling and tapping change nothing, sideways changes one slider, from the value it had.
@@ -64,7 +64,7 @@ try{
    await page.locator('#undo').tap();await ready();assert.deepEqual(await values(),zero,'the drag is one undo step');
    a=await spot('shadows',.5);await finger(line(a,a.w*.3,0,12),true);await ready();assert.deepEqual(await values(),zero,'an interrupted drag changes nothing');
    // 5. Curve, wheel and sound graph: a scroll passes over them, a point still follows the finger, a tap still sets one.
-   const open=async(tab,id)=>{await page.evaluate(([tab,id])=>{const inside=document.getElementById(id);(tab==='adjust'?(document.querySelector('#tabs91 [data-tab=edit]').click(),document.querySelector('#switch91 [data-tab=adjust]')):document.querySelector('#tabs91 [data-tab='+tab+']')).click();
+   const open=async(tab,id)=>{await page.evaluate(([tab,id])=>{const inside=document.getElementById(id);document.querySelector('#tabs91 [data-tab='+tab+']').click();if(tab==='adjust')document.querySelector('#rounds121 [data-one=more]').click();
      const at=inside.closest('[data-part91]').dataset.part91;document.querySelector('#chips91 [data-index="'+at+'"]')?.click();for(let e=inside;e;e=e.parentElement)if(e.tagName==='DETAILS')e.open=true;},[tab,id]);await page.locator('#'+id).waitFor({state:'visible'});};
    const plot=async id=>{await page.evaluate(id=>{document.querySelector('#sheet91').style.scrollSnapType='none';document.getElementById(id).scrollIntoView({block:'center',behavior:'instant'});},id);await page.waitForTimeout(80);const b=await page.locator('#'+id).boundingBox(),s=await page.locator('#sheet91').boundingBox();return {b,s,at:(x,y)=>({x:b.x+b.width*x,y:b.y+b.height*y})};};
    const seenAt=(q,p)=>p.y>q.s.y+4&&p.y<q.s.y+q.s.height-4,curve=()=>page.locator('.fx48-curve-nodes input').evaluateAll(a=>a.map(e=>Number(e.value))),wheel=()=>page.locator('#fx48WheelTint').inputValue();

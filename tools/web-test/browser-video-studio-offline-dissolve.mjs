@@ -11,9 +11,9 @@ import {createRequire} from 'node:module';
 const {chromium,webkit}=createRequire(import.meta.url)('playwright');
 const temp=await mkdtemp(join(tmpdir(),'sarah-dissolve-'));
 const red=join(temp,'red.mp4'),blue=join(temp,'blue.mp4');
-const assets=new Set(['video-studio.html','video-studio.css','video-studio.mjs','video-export-verify.mjs','video-offline-export.mjs','video-editor-core.mjs','video-turn-reverse.mjs','video-draft.mjs','video-autosave.mjs','video-draft-fingerprint.mjs','video-grade-advanced.mjs','video-grade-preview.mjs','video-grade-worker.mjs','video-auto-edit.mjs','video-auto-edit-apply.mjs','video-auto-edit-sampler.mjs']);
+const assets=new Set(['video-studio.html','video-studio.css','video-studio.mjs','video-export-verify.mjs','video-offline-export.mjs','video-editor-core.mjs','video-turn-reverse.mjs','video-effects.mjs','video-text-styles.mjs','video-cover.mjs','video-templates.mjs','video-overlay.mjs','video-draft.mjs','video-autosave.mjs','video-draft-fingerprint.mjs','video-grade-advanced.mjs','video-grade-preview.mjs','video-grade-worker.mjs','video-auto-edit.mjs','video-auto-edit-apply.mjs','video-auto-edit-sampler.mjs']);
 const server=createServer(async(req,res)=>{
- const name=req.url.slice(1);if(req.method!=='GET'||!assets.has(name)){res.writeHead(404).end();return;}
+ const name=req.url.slice(1).split('?')[0];if(req.method!=='GET'||!assets.has(name)){res.writeHead(404).end();return;}
  try{res.writeHead(200,{'Content-Type':name.endsWith('.html')?'text/html':name.endsWith('.css')?'text/css':'text/javascript','Cache-Control':'no-store'});res.end(await readFile(new URL('../../web/'+name,import.meta.url)));}
  catch{res.end();}
 });
@@ -34,7 +34,7 @@ try{
    if(!href){
      const m=await import('./video-offline-export.mjs'),w=320,h=180,c=document.createElement('canvas'),g=c.getContext('2d');c.width=w;c.height=h;
      const plan={width:w,height:h,fps:30,duration:6,videoBitrate:2e6,audioBitrate:128000,segments:[{clip:{start:0,end:6},speed:1,projectStart:0,projectEnd:6}]};
-     const made=await m.encodeOffline52(plan,{format,hardware:'no-preference',draw:async f=>{const t=f.timestamp/1e6;g.fillStyle=t<3?'#ff0000':'#0000ff';g.fillRect(0,0,w,h);g.fillStyle='#fff';g.fillRect(20,Math.round(10+t*20),40,40);return c;}});
+     const made=await m.encodeAgain132(()=>m.encodeOffline52(plan,{format,hardware:'no-preference',draw:async f=>{const t=f.timestamp/1e6;g.fillStyle=t<3?'#ff0000':'#0000ff';g.fillRect(0,0,w,h);g.fillStyle='#fff';g.fillRect(20,Math.round(10+t*20),40,40);return c;}}),{again:e=>console.log('encoder began again: '+e.message)});
      href=URL.createObjectURL(made.blob);
    }
    const v=document.createElement('video');v.muted=v.playsInline=true;
@@ -52,12 +52,14 @@ try{
    try{
      for(const width of [390,1280]){
        const page=await browser.newPage({viewport:{width,height:844},isMobile:width===390,hasTouch:width===390,acceptDownloads:true}),errors=[];
-       page.on('pageerror',e=>errors.push(e.message));await page.route('**/*',r=>(r.request().url().startsWith(origin+'/')||r.request().url().startsWith('blob:'+origin+'/'))?r.continue():r.abort());
+       page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(/^encoder began again/.test(m.text()))console.log('INFO',name,width,m.text());});await page.route('**/*',r=>(r.request().url().startsWith(origin+'/')||r.request().url().startsWith('blob:'+origin+'/'))?r.continue():r.abort());
        // Chromium only: slow the page CPU so real-time playback could not keep up. Every assertion below
        // stays the same, which is the point: offline output must not depend on processing speed.
        const throttle=name==='Chromium'&&width===390?6:1;
        if(throttle>1)await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate',{rate:throttle});
-       await page.goto(origin+'/video-studio.html');
+       // W132: once, in the middle of a save, the browser's encoder gives up. The save must still end with the same file.
+       await page.addInitScript(()=>{window.__stop132=0;const own=window.VideoEncoder?.prototype;if(!own)return;const flush=own.flush,configure=own.configure;own.configure=function(c){this.wide132=c.width>64;return configure.call(this,c);};own.flush=function(){if(window.__stop132===1&&this.wide132){window.__stop132=2;return Promise.reject(new DOMException('Encoding task did not complete','EncodingError'));}return flush.call(this);};});
+       await page.goto(origin+'/video-studio.html?studio=current');
        const ready=()=>page.waitForFunction(()=>!document.querySelector('#visualEffectsApply').disabled);
        await page.locator('#files').setInputFiles([red,blue]);await page.waitForFunction(()=>document.querySelectorAll('#clips li').length===2);await ready();
        await page.locator('#visualDissolve').fill('1');await page.locator('#visualEffectsApply').click();await ready();
@@ -75,6 +77,7 @@ try{
          await page.locator('#exportProfile').selectOption('compact');await page.locator('#exportFPS51').selectOption('30');
          await page.locator('#exportQueue51 .export-queue-row button').evaluateAll(buttons=>buttons.forEach(b=>b.click())).catch(()=>{});
          for(const format of supported){await page.locator('#exportFormat51').selectOption(format);await page.locator('#exportEnqueue51').click();}
+         if(!audio&&width===1280)await page.evaluate(()=>{window.__stop132=1;});
          await page.locator('#exportRun51').click();
          try{
            await page.waitForFunction(n=>{
@@ -84,6 +87,7 @@ try{
          }catch(error){throw Error('Offline dissolve queue timed out: '+JSON.stringify({engine:name,width,engineValue,queue:await page.locator('#exportQueue51').innerText(),status:await page.locator('#status').textContent()}),{cause:error});}
          const queueText=await page.locator('#exportQueue51').innerText();
          assert.equal(await page.locator('#exportQueue51 a[download]').count(),supported.length,'every queued dissolve export must complete: '+queueText);
+         if(!audio&&width===1280)assert.equal(await page.evaluate(()=>window.__stop132),2,'the encoder was stopped once');
          for(const [i,link] of (await page.locator('#exportQueue51 a[download]').all()).entries()){
            const [download]=await Promise.all([page.waitForEvent('download'),link.click()]);
            const ext=download.suggestedFilename().split('.').pop(),output=join(temp,'dissolve-'+name+'-'+width+'-'+engineValue+'-'+i+'.'+ext);await download.saveAs(output);

@@ -15,8 +15,9 @@ const MAX=100*1024*1024;
 // 60-second, 100 MiB limits.
 const maxBytes=plan=>plan.stream54===true?256*1024*1024:MAX,maxSeconds=plan=>plan.stream54===true?180:60;
 const sizeOf=p=>p.data?p.data.length:p.size;
+const RATES125=[24,25,30,50,60];
 export function frameSchedule52(plan){
-  const fps=plan.fps??30;if(![30,60].includes(fps)||!Number.isFinite(plan.duration)||plan.duration<1||plan.duration>maxSeconds(plan)||!Array.isArray(plan.segments)||!plan.segments.length)throw new Error('Invalid offline render plan.');
+  const fps=plan.fps??30;if(!RATES125.includes(fps)||!Number.isFinite(plan.duration)||plan.duration<1||plan.duration>maxSeconds(plan)||!Array.isArray(plan.segments)||!plan.segments.length)throw new Error('Invalid offline render plan.');
   let end=0;for(const s of plan.segments){if(!s.clip||!Number.isFinite(s.speed)||s.speed<=0||Math.abs(s.projectStart-end)>1e-8||!Number.isFinite(s.projectEnd)||s.projectEnd<=s.projectStart||Math.abs((s.clip.end-s.clip.start)/s.speed-(s.projectEnd-s.projectStart))>1e-8)throw new Error('Invalid offline segment.');end=s.projectEnd;}if(Math.abs(end-plan.duration)>1e-8)throw new Error('Invalid offline duration.');
   const count=Math.max(1,Math.round(plan.duration*fps)),frames=[];let index=0;
   for(let i=0;i<count;i++){const time=i/fps;while(index+1<plan.segments.length&&time>=plan.segments[index].projectEnd)index++;
@@ -75,7 +76,7 @@ export function aacSpecificConfig53(description){
 export function validateAudio53(plan,audio,format,{trimSilentTail=false,tailBlocks=2}={}){
   const samples=Math.round(plan.duration*plan.fps)*48000/plan.fps;
   const step=format==='mp4'?1024:960,desc=audio.description,packets=audio.packets;
-  if(!['mp4','webm'].includes(format)||![30,60].includes(plan.fps)||!Number.isInteger(samples)||samples<48000||samples>maxSeconds(plan)*48000||!Array.isArray(packets)||!packets.length||packets.length>Math.ceil(samples/step)+6+tailBlocks||
+  if(!['mp4','webm'].includes(format)||!RATES125.includes(plan.fps)||!Number.isInteger(samples)||samples<48000||samples>maxSeconds(plan)*48000||!Array.isArray(packets)||!packets.length||packets.length>Math.ceil(samples/step)+6+tailBlocks||
      !(desc instanceof Uint8Array))throw new Error('Invalid offline audio configuration.');
   let priming=0;
   const first=packets[0].timestamp;
@@ -109,11 +110,11 @@ export function validateAudio53(plan,audio,format,{trimSilentTail=false,tailBloc
 function descriptor(tag,...parts){
   const data=concat(...parts);if(data.length>=128)throw new Error('Oversized AAC descriptor.');return concat(bytes(tag,data.length),data);
 }
-function audioMp4(plan,a,offset,duration){
+function audioMp4(plan,a,offset,duration,track=2){
   const n=a.packets.length,desc=a.description;
   const esds=full('esds',0,0,descriptor(3,u16(2),bytes(0),descriptor(4,bytes(0x40,0x15),zero(3),u32(plan.audioBitrate??128000),u32(plan.audioBitrate??128000),descriptor(5,desc)),descriptor(6,bytes(2))));
   const mp4a=box('mp4a',zero(6),u16(1),zero(8),u16(2),u16(16),zero(4),u32(48000*65536),esds);
-  const tkhd=full('tkhd',0,7,zero(8),u32(2),zero(4),u32(duration),zero(8),zero(4),u16(256),zero(2),matrix9(),zero(8));
+  const tkhd=full('tkhd',0,7,zero(8),u32(track),zero(4),u32(duration),zero(8),zero(4),u16(256),zero(2),matrix9(),zero(8));
   const edts=box('edts',full('elst',0,0,u32(1),u32(duration),u32(a.priming),u16(1),u16(0)));
   const mdhd=full('mdhd',0,0,zero(8),u32(48000),u32(n*a.step),u16(0x55c4),zero(2));
   const hdlr=full('hdlr',0,0,zero(4),ascii('soun'),zero(12),ascii('SoundHandler'),bytes(0));
@@ -121,6 +122,20 @@ function audioMp4(plan,a,offset,duration){
   const stbl=box('stbl',full('stsd',0,0,u32(1),mp4a),full('stts',0,0,u32(1),u32(n),u32(a.step)),
     full('stsc',0,0,u32(1),u32(1),u32(n),u32(1)),full('stsz',0,0,u32(0),u32(n),...a.packets.map(p=>u32(p.data.length))),full('stco',0,0,u32(1),u32(offset)));
   return box('trak',tkhd,edts,box('mdia',mdhd,hdlr,box('minf',full('smhd',0,0,zero(4)),dinf,stbl)));
+}
+// W120: a file with only the sound (M4A). Its length counts in samples.
+export function muxSound120(plan,audio,{limit=maxBytes(plan)}={}){
+  const a=validateAudio53(plan,audio,'mp4'),ftyp=box('ftyp',ascii('M4A '),u32(512),ascii('M4A isomiso2mp41')),head=concat(u32(8+a.total),ascii('mdat'));
+  if(a.total>limit)throw new Error('The sound exceeds the export buffer.');
+  const mvhd=full('mvhd',0,0,zero(8),u32(48000),u32(a.samples),u32(65536),u16(256),zero(10),matrix9(),zero(24),u32(2));
+  return new Blob([ftyp,head,...a.packets.map(p=>p.data),box('moov',mvhd,audioMp4(plan,a,ftyp.length+8,a.samples,1))],{type:'audio/mp4'});
+}
+// The finished file itself, opened again: whole, as long as the edit, and with
+// the sound of the mix where it belongs.
+export async function verifySoundFile120(blob,plan,meter,{signal,Offline=globalThis.OfflineAudioContext??globalThis.webkitOfflineAudioContext}={}){
+  let pcm;try{pcm=await bounded(new Offline(2,48000,48000).decodeAudioData(await blob.arrayBuffer()),signal);}catch{check(signal);throw new Error('The finished sound file could not be opened. No file was saved.');}
+  check(signal);if(!(Math.abs(pcm.duration-plan.duration)<=.15))throw new Error('The finished sound file has the wrong length. No file was saved.');
+  const file=loudness92();file.add(0,pcm.getChannelData(0),pcm.getChannelData(Math.min(1,pcm.numberOfChannels-1)));compareLoudness92(meter,file);return pcm.duration;
 }
 // An encoder's own 'key' label is not reliable: WebKit on Linux marks ordinary
 // predicted frames as key, and a player that seeks to one shows grey. Read
@@ -221,7 +236,7 @@ function webm(plan,packets,codec,audio,media,colour){
   return new Blob([header,segment,info,tracks,...clusters,cue],{type:'video/webm'});
 }
 export function muxVideo52(plan,packets,{format,codec,description,limit=maxBytes(plan),audio=null,media=null,color=null}){
-  if(![30,60].includes(plan.fps)||![plan.width,plan.height].every(x=>Number.isInteger(x)&&x>=2&&x<=3840&&x%2===0)||plan.duration<1||plan.duration>maxSeconds(plan))throw new Error('Invalid offline container plan.');
+  if(!RATES125.includes(plan.fps)||![plan.width,plan.height].every(x=>Number.isInteger(x)&&x>=2&&x<=3840&&x%2===0)||plan.duration<1||plan.duration>maxSeconds(plan))throw new Error('Invalid offline container plan.');
   const total=checkPackets(plan,packets,limit),a=audio?validateAudio53(plan,audio,format):null;
   if(media&&media.size!==total)throw new Error('Incomplete disk export. No file was saved.');
   if(total+(a?.total??0)>limit)throw new Error('Combined audio/video exceeds export buffer.');
@@ -231,7 +246,7 @@ export function muxVideo52(plan,packets,{format,codec,description,limit=maxBytes
 export function encoderCandidates52(plan,format,hardware='no-preference'){
   if(!['no-preference','prefer-hardware','prefer-software'].includes(hardware))throw new Error('Invalid hardware preference.');
   const base={width:plan.width,height:plan.height,bitrate:plan.videoBitrate,framerate:plan.fps,hardwareAcceleration:hardware,latencyMode:'realtime'};
-  return format==='mp4'?[{...base,codec:plan.width*plan.height>1920*1080?(plan.fps===60?'avc1.640034':'avc1.640033'):(plan.fps===60?'avc1.64002a':'avc1.640028'),avc:{format:'avc'}}]:format==='webm'?[{...base,codec:'vp8'},{...base,codec:'vp09.00.51.08'}]:[];
+  return format==='mp4'?[{...base,codec:plan.width*plan.height>1920*1080?(plan.fps>30?'avc1.640034':'avc1.640033'):(plan.fps>30?'avc1.64002a':'avc1.640028'),avc:{format:'avc'}}]:format==='webm'?[{...base,codec:'vp8'},{...base,codec:'vp09.00.51.08'}]:[];
 }
 export async function supportedEncoder52(plan,format,hardware,Encoder=globalThis.VideoEncoder){
   if(typeof Encoder?.isConfigSupported!=='function')return null;
@@ -304,6 +319,13 @@ async function storedMatrix93(config,description,Encoder,Frame,Decoder=globalThi
   }catch{return null;}
   finally{frame?.close();out?.close();for(const x of [encoder,decoder])try{x?.close();}catch{}c.width=c.height=1;}
 }
+// W132: Safari's own video encoder sometimes gives up in the middle ("Encoding task
+// did not complete"). Nothing of that try is used: everything is made once more from
+// the first picture, with every check. A second time it is a failure like any other.
+const stopped132=e=>{if(e&&typeof e==='object'&&(e.name==='EncodingError'||e.name==='OperationError'))try{e.encoder132=true;}catch{}return e;};
+export async function encodeAgain132(run,{signal,again=()=>{}}={}){
+  try{return await run();}catch(e){if(e?.encoder132!==true||signal?.aborted)throw e;again(e);return await run();}
+}
 export async function encodeOffline52(plan,{format,hardware,signal,draw,onProgress=()=>{},Encoder=globalThis.VideoEncoder,Frame=globalThis.VideoFrame,audio=null,sink=null}){
   const frames=frameSchedule52(plan),limit=plan.recordingByteLimit??maxBytes(plan),audioBytes=audio?validateAudio53(plan,audio,format).total:0;check(signal);
   let config=await bounded(supportedEncoder52(plan,format,hardware,Encoder),signal);if(!config||typeof Frame!=='function')throw new Error('No compatible WebCodecs video encoder for these settings.');
@@ -317,7 +339,7 @@ export async function encodeOffline52(plan,{format,hardware,signal,draw,onProgre
   const codec=format==='mp4'?'avc':config.codec==='vp8'?'vp8':'vp9';
   const tone=await readsLighter93()?toneFix93(plan.width,plan.height):null;check(signal);
   let failure=null,description=null,total=0,isKey=null,color=null;const packets=[];
-  const encoder=new Encoder({error:e=>{failure=e;},output:(chunk,meta)=>{try{if(failure)return;color??=meta?.decoderConfig?.colorSpace??null;const desc=meta?.decoderConfig?.description;if(desc&&format==='mp4'){const a=new Uint8Array(desc instanceof ArrayBuffer?desc:desc.buffer,desc.byteOffset??0,desc.byteLength);if(description&&(a.length!==description.length||a.some((v,i)=>v!==description[i])))throw new Error('Encoder changed AVC configuration.');description=a.slice();}
+  const encoder=new Encoder({error:e=>{failure??=stopped132(e);},output:(chunk,meta)=>{try{if(failure)return;color??=meta?.decoderConfig?.colorSpace??null;const desc=meta?.decoderConfig?.description;if(desc&&format==='mp4'){const a=new Uint8Array(desc instanceof ArrayBuffer?desc:desc.buffer,desc.byteOffset??0,desc.byteLength);if(description&&(a.length!==description.length||a.some((v,i)=>v!==description[i])))throw new Error('Encoder changed AVC configuration.');description=a.slice();}
     // Some native encoders round rational timestamps by a microsecond.
     // Require one in-order packet per scheduled frame; normalize only
     // sub-frame rounding, never missing, duplicate or reordered frames.
@@ -328,17 +350,18 @@ export async function encodeOffline52(plan,{format,hardware,signal,draw,onProgre
     if(codec==='avc'&&!description)throw new Error('Missing AVC decoder configuration.');
     isKey??=keyReader84(codec,description);packets.push({timestamp:expected,key:isKey(data),size:data.length,at:total-data.length});sink.append(new Blob([data]));
   }catch(e){failure=e;}}});
+  const rest=()=>bounded(encoder.flush(),signal).catch(e=>{throw failure??stopped132(e);});
   try{
     encoder.configure(config);
     for(const [i,f] of frames.entries()){
       check(signal);if(failure)throw failure;
       const drawn=await draw(f);check(signal);const canvas=tone?tone.apply(drawn):drawn,frame=new Frame(canvas,{timestamp:f.timestamp,duration:f.duration});
       try{encoder.encode(frame,{keyFrame:f.key});}finally{frame.close();}
-      if(encoder.encodeQueueSize>=8)await bounded(encoder.flush(),signal);if(failure)throw failure;
+      if(encoder.encodeQueueSize>=8)await rest();if(failure)throw failure;
       // Let storage catch up, so pending video never piles up in memory.
       if(sink?.pendingChunks>=8)await bounded(sink.tail,signal);if(failure)throw failure;onProgress((i+1)/frames.length*.95);
     }
-    await bounded(encoder.flush(),signal);check(signal);if(failure)throw failure;
+    await rest();check(signal);if(failure)throw failure;
     // Label an MP4 only when the browser's word and the stored picture agree.
     let label=full&&color?{...color,fullRange:true}:null;
     if(format==='mp4'&&color&&h264SaysColour93(description)===false){
@@ -458,7 +481,10 @@ export async function encodeAudio53(plan,pcm,{format,signal,onProgress=()=>{},En
   const samples=Math.round(plan.duration*plan.fps)*48000/plan.fps,step=format==='mp4'?1024:960,limit=plan.recordingByteLimit??maxBytes(plan);
   if(!Number.isInteger(samples)||samples<48000||samples>maxSeconds(plan)*48000||pcm?.sampleRate!==48000||pcm.numberOfChannels!==2||
      Math.abs(pcm.length-samples)>800||!Number.isSafeInteger(limit)||limit<1||limit>maxBytes(plan))throw new Error('Invalid bounded offline PCM.');
-  check(signal);const config=await bounded(supportedAudioEncoder53(plan,format,Encoder),signal);
+  check(signal);let config=await bounded(supportedAudioEncoder53(plan,format,Encoder),signal);
+  // Without a picture nothing else is needed: a browser that has no AAC encoder
+  // of its own still gets an M4A file, from the encoder in video-aac.mjs.
+  if(!config&&plan.soundOnly120&&format==='mp4')config={bitrate:plan.audioBitrate,own99:true};
   if(config?.own99){
     const own=await import('./video-aac.mjs'),made=await own.encodeAac99(pcm,samples,{bitrate:config.bitrate,signal,onProgress});
     return {...validateAudio53(plan,made,format,{trimSilentTail:true}),own99:true};
@@ -757,30 +783,33 @@ export async function longAudio86(plan,sourceFile,{signal,Decoder=globalThis.Aud
 // Each 40 ms piece is taken near its exact place in the source, moved at most
 // 12.5 ms so the waves join. Places are computed from the clip start, never
 // accumulated, so sound cannot drift from the picture at any length.
+// Below half speed a move in the source is heard several times longer, so the
+// search gets narrower and a sound stays within one picture of its place.
 const HOP88=960,SEEK88=600;
 export function stretch88(pull,length,speed){
-  const hann=Float32Array.from({length:2*HOP88},(_,i)=>.5-.5*Math.cos(Math.PI*i/HOP88)),limit=Math.max(0,length-2*HOP88);
-  let k,previous,tail,cache;const reset=()=>{k=-1;previous=-2*HOP88;tail=null;cache=null;};reset();
+  // Below half speed the pieces are shorter too: fewer repeats at a sudden start.
+  const HOP=speed<.5?HOP88/2:HOP88,hann=Float32Array.from({length:2*HOP},(_,i)=>.5-.5*Math.cos(Math.PI*i/HOP)),limit=Math.max(0,length-2*HOP),seek=speed<.5?Math.round(SEEK88*2*speed):SEEK88;
+  let k,previous,tail,cache;const reset=()=>{k=-1;previous=-2*HOP;tail=null;cache=null;};reset();
   const piece=async()=>{
-    const ideal=Math.round((k+1)*HOP88*speed)-HOP88;let place=k<0?-HOP88:Math.max(0,Math.min(limit,ideal));
+    const ideal=Math.round((k+1)*HOP*speed)-HOP;let place=k<0?-HOP:Math.max(0,Math.min(limit,ideal));
     if(k>=0){
-      const lo=Math.max(0,Math.min(limit,ideal-SEEK88)),hi=Math.max(0,Math.min(limit,ideal+SEEK88)),natural=previous+HOP88;
-      const [cl,cr]=await pull(lo,hi-lo+HOP88),[nl,nr]=await pull(natural,HOP88);
-      const score=(at,step)=>{let xy=0,xx=1e-9;for(let i=0;i<HOP88;i+=step){const x=cl[at-lo+i]+cr[at-lo+i];xy+=x*(nl[i]+nr[i]);xx+=x*x;}return xy/Math.sqrt(xx);};
+      const lo=Math.max(0,Math.min(limit,ideal-seek)),hi=Math.max(0,Math.min(limit,ideal+seek)),natural=previous+HOP;
+      const [cl,cr]=await pull(lo,hi-lo+HOP),[nl,nr]=await pull(natural,HOP);
+      const score=(at,step)=>{let xy=0,xx=1e-9;for(let i=0;i<HOP;i+=step){const x=cl[at-lo+i]+cr[at-lo+i];xy+=x*(nl[i]+nr[i]);xx+=x*x;}return xy/Math.sqrt(xx);};
       // Prefer the exact place unless another joins clearly better (silence).
       let best=score(place,4)+1e-6,rough=place;for(let at=lo;at<=hi;at+=4){const v=score(at,4);if(v>best){best=v;rough=at;}}
       if(rough!==place){best=-Infinity;for(let at=Math.max(lo,rough-4);at<=Math.min(hi,rough+4);at++){const v=score(at,1);if(v>best){best=v;place=at;}}}
     }
-    const src=await pull(place,2*HOP88),out=[0,1].map(()=>new Float32Array(HOP88)),next=[0,1].map(()=>new Float32Array(HOP88));
-    for(let c=0;c<2;c++)for(let i=0;i<HOP88;i++){out[c][i]=(tail?tail[c][i]:0)+src[c][i]*hann[i];next[c][i]=src[c][HOP88+i]*hann[HOP88+i];}
-    tail=next;previous=place;cache={at:k*HOP88,out};k++;
+    const src=await pull(place,2*HOP),out=[0,1].map(()=>new Float32Array(HOP)),next=[0,1].map(()=>new Float32Array(HOP));
+    for(let c=0;c<2;c++)for(let i=0;i<HOP;i++){out[c][i]=(tail?tail[c][i]:0)+src[c][i]*hann[i];next[c][i]=src[c][HOP+i]*hann[HOP+i];}
+    tail=next;previous=place;cache={at:k*HOP,out};k++;
   };
   // Sequential reader: asking for an earlier sample starts again from zero.
   return async(from,n)=>{
     const got=[new Float32Array(n),new Float32Array(n)];if(cache&&from<cache.at)reset();
     for(let i=0;i<n;){
-      while(!cache||cache.at+HOP88<=from+i)await piece();
-      const at=from+i-cache.at,count=Math.min(n-i,HOP88-at);for(let c=0;c<2;c++)got[c].set(cache.out[c].subarray(at,at+count),i);i+=count;
+      while(!cache||cache.at+HOP<=from+i)await piece();
+      const at=from+i-cache.at,count=Math.min(n-i,HOP-at);for(let c=0;c<2;c++)got[c].set(cache.out[c].subarray(at,at+count),i);i+=count;
     }return got;
   };
 }
