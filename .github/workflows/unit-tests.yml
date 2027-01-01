@@ -287,6 +287,8 @@ jobs:
           run "When sleep started and ended (SleepTimesTest)" $W/sleeptimes.jar
           (cd tools/health-test && kotlinc $A/health/WaterHistory.kt WaterHistoryTest.kt -include-runtime -d $W/waterhistory.jar 2>&1 | grep -v warning || true)
           run "Water of the last 30 days (WaterHistoryTest)" $W/waterhistory.jar
+          (cd tools/health-test && kotlinc $A/health/WorkoutRecords.kt $A/health/Achievements.kt AchievementsTest.kt -include-runtime -d $W/achievements.jar 2>&1 | grep -v warning || true)
+          run "Achievements from saved workouts (AchievementsTest)" $W/achievements.jar
           (cd tools/health-test && kotlinc $A/health/inventory/InventoryEngine.kt $A/health/schedule/MedicineSchedule.kt $A/health/schedule/LegacyMigration.kt $A/health/TimeText.kt $A/health/DoseRules.kt $A/health/MedicineModel.kt $A/health/MedicineLedger.kt $A/health/HealthMath.kt $A/health/AsNeeded.kt AsNeededTest.kt -include-runtime -d $W/asneeded.jar 2>&1 | grep -v warning || true)
           run "Doses taken when needed (AsNeededTest)" $W/asneeded.jar
           (cd tools/health-test && kotlinc $A/health/HealthDiary.kt HealthDiaryTest.kt -include-runtime -d $W/diary.jar 2>&1 | grep -v warning || true)

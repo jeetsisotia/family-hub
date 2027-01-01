@@ -501,6 +501,8 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                 }
             }
 
+            item { AchievementsCard(remember(items, env.uid) { env.ownWorkouts(items) }, now) }
+
             // Water
             item {
                 GlassCard(modifier = Modifier.fillMaxWidth()) {

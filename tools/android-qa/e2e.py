@@ -2850,6 +2850,23 @@ def water_history(c):
             if key(back) not in had: c.rest("DELETE", path(back))
 
 
+def achievements(c):
+    """Achievements from my own saved workouts: reached steps and what comes next; a deleted workout is not counted."""
+    now = int(time.time() * 1000); day = 86_400_000; path = lambda i: f"users/{UID}/items/qa_ach_{i}"
+    others = [d for d in c.db_path(f"users/{UID}/items") + c.db_path(f"families/{FAMILY}/items") if d.get("type") == "workout" and d.get("isDeleted") is not True]
+    if others: raise Fail(f"harness: the test account already has {len(others)} workouts")
+    try:
+        for i in range(6):
+            f = {"type": "workout", "activity": "Gym", "minutes": 60, "minutesText": "60 min", "dateMillis": now - (i + 1) * day, "createdByUid": UID, "createdAt": now, "updatedAt": now, "isDeleted": i == 5,
+                 "gymSets": [{"exercise": "Squat", "weight": 100, "reps": 3}]}
+            if c.rest("PATCH", path(i), f) != 200: raise Fail("harness: could not seed a workout")
+        c.launch("health_hub", extra=AUTH + LIVE_MODULES); c.tap_scrolling("Show all and what comes next", swipes=25, wait=2)
+        for t in ("5 workouts", "First workout", "5 hours active", "1,000 kg moved in the gym"): c.expect(t)
+        c.expect("Next: 5 of 7 days with a workout"); c.snap("achievements"); c.step("five workouts counted, the deleted sixth not")
+    finally:
+        for i in range(6): c.rest("DELETE", path(i))
+
+
 def emoji_keyboard(c):
     """The chat's emoji keyboard: search, one tap deletes a whole emoji, groups, a skin tone, stickers and GIFs; what is sent is what was picked."""
     now = int(time.time() * 1000); base = f"families/{FAMILY}/chats/family"
@@ -3271,6 +3288,7 @@ FIXTURES = [
     ("fixture_step_hours", "Health", step_hours),
     ("fixture_sleep_times", "Health", sleep_times),
     ("fixture_emoji_keyboard", "Family", emoji_keyboard),
+    ("fixture_achievements", "Health", achievements),
     ("fixture_water_history", "Health", water_history),
     ("fixture_own_plan", "Health", own_plan),
     ("fixture_visit_questions", "Health", visit_questions),
