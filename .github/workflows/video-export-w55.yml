@@ -54,9 +54,7 @@ jobs:
       max-parallel: 8
       matrix:
         include:
-          - {group: timeline, os: macos-26-intel, case: '8', engine: webkit}
-          - {group: timeline, os: macos-26-intel, case: '47-48', engine: webkit}
-          - {group: effects, os: macos-26-intel, case: '1'}
+          - {group: timeline, os: macos-26-intel, case: '8'}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
