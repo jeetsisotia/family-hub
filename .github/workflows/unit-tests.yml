@@ -370,6 +370,8 @@ jobs:
           run "Routes kept only on the phone (RouteLineTest)" $W/route-line.jar
           kotlinc $A/fitness/GymDraft.kt tools/fitness-test/GymDraftTest.kt -include-runtime -d $W/gym-draft.jar 2>&1 | grep -v warning || true
           run "A gym workout going on is kept (GymDraftTest)" $W/gym-draft.jar
+          kotlinc $A/fitness/GymDraft.kt $A/fitness/GymPlan.kt tools/fitness-test/GymPlanTest.kt -include-runtime -d $W/gym-plan.jar 2>&1 | grep -v warning || true
+          run "Your own gym plans (GymPlanTest)" $W/gym-plan.jar
           (cd tools/fitness-test && kotlinc $A/fitness/Breathing.kt BreathingTest.kt -include-runtime -d $W/breathing.jar 2>&1 | grep -v warning || true)
           run "Guided breathing pace (BreathingTest)" $W/breathing.jar
 

@@ -2708,6 +2708,40 @@ def own_week(c):
             c.rest("DELETE", path)
 
 
+def own_plan(c):
+    """A gym plan of one's own: made, private, started, changed without a second copy, made from a past workout, deleted also without signal."""
+    now = int(time.time() * 1000)
+    mine = lambda: [d for d in c.db("items") if d.get("type") == "gym_plan"]
+    path = lambda d: f"{'users/' + UID if d['_scope'] == 'private' else 'families/' + FAMILY}/items/{d['_id']}"
+    wipe = lambda: [c.rest("DELETE", path(d)) for d in mine()] + [c.rest("DELETE", f"users/{UID}/items/gym_qa_past")]
+    names = lambda d: [next(iter(e["mapValue"]["fields"]["name"].values())) for e in d["exercises"]["values"]]
+    wipe(); adb("shell", "run-as", PKG, "rm", "-rf", "no_backup/gym")
+    try:
+        sets = [{"exercise": "Bench press", "weight": 41.0, "reps": n} for n in (8, 6)]
+        if c.rest("PATCH", f"users/{UID}/items/gym_qa_past", {"type": "workout", "activity": "Gym", "minutes": 20, "minutesText": "20 min", "dateMillis": now, "notes": "QA past: Bench press",
+                  "gymSets": sets, "volumeKg": 574.0, "isDeleted": False, "createdByUid": UID, "createdAt": now}) != 200:
+            raise Fail("harness: could not seed the past workout")
+        c.launch("gym", extra=AUTH + LIVE_MODULES); c.tap("Plans", exact=True); c.tap_scrolling("New plan", wait=2)
+        c.expect("Give the plan a name."); c.fill("Plan name", "QA legs"); adb("shell", "input", "keyevent", "KEYCODE_ESCAPE")
+        c.tap_scrolling("Add exercise", wait=2); c.tap_scrolling("Squat", wait=2); c.fill("Sets and reps", "4x6"); adb("shell", "input", "keyevent", "KEYCODE_ESCAPE")
+        c.tap_scrolling("Save plan", wait=2)
+        wait_until(lambda: len(mine()) == 1, 20, "the plan was not saved", c)
+        one = mine()[0]
+        if one["_scope"] != "private" or one.get("title") != "QA legs" or names(one) != ["Squat"]:
+            raise Fail(f"the plan was not saved as made, or not private: {one}")
+        c.step("made, and private"); c.tap_scrolling("QA legs", wait=2); c.expect("4x6"); c.step("a workout starts from it"); c.snap("started")
+        c.launch("gym", extra=AUTH + LIVE_MODULES); c.tap("Plans", exact=True); c.tap_scrolling("Change plan QA legs", wait=2)
+        c.tap_scrolling("Add exercise", wait=2); c.tap_scrolling("Leg press", wait=2); c.tap_scrolling("Save plan", wait=2)
+        wait_until(lambda: len(mine()) == 1 and names(mine()[0]) == ["Squat", "Leg press"], 20, "the change was not saved on the same plan", c); c.step("changed, no second copy")
+        c.tap("History", exact=True, wait=2); c.tap_scrolling("Save as a plan", wait=2); c.expect("QA past"); c.expect("2×6–8"); c.tap_scrolling("Save plan", wait=2)
+        wait_until(lambda: len(mine()) == 2, 20, "the plan from a past workout was not saved", c); c.step("made from a past workout"); c.snap("list")
+        c.tap("Plans", exact=True); c.tap_scrolling("Change plan QA legs", wait=2); c.net("down")
+        c.tap_scrolling("Delete plan", wait=2); c.tap("Delete", exact=True, wait=2); time.sleep(16)
+        c.net("forward"); wait_until(lambda: [d.get("title") for d in mine()] == ["QA past"], 40, "the plan deleted without signal is still there", c); c.step("deleted without signal")
+    finally:
+        c.net("forward"); wipe()
+
+
 def step_hours(c):
     """Steps by hour of one day: the kept hours are shown, the ones without a known hour are named, and a day without hours has no chart."""
     name = f"shared_prefs/family_hub_steps_account_{UID}.xml"
@@ -3087,6 +3121,7 @@ FIXTURES = [
     ("fixture_own_goals", "Health", own_goals),
     ("fixture_own_week", "Health", own_week),
     ("fixture_step_hours", "Health", step_hours),
+    ("fixture_own_plan", "Health", own_plan),
     ("fixture_own_food_and_best", "Health", own_food_and_best),
     ("fixture_gym_kept", "Health", gym_kept),
     ("fixture_private_recently_deleted", "Life", private_recently_deleted),

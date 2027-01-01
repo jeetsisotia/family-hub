@@ -114,6 +114,12 @@ fun GymScreen(env: AppEnv) {
     LaunchedEffect(cleared) { if (!logging && draft != null && GymDraftStore.load(gymContext, env.uid) == null) draft = null }
     LaunchedEffect(env.uid) { com.familyhub.app.fitness.RouteRecorder.load(gymContext, env.uid) }
     val unfinished = com.familyhub.app.fitness.RouteRecorder.state.collectAsState().value?.uid == env.uid
+    // A plan being made or changed, as text so that it survives a rebuilt page.
+    var editing by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    val edited = editing?.let { com.familyhub.app.fitness.GymPlan.read(it) }
+    if (edited != null) { GymPlanEditor(env, edited) { editing = null; tab = 1 }; return }
+    val mine = env.data["items"].orEmpty().filter { it[com.familyhub.app.data.remote.PRIVATE_FLAG] == true }
+        .mapNotNull { com.familyhub.app.fitness.GymPlan.of(it) }.sortedBy { it.name.lowercase() }
     if (intervals) { IntervalTimerScreen(env) { intervals = false }; return }
     if (breathing) { BreathingScreen { breathing = false }; return }
     if (route) { RouteScreen(env) { route = false }; return }
@@ -150,6 +156,26 @@ fun GymScreen(env: AppEnv) {
                     OutlinedButton(onClick = { route = true }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Outlined.Place, null); Spacer(Modifier.width(6.dp)); Text(if (unfinished) "Go on with your recording" else "Record a walk, run or ride") }
                     OutlinedButton(onClick = { breathing = true }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Outlined.SelfImprovement, null); Spacer(Modifier.width(6.dp)); Text("Guided breathing") }
                 }
+                item {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Your plans", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        TextButton(onClick = { editing = com.familyhub.app.fitness.GymPlan("", "", emptyList()).write() }) { Text("New plan") }
+                    }
+                    if (mine.isEmpty()) Text("None yet. Make one, or save a past workout as a plan under History.", style = MaterialTheme.typography.bodySmall)
+                }
+                items(mine, key = { "own:" + it.id }) { p ->
+                    GlassCard(onClick = { start(Plan(p.name, "", p.items)) }) {
+                        Column(Modifier.padding(16.dp)) {
+                            Text(p.name, fontWeight = FontWeight.Bold)
+                            p.items.forEach { (e, s) -> Text("• $e  $s".trimEnd(), style = MaterialTheme.typography.bodyMedium) }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Tap to start", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
+                                TextButton(onClick = { editing = p.write() }, modifier = Modifier.semantics { contentDescription = "Change plan ${p.name}" }) { Text("Change") }
+                            }
+                        }
+                    }
+                }
+                item { Text("Ready-made plans", fontWeight = FontWeight.Bold) }
                 items(PLANS, key = { it.name }) { p ->
                     GlassCard(onClick = { start(p) }) {
                         Column(Modifier.padding(16.dp)) {
@@ -166,7 +192,7 @@ fun GymScreen(env: AppEnv) {
                 }
             }
             2 -> ExerciseLibrary()
-            else -> GymHistory(env)
+            else -> GymHistory(env) { editing = it.write() }
         }
     }
     waiting?.let { (p) ->
@@ -328,7 +354,7 @@ private fun previousBest(env: AppEnv, exercise: String): Double? =
         ?.takeIf { it > 0 }
 
 @Composable
-private fun GymHistory(env: AppEnv) {
+private fun GymHistory(env: AppEnv, onPlan: (com.familyhub.app.fitness.GymPlan) -> Unit) {
     val df = remember { SimpleDateFormat("EEE d MMM", Locale.getDefault()) }
     val recs = gymRecords(env).sortedByDescending { it.lng("dateMillis") ?: 0L }
     val own = env.ownWorkouts(recs)
@@ -357,6 +383,7 @@ private fun GymHistory(env: AppEnv) {
                     s.groupBy { it["exercise"].toString() }.forEach { (e, l) ->
                         Text("$e: " + l.joinToString(", ") { ToolMath.format((it["weight"] as? Number)?.toDouble() ?: 0.0) + "×" + (it["reps"] as? Number)?.toInt() })
                     }
+                    if (r in own) TextButton(onClick = { onPlan(com.familyhub.app.fitness.GymPlan.fromSets(r.str("notes").substringBefore(":").ifBlank { "My plan" }, s)) }) { Text("Save as a plan") }
                 }
             }
         }
