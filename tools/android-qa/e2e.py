@@ -2806,7 +2806,7 @@ def own_plan(c):
 def step_hours(c):
     """Steps by hour of one day: the kept hours are shown, the ones without a known hour are named, and a day without hours has no chart."""
     name = f"shared_prefs/family_hub_steps_account_{UID}.xml"
-    put = lambda text: adb("shell", f"echo {base64.b64encode(text.encode()).decode()} | base64 -d | run-as {PKG} sh -c 'cat > {name}'")
+    put = lambda text: adb("shell", f"echo {base64.b64encode(text.encode()).decode()} | base64 -d | run-as {PKG} sh -c 'mkdir -p shared_prefs; cat > {name}'")
     adb("shell", "am", "force-stop", PKG); before = adb("shell", "run-as", PKG, "cat", name)
     today = adb("shell", "date", "+%Y%m%d").strip()
     hours = [0] * 24; hours[7], hours[18] = 1200, 2345
