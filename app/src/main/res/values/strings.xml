@@ -2,6 +2,12 @@
 <resources>
     <string name="shortcut_sos_short">SOS</string>
     <string name="shortcut_sos_long">Family SOS</string>
+    <string name="shortcut_ask_short">Ask SARAH</string>
+    <string name="shortcut_ask_long">Ask SARAH AI</string>
+    <string name="shortcut_money_short">Transactions</string>
+    <string name="shortcut_money_long">Open transactions</string>
+    <string name="shortcut_shopping_short">Shopping</string>
+    <string name="shortcut_shopping_long">Open the shopping list</string>
     <string name="widget_overview_desc">What is due and overdue in your family</string>
     <string name="widget_shopping_desc">What is still to buy</string>
     <string name="widget_ask_desc">Search or ask SARAH AI, book a cab, see your tasks</string>

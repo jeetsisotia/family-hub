@@ -32,7 +32,9 @@ internal fun HealthDayDialog(env: AppEnv, records: List<Rec>, first: LocalDate, 
     var date by remember(env.uid) { mutableStateOf(minOf(first, today)) }
     val others = env.members.filter { it.uid != env.uid }.map { it.name }
     val day = remember(records, date, zone, now, env.uid, env.profile.name, others) {
-        HealthDay.build(records, date, zone, now) { HealthMath.isPersonalMeasurement(it, env.uid, env.profile.name, others) }
+        HealthDay.build(records, date, zone, now) {
+            HealthMath.isPersonalMeasurement(it, env.uid, env.profile.name, others) || HealthMath.isOwnEntry(it, env.uid, env.profile.name, others)
+        }
     }
     val activity = remember(env.uid, date, zone, revision) {
         val noon = date.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()

@@ -122,6 +122,23 @@ internal object DebugFixtures {
         require(path.startsWith(prefix) && '/' !in path.removePrefix(prefix)) { "Synthetic medicine path required" }
         awaitH2Scope(uid, familyId)
         com.familyhub.app.work.Notifier.ensureChannels(ctx)
+        // The synthetic reminders whose id starts with this path's id, planned by the production planner as after any change of the list.
+        if (slot == "reminders") {
+            val db = com.google.firebase.firestore.FirebaseFirestore.getInstance()
+            var found = emptyList<Map<String, Any?>>()
+            withTimeout(20_000L) {
+                while (found.isEmpty()) {
+                    db.collection("users/$uid/items").get().addOnSuccessListener { r ->
+                        found = r.documents.filter { it.id.startsWith(path.substringAfterLast('/')) }
+                            .map { it.data.orEmpty() + mapOf("id" to it.id, com.familyhub.app.data.remote.PRIVATE_FLAG to true) }
+                    }
+                    delay(500)
+                }
+            }
+            AlarmScheduler.scheduleAll(ctx, found, familyId, uid)
+            android.util.Log.i("QA-H2", "QA_H2_ALARM_SET")
+            return
+        }
         AlarmScheduler.schedule(ctx, ctx.getSystemService(Context.ALARM_SERVICE) as android.app.AlarmManager,
             AlarmScheduler.Planned(
                 code = H2_CODE, at = System.currentTimeMillis() + 25_000L, title = "QA dose fixture",

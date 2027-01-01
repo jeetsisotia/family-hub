@@ -948,7 +948,7 @@ function initCompare93(){
   if(typeof ResizeObserver==='function')new ResizeObserver(()=>{placeCompare93();if(compare93.on&&!$('before93').hidden)layCompare93();}).observe(canvas.parentElement);
   const b=$('beforeAfter93'),line=$('line93'),x=compare93;let press=null,tapped=0;
   const allowed=()=>{const c=current();if(c&&!busy()&&editorCore.lookChanged93(c))return true;status(c&&editorCore.lookChanged93(c)?'You can compare when the current task ends.':'This clip has no changes to compare yet.');return false;};
-  const start=()=>{const c=current();if(x.clip!==c.id)x.drawn='';x.clip=c.id;if(/no changes to compare|You can compare|opened locally/.test($('status').textContent))status('');};
+  const start=()=>{const c=current();if(x.clip!==c.id)x.drawn='';x.clip=c.id;if(/no changes to compare|You can compare|clips? added\./.test($('status').textContent))status('');};
   const toggle=()=>{if(x.on){stopCompare93();return;}start();x.on=true;syncCompare93();};
   b.addEventListener('pointerdown',e=>{
     if(e.button||!allowed())return;press={id:e.pointerId,at:performance.now()};start();x.hold=true;syncCompare93();
@@ -2320,7 +2320,7 @@ function sync(){
   if($('clearHistory'))$('clearHistory').disabled=block||history.length<=1;
   syncExportAvailability68(p,block);$('clear').disabled=false;
   $('empty').hidden=!!c&&previewReady;
-  $('empty').textContent=c?(loading?'Opening video…':'No decoded preview. Try another clip.'):'Select a local video to start.';
+  $('empty').textContent=c?(loading?'Opening video…':'This clip cannot be shown. Tap another one, or add it again.'):'Select a local video to start.';
   if(c){
     $('start').value=c.start.toFixed(2);$('end').value=c.end.toFixed(2);
     $('start').max=$('end').max=String(c.source.duration);
@@ -4016,16 +4016,52 @@ function syncAudioPreview(){
     updateAudioMeters(true);return true;
   }catch(e){previewStop();status(errorText(e));return false;}
 }
+// W146: Android may take back a picked file as soon as another one is picked: the video was
+// there, and after adding a photo it could not be opened any more. The copy this editor saved
+// on the device then takes its place, without a word. Nothing is read but one byte.
+async function readable146(file){if(typeof file?.slice!=='function'||!file.size)return true;try{await file.slice(0,1).arrayBuffer();return true;}catch{return false;}}
+let mending146=null;
+async function mendNow146(only){
+  const gone=[];for(const [id,src] of [...sources])if((!only||only.includes(id))&&src.file&&!await readable146(src.file))gone.push([id,src]);
+  if(!gone.length)return [];
+  let kept=new Map();const a=autosave90;
+  try{if(a.id){if(a.saving)await a.saving.catch(()=>{});kept=await (await autosaveStore90()).media(a.id);}}catch{}
+  const lost=[];
+  for(const [id,src] of gone){
+    const file=kept.get(id);if(sources.get(id)!==src)continue;
+    // The old address stays valid for what was already read from it.
+    if(file&&file.size===src.file.size&&await readable146(file)){if(sources.get(id)===src)sources.set(id,{...src,file,url:URL.createObjectURL(file)});}
+    else lost.push(src.file.name);
+  }
+  return lost;
+}
+// One at a time; gives the names of files that have no copy either.
+async function mend146(only){while(mending146)await mending146.catch(()=>{});const job=mending146=mendNow146(only);try{return await job;}finally{mending146=null;}}
+const gone146=name=>'Your phone no longer lets this page read “'+name.slice(0,60)+'”. Add it again.';
+// After something was picked, and on coming back: mend all, and open what is shown again.
+let look146=null;
+function lookAfter146(){
+  clearTimeout(look146);look146=setTimeout(async()=>{
+    if(document.hidden||!sources.size)return;if(busy()||loading){lookAfter146();return;}
+    try{const lost=await mend146();if(lost.length&&!busy())status(gone146(lost[0]));}catch{return;}
+    const c=current(),src=c&&sources.get(c.source.id);if(!src||busy()||loading||!player.paused||!player.src||player.src===src.url)return;
+    await choose(c.id,{time:player.currentTime});
+  },700);
+}
 async function choose(id,{time=null,run=null}={}){
   if(busy()||(run&&sequenceRun!==run))return false;
   const next=project().clips.find(c=>c.id===id),nextSource=next&&sources.get(next.source.id);
-  const reuseDecoder=!!nextSource&&previewReady&&!loading&&player.readyState>=2&&!player.seeking&&player.src===nextSource.url;
+  let reuseDecoder=!!nextSource&&previewReady&&!loading&&player.readyState>=2&&!player.seeking&&player.src===nextSource.url;
   previewStop(!!run);previewAbort?.abort();if(typeof previewDissolve!=='undefined'){previewDissolve?.frames.forEach(f=>f.close());previewDissolve=null;previewDissolveError=null;}const controller=new AbortController();previewAbort=controller;
   selected=id;loading=!!current();previewReady=false;lastPaintedPreviewTime85=null;if(!reuseDecoder)unload(player);canvas.width=640;canvas.height=360;discardResult();sync();
   const c=current();
   if(!c){unload(player);canvas.width=640;canvas.height=360;loading=false;sync();return false;}
-  const src=sources.get(c.source.id);if(!src){loading=false;status('Source missing. Re-import the video.');sync();return false;}
+  let src=sources.get(c.source.id);if(!src){loading=false;status('Source missing. Re-import the video.');sync();return false;}
   try{
+    if(typeof mend146==='function'&&!await readable146(src.file)){
+      const lost=await mend146([c.source.id]);if(previewAbort!==controller||controller.signal.aborted)return false;
+      if(lost.length)throw new Error(gone146(lost[0]));src=sources.get(c.source.id)??src;if(reuseDecoder){unload(player);reuseDecoder=false;}
+    }
     const target=time===null?c.start:Math.max(c.start,Math.min(c.end,time));
     if(!reuseDecoder){
       // One more try when the player never answers; a file it refuses fails at once.
@@ -4608,7 +4644,7 @@ $('files').onchange=async()=>{
   if(token!==generation||importAbort!==controller)return;
   importAbort=null;
   const cancelled=controller.signal.aborted;
-  const message=(cancelled?'Import cancelled. ':'')+ok+' clip(s) opened locally.'+
+  const message=(cancelled?'Import cancelled. ':'')+ok+(ok===1?' clip':' clips')+' added.'+
     (failures.length?' '+failures.length+' rejected: '+failures[0]:'');
   if(ok){const opened=await commit(next,last,true);if(token===generation&&!busy()&&selected===last)status(message+(opened===false?' Preview unavailable: '+$('status').textContent:''));}
   else{await choose(selected);if(token===generation&&!busy())status(cancelled?'Import cancelled. Existing project unchanged.':failures[0]||'No video opened.');}
@@ -4640,7 +4676,7 @@ async function playSequencePart(run,segment){
   if(sequenceRun!==run||run.project!==project()||document.hidden||busy())return;
   const ready=await choose(segment.clipId,{time:segment.sourceStart,run});
   if(sequenceRun!==run)return;
-  if(!ready||document.hidden){previewStop();status('Project preview stopped. Check the selected clip and retry.');return;}
+  if(!ready||document.hidden){const why=$('status').textContent;previewStop();status(/^Your phone no longer/.test(why)?why:'Project preview stopped. Check the selected clip and retry.');return;}
   run.transitioning=false;
   const playing=await playCurrent(run);
   if(!playing&&sequenceRun===run){previewStop();status((typeof previewDissolveError!=='undefined'&&previewDissolveError)?'Project preview stopped: '+previewDissolveError:'Project preview stopped. Tap Play to retry the selected clip.');}
@@ -5911,9 +5947,15 @@ async function decodedStill117(blob,read,signal){
   try{await loadVideo(video,url,signal);await seekVideo(video,Math.min(1,video.duration/2),signal,.0005);const shown=await acquireDecoderFrame81(video,{type:blob.type},video.currentTime,signal);try{return read(shown.source);}finally{shown.release();}}
   finally{unload(video);URL.revokeObjectURL(url);}
 }
+// A photo of 12 megapixels took a phone most of a minute. There it becomes Full HD, or as
+// large as the largest video of the project.
+function stillEdge146(){
+  if(!window.matchMedia?.('(pointer:coarse)').matches)return 3840;
+  return Math.min(3840,Math.max(1920,...project().clips.map(c=>Math.max(c.source.width||0,c.source.height||0))));
+}
 async function addStill117(picture,width,height,name,signal,onProgress){
   const {makeStill117}=await import('./video-still.mjs'),id=uuid();
-  const r=await makeStill117(picture,width,height,{seconds:editorCore.FREEZE117.fileSeconds,signal,onProgress,decoded:(blob,read)=>decodedStill117(blob,read,signal)});signalCheck(signal);
+  const r=await makeStill117(picture,width,height,{seconds:editorCore.FREEZE117.fileSeconds,edge:stillEdge146(),signal,onProgress,decoded:(blob,read)=>decodedStill117(blob,read,signal)});signalCheck(signal);
   const file=new File([r.blob],name.replace(/\.[^.]*$/,'').slice(0,150)+'.'+r.format,{type:'video/'+r.format}),url=URL.createObjectURL(file),probe=document.createElement('video');probe.playsInline=true;probe.preload='metadata';
   try{await loadVideo(probe,url,signal);return {id,file,url,meta:validateSource({id,name:file.name,type:file.type,size:file.size,duration:probe.duration,width:probe.videoWidth,height:probe.videoHeight})};}
   catch(e){URL.revokeObjectURL(url);throw e;}finally{unload(probe);}
@@ -5970,6 +6012,10 @@ async function addPhotos117(files){
   });
 }
 $('freeze117')?.addEventListener('click',()=>void freezePicture117());
+// On Android the next pick waits until the copy of the last one is kept.
+function unkept146(){const a=autosave90;if(!/Android/.test(navigator.userAgent)||!a.on||a.failed||!(a.saving||a.pending))return false;const held=new Set((a.last?.clips??[]).map(c=>c.source.id));return project().clips.some(c=>!held.has(c.source.id));}
+document.addEventListener('click',e=>{if(e.target?.type==='file'&&unkept146()){e.preventDefault();e.stopPropagation();status('Saving your video on this phone first. Try again in a moment.');}},true);
+document.addEventListener('change',e=>{if(e.target?.type==='file')lookAfter146();},true);document.addEventListener('visibilitychange',()=>{if(!document.hidden)lookAfter146();});
 $('photos117')?.addEventListener('change',()=>{const files=[...$('photos117').files];$('photos117').value='';void addPhotos117(files);});
 $('reverseClip93')?.addEventListener('click',()=>void reverseClip93());
 $('reverseCancel93')?.addEventListener('click',()=>exportAbort?.abort());
@@ -6068,7 +6114,7 @@ function syncTextUI(force=false){
     const same=textOwner?.id===c.id;textOwner=c;
     if(!same){textSelection=null;wordSelection=0;}
     const list=c.textCues??[];if(textSelection&&!list.some(q=>q.id===textSelection))textSelection=null;
-    const empty=document.createElement('option');empty.value='';empty.textContent='New text cue';
+    const empty=document.createElement('option');empty.value='';empty.textContent='New text';
     $('textCueList').replaceChildren(empty,...list.map(q=>{const o=document.createElement('option');o.value=q.id;o.textContent=q.kind+' · '+q.start.toFixed(2)+'–'+q.end.toFixed(2)+'s · '+q.text.slice(0,45);return o;}));
     $('textCueList').value=textSelection??'';
     const q=list.find(q=>q.id===textSelection),t=Math.max(c.start,Math.min(c.end-.001,player.currentTime||c.start)),style=q?.style??editorCore.TEXT_DEFAULT_STYLE;

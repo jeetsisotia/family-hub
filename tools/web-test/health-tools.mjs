@@ -5,7 +5,7 @@ import {
   medicineInactive, medicineAsNeeded, asNeededMedicines, medicineNeedsReview, canonicalMedicineTimes,
   healthDayKey, healthDayMillis, medicineTimes, medicineDoses, medicineAdherence,
   habitStreak, foodSummary, periodPrediction, periodDayKind, currentPeriod,
-  gymHistory, gymVolume, oneRepMax, healthOverview, healthPlan, withHealthDocuments,
+  gymHistory, gymVolume, oneRepMax, healthOverview, isOwnEntry, healthPlan, withHealthDocuments,
   GYM_EXERCISES, GYM_PLANS, PERIOD_FLOWS, PERIOD_SYMPTOMS, medicineFrequency, MEDICINE_FREQUENCIES,
   medicineHistoryPatch, medicineScheduleChanged, medicineScheduleOn,
   medicineExpiryDay, medicinePackWarnings, medicineSupplyLabel, medicineNotes,
@@ -117,6 +117,47 @@ test("medicine taken state and stock change atomically without duplicating a ret
   assert.throws(() => healthPlan({ ...intent, day: "20261124" }, base([row])));
   const remote = withHealthDocuments(base([row]), [{ collection: "items", id: row.id, private: true, data: { ...row, stock: 4 } }]);
   assert.equal(healthPlan(intent, remote).mutations[0].data.stock, 3);
+});
+
+test("skipping a dose writes only the phone's mark, once, and Mark taken clears it", () => {
+  const slot = "20261127_0800", row = med({ stock: 10, skipped: { "20261126_0800": true }, futureField: "kept" });
+  const skip = { kind: "medicine-skip", record: select(row), day: "20261127", time: "08:00" };
+  const plan = healthPlan(skip, base([row]));
+  assert.deepEqual(Object.keys(plan.mutations[0].data).sort(), [`skipped.${slot}`, "updatedAt", "updatedByName", "updatedByUid"]);
+  assert.equal(plan.mutations[0].recordType, "medicine");
+  const saved = apply(base([row]), plan), after = saved.items[0];
+  assert.equal(after.stock, 10); assert.equal(after.futureField, "kept"); assert.equal(after.skipped["20261126_0800"], true);
+  assert.equal(medicineDoses([after], now)[0].skipped, true); assert.equal(medicineDoses([after], now)[1].skipped, false);
+  assert.equal(healthPlan(skip, saved).mutations.length, 0, "a second tap writes nothing");
+  const taken = apply(saved, healthPlan({ ...skip, kind: "medicine-taken", taken: true }, saved));
+  assert.equal(taken.items[0].skipped[slot], false); assert.equal(taken.items[0].stock, 9);
+  assert.equal(healthPlan(skip, taken).mutations.length, 0, "a dose taken meanwhile, for example on the phone, stays taken");
+  const undone = apply(taken, healthPlan({ ...skip, kind: "medicine-taken", taken: false }, taken));
+  assert.equal(medicineDoses(undone.items, now)[0].skipped, false); assert.equal(undone.items[0].stock, 10);
+  assert.ok(!Object.keys(healthPlan({ ...skip, kind: "medicine-taken", taken: true }, base([med()])).mutations[0].data).some((key) => key.startsWith("skipped")));
+  assert.throws(() => healthPlan({ ...skip, time: "09:00" }, base([row])), /not scheduled/);
+  assert.throws(() => healthPlan({ ...skip, day: "20261128" }, base([row])));
+  assert.throws(() => healthPlan(skip, base([{ ...row, isDeleted: true }])));
+  assert.throws(() => healthPlan(skip, base([{ ...row, type: "note" }])));
+  assert.throws(() => healthPlan(skip, { ...base([row]), user: null }));
+});
+
+test("weekly minutes are the person's own, today and six days before, as on the phone", () => {
+  const walk = (extra) => ({ id: "w", type: "workout", _private: false, createdByUid: "user-a", minutes: 10, dateMillis: now, ...extra });
+  const sum = (...rows) => healthOverview({ ...base(rows), members: [{ uid: "user-a", name: "Asha" }, { uid: "user-b", name: "Ravi" }] }, now).activeMinutes;
+  assert.equal(sum(walk(), walk({ memberName: "asha ", createdByUid: "user-b" }), walk({ memberUid: "user-a", createdByUid: "user-b" }), walk({ _private: true, createdByUid: undefined })), 40);
+  assert.equal(sum(walk({ createdByUid: "user-b" }), walk({ memberName: "Ravi" }), walk({ memberUid: "user-b" }), walk({ isDeleted: true }), walk({ createdByUid: undefined })), 0);
+  assert.equal(sum(walk({ dateMillis: at(2026, 11, 21) }), walk({ dateMillis: at(2026, 11, 20) }), walk({ dateMillis: at(2026, 11, 28) })), 10);
+  assert.equal(isOwnEntry(walk({ memberName: "Asha" }), { ...base(), members: [{ uid: "user-b", name: "Asha" }] }), false, "two people with one name: not guessed");
+  assert.equal(isOwnEntry(walk(), { ...base(), user: null }), false);
+});
+
+test("calories and personal bests are the person's own; the lists still show everyone's", () => {
+  const meal = (extra) => ({ id: "f", type: "food", title: "Dal", _private: false, createdByUid: "user-a", kcal: 300, dateMillis: now, ...extra });
+  const lift = (extra) => ({ id: "g", type: "workout", _private: false, createdByUid: "user-a", minutes: 5, dateMillis: now, gymSets: [{ exercise: "Press", weight: 40, reps: 1 }], ...extra });
+  const seen = healthOverview(base([meal(), meal({ createdByUid: "user-b", memberName: "Ravi", kcal: 900 }), lift(), lift({ memberName: "Ravi", gymSets: [{ exercise: "Press", weight: 100, reps: 1 }] })]), now);
+  assert.equal(seen.food.todayKcal, 300); assert.equal(seen.food.weekAverageKcal, 300); assert.equal(seen.food.todayRows.length, 2);
+  assert.equal(seen.gym.history.length, 2); assert.deepEqual(seen.gym.bests, gymHistory([lift()]).bests);
 });
 
 test("same IDs in different scopes never mix medicine or habit state", () => {

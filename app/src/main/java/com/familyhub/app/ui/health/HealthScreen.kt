@@ -287,14 +287,14 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
     val showPeriod = periods.isNotEmpty() || env.userDoc["gender"] == "Female"
 
     val vitals = env.personalMeasurements().filter { it.str("type") == "vital" }.sortedByDescending { it.lng("dateMillis") ?: 0L }
-    val latestVitals = vitals.groupBy { it.str("kind") }.mapValues { it.value.first() }.toList().take(6)
+    // A reading dated in the future is not the latest one (same limit as OwnReadings); it stays in the Vitals list.
+    val latestVitals = vitals.filter { (it.lng("dateMillis") ?: 0L) <= now + DAY_MS }.groupBy { it.str("kind") }.mapValues { it.value.first() }.toList().take(6)
     val weightSeries = com.familyhub.app.health.OwnReadings.all(vitals, com.familyhub.app.health.OwnReadings.Kind.WEIGHT_KG, now)
         .map { it.record to it.number }
         .take(10).reversed()
 
     val habits = items.filter { it.str("type") == "habit" }
-    val weekAgo = todayStart - 6 * DAY_MS
-    val workouts = items.filter { it.str("type") == "workout" && (it.lng("dateMillis") ?: 0L) >= weekAgo }
+    val workouts = env.ownWorkouts(items).filter { com.familyhub.app.health.HealthMath.inLastDays(it.lng("dateMillis"), now) }
     val activeMinutes = workouts.sumOf { (it.num("minutes") ?: 0.0) }.toInt()
     val healthMembers = env.members.filter {
         it.status == "ACTIVE" && (it.bloodGroup.isNotBlank() || (it.heightCm != null && it.weightKg != null) || (it.dailyStepDate == today && it.weeklyStepCount != null))
@@ -471,7 +471,7 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
             // Workouts
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    SectionTitle("Workouts this week", modifier = Modifier.weight(1f))
+                    SectionTitle("Your workouts this week", modifier = Modifier.weight(1f))
                     TextButton(onClick = { env.navigate("workouts") }) { Text("Log") }
                 }
             }
@@ -556,7 +556,8 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
             // Medicines
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    SectionTitle("Medicines today", modifier = Modifier.weight(1f))
+                    // With the date: after midnight the same times stand here for the new day.
+                    SectionTitle("Medicines today, " + shortDate(todayStart), modifier = Modifier.weight(1f))
                     TextButton(onClick = { env.navigate("medicines") }) { Text(if (meds.isEmpty()) "Add" else "Manage") }
                 }
             }
@@ -854,22 +855,29 @@ fun HealthScreen(env: AppEnv, showBack: Boolean = true) {
                             habits.forEach { h ->
                                 val days = h.stringList("doneDays")
                                 val done = today in days
+                                // The family's habits belong to Tasks: with view access they can be seen, not ticked.
+                                val mayTick = h[com.familyhub.app.data.remote.PRIVATE_FLAG] == true || access.canEditItem("items", "habit")
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.fillMaxWidth().clickable {
+                                    modifier = Modifier.fillMaxWidth().clickable(enabled = mayTick) {
                                         scope.launch {
                                             try {
                                                 env.repo.setFieldScoped(
                                                     env.familyId, env.uid, "items", h, "doneDays",
                                                     if (done) FieldValue.arrayRemove(today) else FieldValue.arrayUnion(today)
                                                 )
+                                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                                throw e      // the screen closed; the tick is still being saved
                                             } catch (e: Exception) {
-                                                Toast.makeText(context, "Could not save. Check the internet.", Toast.LENGTH_SHORT).show()
+                                                val refused = (e as? com.google.firebase.firestore.FirebaseFirestoreException)?.code ==
+                                                    com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED
+                                                Toast.makeText(context, if (refused) "You don't have permission to change this habit. Nothing was saved."
+                                                    else "Could not save. Check the internet.", Toast.LENGTH_SHORT).show()
                                             }
                                         }
                                     }.padding(horizontal = 8.dp)
                                 ) {
-                                    Checkbox(checked = done, onCheckedChange = null)
+                                    Checkbox(checked = done, onCheckedChange = null, enabled = mayTick)
                                     Text(h.str("title"), modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     val streak = habitStreak(days)
                                     if (streak > 0) Text("🔥 $streak", fontWeight = FontWeight.SemiBold)
