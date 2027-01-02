@@ -43,6 +43,9 @@ import com.familyhub.app.core.security.BrowserIntents
 import com.familyhub.app.core.security.BrowserSessions
 import com.familyhub.app.core.security.WebUrlPolicy
 import com.familyhub.app.ui.AppEnv
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 
 /** One open tab. Private tabs keep no history, cache or form data. */
@@ -126,6 +129,28 @@ private fun BrowserContent(env: AppEnv, startUrl: String, initialGoal: String?) 
     var agentGoal by remember(env.uid) { mutableStateOf(initialGoal) }
     var askGoal by remember { mutableStateOf(false) }
 
+    val articles = remember(env.uid) { ArticleStore(ctx, env.uid) }
+    val scope = rememberCoroutineScope()
+    /** The page as plain text, and whether its tab was private. */
+    var reading by remember { mutableStateOf<Pair<Articles.Article, Boolean>?>(null) }
+    fun say(t: String) = Toast.makeText(ctx, t, Toast.LENGTH_LONG).show()
+    fun keep(a: Articles.Article) {
+        scope.launch {
+            val answer = withContext(Dispatchers.IO) {
+                Articles.refusal(a, articles.list()) ?: if (articles.save(a)) "Saved. Find it in the menu under Saved articles." else "This could not be kept on the phone."
+            }
+            say(answer)
+        }
+    }
+    fun withText(t: BrowserTab, then: (Articles.Article) -> Unit) {
+        val view = t.view ?: return
+        view.evaluateJavascript(ARTICLE_JS) { raw ->
+            if (!BrowserSessions.isReadyFor(env.uid)) return@evaluateJavascript
+            val a = articleFrom(raw, System.currentTimeMillis())
+            if (a == null) say("There is not enough text to read on this page.") else then(a)
+        }
+    }
+
     fun load(t: BrowserTab, typed: String) {
         if (!BrowserSessions.isReadyFor(env.uid)) return
         val u = BrowserStore.toUrl(typed, engine)
@@ -205,6 +230,12 @@ private fun BrowserContent(env: AppEnv, startUrl: String, initialGoal: String?) 
                             enabled = tab.url.startsWith("http"),
                             onClick = { menu = false; bookmarked = store.toggleBookmark(tab.url, tab.title.ifBlank { tab.url }) })
                         DropdownMenuItem(text = { Text("Bookmarks") }, leadingIcon = { Icon(Icons.Outlined.Bookmarks, null) }, onClick = { menu = false; sheet = "bookmarks" })
+                        DropdownMenuItem(text = { Text("Reader view") }, leadingIcon = { Icon(Icons.Outlined.Article, null) }, enabled = tab.url.startsWith("http"),
+                            onClick = { menu = false; val private = tab.private; withText(tab) { reading = it to private } })
+                        // A private tab leaves nothing behind, so nothing can be kept from it.
+                        if (!tab.private) DropdownMenuItem(text = { Text("Save to read later") }, leadingIcon = { Icon(Icons.Outlined.BookmarkAdd, null) }, enabled = tab.url.startsWith("http"),
+                            onClick = { menu = false; withText(tab) { keep(it) } })
+                        DropdownMenuItem(text = { Text("Saved articles") }, leadingIcon = { Icon(Icons.Outlined.LibraryBooks, null) }, onClick = { menu = false; sheet = "articles" })
                         DropdownMenuItem(text = { Text("History") }, leadingIcon = { Icon(Icons.Outlined.History, null) }, onClick = { menu = false; sheet = "history" })
                         DropdownMenuItem(text = { Text("Downloads") }, leadingIcon = { Icon(Icons.Outlined.Download, null) }, onClick = { menu = false; sheet = "downloads" })
                         DropdownMenuItem(text = { Text("Find on page") }, leadingIcon = { Icon(Icons.Outlined.Search, null) }, onClick = { menu = false; finding = true })
@@ -351,6 +382,10 @@ private fun BrowserContent(env: AppEnv, startUrl: String, initialGoal: String?) 
         )
     }
 
+    reading?.let { (a, private) ->
+        ArticleReader(a, saved = false, onSave = if (private) null else ({ keep(a); reading = null }), onRead = null, onRemove = null, onOpenPage = null, onClose = { reading = null })
+    }
+
     if (sheet != null) {
         ModalBottomSheet(onDismissRequest = { sheet = null }) {
             Column(Modifier.fillMaxWidth().heightIn(max = 560.dp).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
@@ -361,9 +396,10 @@ private fun BrowserContent(env: AppEnv, startUrl: String, initialGoal: String?) 
                         onOpen = { load(tab, it); sheet = null }, onRemove = { store.removeBookmark(it) })
                     "history" -> EntrySheet("History", store.history(), "Nothing yet. Private tabs are never saved here.",
                         onOpen = { load(tab, it); sheet = null }, onRemove = null, onClearAll = { store.clearHistory() })
+                    "articles" -> ArticlesSheet(articles) { load(tab, it); sheet = null }
                     "downloads" -> DownloadsSheet(ctx, store)
                     "perms" -> PermsSheet(store)
-                    "clear" -> ClearSheet(ctx, store, tabs) { sheet = null }
+                    "clear" -> ClearSheet(ctx, store, articles, tabs) { sheet = null }
                     "agent" -> PageAgentSheet(env, tab) { sheet = null }
                     "start" -> StartPage(store, onOpen = { load(tab, it); sheet = null }, onServices = { sheet = null; env.navigate("services") })
                 }
@@ -642,11 +678,12 @@ private fun PermsSheet(store: BrowserStore) {
 }
 
 @Composable
-private fun ClearSheet(ctx: Context, store: BrowserStore, tabs: List<BrowserTab>, done: () -> Unit) {
+private fun ClearSheet(ctx: Context, store: BrowserStore, articles: ArticleStore, tabs: List<BrowserTab>, done: () -> Unit) {
     var history by remember { mutableStateOf(true) }
     var cookies by remember { mutableStateOf(false) }
     var cache by remember { mutableStateOf(true) }
     var perms by remember { mutableStateOf(false) }
+    var saved by remember { mutableStateOf(false) }
     Text("Clear browsing data", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
     @Composable fun row(label: String, sub: String, v: Boolean, set: (Boolean) -> Unit) =
         ListItem(headlineContent = { Text(label) }, supportingContent = { Text(sub) }, trailingContent = { Checkbox(v, set) }, modifier = Modifier.clickable { set(!v) })
@@ -654,12 +691,14 @@ private fun ClearSheet(ctx: Context, store: BrowserStore, tabs: List<BrowserTab>
     row("Cache", "Saved copies of pages and images", cache) { cache = it }
     row("Cookies and site data", "Signs you out of sites in this browser", cookies) { cookies = it }
     row("Site permissions", "Camera, microphone and location choices", perms) { perms = it }
+    row("Saved articles", "The pages you kept to read later", saved) { saved = it }
     Button(onClick = {
         if (history) { store.clearHistory(); tabs.forEach { it.view?.clearHistory() } }
         if (cache) tabs.firstOrNull { it.view != null }?.view?.clearCache(true)
         if (cookies) { CookieManager.getInstance().removeAllCookies(null); WebStorage.getInstance().deleteAllData() }
         if (perms) { store.clearSitePermissions(); GeolocationPermissions.getInstance().clearAll() }
-        Toast.makeText(ctx, "Cleared", Toast.LENGTH_SHORT).show()
+        val all = !saved || articles.clear()
+        Toast.makeText(ctx, if (all) "Cleared" else "The saved articles could not all be removed. Try again.", Toast.LENGTH_SHORT).show()
         done()
     }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) { Text("Clear") }
 }

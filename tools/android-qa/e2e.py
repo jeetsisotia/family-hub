@@ -2705,6 +2705,56 @@ def fuel_log(c):
         c.rest("DELETE", path)
 
 
+def saved_articles(c):
+    """A page is shown as clean text, kept, and still opens after a restart without a connection; a private tab offers no saving."""
+    import http.server, threading
+    body = "".join(f"<p>QA paragraph {i}. This sentence is here so that the page has enough words to be worth reading.</p>" for i in range(6))
+    page = f"<html><head><title>QA article</title></head><body><nav><ul><li>QA menu link</li></ul></nav><article><h1>QA article</h1>{body}<form><p>QA form text</p><input value='QA typed'></form></article><footer><p>QA footer</p></footer></body></html>".encode()
+    class Page(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8"); self.end_headers()
+            self.wfile.write(page if self.path == "/a" else b"<html><title>Short</title><body><p>Hi</p></body></html>")
+        def log_message(self, *a): pass
+    srv = http.server.ThreadingHTTPServer(("0.0.0.0", 8123), Page); threading.Thread(target=srv.serve_forever, daemon=True).start()
+    def go(path):
+        s = c.screen(); box = [n for n in s.nodes if n["cls"] == "EditText"]
+        if not box:
+            raise Fail("no address field", s)
+        x, y = s.center(box[0]); adb("shell", "input", "tap", str(x), str(y)); time.sleep(1)
+        adb("shell", "input", "keyevent", "KEYCODE_MOVE_END"); adb("shell", "input", "keyevent", *(["KEYCODE_DEL"] * 90)); time.sleep(0.5)
+        adb("shell", "input", "text", f"http://10.0.2.2:8123/{path}"); adb("shell", "input", "keyevent", "KEYCODE_ENTER"); time.sleep(4)
+        if c.keyboard_up():
+            adb("shell", "input", "keyevent", "KEYCODE_BACK"); time.sleep(1)
+    def menu(item, wait=3):
+        c.tap("Browser menu", exact=True, wait=1); c.tap_scrolling(item, wait=wait)
+    def clean(s):
+        for t in ("QA menu link", "QA form text", "QA typed", "QA footer"):
+            if s.has(t):
+                raise Fail(f"'{t}' is not part of the article", s)
+    try:
+        c.launch("browser", extra=AUTH); c.expect("Browser menu", wait=20); go("a"); menu("Reader view"); c.expect("QA paragraph 1.", wait=8); clean(c.snap("reader"))
+        c.tap("Save for later", exact=True, wait=3); c.step("shown as clean text and kept")
+        srv.shutdown(); srv.server_close()
+        c.launch("browser", extra=AUTH); c.expect("Browser menu", wait=20); menu("Saved articles"); c.expect("QA article", wait=5); c.tap("QA article", exact=True, wait=2)
+        c.expect("QA paragraph 1.", wait=5); c.expect("kept on this phone", wait=3); clean(c.snap("offline")); c.step("read after a restart with the site gone")
+        c.tap("Mark as read", exact=True, wait=2); c.expect("10.0.2.2 · read", wait=5); c.tap("QA article", exact=True, wait=2)
+        c.tap("Remove", exact=True, wait=1); c.tap("Tap again to remove it", exact=True, wait=2); c.expect("Nothing yet.", wait=5); c.step("removed after a second tap")
+        srv = http.server.ThreadingHTTPServer(("0.0.0.0", 8123), Page); threading.Thread(target=srv.serve_forever, daemon=True).start()
+        c.launch("browser", extra=AUTH); c.expect("Browser menu", wait=20); go("b"); menu("Save to read later"); menu("Saved articles"); c.expect("Nothing yet.", wait=5); c.step("a page without text is not kept")
+        adb("shell", "input", "keyevent", "KEYCODE_BACK"); time.sleep(1); menu("New private tab"); go("a"); c.tap("Browser menu", exact=True, wait=1); s, hits = c.find_scrolling("Save to read later", swipes=3)
+        if hits:
+            raise Fail("a private tab offers to save", s)
+        s = c.screen()
+        if not s.find("Reader view"):
+            adb("shell", "input", "swipe", "800", "700", "800", "1500", "400"); time.sleep(1)
+        c.tap("Reader view", exact=True, wait=3); s = c.expect("QA paragraph 1.", wait=5)
+        if s.has("Save for later"):
+            raise Fail("the reader of a private tab offers to save", s)
+        c.step("a private tab can be read but not kept")
+    finally:
+        srv.shutdown(); srv.server_close()
+
+
 def record_templates(c):
     """A filled-in form is kept as a template, fills the next one after a restart, stays Only me, and can be undone and removed."""
     mine = lambda scope=None: [d for d in c.db("items", scope) if d.get("type") == "chore" and str(d.get("title", "")).startswith("QA maid")]
@@ -3646,6 +3696,7 @@ FIXTURES = [
     ("fixture_icon_shortcuts", "Life", icon_shortcuts),
     ("fixture_fuel_log", "Life", fuel_log),
     ("fixture_record_templates", "Life", record_templates),
+    ("fixture_saved_articles", "Life", saved_articles),
     ("fixture_workout_log", "Health", workout_log_form),
     ("fixture_appointment", "Health", appointment_form),
     ("fixture_vital_typo", "Health", vital_typo),
