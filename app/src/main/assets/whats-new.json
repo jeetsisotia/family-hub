@@ -9,6 +9,14 @@
     {"id": "privacy", "emoji": "🔒", "title": "Your data stays yours", "text": "SARAH asks before it books, pays or sends anything. It uses free services only, so it won't charge you. Change permissions any time in Settings."}
   ],
   "releases": [
+    {"id": 67, "build": 401, "web": false, "date": "Jan 2027", "title": "A journal and tick lists", "items": [
+      {"emoji": "📔", "text": "Write your own journal at the top of Notes, with your mood if you like. Search it, and see what you wrote on this day in earlier years."},
+      {"emoji": "🔒", "text": "Only you can read your journal. Your family and the assistant never see it. A deleted entry stays in Recently deleted for 30 days."},
+      {"emoji": "🧳", "text": "Tick off the packing list of a trip right in Travel. If two of you tick at the same time, both ticks count."},
+      {"emoji": "✅", "text": "Split a household task into steps and tick them one by one."},
+      {"emoji": "📋", "text": "Fill in the same form often? Tap Keep as a template in everyday lists such as shopping, tasks or trips, and start the next one from it. Templates stay on this phone."},
+      {"emoji": "🔔", "text": "Fixed: a missed call could replace another notification. Now each one stays until you deal with it."}
+    ]},
     {"id": 66, "build": 400, "web": false, "date": "Jan 2027", "title": "More about your sleep, food and drinks", "items": [
       {"emoji": "😴", "text": "No watch? Turn on Sleep from phone use in Health. Each morning you are asked if you slept from your last phone use to your first. Nothing is saved without your yes. It needs step counting."},
       {"emoji": "🔒", "text": "Only the times are kept, not what you use, and only on this phone. Times from a watch or sleep app come first."},

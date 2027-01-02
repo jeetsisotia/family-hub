@@ -404,7 +404,7 @@ fun ModuleScreen(
                 RecordForm(
                     def = def, initial = target, memberNames = memberNames, userName = userName,
                     settleMembers = settlementRoster, extraOptions = extraOptions,
-                    families = if (def.kind == "settle") emptyList() else families, currentFamilyId = familyId,
+                    families = if (def.kind == "settle") emptyList() else families, currentFamilyId = familyId, uid = uid,
                     onDismiss = back,
                     onSave = { m -> save(m, target); if (conflict == null) back() }
                 )
@@ -505,6 +505,7 @@ fun ModuleScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(bottom = 10.dp)) {
                         overview?.invoke()
                         if (def.typeValue == "memory") MemoriesHeader(records, onOpen)
+                        if (def.route == "notes") JournalCard(repo, familyId, uid, all)
                         if (showModuleSummary) ModuleHeader(def, records, monthlyBudget, isOwner, onSaveBudget, { rec, fields ->
                             repo.setFieldsScoped(familyId, uid, def.collection, rec, fields)
                         }, canAdd = !viewOnly, isOwn = { rec ->
@@ -604,6 +605,7 @@ fun ModuleScreen(
                         },
                         onToggle = { checked -> if (mayChange(rec)) toggle(rec, checked) else error = VIEW_ONLY_TEXT },
                         onDelete = { toDelete = rec },
+                        onTickList = if (!mayChange(rec)) null else ({ key, change -> repo.changeTickList(familyId, uid, userName, def.collection, rec, key, change) }),
                         onCall = { phone ->
                             try {
                                 context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$phone")))
@@ -761,6 +763,7 @@ fun ModuleScreen(
                     extraOptions = extraOptions,
                     families = if (def.kind == "settle") emptyList() else families,
                     currentFamilyId = familyId,
+                    uid = uid,
                     onDismiss = { showForm = false },
                     onSave = { m ->
                         save(m, current)
@@ -817,6 +820,8 @@ private fun RecordCard(
     onClick: () -> Unit,
     onToggle: (Boolean) -> Unit,
     onDelete: () -> Unit,
+    /** Changes one line of the list kept in that field; null when the person may only look. */
+    onTickList: (suspend (String, com.familyhub.app.family.TickList.Change) -> Unit)? = null,
     onCall: (String) -> Unit
 ) {
     val doneKey = def.doneKey
@@ -877,6 +882,9 @@ private fun RecordCard(
                     )
                 }
                 DateLines(def, rec, done)
+                val title = rec.str(def.titleKey)
+                if (def.route == "travel") TickListLine("packing list", "Packing for $title", rec.str("packingNotes"), "packingNotes", onTickList)
+                if (def.route == "household") TickListLine("steps", "Steps of $title", rec.str("steps"), "steps", onTickList)
             }
             Column(horizontalAlignment = Alignment.End) {
                 if (amount != null) {
@@ -1315,6 +1323,7 @@ private fun RecordForm(
     settleMembers: List<com.familyhub.app.money.Split.Party> = emptyList(),
     families: List<com.familyhub.app.data.remote.FamilyInfo> = emptyList(),
     currentFamilyId: String = "",
+    uid: String,
     onDismiss: () -> Unit,
     onSave: (Map<String, Any?>) -> Unit
 ) {
@@ -1359,6 +1368,7 @@ private fun RecordForm(
                 modifier = Modifier.verticalScroll(formScroll),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                if (initial == null) TemplatePicker(def, uid, draft, nums)
                 if (def.privateOnly) Text("Only you can see this.", style = MaterialTheme.typography.bodySmall)
                 else VisibilityPicker(
                     value = (draft["visibility"] as? String) ?: VIS_FAMILY,
@@ -1504,6 +1514,7 @@ private fun RecordForm(
                         )
                     }
                 }
+                TemplateKeeper(def, uid, draft, nums)
                 val fe = formError
                 if (fe != null) {
                     Text(fe, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)

@@ -127,7 +127,7 @@ object Notifier {
             .setAutoCancel(true)
             .setContentIntent(openApp(ctx, "calls", 4320 + (id and 0xFF)))
             .build()
-        runCatching { androidx.core.app.NotificationManagerCompat.from(ctx).notify(4400 + (id and 0x3FF), n) }
+        runCatching { androidx.core.app.NotificationManagerCompat.from(ctx).notify(com.familyhub.app.calling.MissedCalls.noteNumber(id), n) }
     }
 
     fun canPost(ctx: Context): Boolean =

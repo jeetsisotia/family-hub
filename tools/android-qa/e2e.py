@@ -2494,6 +2494,62 @@ def bmi_history(c):
         for i in ids: c.rest("DELETE", f"users/{UID}/items/{i}")
 
 
+def tick_lists(c):
+    """A trip's packing list and the steps of a task, ticked in the list: one line changes, also when someone else added one meanwhile."""
+    now = int(time.time() * 1000); fam = {"isDeleted": False, "createdByUid": UID, "createdAt": now, "updatedAt": now}
+    trip, task = f"families/{FAMILY}/trips/qa_tick", f"families/{FAMILY}/tasks/qa_tick"
+    def text(col, key): return next((d.get(key) for d in c.db(col) if d["_id"] == "qa_tick"), None)
+    def until(col, key, want): wait_until(lambda: text(col, key) == want, 20, f"{key} is not {want!r}", c)
+    try:
+        if c.rest("PATCH", trip, {**fam, "destination": "QA Goa", "startDateMillis": now + 5 * 86_400_000, "endDateMillis": now + 8 * 86_400_000, "packingNotes": "Passport\n[x] Charger", "updatedByUid": "qa_other"}) != 200 \
+                or c.rest("PATCH", task, {**fam, "type": "TASK", "title": "QA paint room", "isCompleted": False}) != 200:
+            raise Fail("harness: could not seed the trip and the task")
+        c.launch("travel", extra=AUTH + LIVE_MODULES); c.tap_scrolling("Packing list: 1 of 2", swipes=6, wait=2); c.snap("packing list")
+        if c.rest("PATCH", trip + "?updateMask.fieldPaths=packingNotes", {"packingNotes": "Hat\nPassport\n[x] Charger"}) != 200:
+            raise Fail("harness: could not add the other person's line")
+        c.tap("Passport", exact=True, wait=2); until("trips", "packingNotes", "Hat\n[x] Passport\n[x] Charger")
+        if text("trips", "updatedByUid") != UID: raise Fail("the tick does not say who made it, so an open form would not ask before replacing it")
+        c.step("a tick changes its own line; the line someone else added stays")
+        c.launch("household", extra=AUTH + LIVE_MODULES); c.tap_scrolling("Add steps", swipes=6, wait=2)
+        c.fill("Add to the list", "Buy paint"); c.tap("Add", exact=True, wait=2); until("tasks", "steps", "Buy paint")
+        c.fill("Add to the list", "Move sofa"); c.tap("Add", exact=True, wait=2); until("tasks", "steps", "Buy paint\nMove sofa")
+        c.tap("Buy paint", exact=True, wait=2); until("tasks", "steps", "[x] Buy paint\nMove sofa"); c.snap("task steps")
+        c.tap("Remove Move sofa", exact=True, wait=2); until("tasks", "steps", "[x] Buy paint")
+        c.tap("Close", exact=True, wait=2); c.expect("Steps: 1 of 1")
+        if next(d for d in c.db("tasks") if d["_id"] == "qa_tick").get("isCompleted"):
+            raise Fail("the task itself was marked done")
+        c.step("steps added, ticked and removed; the task itself stays open")
+    finally:
+        c.rest("DELETE", trip); c.rest("DELETE", task)
+
+
+def journal(c):
+    """An entry in the own journal: private, out of the family's notes, found by search, changed, and in Recently deleted after deleting."""
+    mine = lambda: [d for d in c.db("items") if str(d["_id"]).startswith("journal_")]
+    wipe = lambda: [c.rest("DELETE", f"{'users/' + UID if d['_scope'] == 'private' else 'families/' + FAMILY}/items/{d['_id']}") for d in mine()]
+    wipe()
+    try:
+        c.launch("notes", extra=AUTH + LIVE_MODULES); c.tap("Write in my journal", exact=True, wait=2); c.tap("Good", exact=True)
+        c.fill("What happened today?", "QA walked by the river"); c.snap("journal entry"); c.tap("Save", exact=True, wait=3)
+        wait_until(lambda: len(mine()) == 1, 20, "the entry was not saved exactly once", c)
+        d = mine()[0]
+        if d["_scope"] != "private" or d.get("type") != "note" or d.get("category") != "Journal" or d.get("journalMood") != "Good" or d.get("notes") != "QA walked by the river":
+            raise Fail(f"the entry is not private or not what was written: {d}")
+        s = c.snap("notes with journal")
+        if any("QA walked" in (n["text"] or "") for n in s.nodes): raise Fail("the entry is shown among the notes", s)
+        c.step("saved only for the writer and not shown among the notes")
+        c.tap("Read (1)", exact=True, wait=2); c.fill("Search your journal", "river"); c.tap("QA walked by the river", exact=True, wait=2)
+        c.tap("Low", exact=True); c.tap("Save", exact=True, wait=3); wait_until(lambda: [x.get("journalMood") for x in mine()] == ["Low"], 20, "the change was not saved on the same entry", c)
+        c.step("found by search and changed")
+        c.tap("QA walked by the river", exact=True, wait=2); c.tap_scrolling("Delete this entry", swipes=3, wait=2); c.tap("Delete", exact=True, wait=3)
+        wait_until(lambda: not mine(), 20, "the entry is still there", c)
+        if not any(str(x["_id"]) == f"items__{d['_id']}" for x in c.db_path(f"users/{UID}/deleted")):
+            raise Fail("the deleted entry does not wait in Recently deleted")
+        c.step("deleted; it waits in Recently deleted")
+    finally:
+        wipe(); [c.rest("DELETE", f"users/{UID}/deleted/{x['_id']}") for x in c.db_path(f"users/{UID}/deleted") if "journal_" in x["_id"]]
+
+
 def repeat_edit(c):
     """One day of a daily reminder: ticked, skipped, brought back, changed; then changed from a day on, which adds one continuation."""
     import datetime
@@ -2647,6 +2703,39 @@ def fuel_log(c):
         wait_until(lambda: list(fuel()) == ["first"], 20, "the entry was not removed", c); c.step("removed after a second tap")
     finally:
         c.rest("DELETE", path)
+
+
+def record_templates(c):
+    """A filled-in form is kept as a template, fills the next one after a restart, stays Only me, and can be undone and removed."""
+    mine = lambda scope=None: [d for d in c.db("items", scope) if d.get("type") == "chore" and str(d.get("title", "")).startswith("QA maid")]
+    def new():
+        c.launch("chores", extra=AUTH + LIVE_MODULES); c.tap("Add", exact=True, wait=2)
+    try:
+        new(); c.tap("Only me", wait=1); c.fill("Chore", "QA maid"); c.fill("Notes", "Kitchen first")
+        c.tap_scrolling("Keep as a template", wait=1); c.tap_scrolling("Keep template", wait=1); c.expect("Template kept.", wait=5); c.snap("kept")
+        c.tap("Cancel", exact=True, wait=1)
+        if mine():
+            raise Fail("keeping a template saved an entry")
+        c.step("kept without saving an entry")
+        new(); c.expect("Start from a template", wait=5); c.tap("QA maid", exact=True, wait=1); c.expect("Filled in. Check the date", wait=5)
+        c.tap("Undo template", exact=True, wait=1); c.expect("Filled in. Check the date", present=False, wait=5)
+        c.tap("Save", exact=True, wait=2); c.expect("Chore is required", wait=5); c.step("undo empties the form again")
+        new(); c.tap("QA maid", exact=True, wait=1); c.snap("filled"); c.tap("Save", exact=True, wait=3)
+        wait_until(lambda: len(mine()) == 1, 20, "the entry from the template was not saved exactly once", c)
+        d = mine("private")
+        if len(d) != 1 or d[0].get("notes") != "Kitchen first":
+            raise Fail(f"the template lost something, or the entry is not Only me: {mine()}")
+        c.step("saved from the template, still Only me")
+        new(); c.tap("QA maid", exact=True, wait=1); c.tap("Remove template", exact=True, wait=1); c.tap("Tap again to remove it", exact=True, wait=1)
+        c.expect("Start from a template", present=False, wait=5); new(); c.expect("Start from a template", present=False, wait=5)
+        c.step("removed after a second tap, also after a restart")
+        c.launch("form:medicines", extra=AUTH); c.expect("Add to Medicines", wait=8); s, hits = c.find_scrolling("Keep as a template", swipes=8)
+        if hits:
+            raise Fail("medicines offer a template", s)
+        c.step("medicines never offer one")
+    finally:
+        for d in mine():
+            c.rest("DELETE", f"{'users/' + UID if d['_scope'] == 'private' else 'families/' + FAMILY}/items/{d['_id']}")
 
 
 def focus_timer(c):
@@ -3550,10 +3639,13 @@ FIXTURES = [
     ("fixture_food_by_hand", "Health", food_by_hand),
     ("fixture_macros", "Health", macros),
     ("fixture_meal_again", "Health", meal_again),
+    ("fixture_tick_lists", "Daily life", tick_lists),
+    ("fixture_journal", "Daily life", journal),
     ("fixture_bmi_history", "Health", bmi_history),
     ("fixture_repeat_edit", "Life", repeat_edit),
     ("fixture_icon_shortcuts", "Life", icon_shortcuts),
     ("fixture_fuel_log", "Life", fuel_log),
+    ("fixture_record_templates", "Life", record_templates),
     ("fixture_workout_log", "Health", workout_log_form),
     ("fixture_appointment", "Health", appointment_form),
     ("fixture_vital_typo", "Health", vital_typo),

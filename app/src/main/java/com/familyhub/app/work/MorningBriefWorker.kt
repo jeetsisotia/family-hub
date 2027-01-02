@@ -29,14 +29,15 @@ class MorningBriefWorker(ctx: Context, params: WorkerParameters) : CoroutineWork
             .setContentText(line)
             .setStyle(NotificationCompat.BigTextStyle().bigText("$line\nTap for today's plan, bills due and what I can do for you."))
             .setAutoCancel(true)
-            .setContentIntent(Notifier.openApp(ctx, "home", 4501))
+            .setContentIntent(Notifier.openApp(ctx, "home", NOTE_ID))
             .build()
-        runCatching { (ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(4501, n) }
+        runCatching { (ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(NOTE_ID, n) }
         return Result.success()
     }
 
     companion object {
         private const val NAME = "morning_brief"
+        private const val NOTE_ID = 4514
         private fun p(c: Context) = c.applicationContext.getSharedPreferences("fh_brief", Context.MODE_PRIVATE)
         fun enabled(c: Context) = p(c).getBoolean("on", false)
         fun time(c: Context): Int = p(c).getInt("minuteOfDay", 450).coerceIn(0, 1439)
