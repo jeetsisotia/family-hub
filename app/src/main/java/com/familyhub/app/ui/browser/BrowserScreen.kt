@@ -29,11 +29,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
+import com.familyhub.app.core.theme.onEnterKey
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -209,11 +205,7 @@ private fun BrowserContent(env: AppEnv, startUrl: String, initialGoal: String?) 
                     value = if (editing) address else displayUrl(tab.url),
                     // Typing always counts as editing, also when the field never lost its focus after the last address.
                     onValueChange = { address = it; editing = true },
-                    modifier = Modifier.weight(1f).onPreviewKeyEvent { e ->
-                        // A real Enter key opens the address when it is let go. On the way down the focus would move on to the
-                        // Back button, and letting go would press that.
-                        if (e.key != Key.Enter && e.key != Key.NumPadEnter) false else { if (e.type == KeyEventType.KeyUp) go(); true }
-                    }.onFocusChanged { editing = it.isFocused; if (it.isFocused) address = tab.url },
+                    modifier = Modifier.weight(1f).onEnterKey { go() }.onFocusChanged { editing = it.isFocused; if (it.isFocused) address = tab.url },
                     singleLine = true,
                     placeholder = { Text("Search or type a web address") },
                     leadingIcon = {

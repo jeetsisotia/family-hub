@@ -338,6 +338,7 @@ fun GlassSearchBar(
                     modifier = Modifier
                         .fillMaxWidth()
                         .then(if (requester != null) Modifier.focusRequester(requester) else Modifier)
+                        .then(if (onSearch != null) Modifier.onEnterKey(onSearch) else Modifier)
                         .onFocusChanged { focused = it.isFocused },
                     // Inside the field, so a screen reader says what the empty box is for.
                     decorationBox = { field -> Box { hint(); field() } }

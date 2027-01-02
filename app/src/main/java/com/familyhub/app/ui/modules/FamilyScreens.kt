@@ -1,5 +1,6 @@
 package com.familyhub.app.ui.modules
 
+import com.familyhub.app.core.theme.onEnterKey
 import com.familyhub.app.core.theme.GlassDialog
 import android.content.Intent
 import com.familyhub.app.core.theme.GroupedRow
@@ -525,7 +526,7 @@ fun SettingsScreen(
             },
             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
             keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { focus.clearFocus() }),
-            shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
+            shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).onEnterKey { focus.clearFocus() }
         )
         if (query.isNotBlank()) {
             val message = when (results.size) {
